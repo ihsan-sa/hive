@@ -22,7 +22,7 @@ const SELF = {
   "Answer with a reply to the request in this conversation": "이 대화의 요청에 답장으로 응답",
   "Approve: sends “Approved.” to the conversation": "승인: 대화에 “승인됨.”을 보냅니다",
   "Chats in this track": "이 트랙의 채팅",
-  "Commands and what this agent said are hidden: full mode ended with your sign-in. Sign in again to see them.": "명령과 이 에이전트가 한 말이 숨겨져 있습니다: 전체 모드가 로그인과 함께 종료되었습니다. 보려면 다시 로그인하세요.",
+  "Full mode has ended, so commands and what this agent said are hidden. Sign in again to see them.": "전체 모드가 종료되어 명령과 이 에이전트가 한 말이 숨겨져 있습니다. 보려면 다시 로그인하세요.",
   "Comment: write an answer": "댓글: 답변 작성",
   "Couldn't refresh usage, so this shows what it read last. It keeps trying.": "사용량을 새로 고치지 못해 마지막으로 읽은 내용을 보여 줍니다. 계속 시도하는 중입니다.",
   "Delete this side chat?": "이 사이드 채팅을 삭제할까요?",

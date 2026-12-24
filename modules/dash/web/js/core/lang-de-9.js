@@ -242,6 +242,8 @@ export default {
 [/^(is|are) finishing for (.+), which has ended(?: \((.+)\))?(\.?)$/, (_, v, who, a, dot) => `${v === "is" ? "schließt" : "schließen"} noch ab für ${who === "an agent" ? "einen Agent" : who}, beendet${a ? " (" + a + ")" : ""}${dot}`],
 [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `Kein Agent auf dem Board hat das gestartet, also gibt es niemanden, dem du dazu schreiben kannst. Es läuft über ${w === "Something outside the board" ? "etwas außerhalb des Boards" : w === "the Hive" ? "den Hive" : w}.`],
 [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `${a} ${a === "1" ? "Agent" : "Agenten"} und ${n} Helfer ${a === "1" && n === "1" ? "ist" : "sind"} in den letzten 24 Stunden fertig geworden.`],
+[/^started by (\S+)$/, (_, w) => `gestartet von ${w}`],
+[/^started by (\S+) at (.+)$/, (_, w, t) => `gestartet von ${w} um ${t}`],
 [/^not started by an agent (is|are) also running\.$/, (_, v) => `ohne Start durch einen Agent ${v === "is" ? "läuft auch" : "laufen auch"}.`],
 [/^(\d+) process(es)?$/, (_, n) => `${n} ${n === "1" ? "Prozess" : "Prozesse"}`],
     // from lang-es-kbwipe.js

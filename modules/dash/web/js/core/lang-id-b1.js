@@ -79,7 +79,6 @@ export default {
   "The machine's admin": "Admin mesin",
   "The tracks and chats go back where they were. Any moved again since then stay where they are now.": "Jalur dan obrolan kembali ke tempat semula. Yang dipindahkan lagi sejak itu tetap di tempatnya sekarang.",
   "This project has no tracks or chats to move.": "Proyek ini tidak punya jalur atau obrolan untuk dipindahkan.",
-  "This project is retired, not deleted: its old link opens the new one, and you can undo the merge from the new one's History for a week.": "Proyek ini dipensiunkan, bukan dihapus: tautan lamanya membuka yang baru, dan kamu bisa mengurungkan penggabungan dari Riwayat proyek baru selama seminggu.",
   "This sign-in can't see the machine.": "Login ini tidak bisa melihat mesin.",
   "To-dos": "Tugas",
   "To-dos and files": "Tugas dan file",
@@ -104,4 +103,7 @@ export default {
   "the machine": "mesin",
   "tick at least one track or chat": "centang setidaknya satu jalur atau obrolan",
   "· waits on you": "· menunggumu",
+  "API prices, not billed": "dengan harga API, tidak ditagih",
+  "Agents counts the agents started in the span. Tokens and cost count all the work finished in it, also by agents that started earlier, at API list prices; nobody is billed this. Time adds up every run, so two agents at once count twice.": "Agen menghitung agen yang dimulai dalam rentang itu. Token dan biaya menghitung semua pekerjaan yang selesai di dalamnya, juga oleh agen yang dimulai lebih awal, dengan harga daftar API; tidak ada yang ditagih. Waktu menjumlahkan setiap proses, jadi dua agen sekaligus dihitung dua kali.",
+  __patterns: [[/^(\$[\d.,\s]+) today$/, "$1 hari ini"]],
 };

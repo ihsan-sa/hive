@@ -39,9 +39,12 @@ export function helperCount(n, { onClick, after, title } = {}) {
   return h("span", { class: "sa-count" }, onClick ? h("button", { type: "button", onclick: onClick, title: title || null }, fig) : fig, after || null);
 }
 
-// ---- Where a job or a helper runs (post 1223134789cf): its computer, the graphics card or the processor, and its project if it has one ----
-// dash.py says them on each row (job_lines, Jobs, Subagents.where). What a row doesn't say isn't drawn: a job still in the queue is on neither yet.
-const CHIP = { gpu: "graphics card", cpu: "processor", wait: "waiting for the graphics card" };   // a job on another computer (far_lines) can also wait there, or be on one that is off
+// ---- Where a job or a helper runs (post 1223134789cf): its computer, GPU or CPU (the person's words, post 12232154caf2), and its project if it has one ----
+// dash.py says them on each row (job_lines, Jobs, Subagents.where). What a row doesn't say isn't drawn.
+const CHIP = { gpu: "GPU", cpu: "CPU", wait: "waiting for the GPU" };   // "wait": in heavy's line for the GPU (dash.py Chips)
+const WAITS = { gpu: CHIP.wait, cpu: "waiting for the CPU" };   // a job on another computer (far_lines) can also wait there, or be on one that is off
+/** A job still in the queue, for runsOn in a list that says it waits: the one it is in line for (post 1223215415a4). The GPU has a line of its own (chip "wait"); the other line is for the CPU. */
+export const inLine = r => ({ ...r, chip: r.chip === "wait" ? "gpu" : "cpu" });
 const threadOf = r => r.agent_thread || (((S.live && S.live.agents) || []).find(a => a.name === r.agent) || S.lastSess[r.agent] || {}).thread || null;
 /** Its project as {name, id}, or null: its folder's, else its conversation's, else the one its command names, which can be only where its script is kept. One that is no focus goes by its folder's name. */
 export function projectOf(r, th) {
@@ -53,11 +56,11 @@ export function projectOf(r, th) {
   return f ? { name: focusName(f), id: f.id } : dir ? { name: dir, id: null } : null;
 }
 const brief = (t, n = 40) => (t.length <= n ? t : t.slice(0, n + 1).replace(/\s+\S*$/, "").replace(/[\s,;:.\u2013\u2014-]+$/, "").slice(0, n) + "…");   // a long project name, cut at a word: whole it took three lines under each job
-/** "workshop · graphics card · Optics rig", whole on hover, or null. The computer and the project are names, so they stay out of the language table. computer: false leaves the computer out, for a list under its name. */
+/** "workshop · GPU · Optics rig", whole on hover, or null. The computer and the project are names, so they stay out of the language table. computer: false leaves the computer out, for a list under its name. */
 export function runsOn(r, th, { project = true, computer = true } = {}) {
   if (!r.machine) return null;
   const p = project ? projectOf(r, th) : null, name = t => h("span", { "data-content": "" }, t);
-  const on = r.off ? "offline" : r.waits ? (r.chip === "gpu" ? CHIP.wait : "waiting its turn") : CHIP[r.chip];
+  const on = r.off ? "offline" : r.waits ? WAITS[r.chip] || "waiting its turn" : CHIP[r.chip];
   const says = [computer && name(r.machine), on, p && name(brief(p.name))].filter(Boolean); if (!says.length) return null;
   return h("span", { class: "ron", title: [computer && r.machine, on, p && p.name].filter(Boolean).join(" · ") }, says.map((x, i) => (i ? [" · ", x] : x)));
 }

@@ -79,7 +79,6 @@ export default {
   "The machine's admin": "マシンの管理者",
   "The tracks and chats go back where they were. Any moved again since then stay where they are now.": "トラックとチャットは元の場所に戻ります。その後また移動したものは今の場所に残ります。",
   "This project has no tracks or chats to move.": "このプロジェクトには移動できるトラックやチャットがありません。",
-  "This project is retired, not deleted: its old link opens the new one, and you can undo the merge from the new one's History for a week.": "このプロジェクトは削除ではなく引退になります。古いリンクは新しいプロジェクトを開き、1週間は新しいプロジェクトの履歴から統合を取り消せます。",
   "This sign-in can't see the machine.": "このサインインではマシンを見られません。",
   "To-dos": "やること",
   "To-dos and files": "やることとファイル",
@@ -104,4 +103,7 @@ export default {
   "the machine": "マシン",
   "tick at least one track or chat": "トラックかチャットを1つ以上選んでください",
   "· waits on you": "· あなた待ち",
+  "API prices, not billed": "API 料金換算、請求なし",
+  "Agents counts the agents started in the span. Tokens and cost count all the work finished in it, also by agents that started earlier, at API list prices; nobody is billed this. Time adds up every run, so two agents at once count twice.": "「エージェント」はその期間に始まったエージェントの数です。トークンとコストは、その期間に終わったすべての作業の分で、それより前に始まったエージェントの作業も含みます。APIの定価で計算し、誰にも請求されません。時間はすべての実行の合計なので、2つのエージェントが同時に動くと2倍に数えます。",
+  __patterns: [[/^(\$[\d.,\s]+) today$/, "今日 $1"]],
 };

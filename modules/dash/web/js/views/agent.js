@@ -3,7 +3,7 @@
 // agentPage(name) is the whole page; the side panel (ui/panel.js) draws the same thing in a narrower container.
 import { h } from "../core/dom.js";
 import { S, OUTSIDE, SYS, jget, loadAgentCosts, loadHelpers, post, poll, can } from "../core/store.js";
-import { agentCard, agentSpend, agentState, costsPending, agentStatus, agentLabel, isAgent, isRunning, isWarden, modelName, WARDEN_HINT, sEnd, displayText, agentOn, agentSay, helpersOf } from "../core/model.js";
+import { agentCard, agentSpend, agentState, costsPending, agentStatus, agentLabel, isAgent, isRunning, isWarden, modelName, WARDEN_HINT, sEnd, sEndAt, displayText, agentOn, agentSay, helpersOf } from "../core/model.js";
 import { helperList, took } from "../ui/helpers.js";
 import { DAY, HOUR, MIN, ago, dur, firstSentence, mdPlain, money, now, pct, plural, short, stamp, toks, int } from "../core/format.js";
 import { hereTimes } from "../core/localtime.js";
@@ -118,8 +118,8 @@ function gather(n) {
   for (const m of startedNames) at(m).tags.push("it started");
   const contactRows = Object.values(C).sort((a, b) => b.sent + b.got - (a.sent + a.got) || b.last - a.last || (a.name < b.name ? -1 : 1));
   // its threads: sessions there, posts there, when it was last there
-  const T = {}, th = t => (T[t] ||= { name: t, posts: 0, runs: 0, last: 0 });
-  for (const x of ss) { const r = th(x.thread); r.runs++; r.last = Math.max(r.last, sEnd(x)); }
+  const T = {}, th = t => (T[t] ||= { name: t, posts: 0, runs: 0, last: 0 }), now1 = now();
+  for (const x of ss) { const r = th(x.thread); r.runs++; r.last = Math.max(r.last, sEndAt(x, now1)); }
   for (const p of mine) { const r = th(p.th); r.posts++; r.last = Math.max(r.last, p.t); }
   const threads = Object.values(T).filter(r => r.name).sort((a, b) => b.last - a.last);
   const toolList = Object.entries(tools).sort((a, b) => b[1] - a[1]).slice(0, 8);

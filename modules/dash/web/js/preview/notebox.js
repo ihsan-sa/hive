@@ -7,13 +7,22 @@ export const touch = () => matchMedia("(pointer:coarse)").matches;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const button = (label, fn, extra = {}) => { const b = h("button", { type: "button", class: "m3d-b", title: label, ...extra }, label); if (fn) b.addEventListener("click", fn); return b; };
 
+// Words not added yet outlive the panel, in this browser tab: its X in the middle of a comment used to lose them (review 1223, fault 10).
+const KEPT = "h2-note-draft:";
+/** What was being written under this key when its box went away without Add or Cancel: { words, …what the view kept with them }, or null. */
+export const draftOf = key => { try { return JSON.parse(sessionStorage.getItem(KEPT + key)); } catch { return null; } };
+const keepDraft = (key, d) => { try { d ? sessionStorage.setItem(KEPT + key, JSON.stringify(d)) : sessionStorage.removeItem(KEPT + key); } catch {} };
+
 /** A comment box → the form, for the caller to place and then focus(). save(text) keeps the comment and takes the box away; when it
  *  rejects, the reason shows in the box and the words stay for another try. send() sends what is kept: after save on Ctrl+Enter, or alone
- *  on an empty box. cancel() takes the box away. yes: the button's word; edit: the small box inside the list, "new" for a reply. */
-export function noteBox({ title = "", place = "Comment", text = "", yes = "Add", edit = false, save, send = null, cancel }) {
-  const ta = h("textarea", { class: "m3d-ta", rows: "3", placeholder: place }); ta.value = text;
+ *  on an empty box. cancel() takes the box away. yes: the button's word; edit: the small box inside the list, "new" for a reply.
+ *  kept: { key, at } holds the words while they are written, with what the view needs to open the box there again (draftOf). */
+export function noteBox({ title = "", place = "Comment", text = "", yes = "Add", edit = false, save, send = null, cancel: gone, kept = null }) {
+  const hold = words => kept && keepDraft(kept.key, words.trim() ? { ...kept.at, words } : null), cancel = () => { hold(""); gone(); };
+  const ta = h("textarea", { class: "m3d-ta", rows: "3", placeholder: place }); ta.value = text; if (text) hold(text);
+  ta.addEventListener("input", () => hold(ta.value));
   const go = h("button", { type: "submit", class: "m3d-b m3d-go" }, yes);
-  const line = h("p", { class: "meta m3d-keys" }, tr(`Enter ${edit === true ? "saves" : "adds"} · ${isMac ? "⌘Enter" : "Ctrl+Enter"} sends · Esc cancels`));
+  const line = h("p", { class: "meta m3d-keys" }, tr(`Enter ${edit === true ? "saves" : "adds"}, ${isMac ? "⌘Enter" : "Ctrl+Enter"} sends, Esc cancels`));
   line.hidden = touch();   // Add and Cancel below say it all there; the line still shows a save that failed
   const f = h("form", { class: edit ? "m3d-edit" : "m3d-ask" }, title ? h("b", {}, title) : null, ta, line, h("span", { class: "m3d-card-b" }, go, button("Cancel", () => cancel())));
   let busy = false;
@@ -26,7 +35,7 @@ export function noteBox({ title = "", place = "Comment", text = "", yes = "Add",
       busy = false; go.disabled = false; ta.readOnly = false;
       line.hidden = false; line.className = "meta m3d-sent bad"; line.setAttribute("role", "alert"); line.textContent = tr("That didn't save:") + " " + tr(e.message || String(e)); ta.focus(); return;
     }
-    if (andSend && send) send();
+    hold(""); if (andSend && send) send();
   }
   f.addEventListener("submit", e => { e.preventDefault(); done(false); });
   f.addEventListener("keydown", e => {
@@ -39,6 +48,19 @@ export function noteBox({ title = "", place = "Comment", text = "", yes = "Add",
   f.words = () => ta.value;
   f._shut = () => cancel();   // the panel's Escape (ui/preview.js) takes the box away, not the panel
   return f;
+}
+
+/** Puts an open comment box clear of what it is about: at its usual place, else above it, else below it. f: the box, in stage; mark: what it
+ *  is about, [left, top, right, bottom] in the stage's px (a pin's own height counted in). With room for neither (a phone, a large part) the
+ *  box goes to the top → [from, to], the strip below it that the drawing can be brought into; null when nothing has to move. */
+export function placeBox(f, stage, mark) {
+  const gap = 10, H = stage.clientHeight, fh = f.offsetHeight, x0 = f.offsetLeft - f.offsetWidth / 2; f.style.top = "";
+  const usual = f.offsetTop, lid = usual > 40 ? usual : gap, [l, t, r, b] = mark;   // the revision bar, when up, keeps the top (lid)
+  if (r < x0 || l > x0 + f.offsetWidth || t >= usual + fh + gap || b <= usual - gap) return null;
+  if (t - gap - fh >= lid) { f.style.top = t - gap - fh + "px"; return null; }
+  if (b + gap + fh <= H - gap) { f.style.top = b + gap + "px"; return null; }
+  const from = lid + fh + gap; if (H - gap - from < 40) return null;   // no strip worth looking at
+  f.style.top = lid + "px"; return [from, H - gap];
 }
 
 /** Delete, in two presses on the button itself: the first asks, the second within 4 s deletes. Not confirm(): a page that frames this

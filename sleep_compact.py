@@ -121,6 +121,27 @@ def tail_state(p):
     except OSError: return None
     return (*last, bnd_after, cwd) if last else None
 
+class Tails:
+    """tail_state, kept in DIR/tails.json by path with the file's size and time: a sleeping session's transcript doesn't change, and reading every one
+    again each 2 min was 79 files, 1.7 GB from the disk a tick (2026-12-24). Only the files asked for this time are kept."""
+    def __init__(self):
+        self.f, self.new = DIR / "tails.json", {}
+        try: self.old = json.loads(self.f.read_text())
+        except (OSError, ValueError): self.old = {}
+        if not isinstance(self.old, dict): self.old = {}
+    def get(self, p):
+        try: st = p.stat()
+        except OSError: return None
+        was = self.old.get(str(p)); key = [st.st_size, st.st_mtime_ns]
+        if not (isinstance(was, list) and len(was) == 2 and was[0] == key): was = [key, tail_state(p)]
+        if was[1]: self.new[str(p)] = was  # a file that couldn't be read is tried again next time
+        return was[1]
+    def save(self):
+        if self.new == self.old: return
+        t = self.f.with_name(f"tails.json.{os.getpid()}")
+        try: DIR.mkdir(parents=True, exist_ok=True); t.write_text(json.dumps(self.new)); t.replace(self.f)
+        except OSError: t.unlink(missing_ok=True)
+
 def logged():
     """session -> time of the last decision logged for it."""
     seen = {}
@@ -134,7 +155,7 @@ def logged():
 
 def candidates(any_idle=False):
     """Every sleeping session with why it is or isn't eligible: list of dicts."""
-    t0, runs, q, seen, rows = now(), last_runs(), queued(), logged(), []
+    t0, runs, q, seen, rows, tails = now(), last_runs(), queued(), logged(), [], Tails()
     for n, r in runs.items():
         s, e = r["start"], r["end"]
         if r["ended"] is None or t0 - r["ended"] > 6 * 3600: continue
@@ -148,7 +169,7 @@ def candidates(any_idle=False):
         try: mb = p.stat().st_size / 2**20 if p else 0
         except OSError: mb = 0
         if mb > MAX_MB: row["why"] = row["why"] or f"transcript {mb:.0f} MB over {MAX_MB} MB"; p = None
-        ts = tail_state(p) if p else None
+        ts = tails.get(p) if p else None
         if not ts:
             row["why"] = row["why"] or "no transcript"; row["idle"] = (t0 - r["ended"]) / 60
         else:
@@ -161,6 +182,7 @@ def candidates(any_idle=False):
                 elif not LO <= t0 - last <= HI: row["why"] = f"outside {LO // 60}-{HI // 60} min idle"
         row["spec"] = bool(sid) and (DIR / "spec" / f"{sid}.json").exists()
         if any_idle or not row["why"] or row["why"].startswith("outside ") and LO - 600 <= (row.get("idle", 0) * 60) <= HI: rows.append(row)
+    tails.save()
     return rows
 
 BOARD, STOP = HOME / "board.jsonl", re.compile(r"^\**(Done|Waiting|Next|Blocked|Needs the person|Told to stop)\b", re.I)

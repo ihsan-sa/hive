@@ -193,7 +193,7 @@ def trim(s, n):
 
 def rung_lines(row, path_text=None):
     """The open rungs of a row's ladder as the judge reads them: ready ones first, then those that wait on a date."""
-    try: txt = path_text if path_text is not None else Path(row["goals_path"]).read_text(errors="replace")
+    try: txt = path_text if path_text is not None else G.plan_text(row["goals_path"])
     except (OSError, KeyError, TypeError): return []
     lads = [G.ladder(txt)] + G.ladders(txt)
     lad = next((l for l in lads[1:] if row.get("section") and l.get("section") == row["section"]), None) or (lads[0] if not row.get("section") else None)
@@ -402,13 +402,13 @@ def run(snap, model=None, asker=ask):
 def section_ticks(row):
     """{day: ticks} for one goal row: its ladder's ticked rungs by the day of the post each tick cites, with the ladder-done.md beside a main ladder."""
     out = Counter()
-    try: txt = Path(row["goals_path"]).read_text(errors="replace")
+    try: txt = G.plan_text(row["goals_path"])
     except (OSError, KeyError, TypeError): return out
     lads = [G.ladder(txt)] + G.ladders(txt)
     lad = next((l for l in lads[1:] if row.get("section") and l.get("section") == row["section"]), None) or (lads[0] if not row.get("section") else None)
     lines = [r["text"] for r in (lad or {}).get("rungs", []) if r["state"] == "x"]
     if not row.get("section"):
-        try: lines += [l[5:] for l in (Path(row["goals_path"]).parent / "ladder-done.md").read_text(errors="replace").splitlines() if l.startswith("- [x]")]
+        try: lines += [l[5:] for l in G.plan_text(Path(row["goals_path"]).parent / "ladder-done.md").splitlines() if l.startswith("- [x]")]
         except OSError: pass
     year = now().year
     for l in lines:

@@ -18,7 +18,7 @@ import { docsOf, docLink } from "../ui/docs.js";
 import { loadFoci, fociFailed, focusById, focusOf, threadsOf, needsOf, askedOf, yoursN, agentsOf, stateOf, pills, plainPills, needSource, scrub, focusName, MISC, FOCI_EVERY, activityOf, shareOf, fractionWords, pct, usd, leadOf, pageSince, newSince, hiddenAsks, markSeen } from "../core/foci.js";
 import { waitingLater, waitingAside, laterSays, rowWords, waitKind } from "../core/needs.js";
 import { archived } from "../ui/threadmeta.js";
-import { draft, answer, focusComposer } from "../ui/composer.js";
+import { newChatIn, answer, focusComposer } from "../ui/composer.js";
 import { boxOrigin } from "../ui/rootbox.js";
 import { inChat, chatEscape, chatLeave, answerer, summaryWait, sumLines, lineText, flat, liftIn, rowLift, updatedAt, rowStand, newMark, leadWord, focusMore, popMenu, menuIs, closeRowMenu, renameFocusDialog, retireFocusDialog } from "./comms.js";
 import { quickIs, laterButtons, moveTo, moveErr, decideBar, popup } from "../ui/quick.js";
@@ -39,7 +39,7 @@ const say = t => (simpleOn() ? plainPills(t) : pills(t));
 const FP = { more: false, yours: 3, mine: false, sent: [], brief: null, typed: {} };   // typed: the steer box's unsent words per focus, kept for the session (WCAG 3.3.7)   // sent: what the steer box sent from this page, with its state   // the Quiet and archived conversations, shown on asking (this page only)
 
 /** Start a new conversation already tagged with this focus: the composer carries the tag and posts it with the first message. */
-export function newIn(id, track) { const d = draft(null); d.focus = id || ""; d.track = id && track || ""; go("comms", "~new"); }   // track: a named track in it (ROUTING.md step 3)
+export function newIn(id, track) { newChatIn(id, track); go("comms", "~new"); }   // track: a named track in it (ROUTING.md step 3)
 
 // The page, v3 (designs/ui-redesign-v3/V3-HANDOFF.md 3b): a header with the state and aim, then a main column (Needs you first, Now,
 // To do, Lately, Conversations) and a side column (Agents, Activity). Every line full length: the card clamps, the page doesn't.
@@ -144,19 +144,19 @@ function steer(f, el, ctx) {
   FP.sent.push({ f: f.id, it: answer(f.thread || f.id, text, { to: f.id }) }); el.value = ""; delete FP.typed[f.id]; ctx.update();
 }
 const sentWord = it => (it.state === "failed" ? "Couldn't send" : it.state === "sent" ? "Sent" : "Sending…");
-const STEER_SAYS = "Goes to the focus's own conversation, for whoever keeps it. To steer one piece of work, reply to it below.";
+const STEER_SAYS = () => (lookA() ? "Goes to the project's own conversation, for whoever keeps it. To steer one piece of work, reply to it below." : "Goes to the focus's own conversation, for whoever keeps it. To steer one piece of work, reply to it below.");   // asked at each draw: looka.js loads after this file
 // The page's one primary action. It stays under For you here, right above Conversations, as the person asked (11081916c2cb, 11081917dced), not first as the Nov 8 handoff §3.2 drew it;
 // and it keeps its own box: the chat composer is one per page and sends to a thread's agent, not to the focus.
 function steerBox(f, ctx) {
   if (f.misc || !can("post")) return null;
   // signed: this box can't sign, so it opens the focus's own conversation with the cursor in root's box (review of 11291649)
   if (boxOrigin()) return h("div", { class: "fp-steer", "data-key": "fp-steer-box" },
-    button("Message the whole focus", () => { go("comms", f.thread || f.id); focusComposer(); }, { kind: "primary", size: "s", cls: "fp-steer-s", icon: "chat", title: STEER_SAYS }));
+    button((lookA() ? "Message the whole project" : "Message the whole focus"), () => { go("comms", f.thread || f.id); focusComposer(); }, { kind: "primary", size: "s", cls: "fp-steer-s", icon: "chat", title: STEER_SAYS() }));
   const mine = FP.sent.filter(x => x.f === f.id && !(x.it.state === "sent" && x.it.id && S.byId[x.it.id]));
   return h("div", { class: "fp-steer", "data-key": "fp-steer" },
     mine.length ? h("ul", { class: "fp-steer-o", "aria-live": "polite" }, mine.map(({ it }) => h("li", { "data-key": "o" + it.lid, "data-state": it.state },
       h("span", null, it.text), h("span", { class: "meta" }, sentWord(it))))) : null,
-    h("textarea", { class: "input fp-steer-in", rows: 2, placeholder: "Message the whole focus…", "aria-label": "Message the whole focus", title: STEER_SAYS, value: FP.typed[f.id] || "", oninput: (e, n) => { FP.typed[f.id] = (n || e.target).value; },
+    h("textarea", { class: "input fp-steer-in", rows: 2, placeholder: (lookA() ? "Message the whole project…" : "Message the whole focus…"), "aria-label": (lookA() ? "Message the whole project" : "Message the whole focus"), title: STEER_SAYS(), value: FP.typed[f.id] || "", oninput: (e, n) => { FP.typed[f.id] = (n || e.target).value; },
       onkeydown: (e, n) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(max-width: 699px)").matches) { e.preventDefault(); steer(f, n || e.target, ctx); } } }),
     h("div", { class: "fp-steer-a" },
       button("Send", e => steer(f, e.target.closest(".fp-steer").querySelector(".fp-steer-in"), ctx), { kind: "primary", size: "s", cls: "fp-steer-s" })));
@@ -184,7 +184,7 @@ function yoursSec(f, ctx) {
   const n = yoursN(id), unans = rows.filter(p => p.from !== "person" && !answered(p)).length;
   return h("section", { class: "fp-sec fp-yr", "data-key": "fp-yr", "aria-label": "For you here" }, head("For you here", n ? String(n) : null, tog),
     unans ? h("p", { class: "meta fp-yr-un", "data-key": "fp-yr-un" }, `${plural(unans, "message")} to you with no reply after ${unans === 1 ? "it" : "them"}`) : null,
-    rows.length ? h("ul", { class: "fp-yr-l" }, shown.map(row)) : h("p", { class: "fp-calm" }, "Nothing was said to you in this focus yet."),
+    rows.length ? h("ul", { class: "fp-yr-l" }, shown.map(row)) : h("p", { class: "fp-calm" }, (lookA() ? "Nothing was said to you in this project yet." : "Nothing was said to you in this focus yet.")),
     more ? h("p", { class: "fp-more" }, button(`Show ${Math.min(more, 10)} more`, () => { FP.yours += 10; ctx.update(); }, { kind: "quiet", size: "s" })) : null,
     steerBox(f, ctx));
 }
@@ -213,7 +213,7 @@ function briefSec(f, ctx) {
   if (f.misc) return null;
   const b = f.brief || { text: "", files: [] }, mine = can("config");
   const B = FP.brief && FP.brief.f === f.id ? FP.brief : null;
-  const SAYS = "Every new conversation in this focus is given these, and so is an agent that comes back to one.";
+  const SAYS = (lookA() ? "Every new conversation in this project is given these, and so is an agent that comes back to one." : "Every new conversation in this focus is given these, and so is an agent that comes back to one.");
   if (!B) {
     if (!b.text && !(b.files || []).length && !mine) return null;
     return h("section", { class: "fp-sec fp-brief", "data-key": "fp-brief", "aria-label": "Instructions for chats here" }, head("Instructions for chats here", null,
@@ -224,7 +224,7 @@ function briefSec(f, ctx) {
   const files = (b.files || []).filter(x => !B.drop.includes(fileName(x)));
   return h("section", { class: "fp-sec fp-brief", "data-key": "fp-brief", "aria-label": "Instructions for chats here" }, head("Instructions for chats here"),
     h("p", { class: "meta" }, SAYS),
-    h("textarea", { class: "input fp-brief-in", rows: 4, maxlength: 4000, placeholder: "For example: reply in Spanish; keep answers short.", "aria-label": "Instructions for chats in this focus",
+    h("textarea", { class: "input fp-brief-in", rows: 4, maxlength: 4000, placeholder: "For example: reply in Spanish; keep answers short.", "aria-label": (lookA() ? "Instructions for chats in this project" : "Instructions for chats in this focus"),
       value: B.text, oninput: (e, n) => { B.text = (n || e.target).value; } }),
     h("ul", { class: "fp-brief-f" }, files.map(x => h("li", { "data-key": "bf:" + x }, fileName(x), " ", button("Remove", () => { B.drop.push(fileName(x)); ctx.update(); }, { kind: "quiet", size: "s" }))),
       B.add.map((x, i) => h("li", { "data-key": "ba:" + i + x.name }, x.name, " (new) ", button("Remove", () => { B.add.splice(i, 1); ctx.update(); }, { kind: "quiet", size: "s" })))),
@@ -278,7 +278,7 @@ function pjMenu(b, f, ctx, tierOn, pz) {
       if (can("config")) FP.brief = { f: f.id, text: brief.text || "", add: [], drop: [], err: "", busy: false };
       open("brief"); }) : null,
     can("post") ? it("Message the whole project", "pj-steer", () => open("steer")) : null,
-    can("config") && !f.own ? [h("div", { class: "menu-sep", role: "separator" }), it("Archive", "pj-archive", () => retireFocusDialog(f, n, ctx, () => go("comms")), "Its conversations go back to Other; it can be brought back", true)] : null,
+    can("config") && !f.own ? [h("div", { class: "menu-sep", role: "separator" }), it("Archive", "pj-archive", () => retireFocusDialog(f, n, ctx, () => go("comms")), (lookA() ? "Its conversations go back to Chats; it can be brought back" : "Its conversations go back to Other; it can be brought back"), true)] : null,
   ].flat().filter(Boolean);
   if (!items.length) return;
   popMenu(b, h("div", { class: "menu pj-menu", role: "menu", "aria-label": "Project actions" }, items), "pj:" + f.id);
@@ -411,7 +411,7 @@ function page(ctx) {
   // an old project's link (merged away): open the one it went into, with a line that says so
   const mt = !f && mergedTo(id);
   if (mt && focusById(mt.to)) { queueMicrotask(() => { pjReset(mt.to); PJ.from = id; history.replaceState(null, "", href("focus", mt.to)); dispatchEvent(new HashChangeEvent("hashchange")); }); return h("div", { class: "page fp" }); }
-  if (!f) return h("div", { class: "page fp" }, S.foci && !S.foci.failed ? empty(`No focus called ${ctx.arg}. It may have been merged or renamed.`, { kind: "empty" }) : waiting(fociFailed(), "Reading…", "the focuses"), h("p", null, h("a", { href: href("comms") }, "Back to Chat")));
+  if (!f) return h("div", { class: "page fp" }, S.foci && !S.foci.failed ? empty((lookA() ? `No project called ${ctx.arg}. It may have been merged or renamed.` : `No focus called ${ctx.arg}. It may have been merged or renamed.`), { kind: "empty" }) : waiting(fociFailed(), "Reading…", (lookA() ? "the projects" : "the focuses")), h("p", null, h("a", { href: href("comms") }, "Back to Chat")));
   const st = stateOf(id), rows = threadsOf(id), active = rows.filter(r => r.active && !archived(r.th)), quiet = rows.filter(r => !r.active && !archived(r.th)), arch = rows.filter(r => archived(r.th));
   const ag = agentsOf(id), needs = needsOf(id), live = needs.filter(w => w.src !== "summary"), asked = askedOf(id), sum = f.summary, checks = f.checks || [], done = checks.filter(c => finished(c));
   const now = sumLines(sum, "now"), lately = sumLines(sum, "lately"), up = updatedAt(f, rows), name = focusName(f);
@@ -457,10 +457,10 @@ function page(ctx) {
         f.misc ? null : h("div", { class: "fp-state" }, lead && lead.state ? leadWord(lead, since, st.key === "moving" || st.moving) : statusWord(st.tone, st.word), ag.now.length && !simpleOn() ? h("span", { class: "fc-ag" }, ag.now.slice(0, 4).map(n => agentRef(n, { pill: true }))) : null,
           pz && pz.held ? pausedStrip("focus", id, null, ctx.update) : null),
         h("h1", { class: "fp-title" }, name),
-        h("p", { class: "fp-aim" }, f.misc ? "Conversations not filed under a focus." : f.aim || null),
+        h("p", { class: "fp-aim" }, f.misc ? (lookA() ? "Conversations not in a project." : "Conversations not filed under a focus.") : f.aim || null),
         simpleOn() ? null : h("p", { class: "fp-meta" }, meta)),
       actions),
-    fociFailed() ? h("p", { class: "fmsg", "data-tone": "warn", role: "status" }, "Couldn't refresh this focus; this is what was read last. ", button("Try now", () => loadFoci(true).then(() => ctx.update()), { kind: "quiet", size: "s" })) : null,
+    fociFailed() ? h("p", { class: "fmsg", "data-tone": "warn", role: "status" }, (lookA() ? "Couldn't refresh this project; this is what was read last. " : "Couldn't refresh this focus; this is what was read last. "), button("Try now", () => loadFoci(true).then(() => ctx.update()), { kind: "quiet", size: "s" })) : null,
     h("div", { class: "fp-grid" },
       // The main column (the Nov 8 handoff §3.3, the box kept where the person put it): Needs you, Now, To do, For you here and the box, Conversations, Lately.
       h("div", { class: "fp-main" },
@@ -486,7 +486,7 @@ function page(ctx) {
 }
 
 export default {
-  id: "focus", label: "Focus", tab: false,
+  id: "focus", get label() { return lookA() ? "Project" : "Focus"; }, tab: false,
   // Arriving is a look (core/foci.js markSeen): the marks count from the look before this visit, and the focus's home card counts as read from now.
   enter(ctx) { if (!ctx.arg) { location.hash = "#comms"; return; } const id = idOf(ctx.arg); if (id) markSeen(id, true); loadFoci(true).then(() => ctx.update()); },
   leave: chatLeave, escape: chatEscape,

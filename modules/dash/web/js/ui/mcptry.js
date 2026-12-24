@@ -3,7 +3,7 @@
 // Nothing runs until the person presses a button: listing a server's tools starts its code too.
 import { h, tr } from "../core/dom.js";
 import { can, jget, post } from "../core/store.js";
-import { block, button, field, fieldErr, input, invalid, empty } from "./kit.js";
+import { backBeside, block, button, field, fieldErr, fullOver, input, invalid, empty } from "./kit.js";
 import { confirm } from "./dialog.js";
 
 const T = {};
@@ -280,7 +280,7 @@ export function tryBlock(update) {
     T.why ? empty(T.why, { kind: "error" })
       : !T.list.length ? h("p", { class: "muted" }, "None connected yet. Ask an agent to make you a tool, and it shows here.")
       : [T.bare ? h("p", { class: "mcp-try-bare" }, BARE) : null,
-         T.may ? null : h("p", { class: "muted" }, "Running a tool from here needs the full sign-in."),
+         T.may ? null : h("p", { class: "muted" }, fullOver() ? ["Full mode has ended. Sign in again to run a tool.", " ", backBeside()] : "Your sign-in can't run tools from here."),
          h("ul", { class: "list mcp-try-list" }, T.list.map(server))]);
 }
 

@@ -64,7 +64,7 @@ export function markup(it, thread, { root, body, key, where }) {
   const box = h("textarea", { class: "pv-mk-in", rows: 2, placeholder: tr("What should change here?"), "aria-label": tr("Your note") });
   const q = h("div", { class: "pv-mk-q" });
   const card = h("div", { class: "pv-mk-card", role: "dialog", "aria-label": tr("Add a note"), hidden: true }, q, box,
-    h("div", { class: "pv-mk-row" }, h("span", { class: "meta" }, tr(isMac ? "Enter adds · ⌘Enter sends · Esc cancels" : "Enter adds · Ctrl+Enter sends · Esc cancels")),
+    h("div", { class: "pv-mk-row" }, h("span", { class: "meta" }, tr(isMac ? "Enter adds, ⌘Enter sends, Esc cancels" : "Enter adds, Ctrl+Enter sends, Esc cancels")),
       button("Cancel", () => shut(), { size: "s", kind: "quiet" }), button("Add", () => add(), { size: "s", kind: "primary" })));
   root.append(note, card);
   card._shut = () => shut();   // the panel's Escape (js/ui/preview.js) closes the card and drops a box drawn for it

@@ -155,7 +155,7 @@ LEFT_OUT = re.compile(r"(?i)\b(?:i|we) (?:still )?(?:couldn['’]?t|can['’]?t|
                       r"\bneeds? (?:an? |your )(?:[\w-]+ ){0,2}(?:api key|key|token|login)\b")
 
 
-def post_note(name, run, text):
+def post_note(name, run, text, pid=""):
     """For `hive post`: a post that says something could not be opened, or needs a key, and names no filed wall. Once a run."""
     try:
         body = re.sub(r"```.*?```|`[^`\n]*`|^>.*$", " ", text or "", flags=re.S | re.M)
@@ -166,10 +166,10 @@ def post_note(name, run, text):
         mark.parent.mkdir(parents=True, exist_ok=True); mark.touch()
         with (STATE / "walls.jsonl").open("a") as f: f.write(json.dumps({"at": time.time(), "name": name, "rule": "post"}) + "\n")
         have = named_keys(body)
-        s = f'hive post: this says "{m.group(0)}".'
+        s = f'hive post: posted{" as " + pid if pid else ""}, and it can be read: don\'t send it again. It says "{m.group(0)}".'
         if have: s += " Saved here already: " + ", ".join(r["name"] for r in have) + " (`hive keys " + have[0]["name"] + "` says how to use it)."
         else: s += " `hive keys WORD` shows whether a key is saved."
-        return s + ' If nothing here opens it, file it so someone picks it up: hive wall "THING" "what you needed it for", and tell the reader what was left out.'
+        return s + ' If nothing here opens it, file it so someone picks it up: hive wall "THING" "what you needed it for".'
     except Exception: return ""
 
 

@@ -30,6 +30,8 @@ The same model call also picks reusable facts out of result posts: at most one d
 """
 import argparse, bisect, datetime as dt, hashlib, importlib.util, json, os, random, re, subprocess, sys
 from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parent))
+import plainfile  # noqa: E402
 
 HOME = Path.home()
 CORE, STATE = HOME / "core", HOME / ".hive"
@@ -595,7 +597,7 @@ def ticked_rungs():
     """Every ticked rung of every project: a tick carries the id of its result post (goals.py brief)."""
     out = []
     for f in (HOME / "projects").glob("*/goals.md"):
-        try: out += [l for l in f.read_text(errors="replace").splitlines() if re.match(r"\s*- \[x\]", l, re.I)]
+        try: out += [l for l in plainfile.read_text(f, HOME).splitlines() if re.match(r"\s*- \[x\]", l, re.I)]
         except OSError: pass
     return "\n".join(out)
 
@@ -736,9 +738,10 @@ def write_draft(g, run, mine):
     thread, day = str(src.get("thread") or run.get("thread") or "none"), iso()[:10]
     path = DRAFTS / f"{re.sub(r'[^A-Za-z0-9_.-]+', '-', thread)[:80]}-{day}.md"
     if any(r.get("path") == str(path) for r in jsonl(DRAFT_LOG)): return None   # counted from the log too: a draft the dream already moved still used the day
-    DRAFTS.mkdir(parents=True, exist_ok=True)
+    root = plainfile.guarded(path, HOME)
+    plainfile.make_folder(path.parent, root) if root else DRAFTS.mkdir(parents=True, exist_ok=True)
     try:
-        with open(path, "x") as f: f.write(f"# {title}\n\n{text}\n\nDraft by the hourly grader, not checked. Source: post {src.get('id')} by {src.get('from')}, thread {thread}, {day}. `hive read --id {src.get('id')}` for all of it.\n")
+        with plainfile.opened(path, root, "x", links=not root) as f: f.write(f"# {title}\n\n{text}\n\nDraft by the hourly grader, not checked. Source: post {src.get('id')} by {src.get('from')}, thread {thread}, {day}. `hive read --id {src.get('id')}` for all of it.\n")
     except FileExistsError: return None
     append(DRAFT_LOG, {"at": iso(), "path": str(path), "post": src.get("id"), "thread": thread, "run": run.get("key")})
     return path

@@ -11,6 +11,7 @@ import { href } from "../core/router.js";
 import { confirm } from "./dialog.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
 import { sideOn } from "./chatlook.js";
+import { lookA } from "./looka.js";
 
 export const meta = th => (S.threadMeta && S.threadMeta[th]) || {};
 export const pinned = th => !!meta(th).pin;
@@ -187,8 +188,8 @@ export function setupAct(a, p, answer) {
 /** The focus name over the title, a link to the focus page; Misc when it has none. */
 export function threadCrumb(th) {
   const f = focusOf(th);
-  return h("nav", { class: "cm-crumb", "aria-label": "Focus" },
-    h("a", { href: href("focus", f || "misc"), title: f ? "Open the focus this conversation is filed under" : "Not filed under a focus" }, f ? focusName(f) : "Other"),
+  return h("nav", { class: "cm-crumb", "aria-label": (lookA() ? "Project" : "Focus") },
+    h("a", { href: href("focus", f || "misc"), title: f ? (lookA() ? "Open the project this conversation is in" : "Open the focus this conversation is filed under") : (lookA() ? "Not in a project" : "Not filed under a focus") }, f ? focusName(f) : (lookA() ? "Chats" : "Other")),
     icon("chevron-right"));
 }
 /** Title menu rows: This chat (Files here where the panel keeps to files), Approvals here (approvals: {n, open}, with the count of cards waiting), Your messages in Yours, and Copy link. close() shuts the menu. Stop the agents here comes back when the server can stop every agent in one conversation (design pass 12-13 #14: no half-built rows). */

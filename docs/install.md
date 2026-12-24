@@ -15,7 +15,7 @@ It asks for your password once, makes a Linux user called `hive`, installs git, 
 - Checked on Ubuntu 24.04, Debian 12 and Fedora: a fresh install with a real systemd user session (in containers, using the own-account install below) left no failed units, and every scheduled job ran clean when started by hand.
 
 **Signing the desktop app's messages.** On a main install (not `--this-account`), root keeps a Hive id and the app keys it has pinned in `/var/lib/hive-word/<user>/pins.json`, which the Hive's user can read but not change. When the Hive app runs the install line, it passes its public key, root pins it, and the installer says the Hive id. Running the line again pins a new app key too; a key root withdrew stays withdrawn.
-- With systemd, running `sudo ./install.sh` also sets up a small root service on `127.0.0.1:857` (`hive-pin.socket`) that takes the app's pin requests, relayed by the Hive's web app.
+- With systemd, running `sudo ./install.sh` also sets up a small root service on `127.0.0.1:857` (`hive-pin.socket`) that takes the app's pin requests, relayed by the Hive's web app. Where the system's service folder is read-only (as on NixOS, which is not supported yet), the install skips this and says so, and the app's messages show as unproved until a key is pinned.
 - On a server where no app handed over a key, a first install with `sudo ./install.sh` prints a `hive://` link at the end. In the Hive app, choose Add a Hive and paste it. It works once, within 24 hours, so keep it to yourself.
 - For a new link, run `sudo hive-admin pin-link USER`; it replaces any older one. The one-line installer doesn't print the link, so use this command there. If it says the machine has no pinner, run `sudo ./install.sh` again.
 - With `--this-account` the Hive runs as you, so its messages can't be proved there.
@@ -72,4 +72,4 @@ What it does not cover:
 - **Other Linux versions and non-systemd systems.** Only the three above are tried.
 - **A machine with years of other software on it.** The containers are clean, so a clash with something you already run would not show up here.
 
-<!-- Checked against install.sh 2026-12-23: it now also links `kb` into ~/.local/bin beside `hive`, for agents to use; nothing above changes. -->
+<!-- Checked against install.sh 2026-12-23: it now also links `kb` into ~/.local/bin beside `hive`, for agents to use; nothing above changes. Again 2026-12-23: services now run the python3 on PATH when there is none at /usr/bin/python3 (a step towards NixOS, which is not supported yet); nothing above changes. Again 2026-12-24: a read-only service folder now skips the pin link with a note (added above); making /usr/local/sbin and finding bash by path change nothing above. -->

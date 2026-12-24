@@ -911,7 +911,7 @@ a.rc-cite{text-decoration:none;font-weight:600}
 /* ---- equations ---- */
 .rc-eq{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s3);margin:var(--s3) 0;padding:var(--s2) 0}
 .rc-eq-b{overflow-x:auto;text-align:center;padding:var(--s1) 0;font-size:1.1em;min-width:0}
-.rc-eq-a{position:absolute;right:0;top:-10px;display:none;background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r-m);box-shadow:var(--e1);z-index:2}
+.rc-eq-a{position:absolute;right:0;top:-10px;display:none;background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r-m);box-shadow:var(--e1);z-index:1}
 .rc-eq:hover .rc-eq-a,.rc-eq:focus-within .rc-eq-a{display:flex}
 @media (hover:none){.rc-eq-a{position:static;display:flex;grid-column:1/-1;justify-self:end;box-shadow:none;border:0;background:none}}
 
@@ -1154,11 +1154,14 @@ span.msg-thumb,span.msg-file{cursor:default}
 .msg-thumb[data-broken]::before{content:"Can't show this image";display:grid;place-items:center;height:112px;background:var(--sunken);border-radius:var(--r-s);color:var(--ink-3)}
 .md :is(td,th){overflow-wrap:anywhere;min-width:4ch}   /* one long word in a cell wraps, so the other columns stay in view */
 /* a file card: a small page with the type on it, the name and what it is, and Open (the way Claude shows a file it made) */
-.msg-file{display:inline-flex;align-items:center;gap:12px;width:min(100%,330px);padding:8px 10px 8px 8px;min-width:0;border-radius:var(--r-l);transition:border-color .12s,box-shadow .12s}
+.msg-file{display:inline-flex;align-items:center;align-self:flex-start;gap:12px;width:min(100%,330px);padding:8px 10px 8px 8px;min-width:0;border-radius:var(--r-l);transition:border-color .12s,box-shadow .12s}
 .msg-file:hover{box-shadow:var(--e1)}
 .msg-file>b{flex:none;position:relative;display:flex;align-items:flex-end;justify-content:center;width:38px;height:46px;padding:0 0 6px;border:1px solid var(--line-2);border-radius:4px 10px 4px 4px;background:var(--bg);font-size:var(--fs-micro);font-weight:var(--w-bold);letter-spacing:.03em;color:var(--ink-2);line-height:1;transform:rotate(-3deg)}
 .msg-file>b::before{content:"";position:absolute;top:9px;left:7px;right:7px;height:12px;background:repeating-linear-gradient(var(--line-2) 0 1.5px,transparent 1.5px 4.5px)}
 .msg-file:hover>b{transform:rotate(0)}
+.msg-file>b[data-pic]{width:58px;padding:0;overflow:hidden;border-radius:var(--r-s);transform:none}   /* a board or a part: a picture of it (ui/designmeta.js) */
+.msg-file>b[data-pic]::before{content:none}
+.msg-file>b[data-pic]>img{display:block;width:100%;height:100%;object-fit:cover}
 @media (prefers-reduced-motion:no-preference){.msg-file>b{transition:transform .15s}}
 .msg-file>span:not(.msg-open){flex:1;display:flex;flex-direction:column;gap:1px;min-width:0}
 .msg-file .msg-fn{font-size:var(--fs-body,14px);font-weight:500}
@@ -1207,7 +1210,8 @@ body[data-pv-drag] .pv-frame{pointer-events:none}
 /* Expanded: the file takes the whole window, the chat waits under it (Expand in the header; again to go back to the side). */
 body[data-pv-full] .pv{left:8px;width:auto}
 body[data-pv-full] .pv-grip{display:none}
-html:not([data-has-pvfiles]) body[data-pv-full] .pv-s>:not(.pv-frame,.pv-img,.pv-media,.pv-pg,.pv-ed){max-width:900px;margin-inline:auto}
+/* What fills the panel (a board or 3D view, a web page, a video) stays out of this: in the panel's column an auto margin shrinks it to its content, and a board has none, so Expand left it blank */
+html:not([data-has-pvfiles]) body[data-pv-full] .pv-s>:not(.pv-frame,.pv-page,.pv-av,.pv-img,.pv-media,.pv-pg,.pv-ed,.cad){max-width:900px;margin-inline:auto}
 body[data-pv-full] :is(#top,#main){margin-right:0}
 .pv-full[aria-pressed=true]{background:var(--sunken);color:var(--ink)}
 .pv-link[data-ok]{color:var(--accent)}
@@ -1259,7 +1263,9 @@ body[data-pv-full] :is(#top,#main){margin-right:0}
 .pf-none{margin:4px 6px}
 .pf-row{display:flex;align-items:center;gap:8px;width:100%;padding:6px;border:0;border-radius:var(--r-m);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .pf-row:hover,.pf-row:focus-visible{background:var(--sunken)}
-.pf-row .pv-badge{min-width:3.2em;text-align:center}
+.pf-row .pv-badge{box-sizing:border-box;min-width:40px;padding:0 2px;text-align:center}   /* as wide as a picture, so the names stand in one line */
+.pf-row .pv-badge[data-pic]{width:40px;height:30px;padding:0;overflow:hidden}   /* a board or a part: a picture of it (ui/designmeta.js) */
+.pv-badge[data-pic]>img{display:block;width:100%;height:100%;object-fit:cover}
 @media (pointer:coarse),(max-width:640px){.pf-row{min-height:44px}}
 a.pf-row{box-sizing:border-box;text-decoration:none}
 .pf-n{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
@@ -1285,7 +1291,7 @@ button.cs-go:hover{text-decoration:underline;text-underline-offset:2px}
 .cs-job-t{flex:1 1 0}
 .cs-jobs .cm-job-age{margin-left:0;white-space:nowrap}
 .cs-job-l{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--ink-3)}   /* the newest line it wrote: two rows, the rest on hover */
-/* Where a job or a helper runs (ui/helpers.js runsOn): its computer, the graphics card or the processor, its project. Quiet, after what it is. */
+/* Where a job or a helper runs (ui/helpers.js runsOn): its computer, GPU or CPU, its project. Quiet, after what it is. */
 .ron{color:var(--ink-3)}
 .cs-job-on{font-size:var(--fs-meta)}
 .cs-lanes{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
@@ -1328,11 +1334,11 @@ button.cs-go:hover{text-decoration:underline;text-underline-offset:2px}
 @media (pointer:coarse),(max-width:640px){.cs-fold>summary{--p:calc((44px - 1lh)/2);padding-block:var(--p)}.cs-fold>summary::before{top:calc(var(--p) + .5lh - 4px)}.cs-rules .cs-ch{display:flex;width:max-content;margin-inline-start:-11px}}
 @media (prefers-reduced-motion:reduce){.cs-fold>summary::before{transition:none}}
 html[data-look=a] .cs-state>.cm-row-st:has(>.st:is([data-tone=ended],[data-tone=quiet],:not([data-tone]))){display:none}   /* a mark at rest isn't drawn: no gap where it would be */
-.cs:not([data-empty])+.pf-here[data-none]>:not(.pf-all){display:none}
+.cs:not([data-empty])+.pf-here[data-none]>:not(.pf-all),.cs:not([data-empty])+.dgn-chat+.pf-here[data-none]>:not(.pf-all){display:none}
 /* the card that opens by itself: this conversation's first few files and a way to the rest, never a scrolling list (files.js) */
 .pf-all,.pv[data-kind=files][data-auto] .pf-sec~.pf-sec{display:none}
 .pv[data-kind=files][data-auto] :is(.pf-x){display:none}
-:is(.pv[data-kind=files][data-auto],.cs+.pf-here) .pf-all{display:block;margin:6px 0 2px;padding:6px;font-size:var(--fs-meta)}
+:is(.pv[data-kind=files][data-auto],.cs+.pf-here,.cs+.dgn-chat+.pf-here) .pf-all{display:block;margin:6px 0 2px;padding:6px;font-size:var(--fs-meta)}
 .pf-n>.meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-micro)}
 .pf-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:0 6px 4px;font-size:var(--fs-meta)}
 .pf-crumb{padding:1px 4px;border:0;border-radius:var(--r-s);background:transparent;color:var(--accent-ink,var(--accent));font:inherit;cursor:pointer}
@@ -2529,7 +2535,7 @@ body[data-pv-full] .sc{max-width:820px;margin:0 auto;width:100%}
 .cm-qbar{position:sticky;top:-4px;z-index:5;isolation:isolate;display:flex;align-items:center;gap:10px;max-width:var(--chat-col);margin:0 auto;padding:14px 6px 14px 12px;background:var(--bg);color:var(--ink);font-size:var(--fs-small)}
 .cm-qbar::before{content:"";position:absolute;z-index:-1;inset:8px 0;border-radius:var(--r-pill);background:var(--accent-bg)}   /* the pill sits on a solid band up to the head, so messages never show through or over it */
 .cm-qbar>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cp>.cp-err{width:100%;max-width:var(--chat-col);margin:0 auto 6px}
+.cp>:is(.cp-err,.cp-reply){width:100%;max-width:var(--chat-col);margin:0 auto 6px;box-sizing:border-box}   /* over the signed box: as wide as the box. The "Quoting…" line ran from the pane's left edge to under the side panel, its × with it (the person, 1223213606ae) */
 
 /* ---- top-bar pills that open a page (usage-total, ae5b4): the anchor covers the pill, so the pill keeps its look above ---- */
 .top-pill{position:relative}
@@ -2669,7 +2675,7 @@ body[data-pv-full] .sc{max-width:820px;margin:0 auto;width:100%}
 .rc-find-q{width:100%;height:30px;margin-bottom:var(--s2)}
 .rc-sec>summary{display:flex;align-items:baseline;gap:var(--s2);padding:7px 0 5px;cursor:pointer;list-style:none}
 .rc-sec>summary> :is(h1,h2,h3,h4,h5,h6){margin:0}
-.msg[data-report]:not([data-who=me])>.msg-h,:root[data-dev] .msg[data-report]>.msg-h{display:flex;position:sticky;top:0;right:auto;left:auto;z-index:4;min-height:30px;background:var(--surface);padding:2px 0}
+.msg[data-report]:not([data-who=me])>.msg-h,:root[data-dev] .msg[data-report]>.msg-h{display:flex;position:sticky;top:0;right:auto;left:auto;z-index:2;min-height:30px;background:var(--surface);padding:2px 0}
 .msg[data-report][data-cont]>.msg-h>:not(.msg-end){display:revert}
 .msg[data-report] :is(h1,h2,h3,h4,h5,h6,.rc-block,.rc-fig){scroll-margin-top:44px}
 dialog.rc-rail{position:fixed;inset:0 0 0 auto;margin:0;width:min(360px,100%);height:100dvh;max-height:100dvh;max-width:100%;border:0;border-left:1px solid var(--line);background:var(--surface);color:var(--ink);padding:var(--s3);font-size:var(--fs-small)}
@@ -3343,6 +3349,7 @@ input.fp-box:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .mf-row[data-pv-on]{background:var(--hover);box-shadow:inset 2px 0 0 var(--accent)}
 .mf-row>.mf-i{grid-row:1/3;display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:var(--r-s);background:var(--sunken);color:var(--ink-2);font-size:var(--fs-micro);font-weight:var(--w-bold);letter-spacing:.02em}
 .mf-row>.mf-i .ic{width:16px;height:16px}
+.mf-row>.mf-i>img{display:block;width:100%;height:100%;border-radius:inherit;object-fit:cover}
 .mf-row>.lr-t{grid-column:2;font-size:var(--fs-small);font-weight:var(--w-med)}
 .mf-row>.lr-t>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mf-row>.lr-x{grid-column:3;grid-row:1;margin:0;font-size:var(--fs-meta);color:var(--ink-3);white-space:nowrap}
@@ -4369,7 +4376,7 @@ button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--
 .dec-opts{flex:0 0 100%;display:grid;gap:2px;margin-bottom:4px;font-size:var(--fs-small);line-height:1.45;color:var(--ink-2);overflow-wrap:anywhere;white-space:normal;text-align:start}
 .dec-opt>b{font-weight:var(--w-med);color:var(--ink)}
 /* a question is read whole where it is answered: on its own page, on a phone, and wherever its choices are the buttons */
-.yr-needs .cm-need-q,.cm-need:has(.dec[data-kind=choice]) .cm-need-q,html[data-look=a] li:has(.dec[data-kind=choice]) .pj-wait-t{display:block;overflow:visible;overflow-wrap:anywhere}
+.yr-needs .cm-need-q,.cm-need:has(.dec[data-kind=choice]) .cm-need-q,html[data-look=a] li:has(.dec[data-kind=choice]) .pj-wait-t{display:block;overflow:visible;overflow-wrap:anywhere;white-space:normal}
 @media (max-width:640px){.cm-need-q,html[data-look=a] .pj-wait-t{display:block;overflow:visible;overflow-wrap:anywhere}}
 /* The Outbox page (views/outbox.js): an attached PNG or JPEG as a small picture, the line under it */
 .ob-file{margin:0 0 var(--s2)}
@@ -5031,6 +5038,11 @@ button.ink-mi:active{background:var(--tint)}
 .cp-start{display:flex;gap:4px;width:100%;max-width:var(--chat-col);margin:0 auto 4px}   /* Whiteboard and Document over the signed box (composer.js startRow) */
 .cp-start .btn{color:var(--ink-3)}
 .cp-start .btn:hover{color:var(--ink)}
+.cp-proj{display:flex;align-items:center;gap:4px;margin-left:auto;min-width:0;color:var(--ink-3);font-size:var(--fs-meta)}   /* the project a new chat goes in, over the signed box (projPick) */
+.cp-proj select{min-width:0;max-width:220px;height:28px;padding:0 2px;border:0;border-radius:var(--r-m);background:transparent;color:inherit;font:inherit;text-overflow:ellipsis;cursor:pointer}
+.cp-proj option{background:var(--surface);color:var(--ink)}
+.cp-proj:hover,.cp-proj[data-picked]{color:var(--ink)}
+@media (max-width:600px){.cp-proj select{height:40px}}
 .cp-root .rb-f{display:block;width:100%;border:0;background:transparent;color-scheme:normal}
 .cp-root .rb-note{margin-top:var(--s-2,8px);padding:var(--s-2,8px) var(--s-3,12px);border:1px solid var(--edge);border-radius:var(--r-l);background:var(--surface)}
 .cp-root .rb-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
@@ -5084,3 +5096,41 @@ button.ink-mi:active{background:var(--tint)}
 .sh-url{width:100%;min-width:0;font-family:var(--mono,monospace);font-size:.85em}.sh-link-a{display:flex;gap:var(--s2);flex-wrap:wrap}
 /* E377: Settings, Share links — every link the Hive keeps, one bordered row each (the dialog's .sh-link look), the address wrapping instead of widening the page. */
 .sh-said{font-size:var(--fs-meta);color:var(--ink-3);margin:0}.sh-said:empty{display:none}.sh-set{list-style:none;margin:0 0 var(--s3);padding:0;display:grid;gap:var(--s2)}.sh-set-row{border:1px solid var(--line);border-radius:var(--r-m,8px);padding:var(--s2) var(--s3);display:grid;gap:6px;min-width:0}.sh-set-row p{margin:0}.sh-set-url{font-family:var(--mono,monospace);font-size:.85em;overflow-wrap:anywhere;word-break:break-all}
+
+/* ---- the usage page's graph (ui/usagegraph.js): work done as stacked bars, each plan's week as lines under it, one key for both ---- */
+.ug{display:flex;flex-direction:column;gap:var(--s5);min-width:0}
+.ug-top{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s2) var(--s4)}
+.ug-key{display:flex;flex-wrap:wrap;gap:6px var(--s4);margin:0;padding:0;list-style:none;font-size:var(--fs-meta);color:var(--ink-2);line-height:20px}
+.ug-key>li{display:flex;align-items:center;gap:6px;margin:0;white-space:nowrap}
+.ug-key b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+.ug-dot{display:inline-block;flex:none;width:10px;height:10px;border-radius:3px;background:var(--c)}
+.ug-sw{flex:none;margin:-6px -10px 0 0}
+.ug-fig{margin:0;min-width:0}
+.ug-fig>figcaption{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:0 0 12px;font-size:var(--fs-meta);color:var(--ink-3)}
+.ug-fig>figcaption>b{font-weight:500;color:var(--ink)}
+.ug-plot{display:grid;grid-template-columns:minmax(0,1fr) 40px;column-gap:8px}
+.ug-area{position:relative;height:96px;border-bottom:1px solid var(--line-2,var(--line));touch-action:pan-y}
+.ug-plot[data-tall] .ug-area{height:176px}
+.ug-grid{position:absolute;left:0;right:0;border-top:1px solid var(--line);pointer-events:none}
+.ug-bars{position:absolute;inset:0;display:flex;align-items:flex-end;gap:2px}
+.ug-bar{flex:1 1 0;min-width:0;max-width:24px;margin:0 auto;display:flex;flex-direction:column;gap:2px;overflow:hidden;border-radius:4px 4px 0 0}
+.ug-bar[data-low]{gap:0}   /* a part under 4px is all gap otherwise */
+.ug-bar:not(:empty){min-height:2px}
+.ug-bar>i{display:block;flex:1 1 0;min-height:0;background:var(--c)}
+.ug-area>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.ug-area .p-line{fill:none;stroke:var(--c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.ug-end{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px var(--surface)}
+.ug-y{display:flex;flex-direction:column;justify-content:space-between;font-size:var(--fs-micro);color:var(--ink-3);font-variant-numeric:tabular-nums}
+.ug-y>span{height:0;line-height:0;white-space:nowrap}
+.ug-x{position:relative;height:18px;font-size:var(--fs-micro);color:var(--ink-3)}
+.ug-x>span{position:absolute;top:5px;transform:translateX(-50%);line-height:1.2;white-space:nowrap}
+.ug-x>span[data-edge]{transform:none}
+.ug-tbl>caption{padding:0 8px 6px;text-align:left;font-size:var(--fs-meta);font-weight:500;color:var(--ink)}
+.ug-tbl th .ug-dot{margin-right:6px}
+table.ug-tbl tbody th{padding:6px 8px;border-top:1px solid var(--line);font-weight:400;vertical-align:baseline}
+table.ug-tbl tr:last-child th{border-bottom:1px solid var(--line)}
+.ug-tbl td.r{font-variant-numeric:tabular-nums}
+@media (forced-colors:active){.ug-dot,.ug-bar>i,.ug-end{forced-color-adjust:none}}
+@media (max-width:700px){.ug-plot[data-tall] .ug-area{height:150px}.ug-y,.ug-x{font-size:12px}.ug-plot{grid-template-columns:minmax(0,1fr) 38px;column-gap:6px}
+ .ug-top{flex-wrap:wrap}.ug-key{flex:1 0 100%}.ug-sw{margin:-4px 0 -8px -10px}
+ .ug-tbl tr>:first-child{position:sticky;left:0;background:var(--surface)}}

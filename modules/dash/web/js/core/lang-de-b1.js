@@ -79,7 +79,6 @@ export default {
   "The machine's admin": "Der Administrator der Maschine",
   "The tracks and chats go back where they were. Any moved again since then stay where they are now.": "Die Spuren und Chats kehren dorthin zurück, wo sie waren. Was seitdem erneut verschoben wurde, bleibt, wo es jetzt ist.",
   "This project has no tracks or chats to move.": "Dieses Projekt hat keine Spuren oder Chats zum Verschieben.",
-  "This project is retired, not deleted: its old link opens the new one, and you can undo the merge from the new one's History for a week.": "Dieses Projekt wird stillgelegt, nicht gelöscht: Sein alter Link öffnet das neue, und du kannst das Zusammenführen eine Woche lang im Verlauf des neuen rückgängig machen.",
   "This sign-in can't see the machine.": "Diese Anmeldung kann die Maschine nicht sehen.",
   "To-dos": "Aufgaben",
   "To-dos and files": "Aufgaben und Dateien",
@@ -104,4 +103,7 @@ export default {
   "the machine": "die Maschine",
   "tick at least one track or chat": "wähle mindestens eine Spur oder einen Chat",
   "· waits on you": "· wartet auf dich",
+  "API prices, not billed": "zu API-Preisen, nicht berechnet",
+  "Agents counts the agents started in the span. Tokens and cost count all the work finished in it, also by agents that started earlier, at API list prices; nobody is billed this. Time adds up every run, so two agents at once count twice.": "Agenten zählt die im Zeitraum gestarteten Agenten. Tokens und Kosten zählen alle darin abgeschlossene Arbeit, auch die von früher gestarteten Agenten, zu API-Listenpreisen; niemandem wird das berechnet. Die Zeit summiert alle Läufe, zwei Agenten gleichzeitig zählen also doppelt.",
+  __patterns: [[/^(\$[\d.,\s]+) today$/, "$1 heute"]],
 };

@@ -23,6 +23,8 @@ On while config.json has "shownotes": true. Everything here returns "" on any er
 """
 import collections, json, os, re, sys, time
 from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parent))
+import plainfile  # noqa: E402
 
 HOME = Path.home()
 CORE = Path(__file__).resolve().parent
@@ -67,7 +69,7 @@ def scan(kb=None):
     out = []
     for f in sorted((kb or KB).glob("*.md")):
         try:
-            with f.open(errors="replace") as fh: head = fh.read(HEAD)
+            head = plainfile.read_text(f, f.parent.parent, head=HEAD)
         except OSError: continue
         if "hows when:" in head or "tops when:" in head or "tops on script:" in head:
             if (n := parse(head, f.name)): out.append(n)

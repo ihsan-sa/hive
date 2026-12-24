@@ -125,6 +125,8 @@ export default {
     [/^(is|are) finishing for (.+), which has ended(?: \((.+)\))?(\.?)$/, (_, v, who, a, dot) => `종료된 ${who === "an agent" ? "에이전트" : who}${a ? " (" + a + ")" : ""}을(를) 위해 마무리 중입니다${dot ? "." : ""}`],
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `게시판의 에이전트가 시작한 것이 아니므로 이에 대해 연락할 상대가 없습니다. 실행 주체는 ${w === "Something outside the board" ? "게시판 밖의 무언가" : w === "the Hive" ? "Hive" : w}입니다.`],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `최근 24시간 동안 에이전트 ${a}개와 도우미 ${n}개가 종료되었습니다.`],
+    [/^started by (\S+)$/, (_, w) => `${w}이(가) 시작함`],
+    [/^started by (\S+) at (.+)$/, (_, w, t) => `${w}이(가) ${t}에 시작함`],
     [/^not started by an agent (is|are) also running\.$/, () => `에이전트가 시작하지 않은 것도 실행 중입니다.`],
     [/^(\d+) process(es)?$/, (_, n) => `프로세스 ${n}개`],
     [/^(\d+) process(es)? · Claude Code or Codex run by a session or program outside the board$/, (_, n) => `프로세스 ${n}개 · 게시판 밖의 세션 또는 프로그램이 실행한 Claude Code 또는 Codex`],

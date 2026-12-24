@@ -195,6 +195,26 @@ def records():
         if isinstance(r, dict) and r.get("kind"): out.append(r)
     return out
 
+BRIEFS = {}   # FILE: (its inode, how far it was looked through, whether a brief was in it)
+
+def any_brief():
+    """Whether anybody ever gave a group instructions or files: the starter asks at every start, and with none it needs no other read
+    (2026-12-24: 270 MB and 1.3 s of processor a start, for no group at all). The store is only added to, so only its new lines are looked
+    at; one that was replaced or got shorter is looked through again. A last line still being written waits for the next look."""
+    try:
+        with open(FILE, "rb") as fh:
+            s = os.fstat(fh.fileno()); ino, at, found = BRIEFS.get(str(FILE), (None, 0, False))
+            if ino != s.st_ino or s.st_size < at: at, found = 0, False
+            if not found:
+                fh.seek(at)
+                for ln in fh:
+                    if not ln.endswith(b"\n"): break
+                    at += len(ln)
+                    if b'"brief"' in ln: found = True; break
+            BRIEFS[str(FILE)] = (s.st_ino, at, found)
+            return found
+    except FileNotFoundError: return False
+
 def append(rec):
     import fcntl
     rec = {**rec, "from": rec.get("from") or who(), "at": rec.get("at") or now()}
@@ -210,7 +230,9 @@ def append(rec):
 def priorities(text=None):
     """The person's focuses from kb/priorities.md, in their order: [{id, name, n, thread}], id = the focus's own thread."""
     if text is None:
-        try: text = (KB / "priorities.md").read_text(errors="replace")
+        if (d := str(Path(__file__).resolve().parent)) not in sys.path: sys.path.append(d)   # -I leaves it out
+        import plainfile
+        try: text = plainfile.read_text(KB / "priorities.md", KB.parent)
         except OSError: return []
     seen, out = set(), []
     for n, title, th, rest in FOCUS_LINE.findall(text):
@@ -954,6 +976,7 @@ def openers(threads, board=None):
                 if not isinstance(p, dict) or not p.get("id"): continue
                 th = p.get("thread") or p["id"]
                 if th in want and th not in out: out[th] = p
+                if len(out) == len(want): break   # each one's first post is all that is asked
     except OSError: pass
     return out
 

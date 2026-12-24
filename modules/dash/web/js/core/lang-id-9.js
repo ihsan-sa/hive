@@ -275,6 +275,8 @@ export default {
     [/^(is|are) finishing for (.+), which has ended(?: \((.+)\))?(\.?)$/, (_, v, who, a, dot) => `menyelesaikan untuk ${who === "an agent" ? "seorang agen" : who}, yang sudah berakhir${a ? " (" + a + ")" : ""}${dot}`],
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `Tidak ada agen di papan yang memulai ini, jadi tidak ada yang bisa dikirimi pesan tentangnya. Yang menjalankannya adalah ${w === "Something outside the board" ? "sesuatu di luar papan" : w === "the Hive" ? "Hive" : w}.`],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `${a} agen dan ${help(n)} selesai dalam 24 jam terakhir.`],
+    [/^started by (\S+)$/, (_, w) => `dimulai oleh ${w}`],
+    [/^started by (\S+) at (.+)$/, (_, w, t) => `dimulai oleh ${w} pukul ${t}`],
     [/^not started by an agent (is|are) also running\.$/, (_, v) => `tidak dimulai oleh agen juga berjalan.`],
     [/^(\d+) process(es)?$/, (_, n) => `${n} proses`],
     [/^(\d+) process(es)? · Claude Code or Codex run by a session or program outside the board$/, (_, n) => `${n} proses · Claude Code atau Codex yang dijalankan oleh sesi atau program di luar papan`],

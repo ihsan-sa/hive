@@ -22,7 +22,10 @@ const CAD_ON = (() => { try { return localStorage.getItem("h2-cad") !== "0"; } c
 export const KINDS = [
   ["kicad", CAD_ON ? /\.(kicad_pcb|kicad_sch)$/i : /^$/, "KICAD"],
   ["image", /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i, "IMG"],
-  ["model3d", /\.(step|stp|iges|igs|stl|wrl|glb|gltf)$/i, "3D"],   // turned, zoomed and panned in preview/model3d.js
+  ["model3d", /\.(step|stp|iges|igs|stl|wrl|glb|gltf|3mf|obj)$/i, "3D"],   // turned, zoomed and panned in preview/model3d.js
+  ["chip", /\.(gds|gdsii|gds2|oas)(\.gz)?$/i, "GDS"],   // a chip's layout (preview/chipview.js)
+  ["plot", /\.s\d{1,2}p$/i, null],
+  ["plot", /\.(vcd|raw|s\d{1,2}p)(\.gz)?$/i, "WAVE"],   // a simulation's or an instrument's traces (preview/plotview.js)
   ["svg", /\.svg$/i, "SVG"],
   ["video", /\.(mp4|webm|mov|m4v)$/i, "VIDEO"],
   ["audio", /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba)$/i, "AUDIO"],
@@ -38,9 +41,8 @@ export const KINDS = [
   ["diff", /\.(diff|patch)$/i, "DIFF"],
   ["mermaid", /\.(mmd|mermaid)$/i, "MMD"],
   ["latex", /\.(tex|ltx)$/i, "TEX"],
-  ["touchstone", /\.s[1-4]p$/i, null],
   ["spice", /\.(sp|cir|spice|ckt)$/i, null],
-  ["code", /\.(py|pyi|sh|bash|zsh|c|h|cc|cpp|cxx|hpp|hh|rs|js|mjs|cjs|jsx|ts|tsx|yaml|yml|toml|tcl|sdc|xdc|v|sv|vh|svh|go|java|kt|rb|lua|css|scss|xml|sql|r|jl|m|swift|ini|cfg|conf|env|jsonl|ndjson|mk|cmake|dockerfile|lef|def|kicad_pcb|kicad_sch|kicad_sym|net|lib|gds\.txt|vcd)$|^(makefile|dockerfile|justfile|gemfile|rakefile)$/i, null],
+  ["code", /\.(py|pyi|sh|bash|zsh|c|h|cc|cpp|cxx|hpp|hh|rs|js|mjs|cjs|jsx|ts|tsx|yaml|yml|toml|tcl|sdc|xdc|v|sv|vh|svh|go|java|kt|rb|lua|css|scss|xml|sql|r|jl|m|swift|ini|cfg|conf|env|jsonl|ndjson|mk|cmake|dockerfile|lef|def|kicad_pcb|kicad_sch|kicad_sym|net|lib|gds\.txt)$|^(makefile|dockerfile|justfile|gemfile|rakefile)$/i, null],
   ["text", /\.(txt|log|out|err|text|rst|adoc|org|bib|srt|vtt|license)$|^(readme|license|copying|changelog|notice|authors)$/i, null],
 ];
 export function kindOf(name) { for (const [k, re] of KINDS) if (re.test(name)) return k; return "other"; }
@@ -54,11 +56,17 @@ const VIEW = new Set(["svg", "video", "audio", "pdf", "html"]);
 // only images and PDFs as raw bytes. Such an item is { kb, name, size, t }.
 const kbRaw = it => KB_API + "raw?path=" + encodeURIComponent(it.kb) + (/\.(?:html?|svg)$/i.test(it.name) ? "&view=1" : "");   // a page or a drawing shows in the preview, redacted by the server (R111)
 export const kbRawOk = it => /\.(png|jpe?g|gif|webp|pdf)$/i.test(it.name);
-export const fileHref = it => (it.kb ? kbRaw(it) : `/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`);   // id groups/<focus>: a group's file
+export const fileHref = it => (it.kb && it.ref ? "/api/cad/file?" + new URLSearchParams({ path: it.kb, ref: it.ref }) : it.kb ? kbRaw(it) : `/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`);   // id groups/<focus>: a group's file
 export const viewHref = it => (it.kb ? kbRaw(it) + (/\.pdf$/i.test(it.name) ? "&view=1" : "") : fileHref(it) + (VIEW.has(kindOf(it.name)) ? "?view=1" : ""));
 // A page full screen in the app (views/page.js), with the conversation it was opened from so its notes go there.
 const pageHref = it => href("page", viewHref(it) + (hashThread() ? "#thread=" + encodeURIComponent(hashThread()) : ""));
-export const keyOf = it => (it.tools === true ? "tools" : it.chat ? "chat:" + it.chat : it.doc ? "doc:" + it.doc : it.kb ? "kb:" + it.kb + (it.box ? "#box=" + it.box : "") + (it.mark ? "#" + it.mark : "") : it.id + "/" + it.name);   // a Python box pinned from the chat (pybox.js) is its own item
+// The page of a project's designs, or with no name in it the list of projects (preview/project.js). A design opened from one carries its name too, beside its own path.
+export const isPage = it => it.project != null && !it.kb && !it.id;
+// What opens in the design viewer (preview/design.js): boards, models, chips, traces, and a table that is a simulation's result (it.design, from a project's designs).
+const DESIGNS = new Set(["kicad", "model3d", "chip", "plot"]);
+// It asks the server for drawings, which takes a full sign-in: a guest sees the file itself (a .gltf is drawn from the file alone).
+export const isDesign = it => (!!it.kb || !!it.id) && !it.box && (can("files") || /\.gltf$/i.test(it.name)) && (DESIGNS.has(kindOf(it.name)) || it.design === "sim" && kindOf(it.name) === "table");
+export const keyOf = it => (it.tools === true ? "tools" : it.chat ? "chat:" + it.chat : it.doc ? "doc:" + it.doc : isPage(it) ? "project:" + it.project : it.kb ? "kb:" + it.kb + (it.ref ? "@" + it.ref : "") + (it.box ? "#box=" + it.box : "") + (it.mark ? "#" + it.mark : "") : it.id + "/" + it.name);   // a Python box pinned from the chat (pybox.js) is its own item
 // Every file chip drawn in a message, by key, so the Files list can show this conversation's files with their size and sender.
 const KNOWN = new Map();
 export const remember = it => { KNOWN.set(keyOf(it), it); return it; };
@@ -135,7 +143,7 @@ function mark() {
 // ---- the address: ?panel= ----
 // What the panel shows is in the address, beside the view's #hash, so a reload or a shared link opens it again (dash-rethink rung 8):
 // file:<post id>/<name> a post's file, file:<path> a project file (home-relative), doc:<id> a library document (its notes go to the
-// conversation in the #hash), chat:<thread> a side chat, files the Files list opened by hand. A Python box, a waiting item's
+// conversation in the #hash), design:<branch>:<path> a merged design, project:<name> a project's designs (no name: all projects), chat:<thread> a side chat, files the Files list opened by hand. A Python box, a waiting item's
 // conversation and the list that opened by itself have no address; the guest page never writes one.
 const POSTID = /^(?:[0-9a-f]{12}|groups\/[^/]+)\//;
 export function panelParam(it) {
@@ -143,6 +151,8 @@ export function panelParam(it) {
   if (it.doc) return "doc:" + it.doc;
   if (it.tools === true) return "tools" + (it.server ? ":" + it.server : "");
   if (it.chat) return it.chat !== "list" && it.chat !== "new" && !it.conv ? "chat:" + it.chat : null;   // the list and a new chat's box have none
+  if (isPage(it)) return "project:" + it.project;
+  if (it.kb && (it.ref || it.design === "sim" && kindOf(it.name) === "table")) return "design:" + (it.ref || "") + ":" + it.kb;   // a merged design, read from its branch, and a result drawn as traces
   if (it.kb) return it.box || it.mark ? null : "file:" + it.kb;
   return it.id && POSTID.test(it.id + "/") ? "file:" + it.id + "/" + it.name : null;
 }
@@ -164,6 +174,11 @@ export function fromAddress() {
   if (kind === "tools") return import("./mcptry.js").then(m => m.openTool(arg));
   if (kind === "doc" && arg) return openDoc(arg, null, hashThread() || "doc-" + arg);   // with no conversation in the #hash, its notes go to the document's own (as on the Documents page)
   if (kind === "chat" && arg) return import("./sidechat.js").then(m => { m.openSideChat(arg); if (!P.root) addr(); });
+  if (kind === "project") return openPreview([{ project: arg, name: arg || tr("Projects") }], 0);
+  if (kind === "design" && /^[^:]*:./.test(arg)) {
+    const j = arg.indexOf(":"), path = arg.slice(j + 1).replace(/^\/+/, "");
+    if (!/(^|\/)\.\.(\/|$)/.test(path)) return openPreview([{ kb: path, ref: arg.slice(0, j), name: base(path), design: /\.(csv|tsv)$/i.test(path) ? "sim" : "" }], 0);
+  }
   if (kind === "file" && arg) {
     const m = POSTID.exec(arg);
     if (m) return postFile(m[0].slice(0, -1), arg.slice(m[0].length));
@@ -189,7 +204,7 @@ addEventListener("beforeunload", e => { if (editing()) { e.preventDefault(); e.r
 
 /** Open items[i] in the panel. Opening while it's open just switches the file. */
 export function openPreview(items, i = 0) {
-  items = (items || []).filter(x => x && (x.id || x.kb || x.doc || x.chat || x.tools === true) && x.name);
+  items = (items || []).filter(x => x && (x.id || x.kb || x.doc || x.chat || x.tools === true || isPage(x)) && x.name);
   if (!items.length || !leaveOk()) return;
   if (P.root && P.list && P.auto && !P.hand && sideOn()) P.again = shelfThread();   // opened from the chat's panel, which comes back when the file is closed
   shell();
@@ -200,6 +215,13 @@ export function openPreview(items, i = 0) {
   fitW();   // a side chat and a file each open at their own width
   show(i, true);
   P.root.focus({ preventScroll: true });
+}
+
+/** Opens a file after the one on the screen, so that Previous file goes back to that one. */
+export function openBeside(it) {
+  const on = P.root && !P.list && P.items[P.i]; if (!on) return openPreview([it], 0);
+  const k = keyOf(it), rest = P.items.filter(x => x === on || keyOf(x) !== k), i = rest.indexOf(on) + 1;
+  openPreview([...rest.slice(0, i), it, ...rest.slice(i)], i);
 }
 
 /** The Files list in the panel: this conversation's files and a project's folders. */
@@ -360,7 +382,7 @@ export function closePreview() {
 
 // The word for a file's kind, first in the header's meta line (R7: "Type · size · from agent, when").
 const TYPE = { image: "Image", svg: "Drawing", video: "Video", audio: "Sound", pdf: "PDF", html: "Web page", md: "Note", table: "Table", notebook: "Notebook",
-  json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Change", mermaid: "Diagram", latex: "LaTeX", touchstone: "Network data",
+  json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Change", mermaid: "Diagram", latex: "LaTeX", plot: "Traces", chip: "Chip layout",
   spice: "Circuit", code: "Code", text: "Text", kicad: "KiCad design", model3d: "3D model" };
 export const typeOf = name => TYPE[kindOf(name)] || "File";
 function header(it, r) {
@@ -463,7 +485,7 @@ function saveAs(it, r) {
 const LIVE_MS = 3000;
 function live(it, my, known) {
   clearTimeout(P.live);
-  if (!it.kb || /\.kicad_(pcb|sch)$/i.test(it.name)) return;   // the KiCad viewer follows its design itself, and keeps your place (preview/cad.js)
+  if (!it.kb || it.ref || isDesign(it) && MODE.get(keyOf(it)) !== "src") return;   // the design viewer follows its design itself, and keeps your place (preview/design.js)
   const tick = async () => {
     if (my !== P.seq || !P.root || P.list) return;
     const w = P.head && P.head.querySelector(".pv-live");
@@ -574,9 +596,10 @@ async function show(k, sure) {
   }
   sideLeave();
   if (P.mk && P.mk.k !== keyOf(it)) unmark();
-  P.root.setAttribute("aria-label", tr("Preview of " + it.name));
-  P.root.dataset.kind = kindOf(it.name);
-  header(it, null);
+  const page = isPage(it), own = page || isDesign(it) && MODE.get(keyOf(it)) !== "src";   // own: it brings a head of its own
+  P.root.setAttribute("aria-label", tr(page ? "Designs" : "Preview of " + it.name));
+  P.root.dataset.kind = own ? "design" : kindOf(it.name);
+  own ? ownHead(it) : header(it, null);
   P.body.replaceChildren(h("div", { class: "pv-wait meta" }, "Loading…"));
   P.body.scrollTop = 0;
   mark();
@@ -590,16 +613,39 @@ async function show(k, sure) {
       it.kb && GUESTPV() ? null : it.kb ? h("a", { class: "btn", "data-size": "s", href: "#knowledge/" + encodeURIComponent(it.kb) }, "Open in Knowledge") : h("a", { class: "btn", "data-size": "s", href: fileHref(it), download: it.name }, "Download it")) };
   }
   if (my !== P.seq || !P.root || P.list) return;
-  header(it, r);
+  if (own && r.node._head) {
+    ownHead(it, r.node._head); P.body.replaceChildren(r.node); unmark();
+    r.node.addEventListener("dgn-moved", () => { if (my === P.seq && P.root && !P.list) mark(); });   // over to a newer copy of the same design: the address follows
+    return;
+  }
+  if (own) { P.root.dataset.kind = kindOf(it.name); page ? 0 : header(it, r); } else header(it, r);
   P.body.replaceChildren(r.node);
+  if (page) return;
   marks(it, r); P.mk && P.mk.refresh && P.mk.refresh();
   live(it, my, { t: 0, size: 0 });
 }
 
+// A design, or a project's page of them, has one row: its own head (name, revision, tabs) and the panel's end. Where the file is and what can be
+// done with it (download, copy the path, its text) are under Details.
+function ownHead(it, head) {
+  P.foot.hidden = true; if (P.blob) { URL.revokeObjectURL(P.blob); P.blob = null; }
+  const n = P.items.length, was = P.head.contains(document.activeElement);
+  P.head.replaceChildren(h("div", { class: "pv-t" },
+    head || h("div", { class: "cad-top dgn-head" }, h("div", { class: "dgn-ttl" }, h("b", { class: "dgn-nm" }, it.title || it.name))),
+    n > 1 ? h("span", { class: "pv-nav" },
+      button("Previous file", () => show(P.i - 1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-prev" }),
+      h("span", { class: "meta" }, `${P.i + 1} / ${n}`),
+      button("Next file", () => show(P.i + 1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-next" })) : null,
+    headEnd({ link: () => panelLink(panelParam(it))?.() || new URL(viewHref(it), location.href).href })));
+  if (was) P.root.focus({ preventScroll: true });
+}
+/** The open design as text (Details, Open as text), or back to its drawing. */
+export function asText(it, on = true) { if (on) MODE.set(keyOf(it), "src"); else MODE.delete(keyOf(it)); const i = P.items.indexOf(it); if (P.root && !P.list && i >= 0) show(i); }
+
 // Text a file shows in the panel can be marked up, the notes sent to this conversation (preview/markup.js), and a web page in its
 // frame can be boxed (markup.js asks the page what is under the box). Media and PDFs use a viewport overlay; a
 // library document has its own viewer (showDoc).
-const NOMARK = new Set(["kicad", "model3d"]);   // model3d: a drag turns the model, so no boxes over it   // the KiCad viewer has its own boxes and Ask
+const NOMARK = new Set(DESIGNS);   // the design viewer has its own comments
 function marks(it, r) {
   const th = hashThread(), k = keyOf(it);
   if (P.mk && P.mk.k === k && P.mk.th === th) return;
@@ -677,16 +723,18 @@ addEventListener("keydown", e => {
   if (document.querySelector(".avs-w:hover:not([data-shut]), .avs-w:focus-within:not([data-shut])")) return;   // an avatar stack's list is open under the pointer or focus: it closes first (refs.js, WCAG 1.4.13)
   if (P.list && P.auto && !P.hand && sideOn() && !P.root.querySelector(".pv-menu:not([hidden])")) return;   // the chat's own panel is part of the page: its × or the head's button closes it
   if (e.target.closest && e.target.closest(".pv-ed")) return;   // in the editor: Escape is the editor's (it never closes the panel over your text)
-  if (P.root.querySelector(".cad[data-sel], .cad[data-cmp], .cad .rv-main[aria-expanded=true]")) return;   // the KiCad viewer has something selected or marked, two revisions compared, or its list of revisions open: its Escape clears that first (cad.js)
+  if (P.root.querySelector(".cad-pane:not([hidden])>[data-sel]:not(.m3d), .cad[data-cmp], .cad[data-room], .dgn-name[aria-expanded=true]")) return;   // a design has something selected or marked, two revisions compared, its drawer or its list of designs open: its Escape clears that first (preview/design.js, cad.js)
   if (P.root.querySelector("[data-boxing]")) return;   // a box being drawn: markup.js's Escape stops drawing first
-  const nb = [...P.root.querySelectorAll(".m3d-hint:not([hidden]),.m3d-ask,.m3d-edit")].find(x => x._shut && x.getClientRects().length);
-  if (nb) { e.preventDefault(); e.stopPropagation(); nb._shut(); return; }   // a comment on a board or 3D model being written, or its spot being picked: Escape drops that first (preview/notebox.js)
+  const nb = [...P.root.querySelectorAll(".m3d-hint:not([hidden]),.m3d-ask,.m3d-edit,.m3d-morew:has(>.m3d-menu:not([hidden]))")].find(x => x._shut && x.getClientRects().length);
+  if (nb) { e.preventDefault(); e.stopPropagation(); nb._shut(); return; }   // a comment on a board or 3D model being written, or its spot being picked, or a 3D model's More menu open: Escape shuts that first (preview/notebox.js, model3d.js)
   if (document.body.hasAttribute("data-sc-box") || document.querySelector(".sc-menu")) return;   // a side chat's box being drawn, or its menu open (sidechat.js): those close first
   const cv = P.items && P.items[P.i] && P.items[P.i].conv, cpt = e.target.closest?.("aside.pv .cp-t");
   const bare = cv && cpt && !cpt.value && !P.root.querySelector(".cp .pop > .menu, .cp-ac, .cp-files > *");   // a row's conversation opened by Comment or Answer, nothing typed: one Escape closes it (the quote it was opened with goes with it)
   if (!bare && e.target.closest?.("aside.pv .cp-t, aside.pv .cp input")) return;   // typing in a side chat's box: Escape drops what's open there first, then closes (composer.js onEsc)
   if (!e.target.closest?.("aside.pv") && e.target.closest?.(".cp")?.querySelector(".cp-int, .cp-quote, .cp-reply, .cp-ac, .pop > .menu")) return;   // in the page's own box with Interrupt armed (its button is in This chat), a quote, a reply, the @ list or the menu up: its Escape drops that first, then the next one closes this (look A nightly 12-01)
   if (P.root.querySelector(".cp .pop > .menu, .cp-ac")) return;   // the chat box's menu or @ list is open: it closes first (composer.js)
+  const m3 = [...P.root.querySelectorAll(".m3d[data-sel]")].find(x => x._esc && x.getClientRects().length);
+  if (m3) { e.preventDefault(); e.stopPropagation(); m3._esc(); return; }   // a part selected or a distance being measured on a 3D model: Escape lets go of it first
   if (P.root.querySelector(".dv-card,.dv[data-boxing],.dv[data-side] .dv-count[aria-expanded=true]")) return;   // a note being written or a box being drawn: the viewer's Escape cancels that first
   const mc = P.root.querySelector(".pv-mk-card:not([hidden])"), mg = P.root.querySelector(".pv-mk-go:not([hidden])");
   if (mc || mg) { e.stopPropagation(); if (mc) { if (mc._shut) mc._shut(); else mc.hidden = true; } else { mg.hidden = true; getSelection().removeAllRanges(); } return; }   // a file note being written, or the Note button up: Escape drops that first

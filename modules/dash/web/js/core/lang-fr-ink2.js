@@ -33,6 +33,7 @@ const W = {
   "Sent ✓": "Envoyé ✓",
   "Show me": "Montre-moi",
   "Side chat": "Discussion à côté",
+  "Side chats": "Discussions à côté",
   "Soft": "Doux",
   "Start a tutor": "Lancer un tuteur",
   "Start a tutor first, or these go to the chat's agent": "Lance d'abord un tuteur, sinon ceci va à l'agent de la discussion",

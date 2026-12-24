@@ -6,6 +6,8 @@ A hint, never a gate: a note fires only when one of its own sentences says the t
 """
 import glob, os, re, sys
 
+sys.path.append(os.path.dirname(os.path.realpath(__file__)))
+import plainfile  # noqa: E402
 H = os.path.expanduser("~")
 LACK = re.compile(r"\b(?:nothing is set up|no (?:api )?keys? (?:are|is) set|no key yet|(?:is|are|was)(?: not|n't) (?:set up|installed|wired|configured|granted|live|signed in)|not (?:installed|granted|set up|wired|built) *(?:yet|,|\.|;|\)|\(|$)|"
                   r"not (?:set up|built|wired|installed) yet|(?:doesn't|does not) exist yet|has today: no\b|no route\b|(?<=: )no (?=(?-i:[A-Z])))", re.I)
@@ -60,7 +62,7 @@ def lacking(root=None):
     out, seen = [], {}
     files = sorted(glob.glob(os.path.join(root, "kb", "*.md")))
     for p in files:
-        try: t = open(p, errors="replace").read()
+        try: t = plainfile.read_text(p, root)
         except OSError: continue
         for w in {norm(w) for w in NAME.findall(t)}: seen[w] = seen.get(w, 0) + 1
         if not LACK.search(t): continue

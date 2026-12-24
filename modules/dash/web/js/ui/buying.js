@@ -112,12 +112,14 @@ function contactBlock(v, update) {
 }
 
 const WORD = { created: "waiting for your approval", pending_approval: "waiting for your approval", requires_action: "needs a step in Link", approved: "approved",
+  asking: "asking Link", "checkout started": "checking out", "ordered, not confirmed": "ordered, receipt to come", "check the order": "check the order at the shop",
   succeeded: "bought", done: "bought", denied: "declined", canceled: "cancelled", expired: "expired", failed: "failed" };
-const TONE = { created: "asks", pending_approval: "asks", requires_action: "asks", approved: "working", succeeded: "ended", done: "ended", denied: "ended", canceled: "ended", expired: "ended", failed: "failed" };
-const OPEN = new Set(["created", "pending_approval", "requires_action"]);
+const TONE = { created: "asks", pending_approval: "asks", requires_action: "asks", approved: "working", asking: "working", "checkout started": "working", "ordered, not confirmed": "working", "check the order": "asks", succeeded: "ended", done: "ended", denied: "ended", canceled: "ended", expired: "ended", failed: "failed" };
+const OPEN = new Set(["created", "pending_approval", "requires_action"]);   // Link waits for the person
+const ASKS = new Set([...OPEN, "check the order"]);
 function buysBlock(v) {
   const bs = v.buys || [];
-  return block({ title: "Buys", sub: `Agents may ask for up to ${v.cap || "the cap"} a buy. Each waits for you in the Link app; nothing here approves one.`, key: "buy-list", fold: true, open: B.listOpen ?? bs.some(b => OPEN.has(b.status)), onToggle: o => { B.listOpen = o; } },
+  return block({ title: "Buys", sub: `Agents may ask for up to ${v.cap || "the cap"} a buy. Each waits for you in the Link app; nothing here approves one.`, key: "buy-list", fold: true, open: B.listOpen ?? bs.some(b => ASKS.has(b.status)), onToggle: o => { B.listOpen = o; } },
     bs.length ? h("ul", { class: "list" }, bs.map(b => h("li", { class: "lr", "data-key": "buy-" + b.id },
       h("div", { class: "lr-in frow fsplit" }, h("b", null, b.item || "a buy"), h("span", { class: "muted" }, [b.merchant, b.total, b.test ? "test" : null].filter(Boolean).join(" · ")),
         statusLabel(TONE[b.status] || "off", WORD[b.status] || b.status || "unknown"),

@@ -196,9 +196,14 @@ html[data-look=a] .la-hive [data-mark=failed] .hv-ustate{color:var(--bad-ink)}
   html[data-look=a] .la-hive .hv-title{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
   html[data-look=a] .la-hive .hv-sub{white-space:normal;overflow-wrap:anywhere}
   html[data-look=a] .la-hive .hv-card{z-index:60;inset:0;width:auto;border-radius:0;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-  html[data-look=a] .la-hive .hv-day{gap:16px}
-  html[data-look=a] .la-hive .hv-day li{min-height:0;grid-template-columns:64px minmax(0,1fr);column-gap:12px}
+  html[data-look=a] .la-hive .hv-day{gap:6px}
+  html[data-look=a] .la-hive .hv-day li{position:relative;min-height:0;grid-template-columns:64px minmax(0,1fr);column-gap:12px;padding-block:10px}
   html[data-look=a] .la-hive .hv-by{grid-column:2;text-align:left}
+  /* a finger's target (drive_phone_targets): the whole row opens its chat, as its result and the chat's name both do */
+  html[data-look=a] .la-hive .hv-owed li{position:relative}
+  html[data-look=a] .la-hive :is(.hv-day a.hv-result,.hv-owed a.hv-talk)::after{content:"";position:absolute;inset:0}
+  html[data-look=a] .la-hive .hv-span button{position:relative}
+  html[data-look=a] .la-hive .hv-span button::after{content:"";position:absolute;inset:-7px -9px}
   /* a day's result link is a tap target: 24 px lines, not its 17 px text line (drive_app_target 390 #progress, Dec 3 nightly).
      It stays inline: an inline-block is one atomic line to the 2-line clamp and moves the row's baseline to its last line (design-pass-1221 #2). */
   html[data-look=a] .la-hive .hv-day .hv-line{line-height:24px}
@@ -285,6 +290,7 @@ html[data-look=a] .la-hive[data-tab=history] .hv-sec > .hv-figs{margin-bottom:6p
 }
 html[data-look=a] .la-hive:not([data-tab=working]) .hv-body{position:relative}   /* a1831: holds the tab's hidden h2 (.vh is absolute) */
 @media (max-width:600px){html[data-look=a] .la-hive:not([data-tab=working]) :is(a.hv-more,a.hv-by){display:inline-flex;align-items:center;min-height:24px}
+  html[data-look=a] .la-hive .hv-svcmore{min-height:24px}
   html[data-look=a] .la-hive:not([data-tab=working]) .hv-jobs a.hv-by{display:block;line-height:24px}}   /* a1831: 24 px tap targets at phone width; a flex box cuts a long name mid-letter, a block one ends it with dots */
 /* a1831: the Agents tab and its three pages drawn inside it (Lineage, Timeline, All agents; person, 1130162004e1) */
 html[data-look=a] .la-hive[data-tab=agents] .hv-col{max-width:1280px;gap:20px}
@@ -340,6 +346,8 @@ html[data-look=a] .sa-also .sa-frows{padding-left:0;font-size:var(--fs-meta)}
   html[data-look=a] .la-hive .hv-embed>.map{margin:0 -16px;border-width:1px 0;border-radius:0}
   html[data-look=a] .la-hive .hv-embed>.map .map-chart{padding:var(--s3) 0}
 }
+/* a1831 (12-23): the replay bar under the Lineage chart stays on screen; this page's head is taller than the one map.css allows for, and cut it at the window's edge */
+@media (min-width:701px){html[data-look=a] .la-hive .map-stage{height:clamp(420px,calc(100vh - 290px),900px)}}
 /* a1831: Pause, Resume and the weekly limit under a project's name (the person, 1201033176c8) */
 html[data-look=a] .pj-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:4px}
 html[data-look=a] .pj-limit{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2)}

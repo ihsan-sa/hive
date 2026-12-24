@@ -120,6 +120,19 @@ export default {
   "This can only be changed on this computer.": "Cela ne peut être modifié que sur cet ordinateur.",
   "Finishing setup": "Finalisation de la configuration",
   "Setup finished": "Configuration terminée",
+  // who allows a script on a Hive with a factory sign-in (ui/setup.js scriptsPart), aabe2 2026-12-24
+  "Letting models allow scripts": "Autorisation des scripts confiée aux modèles",
+  "Sending every script to you": "Envoi de tous les scripts vers toi",
+  "Models may allow scripts": "Les modèles peuvent autoriser des scripts",
+  "Every script comes to you": "Tous les scripts te sont soumis",
+  "Let models allow scripts?": "Laisser les modèles autoriser des scripts ?",
+  "This deletes the sign-ins to JLCPCB and its sister sites (LCSC, EasyEDA) kept on this machine. This Hive can't sign in there again until you change this back.": "Ceci supprime les connexions à JLCPCB et à ses sites frères (LCSC, EasyEDA) gardées sur cette machine. Ce Hive ne pourra plus s'y connecter tant que tu n'annules pas ce choix.",
+  "After that, the level you picked decides who allows a script.": "Ensuite, le niveau que tu as choisi décide qui autorise un script.",
+  "Delete it and let models allow": "Supprimer et laisser les modèles autoriser",
+  "This Hive can sign in to JLCPCB, or keeps a sign-in there, and a script outside the sandbox could use it. So every script comes to you, whichever level is set.": "Ce Hive peut se connecter à JLCPCB, ou y garde une connexion, et un script hors du bac à sable pourrait s'en servir. Tous les scripts te sont donc soumis, quel que soit le niveau.",
+  "Let models allow scripts": "Laisser les modèles autoriser des scripts",
+  "You let models allow scripts, so this Hive keeps no JLCPCB sign-in.": "Tu laisses les modèles autoriser des scripts, donc ce Hive ne garde aucune connexion à JLCPCB.",
+  "Send every script to me": "M'envoyer tous les scripts",
   "Turning the sandbox off": "Désactivation du bac à sable",
   "Turning the sandbox on": "Activation du bac à sable",
   "Sandbox off": "Bac à sable désactivé",
@@ -541,7 +554,6 @@ export default {
   "Download PDF": "Télécharger le PDF",
   "This is a binary file, so it stays on the machine and isn't shown here.": "C'est un fichier binaire, donc il reste sur la machine et n'est pas affiché ici.",
   "Write a plan": "Écrire un plan",
-  "Reading your files": "Lecture de tes fichiers",
   "Press Save to keep it, or Close to drop it.": "Appuie sur Enregistrer pour le garder, ou sur Fermer pour l'abandonner.",
   __patterns: [
     // from lang-es-10.js

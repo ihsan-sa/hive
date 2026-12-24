@@ -624,24 +624,29 @@ html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(4
 
 /* ---- out of reach: not the old bar, one quiet line (the person, 1212194579d3: "when hive disconnected old UI bar comes up"). The lost band keeps #top on screen so its words can be read; in look A on a page that has no bar, the wordmark, tabs and pill stay away and only the line shows ---- */
 /* the signed-out band too (the person, 12130854e5d2 and 120213115592: "when youre signed out the old ui comes back"): in look A every .lost band is this line, reconnecting or signed out */
-html[data-look=a][data-has-maincm][data-has-lost] body #top .top-in,
-html[data-look=a][data-has-maincm][data-has-lost] body #top .top-sub{display:none}
-html[data-look=a][data-has-lost] body #top{background:var(--bg);border-bottom:0}
+/* and every other warning (sign in to Claude again, no account yet, the Hive stopped): each brought the whole old bar back over the page (k3599, 12-23). One look for all of them: this line, its words, one button */
+html[data-look=a][data-has-maincm][data-has-band] body #top .top-in,
+html[data-look=a][data-has-maincm][data-has-band] body #top .top-sub{display:none}
+html[data-look=a]:is([data-has-lost],[data-has-maincm][data-has-band]) body #top{background:var(--bg);border-bottom:0}
 /* design pass 12-13 #8: grey ink-3 words on the page's own colour were easy to miss; a faint tint across the line and ink-2 words set it apart, still one quiet line and not the old bar */
-html[data-look=a] .banner.lost{min-height:30px;padding:4px var(--s4,16px);justify-content:center;background:color-mix(in oklch,var(--ink) 6%,var(--bg));border:0;color:var(--ink-2);font-size:var(--fs-meta)}
-html[data-look=a] .banner.lost .banner-t{flex:0 1 auto;text-align:center}
+html[data-look=a] .banner:is(.lost,.band){min-height:30px;padding:4px var(--s4,16px);justify-content:center;background:color-mix(in oklch,var(--ink) 6%,var(--bg));border:0;color:var(--ink-2);font-size:var(--fs-meta)}
+html[data-look=a] .banner.band{color:var(--ink);align-items:center}   /* a warning asks for something, so its words are full ink; its dot carries the colour */
+html[data-look=a] .banner.band>.st{margin:0}
+html[data-look=a] .banner:is(.lost,.band) .banner-t{flex:0 1 auto;text-align:center}
 html[data-look=a] .banner.lost b{font-weight:var(--w-med);color:var(--ink)}
-html[data-look=a] .banner.lost .btn{margin-left:0}
+html[data-look=a] .banner:is(.lost,.band) :is(.btn,.banner-x){margin-left:0}
+/* this device is offline (index.html's own line, there before the app's code is): the same quiet line, and gone once that code is up, whose own line has the time and Try now (k3599, 12-23: it was an orange bar over both) */
+html[data-look=a] #offline-line{background:color-mix(in oklch,var(--ink) 6%,var(--bg));color:var(--ink);font:var(--fs-meta)/1.5 var(--font);pointer-events:none}
 html[data-look=a] .banner.reconn .reconn-at{display:none}   /* the phone's short time; the wide line says it in full (design pass 12-13 #7) */
 @media (min-width:701px){   /* the sidebar button (fixed, 12 to 44 px down) sat across the tinted line's lower edge: it moves up into the line, and the line keeps clear of it on both sides so its words stay centred */
-  html[data-look=a][data-has-lost] .la-peekb{top:2px}
-  html[data-look=a] .banner.lost{padding-inline:56px}
+  html[data-look=a][data-has-band] .la-peekb{top:2px}
+  html[data-look=a] .banner:is(.lost,.band){padding-inline:56px}
 }
 @media (max-width:700px){   /* one short line, the rest is for the wide screen; the ≡ and New chat move down under it (they sat on its words and on Try now) */
-  html[data-look=a] .banner.lost{padding-inline:var(--s3,12px)}
-  html[data-look=a][data-has-lost] #main .cm :is(.la-peekb,.la-newb){top:calc(var(--bar-h,0px) + 6px)}
-  html[data-look=a] .banner.reconn .reconn-more{display:none}
+  html[data-look=a] .banner:is(.lost,.band){padding-inline:var(--s3,12px)}
+  html[data-look=a][data-has-band] #main .cm :is(.la-peekb,.la-newb){top:calc(var(--bar-h,0px) + 6px)}
+  html[data-look=a] :is(.banner.reconn .reconn-more,.banner.band .band-more){display:none}
   html[data-look=a] .banner.reconn .reconn-at{display:inline}   /* how old the screen is stays on a phone: Stop and Pause on #now otherwise look live */
-  html[data-look=a] .banner.lost .banner-t{text-align:left;flex:1}
+  html[data-look=a] .banner:is(.lost,.band) .banner-t{text-align:left;flex:1}
   html[data-look=a] .banner.lost .btn{margin-left:auto}
 }

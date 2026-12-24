@@ -14,7 +14,7 @@ HOME = Path.home()
 STATE = HOME / ".hive"
 AGENT = re.compile(r"^[a-z][0-9a-f]{4,}$")   # agents' names are a letter and hex digits; the Hive's own (starter, keeper...) are words
 PERSON = {"person", "box"}
-WATCHERS = {"rootwarden", "boxwatch"}     # the Hive's own that ask the person for things only they can do: their For you lines count like an agent's
+WATCHERS = {"rootwarden", "boxwatch", "starter"}     # the Hive's own that ask the person for things only they can do: their For you lines count like an agent's (starter: a sign-in that ends this week, login_end.py)
 SELF_THREADS = {"starter", "keeper", "improve", "watchdog", "progress"}
 FOR_YOU = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*|__)?for you(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$", re.I | re.M)
 DECIDED = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*|__)?decided(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$", re.I | re.M)   # as FOR_YOU
@@ -28,6 +28,7 @@ BRIEF_LINES, NEEDS_SHOWN, FOR_YOU_DAYS = 15, 5, 14
 AGED, AGED_NOTE_DAYS = "aged out", 3   # a For you past FOR_YOU_DAYS with no ask behind it (aged_out); its author is told only within these days of that, so a backlog wakes nobody
 # The reasons in the starter's words (WHY_WORDS there; test_away.py holds the two the same)
 WHY_WORDS = {"connection": "no connection to Claude", "restart": "the machine restarted", "stalled": "went silent with nothing running", "other": "ended before it finished", "budget": "reached its budget or turn limit"}
+WHY_WORDS["credit"] = "Claude says the account's credit is too low"
 STOPS = {"limited": "reached the usage limit", "login_rejected": "the Claude login expired", "stopped_by_hand": "stopped by hand", "kill_dropped": "stopped by hand", "wake_failed": "its session couldn't be resumed"}
 BACK = {"start", "wake_resumed", "woken", "heir", "to_heir"}
 

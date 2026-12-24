@@ -2,16 +2,15 @@
 import { h } from "../core/dom.js";
 import { S } from "../core/store.js";
 import { clock, short } from "../core/format.js";
-import { button, empty, note, signInAgain } from "./kit.js";
-
+import { backIn, empty, note } from "./kit.js";
 
 /** The server blanks these below full rights (feed_for in dash.py), so a row with a tool and no words needs saying why. Null when nothing is hidden. */
 export function feedHiddenNote(items) {
   if (!items || !items.length || items.some(e => e.k !== "tool" || e.x)) return null;
-  const limited = S.app.mode === "limited";
-  return note({ key: "feed-hidden", actions: limited ? null : button("Sign in again", signInAgain, { size: "s", href: "/cdn-cgi/access/logout", title: "Takes you to the Google sign-in to get full access back." }) },
+  const limited = S.app.mode === "limited" || S.app.mode === "view";   // a sign-in that never had full mode: signing in again gives nothing more
+  return note({ key: "feed-hidden", actions: limited ? null : backIn({ size: "s" }) },
     limited ? "Your sign-in is limited, so you see which tools this agent used, not its commands or what it said."
-      : "Commands and what this agent said are hidden: full mode ended with your sign-in. Sign in again to see them.");
+      : "Full mode has ended, so commands and what this agent said are hidden. Sign in again to see them.");
 }
 
 /** items: [{t, k: "tool"|"said", tool, x}], oldest first as the server sends them. null: still loading. */

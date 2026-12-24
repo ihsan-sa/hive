@@ -135,16 +135,15 @@ export default {
   "Mail": "메일",
   "Held mail": "보류된 메일",
   "Kept in the store, not shown here": "저장소에 보관되며 여기에는 표시되지 않습니다",
-  "Mail to and from the Hive's addresses, read-only. Plain text only; links aren't opened and attachments aren't brought across.": "Hive 주소로 주고받은 메일을 읽기 전용으로 보여 줍니다. 일반 텍스트만 표시되며, 링크는 열리지 않고 첨부 파일도 가져오지 않습니다.",
-  "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds.": "새 메일을 확인하지 못했습니다. 이전에 있던 내용을 표시하며, 30초 후에 다시 시도합니다.",
-  "Couldn't read your mail. It tries again in 30 seconds.": "메일을 읽지 못했습니다. 30초 후에 다시 시도합니다.",
+  "Mail to and from the Hive's addresses. Plain text only; links aren't opened and attachments aren't brought across.": "Hive 주소로 주고받은 메일입니다. 일반 텍스트만 표시되며, 링크는 열리지 않고 첨부 파일도 가져오지 않습니다.",
+  "Couldn't check for new mail. This is what was there before; it tries again in 10 seconds.": "새 메일을 확인하지 못했습니다. 이전에 있던 내용을 표시하며, 10초 후에 다시 시도합니다.",
+  "Couldn't read your mail. It tries again in 10 seconds.": "메일을 읽지 못했습니다. 10초 후에 다시 시도합니다.",
   "Mail isn't connected on this machine.": "이 컴퓨터에는 메일이 연결되어 있지 않습니다.",
   "No mail yet.": "아직 메일이 없습니다.",
   // Knowledge over time
   "Knowledge over time": "시간에 따른 지식 변화",
   "No backup history of ~/kb yet.": "~/kb의 백업 기록이 아직 없습니다.",
   "Reading the backup history…": "백업 기록을 읽는 중…",
-  "Seeing the knowledge base over time": "시간에 따른 지식 베이스 보기",
   "Play the knowledge base from its first backup to now": "첫 백업부터 지금까지 지식 베이스를 재생",
   "Back to now": "현재로 돌아가기",
   "Replay": "재생",
@@ -631,13 +630,14 @@ export default {
     [/^(\d+) waits? on you$/, (_, n) => `${n}건이 확인을 기다립니다`],
     [/^Inbox: (\d+) unread messages?$/, (_, n) => `받은 편지함: 읽지 않은 메시지 ${n}개`],
     [/^(\d+) older ones? below$/, (_, n) => `이전 항목 ${n}개가 아래에 있습니다`],
+    [/^Open (.+)\. Drag to reorder the projects \(Alt\+Up or Alt\+Down moves it\)$/, (_, f) => `${f === "Chats" ? "채팅" : f} 열기. 끌어서 프로젝트 순서를 바꿉니다(Alt+위쪽 또는 Alt+아래쪽 키로 이동)`],
     [/^Open (.+)\. Drag to reorder the focuses \(Alt\+Up or Alt\+Down moves it\)$/, (_, f) => `${f === "Other" ? "기타" : f} 열기. 끌어서 포커스 순서를 바꿉니다(Alt+위쪽 또는 Alt+아래쪽 키로 이동)`],
-    [/^(Show|Fold) (?!The |This |All |More |Less )([A-Z0-9«].*)$/, (_, v, f) => `${f === "Other" ? "기타" : f} ${v === "Show" ? "표시" : "접기"}`],   // a home section's chevron, "Show Garden": a name starts with a capital, which keeps it off English phrases
+    [/^(Show|Fold) (?!The |This |All |More |Less )([A-Z0-9«].*)$/, (_, v, f) => `${f === "Other" ? "기타" : f === "Chats" ? "채팅" : f} ${v === "Show" ? "표시" : "접기"}`],   // a home section's chevron, "Show Garden": a name starts with a capital, which keeps it off English phrases
     // E18s
     [/^(\d+) runs? in (\d+) conversations?$/, (_, r, c) => `대화 ${c}개에서 실행 ${r}회`],
     [/^(\S+) ran in (.+), for (\S+)$/, "$1이(가) $2에서 $3 동안 실행됨"],
     [/^(\S+) is on (.+), since (.+)$/, "$1이(가) $3부터 $2에서 작업 중"],
-    [/^(.+): (under 1%|\d+%) of the work in the last (24 hours|7 days|30 days|hour|6 hours), ([\d,]+) messages?( and \S+)?(?:(\n|\. )(?:Conversations in no focus|Also in it: (.+), and conversations in no focus))?$/, (_, f, p, w, n, c, sep, also) => `${f === "Other" ? "기타" : f}: ${{ "24 hours": "최근 24시간", "7 days": "최근 7일", "30 days": "최근 30일", hour: "최근 1시간", "6 hours": "최근 6시간" }[w]} 작업의 ${p === "under 1%" ? "1% 미만" : p}, 메시지 ${n}개${c ? c.replace(" and ", " 및 ") : ""}${sep ? sep + (also ? `함께 포함: ${also} 및 포커스 없는 대화` : "포커스 없는 대화") : ""}`],   // the home's work-share bar, with Other's "no focus" line
+    [/^(.+): (under 1%|\d+%) of the work in the last (24 hours|7 days|30 days|hour|6 hours), ([\d,]+) messages?( and \S+)?(?:(\n|\. )(?:Conversations in no focus|Also in it: (.+), and conversations in no focus))?$/, (_, f, p, w, n, c, sep, also) => `${f === "Other" ? "기타" : f === "Chats" ? "채팅" : f}: ${{ "24 hours": "최근 24시간", "7 days": "최근 7일", "30 days": "최근 30일", hour: "최근 1시간", "6 hours": "최근 6시간" }[w]} 작업의 ${p === "under 1%" ? "1% 미만" : p}, 메시지 ${n}개${c ? c.replace(" and ", " 및 ") : ""}${sep ? sep + (also ? `함께 포함: ${also} 및 포커스 없는 대화` : "포커스 없는 대화") : ""}`],   // the home's work-share bar, with Other's "no focus" line
     [/^New conversation in (.+)$/, "$1에 새 대화"],
     [/^More for (.+): new conversation$/, "$1 더 보기: 새 대화"],
     [/^(\d+) conversations? put in a focus or moved in the last 3 days$/, (_, n) => `최근 3일 동안 포커스에 넣었거나 옮긴 대화 ${n}개`],
@@ -653,7 +653,7 @@ export default {
     [/^Started (.+)$/, "시작: $1"],
     [/^Attachments \(names only\): (.+)$/, "첨부 파일(이름만): $1"],
     [/^(\S+ → \S+) · (documented|inferred)( · supersedes)?$/, (_, ab, k, sup) => `${ab} · ${k === "documented" ? "명시됨" : "추정됨"}${sup ? " · 대체함" : ""}`],
-    [/^Mail to and from the Hive's addresses, read-only\. Plain text only; links aren't opened and attachments aren't brought across\. Checked (\d+(?:[.,]\d)?[smhd]) ago\.$/, (_, t) => `Hive 주소로 주고받은 메일을 읽기 전용으로 보여 줍니다. 일반 텍스트만 표시되며, 링크는 열리지 않고 첨부 파일도 가져오지 않습니다. ${agoKo(t)}에 확인했습니다.`],
+    [/^Mail to and from the Hive's addresses\. Plain text only; links aren't opened and attachments aren't brought across\. Checked (\d+(?:[.,]\d)?[smhd]) ago\.$/, (_, t) => `Hive 주소로 주고받은 메일입니다. 일반 텍스트만 표시되며, 링크는 열리지 않고 첨부 파일도 가져오지 않습니다. ${agoKo(t)}에 확인했습니다.`],
     [/^(\d[\d.,]*) notes? ever · (\d[\d.,]*) backup commits? touched ~\/kb$/, (_, n, c) => `지금까지 노트 ${n}개 · 백업 커밋 ${c}건이 ~/kb를 변경함`],
     [/^(\d+) out · (\d+) in$/, "나감 $1 · 들어옴 $2"],
     [/^As recorded at (.+)$/, "$1에 기록된 대로"],
@@ -760,6 +760,7 @@ export default {
     [/^Waiting for (.+?) · it reads this after (.+)$/, (_, a, t) => `${ag(a)} 대기 중 · ${t} 이후에 읽습니다`],
     [/^Waiting for (.+?) · it reads this when .+ (?:is|are) free$/, (_, a) => `${ag(a)} 대기 중 · 여유가 생기면 읽습니다`],
     [/^Waiting for (.+) to start$/, (_, a) => `${ag(a)}의 시작을 기다리는 중`],
+    [/^Waking (.+)…$/, (_, a) => `${ag(a)} 깨우는 중…`],
     [/^Queued · (.+) reads it after its current step$/, (_, a) => `대기열에 있음 · ${ag(a)}은(는) 현재 단계가 끝난 뒤 읽습니다`],
     [/^(?:([a-z][\w-]*): )?failed \(exit (\d+)\)$/, (_, a, x) => `${a ? a + ": " : ""}실패 (종료 코드 ${x})`],
     [/^(\d+) errored$/, "오류 $1건"],

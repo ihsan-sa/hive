@@ -11,7 +11,7 @@ Duplicates are worse than a lost step: a crash loses a continuation rather than 
 
 CLI: hive continue list [--json] | stats [--baseline] [--since D] [--until D]
 """
-import argparse, datetime as dt, glob, json, os, re, subprocess, sys
+import argparse, datetime as dt, glob, json, os, re, subprocess, sys, time
 from collections import Counter, defaultdict
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -95,7 +95,7 @@ def enabled(thread):
     th, hit, own_hits = str(thread).lower(), None, []
     for g in sorted(PROJECTS.glob("*/goals.md")):
         if g.parent.name.startswith("_"): continue
-        try: txt = g.read_text(errors="replace")
+        try: txt = G.plan_text(g)
         except OSError: continue
         m = G.LADDER.search(txt)
         if not m: continue
@@ -125,7 +125,7 @@ def set_off(thread):
     th = str(thread).lower()
     for g in sorted(PROJECTS.glob("*/goals.md")):
         if g.parent.name.startswith("_"): continue
-        try: txt = g.read_text(errors="replace")
+        try: txt = G.plan_text(g)
         except OSError: continue
         m = G.LADDER.search(txt)
         if m and th in {x.lower() for x in G.THREAD.findall(m.group(1))} | {g.parent.name.lower()}:
@@ -354,6 +354,15 @@ def copied_line(got, s, posts):
         if len(l) > len(got[1]) and flat(l).startswith(got[1]): return got[0], l
     return got
 
+REWORD_S = 180   # a bar set by hand this soon after the run's post says the post's step again (median 19 s, 2026-12-10..24)
+
+def reworded(got, s, posts):
+    """A `Next:` bar line set by hand just after the run's newest post ended on its own `Next:`: the post's line. Agents put the step in plain words
+    in the bar for the person, and the hop read off it lost the rung's name and its `check:` (33 of 35 such steps, 2026-12-10..24; all the same step)."""
+    if got[0] != "next" or s.get("via") or not posts: return got
+    p = post_line(posts[-1])
+    return p if p and p[0] == "next" and 0 <= s["at"] - (epoch(posts[-1].get("at")) or 0) <= REWORD_S else got
+
 def find_next(r, busy=()):
     """The step a run ended on, from its newest own post and newest own status line in its thread: newest first, a Next line counts and a stop reason
     wins. A plain newest post does not cancel a Next in the bar; an older post of the run is not read, since the newer one overtook it. {line, post, since}, or None.
@@ -363,7 +372,7 @@ def find_next(r, busy=()):
     for at, _, kind, x in said:
         got = post_line(x) if kind == "post" else status_line(x)
         if not got: continue
-        if kind == "status": got = copied_line(got, x, posts)
+        if kind == "status": got = reworded(copied_line(got, x, posts), x, posts)
         if got[0] == "stop":
             if kind == "status" and got[1].lower().startswith("waiting:") and (wait_holds(got[1], at, busy) or 0) <= now().timestamp(): continue
             return None
@@ -692,7 +701,7 @@ def rung_gate(thread, line, t=None):
     if len(a) < 4 or not days or not thread: return None
     best, gate = 0.0, None
     for f in sorted(PROJECTS.glob("*/goals.md")):
-        try: txt = f.read_text(errors="replace")
+        try: txt = G.plan_text(f)
         except OSError: continue
         for lad in [G.ladder(txt, live=False)] + G.ladders(txt, live=False):   # dates only: running every project's when: gates here held the starter 28 s (2026-12-23)
             if not lad or (lad.get("thread") or f.parent.name) != str(thread).lower(): continue
@@ -984,7 +993,8 @@ def _on_run_end(r, c, st, alive):
         return None
     seen = {"thread": r.get("thread"), "post": got["post"], "name": r.get("name"), "line": got["line"]}
     if (DIR / "done" / safe(got["post"])).exists(): drop(seen, "post_done"); return None
-    if not claim(DIR / "done" / f"run-{safe(r.get('name'))}-{safe(r.get('at'))}"): drop(seen, "run_claimed"); return None
+    ran = DIR / "done" / f"run-{safe(r.get('name'))}-{safe(r.get('at'))}"   # claimed once the intent is written: a starter killed in between reads this end again
+    if ran.exists(): drop(seen, "run_claimed"); return None
     chain, hop = chain_of(r, got["post"])
     intent = {"chain": chain, "hop": hop, "run": r.get("session"), "post": got["post"], "name": r.get("name"), "thread": r.get("thread"), "line": got["line"], "since": got["since"], "at": iso()}
     if (jl := got.get("job_len_hold")) and jl > now().timestamp(): intent["job_len_hold"] = jl   # logged on or off, so the hold can be read before it is turned on
@@ -993,44 +1003,104 @@ def _on_run_end(r, c, st, alive):
     if jl and hold_job_len(c) and jl > (intent.get("not_before") or 0): intent["not_before"] = jl   # a carried-on hop waits for the job its post left running (R111c)
     if (wf := job_marker(got["line"]) or helper_file(r, got["line"])): intent["wait_file"] = wf   # a step on a running job waits for its finished marker (JOB_CAP at most)
     if (ci := ci_run(got["line"]) or pr_ci(got["line"], next((str(p.get("text", "")) for p in tail_posts(got["post"]) if p.get("id") == got["post"]), ""))): intent["wait_ci"] = ci   # a step on a GitHub Actions run, or on a PR's CI or merge, waits until it completes (CI_CAP at most)
-    if (wg := when_gate(got["line"])): intent["wait_when"] = wg   # a step gated on its own `when:` check waits until it exits 0 (WHEN_CAP at most)
+    if (wg := when_gate(got["line"]) or G.unit_gate(got["line"])): intent["wait_when"] = wg   # a step gated on its own `when:` check waits until it exits 0 (WHEN_CAP at most)
     why = check(intent, st, c, alive)
     if not why and queued(st, r.get("name")): intent["after_queued"] = True   # held until that wake has run, then checked again (L183c)
     if why:
-        claim(DIR / "done" / safe(got["post"])); drop(intent, why); return None
+        claim(ran); claim(DIR / "done" / safe(got["post"])); drop(intent, why); return None
     DIR.mkdir(parents=True, exist_ok=True)
     tmp = DIR / f".{safe(chain)}.tmp"; tmp.write_text(json.dumps(intent)); tmp.replace(DIR / f"{safe(chain)}.json")
+    claim(ran)
     record("intent", **{k: intent[k] for k in ("chain", "hop", "thread", "post", "name", "line", "not_before", "job_len_hold", "wait_file", "wait_ci", "wait_when", "after_queued") if k in intent})
     return intent
 
-def enqueue(st, c, alive, stays_on):
-    """Turn each waiting intent into one pending post, once: the done marker makes a restart's replay a no-op. It waits while its producer is running.
-    A judge's intent is marked by its own key (the run end it judged), so a step the run itself stated from the same post stays apart; a wait holds until its not_before."""
+_texts = {}   # intent file -> (what stat said of it, its text)
+
+def intent_text(f):
+    """An intent's text, read from disk only when the file changed: about 35 of them wait at a time, and every pass of the starter read them all,
+    which held it 252 s in memory stalls in one day (2026-12-23)."""
+    s = f.stat(); was = (s.st_ino, s.st_mtime_ns, s.st_size)
+    if _texts.get(f, (None,))[0] != was:
+        if len(_texts) > 500: _texts.clear()
+        _texts[f] = (was, f.read_text())
+    return _texts[f][1]
+
+_waiting = {}   # DIR -> (its mtime when it was listed, when that was, [(intent file, its text)])
+
+def waiting():
+    """The waiting intents, [(file, text)]. An intent comes and goes by a rename or an unlink in DIR, so while DIR's own time stands still the
+    last list holds: one look at DIR instead of one at each file (a stat of each took 20 s of one pass in a disk stall, 2026-12-24 05:14Z). A list
+    made within 2 s of a change isn't trusted (the clock on a folder is coarse), and all is looked at again after a minute."""
+    try: at = DIR.stat().st_mtime_ns
+    except OSError: return []
+    was, t = _waiting.get(DIR), time.time()
+    if was and was[0] == at and was[1] - at / 1e9 > 2 and 0 <= t - was[1] < 60: return was[2]
     out = []
     for f in sorted(DIR.glob("*.json")):
-        try: k = json.loads(f.read_text())
+        try: out.append((f, intent_text(f)))
         except (OSError, ValueError): continue
+    _waiting.clear(); _waiting[DIR] = (at, t, out)
+    return out
+
+def as_listed(f, text):
+    """Whether an intent is still the one waiting() listed: the judge, a process of its own, may since have put a newer one under the same name."""
+    try: return intent_text(f) == text
+    except (OSError, ValueError): return False
+
+def used(f, text):
+    """Delete a dealt-with intent, but not one that has come under its name since: saving the state takes long enough for the judge to write its next."""
+    if as_listed(f, text): f.unlink(missing_ok=True)
+
+def step_taken(ps):
+    """Mark these posts' steps as dealt with, as they start: enqueue does so too, but a disk error there leaves the file with no marker, and the step ran again."""
+    for k in (q["continue"] for q in ps if q.get("continue")):
+        if k.get("key") or not k.get("judge"): claim(DIR / "done" / safe(k.get("key") or k["post"]))   # a judge's step queued before 2026-12-24 has no key here
+
+def enqueue(st, c, alive, stays_on, saved=lambda: None):
+    """Turn each waiting intent into one pending post, once: the done marker makes a restart's replay a no-op. It waits while its producer is running.
+    A judge's intent is marked by its own key (the run end it judged), so a step the run itself stated from the same post stays apart; a wait holds until its not_before.
+    `saved` writes st down: the queue has the step on disk before its marker and file say it is dealt with, or a starter killed between them drops it."""
+    out = []
+    drop_train_alerts(st)
+    for f, text in waiting():
+        try: k = json.loads(text)
+        except ValueError: continue
         mark = DIR / "done" / safe(k.get("key") or k.get("post"))
-        if mark.exists(): f.unlink(missing_ok=True); continue
+        if any((q.get("continue") or {}).get("post") == k["post"] and (q["continue"].get("judge") or None) == (k.get("judge") or None) for q in st.get("pending", {}).get(k["name"], [])):
+            if as_listed(f, text): claim(mark); used(f, text)
+            continue   # a starter killed right after `saved` had queued it; first of all, or a step its agent has since taken would be queued again
         if k["name"] in (alive or {}): continue
         if (k.get("not_before") or 0) > now().timestamp(): continue
+        if mark.exists():   # looked for only once its time has come: most intents wait for a date
+            used(f, text); continue
         if k.get("wait_file") and not Path(k["wait_file"]).exists() and now().timestamp() < (k.get("since") or 0) + JOB_CAP: continue
         if k.get("wait_ci") and now().timestamp() < (k.get("since") or 0) + CI_CAP and ci_pending(k["wait_ci"]): continue
         if k.get("wait_when") and now().timestamp() < (k.get("since") or 0) + WHEN_CAP and not G.when_ok(k["wait_when"]): continue
         if HEAVY and now().timestamp() < (k.get("since") or 0) + HEAVY_CAP and HEAVY(k["name"]): continue
         if k.get("after_queued") and now().timestamp() < (k.get("since") or 0) + QUEUED_CAP and queued(st, k["name"]): continue
+        if not as_listed(f, text): continue   # replaced while an earlier step's check ran: the next pass takes the new one
         if k.get("judge") and not judge_acts():
-            claim(mark); drop(k, "judge_off"); f.unlink(missing_ok=True); continue
+            claim(mark); drop(k, "judge_off"); used(f, text); continue
         if (why := check(k, st, c, alive)):
-            claim(mark); drop(k, why); f.unlink(missing_ok=True); continue
-        if not claim(mark): f.unlink(missing_ok=True); continue
-        q = {"id": k["post"], "thread": k["thread"], "from": "starter", "continue": {x: k[x] for x in ("chain", "hop", "line", "post", "since", "at", "run", "judge") if x in k}}
+            claim(mark); drop(k, why); used(f, text); continue
+        q = {"id": k["post"], "thread": k["thread"], "from": "starter", "continue": {x: k[x] for x in ("chain", "hop", "line", "post", "since", "at", "run", "judge", "key") if x in k}}
         stays_on(st, c, k["name"], q)
         st.setdefault("pending", {}).setdefault(k["name"], []).append(q)
-        f.unlink(missing_ok=True)
+        saved(); claim(mark); used(f, text)
         record("enqueue", chain=k["chain"], hop=k["hop"], thread=k["thread"], post=k["post"], name=k["name"], line=k["line"], **({"judge": k["judge"]["verdict"]} if k.get("judge") else {}))
         out.append(q)
     return out
+
+TRAIN_HOLD = Path.home() / ".hive/release-train/hold"
+def drop_train_alerts(st):
+    """Forget a release train's queued "the train is held" alert once its hold file is gone: someone has dealt with it, and the train runs again by itself
+    (a failure that is still there posts a new alert). One posted 09:40Z on 12-20 started an agent at 20:48Z that found the hold gone (hive-meta R115c)."""
+    if TRAIN_HOLD.exists(): return
+    for n, ps in list(st.get("pending", {}).items()):
+        for q in [q for q in ps if q.get("spawn") and q.get("from") == "release-train" and q.get("thread") == "release-train"]:
+            if not any(p.get("id") == q["id"] and "the train is held" in str(p.get("text", "")) for p in tail_posts(q["id"])): continue
+            ps.remove(q); record("train_alert_dropped", name=n, post=q["id"], thread=q["thread"])
+        if not ps: st["pending"].pop(n)
 
 def before_launch(n, ps, st, c, alive):
     """The posts about to wake n, without any continuation that may no longer go. Their source was consumed at enqueue, so a drop here is final."""
@@ -1162,7 +1232,7 @@ def ladder_files(only=None):
 def tick_lines(only=None):
     out = []
     for g in ladder_files(only):
-        try: out += [l for l in g.read_text(errors="replace").splitlines() if l.startswith("- [x]")]
+        try: out += [l for l in G.plan_text(g).splitlines() if l.startswith("- [x]")]
         except OSError: pass
     return out
 
@@ -1195,7 +1265,9 @@ def focus_threads(all_threads):
     found = set()
     for g in goal_files():
         in_ladder = False
-        for line in g.read_text(errors="replace").splitlines():
+        try: txt = G.plan_text(g)
+        except OSError: continue
+        for line in txt.splitlines():
             if line.startswith("## "): in_ladder = line.strip().lower().startswith("## ladder")
             if in_ladder or re.search(r"thread", line, re.I):
                 found.update(re.findall(r"`([a-z][a-z0-9-]+)`", line))
@@ -1236,7 +1308,9 @@ def cmd_stats(a):
     only = None if a.baseline else {enabled(t)[0] for t in focus}
     days, undated, bang = Counter(), 0, 0
     for g in ladder_files(only):
-        for line in g.read_text(errors="replace").splitlines():
+        try: txt = G.plan_text(g)
+        except OSError: continue
+        for line in txt.splitlines():
             if line.startswith("- [!]"): bang += 1
             elif line.startswith("- [x]"):
                 m = TICK_ID.search(line)

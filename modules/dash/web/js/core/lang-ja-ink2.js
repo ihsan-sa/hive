@@ -33,6 +33,7 @@ const W = {
   "Sent ✓": "送信済み ✓",
   "Show me": "見せて",
   "Side chat": "サイドチャット",
+  "Side chats": "サイドチャット",
   "Soft": "ソフト",
   "Start a tutor": "チューターを始める",
   "Start a tutor first, or these go to the chat's agent": "先にチューターを始めてください。そうでないとチャットのエージェントに送られます",

@@ -20,6 +20,7 @@ import { sayTo } from "../ui/composer.js";
 import { canvas } from "../templates.js";
 import { keep as standIn } from "../ui/graph.js";   // the stage on the page goes into a render as a bare copy: appending the live one lifts it out and takes focus with it
 import { button, empty, icon, infoButton, pageNav, seg, toolbar, waiting } from "../ui/kit.js";
+import { lookA } from "../ui/looka.js";
 
 const WIN = { "1h": HOUR, "6h": 6 * HOUR, "24h": DAY, "3d": 3 * DAY };
 const PRE = [["1h", "1h"], ["6h", "6h"], ["24h", "24h"], ["3d", "3d"]];
@@ -65,7 +66,7 @@ function lanes(t0, t1) {
   const rest = new Set();
   for (const x of S.sessions) if (x.thread && !taken.has(x.thread) && sEnd(x) >= t0 && x.start <= t1) rest.add(x.thread);
   for (const p of S.posts) if (p.th && !taken.has(p.th) && !SYS.has(p.from) && p.t >= t0 && p.t <= t1) rest.add(p.th);
-  if (rest.size) out.push({ key: "rest", name: src.length ? "Everything else" : F.v ? "All work, no focuses yet" : "All work", thread: null, threads: rest, state: null, rest: true });
+  if (rest.size) out.push({ key: "rest", name: src.length ? "Everything else" : F.v ? (lookA() ? "All work, no projects yet" : "All work, no focuses yet") : "All work", thread: null, threads: rest, state: null, rest: true });
   return out;
 }
 /** What a lane holds in the window: runs (with hand-offs), waits on the person, decisions, the person's marks, result posts.

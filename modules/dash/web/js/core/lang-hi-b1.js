@@ -79,7 +79,6 @@ export default {
   "The machine's admin": "मशीन का एडमिन",
   "The tracks and chats go back where they were. Any moved again since then stay where they are now.": "ट्रैक और चैट वहीं लौट जाते हैं जहाँ वे थे। जो उसके बाद फिर से हटाए गए, वे जहाँ अभी हैं वहीं रहते हैं।",
   "This project has no tracks or chats to move.": "इस प्रोजेक्ट में ले जाने के लिए कोई ट्रैक या चैट नहीं है।",
-  "This project is retired, not deleted: its old link opens the new one, and you can undo the merge from the new one's History for a week.": "यह प्रोजेक्ट हटाया नहीं, सेवानिवृत्त किया जाता है: इसका पुराना लिंक नया प्रोजेक्ट खोलता है, और आप एक सप्ताह तक नए प्रोजेक्ट के इतिहास से मिलाना पूर्ववत कर सकते हैं।",
   "This sign-in can't see the machine.": "यह साइन-इन मशीन नहीं देख सकता।",
   "To-dos": "करने के काम",
   "To-dos and files": "करने के काम और फ़ाइलें",
@@ -104,4 +103,7 @@ export default {
   "the machine": "मशीन",
   "tick at least one track or chat": "कम से कम एक ट्रैक या चैट चुनें",
   "· waits on you": "· आपका इंतज़ार",
+  "API prices, not billed": "API की कीमतों पर, बिल नहीं किया जाता",
+  "Agents counts the agents started in the span. Tokens and cost count all the work finished in it, also by agents that started earlier, at API list prices; nobody is billed this. Time adds up every run, so two agents at once count twice.": "एजेंट में उस अवधि में शुरू हुए एजेंट गिने जाते हैं। टोकन और लागत में उस अवधि में पूरा हुआ सारा काम गिना जाता है, पहले शुरू हुए एजेंटों का भी, API की सूची दरों पर; किसी से यह शुल्क नहीं लिया जाता। समय में हर रन जुड़ता है, इसलिए एक साथ चले दो एजेंट दो बार गिने जाते हैं।",
+  __patterns: [[/^(\$[\d.,\s]+) today$/, "आज $1"]],
 };

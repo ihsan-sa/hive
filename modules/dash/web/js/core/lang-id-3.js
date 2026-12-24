@@ -133,16 +133,15 @@ export default {
   "Mail": "Surel",
   "Held mail": "Surel yang ditahan",
   "Kept in the store, not shown here": "Disimpan di penyimpanan, tidak ditampilkan di sini",
-  "Mail to and from the Hive's addresses, read-only. Plain text only; links aren't opened and attachments aren't brought across.": "Surel ke dan dari alamat Hive, hanya untuk dibaca. Hanya teks biasa; tautan tidak dibuka dan lampiran tidak dibawa.",
-  "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds.": "Tidak bisa memeriksa surel baru. Ini yang ada sebelumnya; mencoba lagi dalam 30 detik.",
-  "Couldn't read your mail. It tries again in 30 seconds.": "Surel Anda tidak bisa dibaca. Mencoba lagi dalam 30 detik.",
+  "Mail to and from the Hive's addresses. Plain text only; links aren't opened and attachments aren't brought across.": "Surel ke dan dari alamat Hive. Hanya teks biasa; tautan tidak dibuka dan lampiran tidak dibawa.",
+  "Couldn't check for new mail. This is what was there before; it tries again in 10 seconds.": "Tidak bisa memeriksa surel baru. Ini yang ada sebelumnya; mencoba lagi dalam 10 detik.",
+  "Couldn't read your mail. It tries again in 10 seconds.": "Surel Anda tidak bisa dibaca. Mencoba lagi dalam 10 detik.",
   "Mail isn't connected on this machine.": "Surel tidak terhubung di mesin ini.",
   "No mail yet.": "Belum ada surel.",
   // Knowledge over time
   "Knowledge over time": "Pengetahuan dari waktu ke waktu",
   "No backup history of ~/kb yet.": "Belum ada riwayat cadangan ~/kb.",
   "Reading the backup history…": "Membaca riwayat cadangan…",
-  "Seeing the knowledge base over time": "Melihat basis pengetahuan dari waktu ke waktu",
   "Play the knowledge base from its first backup to now": "Putar basis pengetahuan dari cadangan pertamanya sampai sekarang",
   "Back to now": "Kembali ke sekarang",
   "Replay": "Putar ulang",
@@ -629,13 +628,14 @@ export default {
     [/^(\d+) waits? on you$/, (_, n) => `${n} menunggu Anda`],
     [/^Inbox: (\d+) unread messages?$/, (_, n) => `Kotak masuk: ${n} pesan belum dibaca`],
     [/^(\d+) older ones? below$/, (_, n) => `${n} yang lebih lama di bawah`],
+    [/^Open (.+)\. Drag to reorder the projects \(Alt\+Up or Alt\+Down moves it\)$/, (_, f) => `Buka ${f === "Chats" ? "Obrolan" : f}. Seret untuk menyusun ulang proyek (Alt+Atas atau Alt+Bawah memindahkannya)`],
     [/^Open (.+)\. Drag to reorder the focuses \(Alt\+Up or Alt\+Down moves it\)$/, (_, f) => `Buka ${f === "Other" ? "Lainnya" : f}. Seret untuk menyusun ulang fokus (Alt+Atas atau Alt+Bawah memindahkannya)`],
-    [/^(Show|Fold) (?!The |This |All |More |Less )([A-Z0-9«].*)$/, (_, v, f) => `${v === "Show" ? "Tampilkan" : "Lipat"} ${f === "Other" ? "Lainnya" : f}`],   // a home section's chevron, "Show Garden": a name starts with a capital, which keeps it off English phrases
+    [/^(Show|Fold) (?!The |This |All |More |Less )([A-Z0-9«].*)$/, (_, v, f) => `${v === "Show" ? "Tampilkan" : "Lipat"} ${f === "Other" ? "Lainnya" : f === "Chats" ? "Obrolan" : f}`],   // a home section's chevron, "Show Garden": a name starts with a capital, which keeps it off English phrases
     // E18s
     [/^(\d+) runs? in (\d+) conversations?$/, (_, r, c) => `${r} proses dalam ${c} percakapan`],
     [/^(\S+) ran in (.+), for (\S+)$/, "$1 berjalan di $2 selama $3"],
     [/^(\S+) is on (.+), since (.+)$/, (_, a, b, t) => `${a} ada di ${b} sejak ${t === "just now" ? "baru saja" : t.replace(/ ago$/, " lalu")}`],
-    [/^(.+): (under 1%|\d+%) of the work in the last (24 hours|7 days|30 days|hour|6 hours), ([\d,]+) messages?( and \S+)?(?:(\n|\. )(?:Conversations in no focus|Also in it: (.+), and conversations in no focus))?$/, (_, f, p, w, n, c, sep, also) => `${f === "Other" ? "Lainnya" : f}: ${p === "under 1%" ? "kurang dari 1%" : p} dari pekerjaan ${{ "24 hours": "24 jam terakhir", "7 days": "7 hari terakhir", "30 days": "30 hari terakhir", hour: "satu jam terakhir", "6 hours": "6 jam terakhir" }[w]}, ${n} pesan${c ? c.replace(" and ", " dan ") : ""}${sep ? sep + (also ? `Juga termasuk: ${also}, dan percakapan tanpa fokus` : "Percakapan tanpa fokus") : ""}`],   // E18s/E18t: the home's work-share bar, with Other's "no focus" line
+    [/^(.+): (under 1%|\d+%) of the work in the last (24 hours|7 days|30 days|hour|6 hours), ([\d,]+) messages?( and \S+)?(?:(\n|\. )(?:Conversations in no focus|Also in it: (.+), and conversations in no focus))?$/, (_, f, p, w, n, c, sep, also) => `${f === "Other" ? "Lainnya" : f === "Chats" ? "Obrolan" : f}: ${p === "under 1%" ? "kurang dari 1%" : p} dari pekerjaan ${{ "24 hours": "24 jam terakhir", "7 days": "7 hari terakhir", "30 days": "30 hari terakhir", hour: "satu jam terakhir", "6 hours": "6 jam terakhir" }[w]}, ${n} pesan${c ? c.replace(" and ", " dan ") : ""}${sep ? sep + (also ? `Juga termasuk: ${also}, dan percakapan tanpa fokus` : "Percakapan tanpa fokus") : ""}`],   // E18s/E18t: the home's work-share bar, with Other's "no focus" line
     [/^New conversation in (.+)$/, "Percakapan baru di $1"],
     [/^More for (.+): new conversation$/, "Lainnya untuk $1: percakapan baru"],
     [/^(\d+) conversations? put in a focus or moved in the last 3 days$/, (_, n) => `${n} percakapan dimasukkan ke fokus atau dipindahkan dalam 3 hari terakhir`],
@@ -651,7 +651,7 @@ export default {
     [/^Started (.+)$/, "Dimulai $1"],
     [/^Attachments \(names only\): (.+)$/, "Lampiran (hanya nama): $1"],
     [/^(\S+ → \S+) · (documented|inferred)( · supersedes)?$/, (_, ab, k, sup) => `${ab} · ${k === "documented" ? "terdokumentasi" : "disimpulkan"}${sup ? " · menggantikannya" : ""}`],
-    [/^Mail to and from the Hive's addresses, read-only\. Plain text only; links aren't opened and attachments aren't brought across\. Checked (\d+(?:[.,]\d)?[smhd]) ago\.$/, "Surel ke dan dari alamat Hive, hanya untuk dibaca. Hanya teks biasa; tautan tidak dibuka dan lampiran tidak dibawa. Diperiksa $1 lalu."],
+    [/^Mail to and from the Hive's addresses\. Plain text only; links aren't opened and attachments aren't brought across\. Checked (\d+(?:[.,]\d)?[smhd]) ago\.$/, "Surel ke dan dari alamat Hive. Hanya teks biasa; tautan tidak dibuka dan lampiran tidak dibawa. Diperiksa $1 lalu."],
     [/^(\d[\d.,]*) notes? ever · (\d[\d.,]*) backup commits? touched ~\/kb$/, (_, n, c) => `${n} catatan sepanjang waktu · ${c} commit cadangan menyentuh ~/kb`],
     [/^(\d+) out · (\d+) in$/, "$1 keluar · $2 masuk"],
     [/^As recorded at (.+)$/, "Menurut catatan pada $1"],
@@ -758,6 +758,7 @@ export default {
     [/^Waiting for (.+?) · it reads this after (.+)$/, (_, a, t) => `Menunggu ${ag(a)} · membacanya setelah ${t}`],
     [/^Waiting for (.+?) · it reads this when .+ (?:is|are) free$/, (_, a) => `Menunggu ${ag(a)} · membacanya saat sudah bebas`],
     [/^Waiting for (.+) to start$/, (_, a) => `Menunggu ${ag(a)} dimulai`],
+    [/^Waking (.+)…$/, (_, a) => `Membangunkan ${ag(a)}…`],
     [/^Queued · (.+) reads it after its current step$/, (_, a) => `Dalam antrean · ${ag(a)} membacanya setelah langkahnya saat ini`],
     [/^(?:([a-z][\w-]*): )?failed \(exit (\d+)\)$/, (_, a, x) => `${a ? a + ": " : ""}gagal (keluar ${x})`],
     [/^(\d+) errored$/, "$1 galat"],

@@ -12,11 +12,14 @@ import { waitingNow , laterOf, judgePutAway } from "./needs.js";
 import { plainName } from "./simple.js";
 import { hereTimes } from "./localtime.js";
 import { postHref } from "./router.js";
+import { lookA } from "../ui/looka.js";
 
 export const FOCI_EVERY = 20e3, ACTIVE_FOR = 7 * DAY;
-export const MISC = { id: null, name: "Other", misc: true, summary: null, checks: [], threads: [], links: [] };
-const L = { at: 0, p: null, failed: false };
+export const MISC = { id: null, get name() { return lookA() ? "Chats" : "Other"; }, misc: true, summary: null, checks: [], threads: [], links: [] };
+const L = { at: 0, p: null, failed: false, fails: 0 };
 export const fociFailed = () => L.failed;
+/** True until the first read lands, its three quick tries included: a conversation's project, so what holds it, isn't known yet. */
+export const fociUnread = () => S.foci === undefined || (!!S.foci.failed && L.fails <= 3);
 /** Read /api/foci into S.foci (at most every 20 s unless forced); resolves when it is there. Emits on change. */
 export function loadFoci(force) {
   if (L.p) return L.p;
@@ -24,6 +27,8 @@ export function loadFoci(force) {
   L.at = now();
   L.p = jget("/api/foci").then(v => (v && v.error ? null : v && Array.isArray(v.foci) ? v : { foci: [], tags: {}, lint: [] }), () => null).then(v => {
     L.p = null; L.failed = !v;
+    // a first read that failed is tried again after 2 s, 4 s and 8 s: nothing else would redraw the page (J18, 122321194ec0)
+    L.fails = v ? 0 : L.fails + 1; if (!v && (S.foci === undefined || S.foci.failed)) { if (L.fails <= 3) setTimeout(() => loadFoci(true), 1e3 * 2 ** L.fails); else if (L.fails === 4 && S.foci) emit({ foci: true }); }
     if (!v) { if (S.foci === undefined) { S.foci = { foci: [], tags: {}, lint: [], failed: true }; emit({ foci: true }); } return S.foci; }
     if (L.want) { if (now() - L.want.at > 60e3 || sameOrder(v.foci, L.want.ids)) L.want = null; else v.foci = arrange(v.foci, L.want.ids); }   // a read that left before the move landed keeps the moved order
     const sig = x => JSON.stringify(x && [x.tags, x.same, x.aside, x.front, x.front && (x.later || []).map(e => [e.key, e.what, e.t, e.from, e.at]), (x.moved || []).length && x.moved[0].at, x.foci.map(f => [f.id, f.name, f.summary && f.summary.at, f.checks.map(c => c.id + (c.done ? 1 : 0)).join(), f.brief && [f.brief.at, f.brief.text, f.brief.files], f.lead && [f.lead.at, f.lead.text], f.seen && [f.seen.since, f.seen.at], f.summary && f.summary.hidden, (f.tracks || []).map(t => [t.id, t.name, t.at, t.summary && t.summary.at, (t.threads || []).join(), (t.agents || []).join(), (t.posts || []).map(p => p.post + ":" + (p.thread || "")).join()])])]) + (x && x.agent_tracks ? "|" + JSON.stringify(x.agent_tracks) : "") + (x && x.home_seen ? x.home_seen.since : "") + (x && x.retired ? "|" + x.retired.map(r => r.id).join() : "") + (x && x.moves ? "|" + JSON.stringify(x.moves) : "");   // the brief too (E37): a saved group instruction shows at once; and the tracks (D25): a track made, renamed, summed up, given a chat, joined by an agent or given a filed post (R-1205-f) redraws its lane
@@ -296,5 +301,5 @@ export function needSource(w) {
 }
 /** A focus's name, said short where the long name explains more than it names. */
 /** The focus's name from its record or its id (the thread header's crumb and the focus page's links pass ids; handed an id this said Misc for every filed thread, the person, 11081224cf6a); "Misc" for none. */
-export const focusName = f => { if (typeof f === "string") f = focusById(f); return (f && f.name) || "Other"; };
+export const focusName = f => { if (typeof f === "string") f = focusById(f); return (f && f.name) || (lookA() ? "Chats" : "Other"); };
 export const focusTitle = f => h("span", { class: "fc-name" }, focusName(f));

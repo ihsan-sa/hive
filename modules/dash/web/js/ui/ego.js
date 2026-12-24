@@ -4,7 +4,7 @@
 // unless the data changed. The page scrolls around it: plain wheel scrolls, ctrl+wheel or pinch zooms.
 import { h, tr } from "../core/dom.js";
 import { S, OUTSIDE, SYS, subscribe } from "../core/store.js";
-import { agentStatus, isAgent, isRunning, isWarden, sEnd, threadTitle, tierOf } from "../core/model.js";
+import { agentStatus, isAgent, isRunning, isWarden, sEndAt, threadTitle, tierOf } from "../core/model.js";
 import { agentHref, threadHref } from "../core/router.js";
 import { ago, now, plural, short } from "../core/format.js";
 import { status, tier } from "../core/status.js";
@@ -18,7 +18,7 @@ const known = x => S.agents.has(x) || OUTSIDE.has(x);   // only names that have 
 
 /** Which nodes and links, from the board and the sessions. Scans everything: memoised by the caller's data version. */
 function shape(n, links, started, threads, parent) {
-  const ths = threads.slice(0, 5), thSet = new Set(ths), ids = new Set([n]);
+  const now1 = now(), ths = threads.slice(0, 5), thSet = new Set(ths), ids = new Set([n]);
   const add = x => { if (known(x) && ids.size < 18) ids.add(x); };
   if (parent) add(parent);
   links.slice(0, 12).forEach(l => add(l[0]));
@@ -27,7 +27,7 @@ function shape(n, links, started, threads, parent) {
   const onTh = new Map(ths.map(t => [t, new Map()]));
   const seen = (t, id, when) => { const m = onTh.get(t); if (m && known(id) && id !== n) m.set(id, Math.max(m.get(id) || 0, when)); };
   for (const p of S.posts) if (thSet.has(p.th) && !SYS.has(p.from)) seen(p.th, p.from, p.t);
-  for (const x of S.sessions) if (thSet.has(x.thread)) seen(x.thread, x.name, sEnd(x));
+  for (const x of S.sessions) if (thSet.has(x.thread)) seen(x.thread, x.name, sEndAt(x, now1));
   for (const m of onTh.values()) [...m].sort((x, y) => isRunning(y[0]) - isRunning(x[0]) || y[1] - x[1]).slice(0, 3).forEach(e => add(e[0]));
   const E = new Map();
   const edge = (a, b, kind) => { const k = a < b ? a + "|" + b : b + "|" + a; let e = E.get(k); if (!e) E.set(k, e = { a, b, kind, n: 0, spawn: false, last: 0 }); return e; };
@@ -38,7 +38,7 @@ function shape(n, links, started, threads, parent) {
   }
   for (const x of S.sessions) {
     if (!ids.has(x.name)) continue;
-    if (thSet.has(x.thread)) { const e = edge(x.name, "#" + x.thread, "thread"); e.last = Math.max(e.last, sEnd(x)); }
+    if (thSet.has(x.thread)) { const e = edge(x.name, "#" + x.thread, "thread"); e.last = Math.max(e.last, sEndAt(x, now1)); }
     if (!x.resumed && x.from && x.from !== x.name && ids.has(x.from)) { const e = edge(x.from, x.name, "msg"); e.spawn = true; e.spawnFrom = x.from; e.spawnTo = x.name; e.last = Math.max(e.last, x.start); }
   }
   return { edges: [...E.values()], nodeIds: [...ids, ...ths.map(t => "#" + t)], ths };

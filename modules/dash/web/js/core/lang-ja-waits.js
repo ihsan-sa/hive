@@ -22,7 +22,7 @@ const SELF = {
   "Answer with a reply to the request in this conversation": "この会話のリクエストに返信して答える",
   "Approve: sends “Approved.” to the conversation": "承認：「承認済み。」を会話に送信します",
   "Chats in this track": "このトラックのチャット",
-  "Commands and what this agent said are hidden: full mode ended with your sign-in. Sign in again to see them.": "コマンドとこのエージェントの発言は非表示です：フルモードはサインインとともに終了しました。表示するには、もう一度サインインしてください。",
+  "Full mode has ended, so commands and what this agent said are hidden. Sign in again to see them.": "フルモードが終了したため、コマンドとこのエージェントの発言は非表示です。表示するには、もう一度サインインしてください。",
   "Comment: write an answer": "コメント：回答を書く",
   "Couldn't refresh usage, so this shows what it read last. It keeps trying.": "使用量を更新できなかったため、最後に読み取った内容を表示しています。再試行を続けています。",
   "Delete this side chat?": "このサイドチャットを削除しますか？",

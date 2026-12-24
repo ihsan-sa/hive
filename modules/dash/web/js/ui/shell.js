@@ -126,7 +126,9 @@ function loginMarks() {
 /** A state band: what is true right now, with a × that puts it away until its words change (banner.js). */
 const BANDS = ["band.signin", "band.account", "band.stopped"];
 let bandOn = null;   // the state band's key drawn last time
-const stateBand = (key, tone, dot, text, action) => { bandOn = key; return banner({ tone, cls: "band", key, lead: dot, text, actions: action, age: false }); };
+// A phone shows the first sentence (css/look-a.css, .band-more): put into the person's language whole, then cut, since the language files know the whole line
+const twoParts = say => { const t = tr(say), m = /^(.+?(?:\.(?=\s)|[。।]))(.+)$/s.exec(t); return m ? [m[1], h("span", { class: "band-more" }, m[2])] : t; };
+const stateBand = (key, tone, dot, text, action) => { bandOn = key; return banner({ tone, cls: "band", key, lead: dot, text: twoParts(text), actions: action, age: false }); };
 /** band() but with the record of a state that is over forgotten, so a × only puts away this time that state is true. */
 function bandNow(current) {
   bandOn = null;
@@ -141,7 +143,7 @@ function band(current) {
     actions: button("Sign in again", () => location.reload(), { size: "s", kind: "quiet" }) });
   // E207: nothing came this load, so the chats are the copy kept on this device (core/offline.js): say that, not which read failed
   // Look A: one quiet line, not a red band (the person, 1212194579d3: "when hive disconnected old UI bar comes up"); css/look-a.css "out of reach" keeps the classic bar away
-  if (S.failed && document.documentElement.dataset.look === "a") return banner({ tone: "info", cls: "lost reconn", dismiss: false, text: [h("b", null, "Reconnecting…"), !S.offline && S.fresh ? h("span", { class: "reconn-at" }, ` Showing ${clock(S.fresh)}.`) : null, h("span", { class: "reconn-more" }, S.offline ? " Showing the chats this device last read. Trying again every few seconds." : (S.fresh ? ` What you see is from ${clock(S.fresh)}.` : "") + (S.failWhy ? " " + S.failWhy : "") + " Trying again every few seconds; your typing is kept.")],   // the time and which read got no answer stay (R7 step5-brief item 6; thread 112410095982), wide screens only
+  if (S.failed && document.documentElement.dataset.look === "a") return banner({ tone: "info", cls: "lost reconn", dismiss: false, text: [h("b", null, navigator.onLine === false ? "You’re offline." : "Reconnecting…"), !S.offline && S.fresh ? h("span", { class: "reconn-at" }, ` Showing ${clock(S.fresh)}.`) : null, h("span", { class: "reconn-more" }, S.offline ? " Showing the chats this device last read. Trying again every few seconds." : (S.fresh ? ` What you see is from ${clock(S.fresh)}.` : "") + (S.failWhy ? " " + S.failWhy : "") + " Trying again every few seconds; your typing is kept.")],   // the time and which read got no answer stay (R7 step5-brief item 6; thread 112410095982), wide screens only
     actions: button("Try now", () => poll(), { size: "s", kind: "quiet" }) });
   if (S.failed && S.offline) return banner({ tone: "bad", cls: "lost", dismiss: false, text: [h("b", null, "Can't reach your Hive."), " Showing the chats this device last read. Trying again every few seconds."],
     actions: button("Try now", () => poll(), { size: "s", kind: "quiet" }) });
@@ -200,11 +202,11 @@ export function modeBadge(mode) {
   const caps = "Allowed: " + (S.app.can || []).join(", ");
   if (mode === "full") {
     const m = Math.ceil((S.app.full_left || 0) / 60);
-    return h("span", { class: "top-route", "data-mode": "full", title: `Full mode. It stays on while you use the app, and drops to limited after 30 minutes with no clicks or typing. ${caps}` },
+    return h("span", { class: "top-route", "data-mode": "full", title: `Full mode. It stays on while you use the app, and ends after 30 days with no clicks or typing. ${caps}` },
       m <= 10 ? `full, ${m} min left` : "full");
   }
   if (mode === "expired") return h("a", { class: "top-route", "data-mode": "limited", href: "/cdn-cgi/access/logout", onclick: signInAgain,
-    title: `Limited: full mode ended with your sign-in, so commands, settings and logins are hidden. Click to sign in with Google and get full back. ${caps}` }, "Limited · sign in for full");
+    title: `Full mode has ended, so commands, settings and logins are hidden. Sign in again to get them back. ${caps}` }, "Full mode ended · sign in again");
   if (mode === "view") return h("span", { class: "top-route", "data-mode": "limited", title: "Read-only: you can see everything here and type in the box, but nothing you send reaches an agent." }, "Read-only");
   if (mode) return h("span", { class: "top-route", "data-mode": "limited", title: `Your sign-in is limited: you can read, post and stop agents. ${caps}` }, "Limited");
   return h("span", { class: "top-route", title: caps }, can("post") ? "outside access" : "read-only");

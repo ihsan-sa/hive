@@ -7,7 +7,7 @@ import { h } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
 import { ago } from "../core/format.js";
 import { href } from "../core/router.js";
-import { pageHeader, empty, waiting, button } from "../ui/kit.js";
+import { pageHeader, empty, needFull, waiting, button } from "../ui/kit.js";
 import { confirm } from "../ui/dialog.js";
 import { uploadFile } from "../core/upload.js";
 import { icon } from "../ui/icons.js";
@@ -122,7 +122,7 @@ export default chatPlace("files", {
   render(ctx) {
     const at = ctx.arg || "";
     if (S.app.can == null) return h("div", { class: "page", "data-width": "narrow" }, waiting(S.failed));
-    if (!can("files") || ["view", "limited", "expired"].includes(S.app.mode)) return h("div", { class: "page", "data-width": "narrow" }, empty("Files need a full sign-in. Sign in again if your hour is up.", { kind: "page", title: "Files" }));
+    if (!can("files") || ["view", "limited", "expired"].includes(S.app.mode)) return needFull("Files");
     if (F.at !== at) load(ctx, at);
     const ready = F.at === at && F.v && (F.v.path || "") === at;
     const ro = at && READ_ONLY.has(placeOf(at));

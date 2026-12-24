@@ -168,7 +168,7 @@ export default {
   "Nothing is lost.": "Non si perde nulla.",
   "Every Claude account is paused, so no new agents start. Running ones finish their turn.": "Tutti gli account Claude sono in pausa, quindi non partono nuovi agenti. Quelli in corso finiscono il loro turno.",
   "Allowed:": "Consentito:",
-  "Limited · sign in for full": "Limitato · accedi per l'accesso completo",
+  "Full mode ended · sign in again": "Modalità completa terminata · accedi di nuovo",
   "Limited": "Limitato",
   "outside access": "accesso dall'esterno",
   "Home:": "Home:",
@@ -226,6 +226,22 @@ export default {
   "Logins paused:": "Account in pausa:",
   "Stop: queued starts dropped in": "Arresto: avvii in coda scartati in",
   "went to a fallback model": "è passato a un modello di riserva",
+  "stopped unexpectedly": "si è fermato in modo imprevisto",
+  "couldn't start": "non è riuscito ad avviarsi",
+  "couldn't be woken": "non è stato possibile risvegliarlo",
+  "stopped: its login is near its limit": "si è fermato: il suo account è vicino al limite",
+  "went back to Claude": "è tornato a Claude",
+  "waits: no fallback has room": "attende: nessun modello di riserva ha posto",
+  "tried to start agents from a free model; ignored": "ha provato ad avviare agenti da un modello gratuito; ignorato",
+  "was stopped by hand": "è stato fermato a mano",
+  "took over from": "ha preso il posto di",
+  "A usage limit reset early": "Un limite di utilizzo si è azzerato in anticipo",
+  "A login can be used again": "Un account è di nuovo utilizzabile",
+  "The improver started a round": "Il miglioratore ha iniziato un giro",
+  "The program that starts agents crashed": "Il programma che avvia gli agenti si è bloccato",
+  "The program that starts agents is running again": "Il programma che avvia gli agenti è di nuovo in funzione",
+  "A backup failed": "Un backup non è riuscito",
+  "The computer ran out of memory": "Il computer ha esaurito la memoria",
   "Woke": "Ha risvegliato",
   "new thread": "nuova discussione",
 
@@ -479,6 +495,8 @@ export default {
   "in the last day": "nell'ultimo giorno",
   "in the last week": "nell'ultima settimana",
   "the focuses": "i focus",
+  // ui/preview.js: what kind of file is open, and the page's name
+  "3D model": "Modello 3D", "Designs": "Progetti tecnici", "Schematic": "Schema elettrico", "Traces": "Tracce",
 
   __patterns: [
 

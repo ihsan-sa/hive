@@ -10,8 +10,11 @@ know", or "you send ...", "can you paste ...") and its object is output ("the ou
 "the result files", "the error", a `.log` or `.json` file). Nothing in code, in a quote, or after "don't", "no need to", "won't have
 to"... counts, and a post addressed to other agents (a brief to `@new`, a job for `@rootwarden`) is not asking the person.
 
+A zip is handed back too: the person has to unpack it to see a board or a PDF the chat could have opened. "just give me the actual files so i
+can view them here" (1223123852c0), after a zip as the only file.
+
   pasteback.py replay [--days 14]     every agent post on the board that would have been warned, with the sentence"""
-import json, re, sys, datetime as dt
+import json, re, sys, zipfile, datetime as dt
 from pathlib import Path
 
 HOME = Path.home()
@@ -24,6 +27,7 @@ QUOTED = re.compile(r"[\"“]([^\"”\n]{0,300})[\"”]")
 LOGFILE = re.compile(r"\.(log|txt|json|out|csv|err)\b", re.I)
 ELSEWHERE = re.compile(r"^[^.!?\n]{0,60}?\b(?:into|under|in)\s+(?:the\s+|a\s+|your\s+)?(?:[\w-]+\s+){0,3}?(?:drafts?|notes|heading|section|rows?|"
                        r"doc|document|page|spreadsheet|sheet|form|LOGFILE|CODESPAN|[\w-]+\.md)\b", re.I)   # "paste its output into the drafts": a step of the work, not a hand-back
+OPENS = re.compile(r"\.(?:kicad_pcb|kicad_sch|pdf|stl|step|stp|gds|docx)$", re.I)   # what someone would open to look at, and the web app draws
 SENT = re.compile(r"(?<=[.!?])\s+|\n+")
 
 OPEN = (r"(?:^|[,;:(]\s*|\b(?:then|and|please|just|also|simply|or|so)\s+|\b(?:you|you'll|you can|can you|could you|would you|will you|"
@@ -77,15 +81,38 @@ def warning(p):
     if not hit: return None
     s = re.sub(r"\s*\b(?:CODESPAN|LOGFILE)\b\s*", " `…` ", hit[0]).strip()
     s = s if len(s) <= 140 else s[:137] + "..."
-    return (f"hive post: this asks the person to run something and paste or send back what it prints (\"{s}\"). Run it yourself and read "
-            f"the output: on the machine, or for work that needs the laptop (AEDT, Windows, the bench) through the laptop worker "
-            f"({WORKER}) once it has checked in. Ask the person only for what no agent can do, such as a sign-in or a click on their "
-            f"screen, and say why (friction register D17).")
+    worker = (f"or for work that needs the laptop (AEDT, Windows, the bench) through the laptop worker ({WORKER}) once it has checked in"
+              if (HOME / WORKER).exists() else "or in a scratch folder")
+    return (f"hive post: posted{' as ' + str(p['id']) if p.get('id') else ''}, and the person can read it: don't send it again. For next time: it asks them to run "
+            f"something and paste or send back what it prints (\"{s}\"). If it can run here, run it yourself and read the output: on the machine, {worker}, "
+            f"and post only what you found. If it can only run on a device of theirs that no agent reaches, the ask is right as it stands (friction register D17).")
+
+
+def zipped(p):
+    """The names in a post's zips that the web app opens beside the chat, when the post attaches none of that kind by itself."""
+    fs = [f for f in p.get("files") or [] if isinstance(f, dict)]
+    if any(OPENS.search(str(f.get("name", ""))) for f in fs): return []
+    out = []
+    for f in fs:
+        if not str(f.get("name", "")).lower().endswith(".zip"): continue
+        with zipfile.ZipFile(f["path"]) as z: out += [n for n in z.namelist() if OPENS.search(n) and not n.startswith("__MACOSX/")]
+    return out
+
+
+def zip_note(p):
+    """The line `hive post` prints after an agent's post to the person whose board, model or document sits only in a zip, else None."""
+    if not for_person(p) or not (names := zipped(p)): return None
+    some = ", ".join(n.rsplit("/", 1)[-1][:60] for n in names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    return (f"hive post: posted{' as ' + str(p['id']) if p.get('id') else ''}, but the chat can't open a zip, and this one holds files it can show: {some}. If they want to look "
+            f"at them, write each file's path from home in a short post (`projects/x/board.kicad_pcb` opens beside the chat). If they asked for a zip, it's right as it stands.")
 
 
 def on_post(p):
-    try: return warning(p)
-    except Exception: return None
+    out = []
+    for say in (warning, zip_note):
+        try: out.append(say(p))
+        except Exception: pass
+    return "\n".join(w for w in out if w) or None
 
 
 def replay(days=14, board=None, now=None):

@@ -77,7 +77,7 @@ function lineageLayout(data, opt) {
   }
   // agents of different threads can be pulled to the same spot in a column (the pull toward their other threads): space each column out, top down,
   // so no two dots or labels sit on each other (feedback 1110024612c1)
-  { const gap = tile ? 18 : 42, cols = new Map();
+  { const gap = tile ? 18 : width < 760 ? 52 : 42, cols = new Map();   // 52 on a phone: a finger's 44 px at the 0.85 it opens at (map.css)
     for (const [id, p] of slots) (cols.get(p.x) || cols.set(p.x, []).get(p.x)).push(p);
     for (const l of cols.values()) { l.sort((p, q) => p.y - q.y); for (let i = 1; i < l.length; i++) if (l[i].y - l[i - 1].y < gap) l[i].y = l[i - 1].y + gap; } }
   const rOf = a => (a.running ? D.r : D.r - 2);

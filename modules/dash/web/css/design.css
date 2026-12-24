@@ -1,0 +1,407 @@
+/* Engineering views: the frame round a board, a model, a chip or a simulation (js/preview/design.js), its revisions (revisions.js) and the
+   project pages (project.js). The drawing fills the space; the tools, the drawer and the notices float over it. .cad-* and .cmp-* are cad.css's. */
+.dgn{--card:var(--e2);--gap:12px;--drw:min(340px,calc(100% - 24px))}
+.dgn-row{flex:1;min-height:0;display:flex}
+.dgn .cad-body{flex:1;min-width:0;background:var(--sunken)}
+.dgn .cad-pane{background:var(--sunken)}
+.dgn .cad-ib{width:32px;height:32px;border-radius:var(--r-m)}
+.dgn .cad-ib:hover{background:var(--hover)}
+.dgn .cad-ib[aria-pressed=true]{background:var(--hover);color:var(--ink);border-color:transparent}
+.dgn :is(button,a,input,select):focus-visible{outline:none;box-shadow:var(--ring)}
+
+/* ---- the head: name, revision, tabs. In the panel it is the panel's own first row (preview.js) */
+.dgn-head{display:flex;align-items:center;gap:var(--s3);min-width:0}
+.cad>.dgn-head{flex:none;min-height:56px;padding:0 12px 0 16px;border-bottom:1px solid var(--line);background:var(--surface)}
+.pv[data-kind=design] .pv-h{padding:0 10px 0 16px;min-height:56px;justify-content:center;background:var(--surface)}
+.pv[data-kind=design] .pv-t{gap:var(--s3)}
+.pv[data-kind=design] .dgn-head{flex:1}
+.dgn-ttl{display:flex;flex-direction:column;align-items:flex-start;min-width:0;flex:0 1 auto;margin-left:-8px}
+.dgn-page>.dgn-head .dgn-ttl,.pv .dgn-ttl:has(.dgn-crumb),.dgn-ttl:has(>b){flex-direction:row;align-items:center;gap:2px}
+.dgn-name{appearance:none;display:flex;align-items:center;gap:4px;max-width:100%;height:24px;padding:0 8px;border:0;border-radius:var(--r-s);background:none;color:var(--ink);font:inherit;font-size:var(--fs-title);font-weight:var(--w-bold);letter-spacing:var(--track-tight);cursor:pointer}
+.dgn-name:hover,.dgn-name[aria-expanded=true]{background:var(--hover)}
+.dgn-name svg{flex:none;width:14px;height:14px;color:var(--ink-3)}
+.dgn-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
+.dgn-crumb{appearance:none;flex:none;height:28px;padding:0 8px;border:0;border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-small);cursor:pointer}
+.dgn-crumb:hover{background:var(--hover);color:var(--ink)}
+.dgn-ttl>svg{width:14px;height:14px;color:var(--ink-3)}
+.dgn-about{margin-left:auto}
+.dgn-head .cad-tabs{flex:0 1000 auto;min-width:84px}   /* the tabs give way first: they scroll, and the revision and its age stay whole */
+.dgn .cad-tab,.dgn-head .cad-tab{height:28px;min-height:28px;padding:0 12px;font-size:var(--fs-small)}
+.dgn-head[data-slim] .cad-tab{padding:0 6px}
+.dgn-head[data-slim] .cad-tabs{gap:0}
+.dgn-head .cad-tabs[data-more]{mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+.dgn-foot .dgn-dock[data-more]:not(:has(.m3d-morew)){mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent)}
+.dgn-dot{width:6px;height:6px;margin-left:6px;border-radius:50%;background:var(--data);flex:none}
+
+/* the revision, under the name: a chip that opens the history */
+.rv-main{appearance:none;display:inline-flex;align-items:center;gap:6px;max-width:100%;height:22px;padding:0 8px;border:0;border-radius:var(--r-s);background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta);font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
+.rv-main[hidden]{display:none}
+.rv-main:hover:not(:disabled),.rv-main[aria-expanded=true]{background:var(--hover);color:var(--ink)}
+.rv-main:disabled{cursor:default}
+.rv-main[data-old]{color:var(--ink);box-shadow:inset 0 0 0 1px var(--quiet)}
+.rv-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--good)}
+.rv-main[data-draft] .rv-dot{background:none;box-shadow:inset 0 0 0 2px var(--good)}
+.rv-main[data-old] .rv-dot,.rv-main[data-copy]:not([data-draft]) .rv-dot{background:none;box-shadow:inset 0 0 0 1.5px var(--ink-3)}
+.rv-main[data-kind=bad] .rv-dot{background:var(--bad)}
+.rv-main[data-kind=busy] .rv-dot,.dgn-live{animation:dgn-beat 1s ease-in-out infinite alternate}
+.rv-name{font-weight:var(--w-bold);color:var(--ink)}
+.rv-line{display:flex;align-items:center;max-width:100%}
+.rv-line>.rv-main{min-width:0}
+.rv-latest{appearance:none;flex:none;height:22px;padding:0 8px;border:0;border-radius:var(--r-s);background:none;color:var(--accent-ink);font:inherit;font-size:var(--fs-meta);white-space:nowrap;cursor:pointer}
+.rv-latest[hidden],.rv-line[data-draft]>.rv-latest{display:none}
+.rv-latest:hover{background:var(--hover)}
+@keyframes dgn-beat{to{opacity:.3}}
+
+/* the line over the drawing: only while an older revision, or unfinished work, is on the screen */
+.rv{position:absolute;left:50%;top:var(--gap);z-index:7;transform:translateX(-50%);display:flex;align-items:center;gap:2px;max-width:calc(100% - 24px);padding:4px;border-radius:var(--r-l);background:var(--surface);color:var(--ink);box-shadow:var(--card);font-size:var(--fs-small);white-space:nowrap}
+.rv-lbl{display:flex;align-items:baseline;gap:8px;min-width:0;padding:0 8px;line-height:32px}
+.rv-what{display:flex;gap:8px;min-width:0}
+.rv-what>b{flex:none;font-weight:var(--w-bold);font-variant-numeric:tabular-nums}
+.rv-sent .rv-what>b{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rv-what>span{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ink-2)}
+.rv-say{flex:none;max-width:260px;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3)}
+.rv-say:empty,.rv-what:empty{display:none}
+.rv[data-kind=bad] .rv-say{color:var(--bad-ink)}
+.rv-b{appearance:none;display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:var(--r-m);background:none;color:var(--ink-2);cursor:pointer}
+.rv-b svg{width:16px;height:16px}
+.rv-b:hover:not(:disabled){background:var(--hover);color:var(--ink)}
+.rv-b:disabled{opacity:.3;cursor:default}
+.rv .btn{flex:none;height:32px;border-color:transparent;background:none}
+.rv .btn:hover:not(:disabled){background:var(--hover)}
+.rv .btn:disabled{opacity:.4;cursor:default}
+.rv .rv-back{font-weight:var(--w-bold)}
+.dgn[data-room] .rv{left:calc((100% - 352px)/2);max-width:calc(100% - 352px - 24px)}
+.dgn[data-room]:not([data-wide]) .rv[data-old] .rv-diff,.dgn[data-room] .rv .rv-what>span,.dgn[data-narrow] .rv .rv-what>span{display:none}
+.cad-body:has(>.rv[data-old]:not([hidden]))::after{content:"";position:absolute;inset:0;z-index:5;border:2px dashed var(--quiet);pointer-events:none}
+.cad-body:has(>.rv:not([hidden])) .plt-body{padding-top:64px}
+.cad-body:has(>.rv:not([hidden])) .cad-sheet{margin-top:56px}
+
+/* ---- the tools, one bar at the foot in every view; the zoom at the corner */
+.dgn-dock{position:absolute;left:50%;bottom:var(--gap);z-index:6;transform:translateX(-50%);display:flex;align-items:center;gap:2px;max-width:calc(100% - 24px);padding:4px;border-radius:var(--r-l);background:var(--surface);box-shadow:var(--card)}
+.dgn-dock:empty{display:none}
+.dgn-dock>*{flex:none}
+.dgn .m3d-b{height:32px;padding:0 12px;border:0;border-radius:var(--r-m);background:none;color:var(--ink-2);font-size:var(--fs-small);font-weight:var(--w-med);white-space:nowrap}
+.dgn .m3d-b:hover{background:var(--hover);color:var(--ink)}
+.dgn .m3d-b[aria-pressed=true]{background:var(--hover);color:var(--ink)}
+.dgn .m3d-b.m3d-go,.dgn .m3d-b.dgn-main{background:var(--ink);color:var(--on-ink)}
+.dgn .m3d-morew{margin:0}
+.dgn .m3d{min-height:0;margin:0}
+.dgn .m3d-stage{border-radius:0}
+.dgn .m3d-status{position:absolute;left:0;right:0;top:var(--gap);z-index:1;margin:0 auto;padding:0 var(--s4);color:var(--ink-2);text-align:center;pointer-events:none}
+.dgn .m3d:has([data-real]) .m3d-status{color:#c3c7cf}   /* the Real look has a dark floor in either theme */
+.dgn .m3d[data-used] .m3d-status[data-how],.dgn .m3d-stage:has(.m3d-aim)+.m3d-status[data-how],.cad-body:has(>.rv:not([hidden])) .m3d-status[data-how],.dgn[data-room] .m3d-status[data-how],.dgn .m3d-stage:has(>.m3d-state:not(:empty))+.m3d-status[data-how]{display:none}
+.dgn .m3d:has(>.m3d-status:not([data-how],:empty)) .m3d-state{top:calc(var(--gap) + 28px)}
+.dgn .m3d-menu{top:auto;bottom:calc(100% + 10px);border:0;border-radius:var(--r-l);box-shadow:var(--card)}
+.dgn[data-narrow] .dgn-dock>.m3d-v{display:none}
+.dgn[data-narrow] .m3d-vrow{display:flex;flex-wrap:wrap;gap:var(--s1)}
+.dgn .m3d-state{top:var(--gap);left:var(--gap)}
+.cad-body:has(>.rv:not([hidden])) .m3d-state{top:64px}
+.dgn .m3d-card,.dgn .m3d-tree:not([hidden])~.m3d-card{left:var(--gap);bottom:64px;max-width:calc(100% - 24px);gap:4px;padding:10px 12px;border:0;border-radius:var(--r-l);box-shadow:var(--card);font-size:var(--fs-small)}
+.dgn .m3d-card>b{font-weight:var(--w-bold)}
+.dgn .m3d-card>.m3d-card-b{margin:2px -8px -4px}
+@media (min-width:701px){.dgn:not([data-wide]) .m3d-side:not([hidden])~.m3d-card{max-width:calc(100% - var(--drw) - var(--gap)*3)}
+  .dgn .m3d-tree:not([hidden])~:is(.m3d-state,.m3d-card){left:calc(min(280px,46%) + var(--gap)*2);max-width:calc(54% - var(--gap)*3)}}
+.dgn-zoom{position:absolute;right:var(--gap);bottom:var(--gap);z-index:5;display:flex;align-items:center;padding:4px;border-radius:var(--r-l);background:var(--surface);box-shadow:var(--card)}
+.dgn-zoom .dgn-fit{padding:0 8px}
+.dgn[data-room]:is([data-wide],[data-narrow],[data-tight]) .dgn-zoom{display:none}
+.dgn[data-room][data-wide] .dgn-dock{left:calc((100% - 352px)/2)}
+@media (min-width:701px){.dgn:not([data-wide]) :is(.dgn-room,.m3d-side,.m3d-tree){bottom:64px}}   /* no room beside the drawer: it ends above the tools */
+.dgn .cad-hud{left:var(--gap);bottom:var(--gap);max-width:min(38%,300px);line-height:20px;border-radius:var(--r-s)}
+.dgn[data-tight] .cad-hud{bottom:64px;max-width:calc(100% - 24px)}
+.dgn[data-tight] .dgn-zoom{bottom:calc(var(--gap) + 48px)}
+
+/* ---- the drawer on the right: history, details, layers or comments, one at a time */
+.dgn .dgn-room,.dgn .m3d-side{position:absolute;inset:var(--gap) var(--gap) var(--gap) auto;z-index:8;width:var(--drw);max-width:none;max-height:none;margin:0;padding:0 12px 12px;overflow:auto;scrollbar-width:thin;border:0;border-radius:var(--r-xl);background:var(--surface);color:var(--ink);box-shadow:var(--card);font-size:var(--fs-small);cursor:auto;user-select:text;-webkit-user-select:text;outline:none;animation:dgn-in .2s var(--ease)}
+.dgn .m3d-side{padding:0 12px 12px}
+.dgn .m3d-side>.meta,.dgn .m3d-n0{padding-inline:8px;color:var(--ink-3);font-size:var(--fs-small);line-height:18px}
+.dgn .m3d-tree{left:var(--gap);right:auto;width:min(280px,46%)}
+@keyframes dgn-in{from{translate:16px 0;opacity:0}to{translate:0 0;opacity:1}}
+.dgn .m3d-tree{animation:none}
+.dgn-rh,.dgn .m3d-side-h{position:sticky;top:0;z-index:2;flex:none;display:flex;align-items:center;gap:6px;min-height:52px;margin:0 -12px 8px;padding:0 8px 0 20px;border-bottom:1px solid var(--line);background:var(--surface)}
+.dgn-rh>b,.dgn .m3d-side-h>b{flex:1;font-size:var(--fs-title);font-weight:var(--w-bold)}
+.dgn-room h3,.dgn-page h3{margin:16px 0 4px;padding:0 8px;color:var(--ink-3);font-size:var(--fs-meta);font-weight:var(--w-med);line-height:16px}
+.dgn-room h3:first-of-type{margin-top:4px}
+.dgn .dgn-room:has(>.dgn-scr){display:flex;flex-direction:column;padding-bottom:0;overflow:hidden}   /* the list scrolls; the head, and what finds things in it, stay */
+.dgn-room:has(>.dgn-scr)>*{flex:none}
+.dgn-room>.dgn-scr{flex:1 1 0;min-height:0;align-content:start;margin:0 -12px;padding:0 12px 16px;overflow:auto;scrollbar-width:thin}
+.dgn-room>.dgn-rh+.dgn-scr{margin-top:-8px;padding-top:8px}
+.dgn-acts{display:flex;flex-wrap:wrap;gap:6px;padding:4px 8px}
+
+/* history: one entry a revision, newest first */
+.rv-pop p{margin:var(--s2)}
+.rv-list{list-style:none;margin:0;padding:0}
+.rv-row{appearance:none;display:grid;gap:1px;width:100%;padding:8px;border:0;border-radius:var(--r-m);background:none;color:inherit;font:inherit;line-height:18px;text-align:left;cursor:pointer}
+.rv-row:hover{background:var(--tint)}
+.rv-row[aria-current=true]{background:var(--sel)}
+.rv-l1{display:flex;align-items:center;gap:6px}
+.rv-l1>b{font-weight:var(--w-bold);font-variant-numeric:tabular-nums}
+.rv-l1 time{margin-left:auto;color:var(--ink-3);font-size:var(--fs-meta)}
+.rv-l2{color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.rv-l3{color:var(--ink-3);font-size:var(--fs-meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv-tag{padding:0 6px;border-radius:var(--r-pill);background:var(--hover);color:var(--good-ink);font-size:var(--fs-micro);line-height:16px}
+.rv-acts{display:flex;flex-wrap:wrap;gap:6px;padding:4px 8px 10px}
+.rv-left{display:flex;align-items:center;gap:8px;padding:8px;color:var(--ink-2);font-size:var(--fs-meta);font-weight:var(--w-med)}
+.rv-left::after{content:"";flex:1;height:1px;background:var(--data)}
+
+/* details */
+.dgn-kv{display:grid;grid-template-columns:88px minmax(0,1fr);gap:6px 8px;margin:0;padding:4px 8px;line-height:18px}
+.dgn-kv dt{color:var(--ink-3)}
+.dgn-kv dd{margin:0;overflow-wrap:anywhere}
+.dgn-kv code{font-family:var(--mono);font-size:var(--fs-meta)}
+.dgn-fl{display:grid}
+.dgn-mrow{appearance:none;display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 8px;border:0;border-radius:var(--r-m);background:none;color:var(--ink);font:inherit;font-size:var(--fs-small);text-align:left;cursor:pointer}
+.dgn-mrow:hover{background:var(--tint)}
+.dgn-mrow svg{flex:none;width:16px;height:16px;color:var(--ink-3)}
+.dgn-mrow>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* layers */
+.dgn .cad-layers .dgn-acts{margin:0 0 6px}
+.dgn .cad-layers .cad-lrow{gap:10px;height:34px;padding:0 8px;border-radius:var(--r-m)}
+.dgn .cad-layers .cad-lrow i{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1px oklch(50% 0 0/.35)}
+.dgn .cad-lrow:hover{background:var(--tint)}
+.dgn .cad-lrow[data-on]{background:var(--sel)}
+
+/* the schematic's sheets, down the left */
+.dgn .cad-sheets{width:152px;padding:var(--gap) 8px;border-right:1px solid var(--line)}
+.dgn .cad-sheets .cad-lrow{height:auto;min-height:32px;padding-block:6px;border-radius:var(--r-m);line-height:18px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.dgn .cad-sheets .cad-lrow[aria-current=true]{background:var(--sel);box-shadow:none}
+@media (min-width:701px){.dgn:not([data-wide]) .cad-body:has(>.rv:not([hidden])) .cad-sheets{padding-top:64px}}   /* in a side panel the bar of an older revision reaches over them */
+
+/* the card at what is selected, and the notices */
+.dgn .cad-card{top:var(--gap);right:var(--gap);width:min(320px,calc(100% - 24px));max-height:calc(100% - var(--gap) - 64px);padding:16px;border:0;border-radius:var(--r-xl);box-shadow:var(--e3);z-index:6}   /* it ends above the tools */
+.dgn[data-room][data-wide] .cad-card{right:calc(340px + 24px)}
+.dgn[data-room]:not([data-wide]) .cad-card{display:none}   /* no room for both: the card is back when the drawer shuts */
+@media (min-width:701px){.dgn .cad-body:has(>.rv:not([hidden])) .cad-card{top:64px;max-height:calc(100% - 128px)}}
+/* beside a drawing with little room the card is its name and its buttons, and the rest on Details */
+.dgn:not([data-wide]) .cad-fold{display:inline-flex}
+.dgn:not([data-wide]) .cad-card:not([data-open])>.cad-rest{display:none}
+.cad-fold>svg{width:14px;height:14px;transition:rotate .16s}
+.cad-card[data-open] .cad-fold>svg{rotate:180deg}
+.dgn .cad-card>.cad-ib{top:8px;right:8px}
+.dgn .cad-card h3{font-size:var(--fs-title);font-weight:var(--w-bold)}
+.dgn .cad-card h4{font-weight:var(--w-med)}
+.dgn .cad-link,.dgn .m3d-link{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+.dgn .cad-link:hover,.dgn .m3d-link:hover{text-decoration-color:currentColor}
+.dgn .cad-markbar{top:var(--gap);left:var(--gap);z-index:6}
+.dgn .cad-body:has(>.rv:not([hidden])) .cad-markbar{top:64px}
+.dgn-toasts{position:absolute;left:0;right:0;top:var(--gap);z-index:9;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:8px;pointer-events:none}
+.cad-body:has(>.rv:not([hidden]))>.dgn-toasts{top:64px}
+.dgn-toast{display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);padding:4px 4px 4px 14px;border-radius:var(--r-l);background:var(--surface);color:var(--ink);box-shadow:var(--e3);font-size:var(--fs-small);pointer-events:auto;animation:dgn-drop .26s var(--ease)}
+.dgn-tw{display:flex;align-items:baseline;gap:8px;min-width:0;white-space:nowrap}
+.dgn-tw>b{flex:none;font-weight:var(--w-bold)}
+.dgn-tw>.meta{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dgn-toast .btn{flex:none}
+/* a drawer is open: the notices stand beside it, or over the tools when there is no beside */
+.dgn[data-room] .dgn-toasts{right:352px}
+@media (min-width:701px){
+  .dgn[data-room]:not([data-wide]) .dgn-toast{position:relative;flex-wrap:wrap;padding:10px 44px 10px 14px}
+  .dgn[data-room]:not([data-wide]) .dgn-toast>.cad-ib{position:absolute;top:4px;right:4px}
+  .dgn[data-room]:not([data-wide]) .dgn-tw{flex-wrap:wrap;white-space:normal;gap:0 8px}
+  .dgn[data-room]:not([data-wide]) .dgn-tw>b{flex:0 1 auto}
+  .dgn[data-room][data-narrow] .dgn-toasts{top:auto;right:0;bottom:var(--gap)}
+}
+@keyframes dgn-drop{from{translate:0 -10px;opacity:0}to{translate:0 0;opacity:1}}
+
+/* lists that are a view of their own: the parts, the checks */
+.dgn .cad-sheet{padding:0 var(--s5) 80px;background:var(--surface)}
+.dgn .cad-bh{position:sticky;top:0;left:0;z-index:2;display:flex;align-items:center;gap:12px;height:52px;background:var(--surface)}
+.dgn .cad-bh>.cad-find{flex:0 1 260px;min-width:0;margin:0}
+.cad-bn{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dgn .cad-bom th{top:52px;background:var(--surface)}
+.dgn .cad-bom td{overflow-wrap:break-word}
+.dgn .cad-bom td:first-child{max-width:none}
+.dgn:not([data-narrow]) .cad-bom{table-layout:fixed;min-width:560px}
+.dgn:not([data-narrow]) .cad-bom th[data-c=refs]{width:32%}
+.dgn:not([data-narrow]) .cad-bom th[data-c=val]{width:20%}
+.dgn:not([data-narrow]) .cad-bom th[data-c=fp]{width:24%}
+.dgn:not([data-narrow]) .cad-bom th[data-c=part]{width:16%}
+.dgn:not([data-narrow]) .cad-bom th[data-c=qty]{width:8%}
+.cad-brefs{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.dgn[data-narrow] .cad-bom,.dgn[data-narrow] .cad-bom tbody{display:block}
+.dgn[data-narrow] .cad-bom thead{display:block}
+.dgn[data-narrow] .cad-bom thead tr{display:flex;margin:0 -8px;border-bottom:1px solid var(--line)}
+.dgn[data-narrow] .cad-bom th{position:static;border:0}
+.dgn[data-narrow] .cad-bom tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.dgn[data-narrow] .cad-bom tbody td{width:auto;max-width:none;padding:0;border:0;color:var(--ink-3);font-size:var(--fs-small)}
+.dgn[data-narrow] .cad-bom td[data-c=val]{order:1;color:var(--ink);font-size:var(--fs-body);font-weight:var(--w-med)}
+.dgn[data-narrow] .cad-bom td[data-c=qty]{order:2;color:var(--ink);font-size:var(--fs-body)}
+.dgn[data-narrow] .cad-bom td[data-c=qty]::before{content:"× ";color:var(--ink-3)}
+.dgn[data-narrow] .cad-bom td[data-c=refs]{order:3;grid-column:1/-1;color:var(--ink-2)}
+.dgn[data-narrow] .cad-bom td[data-c=fp]{order:4}
+.dgn[data-narrow] .cad-bom td[data-c=part]{order:5;text-align:right}
+.dgn .cad-over{background:var(--sunken)}
+
+/* ---- a chip's layout and a simulation's traces: the canvas, what floats over it, and the comments' pins (chipview.js, plotview.js) */
+.ev-stage{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;background:var(--surface)}
+.ev-stage.ev-dark{background:#000}
+.cad-pane>.ev-stage{position:absolute;inset:0}
+.ev-view{position:absolute;inset:0}
+.ev-stage[data-aim] .ev-view canvas{cursor:crosshair!important}
+.ev-stage[data-aim]>.cad-card{display:none}
+.ev-view canvas:focus{outline:none}
+.ev-view canvas:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.dgn .pin{appearance:none;position:absolute;left:0;top:-28px;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:50% 50% 50% 4px;background:var(--pin,#c2410c);color:#fff;box-shadow:0 0 0 2px #fff,var(--e1);font:inherit;font-size:var(--fs-meta);font-weight:var(--w-bold);font-variant-numeric:tabular-nums;line-height:1;pointer-events:auto;cursor:pointer}
+.dgn .pin.fixed{background:var(--pin-fixed,#247a3a)}
+.dgn .pin.done{background:var(--pin-done,#666c74)}
+.dgn .pin.on{background:var(--accent);color:var(--on-accent)}
+.ev-pin:has(>.pin.on){z-index:1}   /* over any other comment on the same part */
+.ev-ruler{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none;font-variant-numeric:tabular-nums}
+.ev-ruler[hidden]{display:none}
+.ev-line{position:absolute;height:0;border-top:2px solid #FFD400;transform-origin:0 0;margin-top:-1px;filter:drop-shadow(0 0 1px #000)}
+.ev-end{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border:2px solid #FFD400;border-radius:50%;background:#000}
+.ev-len,.ev-say{position:absolute;padding:4px 10px;border-radius:var(--r-m);background:var(--surface);color:var(--ink);box-shadow:var(--e2);font-size:var(--fs-small);white-space:nowrap}
+.ev-len{display:grid;justify-items:center;transform:translate(-50%,calc(-100% - 10px))}
+.ev-len>b{font-weight:var(--w-bold)}
+.ev-len>span{color:var(--ink-2);font-size:var(--fs-meta)}
+.ev-say{left:50%;top:var(--gap);transform:translateX(-50%)}
+@media (min-width:701px){.dgn[data-room] :is(.ev-say,.ev-stage>.m3d-hint){left:calc((100% - var(--drw) - var(--gap))/2);max-width:calc(100% - var(--drw) - 36px)}}
+.cad-body:has(>.rv:not([hidden])) :is(.ev-say,.m3d-hint,.m3d-ask){top:64px}
+.ev-foot{position:absolute;left:var(--gap);bottom:calc(var(--gap) + 34px);z-index:2;margin:0;max-width:min(38%,300px);padding:4px 10px;border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e1)}   /* over the scale */
+.dgn[data-tight] .ev-foot{bottom:calc(var(--gap) + 86px);max-width:calc(100% - 190px)}
+/* a plot ends above the tools and beside the drawer: its axis and its last samples stay in sight */
+.ev-graph>.ev-view{bottom:calc(var(--gap) + 48px)}
+.dgn[data-tight]:not([data-room]) .ev-graph>.ev-view{bottom:calc(var(--gap) + 96px)}
+.cad-body:has(>.rv:not([hidden])) .ev-graph>.ev-view{top:64px}
+.dgn .ev-graph>.ev-foot{bottom:var(--gap)}
+.cmp-stage.ev-graph>.ev-view{top:52px;bottom:0}
+.cmp-stage.ev-graph:has(>.cmp-strip:not([hidden]))>.ev-view{bottom:52px}
+.cmp-at{color:var(--ink-3)}
+@media (min-width:701px){.dgn[data-room] .ev-graph>.ev-view{right:calc(var(--drw) + var(--gap))}}
+.ev-plots{max-width:220px;border:0;text-overflow:ellipsis}
+.ev-rows{display:grid}
+.ev-rows>.meta{padding:4px 8px}
+.ev-cell>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-cell>.meta{flex:none;font-variant-numeric:tabular-nums}
+.ev-dot{display:inline-block;width:12px;height:12px;margin-right:8px;border-radius:4px;vertical-align:-1px;box-shadow:inset 0 0 0 1px oklch(50% 0 0/.35)}
+.dgn .cad-find{width:calc(100% - 16px);height:34px;margin:0 8px 6px;padding:0 10px;border:1px solid var(--edge,var(--line-2));border-radius:var(--r-m);background:var(--surface);color:var(--ink);font:inherit}
+.dgn .cad-card dl{font-size:var(--fs-small);line-height:18px}
+.dgn .cad-card .dgn-acts{padding:12px 0 0}
+
+/* two revisions as one drawing */
+.cad[data-cmp] .cad-body>:not(.cmp,.dgn-toasts){display:none}
+.cad[data-cmp] .cad-body::after{display:none}
+.cad[data-cmp] .dgn-foot .cad-tools{display:none}
+.dgn .cmp{background:var(--surface)}
+
+/* ---- pictures of designs: in the menu, the rail and the project's page */
+.dgn-th{position:relative;flex:none;display:grid;place-items:center;width:51px;height:36px;overflow:hidden;border-radius:var(--r-s);background:var(--sunken);color:var(--ink-3);box-shadow:inset 0 0 0 1px var(--line)}
+.dgn-th svg{width:18px;height:18px}
+.dgn-th img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.dgn-th.dgn-big{width:100%;height:auto;aspect-ratio:24/17;border-radius:var(--r-l)}   /* as thumbdraw.py makes them, 480 × 340: no bars at the sides */
+.dgn-th.dgn-big svg{width:28px;height:28px}
+.dgn-db{display:grid;min-width:0;line-height:18px}
+.dgn-db>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dgn-db>b{font-size:var(--fs-small);font-weight:var(--w-med)}
+.dgn-dm{font-size:var(--fs-meta)}
+.dgn-live{display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:var(--good)}
+.dgn-drow{appearance:none;display:flex;align-items:center;gap:10px;width:100%;min-width:0;padding:6px 8px;border:0;border-radius:var(--r-m);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.dgn-drow:hover{background:var(--tint)}
+.dgn-drow[aria-current=true]{background:var(--sel)}
+.dgn-in{font-weight:400;color:var(--ink-3)}
+.dgn-sib{display:grid;margin:2px 0 6px 28px;padding-left:8px;border-left:1px solid var(--line)}
+.dgn-sib>[aria-current=true]{background:var(--sel);font-weight:var(--w-bold)}
+
+/* the menu under the name */
+.dgn-menu{position:absolute;top:calc(100% - 4px);left:8px;z-index:30;display:flex;flex-direction:column;width:min(340px,calc(100vw - 32px));max-height:min(520px,70vh);padding:6px;border-radius:var(--r-l);background:var(--surface);color:var(--ink);box-shadow:var(--e3)}
+.dgn-menu[hidden]{display:none}
+.dgn-mlist{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+.dgn-mfoot{flex:none;margin-top:4px;padding-top:4px;border-top:1px solid var(--line)}
+.dgn-mlist+.dgn-mfoot,.dgn-mp+.dgn-mfoot{margin-top:6px}
+.dgn-menu>.dgn-mfoot:first-child{margin-top:0;border-top:0}
+.dgn-mp{margin:8px}
+.dgn-head{position:relative}
+
+/* the rail, when there is room beside the drawing */
+.dgn-rail{flex:none;display:flex;flex-direction:column;width:176px;min-height:0;border-right:1px solid var(--line);background:var(--surface)}
+.dgn-rail>.dgn-mrow{flex:none;height:44px;padding:0 16px;border-radius:0;font-weight:var(--w-bold)}
+.dgn-rlist{flex:1;min-height:0;overflow:auto;padding:0 8px 12px;scrollbar-width:none}
+.dgn-rrow{flex-direction:column;align-items:stretch;gap:4px;padding:4px;border-radius:14px}
+.dgn-rrow .dgn-th{width:100%;height:88px;border-radius:10px}
+.dgn-rrow[aria-current=true] .dgn-th{box-shadow:0 0 0 2px var(--accent)}
+.dgn-rrow .dgn-db{padding:2px 4px 4px}
+
+/* the project's page, and the page of projects */
+.dgn-page{overflow:auto;background:var(--surface)}
+.dgn-page>.dgn-head{position:sticky;top:0;z-index:5}
+.dgn-pin{width:100%;max-width:1180px;margin:0 auto;padding:var(--s4) var(--s5) var(--s7)}
+.dgn-ptop{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);margin-bottom:var(--s2)}
+.dgn-ptop:empty{display:none}
+.dgn-find{flex:0 1 240px;height:32px;margin-left:auto;padding:0 12px;border:1px solid var(--line-2);border-radius:var(--r-m);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-small)}
+.dgn-page h3{margin:20px 0 10px;padding:0;color:var(--ink);font-size:var(--fs-title);font-weight:var(--w-bold)}
+.dgn-page section:first-child h3{margin-top:4px}
+.dgn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:20px 16px}
+.dgn-card{appearance:none;display:grid;align-content:start;gap:8px;min-width:0;padding:0;border:0;border-radius:var(--r-l);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.dgn-card:hover .dgn-th{box-shadow:0 0 0 1px var(--line-2),var(--e1)}
+.dgn-card .dgn-db{padding:0 2px}
+.dgn-card .dgn-db>b{font-size:var(--fs-body);font-weight:var(--w-bold)}
+.dgn-dt{color:var(--ink-2);font-size:var(--fs-meta)}
+/* a chat's designs in its Files panel */
+.dgn-csec{padding:0 0 8px}
+.dgn-csec>.dgn-rh{position:static;min-height:32px;margin:0;padding:0 0 0 8px;border:0;background:none}
+.dgn-csec>.dgn-rh>b{color:var(--ink-3);font-size:var(--fs-meta);font-weight:var(--w-med)}
+
+/* ---- a phone: the tabs and tools share the foot, the drawer is a sheet over the lower half, so what it is about stays in sight */
+.dgn-foot{display:none}
+@media (max-width:700px){
+  .dgn{--gap:8px}
+  .dgn-foot:has(*){display:flex;flex-direction:column;flex:none;gap:2px;padding:4px 8px max(4px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface)}
+  .dgn-foot .cad-tabs{order:2;flex:none;max-width:none;background:none;padding:0;justify-content:space-around}
+  .dgn-foot .cad-tab{flex:1 0 auto;height:44px;padding:0 10px;justify-content:center;border-radius:var(--r-m)}
+  .dgn-foot .cad-tab[aria-selected=true]{background:var(--hover);box-shadow:none;font-weight:var(--w-bold)}
+  .dgn-foot .dgn-dock{position:static;order:1;transform:none;max-width:none;padding:0;border-radius:0;box-shadow:none;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
+  .dgn-foot .dgn-dock:has(.m3d-menu:not([hidden])){overflow:visible}
+  .dgn-foot .dgn-add{order:-1}   /* the one tool that is always in sight */
+  .dgn-foot .m3d-morew{position:sticky;right:0;background:var(--surface)}
+  .dgn .m3d-menu{position:fixed;inset:auto 8px calc(108px + env(safe-area-inset-bottom)) 8px;min-width:0;max-width:none}
+  .dgn .m3d-b,.dgn .cad-ib,.dgn-head .cad-ib,.rv-b,.rv .btn,.dgn-toast .btn{min-width:44px;height:44px}
+  .dgn .cad-ib{width:44px}
+  .dgn .dgn-ptop .cad-tab{height:44px;min-height:44px}
+  .dgn .cad-find{height:44px;font-size:16px}
+  .pv[data-kind=design] .pv-h{padding:0 2px 0 14px}
+  .pv[data-kind=design] .pv-t{gap:0}
+  .dgn-head{gap:0}
+  .dgn-ttl{flex:1}
+  .dgn-name{height:26px;font-size:var(--fs-body)}
+  .rv-main,.rv-latest{height:26px}
+  .dgn-name,.rv-main,.rv-latest{position:relative}
+  .dgn-name::after{content:"";position:absolute;inset:-9px 0 0}
+  .rv-main::after,.rv-latest::after{content:"";position:absolute;inset:0 0 -9px}
+  .pv[data-kind=design] .pv-end>:is(.pv-link,.pv-full,.pv-newtab){display:none}
+  .dgn .dgn-room,.dgn .m3d-side,.dgn .m3d-tree{inset:auto 0 0 0;width:auto;max-height:none;height:min(56%,440px);border-radius:var(--r-xl) var(--r-xl) 0 0;animation:none}
+  .dgn .m3d-card{bottom:var(--gap)}
+  .dgn .m3d-side:not([hidden])~.m3d-card{left:var(--gap);bottom:calc(min(56%,440px) + var(--gap))}
+  .dgn .m3d-st>.m3d-b{height:44px;margin:-6px 0}
+  .dgn .rv-pop,.dgn .dgn-info{height:min(78%,620px)}
+  .dgn[data-room] .ev-graph>.ev-view{bottom:min(56%,440px)}
+  .cmp-stage.ev-graph:has(>.cmp-strip:not([hidden]))>.ev-view{bottom:68px}   /* its tabs are as tall as a thumb there */
+  .rv-row,.dgn-mrow,.dgn-drow,.dgn .cad-layers .cad-lrow,.dgn-room .cad-lrow,.dgn .m3d-tree .m3d-row{min-height:44px}
+  .dgn .m3d-eye{width:22px;height:22px;margin:0 6px}
+  .dgn-room .btn,.cad-card .btn,.dgn-crumb,.dgn-find{height:44px}
+  .dgn .cad-sheets .cad-lrow,.dgn .cad-th,.dgn .cad-nets>li,.dgn .cad-nets .cad-link{min-height:44px}
+  .dgn .cad-nets>li{display:flex;align-items:center;gap:6px}
+  .dgn .cad-card :is(.cad-refs .cad-link,a.cad-link){display:inline-flex;align-items:center;min-width:32px;min-height:44px}
+  .dgn-find{flex:1 1 100%;font-size:16px}
+  .dgn[data-room] .rv,.rv{left:50%;max-width:calc(100% - 16px)}
+  .dgn .rv[data-old] .rv-diff,.rv[data-draft]:not([data-copy]) :is(.rv-what,.rv-diff),.rv[data-draft]:not([data-copy]):has(.rv-say:empty){display:none}   /* the head says "in progress" and has the button */
+  .rv-line[data-draft]>.rv-latest:not([hidden]){display:block}
+  .cad-body:has(>:not([hidden]) .cad-sheets:not([hidden]))>.rv{top:68px}   /* under the row of sheets */
+  .cad-body:has(>.rv:not([hidden])) .cad-sheets~.cad-view :is(.m3d-hint,.m3d-ask){top:84px}
+  .dgn[data-room] .dgn-dock{left:auto}
+  .dgn .cad-hud{bottom:8px;max-width:calc(100% - 200px)}
+  .dgn-zoom{bottom:calc(8px + var(--cardh,0px))}   /* over the card, which is a sheet at the foot */
+  .dgn .cad-card,.dgn[data-room] .cad-card{inset:auto 0 0 0;width:auto;max-height:56%;border-radius:var(--r-xl) var(--r-xl) 0 0}
+  .dgn-toast{width:calc(100% - 16px)}
+  .dgn-tw{flex:1;flex-direction:column;align-items:stretch;gap:0;line-height:18px}
+  .dgn-tw>b{white-space:normal}
+  .dgn[data-room] .dgn-toasts{right:0}
+  .dgn-menu{position:fixed;inset:auto 0 0 0;width:auto;max-height:80vh;padding:8px 8px max(8px,env(safe-area-inset-bottom));border-radius:var(--r-xl) var(--r-xl) 0 0}
+  .dgn-pin{padding:12px 12px 48px}
+  .dgn-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:20px 12px}
+  .dgn .cad-sheets{width:auto;padding:2px}
+  .dgn .cad-sheet{padding:0 12px 24px}
+  .dgn .cad-bh{height:60px}
+  .dgn .cad-bh>.cad-find{flex:1 1 160px}
+  .dgn .cad-bn{flex:0 1 auto}
+}
+@media (prefers-reduced-motion:reduce){.dgn .dgn-room,.dgn .m3d-side,.dgn-toast,.rv-dot,.dgn-live{animation:none!important}}

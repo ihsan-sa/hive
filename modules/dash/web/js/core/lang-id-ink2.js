@@ -33,6 +33,7 @@ const W = {
   "Sent ✓": "Terkirim ✓",
   "Show me": "Tunjukkan",
   "Side chat": "Obrolan samping",
+  "Side chats": "Obrolan samping",
   "Soft": "Lembut",
   "Start a tutor": "Mulai tutor",
   "Start a tutor first, or these go to the chat's agent": "Mulai tutor dulu, atau ini dikirim ke agen obrolan",

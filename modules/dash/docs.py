@@ -21,8 +21,18 @@ The agent that edits the document uses the command line (projects/doc-review-vie
     docs.py verify --all                       the same for every document with an addressed note, one block each
     docs.py looked 006-0002 21 30 [--why W]    mark addressed notes as seen by eye (spacing, an answered question): verify skips them
 """
-import bisect, fcntl, hashlib, json, os, re, subprocess, sys, threading, time
+import bisect, hashlib, importlib.util, json, os, re, subprocess, sys, threading, time
 from pathlib import Path
+
+
+def _shown():
+    """shownfile.py, one copy for the whole page: how a file an agent may have written is opened."""
+    if "shownfile" not in sys.modules:
+        s = importlib.util.spec_from_file_location("shownfile", Path(__file__).resolve().with_name("shownfile.py")); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); sys.modules["shownfile"] = m
+    return sys.modules["shownfile"]
+
+
+S = _shown()
 
 HOME = Path.home()
 LEDGER = HOME / "kb" / "library-filed.json"
@@ -32,14 +42,23 @@ BASE = re.compile(r"^\d{3}-\d{4}$")
 DOCID = re.compile(r"^(\d{3}-\d{4})-([A-Z]{1,3})$")
 REV = re.compile(r"^([A-Z]{1,3}|next)$")
 MAX_PDF = 60 * 1024 * 1024
+FILED = ("projects", "kb", "modules", "files", "reports", "outbox", "investigations", "archive")   # as dash.py's KB_ROOTS, and the two folders documents are written in
 KINDS = ("comment", "ask")
 MAX_RECTS = 300          # one per selected line; a whole dense page is well under this
 PENDING_DAYS = 7         # a "next" the library never filed stops showing after this
 
 
-def _jload(p, d):
-    try: return json.loads(Path(p).read_text())
-    except (OSError, ValueError): return d
+def _jload(p, d, root=None):
+    try: return json.loads(S.text(p, root=root) if root else S.whole(p))
+    except S.Big: raise
+    except (OSError, ValueError, RecursionError): return d
+
+
+def _home(r):
+    """The folder a filed PDF at R (real) may be opened in, or None. No hidden folder; with the sandbox on only the ones agents see and where reports are filed."""
+    p = r.relative_to(HOME).parts
+    if any(x.startswith(".") for x in p) or S.sandboxed() and p[0] not in FILED: return None
+    return HOME / p[0] if len(p) > 1 else HOME
 
 
 def _safe_pdf(path):
@@ -52,7 +71,7 @@ def _safe_pdf(path):
         r.relative_to(HOME)
     except (OSError, ValueError):
         return None
-    if r != p.absolute() or r.suffix.lower() != ".pdf" or not r.is_file(): return None
+    if r != p.absolute() or r.suffix.lower() != ".pdf" or not (at := _home(r)) or not S.ok(r, at): return None
     try:
         if r.stat().st_size > MAX_PDF: return None
     except OSError: return None
@@ -61,7 +80,7 @@ def _safe_pdf(path):
 
 def _sha(p):
     h = hashlib.sha256()
-    with open(p, "rb") as f:
+    with S.src(p, _home(Path(p))) as f:
         for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
     return h.hexdigest()
 
@@ -98,22 +117,23 @@ def _notes_file(base):
 def load_notes(base):
     d = _jload(_notes_file(base), {})
     if not isinstance(d, dict): d = {}
-    d.setdefault("doc", base); d.setdefault("next", 1); d.setdefault("notes", [])
+    d.setdefault("doc", base); d.setdefault("next", 1); ns = d.get("notes"); d["notes"] = [n for n in ns if isinstance(n, dict)] if isinstance(ns, list) else []
     return d
 
 
 def _save_notes(base, d):
     NOTES.mkdir(parents=True, exist_ok=True)
-    f = _notes_file(base); tmp = _tmp(f)
-    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False) + "\n"); os.replace(tmp, f)
+    S.write(_notes_file(base), json.dumps(d, indent=1, ensure_ascii=False) + "\n", linked=True)
 
 
 class _Lock:
     def __init__(self, base): self.f = None; self.base = base
     def __enter__(self):
         NOTES.mkdir(parents=True, exist_ok=True)
-        self.f = open(NOTES / ".lock", "a"); fcntl.flock(self.f, fcntl.LOCK_EX); return load_notes(self.base)
-    def __exit__(self, *a): fcntl.flock(self.f, fcntl.LOCK_UN); self.f.close()
+        self.f = S.locked(NOTES / ".lock"); self.f.__enter__()
+        try: return load_notes(self.base)
+        except BaseException: self.f.__exit__(None, None, None); raise
+    def __exit__(self, *a): self.f.__exit__(None, None, None)
 
 
 def _revisions():
@@ -141,7 +161,7 @@ def _pending(base, revs, notes):
     """The agent's new PDF while the library hasn't filed it yet (docs.py pending). Gone once the library has the file (as it was at
     `pending` or as it is now, under any document id), once a revision newer than the pending mark is filed, or after PENDING_DAYS."""
     pe = notes.get("pending")
-    if not isinstance(pe, dict): return None
+    if not isinstance(pe, dict) or not all(isinstance(pe.get(k) or "", str) for k in ("path", "at", "sha")): return None
     p = _safe_pdf(pe.get("path"))
     if not p: return None
     try: at = time.mktime(time.strptime(pe.get("at") or "", "%Y-%m-%dT%H:%M:%S"))
@@ -158,7 +178,8 @@ def documents():
     """The list: one row per document at its newest revision, newest first; documents with open notes on top."""
     rows = []
     for base, revs in _revisions().items():
-        notes = load_notes(base) if _notes_file(base).exists() else {"notes": []}
+        try: notes = load_notes(base) if _notes_file(base).exists() else {"notes": []}
+        except OSError: notes = {"notes": []}   # too big to read: the document's own page says so, and the list still shows
         pend = _pending(base, revs, notes)
         order = sorted(revs, key=_revkey)
         last = revs[order[-1]]
@@ -171,10 +192,17 @@ def documents():
     return {"docs": rows}
 
 
+def _on(pdf, cmd, timeout, **k):
+    """CMD run on the PDF, which it gets already open ("PDF" in CMD stands for it), so no other file can take its place on the way."""
+    with S.src(pdf, _home(Path(pdf))) as f:
+        at = f"/dev/fd/{f.fileno()}"
+        return subprocess.run([at if c == "PDF" else c for c in cmd], capture_output=True, timeout=timeout, pass_fds=[f.fileno()], **k)
+
+
 def _words(pdf):
     """Pages as {w, h, words: [[x0, y0, x1, y1, text, line]]} in PDF points, from pdftotext -bbox-layout."""
     try:
-        x = subprocess.run(["pdftotext", "-bbox-layout", str(pdf), "-"], capture_output=True, text=True, timeout=60).stdout
+        x = _on(pdf, ["pdftotext", "-bbox-layout", "PDF", "-"], 60, text=True).stdout
     except (OSError, subprocess.SubprocessError):
         return []
     import html
@@ -198,7 +226,7 @@ def _key(r):
 def _cached_words(r):
     CACHE.mkdir(parents=True, exist_ok=True)
     f = CACHE / f"{_key(r)}.words.json"
-    w = _jload(f, None)
+    w = _jload(f, None, CACHE)
     if w is None:
         w = _words(HOME / r["path"])
         if w: t = _tmp(f); t.write_text(json.dumps(w)); os.replace(t, f)
@@ -309,8 +337,7 @@ def page_png(base, rev, p):
     if not f.exists():
         _prune_cache()
         out = CACHE / f".{os.getpid()}-{threading.get_ident()}-{_key(r)}-{p}"   # each request thread its own name: two tabs, one page
-        subprocess.run(["pdftoppm", "-r", "144", "-f", str(p), "-l", str(p), "-png", "-singlefile", str(HOME / r["path"]), str(out)],
-                       capture_output=True, timeout=60, check=True)
+        _on(HOME / r["path"], ["pdftoppm", "-r", "144", "-f", str(p), "-l", str(p), "-png", "-singlefile", "PDF", str(out)], 60, check=True)
         os.replace(str(out) + ".png", f)
     return f.read_bytes()
 
@@ -573,13 +600,13 @@ def find_source(base, root=None):
 
 
 def _pdf_words(pdf):
-    try: t = subprocess.run(["pdftotext", "-q", str(pdf), "-"], capture_output=True, text=True, timeout=30).stdout
+    try: t = _on(pdf, ["pdftotext", "-q", "PDF", "-"], 30, text=True).stdout
     except (OSError, subprocess.SubprocessError): return set()
     return {w for w in re.findall(r"[a-z]{4,}", t.lower())}
 
 
 def _overlap(words, path):
-    try: t = path.read_text(errors="replace")[:400000].lower()
+    try: t = S.text(path, 400000).lower()
     except OSError: return 0.0
     return len(words & set(re.findall(r"[a-z]{4,}", t))) / len(words)
 
@@ -650,11 +677,11 @@ def _marks(r):
     what words alone miss (a link, an icon glyph, bold). [] when mutool is missing or fails, so verify falls back to words."""
     CACHE.mkdir(parents=True, exist_ok=True)
     f = CACHE / f"{_key(r)}.marks.json"
-    m = _jload(f, None)
+    m = _jload(f, None, CACHE)
     if m is None:
         js = _tmp(CACHE / "marks.js"); js.write_text(_MARKS_JS)
         try:
-            x = subprocess.run(["mutool", "run", str(js), str(HOME / r["path"])], capture_output=True, text=True, timeout=60)
+            x = _on(HOME / r["path"], ["mutool", "run", str(js), "PDF"], 60, text=True)
             m = json.loads(x.stdout) if x.returncode == 0 else []
         except (OSError, subprocess.SubprocessError, ValueError):
             m = []

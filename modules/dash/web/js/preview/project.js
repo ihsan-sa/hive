@@ -1,0 +1,218 @@
+// A project's designs: the page that shows them all with a picture each, the list of projects, and what the frame (design.js) needs of them:
+// the menu under a design's name, the rail beside it when there is room, and its details. Every design is listed once, at its newest copy,
+// and the page keeps up as designs are saved. The answers come from designlist.py (/api/cad/projects, /designs and /thumb).
+import { h, tr, copyText } from "../core/dom.js";
+import { icon } from "../ui/icons.js";
+import { ago, stamp } from "../core/format.js";
+import { savedOf, versionOf } from "./sent.js";
+
+const API = "/api/cad/", base = p => String(p || "").split("/").pop();
+const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "the server said " + r.status); return j; });
+export const KIND = { board: ["Boards", "board", "Board"], cad: ["Mechanical", "cube", "Model"], chip: ["Chips", "chip", "Chip"], sim: ["Simulations", "wave", "Simulation"] };
+const when = t => h("time", { title: stamp(t * 1000), "data-t": t }, ago(t * 1000));
+const by = d => d.who ? " " + tr("by") + " " + d.who : "";
+const LIVE = 30 * 60;   // saved this lately (s) and not committed: somebody is on it now
+const going = d => d.draft && Date.now() / 1000 - d.t < LIVE;
+
+/** A design as something the side panel opens. */
+export const itemOf = (d, project = "") => ({ kb: d.path, ref: d.ref || "", name: base(d.path), title: d.name, project, design: d.kind });
+export const openDesign = (d, project, more = {}) => import("../ui/preview.js").then(m => m.openPreview([{ ...itemOf(d, project), ...more }], 0));
+export const openProject = (project, title) => import("../ui/preview.js").then(m => m.openPreview([project ? { project, name: title || project } : { project: "", name: tr("Projects") }], 0));
+
+// ---- small pictures: asked for once they come into view; the server answers 202 while it is still drawing one
+const pics = new Map(), eye = typeof IntersectionObserver === "function" ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { eye.unobserve(e.target); e.target._go && e.target._go(); } }, { rootMargin: "200px" }) : null;
+/** The picture of a design's main file, or its kind's icon while there is none. */
+export function pic(d, cls = "") {
+  const box = h("span", { class: "dgn-th " + cls, "data-kind": d.kind || "" }, icon((KIND[d.kind] || [, "file"])[1])), key = (d.ref || "") + ":" + d.path + "@" + (d.draft || !d.rev ? Math.round(d.t) : d.rev);
+  const put = u => { const i = h("img", { alt: "", src: u, draggable: "false" }); i.addEventListener("load", () => { box.replaceChildren(i); box.setAttribute("data-on", ""); }, { once: true }); };
+  if (pics.get(key)) { put(pics.get(key)); return box; }
+  if (pics.has(key)) return box;   // there is none to be had
+  const u = API + "thumb?" + new URLSearchParams({ path: d.path, ...(d.ref ? { ref: d.ref } : {}) });
+  const ask = async n => {
+    if (n && !box.isConnected) return;
+    try {
+      const r = await fetch(u); if (r.status === 202) { if (n < 8) setTimeout(() => ask(n + 1), Math.min(1200 * 1.7 ** n, 15000)); return; }
+      if (!r.ok) { if (r.status === 404 || r.status === 400) pics.set(key, ""); return; }
+      const src = URL.createObjectURL(await r.blob()); pics.set(key, src); while (pics.size > 300) { const [k, v] = pics.entries().next().value; pics.delete(k); if (v) URL.revokeObjectURL(v); } put(src);
+    } catch {}
+  };
+  box._go = () => ask(0); eye ? eye.observe(box) : ask(0); return box;
+}
+
+/** The first n of a list as rows, and the rest behind one that says how many. cur: the place of one that has to be among the first. */
+function firsts(xs, n, make, cur = -1) {
+  n = Math.max(n, cur + 1); const out = xs.slice(0, n).flatMap(make); if (xs.length <= n) return out;
+  const b = h("button", { type: "button", class: "dgn-mrow dgn-more" }, h("span", null, tr(`and ${xs.length - n} more`)));
+  b.addEventListener("click", () => { const more = xs.slice(n).flatMap(make); b.replaceWith(...more); more[0].focus({ preventScroll: true }); }); return [...out, b];
+}
+/** Draws a list again under the hands: the button that had the focus has it afterwards, found by what it stands for (data-k), else by its place. */
+function keep(box, draw) {
+  const at = document.activeElement, all = () => [...box.querySelectorAll("button")], i = box.contains(at) ? all().indexOf(at) : -1, k = i >= 0 && at.dataset.k; draw();
+  if (i >= 0 && !box.contains(at)) (k && all().find(b => b.dataset.k === k) || all()[i])?.focus({ preventScroll: true });
+}
+const keyOf = d => [d.kind, d.home, d.name, d.in].join("/");
+const ages = box => { for (const e of box.querySelectorAll("time[data-t]")) e.textContent = ago(+e.dataset.t * 1000); };
+
+const called = d => h("b", null, d.name, d.in ? h("span", { class: "dgn-in" }, " " + d.in) : null);   // two of one name: the folder says which
+const meta = d => h("span", { class: "meta dgn-dm" }, going(d) ? h("i", { class: "dgn-live", title: "Being worked on now" }) : null, going(d) ? tr("in progress") + ", " : "", when(d.t), by(d));
+/** A folder of parts with no model of the whole: which part its picture shows, of how many. */
+const partOf = d => { const n = d.part && filesOf(d).length; return n > 1 ? h("span", { class: "dgn-dt" }, tr(`${d.part}, one of ${n} parts`)) : null; };
+function row(d, project, on, extra = "") {
+  const b = h("button", { type: "button", class: "dgn-drow " + extra, "data-k": keyOf(d), "aria-current": String(on), title: d.title || d.name }, pic(d), h("span", { class: "dgn-db" }, called(d), meta(d)));
+  b.addEventListener("click", () => openDesign(d, project)); return b;
+}
+// A folder of results or of parts is one design with several files to see: each is listed under it (a part once, in its best format), and the head says which is open.
+const RANK = ["step", "stp", "glb", "3mf", "stl", "obj"], stem = f => base(f).replace(/\.[^.]+$/, "");
+function filesOf(d) {
+  if (d.kind !== "sim" && d.kind !== "cad") return []; const by = new Map();
+  for (const f of d.files || []) { const k = d.kind === "sim" ? f : stem(f), r = RANK.indexOf(f.split(".").pop().toLowerCase()), was = by.get(k); if (!was || r < was.r) by.set(k, { f, r }); }
+  return by.size > 1 ? [...by.values()].map(x => x.f) : [];
+}
+export const nameOf = (d, place) => filesOf(d).length && (d.kind === "sim" || stem(d.main) !== stem(place.path)) ? stem(place.path) : d.name;
+function sibs(d, project, place) {
+  const xs = d ? filesOf(d) : []; if (!xs.length) return null; const at = d.base || "";
+  const on = f => d.kind === "sim" ? at + f === place.path : stem(f) === stem(place.path);
+  return h("div", { class: "dgn-sib" }, firsts(xs, 40, f => { const n = d.kind === "sim" ? base(f) : stem(f), b = h("button", { type: "button", class: "dgn-mrow", title: f, "data-k": at + f, "aria-current": String(on(f)) }, icon(/\.(png|jpe?g|webp|svg)$/i.test(f) ? "image" : KIND[d.kind][1]), h("span", null, n));
+    b.addEventListener("click", () => openDesign({ ...d, path: at + f, name: n }, project, { pin: true })); return b; }, xs.findIndex(on)));
+}
+const same = (d, place) => d && (d.path === place.path && (d.ref || "") === (place.ref || ""));
+
+/** The project a file is in, with its designs and which of them the file belongs to (open). null when it is in none. thread: the conversation a
+ *  post's file is in, whose projects are looked in first. */
+export async function infoOf(place, signal, thread = "") {
+  const r = await getJ(API + "designs?" + new URLSearchParams({ path: place.path, ...(thread ? { thread } : {}) }), signal).catch(e => { if (e.name === "AbortError") throw e; return null; });
+  return r && r.designs ? { ...r, open: r.open == null ? null : r.designs[r.open] } : null;
+}
+
+/** The menu under a design's name: the project's other designs, the whole project, all projects, and this chat's files. asked(): whether the
+ *  project has been looked for, so that none means the file is in none. */
+export function designMenu({ button, info, asked, place, load }) {
+  const box = h("div", { class: "dgn-menu", hidden: true, role: "menu" }); let open = false;
+  const line = (ic, text, fn) => { const b = h("button", { type: "button", class: "dgn-mrow", role: "menuitem" }, icon(ic), h("span", null, text)); b.addEventListener("click", () => { toggle(false); fn(); }); return b; };
+  function paint() {
+    if (!open) return; const r = info(), ds = r ? r.designs : [], on = d => d === r.open || same(d, place);
+    const one = d => { const b = row(d, r.project, on(d)), more = on(d) && sibs(d, r.project, place); for (const e of [b, ...(more ? more.children : [])]) { e.setAttribute("role", "menuitem"); if (!e.matches(".dgn-more")) e.addEventListener("click", () => toggle(false)); } return more ? [b, more] : [b]; };
+    keep(box, () => box.replaceChildren(ds.length ? h("div", { class: "dgn-mlist" }, firsts(ds, 40, one, ds.findIndex(on))) : r ? "" : h("p", { class: "meta dgn-mp" }, tr(asked() ? "This file isn't in a project." : "Looking for this project's designs…")),
+      h("div", { class: "dgn-mfoot" }, r ? line("grid", tr("All of") + " " + (r.title || r.project), () => openProject(r.project, r.title)) : null, line("folder", tr("All projects"), () => openProject("")), line("file", tr("Files in this chat"), () => import("../ui/preview.js").then(m => m.openFiles())))));
+  }
+  // keys: opened from the keyboard, so the focus goes in, to the design that is open.
+  function toggle(on, keys = false) {
+    open = on; box.hidden = !on; button.setAttribute("aria-expanded", String(on)); if (!on) return;
+    const cur = () => box.querySelector("[aria-current=true]"), land = () => { cur()?.scrollIntoView({ block: "nearest" }); if (keys) (cur() || box.querySelector("button"))?.focus({ preventScroll: true }); }, had = info();
+    if (!box.isConnected) button.after(box); paint(); land(); load().then(() => { if (!open || had) return; const inside = box.contains(document.activeElement); paint(); if (!keys || inside) land(); });
+  }
+  button.addEventListener("click", e => toggle(!open, !e.detail));
+  button.addEventListener("keydown", e => { if (e.key === "ArrowDown") { e.preventDefault(); toggle(true, true); } });
+  const away = e => { if (open && !box.contains(e.target) && !button.contains(e.target)) toggle(false); };
+  document.addEventListener("pointerdown", away, true);
+  box.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); toggle(false); return button.focus(); }
+    if (e.key === "Tab") { button.focus(); return toggle(false); }   // on from the name, as if the menu had not been there
+    const d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0; if (!d) return; e.preventDefault();
+    const bs = [...box.querySelectorAll("button")]; bs[(bs.indexOf(document.activeElement) + d + bs.length) % bs.length]?.focus();
+  });
+  return { paint, end: () => document.removeEventListener("pointerdown", away, true), close: () => { if (!open) return false; toggle(false); button.focus({ preventScroll: true }); return true; } };
+}
+
+/** The project's designs down the side of an open one. */
+export function designRail(el, info, place) {
+  const all = h("button", { type: "button", class: "dgn-mrow", title: "All designs" }, icon("grid"), h("span", null, info.title || info.project)); all.addEventListener("click", () => openProject(info.project, info.title));
+  const sig = JSON.stringify([info.designs, place]); if (el._sig === sig) return ages(el); el._sig = sig;
+  const on = d => d === info.open || same(d, place), top = el.querySelector(".dgn-rlist")?.scrollTop || 0;
+  const list = h("div", { class: "dgn-rlist" }, firsts(info.designs, 80, d => [row(d, info.project, on(d), "dgn-rrow"), on(d) && sibs(d, info.project, place)].filter(Boolean), info.designs.findIndex(on)));
+  keep(el, () => el.replaceChildren(all, list)); list.scrollTop = top; if (!top) list.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" });
+}
+
+/** What a design is made of and where it is: the facts, its other files, and the links to have it elsewhere. Drawn again over itself when any of it changes.
+ *  sent: for a post's file, the design it is a version of (sent.js); the other files and copies are that design's, so they aren't listed here. */
+export async function detailsOf(el, { it, place, now, info, sent = null, close, rev, revName }) {
+  const x = h("button", { type: "button", class: "cad-ib", title: "Close", "aria-label": "Close" }, icon("close")); x.addEventListener("click", close);
+  const head = h("div", { class: "dgn-rh" }, h("b", null, "Details"), x), s = now(), v = sent;
+  const saved = v ? savedOf(v) : s && (s.draft ? s.t : s.saved);
+  const raw = API + "file?" + new URLSearchParams({ path: place.path, ...(place.ref ? { ref: place.ref } : {}), ...(rev ? { rev } : {}) }), kb = "/kb-raw?" + new URLSearchParams({ path: place.path });
+  const dl = (k, v) => v ? [h("dt", null, k), h("dd", null, v)] : [];
+  const copy = h("button", { type: "button", class: "btn", "data-size": "s" }, "Copy path"); copy.addEventListener("click", () => { copyText(place.path); copy.textContent = tr("Copied"); setTimeout(() => copy.textContent = tr("Copy path"), 1500); });
+  const get = h("a", { class: "btn", "data-size": "s", href: it.kb ? raw : it.href || kb, download: base(place.path) }, tr("Download") + (rev ? " " + revName : ""));
+  // KiCad's files, tables and simulator output are text; the file on disk is what opens, so not for a merged or an older one
+  const text = !place.ref && !rev && /\.(kicad_pcb|kicad_sch|csv|tsv|vcd|cir|sp|spice|net|log|s\d+p)$/i.test(place.path) && h("button", { type: "button", class: "btn", "data-size": "s" }, "Open as text");
+  if (text) text.addEventListener("click", () => import("../ui/preview.js").then(m => m.asText(it)));
+  const draw = r => {
+    const d = r && r.open, at = d && d.base || "", files = (name, xs) => xs && xs.length ? [h("h3", null, name), h("div", { class: "dgn-fl" }, firsts(xs, 40, f => { const b = h("button", { type: "button", class: "dgn-mrow", title: f, "data-k": at + f }, icon(/\.(png|jpe?g|webp|svg)$/i.test(f) ? "image" : "file"), h("span", null, base(f)));
+      b.addEventListener("click", () => import("../ui/preview.js").then(m => m.openPreview([{ kb: at + f, ref: d.ref || "", name: base(f) }], 0))); return b; }))] : [];
+    const more = d && d.more || {}, others = d ? (d.files || []).filter(f => at + f !== place.path) : [];
+    const copies = d && d.copies || [];
+    const top = el.querySelector(".dgn-scr")?.scrollTop || 0;
+    keep(el, () => el.replaceChildren(head, h("div", { class: "dgn-scr" }, h("dl", { class: "dgn-kv" }, dl("Project", v ? v.title : r && (r.title || r.project)), dl("Design", v && v.design), dl("Revision", v ? versionOf(v) : rev ? revName : s && (s.draft ? tr("in progress") : s.n ? tr(`revision ${s.n}`) : "")), dl("Saved", saved ? [when(saved), v ? "" : by(s)] : ""),
+      dl("Sent", !it.kb && it.t ? [when(it.t / 1000), it.from ? " " + tr("by") + " " + (it.from === "person" ? tr("you") : it.from) : ""] : ""),
+      dl("Merged", place.ref ? tr("into main") : same(d, place) && !d.merged && r.merged ? tr("not yet") : ""), dl("Path", h("code", null, place.path))), h("div", { class: "dgn-acts" }, copy, get, text || null),
+      ...files(tr("Files"), others), ...files(tr("Drawings"), more.drawings), ...files(tr("Pictures"), more.pictures), ...files(tr("Results"), more.results),
+      ...(copies.length ? [h("h3", null, "Other copies"), h("div", { class: "dgn-fl" }, copies.map(c => { const b = h("button", { type: "button", class: "dgn-mrow", title: c.title || "" }, icon("copy"), h("span", null, c.merged ? tr("Merged into main") : c.copy || c.path.split("/")[1], h("span", { class: "meta" }, ", ", when(c.t)))); b.addEventListener("click", () => openDesign({ ...c, name: d.name }, r.project, { pin: true })); return b; }))] : []))));
+    if (top) el.querySelector(".dgn-scr").scrollTop = top;
+  };
+  const my = el._turn = (el._turn || 0) + 1, id = place.ref + ":" + place.path; if (!it.kb || el._for !== id) draw(null); el._for = id;
+  if (it.kb) { const r = await info(); if (my === el._turn) draw(r); }
+}
+
+// ---- pages
+function page(it, signal, load, draw, ms) {
+  const inn = h("div", { class: "dgn-pin" }, h("p", { class: "meta cad-load" }, "Looking for designs…")), root = h("div", { class: "cad dgn dgn-page" }, inn), head = h("div", { class: "cad-top dgn-head" });
+  root._head = head; root.prepend(head); let sig = "", seen = false, timer = 0;
+  const go = async () => {
+    if (signal?.aborted) return; if (root.isConnected) seen = true; else if (seen) return;
+    if (!document.hidden) try { const r = await load(), k = JSON.stringify({ ...r, at: 0 }); if (k !== sig) { sig = k; const top = root.scrollTop; keep(root, () => draw(inn, head, r)); root.scrollTop = top; } else ages(inn); }
+      catch (e) { if (e.name === "AbortError") return; if (!sig) inn.replaceChildren(h("p", { class: "meta cad-load" }, String(e.message || e))); }
+    if (!signal?.aborted) timer = setTimeout(go, ms);
+  };
+  signal?.addEventListener("abort", () => clearTimeout(timer), { once: true }); go(); return root;
+}
+const crumb = (text, fn) => { const b = h("button", { type: "button", class: "dgn-crumb" }, text); b.addEventListener("click", fn); return b; };
+const card = (d, project) => { const b = h("button", { type: "button", class: "dgn-card", "data-k": keyOf(d), title: d.title || d.name }, pic(d, "dgn-big"), h("span", { class: "dgn-db" }, called(d), partOf(d) || (d.title ? h("span", { class: "dgn-dt" }, d.title) : null), meta(d))); b.addEventListener("click", () => openDesign(d, project)); return b; };
+
+/** Everything being designed in one project, or, with no project, the projects themselves. */
+export function projectView(it, { signal } = {}) {
+  let kind = "", find = "", last = null;
+  if (!it.project) return page(it, signal, () => getJ(API + "projects", signal), (inn, head, r) => {
+    head.replaceChildren(h("div", { class: "dgn-ttl" }, h("b", { class: "dgn-nm" }, "Projects")));
+    inn.replaceChildren(r.projects.length ? h("div", { class: "dgn-grid" }, r.projects.map(p => {
+      const n = Object.entries(p.n).map(([k, c]) => `${c} ${tr((c === 1 ? KIND[k][2] : KIND[k][0]).toLowerCase())}`).join(", ");
+      const b = h("button", { type: "button", class: "dgn-card", "data-k": p.project }, pic(p.newest, "dgn-big"), h("span", { class: "dgn-db" }, h("b", null, p.title), h("span", { class: "dgn-dt" }, n), h("span", { class: "meta" }, p.newest.name + ", ", when(p.t)))); b.addEventListener("click", () => openProject(p.project, p.title)); return b;
+    })) : h("p", { class: "meta cad-load" }, "No project has a design in it yet."));
+  }, 20000);
+  // The row on top (the kinds, the search) stays while the designs under it are drawn again, so what is being typed or pressed isn't taken away.
+  const inp = h("input", { type: "search", class: "dgn-find", placeholder: "Find a design", "aria-label": "Find a design" }), row1 = h("div", { class: "dgn-ptop" }); let has = null, named = "";
+  inp.addEventListener("input", () => { find = inp.value.trim().toLowerCase(); draw(...last); });
+  const draw = (inn, head, r) => {
+    last = [inn, head, r]; if (named !== (named = r.title || r.project)) head.replaceChildren(h("div", { class: "dgn-ttl" }, crumb(tr("Projects"), () => openProject("")), icon("chevron-right"), h("b", { class: "dgn-nm" }, r.title || r.project)));
+    const kinds = Object.keys(KIND).filter(k => r.designs.some(d => d.kind === k)), search = r.designs.length > 8 || !!find, now = kinds.join() + search; if (!kinds.includes(kind)) kind = "";
+    if (now !== has) {
+      const typing = document.activeElement === inp; has = now;
+      row1.replaceChildren(...[kinds.length > 1 ? h("div", { class: "cad-tabs", role: "group", "aria-label": "Kind" }, [["", "All"], ...kinds.map(k => [k, KIND[k][0]])].map(([k, t]) => { const b = h("button", { type: "button", class: "cad-tab", "data-k": "kind " + k }, t); b.addEventListener("click", () => { kind = k; draw(...last); }); return b; })) : null, search ? inp : null].filter(Boolean));
+      if (typing) inp.focus({ preventScroll: true });
+    }
+    for (const b of row1.querySelectorAll(".cad-tab")) for (const a of ["aria-selected", "aria-pressed"]) b.setAttribute(a, String(b.dataset.k === "kind " + kind));
+    const show = r.designs.filter(d => (!kind || d.kind === kind) && (!find || (d.name + " " + d.title + " " + d.home).toLowerCase().includes(find)));
+    const secs = kinds.filter(k => show.some(d => d.kind === k)).map(k => { const ds = show.filter(d => d.kind === k); return h("section", null, h("h3", null, KIND[k][0], h("span", { class: "meta" }, " " + ds.length)), h("div", { class: "dgn-grid" }, ds.map(d => card(d, r.project)))); });
+    for (const e of [...inn.childNodes]) if (e !== row1) e.remove(); if (row1.parentNode !== inn) inn.append(row1);
+    inn.append(...(secs.length ? secs : [h("p", { class: "meta cad-load" }, r.designs.length ? tr("Nothing by that name.") : tr("No designs in this project yet."))]));
+    if ((r.left || []).length) inn.append(h("p", { class: "meta cad-load" }, tr("These copies can't be read now, so a newer version may be missing:") + " " + r.left.join(", ")));
+  };
+  return page(it, signal, () => getJ(API + "designs?" + new URLSearchParams({ project: it.project }), signal), draw, 10000);
+}
+/** A chat's designs, for its panel: [{ project, title, n, designs }]. paths: the project files its posts link to. */
+const chatDesigns = (thread, paths) => getJ(API + "designs?" + new URLSearchParams({ thread, ...(paths.length ? { paths: paths.slice(0, 12).join("\n") } : {}) })).then(r => r.projects || []);
+const lately = new Map();   // a chat's rows as last seen, drawn at once when its panel comes back
+/** Fills box, a section of the chat's panel, with the newest designs of the chat's projects, and keeps it so while it is on the page. */
+export function chatSection(box, thread, paths) {
+  let sig = "", seen = false;
+  const put = ps => { const k = JSON.stringify(ps); if (k === sig) return ages(box); sig = k; keep(box, () => box.replaceChildren(...rowsOf(ps))); box.hidden = !ps.length; };
+  const go = async () => {
+    if (box.isConnected) seen = true; else if (seen) return;
+    if (!document.hidden) try { const ps = await chatDesigns(thread, paths()); lately.set(thread, ps); put(ps); } catch { /* tried again below */ }
+    setTimeout(go, box.hidden ? 60000 : 12000);
+  };
+  if (lately.has(thread)) put(lately.get(thread)); go();
+}
+function rowsOf(ps) {
+  return ps.map(p => { const all = h("button", { type: "button", class: "dgn-crumb" }, tr("All") + " " + p.n); all.addEventListener("click", () => openProject(p.project, p.title));
+    return h("div", { class: "dgn-csec" }, h("div", { class: "dgn-rh" }, h("b", null, ps.length > 1 ? p.title : tr("Designs")), p.n > 1 ? all : null), p.designs.slice(0, ps.length > 1 ? 3 : 4).map(d => row(d, p.project, false))); });
+}

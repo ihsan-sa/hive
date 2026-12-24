@@ -88,7 +88,7 @@ def env(pc, model):
               "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"): e[v] = model
     return e
 
-def command(pc, model, prompt, system, sid, resume):
+def command(pc, model, prompt, system, sid, resume, effort=None):
     if pc.get("harness") == "kimi": return kimi_command(pc, model, prompt, system, sid, resume)
     if pc.get("harness") != "codex": return None
     codex_hooks(pc)
@@ -97,7 +97,46 @@ def command(pc, model, prompt, system, sid, resume):
     return ["codex", "exec", *(["resume"] if resume else []), "--json", "--skip-git-repo-check",
             "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust",
             *(["-m", m] if (m := codex_model(pc, model)) and m != "default" else []),  # codex:default = the login's own default model
+            *(["--effort", e] if (e := codex_effort(pc, m, effort)) else []),
             "-c", "developer_instructions=" + json.dumps(note + system), *([sid] if resume else []), prompt]
+
+CODEX_EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")   # lightest first; EFFORTS in core/hive and starter.py
+
+_MODELS = {}   # models_cache.json path -> the last model list this process read whole
+
+def codex_models(pc, tries=8, wait=0.25):
+    """The models codex lists for this login, each with its supported_reasoning_levels. Every codex start, `codex app-server` included,
+    rewrites models_cache.json in place: for a moment the file is empty, then cut short (watched 2026-12-24: size 0, then 524288, then
+    622976, same inode). codex_room() runs app-server just before the starter builds the command, so that moment is when command() reads
+    it: the first run asked for ultra read an empty file and went out at max (a7aa5, thread 1223224133b8). So a read that doesn't parse
+    is tried again for up to 2 s, and after that the last list this process read whole is used. No file at all (a new login) doesn't
+    wait. Not covered: a file left cut short (a codex killed mid-write) on the first read of a new process; not seen in 8 tries."""
+    f = codex_home(pc) / "models_cache.json"
+    for i in range(tries):
+        try:
+            got = json.loads(f.read_text()).get("models")
+            if isinstance(got, list) and got: _MODELS[str(f)] = got; return got
+        except (ValueError, AttributeError): pass   # caught mid-rewrite
+        except OSError: break
+        if i < tries - 1: time.sleep(wait)
+    return _MODELS.get(str(f)) or []
+
+def codex_effort(pc, slug, effort):
+    """The thinking level a codex run starts at, or None for the model's own default. Until 2026-12-23 no level was ever passed, so every
+    Astra run was at that default, which is `low` (59 of 64 gpt-6.3-astra sessions recorded low, none higher; thread 1223224133b8).
+    `effort` is what the post or the agent panel asked (hive post --effort); with none, the provider's own "effort" in config.json, if it
+    has one. A level the model doesn't list steps down to the nearest lighter one it does (ultra on a model that stops at max runs at
+    max). With no list to read (a new login, codex:default) ultra goes in as max, which every listed model takes. `codex exec resume`
+    takes --effort too, so a resumed run keeps its level. The list comes from codex_models(), which outlasts codex rewriting its file."""
+    want = effort if effort in CODEX_EFFORTS else pc.get("effort") if pc.get("effort") in CODEX_EFFORTS else None
+    if not want: return None
+    has = None
+    for m in codex_models(pc):
+        if isinstance(m, dict) and m.get("slug") == slug:
+            has = [str(x.get("effort") if isinstance(x, dict) else x) for x in m.get("supported_reasoning_levels") or []]
+    if not has: return "max" if want == "ultra" else want
+    ok = [e for e in CODEX_EFFORTS[:CODEX_EFFORTS.index(want) + 1] if e in has]
+    return ok[-1] if ok else None
 
 def codex_model(pc, model):
     """A family word ("astra", "sol", "terra", "luna") means that family's newest model the login lists, so a new release is picked up with

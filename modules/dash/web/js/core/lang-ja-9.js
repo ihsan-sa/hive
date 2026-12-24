@@ -125,6 +125,8 @@ export default {
     [/^(is|are) finishing for (.+), which has ended(?: \((.+)\))?(\.?)$/, (_, v, who, a, dot) => `終了した${who === "an agent" ? "エージェント" : who}${a ? "（" + a + "）" : ""}のために作業を終えています${dot ? "。" : ""}`],
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `掲示板のエージェントが起動したものではないため、これについて連絡できる相手はいません。実行元は${w === "Something outside the board" ? "掲示板の外のもの" : w === "the Hive" ? "Hive" : w}です。`],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `過去24時間にエージェント${a}件とヘルパー${n}件が終了しました。`],
+    [/^started by (\S+)$/, (_, w) => `${w} が起動`],
+    [/^started by (\S+) at (.+)$/, (_, w, t) => `${w} が ${t} に起動`],
     [/^not started by an agent (is|are) also running\.$/, () => `エージェント以外が起動したものも実行中です。`],
     [/^(\d+) process(es)?$/, (_, n) => `プロセス${n}件`],
     [/^(\d+) process(es)? · Claude Code or Codex run by a session or program outside the board$/, (_, n) => `プロセス${n}件 · 掲示板の外のセッションまたはプログラムが実行した Claude Code または Codex`],

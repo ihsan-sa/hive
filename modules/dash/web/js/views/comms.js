@@ -13,7 +13,7 @@ import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, str
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
 import { loadNeedsYou, needsKnown, needsN, needsSplit, needsKinds, needsHref, waitsOn, waitOf, headWait, waitingOn, waitingNow, waitingOlder, queueOn, whatWaits, rowWords, waitHref } from "../core/needs.js";
 import { workBar, workBarHeld } from "../ui/workbar.js";
-import { loadFoci, fociFailed, fociOrder, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
+import { loadFoci, fociFailed, fociUnread, fociOrder, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
 import { tracksOn, projectBlocks, personTimes } from "../ui/tracks.js";
 import { machineLine, SIDE_THREAD, SPAWN_WORDS, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, chatText, inkSaid, agentState, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
@@ -28,7 +28,7 @@ import { heldRoom } from "../core/room.js";
 import { confirm as askDialog } from "../ui/dialog.js";
 import { bar as skBar, button, empty, icon, input, list, openFold, scrim, seg, skeleton, statusDot, statusWord } from "../ui/kit.js";
 import { agentRef, avatars, copyButton, threadRef } from "../ui/refs.js";
-import { message, messageHead, messageReceipt, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan, wordAct } from "../ui/message.js";
+import { message, messageHead, messageReceipt, messageFiles, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan, wordAct } from "../ui/message.js";
 import { runsOn } from "../ui/helpers.js";
 import { chatView } from "../rich/artifact.js";
 import { openSideChat, openSideList, resolved as resolvedChat, sideChats, sync as scSync } from "../ui/sidechat.js";
@@ -39,7 +39,7 @@ import { TOOL as INK, writePage as inkPage } from "../ink/store.js";
 import { openQuick, quickOpen, closeQuick, quickPanel, laterButtons, moveTo, moveErr, decideBar, popup } from "../ui/quick.js";
 import { pickBar, onPick, shownByAsk } from "../ui/pick.js";
 import { when } from "../ui/when.js";
-import { loadTiers, focusTierChip, threadTierChip, pauseOf, askPause, pausedStrip, pausedWords } from "../ui/worktiers.js";
+import { loadTiers, focusTierChip, threadTierChip, pauseOf, askPause, pausedStrip, pausedWords, tiersUnread } from "../ui/worktiers.js";
 import { downloadMarkdown, printScript } from "../ui/export.js";
 import { remember as keepForOffline } from "../core/offline.js";
 import { shareDialog } from "../ui/share.js";
@@ -129,13 +129,13 @@ const errOver = c => lookA() || !!c.thread;
 const tryMeta = (th, patch, ctx) => setMeta(th, patch).catch(e => { C.err = oops("Couldn't save that:", e); ctx.update(); });   // the error stays until its Close: no clock (WCAG 2.2.1)
 // What the message list holds. matched grows as posts arrive; pend is what sync() still has to append.
 const L = { key: null, src: null, seen: 0, matched: [], pend: [], evs: new Set(), rebuild: true, keep: false, shown: 0, day: "", prev: null, names: new Set(), opts: null,
-  box: null, out: null, jump: null, unseen: 0, outSig: "", ro: null, stuck: true, heads: "", near: new Set(), io: null, tl: null, tlSig: "", tlConv: null, saved: null, ctx: null, jumpTo: null, marked: "", early: [], fold: new Set() };
+  box: null, out: null, jump: null, unseen: 0, outSig: "", ro: null, stuck: true, heads: "", near: new Set(), io: null, tl: null, tlSig: "", tlConv: null, saved: null, ctx: null, jumpTo: null, marked: "", early: [], fold: new Set(), back: null, backTo: null };
 let qTimer = 0;
 onInbox(() => L.ctx && L.ctx.update());
 onMail(() => L.ctx && L.ctx.update());
 // Sending clears a search, so what was just sent shows (the person, 11040214d468).
 if (typeof window !== "undefined") window.addEventListener("ink:tool", () => { if (L.inkPen !== INK.pen) { L.inkPen = INK.pen; L.ctx && L.ctx.update(); } });   // the pen-on strip
-if (typeof window !== "undefined") window.addEventListener("cp:sent", () => { if (C.q.trim() || C.find) { C.q = ""; C.find = false; L.ctx && L.ctx.update(); } });
+if (typeof window !== "undefined") window.addEventListener("cp:sent", () => { L.back = null; if (C.q.trim() || C.find) { C.q = ""; C.find = false; L.ctx && L.ctx.update(); } });
 
 /** What the address says to show. */
 function conversation(arg) {
@@ -250,13 +250,28 @@ export function sameInARow(evs, posts) {
   return out;
 }
 
+/** A search in a conversation takes the list to its matches; closing it (Escape, Clear search, the button, emptying the box) puts the reader back
+ *  on the message they were on (a6f78, J19: every way of closing went to the newest message). L.back is that place while the search is on, and
+ *  L.backTo asks the next redraw to go there. Someone at the end when the search began goes to the end, as does a sent message (cp:sent). */
+function searchPlace(c) {
+  const conv = c.arg || "", on = !!words(C.q).length, box = L.box;
+  if (L.qConv !== conv) { L.back = L.backTo = null; L.qOn = on; L.qConv = conv; return; }
+  if (on && !L.qOn) {
+    const at = !L.stuck && box && box.isConnected && !atEnd(box) ? readAt(box) : null;
+    L.back = at ? { key: at[0], off: at[1] - box.getBoundingClientRect().top, fromEnd: box.scrollHeight - box.scrollTop, limit: C.limit, n: L.all.length } : null;
+  } else if (!on && L.qOn && L.back) {
+    L.backTo = L.back; L.back = null; C.limit = L.backTo.limit;
+  }
+  L.qOn = on;
+}
+
 /** Bring the matches up to date, looking only at posts not yet seen unless the conversation or filter changed. */
 function refresh(c) {
   const src = c.thread ? (S.threads.get(c.thread) || { posts: NONE }).posts : c.home || c.focus != null || c.place ? NONE : S.posts;
   // With For you on, a run ending can promote a post already in the list, so the list is redone then. That must not move someone who has scrolled up.
   L.th = c.thread || null; if (c.thread && L.ctx) loadShown(c.thread, L.ctx);
-  const mask = maskFor(c), ended = mask & SHOW.you ? endedRuns() : 0, every = !!c.thread && showAll(c.thread), base = [c.arg, C.q, mask, every].join("\0"), key = base + "\0" + ended, match = matcher(c, mask);
-  const evs = c.thread && !C.q ? threadEvents(c.thread) : [];
+  const mask = maskFor(c), ended = mask & SHOW.you ? endedRuns() : 0, every = !!c.thread && showAll(c.thread), q = words(C.q).length ? C.q : "", base = [c.arg, q, mask, every].join("\0"), key = base + "\0" + ended, match = matcher(c, mask);
+  const evs = c.thread && !q ? threadEvents(c.thread) : [];
   // In one conversation, what the Show setting hides is kept in its place, to draw as one line per run (foldRow), not left out
   // (a machine's line to an agent is left out until Show every message: machineLine)
   const inAll = c.thread && c.thread !== SIDE_THREAD && mask !== SHOW.ALL && !words(C.q).length ? matcher(c, SHOW.ALL) : null, fold = inAll && (p => inAll(p) && (every || !machineLine(p)));
@@ -270,6 +285,7 @@ function refresh(c) {
     // only on the same list sent a reader who had scrolled up back to the end (a43dd, 113019313b30)
     Object.assign(L, { key, base, src, matched: m, fold: fd, seen: src.length, pend: [], evs: new Set(evs.map(e => e.key)), rebuild: true, keep: base === L.base && !L.stuck, unseen: 0, pin: null, mark: null });
     L.all = evs.length ? [...all, ...evs].sort((a, b) => a.t - b.t) : all;
+    if (L.backTo) C.limit += Math.max(0, L.all.length - L.backTo.n);   // what came in during the search doesn't push the message out of what is drawn
     return;
   }
   for (let i = L.seen; i < src.length; i++) if (match(src[i])) { L.matched.push(src[i]); L.pend.push(src[i]); L.all.push(src[i]); } else if (fold && fold(src[i])) { L.fold.add(src[i].id); L.pend.push(src[i]); L.all.push(src[i]); }
@@ -833,10 +849,12 @@ function sync(c, ctx) {
     if (L.rebuild && inkPage()) { /* drawn on close: ink:change below */ }
     else if (L.rebuild) {
       const fromEnd = L.keep ? box.scrollHeight - box.scrollTop : isNew && L.saved && L.saved.key === L.key ? L.saved.fromEnd : null, at = L.keep ? readAt(box) : null;
+      const back = L.backTo; L.backTo = null;
       paint(box, ctx);
       L.rebuild = false; L.keep = false;
       syncOut(c, box);
       if (heldOpen(box)) { /* the message opened stays where it was */ }
+      else if (back) { if (!putBack(box, [back.key, box.getBoundingClientRect().top + back.off])) box.scrollTop = box.scrollHeight - back.fromEnd; L.stuck = atEnd(box); }   // the search closed: where the reader was
       else if (fromEnd != null) { if (!putBack(box, at)) box.scrollTop = box.scrollHeight - fromEnd; L.stuck = atEnd(box); }
       else if (L.splitWant && !L.jumpTo && splitOpen(box)) { /* opened at the top of a For you post's own update */ }
       else { box.scrollTop = box.scrollHeight; L.stuck = true; }
@@ -900,6 +918,8 @@ function refreshHead(a) {
   const hd = a.querySelector(":scope > .msg-h, :scope > .msg-c > .msg-h"), rc = a.querySelector(":scope > .msg-rc, :scope > .msg-c > .msg-rc");
   if (hd) morph(hd, L.opts.showThread === false ? inConversation(p.th, () => messageHead(p, L.opts)) : messageHead(p, L.opts));   // the same scope as message(), or a refresh renames the agent
   if (rc) morph(rc, messageReceipt(p));
+  const fl = a.querySelector(":scope > .msg-files, :scope > .msg-c > .msg-files");   // a design's revision and picture, a document's notes: known after the message was drawn
+  if (fl && fl.querySelector("[data-dsg], [data-kind=doc]")) { const n = messageFiles(p); if (n) morph(fl, n); }
   const ws = a.querySelector(":scope > .msg-c > .msg-wordslot"), wn = ws && wordAct(p);   // the Approve button goes once the person has pressed
   if (wn) morph(ws, wn);
 }
@@ -1088,6 +1108,13 @@ function noteMoves(rows, c) {
   if (dirty) try { localStorage.setItem(MOVE_KEY, JSON.stringify(MV)); } catch (e) { /* this page only */ }
 }
 const KIDS = new Set();   // conversations whose helper fold is open, this page only
+// The button that shows a chat's side conversations under its row in the list; it says whether they are shown (WCAG 4.1.2). A press changes it at once: the
+// panel beside the chat is drawn again up to 0.4 s later, and a button that seems not to have worked gets pressed again.
+const kidsWord = on => on ? "Hide in list" : "Show in list";
+const kidsButton = (th, o = {}) => {
+  const say = (b, on) => { b.setAttribute("aria-expanded", String(on)); return b; }, on = KIDS.has(th);
+  return say(button(kidsWord(on), (e, b) => { const show = !KIDS.has(th); KIDS[show ? "add" : "delete"](th); b.textContent = tr(kidsWord(show)); say(b, show); L.ctx && L.ctx.update(); }, { size: "s", ...o }), on);
+};
 // Folded sections (the person, 11040202d77c): kept in this browser.
 const FOLD_KEY = "hive.comms.folded";
 const FOLD = new Set((() => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || "[]"); } catch (e) { return []; } })());
@@ -1117,7 +1144,7 @@ function foldAll(ctx) {
 // Without a mouse: Alt+Up/Down on a focus heading, or the card's move buttons. Other stays last and doesn't move.
 const DND = { id: null, el: null, at: 0 }, DND_TYPE = "text/x-h2-focus";
 const dropMark = el => { if (DND.el && DND.el !== el) DND.el.removeAttribute("data-drop"); DND.el = el; };
-function moved(err, ctx) { if (err) C.err = oops("Couldn't move the focus:", err); ctx.update(); }
+function moved(err, ctx) { if (err) C.err = oops((lookA() ? "Couldn't move the project:" : "Couldn't move the focus:"), err); ctx.update(); }
 /** Drag-and-drop props for a focus's section (rail) or card (home): `grab` goes on the handle, `drop` on the whole block. */
 function focusDnd(fid, ctx) {
   if (!fid || !can("post")) return { grab: {}, drop: {} };
@@ -1155,7 +1182,7 @@ function sections(rs, ctx, opts) {
   // The rail's Focus view puts the focuses in the List's groups, Needs you first, while the home shows the List (the cards keep the person's own order, which the rail then keeps too), and marks each with the List's own dot (HA-7: one function, groupStand).
   const stands = new Map(); if (byFocus) for (const k of tops) { const f = k === "f:" ? null : focusById(k.slice(2)); if (f) stands.set(k, groupStand(f)); }
   const order = new Map(tops.map((k, i) => [k, k === "f:" ? 1e9 : (stands.get(k) && fociView() === "list" ? stands.get(k).at : 0) * 1e4 + i])); tops.sort((a, b) => order.get(a) - order.get(b));
-  const label = k => k === "f:" ? "Other" : focusName(focusById(k.slice(2)) || { name: k.slice(2) });
+  const label = k => k === "f:" ? (lookA() ? "Chats" : "Other") : focusName(focusById(k.slice(2)) || { name: k.slice(2) });
   const parts = [...(C.view === "recent" ? [SECS[0], SECS[2], SECS[1]] : SECS.slice(0, 3)), ...tops.map(k => [k, label(k)]), SECS[3]].filter(([k]) => by[k].length || (byFocus && k.startsWith("f:") && k !== "f:")), heads = parts.length > 1 || by.pin.length;
   L.foldSecs = heads ? parts.map(([k]) => k).filter(k => k !== "f:") : [];   // Other has no fold
   if (foldFresh && heads) { foldFresh = false; L.foldSecs.forEach(k => k !== L.here && FOLD.add(k)); saveFold(); }   // a focus page open beside it keeps its own section open
@@ -1181,7 +1208,7 @@ function sections(rs, ctx, opts) {
         fid != null ? [
           h("button", { type: "button", class: "tm-sec-ch", "aria-expanded": String(!shut), title: shut ? "Show this section" : "Fold this section", "aria-label": (shut ? "Show " : "Fold ") + label, onclick: toggle }, icon(shut ? "chevron-right" : "chevron-down")),
           stands.get(k) ? h("span", { class: "tm-sec-st", "data-key": "sec-st", "data-state": stands.get(k).key || "none", title: stands.get(k).head }, h("span", { class: "st", "data-tone": stands.get(k).tone, "aria-hidden": "true" }), stands.get(k).key ? h("span", { class: "vh" }, stands.get(k).head + ": ") : null) : null,
-          h("a", { class: "tm-sec-h tm-sec-link", href: href("focus", fid || "misc"), title: fid && can("post") ? `Open ${label}. Drag to reorder the focuses (Alt+Up or Alt+Down moves it)` : `Open ${label}`, draggable: fid && can("post") ? "false" : null, onkeydown: focusKeys(fid, ctx),
+          h("a", { class: "tm-sec-h tm-sec-link", href: href("focus", fid || "misc"), title: fid && can("post") ? (lookA() ? `Open ${label}. Drag to reorder the projects (Alt+Up or Alt+Down moves it)` : `Open ${label}. Drag to reorder the focuses (Alt+Up or Alt+Down moves it)`) : `Open ${label}`, draggable: fid && can("post") ? "false" : null, onkeydown: focusKeys(fid, ctx),
             onclick: e => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey) return; if (here) { e.preventDefault(); toggle(); } else if (FOLD.has(k)) { FOLD.delete(k); saveFold(); } } }, h("span", { class: "tm-sec-nm" }, label)), count] :
         h("button", { type: "button", class: "tm-sec-h tm-fold", "aria-expanded": String(!shut), title: shut ? "Show this section" : "Fold this section", onclick: toggle },
           icon(shut ? "chevron-right" : "chevron-down"), h("span", { class: "tm-sec-nm" }, label), count),
@@ -1193,8 +1220,8 @@ function sections(rs, ctx, opts) {
     parts.length ? parts.map(([k, l]) => sec(k, l || (app() ? "Recent" : "Threads"), by[k])) : by.arch.length ? null : list([], opts),
     // Archived is a page of its own, where a conversation can be brought back (the person, 11081454b6bd); the list ends with the way there.
     // New focus at the foot of the Focus view: an empty group to move chats into, as both chat apps' New project (E201e, GAPS row 28).
-    byFocus && can("post") && S.foci ? h("button", { type: "button", class: "tm-new-focus", "data-key": "new-focus", title: "Make an empty focus; move conversations into it from a row's ⋯ menu", onclick: () => newFocusDialog(null, ctx) },
-      icon("plus"), h("span", null, "New focus")) : null,
+    byFocus && can("post") && S.foci ? h("button", { type: "button", class: "tm-new-focus", "data-key": "new-focus", title: (lookA() ? "Make an empty project; move conversations into it from a row's ⋯ menu" : "Make an empty focus; move conversations into it from a row's ⋯ menu"), onclick: () => newFocusDialog(null, ctx) },
+      icon("plus"), h("span", null, (lookA() ? "New project" : "New focus"))) : null,
     byFocus ? retiredFoot(ctx) : null,
     by.arch.length ? h("div", { class: "tm-sec", "data-key": "sec:arch", "data-sec": "arch" },
       h("a", { class: "tm-sec-h tm-arch-b", href: href("comms", "~archived"), "aria-current": C.conv === "~archived" ? "page" : null, title: "Conversations out of the list; bring one back from there" },
@@ -1290,11 +1317,15 @@ function laRail(c) {
   const modRow = ([to, label]) => h("li", { "data-key": "m:" + to }, h("a", { class: "la-li", href: to, "aria-current": location.hash.split("/")[0] === to.split("/")[0] ? "page" : null }, h("span", { class: "la-li-t" }, label)));
   const sec = (key, title, rows, ...foot) => { if (!rows.length && !foot.flat().some(Boolean)) return null; const shut = laFold.has(key);
     return h("section", { class: "la-sec", "data-key": key, "aria-label": title, "data-shut": shut ? "" : null },
-      h("h3", { class: "la-sec-h" }, h("button", { type: "button", class: "la-sec-b", "aria-expanded": String(!shut), title: shut ? `Show ${title}` : `Fold ${title}`, onclick: () => fold(key) }, h("span", null, title), icon(shut ? "chevron-right" : "chevron-down"))),
+      h("h2", { class: "la-sec-h" }, h("button", { type: "button", class: "la-sec-b", "aria-expanded": String(!shut), title: shut ? `Show ${title}` : `Fold ${title}`, onclick: () => fold(key) }, h("span", null, title), icon(shut ? "chevron-right" : "chevron-down"))),
       shut ? null : [h("ul", null, rows), ...foot.flat().filter(Boolean)]); };
+  const gone = retiredOnes();
   return h("div", { class: "la-rail", "data-key": "la-rail" },
     sec("la-proj", "Projects", fs.map(proj),
-      quiet.length ? more("la-pmore", C.laP ? "Show less" : `Show ${quiet.length} more`, C.laP ? "Fold the projects with nothing going on" : "Projects with nothing waiting on you, no agent at work and nothing from you in 3 days", () => setP(!C.laP), !C.laP) : null),
+      quiet.length ? more("la-pmore", C.laP ? "Show less" : `Show ${quiet.length} more`, C.laP ? "Fold the projects with nothing going on" : "Projects with nothing waiting on you, no agent at work and nothing from you in 3 days", () => setP(!C.laP), !C.laP) : null,
+      // the archived ones sit past Show more, so the short list stays short; this is the only way back to one in this look
+      gone.length && (C.laP || !quiet.length) ? [more("la-parch", `Archived projects (${gone.length})`, "Projects you archived; bring one back from here", () => { C.retOpen = !C.retOpen; upd(); }, !C.retOpen),
+        C.retOpen ? retiredList(gone, L.ctx) : null] : null),
     sec("la-pchats", "Project chats", cut(pds, C.laPN).map(conv), moreLess("la-pc", pds, C.laPN, n => { C.laPN = n; upd(); })),
     sec("la-recent", "Chats", cut(ods, C.laN).map(conv), moreLess("la-r", ods, C.laN, setN)),
     sec("la-mods", "Modules", pages.map(modRow)),
@@ -1358,8 +1389,16 @@ const standSay = s => {   // the bar and the list rows draw these as plain text:
   if (!s) return s; const say = app() ? t => mdPlain(scrub(t)) : mdPlain;
   return { ...s, text: say(s.text), also: say(s.also), more: s.more.map(say).filter(Boolean), lines: s.lines.map(say).filter(Boolean) };
 };
-const stand = th => inConversation(th, () => standSay(threadStand(th, seen, waitOf(th))));   // not held back until the count is known: like the rail's Needs you group, it settles as the reads land
-const topStand = th => inConversation(th, () => standSay(threadStand(th, seen, headWait(th))));   // the open conversation's own top: Needs you for every ask still open in it, also one the count has next in line
+// Work the person paused, with a run waiting to start in it: nothing starts while the pause holds, so it stands at Paused, not at "Waiting to start",
+// which every list counts as work going on (12232044334c). The person's own message still starts it, so one of those waiting keeps the run's words.
+const mineWaits = th => ((S.live && S.live.pending) || []).some(q => (q.ids || []).some(id => { const p = S.byId[id]; return !!p && p.th === th && p.from === "person"; }));
+// Until the pauses and the projects are read, nobody knows which of the two it is: it says Checking…, and the read redraws it (J18, 122321194ec0).
+const pauseUnknown = () => { if (!can("tier") || simpleOn()) return false; loadTiers(L.ctx && L.ctx.update); return tiersUnread() || fociUnread(); };
+const standHeld = (th, s) => (!s || s.key !== "queued" || mineWaits(th) ? s
+  : pauseUnknown() ? { ...s, word: "Checking…", text: "", also: null, more: [], lines: [], running: false }
+  : pausedHere(th) ? { ...s, key: "limited", word: "Paused", running: false, held: true } : s);
+const stand = th => inConversation(th, () => standHeld(th, standSay(threadStand(th, seen, waitOf(th)))));   // not held back until the count is known: like the rail's Needs you group, it settles as the reads land
+const topStand = th => inConversation(th, () => standHeld(th, standSay(threadStand(th, seen, headWait(th)))));   // the open conversation's own top: Needs you for every ask still open in it, also one the count has next in line
 // A stand in one line, for the places with no bar: the word, why the count doesn't have it when it is on the list but out of it ("You put this off":
 // the bar says that as its second fact), then the one line. standLine is that line as a hover text; standTail is what follows the word where it is
 // drawn (the line under a phone's title, a row on a phone's home), each part a text node of its own so the language table can match it whole.
@@ -1504,7 +1543,7 @@ export function sideParts(th) {
   const par = S.history || (p0 && p0.parent) || btwParent(th) ? threadParent(th) : null;   // before the older board is in, the first message held may not be the chat's first, and a parent guessed from it named one of its own side chats
   const chats = n ? [h("ul", { class: "cs-lanes", "data-key": "lanes" }, rows),
     over > 0 || (kids.length && post) ? h("div", { class: "cs-foot" }, over > 0 ? h("span", { class: "meta" }, `and ${over} more`) : null,
-      kids.length && post ? button(KIDS.has(th) ? "Hide in list" : "Show in list", () => { KIDS.has(th) ? KIDS.delete(th) : KIDS.add(th); L.ctx && L.ctx.update(); }, { size: "s", kind: "quiet", title: "Its side conversations, under its row in the list of chats" }) : null) : null] : null;
+      kids.length && post ? kidsButton(th, { kind: "quiet", title: "Its side conversations, under its row in the list of chats" }) : null) : null] : null;
   return { stand: s, age: s && s.at ? stAge(s) : "", by: s && s.from ? stBy(s, th) : "", stale: !!(s && s.at && s.since), on: runs, jobs: jobList(th, true), chats, parent: par ? h("p", { class: "cs-part" }, "Part of ", h("a", { href: threadHref(par) }, threadTitle(par))) : null,
     reply: post && r && s && !s.bare ? () => quoteRef(th, { who: inConversation(th, () => capFirst(agentLabel(r.from))), where: "summary", text: r.text }) : null, jump: jumpTo,
     mark: s ? h("span", { class: "cs-state", title: standLine(s) }, standMark(s), h("span", null, s.word)) : null };
@@ -1514,7 +1553,7 @@ export function sideParts(th) {
  * HA-24: under the bar, each job running for this conversation with the newest line it wrote and how old that line is (model.js jobsFor,
  * dash.py job_lines): a long build or sweep said nothing in the chat until it ended, so the person asked how it was going. Then the jobs of a
  * conversation this one says it waits on, each a link to that conversation. One line a row, the line cut, at every width; where the job runs
- * (ui/helpers.js runsOn: its computer, the graphics card or the processor, its project) stands before the age, and on a phone under the row.
+ * (ui/helpers.js runsOn: its computer, GPU or CPU, its project) stands before the age, and on a phone under the row.
  * The simple look says none of it; a sign-in without the right to read agents' work gets who runs a job and since when, not its command or line.
  */
 function jobRows(th) {
@@ -1620,7 +1659,7 @@ function stripLines(th) {
     const ks = [...kids].sort((a, b) => S.threads.get(b).last - S.threads.get(a).last), { run: on, need: ask, parts } = kidCount(ks);
     const links = ks.slice(0, 5).flatMap((k, i) => [i ? ", " : "", h("a", { href: threadHref(k), title: standLine(stand(k)) }, short(threadTitle(k), 40))]);
     out.push(line(on ? "working" : ask ? "asks" : "ended", [plural(kids.length, "side conversation"), parts.length ? [" (", parts.flatMap((p, i) => (i ? [", ", p] : [p])), ")"] : "", ": ", ...links, ks.length > 5 ? ` and ${ks.length - 5} more` : ""],
-      post ? button(KIDS.has(th) ? "Hide in list" : "Show in list", () => { KIDS.has(th) ? KIDS.delete(th) : KIDS.add(th); L.ctx && L.ctx.update(); }, { size: "s" }) : null, { key: "kids", live: !!on }));
+      post ? kidsButton(th) : null, { key: "kids", live: !!on }));
   }
   // The app look says nothing when nobody is working (E10: "Nobody is on this right now. A message wakes a1b2c" read as hive talk around a plain answer); the developer look keeps the line.
   if (!out.length && th && !(app() && !simpleOn())) {
@@ -1665,13 +1704,13 @@ function rowMore(th, ctx) {
 function newFocusDialog(th, ctx) {
   const field = h("input", { class: "input", maxlength: "80", "aria-label": "Name", autocomplete: "off", placeholder: "Home, Work, Trip to Lisbon…",
     oninput: e => { const er = e.target.closest("dialog")?.querySelector(".dlg-err"); if (er) er.textContent = ""; } });   // a typed name clears "give it a name first" (E201c outside read)
-  const dlg = askDialog({ title: "New focus", ok: th ? "Make it and move" : "Make it", failText: "Not made",
+  const dlg = askDialog({ title: (lookA() ? "New project" : "New focus"), ok: th ? "Make it and move" : "Make it", failText: "Not made",
     body: [h("label", { class: "field" }, h("span", { class: "field-l" }, "Name"), field),
-      h("p", { class: "meta" }, th ? "A focus groups conversations under one heading in the list and on the home, with its own page. This conversation moves into it."
-        : "A focus groups conversations under one heading in the list and on the home, with its own page. Move conversations into it from a row's ⋯ menu, or start one with its +.")],
+      h("p", { class: "meta" }, th ? (lookA() ? "A project keeps conversations together, with its own page. This one moves into it." : "A focus groups conversations under one heading in the list and on the home, with its own page. This conversation moves into it.")
+        : (lookA() ? "A project keeps conversations together, with its own page. Move some in from a row's ⋯ menu, or start one with its +." : "A focus groups conversations under one heading in the list and on the home, with its own page. Move conversations into it from a row's ⋯ menu, or start one with its +."))],
     onOk: async () => {
       const name = field.value.trim(); if (!name) { field.focus(); throw new Error("give it a name first"); }
-      if (nameTaken(name)) { field.focus(); field.select(); throw new Error(`a focus called ${name} already exists; pick another name`); }
+      if (nameTaken(name)) { field.focus(); field.select(); throw new Error((lookA() ? `a project called ${name} already exists; pick another name` : `a focus called ${name} already exists; pick another name`)); }
       const r = await apiPost("/api/focus", th ? { new: { name, thread: th } } : { new: { name } }); await loadFoci(true);
       if (r && r.focus) { FOLD.delete("f:" + r.focus); saveFold(); }   // the new section shows open, so its "Nothing this week" says it is there
       ctx.update();
@@ -1681,20 +1720,23 @@ function newFocusDialog(th, ctx) {
 }
 
 // Two focuses with one name can't be told apart in the list or a move menu (E201g): the dialogs say so before asking, and the server refuses too.
-const nameTaken = (name, but) => { const k = name.split(/\s+/).join(" ").toLowerCase(); return k === "other" || foci().some(x => x.id !== but && focusName(x).split(/\s+/).join(" ").toLowerCase() === k); };
-// Retired focuses (E201g, GAPS row 28): one let go by mistake comes back under its old name with its conversations.
+const nameTaken = (name, but) => { const k = name.split(/\s+/).join(" ").toLowerCase(); return k === "other" || k === "chats" || foci().some(x => x.id !== but && focusName(x).split(/\s+/).join(" ").toLowerCase() === k); };
+// Retired focuses (E201g, GAPS row 28): one let go by mistake comes back under its old name with its conversations. The new look calls them Archived projects.
+const retiredOnes = () => (can("config") && S.foci && S.foci.retired) || [];
 function retiredFoot(ctx) {
-  const rs = (S.foci && S.foci.retired) || [];
-  if (!rs.length || !can("config")) return null;
-  const open = C.retOpen;
+  const rs = retiredOnes(), open = C.retOpen;
+  if (!rs.length) return null;
   return h("div", { class: "tm-sec tm-ret", "data-key": "sec:retired" },
     h("button", { type: "button", class: "tm-sec-h tm-fold", "aria-expanded": String(!!open), onclick: () => { C.retOpen = !open; ctx.update(); } },
       icon(open ? "chevron-down" : "chevron-right"), h("span", { class: "tm-sec-nm" }, `Retired focuses (${rs.length})`)),
-    open ? h("ul", { class: "tm-ret-l" }, rs.map(r => h("li", { "data-key": "ret:" + r.id },
+    open ? retiredList(rs, ctx) : null);
+}
+function retiredList(rs, ctx) {
+  return h("ul", { class: "tm-ret-l" }, rs.map(r => h("li", { "data-key": "ret:" + r.id },
       h("span", { class: "tm-ret-n" }, r.name), r.merged_into && r.merged_into.name ? h("span", { class: "meta" }, `Merged into ${r.merged_into.name}`) : null,
       h("button", { type: "button", class: "btn", "data-kind": "quiet", "data-size": "s", "data-key": "restore", title: `Bring ${r.name} back with its conversations`,
         onclick: e => { const b = e.currentTarget; b.disabled = true;
-          apiPost("/api/focus", { restore: r.id }).then(() => loadFoci(true), e2 => { C.err = oops("Couldn't bring it back:", e2); }).then(() => { FOLD.delete("f:" + r.id); saveFold(); ctx.update(); }); } }, "Bring back")))) : null);
+          apiPost("/api/focus", { restore: r.id }).then(() => loadFoci(true), e2 => { C.err = oops("Couldn't bring it back:", e2); }).then(() => { FOLD.delete("f:" + r.id); saveFold(); ctx.update(); }); } }, "Bring back"))));
 }
 // A focus heading's ⋯ (E201e, GAPS row 28): rename it or retire it where it shows, as a chat app's project menu does. Only a full sign-in
 // (the server says the same); retiring isn't offered for the person's priorities, which come from kb/priorities.md.
@@ -1702,17 +1744,17 @@ export function focusMore(f, label, ctx, o = {}) {
   // The heading in the list and the focus page's own ⋯ are two buttons for one focus: each is open only when it opened the menu (churn, state walks, 2026-11-26).
   const key = "f:" + f.id + "|" + (o.key || ""), open = !!rowM && rowM.th === key;
   return h("button", { type: "button", class: o.cls || "tm-sec-add tm-sec-menu", "data-key": o.key || null, ...(o.attrs || {}), "aria-haspopup": "true", "aria-expanded": open ? "true" : "false", "data-open": open ? "" : null,
-    title: f.own ? `Rename ${label}` : `Rename or retire ${label}`, "aria-label": `Actions for ${label}`,
+    title: f.own ? `Rename ${label}` : (lookA() ? `Rename or archive ${label}` : `Rename or retire ${label}`), "aria-label": `Actions for ${label}`,
     onclick: e => { e.preventDefault(); e.stopPropagation(); const b = e.target.closest("button"), was = rowM && rowM.btn === b; closeRowMenu(); if (!was) openFocusMenu(b, f, ctx, o.after, key); } }, icon("more"), o.text ? h("span", null, o.text) : null);
 }
 export function renameFocusDialog(f, ctx) {
   const field = h("input", { class: "input", value: focusName(f), maxlength: "80", "aria-label": "Name", autocomplete: "off" });
-  const dlg = askDialog({ title: "Rename this focus", ok: "Rename", failText: "Not renamed",
+  const dlg = askDialog({ title: (lookA() ? "Rename this project" : "Rename this focus"), ok: "Rename", failText: "Not renamed",
     body: [h("label", { class: "field" }, h("span", { class: "field-l" }, "Name"), field),
       h("p", { class: "meta" }, "Its conversations, page and summary stay as they are. Agents still know it as ", h("code", null, f.id), ".")],
     onOk: async () => {
       const name = field.value.trim(); if (!name) { field.focus(); throw new Error("give it a name first"); }
-      if (nameTaken(name, f.id)) { field.focus(); field.select(); throw new Error(`a focus called ${name} already exists; pick another name`); }
+      if (nameTaken(name, f.id)) { field.focus(); field.select(); throw new Error((lookA() ? `a project called ${name} already exists; pick another name` : `a focus called ${name} already exists; pick another name`)); }
       if (name !== focusName(f)) { await apiPost("/api/focus", { rename: { focus: f.id, name } }); await loadFoci(true); }
       ctx.update();
     } });
@@ -1720,9 +1762,9 @@ export function renameFocusDialog(f, ctx) {
   return dlg;
 }
 export function retireFocusDialog(f, n, ctx, after) {
-  return askDialog({ title: `Retire ${focusName(f)}?`, ok: "Retire it", kind: "danger", failText: "Not retired",
-    body: [n === 1 ? "Its one conversation goes back to Other in the list. Nothing is deleted: the conversation stays as it is." : n ? `Its ${n} conversations go back to Other in the list. Nothing is deleted: the conversations stay as they are.` : "It has no conversations. Nothing is deleted.",
-      "Its page, summary and to-do list leave the home. Bring it back with its conversations from Retired focuses, at the foot of the list by focus."],
+  return askDialog({ title: (lookA() ? `Archive ${focusName(f)}?` : `Retire ${focusName(f)}?`), ok: (lookA() ? "Archive it" : "Retire it"), kind: "danger", failText: (lookA() ? "Not archived" : "Not retired"),
+    body: [n === 1 ? (lookA() ? "Its one conversation goes back to Chats in the list. Nothing is deleted: the conversation stays as it is." : "Its one conversation goes back to Other in the list. Nothing is deleted: the conversation stays as it is.") : n ? (lookA() ? `Its ${n} conversations go back to Chats in the list. Nothing is deleted: the conversations stay as they are.` : `Its ${n} conversations go back to Other in the list. Nothing is deleted: the conversations stay as they are.`) : "It has no conversations. Nothing is deleted.",
+      (lookA() ? "Its page goes too. Bring it back from Archived projects, at the end of the full project list." : "Its page, summary and to-do list leave the home. Bring it back with its conversations from Retired focuses, at the foot of the list by focus.")],
     onOk: async () => { await apiPost("/api/focus", { retire: f.id }); FOLD.delete("f:" + f.id); saveFold(); await loadFoci(true); if (after) after(); ctx.update(); } });
 }
 function openFocusMenu(b, f, ctx, after, key) {
@@ -1731,11 +1773,11 @@ function openFocusMenu(b, f, ctx, after, key) {
   // Move earlier / later: the one-press way to reorder (WCAG 2.5.7) beside the rail's drag, on every look (look A's home has no cards with their own menu)
   const all = foci().map(x => x.id), at = all.indexOf(f.id), mv = all.length > 1 && at >= 0 && can("config");
   const step = d => moveFocus(f.id, { step: d }).then(err => moved(err, ctx));
-  const m = h("div", { class: "menu lr-menu", role: "menu", "aria-label": "Focus actions" },
+  const m = h("div", { class: "menu lr-menu", role: "menu", "aria-label": (lookA() ? "Project actions" : "Focus actions") },
     mv ? it("Move earlier", "chevron-up", () => step(-1), "move-up") : null,
     mv ? it("Move later", "chevron-down", () => step(1), "move-down") : null,
     it("Rename…", "edit", () => renameFocusDialog(f, ctx), "rename"),
-    f.own ? null : it("Retire focus…", "archive", () => retireFocusDialog(f, n, ctx, after), "retire", "Its conversations go back to Other; it can be brought back"));
+    f.own ? null : it((lookA() ? "Archive project…" : "Retire focus…"), "archive", () => retireFocusDialog(f, n, ctx, after), "retire", (lookA() ? "Its conversations go back to Chats; it can be brought back" : "Its conversations go back to Other; it can be brought back")));
   popMenu(b, m, key);
 }
 /** A button's menu on the page: a scrim under it, below the button or above it where there is no room; Escape, the scrim or a scroll away closes it. */
@@ -1772,15 +1814,15 @@ function openRowMenu(b, th, ctx) {
     const pick = (v, label) => h("button", { type: "button", class: "menu-i", role: "menuitemradio", "aria-checked": (v || null) === (cur || null) ? "true" : "false", "data-focus": v || "",
       onclick: e => { e.stopPropagation(); if ((v || null) === (cur || null)) closeRowMenu(); else file(v); } }, icon((v || null) === (cur || null) ? "check" : "blank"), h("span", { class: "menu-i-t" }, label));
     const list = () => { m.replaceChildren(
-      h("button", { type: "button", class: "menu-i", role: "menuitem", "data-key": "back", onclick: e => { e.stopPropagation(); m.replaceChildren(...items); m.querySelector(".menu-i")?.focus(); } }, icon("chevron-left"), h("span", { class: "menu-i-t" }, "Move to a focus")),
+      h("button", { type: "button", class: "menu-i", role: "menuitem", "data-key": "back", onclick: e => { e.stopPropagation(); m.replaceChildren(...items); m.querySelector(".menu-i")?.focus(); } }, icon("chevron-left"), h("span", { class: "menu-i-t" }, (lookA() ? "Move to a project" : "Move to a focus"))),
       h("div", { class: "menu-sep", role: "separator" }),
-      ...fs.map(f => pick(f.id, focusName(f))), pick("", "No focus"),
+      ...fs.map(f => pick(f.id, focusName(f))), pick("", (lookA() ? "No project" : "No focus")),
       h("div", { class: "menu-sep", role: "separator" }),
-      h("button", { type: "button", class: "menu-i", role: "menuitem", "data-key": "new-focus", onclick: e => { e.stopPropagation(); closeRowMenu(); newFocusDialog(th, ctx); } }, icon("plus"), h("span", { class: "menu-i-t" }, "New focus…")));
+      h("button", { type: "button", class: "menu-i", role: "menuitem", "data-key": "new-focus", onclick: e => { e.stopPropagation(); closeRowMenu(); newFocusDialog(th, ctx); } }, icon("plus"), h("span", { class: "menu-i-t" }, (lookA() ? "New project…" : "New focus…"))));
       const r = b.getBoundingClientRect(), mh = m.offsetHeight; m.style.top = (r.bottom + 4 + mh > innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4) + "px";   // taller now: placed again like the first time
       (m.querySelector('[aria-checked="true"]') || m.querySelector(".menu-i")).focus(); };
-    const mv = h("button", { type: "button", class: "menu-i", role: "menuitem", "aria-haspopup": "true", "data-key": "move", title: "File it under a focus without opening it", onclick: e => { e.stopPropagation(); list(); } },
-      icon("folder"), h("span", { class: "menu-i-t" }, "Move to a focus"), cur && focusById(cur) ? h("small", null, focusName(focusById(cur))) : null);
+    const mv = h("button", { type: "button", class: "menu-i", role: "menuitem", "aria-haspopup": "true", "data-key": "move", title: (lookA() ? "Put it in a project without opening it" : "File it under a focus without opening it"), onclick: e => { e.stopPropagation(); list(); } },
+      icon("folder"), h("span", { class: "menu-i-t" }, (lookA() ? "Move to a project" : "Move to a focus")), cur && focusById(cur) ? h("small", null, focusName(focusById(cur))) : null);
     m.insertBefore(mv, m.querySelector(".menu-sep")); items.splice(2, 0, mv);
   }
   const sc = h("button", { type: "button", class: "scrim", "aria-label": "Close the menu", tabindex: "-1", onclick: e => { e.stopPropagation(); closeRowMenu(); } });
@@ -1824,10 +1866,10 @@ function titleMenu(c, n, d, off, ctx) {
   const prio = th && simpleOn() ? null : th && can("tier") ? button([h("span", { class: "ref-sw", "data-tone": t.tone }), "Priority", h("small", null, t.label)], () => { C.menu = null; askTier(th); }, { size: "s", kind: "quiet", title: "Where this sits in the hive's priority list" })
     : th ? h("p", { class: "meta cm-tier", title: "This thread's priority" }, h("span", { class: "ref-sw", "data-tone": t.tone }), "Priority: " + t.label) : null;
   const fs = full && mine && S.foci ? fociOrder().filter(f => !f.misc) : [], cur = full ? focusOf(th) : null;
-  const focusRow = full && mine && S.foci ? h("label", { class: "cm-focus-row" }, h("span", null, "Focus"),
-    h("select", { class: "cm-focus-sel", "aria-label": "The focus this conversation is filed under", title: "Which focus this conversation belongs to; No focus leaves it in Other",
+  const focusRow = full && mine && S.foci ? h("label", { class: "cm-focus-row" }, h("span", null, (lookA() ? "Project" : "Focus")),
+    h("select", { class: "cm-focus-sel", "aria-label": (lookA() ? "The project this conversation is in" : "The focus this conversation is filed under"), title: (lookA() ? "Which project this conversation belongs to; No project leaves it in Chats" : "Which focus this conversation belongs to; No focus leaves it in Other"),
       onchange: e => { const v = e.target.value; C.menu = null; if (v === "+new") { ctx.update(); newFocusDialog(th, ctx); return; } apiPost("/api/focus", v ? { thread: th, focus: v } : { thread: th, off: true }).then(() => loadFoci(true), e2 => { C.err = oops("Couldn't file it:", e2); }).then(() => ctx.update()); } },
-      h("option", { value: "", selected: !cur ? "" : null }, "No focus"), fs.map(f => h("option", { value: f.id, selected: f.id === cur ? "" : null }, focusName(f))), h("option", { value: "+new" }, "New focus…"))) : null;
+      h("option", { value: "", selected: !cur ? "" : null }, (lookA() ? "No project" : "No focus")), fs.map(f => h("option", { value: f.id, selected: f.id === cur ? "" : null }, focusName(f))), h("option", { value: "+new" }, (lookA() ? "New project…" : "New focus…")))) : null;
   const lead = part(...own,
     focusRow,
     full ? titleExtras(th, { files: () => import("../ui/preview.js").then(m => m.openFiles()), close: () => { C.menu = null; ctx.update(); },
@@ -1908,7 +1950,7 @@ const importantStar = ctx => h("button", { type: "button", class: "tm-chip tm-ch
 function viewBar(ctx) {
   const nFaded = [...S.threads.keys()].filter(th => faded(th) && !archived(th) && !workingIn(th)).length;
   return h("div", { class: "cm-views", "data-key": "views" },
-    seg([["focus", "Focus", "Each conversation under its focus, in the order of the home cards, the rest under Other last; side conversations folded under the one they came from"],
+    seg([["focus", (lookA() ? "Project" : "Focus"), (lookA() ? "Each conversation under its project, in the order of the home cards, the rest under Chats last; side conversations folded under the one they came from" : "Each conversation under its focus, in the order of the home cards, the rest under Other last; side conversations folded under the one they came from")],
       ["recent", "Recent", "Every conversation in one list, newest activity first, side conversations included, each naming the one it came from"]], C.view,
       v => { C.view = v; store(VIEW_KEY, v); ctx.update(); }, { label: "How the list is arranged" }),
     h("button", { type: "button", class: "tm-chip cm-hidefaded", "aria-pressed": String(C.hideFaded),
@@ -1928,7 +1970,7 @@ function planHead(th) {
 }
 // On a phone the title's line is the state word and where it stands; the run's steps and helpers are in the title's menu (review-1204 item 9:
 // "Waiting its turn · 98 steps · 7 he…" was cut on a 390 px screen). They rode here first for the ideas list item 6 (post 120201188aec).
-const pausedHere = th => { const p = th && can("tier") ? pauseOf("thread", th, focusOf(th)) : null; return p && p.held ? p : null; };
+export const pausedHere = th => { const p = th && can("tier") && !simpleOn() ? pauseOf("thread", th, focusOf(th)) : null; return p && p.held ? p : null; };
 const titleSub = th => { const s = th && topStand(th), p = s && pausedHere(th);
   // Paused while its run ends: the row under this (pausedRow) says Paused and until when, so the line keeps the state its row in the list says, and that the run finishes first.
   if (p && s.running && s.key === "working") return h("span", { class: "cm-title-sub", "data-state": s.key, "data-tone": status(s.key).tone }, statusDot(s.key, { live: true }), h("b", null, s.word), h("span", { class: "cm-st-t" }, " · ", tr("finishing up")));
@@ -2468,14 +2510,14 @@ const MOVED_FOR = 3 * DAY;
 function homeMoved() {
   const ms = ((S.foci && S.foci.moved) || []).filter(m => m && m.at * 1e3 > now() - MOVED_FOR && S.threads.has(m.thread) && !isSystemThread(S.threads.get(m.thread)) && !btwParent(m.thread));
   if (!ms.length) return null;
-  const place = id => id ? h("a", { href: href("focus", id) }, (focusById(id) || {}).name || id) : h("span", null, "Other");
+  const place = id => id ? h("a", { href: href("focus", id) }, (focusById(id) || {}).name || id) : h("span", null, (lookA() ? "Chats" : "Other"));
   const row = m => h("li", { class: "cm-old cm-mv", "data-key": m.thread + ":" + m.at },
     h("a", { href: threadHref(m.thread) }, threadTitle(m.thread)),
     h("span", { class: "cm-old-q" }, m.was ? [place(m.was), " \u2192 "] : "into ", place(m.to)),
     h("span", { class: "meta" }, ago(m.at * 1e3), m.by === "person" ? " \u00b7 by you" : m.by && m.by !== "anon" ? [" \u00b7 by ", agentRef(m.by, { dot: false })] : null));
   return h("section", { class: "cm-older cm-moved", "data-key": "moved", "aria-label": "Recently moved" },
     h("details", { class: "cm-older-d", open: C.movedOpen ? "" : null, ontoggle: (e, d) => { if (e.target === d) C.movedOpen = d.open; } },   // kept in view state: a live re-render shut it and its threads vanished (the person, 110903147963)
-      h("summary", { title: `${plural(ms.length, "conversation")} put in a focus or moved in the last 3 days` }, h("b", null, "Recently moved"), h("span", { class: "cm-mv-n" }, String(ms.length))),   // the sentence in the title (Nov 9 handoff §C.1)
+      h("summary", { title: (lookA() ? `${plural(ms.length, "conversation")} put in a project or moved in the last 3 days` : `${plural(ms.length, "conversation")} put in a focus or moved in the last 3 days`) }, h("b", null, "Recently moved"), h("span", { class: "cm-mv-n" }, String(ms.length))),   // the sentence in the title (Nov 9 handoff §C.1)
       h("ul", { class: "cm-old-l" }, ms.slice(0, 40).map(row))));
 }
 // While the home's reads are out: grey in the places the line, its rows and the cards land, so they arrive where these stood (R65).
@@ -2771,6 +2813,7 @@ function frame(ctx, c, pane) {
     if (here && here !== L.here && FOLD.delete(here)) saveFold();   // opening a focus page opens its section in the rail; its heading folds it again
     L.here = here; L.place = c.place || null;
     L.opts = { showThread: !c.thread, mark: words(C.q) };
+    searchPlace(c);
     refresh(c);
     queueMicrotask(() => { sync(c, ctx); scSync(); inkSync(); cvSync(); });
     if (c.thread && app()) { const un = unreadIn(c.thread), sig = c.thread + un.map(x => x.id).join(); if (un.length && sig !== L.marked && !document.hidden) { L.marked = sig; markRead({ ids: un.map(x => x.id) }); } }
@@ -2796,7 +2839,7 @@ function frame(ctx, c, pane) {
         h("div", { class: "cm-filters" },
           lookA() ? sideTop(ctx, sideBtn(" la-pinb")) : null,
           // R14: the phone's way to the rail. Home has one row that opens it as a page; that page has a way back (css/phone.css shows these only there).
-          app() && c.home && !c.list ? h("a", { class: "cm-listbtn only-phone", href: href("comms", "~list"), "data-key": "listbtn" }, icon("search"), h("span", null, "Conversations"), h("span", { class: "meta" }, "search, filter, by focus"), icon("chevron-right")) : null,
+          app() && c.home && !c.list ? h("a", { class: "cm-listbtn only-phone", href: href("comms", "~list"), "data-key": "listbtn" }, icon("search"), h("span", null, "Conversations"), h("span", { class: "meta" }, (lookA() ? "search, filter, by project" : "search, filter, by focus")), icon("chevron-right")) : null,
           app() && c.list ? h("div", { class: "cm-lhead only-phone", "data-key": "lhead" }, h("a", { class: "btn cm-back", href: href("comms"), "data-kind": "icon", "aria-label": "Chats", title: "Chats" }, icon("chevron-left")), h("h1", null, "Conversations")) : null,
           // New conversation: in the top bar's Chat buttons on a computer (places, above); here in simple view, and on the phone's list page, where the top bar has no room
           post ? button("New conversation", null, { href: href("comms", "~new"), kind: "quiet", icon: "new", cls: "cm-newbtn" + (app() && !simpleOn() ? " only-phone" : "") }) : null,

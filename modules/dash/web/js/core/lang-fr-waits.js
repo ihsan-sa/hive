@@ -22,7 +22,7 @@ const SELF = {
   "Answer with a reply to the request in this conversation": "Répondre à la demande dans cette conversation",
   "Approve: sends “Approved.” to the conversation": "Approuver : envoie « Approuvé. » à la conversation",
   "Chats in this track": "Chats de cette piste",
-  "Commands and what this agent said are hidden: full mode ended with your sign-in. Sign in again to see them.": "Les commandes et ce que cet agent a dit sont masqués : le mode complet s'est terminé avec votre connexion. Reconnectez-vous pour les voir.",
+  "Full mode has ended, so commands and what this agent said are hidden. Sign in again to see them.": "Le mode complet est terminé, donc les commandes et ce que cet agent a dit sont masqués. Reconnecte-toi pour les voir.",
   "Comment: write an answer": "Commenter : écrire une réponse",
   "Couldn't refresh usage, so this shows what it read last. It keeps trying.": "Impossible d'actualiser l'utilisation, donc ceci montre ce qui a été lu en dernier. Il continue d'essayer.",
   "Delete this side chat?": "Supprimer cette discussion annexe ?",

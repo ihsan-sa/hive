@@ -133,16 +133,15 @@ export default {
   "Mail": "मेल",
   "Held mail": "रोका गया मेल",
   "Kept in the store, not shown here": "भंडार में रखा गया, यहाँ नहीं दिखाया गया",
-  "Mail to and from the Hive's addresses, read-only. Plain text only; links aren't opened and attachments aren't brought across.": "Hive के पतों पर आने-जाने वाला मेल, केवल-पढ़ने के लिए। सिर्फ़ सादा टेक्स्ट; लिंक नहीं खोले जाते और अटैचमेंट नहीं लाए जाते।",
-  "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds.": "नया मेल जाँचा नहीं जा सका। यह वही है जो पहले था; 30 सेकंड में फिर कोशिश होगी।",
-  "Couldn't read your mail. It tries again in 30 seconds.": "आपका मेल पढ़ा नहीं जा सका। 30 सेकंड में फिर कोशिश होगी।",
+  "Mail to and from the Hive's addresses. Plain text only; links aren't opened and attachments aren't brought across.": "Hive के पतों पर आने-जाने वाला मेल। सिर्फ़ सादा टेक्स्ट; लिंक नहीं खोले जाते और अटैचमेंट नहीं लाए जाते।",
+  "Couldn't check for new mail. This is what was there before; it tries again in 10 seconds.": "नया मेल जाँचा नहीं जा सका। यह वही है जो पहले था; 10 सेकंड में फिर कोशिश होगी।",
+  "Couldn't read your mail. It tries again in 10 seconds.": "आपका मेल पढ़ा नहीं जा सका। 10 सेकंड में फिर कोशिश होगी।",
   "Mail isn't connected on this machine.": "इस मशीन पर मेल जुड़ा हुआ नहीं है।",
   "No mail yet.": "अभी कोई मेल नहीं है।",
   // Knowledge over time
   "Knowledge over time": "समय के साथ ज्ञान",
   "No backup history of ~/kb yet.": "~/kb का अभी कोई बैकअप इतिहास नहीं है।",
   "Reading the backup history…": "बैकअप इतिहास पढ़ा जा रहा है…",
-  "Seeing the knowledge base over time": "समय के साथ ज्ञान-आधार देखना",
   "Play the knowledge base from its first backup to now": "ज्ञान-आधार को उसके पहले बैकअप से अब तक चलाएँ",
   "Back to now": "अब पर वापस",
   "Replay": "फिर चलाएँ",
@@ -629,13 +628,14 @@ export default {
     [/^(\d+) waits? on you$/, "$1 आपकी प्रतीक्षा में"],
     [/^Inbox: (\d+) unread messages?$/, "इनबॉक्स: $1 अपठित संदेश"],
     [/^(\d+) older ones? below$/, "$1 पुराने नीचे"],
+    [/^Open (.+)\. Drag to reorder the projects \(Alt\+Up or Alt\+Down moves it\)$/, (_, f) => `${f === "Chats" ? "चैट" : f} खोलें। प्रोजेक्ट का क्रम बदलने के लिए खींचें (Alt+ऊपर या Alt+नीचे इसे हिलाता है)`],
     [/^Open (.+)\. Drag to reorder the focuses \(Alt\+Up or Alt\+Down moves it\)$/, (_, f) => `${f === "Other" ? "अन्य" : f} खोलें। फ़ोकस का क्रम बदलने के लिए खींचें (Alt+ऊपर या Alt+नीचे इसे हिलाता है)`],
-    [/^(Show|Fold) (?!The |This |All |More |Less )([A-Z0-9«].*)$/, (_, v, f) => `${f === "Other" ? "अन्य" : f} ${v === "Show" ? "दिखाएँ" : "समेटें"}`],   // a home section's chevron, "Show Garden": a name starts with a capital, which keeps it off English phrases
+    [/^(Show|Fold) (?!The |This |All |More |Less )([A-Z0-9«].*)$/, (_, v, f) => `${f === "Other" ? "अन्य" : f === "Chats" ? "चैट" : f} ${v === "Show" ? "दिखाएँ" : "समेटें"}`],   // a home section's chevron, "Show Garden": a name starts with a capital, which keeps it off English phrases
     // E18s
     [/^(\d+) runs? in (\d+) conversations?$/, "$2 बातचीतों में $1 रन"],
     [/^(\S+) ran in (.+), for (\S+)$/, "$1 $2 में $3 तक चला"],
     [/^(\S+) is on (.+), since (.+)$/, "$1 $2 पर है, $3 से"],
-    [/^(.+): (under 1%|\d+%) of the work in the last (24 hours|7 days|30 days|hour|6 hours), ([\d,]+) messages?( and \S+)?(?:(\n|\. )(?:Conversations in no focus|Also in it: (.+), and conversations in no focus))?$/, (_, f, p, w, n, c, sep, also) => `${f === "Other" ? "अन्य" : f}: ${{ "24 hours": "पिछले 24 घंटों", "7 days": "पिछले 7 दिनों", "30 days": "पिछले 30 दिनों", hour: "पिछले घंटे", "6 hours": "पिछले 6 घंटों" }[w]} के काम का ${p === "under 1%" ? "1% से कम" : p}, ${n} संदेश${c ? c.replace(" and ", " और ") : ""}${sep ? sep + (also ? `इसमें ये भी हैं: ${also}, और बिना फ़ोकस की बातचीतें` : "बिना फ़ोकस की बातचीतें") : ""}`],   // E18s/E18t: the home's work-share bar, with Other's "no focus" line
+    [/^(.+): (under 1%|\d+%) of the work in the last (24 hours|7 days|30 days|hour|6 hours), ([\d,]+) messages?( and \S+)?(?:(\n|\. )(?:Conversations in no focus|Also in it: (.+), and conversations in no focus))?$/, (_, f, p, w, n, c, sep, also) => `${f === "Other" ? "अन्य" : f === "Chats" ? "चैट" : f}: ${{ "24 hours": "पिछले 24 घंटों", "7 days": "पिछले 7 दिनों", "30 days": "पिछले 30 दिनों", hour: "पिछले घंटे", "6 hours": "पिछले 6 घंटों" }[w]} के काम का ${p === "under 1%" ? "1% से कम" : p}, ${n} संदेश${c ? c.replace(" and ", " और ") : ""}${sep ? sep + (also ? `इसमें ये भी हैं: ${also}, और बिना फ़ोकस की बातचीतें` : "बिना फ़ोकस की बातचीतें") : ""}`],   // E18s/E18t: the home's work-share bar, with Other's "no focus" line
     [/^New conversation in (.+)$/, "$1 में नई बातचीत"],
     [/^More for (.+): new conversation$/, "$1 के लिए और: नई बातचीत"],
     [/^(\d+) conversations? put in a focus or moved in the last 3 days$/, (_, n) => `पिछले 3 दिनों में ${n} ${n === "1" ? "बातचीत किसी फ़ोकस में रखी गई या दूसरे में ले जाई गई" : "बातचीतें किसी फ़ोकस में रखी गईं या दूसरे में ले जाई गईं"}`],
@@ -651,7 +651,7 @@ export default {
     [/^Started (.+)$/, "शुरू हुआ $1"],
     [/^Attachments \(names only\): (.+)$/, "संलग्न फ़ाइलें (केवल नाम): $1"],
     [/^(\S+ → \S+) · (documented|inferred)( · supersedes)?$/, (_, ab, k, sup) => `${ab} · ${k === "documented" ? "दस्तावेज़ में दर्ज" : "अनुमानित"}${sup ? " · इसकी जगह लेता है" : ""}`],
-    [/^Mail to and from the Hive's addresses, read-only\. Plain text only; links aren't opened and attachments aren't brought across\. Checked (\d+(?:[.,]\d)?[smhd]) ago\.$/, "Hive के पतों पर आने-जाने वाला मेल, केवल-पढ़ने के लिए। सिर्फ़ सादा टेक्स्ट; लिंक नहीं खोले जाते और अटैचमेंट साथ नहीं लाए जाते। $1 पहले जाँचा गया।"],
+    [/^Mail to and from the Hive's addresses\. Plain text only; links aren't opened and attachments aren't brought across\. Checked (\d+(?:[.,]\d)?[smhd]) ago\.$/, "Hive के पतों पर आने-जाने वाला मेल। सिर्फ़ सादा टेक्स्ट; लिंक नहीं खोले जाते और अटैचमेंट साथ नहीं लाए जाते। $1 पहले जाँचा गया।"],
     [/^(\d[\d.,]*) notes? ever · (\d[\d.,]*) backup commits? touched ~\/kb$/, "कुल $1 नोट · $2 बैकअप कमिट ने ~/kb को छुआ"],
     [/^(\d+) out · (\d+) in$/, "$1 बाहर · $2 अंदर"],
     [/^As recorded at (.+)$/, "$1 पर दर्ज के अनुसार"],
@@ -758,6 +758,7 @@ export default {
     [/^Waiting for (.+?) · it reads this after (.+)$/, (_, a, t) => `${ag(a)} की प्रतीक्षा में · यह इसे ${t} के बाद पढ़ता है`],
     [/^Waiting for (.+?) · it reads this when .+ (?:is|are) free$/, (_, a) => `${ag(a)} की प्रतीक्षा में · यह इसे खाली होने पर पढ़ेगा`],
     [/^Waiting for (.+) to start$/, (_, a) => `${ag(a)} के शुरू होने की प्रतीक्षा में`],
+    [/^Waking (.+)…$/, (_, a) => `${ag(a)} को जगाया जा रहा है…`],
     [/^Queued · (.+) reads it after its current step$/, (_, a) => `कतार में · ${ag(a)} इसे अपने मौजूदा चरण के बाद पढ़ता है`],
     [/^(?:([a-z][\w-]*): )?failed \(exit (\d+)\)$/, (_, a, x) => `${a ? a + ": " : ""}विफल (निकास कोड ${x})`],
     [/^(\d+) errored$/, "$1 में त्रुटि"],

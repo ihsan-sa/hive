@@ -14,9 +14,17 @@ const SELF = {
   "Weekly use not read yet": "Wochennutzung noch nicht gelesen",
   "Style": "Stil",
   "For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites.": "Für Seiten, die Agenten abweisen, etwa Etsy oder Mouser: Melde den Browser des Hive einmal an, dann lesen Agenten die Seiten. Sie kaufen, posten oder ändern nie etwas. Keine Banken oder Zahlungsseiten.",
+  "Sign in for a year": "Für ein Jahr anmelden",
+  "Signed out again and again? A sign-in for a year has nothing to renew until it ends. But your Hive may not see how much of the account is used, and then it can't stop at your limit.": "Wirst du immer wieder abgemeldet? Bei einer Anmeldung für ein Jahr muss bis zum Ablauf nichts erneuert werden. Dein Hive sieht dann aber vielleicht nicht, wie viel vom Konto verbraucht ist, und kann nicht an deinem Limit anhalten.",
+  "Claude didn't take that code. Open the sign-in page again and paste the new code.": "Claude hat diesen Code nicht angenommen. Öffne die Anmeldeseite noch einmal und füge den neuen Code ein.",
+  "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude hat den Code akzeptiert. Die Anmeldung wird jetzt mit einem kurzen Lauf getestet; das kann bis zu drei Minuten dauern.",
+  "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude hat die Anmeldung erstellt, aber ein Testlauf damit ist fehlgeschlagen, also hat sich nichts geändert. Versuch es in ein paar Minuten noch einmal.",
+  "The sign-in didn't finish, so nothing changed. Try again.": "Die Anmeldung wurde nicht abgeschlossen, also hat sich nichts geändert. Versuch es noch einmal.",
   __patterns: [
+    [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "Als Konto $1 angemeldet. Die Anmeldung gilt bis $2. Der Hive sieht vielleicht nicht, wie viel von diesem Konto verbraucht ist, und dann kann das Limit keine Läufe zurückhalten.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("de", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "$1 nicht verwenden"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "$1 der Woche verbraucht"],
+    [/^Sign-in ends (.+)$/, "Anmeldung endet am $1"],
   ],
 };
 export default SELF;

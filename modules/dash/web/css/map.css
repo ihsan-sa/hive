@@ -273,3 +273,4 @@ text.map-ring-t{font-size:10.5px;font-weight:var(--w-bold);letter-spacing:.05em;
 .map-cv[data-lod=min] .map-card{overflow:visible}
 .map-cv[data-lod=min] .map-card::after{inset:-5px}
 .map-ag::after,.map-more::after{inset:-5px 0}
+@container (max-width:760px){.map-cv:not([data-lod=min]) :is(.map-ag,.map-more)::after{inset:-17px 0}}   /* a finger's 44 px at the 0.85 a phone opens at; the rows keep 52 apart there (mesh-layouts.js) */

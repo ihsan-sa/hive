@@ -5,21 +5,24 @@
 //   - turn (drag), zoom (wheel, pinch), pan (right-drag, two fingers); Fit, Top, Front, Side, Below;
 //   - the parts tree: search it, click a part to select it (or click the part on the model), hide, isolate, show all;
 //   - explode the assembly with a slider, and drag a selected part to move it (Move); Reset puts every part back;
-//   - cut the model with a section plane (X, Y or Z) to see inside;
+//   - cut the model with a section plane (X, Y or Z, the file's own axes) to see inside; what is hidden or cut is said on the model;
+//   - measure between two points, which catch on corners (R); undo and redo what was hidden, moved or put back (Ctrl+Z, Ctrl+Shift+Z);
 //   - comment on a part: a numbered pin on the model, kept on the server (/api/cad/notes, ~/kb/cad-notes) for everyone.
 // No network beyond this app; three.js loads the first time a 3D file opens.
 import { h, tr } from "../core/dom.js";
-import { noteBox, touch } from "./notebox.js";
-import { noteList, stateOf, paintTool } from "./notelist.js";
+import { icon } from "../ui/icons.js";
+import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
+import { noteList, stateOf, paintTool, countOf, titleOf, revOf } from "./notelist.js";
+import { designView } from "./design.js";
+import { twoUp } from "./twoup.js";
+import { loadLib, stand, away as standOff, edgeLines, HOME } from "./lib3d.js";
+import { noName as instName, fileTitle } from "./partname.js";
 
 const API = "/api/cad/";
-const V = "../../vendor/three/";
-let LIB = null;
-const loadLib = () => LIB || (LIB = Promise.all(["three.module.min.js", "GLTFLoader.js", "OrbitControls.js", "TransformControls.js", "RoomEnvironment.js"].map(f => import(V + f)))
-  .then(([T, G, O, X, R]) => ({ T, GLTFLoader: G.GLTFLoader, OrbitControls: O.OrbitControls, TransformControls: X.TransformControls, RoomEnvironment: R.RoomEnvironment }))
-  .catch(e => { LIB = null; throw e; }));
 const said = async r => { if (r.ok) return r.json(); let m = ""; try { m = (await r.json()).error || ""; } catch {} throw new Error(m || "the server said " + r.status); };
-const kfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + " M" : n >= 1e3 ? Math.round(n / 1e3) + " k" : String(n);
+// A GLB stands Y up, and the files it is made from Z up (step2glb.mjs, mesh2glb.py): the file's own axis → the GLB's, and its direction.
+const AXES = { x: [0, 1], y: [2, -1], z: [1, 1] };
+const long = v => (v * 1000).toFixed(v >= 0.1 ? 1 : 2);   // metres → mm
 const mm = v => v >= 100 ? Math.round(v) + "" : v >= 10 ? v.toFixed(1) : v.toFixed(2);
 
 /** Asks the server to mesh a file: ?path= a project file, ?file= a post's file. Resolves to { key, f, triangles, missing, ... }. */
@@ -39,60 +42,74 @@ export const threadOf = it => (it && it.thread) || ((m => m && decodeURIComponen
 /** Send, under a design's comments list: the open comments not sent yet go to this conversation's agent as one post, under the hood,
  *  as the file preview's notes do (markup.js). Pinning alone only keeps a comment on the design; the person, 121719546fd2:
  *  "how am i supposed to send the comment". The server marks what went (do: "sent"); an edit or a reopen makes it due again.
+ *  With no chat open the person picks one here (chats.js). called(n): the parts in a region, for the agent's words.
  *  → { node, paint(notes), send() }; onSent(notes) gets the list back. send() is the button's own act, for Ctrl+Enter in a comment box. */
-export function sendRow({ api, name, path, thread, onSent }) {
+export function sendRow({ api, name, path, thread, onSent, called = () => null }) {
   const node = h("div", { class: "m3d-send" });
+  let C = null; import("./chats.js").then(m => { C = m; if (notes.length) paint(); }).catch(() => {});   // the chats, and whether this sign-in may post
+  const to = () => thread() || (C && C.chosen(path || name)) || "";
   // held: posted to the chat here but the server didn't mark them sent; they stay off due() so Send can't post them twice (design pass 1218 #4)
-  let notes = [], busy = false, said = "", bad = false; const held = new Set();
+  let notes = [], busy = false, said = "", bad = false, backs = 0; const held = new Set();   // backs: how many answers were in when the last send went
   const due = () => notes.filter(n => n.status !== "done" && !n.sent && !held.has(n.id));
   const place = n => n.view === "sch" ? "schematic" + (n.sheet ? " sheet " + n.sheet : "") + (n.at ? ` at (${n.at.map(v => +v.toFixed(2)).join(", ")}) mm` : "")
-    : n.view === "board" ? "board" + (n.at ? ` at (${n.at.map(v => +v.toFixed(2)).join(", ")}) mm` : "") : "3D model";
+    : n.view === "board" ? "board" + (n.at ? ` at (${n.at.map(v => +v.toFixed(2)).join(", ")}) mm` : "")
+    : n.view === "chip" ? "layout" + (n.at ? ` at (${n.at.map(v => +v.toFixed(3)).join(", ")}) µm` : "") : n.view === "plot" ? "plot" + (n.at ? ` at x = ${+n.at[0].toPrecision(6)}, y = ${+n.at[1].toPrecision(6)}` : "") : "3D model";
   async function send() {
-    const ns = due(), th = thread(); if (!ns.length || !th || busy) return;
+    const ns = due(), th = to(); if (!ns.length || !th || busy || C && !C.maySend()) return;
     busy = true; said = ""; bad = false; paint();
     try {
-      const [{ agentOf }, { post }] = await Promise.all([import("./markup.js"), import("../core/store.js")]);
-      const who = agentOf(th);
+      const [{ agentOf }, { post }, chats] = await Promise.all([import("./markup.js"), import("../core/store.js"), import("./chats.js")]);
+      C = chats; if (!C.maySend()) { busy = false; paint(); return; }
+      const fresh = th === C.NEW, who = fresh ? null : agentOf(th);
       const again = n => { const rs = n.replies || [], i = rs.findLastIndex(r => r.by); return rs.slice(i + 1).map(r => `\n   ${i < 0 ? "And" : "Reply"}: ${r.text}`).join(""); };   // what the person added since the last answer
-      const text = (who ? "@" + who + " " : "") + `Comments on ${name}${path ? " (" + path + ")" : ""}, pinned in the design viewer:\n\n` +
-        ns.map(n => `${n.id}. ${n.target ? n.target + ", " : ""}${place(n)}: ${n.text}${again(n)}`).join("\n\n") +
-        (/\.kicad_(pcb|sch)$/.test(path) ? `\n\nAnswer each one under its pin, the words on standard input: \`python3 ~/modules/dash/designs.py answer ${/\s/.test(path) ? `"${path}"` : path} NUMBER\`, with \`--fixed\` once the fix is saved.` : "");
-      await post("/api/post", { text, thread: th });
+      const msg = (who ? "@" + who + " " : "") + `Comments on ${name}${path ? " (" + path + ")" : ""}, pinned in the design viewer:\n\n` +
+        ns.map(n => { const t = titleOf(n, called); return `${n.id}. ${t ? t + (t !== n.target ? " (" + n.target + ")" : "") + ", " : ""}${place(n)}${n.on ? ", on " + revOf(n.on) : ""}: ${n.text}${again(n)}`; }).join("\n\n") +
+        (path ? `\n\nAnswer each one under its pin, the words on standard input. Add --fixed once the fix is saved.\n\n\`\`\`\npython3 ~/modules/dash/designs.py answer ${/\s/.test(path) ? `"${path}"` : path} NUMBER\n\`\`\`` : "");   // in a fence: the chat's Links leave it out
+      const r = await post("/api/post", { text: msg, thread: fresh ? null : th });
+      if (fresh && r && r.thread) C.choose(path || name, r.thread);   // what is said later goes to the same chat
       let x; try { x = await api.sent(ns.map(n => n.id), who || ""); }
       catch (e) { for (const n of ns) held.add(n.id); said = tr("Sent to the chat; couldn't mark them sent") + ": " + tr(e.message || String(e)); bad = true; busy = false; paint(); return; }
       said = tr(ns.length === 1 ? "Comment sent" : ns.length + " comments sent") + (who ? " " + tr("to") + " " + who : "");
-      busy = false; onSent(x); return;
+      busy = false; backs = answers(x); onSent(x); return;
     } catch (e) { said = tr("Couldn't send") + ": " + tr(e.message || String(e)); bad = true; }
     busy = false; paint();
   }
+  const answers = ns => ns.reduce((k, n) => k + (n.replies || []).filter(r => r.by).length, 0);
+  /** Which chat the comments go to, when the design wasn't opened from one. */
+  function pick(th) {
+    const all = C.chatsFor(path || name), row = c => h("option", { value: c.th }, c.title), near = all.filter(c => c.about), rest = all.filter(c => !c.about);
+    if (th && th !== C.NEW && !all.some(c => c.th === th)) near.unshift({ th, title: C.titleOf(th) });
+    const s = h("select", { class: "m3d-sel m3d-to", "aria-label": "Chat to send to" }, th ? null : h("option", { value: "" }, "Choose a chat"),
+      near.length ? h("optgroup", { label: "About this project" }, near.map(row)) : null, rest.length ? h("optgroup", { label: "Recent chats" }, rest.map(row)) : null, h("option", { value: C.NEW }, "A new chat"));
+    s.value = th; s.addEventListener("change", () => { C.choose(path || name, s.value); paint(); node.querySelector("select")?.focus(); }); return h("label", { class: "m3d-pick" }, h("span", null, "Send to"), s);
+  }
   function paint(ns) {
-    // a comment pinned since the last send: the old "Comment sent" gives way to its "not sent yet" (design pass 1218 #8)
-    if (ns) { const was = new Set(notes.map(n => n.id)); notes = ns; if (!busy && due().some(n => !was.has(n.id))) { said = ""; bad = false; } }
-    const k = due().length, th = thread();
-    const b = h("button", { type: "button", class: "m3d-b m3d-go m3d-sendb", title: th ? tr("Sends them to the agent in this chat") : tr("Open this design from a chat to send comments") },
-      busy ? tr("Sending…") : tr(k === 1 ? "Send comment to the chat" : "Send " + k + " comments to the chat"));
+    // Something waits to go, or an answer came in, since the last send: the old "Comment sent" goes.
+    if (ns) { const was = new Set(notes.map(n => n.id)); notes = ns; if (!busy && (due().some(n => !was.has(n.id)) || said && !bad && (due().length || answers(ns) !== backs))) { said = ""; bad = false; } }
+    const k = due().length, own = thread(), th = to(), may = !C || C.maySend();
+    const b = h("button", { type: "button", class: "m3d-b m3d-go m3d-sendb", title: own ? "Sends them to the agent in this chat" : "Sends them to the chat you chose" },
+      busy ? tr("Sending…") : own ? tr(k === 1 ? "Send comment to the chat" : "Send " + k + " comments to the chat") : tr(k === 1 ? "Send comment" : "Send " + k + " comments"));
     b.disabled = busy || !k || !th; b.addEventListener("click", send);
     const line = said ? h("p", { class: "meta m3d-sent" + (bad ? " bad" : ""), role: bad ? "alert" : "status" }, said)
-      : k && !th ? h("p", { class: "meta m3d-sent" }, tr("Open this design from a chat to send comments"))   // touch shows no title (design pass 1218 #5)
+      : k && !may ? h("p", { class: "meta m3d-sent" }, "This sign-in can comment here but can't send to a chat.")
       : k ? h("p", { class: "meta m3d-sent" }, tr(k === 1 ? "Pinned, not sent yet: the agent sees it when you press Send." : "Pinned, not sent yet: the agent sees them when you press Send."))
-      : notes.some(n => n.sent) ? h("p", { class: "meta m3d-sent" }, tr("Every open comment has been sent.")) : null;
-    node.replaceChildren(...[k || busy ? b : null, line].filter(Boolean));
+      : notes.some(n => n.sent) && !countOf(notes).back ? h("p", { class: "meta m3d-sent" }, tr("Every open comment has been sent.")) : null;
+    if (node.contains(document.activeElement) && document.activeElement.tagName === "SELECT" && ns && k && may) { b.replaceWith(); node.querySelector(".m3d-sendb")?.replaceWith(b); return; }   // the list is open under a finger: it stays as it is
+    node.replaceChildren(...[(k || busy) && may && !own && C ? pick(th) : null, (k || busy) && may ? b : null, line].filter(Boolean));
     node.hidden = !node.childNodes.length;
   }
   return { node, paint, send };
 }
 
 const VIEWS = [["Fit", null, "Fit the whole model (F)"], ["Top", [0, 1, 0.0001]], ["Front", [0, 0, 1]], ["Side", [1, 0, 0]], ["Below", [0, -1, 0.0001]]];
-const HOME = [-0.55, 0.75, 0.95];
-const instName = s => !s || /^=>|^\[?\d+(:\d+)+\]?$/.test(s);   // KiCad's "=>[0:1:1:3]" instance names: the part's name is its parent's
 
 /** A viewer for one GLB: { node, tools, reset, key, select }. opts: name, info (a line under it), big (no extras for ~1 M triangles),
  *  doc (notes id; no comments without it), onPick(name) when a part is clicked,
  *  onNote(note) to open a board or schematic comment in its own tab (else it only picks the part here),
  *  rev() the design's older revision shown, onRev(id) and onCompare(older, newer | null) to show others (notelist.js),
  *  onAim(on) when commenting is turned on or off (+ Comment or C), from: another viewer's at(), to open looking from the same place.
- *  ready resolves when the model is drawn, or can't be. */
-export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, rev = () => "", onRev = null, onCompare = null } = {}) {
+ *  room: the frame's drawer (design.js), which shows one of its rooms at a time. ready resolves when the model is drawn, or can't be. */
+export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, rev = () => "", onRev = null, onCompare = null, room = null, real = null } = {}) {   // real: asks for what a board's Real look is drawn with (cad.py pcb_real)
   const canvas = h("canvas", { class: "m3d-cv", tabindex: "0", "aria-label": "3D model of " + name });
   const pins = h("div", { class: "m3d-pins" });
   const bar = h("div", { class: "m3d-prog" }, h("i"));
@@ -100,19 +117,28 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   const tree = h("div", { class: "m3d-side m3d-tree", hidden: "" });
   const notesEl = h("div", { class: "m3d-side m3d-notes", hidden: "" });
   const hint = h("div", { class: "m3d-hint", hidden: "" });
-  const stage = h("div", { class: "m3d-stage" }, canvas, pins, bar, tree, notesEl, card, hint);
+  const rule = h("div", { class: "ev-ruler", hidden: "" });
+  const state = h("div", { class: "m3d-state", role: "status" });   // what isn't as the file has it: parts hidden, the model cut
+  const stage = h("div", { class: "m3d-stage" }, canvas, rule, pins, bar, tree, notesEl, state, card, hint);
   const status = h("p", { class: "m3d-status meta" }, "Drawing it…");
   const node = h("div", { class: "m3d" }, stage, status);
+  // The line under the stage. how: it is only how the view is used, so in the engineering views (design.css) it goes once the model is touched.
+  const say = (text, how = false) => { status.textContent = text; status.toggleAttribute("data-how", how); };
+  stage.addEventListener("pointerdown", () => { node.dataset.used = ""; }, { once: true });
   const B = (label, title, fn, extra = {}) => { const b = h("button", { type: "button", class: "m3d-b", title: title || label, ...extra }, label); b.addEventListener("click", fn); return b; };
+  const X = fn => { const b = h("button", { type: "button", class: "cad-ib", title: "Close", "aria-label": "Close" }, icon("close")); b.addEventListener("click", fn); return b; };
   const api = { ready: false };
   const tools = [];
   const later = [];   // calls made before three.js is in
   const call = (f, ...a) => api.ready ? api[f](...a) : later.push([f, a]);
-  for (const [label, dir, title] of VIEWS) tools.push(B(label, title || "Look from " + label.toLowerCase(), () => call("look", dir)));
+  const looks = () => VIEWS.map(([label, dir, title]) => B(label, title || "Look from " + label.toLowerCase(), () => call("look", dir), { class: "m3d-b" + (dir ? " m3d-v" : "") }));
+  tools.push(...looks());
   const partsB = B("Parts", "The parts tree", () => call("side", "tree"), { "aria-pressed": "false" });
   const notesB = doc ? B("Comments", "Comments pinned to parts", () => call("side", "notes"), { "aria-pressed": "false" }) : null;
-  const addB = doc ? B("+ Comment", "Comment on the model (C)", () => call("comment"), { "aria-pressed": "false" }) : null;
+  const addB = doc ? B("+ Comment", "Comment on the model (C)", () => call("comment"), { "aria-pressed": "false", class: "m3d-b dgn-add" }) : null;
+  const realB = real ? B("Real look", "See the board as it would look on your desk", () => call("real"), { "aria-pressed": "false" }) : null;
   const moveB = B("Move", "Drag the selected part to move it (M)", () => call("moveMode"), { "aria-pressed": "false", disabled: "" });
+  const ruleB = B("Measure", "Measure between two points (R)", () => call("measure"), { "aria-pressed": "false" });
   const resetB = B("Reset parts", "Put every part back and show them all", () => call("resetParts"));
   const ex = h("input", { type: "range", min: "0", max: "100", value: "0", class: "m3d-range", "aria-label": "Explode" });
   ex.addEventListener("input", () => call("explode", +ex.value / 100));
@@ -124,36 +150,35 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   sec.addEventListener("input", () => call("section", secAxis.value, +sec.value / 1000));
   // R-1211-j (2026-12-10, aabe2): one row. Fit and the views stay out; the rest goes behind More, a menu laid out in three
   // labelled lines (the parts tools, Explode, Section), so no pill row wraps to three at 1280 or four at 390.
+  // Comments stays out, as in every other view. In a narrow panel the four views go in More instead (model3d.css).
   const menu = h("div", { class: "m3d-menu", role: "group", "aria-label": "More 3D tools", hidden: "" },
-    h("div", { class: "m3d-mrow" }, partsB, ...(notesB ? [notesB] : []), moveB, resetB),
+    h("div", { class: "m3d-mrow m3d-vrow" }, ...looks().slice(1)),
+    h("div", { class: "m3d-mrow" }, partsB, ruleB, moveB, resetB),
     h("label", { class: "m3d-mrow m3d-lab" }, h("span", {}, "Explode"), ex),
     h("div", { class: "m3d-mrow m3d-lab" }, h("span", {}, "Section"), secAxis, sec, secFlip));
-  const moreB = B("More", "Parts, comments, explode and section", () => setMenu(menu.hidden), { class: "m3d-b m3d-more", "aria-expanded": "false", "aria-haspopup": "true" });
+  const moreB = B("More", "Parts, measure, explode and section", () => setMenu(menu.hidden), { class: "m3d-b m3d-more", "aria-expanded": "false", "aria-haspopup": "true" });
   const setMenu = on => { menu.hidden = !on; moreB.setAttribute("aria-expanded", String(on)); };
   // A tool that opens something closes the menu; the sliders, the plane and Flip leave it open to be used again.
-  for (const b of [partsB, notesB, moveB, resetB]) b && b.addEventListener("click", () => setMenu(false));
+  for (const b of [partsB, ruleB, moveB, resetB]) b.addEventListener("click", () => setMenu(false));
   const away = e => { if (!menu.hidden && !moreW.contains(e.target)) setMenu(false); };
   const moreW = h("span", { class: "m3d-morew" }, moreB, menu);
   moreW.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { e.stopPropagation(); setMenu(false); moreB.focus(); } });
+  moreW._shut = () => { setMenu(false); moreB.focus(); };   // Escape with the focus anywhere else in the panel (ui/preview.js)
   document.addEventListener("pointerdown", away, true);
-  if (addB) tools.push(addB);
+  if (real) tools.push(realB);
+  if (doc) tools.push(notesB, addB);
   tools.push(moreW);
 
   let dead = false, drawn; const ready = new Promise(r => { drawn = r; });
-  const watch = setInterval(() => { if (api.ready && !node.isConnected) { dead = true; clearInterval(watch); document.removeEventListener("pointerdown", away, true); api.dispose(); } }, 3000);
-  loadLib().then(L => build(L)).catch(e => { status.textContent = tr("The 3D viewer didn't load:") + " " + (e.message || e); clearInterval(watch); drawn(); });
+  const watch = setInterval(() => { if (api.ready && !node.isConnected) destroy(); }, 3000);
+  /** Gives the drawing back: the frame calls it once another is shown in its place, or the panel went on to something else. */
+  function destroy() { if (dead) return; dead = true; clearInterval(watch); document.removeEventListener("pointerdown", away, true); if (api.dispose) api.dispose(); drawn(); }
+  loadLib().then(L => build(L)).catch(e => { say(tr("The 3D viewer didn't load:") + " " + (e.message || e)); clearInterval(watch); drawn(); });
 
-  function build({ T, GLTFLoader, OrbitControls, TransformControls, RoomEnvironment }) {
+  function build(L) {
     if (dead) return;
-    const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: false });
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, big ? 1.5 : 2));
-    renderer.toneMapping = T.NeutralToneMapping; renderer.toneMappingExposure = 1.0;
+    const { T, GLTFLoader, OrbitControls, TransformControls } = L, { renderer, scene, dispose: put } = stand(L, canvas, big ? 1.5 : 2);
     renderer.localClippingEnabled = false;
-    const scene = new T.Scene();
-    const pmrem = new T.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.add(new T.HemisphereLight(0xffffff, 0x8a8f99, 0.6));
-    const sun = new T.DirectionalLight(0xffffff, 1.2); sun.position.set(1, 2, 1.5); scene.add(sun);
     const camera = new T.PerspectiveCamera(35, 1, 0.001, 1000);
     const controls = new OrbitControls(camera, canvas);
     controls.enableDamping = true; controls.dampingFactor = 0.15; controls.screenSpacePanning = true;
@@ -165,17 +190,21 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
 
     let model = null, parts = [], json = null, assoc = null, center = new T.Vector3(), size = 1, thin = 1;
     let sel = null, hov = null, explodeK = 0, moving = false, commenting = false, notes = [], noteSel = 0, flip = false;
+    let asking = null;   // the open comment box: { f, o, at, box }
+    let measuring = false, ruler = [], near = null;   // the points measured between, and the one under the pointer
+    let edges = null;    // the dark lines along the parts' edges, one material for all of them
     let need = true;
     const render = () => { need = true; };
 
+    const title = fileTitle(name);
     // ---- names: the GLB's own (GLTFLoader strips "[]:." from them), an instance takes its parent's ----
     const raw = o => { const a = assoc && assoc.get(o); const n = a && a.nodes !== undefined && json.nodes[a.nodes]; return (n && n.name) || o.name || ""; };
-    const label = o => { let x = o; while (x && x !== model && !(x.userData.m3dName || !instName(raw(x)))) x = x.parent; return x && x !== model ? x.userData.m3dName || raw(x) : (raw(o) || "part"); };
+    const label = o => { let x = o; while (x && x !== model && !(x.userData.m3dName || !instName(raw(x)))) x = x.parent; return x && x !== model ? x.userData.m3dName || raw(x) : raw(o); };
     // A piece with only an instance name (KiCad's board layers, "=>[0:1:1:62]") is named by its mesh: "lite-main_soldermask" → "Board soldermask".
     const meshName = o => { let n = ""; o.traverse(m => { const a = !n && m.isMesh && assoc && assoc.get(m); if (a && a.meshes !== undefined) n = (json.meshes[a.meshes] || {}).name || ""; }); return n; };
     const nameOf = (o, seen) => {
       let n = label(o);
-      if (instName(n)) { const m = meshName(o), k = m.replace(/^.*_(?=[^_]+$)/, ""); n = !m ? "Part" : /^pcb$/i.test(k) ? "Board" : m !== k ? "Board " + k : m; }
+      if (instName(n)) { const w = meshName(o), m = instName(w) ? "" : w, k = m.replace(/^.*_(?=[^_]+$)/, ""); n = !m ? "Part" : /^pcb$/i.test(k) ? "Board" : m !== k ? "Board " + k : m; }
       const c = seen.get(n) || 0; seen.set(n, c + 1); return c ? `${n} ${c + 1}` : n;
     };
 
@@ -200,6 +229,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       if (top.children.length === 1 && top.children[0].isMesh) top = model;
       const seen = new Map();
       parts = top.children.map(o => { const name = nameOf(o, seen); o.userData.m3dName = name; return { o, p0: o.position.clone(), moved: new T.Vector3(), dir: new T.Vector3(), name }; });
+      if (parts.length === 1 && parts[0].name === "Part" && title) parts[0].name = parts[0].o.userData.m3dName = title;   // a file with one part and no name for it: the file's own
       model.updateMatrixWorld(true);
       box.setFromObject(model); box.getCenter(center); const s = box.getSize(new T.Vector3()); size = Math.max(s.x, s.y, s.z) || 1;
       thin = s.x <= s.y && s.x <= s.z ? 0 : s.y <= s.z ? 1 : 2;
@@ -240,7 +270,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       const d = dir ? new T.Vector3(...dir) : camera.position.clone().sub(controls.target);
       if (d.lengthSq() < 1e-12) d.set(...HOME);
       d.normalize();
-      const dist = r / Math.sin((camera.fov * Math.PI / 180) / 2) * (camera.aspect < 1 ? 1 / camera.aspect : 1) * 1.05;
+      const dist = standOff(camera, r);
       controls.target.copy(c); camera.position.copy(c).addScaledVector(d, dist);
       camera.near = Math.max(dist / 1000, 1e-5); camera.far = dist * 100; camera.updateProjectionMatrix(); controls.update(); render();
     }
@@ -248,12 +278,12 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     // ---- picking ----
     const ndc = e => { const r = canvas.getBoundingClientRect(); return new T.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); };
     const shown = o => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
+    const cut = p => renderer.localClippingEnabled && clip.distanceToPoint(p) < 0;
     function hit(e) {
       if (!model) return null;
       ray.setFromCamera(ndc(e), camera);
       for (const x of ray.intersectObject(model, true)) {
-        if (!shown(x.object)) continue;
-        if (renderer.localClippingEnabled && clip.distanceToPoint(x.point) < 0) continue;
+        if (!shown(x.object) || cut(x.point)) continue;
         return x;
       }
       return null;
@@ -265,32 +295,34 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5 && down.b === 0; down = null;
       if (!still) return;
       const x = hit(e);
-      if (doc && (commenting || e.shiftKey)) { if (x) askNote(x); return; }   // commenting stays on until C, the button or Escape
+      if (measuring) { if (x) { ruler = ruler.length === 1 ? [ruler[0], corner(x, e)] : [corner(x, e)]; near = null; drawRule(); } return; }
+      if (doc && (commenting || e.shiftKey)) { if (x) askNote(x); return; }   // commenting stays on until a comment is kept, or C, the button or Escape
       choose(x ? partOf(x.object) : null, true);
     });
-    canvas.addEventListener("dblclick", e => { const x = hit(e); if (x) frame(partOf(x.object)); });
+    canvas.addEventListener("dblclick", e => { if (measuring) return; const x = hit(e); if (x) frame(partOf(x.object)); });
     canvas.addEventListener("pointermove", e => {
       if (e.buttons || big && parts.length > 400) return;
       clearTimeout(hoverT);
+      if (measuring) { hoverT = setTimeout(() => { const x = ruler.length < 2 && hit(e); near = x ? corner(x, e) : null; drawRule(); }, 16); return; }
       hoverT = setTimeout(() => { const x = hit(e), o = x ? partOf(x.object) : null; if (o !== hov) { hov = o; repaint(); canvas.title = o ? label(o) : ""; } }, 40);
     });
-    canvas.addEventListener("pointerleave", () => { clearTimeout(hoverT); if (hov) { hov = null; repaint(); } });
+    canvas.addEventListener("pointerleave", () => { clearTimeout(hoverT); if (near) { near = null; drawRule(); } if (hov) { hov = null; repaint(); } });
 
+    const held = () => node.toggleAttribute("data-sel", !!sel || measuring);   // Escape lets go of these before it closes anything (ui/preview.js)
     function choose(o, fromModel) {
       sel = o || null; repaint();
       moveB.disabled = !sel; if (!sel && moving) moveMode(false);
       if (moving && sel) tc.attach(sel);
-      showCard(); markTree();
+      showCard(); markTree(); held();
       if (sel && fromModel && onPick) onPick(label(sel));
     }
     function showCard() {
       if (!sel) { card.hidden = true; return; }
       box.setFromObject(sel); const s = box.getSize(new T.Vector3()).multiplyScalar(1000);
-      let n = 0, tris = 0; sel.traverse(m => { if (m.isMesh) { n++; const g = m.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
-      const nn = notes.filter(x => x.target === label(sel)).length;
+      const nn = notes.filter(x => x.target === label(sel) && x.status !== "done").length;
       card.replaceChildren(
         h("b", {}, label(sel)),
-        h("span", { class: "meta" }, `${mm(s.x)} × ${mm(s.y)} × ${mm(s.z)} mm · ${kfmt(Math.round(tris))} triangles${n > 1 ? " · " + n + " meshes" : ""}`),
+        h("span", { class: "meta" }, `${mm(s.x)} × ${mm(s.z)} × ${mm(s.y)} mm`),
         h("span", { class: "m3d-card-b" },
           B("Fit", "Zoom to this part", () => frame(sel)), B("Hide", "Hide this part (H)", () => hide(sel)), B("Isolate", "Show only this part (I)", () => isolate(sel)),
           ...(doc ? [B(nn ? `Comment (${nn})` : "Comment", "Pin a comment on this part", () => startNote(sel))] : [])));
@@ -298,22 +330,48 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     }
 
     // ---- hide, isolate, show all ----
-    const hide = o => { o.visible = false; if (o === sel) choose(null); markTree(); render(); };
-    const isolate = o => { for (const p of parts) p.o.visible = p.o === o; markTree(); frame(o); };
-    const showAll = () => { for (const p of parts) p.o.visible = true; model.traverse(x => { x.visible = true; }); markTree(); render(); };
+    const hide = o => { keep(); o.visible = false; if (o === sel) choose(null); seen(); };
+    const isolate = o => { keep(); const mine = partOf(o); for (const p of parts) p.o.visible = p.o === mine; if (o !== mine) mine.traverse(x => { if (x !== mine && !inside(x, o) && !inside(o, x)) x.visible = false; }); seen(); frame(o); };
+    const showAll = () => { if (off().length) keep(); model.traverse(x => { x.visible = true; }); seen(); };
+    const inside = (o, up) => { for (let x = o; x; x = x.parent) if (x === up) return true; return false; };
+    /** What is hidden, each once: not what is inside something hidden. */
+    function off(o = model, out = []) { for (const c of o.children) c.visible ? off(c, out) : out.push(c); return out; }
+    const seen = () => { markTree(); sayState(); render(); };
+
+    // ---- undo: what was hidden and where each part was, kept before a change. whole: the sliders too, for Reset parts ----
+    const past = [], ahead = [];
+    const now = whole => ({ off: off(), moved: parts.map(p => p.moved.clone()), ...(whole ? { ex: ex.value, sec: [secAxis.value, sec.value, flip] } : {}) });
+    function keep(whole) { past.push(now(whole)); if (past.length > 60) past.shift(); ahead.length = 0; }
+    function undo(from = past, to = ahead) {
+      const s = from.pop(); if (!s) return; to.push(now(!!s.sec));
+      model.traverse(x => { x.visible = true; }); for (const o of s.off) o.visible = false;
+      parts.forEach((p, i) => p.moved.copy(s.moved[i]));
+      if (s.sec) { ex.value = s.ex; explodeK = (+s.ex / 100) ** 2; setSection(...s.sec); }
+      for (const p of parts) place(p);
+      dropRule(); if (sel && !shown(sel)) choose(null); else showCard(); seen();
+    }
+
+    // ---- what the model doesn't show as the file has it, said on the model ----
+    function sayState() {
+      const n = off().length, a = AXES[secAxis.value], line = (text, label, title, fn) => h("div", { class: "m3d-st" }, h("span", {}, text), B(label, title, fn));
+      const ax = a && span(a[0]);
+      state.replaceChildren(...(n ? [line(tr(`${n} part${n === 1 ? "" : "s"} hidden`), "Show all", "Show every part", showAll)] : []),
+        ...(a ? [line(`${tr("Cut at")} ${secAxis.value.toUpperCase()} ${long((ax[1] - ax[0]) * +sec.value / 1000)} ${tr("of")} ${long(ax[1] - ax[0])} mm`, "Turn off", "Show the whole model again", () => { setSection("", sec.value, flip); })] : []));
+    }
+    const span = i => { box.setFromObject(model); return [box.min.getComponent(i), box.max.getComponent(i)]; };
 
     // ---- the parts tree ----
     const q = h("input", { type: "search", class: "m3d-q", placeholder: "Find a part", "aria-label": "Find a part" });
     const list = h("ul", { class: "m3d-list" });
-    const treeHead = h("div", { class: "m3d-side-h" }, h("b", {}, "Parts"), h("span", { class: "meta m3d-count" }), B("Show all", "Show every part", showAll), B("×", "Close", () => side("tree")));
+    const treeHead = h("div", { class: "m3d-side-h" }, h("b", {}, "Parts"), h("span", { class: "meta m3d-count" }), B("Show all", "Show every part", showAll), X(() => side("tree")));
     tree.append(treeHead, q, list);
     q.addEventListener("input", () => fillTree());
-    function kidsOf(o) { return o.children.filter(c => !c.isMesh || c.name).filter(c => !(c.isMesh && instName(raw(c)))); }
+    function kidsOf(o) { return o.children.filter(c => !c.userData.edge && (!c.isMesh || c.name)).filter(c => !(c.isMesh && instName(raw(c)))); }
     function row(o, depth) {
       const kids = kidsOf(o).filter(c => c.children.length || !instName(raw(c)));
       const li = h("li", { class: "m3d-li", "data-d": depth });
       const eye = h("input", { type: "checkbox", class: "m3d-eye", title: "Shown", "aria-label": "Show " + label(o) });
-      eye.checked = o.visible; eye.addEventListener("change", () => { o.visible = eye.checked; if (!eye.checked && sel === o) choose(null); render(); });
+      eye.checked = o.visible; eye.addEventListener("change", () => { keep(); o.visible = eye.checked; if (!eye.checked && sel === o) choose(null); seen(); });
       const tw = kids.length ? h("button", { type: "button", class: "m3d-tw", "aria-expanded": "false", title: "Open" }, "▸") : h("span", { class: "m3d-tw" });
       const nm = h("button", { type: "button", class: "m3d-nm", title: label(o) }, label(o));
       nm.addEventListener("click", () => choose(o, false));
@@ -344,62 +402,127 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       }
       const on = tree.querySelector(".m3d-li.on"); if (on) on.scrollIntoView({ block: "nearest" });
     }
+    // One of the two at a time, in the frame's drawer when there is one. Shown again it is filled afresh: the board and schematic tabs add to the same comments.
     function side(which) {
-      const el = which === "tree" ? tree : notesEl, b = which === "tree" ? partsB : notesB;
-      el.hidden = !el.hidden; b.setAttribute("aria-pressed", String(!el.hidden));
-      if (!el.hidden) { (which === "tree" ? fillTree : fillNotes)(); if (which !== "tree") loadNotes(); }   // fresh: the board and schematic tabs add to the same list
+      const [el, b, other] = which === "tree" ? [tree, partsB, notesEl] : [notesEl, notesB, tree], on = el.hidden;
+      const set = v => { el.hidden = !v; b.setAttribute("aria-pressed", String(v)); };
+      if (on && !other.hidden) side(which === "tree" ? "notes" : "tree");
+      set(on); if (room) on ? room.open(which === "tree" ? "parts" : "comments", () => set(false)) : room.close(which === "tree" ? "parts" : "comments");
+      if (on) { (which === "tree" ? fillTree : fillNotes)(); if (which !== "tree") loadNotes(); }
     }
 
     // ---- explode and move ----
-    function explode(k) { explodeK = k * k; for (const p of parts) place(p); render(); }
+    function explode(k) { explodeK = k * k; for (const p of parts) place(p); dropRule(); render(); }
     // On letting go of the slider: zoom out, keeping the angle, if the spread parts no longer fit the view.
     function fitOut() {
       box.setFromObject(model); if (box.isEmpty()) return;
       const c = box.getCenter(new T.Vector3()), r = box.getSize(new T.Vector3()).length() / 2;
-      const need = r / Math.sin((camera.fov * Math.PI / 180) / 2) * (camera.aspect < 1 ? 1 / camera.aspect : 1) * 1.05;
-      if (camera.position.distanceTo(c) < need * 0.9) frame(null);
+      if (camera.position.distanceTo(c) < standOff(camera, r) * 0.9) frame(null);
     }
     function moveMode(on = !moving) {
+      if (on && measuring) measure(false);
       moving = on && !!sel; moveB.setAttribute("aria-pressed", String(moving));
       tc.enabled = moving; tcHelper.visible = moving;
       if (moving) tc.attach(sel); else tc.detach();
       render();
     }
-    tc.addEventListener("dragging-changed", e => { controls.enabled = !e.value; });
+    tc.addEventListener("dragging-changed", e => { controls.enabled = !e.value; if (e.value) { keep(); dropRule(); } });
     tc.addEventListener("objectChange", () => {
       const p = tc.object && tc.object.userData.part;
       if (p) p.moved.copy(p.o.position).sub(p.p0).addScaledVector(p.dir, -explodeK);
       render();
     });
     tc.addEventListener("change", render);
-    function resetParts() { ex.value = "0"; explodeK = 0; for (const p of parts) { p.moved.set(0, 0, 0); place(p); } showAll(); }
+    function resetParts() {
+      const apart = explodeK > 0; keep(true); ex.value = "0"; explodeK = 0; for (const p of parts) { p.moved.set(0, 0, 0); place(p); } model.traverse(x => { x.visible = true; });
+      setSection("", 500, false); dropRule(); showCard(); seen(); if (apart) fitOut();   // the view had moved out to hold the parts
+    }
 
     // ---- section ----
+    const setSection = (axis, at, turned) => { secAxis.value = axis; sec.value = at; flip = turned; sec.disabled = secFlip.disabled = !axis; section(axis, +at / 1000); };
     function section(axis, t, doFlip) {
       if (doFlip) flip = !flip;
       renderer.localClippingEnabled = !!axis;
       const mats = new Set(); model.traverse(m => { if (m.isMesh) for (const x of [].concat(m.userData.m0 || m.material, m.material)) mats.add(x); });
       for (const t2 of tint.values()) for (const x of Object.values(t2)) mats.add(x);
       for (const x of mats) { if (x.userData.side0 === undefined) x.userData.side0 = x.side; x.clippingPlanes = axis ? [clip] : null; x.side = axis ? T.DoubleSide : x.userData.side0; x.needsUpdate = true; }
+      if (edges) { edges.clippingPlanes = axis ? [clip] : null; edges.needsUpdate = true; }
       if (axis) {
-        box.setFromObject(model); const i = "xyz".indexOf(axis);
-        const lo = box.min.getComponent(i), hi = box.max.getComponent(i), at = lo + (hi - lo) * t;
-        const n = new T.Vector3(); n.setComponent(i, flip ? 1 : -1);
-        clip.set(n, flip ? -at : at);
+        const [i, way] = AXES[axis], [lo, hi] = span(i), at = way > 0 ? lo + (hi - lo) * t : hi - (hi - lo) * t, side = flip ? way : -way;
+        const n = new T.Vector3(); n.setComponent(i, side); clip.set(n, -side * at);   // it keeps the lower end of the axis, or the upper one once flipped
       }
-      render();
+      sayState(); render();
+    }
+
+    // ---- the Real look (reallook.js): fetched the first time it is asked for. It dresses the same parts, so picking, moving, hiding and cutting them go on working ----
+    let look = null, wantReal = false, more = false;
+    async function realLook(on = !wantReal) {
+      wantReal = on; realB.setAttribute("aria-pressed", String(on));
+      if (on && !look) {
+        const was = [status.textContent, status.hasAttribute("data-how")];
+        realB.disabled = true; say(tr("Making the real look. The first time takes a few seconds."));
+        try {
+          const [m, face] = await Promise.all([import("./reallook.js"), real()]); if (dead) return;
+          let l; for (const p of parts) p.o.position.copy(p.p0);   // made with every part in its place, then each goes back to where it was
+          try { l = m.realLook({ T, renderer, scene, camera, model, kind: o => { const k = /_(copper|pad|via|silkscreen|soldermask|PCB)(?:_\d+)?$/.exec(meshName(o)); return k && instName(raw(o.parent || o)) ? k[1] : null; }, face, small: touch() }); } finally { parts.forEach(place); model.updateMatrixWorld(true); }
+          if (!l || !await l.ready) { if (l) l.dispose(); throw new Error(tr("a picture of the board is missing")); }
+          if (dead) return l.dispose(); look = l; say(...was);
+        } catch (e) { if (dead) return; wantReal = false; realB.setAttribute("aria-pressed", "false"); say(tr("The real look didn't come:") + " " + (e.message || e)); }
+        realB.disabled = false; if (!look) return;
+      }
+      if (!look || look.on === wantReal) return;
+      look.set(wantReal); if (edges) edges.visible = !wantReal; canvas.toggleAttribute("data-real", wantReal);
+      repaint(); section(secAxis.value, +sec.value / 1000);
+    }
+
+    // ---- the dark lines along the edges, made after the first picture ----
+    function drawEdges() {
+      const lines = new T.LineBasicMaterial({ color: 0x15181d, transparent: true, opacity: 0.55, clippingPlanes: renderer.localClippingEnabled ? [clip] : null, visible: !(look && look.on) });
+      if (edgeLines(T, model, lines, { drawn: render, done: () => { if (!dead) node.dataset.edges = ""; }, over: () => dead })) edges = lines;
+    }
+
+    // ---- measure: two points on the model. A press near a corner takes the corner ----
+    const onScreen = p => { v3.copy(p).project(camera); return v3.z > 1 ? null : [(v3.x + 1) / 2 * canvas.clientWidth, (1 - v3.y) / 2 * canvas.clientHeight]; };
+    function corner(x, e) {
+      const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, a = x.object.geometry.attributes.position, reach = 12;
+      const px = 2 * x.distance * Math.tan(camera.fov * Math.PI / 360) / (canvas.clientHeight || 1), q = new T.Vector3(); let best = reach, at = x.point.clone();
+      const look = i => {
+        q.fromBufferAttribute(a, i); x.object.localToWorld(q); if (q.distanceTo(x.point) > reach * 3 * px || cut(q)) return;
+        const s = onScreen(q); if (!s) return;
+        const d = Math.hypot(s[0] - mx, s[1] - my) + Math.max(0, q.distanceTo(camera.position) - x.distance) / px / 4;   // of two on one spot, the one in front
+        if (d < best) { best = d; at = q.clone(); }
+      };
+      if (a.count <= 60000) for (let i = 0; i < a.count; i++) look(i); else if (x.face) [x.face.a, x.face.b, x.face.c].forEach(look);
+      return at;
+    }
+    function measure(on = !measuring) {
+      if (on === measuring) return;
+      if (on) { if (commenting) comment(false); if (asking) asking.f._shut(); if (moving) moveMode(false); choose(null); if (hov) { hov = null; repaint(); } canvas.title = ""; canvas.focus({ preventScroll: true }); }
+      measuring = on; ruler = []; near = null; ruleB.setAttribute("aria-pressed", String(on)); canvas.classList.toggle("m3d-rule", on); pins.classList.toggle("m3d-thru", on); drawRule(); held();   // a press on a pin is a point too
+    }
+    const dropRule = () => { if (ruler.length) { ruler = []; near = null; drawRule(); } };   // the parts it was on have moved
+    function drawRule() {
+      rule.hidden = !measuring; if (!measuring) return;
+      const [a, b = near] = ruler.length ? ruler : [near], p = a && onScreen(a), q = ruler.length && b && onScreen(b), end = (s, live) => h("i", { class: "ev-end", ...(live ? { "data-live": "" } : {}), style: `left:${s[0]}px;top:${s[1]}px` });
+      const words = ruler.length === 2 ? null : h("span", { class: "ev-say" }, tr(ruler.length ? "Now the second point" : touch() ? "Tap the first point" : "Press the first point"));
+      if (!p || !q) { rule.replaceChildren(...[p && end(p, !ruler.length), words].filter(Boolean)); return; }
+      const d = b.clone().sub(a), along = Object.entries(AXES).map(([k, [i]]) => `${k.toUpperCase()} ${long(Math.abs(d.getComponent(i)))}`).join("  ");
+      rule.replaceChildren(...[h("i", { class: "ev-line", style: `left:${p[0]}px;top:${p[1]}px;width:${Math.hypot(q[0] - p[0], q[1] - p[1])}px;transform:rotate(${Math.atan2(q[1] - p[1], q[0] - p[0])}rad)` }), end(p), end(q, ruler.length < 2),
+        h("span", { class: "ev-len", style: `left:${(p[0] + q[0]) / 2}px;top:${(p[1] + q[1]) / 2}px` }, h("b", null, long(d.length()) + " mm"), h("span", null, along)), words].filter(Boolean));
     }
 
     // ---- comments ----
     const nApi = doc ? notesApi(doc) : null;
     const took = n => { notes = n; drawPins(); fillNotes(); showCard(); };   // a new list, from here or from the server
     const nl = noteList({ here: "3d", api: () => nApi, notes: () => notes, set: took, sel: id => id === undefined ? noteSel : (noteSel = id), open: n => openNote(n.id), send: () => sendAll(),
-      fail: e => { status.textContent = tr("That didn't save:") + " " + (e.message || e); }, gone: n => (n.view || "3d") === "3d" && !!n.target && !findPart(n.target), rev: onRev, compare: onCompare,
-      empty: finger => finger ? "No comments yet. Tap a part and press Comment, or + Comment and tap a part." : "No comments yet. Select a part and press Comment, or + Comment and click a part." });
-    const nHead = h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), B("+ Comment", "Click a part to pin a comment on it", () => startNote(sel)), B("×", "Close", () => side("notes")));
+      fail: e => { say(tr("That didn't save:") + " " + (e.message || e)); }, gone: n => (n.view || "3d") === "3d" && !!n.target && !findPart(n.target), rev: onRev, compare: onCompare,
+      empty: finger => finger ? "No comments yet. Tap a part and press Comment, or + Comment and tap a part." : "No comments yet. Select a part and press Comment, or + Comment and click a part.", doc });
+    const nHead = h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), B("+ Comment", "Click a part to pin a comment on it", () => startNote(sel)), X(() => side("notes")));
     const nSend = nApi ? sendRow({ api: nApi, name, path: doc.startsWith("path:") ? doc.slice(5) : "", thread, onSent: took }) : null;
-    notesEl.append(nHead, h("p", { class: "meta m3d-nhelp" }, "Pins sit on parts and move with them. Everyone opening this design sees them."), nl.node, ...(nSend ? [nSend.node] : []));
-    const loadNotes = () => nApi && nApi.list().then(took).catch(e => { status.textContent = tr("Comments couldn't be read:") + " " + (e.message || e); });
+    notesEl.append(nHead, nl.node, ...(nSend ? [nSend.node] : []));
+    let left = doc && draftOf(doc + " 3d");   // a comment half-written when the panel closed: its box again, on its part
+    function resume() { const d = left, o = d && (d.target ? (findPart(d.target) || {}).o : model); left = null; if (o && !asking) askAt(o, new T.Vector3(...d.at), d.words, false); }
+    const loadNotes = () => nApi && nApi.list().then(took).catch(e => { say(tr("Comments couldn't be read:") + " " + (e.message || e)); });
     function startNote(o) {
       if (o) {   // a pin at the part's middle, on its surface facing the camera
         box.setFromObject(o); const c = box.getCenter(new T.Vector3());
@@ -412,52 +535,68 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     }
     function comment(on = !commenting) {
       if (!doc || on === commenting) return;
-      commenting = on; hint.textContent = tr(touch() ? "Tap a part to comment · + Comment stops" : "Click a part to comment · Esc stops"); hint.hidden = !on; canvas.classList.toggle("m3d-aim", on); pins.classList.toggle("m3d-thru", on);   // a click meant for the part goes through a pin on it
+      if (on && measuring) measure(false);
+      commenting = on; hint.textContent = tr(touch() ? "Tap a part to comment. Press + Comment again to stop." : "Click a part to comment. Esc stops."); hint.hidden = !on; canvas.classList.toggle("m3d-aim", on); pins.classList.toggle("m3d-thru", on);   // a click meant for the part goes through a pin on it
       addB.setAttribute("aria-pressed", String(on)); if (on) canvas.focus({ preventScroll: true }); if (onAim) onAim(on);
     }
-    function askNote(x) {
-      const o = partOf(x.object) || model, tgt = o === model ? "" : label(o);
-      const local = o.worldToLocal(x.point.clone());
-      const f = noteBox({ title: tgt || "Comment", place: tgt ? "Comment on " + tgt : "Comment", cancel: () => { f.remove(); canvas.focus({ preventScroll: true }); }, send: sendAll,
+    function askNote(x) { const o = partOf(x.object) || model; askAt(o, o.worldToLocal(x.point.clone())); }
+    function askAt(o, local, typed = "", focus = true) {
+      const tgt = o === model ? "" : label(o);
+      const was = asking, words = was ? was.f.words() : typed;   // aimed again with words in the box: they come along
+      const f = noteBox({ title: tgt || tr("The whole model"), text: words, place: tgt ? "Comment on " + tgt : "Comment", cancel: () => { f.remove(); asking = null; drawPins(); canvas.focus({ preventScroll: true }); }, send: sendAll, kept: { key: doc + " 3d", at: { target: tgt, at: local.toArray() } },
         save: async text => {
           notes = await nApi.add({ view: "3d", target: tgt, at: [local.x, local.y, local.z], text, rev: rev() || "" });
-          f.remove(); noteSel = notes.length ? notes[notes.length - 1].id : 0; drawPins(); if (notesEl.hidden) side("notes"); else fillNotes(); nl.show(); showCard();
+          f.remove(); asking = null; comment(false); noteSel = notes.length ? notes[notes.length - 1].id : 0; drawPins(); if (notesEl.hidden) side("notes"); else fillNotes(); nl.show(); showCard();
         } });
-      stage.querySelector(".m3d-ask")?.remove(); stage.append(f); f.focus();
+      if (was) was.f.remove(); asking = { f, o, at: local, box: null }; stage.append(f); drawPins(); clear(); if (focus) f.focus();
     }
-    hint._shut = () => { const f = stage.querySelector(".m3d-ask"); f ? f._shut() : comment(false); };   // the panel's Escape (ui/preview.js) stops the aim
+    /** The open box stays clear of the place it is about; where there is no room for both, the model moves down under it. */
+    function clear() {
+      if (!asking) return; const { f, o, at } = asking, w = canvas.clientWidth, H = canvas.clientHeight; if (!w || !H) return;
+      const px = () => { v3.copy(at); o.localToWorld(v3).project(camera); return [(v3.x + 1) / 2 * w, (1 - v3.y) / 2 * H]; };
+      const [x, y] = px(), strip = placeBox(f, stage, [x - 12, y - 30, x + 12, y + 4]); if (!strip) return;
+      const to = Math.max(strip[0] + 34, Math.min(strip[1] - 6, (strip[0] + strip[1]) / 2)), d = camera.position.distanceTo(o.localToWorld(v3.copy(at))), up = new T.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+      up.multiplyScalar((to - y) / H * 2 * d * Math.tan(camera.fov * Math.PI / 360)); camera.position.add(up); controls.target.add(up); controls.update(); render();
+    }
+    hint._shut = () => { asking ? asking.f._shut() : comment(false); };   // the panel's Escape (ui/preview.js) stops the aim
     function sendAll() { if (notesEl.hidden) side("notes"); else fillNotes(); if (nSend) nSend.send(); }
-    const findPart = name => parts.find(p => p.name === name) || null;
+    const findPart = name => parts.find(p => p.name === name) || (parts.length === 1 && (name === title || /^part$/i.test(name) || instName(name)) ? parts[0] : null);   // a file's only part may get its name later: a comment on it stays
     function pinWorld(n) {
       if (!n.at) return null;
       const p = n.target ? findPart(n.target) : null, o = p ? p.o : model;
       if (n.target && !p) return null;
-      return { o, w: o.localToWorld(new T.Vector3(...n.at)) };
+      return { o, w: o.localToWorld(flat(n) ? topOf(p) : new T.Vector3(...n.at)) };
+    }
+    /** A comment made on the board or schematic, about a part that is here too: its pin stands on top of the part, or under one on the board's back. */
+    const flat = n => n.view === "board" || n.view === "sch", pinned = n => !!n.at && (flat(n) ? !!onNote && !!n.target && !!findPart(n.target) : (n.view || "3d") === "3d");
+    function topOf(p) {
+      if (!p.top) { box.setFromObject(p.o); const c = box.getCenter(new T.Vector3()); c.y = c.y < center.y ? box.min.y : box.max.y; p.top = p.o.worldToLocal(c); }
+      return p.top.clone();
     }
     function drawPins() {
-      pins.replaceChildren(...notes.filter(n => (n.view || "3d") === "3d" && n.at).map((n, i) => {
+      pins.replaceChildren(...notes.filter(pinned).map(n => {
         const b = h("button", { type: "button", class: "m3d-pin" + (n.status === "done" ? " done" : stateOf(n) === "fixed" ? " fixed" : ""), title: (n.target ? n.target + ": " : "") + n.text }, String(n.id));
-        b._n = n; b.addEventListener("click", () => openNote(n.id)); return b;
-      }));
+        b._n = n; b.addEventListener("click", () => openNote(n.id, true)); return b;
+      }), ...(asking ? [(b => { b._o = asking; return b; })(h("span", { class: "m3d-pin on", title: "Your comment" }, "+"))] : []));
       if (notesB) { paintTool(notesB, notes, "Comments pinned to parts"); moreB.toggleAttribute("data-back", notesB.hasAttribute("data-back")); }
       render();
     }
     function placePins() {
       const r = canvas.getBoundingClientRect();
       for (const b of pins.children) {
-        const pw = pinWorld(b._n);
-        if (!pw || !shown(pw.o) || (renderer.localClippingEnabled && clip.distanceToPoint(pw.w) < 0)) { b.hidden = true; continue; }
+        const pw = b._o ? { o: b._o.o, w: b._o.o.localToWorld(b._o.at.clone()) } : pinWorld(b._n);
+        if (!pw || !shown(pw.o) || cut(pw.w)) { b.hidden = true; continue; }
         v3.copy(pw.w).project(camera);
         if (v3.z > 1) { b.hidden = true; continue; }
-        b.hidden = false; b.classList.toggle("on", b._n.id === noteSel);
+        b.hidden = false; b.classList.toggle("on", !!b._o || b._n.id === noteSel);
         b.style.transform = `translate(${((v3.x + 1) / 2) * r.width}px,${((1 - v3.y) / 2) * r.height}px)`;
       }
     }
-    function openNote(id) {
+    function openNote(id, here) {
       noteSel = id; const n = notes.find(x => x.id === id); if (!n) return;
-      if (onNote && (n.view === "board" || n.view === "sch")) { fillNotes(); onNote(n); return; }   // made in the board or schematic tab: open it there
+      if (onNote && flat(n) && !here) { fillNotes(); onNote(n); return; }   // made in the board or schematic tab: the list opens it there, its pin here
       if (notesEl.hidden) side("notes"); else fillNotes();
-      const p = n.target && findPart(n.target); if (p) { if (!p.o.visible) p.o.visible = true; choose(p.o); }
+      const p = n.target && findPart(n.target); if (p) { if (!p.o.visible) { p.o.visible = true; seen(); } choose(p.o); }
       nl.show(); render();
     }
     function fillNotes() {
@@ -466,22 +605,28 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     }
 
     // ---- the loop: draws only when something changed ----
-    function size2() { const r = stage.getBoundingClientRect(); if (!r.width || !r.height) return; renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); render(); }
+    function size2() { const r = stage.getBoundingClientRect(); if (!r.width || !r.height) return; renderer.setSize(r.width, r.height, false); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); clear(); render(); }   // clear: a phone's keyboard makes the view shorter
     const ro = new ResizeObserver(size2); ro.observe(stage);
     controls.addEventListener("change", render);
     let raf = 0;
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (controls.update()) need = true;
-      if (!need) return; need = false;
-      renderer.render(scene, camera); placePins();
+      if (!need && !more) return; const moved = need; need = false;
+      if (look && look.on) more = look.draw(moved); else { more = false; renderer.render(scene, camera); }   // the real look goes on sharpening for a second once the view rests
+      if (moved) { placePins(); if (measuring) drawRule(); }
     };
 
+    node._esc = () => { if (measuring) { if (ruler.length) { ruler = []; drawRule(); } else measure(false); } else choose(null); };
     const keyFn = e => {
-      if (e.target.closest && e.target.closest("input,textarea,select")) return;
-      const k = e.key;
+      const k = e.key, t = e.target.closest && e.target.closest("input,textarea,select");
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (!t || t.matches("[type=checkbox],[type=range],select")) && /^[zy]$/i.test(k)) {
+        e.preventDefault(); e.stopPropagation(); if (/z/i.test(k) && !e.shiftKey) undo(); else undo(ahead, past); return true;
+      }
+      if (t) return;
       if (k === "f" || k === "F" || k === "0") frame(null, HOME);
-      else if (k === "Escape" && (commenting || sel)) { if (commenting) hint._shut(); else choose(null); }
+      else if ((k === "r" || k === "R") && !e.ctrlKey && !e.metaKey && !e.altKey) { if (!e.repeat) measure(); }
+      else if (k === "Escape" && (commenting || measuring || sel)) { if (commenting) hint._shut(); else node._esc(); }
       else if ((k === "c" || k === "C") && doc && !e.ctrlKey && !e.metaKey && !e.altKey) { if (!e.repeat) comment(); }
       else if ((k === "h" || k === "H") && sel) hide(sel);
       else if ((k === "i" || k === "I") && sel) isolate(sel);
@@ -493,65 +638,82 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     canvas.addEventListener("keydown", keyFn);
 
     Object.assign(api, {
-      look: d => frame(null, d || HOME), side, moveMode, resetParts, explode, fitOut, section, comment,
-      key: keyFn, openNote: id => openNote(id), loadNotes: () => loadNotes(), select: (name, zoom = true) => { const p = findPart(name); if (p) { choose(p.o); if (zoom) frame(p.o); } return !!p; },   // zoom false: keep the whole view, just pick it
+      look: d => frame(null, d || HOME), side, real: realLook, moveMode, resetParts, explode, fitOut, section, comment, measure, undo: () => undo(), redo: () => undo(ahead, past),
+      key: keyFn, openNote: id => openNote(id), loadNotes: () => loadNotes(), room: name => { const w = { parts: "tree", comments: "notes" }[name]; if (w && (w === "tree" ? tree : notesEl).hidden) side(w); }, select: (name, zoom = true) => { const p = findPart(name); if (p) { choose(p.o); if (zoom) frame(p.o); } return !!p; },   // zoom false: keep the whole view, just pick it
       reset: () => frame(null, HOME),
-      at: () => ({ eye: camera.position.toArray(), to: controls.target.toArray(), near: camera.near, far: camera.far, sel: sel ? label(sel) : "", ex: ex.value, sec: [secAxis.value, sec.value] }),
+      at: () => ({ eye: camera.position.toArray(), to: controls.target.toArray(), near: camera.near, far: camera.far, sel: sel ? label(sel) : "", ex: ex.value, sec: [secAxis.value, sec.value, flip],
+        off: parts.filter(p => !p.o.visible).map(p => p.name), moved: parts.filter(p => p.moved.lengthSq()).map(p => [p.name, p.moved.toArray()]),
+        real: wantReal, ruler: measuring && ruler.map(p => p.toArray()), ask: asking && { of: asking.o === model ? "" : label(asking.o), at: asking.at.toArray(), words: asking.f.words() } }),
       put: v => {
+        for (const n of v.off || []) { const p = findPart(n); if (p) p.o.visible = false; }
+        for (const [n, d] of v.moved || []) { const p = findPart(n); if (p) { p.moved.fromArray(d); place(p); } }
         if (+v.ex) { ex.value = v.ex; api.explode(+v.ex / 100); }
-        if (v.sec[0]) { secAxis.value = v.sec[0]; sec.value = v.sec[1]; sec.disabled = secFlip.disabled = false; api.section(v.sec[0], +v.sec[1] / 1000); }
+        flip = !!v.sec[2];
+        if (v.sec[0]) setSection(...v.sec); else sayState();
         const p = v.sel && findPart(v.sel); if (p) choose(p.o);
         camera.position.fromArray(v.eye); controls.target.fromArray(v.to); camera.near = v.near; camera.far = v.far; camera.updateProjectionMatrix(); controls.update(); render();
+        if (v.real && real) realLook(true);
+        if (v.ruler) { measure(true); ruler = v.ruler.map(p => new T.Vector3(...p)); drawRule(); }
+        const o = v.ask && (v.ask.of ? (findPart(v.ask.of) || {}).o : model); if (o) askAt(o, new T.Vector3(...v.ask.at), v.ask.words);   // a comment half written when a save came in
       },
-      dispose: () => { cancelAnimationFrame(raf); ro.disconnect(); tc.dispose(); controls.dispose(); pmrem.dispose(); renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); },
+      dispose: () => { cancelAnimationFrame(raf); if (look) look.dispose(); ro.disconnect(); tc.dispose(); controls.dispose(); put(); },
     });
 
     const loader = new GLTFLoader();
     loader.load(src, g => {
-      if (dead) return;
+      if (dead) return;   // closed while it loaded
       json = g.parser.json; assoc = g.parser.associations; model = g.scene; scene.add(model);
       collect(); size2(); frame(null, HOME); bar.hidden = true;
       const n = parts.length;
-      status.textContent = tr(touch() ? `${n} part${n === 1 ? "" : "s"} · tap a part to select it · drag to turn, two fingers to move or zoom` : `${n} part${n === 1 ? "" : "s"} · click a part to select it, double-click to zoom to it · drag to turn, right-drag to pan`) + (info ? " · " + info : "");
+      say(tr(touch() ? `${n} part${n === 1 ? "" : "s"}. Tap one to select it. Drag to turn, two fingers to move or zoom.` : `${n} part${n === 1 ? "" : "s"}. Click one to select it, double-click to zoom to it. Drag to turn, right-drag to pan.`) + (info ? " " + info : ""), true);
       api.ready = true; canvas.dataset.ready = ""; node.dataset.ready = "";
-      node._m3d = { parts: () => parts.map(p => p.name), sel: () => sel && label(sel), api, notes: () => notes, pins: () => [...pins.children].filter(b => !b.hidden).length,
+      node._m3d = { parts: () => parts.map(p => p.name), sel: () => sel && label(sel), api, notes: () => notes, pins: () => [...pins.children].filter(b => !b.hidden).length, off: () => off().length, ruler: () => ruler.map(p => p.toArray()), edges: () => { let n = 0; model.traverse(x => { n += !!x.userData.edge; }); return n; },
         // for tests: how far the parts sit from where they started (in model sizes), and how many pairs of parts still overlap
         spread: () => { model.updateMatrixWorld(true); const bs = parts.map(p => new T.Box3().setFromObject(p.o)), mv = parts.map(p => p.o.position.distanceTo(p.p0) / size).filter(x => x > 0);
           let o = 0, n = 0; for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (parts[i].dir.lengthSq() && parts[j].dir.lengthSq()) { n++; if (bs[i].intersectsBox(bs[j])) o++; }
           return { moved: mv.length, parts: parts.length, minMove: mv.length ? Math.min(...mv) : 0, overlap: n ? o / n : 0 }; } };
       if (from) api.put(from);
       for (const [f, a] of later.splice(0)) api[f](...a);
-      loadNotes(); loop(); drawn();
+      loadNotes(); loop(); drawEdges(); drawn(); resume();
     }, e => { if (e.total) bar.firstChild.style.width = Math.round(e.loaded / e.total * 100) + "%"; },
-    e => { status.textContent = tr("The 3D model couldn't be drawn:") + " " + (e.message || e); bar.hidden = true; drawn(); });
+    e => { say(tr("The 3D model couldn't be drawn:") + " " + (e.message || e)); bar.hidden = true; drawn(); });
   }
 
   const key = e => api.ready && api.key(e);
-  return { node, tools, key, ready, at: () => api.ready ? api.at() : from, reset: () => call("reset"), select: (name, zoom) => call("select", name, zoom), openNote: id => call("openNote", id), loadNotes: () => call("loadNotes"), comment: on => call("comment", on), mv: canvas };
+  return { node, tools, key, ready, at: () => api.ready ? api.at() : from, reset: () => call("reset"), select: (name, zoom) => call("select", name, zoom), openNote: id => call("openNote", id), loadNotes: () => call("loadNotes"), room: name => call("room", name), comment: on => call("comment", on), destroy, mv: canvas };
 }
 
-/** The panel's view of a 3D file (preview/render.js). */
-export function model3dView(it, { signal } = {}) {
-  const top = h("div", { class: "m3d-tools" });
-  const root = h("div", { class: "m3d-wrap" }, top, h("p", { class: "m3d-status meta" }, "Reading ", it.name, " (a big STEP file takes a while the first time)…"));
-  const gltf = /\.gltf$/i.test(it.name);
-  if (gltf && it.kb) { root.lastChild.textContent = tr("A project's .gltf doesn't show here yet; attach it, or export a .glb."); return root; }
-  (async () => {
-    try {
-      let src = null, info = "";
-      if (gltf) src = `/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`;   // its .bin and textures sit beside it
-      else {
-        const r = await mesh(it.kb ? { path: it.kb } : { file: `${it.id}/${it.name}` }, signal);
-        src = API + "glb?" + new URLSearchParams({ key: r.key, f: r.f });
-        info = r.triangles ? kfmt(r.triangles) + " triangles" : "";
-      }
-      const doc = it.kb ? "path:" + String(it.kb).replace(/^\/+/, "") : `file:${it.id}/${it.name}`;
-      const v = viewer(src, { name: it.name, info, doc, thread: () => threadOf(it) });
-      top.replaceChildren(...v.tools);
-      root.replaceChildren(top, v.node);
-    } catch (e) {
-      if (e.name !== "AbortError") root.lastChild.textContent = tr("It couldn't be read as 3D:") + " " + (e.message || e);
-    }
-  })();
-  return root;
+/** The panel's view of a 3D file (preview/render.js): the frame every engineering view has (design.js), with one tab. */
+export function modelView(it, opts = {}) {
+  if (!/\.gltf$/i.test(it.name)) return designView(it, { ...opts, domain: model });
+  const root = h("div", { class: "m3d-wrap" }, h("p", { class: "m3d-status meta" }, tr("A project's .gltf doesn't show here yet; attach it, or export a .glb.")));
+  if (it.kb) return root;
+  const v = viewer(`/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`, { name: it.name, doc: `file:${it.id}/${it.name}`, thread: () => threadOf(it) });   // its .bin and textures sit beside it
+  root.replaceChildren(h("div", { class: "m3d-tools" }, ...v.tools), v.node); return root;
+}
+function model(F) {
+  const { it, st } = F, file = it.kb ? {} : { file: `${it.id}/${it.name}` };
+  let last = null;   // what is drawn: a save that left the shape as it was (a STEP written again with a new date) keeps it
+  // Two revisions side by side need both files here and in numbers (diff_model.js). The last few stay, for the next pair asked for.
+  const load = rev => F.load("model3d", file, rev), held = new Map(), url = d => API + "glb?" + new URLSearchParams({ key: d.key, f: d.f });
+  const glb = d => { const k = url(d); let p = held.get(k); held.delete(k); held.set(k, p ||= fetch(k).then(r => { if (!r.ok) throw new Error(tr("the model is gone; open the file again")); return r.arrayBuffer(); })); p.catch(() => held.delete(k)); while (held.size > 4) held.delete(held.keys().next().value); return p; };
+  async function diff(a, b, on) {
+    const [L, x, y] = await Promise.all([import("./diff_model.js"), load(a).then(r => glb(r.data)), load(b).then(r => glb(r.data))]);
+    return L.diffModels(L.readGlb(x), L.readGlb(y), async () => { await new Promise(r => setTimeout(r)); if (!on()) throw new DOMException("no longer asked for", "AbortError"); }, fileTitle(it.name));
+  }
+  F.compares = !!it.kb;
+  return {
+    first: "3d", tabs: () => [["3d", "3D"]], every: { "3d": 15000 }, wait: { "3d": "Reading the model…" },
+    panes: { "3d": async was => {
+      const { data: r, ver } = await F.load("model3d", file), mesh = `${r.key}/${r.f}`;
+      if (last && last.mesh === mesh && was) return { ...last.made, ver };
+      const v = viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: it.name, big: r.size > 8e6, room: st.room,
+        doc: it.kb ? "path:" + F.place.path : "file:" + file.file, thread: st.thread, from: was && was.at ? was.at() : null, rev: () => st.rev, onRev: st.goRev, onAim: on => { st.aim = on; } });
+      if (was) await v.ready;
+      last = { mesh, made: { node: v.node, tools: v.tools, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => v.loadNotes() } };
+      return { ...last.made, ver };
+    } },
+    changed: { model: ["3d"] }, doc: () => "path:" + F.place.path,   // what its comments are kept under
+    compare: { tabs: ["3d"], make: o => { let M = null; const need = import("./compare_model.js").then(m => { M = m; }); return twoUp({ ...o, ground: "solid", diff, load: async rev => { const [r] = await Promise.all([load(rev), need]); return { data: glb(r.data) }; }, mount: (el, data, press) => M.mount(el, data, { onpick: press }) }); } },
+  };
 }

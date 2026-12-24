@@ -7,12 +7,14 @@ import { button, input, field, copyPress } from "./kit.js";
 import { act, begin, finish, isBusy, note } from "./activity.js";
 
 const LOST = "Can't reach the Hive to follow the sign-in. It keeps trying.";
+const REFUSED = "Claude didn't take that code. Open the sign-in page again and paste the new code.";
 const SI = { key: null, v: null, err: "", code: "", note: "", gen: 0 };
 
-/** Begin a sign-in for a place on the page (key), a login name or null, and API billing (console); onDone(v) runs once when it has signed in. */
-export function startSignin(key, name, api, update, onDone) {
+/** Begin a sign-in for a place on the page (key), a login name or null, and API billing (console); onDone(v) runs once when it has signed in.
+ * year: Claude's sign-in that lasts a year, for a Pro or Max login Claude turned down (dash.py SignIn.watch_year). */
+export function startSignin(key, name, api, update, onDone, year) {
   const gen = ++SI.gen;
-  Object.assign(SI, { key, v: null, err: "", code: "", note: "", name: name || null, seen: null, got: false });
+  Object.assign(SI, { key, v: null, err: "", code: "", note: "", name: name || null, seen: null, got: false, year: !!year, refused: null });
   begin("signin", "Starting the sign-in" + (name ? " for " + name : ""), update);
   let misses = 0;
   const tick = async () => {
@@ -28,17 +30,29 @@ export function startSignin(key, name, api, update, onDone) {
       const m = (v.out || "").match(/[^\r\n]*(invalid|error|failed|expired)[^\r\n]*/ig);
       if (m) { if (!SI.err) note("bad", "Claude didn't accept that code", update); SI.err = m[m.length - 1].trim(); }
     }
+    if (SI.refused === null) SI.refused = v.refused || 0;
+    if (v.refused > SI.refused) { SI.refused = v.refused; SI.note = ""; SI.err = REFUSED; note("bad", "Claude didn't accept that code", update); }
     tell(v, update);
     update();
     if (v.state === "done") { if (onDone) onDone(v); loadApp(); return; }
     if (v.state === "failed" || v.state === "cancelled") return;
     setTimeout(tick, 1500);
   };
-  post("/api/signin", { name: name || null, console: !!api }).then(tick).catch(e => {
+  const ask = tries => post("/api/signin", { name: name || null, console: !!api, ...(year ? { year: true } : {}) }).then(tick).catch(e => {
     if (SI.gen !== gen) return;
-    if (/under way/.test(e.message)) return tick();
+    if (/under way/.test(e.message)) return tries ? setTimeout(() => SI.gen === gen && ask(tries - 1), 1000) : join();   // the one just stopped takes a moment to end
     SI.err = e.message; SI.v = { state: "failed", why: e.message }; tell(SI.v, update); update();
   });
+  // One is under way already: follow it, here or on another device. One for the same login the other way (a year, or the usual) is stopped first.
+  let swapped = false;
+  const join = async () => {
+    const v = await jget("/api/signin").catch(() => null);
+    if (SI.gen !== gen) return;
+    if (swapped || !v || !name || v.name !== name || !!v.year === !!year || !["starting", "waiting"].includes(v.state)) return tick();
+    swapped = true; await post("/api/signin/cancel", {}).catch(() => {});
+    if (SI.gen === gen) ask(6);
+  };
+  ask(0);
 }
 // The log follows the state and nothing else: v.out is raw terminal output and stays out of it.
 function tell(v, update) {
@@ -76,7 +90,7 @@ export function signinBox(key, update) {
     : !simpleOn() ? h("p", { class: "field-h" }, "Doesn't work here? In a terminal, as this account: ", h("code", null, v.command)) : null;
   let body;
   if (!v || v.state === "idle" || !v.state) body = say("Starting Claude's sign-in…");
-  else if (v.name && SI.name && v.name !== SI.name) body = say("Another sign-in is under way. Finish or cancel it first.", "warn");
+  else if (v.name && SI.name && (v.name !== SI.name || !!v.year !== !!SI.year)) body = say("Another sign-in is under way. Finish or cancel it first.", "warn");
   else if (v.state === "waiting") body = [
     h("ol", { class: "steps" },
       h("li", null, /^https:\/\//.test(v.url) ? h("a", { href: v.url, target: "_blank", rel: "noreferrer noopener" }, "Open the sign-in page") : "The sign-in page didn't give a usable link.", " and sign in.",
@@ -88,7 +102,7 @@ export function signinBox(key, update) {
     SI.err ? say(SI.err, "bad") : SI.note ? say(SI.note) : null, fallback];
   // After the code: Claude Code finishes, then a new account is added and makes one short test run (dash.py SignIn.watch, up to
   // 5 minutes). Before, this fell to "Starting Claude's sign-in…" and read as stuck (consumer feedback, 2026-11-08).
-  else if (v.state === "checking") body = say(SI.key === "login-new" ? "Claude took the code. Now adding the account and making one short test run; this can take a minute or two." : "Claude took the code. Checking that the sign-in worked…");
+  else if (v.state === "checking") body = say(v.year ? "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes." : SI.key === "login-new" ? "Claude took the code. Now adding the account and making one short test run; this can take a minute or two." : "Claude took the code. Checking that the sign-in worked…");
   else if (v.state === "done") body = say(simpleOn() ? "Signed in. Your Hive is ready." : `Signed in${v.name ? " as login " + v.name : ""}.${v.said ? " " + v.said : ""}`, "good");
   else if (v.state === "failed") body = [say(v.why || "That didn't work.", "bad"), fallback];
   else if (v.state === "cancelled") body = say("Cancelled.");

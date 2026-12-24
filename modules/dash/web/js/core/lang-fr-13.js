@@ -24,6 +24,10 @@ export default {
   "Tax": "Taxe",
   "Waiting for Link": "En attente de Link",
   "Waiting in Link": "En attente dans Link",
+  "Asking Link": "Demande à Link",
+  "Checking out": "Commande en cours",
+  "Ordered, receipt to come": "Commandé, reçu à venir",
+  "Check the order": "Commande à vérifier",
   "test mode": "mode test",
   __patterns: [
     [/^Still open from rev (.+)$/, (_, r) => "Toujours ouvert depuis la rév." + " " + r],   // ui/docviewer.js: a carried item, the text is joined before h()

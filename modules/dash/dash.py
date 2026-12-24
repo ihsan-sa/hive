@@ -5,8 +5,8 @@ its stop lines, a thread's tier, and killing a running agent. With one (an insta
 
 Reads only: ~/run/*.json, ~/sessions/*.jsonl (tails), ~/log.jsonl, ~/board.jsonl, ~/kb/priorities.md,
 ~/.hive/{starter,usage,usage_5h,paused,login_limits}.json, ~/projects/*. Writes only ~/.hive/paused.json (POST /api/login-pause),
-~/.hive/login_limits.json (POST /api/login-limit) and the "Set from the dashboard" section of ~/kb/priorities.md
-(POST /api/tier). POST /api/kill is the only thing that signals: it kills one agent's run, writes ~/.hive/killed/<name>.json for
+~/.hive/login_limits.json (POST /api/login-limit), ~/.hive/login_order.json (POST /api/login-order) and the "Set from the dashboard"
+section of ~/kb/priorities.md (POST /api/tier). POST /api/kill is the only thing that signals: it kills one agent's run, writes ~/.hive/killed/<name>.json for
 the starter, and appends a line each to ~/log.jsonl and ~/board.jsonl.
 The web page is web/ next to this file; it does all its own counting in the browser.
 
@@ -15,7 +15,7 @@ The web page is web/ next to this file; it does all its own counting in the brow
   hive-dash serve [--port P] web UI on http://127.0.0.1:P/ (loopback only; default 8077)
   hive-dash --json          the snapshot as JSON
 """
-import base64, bisect, math, ipaddress, socket, urllib.parse, email.utils, shlex, errno, fcntl, gzip, hashlib, hmac, importlib.util, json, os, pty, pwd, re, secrets, select, shutil, signal, sqlite3, unicodedata, stat, struct, subprocess, sys, tempfile, termios, threading, time, zlib, contextlib
+import base64, bisect, inspect, math, ipaddress, socket, urllib.parse, email.utils, shlex, errno, fcntl, gzip, hashlib, hmac, importlib.util, json, os, pty, pwd, re, secrets, select, shutil, signal, sqlite3, unicodedata, stat, struct, subprocess, sys, tempfile, termios, threading, time, zlib, contextlib
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -505,6 +505,15 @@ def board():
     return jlines(BOARD)
 
 
+def sign_in_ends(p):
+    """Epoch seconds when this login's sign-in ends for good (core/login_end.py), None when its credentials give no date."""
+    if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
+    try:
+        import login_end
+        return login_end.ends_at(p)
+    except Exception: return None
+
+
 def logins():
     """[{name, path, weekly}] for each login in the config, with the starter's last usage reading."""
     c = jload(HOME / "core" / "config.json", {}) or {}
@@ -525,7 +534,7 @@ def logins():
             if lv.get("scoped") is not None: scoped = {**scoped, p: lv["scoped"]}
         out.append({"name": names.get(p) or Path(p).name.removeprefix(".claude-").lstrip("."), "path": p, "weekly": used.get(p),
                     "five": five.get(p) if isinstance(five, dict) else None, "paused": p in off, "read_at": at, "gap": USAGE_GAP.get(p), "read_error": USAGE_ERR.get(p),
-                    "resets": (resets.get(p) if isinstance(resets, dict) else None) or {}, "plan": plan_of(p),
+                    "resets": (resets.get(p) if isinstance(resets, dict) else None) or {}, "plan": plan_of(p), "ends": sign_in_ends(p),
                     # no 5-hour limit on this plan: the usage API's five_hour is null on a successful read (cc0 shows 0.0)
                     "no_five_hour": isinstance(resets, dict) and p in resets and (resets[p].get("has_five_hour") is False
                                     or ("has_five_hour" not in resets[p] and isinstance(five, dict) and five.get(p) is None)),
@@ -705,6 +714,30 @@ def set_paused(name, on):
         sys.path.insert(0, str(HOME / "core")); import pauses
         pauses.note({l["path"] for l in logins()} <= set(v), "dashboard " + ("pause" if on else "resume"), by="dash", path=STATE / "pauses.jsonl")
     except Exception: pass
+    return True
+
+
+def login_order(ls):
+    """How the logins (`ls`, from logins()) are used, for the page: {"mode": "even" (all at once) | "order" (one used up, then the next),
+    "order": every login's name}. ~/.hive/login_order.json, read the way the starter's login_order reads it: missing or malformed is "even", and with an order set a login
+    it leaves out comes after the rest, least used first."""
+    v = jload(STATE / "login_order.json", {}); v = v if isinstance(v, dict) else {}
+    o = v.get("order"); o = o if isinstance(o, list) and all(isinstance(x, str) and x for x in o) else []
+    at = {p: i for i, p in enumerate(dict.fromkeys(str(Path(os.path.expanduser(x))) for x in o))}
+    on = v.get("mode") == "order" and bool(at)
+    return {"mode": "order" if on else "even",
+            "order": [l["name"] for l in sorted(ls, key=lambda l: (at.get(l["path"], len(at)), (l["weekly"] or 0) if on else 0))]}
+
+
+def set_login_order(mode, names):
+    """Save how the logins are used: `names` is the order, and a login it leaves out goes last. The starter reads the file each time it picks
+    a login, so the paths are written as core/config.json has them. False, and nothing written, if a name isn't a login's."""
+    said = {str(Path(l).expanduser()): l for l in (jload(HOME / "core" / "config.json", {}) or {}).get("logins") or []}
+    by = {l["name"]: said[l["path"]] for l in logins()}
+    if not all(n in by for n in names): return False
+    v = {"mode": mode, "order": [by[n] for n in dict.fromkeys([*names, *by])], "at": now_iso()}
+    t = STATE / f".login_order.json.{os.getpid()}.{threading.get_ident()}"
+    t.write_text(json.dumps(v, indent=1)); t.replace(STATE / "login_order.json")
     return True
 
 
@@ -1049,7 +1082,7 @@ def foci_retired(live):
 def focus_name_taken(name, live, but=None):
     """A live focus other than `but` already called `name`, case and spacing aside (E201g: two groups both called "Garden" can't be told apart)."""
     key = " ".join(name.split()).casefold()
-    if key == "other": return {"id": "misc", "name": "Other"}   # the list's own group for chats in no focus; a second "Other" heading couldn't be told apart
+    if key in ("other", "chats"): return {"id": "misc", "name": "Other"}   # the list's own group for chats in no focus ("Chats" in the new look); a second heading of that name couldn't be told apart
     for f in live:
         if str(f.get("id")) != but and " ".join(str(f.get("name") or "").split()).casefold() == key: return f
     return None
@@ -1238,9 +1271,9 @@ def focus_do(d, full=True, driven=False):
     if "new" in d:   # {new: {name, thread?}}: a focus made from a move list, and the chat moved into it (E201c, GAPS row 28: a newcomer has none to move into)
         x = d.get("new") if isinstance(d.get("new"), dict) else {}
         name = " ".join(str(x.get("name") or "").split())[:80]; th = str(x.get("thread") or "").strip()
-        if not name or not name.isprintable(): raise ValueError("give the focus a name")
+        if not name or not name.isprintable(): raise ValueError("give it a name first")
         if th and not THREAD_NAME.fullmatch(th): raise ValueError("bad thread")
-        if focus_name_taken(name, focus_live()): raise ValueError(f"a focus called {name} already exists; pick another name")
+        if focus_name_taken(name, focus_live()): raise ValueError(f"one called {name} already exists; pick another name")
         fid = focus_new_id(name)
         r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / "focus.py"), "new", fid, name], capture_output=True, text=True, timeout=30, env={**os.environ, "HIVE_NAME": "person"})
         if r.returncode: raise ValueError((r.stderr or r.stdout or "focus.py failed").strip()[:200])
@@ -1264,20 +1297,20 @@ def focus_do(d, full=True, driven=False):
         foci_c.t = 0
         return {"ok": True, "focus": fid, "track": tid, "name": name}
     if "rename" in d or "retire" in d:   # {rename: {focus, name}} or {retire: id} from the sidebar's focus menu (E201e, GAPS row 28: a group is renamed or let go where it shows)
-        if not full: raise ValueError("only a full sign-in can rename or retire a focus")
+        if not full: raise ValueError("only a full sign-in can rename it or put it away")
         x = d.get("rename") if isinstance(d.get("rename"), dict) else {}
         fid = str(x.get("focus") if "rename" in d else d.get("retire") or "").strip().lower()
         if not FOCUS_ID.fullmatch(fid) or fid == "misc": raise ValueError("bad focus")
         try: now = {str(f.get("id")): f for f in json.loads(subprocess.run([sys.executable, "-I", str(HOME / "core" / "focus.py"), "list", "--json"], capture_output=True, text=True, timeout=30).stdout or "[]")}
         except (ValueError, subprocess.SubprocessError, AttributeError): now = {}
-        if fid not in now: raise ValueError("that focus is gone; reload the page")   # focus.py new on a missing id would make one
+        if fid not in now: raise ValueError("that one is gone; reload the page")   # focus.py new on a missing id would make one
         if "rename" in d:
             name = " ".join(str(x.get("name") or "").split())[:80]
-            if not name or not name.isprintable(): raise ValueError("give the focus a name")
-            if focus_name_taken(name, list(now.values()), but=fid): raise ValueError(f"a focus called {name} already exists; pick another name")
+            if not name or not name.isprintable(): raise ValueError("give it a name first")
+            if focus_name_taken(name, list(now.values()), but=fid): raise ValueError(f"one called {name} already exists; pick another name")
             args = ["new", fid, name]
         else:
-            if now[fid].get("own"): raise ValueError("this focus is one of your priorities; it goes when kb/priorities.md changes")
+            if now[fid].get("own"): raise ValueError("this one is among your priorities; it goes when kb/priorities.md changes")
             args = ["new", fid, "--off"]
         r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / "focus.py")] + args, capture_output=True, text=True, timeout=30, env={**os.environ, "HIVE_NAME": "person"})
         if r.returncode: raise ValueError((r.stderr or r.stdout or "focus.py failed").strip()[:200])
@@ -1319,14 +1352,14 @@ def focus_do(d, full=True, driven=False):
         foci_c.t = 0
         return {"ok": True, **out}
     if "restore" in d:   # {restore: id}: a retired focus brought back under its old name, its chats with it (E201g)
-        if not full: raise ValueError("only a full sign-in can bring back a focus")
+        if not full: raise ValueError("only a full sign-in can bring it back")
         fid = str(d.get("restore") or "").strip().lower()
         if not FOCUS_ID.fullmatch(fid) or fid == "misc": raise ValueError("bad focus")
         live = focus_live()
         was = next((x for x in foci_retired({str(f.get("id")) for f in live}) if x["id"] == fid), None)
-        if not was: raise ValueError("that focus isn't retired; reload the page")
+        if not was: raise ValueError("that one isn't put away any more; reload the page")
         name = was["name"]
-        if focus_name_taken(name, live): raise ValueError(f"a focus called {name} already exists; rename that one first")
+        if focus_name_taken(name, live): raise ValueError(f"one called {name} already exists; rename that one first")
         r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / "focus.py"), "new", fid, name], capture_output=True, text=True, timeout=30, env={**os.environ, "HIVE_NAME": "person"})
         if r.returncode: raise ValueError((r.stderr or r.stdout or "focus.py failed").strip()[:200])
         foci_c.t = 0
@@ -1337,6 +1370,9 @@ def focus_do(d, full=True, driven=False):
     args = ["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / "focus.py"), "tag", th] + (["--off"] if off else [f])
     r = subprocess.run(args, capture_output=True, text=True, timeout=30, env={**os.environ, "HIVE_NAME": "person"})   # the person's move: Recently moved says "by you"
     if r.returncode: raise ValueError((r.stderr or r.stdout or "focus.py failed").strip()[:200])
+    tk = str(d.get("lane") or "").strip().lower()   # {thread, focus, lane}, not "track", which makes a new one: a new chat from a track's New chat, sent through root's box (rootbox.js fileChat); a track gone meanwhile leaves the chat in its project
+    if tk and not off and FOCUS_ID.fullmatch(tk):
+        subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / "focus.py"), "track", f, tk, "--add", th], capture_output=True, text=True, timeout=30, env={**os.environ, "HIVE_NAME": "person"})
     foci_c.t = 0
     return {"ok": True, "thread": th, "focus": None if off else f, "said": r.stdout.strip()}
 
@@ -1739,9 +1775,18 @@ def kill_run(r):
             steps = [{k: v for k, v in s.items() if k != "running"} for s in ran.get("steps") or []]   # nothing runs any more
             (sd / f"{p['id']}.json").write_text(json.dumps({"steps": steps, "more": ran.get("more", 0), **({"said": said} if said else {})}))
         except OSError: pass
-    with BOARD.open("a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX); f.write(json.dumps(p) + "\n")
+    board_line(p)
     return {"ok": not stuck, "name": name, "killed": len(procs), "stuck": stuck, "detached": detached}
+
+
+def board_line(p):
+    """Append one post to the board the way core does: under the lock, and never joined to a half-written line."""
+    if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
+    try: from durable import append_line
+    except ImportError:   # a core from before 2026-12-24
+        with BOARD.open("a") as f: fcntl.flock(f, fcntl.LOCK_EX); f.write(json.dumps(p) + "\n")
+        return
+    append_line(BOARD, p)
 
 
 def now_iso(): return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -1849,6 +1894,7 @@ def kb_forget(wait=None):
     Returns None when search is up to date, else the words the window shows."""
     try:
         with kb_index_lock: kb_index_memo.update(t=0, items=[], more=False)
+        KB_LINES_GEN[0] += 1; KB_LINES_MEMO.clear()   # the lines search kept hold the notes' own words
         kb_map_memo.update(t=0, v=None); kb_hist_memo.update(t=0, head="", v=None); kb_tool_memo["fresh"] = 0
         mod = kb_tool()
         if not mod: return None if not (HOME / "core" / "kb.py").is_file() else KB_SEARCH_LATE   # no search tool, so no index to go stale
@@ -1874,8 +1920,7 @@ def kb_note(event, text, extra):
     except (OSError, TypeError, ValueError): ok = False
     try:
         p = {"id": datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now_iso(), "from": "dash", "to": [], "thread": "dash", "text": text}
-        with BOARD.open("a") as f:
-            fcntl.flock(f, fcntl.LOCK_EX); f.write(json.dumps(p) + "\n")
+        board_line(p)
     except (OSError, TypeError, ValueError): ok = False
     return ok
 
@@ -2576,7 +2621,9 @@ class Usage:
     A result line's total_cost_usd and modelUsage are cumulative for the session, across resumes, so one
     run's share is the rise since the last figure for that session. They are written at the end of a turn,
     so a turn still under way isn't counted yet. Costs are the logs' own, at API list prices.
-    Limits and their history are kept per login: each session log's login comes from its start event in ~/log.jsonl."""
+    Limits and their history are kept per login: each session log's login comes from its start event in ~/log.jsonl.
+    The count is kept on disk too (KEEP), so a restart reads on from there: from nothing it was 38 GB of logs, 20 times on 2026-12-23."""
+    KEEP, KEEP_S = HOME / ".cache" / "hive-dash" / "usage-logs.json", 1800
 
     def __init__(self):
         self.files, self.sess, self.limits, self.series, self.scanning = {}, {}, {}, {}, True
@@ -2606,6 +2653,7 @@ class Usage:
                         try: e = json.loads(ln)
                         except ValueError: continue
                         f["ts"] = ts(e.get("timestamp")) or f["ts"]
+                        self.weigh(f, e)
                         for c in e.get("message", {}).get("content") or []:
                             if c.get("type") == "tool_use":
                                 f["tools"][c.get("name")] = f["tools"].get(c.get("name"), 0) + 1
@@ -2623,6 +2671,16 @@ class Usage:
         if f["off"] != was: self.ver += 1; f["v"] = self.ver
         self.files[name] = f
 
+    @staticmethod
+    def weigh(f, e):
+        """Note how much of the turn under way fell in this message's hour, from its tokens at their prices relative to plain input: f["due"] is {hour: weight}.
+        A message is several lines, one for each block, each with the same usage: it is weighed once."""
+        m = e.get("message") or {}; u = m.get("usage")
+        if not f["ts"] or (m.get("id") and m["id"] == f.get("mid")): return
+        f["mid"] = m.get("id")
+        w = 1 if not u else sum((u.get(k) or 0) * x for k, x in (("input_tokens", 1), ("cache_creation_input_tokens", 2), ("cache_read_input_tokens", 0.1), ("output_tokens", 5)))
+        if w: due = f.setdefault("due", {}); hour = str(int(f["ts"] // 3600 * 3600)); due[hour] = due.get(hour, 0) + w
+
     def result(self, f, e, p):
         if e.get("type") != "result": return
         when = f["ts"] or p.stat().st_mtime
@@ -2630,8 +2688,11 @@ class Usage:
         rise = max(0.0, (e.get("total_cost_usd") or 0) - s["c"])
         s["c"] = max(s["c"], e.get("total_cost_usd") or 0)
         f["c"] += rise; f["turns"] += 1
-        hour = str(int(when // 3600 * 3600))
-        f["h"][hour] = f["h"].get(hour, 0) + rise
+        # The line gives one sum for the whole turn, and a turn can run for hours: each hour gets its share by the work done in it (weigh).
+        due = f.pop("due", None) or {str(int(when // 3600 * 3600)): 1}; whole = sum(due.values())
+        share = {hour: w / whole for hour, w in due.items()}
+        if rise:
+            for hour, k in share.items(): f["h"][hour] = f["h"].get(hour, 0) + rise * k
         for m, u in (e.get("modelUsage") or {}).items():
             was = s["mu"].get(m, {})
             now = [u.get("inputTokens", 0), u.get("outputTokens", 0), u.get("cacheReadInputTokens", 0), u.get("cacheCreationInputTokens", 0)]
@@ -2639,7 +2700,8 @@ class Usage:
             for i in range(4): f["t"][i] += max(0, now[i] - old[i])
             dm = max(0.0, (u.get("costUSD") or 0) - was.get("c", 0))
             f["m"][m] = f["m"].get(m, 0) + dm
-            if dm: b = f.setdefault("mh", {}).setdefault(hour, {}); b[m] = b.get(m, 0) + dm  # per model per hour, so the page can range it
+            if dm:
+                for hour, k in share.items(): b = f.setdefault("mh", {}).setdefault(hour, {}); b[m] = b.get(m, 0) + dm * k  # per model per hour, so the page can range it
             s["mu"][m] = {"t": now, "c": u.get("costUSD") or 0}
 
     def read_owners(self):
@@ -2679,9 +2741,40 @@ class Usage:
         key = int(when // 600)
         self.series.setdefault(login, {})[key] = [when, (win.get("five_hour") or {}).get("utilization"), (win.get("seven_day") or {}).get("utilization")]
 
+    def rule(self):
+        """What the kept count was made with: a change to how a log is read starts the count over. Worked out once, at the start: getsource
+        reads dash.py as it is now, and after a landing that is not the code this process runs."""
+        self.made = getattr(self, "made", None) or hashlib.sha256("".join(inspect.getsource(x) for x in (Usage.scan_file, Usage.weigh, Usage.result, Usage.limit)).encode()).hexdigest()
+        return self.made
+
+    def keep(self):
+        """Write the count to disk. Only run()'s thread changes it, so that thread can write it without the lock."""
+        d = {"rule": self.rule(), "ver": self.ver, "files": self.files, "limits": self.limits,
+             "sess": list(self.sess.items()), "series": {k: list(v.items()) for k, v in self.series.items()}}   # pairs: JSON would turn number keys into text
+        tmp = self.KEEP.with_name(self.KEEP.name + ".tmp")
+        try: self.KEEP.parent.mkdir(parents=True, exist_ok=True); tmp.write_text(json.dumps(d)); os.replace(tmp, self.KEEP)
+        except OSError: pass
+
+    def kept(self):
+        """Take up the count on disk; returns {log's file name: how far it was read}, or {} to read every log from the start:
+        no count, another rule, or a log now shorter than what was read of it. A log that is gone is dropped from the count."""
+        d, files = jload(self.KEEP, {}) or {}, {}
+        try:
+            if d["rule"] != self.rule(): return {}
+            for k, f in d["files"].items():
+                try: n = (HOME / "sessions" / f"{k}.jsonl").stat().st_size
+                except OSError: continue
+                if n < f["off"]: return {}
+                files[k] = f
+            sess, series = {k: v for k, v in d["sess"]}, {p: {k: v for k, v in x} for p, x in d["series"].items()}
+            ver, limits = int(d["ver"]), dict(d["limits"])
+        except (KeyError, TypeError, ValueError, AttributeError): return {}
+        with self.lock: self.files, self.sess, self.series, self.limits, self.ver = files, sess, series, limits, ver
+        return {f"{k}.jsonl": f["off"] for k, f in files.items()}
+
     def run(self, every=3):
         """A daemon thread: it sleeps between files during the first pass, and afterwards opens only changed ones."""
-        sizes = {}
+        sizes, kept_at, kept_ver = self.kept(), 0, -1
         while True:
             self.read_owners()
             try: ps = sorted(((q.stat().st_mtime, q) for q in (HOME / "sessions").glob("*.jsonl")), key=lambda x: x[0])
@@ -2694,11 +2787,13 @@ class Usage:
                 with self.lock: self.scan_file(q)
                 if self.scanning: time.sleep(0.005)
             self.scanning = False
+            if self.ver != kept_ver and time.time() - kept_at > self.KEEP_S: self.keep(); kept_at, kept_ver = time.time(), self.ver
             time.sleep(every)
 
     def view(self):
         with self.lock:
-            files = {k: {x: v.get(x) for x in ("c", "t", "m", "mh", "h", "tools", "turns", "init", "v")} for k, v in self.files.items() if v["turns"] or v["tools"] or v.get("init")}
+            plans = logins(); named = {l["path"]: l["name"] for l in plans}   # l: the plan a session ran on, by name (none: a Codex or API run, or a login taken out since), for the usage page's graph
+            files = {k: {**{x: v.get(x) for x in ("c", "t", "m", "mh", "h", "tools", "turns", "init", "v")}, "l": named.get(self.owner.get(k + ".jsonl"))} for k, v in self.files.items() if v["turns"] or v["tools"] or v.get("init")}
             cfg = jload(HOME / "core" / "config.json", {}) or {}
             hist = {}  # the recorded history fills the 10-minute slots the session logs left empty
             since = time.time() - 8 * 86400  # a week's chart and a day to spare; the file keeps all of it
@@ -2709,9 +2804,9 @@ class Usage:
                         f = v.get("f")
                         hist.setdefault(path, {})[int(r["t"] // 600)] = [r["t"], None if f is None else f / 100, v["w"] / 100]
             by_login = [{**l, "limits": self.limits.get(l["path"], {}),
-                         "series": [v for _, v in sorted({**hist.get(l["path"], {}), **self.series.get(l["path"], {})}.items())]} for l in logins()]
+                         "series": [v for _, v in sorted({**hist.get(l["path"], {}), **self.series.get(l["path"], {})}.items())]} for l in plans]
             return {"files": files, "logins": by_login, "ver": self.ver, "epoch": self.epoch,
-                    "scanning": self.scanning, "stop_pct": cfg.get("usage_stop_pct"), "providers": dict(PROVIDERS)}
+                    "scanning": self.scanning, "stop_pct": cfg.get("usage_stop_pct"), "providers": dict(PROVIDERS), "login_order": login_order(by_login)}
 
 
 class AgentCosts:
@@ -2775,11 +2870,33 @@ class Subagents:
     """The helpers (subagents) the Hive's agents started inside Claude Code or Codex, last `days` days, from core/subagents.py in this
     process with its memo, so a helper file is read again only when it changed. Like AgentCosts it never makes a request wait:
     a read older than `every` seconds starts a fresh one in a thread and the last result goes out with "refreshing" set.
-    No core/subagents.py: rows stay empty. Asked for by the person, thread 111919537629."""
+    No core/subagents.py: rows stay empty. Asked for by the person, thread 111919537629.
+    The memo is kept on disk too (KEEP), so a restart reads only the helper files that changed: all of them were 3.7 GB, 65 s (2026-12-24)."""
     TOOL = HOME / "core" / "subagents.py"
+    KEEP, KEEP_S = HOME / ".cache" / "hive-dash" / "subagents.json", 300
 
     def __init__(self, every=45, days=7):
         self.every, self.days, self.at, self.rows, self.busy, self.memo, self.lock, self.mod = every, days, None, [], False, {}, threading.Lock(), None
+        self.kept_at = None
+
+    def rule(self):
+        """What the memo was made with: a change to core/subagents.py or to the prices starts it over. Worked out once, when it is loaded, as in Usage."""
+        self.made = getattr(self, "made", None) or hashlib.sha256(b"".join(p.read_bytes() for p in (self.TOOL, HOME / "modules" / "cost" / "cost.py") if p.exists())).hexdigest()
+        return self.made
+
+    def keep(self):
+        tmp = self.KEEP.with_name(self.KEEP.name + ".tmp")
+        try:
+            self.KEEP.parent.mkdir(parents=True, exist_ok=True)
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh: json.dump({"rule": self.rule(), "memo": self.memo}, fh)
+            os.replace(tmp, self.KEEP)
+        except OSError: pass
+
+    def kept(self):
+        """The memo on disk, or {} to read every helper file: none, broken, or made by another version."""
+        d = jload(self.KEEP, {}) or {}
+        try: return {f: (tuple(key), dict(r)) for f, (key, r) in d["memo"].items()} if d["rule"] == self.rule() else {}   # the key is compared as a tuple
+        except (KeyError, TypeError, ValueError, AttributeError, OSError): return {}
 
     def refresh(self):
         rows = None
@@ -2788,9 +2905,11 @@ class Subagents:
                 spec = importlib.util.spec_from_file_location("h2_subagents", self.TOOL); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); self.mod = m
             keep = {"harness", "id", "parent", "type", "desc", "model", "mode", "depth", "start", "end", "state", "calls", "tools", "out_tokens", "usd", "file", "agent", "agent_thread", "moved",
                     "kind", "pid", "by", "cwd", "machine"}   # kind process / workflow: a claude or codex process outside an agent's run, or a Workflow script; by: what started it when no agent did
+            if self.kept_at is None: self.memo, self.kept_at = {**self.kept(), **self.memo}, 0
             got = self.mod.collect(time.time() - self.days * 86400, self.memo)
+            if time.time() - self.kept_at > self.KEEP_S: self.keep(); self.kept_at = time.time()
             seen = {r.get("file") for r in got}
-            for f in [f for f in self.memo if f not in seen]: del self.memo[f]   # a helper file gone or out of the window
+            for f in [f for f in self.memo if f not in seen and not self.stays(f)]: del self.memo[f]   # a helper file gone or out of the window
             rows = [{k: v for k, v in r.items() if k in keep} for r in got if r.get("agent") or r.get("by")]
             for r in rows:
                 if r.get("file"): r["file"] = redact(r["file"].replace(str(HOME) + "/", "", 1))
@@ -2804,6 +2923,13 @@ class Subagents:
         with self.lock:
             self.busy = False
             if rows is not None: self.at, self.rows = time.time(), rows
+
+    def stays(self, f):
+        """A file collect() read but gave no row for stays remembered while it is there and in the window. An agent that moved to another
+        login leaves a copy of each helper file under both; only one copy gets a row, and forgetting the other had it read again, from
+        disk, every round (0.76 GB each for one day of files, 2026-12-23, thread machine-load)."""
+        try: return os.stat(f).st_mtime >= time.time() - self.days * 86400
+        except OSError: return False
 
     @staticmethod
     def where(rows):
@@ -3324,13 +3450,56 @@ class Steps:
     """Every agent's tool calls and words, from all the session logs, for the Ledger page (/api/ledger). Each log is read on
     from where the last look stopped, so after the first pass a look costs only what was written since. Kept in memory as short
     rows (a few tens of MB for tens of thousands of steps); filtered and paged here, so the page only ever gets one page.
-    Codex logs carry no times, so they're left out. Each log's agent and thread come from its start event in ~/log.jsonl."""
+    Codex logs carry no times, so they're left out. Each log's agent and thread come from its start event in ~/log.jsonl.
+    The rows are kept on disk too (KEEP), so a restart reads on from there: from nothing it was 8.2 GB of logs at every start (2026-12-24)."""
+    KEEP, KEEP_S = HOME / ".cache" / "hive-dash" / "steps.jsonl", 1800
     EVERY, STALE = 5, 60
     DAYS = 7   # steps older than this are dropped and older logs not read: all 13,700 logs held 596k rows, 415 MB of a 2 GB service (OOM-killed 28 times in 14 days, friction-dash)
 
     def __init__(self):
         self.rows, self.off, self.owner, self.log_off, self.at, self.sorted = [], {}, {}, 0, 0, True
-        self.lock, self.busy, self.ready, self.trimmed = threading.Lock(), False, False, 0.0
+        self.lock, self.busy, self.ready, self.trimmed, self.kept_at = threading.Lock(), False, False, 0.0, None
+
+    def rule(self):
+        """What the kept rows were made with: a change to how a log is read or hidden starts them over. Worked out once, as in Usage."""
+        self.made = getattr(self, "made", None) or hashlib.sha256("".join([*(inspect.getsource(x) for x in (Steps.scan, describe_tool, short, redact)), SECRET.pattern, str(self.DAYS)]).encode()).hexdigest()
+        return self.made
+
+    def keep(self):
+        """Write the rows to disk, one a line so neither this nor kept() holds them all twice. The first line says how far each log was
+        read and how many rows follow. Only refresh() changes any of it, and calls this at its end, so it needs no lock."""
+        tmp = self.KEEP.with_name(self.KEEP.name + ".tmp")
+        try:
+            self.KEEP.parent.mkdir(parents=True, exist_ok=True)
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:   # it holds what agents said: this account's only
+                rows = self.rows
+                fh.write(json.dumps({"rule": self.rule(), "off": self.off, "owner": self.owner, "log_off": self.log_off, "n": len(rows)}) + "\n")
+                for r in rows: fh.write(json.dumps(r) + "\n")
+            os.replace(tmp, self.KEEP)
+        except OSError: pass
+
+    def kept(self):
+        """Take up the rows on disk. It leaves everything empty, so every log is read from the start, when there are none, or they were made
+        by another rule, or the file is cut short, or a log is now shorter than what was read of it."""
+        try:
+            with open(self.KEEP) as fh:
+                d = json.loads(fh.readline())
+                if d["rule"] != self.rule() or LOG.stat().st_size < d["log_off"]: return False
+                off = {}
+                for k, n in d["off"].items():
+                    try: size = (HOME / "sessions" / k).stat().st_size
+                    except OSError: continue   # a log that is gone
+                    if size < n: return False
+                    off[k] = n
+                one, rows = sys.intern, []
+                for ln in fh:
+                    t, name, thread, kind, tool, x, more = json.loads(ln)
+                    rows.append((t, one(name), one(thread), one(kind), one(tool), x, more))
+                if len(rows) != d["n"]: return False
+                owner, log_off = {k: (a, b) for k, (a, b) in d["owner"].items()}, int(d["log_off"])
+        except (OSError, KeyError, TypeError, ValueError, AttributeError): return False
+        self.rows, self.off, self.owner, self.log_off, self.sorted = rows, off, owner, log_off, False
+        return True
 
     def scan(self):
         try:
@@ -3398,6 +3567,7 @@ class Steps:
 
     def refresh(self):
         try:
+            if self.kept_at is None: self.kept_at = time.time() if self.kept() else 0
             new = self.scan()
             with self.lock:
                 if new: self.rows.extend(new); self.sorted = False
@@ -3407,6 +3577,7 @@ class Steps:
                     if not self.sorted: self.rows.sort(key=lambda r: r[0]); self.sorted = True
                     self.rows = self.rows[bisect.bisect_left(self.rows, cut, key=lambda r: r[0]):]
                 self.at, self.ready = time.time(), True
+            if new and time.time() - self.kept_at > self.KEEP_S: self.keep(); self.kept_at = time.time()
             if new: trim_heap()
         finally: self.busy = False
 
@@ -4034,29 +4205,31 @@ def live_file_open(thread, rel):
     S = _share()
     got = live_file_path(thread, rel)
     if not got: return None
-    p, rel = got
-    st = p.stat()
-    res = {"path": rel, "name": p.name, "t": int(st.st_mtime)}
+    p, rel = got; top = PROJECTS / rel.split("/")[1]; res = {"path": rel, "name": p.name}
     if p.is_dir():
-        rows = []
-        try: found = sorted(os.scandir(p), key=lambda e: e.name.lower())
-        except OSError: found = []
-        for e in found[:LIVE_LIST_MAX]:
-            if not kb_name_ok(e.name) or e.name in KB_SKIP or e.is_symlink(): continue
-            try: est = e.stat(follow_symlinks=False)
-            except OSError: continue
-            row = {"name": e.name, "path": f"{rel}/{e.name}", "t": int(est.st_mtime)}
-            if e.is_dir(follow_symlinks=False): row["dir"] = True
-            elif e.is_file(follow_symlinks=False) and (Path(e.name).suffix.lower() in LIVE_FILE_TEXT or Path(e.name).suffix.lower() in KB_IMAGE): row["size"] = est.st_size
-            else: continue
-            rows.append(row)
+        rows, found = [], []
+        try:
+            with kb_folder(p, None if p == top.resolve() else top) as d:   # held open: what is listed is the folder that was looked at
+                res["t"] = int(os.fstat(d).st_mtime); found = sorted(os.scandir(d), key=lambda e: e.name.lower())
+                for e in found[:LIVE_LIST_MAX]:
+                    if not kb_name_ok(e.name) or e.name in KB_SKIP or e.is_symlink(): continue
+                    try: est = e.stat(follow_symlinks=False)
+                    except OSError: continue
+                    row = {"name": e.name, "path": f"{rel}/{e.name}", "t": int(est.st_mtime)}
+                    if e.is_dir(follow_symlinks=False): row["dir"] = True
+                    elif e.is_file(follow_symlinks=False) and (Path(e.name).suffix.lower() in LIVE_FILE_TEXT or Path(e.name).suffix.lower() in KB_IMAGE): row["size"] = est.st_size
+                    else: continue
+                    rows.append(row)
+        except OSError: return None
         res.update(type="dir", entries=rows, more=len(found) > LIVE_LIST_MAX, doc=None)
         return res
-    if not p.is_file(): return None
     suf = p.suffix.lower()
+    if suf not in KB_IMAGE and suf not in LIVE_FILE_TEXT: return None
+    try:
+        with kb_src(p, top) as src: st = os.fstat(src.fileno()); head = b"" if suf in KB_IMAGE else src.read(KB_TEXT_MAX)
+    except OSError: return None
+    res["t"] = int(st.st_mtime)
     if suf in KB_IMAGE: res.update(type="image", size=st.st_size, linked=[]); return res
-    if suf not in LIVE_FILE_TEXT: return None
-    with p.open("rb") as src: head = src.read(KB_TEXT_MAX)
     if b"\0" in head[:8192]: return None
     text = S.scrub(redact(head.decode(errors="replace")))
     res.update(type="md" if suf in (".md", ".markdown") else "text", size=st.st_size, linked=[], text=text,
@@ -4278,8 +4451,8 @@ GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/events": "read",
            "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read", "/api/signed": "read",
            "/api/config": "config", "/api/export": "config", "/api/project-job": "config", "/api/project-job/file": "config", "/api/modules": "modules", "/api/connectors": "modules", "/api/shops": "logins", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/slack-door": "modules", "/api/signin": "logins", "/api/plans": "plans", "/api/secrets": "secrets",
            "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/brand/logo": "read",
-           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/pcb": "files", "/api/cad/state": "files", "/api/cad/history": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files"}
-POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/share-page-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/cad/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/provider-limit": "limits",
+           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/projects": "files", "/api/cad/designs": "files", "/api/cad/file": "files", "/api/cad/thumb": "files", "/api/cad/pcb": "files", "/api/cad/state": "files", "/api/cad/history": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files", "/api/cad/bin": "files", "/api/cad/layout": "files", "/api/cad/series": "files", "/api/cad/diff": "files"}
+POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/share-page-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/cad/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/login-order": "limits", "/api/provider-limit": "limits",
             "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/inklog": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
             "/api/signin-codex": "logins", "/api/buy": "logins", "/api/account-key": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/brand": "config", "/api/brand/logo": "config"}
@@ -4308,7 +4481,7 @@ def outbox_mod():
 def docs_mod():
     """docs.py, loaded once: the Documents page's list, pages and notes."""
     if not _DOCS:
-        spec = importlib.util.spec_from_file_location("h2_docs", Path(__file__).resolve().with_name("docs.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _DOCS.append(m)
+        spec = importlib.util.spec_from_file_location("h2_docs", Path(__file__).resolve().with_name("docs.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); m.S.ALLOWED = kb_parts_ok; _DOCS.append(m)
     return _DOCS[0]
 
 
@@ -4316,30 +4489,45 @@ _CAD = []
 def cad_mod():
     """cad.py, loaded once: KiCad boards and schematics drawn by kicad-cli, with the index the side panel's viewer clicks on."""
     if not _CAD:
-        spec = importlib.util.spec_from_file_location("h2_cad", Path(__file__).resolve().with_name("cad.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _CAD.append(m)
+        spec = importlib.util.spec_from_file_location("h2_cad", Path(__file__).resolve().with_name("cad.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); m.S.ALLOWED = kb_parts_ok; _CAD.append(m)
     return _CAD[0]
 
 
+CAD_SVG_MAX = 8 << 20    # its text is searched for secrets before it is sent, close to a second at this size
 _DESIGNS = []
 def designs_mod():
     """designs.py, loaded once: a KiCad design's newest state, its revisions from git, and any past one written out for cad.py to draw."""
     if not _DESIGNS:
-        spec = importlib.util.spec_from_file_location("h2_designs", Path(__file__).resolve().with_name("designs.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _DESIGNS.append(m)
+        spec = importlib.util.spec_from_file_location("designs", Path(__file__).resolve().with_name("designs.py")); m = importlib.util.module_from_spec(spec); sys.modules["designs"] = m; spec.loader.exec_module(m); m.ALLOWED = m.S.ALLOWED = kb_parts_ok; _DESIGNS.append(m)
     return _DESIGNS[0]
+
+
+_DESIGNLIST, _DESIGNLIST_L = [], threading.Lock()
+def designlist_mod():
+    """designlist.py, loaded once: every project's designs at their newest version, and the answers to GET /api/cad/*."""
+    with _DESIGNLIST_L:
+        if not _DESIGNLIST:
+            designs_mod()   # the one copy both use
+            spec = importlib.util.spec_from_file_location("h2_designlist", Path(__file__).resolve().with_name("designlist.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _DESIGNLIST.append(m)
+    return _DESIGNLIST[0]
 
 
 def cad_notes(d):
     """The comments on a design, for the viewer. A page's own word for who writes, for "fixed" and for the revision isn't taken:
     it is the person here, and designs.py says which revision "rev" (or what is newest) is. A design git can't answer for still takes comments."""
     d = {k: v for k, v in d.items() if k not in ("by", "fixed", "on")}; doc = str(d.get("doc") or ""); f = None
-    if doc.startswith("path:"):
-        f = kb_path(doc[5:]); f = f if f and f.is_file() and f.name.endswith((".kicad_pcb", ".kicad_sch")) else None
+    ref = str(d.get("ref") or "")
+    if doc.startswith("path:"):   # one name for all copies of a design (designlist.doc_of), so a comment made on one is there on each
+        if not kb_parts_ok(doc[5:].strip("/").split("/")): raise ValueError("no such design")
+        L = designlist_mod(); d["doc"] = L.notes_doc(doc[5:], cad_mod())
+        try: f = L.find({"path": doc[5:], "ref": ref}.get, kb_parts_ok, kb_path)[1]
+        except (KeyError, ValueError): pass
     if f and d.get("do") in ("add", "reply"):
-        try: d["on"] = designs_mod().mark(f, str(d.get("rev") or ""))
+        try: d["on"] = designs_mod().mark(f, str(d.get("rev") or ""), ref)
         except Exception: pass
     r = cad_mod().notes_do(d)
     if f:
-        try: r = {**r, "notes": designs_mod().named(f, r["notes"])}
+        try: r = {**r, "notes": designs_mod().named(f, r["notes"], ref)}
         except Exception: pass
     return r
 
@@ -5627,7 +5815,7 @@ MAX_PLAN = 128 * 1024
 def dash_note(text, thread):
     """A line on the board from the dash that wakes nobody."""
     p = {"id": datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now_iso(), "from": "dash", "to": [], "thread": thread, "text": text}
-    with open(BOARD, "a") as f: f.write(json.dumps(p) + "\n")
+    board_line(p)
 
 
 MAIL_DIR = Path(os.environ.get("HIVE_MAIL_ROOT", "/var/lib/hive-mail")) / "hive"
@@ -5739,7 +5927,7 @@ def plans_view():
     for d in sorted(PROJECTS.glob("*/")):
         f = d / "goals.md"
         if d.is_symlink() or f.is_symlink() or not PROJECT_NAME.fullmatch(d.name): continue
-        try: out.append({"name": d.name, "text": f.read_text(errors="replace")[:MAX_PLAN], "version": str(f.stat().st_mtime_ns)})
+        try: out.append({"name": d.name, "text": kb_bytes(f, root=PROJECTS).decode(errors="replace").replace("\r\n", "\n")[:MAX_PLAN], "version": str(f.stat().st_mtime_ns)})
         except OSError: out.append({"name": d.name, "text": "", "version": None})
     return out
 
@@ -5755,10 +5943,10 @@ def save_plan(name, text, version, start, signer):
     now_v = str(f.stat().st_mtime_ns) if f.exists() else None
     if now_v != version: raise ValueError("this plan changed since you opened it. Copy your text, reload and try again")
     d.mkdir(parents=True, exist_ok=True)
-    fd, t = tempfile.mkstemp(dir=d, prefix=".goals.md.")  # agents write in this folder: never a name they could have put a link at
-    with os.fdopen(fd, "w") as o: os.fchmod(fd, 0o644); o.write(text)
-    os.replace(t, f)
-    res = {"version": str(f.stat().st_mtime_ns)}
+    try:
+        with kb_folder(d, PROJECTS) as dfd: st = kb_write(dfd, "goals.md", text, 0o644)
+    except OSError: raise ValueError("that project's folder changed while saving. Copy your text, reload and try again") from None
+    res = {"version": str(st.st_mtime_ns)}
     if start: res.update(person_post(f"Plan saved in `~/projects/{name}/goals.md`. Read it and start the work.", signer=signer))
     else: dash_note(f"Plan for `{name}` saved by {signer or 'this machine'}, in the web app. Nothing was started.", "plans")
     return res
@@ -5783,28 +5971,31 @@ KB_RAW_MAX = 200 * 1024 * 1024
 # viewer had no page and no picture, and lost its outline on a scroll). ?pdf=info gives its pages' sizes, ?pdf=N one page as a PNG.
 PDF_PAGES_DIR = HOME / ".cache" / "hive-dash" / "pdf-pages"
 PDF_MAX_PAGES = 500
-def _pdf_key(f):
-    st = f.stat(); return hashlib.sha1(f"{f.resolve()}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:20]
-def pdf_info(f):
+def _pdf_key(f, src=None):
+    st = os.fstat(src.fileno()) if src else f.stat(); return hashlib.sha1(f"{f.resolve()}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:20]
+def _pdf_run(cmd, f, src, *rest, **k):
+    """CMD on the PDF: on SRC when the caller holds it open (kb_src), so the file drawn is the one that was looked at, not what its path leads to now."""
+    return subprocess.run([*cmd, f"/dev/fd/{src.fileno()}" if src else str(f), *rest], capture_output=True, pass_fds=(src.fileno(),) if src else (), **k)
+def pdf_info(f, src=None):
     """{"pages": [[w, h] in points, ...]} for a PDF, the first PDF_MAX_PAGES pages."""
-    r = subprocess.run(["pdfinfo", "-f", "1", "-l", str(PDF_MAX_PAGES), str(f)], capture_output=True, text=True, timeout=30)
+    r = _pdf_run(["pdfinfo", "-f", "1", "-l", str(PDF_MAX_PAGES)], f, src, text=True, timeout=30)
     sizes = [[float(m[1]), float(m[2])] for m in re.finditer(r"^Page\s+\d+ size:\s+([\d.]+) x ([\d.]+)", r.stdout, re.M)]
     if not sizes:
         m = re.search(r"^Pages:\s+(\d+)", r.stdout, re.M)
         if not m: raise ValueError("not a PDF that could be read")
         sizes = [[612.0, 792.0]] * min(int(m[1]), PDF_MAX_PAGES)
-    return {"pages": sizes, "v": _pdf_key(f)}   # v: the version, which the preview puts in each page's URL so a cached page of an older copy isn't shown
-def pdf_page_png(f, p):
+    return {"pages": sizes, "v": _pdf_key(f, src)}   # v: the version, which the preview puts in each page's URL so a cached page of an older copy isn't shown
+def pdf_page_png(f, p, src=None):
     """Page p of a PDF as PNG bytes at 144 dpi, cached by the file's path, size and time."""
     p = int(p)
     if p < 1 or p > PDF_MAX_PAGES: raise ValueError("bad page")
     PDF_PAGES_DIR.mkdir(parents=True, exist_ok=True)
-    out = PDF_PAGES_DIR / f"{_pdf_key(f)}-{p}.png"
+    out = PDF_PAGES_DIR / f"{_pdf_key(f, src)}-{p}.png"
     if not out.exists():
         olds = sorted(PDF_PAGES_DIR.glob("*.png"), key=lambda x: x.stat().st_mtime)
         for x in olds[:max(0, len(olds) - 400)]: x.unlink(missing_ok=True)
         tmp = PDF_PAGES_DIR / f".{os.getpid()}-{threading.get_ident()}-{out.stem}"
-        subprocess.run(["pdftoppm", "-r", "144", "-f", str(p), "-l", str(p), "-png", "-singlefile", str(f), str(tmp)], capture_output=True, timeout=60, check=True)
+        _pdf_run(["pdftoppm", "-r", "144", "-f", str(p), "-l", str(p), "-png", "-singlefile"], f, src, str(tmp), timeout=60, check=True)
         os.replace(str(tmp) + ".png", out)
     return out.read_bytes()
 KB_TEXT_MAX, KB_LIST_MAX, KB_INDEX_MAX, KB_HITS_MAX = 512 * 1024, 2000, 40000, 200
@@ -5834,6 +6025,53 @@ def kb_path(rel):
     return real
 
 
+def kb_place(fd, p, root=None):
+    """OSError unless the open file or folder FD is really at a place the app may show (or anywhere under ROOT). Agents write these folders, so a
+    file or folder on the way to P can be swapped for a link after kb_path looked; what is open can't be."""
+    at = Path(os.path.realpath(f"/proc/self/fd/{fd}" if os.path.exists("/proc/self/fd") else p))
+    try: ok = kb_parts_ok(at.relative_to(HOME.resolve()).parts) if root is None else bool(at.relative_to(root.resolve()).parts)
+    except ValueError: ok = False
+    if not ok: raise OSError(f"{p} isn't shown here")
+
+
+def kb_src(p, root=None):
+    """P open for reading (bytes), or OSError: only a plain file at a place the app may show, and never waiting on a pipe. ROOT: anywhere in that
+    folder, whatever it is called (a project's plan shows under any project name)."""
+    if not stat.S_ISREG(os.lstat(p).st_mode): raise OSError(f"{p} is not a plain file")   # before it is opened: opening some devices does something
+    fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode): raise OSError(f"{p} is not a plain file")
+        kb_place(fd, p, root)
+        return os.fdopen(fd, "rb")
+    except BaseException: os.close(fd); raise
+
+
+def kb_bytes(p, size=-1, root=None):
+    with kb_src(p, root) as f: return f.read(size)
+
+
+@contextlib.contextmanager
+def kb_folder(d, root=None):
+    """The folder D held open, for a write: a name made or replaced with dir_fd= on it stays in the folder that was looked at."""
+    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try: kb_place(fd, d, root); yield fd
+    finally: os.close(fd)
+
+
+def kb_write(dfd, name, text, mode):
+    """Put TEXT at NAME in the open folder DFD, whole or not at all. Returns its stat."""
+    t = f".{name[:100]}.{secrets.token_hex(6)}"   # a new name, never one an agent could have put a link at
+    fd = os.open(t, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as o: o.write(text); o.flush(); os.fchmod(fd, mode); st = os.fstat(fd)
+        os.replace(t, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+    except BaseException:
+        try: os.unlink(t, dir_fd=dfd)
+        except OSError: pass
+        raise
+    return st
+
+
 def kb_is_worktree(d):
     try: return (d / ".git").is_file()
     except OSError: return False
@@ -5843,7 +6081,7 @@ def kb_title(f, text=None):
     """A note's first heading, or the first line of prose, for lists."""
     try:
         if text is None:
-            with f.open(errors="replace") as src: text = src.read(4096)
+            text = kb_bytes(f, 4096).decode(errors="replace")
     except OSError: return ""
     for line in text.splitlines():
         line = line.strip()
@@ -5893,7 +6131,8 @@ def kb_doc(p, rel):
     for doc in ("goals.md", "README.md", "readme.md", "README.txt", "README"):
         f = p / doc
         if f.is_file() and kb_path(f"{rel}/{doc}"):
-            with f.open(errors="replace") as src: text = src.read(KB_TEXT_MAX)
+            try: text = kb_bytes(f, KB_TEXT_MAX).decode(errors="replace")
+            except OSError: continue
             return {"path": f"{rel}/{doc}", "name": doc, "text": redact(text), "t": int(f.stat().st_mtime), "kind": "text" if doc in ("README", "README.txt") else "md"}
     return None
 
@@ -5917,7 +6156,8 @@ def kb_open(rel):
         res.update(type="dir", doc=kb_doc(p, rel))
         return res
     if not p.is_file(): return None
-    with p.open("rb") as src: head = src.read(KB_TEXT_MAX)
+    try: head = kb_bytes(p, KB_TEXT_MAX)
+    except OSError: return None
     kind = kb_kind(p, head[:8192])
     res.update(type=kind, size=st.st_size, linked=kb_linked(p.name, rel) if rel.startswith(("kb/", "modules/", "core/")) else [])
     if kind in ("md", "text"):
@@ -5951,7 +6191,9 @@ def kb_download(rel):
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", p.name) or "download"
     if p.is_file() and p.suffix.lower() != ".zip":
         if p.stat().st_size > KB_ZIP_MAX: return None
-        data = p.read_bytes(); suf = p.suffix.lower()
+        try: data = kb_bytes(p)
+        except OSError: return None
+        suf = p.suffix.lower()
         if suf in KB_IMAGE or suf == ".pdf": return data, name, KB_IMAGE.get(suf) or "application/pdf"
         if b"\0" in data[:8192]: return None
         return redact(data.decode(errors="replace")).encode(), name, "text/plain; charset=utf-8"
@@ -5966,12 +6208,14 @@ def kb_download(rel):
                     if not kb_name_ok(f) or full.is_symlink() or not full.is_file(): left.append(arc); continue
                     n += 1; total += full.stat().st_size
                     if n > KB_ZIP_FILES or total > KB_ZIP_MAX: return None
-                    if not kb_zip_add(z, arc, full.read_bytes()): left.append(arc)
+                    try: data = kb_bytes(full)
+                    except OSError: left.append(arc); continue
+                    if not kb_zip_add(z, arc, data): left.append(arc)
         elif p.is_file():
             name = name[:-4]
             if p.stat().st_size > KB_ZIP_MAX: return None
             try:
-                with zipfile.ZipFile(p) as src:
+                with kb_src(p) as raw, zipfile.ZipFile(raw) as src:
                     for i in src.infolist()[:KB_ZIP_FILES + 1]:
                         if i.is_dir(): continue
                         parts = i.filename.split("/")
@@ -6300,19 +6544,14 @@ def kb_save(rel, text, version, signer):
     if not isinstance(text, str): raise ValueError("there's no text to save")
     if len(text.encode()) > KB_TEXT_MAX: raise ValueError("a file can be up to 512 KB here")
     if p.stat().st_size > KB_TEXT_MAX: raise ValueError("this file is too big to edit here")
-    with p.open("rb") as src: data = src.read(KB_TEXT_MAX + 1)
+    try: data = kb_bytes(p, KB_TEXT_MAX + 1)
+    except OSError: raise KeyError(rel) from None
     if not kb_editable(rel, p, data): raise ValueError("this file can't be edited here (a link, code, not UTF-8, too big, or it holds something hidden)")
     if str(p.stat().st_mtime_ns) != str(version): raise ValueError("this file changed since you opened it. Your text is kept: copy it, reload, and try again")
     if redact(text) != text: raise ValueError("that text looks like it holds a key or password; it isn't saved through the web app")
-    fd, t = tempfile.mkstemp(dir=p.parent, prefix="." + p.name + ".")   # never a name an agent could have put a link at
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as o: os.fchmod(fd, p.stat().st_mode & 0o777); o.write(text)
-        os.replace(t, p)
-    except BaseException:
-        try: os.unlink(t)
-        except OSError: pass
-        raise
-    st = p.stat()
+        with kb_folder(p.parent) as d: st = kb_write(d, p.name, text, os.stat(p.name, dir_fd=d, follow_symlinks=False).st_mode & 0o777)
+    except FileNotFoundError: raise KeyError(rel) from None
     now = time.time()   # one board note per file per 10 minutes: Ctrl+S every few seconds isn't news each time
     if now - KB_SAVE_NOTED.get(rel, 0) > 600:
         KB_SAVE_NOTED[rel] = now
@@ -6354,9 +6593,12 @@ def kb_index_again():
 
 
 def kb_index_warm():
-    """Read it once at start so the first Knowledge visit finds it, stamped old so a search still looks again."""
+    """Read it once at start so the first Knowledge visit finds it, stamped old so a search still looks again. Then the notes' history,
+    which took 5 to 12 s to read the first time (2026-12-24) and under one after that."""
     with kb_index_lock:
         kb_index_read(); kb_index_memo["t"] = 1
+    try: kb_history()
+    except OSError: pass
 
 
 def kb_index(wait=False):
@@ -6427,7 +6669,8 @@ def kb_tagged(q, n=40):
     return {"passages": out, "words": [w for w in q.lower().split() if not w.startswith("tag:")], "total": len(posts), "spelling": None}
 
 
-KB_LINES_MEMO = {}   # q -> (time, hits, more): a repeat search within two minutes doesn't scan again
+KB_LINES_MEMO = {}   # q -> (time, hits, more, KB_LINES_GEN when the scan began): a repeat search within two minutes doesn't scan again
+KB_LINES_GEN = [0]   # kb_forget adds one, so a scan that began before a wipe or a put back is never handed out after it
 
 
 def kb_search(q, part=None):
@@ -6455,8 +6698,8 @@ def kb_lines(q):
     """Lines inside files that hold q, {hits, more[, busy]}. Not in projects/: its 300 GB took 46 s cold, far past the 6 s limit, and
     ranked search already holds the project docs. A finished scan is kept for two minutes."""
     now = time.time()
-    got = KB_LINES_MEMO.get(q)
-    if got and now - got[0] < 120: return {"hits": got[1], "more": got[2]}
+    got, gen = KB_LINES_MEMO.get(q), KB_LINES_GEN[0]
+    if got and now - got[0] < 120 and got[3] == gen: return {"hits": got[1], "more": got[2]}
     if not KB_SEARCH.acquire(timeout=4): return {"hits": [], "more": True, "busy": True}
     hits, more, deadline = [], False, time.time() + 6
     try:
@@ -6476,8 +6719,8 @@ def kb_lines(q):
             more = more or time.time() > deadline
         finally:
             timer.cancel(); pr.kill(); pr.wait(); pr.stdout.close()
-        KB_LINES_MEMO[q] = (time.time(), hits, more)
-        while len(KB_LINES_MEMO) > 64: KB_LINES_MEMO.pop(next(iter(KB_LINES_MEMO)), None)
+        KB_LINES_MEMO[q] = (time.time(), hits, more, gen)
+        while len(KB_LINES_MEMO) > 64: KB_LINES_MEMO.pop(next(iter(KB_LINES_MEMO), None), None)
     except OSError: pass
     finally: KB_SEARCH.release()
     return {"hits": hits, "more": more}
@@ -6592,7 +6835,7 @@ def kb_map():
     for rel, t in notes.items():
         f = HOME / rel
         try:
-            with f.open(errors="replace") as src: text = src.read(KB_TEXT_MAX)
+            text = kb_bytes(f, KB_TEXT_MAX).decode(errors="replace")
         except OSError: continue
         links = set()
         for m in KB_LINK.finditer(text):
@@ -6625,17 +6868,19 @@ KB_SUPER = re.compile(r"supersed|replaced by|replaces\b", re.I)
 KB_GAP = 1800  # a stretch this long with no backup commit at all is shown as unrecorded
 
 
-def kb_git(*args, data=None):
-    try: r = subprocess.run(["git", "-C", str(HOME), *args], input=data, capture_output=True, timeout=30)
-    except (OSError, subprocess.SubprocessError): return b""
-    return r.stdout if r.returncode == 0 else b""
+def kb_git(*args, data=None, must=False):
+    """What git printed. One that failed or ran out of time gives b"", or with `must` an OSError, so a slow machine isn't taken for an empty history."""
+    try: r = subprocess.run(["git", "-C", str(HOME), *args], input=data, capture_output=True, timeout=30); ok = r.returncode == 0
+    except (OSError, subprocess.SubprocessError): ok = False
+    if must and not ok: raise OSError(f"git {args[0]} didn't answer")
+    return r.stdout if ok else b""
 
 
 def kb_blobs(shas):
     """{sha: (title, lines, [(group, text, superseding line)], [stated])} for note versions, read once each and kept."""
     want = [s for s in dict.fromkeys(shas) if s not in kb_blob_memo]
     if want:
-        out, i = kb_git("cat-file", "--batch", data=("\n".join(want) + "\n").encode()), 0
+        out, i = kb_git("cat-file", "--batch", data=("\n".join(want) + "\n").encode(), must=True), 0
         while i < len(out):
             nl = out.find(b"\n", i)
             if nl < 0: break
@@ -6674,14 +6919,15 @@ def kb_note_ok(rel): return rel.startswith("kb/") and rel.endswith(".md") and "/
 
 def kb_history():
     """How ~/kb changed, from what was recorded: backup commits (recorded time, minutes apart), `kb file` records
-    (exact), dates the notes state themselves (event time, a day), links written in them, and stretches with no record."""
+    (exact), dates the notes state themselves (event time, a day), links written in them, and stretches with no record.
+    An OSError when git fails or takes too long: nothing is kept, so the next one asks again."""
     with kb_hist_lock:
         if time.time() - kb_hist_memo["t"] < 60 and kb_hist_memo["v"]: return kb_hist_memo["v"]
         head = kb_git("rev-parse", "HEAD").strip().decode()
         if head and head == kb_hist_memo["head"] and kb_hist_memo["v"]:
             kb_hist_memo["t"] = time.time(); return kb_hist_memo["v"]
         commits, cur = [], None
-        for line in kb_git("log", "--reverse", "--format=C %h %ct", "--raw", "-M", "--no-abbrev", "--", "kb").decode(errors="replace").splitlines():
+        for line in kb_git("log", "--reverse", "--format=C %h %ct", "--raw", "-M", "--no-abbrev", "--", "kb", must=bool(head)).decode(errors="replace").splitlines():
             if line.startswith("C "):
                 _, h, t = line.split(); cur = {"c": h[:10], "t": int(t), "ch": []}; commits.append(cur)
             elif line.startswith(":") and cur:
@@ -6754,7 +7000,7 @@ def kb_history():
                 except ValueError: continue
                 notes[p]["filed"].append({"t": t, "who": redact(str(r.get("who", "")))[:40], "added": bool(r.get("to"))})
         except OSError: pass
-        times = [int(x) for x in kb_git("log", "--format=%ct", f"--since={start}").split()]
+        times = [int(x) for x in kb_git("log", "--format=%ct", f"--since={start}", must=True).split()]
         times.sort(); now = int(time.time())
         gaps = []
         for a, b in zip(times, times[1:] + [now]):
@@ -8133,6 +8379,15 @@ def slack_door_disconnect(signer=None):
     dash_note(f"The Slack door was disconnected by {signer or 'this machine'}, in the web app: its tokens are deleted and it answers nobody in Slack.", "slack-door")
     return {"said": f"Disconnected. Nothing answers in Slack now{stopped}.", **slack_door_view()}
 
+def shoplock():
+    """Core's shoplock.py (goal-to-board G10m), or None on a core from before it: who may allow a script outside the sandbox once a factory sign-in is
+    kept here, and the lock that keeps the two apart."""
+    if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
+    try: import shoplock as m
+    except ImportError: return None
+    return m if m.HOME == HOME else None   # core only knows its own home
+
+
 def login_box():
     """Core's sandbox module when this Hive's agents are boxed, else None. They can write in the login folders, and Claude Code acts on what some
     files there say, so nothing here starts it on one: it signs in and runs on a clean folder instead (core/sandbox.py signing_in, outside)."""
@@ -8146,15 +8401,24 @@ def login_box():
 class SignIn:
     """`claude auth login` needs a terminal, so this gives it one: a pty the page reads the link from and types the code into. One at a
     time. It holds no token: Claude Code writes its own credentials into the login's directory. With the sandbox on it writes them into a
-    clean folder, and core moves the sign-in from there into the login when it ends (login_box)."""
+    clean folder, and core moves the sign-in from there into the login when it ends (login_box). A sign-in for a year is core's own
+    command in the same pty (watch_year)."""
+    ON = ("starting", "waiting", "checking")
+    YEAR_TOKEN = re.compile(r"sk-ant-oat\d\d-[\w-]{20,400}", re.A)   # as in core/hive
+
     def __init__(self):
         self.lock = threading.Lock()
         self.proc, self.fd, self.st = None, None, {"state": "idle"}
+        self.sent = False   # a code went to the one-year sign-in and it hasn't answered yet
 
     def view(self):
         with self.lock: return dict(self.st)
 
-    def start(self, name=None, console=False):
+    @staticmethod
+    def plain(raw):
+        return re.sub(r"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]", "", raw.decode(errors="replace"))
+
+    def start(self, name=None, console=False, year=False):
         name = (name or "").strip() or None
         if name and not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name): raise ValueError("a login's name is lowercase letters, digits and dashes")
         ls = {l["name"]: l["path"] for l in logins()}
@@ -8163,8 +8427,10 @@ class SignIn:
         if not path:
             if not name: raise ValueError("no login is configured in core/config.json")
             path, new = str(HOME / f".claude-{name}"), True
+        if year and (new or login_changed(path) or not year_ok(path)): raise ValueError("a sign-in for a year is only for an account that was signed in here on a Pro or Max plan")
         with self.lock:
-            if self.proc and self.proc.poll() is None: raise ValueError("a sign-in is already under way")
+            if self.proc and self.proc.poll() is None or self.st["state"] in self.ON: raise ValueError("a sign-in is already under way")
+            if year: return self.start_year(name, path)
             self.st = {"state": "starting", "name": name, "new": new, "command": f"hive login {'add' if new else 'signin'} {name}" if (box := login_box()) else f"CLAUDE_CONFIG_DIR={path} claude auth login", "out": ""}
             if not (box and new): Path(path).mkdir(mode=0o700, exist_ok=True)
             clean = contextlib.ExitStack()
@@ -8183,8 +8449,94 @@ class SignIn:
                 self.st = {**self.st, "state": "failed", "why": f"couldn't run claude ({type(e).__name__})"}
                 return self.st
             os.close(slave); self.fd = master
-        threading.Thread(target=self.watch, args=(self.proc, master, name, path, new, clean), daemon=True).start()
+        threading.Thread(target=self.follow, args=(self.watch, self.proc, master, name, path, new, clean), daemon=True).start()
         return self.view()
+
+    def follow(self, watch, proc, *a):
+        """A watcher that breaks must not leave a sign-in under way for ever: no other could start."""
+        try: watch(proc, *a)
+        finally:
+            if proc.poll() is None: proc.terminate()
+            with self.lock:
+                if self.proc is proc and self.st["state"] in self.ON: self.st.update(state="failed", why="The sign-in stopped before it finished. Try again.")
+
+    @staticmethod
+    def stamp(path):
+        try: return (Path(path).expanduser() / ".credentials.json").stat().st_mtime_ns
+        except OSError: return None
+
+    def start_year(self, name, path):
+        """With the lock held. No clean folder here: core's command makes its own, and refuses, tries and saves as it does in a terminal."""
+        self.st, self.sent = {"state": "starting", "name": name, "new": False, "year": True, "refused": 0, "command": f"hive login signin {name} --year", "out": ""}, False
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 2000, 0, 0))   # wide: neither the link nor the token is wrapped
+        try:
+            self.proc = subprocess.Popen([str(HIVE_BIN), "login", "signin", name, "--year"], stdin=slave, stdout=slave, stderr=slave,
+                                         env={**child_env(), "BROWSER": "true", "TERM": "xterm"}, cwd=str(HOME), start_new_session=True, close_fds=True)
+        except OSError as e:
+            os.close(master); self.st.update(state="failed", why=f"couldn't run hive ({type(e).__name__})")
+            return dict(self.st)
+        finally: os.close(slave)
+        self.fd = master
+        threading.Thread(target=self.follow, args=(self.watch_year, self.proc, master, path, self.stamp(path)), daemon=True).start()
+        return dict(self.st)
+
+    def watch_year(self, proc, fd, path, stamp):
+        """Core runs `claude setup-token`, which prints a token that works for a year, then asks for that token, tries it and saves it. This
+        hands the token from the one to the other, so the person only pastes the code. The token is on this terminal, so nothing the
+        terminal shows goes to the page or a log: only the link, and sentences written here."""
+        seen, typed, lost, end = b"", False, False, time.time() + 900
+        while time.time() < end:
+            if select.select([fd], [], [], 0.5)[0]:
+                try: b = os.read(fd, 65536)
+                except OSError: b = b""
+                if not b: break
+                seen += b
+            elif proc.poll() is not None: break
+            else: continue
+            text = self.plain(seen); flat = re.sub(r"\s", "", text)   # Claude Code moves the cursor where a space would be
+            if typed: continue
+            url = re.search(r"https://[^\s\x07\x1b]+(?=[\s\x07\x1b])", seen.decode(errors="replace"))
+            with self.lock:
+                if self.proc is not proc or self.st["state"] == "cancelled": continue
+                if self.sent and "PressEntertoretry" in flat:   # it asks again, with the same link
+                    self.sent, seen = False, b""; self.st.update(state="starting", refused=self.st["refused"] + 1); os.write(fd, b"\r"); continue
+                if url and self.st["state"] == "starting" and "Pastecodehere" in flat: self.st.update(url=url[0], state="waiting")
+            if "Pastethetokenhere" not in flat: continue
+            tok = self.YEAR_TOKEN.search(text)
+            if not tok: lost = True; break
+            with self.lock:
+                if self.proc is proc and self.st["state"] != "cancelled": self.st["state"] = "checking"
+            wait = time.time() + 5   # the prompt shows just before it stops echoing and drops what was typed until then
+            while termios.tcgetattr(fd)[3] & termios.ECHO and time.time() < wait: time.sleep(0.05)
+            if termios.tcgetattr(fd)[3] & termios.ECHO: lost = True; break
+            time.sleep(0.3); os.write(fd, tok[0].encode() + b"\r"); typed, seen, tok = True, b"", None
+        if lost: proc.terminate()
+        try: proc.wait(10 if time.time() < end else 0)
+        except subprocess.TimeoutExpired:
+            proc.terminate()   # core stops what it started and removes its folders
+            try: proc.wait(5)
+            except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+        out = "" if lost else self.plain(seen)
+        if proc.returncode == 0 or self.stamp(path) != stamp and login_ok(path):   # the second: stopped just after core saved it
+            day = re.search(r"signed in until (\w+ \d+, \d{4})", out)
+            res = {"state": "done", "said": (f"The sign-in lasts until {day[1]}. " if day else "") + "The Hive may not see how much of this account is used, and then its stop line can't hold runs back."}
+        else:
+            res = {"state": "failed", "why": "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes." if "didn't accept that token" in out
+                   else "Claude made the sign-in, but the test run on it didn't end in 3 minutes, so nothing changed. Try again later." if "didn't end in 3 minutes" in out
+                   else "Claude made the sign-in, but the Hive couldn't read it, so nothing changed." if lost
+                   else "This account isn't on a Pro or Max plan of your own, so use the usual Sign in." if "usual way" in out
+                   else "The sign-in ran out of time, so nothing changed. Try again." if time.time() >= end
+                   else "The sign-in didn't finish, so nothing changed. Try again."}
+        try: os.close(fd)
+        except OSError: pass
+        SETUP.t = 0
+        with self.lock:
+            if self.proc is not proc: return
+            self.fd = None
+            if self.st["state"] == "cancelled" and res["state"] == "failed": return
+            self.st.update(res); self.st.pop("url", None)
+        sync_accounts()
 
     @staticmethod
     def leave(clean, take):
@@ -8207,10 +8559,10 @@ class SignIn:
                 except OSError: b = b""
                 if not b: break
                 raw += b
-                text = raw.decode(errors="replace")
-                url = re.search(r"https://[^\s\x07\x1b]+", text)
-                plain = re.sub(r"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]", "", text)
+                url = re.search(r"https://[^\s\x07\x1b]+", raw.decode(errors="replace"))
+                plain = self.plain(raw)
                 with self.lock:
+                    if self.proc is not proc: continue   # cancelled, and another has begun
                     if url: self.st.update(url=url[0], state="waiting")
                     self.st["out"] = plain[-600:]
             elif proc.poll() is not None: break
@@ -8222,8 +8574,9 @@ class SignIn:
         try: os.close(fd)
         except OSError: pass
         with self.lock:
-            self.fd = None
-            off = self.st.get("state") == "cancelled"
+            mine = self.proc is proc
+            if mine: self.fd = None
+            off = not mine or self.st.get("state") == "cancelled"
             if not off: self.st["state"] = "checking"
         lost = self.leave(clean, not off and proc.returncode == 0)
         if off: return
@@ -8244,14 +8597,17 @@ class SignIn:
         code = str(code or "").strip()
         if not code or len(code) > 4096 or "\n" in code: raise ValueError("paste the code from the sign-in page")
         with self.lock:
-            if self.fd is None or not self.proc or self.proc.poll() is not None: raise ValueError("no sign-in is waiting for a code")
+            year = self.st.get("year")
+            if self.fd is None or not self.proc or self.proc.poll() is not None or (year and (self.sent or self.st["state"] != "waiting")): raise ValueError("no sign-in is waiting for a code")
+            if year and re.search(r"[^!-~]", code): raise ValueError("that isn't the code from the sign-in page")   # a control key in it would act on the terminal
+            self.sent = bool(year)
             os.write(self.fd, code.encode() + b"\r")
 
     def cancel(self):
         with self.lock:
             if self.proc and self.proc.poll() is None:
-                self.st["state"] = "cancelled"; self.proc.terminate()
-            elif self.st.get("state") != "idle": self.st = {"state": "idle"}
+                if self.st["state"] != "cancelled": self.st["state"] = "cancelled"; self.proc.terminate()   # once: a second signal would cut its cleaning up short
+            elif self.st["state"] not in self.ON: self.st = {"state": "idle"}
 
 
 SIGNIN = SignIn()
@@ -8604,13 +8960,22 @@ class ShopSignin:
         with os.fdopen(fd, "w") as f: f.write(json.dumps(log))
         os.replace(tmp, self.WEB_LOG)
 
-    def cmd(self, site):
+    def factory(self, site, base=None):
+        """The sign-in is to the board factory, by its own button or as a website: core's rules for that one apply (shoplock.py)."""
+        m = shoplock()
+        return site == "jlc" or (site == "web" and base in (m.BASES if m else ("jlcpcb.com", "jlc.com", "lcsc.com", "easyeda.com")))
+
+    def cmd(self, site, base=None):
+        # The factory's browser is started by core/shoplock.py, which holds the lock for as long as it runs: no script runs outside the sandbox meanwhile.
+        # Without that file there's nothing to hold, so on a Hive with a settings file it doesn't start.
+        lock = HOME / "core" / "shoplock.py"
+        guard = [sys.executable, "-I", str(lock), "signin", *(["--web"] if site == "web" else []), "--"] if self.factory(site, base) and (lock.exists() or SETTINGS.exists()) else []
         env = os.environ.get("HIVE_SHOP_SIGNIN_CMD")   # tests: the helper on a fake page, no unit
-        if env: self.unit = None; return json.loads(env) + [site]
+        if env: self.unit = None; return guard + json.loads(env) + [site]
         node, tool = shutil.which("node") or "/usr/bin/node", str(Path(__file__).resolve().parent / "tools" / "shop_signin.mjs")
         self.n += 1; self.unit = f"hive-shop-signin-{int(time.time())}-{self.n}-{secrets.token_hex(3)}"
         return ["systemd-run", "--user", "--quiet", "--collect", "--pipe", f"--unit={self.unit}", "-p", "MemoryMax=1500M",
-                "-p", f"RuntimeMaxSec={self.LIFE_S + 120}", f"--setenv=HOME={HOME}", f"--setenv=PATH={os.environ.get('PATH', '/usr/bin:/bin')}", node, tool, site]   # the web address goes on stdin (start), not here where the process list shows it
+                "-p", f"RuntimeMaxSec={self.LIFE_S + 120}", f"--setenv=HOME={HOME}", f"--setenv=PATH={os.environ.get('PATH', '/usr/bin:/bin')}", *guard, node, tool, site]   # the web address goes on stdin (start), not here where the process list shows it
 
     def signed_log(self):
         try: return json.loads(self.LOG.read_text())
@@ -8627,6 +8992,11 @@ class ShopSignin:
     def start(self, site, url=None):
         if site == "web": href, base = self.web_url(url)
         elif not isinstance(site, str) or site not in self.SITES: raise ValueError("no such shop")
+        else: base = None
+        if self.factory(site, base):
+            m = shoplock()
+            why = m.may_sign_in(web=site == "web") if m else "this Hive's core is older than its app: update it first" if SETTINGS.exists() else ""
+            if why: raise ValueError(why)
         old = self.closing
         if old and old.poll() is None:   # the last one is still shutting down (it saves its cookies first): wait for it rather than hand it back
             try: old.wait(timeout=20)
@@ -8639,7 +9009,7 @@ class ShopSignin:
                 raise ValueError(f"a sign-in to {self.name(self.site)} is open: close it first")
             if site == "web": self.web_href, self.web_base = href, base
             try:
-                proc = subprocess.Popen(self.cmd(site), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+                proc = subprocess.Popen(self.cmd(site, base), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
                 if site == "web": proc.stdin.write((json.dumps({"t": "url", "url": href}) + "\n").encode()); proc.stdin.flush()
             except (OSError, ValueError) as e: raise ValueError(f"can't start the browser: {getattr(e, 'strerror', None) or e}")
             with self.cond:
@@ -8762,6 +9132,13 @@ class ShopSignin:
             return {"ok": True}
         raise ValueError("start, input, done, forget or close")
 
+    def unlist(self):
+        """The factory sign-in was deleted: nothing here says it is signed in any more."""
+        m = shoplock(); log = self.signed_log()
+        for b in m.BASES if m else ():
+            if b in self.web_log(): self.web_mark(b, signed=False)
+        if log.pop("jlc", None) is not None: write_text_private(self.LOG, json.dumps(log))
+
     def forget(self, base):
         """Sign out of a site here: take it off the list, then delete its own profile, cookies and all (tools/web_forget.mjs)."""
         log = self.web_log()
@@ -8806,6 +9183,15 @@ def login_changed(path):
     return bool((box := login_box()) and box.changed(path))
 
 
+def year_ok(path):
+    """Does core's one-year sign-in take this login (a Pro or Max plan)? False on a core from before it."""
+    if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
+    try:
+        from sandbox_inner import year_ok as ok
+        return bool(ok(STATE, str(Path(path).expanduser()), bool(login_box())))
+    except (ImportError, OSError, ValueError): return False
+
+
 def login_rejected(path, told):
     """Has the starter seen Claude reject this login, with the same credentials file still in place? `claude auth status` reads only
     local files (it answers with the network down), so an old .credentials.json reads as signed in though every agent is refused:
@@ -8830,6 +9216,8 @@ def setup_state():
     """What the first-run page and the header need: are the logins signed in, is there anything on the board, is the starter up."""
     told = (jload(STATE / "starter.json", {}) or {}).get("auth_told") or {}
     ls = [{"name": l["name"], "signed_in": login_ok(l["path"]) and not login_rejected(l["path"], told), **({"changed": True} if login_changed(l["path"]) else {})} for l in logins()]
+    for l, x in zip(logins(), ls):
+        if not x["signed_in"] and not x.get("changed") and year_ok(l["path"]): x["year"] = True   # Settings > Accounts offers the sign-in for a year too
     return {"logins": ls, "signed_in": any(l["signed_in"] for l in ls), "api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
             "has_posts": BOARD.exists() and BOARD.stat().st_size > 0, "starter": starter_up(),
             "claude": bool(shutil.which("claude")), "boxed": bool(login_box()), "other": other_account(), "host": hive_host(),
@@ -8864,6 +9252,7 @@ def settings_norm(v):
     p = v.get("power")
     return {"power": p if type(p) is int and 1 <= p <= 3 else 2, "sandbox": "bare" if v.get("sandbox") == "bare" else "on",
             "model": v.get("model") if v.get("model") in AGENT_MODELS else cfg().get("spawn_model") or "sonnet",  # what a new agent starts on (the starter's spawn word handling)
+            **({"scripts": "models"} if v.get("scripts") == "models" else {}),   # read by core's shoplock.py; not there, a script is the owner's to allow wherever a factory sign-in is possible or kept
             "share": {k: sh.get(k) is True for k in SHARE_KEYS}, "setup_done": v.get("setup_done") is not False}
 
 
@@ -8892,11 +9281,32 @@ def secrets_allowed(web, site=False):
 SETUP_STEPS = ("installed", "account", "signin", "share", "power", "finish")   # report.py's SETUP_STEPS, in order
 
 
+def let_models():
+    """Settings: models go on allowing scripts outside the sandbox. A kept factory sign-in is deleted first, and the setting is written before the lock that
+    keeps sign-ins out is given back; if it can't all be deleted, the setting stays as it was."""
+    m = shoplock()
+    if not m: raise ValueError("this Hive's core is older than its app: update it first")
+    if settings_raw() is None: raise ValueError("this Hive has no settings file, so there's nothing to change")
+    try:
+        with m.cleared():
+            with _settings_lock:
+                cur = settings_raw()
+                if cur is None: raise ValueError("this Hive has no settings file, so there's nothing to change")
+                cur["scripts"] = "models"
+                write_text_private(SETTINGS, json.dumps(cur, indent=1) + "\n")
+            try: SHOP.unlist()
+            except OSError: pass   # a date on a page: the sign-in itself is gone
+    except m.Busy: raise ValueError("a script is running outside the sandbox, or a factory sign-in is open: try again when it has ended")
+    except m.Refused as e: raise ValueError(str(e))
+    except OSError as e: raise ValueError(f"couldn't save that: {e.strerror or e}")
+    return settings_page()
+
+
 def set_settings(d):
     """The fields the app may change. Anything else already in the file stays, and share_url can't be set from here."""
     new = {}
     for k in d:
-        if k not in ("power", "sandbox", "model", "share", "setup_done", "setup_checkin", "setup_seen"): raise ValueError("that isn't a setting")
+        if k not in ("power", "sandbox", "model", "scripts", "share", "setup_done", "setup_checkin", "setup_seen"): raise ValueError("that isn't a setting")
     if "power" in d:
         if type(d["power"]) is not int or not 1 <= d["power"] <= 3: raise ValueError("power is 1, 2 or 3")
         new["power"] = d["power"]
@@ -8906,6 +9316,11 @@ def set_settings(d):
     if "model" in d:
         if d["model"] not in AGENT_MODELS: raise ValueError("the model is " + ", ".join(AGENT_MODELS))
         new["model"] = d["model"]
+    if "scripts" in d:
+        if d["scripts"] not in ("owner", "models"): raise ValueError("scripts are the owner's or the models' to allow")
+        if len(d) > 1: raise ValueError("change who allows scripts on its own")   # it can be refused, and nothing else may be half saved then
+        if d["scripts"] == "models": return let_models()
+        new["scripts"] = "owner"
     if "setup_done" in d:
         if type(d["setup_done"]) is not bool: raise ValueError("setup_done is true or false")
         new["setup_done"] = d["setup_done"]
@@ -10043,13 +10458,22 @@ def settings_page():
     if v is None: return {"settings": None}
     raw = settings_raw() or {}   # the setup check-in (projects/hive-app/SETUP-STARTED.md): whether it is on, and the furthest step kept
     checkin = {"on": raw.get("setup_checkin") is True, "seen": raw.get("setup_seen") if raw.get("setup_seen") in SETUP_STEPS else None}
-    return {"settings": v, "sandbox_check": SANDBOX.get(), "share_text": SHARE_TEXT.get(), "accounts": accounts_view(), "github": GITHUB.get(), "import": import_view(), "checkin": checkin}
+    return {"settings": v, "sandbox_check": SANDBOX.get(), "share_text": SHARE_TEXT.get(), "accounts": accounts_view(), "github": GITHUB.get(), "import": import_view(), "checkin": checkin, "scripts": scripts_view()}
+
+
+def scripts_view():
+    """Who allows scripts outside the sandbox where a factory sign-in has a say in it: {"owner_only": a factory sign-in is possible or kept, so each is
+    the owner's; "models": they chose that models allow them}. None where the power level alone decides."""
+    m = shoplock()
+    if not m: return None
+    v = {"owner_only": bool(m.owner_only()), "models": m.models_allow()}
+    return v if v["owner_only"] or v["models"] else None
 
 
 
 LOGIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;max-width:30rem;margin:4rem auto;padding:0 1rem;color-scheme:light dark}input{width:100%;font:inherit;padding:.4rem;box-sizing:border-box}button{font:inherit;margin-top:.6rem;padding:.3rem 1rem}code{font-size:.95em}#e{color:#c33}label{display:block;font-weight:600;margin-bottom:.2rem}</style></head>
-<body><h1 style="font-size:1.3rem">This Hive needs its secret</h1><p>Run <code>hive web</code> on this machine, as the Hive's user, and open the address it prints.</p>
+<style>body{font:15px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:26rem;margin:16vh auto 2rem;padding:0 1.25rem;color-scheme:light dark;background:light-dark(#fafafc,#0d0e10);color:light-dark(#17181c,#eeeff2)}h1{font-size:1.4rem;line-height:1.3;font-weight:600;margin:0 0 .5rem}p{margin:0 0 1.4rem;color:light-dark(#4b4d55,#c3c5cb)}input{width:100%;font:inherit;font-size:16px;padding:.7rem .85rem;box-sizing:border-box;border:1px solid light-dark(#8b8d96,#767983);border-radius:12px;background:light-dark(#fff,#17181b);color:inherit}input:focus-visible,button:focus-visible{outline:2px solid light-dark(#17181c,#eeeff2);outline-offset:2px}button{font:inherit;font-weight:500;margin-top:.8rem;padding:.6rem 1.2rem;border:0;border-radius:999px;background:light-dark(#17181c,#eeeff2);color:light-dark(#fff,#17181c)}code{font-size:.95em}#e{color:light-dark(#b3261e,#ff8a80);margin-top:1rem}label{display:block;font-weight:500;margin-bottom:.35rem}</style></head>
+<body><h1>This Hive needs its secret</h1><p>Run <code>hive web</code> on this machine, as the Hive's user, and open the address it prints.</p>
 <form id="f"><label for="s">Secret</label><input name="username" autocomplete="username" value="hive" hidden>
 <input id="s" name="password" type="password" placeholder="or paste the secret here" autocomplete="current-password" spellcheck="false" required><button id="b" type="submit">Open</button></form><p id="e" role="alert"></p>
 <script>"use strict";
@@ -10243,7 +10667,7 @@ def serve(port):
                     for k, get in (("approvals", approvals_list), ("fdrafts", feedback_drafts_list), ("delivered", deliv_c.get), ("shown", shown_now)):
                         v = get(); sig = json.dumps(v, default=str, sort_keys=True)
                         if sig != sent.get(k): out[k], sent[k] = v, sig
-                    u = usage_c.get(); sig = json.dumps([u.get("ver"), u.get("epoch"), u.get("logins"), u.get("scanning"), u.get("stop_pct"), u.get("providers")], default=str, sort_keys=True)
+                    u = usage_c.get(); sig = json.dumps([u.get("ver"), u.get("epoch"), u.get("logins"), u.get("scanning"), u.get("stop_pct"), u.get("providers"), u.get("login_order")], default=str, sort_keys=True)
                     if sig != sent.get("usage"):   # only the session files that changed since the version this page holds (?usage=&uepoch=, then what this stream sent)
                         out["usage"], sent["usage"], uver = usage_since(u, {"since": [str(uver)], "epoch": [uep]} if uver is not None else {}), sig, u.get("ver"); uep = u.get("epoch")
                     at["slow"] = t
@@ -10263,11 +10687,11 @@ def serve(port):
                 time.sleep(0.1)
             yield b"event: bye\ndata: {}\n\n"
 
-        def send_pdf_part(self, f, which):
+        def send_pdf_part(self, f, which, src=None):
             """?pdf=info or ?pdf=N for a PDF the caller already found and may show."""
             try:
-                if which == "info": return self.send(json.dumps(pdf_info(f)).encode(), "application/json")
-                return self.send(pdf_page_png(f, which), "image/png", cache="private, max-age=600")
+                if which == "info": return self.send(json.dumps(pdf_info(f, src)).encode(), "application/json")
+                return self.send(pdf_page_png(f, which, src), "image/png", cache="private, max-age=600")
             except (ValueError, subprocess.SubprocessError, OSError) as e: return self.deny(404, "that page couldn't be drawn: " + str(e)[:200])
 
         def send_file(self, path, view=False, pdfp=None):
@@ -10328,7 +10752,9 @@ def serve(port):
         def send_kb_page(self, f):
             """A project's html page, for the preview to frame (?view=1), or its .svg for an <img>: redacted like any text, then served under the same sandbox as one from a post (R111)."""
             if f.stat().st_size > KB_TEXT_MAX: return self.send_error(404)
-            body = redact(f.read_text(errors="replace")).encode(); svg = f.suffix.lower() == ".svg"
+            try: body = redact(kb_bytes(f, KB_TEXT_MAX).decode(errors="replace")).encode()
+            except OSError: return self.send_error(404)
+            svg = f.suffix.lower() == ".svg"
             self.send_response(200)
             self.send_header("Content-Type", "image/svg+xml; charset=utf-8" if svg else "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -10340,23 +10766,41 @@ def serve(port):
             self.end_headers()
             self.wfile.write(body)
 
-        def send_kb_raw(self, rel, view=False, pdfp=None):
-            """An image or PDF for the Knowledge page. Text never comes this way, so it can't skip the redaction; nothing here runs in the page's origin."""
-            f = kb_path(rel); ct = KB_IMAGE.get(f.suffix.lower()) if f else None
+        def send_drawing(self, body, ct, cache="private, max-age=604800, immutable"):
+            """A design's drawing or picture. An SVG can hold a script, so it is sandboxed: opened by itself it runs nothing."""
+            gz = not ct.startswith(("image/png", "image/jpeg", "image/webp")) and "gzip" in self.headers.get("Accept-Encoding", "")
+            if gz: body = gzip.compress(body, 5)
+            self.send_response(200)
+            self.send_header("Content-Type", ct)
+            self.send_header("Content-Length", str(len(body)))
+            if gz: self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", cache)
+            self.end_headers(); self.wfile.write(body)
+
+        def send_kb_raw(self, rel, view=False, pdfp=None, f=None, root=None):
+            """An image or PDF for the Knowledge page. Text never comes this way, so it can't skip the redaction; nothing here runs in the page's origin.
+            f: a file already checked, a design's picture or drawing as designlist.serve() found it; root: the folder it has to be in, when that is the drawings' cache."""
+            f = f or kb_path(rel); ct = KB_IMAGE.get(f.suffix.lower()) if f else None
             if view and f and f.is_file() and f.suffix.lower() in (".html", ".htm", ".svg"): return self.send_kb_page(f)
             if not f or not f.is_file() or not (ct or f.suffix.lower() == ".pdf") or f.stat().st_size > KB_RAW_MAX: return self.send_error(404)
-            if pdfp and not ct: return self.send_pdf_part(f, pdfp)
+            try: src = kb_src(f, root)
+            except OSError: return self.send_error(404)
+            if pdfp and not ct:
+                with src: return self.send_pdf_part(f, pdfp, src)
+            size = os.fstat(src.fileno()).st_size
             name = re.sub(r"[^A-Za-z0-9_.-]", "_", f.name)
             self.send_response(200)
             pdf_view = view and not ct   # a PDF shown in the preview panel (?view=1): inline, frameable by this site only
             self.send_header("Content-Type", "application/pdf" if pdf_view else ct or "application/octet-stream")
-            self.send_header("Content-Length", str(f.stat().st_size))
+            self.send_header("Content-Length", str(size))
             self.send_header("Content-Disposition", ("inline" if ct or pdf_view else "attachment") + f'; filename="{name}"')
             self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'" if pdf_view else "sandbox; default-src 'none'")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            with f.open("rb") as src: shutil.copyfileobj(src, self.wfile)
+            with src: shutil.copyfileobj(_Limit(src, size), self.wfile)
 
         route, can, signed, signer, mode, full_left, secrets_on, simple = "open", OPEN_CAN, False, None, None, 0, False, False
         email = ""   # the signed claim's email on the outside route: a door's people file is checked against it
@@ -10760,14 +11204,16 @@ def serve(port):
                 self.send(json.dumps(self.app_info(), default=str).encode(), J)
             elif u.path == "/api/brand/logo":
                 self.send_logo()
-            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/download", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/pcb", "/api/cad/state", "/api/cad/history", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks", "/api/cad/glb", "/api/cad/model3d") and self.route == "open":
+            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/download", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/projects", "/api/cad/designs", "/api/cad/file", "/api/cad/thumb", "/api/cad/pcb", "/api/cad/state", "/api/cad/history", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks", "/api/cad/glb", "/api/cad/model3d", "/api/cad/bin", "/api/cad/layout", "/api/cad/series", "/api/cad/diff") and self.route == "open":
                 self.send_error(404)
             elif u.path == "/api/kb/home":
                 self.send(json.dumps(kb_home()).encode(), J)
             elif u.path == "/api/kb/map":
                 self.send(json.dumps(kb_map()).encode(), J)
             elif u.path == "/api/kb/history":
-                self.send(json.dumps(kb_history()).encode(), J)
+                try: v = kb_history()
+                except OSError: return self.send_error(503)   # the page says it couldn't read the history and keeps trying
+                self.send(json.dumps(v).encode(), J)
             elif u.path == "/api/call-chat":
                 self.send(json.dumps(call_chat()).encode(), J)
             elif u.path == "/api/away":
@@ -10854,42 +11300,23 @@ def serve(port):
                 if self.route == "open": return self.send_error(404)
                 arg = lambda k: q.get(k, [""])[0]
                 try:
-                    if u.path == "/api/cad/model3d":   # a 3D file as one cached GLB (cad.model3d / pcb_glb): ?path= a project file, or ?file=<post id>/<name>
-                        if arg("file"):
-                            m = re.fullmatch(r"([0-9a-f]{12}|groups/[A-Za-z0-9_][A-Za-z0-9_-]*)/([A-Za-z0-9_][A-Za-z0-9_.-]*)", arg("file"))
-                            f = HOME_FILES / m[1] / m[2] if m else None
-                            if not f or f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(HOME_FILES.resolve()): return self.deny(404, "no such file")
-                        else:
-                            f = kb_path(arg("path").strip("/"))
-                            if not f or not f.is_file(): return self.deny(404, "no such file")
-                            if arg("rev") and f.name.endswith(".kicad_pcb"): f = designs_mod().at(f, arg("rev"))
+                    if u.path == "/api/cad/model3d" and arg("file"):   # a 3D file from a post as one cached GLB: ?file=<post id>/<name>
+                        m = re.fullmatch(r"([0-9a-f]{12}|groups/[A-Za-z0-9_][A-Za-z0-9_-]*)/([A-Za-z0-9_][A-Za-z0-9_.-]*)", arg("file"))
+                        f = HOME_FILES / m[1] / m[2] if m else None
+                        if not f or f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(HOME_FILES.resolve()): return self.deny(404, "no such file")
                         r = cad_mod().pcb_glb(f) if f.name.endswith(".kicad_pcb") else cad_mod().model3d(f)
                         return self.send(json.dumps(r, separators=(",", ":")).encode(), J)
-                    if u.path in ("/api/cad/svg", "/api/cad/glb"):
+                    if u.path in ("/api/cad/svg", "/api/cad/glb", "/api/cad/bin"):
                         f = cad_mod().cache_file(arg("key"), arg("f"))
                         if not f: return self.deny(404, "that drawing is gone; open the file again")
-                        body = f.read_bytes()
-                        if "gzip" in self.headers.get("Accept-Encoding", ""): body, gz = gzip.compress(body, 5), True
-                        else: gz = False
-                        self.send_response(200)
-                        self.send_header("Content-Type", "model/gltf-binary" if f.suffix == ".glb" else "image/svg+xml")
-                        self.send_header("Content-Length", str(len(body)))
-                        if gz: self.send_header("Content-Encoding", "gzip")
-                        self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'")
-                        self.send_header("X-Content-Type-Options", "nosniff")
-                        self.send_header("Cache-Control", "private, max-age=604800, immutable")   # the key is the files' hash: a changed file gets a new one
-                        self.end_headers(); self.wfile.write(body); return
-                    rel = arg("path").strip("/"); f = kb_path(rel)
-                    want = ".kicad_pcb" if u.path == "/api/cad/pcb" else ".kicad_sch" if u.path == "/api/cad/sch" else (".kicad_pcb", ".kicad_sch")
-                    if not f or not f.is_file() or not f.name.endswith(want): return self.deny(404, "no such KiCad file")
-                    if u.path == "/api/cad/state": r = {**designs_mod().state(f), "notes": cad_mod().notes_mtime(arg("doc"))}   # what is newest (designs.py), and when its comments last changed
-                    elif u.path == "/api/cad/history": r = designs_mod().history(f)   # every revision
-                    else:
-                        now = None if arg("rev") else designs_mod().state(f)   # taken before drawing: a save in the middle leaves the viewer one behind, and it asks again
-                        g = designs_mod().at(f, arg("rev")) if arg("rev") else f
-                        if u.path == "/api/cad/checks": r = cad_mod().pcb_drc(g) if g.name.endswith(".kicad_pcb") else cad_mod().sch_erc(g)
-                        else: r = cad_mod().pcb(g, rel) if u.path == "/api/cad/pcb" else cad_mod().sch(g, rel)
-                        r = {**r, "design": now, "rev": arg("rev") or None}
+                        return self.send_drawing(kb_bytes(f, root=cad_mod().CACHE), {".glb": "model/gltf-binary", ".bin": "application/octet-stream", ".webp": "image/webp"}.get(f.suffix, "image/svg+xml"))   # the key is the files' hash: a changed file gets a new one
+                    r = designlist_mod().serve(u.path[9:], arg, kb_parts_ok, kb_path, cad_mod())   # a project's designs, or one design at any version
+                    if r is None: return self.send(b"{}", J, 202)   # a small picture still being drawn: the page asks again
+                    if isinstance(r, Path) and r.suffix.lower() == ".svg":
+                        c = cad_mod().CACHE; b = kb_bytes(r, CAD_SVG_MAX + 1, c if r.is_relative_to(c) else None)
+                        if len(b) > CAD_SVG_MAX: raise ValueError("this drawing is over 8 MB, more than the page shows")
+                        return self.send_drawing(redact(b.decode(errors="replace")).encode(), "image/svg+xml", "no-store")
+                    if isinstance(r, Path): c = cad_mod().CACHE; return self.send_kb_raw("", view=True, f=r, root=c if r.is_relative_to(c) else None)   # an older version and a small picture are made there
                     self.send(redact(json.dumps(r, separators=(",", ":"))).encode(), J)
                 except KeyError as e: return self.deny(404, str(e.args[0]) if e.args else "no such revision")   # designs.Gone
                 except FileNotFoundError as e: return self.deny(503, str(e))
@@ -11186,7 +11613,7 @@ def serve(port):
                 if not 0 < n <= LOGO_MAX: return self.deny(413, "a logo can be up to 2 MB")
                 try: return self.send(json.dumps(set_logo(self.rfile.read(n))).encode(), "application/json")
                 except (ValueError, OSError) as e: return self.deny(400, str(e))
-            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**14, "/api/share-link": 2**21, "/api/share-update": 2**21, "/api/share-page-build": 2**21}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
+            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/write": 2**21, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**14, "/api/share-link": 2**21, "/api/share-update": 2**21, "/api/share-page-build": 2**21}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
             try: d = json.loads(self.rfile.read(n))
             except ValueError: return self.send_error(400)
             if not isinstance(d, dict): return self.send_error(400)
@@ -11235,10 +11662,12 @@ def serve(port):
                 try: return self.send(redact(json.dumps(cad_notes(d))).encode(), J)
                 except KeyError as e: return self.deny(404, str(e))
                 except (ValueError, TypeError) as e: return self.deny(400, str(e))
+                except OSError as e: return self.deny(502, str(e))
             if u.path == "/api/docs/notes":
                 try: return self.send(json.dumps(docs_mod().notes_do(d)).encode(), J)
                 except KeyError as e: return self.deny(404, str(e))
                 except (ValueError, TypeError) as e: return self.deny(400, str(e))
+                except OSError as e: return self.deny(502, str(e))
             if u.path == "/api/work-tiers":
                 try: return self.send(json.dumps(work_tier_change(d)).encode(), J)
                 except ValueError as e: return self.deny(400, str(e))
@@ -11306,7 +11735,7 @@ def serve(port):
                         if d.get("do") != "retry": raise ValueError("do: retry")
                         res = voice_retry()
                     elif u.path == "/api/slack-door": res = slack_door_disconnect(self.signer) if d.get("do") == "disconnect" else slack_door_connect(d, self.signer)
-                    elif u.path == "/api/signin": res = SIGNIN.start(d.get("name"), bool(d.get("console")))
+                    elif u.path == "/api/signin": res = SIGNIN.start(d.get("name"), bool(d.get("console")), d.get("year") is True)
                     elif u.path == "/api/signin/code": SIGNIN.code(d.get("code")); res = {"ok": True}
                     elif u.path == "/api/signin/cancel": SIGNIN.cancel(); res = {"ok": True}
                     elif u.path == "/api/settings": res = set_settings(d)
@@ -11354,6 +11783,10 @@ def serve(port):
             if u.path == "/api/login-pause":
                 if not isinstance(d.get("paused"), bool): return self.send_error(400)
                 if not set_paused(d.get("name"), d["paused"]): return self.send_error(404)
+            elif u.path == "/api/login-order":   # {"mode": "even" | "order", "order": [login names, first used first]}
+                o = d.get("order")
+                if d.get("mode") not in ("even", "order") or not isinstance(o, list) or not o or not all(isinstance(n, str) for n in o) or len(set(o)) < len(o): return self.send_error(400)
+                if not set_login_order(d["mode"], o): return self.send_error(404)
             elif u.path == "/api/provider-limit":
                 if not set_provider_line(d.get("name"), d.get("key"), d.get("value")): return self.send_error(400)
             elif u.path == "/api/login-limit":

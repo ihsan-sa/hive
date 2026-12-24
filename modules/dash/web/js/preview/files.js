@@ -3,13 +3,15 @@
 // folder you were in. Folders come from the Knowledge API (/api/kb/open, under the "files" right), so a project file is read
 // the way Knowledge reads it: redacted text, images as images, nothing run.
 import { h } from "../core/dom.js";
-import { can, said, jget } from "../core/store.js";
+import { can, said, jget, subscribe } from "../core/store.js";
 import { button, icon } from "../ui/kit.js";
-import { threadShelf, shelfOpens, shelfThread, kindOf, badgeOf, filesClosedByHand, openFiles, headEnd, panelLink } from "../ui/preview.js";
+import { threadShelf, shelfOpens, shelfThread, kindOf, badgeOf, keyOf, isDesign, filesClosedByHand, openFiles, headEnd, panelLink } from "../ui/preview.js";
+import { designMeta } from "../ui/designmeta.js";
 import { fix } from "../core/format.js";
 import { agentLabel, inConversation } from "../core/model.js";
 import { sideOn } from "../ui/chatlook.js";
 import { chatSide, drawSide } from "./chatside.js";
+import { chatSection, openProject } from "./project.js";
 
 const KEY = "pv.dir", ROOT = "projects";
 let dir = null;   // the folder shown, kept between openings
@@ -29,11 +31,26 @@ function row(name, sub, badge, kind, onclick, cls) {
     h("span", { class: "pf-n" }, h("span", { class: "pf-fn" }, ...nameParts(name)), sub ? h("span", { class: "meta" }, sub) : null));
 }
 
-// Which few the card shows before the rest folds: what a person opens. Pages and documents first, then pictures and the rest, and last the
+// A board, a 3D part, a chip or a trace among an agent's files has a small picture of it and says which revision it is, as its card in the
+// chat does (ui/designmeta.js). Both arrive after the row is drawn, and it is dressed where it stands: the list keeps its place.
+const DRESS = new WeakMap(); let dressing = false;
+function dress(r) {
+  const d = DRESS.get(r), m = d && designMeta(d.key, d.th); if (!m) return;
+  const b = r.firstElementChild, s = r.querySelector(".pf-n>.meta"), line = [m.line || d.size, d.by].filter(Boolean).join(" · ");
+  if (s && s.textContent !== line) s.textContent = line;
+  if (m.pic && !b.querySelector("img")) { b.replaceChildren(h("img", { src: m.pic, alt: "", draggable: "false" })); b.dataset.pic = ""; }
+}
+function designRow(r, f, size, by) {
+  DRESS.set(r, { key: keyOf(f), th: shelfThread() || "", size, by }); r.dataset.dsg = ""; r.dataset.pvKey = keyOf(f); dress(r);
+  if (!dressing) { dressing = true; subscribe(() => { for (const x of document.querySelectorAll(".pf-row[data-dsg]")) dress(x); }); }
+  return r;
+}
+
+// Which few the card shows before the rest folds: what a person opens. Pages, documents, boards and parts first, then pictures and the rest, and last the
 // working files of a job (patches, code and its tests, logs, "before" pictures). The list itself stays newest first.
 const PAGE = /\.(html?|pdf|md|docx?|xlsx?|pptx?|csv)$/i, WORK = /\.(diff|patch|py|m?js|ts|sh|css|c|h|rs|go|v|sv|log|jsonl?|ya?ml|toml|ini|lock)$|(^|[_. -])before([_. -]|$)/i;
 const rank = x => { const n = String(x.name || "").split("/").pop(), path = String(x.url || x.kb || x.name || "").split(/[?#]/)[0];
-  return x.doc ? 0 : x.url ? (WORK.test(path) ? 2 : 0) : WORK.test(n) ? 2 : PAGE.test(n) ? 0 : 1; };
+  return x.doc || !x.url && isDesign(x) ? 0 : x.url ? (WORK.test(path) ? 2 : 0) : WORK.test(n) ? 2 : PAGE.test(n) ? 0 : 1; };
 export const few = (items, n) => new Set(items.map((x, i) => ({ r: rank(x), i })).sort((a, b) => a.r - b.r || a.i - b.i).slice(0, n).map(o => o.i));
 // Like ChatGPT's Outputs and Sources: what agents made, then what you sent; then what the posts link to. Newest first.
 // The card that opens by itself shows a few of each, so it never scrolls; the rest are a click away in the side panel (components.css).
@@ -43,7 +60,10 @@ function conversation(open) {
   const shelf = threadShelf(), walk = shelfOpens(shelf), th = shelfThread();
   const by = w => (w ? "from " + w : "");
   const show = x => () => open(walk, walk.indexOf(x));
-  const one = f => row(f.name, [fsize(f.size), by(who(f))].filter(Boolean).join(" · "), f.doc ? "DOC" : badgeOf(f.name), f.doc ? "pdf" : kindOf(f.name), show(f));
+  const one = f => {
+    const size = fsize(f.size), from = by(who(f)), r = row(f.name, [size, from].filter(Boolean).join(" · "), f.doc ? "DOC" : badgeOf(f.name), f.doc ? "pdf" : kindOf(f.name), show(f));
+    return !f.doc && isDesign(f) ? designRow(r, f, size, from) : r;
+  };
   const link = l => {
     const sub = who({ from: l.by });
     if (l.url) return h("a", { class: "pf-row pf-web", href: l.url, target: "_blank", rel: "noopener noreferrer", title: l.url },
@@ -87,13 +107,16 @@ export function drawFiles(head, body, { open, close, side }) {
     h("div", { class: "pv-n" }, h("span", { class: "pv-fn" }, own ? "This chat" : "Files"), own ? h("span", { class: "cs-st" }) : null),
     headEnd({ link: panelLink("files"), esc: !own, close: () => { filesClosedByHand(); close(); } })));   // the head every panel has (re-check 12-10, 1)
   const here = conversation(open);
+  // The newest designs of the projects this chat works on, or whose files its posts link to; it keeps up by itself (project.js).
+  const dsg = can("files") && shelfThread() ? h("section", { class: "dgn-chat", "aria-label": "Designs", hidden: true }) : null;
   // Beside a chat the panel is that chat's: the project folders and the library are behind its "All files" (abad5, 12-21).
-  const proj = !own && can("files") ? h("section", { class: "pf-sec", "aria-label": "Project files" }, h("h3", { class: "pf-h", "aria-level": "2" }, "Project files"), h("div", { class: "pf-dir" })) : null;
+  const proj = !own && can("files") ? h("section", { class: "pf-sec", "aria-label": "Project files" }, h("h3", { class: "pf-h", "aria-level": "2" }, "Project files"), row("All designs", "Boards, models, chips and simulations", icon("cube"), "cad", () => openProject("")), h("div", { class: "pf-dir" })) : null;
   // The library's documents, newest first: one opens beside this chat to mark up, its notes coming here (ui/docviewer.js sideViewer).
   const docs = !own && can("files") && thread() ? h("section", { class: "pf-sec", "aria-label": "Documents", hidden: true }) : null;
-  body.replaceChildren(h("div", { class: "pf" }, own, here, own ? h("div", { class: "cs cs-end" }) : null, docs, proj));
+  body.replaceChildren(h("div", { class: "pf" }, own, dsg, here, own ? h("div", { class: "cs cs-end" }) : null, docs, proj));
   if (own) drawSide(own, own.dataset.th);   // in place now: its messages under the files, its state by the panel's name
   body.scrollTop = 0;
+  if (dsg) chatSection(dsg, shelfThread(), () => threadShelf(false).links.filter(l => /^projects\//.test(l.kb || "")).map(l => l.kb).reverse());
   if (docs) library(docs, open);
   if (proj) browse(proj.lastChild, dir, open);
 }

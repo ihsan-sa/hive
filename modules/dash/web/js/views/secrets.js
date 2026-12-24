@@ -2,7 +2,7 @@
 import { h } from "../core/dom.js";
 import { S, can, jget, post, fullEnded, kept, keep, KEPT_NOTE } from "../core/store.js";
 import { ago } from "../core/format.js";
-import { button, empty, field, fieldErr, input, invalid, list, pageHeader, section } from "../ui/kit.js";
+import { backIn, button, empty, field, fieldErr, input, invalid, list, needFull, pageHeader, section } from "../ui/kit.js";
 import { secretsReach } from "../ui/setup.js";
 import { confirm } from "../ui/dialog.js";
 
@@ -54,7 +54,8 @@ export function secretParts(ctx, level) {
           h("div", { class: "field-w" }, field("Name", input({ value: F.name, autocomplete: "off", placeholder: "github-token", ...invalid("err-sname", F.bad.name), oninput: (e, n) => { F.name = n.value; } })), fieldErr("err-sname", F.bad.name)),
           h("div", { class: "field-w" }, field("Value", input({ type: "password", value: F.value, autocomplete: "new-password", ...invalid("err-sval", F.bad.value), oninput: (e, n) => { F.value = n.value; } })), fieldErr("err-sval", F.bad.value))),
         h("div", { class: "frow" }, button("Save", save, { kind: "primary" }),
-          F.say ? h("p", { class: "fmsg", "data-tone": F.tone, role: "status" }, F.say) : null)),
+          F.say ? h("p", { class: "fmsg", "data-tone": F.tone, role: "status" }, F.say) : null,
+          F.lost && F.tone === "bad" ? backIn({ size: "s" }) : null)),
       section({ title: "Stored", note: "names only; values are never shown", level }, list(F.items.map(r => ({
         key: r.name, title: r.name, meta: "set " + ago(r.at * 1000),
         text: h("span", { class: "frow" }, button("Replace", () => replace(r.name), { size: "s", kind: "quiet", title: `Type a new value for ${r.name}` }), button("Remove", () => remove(r.name), { size: "s", kind: "quiet" })),
@@ -69,7 +70,8 @@ export default {
   enter() { location.hash = "#settings/secrets"; },
   leave: forgetSecrets,
   render(ctx) {
-    if (!S.app.app || (!can("secrets") && !F.lost)) return h("div", { class: "page", "data-width": "narrow" }, empty(S.app.secrets_on === false ? "Secrets are off on this Hive. Whoever runs it can turn them on with secrets_on in web.json, on the machine." : "Secrets need full mode. Sign in again if your hour is up.", { kind: "page", title: "Secrets" }));
+    if (!S.app.app || (!can("secrets") && !F.lost)) return S.app.secrets_on === false
+      ? h("div", { class: "page", "data-width": "narrow" }, empty("Secrets are off on this Hive. Whoever runs it can turn them on with secrets_on in web.json, on the machine.", { kind: "page", title: "Secrets" })) : needFull("Secrets");
     return h("div", { class: "page", "data-width": "narrow", "data-key": "secrets" },
       pageHeader({ title: "Secrets", lead: "For giving the hive a token without putting it in chat. Nothing here shows a value again, and it never goes on the board." }),
       h("div", { class: "stack secrets" }, secretParts(ctx, 1)));

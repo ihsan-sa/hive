@@ -7,7 +7,7 @@ nothing starts: there is no quiet fallback.
 Inside, ~ is its own folder (.sandbox/home), so whatever an agent writes to a dotfile is never read by anything outside.
 Only what's listed below is mounted. There's no network but a proxy socket to broker.py, which also takes posts and steps.
 """
-import contextlib, errno, fcntl, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+import contextlib, errno, fcntl, json, os, re, shlex, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -34,7 +34,7 @@ LOGIN_PRIVATE = ("shell-snapshots", "session-env", "rm-guard", "jobs", "daemon")
 SLUG = re.sub(r"[^A-Za-z0-9]", "-", str(HOME))   # Claude Code's own name for the folder it keeps this home's sessions and memory in
 JUDGE = re.compile(r"reviewer|warden|w[0-9a-f]{4}")   # the starter's names for the run that judges a step (broker.py WARDEN_NAME)
 ENV_KEEP = {"PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "USER", "LOGNAME", "COLORTERM", "HIVE_NAME", "HIVE_DOOR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "KIMI_CODE_HOME",
-            "ENABLE_CLAUDEAI_MCP_SERVERS", "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_EFFORT", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"}
+            "ENABLE_CLAUDEAI_MCP_SERVERS", "OPENBLAS_NUM_THREADS", "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_EFFORT", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"}
 # The hardware modules' tool paths (a Hive's environment.d file: HIVE_TOOLS, HWDE_TOOLS_DIR, HWDE_KICAD_CLI, EDA_TOOLCHAIN, ...).
 # Without them a boxed pcb-flow fell back to /usr/bin's KiCad 9 and /hive/tools (2026-12-03, kiln, 120315338f5d). Paths only:
 # a name that reads like a key (HWDE_JLCPCB_SECRET, HWDE_MOUSER_API_KEY, ...) stays out.
@@ -369,6 +369,39 @@ def ready(name, wait=3.0):
         except OSError: time.sleep(0.05)
     return False
 
+SIGNIN_URL = "https://platform.claude.com/"   # where Claude Code renews a sign-in. This only asks for the front page, and sends nothing of the login's
+NET_HOLD_S, NET_STEADY_S, NET_EVERY_S, NET_FRESH_S = 90, 5, 1, 5   # the starter's rule (net_waits there)
+
+def net_try():
+    """Does the sign-in server answer? Any answer counts, an error page too, and so does a certificate this Python doesn't know (a company's proxy)."""
+    import ssl, urllib.error, urllib.request
+    try: urllib.request.urlopen(urllib.request.Request(SIGNIN_URL, method="HEAD"), timeout=3).close()
+    except urllib.error.HTTPError: return True
+    except Exception as e: return isinstance(getattr(e, "reason", e), ssl.SSLCertVerificationError)
+    return True
+
+def net_steady(login):
+    """Before a renewal: wait until the sign-in server has answered for NET_STEADY_S on end, NET_HOLD_S at most. A renewal whose answer is lost signs the
+    login out. Over at once when the login no longer needs one: an agent's own Claude may have renewed it."""
+    from sandbox_inner import due
+    now, good, stop = time.monotonic, [0.0, 0.0], threading.Event()   # good: the first and last answer in a row
+    def slept(): m = now(); return time.clock_gettime(time.CLOCK_BOOTTIME) - m, time.time() - m   # two signs of a machine's sleep, as in the starter's note_sleep
+    def tries():   # beside the wait: looking up a name can hang for longer than the limit
+        while not stop.is_set():
+            ok, t = net_try(), now()
+            good[:] = [0.0, 0.0] if not ok else [good[0] if good[0] and t - good[1] <= NET_FRESH_S else t, t]
+            stop.wait(NET_EVERY_S)
+    threading.Thread(target=tries, daemon=True).start()
+    start, was = now(), slept()
+    try:
+        while due(login):
+            t, s = now(), slept()
+            if s[0] - was[0] > 5 or s[1] - was[1] > 5: start, good[:] = t, [0.0, 0.0]   # it slept: the network has to show itself again
+            was, (first, last) = s, tuple(good)
+            if first and last - first >= NET_STEADY_S and t - last < NET_FRESH_S or t - start >= NET_HOLD_S: return
+            time.sleep(0.2)
+    finally: stop.set()
+
 _RENEW, _RENEW_LOCK = {}, threading.Lock()
 RENEWAL = ("claude", "-p", "/cost", "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence")
 
@@ -380,6 +413,8 @@ def renew(login, wait=45):
     with _RENEW_LOCK: lock, last = _RENEW.setdefault(login, (threading.Lock(), [0.0]))
     with lock:   # a second caller waits, then finds it done
         if not due(login) or time.time() - last[0] < 60: return
+        net_steady(login)
+        if not due(login): return
         last[0] = time.time()
         prepare("renewal"); ensure_broker(); ready("renewal")
         a, e = wrap(list(RENEWAL), {"PATH": f"{os.environ.get('PATH', '/usr/bin:/bin')}:{HOME}/.local/bin", "CLAUDE_CONFIG_DIR": login}, "renewal")
@@ -402,9 +437,10 @@ def _folder(kind):
     finally: shutil.rmtree(d, ignore_errors=True)
 
 @contextlib.contextmanager
-def outside(login):
+def outside(login, renew_first=True):
     """`with outside(login) as d:` the CLAUDE_CONFIG_DIR for a Claude the Hive runs outside the sandbox. An agent can write in the login folder, and Claude
-    Code runs what some files there name, so this is a new one with the sign-in alone. With the sandbox off it's the login: agents aren't kept from anything then."""
+    Code runs what some files there name, so this is a new one with the sign-in alone. renew_first=False for a short call somebody waits on: a renewal can
+    take over two minutes on a bad network, and the next run does it. With the sandbox off it's the login: agents aren't kept from anything then."""
     if not on(): yield str(Path(login).expanduser()); return
     import sandbox_inner as si
     login, stop = str(Path(login).expanduser()), threading.Event()
@@ -412,7 +448,7 @@ def outside(login):
         def ask():
             try: renew(login)
             except Exception as x: print(f"hive: the sign-in in {login} couldn't be renewed: {x}", file=sys.stderr)   # what's there may still do
-        if si.due(login): ask()
+        if renew_first and si.due(login): ask()
         who = pin(login); was, _ = si.clean_login(login, str(d), who)
         t = threading.Thread(target=si.keep_login, args=(login, str(d), who, was, ask, stop), daemon=True); t.start()
         try: yield str(d)
@@ -497,10 +533,11 @@ def wrap(argv, env, name, box_home=None, sockets=None):
 
 _CHECK_LOCK = threading.Lock()
 
-def check_argv(cmd):
+def check_argv(cmd, read=(), write=()):
     """(argv, env) for a check an agent wrote (a `when:` gate) that something outside the sandbox has to run. An agent can write any goals.md, so run
     plainly the check would be a way out of the box: it could read every key in the account. Here it sees what an agent sees, all of it read-only, with no
-    network, no login and no broker. Raises when there's no bwrap, and the caller counts that as a check that didn't pass."""
+    network, no login and no broker. Raises when there's no bwrap, and the caller counts that as a check that didn't pass.
+    READ and WRITE are full paths of folders to show it besides, for a program that draws an agent's file: WRITE is where its result goes."""
     bw = bwrap()
     if not bw: raise OSError("no bwrap")
     with _CHECK_LOCK:   # gates run side by side: one look at bwrap and one filter file for all of them
@@ -512,10 +549,44 @@ def check_argv(cmd):
         elif os.path.isdir(d): a += ["--ro-bind", d, d]
     size = ["--size", str(64 << 20)] if FLAGS["size"] else []   # these live in memory: a check can't fill it
     a += ["--dev", "/dev", *size, "--tmpfs", "/dev/shm", "--remount-ro", "/dev", "--proc", "/proc", *size, "--tmpfs", "/tmp", *size, "--tmpfs", "/var", "--dir", "/var/tmp", "--tmpfs", str(HOME)]
-    for r in READ_ONLY + WRITABLE: a += ["--ro-bind-try", str(HOME / r), str(HOME / r)]
-    a += ["--remount-ro", str(HOME), "--remount-ro", "/", "--chdir", str(HOME), "--", "bash", "-c", cmd]
+    for r in READ_ONLY + WRITABLE:
+        p, real = str(HOME / r), os.path.realpath(HOME / r)
+        a += ["--ro-bind-try", p, p, *(["--ro-bind-try", real, real] if real != p else [])]   # ~/projects on another disk: git and realpath give that path
+    for how, ps in (("--ro-bind", read), ("--bind", write)):   # by their real names, so a link in place of one shows nothing else than was asked
+        for p in ps: a += [how, os.path.realpath(p), str(p)]
+    a += ["--dir", f"{INSIDE}/check", "--remount-ro", str(HOME), "--remount-ro", "/", "--chdir", str(HOME), "--", "bash", "-c", cmd]
     if bpf: a = ["/bin/sh", "-c", 'exec "$@" 9<"$0"', str(bpf), *a]
     return a, {"HOME": str(HOME), "PATH": f"{HOME}/.local/bin:{CORE}:/usr/local/bin:/usr/bin:/bin", "LANG": os.environ.get("LANG", "C.UTF-8"), "TMPDIR": "/tmp", "HIVE_BROKER": f"{INSIDE}/ctl.sock"}
+
+GIT_MAX = 64 << 20   # bytes of one git answer, and of its error text: a command the repo names could print without end
+
+def git(where, *args, env=None, scratch=False, timeout=None, errors=None):
+    """`git WHERE ARGS` on a repo agents can write, for a tool that isn't in a box itself: a CompletedProcess with stdout and stderr as text (ERRORS as
+    in open()). WHERE is ["-C", dir] or ["--git-dir=..."], a full path. git obeys the repo's own .git/config and attributes: a command named there
+    (core.fsmonitor, a filter, a diff or merge driver, a partial clone's uploadpack) runs with whatever rights git has. Switching those off one by one
+    misses some, so with the sandbox on git runs in check_argv's box: no network, nothing writable, no logins. There a fetch, a checkout or a commit fails,
+    a repo outside the folders agents see can't be read, and the owner's own ~/.gitconfig and global ignore file don't count. SCRATCH: for a command
+    that writes objects only it needs (merge-tree --write-tree); they go to the box's /tmp, and git runs there, since a merge driver's temporary files
+    land in the current folder. With no bwrap it raises OSError. With the sandbox off, or already in a box, it is plain git. ENV: variables to add
+    (goal-to-board G10g)."""
+    where, args, extra = [str(x) for x in where], [str(x) for x in args], {k: str(v) for k, v in (env or {}).items()}
+    if not on() or boxed_here(): return subprocess.run(["git", *where, *args], env={**os.environ, **extra}, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors=errors, timeout=timeout)
+    cmd = 'exec git "$@"'   # the words come after it, so no path or branch name is ever read as shell
+    if scratch:
+        cmd = (f'o=$(git "${{@:1:{len(where)}}}" rev-parse --path-format=absolute --git-path objects) && mkdir -p /tmp/objects/info && '
+               f'printf "%s\\n" "$o" >/tmp/objects/info/alternates && cd /tmp && GIT_OBJECT_DIRECTORY=/tmp/objects {cmd}')
+    box, benv = check_argv(cmd)
+    # Files with a size limit set outside the box, not pipes: nothing in there can fill this process's memory, or hold it up by keeping a pipe open.
+    limit = ["/bin/sh", "-c", f'ulimit -f {GIT_MAX // 512}; ulimit -c 0; exec "$@"', "sh"]   # sh counts in blocks of 512 bytes; prlimit isn't on every machine
+    with tempfile.TemporaryFile("w+", errors=errors) as out, tempfile.TemporaryFile("w+", errors="replace") as err:
+        r = subprocess.run([*limit, *box, "git", *where, *args], env={**benv, **extra}, stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=timeout)
+        full = os.fstat(out.fileno()).st_size >= GIT_MAX
+        out.seek(0); err.seek(0)
+        return subprocess.CompletedProcess(["git", *where, *args], r.returncode or int(full), "" if full else out.read(), err.read(65536))
+
+def boxed_here():
+    """This process is in an agent's box or in check_argv's already. A variable alone doesn't count: each box has something in /run/sandbox, which only root could make outside."""
+    return os.path.isdir(f"{INSIDE}/check") or (os.environ.get("HIVE_BROKER") == f"{INSIDE}/ctl.sock" and os.path.exists(f"{INSIDE}/ctl.sock"))
 
 NOTE = """
 

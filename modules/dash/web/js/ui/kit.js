@@ -6,6 +6,7 @@ import { labelCodes } from "../core/model.js";
 import { icon } from "./icons.js";
 import { showTip, hideTip } from "./tip.js";
 import { forget as forgetKept } from "../core/offline.js";
+import { S } from "../core/store.js";
 export { icon };
 
 /** Page header: the answer first. {title, lead, tone, meta:[...], actions, after, state:{tone,text}, subnav}
@@ -167,13 +168,26 @@ export function markBad(control, text) {
   control.setAttribute("aria-invalid", "true"); control.setAttribute("aria-describedby", id);
 }
 
-/** Empty, loading and error states. kind: empty | loading | error | page */
-/** A page that needs the files right: one wording, one way back. */
-export function needFull(what, title) {
-  return h("div", { class: "page" }, h("div", { class: "empty", "data-kind": "page" }, title ? h("div", { class: "empty-t" }, title) : null, `${what} needs a full sign-in here.`,
-    h("p", null, h("a", { class: "btn", "data-kind": "primary", href: "#settings" }, "Sign in again"))));
+/** The button beside "Full mode has ended": it ends the old sign-in and lands on the sign-in page. */
+export const backIn = ({ size, kind } = {}) => button("Sign in again", signInAgain, { size, kind, href: "/cdn-cgi/access/logout" });
+/** Full mode from outside has run out. Offline doesn't count: signing in can't work then. */
+export const fullOver = () => !S.offline && S.app.mode === "expired";
+/** That button beside a line of words, there only while full mode is over. */
+export const backBeside = () => fullOver() ? backIn({ size: "s" }) : null;
+/** A place this sign-in can't open: why, and the way back where there is one. Offline comes first, since can() says no to everything then. */
+export function cantOpen(title) {
+  const mode = S.app.mode, ended = fullOver();
+  return h("div", { class: "empty", "data-kind": "page" }, title ? h("div", { class: "empty-t" }, title) : null,
+    S.offline ? "This page needs a connection to your Hive."
+      : ended ? "Full mode has ended. Sign in again to open this page."
+      : mode === "limited" || mode === "view" ? "Your sign-in can't open this page. Ask the Hive's owner if you need it."
+      : "This page isn't open from here.",
+    ended ? h("p", null, backIn({ kind: "primary" })) : null);
 }
+/** The same as a whole page. */
+export const needFull = title => h("div", { class: "page", "data-width": "narrow" }, cantOpen(title));
 
+/** Empty, loading and error states. kind: empty | loading | error | page */
 export function empty(text, { kind = "empty", title } = {}) {
   if (kind === "loading" && text === "Reading…") return skeleton();
   return h("div", { class: "empty", "data-kind": kind, role: kind === "error" ? "alert" : kind === "loading" ? "status" : null }, title ? h("div", { class: "empty-t" }, title) : null, text);

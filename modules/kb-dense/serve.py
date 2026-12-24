@@ -10,7 +10,7 @@ Errors are {"ok": false, "err": "..."}; the caller (kb.py) then answers with the
 Vectors live in one store keyed by a hash of the exact text that was embedded, so one store serves any index
 (the live one, a snapshot). A passage whose text has no vector yet is simply not in the answer.
 CPU only. The vectors are fp16 on disk and memory-mapped; the product runs in chunks, never as one fp32 matrix."""
-import os, signal
+import array, ctypes, os, signal
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
 os.environ.setdefault("OMP_NUM_THREADS", "2"); os.environ.setdefault("MKL_NUM_THREADS", "2")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false"); os.environ.setdefault("HF_HUB_OFFLINE", "1")
@@ -32,6 +32,11 @@ RAM = os.environ.get("KB_DENSE_RAM", "1") != "0"   # hold the vectors in memory 
 PFX = "Represent this sentence for searching relevant passages: "
 
 def log(*a): print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
+
+def trim():
+    """hand freed memory back to the machine: glibc keeps it otherwise, and the rebuild of a 400k-passage map frees a lot"""
+    try: ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError): pass   # not glibc
 
 def text_of(t, h, b): return f"{t or ''} > {h or ''}\n{b or ''}"[:MAXLEN * 6]   # exactly what engines/dense/build.py embeds
 def key_of(s): return struct.unpack("<q", hashlib.sha1(s.encode("utf-8", "replace")).digest()[:8])[0]
@@ -92,7 +97,7 @@ def seed(st):
 
 class Index:
     """The row map of one index file: for every passage its place and the store row of its vector (-1: none yet)."""
-    def __init__(self, path): self.path = path; self.sig = (); self.ids = np.zeros(0, np.int64); self.vec = np.zeros(0, np.int32); self.rowsig = {}; self.missing = []; self.ready = threading.Event(); self.lock = threading.Lock(); self.paths = []
+    def __init__(self, path): self.path = path; self.sig = (); self.ids = np.zeros(0, np.int64); self.vec = np.zeros(0, np.int32); self.old = None; self.missing = []; self.ready = threading.Event(); self.lock = threading.Lock(); self.paths = []
     def stat(self):
         s = []
         for suf in ("", "-wal"):
@@ -102,29 +107,30 @@ class Index:
     def build(self, st):
         sig = self.stat(); c = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=20)
         try:
-            rows = c.execute("SELECT chunk.id, doc.path, chunk.line, chunk.end, chunk.hash, doc.mtime FROM chunk JOIN doc ON doc.id=chunk.doc ORDER BY chunk.id").fetchall()
-            old = self.rowsig; new = {}; need = []
-            for cid, p, l, e, h, m in rows:
-                s = (p, l, e, h, m); o = old.get(cid)
-                if o and o[0] == s: new[cid] = o
-                else: new[cid] = (s, None); need.append(cid)
+            # Read row by row into flat arrays. A Python tuple per passage held over 1 GB at 413k passages (abd46, 2026-12-23).
+            ids, sig_, line, end, pidx = (array.array(t) for t in "qqiii"); pathno = {}; paths = []
+            for cid, p, l, e, h, m in c.execute("SELECT chunk.id, doc.path, chunk.line, chunk.end, chunk.hash, doc.mtime FROM chunk JOIN doc ON doc.id=chunk.doc ORDER BY chunk.id"):
+                i = pathno.get(p)
+                if i is None: i = pathno[p] = len(paths); paths.append(p)
+                ids.append(cid); sig_.append(hash((p, l, e, h, m))); line.append(l); end.append(e); pidx.append(i)
+            ids, sig_, line, end, pidx = (np.array(x, dtype=d) for x, d in ((ids, np.int64), (sig_, np.int64), (line, np.int32), (end, np.int32), (pidx, np.int32)))
+            n = len(ids); key = np.zeros(n, np.int64); has = np.zeros(n, bool)
+            if self.old is not None and len(self.old[0]) and n:   # a passage that didn't change keeps the key of its text; ids are sorted
+                oid, osig, okey, ohas = self.old; at = np.minimum(np.searchsorted(oid, ids), len(oid) - 1)
+                same = (oid[at] == ids) & (osig[at] == sig_); key[same] = okey[at[same]]; has[same] = ohas[at[same]]
+            else: same = np.zeros(n, bool)
+            need = np.nonzero(~same)[0]; want = {int(ids[j]): int(j) for j in need}
             if len(need) > 5000: pull = c.execute("SELECT rowid, title, head, body FROM fts")
-            else: pull = (c.execute("SELECT rowid, title, head, body FROM fts WHERE rowid=?", (i,)).fetchone() for i in need)
-            want = set(need)
+            else: pull = (c.execute("SELECT rowid, title, head, body FROM fts WHERE rowid=?", (i,)).fetchone() for i in want)
             for r in pull:
-                if r and r[0] in want: new[r[0]] = (new[r[0]][0], key_of(text_of(*r[1:])))
+                j = want.get(r[0]) if r else None
+                if j is not None: key[j] = key_of(text_of(*r[1:])); has[j] = True
         finally: c.close()
-        n = len(rows); ids = np.empty(n, np.int64); vec = np.full(n, -1, np.int32); miss = []; pidx = np.empty(n, np.int32); line = np.empty(n, np.int32); end = np.empty(n, np.int32)
-        pathno = {}; paths = []
-        for j, (cid, p, l, e, h, m) in enumerate(rows):
-            s, k = new[cid]; ids[j] = cid; line[j] = l; end[j] = e
-            if p not in pathno: pathno[p] = len(paths); paths.append(p)
-            pidx[j] = pathno[p]
-            r = st.row.get(k) if k is not None else None
-            if r is None: miss.append(j)
-            else: vec[j] = r
+        vec = np.full(n, -1, np.int32); get = st.row.get
+        for a in range(0, n, 65536): vec[a:a + 65536] = [get(k, -1) if ok else -1 for k, ok in zip(key[a:a + 65536].tolist(), has[a:a + 65536].tolist())]
+        miss = np.nonzero(vec < 0)[0].tolist()
         with self.lock:
-            self.ids, self.vec, self.line, self.end, self.pidx, self.paths, self.rowsig, self.missing, self.sig = ids, vec, line, end, pidx, paths, new, miss, sig
+            self.ids, self.vec, self.line, self.end, self.pidx, self.paths, self.old, self.missing, self.sig = ids, vec, line, end, pidx, paths, (ids, sig_, key, has), miss, sig
         self.ready.set()
         return len(need)
     def top(self, sc, n):
@@ -177,6 +183,7 @@ class Service:
     def _build(self, ix):
         try: t0 = time.time(); n = ix.build(self.st); log(f"map {ix.path}: {len(ix.ids)} passages, {n} read, {len(ix.missing)} without vector, {time.time() - t0:.1f}s")
         except Exception as e: log("map failed", ix.path, repr(e)); ix.ready.set()
+        trim()
     def search(self, req):
         t0 = time.time(); db = os.path.realpath(os.path.expanduser(req["db"]))   # one map per file, however it was reached (a snapshot linked into a worktree)
         if not os.path.exists(db): return {"ok": False, "err": "no such index"}

@@ -223,7 +223,7 @@ export default {
   poll: { every: 60000, run(ctx) { load(ctx); } },   // the server memoizes 60 s, so this is cheap
   render(ctx) {
     K.update = ctx.update;
-    if (!can("files")) return needFull("Seeing the knowledge base over time");
+    if (!can("files")) return needFull("Knowledge over time");
     if (!K.D) return h("div", { class: "page" }, waiting(K.failed, "Reading the backup history…", "the history"));
     const D = K.D;
     if (!D.notes.length) return empty("No backup history of ~/kb yet.", { kind: "page" });

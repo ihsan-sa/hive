@@ -63,10 +63,10 @@ const usage = {
   render() {
     const U = S.usage;
     if (!U) return reading();
-    const t = now(), { lead, tone } = usageAnswer(U, t), us = [...(U.logins || [])].sort((a, b) => inUse(b, U) - inUse(a, U));
+    const t = now(), { lead, tone, runs } = usageAnswer(U, t), us = [...(U.logins || [])].sort((a, b) => inUse(b, U) - inUse(a, U));
     const P = U.providers || {}, rows = [...us.map(l => loginRow(U, l, t)), ...Object.keys(P).filter(k => !k.startsWith("_")).map(k => providerRow(k, P[k], P._checked))].filter(r => r.gauges);
     return h("div", { class: "dt-usage" },
-      h("p", { class: "dt-lead", "data-tone": tone }, lead),
+      h("p", { class: "dt-lead", "data-tone": tone }, h("span", null, lead), runs ? [" ", h("span", null, runs)] : null),
       h("div", { "data-fit": "" }, rows.map(r => h("div", { class: "dt-acct", "data-key": r.key, "data-dim": r.dim ? "" : null },
         h("div", { class: "dt-acct-n", title: r.state && r.state.text ? `${r.name}: ${r.state.text}` : r.name }, r.state ? statusDot(r.state.key) : null, h("span", null, r.name)),
         r.gauges.slice(0, 2).map(limitBar)))));

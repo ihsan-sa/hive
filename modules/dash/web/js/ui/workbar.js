@@ -7,6 +7,7 @@ import { h } from "../core/dom.js";
 import { href } from "../core/router.js";
 import { simpleOn } from "../core/simple.js";
 import { focusName, pct, usd } from "../core/foci.js";
+import { lookA } from "./looka.js";
 
 const SLOTS = [["#2872d0", "#3987e5", "#fff", "#0b0b0b"], ["#eb6834", "#d95926", "#0b0b0b", "#0b0b0b"], ["#1baf7a", "#199e70", "#0b0b0b", "#0b0b0b"],   // slot 1 light: white on it measures 4.76:1 (was #2a78d6, 4.42:1; drive_app_contrast)
   ["#eda100", "#c98500", "#0b0b0b", "#0b0b0b"], ["#e87ba4", "#d55181", "#0b0b0b", "#0b0b0b"], ["#6250d6", "#9085e9", "#fff", "#0b0b0b"]];
@@ -39,7 +40,7 @@ const amount = b => { const n = b.posts || 0; return `${commas(String(n))} ${n =
 
 function segment(p, w, label, total) {
   const b = p.by(w), d = work(b) / total; if (!d) return null;
-  const rest = p.rest && p.rest.length ? `Also in it: ${p.rest.map(focusName).join(", ")}, and conversations in no focus` : p.id ? null : "Conversations in no focus";
+  const rest = p.rest && p.rest.length ? (lookA() ? `Also in it: ${p.rest.map(focusName).join(", ")}, and conversations in no project` : `Also in it: ${p.rest.map(focusName).join(", ")}, and conversations in no focus`) : p.id ? null : (lookA() ? "Conversations in no project" : "Conversations in no focus");
   const says = `${nameOf(p)}: ${d < 0.005 ? "under 1%" : pct(d)} of the work in the ${label.toLowerCase()}, ${amount(b)}`;
   const props = { class: "wkb-seg", "data-key": p.id || "~other", style: `flex:${d.toFixed(4)} 1 0;${fill(p)}`, title: rest ? `${says}\n${rest}` : says, "aria-label": rest ? `${says}. ${rest}` : says };
   const text = d >= LABEL_FROM ? pct(d) : null;

@@ -2,9 +2,9 @@
 // browser, from what the store already holds; the name opens the agent's panel with all its numbers. Cost and tokens: agentSpend.
 import { h } from "../core/dom.js";
 import { S, OUTSIDE, getPref, loadAgentCosts, loadHelpers, setPref } from "../core/store.js";
-import { HOUSE_THREADS, agentOn, agentSpend, agentStatus, costsPending, isRunning, labelCodes, loginName, modelName, sEnd, threadTitle } from "../core/model.js";
+import { HOUSE_THREADS, agentOn, agentSpend, agentStatus, costsPending, isRunning, labelCodes, loginName, modelName, sEnd, sEndAt, threadTitle } from "../core/model.js";
 import { hereTimes } from "../core/localtime.js";
-import { ago, dur, money, plural, short, stamp, toks, int } from "../core/format.js";
+import { ago, dur, money, now, plural, short, stamp, toks, int } from "../core/format.js";
 import { metrics } from "../templates.js";
 import { button, empty, waiting, input, pageHeader, seg, stats, toolbar, pageNav, infoButton, figPending } from "../ui/kit.js";
 import { heldRoom } from "../core/room.js";
@@ -36,7 +36,7 @@ function gather() {
   const key = `${S.ver}|${S.uver}`;
   if (L.dataKey === key) return L.all;
   L.dataKey = key;
-  const A = new Map(), files = (S.usage && S.usage.files) || {};
+  const t = now(), A = new Map(), files = (S.usage && S.usage.files) || {};
   for (const s of S.sessions) {
     let a = A.get(s.name);
     if (!a) A.set(s.name, a = { name: s.name, first: s, last: s, runs: 0, ran: 0, c: 0, t: [0, 0, 0, 0], m: {}, turns: 0, tools: 0, posts: 0, spawned: 0 });
@@ -53,7 +53,7 @@ function gather() {
     const x = agentSpend(a.name, { c: a.c, t: a.t, m: a.m }), s = a.last, init = (s.out && files[s.out] && files[s.out].init) || {};
     const prov = s.provider || (s.model && s.model.includes(":") ? s.model.split(":")[0] : null);
     const model = init.model ? modelName(init.model) : s.model ? (prov ? s.model.slice(prov.length + 1) : modelName(s.model)) : "default";
-    const lastSeen = Math.max(sEnd(s), a.lastPost || 0), account = prov || loginName(s.login) || "–";
+    const lastSeen = Math.max(sEndAt(s, t), a.lastPost || 0), account = prov || loginName(s.login) || "–";
     const status = statusOf(a.name), from = a.first.from, thread = a.first.thread;
     const on = agentOn(a.name);
     return { ...a, house: isHouse(a), spend: x, usd: x.usd, tok: x.t[0] + x.t[1] + x.t[2] + x.t[3], calls: x.calls, model, account, status, from, thread, lastSeen, on,

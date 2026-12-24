@@ -4,78 +4,130 @@
 // through dash.py /api/write) keeps a version on every save, refuses a save that didn't start from the text on disk (409, with that text),
 // and builds the PDF. An agent asked from here edits the same file in place; the poll picks its change up, or shows the clash when the
 // person has typed meanwhile. One live element, kept across the app's redraws: docs.js returns a bare stand-in (data-own) carrying _real.
+// A Markdown document is one page: what is typed turns into the finished text where it is typed (livemd.js; the person, 12232130faa3), and
+// "Show the Markdown text" in the ⋯ menu gives the plain text field. A .tex has the text and its PDF side by side.
 import { h, mount } from "../core/dom.js";
 import { jget, post } from "../core/store.js";
 import { ago, plural } from "../core/format.js";
 import { href, threadHref, go } from "../core/router.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
-import { aimReply, DOC_FROM } from "./composer.js";
+import { aimReply, DOC_FROM, ITEM } from "./composer.js";
 import { button, seg, scrim, icon } from "./kit.js";
 import { threadTitle } from "../core/model.js";
-import { mdStream } from "./markdown.js";
 
 const isMac = /Mac|iP(hone|ad)/.test(navigator.platform || navigator.userAgent);
 const MOD = isMac ? "⌘" : "Ctrl+";
 const SAVE_MS = 1500, POLL_MS = 5000;
-const enc = encodeURIComponent;
+const enc = encodeURIComponent, MD = /\.(md|markdown)$/i;
 const NARROW = 700;   // under this the page shows one side at a time (the text, or what it makes)
-const VIEW = "dash.write.view";   // how the person last had it on a wide screen: write, both or read
+const VIEW = "dash.write.view";   // how the person last had a .tex on a wide screen: write, both or read
+const LEFT = "dash.write.left:";   // and a path: words left there unsaved
+const PLAIN = "dash.write.plain";   // "1": they last had Markdown documents open as plain text
+const plainKept = () => { try { return localStorage.getItem(PLAIN) === "1"; } catch (e) { return false; } };
 const viewKept = () => { try { const v = localStorage.getItem(VIEW); return ["write", "both", "read"].includes(v) ? v : "both"; } catch (e) { return "both"; } };
 
 let W = null;
 
 /** The live writer for path, or its stand-in when it is already on the page. */
 export function writer(path, ctx) {
-  if (!W || W.path !== path) { writerLeave(); W = make(path); }
+  const fresh = !W || W.path !== path;
+  if (fresh) { writerLeave(); W = make(path); }
   W.ctx = ctx;
+  if (fresh) paint(W);   // the name and the way back at once, before the file is in
   if (!W.el.isConnected) return W.el;
   const c = W.el.cloneNode(false); c._real = W.el; return c;
 }
 /** Off the writer: timers stop and unsaved text is saved. */
 export function writerLeave() {
   if (!W) return;
-  const w = W; W = null;
-  clearInterval(w.pollT); clearTimeout(w.saveT); clearTimeout(w.viewT); w.sizeO.disconnect();
-  removeEventListener("beforeunload", w.unload);
-  if (w.d && !w.conflict && w.ta.value !== w.saved) post("/api/write", { do: "save", path: w.path, text: w.ta.value, base: w.base }).catch(() => {});
+  const w = W, text = w.ta.value; W = null; w.again = false;
+  clearInterval(w.pollT); clearTimeout(w.saveT); w.sizeO.disconnect();
+  removeEventListener("beforeunload", w.unload); document.removeEventListener("keydown", w.esc);
+  // A save on its way gives this one its base: sent at once, it would be refused. What can't be saved comes back when the document is opened here again.
+  const send = () => {
+    if (!w.d || text === w.saved) return;
+    if (w.conflict) keep(w, text); else post("/api/write", { do: "save", path: w.path, text: outText(w, text), base: w.base }).catch(() => keep(w, text));
+  };
+  if (w.saving) w.saving.then(send); else send();
+  if (w.live) w.live.leave();
 }
 
 function make(path) {
   const ta = h("textarea", { class: "wr-ta", spellcheck: "true", "aria-label": "Document text", "aria-autocomplete": "list", "aria-controls": "wr-ac", "aria-expanded": "false" });
   const ac = h("ul", { class: "wr-ac", id: "wr-ac", role: "listbox", "aria-label": "Suggestions", hidden: "" });
   const head = h("div", { class: "wr-head" }), bar = h("div", { class: "wr-bar" }), vbar = h("div", { class: "wr-vbar" }), pane = h("div", { class: "wr-pane" });
-  const mdEl = h("div", { class: "md wr-md", "data-rich": "" });
-  const edit = h("div", { class: "wr-edit" }, ta, ac), view = h("div", { class: "wr-view" }, vbar, mdEl, pane);
+  const edit = h("div", { class: "wr-edit" }, ta, ac), view = h("div", { class: "wr-view" }, vbar, pane);
   const body = h("div", { class: "wr-body" }, edit, view);
   const el = h("div", { class: "wr", "data-own": "", "data-sig": path, "data-key": "wr:" + path }, head, bar, body);
-  const w = { path, el, ta, ac, head, bar, vbar, paneEl: pane, mdEl, body, d: null, base: "", saved: "", saving: false, again: false, err: null, note: null,
+  const w = { path, el, ta, txt: ta, ac, head, bar, vbar, paneEl: pane, edit, body, live: null, d: null, base: "", saved: "", saving: false, again: false, err: null, note: null,
     conflict: null, buildRes: null, building: false, pane: null, cmp: null, tab: "write", view: viewKept(), narrow: innerWidth < NARROW, menu: null, gen: 0, acOpen: null, ask: "", asked: false, sending: false, keepName: null };
-  w.unload = e => { if (W === w && w.d && w.ta.value !== w.saved) { e.preventDefault(); e.returnValue = ""; } };
+  w.unload = e => { if (W === w && dirty(w)) { keep(w, w.ta.value); e.preventDefault(); e.returnValue = ""; } };
   addEventListener("beforeunload", w.unload);
-  ta.addEventListener("input", () => { if (w.inserting) return; w.note = null; w.asked = false; later(w); acCheck(w); paint(w); });
+  ta.addEventListener("input", () => typed(w));
   ta.addEventListener("keydown", e => keys(w, e));
   ta.addEventListener("blur", () => acClose(w));
   ta.addEventListener("click", () => acClose(w));
-  ta.addEventListener("scroll", () => { acClose(w); follow(w); });
+  ta.addEventListener("scroll", () => acClose(w));
   w.sizeO = new ResizeObserver(() => { const n = el.clientWidth < NARROW; if (el.clientWidth && n !== w.narrow) { w.narrow = n; w.menu = null; paint(w); } });
   w.sizeO.observe(el);
-  el.addEventListener("keydown", e => { if (e.key === "Escape" && w.menu && !e.defaultPrevented) { e.preventDefault(); shut(w); } });
+  // on the document: opening the menu redraws its button, and with the focus gone from the page's own box a listener there never heard the key
+  w.esc = e => { if (e.key === "Escape" && W === w && el.isConnected && w.menu && !e.defaultPrevented) { e.preventDefault(); shut(w); } };
+  document.addEventListener("keydown", w.esc);
   w.pollT = setInterval(() => { if (W === w && el.isConnected && document.visibilityState === "visible") refresh(w); }, POLL_MS);
   load(w);
-  paint(w);
   return w;
+}
+
+/** After an edit made here: save soon, suggest, redraw the controls. */
+function typed(w) { if (w.inserting || W !== w) return; w.note = null; w.asked = false; later(w); acCheck(w); paint(w); }
+
+// A file whose lines all end the Windows way is written in without the \r, and saved with it again.
+const inText = (w, t) => (w.crlf = /\r\n/.test(t) && !/(^|[^\r])\n/.test(t)) ? t.replace(/\r\n/g, "\n") : t;
+const outText = (w, t) => w.crlf ? t.replace(/\n/g, "\r\n") : t;
+/** The live text of a Markdown document, or null when its files can't be read: the plain text field then stays, and a line says so. */
+async function liveText(w, text) {
+  try {
+    const { liveMd } = await import("./livemd.js");
+    if (W !== w) return null;
+    const live = liveMd({ text, label: "Document text", onInput: () => typed(w), onKey: e => keys(w, e) }), ta = live.ta;
+    for (const [k, v] of [["aria-autocomplete", "list"], ["aria-controls", "wr-ac"], ["aria-expanded", "false"]]) ta.setAttribute(k, v);
+    ta.addEventListener("blur", () => acClose(w)); ta.addEventListener("click", () => acClose(w)); live.view.scrollDOM.addEventListener("scroll", () => acClose(w), { passive: true });
+    return live;
+  } catch (e) { w.note = "Couldn't load the page that shows the finished text, so this is the Markdown text. Reload the page to try again."; return null; }
+}
+/** Which of the two the person writes in: the finished text or the Markdown text. The words, the caret and what is unsaved go along. */
+async function writeIn(w, plain) {
+  const old = w.ta, text = old.value, at = [old.selectionStart, old.selectionEnd], had = w.el.contains(document.activeElement);
+  if (!plain && !w.live) { w.live = await liveText(w, text); if (W !== w) return; }
+  const next = !plain && w.live ? w.live.ta : w.txt; if (next === old) return paint(w);
+  if (next === w.txt) next.value = old.value; else w.live.swap(old.value);
+  acClose(w); w.ta = next; old.hidden = true; next.hidden = false;
+  if (w.live && !w.live.el.isConnected) w.edit.prepend(w.live.el);
+  paint(w); next.setSelectionRange(...at);
+  if (had) { next.focus({ preventScroll: true }); seeCaret(w); }
 }
 
 async function load(w) {
   try {
-    const d = await jget("/api/write/open?path=" + enc(w.path));
+    const got = jget("/api/write/open?path=" + enc(w.path)), code = MD.test(w.path) && !plainKept() ? import("./livemd.js").catch(() => null) : null;   // both at once: the text shows when the slower one is in
+    const d = await got; await code;
     if (W !== w) return;
-    w.d = d; w.ta.value = d.text; w.saved = d.text; w.base = d.base; w.loadErr = null;
-    w.pane ||= d.kind === "md" ? "preview" : "pdf";
+    d.text = inText(w, d.text);
+    if (d.kind === "md" && !plainKept() && !w.live) {
+      w.live = await liveText(w, d.text); if (W !== w) return;
+      if (w.live) { const had = document.activeElement === w.txt; w.edit.prepend(w.live.el); w.ta = w.live.ta; w.txt.hidden = true; if (had) w.ta.focus(); }
+    }
+    if (w.ta === w.txt) w.ta.value = d.text;
+    w.d = d; w.saved = w.ta.value; w.base = d.base; w.loadErr = null;
+    const k = kept(w);
+    if (k && k.text !== w.saved) { put(w, k.text); if (k.base === d.base) later(w); else w.conflict = { disk: w.saved, base: d.base }; }
   } catch (e) { w.loadErr = e.status === 404 ? "There's no such document, or it was moved." : "Couldn't open it: " + e.message; }
   paint(w);
 }
 
+/** Words that were left behind unsaved, on this device: put aside, and taken back once. */
+function keep(w, text) { try { localStorage.setItem(LEFT + w.path, JSON.stringify({ text, base: w.base })); } catch (e) {} }
+function kept(w) { try { const k = JSON.parse(localStorage.getItem(LEFT + w.path)); localStorage.removeItem(LEFT + w.path); return k; } catch (e) { return null; } }
 const dirty = w => !!w.d && w.ta.value !== w.saved;
 function later(w) { clearTimeout(w.saveT); w.saveT = setTimeout(() => save(w), SAVE_MS); }
 
@@ -90,11 +142,11 @@ async function save(w) {
   const run = (async () => {
     try {
       const fresh = w.fresh; w.fresh = false;
-      const r = await post("/api/write", { do: "save", path: w.path, text, base: w.base, ...(fresh ? { fresh: true } : {}) });
-      w.base = r.base; w.saved = text; w.err = null;
+      const r = await post("/api/write", { do: "save", path: w.path, text: outText(w, text), base: w.base, ...(fresh ? { fresh: true } : {}) });
+      w.base = r.base; w.saved = text; w.err = null; kept(w);
       if (r.versions) w.d.versions = r.versions;
     } catch (e) {
-      if (e.status === 409 && e.body && typeof e.body.disk === "string") w.conflict = { disk: e.body.disk, base: e.body.base };
+      if (e.status === 409 && e.body && typeof e.body.disk === "string") w.conflict = { disk: inText(w, e.body.disk), base: e.body.base };
       else w.err = "Couldn't save: " + e.message;
     }
   })();
@@ -113,13 +165,15 @@ async function refresh(w) {
   if (W !== w || g !== w.gen || w.saving) return;
   w.d.versions = d.versions; w.d.built = d.built;
   if (d.base !== w.base && !w.conflict) {
-    if (!dirty(w)) { put(w, d.text); w.base = d.base; w.saved = d.text; w.note = "The file changed outside the editor, so this shows the new text. The old one is under Versions."; }
+    d.text = inText(w, d.text);
+    if (!dirty(w)) { put(w, d.text); w.base = d.base; w.saved = w.ta.value; w.note = "The file changed outside the editor, so this shows the new text. The old one is under Versions."; }
     else w.conflict = { disk: d.text, base: d.base };
   }
   paint(w);
 }
 /** Replace the editor's text, keeping the caret where it was as far as the text allows. */
 function put(w, text) {
+  if (w.live && w.ta === w.live.ta) return w.live.swap(text);   // it changes only what differs, and its own place holds
   const ta = w.ta, a = ta.selectionStart, b = ta.selectionEnd, top = ta.scrollTop;
   ta.value = text;
   if (document.activeElement === ta) ta.setSelectionRange(Math.min(a, text.length), Math.min(b, text.length));
@@ -131,6 +185,20 @@ function keys(w, e) {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(w); }
   else if (mod && e.key === "Enter") { e.preventDefault(); build(w); }
+  else if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.isComposing && kindOf(w) === "md" && w.ta === w.txt && nextItem(w)) e.preventDefault();
+}
+/** Enter in a Markdown list starts the next item, with the next number; on an empty item it ends the list. As in the message box
+ *  (composer.js listEnter), but undo still works and an item can be split in the middle. */
+function nextItem(w) {
+  const ta = w.ta, v = ta.value, at = ta.selectionStart;
+  if (at !== ta.selectionEnd) return false;
+  const start = v.lastIndexOf("\n", at - 1) + 1, m = ITEM.exec(v.slice(start, at));
+  if (!m) return false;
+  const [, ind, bul, num, sep, rest] = m, box = /^\[[ xX]\](?:\s+|$)/.exec(rest), said = box ? rest.slice(box[0].length) : rest;
+  if (said.trim()) return document.execCommand("insertText", false, "\n" + ind + (bul || (+num + 1) + sep) + " " + (box ? "[ ] " : ""));
+  if (v[at] && v[at] !== "\n") return false;
+  ta.setSelectionRange(start, at);
+  return document.execCommand("delete");
 }
 
 async function build(w) {
@@ -150,16 +218,22 @@ async function build(w) {
 
 function goLine(w, n) {
   const ta = w.ta, ls = ta.value.split("\n"), at = ls.slice(0, Math.max(0, n - 1)).reduce((s, l) => s + l.length + 1, 0);
-  w.tab = "write"; if (w.view === "read") w.view = "both"; paint(w);
+  w.tab = "write"; if (w.view === "read") w.view = "both"; if (w.narrow && kindOf(w) === "md") w.pane = null; paint(w);
   ta.focus(); ta.setSelectionRange(at, at + (ls[n - 1] || "").length);
-  ta.scrollTop = Math.max(0, caretAt(w, at).top - ta.clientHeight / 3);
+  seeCaret(w);
+}
+/** Bring the caret into sight, a third of the way down. */
+function seeCaret(w) {
+  if (w.ta !== w.txt) return w.live.show(w.ta.selectionStart);
+  w.ta.scrollTop = Math.max(0, caretAt(w, w.ta.selectionStart).top - w.ta.clientHeight / 3);
 }
 
 // ---- drawing ----
 const kindOf = w => w.d ? w.d.kind : /\.tex$/.test(w.path) ? "tex" : "md";
-const mainPane = w => kindOf(w) === "md" ? "preview" : "pdf";   // what the text makes; the versions, a comparison and a Markdown's PDF open over it
-/** Which sides show: "write", "both" or "read". Something opened over the preview always shows, beside the text where there is room. */
+const mainPane = w => kindOf(w) === "md" ? null : "pdf";   // what stands beside the text by itself; the versions, a comparison and a Markdown's PDF open there too
+/** Which sides show: "write", "both" or "read". Something opened beside the text always shows, over it on a phone. */
 function showing(w) {
+  if (kindOf(w) === "md") return !w.pane ? "write" : w.narrow ? "read" : "both";
   const over = w.pane && w.pane !== mainPane(w);
   return w.narrow ? (w.tab === "view" ? "read" : "write") : over && w.view === "write" ? "both" : w.view;
 }
@@ -174,17 +248,10 @@ function showPane(w, pane) {
   paint(w);
 }
 function shut(w) { w.menu = null; paint(w); }
-/** The preview keeps to the part being written: it scrolls as far down as the text is. */
-function follow(w) {
-  if (w.el.dataset.show !== "both" || w.pane !== "preview") return;
-  const a = w.ta.scrollHeight - w.ta.clientHeight, b = w.mdEl.scrollHeight - w.mdEl.clientHeight;
-  if (a > 0 && b > 0) w.mdEl.scrollTop = b * (w.ta.scrollTop / a);
-}
-
 function paint(w) {
   if (W !== w) return;
   const d = w.d, kind = kindOf(w), name = w.path.split("/").pop(), from = fromOf(w.path);
-  if (!w.pane || (w.pane === "preview" && kind !== "md")) w.pane = mainPane(w);
+  w.pane ||= mainPane(w);
   const show = showing(w), p = w.pane;
   w.el.dataset.show = show; w.el.dataset.kind = kind;
   const st = !d ? null : w.err ? ["bad", "Not saved"] : w.conflict ? ["warn", "Changed in two places"] : w.saving ? ["quiet", "Saving…"] : dirty(w) ? ["quiet", "Edited"] : ["good", "Saved"];
@@ -193,7 +260,7 @@ function paint(w) {
     h("div", { class: "wr-title" }, h("h1", { class: "wr-name", title: "~/" + w.path }, name),
       st ? h("span", { class: "wr-st", "data-tone": st[0], role: "status" }, st[1]) : null),
     d ? h("div", { class: "wr-acts" },
-      seg([["write", "Write"], w.narrow ? null : ["both", "Both"], ["read", kind === "md" ? "Preview" : "PDF"]].filter(Boolean), show, v => setView(w, v), { label: "Show" }),
+      kind === "md" ? null : seg([["write", "Write"], w.narrow ? null : ["both", "Both"], ["read", "PDF"]].filter(Boolean), show, v => setView(w, v), { label: "Show" }),
       askButton(w), moreButton(w)) : null));
   mount(w.bar, h("div", { class: "wr-notes" },
     w.loadErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.loadErr) : null,
@@ -202,20 +269,18 @@ function paint(w) {
       h("span", null, "The file changed outside the editor while you were typing here."),
       h("span", { class: "wr-clash-b" },
         button("Compare", () => showPane(w, "theirs"), { kind: "quiet", size: "s" }),
-        button("Take theirs", () => { put(w, w.conflict.disk); w.saved = w.conflict.disk; w.base = w.conflict.base; w.conflict = null; if (w.pane === "theirs") w.pane = null; paint(w); }, { size: "s" }),
+        button("Take theirs", () => { put(w, w.conflict.disk); kept(w); w.saved = w.ta.value; w.base = w.conflict.base; w.conflict = null; if (w.pane === "theirs") w.pane = null; paint(w); }, { size: "s" }),
         button("Keep mine", () => { w.base = w.conflict.base; w.conflict = null; if (w.pane === "theirs") w.pane = null; save(w); }, { size: "s", kind: "primary" }))) : null,
     w.askErr && w.menu !== "ask" ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
     w.asked && d ? h("p", { class: "fmsg", role: "status" }, "Sent. An agent edits this file and its change shows up here. ", h("a", { href: threadHref(askThread(w)) }, "Open the conversation")) : null,
     w.note ? h("p", { class: "fmsg", role: "status" }, w.note) : null));
   w.ta.hidden = !d;
-  if (!d) { mount(w.vbar, h("span")); w.mdEl.hidden = true; mount(w.paneEl, w.loadErr ? h("span") : h("p", { class: "muted" }, "Reading…")); return; }
-  mount(w.vbar, p === "preview" ? h("span") : paneHead(w));
-  w.mdEl.hidden = p !== "preview";
-  if (p === "preview") { clearTimeout(w.viewT); w.viewT = setTimeout(() => { if (W === w && w.pane === "preview") mdStream(w.mdEl, w.ta.value); }, w.mdEl.firstChild ? 150 : 0); }
+  if (!d) { mount(w.vbar, h("span")); mount(w.paneEl, w.loadErr ? h("span") : h("p", { class: "muted" }, "Reading…")); return; }
+  mount(w.vbar, p ? paneHead(w) : h("span"));
   mount(w.paneEl, p === "pdf" ? pdfPane(w) : p === "versions" ? versionsPane(w) : p === "compare" ? comparePane(w) : p === "theirs" ? theirsPane(w) : h("span"));
 }
 
-/** The line over what shows beside the text: its name, what can be done with it, and the way back to the preview. */
+/** The line over what shows beside the text: its name, what can be done with it, and the way back to the text alone. */
 function paneHead(w) {
   const p = w.pane, b = w.d.built;
   return h("div", { class: "wr-ph" }, h("h2", { class: "wr-ph-t" }, p === "pdf" ? "PDF" : p === "theirs" ? "Compare" : "Versions"),
@@ -234,6 +299,9 @@ function moreButton(w) {
       item("Build PDF", () => build(w), w.narrow ? null : MOD + "Enter"),
       b && b.pages ? h("a", { class: "menu-i", role: "menuitem", href: pdfHref(w.path, b.t), target: "_blank", rel: "noopener", onclick: () => setTimeout(() => shut(w)) }, "Open PDF") : null,
       item("Versions", () => showPane(w, "versions"), n ? String(n) : null),
+      kindOf(w) === "md" ? item(w.ta === w.txt ? "Show the finished text" : "Show the Markdown text", () => {
+        const plain = w.ta !== w.txt; try { if (plain) localStorage.setItem(PLAIN, "1"); else localStorage.removeItem(PLAIN); } catch (e) {}
+        writeIn(w, plain); }) : null,
       h("div", { class: "menu-sep" }),
       h("a", { class: "menu-i", role: "menuitem", href: threadHref(askThread(w)) }, "Open the conversation"),
       fromOf(w.path) ? h("button", { type: "button", class: "menu-i wr-ask-own", role: "menuitem", onclick: () => { dropFrom(w.path); shut(w); } }, "Ask in its own conversation instead") : null,
@@ -300,7 +368,7 @@ function comparePane(w) {
 async function restore(w, n) {
   try {
     const r = await jget(`/api/write/version?path=${enc(w.path)}&n=${n}`);
-    put(w, r.text); w.fresh = true; w.note = "Version " + n + " is back. The text before it is under Versions."; w.pane = null; w.cmp = null;
+    put(w, inText(w, r.text)); w.fresh = true; w.note = "Version " + n + " is back. The text before it is under Versions."; w.pane = null; w.cmp = null;
     await save(w);
   } catch (e) { w.err = "Couldn't restore: " + e.message; }
   paint(w);
@@ -424,7 +492,7 @@ function acCheck(w) {
   const ta = w.ta, c = ta.selectionStart;
   if (c !== ta.selectionEnd) return acClose(w);
   const v = ta.value, before = v.slice(Math.max(0, c - 120), c);
-  let m, items = [], from = c;
+  let m, items = [], from = c, whole = false;   // whole: a command that needs nothing more is written out
   if ((m = before.match(/\\(begin|end)\{([A-Za-z*]*)$/))) {
     const p = m[2], end = m[1] === "end";
     const open = end ? [...v.slice(0, c).matchAll(/\\begin\{([A-Za-z*]+)\}/g)].map(x => x[1]).reverse() : [];
@@ -441,6 +509,7 @@ function acCheck(w) {
   } else if ((m = before.match(/(?:^|[^\\])\\([A-Za-z]+)$/))) {
     const p = m[1], own = [...v.matchAll(/\\(?:re)?newcommand\*?\{?\\([A-Za-z]+)\}?|\\def\\([A-Za-z]+)|\\DeclareMathOperator\*?\{\\([A-Za-z]+)\}/g)].map(x => x[1] || x[2] || x[3]);
     const all = own.map(n => n).concat(CMDS), seen = new Set();
+    whole = all.includes(p);
     for (const s of all) {
       const name = s.match(/^[A-Za-z]+/)[0];
       if (seen.has(name) || !name.startsWith(p) || (name === p && s === name)) continue;
@@ -453,7 +522,7 @@ function acCheck(w) {
   // indent a block snippet like the line it starts on
   const ind = (v.slice(0, from).split("\n").pop().match(/^[ \t]*/) || [""])[0];
   for (const it of items) if (ind) it.ins = it.ins.replace(/\n/g, "\n" + ind);
-  w.acOpen = { items, from, i: Math.min(w.acOpen && w.acOpen.from === from ? w.acOpen.i : 0, items.length - 1) };
+  w.acOpen = { items, from, to: c, whole, i: Math.min(w.acOpen && w.acOpen.from === from ? w.acOpen.i : 0, items.length - 1) };
   acDraw(w);
 }
 function acDraw(w) {
@@ -463,9 +532,10 @@ function acDraw(w) {
     onmousedown: e => e.preventDefault(), onclick: () => { o.i = i; acPick(w); } }, h("span", { class: "wr-ac-n" }, it.label), it.hint ? h("span", { class: "wr-ac-h" }, it.hint) : null)));
   ac.hidden = false;
   ta.setAttribute("aria-expanded", "true"); ta.setAttribute("aria-activedescendant", "wr-ac-" + o.i);
-  const at = caretAt(w, ta.selectionStart), lh = parseFloat(getComputedStyle(ta).lineHeight) || 20;
-  const top = ta.offsetTop + at.top - ta.scrollTop + lh, left = Math.max(0, Math.min(ta.offsetLeft + at.left - ta.scrollLeft, ta.offsetLeft + ta.clientWidth - ac.offsetWidth));
-  ac.style.top = top + "px"; ac.style.left = left + "px";
+  let top, left;
+  if (ta !== w.txt) { const c = w.live.caret(o.from, w.edit); top = c.top + c.h + 4; left = c.left; }
+  else { const at = caretAt(w, ta.selectionStart); top = ta.offsetTop + at.top - ta.scrollTop + (parseFloat(getComputedStyle(ta).lineHeight) || 20); left = ta.offsetLeft + at.left - ta.scrollLeft; }
+  ac.style.top = top + "px"; ac.style.left = Math.max(0, Math.min(left, w.edit.clientWidth - ac.offsetWidth)) + "px";
 }
 function acClose(w) {
   if (!w.acOpen) return;
@@ -473,8 +543,11 @@ function acClose(w) {
   w.ta.setAttribute("aria-expanded", "false"); w.ta.removeAttribute("aria-activedescendant");
 }
 function acKeys(w, e) {
-  const o = w.acOpen;
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); o.i = (o.i + (e.key === "ArrowDown" ? 1 : o.items.length - 1)) % o.items.length; acDraw(w); return true; }
+  const o = w.acOpen, ta = w.ta;
+  // the caret has left the word, or leaves it with this key: a pick would now take the words in between with it
+  if (ta.selectionStart !== o.to || ta.selectionEnd !== o.to || /^(ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.key)) { acClose(w); return false; }
+  if (e.key === "Enter" && o.whole && !o.moved) { acClose(w); return false; }   // a finished command and Enter: a new line, not the next longer command
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); o.moved = true; o.i = (o.i + (e.key === "ArrowDown" ? 1 : o.items.length - 1)) % o.items.length; acDraw(w); return true; }
   if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); acPick(w); return true; }
   if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); acClose(w); return true; }
   return false;
@@ -482,11 +555,16 @@ function acKeys(w, e) {
 function acPick(w) {
   const o = w.acOpen, it = o.items[o.i], ta = w.ta, to = ta.selectionStart, caret = it.ins.indexOf("|"), text = it.ins.replace("|", "");
   acClose(w);
-  ta.focus(); ta.setSelectionRange(o.from, to);
+  ta.focus();
   w.inserting = true;
-  let done = false; try { done = document.execCommand("insertText", false, text); } catch (e) {}
-  if (!done) ta.setRangeText(text, o.from, to, "end");
-  w.inserting = false;
+  try {
+    if (ta !== w.txt) w.live.insert(o.from, to, text);
+    else {
+      ta.setSelectionRange(o.from, to);
+      let done = false; try { done = document.execCommand("insertText", false, text); } catch (e) {}
+      if (!done) ta.setRangeText(text, o.from, to, "end");
+    }
+  } finally { w.inserting = false; }
   const at = o.from + (caret < 0 ? text.length : caret);
   ta.setSelectionRange(at, at);
   w.note = null; later(w); paint(w); acCheck(w);

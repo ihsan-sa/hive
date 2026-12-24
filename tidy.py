@@ -89,7 +89,22 @@ def run_starts():
         except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
     return out
 
-def due(since, t=None, posts=None, live=None, held=None, hold=None, started=None):
+def limit_cuts():
+    """{name: when a usage limit, or a move off a spent login, last ended its run} from ~/log.jsonl: that run got no Stop either
+    (a47e5, 12-24: its run ended "by": "moved", and the pass 2 min later took the thread its resumed run was still working in)."""
+    out = {}
+    try:
+        with (HOME / "log.jsonl").open() as f:
+            for line in f:
+                if '"by": "limit"' not in line and '"by": "moved"' not in line: continue
+                try:
+                    r = json.loads(line)
+                    if r.get("event") == "end": out[r["name"]] = fc.ts(r.get("at"))
+                except (ValueError, KeyError, TypeError, AttributeError): pass
+    except OSError: pass
+    return out
+
+def due(since, t=None, posts=None, live=None, held=None, hold=None, started=None, limited=None):
     """[{kind, thread|focus, what, agents: [{name, asked, ...runlog}]}] missed since `since`, settled for GRACE_S.
     live: live_runs() (read when None). A miss whose agent is still in the run that posted it is held, not reported: written into
     `hold` as {key: since}, and the next pass passes it back as `held`, so the thread is looked at again from that since even once
@@ -106,11 +121,16 @@ def due(since, t=None, posts=None, live=None, held=None, hold=None, started=None
         if p.get("from") == "starter" and isinstance(p.get("stop"), list):
             for x in p["stop"]:
                 if isinstance(x, dict) and is_agent(x.get("name")) and (c := fc.ts(p.get("at"))) <= t: cut[x["name"]] = max(cut.get(x["name"], 0), c)
+    if limited is None: limited = limit_cuts() if live else {}
+    for n, c in limited.items():
+        if c <= t: cut[n] = max(cut.get(n, 0), c)
     if cut and started is None: started = run_starts()
     started = started or {}
     def parked(n): return n in cut and n not in live and started.get(n, 0) < cut[n]
+    def resumed(n, pt):  # cut after this post and running again: its Stop still looks back to it (a2764, 12-24: limit at 01:58, resumed, reported at 02:03)
+        return n in live and pt <= cut.get(n, 0) and pt >= live[n] - fc.EARLIER_S
     def going(ps, s):  # an agent posted here, since s and within HOLD_MAX_S (its own post, not anyone's), in the run it is still in, or parked: its own Stop asks it
-        return any(s <= (pt := fc.ts(p.get("at"))) and t - pt < HOLD_MAX_S and ((n := str(p.get("from", "")).lower()) in live and pt >= live[n] or parked(n)) for p in ps)
+        return any(s <= (pt := fc.ts(p.get("at"))) and t - pt < HOLD_MAX_S and ((n := str(p.get("from", "")).lower()) in live and pt >= live[n] or parked(n) or resumed(n, pt)) for p in ps)
     tagged = set()
     try: tagged = {r.get("thread") for r in map(json.loads, filter(str.strip, fc.FILE.read_text().splitlines())) if r.get("kind") == "tag"}
     except (OSError, ValueError): pass

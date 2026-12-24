@@ -85,7 +85,7 @@
 .rc-ln{padding:0 4px 0 14px;color:var(--quiet)}
 .rc-ln:hover{background:none;color:var(--ink)}
 /* a block with no language and no title has nothing to caption: its tools float in the corner */
-.rc-block:not(.rc-fig)>.rc-bar:not(:has(.rc-lang,.rc-ttl)){position:absolute;top:4px;right:4px;z-index:2;min-height:0;padding:0}
+.rc-block:not(.rc-fig)>.rc-bar:not(:has(.rc-lang,.rc-ttl)){position:absolute;top:4px;right:4px;z-index:1;min-height:0;padding:0}
 .rc-block:not(.rc-fig)>.rc-bar:not(:has(.rc-lang,.rc-ttl))~rc-lazy .rc-code{padding-top:12px}
 /* ...beside the code, never on it: a command somebody has to paste keeps every character in view. On a phone they get a row of their own. */
 .rc-block:not(.rc-fig)>.rc-bar:not(:has(.rc-lang,.rc-ttl))~rc-lazy{margin-right:112px}
@@ -98,7 +98,7 @@
 /* figures: no frame at all. A title becomes a caption over the drawing; the kind (mermaid, csv, plot) is kept for screen readers only. */
 .rc-fig .rc-lang{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .rc-fig>.rc-bar{margin-bottom:var(--s1)}
-.rc-fig>.rc-bar:not(:has(.rc-ttl)){position:absolute;top:0;right:0;z-index:3;min-height:0;margin:0}
+.rc-fig>.rc-bar:not(:has(.rc-ttl)){position:absolute;top:0;right:0;z-index:1;min-height:0;margin:0}
 .rc-stage{padding:0;background:none;cursor:default;display:grid;justify-content:safe center}
 .rc-stage[data-drag]{cursor:grabbing}
 .rc-fig-note{min-height:0;padding:var(--s1) 0 0;border:0}
@@ -277,8 +277,9 @@
 .msg[data-asks]{background:var(--accent-bg)}
 .msg-acts{display:flex;flex-wrap:wrap;gap:var(--s2,8px);margin-top:var(--s2,8px)}
 /* hover tools: a small floating bar at the top right */
-.msg:has(>.msg-c)>.msg-tools{position:absolute;top:-14px;right:8px;display:none;gap:1px;padding:2px;border:0;border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e2,0 2px 8px rgb(0 0 0/.12));z-index:5;opacity:1;pointer-events:auto}
+.msg:has(>.msg-c)>.msg-tools{position:absolute;top:-14px;right:8px;display:none;gap:1px;padding:2px;border:0;border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e2,0 2px 8px rgb(0 0 0/.12));z-index:2;opacity:1;pointer-events:auto}
 .msg:has(>.msg-c):hover>.msg-tools,.msg:has(>.msg-c):focus-within>.msg-tools,.msg:has(>.msg-c)>.msg-tools:has([aria-expanded=true]){display:flex}
+.msg:has(>.msg-c)>.msg-tools:has([aria-expanded=true]){z-index:5}   /* its open menu lies over everything in the chat, the head too */
 .msg-tools .btn{--h:28px}
 /* E203l: under your message the gap holds your own row; the reply's bar stays inside the reply, off your Sent or Read */
 .msg[data-who=me]+.msg:not([data-who=me]):has(>.msg-c)>.msg-tools{top:0}
@@ -466,8 +467,9 @@ html[data-read="1.3"]{--read-scale:1.3}
 /* R7 step 4: the For-you dot (design item 26) follows the name line into .msg-c */
 .msg[data-who=agent][data-show=you]:not([data-ask]):not([data-asks])>.msg-c>.msg-h::before{content:"";width:6px;height:6px;margin-right:2px;border-radius:50%;background:var(--accent,#b8730a);flex:none;align-self:center}
 /* R7 step 4: a long report keeps its author line pinned while you scroll it, grouped or not */
+/* Layers: what a message holds is at 1, this row and the message's tools at 2, the chat's head at 3, the pen's bar at 4. The row leaves behind the head with the report's last lines (12240843c03f) */
 /* R7b S4: it sticks at the scroller's very top, not under its 8px top padding, and its band covers that gap, so no words show above it */
-.msg[data-report]:not([data-who=me])>.msg-c>.msg-h,.msg[data-report][data-cont]:not([data-who=me])>.msg-c>.msg-h{display:flex;position:sticky;top:-8px;z-index:4;min-height:38px;background:var(--surface,#fff);padding:10px 0 2px}
+.msg[data-report]:not([data-who=me])>.msg-c>.msg-h,.msg[data-report][data-cont]:not([data-who=me])>.msg-c>.msg-h{display:flex;position:sticky;top:-8px;z-index:2;min-height:38px;background:var(--surface,#fff);padding:10px 0 2px}
 /* Focus picker: the model picker's menu, with a long name cut short */
 .cp-fbtn .cp-ficon{display:none;width:16px;height:16px;vertical-align:-3px}
 .cp-fbtn .cp-fname{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -531,7 +533,7 @@ html[data-read="1.3"]{--read-scale:1.3}
   .cm-head>.cm-status.cm-strip[data-open]>.cm-strip-m{order:2;flex:0 0 100%;display:block;white-space:normal;padding-top:2px}
 }
 /* the panel beside the chat is open and says where it stands in full (preview/chatside.js): the row keeps its height, so nothing moves; the state stands by the panel's name */
-@media (min-width:701px){body[data-chatside] .cm-head>.cm-status:not([data-open]) :is(.cm-st-main>.st,.cm-st-w,.cm-st-t,.cm-st-also,.cm-st-you,.cm-st-lanes,.cm-st-age){visibility:hidden}body[data-chatside] .cm-head>.cm-status:not([data-open]) .cm-st-main{text-overflow:clip}}
+@media (min-width:701px){body[data-chatside] .cm-head>.cm-status:not([data-open]) :is(.cm-st-main>.st,.cm-st-w,.cm-st-t,.cm-st-also,.cm-st-you,.cm-st-lanes,.cm-st-age,.cm-st-acts){visibility:hidden}body[data-chatside] .cm-head>.cm-status:not([data-open]) .cm-st-main{text-overflow:clip}}
 @media (max-width:699px){.cm-head>.cm-status.cm-strip,.cm-head>.cm-status.cm-strip:not([data-open]),.cm-head>.cm-status.cm-strip[data-open]{display:none}}   /* phone: the title button's sub line says it; the title's menu has the whole summary */
 /* a phone under 600px: who is here, Files, Contents, Show every message, the side questions and the board panel fold behind one More button, so the
    title keeps its room (at 481px it had 152px with every tool out); More opens them as a row of their own under the title */

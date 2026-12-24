@@ -34,6 +34,10 @@ const W = {
     "Los PDF de la biblioteca. Abre uno para comentarlo: selecciona texto o dibuja un recuadro. Un agente edita el archivo y archiva la nueva revisión, y aparece aquí.",
   "There's no such document, or it was moved.": "Ese documento no existe, o se movió.",
   "Document text": "Texto del documento",
+  "Show the finished text": "Mostrar el texto terminado",
+  "Show the Markdown text": "Mostrar el texto en Markdown",
+  "Open link": "Abrir enlace",
+  "Couldn't load the page that shows the finished text, so this is the Markdown text. Reload the page to try again.": "No se pudo cargar la página que muestra el texto terminado, así que este es el texto en Markdown. Recarga la página para intentarlo de nuevo.",
   "Suggestions": "Sugerencias",
   "Edited": "Editado",
   "Changed in two places": "Cambiado en dos sitios",
@@ -67,7 +71,6 @@ const W = {
   "The build stopped without saying why.": "La compilación se detuvo sin decir por qué.",
   "The build's last lines": "Las últimas líneas de la compilación",
   "Sent. An agent edits this file and its change shows up here.": "Enviado. Un agente edita este archivo y su cambio aparece aquí.",
-  "An agent edits this file in place; every change is kept under Versions.": "Un agente edita este archivo en su sitio; cada cambio se guarda en Versiones.",
   "Write the conclusion from my notes, fix the build…": "Escribe la conclusión a partir de mis notas, arregla la compilación…",
   // fragments the checker sees in joined strings (the patterns below say the whole line)
   "Built": "Compilado", "from an older text. Build PDF makes it again.": "a partir de un texto anterior. Compilar PDF lo vuelve a hacer.",

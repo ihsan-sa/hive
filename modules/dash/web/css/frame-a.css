@@ -10,14 +10,16 @@
               Lineage/Timeline, Inbox, Mail, Outbox, Outputs. */
 
 /* ============ 1. FRAME ============
-   Desktop: a page sits in one of two columns, centred in the pane: reading (--read-w, 760) or wide (--page-max, 1360). The pane keeps
-   --s8 (64) each side, so the floating ≡ (12 px in, 44 px) never touches a title. Phone: --s4 (16) each side. */
+   Desktop: a page sits in one of three columns, centred in the pane: reading (--read-w, 760), a project (--page-narrow, 1040) or wide
+   (--page-max, 1360). The pane keeps --s8 (64) each side, so the floating ≡ (12 px in, 44 px) never touches a title. Phone: --s4 (16) each side. */
 html[data-look=a] .cm-fpane{padding:0!important;scroll-padding-top:var(--s9)}   /* !important: look-a.css pads it from #main on a phone */
 html[data-look=a] .cm-fpane:has(.la-hive){scrollbar-gutter:stable}   /* a tab that scrolls and one that fits start at the same x */
 html[data-look=a] .cm-fpane>.page{--frame-w:var(--read-w);box-sizing:border-box;width:100%;max-width:calc(var(--frame-w) + 2 * var(--s8));
   margin:0 auto;padding:0 var(--s8) var(--s8)}
-/* the wide pages: Hive's Agents tab (Lineage, Timeline, All agents), a focus page (main + side column), Mail (three panes) */
-html[data-look=a] .cm-fpane>.page:is(.la-hive[data-tab=agents],.fp,.mr,[data-width=wide]){--frame-w:var(--page-max)}
+/* the wide pages: Hive's Agents tab (Lineage, Timeline, All agents), Mail (three panes) */
+html[data-look=a] .cm-fpane>.page:is(.la-hive[data-tab=agents],.mr,[data-width=wide]){--frame-w:var(--page-max)}
+/* a project keeps its narrower centred column: at 1360 it was "spread out ... across the whole page" (the person, 1223210806a0) */
+html[data-look=a] .cm-fpane>.page.fp{--frame-w:var(--page-narrow)}
 /* hive-a.css gave the Hive page its own 880 px column and 32/40 px padding: it takes the frame instead */
 html[data-look=a] .cm-fpane>.page.la-hive,html[data-look=a] .cm-fpane>.page.la-hive[data-card]{padding:0 var(--s8) var(--s8)}
 html[data-look=a] .la-hive .hv-col,html[data-look=a] .la-hive[data-tab=agents] .hv-col{max-width:none;gap:var(--s5)}
@@ -114,6 +116,8 @@ html[data-look=a] .la-hive .btn.hv-btn.hv-stop:where(:not(:hover)){color:var(--i
   html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.nd-later,.nd-moot,.yr-sort,.map-zoom>.btn){width:var(--ask-pick-h)}
   html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) :is(.btn:where(:not([aria-busy=true])),.seg button)::after{content:"";position:absolute;left:50%;top:50%;
     width:max(100%,var(--tap));height:max(100%,var(--tap));transform:translate(-50%,-50%)}
+  /* a one-tap answer cuts long words at its sides, never the hit area above and below it (drive_pick) */
+  html[data-look=a] .pk-b{overflow:clip visible}
   /* a picker's buttons touch, so their hit area grows only in height; wider, the last one made the track scroll and fade */
   html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .page .seg>button::after{width:100%}
   /* text buttons sit --s2 apart on a phone, so two 44 px hit areas never overlap */
@@ -304,9 +308,9 @@ html[data-look=a] .cm-convo .cm-menu>.btn{justify-content:flex-start}
   html[data-look=a] .cm-convo>.cm-head[data-find][data-more]>.cm-tools>.cm-find{order:-2;flex:1 0 100%;width:auto;max-width:none;height:44px;box-sizing:border-box;margin:2px 0 4px}
 }
 
-/* ---- Focus page: wide. Main column and a --rail-w side column, --s7 apart; phone: one column, the side after the main.
+/* ---- Focus page: 1040. Main column and a --rail-w side column, 80 px apart; phone: one column, the side after the main.
    The controls under the aim are one row: Pause… (quiet), the weekly limit (a real control, see below), All limits (link).
-   Sections --s6 apart (they were up to 56). The project menu ⋯ sits at the title row's right end. ---- */
+   Sections --s6 apart (they were up to 56). The project menu ⋯ sits at the right end of the title's row, over the main column. ---- */
 html[data-look=a] .pj{position:relative}
 html[data-look=a] .pj-top{position:absolute;top:var(--s3);right:var(--s8);display:flex;align-items:center;min-height:var(--tap);margin:0;padding:0;background:none}
 html[data-look=a] .pj-top .pj-bar-name{display:none}   /* a copy of the h1, aria-hidden: the title row holds the name */
@@ -314,10 +318,28 @@ html[data-look=a] .pj-menu-b{display:inline-grid;place-items:center;width:var(--
 html[data-look=a] .pj-menu-b:hover{background:var(--tint);color:var(--ink)}
 html[data-look=a] .pj-menu-b .ic{width:18px;height:18px}
 html[data-look=a] .pj-hd .pj-name{padding-right:calc(var(--ctl) + var(--s2))}
-html[data-look=a] .pj-grid{display:grid;grid-template-columns:minmax(0,1fr) var(--rail-w);column-gap:var(--s7);align-items:start;margin-top:0}
+html[data-look=a] .pj-grid{display:grid;grid-template-columns:minmax(0,1fr) var(--rail-w);column-gap:calc(var(--s8) + var(--s4));align-items:start;margin-top:0}
 html[data-look=a] .pj-main,html[data-look=a] .pj-side{display:grid;gap:var(--s6);min-width:0}
-html[data-look=a] .pj-side{margin-top:calc(var(--s3) + var(--tap) + var(--s3))}   /* starts under the title row, so the ⋯ above it has the corner to itself */
+html[data-look=a] .pj-side{margin-top:calc(var(--s3) + (var(--tap) - var(--ctl)) / 2);padding-top:0}   /* its first line is level with the title */
 html[data-look=a] .pj-sec{margin:0;padding:0}
+html[data-look=a] .pj .pj-sec>.pj-h{margin-bottom:0}   /* the section's own gap is the --s2 under its name: with the heading's margin too it was doubled */
+html[data-look=a] .pj .pj-main>.fold-row{margin-top:0}   /* "Later · N": the column's gap is its room, as for every section */
+/* On a computer the page starts lower, at the height it had before (the title's words about 100 px down). */
+@container app (width >= 701px){
+  html[data-look=a] .cm-fpane>.page.fp.pj{padding-top:calc(var(--s8) + var(--s1))}
+  html[data-look=a] .pj-top{top:calc(var(--s8) + var(--s1) + var(--s3))}
+  html[data-look=a] .pj .pj-main>.fold-row>summary{height:auto}
+}
+@container app (width >= 1101px){
+  html[data-look=a] .pj:has(>.pj-grid:not([data-solo]))>.pj-top{right:calc(var(--s8) + var(--rail-w) + var(--s8) + var(--s4))}
+}
+/* A document open beside the page leaves it a narrow pane in a wide window, so this one asks the pane (#main), not the app: one column there too.
+   At 1194 the two columns lay over each other. */
+@container app (width >= 701px){ @container (width < 860px){
+  html[data-look=a] .cm-fpane .pj-grid{grid-template-columns:minmax(0,1fr);row-gap:var(--s6)}
+  html[data-look=a] .cm-fpane .pj-side{margin:0}
+  html[data-look=a] .pj:has(>.pj-grid:not([data-solo]))>.pj-top{right:var(--s8)}
+} }
 html[data-look=a] .pj-arc{max-width:var(--measure);margin:0;font-size:var(--fs-read);line-height:var(--lh-read);color:var(--ink)}
 html[data-look=a] .pj-time{margin-left:var(--s2);font-size:var(--fs-meta);color:var(--ink-3);white-space:nowrap}
 html[data-look=a] .pj-yr{gap:0}
@@ -327,6 +349,7 @@ html[data-look=a] .pj-wait>.pj-mark{align-self:center;justify-self:center}
 html[data-look=a] .pj-wait>.pj-mark::before{content:"";display:block;width:6px;height:6px;border-radius:50%;background:var(--ink-3)}
 html[data-look=a] .pj-wait-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 html[data-look=a] .pj-wait-t .ref.pill{padding:0;border:0;box-shadow:none;background:none;font:inherit;color:var(--ink-2)}
+html[data-look=a] .pj-waits .pj-wait-t{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}   /* an ask takes two lines before it is cut, one line shows too little of it in this column; one with its choices as buttons is whole (components.css) */
 html[data-look=a] .pj-yr-in{padding:0 0 var(--s1) calc(16px + var(--s3));font-size:var(--fs-meta);color:var(--ink-3);margin-top:calc(-1 * var(--s2))}
 html[data-look=a] .pj-yr-in a{color:var(--ink-3);text-decoration:none}
 html[data-look=a] .pj-yr-in a:hover{color:var(--ink);text-decoration:underline}
@@ -365,6 +388,7 @@ html[data-look=a] .pj-ctl-more{display:inline-flex;align-items:center;min-height
   html[data-look=a] .pj-story-at.pj-story-main{display:block}
   html[data-look=a] .pj-limit{flex:1 1 auto;min-width:0;max-width:100%}   /* as wide as its words, "All limits" goes below: "no limit" was cut to "no li…" (design round 12-23) */
   html[data-look=a] .cm-fpane>.page.stp{padding-top:calc(env(safe-area-inset-top,0px) + 60px)}   /* clear of the menu button: this page has no title row */
+  html[data-look=a] .cm-fpane>.page>.empty:not([data-kind=page]):first-child{margin-top:calc(env(safe-area-inset-top,0px) + 48px)}   /* so has a page that is only a line of text (a focus that is gone) */
   html[data-look=a] .pj-limit-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   html[data-look=a] .pj-limit select.input{flex:1 1 auto;width:100%;min-width:0;height:var(--tap);min-height:var(--tap);
     margin-block:calc(-1 * var(--s1));border-block:var(--s1) solid transparent;background-clip:padding-box;border-radius:var(--r-m)/calc(var(--r-m) + var(--s1))}   /* drawn --ask-pick-h, hit --tap */
@@ -372,6 +396,7 @@ html[data-look=a] .pj-ctl-more{display:inline-flex;align-items:center;min-height
   html[data-look=a] .pj-ctl-more{min-height:var(--tap);margin-block:calc(-1 * var(--s1));flex:none}
   html[data-look=a] .pj-arc{font-size:var(--fs-body)}
   html[data-look=a] .pj-wait-t{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  html[data-look=a] .pj-waits .pj-wait-t{display:block;overflow:visible}   /* on a phone an ask is read whole where it is answered (components.css) */
 }
 
 /* ---- Hive: Working. Reading width. The state line ("26 running · 13 helpers") with Pause (plain) at its right; a project is a section
@@ -639,9 +664,9 @@ html[data-look=a] .cm-convo>.cm-head .cm-tt{flex:1 1 auto;min-width:0;padding-le
 html[data-look=a] .cm-convo>.cm-head .cm-title-sub{display:block}
 
 /* ---- Focus: the page frame's width and title, the ⋯ in the title row, not pinned to the window ---- */
-html[data-look=a] .cm-fpane>.page.fp.pj{max-width:calc(var(--page-max) + 2 * var(--s8))}
+html[data-look=a] .cm-fpane>.page.fp.pj{max-width:calc(var(--page-narrow) + 2 * var(--s8))}
 html[data-look=a] .cm-fpane>.page.fp.pj:has(>.pj-grid[data-solo]){max-width:calc(var(--read-w) + 2 * var(--s8))}
-html[data-look=a] .cm-fpane .pj-top .pj-menu-b,html[data-look=a][data-has-band] body .cm-fpane .pj-top .pj-menu-b{position:static}
+html[data-look=a] .cm-fpane .pj-top .pj-menu-b{position:static}   /* a notice bar at the top (data-has-band) changes nothing here: a rule that moved .pj-top for it put the ⋯ off the screen (12-24) */
 @container app (width < 701px){
   html[data-look=a] #main .cm:not([data-list]) .cm-fpane .pj-bar-name{display:none}
   html[data-look=a] #main .cm .cm-fpane .pj-hd .pj-name{position:static;width:auto;height:auto;overflow:hidden;clip-path:none;white-space:normal}
@@ -743,6 +768,8 @@ html[data-look=a] .page.sa [data-key=memory] .lr-in>.frow-end{grid-column:2}
   html[data-look=a] .kb .kb-phone.kb-find{top:0;margin:0;padding:6px var(--s4) var(--s3) 58px}
   html[data-look=a] .kb .kb-phone.kb-home{gap:var(--s5);padding-top:var(--s2)}
   html[data-look=a] .kb .kb-phone.kb-find .kb-q input{height:var(--tap)}
+  html[data-look=a] .kb .kb-top{padding-left:58px}   /* a folder's crumbs sit beside the ≡, as the search does */
+  html[data-look=a] .kbt-back{margin:0 0 var(--s2) 42px}   /* Knowledge over time: its way back, clear of the ≡ too */
 }
 
 /* ---- Hive on a phone: All agents' tools in three rows (search; status; filters, columns and sort); Timeline's in one ---- */

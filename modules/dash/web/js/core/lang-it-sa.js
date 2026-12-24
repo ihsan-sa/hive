@@ -14,9 +14,17 @@ const SELF = {
   "Weekly use not read yet": "Uso settimanale non ancora letto",
   "Style": "Stile",
   "For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites.": "Per i siti che respingono gli agenti, come Etsy o Mouser: accedi una volta con il browser dell’Hive e gli agenti leggono le pagine. Non comprano, pubblicano o modificano mai nulla. Niente banche o siti di pagamento.",
+  "Sign in for a year": "Accedi per un anno",
+  "Signed out again and again? A sign-in for a year has nothing to renew until it ends. But your Hive may not see how much of the account is used, and then it can't stop at your limit.": "Vieni disconnesso di continuo? Un accesso per un anno non ha nulla da rinnovare finché non scade. Ma il tuo Hive potrebbe non vedere quanto dell'account è usato, e allora non può fermarsi al tuo limite.",
+  "Claude didn't take that code. Open the sign-in page again and paste the new code.": "Claude non ha accettato quel codice. Riapri la pagina di accesso e incolla il nuovo codice.",
+  "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude ha accettato il codice. Ora l'accesso viene provato con una breve esecuzione; può richiedere fino a tre minuti.",
+  "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude ha creato l'accesso, ma un'esecuzione di prova non è riuscita, quindi non è cambiato nulla. Riprova tra qualche minuto.",
+  "The sign-in didn't finish, so nothing changed. Try again.": "L'accesso non è stato completato, quindi non è cambiato nulla. Riprova.",
   __patterns: [
+    [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "Accesso effettuato all'account $1. Dura fino al $2. L'Hive potrebbe non vedere quanto di questo account è usato, e allora il suo limite non può fermare le esecuzioni.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("it", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "Non usare $1"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "$1 della settimana usato"],
+    [/^Sign-in ends (.+)$/, "L'accesso scade il $1"],
   ],
 };
 export default SELF;

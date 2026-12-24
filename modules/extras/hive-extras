@@ -30,6 +30,16 @@ def clip(s, n=CLIP):
     return s if len(s) <= n else s[:n] + f"\n[... clipped, {len(s) - n} more characters]\n"
 
 
+def boxed_only():
+    """The sandbox is on and this runs outside it. Agents write what these commands read, so they'd be running an agent's words, or its repo's settings, with the whole account."""
+    core = HOME / "core"
+    if not (core / "sandbox.py").is_file():
+        return False
+    sys.path.insert(0, str(core))
+    import sandbox
+    return sandbox.on() and not sandbox.boxed_here()
+
+
 def emit(text, a, cwd=None):
     """Print the prompt, or with --run hand it to a fresh claude -p and print its answer."""
     if not getattr(a, "run", False):
@@ -283,6 +293,8 @@ def main():
     p.set_defaults(f=cmd_practice)
 
     a = ap.parse_args()
+    if a.cmd not in ("pace", "practice") and boxed_only():
+        sys.exit(f"hive-extras: with the sandbox on, `{a.cmd}` runs only inside it: ask an agent to run it for you")
     a.f(a)
 
 

@@ -271,6 +271,8 @@ export default {
     [/^(is|are) finishing for (.+), which has ended(?: \((.+)\))?(\.?)$/, (_, v, who, a, dot) => `${v === "is" ? "sta finendo" : "stanno finendo"} per ${who === "an agent" ? "un agente" : who}, che ha terminato${a ? " (" + a + ")" : ""}${dot}`],
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `Nessun agente della bacheca l'ha avviato, quindi non c'è nessuno a cui scrivere in merito. Lo esegue ${w === "Something outside the board" ? "qualcosa fuori dalla bacheca" : w === "the Hive" ? "l'Hive" : w}.`],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `${a} ${pl(a, "agente", "agenti")} e ${help(n)} ${pl(a, "ha", "hanno")} terminato nelle ultime 24 ore.`],
+    [/^started by (\S+)$/, (_, w) => `avviato da ${w}`],
+    [/^started by (\S+) at (.+)$/, (_, w, t) => `avviato da ${w} alle ${t}`],
     [/^not started by an agent (is|are) also running\.$/, (_, v) => (v === "is" ? "non avviato da un agente è anch'esso in corso." : "non avviati da un agente sono anch'essi in corso.")],
     [/^(\d+) process(es)?$/, (_, n) => `${n} ${pl(n, "processo", "processi")}`],
     [/^(\d+) process(es)? · Claude Code or Codex run by a session or program outside the board$/, (_, n) => `${n} ${pl(n, "processo", "processi")} · Claude Code o Codex eseguito da una sessione o da un programma fuori dalla bacheca`],

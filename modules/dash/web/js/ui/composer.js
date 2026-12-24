@@ -13,10 +13,10 @@ import { stopNow } from "../actions.js";
 import { S, can, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, KEPT_NOTE } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { foci, focusById, focusOf, focusName, listed, threadLine } from "../core/foci.js";
-import { go } from "../core/router.js";
+import { go, moves } from "../core/router.js";
 import { isAgent, agentish, isRunning, agentCard, agentMono, agentLabel, labelCodes, capFirst, ownStep, plainStep, inConversation, agentStatus, threadPeople, partner, displayText, chatText, typedText, threadTitle, threadState, modelName } from "../core/model.js";
 import { short, mdPlain, now, fix, excerpt } from "../core/format.js";
-import { button, fieldErr, icon, input, invalid, statusDot } from "./kit.js";
+import { backBeside, button, fieldErr, icon, input, invalid, statusDot } from "./kit.js";
 import { sixSeven } from "../core/sixseven.js";
 import { startCall, phoneReady, inCall } from "./phone.js";
 import { startStudy } from "./study.js";
@@ -29,6 +29,7 @@ import { delivery } from "./message.js";   // circular, used only at render time
 import { inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage, pinHold, unpinHold, holdKept } from "../ink/store.js";
 import { thumb as inkThumb, sheetTitle, openFocus } from "../ink/sheet.js";
 import { afterClose } from "./backclose.js";
+import { lookA } from "./looka.js";
 
 // menu: which of the bar's menus is open (to | add | aa | model), or false. mode: thread → "interrupt" while armed.
 // sent: thread → the interrupt just sent there ({who, it, at, seen}), for the live line's stopping → reading → normal.
@@ -60,7 +61,7 @@ export function draft(th) {
   const k = dkey(th); let d = D.get(k);
   if (!d) {
     let v = {}; try { v = JSON.parse(localStorage.getItem(k) || "{}"); } catch (e) {}
-    d = { th: th || null, text: v.text || "", replyId: v.reply || null, reply: null, quote: v.quote || null, to: v.to || null, name: v.name || "", naming: !!v.name, model: v.model || "", effort: v.effort || "", focus: v.focus || "", track: v.track || "", files: [], fsig: "", err: "" };
+    d = { th: th || null, text: v.text || "", replyId: v.reply || null, reply: null, quote: v.quote || null, to: v.to || null, name: v.name || "", naming: !!v.name, model: v.model || "", effort: v.effort || "", focus: v.focus || "", track: v.track || "", auto: !!v.auto, files: [], fsig: "", err: "" };
     D.set(k, d); loadFiles(d);
     // A reload puts the draft back and the caret in it (R-1111-r16a), but not on a phone, where it would raise the keyboard.
     if (d.text && performance.now() < 8000 && innerWidth > 600) CP.focus = true;
@@ -79,9 +80,18 @@ export function hasDraft(th) {
   const d = D.get(dkey(th)); if (d && (d.text.trim() || d.files.length)) return true;
   try { return !!(JSON.parse(localStorage.getItem(dkey(th)) || "{}").text || "").trim(); } catch (e) { return false; }
 }
+/** The next new chat goes in this project (and named track in it), from a project page's New chat. auto: the page picked it, not the picker,
+ *  so an abandoned one is let go once the home or another New chat is opened. "" lets go of one the page picked. */
+export function newChatIn(focus, track) {
+  const d = draft(null); if (!focus && !d.auto) return;
+  d.focus = focus || ""; d.track = focus && track || ""; d.auto = !!focus; keep(d);
+}
+/** Which project the new chat in root's box goes to: its send carries none, so rootbox.js files the chat once it is posted. took() lets the pick go. */
+const filing = () => { const d = draft(null); return d.focus ? { focus: d.focus, track: d.track || "" } : null; };
+const filingTook = () => { const d = draft(null); d.focus = d.track = ""; d.auto = false; keep(d); refresh(); };
 function keep(d) {
   const k = dkey(d.th), rid = d.reply ? d.reply.id : d.replyId;
-  try { if (d.text || rid || d.quote || d.to || d.name || d.model || d.effort || d.focus) localStorage.setItem(k, JSON.stringify({ text: d.text, reply: rid, quote: d.quote, to: d.to, name: d.name, model: d.model, effort: d.effort, focus: d.focus, track: d.track || "" })); else localStorage.removeItem(k); } catch (e) {}
+  try { if (d.text || rid || d.quote || d.to || d.name || d.model || d.effort || d.focus) localStorage.setItem(k, JSON.stringify({ text: d.text, reply: rid, quote: d.quote, to: d.to, name: d.name, model: d.model, effort: d.effort, focus: d.focus, track: d.track || "", ...(d.auto ? { auto: true } : {}) })); else localStorage.removeItem(k); } catch (e) {}
   keepFiles(d);
 }
 // Files attached and not sent stay with the draft too, until sent or removed (the person, 11300015c8aa: "drafts should exist as well as for
@@ -422,14 +432,29 @@ export function boxSettle(it, how, id) {
   refresh();
 }
 /** Messages for one thread (or null: new work) not on the board yet. */
-export function outFor(th) { prune(); return OUT.filter(x => x.th === (th || null)); }
+export function outFor(th) { prune(); const l = OUT.filter(x => x.th === (th || null)), up = onBoard(th, l); return up.size ? l.filter(x => !up.has(x)) : l; }
+// A board update can bring a post before the server's answer to its send does: its bubble isn't drawn beside it (12240846d7e7). Only not drawn:
+// it stays in OUT until the answer, so a send that fails still shows. One post hides one bubble, the oldest first.
+function onBoard(th, l) {
+  const up = new Set(), used = new Set(); if (!th || sideMain(th)) return up;
+  for (const it of l) if (!it.boxed && !it.id && it.state === "sending") { const p = landedPost(it, used); if (p) { used.add(p.id); up.add(it); } }
+  return up;
+}
 // A quiet resend looks as it did: no redraw. The net mark redraws one the Hive refused on its way back: it kept "goes by itself" and never went (2026-12-13).
 export const outSig = th => outFor(th).map(x => x.lid + (x.quiet && x.state === "sending" ? "failed" : x.state) + (x.net ? "n" : "") + (x.uploading ? "u" : "")).join();
 
+// The new chat a send started opens by itself, unless you moved on meanwhile (another page, or New chat again): then the page and what you
+// type stay (12240846d7e7). Still there and typing on: those words are for the chat just started, so they go along to its box.
+function openSent(it) {
+  if (it.moves !== moves()) return;
+  const el = field(null), typing = !!el && document.activeElement === el;
+  moveDraft(null, it.th); if (typing) CP.focus = true;
+  go("comms", it.th);
+}
 // quiet: a resend that goes by itself (netRetry). Its bubble keeps "Not sent … goes by itself" while it tries (message.js), it tries once with
 // no waits (netRetry has its own), and a file shows no "Uploading…": after a reload with the Hive down the bubble said "Uploading…" for 30 s.
 async function deliver(it, quiet) {
-  it.state = "sending"; it.quiet = !!quiet; if (!quiet) it.err = ""; refresh();
+  it.state = "sending"; it.quiet = !!quiet; if (!quiet) { it.err = ""; it.moves = moves(); } refresh();
   // A long upload renews this tab's claim, so another tab doesn't offer to send it a second time.
   const claim = it.files.length ? setInterval(() => saveUnsent(), CLAIM_MS / 3) : 0;
   if (it.tried) saveUnsent();
@@ -438,7 +463,8 @@ async function deliver(it, quiet) {
     const res = await post("/api/post", { text: it.wire, thread: sideMain(it.th) || it.th || it.name || null, reply_to: it.reply ? it.reply.id : null, files: it.refs, simple: simpleOn(), model: it.model || null, effort: simpleOn() ? null : it.effort || null, quote: it.quote || null, ...(it.interrupt ? { interrupt: true } : {}), ...(!it.th && it.focus ? { focus: it.focus, ...(it.track ? { track: it.track } : {}) } : {}), ...(kindOf(it.wire)[0] ? { plain_word: true } : {}) });   // send() sent it here, not to the card, on purpose (no card for it): dash.py stale_word
     it.id = res.id; it.state = "sent"; it.quiet = false; const thr = it.th;
     if (inkSids(it).length) { unpinHold(it.uid); dispatchEvent(new CustomEvent("ink:sent", { detail: { th: thr, sids: inkSids(it) } })); }   // the Write page says Sent ✓ only now (sheet.js openFocus)
-    if (!it.th && res.thread) { it.th = res.thread; go("comms", res.thread); loadApp(); }   // the server files it under the focus picked in the box (and the agent gets that group's instructions, E37); a failure leaves it in Misc, where the title menu can file it
+    if (res.id) CLAIMED.add(res.id);
+    if (!it.th && res.thread) { it.th = res.thread; openSent(it); loadApp(); }   // the server files it under the focus picked in the box (and the agent gets that group's instructions, E37); a failure leaves it in Misc, where the title menu can file it
     else if (sideMain(thr) && res.thread) { it.th = res.thread; window.dispatchEvent(new CustomEvent("cp:side", { detail: { key: thr, thread: res.thread, uid: it.uid, about: it.about || null } })); loadApp(); }   // a new side chat: the panel goes on to its thread
     else if (res.thread && res.thread !== it.th) { it.th = res.thread; it.aside = true; it.text = it.text.replace(/^\s*\/btw\s*/i, ""); import("./sidechat.js").then(m => m.openSideChat(res.thread, { main: thr })); loadApp(); }   // /btw: it lives in the side thread, opened as a side chat beside this one (sidechat.js); stay here
     poll();
@@ -466,17 +492,21 @@ let netT = 0, netN = 0;
 // A connection that dropped after the Hive took the post looks the same as one that never reached it, and /api/post doesn't know a repeat:
 // before it goes again, a post from the person in that thread that ends with the words sent (the server only puts its notes and the name in
 // front: dash.py person_post) and has its files, from at most 2 s before Send, settles it instead.
-function netLanded(it) {
-  if (!it.th || sideMain(it.th)) return false;   // new work and a new side chat: the post makes the thread, so there is nothing to look in
+function landedPost(it, used = CLAIMED) {
+  if (!it.th || sideMain(it.th)) return null;   // new work and a new side chat: the post makes the thread, so there is nothing to look in
   const ps = (S.threads.get(it.th) || {}).posts || [], want = String(it.wire || "").trim(), names = (it.files || []).map(f => f.name);
   for (let i = ps.length - 1; i >= 0 && ps[i].t >= it.t - 2000; i--) {
     const p = ps[i], have = (p.files || []).map(f => f.name);
-    if (p.from !== "person" || CLAIMED.has(p.id) || !(want || names.length) || !String(p.text || "").trim().endsWith(want) || !names.every(n => have.includes(n))) continue;
-    CLAIMED.add(p.id); it.id = p.id; it.state = "sent"; it.err = ""; it.net = false;
-    if (inkSids(it).length) { unpinHold(it.uid); dispatchEvent(new CustomEvent("ink:sent", { detail: { th: it.th, sids: inkSids(it) } })); }
-    fdo("readwrite", s => s.delete("out:" + it.uid)); saveUnsent(); refresh(); return true;
+    if (p.from !== "person" || CLAIMED.has(p.id) || used.has(p.id) || it.old && it.old.has(p.id) || !(want || names.length) || !String(p.text || "").trim().endsWith(want) || !names.every(n => have.includes(n))) continue;
+    return p;
   }
-  return false;
+  return null;
+}
+function netLanded(it) {
+  const p = landedPost(it); if (!p) return false;
+  CLAIMED.add(p.id); it.id = p.id; it.state = "sent"; it.err = ""; it.net = false;
+  if (inkSids(it).length) { unpinHold(it.uid); dispatchEvent(new CustomEvent("ink:sent", { detail: { th: it.th, sids: inkSids(it) } })); }
+  fdo("readwrite", s => s.delete("out:" + it.uid)); saveUnsent(); refresh(); return true;
 }
 function netSoon(ms) { clearTimeout(netT); netT = setTimeout(netRetry, ms ?? Math.min(120e3, 5000 * 2 ** netN++)); }
 async function netRetry() {
@@ -497,6 +527,7 @@ function queue(th, d, r, interrupt = false) {
   // With files, it is kept as unsent from now: a reload or a closed tab mid-upload leaves it here to Try again.
   if (it.files.length) { it.tried = true; it.kept = fdo("readwrite", s => s.put(it.files.map(f => f.file), "out:" + it.uid)); }
   it.inks = inkSids(it); pinHold(it.uid, th, it.inks);   // its strokes stay on screen however long it waits to go (ink/store.js)
+  it.old = new Set(boxPosts(it.th).filter(p => p.from === "person").map(p => p.id));   // on the board before Send: never this message
   OUT.push(it); deliver(it);
   return it;
 }
@@ -523,7 +554,7 @@ function send(th) {
   const it = queue(th, d, r, int);
   if (th) delete CP.mode[th];
   if (int) CP.sent[th] = { who: r.who, it, at: Date.now(), seen: 0 };
-  Object.assign(d, { text: "", files: [], reply: null, replyId: null, quote: null, to: null, name: "", naming: false, err: "", model: "", effort: "", focus: "" }); keep(d);   // the focus resets: a new conversation starts with no focus (the person, 2026-11-08)
+  Object.assign(d, { text: "", files: [], reply: null, replyId: null, quote: null, to: null, name: "", naming: false, err: "", model: "", effort: "", focus: "", track: "", auto: false }); keep(d);   // the focus resets: a new conversation starts with no focus (the person, 2026-11-08)
   if (CP.th === th) { CP.ac = null; CP.menu = false; CP.hist = null; } if (!SB.open) SB.say = "";
   const el = field(th); if (el) { el.value = ""; if (!writePage()) el.focus(); }   // morph leaves a focused field alone, so clear it here; under the whiteboard a focus would raise the keyboard
   refresh(); window.dispatchEvent(new CustomEvent("cp:sent", { detail: { th } }));
@@ -611,7 +642,7 @@ addEventListener("ink:ask", e => {
 });
 // Lists carry on (the person, 11040216f6f2): Enter at the end of "1. x" or "- x" starts the next item,
 // Enter on an empty item ends the list, and Enter anywhere else sends as before.
-const ITEM = /^([ \t]*)(?:([-*•])|(\d{1,3})([.)]))[ \t]+(.*)$/;
+export const ITEM = /^([ \t]*)(?:([-*•])|(\d{1,3})([.)]))[ \t]+(.*)$/;
 function listEnter(th, n) {
   const v = n.value, at = n.selectionStart;
   if (at !== n.selectionEnd || (v[at] && v[at] !== "\n")) return false;
@@ -1016,17 +1047,29 @@ function typedModel(text) { const w = named(text); return MODEL_WORDS.includes(w
 /** A new conversation's focus (the person, 110715182bab): the home card it is filed under, Misc when none. Prefilled when it starts from a focus. */
 function focusPick(d) {
   const fs = foci(); if (!fs.length && !d.focus) return null;
-  const open = CP.menu === "focus", f0 = d.focus && fs.find(f => f.id === d.focus), t0 = f0 && d.track && (f0.tracks || []).find(t => t.id === d.track), label = d.focus ? (f0 ? f0.name || f0.id : d.focus) + (t0 ? " › " + (t0.name || t0.id) : "") : "No focus";
-  const pick = v => { if (v !== d.focus) d.track = ""; d.focus = v; keep(d); CP.menu = false; refresh(); };
+  const open = CP.menu === "focus", f0 = d.focus && fs.find(f => f.id === d.focus), t0 = f0 && d.track && (f0.tracks || []).find(t => t.id === d.track), label = d.focus ? (f0 ? f0.name || f0.id : d.focus) + (t0 ? " › " + (t0.name || t0.id) : "") : (lookA() ? "No project" : "No focus");
+  const pick = v => { if (v !== d.focus) d.track = ""; d.focus = v; d.auto = false; keep(d); CP.menu = false; refresh(); };
   return h("div", { class: "pop cp-fpop", "data-key": "focus" },
-    h("button", { type: "button", class: "dd cp-fbtn", "data-picked": d.focus ? "" : null, "aria-haspopup": "listbox", "aria-expanded": String(open), "aria-label": "Focus: " + label,
-      title: t0 ? label : "Which focus this conversation is filed under on the home; No focus leaves it in Other", onclick: toggle("focus") },
-      h("span", { class: "cp-lab", "aria-hidden": "true" }, "Focus"), icon("folder", { cls: "cp-ficon" }), h("span", { class: "cp-fname" }, t0 ? t0.name || t0.id : label), icon("chevron")),
-    open ? h("div", { class: "menu cp-fmenu", role: "listbox", "aria-label": "Focus", "data-side": "bottom-end", "data-w": "wide", "data-key": "fm" },
-      menuHead("Filed under on the home", "h"),
-      menuItem("No focus", "Leaves it in Other", () => pick(""), { role: "option", key: "f:", sel: !d.focus }),
+    h("button", { type: "button", class: "dd cp-fbtn", "data-picked": d.focus ? "" : null, "aria-haspopup": "listbox", "aria-expanded": String(open), "aria-label": (lookA() ? "Project: " : "Focus: ") + label,
+      title: t0 ? label : (lookA() ? "The project this chat goes in" : "Which focus this conversation is filed under on the home; No focus leaves it in Other"), onclick: toggle("focus") },
+      h("span", { class: "cp-lab", "aria-hidden": "true" }, (lookA() ? "Project" : "Focus")), icon("folder", { cls: "cp-ficon" }), h("span", { class: "cp-fname" }, t0 ? t0.name || t0.id : label), icon("chevron")),
+    open ? h("div", { class: "menu cp-fmenu", role: "listbox", "aria-label": (lookA() ? "Project" : "Focus"), "data-side": "bottom-end", "data-w": "wide", "data-key": "fm" },
+      menuHead((lookA() ? "Put it in a project" : "Filed under on the home"), "h"),
+      menuItem((lookA() ? "No project" : "No focus"), (lookA() ? "Leaves it in Chats" : "Leaves it in Other"), () => pick(""), { role: "option", key: "f:", sel: !d.focus }),
       fs.map(f => menuItem(f.name || f.id, null, () => pick(f.id), { role: "option", key: "f:" + f.id, sel: f.id === d.focus })),
       d.focus && !f0 ? menuItem(d.focus, null, () => pick(d.focus), { role: "option", key: "f:cur", sel: true }) : null) : null);
+}
+/** The same pick over root's signed box. A plain select: its list opens over the framed box and closes by itself, where a menu of ours could not. */
+function projPick(d) {
+  const fs = foci(); if (!fs.length && !d.focus) return null;
+  const f0 = fs.find(f => f.id === d.focus), t0 = f0 && d.track && (f0.tracks || []).find(t => t.id === d.track);
+  const name = f => focusName(f) + (f === f0 && t0 ? " › " + (t0.name || t0.id) : "");
+  return h("label", { class: "cp-proj", "data-key": "proj", "data-picked": d.focus ? "" : null }, icon("folder"),
+    h("select", { "aria-label": "Project", title: "The project this chat goes in", value: d.focus,
+      onchange: (e, n) => { if (n.value !== d.focus) d.track = ""; d.focus = n.value; d.auto = false; keep(d); refresh(); } },
+      h("option", { value: "", selected: !d.focus ? "" : null }, "No project"),
+      fs.map(f => h("option", { value: f.id, selected: f.id === d.focus ? "" : null, "data-content": "" }, name(f))),
+      d.focus && !f0 ? h("option", { value: d.focus, selected: "" }, d.focus) : null));
 }
 // ---- @ names: agents, foci and threads, each with where it is and what it's on (the person, 11071752e4c2) ----
 /** The words a row is found by, lower-cased: name, model, thread name and title, its status line, its focus. */
@@ -1082,7 +1125,7 @@ function acRows(th) {
   return out;
 }
 /** The @ list's three groups, in this order, and how many rows each shows. A "word" row (new, a model) sits with the agents. */
-const GROUPS = [["agent", "Agents", 5], ["focus", "Focuses", 3], ["thread", "Conversations", 4]];
+const GROUPS = () => [["agent", "Agents", 5], ["focus", lookA() ? "Projects" : "Focuses", 3], ["thread", "Conversations", 4]];   // asked at each draw: looka.js loads after this file
 const groupOf = r => (r.kind === "word" ? "agent" : r.kind);
 /** How close a row is to the typed words: a name that starts with a word beats one that holds it, which beats a title, which
  *  beats a hit only in its status line, tags or summary. */
@@ -1101,12 +1144,12 @@ function acNames(th, q) {
     const here = new Set(th ? threadPeople(th) : []), own = rows.filter(r => r.kind === "agent" && here.has(r.word)), fx = rows.filter(r => r.kind === "focus");
     const rest = rows.filter(r => r.kind === "agent" && !here.has(r.word)).slice(0, Math.max(0, 9 - own.length - fx.length));
     pick = [...own, ...rest, rows.find(r => r.word === "new"), ...fx].filter(Boolean);
-    return GROUPS.flatMap(([k]) => pick.filter(r => groupOf(r) === k));
+    return GROUPS().flatMap(([k]) => pick.filter(r => groupOf(r) === k));
   }
   const hit = rows.filter(r => ws.every(w => r.hay.includes(w))).map((r, i) => ({ r, i, c: closeness(r, ws) }));
   hit.sort((a, b) => b.c - a.c || a.i - b.i);
   const best = k => { const x = hit.find(x => groupOf(x.r) === k); return x ? x.c : -1; };   // the group holding the closest row leads; ties keep Agents, Focuses, Conversations
-  return GROUPS.map((g, i) => [g, i]).sort((a, b) => best(b[0][0]) - best(a[0][0]) || a[1] - b[1])
+  return GROUPS().map((g, i) => [g, i]).sort((a, b) => best(b[0][0]) - best(a[0][0]) || a[1] - b[1])
     .flatMap(([[k, , max]]) => hit.filter(x => groupOf(x.r) === k).slice(0, max).map(x => x.r));
 }
 /** The @ list's rows with a small heading over each group (the # list has one kind, so no headings). */
@@ -1115,7 +1158,7 @@ function acList(th) {
   if (a.none) return [h("div", { class: "cp-none meta", role: "status", "data-key": "none" }, `No one matches “${a.q.trim()}”`)];
   a.items.forEach((r, i) => {
     const g = a.mark === "#" ? null : groupOf(r);
-    if (g && g !== last) { out.push(h("div", { class: "menu-h", role: "presentation", "data-key": "h:" + g }, GROUPS.find(x => x[0] === g)[1])); last = g; }
+    if (g && g !== last) { out.push(h("div", { class: "menu-h", role: "presentation", "data-key": "h:" + g }, GROUPS().find(x => x[0] === g)[1])); last = g; }
     out.push(h("button", { type: "button", role: "option", class: "cp-opt", "data-key": r.word, "data-kind": r.kind, "aria-selected": String(i === a.i), onclick: () => acPick(th, r.word) }, ...optRow(r, a.mark || "@")));
   });
   return out;
@@ -1333,13 +1376,13 @@ function toMenu(th, r) {
     menuHead("Send to"),
     names.map(agentOpt),
     opt({ kind: "word", word: "new" }, "+", "A new agent", "Starts here, with this conversation to read"),
-    foci().length ? menuHead("A focus: its keeper gets it, marked with the focus", "h:foci") : null,
+    foci().length ? menuHead((lookA() ? "A project: the agent looking after it gets this" : "A focus: its keeper gets it, marked with the focus"), "h:foci") : null,
     foci().map(f => { const x = focusRow(f); return opt(x, "◆", x.name, x.keeper ? "Reaches the agent looking after it" : "Starts a new agent in its conversation"); }),
     menuSep("sep"),
     opt({ kind: "word", word: "btw" }, "+", "A new agent, on the side", "Answers in its own conversation; nobody here sees it"),
     h("p", { class: "cp-menu-n", "data-key": "note" }, r.why === "partner"
       ? `${Said(th, r.server)} wrote here last, so a message with no name would wake it. You've been talking to ${said(th, r.who)}, so Hive sends it there.`
-      : "Typing @ in your message searches agents, focuses and conversations; a name there sends it to that agent instead."));
+      : (lookA() ? "Typing @ in your message searches agents, projects and conversations; a name there sends it to that agent instead." : "Typing @ in your message searches agents, focuses and conversations; a name there sends it to that agent instead.")));
 }
 
 // ---- model: what the message starts (or moves) its agent on; the default, the picked one, or an @model typed in the text ----
@@ -1420,7 +1463,7 @@ function secretClick(th) {
   if (SB.open && SB.th !== th) closeSecrets();
   SB.th = th;
   if (SB.open && SB.lost) { dropSecrets(); return; }
-  if (!can("secrets")) { SB.open = false; SB.tone = "bad"; SB.say = "Saving a secret needs full mode, which ends when your sign-in does. Press \"Limited · sign in for full\" at the top, then press the lock again."; refresh(); return; }
+  if (!can("secrets")) { SB.open = false; SB.tone = "bad"; SB.say = "Full mode has ended. Sign in again, then press the lock."; refresh(); return; }
   if (SB.open) dropSecrets(); else openSecrets(th);
 }
 const secretsOn = () => can("secrets") || SB.lost || !!(S.app && S.app.secrets_on && S.app.mode === "expired");
@@ -1486,7 +1529,8 @@ const starts = (th, d) => [
  *  Plain buttons, not a menu: a menu here would open against the framed box, and a press in the frame could not close it. */
 function startRow(th, d) {
   return h("div", { class: "cp-start", role: "group", "aria-label": "Start", "data-key": "start" },
-    starts(th, d).map(([key, ic, name, what, go1]) => { const b = button(name, go1, { kind: "quiet", size: "s", icon: ic, title: what }); b.dataset.key = key; return b; }));
+    starts(th, d).map(([key, ic, name, what, go1]) => { const b = button(name, go1, { kind: "quiet", size: "s", icon: ic, title: what }); b.dataset.key = key; return b; }),
+    !th && S.app && !simpleOn() ? projPick(d) : null);
 }
 /** +: files, a voice memo, a secret, a call; your tools; at home, Name it…; Start a whiteboard or document; on a phone, Text size (Aa is hidden there). */
 function addPop(th, d, update) {
@@ -1584,9 +1628,9 @@ function replyChip(d) {
     h("button", { type: "button", class: "cp-x", title: "Cancel the reply (Esc)", "aria-label": "Cancel the reply", onclick: () => { d.reply = null; d.replyId = null; keep(d); refresh(); } }, "×"));
 }
 function quoteChip(d) {
-  const q = d.quote, first = q.text;
+  const q = d.quote, first = q.text, say = t => (d.th ? inConversation(d.th, () => labelCodes(t)) : labelCodes(t));   // the chip is read by the person: no agent code in the app look (the quote itself goes as written)
   return h("div", { class: "cp-reply cp-quote", "data-key": "quote" }, icon("reply"),
-    h("span", null, h("b", null, q.kind === "notes" ? "Attaching" : "Quoting " + ([q.who, q.where].filter(Boolean).join(", ") || "a message")), " · ", h("q", null, chipText(d.th ? inConversation(d.th, () => labelCodes(first)) : labelCodes(first)))),   // the chip is read by the person: no agent code in the app look (the quote itself goes as written)
+    h("span", null, h("b", null, q.kind === "notes" ? "Attaching" : "Quoting " + ([q.who && say(q.who), q.where].filter(Boolean).join(", ") || "a message")), " · ", h("q", null, chipText(say(first)))),
     h("button", { type: "button", class: "cp-x", title: "Remove the quote (Esc)", "aria-label": "Remove the quote", onclick: () => { d.quote = null; keep(d); refresh(); } }, "×"));
 }
 function filesRow(th, d) {
@@ -1605,6 +1649,7 @@ const waitsHere = (th, who) => { const st = threadState(th); return st.key === "
 /** composer({thread, update, place}): thread null is new work. place: thread | home | start (only changes the wording). */
 export function composer({ thread, update, place = "thread", autofocus, top, placeholder, onEsc }) {
   const side = place === "side", slot = side ? "side" : "main";
+  if (!thread && !side && draft(null).auto && !/^#comms\/(~|%7E)new/i.test(location.hash)) newChatIn("");   // the home: a project page's New chat was left unsent
   CP[side ? "side" : "update"] = update;
   const th = thread || null;
   // Framed by the word shell, this page keeps its own box (the person, 11250859f162: the shell's separate box lost the focus picker, file chips and
@@ -1638,7 +1683,7 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
     // The person, 1201005353aa: "comment on needs me ... doesnt attacht the needs me".
     const loose = !reply && d.quote && !d.quote.post ? d.quote : null;
     return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(reply && YN.get(th) === reply), hints: shellHints(th), top: [side ? null : startRow(th, d), top || null, loose ? quoteChip(d) : null, d.err ? h("p", { class: "cp-err", role: "alert", "data-key": "err" }, d.err) : null], place,
-      cb: { refresh, quote: () => { const x = draft(th); return !x.reply && !x.replyId && x.quote && !x.quote.post ? { who: x.quote.who, where: x.quote.where, text: x.quote.text, ...(x.quote.kind ? { kind: x.quote.kind } : {}), ...(x.quote.files ? { files: x.quote.files } : {}) } : null; },
+      cb: { refresh, ...(!th && !side ? { filing, filingTook } : {}), quote: () => { const x = draft(th); return !x.reply && !x.replyId && x.quote && !x.quote.post ? { who: x.quote.who, where: x.quote.where, text: x.quote.text, ...(x.quote.kind ? { kind: x.quote.kind } : {}), ...(x.quote.files ? { files: x.quote.files } : {}) } : null; },
         dropQuote: () => { const x = draft(th); if (x.quote && !x.quote.post) { x.quote = null; keep(x); refresh(); } },
         dropReply: () => { const x = draft(th); if (x.reply || x.replyId || (x.quote && x.quote.post)) { x.reply = null; x.replyId = null; if (x.quote && x.quote.post) x.quote = null; keep(x); refresh(); } } } });
   }
@@ -1676,6 +1721,7 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
         d.files.length ? filesRow(th, d) : null,
         SB.th === th && SB.open && (can("secrets") || SB.lost) ? secretRow() : null,
         SB.th === th && SB.say ? h("p", { class: "meta cp-ssay", "data-tone": SB.tone, role: "status", "data-key": "ssay" }, SB.say) : null,
+        SB.th === th && SB.say && SB.tone === "bad" ? backBeside() : null,
         !th && d.naming ? h("div", { class: "cp-name-row", "data-key": "name" }, input({ class: "input cp-name", placeholder: "A short name, like fix-contact-form", "aria-label": "Name for this job", value: d.name, oninput: (e, n) => { d.name = n.value; keep(d); } })) : null) : null,
       ac ? h("div", { class: "cp-ac", role: "listbox", "aria-label": "Names", "data-key": "ac", ...(ac.down ? { "data-down": "", style: `max-height:${ac.room}px;overflow-y:auto` } : {}) }, acList(th)) : null,
       fmtOpen() ? fmtBar(th) : null,

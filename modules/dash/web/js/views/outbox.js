@@ -81,13 +81,25 @@ function thumbs(d) {
   });
 }
 
-function itemBlock(d, ctx) {
-  const key = "ob:" + d.id, open = O.open.has(d.id), checks = d.root && d.root.checks && typeof d.root.checks === "object" ? Object.entries(d.root.checks) : [];
-  const acts = [];
+/** Approve and Reject for one waiting item: [] when there is nothing to press. */
+function actsOf(d, ctx) {
+  const key = "ob:" + d.id, acts = [];
   if (d.approvable && can("post")) acts.push(button("Approve…", () => approve(d, key, ctx), { kind: "primary", size: "s", cls: "ob-approve" }));
   if (d.state === "waiting" && d.tone !== "off") acts.push(button("Reject…", () => askWhy(ctx, { key, title: `Reject the email to ${d.to}?`, ok: "Reject",
     lead: "It is cancelled now and never sent. The agent that asked is told why in its thread.", body: { do: "reject", id: d.id }, done: "Rejected. The agent is told why in its thread." }), { size: "s", cls: "ob-reject" }));
-  const told = O.note[key];
+  return acts;
+}
+
+/** The Mail page's part (views/mail.js): the same two buttons under an email that waits here, and the read that feeds them. */
+export const loadOutbox = load;
+export function mailActs(id, ctx) {
+  const it = O.data && (O.data.items || []).find(x => x && x.id === id), d = it && model(it), acts = d ? actsOf(d, ctx) : [], told = O.note["ob:" + id];
+  return acts.length || told ? h("div", { class: "rc-buy-act" }, h("span", { class: "rc-buy-note", role: "status" }, told || ""), ...acts) : null;
+}
+
+function itemBlock(d, ctx) {
+  const key = "ob:" + d.id, open = O.open.has(d.id), checks = d.root && d.root.checks && typeof d.root.checks === "object" ? Object.entries(d.root.checks) : [];
+  const acts = actsOf(d, ctx), told = O.note[key];
   // Its own <details>, as block({fold}) draws it, with the open kept on the click itself: a re-render before the toggle event would undo it (kit.js section).
   const flip = (e, n) => { const el = n.parentNode; el.open ? O.open.delete(d.id) : O.open.add(d.id); };
   return h("details", { class: "blk", "data-key": key, open: open ? "" : null, ontoggle: (e, n) => { if (e.target === n) n.open ? O.open.add(d.id) : O.open.delete(d.id); } },
@@ -123,7 +135,7 @@ export default chatPlace("outbox", {
   id: "outbox", label: "Outbox", tab: () => can("files"),
   poll: { every: 30000, run: load },
   render(ctx) {
-    if (!can("files")) return needFull("Outbox", "Outbox");
+    if (!can("files")) return needFull("Outbox");
     const d = O.data;
     if (!d && !O.asked) { O.asked = true; load(ctx); }
     const head = pageHeader({ title: "Outbox", lead: "Every email an agent asked to send outside the Hive, and what became of it. Approve and Auto on open root's approval card, where you sign; Reject and Auto off act here at once." });

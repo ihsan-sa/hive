@@ -3,6 +3,7 @@
 const STATUS = {
   created: ["waiting", "Waiting for Link"], pending_approval: ["waiting", "Waiting in Link"], requires_action: ["waiting", "Waiting in Link"],
   approved: ["good", "Approved"], succeeded: ["good", "Approved"], done: ["good", "Bought"],
+  asking: ["waiting", "Asking Link"], "checkout started": ["good", "Checking out"], "ordered, not confirmed": ["good", "Ordered, receipt to come"], "check the order": ["bad", "Check the order"],
   choose: ["waiting", "Choose a way"],
   denied: ["bad", "Declined"], expired: ["off", "Expired"], canceled: ["off", "Canceled"], failed: ["bad", "Failed"],
 };

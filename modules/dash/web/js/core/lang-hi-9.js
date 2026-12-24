@@ -125,6 +125,8 @@ export default {
     [/^(is|are) finishing for (.+), which has ended(?: \((.+)\))?(\.?)$/, (_, v, who, a, dot) => `समाप्त हो चुके ${who === "an agent" ? "एजेंट" : who}${a ? " (" + a + ")" : ""} के लिए काम पूरा कर रहे हैं${dot ? "।" : ""}`],
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `बोर्ड के किसी एजेंट ने इसे शुरू नहीं किया, इसलिए इस बारे में लिखने के लिए कोई नहीं है। इसे ${w === "Something outside the board" ? "बोर्ड के बाहर की कोई चीज़" : w === "the Hive" ? "Hive" : w} चलाता है।`],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `पिछले 24 घंटों में ${a} एजेंट और ${n} सहायक समाप्त हुए।`],
+    [/^started by (\S+)$/, (_, w) => `${w} ने शुरू किया`],
+    [/^started by (\S+) at (.+)$/, (_, w, t) => `${w} ने ${t} पर शुरू किया`],
     [/^not started by an agent (is|are) also running\.$/, () => `जिन्हें किसी एजेंट ने शुरू नहीं किया, वे भी चल रहे हैं।`],
     [/^(\d+) process(es)?$/, (_, n) => `${n} ${n === "1" ? "प्रक्रिया" : "प्रक्रियाएँ"}`],
     [/^(\d+) process(es)? · Claude Code or Codex run by a session or program outside the board$/, (_, n) => `${n} ${n === "1" ? "प्रक्रिया" : "प्रक्रियाएँ"} · बोर्ड के बाहर किसी सत्र या प्रोग्राम द्वारा चलाया गया Claude Code या Codex`],

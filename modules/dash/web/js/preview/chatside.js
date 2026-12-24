@@ -5,9 +5,9 @@
 import { h, mount, selecting } from "../core/dom.js";
 import { S, heldStill } from "../core/store.js";
 import { firstSentence, mdPlain } from "../core/format.js";
-import { displayText, inConversation, isAgent, isOver, sameAct } from "../core/model.js";
+import { displayText, inConversation, isAgent, sameAct } from "../core/model.js";
 import { lookA } from "../ui/looka.js";
-import { waitsIn, waitOf, opensAt, waitKind } from "../core/needs.js";
+import { waitsIn, waitOf, openHere, opensAt, waitKind } from "../core/needs.js";
 import { openFor } from "../ui/threadmeta.js";
 import { flat, lineText, topicOf, liveAgo, sideParts } from "../views/comms.js";
 import { exact } from "../ui/when.js";
@@ -73,11 +73,12 @@ function parts(th) {
   if (p.reply && (intro || items.length)) out.push(h("p", { class: "meta cs-reply", "data-key": "reply", title: p.by || null }, p.age, button("Reply", () => { leaveSheet(); p.reply(); }, { kind: "quiet", size: "s", title: "Reply about this summary" })));
 
   // What waits on you here: every row the Needs you list has for this conversation, then what the card over the messages holds. An ask you put away, or that the look found over, stays
-  // off here too. Show goes where the list's row goes (needs.js opensAt): a row from the asks register has your own older message as its post.
-  const w = waitOf(th), rows = waitsIn(th), o = openFor(th), asks = [], shown = x => x.where === "now" || x.where === "older", postsOf = r => [r.post, r.opens, ...(r.alt || []).flatMap(a => [a.post, a.opens])];
-  const away = new Set(rows.filter(x => !shown(x)).flatMap(x => postsOf(x.w))), put = (id, text, t, act = text) => { const k = act.replace(/\W+/g, " ").trim().toLowerCase().slice(0, 60); if (k && !isOver(id) && !asks.some(a => a.k === k || (id && a.id === id) || sameAct(a.act, act))) asks.push({ k, id, text, t, act }); };
+  // off here too, and one whose line was closed goes by the list's own rule, so this and the chat's top agree. Until the half-hour summary is in, the chat's own open asks stand in for
+  // the list's rows, read or not (needs.js openHere). Show goes where the list's row goes (needs.js opensAt): a row from the asks register has your own older message as its post.
+  const w = waitOf(th), rows = waitsIn(th), own = openHere(th), o = own ? null : openFor(th), asks = [], shown = x => x.where === "now" || x.where === "older", postsOf = r => [r.post, r.opens, ...(r.alt || []).flatMap(a => [a.post, a.opens])];
+  const away = new Set(rows.filter(x => !shown(x)).flatMap(x => postsOf(x.w))), put = (id, text, t, act = text) => { const k = act.replace(/\W+/g, " ").trim().toLowerCase().slice(0, 60); if (k && !asks.some(a => a.k === k || (id && a.id === id) || sameAct(a.act, act))) asks.push({ k, id, text, t, act }); };
   for (const x of rows) if (shown(x)) { const s = clean(mdPlain(x.say || x.text)); put((x.st && x.st.post && x.st.post.id) || opensAt(x.w) || null, s, x.t, x.src === "live" && !x.say ? s.replace(/^[^:]{0,60}:\s*/, "") : s); }   // act: without the agent's name, which made any two asks of one agent read as one
-  if (o) for (const x of o.items.slice(0, 4)) if (!away.has(x.id)) put(x.id, clean(mdPlain((/for you\W*:\W*(.+)/i.exec(x.text) || [])[1] || "")), x.t);
+  for (const x of own ? own.map(r => r.st.post) : o ? o.items.slice(0, 4) : []) if (!away.has(x.id)) put(x.id, clean(mdPlain((/for you\W*:\W*(.+)/i.exec(x.text) || [])[1] || "")), x.t);
   // The list's own name for it, so the panel and the list say the same.
   const name = !lookA() ? "Waiting on you" : asks.length === 1 && w && w.where && waitKind(w.w) === "thoughts" ? "Your thoughts wanted" : "Blocked on you";
   if (asks.length) out.splice(intro ? 1 : 0, 0, sec("waits", name, h("ul", { class: "cs-list cs-waits" }, asks.map(a => h("li", { "data-key": "w:" + a.k },

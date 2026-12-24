@@ -14,7 +14,8 @@ import { threadState, isSystemThread, btwParent, displayText, agentLabel, isAgen
 import { seen, IB } from "./inbox.js";
 import { simpleOn } from "./simple.js";
 import { firstSentence, askSentence, mdPlain, short, now, DAY, MIN } from "./format.js";
-import { faded, archived, meta as tmeta } from "../ui/threadmeta.js";
+import { faded, archived, meta as tmeta, openFor } from "../ui/threadmeta.js";
+import { fociUnread } from "./foci.js";
 import { postHref, threadHref } from "./router.js";
 
 export const NEEDS_FOR = ASK_FOR, NEEDS_EVERY = 5 * MIN;
@@ -206,15 +207,15 @@ export const opensAt = w => (w && (w.opens != null ? w.opens : w.post)) || "";
  *  finds it. A link, not a jump: it also finds a post that isn't read in yet. With `th`, the link of a named conversation: at the post only when the post is there. */
 export const waitHref = (w, th) => { const o = opensAt(w), p = S.byId[o], at = (p && p.th) || w.opensTh || w.th || w.thread; return th && th !== at ? threadHref(th) : postHref(o ? at : w.th || w.thread, o); };
 export const rowWords = w => (w && (w.say || w.text)) || "";
+/** An open "For you:" line as a live row: on the list for one written since the summary was made (sinceFile), and in the open chat until the summary is in (openHere). */
+const askRow = p => { const st = { key: "foryou", label: "new reply for you", who: p.from, post: p }; return { th: p.th, text: liveText({ st }), t: p.t, src: "live", st, post: p.id, say: "" }; };
 /** The "For you:" lines written since the summary file was made, which it can't hold yet: `rows`, those still open, as live rows, and `overtaken(post)`, whether its agent has since asked
  *  for the same step again. Without them an ask was on no list from the moment they read it (threadState), or while an agent worked in its chat, for up to half an hour (12231311ede6). */
 function sinceFile(at, drop, has) {
   const rows = [], newer = new Map(), of = p => newer.get(p.th + " " + p.from) || [], overtaken = p => !!p && of(p).some(q => q.t > p.t && gaveWay(p, q));
   for (let i = S.posts.length - 1; i >= 0 && S.posts[i].t > at; i--) {
     const p = S.posts[i]; if (!isAgent(p.from) || !FOR_YOU.test(p.text || "")) continue;
-    if (stepLine(p) && !has(p.id) && !isOver(p.id) && shownHere(p.th) && !(drop[p.th] && drop[p.th] * 1e3 >= p.t) && !overtaken(p) && !stepAnswered(p)) {
-      const st = { key: "foryou", label: "new reply for you", who: p.from, post: p }; rows.push({ th: p.th, text: liveText({ st }), t: p.t, src: "live", st, post: p.id, say: "" });
-    }
+    if (stepLine(p) && !has(p.id) && !isOver(p.id) && shownHere(p.th) && !(drop[p.th] && drop[p.th] * 1e3 >= p.t) && !overtaken(p) && !stepAnswered(p)) rows.push(askRow(p));
     newer.set(p.th + " " + p.from, [...of(p), p]);
   }
   return { rows, overtaken };
@@ -252,8 +253,10 @@ function waitingOnNow() {
     const asks = [], had = new Set();
     for (const w of (v && v.waiting) || []) {
       const t = w && w.at ? Date.parse(w.at) : 0;
-      if (!w || w.stale || !w.thread || (drop[w.thread] && drop[w.thread] * 1e3 >= t) || (!w.ask && !(w.also || []).length && (isOver(w.post) || since.overtaken(S.byId[w.post])))) continue;
-      const row = { th: w.thread, text: rowText(w), t, src: "file", post: w.post || null, opens: w.opens, ...(w.opens_th ? { opensTh: w.opens_th } : {}), say: w.say || "", ...(w.confirmed ? { seenAt: Date.parse(w.confirmed) } : {}) };
+      // A row with no ask number goes when its line is closed (its own post's, or the one it opens at). A numbered ask stands while its number is open, also when a line that asked it was
+      // closed as a copy of a newer one. A chat's top and the panel beside it both read these rows, so they agree (122318135b9c).
+      if (!w || w.stale || !w.thread || (drop[w.thread] && drop[w.thread] * 1e3 >= t) || (!w.ask && !(w.also || []).length && (isOver(w.post) || isOver(w.opens) || since.overtaken(S.byId[w.post])))) continue;
+      const row = { th: w.thread, text: rowText(w), t, src: "file", post: w.post || null, opens: w.opens, ...(w.opens_th ? { opensTh: w.opens_th } : {}), say: w.say || "", ...(w.card ? { card: w.card } : {}), ...(w.confirmed ? { seenAt: Date.parse(w.confirmed) } : {}) };
       const same = `${w.post || w.thread}\n${row.text}`;
       const ask = { ids: [w.post, w.opens], text: row.text };
       if (had.has(same) || answeredSince(row.th, Math.max(t, row.seenAt || 0), ask) || (w.opens_th && answeredSince(w.opens_th, Math.max(Date.parse(w.opens_t) || Infinity, row.seenAt || 0), ask))) continue;   // once they've answered it, it's not waiting on them; an ask the register re-read since (confirmed) counts from that read. One asked in another chat (opens_th) is answered there too
@@ -262,7 +265,7 @@ function waitingOnNow() {
     asks.sort((a, b) => b.t - a.t);
     const postsOf = w => [w.post, w.opens].filter(Boolean);
     for (const w of asks) {
-      const posts = postsOf(w), s = bulletAt(posts) || saidBySummary(w, out.filter(x => !x.took));
+      const posts = postsOf(w), s = bulletAt(posts) || out.find(x => w.card && x.src === "summary" && !x.took && x.focus === w.card.focus && x.text === w.card.text) || saidBySummary(w, out.filter(x => !x.took));   // w.card: the card's line the file says this row covers
       // the chat's own live row for the same ask: at the same post, or saying the same act from another one
       const l = out.find(x => x.src === "live" && !x.took && (posts.includes(x.post) || (x.th === w.th && ["asks", "foryou"].includes(x.st.key) && sameAct(x.text.replace(/^[^:]{0,60}:\s*/, ""), w.text))));
       if (s) { toBullet(s, w); if (l) { drops(l); absorb(s, l); } }
@@ -441,10 +444,23 @@ export function waitsIn(th) {
 export function waitOf(th) { const r = waitsIn(th); return r.find(x => x.where === "now") || r.find(x => x.where === "older") || r[0] || null; }
 /** The same for the top of the open conversation (its bar, the panel's name beside it, a phone's title). With the queue on, an ask past the first FRONT is only next in line: it is still
  *  open, and the panel lists it under "Blocked on you". So the top has it as "now" and says Needs you, where "Working" read as nothing to do (the person, 12231311ede6). The rows of the
- *  list, the rail's groups and the badge stay with waitOf and the count. */
+ *  list, the rail's groups and the badge stay with waitOf and the count. Until the summary is in, it goes by the chat's own open asks (openHere): such a row has no `w`, so it
+ *  has no Later or Not needed yet. */
 export function headWait(th) {
-  const w = waitOf(th), open = queueOn() && w && w.where === "older" && waitsIn(th).find(x => x.where === "older" && asksThem(x.st));
+  const w = waitOf(th); if (w && w.where === "now") return w;
+  const open = (queueOn() && w && w.where === "older" && waitsIn(th).find(x => x.where === "older" && asksThem(x.st))) || (openHere(th) || []).find(x => queueOn() || !isOlder(x));
   return open ? { ...open, where: "now" } : w;
+}
+/** A conversation's own open asks, for its top and the panel beside it until the summary is in (also when its read failed): every "For you:" line still open, read or not,
+ *  less what was put away, as live rows, newest first. The card over the messages drops an ask once it was on screen, so without the summary's rows an open one stood nowhere and the top
+ *  read Working (122318135b9c). null once the summary is in, and on a Hive that has none: the top goes by the list there. null too before the closed lines and the projects are read: one that
+ *  was closed or put away would show for a moment. */
+export function openHere(th) {
+  if (simpleOn() || (S.needsYou && !S.needsYou.failed) || !S.waitsIn.meta || fociUnread() || !shownHere(th)) return null;
+  const o = openFor(th, { seen: false }), put = ((S.foci && S.foci.later) || []).filter(e => e && e.th === th);
+  // one put away as the summary's row hangs on that row's post, often the message that started the work: its words say which ask it was
+  const away = w => laterOf(w) || put.some(e => (e.at || 0) * 1e3 >= w.t && sameAct(String(e.text || "").replace(/^[^:]{0,60}:\s*/, ""), stepLine(w.st.post)));
+  return (o ? o.items : []).map(askRow).filter(w => !away(w)).sort((a, b) => b.t - a.t);
 }
 const asksThem = st => !st || st.key === "asks" || (st.key === "foryou" && !!st.post && !!stepLine(st.post));   // a question or a For you step, or a row of the summary's or a bar's; not an unread reply, nor a run that broke
 /** A stop that asked the person (its line "Needs the person: …", post `id` of `th` at `t` ms) and whose ask they, or an agent, put away: nothing of this conversation shows on the

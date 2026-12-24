@@ -266,7 +266,6 @@ export default {
   "A wave must be text.": "Un'onda deve essere testo.",
   "It has too many signal samples.": "Ha troppi campioni di segnale.",
   "Too many repeated shapes.": "Troppe forme ripetute.",
-  "Takes you to the Google sign-in to get full access back.": "Ti porta all'accesso di Google per riavere l'accesso completo.",
   "Your sign-in is limited, so you see which tools this agent used, not its commands or what it said.": "Il tuo accesso è limitato, quindi vedi quali strumenti ha usato questo agente, non i suoi comandi né cosa ha detto.",
   "the picture is too large. Tick Send only the boxed part, or leave the picture out.": "l'immagine è troppo grande. Spunta Invia solo la parte inquadrata, oppure lascia fuori l'immagine.",
   "the picture couldn't be made": "non è stato possibile creare l'immagine",

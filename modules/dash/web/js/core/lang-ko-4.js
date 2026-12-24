@@ -266,7 +266,6 @@ export default {
   "A wave must be text.": "wave는 텍스트여야 합니다.",
   "It has too many signal samples.": "신호 샘플이 너무 많습니다.",
   "Too many repeated shapes.": "반복되는 도형이 너무 많습니다.",
-  "Takes you to the Google sign-in to get full access back.": "Google 로그인으로 이동해 전체 액세스를 되찾습니다.",
   "Your sign-in is limited, so you see which tools this agent used, not its commands or what it said.": "로그인이 제한되어 있어 이 에이전트가 사용한 도구는 볼 수 있지만 명령이나 발언 내용은 볼 수 없습니다.",
   "the picture is too large. Tick Send only the boxed part, or leave the picture out.": "이미지가 너무 큽니다. 상자 안의 부분만 보내기를 선택하거나 이미지를 빼세요.",
   "the picture couldn't be made": "이미지를 만들 수 없었습니다",

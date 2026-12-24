@@ -1,6 +1,5 @@
 // ko: words of the sends that go through root's signed box (ui/writer.js Ask, ui/docviewer.js notes, ui/feedback.js, ui/message.js Edit)
 const W = {
-  "Ask in your message box": "메시지 상자에서 묻기",
   "Ask the old machine again for what failed, once its cause is fixed": "원인을 고친 뒤, 실패한 작업을 예전 머신에 다시 요청합니다",
   "Copies your words and opens your signed box replying to this message: paste them, change them and send": "내 글을 복사하고 이 메시지에 답하는 서명 상자를 엽니다. 붙여 넣고 고친 뒤 보내세요",
   "Drafted for you: copy it into the box and change what you like.": "초안을 준비했습니다. 상자에 복사해 원하는 대로 고치세요.",

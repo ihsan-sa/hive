@@ -266,7 +266,6 @@ export default {
   "A wave must be text.": "Gelombang harus berupa teks.",
   "It has too many signal samples.": "Terlalu banyak sampel sinyal.",
   "Too many repeated shapes.": "Terlalu banyak bentuk berulang.",
-  "Takes you to the Google sign-in to get full access back.": "Membawa Anda ke halaman masuk Google untuk mendapatkan kembali akses penuh.",
   "Your sign-in is limited, so you see which tools this agent used, not its commands or what it said.": "Sesi masuk Anda terbatas, jadi Anda melihat alat apa yang dipakai agen ini, bukan perintah atau ucapannya.",
   "the picture is too large. Tick Send only the boxed part, or leave the picture out.": "gambarnya terlalu besar. Centang Kirim hanya bagian yang dikotaki, atau jangan sertakan gambar.",
   "the picture couldn't be made": "gambar tidak dapat dibuat",

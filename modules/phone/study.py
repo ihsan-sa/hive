@@ -7,7 +7,7 @@ line protocol (SAY / CARD / MARK / SHOW / NOTE / QUIET), and each line becomes a
 
 Frames live in memory only: the one being looked at, one queued (a newer frame replaces it), and the newest for a context rollover.
 """
-import difflib, base64, json, math, os, queue, re, subprocess, threading, time
+import difflib, base64, json, math, os, queue, re, subprocess, sys, threading, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -439,6 +439,25 @@ def study_login(now=None):
         if d.is_dir(): ok.append((v or 0, str(d)))
     if not ok: raise NoLogin("no login has room")
     return min(ok)[1]
+
+
+def core_sandbox():
+    """core/sandbox.py: whether this Hive's agents run in the sandbox, and what a Claude started from this service needs then."""
+    if (p := str(HOME / "core")) not in sys.path: sys.path.append(p)
+    import sandbox
+    return sandbox
+
+
+class CleanLogin:
+    """The folder the tutor's processes sign in from, until close(). An agent in the sandbox can write in the login's own folder, and Claude Code runs
+    what some files there name; with the sandbox on this is a new one with the sign-in alone (core/sandbox.py outside), else the login itself."""
+    def __init__(self, login):
+        self.lock, self.held = threading.Lock(), core_sandbox().outside(login)
+        self.dir = self.held.__enter__()
+
+    def close(self):
+        with self.lock: held, self.held = self.held, None
+        if held: held.__exit__(None, None, None)
 
 
 def scratch():
@@ -2072,7 +2091,7 @@ class SecondLook:
     (nothing carries over from the last one), so one always waits ready."""
 
     def __init__(self, login, call):
-        self.call, self.gone, self.spare = call, False, None
+        self.call, self.gone, self.spare, self.ending = call, False, None, []
         self.argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", STUDY_MODEL,
                      "--safe-mode", "--tools", "", "--system-prompt", SECOND_PROMPT, "--no-session-persistence", "--strict-mcp-config",
                      "--disable-slash-commands"]
@@ -2100,8 +2119,11 @@ class SecondLook:
                 except queue.Empty: pass
             return None, 0.0
         finally:
-            threading.Thread(target=end_process, args=(p,), daemon=True).start()
-            self._start()
+            self._end(p); self._start()
+
+    def _end(self, p):
+        t = threading.Thread(target=end_process, args=(p,), daemon=True); t.start()
+        self.ending = [x for x in self.ending if x.is_alive()] + [t]
 
     @staticmethod
     def _answer(p, content, got):
@@ -2117,7 +2139,11 @@ class SecondLook:
 
     def stop(self):
         with self.lock: self.gone, p, self.spare = True, self.spare, None
-        if p: threading.Thread(target=end_process, args=(p,), daemon=True).start()
+        if p: self._end(p)
+
+    def wait(self):
+        """After stop(): until its processes are gone."""
+        for t in self.ending: t.join(8)
 
 
 def tutor_env(login, call):
@@ -2159,11 +2185,15 @@ class StudyBrain:
                 "--include-partial-messages", "--model", STUDY_MODEL, "--safe-mode", "--tools", "", "--system-prompt", PROMPT,
                 "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"]
         if STUDY_EFFORT: argv += ["--effort", STUDY_EFFORT]
-        self.p = subprocess.Popen(argv, cwd=str(scratch()), env=tutor_env(self.login, call), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True, bufsize=1)
+        self.clean = CleanLogin(self.login)
+        try: self.p = subprocess.Popen(argv, cwd=str(scratch()), env=tutor_env(self.clean.dir, call), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, text=True, bufsize=1)
+        except BaseException: self.clean.close(); raise
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._err, daemon=True).start()
-        self.second = SecondLook(self.login, call) if SECOND_WHYS else None
+        self.second = None
+        try: self.second = SecondLook(self.clean.dir, call) if SECOND_WHYS else None
+        except Exception as e: self.call.note(f"study second look: {type(e).__name__}: {e}")   # the tutor goes on without it
 
     # input -----------------------------------------------------------------
     @staticmethod
@@ -2746,3 +2776,6 @@ class StudyBrain:
         self.dead = True
         if getattr(self, "second", None): self.second.stop()
         end_process(self.p)
+        if getattr(self, "clean", None):
+            if self.second: self.second.wait()   # one still running would write in the folder after it went
+            self.clean.close()

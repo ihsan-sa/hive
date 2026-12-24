@@ -12,7 +12,7 @@ export const S = {
   app: { route: "open", can: null, app: lastApp() !== "0", pending: lastApp() === null, setup: null },
   live: null, usage: null, projects: null, agentCosts: null, helpers: null, helpersLive: null, threadNames: {}, threadMeta: {}, over: new Set(), shown: [], threadStatus: {}, waitsIn: {}, agentStatus: {},
   posts: [], byId: {}, threads: new Map(), off: 0, boardStart: null,
-  sessions: [], lastByThread: {}, lastSess: {}, open: {}, byOut: {}, woke: {}, logOff: 0, logStart: null, history: false,
+  sessions: [], lastByThread: {}, lastSess: {}, open: {}, byOut: {}, woke: {}, toHeir: {}, logOff: 0, logStart: null, history: false,
   agents: new Set(), killed: {}, limited: [], limitedSess: new Set(), limitedNow: new Set(), limitedUntil: {}, limitedScope: {}, diedNow: new Set(), cut: {},
   ledger: [],                 // {t, kind, parts:[string | {a:name} | {th:thread}], lc}
   running: new Map(), pending: {},
@@ -85,8 +85,9 @@ export async function post(path, body, o) {
   }
   return j;
 }
-/** The words a form shows beside itself when full mode ended while it was open. */
-export const FULL_ENDED = "Full mode ended (it ends with your sign-in), so this wasn't saved. What you typed is still here: press \"Limited · sign in for full\" at the top, sign in with Google, then save again.";
+/** What a write says when full mode has ended, and what a form says that kept what was typed. The button beside them is kit.js backBeside. */
+export const FULL_ENDED = "Full mode has ended. Sign in again, then try once more.";
+export const FULL_KEPT = "Full mode has ended, so this isn't saved. What you typed is kept: sign in again, then save it.";
 export const fullEnded = e => !!(e && e.fullEnded);
 // The request never reached the Hive (offline, or the dashboard down): a form keeps what was typed and the next save tries again.
 export const unreached = e => !!(e && e.unreached);
@@ -102,7 +103,12 @@ export const KEPT_NOTE = "Kept from before the page was loaded again. It isn't s
 // ---- ingest ----
 const ledgerAdd = (r, words) => { r.lc = words.join(" ").toLowerCase(); S.ledger.push(r); };
 const boardRow = (r, words) => { r.b = 1; ledgerAdd(r, words); };   // a row made from a board post: dropped and remade when older posts arrive
-const LOGTEXT = { delivered: "had queued posts handed to it mid-run", kill_dropped: "had its queued wakes dropped after a kill", model_set: "was moved to another model from its panel", paced: "start was paced", provider_held: "waits for its provider", fallback_held: "waits: no fallback has room", unknown_mention: "was mentioned, but nobody has that name", free_spawn_ignored: "tried to start agents from a free model; ignored", reaped: "was ended by the starter after going quiet", moved: "moved to another login", login_rejected: "hit a rejected login", helper: "started as a helper: the agent asked was busy" };
+const LOGTEXT = { delivered: "had queued posts handed to it mid-run", kill_dropped: "had its queued wakes dropped after a kill", model_set: "was moved to another model from its panel", paced: "start was paced", provider_held: "waits for its provider", fallback_held: "waits: no fallback has room", unknown_mention: "was mentioned, but nobody has that name", free_spawn_ignored: "tried to start agents from a free model; ignored", reaped: "was ended by the starter after going quiet", moved: "moved to another login", login_rejected: "hit a rejected login", helper: "started as a helper: the agent asked was busy",
+  // An event that isn't here or below gets no row: the rest is the starter's own bookkeeping (wakes, warm starts, tidying), and log.jsonl keeps it.
+  died: "stopped unexpectedly", launch_failed: "couldn't start", wake_failed: "couldn't be woken", line_stop: "stopped: its login is near its limit", fallback_back_to_claude: "went back to Claude", stopped_by_hand: "was stopped by hand",
+  limit_reset_early: "A usage limit reset early", login_back: "A login can be used again", improve: "The improver started a round", starter_crash: "The program that starts agents crashed", starter_recovered: "The program that starts agents is running again",
+  "backup-failed": "A backup failed", oom_seen: "The computer ran out of memory" };
+const TROUBLE = new Set(["reaped", "died", "launch_failed", "wake_failed", "starter_crash", "backup-failed", "oom_seen"]);
 function logRow(e, t) {
   const k = e.event, n = e.name, a = { a: n };
   switch (k) {
@@ -116,9 +122,10 @@ function logRow(e, t) {
     case "keeper": return { t, kind: "hive", parts: ["The keeper started a round (" + (e.why || "periodic") + ")"] };
     case "stop_dropped": return { t, kind: "hive", parts: ["Stop: queued starts dropped in ", { th: e.thread }] };
     case "fallback": return { t, kind: "agent", parts: [a, " went to a fallback model"] };
+    case "heir": return { t, kind: "agent", parts: [{ a: e.heir }, " took over from ", a] };
   }
-  const words = LOGTEXT[k];
-  return { t, kind: k === "reaped" ? "trouble" : "hive", parts: n ? [a, " " + (words || k)] : [words || k] };
+  const words = Object.hasOwn(LOGTEXT, k) ? LOGTEXT[k] : null;
+  return words && { t, kind: TROUBLE.has(k) ? "trouble" : "hive", parts: n ? [a, " " + words] : [words] };
 }
 function ingestLog(items) {
   for (const e of items) {
@@ -133,7 +140,7 @@ function ingestLog(items) {
       const by = e.from, re = !!e.resumed, known = by && by !== "anon";
       ledgerAdd({ t, kind: "agent", parts: [known ? { a: by } : "", known ? (re ? " woke " : " started ") : (re ? "Woke " : "Started "), { a: e.name }, e.thread ? " in " : "", e.thread ? { th: e.thread } : ""] }, ["started woke", e.name, by || "", e.thread || ""]);
       if (s.out) S.byOut[s.out] = s;
-      if (e.post) (S.woke[e.post] ||= []).push(s);
+      if (e.post) for (const id of new Set([e.post, ...(e.joined || [])])) (S.woke[id] ||= []).push(s);   // a start can take several waiting posts at once: each of them reached it (12240244c4d5)
     } else if (e.event === "end") {
       const s = S.open[e.name + e.session];
       // -9 right after the starter said it was handing over or tidying up is the starter's own doing, not a crash: it counts as 143, a run the hive ended.
@@ -145,6 +152,8 @@ function ingestLog(items) {
     else if (e.event === "killed") S.killed[e.name] = t;
     // what the starter did about a Stop and send, by its post (core/starter.py): the message's receipt says no more than this
     else if (e.event === "interrupt" && e.post) S.cut[e.post] = { did: e.did, t, name: e.name };
+    // a post to an agent that will not run again, given to the one that took over from it (core/starter.py): its receipt follows it there
+    else if (e.event === "to_heir") { for (const id of e.posts || []) (S.toHeir[id] = S.toHeir[id] || {})[e.name] = { heir: e.heir, t }; }
     else if (e.event === "heir") { const s = S.lastSess[e.name]; if (s) { s.replacedBy = e.heir; S.limitedNow.delete(s.session); S.diedNow.delete(s.session); } } // a new agent took over: the old name isn't "stopped" any more
     else if (e.event === "died") {
       // the starter queued the run that just ended to resume by itself (lost connection, restart, ...): not a failure the person must act on,
@@ -202,7 +211,7 @@ const FIRST_BYTES = 2_000_000, LOG_FIRST_BYTES = 600_000;
 let logHeld = [];   // the log items read so far, kept until the older part has arrived: ingestLog keeps no raw events to rebuild from
 let filling = false;   // the older part is on its way: a poll that lands meanwhile has nothing older of its own, and must not call the history complete (R73)
 function resetLog() {
-  Object.assign(S, { sessions: [], lastByThread: {}, lastSess: {}, open: {}, byOut: {}, woke: {}, agents: new Set(), killed: {}, limited: [], limitedSess: new Set(), limitedNow: new Set(), limitedUntil: {}, limitedScope: {}, diedNow: new Set(), cut: {} });
+  Object.assign(S, { sessions: [], lastByThread: {}, lastSess: {}, open: {}, byOut: {}, woke: {}, toHeir: {}, agents: new Set(), killed: {}, limited: [], limitedSess: new Set(), limitedNow: new Set(), limitedUntil: {}, limitedScope: {}, diedNow: new Set(), cut: {} });
   S.ledger = S.ledger.filter(r => r.b);
 }
 async function backfill(boardUpto, logUpto) {
@@ -374,7 +383,7 @@ function applyUsage(v) {
     if (v.epoch !== was.epoch) return;   // a delta from another run of the dash: the next full read puts it right
     const n = Object.keys(v.files).length;
     v.files = n ? { ...was.files, ...v.files } : was.files; delete v.delta;
-    const rest = x => JSON.stringify([x.logins, x.scanning, x.stop_pct, x.providers]);
+    const rest = x => JSON.stringify([x.logins, x.scanning, x.stop_pct, x.providers, x.login_order]);
     S.usage = v; S.usageFailed = false;
     if (n || fresh || rest(v) !== rest(was)) { S.uver++; emit({ usage: true }); }
   } else if (!v.delta) { S.usage = v; S.usageFailed = false; S.uver++; emit({ usage: true }); }
@@ -442,5 +451,9 @@ export function start() {
   const every = (ms, f) => setInterval(() => { if (!document.hidden) f(); }, ms);
   every(1500, streamTick); every(3000, () => pollUsage()); every(15000, loadApp); every(60000, loadThreadNames); every(15000, loadThreadMeta); every(5000, () => loadShown()); every(20000, loadThreadStatus); every(20000, loadAgentStatus); every(20000, () => loadHelpers(true));
   document.addEventListener("visibilitychange", () => { if (document.hidden) closeStream(); else { ES.next = 0; streamTick(); pollUsage(true); } });   // a hidden tab holds no stream open on the server
+  // The browser knows first: an open stream can take 40 s to notice that the network went. The read asked for here fails at once and the app's own line shows, so index.html's stand-in goes for good.
+  document.documentElement.setAttribute("data-app-up", "");
+  addEventListener("offline", () => { if (!document.hidden) ES.es ? streamFailed() : poll(); });
+  addEventListener("online", () => { ES.next = 0; if (!document.hidden) streamTick(); });
   return Promise.all([loadApp(), pollUsage(true), poll().then(() => openStream()), loadThreadNames(), loadThreadMeta(), loadShown(true), loadThreadStatus(), loadAgentStatus(), loadHelpers(true)]);
 }

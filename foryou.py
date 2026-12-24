@@ -195,6 +195,25 @@ def word_gap(text):
     asks = bad or WORD_OUT.search(re.sub(r"`[^`\n]*`", " ", text)) or any(WORD_FOR_YOU.search(l) for l in ls)
     return WORD_HOW if asks else None
 
+# What the card behind the button takes (root's confirm.js why(); the app's copy is cardWhy in rootword.js). A tick in a line gave the person a button
+# that opened a card that only said no (12232332ec04), so a line like that is refused before it lands.
+CARD_CHARS = re.compile(r"[\x20-\x7e\u2018\u2019\u201c\u201d\u2013\u2014\u2026]")
+GOAL_FILE = re.compile(r"\d{8}T\d{6}Z-[A-Za-z0-9-]{1,60}\.txt")
+
+def card_no(text):
+    """What `hive post` says in place of posting a line for the person to approve that the card would refuse; None when the card takes it."""
+    text = str(text or "")
+    if not lines(text) and not re.search(r"(?<![\w`])@person\b", text): return None
+    word = next((w for m in reversed(list(ASKED.finditer(text))) if not (w := m.group(1).strip()).endswith(("\u2026", "..."))), None)   # the button reads the last whole line
+    if not word: return None
+    start = re.match(r"yes, standing:|withdraw standing:|yes:", word, re.I).group(0)
+    odd = list(dict.fromkeys(c for c in word if not CARD_CHARS.match(c)))
+    if odd: no = "it takes plain letters, digits and punctuation only, and this line has " + ", ".join(c if c.isprintable() else f"U+{ord(c):04X} (hidden)" for c in odd[:5])
+    elif len(word[len(start):].split()) < 2: no = f"it needs at least two words after `{start}`"
+    elif start.lower().startswith("withdraw") and not GOAL_FILE.search(word): no = "a withdrawal has to name the goal's word file, like 20261201T101500Z-name.txt"
+    else: return None
+    return f"hive post: nothing posted. The person would press Approve and the card would refuse the line: {no}. Change the line and post again."
+
 def why(kinds):
     """One plain sentence per flag kind."""
     return " ".join(WHY[k] for k in kinds if k in WHY)
@@ -213,6 +232,7 @@ def warning(text):
 def refusal(text):
     """What `hive post` says in place of posting, when a For you line has a flag; None when none has. Shown after the post had landed, the warning was
     answered with a second post: 5 of 9 For you re-asks within 2 min followed it (p-foryou-week.md, 2026-12-02). `--as-written` posts the line unchanged."""
+    if (no := card_no(text)): return no
     if not any(flags(l) or PR_STEP.search(l) for l in lines(text)): return None   # a PR step too: shown after landing, a9c44 found the token 2 min later but the person had already asked how (12011330060f, 2026-12-01)
     return (warning(text).replace("hive post: posted. ", "hive post: nothing posted. ", 1).replace("it goes on the person's card as written", "it would go on the person's card as written", 1)
             + " Rewrite the line and post again, or add --as-written to post it unchanged.")

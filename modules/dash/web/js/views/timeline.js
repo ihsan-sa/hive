@@ -3,7 +3,7 @@
 import { h, s, morph, tr } from "../core/dom.js";
 import { LOC } from "../core/format.js";
 import { S, SYS, getPref, setPref } from "../core/store.js";
-import { HOUSE_THREADS, agentStatus, isRunning, sEnd, threadTitle, tierOf } from "../core/model.js";
+import { HOUSE_THREADS, agentStatus, isRunning, sEnd, sEndAt, threadTitle, tierOf } from "../core/model.js";
 import { clock, dayName, dur, mdPlain, now, short, stamp, DAY, HOUR, MIN } from "../core/format.js";
 import { agentHref, threadHref } from "../core/router.js";
 import { status, tier } from "../core/status.js";
@@ -75,8 +75,8 @@ const phone = () => matchMedia("(max-width: 640px)").matches;
 const listing = () => !T.fitRows && T.list && phone();
 const LIST_STEP = 50;
 function spanList() {
-  const { t0, t1 } = range(now());
-  const all = lanes(t0, t1).filter(l => !l.house || T.house).flatMap(l => l.bars.map(x => ({ x, th: l.th }))).sort((a, b) => sLive(b.x) - sLive(a.x) || sEnd(b.x) - sEnd(a.x));
+  const t = now(), { t0, t1 } = range(t);
+  const all = lanes(t0, t1).filter(l => !l.house || T.house).flatMap(l => l.bars.map(x => ({ x, th: l.th }))).sort((a, b) => sLive(b.x) - sLive(a.x) || sEndAt(b.x, t) - sEndAt(a.x, t));
   const row = ({ x, th }) => h("div", { class: "lr", "data-key": x.name + "@" + x.start },
     h("a", { class: "lr-in", href: agentHref(x.name), onclick: e => { e.preventDefault(); openPanel("agent", x.name); } },
       h("div", { class: "lr-t" }, statusDot(sLive(x) ? agentStatus(x.name).key : x.exit ? "failed" : "ended"), h("b", null, x.name), h("span", { class: "meta" }, dur(sEnd(x) - x.start))),
@@ -87,14 +87,14 @@ function spanList() {
 }
 
 function lanes(t0, t1) {
-  const all = new Map(), lane = th => { let l = all.get(th); if (!l) { l = { th, bars: [], ticks: [], last: 0 }; all.set(th, l); } return l; };
+  const t = now(), all = new Map(), lane = th => { let l = all.get(th); if (!l) { l = { th, bars: [], ticks: [], last: 0 }; all.set(th, l); } return l; };
   let nLive = 0, nDone = 0;
-  for (const x of S.sessions) { const e = sEnd(x); if (e < t0 || x.start > t1) continue; if (sLive(x)) nLive++; else { nDone++; if (T.active) continue; } const l = lane(x.thread || "(none)"); l.bars.push(x); l.last = Math.max(l.last, e); }
+  for (const x of S.sessions) { const e = sEndAt(x, t); if (e < t0 || x.start > t1) continue; if (sLive(x)) nLive++; else { nDone++; if (T.active) continue; } const l = lane(x.thread || "(none)"); l.bars.push(x); l.last = Math.max(l.last, e); }
   for (const p of S.posts) { if (p.t < t0 || p.t > t1 || SYS.has(p.from)) continue; if (T.active && !all.has(p.th)) continue; const l = lane(p.th); l.ticks.push(p); l.last = Math.max(l.last, p.t); }
   const rank = l => Math.max(l.last, S.threads.get(l.th)?.last || 0), live = l => l.bars.some(sLive);   // rows keep their order as the view moves
-  for (const l of all.values()) { l.live = live(l); l.house = !T.fitRows && HOUSE_THREADS.has(l.th); }   // upkeep rows go after the work; a display tile keeps its own who's-running order
+  for (const l of all.values()) { l.live = live(l); l.on = Math.min(...l.bars.filter(sLive).map(x => x.start)); l.house = !T.fitRows && HOUSE_THREADS.has(l.th); }   // upkeep rows go after the work; a display tile keeps its own who's-running order
   T.nLive = nLive; T.nDone = nDone;
-  return [...all.values()].sort((a, b) => a.house - b.house || b.live - a.live || rank(b) - rank(a));
+  return [...all.values()].sort((a, b) => a.house - b.house || b.live - a.live || rank(b) - rank(a) || (a.live ? a.on - b.on : 0));   // running rows all rank "now": the one running longest comes first, so a new one joins under them
 }
 const barTone = x => (sLive(x) ? status(agentStatus(x.name).key) : x.exit ? { tone: "bad", shape: "diamond" } : { tone: "ended", shape: "dot" });
 const barTip = (x, th) => () => [x.name, `${threadTitle(th)} · ${clock(x.start)}${x.end ? "–" + clock(x.end) : ", still running"} · ${dur(sEnd(x) - x.start)}`, `${x.resumed ? "woken" : "started"} by ${x.from || "?"}` + (x.exit ? ` · exit ${x.exit}` : "")];

@@ -69,7 +69,7 @@ function grouped(rows, key, ctx) {
   const g = new Map();
   for (const w of queueOn() ? rows : [...rows].sort((a, b) => (b.t || 0) - (a.t || 0))) { const f = focusFor(w); if (!g.has(f)) g.set(f, []); g.get(f).push(w); }
   return h("div", { class: "yr-groups", "data-key": key + "-g" }, [...g].map(([f, ws]) => h("div", { class: "yr-group", "data-key": key + ":f:" + f },
-    h("h3", { class: "yr-gt" }, f ? focusName(f) : "No focus", h("span", { class: "meta" }, " \u00b7 " + ws.length)), waitList(ws, key, ctx))));
+    h("h3", { class: "yr-gt" }, f ? focusName(f) : (lookA() ? "No project" : "No focus"), h("span", { class: "meta" }, " \u00b7 " + ws.length)), waitList(ws, key, ctx))));
 }
 const WHY = { moved: "its work moved on", quiet: "quiet work" };
 const whyOf = (w, key) => whatWaits(w) || (key === "older" ? WHY[olderWhy(w)] : null);
@@ -153,11 +153,11 @@ function page(ctx) {
     : h("span", { class: "seg yr-seg", role: "group", "aria-label": "Show" },
     h("button", { type: "button", class: "seg-b", "data-key": "s:all", "aria-pressed": String(!waits), onclick: () => go("yours") }, "Everything"),
     h("button", { type: "button", class: "seg-b", "data-key": "s:waits", "aria-pressed": String(waits), onclick: () => go("yours", "waits") }, "Waits on you", n ? h("i", { class: "n" }, String(n)) : null));
-  const ORDER = [["new", queueOn() ? "What waits on it" : "Newest first"], ["focus", "By focus"]];
+  const ORDER = [["new", queueOn() ? "What waits on it" : "Newest first"], ["focus", (lookA() ? "By project" : "By focus")]];
   // aria-haspopup lets popup.js put keyboard focus in the menu and back on the button after Escape (drive_app_keys part 3).
   const menuButton = (b, open) => { b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", String(!!open)); return b; };
   const order = waits ? h("span", { class: "yr-order", style: "position:relative" },
-    menuButton(button(queueOn() ? "Order: by what waits on it, or by focus" : "Order: newest first, or by focus", () => { Y.menu = !Y.menu; ctx.update(); }, { kind: "icon", size: "s", icon: "filter", cls: "yr-sort" }), Y.menu),
+    menuButton(button(queueOn() ? (lookA() ? "Order: by what waits on it, or by project" : "Order: by what waits on it, or by focus") : (lookA() ? "Order: newest first, or by project" : "Order: newest first, or by focus"), () => { Y.menu = !Y.menu; ctx.update(); }, { kind: "icon", size: "s", icon: "filter", cls: "yr-sort" }), Y.menu),
     Y.menu ? [scrim(() => { Y.menu = false; ctx.update(); }), h("div", { class: "menu", role: "menu", "data-side": "bottom-end", "data-key": "yr-menu" }, ORDER.map(([k, l]) =>
       h("button", { type: "button", class: "menu-i", role: "menuitemradio", "aria-checked": String(Y.by === k), onclick: () => { Y.by = k; Y.menu = false; ctx.update(); } }, l)))] : null) : null;
   const search = h("div", { class: "yr-tools", "data-key": "tools" }, h("div", { class: "yr-search", "data-key": "search" },

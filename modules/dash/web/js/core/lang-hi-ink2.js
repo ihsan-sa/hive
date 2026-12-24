@@ -33,6 +33,7 @@ const W = {
   "Sent ✓": "भेजा गया ✓",
   "Show me": "मुझे दिखाएँ",
   "Side chat": "साइड चैट",
+  "Side chats": "साइड चैट",
   "Soft": "कोमल",
   "Start a tutor": "ट्यूटर शुरू करें",
   "Start a tutor first, or these go to the chat's agent": "पहले ट्यूटर शुरू करें, नहीं तो ये चैट के एजेंट को जाएँगे",

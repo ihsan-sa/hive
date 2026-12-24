@@ -2,11 +2,11 @@
 // #knowledge/<home-relative path> opens a folder or a file, and <path>::<line> jumps to a line. The server decides what can be seen and
 // redacts all text; this view only reads, except a project's goals.md, saved through /api/plan with the plans right. On a phone the list and a file take turns.
 import { h } from "../core/dom.js";
-import { S, can, fullEnded, unreached, getPref, jget, post, setPref, kept, keep, KEPT_NOTE } from "../core/store.js";
+import { S, can, fullEnded, FULL_KEPT, unreached, getPref, jget, post, setPref, kept, keep, KEPT_NOTE } from "../core/store.js";
 import { ago, plural, stamp, fix, int } from "../core/format.js";
 import { href, postHref } from "../core/router.js";
 import { labelCodes, threadTitle } from "../core/model.js";
-import { button, empty, skeleton, waiting, field, fieldErr, input, invalid, list, needFull, copyPress, seg } from "../ui/kit.js";
+import { backBeside, button, empty, skeleton, waiting, field, fieldErr, input, invalid, list, needFull, copyPress, seg } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
 import { markdown } from "../ui/markdown.js";
 import { markWords } from "../ui/message.js";
@@ -209,7 +209,7 @@ async function saveEdit(start, ctx) {
     if (wasNew) { e.at = `projects/${name}`; location.hash = open(e.at); return; }   // the new project's own page, with the editor still open
     refresh(ctx);
   } catch (err) {
-    e.say = err.message; e.tone = "bad"; e.lost = fullEnded(err); e.conflict = !e.isNew && /changed since you opened/i.test(err.message);
+    e.lost = fullEnded(err); e.say = e.lost ? FULL_KEPT : err.message; e.tone = "bad"; e.conflict = !e.isNew && /changed since you opened/i.test(err.message);
     // Full mode ended, or the Save never reached the Hive (no network): the draft is kept for a reload too (WCAG 2.2.5).
     if (e.lost || unreached(err)) keep("plan", { at: e.at, name: e.name, isNew: !!e.isNew, text: e.text, version: e.version });
     // Changed elsewhere: the typed text is kept (a reload brings it back), but not the version it was opened at, which can only fail again.
@@ -245,7 +245,8 @@ function editor(ctx) {
       button("Load the plan as it is now", () => loadCurrent(ctx), { size: "s" })) : null,
     h("div", { class: "frow", "data-key": "acts" }, button("Save", () => saveEdit(false, ctx), { kind: "primary", busy: e.saving }), button("Save and start an agent", () => saveEdit(true, ctx), { disabled: e.saving }),
       button("Close", () => { keep("plan", null); K.edit = null; ctx.update(); }, { kind: "quiet" }),
-      e.say && !e.conflict ? h("p", { class: "fmsg", "data-tone": e.tone, role: "status" }, e.say) : null));
+      e.say && !e.conflict ? h("p", { class: "fmsg", "data-tone": e.tone, role: "status" }, e.say) : null,
+      e.say && e.tone === "bad" ? backBeside() : null));
 }
 
 function crumbs(path) {
@@ -467,7 +468,7 @@ export default {
   poll: { every: 30000, run(ctx) { if (can("files")) refresh(ctx); } },
   render(ctx) {
     // Full mode ended while a plan was being written: the page keeps the editor, with what was typed and the way back beside Save (WCAG 3.3.1, 2.2.5).
-    if (!can("files")) return K.edit && K.edit.lost ? h("div", { class: "page", "data-width": "narrow", "data-key": "kb-lost" }, h("div", { class: "kb-note" }, editor(ctx))) : needFull("Reading your files", "Knowledge");
+    if (!can("files")) return K.edit && K.edit.lost ? h("div", { class: "page", "data-width": "narrow", "data-key": "kb-lost" }, h("div", { class: "kb-note" }, editor(ctx))) : needFull("Knowledge");
     // A plan typed before full mode ended comes back in its editor after the sign-in, on the page it was written on (store.js keep).
     const back = kept("plan");
     if (back && !K.edit && !K.back && back.at === parse(ctx.arg).path) { K.back = true; K.edit = { at: back.at, name: String(back.name || ""), isNew: !!back.isNew, text: String(back.text || ""), version: back.version ?? null, say: KEPT_NOTE + " Press Save to keep it, or Close to drop it." };

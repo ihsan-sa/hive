@@ -64,3 +64,8 @@ html[data-look=a] .mr-kb{color:var(--ink-3)}
   html[data-look=a] .mr-back .ic{width:18px;height:18px}
   html[data-look=a] .mr-msg{padding:var(--s3) var(--s4)}
 }
+/* on a phone the round ≡ sits at the page's top left: the back link and the Mailboxes heading start clear of it and share its line, as Settings' back link does */
+@container app (width < 701px){
+  html[data-look=a] .page.mr .mr-back{margin-top:-6px;padding-left:42px}
+  html[data-look=a] .page.mr[data-boxes] h2.mr-boxes-h{margin-top:-6px;padding-left:42px}
+}

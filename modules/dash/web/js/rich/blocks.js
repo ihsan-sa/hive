@@ -43,6 +43,9 @@ function info(s) {
   return { lang, title: m ? (m[1] ?? m[2]) : null };
 }
 
+/** Does this fence's first word draw something, or is it a plain code block? (ui/livemd.js) */
+export const drawnFence = infoStr => Object.hasOwn(KINDS, info(infoStr).lang);
+
 export function fenceBlock(infoStr, code) {
   const { lang, title } = info(infoStr), k = KINDS[lang];
   return k ? k(code, { lang, title, info: infoStr }) : codeBlock(lang, title, code);

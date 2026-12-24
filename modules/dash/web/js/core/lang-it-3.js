@@ -131,16 +131,15 @@ export default {
   "Mail": "Posta",
   "Held mail": "Posta trattenuta",
   "Kept in the store, not shown here": "Conservata nell'archivio, non mostrata qui",
-  "Mail to and from the Hive's addresses, read-only. Plain text only; links aren't opened and attachments aren't brought across.": "La posta da e verso gli indirizzi dell'Hive, in sola lettura. Solo testo semplice; i link non vengono aperti e gli allegati non vengono portati.",
-  "Couldn't check for new mail. This is what was there before; it tries again in 30 seconds.": "Non è stato possibile controllare la posta nuova. Questo è ciò che c'era prima; riprova tra 30 secondi.",
-  "Couldn't read your mail. It tries again in 30 seconds.": "Non è stato possibile leggere la tua posta. Riprova tra 30 secondi.",
+  "Mail to and from the Hive's addresses. Plain text only; links aren't opened and attachments aren't brought across.": "La posta da e verso gli indirizzi dell'Hive. Solo testo semplice; i link non vengono aperti e gli allegati non vengono portati.",
+  "Couldn't check for new mail. This is what was there before; it tries again in 10 seconds.": "Non è stato possibile controllare la posta nuova. Questo è ciò che c'era prima; riprova tra 10 secondi.",
+  "Couldn't read your mail. It tries again in 10 seconds.": "Non è stato possibile leggere la tua posta. Riprova tra 10 secondi.",
   "Mail isn't connected on this machine.": "La posta non è collegata su questa macchina.",
   "No mail yet.": "Ancora nessuna posta.",
   // Knowledge over time
   "Knowledge over time": "La conoscenza nel tempo",
   "No backup history of ~/kb yet.": "Ancora nessuna cronologia di backup di ~/kb.",
   "Reading the backup history…": "Lettura della cronologia dei backup…",
-  "Seeing the knowledge base over time": "Vedere la base di conoscenza nel tempo",
   "Play the knowledge base from its first backup to now": "Riproduci la base di conoscenza dal primo backup a oggi",
   "Back to now": "Torna a ora",
   "Replay": "Riproduci",
@@ -628,13 +627,14 @@ export default {
     [/^(\d+) waits? on you$/, (_, n) => `${n} ${n === "1" ? "ti aspetta" : "ti aspettano"}`],
     [/^Inbox: (\d+) unread messages?$/, (_, n) => `Posta in arrivo: ${n} ${n === "1" ? "messaggio non letto" : "messaggi non letti"}`],
     [/^(\d+) older ones? below$/, (_, n) => `${n} ${n === "1" ? "più vecchio" : "più vecchi"} sotto`],
+    [/^Open (.+)\. Drag to reorder the projects \(Alt\+Up or Alt\+Down moves it\)$/, (_, f) => `Apri ${f === "Chats" ? "Chat" : f}. Trascina per riordinare i progetti (Alt+Su o Alt+Giù lo sposta)`],
     [/^Open (.+)\. Drag to reorder the focuses \(Alt\+Up or Alt\+Down moves it\)$/, (_, f) => `Apri ${f === "Other" ? "Altre" : f}. Trascina per riordinare i focus (Alt+Su o Alt+Giù lo sposta)`],
-    [/^(Show|Fold) (?!The |This |All |More |Less )([A-Z0-9«].*)$/, (_, v, f) => `${v === "Show" ? "Mostra" : "Comprimi"} ${f === "Other" ? "Altre" : f}`],   // a home section's chevron, "Show Garden": a name starts with a capital, which keeps it off English phrases
+    [/^(Show|Fold) (?!The |This |All |More |Less )([A-Z0-9«].*)$/, (_, v, f) => `${v === "Show" ? "Mostra" : "Comprimi"} ${f === "Other" ? "Altre" : f === "Chats" ? "Chat" : f}`],   // a home section's chevron, "Show Garden": a name starts with a capital, which keeps it off English phrases
     // E18s
     [/^(\d+) runs? in (\d+) conversations?$/, (_, r, c) => `${r} ${pl(r, "esecuzione", "esecuzioni")} in ${c} ${pl(c, "conversazione", "conversazioni")}`],
     [/^(\S+) ran in (.+), for (\S+)$/, "$1 è andato in $2 per $3"],
     [/^(\S+) is on (.+), since (.+)$/, "$1 è su $2 da $3"],
-    [/^(.+): (under 1%|\d+%) of the work in the last (24 hours|7 days|30 days|hour|6 hours), ([\d,]+) messages?( and \S+)?(?:(\n|\. )(?:Conversations in no focus|Also in it: (.+), and conversations in no focus))?$/, (_, f, p, w, n, c, sep, also) => `${f === "Other" ? "Altre" : f}: ${p === "under 1%" ? "meno dell'1%" : p} del lavoro ${{ "24 hours": "delle ultime 24 ore", "7 days": "degli ultimi 7 giorni", "30 days": "degli ultimi 30 giorni", hour: "dell'ultima ora", "6 hours": "delle ultime 6 ore" }[w]}, ${n} ${n === "1" ? "messaggio" : "messaggi"}${c ? c.replace(" and ", " e ") : ""}${sep ? sep + (also ? `Include anche: ${also}, e le conversazioni senza focus` : "Conversazioni senza focus") : ""}`],   // E18s/E18t: the home's work-share bar, with Other's "no focus" line
+    [/^(.+): (under 1%|\d+%) of the work in the last (24 hours|7 days|30 days|hour|6 hours), ([\d,]+) messages?( and \S+)?(?:(\n|\. )(?:Conversations in no focus|Also in it: (.+), and conversations in no focus))?$/, (_, f, p, w, n, c, sep, also) => `${f === "Other" ? "Altre" : f === "Chats" ? "Chat" : f}: ${p === "under 1%" ? "meno dell'1%" : p} del lavoro ${{ "24 hours": "delle ultime 24 ore", "7 days": "degli ultimi 7 giorni", "30 days": "degli ultimi 30 giorni", hour: "dell'ultima ora", "6 hours": "delle ultime 6 ore" }[w]}, ${n} ${n === "1" ? "messaggio" : "messaggi"}${c ? c.replace(" and ", " e ") : ""}${sep ? sep + (also ? `Include anche: ${also}, e le conversazioni senza focus` : "Conversazioni senza focus") : ""}`],   // E18s/E18t: the home's work-share bar, with Other's "no focus" line
     [/^New conversation in (.+)$/, "Nuova conversazione in $1"],
     [/^More for (.+): new conversation$/, "Altro per $1: nuova conversazione"],
     [/^(\d+) conversations? put in a focus or moved in the last 3 days$/, (_, n) => `${n} ${pl(n, "conversazione messa in un focus o spostata", "conversazioni messe in un focus o spostate")} negli ultimi 3 giorni`],
@@ -650,7 +650,7 @@ export default {
     [/^Started (.+)$/, "Iniziata $1"],
     [/^Attachments \(names only\): (.+)$/, "Allegati (solo nomi): $1"],
     [/^(\S+ → \S+) · (documented|inferred)( · supersedes)?$/, (_, ab, k, sup) => `${ab} · ${k === "documented" ? "documentato" : "dedotto"}${sup ? " · la sostituisce" : ""}`],
-    [/^Mail to and from the Hive's addresses, read-only\. Plain text only; links aren't opened and attachments aren't brought across\. Checked (\d+(?:[.,]\d)?[smhd]) ago\.$/, "La posta da e verso gli indirizzi dell'Hive, in sola lettura. Solo testo semplice; i link non vengono aperti e gli allegati non vengono portati. Controllata $1 fa."],
+    [/^Mail to and from the Hive's addresses\. Plain text only; links aren't opened and attachments aren't brought across\. Checked (\d+(?:[.,]\d)?[smhd]) ago\.$/, "La posta da e verso gli indirizzi dell'Hive. Solo testo semplice; i link non vengono aperti e gli allegati non vengono portati. Controllata $1 fa."],
     [/^(\d[\d.,]*) notes? ever · (\d[\d.,]*) backup commits? touched ~\/kb$/, (_, n, c) => `${n} ${pl(n, "nota", "note")} in tutto · ${c} ${pl(c, "commit di backup ha toccato", "commit di backup hanno toccato")} ~/kb`],
     [/^(\d+) out · (\d+) in$/, "$1 in uscita · $2 in entrata"],
     [/^As recorded at (.+)$/, "Come registrato alle $1"],
@@ -757,6 +757,7 @@ export default {
     [/^Waiting for (.+?) · it reads this after (.+)$/, (_, a, t) => `In attesa di ${ag(a)} · lo legge dopo ${t}`],
     [/^Waiting for (.+?) · it reads this when .+ (?:is|are) free$/, (_, a) => `In attesa di ${ag(a)} · lo legge quando è libero`],
     [/^Waiting for (.+) to start$/, (_, a) => `In attesa che ${ag(a)} parta`],
+    [/^Waking (.+)…$/, (_, a) => `Sto svegliando ${ag(a)}…`],
     [/^Queued · (.+) reads it after its current step$/, (_, a) => `In coda · ${ag(a)} lo legge dopo il passo attuale`],
     [/^(?:([a-z][\w-]*): )?failed \(exit (\d+)\)$/, (_, a, x) => `${a ? a + ": " : ""}fallito (uscita ${x})`],
     [/^(\d+) errored$/, "$1 con errore"],

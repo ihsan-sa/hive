@@ -14,9 +14,17 @@ const SELF = {
   "Weekly use not read yet": "Pemakaian minggu ini belum terbaca",
   "Style": "Gaya",
   "For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites.": "Untuk situs yang menolak agen, seperti Etsy atau Mouser: masuk sekali lewat peramban Hive dan agen bisa membaca halamannya. Mereka tidak pernah membeli, memposting, atau mengubah apa pun. Tanpa bank atau situs pembayaran.",
+  "Sign in for a year": "Masuk untuk setahun",
+  "Signed out again and again? A sign-in for a year has nothing to renew until it ends. But your Hive may not see how much of the account is used, and then it can't stop at your limit.": "Terus-menerus keluar? Masuk untuk setahun tidak perlu diperbarui sampai berakhir. Tetapi Hive Anda mungkin tidak bisa melihat berapa banyak akun yang terpakai, dan karena itu tidak bisa berhenti di batas Anda.",
+  "Claude didn't take that code. Open the sign-in page again and paste the new code.": "Claude tidak menerima kode itu. Buka lagi halaman masuk dan tempel kode yang baru.",
+  "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude menerima kodenya. Sekarang proses masuk dicoba dengan satu proses singkat; ini bisa memakan waktu hingga tiga menit.",
+  "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude membuat sesi masuknya, tetapi uji cobanya gagal, jadi tidak ada yang berubah. Coba lagi dalam beberapa menit.",
+  "The sign-in didn't finish, so nothing changed. Try again.": "Proses masuk tidak selesai, jadi tidak ada yang berubah. Coba lagi.",
   __patterns: [
+    [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "Sudah masuk ke akun $1. Berlaku sampai $2. Hive mungkin tidak bisa melihat berapa banyak akun ini terpakai, dan karena itu batasnya tidak bisa menahan proses.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("id", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "Jangan pakai $1"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "$1 minggu ini terpakai"],
+    [/^Sign-in ends (.+)$/, "Masa masuk berakhir $1"],
   ],
 };
 export default SELF;

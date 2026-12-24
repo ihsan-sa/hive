@@ -14,6 +14,34 @@ case "$cmd" in *"heavy --notify "*) case "$r" in exit-code*) exit 0;; esac;; esa
 # units named <agent>-<job> (a419d-grid) belong to that agent: name it, or the post reaches nobody (a8e73, 2026-12-18: 7 in 3 days unread)
 o=${u%%-*}; at=""
 [[ "$u" == *-* && "$o" =~ ^a[0-9a-f]{4}$ ]] && compgen -G "$HOME/sessions/$o-*" >/dev/null && at="@$o "
-hive post --thread "${th:-timers}" <<X
-${at}A scheduled job failed and did not finish: \`${cmd:0:160}\` (unit \`$u\`, result $r). What it was meant to do has not happened. \`journalctl --user -u $u\` shows its output.
+# Posted as <agent>-oneshot, that agent's own job, as a waiter posts (a1b2c-waiter): under no name it lands as anon, which memory.py counts as a
+# stranger, so the starter gave the notice to a fresh agent instead of waking the one that knows the job (a18df and ab6e1, 2026-12-24).
+as=(); [ -n "$at" ] && as=(--as "$o-oneshot")
+sleep "${HIVE_ONESHOT_WAIT_S:-20}"   # time for its owner to restart it, and for heavy's own notice to land
+# Running again under the same name: say so and wake nobody (a12a5-redo, back after 10 s, started ab6e1 for nothing). A second failure within
+# the board's last 3000 posts wakes the owner all the same: a job that is restarted each time it dies is not fixed (kb-search-live, 2026-12-23).
+again=""
+case "$(systemctl --user show "$u" -p ActiveState --value)" in active|activating|reloading) again=" It is running again now."
+  tail -n 3000 board.jsonl | grep -F "A scheduled job failed and did not finish" | grep -qF "(unit \`$u\`" || at="";; esac
+# The job's script called heavy --notify itself: skip when heavy has just told this agent of this exit code in the thread the script names
+# (12232213adb5, 1 s before 12232213797d). Any other thread or code may be another job's, so the notice goes out.
+if [ -n "$at" ] && [[ "$r" == exit-code* ]]; then
+  read -ra words <<<"$cmd"
+  for w in "${words[@]}"; do
+    [ -f "$w" ] || continue
+    ths=$(grep -Ihoe '^[^#]*heavy .*--notify [0-9a-z-]\+' -- "$w" | sed 's/.*--notify //' | sort -u | tr '\n' ' ')
+    [ -n "$ths" ] && tail -n 200 board.jsonl | python3 -I -c '
+import json, re, sys, datetime as dt
+who, rc, ths = sys.argv[1:]; now = dt.datetime.now(dt.timezone.utc)
+for l in sys.stdin:
+    try: p = json.loads(l); at = dt.datetime.fromisoformat(p["at"].replace("Z", "+00:00")); t = p["text"]
+    except Exception: continue
+    if (p.get("from") == who and p.get("thread") in ths.split() and t.startswith("heavy: ") and re.search(rf"finished rc {rc}\b", t)
+            and f"@{who}" in t and (now - at).total_seconds() < 60): sys.exit(0)
+sys.exit(1)' "$o" "$(cut -d' ' -f2 <<<"$r")" "$ths" && exit 0
+  done
+fi
+cmd=${cmd//\`/}   # a backtick would close the code span, and an @name after it would count as a mention
+hive post "${as[@]}" --thread "${th:-timers}" <<X
+${at}A scheduled job failed and did not finish: \`${cmd:0:160}\` (unit \`$u\`, result $r). What it was meant to do has not happened.$again \`journalctl --user -u $u\` shows its output.
 X

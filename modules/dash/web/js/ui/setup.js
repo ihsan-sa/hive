@@ -69,6 +69,7 @@ function saying(d) {
   if (d.power) { const n = (POWER.find(x => x[0] === d.power) || [0, d.power])[1]; return ["power", `Setting the power level to ${n}`, `Power level: ${n}`]; }
   if (d.model) { const n = (MODELS.find(x => x[0] === d.model) || [0, d.model])[1]; return ["model", `Setting the model to ${n}`, `Model: ${n}`]; }
   if (d.setup_checkin === false) return ["checkin", "Turning off the setup check-in", "Setup check-in: off"];
+  if (d.scripts) return ["scripts", d.scripts === "models" ? "Letting models allow scripts" : "Sending every script to you", d.scripts === "models" ? "Models may allow scripts" : "Every script comes to you"];
   if (d.sandbox) return ["sandbox", d.sandbox === "bare" ? "Turning the sandbox off" : "Turning the sandbox on", d.sandbox === "bare" ? "Sandbox off" : "Sandbox on"];
   return ["other", "Saving", "Done"];
 }
@@ -324,6 +325,20 @@ async function saveModel(m, view, update) {
 // ---- power and the sandbox ----
 /** "enforced": the sandbox is on and its own check says it works here. Anything else, the levels are not a limit and the page says so. */
 const enforced = pg => pg.settings.sandbox === "on" && pg.sandbox_check.state === "works";
+/** Where this Hive can sign in to the board factory, or keeps a sign-in: every script outside the sandbox is the owner's to allow, unless they give the
+ *  factory sign-in up. Nothing on a Hive without one (dash.py scripts_view). */
+function scriptsPart(pg, update) {
+  const v = pg.scripts;
+  if (!v) return null;
+  const busy = P.saving.scripts > 0;
+  const ask = () => confirm({ title: "Let models allow scripts?", body: ["This deletes the sign-ins to JLCPCB and its sister sites (LCSC, EasyEDA) kept on this machine. This Hive can't sign in there again until you change this back.", "After that, the level you picked decides who allows a script."],
+    ok: "Delete it and let models allow", kind: "danger", onOk: () => saveSettings({ scripts: "models" }, update) });
+  const btn = (label, on) => local() ? h("div", { class: "frow" }, button(label, on, { kind: "quiet", size: "s", busy })) : null;
+  return h("div", { "data-key": "scripts", "data-state": v.owner_only ? "owner" : "models" }, v.owner_only
+    ? [h("p", null, "This Hive can sign in to JLCPCB, or keeps a sign-in there, and a script outside the sandbox could use it. So every script comes to you, whichever level is set."), btn("Let models allow scripts", ask)]
+    : [h("p", null, "You let models allow scripts, so this Hive keeps no JLCPCB sign-in."), btn("Send every script to me", () => saveSettings({ scripts: "owner" }, update))],
+    saveLine("scripts"));
+}
 export function powerPart(update) {
   const pg = shown(), cur = pg.settings.power, a = pg.accounts, claude = a.claude.some(l => l.signed_in);
   return [
@@ -334,6 +349,7 @@ export function powerPart(update) {
       h("input", { type: "radio", name: "power", checked: cur === n, disabled: !local(), onchange: () => saveSettings({ power: n }, update) }),
       h("span", null, `${n}. ${label}`, h("span", { class: "field-h" }, (!enforced(pg) && loose) || hint))))),
     saveLine("power"),
+    scriptsPart(pg, update),
     h("p", { "data-key": "always" }, h("b", null, "At every level, these stay your call: "), ALWAYS.join(", ") + "."),
     h("p", { "data-key": "approve-word" }, "To approve a step, answer in its conversation with approve step and the step's code. Read the step first: the code works once, for that exact script."),
     localOnly(), saveErr()];

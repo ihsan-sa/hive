@@ -266,7 +266,6 @@ export default {
   "A wave must be text.": "wave はテキストである必要があります。",
   "It has too many signal samples.": "信号のサンプルが多すぎます。",
   "Too many repeated shapes.": "繰り返しの図形が多すぎます。",
-  "Takes you to the Google sign-in to get full access back.": "Google のサインインに移動して、フルアクセスを取り戻します。",
   "Your sign-in is limited, so you see which tools this agent used, not its commands or what it said.": "サインインが制限されているため、このエージェントが使ったツールは見えますが、コマンドや発言内容は見えません。",
   "the picture is too large. Tick Send only the boxed part, or leave the picture out.": "画像が大きすぎます。「枠内のみ送信」にチェックを入れるか、画像を含めないでください。",
   "the picture couldn't be made": "画像を作成できませんでした",

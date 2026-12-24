@@ -8,7 +8,8 @@ ExecStart=%h/modules/kb-dense/.venv/bin/python %h/modules/kb-dense/serve.py
 Restart=on-failure
 RestartSec=20
 Nice=10
-CPUWeight=20
+# 500, as the agents have: at 20 only half the answers came inside a find's 0.45 s on a machine at load 80 (K208). Nice stays: the fill of new vectors is 8 at a time with rests
+CPUWeight=500
 IOWeight=20
 MemoryHigh=3G
 MemoryMax=3500M
