@@ -2,7 +2,7 @@
 """hive remind: a post into a chat at a time or on a schedule. Use this for any reminder or recurring job; never write a timer or a cron line.
   hive remind at WHEN TEXT [--to NAME] [--thread T]     WHEN: +30m, +2h, +1d, HH:MM (next one), or 2026-11-06T09:00 / "2026-11-06 09:00" (local time)
   hive remind every "M H DOM MON DOW" TEXT [--to NAME] [--thread T]     five-field cron: * , - / lists, ranges, steps; DOW 0-7
-  hive remind list [--thread T]     hive remind rm ID     hive remind tick (what the hive-remind timer runs once a minute: posts what is due)
+  hive remind list [--thread T]     hive remind rm ID     hive remind tick (what the hive-remind timer runs once a minute, or the starter where there is no timer: posts what is due)
   --if "CMD" [--wait 24h]   (with at or every) post only once the shell check CMD exits 0: a reminder that waits on something outside
                             CMD tests that the thing you will read exists (the result file itself, the first nightly after a patch), not that what comes before it happened
                             (a job's `finished` file, a printer back on line, a key pinned) wakes nobody to say "not yet". At the due time
@@ -756,6 +756,44 @@ def options(a):
     return a, opts
 
 
+# Two newcomers in a row were told "I'll remind you at 8:31 pm" on a Hive with no hive-remind timer (installed with --no-service), and nothing came
+# (everyday E466). Each tick now leaves a stamp. The starter, which any Hive that can answer has running, ticks when the stamp gets old
+# (remind_beat there), and a reminder set while nobody ticks says so, so the agent doesn't promise it.
+QUIET_S = 300        # nothing ticked for this long: say so
+TAKE_OVER_S = 150    # the timer comes round every 60 to 75 s, so the starter leaves it two rounds
+OWN_BEAT_S = 50      # once the starter is the one that ticks, it does so each minute
+
+
+def ticked(d=None):
+    """(seconds since the last tick, who made it), or (None, "") when there never was one."""
+    d = d or STATE; now = dt.datetime.now().timestamp()
+    for f in (d / "ticked", d / "livejobs.json"):   # the second is from before the stamp: every tick writes it, so a Hive just updated isn't told its timer is off
+        try: at = f.stat().st_mtime; by = f.read_text().strip() if f.name == "ticked" else "timer"
+        except OSError: continue
+        return (now - at if now - at > -60 else float("inf")), by   # a stamp from the future (the clock was set back) says nothing
+    return None, ""
+
+
+def tick_due(d=None):
+    """Whether the starter should tick now: the timer hasn't for a while, or the starter has stood in for it since."""
+    age, by = ticked(d)
+    return age is None or age >= (OWN_BEAT_S if by == "starter" else TAKE_OVER_S)
+
+
+def stamp(by, d=None):
+    d = d or STATE; d.mkdir(parents=True, exist_ok=True)
+    t = d / f".ticked.{os.getpid()}"; t.write_text(by + "\n"); t.replace(d / "ticked")
+
+
+def quiet_hint(d=None):
+    """What to say when a reminder was saved and nothing on this machine is posting reminders, else ""."""
+    age, _ = ticked(d)
+    if age is not None and age < QUIET_S: return ""
+    since = "never has" if age is None else "hasn't for a while" if age == float("inf") else f"hasn't for {age / 60:.0f} min" if age < 7200 else f"hasn't for {age / 3600:.0f} h"
+    return (f"remind: WON'T ARRIVE AS THINGS ARE: the part of this Hive that sends reminders isn't running (it {since}). The reminder is saved, and comes late "
+            "if that part starts again. Don't promise it: say in plain words that it is saved but may not come, and that they should set one on their phone too.")
+
+
 def main(argv):
     a, opts = options(list(argv)); to, thread = opts.get("--to", "person"), opts.get("--thread")
     cond, wait = opts.get("--if"), opts.get("--wait")
@@ -771,6 +809,7 @@ def main(argv):
             except SystemExit: m0 = None  # add() says what is wrong with the time
             if why := if_job_refusal(cond, to.lstrip("@").lower(), by.lower(), m0): fail(why)
         it = add(a[0], when, " ".join(rest), to, thread, by=by, cond=cond, wait=wait, log=opts.get("--log")); print(it["id"], "next", it["due"], "in", it["thread"], (f"once `{cond}` passes" + (f", or at {it['until']} anyway " if it.get("until") else " ")) if cond else "", "(stop it: hive remind rm " + it["id"] + ")")
+        if (h := quiet_hint()): print(h, flush=True)
         try: mins = (dt.datetime.fromisoformat(it["due"]) - dt.datetime.now(dt.datetime.fromisoformat(it["due"]).tzinfo)).total_seconds() / 60 if a[0] == "at" else None
         except (ValueError, TypeError): mins = None
         # on stdout, after the id line and naming the id: agents often run `hive remind ... 2>&1 | tail -1` or `2>/dev/null`, which hid it
@@ -787,6 +826,7 @@ def main(argv):
         items = [it for it in load(STATE / "reminders.json") if mine(it, by, here) and (not thread or it["thread"] == thread)]
         for it in items: print(it["id"], it["due"], it["cron"] or "once", "@" + it["to"], it["thread"], it["text"][:60] + (f"  [if {it['if'][:50]}]" if it.get("if") else ""))
         if not items: print("no reminders" + (f" in {thread}" if thread else ""))
+        elif (h := quiet_hint()): print(h)
     elif a[:1] == ["rm"] and len(a) == 2:
         with lock(STATE / "reminders.json"):
             items = load(STATE / "reminders.json"); here = woke_thread() if by != "person" else None
@@ -806,9 +846,14 @@ def main(argv):
     elif a[:1] == ["posted"] and len(a) == 4:   # for `heavy`: is the text on stdin on the board after byte N, in this thread, from this agent?
         return 0 if a[1].isdigit() and posted(int(a[1]), sys.stdin.read(), a[2], a[3]) else 1
     elif a[:1] == ["tick"]:
+        # One at a time: the starter can tick while the timer does, and two at once told an agent twice about the same killed job
+        STATE.mkdir(parents=True, exist_ok=True); one = open(STATE / "tick.lock", "w")
+        try: fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError: return 0   # no stamp: the one that runs leaves it
         try: lost_jobs()
         except Exception as e: print(f"remind: lost_jobs: {e!r}", file=sys.stderr)   # never costs a reminder
         tick()
+        stamp("starter" if os.environ.get("HIVE_REMIND_BY") == "starter" else "timer")   # after it: a tick that fails doesn't count
     else: return print(__doc__) or 2
     return 0
 

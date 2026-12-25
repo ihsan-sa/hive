@@ -1,7 +1,7 @@
 // Yours (#yours, and #yours/waits from the home's one line): one serial stream of every exchange the person had, newest day first, a thin
 // rule with the conversation's name at each change of thread. An entry opens that post in its conversation, highlighted. The search box
 // above it looks only over these exchanges. Built from the board (core/yours.js): the same in every build. The waiting list (#yours/waits) is the one list: the home's All, the menu and the old #needs address all open it.
-import { h } from "../core/dom.js";
+import { h, lit, titled } from "../core/dom.js";
 import { S, can } from "../core/store.js";
 import { yoursPosts, yoursSearch, yoursItems, yoursText } from "../core/yours.js";
 import { waitingOn, rowWords, opensAt, waitHref, laterSays, waitingLater, waitingMoot, waitingAside, olderWhy, needsN, needsSplit, waitKind, needsKinds, needsKnown, loadNeedsYou, queueOn, whatWaits } from "../core/needs.js";
@@ -69,7 +69,7 @@ function grouped(rows, key, ctx) {
   const g = new Map();
   for (const w of queueOn() ? rows : [...rows].sort((a, b) => (b.t || 0) - (a.t || 0))) { const f = focusFor(w); if (!g.has(f)) g.set(f, []); g.get(f).push(w); }
   return h("div", { class: "yr-groups", "data-key": key + "-g" }, [...g].map(([f, ws]) => h("div", { class: "yr-group", "data-key": key + ":f:" + f },
-    h("h3", { class: "yr-gt" }, f ? focusName(f) : (lookA() ? "No project" : "No focus"), h("span", { class: "meta" }, " \u00b7 " + ws.length)), waitList(ws, key, ctx))));
+    h("h3", { class: "yr-gt" }, f ? lit(focusName(f)) : (lookA() ? "No project" : "No focus"), h("span", { class: "meta" }, " \u00b7 " + ws.length)), waitList(ws, key, ctx))));
 }
 const WHY = { moved: "its work moved on", quiet: "quiet work" };
 const whyOf = (w, key) => whatWaits(w) || (key === "older" ? WHY[olderWhy(w)] : null);
@@ -84,7 +84,7 @@ function waitList(rows, key = "waits", ctx) {
     const there = lf.th && threadTitle(lf.th) !== threadTitle(w.th) ? `in ${threadTitle(lf.th)}` : null;   // a trailing ", in #thread" goes to the meta, as on the card; the row is one link, so plain words here
     return h("li", { class: "lr yr-w", "data-key": "w:" + (w.key || w.th) + (w.nth || "") },
       h("a", { class: "lr-in", href: waitHref(w), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" },
-        h("div", { class: "lr-t" }, h("b", null, threadTitle(w.th)), h("span", { class: "meta" }, [why, ago(w.t), there].filter(Boolean).join(" \u00b7 "))),
+        h("div", { class: "lr-t" }, h("b", null, titled(threadTitle(w.th))), h("span", { class: "meta" }, [why, ago(w.t), there].filter(Boolean).join(" \u00b7 "))),
         h("div", { class: "lr-x clamp-2" }, lf.text ? railSay(lf.text, 400) : "Waits on you"),
         laterSays(w) ? h("div", { class: "meta" }, laterSays(w)) : null),
       post ? h("div", { class: "yr-wb" },
@@ -99,14 +99,14 @@ function waitList(rows, key = "waits", ctx) {
  *  Not needed under it. The whole row is Comment; the meta line's conversation link opens it at that message. Put-off ones keep Bring back. */
 function rowA(w, key, ctx, post) {
   const off = OFF.has(key), open = post && !off ? answerer(w) : null, lf = rowLift(w), why = whyOf(w, key);
-  const pf = Y.by === "focus" ? null : focusById(w.focus || focusOf(w.th)), ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, focusName(pf)) : null;
+  const pf = Y.by === "focus" ? null : focusById(w.focus || focusOf(w.th)), ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, lit(focusName(pf))) : null;
   return h("li", { class: "cm-need yr-w", "data-key": "w:" + (w.key || w.th) + (w.nth || ""), "data-open": open ? "" : null, "data-dec": "",
     // a press that began on a link or button and was let go on the row is called off, as on the home (WCAG 2.5.2)
     onpointerdown: open ? (e, n) => { n._from = e.target; } : null,
     onclick: open ? (e, n) => { const from = n._from; n._from = null; if (!e.target.closest("a,button") && !(from && from.closest && from.closest("a,button"))) open(e, n); } : null },
     ptag ? h("p", { class: "cm-need-pjl" }, ptag) : null,
     h("p", { class: "cm-need-q" }, lf.text ? lineText(lf.text, { pill: false }) : "Waits on you"),
-    h("p", { class: "cm-need-m meta" }, h("a", { class: "th", href: opensAt(w) ? waitHref(w) : threadHref(lf.th || w.th), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" }, threadTitle(lf.th || w.th)),
+    h("p", { class: "cm-need-m meta" }, h("a", { class: "th", href: opensAt(w) ? waitHref(w) : threadHref(lf.th || w.th), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" }, titled(threadTitle(lf.th || w.th))),
       why ? [h("span", { "aria-hidden": "true" }, "\u00b7"), h("span", null, why)] : null, w.t ? [h("span", { "aria-hidden": "true" }, "\u00b7"), when(w.t)] : null),
     off && laterSays(w) ? h("p", { class: "meta" }, laterSays(w)) : null,
     off ? (post ? h("div", { class: "cm-need-b cm-need-dec" }, button(BACK(key), () => { moveTo(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" }), moveErr(w)) : null)

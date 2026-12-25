@@ -45,6 +45,7 @@ html[data-look=a] .la-hive .hv-head{display:grid;gap:var(--s2)}
 html[data-look=a] .pj-hd{display:grid;gap:var(--s2)}
 @container app (width < 701px){
   html[data-look=a] .cm-fpane>.page,html[data-look=a] .cm-fpane>.page.la-hive,html[data-look=a] .cm-fpane>.page.la-hive[data-card]{padding:0 var(--s4) var(--s7)}
+  html[data-look=a] .cm-fpane>.page.wt{padding-top:56px}   /* the setup walk has no .ph-title to step aside: it starts under the menu button (6 + 44 px) */
   html[data-look=a] :is(.page .ph-title,.la-hive .hv-head h1,.pj-hd .pj-name){margin-top:6px;padding-left:42px;font-size:var(--fs-lead);
     display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-block:calc((var(--tap) - var(--fs-lead) * 1.25) / 2) 0}   /* no padding under it: a cut third line would show there */
   html[data-look=a] .page .ph-a{margin-top:6px}
@@ -163,6 +164,7 @@ html[data-look=a] :is(.map-tb,.cvp-ctl,.yr-tools) :is(.map-search,.yr-search){po
 html[data-look=a] :is(.map-tb,.cvp-ctl,.yr-tools) :is(.map-search,.yr-search) .input{width:100%}
 html[data-look=a] .map-search>.ic{position:absolute;left:var(--s3);width:16px;height:16px;color:var(--ink-3);pointer-events:none}
 html[data-look=a] .page .map-search>.input{padding-left:calc(var(--s3) + 16px + var(--s2))}
+@container app (width > 700px){html[data-look=a] .map-tb .map-search{flex-grow:1;max-width:calc(var(--s9) * 3.25)}}   /* Lineage: its hint is longer than the 240 px the others need, and was cut */
 html[data-look=a] :is(.map-tb,.cvp-ctl) .map-sw{display:inline-flex;align-items:center;gap:var(--s2);min-height:var(--ctl);font-size:var(--fs-small);color:var(--ink-2);cursor:pointer}
 html[data-look=a] :is(.map-tb,.cvp-ctl) .row-a-in{display:inline-flex;gap:2px}
 html[data-look=a] :is(.map-sum,.cvp-count){font-size:var(--fs-meta);color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -491,7 +493,7 @@ html[data-look=a] .la-hive .map-cap{min-height:var(--tap);box-sizing:border-box;
 html[data-look=a] .la-hive .map-cap small{font-weight:400;color:var(--ink-3);font-size:var(--fs-meta)}
 html[data-look=a] .la-hive .map-legend{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);padding:var(--s2) var(--s4) var(--s3);font-size:var(--fs-meta);color:var(--ink-2)}
 html[data-look=a] .la-hive .map-legend>span{display:inline-flex;align-items:center;gap:var(--s1)}
-html[data-look=a] .la-hive .map-side{display:grid;gap:var(--s4)}
+html[data-look=a] .la-hive .map-side{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}   /* a one-line "Now:" stretched the column past the panel's right margin */
 html[data-look=a] .la-hive .map-side .figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}
 html[data-look=a] .la-hive .map-side .fig{display:grid;gap:2px}
 html[data-look=a] .la-hive .map-side .fig>span,html[data-look=a] .la-hive .map-side .fig>small{font-size:var(--fs-meta);color:var(--ink-3)}
@@ -870,9 +872,11 @@ html[data-look=a] .cm-need-tap{display:none}
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-q{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
   html[data-look=a] .cm-home .cm-need[data-shown]>:is(.cm-need-pk,.cm-need-dec,.cm-need-m,.cm-need-pjl){z-index:2}
   html[data-look=a] .cm-home .cm-need[data-shown]>:is(.cm-need-pk,.cm-need-m,.cm-need-pjl){position:relative}
-  /* names in the lines are hit at 44 px and drawn at the line's height */
-  html[data-look=a] .hd-n{min-height:28px;display:flex;align-items:center}
-  html[data-look=a] .hd-n a::after{content:"";position:absolute;inset:-12px 0;min-width:var(--tap)}
+  /* A project's name is hit at 42 px, the gap above it included, and drawn at the line's height. The hit area is placed in the heading, not in the
+     name: a long name is cut at its end (.hd-n>a below), and that cut would take the area with it. */
+  html[data-look=a] .hd-n{position:relative;min-height:28px;display:flex;align-items:center}
+  html[data-look=a] .hd-n a{position:static}
+  html[data-look=a] .hd-n a::after{content:"";position:absolute;inset:-14px 0 0}
   html[data-look=a] .hd-more{min-height:var(--tap)}
 }
 html[data-look=a] .pj-cut-b{display:none}

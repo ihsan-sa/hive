@@ -785,12 +785,12 @@ button.lr-in{width:calc(100% + 16px);border:0;background:none;text-align:left;fo
 .md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
 .md .md-h1,.md .md-h2,.md .md-h3,.md .md-h4,.md .md-h5,.md .md-h6{margin:.7em 0 .25em;line-height:var(--lh-tight);font-weight:var(--w-bold)}
 .md .md-h1{font-size:var(--fs-lead)}.md .md-h2{font-size:var(--fs-title)}.md .md-h3,.md .md-h4{font-size:var(--fs-body)}.md .md-h5,.md .md-h6{font-size:var(--fs-body);color:var(--ink-2)}
-.md ul,.md ol{margin:.35em 0;padding-left:1.5em}
+.md ul,.md ol{margin:.35em 0;padding-inline-start:1.5em}
 .md li{margin:.12em 0}.md li>p{margin:0}.md li>p+*{margin-top:.25em}
 .md code{font-family:var(--mono);font-size:.9em;padding:.05em .3em;border-radius:var(--r-s);background:var(--sunken)}
 .md pre{margin:.45em 0;padding:6px 10px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--sunken);overflow:auto;white-space:pre;overflow-wrap:normal}
 .md pre code{padding:0;background:none;font-size:var(--fs-meta);line-height:1.4}
-.md blockquote{margin:.45em 0;padding-left:10px;border-left:3px solid var(--line-2);color:var(--ink-2)}
+.md blockquote{margin:.45em 0;padding-inline-start:10px;border-inline-start:3px solid var(--line-2);color:var(--ink-2)}
 /* a quoted message (composer Quote, read back by markdown.js quoteCard): who and when, the words held to three lines, the tutor's
    drawing as a pen chip; it sits on the sunken surface so it reads as a reference, not as the reply (design pass 12-13 #13) */
 .msg .md blockquote.q-ag{margin:0 0 var(--s2);padding:var(--s2) var(--s3);border:0;border-radius:var(--r-m);background:var(--sunken);color:var(--ink-2);font-size:var(--fs-small);line-height:var(--lh)}
@@ -1154,6 +1154,10 @@ span.msg-thumb,span.msg-file{cursor:default}
 .msg-thumb[data-broken] img{display:none}
 .msg-thumb[data-broken]::before{content:"Can't show this image";display:grid;place-items:center;height:112px;background:var(--sunken);border-radius:var(--r-s);color:var(--ink-3)}
 .md :is(td,th){overflow-wrap:anywhere;min-width:4ch}   /* one long word in a cell wraps, so the other columns stay in view */
+/* Arabic and Hebrew: a message's blocks carry dir=auto (markdown.js). Code and drawings keep reading left to right inside one; a cell and the message box take their side from their own words. */
+.md :is(pre,code,.rc-block){direction:ltr;unicode-bidi:isolate}
+.md[data-rich] :is(td,th):not(.rc-tbl *){text-align:start;unicode-bidi:plaintext}
+.cp-tw :is(.cp-t,.cp-bd){unicode-bidi:plaintext;text-align:start}
 /* a file card: a small page with the type on it, the name and what it is, and Open (the way Claude shows a file it made) */
 .msg-file{display:inline-flex;align-items:center;align-self:flex-start;gap:12px;width:min(100%,330px);padding:8px 10px 8px 8px;min-width:0;border-radius:var(--r-l);transition:border-color .12s,box-shadow .12s}
 .msg-file:hover{box-shadow:var(--e1)}
@@ -1193,7 +1197,7 @@ html[data-has-pvauto] body[data-pv] :is(#top,#main){margin-right:0}
 .pgv-bar{display:flex;align-items:center;gap:var(--s2);min-height:48px;padding:var(--s1) var(--s3);padding-top:max(var(--s1),env(safe-area-inset-top));border-bottom:1px solid var(--line-2)}
 .pgv-back{flex:none;min-height:40px}
 .pgv-n{flex:1;min-width:0;margin:0;font-size:var(--fs-body,14px);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pgv-frame{flex:1;width:100%;min-height:0;border:0;background:#fff}
+.pgv-frame{flex:1;width:100%;min-height:0;border:0;background:Canvas}   /* the look the app is in: a page that follows light and dark draws no background of its own, and its light text was on white. One that says nothing stays black on white */
 .pgv-b{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}   /* the frame and, from the panel's Open in new tab, its notes bar under it (views/page.js) */
 .pgv-none{padding:var(--s4)}
 body[data-view=page] :is(#top,#mnav){display:none}   /* the page has the whole screen; its own bar has Back */
@@ -1334,6 +1338,17 @@ button.cs-go:hover{text-decoration:underline;text-underline-offset:2px}
 @media (hover:hover){.cs-rules>li:not(:hover,:focus-within) .cs-ch{opacity:0}}
 @media (pointer:coarse),(max-width:640px){.cs-fold>summary{--p:calc((44px - 1lh)/2);padding-block:var(--p)}.cs-fold>summary::before{top:calc(var(--p) + .5lh - 4px)}.cs-rules .cs-ch{display:flex;width:max-content;margin-inline-start:-11px}}
 @media (prefers-reduced-motion:reduce){.cs-fold>summary::before{transition:none}}
+.cs-apps{display:flex;align-items:flex-start;gap:var(--s3)}   /* "Connected apps" (preview/apps.js): what it says, and its switch at the right */
+.ca-t{flex:1;min-width:0;overflow-wrap:anywhere}
+.ca-t>p{margin:0}
+.ca-said:empty{display:none}
+.ca-said,.ca-bad{color:var(--bad-ink,var(--ink))}
+.ca-bad::first-letter{text-transform:uppercase}
+.ca-apps{font-weight:600}
+.ca-h{margin:var(--s3) 0 4px;font-size:var(--fs-small)}
+.ca-who{display:grid;gap:2px}
+.ca-who b{overflow-wrap:anywhere}
+.ca-warn{margin:0;padding-left:18px;display:grid;gap:4px}
 html[data-look=a] .cs-state>.cm-row-st:has(>.st:is([data-tone=ended],[data-tone=quiet],:not([data-tone]))){display:none}   /* a mark at rest isn't drawn: no gap where it would be */
 .cs:not([data-empty])+.pf-here[data-none]>:not(.pf-all),.cs:not([data-empty])+.dgn-chat+.pf-here[data-none]>:not(.pf-all){display:none}
 /* the card that opens by itself: this conversation's first few files and a way to the rest, never a scrolling list (files.js) */
@@ -1354,7 +1369,7 @@ html[data-look=a] .cs-state>.cm-row-st:has(>.st:is([data-tone=ended],[data-tone=
 .pv-md>.md{max-width:80ch}
 .pv-md>.md :is(p,li,td,th,blockquote){white-space:normal}   /* a file is written hard-wrapped: one newline is a space there, as in any Markdown reader */
 /* frames: PDF, HTML pages */
-.pv-frame{display:block;flex:1;width:100%;min-height:0;border:0;background:#fff}
+.pv-frame{display:block;flex:1;width:100%;min-height:0;border:0;background:Canvas}
 .pv-frame[data-pdf]{background:var(--bg)}
 .pv-page{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .pv-ov{position:absolute;z-index:3;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:inset 0 0 0 2px rgb(194 85 44/.35)}
@@ -1507,6 +1522,7 @@ a.ref:is([data-kind=file],[data-kind=kbfile])[data-pv-on]{background:color-mix(i
 .cp-x:hover{background:var(--hover);color:var(--ink)}
 .cp-err{font-size:var(--fs-small);color:var(--bad-ink)}
 .cp-files{display:flex;flex-wrap:wrap;gap:6px;padding:8px 8px 0}
+.cp-hold{flex-basis:100%;margin:0;font-size:var(--fs-small);color:var(--ink-2)}
 .cp-file{display:inline-flex;align-items:center;gap:8px;max-width:240px;padding:4px 2px 4px 4px;border:1px solid var(--line-2);border-radius:var(--r-m);background:var(--bg);font-size:var(--fs-meta)}
 .cp-file img{width:40px;height:40px;object-fit:cover;border-radius:var(--r-s);flex:none}
 .cp-file>b{flex:none;width:40px;line-height:40px;text-align:center;border-radius:var(--r-s);background:var(--sunken);font-size:var(--fs-micro);color:var(--ink-2)}
@@ -2846,13 +2862,8 @@ details.fold-row>.fold-in{padding:4px 0 24px}
 /* ===== 9. Map toolbar: the layout segment gets icons; the summary stays right ===== */
 .map-tb .seg .ic{width:16px;height:16px}
 .map-tb{padding:var(--s3) var(--gutter)}
-/* BUG (this pass): map.css line ~230 styles the Orbit ring label as .map-rt (uppercase, bold, letter-spaced), and .map-rt is also the
-   text column of every side-pane row (mesh.js, kbtime.js). That is why "Needs a look", "Hand-offs" and "Talk most" render in caps.
-   Fix: in map.css rename that rule to text.map-ring-t, and in mesh.js:267 write class="map-ring-t". The ring labels then read: */
-text.map-ring-t{font-size:var(--fs-micro);font-weight:var(--w-med);fill:var(--ink-3);text-anchor:middle}
 /* Section heads in the side pane and the band labels: sentence case, like every other section head. */
 .map-sec>h3{text-transform:none;letter-spacing:0;font-weight:var(--w-med)}
-.map-band{text-transform:none;letter-spacing:0;font-weight:var(--w-med)}
 
 /* ===== 10. status tag: an info shape, and it wins over the old .pg-t colours. "Yours to act on" gets a diamond so it never depends on hue. ===== */
 
@@ -2870,7 +2881,7 @@ text.map-ring-t{font-size:var(--fs-micro);font-weight:var(--w-med);fill:var(--in
 /* ===== 14. Map: Lineage and the legend ===== */
 .map-legend{gap:4px 14px;font-size:var(--fs-meta);color:var(--ink-3)}          /* one line at 1440: "outside posts" no longer orphans */
 .map-ho{stroke:var(--ink-3);stroke-width:1.25;fill:none}                        /* the hand-off arrow: ink, not status */
-.map-gen{font-size:var(--fs-meta);font-weight:var(--w-med);fill:var(--ink-3)}   /* NEW: column heads, SVG text, HANDOFF §8 */
+.map-gen{font-size:var(--fs-meta);font-weight:var(--w-med);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* column heads, over the picture's own columns */
 
 /* ===== 15. touch: a message's actions no longer show on every message. A tap focuses the message and shows them.
    Replaces @media (hover:none){.msg-end{opacity:1}} (components.css ~1483). Needs tabindex="-1" on .msg. About 34 px back per message on a phone. ===== */
@@ -3783,7 +3794,7 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 }
 
 /* Design round 1110d. Agent names are names now, not codes: they stay in monospace only in the developer look. */
-:root:not([data-dev]) :is(.msg-h .ref[data-kind=agent],.map-id,.map-aid,.map-idh-t b,.cp-to b,.cp-live b,.fc-ev-x .ref,.fp-ev-x .ref){font-family:var(--font)}
+:root:not([data-dev]) :is(.msg-h .ref[data-kind=agent],.map-id,.map-aid,.map-idh-t b,.map-av,.map-hc-h b,.map-post>div b,.map-cap b,.cp-to b,.cp-live b,.fc-ev-x .ref,.fp-ev-x .ref){font-family:var(--font)}
 /* Inbox on a phone: the title takes a whole line, who and when go under it. Side by side, a 390 row left "Cold outrea…". */
 @container (max-width:640px){
   #inbox-list .lr-t{flex-wrap:wrap;row-gap:2px}

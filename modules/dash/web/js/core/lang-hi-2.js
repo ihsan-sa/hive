@@ -127,7 +127,6 @@ export default {
   "Show agents that ended": "समाप्त हो चुके एजेंट दिखाएँ",
   "Replay": "दोबारा चलाएँ",
   "Live": "लाइव",
-  "Threads with work": "काम वाले थ्रेड",
   "Spent": "खर्च",
   "Posts": "पोस्ट",
   "Last to end": "सबसे अंत में समाप्त",

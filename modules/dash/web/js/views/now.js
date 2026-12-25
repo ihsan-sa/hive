@@ -1,5 +1,5 @@
 // Now: what each agent is doing. Template: overview.
-import { h } from "../core/dom.js";
+import { h, lit } from "../core/dom.js";
 import { S, SYS } from "../core/store.js";
 import { threadTitle, agentLabel, capFirst, labelCodes, agentOn, agentSay, agentState, isRunning, hiveStats, tierHours, agentThread, spendSince, sEnd, hasTiers, activeUse, limitStop, liveHelpersBy, liveLoose } from "../core/model.js";
 import { needsKnown, needsN } from "../core/needs.js";
@@ -115,7 +115,7 @@ function needsYou(run, states, waiting, L) {
 const MORE = { work: false, queue: false };
 function devTables(run, states, t, ctx, hp) {
   const own = a => { const on = agentOn(a.name); return on && on.said ? on : null; };
-  const doing = a => { const task = S.byId[a.post], say = nowSay(a); return say ? railSay(say.text, 200) : task ? "Asked by " + hereTimes(firstSentence(displayText(task)), task.t) : "–"; };
+  const doing = a => { const task = S.byId[a.post], say = nowSay(a); return say ? lit(railSay(say.text, 200)) : task ? "Asked by " + hereTimes(firstSentence(displayText(task)), task.t) : "–"; };
   const title = a => { const task = S.byId[a.post], me = own(a); return [me ? `On: ${me.text} (said ${ago(me.at)})` : null, a.doing ? "Last step: " + a.doing : null, task ? "Asked by " + (a.from || "") + ": " + hereTimes(firstSentence(displayText(task)), task.t) : null].filter(Boolean).join("\n") || null; };
   const wl = (a, b) => ((b.jobs || {}).waited || 0) - ((a.jobs || {}).waited || 0);
   const working = run.filter(a => states.get(a.name).key !== "queue").sort((a, b) => (a.since || 0) - (b.since || 0) || String(a.name).localeCompare(String(b.name)));

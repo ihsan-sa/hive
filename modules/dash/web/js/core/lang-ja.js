@@ -139,7 +139,7 @@ export default {
   "Download": "ダウンロード",
   "Built from": "作成元",
   "How you want answers fits in 2000 characters.": "答え方の希望は2000文字以内です。",
-  "Empty means no limit. Saves when you leave the box.": "空欄は無制限です。入力欄を離れると保存されます。",
+  "Empty means no limit, even when the computer is overloaded. Saves when you leave the box.": "空欄は無制限で、コンピューターの負荷が高すぎるときも制限しません。入力欄を離れると保存されます。",
   "no limit": "無制限",
   "Keep work moving": "作業を進め続ける",
   "How often to keep work moving": "作業を進める頻度",

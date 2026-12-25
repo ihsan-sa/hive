@@ -358,6 +358,26 @@ def voice_gain(a, channel, info, now=None, call=None, clean=None):
         print(f"phone: speaker check failed, keeping the audio: {e}", flush=True); return None
 
 
+def own_span(a, channel, call, seen):
+    """Where in a the enrolled voice is, (from, to) in s; () when it is nowhere in it; None when that can't be told (no enrolment, a call
+    where the voice doesn't fit, an error)."""
+    try:
+        import speaker
+        ref = speaker.refs().get(channel); now = time.time()
+        if ref is None or _failed_open(_check(call or channel, now, call is not None), now): return None
+        own = speaker.span(a, ref, seen)
+        return (round(own[0], 2), round(min(own[1], len(a) / 16000), 2)) if own else ()
+    except Exception as e:
+        print(f"phone: could not place the voice in the turn: {e}", flush=True); return None
+
+
+def voice_at(pcm16k, call, seen):
+    """Where the person's voice is in a turn still going on, without its words: a fraction of a second when a look takes several (a busy
+    machine). None also when it is nowhere in it: only a whole look can tell others' talk from a short or faint word of theirs."""
+    import numpy as np
+    return own_span(np.frombuffer(pcm16k, dtype="<i2").astype("float32") / 32768, "browser", call, seen) or None
+
+
 _yielded = 0.0
 def _yield_gpu(secs=120):
     """Ask the kb reranker (if running) to leave the GPU before we use it. Every error ignored; at most one ask per 10 s."""
@@ -427,7 +447,7 @@ def to16k(wav_b64):
     return a if sr == 16000 else np.interp(np.arange(int(len(a) * 16000 / sr)) * sr / 16000, np.arange(len(a)), a).astype("float32")
 
 
-def stt(pcm16k, partial=False, channel="browser", info=None, call=None):
+def stt(pcm16k, partial=False, channel="browser", info=None, call=None, seen=None, cut=False):
     """16 kHz mono int16 little-endian bytes to text. Drops what's most likely noise, not speech.
     partial: a look at speech still going on, for showing it live; gives None rather than wait behind another transcription.
     channel: browser or line, which enrolled voice to compare a final with. info, a dict, gets kept (fraction of the turn that
@@ -440,12 +460,18 @@ def stt(pcm16k, partial=False, channel="browser", info=None, call=None):
     st, _ = models()
     if partial and _mlock.locked(): return None   # before the work below, not after it
     clean = isolate(a, PRE) if PRE != "base" else a   # before the mask: isolate learns the room from the quietest frames, and muted ones would fool it
+    if seen is not None:
+        own = own_span(a, channel, call, seen); info["own"] = own
+        # people talking: the page ended the turn on the asker's voice, or it is still open a second after they were done. Keep only their
+        # stretch, or the mask below meets pieces that are half them and half the room, and mutes the question with the room
+        if cut and own and (not partial or len(a) / 16000 - own[1] >= 1.0): i, j = int(own[0] * 16000), int(own[1] * 16000); a, clean = a[i:j], clean[i:j]
     if partial:   # the live look is masked too, so a nearby talker doesn't flash up as the person's words
         try:
             import speaker
             ref = speaker.refs().get(channel); now = time.time()
-            g = speaker.mask(a, ref, clean)[0] if ref is not None and not _failed_open(_check(call or channel, now, call is not None), now) else None
-        except Exception: g = None
+            g, kept = speaker.mask(a, ref, clean)[:2] if ref is not None and not _failed_open(_check(call or channel, now, call is not None), now) else (None, 0)
+        except Exception: g = kept = None
+        if info.get("own") == () and kept != 0: info["own"] = None   # no speech in it, or a short or faint word that passes here below the bar of span()
     else: g = voice_gain(a, channel, info, call=call, clean=clean)
     a = clean if g is None else clean * g
     if not _mlock.acquire(blocking=not partial): return None
@@ -775,6 +801,7 @@ class Call:
         self.agent = "Hive"        # who is on the line
         self.thread = None       # the thread the call belongs to, for showing it live there
         self.partial = ""        # what the person is saying right now, before their turn ends
+        self.windows = {}        # how much each bit of the open turn sounds like the person (speaker.span)
         self.state = "connecting"
         self.muted = False       # the person muted their mic: agents keep working instead of waiting for words
         self.started, self.last = time.time(), time.time()
@@ -1261,7 +1288,7 @@ class H(BaseHTTPRequestHandler):
                     c.lines.append(("system", "the tutor's voice came back through the mic")); c.partial = ""
                     threading.Thread(target=c.resume_cut, args=(began,), daemon=True).start()
                     return self.out({"text": "", "why": "echo"})
-            info = {}; text = stt(pcm, info=info, call=c.id)
+            info = {}; cut = "own" in parse_qs(u.query); text = stt(pcm, info=info, call=c.id, seen=c.windows if cut else None, cut=cut)
             if info.get("not_person"): c.partial = ""   # what was on screen was not the person's either
             if not text and not info.get("not_person") and len(pcm) > 32000 * 1.5 and len((c.partial or "").split()) >= 2: text = c.partial  # shown live, so don't lose it
             print(f"phone: call {c.id} turn {len(pcm) / 32000:.1f}s heard {text!r}", flush=True)
@@ -1277,10 +1304,12 @@ class H(BaseHTTPRequestHandler):
             return self.out({"text": text})
         if m[2] == "partial":
             c.voice_at = time.time()
-            text = stt(self.body(), partial=True, call=c.id)
+            info = {}; ask = parse_qs(u.query)
+            if "where" in ask: return self.out({"own": voice_at(self.body(), c.id, c.windows)})
+            text = stt(self.body(), partial=True, info=info, call=c.id, seen=c.windows if "own" in ask else None, cut="cut" in ask)
             c.voice_at = time.time()
             if text is not None and c.state != "hold": c.partial = text; c.emit("partial", text=text)
-            return self.out({"text": text})
+            return self.out({"text": text, "own": info.get("own")} if "own" in ask else {"text": text})
         if m[2] == "text":
             text = str(self.jbody().get("text") or "").strip()[:2000]
             if text: threading.Thread(target=c.heard, args=(text,), kwargs={"typed": True}, daemon=True).start()

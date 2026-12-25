@@ -2,7 +2,7 @@
 // tagged into it, a summary agents keep current (## Now / ## Lately bullets, @agent and #thread as pills) and a to-do list.
 // Every thread is in exactly one focus or in Misc; the home draws one card per focus, the rail groups by them, #focus/<id> is the page.
 // /api/foci is read once here for every page (S.foci), at most every 20 s; the server caches it as long.
-import { h } from "./dom.js";
+import { h, tr, lit } from "./dom.js";
 import { S, jget, emit, post, can } from "./store.js";
 import { threadParent, isSystemThread, btwParent, isAgent, isRunning, threadTitle, agentLabel, inScope } from "./model.js";
 import { mdPlain, now, DAY, short, fix, fenceWords } from "./format.js";
@@ -301,5 +301,5 @@ export function needSource(w) {
 }
 /** A focus's name, said short where the long name explains more than it names. */
 /** The focus's name from its record or its id (the thread header's crumb and the focus page's links pass ids; handed an id this said Misc for every filed thread, the person, 11081224cf6a); "Misc" for none. */
-export const focusName = f => { if (typeof f === "string") f = focusById(f); return (f && f.name) || (lookA() ? "Chats" : "Other"); };
-export const focusTitle = f => h("span", { class: "fc-name" }, focusName(f));
+export const focusName = f => { if (typeof f === "string") f = focusById(f); return (f && f.name) || tr(lookA() ? "Chats" : "Other"); };
+export const focusTitle = f => h("span", { class: "fc-name" }, lit(focusName(f)));

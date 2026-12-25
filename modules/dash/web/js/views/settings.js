@@ -1,6 +1,6 @@
 // Settings: Everyday, Accounts, Buying, Power and sandbox, Data sharing, Secrets, This device, Set once, Connectors, Modules, Access from outside (R7). Shown only where can() allows each part.
 import { status as st } from "../core/status.js";
-import { h, s, tr, copyText } from "../core/dom.js";
+import { h, s, tr, copyText, titled } from "../core/dom.js";
 import { S, can, built, jget, needsAccount, post, loadApp, loadProjects, said, fullEnded, FULL_KEPT, unreached, kept, keep, KEPT_NOTE } from "../core/store.js";
 import { simpleOn, setSimple } from "../core/simple.js";
 import { stillOn, setStill } from "../core/still.js";
@@ -62,7 +62,7 @@ async function loadCfg(ctx) {
     F.say.hive = { text: `Couldn't refresh the settings (${e.message}). These are from the last read.`, tone: "bad", held: true };
   }
   const fresh = !F.ed;
-  F.ed ||= { max: F.cfg.max_sessions ?? "", kpe: F.cfg.keeper_every_s || 10800, au: F.cfg.auto_update !== false, bud: F.cfg.max_budget_usd ?? "", day: F.cfg.max_daily_usd ?? "", style: F.cfg.answer_style || "" };
+  F.ed ||= { max: F.cfg.max_agents ?? "", kpe: F.cfg.keeper_every_s || 10800, au: F.cfg.auto_update !== false, bud: F.cfg.max_budget_usd ?? "", day: F.cfg.max_daily_usd ?? "", style: F.cfg.answer_style || "" };
   F.saved ||= { max: F.ed.max, bud: F.ed.bud, day: F.ed.day, style: F.ed.style };
   // What was typed when full mode ended comes back after the sign-in, in its box and marked not saved (store.js keep).
   if (fresh && T.style != null) { if (T.style.trim() !== String(F.saved.style).trim()) F.ed.style = T.style; else delete T.style; }
@@ -557,7 +557,7 @@ function hiveSection(ctx) {
     if (v !== "" && !(Number.isInteger(+v) && +v >= 1 && +v <= 200)) { F.bad.max = "Agents at once is a whole number from 1 to 200, or empty for no limit."; ctx.update(); return; }
     F.bad.max = "";
     F.saved.max = v; F.was.max = was;
-    save({ max_sessions: v === "" ? null : +v }, () => { E.max = F.saved.max = was; }, "Agents at once", "max");
+    save({ max_agents: v === "" ? null : +v }, () => { E.max = F.saved.max = was; }, "Agents at once", "max");
   };
   const saveBud = () => {
     const was = F.saved.bud, v = F.badIn.bud ? "?" : String(E.bud).trim();   // a number box holding letters reads as empty: that's not "no limit"
@@ -632,7 +632,7 @@ function hiveSection(ctx) {
         actions: button("Download", null, { size: "s", href: "/api/export", icon: "download", title: "Download my chats" }) }) : null,
       projectsBlock(ctx),
       logsBlock(ctx),
-      block({ key: "at-once", title: "Agents at once", sub: "Empty means no limit. Saves when you leave the box.",
+      block({ key: "at-once", title: "Agents at once", sub: "Empty means no limit, even when the computer is overloaded. Saves when you leave the box.",
         actions: [savedMark("Agents at once"), input({ type: "number", min: 1, max: 200, placeholder: "no limit", "aria-label": "Agents at once", value: E.max, ...invalid("err-max", F.bad.max), oninput: (e, n) => { E.max = n.value; F.badIn.max = n.validity.badInput; }, onchange: saveMax, onfocusout: saveMax })] },
         boxErr("max"), keptNote("max")),
       // Always on: picking up work that stopped is the Hive's promise, not a switch (the person, 2026-11-08, post 110818074c18). Only the pace is chosen.
@@ -1081,7 +1081,7 @@ function shareRow(l, ctx) {
   const upd = () => confirm({ title: "Update this link?", body: ["Whoever has the link will see the chat as it is now, new messages included. Messages you removed when you made it stay out."], ok: "Update link",
     onOk: async () => { await updateLink(l, {}, said); SH.say[l.id] = said.textContent; loadShares(ctx); } });
   return h("li", { class: "sh-set-row", "data-key": "share-" + l.id, "data-id": l.id },
-    h("div", null, h("b", { "data-content": "" }, l.title || "Untitled"), " · ", l.thread ? h("span", { class: "meta", "data-content": "" }, threadTitle(l.thread)) : h("span", { class: "meta" }, "Made outside a chat")),
+    h("div", null, h("b", { "data-content": "" }, l.title || "Untitled"), " · ", l.thread ? h("span", { class: "meta", "data-content": "" }, titled(threadTitle(l.thread))) : h("span", { class: "meta" }, "Made outside a chat")),
     h("p", { class: "meta" }, who, " · ", when),
     h("code", { class: "sh-set-url" }, url),
     h("div", { class: "sh-link-a" },

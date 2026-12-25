@@ -1,0 +1,38 @@
+// fr: Connected apps, the switch in a chat's side panel that lets its agents read your mail, files and calendar (js/preview/apps.js). Exact English keys.
+const N = n => Number(n.replace(/,/g, "")).toLocaleString("fr-FR");
+const SELF = {
+  "Connected apps": "Apps connectées",
+  "Let this chat read your apps": "Laisser ce chat lire vos apps",
+  "None of your logins can be read from yet.": "Aucun de vos comptes ne peut encore être lu.",
+  "Turning it on…": "Activation…",
+  "Not turned on": "Pas activé",
+  "Not turned off": "Pas désactivé",
+  "When your own message in this chat needs it, an agent can look things up here. It only reads: nothing is sent, changed or deleted.": "Quand votre propre message dans ce chat en a besoin, un agent peut chercher ici. Il ne fait que lire : rien n’est envoyé, modifié ni supprimé.",
+  "Which login to read from": "Compte à lire",
+  "Every chat with this on reads from the same login.": "Tous les chats où c’est activé lisent le même compte.",
+  "Before you turn it on": "Avant de l’activer",
+  "This chat's share link stops working now.": "Le lien de partage de ce chat cesse de fonctionner maintenant.",
+  "This chat can't be shared again, even after you turn this off.": "Ce chat ne pourra plus être partagé, même après désactivation.",
+  "Codes, passwords and keys are taken out before an agent sees a mail or file. The filter misses some.": "Les codes, mots de passe et clés sont retirés avant qu’un agent voie un e-mail ou un fichier. Le filtre en laisse passer certains.",
+  "What an agent quotes stays in this chat, in the Slack copy if you use Slack, and in your backups.": "Ce qu’un agent cite reste dans ce chat, dans la copie Slack si vous utilisez Slack, et dans vos sauvegardes.",
+  "A mail can hide orders for an agent. An agent that reads one could follow them, and agents here can run commands.": "Un e-mail peut cacher des ordres pour un agent. Un agent qui le lit pourrait les suivre, et ici les agents peuvent exécuter des commandes.",
+  "Pick a login first": "Choisissez d’abord un compte",
+  "Agents in this chat can read from": "Les agents de ce chat peuvent lire depuis",
+  "Nothing can be read right now:": "Rien ne peut être lu pour le moment :",
+  "Agents in this chat can't read your mail, files or calendar.": "Les agents de ce chat ne peuvent pas lire vos e-mails, vos fichiers ni votre agenda.",
+  "This was on before, so the chat can't be shared.": "C’était activé avant, donc le chat ne peut pas être partagé.",
+  "this chat was allowed to read your connected apps, so it can't be shared": "ce chat a eu le droit de lire vos apps connectées, il ne peut donc pas être partagé",
+  "it isn't one of this Hive's logins": "ce n’est pas un des comptes de ce Hive",
+  "this login isn't yours to read from: it is on the never list": "ce compte n’est pas à vous : il est sur la liste interdite",
+  "it isn't signed in to a Claude account here": "il n’est pas connecté à un compte Claude ici",
+  "it uses a year-long token or a key, and Claude gives those no connected apps. Sign in to this login with your Claude account in Settings": "il utilise un jeton d’un an ou une clé, et Claude ne leur donne pas d’apps connectées. Connectez-le avec votre compte Claude dans les Réglages",
+  "it doesn't say which account it is": "il ne dit pas de quel compte il s’agit",
+  "the list of logins that may never be used can't be read": "la liste des comptes à ne jamais utiliser est illisible",
+  "the switch's file can't be read, so it counts as off": "le fichier de l’interrupteur est illisible, il compte donc comme désactivé",
+  __patterns: [
+    [/^This chat's ([\d,]+) share links stop working now\.$/, (_, n) => `Les ${N(n)} liens de partage de ce chat cessent de fonctionner maintenant.`],
+    [/^One read uses about ([\d,]+) tokens\. Nothing is used until a question needs an app\.$/, (_, n) => `Une lecture utilise environ ${N(n)} tokens. Rien n’est utilisé tant qu’une question n’a pas besoin d’une app.`],
+    [/^One read uses about ([\d,]+) tokens\.$/, (_, n) => `Une lecture utilise environ ${N(n)} tokens.`],
+  ],
+};
+export default SELF;

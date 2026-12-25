@@ -173,6 +173,7 @@ export default {
   "Move later": "बाद में ले जाएँ",
   "Name it…": "नाम दें…",
   "Not set up yet: see Settings › This device": "अभी सेटअप नहीं हुआ: सेटिंग › यह डिवाइस देखें",
+  "Not set up yet: see Settings › Devices and sign-in": "अभी सेटअप नहीं हुआ: सेटिंग › डिवाइस और साइन-इन देखें",
   "On the timeline": "समयरेखा पर",
   "Or paste or drop them in the box": "या उन्हें बॉक्स में पेस्ट करें या छोड़ें",
   "Otherwise it is called by its first words": "नहीं तो इसे इसके पहले शब्दों से पुकारा जाता है",

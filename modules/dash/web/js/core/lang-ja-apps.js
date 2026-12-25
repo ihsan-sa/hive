@@ -1,0 +1,38 @@
+// ja: Connected apps, the switch in a chat's side panel that lets its agents read your mail, files and calendar (js/preview/apps.js). Exact English keys.
+const N = n => Number(n.replace(/,/g, "")).toLocaleString("ja-JP");
+const SELF = {
+  "Connected apps": "接続済みアプリ",
+  "Let this chat read your apps": "このチャットにアプリの読み取りを許可する",
+  "None of your logins can be read from yet.": "読み取れるログインはまだありません。",
+  "Turning it on…": "オンにしています…",
+  "Not turned on": "オンにできませんでした",
+  "Not turned off": "オフにできませんでした",
+  "When your own message in this chat needs it, an agent can look things up here. It only reads: nothing is sent, changed or deleted.": "このチャットであなた自身のメッセージに必要なとき、エージェントがここを調べられます。読むだけで、送信、変更、削除はしません。",
+  "Which login to read from": "読み取るログイン",
+  "Every chat with this on reads from the same login.": "これをオンにしたチャットは、すべて同じログインから読み取ります。",
+  "Before you turn it on": "オンにする前に",
+  "This chat's share link stops working now.": "このチャットの共有リンクは今すぐ使えなくなります。",
+  "This chat can't be shared again, even after you turn this off.": "オフにした後も、このチャットは二度と共有できません。",
+  "Codes, passwords and keys are taken out before an agent sees a mail or file. The filter misses some.": "コード、パスワード、鍵は、エージェントがメールやファイルを見る前に取り除かれます。一部は見逃されます。",
+  "What an agent quotes stays in this chat, in the Slack copy if you use Slack, and in your backups.": "エージェントが引用した内容は、このチャット、Slack を使っている場合は Slack の写し、バックアップに残ります。",
+  "A mail can hide orders for an agent. An agent that reads one could follow them, and agents here can run commands.": "メールにはエージェントへの命令が隠されていることがあります。読んだエージェントが従う可能性があり、ここのエージェントはコマンドを実行できます。",
+  "Pick a login first": "先にログインを選んでください",
+  "Agents in this chat can read from": "このチャットのエージェントが読み取れるログイン",
+  "Nothing can be read right now:": "今は何も読み取れません:",
+  "Agents in this chat can't read your mail, files or calendar.": "このチャットのエージェントは、あなたのメール、ファイル、カレンダーを読めません。",
+  "This was on before, so the chat can't be shared.": "以前オンだったため、このチャットは共有できません。",
+  "this chat was allowed to read your connected apps, so it can't be shared": "このチャットは接続済みアプリの読み取りを許可されていたため、共有できません",
+  "it isn't one of this Hive's logins": "この Hive のログインではありません",
+  "this login isn't yours to read from: it is on the never list": "このログインは読み取れません。使用禁止リストに入っています",
+  "it isn't signed in to a Claude account here": "ここでは Claude アカウントにサインインしていません",
+  "it uses a year-long token or a key, and Claude gives those no connected apps. Sign in to this login with your Claude account in Settings": "1 年有効のトークンまたはキーを使っており、Claude はそれらに接続済みアプリを提供しません。設定で、このログインに Claude アカウントでサインインしてください",
+  "it doesn't say which account it is": "どのアカウントか分かりません",
+  "the list of logins that may never be used can't be read": "使用禁止のログインのリストを読み取れません",
+  "the switch's file can't be read, so it counts as off": "スイッチのファイルを読み取れないため、オフとして扱います",
+  __patterns: [
+    [/^This chat's ([\d,]+) share links stop working now\.$/, (_, n) => `このチャットの共有リンク ${N(n)} 件は今すぐ使えなくなります。`],
+    [/^One read uses about ([\d,]+) tokens\. Nothing is used until a question needs an app\.$/, (_, n) => `1 回の読み取りで約 ${N(n)} トークンを使います。質問にアプリが必要になるまで何も使いません。`],
+    [/^One read uses about ([\d,]+) tokens\.$/, (_, n) => `1 回の読み取りで約 ${N(n)} トークンを使います。`],
+  ],
+};
+export default SELF;

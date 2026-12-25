@@ -1,7 +1,7 @@
 // Knowledge: everything the Hive keeps, to browse, search and read: notes, modules, scripts, core, projects and post files.
 // #knowledge/<home-relative path> opens a folder or a file, and <path>::<line> jumps to a line. The server decides what can be seen and
 // redacts all text; this view only reads, except a project's goals.md, saved through /api/plan with the plans right. On a phone the list and a file take turns.
-import { h } from "../core/dom.js";
+import { h, titled } from "../core/dom.js";
 import { S, can, fullEnded, FULL_KEPT, unreached, getPref, jget, post, setPref, kept, keep, KEPT_NOTE } from "../core/store.js";
 import { ago, plural, stamp, fix, int } from "../core/format.js";
 import { href, postHref } from "../core/router.js";
@@ -182,7 +182,7 @@ function related(d) {
     linked.length ? h("section", { class: "sec", "data-key": "linked" }, h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, "Named in"), h("span", { class: "sec-n" }, plural(linked.length, "note"))),
       h("div", { class: "kb-links" }, linked.map(p => h("a", { class: "kb-link", href: open(p), "data-key": p }, h("b", null, p.split("/").pop()), h("span", { class: "meta" }, p))))) : null,
     posts.length ? h("section", { class: "sec", "data-key": "threads" }, h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, S.app.app ? "Conversations" : "Threads"), h("span", { class: "sec-n" }, "latest")),
-      h("div", { class: "kb-links" }, posts.map(p => h("a", { class: "kb-link", href: postHref(p.thread, p.id), "data-key": p.id }, h("b", null, threadTitle(p.thread)), h("span", { class: "meta" }, p.from))))) : null);
+      h("div", { class: "kb-links" }, posts.map(p => h("a", { class: "kb-link", href: postHref(p.thread, p.id), "data-key": p.id }, h("b", null, titled(threadTitle(p.thread))), h("span", { class: "meta" }, p.from))))) : null);
 }
 
 // A project's plan. The text to edit comes unredacted from /api/plans, so a save can't write "[hidden]" over a real line.

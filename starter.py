@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Hive starter: watch ~/board.jsonl, start a session per @mention, pace on weekly usage, log, back up ~ to git."""
-import concurrent.futures, datetime as dt, json, os, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time, urllib.request, uuid, zlib
+import concurrent.futures, datetime as dt, errno, hashlib, json, os, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time, urllib.request, uuid, zlib
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # tests load this file by path, under -I
 import spend
-from durable import append_line, copy_of, load_json, write_whole
+from durable import append_line, copy_of, is_post, load_json, set_aside, write_whole
 import admission
 gate = admission.Gate()  # the cap on agents at once, back-pressure and the owner's lane (admission.py; off without max_agents)
 try: import continuation as cont
@@ -32,7 +32,15 @@ ended_clean = []  # runs that just ended with nothing owed by the starter: the c
 children = {}  # name -> Popen, for sessions this process started (others are tracked by pid file only)
 
 def now(): return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-def cfg(): return json.loads((CORE / "config.json").read_text())
+GOOD_CONFIG = "config.good.json"   # the last config.json that could be read, kept by config_watch
+def cfg():
+    """config.json; damaged, the last one that worked, so a cut-off file doesn't stop every agent (config_watch puts it right and tells the person)."""
+    try: c = json.loads((CORE / "config.json").read_text())
+    except (OSError, ValueError):
+        if isinstance(c := load(GOOD_CONFIG, None), dict) and c: return c
+        raise
+    if isinstance(c, dict): return c
+    raise ValueError("core/config.json isn't a list of settings")
 def log(**e):
     with LOG.open("a") as f: f.write(json.dumps({"at": now(), **e}) + "\n")
 def load(name, default):
@@ -563,6 +571,36 @@ def box():
     import sys; sys.path.insert(0, str(CORE)); import sandbox
     return sandbox if sandbox.on() else None
 
+CLEAR = HOME / ".hive" / "clear-before-bare"   # sandbox.py's
+bare_state = {"since": None, "told": None}
+
+def run_box():
+    """box() for whatever starts a program: with settings.json gone from a Hive that has CLEAR, it's still the box until going_bare() has cleared up."""
+    if (sb := box()) or not os.path.lexists(CLEAR): return sb
+    import sys; sys.path.insert(0, str(CORE)); import sandbox
+    return sandbox if sandbox.on() else None
+
+def going_bare():
+    """The person chose to run without the sandbox, on a Hive that has CLEAR: what a bare agent must not find is deleted first (shoplock.go_bare).
+    True while that can't be done: nothing starts, and the person is told why, once. Something that only has to end first gets a minute."""
+    if not os.path.lexists(CLEAR): bare_state.update(since=None, told=None); return False
+    import sys; sys.path.insert(0, str(CORE)); import shoplock
+    try: done, why = shoplock.go_bare(), None
+    except shoplock.Busy: done, why = False, "a script is running outside the sandbox, or a factory sign-in is open. Agents start by themselves when it has ended"
+    except shoplock.Refused as e: done, why = False, f"{e}. Agents start by themselves after that"
+    except Exception as e: done, why = False, f"clearing up first failed ({type(e).__name__}: {e})"   # a starter that dies here comes back to the same thing, and nobody hears why
+    if why is None:
+        bare_state.update(since=None, told=None)
+        if done:
+            log(event="went-bare")
+            post("Agents run without the sandbox now, as you chose. I ended every sign-in to the app first, so open it again from its icon or with `hive open`. This Hive can't sign in to a board factory from now on.", ["person"])
+        return False
+    bare_state["since"] = bare_state["since"] or time.time()
+    if bare_state["told"] != why and (not why.startswith("a script") or time.time() - bare_state["since"] > 60):
+        bare_state["told"] = why; log(event="bare-held", why=why)
+        post(f"You chose to run without the sandbox, but no agent starts yet: {why}.", ["person"])
+    return True
+
 def holder_of():
     """A demo Hive's login holder ({"sock", "token"}, sandbox.holder), else None: its agents ask Claude through it with a dummy,
     and its usage is the Hive's allowance, read from the holder (projects/demo-hives). Never on Hive or an ordinary install."""
@@ -611,7 +649,8 @@ def box_holds():
     """On with a failing check: nothing starts, there's no quiet fallback. The person is told once, and it's tried again each minute. A check that only
     ran out of time says the machine is busy, not that the sandbox is broken (k3761's run 2: one slow check at load 200 read as a dead Hive): nothing
     starts on it either, but the person hears only at the third in a row, in those words."""
-    if not (sb := box()): box_state.update(ok=None, slow=0, told=False); return False
+    if going_bare(): return True
+    if not (sb := run_box()): box_state.update(ok=None, at=0, slow=0, told=False); return False
     sb.ensure_broker()
     if time.time() - box_state["at"] < (600 if box_state["ok"] else 60): return not box_state["ok"]
     r = sb.check()
@@ -1404,6 +1443,17 @@ def note_seen(p):
     SEEN[str(p.get("id"))] = (str(p.get("from", "")).lower(), p.get("at", ""), p.get("thread"), p.get("edit_of"))
     if len(SEEN) > 20000: del SEEN[next(iter(SEEN))]
 
+def read_before(p):
+    """The very same line is on the board twice (a copy put back, a merge). The time counts too: two posts once drew the same id 7 s apart."""
+    return SEEN.get(str(p.get("id")), ())[:3] == (str(p.get("from", "")).lower(), p.get("at", ""), p.get("thread"))
+
+def remember_posts(old):
+    """The posts the last starter read, so a line that comes back after a restart is known too."""
+    for line in old[-2_000_000:].decode(errors="replace").splitlines():
+        try: p = json.loads(line)
+        except (ValueError, RecursionError): continue
+        if is_post(p): note_seen(said_as(p))
+
 def overtakes(name, p):
     """Whether the person's edit or retry `p` replaces what `name`'s live run is answering right now (everyday E12d): an edit of a
     message this run started on or was handed (any version of it), or a retry of a reply this run posted. Anything else the run is
@@ -1495,13 +1545,25 @@ def carries_on(r):
     """Runs the starter brings back by itself: on a Claude login, not on a fallback or provider, whose sessions don't move and which the person is told about already."""
     return r.get("harness", "claude-code") == "claude-code" and not r.get("fallback") and not r.get("provider") and not (STATE / "done" / r["name"]).exists() and not (STATE / "killed" / f"{r['name']}.json").exists()
 
+hush = {}  # name -> [when its silence began, CPU used by then, None until judged | 0: not idle | the look that found it idle]
+
 def stalled(r, quiet):
-    """Mid-turn, no output for `quiet` s, and nothing it started uses CPU or waits in the heavy queue: nothing will ever end it, and -p has no timeout of its own."""
-    out = Path(r.get("out", ""))
-    try:
-        if time.time() - max(out.stat().st_mtime, woke, epoch(r.get("at", "")) or 0) < quiet: return False
+    """Mid-turn, no output for `quiet` s, and nothing it started uses CPU or waits in the heavy queue: nothing will ever end it, and -p has no timeout of its own.
+    The CPU is read once early in the silence. Under 3 s used since then, no minute of it can have been busy, so one more idle minute settles it.
+    Before, working() began its own `quiet` s only when the first had passed, and a hung agent was noticed after an hour instead of half."""
+    n = r["name"]
+    try: since = max(Path(r.get("out", "")).stat().st_mtime, woke, epoch(r.get("at", "")) or 0)
     except OSError: return False
-    return not finished_but_alive(r, quiet) and not working(r, quiet)
+    if (silent := time.time() - since) < min(120, quiet / 10): return False
+    if (h := hush.get(n)) is None or h[0] != since: h = hush[n] = [since, cpu_of(n, r["pid"]) if silent < quiet / 5 else None, None]
+    if silent < quiet or finished_but_alive(r, quiet): return False
+    if h[2] is None:
+        h[2] = int(h[1] is not None and not queued_heavy(n) and 0 <= cpu_of(n, r["pid"]) - h[1] < 3)   # less than before: a job of it ended in between
+        if h[2]: work.pop(n, None); working(r, quiet); h[2] = work[n][2]
+    if not h[2]: return not working(r, quiet)
+    busy = working(r, min(60, quiet / 10))
+    if work[n][2] != h[2]: h[2] = 0   # it woke up in that minute: from here on the slow way
+    return not busy
 
 def gave_up_text(name, why, n, c):
     """The post to the person when a run stops for good. A budget stop says which limit it hit and where to change it."""
@@ -1530,10 +1592,16 @@ def carry_on(st, r, why, told):
         post(gave_up_text(r["name"], why, n, cfg()), ["person"])
         thread_note(r.get("thread"), gave_up_text(r["name"], why, n, cfg()), stop=[{"name": r["name"], "until": None, "gave_up": True}])
         return
-    delays = cfg().get("died_retry_s") or DIED_RETRY_S
-    st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "wait": True, "why": why,
-                                              "reset": 0 if why == "restart" else time.time() + delays[min(n - 1, len(delays) - 1)]}
+    delays = cfg().get("died_retry_s") or DIED_RETRY_S; d = delays[min(n - 1, len(delays) - 1)]
+    st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "wait": True, "why": why, "wait_s": d,
+                                              "reset": 0 if why == "restart" else time.time() + d}
     if n == 1: told.setdefault(why, []).append(r["name"])
+
+def clock_back(st):
+    """A clock set back an hour made a 60 s retry wait an hour and a minute: no such wait has more left than it started with."""
+    for n, r in st.get("resume", {}).items():
+        if r.get("wait") and r.get("wait_s") and r.get("reset", 0) - time.time() > r["wait_s"] + 5:
+            r["reset"] = time.time() + r["wait_s"]; log(event="clock_back", name=n, wait=r["wait_s"])
 
 def run_file_bad(f, e):
     """A run file that won't read. A power cut left one empty, and every pass of a hive's starter crashed on it for 16 hours (111816060ea8).
@@ -2601,6 +2669,24 @@ def watch_passes(tid):
             w = where_now(sys._current_frames().get(tid)); pass_where[w] = pass_where.get(w, 0) + 1
         except Exception: pass   # a missed look costs nothing; the loop goes on
 
+REMIND_LOOK_S = 20
+
+def remind_beat(every=REMIND_LOOK_S, wait=time.sleep, run=subprocess.run):
+    """Beside the loop: post the reminders that are due where the hive-remind timer isn't there to (an install with --no-service, a container, a timer
+    that stopped). An agent promised a newcomer two reminders on such a Hive and neither came (everyday E466). Where the timer runs, this only
+    looks at the time of its last tick."""
+    try: sys.path.insert(0, str(CORE)); import remind
+    except Exception as e: log(event="remind_beat_off", why=f"{type(e).__name__}: {e}"[:200]); return
+    env, on = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")} | {"HIVE_REMIND_BY": "starter"}, False
+    while True:
+        wait(every)
+        try:
+            if not remind.tick_due(): on = on and remind.ticked()[1] == "starter"; continue
+            if not on: on = True; log(event="remind_beat", why="no reminder timer has run for a while: the starter sends them")
+            r = run([sys.executable, "-I", str(CORE / "remind.py"), "tick"], cwd=HOME, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=600)
+            if r.returncode: log(event="remind_beat_error", why=(r.stderr or "").strip()[-300:])
+        except Exception as e: log(event="remind_beat_error", why=f"{type(e).__name__}: {e}"[:300])
+
 def slow_pass(c, marks, launched):
     """Log a pass that took over slow_pass_s (default 30): its steps' seconds, so a silent minute like 12-05 19:09:30-19:10:22 shows where it went."""
     took = time.time() - marks[0][1]
@@ -2630,8 +2716,9 @@ def recent_posts(n=400):
     out = []
     try:
         for line in board_lines(n):  # a bad byte must not stop every pass
-            try: out.append(json.loads(line))
-            except ValueError: pass
+            try: p = json.loads(line)
+            except ValueError: continue
+            if is_post(p): out.append(p)
     except OSError: pass
     return out
 
@@ -2934,7 +3021,7 @@ def login_for(c, u, limits, posts, login):
     return pick_login(c, u, limits, 100, model) if any(p.get("from") == "person" for p in posts) else None
 
 def move_session(sid, src, dst):
-    if (sb := box()): return sb.move_session(sid, src, dst)  # a login folder is agents' to write: no following their links out here
+    if (sb := run_box()): return sb.move_session(sid, src, dst)  # a login folder is agents' to write: no following their links out here
     """Copy a session's transcript to another login so --resume finds it there. False if there's nothing to copy."""
     src, dst = Path(src), Path(dst)
     found = list(src.glob(f"projects/*/{sid}.jsonl"))
@@ -3653,20 +3740,45 @@ def start_model(c, posts):
             or next((p["model"] for p in posts if p.get("model") in MODELS), None)
             or default_model())
 
+def own_words():
+    """The person's own standing words for every agent: {"mine": their CLAUDE.md, copied at setup on their tick; "style": Settings › Everyday ›
+    How I want answers (E33; dash set_config writes it)}, "" for one that isn't set."""
+    def read(f):
+        try: return (HOME / f).read_text(errors="replace").strip()
+        except OSError: return ""
+    return {"mine": read("user-instructions.md"), "style": read("answer-style.md")[:2000]}
+
+def own_marks(words):
+    """A short mark for each of own_words(), "" where it isn't set: what a run was given, kept in its start record ("own")."""
+    return {k: hashlib.sha256(v.encode()).hexdigest()[:12] if v else "" for k, v in words.items()}
+
+def own_words_note(words, prev, sid):
+    """What a resumed chat must be told of own_words(), or "" (E471). `claude --resume` keeps the system prompt its session began with until the
+    chat is compacted (cli-reference, "System prompt flags in resumed conversations"), so a changed setting never reached an older chat. Said
+    once, in the opening message: rebuilding the prompt instead (--system-prompt-snapshot off) would lose the chat's prompt cache.
+    prev: the start record of the run before; one from before the marks were kept says nothing, so what is set now is told once."""
+    was = prev.get("own") if prev and prev.get("session") == sid else None
+    marks, out = own_marks(words), ""
+    for k, what, where in (("mine", "own instructions for every agent", "from their CLAUDE.md"), ("style", "way of wanting answers", "their Settings › Everyday")):
+        if marks[k] == (was.get(k, "") if was else ""): continue
+        if words[k]:
+            out += (f"\n\nThe person's {what} ({where}), as it stands now. It replaces any older version in your instructions, and it holds even where earlier "
+                    "replies in this chat did otherwise. Follow it in every reply to the person unless their message asks otherwise, and don't remark on the "
+                    f"change:\n{words[k]}")
+        else: out += f"\n\nThe person has taken out their {what} ({where}): what your instructions say under that heading no longer applies."
+    return out
+
 def system_for(name, kind, modules):
     """(system prompt, trial, cut) for a run: orientation (with this name's trial and cut), the warden page, the person's instructions, the modules note, the sandbox note."""
     orient, trial = trial_orientation(name, (CORE / "orientation.md").read_text()) if kind != "warden" else ((CORE / "orientation.md").read_text(), None)
     orient, cut = cut_orientation(name, orient) if kind != "warden" else (orient, None)
     if cut == "holdout": trial = None  # a holdout agent is in no trial
     system = orient + ("\n\n" + (CORE / "reviewer.md").read_text() if kind == "warden" else "")
-    try: mine = (HOME / "user-instructions.md").read_text(errors="replace").strip()  # the person's own CLAUDE.md, copied at setup on their tick
-    except OSError: mine = ""
+    mine, style = own_words().values()
     if mine and kind != "warden": system += "\n\n# The person's own instructions (from their CLAUDE.md)\n" + mine
-    try: style = (HOME / "answer-style.md").read_text(errors="replace").strip()[:2000]  # E33: Settings › Everyday › How I want answers (dash set_config writes it)
-    except OSError: style = ""
     if style and kind != "warden": system += "\n\n# How the person wants answers (their Settings › Everyday)\nFollow this in every reply to the person unless their message asks otherwise:\n" + style
     if kind != "warden": system += modules
-    if (sb := box()): system += sb.NOTE + ("\n" + (CORE / "warden-step.md").read_text() if kind == "warden" else "")
+    if (sb := run_box()): system += sb.NOTE + ("\n" + (CORE / "warden-step.md").read_text() if kind == "warden" else "")
     return system, trial, cut
 
 # A group's instructions and files (everyday E37, GAPS row 15): a focus the person made a group of chats can carry its own instructions and
@@ -3926,7 +4038,7 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     """(cmd, env, login, effort) for a run: the same for a cold start and for a warm agent booted ahead (prompt None: it reads its
     opening message as stream-json on stdin, and has no post, so no HIVE_THREAD; hive then reads the thread from run/<name>.json)."""
     first = posts[0] if posts else None
-    sb = box()
+    sb = run_box()
     tmp = HOME / ".cache" / "hive-tmp"; tmp.mkdir(parents=True, exist_ok=True)  # on disk: /tmp is tmpfs, its files hold RAM and swap
     # ENABLE_CLAUDEAI_MCP_SERVERS: the logins' claude.ai connectors (the person's Slack, Vercel buy_domain, ...) are 12k tokens on
     # every reply, and 12 calls in 542 transcripts, all Exa search; they also let an agent act in the person's name (kb/model-cost.md)
@@ -3996,11 +4108,11 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     kind = "warden" if is_warden(name) else "agent"
     if person_ask is None: person_ask = person_asked((woken or {}).get("posts")) if rewake else person_asked(posts)   # run_asked reads it
     late = []
-    if kind == "warden" and box():   # its session file is in the login folder, which every agent's box can write: it reads the thread again and judges afresh
+    if kind == "warden" and run_box():   # its session file is in the login folder, which every agent's box can write: it reads the thread again and judges afresh
         if resume: late = [i for i in dict.fromkeys([*extra, *(p["id"] for p in (woken or {}).get("posts", ()))]) if i not in {p["id"] for p in posts}]
         resume = None
     w = warm_take(c, name, posts, login, kind, resume, heir_of)  # the claude process booted ahead for this name (projects/everyday/WARM_AGENT.md), or None: a cold start
-    if not w and (sb0 := box()): sb0.prepare(name); sb0.ensure_broker()  # first, so the broker (which looks every 0.1 s) has the run's sockets by the launch below (E11c: ready() waited 0.3 s)
+    if not w and (sb0 := run_box()): sb0.prepare(name); sb0.ensure_broker()  # first, so the broker (which looks every 0.1 s) has the run's sockets by the launch below (E11c: ready() waited 0.3 s)
     pool = concurrent.futures.ThreadPoolExecutor(4)  # the notes below are subprocesses: run them side by side, not one after another (E11c: 0.23 s in a row)
     ahead = {"modules": pool.submit(modules_note)} if kind != "warden" and not w else {}
     small = small_model(w["model"] if w else start_model(c, posts))   # Sonnet and Haiku get the passages themselves and an ask to search first (the person, 1212203700b5)
@@ -4021,7 +4133,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     arm = w.get("effort_trial") if w else None  # a cold start gets its arm from claude_launch below
     prov = provider_of(c, model)
     system, trial, cut = (None, w["trial"], w["cut"]) if w else system_for(name, kind, ahead["modules"].result() if kind != "warden" else "")
-    sb = box()
+    sb = run_box()
     prompt = (f"You are @{name}. You were woken by board post {', '.join(p['id'] for p in posts)} "
               f"(thread {first.get('thread', first['id'])}, from {first.get('from')}). "
               f"Start with `hive read --thread {first.get('thread', first['id'])}`.")
@@ -4045,7 +4157,8 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
             prompt += (" Asks of the person's that it still owned: " + ", ".join(f"{i} (thread {th})" for i, th in heir_of["asks"].items())
                        + ". Read each with `hive asks show ID`. If your work here is part of one, it is yours now: take it with `hive asks own ID`, and when that work is done "
                        "or stops, post where the ask stands in the ask's own thread too, then close or hold it there. Its thread hears nothing from a post made only here.")
-    asked = resume and slept and any(str(p.get("from", "")).lower() == name and p.get("model") in MODELS for p in posts)
+    # Not "from itself with a model": stays_on gives every queued post the kept model, so an agent's own job notice read as `hive model` and its wake named no post (meta-moving, 2026-12-25)
+    asked = resume and slept and any(p.get("switch") for p in posts)
     if asked:
         prompt = (f"You are still @{name}: this is your own session, resumed on {model} because you asked for it with `hive model`. "
                   f"Carry on with the work. Check `hive read --thread {first.get('thread', first['id'])}` for anything new first.")
@@ -4097,6 +4210,8 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
         look = ahead["livectx"].result() if not prov or prov[1].get("harness") == "codex" else ""
         prompt += look + ahead["recall"].result() + (KB_FIRST + (OWN_FIRST if look else "") if small else "") + ahead["neighbours"].result()
     elif "livectx" in ahead and not asked and (not prov or prov[1].get("harness") == "codex"): prompt += ahead["livectx"].result()
+    own = own_words() if kind != "warden" else None
+    if own and resume: prompt += own_words_note(own, slept or last_run(name), resume)
     if kind != "warden": prompt += group_note(first, fresh=not resume)
     # the gotchas are the person's facts: only where memory_note's provider rule lets them go, and a session given them holds them
     gn = gotcha_note(posts) if kind != "warden" and (not prov or prov[1].get("harness") == "codex") else ""
@@ -4122,7 +4237,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     last_start[0] = time.time(); recent_starts.append(last_start[0])
     def record():
         rec = {"name": name, "pid": proc.pid, "session": sid, "at": now(), "post": first["id"], **({"joined": [p.get("id") for p in posts]} if len(posts) > 1 else {}), "login": login,
-               "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"woke": list(extra)} if extra else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"rewake": rewake} if rewake else {}), "person_ask": bool(person_ask), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
+               "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"woke": list(extra)} if extra else {}), **({"own": own_marks(own)} if own else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"rewake": rewake} if rewake else {}), "person_ask": bool(person_ask), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
                "harness": prov[1].get("harness", "claude-code") if prov else "claude-code", **({"provider": prov[0]} if prov else {}), **({"effort": ran} if (ran := provider_effort(cmd) if prov else env.get("CLAUDE_EFFORT")) else {}), **({"effort_trial": arm or "off"} if arm is not None else {}), **({"warm": True} if w else {}), "memory": held}
         tmp = RUN / f".{name}.json.tmp"  # on disk before it has its name: a cut left a new one empty (111816060ea8)
         try:
@@ -4477,8 +4592,9 @@ def tail_posts(path=None, nbytes=4_000_000):
             f.seek(0, 2); n = f.tell(); f.seek(max(0, n - nbytes)); raw = f.read().decode(errors="replace")
     except OSError: return out
     for line in raw.splitlines()[1 if n > nbytes else 0:]:
-        try: out.append(json.loads(line))
-        except ValueError: pass
+        try: p = json.loads(line)
+        except ValueError: continue
+        if is_post(p): out.append(p)
     return out
 
 def owned_asks(thread, path=None):
@@ -4824,7 +4940,7 @@ def home_git(*args, input=None):
     if GIT_BUDGET[0]:
         left = min(GIT_TIMEOUT_S, GIT_BUDGET[0] - time.time())
         if left < 5: return subprocess.CompletedProcess(["git", *args], 124, "", "git skipped: this backup pass used its time budget")
-    sb = box()
+    sb = run_box()
     cmd = ["git", *(["-c", "diff.ignoreSubmodules=all", "-c", "core.fsmonitor=false"] if sb else []), *git_fsync, *PACK_LIMIT, *args]
     try: return subprocess.run(cmd, cwd=HOME, capture_output=True, text=True, errors="replace", input=input, timeout=left,
                                env={**os.environ, **git_ceiling(HOME.parent), **({"GIT_NO_LAZY_FETCH": "1"} if sb else {})})
@@ -5338,6 +5454,13 @@ def burst_held(c, st, n, posts):
 def burst_started(c, st, posts):
     if (prov := burst_prov(c, posts)): st.setdefault("fallback_burst", {}).setdefault(prov, []).append(time.time())
 
+def pair_started(c, st, n, posts):
+    """Count n's start for the agents whose posts made it (admission.py). A pair paused by it gets one line in its thread; from the second pause in a day on, the person is called."""
+    for other, wakes, word, until, again in admission.pair_count(st, c, n, posts, time.time()):
+        log(event="pair_paused", name=n, other=other, wakes=wakes, per=word, until=until)
+        th, text = posts[0].get("thread"), admission.pair_words(n, other, wakes, word, _clock(until))
+        if again or thread_note(th, text) is None: post(text, ["person"], th)
+
 STOP_MARK = "starter.stopped"   # not "stopped": that name is the dash's folder of stop notices (kill_run), so the mark could never be written (11-27 to 12-14)
 
 def load_stamp():
@@ -5389,11 +5512,80 @@ def first_state():
 CRASHED = "crashed.json"  # the starter's crash run: {sig, since, n, logged, told}
 up_since = [time.time()]  # when this process started, for crash_mended
 
+ODD_LINES = "board-odd-lines.jsonl"
+def board_checked(start, chunk):
+    """Lines that are no post leave the board as they are read (durable.set_aside), and the person hears of it."""
+    try: n = set_aside(BOARD, start, chunk, STATE / ODD_LINES)
+    except OSError as e: log(event="board_odd_failed", why=str(e)[:200]); return
+    if not n: return
+    log(event="board_odd", n=n, at=start)
+    post(f"{'A line' if n == 1 else f'{n} lines'} in board.jsonl {'was' if n == 1 else 'were'} not a post, and would have stopped the Hive. I moved {'it' if n == 1 else 'them'} to "
+         f"~/{(STATE / ODD_LINES).relative_to(HOME)}. No message was lost.", ["person"])
+
+CONFIG_SETTLE_S = 3
+config_seen = [None, None]   # the text of config.json that was last kept as the good one; the damaged text the person was told of
+config_gone = [0.0]   # since when config.json isn't there
+def config_watch():
+    """Once a pass: keep a copy of config.json while it can be read. A file that is only the start of that copy was cut off mid-write (a full disk,
+    a power cut), so the copy goes back in its place. Anything else may be somebody's edit: it is left alone, the Hive runs on the copy, and the
+    person is told what is wrong with it."""
+    p = CORE / "config.json"
+    try: text = p.read_text(errors="replace")
+    except OSError: text = ""
+    if text == config_seen[0]: return
+    if p.exists(): config_gone[0] = 0.0
+    elif not config_gone[0] or time.time() - config_gone[0] < CONFIG_SETTLE_S:   # git takes a file away for a moment before it writes the new one
+        config_gone[0] = config_gone[0] or time.time(); return
+    try:
+        if not isinstance(json.loads(text), dict): raise ValueError("it isn't a list of settings")
+        write_whole(STATE / GOOD_CONFIG, text); config_seen[0] = text
+        if config_seen[1] is not None: post("core/config.json can be read again, so its settings are in use.", ["person"])
+        config_seen[1] = None; return
+    except ValueError as e: why = str(e)
+    try:
+        good = (STATE / GOOD_CONFIG).read_text()
+        if p.exists() and abs(time.time() - p.stat().st_mtime) < CONFIG_SETTLE_S: return   # somebody may be halfway through writing it
+    except OSError: return   # no copy yet: cfg() raises, and crashed() says what to do
+    if good.startswith(text.rstrip("\0\n ")):
+        write_whole(p, good); config_seen[0] = good; log(event="config_restored", size=len(text), want=len(good))
+        post("The settings file core/config.json was cut off, so I put back the last copy that worked. Your settings are as they were.", ["person"])
+    elif text != config_seen[1]:
+        config_seen[1] = text; log(event="config_damaged", why=why[:200])
+        post(f"core/config.json can't be read ({why}). The Hive runs on the last settings that worked, and a change you make in Settings may not hold. "
+             f"Mend that line, or put the working copy back: cp ~/{(STATE / GOOD_CONFIG).relative_to(HOME)} ~/core/config.json", ["person"])
+
+NO_ROOM, ROOM_MB = (errno.ENOSPC, errno.EDQUOT), 20
+def room_again():
+    """Whether this disk takes writes again: some room and files free (0 files in all: a filesystem that doesn't count them), and a real write goes through."""
+    p = STATE / ".room.tmp"
+    try:
+        s = os.statvfs(STATE)
+        if s.f_bavail * s.f_frsize < ROOM_MB << 20 or s.f_files and s.f_favail < 100: return False
+        with p.open("wb") as f: f.write(b"x" * 65536); f.flush(); os.fsync(f.fileno())
+        return True
+    except OSError: return False
+    finally:
+        try: p.unlink(missing_ok=True)
+        except OSError: pass
+
+def wait_for_room(e, every=10):
+    """The disk is full. The starter used to stop on it and be started again, over and over, and could leave no word: the log and the board are on that
+    disk too. It waits here for room instead, then says how long nothing started, and the service starts it again from what was last saved."""
+    t = time.time(); print(f"the disk is full ({e}); waiting for room", flush=True)
+    while not room_again(): time.sleep(every)
+    m = max(1, round((time.time() - t) / 60))
+    log(event="disk_full", s=round(time.time() - t), err=str(e)[:200])
+    if time.time() - (last := load("disk_full.json", {}).get("told", 0)) < 1800 and last <= time.time(): return   # a disk that fills again and again: one word in half an hour
+    save("disk_full.json", {"told": time.time()})
+    post(f"The disk was full for about {m} minute{'s' * (m != 1)}, so no agent could start. There is room again ({shutil.disk_usage(HOME).free >> 20} MB free) and the Hive goes on. "
+         "A message that failed to send in that time has to be sent again.", ["person"])
+
 def crashed(e):
     """The starter stopped on an error. A hive's starter crash-looped for 16 hours on Nov 10 and logged only a symptom (111816060ea8):
     now the error and where it was go to the log, once an hour for the same one, and from its third time in a row the person is told,
     once a day, since no agent starts until it's mended. Never raises: it runs on the way out."""
     try:
+        if getattr(e, "errno", None) in NO_ROOM and not room_again(): wait_for_room(e); return   # with room here it was another disk, or something else that ran out: a crash like any other
         import traceback
         tb = traceback.extract_tb(e.__traceback__)
         tb = [fr for fr in tb if Path(fr.filename).resolve().parent == Path(__file__).resolve().parent] or tb  # the line of ours, not json's
@@ -5404,12 +5596,15 @@ def crashed(e):
         c["n"] = c.get("n", 0) + 1
         if t - c.get("logged", 0) >= 3600:
             c["logged"] = t
-            log(event="starter_crash", err=f"{type(e).__name__}: {e}"[:300], where=where, n=c["n"],
-                tb="".join(traceback.format_exception(type(e), e, e.__traceback__))[-2000:])
+            try: log(event="starter_crash", err=f"{type(e).__name__}: {e}"[:300], where=where, n=c["n"],
+                     tb="".join(traceback.format_exception(type(e), e, e.__traceback__))[-2000:])
+            except OSError: pass   # a log.jsonl it can't write is one of the errors to tell of
         if c["n"] >= 3 and t - c.get("told", 0) >= 86400:
             c["told"] = t
-            post(f"The starter keeps stopping on an error ({sig}), so no agent can start. Running `hive update` may mend it; "
-                 "the error is in the log as starter_crash.", ["person"])
+            what = f"{sig}: {e}"[:200] if isinstance(e, OSError) else sig
+            try: json.loads((CORE / "config.json").read_text()); do = "Running `hive update` may mend it; the error is in the log as starter_crash."
+            except (OSError, ValueError) as bad: do = f"The settings file core/config.json can't be read ({bad}). Mend it, or put the one the Hive came with back: git -C ~/core checkout config.json (your own settings in it are lost)."
+            post(f"The starter keeps stopping on an error ({what}), so no agent can start. {do}", ["person"])
         save(CRASHED, c)
     except Exception: pass
 
@@ -5454,6 +5649,7 @@ def main():
         signal.signal(signal.SIGTERM, signal.SIG_DFL); os.kill(os.getpid(), signal.SIGTERM)
     by_hand = load_stamp()
     signal.signal(signal.SIGTERM, stop_stamp)
+    config_watch()
     hook_inbox(cfg())
     wire_deny(cfg())
     wire_precompact(cfg())
@@ -5463,14 +5659,19 @@ def main():
     try: wire_render(cfg())
     except OSError as e: log(event="render_slot", problem=f"{type(e).__name__}: {e}"[:200])
     st = first_state()
+    if BOARD.exists():   # an odd line the last starter had read past: it still stops readers of the whole board
+        with BOARD.open("rb") as f: at = max(0, st["offset"] - 8_000_000); f.seek(at); old = f.read(st["offset"] - at)
+        if at: cut = old.find(b"\n") + 1; at += cut; old = old[cut:]
+        board_checked(at, old); remember_posts(old)
     ended_clean.extend(st.get("ended_clean", []))   # a starter killed before it looked at these runs' ends
     efforts[0] = st.setdefault("efforts", {})
     effort_picks[0] = st.setdefault("effort_picks", {})
     u, paused, pcache = {}, False, {}
     threading.Thread(target=watch_passes, args=(threading.get_ident(),), daemon=True).start()
+    threading.Thread(target=remind_beat, daemon=True).start()
     TIERS_BG[0] = True
     while True:
-        c = cfg()
+        config_watch(); c = cfg()
         if cont: cont.G.WHEN_BG = bool(c.get("when_bg"))   # goals.py: old gate answers are refreshed beside this loop, not in it
         pass_where.clear()
         marks = [("read", time.time())]   # D46: where a pass's time goes (slow_pass, flag person_first)
@@ -5482,10 +5683,14 @@ def main():
             with BOARD.open("rb") as f:
                 f.seek(st["offset"]); chunk = f.read()
             chunk = chunk[:chunk.rfind(b"\n") + 1]  # only whole lines
+            board_checked(st["offset"], chunk)
             st["offset"] += len(chunk)
             for line in chunk.decode(errors="replace").splitlines():
-                try: p = said_as(json.loads(line))
-                except (ValueError, AttributeError): continue
+                try: p = json.loads(line)
+                except (ValueError, RecursionError): continue
+                if not is_post(p): continue   # board_checked has just taken it off the board
+                p = said_as(p)
+                if read_before(p): log(event="board_line_again", post=p.get("id")); continue
                 called, unknown = callable_names(p, c)
                 if (not called or p.get("routed")) and cont and p.get("from") == "person":  # the `person` event (moving-p2.md 3): their post with no @name ends an agent's `Waiting: ... person`
                     try: w = cont.person_waiter(p); w = None if w and runs_now(w) else w
@@ -5516,6 +5721,7 @@ def main():
                 far = from_outside(p, queued=False) if called else False  # judged on the whole post: the queued stub below has no text, via or relay_of
                 for n in called:
                     if n in c["external"]: continue
+                    if p.get("from") == "person": admission.pair_forget(st, n)   # two agents paused for waking each other go on when the person writes to one
                     # a self-mention wakes its author only when the author isn't running: a waiter's
                     # "done" post from a run that has already ended; a running agent mentioning itself doesn't
                     # ...unless it asks for a stronger model (`hive model`) or an effort: queued, it resumes on it when this run ends
@@ -5526,6 +5732,7 @@ def main():
                     if p.get("effort") and not src_free: q["effort"] = p["effort"]  # hive post --effort
                     if p.get("routed"): q["routed"] = True  # a door picked this name; nobody typed it
                     q["model"] = asked_model(p, c)
+                    if p.get("model") in MODELS and n == str(p.get("from", "")).lower(): q["switch"] = True  # `hive model`: read here, before stays_on puts the kept model on every post
                     if src_free and tier_of(q["model"]) == "paid, real money": q["model"] = None  # a free agent's post doesn't spend money
                     fresh = n in ("reviewer", "warden") or n in SPAWN
                     joined = False   # set when a person's @new joins a start still queued in this thread (queued_spawn)
@@ -5632,6 +5839,7 @@ def main():
             stays_on(st, c, n, q)
             st["resume"].pop(n); log(event="fallback_back_to_claude", name=n, resume=True); stop_cleared(n, r, st, f"@{n} starts again as a new run on Claude")
         drop_stale_resumes(st)
+        clock_back(st)
         pause_resumes(c, st)
         for n, r in ([] if hold else list(st.get("resume", {}).items())):  # resume limit-stopped sessions first, same name and session
             if (not login and not provider_of(c, r.get("model"))) or n in alive or len(alive) >= (c.get("max_sessions") or float("inf")) or compacting(n) or start_waits(st, n): continue
@@ -5732,6 +5940,7 @@ def main():
                 st["pending"][n] = not_handed(n, st["pending"][n], left=True, ended=True)  # a continuation's id is the post it follows, not a post for this agent
                 if not st["pending"][n]:
                     st["pending"].pop(n); log(event="delivered", name=n); continue
+            if admission.pair_held(st, n, st["pending"][n], time.time()): waits[n] = "held"; continue
             if any(p.get("free") for p in st["pending"][n]) and not any(p.get("fallback") for p in st["pending"][n]):
                 if not fallback(c, st, n, st["pending"][n], True, pcache): continue
             pv = next((pv for p in st["pending"][n] if (pv := provider_of(c, p.get("model")))), None)
@@ -5782,6 +5991,7 @@ def main():
                     launched += 1; waits.pop(n, None); st.get("start_failed", {}).pop(n, None)
                     save("starter.json", st)   # as each one starts: a starter killed later in the pass would start it again
                     burst_started(c, st, ps)
+                    pair_started(c, st, who, ps)
                     if any(p.get("continue") for p in ps): guarded("launched", who, ps)
             elif to and n in st["pending"]: waits[n] = "memory" if (st.get("paced") or {}).get(n) else waits.get(n, "waiting")
         marks.append(("launch", time.time()))

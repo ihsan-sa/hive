@@ -4,7 +4,7 @@
 // page are dark, older ones grey; a stop that needs the person is in the warning colour. On the right: where it stands, in the chat's own
 // words (comms.js rowStand). The lane opens the chat at its latest result.
 // Pure parts first (resultsOf, laneOf) so node can test them.
-import { h } from "../core/dom.js";
+import { h, lit, titled } from "../core/dom.js";
 import { S, can } from "../core/store.js";
 import { threadTitle, threadStand, inConversation, displayText, FOR_YOU, postKind, SHOW } from "../core/model.js";
 import { plural, firstSentence } from "../core/format.js";
@@ -92,7 +92,7 @@ function row(r, since, from, to) {
   const marks = laneOf(resultsOf(d && d.posts, from).map(m => calm({ ...m, th: r.th })), from, to, since), lm = latestOf(marks.slice().reverse());
   const said = s && s.text ? s.text : lm ? lm.reason.replace(STOP, "").replace(/^[:\s]+/, "") : "";
   return h("li", { class: "tk", "data-key": "tk:" + r.th, "data-new": marks.some(m => m.nw) ? "" : null },
-    h("a", { class: "tk-t", href: threadHref(r.th) }, h("b", { class: "clamp-1" }, threadTitle(r.th)), d ? when(d.last, "t") : null),
+    h("a", { class: "tk-t", href: threadHref(r.th) }, h("b", { class: "clamp-1" }, titled(threadTitle(r.th))), d ? when(d.last, "t") : null),
     lane(r.th, marks, since, from, to),
     h("span", { class: "tk-s" }, h("span", { class: "tk-w" }, x.mark, x.word || (lm ? KIND_WORD[lm.kind] : null)),
       said ? h("span", { class: "tk-x clamp-1", title: said }, said) : null));
@@ -265,7 +265,7 @@ const lastLine = (r, inTh) => r ? h("p", { class: "trk-last", "data-kind": r.kin
   r.th && r.th !== inTh ? h("span", { class: "trk-in" }, "in " + threadTitle(r.th)) : null, when(r.t, "trk-time")) : null;
 /** A chat on a block: its dot, its name, its state word and when it last moved. */
 const chipOf = k => h("a", { class: "trk-chat", href: threadHref(k.th), "data-state": k.state, title: TK_WORD[k.state] + (lineOf(k.s) ? " · " + lineOf(k.s) : "") },
-  h("span", { class: "trk-dot", "data-state": k.state, "aria-hidden": "true" }), h("span", { class: "trk-chat-t" }, k.name || threadTitle(k.th)), h("span", { class: "trk-chat-w" }, TK_WORD[k.state].toLowerCase()),
+  h("span", { class: "trk-dot", "data-state": k.state, "aria-hidden": "true" }), h("span", { class: "trk-chat-t" }, lit(k.name || threadTitle(k.th))), h("span", { class: "trk-chat-w" }, TK_WORD[k.state].toLowerCase()),
   k.last ? when(k.last, "trk-chat-time") : null);
 const lineOf = s => (s && (s.text || (s.lines || [])[0])) || "";
 
@@ -288,7 +288,7 @@ function block(x, since, update, move) {
   return h("li", { class: "trk", "data-key": "trk:" + x.key, "data-state": x.state, "data-new": nw ? "" : null, "data-named": x.named ? "" : null },
     h("div", { class: "trk-hd" },
       h("span", { class: "trk-dot", "data-state": x.state, "aria-hidden": "true" }),
-      x.th ? h("a", { class: "trk-t", href: threadHref(x.th) }, x.title) : h("span", { class: "trk-t" }, x.title),
+      x.th ? h("a", { class: "trk-t", href: threadHref(x.th) }, titled(x.title)) : h("span", { class: "trk-t" }, lit(x.title)),
       h("span", { class: "trk-w", "data-state": x.state }, nw ? h("span", { class: "vh" }, "New: ") : null, TK_WORD[x.state]),
       x.last ? when(x.last, "trk-time") : null,
       // A + on every track (the person, 11301636e603): a named track starts a new chat filed under it; a track that is a chat and its helpers opens
@@ -354,7 +354,7 @@ function pblock(x, update) {
   return h("li", { class: "trk", "data-kind": "project", "data-key": "pb:" + x.id, "data-state": x.state, "data-new": nw ? "" : null },
     h("div", { class: "trk-hd" },
       h("span", { class: "trk-dot", "data-state": x.state, "aria-hidden": "true" }),
-      h("a", { class: "trk-t", href: x.href }, x.name),
+      h("a", { class: "trk-t", href: x.href }, lit(x.name)),
       h("span", { class: "trk-w", "data-state": x.paused && !x.nd ? "stopped" : x.state, "data-paused": x.paused && !x.nd ? "" : null }, nw ? h("span", { class: "vh" }, "New: ") : null,
         x.nd > 1 ? `${x.nd} need you` : x.paused && !x.nd ? x.paused : TK_WORD[x.state]),
       x.last ? when(x.last, "trk-time") : null),

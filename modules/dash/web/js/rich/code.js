@@ -1,7 +1,7 @@
 // A code block: the frame (language, title, Wrap, Copy), then its lines. The tree a poll builds holds only plain text; lines,
 // numbers and colours are added once the block nears the screen, and Prism (local, by language) only when one needs it.
 // Prism's tokenize() is walked into nodes here: its HTML output is never used. Copy always gives the exact source.
-import { h, tr, copyText } from "../core/dom.js";
+import { h, tr, copyText, lit } from "../core/dom.js";
 import { lazyKind } from "./lazy.js";
 import { sigOf } from "./math.js";
 import { askQuote } from "./ask.js";
@@ -44,7 +44,7 @@ function tokenLines(tokens, n) {
   const lines = [[]];
   const put = (text, cls) => text.split("\n").forEach((t, i) => {
     if (i) lines.push([]);
-    if (t) lines[lines.length - 1].push(cls ? h("span", { class: "hl-" + cls }, t) : t);
+    if (t) lines[lines.length - 1].push(cls ? h("span", { class: "hl-" + cls }, lit(t)) : lit(t));
   });
   const walk = (t, cls) => {
     if (typeof t === "string") return put(t, cls);
@@ -62,7 +62,7 @@ const ESC = /\x1b\[[0-9;]*[A-Za-z]/g, SGR = /\x1b\[([0-9;]*)m/g;
 const ANSI = { 31: "r", 91: "r", 32: "g", 92: "g", 33: "y", 93: "y", 34: "b", 94: "b", 36: "b", 96: "b", 2: "d", 90: "d" };
 function ansiLine(l, st) {
   const out = []; let at = 0;
-  const put = t => { if (t) out.push(st.c || st.bold ? h("span", { class: [st.c && "an-" + st.c, st.bold && "an-B"].filter(Boolean).join(" ") }, t) : t); };
+  const put = t => { if (t) out.push(st.c || st.bold ? h("span", { class: [st.c && "an-" + st.c, st.bold && "an-B"].filter(Boolean).join(" ") }, lit(t)) : lit(t)); };
   for (const m of l.matchAll(SGR)) {
     put(l.slice(at, m.index).replace(ESC, "")); at = m.index + m[0].length;
     for (const k of (m[1] || "0").split(";").map(Number)) {
@@ -84,7 +84,7 @@ function drawLines(pre, kids) {
   const { lines, lang, nums } = pre._c, st = {};
   const row = pre.querySelector(":scope>code"), box = h("code", { class: "rc-ls" });
   lines.forEach((l, i) => {
-    const content = kids ? kids[i] : isAnsi(lang) ? ansiLine(l, st) : l;
+    const content = kids ? kids[i] : isAnsi(lang) ? ansiLine(l, st) : lit(l);
     box.append(h("span", { class: "rc-l", "data-k": lang === "diff" ? diffKind(l) : null },
       nums ? h("button", { type: "button", class: "rc-ln", tabindex: "-1", title: "Ask about this line", onclick: (e, b) => askQuote(b, l, `line ${i + 1}`) }, String(i + 1)) : null,
       h("span", { class: "rc-lc" }, content)));
@@ -110,7 +110,7 @@ export function codeBlock(lang, title, code) {
   const opened = SHOWN.has(sig), cut = opened ? null : huge ? Math.min(all.length, HUGE_LINES) : all.length > FOLD_OVER ? FOLD_TO : null;
   const shown = cut && cut < all.length ? all.slice(0, cut) : all;
   const pre = h("pre", { class: "rc-code", tabindex: "0", "data-wrap": wrapped(lang, sig) ? "" : null },
-    h("code", { class: "rc-pl" }, plainOf(shown.join("\n"), lang)));
+    h("code", { class: "rc-pl" }, lit(plainOf(shown.join("\n"), lang))));
   pre._src = plain;
   pre._c = { lines: shown, lang, nums: all.length > NUMS_OVER && !isAnsi(lang), huge };
   const lz = h("rc-lazy", { "data-kind": "code" }, pre);
@@ -121,8 +121,8 @@ export function codeBlock(lang, title, code) {
   } }, huge ? `Show all ${all.length} lines` : `Show ${all.length - shown.length} more lines`) : null;
   return h("div", { class: "rc-block", "data-block": "code", "data-own": "", "data-sig": sig + (title || ""), tabindex: "-1" },
     h("div", { class: "rc-bar" },
-      lang ? h("span", { class: "rc-lang" }, lang) : null,
-      title ? h("span", { class: "rc-ttl" }, title) : null,
+      lang ? h("span", { class: "rc-lang" }, lit(lang)) : null,
+      title ? h("span", { class: "rc-ttl" }, lit(title)) : null,
       h("span", { class: "rc-tools" },
         all.length > NUMS_OVER ? h("span", { class: "rc-byline" }, all.length + " lines") : null,
         h("button", { type: "button", class: "rc-t", "aria-pressed": String(wrapped(lang, sig)), onclick: (e, b) => {

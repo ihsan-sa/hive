@@ -36,7 +36,7 @@ async function look() {
   for (const k of seen) { const m = M.get(k); if (m.s === undefined || now - m.at > AGAIN - 500) by.set(m.th, [...(by.get(m.th) || []), k]); }
   const ask = async (th, ks) => {
     const r = await fetch(API + "designs?" + new URLSearchParams({ brief: 1, paths: ks.map(k => "files/" + k).join("\n"), ...(th ? { thread: th } : {}) }), { cache: "no-store" });
-    if (r.status === 403 || r.status === 404 || r.status === 400) { rest = Date.now() + REST; return; }   // not for this sign-in, or not now
+    if ([400, 403, 404].includes(r.status)) { rest = Date.now() + (r.status === 403 ? REST : 60e3); return; }   // not for this sign-in, or not now
     if (!r.ok) return; const got = (await r.json()).files; if (!got) { rest = Date.now() + 60e3; return; }   // a server from before this
     ks.forEach((k, i) => { const m = M.get(k), a = got[i]; if (!a) return; if (a.sent === undefined) { open = true; return; } m.s = a.sent; m.at = Date.now(); if (isZip(itemOf(k)) && told(k, !!a.set)) { changed = true; open ||= !!a.set; } });   // a set's card has other words, and a picture to come
   };

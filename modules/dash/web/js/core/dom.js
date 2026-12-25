@@ -46,6 +46,12 @@ function add(e, kids, only = kids.length === 1) {
   }
 }
 
+/** Words that are data (what a person or an agent wrote, a title, a file's name, code): text nodes, drawn as written. add() looks every
+ *  plain string up in the interface's word list, so a message that says "Stop" read "Stoppen" in German (cloud tester, 2026-12-24). */
+export const lit = s => s == null || typeof s === "boolean" ? null : Array.isArray(s) ? s.map(lit) : s.nodeType ? s : document.createTextNode(textMap ? textMap(String(s)) : String(s));
+/** A chat's title: somebody's words, but for the ones the app gives a chat with no name of its own (model.js baseTitle), which are looked up. */
+export const titled = t => (/^(A conversation|Hive upkeep|Hive watch)$/.test(t) ? tr(t) : /^Aside: /.test(t) ? [tr("Aside:"), " ", lit(t.slice(7))] : lit(t));
+
 /** h("div", {class, style, onclick, "data-key"}, ...children) */
 export function h(tag, props, ...kids) {
   const e = document.createElement(tag);

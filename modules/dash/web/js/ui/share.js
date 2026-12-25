@@ -59,10 +59,14 @@ async function saveFile(r) {
   return `Saved as ${r.name} in your downloads. It is a single page that works offline.`;
 }
 
+/** The server's reason a chat can't be shared, as a sentence. */
+const noShare = why => (t => t.charAt(0).toUpperCase() + t.slice(1) + ".")(tr(why));
+
 export async function shareDialog(th) {
   let pv;
   try { pv = await jget("/api/share-preview?thread=" + encodeURIComponent(th)); }
   catch { pv = null; }
+  if (pv && pv.why) return confirm({ title: "Share this result", body: [h("p", null, noShare(pv.why))], ok: "Close", notice: true, onOk: () => {} });   // E456: a chat that has read from connected apps is never shared
   // no reply, or one without its messages (an older dash, a fixture): say so in the window rather than open nothing
   if (!pv || !Array.isArray(pv.items)) return confirm({ title: "Share this result", body: ["Nothing to share here yet."], ok: "Close", notice: true, onOk: () => {} });
   pv.files = pv.files || []; pv.agents = pv.agents || [];
@@ -176,6 +180,10 @@ export async function sharePageDialog({ html, title = "", thread = "", src = "" 
   const got = jget("/api/share-links?thread=" + encodeURIComponent(thread)).then(r => {
     base = okBase(r?.base); any = okBase(r?.base_anyone);
     asks = r?.page_model === true;
+    if (r?.never) {   // E456: this chat has read from connected apps: no link and no saved page, and it says why
+      dlg.querySelector(".sh-notice").textContent = noShare(r.never); dlg.querySelector(".dlg-a button[type=submit]").remove();
+      for (const e of [how, onlyHere, peopleRow, capRow, list]) e.remove(); return;
+    }
     for (const l of (r?.links || []).filter(same)) list.append(linkRowOf(l, env)); list.hidden = !list.querySelector(".sh-link");
     for (const v of ["anyone", "people"]) { const m = localOnly(v) && how.querySelector(`input[value=${v}] + span .meta`); if (m) m.textContent = tr(any ? NAMED_NOTE : HERE_NOTE); }
     if (localOnly("anyone")) {
@@ -183,13 +191,13 @@ export async function sharePageDialog({ html, title = "", thread = "", src = "" 
     }
     sync();
   }).catch(() => {});
-  return confirm({
+  const dlg = confirm({
     title: "Share this page", ok: "Make the link", failText: "Not done",
     body: [h("p", { class: "sh-notice" }, tr("The link opens just this page, running as it does here, with nothing of the chat around it. Whoever opens it can see everything on the page and read its code.")),
       how, onlyHere, peopleRow, capRow, list],
     onOk: async () => {
       await got;
-      if (mode() === "file") return saveFile(await post("/api/share-page-build", { page: html, title }));
+      if (mode() === "file") return saveFile(await post("/api/share-page-build", { page: html, title, thread }));
       const emails = mode() === "people" ? people.value : "";
       if (mode() === "people" && !emails.trim()) { people.focus(); throw new Error("Add at least one email"); }
       const n = asks && mode() === "people" ? Math.trunc(Number(cap.value) || 0) : 0;
@@ -201,4 +209,5 @@ export async function sharePageDialog({ html, title = "", thread = "", src = "" 
       return (copied ? "Link made and copied. " : "Link made. ") + (localOnly(mode()) ? "It opens only on this computer, since this app has no public address set up. " : mode() === "people" ? "Send it with Email it; only those emails can open it. " : "Anyone who has it can open the page. ") + "It shows the page as it is now; Turn off ends it.";
     },
   });
+  return dlg;
 }

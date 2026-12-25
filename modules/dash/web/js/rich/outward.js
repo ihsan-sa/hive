@@ -3,7 +3,7 @@
 // composer uses) with words rebuilt here from what the card shows. Nothing on this page sends or approves: the person's press of
 // Confirm on root's page signs the words, and root's job sends only an item whose words match (thread hive-mail-outbound, warden
 // ruling 112620260b17). Everything goes in as text.
-import { h, tr, answerNo } from "../core/dom.js";
+import { h, tr, answerNo, lit } from "../core/dom.js";
 import { S, can, post } from "../core/store.js";
 import { confirm } from "../ui/dialog.js";
 import { codeBlock } from "./code.js";
@@ -56,15 +56,15 @@ export function outwardCard(code, { lang, title }) {
   return h("div", { class: `rc-buy rc-out rc-buy-${d.tone}`, role: "group", "aria-label": `${d.channel} to ${d.to}: ${d.subject}, ${d.label}` },
     h("div", { class: "rc-buy-top" }, h("span", { class: "rc-buy-chip" }, d.label), h("span", null, d.channel, ", ", d.kind), when ? h("span", { class: "rc-buy-when" }, when) : null),
     h("div", { class: "rc-buy-head" }, waiting ? `${d.by} asks to send this email` : `${d.by} asked to send this email`),
-    row("From", d.from),
-    row("To", d.to),
-    row("Subject", d.subject),
-    row("Text", h("div", { class: "rc-out-body" }, d.body)),
+    row("From", lit(d.from)),
+    row("To", lit(d.to)),
+    row("Subject", lit(d.subject)),
+    row("Text", h("div", { class: "rc-out-body", dir: "auto" }, lit(d.body))),
     d.files.length ? row("Files", ...d.files.map(f => h("div", null, `${f.name} (${f.type}, ${kb(f.size)})`)),
       h("div", { class: "rc-buy-fine" }, `sha256 of all ${d.files.length}: ${d.files_sha}`)) : null,
-    d.purpose ? row("For", d.purpose) : null,
+    d.purpose ? row("For", lit(d.purpose)) : null,
     ...d.holds.map(x => row("Hold", x)),
-    d.note ? row("Note", d.note) : null,
+    d.note ? row("Note", lit(d.note)) : null,
     h("p", { class: "rc-buy-fine" }, waiting
       ? "This exact email goes to this one address only after you confirm it on your approval card; nothing here sends it. Your approval shows in this thread with the whole email, and replies come back as untrusted outside mail."
       : d.why || "This card shows the email as it was asked for; the thread says what became of it.",

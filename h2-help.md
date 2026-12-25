@@ -154,6 +154,10 @@ hive outcomes list [--since 24h] [--grade G] | stats | grade: per-run grades (de
 
 hive subagents [NAME...] [--since 24h] [--running] [--all] [--json] [-v]: helpers agents started inside Claude Code (Agent tool) or Codex (multi_agent), per agent, with model, time, state and cost (core/subagents.py)
 
+## hive cloud
+
+hive cloud start --title T --repo DIR [--edits yes|no] [--model M] [--effort E] [--login NAME] <<'BRIEF' | list [--agent NAME] [--all] [--json] | say ID <<'TEXT' | checked ID | done ID [--failed WHY] | adopt ID --title T: a helper that is a Claude Code session in the cloud, for a self-contained job whose result is text or a patch. It works on an uploaded copy of one git repo's checked-out branch and can't read the board, the kb or this machine; its row says running until you mark it (core/cloud.py)
+
 ## hive buy
 
 hive buy ask --thread T --merchant M --url U --item I --amount TOTAL --shipping S --tax X --why W [--test] | wait ID | card ID | done ID --recording F --receipt F | cancel ID | list | setup: buy parts with a one-time Link card once the person approves that exact purchase in their Link app (module buy; warden 11231556881e)
@@ -237,6 +241,10 @@ hive gotchas list | test | check < TEXT: the person's gotchas, instructions the 
 ## hive picture
 
 hive picture [--edit FILE] <<'X': a real picture (photo, painting, cartoon) or an edit of one, made on the person's ChatGPT sign-in in about a minute; it prints the file, which you post. With no sign-in it says to draw an SVG and why. --check only says which (core/pictures.py)
+
+## hive check-photo
+
+hive check-photo PATH/ink-<sheet>.json: two readers go through each new photo of handwritten work on that sheet line by line, each alone, and it prints what they found and where, in the sheet's units; about 10 s and 5 cents a photo (core/check_photo.py)
 
 ## hive keys
 

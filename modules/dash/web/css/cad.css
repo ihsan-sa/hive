@@ -135,8 +135,9 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
 .cad-notes{left:8px;cursor:auto;user-select:text;-webkit-user-select:text}
 .cad-view .m3d-ask{cursor:auto;user-select:text;-webkit-user-select:text}
 .cad-view:has(.m3d-ask) .m3d-hint{display:none}
-.cad-view.cad-aim,.cad-view.cad-shift,.cad-view.cad-boxmode{cursor:crosshair!important}   /* over the pointer that onHover sets on the element */
+.cad-view.cad-aim,.cad-view.cad-shift,.cad-view.cad-boxmode,.cad-view.cad-ruling{cursor:crosshair!important}   /* over the pointer that onHover sets on the element */
 .cad-view.cad-aim .cad-notes,.cad-view.cad-aim .cad-card,.cad-view:has(>.m3d-ask) .cad-card{display:none}   /* the card steps aside for the comment box, and is back when it shuts */
+.cad-ci{display:none}
 .cad-ncount{display:inline-block;margin-left:4px;min-width:16px;padding:0 4px;border-radius:8px;background:#b23a08;color:#fff;font-size:11px;line-height:16px;text-align:center}
 
 
@@ -161,6 +162,12 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
 .cmp-bar .cad-ib:disabled{opacity:.3;cursor:default}
 .cmp-list{flex:1;min-height:0;overflow:auto;padding:0 var(--s1) var(--s3)}
 .cmp-list h4{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;margin:0 calc(-1*var(--s1));padding:var(--s2) var(--s3) var(--s1);background:var(--surface);color:var(--ink-3);font-size:var(--fs-meta,12px);font-weight:600}
+.cmp-fold{appearance:none;display:flex;align-items:center;gap:var(--s1);width:100%;margin:-4px 0;padding:4px 0;border:0;border-radius:var(--r-s);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.cmp-fold>span:first-child{flex:1}
+.cmp-fold svg{width:14px;height:14px}
+.cmp-fold[aria-expanded=true] svg{transform:rotate(180deg)}
+.cmp-fold:hover{color:var(--ink)}
+.cmp-fold:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent)}
 .cmp-c{color:var(--ink-3);font-weight:500;font-variant-numeric:tabular-nums}
 .cmp-row{appearance:none;display:grid;gap:1px;width:100%;padding:5px var(--s2) 5px 9px;border:0;border-left:3px solid var(--line);border-radius:0 var(--r-s) var(--r-s) 0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .cmp-row+.cmp-row{margin-top:2px}
@@ -174,6 +181,7 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
 .cmp-w{color:var(--ink-2);font-size:var(--fs-meta,12px);line-height:1.45;overflow-wrap:anywhere}
 .cmp-w del{color:var(--ink-3)}
 .cmp-w ins{color:var(--ink);text-decoration:none;font-weight:500}
+.cmp-row:not([aria-current=true]) .cmp-over,.cmp-row[aria-current=true] .cmp-more{display:none}
 .cmp-none{margin:var(--s3) var(--s2)}
 .cmp-list>.dgn-acts:empty{display:none}
 .cmp-stage{position:relative;flex:1;min-width:0;display:flex}
@@ -226,6 +234,7 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
   .cmp-rev,.cmp-done,.cmp-p,.cmp-seg button{height:44px}
   .cmp-tags{top:66px}
   .cmp-row{min-height:44px;align-content:center}
+  .cmp-fold{min-height:44px}
 }
 @media (max-width:640px){
   .cmp-main{flex-direction:column-reverse}

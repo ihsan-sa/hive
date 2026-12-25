@@ -124,7 +124,7 @@ export default {
   "Download": "Herunterladen",
   "Built from": "Erstellt aus",
   "How you want answers fits in 2000 characters.": "Wie du Antworten möchtest, passt in 2000 Zeichen.",
-  "Empty means no limit. Saves when you leave the box.": "Leer bedeutet kein Limit. Wird gespeichert, wenn du das Feld verlässt.",
+  "Empty means no limit, even when the computer is overloaded. Saves when you leave the box.": "Leer bedeutet kein Limit, auch wenn der Computer überlastet ist. Wird gespeichert, wenn du das Feld verlässt.",
   "no limit": "kein Limit",
   "Keep work moving": "Arbeit in Gang halten",
   "How often to keep work moving": "Wie oft die Arbeit in Gang gehalten wird",

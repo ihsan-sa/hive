@@ -2,7 +2,7 @@
 // Flow opens it in the side panel from a goal's lane. It was the Work page's card; the page went (R5: the focus pages carry what it showed).
 // Everything here already exists: needs_you.py's state rows (with the ladder's open rung from goals), the board's result posts
 // (the first line of a post whose last line starts Done:/Waiting:/Blocked:), the threads' status bars and the live agent list.
-import { h } from "../core/dom.js";
+import { h, lit } from "../core/dom.js";
 import { S } from "../core/store.js";
 import { waitingNow, rowWords } from "../core/needs.js";
 import { threadChildren, threadTitle, displayText } from "../core/model.js";
@@ -60,7 +60,7 @@ function reading(s) {
 }
 
 const dot = st => h("span", { class: "st", "data-tone": st.tone, "data-live": st.key === "moving" ? "" : null, "aria-hidden": "true" });
-const didLine = d => h("li", null, h("a", { href: threadHref(d.thread), title: `${threadTitle(d.thread)}, ${ago(d.t)}` }, d.text), d.word !== "done" ? h("span", { class: "meta wk-w" }, " · " + d.word) : null);
+const didLine = d => h("li", null, h("a", { href: threadHref(d.thread), title: `${threadTitle(d.thread)}, ${ago(d.t)}` }, lit(d.text)), d.word !== "done" ? h("span", { class: "meta wk-w" }, " · " + d.word) : null);
 
 /** A focus or project card: what it needs from you first (the newest ask), what it did today, what comes next; the footer is its state and agents. */
 export function card(s) {

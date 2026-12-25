@@ -156,6 +156,13 @@ export function gerberRecipe({ data, mode, lit = () => null, ground = "#001023" 
     const whole = { name: "board", box: S.d.bbox };
     return { hits: hits.map(e => { const [net, part, pad, what] = S.d.tags[e.tag] || []; return { ...e, path: [whole], extra: { net, part, pad, what, shape: e.kind === "end" ? "line" : e.kind, form: e.name } }; }), cells: [] };
   }
+  /** The outlines within t of a point that can be seen, for the ruler (snap.js), in the order each layer is laid down. least: leave out what is smaller. */
+  function close(S, at, t, on, least) {
+    const all = stepsOf(S), x = (at[0] - S.shift[0]) / S.unit, y = (at[1] - S.shift[1]) / S.unit; if (!all) return [];
+    const edge = roleAt("board"), show = made() ? [edge, ...["copper", "mask", "silk"].map(r => roleAt(r, side())), ...S.d.layers.map((l, i) => l.role === "drill" ? i : -1)] : S.d.layers.map((l, i) => i === edge || on[i] && !(l.role === "edge" && edge >= 0) ? i : -1);
+    return show.filter(l => l >= 0).flatMap(l => { const far = S.d.layers[l].role === "mask" && made() ? 4 : 0;   // a pad's own edge comes before the one of the opening round it
+      return all[l].flatMap(s => meets(S, s, x, y, t / S.unit, l).filter(e => Math.max(e.box[2] - e.box[0], e.box[3] - e.box[1]) >= least).map(e => ({ l, poly: e.poly, clear: !!(s.z % 2), centre: s.z % 2 ? "" : { flash: "centre", end: "end" }[e.kind] || "", far }))); });
+  }
   /** The box round everything a net or a part has, in um, on the layers given; null when it has nothing there. */
   function reach(S, want, on = () => true) {
     const all = stepsOf(S), tags = mine(S, want); let b = null; if (!all || !tags.size) return null; const grow = (x, y) => { b = b ? [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)] : [x, y, x, y]; };
@@ -164,5 +171,5 @@ export function gerberRecipe({ data, mode, lit = () => null, ground = "#001023" 
     return b && [b[0] * S.unit + S.shift[0], b[1] * S.unit + S.shift[1], b[2] * S.unit + S.shift[0], b[3] * S.unit + S.shift[1]];
   }
   const flip = () => mode() === "bottom" ? -1 : 1;
-  return { role: "circuit board's files", none: "This browser can't draw the Gerbers: it has no WebGL 2, or it is switched off.", ground, mm: true, closest: 2, least: 3000, round: 4000, init, draw, under, reach, flip };
+  return { role: "circuit board's files", none: "This browser can't draw the Gerbers: it has no WebGL 2, or it is switched off.", ground, mm: true, closest: 2, least: 3000, round: 4000, init, draw, under, close, reach, flip };
 }

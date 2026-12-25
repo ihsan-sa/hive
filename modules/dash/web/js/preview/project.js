@@ -7,7 +7,7 @@ import { ago, stamp } from "../core/format.js";
 import { savedOf, versionOf } from "./sent.js";
 
 const API = "/api/cad/", base = p => String(p || "").split("/").pop();
-const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "the server said " + r.status); return j; });
+const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || "the server said " + r.status), { status: r.status }); return j; });
 export const KIND = { board: ["Boards", "board", "Board"], cad: ["Mechanical", "cube", "Model"], chip: ["Chips", "chip", "Chip"], sim: ["Simulations", "wave", "Simulation"] };
 const when = t => h("time", { title: stamp(t * 1000), "data-t": t }, ago(t * 1000));
 const by = d => d.who ? " " + tr("by") + " " + d.who : "";

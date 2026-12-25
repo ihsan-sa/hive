@@ -23,7 +23,7 @@ const part = p => {
   let m;
   if ((m = p.match(/^(\d+) posts?$/))) return `${m[1]} पोस्ट`;
   if ((m = p.match(/^(\d+) helpers?$/))) return `${m[1]} सहायक`;
-  if ((m = p.match(/^(\d+) stuck$/))) return `${m[1]} अटके हुए`;
+  if ((m = p.match(/^(\d+) stuck$/))) return `${m[1]} ${m[1] === "1" ? "अटका हुआ" : "अटके हुए"}`;
   if ((m = p.match(/^main (thread|conversation) (.+)$/))) return `${m[1] === "thread" ? "मुख्य थ्रेड" : "मुख्य बातचीत"} ${m[2]}`;
   return tr(p);
 };
@@ -150,6 +150,7 @@ export default {
   "Needed again": "फिर से ज़रूरी",
   "Unarchive": "संग्रह से निकालें",
   "Out of the list until something new is for you": "जब तक आपके लिए कुछ नया न आए, सूची से बाहर",
+  "Grey, at the bottom of the list, until something new is for you": "जब तक आपके लिए कुछ नया न आए, सूची के नीचे धूसर रंग में",
   "Close the menu": "मेनू बंद करें",
   "Give it a name of your own. Only the dash shows it.": "इसे अपना कोई नाम दें। इसे केवल डैश दिखाता है।",
   "Back among the others": "बाकी के साथ वापस",
@@ -494,7 +495,7 @@ export default {
     [/^No new data for (.+)\.$/, "$1 से कोई नया डेटा नहीं।"],
     [/^Everything below is from (.+)\.$/, "नीचे का सब कुछ $1 का है।"],
     [/^until (\d{1,2}:\d{2}(?: ?[AaPp]\.? ?[Mm]\.?)?)$/, "$1 तक"],
-    [/^(\d+) stuck$/, (_, n) => `${n} अटके हुए`],
+    [/^(\d+) stuck$/, (_, n) => `${n} ${n === "1" ? "अटका हुआ" : "अटके हुए"}`],
     [/^(\S+) at (\d+)%$/, "$1 $2% पर"],
     [/^Size (\d+)% · Ctrl 0 resets$/, "आकार $1% · Ctrl 0 से रीसेट"],
     // an agent's state line
@@ -506,7 +507,7 @@ export default {
     [/^(?:(\d+) jobs|job) in the queue (\S+)(?:, (\d+) new posts? when it returns)?$/, (_, j, d, n) =>
       (j ? `कतार में ${j} कार्य` : "कतार में कार्य") + ` ${d}` + (n ? `, लौटने पर ${n} नई पोस्ट` : "")],
     // the timeline's running note
-    [/^(\d+) running · (\d+) more below(?: · (\d+) of (\d+) that ended)?$/, (_, r, b, d, a) => `${r} चल रहे हैं · नीचे ${b} और` + (d ? ` · समाप्त हुए ${a} में से ${d}` : "")],
+    [/^(\d+) running · (\d+) more below(?: · (\d+) of (\d+) that ended)?$/, (_, r, b, d, a) => `${r} ${r === "1" ? "चल रहा है" : "चल रहे हैं"} · नीचे ${b} और` + (d ? ` · समाप्त हुए ${a} में से ${d}` : "")],
     // usage at wall size
     [/^Only (\S+) can take new runs\. At the last 6 hours' pace, (\S+) reaches its (\d+)% stop in about (\S+), (\S+) before it resets\.$/,
       "केवल $1 नए रन ले सकता है। पिछले 6 घंटे की गति से $2 लगभग $4 में अपनी $3% की रोक-सीमा तक पहुँच जाता है, यानी रीसेट होने से $5 पहले।"],

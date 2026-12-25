@@ -366,7 +366,7 @@ export default {
   "Deck tour": "Visite de la platine",
   "Tour of the app": "Visite de l'app",
   "Voice call": "Appel vocal",
-  "Graph of the hive": "Graphe de la ruche",
+  "Graph of the hive": "Graphe du Hive",
   "Tab walks threads and agents; Enter selects, Escape clears.": "Tab parcourt les fils et les agents ; Entrée sélectionne, Escape efface.",
   "Tab walks conversations and agents; Enter selects, Escape clears.": "Tab parcourt les conversations et les agents ; Entrée sélectionne, Escape efface.",
   "Arrow keys walk them, Enter opens one, plus and minus zoom, 0 refits.": "Les flèches les parcourent, Entrée en ouvre un, plus et moins zooment, 0 recadre.",

@@ -60,7 +60,7 @@ export default {
         h("h1", { class: "pgv-n", title: name }, name),
         ok ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: src, target: "_blank", rel: "noopener noreferrer", title: "Open in a new tab" }, "New tab") : null),
       ok ? h("div", { class: "pgv-b", "data-key": "b:" + sig, "data-own": "", "data-sig": sig },   // its own children: the notes bar and card markup.js adds stay
-        h("iframe", { class: "pgv-frame", src, title: name, sandbox: "allow-scripts allow-modals allow-pointer-lock", referrerpolicy: "no-referrer" }))
+        h("iframe", { class: "pgv-frame", src, title: name, sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", referrerpolicy: "no-referrer" }))
         : h("p", { class: "pgv-none meta", "data-key": "none" }, "This page can't be opened here."));
   },
 };

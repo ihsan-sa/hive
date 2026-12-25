@@ -3,9 +3,9 @@
 // #main, so the view under it keeps polling and morphing; on a wide window #main and #top get a right margin and reflow beside it.
 // Renderers live in js/preview/ and load the first time a file needs one. Everything a file holds goes in as text or through
 // an <img>/<video>/<audio>/<iframe> pointed at /files/, which dash.py serves sandboxed: HTML runs in an iframe with an opaque
-// origin (sandbox="allow-scripts", plus the server's sandbox CSP), so it never touches this page, its cookie or the API.
+// origin (sandbox="allow-scripts allow-forms", plus the server's sandbox CSP), so it never touches this page, its cookie or the API.
 // openPreview(items, i): items are { id, name, size, from, t }; id is the post's 12-hex id, name the file name.
-import { h, tr, mount } from "../core/dom.js";
+import { h, tr, mount, lit } from "../core/dom.js";
 import { stamp, ago, fix } from "../core/format.js";
 import { button, icon, copyPress, scrim } from "./kit.js";
 import { href } from "../core/router.js";
@@ -243,7 +243,7 @@ export function openFiles(auto, all, stay) {   // stay: drawn again for the conv
   P.list = true; P.all = all ? shelfThread() || "" : null; P.seq++; clearTimeout(P.live); P.ctl && P.ctl.abort(); P.ctl = null; sideLeave(); unmark(); fitW();
   const beside = auto === "float" && besideRoom();   // the chat's own panel with room beside the messages stays open, however it was opened
   P.root.setAttribute("aria-label", tr(sideOn() && (auto || (SHEET.matches && !all)) ? "This chat" : "Files")); P.root.dataset.kind = "files"; delete P.root.dataset.chat; P.foot.hidden = true;
-  P.hand = auto === "float" && !beside; P.auto = !!auto; P.root.toggleAttribute("data-auto", P.auto); placeFiles(); watchCol(); sideMark();   // the small card (components.css): by itself or from the head's button; else the side panel
+  P.hand = auto === "float" && !beside; P.auto = !!auto; P.root.toggleAttribute("data-auto", P.auto); P.root.toggleAttribute("data-hand", P.hand); placeFiles(); watchCol(); sideMark();   // the small card (components.css): by itself or from the head's button; else the side panel
   mark();
   import("../preview/files.js").then(m => { if (P.root && P.list) m.drawFiles(P.head, P.body, { open: openPreview, close: closePreview, side: P.auto || (SHEET.matches && !all) }); });
   if (auto !== true && !stay) P.root.focus({ preventScroll: true });
@@ -575,7 +575,7 @@ function switcher(it) {
     menu.replaceChildren(...list.map(x => h("button", { type: "button", role: "menuitemradio", class: "pv-mi menu-i", "aria-checked": String(keyOf(x) === k), onclick: () => {
       shut(); const j = P.items.findIndex(y => keyOf(y) === keyOf(x));
       if (j >= 0) show(j); else openPreview(list, list.indexOf(x));
-    } }, h("b", { class: "pv-badge", "data-kind": kindOf(x.name) }, badgeOf(x.name)), h("span", null, x.name))));
+    } }, h("b", { class: "pv-badge", "data-kind": kindOf(x.name) }, badgeOf(x.name)), h("span", null, lit(x.name)))));
     menu.hidden = false; sc.hidden = false; b.setAttribute("aria-expanded", "true"); addEventListener("pointerdown", away, true);
     (menu.querySelector("[aria-checked=true]") || menu.firstChild).focus();
   } }, name, icon("chevron-down"));

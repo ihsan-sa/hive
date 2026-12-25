@@ -2,7 +2,7 @@
 // needed dynamically like threads do"). A project is a focus; this file is only the person's side of it: the Merge and Split windows, a track's
 // Move, the project page's History with Undo, and the line an old project's link shows. The server (pjmove.py) does the moves with the focus
 // records that exist already and keeps one note per move, so the work itself never moves anywhere: chats keep their names and posts.
-import { h } from "../core/dom.js";
+import { h, lit } from "../core/dom.js";
 import { S, post as apiPost } from "../core/store.js";
 import { go } from "../core/router.js";
 import { threadTitle } from "../core/model.js";
@@ -22,7 +22,7 @@ export const oldNames = id => MV().old_names[id] || [];
 export const mergedTo = id => (id && MV().merged[id]) || null;
 
 const pick = (f, label, cls) => h("select", { class: "input " + (cls || ""), "aria-label": label },
-  h("option", { value: "" }, "Pick a project"), others(f).map(x => h("option", { value: x.id }, focusName(x))));
+  h("option", { value: "" }, "Pick a project"), others(f).map(x => h("option", { value: x.id }, lit(focusName(x)))));
 const send = async body => { const r = await apiPost("/api/focus", body); await loadFoci(true); return r || {}; };
 
 /** Merge this project into another: its tracks, chats and open to-dos move there, and this one is retired. Undo for a week. */

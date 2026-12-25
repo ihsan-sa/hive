@@ -127,7 +127,6 @@ export default {
   "Show agents that ended": "終了したエージェントを表示",
   "Replay": "再生",
   "Live": "ライブ",
-  "Threads with work": "作業のあるスレッド",
   "Spent": "使用額",
   "Posts": "投稿",
   "Last to end": "最後に終了",

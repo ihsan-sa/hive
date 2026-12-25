@@ -6,7 +6,7 @@
 // One live element per document, kept across the app's redraws: views/docs.js returns a bare stand-in (data-own) carrying _real.
 // sideViewer(base, thread): the same viewer in the chat's side panel (ui/preview.js), its notes and replies sent to that conversation
 // and its agent rather than doc-<id> (the person, 112122559e33).
-import { h, mount, selecting, tr } from "../core/dom.js";
+import { h, mount, selecting, tr, lit } from "../core/dom.js";
 import { S, heldStill, jget, post } from "../core/store.js";
 import { ago } from "../core/format.js";
 import { threadHref, go } from "../core/router.js";
@@ -510,7 +510,7 @@ function make(base, side = null) {
       : posts.length ? h("textarea", { class: "dv-gfield", "data-key": "reply", rows: "2", placeholder: "Reply to the agent", "aria-label": "Reply to the agent",
         onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); const t = e.target.value.trim(); if (t) reply(t, e.target); } } }) : null);
     return h("div", { class: "dv-pn" },
-      side ? null : h("div", { class: "dv-head", "data-key": "head" }, h("h1", { class: "dv-title" }, d.title),
+      side ? null : h("div", { class: "dv-head", "data-key": "head" }, h("h1", { class: "dv-title", dir: "auto" }, lit(d.title)),
         h("div", { class: "dv-meta" }, h("span", null, d.id), revPicker(d), d.pages ? h("span", null, d.pages.length + (d.pages.length > 1 ? " pages" : " page")) : null, dlLink(d, false)),
         d.source ? h("div", { class: "dv-src" }, "Built from ", h("code", null, d.source)) : null),
       h("div", { class: "dv-drawer", id: did, "data-key": "drawer", hidden: !open || null, role: side ? "region" : null, "aria-label": side ? "Notes" : null },

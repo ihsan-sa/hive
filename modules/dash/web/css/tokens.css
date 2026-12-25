@@ -110,7 +110,7 @@
   /* Scroll-driven fades follow the person's own scrolling, not a clock, so they keep their scroll timeline. */
   .page .seg{animation-duration:auto!important}
   /* The Map's running agents keep their slow soft ring, no movement of the dot (the person, 2026-11-03; css/map.css map-breathe). */
-  .map-ag:not([data-ghost]):not([data-ended])>.map-g::after{animation-duration:2.4s!important;animation-iteration-count:infinite!important}}
+  .map-ag:not([data-ended])>.map-g::after{animation-duration:2.4s!important;animation-iteration-count:infinite!important}}
 
 /* Still screen (Settings > This device; core/still.js, WCAG 2.2.2): the person's own stop for everything that moves by itself, the Map's
    rings included. Busy states still show by their label and glyph. */

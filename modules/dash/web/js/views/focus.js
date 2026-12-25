@@ -3,7 +3,7 @@
 // A focus is an abstraction for the person (person-doc-2026-11-07): the rail's By focus view and the home's cards open it.
 // Stats hide in simple mode. Misc is the unfiled conversations: a plain list, no summary, no to-do.
 // It shows in the chat's layout (comms.js inChat), where a conversation would: the rail beside it, its focus marked there.
-import { h, tr } from "../core/dom.js";
+import { h, tr, lit, titled } from "../core/dom.js";
 import { LOC } from "../core/format.js";
 import { S, can, post } from "../core/store.js";
 import { threadTitle, agentOn, threadRun, threadParent } from "../core/model.js";
@@ -23,7 +23,7 @@ import { boxOrigin } from "../ui/rootbox.js";
 import { inChat, chatEscape, chatLeave, answerer, summaryWait, sumLines, lineText, flat, liftIn, rowLift, updatedAt, rowStand, newMark, leadWord, focusMore, popMenu, menuIs, closeRowMenu, renameFocusDialog, retireFocusDialog } from "./comms.js";
 import { quickIs, laterButtons, moveTo, moveErr, decideBar, popup } from "../ui/quick.js";
 import { when, exact } from "../ui/when.js";
-import { yoursPosts, yoursText, answeredAfter } from "../core/yours.js";
+import { yoursPosts, yoursText, answeredAfter, stillStands } from "../core/yours.js";
 import { railSay, foci } from "../core/foci.js";
 import { jump } from "../ui/message.js";
 import { openQuick } from "../ui/quick.js";
@@ -54,7 +54,7 @@ const sec = (key, cls, title, note, ...kids) => h("section", { class: ["fp-sec",
 function threadRow(r) {
   const d = S.threads.get(r.th), x = rowStand(r.th), s = x.s;
   return h("li", { class: "lr", "data-key": "th:" + r.th }, h("a", { class: "lr-in", href: threadHref(r.th) },
-    h("span", { class: "lr-t" }, x.mark, h("b", null, threadTitle(r.th)), x.fresh, d ? when(d.last, "t") : null),
+    h("span", { class: "lr-t" }, x.mark, h("b", null, titled(threadTitle(r.th))), x.fresh, d ? when(d.last, "t") : null),
     s ? h("span", { class: "lr-x clamp-1", title: x.line }, x.word, s.why ? [" \u00b7 ", s.why] : null, s.text ? [" \u00b7 ", S.app && S.app.app ? s.text : pills(s.text)] : null) : null));
 }
 // A box the person can tick (the person, 110812372f5e): it marks the item done for the agents (the focus check done command), an untick reopens it.
@@ -173,7 +173,7 @@ function yoursSec(f, ctx) {
     const w = replyWait(p, id), open = e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(p.id); };
     return h("li", { class: "fp-yr-i", "data-key": "y:" + p.id, "data-who": p.from === "person" ? "me" : null, "data-hover-acts": can("post") ? "" : null },
       h("a", { class: "fp-yr-in", href: threadHref(p.th), onclick: open, title: "Open it in the conversation, at that message" },
-        h("span", { class: "fp-yr-m" }, who(p), h("span", { class: "fp-yr-th" }, threadTitle(p.th)), when(p.t, "t")),
+        h("span", { class: "fp-yr-m" }, who(p), h("span", { class: "fp-yr-th" }, titled(threadTitle(p.th))), when(p.t, "t")),
         h("span", { class: "fp-yr-x" }, yoursText(p) ? railSay(yoursText(p), 420) : "(no text)")),
       answered(p) ? h("span", { class: "meta fp-yr-ans" }, "answered") : can("post") ? h("span", { class: "row-acts" }, h("button", { type: "button", class: "btn fp-yr-r", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Reply here, beside the page",
         onclick: (e, n) => { e.preventDefault(); openQuick(w, n || e.target); } }, "Reply")) : null);
@@ -292,17 +292,16 @@ function pjRow(r, waiting) {
   else if (s && s.running && !/^queue/.test(s.key)) { mark = "working"; meta = s.word.toLowerCase(); }   // p04a adds the agent's code; R16 keeps ids off a project page outside pills, and a row is one link
   else if (s && s.key !== "done" && s.key !== "ended") { mark = "quiet"; meta = `${s.word.toLowerCase()} ${ago(t)}`; }
   return h("li", { "data-key": "th:" + r.th }, h("a", { class: "pj-conv", href: threadHref(r.th), title: s ? [s.word, s.text].filter(Boolean).join(" · ") : null },
-    h("span", { class: "pj-mark", "data-mark": mark, "aria-hidden": "true" }), h("span", { class: "pj-conv-t" }, threadTitle(r.th)), h("span", { class: "pj-conv-m", "data-mark": mark }, meta)));
+    h("span", { class: "pj-mark", "data-mark": mark, "aria-hidden": "true" }), h("span", { class: "pj-conv-t" }, titled(threadTitle(r.th))), h("span", { class: "pj-conv-m", "data-mark": mark }, meta)));
 }
 
 /** For you here (the person, 11081533a572 and 11081534c772: "a place where you can interact with all the threads in one place, reply to
- *  messages"): what agents said to the person in this project's conversations with no reply from them after it, newest first. A row opens
+ *  messages"): what agents said to the person in this project's conversations with no reply from them after it and no closed ask, newest first. A row opens
  *  the quick reply beside the page; the conversation's name under it opens the conversation at that message. What already sits under
  *  Waiting on you is left out here. Nothing unanswered: no section. */
 function pjYours(f, waits, ctx) {
   const asked = new Set(waits.map(w => w.post).filter(Boolean));
-  const answered = answeredAfter;
-  const rows = yoursPosts().filter(p => p.from !== "person" && (focusOf(p.th) || null) === f.id && !asked.has(p.id) && !answered(p));
+  const rows = yoursPosts().filter(p => p.from !== "person" && (focusOf(p.th) || null) === f.id && !asked.has(p.id) && stillStands(p));
   if (!rows.length) return null;
   const shown = PJ.yours ? rows : rows.slice(0, PJ_YOURS);
   // "Messages to you", not "For you here" (review 12-04 item 8): beside "Waiting on you" the old name read as the same list; these are what the
@@ -310,7 +309,7 @@ function pjYours(f, waits, ctx) {
   return pjSec("yours", "Messages to you", rows.length > PJ_YOURS ? pjMore(PJ.yours ? "Show fewer" : `Show all ${rows.length}`, PJ.yours, () => { PJ.yours = !PJ.yours; ctx.update(); }) : null,
     h("ul", { class: "pj-yr" }, shown.map(p => {
       const w = replyWait(p, f.id), text = yoursText(p);
-      const body = [h("span", { class: "pj-mark", "data-mark": "msg", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, text ? railSay(text, 240) : "(no text)"), when(p.t, "pj-time")];
+      const body = [h("span", { class: "pj-mark", "data-mark": "msg", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, text ? lit(railSay(text, 240)) : "(no text)"), when(p.t, "pj-time")];
       return h("li", { "data-key": "y:" + p.id },
         can("post") ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Reply here, beside the page", onclick: (e, n) => { e.preventDefault(); openQuick(w, n || e.target); } }, body)
           : h("div", { class: "pj-wait" }, body),
@@ -370,7 +369,7 @@ function projectPage(ctx, f, x) {
     h("div", { class: "pj-grid", "data-solo": side ? null : "" },   // nothing for the side: one centred column, not a column pushed left of an empty one (the person, 1129140217fa)
       h("div", { class: "pj-main" },
         // Pause, Resume and the weekly limit in the open, under the name (the person, 1201033176c8); the … menu keeps its Pause item too
-        h("header", { class: "pj-hd" }, h("h1", { class: "pj-name" }, name), aim ? h("p", { class: "pj-aim" }, aim) : null,
+        h("header", { class: "pj-hd" }, h("h1", { class: "pj-name", dir: "auto" }, lit(name)), aim ? h("p", { class: "pj-aim", dir: "auto" }, lit(aim)) : null,
           tierOn ? projectControls(id, ctx.update) : null),
         PJ.from ? mergedNote(PJ.from) : null,
         fociFailed() ? h("p", { class: "fmsg", "data-tone": "warn", role: "status" }, "Couldn't refresh this project; this is what was read last. ", button("Try now", () => loadFoci(true).then(redraw), { kind: "quiet", size: "s" })) : null,
@@ -460,7 +459,7 @@ function page(ctx) {
       h("div", { class: "fp-hd-t" },
         f.misc ? null : h("div", { class: "fp-state" }, lead && lead.state ? leadWord(lead, since, st.key === "moving" || st.moving) : statusWord(st.tone, st.word), ag.now.length && !simpleOn() ? h("span", { class: "fc-ag" }, ag.now.slice(0, 4).map(n => agentRef(n, { pill: true }))) : null,
           pz && pz.held ? pausedStrip("focus", id, null, ctx.update) : null),
-        h("h1", { class: "fp-title" }, name),
+        h("h1", { class: "fp-title", dir: "auto" }, lit(name)),
         h("p", { class: "fp-aim" }, f.misc ? (lookA() ? "Conversations not in a project." : "Conversations not filed under a focus.") : f.aim || null),
         simpleOn() ? null : h("p", { class: "fp-meta" }, meta)),
       actions),
@@ -486,7 +485,7 @@ function page(ctx) {
         briefSec(f, ctx),
         agents,
         shareSec(id),
-        (f.links || []).length ? h("section", { class: "fp-sec", "data-key": "fp-rel", "aria-label": "Related" }, head("Related"), h("p", { class: "fp-rel" }, f.links.map(l => h("a", { href: href("focus", l) }, focusName(l))))) : null)));
+        (f.links || []).length ? h("section", { class: "fp-sec", "data-key": "fp-rel", "aria-label": "Related" }, head("Related"), h("p", { class: "fp-rel" }, f.links.map(l => h("a", { href: href("focus", l) }, lit(focusName(l)))))) : null)));
 }
 
 export default {

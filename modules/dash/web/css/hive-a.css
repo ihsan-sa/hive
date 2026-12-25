@@ -273,7 +273,8 @@ html[data-look=a] .la-hive[data-tab=history] .hv-sec > .hv-figs{margin-bottom:6p
   html[data-look=a] .la-hive .hv-answer{font-size:16px}
   html[data-look=a] .la-hive .hv-sec.hv-stats{flex-direction:column;align-items:stretch}
   html[data-look=a] .la-hive .hv-sec.hv-stats .hv-morebtn{align-self:flex-start}
-  html[data-look=a] .la-hive .hv-spend li{grid-template-columns:minmax(0,130px) minmax(0,1fr) 64px;column-gap:8px}
+  html[data-look=a] .la-hive .hv-spend li{grid-template-columns:minmax(0,47%) minmax(0,1fr) 64px;column-gap:8px}
+  html[data-look=a] .la-hive .hv-spend[data-key=ua] .hv-mname{white-space:normal;overflow-wrap:anywhere}   /* an agent's letter is at the end of its name, so the name wraps and is never cut */
   html[data-look=a] .la-hive .hv-jobs li{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding:6px 0}
   html[data-look=a] .la-hive .hv-jobs .hv-cmd{grid-column:1/-1;grid-row:2;font-size:13px;color:var(--ink-2)}
   html[data-look=a] .la-hive .hv-bigjobs li{grid-template-columns:8px minmax(0,1fr) 44px;column-gap:10px}

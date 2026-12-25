@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """hive: the board CLI. Board = ~/board.jsonl, one JSON post per line: {id, at, from, to, thread, text}; a thread opened by an agent working in another one has parent: that thread."""
-import argparse, datetime as dt, fcntl, json, os, pwd, re, secrets, shlex, signal, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid
+import argparse, datetime as dt, errno, fcntl, json, os, pwd, re, secrets, shlex, signal, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid
 from pathlib import Path
 
 HOME = Path.home()
@@ -26,8 +26,9 @@ def now(): return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 def posts():
     if not BOARD.exists(): return
     for line in BOARD.open(errors="replace"):
-        try: yield json.loads(line)
-        except ValueError: pass
+        try: p = json.loads(line)
+        except ValueError: continue
+        if isinstance(p, dict): yield p   # `null` or a number on a line of its own: the starter takes it off the board, and this reads on until it has
 
 def new_id():
     """A new post's id: the minute, then 4 hex, never one the board's last 1 MB already names. Two posts of one minute could draw the same 4
@@ -41,7 +42,7 @@ def new_id():
 
 def names(to):  # "to" may be a list or a string; normalise to bare lowercase names
     if isinstance(to, str): to = to.replace(",", " ").split()
-    return [t.lstrip("@").lower() for t in (to or [])]
+    return [t.lstrip("@").lower() for t in to if isinstance(t, str)] if isinstance(to, (list, tuple)) else []
 
 _signed = _nonces = None
 def signed():
@@ -148,6 +149,16 @@ def agents(c):
     except OSError: pass
     return found - set(c.get("not_agents", []))
 
+def starter_down():
+    """True when the starter that last held this home's lock is gone. Unknown (no lock file, a pid not written yet) counts as running."""
+    try: pid = int((STATE / "starter.lock").read_text().strip())
+    except (OSError, ValueError): return False
+    try: os.kill(pid, 0)
+    except ProcessLookupError: return True
+    except OSError: return False
+    try: return b"starter" not in Path(f"/proc/{pid}/cmdline").read_bytes()   # the number went to another process
+    except OSError: return False
+
 def receipt(to, ignored, ext, me):
     """One line on stderr: who this post is about to start or reach, so a slip shows at once."""
     start, reach = [], []
@@ -167,6 +178,8 @@ def receipt(to, ignored, ext, me):
     bits = [f"starts {', '.join(start)}"] * bool(start) + [f"reaches {', '.join(reach)}"] * bool(reach)
     if ignored: bits.append(f"{', '.join('@' + n for n in ignored)} REACHED NOBODY: no agent, focus or thread has that name, so nobody was woken. If you meant someone, fix the name and post again (--to starts one under a code like a1b2c); if it was only a word, put it in backticks")
     if bits: print("hive post: " + "; ".join(bits), file=sys.stderr)
+    if (start or reach) and starter_down():
+        print("hive post: the post is saved, but the Hive isn't running right now, so nobody gets it until it is. If this lasts more than a minute: systemctl --user restart hive-starter", file=sys.stderr)
 
 def held_tier_note(to, ext, me, thread):
     """A warning when this post names an agent in a thread whose work tier is held: the starter keeps the run waiting until
@@ -302,7 +315,7 @@ def box():
     return sandbox
 
 def boxed():
-    return box() if (HOME / "settings.json").exists() and box().on() else None
+    return box() if ((HOME / "settings.json").exists() or os.path.lexists(STATE / "clear-before-bare")) and box().on() else None
 
 def forward(req, files=()):
     """Inside the sandbox the board is read-only: the broker outside does this, signed with this run's name."""
@@ -935,7 +948,8 @@ def cmd_post(a):
     if re.fullmatch(r"f[0-9a-f]{4}", str(p["from"]).lower()) and (w := [n for n in said if n in FRESH]):
         print(f"hive post: from a free agent, {', '.join(w)} in the text starts nothing: leave the word out and use --to new", file=sys.stderr)
     if files: p["files"] = files
-    append_line(BOARD, p)
+    try: append_line(BOARD, p)
+    except OSError as e: sys.exit(f"hive post: nothing posted: {'the disk is full' if e.errno in (errno.ENOSPC, errno.EDQUOT) else f'the board cannot be written ({e.strerror})'}. Your text is not saved anywhere, so send it again once that is mended.")
     print(pid, flush=True)
     me = (a.as_ or os.environ.get("HIVE_NAME", "")).lower()
     # A conversation an agent opens by posting (a reviewer's ruling, an ask to rootwarden) is owed a title at once: the Stop ask comes too late in a run that stays up for hours (tidy 12-22: five untitled, the run still live).
@@ -1479,7 +1493,13 @@ def door(extra):
     system = (CORE / "orientation.md").read_text() + "\n\n" + (CORE / "door.md").read_text()
     os.chdir(HOME)
     os.environ.update(HIVE_NAME="person", HIVE_DOOR="1", CLAUDE_CONFIG_DIR=login)
-    if (sb := boxed()):  # the door's model reads what agents write, so it's in the sandbox too; its posts are marked, and approve nothing
+    if (sb := boxed()) and sb.bare():  # the person chose to run without it, and nothing has yet: clear up first, as the starter does
+        import shoplock
+        try: shoplock.go_bare(3.0)
+        except shoplock.Busy: sys.exit("A script is running outside the sandbox, or a factory sign-in is open. Try again when it has ended.")
+        except shoplock.Refused as e: sys.exit(f"Nothing runs without the sandbox yet: {e}.")
+        sb = boxed()
+    if sb:  # the door's model reads what agents write, so it's in the sandbox too; its posts are marked, and approve nothing
         r = sb.check()
         if not r["works"]: sys.exit(f"{r['why']}\n{r['fix']}\nNo agent starts until that's fixed, or until you choose to run without the sandbox (\"sandbox\": \"bare\" in {sb.SETTINGS}).".replace("\n\n", "\n"))
         sb.prepare("person"); sb.ensure_broker(); sb.ready("person")
@@ -1819,6 +1839,51 @@ def cmd_share(a):
     if not f.exists(): sys.exit("hive share: the app (module dash) isn't installed here")
     os.execv(sys.executable, [sys.executable, str(f)] + a.rest)
 
+def listed_ports():
+    """(the ports root's list gives this account, those it gives others). The root install writes it (install.sh pick_port)."""
+    try: listed = [(w[0], int(w[1])) for w in (l.split() for l in open(os.environ.get("HIVE_PORTS", "/var/lib/hive/ports"))) if len(w) == 2 and w[1].isdigit()]
+    except OSError: listed = []
+    me = pwd.getpwuid(os.getuid()).pw_name
+    return [p for u, p in listed if u == me], {p for u, p in listed if u != me}
+
+def web_save(web, fresh=False):
+    """web.json, written under the lock that ending every session takes. Unless web brings a fresh secret, the one on disk by now stays: it may have been replaced since web was read (shoplock._new_secret)."""
+    f = STATE / "web.json"; STATE.mkdir(exist_ok=True)
+    with os.fdopen(os.open(STATE / "web.lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600), "w") as lock:   # shoplock.web_lock, taken here: a small core has no shoplock.py
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not fresh:
+            try: web["secret"] = json.loads(f.read_text())["secret"] or web["secret"]
+            except (OSError, ValueError, KeyError, TypeError): pass
+        t = STATE / f".web.json.{os.getpid()}"
+        t.touch(mode=0o600); t.chmod(0o600); t.write_text(json.dumps(web, indent=1) + "\n"); t.replace(f)
+
+def port_held(p):
+    """Who answers at localhost:p, from the kernel's list: "ours", "theirs" (another account on this machine, which must never be handed our address or secret), or None for nobody. Where there is no list to read, a port in use counts as ours."""
+    rows = None
+    for f in ("tcp", "tcp6"):
+        try: rows = (rows or []) + [l.split() for l in (NET / f).read_text().splitlines()[1:]]
+        except OSError: pass
+    if rows is None: return None if port_free(p) else "ours"
+    here = {f"{a}:{p:04X}" for a in ("0100007F", "00000000", "0" * 24 + "01000000", "0" * 32, "0" * 16 + "FFFF00000100007F")}  # 127.0.0.1, any, and the same in IPv6
+    who = {int(r[7]) for r in rows if r[3] == "0A" and r[1] in here}
+    return "theirs" if who - {os.getuid()} else "ours" if who else None
+
+def port_move(web):
+    """Another account's program answers on this Hive's port, so the app can't start there: two Hives in people's own accounts can pick one port, when the first was stopped as the second went in.
+    Take a free port, with a new secret since the old one may have been opened at the other program, and start the app on it."""
+    mine, others = listed_ports(); port = web.get("port", 8077)
+    if mine: sys.exit(f"Another account's program on this machine answers on port {port}, which is this Hive's, so its address isn't given out. Stop that program, then: systemctl --user restart hive-dash")
+    web = {**web, "port": next(p for p in range(8077, 8177) if p not in others and port_free(p) and not port_held(p)), "secret": secrets.token_urlsafe(32)}
+    try: web_save(web, fresh=True)
+    except OSError as e: sys.exit(f"Another account's program on this machine answers on port {port}, which was this Hive's, and a new one can't be saved ({e})")
+    print(f"Another account on this machine uses port {port} now, so this Hive's app moved to port {web['port']}. Its address is new, and the old one no longer works.", file=sys.stderr)
+    if shutil.which("systemctl"):
+        for verb in ("reset-failed", "restart"): subprocess.run(["systemctl", "--user", verb, "hive-dash"], capture_output=True, timeout=30)  # it was failing on the old port, and a crash loop's start limit would refuse the restart
+        for _ in range(50):  # the service manager returns before the app has bound its port
+            if port_held(web["port"]): break
+            time.sleep(0.1)
+    return web
+
 def cmd_web(a):
     """The local web app's address. The app is on only where ~/.hive/web.json exists: install makes it (--setup), with a new secret."""
     f = STATE / "web.json"
@@ -1834,15 +1899,12 @@ def cmd_web(a):
     if recover: dash("stop")
     if web is None:
         given = os.environ.get("HIVE_PORT", "")  # the root install's pick (install.sh pick_port); else the first free one no other Hive here was given
-        try: listed = [(w[0], int(w[1])) for w in (l.split() for l in open(os.environ.get("HIVE_PORTS", "/var/lib/hive/ports"))) if len(w) == 2 and w[1].isdigit()]
-        except OSError: listed = []
-        me = pwd.getpwuid(os.getuid()).pw_name; mine = [p for u, p in listed if u == me]; others = {p for u, p in listed if u != me}
+        mine, others = listed_ports()
         web = {"port": int(given) if given.isdigit() else mine[0] if mine else next(p for p in range(8077, 8177) if p not in others and port_free(p))}
+    elif port_held(web.get("port", 8077)) == "theirs": web = port_move(web)
     if a.setup and not web.get("secret") or a.new_secret: web["secret"] = secrets.token_urlsafe(32)
     if a.setup or a.new_secret:
-        STATE.mkdir(exist_ok=True)
-        t = STATE / f".web.json.{os.getpid()}"
-        t.touch(mode=0o600); t.chmod(0o600); t.write_text(json.dumps(web, indent=1) + "\n"); t.replace(f)
+        web_save(web, fresh=a.new_secret)
         if a.new_secret: print("New secret: every browser has to open the new address, and the old one no longer works.", file=sys.stderr)
     port = web.get("port", 8077)
     if recover:
@@ -1861,11 +1923,12 @@ def cmd_open(a):
     """Open the app in the browser, starting it first if it's stopped. What the launcher icon runs, so nobody needs a terminal to come back."""
     try: web = json.loads((STATE / "web.json").read_text())
     except (OSError, ValueError): sys.exit("The web app isn't set up on this account (hive web --setup does that).")
+    if port_held(web.get("port", 8077)) == "theirs": web = port_move(web)
     port = web.get("port", 8077)
-    if port_free(port) and shutil.which("systemctl"):
+    if not port_held(port) and shutil.which("systemctl"):
         subprocess.run(["systemctl", "--user", "start", "hive-dash"], capture_output=True, timeout=30)
     for _ in range(150):  # up to 30 s: the service manager returns before the app has bound its port
-        if not port_free(port): break
+        if port_held(port) == "ours": break
         time.sleep(0.2)
     else: sys.exit(f"The app didn't start. Look at: systemctl --user status hive-dash")
     # The sign-in address when this account can read it (it sets the browser's cookie); the plain address otherwise, which a browser that has signed in before still accepts.
@@ -1880,7 +1943,9 @@ def files_dash():
     try: web = json.loads((STATE / "web.json").read_text())
     except (OSError, ValueError): sys.exit("The web app isn't set up on this account (hive web --setup does that).")
     base = f"http://127.0.0.1:{web.get('port', 8077)}"
-    if port_free(web.get("port", 8077)): sys.exit("The app isn't running. Start it: systemctl --user start hive-dash")
+    held = port_held(web.get("port", 8077))
+    if held == "theirs": sys.exit("Another account's program on this machine answers on this Hive's port, so the sign-in wasn't sent. Run hive open, which moves the app to a free one")
+    if not held: sys.exit("The app isn't running. Start it: systemctl --user start hive-dash")
     req = urllib.request.Request(base + "/login", data=json.dumps({"secret": web.get("secret", "")}).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "X-Hive-Dash": "1"})
     try:
@@ -1982,6 +2047,7 @@ def files_put(base, hdr, a):
     if not v.get("path"): sys.exit(f"hive files put: the app took {off} of {total} bytes but didn't say where it landed")
     print(f"{v['path']}  ({total} bytes)", file=sys.stderr)
 
+NET = Path("/proc/net")
 def port_free(p):
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -3013,6 +3079,8 @@ sp.add_parser("outcomes", help="hive outcomes list [--since 24h] [--grade G] | s
 if sys.argv[1:2] == ["outcomes"]: cmd_outcomes(argparse.Namespace(rest=sys.argv[2:]))
 sp.add_parser("subagents", help="hive subagents [NAME...] [--since 24h] [--running] [--all] [--json] [-v]: helpers agents started inside Claude Code (Agent tool) or Codex (multi_agent), per agent, with model, time, state and cost (core/subagents.py)")
 if sys.argv[1:2] == ["subagents"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "subagents.py")] + sys.argv[2:])
+sp.add_parser("cloud", help="hive cloud start --title T --repo DIR [--edits yes|no] [--model M] [--effort E] [--login NAME] <<'BRIEF' | list [--agent NAME] [--all] [--json] | say ID <<'TEXT' | checked ID | done ID [--failed WHY] | adopt ID --title T: a helper that is a Claude Code session in the cloud, for a self-contained job whose result is text or a patch. It works on an uploaded copy of one git repo's checked-out branch and can't read the board, the kb or this machine; its row says running until you mark it (core/cloud.py)")
+if sys.argv[1:2] == ["cloud"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "cloud.py")] + sys.argv[2:])
 sp.add_parser("buy", help="hive buy ask --thread T --merchant M --url U --item I --amount TOTAL --shipping S --tax X --why W [--test] | wait ID | card ID | done ID --recording F --receipt F | cancel ID | list | setup: buy parts with a one-time Link card once the person approves that exact purchase in their Link app (module buy; warden 11231556881e)")
 if sys.argv[1:2] == ["buy"]:
     if not (MODULES / "buy" / "buy.py").is_file(): sys.exit("hive buy is the buy module now: hive module add buy (the person's steps are at Settings › Buying in the app)")
@@ -3092,6 +3160,8 @@ sp.add_parser("picture", help="hive picture [--edit FILE] <<'X': a real picture 
 if sys.argv[1:2] == ["picture"]:
     if not os.environ.get("HIVE_THREAD") and (t := woke_thread()): os.environ["HIVE_THREAD"] = t
     os.execv(sys.executable, [sys.executable, "-I", str(CORE / "pictures.py")] + sys.argv[2:])
+sp.add_parser("check-photo", help="hive check-photo PATH/ink-<sheet>.json: two readers go through each new photo of handwritten work on that sheet line by line, each alone, and it prints what they found and where, in the sheet's units; about 10 s and 5 cents a photo (core/check_photo.py)")
+if sys.argv[1:2] == ["check-photo"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "check_photo.py")] + sys.argv[2:])
 sp.add_parser("keys", help="hive keys [WORD]: the saved keys by name, what each opens and how to use it; never a value. Look here before you say a key is missing. Notes: ~/kb/saved-keys.md (core/walls.py)")
 sp.add_parser("wall", help="hive wall \"THING\" \"what you needed it for\": you could not open, read or do something and nothing here opens it. Files it as an open ask with no owner, which the keeper hands out; the same thing filed again joins the open entry. hive wall --list: the walls with a known way through (~/kb/walls.md) (core/walls.py)")
 if sys.argv[1:2] in (["keys"], ["wall"]): os.execv(sys.executable, [sys.executable, "-I", str(CORE / "walls.py")] + sys.argv[1:])

@@ -1,6 +1,6 @@
 // References to agents and threads. Real links (#agent/<name>, #comms/<thread>), so they open in a new tab,
 // show in the status bar, and work by keyboard. Status is shape + colour + the label in the tooltip.
-import { h, copyText, tr } from "../core/dom.js";
+import { h, copyText, tr, titled } from "../core/dom.js";
 import { agentBrief, agentLabel, agentMono, capFirst, inScope, agentStatus, isAgent, isRunning, isWarden, threadTitle, tierOf } from "../core/model.js";
 import { agentHref, threadHref } from "../core/router.js";
 import { status, tier } from "../core/status.js";
@@ -32,7 +32,7 @@ export function threadRef(th, { strong } = {}) {
   if (!th) return null;
   const t = tier(tierOf(th));
   return h("a", { class: "ref", "data-kind": strong ? null : "thread", href: threadHref(th), title: `${th} · ${tr(t.label)}` },
-    h("span", { class: "ref-sw", "data-tone": t.tone, "aria-hidden": "true" }), h("span", { class: "ref-n" }, threadTitle(th)));
+    h("span", { class: "ref-sw", "data-tone": t.tone, "aria-hidden": "true" }), h("span", { class: "ref-n" }, titled(threadTitle(th))));
 }
 
 export function copyButton(text) {

@@ -2,7 +2,7 @@
 // with "Stage 2 of 4" at the top (post 120201188aec, the ideas list item 2). The agent posts it again as the job moves; an older plan
 // in the same conversation says "Updated below" and folds to its top line, so the newest one is the one read. The chat's head reads the
 // newest too (comms.js planHead).
-import { h, tr } from "../core/dom.js";
+import { h, tr, lit } from "../core/dom.js";
 import { S, subscribe } from "../core/store.js";
 import { icon } from "../ui/icons.js";
 import { statusDot } from "../ui/kit.js";
@@ -41,11 +41,11 @@ export function planCard(code) {
     root.toggleAttribute("data-old", !!later);
     const chip = later ? tr("Updated below") : stageWords(a);
     root.replaceChildren(
-      h("div", { class: "rc-buy-top" }, h("span", { class: "rc-buy-chip" }, chip), h("span", null, d.title || tr("Plan")),
+      h("div", { class: "rc-buy-top" }, h("span", { class: "rc-buy-chip" }, chip), h("span", { dir: "auto" }, lit(d.title || tr("Plan"))),
         !later && !a.finished ? h("span", { class: "num" }, `${a.done}/${a.n} ${tr("done")}`) : null),
       later ? "" : h("ol", { class: "rc-pl-l" }, d.stages.map((s, i) => h("li", { "data-state": s.state, "aria-current": i === a.i ? "step" : null },
         h("span", { class: "rc-pl-m", title: tr(SAY[s.state]) }, MARK[s.state]()),
-        h("span", { class: "rc-pl-n" }, h("span", { class: "vh" }, tr(SAY[s.state]) + ": "), s.name, s.note ? h("span", { class: "rc-pl-note" }, s.note) : null)))));
+        h("span", { class: "rc-pl-n" }, h("span", { class: "vh" }, tr(SAY[s.state]) + ": "), lit(s.name), s.note ? h("span", { class: "rc-pl-note" }, lit(s.note)) : null)))));
     drawn = root.firstChild;
   }
   paint();

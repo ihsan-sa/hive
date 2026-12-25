@@ -375,7 +375,7 @@ export function powerPart(update) {
 }
 export function sandboxPart(update) {
   const pg = shown(), c = pg.sandbox_check, bare = pg.settings.sandbox === "bare";
-  const leave = () => confirm({ title: "Run without the sandbox?", body: [BARE], ok: "Run without it", kind: "danger", onOk: () => saveSettings({ sandbox: "bare" }, update) });
+  const leave = () => confirm({ title: "Run without the sandbox?", body: [BARE, "Other browsers and phones signed in to this app may have to sign in again."], ok: "Run without it", kind: "danger", onOk: () => saveSettings({ sandbox: "bare" }, update) });
   const back = () => saveSettings({ sandbox: "on" }, update);
   const leaveBtn = () => local() ? h("div", { class: "frow" }, button("Run without the sandbox", leave, { kind: "quiet", size: "s", busy: P.saving.sandbox > 0 })) : null;
   let body;

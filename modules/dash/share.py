@@ -219,7 +219,7 @@ def visual(lang, body):
     try:
         if lang == "html":
             doc = re.sub(r"(?is)^((?:\s|<!--.*?-->)*<!doctype[^>]*>)?", lambda m: (m.group(1) or "") + SEAL, body, count=1) + TELL
-            return (f'<figure class="vis page"><iframe sandbox="allow-scripts" srcdoc="{esc(doc)}" title="A page from the chat" loading="lazy"></iframe>'
+            return (f'<figure class="vis page"><iframe sandbox="allow-scripts allow-forms" srcdoc="{esc(doc)}" title="A page from the chat" loading="lazy"></iframe>'
                     f'<figcaption>A page from the chat, running here sealed off: nothing in it loads from the web.</figcaption></figure>')
         if lang == "svg":
             if re.search(r"<script|\bon\w+\s*=|javascript:|<foreignObject", body, re.I): return _src(body, "A drawing (its source)")
@@ -396,7 +396,7 @@ figure{margin:.8rem 0}figure img{max-width:100%;height:auto;border-radius:8px;bo
 details{margin:.5rem 0}summary{cursor:pointer;color:var(--ink2)}
 footer{margin-top:2.5rem;padding-top:1rem;border-top:1px solid var(--line);font-size:.9rem;color:var(--ink3)}footer a{color:var(--accent)}
 a{color:var(--accent)}
-.vis{margin:.7rem 0}.vis iframe{width:100%;height:360px;border:1px solid var(--line);border-radius:8px;background:#fff;display:block}
+.vis{margin:.7rem 0}.vis iframe{width:100%;height:360px;border:1px solid var(--line);border-radius:8px;background:Canvas;display:block}
 .vis img{max-width:100%;height:auto}.vis svg.chart{width:100%;height:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px}
 .vis svg.narrow{display:none}@media(max-width:560px){.vis svg.chart{display:none}.vis svg.chart.narrow{display:block}}
 .vis svg text{font:12px var(--font);fill:var(--ink3)}.vis svg .ax{fill:var(--ink2)}.vis svg .grid{stroke:var(--line);stroke-width:1}

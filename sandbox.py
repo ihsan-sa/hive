@@ -13,6 +13,7 @@ from pathlib import Path
 HOME = Path.home()
 CORE, STATE, RUN = HOME / "core", HOME / ".hive", HOME / "run"
 SETTINGS, BOX_HOME, SOCKETS = HOME / "settings.json", HOME / ".sandbox" / "home", STATE / "broker"
+CLEAR = STATE / "clear-before-bare"   # the installer writes it; see shoplock.py
 INSIDE, PORT = "/run/sandbox", 31280
 LOGIN = "/run/login"   # in the reviewer's box: the login folder agents write in. What its Claude runs on is a clean one, at the usual place
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -52,9 +53,15 @@ def settings():
     except (OSError, ValueError): return {}
     return s if isinstance(s, dict) else {}
 
-def on():
+def bare():
+    """What settings.json says: run without the sandbox. No file says so too."""
     s = settings()
-    return s is not None and s.get("sandbox", "on") != "bare"
+    return s is None or s.get("sandbox", "on") == "bare"
+
+def on():
+    """Agents run in the sandbox. A Hive installed with CLEAR stays boxed after the person chose bare until shoplock.go_bare() has deleted what a
+    bare agent must not find; that removes CLEAR last, so nothing that asks here can start bare first."""
+    return not bare() or os.path.lexists(CLEAR)
 
 def power():
     """1, 2 or 3; 2 if unset. Something that isn't one of those is the most careful one."""
@@ -672,4 +679,7 @@ def call(req, blobs=()):
         s.sendall((json.dumps({**req, "sizes": [len(b) for b in blobs]}) + "\n").encode())
         for b in blobs: s.sendall(b)
         line = r.readline()
-    return json.loads(line) if line else {"err": "the broker closed the connection"}
+    if line: return json.loads(line)
+    # The request was whole and the answer never came, so what it asked for may have been done: "it failed" made agents post the same thing twice
+    return {"err": "the broker outside the sandbox stopped before it answered, so this may or may not have been done. "
+                   + ("Look before you post again: hive read" + (f" --thread {req['thread']}" if req.get("thread") else "") if req.get("verb") == "post" else "Check before you run it again.")}

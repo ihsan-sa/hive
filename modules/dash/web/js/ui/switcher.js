@@ -7,6 +7,7 @@ import { simpleOn } from "../core/simple.js";
 import { SIMPLE_NAV } from "../core/nav.js";
 import { pinned, important } from "./threadmeta.js";
 import { button } from "./kit.js";
+import { lookA } from "./looka.js";
 import { FEEDBACK_KEY } from "./feedback.js";
 import { oneKeyOn } from "../core/onekey.js";
 import { foci, focusName } from "../core/foci.js";
@@ -20,7 +21,8 @@ const typing = e => { const t = e.target; return t && (t.isContentEditable || /^
 function dialog(label, ...body) {
   if (open) open.close();
   const dlg = h("dialog", { class: "dlg qs", "aria-label": label }, ...body);
-  dlg.addEventListener("close", () => { dlg.remove(); if (open === dlg) open = null; });
+  // Chrome gives the box it came from the focus back but, once the dialog with its own box is gone, no caret: keys typed there went nowhere until a click
+  dlg.addEventListener("close", () => { dlg.remove(); if (open === dlg) open = null; const a = document.activeElement; if (a && a.tagName === "TEXTAREA") a.setSelectionRange(a.selectionStart, a.selectionEnd); });
   dlg.addEventListener("click", e => { if (e.target === dlg) dlg.close(); });
   document.body.append(dlg); dlg.showModal(); open = dlg;
   return dlg;
@@ -71,7 +73,7 @@ export function openShortcuts() {
   ];
   const dlg = dialog("Keyboard shortcuts", h("h2", null, "Keyboard shortcuts"),
     h("dl", { class: "qs-keys" }, rows.map(([k, t]) => [h("dt", null, h("kbd", null, k)), h("dd", null, t)])),
-    h("p", { class: "field-h" }, "?, F and / work on one key press. Turn them off in ", h("a", { href: "#settings", onclick: () => dlg.close() }, "Settings"), ", under This device."),
+    h("p", { class: "field-h" }, "?, F and / work on one key press. Turn them off in ", h("a", { href: "#settings/this-device", onclick: () => dlg.close() }, "Settings", " › ", lookA() ? "Devices and sign-in" : "This device"), "."),
     h("div", { class: "dlg-a" }, button("Close", () => dlg.close(), { kind: "primary" })));
 }
 
@@ -79,7 +81,7 @@ export function initSwitcher(v) {
   views = v;
   addEventListener("keydown", e => {
     if (e.defaultPrevented || e.altKey || document.querySelector("dialog[open]:not(.qs)")) return;
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "k" && !e.target.closest?.(".cp")) { e.preventDefault(); open && open.classList.contains("qs") && open.getAttribute("aria-label") === "Quick switcher" ? open.close() : openSwitcher(); }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "k" && !(e.target.value && e.target.closest?.(".cp"))) { e.preventDefault(); open && open.classList.contains("qs") && open.getAttribute("aria-label") === "Quick switcher" ? open.close() : openSwitcher(); }
     else if (e.key === "?" && !e.ctrlKey && !e.metaKey && !typing(e) && oneKeyOn()) { e.preventDefault(); openShortcuts(); }
   });
 }

@@ -598,13 +598,28 @@ def full_name(model, env=os.environ):
     try: return str((json.loads((CORE / "config.json").read_text()).get("model_ids") or {}).get(model) or model)
     except (OSError, ValueError, AttributeError): return model
 
+# A question that opens like one of these goes out with one line in place of the CLI's own system prompt: 2.4k fewer tokens, $0.003 to
+# $0.005 less a Sonnet call, and the same verdicts (268 stored prompts asked both ways, load.md L224). Every other question keeps the CLI's
+# prompt: both register questions, which left owed work out more often with the line (5 of 15), and what nobody has tried, prose included.
+# Try a new kind first: projects/hive-meta/usage_audit/sys_ab.py.
+ONE_LINE = "You answer one question put to you by a script. Follow its instructions and reply only in the form it asks for."
+ONE_LINE_FOR = ("An agent asks one person for something. The person put that ask", "One person runs many software agents. Agents put asks to them",
+                'One person runs many software agents (a "Hive"). Agents put asks to them', 'One person runs many software agents (a "Hive"). Below are asks the agents put',
+                "One person runs many AI agents, each working in a chat",
+                "You judge, from the board, which of the person's asks below", "You grade whether a hive agent's run did what the post", "A hive agent's run was graded partial",
+                "A person asked an agent for something, and the ask was then marked finished", "A person wrote the post below to the agents", "You triage conversation threads of a team")
+
 def ask_model(prompt, model, timeout=900):
     tmp = HOME / ".cache" / "hive-tmp"; tmp.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
+    # one prompt, one answer: nothing reads the prompt back, and the CLI's default keeps it for an hour at twice the input price
+    # (2026-12-24: $190 a day for 4,949 such calls, $119 with no cache; load.md L222)
+    env = {**os.environ, "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "DISABLE_PROMPT_CACHING": "1",
+           "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}   # --setting-sources "" does not keep the agents' memory index out: from a timer it rode on every call
     env.pop("CLAUDECODE", None)
     exe = shutil.which("claude") or str(HOME / ".local" / "bin" / "claude")  # systemd's PATH has no ~/.local/bin
     long = len(prompt.encode()) > 100_000   # Linux caps one argument at 128 KB: a longer prompt goes in on stdin
-    cmd = [exe, "-p", *([] if long else [prompt]), "--model", full_name(model, env), "--output-format", "json", "--tools", "", "--setting-sources", "", "--strict-mcp-config"]
+    cmd = [exe, "-p", *([] if long else [prompt]), "--model", full_name(model, env), "--output-format", "json", "--tools", "", "--setting-sources", "", "--strict-mcp-config",
+           *(["--system-prompt", ONE_LINE] if prompt.startswith(ONE_LINE_FOR) else [])]
     import sandbox   # here, not above: with no sandbox on, this is the login itself
     with sandbox.outside(login_dir(), renew_first=timeout > 60) as d:   # a short timeout: an agent's command is waiting, and is stopped at 60 or 120 s
         p = subprocess.run(cmd, env={**env, "CLAUDE_CONFIG_DIR": d}, capture_output=True, text=True, timeout=timeout, cwd=tmp, **({"input": prompt} if long else {}))

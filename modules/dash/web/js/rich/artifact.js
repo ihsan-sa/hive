@@ -166,7 +166,7 @@ export function tabDoc(code, title) {
   const inner = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><script>window.hive={params(){}};<\/script>${kit("light dark")}${code}`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title || inner.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "Interactive page")}</title>`
     + `<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style></head>`
-    + `<body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" allow="" srcdoc="${esc(inner)}"></iframe></body></html>`;
+    + `<body><iframe sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" allow="" srcdoc="${esc(inner)}"></iframe></body></html>`;
 }
 // E376: the page as it goes behind a share link of its own (ui/share.js sharePageDialog): as in a tab of its own, minus the seal, which
 // the dash puts on (share.page) along with the link page's own CSP. It follows the reader's system theme.
@@ -286,7 +286,7 @@ function drawArtifact(code, title, st, box, ver) {
     if (frame) return;
     frame = document.createElement("iframe");
     // Set before srcdoc and before it joins the page, so it never runs unsandboxed.
-    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("sandbox", "allow-scripts allow-forms");
     frame.setAttribute("referrerpolicy", "no-referrer");
     frame.setAttribute("allow", "");
     frame.title = title || tr("Interactive page");

@@ -1,0 +1,38 @@
+// es: Connected apps, the switch in a chat's side panel that lets its agents read your mail, files and calendar (js/preview/apps.js). Exact English keys.
+const N = n => Number(n.replace(/,/g, "")).toLocaleString("es-ES");
+const SELF = {
+  "Connected apps": "Apps conectadas",
+  "Let this chat read your apps": "Dejar que este chat lea tus apps",
+  "None of your logins can be read from yet.": "Todavía no se puede leer desde ninguna de tus cuentas.",
+  "Turning it on…": "Activando…",
+  "Not turned on": "No se activó",
+  "Not turned off": "No se desactivó",
+  "When your own message in this chat needs it, an agent can look things up here. It only reads: nothing is sent, changed or deleted.": "Cuando tu propio mensaje en este chat lo necesite, un agente puede consultar aquí. Solo lee: no envía, cambia ni borra nada.",
+  "Which login to read from": "Desde qué cuenta leer",
+  "Every chat with this on reads from the same login.": "Todos los chats que tengan esto activado leen desde la misma cuenta.",
+  "Before you turn it on": "Antes de activarlo",
+  "This chat's share link stops working now.": "El enlace para compartir de este chat deja de funcionar ahora.",
+  "This chat can't be shared again, even after you turn this off.": "Este chat no se podrá volver a compartir, ni siquiera cuando lo desactives.",
+  "Codes, passwords and keys are taken out before an agent sees a mail or file. The filter misses some.": "Los códigos, contraseñas y claves se quitan antes de que un agente vea un correo o archivo. Al filtro se le escapan algunos.",
+  "What an agent quotes stays in this chat, in the Slack copy if you use Slack, and in your backups.": "Lo que cite un agente queda en este chat, en la copia de Slack si usas Slack y en tus copias de seguridad.",
+  "A mail can hide orders for an agent. An agent that reads one could follow them, and agents here can run commands.": "Un correo puede esconder órdenes para un agente. Un agente que lo lea podría seguirlas, y los agentes aquí pueden ejecutar comandos.",
+  "Pick a login first": "Elige primero una cuenta",
+  "Agents in this chat can read from": "Los agentes de este chat pueden leer desde",
+  "Nothing can be read right now:": "Ahora mismo no se puede leer nada:",
+  "Agents in this chat can't read your mail, files or calendar.": "Los agentes de este chat no pueden leer tu correo, tus archivos ni tu calendario.",
+  "This was on before, so the chat can't be shared.": "Esto estuvo activado antes, así que el chat no se puede compartir.",
+  "this chat was allowed to read your connected apps, so it can't be shared": "este chat tuvo permiso para leer tus apps conectadas, así que no se puede compartir",
+  "it isn't one of this Hive's logins": "no es una de las cuentas de este Hive",
+  "this login isn't yours to read from: it is on the never list": "no te corresponde leer desde esta cuenta: está en la lista de prohibidas",
+  "it isn't signed in to a Claude account here": "aquí no tiene iniciada la sesión con una cuenta de Claude",
+  "it uses a year-long token or a key, and Claude gives those no connected apps. Sign in to this login with your Claude account in Settings": "usa un token de un año o una clave, y Claude no les da apps conectadas. Inicia sesión en esta cuenta con tu cuenta de Claude en Ajustes",
+  "it doesn't say which account it is": "no dice qué cuenta es",
+  "the list of logins that may never be used can't be read": "no se puede leer la lista de cuentas que nunca se pueden usar",
+  "the switch's file can't be read, so it counts as off": "no se puede leer el archivo del interruptor, así que cuenta como desactivado",
+  __patterns: [
+    [/^This chat's ([\d,]+) share links stop working now\.$/, (_, n) => `Los ${N(n)} enlaces para compartir de este chat dejan de funcionar ahora.`],
+    [/^One read uses about ([\d,]+) tokens\. Nothing is used until a question needs an app\.$/, (_, n) => `Una lectura gasta unos ${N(n)} tokens. No se gasta nada hasta que una pregunta necesite una app.`],
+    [/^One read uses about ([\d,]+) tokens\.$/, (_, n) => `Una lectura gasta unos ${N(n)} tokens.`],
+  ],
+};
+export default SELF;

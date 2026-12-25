@@ -76,7 +76,7 @@ def away_now(now=None):
                 th = run.pop(e.get("pid"), None)
                 try: at = datetime.fromisoformat(e["at"]).timestamp()
                 except (ValueError, KeyError, TypeError): continue
-                if th and at > since: last[str(th)] = e.get("exit") in (0, None)   # None: the starter lost track of a run (a restart), not a failure (outcomes.py reads it the same)
+                if th and at > since: last[str(th)] = e.get("exit") in (0, None) or e.get("by") == "person_killed"   # None: the starter lost track of a run (a restart), not a failure (outcomes.py reads it the same); nor is a Stop the person pressed
     except OSError: pass
     if last: mine = person_threads(); last = {t: v for t, v in last.items() if t in mine}
     return {"days": days, "jobs": len(last), "ok": sum(last.values())} if last else {}
@@ -904,6 +904,32 @@ def record_loadtime(d, route):
     except OSError: lines = []
     LOADTIMES.write_text("\n".join(lines + [json.dumps(keep)]) + "\n")
     return {"ok": True}
+
+
+SLOW_ANSWERS = STATE / "slow-answers.jsonl"  # reads that kept a page waiting; core/watchdog.py check_slow_pages reads it
+SLOW_ANSWER_S = 5.0
+_slow_lock = threading.Lock()
+
+
+def slow_name(path):
+    """An address cut to what says which read it was: /api/ and up to two plain words, else the first folder. No query, file name or share key."""
+    seg = path.partition("?")[0].split("/")[1:]
+    keep = seg[:3] if seg[0] == "api" else seg[:1]
+    return "/" + "/".join(x if re.fullmatch(r"[a-z0-9_-]{0,24}", x) else "*" for x in keep)
+
+
+def record_slow(path, route, secs, status, agent=""):
+    """One line per read whose answer took SLOW_ANSWER_S or more to begin. `browser` is False for curl and headless Chrome, which are agents. Never raises: the answer matters more than the line."""
+    if secs < SLOW_ANSWER_S: return
+    row = {"t": round(time.time()), "path": slow_name(path), "route": route, "s": round(secs, 1), "status": int(status),
+           "browser": "Mozilla/" in (agent or "") and "Headless" not in agent}
+    try:
+        with _slow_lock:
+            SLOW_ANSWERS.parent.mkdir(parents=True, exist_ok=True)
+            if SLOW_ANSWERS.exists() and SLOW_ANSWERS.stat().st_size > 400_000:
+                tmp = SLOW_ANSWERS.with_suffix(".tmp"); tmp.write_text("\n".join(SLOW_ANSWERS.read_text().splitlines()[-1000:]) + "\n"); os.replace(tmp, SLOW_ANSWERS)
+            with open(SLOW_ANSWERS, "a") as f: f.write(json.dumps(row) + "\n")
+    except (OSError, ValueError): pass
 
 
 INKLOG = STATE / "inklog.jsonl"  # the whiteboard's own log from the person's browser: stalls, ignored pen touches, cancelled gestures (web/js/ink/stall.js)
@@ -2238,6 +2264,36 @@ def peer_uid(addr):
     return None
 
 
+def peer_agent(addr, conn=None):
+    """The agent whose process is at the other end of a local connection, or None. An agent runs as the owner's own user and can read what
+    the local cookie is made from, so a request that must be the owner's own press asks this too. It looks at the process that holds the
+    socket and at every parent, so unsetting HIVE_NAME for one command changes nothing; a process that cut itself loose from its parents
+    isn't seen. A process that can't be looked into (root's, sshd's) isn't an agent's."""
+    pids = []
+    try:
+        if addr[0] == "unix": pids = [struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]]
+        else:
+            want = "%s:%04X" % ("".join(f"{int(b):02X}" for b in reversed(addr[0].split("."))), addr[1])
+            node = next((f[9] for f in (ln.split() for ln in Path("/proc/net/tcp").read_text().splitlines()[1:]) if f[1] == want), None)
+            for d in Path("/proc").iterdir() if node else ():
+                if not d.name.isdigit(): continue
+                try:
+                    if any(os.readlink(fd.path) == f"socket:[{node}]" for fd in os.scandir(d / "fd")): pids.append(int(d.name))
+                except OSError: pass   # another user's, or gone since
+    except (OSError, IndexError, ValueError, AttributeError): return None
+    for pid in pids:
+        for _ in range(40):
+            if pid <= 1: break
+            try:
+                env = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+                who = next((e.split(b"=", 1)[1].decode(errors="replace") for e in env if e.startswith((b"HIVE_NAME=", b"HIVE_BROKER=")) and e.split(b"=", 1)[1]), None)
+                if who: return who
+            except OSError: pass
+            try: pid = int(re.search(r"^PPid:\s*(\d+)", Path(f"/proc/{pid}/status").read_text(), re.M)[1])
+            except (OSError, TypeError): break
+    return None
+
+
 def may_kill(uid, me=None):
     """Whose connection may kill: this user's, or root's. A Mac's browser arrives through Lima's guest agent, which runs as root, so
     without root the Kill button could never work there. Root can already end anything here, so this hands nothing to the other users."""
@@ -2257,7 +2313,7 @@ def heavy_jobs(t=None):
     for q in [*d.glob("w.*"), *d.glob("q.*"), *d.glob("f.*")]:  # a waiter's ticket ends in its pid
         try:
             env = Path(f"/proc/{q.name.rsplit('.', 1)[-1]}/environ").read_bytes().split(b"\0")
-            name = next((e[8:].decode() for e in env if e.startswith(b"HIVE_NAME=")), "?")
+            name = next((e.split(b"=", 1)[1].decode() for e in env if e.startswith(b"HIVE_NAME=")), "?")
             j = job(name); j["queued"] += 1; j["waited"] = max(j["waited"], int(t - q.stat().st_mtime))
         except OSError: pass
     return jobs
@@ -2504,9 +2560,15 @@ def last_commit_boxed(d):
     return (float(m[1]), m[2]) if m else (None, "")
 
 
+def may_be_boxed():
+    """Whether to ask core's sandbox.on() at all: on a Hive set up by hand there is nothing to ask. With settings.json gone, a Hive that still has things to
+    clear up before going bare (core shoplock.py) stays boxed until it has."""
+    return SETTINGS.exists() or os.path.lexists(STATE / "clear-before-bare")
+
+
 def projects():
     res = []
-    boxed = SETTINGS.exists()
+    boxed = may_be_boxed()
     for d in sorted(PROJECTS.glob("*/")):
         if not PROJ_NAME.fullmatch(d.name): continue   # .import-NAME-PID is a zip still unpacking: its git is nobody's yet
         head = ""
@@ -3412,7 +3474,7 @@ def agent_diff(name, path, full=True):
         # git obeys the repo's own .git/config (core.fsmonitor, filters, diff drivers), and in a boxed Hive an agent writes that: there git runs in a
         # read-only box of its own (sandbox.check_argv; proven 2026-12-23, goal-to-board G10g). No box, no diff.
         argv, env = ["git", "-C", str(f.parent), *a], None
-        if SETTINGS.exists():
+        if may_be_boxed():
             if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
             import sandbox
             if sandbox.on(): argv, env = sandbox.check_argv(shlex.join(argv))
@@ -3749,6 +3811,11 @@ class CachedStale(Cached):
                 if self.t and stamp == self.stamp: self.v, self.t = v, time.time()  # .t = 0 or a patch meanwhile: what was just read may predate the change (the next get reads again)
         finally: self.busy = False
 
+    def age(self):
+        """Something behind the answer moved, with nobody waiting to see it: the held answer goes out once more while a fresh one is read
+        behind it. A read owed to a change (.t = 0) stays owed."""
+        if self.t > 0: self.t = 1
+
     def patch(self, fn):
         """Put a change that is known exactly into the held answer (fn(old) gives the new one), so the next request neither waits on a
         fresh read nor gets the answer from before the change. With nothing held, or a patch that fails, the next get reads the truth."""
@@ -3795,7 +3862,7 @@ def proc_agent(pid):
     """The HIVE_NAME in a process's environment; None if it has none or isn't ours to read."""
     try: env = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
     except OSError: return None
-    return next((e[8:].decode(errors="replace") for e in env if e.startswith(b"HIVE_NAME=")), None)
+    return next((e.split(b"=", 1)[1].decode(errors="replace") for e in env if e.startswith(b"HIVE_NAME=")), None)
 
 
 def nvidia():
@@ -4012,12 +4079,17 @@ def _share():
     m.HOME = HOME
     return m
 
+def share_may(thread):
+    """ValueError for a chat that may never be shared (E456). Its links are refused in share_links.py; this is for what is built and saved."""
+    if SHARE_LINKS.private(HOME, thread): raise ValueError(SHARE_LINKS.NEVER)
+
 def share_preview(thread):
-    m = _share(); return m.preview(thread, HOME, (thread_names() or {}).get(thread))
+    share_may(thread); m = _share(); return m.preview(thread, HOME, (thread_names() or {}).get(thread))
 
 def share_build(d):
     th = d.get("thread")
     if not isinstance(th, str) or not th: raise ValueError("which conversation?")
+    share_may(th)
     rm = [x for x in d.get("remove") or [] if isinstance(x, str)]
     m = _share(); page, pv = m.build(th, rm, d.get("files") is not False, HOME, (thread_names() or {}).get(th))
     return {"html": page, "name": (re.sub(r"[^a-z0-9]+", "-", pv["title"].lower()).strip("-")[:40] or "result") + ".html"}
@@ -4025,9 +4097,48 @@ def share_build(d):
 def share_page_build(d):
     """E378: Save the page for one page on its own: the same sealed, scrubbed page a page link would keep (share.page), handed to the
     browser as a file, so an install with no public address can still send one running page to someone. Nothing is stored."""
+    if isinstance(d.get("thread"), str) and d["thread"]: share_may(d["thread"])
     m = _share(); title = str(d.get("title") or "")
     page = m.page(d.get("page"), title)
     return {"html": page, "name": (re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "page") + ".html"}
+
+
+# ---------- connected apps (GET and POST /api/apps, E456): the switch that lets one chat read the owner's Gmail, Drive and Calendar ----------
+# core/apps.py holds the rules (which login, which tools, what is taken out) and does the reading; this is only the owner's press and what
+# their panel shows. Off until pressed. Turning it on ends the chat's share links, and share_links.private keeps it unshared from then on.
+def _apps():
+    f = HOME / "core" / "apps.py"
+    if not f.is_file(): return None
+    spec = importlib.util.spec_from_file_location("hive_apps", f); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+
+
+def apps_view(th):
+    m = _apps()
+    if not m: return {"have": False}
+    try: s, ls = m.state(), m.logins()
+    except m.No as e: return {"have": True, "thread": th, "on": False, "ever": True, "broken": True, "why": str(e), "logins": [], "links": 0}
+    who = next((x for x in ls if x["login"] == s.get("login")), None)
+    return {"have": True, "thread": th, "on": m.is_on(th, s), "ever": SHARE_LINKS.private(HOME, th), "login": s.get("login"), "email": (s.get("account") or [""])[0],
+            "why": who["why"] if who else None, "logins": ls, "apps": list(m.SHOWN.values()), "cost": m.cost(), "links": len(SHARE_LINKS.links(HOME, th))}
+
+
+def apps_set(d):
+    """The press. On: the login they picked, then the switch, then the chat's links end (from the moment the switch is on, share_links
+    answers none of them and makes none)."""
+    m, th, on = _apps(), d.get("thread"), d.get("on")
+    if not m: raise ValueError("this Hive can't read connected apps yet: update it first")
+    if not isinstance(th, str) or not APPS_CHAT.fullmatch(th): raise ValueError("which conversation?")
+    if on is not True and on is not False: raise ValueError("on or off?")
+    ended = 0
+    try:
+        if on:
+            if not isinstance(d.get("login"), str) or not d["login"]: raise ValueError("pick the login to read from")
+            m.set_login(d["login"]); m.set_chat(th, True); ended = SHARE_LINKS.end_for(HOME, th)
+        else: m.set_chat(th, False)
+    except m.No as e: raise ValueError(str(e))
+    return {**apps_view(th), "ended": ended}
+APPS_CHAT = re.compile(r"[A-Za-z0-9][\w.-]{0,120}")
 
 
 # ---------- share links (POST /api/share-link, /api/share-unlink, /api/share-update, GET /api/share-links, GET /s/ID): share_links.py ----------
@@ -4188,7 +4299,7 @@ def ask_wrapper(sid, title, nonce):
           '.then(function(){busy=false})})})();')
     return ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
             f'<title>{esc(title or "A page")}</title><style>html,body{{margin:0;height:100%}}iframe{{border:0;display:block;width:100%;height:100%}}</style>'
-            f'<iframe id="f" title="{esc(title or "A page")}" sandbox="allow-scripts allow-popups" src="/si/{sid}/frame"></iframe>'
+            f'<iframe id="f" title="{esc(title or "A page")}" sandbox="allow-scripts allow-forms allow-popups" src="/si/{sid}/frame"></iframe>'
             f'<script nonce="{nonce}">{js}</script>')
 
 
@@ -4558,6 +4669,7 @@ POST_CAP["/api/away-dismiss"] = "post"
 GET_CAP["/api/away-banner"] = "read"
 GET_CAP["/api/recap"] = "read"
 GET_CAP["/api/told"] = "config"   # told_now: the rules a chat's agents were given. Lines of their memory list are in it, so the owner's sign-in only
+GET_CAP["/api/apps"] = POST_CAP["/api/apps"] = "config"   # E456: the connected apps switch: and a full sign-in, never an agent (apps_may)
 GET_CAP["/api/share-links"] = "read"; POST_CAP["/api/share-link"] = POST_CAP["/api/share-unlink"] = POST_CAP["/api/share-update"] = "post"   # share_links.py
 GET_CAP["/api/files/list"] = GET_CAP["/api/files/get"] = GET_CAP["/api/files/zip"] = "files"   # the Files page (files_list, files_get): and a full sign-in, checked in do_GET
 GET_CAP["/api/outbox"] = GET_CAP["/api/outbox/file"] = POST_CAP["/api/outbox"] = "files"   # the Outbox page (outbox.py): the owner's, like Mail
@@ -4988,7 +5100,7 @@ def set_tailnet(d, port, get=None):
         if not set(ids) <= {x["id"] for x in v["devices"]}: raise ValueError("one of those isn't your own device on Tailscale any more. Check again")
         t.update(host=v["host"], nodes=sorted(set(ids)))
     new = {k: v for k, v in web.items() if k != "tailnet"}
-    write_private(WEB, {**new, "tailnet": t} if t else new)
+    write_web({**new, "tailnet": t} if t else new)
     off = not ids or tailnet_nodes(web) - set(ids)   # a device was taken out: one that can't open the app gets no notifications either (E462)
     try: push_forget(set(ids), {h for h in (tailnet_host(web), t.get("host")) if h} if off else ())
     except OSError: raise ValueError("Saved, but notifications to a device you turned off couldn't be stopped. Try again")
@@ -5208,8 +5320,17 @@ def set_access(d):
             if tags and not (acc.get("team") and acc.get("aud") and (name or out.get("hosts"))): return False   # the name itself comes first: without its team no sign-in could be checked
             if acc.get("aud") in tags: return False   # the whole name's own tag: a sign-in made for the app is not one for a link
             door["access"] = {**acc, **({"share_aud": tags} if tags else {})}
-    write_private(WEB, {**web, "outside": out})
+    write_web({**web, "outside": out})
     return True
+
+
+def write_web(value):
+    """web.json, with the secret it has now: going bare may have replaced it since VALUE was read (core shoplock.py), and the old one must not come back."""
+    m = shoplock()
+    with m.web_lock() if hasattr(m, "web_lock") else contextlib.nullcontext():
+        try: now = json.loads(WEB.read_text()).get("secret")
+        except (OSError, ValueError, AttributeError): now = None
+        write_private(WEB, {**value, "secret": now} if now else value)
 
 
 def write_private(path, value):
@@ -5321,7 +5442,7 @@ TEST_HOLD = {"/api/opened", "/api/inbox-read", "/api/inklog"}   # sent by the pa
 TEST_POSTS = {"/api/post", "/api/thread-meta", "/api/shown", "/api/tier", "/api/kill", "/api/stop", "/api/agent-model", "/api/agent-effort", "/api/cad/notes", "/api/focus", "/api/upload", "/api/loadtime", "/api/work-tiers"} | TEST_HOLD
 TEST_NO_GET = re.compile(r"/api/(export|phone/(?!calls$|rings$)|secrets?\b|shop-signin|signin|slack-door|share-)")   # reads that do something, or show a secret
 TEST_WORD = re.compile(r"^[\s>*`(]*(?:(?:approve|deny)\s+step\b|(?:conn\s+)?pair\s+[a-z0-9-]+\s+[a-z0-9]{4,16}\s*$|yes:|(?:yes|withdraw)\b\s*(?:\S\s*){0,12}\bstanding\b)", re.I | re.M)
-TEST_KEYS = {"/api/post": {"text", "thread", "reply_to", "files", "simple", "model", "effort", "sig", "interrupt", "edit_of", "retry_of", "files_from", "quote"},
+TEST_KEYS = {"/api/post": {"text", "thread", "reply_to", "files", "simple", "model", "effort", "sig", "interrupt", "edit_of", "retry_of", "files_from", "quote", "uid"},
              "/api/thread-meta": {"thread", "title", "pin", "archived", "important", "faded"}, "/api/shown": {"thread"}, "/api/tier": {"thread", "tier"}}
 TEST_MODELS, TEST_EFFORTS, TEST_MAY_START = {"opus", "sonnet", "haiku"}, {"low", "medium", "high"}, {"new", "opus", "sonnet", "haiku"}
 
@@ -5457,7 +5578,7 @@ class _Limit:
     def __init__(self, f, n): self.f, self.n = f, n
     def read(self, k=-1):
         k = self.n if k is None or k < 0 else min(k, self.n); b = self.f.read(k); self.n -= len(b); return b
-PAGE_CSP = "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'"
+PAGE_CSP = "sandbox allow-scripts allow-forms; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'"
 SIMPLE_NOTE = ("simple mode: this person isn't technical. Plain words, no agent names or jargon, speak as one assistant, one question at a time with your recommendation, "
                "show results as links or files, a draft website as one .html file holding its own styles and pictures. For anything they must approve, say what it does, what it costs and whether it can be undone")
 
@@ -5896,6 +6017,48 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
             try: subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / "focus.py"), "track", focus, track, "--add", pid], capture_output=True, text=True, timeout=30, env={**os.environ, "HIVE_NAME": "person"}); foci_c.t = 0
             except (OSError, subprocess.SubprocessError): pass
     return {"id": pid, "thread": thread or pid, "said": short(r.stderr.replace("hive post: ", "", 1), 300)}
+
+
+# The page gives each message an id of its own (uid) and sends it again by itself when no answer came back. The first try may have landed all the
+# same (the connection dropped after the post, or a closed tab), so a repeat gets the first one's answer and posts nothing. One still being posted
+# makes the repeat wait for it. A refusal isn't kept: that message can go again. The file carries them through a restart.
+SENT_UID, SENT_DAYS, SENT_MAX = re.compile(r"[A-Za-z0-9-]{8,64}"), 30, 5000
+SENT_CV, SENT_NOW, SENT_IDS = threading.Condition(), set(), None
+
+def sent_ids():
+    """key -> answer, read from the file once and trimmed. Called holding SENT_CV."""
+    global SENT_IDS
+    if SENT_IDS is None:
+        f, old = STATE / "web-sent.jsonl", time.time() - SENT_DAYS * 86400
+        rows = [e for e in jlines(f) if isinstance(e.get("k"), str) and isinstance(e.get("res"), dict)]
+        keep = [e for e in rows if (e.get("at") or 0) > old][-SENT_MAX:]
+        if len(keep) < len(rows):
+            try:
+                tmp = f.with_name(f.name + ".tmp"); tmp.write_text("".join(json.dumps(e) + "\n" for e in keep)); tmp.replace(f)
+            except OSError: pass
+        SENT_IDS = {e["k"]: e["res"] for e in keep}
+    return SENT_IDS
+
+def post_once(uid, who, do):
+    """do() and its answer, once per uid and sign-in (who). A page without a uid (an old copy still open) posts as it always did."""
+    if not isinstance(uid, str) or not SENT_UID.fullmatch(uid): return do()
+    k = hashlib.sha256(f"{who}\0{uid}".encode()).hexdigest()[:32]
+    with SENT_CV:
+        while k in SENT_NOW: SENT_CV.wait(90)
+        ids = sent_ids()
+        if k in ids: return ids[k]
+        SENT_NOW.add(k)
+    try:
+        res = do()
+        with SENT_CV:
+            ids[k] = res
+            while len(ids) > SENT_MAX: del ids[next(iter(ids))]
+            try:
+                with (STATE / "web-sent.jsonl").open("a") as f: f.write(json.dumps({"k": k, "at": round(time.time()), "res": res}) + "\n")
+            except OSError: pass   # still known until a restart
+        return res
+    finally:
+        with SENT_CV: SENT_NOW.discard(k); SENT_CV.notify_all()
 
 
 PAGE_NOTE = "(web app, page edited by hand: nothing to answer. If asked to change this page again, start from this version.) Edited this page by hand."
@@ -7365,7 +7528,7 @@ def ask_pass(k, rows):
     def run():
         try: subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(HOME / "core" / tool), verb], input=json.dumps({"asks": rows}), capture_output=True, text=True, timeout=secs, env=child_env())
         except (OSError, subprocess.SubprocessError): pass
-        finally: st.update(at=time.time(), busy=False); foci_c.t = 0
+        finally: st.update(at=time.time(), busy=False); foci_c.age()   # .t = 0 here made the person's next page wait on a whole read (6 to 20 s on 12-24)
     threading.Thread(target=run, daemon=True).start()
     return True
 
@@ -7572,11 +7735,16 @@ def phone_watch():
 _cfg_lock = threading.Lock()
 
 
+def agents_cap(c):
+    """How many agents may work at once: max_agents (core/admission.py; 0 is off) or the older max_sessions (core/starter.py), the smaller when both are set. None: no limit."""
+    return min((v for v in (c.get("max_agents"), c.get("max_sessions")) if type(v) is int and v > 0), default=None)
+
+
 def config_view():
     c = cfg()
     try: style = ANSWER_STYLE.read_text(errors="replace")
     except OSError: style = ""
-    return {**{k: c.get(k) for k in ("max_sessions", "keeper_every_s", "keeper_idle_s", "usage_stop_pct", "auto_update", "update_every_s", "update_pace", "max_budget_usd", "max_daily_usd")}, "spend_today": spend_today(),
+    return {**{k: c.get(k) for k in ("max_sessions", "keeper_every_s", "keeper_idle_s", "usage_stop_pct", "auto_update", "update_every_s", "update_pace", "max_budget_usd", "max_daily_usd")}, "max_agents": agents_cap(c), "spend_today": spend_today(),
             "answer_style": style.strip(), "memory": memory_view(c), "default_model": default_model_view()}
 
 
@@ -7636,7 +7804,11 @@ def spend_today():
 def set_config(d):
     """The few settings the app changes, in core/config.json (the starter reads it every poll). Everything else in it stays."""
     new = {}
-    if "max_sessions" in d:
+    if "max_agents" in d:
+        v = d["max_agents"]
+        if v is not None and (type(v) is not int or not 1 <= v <= 200): raise ValueError("agents at once is a whole number from 1 to 200, or none")
+        new["max_agents"] = v or 0; new["max_sessions"] = None   # 0 and not a missing key, which an update would fill with the release's 8; the older cap would hold beside it
+    elif "max_sessions" in d:   # the older cap: a page or a script from before max_agents
         v = d["max_sessions"]
         if v is not None and (type(v) is not int or not 1 <= v <= 200): raise ValueError("the session limit is a whole number from 1 to 200, or none")
         new["max_sessions"] = v
@@ -8665,7 +8837,7 @@ def shoplock():
 def login_box():
     """Core's sandbox module when this Hive's agents are boxed, else None. They can write in the login folders, and Claude Code acts on what some
     files there say, so nothing here starts it on one: it signs in and runs on a clean folder instead (core/sandbox.py signing_in, outside)."""
-    if not SETTINGS.exists(): return None
+    if not may_be_boxed(): return None
     if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
     try: import sandbox
     except ImportError: return None
@@ -9576,8 +9748,27 @@ def let_models():
     return settings_page()
 
 
-def set_settings(d):
-    """The fields the app may change. Anything else already in the file stays, and share_url can't be set from here."""
+@contextlib.contextmanager
+def going_bare(cur):
+    """Around writing "sandbox": "bare" (core shoplock.py, goal-to-board G10p): the factory sign-in, the packed orders and
+    the app's session secret go first, and if they can't, the setting stays as it was. Yields the secrets, {"was", "now"}, when this
+    call replaced them. Other Hives, and older cores, just write it."""
+    m = shoplock()
+    if not m or not hasattr(m, "go_bare") or not m.there(m.CLEAR) or cur is None or cur.get("sandbox", "on") == "bare": yield; return
+    did = None
+    try:
+        with m.cleared(bare=True, due=lambda: m.there(m.CLEAR)) as did:
+            yield did
+            try: SHOP.unlist()
+            except OSError: pass
+    except m.Busy: raise ValueError("a script is running outside the sandbox, or a factory sign-in is open: try again when it has ended")
+    except m.Refused as e: raise ValueError(str(e))
+    except OSError as e: raise ValueError(f"couldn't save that: {e.strerror or e}" + (". The sandbox is still on, but the factory sign-in is gone and every browser is signed out: run hive open, then try again" if did else ""))
+
+
+def set_settings(d, ended=None):
+    """The fields the app may change. Anything else already in the file stays, and share_url can't be set from here.
+    ENDED, a dict, gets the session secret this call replaced and the new one, {"was", "now"}, when it ended every session."""
     new = {}
     for k in d:
         if k not in ("power", "sandbox", "model", "scripts", "share", "setup_done", "setup_checkin", "setup_seen"): raise ValueError("that isn't a setting")
@@ -9586,6 +9777,7 @@ def set_settings(d):
         new["power"] = d["power"]
     if "sandbox" in d:
         if d["sandbox"] not in ("on", "bare"): raise ValueError("the sandbox is on or bare")
+        if d["sandbox"] == "bare" and len(d) > 1: raise ValueError("turn the sandbox off on its own")   # it can be refused, like scripts below
         new["sandbox"] = d["sandbox"]
     if "model" in d:
         if d["model"] not in AGENT_MODELS: raise ValueError("the model is " + ", ".join(AGENT_MODELS))
@@ -9607,7 +9799,7 @@ def set_settings(d):
     if "share" in d and (not isinstance(share, dict) or not share or any(k not in SHARE_KEYS or type(v) is not bool for k, v in share.items())):
         raise ValueError("share is failures, usage, everything and github, each on or off")
     if not new and not share and not seen: raise ValueError("nothing to change")
-    with _settings_lock:
+    with going_bare(settings_raw()) if new.get("sandbox") == "bare" else contextlib.nullcontext() as did, _settings_lock:
         cur = settings_raw()
         if cur is None: raise ValueError("this Hive has no settings file, so there's nothing to change")
         was = settings_norm(cur)["share"]
@@ -9619,6 +9811,7 @@ def set_settings(d):
         if share: new["share"] = {**was, **share}
         cur.update(new)
         write_text_private(SETTINGS, json.dumps(cur, indent=1) + "\n")
+    if did and ended is not None: ended.update(did)
     SETUP.t = SHARE_TEXT.t = GITHUB.t = 0
     if share and any(share.get(k) and not was.get(k) for k in ("failures", "usage", "github")): report_now()
     if d.get("setup_done") is True and settings_norm(cur)["share"].get("failures"): report_now()  # the first check-in: nothing goes before setup is passed
@@ -10865,6 +11058,16 @@ def serve(port):
     steps = Steps()  # the Ledger page's tool calls and words; the first look starts reading the session logs
 
     class H(BaseHTTPRequestHandler):
+        def parse_request(self):
+            self.asked = time.monotonic()   # set once the request line is in: a connection that sat idle first isn't a wait
+            return super().parse_request()
+
+        def send_response(self, code, message=None):
+            """Every answer starts here, so this is how long the page waited for one; what the network then takes to carry it isn't counted."""
+            t, self.asked = getattr(self, "asked", None), None
+            if t is not None and self.command == "GET": record_slow(self.path, getattr(self, "route", ""), time.monotonic() - t, code, (getattr(self, "headers", None) or {}).get("User-Agent", ""))
+            super().send_response(code, message)
+
         def send_static(self, f, ct):
             """The page's own css and js: revalidated on every load (no-cache), but an unchanged file answers 304 with no body,
             so a reload through the tunnel doesn't download its 1.4 MB of modules again."""
@@ -11358,6 +11561,13 @@ def serve(port):
             if self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin": return "request from another site"
             return None
 
+        def apps_may(self):
+            """Who sees and presses the connected apps switch (E456): the owner's full sign-in, as for a knowledge wipe, and on this machine not an agent."""
+            if self.route == "open": return "this app has no sign-in set up, so it can't tell who is pressing"
+            why = self.kb_wipe_may()
+            if not why and self.route == "local" and peer_agent(self.client_address, self.connection): why = "only you can turn this on or off, not an agent"
+            return why
+
         def kb_fresh_left(self):
             """Seconds left before this sign-in is too old for a wipe: from outside, 15 minutes after the Access sign-in. None on the
             local route: its cookie is the secret and carries no time, so its age can't be told."""
@@ -11411,6 +11621,7 @@ def serve(port):
             if self.route != "open" and "modules" in self.can: info["features"] = ["slack-door"]; info["slack_door"] = slack_door_view()  # Settings > Modules > slack-door "Set up" (POST /api/slack-door)
             if self.route in ("local", "tailnet"): info["phone_link"] = phone_qr(web)   # E122: the QR code in Settings › This device; not to an outside visitor, who may be a friend and needn't learn the other names
             if self.route != "open" and "logins" in self.can and orders_installed(): info["orders"] = True   # the Orders page (views/orders.js)
+            if self.route != "open" and "files" in self.can and (HOME / "modules/library/writing.py").is_file(): info["writing"] = True   # the library module keeps the person's documents (writing_mod): without it "+" offers no Document
             if self.route != "open": info["pages"] = [{"label": p["label"], "href": p["href"]} for p in module_pages() if not p["can"] or p["can"] in self.can]   # modules' own pages (module_pages)
             if self.route != "open" and holder_hive(): info["demo"] = True; info["demo_set"] = demo_set()   # a demo Hive (projects/demo-hives): the app tells a guest the owner can read everything here (ui/demonote.js), and offers first messages for its modules (ui/firstjobs.js)
             if self.route != "open" and install_id(): info["install"] = install_id()   # the report module's install code, shown at the foot of Settings so the owner can match this Hive to its reports
@@ -11644,6 +11855,11 @@ def serve(port):
                 th = q.get("thread", [""])[0]
                 if not re.fullmatch(r"[A-Za-z0-9][\w.-]{0,120}", th): return self.deny(400, "Which chat? Give ?thread=")
                 self.send(json.dumps(told_now(th, q.get("rows", [""])[0][:80])).encode(), J)
+            elif u.path == "/api/apps":
+                if self.apps_may(): return self.send(json.dumps({"have": False}).encode(), J)   # not theirs to see: said plainly, not as an error in every panel they open
+                th = q.get("thread", [""])[0]
+                if not APPS_CHAT.fullmatch(th): return self.deny(400, "Which chat? Give ?thread=")
+                self.send(json.dumps(apps_view(th)).encode(), J)
             elif u.path == "/api/away-banner":
                 self.send(json.dumps(away_now()).encode(), J)
             elif u.path == "/api/checklist":
@@ -11785,10 +12001,11 @@ def serve(port):
             elif u.path == "/api/share-preview":
                 try: self.send(json.dumps(share_preview((q.get("thread") or [""])[0])).encode(), J)
                 except KeyError: self.send_error(404)
+                except ValueError as e: self.send(json.dumps({"why": str(e)}).encode(), J)   # a chat that may never be shared: the dialog says why
             elif u.path == "/api/share-links":
                 th_q = (q.get("thread") or [None])[0]
                 if not th_q: th_q = None if "config" in self.can else ""   # E377: every link at once (Settings) is the full sign-in's; another gets the links made outside a chat
-                self.send(json.dumps({"links": SHARE_LINKS.links(HOME, th_q), "live": live_share_on() and "full" == getattr(self, "mode", "full"), "page_model": page_model_on(),
+                self.send(json.dumps({"links": SHARE_LINKS.links(HOME, th_q), "never": SHARE_LINKS.NEVER if th_q and SHARE_LINKS.private(HOME, th_q) else None, "live": live_share_on() and "full" == getattr(self, "mode", "full"), "page_model": page_model_on(),
                                             "base": share_base(web_cfg()) if self.route in ("local", "tailnet") else None,
                                             "base_anyone": SHARE_DOOR.address() if self.route in ("local", "tailnet") else None}).encode(), J)   # live: the dialog offers a live chat link; base (E375): the address links work on, not told to an outside visitor (the dialog uses the address they came by)
             elif u.path == "/api/sheets":
@@ -11916,6 +12133,8 @@ def serve(port):
             try: d = json.loads(self.rfile.read(n))
             except ValueError: return self.send_error(400)
             if not isinstance(d, dict): return self.send_error(400)
+            # the body can come long after the door was passed: a session that ended meanwhile (going_bare, a new secret) changes nothing
+            if self.route == "local" and not ((web := web_cfg()) and web.get("secret") and has_session(self.headers.get("cookie"), web, port)): return self.deny(401, "this sign-in has ended: run hive open")
             if locked and (why := test_refusal(u.path, d)) is not None: return self.test_no(why) if why else self.send(b'{"ok":true}', "application/json")
             num = lambda v: v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
             J = "application/json"
@@ -11978,6 +12197,11 @@ def serve(port):
             if u.path == "/api/project-job":
                 try: return self.send(json.dumps(proj_start(d)).encode(), J)
                 except ValueError as e: return self.deny(409 if "already" in str(e) else 400, str(e))
+            if u.path == "/api/apps":
+                if why := self.apps_may(): return self.deny(403, why)
+                try: return self.send(json.dumps(apps_set(d)).encode(), J)
+                except ValueError as e: return self.deny(400, str(e))
+                except OSError as e: return self.deny(502, str(e))
             if u.path in ("/api/share-build", "/api/share-page-build"):
                 try: return self.send(json.dumps((share_page_build if u.path == "/api/share-page-build" else share_build)(d)).encode(), J)
                 except KeyError: return self.send_error(404)
@@ -12002,10 +12226,11 @@ def serve(port):
                 except KeyError: return self.send_error(404)
                 except ValueError as e: return self.deny(400, str(e))
             if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/opened", "/api/checklist", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/phone-tailnet", "/api/share-funnel", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/brand", "/api/slack-door"):
+                ended = {}
                 try:
                     if u.path == "/api/post" and isinstance(d.get("page"), dict): res = page_edit_post(d.get("page"), d.get("thread"), limited="config" not in self.can)
                     elif u.path == "/api/post" and stale_word(d.get("text"), d.get("plain_word"), word_shell("word_card")): raise ValueError(STALE_WORD)
-                    elif u.path == "/api/post": res = person_post(d.get("text"), d.get("thread"), d.get("reply_to"), d.get("files"), signer=self.signer, limited="config" not in self.can, simple=d.get("simple") is True, model=d.get("model"), effort=d.get("effort"), sig=d.get("sig"), interrupt=d.get("interrupt") is True, edit_of=d.get("edit_of"), retry_of=d.get("retry_of"), files_from=d.get("files_from"), focus=d.get("focus"), track=d.get("track"))
+                    elif u.path == "/api/post": res = post_once(d.get("uid"), f"{self.signer}|{'config' in self.can}", lambda: person_post(d.get("text"), d.get("thread"), d.get("reply_to"), d.get("files"), signer=self.signer, limited="config" not in self.can, simple=d.get("simple") is True, model=d.get("model"), effort=d.get("effort"), sig=d.get("sig"), interrupt=d.get("interrupt") is True, edit_of=d.get("edit_of"), retry_of=d.get("retry_of"), files_from=d.get("files_from"), focus=d.get("focus"), track=d.get("track")))
                     elif u.path == "/api/side-ask": res = side_ask(d.get("q"), signer=self.signer, limited="config" not in self.can)
                     elif u.path == "/api/thread-meta": res = set_thread_meta(d)
                     elif u.path == "/api/shown": res = dismiss_shown(d)
@@ -12039,7 +12264,7 @@ def serve(port):
                     elif u.path == "/api/signin": res = SIGNIN.start(d.get("name"), bool(d.get("console")), d.get("year") is True)
                     elif u.path == "/api/signin/code": SIGNIN.code(d.get("code")); res = {"ok": True}
                     elif u.path == "/api/signin/cancel": SIGNIN.cancel(); res = {"ok": True}
-                    elif u.path == "/api/settings": res = set_settings(d)
+                    elif u.path == "/api/settings": res = set_settings(d, ended)
                     elif u.path == "/api/import": res = do_import(d)
                     elif u.path == "/api/mcp-url": res = mcp_oauth_start(d.get("name"), self.headers.get("Host")) if d.get("do") == "signin" else mcp_url_do(d)
                     elif u.path == "/api/mcp-try":   # runs a connected tool's code with the person's arguments: their full sign-in only
@@ -12065,7 +12290,10 @@ def serve(port):
                         res = {"ok": True}
                 except (ValueError, subprocess.SubprocessError) as e: return self.deny(400, str(e))
                 live_c.t = usage_c.t = 0
-                return self.send(json.dumps(res).encode(), J)
+                # Turning the sandbox off ended every session (going_bare). The browser that did it goes on, if its session was good up to the
+                # moment this very request replaced the secret: one that was ended while this request was under way gets nothing
+                fresh = ended.get("now") and ended.get("was") and self.route == "local" and has_session(self.headers.get("cookie"), {"secret": ended["was"]}, port)
+                return self.send(json.dumps(res).encode(), J, cookie=f"{cookie_name(port)}={session_value({'secret': ended['now']})}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000" if fresh else None)
             if u.path == "/api/approval":  # like kill: this user's own connection, same origin
                 if not may_kill(os.getuid() if self.client_address[0] == "unix" else peer_uid(self.client_address)) or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
                     return self.send_error(403)
@@ -12127,7 +12355,7 @@ def serve(port):
         request_queue_size = 256  # the default is 5: a page load's burst of ~120 module reads through a tunnel to this port overflowed it, and cloudflared got EOF for them (H4, 2026-12-03, k3946)
     global SHARE_DOOR
     cfg = web_cfg() or {}
-    SHARE_DOOR = SHARE_FUNNEL.Door(port, port == int(cfg.get("port") or 8077), web_cfg, lambda v: write_private(WEB, v), lambda p: ts_get(p), SHARE_LINKS, HOME, lambda: app_sockets(web_cfg()))
+    SHARE_DOOR = SHARE_FUNNEL.Door(port, port == int(cfg.get("port") or 8077), web_cfg, write_web, lambda p: ts_get(p), SHARE_LINKS, HOME, lambda: app_sockets(web_cfg()))
     srv = TcpSrv(("127.0.0.1", port), H)  # loopback only: never opens the machine
     srv.daemon_threads = True
     cfg = web_cfg() or {}; sock = (cfg.get("outside") or {}).get("socket")

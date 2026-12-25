@@ -2,11 +2,26 @@
 """Layer 4 of cc-github-deny: a Claude Code PreToolUse hook on Bash and WebFetch.
 It refuses a Bash line that runs git or gh or reaches GitHub and names a listed org as an owner, and a WebFetch of such a URL.
 It's the only layer that sees a raw API call (curl, python, /usr/bin/gh). A repo of that name under another owner, the word
-in prose on a line with no such command, and a longer name all pass. No list, or a hook input it can't read: nothing is refused."""
+in prose on a line with no such command, and a longer name all pass. No list, or a hook input it can't read: nothing is refused.
+  cc-github-deny-hook plain TEXT...   prints plain() of the texts, for cc-github-deny's own check"""
 import json, os, re, sys
 
 LIST = os.environ.get("CC_GITHUB_DENY") or os.path.expanduser("~/.cc/github-deny")
 RUNS = re.compile(r"(^|[^A-Za-z0-9_.-])(gh|git)([^A-Za-z0-9_.-]|$)|github", re.I)
+HOST = r"github(?:usercontent)?\.com\.?(?::[0-9]+)?"
+BRACKETS = re.compile(r"\[((?:[^][\s/@]*@)?[A-Za-z0-9.-]*" + HOST + r")\]", re.I)
+PATH = re.compile(r"(" + HOST + r"[/:]|(?<![A-Za-z0-9_.-])(?:orgs|users|repos)/)((?:(?!" + HOST + r"[/:])[^\s\"'`])*)", re.I)
+
+def plain(text):
+    """The text with its GitHub addresses as a server reads them: %XX decoded, no brackets round the host, no //, ./ or x/../ in the path."""
+    def path(m):
+        out = []
+        for part in m[2].split("/"):
+            if part == "..": del out[-1:]
+            elif part not in ("", "."): out.append(part)
+        return m[1] + "/".join(out)
+    text = re.sub(r"%([2-7][0-9A-Fa-f])", lambda m: chr(int(m[1], 16)), text)
+    return PATH.sub(path, BRACKETS.sub(r"\1", text))
 
 def main():
     try:
@@ -14,11 +29,15 @@ def main():
         e = json.load(sys.stdin); tool = e.get("tool_name"); ti = e.get("tool_input") or {}
     except (OSError, ValueError, AttributeError): return 0
     text = ti.get("command") if tool == "Bash" else ti.get("url") if tool == "WebFetch" else None
-    if not isinstance(text, str) or not RUNS.search(text): return 0
+    if not isinstance(text, str): return 0
+    texts = dict.fromkeys((text, plain(text)))
+    if not any(RUNS.search(t) for t in texts): return 0
     for o in orgs:
-        if re.search(r"(^|[^A-Za-z0-9_./-]|(^|[^A-Za-z0-9_.-])(orgs|users|repos)/|github(usercontent)?\.com[/:])" + o + r"(/|[^A-Za-z0-9_.-]|$)", text, re.I | re.M):
+        if any(re.search(r"(^|[^A-Za-z0-9_./-]|(^|[^A-Za-z0-9_.-])(orgs|users|repos)/|github(usercontent)?\.com\.?(:[0-9]+)?[/:]/*)" + o + r"(/|[^A-Za-z0-9_.-]|$)", t, re.I | re.M) for t in texts):
             print(f"cc-github-deny: blocked: this touches '{o}', a GitHub org this machine may not ({LIST}). Nothing here may reach it. Do the rest, and say what was left out.", file=sys.stderr)
             return 2
     return 0
 
+if sys.argv[1:2] == ["plain"]:
+    sys.stdout.buffer.write(os.fsencode(plain("\n".join(sys.argv[2:])) + "\n")); sys.exit(0)
 sys.exit(main())

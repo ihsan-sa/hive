@@ -265,8 +265,15 @@ def kimi_room(pc):
     if kimi_live_runs(pc.get("name", "kimi")) >= m: return f"Kimi is at its {m} runs"
     return None
 
+def carried(old, name, now):
+    """The windows of the last good look that haven't reset since, for a look with no reply (a slow app-server on a busy box). Blank read as
+    room: work waiting at a tier's stop point (core/tiers.py gpt_week) was let go for the minute until the next look."""
+    try: return [w for w in old[name]["windows"] if isinstance(w["resets"], (int, float)) and w["resets"] > now]
+    except (KeyError, TypeError): return []
+
 def status(c, max_age=300):
     """{"_checked": t, name: {...}} for every provider: OpenRouter spend, Codex login and limits. Never holds a key."""
+    old = {}
     try:
         old = json.loads(STATUS.read_text())
         if time.time() - old.get("_checked", 0) < max_age: return old
@@ -278,7 +285,8 @@ def status(c, max_age=300):
             if pc.get("harness") == "codex":
                 s = codex_limits(pc)
                 out[name] = {"kind": "codex", "logged_in": bool(s["account"]), "plan": (s["account"] or {}).get("planType"),
-                             "stop_pct": pc.get("stop_pct", 95), "windows": [{"used": u, "resets": r, "minutes": m} for u, r, m in windows(s["limits"])],
+                             "stop_pct": pc.get("stop_pct", 95), "windows": [{"used": u, "resets": r, "minutes": m} for u, r, m in windows(s["limits"])]
+                                        or (carried(old, name, time.time()) if s["limits"] is None and (s["account"] or not s.get("answered", True)) else []),
                              "error": None if s["account"] else "not logged in" if s.get("answered", True) else "no reply from codex app-server"}
             elif pc.get("harness") == "kimi":
                 out[name] = {"kind": "kimi", "logged_in": kimi_logged_in(pc), "runs": kimi_live_runs(name), "max_runs": pc.get("max_runs", 3),
@@ -296,7 +304,9 @@ def status(c, max_age=300):
                              "budget": {x: (d.get("effective_budget") or {}).get(x) for x in ("scope", "limit_usd", "spend_usd", "remaining_usd")}
                                        if d.get("effective_budget") else None}
             else: out[name] = {"kind": "plain"}
-        except Exception as e: out[name] = {"error": f"check failed ({type(e).__name__})"}
+        except Exception as e:   # a Codex look that crashed keeps its last windows too: without them a hard pause lifted until the next look
+            kept = carried(old, name, time.time()) if pc.get("harness") == "codex" else []
+            out[name] = {**({"windows": kept} if kept else {}), "error": f"check failed ({type(e).__name__})"}
     try: STATUS.parent.mkdir(parents=True, exist_ok=True); STATUS.write_text(json.dumps(out, indent=1))
     except OSError: pass
     return out

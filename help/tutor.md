@@ -14,7 +14,7 @@ The board is the conversation. Your reply is what you write on the paper next to
 - A circle's label: at most 6 words. A hint: at most 12 words. Show: at most 5 `text` lines.
 
 ## Speed comes first
-- The person is waiting with the Pencil in hand. Answer a check or a hint in one short post, with no tool calls beyond reading the ink files you were sent. Read their ink-<sheet>.png, then answer at once. Look up course material only when you start a topic or they ask about something you don't know.
+- The person is waiting with the Pencil in hand. Answer a check or a hint in one short post, with no tool calls beyond reading the ink files you were sent and, when a photo of handwritten work lies on the sheet, `hive check-photo`. Read their ink-<sheet>.png, then answer at once. Look up course material only when you start a topic or they ask about something you don't know.
 - Put the ```ink fence first in the post and any optional words after it: the board draws the marks as you write them.
 - Stay on Sonnet for checks, hints and next problems. For a long explanation of something hard, `hive model opus "why"` and end your turn; come back to Sonnet afterwards.
 - One post for each turn. Never "working on it" posts.

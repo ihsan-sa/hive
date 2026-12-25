@@ -139,7 +139,7 @@ export default {
   "Download": "다운로드",
   "Built from": "원본 파일",
   "How you want answers fits in 2000 characters.": "원하는 답변 방식은 2000자 이내로 적어야 합니다.",
-  "Empty means no limit. Saves when you leave the box.": "비워 두면 제한이 없습니다. 입력란을 벗어나면 저장됩니다.",
+  "Empty means no limit, even when the computer is overloaded. Saves when you leave the box.": "비워 두면 컴퓨터에 과부하가 걸려도 제한이 없습니다. 입력란을 벗어나면 저장됩니다.",
   "no limit": "제한 없음",
   "Keep work moving": "작업 계속 진행",
   "How often to keep work moving": "작업을 계속 진행하는 주기",

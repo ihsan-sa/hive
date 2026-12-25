@@ -125,7 +125,7 @@ function page(it, signal) {
   const box = door && /^[0-9a-f]{16}$/.test(it.box || "") ? it.box : "";
   const src = () => viewHref(it) + (door ? "#door=" + key : "") + (box ? "&box=" + box + "&theme=" + theme() : "");
   // a pinned box gets the frame name pybox-pin (not in the address) so it fills the panel instead of sizing to its content
-  const make = lazy => h("iframe", { class: "pv-frame", name: box ? "pybox-pin" : null, src: src(), title: it.label || it.name, sandbox: "allow-scripts allow-modals allow-pointer-lock", referrerpolicy: "no-referrer", loading: lazy ? "lazy" : null });
+  const make = lazy => h("iframe", { class: "pv-frame", name: box ? "pybox-pin" : null, src: src(), title: it.label || it.name, sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", referrerpolicy: "no-referrer", loading: lazy ? "lazy" : null });
   let fr = make(true);
   if (door) relay({ get contentWindow() { return fr.contentWindow; } }, door, key, signal);   // whichever frame is shown now
   if (box && signal) { const paint = () => { fr.src = src(); }; addEventListener("themechange", paint, { signal }); DARK.addEventListener("change", paint, { signal }); }   // only the fragment changes: the box keeps its state

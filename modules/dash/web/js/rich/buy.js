@@ -5,7 +5,7 @@
 // total (POST /api/buy do=renew, the person's signed-in app only) and opens the new prompt's Link page in the same tap; that approves
 // nothing, Link is still the only go.
 // Open in Link opens Link's own page in a pop-up over the dashboard (openInLink below); Link's page can't be framed.
-import { h, tr } from "../core/dom.js";
+import { h, tr, lit } from "../core/dom.js";
 import { can, post } from "../core/store.js";
 import { codeBlock } from "./code.js";
 import { parseBuy, linkUrl, money as fmt } from "./buy_parse.js";
@@ -63,13 +63,13 @@ function renewButton(d) {
 /** The shops compared before the ask, best first: total, stock, arrival and how each takes payment (we406's 11262030fe53). */
 function shopList(d) {
   return h("ol", { class: "rc-buy-shops" }, ...d.shops.map(x => h("li", { class: x.best ? "rc-buy-best" : null },
-    h("div", null, x.url ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.name) : x.name,
+    h("div", null, x.url ? h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, lit(x.name)) : lit(x.name),
       x.best ? h("b", null, " · best") : null, !d.choose && x.chosen && !x.best ? h("b", null, " · this ask") : null),
     // each part its own text, so its words get their language and the shop's own stock and note stay as written
     h("div", { class: "rc-buy-detail" }, ...[x.total && `${x.total} all in`, x.shipping && `shipping ${x.shipping}`, x.stock, x.arrives && `arrives ${x.arrives}`]
       .filter(Boolean).flatMap((t, i) => i ? [" · ", t] : [t])),
     h("div", { class: x.link ? "rc-buy-detail" : "rc-buy-detail rc-buy-nolink" }, x.paysLabel, x.note ? `: ${x.note}` : null))),
-    d.shopsWhy ? h("div", { class: "rc-buy-detail" }, d.shopsWhy) : null);
+    d.shopsWhy ? h("div", { class: "rc-buy-detail" }, lit(d.shopsWhy)) : null);
 }
 
 const row = (k, ...v) => h("div", { class: "rc-buy-row" }, h("div", { class: "rc-buy-k" }, k), h("div", { class: "rc-buy-v" }, ...v));
@@ -81,7 +81,7 @@ export function buyCard(code, { lang, title }) {
   const head = d.choose ? `The best shop for this, ${d.merchant} at ${d.total}, can't take a Link card`
     : waiting ? `${d.agent} is requesting to spend ${d.total}` : `${d.agent} asked to spend ${d.total}`;
   const items = d.lines.length > 1 || (d.lines[0] && d.lines[0].name !== d.item)
-    ? h("ul", { class: "rc-buy-lines" }, ...d.lines.map(l => h("li", null, `${l.qty} × ${l.name}`, l.unit != null ? `, ${fmt(l.unit, d.cur)} each` : null)))
+    ? h("ul", { class: "rc-buy-lines" }, ...d.lines.map(l => h("li", null, lit(`${l.qty} × ${l.name}`), l.unit != null ? `, ${fmt(l.unit, d.cur)} each` : null)))
     : null;
   const money = d.parts.length ? h("div", { class: "rc-buy-sum" }, ...d.parts.map(([k, v]) => h("span", null, `${k} ${v}`)), h("b", null, `Total ${d.total}`)) : null;
   const after = [];
@@ -94,9 +94,9 @@ export function buyCard(code, { lang, title }) {
       h("span", { class: "rc-buy-chip" }, d.label), d.test ? h("span", { class: "rc-buy-test" }, "test mode") : null,
       d.when ? h("span", { class: "rc-buy-when" }, d.when) : null),
     h("div", { class: "rc-buy-head" }, head),
-    row("Merchant", h("div", null, d.merchant),
+    row("Merchant", h("div", null, lit(d.merchant)),
       d.url ? h("a", { href: d.url, target: "_blank", rel: "noopener noreferrer", class: "rc-buy-url" }, d.urlText) : d.urlText ? h("div", { class: "rc-buy-url" }, d.urlText) : null),
-    row("Item", h("div", null, d.item), d.detail ? h("div", { class: "rc-buy-detail" }, d.detail) : null, items, money),
+    row("Item", h("div", null, lit(d.item)), d.detail ? h("div", { class: "rc-buy-detail" }, lit(d.detail)) : null, items, money),
     d.shops.length ? row("Shops", shopList(d)) : null,
     d.choose ? row("Ways on", h("ol", { class: "rc-buy-ways" }, ...d.ways.map(w => h("li", null, w.text)))) : null,
     d.chosen ? row("Chosen", `By you, in post ${d.chosen}`) : null,

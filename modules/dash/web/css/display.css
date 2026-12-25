@@ -119,4 +119,4 @@ body[data-lost] .dt-sum,body[data-lost] .dt-tile{opacity:.55}
 
 /* From across a room nothing can be hovered: let the usage notes and the map's agent lines say all of it. */
 .dt-g-n{white-space:normal}
-.dt-body .map-l1,.dt-body .map-l2{white-space:normal;overflow-wrap:anywhere}
+.dt-body .map-l1{white-space:normal;overflow-wrap:anywhere}

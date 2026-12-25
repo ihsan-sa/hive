@@ -856,7 +856,8 @@ def fold_copies(top, pool, c=None):
         if m and h["path"] not in marked: h["also"] = m; marked.add(h["path"])
     return keep
 
-CUT = {}  # w: the width the reader cuts lines to
+CUT = {}  # w: the width the reader cuts lines to, n: how many lines its `head` keeps
+SHORT = 8   # a `head` of this many lines or fewer gets its hits first (K215)
 SNIP_TOP = 260
 INLINE_W = int(os.environ.get("KB_INLINE_W", "320"))  # recall --inline: characters of each passage shown under its pointer
 
@@ -883,12 +884,22 @@ def snippet(c, h, words, width=130):
     line = h["line"] + body[:bi].count("\n")
     return t, line
 
-def reader_width():
-    """The N of a `| cut -c1-N` this find's lines go through, else None. K213: a third of agents' finds were cut, and the cut took
+def reader_width(): return reader()[0]
+
+def head_lines(av):
+    """The N of `head -N`, `head -n N` or `sed -n 1,Np`; None for anything else."""
+    a = " ".join(av[1:]); tool = os.path.basename(av[0])
+    m = re.match(r"(?:-n ?|--lines[= ]|-)?(\d+)$", a) if tool == "head" and a else re.match(r"-n '?1,(\d+)p'?$", a) if tool == "sed" else None
+    return int(m[1]) if m else 10 if tool == "head" and not a else None
+
+def reader():
+    """(width, lines): the N of a `| cut -c1-N` this find's lines go through and the lines a `| head -N` keeps of them, each None when
+    there is no such reader. K215: a `head -8` spent a line on the counts. K213: a third of agents' finds were cut, and the cut took
     a searched word off 103 of 179 top lines, because the window is centred for its full width. Read from /proc by the pipe's
     inode, through a `| head` or a loop in between; no /proc (a Mac), or anything odd, is None: the lines as before."""
+    w = n = None; whole = True   # whole: nothing before this reader picks lines out, so a head's N counts ours
     try:
-        if not stat.S_ISFIFO(os.fstat(1).st_mode): return None
+        if not stat.S_ISFIFO(os.fstat(1).st_mode): return w, n
         pipe = os.readlink("/proc/self/fd/1"); near = []; p = os.getppid()
         for _ in range(5):   # the readers are children of the shells above this one
             if p <= 1: break
@@ -905,13 +916,19 @@ def reader_width():
                 tool = os.path.basename(av[0]) if av else ""
                 if tool == "cut":
                     m = re.match(r"-(?:c|b)\s*1?-(\d+)$|--(?:characters|bytes)=1?-(\d+)$", " ".join(av[1:3]) if av[1:2] in (["-c"], ["-b"]) else (av[1:] or [""])[0])
-                    return int(m[1] or m[2]) if m else None
-                if tool in ("head", "tail", "grep", "rg", "sed", "tee", "cat"): nxt = out
+                    if not m: return w, n
+                    w = min(w or 1 << 30, int(m[1] or m[2]))
+                elif tool in ("head", "sed"):
+                    k = head_lines(av)
+                    if k and whole: n = min(n or k, k)
+                    elif not k: whole = False
+                elif tool in ("tail", "grep", "rg"): whole = False
+                if tool in ("cut", "head", "tail", "grep", "rg", "sed", "tee", "cat"): nxt = out
                 break
-            if not nxt or nxt == pipe or not nxt.startswith("pipe:"): return None
+            if not nxt or nxt == pipe or not nxt.startswith("pipe:"): return w, n
             pipe = nxt
     except (OSError, ValueError, IndexError): pass
-    return None
+    return w, n
 
 H4_COPY = ".cache/hive-mirror-kb/h4/"
 def fmt_path(p): return p.replace("archive/knowledge/", "A/").replace(H4_COPY, "H4/")
@@ -1272,19 +1289,22 @@ def render(c, q, n=12, frm=None, to=None, src=None):
     for h in hits: by[h["source"]] += 1; files[h["path"]] += 1
     cap = "+" if total >= 400 else ""
     out = [f"{total}{cap} passages in {len(files)}{cap} files  " + " ".join(f"{s}:{k}" for s, k in by.most_common()) + (f"  [{'; '.join(tried[1:])}]" if tried[1:] else "")]
-    CUT.clear(); w = reader_width()
+    CUT.clear(); w, lines = reader()
     if w: CUT["w"] = w
+    if lines: CUT["n"] = lines
+    short = (lines or 99) <= SHORT and not any(t.startswith("spelling") for t in tried)   # the counts line stays on top when it says the search was for another spelling
     for k, h in enumerate(top):
-        room = SNIP_TOP if k < 3 else 130
+        room = SNIP_TOP if k < (lines if short else 3) else 130
         if CUT.get("w"): room = max(40, min(room, CUT["w"] - len(fmt_path(h["path"])) - (11 if h["date"] else 0) - 7))   # 7: `:LINE` and two spaces
         t, line = snippet(c, h, words, room); h["shown_line"] = line   # audit-unread: 35% of unread searches had the right place with a snippet too thin to answer; places 1-3 get a longer window
         if len(words) <= 2 and k < 3 and h["source"] != "board":   # a518b audit-unread: a one- or two-word query gives six notes that look alike; the file's title says which one
             r = c.execute("SELECT title FROM fts WHERE rowid=?", (h["id"],)).fetchone()
             if r and r[0] and r[0].lower()[:30] not in t.lower(): t = f"«{r[0][:70]}» " + t
         out.append(f"{fmt_path(h['path'])}:{line}" + (f" {h['date']}" if h['date'] else "") + f"  {t}" + (f"  [superseded by {fmt_path(h['sup'])}]" if h.get("sup") else "") + ("  [draft]" if h["source"] == "draft" else "") + (f"  (also in {', '.join(fmt_path(x) for x in h['also'][:3])}{' +%d' % (len(h['also']) - 3) if len(h['also']) > 3 else ''})" if h.get("also") else ""))
+    if short and top: out.append(out.pop(0))   # K215: the hits first, the counts after them
     sent = sent_section(c, q, n if src else min(n, SENT_N), frm, to) if src in (None, "sent") else []
     if sent and not top: out = []   # `0 passages` would read as an answer
-    elif sent: out.insert(1, f"Also {SENT['fit']} passage{'s' * (SENT['fit'] > 1)} in {SENT['docs']} document{'s' * (SENT['docs'] > 1)} the person sent, {SENT['n']} shown at the end. Only those: `kb find --in sent` with the same words")   # up here because `| head` drops the end (a5100's Haiku runs, 12240014f3c3)
+    elif sent: out.insert(0 if short else 1, f"Also {SENT['fit']} passage{'s' * (SENT['fit'] > 1)} in {SENT['docs']} document{'s' * (SENT['docs'] > 1)} the person sent, {SENT['n']} shown at the end. Only those: `kb find --in sent` with the same words")   # up here because `| head` drops the end (a5100's Haiku runs, 12240014f3c3)
     out += sent
     if not hits and not top and not sent:
         out.append("Nothing. Not proof it isn't there: try other words, a shorter form, or `rg -il WORD ~/kb ~/archive/knowledge`. If you give up: kb miss \"QUESTION\"")
@@ -1358,7 +1378,8 @@ def cmd_find(a):
     rec = {"q": q, "n": len(hits) + SENT.get("n", 0), "top": [h["path"] for h in top[:5]], "tried": tried, "ms": int((time.time() - t0) * 1000)}
     if DENSE: rec["dense"] = dict(DENSE)
     if RERANK: rec["rerank"] = dict(RERANK)
-    if CUT: rec["cut"] = CUT["w"]
+    if CUT.get("w"): rec["cut"] = CUT["w"]
+    if CUT.get("n"): rec["head"] = CUT["n"]
     if SENT: rec["sent"] = SENT["n"]   # the count alone: the log is no place for the names of the person's papers
     if kbuse:
         shown = [[fmt_path(h["path"]), h["shown_line"]] for h in top]

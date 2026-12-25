@@ -1,5 +1,5 @@
 // The component kit. Each factory takes plain data and returns DOM; styles live in components.css under the same name.
-import { h, copyText, tr } from "../core/dom.js";
+import { h, copyText, tr, lit, titled } from "../core/dom.js";
 import { href } from "../core/router.js";
 import { status as st } from "../core/status.js";
 import { labelCodes } from "../core/model.js";
@@ -242,14 +242,14 @@ export function copyPress(b, t) {
 }
 
 const lc = t => (typeof t === "string" ? labelCodes(t) : t);   // the app look says agents by what they are on, not their code (rung 73)
-/** List: rows separated by hairlines. rows: [{key, href, title, sub, meta, text, lead, current, onClick, dim}] (dim greys the row); limit + onMore add "Show N more". */
+/** List: rows separated by hairlines. rows: [{key, href, title, sub, meta, text, lead, current, onClick, dim, own}] (dim greys the row; own: the title is somebody's words, so it is drawn as written); limit + onMore add "Show N more". */
 export function list(rows, { empty: none = "Nothing here.", limit, onMore, moreText = n => `Show ${n} more`, dense } = {}) {
   if (!rows.length) return empty(none);
   const shown = limit ? rows.slice(0, limit) : rows;
   return h("div", null,
     h("ul", { class: "list", "data-dense": dense ? "" : null }, shown.map(r => h("li", { class: "lr", "data-key": r.key || null, "data-dim": r.dim ? "" : null, "data-moved": r.moved ? "" : null, "data-here": r.here ? "" : null },
       h(r.href ? "a" : r.onClick ? "button" : "div", { class: "lr-in", style: r.depth ? `--d:${r.depth}` : null, href: r.href || null, type: !r.href && r.onClick ? "button" : null, "aria-current": r.current ? "true" : null, "aria-expanded": r.expanded == null ? null : String(r.expanded), onclick: r.onClick || null },
-        h("div", { class: "lr-t" }, r.lead || null, h("b", { title: typeof r.title === "string" ? r.title : null }, lc(r.title)), r.sub && !(typeof r.sub === "string" && typeof r.title === "string" && r.sub.trim().toLowerCase() === r.title.trim().toLowerCase()) ? h("span", { class: "muted", title: typeof r.sub === "string" && lc(r.sub) !== r.sub ? r.sub : null }, lc(r.sub)) : null, r.meta ? h("span", { class: "meta" }, r.meta) : null),
+        h("div", { class: "lr-t" }, r.lead || null, h("b", { title: typeof r.title === "string" ? r.title : null, dir: r.own ? "auto" : null }, r.own ? titled(lc(r.title)) : lc(r.title)), r.sub && !(typeof r.sub === "string" && typeof r.title === "string" && r.sub.trim().toLowerCase() === r.title.trim().toLowerCase()) ? h("span", { class: "muted", title: typeof r.sub === "string" && lc(r.sub) !== r.sub ? r.sub : null }, lc(r.sub)) : null, r.meta ? h("span", { class: "meta" }, r.meta) : null),
         r.text ? h("div", { class: r.whole ? "lr-x" : "lr-x clamp-2" }, lc(r.text)) : null),
       r.acts ? h("span", { class: "lr-acts" }, r.acts) : null))),
     rows.length > shown.length ? h("div", { class: "lr-more" }, onMore ? button(moreText(rows.length - shown.length), onMore, { kind: "quiet", size: "s" }) : h("span", { class: "meta" }, `and ${rows.length - shown.length} more`)) : null);

@@ -61,6 +61,7 @@ const P = {
   open: ["M14 4h6v6", "M20 4l-8 8", "M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"],   // open elsewhere (the full Documents page)
   layers: ["M12 4l8 4-8 4-8-4z", "M4 12l8 4 8-4", "M4 16l8 4 8-4"],   // the KiCad viewer's layer list
   fit: ["M4 9V4h5", "M15 4h5v5", "M20 15v5h-5", "M9 20H4v-5", "M9 9h6v6H9z"],   // fit the whole drawing in view
+  ruler: ["M3.5 15.5l12-12 5 5-12 12z", "M7 12l2 2", "M9.8 9.2l2.8 2.8", "M12.6 6.4l2 2"],   // measure on a drawing
   marquee: ["M4 8V4h4", "M16 4h4v4", "M20 16v4h-4", "M8 20H4v-4"],   // draw a box
   doc: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5", "M9 13h6", "M9 17h4"],
   folder: ["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"],

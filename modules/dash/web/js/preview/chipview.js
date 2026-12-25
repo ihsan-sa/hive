@@ -5,6 +5,7 @@
 import { h, tr } from "../core/dom.js";
 import { splitBar } from "./splitbar.js";
 import { pinLayer } from "./plotview.js";
+import { snap } from "./snap.js";
 
 const DEL = "#FF5147", ADD = "#29C7F5", SAME = "#4A5F7B", MOD = "#F2A600", MARK = "#FFFFFF";
 const ALPHA = { well: .16, imp: .2, dev: .55, cut: .92, metal: .5, fill: .22, mark: .18, plain: .45 };
@@ -81,8 +82,9 @@ function scene(d, load, changed) {
     };
     go(d.root, 1, 0, 0, 1, S.shift[0] / d.unit, S.shift[1] / d.unit, 0);
   };
-  /** What lies under a point (um): shapes on the layers that are on, the uppermost first, and the cells round it from the outside in. */
-  S.under = (at, tol, on) => {
+  /** What lies under a point (um): shapes on the layers that are on, the uppermost first, and the cells round it from the outside in.
+   *  least: leave out what is smaller than this, cells and shapes. */
+  S.under = (at, tol, on, least = 0) => {
     const X = (at[0] - S.shift[0]) / d.unit, Y = (at[1] - S.shift[1]) / d.unit, tl = tol / d.unit, hits = []; let cells = [];
     const world = (m, x, y) => [(m[4] + m[0] * x + m[1] * y) * d.unit + S.shift[0], (m[5] + m[2] * x + m[3] * y) * d.unit + S.shift[1]];
     const boxed = pts => [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))];
@@ -90,7 +92,7 @@ function scene(d, load, changed) {
       const q = boxes[i], det = m[0] * m[3] - m[1] * m[2]; if (!q || !det) return;
       const dx = X - m[4], dy = Y - m[5], x = (m[3] * dx - m[1] * dy) / det, y = (m[0] * dy - m[2] * dx) / det, t = tl / Math.sqrt(Math.abs(det));
       if (x < q[0] - t || x > q[2] + t || y < q[1] - t || y > q[3] + t) return;
-      const c = d.cells[i], here = [...path, { name: c.name, box: boxed([world(m, q[0], q[1]), world(m, q[2], q[1]), world(m, q[2], q[3]), world(m, q[0], q[3])]) }]; if (here.length > cells.length && x >= q[0] && x <= q[2] && y >= q[1] && y <= q[3]) cells = here;
+      const c = d.cells[i], here = [...path, { name: c.name, box: boxed([world(m, q[0], q[1]), world(m, q[2], q[1]), world(m, q[2], q[3]), world(m, q[0], q[3])]) }], own = here.at(-1).box; if (least && Math.max(own[2] - own[0], own[3] - own[1]) < least) return; if (here.length > cells.length && x >= q[0] && x <= q[2] && y >= q[1] && y <= q[3]) cells = here;
       for (const g of c.geo || []) {
         const w = S.words[g.p]; if (!on[g.l] || !w) continue;
         for (let k = 0, o = g.q; k < g.nq; k++, o += 8) {
@@ -99,7 +101,7 @@ function scene(d, load, changed) {
           let a = 0, b = g.ns - 1; while (a < b) { const mid = a + b + 1 >> 1; if (w[g.s + 2 * mid] <= k) a = mid; else b = mid - 1; }   // the shape this piece is of
           const v0 = w[g.s + 2 * a + 1], v1 = w[g.s + 2 * a + 3], pts = []; if (hits.some(e => e.g === g && e.a === a && e.m === m)) continue;
           if (v1 > v0) for (let j = v0; j < v1; j++) pts.push(world(m, w[g.v + 2 * j], w[g.v + 2 * j + 1])); else for (let j = 0; j < 8; j += 2) pts.push(world(m, w[o + j], w[o + j + 1]));
-          const bb = boxed(pts); hits.push({ g, a, m, l: g.l, poly: pts, box: bb, size: (bb[2] - bb[0]) * (bb[3] - bb[1]), path: here });
+          const bb = boxed(pts); if (least && Math.max(bb[2] - bb[0], bb[3] - bb[1]) < least) continue; hits.push({ g, a, m, l: g.l, poly: pts, box: bb, size: (bb[2] - bb[0]) * (bb[3] - bb[1]), path: here });
         }
       }
       const p = c.places, w = p && S.words[p.p]; if (!w) return;
@@ -136,9 +138,9 @@ function scene(d, load, changed) {
 }
 
 /** data: chipfile.layout's answer. load(file, data) gives a pack's bytes (an ArrayBuffer, or a promise of one). onpick(hit, or null and
- *  where) after a press, onview(state) as the view moves, covered() → what hides the drawing [from the right, from the foot, from the top]. The rest is in the object it returns; `ready` settles when the packs are here.
+ *  where) after a press, onview(state) as the view moves, onpoint(place, or null) as a mouse moves over it, covered() → what hides the drawing [from the right, from the foot, from the top]. The rest is in the object it returns; `ready` settles when the packs are here.
  *  recipe: something other than a chip that is made of the same cells and packs, and draws and finds them its own way (gerberdraw.js). */
-export function mount(el, { data, load, onpick, onview, low, covered = () => [0, 0, 0], recipe = null } = {}) {
+export function mount(el, { data, load, onpick, onview, onpoint, low, covered = () => [0, 0, 0], recipe = null } = {}) {
   const ground = recipe ? recipe.ground : "#000000", side = () => recipe && recipe.flip ? recipe.flip() : 1;   // side: -1 while the drawing is seen from behind, mirrored
   const cv = h("canvas", { class: "ev-gl", "aria-hidden": "true" }), top = h("canvas", { class: "ev-top", tabindex: "0", role: "application", "aria-roledescription": tr(recipe ? recipe.role : "chip layout"), "aria-label": `${data.name || data.top}. ${tr("Arrow keys move, plus and minus zoom, 0 shows all, Enter tells what is in the middle.")}` });
   for (const c of [cv, top]) c.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
@@ -323,21 +325,29 @@ export function mount(el, { data, load, onpick, onview, low, covered = () => [0,
     const labels = l ? (S.texts.get(S.d.root) || []).filter(t => t[4].split("/")[0] === l.id.split("/")[0] && inside([t[2] + S.shift[0], t[3] + S.shift[1]])).map(t => t[1]) : [];
     onpick?.({ at: u, side: A() && p.k === 1 ? "before" : A() ? "after" : "", layer: l ? { id: l.id, name: l.name, color: lift(l.color) } : null, box: e ? e.box : c.box, poly: e ? e.poly : null, labels: [...new Set(labels)], cell: c.name, cells: path, of: r.hits.length, i, ...(e && e.extra) });
   }
-  const held = new Map(); let gone = 0, pinch = 0;
+  /** The place a ruler means when it is put here: the corner, centre or edge close by (snap.js), else null. from: its first point. Shift held: as it was put. */
+  function snapped(u, from) {
+    if (free) return null; const p = paneAt(project(u)[0]), S = drawn[p.k], on = onOf(p.k), px = 1 / v.k, reach = (finger ? 20 : 10) * px, wide = reach + 3 * px, least = 3 * px;
+    return snap(u, { reach, px, from, shapes: recipe ? recipe.close(S, u, wide, on, least) : S.under(u, wide, on, least).hits });
+  }
+  const held = new Map(); let gone = 0, pinch = 0, free = false, finger = false, aimed = 0, spot = null;   // free, finger: what the last press or move was made with
+  const by = e => { free = e.shiftKey; finger = e.pointerType === "touch"; };
+  const point = q => { spot = q; aimed ||= requestAnimationFrame(() => { aimed = 0; if (!dead) onpoint(spot && unproject(spot)); }); };
   const here = e => { const r = top.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   top.addEventListener("pointerdown", e => { if (e.button > 1) return; if (!held.size) gone = 0; held.set(e.pointerId, here(e)); try { top.setPointerCapture(e.pointerId); } catch {} halt(); over = false; top.style.cursor = "grabbing"; if (held.size === 2) { const [a, b] = [...held.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); gone = 99; } });
+  if (onpoint) { top.addEventListener("pointerleave", () => point(null)); top.addEventListener("pointerdown", () => point(null)); }
   top.addEventListener("pointermove", e => {
-    const a = held.get(e.pointerId); if (!a) return; const q = here(e), dx = q[0] - a[0], dy = q[1] - a[1];
+    const a = held.get(e.pointerId); if (!a) { if (onpoint && e.pointerType !== "touch") { by(e); point(here(e)); } return; } const q = here(e), dx = q[0] - a[0], dy = q[1] - a[1];
     if (held.size === 1) { gone += Math.hypot(dx, dy); if (gone < SLOP) return; held.set(e.pointerId, q); move(dx, dy); return; }
     held.set(e.pointerId, q); const [m, n] = [...held.values()], d = Math.hypot(m[0] - n[0], m[1] - n[1]); move(dx / 2, dy / 2); if (pinch > 8 && d > 8) zoom(d / pinch, [(m[0] + n[0]) / 2, (m[1] + n[1]) / 2]); pinch = d;
   });
-  const up = e => { if (!held.delete(e.pointerId)) return; if (!held.size) { top.style.cursor = "grab"; if (e.type === "pointerup" && gone < SLOP) pick(here(e)); } };
+  const up = e => { if (!held.delete(e.pointerId)) return; if (!held.size) { top.style.cursor = "grab"; if (e.type === "pointerup" && gone < SLOP) { by(e); pick(here(e)); } } };
   top.addEventListener("pointerup", up); top.addEventListener("pointercancel", up);
   top.addEventListener("wheel", e => { e.preventDefault(); const d = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? H : 1); zoom(Math.exp(-Math.max(-300, Math.min(300, d)) * (e.ctrlKey ? .01 : .0025)), here(e)); }, { passive: false });
   top.addEventListener("dblclick", e => { const q = here(e), p = paneAt(q[0]), u = unproject(q, p); fitted = false; fly({ x: u[0], y: u[1], k: Math.min(bounds()[1], v.k * 2.5) }); });
   top.addEventListener("keydown", e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return; const s = e.shiftKey ? 200 : 60, k = { ArrowLeft: [s, 0], ArrowRight: [-s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[e.key];
-    if (k) { over = true; move(...k); } else if (e.key === "+" || e.key === "=") { over = true; zoom(1.4); } else if (e.key === "-" || e.key === "_") { over = true; zoom(1 / 1.4); } else if (e.key === "0") fit(); else if (e.key === "Enter") { over = true; const p = panes().at(-1); pick([p.x + p.w / 2, H / 2]); } else if (e.key === "Escape" && (sel || marks.length)) { sel = null; marks = []; need(); onpick?.(null); } else return;
+    if (k) { over = true; move(...k); } else if (e.key === "+" || e.key === "=") { over = true; zoom(1.4); } else if (e.key === "-" || e.key === "_") { over = true; zoom(1 / 1.4); } else if (e.key === "0") fit(); else if (e.key === "Enter") { over = true; const p = panes().at(-1); free = finger = false; pick([p.x + p.w / 2, H / 2]); } else if (e.key === "Escape" && (sel || marks.length)) { sel = null; marks = []; need(); onpick?.(null); } else return;
     e.preventDefault(); e.stopPropagation();
   });
   top.addEventListener("blur", () => { if (over) { over = false; need(); } });
@@ -369,7 +379,7 @@ export function mount(el, { data, load, onpick, onview, low, covered = () => [0,
   return {
     ready: B.ready, fit, zoom, view: () => ({ ...v, whole: fitted }), setView: s => { const all = !!s && s.whole; if (!all && !(s && s.k > 0)) return; halt(); fitted = !!all; put(all ? clear(whole()) : { x: +s.x || 0, y: +s.y || 0, k: +s.k }, false); },
     layers: () => lays.map(({ id, name, color, on, kind, n }) => ({ id, name, color, on, kind, n })), setLayer(id, on) { const l = lays.find(l => l.id === id); if (l && l.on !== !!on) { l.on = !!on; need(); } },
-    show, press: (a, nth) => pick(project(a), nth), pins: list => { pinned.set(list); need(); }, clear(own) { sel = null; last = null; if (!own) marks = []; need(); }, project: a => project(a), unproject: q => unproject(q), compare, again, scene: B, resize, settle, names: () => data.cells.map(c => c.name),
+    show, press: (a, nth) => pick(project(a), nth), pins: list => { pinned.set(list); need(); }, clear(own) { sel = null; last = null; if (!own) marks = []; need(); }, project: a => project(a), unproject: q => unproject(q), snap: snapped, compare, again, scene: B, resize, settle, names: () => data.cells.map(c => c.name),
     destroy() { dead = true; cancelAnimationFrame(raf); halt(); seen?.disconnect(); gl?.getExtension("WEBGL_lose_context")?.loseContext(); box.remove(); },
   };
 }

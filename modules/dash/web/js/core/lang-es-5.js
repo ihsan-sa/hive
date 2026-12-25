@@ -170,6 +170,7 @@ export default {
   "Move later": "Mover después",
   "Name it…": "Ponle nombre…",
   "Not set up yet: see Settings › This device": "Aún sin configurar: mira Ajustes › Este dispositivo",
+  "Not set up yet: see Settings › Devices and sign-in": "Aún sin configurar: mira Ajustes › Dispositivos e inicio de sesión",
   "On the timeline": "En la línea de tiempo",
   "Or paste or drop them in the box": "O pégalos o suéltalos en la caja",
   "Otherwise it is called by its first words": "Si no, se llama por sus primeras palabras",

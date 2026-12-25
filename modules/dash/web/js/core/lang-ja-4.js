@@ -173,6 +173,7 @@ export default {
   "Move later": "後ろへ移動",
   "Name it…": "名前を付ける…",
   "Not set up yet: see Settings › This device": "未設定です。設定 › このデバイス を確認してください",
+  "Not set up yet: see Settings › Devices and sign-in": "未設定です。設定 › デバイスとサインイン を確認してください",
   "On the timeline": "タイムライン上",
   "Or paste or drop them in the box": "または、ボックスに貼り付けるかドロップしてください",
   "Otherwise it is called by its first words": "付けない場合は、最初の数語が名前になります",

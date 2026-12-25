@@ -1,5 +1,5 @@
 // "Brought up for you": threads an agent raised with `hive show THREAD --why ...`, pinned in the Chat side list, over Conversations, until their time is up or the person dismisses them.
-import { h } from "../core/dom.js";
+import { h, titled } from "../core/dom.js";
 import { S, emit, loadShown, post } from "../core/store.js";
 import { threadTitle, agentLabel, inConversation } from "../core/model.js";
 import { threadHref } from "../core/router.js";
@@ -22,7 +22,7 @@ export function brought() {
     h("b", { class: "brought-h" }, "Brought up for you"),
     live.map(r => h("div", { class: "brought-r", "data-key": r.thread },
       h("a", { class: "brought-i", href: threadHref(r.thread), title: r.why || null },
-        h("span", { class: "brought-t" }, threadTitle(r.thread)),
+        h("span", { class: "brought-t" }, titled(threadTitle(r.thread))),
         h("span", { class: "meta brought-w" }, who(r) + (r.why ? ": " + r.why : ""))),
       button(`Dismiss ${threadTitle(r.thread)}`, () => dismiss(r.thread), { kind: "icon", icon: "close", size: "s", cls: "brought-x" }))));
 }

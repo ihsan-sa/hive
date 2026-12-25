@@ -129,7 +129,6 @@ export default {
   "Show agents that ended": "Tampilkan agen yang sudah berakhir",
   "Replay": "Putar ulang",
   "Live": "Langsung",
-  "Threads with work": "Utas dengan pekerjaan",
   "Spent": "Terpakai",
   "Posts": "Pesan",
   "Last to end": "Terakhir berakhir",

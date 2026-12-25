@@ -108,6 +108,7 @@ export default {
   "Settings show only in the app, opened from this machine.": "Les réglages ne s'affichent que dans l'appli, ouverte depuis cette machine.",
   "This connection can't change any settings.": "Cette connexion ne peut modifier aucun réglage.",
   "This Hive's id in the reports it sends": "L'identifiant de ce Hive dans les rapports qu'il envoie",
+  "Other browsers and phones signed in to this app may have to sign in again.": "Les autres navigateurs et téléphones connectés à cette application devront peut-être se reconnecter.",
   "Agents would run without a sandbox. An unsandboxed agent acts on everything your logins and files reach: it can read your credentials, change any file you can, and reach every service on this machine and network.": "Les agents tourneraient sans bac à sable. Un agent sans bac à sable agit sur tout ce que tes connexions et tes fichiers atteignent : il peut lire tes identifiants, modifier n'importe quel fichier que tu peux modifier, et atteindre tous les services de cette machine et de ce réseau.",
   "spending money": "dépenser de l'argent",
   "opening this machine to the network": "ouvrir cette machine au réseau",

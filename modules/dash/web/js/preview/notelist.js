@@ -3,6 +3,7 @@
 // An agent answers with designs.py; only the person here ends one, with Done. An answer shows as it comes in, and a box being
 // written in stays as it is through that.
 import { h, tr } from "../core/dom.js";
+import { icon } from "../ui/icons.js";
 import { ago, stamp } from "../core/format.js";
 import { noteBox, draftOf, deleteButton, button, touch } from "./notebox.js";
 
@@ -24,9 +25,9 @@ export function titleOf(n, called = () => null) {
 }
 /** How many wait for an agent's answer or the person's word, and how many have one to look at. */
 export const countOf = notes => { const s = notes.map(stateOf); return { open: s.filter(k => k !== "done").length, back: s.filter(k => k === "fixed" || k === "answered").length }; };
-/** The Comments button: its count, and a dot when an answer is there to look at. */
+/** The Comments button: its count, and a dot when an answer is there to look at. On a phone the icon stands for the word (design.css). */
 export function paintTool(b, notes, title) {
-  const { open, back } = countOf(notes); b.textContent = tr("Comments"); b.toggleAttribute("data-back", !!back);
+  const { open, back } = countOf(notes); b.replaceChildren(h("span", { class: "cad-cw" }, tr("Comments")), icon("chat", { cls: "cad-ci" })); b.toggleAttribute("data-back", !!back);
   b.title = open ? tr(`${open} open comment${open === 1 ? "" : "s"}`) + (back ? ", " + tr(`${back} answered`) : "") : tr(title);
   if (open) b.append(h("span", { class: "cad-ncount" }, String(open)));
 }

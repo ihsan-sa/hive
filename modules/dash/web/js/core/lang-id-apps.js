@@ -1,0 +1,38 @@
+// id: Connected apps, the switch in a chat's side panel that lets its agents read your mail, files and calendar (js/preview/apps.js). Exact English keys.
+const N = n => Number(n.replace(/,/g, "")).toLocaleString("id-ID");
+const SELF = {
+  "Connected apps": "Aplikasi terhubung",
+  "Let this chat read your apps": "Izinkan chat ini membaca aplikasi Anda",
+  "None of your logins can be read from yet.": "Belum ada login Anda yang bisa dibaca.",
+  "Turning it on…": "Menyalakan…",
+  "Not turned on": "Tidak dinyalakan",
+  "Not turned off": "Tidak dimatikan",
+  "When your own message in this chat needs it, an agent can look things up here. It only reads: nothing is sent, changed or deleted.": "Saat pesan Anda sendiri di chat ini membutuhkannya, agen bisa mencari di sini. Hanya membaca: tidak ada yang dikirim, diubah, atau dihapus.",
+  "Which login to read from": "Login yang dibaca",
+  "Every chat with this on reads from the same login.": "Semua chat yang menyalakan ini membaca dari login yang sama.",
+  "Before you turn it on": "Sebelum Anda menyalakannya",
+  "This chat's share link stops working now.": "Tautan berbagi chat ini berhenti berfungsi sekarang.",
+  "This chat can't be shared again, even after you turn this off.": "Chat ini tidak bisa dibagikan lagi, bahkan setelah Anda mematikannya.",
+  "Codes, passwords and keys are taken out before an agent sees a mail or file. The filter misses some.": "Kode, kata sandi, dan kunci dibuang sebelum agen melihat email atau file. Sebagian lolos dari penyaring.",
+  "What an agent quotes stays in this chat, in the Slack copy if you use Slack, and in your backups.": "Yang dikutip agen tetap ada di chat ini, di salinan Slack jika Anda memakai Slack, dan di cadangan Anda.",
+  "A mail can hide orders for an agent. An agent that reads one could follow them, and agents here can run commands.": "Email bisa menyembunyikan perintah untuk agen. Agen yang membacanya bisa menurutinya, dan agen di sini bisa menjalankan perintah.",
+  "Pick a login first": "Pilih login dulu",
+  "Agents in this chat can read from": "Agen di chat ini bisa membaca dari",
+  "Nothing can be read right now:": "Saat ini tidak ada yang bisa dibaca:",
+  "Agents in this chat can't read your mail, files or calendar.": "Agen di chat ini tidak bisa membaca email, file, atau kalender Anda.",
+  "This was on before, so the chat can't be shared.": "Ini pernah menyala, jadi chat ini tidak bisa dibagikan.",
+  "this chat was allowed to read your connected apps, so it can't be shared": "chat ini pernah diizinkan membaca aplikasi terhubung Anda, jadi tidak bisa dibagikan",
+  "it isn't one of this Hive's logins": "ini bukan salah satu login Hive ini",
+  "this login isn't yours to read from: it is on the never list": "login ini bukan milik Anda untuk dibaca: ada di daftar terlarang",
+  "it isn't signed in to a Claude account here": "login ini tidak masuk ke akun Claude di sini",
+  "it uses a year-long token or a key, and Claude gives those no connected apps. Sign in to this login with your Claude account in Settings": "login ini memakai token setahun atau kunci, dan Claude tidak memberi aplikasi terhubung untuk itu. Masuk ke login ini dengan akun Claude Anda di Pengaturan",
+  "it doesn't say which account it is": "tidak disebutkan akun mana ini",
+  "the list of logins that may never be used can't be read": "daftar login yang tidak boleh dipakai tidak bisa dibaca",
+  "the switch's file can't be read, so it counts as off": "file sakelar tidak bisa dibaca, jadi dianggap mati",
+  __patterns: [
+    [/^This chat's ([\d,]+) share links stop working now\.$/, (_, n) => `${N(n)} tautan berbagi chat ini berhenti berfungsi sekarang.`],
+    [/^One read uses about ([\d,]+) tokens\. Nothing is used until a question needs an app\.$/, (_, n) => `Satu kali baca memakai sekitar ${N(n)} token. Tidak ada yang terpakai sampai sebuah pertanyaan membutuhkan aplikasi.`],
+    [/^One read uses about ([\d,]+) tokens\.$/, (_, n) => `Satu kali baca memakai sekitar ${N(n)} token.`],
+  ],
+};
+export default SELF;

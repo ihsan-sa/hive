@@ -192,7 +192,7 @@ def _when_argv(cmd):
     (sandbox.check_argv; proven a way out on 2026-12-23, goal-to-board G10f). Inside an agent's own box it runs as it is: the variable alone
     doesn't count, the box's own socket has to be there."""
     inside = os.environ.get("HIVE_BROKER") == BOX_SOCK and os.path.exists(BOX_SOCK)
-    if not inside and (HOME / "settings.json").exists():
+    if not inside and ((HOME / "settings.json").exists() or os.path.lexists(HOME / ".hive" / "clear-before-bare")):
         spec = importlib.util.spec_from_file_location("sandbox", CORE / "sandbox.py"); sb = sys.modules.get("sandbox")
         if sb is None: sb = importlib.util.module_from_spec(spec); spec.loader.exec_module(sb); sys.modules["sandbox"] = sb
         if sb.on(): return sb.check_argv(cmd)
@@ -1106,6 +1106,19 @@ def goals_file(arg):
 
 
 PERSON_HOLD = re.compile(r"\b(pause[ds]?|pausing|stop|stopped|halt|hold off|on hold|don'?t (run|start|touch))\b", re.I)
+# "Dont pause work!" and "i dont wanna say outright stop it all" ask for the opposite: on 2026-12-25 the second paused every agent and the first
+# held the thread (12241946be21, 12241947f8ce). Only words that carry the "don't" over to the stop word may stand between the two, so
+# "don't wait, stop it all" still holds.
+STOP_WORD = r"(?:pause[ds]?|pausing|stop(?:ped|ping)?|halt(?:ed|ing)?|hold off|(?:put |be )?on hold)"
+NOT_HOLD = re.compile(r"\b(?:do not|don['\u2019]?t|never|not|no (?:need|reason) to|did not|didn['\u2019]?t|should not|shouldn['\u2019]?t|without)\s+"
+                      r"(?:(?:want|wanna|mean|need|have|say|saying|said|ask|asking|asked|tell|telling|told|try|trying|like|going|gonna|to|you|u|it|that|we|i|us|them|agents?|"
+                      r"just|ever|even|actually|really|please|outr\w+|completely|fully|entirely|should|would|be)\s+){0,8}"
+                      + STOP_WORD + r"\b(?:\s*(?:/|\bn?or\b)\s*" + STOP_WORD + r"\b)*"
+                      # "dont start any things just to use up usage" (the same post) rules out a reason, not the work
+                      r"|\bdon['\u2019]?t\s+(?:run|start|touch)\b(?=[^.!?\n]{0,60}\b(?:just|only|purely|simply|merely)\s+(?:to|for|because)\b)", re.I)
+def holds(text):
+    """The stop word in a post of the person's that asks for a pause or a stop, or None. One with a "don't" on it isn't one."""
+    return PERSON_HOLD.search(NOT_HOLD.sub(" ", text))
 PERSON_GO = re.compile(r"\b(un-?pause[ds]?|resume[ds]?|carry on|go ahead|start again|continue)\b", re.I)
 
 # "pause this until I say to resume" names the go word only as the end of the pause (11271037b019: the keeper's list kept
@@ -1138,7 +1151,7 @@ HOLD_QUESTION = re.compile(r"^\W*(?:\w+\W+){0,2}?(?:why|should|shall|is|are|was|
 
 def hold_is_question(text):
     """True when every sentence that names a pause or stop is a question that asks about it rather than asks for it."""
-    hits = [s for s in re.split(r"(?<=[.!?\n])\s*", text) if PERSON_HOLD.search(s)]
+    hits = [s for s in re.split(r"(?<=[.!?\n])\s*", text) if holds(s)]
     return bool(hits) and all((s.rstrip().endswith("?") and HOLD_QUESTION.search(s)) or re.match(r"\W*(?:why|how come)\b", s, re.I) for s in hits)
 
 def person_held_of(threads, board=None):
@@ -1191,7 +1204,7 @@ def person_held_of(threads, board=None):
         if age_d > 8 and re.search(r"\buntil\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", text, re.I): continue
         if stated_end_passed(text, p.get("at")): continue
         if is_approval(p, text): continue
-        if PERSON_HOLD.search(text) and not PERSON_GO.search(UNTIL_GO.sub("", text)) and not hold_is_question(text):
+        if holds(text) and not PERSON_GO.search(UNTIL_GO.sub("", text)) and not hold_is_question(text):
             out[th] = f"the person's newest post here, {p.get('id')}, reads as a pause: \"{' '.join(text.split())[:80]}\""
     return out
 

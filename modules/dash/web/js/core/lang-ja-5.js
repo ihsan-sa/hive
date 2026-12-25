@@ -148,6 +148,7 @@ export default {
   "Needed again": "再び必要",
   "Unarchive": "アーカイブ解除",
   "Out of the list until something new is for you": "あなた宛ての新着があるまで一覧から外します",
+  "Grey, at the bottom of the list, until something new is for you": "あなた宛ての新着があるまで、グレーでリストの最後に置きます",
   "Close the menu": "メニューを閉じる",
   "Give it a name of your own. Only the dash shows it.": "自分用の名前を付けます。ダッシュボードにのみ表示されます。",
   "Back among the others": "他の項目に戻す",

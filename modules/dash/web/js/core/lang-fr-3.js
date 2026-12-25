@@ -130,7 +130,6 @@ export default {
   "Show agents that ended": "Afficher les agents terminés",
   "Replay": "Rejouer",
   "Live": "En direct",
-  "Threads with work": "Fils avec du travail",
   "Spent": "Dépensé",
   "Posts": "Messages",
   "Last to end": "Dernier à finir",
@@ -206,7 +205,7 @@ export default {
   "posts naming each other": "messages où ils se nomment",
   "it wrote to them": "il leur a écrit",
   "they wrote to it": "ils lui ont écrit",
-  "started it": "l'ont lancé",
+  "started it": "l'a lancé",
   "What goes into each turn": "Ce qui entre dans chaque tour",
   "its input to each model call, by source": "son entrée à chaque appel du modèle, par origine",
   "One row per model call, newest first. The totals are exact, from the session log. The pieces are what arrived since the call before, sized at about 4 characters a token, so they're an estimate; \"carried\" is everything already in the context. On a session's first call that is the system prompt, tool list, memory and the first message, which the log doesn't keep.":

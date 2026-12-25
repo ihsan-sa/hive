@@ -7,6 +7,7 @@ You need a Claude account. The [guide](guide.md#before-you-install) has the full
 curl -fsSL https://hivelab.ca/install.sh | sh
 ```
 It asks for your password once, makes a Linux user called `hive`, installs git, Python, ffmpeg, Claude Code and Codex if they're missing, starts setting up voice calls in the background where the machine has room for them (a few more minutes, and the install itself ends without waiting for it, on a Mac or Windows VM too; Settings › This device says how it's going, or why it was skipped; `hive module remove phone voice` takes them out), turns on the reminder timer (it posts what `hive remind` has due, once a minute, with no model), and prints an address. Open that in a browser on the same machine, sign in to Claude, and say what you want. Its closing message also links to the code, issues and updates.
+- If there's already an account called `hive` with `~/.ssh` or files that aren't a Hive's, the install stops before it changes anything, because the agents would have full rights to them. Give the Hive a name no account has yet, and the install makes that account: `curl -fsSL https://hivelab.ca/install.sh | HIVE_USER=myhive sh` (if you run the script yourself, `sudo ./install.sh myhive`).
 - To stay in a terminal instead of the browser, run `hive setup`: it asks the same three steps, then `hive`.
 - To open it again, click the Hive icon in your app menu (it opens the address your browser already knows). To see the address: `sudo -iu hive hive web`.
 - On a server, forward the port: `ssh -L PORT:127.0.0.1:PORT server`, then open the address on your own machine. The install adds the [server module](guide.md#the-server-module), which checks the setup and gives you backups and memory limits.
@@ -68,8 +69,8 @@ Run `sudo nixos-rebuild switch`, then the install line from the top of this page
 - NixOS keeps the system's service folder read-only, so the install can't set up the pin service, and the desktop app's messages show as unproved.
 - Claude Code gets newer when you update NixOS. It doesn't update itself there.
 - Tested on 2026-12-24 with Hive 2.3.307, in a virtual machine of each version with no internet and a stand-in for Claude Code: once with the install line, run by a user with sudo, once with `install.sh` as root, and once with `install.sh` in an ordinary account. The app, the timers and the sandbox worked, an agent ran, and the Hive in an ordinary account came back after a restart.
-- The real Claude Code from nixpkgs (2.1.223 on 26.05, 2.1.331 on 26.11) was tested the same day, after the install line: it starts as the Hive's user and inside the sandbox, the app shows it as not signed in, and pressing Sign in brings up Claude's link. Nobody signed in, so no agent has run on it.
-- Hive 2.3.307 and older don't recognise that Claude Code when they stop an agent, and stopping one could sign you out. The next version fixes it.
+- The real Claude Code from nixpkgs (2.1.223 on 26.05, 2.1.331 on 26.11) was tested the same day, after the install line: it starts as the Hive's user and inside the sandbox, the app shows it as not signed in, and pressing Sign in brings up Claude's link. Nobody signed in, so no agent has run on it. Both tests passed again with Hive 2.3.308.
+- Use Hive 2.3.308 or newer. Older ones don't recognise that Claude Code when they stop an agent, and stopping one could sign you out.
 - Not tested on NixOS: signing in to Claude and an agent running on the real Claude Code, Codex, voice, updating the Hive, removing it, the `--this-account` line, the desktop app, and ARM machines.
 
 ## How we check installs

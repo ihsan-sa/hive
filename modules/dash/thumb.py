@@ -4,7 +4,7 @@ there is none to be had. One thread draws, one file at a time, each in a job of 
 import collections, os, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
-VERSION = 1            # bump when the drawings change, so old ones are drawn again
+VERSION = 2            # bump when the drawings change, so old ones are drawn again
 DRAW = Path(__file__).with_name("thumbdraw.py")
 KINDS = re.compile(r"\.(kicad_pcb|kicad_sch|(?:gds|gdsii|gds2|oas)(?:\.gz)?|stl|glb|3mf|obj|step|stp|iges|igs|brep|wrl|vrml|csv|s[1-9]\d?p|raw|vcd|png|jpe?g|webp|zip|gbr|gtl|gbl|gts|gbs|gto|gbo|gtp|gbp|gko|gm1|drl|xln)$", re.I)
 MESHED = re.compile(r"\.(step|stp|iges|igs|brep|wrl|vrml)$", re.I)   # through cad.model3d's GLB, which the viewer then finds ready

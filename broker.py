@@ -209,6 +209,9 @@ def run_when_free(i):
             if s["state"] != "waiting" or LEAVING.is_set(): return   # leaving: the next broker starts it (recover)
             if fd is None: return finish(s, "failed", why)
             if why := not_enough(s, s["by"]): return ask_person(s, why)
+            if s["by"] != "person":   # a model's yes: from here on this Hive can't say that only its owner let scripts out (shoplock.py)
+                try: shoplock.RECORD.unlink(missing_ok=True)
+                except OSError as x: return finish(s, "failed", f"I couldn't note that a model allowed a script ({x.strerror or x}), so it didn't run.")
             s.pop("until", None); s["state"] = "running"; s["started"] = time.time(); save(s)
         run_step(s, fd)
     finally:

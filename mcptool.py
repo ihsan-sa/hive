@@ -99,7 +99,7 @@ class Bad(Exception):
 
 def boxed_install():
     """A consumer install with the sandbox on (core/sandbox.py's own rule). Hive has no settings.json: False."""
-    if not (HOME / "settings.json").exists(): return False
+    if not (HOME / "settings.json").exists() and not os.path.lexists(HOME / ".hive" / "clear-before-bare"): return False
     sys.path.insert(0, str(CORE)); import sandbox
     return sandbox.on()
 

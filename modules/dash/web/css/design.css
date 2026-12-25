@@ -177,6 +177,9 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn .cad-sheets{width:152px;padding:var(--gap) 8px;border-right:1px solid var(--line)}
 .dgn .cad-sheets .cad-lrow{height:auto;min-height:32px;padding-block:6px;border-radius:var(--r-m);line-height:18px;text-align:left;white-space:normal;overflow-wrap:anywhere}
 .dgn .cad-sheets .cad-lrow[aria-current=true]{background:var(--sel);box-shadow:none}
+.dgn .cad-sheets .cad-lrow:has(small){flex-wrap:wrap;gap:0 8px}.cad-lrow small{font-size:var(--fs-meta);font-weight:400;color:var(--ink-3)}
+.dgn .cad-more{margin:6px 8px 0;line-height:18px}
+.cad-lost{position:absolute;left:0;right:0;top:40%;margin:0 auto;padding:0 24px;max-width:46ch;text-align:center;text-wrap:balance;overflow-wrap:anywhere;color:#3a3a36;font-size:15px;line-height:22px;pointer-events:none}   /* on the sheet's own paper, which is light in both themes */
 @media (min-width:701px){.dgn:not([data-wide]) .cad-body:has(>.rv:not([hidden])) .cad-sheets{padding-top:64px}}   /* in a side panel the bar of an older revision reaches over them */
 
 /* the card at what is selected, and the notices */
@@ -300,6 +303,7 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .ev-ruler[hidden]{display:none}
 .ev-line{position:absolute;height:0;border-top:2px solid #FFD400;transform-origin:0 0;margin-top:-1px;filter:drop-shadow(0 0 1px #000)}
 .ev-end{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border:2px solid #FFD400;border-radius:50%;background:#000}
+.ev-end[data-live]:not([data-live=""]){border-style:solid;background:#FFD400}   /* the point it would take if pressed now */
 .ev-len,.ev-say{position:absolute;padding:4px 10px;border-radius:var(--r-m);background:var(--surface);color:var(--ink);box-shadow:var(--e2);font-size:var(--fs-small);white-space:nowrap}
 .ev-len{display:grid;justify-items:center;transform:translate(-50%,calc(-100% - 10px))}
 .ev-len>b{font-weight:var(--w-bold)}
@@ -430,7 +434,8 @@ a.ger-name:hover{background:var(--tint)}
 /* ---- a phone: the tabs and tools share the foot, the drawer is a sheet over the lower half, so what it is about stays in sight */
 .dgn-foot{display:none}
 @media (max-width:700px){
-  .dgn{--gap:8px}
+  .dgn{--gap:8px;--sheet:min(56%,440px)}
+  .dgn[data-room=comments]{--sheet:min(66%,520px)}   /* a comment, its answers and its buttons, over the row that sends them */
   .dgn-foot:has(*){display:flex;flex-direction:column;flex:none;gap:2px;padding:4px 8px max(4px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface)}
   .dgn-foot .cad-tabs{order:2;flex:none;max-width:none;background:none;padding:0;justify-content:space-around}
   .dgn-foot .cad-tab{flex:1 0 auto;height:44px;padding:0 10px;justify-content:center;border-radius:var(--r-m)}
@@ -438,6 +443,18 @@ a.ger-name:hover{background:var(--tint)}
   .dgn-foot .dgn-dock{position:static;order:1;transform:none;max-width:none;padding:0;border-radius:0;box-shadow:none;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
   .dgn-foot .dgn-dock:has(.m3d-menu:not([hidden])){overflow:visible}
   .dgn-foot .dgn-add{order:-1}   /* the one tool that is always in sight */
+  .dgn-foot .cad-cw{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}   /* Comments: its icon and its count, so the tools after it fit */
+  .dgn-foot .dgn-dock .m3d-b:has(>.cad-ci){position:relative;display:inline-flex;align-items:center;justify-content:center;padding:0 8px}
+  .dgn-foot .cad-ci{display:block}
+  .dgn :is(.cad-notes,.m3d-notes)>.m3d-side-h>.m3d-b{display:none}   /* + Comment is at the foot already */
+  .dgn .m3d-send{flex-flow:row wrap;gap:4px 8px}
+  .dgn .m3d-pick{flex:1 1 130px;min-width:0}
+  .dgn .m3d-pick>span,.dgn .m3d-due{display:none}
+  .dgn .m3d-to{width:100%;height:44px}
+  .dgn .m3d-sendb{flex:0 0 auto}
+  .dgn .m3d-sendb:first-child{flex:1}
+  .dgn .m3d-sent{flex:1 0 100%}
+  .dgn .m3d-nk>.m3d-link{margin:-7px 0}   /* 44 px to a finger, 30 in the list */
   .dgn-foot .m3d-morew{position:sticky;right:0;background:var(--surface)}
   .dgn .m3d-menu{position:fixed;inset:auto 8px calc(108px + env(safe-area-inset-bottom)) 8px;min-width:0;max-width:none}
   .dgn .m3d-b,.dgn .cad-ib,.dgn-head .cad-ib,.rv-b,.rv .btn,.dgn-toast .btn{min-width:44px;height:44px}
@@ -454,12 +471,12 @@ a.ger-name:hover{background:var(--tint)}
   .dgn-name::after{content:"";position:absolute;inset:-9px 0 0}
   .rv-main::after,.rv-latest::after{content:"";position:absolute;inset:0 0 -9px}
   .pv[data-kind=design] .pv-end>:is(.pv-link,.pv-full,.pv-newtab){display:none}
-  .dgn .dgn-room,.dgn .m3d-side,.dgn .m3d-tree{inset:auto 0 0 0;width:auto;max-height:none;height:min(56%,440px);border-radius:var(--r-xl) var(--r-xl) 0 0;animation:none}
+  .dgn .dgn-room,.dgn .m3d-side,.dgn .m3d-tree{inset:auto 0 0 0;width:auto;max-height:none;height:var(--sheet);border-radius:var(--r-xl) var(--r-xl) 0 0;animation:none}
   .dgn .m3d-card{bottom:var(--gap)}
-  .dgn .m3d-side:not([hidden])~.m3d-card{left:var(--gap);bottom:calc(min(56%,440px) + var(--gap))}
+  .dgn .m3d-side:not([hidden])~.m3d-card{left:var(--gap);bottom:calc(var(--sheet) + var(--gap))}
   .dgn .m3d-st>.m3d-b{height:44px;margin:-6px 0}
   .dgn .rv-pop,.dgn .dgn-info{height:min(78%,620px)}
-  .dgn[data-room] .ev-graph>.ev-view{bottom:min(56%,440px)}
+  .dgn[data-room] .ev-graph>.ev-view{bottom:var(--sheet)}
   .cmp-stage.ev-graph:has(>.cmp-strip:not([hidden]))>.ev-view{bottom:68px}   /* its tabs are as tall as a thumb there */
   .rv-row,.dgn-mrow,.dgn-drow,.dgn .cad-layers .cad-lrow,.dgn-room .cad-lrow,.dgn .m3d-tree .m3d-row{min-height:44px}
   .dgn .m3d-eye{width:22px;height:22px;margin:0 6px}

@@ -1,6 +1,6 @@
 // Equations: source text first, then KaTeX (a local file, loaded the first time an equation nears the screen).
 // A formula KaTeX refuses, or one too long to try, stays as its source with a quiet note.
-import { h, tr, copyText, selecting } from "../core/dom.js";
+import { h, tr, copyText, selecting, lit } from "../core/dom.js";
 import { lazyKind } from "./lazy.js";
 // Ask is loaded when it is pressed: ask.js pulls in the composer and the rest of the app, which pages that only show maths
 // (the call page, share pages) never need. In the app it is already loaded, so the press is not slowed.
@@ -60,13 +60,13 @@ function copyTex(btn, tex) {
 
 /** Inline: the source as written (src, delimiters included) until it's drawn. Clicking copies the LaTeX. */
 export function inlineMath(tex, src) {
-  const lz = h("rc-lazy", { "data-kind": "tex", "data-mode": "inline" }, src); lz._tex = tex;
+  const lz = h("rc-lazy", { "data-kind": "tex", "data-mode": "inline" }, lit(src)); lz._tex = tex;
   return h("span", { class: "rc-im", "data-own": "", "data-sig": sigOf(src), title: "Click to copy the LaTeX", onclick: (e, n) => { if (!selecting()) copyTex(n, tex); } }, lz);
 }
 
 /** A display equation, with Copy LaTeX and Ask about this. */
 export function equation(tex) {
-  const lz = h("rc-lazy", { class: "rc-eq-b", "data-kind": "tex", "data-mode": "display" }, tex); lz._tex = tex;
+  const lz = h("rc-lazy", { class: "rc-eq-b", "data-kind": "tex", "data-mode": "display" }, lit(tex)); lz._tex = tex;
   return h("div", { class: "rc-eq", "data-own": "", "data-sig": sigOf(tex), tabindex: "-1" }, lz,
     h("span", { class: "rc-eq-a" },
       h("button", { type: "button", class: "rc-t", "aria-label": "Copy this equation's LaTeX", onclick: (e, b) => {

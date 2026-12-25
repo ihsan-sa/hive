@@ -122,7 +122,7 @@ this_account() {
   [ "$(id -u)" != 0 ] || die "--this-account is for your own account, and this is root"
   H="${HIVE_DIR:-$HOME/hive}"; H="${H%/}"
   [ "$H" != "${HOME%/}" ] || die "that's your home folder, so I won't touch it"
-  [ -e "$H/.hive-account" ] && [ "$(cat "$H/.hive-account")" = "$HOME" ] || die "$H isn't a Hive installed in this account, so I won't touch it"
+  [ -e "$H/.hive-account" ] && [ "$(cat "$H/.hive-account")" = "$HOME" ] || die "$H isn't a Hive installed in this account, so I won't touch it. If yours is in another folder, put HIVE_DIR=/its/path just before sh"
 
   ( : </dev/tty ) 2>/dev/null || die "this needs a terminal to ask you"
   choose_keep
@@ -132,7 +132,11 @@ this_account() {
   read -r answer </dev/tty
   [ "$answer" = delete ] || die "nothing changed"
 
+  # A new Hive here signs in to a board factory only if no agent ever ran outside the sandbox in this account (install.sh reads both).
+  BOXED=""; [ ! -f "$H/.hive/boxed-since-install" ] || BOXED=1
+  [ -n "$BOXED" ] || echo "A Hive in this account may have run agents outside the sandbox, so a new Hive here can't sign in to a board factory." > "$HOME/.hive-ran-unboxed" || die "couldn't write $HOME/.hive-ran-unboxed, so nothing changed"
   [ -z "$K" ] || mkdir "$K" || die "couldn't make $K, so nothing changed"
+  [ -z "$K" ] || [ -z "$BOXED" ] || : > "$K/.always-boxed" || true
 
   WAS=""; for n in hive-report.timer hive-update.timer hive-asks.timer hive-outcomes.timer hive-progress.timer hive-remind.timer hive-dash.service hive-starter.service; do ! systemctl --user is-active -q "$n" 2>/dev/null || WAS="$WAS $n"; done
   systemctl --user stop hive-report.timer hive-report.service hive-update.timer hive-update.service hive-asks.timer hive-asks.service hive-outcomes.timer hive-outcomes.service hive-progress.timer hive-progress.service hive-remind.timer hive-remind.service hive-dash.service hive-starter.service 2>/dev/null || true

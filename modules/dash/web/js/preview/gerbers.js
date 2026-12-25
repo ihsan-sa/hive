@@ -7,7 +7,8 @@ import { ago } from "../core/format.js";
 import { icon } from "../ui/icons.js";
 import { mount } from "./chipview.js";
 import { gerberRecipe } from "./gerberdraw.js";
-import { notesOn, roomsOn, rulerOn } from "./placed.js";
+import { notesOn, roomsOn } from "./placed.js";
+import { rulerOn } from "./ruler.js";
 import { pickCard, act, link, findRoom, findKey } from "./card.js";
 import { follow } from "./notelist.js";
 import { pack } from "./chip.js";
@@ -53,7 +54,7 @@ async function layout(F, data, args, was, ger, own) {
   const R = rulerOn({ V: () => V, len: mm, num, turned: on => { if (on && notes.aiming()) notes.stop(); if (on && (hit || light)) letGo(); stage.toggleAttribute("data-aim", on || notes.aiming()); held(); } });
   const pill = h("button", { type: "button", class: "ger-pill", title: "What these files are" }), stage = h("div", { class: "ev-stage ev-dark" }, el, pill, R.node, card.node);
   const recipe = gerberRecipe({ data, mode: () => ger.mode, lit: () => light, ground: BOARD_BG });
-  const V = mount(el, { data, load: pack, onpick: press, onview: () => R.draw(), low: F.low, covered: F.covered, recipe });
+  const V = mount(el, { data, load: pack, onpick: press, onview: () => R.draw(), onpoint: at => R.over(at), low: F.low, covered: F.covered, recipe });
 
   // ---- places: the canvas is in the files' own um with y up, a comment in the board's mm with y down, as KiCad shows it. A set by itself keeps the files' own.
   const board = ([x, y]) => own ? [+(x / 1000).toFixed(3), +(y / 1000).toFixed(3)] : [+(x / 1000 + ger.shift[0]).toFixed(3), +(-y / 1000 - ger.shift[1]).toFixed(3)], here = ([x, y]) => own ? [x * 1000, y * 1000] : [(x - ger.shift[0]) * 1000, (-y - ger.shift[1]) * 1000];

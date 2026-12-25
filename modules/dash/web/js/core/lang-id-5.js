@@ -151,6 +151,7 @@ export default {
   "Needed again": "Perlu lagi",
   "Unarchive": "Keluarkan dari arsip",
   "Out of the list until something new is for you": "Keluar dari daftar sampai ada yang baru untuk Anda",
+  "Grey, at the bottom of the list, until something new is for you": "Abu-abu, di bawah daftar, sampai ada yang baru untuk Anda",
   "Close the menu": "Tutup menu",
   "Give it a name of your own. Only the dash shows it.": "Beri nama sendiri. Hanya dasbor yang menampilkannya.",
   "Back among the others": "Kembali bersama yang lain",

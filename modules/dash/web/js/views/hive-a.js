@@ -3,9 +3,9 @@
 // One address per page (rung 7a, drive_looka_routes): the Working tab links to #now and the Agents tab to the page open in it; #now/working
 // and #now/agents still open, but no link uses them.
 // Drawn by views/now.js in the app look only; the classic look and the developer route keep their pages. CSS: css/hive-a.css.
-import { h } from "../core/dom.js";
+import { h, lit, titled } from "../core/dom.js";
 import { S, SYS, OUTSIDE, can, getPref, setPref, jget, post, loadApp, loadAgentCosts, loadHelpers } from "../core/store.js";
-import { threadTitle, agentCard, displayText, labelCodes, agentLabel, plainStep, liveHelpersBy, liveHelpers, liveLoose, helpersOf, costsPending, modelName, sEnd, spendSince, toksSince, fileInfo } from "../core/model.js";
+import { threadTitle, agentCard, displayText, labelCodes, whoWord, whoName, plainStep, liveHelpersBy, liveHelpers, liveLoose, helpersOf, costsPending, modelName, sEnd, spendSince, toksSince, fileInfo } from "../core/model.js";
 import { helperFold, helperKey, alsoRunning, inLine, runsOn } from "../ui/helpers.js";
 import { now, ago, dur, clock, dayName, firstSentence, plural, fix, money, toks, int, LOC, DAY, MIN } from "../core/format.js";
 import { hereTimes } from "../core/localtime.js";
@@ -74,7 +74,7 @@ export function retryHive(ctx) {
   ctx.update();
 }
 
-const talk = th => (th ? h("a", { class: "hv-talk", href: threadHref(th) }, threadTitle(th)) : null);
+const talk = th => (th ? h("a", { class: "hv-talk", href: threadHref(th) }, titled(threadTitle(th))) : null);
 
 // ---- Working ----
 /** The line an agent is known by: what it says it is on, else who asked, else its conversation. */
@@ -196,7 +196,7 @@ function working(ctx) {
   };
   return [pauseRow(ctx), h("div", { class: "hv-groups", "aria-label": "Running agents, by project and track" }, groups(L).map(g =>
     h("section", { class: "hv-proj", "data-key": "p:" + (g.focus || "") },
-      h("h2", { class: "hv-proj-h" }, g.focus ? h("a", { href: href("focus", g.focus) }, focusName(g.focus)) : "Not on a project", h("span", { class: "hv-n" }, plural(g.n, "agent")), projPause(g.focus, ctx)),
+      h("h2", { class: "hv-proj-h" }, g.focus ? h("a", { href: href("focus", g.focus) }, lit(focusName(g.focus))) : "Not on a project", h("span", { class: "hv-n" }, plural(g.n, "agent")), projPause(g.focus, ctx)),
       g.tracks.map(t => t.track
         ? h("div", { class: "hv-track", "data-key": "t:" + t.track.key }, h("h3", { class: "hv-track-h" }, t.track.name), list(t.rows, (g.focus || "") + "|" + t.track.key))
         : h("div", { class: "hv-track", "data-key": "t:", "data-loose": "" }, g.tracks.length > 1 ? h("h3", { class: "hv-track-h" }, "Not on a track") : null, list(t.rows, (g.focus || "") + "|")))))), alsoRunning(liveLoose())];
@@ -279,20 +279,18 @@ function more(ctx, done) {
         h("thead", null, h("tr", null, ["Agent", "Started", "By", "Model", "Runs", "Time", "Tokens", "Cost"].map((x, i) => h("th", { scope: "col", class: i > 3 ? "num" : null,
           "aria-sort": (M.sort === "new" && i === 1) || (M.sort === "time" && i === 5) || (M.sort === "cost" && i === 7) ? "descending" : null }, x)))),
         h("tbody", null, list.slice(0, M.n).map(a => h("tr", { "data-key": "a:" + a.name, "data-name": a.name },
-          h("th", { scope: "row" }, h("a", { href: agentHref(a.name) }, a.name), a.status === "running" ? h("span", { class: "hv-dot", role: "img", "aria-label": "running", title: "Running" }) : null),
+          h("th", { scope: "row" }, h("a", { href: agentHref(a.name), title: codeTip(a.name) }, whoName(a.name)), a.status === "running" ? h("span", { class: "hv-dot", role: "img", "aria-label": "running", title: "Running" }) : null),
           h("td", null, a.when >= dayStart(t) ? clock(a.when) : dayName(a.when)), h("td", null, byWord(a.from)), h("td", null, a.model),
           h("td", { class: "num" }, int(a.runs)), h("td", { class: "num" }, a.ran ? dur(a.ran) : "–"), h("td", { class: "num" }, pend ? "…" : a.tok ? toks(a.tok) : "–"), h("td", { class: "num" }, cost(a))))))),
       h("div", { class: "hv-row" }, list.length > M.n ? button(`Show ${int(Math.min(25, list.length - M.n))} more`, () => { M.n += 25; ctx.update(); }, { cls: "hv-btn" }) : null,
         h("a", { class: "hv-more", href: href("now", "all-agents") }, `All ${int(all.length)} in All agents`),
         nHouse ? h("span", { class: "hv-note" }, `${plural(nHouse, "housekeeping run")} left out here`) : null)));
 }
-const byWord = f => (!f || f === "anon" || SYS.has(f) ? "the Hive" : f === "person" ? "you" : f);
+const byWord = f => (!f || f === "anon" || SYS.has(f) ? "the Hive" : whoWord(f));
 
-// The app look names an agent by what it is on ("Project 66's agent"), never by its bare code; the code stays in the hover. Elsewhere the code is the name.
-const BUILT = { keeper: "Hive upkeep", watchdog: "Hive watch", improver: "Self-improvement", starter: "The Hive", rootwarden: "The machine's admin" };
-const appOn = () => !!(S.app && S.app.app);
-const who = n => { if (!appOn() || !n) return n; const l = String(BUILT[n] || agentLabel(String(n)) || n); return l[0].toUpperCase() + l.slice(1); };   // n can come back as a number (a pid-named job)
-const byLink = n => h("a", { class: "hv-by", href: agentHref(n), title: appOn() ? n : null }, who(n));
+// The app look names an agent by what it is on ("Project 66's agent"; whoName in core/model.js); its code stays in the hover. Elsewhere the code is the name.
+const codeTip = n => (S.app && S.app.app ? String(n) : null);
+const byLink = n => h("a", { class: "hv-by", href: agentHref(n), title: codeTip(n) }, whoName(n));
 
 // ---- The agent card ----
 function card(ctx) {
@@ -338,7 +336,7 @@ function history(ctx) {
     return h("li", { "data-key": p.id || p.t + p.from },
       h("time", { title: dayName(p.t) + " " + clock(p.t) }, week ? new Date(p.t).toLocaleDateString(LOC, { weekday: "short" }) : clock(p.t)),
       h("span", { class: "hv-line" }, h("a", { class: "hv-result", href: threadHref(p.th) }, text), " · ", talk(p.th)),
-      phone ? h("span", { class: "hv-by" }, who(p.from)) : byLink(p.from));   // on a phone the row is one target, its chat: two under each other left a short one 34 px (drive_phone_targets)
+      phone ? h("span", { class: "hv-by" }, whoName(p.from)) : byLink(p.from));   // on a phone the row is one target, its chat: two under each other left a short one 34 px (drive_phone_targets)
   })));
   return [h("div", { class: "hv-span", role: "group", "aria-label": "Group by", "data-key": "span" }, pick("day", "Day"), pick("week", "Week")),
     recent.map(g => day(g, "d:", true)),
@@ -375,7 +373,7 @@ function loginLi(U, l, t) {
     h("div", { class: "hv-loginrow" }, h("span", { class: "hv-login" }, l.name || "Claude"), r.tag ? h("span", { class: "hv-plan" }, r.tag) : null,
       h("span", { class: "hv-uword", "data-tone": tone }, word), h("span", { class: "hv-grow" }),
       h("span", { class: "hv-reset" }, r.gauges.map(g => `${GAUGE[g.label] || g.label} ${g.value}`).join(" · "))),
-    h("div", { class: "hv-bar", role: "meter", "aria-label": (l.name || "Claude") + " weekly use", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": pc == null ? null : String(Math.round(pc)),
+    h("div", { class: "hv-bar", ...(pc == null ? {} : { role: "meter", "aria-label": (l.name || "Claude") + " weekly use", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(pc)) }),   // no figure (signed out, or not read yet): an empty bar, not a meter with no value; the words beside it say why
       title: pc == null ? null : Math.round(pc) + "% of the week used" + (stop != null ? `, new agents stop at ${stop}%` : "") },
       h("i", { style: `width:${pc || 0}%` }), stop != null ? h("u", { style: `left:${stop}%` }) : null),
     line.length || (r.actions || []).some(Boolean) ? h("div", { class: "hv-urow" }, h("div", null, h("div", { class: "hv-note" }, line.flatMap((x, i) => (i ? [" · ", x] : [x]))), h("div", { class: "hv-note" }, r.runs)), h("span", { class: "hv-grow" }), ...(r.actions || []).filter(Boolean)) : null);
@@ -422,7 +420,7 @@ function usage(ctx) {
     out.push(h("div", { class: "hv-more-body", "data-key": "u:more" },
       W.m.length ? h("section", { class: "hv-sec", "data-key": "u:models" }, h("h3", null, "Cost by model this week"), bars("um", W.m)) : null,
       W.th.length ? h("section", { class: "hv-sec", "data-key": "u:th" }, h("h3", null, "Costliest conversations this week"), bars("ut", W.th, th => talk(th))) : null,
-      W.a.length ? h("section", { class: "hv-sec", "data-key": "u:a" }, h("h3", null, "Costliest agents this week"), bars("ua", W.a, n => h("a", { href: agentHref(n) }, n))) : null,
+      W.a.length ? h("section", { class: "hv-sec", "data-key": "u:a" }, h("h3", null, "Costliest agents this week"), bars("ua", W.a, n => h("a", { href: agentHref(n), title: codeTip(n) }, whoName(n)))) : null,
       provs.length ? h("section", { class: "hv-sec", "data-key": "u:prov" }, h("h3", null, "Other providers"), h("ul", { class: "hv-logins" }, provs.map(p => h("li", { "data-key": "p:" + p.name },
         h("div", { class: "hv-loginrow" }, h("span", { class: "hv-login" }, p.name), p.tag ? h("span", { class: "hv-plan" }, p.tag) : null, h("span", { class: "hv-grow" }),
           h("span", { class: "hv-reset" }, p.message || (p.gauges || []).map(g => `${g.label} ${g.value}${g.unit ? " " + g.unit : ""}`).join(" · "))),
@@ -552,7 +550,7 @@ function machine(ctx) {
       }))) : null,
       h("section", { class: "hv-sec", "data-key": "m:out" }, h("h3", null, "Other work on the computer"),
         outside.length ? h("ul", { class: "hv-jobs" }, outside.map(o => h("li", { "data-key": "o:" + o.who + (o.chip || "") },
-          o.agent ? byLink(o.who) : h("span", { class: "hv-by" }, who(o.who)), h("span", { class: "hv-cmd", title: o.cmd || null }, shortCmd(o.cmd) || plural(o.procs || 0, "process", "processes")),
+          o.agent ? byLink(o.who) : h("span", { class: "hv-by" }, whoName(o.who)), h("span", { class: "hv-cmd", title: o.cmd || null }, shortCmd(o.cmd) || plural(o.procs || 0, "process", "processes")),
           h("span", { class: "hv-up" }, `${fix(o.cores || 0, 1)} cores · ${sizeMb(o.mem || 0)}`),
           o.machine ? h("span", { class: "hv-on" }, runsOn({ ...o, agent: o.agent ? o.who : null })) : null))) : h("p", { class: "hv-none" }, "Nothing else is busy."))) : null];
 }
@@ -590,7 +588,7 @@ function historyTab(ctx) {
     out.push(h("div", { class: "hv-more-body", "data-key": "h:more" },
       rec.length ? h("section", { class: "hv-sec", "data-key": "h:graded" }, h("h3", null, "Latest graded runs"), h("ul", { class: "hv-reqs" }, rec.map(r => { const at = isoAt(r.ended);
         return h("li", { "data-key": "g:" + r.name + r.ended }, h("time", null, at ? whenAt(at) : ""), h("span", { class: "hv-uword", "data-tone": r.grade === "delivered" ? "good" : r.grade === "partial" ? "warn" : r.grade === "nothing" || r.grade === "silent" ? "bad" : null }, GRADE[r.grade] || r.grade),
-          h("span", { class: "hv-line" }, h("a", { href: agentHref(r.name) }, r.name), r.why ? " · " + hereTimes(firstSentence(r.why)) : null)); }))) : null,
+          h("span", { class: "hv-line" }, h("a", { href: agentHref(r.name), title: codeTip(r.name) }, whoName(r.name)), r.why ? " · " + hereTimes(firstSentence(r.why)) : null)); }))) : null,
       h("section", { class: "hv-sec", "data-key": "h:ledger" }, h("h3", null, "Latest steps"),
         L.data && (L.data.rows || []).length ? h("ul", { class: "hv-reqs" }, L.data.rows.slice().sort((a, b) => b[0] - a[0]).map(([ts, a, th, , , x, d], i) => h("li", { "data-key": "s:" + ts + a + i },
           h("time", null, clock(ts * 1e3)), byLink(a), h("span", { class: "hv-line", title: d || null }, labelCodes(plainStep(x || d || "")))))) : h("p", { class: "hv-none" }, L.failed ? "Couldn't read the steps." : L.data ? "No steps yet." : "Reading…"))));

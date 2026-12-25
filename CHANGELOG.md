@@ -4,10 +4,156 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Every helper says what it is, 2026-12-24
+
+- Each helper in the agent lists now says what it is: a subagent, a claude -p run, a codex run, a workflow or a cloud session. Next to it you see what started it, such as another subagent, a script or a terminal session.
+- Agents that run without the sandbox can now give a self-contained job to a Claude Code session in the cloud, which works on an uploaded copy of one git repo. It's listed with the agent's other helpers, and says running until the agent marks it done.
+
+## The app warns you before you lose an attached file, 2026-12-24
+
+- If you close or reload the page while a file you attached is still being saved, or when the browser has no room for it, the browser asks you first. A line under the file tells you to keep the page open, or to send the file first. Apple phones may not ask, so look for the line there.
+- If you send a message with a file while you're offline and the browser can't save the file, a line under the message says so. Keep the page open until the message is sent. If you reload before that, the browser asks you first.
+- When you have the same conversation open in two tabs, both show the same attached files.
+- A conversation with only an unsent file in it still says **Draft** in the list after a reload.
+
+## Boards in 3D, drawn a part at a time, 2026-12-24
+
+- A circuit board's 3D view can be ready sooner the first time you open it. The Hive keeps its drawing of each kind of part, so the next board with that part doesn't wait for it to be drawn again.
+- This needs Kelvin, a free program that your Hive doesn't install for you. Without it, KiCad draws your boards as before.
+- A board you have already opened in 3D keeps the drawing it has.
+
+## A spoken question gets through when other people are talking, 2026-12-24
+
+- On a call in the browser, your turn ended only when it got quiet. With people talking nearby it never did, so your question wasn't sent. The Hive now listens for your own voice and sends the question once you stop.
+- This needs your voice saved with `phone enroll`. Without it, and in a quiet room, nothing changes. A question of a second or so can still be missed when others are talking; say a few more words.
+
+## Turning the sandbox off clears the JLCPCB sign-in first, 2026-12-24
+
+- When you turn the sandbox off, the Hive first deletes the JLCPCB sign-in it keeps and signs out the other browsers and phones. They may have to sign in to the app again. The browser you use stays signed in.
+- If something can't be deleted, the sandbox stays on and the app says why.
+
+## "How I want answers" reaches the chats you already have, 2026-12-24
+
+- Change **How I want answers** in Settings and your older chats follow it from their next answer. Before, a chat kept the setting it began with, and nothing said so.
+- Clearing the setting works in older chats too.
+
+## Web app: a run you stop isn't a failure, and you can type straight away, 2026-12-24
+
+- An agent you stop yourself no longer shows up as a crash ("exit -15") on the home page.
+- On a computer, opening the home page or a chat puts the cursor in the message box, so your first words don't set off one-key shortcuts. This doesn't apply on a phone, or when you sign in through your own address with the signed box.
+- Ctrl+K in an empty message box opens the quick switcher.
+- **+** offers **Document** only when the library module is installed.
+- **Archive** says where the thread goes, and the shortcuts window names the right settings section.
+- With a keyboard you can see which theme button you're on, and a screen reader hears what the chat title panel is.
+
+## Reminders come without the background service, 2026-12-24
+
+- A reminder now comes on a Hive installed without its background service, a container for example. Before, the agent promised it and nothing came.
+- If nothing on the machine can send reminders, the agent is told when it sets one, and it tells you instead of promising.
+
+## A project's "Messages to you" leaves out closed questions, 2026-12-24
+
+- On a project's page, "Messages to you" leaves out questions that are already closed. A message no longer opens with a note from the Hive itself.
+
+## Boards: enclosures are listed, and notices that go when they are no longer true, 2026-12-24
+
+- An enclosure made beside a board or inside its folder now shows as a design of its own, with its own picture and versions. Before, it was left out of the list.
+- The notice "A newer copy of this design exists" goes away when that copy is no longer the newest.
+- "Go back" stays up until the new copy is drawn, and then for another 15 seconds.
+- "See what changed" isn't offered while those changes are already on the screen.
+- "What changed" on a board counts only the real changes. When a script lays the copper areas again, they get new names, and those are folded into one line, "New area names", at the end of the list.
+- A comment that an agent already answered says "Answered". Before, it kept saying "Not sent yet" if you had never pressed Send.
+- The note under a board's 3D view that says how many parts are drawn as plain blocks now also counts the blocks the board's makers drew themselves (a model file named `BLOCK_...`).
+- Not checked yet: a real phone, and two people commenting at the same moment.
+
+## Pages an agent makes: buttons work, and dark mode is readable, 2026-12-24
+
+- A page with a form, like "type a name, press Add", works inside the app. Before, the button did nothing. A form that tries to send what you typed to another site is still blocked.
+- A page that follows your computer's dark mode no longer shows white text on white.
+
+## Photo and file uploads don't hang any more, 2026-12-24
+
+- When the connection hangs, an upload stops within about 90 seconds and says the connection dropped. Before, "Uploading…" could stay for many minutes.
+- On a slow connection a file goes in smaller pieces, and a piece that got lost is sent again by itself. At 24 KB a second a 1.5 MB photo arrived in 2 minutes.
+- Not checked yet: a real phone on a bad connection. It was tested in a desktop browser with the connection slowed down.
+
+## Fixes in the extras, found by agents who tried them from the docs, 2026-12-24
+
+- **reach** (v0.1.6): turning a connector on works on a Hive from the public installer. Before, its README and service only fit our own machine. When the Hive can't take a message, reach keeps it, tries again in order and tells the sender after three tries. A long answer is no longer sent twice when one piece fails.
+- **video** (v0.1.6): animations that have ended no longer play again at every cut. `video stutters` now finds long freezes and low frame rates. The starter film comes out at 1920x1080.
+- **fw** (v0.1.16): `fw setup` no longer stops at its last step on Python 3.12 and 3.13, and it asks for `uv` before the big download.
+- **autoresearch** (v0.1.1): a change no longer counts as a gain because the machine got quieter, or because it moved or gutted a test. A try that looks like a gain is measured again beside the old best, which takes about as long again. In a config, `src/*.py` no longer includes subfolders. Write `src/**/*.py` for those.
+- **lab** (v0.1.4): reading a model's activations while you steer it now gives the steered ones. Before, it gave the saved ones from the normal run. A layer number past the end is refused. Saved activations are computed again once.
+- **server**, search by meaning (kb-dense) and **slack-door**: on a Hive that lives in a folder of your own account, their services now use the Hive's folder and not your home folder.
+
+## A chat can read your Gmail, Drive and Calendar, 2026-12-24
+
+- The panel beside a chat has a new switch, **Connected apps**. It's off until you turn it on, and only your own full sign-in sees it. Once it's on, an agent in that chat can look things up in the Gmail, Google Drive and Google Calendar connected to your Claude account, when your own message needs it. It only reads.
+- You pick which login it reads from. One read uses about 12,000 tokens, plus what it reads. A chat with the switch off uses nothing.
+- Turning it on ends the chat's share links. That chat can't be shared again, even after you turn it off.
+- Codes, passwords and keys are taken out before an agent sees a mail or a file. The filter misses some. What an agent quotes stays in the chat, in your Slack copy if you use Slack, and in your backups. A mail can also hide orders for an agent.
+- Not checked yet: a real Gmail, Drive or Calendar. It was tested on a made-up mailbox.
+
+## Boards: a ruler, one list of versions, and a fuller list of changes, 2026-12-24
+
+- The Board tab has a ruler (M). It snaps to the edges, corners and middles of pads, holes, tracks, poured copper and the board's outline, and shows the length before you put the second point down. Hold Shift to put a point anywhere. The rulers for Gerbers and chip layouts now snap the same way.
+- When a board is kept in both its KiCad folder and its latest folder, its history lists the saves of both folders in one row of numbers. An open board goes over to the newer folder by itself and offers "See what changed".
+- "See what changed" now also lists cut-outs, mask and paste, pad and via settings, copper areas and keep-outs, the layer stack, texts and drawings. When something can't be compared, it says what.
+- A board whose sheets are in a subfolder is no longer always called a draft, and changes to those sheets show up right away.
+- A comment stays on the version you typed it on, even if you step to another version before sending it.
+- A schematic opens when one of its sheets is missing or can't be read. The other sheets are drawn, and that sheet's page says what is wrong.
+- Changed drill holes, slots and thin tracks in Gerbers are found more reliably, and slotted holes are drawn as slots.
+- On a phone, the comments list is taller, and the chat picker and Send share one row.
+- In the Designs list, the copy of a block that a chip is built with now folds under the block itself instead of showing as a second design.
+- Not checked yet: a real phone.
+
+## Sending from a phone on a bad connection, 2026-12-24
+
+- A message is no longer lost if your phone closes the app while it says "Sending…". It goes when you open the app again.
+- If the Hive's answer gets lost on the way, your message isn't posted twice and a new conversation isn't started twice.
+- When the connection hangs, a message says "Not sent" after 30 seconds and then goes by itself. The app opens with what it saved after 3 seconds.
+- A photo you send with no connection goes by itself when you open the app online again.
+- The app opens with no connection after your first visit. Before, it needed a second one.
+- In Safari, the Enter that picks a Japanese, Chinese or Korean word no longer sends the message.
+
+## Cost chart and project names on the home page, 2026-12-24
+
+- The cost chart on an agent's page shows the time and cost under your pointer or finger, also while the agent runs.
+- On a phone, the project names under Today and Yesterday on the home page are easier to tap.
+
+## Work limits with only a ChatGPT sign-in, 2026-12-24
+
+- On a Hive with only a ChatGPT sign-in, the work tiers' stop points now go by ChatGPT's own weekly use. Before, they stopped nothing there.
+- If you sign out of Claude and keep ChatGPT, chats no longer say they reached their weekly limit because of the old Claude reading.
+
+## Updates that are stopped partway, 2026-12-24
+
+- An update that is stopped partway, by a restart or a full disk, no longer loses your settings. The next run puts them back and tells you. Until that run, up to 5 minutes later, the release's own settings are in force.
+
+## Uninstalling the last Hive on Linux, 2026-12-24
+
+- Removing the last Hive from a Linux machine now also removes the background service and admin command that all Hives there shared. Before, a small root service kept listening on the machine itself after the uninstall.
+
+## One-year sign-in and install notes, 2026-12-24
+
+- When Claude rejects a one-year sign-in, the Hive now tells you how to make a new one.
+- The install notes now say to put HIVE_USER or HIVE_DIR just before sh in the install line, where they work. The install needs about 4 GB of disk with voice calls, 1.5 GB without.
+
 ## Parts that were missing from boards in 3D, 2026-12-24
 
 - Boards in 3D no longer leave out a part whose 3D model can't be found. The Hive uses a model of the same name from the same project, or draws a plain block of the part's own size. The view says how many blocks it drew.
 - Your board file isn't changed.
+
+## Phone fixes, other languages, and Agents at once, 2026-12-24
+
+- With the app in another language, messages, chat titles, project names and code now stay as they were written. The app translated single words in them.
+- Arabic, Hebrew and other right-to-left text now reads from the right in messages, in chat titles and while you type.
+- On a phone, Back now closes an open menu or a chat's search. It could leave the chat instead.
+- Bar charts keep their labels on a phone. Tap a bar to read its name and value.
+- "A newer version is ready" shows again. The app's default look hid it. On a phone it shows on the home page.
+- The menu button no longer covers the title of the setup page on a phone.
+- A run you stop now shows as stopped. It was shown as failed, with "exit -15".
+- **Agents at once** in Settings now shows and saves the limit that really holds. A new Hive starts with 8, but the box looked empty. Leave it empty for no limit, even when the computer is overloaded.
 
 ## Extras need a signed release, 2026-12-24
 
@@ -298,6 +444,8 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - The agent is now told to say it has started before it searches. If the full search is stopped or has to wait, it runs two smaller ones instead of joining the long line.
 - `shop search --stores` also takes a shop's site or name, such as `amazon.ca`.
 - The agent is now told to pick the lowest delivered price among offers it trusts. If it picks a dearer one, its first line has to give the cheaper price and the reason.
+- The search now opens up to six product pages itself, in the same run: the cheapest well-rated ones and those with the most ratings (`--open`, 0 turns it off). The agent no longer waits in line a second time to check prices.
+- The search also lists everything rated 4 stars or more by 300 or more buyers, cheapest first. It matches "ANC" with "noise cancelling" and "bluetooth" with "wireless", so known brands are no longer dropped for their wording.
 
 ## A usage graph, and the order your Claude plans are used in, 2026-12-24
 

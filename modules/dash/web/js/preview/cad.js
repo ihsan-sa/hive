@@ -13,6 +13,9 @@ import { noteList, stateOf, paintTool, follow, titleOf } from "./notelist.js";
 import { designView, API, getJ, chatOf } from "./design.js";
 import { compareView } from "./compare.js";
 import { pickCard, act, link, names, rowsOf, findRoom, findKey } from "./card.js";
+import { rulerOn } from "./ruler.js";
+import { snap } from "./snap.js";
+import { padShape, holeShape, padOutline, holeOutline, trackOutline, roundOf } from "./pads.js";
 
 export const COL = { "F.Cu": "#C83434", "B.Cu": "#4D7FC4", "In1.Cu": "#7FC87F", "In2.Cu": "#CE7D2C", "In3.Cu": "#4FCBCB", "In4.Cu": "#DBCF56",
   "F.SilkS": "#F2EDA1", "B.SilkS": "#E8B2A7", "F.Mask": "#D864FF", "B.Mask": "#02FFEE", "Edge.Cuts": "#D0D2CD", "F.CrtYd": "#FF26E2",
@@ -94,7 +97,7 @@ function canvas(box, { bg, layers, onClick, onHover, onBox, onRedraw, onView, le
   const stage = h("div", { class: "cad-stage" }), ov = s("svg", { class: "cad-ov", xmlns: "http://www.w3.org/2000/svg" });
   const hud = h("div", { class: "cad-hud", "aria-live": "polite" });
   stage.append(...layers.map(L => L.el), ov); view.append(stage, hud);
-  const c = { z: 1, tx: 0, ty: 0, zc: 1, txc: 0, tyc: 0, W: 0, H: 0, fz: 1, boxMode: false, aim: false, el: view, ov, hud };   // aim: commenting is on, so a click or a drag comments instead of picking or panning
+  const c = { z: 1, tx: 0, ty: 0, zc: 1, txc: 0, tyc: 0, W: 0, H: 0, fz: 1, boxMode: false, aim: false, rule: false, free: false, finger: false, el: view, ov, hud };   // aim: commenting is on, so a click or a drag comments instead of picking or panning; rule: the ruler is, so Shift is its own; free, finger: Shift was held, a finger did it, at the last press or move
   let timer = 0, hush = false;
   // Laid out: the stage covers the view and half again on each side; each drawing is placed by its mask or background.
   function commit(led) {   // led: the other canvas asked for it
@@ -228,16 +231,17 @@ function canvas(box, { bg, layers, onClick, onHover, onBox, onRedraw, onView, le
   const pts = new Map(); let g = null, rect = null;
   const noBox = () => { if (rect) rect.remove(); rect = null; };
   view.addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); });   // no autoscroll under a middle-button pan
+  const hand = e => { c.free = e.shiftKey; c.finger = e.pointerType === "touch"; };
   view.addEventListener("pointerdown", e => {
-    if (e.button !== 0 && e.button !== 1 && e.pointerType === "mouse") return;
+    if (e.button !== 0 && e.button !== 1 && e.pointerType === "mouse") return; hand(e);
     view.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
     const r = view.getBoundingClientRect();
     if (pts.size === 2) { noBox(); const [a, b] = [...pts.values()]; g = { pinch: true, d: Math.hypot(a[0] - b[0], a[1] - b[1]), mx: (a[0] + b[0]) / 2 - r.left, my: (a[1] + b[1]) / 2 - r.top }; return; }
-    const pan = e.button === 1, note = !pan && (e.shiftKey || c.aim);
+    const pan = e.button === 1, note = !pan && !c.rule && (e.shiftKey || c.aim);
     g = { x: e.clientX, y: e.clientY, tx: c.tx, ty: c.ty, moved: false, pan, note, box: !pan && (note || c.boxMode) && onBox, at: c.toMM(e.clientX, e.clientY) };
   });
   view.addEventListener("pointermove", e => {
-    view.classList.toggle("cad-shift", e.shiftKey);   // the cursor says a click would comment
+    hand(e); view.classList.toggle("cad-shift", e.shiftKey && !c.rule);   // the cursor says a click would comment
     if (!pts.has(e.pointerId)) { if (e.pointerType === "mouse" && onHover) onHover(c.toMM(e.clientX, e.clientY), e); return; }
     pts.set(e.pointerId, [e.clientX, e.clientY]);
     if (!g) return;
@@ -266,7 +270,7 @@ function canvas(box, { bg, layers, onClick, onHover, onBox, onRedraw, onView, le
   };
   view.addEventListener("pointerup", end); view.addEventListener("pointercancel", end);
   view.addEventListener("pointerleave", () => onHover && onHover(null));
-  view.addEventListener("dblclick", e => { if (c.aim || e.shiftKey) return; const r = view.getBoundingClientRect(); c.zoomAt(e.clientX - r.left, e.clientY - r.top, 2); });
+  view.addEventListener("dblclick", e => { if (c.aim || c.rule || e.shiftKey) return; const r = view.getBoundingClientRect(); c.zoomAt(e.clientX - r.left, e.clientY - r.top, 2); });
   c.key = e => {
     if (e.key === "f" || e.key === "F" || e.key === "Home") { c.fit(); e.preventDefault(); return true; }
     if (e.key === "+" || e.key === "=") { c.zoomAt(c.W / 2, c.H / 2, 1.5); return true; }
@@ -285,6 +289,8 @@ function grid(cell = 2) {
   return {
     add(b, v) { for (let i = Math.floor(b[0] / cell); i <= Math.floor(b[2] / cell); i++) for (let j = Math.floor(b[1] / cell); j <= Math.floor(b[3] / cell); j++) { const k = key(i, j); (m.get(k) || m.set(k, []).get(k)).push(v); } },
     at(x, y) { return m.get(key(Math.floor(x / cell), Math.floor(y / cell))) || []; },
+    /** All of it within r of the point, each once. */
+    near(x, y, r) { const all = new Set(); for (let i = Math.floor((x - r) / cell); i <= Math.floor((x + r) / cell); i++) for (let j = Math.floor((y - r) / cell); j <= Math.floor((y + r) / cell); j++) for (const v of m.get(key(i, j)) || []) all.add(v); return all; },
   };
 }
 const segDist = (px, py, x0, y0, x1, y1) => {
@@ -300,8 +306,7 @@ const inPoly = (x, y, pts) => {
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside; }
   return inside;
 };
-const padShape = (p, attrs) => p[6] === "circle" ? s("circle", { cx: p[1], cy: p[2], r: p[3] / 2, ...attrs })
-  : s("rect", { x: p[1] - p[3] / 2, y: p[2] - p[4] / 2, width: p[3], height: p[4], rx: p[6] === "oval" || p[6] === "roundrect" ? Math.min(p[3], p[4]) * (p[6] === "oval" ? .5 : .25) : 0, transform: p[5] ? `rotate(${-p[5]} ${p[1]} ${p[2]})` : null, ...attrs });
+const mm = v => +v.toFixed(3) + " mm";
 
 // ---------- Board ----------
 function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; set() puts another one in its place
@@ -311,15 +316,16 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
     const el = h("div", { class: "cad-l", "data-id": L.id, style: `background:${COL[L.id] || "#9AA"};opacity:${ALPHA[L.id] || 1};mask-image:${url};-webkit-mask-image:${url}` });
     el.hidden = !(eye.has(L.id) ? eye.get(L.id) : L.on); return { ...L, el, src, mask: true };
   });
-  let layers = drawLayers(P), lname, G;
+  let layers = drawLayers(P), lname, G, pours;   // pours: each piece of poured copper with the box it lies in
   const vis = id => !!layers.find(L => L.id === id && !L.el.hidden);
   const cuVis = i => vis(lname[i]);
   // what can be pointed at
   function index() {
     lname = P.layers.map(l => l.id); G = grid(2);
-    P.fps.forEach((f, i) => { G.add(f.box, ["f", i]); f.pads.forEach((p, j) => G.add([p[1] - p[3] / 2, p[2] - p[4] / 2, p[1] + p[3] / 2, p[2] + p[4] / 2], ["p", i, j])); });
+    P.fps.forEach((f, i) => { G.add(f.box, ["f", i]); f.pads.forEach((p, j) => { const a = (p[5] || 0) * Math.PI / 180, s = Math.abs(Math.sin(a)), k = Math.abs(Math.cos(a)), w = (p[3] * k + p[4] * s) / 2, t = (p[3] * s + p[4] * k) / 2; G.add([p[1] - w, p[2] - t, p[1] + w, p[2] + t], ["p", i, j]); }); });
     P.tracks.forEach((t, i) => G.add([Math.min(t[0], t[2]) - t[4], Math.min(t[1], t[3]) - t[4], Math.max(t[0], t[2]) + t[4], Math.max(t[1], t[3]) + t[4]], ["t", i]));
     P.vias.forEach((v, i) => G.add([v[0] - v[2] / 2, v[1] - v[2] / 2, v[0] + v[2] / 2, v[1] + v[2] / 2], ["v", i]));
+    pours = P.zones.flatMap(z => (z.fill || []).map(([l, pts]) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y] of pts) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); } return { l, poly: pts, box: b }; }));
   }
   index();
   const sideVis = f => vis(f.side === "B" ? "B.Cu" : "F.Cu") || vis(f.side === "B" ? "B.SilkS" : "F.SilkS") || vis(f.side === "B" ? "B.Fab" : "F.Fab");
@@ -352,10 +358,26 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
     for (const z of P.zones) for (const [l, pts] of z.fill || []) if (z.net && cuVis(l) && (!best || l < best.layer) && inPoly(x, y, pts)) best = { net: z.net, layer: l };
     return best;
   }
+  /** Where the ruler lands near this point: on what is drawn there, the topmost copper hiding what is under it. Null: nothing close by, or Shift is held. */
+  function snapped(at, from) {
+    if (c.free) return null; const [x, y] = at, px = c.px(1), reach = px * (c.finger ? 20 : 10), wide = reach + 3 * px, least = 3 * px, stack = lname.map((_, i) => i).filter(cuVis).sort((a, b) => rank(lname[a]) - rank(lname[b])), on = new Set(stack), shapes = [];
+    for (const [k, i, j] of G.near(x, y, wide)) {
+      if (k === "p") { const p = P.fps[i].pads[j], cu = (p[9] || []).filter(l => on.has(l)); if (Math.max(p[3], p[4]) >= least) for (const l of cu) shapes.push({ l, poly: padOutline(p), centre: "centre" }); if (p[8] >= least) shapes.push({ l: "hole", poly: holeOutline(p), centre: "centre" }); }
+      else if (k === "v") { const v = P.vias[i], ls = v[5] || []; if (v[2] < least) continue; const poly = roundOf(v[0], v[1], v[2] / 2); for (const l of stack) if (through(ls, l)) shapes.push({ l, poly, centre: "centre" }); shapes.push({ l: "hole", poly: roundOf(v[0], v[1], v[3] / 2), centre: "centre" }); }
+      else if (k === "t") { const t = P.tracks[i], l = t[5]; if (on.has(l)) shapes.push({ l, poly: trackOutline(t) }, { l, poly: [[t[0], t[1]]], centre: "end" }, { l, poly: [[t[2], t[3]]], centre: "end" }); }
+    }
+    for (const z of pours) if (on.has(z.l) && z.box[0] <= x + wide && z.box[2] >= x - wide && z.box[1] <= y + wide && z.box[3] >= y - wide) shapes.push(z);
+    if (vis("Edge.Cuts")) for (const o of P.outline || []) shapes.push(typeof o[0] === "number" ? { l: "edge", line: true, poly: [...roundOf(...o, 96), [o[0] + o[2], o[1]]], centre: "centre" } : { l: "edge", line: true, poly: o });
+    return snap(at, { reach, px, from, shapes, stack });
+  }
+  // Is the via's copper on this layer: from its first layer to its last, or on all of them.
+  const through = (ls, l) => { const k = ls.map(i => rank(lname[i])).filter(k => k <= 50), r = rank(lname[l]); return k.length < 2 || r >= Math.min(...k) && r <= Math.max(...k); };
+  const R = rulerOn({ V: () => ({ snap: snapped, project: p => c.toPx(...p), clear() {} }), len: mm, num: v => String(+v.toFixed(3)), pic: "ruler",
+    turned: on => { if (on) { N.stop(); boxing(false); hover(null); c.hud.textContent = ""; clear(); c.el.style.cursor = ""; } c.rule = on; c.el.classList.toggle("cad-ruling", on); flag(); } });
   // overlay groups, bottom to top
   const gHoles = s("g", { class: "cad-holes" }), gNet = s("g", { class: "cad-net" }), gHov = s("g", { class: "cad-hov" }), gSel = s("g", { class: "cad-sel" }), gMark = s("g", { class: "cad-mark" }), gBox = s("g", { class: "cad-box" });
   const holes = () => { gHoles.replaceChildren();
-    for (const f of P.fps) for (const p of f.pads) if (p[8] > 0) gHoles.append(s("circle", { cx: p[1], cy: p[2], r: p[8] / 2 }));
+    for (const f of P.fps) for (const p of f.pads) if (p[8] > 0) gHoles.append(holeShape(p));
     for (const v of P.vias) gHoles.append(s("circle", { cx: v[0], cy: v[1], r: v[3] / 2 })); };
   holes(); gHoles.setAttribute("fill", BOARD_BG);
   const sel = { fp: -1, pad: null, net: 0, at: null, box: null };
@@ -365,18 +387,19 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
   let N = null;   // comments (notes2d)
   const c = canvas(P.box, {
     bg: BOARD_BG, layers,
-    onClick: (pt, note) => { if (N && N.click(pt, note)) return; const r = hit(pt, c); hover(null); if (!r) return clear(); if (r.fp != null) { pick(r.fp, r.pad); c.clear(P.fps[r.fp].box, pt); } else { netOn(r.net, true, pt); c.clear([...pt, ...pt]); } },
+    onClick: (pt, note) => { if (R.on()) return R.press(pt); if (N && N.click(pt, note)) return; const r = hit(pt, c); hover(null); if (!r) return clear(); if (r.fp != null) { pick(r.fp, r.pad); c.clear(P.fps[r.fp].box, pt); } else { netOn(r.net, true, pt); c.clear([...pt, ...pt]); } },
     onHover: (pt) => {
-      if (!pt) { c.hud.textContent = ""; hover(null); return; }
+      if (R.on()) return R.over(pt); if (!pt) { c.hud.textContent = ""; hover(null); return; }
       const r = hit(pt, c); c.el.style.cursor = r ? "pointer" : ""; hover(r);
       c.hud.textContent = !r ? "" : r.fp != null ? [P.fps[r.fp].ref, P.fps[r.fp].val, r.pad != null ? tr(`pad ${P.fps[r.fp].pads[r.pad][0]}`) + (P.nets[r.net] ? ", " + P.nets[r.net] : "") : ""].filter(Boolean).join(", ") : (P.nets[r.net] || tr("no net"));
     },
     onBox: (b, note) => { if (note) return N.ask(mid(b), regionName(b), b); boxing(false); region(b); },
+    onView: () => R.draw(),
     onRedraw: () => { for (const l of halos) l.setAttribute("stroke-width", +l.dataset.w + c.px(2.5)); N && N.redraw(); },
   });
   c.ov.append(gHoles, gNet, gHov, gSel, gMark, gBox);
-  keep(markBar); keep(card.node); c.el.append(markBar, card.node);
-  N = notes2d({ st, view: "board", go,
+  keep(markBar); keep(card.node); c.el.append(R.node, markBar, card.node);
+  N = notes2d({ st, view: "board", go, onAim: () => R.set(false),
     partAt: ref => { const f = P.fps.find(f => f.ref === ref); return f ? [f.at[0], f.at[1], f.at[2] || 0, String(f.side || "").slice(0, 1)] : null; },
     targetAt: pt => { const r = hit(pt, c); return !r ? "" : r.fp != null ? P.fps[r.fp].ref : (r.track != null || r.via != null) && P.nets[r.net] ? "net " + P.nets[r.net] : ""; },
     called: n => { const r = regionOf(n.target); return r && partsIn(r); },
@@ -404,7 +427,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
     }
     for (const f of P.fps) for (const p of f.pads) if (p[7] === net) {
       over.append(padShape(p, { fill: p[8] > 0 ? edge : tint((p[9] || [0])[0], color), stroke: edge, "stroke-width": faint ? .5 : 1, "vector-effect": "non-scaling-stroke" }));
-      if (p[8] > 0) holes.append(s("circle", { cx: p[1], cy: p[2], r: p[8] / 2 }));
+      if (p[8] > 0) holes.append(holeShape(p));
     }
     for (const v of P.vias) if (v[4] === net) { over.append(s("circle", { cx: v[0], cy: v[1], r: v[2] / 2, fill: edge })); holes.append(s("circle", { cx: v[0], cy: v[1], r: v[3] / 2 })); }
     grp.append(planes, under, over, holes); g.append(grp);
@@ -450,7 +473,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
     if (sel.net) { const g2 = s("g"); gNet.append(g2); drawNet(g2, sel.net, HI); }
   }
   function clear() { sel.fp = -1; sel.net = 0; sel.box = null; gSel.replaceChildren(); gNet.replaceChildren(); gBox.replaceChildren(); card.hide(); unmark(); node.removeAttribute("data-net"); flag(); }
-  const flag = () => node.toggleAttribute("data-sel", sel.fp >= 0 || !!sel.net || !!sel.box || !markBar.hidden);
+  const flag = () => node.toggleAttribute("data-sel", sel.fp >= 0 || !!sel.net || !!sel.box || !markBar.hidden || R.on());
   const fpNets = f => { const m = new Map(); for (const p of f.pads) if (p[7] && P.nets[p[7]]) (m.get(P.nets[p[7]]) || m.set(P.nets[p[7]], []).get(P.nets[p[7]])).push(p[0]); return m; };
   function partCard(f, pad) {
     const nets = fpNets(f), rows = [["Footprint", shortFp(f.fp)], ["Side", f.side === "B" ? "Bottom" : "Top"], ...Object.entries(f.props).filter(([k]) => k !== "Datasheet"), f.dnp ? ["Fitted", "No (DNP)"] : null].filter(Boolean);
@@ -527,7 +550,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
   const showLayers = on => { list.hidden = !on; layersBtn.setAttribute("aria-pressed", String(on)); on ? st.room.open("layers", () => showLayers(false)) : st.room.close("layers"); };
   const layersBtn = btn("Layers", "layers", () => showLayers(list.hidden), { "aria-pressed": "false" });
   // The region tool is for one region: marking it, Escape, commenting or another tab puts it down.
-  const boxing = on => { c.boxMode = on; boxBtn.setAttribute("aria-pressed", String(on)); c.el.classList.toggle("cad-boxmode", on); };
+  const boxing = on => { if (on) R.set(false); c.boxMode = on; boxBtn.setAttribute("aria-pressed", String(on)); c.el.classList.toggle("cad-boxmode", on); };
   const boxBtn = btn("Mark a region", "marquee", () => { N.stop(); boxing(!c.boxMode); }, { "aria-pressed": "false" });
   const findBtn = btn("Find a part or a net (/)", "search", () => {}, { "aria-pressed": "false" });
   const find = findRoom({ st, button: findBtn, what: "Part, value or net", none: "No part or net by that name", after: () => { if (!root.hasAttribute("data-wide")) c.el.focus({ preventScroll: true }); },
@@ -548,11 +571,11 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
     else if (box) { if (box[0] !== box[2]) region(box, open); }
     else if (sel.net) { const n = P.nets.indexOf(net); if (n > 0) netOn(n, open, at); else { clear(); c.hud.textContent = tr(`Net ${net} isn't in this revision`); } }
     if (open) card.node.scrollTop = top; else card.hide();
-    calm = false; if (st.marks) marks(false);
+    calm = false; if (st.marks) marks(false); N.again();
   }
   return {
-    node, set, view: c, tools: [N.add, N.tool, findBtn, boxBtn, layersBtn], zoom: zoomOf(c), notes: N, room: name => name === "comments" ? N.toggle(true) : name === "find" ? find.show(true) : name === "layers" && showLayers(true), shown: () => N.shown(),
-    key: e => { if (findKey(e)) { e.preventDefault(); e.stopPropagation(); return find.show(true); } if (e.key === "Escape" && c.boxMode) { e.preventDefault(); e.stopPropagation(); return boxing(false); } if (N.key(e)) return; if (e.key === "Escape" && node.hasAttribute("data-sel")) { e.preventDefault(); e.stopPropagation(); if (sel.fp >= 0 || sel.net || sel.box || card.open) { clear(); c.back(); } else if (!markBar.hidden) { st.marks = null; marks(); } return; } c.key(e); },
+    node, set, view: c, tools: [N.add, N.tool, findBtn, boxBtn, R.button, layersBtn], zoom: zoomOf(c), notes: N, ruler: R, room: name => name === "comments" ? N.toggle(true) : name === "find" ? find.show(true) : name === "layers" && showLayers(true), shown: () => N.shown(),
+    key: e => { if (findKey(e)) { e.preventDefault(); e.stopPropagation(); return find.show(true); } if (e.key === "Escape" && c.boxMode) { e.preventDefault(); e.stopPropagation(); return boxing(false); } if (N.key(e)) return; if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); return R.set(!R.on()); } if (e.key === "Escape" && R.on()) { e.preventDefault(); e.stopPropagation(); return R.back(); } if (e.key === "Escape" && node.hasAttribute("data-sel")) { e.preventDefault(); e.stopPropagation(); if (sel.fp >= 0 || sel.net || sel.box || card.open) { clear(); c.back(); } else if (!markBar.hidden) { st.marks = null; marks(); } return; } c.key(e); },
     net: name => { const id = P.nets.indexOf(name); if (id > 0) { netOn(id, true); const b = netBox(id); if (b) requestAnimationFrame(() => requestAnimationFrame(() => c.flyBox(b))); } },
     focus: (refs, at) => {   // from Parts or Checks
       const fs = (refs || []).map(r => P.fps.findIndex(f => f.ref === r)).filter(i => i >= 0);
@@ -572,12 +595,14 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
   const gNet = s("g", { class: "cad-snet" }), gHov = s("g", { class: "cad-hov" }), gSel = s("g", { class: "cad-sel" }), gBox = s("g", { class: "cad-box" });
   const shName = sh => sh.name === "Root" ? (sh.title || "Top") : sh.name;
   const here = () => S.sheets[cur];
-  const paper = (X, sh) => { const src = `${API}svg?key=${encodeURIComponent(X.sha)}&f=${encodeURIComponent(sh.file)}`; return { el: h("div", { class: "cad-l cad-paper", style: `background-image:url("${src}")` }), src, mask: false }; };
+  const paper = (X, sh) => { if (!sh.file) return { el: h("div", { class: "cad-l cad-paper" }), srcs: [], mask: false };
+    const src = `${API}svg?key=${encodeURIComponent(X.sha)}&f=${encodeURIComponent(sh.file)}`; return { el: h("div", { class: "cad-l cad-paper", style: `background-image:url("${src}")` }), src, mask: false }; };
+  const lost = h("p", { class: "cad-lost", role: "status", hidden: "" }), told = () => { const why = here().file ? "" : here().why || "This sheet can't be shown."; lost.hidden = !why; lost.textContent = why && tr(why); };   // over the empty paper of a sheet that couldn't be drawn
   let sheetBtns = [];
   const rowsS = () => {
     side.hidden = S.sheets.length < 2;
-    sheetBtns = S.sheets.map((sh, i) => { const b = h("button", { type: "button", class: "cad-lrow", "aria-current": String(i === cur) }, shName(sh)); b.addEventListener("click", () => open(i)); return b; });
-    side.replaceChildren(h("h4", null, "Sheets"), ...sheetBtns);
+    sheetBtns = S.sheets.map((sh, i) => { const b = h("button", { type: "button", class: "cad-lrow", "aria-current": String(i === cur) }, shName(sh), sh.file ? null : h("small", null, "can't be shown")); b.addEventListener("click", () => open(i)); return b; });
+    side.replaceChildren(h("h4", null, "Sheets"), ...sheetBtns); if (S.more) side.append(h("p", { class: "meta cad-more" }, S.more === 1 ? "1 more sheet isn't shown" : `${S.more} more sheets aren't shown`));
   };
   const sel = { sym: -1, box: null };
   const flag = () => wrap.toggleAttribute("data-sel", sel.sym >= 0 || !!net || !!sel.box);
@@ -629,13 +654,13 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
     onBox: (b, note) => { if (note) return N.ask(mid(b), regionName(b), b); boxing(false); region(b); },
     onRedraw: () => { for (const e of gNet.querySelectorAll("[data-px]")) e.setAttribute("r", c.px(+e.dataset.px)); N && N.redraw(); },
   });
-  c.ov.append(gNet, gHov, gSel, gBox); keep(card.node); c.el.append(card.node); wrap.append(c.el);
+  c.ov.append(gNet, gHov, gSel, gBox); keep(card.node); c.el.append(lost, card.node); wrap.append(c.el); told();
   c.hitName = pt => {   // what a comment here is about: the part, else the net of the wire, label or power symbol
     const r = hit(pt), y = r && r.sym != null ? here().syms[r.sym] : null; if (!r || r.sheet != null) return ""; if (y && !y.power) return y.ref;
     const p = y ? y.pins[0] : null, n = y ? p && (nameOf(p[6]) || p[7]) : nameOf(r.g); return n ? "net " + n : "";
   };
   function open(i, then) {
-    if (i !== cur) { cur = i; hovKey = ""; gHov.replaceChildren(); index(); layers = [paper(S, here())]; c.swap(here().box, layers, false); }
+    if (i !== cur) { cur = i; hovKey = ""; gHov.replaceChildren(); index(); layers = [paper(S, here())]; told(); c.swap(here().box, layers, false); N.again(); }
     sheetBtns.forEach((b, k) => b.setAttribute("aria-current", String(k === i)));
     gSel.replaceChildren(); gBox.replaceChildren(); sel.sym = -1; sel.box = null;
     if (net) drawNet(net); else { card.hide(); gNet.replaceChildren(); }
@@ -649,7 +674,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
     do { if (L) L.el.remove(); i = same(); L = paper(S2, S2.sheets[Math.max(i, 0)]); await c.ready([L]); } while (my === turn && same() !== i);   // another sheet opened while it loaded
     if (my !== turn) { L.el.remove(); return; }
     const y = here().syms[sel.sym], box = sel.box, name = net, at = netAt, shown = card.open, top = card.node.scrollTop, gone = i < 0 ? shName(here()) : "";
-    S = S2; cur = Math.max(i, 0); layers = [L]; hovKey = ""; gHov.replaceChildren(); index(); rowsS(); find.again(); c.swap(here().box, layers, i >= 0); calm = true;
+    S = S2; cur = Math.max(i, 0); layers = [L]; hovKey = ""; gHov.replaceChildren(); index(); rowsS(); told(); find.again(); c.swap(here().box, layers, i >= 0); N.again(); calm = true;
     if (gone) { calm = false; clear(); c.hud.textContent = tr(`Sheet ${gone} isn't in this revision`); return; }
     if (y) { const k = nearest(here().syms, y); if (k >= 0) pickSym(k, shown); else { clear(); c.hud.textContent = tr(`${y.ref} isn't in this revision`); } }
     else if (box) { if (box[0] !== box[2]) region(box, shown); }
@@ -890,7 +915,7 @@ async function checksPane(st, { signal, go }) {
         const goTo = async () => {
           await go(tab); const p = st.panes[tab]; if (!p || !p.focus) return;
           let sheet = null;
-          if (tab === "sch" && st.sch) { const sp = String(v.sheet || "/").replace(/\/$/, ""); sheet = sp ? st.sch.sheets.findIndex(s2 => s2.path.endsWith(sp)) : 0; if (sheet < 0) sheet = 0; }
+          if (tab === "sch" && st.sch) { const sp = String(v.sheet || "/").replace(/\/$/, ""); const all = st.sch.sheets, i = all.findIndex(s2 => s2.path === sp); sheet = Math.max(0, i >= 0 || !sp ? i : all.findIndex(s2 => s2.path.endsWith(sp))); }
           p.focus(refs.slice(0, 1), v.at, sheet);
         };
         li.addEventListener("click", goTo); li.addEventListener("keydown", e => { if (e.key === "Enter") goTo(); });
@@ -909,7 +934,7 @@ async function checksPane(st, { signal, go }) {
 // A 2D note is { view: "board" | "sch", target: the ref under it or "", at: [x, y] in mm, sheet: the sheet's path }.
 // Pins are drawn in the overlay at a fixed screen size; a click on one opens it in the list. A note made in another tab opens there.
 // A comment on a part keeps where the part stood (place), so in every revision its pin goes to where the part is now. partAt(ref, near): that part here.
-function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt = () => null, onOpen = () => {}, onKept = () => {}, called = () => null }) {   // called(n): the parts in a region, for its name in the list; onKept: a comment was saved
+function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt = () => null, onOpen = () => {}, onKept = () => {}, onAim = () => {}, called = () => null }) {   // called(n): the parts in a region, for its name in the list; onKept: a comment was saved; onAim: commenting begins
   const doc = notesDoc(st);
   let c = null, api = null, notes = [], sel = 0, aim = !!st.aim, asking = null, loaded = null, left = draftOf(doc + " " + view);   // asking: the open box { f, at, sheet, area }; left: one half-written when the panel closed
   const g = s("g", { class: "cad-pins" });
@@ -951,7 +976,7 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
   /** A comment that was half-written when the panel closed: its box again, at its part, once the drawing it is on is up. */
   function resume() {
     if (!left || !c || !c.W || view === "sch" && (left.sheet || "") !== sheet()) return;
-    const d = left; left = null; if (!asking) ask(d.place ? follow(d.at, d.place, partAt(d.target, d.place)) : d.at, d.target, d.area, d.words);
+    const d = left; left = null; if (!asking) ask(d.place ? follow(d.at, d.place, partAt(d.target, d.place)) : d.at, d.target, d.area, d.words, d.rev);
   }
   function toggle(on) {
     side.hidden = !on; tool.setAttribute("aria-pressed", String(on)); on ? st.room.open("comments", () => toggle(false)) : st.room.close("comments");
@@ -960,17 +985,17 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
   // Commenting (aim) is on until a comment is kept, or C, the button or Escape. The list and the card step aside (cad.css
   // .cad-aim), so any spot can be clicked. st.aim carries it from tab to tab.
   const aimOn = () => { st.aim = aim; add.setAttribute("aria-pressed", String(aim)); hint.hidden = !aim; if (c) { c.el.classList.toggle("cad-aim", aim); c.aim = aim; } };
-  function start() { aim = true; hint.textContent = tr(touch() ? "Tap a part or drag a box. Press + Comment again to stop." : "Click a part or drag a box. Esc stops."); aimOn(); if (c) c.el.focus({ preventScroll: true }); }
+  function start() { onAim(); aim = true; hint.textContent = tr(touch() ? "Tap a part or drag a box. Press + Comment again to stop." : "Click a part or drag a box. Esc stops."); aimOn(); if (c) c.el.focus({ preventScroll: true }); }
   function stop() { aim = false; aimOn(); }
   const back = () => asking ? asking.f._shut() : stop();   // Escape: the open box first (its own cancel: the words are let go too), then commenting itself
   hint._shut = back;   // the panel's Escape (ui/preview.js) comes here, wherever the focus is
-  function ask(at, target, area = null, words = "") {   // area: the box dragged for it, drawn while the words are written; words: what was typed before the panel closed
+  function ask(at, target, area = null, words = "", rev = st.at()) {   // area: the box dragged for it, drawn while the words are written; words: what was typed before the panel closed; rev: what it is about, whatever is shown by the time it is added
     const on = view === "sch" ? sheet() : "", text = asking ? asking.f.words() : words, stood = target ? partAt(target, at) : null;   // aimed again with words in the box: they come along
     const shut = () => { f.remove(); asking = null; draw(); c.el.focus({ preventScroll: true }); };
-    const name = titleOf({ target, sheet: on }, called), f = noteBox({ title: name || (view === "sch" ? "Schematic" : "Board"), place: name && name !== tr("Region") ? "Comment on " + name : "Comment", text, cancel: shut, send: sendAll, kept: { key: doc + " " + view, at: { at, target, area, sheet: on, place: stood } },
+    const name = titleOf({ target, sheet: on }, called), f = noteBox({ title: name || (view === "sch" ? "Schematic" : "Board"), place: name && name !== tr("Region") ? "Comment on " + name : "Comment", text, cancel: shut, send: sendAll, kept: { key: doc + " " + view, at: { at, target, area, sheet: on, place: stood, rev } },
       save: async words => {
         if (!api) await load();
-        notes = await api.add({ view, target: target || "", at: [+at[0].toFixed(3), +at[1].toFixed(3)], sheet: on, text: words, area, place: stood, rev: st.rev || "" });
+        notes = await api.add({ view, target: target || "", at: [+at[0].toFixed(3), +at[1].toFixed(3)], sheet: on, text: words, area, place: stood, rev });
         sel = notes.length ? notes[notes.length - 1].id : 0; shut(); stop(); onKept(); if (side.hidden) toggle(true); else fill(); nl.show();
       } });
     keep(f); if (asking) asking.f.remove();
@@ -1006,6 +1031,7 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
     notes: () => notes, pins: () => g.childNodes.length, aiming: () => aim,
     attach(cv) { c = cv; c.aim = aim; c.ov.append(g); c.el.append(side, hint); aim ? start() : aimOn(); draw(); new ResizeObserver(() => { resume(); clear(); }).observe(c.el); },
     redraw: () => { draw(); resume(); },
+    again: () => { draw(); fill(); },   // another version or sheet is up: which parts it has
     // A click: with note (Shift, or commenting is on) it places a comment, else one on a pin opens it. True when it took the click.
     click(pt, note) {
       if (note) { ask(pt, targetAt(pt)); return true; }
@@ -1032,7 +1058,7 @@ async function board3dPane(st, { signal, go, was }) {
   const m = await import("./model3d.js");
   const which = { path: st.pcbPath, ...(st.ref ? { ref: st.ref } : {}), ...(st.rev ? { rev: st.rev } : {}) }, r = await m.mesh(which, signal);
   const miss = [r.blocks ? `${r.blocks} part${r.blocks === 1 ? "" : "s"} drawn as ${r.blocks === 1 ? "a plain block" : "plain blocks"}` : "", r.missing_n ? `${r.missing_n} part model${r.missing_n === 1 ? "" : "s"} not found` : ""].filter(Boolean).map(x => tr(x)).join(" · ");
-  const v = m.viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread, from: was && was.at ? was.at() : null, rev: () => st.rev, onRev: st.goRev, onCompare: st.goCompare, room: st.room,
+  const v = m.viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread, from: was && was.at ? was.at() : null, rev: st.at, onRev: st.goRev, onCompare: st.goCompare, room: st.room,
     real: async () => {
       const q = await m.mesh({ ...which, real: 1 }), url = f => API + "bin?" + new URLSearchParams({ key: q.key, f });
       const ray = async (view, step, who, stop) => { const p = await m.mesh({ ...which, key: q.key, who, ray: view, step }, stop); return p.f ? { src: url(p.f), more: p.more } : null; };

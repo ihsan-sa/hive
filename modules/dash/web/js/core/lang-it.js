@@ -139,7 +139,7 @@ export default {
   "Download": "Scarica",
   "Built from": "Generato da",
   "How you want answers fits in 2000 characters.": "Come vuoi le risposte sta in 2000 caratteri.",
-  "Empty means no limit. Saves when you leave the box.": "Vuoto significa nessun limite. Si salva quando esci dal campo.",
+  "Empty means no limit, even when the computer is overloaded. Saves when you leave the box.": "Vuoto significa nessun limite, anche quando il computer è sovraccarico. Si salva quando esci dal campo.",
   "no limit": "nessun limite",
   "Keep work moving": "Tieni il lavoro in movimento",
   "How often to keep work moving": "Ogni quanto tenere il lavoro in movimento",

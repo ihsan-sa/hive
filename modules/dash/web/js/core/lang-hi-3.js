@@ -718,7 +718,7 @@ export default {
     [/^(\d+)% left$/, "$1% बचा"],
     [/^(\d+) for you$/, "$1 आपके लिए"],
     [/^(\d+) waiting on you$/, "$1 आपकी प्रतीक्षा में"],
-    [/^(\d+) working$/, "$1 काम कर रहे हैं"],
+    [/^(\d+) working$/, (_, n) => n === "1" ? "1 काम कर रहा है" : `${n} काम कर रहे हैं`],
     [/^(\d+) open requests?$/, "$1 खुले अनुरोध"],
     [/^(\d+) things? waits? on you, newest first\.$/, (_, n) => n === "1" ? "1 चीज़ आपकी प्रतीक्षा में है, सबसे नई पहले।" : `${n} चीज़ें आपकी प्रतीक्षा में हैं, सबसे नई पहले।`],
     [/^(\d+) things? waits? on you, what holds up the most first\.$/, (_, n) => n === "1" ? "1 चीज़ आपकी प्रतीक्षा में है, जो सबसे ज़्यादा काम रोक रही है वह पहले।" : `${n} चीज़ें आपकी प्रतीक्षा में हैं, जो सबसे ज़्यादा काम रोक रही है वह पहले।`],
@@ -730,7 +730,7 @@ export default {
     // the usage pill's title (shell.js appBits) is in lang-es-5.js, whole: this one left its middle in English
     // E18w
     [/^Agent ([a-z][\w-]*)$/, "एजेंट $1"],
-    [/^(\d+) running · (\d+) (threads?|conversations?)(?: · (.+))?$/, (_, r, n, w, c) => `${r} चल रहे · ${n} ${w.startsWith("t") ? "थ्रेड" : "बातचीतें"}${c ? " · " + c : ""}`],
+    [/^(\d+) running · (\d+) (threads?|conversations?)(?: · (.+))?$/, (_, r, n, w, c) => `${r} चल ${r === "1" ? "रहा" : "रहे"} · ${n} ${w.startsWith("t") ? "थ्रेड" : "बातचीतें"}${c ? " · " + c : ""}`],
     [/^Who (\S+) works with: (\d+) nodes?\.$/, "$1 किसके साथ काम करता है: $2 नोड।"],
     [/^Version (\d+) of (\d+) of this page$/, "इस पेज का संस्करण $1 / $2"],
     [/^An older version \((\d+) of (\d+)\), as it was then\.$/, "एक पुराना संस्करण ($2 में से $1), जैसा वह तब था।"],
