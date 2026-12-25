@@ -11,7 +11,12 @@
 A session works on an uploaded copy of one git repo: the branch that is checked out, with its history, and with --edits yes the uncommitted
 edits to its tracked files. It can't read the board, the kb or this computer.
 ~/.hive/cloud.jsonl has one JSON line per event, and the lines with one id add up to its row. A row doesn't know how its session
-is doing: it says running until somebody marks it done, and `checked` is when somebody last looked."""
+is doing: it says running until somebody marks it done, and `checked` is when somebody last looked.
+
+Sessions start in Claude Code's auto mode, so they rarely stop to ask for permission. One that does shows it neither in its row nor in
+list_events. If nothing moves, call the RemoteTrigger tool with get_run_log, under the login the session runs on: it's stuck when a
+`permission prompt` line has no `tool_result` after it. `hive cloud say` doesn't free it, the message only waits in line. Somebody presses
+Allow on its page, or you mark it failed and start the job again."""
 import argparse, binascii, bz2, contextlib, datetime as dt, fcntl, gzip, hashlib, io, json, lzma, os, re, shlex, shutil, signal, subprocess, sys, tarfile, tempfile, time, zipfile
 from pathlib import Path
 from urllib.parse import unquote

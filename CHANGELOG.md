@@ -4,6 +4,38 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Best deal: the cheaper ones are named, 2026-12-25
+
+- When you ask for the best deal on something new, the agent's answer is compared with its own search before it is sent. If a cheaper offer from the shop itself, or one many buyers rate well, is left out, the answer is held back until it's named. An offer whose page the shop wouldn't open counts too.
+- The search opens eight product pages instead of six, starting with the cheapest from the shops themselves, rated or not.
+- Staples' items were often counted as out of stock, because the search read the page before Staples had filled in its stock and sale prices. It now waits for them.
+- Shipping counts. A pick at $19.97 plus $7.97 to ship is compared as $27.94, when the answer gives the shipping or the shop's list does.
+- The answer has to name the shops the search tried and couldn't read, and can't say a shop refused when it was never tried.
+- Not covered: an agent that posts without the check. Other shops are read as before.
+
+## A file the browser can't save, 2026-12-25
+
+- When the browser can't save files you attached but haven't sent, the line under them no longer says there is no room. It says "Your browser couldn't save these files", because a private window can refuse them too.
+
+## Circuit boards in 3D without the yellow specks, 2026-12-24
+
+- In a board's 3D view, copper no longer shines through the green as yellow specks and streaks.
+
+## A moved project's board gets its ray-traced picture again, 2026-12-24
+
+- **Real look** could stop drawing its ray-traced picture for good after you moved or renamed a board's project folder. It happened to boards with parts that have no 3D model. The picture now comes back by itself.
+
+## Names instead of codes on Lineage and Hive, 2026-12-24
+
+- On the **Hive** page, the lists of agents under Usage and History name each agent by the work it's on, such as "Budget's agent". On a computer, hover over the name to see its code.
+- On **Lineage**, the panel beside the picture names agents the same way, and shows what they do and write in plain words.
+- That panel now stays inside its edges. Before, a long conversation title pushed the Close button out of sight.
+- The search box on Lineage finds an agent or a conversation by the name you see. Its code still works too. At computer size the box is wider, so its hint fits in English. In French, Italian, Spanish and Portuguese its last letters can still be cut.
+- A dashed line on Lineage runs to every other conversation an agent posted in. The legend under the picture now says so.
+- When an agent posts, a dot runs along the line to that conversation. Before, a post outside the agent's main conversation showed nothing.
+- In the nine other languages, some lines on Lineage were half English. They are translated in full now.
+- Not checked yet: a real phone.
+
 ## Every helper says what it is, 2026-12-24
 
 - Each helper in the agent lists now says what it is: a subagent, a claude -p run, a codex run, a workflow or a cloud session. Next to it you see what started it, such as another subagent, a script or a terminal session.
@@ -300,7 +332,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - Someone with a link can open that one page. The rest of your Hive stays behind your own sign-in.
 - The app opens nothing by itself: you make the two applications in Cloudflare.
 - Changing who can reach your Hive from outside no longer drops the address share links use.
-- The steps are also in [the guide](https://github.com/ihsan-sa/hive/blob/main/docs/tutorials/07-remote.md).
+- The steps are also in [the guide](https://github.com/ihsan-sa/hive/blob/v2/docs/tutorials/07-remote.md).
 
 ## Sharing settings keep your last choice, 2026-12-24
 
@@ -312,7 +344,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - You can set up your phone from the app now. **Settings**, **Devices and sign-in**, **Set up with Tailscale** shows the three steps: install Tailscale, run one command, and tick your phone. Then scan the QR code. It needs a Hive on a Linux computer or server.
 - Only the devices you tick get in, and you can only tick your own. A ticked device can do everything in the app, so keep it locked. **Turn off** stops it at once.
 - The app opens nothing by itself: you run the command.
-- The steps are also in [the guide](https://github.com/ihsan-sa/hive/blob/main/docs/tutorials/07-remote.md).
+- The steps are also in [the guide](https://github.com/ihsan-sa/hive/blob/v2/docs/tutorials/07-remote.md).
 
 ## Documents save while you type, 2026-12-24
 

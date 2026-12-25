@@ -180,10 +180,15 @@ function groups(L) {
   return [...P.values()].sort((x, y) => (!x.focus - !y.focus) || (y.asks > 0) - (x.asks > 0) || y.n - x.n)
     .map(g => ({ ...g, tracks: [...g.tracks.values()].sort((x, y) => (!x.track - !y.track) || (y.asks > 0) - (x.asks > 0) || y.rows.length - x.rows.length) }));
 }
+/** What runs with no agent of this page above it, for Also running: processes no board agent started, and the running helpers of an agent that isn't up now. */
+function runAlso(L, helpers) {
+  const up = new Set(L.rows.map(x => x.a ? x.a.name : x.name));
+  return [...liveLoose().flatMap(g => g.rows), ...[...helpers].filter(([n]) => !up.has(n)).flatMap(([, rs]) => rs)];
+}
 function working(ctx) {
   if (Date.now() - M.helpAt > 60000) { M.helpAt = Date.now(); loadHelpers(false); }
   const L = runList(), helpers = liveHelpersBy();
-  if (!L.rows.length) return [pauseRow(ctx), h("p", { class: "hv-none" }, "No agents are working right now."), alsoRunning(liveLoose())];
+  if (!L.rows.length) return [pauseRow(ctx), h("p", { class: "hv-none" }, "No agents are working right now."), alsoRunning(runAlso(L, helpers))];
   // On a phone each track shows its first FOLD agents (and every one waiting on the person, who come first) and a Show N more:
   // 28 running agents at 144 px a row made the Working tab 5635 px tall at 390 (Dec 3 nightly, drive_sweep_390_live, over its 5000)
   const phone = laPhone();   // the one phone width the CSS uses too (700 px, looka.js PHONE; design-pass-1221 #4)
@@ -199,7 +204,7 @@ function working(ctx) {
       h("h2", { class: "hv-proj-h" }, g.focus ? h("a", { href: href("focus", g.focus) }, lit(focusName(g.focus))) : "Not on a project", h("span", { class: "hv-n" }, plural(g.n, "agent")), projPause(g.focus, ctx)),
       g.tracks.map(t => t.track
         ? h("div", { class: "hv-track", "data-key": "t:" + t.track.key }, h("h3", { class: "hv-track-h" }, t.track.name), list(t.rows, (g.focus || "") + "|" + t.track.key))
-        : h("div", { class: "hv-track", "data-key": "t:", "data-loose": "" }, g.tracks.length > 1 ? h("h3", { class: "hv-track-h" }, "Not on a track") : null, list(t.rows, (g.focus || "") + "|")))))), alsoRunning(liveLoose())];
+        : h("div", { class: "hv-track", "data-key": "t:", "data-loose": "" }, g.tracks.length > 1 ? h("h3", { class: "hv-track-h" }, "Not on a track") : null, list(t.rows, (g.focus || "") + "|")))))), alsoRunning(runAlso(L, helpers))];
 }
 
 // ---- Usage: the totals, and Show more under them (the person, 11300902d88f; they stood over the Working list until 12-22): every agent's numbers and who started whom ----

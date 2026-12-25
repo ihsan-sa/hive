@@ -1083,6 +1083,47 @@ PAUSE_PARKED_MAX_S = 600   # such a run is tried again when its stream grows, el
 PAUSE_STOP_S = 300    # a run the ask can't reach (a helper, several shells or steps) is stopped this long after the pause
 pause_tries = {}      # run key -> [stage, last try, done, tries in a row parked, its stream's size then]
 
+def pause_asks(want):
+    """An agent in the sandbox can't read tiers.json, so each run a pause holds gets a file of its own, ~/.hive/pause-ask/<run key>
+    ({"tier", "paused"}), in a folder its box sees live and read-only: inbox._holding reads it there. WANT is {run key: that}; every other
+    file goes (the pause lifted, or the run is over), after a last look at what its hook did (boxed_mark)."""
+    f = STATE / "pause-ask"
+    try: have = {x.name for x in f.iterdir()}
+    except OSError: have = set()
+    for k in have - set(want):
+        if not k.startswith("."): boxed_mark(k)
+        try: (f / k).unlink()
+        except OSError: pass
+    for k, a in want.items():
+        text = json.dumps(a)
+        try:
+            if k in have and (f / k).read_text() == text: continue
+            f.mkdir(exist_ok=True); tmp = f / f".{k}.{os.getpid()}"; tmp.write_text(text); os.replace(tmp, f / k)
+        except OSError: pass
+
+def boxed_mark(key, t=None):
+    """What the hook of a run in the sandbox did about its pause (told, then ended) is in the box's own home. Copied to where the
+    rest of the starter reads it, so asking, ending and resuming go as they do outside. Any agent in there can write that file: it is opened as
+    data (no link, no pipe), counts only for the pause the starter itself wrote down for this run, goes only forward (told, then ended) and
+    never bears a time before the pause or after now. False ones win at most about three times the limit (each stage starts
+    the clock again), then stop_paused_steps stops the run whole."""
+    import plainfile
+    home, t = HOME / ".sandbox" / "home", time.time() if t is None else t
+    try:
+        a = json.loads((STATE / "pause-ask" / key).read_text()); tid, p = str(a["tier"]), a["paused"]; at = float(p["at"])
+        with plainfile.opened(home / ".hive" / "pause-told" / key, root=home, limit=1 << 12) as fh: m = fh.read().split()
+        if m[0] not in ("told", "ended") or m[2] != tid or m[0] == "told" and float(m[3]) != at or m[0] == "ended" and float(m[1]) < int(at): return
+        mark = STATE / "pause-told" / key
+        try: old = mark.read_text().split()
+        except OSError: old = []
+        if old[:1] == ["ended"] and float(old[1]) >= int(at) or m[0] == "told" and old[:1] == ["told"] and old[3:4] == [repr(at)]: return
+        when = int(min(max(float(m[1]), at), t))
+        mark.parent.mkdir(exist_ok=True); tmp = mark.with_name(f".{key}.{os.getpid()}")
+        tmp.write_text(f"{m[0]} {when} {tid}" + (f" {at!r}" if m[0] == "told" else "")); os.replace(tmp, mark)
+        row = {"at": when, "how": "told" if m[0] == "told" else "turn", "name": key.split("-", 1)[0], "tier": tid, "paused_at": p["at"], "by": p.get("by"), "boxed": True}
+        with (STATE / "pause-runs.jsonl").open("a") as fh: fh.write(json.dumps(row) + "\n")
+    except (OSError, ValueError, KeyError, IndexError, TypeError, OverflowError): return
+
 def stop_paused_steps(c, alive, t=None):
     """config pause_end (off unless set), the make-sure half of a pause (inbox.pause_note asks, inbox.pause_end ends the turn):
     the hook runs only when a tool call ends, so a run deep in one long command hears neither. Each tick, a run whose tier was
@@ -1090,8 +1131,12 @@ def stop_paused_steps(c, alive, t=None):
     after the pause if it was never asked ("ask": the hook then asks it), or PAUSE_GRACE_S after it was asked ("told": the hook
     then ends its turn). Once per stage. Each interrupt is logged ("interrupt") to ~/.hive/pause-runs.jsonl, and an open step that
     can't be interrupted (a helper, a web fetch, several shells) once as "not_reached", with what interrupt_step said.
+    A run no ask or interrupt can end is stopped whole and carries on in its session when the pause lifts (queue_pause_resume): any
+    run in a sandbox that goes on past its mode's stop time (from the ask, or from the pause if it never heard one: its hook's
+    marks are the agents' to write, so they may ask and end but not hold off the stop); and one of another harness (codex, kimi),
+    which has no interrupt, also when the hook marked its turn ended and it goes on anyway (E467).
     Reads tiers.json fresh each tick, so a resume interrupts nothing. Returns {name: what was done}."""
-    if not c.get("pause_end") or not worktiers: return {}
+    if not c.get("pause_end") or not worktiers: pause_asks({}); return {}
     t = time.time() if t is None else t
     for k in [k for k in pause_tries if k.split("-", 1)[0] not in alive]: pause_tries.pop(k)
     try: d = worktiers.load(strict=True)
@@ -1111,10 +1156,11 @@ def stop_paused_steps(c, alive, t=None):
         s0 = min((b for r in alive.values() if r.get("at") and (b := began(r)) is not None), default=None)
         if s0 is not None: paused.update(inbox._offs(d, "", s0))
     except Exception: inbox = None
-    if not paused: return {}
-    newest, did = max(p["at"] for p in paused.values()), {}
+    if not paused: pause_asks({}); return {}
+    newest, did, boxed = max(p["at"] for p in paused.values()), {}, bool(box())
+    held_by = []   # (run, its record, tier id, the pause, its key)
     for n, r in alive.items():
-        if not r.get("thread") or not r.get("at") or is_warden(n) or r.get("harness", "claude-code") != "claude-code" or r.get("by") == "phone": continue
+        if not r.get("thread") or not r.get("at") or is_warden(n) or r.get("by") == "phone": continue
         if (start := began(r)) is None: continue
         if newest <= start: continue   # the cheap test first: thread_tier reads focus state
         try:
@@ -1123,23 +1169,31 @@ def stop_paused_steps(c, alive, t=None):
         except Exception: continue
         p = paused.get(tid)
         if not p or p["at"] <= start or str(p.get("by", "")).lower() == n: continue
-        key = f"{n}-{re.sub(r'[^0-9A-Za-z]', '', str(r['at']))}"   # inbox._run_key
+        held_by.append((n, r, tid, p, f"{n}-{re.sub(r'[^0-9A-Za-z]', '', str(r['at']))}"))   # inbox._run_key
+    pause_asks({key: {"tier": tid, "paused": p} for n, r, tid, p, key in held_by} if boxed else {})
+    for n, r, tid, p, key in held_by:
+        if boxed: boxed_mark(key, t)
         try: m = (STATE / "pause-told" / key).read_text().split()
         except OSError: m = []
-        if m[:1] == ["ended"]: continue
+        went_on = m[:1] == ["ended"] and m[3:4] != ["stopped"] and (boxed or r.get("harness", "claude-code") != "claude-code")   # only Claude Code is known to end its turn on the hook's word, and in the sandbox the word is an agent's
+        if m[:1] == ["ended"] and not went_on: continue
+        try: went_on = went_on and float(m[1]) >= int(p["at"])   # a mark from an earlier, lifted pause: not asked for this one, so it gets this pause's own time
+        except (ValueError, IndexError): went_on = False
         ref = max(p["at"], ran(r) or 0)   # a run that leaked past an older pause gets the same grace from its own start, not none (review of 1217194190b6)
-        try: stage, since = ("told", float(m[1])) if len(m) == 4 and m[0] == "told" and m[3] == repr(float(p["at"])) else ("ask", ref)  # asked for this pause, else not yet (inbox._mark)
+        try: stage, since = ("told", float(m[1])) if went_on or len(m) == 4 and m[0] == "told" and m[3] == repr(float(p["at"])) else ("ask", ref)  # asked for this pause, else not yet (inbox._mark)
         except ValueError: continue
         last, sk = pause_tries.get(key), (stage, p["at"])
         ask_s, stop_s = worktiers.grace(p, c) if hasattr(worktiers, "grace") else (PAUSE_GRACE_S, PAUSE_STOP_S)   # by its mode: hard 0/30, gentle the gentle limit (12171955f305)
+        if went_on: ask_s = 0
         if stage == "told": ask_s = max(ask_s, HARD_TOLD_S)   # a hard stop's told run gets its one step (the line on where it stood) before an interrupt
-        if t - since < ask_s: continue
-        if last and last[0] == sk:
+        late = boxed and t - since >= stop_s
+        if t - since < ask_s and not late: continue
+        if last and last[0] == sk and not (late and last[2] != "stopped"):
             if last[2] in (True, "stopped") or last[2] == "unreached" and t - ref < stop_s: continue   # reached, or left to end on its own until PAUSE_STOP_S
             if last[2] is False and t - last[1] < PAUSE_RETRY_S: continue
             if last[2] == "parked" and stream_size(r) == last[4] and t - last[1] < min(PAUSE_RETRY_S * 2 ** last[3], PAUSE_PARKED_MAX_S): continue   # 112822174fdf: not every 15 s all pause long
         base = {"at": int(t), "name": n, "thread": r["thread"], "tier": tid, "stage": stage, "paused_at": p["at"], "by": p.get("by"), "run_at": r["at"]}
-        try: what = interrupt_step(n, then=lambda w, b=base: pause_row(b, w))   # a signalled command is waited for on a thread of its own: the loop goes on
+        try: what = "in the sandbox, still going at the limit" if late else interrupt_step(n, then=lambda w, b=base: pause_row(b, w))   # a signalled command is waited for on a thread of its own: the loop goes on
         except Exception as e: what = f"{type(e).__name__}: {e}"[:200]
         if what is None or what in PAUSE_NOW:
             if what is not None: pause_row(base, what)
@@ -1152,7 +1206,7 @@ def stop_paused_steps(c, alive, t=None):
         elif what == PAUSE_PARKED:
             pause_tries[key] = [sk, t, "parked", last[3] + 1 if last and last[0] == sk and last[2] == "parked" else 0, stream_size(r)]
         elif what in PAUSE_LATER: pause_tries[key] = [sk, t, False]
-        elif stage == "told" or t - ref >= stop_s:   # asked and still going, or never able to hear the ask: the whole run stops
+        elif late or stage == "told" or t - ref >= stop_s:   # asked and still going, or never able to hear the ask: the whole run stops
             if not (last and last[0] == sk and last[2] == "unreached") and stage == "ask": pause_row(base, what)   # its not_reached line first
             pause_row(base, what, stop_paused_run(r, key, tid, t))
             pause_tries[key] = [sk, t, "stopped"]
@@ -1946,6 +2000,7 @@ def _running(st, by_hand, ended_files):
             died = None if hit or authed else died_unfinished(r.get("out"))
             if r["name"] in went_silent: died = "stalled"; went_silent.discard(r["name"]); cause.setdefault(r["name"], "stalled")
             elif died and r.get("boot") and r["boot"] != boot_id(): died = "restart"
+            if box(): boxed_mark(f"{r['name']}-{re.sub(r'[^0-9A-Za-z]', '', str(r.get('at', '')))}")   # its hook's last word, written since the last tick
             ended = pause_ended(r)   # its turn ended by a pause (inbox.pause_end): no carry-on, no relay of a half-way line
             if ended: died = None
             lined = line_mark(r)[:1] in (["ended"], ["hard"])   # a stop line ended its turn (inbox.line_end) or stopped it (stop_line_runs)

@@ -190,6 +190,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     const v3 = new T.Vector3(), box = new T.Box3();
 
     let model = null, parts = [], json = null, assoc = null, center = new T.Vector3(), size = 1, thin = 1;
+    let deep = [0.01, 100], ball = 1; const lift = { value: 0 };   // for planes(): how near and far the view last framed can see, the radius of the ball around the whole model, how far the dark lines come forward
     let sel = null, hov = null, explodeK = 0, moving = false, commenting = false, notes = [], noteSel = 0, flip = false;
     let asking = null;   // the open comment box: { f, o, at, box }
     let measuring = false, ruler = [], near = null;   // the points measured between, and the one under the pointer
@@ -232,7 +233,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       parts = top.children.map(o => { const name = nameOf(o, seen); o.userData.m3dName = name; return { o, p0: o.position.clone(), moved: new T.Vector3(), dir: new T.Vector3(), name }; });
       if (parts.length === 1 && parts[0].name === "Part" && title) parts[0].name = parts[0].o.userData.m3dName = title;   // a file with one part and no name for it: the file's own
       model.updateMatrixWorld(true);
-      box.setFromObject(model); box.getCenter(center); const s = box.getSize(new T.Vector3()); size = Math.max(s.x, s.y, s.z) || 1;
+      box.setFromObject(model); box.getCenter(center); const s = box.getSize(new T.Vector3()); size = Math.max(s.x, s.y, s.z) || 1; ball = s.length() / 2 || size / 2;
       thin = s.x <= s.y && s.x <= s.z ? 0 : s.y <= s.z ? 1 : 2;
       const flat = [s.x, s.y, s.z][thin] < 0.25 * size;
       // Each part's full-explode offset, scaled to the model: it spreads out SPREAD times its distance from the middle,
@@ -273,7 +274,16 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       d.normalize();
       const dist = standOff(camera, r);
       controls.target.copy(c); camera.position.copy(c).addScaledVector(d, dist);
-      camera.near = Math.max(dist / 1000, 1e-5); camera.far = dist * 100; camera.updateProjectionMatrix(); controls.update(); render();
+      deep = [Math.max(dist / 1000, 1e-5), dist * 100]; controls.update(); render();
+    }
+    /** Near and far, right before each drawing: as tight around the model as they go. A board's green lies 0.015 mm over its copper, and with the wide pair one step of
+     *  depth is more than that, so copper came through in specks. The dark lines come four of the wide pair's steps forward, so a track's still show through the green over it.
+     *  The wide pair stays while parts are away from their places, and in the real look, which takes a new pair for a move. */
+    function planes() {
+      const snug = !(look && look.on) && !moving && !explodeK && !parts.some(p => p.moved.lengthSq()), d = camera.position.distanceTo(center), R = ball * 1.02;
+      const [n, f] = snug ? [Math.max(d - R, T.MathUtils.clamp(camera.position.distanceTo(controls.target) / 20, ball / 1e5, ball / 400)), d + R] : deep;
+      lift.value = snug ? n * f / (f - n) / (standOff(camera, ball) / 1000) / 2 ** 21 : 0;
+      if (camera.near !== n || camera.far !== f) { camera.near = n; camera.far = f; camera.updateProjectionMatrix(); }
     }
 
     // ---- picking ----
@@ -486,6 +496,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     // ---- the dark lines along the edges, made after the first picture ----
     function drawEdges() {
       const lines = new T.LineBasicMaterial({ color: 0x15181d, transparent: true, opacity: 0.55, clippingPlanes: renderer.localClippingEnabled ? [clip] : null, visible: !(look && look.on) });
+      lines.onBeforeCompile = s => { s.uniforms.lift = lift; s.vertexShader = "uniform float lift;\n" + s.vertexShader.replace("#include <project_vertex>", "$&\n\tgl_Position.z -= lift * gl_Position.w;"); };
       if (edgeLines(T, model, lines, { drawn: render, done: () => { if (!dead) node.dataset.edges = ""; }, over: () => dead })) edges = lines;
     }
 
@@ -620,7 +631,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (controls.update()) need = true;
-      if (!need && !more) return; const moved = need; need = false;
+      if (!need && !more) return; const moved = need; need = false; planes();
       if (look && look.on) more = look.draw(moved); else { more = false; renderer.render(scene, camera); }   // the real look goes on sharpening for a second once the view rests
       if (moved) { placePins(); if (measuring) drawRule(); if (rays) rays.drew(); }
     };
@@ -649,7 +660,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       look: d => frame(null, d || HOME), side, real: realLook, moveMode, resetParts, explode, fitOut, section, comment, measure, undo: () => undo(), redo: () => undo(ahead, past),
       key: keyFn, openNote: id => openNote(id), loadNotes: () => loadNotes(), room: name => { const w = { parts: "tree", comments: "notes" }[name]; if (w && (w === "tree" ? tree : notesEl).hidden) side(w); }, select: (name, zoom = true) => { const p = findPart(name); if (p) { choose(p.o); if (zoom) frame(p.o); } return !!p; },   // zoom false: keep the whole view, just pick it
       reset: () => frame(null, HOME),
-      at: () => ({ eye: camera.position.toArray(), to: controls.target.toArray(), near: camera.near, far: camera.far, sel: sel ? label(sel) : "", ex: ex.value, sec: [secAxis.value, sec.value, flip],
+      at: () => ({ eye: camera.position.toArray(), to: controls.target.toArray(), near: deep[0], far: deep[1], sel: sel ? label(sel) : "", ex: ex.value, sec: [secAxis.value, sec.value, flip],
         off: parts.filter(p => !p.o.visible).map(p => p.name), moved: parts.filter(p => p.moved.lengthSq()).map(p => [p.name, p.moved.toArray()]),
         real: wantReal, ruler: measuring && ruler.map(p => p.toArray()), ask: asking && { of: asking.o === model ? "" : label(asking.o), at: asking.at.toArray(), words: asking.f.words(), rev: asking.rev } }),
       put: v => {
@@ -659,7 +670,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
         flip = !!v.sec[2];
         if (v.sec[0]) setSection(...v.sec); else sayState();
         const p = v.sel && findPart(v.sel); if (p) choose(p.o);
-        camera.position.fromArray(v.eye); controls.target.fromArray(v.to); camera.near = v.near; camera.far = v.far; camera.updateProjectionMatrix(); controls.update(); render();
+        camera.position.fromArray(v.eye); controls.target.fromArray(v.to); deep = [v.near, v.far]; controls.update(); render();
         if (v.real && real) realLook(true);
         if (v.ruler) { measure(true); ruler = v.ruler.map(p => new T.Vector3(...p)); drawRule(); }
         const o = v.ask && (v.ask.of ? (findPart(v.ask.of) || {}).o : model); if (o) askAt(o, new T.Vector3(...v.ask.at), v.ask.words, true, v.ask.rev);   // a comment half written when a save came in
@@ -676,6 +687,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       say(tr(touch() ? `${n} part${n === 1 ? "" : "s"}. Tap one to select it. Drag to turn, two fingers to move or zoom.` : `${n} part${n === 1 ? "" : "s"}. Click one to select it, double-click to zoom to it. Drag to turn, right-drag to pan.`) + (info ? " " + info : ""), true);
       api.ready = true; canvas.dataset.ready = ""; node.dataset.ready = "";
       node._m3d = { parts: () => parts.map(p => p.name), sel: () => sel && label(sel), api, notes: () => notes, pins: () => [...pins.children].filter(b => !b.hidden).length, off: () => off().length, ruler: () => ruler.map(p => p.toArray()), edges: () => { let n = 0; model.traverse(x => { n += !!x.userData.edge; }); return n; },
+        planes: () => ({ near: camera.near, far: camera.far, away: camera.position.distanceTo(center), ball, lift: lift.value }),   // for tests: what planes() chose for the picture on the screen
         // for tests: how far the parts sit from where they started (in model sizes), and how many pairs of parts still overlap
         spread: () => { model.updateMatrixWorld(true); const bs = parts.map(p => new T.Box3().setFromObject(p.o)), mv = parts.map(p => p.o.position.distanceTo(p.p0) / size).filter(x => x > 0);
           let o = 0, n = 0; for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (parts[i].dir.lengthSq() && parts[j].dir.lengthSq()) { n++; if (bs[i].intersectsBox(bs[j])) o++; }

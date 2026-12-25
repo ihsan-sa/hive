@@ -874,7 +874,7 @@ def _own_models(f):
     return sorted(out)[:400]
 
 
-_NEEDS, _NAMED, _SHAS, _OWN = {}, {}, {}, {}   # {board: ...}
+_NEEDS, _NAMED, _SHAS, _BLOCKS = {}, {}, {}, {}   # {board: ...}
 def _by_stat(kept, of, make):
     """MAKE(OF), kept until a file of OF (one, or a list) is saved again: a page asks for a board's key at every look, and a card with its models is 100 MB to read."""
     fs = of if isinstance(of, list) else [of]; now = [(str(p), s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_ino) for p in fs for s in [p.stat()]]; had = kept.get(fs[0])
@@ -930,7 +930,7 @@ def pcb_glb(f):
                   "--force", "-o", str(tmp), str(g)], tmp.parent, timeout=420)
         missing, n = _missing_models(p.stdout + p.stderr)
         return {"missing": missing[:40], "missing_n": n, "blocks": blocks, **_merge_prims(tmp)} if p.returncode == 0 else {"err": (p.stderr or p.stdout).strip()[-300:]}
-    r = _glb_out(f, sha, make); own = _by_stat(_OWN, f, lambda p: B.own_blocks(S.text(p)))
+    r = _glb_out(f, sha, make); own = _by_stat(_BLOCKS, f, lambda p: B.own_blocks(S.text(p)))
     if not own: return r
     shelves = _shelves(f); n = sum(any(B.near(x, f.resolve(), *shelves)[0] for x in names) for names in own)   # one that isn't there was counted as it was drawn
     return {**r, "blocks": r.get("blocks", 0) + n}   # counted here and not kept with the drawing, so a board drawn before says it too

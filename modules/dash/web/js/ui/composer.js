@@ -1705,7 +1705,7 @@ function filesRow(th, d) {
     f.url ? h("img", { src: f.url, alt: "" }) : h("b", null, (f.name.split(".").pop() || "file").slice(0, 4).toUpperCase()),
     h("span", { class: "cp-fn" }, h("span", null, f.name), h("span", { class: "meta" }, size(f.size))),
     h("button", { type: "button", class: "cp-x", title: "Remove " + f.name, "aria-label": "Remove " + f.name, onclick: () => { const [x] = d.files.splice(i, 1); if (x.url) URL.revokeObjectURL(x.url); keepFiles(d); refresh(); } }, "×"))),
-    d.holdSay ? h("p", { class: "cp-hold", role: "status", "data-key": "hold" }, d.hold === "lost" ? "Your browser has no room to save these files. Send them before you close or reload this page." : "Keep this page open: its file is still being saved.") : null);
+    d.holdSay ? h("p", { class: "cp-hold", role: "status", "data-key": "hold" }, d.hold === "lost" ? "Your browser couldn't save these files. Send them before you close or reload this page." : "Keep this page open: its file is still being saved.") : null);
 }
 /** Who the message would reach while it works (the agent it goes to, running now), or null. Only then can it interrupt. */
 /** E203i, E203k: the running agent this box reaches, in the app's look, or null. Its Stop is here (sendStop with an empty box, stopSend with words), not in the strip. */

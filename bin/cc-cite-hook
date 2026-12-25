@@ -23,6 +23,7 @@ EVERY = int(os.environ.get("HIVE_CITE_EVERY") or 3600)
 # timeout N, env, nice, nohup, exec, time), outside a heredoc body. The bare words anywhere matched 2.6% of Bash calls that
 # weren't posts (`grep 'hive post'`, a test script written by heredoc, a sandbox harness), refusing them and resetting web reads.
 POST_CMD = re.compile(r"(?:^|[;&|(`{]|\$\(|\bthen\b|\bdo\b|\belse\b)\s*(?:[A-Za-z_]\w*=\S*\s+|(?:timeout|env|nice|nohup|command|exec|time)\s+(?:-\S+\s+)*(?:\d\S*\s+)?)*"
+                      r"(?:\S*\bshop\s+draft\s+(?:--pick[= ]\s*\S+\s+)?--\s+)?"   # the best-deal check hands the post on (modules/shop)
                       r"(?:\S*/)?(?:hive|hive)\s+post\b(?!\s+(?:--help|-h)\b)", re.M)  # asking for the help is no post
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)(?:^\s*\2\s*$|\Z)", re.S | re.M)
 

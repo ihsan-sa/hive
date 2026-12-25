@@ -15,7 +15,7 @@ export default {
   "No connection. What you wrote is kept and goes by itself when you're back online.": "Keine Verbindung. Was du geschrieben hast, bleibt erhalten und geht von selbst raus, sobald du wieder online bist.",
   "Not sent. What you wrote is kept; Try again sends it.": "Nicht gesendet. Was du geschrieben hast, bleibt erhalten; Nochmal versuchen sendet es.",
   "Not sent: no connection. It goes by itself when you're back online.": "Nicht gesendet: keine Verbindung. Es geht von selbst raus, sobald du wieder online bist.",
-  "Your browser has no room to save these files. Send them before you close or reload this page.": "Dein Browser hat keinen Platz, um diese Dateien zu speichern. Sende sie, bevor du diese Seite schließt oder neu lädst.",
+  "Your browser couldn't save these files. Send them before you close or reload this page.": "Dein Browser konnte diese Dateien nicht speichern. Sende sie, bevor du diese Seite schließt oder neu lädst.",
   "Keep this page open: its file is still being saved.": "Lass diese Seite offen: Die Datei wird noch gespeichert.",
   "Your browser couldn't save the file. Keep this page open until this message is sent.": "Dein Browser konnte die Datei nicht speichern. Lass diese Seite offen, bis diese Nachricht gesendet ist.",
   "no connection. It goes by itself when you're back online": "keine Verbindung. Es geht von selbst raus, sobald du wieder online bist",

@@ -15,7 +15,7 @@ export default {
   "No connection. What you wrote is kept and goes by itself when you're back online.": "कनेक्शन नहीं है। आपने जो लिखा है वह सुरक्षित है और ऑनलाइन वापस आते ही अपने आप भेज दिया जाएगा।",
   "Not sent. What you wrote is kept; Try again sends it.": "नहीं भेजा गया। आपने जो लिखा है वह सुरक्षित है; \"फिर से प्रयास करें\" से यह भेजा जाएगा।",
   "Not sent: no connection. It goes by itself when you're back online.": "नहीं भेजा गया: कनेक्शन नहीं है। ऑनलाइन वापस आते ही यह अपने आप भेज दिया जाएगा।",
-  "Your browser has no room to save these files. Send them before you close or reload this page.": "इन फ़ाइलों को सहेजने के लिए आपके ब्राउज़र में जगह नहीं है। यह पेज बंद या फिर से लोड करने से पहले इन्हें भेज दें।",
+  "Your browser couldn't save these files. Send them before you close or reload this page.": "आपका ब्राउज़र ये फ़ाइलें सहेज नहीं सका। यह पेज बंद या फिर से लोड करने से पहले इन्हें भेज दें।",
   "Keep this page open: its file is still being saved.": "यह पेज खुला रखें: इसकी फ़ाइल अभी सहेजी जा रही है।",
   "Your browser couldn't save the file. Keep this page open until this message is sent.": "आपका ब्राउज़र फ़ाइल सहेज नहीं सका। यह संदेश भेजे जाने तक यह पेज खुला रखें।",
   "no connection. It goes by itself when you're back online": "कनेक्शन नहीं है। ऑनलाइन वापस आते ही यह अपने आप भेज दिया जाएगा",

@@ -433,10 +433,15 @@ html[data-look=a] .sa-frow>*{line-height:var(--ctl)}
   html[data-look=a] .la-hive .hv-sub:not(:has(.hv-asks)){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* an ask's "waits on you" wraps, never cut */
   html[data-look=a] .la-hive .hv-proj-h a{min-height:0;display:block;line-height:var(--tap);margin-block:-4px}   /* a 44 px target that takes no more room than the row */
   html[data-look=a] .la-hive .hv-proj-h{min-height:var(--ask-pick-h)}
-  html[data-look=a] .sa-frows{grid-template-columns:minmax(0,1fr) max-content;grid-auto-flow:row dense;padding-left:0}
-  html[data-look=a] .sa-frow>.sa-fon{grid-column:1/-1;line-height:16px;padding-bottom:10px}   /* where it runs goes under the row, so its time stays beside its task, and nearer to it than to the next */
-  html[data-look=a] .sa-frow:has(>.sa-fon:not(:empty))>:is(.sa-ftask,.sa-fage){line-height:24px}
-  html[data-look=a] .sa-frow>.sa-fon:empty{display:none}
+  html[data-look=a] :is(.sa-frows,.sa-also .sa-frows){display:block;padding-left:0}
+  html[data-look=a] .sa-frow{display:grid;grid-template:"task task age" "kind on on"/max-content minmax(0,1fr) max-content;column-gap:var(--s1)}   /* its task and time on the first line; its kind, what started it and where it runs under them, nearer to it than to the next */
+  html[data-look=a] .sa-frow>.sa-ftask{grid-area:task;line-height:24px}
+  html[data-look=a] .sa-frow>.sa-fage{grid-area:age;align-self:center;line-height:24px;padding-left:var(--s2)}
+  html[data-look=a] .sa-frow>.sa-fk{grid-area:kind;line-height:16px;padding-bottom:10px}
+  html[data-look=a] .sa-frow>.sa-fon{grid-area:on;line-height:16px;padding-bottom:10px}
+  html[data-look=a] .sa-frow>.sa-fon:not(:empty)::before{content:"· "}
+  html[data-look=a] .sa-fon .ref{min-height:0;padding-bottom:8px;margin-bottom:-8px}   /* its 24 px tap target reaches into the room under the line, not into the line */
+  html[data-look=a] .sa-frow[data-s=running]>.sa-ftask::before{content:"● ";color:var(--ok,var(--ink-2))}
   html[data-look=a] .sa-frow>:is(.sa-fst,.sa-fusd){display:none}
   html[data-look=a] .sa-ftask{min-width:0;overflow:hidden;text-overflow:ellipsis}
 }

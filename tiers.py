@@ -146,7 +146,7 @@ def signed_out(usage, paused, never=None):
 
 def gpt_week(now=None, cfg=None, seen=None):
     """ChatGPT's own weekly %, for a Hive with no Claude signed in: the lowest over its ChatGPT sign-ins, as one with room is enough. None when
-    there is nothing to compare with: a sign-in not read yet, a week that has reset since the reading, or work that goes to a key first
+    there is nothing to compare with (a limit for one model, which carries its name, isn't the Hive's week): a sign-in not read yet, a week that has reset since the reading, or work that goes to a key first
     (config.json's fallback chain), which has no week. cfg: config.json; seen: providers.json, which the dash renews every minute or so."""
     now = time.time() if now is None else now
     cfg = _config() if cfg is None else cfg
@@ -159,7 +159,7 @@ def gpt_week(now=None, cfg=None, seen=None):
     for n in gpt:
         s = seen.get(n) if isinstance(seen, dict) and isinstance(seen.get(n), dict) else {}
         if s.get("logged_in") is False and not str(s.get("error") or "").startswith("no reply"): continue   # signed out of: no room there
-        w = [w["used"] for w in s.get("windows") or [] if isinstance(w.get("used"), (int, float)) and (w.get("minutes") or 0) > 1440   # not the 5-hour one
+        w = [w["used"] for w in s.get("windows") or [] if isinstance(w.get("used"), (int, float)) and (w.get("minutes") or 0) > 1440 and not w.get("model")   # not the 5-hour one
              and not (isinstance(w.get("resets"), (int, float)) and w["resets"] <= now)]
         if not w: return None
         weeks.append(max(w))

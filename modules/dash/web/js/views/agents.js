@@ -10,7 +10,7 @@ import { button, empty, waiting, input, pageHeader, seg, stats, toolbar, pageNav
 import { heldRoom } from "../core/room.js";
 import { lookA } from "../ui/looka.js";
 import { agentAvatar, agentRef, threadRef } from "../ui/refs.js";
-import { helperFold, costText, helperCount, helperKey, helperState, helperTag, hModel, hx, openHelper, ownerOf, took, tookText } from "../ui/helpers.js";
+import { helperFold, callsText, costText, costWhy, fromLine, helperCount, helperKey, helperState, helperWho, hModel, kindWord, openHelper, ownerOf, took, tookText } from "../ui/helpers.js";
 
 const STATUS = [["all", "Any status"], ["running", "Running"], ["queued", "Waiting to start"], ["ended", "Ended"], ["killed", "Killed"], ["limited", "Stopped at a limit"], ["failed", "Failed"]];
 const BY = [["all", "Started by anyone"], ["person", "Started by a person"], ["agent", "Started by an agent"], ["system", "Started by the Hive"]];
@@ -98,32 +98,31 @@ const SHOW = [["agents", "Agents"], ["helpers", "Helpers"], ["both", "Both"]];
 const showMode = () => { const v = getPref("agents.show", "agents"); return SHOW.some(x => x[0] === v) ? v : "agents"; };
 const hT = v => (v ? Date.parse(v) : 0);
 const hEnded = r => r.state !== "running";
-/** The helpers the page's search, status and time filters keep (the last 7 days is all the server reads). Search also matches the helper's type and task. */
+/** The helpers the page's search, status and time filters keep (the last 7 days is all the server reads). Search also matches the helper's kind, type, task and what it was started from. */
 function helperRows(search = true) {
   const rows = (S.helpers && S.helpers.rows) || [], words = !search ? [] : L.q.toLowerCase().split(/\s+/).filter(Boolean), from = L.since === "all" ? 0 : Date.now() - +L.since * DAY;
   return rows.filter(r => (L.status === "all" || (L.status === "running" ? r.state === "running" : L.status === "ended" ? hEnded(r) : false)) && (r.state === "running" || hT(r.start) >= from)
-    && (!words.length || (x => words.every(w => x.includes(w)))([r.agent, r.by, r.type, r.desc, hModel(r), r.harness, r.state, r.agent_thread ? threadTitle(r.agent_thread) : ""].join(" ").toLowerCase())));
+    && (!words.length || (x => words.every(w => x.includes(w)))([r.agent, r.by, r.via, kindWord(r), r.type, r.desc, hModel(r), r.harness, r.state, r.agent_thread ? threadTitle(r.agent_thread) : ""].join(" ").toLowerCase())));
 }
-const hWho = r => h("span", { class: "sa-who", title: r.type || null }, hx(r), helperTag(r), h("span", { class: "sa-type" }, r.type || "helper"));   // the word "helper" before the type: a narrow column cuts the type, never the mark
 const hTask = r => h("a", { href: "#", class: "sa-desc", title: r.desc || null, onclick: e => { e.preventDefault(); openHelper(r); } }, r.desc || "(no task given)");
-const hCost = r => h("span", { title: r.usd == null && r.harness === "codex" ? "Codex doesn't report what a helper cost" : "At API list prices; counted inside its owner's cost" }, costText(r));
+const hCost = r => h("span", { title: r.usd == null ? costWhy(r) : "At API list prices; counted inside its owner's cost" }, costText(r));
 const hStart = r => (r.start ? h("span", { title: r.start }, stamp(hT(r.start)).replace(/^\w+, /, "")) : "–");
 /** The flat list's own columns (Show: Helpers). */
 const HCOLS = [
-  { k: "who", label: "Helper", cls: "ag-n", get: r => r.type || "", render: hWho },
+  { k: "who", label: "Helper", cls: "ag-n", get: r => kindWord(r) + " " + (r.type || ""), render: helperWho },
   { k: "state", label: "Status", cls: "ag-st", get: r => r.state || "", render: helperState },
   { k: "start", label: "Started", get: r => hT(r.start), render: hStart },
-  { k: "agent", label: "Owner agent", get: r => r.agent || r.by || "", render: r => h("span", { class: "sa-of" }, ownerOf(r)) },   // a process no agent started shows what did ("tmux session h2build")   // the agent that started it (the person asked for "owner agent" by name)
+  { k: "agent", label: "Owner agent", get: r => r.agent || r.by || "", render: r => h("span", { class: "sa-of" }, ownerOf(r), r.agent && fromLine(r) ? h("span", { class: "sa-via" }, h("span", { class: "sa-sep" }, " · "), fromLine(r)) : null) },   // the agent that started it (the person asked for "owner agent" by name), and the script or helper in between; a process no agent started shows what did ("tmux session h2build")
   { k: "desc", label: "Task", cls: "clip ag-on", get: r => r.desc || "", render: hTask },
   { k: "model", label: "Model", cls: "ag-m", get: r => hModel(r), render: r => hModel(r) },
   { k: "took", label: "Took", num: 1, get: r => took(r) || 0, render: tookText },
   { k: "usd", label: "Cost", num: 1, get: r => r.usd ?? -1, render: hCost },
 ];
-const HW = { who: "minmax(210px,1.2fr)", state: "80px", start: "130px", agent: "140px", desc: "minmax(180px,2fr)", model: "100px" };
+const HW = { who: "minmax(210px,1.2fr)", state: "80px", start: "104px", agent: "140px", desc: "minmax(172px,2fr)", model: "96px" };
 const hsort = () => getPref("agents.hsort", { k: "start", d: -1 });
 /** A helper as a row of the agents' own columns (Show: Both), under its owner: the cells that mean something for a helper, the rest blank. */
-const H_IN = { name: hWho, status: helperState, spawned: hStart, thread: (r, stack) => h("span", { class: "sa-of" }, stack ? null : r.agent ? "owner " : "by ", ownerOf(r)),   // a phone row labels the cell "Owner agent" itself on: hTask, model: r => hModel(r),
-  ran: tookText, lastSeen: r => (r.state === "running" ? "now" : r.end ? ago(hT(r.end)) : "–"), usd: hCost, calls: r => (r.calls != null ? int(r.calls) : "–"), tools: r => (r.tools != null ? int(r.tools) : "–") };
+const H_IN = { name: helperWho, status: helperState, spawned: hStart, thread: (r, stack) => h("span", { class: "sa-of" }, stack ? null : r.agent ? "owner " : "by ", ownerOf(r)),   // a phone row labels the cell "Owner agent" itself
+  on: hTask, model: r => hModel(r), ran: tookText, lastSeen: r => (r.state === "running" ? "now" : r.end ? ago(hT(r.end)) : "–"), usd: hCost, calls: callsText, tools: r => (r.tools != null ? int(r.tools) : "–") };
 
 // A column's track in the grid rows' --cols: the words get the spare room, the rest their usual width
 const W = { name: "minmax(120px,1fr)", status: "90px", spawned: "130px", thread: "minmax(140px,1.2fr)", on: "minmax(150px,2fr)", from: "110px", model: "110px", account: "110px", lastSeen: "100px" };

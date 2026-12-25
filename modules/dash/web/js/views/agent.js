@@ -1,7 +1,7 @@
 // The Agent page: one agent. What it is doing now and whether it is stuck, its numbers, its cost over its life,
 // its recent steps, its threads, what it changed, who it talks to, its sessions and posts.
 // agentPage(name) is the whole page; the side panel (ui/panel.js) draws the same thing in a narrower container.
-import { h } from "../core/dom.js";
+import { h, join } from "../core/dom.js";
 import { S, OUTSIDE, SYS, jget, loadAgentCosts, loadHelpers, post, poll, can } from "../core/store.js";
 import { agentCard, agentSpend, agentState, costsPending, agentStatus, agentLabel, isAgent, isRunning, isWarden, modelName, WARDEN_HINT, sEnd, sEndAt, displayText, agentOn, agentSay, helpersOf } from "../core/model.js";
 import { helperList, took } from "../ui/helpers.js";
@@ -416,7 +416,7 @@ function agentPageA(n) {
       { label: "Changed", value: w ? plural(w.nfiles, "file") : figPending("6ch"), note: w ? [plural(w.ncommits, "commit"), w.prs.length ? plural(w.prs.length, "PR") : null, started.length ? `started ${plural(D.startedNames.length, "agent")}` : null].filter(Boolean).join(", ") : null },
     ]),
     D.life.chart ? section({ title: "Over its life", info: D.life.note }, D.life.chart) : null,
-    hp.length ? section({ title: "Helpers", note: `${plural(hp.length, "helper")}, last 7 days${hRun ? `, ${hRun} running` : ""}` }, helperList(n, hp, { update: () => again && again() })) : null,
+    hp.length ? section({ title: "Helpers", note: join([plural(hp.length, "helper"), "last 7 days", hRun ? `${hRun} running` : null].filter(Boolean), ", ") }, helperList(n, hp, { update: () => again && again() })) : null,
     cols(
       section({ title: "Threads" }, table({
         rows: threads.slice(0, 20), key: r => r.name, empty: "No threads.", caption: `${n}'s threads`,

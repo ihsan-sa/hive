@@ -15,7 +15,7 @@ export default {
   "No connection. What you wrote is kept and goes by itself when you're back online.": "연결되지 않았습니다. 쓴 내용은 그대로 남아 있고, 다시 온라인이 되면 자동으로 보내집니다.",
   "Not sent. What you wrote is kept; Try again sends it.": "보내지 않았습니다. 쓴 내용은 그대로 남아 있습니다. '다시 시도'를 누르면 보내집니다.",
   "Not sent: no connection. It goes by itself when you're back online.": "보내지 않음: 연결되지 않았습니다. 다시 온라인이 되면 자동으로 보내집니다.",
-  "Your browser has no room to save these files. Send them before you close or reload this page.": "브라우저에 공간이 없어 이 파일들을 저장할 수 없습니다. 이 페이지를 닫거나 새로고침하기 전에 보내세요.",
+  "Your browser couldn't save these files. Send them before you close or reload this page.": "브라우저가 이 파일들을 저장하지 못했습니다. 이 페이지를 닫거나 새로고침하기 전에 보내세요.",
   "Keep this page open: its file is still being saved.": "이 페이지를 열어 두세요. 파일을 아직 저장하고 있습니다.",
   "Your browser couldn't save the file. Keep this page open until this message is sent.": "브라우저가 파일을 저장하지 못했습니다. 이 메시지가 전송될 때까지 이 페이지를 열어 두세요.",
   "no connection. It goes by itself when you're back online": "연결되지 않았습니다. 다시 온라인이 되면 자동으로 보내집니다",

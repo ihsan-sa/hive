@@ -268,6 +268,7 @@ PROJECT_SAID = re.compile(r"(?:^|[\s'\"`=:;,(<>&|])(?:(?:~|\$HOME|\$\{HOME\}|" +
 def folder_project(d):
     """The project a folder is in: projects/NAME. A git working copy, wherever it is and whatever it is called, is its project's: it says
     in its .git file which one it was made from. None for any other folder."""
+    if "\0" in str(d): return None   # no folder has one in its name, and asking the disk about it is an error that would lose the caller's other rows
     d = Path(d); rel = d.relative_to(PROJECTS).parts if d.is_relative_to(PROJECTS) else ()
     for p in (d, *d.parents):
         if p in (HOME, PROJECTS) or os.path.isdir(p / ".git"): break
@@ -2966,20 +2967,22 @@ class Subagents:
             if self.mod is None:
                 spec = importlib.util.spec_from_file_location("h2_subagents", self.TOOL); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); self.mod = m
             keep = {"harness", "id", "parent", "type", "desc", "model", "mode", "depth", "start", "end", "state", "calls", "tools", "out_tokens", "usd", "file", "agent", "agent_thread", "moved",
-                    "kind", "pid", "by", "cwd", "machine"}   # kind process / workflow: a claude or codex process outside an agent's run, or a Workflow script; by: what started it when no agent did
+                    "kind", "pid", "by", "via", "cwd", "machine", "url", "login", "checked"}   # kind: subagent, process (a claude or codex of its own), workflow or cloud; by: what started it when no agent did; via: the script an agent's process came from; url, login, checked: a cloud session's
             if self.kept_at is None: self.memo, self.kept_at = {**self.kept(), **self.memo}, 0
             got = self.mod.collect(time.time() - self.days * 86400, self.memo)
             if time.time() - self.kept_at > self.KEEP_S: self.keep(); self.kept_at = time.time()
             seen = {r.get("file") for r in got}
             for f in [f for f in self.memo if f not in seen and not self.stays(f)]: del self.memo[f]   # a helper file gone or out of the window
-            rows = [{k: v for k, v in r.items() if k in keep} for r in got if r.get("agent") or r.get("by")]
-            for r in rows:
+            new = [{k: v for k, v in r.items() if k in keep} for r in got if r.get("agent") or r.get("by")]   # `rows` only once it is cleaned: an error on the way sends the last good rows, never these
+            for r in new:
                 if r.get("file"): r["file"] = redact(r["file"].replace(str(HOME) + "/", "", 1))
                 r["desc"] = redact(str(r.get("desc") or ""))[:200]
-            self.where(rows)
-            for r in rows:
-                for k in ("by", "cwd"):
+            self.where(new)
+            for r in new:
+                for k in ("by", "via", "cwd", "login"):
                     if r.get(k): r[k] = redact(str(r[k]))[:120]   # redact first: a cut can leave half a secret the patterns no longer match
+                if not str(r.get("url") or "").startswith("https://claude.ai/code/"): r.pop("url", None)   # it becomes a link
+            rows = new
         except Exception as e:
             print(f"subagents: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
         with self.lock:
@@ -3007,7 +3010,7 @@ class Subagents:
             if not r.get("machine") and not away: r["machine"] = here
             on = chips.of(pid) if pid and not away and r.get("state") == "running" else None
             if on and (r.get("pid") or on == "cpu"): r["chip"] = on
-            if not r.get("pid"): r.pop("cwd", None)   # a helper's folder says its project here and goes no further
+            if not r.get("pid") and not away: r.pop("cwd", None)   # a helper's folder says its project here and goes no further; a cloud session's says what was uploaded
 
     def view(self):
         with self.lock:
@@ -3016,16 +3019,19 @@ class Subagents:
                 threading.Thread(target=self.refresh, daemon=True).start()
             rows, now = self.rows, time.time()
             if self.at and now - self.at > self.every and any(r.get("state") == "running" for r in rows):
-                # an old read while the fresh one runs (after an idle spell): a helper quiet longer than any running one can be is not running
+                # an old read while the fresh one runs (after an idle spell): a helper quiet longer than any running one can be is not running.
+                # Not a cloud session: it runs until an agent marks it, however old the read.
                 most = getattr(self.mod, "LIVE_OWNED", 900)
-                rows = [{**r, "state": "stopped"} if r.get("state") == "running" and now - (r.get("moved") or 0) > most else r for r in rows]
+                rows = [{**r, "state": "stopped"} if r.get("state") == "running" and r.get("kind") != "cloud" and now - (r.get("moved") or 0) > most else r for r in rows]
             return {"at": self.at, "refreshing": self.busy, "days": self.days, "rows": rows}
 
 
 def subagents_day(rows, now=None):
     """The last 24 hours of helpers in numbers, for the Today card beside the running ones: how many finished (done) or were cut off
-    when their owner ended (stopped), what they cost at list prices (already inside their agents' costs), and their working time."""
+    when their owner ended (stopped), what they cost at list prices (already inside their agents' costs), and their working time.
+    Cloud sessions are left out: they end when an agent marks them done, so their hours and their count would be made up."""
     now = now or time.time(); since = now - 86400; out = {"done": 0, "stopped": 0, "usd": 0.0, "ms": 0}
+    rows = [r for r in rows if r.get("kind") != "cloud"]
     def ts(v):
         try: return datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
         except (TypeError, ValueError): return None
@@ -11995,7 +12001,8 @@ def serve(port):
                 self.send(json.dumps(agent_costs.view()).encode(), J)
             elif u.path == "/api/subagents":   # ?running=1: only the running ones, for the counts every page shows (the whole week is ~0.5 MB)
                 v = subagents_c.view()
-                if self.route == "outside" and self.mode != "full": v = {**v, "rows": [{k: x for k, x in r.items() if k != "project"} for r in v["rows"]]}   # as on a job's row (jobs_for)
+                if self.route == "outside" and self.mode != "full":   # the project as on a job's row (jobs_for); a cloud session's link, its plan and the folder it was sent from are the owner's too
+                    v = {**v, "rows": [{k: x for k, x in r.items() if k not in ("project", "url", "login") and not (k == "cwd" and r.get("kind") == "cloud")} for r in v["rows"]]}
                 if (q.get("running") or [""])[0] == "1": v = {**v, "rows": [r for r in v["rows"] if r.get("state") == "running"], "day": subagents_day(v["rows"])}
                 self.send(json.dumps(v).encode(), J)
             elif u.path == "/api/share-preview":

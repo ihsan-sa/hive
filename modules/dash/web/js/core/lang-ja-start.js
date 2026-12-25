@@ -15,7 +15,7 @@ export default {
   "No connection. What you wrote is kept and goes by itself when you're back online.": "接続がありません。書いた内容は保存され、オンラインに戻ると自動で送信されます。",
   "Not sent. What you wrote is kept; Try again sends it.": "送信していません。書いた内容は保存されています。「再試行」で送信します。",
   "Not sent: no connection. It goes by itself when you're back online.": "未送信：接続がありません。オンラインに戻ると自動で送信されます。",
-  "Your browser has no room to save these files. Send them before you close or reload this page.": "ブラウザに空きがなく、これらのファイルを保存できません。このページを閉じたり再読み込みしたりする前に送信してください。",
+  "Your browser couldn't save these files. Send them before you close or reload this page.": "ブラウザがこれらのファイルを保存できませんでした。このページを閉じたり再読み込みしたりする前に送信してください。",
   "Keep this page open: its file is still being saved.": "このページを開いたままにしてください。ファイルをまだ保存しています。",
   "Your browser couldn't save the file. Keep this page open until this message is sent.": "ブラウザがファイルを保存できませんでした。このメッセージが送信されるまで、このページを開いたままにしてください。",
   "no connection. It goes by itself when you're back online": "接続がありません。オンラインに戻ると自動で送信されます",

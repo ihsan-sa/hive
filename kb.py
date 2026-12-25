@@ -858,7 +858,7 @@ def fold_copies(top, pool, c=None):
 
 CUT = {}  # w: the width the reader cuts lines to, n: how many lines its `head` keeps
 SHORT = 8   # a `head` of this many lines or fewer gets its hits first (K215)
-SNIP_TOP = 260
+SNIP_TOP, SNIP_N = 260, 12   # the first 12 lines (a plain find's all) get the long window: at 130 characters places 4 to 12 lost the answer in 6 of 30 unread finds (K216)
 INLINE_W = int(os.environ.get("KB_INLINE_W", "320"))  # recall --inline: characters of each passage shown under its pointer
 
 def snippet(c, h, words, width=130):
@@ -1294,9 +1294,9 @@ def render(c, q, n=12, frm=None, to=None, src=None):
     if lines: CUT["n"] = lines
     short = (lines or 99) <= SHORT and not any(t.startswith("spelling") for t in tried)   # the counts line stays on top when it says the search was for another spelling
     for k, h in enumerate(top):
-        room = SNIP_TOP if k < (lines if short else 3) else 130
+        room = SNIP_TOP if k < SNIP_N else 130
         if CUT.get("w"): room = max(40, min(room, CUT["w"] - len(fmt_path(h["path"])) - (11 if h["date"] else 0) - 7))   # 7: `:LINE` and two spaces
-        t, line = snippet(c, h, words, room); h["shown_line"] = line   # audit-unread: 35% of unread searches had the right place with a snippet too thin to answer; places 1-3 get a longer window
+        t, line = snippet(c, h, words, room); h["shown_line"] = line   # audit-unread: 35% of unread searches had the right place with a snippet too thin to answer
         if len(words) <= 2 and k < 3 and h["source"] != "board":   # a518b audit-unread: a one- or two-word query gives six notes that look alike; the file's title says which one
             r = c.execute("SELECT title FROM fts WHERE rowid=?", (h["id"],)).fetchone()
             if r and r[0] and r[0].lower()[:30] not in t.lower(): t = f"«{r[0][:70]}» " + t

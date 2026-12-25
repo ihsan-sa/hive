@@ -31,7 +31,7 @@ def ready():
         s = seen.get(n) if isinstance(seen.get(n), dict) else None
         if s is None: return n, None   # signed in a moment ago, not looked at yet: the starter's own check has the last word
         if s.get("logged_in") is False and not str(s.get("error") or "").startswith("no reply"): continue   # no reply: a slow look, not a sign-out
-        full = [w for w in s.get("windows") or [] if (w.get("used") or 0) >= (s.get("stop_pct") or 95)]
+        full = [w for w in s.get("windows") or [] if (w.get("used") or 0) >= (s.get("stop_pct") or 95) and not w.get("model")]   # a limit for one model isn't the plan's
         if not full: return n, None
         why = "the ChatGPT plan's limit is used up for now."
     return None, why
