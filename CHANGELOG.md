@@ -4,6 +4,16 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Study call: a right line that takes a detour is left alone, 2026-12-25
+
+- If you write a true line that isn't the answer yet, like "2 · (1 + 2 + ... + 40) = 40 · 41" when the sum is asked for, the tutor now waits for your next line. Before, it often circled the 2 in red.
+- A factor that makes the line itself false, like F = 2ma, is still circled at once.
+- Not covered: seen and fixed on one test board. Other odd but right lines weren't shown to go wrong before, so we can't say they are safer now. Tested on drawn boards, not on a real call.
+
+## Menus show the saved choice, 2026-12-25
+
+- A drop-down menu now shows your saved choice as soon as the page opens. Before, it could show the first choice on its list until the page refreshed. **Keep work moving** in Settings said "Every hour" on a Hive set to every 3 hours. The setting itself was always saved right.
+
 ## Study call: a right answer stays right when the call mishears you, 2026-12-25
 
 - If the call mishears a number in your question and your board has the right one, the tutor now says what your board has and that it's right. Before, it sometimes said "not quite" and sent you to look for a slip that wasn't there.

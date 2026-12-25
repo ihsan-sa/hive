@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tells an agent when a line it read on a memory or rule page was changed or removed afterwards.
 
-Only kb/ pages and core's own .md pages (the rules and `hive help`) count. After each tool call this notes which sentences of such a
+Only kb/ pages and core's own .md pages (the rules and `hive help`) count, not core/docs, the guide for people: on the first day 70 of 93
+notes were about it and none changed what the agent did. After each tool call this notes which sentences of such a
 page stood in the call's command or output, and looks whether a page noted earlier has changed since. Once a changed page has been
 still for STILL seconds, the sentences the agent read that are no longer on it are told once, each with what stands there now. Only those
 about its own work: it looked that passage up, or the old or new sentence has a word that few memory passages hold and the agent has
@@ -38,7 +39,7 @@ DIRECT, OFTEN, RARE, TYPED, ASK = 12, 3, 6000, 3000, 80   # sentences a look-up 
 INDEX = HOME / ".cache/hive-kb/index.db"
 WHOLE = 30_000                             # a Bash output past this reaches the agent as its first 2,000 characters only
 NOBODY = "no name in the edits log"
-SKIP = re.compile(r"^(kb/(_drafts|_dropped|history)/|core/dist/)")
+SKIP = re.compile(r"^(kb/(_drafts|_dropped|history)/|core/(dist|docs)/)")
 WORD = re.compile(r"[~\w./*-]+\.md\b")
 NEW = re.compile(r"\s*([-+*>#|]|\d+[.)]\s|```)")                     # a line that starts something of its own, so no wrapped sentence runs into it
 FIELD = re.compile(r"\s*(level|hold|when|unless|learned|source|updated)\s*:\s", re.I)      # a line for a script or a date, not a sentence

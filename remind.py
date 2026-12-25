@@ -11,6 +11,8 @@
                             While a reminder you set for yourself this way waits, your `heavy` jobs then running in its thread don't wake you one
                             by one: the notice of one that ends well comes with the reminder (hive remind each ID: woken by each again).
                             e.g. hive remind at +30m "read deans3/REVIEW.md" --to a1b2c --if "test -e ~/projects/x/deans3/finished"
+                            Not for merging your own PR when GitHub's checks are green: projects/hive-meta/land_pr.py does that with no run,
+                            where the Hive has it, and such a reminder is refused with the command to use (hive-meta R117).
   --log PATH                the job's log: when the reminder posts, it says how the log ends ("the job's log ends in an error: ..." or
                             its last line), so a run woken by `! pgrep -f job` sees whether the job finished or died. Without --log, a
                             .log/.out path named in the text or the check that exists is read the same way; a process-gone check with no
@@ -120,6 +122,72 @@ def if_job_hint(cond, to, by, mins=None):
             f"that passes, so you can end your turn on it. A background waiter left idle {GRACE_MIN:.0f} min after your turn ends is reaped and "
             f"wakes you just to look. If the job ends within {GRACE_MIN:.0f} min, a waiter in this run is quicker: "
             f"`timeout {GRACE_MIN * 60:.0f} sh -c 'until YOUR_CHECK; do sleep 30; done'` with run_in_background, then hive remind rm the reminder above.")
+
+
+# R117 (hive-meta, 2026-12-25): an agent that set itself a reminder on its own PR's checks was woken only to press merge, or to push a fix and
+# wait again. land_pr.py (R116b) merges on green by itself and wakes the agent only when something is wrong, and nothing pointed to it here.
+PR_READ = re.compile(r"\bgh\b[^;&|\n]{0,40}\bpr (?:checks|view)\b|\bstatusCheckRollup\b|\bcheck-(?:runs|suites)\b", re.I)
+PR_DONE = re.compile(r"\bMERGED\b|\bmergedAt\b|--json[ =]state\b", re.I)   # waits for the merge itself: what to do after it
+_OK = r"(?:green|pass(?:es|ed)?|succeed(?:s|ed)?)\b"; _MERGE = r"\b(?:(?:squash-)?merge|land)\b(?! (?:request|conflict|commit|base))"
+LAND_ASK = re.compile(rf"\b{_OK}.{{0,120}}?{_MERGE}|{_MERGE}.{{0,120}}?\b{_OK}|\b(?:finished|ended|result)\b.{{0,60}}?{_MERGE}", re.I | re.S)
+LAND_READ = re.compile(rf"\b(?:read|look at|compare|count)\b.*?{_MERGE}", re.I | re.S)   # it has to judge something before the merge: that needs a run
+LAND_OTHER = re.compile(r"\b(?:ask|tell|get|for|until|when) @?[\w-]+ (?:to |has |have )?(?:squash-)?merge[sd]?\b|\bby hand\b|\b(?:don't|do not|not|never) merge\b", re.I)
+LAND_PR = HOME / "projects" / "hive-meta" / "land_pr.py"
+
+
+def pr_check(cond):
+    """CMD, with the text of the small scripts it runs: agents put their `gh pr checks` in a file (a45c6-ci.sh, adc45-ci.sh)."""
+    out = [cond or ""]
+    for w in re.findall(r"[~$/][^\s;|&\"'()<>]*\.sh\b", cond or "")[:3]:
+        try:
+            f = Path(os.path.expandvars(os.path.expanduser(w)))
+            if f.is_file() and f.stat().st_size < 20000: out.append(f.read_text(errors="replace"))
+        except (OSError, ValueError): continue
+    return "\n".join(out)
+
+
+def reads_pr(cond):
+    """Whether this --if check reads the state of a PR's checks (and not whether the PR is merged)."""
+    c = pr_check(cond); return bool(PR_READ.search(c)) and not PR_DONE.search(c)
+
+
+def land_case(cond, text, to, by):
+    """(PR number, OWNER/REPO), either "" when not found, for an agent's own reminder to merge a PR once its checks are green; else None."""
+    if by == "person" or to != by or not reads_pr(cond) or not LAND_ASK.search(text or "") or LAND_OTHER.search(text) or LAND_READ.search(text): return None
+    c = pr_check(cond)
+    n = re.search(r"\bpr (?:checks|view) (\d+)", c) or re.search(r"\bPR #?(\d+)", text) or re.search(r"#(\d+)", text)
+    r = re.search(r"(?:-R|--repo)[ =]['\"]?([\w.-]+/[\w.-]+)", c) or re.search(r"\brepos/([\w.-]+/[\w.-]+)/", c)
+    return (n[1] if n else "", r[1] if r else "")
+
+
+def land_refusal(cond, text, to, by, thread):
+    """Why a merge-on-green reminder is not set, with the command that does the job, or "" when it may be."""
+    if not LAND_PR.exists() or (case := land_case(cond, text, to, by)) is None: return ""
+    n, repo = case[0] or "N", case[1] or "OWNER/REPO"
+    return (f"not set: nobody has to wake up to merge PR {n}. Run `python3 -I ~/projects/hive-meta/land_pr.py {n} --repo {repo} --thread {thread or 'THREAD'} --name {by} --detach` "
+            f"and end with `Waiting: land-pr merges PR {n}`: it merges when every check is green and wakes you if one goes red. (A draft needs `gh pr ready` first.) "
+            f"If you have work after the merge, set this reminder again with --if \"gh pr view {n} -R {repo} --json state -q .state | grep -q MERGED\". "
+            "Several PRs: one land_pr.py each. If you have to merge it yourself, say `by hand` and why in the reminder's text.")
+
+
+# R117c (hive-meta, 2026-12-25): the same wait with no reminder. 18 of 58 runs in two days that ended `Waiting:` on a PR's checks sat behind a background
+# watcher or nothing (projects/hive-meta/pr_waits.py). hive post asks before it posts: with --end the run is over at the post, so a hint after it is never read.
+WAIT_PR = re.compile(r"[\s*_]*Waiting\s*:\s*(?:(?:on|for)\s+)?(?:the\s+)?(?:GitHub\b|CI\b)[^.;,\n]{0,60}?\b(?:PRs?|pull requests?)\s+#?(\d+)([^.;\n]*)", re.I)
+WAIT_ALSO = re.compile(r"\band\b(?!\s+(?:PR\b|pull request|#?\d))", re.I)   # it waits on something else too, which may have to be read before the merge
+
+WAIT_HOLD = re.compile(r"\bask(?:ing)? for (?:a |the )?review\b|\breview request\b|\b(?:is|are|still) (?:reading|reviewing)\b|\b(?:awaiting|waits? (?:on|for)) (?:a |the |its )?review\b", re.I)   # not free to merge yet
+
+def wait_refusal(text, by, thread):
+    """Why a post that ends the run waiting on a PR's checks is not posted, with the command that merges it, or "" when it may be."""
+    lines = (text or "").strip().splitlines(); line = lines[-1] if lines else ""; m = WAIT_PR.match(line)
+    if not m or not LAND_PR.exists() or WAIT_ALSO.search(m[2]) or re.search(r"\bland[-_ ]?pr\b", line, re.I) or LAND_OTHER.search(line) or WAIT_HOLD.search(text): return ""
+    n = m[1]
+    if any((HOME / ".hive" / "land-pr").glob(f"*-{n}.log")): return ""   # handed over already
+    r = re.search(rf"github\.com/([\w.-]+/[\w.-]+)/pull/{n}\b", text); repo = r[1] if r else "OWNER/REPO"
+    return (f"hive post: nothing posted. The last line waits on GitHub's checks for PR {n}, and nobody has to wake up to merge it. Run `python3 -I ~/projects/hive-meta/land_pr.py {n} --repo {repo} "
+            f"--thread {thread or 'THREAD'} --name {by} --detach`, then post again ending `Waiting: land-pr merges PR {n}`: it merges when every check is green and wakes you if one goes red. "
+            f"If you have work after the merge, set hive remind with --if \"gh pr view {n} -R {repo} --json state -q .state | grep -q MERGED\". Several PRs: one land_pr.py each. "
+            "If it isn't yours to merge, needs a review, or you have to look at something first, post again with --as-written.")
 
 
 # L182 (hive-meta, 2026-12-01): over 11-17..12-01, 51 reminder or lapsed-Waiting: wakes came while the agent's own `heavy` job ran,
@@ -807,6 +875,7 @@ def main(argv):
         if a[0] == "at" and cond and by != "person":
             try: t0 = dt.datetime.now(); m0 = (parse_when(when, t0) - t0).total_seconds() / 60
             except SystemExit: m0 = None  # add() says what is wrong with the time
+            if why := land_refusal(cond, " ".join(rest), to.lstrip("@").lower(), by.lower(), thread or woke_thread()): fail(why)
             if why := if_job_refusal(cond, to.lstrip("@").lower(), by.lower(), m0): fail(why)
         it = add(a[0], when, " ".join(rest), to, thread, by=by, cond=cond, wait=wait, log=opts.get("--log")); print(it["id"], "next", it["due"], "in", it["thread"], (f"once `{cond}` passes" + (f", or at {it['until']} anyway " if it.get("until") else " ")) if cond else "", "(stop it: hive remind rm " + it["id"] + ")")
         if (h := quiet_hint()): print(h, flush=True)
