@@ -6,7 +6,7 @@ Bigger jobs go better, and use less of your limits, if you agree the plan first:
 
 > I want a small site that tracks prices of three products and emails me when one drops. Before you build anything, tell me your plan, what you need from me, roughly how much of my limits it'd use, and what could go wrong. Then wait for my answer.
 
-Read the plan, push back and only then say go. Pick a **Focus** in the box when you start it, so the project's conversations sit on that focus's card in the grid on the Chat home and together under **By focus** in the list.
+Read the plan, change what you don't like, and only then tell it to start. Pick a **Focus** in the box when you start the project. Its conversations then show on that focus's card on the Chat home, and together under **By focus** in the list.
 
 ## Let it split the work
 
@@ -24,7 +24,7 @@ Later agents can pick up from that file. The same goes for what you want remembe
 
 ## Start again without losing the work
 
-Long conversations get expensive, because an agent re-reads what's recent. When one has grown long, start a new one and point it at the work:
+Long conversations use more of your limits, because the agent re-reads what's recent. When one gets long, start a new one and tell it where the work is:
 
 > Carry on with the price tracker. The state is in `~/projects/price-tracker/goals.md`.
 
@@ -38,6 +38,6 @@ A script run by a timer uses none of your limits. A timer that starts an agent u
 
 ## Let it find work by itself
 
-**Keep work moving** in Settings starts an agent every 3 hours to pick up stalled work and find work nobody asked for. It's always on: picking up work that stopped is what a Hive promises. You choose the pace; it uses your limits, so watch Usage for the first few days.
+**Keep work moving** in Settings starts an agent every 3 hours to pick up stalled work and find work nobody asked for. It's always on. You choose how often it runs. It uses your limits, so watch Usage for the first few days.
 
 Next: [Add tools with extras](06-extras.md).

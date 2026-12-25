@@ -8,7 +8,7 @@ Extras (modules) give agents tools and know-how for a kind of work. The Hive wor
 
 - **Public, installed:** what's on this Hive from the public list. The ones marked "comes with the Hive" are there from the start.
 - **Recommended:** a few worth having, with **Add**. **Browse all** shows the whole public list, with a filter.
-- **This Hive's own:** extras made on this Hive or added from a Git URL, each saying where it lives: on GitHub or only on this machine.
+- **This Hive's own:** extras made on this Hive or added from a Git URL, each with where it's kept: on GitHub or only on this machine.
 
 Click **Add** next to one. Or ask in Chat:
 

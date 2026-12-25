@@ -4,6 +4,16 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Study call: a right answer stays right when the call mishears you, 2026-12-25
+
+- If the call mishears a number in your question and your board has the right one, the tutor now says what your board has and that it's right. Before, it sometimes said "not quite" and sent you to look for a slip that wasn't there.
+- Not covered: tested with misheard questions put in as text and pictures of boards, not on a real call.
+
+## Paused Kimi jobs and busy machines, 2026-12-25
+
+- A Kimi job that a pause stops partway now carries on where it left off, instead of starting over.
+- On a busy machine, agents and messages wait less while the Hive checks which jobs are still working.
+
 ## Best deal: the cheaper ones are named, 2026-12-25
 
 - When you ask for the best deal on something new, the agent's answer is compared with its own search before it is sent. If a cheaper offer from the shop itself, or one many buyers rate well, is left out, the answer is held back until it's named. An offer whose page the shop wouldn't open counts too.

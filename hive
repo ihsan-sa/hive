@@ -3077,7 +3077,7 @@ def cmd_outcomes(a):
 
 sp.add_parser("outcomes", help="hive outcomes list [--since 24h] [--grade G] | stats | grade: per-run grades (delivered, partial, nothing, silent...) of whether a run did what its waking post asked (core/outcomes.py)")
 if sys.argv[1:2] == ["outcomes"]: cmd_outcomes(argparse.Namespace(rest=sys.argv[2:]))
-sp.add_parser("subagents", help="hive subagents [NAME...] [--since 24h] [--running] [--all] [--json] [-v]: helpers agents started inside Claude Code (Agent tool) or Codex (multi_agent), per agent, with model, time, state and cost (core/subagents.py)")
+sp.add_parser("subagents", help="hive subagents [NAME...] [--since 24h] [--running] [--all] [--json] [-v]: helpers agents started, per agent, with model, time, state and cost: inside Claude Code (Agent tool) or Codex (multi_agent), as a process of its own (claude -p, codex exec; ended ones for 7 days) or in the cloud (core/subagents.py)")
 if sys.argv[1:2] == ["subagents"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "subagents.py")] + sys.argv[2:])
 sp.add_parser("cloud", help="hive cloud start --title T --repo DIR [--edits yes|no] [--model M] [--effort E] [--login NAME] <<'BRIEF' | list [--agent NAME] [--all] [--json] | say ID <<'TEXT' | checked ID | done ID [--failed WHY] | adopt ID --title T: a helper that is a Claude Code session in the cloud, for a self-contained job whose result is text or a patch. It works on an uploaded copy of one git repo's checked-out branch and can't read the board, the kb or this machine; its row says running until you mark it (core/cloud.py)")
 if sys.argv[1:2] == ["cloud"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "cloud.py")] + sys.argv[2:])

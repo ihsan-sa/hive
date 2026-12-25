@@ -152,7 +152,7 @@ hive outcomes list [--since 24h] [--grade G] | stats | grade: per-run grades (de
 
 ## hive subagents
 
-hive subagents [NAME...] [--since 24h] [--running] [--all] [--json] [-v]: helpers agents started inside Claude Code (Agent tool) or Codex (multi_agent), per agent, with model, time, state and cost (core/subagents.py)
+hive subagents [NAME...] [--since 24h] [--running] [--all] [--json] [-v]: helpers agents started, per agent, with model, time, state and cost: inside Claude Code (Agent tool) or Codex (multi_agent), as a process of its own (claude -p, codex exec; ended ones for 7 days) or in the cloud (core/subagents.py)
 
 ## hive cloud
 

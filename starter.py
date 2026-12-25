@@ -486,6 +486,20 @@ def session_in(out):
     except (OSError, TypeError): pass
     return sid
 
+def session_of(r):
+    """The session a run can be resumed in. Codex names its own on its first line, Kimi only on its last, so a Kimi run stopped before
+    that is looked up by the id the starter gave it: Kimi's start hook (modules/providers/kimi_inbox.py) keeps its session's id in
+    KIMI_CODE_HOME/hive-sessions/<that id>. With neither, the starter's own id, which only Claude Code was started with (E475)."""
+    if sid := session_in(r.get("out")): return sid
+    if r.get("harness") == "kimi" and r.get("login"):
+        f, kept = Path(r["login"]) / "hive-sessions" / str(r.get("session")), ""
+        try:
+            if f.is_file():   # an agent in the sandbox can write here: never wait on a pipe, and take only the shape of Kimi's own ids
+                with f.open(errors="replace") as h: kept = h.read(120).strip()
+        except (OSError, ValueError): pass
+        if re.fullmatch(r"session_[A-Za-z0-9-]{1,80}", kept): return kept   # it becomes an argument of the next run
+    return r.get("session")
+
 woke, slept_was = 0.0, None
 
 def note_sleep():
@@ -668,21 +682,47 @@ def box_holds():
                  f"No agent can start: the sandbox doesn't work on this machine. {r['why']} {r['fix']} Agents start once that's fixed, or if you choose to run without it in Settings: they then have the full rights of this account.", ["person"])
     return not r["works"]
 
+names_of = {}  # pid -> ((its start time, where its environment sits), the HIVE_NAME= entries read there)
+
+def proc_stat(pid): return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+
+def h2_names(pid, st):
+    """The HIVE_NAME= entries in a process's environment; `st` is its proc_stat. Read once per process: every sample of cpu_of in the slow passes
+    of 2026-12-23..25 was this read, up to 28 s in one pass, and none was the `stat` read beside it. (The kernel copies the environment out of that process's
+    own memory; what it waited on wasn't reproduced: neither a paged-out page nor a process mapping 768 MB slowed it.) An exec moves the
+    environment, so it is read again then; an empty one (mid-exec, or a zombie) isn't kept."""
+    at = (st[19], st[47])
+    if (k := names_of.get(pid)) and k[0] == at: return k[1]
+    raw = Path(f"/proc/{pid}/environ").read_bytes()
+    got = tuple(e for e in raw.split(b"\0") if e.startswith(b"HIVE_NAME="))
+    if raw: names_of[pid] = (at, got)
+    return got
+
+cpu_look = {"at": 0.0, "rows": []}  # the last walk of /proc: when it ended, [(pid, its HIVE_NAME= entries, CPU seconds)]
+CPU_LOOK_S = 1  # agents looked at within this many seconds share one walk
+
+def cpu_rows():
+    if 0 <= time.monotonic() - cpu_look["at"] < CPU_LOOK_S: return cpu_look["rows"]
+    rows, tick, pids = [], os.sysconf("SC_CLK_TCK"), {int(p) for p in os.listdir("/proc") if p.isdigit()}
+    for p in list(names_of):
+        if p not in pids: names_of.pop(p, None)
+    for p in pids:
+        try:
+            st = proc_stat(p)
+            if st[47] == "0": continue   # another account's process, a kernel thread or a zombie: no environment to read
+            # utime+stime, plus cutime+cstime: a reaped child's CPU moves into its parent's,
+            # so a job that runs many short subprocesses (KRT, a sim sweep) keeps counting
+            if (names := h2_names(p, st)): rows.append((p, names, sum(map(int, st[11:15])) / tick))
+        except (OSError, IndexError, ValueError): pass
+    cpu_look.update(at=time.monotonic(), rows=rows)
+    return rows
+
 def cpu_of(name, skip):
     """CPU seconds used so far by live processes that carry HIVE_NAME=name (detached ones too: nohup/setsid
     keep the env) and by their reaped children, except pid `skip` (the agent's own claude)."""
-    tot, tick, key = 0.0, os.sysconf("SC_CLK_TCK"), f"HIVE_NAME={name}".encode()
+    key = f"HIVE_NAME={name}".encode()
     skips = set(tree_of(skip)[:BOX_SHAPE]) if box() else {skip}
-    for d in Path("/proc").iterdir():
-        if not d.name.isdigit() or int(d.name) in skips: continue
-        try:
-            if key not in (d / "environ").read_bytes().split(b"\0"): continue
-            st = (d / "stat").read_text().rsplit(")", 1)[1].split()
-            # utime+stime, plus cutime+cstime: a reaped child's CPU moves into its parent's,
-            # so a job that runs many short subprocesses (KRT, a sim sweep) keeps counting
-            tot += (int(st[11]) + int(st[12]) + int(st[13]) + int(st[14])) / tick
-        except (OSError, IndexError, ValueError): pass
-    return tot
+    return sum((cpu for p, names, cpu in cpu_rows() if key in names and p not in skips), 0.0)
 
 work = {}  # name -> [t of last sample, cpu then, t last seen working]
 
@@ -693,9 +733,10 @@ def _carries(pid, key, depth=8):
     for _ in range(depth + 1):
         if pid <= 1: return False
         try:
-            if key in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"): return True
-            pid = int(next(l for l in Path(f"/proc/{pid}/status").read_text().splitlines() if l.startswith("PPid:")).split()[1])
-        except (OSError, ValueError, StopIteration): return False
+            st = proc_stat(pid)
+            if key in h2_names(pid, st): return True
+            pid = int(st[1])
+        except (OSError, ValueError, IndexError): return False
     return False
 
 def queued_heavy(name):
@@ -1321,7 +1362,7 @@ def queue_pause_resume(st, r, mark, posts=None):
     text = last_own(r, posts, told); m = NEXT_LINE.findall(text); nxt = m[-1][:400] if m else None
     why = (STOP_REASON.findall(text) or [""])[-1].lower()
     if mark[0] == "told" and (why in ("done", "blocked", "needs the person") or not (nxt or why in ("told to stop", "waiting"))): return False
-    st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "reset": 0, "why": "pause", "next": nxt,
+    st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "reset": 0, "why": "pause", "next": nxt,
                                               **({"stopped": True} if mark[3:4] == ["stopped"] else {})}   # stop_paused_run ended it mid-step
     log(event="pause_resume_queued", name=r["name"], thread=r.get("thread"), mark=mark[0], next=bool(nxt))
     return True
@@ -1637,7 +1678,7 @@ def carry_on(st, r, why, told):
     tries[key] = n
     log(event="died", name=r["name"], session=r["session"], why=why, tries=n)
     if why == "refill":
-        f = wide_mark(session_in(r.get("out")) or r["session"])
+        f = wide_mark(session_of(r))
         try: f.parent.mkdir(parents=True, exist_ok=True); f.touch()
         except OSError as e: log(event="wide_mark_failed", name=r["name"], why=str(e)[:200])
     if n >= {"connection": 12, "budget": 1}.get(why, 3):
@@ -1647,7 +1688,7 @@ def carry_on(st, r, why, told):
         thread_note(r.get("thread"), gave_up_text(r["name"], why, n, cfg()), stop=[{"name": r["name"], "until": None, "gave_up": True}])
         return
     delays = cfg().get("died_retry_s") or DIED_RETRY_S; d = delays[min(n - 1, len(delays) - 1)]
-    st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "wait": True, "why": why, "wait_s": d,
+    st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "wait": True, "why": why, "wait_s": d,
                                               "reset": 0 if why == "restart" else time.time() + d}
     if n == 1: told.setdefault(why, []).append(r["name"])
 
@@ -1970,7 +2011,7 @@ def _running(st, by_hand, ended_files):
             if c: c.wait(timeout=10)
             if not move: reap_hist[r["name"]] = ((reap_hist.get(r["name"], (0, 0))[0] + 1) if g > grace or time.time() - reap_hist.get(r["name"], (0, 0))[1] < 10800 else 1, time.time())
             if st is not None and (bg or move):  # it may have been waiting on something: resume it so it can look
-                st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "reset": 0, "reaped": bg or ["(none listed)"], "move": move, "quiet": g}
+                st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "reset": 0, "reaped": bg or ["(none listed)"], "move": move, "quiet": g}
             work.pop(r["name"], None)
         elif st is not None and (ps := waiting_posts(st, r)):
             step = open_command(r) if any(p.get("supersede") for p in ps) else None   # stopped mid-command: the command runs on, and the resumed run is told
@@ -1978,7 +2019,7 @@ def _running(st, by_hand, ended_files):
             log(event="woken", name=r["name"], session=r["session"], pid=r["pid"], posts=[p["id"] for p in ps], shells=shells)
             cause[r["name"]] = "woken"
             if c: c.wait(timeout=10)
-            st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "reset": 0, "reaped": ["(none: shells left running)"],
+            st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "reset": 0, "reaped": ["(none: shells left running)"],
                 "shells": shells, "step": step, "from": "person" if any(p.get("from") == "person" for p in ps) else ps[0].get("from"),  # the person's post isn't paced
                 **({"asked": True} if person_asked(ps) else {})}   # their fresh post: resume_held lets it through a pause
             work.pop(r["name"], None)
@@ -2052,14 +2093,14 @@ def _running(st, by_hand, ended_files):
                     st.setdefault("auth_told", {}).setdefault(login, {"since": time.time(), "creds": creds_stamp(login), "told": False})  # auth_watch says it, once, with the count
             elif st is not None and lined and by_hand: stopped.append(r["name"]); log(event="stopped_by_hand", name=r["name"], session=r["session"])
             elif st is not None and lined and r["name"] not in st.get("resume", {}):   # carries on in the same session once a login has room
-                st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "reset": 0, "why": "stop_line"}
+                st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "reset": 0, "why": "stop_line"}
                 log(event="line_resume_queued", name=r["name"], thread=r.get("thread"))
             elif st is not None and not died and r["name"] not in st.get("resume", {}) and queue_pause_resume(st, r, pause_mark(r)):
                 pass  # a pause stopped it: it comes back once when the pause lifts (pause_resumes, the resume loop)
             elif st is not None and "shells" not in st.get("resume", {}).get(r["name"], {}) and (lost := lost_subagents(r.get("out"))) and st.setdefault("lost_resumes", {}).get(f"{r['name']}:{r.get('post')}", 0) < 2:
                 # it may have been waiting on them, and nothing will ever report. Twice at most, so an agent that keeps doing it can't loop.
                 key = f"{r['name']}:{r.get('post')}"; st["lost_resumes"][key] = st["lost_resumes"].get(key, 0) + 1
-                st.setdefault("resume", {})[r["name"]] = {**r, "session": session_in(r.get("out")) or r["session"], "reset": 0, "reaped": lost, "lost": True}
+                st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "reset": 0, "reaped": lost, "lost": True}
                 log(event="lost_subagents", name=r["name"], session=r["session"], lost=lost)
             elif st is not None and r.get("harness", "claude-code") == "claude-code" and (why := launch_failed(r.get("out"), c.returncode if c else None)):
                 # claude refused to start at all (a flag an update dropped, a broken install): not this agent's fault, so it keeps
@@ -3230,7 +3271,7 @@ def start_logins(c, n, posts, to, room, limits):
     run = last_run(n); own = (run or {}).get("login")
     if own not in room or not pick_login(c, {own: room[own]}, limits, model=run_model(posts)): return [to]
     if not stays_home(n, own, to, run) or any(p.get("no_revive") for p in posts) or walled(posts, run): return [to]
-    if not list(Path(own).glob(f"projects/*/{session_in(run.get('out')) or run.get('session')}.jsonl")): return [to]   # no transcript: an heir
+    if not list(Path(own).glob(f"projects/*/{session_of(run)}.jsonl")): return [to]   # no transcript: an heir
     return [own] if named_by(n, posts) or not dead_why(c, n, run) else [to]
 
 def facts_barred(c, posts):
@@ -3262,7 +3303,7 @@ def wake(c, st, n, posts, to, room):
         start(c, n, posts, to); return n
     why, forced = dead_why(c, n, run), any(p.get("no_revive") for p in posts)
     named = not forced and named_by(n, posts)
-    sid = session_in(run.get("out")) or run.get("session")
+    sid = session_of(run)
     wall = walled(posts, run)  # G1c: that session holds the person's saved facts and a post here comes from outside: an heir answers
     bar = None if wall else facts_barred(c, posts)
     barred = wall or (bar is not None and holds_facts(run))  # G1d: nor are they sent to a provider they don't go to: wake_home won't resume it there, and its heir isn't pointed at its log
@@ -4110,7 +4151,7 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     if not prov:  # config "model_ids": {"fable": "claude-fable-5-2"} pins what an alias means, without waiting for a CLI update
         for k, v in (c.get("model_ids") or {}).items(): env[f"ANTHROPIC_DEFAULT_{k.upper()}_MODEL"] = str(v)
     if prov:  # main loop's provider_hold just loaded its module and found room
-        impl = prov[1]["_impl"]; keep = impl.env(prov[1], prov[2]); env.update(keep); env["_BOX_KEEP"] = " ".join(keep)
+        impl = prov[1]["_impl"]; keep = {**impl.env(prov[1], prov[2]), "HIVE_RUN_SESSION": sid}; env.update(keep); env["_BOX_KEEP"] = " ".join(keep)  # the id: what Kimi's hook files its own session under (session_of)
         if prov[1].get("config_dir"): env["CLAUDE_CONFIG_DIR"] = str(Path(prov[1]["config_dir"]).expanduser())
         login = env.get("CODEX_HOME") or env.get("KIMI_CODE_HOME") or env["CLAUDE_CONFIG_DIR"]
         if hasattr(impl, "command") and (argv := provider_command(impl, prov, prompt, system, sid, resume, effort)):  # another harness (codex)
@@ -4734,9 +4775,10 @@ def floor(c, st, alive, login):
     if t - st.get("floor_check", 0) < 60: return
     st["floor_check"] = t
     queued = [p for ps in st["pending"].values() for p in ps]
-    running = len(alive) + sum(1 for n, ps in st["pending"].items() if ps and n not in alive)  # posts waiting for a running agent are no extra run
+    shelf = shelved(c, st, alive)
+    running = len(alive) + sum(1 for n, ps in st["pending"].items() if ps and n not in alive and n not in shelf)  # posts waiting for a running agent are no extra run
     below, room = want and running < want, focus_gap and running < c.get("floor_focus_max", float("inf"))
-    if want and not below and len(alive) < want: floor_idle(st, len(alive), floor_waits(st, alive), "floor_held")
+    if want and not below and len(alive) < want: floor_idle(st, len(alive), floor_waits(st, alive, shelf), "floor_held")
     busy = {p.get("thread") for p in queued} | {r.get("thread") for r in alive.values() if isinstance(r, dict)}
     extra = False
     if c.get("floor_spare_day") and not below and t - st.get("floor_spare_at", 0) >= c.get("floor_spare_gap_s", 600):
@@ -4829,11 +4871,17 @@ def ask_away(c, st, rows, t):
             if due: r["ask_more"] = True; out.add(r["thread"])
     return out, tag
 
-def floor_waits(st, alive):
+def shelved(c, st, alive):
+    """Agents with posts waiting that the resume loop won't start: their stopped run waits on a paused tier or a hold (resume_held) and none of the
+    posts is the person's fresh ask. They stay pending until the pause lifts, so they fill no seat of the floor (hive-meta 2026-12-25: a4cd7, a8917
+    and aa588 sat there for days, and a floor of 6 stopped at 3 going)."""
+    return {n for n, r in st.get("resume", {}).items() if n not in alive and st["pending"].get(n) and not person_asked(st["pending"][n]) and resume_held(c, r)}
+
+def floor_waits(st, alive, shelf=()):
     """Agents that count toward agents_floor but aren't going, by what they wait for: `memory` (paced) or `queued` (a login, a cap, the next pass)."""
     out, held = {}, st.get("paced") or {}
     for n, ps in st["pending"].items():
-        if ps and n not in alive: k = "memory" if held.get(n) else "queued"; out[k] = out.get(k, 0) + 1
+        if ps and n not in alive and n not in shelf: k = "memory" if held.get(n) else "queued"; out[k] = out.get(k, 0) + 1
     return out
 
 def floor_idle(st, running, why, event="floor_idle"):

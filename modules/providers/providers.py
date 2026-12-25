@@ -247,12 +247,15 @@ def codex_model_room(pc, model, cache):
 def kimi_home(pc): return Path(pc.get("kimi_home") or "~/.kimi-code").expanduser()
 
 def kimi_hooks(pc):
-    """The inbox hook in KIMI_CODE_HOME/config.toml, appended once; Kimi reads hooks only from there."""
+    """The inbox hook in KIMI_CODE_HOME/config.toml, once per event; Kimi reads hooks only from there. SessionStart is the one that
+    keeps the session's id (kimi_inbox.keep), so a run stopped before its last line can be resumed; a file from before it gets it added."""
     f, hook = kimi_home(pc) / "config.toml", Path(__file__).resolve().parent / "kimi_inbox.py"
     old = f.read_text() if f.exists() else ""
-    if str(hook) in old: return
+    has = lambda e: re.search(rf'event = "{e}"\s*\ncommand = "{re.escape(str(hook))}"', old)
+    new = "".join(f'\n[[hooks]]\nevent = "{e}"\ncommand = "{hook}"\ntimeout = 10\n' for e in ("PreToolUse", "Stop", "SessionStart") if not has(e))
+    if not new: return
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(old + "".join(f'\n[[hooks]]\nevent = "{e}"\ncommand = "{hook}"\ntimeout = 10\n' for e in ("PreToolUse", "Stop")))
+    f.write_text(old + new)
 
 def kimi_command(pc, model, prompt, system, sid, resume):
     kimi_hooks(pc)
