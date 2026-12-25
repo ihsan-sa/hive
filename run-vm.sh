@@ -2,7 +2,7 @@
 # Boots a stock cloud image under QEMU/KVM, copies inside.sh in, runs it as root. Throwaway keys, no logins, public log.
 set -eu
 W=$(mktemp -d); cd "$W"; R="$OLDPWD"
-curl -fsSL -o base.img "$IMAGE_URL"
+curl -fsSL --retry 5 --retry-delay 10 -o base.img "$IMAGE_URL"
 qemu-img create -q -f qcow2 -F "$(qemu-img info --output=json base.img | python3 -c 'import json,sys;print(json.load(sys.stdin)["format"])')" -b base.img vm.qcow2 20G
 ssh-keygen -q -t ed25519 -N '' -f key
 cat > user-data <<UD

@@ -11,8 +11,10 @@ function InU($u, $c) { $b = B64 $c; & wsl.exe -d Hive -u $u --cd ~ -- bash -lc "
 function Port($u) { $j = (& wsl.exe -d Hive -u root -- cat "/home/$u/.hive/web.json" 2>$null) -join ''; try { [string](($j | ConvertFrom-Json).port) } catch { '' } }
 function Code($p) { $c = '000'; foreach ($i in 1..20) { $c = & curl.exe -s -m 10 -o NUL -w '%{http_code}' "http://localhost:$p/login"; if ($c -match '^[234]') { break }; Start-Sleep 3 }; $c }
 function Mask($s) { ($s -replace 'login#\S*', 'login#...') }
+# GitHub answers 503 now and then; one refused download must not fail the run.
+function Retry($do) { foreach ($i in 1..5) { try { return & $do } catch { if ($i -eq 5) { throw }; Start-Sleep (10 * $i) } } }
 $raw = 'https://raw.githubusercontent.com/ihsan-sa/hive/train-candidate'
-$real = irm "$raw/get.ps1"
+$real = (Retry { irm "$raw/get.ps1" })
 function Candidate-Text {
   $c = $real.Replace("'/install.sh -o", "'/get.sh -o").Replace('HIVE_INSIDE=1 sh', 'HIVE_BRANCH=train-candidate HIVE_INSIDE=1 sh')
   $c -replace "\`$site = '[^']*'", "`$site = '$raw'"
@@ -44,7 +46,7 @@ $bin = Join-Path $env:LOCALAPPDATA 'Hive\bin'
 
 Head 'the installers name no user of their own'
 $n = 0
-foreach ($f in 'get.ps1', 'remove.ps1') { $t = irm "$raw/$f"; $m = [regex]::Matches($t, '-u hive([^-a-z0-9_]|$)'); $n += $m.Count; foreach ($x in $m) { "  ${f}: $($x.Value)" } }
+foreach ($f in 'get.ps1', 'remove.ps1') { $t = (Retry { irm "$raw/$f" }); $m = [regex]::Matches($t, '-u hive([^-a-z0-9_]|$)'); $n += $m.Count; foreach ($x in $m) { "  ${f}: $($x.Value)" } }
 Check 'no literal -u hive in get.ps1 or remove.ps1' ($n -eq 0)
 
 Head 'the first Hive'
@@ -121,7 +123,7 @@ $o = @(& cmd.exe /c "hive shell root < `"$in`"" 2>&1) | ForEach-Object { "$_".Tr
 Check 'hive shell root refused' (-not ($o -contains 'root'))
 
 Head 'remove the first Hive'
-$rm = irm "$raw/remove.ps1"
+$rm = (Retry { irm "$raw/remove.ps1" })
 $env:HIVE_USER = 'hive'; $env:HIVE_KEEP = 'none'
 function Read-Host { 'delete' }
 $rm | iex

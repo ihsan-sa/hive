@@ -16,7 +16,7 @@ chmod +x /usr/local/bin/claude
 [ -n "${HIVE_BRANCH:-}" ] && export HIVE_BRANCH || unset HIVE_BRANCH
 # Signed from the start, step 2: every line is handed a desktop app's public key, as the app does (a fixed test key, P-256, base64url), and root pins it.
 APPKEY=BASlZ311WhYgeAMyrLztSKYQtedNxg8FqVeWqQrpwMz6Ic6lOwFp6yIxrWtZ6Smk1rBAuiTR9eB-764e9K27Zx4
-get() { curl -fsSL "$INSTALL_URL" | HIVE_ACCEPT=1 HIVE_USER="$1" HIVE_APP_KEY=$APPKEY sh > "/tmp/install-$1.out" 2>&1; }
+get() { curl -fsSL --retry 5 --retry-delay 10 "$INSTALL_URL" | HIVE_ACCEPT=1 HIVE_USER="$1" HIVE_APP_KEY=$APPKEY sh > "/tmp/install-$1.out" 2>&1; }
 home() { getent passwd "$1" | cut -d: -f6; }
 port() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['port'])" "$(home "$1")/.hive/web.json" 2>/dev/null; }
 as() { su - "$1" -c "$2"; }
@@ -38,7 +38,7 @@ pinned() {  # user: the Hive id the line said, and the app's key, as the Hive's 
 show() { tail -n "${2:-15}" "/tmp/install-$1.out" | sed -E 's/#[A-Za-z0-9_-]{20,}/#SECRET/; s/(s|pin)=[A-Za-z0-9_-]{20,}/\1=MASKED/g; s/^/--   | /'; }
 
 # The installers name no user of their own: every Hive's user comes from HIVE_USER.
-for f in get.sh install.sh remove.sh get-mac.sh remove-mac.sh get.ps1 remove.ps1; do curl -fsSL "$RAW/$f" -o "/tmp/src-$f" || bad "fetch $f"; done
+for f in get.sh install.sh remove.sh get-mac.sh remove-mac.sh get.ps1 remove.ps1; do curl -fsSL --retry 5 --retry-delay 10 "$RAW/$f" -o "/tmp/src-$f" || bad "fetch $f"; done
 n=$(grep -nE -- '-i?u hive([^-a-z0-9_]|$)' /tmp/src-* | tee /tmp/u-hive.txt | wc -l)
 [ "$n" = 0 ] && ok "no literal -u hive in the installers" || { bad "literal -u hive in the installers: $n"; sed 's/^/--   /' /tmp/u-hive.txt; }
 
@@ -151,7 +151,7 @@ o=$(printf 'id -un\n' | "$H1/.local/bin/hive" shell daemon 2>&1); c=$?
 o=$(printf 'pwd\n' | as hive 'hive shell' 2>&1 | tail -n 1); [ "$o" = "$H1" ] && ok "hive shell with no name: its own home" || bad "hive shell with no name: $o"
 
 # 7. Remove the first Hive. The others keep their ports and answer.
-curl -fsSL "$RAW/remove.sh" > /tmp/remove.sh
+curl -fsSL --retry 5 --retry-delay 10 "$RAW/remove.sh" > /tmp/remove.sh
 printf 'delete\n' | HIVE_USER=hive HIVE_KEEP=none timeout 120 script -qec 'sh /tmp/remove.sh' /dev/null > /tmp/remove.out 2>&1; tail -n 4 /tmp/remove.out | cut -c1-220 | sed 's/^/--   remove: /'
 id hive >/dev/null 2>&1 && bad "hive removed" || ok "hive removed"
 [ -e "$H1" ] && bad "hive's home gone" || ok "hive's home gone"

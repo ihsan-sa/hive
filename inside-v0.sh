@@ -18,7 +18,7 @@ no_if() { if eval "$2" >/dev/null 2>&1; then bad "$1"; else ok "$1"; fi; }
 
 printf '#!/bin/sh\ncase "${1:-}" in auth) echo "{\\"loggedIn\\": false}";; --version) echo 0;; esac\nexit 0\n' > /usr/local/bin/claude; chmod +x /usr/local/bin/claude
 apt-get update -qq >/dev/null 2>&1; apt-get install -y -qq git python3 curl >/dev/null 2>&1
-curl -fsSL "$SITE/v1/install.sh" -o /tmp/v0-install.sh; chmod 644 /tmp/v0-install.sh
+curl -fsSL --retry 5 --retry-delay 10 "$SITE/v1/install.sh" -o /tmp/v0-install.sh; chmod 644 /tmp/v0-install.sh
 
 seed() {  # $1 user, $2 its home: what an old Hive leaves. The daemon writes its own files on top.
   su - "$1" -c 'set -e; r=$HOME/hive; mkdir -p "$r/projects/one" "$r/projects/two" "$r/.hive/kb/isolated/one" "$r/.hive/chats" "$r/.hive/logins" "$r/.hive/private" "$HOME/.config/hive"
@@ -63,7 +63,7 @@ case "$CASE" in
     su -s /bin/sh $A -c "ln -sf /etc/hive-victim $H/hive/.hive/v2-import; ln -s /root/secretdir $H/hive/projects/linked"
     # Only root can read this one, so it stops first and nothing changes.
     F=$H/hive/projects/rootonly; echo x > $F; chown root: $F; chmod 600 $F
-    curl -fsSL "$RAW/get.sh" -o /tmp/get-pre.sh; chmod 644 /tmp/get-pre.sh
+    curl -fsSL --retry 5 --retry-delay 10 "$RAW/get.sh" -o /tmp/get-pre.sh; chmod 644 /tmp/get-pre.sh
     if run /tmp/outp env HIVE_LOG=/tmp/op.log HIVE_ACCEPT=1 HIVE_BRANCH=$CAND HIVE_USER=$A sh /tmp/get-pre.sh; then bad "a file only root can read should stop it"; else
       grep -q "can't read" /tmp/outp && grep -q 'Nothing changed' /tmp/outp && ok "file only root can read: stops first" || { bad "unreadable message"; tail -n 5 /tmp/outp; }
       up $A && ok "still running after that stop" || bad "old Hive stopped by the preflight"
@@ -74,7 +74,7 @@ case "$CASE" in
     printf pending > $H/hive/.hive/v2-import; chown root: $H/hive/.hive/v2-import ;;
 esac
 
-curl -fsSL "$RAW/get.sh" -o /tmp/get.sh; chmod 644 /tmp/get.sh
+curl -fsSL --retry 5 --retry-delay 10 "$RAW/get.sh" -o /tmp/get.sh; chmod 644 /tmp/get.sh
 
 case "$CASE" in
   own)

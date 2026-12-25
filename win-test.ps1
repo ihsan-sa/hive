@@ -9,8 +9,10 @@ function Head($t) { Write-Host ""; Write-Host "=== $t" }
 function Check($name, $ok) { if ($ok) { Write-Host "ok   $name" } else { Write-Host "FAIL $name"; $script:bad++ } }
 function B64($s) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s)) }
 function InU($c) { $b = B64 $c; $ErrorActionPreference='Continue'; & wsl.exe -d Hive -u hive --cd ~ -- bash -lc "echo $b | base64 -d | bash -l 2>&1" }
+# GitHub answers 503 now and then; one refused download must not fail the run.
+function Retry($do) { foreach ($i in 1..5) { try { return & $do } catch { if ($i -eq 5) { throw }; Start-Sleep (10 * $i) } } }
 $raw = 'https://raw.githubusercontent.com/ihsan-sa/hive/train-candidate'
-$real = irm "$raw/get.ps1"
+$real = (Retry { irm "$raw/get.ps1" })
 function Run-Candidate($site) {
   $c = $real -replace "\`$site = '[^']*'", "`$site = '$site'"
   $c = $c.Replace("'/install.sh -o", "'/get.sh -o").Replace('HIVE_INSIDE=1 sh', 'HIVE_BRANCH=train-candidate HIVE_INSIDE=1 sh')
@@ -27,7 +29,7 @@ Head 'a real v0.1.50, with data'
 $prog = Join-Path $env:LOCALAPPDATA 'Programs\hive'
 New-Item -ItemType Directory -Force $prog | Out-Null
 $exe = Join-Path $prog 'hive.exe'
-Invoke-WebRequest -UseBasicParsing 'https://github.com/ihsan-sa/hive/releases/download/v0.1.50/hive-windows-amd64.exe' -OutFile $exe
+Retry { Invoke-WebRequest -UseBasicParsing 'https://github.com/ihsan-sa/hive/releases/download/v0.1.50/hive-windows-amd64.exe' -OutFile $exe }
 & $exe version 2>&1 | Select-Object -First 2 | Out-Host
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 [Environment]::SetEnvironmentVariable('Path', ($userPath.TrimEnd(';') + ";$prog"), 'User')
