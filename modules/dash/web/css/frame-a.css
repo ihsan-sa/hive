@@ -835,3 +835,86 @@ html[data-look=a] .cm-home .cm-need .cm-need-m .ref.pill,html[data-look=a] .page
 }}
 /* Forced colors drops every fill, so a button or picker told apart only by its tint needs an edge. */
 @media (forced-colors:active){html[data-look=a] .btn,html[data-look=a] .pj-limit select.input{border:1px solid ButtonText!important}}
+
+/* ============ HOME: TODAY AND YESTERDAY (ui/homedays.js) ============
+   The person, 12241112204d. A day, its projects by name, up to three short lines each with its time at the right, as on a project's own page. */
+html[data-look=a] .hd{display:grid;gap:var(--s5)}
+html[data-look=a] .hd-d{margin:0 0 var(--s2);font-size:var(--fs-title);font-weight:var(--w-bold);line-height:var(--lh-tight);color:var(--ink)}
+html[data-look=a] :is(.hd-ps,.hd-ul){margin:0;padding:0;list-style:none}
+html[data-look=a] .hd-ps{display:grid;gap:var(--s3)}
+html[data-look=a] .hd-n{margin:0;font-size:var(--fs-small);font-weight:var(--w-semi,600);line-height:var(--lh)}
+html[data-look=a] .hd-n a{position:relative;color:var(--ink);text-decoration:none}
+html[data-look=a] .hd-n a:hover{text-decoration:underline}
+html[data-look=a] .hd-ul>li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s3);align-items:baseline;padding:2px 0 2px 14px;position:relative;font-size:var(--fs-small);line-height:1.45;color:var(--ink-2)}
+html[data-look=a] .hd-ul>li::before{content:"";position:absolute;left:3px;top:calc(2px + .725em - 2px);width:4px;height:4px;border-radius:50%;background:var(--ink-3)}
+html[data-look=a] .hd-x{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+html[data-look=a] .hd-x :is(b,.hd-th,.hd-th b){font-weight:var(--w-med);color:var(--ink)}
+html[data-look=a] .hd-th{color:var(--ink);text-decoration:none}
+html[data-look=a] .hd-th:hover{text-decoration:underline}
+html[data-look=a] .hd-t{font-size:var(--fs-meta);white-space:nowrap}
+html[data-look=a] .hd-more{min-height:var(--ctl);margin-top:var(--s1);padding:0;border:0;background:none;font:inherit;font-size:var(--fs-small);color:var(--ink-2);cursor:pointer}
+html[data-look=a] .hd-more:hover{color:var(--ink);text-decoration:underline}
+html[data-look=a] .cm-pjs>summary{font-size:var(--fs-small)}
+html[data-look=a] .cm-need-tap{display:none}
+
+/* ---- Phone: what waits is two lines until it is tapped ---- */
+@container app (width < 701px){
+  html[data-look=a] .cm-home{gap:var(--s4)}
+  html[data-look=a] .cm-home .cm-needs{gap:6px}
+  html[data-look=a] .cm-home .cm-need[data-dec]{padding:10px var(--s3)}
+  html[data-look=a] .cm-home .cm-need .cm-need-q{font-size:var(--fs-body);font-weight:400}
+  html[data-look=a] .cm-need-tap{display:block;position:absolute;inset:0;z-index:1;border:0;border-radius:inherit;background:none;cursor:pointer}
+  html[data-look=a] .cm-need-tap:focus-visible{outline:none;box-shadow:var(--ring)}
+  html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>:is(.cm-need-m,.cm-need-pk,.cm-need-dec){display:none}
+  html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>:is(.cm-need-pjl,.cm-need-q){padding-right:0}
+  html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-q{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  html[data-look=a] .cm-home .cm-need[data-shown]>:is(.cm-need-pk,.cm-need-dec,.cm-need-m,.cm-need-pjl){z-index:2}
+  html[data-look=a] .cm-home .cm-need[data-shown]>:is(.cm-need-pk,.cm-need-m,.cm-need-pjl){position:relative}
+  /* names in the lines are hit at 44 px and drawn at the line's height */
+  html[data-look=a] .hd-n{min-height:28px;display:flex;align-items:center}
+  html[data-look=a] .hd-n a::after{content:"";position:absolute;inset:-12px 0;min-width:var(--tap)}
+  html[data-look=a] .hd-more{min-height:var(--tap)}
+}
+html[data-look=a] .pj-cut-b{display:none}
+@container app (width < 701px){
+  /* the head already links to all of them */
+  html[data-look=a] .cm-home .cm-hline:has(.cm-hline-all)+.cm-needs>.cm-need-all{display:none}
+  html[data-look=a] .cm-home .cm-hline+.cm-needs{margin-top:calc(var(--s1) - var(--s4))}
+  /* the folded lists under the days are rows, not boxes */
+  html[data-look=a] .cm-home>.cm-older{padding:0;border:0;gap:0;margin:0}
+  html[data-look=a] .cm-home>.cm-older:not(:has(details[open]))>.btn{display:none}
+  html[data-look=a] .cm-home:has(>.hd)>:is(.cm-older,.cm-pjs){margin-top:calc(-1 * var(--s3))}
+  html[data-look=a] .cm-home>.hd+*{margin-top:0}
+
+  /* ---- a project's page: one gap between sections, the text a size down, a track's state and time on its name's line ---- */
+  html[data-look=a] .cm-fpane .pj-grid,html[data-look=a] .cm-fpane :is(.pj-main,.pj-side){gap:var(--s5);row-gap:var(--s5)}
+  html[data-look=a] .pj-hd{gap:var(--s1)}
+  html[data-look=a] .pj-hd .pj-aim{font-size:var(--fs-small);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  html[data-look=a] .pj-ctl-more{display:none}   /* Settings has them all; here the one limit is enough */
+  html[data-look=a] .pj-h{align-items:center}
+  html[data-look=a] .pj-cut-b{display:inline-flex;align-items:center}
+  html[data-look=a] .pj .pj-main>.fold-row{margin-block:calc(-1 * var(--s2))}
+  html[data-look=a] :is(.pj-news,.pj-story):not([data-all]) :is(.pj-news-t,.pj-story-t){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  html[data-look=a] .pj-news:not([data-all])>li:nth-child(n+4){display:none}
+  html[data-look=a] .pj-sec{gap:var(--s1)}
+  html[data-look=a] .pj .pj-wait{padding-top:var(--s1)}
+  /* a track: its name, where it stands, Show more. The latest message and who is on it are under Show more with the rest */
+  html[data-look=a] .trk:not(:has(>.trk-deep)):has(>.trk-more)>:is(.trk-last,.trk-live,.trk-agents){display:none}
+  html[data-look=a] .trk:not(:has(>.trk-deep)) .trk-sum-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  html[data-look=a] .trk:not(:has(>.trk-deep)) .trk-sum>.trk-time{display:none}
+  /* the home's bullets: the day says when */
+  html[data-look=a] .hd-t{display:none}
+  html[data-look=a] :is(.hd,.hd-day,.hd-ps,.hd-p,.hd-ul){grid-template-columns:minmax(0,1fr)}
+  html[data-look=a] .hd-ul>li{grid-template-columns:minmax(0,1fr)}
+  html[data-look=a] .hd-n>a{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  html[data-look=a] .pj :is(.pj-arc,.pj-news,.trk-sum){font-size:var(--fs-small);line-height:1.45}
+  html[data-look=a] .page .pj-yr{gap:0}
+  html[data-look=a] .pj .pj-wait-t{font-size:var(--fs-small);line-height:1.45}
+  html[data-look=a] .pj .pj-wait>.pj-mark{align-self:start;margin-top:.5em}
+  html[data-look=a] .pj-limit select.input{font-size:var(--fs-small)}
+  html[data-look=a] .trk-hd,html[data-look=a] .trk-hd:has(.trk-new){grid-template-columns:12px minmax(0,1fr) auto auto auto;column-gap:var(--s2)}
+  html[data-look=a] .trk-hd .trk-time{grid-row:1;grid-column:4}
+  html[data-look=a] .trk-hd .trk-new{grid-column:5}
+  html[data-look=a] :is(.trk,.trk[data-state=done],.trk[data-state=needs]){padding:var(--s1) 0}
+  html[data-look=a] :is(.trk-list,.trk-ul){gap:0}
+}

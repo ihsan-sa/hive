@@ -245,11 +245,12 @@ def log_ask(home, i, email, question, ok, why=""):
         with os.fdopen(fd, "a", encoding="utf-8") as f: f.write(line)
 
 
-def opened(home, i):
+def opened(home, i, n=1):
+    """n: several opens written at once (share_funnel.py counts its own and hands them over every so often)."""
     with LOCK:
         idx = _load(home)
         if i in idx:
-            idx[i]["opened"] = int(idx[i].get("opened") or 0) + 1; idx[i]["last_open"] = int(time.time()); _save(home, idx)
+            idx[i]["opened"] = int(idx[i].get("opened") or 0) + n; idx[i]["last_open"] = int(time.time()); _save(home, idx)
 
 
 def may_open(rec, owner, email):

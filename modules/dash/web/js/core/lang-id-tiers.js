@@ -24,11 +24,26 @@ export default {
   "It runs past its usage level until usage next drops back under it": "Tetap berjalan melewati batas pemakaiannya sampai pemakaian turun lagi di bawahnya",
   "usage passed this tier's level, so nothing new starts; it runs again by itself once usage is back under": "pemakaian melewati batas tingkat ini, jadi tidak ada yang baru dimulai; berjalan lagi dengan sendirinya saat pemakaian kembali di bawah",
   // design pass 1218 #2, #3: the labels over a tier's stop point and levels, and the Stop now ask
-  "Start nothing new past": "Tidak memulai yang baru setelah",
   "Pause gently past": "Jeda pelan setelah",
   "Stop now past": "Hentikan sekarang setelah",
+  // a tier's and a project's own "Stops at" menu, and the lines round it (2026-12-24)
+  "No stop": "Tanpa titik henti",
+  "A stop of its own": "Titik henti sendiri",
+  "Its tier's stop": "Titik henti tingkatnya",
+  "Automatic pause, name and more": "Jeda otomatis, nama, dan lainnya",
+  "Each plan has its own week. With a stop at 60%, new agents in the tier only use plans that are under 60%. Agents already at work carry on, and a sleeping agent still wakes when it gets a message. Give a project its own stop and it gets a tier of its own.": "Setiap paket punya minggunya sendiri. Dengan titik henti di 60%, agen baru di tingkat ini hanya memakai paket yang masih di bawah 60%. Agen yang sudah bekerja tetap lanjut, dan agen yang tidur tetap bangun saat menerima pesan. Beri sebuah proyek titik henti sendiri dan proyek itu mendapat tingkatnya sendiri.",
+  "It follows its tier's stop. Pick one of its own and it moves to a tier of its own, named after it.": "Proyek ini mengikuti titik henti tingkatnya. Pilih titik henti sendiri dan proyek ini pindah ke tingkatnya sendiri, dengan nama yang sama.",
+  "it was paused a moment ago. Resume it first.": "proyek ini baru saja dijeda. Lanjutkan dulu.",
   __patterns: [
     [/^Pause gently at (\d+)% of the week$/, "Jeda perlahan pada $1% minggu ini"],
     [/^Stop now at (\d+)% of the week$/, "Hentikan sekarang pada $1% minggu ini"],
+    [/^It pauses gently at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "Dijeda perlahan di $1% pemakaian minggu ini, dan berjalan lagi saat pemakaian kembali di bawahnya."],
+    [/^It stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "Langsung berhenti di $1% pemakaian minggu ini, dan berjalan lagi saat pemakaian kembali di bawahnya."],
+    [/^It pauses gently at (\d+)% and stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "Dijeda perlahan di $1% dan langsung berhenti di $2% pemakaian minggu ini, dan berjalan lagi saat pemakaian kembali di bawahnya."],
+    [/^(.+): stop point saved\.$/, "$1: titik henti disimpan."],
+    [/^Stops at (\d+)% of the week$/, "Berhenti di $1% dari minggu"],
+    [/^Saved: stops at (\d+)% of the week\.$/, "Tersimpan: berhenti di $1% dari minggu."],
+    [/^Saved: no weekly limit of its own\.$/, "Tersimpan: tanpa batas mingguan sendiri."],
+    [/^Nothing changed: (.+)$/, "Tidak ada yang berubah: $1"],
   ],
 };

@@ -5,7 +5,7 @@ import { threadTitle, displayText } from "../core/model.js";
 import { ago } from "../core/format.js";
 import { pageHeader, empty, icon, waiting, button } from "../ui/kit.js";
 import { fileUrl, pageUrl, PAGE, typeWord, fsize } from "../ui/message.js";
-import { openPreview, remember, kindOf, badgeOf, previewKey, isDesign } from "../ui/preview.js";
+import { openPreview, remember, kindOf, badgeOf, previewKey, isDesign, maybeDesign } from "../ui/preview.js";
 import { designMeta } from "../ui/designmeta.js";
 import { inChatPlace, chatEscape, chatLeave } from "./comms.js";
 import { lookA } from "../ui/looka.js";
@@ -55,7 +55,7 @@ function row(t, files) {
   if (t.kind === "link") return h("a", { class: "lr mf-row", "data-key": t.key, "data-kind": "link", href: t.url, target: "_blank", rel: "noopener noreferrer", title: t.url },
     h("span", { class: "mf-i", "aria-hidden": "true" }, icon("link")), h("span", { class: "lr-t" }, h("span", null, t.name)), h("span", { class: "lr-x" }, ago(t.t)),
     sub("Link", "from " + threadTitle(t.th)));
-  const k = kindOf(t.name), i = files.indexOf(t), dsg = isDesign(t), m = dsg ? designMeta(t.key, t.th) : null;   // a board, a part, a chip or a trace: a picture of it, and which revision it is
+  const i = files.indexOf(t), dsg = maybeDesign(t), k = kindOf(t.name) === "other" && dsg && isDesign(t) ? "gerbers" : kindOf(t.name), m = dsg ? designMeta(t.key, t.th) : null;   // a board, a part, a chip or a trace: a picture of it, and which revision it is
   return h("button", { type: "button", class: "lr mf-row", "data-key": t.key, "data-kind": k, "data-pv-key": t.key, "data-pv-on": previewKey() === t.key ? "" : null, "data-dsg": dsg ? "" : null, title: "Open " + t.name + " beside the list",
     onclick: () => openPreview(files.map(f => remember({ id: f.id, name: f.name, size: f.size, from: f.from, t: f.t })), i) },
     h("span", { class: "mf-i", "aria-hidden": "true" }, m && m.pic ? h("img", { src: m.pic, alt: "", draggable: "false" }) : badgeOf(t.name)), h("span", { class: "lr-t" }, h("span", null, t.name)), h("span", { class: "lr-x" }, ago(t.t)),

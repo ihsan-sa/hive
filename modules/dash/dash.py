@@ -1895,7 +1895,7 @@ def kb_forget(wait=None):
     try:
         with kb_index_lock: kb_index_memo.update(t=0, items=[], more=False)
         KB_LINES_GEN[0] += 1; KB_LINES_MEMO.clear()   # the lines search kept hold the notes' own words
-        kb_map_memo.update(t=0, v=None); kb_hist_memo.update(t=0, head="", v=None); kb_tool_memo["fresh"] = 0
+        kb_map_memo.update(t=0, v=None); kb_hist_memo.update(t=0, head="", v=None, gen=kb_hist_memo["gen"] + 1); kb_tool_memo["fresh"] = 0
         mod = kb_tool()
         if not mod: return None if not (HOME / "core" / "kb.py").is_file() else KB_SEARCH_LATE   # no search tool, so no index to go stale
         out = {}
@@ -3654,9 +3654,20 @@ def web_stamp():
     files = [UI_DIR / "index.html", *(UI_DIR / "css").rglob("*.css"), *(UI_DIR / "js").rglob("*.js")]
     return hashlib.sha256(repr(sorted((str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in files if f.exists())).encode()).hexdigest()[:12]
 
+def file_version(st):
+    """What stands behind ?v= in the address of the page's own css and js. The size too: a file being written can keep its time."""
+    return f"{st.st_mtime_ns:x}-{st.st_size:x}"
+
 def static_cache(route):
     """Cache-Control for the page's own css and js: a minute of reuse through the tunnel, a revalidation every load on this machine."""
     return "private, max-age=60" if route == "outside" else "no-cache, private"
+
+_PACKED = {}
+def packed(f, st):
+    """One of the page's own files, gzipped once per version."""
+    k = str(f); got = _PACKED.get(k); v = st.st_mtime_ns, st.st_size
+    if not got or got[0] != v: got = _PACKED[k] = v, gzip.compress(f.read_bytes(), 6)
+    return got[1]
 
 def zone_tag(page):
     """The page with the zone it should show, when ~/.hive/zone names one ("America/Vancouver"): js/core/zone.js reads the tag. The offset goes with
@@ -3686,11 +3697,15 @@ def index_html():
         seen.add(f)
         for m in imp.finditer(f.read_text(errors="replace")): todo.append((f.parent / (m[1] or m[2])).resolve())
     seen.discard(js / "app.js")
-    links = "".join(f'<link rel="modulepreload" href="js/{f.relative_to(js).as_posix()}">\n' for f in sorted(seen)).encode()
+    # Every module's address carries its version, like the stylesheets' below, so a browser keeps the ones that didn't change and asks for none of them (send_static).
+    # The import map gives each import that address, whichever module it stands in; it has to come before the first module.
+    ver = lambda f: f"js/{f.relative_to(js).as_posix()}?v={file_version(f.stat())}"
+    maps = json.dumps({"imports": {f"./js/{f.relative_to(js).as_posix()}": "./" + ver(f) for f in sorted(js.rglob("*.js")) if f.resolve().is_relative_to(js)}}, separators=(",", ":")).replace("<", "\\u003c")
+    links = (f'<script type="importmap">{maps}</script>\n' + "".join(f'<link rel="modulepreload" href="{ver(f)}">\n' for f in sorted(seen))).encode()
     tag = b'<script type="module" src="js/app.js">'
-    out = page.replace(tag, links + tag, 1) if tag in page else page
+    out = page.replace(tag, links + tag.replace(b"js/app.js", ver(js / "app.js").encode()), 1) if tag in page else page
     # Each stylesheet's address carries its own version, so no cache on the way (the tunnel's edge, the browser) can hand back an old one after a change.
-    css = lambda m: b'href="css/%s?v=%x"' % (m[1], (UI_DIR / "css" / m[1].decode()).stat().st_mtime_ns if (UI_DIR / "css" / m[1].decode()).is_file() else 0)
+    css = lambda m: b'href="css/%s?v=%s"' % (m[1], file_version((UI_DIR / "css" / m[1].decode()).stat()).encode() if (UI_DIR / "css" / m[1].decode()).is_file() else b"0")
     out = re.sub(rb'href="css/([a-z0-9_-]+\.css)"', css, out)
     _index[:] = [stamp, out]
     return zone_tag(out)
@@ -3701,9 +3716,15 @@ class Cached:
     def __init__(self, fn, ttl): self.fn, self.ttl, self.t, self.v, self.lock = fn, ttl, 0, None, threading.Lock()
     def get(self):
         with self.lock:
-            if time.time() - self.t > self.ttl:
-                self.v, self.t = self.fn(), time.time()
+            if time.time() - self.t > self.ttl: self.read()
             return self.v
+
+    def read(self):
+        """Read now, with the lock held. A change sets .t = 0 without the lock, so one can land while fn runs: what was read may predate
+        it, so it isn't kept as fresh, and the next get reads again."""
+        self.t, ok = -1, False
+        try: self.v = self.fn(); ok = True
+        finally: self.t = time.time() if ok and self.t == -1 else 0
 
 
 class CachedStale(Cached):
@@ -3714,7 +3735,7 @@ class CachedStale(Cached):
 
     def get(self):
         with self.lock:
-            if self.v is None or not self.t: self.v, self.t = self.fn(), time.time()
+            if self.v is None or not self.t: self.stamp += 1; self.read()   # a read already going on behind it is older than this one: refresh drops it
             elif time.time() - self.t > self.ttl and not self.busy:
                 self.busy = True
                 threading.Thread(target=self.refresh, daemon=True).start()
@@ -4018,6 +4039,13 @@ def _share_links():
 SHARE_LINKS = _share_links()
 
 
+def _share_funnel():
+    spec = importlib.util.spec_from_file_location("share_funnel", Path(__file__).resolve().with_name("share_funnel.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+SHARE_FUNNEL = _share_funnel()
+SHARE_DOOR = None   # E461: share links over Tailscale Funnel, a small server of their own; serve() makes it
+
+
 def _machine_usage():
     spec = importlib.util.spec_from_file_location("machine_usage", Path(__file__).resolve().with_name("machine_usage.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
     return m
@@ -4093,12 +4121,14 @@ LIVE_MAX = 4000
 def share_base(web):
     """E375: the public address a share link works on, "https://NAME", or None. The first outside site whose door has the share
     pages' own Access apps (outside.sites NAME access.share_aud): there /s/ID opens for anyone and /si/ID for the emails listed.
+    Then the names in outside.hosts, which share the top-level access.share_aud (Settings › Access from outside sets either, E455).
     A tailnet name or 127.0.0.1 is no use to someone the link is sent to, so with no such site the dialog says a link works only
     on this computer. It only reads web.json."""
     out = web.get("outside") if isinstance(web, dict) and isinstance(web.get("outside"), dict) else {}
     sa_of = lambda v: (v.get("access") or {}).get("share_aud") if isinstance(v, dict) and isinstance(v.get("access"), dict) else None
-    if isinstance(out.get("sites"), dict): pairs = [(site_key(k), sa_of(v)) for k, v in out["sites"].items()]
-    else: pairs = [(str(h).strip().lower().rstrip("."), sa_of(out)) for h in out.get("hosts") or [] if isinstance(h, str)]   # one door for all hosts (no sites), as outside_for reads it
+    if "sites" in out and not isinstance(out["sites"], dict): return None   # profile_for refuses everyone then
+    pairs = [(site_key(k), sa_of(v)) for k, v in (out.get("sites") or {}).items()]; own = {k for k, _ in pairs}
+    pairs += [(k, sa_of(out)) for k in (site_key(h) for h in out.get("hosts") or [] if isinstance(h, str)) if k not in own]   # one door for all hosts; a name in sites has only its own, as profile_for reads it
     for name, sa in pairs:
         if sa and re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{1,5})?", name or ""): return "https://" + name
     return None
@@ -4419,6 +4449,68 @@ def tail_json(path, offset, last=0, upto=None, gz=False, step=1 << 20):
         if z: yield z.flush()
 
 
+OLD_PART = 8 << 20   # /api/old-parts: how much of the board or the log one part holds
+OLD_TAG = re.compile(r"[0-9a-f]{40}")
+OLD_LOCK = threading.Lock()
+
+def old_dir(): return STATE / "old-parts"
+
+def _part_tag(f, a, b):
+    """The name of the bytes from a to b of the open file f: their hash, so a part that was edited (words taken out of the board) has another name."""
+    h = hashlib.blake2b(digest_size=20); f.seek(a)
+    while a < b:
+        blk = f.read(min(1 << 20, b - a))
+        if not blk: break
+        h.update(blk); a += len(blk)
+    return h.hexdigest()
+
+def old_parts(path, upto):
+    """[[from, upto, tag], ...]: the whole 8 MB parts of an append-only file before byte `upto`. Each starts and ends at a line's start, at places
+    that don't move as the file grows, so a browser that kept a part by its tag never asks for it again. The rest, from the last part's end, is
+    read as ever (/api/board?from=). Every page load sent the whole board, 28 MB gzipped, until 2026-12-24. Read afresh each time (95 MB: about
+    0.2 s, outside Python's lock); the packed copies of parts that are no longer in the file are deleted here."""
+    out, a, k = [], 0, 1
+    try:
+        with open(path, "rb") as f:
+            end = f.seek(0, 2)
+            while k * OLD_PART < end:
+                f.seek(k * OLD_PART - 1); b = f.tell(); k += 1   # from the byte before, so a line that starts right here begins the next part
+                while blk := f.read(65536):
+                    nl = blk.find(b"\n")
+                    if nl >= 0: b += nl + 1; break
+                    b += len(blk)
+                else: break   # no newline after it yet
+                if b > end: break
+                if b > a: out.append([a, b, _part_tag(f, a, b)]); a = b
+    except OSError: return []
+    keep = {f"{Path(path).stem}-{t}.gz" for _, _, t in out}
+    for g in old_dir().glob(f"{Path(path).stem}-*.gz"):
+        if g.name not in keep: g.unlink(missing_ok=True)
+    return [p for p in out if p[1] <= upto]
+
+def old_part(path, a, b, tag):
+    """One part's answer (tail_json's, gzipped), packed once and kept in the state folder for the next browser. None when the file no longer
+    holds what the tag names: the page then reads the plain way."""
+    g = old_dir() / f"{Path(path).stem}-{tag}.gz"
+    try: return g.read_bytes()
+    except OSError: pass
+    with OLD_LOCK:   # one at a time: a new browser asks for a dozen, and each is 8 MB to pack
+        try: return g.read_bytes()
+        except OSError: pass
+        try:
+            with open(path, "rb") as f:
+                if _part_tag(f, a, b) != tag: return None
+        except OSError: return None
+        body = b"".join(tail_json(path, a, upto=b, gz=True))
+        try:
+            g.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            t = g.with_suffix(".tmp"); fd = os.open(t, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as w: w.write(body)
+            os.replace(t, g)
+        except OSError: pass   # a full disk: the answer still goes out
+        return body
+
+
 EVENTS_LIFE = 240   # /api/events: seconds one stream lasts before the page opens the next (and admit() runs again)
 EVENTS_MAX = 32     # open streams at once; past it /api/events answers 503 and the page falls back to its polls
 EVENTS_LOCK, EVENTS_OPEN = threading.Lock(), [0]
@@ -4450,15 +4542,16 @@ FORWARDED = ("cf-ray", "cf-connecting-ip", "cf-access-jwt-assertion", "cf-ipcoun
 GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/events": "read", "/api/drafts": "read", "/api/ran": "read", "/api/away": "read", "/api/board": "read", "/api/log": "read", "/api/usage": "read", "/api/work-tiers": "read", "/api/jobs": "read", "/api/machine-usage": "read", "/api/machines": "read", "/api/agent": "read", "/api/agent-work": "read", "/api/agent-input": "read", "/api/agent-diff": "read", "/api/ledger": "read",
            "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read", "/api/signed": "read",
            "/api/config": "config", "/api/export": "config", "/api/project-job": "config", "/api/project-job/file": "config", "/api/modules": "modules", "/api/connectors": "modules", "/api/shops": "logins", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/slack-door": "modules", "/api/signin": "logins", "/api/plans": "plans", "/api/secrets": "secrets",
-           "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/brand/logo": "read",
-           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/projects": "files", "/api/cad/designs": "files", "/api/cad/file": "files", "/api/cad/thumb": "files", "/api/cad/pcb": "files", "/api/cad/state": "files", "/api/cad/history": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files", "/api/cad/bin": "files", "/api/cad/layout": "files", "/api/cad/series": "files", "/api/cad/diff": "files"}
+           "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/phone-tailnet": "config", "/api/share-funnel": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/brand/logo": "read",
+           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/projects": "files", "/api/cad/designs": "files", "/api/cad/file": "files", "/api/cad/thumb": "files", "/api/cad/pcb": "files", "/api/cad/state": "files", "/api/cad/history": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files", "/api/cad/bin": "files", "/api/cad/layout": "files", "/api/cad/series": "files", "/api/cad/diff": "files", "/api/cad/gerbers": "files", "/api/cad/gercheck": "files"}
 POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/share-page-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/cad/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/login-order": "limits", "/api/provider-limit": "limits",
             "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/inklog": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
             "/api/signin-codex": "logins", "/api/buy": "logins", "/api/account-key": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/brand": "config", "/api/brand/logo": "config"}
-LOCAL_ONLY = {"/api/access", "/api/settings", "/api/import", "/api/mcp-url", "/api/share-copy", "/api/share-pack", "/api/draft"}  # who may do what is never changed from outside, whatever outside.can says
+LOCAL_ONLY = {"/api/access", "/api/settings", "/api/import", "/api/mcp-url", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/phone-tailnet", "/api/share-funnel"}  # who may do what is never changed from outside, whatever outside.can says
 
 GET_CAP["/api/tip"] = "read"
+GET_CAP["/api/old-parts"] = "read"
 GET_CAP["/api/sheets"] = "read"   # SheetIndex: the whiteboards here, for the Hive Board iPad app
 POST_CAP["/api/tip-dismiss"] = "post"
 POST_CAP["/api/away-dismiss"] = "post"
@@ -4516,11 +4609,12 @@ def cad_notes(d):
     """The comments on a design, for the viewer. A page's own word for who writes, for "fixed" and for the revision isn't taken:
     it is the person here, and designs.py says which revision "rev" (or what is newest) is. A design git can't answer for still takes comments."""
     d = {k: v for k, v in d.items() if k not in ("by", "fixed", "on")}; doc = str(d.get("doc") or ""); f = None
+    if doc.startswith("file:"): doc = "path:files/" + doc[5:]   # a file in a post, as a page opened before now names it
     ref = str(d.get("ref") or "")
     if doc.startswith("path:"):   # one name for all copies of a design (designlist.doc_of), so a comment made on one is there on each
         if not kb_parts_ok(doc[5:].strip("/").split("/")): raise ValueError("no such design")
         L = designlist_mod(); d["doc"] = L.notes_doc(doc[5:], cad_mod())
-        try: f = L.find({"path": doc[5:], "ref": ref}.get, kb_parts_ok, kb_path)[1]
+        try: f = None if doc.startswith("path:files/") else L.find({"path": doc[5:], "ref": ref}.get, kb_parts_ok, kb_path)[1]   # a file in a post has no revisions
         except (KeyError, ValueError): pass
     if f and d.get("do") in ("add", "reply"):
         try: d["on"] = designs_mod().mark(f, str(d.get("rev") or ""), ref)
@@ -4758,8 +4852,22 @@ def phone_qr(web):
     return {"url": url, "via": via, "qr": _QR[url]}
 
 
-TS_SOCK = "/run/tailscale/tailscaled.sock"
+TS_SOCK = os.environ.get("HIVE_TS_SOCK") or "/run/tailscale/tailscaled.sock"   # the variable only the tests set
 _whois = {}
+
+
+def ts_get(path):
+    """One read from tailscaled's local API over its socket, as a dict. Raises OSError or ValueError when it can't be had."""
+    import http.client
+    class C(http.client.HTTPConnection):
+        def connect(self): self.sock = socket.socket(socket.AF_UNIX); self.sock.settimeout(3); self.sock.connect(TS_SOCK)
+    c = C("local-tailscaled.sock", timeout=3)
+    try:
+        c.request("GET", "/localapi/v0/" + path, headers={"Sec-Tailscale": "localapi"}); r = c.getresponse(); raw = r.read()
+        d = json.loads(raw or b"{}") if r.status == 200 else {}
+    except http.client.HTTPException as e: raise OSError(str(e)) from None
+    finally: c.close()
+    return d if isinstance(d, dict) else {}
 
 
 def ts_whois(ip, now=None):
@@ -4768,15 +4876,10 @@ def ts_whois(ip, now=None):
     if hit and now - hit[0] < 60: return hit[1]
     out = None
     try:
-        import http.client
-        class C(http.client.HTTPConnection):
-            def connect(self): self.sock = socket.socket(socket.AF_UNIX); self.sock.settimeout(3); self.sock.connect(TS_SOCK)
-        c = C("local-tailscaled.sock", timeout=3)
-        c.request("GET", "/localapi/v0/whois?addr=" + urllib.parse.quote(f"[{ip}]:1" if ":" in ip else f"{ip}:1"), headers={"Sec-Tailscale": "localapi"})
-        r = c.getresponse(); d = json.loads(r.read() or b"{}") if r.status == 200 else {}; c.close()
+        d = ts_get("whois?addr=" + urllib.parse.quote(f"[{ip}]:1" if ":" in ip else f"{ip}:1"))
         node, login = (d.get("Node") or {}).get("StableID"), (d.get("UserProfile") or {}).get("LoginName")
         if isinstance(node, str) and node: out = (node, str(login or "").strip().lower())
-    except (OSError, ValueError, http.client.HTTPException): out = None
+    except (OSError, ValueError): out = None
     _whois[ip] = (now, out); return out
 
 
@@ -4795,6 +4898,101 @@ def tailnet_person(headers, uid, web, whois=None):
     w = (whois or ts_whois)(ip)
     if not w or w[0] not in nodes: return None
     return w[1] or "tailnet device"
+
+
+TS_PORT = 8446   # the port the shown command serves on: a browser leaves :443 out of Host, so tailnet_host needs another one, and Funnel can't use this one
+
+
+def app_sockets(web):
+    """This app's own Unix sockets (web.json outside), which a serve command could name in place of its port."""
+    out = web.get("outside") if isinstance(web, dict) and isinstance(web.get("outside"), dict) else {}
+    return [os.path.expanduser(s) for s in (out.get("socket"), out.get("tunnel_socket")) if isinstance(s, str) and s]
+
+
+def host_family(home=None, etc="/etc/wsl.conf", kernel="/proc/sys/kernel/osrelease", lima=("/usr/local/bin/lima-guestagent", "/mnt/lima-cidata")):
+    """"windows" or "mac" when this Hive runs in the Linux system our installer made there (~/.hive-host, or the signs of one from before that file:
+    our wsl.conf keeps Windows programs out; only our Mac install uses Lima), else "". Somebody's own WSL is a plain Linux here: they have its terminal."""
+    def read(p):
+        try: return Path(p).read_text(errors="replace")[:4000]
+        except OSError: return ""
+    mark = read(Path(home or HOME) / ".hive-host").strip()
+    if mark in ("windows", "mac"): return mark
+    if "microsoft" in read(kernel).lower() and re.search(r"(?m)^enabled=false$", read(etc)): return "windows"
+    return "mac" if any(os.path.exists(p) for p in lima) else ""
+
+
+# how the owner runs a command as root in that Linux system, from the computer itself: `hive shell` opens it as the Hive's user, who has no sudo
+AS_ROOT = {"windows": "wsl -d Hive -u root -- ", "mac": "LIMA_HOME=~/.hive/lima ~/.hive/lima-dist/bin/limactl shell --workdir / hive sudo "}
+
+
+def on_host(v, place=None):
+    """E465: a Tailscale answer for Settings (tailnet_view, or share_funnel's Door) with its commands as they are typed on a Windows or Mac computer,
+    `place`, and in state "none" the two commands that put Tailscale where this app looks for it. On plain Linux the answer is left as it is."""
+    place = host_family() if place is None else place; root = AS_ROOT.get(place)
+    if not root: return v
+    typed = lambda c: root + c[5:] if isinstance(c, str) and c.startswith("sudo ") else c
+    out = {**v, "place": place, **{k: typed(v[k]) for k in ("cmd", "off") if k in v}}
+    if v.get("warn"): out["warn"] = {**v["warn"], "off": typed(v["warn"].get("off"))}
+    if v.get("state") == "none":
+        q = '"' if place == "windows" else "'"
+        out["setup"] = [f"{root}sh -c {q}curl -fsSL https://tailscale.com/install.sh | sh{q}", root + "tailscale up"]
+    return out
+
+
+def tailnet_view(port, web, get=None):
+    """E454, Settings › Open on your phone: where the Tailscale setup stands, read from tailscaled. It opens nothing: the owner runs `cmd` themselves.
+    state: "none" (tailscaled isn't here, or isn't signed in), "tagged" (signed in as a tag, so nobody's own devices can be told), "public" (the
+    address is on Funnel, open to the internet), "serve" (nothing answers for this port yet), "pick" (it answers; no device is let in), "on".
+    devices: the owner's own other devices (same Tailscale user as this machine; never a tagged or shared one, nor this machine)."""
+    get = get or ts_get
+    try: st = get("status")
+    except (OSError, ValueError): st = {}
+    me = st.get("Self") if isinstance(st.get("Self"), dict) else {}
+    out = {"state": "none", "cmd": f"sudo tailscale serve --bg --https={TS_PORT} http://127.0.0.1:{port}", "host": tailnet_host(web), "devices": []}
+    if st.get("BackendState") != "Running" or not me.get("UserID"): return out
+    if me.get("Tags"): return {**out, "state": "tagged"}
+    try: sv = get("serve-config")
+    except (OSError, ValueError): sv = {}
+    bad = SHARE_FUNNEL.exposed(sv, port, app_sockets(web))   # any public address that leads to this app, however it is written (E461)
+    if bad: return {**out, "state": "public", "host": bad["host"] or out["host"], "off": SHARE_FUNNEL.off_cmd(bad, SHARE_FUNNEL.leads(sv))}
+    mine, served = str(me.get("DNSName") or "").rstrip(".").lower(), []
+    for hp, v in sorted((sv.get("Web") or {}).items()):
+        to = (((v or {}).get("Handlers") or {}).get("/") or {}).get("Proxy")
+        if str(to or "").rstrip("/") in (f"http://127.0.0.1:{port}", f"http://localhost:{port}") and hp.lower().rpartition(":")[0] == mine and not hp.endswith(":443"): served.append(hp.lower())
+    saved = out["host"]; host = saved if saved in served or not served else served[0]
+    if host:
+        pt = host.rpartition(":")[2]; out.update(host=host, off=f"sudo tailscale serve --https={pt} off", lost=not served)   # lost: saved here, but Tailscale no longer passes it on
+        if not served: out["cmd"] = f"sudo tailscale serve --bg --https={pt} http://127.0.0.1:{port}"
+    if host and any(on and str(k).lower() == host for k, on in (sv.get("AllowFunnel") or {}).items()): return {**out, "state": "public"}
+    if not host: return {**out, "state": "serve"}
+    t = web.get("tailnet") if isinstance(web.get("tailnet"), dict) else {}
+    on = {n for n in t.get("nodes") or [] if isinstance(n, str)} if isinstance(t.get("nodes"), list) and saved else set()
+    for p in (st.get("Peer") or {}).values():
+        if not isinstance(p, dict) or not isinstance(p.get("ID"), str) or p.get("UserID") != me["UserID"] or p.get("Tags") or p.get("ShareeNode") or p["ID"] == me.get("ID"): continue
+        out["devices"].append({"id": p["ID"], "name": str(p.get("DNSName") or "").split(".")[0] or str(p.get("HostName") or "")[:60], "os": str(p.get("OS") or "")[:20], "on": p["ID"] in on})
+    out["devices"].sort(key=lambda d: (d["os"].lower() not in ("ios", "android"), d["name"].lower()))   # phones first
+    return {**out, "state": "on" if on and host == saved else "pick"}
+
+
+def set_tailnet(d, port, get=None):
+    """Which of the owner's own devices may open the app over the tailnet, from the local route only (LOCAL_ONLY). Only a device tailscaled lists
+    as the owner's right now is taken; an empty list turns it off. It writes web.json's tailnet host and nodes, then drops the push
+    subscriptions of a device that was taken out, and nothing else."""
+    web = web_cfg(); ids = d.get("nodes")
+    if not web or web.get("broken"): raise ValueError("this app has no settings file to save to")
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids): raise ValueError("that isn't a list of devices")
+    t = {k: v for k, v in (web.get("tailnet") if isinstance(web.get("tailnet"), dict) else {}).items() if k not in ("host", "nodes")}
+    if ids:
+        v = tailnet_view(port, web, get)
+        if v["state"] not in ("pick", "on"): raise ValueError("Tailscale isn't set up for this app yet")
+        if not set(ids) <= {x["id"] for x in v["devices"]}: raise ValueError("one of those isn't your own device on Tailscale any more. Check again")
+        t.update(host=v["host"], nodes=sorted(set(ids)))
+    new = {k: v for k, v in web.items() if k != "tailnet"}
+    write_private(WEB, {**new, "tailnet": t} if t else new)
+    off = not ids or tailnet_nodes(web) - set(ids)   # a device was taken out: one that can't open the app gets no notifications either (E462)
+    try: push_forget(set(ids), {h for h in (tailnet_host(web), t.get("host")) if h} if off else ())
+    except OSError: raise ValueError("Saved, but notifications to a device you turned off couldn't be stopped. Try again")
+    return tailnet_view(port, web_cfg() or {}, get)
 
 
 def same_origin(headers, page_nav=False):
@@ -4956,11 +5154,18 @@ def site_profile(v):
     return one
 
 
+def share_tags(v):
+    """The share pages' audience tags from the form: a list of at most 4, or None if anything in it isn't a tag. [] takes them away."""
+    if not isinstance(v, list) or len(v) > 4 or not all(isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,200}", x) for x in v): return None
+    return list(dict.fromkeys(v))
+
+
 def set_access(d):
     """The outside profile in web.json, from the local route only. Fields not given stay. The secret is never touched."""
     web = web_cfg()
     if not web or web.get("broken"): return False
-    out = dict(web.get("outside") or {})
+    out = json.loads(json.dumps(web.get("outside") or {}))   # its own copy: nothing changes unless all of it is right
+    old_sa = (out.get("access") if isinstance(out.get("access"), dict) else {}).get("share_aud")
     if "can" in d:
         if not isinstance(d["can"], list) or any(c not in CAPS for c in d["can"]): return False
         out["can"] = d["can"]
@@ -4979,6 +5184,8 @@ def set_access(d):
         for h, v in d["sites"].items():
             one = site_profile(v)
             if one is None or not re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", h) or not site_key(h) or site_key(h) in clean: return False
+            had = [x for k, x in (out.get("sites") if isinstance(out.get("sites"), dict) else {}).items() if site_key(k) == site_key(h) and isinstance(x, dict) and isinstance(x.get("access"), dict)]
+            if "share_aud" not in v["access"] and len(had) == 1 and had[0]["access"].get("share_aud"): one["access"]["share_aud"] = had[0]["access"]["share_aud"]   # not given stays: the form's other parts mustn't end the share links
             clean[site_key(h)] = one
         out["sites"] = clean
     if "access" in d:
@@ -4987,6 +5194,20 @@ def set_access(d):
         if a.get("team", "").strip() and not re.fullmatch(r"[A-Za-z0-9.-]+", a["team"].strip()): return False  # it goes into the URL the keys are read from
         out["access"] = {k: v for k, v in {"team": a.get("team", "").strip(), "aud": a.get("aud", "").strip(),
                                            "emails": [str(e).strip() for e in a.get("emails") or [] if str(e).strip()]}.items() if v}
+        if old_sa: out["access"]["share_aud"] = old_sa   # it has its own part of the form (share_aud below), so saving this one keeps it
+    if "share_aud" in d:   # {"": tags of the names in hosts, "NAME": tags of that site}, and nothing else of the profile changes (E455)
+        if not isinstance(d["share_aud"], dict): return False
+        for name, v in d["share_aud"].items():
+            tags = share_tags(v)
+            if tags is None: return False
+            if name == "": door = out
+            else:
+                door = next((x for k, x in (out.get("sites") if isinstance(out.get("sites"), dict) else {}).items() if site_key(k) == site_key(name)), None)
+                if not isinstance(door, dict): return False
+            acc = {k: x for k, x in (door.get("access") if isinstance(door.get("access"), dict) else {}).items() if k != "share_aud"}
+            if tags and not (acc.get("team") and acc.get("aud") and (name or out.get("hosts"))): return False   # the name itself comes first: without its team no sign-in could be checked
+            if acc.get("aud") in tags: return False   # the whole name's own tag: a sign-in made for the app is not one for a link
+            door["access"] = {**acc, **({"share_aud": tags} if tags else {})}
     write_private(WEB, {**web, "outside": out})
     return True
 
@@ -6182,19 +6403,25 @@ def kb_zip_add(z, arc, data):
 
 
 def kb_download(rel):
-    """A file a Markdown page links to (an attachment), ready to download, or None: (bytes, file name, content type).
+    """A file a Markdown page links to (an attachment), ready to download, or None: kb_saved."""
+    p = kb_path(str(rel or "").strip("/")); return kb_saved(p) if p else None
+
+
+def kb_saved(p, name="", root=None, design=False):
+    """The file or folder P ready to download, or None: (bytes, file name, content type). name: what it is called, where that isn't P's own; root: the folder it is in, where that isn't the Hive's.
     A folder or a .zip comes as a zip whose text files are redacted, as every text the dash shows; names that kb_name_ok hides
-    and binaries other than images and PDFs are left out and listed in LEFT_OUT.txt. A text file comes redacted, an image or PDF as it is."""
+    and binaries other than images and PDFs are left out and listed in LEFT_OUT.txt. A text file comes redacted, an image or PDF as it is.
+    design: a board, a model or a chip opened in the viewer (designlist.py). A binary one comes too, as it is, unless there is a key in it."""
     import io, zipfile
-    rel = str(rel or "").strip("/"); p = kb_path(rel)
-    if not p: return None
-    name = re.sub(r"[^A-Za-z0-9_.-]", "_", p.name) or "download"
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", name or p.name) or "download"
     if p.is_file() and p.suffix.lower() != ".zip":
         if p.stat().st_size > KB_ZIP_MAX: return None
-        try: data = kb_bytes(p)
+        try: data = kb_bytes(p, root=root)
         except OSError: return None
         suf = p.suffix.lower()
         if suf in KB_IMAGE or suf == ".pdf": return data, name, KB_IMAGE.get(suf) or "application/pdf"
+        if design and (b"\0" in data[:8192] or redact(t := data.decode(errors="replace")) == t):   # as it is: a binary, or text with nothing to hide
+            with FILES_SCANS: return None if files_hit(data) else (data, name, "application/octet-stream")
         if b"\0" in data[:8192]: return None
         return redact(data.decode(errors="replace")).encode(), name, "text/plain; charset=utf-8"
     buf, left, total = io.BytesIO(), [], 0
@@ -6215,7 +6442,7 @@ def kb_download(rel):
             name = name[:-4]
             if p.stat().st_size > KB_ZIP_MAX: return None
             try:
-                with kb_src(p) as raw, zipfile.ZipFile(raw) as src:
+                with kb_src(p, root) as raw, zipfile.ZipFile(raw) as src:
                     for i in src.infolist()[:KB_ZIP_FILES + 1]:
                         if i.is_dir(): continue
                         parts = i.filename.split("/")
@@ -6862,7 +7089,7 @@ def kb_map():
     return v
 
 
-kb_hist_memo, kb_blob_memo, kb_hist_lock = {"t": 0, "head": "", "v": None}, {}, threading.Lock()
+kb_hist_memo, kb_blob_memo, kb_hist_lock = {"t": 0, "head": "", "v": None, "gen": 0, "late": False}, {}, threading.Lock()
 KB_STATED = re.compile(r"^Filed (\d{4}-\d\d-\d\d) by ([\w-]+)\.|^## (.+?) \((\d{4}-\d\d-\d\d), ([\w-]+)\)\s*$", re.M)
 KB_SUPER = re.compile(r"supersed|replaced by|replaces\b", re.I)
 KB_GAP = 1800  # a stretch this long with no backup commit at all is shown as unrecorded
@@ -6917,15 +7144,33 @@ def kb_resolve(rel, g, v, notes, by_name, by_stem):
 def kb_note_ok(rel): return rel.startswith("kb/") and rel.endswith(".md") and "/boards-site-pdfs/" not in rel and not rel.startswith("kb/_dropped/")
 
 
+def kb_history_again():
+    try: kb_history_read()
+    except OSError: kb_hist_memo["late"] = True   # the next visit reads for itself, so a git that fails is said
+
+
+def kb_history_keep(gen, head, v):
+    if gen == kb_hist_memo["gen"]: kb_hist_memo.update(t=time.time(), head=head, v=v, late=False)   # not after kb_forget: these are the old words
+    return v
+
+
 def kb_history():
+    """The notes' history. Past a minute old it is handed back as it is while a thread reads the new one: every backup commit made it
+    a 3 to 5 s wait on the machine (2026-12-24)."""
+    v = kb_hist_memo["v"]
+    if not v or kb_hist_memo["late"]: return kb_history_read()
+    if time.time() - kb_hist_memo["t"] >= 60 and not kb_hist_lock.locked(): threading.Thread(target=kb_history_again, daemon=True).start()
+    return v
+
+
+def kb_history_read():
     """How ~/kb changed, from what was recorded: backup commits (recorded time, minutes apart), `kb file` records
     (exact), dates the notes state themselves (event time, a day), links written in them, and stretches with no record.
     An OSError when git fails or takes too long: nothing is kept, so the next one asks again."""
     with kb_hist_lock:
         if time.time() - kb_hist_memo["t"] < 60 and kb_hist_memo["v"]: return kb_hist_memo["v"]
-        head = kb_git("rev-parse", "HEAD").strip().decode()
-        if head and head == kb_hist_memo["head"] and kb_hist_memo["v"]:
-            kb_hist_memo["t"] = time.time(); return kb_hist_memo["v"]
+        gen = kb_hist_memo["gen"]; head = kb_git("rev-parse", "HEAD").strip().decode()
+        if head and head == kb_hist_memo["head"] and kb_hist_memo["v"]: return kb_history_keep(gen, head, kb_hist_memo["v"])
         commits, cur = [], None
         for line in kb_git("log", "--reverse", "--format=C %h %ct", "--raw", "-M", "--no-abbrev", "--", "kb", must=bool(head)).decode(errors="replace").splitlines():
             if line.startswith("C "):
@@ -6936,7 +7181,7 @@ def kb_history():
                 cur["ch"].append((m[4][0], m[3], paths))
         if not commits:
             v = {"start": None, "now": int(time.time()), "notes": [], "links": [], "gaps": [], "commits": 0}
-            kb_hist_memo.update(t=time.time(), head=head, v=v); return v
+            return kb_history_keep(gen, head, v)
         start, ever = commits[0]["t"], set()
         for c in commits:
             for k, sha, paths in c["ch"]:
@@ -7010,7 +7255,7 @@ def kb_history():
         for n in notes.values(): n["title"] = redact(n["title"]) or n["path"].rsplit("/", 1)[-1]
         v = {"start": start, "now": now, "commits": len(commits), "gap": KB_GAP, "gaps": gaps,
              "notes": sorted(notes.values(), key=lambda n: n["path"]), "links": links}
-        kb_hist_memo.update(t=time.time(), head=head, v=v)
+        kb_history_keep(gen, head, v)
         return v
 
 
@@ -7278,10 +7523,39 @@ def webpush_view():
     return m.view(HOME) if m else {"available": False}
 
 
-def webpush_do(d, headers):
+def tailnet_nodes(web):
+    """The Tailscale devices let in right now (web.json tailnet.nodes)."""
+    t = web.get("tailnet") if isinstance(web, dict) and isinstance(web.get("tailnet"), dict) else {}
+    return {n for n in t.get("nodes") or [] if isinstance(n, str) and n} if isinstance(t.get("nodes"), list) else set()
+
+
+def webpush_do(d, headers, tailnet=False):
+    """tailnet: admit() let this request in as one of the owner's Tailscale devices. Its subscription is kept with that device's id, so
+    turning the device off ends its notifications too (push_forget, E462)."""
     m = _webpush()
     if not m: raise ValueError("push isn't set up here")
-    return m.act(HOME, d, phone_link(headers))
+    if d.get("do") == "check":   # is this browser still on the list? One whose device was turned off still holds its own half and would say "On"
+        return {**m.view(HOME), "known": any(isinstance(s, dict) and s.get("endpoint") == d.get("endpoint") for s in m.Store(m.state_dir(HOME)).load())}
+    if not tailnet or d.get("do") != "subscribe": return m.act(HOME, d, phone_link(headers))
+    xff = headers.get_all("X-Forwarded-For") or []; w = ts_whois(xff[0].strip()) if len(xff) == 1 else None
+    if not w: raise ValueError("Tailscale couldn't say which device this is. Try again")
+    kw = {"node": w[0]} if "node" in inspect.signature(m.act).parameters else {}   # an older conn-webpush keeps no device; push_forget then goes by the address
+    out = m.act(HOME, d, phone_link(headers), **kw)
+    if w[0] not in tailnet_nodes(web_cfg()):   # turned off while this was being saved: set_tailnet writes web.json first and forgets second, so one of the two sees the other
+        m.Store(m.state_dir(HOME)).remove(d["subscription"]["endpoint"]); raise ValueError("this device was just turned off")
+    return out
+
+
+def push_forget(nodes, hosts=()):
+    """Drop the push subscriptions of every Tailscale device that isn't in `nodes`. One saved with no device (before E462) can't be told apart,
+    so it goes when its address is in `hosts`. A browser on this computer or on the outside address has neither, and stays."""
+    m = _webpush()
+    if not m: return
+    store = m.Store(m.state_dir(HOME))
+    for s in store.load():
+        if not isinstance(s, dict): continue
+        node = s.get("node")
+        if (node not in nodes) if node else urllib.parse.urlsplit(str(s.get("link") or "")).netloc.lower() in hosts: store.remove(s.get("endpoint"))
 
 
 def phone_watch():
@@ -10575,6 +10849,7 @@ def serve(port):
     machines_c = Cached(lambda: MACHINES.view(MACHINE_USAGE), 20)
     PROJ_FRESH[:] = [lambda: setattr(proj_c, "t", 0)]   # a project brought in (7e2): the next list reads the truth
     threading.Thread(target=proj_sweeper, daemon=True).start()
+    if port == int((web_cfg() or {}).get("port") or 8077): L = designlist_mod(); L.warm.start(L, cad_mod(), kb_parts_ok, kb_path)   # designs drawn before they are opened; the live app only, not a copy an agent tries out
     threading.Thread(target=files_tmp_sweep, daemon=True).start()   # .upload-* a crash left in a Projects folder
     deliv_c = Cached(delivered_view, 2.5)
     # Both run hundreds of git calls or the ladder's checks: seconds inside this busy process, so a page gets the last answer while a new one is read.
@@ -10598,17 +10873,19 @@ def serve(port):
             inm, ims = self.headers.get("If-None-Match"), self.headers.get("If-Modified-Since")
             # Through the tunnel each revalidation is a round trip (152 files took the person 13 s on a reload, 2026-11-10), so the browser may reuse a file for a minute there.
             # The tab's own stamp check (web_stamp) tells it to reload after a change; on this machine every load still revalidates.
-            cache = static_cache(getattr(self, "route", ""))
+            # An address with the file's version in it (index_html) is never asked for again: another version is another address.
+            cache = "private, max-age=31536000, immutable" if self.path.partition("?")[2] == "v=" + file_version(st) else static_cache(getattr(self, "route", ""))
             if (tag in inm) if inm else ims == lm:
                 self.send_response(304); self.send_header("ETag", tag); self.send_header("Last-Modified", lm); self.send_header("Cache-Control", cache); self.end_headers(); return
-            self.send(f.read_bytes(), ct, cache=cache, etag=tag, modified=lm)   # private: only the browser keeps a copy, never the tunnel's edge
+            gz = "gzip" in self.headers.get("Accept-Encoding", "") and st.st_size > 4096
+            self.send(packed(f, st) if gz else f.read_bytes(), ct, cache=cache, etag=tag, modified=lm, gzipped=gz)   # private: only the browser keeps a copy, never the tunnel's edge
 
         def send(self, body, ct, status=200, cookie=None, framed_here=False, cache="no-store", etag=None, modified=None, gzipped=False):
             """body may be an iterator of chunks (tail_json, already gzipped when gzipped=True): written as they come, with no
             Content-Length; this server speaks HTTP/1.0, so the closed connection ends the answer."""
             stream = not isinstance(body, (bytes, bytearray))
             gz = gzipped or (not stream and len(body) > 4096 and "gzip" in self.headers.get("Accept-Encoding", ""))
-            if gz and not stream: body = gzip.compress(body, 5)
+            if gz and not stream and not gzipped: body = gzip.compress(body, 5)
             self.send_response(status)
             self.send_header("Content-Type", ct)
             if not stream: self.send_header("Content-Length", str(len(body)))
@@ -10645,11 +10922,16 @@ def serve(port):
             quiet = lambda v: {k: quiet(x) for k, x in v.items() if k not in ("now", "waited")} if isinstance(v, dict) else [quiet(x) for x in v] if isinstance(v, list) else v
             uver, uep = (num("usage") if (q.get("usage") or [""])[0].isdigit() else None), (q.get("uepoch") or [""])[0]
             inbox = self.route != "open"   # /api/inbox's own rule: the open route has no inbox
-            sent, at = {}, {"live": 0.0, "slow": 0.0, "drafts": 0.0, "inbox": 0.0, "ping": time.monotonic()}
+            sent, at = {}, {"live": 0.0, "slow": 0.0, "drafts": 0.0, "inbox": 0.0, "ping": time.monotonic(), "let": time.monotonic()}
             end = time.monotonic() + EVENTS_LIFE
+            let_in = lambda: (web_cfg() or {}).get("tailnet") if self.route == "tailnet" else None   # which devices get in; a change ends a phone's stream within a second (E454)
+            let0 = self.let0 if self.route == "tailnet" else None   # as it was when admit() let this phone in, so a change during that counts too
             yield b"retry: 3000\n\n"
             while time.monotonic() < end:
                 t, out = time.monotonic(), {}
+                if t - at["let"] >= 1:
+                    if let_in() != let0: break
+                    at["let"] = t
                 for k, f in (("board", BOARD), ("log", LOG)):
                     try: size = f.stat().st_size
                     except OSError: continue
@@ -10779,6 +11061,16 @@ def serve(port):
             self.send_header("Cache-Control", cache)
             self.end_headers(); self.wfile.write(body)
 
+        def send_saved(self, got):
+            """A download as kb_saved() made it, or 404."""
+            if not got: return self.send_error(404)
+            body, name, ct = got
+            self.send_response(200)
+            self.send_header("Content-Type", ct); self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Content-Security-Policy", "sandbox; default-src 'none'"); self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
+
         def send_kb_raw(self, rel, view=False, pdfp=None, f=None, root=None):
             """An image or PDF for the Knowledge page. Text never comes this way, so it can't skip the redaction; nothing here runs in the page's origin.
             f: a file already checked, a design's picture or drawing as designlist.serve() found it; root: the folder it has to be in, when that is the drawings' cache."""
@@ -10857,7 +11149,7 @@ def serve(port):
             elif route == "tailnet":   # tailscale serve on :8446: one of the person's pinned devices (tailnet_person); no cookie is set or read here
                 login = tailnet_person(list(self.headers.items()), peer_uid(self.client_address) if self.client_address[0] in ("127.0.0.1",) else None, web)
                 if not login: self.deny(403, "this device isn't one of this app's tailnet devices"); return False
-                self.can, self.signed, self.email = CAPS, True, login
+                self.can, self.signed, self.email = CAPS, True, login; self.let0 = web.get("tailnet")
                 self.signer = f"{signer_of({'email': login}, web.get('tailnet'))} at tailnet"[:80]
                 self.own_site = True
                 self.signin_key = hashlib.sha256(f"tailnet|{login}".encode()).hexdigest()
@@ -11140,7 +11432,7 @@ def serve(port):
                 acc = out.get("access") or {}
                 info["outside"] = {"can": out.get("can", ["read"]), "hosts": out.get("hosts") or [], "team": acc.get("team", ""), "aud": acc.get("aud", ""),
                                    "emails": acc.get("emails") or [], "people": out.get("people") or {}, "caps": [c for c in CAPS if c != "secrets" or secrets_allowed(web)],
-                                   "sites": out.get("sites") if isinstance(out.get("sites"), dict) else {}}
+                                   "sites": out.get("sites") if isinstance(out.get("sites"), dict) else {}, "share_aud": acc.get("share_aud") or [], "share_base": share_base(web)}
             return info
 
         def do_GET(self):
@@ -11204,7 +11496,7 @@ def serve(port):
                 self.send(json.dumps(self.app_info(), default=str).encode(), J)
             elif u.path == "/api/brand/logo":
                 self.send_logo()
-            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/download", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/projects", "/api/cad/designs", "/api/cad/file", "/api/cad/thumb", "/api/cad/pcb", "/api/cad/state", "/api/cad/history", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks", "/api/cad/glb", "/api/cad/model3d", "/api/cad/bin", "/api/cad/layout", "/api/cad/series", "/api/cad/diff") and self.route == "open":
+            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/download", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/projects", "/api/cad/designs", "/api/cad/file", "/api/cad/thumb", "/api/cad/pcb", "/api/cad/state", "/api/cad/history", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks", "/api/cad/glb", "/api/cad/model3d", "/api/cad/bin", "/api/cad/layout", "/api/cad/series", "/api/cad/diff", "/api/cad/gerbers", "/api/cad/gercheck") and self.route == "open":
                 self.send_error(404)
             elif u.path == "/api/kb/home":
                 self.send(json.dumps(kb_home()).encode(), J)
@@ -11271,14 +11563,7 @@ def serve(port):
                         self.wfile.write(b); off += len(b); tail = (tail + b)[-FILES_LAP:]
                 finally: os.close(fd)
             elif u.path == "/api/kb/download":   # an attachment a Markdown page links to (ui/markdown.js attach): redacted text, or a zip of a folder
-                got = kb_download(q.get("path", [""])[0])
-                if not got: return self.send_error(404)
-                body, name, ct = got
-                self.send_response(200)
-                self.send_header("Content-Type", ct); self.send_header("Content-Length", str(len(body)))
-                self.send_header("Content-Disposition", f'attachment; filename="{name}"')
-                self.send_header("Content-Security-Policy", "sandbox; default-src 'none'"); self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
+                self.send_saved(kb_download(q.get("path", [""])[0]))
             elif u.path == "/api/mail":
                 self.send(json.dumps(mail_view()).encode(), J)
             elif u.path in ("/api/outbox", "/api/outbox/file"):   # the Outbox page (outbox.py); never on the open dash
@@ -11312,6 +11597,7 @@ def serve(port):
                         return self.send_drawing(kb_bytes(f, root=cad_mod().CACHE), {".glb": "model/gltf-binary", ".bin": "application/octet-stream", ".webp": "image/webp"}.get(f.suffix, "image/svg+xml"))   # the key is the files' hash: a changed file gets a new one
                     r = designlist_mod().serve(u.path[9:], arg, kb_parts_ok, kb_path, cad_mod())   # a project's designs, or one design at any version
                     if r is None: return self.send(b"{}", J, 202)   # a small picture still being drawn: the page asks again
+                    if isinstance(r, dict) and "save" in r: c = cad_mod().CACHE; return self.send_saved(kb_saved(r["save"], r["name"], c if r["save"].is_relative_to(c) else None, design=True))
                     if isinstance(r, Path) and r.suffix.lower() == ".svg":
                         c = cad_mod().CACHE; b = kb_bytes(r, CAD_SVG_MAX + 1, c if r.is_relative_to(c) else None)
                         if len(b) > CAD_SVG_MAX: raise ValueError("this drawing is over 8 MB, more than the page shows")
@@ -11416,6 +11702,12 @@ def serve(port):
                 self.send(json.dumps(mcp_try_view(self.full_signin())).encode(), J)
             elif u.path == "/api/voice":
                 self.send(json.dumps(voice_view()).encode(), J)
+            elif u.path == "/api/phone-tailnet":   # E454: names the owner's devices, so only the machine's own signed-in page reads it
+                if self.route != "local" or not self.signed: return self.send_error(403)
+                self.send(json.dumps(on_host(tailnet_view(port, web_cfg() or {}))).encode(), J)
+            elif u.path == "/api/share-funnel":   # E461: the same, for share links over Tailscale Funnel
+                if self.route != "local" or not self.signed: return self.send_error(403)
+                self.send(json.dumps(on_host(SHARE_DOOR.view())).encode(), J)
             elif u.path == "/api/signin":
                 self.send(json.dumps(SIGNIN.view()).encode(), J)
             elif u.path == "/api/settings":
@@ -11456,9 +11748,15 @@ def serve(port):
                 self.send(json.dumps(machine_c.get((q.get("span") or [""])[0], machine_c["day"]).get()).encode(), J)
             elif u.path == "/api/machines":
                 v = machines_c.get(); self.send(json.dumps(v if self.route != "outside" or self.mode == "full" else MACHINES.limited(v)).encode(), J)
+            elif u.path == "/api/old-parts":   # what of the board and the log a browser may keep (old_parts); it asks for the ones it lacks by ?part=<tag>
+                num = lambda k: int(v) if (v := (q.get(k) or [""])[0]).isdigit() else 0
+                self.send(json.dumps({"board": old_parts(BOARD, num("board")), "log": old_parts(LOG, num("log"))}).encode(), J)
             elif u.path in ("/api/board", "/api/log"):
                 num = lambda k: int(v) if (v := (q.get(k) or [""])[0]).isdigit() else None
                 gz = "gzip" in self.headers.get("Accept-Encoding", "")
+                if (tag := (q.get("part") or [""])[0]) and gz:
+                    body = old_part(BOARD if u.path == "/api/board" else LOG, off, num("upto") or 0, tag) if OLD_TAG.fullmatch(tag) else None
+                    return self.send(body, J, gzipped=True) if body else self.deny(409, "that part has changed")
                 self.send(tail_json(BOARD if u.path == "/api/board" else LOG, off, num("last") or 0, num("upto"), gz), J, gzipped=gz)
             elif u.path == "/api/goals": self.send(json.dumps(goals_c.get()).encode(), J)
             elif u.path == "/api/box-sent":   # the root box's send, by its number: the post it became (ui/rootbox.js opens a new conversation there)
@@ -11491,7 +11789,8 @@ def serve(port):
                 th_q = (q.get("thread") or [None])[0]
                 if not th_q: th_q = None if "config" in self.can else ""   # E377: every link at once (Settings) is the full sign-in's; another gets the links made outside a chat
                 self.send(json.dumps({"links": SHARE_LINKS.links(HOME, th_q), "live": live_share_on() and "full" == getattr(self, "mode", "full"), "page_model": page_model_on(),
-                                            "base": share_base(web_cfg()) if self.route in ("local", "tailnet") else None}).encode(), J)   # live: the dialog offers a live chat link; base (E375): the address links work on, not told to an outside visitor (the dialog uses the address they came by)
+                                            "base": share_base(web_cfg()) if self.route in ("local", "tailnet") else None,
+                                            "base_anyone": SHARE_DOOR.address() if self.route in ("local", "tailnet") else None}).encode(), J)   # live: the dialog offers a live chat link; base (E375): the address links work on, not told to an outside visitor (the dialog uses the address they came by)
             elif u.path == "/api/sheets":
                 self.send(json.dumps({"sheets": SHEETS.list()}).encode(), J)
             elif u.path == "/api/thread-names":
@@ -11613,7 +11912,7 @@ def serve(port):
                 if not 0 < n <= LOGO_MAX: return self.deny(413, "a logo can be up to 2 MB")
                 try: return self.send(json.dumps(set_logo(self.rfile.read(n))).encode(), "application/json")
                 except (ValueError, OSError) as e: return self.deny(400, str(e))
-            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/write": 2**21, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**14, "/api/share-link": 2**21, "/api/share-update": 2**21, "/api/share-page-build": 2**21}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
+            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/write": 2**21, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**17, "/api/share-link": 2**21, "/api/share-update": 2**21, "/api/share-page-build": 2**21, "/api/share-funnel": 2**15}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
             try: d = json.loads(self.rfile.read(n))
             except ValueError: return self.send_error(400)
             if not isinstance(d, dict): return self.send_error(400)
@@ -11696,11 +11995,13 @@ def serve(port):
                         return self.send(json.dumps(r).encode(), J) if r else self.send_error(404)
                     except KeyError: return self.send_error(404)
                     except ValueError as e: return self.deny(400, str(e))
+                if d.get("kind") not in ("people", "chat") and "config" not in self.can and SHARE_DOOR.is_on():   # E461: it would open from the internet at once
+                    return self.deny(403, "links for anyone open from the internet on this app, so they're made from a full sign-in")
                 if d.get("kind") == "chat" and "config" not in self.can: return self.deny(403, "a live chat link is made from a full sign-in")
                 try: return self.send(json.dumps(share_link(d, self.signer or self.route)).encode(), J)
                 except KeyError: return self.send_error(404)
                 except ValueError as e: return self.deny(400, str(e))
-            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/opened", "/api/checklist", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/brand", "/api/slack-door"):
+            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/opened", "/api/checklist", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/phone-tailnet", "/api/share-funnel", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/brand", "/api/slack-door"):
                 try:
                     if u.path == "/api/post" and isinstance(d.get("page"), dict): res = page_edit_post(d.get("page"), d.get("thread"), limited="config" not in self.can)
                     elif u.path == "/api/post" and stale_word(d.get("text"), d.get("plain_word"), word_shell("word_card")): raise ValueError(STALE_WORD)
@@ -11725,7 +12026,7 @@ def serve(port):
                     elif u.path == "/api/ntfy": res = phone_do(d.get("do"), self.headers)
                     elif u.path == "/api/webpush":
                         if self.route == "outside" and self.mode != "full": return self.deny(403, "push is for a full sign-in")
-                        res = webpush_do(d, self.headers)
+                        res = webpush_do(d, self.headers, self.route == "tailnet")
                     elif u.path == "/api/config": res = set_config(d)
                     elif u.path == "/api/default-model": res = set_default_model(d.get("model"), self.signer)
                     elif u.path == "/api/brand": res = set_brand(d)
@@ -11757,6 +12058,8 @@ def serve(port):
                         else: res = CODEX.start(login=d.get("login") if isinstance(d.get("login"), str) else None, add=d.get("add") is True)
                     elif u.path == "/api/account-key" and not self.secrets_on: return self.deny(403, "secrets are off on this name")
                     elif u.path == "/api/account-key": res = set_account_key(d)
+                    elif u.path == "/api/phone-tailnet": res = on_host(set_tailnet(d, port))
+                    elif u.path == "/api/share-funnel": res = on_host(SHARE_DOOR.turn(d))
                     else:
                         if not set_access(d): raise ValueError("that isn't a valid access setting")
                         res = {"ok": True}
@@ -11822,6 +12125,9 @@ def serve(port):
     threading.Thread(target=kb_mend_start, daemon=True).start()  # a wipe this dash was stopped in the middle of: its record and its line on the board
     class TcpSrv(ThreadingHTTPServer):
         request_queue_size = 256  # the default is 5: a page load's burst of ~120 module reads through a tunnel to this port overflowed it, and cloudflared got EOF for them (H4, 2026-12-03, k3946)
+    global SHARE_DOOR
+    cfg = web_cfg() or {}
+    SHARE_DOOR = SHARE_FUNNEL.Door(port, port == int(cfg.get("port") or 8077), web_cfg, lambda v: write_private(WEB, v), lambda p: ts_get(p), SHARE_LINKS, HOME, lambda: app_sockets(web_cfg()))
     srv = TcpSrv(("127.0.0.1", port), H)  # loopback only: never opens the machine
     srv.daemon_threads = True
     cfg = web_cfg() or {}; sock = (cfg.get("outside") or {}).get("socket")
@@ -11831,6 +12137,7 @@ def serve(port):
     if sock and tsock and port == int(cfg.get("port") or 8077):  # only beside outside.socket, so TCP stays refused to outside names
         try: threading.Thread(target=serve_tunnel_socket(tsock, H).serve_forever, daemon=True).start()
         except (OSError, ValueError) as e: print(f"hive-dash: outside.tunnel_socket not served: {e}", flush=True)
+    threading.Thread(target=SHARE_DOOR.run, daemon=True, name="share-door-watch").start()   # E461: takes its port only if web.json says so, and only in the app itself
     print(f"hive-dash on http://127.0.0.1:{port}/  (from elsewhere: ssh -L {port}:localhost:{port} <this-machine>)", flush=True)
     srv.serve_forever()
 

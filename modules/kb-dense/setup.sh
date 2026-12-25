@@ -9,6 +9,8 @@ D=$(cd "$(dirname "$0")" && pwd)
 }
 # serve.py runs offline, so fetch the model files here, once (about 130 MB)
 HF_HUB_OFFLINE=0 "$D/.venv/bin/python" -c "from transformers import AutoModel, AutoTokenizer; m='BAAI/bge-small-en-v1.5'; AutoTokenizer.from_pretrained(m); AutoModel.from_pretrained(m)"
-mkdir -p ~/.config/systemd/user && ln -sf "$D/kb-dense.service" ~/.config/systemd/user/kb-dense.service
+U=~/.config/systemd/user/kb-dense.service; mkdir -p ~/.config/systemd/user; rm -f "$U"
+if [ -e ~/.hive-account ]; then sed -e "s|%h|$HOME|g" -e "s|^\[Service\]|&\nEnvironment=HOME=$HOME|" "$D/kb-dense.service" > "$U"   # a Hive in a folder of someone's account: systemd's %h and HOME are the account's own
+else ln -s "$D/kb-dense.service" "$U"; fi
 systemctl --user daemon-reload
 echo "ready: systemctl --user start kb-dense"

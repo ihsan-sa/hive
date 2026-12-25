@@ -15,5 +15,9 @@ export default {
   "No connection. What you wrote is kept and goes by itself when you're back online.": "कनेक्शन नहीं है। आपने जो लिखा है वह सुरक्षित है और ऑनलाइन वापस आते ही अपने आप भेज दिया जाएगा।",
   "Not sent. What you wrote is kept; Try again sends it.": "नहीं भेजा गया। आपने जो लिखा है वह सुरक्षित है; \"फिर से प्रयास करें\" से यह भेजा जाएगा।",
   "Not sent: no connection. It goes by itself when you're back online.": "नहीं भेजा गया: कनेक्शन नहीं है। ऑनलाइन वापस आते ही यह अपने आप भेज दिया जाएगा।",
+  "Keep this page open: its file is still being saved.": "यह पेज खुला रखें: इसकी फ़ाइल अभी सहेजी जा रही है।",
   "no connection. It goes by itself when you're back online": "कनेक्शन नहीं है। ऑनलाइन वापस आते ही यह अपने आप भेज दिया जाएगा",
+  "Before you sign in, turn on device code login in ChatGPT's security settings. On a work account, its admin turns it on.": "साइन इन करने से पहले ChatGPT की सुरक्षा सेटिंग में डिवाइस कोड लॉगिन (device code login) चालू करें। काम के खाते में इसे एडमिन चालू करता है।",
+  "Pictures need a paid ChatGPT plan. On the free one, Codex can't make them.": "तस्वीरों के लिए ChatGPT का सशुल्क प्लान चाहिए। मुफ़्त प्लान पर Codex तस्वीरें नहीं बना सकता।",
+  "Open the sign-in page": "साइन-इन पेज खोलें",
 };

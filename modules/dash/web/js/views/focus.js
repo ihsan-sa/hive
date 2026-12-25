@@ -255,8 +255,8 @@ function shareSec(id) {
 /* ---- Look A: the project page (dash rethink frames p04a-d, thread 11281131e5a7; drawn only in look A) ----
    A focus is a project: its name and aim, where it is headed (the arc), what waits on the person, what is new since they last looked, its
    conversations, its to-dos and what it made. What a project can have done to it sits in the one menu at the top right (css/project-a.css). */
-const PJ = { f: null, todos: false, made: false, brief: false, steer: false, yours: false, hist: false, from: null };   // from: the merged-away project whose old link led here   // what this visit has opened, per focus
-const pjReset = id => { if (PJ.f !== id) Object.assign(PJ, { f: id, todos: false, made: false, brief: false, steer: false, yours: false, hist: false, from: null }); };
+const PJ = { f: null, todos: false, made: false, brief: false, steer: false, yours: false, hist: false, cut: null, from: null };   // from: the merged-away project whose old link led here   // what this visit has opened, per focus
+const pjReset = id => { if (PJ.f !== id) Object.assign(PJ, { f: id, todos: false, made: false, brief: false, steer: false, yours: false, hist: false, cut: null, from: null }); };
 let todoOpen = (() => { try { return /[?&]lafull=1(&|$)/.test(location.search) || localStorage.getItem("pj.todos") === "1"; } catch (e) { return false; } })();
 const PJ_CONVS = 8, PJ_MADE = 6, PJ_YOURS = 3;
 const arcAt = f => (f.arc && f.arc.at ? f.arc.at * 1e3 : (leadOf(f) || {}).at || null);
@@ -321,6 +321,10 @@ function pjYours(f, waits, ctx) {
 
 const pjHead = (title, more) => h("div", { class: "pj-h" }, h("h2", null, title), more || null);
 const pjSec = (key, title, more, ...kids) => h("section", { class: "pj-sec", "data-key": "pj-" + key, "aria-label": title }, pjHead(title, more), ...kids);
+/** On a phone a list of updates shows two lines of each until Show more (css/frame-a.css; the person, 12241112204d: "just too much information shown").
+ *  Wider screens show every word, so the button isn't there. */
+const pjCut = (k, texts, redraw) => texts.length > 3 || texts.some(t => String(t || "").length > 80)
+  ? h("button", { type: "button", class: "pj-more-b pj-cut-b", "data-key": "cut-" + k, "aria-expanded": String(PJ.cut === k), onclick: () => { PJ.cut = PJ.cut === k ? null : k; redraw(); } }, PJ.cut === k ? "Show less" : "Show more") : null;
 const pjMore = (label, open, run) => h("button", { type: "button", class: "pj-more-b", "aria-expanded": String(!!open), onclick: run }, label);
 
 /** What waits on the person here, under the two lists' own names (views/yours.js); the first shown is "needs", where the links above go. */
@@ -382,8 +386,8 @@ function projectPage(ctx, f, x) {
         arc ? pjSec("stands", "Where it stands", null, h("p", { class: "pj-arc" }, lineText(arc, { topic: false }), tkOn && arcAt(f) ? when(arcAt(f), "pj-time") : null)) : null,
         laterSec(id, ctx),
         pjYours(f, waits, ctx),
-        story ? storySec(id, rows, pjSec, "main", storyMore) : null,
-        news.length ? pjSec("since", fresh.length ? "Since you last looked" : "Lately", null, h("ul", { class: "pj-news" }, news.map(l => h("li", { "data-key": "n:" + l.text.slice(0, 80) },
+        story ? storySec(id, rows, pjSec, "main", { ...storyMore, cut: ts => pjCut("story", ts, redraw), all: PJ.cut === "story" }) : null,
+        news.length ? pjSec("since", fresh.length ? "Since you last looked" : "Lately", pjCut("news", news.map(l => l.text), redraw), h("ul", { class: "pj-news", "data-all": PJ.cut === "news" ? "" : null }, news.map(l => h("li", { "data-key": "n:" + l.text.slice(0, 80) },
           h("span", { class: "pj-news-t" }, lineText(l.text)), l.at ? when(l.at, "pj-time") : null)))) : null,
         tkOn ? pjSec("tracks", "Tracks", [newBtn, can("config") ? h("button", { type: "button", class: "pj-new", "data-key": "new-track", title: `Add a track to ${focusName(f)}: a lane for one piece of work, with no chat until one starts in it`, onclick: () => newTrackDialog(f.id, focusName(f), f.tracks || [], redraw) }, icon("plus"), "New track") : null],
           trackBlocks(live, { waitTh, since, update: redraw, parentOf: threadParent, personTimes: personTimes(), key: id, named: f.tracks || [], move: can("config") ? pre => splitDialog(f, ctx, pre) : null }),

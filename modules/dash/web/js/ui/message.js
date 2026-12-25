@@ -23,7 +23,7 @@ import { wordAsked, wordButton, approvalLine, cardSig, rootApproval, THREAD_ID }
 import { pendingCards } from "./approvals.js";
 import { voiceMemo, VOICE } from "./voicememo.js";
 import { readAloud, stopReading, reading } from "./speak.js";
-import { openPreview, openDoc, previewKey, kindOf, badgeOf, remember, isDesign } from "./preview.js";
+import { openPreview, openDoc, previewKey, kindOf, badgeOf, remember, isDesign, maybeDesign } from "./preview.js";
 import { designMeta } from "./designmeta.js";
 import { docMeta } from "./docmeta.js";
 import { boxIds, boxEmbed, boxesOn, dropBoxLines } from "./pybox.js";
@@ -180,9 +180,9 @@ export const PAGE = /\.html?$/i;
 export const pageUrl = (p, f) => fileUrl(p, f) + "?view=1";
 export const fsize = n => (n == null ? "" : n >= 1048576 ? fix((n / 1048576), 1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " kB" : n + " B");
 export const TYPE = { svg: "Picture", video: "Video", audio: "Audio", pdf: "PDF", html: "Web page", md: "Document", table: "Table", notebook: "Notebook", json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Changes", mermaid: "Diagram", code: "Code", text: "Text",
-  model3d: "3D model", chip: "Chip layout", plot: "Traces", spice: "Circuit" };
+  model3d: "3D model", chip: "Chip layout", plot: "Traces", spice: "Circuit", gerber: "Gerber file", gerbers: "Gerbers" };
 /** The word for a file's type on its card and in the Files list. */
-export const typeWord = (name, k = kindOf(name)) => k === "image" ? "Picture" : /\.kicad_pcb$/i.test(name) ? "Board" : /\.kicad_sch$/i.test(name) ? "Schematic" : TYPE[k] || (name.includes(".") ? badgeOf(name) + " file" : "File");
+export const typeWord = (name, k = kindOf(name)) => k === "image" ? "Picture" : /\.kicad_pcb$/i.test(name) ? "Board" : /\.kicad_sch$/i.test(name) ? "Schematic" : /\.gbrjob$/i.test(name) ? "Gerber job" : TYPE[k] || (name.includes(".") ? badgeOf(name) + " file" : "File");
 const OPEN_VERB = { video: "Play", audio: "Play" };
 
 // An image that won't load (gone, or not copied here) shows as a tile that says so, not the browser's broken icon. error doesn't bubble.
@@ -199,15 +199,16 @@ function attachment(p, f) {
     h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [typeWord(f.name), fsize(f.size)].filter(Boolean).join(" · "))));   // a name with no extension says File, not "FILE file", as made.js does (design pass 12-13 #17)
   if (IMG.test(f.name)) return h("button", { type: "button", class: "msg-thumb", "data-keep": "data-broken", title: f.name + ", click to view", "data-pv-key": key, "data-pv-on": on, onclick: () => viewFile(p, f) },
     h("img", { src: hadUrl(p.id, f) || fileUrl(p, f), alt: f.name, loading: "lazy", "data-keep": "style data-ink-held" }), h("span", null, f.name));
-  const k = kindOf(f.name);
+  let k = kindOf(f.name);
   // A voice memo or audio file plays in place: a waveform card, with the file's own panel one click away on its name.
   if (VOICE.test(f.name)) return voiceMemo(fileUrl(p, f) + "?view=1", f.name, fsize(f.size), f.size, { key, on, open: () => viewFile(p, f) });
   // A card, the way Claude shows a file it made: a page with the type on it, the name, type and size, and Open.
   // A file the panel can't show (a zip, a binary) downloads straight away instead (the person, 2026-11-07).
-  const dsg = !GUEST() && isDesign({ id: p.id, name: f.name }), m = dsg ? designMeta(key, p.th) : null;   // a board, a part, a chip or a trace: a picture of it, and which revision it is
+  const file = { id: p.id, name: f.name }, dsg = !GUEST() && maybeDesign(file); if (k === "other" && dsg && isDesign(file)) k = "gerbers";   // a zip found to be a set of Gerbers opens; until then it downloads
+  const m = dsg ? designMeta(key, p.th) : null;   // a board, a part, a chip or a trace: a picture of it, and which revision it is
   const body = [h("b", { "aria-hidden": "true", "data-pic": m && m.pic ? "" : null }, m && m.pic ? h("img", { src: m.pic, alt: "", draggable: "false" }) : badgeOf(f.name)),
     h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [m && m.line || typeWord(f.name, k), fsize(f.size)].filter(Boolean).join(" · ")))];
-  if (k === "other") return h("a", { class: "msg-file", href: fileUrl(p, f), download: f.name, title: "Download " + f.name, "data-kind": k },
+  if (k === "other") return h("a", { class: "msg-file", href: fileUrl(p, f), download: f.name, title: "Download " + f.name, "data-kind": k, "data-pv-key": dsg ? key : null, "data-dsg": dsg ? "" : null },
     ...body, h("span", { class: "msg-open" }, icon("download"), "Download"));
   return h("button", { type: "button", class: "msg-file", title: "Open " + f.name + " beside the conversation", "data-pv-key": key, "data-pv-on": on, "data-kind": k, "data-dsg": dsg ? "" : null, onclick: () => viewFile(p, f) },
     ...body, h("span", { class: "msg-open" }, OPEN_VERB[k] || "Open"));
@@ -1047,6 +1048,7 @@ export function localMessage(it, { retry, edit, discard }) {
       : h("span", { class: "msg-file" }, h("b", null, badgeOf(f.name)), h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, fsize(f.size)))))) : null,
     h("div", { class: "msg-rc msg-st", role: failed ? "alert" : "status", "data-tone": failed ? "bad" : null },
       failed ? [h("span", { "data-tone": "bad" }, h("b", { "aria-hidden": "true" }, "!"), `Not sent: ${String(it.err || "the Hive gave no reason").replace(/\.+$/, "")}.`),
+        it.keepNote ? h("span", { class: "msg-keep" }, "Keep this page open: its file is still being saved.") : null,
         button("Try again", () => retry(it), { size: "s", cls: "msg-retry" }),
         button("Copy text", (e, b) => copyPress(b, it.text), { size: "s", kind: "quiet", cls: "msg-copytext" }),
         button("Discard", () => discard(it), { size: "s", kind: "quiet", cls: "msg-discard", title: "Drop this unsent message" })]

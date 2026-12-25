@@ -2,6 +2,7 @@
 // (from an offset), so each poll does work in proportion to what is new.
 import { now } from "./format.js";
 import { keptCopy, forget as forgetKept, setOwner } from "./offline.js";
+import { oldParts } from "./oldparts.js";   // the older board and log, kept on this device a part at a time
 
 export const OUTSIDE = new Set(["person", "hives"]);
 export const SYS = new Set(["starter", "dash", "anon", "all", "400", "mention", "name"]);
@@ -57,24 +58,27 @@ export const activeNow = () => Date.now() - lastInput < 60000 && document.visibi
 /** An HTTP status in plain words, for the pages' error lines ("Couldn't read the settings: <this>"). */
 export const said = n => n === 403 ? "this sign-in isn't allowed to do that" : n === 404 ? "the Hive doesn't have that" : n === 408 || n === 504 ? "the Hive took too long to answer"
   : n === 413 ? "it's too big" : n === 429 ? "the Hive is busy, so try again in a moment" : n === 502 || n === 503 ? "the Hive isn't answering" : n >= 500 ? "the Hive hit a problem" : "the Hive turned it down";
-const ask = (u, o) => fetch(u, o).catch(() => { throw Object.assign(Error("can't reach the server"), { unreached: true }); });
+const ask = (u, o) => fetch(u, o).catch(e => { throw Object.assign(Error(e && e.name === "TimeoutError" ? said(408) : "can't reach the server"), { unreached: true }); });   // TimeoutError: the caller's AbortSignal.timeout
 // A page's own read that failed for a passing reason (no answer, a 5xx, busy) while the store's reads may still answer: app.js tries the page again soon instead of on its timer.
-const STORE_READS = /^\/api\/(live|log|board|approvals|feedback-drafts)$/;
+const STORE_READS = /^\/api\/(live|log|board|old-parts|approvals|feedback-drafts)$/;
 let ownFail = () => {};
 export const onOwnFail = fn => { ownFail = fn; };
 const passing = n => !n || n === 408 || n === 429 || n >= 500;
-export async function jget(u) {
+/** o.signal: an AbortSignal, as for post() below. */
+export async function jget(u, o) {
   const own = !STORE_READS.test(new URL(u, location.href).pathname);
   let r;
-  try { r = await ask(u, { cache: "no-store", headers: activeNow() ? { "X-Hive-Active": "1" } : {} }); } catch (e) { if (own) ownFail(); throw e; }
+  try { r = await ask(u, { cache: "no-store", headers: activeNow() ? { "X-Hive-Active": "1" } : {}, signal: (o && o.signal) || undefined }); } catch (e) { if (own) ownFail(); throw e; }
   if (r.status === 401) location.replace("/");
   if (!r.ok) { if (own && passing(r.status)) ownFail(); const e = Error(said(r.status)); e.status = r.status; throw e; }
   return r.json();
 }
-/** POST with the header the server requires; throws an Error with a plain reason. o.signal: an AbortSignal for a caller with a time limit (board.js bridgePost). */
+/** POST with the header the server requires; throws an Error with a plain reason. o.signal: an AbortSignal for a caller with a time limit (board.js bridgePost).
+ *  o.keepalive: the request goes on when the page is closed. A browser takes 64 KB of those at once, so a bigger body goes the usual way. */
 export async function post(path, body, o) {
   if (viewOnly()) { const e = Error(VIEW_ONLY); e.status = 403; e.viewOnly = true; throw e; }   // nothing leaves this page; the server refuses it anyway
-  const r = await ask(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify(body), signal: (o && o.signal) || undefined });
+  const text = JSON.stringify(body), keepalive = !!(o && o.keepalive) && new Blob([text]).size < 60000;
+  const r = await ask(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: text, keepalive, signal: (o && o.signal) || undefined });
   if (r.redirected) throw Error("sign in again and reload the page");
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -217,7 +221,7 @@ function resetLog() {
 async function backfill(boardUpto, logUpto) {
   for (let i = 0; i < 5; i++) {
     try {
-      const [b, lg] = await Promise.all([boardUpto ? jget("/api/board?from=0&upto=" + boardUpto) : null, logUpto ? jget("/api/log?from=0&upto=" + logUpto) : null]);
+      const [b, lg] = await oldParts(jget, boardUpto, logUpto, () => !!S.app.can && S.app.can.includes("files"));
       if (lg) { const recent = logHeld; logHeld = null; resetLog(); ingestLog(lg.items); ingestLog(recent); S.logStart = 0; }
       if (b) {
         const recent = S.posts;

@@ -4,15 +4,24 @@
 // Where the app allows it (/api/share-links live), a third kind: a live chat link (kind chat, /si/ID/), where the emails listed sign in,
 // read the conversation as it goes on and write in it as a guest (web/guest.html).
 import { h, tr } from "../core/dom.js";
-import { jget, post, can } from "../core/store.js";
+import { S, jget, post, can } from "../core/store.js";
+import { href } from "../core/router.js";
 import { button } from "./kit.js";
 import { confirm } from "./dialog.js";
 
 // An email-only link goes to /si/ID: the same page behind a door that always asks the reader to sign in (/s/* lets anyone through).
-export const linkUrl = (l, base) => (base || location.origin) + (l.kind === "people" ? "/si/" + l.id : l.kind === "chat" ? "/si/" + l.id + "/" : "/s/" + l.id);
+// E461: any is the address links for anyone open on over Tailscale Funnel, where the app has no public address of its own (base).
+const named = kind => kind === "people" || kind === "chat";
+export const linkUrl = (l, base, any) => (base || (!named(l.kind) && any) || location.origin) + (l.kind === "people" ? "/si/" + l.id : l.kind === "chat" ? "/si/" + l.id + "/" : "/s/" + l.id);
+export const HERE_NOTE = "opens only on this computer: no public address is set up", NAMED_NOTE = "opens only on this computer: needs your own name on the internet";
+const NAMED_HERE = "Links for people you name need your own name on the internet, so this one would open only on this computer. To send the page to someone, use a link for anyone, or save it and send the file.";
+export const okBase = b => typeof b === "string" && BASE_OK.test(b) ? b : "";
 export const BASE_OK = /^https:\/\/[a-z0-9.-]+(:\d+)?$/, isHere = () => /^(127\.|localhost$|\[::1\]$)/.test(location.hostname);
 // One link's row: its address, Copy, Email it, Update link where it can be made again, and Turn off.
-// env: { list, base(), localOnly(), update(l) } of the dialog it is in; update(l) gives, for a link that can be remade, a function
+// E455: the way to Settings' part that sets the address up; it opens there (toAddress). Only this computer can change it, so only there is it offered.
+export const toAddress = { open: false };
+export const addressLink = () => S.app.route === "local" && S.app.outside && can("config") ? h("a", { href: href("settings", "access-from-outside"), onclick: (_, a) => { toAddress.open = true; a.closest("dialog")?.close(); } }, "Set up an address others can open") : null;
+// env: { list, base(), any(), localOnly(kind), update(l) } of the dialog it is in; update(l) gives, for a link that can be remade, a function
 // returning what to send at the click (what the dialog holds then), or nothing. Only a full sign-in updates a link (dash.py, config).
 // E377: Update link keeps the address and puts the page as it is now behind it (/api/share-update), so a link already sent shows the new one.
 export async function updateLink(l, body, said) {
@@ -21,9 +30,9 @@ export async function updateLink(l, body, said) {
   catch (e) { said.textContent = tr("Not updated: ") + (e?.message || ""); return false; }
 }
 function linkRowOf(l, env) {
-  const url = linkUrl(l, env.base()), body = env.update && can("config") ? env.update(l) : null, said = h("p", { class: "sh-said", role: "status" });
+  const url = linkUrl(l, env.base(), env.any()), body = env.update && can("config") ? env.update(l) : null, said = h("p", { class: "sh-said", role: "status" });
   const box = h("input", { class: "input sh-url", readonly: "", value: url, "aria-label": "Link" }); box.addEventListener("focus", () => box.select());
-  const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") + (l.what === "page" ? "" : " · " + tr("opens the whole chat, as it goes on")) : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link")) + (env.localOnly() ? tr(" (opens only on this computer)") : "") + (l.model_cap ? " · " + tr("may ask the model") + ` ${l.model_cap}/${tr("day")}` : "");
+  const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") + (l.what === "page" ? "" : " · " + tr("opens the whole chat, as it goes on")) : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link")) + (env.localOnly(l.kind) ? tr(" (opens only on this computer)") : "") + (l.model_cap ? " · " + tr("may ask the model") + ` ${l.model_cap}/${tr("day")}` : "");
   const mail = "mailto:" + (l.kind === "people" || l.kind === "chat" ? (l.emails || []).map(encodeURIComponent).join(",") : "") + "?subject=" + encodeURIComponent(l.title || "A conversation") + "&body=" + encodeURIComponent(url);
   const row = h("div", { class: "sh-link", "data-id": l.id },
     h("div", { class: "meta" }, who, l.opened ? ` · ${tr("opened")} ${l.opened}×` : ""), box,
@@ -77,23 +86,24 @@ export async function shareDialog(th) {
   const mode = () => how.querySelector("input:checked")?.value || "file";
   // E375: where a link works. The dash names the app's public address (base) when one is set up; with none, an app opened at
   // 127.0.0.1 or localhost would hand out a link nobody else can reach, so the dialog says so and points to the file.
-  let base = "", here = isHere();
-  const localOnly = () => !base && here;
-  const onlyHere = h("p", { class: "meta sh-local", hidden: "" }, tr("This app has no public address set up, so a link opens only on this computer. To send the page to someone, save it and send the file."));
+  let base = "", any = "", here = isHere();
+  const localOnly = kind => !base && here && (named(kind) || !any);
+  const onlyWhy = h("span"), onlyHere = h("p", { class: "meta sh-local", hidden: "" }, onlyWhy, " ", addressLink());
   function sync() {
     peopleRow.hidden = !emailed();
-    onlyHere.hidden = !(localOnly() && mode() !== "file");
+    onlyHere.hidden = !(mode() !== "file" && localOnly(mode()));
+    onlyWhy.textContent = tr(any ? NAMED_HERE : "This app has no public address set up, so a link opens only on this computer. To send the page to someone, save it and send the file.");
     const ok = document.querySelector("dialog.dlg .dlg-a button[type=submit]");
     if (ok) ok.textContent = tr(mode() === "file" ? "Save the page" : "Make the link");
   }
   const list = h("div", { class: "sh-links", "aria-label": "Links to this conversation" });
-  const env = { list, base: () => base, localOnly, update: l => l.remade ? () => ({ remove: [...gone], files: withFiles.checked }) : null };   // as the dialog is set now: those removals become the link's
-  const urlOf = l => linkUrl(l, base), linkRow = l => linkRowOf(l, env);
+  const env = { list, base: () => base, any: () => any, localOnly, update: l => l.remade ? () => ({ remove: [...gone], files: withFiles.checked }) : null };   // as the dialog is set now: those removals become the link's
+  const urlOf = l => linkUrl(l, base, any), linkRow = l => linkRowOf(l, env);
   list.hidden = true;
   const got = jget("/api/share-links?thread=" + encodeURIComponent(th)).then(r => {
-    base = typeof r?.base === "string" && BASE_OK.test(r.base) ? r.base : "";
+    base = okBase(r?.base); any = okBase(r?.base_anyone);
     if (r?.live) how.append(pick("chat", "Live chat with these people", "they sign in, see this whole conversation as it goes on, and can write in it"));
-    if (localOnly()) for (const v of ["anyone", "people", "chat"]) { const m = how.querySelector(`input[value=${v}] + span .meta`); if (m) m.textContent = tr("opens only on this computer: no public address is set up"); }
+    for (const v of ["anyone", "people", "chat"]) { const m = localOnly(v) && how.querySelector(`input[value=${v}] + span .meta`); if (m) m.textContent = tr(any ? NAMED_NOTE : HERE_NOTE); }
     for (const l of r?.links || []) list.append(linkRow(l)); list.hidden = !list.querySelector(".sh-link");
   }).catch(() => {});
   const dlg = confirm({
@@ -112,7 +122,7 @@ export async function shareDialog(th) {
         let copied = false; try { await navigator.clipboard.writeText(urlOf(l)); copied = true; } catch {}
         row.querySelector(".sh-url").focus();
         if (mode() === "chat") return (copied ? "Link made and copied. " : "Link made. ") + "Send it with Email it. Only those emails can open it; they see this conversation live and their messages come here, answered by the agent. Turn off ends it.";
-        if (localOnly()) return (copied ? "Link made and copied. " : "Link made. ") + "It opens only on this computer, since this app has no public address set up. To send the page to someone, choose Save the page. Turn off ends the link.";
+        if (localOnly(mode())) return (copied ? "Link made and copied. " : "Link made. ") + "It opens only on this computer, since this app has no public address set up. To send the page to someone, choose Save the page. Turn off ends the link.";
         return (copied ? "Link made and copied. " : "Link made. ") + (mode() === "people" ? "Send it with Email it; only those emails can open it." : "Anyone who has it can read the page.") + " It shows the conversation as it is now; Turn off ends it.";
       }
       return saveFile(await post("/api/share-build", { thread: th, remove: [...gone], files: withFiles.checked }));
@@ -137,17 +147,17 @@ export const PAGE_MAX = 1000000;
 export async function sharePageDialog({ html, title = "", thread = "", src = "" }) {
   if (typeof html !== "string" || !html.trim()) return confirm({ title: "Share this page", body: ["This page is empty."], ok: "Close", notice: true, onOk: () => {} });
   if (html.length > PAGE_MAX) return confirm({ title: "Share this page", body: ["This page is too big to share (over 1 MB)."], ok: "Close", notice: true, onOk: () => {} });
-  let base = "";
-  const here = isHere(), localOnly = () => !base && here;
+  let base = "", any = "";
+  const here = isHere(), localOnly = kind => !base && here && (named(kind) || !any);
   const list = h("div", { class: "sh-links", "aria-label": "Links to this page", hidden: "" });
-  const env = { list, base: () => base, localOnly, update: () => () => ({ page: html }) };
+  const env = { list, base: () => base, any: () => any, localOnly, update: () => () => ({ page: html }) };
   // E377: links made earlier to this page (same chat, same src, what page) are listed with Update link, which puts this page behind them
   const same = l => !!src && l.what === "page" && l.src === src.trim().slice(0, 200) && (l.thread || "") === (thread || "") && l.kind !== "chat";
   const how = h("div", { class: "sh-how", role: "radiogroup", "aria-label": "Who may open it" });
   const people = h("input", { class: "input", type: "email", multiple: "", autocomplete: "email", placeholder: "name@example.com, another@example.com", "aria-label": "Emails that may open the link" });
   const peopleRow = h("label", { class: "field sh-people", hidden: "" }, h("span", { class: "field-l" }, "Who may open it (they sign in with this email)"), people);
   const mode = () => how.querySelector("input:checked")?.value || "anyone";
-  const onlyHere = h("p", { class: "meta sh-local", hidden: "" }, tr("This app has no public address set up, so a link opens only on this computer. To send the page to someone, choose Save the page and send the file."));
+  const onlyWhy = h("span"), onlyHere = h("p", { class: "meta sh-local", hidden: "" }, onlyWhy, " ", addressLink());
   // E379: where the app allows it (/api/share-links page_model), a people link's page may ask a small model through askModel(q), up to
   // this many questions a day; 0 leaves it off. The model has no tools and sees only the question.
   let asks = false;
@@ -155,7 +165,8 @@ export async function sharePageDialog({ html, title = "", thread = "", src = "" 
   const capRow = h("label", { class: "field sh-cap-row", hidden: "" }, h("span", { class: "field-l" }, tr("Questions a day the page may ask a small model (0: none). Each is logged with the reader's email.")), cap);
   let touched = false;
   const sync = () => {
-    peopleRow.hidden = mode() !== "people"; capRow.hidden = !(asks && mode() === "people"); onlyHere.hidden = !(localOnly() && mode() !== "file");
+    peopleRow.hidden = mode() !== "people"; capRow.hidden = !(asks && mode() === "people"); onlyHere.hidden = !(mode() !== "file" && localOnly(mode()));
+    onlyWhy.textContent = tr(any ? NAMED_HERE : "This app has no public address set up, so a link opens only on this computer. To send the page to someone, choose Save the page and send the file.");
     const ok = document.querySelector("dialog.dlg .dlg-a button[type=submit]");
     if (ok) ok.textContent = tr(mode() === "file" ? "Save the page" : "Make the link");
   };
@@ -163,11 +174,11 @@ export async function sharePageDialog({ html, title = "", thread = "", src = "" 
   how.append(pick("anyone", "Anyone with the link", "whoever has it can open the page"), pick("people", "Only these people", "each signs in with their email first"),
     pick("file", "Save the page", "one file to send, that runs in any browser"));
   const got = jget("/api/share-links?thread=" + encodeURIComponent(thread)).then(r => {
-    base = typeof r?.base === "string" && BASE_OK.test(r.base) ? r.base : "";
+    base = okBase(r?.base); any = okBase(r?.base_anyone);
     asks = r?.page_model === true;
     for (const l of (r?.links || []).filter(same)) list.append(linkRowOf(l, env)); list.hidden = !list.querySelector(".sh-link");
-    if (localOnly()) {
-      for (const v of ["anyone", "people"]) { const m = how.querySelector(`input[value=${v}] + span .meta`); if (m) m.textContent = tr("opens only on this computer: no public address is set up"); }
+    for (const v of ["anyone", "people"]) { const m = localOnly(v) && how.querySelector(`input[value=${v}] + span .meta`); if (m) m.textContent = tr(any ? NAMED_NOTE : HERE_NOTE); }
+    if (localOnly("anyone")) {
       if (!touched) how.querySelector("input[value=file]").checked = true;
     }
     sync();
@@ -185,9 +196,9 @@ export async function sharePageDialog({ html, title = "", thread = "", src = "" 
       if (n < 0 || n > 200) { cap.focus(); throw new Error("Questions a day: 0 to 200"); }
       const l = await post("/api/share-link", { thread, page: html, title, kind: mode(), emails, ...(n ? { model_cap: n } : {}), ...(src ? { src } : {}) });
       const row = linkRowOf(l, env); list.prepend(row); list.hidden = false;
-      let copied = false; try { await navigator.clipboard.writeText(linkUrl(l, base)); copied = true; } catch {}
+      let copied = false; try { await navigator.clipboard.writeText(linkUrl(l, base, any)); copied = true; } catch {}
       row.querySelector(".sh-url").focus();
-      return (copied ? "Link made and copied. " : "Link made. ") + (localOnly() ? "It opens only on this computer, since this app has no public address set up. " : mode() === "people" ? "Send it with Email it; only those emails can open it. " : "Anyone who has it can open the page. ") + "It shows the page as it is now; Turn off ends it.";
+      return (copied ? "Link made and copied. " : "Link made. ") + (localOnly(mode()) ? "It opens only on this computer, since this app has no public address set up. " : mode() === "people" ? "Send it with Email it; only those emails can open it. " : "Anyone who has it can open the page. ") + "It shows the page as it is now; Turn off ends it.";
     },
   });
 }

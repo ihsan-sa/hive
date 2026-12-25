@@ -2041,7 +2041,9 @@ HELD_NEXT = {
     "CUT": "they had moved on before it could show. If what it marked is still wrong on the board, mark it again and say so."}
 HEARD_STEP = (" They may be asking part way through the newest line. If what stands there is a value the right way passes through and only a later step is"
               " missing (something to add or take away, a factor, a division, a sign turn), it is no slip, even with the asked name in front of it: no"
-              " mark, don't say it is wrong, off, right or done, and ask one short question about which step takes them on from there.")
+              " mark, don't say it is wrong, off or done, and ask one short question about which step takes them on from there. If that line has the asked"
+              " name in front of the value, don't say it is right either. If it hasn't and it is true as it stands, they get their answer before that"
+              " question: \"That's right so far\".")
 ONE_MORE = ("One of your values isn't finished yet: it needs one more step before you use it.", "There's a value there that still needs one more step.")
 AS_IT_IS = ("I don't see a slip in that.", "That part holds up.")
 # What is left of the words after a held mark: the question, without the claim of a slip.

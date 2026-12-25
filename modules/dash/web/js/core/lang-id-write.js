@@ -78,6 +78,8 @@ const W = {
   "is back. The text before it is under Versions.": "sudah kembali. Teks sebelumnya ada di Versi.", "lines the same": "baris sama",
   "Couldn't add it:": "Tidak dapat menambahkannya:", "Couldn't compare:": "Tidak dapat membandingkan:", "Couldn't make it:": "Tidak dapat membuatnya:", "Couldn't name it:": "Tidak dapat menamainya:",
   "Couldn't open it:": "Tidak dapat membukanya:", "Couldn't read the documents:": "Tidak dapat membaca dokumen:", "Couldn't restore:": "Tidak dapat memulihkan:",
+  "Not restored: the document isn't saved yet": "Tidak dipulihkan: dokumen belum disimpan",
+  "The last text typed here wasn't saved. It's still on this device:": "Teks terakhir yang diketik di sini tidak tersimpan. Teks itu masih ada di perangkat ini:",
   "a chart": "grafik", "a table": "tabel", "a drawing": "gambar", "a diagram": "diagram", "a page": "halaman", "a waveform": "bentuk gelombang",
   "a circuit": "rangkaian", "an S-parameter plot": "plot parameter S", "a purchase": "pembelian", "an email": "email", "code": "kode", "ink": "tulisan tangan",
 };

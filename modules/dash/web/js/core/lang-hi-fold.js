@@ -31,8 +31,13 @@ const say = (n, k, x, w) => (x === "between agents" ? "एजेंटों क
 const fold = (h, n, k, x, w) => say(n, k, x, w) + (h ? " छिपाएँ" : "");
 export default {
   ...W,
+  "1 more project": "1 और प्रोजेक्ट",
+  "All projects": "सभी प्रोजेक्ट",
+  "Today and yesterday": "आज और कल",
+  "What moved today and yesterday, by project. Click a project's name for the whole picture.": "आज और कल क्या आगे बढ़ा, प्रोजेक्ट के हिसाब से। पूरी तस्वीर के लिए प्रोजेक्ट के नाम पर क्लिक करें।",
   __patterns: [
     [/^(\d+) more tracks$/, "$1 और ट्रैक"],   // a project's fold of tracks at phone width (tracks.js trackBlocks, design pass 1220 #6); n is always 2 or more
+    [/^(\d+) more projects$/, "$1 और प्रोजेक्ट"],   // the home's days past the first few projects (ui/homedays.js); 2 or more
     // the title's orange dot (comms.js titleBtn, design pass #15): its count, on hover and to a screen reader
     [/^(\d+) hidden: open for the way to show them$/, (_, n) => `${n} छिपे संदेश: दिखाने का तरीका देखने के लिए खोलें`],
     [/^(Hide )?(\d+) (?:(message|update)s?)(?: (between agents|behind the scenes)| (between|from) (.+))?$/, (_, h, n, k, a, b, w) => fold(!!h, +n, k === "update" ? "u" : "m", a || b, w)],

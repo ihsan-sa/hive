@@ -8,7 +8,7 @@ import { button, empty, field, input, seg, statusLabel, copyPress } from "./kit.
 import { act, begin, finish, isBusy } from "./activity.js";
 
 // What's being typed lives here, so a poll never loses it. A key is held only until it's sent.
-const P = { page: null, asked: false, err: "", keyKind: "anthropic", key: "", keySay: null, codexSay: "", ticking: false, codexSeen: null, seq: 0, saving: {}, saved: null, want: [] };
+const P = { page: null, asked: false, err: "", keyKind: "anthropic", key: "", keySay: null, codexSay: "", ticking: false, codexSeen: null, seq: 0, saving: {}, saved: null, want: [], heard: new Set(), sent: 0, got: 0 };
 const BARE = "Agents would run without a sandbox. An unsandboxed agent acts on everything your logins and files reach: it can read your credentials, change any file you can, and reach every service on this machine and network.";
 const ALWAYS = ["spending money", "credentials", "opening this machine to the network", "anything sent off this machine with your accounts or keys (git push, gh, publishing, mail, posting)", "publishing private details", "deleting repos, commits or history"];
 export const POWER = [
@@ -73,18 +73,32 @@ function saying(d) {
   if (d.sandbox) return ["sandbox", d.sandbox === "bare" ? "Turning the sandbox off" : "Turning the sandbox on", d.sandbox === "bare" ? "Sandbox off" : "Sandbox on"];
   return ["other", "Saving", "Done"];
 }
+/** A save was answered. It stops covering the page once every save before it is answered too: an older choice still on its way must not show over a newer one that is in. */
+function heard(d) {
+  P.heard.add(d);
+  while (P.want.length && P.heard.has(P.want[0])) P.heard.delete(P.want.shift());
+}
 /** Save settings; the answer is the whole page. Returns false if it was refused. */
 export async function saveSettings(d, update) {
   const [part, doing, done] = saying(d);
   P.saved = null; P.saving[part] = (P.saving[part] || 0) + 1; P.want.push(d);
+  const nth = ++P.sent;
   try {
-    if (await act(part === "finish" ? part : "save" + ++P.seq, doing, async () => { P.page = await post("/api/settings", d); P.err = ""; P.want.splice(P.want.indexOf(d), 1); await loadApp(); }, update, done) === false) return false;
+    if (await act(part === "finish" ? part : "save" + ++P.seq, doing, async () => {
+      let page = await post("/api/settings", d);
+      if (nth < P.got) { const at = P.sent; page = await jget("/api/settings").catch(() => null); if (at !== P.sent) page = null; }  // a newer save was answered first, so this answer may be out of date: ask again
+      if (page) { P.got = Math.max(P.got, nth); P.page = page; }
+      P.err = ""; heard(d); await loadApp();
+    }, update, done) === false) return false;
     P.saved = part;
     const n = P.seq; setTimeout(() => { if (P.saved === part && P.seq === n) { P.saved = null; update(); } }, 4000);  // "Saved." is news, not a state
     return true;
   }
   catch (e) { P.err = e.message; return false; }
-  finally { if (P.want.includes(d)) P.want.splice(P.want.indexOf(d), 1); P.saving[part]--; update(); }
+  finally {
+    if (P.want.includes(d) && !P.heard.has(d)) { P.want.splice(P.want.indexOf(d), 1); heard(d); P.heard.delete(d); }  // refused: its choice comes off at once
+    P.saving[part]--; update();
+  }
 }
 const saveErr = () => P.err ? sayMsg(P.err, "bad") : null;
 /** Under a choice that saves as you click: says it's going, then that it went. */
@@ -138,6 +152,8 @@ export function codexPart(update) {
   if (busy) tickCodex(update);
   const logins = c.logins && c.logins.length ? c.logins : [{ name: "codex", signed_in: c.signed_in }];
   if (busy && !logins.some(l => l.name === here)) logins.push({ name: here, signed_in: false, extra: true });
+  // What to know before the sign-in, once, under the login it is for: OpenAI's code sign-in is off until the owner turns it on, and its free plan makes no pictures
+  const unsigned = logins.find(l => !l.signed_in), told = !c.installed || !can("logins") ? null : busy ? here : unsigned && unsigned.name;
   const row = l => {
     const mine = l.name === here, on = l.signed_in;
     return h("div", { class: "signin", "data-key": l.name },
@@ -146,6 +162,9 @@ export function codexPart(update) {
         c.installed && can("logins") && !busy ? h("span", { class: "frow-end" },
           button(on ? "Sign in again" : "Sign in", () => go({ login: l.name }), { size: "s", busy: isBusy("codex") && mine }),
           l.name !== "codex" ? button("Remove", () => remove(l.name), { size: "s", kind: "quiet", busy: isBusy("codex-rm-" + l.name) }) : null) : null),
+      l.name !== told ? null : h("ul", { class: "steps", "data-key": "codex-needs" },
+        h("li", null, "Before you sign in, turn on device code login in ChatGPT's security settings. On a work account, its admin turns it on."),
+        h("li", null, "Pictures need a paid ChatGPT plan. On the free one, Codex can't make them.")),
       !mine ? null : [
         c.state === "starting" ? sayMsg("Starting Codex's sign-in…") : null,
         c.state === "waiting" ? [

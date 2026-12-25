@@ -94,6 +94,7 @@ def attach(srcs, pid):
     out = []
     for i, src in enumerate(srcs):
         name = re.sub(r"[^A-Za-z0-9_.-]+", "_", src.name).lstrip(".-") or "file"
+        if (m := re.fullmatch(r"exec-[0-9a-f-]{36}(\.[a-z]+)", name)): name = "picture" + m[1]   # Codex's image tool names its files so
         if any(f["name"] == name for f in out): name = f"{i}-{name}"
         dest = FILES / pid / name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -103,10 +104,13 @@ def attach(srcs, pid):
 
 def since_ok(p, since):
     if not since: return True
-    m = re.fullmatch(r"(\d+)([mhd])", since)
+    m = re.fullmatch(r"(\d+)([mhdw])", since)
     if m:
-        unit = {"m": "minutes", "h": "hours", "d": "days"}[m[2]]
-        since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(**{unit: int(m[1])})).isoformat()
+        unit = {"m": "minutes", "h": "hours", "d": "days", "w": "weeks"}[m[2]]
+        try: since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(**{unit: int(m[1])})).isoformat()
+        except OverflowError: return True
+    elif not re.match(r"\d{4}-\d\d(-\d\d|$)", since):  # "2w" and "yesterday" were compared as text and matched nothing, which read as an empty board
+        sys.exit(f"hive: can't read --since {since!r}. Use 30m, 2h, 3d, 1w, or a UTC date like 2026-12-24 or 2026-12-24T18:00")
     return p.get("at", "") > since
 
 def settings_model():
@@ -754,7 +758,11 @@ def tick_precheck(a):
     return None
 
 def cmd_post(a):
+    if not a.as_ and OWN_TERMINAL: a.as_ = "person"   # typed in their own terminal: it said "anon", and agents didn't know whose words they were (cloud test, 12-24)
     text = " ".join(a.text) if a.text and a.text != ["-"] else sys.stdin.read()   # a lone - means stdin; agents write it, and it once went out as the whole message
+    if a.text and re.fullmatch(r"(?:@[\w-]+[\s,]*)+", text.strip()) and not sys.stdin.isatty():  # `hive post @new --model haiku <<X`: only the name went out, and an agent started with no brief (3 of 4 Haiku helpers in a cloud test, 12-24)
+        import select
+        if select.select([sys.stdin], [], [], 0.3)[0] and (body := sys.stdin.read()).strip(): text = f"{text.strip()}\n{body}"
     if SHELL_BODY.fullmatch(text.strip()):
         sys.exit(f"hive post: nothing posted. The text is only {text.strip()!r}, which nothing ran: a quoted heredoc sends it as those words. Write the text itself in the heredoc.")
     if (bad := [f for f in a.file or [] if os.path.exists(f) and (not os.path.isfile(f) or not os.path.getsize(f))]):
@@ -1414,7 +1422,7 @@ def signin_cmd(l):
     """What to type to sign login dir l in again."""
     try:
         c = read_cfg()
-        if boxed() and str(l) in {str(Path(x).expanduser()) for x in c["logins"]}: return f"hive login signin {login_name(c, l)}"   # agents write in that folder: login_signin
+        if boxed() and str(l) in {str(Path(x).expanduser()) for x in c["logins"]}: return f"hive login signin {shlex.quote(login_name(c, l))}"   # agents write in that folder: login_signin
     except (OSError, ValueError, KeyError): pass
     own = str(l) == str(Path(pwd.getpwuid(os.getuid()).pw_dir) / ".claude")
     return ("" if own else f"CLAUDE_CONFIG_DIR={shlex.quote(str(l))} ") + "claude auth login"
@@ -1435,7 +1443,7 @@ def signin_note():
             if not a or not a.get("told") or l in off: continue
             days = int((time.time() - a.get("since", time.time())) / 86400)
             import sandbox_inner as si
-            year = f" Or, for a sign-in that lasts a year: hive login signin {login_name(read_cfg(), l)} --year." if si.year_ok(STATE, l, sb) else ""
+            year = " " + si.year_words(l, login_name(read_cfg(), l), here=True) if si.year_ok(STATE, l, sb) else ""
             return (f"Sign in again to Claude: it has rejected this login{f' for {days} day' + ('s' if days != 1 else '') if days else ''}, so agents can't run on it. "
                     f"Here in the terminal: {signin_cmd(l)}.{year} In a browser: Settings > Accounts, at the address from hive web.")
     except Exception: return None  # a note never stops the command
@@ -1605,7 +1613,8 @@ def module_rows():
 
 MODULE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # a folder in ~/modules or a command in ~/.local/bin: never a path, and never ..
 
-MODULE_NEVER = {"git", "ssh-keygen", "python", "python3", "sh", "bash", "env", "systemctl", "gh", "curl", "flock", "timeout"}
+MODULE_NEVER = {"git", "ssh-keygen", "python", "python3", "sh", "bash", "env", "systemctl", "gh", "curl", "flock", "timeout",
+                "nice", "ionice", "pgrep", "ps", "journalctl", "systemd-run", "loginctl", "pdftoppm", "pdftotext", "sudo", "ssh", "node", "tmux"}  # and what the app and the starter run outside the sandbox
 
 def module_links(d):
     """(link, target) pairs a module wants: its commands on PATH, its skills in each login."""
@@ -1634,6 +1643,16 @@ def module_stop_units(d):
     if not ctl("disable", "--now", *units): print(f"note: couldn't stop {' '.join(units)}; if it's still running, restart this machine's user services", file=sys.stderr)
     for n in units: (u / n).unlink(missing_ok=True); shutil.rmtree(u / f"{n}.d", ignore_errors=True)
     ctl("daemon-reload")
+
+def module_start_units(name):
+    """An extra that came with the Hive and is added back: `module remove` took its service away, and only install.sh writes those, so the app stayed dark (cloud test, 12-24)."""
+    inst = CORE / "install.sh"
+    if os.environ.get("HIVE_INSTALLING"): return  # install.sh adds the app back itself, and writes its service after that: starting it from here never ended (12-24)
+    if not inst.exists() or not (Path.home() / ".hive-installed").exists() or os.environ.get("HIVE_BROKER") or not shutil.which("systemctl"): return
+    print(f"starting {name}'s service (~/core/install.sh, about a minute)", flush=True)
+    try: r = subprocess.run([str(inst)], capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL, env={**os.environ, "HIVE_INSTALLING": "1", "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"}); ok, why = r.returncode == 0, (r.stderr or r.stdout).strip()[-300:]
+    except (OSError, subprocess.SubprocessError) as e: ok, why = False, str(e)
+    if not ok: print(f"note: {name} is added, but its service didn't start: {why}\nTry: ~/core/install.sh", file=sys.stderr)
 
 FETCH = {"pcb-flow": ["bin/pcb-flow", "tools"]}  # a module's tool download when its module.json names none ("fetch": [cmd, args...]): pcb-flow's is 4 GB, KiCad 3.7 GB of it
 FETCH_S = int(os.environ.get("HIVE_FETCH_S") or 5400)  # one fetch's time limit: KiCad, freerouting, a JRE, uv and Xvfb on a slow line (the env is for tests)
@@ -1752,7 +1771,10 @@ def cmd_module(a):
             if (CORE / "update.py").exists():
                 try: pinned = subprocess.run([sys.executable, str(CORE / "update.py"), "--pin-module", str(d)], timeout=900).returncode  # onto its newest signed release, on a Hive that updates
                 except (OSError, subprocess.SubprocessError): pinned = 3
-            if pinned:
+            if pinned == 4 and "/" in a.name: print(f"note: {name} has no signed release, so nobody has vouched for this code. It runs with the Hive's own rights: read it before you use it, and it won't update by itself.")
+            elif pinned == 4:
+                shutil.rmtree(d, ignore_errors=True); sys.exit(f"{a.name} has no signed release, so it wasn't added")
+            elif pinned:
                 shutil.rmtree(d, ignore_errors=True); sys.exit(f"couldn't check {a.name}'s releases, so it wasn't added; try again in a few minutes")
     if not manifest(d): print(f"note: {d} has no module.json, so nothing was linked")
     for r in module_requires(manifest(d)):  # a module's own libraries (box under support, docdesk, hive-mail) come first, so it is never linked without them
@@ -1780,6 +1802,7 @@ def cmd_module(a):
     for doc in m.get("provides", {}).get("procedures", []) or ["README.md"]: print(f"read first: {d / doc}")
     needs = cat.get(a.name, {}).get("needs")
     if needs: print(f"needs: {needs}")
+    if fresh and c.get("bundled") and (any(d.glob("*.service")) or any(d.glob("*.timer"))): module_start_units(name)
     if fresh:
         try:  # notes that still say this module isn't here
             sys.path.insert(0, str(CORE)); import missing
@@ -2111,6 +2134,7 @@ def read_cfg(): return json.loads((CORE / "config.json").read_text())
 
 def cmd_budget(a):
     """A cap on what one run may spend (config.json max_budget_usd, passed to claude as --max-budget-usd): a run that reaches it stops and says so."""
+    if a.usd is not None: boxed_setting("hive budget", "Settings, or in their own terminal with `hive budget 5`")
     c = read_cfg()
     if a.usd is None:
         v = c.get("max_budget_usd"); print(f"Each run is capped at ${v} (about what it would cost at API prices)." if v else "No cap on a run. Set one: hive budget 5   (dollars per run; hive budget off removes it)"); return
@@ -2436,7 +2460,12 @@ def cmd_setup(a):
         print(f"\nThe sandbox doesn't work on this machine: {r['why']}\n{r['fix']}\nNo agent starts until that's fixed, or until you choose to run without it (\"sandbox\": \"bare\" in {f}).".replace("\n\n", "\n"))
     print("You can change all of this later in the web app's Settings (hive web) or by running hive setup again. Now: hive")
 
+def boxed_setting(what, where):
+    """The sandbox's config.json is the box's own copy: a change there printed success and changed nothing (cloud test, 12-24)."""
+    if os.environ.get("HIVE_BROKER"): sys.exit(f"{what}: not changed. An agent in the sandbox can't change this Hive's settings; the person does it in {where}")
+
 def cmd_login(a):
+    if a.do not in ("list", "pick") and not (a.do == "order" and not a.name): boxed_setting(f"hive login {a.do}", "Settings, Accounts, or in their own terminal")
     if a.more and a.do != "order": sys.exit(f"hive login {a.do}: too many names: {' '.join(a.more)}")
     if a.do == "add":
         if not a.name: sys.exit("Usage: hive login add NAME  (for example: hive login add cc3)")
@@ -2493,7 +2522,8 @@ def cmd_login(a):
         d = Path(l).expanduser(); st = login_status(d)
         print(f"{login_name(c, l):<12} {l:<20} weekly {pct(login_weekly_known(d)):<8} {st.get('subscriptionType') or '':<8} {st.get('email') or ('signed in' if st else 'NOT SIGNED IN')}{'  ANOTHER ACCOUNT than it was set up with, sign in again: ' + signin_cmd(d) if (sb := boxed()) and sb.changed(d) else ''}{'  REJECTED, sign in again: ' + signin_cmd(d) if st and signin_rejected(d) else ''}{'  PAUSED' if str(d) in paused_logins() else ''}{'  sign-in ends ' + login_end.day(t) if (t := login_end.ends_at(d)) else ''}  ({lines_text(c, str(d))})")
 
-if len(sys.argv) > 1 and not os.environ.get("HIVE_NAME") and not os.environ.get("HIVE_BROKER") and sys.stderr.isatty():  # a person's own terminal, any command; the door says it itself
+OWN_TERMINAL = not os.environ.get("HIVE_NAME") and not os.environ.get("HIVE_BROKER") and sys.stderr.isatty()
+if len(sys.argv) > 1 and OWN_TERMINAL:  # a person's own terminal, any command; the door says it itself
     if not sys.argv[1].startswith("-") and (n := signin_note()): print(n, file=sys.stderr)
 if len(sys.argv) == 1 or (sys.argv[1].startswith("-") and sys.argv[1] not in ("-h", "--help")):
     door(sys.argv[1:])  # flags pass through to claude; a mistyped command must not open a session in an agent's shell
@@ -2830,8 +2860,19 @@ def cmd_shell(a):
     os.execvp("sudo", ["sudo", "-iu", a[0]])
 
 
+def boxed_mark(cmd, args):
+    """In the sandbox ~/.hive is the box's own: these wrote there, printed success, and the dash outside never saw it (cloud test, 12-24). The broker runs them outside, as this run."""
+    text = ""
+    if not sys.stdin.isatty():   # a heredoc is there at once; an idle pipe must not hang the command
+        import select
+        try:
+            if select.select([sys.stdin], [], [], 0.3)[0]: text = sys.stdin.read(20_000)
+        except (OSError, ValueError): pass
+    forward({"verb": "mark", "cmd": cmd, "args": args, "text": text})
+
 def cmd_asks(a):
     """hive asks ...: core/asks.py (the register of the person's asks, so none is dropped)."""
+    if os.environ.get("HIVE_BROKER") and not {"-h", "--help"} & set(a.rest): boxed_mark("asks", a.rest)
     os.execv(sys.executable, [sys.executable, "-I", str(CORE / "asks.py")] + a.rest)
 
 def cmd_memory(verb, rest):
@@ -2961,7 +3002,7 @@ p = sp.add_parser("step", help="hive step ask --why \"...\" --script PATH | stat
 p.add_argument("do", choices=["ask", "status", "list", "approve", "deny", "verdict"]); p.add_argument("id_or_script", nargs="?"); p.add_argument("verdict", nargs="?")
 p.add_argument("--why", default=""); p.add_argument("--script"); p.set_defaults(f=cmd_step)
 sp.add_parser("improve", help="hive improve log --what ... --measure ... --check CMD --want up|down [--kind fix|behaviour --control CMD] (a script judges it), or --no-check WHY | attach ID --check CMD --want up|down (late: never a held) | autojudge | num FIELD | judge ID held|reverted|inconclusive --why ... | reading ID --why ... (read a number, changed nothing: not owed a verdict) | list [--due] | show ID: the ledger of changes meant to make the hive better, each judged later by someone else (core/progress.py)")
-sp.add_parser("fresh", help="hive fresh [--json] [--brief]: the freshness table (core/fresh.py): one row per downstream artifact with its source, failing when the source changed after it; exit 1 if any row fails")
+sp.add_parser("fresh", help="hive fresh [--json] [--brief] | --checked ARTIFACT --why \"...\": the freshness table (core/fresh.py): one row per downstream artifact with its source, failing when the source changed after it; exit 1 if any row fails. --checked marks a row whose source change needs nothing in it")
 sp.add_parser("steer", help="hive steer [--brief|--first|--log]: the few numbers the hive steers by, first one first (the RSI lab's index; hive progress heads with its --brief)")
 sp.add_parser("progress", help="hive progress [--since 1d] [--snapshot] [--post] [--json]: the hive's numbers for the window against the window before, with what got worse (core/progress.py)")
 def cmd_outcomes(a):
@@ -2975,6 +3016,9 @@ if sys.argv[1:2] == ["subagents"]: os.execv(sys.executable, [sys.executable, "-I
 sp.add_parser("buy", help="hive buy ask --thread T --merchant M --url U --item I --amount TOTAL --shipping S --tax X --why W [--test] | wait ID | card ID | done ID --recording F --receipt F | cancel ID | list | setup: buy parts with a one-time Link card once the person approves that exact purchase in their Link app (module buy; warden 11231556881e)")
 if sys.argv[1:2] == ["buy"]:
     if not (MODULES / "buy" / "buy.py").is_file(): sys.exit("hive buy is the buy module now: hive module add buy (the person's steps are at Settings › Buying in the app)")
+    if os.environ.get("HIVE_BROKER"):
+        sys.path.insert(0, str(CORE)); import buybox
+        if buybox.on(): forward(buybox.request(sys.argv[2:]))   # ends here
     if os.environ.get("HIVE_BROKER") and not {"-h", "--help"} & set(sys.argv[2:]):
         # in the sandbox ~/.hive is the box's own and Link's sign-in isn't there: a buy made here would be missing from the record, the audit and the card sweep
         sys.exit("hive: `hive buy` doesn't work for an agent in the sandbox: Link's sign-in and the record of buys are outside it. Nothing was asked or bought. "
@@ -3014,6 +3058,10 @@ sp.add_parser("shell", help="hive shell [NAME]: a terminal in this Hive's home a
 if sys.argv[1:2] == ["shell"]: cmd_shell(sys.argv[2:])
 sp.add_parser("skill", help="hive skill list | file NAME <<'X' (SKILL.md with description: and trigger: regex) | rm NAME | match CMD: learned skills, methods a run filed for a step that keeps failing across runs; a later run whose command matches the trigger is pointed at the skill (core/skills.py, projects/hive-meta/moving.md section 8)")
 if sys.argv[1:2] == ["skill"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "skills.py")] + sys.argv[2:])
+sp.add_parser("apps", help="hive apps | apps read: read from the apps the owner connected in their Claude account (Gmail, Google Drive, Google Calendar). Off until they turn it on for a chat, in the web app. `hive apps` says whether it's on here and what a read costs; `hive apps read` has a small read-only Claude answer the owner's own last message from them (core/apps.py)")
+if sys.argv[1:2] == ["apps"]:
+    if os.environ.get("HIVE_BROKER") and sys.argv[2:] in ([], ["read"]): forward({"verb": "apps", "args": sys.argv[2:]})   # the switch, the login and the post log are outside the box
+    os.execv(sys.executable, [sys.executable, "-I", str(CORE / "apps.py")] + sys.argv[2:])
 sp.add_parser("goals", help="hive goals [--idle] [--json]: every goal (the person's focuses in kb/priorities.md, each project's goals.md, the asks) with its thread, last agent post, who is running and open asks; idle goals named (core/goals.py)")
 sp.add_parser("asks", help="hive asks list | check | own ID | done ID --evidence POST | hold|person|drop ID --why | add --post ID --ask ... | directions | extract: the register of what the person asked for, so nothing is dropped (core/asks.py)")
 if sys.argv[1:2] == ["asks"]: cmd_asks(argparse.Namespace(rest=sys.argv[2:]))
@@ -3025,9 +3073,11 @@ if sys.argv[1:2] == ["remind"]: cmd_remind(argparse.Namespace(rest=sys.argv[2:])
 sp.add_parser("focus", help="hive focus list | tag THREAD FOCUS [--off] | new ID \"name\" | link A B | set FOCUS <<'X' | lead FOCUS \"On track: ...\" | show FOCUS | keeper FOCUS | aim FOCUS \"text\" | check add|list|done|untick | lint | order ID ID...: foci, the person's view of the work. A thread carries a focus label; each focus has a hand-written summary (## Now, ## Lately bullets, plain words, no ids or paths) that the home shows as a card, under its In short (lead: one or two sentences that open with the state, On track, At risk, Blocked, Needs you, Waiting, Paused or Done, and say the one thing that matters now; the person reads it first and often alone). The agent posting a result in a focus's thread updates its summary in the same run, and the In short when the result changes it. The card and the page mark what was written since the person last looked, so change a line only when it says something new (core/focus.py)")
 if sys.argv[1:2] == ["focus"]: cmd_focus(argparse.Namespace(rest=sys.argv[2:]))
 sp.add_parser("tier", help="hive tier [list|set X N|unset X|stop N PCT|levels N --pause-at PCT --stop-at PCT|pause N...|all [--except X...] --until WHEN [--mode gentle|hard]|resume N...|all|new|rename|drop|default|jobs|why X|install]: work tiers, the person's settings for which work runs: each focus, thread and timer sits in a tier with a usage stop point and an optional pause that lifts by itself; the starter and a gate before each placed timer hold a tier's new work (core/tiers.py). An agent changes them only with --post (the person's post asking). When the person asks to pause everything (or everything but X), it is one command, `hive tier pause all --except X --until WHEN --post ID`, not a post to each agent; `hive tier resume all` undoes exactly that (friction D8). Two ways to pause: `--mode gentle` tells running agents to work on to a good stopping point (their turn is ended for them after config pause_gentle_max_s, 30 min), `--mode hard` ends their turn at the next tool call; both resume in the same session. `hive tier levels N --pause-at 70 --stop-at 90` makes the starter pause the tier gently, or stop it hard, past that share of the week's usage, and lift it once usage is back under")
+if sys.argv[1:2] == ["tier"] and sys.argv[2:3] and sys.argv[2] not in ("list", "why", "jobs", "-h", "--help") and not {"-h", "--help"} & set(sys.argv[3:]): boxed_setting(f"hive tier {sys.argv[2]}", "the app, or in their own terminal")
 if sys.argv[1:2] == ["tier"]: cmd_tier(argparse.Namespace(rest=sys.argv[2:]))
 sp.add_parser("pause", help="hive pause [hive|FOCUS|THREAD] [--until WHEN] [--why TEXT] | --list: hold new runs there (the hive by default) in one record, ~/.hive/holds.json; posts, the person's too, wait and start on resume. An agent pauses or lifts one only with --post ID, the person's post asking (core/holds.py)")
 sp.add_parser("resume", help="hive resume [hive|FOCUS|THREAD|all]: lift a hold `hive pause` made; the held posts start")
+if sys.argv[1:2] in (["pause"], ["resume"]) and not {"-h", "--help", "--list"} & set(sys.argv[2:]): boxed_setting(f"hive {sys.argv[1]}", "the app (Pause all), or in their own terminal")
 if sys.argv[1:2] in (["pause"], ["resume"]): os.execv(sys.executable, [sys.executable, "-I", str(CORE / "holds.py")] + sys.argv[1:])
 sp.add_parser("away", help="hive away [--since 12h] [--full] [--json]: while you were away: a 15-line brief of what was made, decided, needs you and broke; --full for all of it")
 if sys.argv[1:2] == ["away"]: cmd_away(argparse.Namespace(rest=sys.argv[2:]))
@@ -3048,18 +3098,38 @@ if sys.argv[1:2] in (["keys"], ["wall"]): os.execv(sys.executable, [sys.executab
 if sys.argv[1:2] == ["fresh"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "fresh.py")] + sys.argv[2:])
 if sys.argv[1:2] == ["progress"]: cmd_progress(argparse.Namespace(rest=["progress"] + sys.argv[2:]))
 if sys.argv[1:2] == ["steer"]: cmd_progress(argparse.Namespace(rest=["steer", "--"] + sys.argv[2:]))  # the lab's index, flags handed over whole
+# `hive help` with no topic: what a person or a new agent reaches for first, by what they want to do. `hive --help` has all of them, but it is 280 lines (cloud test, 12-24:
+# fresh readers with a goal found the command from `hive help` once in 24, because it listed the guides only).
+COMMON = (("Use it", (("open", "the app, in your browser"), ("web", "the app's address, and your phone's"), ("", "talk to it here in the terminal"), ("share", "one conversation as a page you can post"))),
+          ("Chats", (("post", "write in a chat: hive post --thread T, or a new chat with @new in the text"), ("read", "the last posts: --thread T, --since 2h, --to NAME"), ("search", "find words in every chat"),
+                     ("who", "who is running, and on what"), ("away", "what happened while you were away"), ("summary", "the short list on the app's front page"))),
+          ("Stop and slow down", (("pause", "pause everything, or one chat"), ("resume", "start it again"), ("budget", "how much it may use a day"), ("tier", "which work goes first"))),
+          ("Remind and remember", (("remind", "once or every day: hive remind at 09:00 TEXT"), ("remember", "keep a fact about you"), ("forget", "drop one"), ("asks", "what you asked for and what is still open"), ("focus", "the things you are working towards"))),
+          ("Accounts and extras", (("login", "add, order, pause or check the accounts it runs on"), ("module", "list, add, update or remove extras"), ("mcp", "your own tools"), ("update", "get the newest version"),
+                                   ("setup", "the setup steps again"), ("export", "one project as a zip"), ("import", "bring one back"))))
+
 def cmd_help(a):
-    """hive help [TOPIC]: the parts of the orientation an agent needs only now and then, from core/help/TOPIC.md."""
+    """hive help [TOPIC]: the everyday commands and the list of topics; with a topic, that part of the orientation, from core/help/TOPIC.md."""
     d = CORE / "help"
     topics = sorted(f.stem for f in d.glob("*.md"))
     if not a.topic:
+        for head, cmds in COMMON:
+            print(head)
+            for c, what in cmds:
+                if not c or c in sp.choices: print(f"  hive {c:9} {what}")
+        print("\nEvery command: hive --help. One command's options: hive COMMAND --help.\n\nGuides for agents, hive help TOPIC:")
         for t in topics: print(f"  {t:8} {(d / (t + '.md')).read_text().split(chr(10), 1)[0].split(':', 1)[-1].strip()}")
-        print("hive help TOPIC prints one; hive COMMAND --help shows a command's flags"); return
+        return
     t = a.topic.lower()
+    if t in sp.choices and t not in topics: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "hive"), t, "--help"])   # hive help remind
     hits = [x for x in topics if x.startswith(t)]
     if len(hits) != 1: sys.exit(f"hive help: no single topic {a.topic!r}; topics: {', '.join(topics)}")
     print((d / (hits[0] + ".md")).read_text().split("\n", 1)[1].strip())
 sp.add_parser("mcp", help="hive mcp new|tools|call|connect|disconnect|list|guide: your own MCP tools (a stdio server in ~/projects/mcp): make one, start it and call a tool, then connect it so the next agent run has it. Asked for a tool, skill or own tool that any new chat can use: connect it this way, not with a memory note. The sentence you give the person must be one you ran word for word in a new chat, copied from that test with nothing added such as \"say which tool\"; if you did not run it, say so. The page: hive mcp guide (core/mcptool.py)")
-p = sp.add_parser("help", help="hive help [TOPIC]: the on-demand parts of the orientation (board, agents, hive, core, h4, find): run with no topic for the list")
+p = sp.add_parser("help", help="hive help [TOPIC|COMMAND]: the everyday commands by what you want to do, and the list of guides; with a name, that guide or that command's options")
 p.add_argument("topic", nargs="?"); p.set_defaults(f=cmd_help)
+if len(sys.argv) > 1 and sys.argv[1] not in sp.choices and MODULE_NAME.fullmatch(sys.argv[1]):  # hive phone setup: a module's own command. In an own-account install ~/.local/bin of the Hive isn't on the person's PATH, so the bare name isn't found (docs reader, 12-24)
+    link = BIN / sys.argv[1]
+    if link.is_symlink() and link.resolve().is_relative_to(MODULES.resolve()) and os.access(link, os.X_OK): os.execv(str(link), [str(link)] + sys.argv[2:])
+if os.environ.get("HIVE_BROKER") and sys.argv[1:2] and sys.argv[1] in ("show", "important", "fade", "rename", "me", "feedback-draft") and not {"-h", "--help"} & set(sys.argv[2:]): boxed_mark(sys.argv[1], sys.argv[2:])
 a = ap.parse_args(); a.f(a)

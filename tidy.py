@@ -113,7 +113,7 @@ def due(since, t=None, posts=None, live=None, held=None, hold=None, started=None
     live = live_runs() if live is None else live; hold = {} if hold is None else hold
     held = {k: float(v) for k, v in held.items() if isinstance(v, (int, float))} if isinstance(held, dict) else {}   # a bad mark must not fail every pass after it
     # an agent the starter stopped at a usage or stop line (its notice carries "stop": [{name}]) and that has not started a run since is
-    # parked: that run got no Stop, and its resumed run's Stop asks (focus.EARLIER_S looks 6 h back). 12-16 ~02:57Z one stop line parked
+    # parked: that run got no Stop, and its resumed run's Stop asks (focus.look_back). 12-16 ~02:57Z one stop line parked
     # a6b4f, a55cb and a94bd; the 04:04 pass took a summary and two titles from them, owed by runs that were 3-10 min from resuming
     # (hive-meta Person ladder, 121719436391: 3 of the 4 Dec 16 pickups)
     cut = {}
@@ -173,14 +173,19 @@ def due(since, t=None, posts=None, live=None, held=None, hold=None, started=None
             if going([p], hs): hold[hk] = hs; continue   # the result's agent is still in the run that posted it: its Stop asks for the card
             n = str(p.get("from", "")).lower()
             out.append({"kind": "summary", "focus": f["id"], "thread": p.get("thread"), "post": p.get("id"), "what": f"summary of {f['name']} is older than {n}'s result {p.get('id')}",
-                        "agents": [{"name": n, "asked": None, **runlog(n)}]})
+                        "agents": [{"name": n, "asked": None, "nudged": nudged_since(n, rt), **runlog(n)}]})
     return out
+
+def nudged_since(name, t):
+    """Did the Stop hook ask `name` about a focus summary after time `t`? The mark is "RUN_AT TIME", overwritten at each ask: its mere existence says only that the agent was asked once, ever."""
+    try: return float((STATE / "focus-asked" / name).read_text().split()[1]) >= t
+    except (OSError, ValueError, IndexError): return False
 
 def fmt(items):
     if not items: return "nothing missed"
     rows = []
     for i in items:
-        ag = "; ".join(f"{a['name']} ({'asked at Stop' if a['asked'] else 'never asked' if a['asked'] is False else 'nudged at Stop' if (STATE / 'focus-asked' / a['name']).exists() else 'no summary nudge on record'}"
+        ag = "; ".join(f"{a['name']} ({'asked at Stop' if a['asked'] else 'never asked' if a['asked'] is False else 'nudged at Stop' if a.get('nudged') else 'no summary nudge since that result'}"
                        + "".join(f", {k} {v}" for k, v in a.items() if k in ("transcript", "session")) + ")" for a in i["agents"]) or "no agent"
         rows.append(f"- {i['kind']}: {i.get('focus') or ''}{' ' if i.get('focus') else ''}#{i['thread']}: {i['what']}\n    who: {ag}")
     return "\n".join(rows)

@@ -124,6 +124,9 @@
   .msg{-webkit-touch-callout:none}
   .msg-h .msg-time{opacity:1}   /* no hover on a phone: the time always shows (HANDOFF, A conversation) */
   .msg-thumb,.msg-file{max-width:100%}
+  /* Latest ↓ stands in a strip of the page's colour, so the text ends above it and no line is half under the button (122317406181) */
+  .cm-jump{bottom:0;margin-top:0;height:36px;background:none;box-shadow:none;color:var(--ink)}
+  .cm-jump::before{content:"";position:absolute;z-index:-1;top:0;bottom:-14px;left:50%;width:calc(100vw - 24px);transform:translateX(-50%);background:var(--bg);pointer-events:none}
   .cm-msgs{overflow-anchor:none}   /* comms.js keeps the list at its end itself; the browser's anchoring would move it on a late reflow and unstick it */
 
   /* the composer, one-handed: + at bottom left, send at bottom right, both 40px */
@@ -213,8 +216,8 @@
   .cm,.kb,.cvp{height:calc(100dvh - var(--bar-h) - var(--nav-h))}
   body[data-view=thread] .cm,html[data-has-kbin] body .kb{height:100dvh}
   html[data-has-cmin] body:not([data-view=thread],[data-kb=open]) .cm{height:calc(100dvh - var(--nav-h))}   /* the top bar is hidden here, so its height is not taken off: it left a blank strip above the bottom bar on Files, Inbox, Mail, Needs and Yours */
-  html[data-has-lost][data-has-cmin] body:not([data-kb=open]) .cm{height:calc(100dvh - var(--bar-h) - var(--nav-h))}   /* E207: the "Can't reach your Hive" band keeps the top bar showing (components.css), so its height comes off, or the composer or read-only line sat below the screen */
-  html[data-has-lost] body[data-view=thread]:not([data-kb=open]) .cm{height:calc(100dvh - var(--bar-h))}
+  html:is([data-has-lost],[data-has-note])[data-has-cmin] body:not([data-kb=open]) .cm{height:calc(100dvh - var(--bar-h) - var(--nav-h))}   /* E207: the "Can't reach your Hive" band keeps the top bar showing (components.css), so its height comes off, or the composer or read-only line sat below the screen */
+  html:is([data-has-lost],[data-has-note]) body[data-view=thread]:not([data-kb=open]) .cm{height:calc(100dvh - var(--bar-h))}
   html:not([data-has-lost]) body:not([data-view=thread],[data-kb=open]) #main .cm[data-top=hidden][data-in]{height:calc(100dvh - var(--nav-h))}   /* top area put away: the bottom bar stays */
   body[data-kb=open] .cm,body[data-kb=open] .kb{height:var(--vvh,100dvh)}
   body[data-kb=open][data-pan] #main :is(.cm,.kb):not(:is(.cm,.kb) *){translate:0 var(--vvt,0px)}   /* iOS's pan with the keyboard up (mobilenav.js kb) */
@@ -375,4 +378,20 @@
   .pv .pv-zb{height:40px}
   /* E56f: under 12 px no more: a chat row's time and its state word ("needs you") */
   .cm-tl .lr-t .meta,.rmk{font-size:12px}
+}
+
+/* ---- The message box at rest: one row (ui/composer.js data-rest; the person, 12241112204d). A tap in its field opens the rest. ---- */
+@media (max-width:700px){
+  .cp[data-rest] .cp-box{display:flex;align-items:center;gap:0;padding:2px 6px;box-sizing:border-box}
+  .cp[data-rest] .cp-tw{order:2;flex:1 1 auto;min-width:0;padding:0}
+  .cp[data-rest] .cp-t{min-height:44px;height:44px!important;padding-block:11px;padding-inline:6px;white-space:nowrap;overflow:hidden}
+  .cp[data-rest] :is(.cp-bar,.cp-r){display:contents}
+  .cp[data-rest] .cp-bar>*{order:3}
+  .cp[data-rest] .cp-bar>:nth-child(2){order:1}
+  .cp[data-rest] .cp-go{order:4}
+  .cp[data-rest] .cp-go>.btn{border-radius:999px;min-width:44px;width:44px;height:44px;min-height:44px;padding:0}
+  .cp[data-rest] :is(.cp-r>:not(.cp-go),.cp-word,.cp-wordbox){display:none}
+  .cm-convo:has(>.cm-home>.cm-new .cp[data-rest]){--cm-dock:75px}
+  /* while it records, the bar holds the recording and Send: with the pickers there too it wrapped to four rows (122414593b0b) */
+  .cp-bar:has(>.cp-rx) :is(.cp-r>:not(.cp-go),.cp-word,.cp-wordbox){display:none}
 }

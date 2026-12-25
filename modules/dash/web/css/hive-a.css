@@ -333,7 +333,7 @@ html[data-look=a] .sa-also{margin-top:var(--s5)}
 html[data-look=a] .sa-also-h{display:flex;align-items:baseline;gap:10px;margin:0 0 6px;font-size:15px;font-weight:600;color:var(--ink)}
 html[data-look=a] .sa-also-n{font-weight:400;color:var(--ink-3);font-size:var(--fs-meta)}
 html[data-look=a] .sa-also .sa-frows{padding-left:0;font-size:var(--fs-meta)}
-@media (max-width:640px){html[data-look=a] .sa-frows{grid-template-columns:minmax(0,1fr) max-content;grid-auto-flow:row dense;padding-left:var(--s2)}html[data-look=a] .sa-frow>.sa-fon{grid-column:1/-1;line-height:16px}html[data-look=a] .sa-frow>.sa-fon:empty{display:none}html[data-look=a] .sa-frow>.sa-fst,html[data-look=a] .sa-frow>.sa-fusd{display:none}html[data-look=a] .sa-frow[data-s=running]>.sa-ftask::before{content:"● ";color:var(--ok,var(--ink-2))}}
+@media (max-width:640px){html[data-look=a] .sa-frows{grid-template-columns:minmax(0,1fr) max-content;grid-auto-flow:row dense;padding-left:var(--s2)}html[data-look=a] .sa-frow>.sa-fon{grid-column:1/-1;line-height:16px}html[data-look=a] .sa-frow>.sa-fage{align-self:center}html[data-look=a] .sa-frow>.sa-fon:empty{display:none}html[data-look=a] .sa-frow>.sa-fst,html[data-look=a] .sa-frow>.sa-fusd{display:none}html[data-look=a] .sa-frow[data-s=running]>.sa-ftask::before{content:"● ";color:var(--ok,var(--ink-2))}}
 /* a1831: the five tab names fit a phone; on a narrower one the row scrolls on its own, not the page */
 @media (max-width:480px){
   html[data-look=a] .la-hive .hv-head nav{gap:12px;justify-content:space-between;overflow-x:auto;scrollbar-width:none}

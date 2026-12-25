@@ -1045,6 +1045,7 @@ def edit_rung(txt, words, op, arg="", date=None):
     lines = txt.split("\n"); day = (date or now().astimezone().date().isoformat())[5:10]
     arg = " ".join(str(arg).split())
     # the starter copies rung text into every round post, so a bare @name in a rung or note woke that agent each round (a495e, 12130700b161: `@a495e`/`@a03cb` in improve-survey rung 204)
+    if re.search(r"\bwhen:`[^`]*(?<![`\w@])@[A-Za-z]", arg): raise ValueError("its when: gate holds a bare @name: the backticks a rung puts round one would cut the CHECK short, and the gate would stay shut. Write [@]name in the CHECK")   # a1223, 12-24, hive-next: a gate that grepped the board for a builder's result post was cut at the @ and could never open
     arg = re.sub(r"(?<![`\w@])@([A-Za-z][\w-]*)", r"`@\1`", arg)
     if op == "add":
         i = pick_rung(lines, words, " x!-")

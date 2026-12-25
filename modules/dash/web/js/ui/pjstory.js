@@ -146,7 +146,7 @@ export function storySec(id, rows, sec, at = "main", more = {}) {
   if (!days.length) return null;
   // a day's name, then its updates as bullets, each with its clock time (under a day's name "1d ago" on every line would say nothing); the
   // tooltip gives the date and hour
-  const s = sec(at === "side" ? "story" : "story-n", "How the work moved", null, h("ul", { class: "pj-story" }, days.map(d => h("li", { "data-key": "d:" + d.day },
+  const s = sec(at === "side" ? "story" : "story-n", "How the work moved", more.cut ? more.cut(days.flatMap(d => d.groups.map(g => g.text))) : null, h("ul", { class: "pj-story", "data-all": more.all ? "" : null }, days.map(d => h("li", { "data-key": "d:" + d.day },
     h("b", { class: "pj-story-d" }, d.day), h("ul", { class: "pj-story-ul" }, d.groups.map((g, i) => h("li", { "data-key": "g" + i, "data-kind": g.kind },
       h("span", { class: "pj-story-t" }, ...sentence(g)), g.at ? h("time", { class: "meta when pj-time", datetime: new Date(g.at).toISOString(), title: exact(g.at) }, clock(g.at)) : null)))))));
   s.classList.add("pj-story-at", "pj-story-" + at);

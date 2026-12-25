@@ -58,6 +58,15 @@ def year_ok(state, d, boxed):
     o = read_json(str(d), ".credentials.json").get("claudeAiOauth")
     return isinstance(o, dict) and o.get("subscriptionType") in PERSONAL and not (boxed and read_json(str(state), "login-accounts.json").get(str(d)) not in (None, "", "personal"))
 
+def year_words(d, name, here=False):
+    """The sentence that offers login dir d the one-year sign-in, in a post or (here) in a terminal. A login already on one has a token and no refreshToken;
+    a usual sign-in Claude refused to renew keeps both, empty."""
+    import shlex
+    o = _oauth(str(d))
+    held = bool(o.get("accessToken")) and not o.get("refreshToken")
+    how = "" if here else ", type this in a terminal as the Hive's account"
+    return f"For a {'new one-year sign-in' if held else 'sign-in that lasts a year'}{how}: `hive login signin {shlex.quote(name)} --year`."
+
 def org_of(token, sock=None, host="api.anthropic.com"):
     """The id of the organization this token signs in to, asked of Anthropic; None if that can't be told now. sock: the broker's, from inside a box."""
     import http.client, ssl

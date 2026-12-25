@@ -20,19 +20,19 @@ export const openDesign = (d, project, more = {}) => import("../ui/preview.js").
 export const openProject = (project, title) => import("../ui/preview.js").then(m => m.openPreview([project ? { project, name: title || project } : { project: "", name: tr("Projects") }], 0));
 
 // ---- small pictures: asked for once they come into view; the server answers 202 while it is still drawing one
-const pics = new Map(), eye = typeof IntersectionObserver === "function" ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { eye.unobserve(e.target); e.target._go && e.target._go(); } }, { rootMargin: "200px" }) : null;
+const pics = new Map(), none = new Map(), eye = typeof IntersectionObserver === "function" ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { eye.unobserve(e.target); e.target._go && e.target._go(); } }, { rootMargin: "200px" }) : null;
 /** The picture of a design's main file, or its kind's icon while there is none. */
 export function pic(d, cls = "") {
   const box = h("span", { class: "dgn-th " + cls, "data-kind": d.kind || "" }, icon((KIND[d.kind] || [, "file"])[1])), key = (d.ref || "") + ":" + d.path + "@" + (d.draft || !d.rev ? Math.round(d.t) : d.rev);
   const put = u => { const i = h("img", { alt: "", src: u, draggable: "false" }); i.addEventListener("load", () => { box.replaceChildren(i); box.setAttribute("data-on", ""); }, { once: true }); };
   if (pics.get(key)) { put(pics.get(key)); return box; }
-  if (pics.has(key)) return box;   // there is none to be had
+  if (Date.now() - (none.get(key) || 0) < 120000) return box;   // there is none to be had, for now: a big 3D file has one once it has been opened
   const u = API + "thumb?" + new URLSearchParams({ path: d.path, ...(d.ref ? { ref: d.ref } : {}) });
   const ask = async n => {
     if (n && !box.isConnected) return;
     try {
       const r = await fetch(u); if (r.status === 202) { if (n < 8) setTimeout(() => ask(n + 1), Math.min(1200 * 1.7 ** n, 15000)); return; }
-      if (!r.ok) { if (r.status === 404 || r.status === 400) pics.set(key, ""); return; }
+      if (!r.ok) { if (r.status === 404 || r.status === 400) none.set(key, Date.now()); return; }
       const src = URL.createObjectURL(await r.blob()); pics.set(key, src); while (pics.size > 300) { const [k, v] = pics.entries().next().value; pics.delete(k); if (v) URL.revokeObjectURL(v); } put(src);
     } catch {}
   };
@@ -80,7 +80,7 @@ const same = (d, place) => d && (d.path === place.path && (d.ref || "") === (pla
 /** The project a file is in, with its designs and which of them the file belongs to (open). null when it is in none. thread: the conversation a
  *  post's file is in, whose projects are looked in first. */
 export async function infoOf(place, signal, thread = "") {
-  const r = await getJ(API + "designs?" + new URLSearchParams({ path: place.path, ...(thread ? { thread } : {}) }), signal).catch(e => { if (e.name === "AbortError") throw e; return null; });
+  const r = await getJ(API + "designs?" + new URLSearchParams({ path: place.path, ...(thread ? { thread } : {}) }), signal).catch(e => { if (![400, 403, 404].includes(e.status)) throw e; return null; });   // it is in none, or not for this sign-in; anything else is the machine's trouble and says nothing
   return r && r.designs ? { ...r, open: r.open == null ? null : r.designs[r.open] } : null;
 }
 
@@ -129,12 +129,12 @@ export async function detailsOf(el, { it, place, now, info, sent = null, close, 
   const x = h("button", { type: "button", class: "cad-ib", title: "Close", "aria-label": "Close" }, icon("close")); x.addEventListener("click", close);
   const head = h("div", { class: "dgn-rh" }, h("b", null, "Details"), x), s = now(), v = sent;
   const saved = v ? savedOf(v) : s && (s.draft ? s.t : s.saved);
-  const raw = API + "file?" + new URLSearchParams({ path: place.path, ...(place.ref ? { ref: place.ref } : {}), ...(rev ? { rev } : {}) }), kb = "/kb-raw?" + new URLSearchParams({ path: place.path });
+  const save = API + "file?" + new URLSearchParams({ path: place.path, ...(place.ref ? { ref: place.ref } : {}), ...(rev ? { rev } : {}), save: 1 }), sentAt = "/" + place.path.split("/").map(encodeURIComponent).join("/");
   const dl = (k, v) => v ? [h("dt", null, k), h("dd", null, v)] : [];
   const copy = h("button", { type: "button", class: "btn", "data-size": "s" }, "Copy path"); copy.addEventListener("click", () => { copyText(place.path); copy.textContent = tr("Copied"); setTimeout(() => copy.textContent = tr("Copy path"), 1500); });
-  const get = h("a", { class: "btn", "data-size": "s", href: it.kb ? raw : it.href || kb, download: base(place.path) }, tr("Download") + (rev ? " " + revName : ""));
+  const get = h("a", { class: "btn", "data-size": "s", href: it.kb ? save : sentAt, download: base(place.path) }, tr("Download") + (rev ? " " + revName : ""));
   // KiCad's files, tables and simulator output are text; the file on disk is what opens, so not for a merged or an older one
-  const text = !place.ref && !rev && /\.(kicad_pcb|kicad_sch|csv|tsv|vcd|cir|sp|spice|net|log|s\d+p)$/i.test(place.path) && h("button", { type: "button", class: "btn", "data-size": "s" }, "Open as text");
+  const text = !place.ref && !rev && /\.(kicad_pcb|kicad_sch|csv|tsv|vcd|cir|sp|spice|net|log|s\d+p|gbr|g[tb][losp]|gko|gm1|drl|xln)$/i.test(place.path) && h("button", { type: "button", class: "btn", "data-size": "s" }, "Open as text");
   if (text) text.addEventListener("click", () => import("../ui/preview.js").then(m => m.asText(it)));
   const draw = r => {
     const d = r && r.open, at = d && d.base || "", files = (name, xs) => xs && xs.length ? [h("h3", null, name), h("div", { class: "dgn-fl" }, firsts(xs, 40, f => { const b = h("button", { type: "button", class: "dgn-mrow", title: f, "data-k": at + f }, icon(/\.(png|jpe?g|webp|svg)$/i.test(f) ? "image" : "file"), h("span", null, base(f)));
@@ -146,7 +146,7 @@ export async function detailsOf(el, { it, place, now, info, sent = null, close, 
       dl("Sent", !it.kb && it.t ? [when(it.t / 1000), it.from ? " " + tr("by") + " " + (it.from === "person" ? tr("you") : it.from) : ""] : ""),
       dl("Merged", place.ref ? tr("into main") : same(d, place) && !d.merged && r.merged ? tr("not yet") : ""), dl("Path", h("code", null, place.path))), h("div", { class: "dgn-acts" }, copy, get, text || null),
       ...files(tr("Files"), others), ...files(tr("Drawings"), more.drawings), ...files(tr("Pictures"), more.pictures), ...files(tr("Results"), more.results),
-      ...(copies.length ? [h("h3", null, "Other copies"), h("div", { class: "dgn-fl" }, copies.map(c => { const b = h("button", { type: "button", class: "dgn-mrow", title: c.title || "" }, icon("copy"), h("span", null, c.merged ? tr("Merged into main") : c.copy || c.path.split("/")[1], h("span", { class: "meta" }, ", ", when(c.t)))); b.addEventListener("click", () => openDesign({ ...c, name: d.name }, r.project, { pin: true })); return b; }))] : []))));
+      ...(copies.length ? [h("h3", null, "Other copies"), h("div", { class: "dgn-fl" }, copies.map(c => { const b = h("button", { type: "button", class: "dgn-mrow", title: c.title || "" }, icon("copy"), h("span", null, c.merged ? tr("Merged into main") : c.copy || c.path.split("/")[1], h("span", { class: "meta" }, ", ", c.dir ? c.dir + "/, " : "", when(c.t)))); b.addEventListener("click", () => openDesign({ ...c, name: d.name }, r.project, { pin: true })); return b; }))] : []))));
     if (top) el.querySelector(".dgn-scr").scrollTop = top;
   };
   const my = el._turn = (el._turn || 0) + 1, id = place.ref + ":" + place.path; if (!it.kb || el._for !== id) draw(null); el._for = id;

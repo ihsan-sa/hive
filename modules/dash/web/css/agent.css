@@ -1,7 +1,8 @@
 /* The agent page (views/agent.js) and its charts (ui/agentviz.js). Tokens from tokens.css only. */
 
 /* life chart: cost bars, a lane of sessions, a row of post ticks, a time axis */
-.lc{margin:0;min-width:0;cursor:crosshair}
+.lc{margin:0;min-width:0}
+.lc-draw{cursor:crosshair;touch-action:pan-y}
 .lc-plot{position:relative;height:92px;border-bottom:1px solid var(--line-2)}
 .lc-plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .lc-bar{fill:var(--data);rx:5px;ry:3px}   /* soft top corners; the svg stretches x, hence rx>ry */

@@ -5,12 +5,16 @@
 import { h, tr } from "../core/dom.js";
 import { ago, stamp } from "../core/format.js";
 
+const lying = t => !!t && Date.now() / 1000 - t > 7 * 86400;
+/** Work that is in no revision yet: "in progress", and "not committed" once nobody has saved it for a week. t: its last save (s). */
+export const draftName = (t, up = false) => tr(up ? (lying(t) ? "Not committed" : "In progress") : lying(t) ? "not committed" : "in progress");
+
 const when = t => h("time", { title: stamp(t * 1000), "data-t": t }, ago(t * 1000));
 
 /** Which version the file is, in a few words: "rev 7 of 12". "" when only its name is the design's. */
 export function versionOf(s) {
   const n = s.rev && s.rev.n, all = s.now && s.now.n;
-  if (s.is === "newest") return tr(s.now && s.now.draft ? "in progress" : all ? `rev ${all}` : s.unsure ? "" : "newest");
+  if (s.is === "newest") return s.now && s.now.draft ? draftName(s.now.t) : tr(all ? `rev ${all}` : s.unsure ? "" : "newest");
   if (s.is === "older") return tr(!n ? "older revision" : n === all || s.unsure ? `rev ${n}` : `rev ${n} of ${all}`);
   return s.is === "other" ? tr("another version") : s.is === "trial" ? tr("trial version") : "";
 }
@@ -23,7 +27,7 @@ export function lineOf(s) {
   const n = s.rev && s.rev.n, w = s.now || {}, t = savedOf(s);
   if (s.is === "name") return [tr(`${s.design} has a file with this name`)];
   if (s.is === "older") return [tr(n ? `Revision ${n} of ${s.design}` : `An older revision of ${s.design}`),
-    ...(w.draft ? [tr("Newer work is in progress")] : w.n && w.n !== n && !s.unsure ? [tr(`Revision ${w.n} is the newest`)] : [])];
+    ...(w.draft ? [tr(lying(w.t) ? "Newer work isn't committed yet" : "Newer work is in progress")] : w.n && w.n !== n && !s.unsure ? [tr(`Revision ${w.n} is the newest`)] : [])];
   return [tr(s.is === "trial" ? `A trial version of ${s.design}` : s.is === "other" ? `Another version of ${s.design}` : s.design), ...(s.is !== "newest" && t ? [h("span", null, when(t))] : [])];
 }
 

@@ -44,8 +44,8 @@ const when = n => n.t ? h("time", { title: stamp(n.t * 1000), "data-t": n.t * 10
 
 /** here: this view ("board" | "sch" | "3d"); api() the notes api; notes() what is kept; set(notes) takes a new list and paints; fail(e);
  *  sel() the picked id; open(n) shows it on the drawing; send() sends what waits; gone(n) true when its part isn't in this revision;
- *  rev(id) shows a revision and compare(older, newer | null) two of them, when the design has any; called: see titleOf; empty: the words for no comments; doc: the design, to keep a half-written reply under. */
-export function noteList({ here, api, notes, set, fail, sel, open, send, gone = () => false, rev = null, compare = null, called, empty, doc = "" }) {
+ *  rev(id) shows a revision and compare(older, newer | null) two of them, when the design has any; called: see titleOf; part(n): which of the file's several drawings it is on, by name; empty: the words for no comments; doc: the design, to keep a half-written reply under. */
+export function noteList({ here, api, notes, set, fail, sel, open, send, gone = () => false, rev = null, compare = null, called, part = () => "", empty, doc = "" }) {
   const node = h("ol", { class: "m3d-nl" });
   let box = null, old = false, drawn = "", held = null;   // drawn, held: the list and the open box as they were last drawn. box: the one being written in { id, rid, f }, rid the reply it edits, 0 for a new reply, null for the comment; old: the done ones shown
   const B = (label, fn, title = label) => button(label, fn, { title });
@@ -65,7 +65,7 @@ export function noteList({ here, api, notes, set, fail, sel, open, send, gone = 
     const from = on && rev && on.rev && on.n && !on.draft ? h("button", { type: "button", class: "m3d-link", title: "Show the revision it was made on", onclick: () => rev(on.rev) }, tr("on " + revName(on))) : on ? h("span", null, tr("on " + revName(on))) : null;
     // what changed between the revision it was made on and the one it was fixed in
     const to = f && f.on && (f.on.draft ? null : f.on.rev), what = f && f.on && on && on.rev && compare && (f.on.draft || to !== on.rev) ? h("button", { type: "button", class: "m3d-link", title: "The two revisions on one drawing", onclick: () => compare(on.rev, to) }, "See what changed") : null;
-    return h("p", { class: "meta m3d-nk" }, h("span", { class: "m3d-tag" }, tag), f && k !== "fixed" ? h("span", { class: "m3d-was" }, fixed) : null, from, what, gone(n) ? h("span", { class: "m3d-gone" }, tr(`${n.target} isn't in this revision`)) : null);
+    return h("p", { class: "meta m3d-nk" }, h("span", { class: "m3d-tag" }, tag), part(n) ? h("span", null, part(n)) : null, f && k !== "fixed" ? h("span", { class: "m3d-was" }, fixed) : null, from, what, gone(n) ? h("span", { class: "m3d-gone" }, tr(`${n.target} isn't in this revision`)) : null);
   }
   function reply(n, r) {
     const f = r.by ? null : boxOf(n, r.id);

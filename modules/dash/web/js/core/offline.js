@@ -11,8 +11,10 @@ const goodPost = p => p && typeof p === "object" && typeof p.id === "string" && 
   && (p.text == null || typeof p.text === "string") && (p.from == null || typeof p.from === "string") && (p.tags == null || Array.isArray(p.tags)) && (p.files == null || Array.isArray(p.files));
 const goodRow = r => r && typeof r === "object" && typeof r.th === "string" && r.th && Array.isArray(r.posts) && (r.meta == null || typeof r.meta === "object");
 // Who signed in when the copy was kept (/api/app "who": a hash of the route and the sign-in). A different one reading this device drops it.
-let owner = null;
-export function setOwner(w) { if (!w) return; owner = w; const v = readAll(); if (v && v.who !== w) forget(); }   // a copy with no owner goes too
+let owner = null, known; const ready = new Promise(r => { known = r; });
+/** Who is signed in, once /api/app has said (oldparts.js keeps nothing before that); null after 5 s without an answer. */
+export const whose = () => Promise.race([ready.then(() => owner), new Promise(r => setTimeout(() => r(owner), 5000))]);
+export function setOwner(w) { if (!w) return; owner = w; known(); const v = readAll(); if (v && v.who !== w) forget(); }   // a copy with no owner goes too
 const slim = p => { const o = {}; for (const k of KEEP) if (p[k] != null) o[k] = k === "text" ? String(p[k]).slice(0, TEXT) : p[k]; return o; };
 
 let lastSig = "";
@@ -38,5 +40,6 @@ export function keptCopy() {
   const threads = v.threads.filter(goodRow).map(r => ({ ...r, meta: r.meta || {}, posts: r.posts.filter(goodPost) })).filter(r => r.posts.length);
   return threads.length ? { ...v, threads } : null;
 }
-/** Forget them (sign-out, or the person's own clear). */
-export function forget() { lastSig = ""; try { localStorage.removeItem(KEY); } catch (e) {} }
+/** Forget them, and the older board and log kept beside them (sign-out, or the person's own clear). */
+export const PARTS = "hive-old-parts";   // oldparts.js's cache; sw.js leaves it alone
+export function forget() { lastSig = ""; try { localStorage.removeItem(KEY); } catch (e) {} try { caches.delete(PARTS).catch(() => {}); } catch (e) {} }

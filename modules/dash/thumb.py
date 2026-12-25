@@ -6,15 +6,15 @@ from pathlib import Path
 
 VERSION = 1            # bump when the drawings change, so old ones are drawn again
 DRAW = Path(__file__).with_name("thumbdraw.py")
-KINDS = re.compile(r"\.(kicad_pcb|kicad_sch|(?:gds|gdsii|gds2|oas)(?:\.gz)?|stl|glb|3mf|obj|step|stp|iges|igs|brep|wrl|vrml|csv|s[1-9]\d?p|raw|vcd|png|jpe?g|webp)$", re.I)
+KINDS = re.compile(r"\.(kicad_pcb|kicad_sch|(?:gds|gdsii|gds2|oas)(?:\.gz)?|stl|glb|3mf|obj|step|stp|iges|igs|brep|wrl|vrml|csv|s[1-9]\d?p|raw|vcd|png|jpe?g|webp|zip|gbr|gtl|gbl|gts|gbs|gto|gbo|gtp|gbp|gko|gm1|drl|xln)$", re.I)
 MESHED = re.compile(r"\.(step|stp|iges|igs|brep|wrl|vrml)$", re.I)   # through cad.model3d's GLB, which the viewer then finds ready
-MESHED_MAX = 24 << 20  # a bigger one is meshed when somebody opens it, not for a small picture
+MESHED_MAX = 24 << 20  # a bigger one is meshed when somebody opens it, not for a small picture. From then on there is one
 MEM, LIMIT = os.environ.get("HIVE_THUMB_MEM", "2G"), 180   # seconds: most take 3, on a crowded machine over 60
 WAIT = 60              # asks kept; past it the one longest not asked again goes
 FRESH = 30             # seconds: an ask repeated within them is on somebody's screen, and is drawn before the others
 RETRY, SOON = 86400, 600   # seconds until a file that couldn't be drawn is tried again; sooner when it was the machine's doing (out of time, git busy)
 KEEP, DAYS = 800, 60
-_L = threading.Lock(); _Q = collections.OrderedDict(); _S = {"key": None, "on": False, "off": "", "n": 0}; _TIP = {}
+_L = threading.Lock(); _Q = collections.OrderedDict(); _S = {"key": None, "on": False, "off": "", "n": 0}; _TIP = {}; _KEYS = {}
 
 
 def can(name): return bool(KINDS.search(name))
@@ -41,13 +41,14 @@ def get(rel, f, ref, D, cad):
     if _S["off"]: raise D.Gone(_S["off"])
     try: blob, size = _blob(f, ref, D)
     except (OSError, ValueError, RuntimeError) as e: raise D.Gone(str(e)) from None
-    if size > cad.MAX_FILE or size > MESHED_MAX and MESHED.search(f.name): raise D.Gone("too big for a small picture")
+    if size > cad.MAX_FILE: raise D.Gone("too big for a small picture")
     key = f"{blob}-{VERSION}{KINDS.search(f.name)[0].lower()}"; out = cad.CACHE / "thumbs" / (key + ".webp"); no = out.with_suffix(".no")
     try:
         t = out.stat().st_mtime
         if time.time() - t > 86400: os.utime(out)   # in use: the pruning goes by this
         return out
     except OSError: pass
+    if size > MESHED_MAX and MESHED.search(f.name) and (ref or not _opened(f, blob, cad)): raise D.Gone("too big for a small picture until somebody opens it")
     try:
         if time.time() - no.stat().st_mtime < RETRY: raise D.Gone(no.read_text() or "it couldn't be drawn")
     except OSError: pass
@@ -57,6 +58,15 @@ def get(rel, f, ref, D, cad):
             while len(_Q) > WAIT: del _Q[min(_Q, key=lambda k: _Q[k][1])]
             if not _S["on"]: _S["on"] = True; threading.Thread(target=_work, name="thumbs", daemon=True).start()
     return None
+
+
+def _opened(f, blob, cad):
+    """Whether the viewer has meshed this big file already, so that its picture takes no more than any other. Its bytes are read once."""
+    k = f.name, blob
+    if k not in _KEYS:
+        if len(_KEYS) > 500: _KEYS.clear()
+        _KEYS[k] = cad._model_key(f)
+    return cad.model_kept(_KEYS[k])
 
 
 def _work():

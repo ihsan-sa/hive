@@ -14,7 +14,8 @@ die() { tick_stop; line_end; DIED="$*"; echo "hive: $*" >&2; [ "$BEGUN" = 1 ] ||
 # What you see: one numbered line per step, a dot every few seconds while it works. What the commands print goes to fd 3, a log, and it's shown when something fails.
 # HIVE_INSIDE=1: another installer is around this one (Windows, Mac) and has its own steps and ending, so this prints plain lines, and NOTE: on what it should show.
 OPEN=0; HELD=""; TICK=""; STEP=0; STEPS=0; LOG=""; INSIDE=${HIVE_INSIDE:-}; OLD_SAID=""; NOW=""; DIED=""; TAG=""; BEGUN=0
-tick_stop() { [ -z "$TICK" ] || { kill "$TICK" 2>/dev/null; wait "$TICK" 2>/dev/null || true; TICK=""; }; }
+# -9: a step that fails at once stops its dots before their shell has let go of the TERM trap, and a plain kill is lost there: wait then never ends.
+tick_stop() { [ -z "$TICK" ] || { kill -9 "$TICK" 2>/dev/null; wait "$TICK" 2>/dev/null || true; TICK=""; }; }
 line_end() {
   [ "$OPEN" = 0 ] || { echo; OPEN=0; }
   [ -z "$HELD" ] || { printf '%s\n' "$HELD"; HELD=; }

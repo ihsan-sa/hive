@@ -31,8 +31,13 @@ const say = (n, k, x, w) => (x === "between agents" ? "エージェント間の"
 const fold = (h, n, k, x, w) => say(n, k, x, w) + (h ? "を隠す" : "");
 export default {
   ...W,
+  "1 more project": "他に1件のプロジェクト",
+  "All projects": "すべてのプロジェクト",
+  "Today and yesterday": "今日と昨日",
+  "What moved today and yesterday, by project. Click a project's name for the whole picture.": "今日と昨日に動きがあったことを、プロジェクトごとに表示します。プロジェクト名をクリックすると全体が見られます。",
   __patterns: [
     [/^(\d+) more tracks$/, "他に$1件のトラック"],   // a project's fold of tracks at phone width (tracks.js trackBlocks, design pass 1220 #6); n is always 2 or more
+    [/^(\d+) more projects$/, "他に$1件のプロジェクト"],   // the home's days past the first few projects (ui/homedays.js); 2 or more
     // the title's orange dot (comms.js titleBtn, design pass #15): its count, on hover and to a screen reader
     [/^(\d+) hidden: open for the way to show them$/, (_, n) => `非表示のメッセージ ${n} 件: 開くと表示する方法がわかります`],
     [/^(Hide )?(\d+) (?:(message|update)s?)(?: (between agents|behind the scenes)| (between|from) (.+))?$/, (_, h, n, k, a, b, w) => fold(!!h, +n, k === "update" ? "u" : "m", a || b, w)],

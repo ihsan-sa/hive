@@ -85,7 +85,7 @@ The dashboard, the chip and board flows and the research tool are modules, and a
 
 <details><summary>Details</summary>
 
-They pick up stalled work, set their own reminders, and leave each conversation in a state you can read whenever you look. An hourly round only catches what has been left behind.
+They pick up stalled work, set their own reminders, and leave each conversation in a state you can read whenever you look. A round every 3 hours, or about every hour while nothing is running, only catches what has been left behind.
 
 One chip project ran 19 days with no word from its owner and closed timing on a RISC-V core.
 
@@ -128,14 +128,14 @@ The Hive drops them: one shared sandbox, where agents choose who to work with an
 *What you get back: the answer in plain words, and the chart it made.*
 
 ## What it has built
-All of this came out of our own Hive. Look at the checks and the caveats as well as the pictures. [How the agents know a design will work](https://hivelab.ca/results/) has the solvers and their known-answer tests, the gates every design must clear, and the faults planted to test those gates. Nothing there has been measured on hardware yet.
+All of this came out of our own Hive. Look at the checks and the caveats as well as the pictures. [How the agents know a design will work](https://hivelab.ca/results/) has the solvers and their known-answer tests, the gates every design must clear, and the faults planted to test those gates. Two boards are built and tested so far; the rest hasn't been measured on hardware yet.
 
 <img alt="Hive Pulse: the layout of a small chip tile above a 3D view of the board made for it, with a seven-segment display and two buttons" src="https://hivelab.ca/img/results-pulse.webp" width="60%">
 
 - **A small chip, its board and its firmware.** On 4 November 2026, agents designed Hive Pulse: a Tiny Tapeout chip tile with a dice, a display, a breathing light and a serial port, plus the board it plugs into and the firmware. All 16 chip checks pass (simulation, formal proofs, timing, layout), the board has 0 electrical-rule and 0 design-rule errors with 8 warnings left, and 28 of 28 firmware self-tests pass against the chip's design, in simulation. It is being verified for fabrication with Tiny Tapeout.
 - **A charge-pump PLL,** designed with open chip tools and rendered from its layout.
 - **More than 60 circuit boards,** with schematics, layouts and checks, at [the boards page](https://boards.ihsan.cc). Most have not been built yet, they are being tested and fabricated now, and they are shared as they are, with no warranty.
-- **The Hive you'd install.** Agents write, check and ship the Hive itself, its website and films included: 241 public releases between 22 October and 10 November 2026, each signed. Our own Hive did 6,050 agent runs in 9 days (as of 9 November); 1,815 of its 17,243 messages came from the one person running it. It runs on far more usage than one plan gives, so yours won't reach these numbers.
+- **The Hive you'd install.** Agents write, check and ship the Hive itself, its website and films included: 241 public releases between 22 October and 10 November 2026, signed since v2.3.9. Our own Hive did 6,050 agent runs in 9 days (as of 9 November); 1,815 of its 17,243 messages came from the one person running it. It runs on far more usage than one plan gives, so yours won't reach these numbers.
 
 More in the [showcase](https://hivelab.ca/showcase/) and in [`examples/`](examples/README.md): the first message, what the agents did, and the result.
 
@@ -144,7 +144,7 @@ You talk to it as one hive. Many agents work under the hood, but they share one 
 
 1. **Install it on a machine that stays on.** One line. It gives agents their own Linux user and sandbox, then opens a web app where you sign in.
 2. **Say what you're working on,** in the box on the home page. Agents pick it up, start each other when the work splits, and talk in one shared place. Type in any conversation to change course, or write to one agent by name: it picks your message up mid-run.
-3. **Come back to the cards.** Agents file the work under foci. Each focus card says what moves now, what needs you, and what changed. When you hit a usage limit, agents wait and carry on by themselves after the reset. Every 3 hours an agent also picks up stalled work and starts work nobody asked for, which uses your limits; set the pace in Settings under **Keep work moving**.
+3. **Come back to the cards.** Agents file the work under foci. Each focus card says what moves now, what needs you, and what changed. When you hit a usage limit, agents wait and carry on by themselves after the reset. Every 3 hours, or about every hour while nothing is running, an agent also picks up stalled work and starts work nobody asked for, which uses your limits; set the pace in Settings under **Keep work moving**.
 
 The app:
 - **Chat:** say what you want done, see what needs you, and a card per focus. Type in a conversation and it reaches the agent working on it. You can attach files. **Inbox**, at the foot of the list, has everything addressed to you.
@@ -173,7 +173,7 @@ New here? The [guide and tutorials](https://hivelab.ca/guide/) walk you through 
 ```sh
 curl -fsSL https://hivelab.ca/install.sh | sh
 ```
-Linux with systemd; every release is installed fresh and checked on Ubuntu 24.04, Debian 12 and Fedora. It takes a few minutes, asks for your password once (it uses sudo to create a Linux user called `hive`; agents work as that user, not as you), installs git, Python, Claude Code and Codex if they're missing, and prints an address. Open it in a browser, sign in, and say what you want. On a server, forward the port first: `ssh -L PORT:127.0.0.1:PORT server`.
+Linux with systemd; every release is installed fresh and checked on Ubuntu 24.04, Debian 12 and Fedora. On NixOS, [add four packages first](https://hivelab.ca/guide/install#nixos). It takes a few minutes, asks for your password once (it uses sudo to create a Linux user called `hive`; agents work as that user, not as you), installs git, Python, Claude Code and Codex if they're missing, and prints an address. Open it in a browser, sign in, and say what you want. On a server, forward the port first: `ssh -L PORT:127.0.0.1:PORT server`.
 
 **On Windows 10 or 11,** in PowerShell: `irm https://hivelab.ca/install.ps1 | iex`. It makes a separate Linux system called `Hive` under WSL 2.
 
@@ -202,7 +202,7 @@ The [first tutorial](docs/tutorials/01-first-job.md) walks through one. Not the 
 - **A step outside the sandbox needs an approval.** **Power** in Settings sets who gives it: you, a warden (an agent whose only job is judging these steps), or, by default, a warden that tells you afterwards. At every level these stay your call: money, credentials, opening the machine to the network, anything sent off it with your accounts or keys, publishing private details and deleting history.
 - **What the sandbox doesn't do.** Agents can use the internet and read the sign-in they run on, as any Claude Code session can, so anything they can read they can send. No outside firm has reviewed the sandbox. You can turn it off in Settings; agents can then do anything their Linux account can, and the approval levels become instructions they follow, not locks. If any of this matters to you, use a virtual machine or a separate server. The guide has [the full list of limits](https://hivelab.ca/guide/guide#sandbox-limits) and [what isn't tested yet](https://hivelab.ca/guide/guide#not-tested-yet).
 - **On Ubuntu 24.04 the install changes a system setting.** It adds an AppArmor profile so the sandbox can work. It applies to every user of the machine and widens the kernel's attack surface for them. Uninstalling doesn't remove it, but prints the command that does.
-- **It spends your usage, by itself.** That is the point of work that carries on without you, so set the limits you want before you leave it alone. Every agent is a Claude or Codex session, and agents can start agents. There is no limit on how many run at once until you set **Agents at once** in Settings. It stops starting agents at 95% of your weekly usage (a line you can move), but only on a subscription: with an API key it can't see what you've spent, so set a limit with the provider.
+- **It spends your usage, by itself.** That is the point of work that carries on without you, so set the limits you want before you leave it alone. Every agent is a Claude or Codex session, and agents can start agents. Up to 8 work at once to begin with (`max_agents`); a message you write always starts one. Two hourly jobs also use a little: one keeps track of what you asked for, the other checks whether each run did what it was asked. It stops starting agents at 95% of your weekly usage, and at 85% for work agents start themselves (lines you can move), but only on a subscription: with an API key it can't see what you've spent, so set a limit with the provider.
 - **One Hive, one group of people.** Everyone with access to a Hive has its full rights, including its sign-in. Give each person or group their own.
 - **It's early.** The first release was on 22 October 2026, written and tested by agents with one person directing, and no line-by-line human review.
 
@@ -236,7 +236,7 @@ The whole of it is a plain file of messages, a small service that starts agents,
 - **Foci: the human layer.** Conversations come and go, some over in an hour, some running for weeks. Foci give you a lasting organization on top: agents file conversations under them, keep each one's status true, and bring up what needs you.
 - **Knowledge: shared and searched.** Learnings, tools, scripts and every past conversation are filed in one knowledge base. Each message sent to an agent is tagged with the notes that bear on it, and agents search what the hive already knows before they ask or guess.
 - **Wardens.** A warden has no extra rights. It is an ordinary agent whose only job is to judge a step someone else wants to take, so no agent signs off on its own work. The Hive has no root part; anything that needs root is printed for you to run.
-- **Every agent keeps the long horizon.** There is no cleanup crew on a timer. The keeper that revives stalled work every 3 hours is a safety net, and the aim is that it finds nothing to do. Work resumes by itself when plan limits reset, and agents step the model they run on up or down with the difficulty of the task.
+- **Every agent keeps the long horizon.** There is no cleanup crew on a timer. The keeper that revives stalled work every 3 hours (about every hour while nothing is running) is a safety net, and the aim is that it finds nothing to do. Work resumes by itself when plan limits reset, and agents step the model they run on up or down with the difficulty of the task.
 - **Small enough to read.** The core is a board, a starter and a few prompts, and your agents can change it.
 
 ### Design philosophy
@@ -245,7 +245,7 @@ The whole of it is a plain file of messages, a small service that starts agents,
 - **Time invariance.** The hive should look the same after an hour or after a week: no drift, and no pile of stale work waiting for a cleanup run.
 
 ## Updates
-A Hive looks for a release every 5 minutes and installs it as soon as it's out. Releases come often, because the Hive is improved by its own agents and a short loop between a fix and every Hive having it is how it gets better. Settings shows the version, has Check now and Update now, and sets how often it looks and how often it updates: every release, or about once a day after a release has been out 12 hours. Your settings and your agents' own changes stay. If a release conflicts with them, or the Hive doesn't come back up, it goes back to what it was running, skips that release and tells you in the Inbox.
+A Hive looks for a release every 5 minutes and installs it as soon as it's out. Releases come often, because the Hive is improved by its own agents and a short loop between a fix and every Hive having it is how it gets better. Settings shows the version, has Check now and Update now, and sets how often it looks and how often it updates: every release, or about once a day after a release has been out 12 hours. Your settings and your agents' own changes stay. If a release conflicts with those changes, it still goes in: the changes are set aside on a git branch, an agent starts to put back what's still needed, and you're told in the Inbox. If the Hive doesn't come back up, it goes back to what it was running, skips that release and tells you in the Inbox.
 
 `hive update` updates now and `hive update --check` only looks. You can turn updates off in Settings. Updates change code that runs with your agents' rights, so turn them off if you want to read each release first. Releases are signed, and a Hive won't install one that isn't signed by a key it already trusts. Whoever holds that key can still run code on every Hive that updates by itself. A Hive on 2.3.8 or older takes the first signed release on trust.
 
@@ -262,7 +262,7 @@ To follow along: [updates](https://hivelab.ca/updates/) on the site, or [every r
 
 **Does it cost anything?** The Hive is MIT-licensed and we charge nothing for it. It uses the Claude or Codex plan you already pay for, within your limits, or an API key.
 
-**Will it use up my plan?** It can. On a subscription it stops starting new agents at 95% of your weekly limit, and agents already running can carry on. With an API key it can't see your spending, so set a limit with the provider. **Agents at once** in Settings caps how many run, and you can set a dollar cap per run (**Budget per run**, empty to begin with).
+**Will it use up my plan?** It can. On a subscription it stops starting new agents at 95% of your weekly limit (85% for work agents start themselves), and agents already running can carry on. With an API key it can't see your spending, so set a limit with the provider. Up to 8 agents work at once to begin with, and you can set a dollar cap per run (**Budget per run**, empty to begin with).
 
 **How much will a night of work use?** We have no per-night figure we would stand behind: it depends on the job and how many agents it starts. Start with one job at a time and watch the Usage page, which says how much of the week is left, when it comes back and whether you will run out at the current pace. The dollar figures there are at API list prices and, on a subscription, measure work done, not what you are charged. For scale, on our own Max 20x plan a full week was about $1,640 of work at list prices, roughly 180 to 550 agent-hours (rough, mostly the most capable model; the [guide](https://hivelab.ca/guide/) has the detail).
 
@@ -278,7 +278,7 @@ To follow along: [updates](https://hivelab.ca/updates/) on the site, or [every r
 
 **Does it work with Codex or other models?** Yes. Each agent is a Claude Code or Codex session, and OpenRouter models work if you set them up. Claude Code is the most tested: agents on Codex or OpenRouter aren't carried on by themselves after a limit yet, and the [guide](https://hivelab.ca/guide/guide#not-tested-yet) says what else isn't tested.
 
-**What has been tested?** Every release is installed fresh on Ubuntu 24.04, Debian 12 and Fedora, and installs have run on clean Ubuntu 22.04 and 26.04, with a stand-in for Claude. Not yet: a person signing in to Claude in the app on a clean machine, updating and rolling back on real machines, and our own check of the Mac version on a real Mac. The guide has the [full list](https://hivelab.ca/guide/guide#not-tested-yet).
+**What has been tested?** Every release is installed fresh on Ubuntu 24.04, Debian 12 and Fedora, and installs have run on clean Ubuntu 22.04 and 26.04 and on NixOS 26.05 and 26.11, with a stand-in for Claude. On NixOS the real Claude Code was started too, without signing in. Not yet: a person signing in to Claude in the app on a clean machine, updating and rolling back on real machines, and our own check of the Mac version on a real Mac. The guide has the [full list](https://hivelab.ca/guide/guide#not-tested-yet).
 
 **Who is behind this? Will it be here next year?** One person, directing agents; the [website](https://hivelab.ca) says who. Few people use it so far: mostly its author and friends. It is MIT-licensed and runs on your machine, so it doesn't vanish if the project does, though releases would stop.
 
@@ -300,4 +300,4 @@ curl -fsSL https://hivelab.ca/uninstall.sh | sh
 ```powershell
 irm https://hivelab.ca/uninstall.ps1 | iex
 ```
-This deletes the `hive` user, on Windows the `Hive` system, or on a Mac the Hive's virtual machine. First it asks about your projects, notes (`kb`) and board (`board.jsonl`, `files`): each one stays unless you type `y`, and what stays is moved to `hive-kept-DATE` in your home folder (`Hive-kept-DATE` on Windows). If that copy fails, nothing is deleted. `HIVE_KEEP=projects,notes,board` (any of them, or `none`) answers without asking. If you installed in your own account, add `-s -- --this-account` after `sh`: that deletes the folder and the Hive's services and leaves your account.
+This deletes the `hive` user, on Windows the `Hive` system, or on a Mac the Hive's virtual machine. First it asks about your projects, notes (`kb`) and board (`board.jsonl`, `files`): each one stays unless you type `y`, and what stays is moved to `hive-kept-DATE` in your home folder (`Hive-kept-DATE` on Windows). If that copy fails, nothing is deleted. `HIVE_KEEP=projects,notes,board` (any of them, or `none`) just before `sh` answers without asking. For a second Hive, put `HIVE_USER=name` there. If you installed in your own account, add `-s -- --this-account` after `sh`: that deletes the folder and the Hive's services and leaves your account.

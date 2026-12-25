@@ -13,10 +13,11 @@ import { THEMES, getTheme, setTheme } from "../core/theme.js";
 import { lookA, SUBS, getSub, setSub } from "../ui/looka.js";
 import { loginRow } from "./usage.js";
 import { askPause, askStopLine } from "../actions.js";
-import { backBeside, pageHeader, section, block, blocks, button, field, fieldErr, infoButton, input, invalid, empty, meter, statusLabel, staleNote, statusDot, waiting } from "../ui/kit.js";
+import { backBeside, pageHeader, section, block, blocks, button, cmd, field, fieldErr, infoButton, input, invalid, empty, meter, statusLabel, staleNote, statusDot, waiting } from "../ui/kit.js";
 import { act, isBusy } from "../ui/activity.js";
 import { confirm } from "../ui/dialog.js";
 import { tiersSection, loadTiers, pausedTiers } from "../ui/worktiers.js";
+import { planChoice } from "../ui/plans.js";
 import { CHANGED, changedLine, startSignin, signinBox, clearSignin } from "../ui/signin.js";
 import { ago, dur, now, plural, fix, LOC } from "../core/format.js";
 import { accountUse, threadTitle } from "../core/model.js";
@@ -29,7 +30,7 @@ import { uploadFile } from "../core/upload.js";
 import { icon } from "../ui/icons.js";
 import { tryBlock, loadTry, forgetTry } from "../ui/mcptry.js";
 import { CONN_STATE, CONN_HINT, SHOP_STATE } from "../ui/toolwords.js";
-import { BASE_OK, linkUrl, updateLink, isHere } from "../ui/share.js";
+import { HERE_NOTE, NAMED_NOTE, okBase, linkUrl, updateLink, isHere, addressLink, toAddress } from "../ui/share.js";
 
 // Everything the person is typing lives here, so a poll never loses it.
 // T: words typed here and not saved yet (the style, the Hive name). enter() clears F; T lasts the session, so coming back to Settings shows them
@@ -152,7 +153,7 @@ function viewSection(ctx) {
       actions: button(on ? "Show everything" : "Turn on simple view", () => { setSimple(!on); ctx.update(); }, { size: "s" }) }),
     block({ title: "Still screen", key: "still", sub: stillOn() ? "On: nothing moves by itself." : "Off: live dots, Map rings and loading shimmer move.",
       actions: button(stillOn() ? "Let things move" : "Stop all motion", () => { setStill(!stillOn()); ctx.update(); }, { size: "s" }) }),
-    lookA() ? themeBlock(ctx) : null, lookBlock(ctx), langBlock(), keysBlock(ctx), voiceBlock(ctx), installBlock(ctx), phoneLinkBlock(), notifyBlock(ctx), pushBlock(ctx), phoneBlock(ctx)));
+    lookA() ? themeBlock(ctx) : null, lookBlock(ctx), langBlock(), keysBlock(ctx), voiceBlock(ctx), installBlock(ctx), phoneLinkBlock(ctx), notifyBlock(ctx), pushBlock(ctx), phoneBlock(ctx)));
 }
 // Voice calls and memos: where they stand on this install (dash.py voice_view, projects/everyday/VOICE.md V1). The build runs in the
 // background after install, so this says Setting up, Didn't finish (with Try again) or Not on this install (with why) instead of a Call
@@ -287,16 +288,70 @@ function qrSvg(rows, label) {
   return s("svg", { class: "qr", viewBox: `0 0 ${n + 2 * q} ${n + 2 * q}`, width: 200, height: 200, role: "img", "aria-label": label, "shape-rendering": "crispEdges", "data-key": "qr" },
     s("rect", { width: n + 2 * q, height: n + 2 * q, fill: "#fff" }), s("path", { d, fill: "#000" }));
 }
-function phoneLinkBlock() {
+// E454: the same address over Tailscale, set up from here. The app only reads where Tailscale stands (/api/phone-tailnet) and saves which of the
+// owner's own devices may open it; the one command that makes the address is the owner's to run. Only on the machine itself (route local).
+async function loadTail(ctx) {
+  F.tailWait = true; ctx.update();
+  try { F.tail = await jget("/api/phone-tailnet"); F.tailPick = new Set(F.tail.devices.filter(d => d.on).map(d => d.id)); } catch (e) { F.tail = { failed: e.message }; }
+  F.tailWait = false; ctx.update();
+}
+async function saveTail(ctx, nodes) {
+  try {
+    F.tail = await act("phone-tailnet", nodes.length ? "Saving which devices can open your Hive" : "Turning off your phone's address", () => post("/api/phone-tailnet", { nodes }), ctx.update);
+    F.tailPick = new Set(F.tail.devices.filter(d => d.on).map(d => d.id)); await loadApp();
+    say("tail", nodes.length ? "Saved. Scan the code with your phone." : "Off. No phone or other device can open this Hive over Tailscale now.", "good");
+  } catch (e) { say("tail", e.message, "bad"); }
+  ctx.update();
+}
+// E465: on Windows and a Mac the Hive runs in a Linux system of its own and looks for Tailscale in there, so the computer's normal Tailscale app doesn't
+// count. V.place says which one, V.setup has the two commands that put it there, and every other command comes ready to type on that computer.
+const placeSetup = V => {
+  const win = V.place === "windows", p = t => h("p", null, t);
+  return [p(win ? "Your Hive runs in its own Linux system inside Windows, so Tailscale has to be installed in there. The normal Windows app can't do it." : "Your Hive runs in its own Linux system on this Mac, so Tailscale has to be installed in there. The normal Mac app can't do it."),
+    p(win ? "Run these two commands in PowerShell, one after the other. The second shows a link: open it and sign in." : "Run these two commands in the Terminal app, one after the other. The second shows a link: open it and sign in."),
+    V.setup.map(cmd), win ? p("If the Tailscale app for Windows is running, quit it. Both at once can cause connection problems.") : null,
+    h("p", { class: "field-h" }, win ? "We haven't tried this on a real Windows PC yet." : "We haven't tried this on a real Mac yet.")];
+};
+// shown: a command is on the screen
+const placeNote = (V, shown) => V.place && shown ? h("p", { class: "field-h" }, V.place === "windows" ? "Run commands from this page in PowerShell, not in your Hive's own terminal." : "Run commands from this page in the Mac's Terminal app, not in your Hive's own terminal.") : null;
+function tailPart(ctx) {
+  const V = F.tail, p = (...t) => h("p", null, ...t);
+  if (!V) return p("Checking Tailscale…");
+  const on = V.state === "on", ready = on || V.state === "pick", none = ready && !V.devices.length;
+  const busy = isBusy("phone-tailnet");
+  return h("div", { class: "tail", "data-key": "tail", "data-state": V.failed ? "failed" : V.state },
+    V.failed ? p("Couldn't check Tailscale here: ", V.failed)
+      : V.state === "none" && V.setup ? [h("b", null, "Step 1 of 3"), placeSetup(V), p("Then install the Tailscale app on your phone and sign in with the same account. Your Hive stays off the public internet.")]
+      : V.state === "none" ? [h("b", null, "Step 1 of 3"), p("Install Tailscale on this computer and on your phone. Sign in to both with the same account. It links your own devices to each other, and your Hive stays off the public internet."),
+        h("a", { class: "btn", "data-size": "s", href: "https://tailscale.com/download", target: "_blank", rel: "noreferrer" }, "Get Tailscale")]
+      : V.state === "tagged" ? p("This computer is signed in to Tailscale with a tag, so the app can't tell which devices are yours. Sign it in as yourself, then check again.")
+      : V.state === "public" ? [p("That Tailscale address is open to the whole internet (Funnel), so it can't be used here. Close it with this command in a terminal on this computer, then check again."), closeWith(V.off)]
+      : V.state === "serve" ? [h("b", null, "Step 2 of 3"), p("Run this command in a terminal on this computer. It gives your Hive an address inside your Tailscale network. The first time, it may show a link to turn on HTTPS: open it and agree."), cmd(V.cmd),
+        h("p", { class: "field-h" }, "Turning on HTTPS puts this computer's Tailscale name in a public list, so don't use a name you'd mind strangers seeing.")]
+      : none ? p("No other device of yours is on Tailscale yet. Open the Tailscale app on your phone, sign in with the same account, then check again.")
+      : [V.lost ? [p("Tailscale isn't passing your Hive's address on right now. Run this command in a terminal on this computer, then check again."), cmd(V.cmd)] : null,
+        on ? null : h("b", null, "Step 3 of 3"), p("Tick your phone, then save. A ticked device can do everything in this app with no other sign-in, so tick only your own and keep them locked."),
+        h("div", { class: "checks" }, V.devices.map(d => check(d.name, F.tailPick.has(d.id), v => { v ? F.tailPick.add(d.id) : F.tailPick.delete(d.id); ctx.update(); }, d.os)))],
+    h("div", { class: "blk-a" },
+      ready && !none ? button("Save", () => saveTail(ctx, [...F.tailPick]), { size: "s", kind: "primary", disabled: busy || (!on && !F.tailPick.size) }) : null,
+      on ? button("Turn off", () => saveTail(ctx, []), { size: "s", disabled: busy }) : null,
+      button("Check again", () => { say("tail", ""); return loadTail(ctx); }, { size: "s", disabled: busy || F.tailWait })),
+    msg("tail"),
+    V.state === "pick" && F.say.tail?.tone === "good" ? [p("To close the address too, run this in a terminal on this computer:"), cmd(V.off)] : null,
+    placeNote(V, V.state === "serve" || V.lost || V.off && (V.state === "public" || V.state === "pick" && F.say.tail?.tone === "good")));
+}
+function phoneLinkBlock(ctx) {
   const L = S.app.phone_link;
   if (S.app.phone_link === undefined) return null;   // an older server, or the open dash
+  const may = S.app.route === "local" && can("config") && (!L || L.via === "tailnet"), tail = may && F.tailOpen ? tailPart(ctx) : null;
+  const go = may && !F.tailOpen ? button(L ? "Choose devices" : "Set up with Tailscale", () => { F.tailOpen = true; return loadTail(ctx); }, { size: "s" }) : null;
   if (!L) return block({ title: "Open on your phone", key: "phone-link",
-    sub: "Your phone can't open this Hive yet: only this computer can. It needs an address the phone can reach, either a name on the internet set up under Access from outside, or this computer on your tailnet (Tailscale).",
-    actions: S.app.route === "local" && S.app.outside ? h("a", { class: "btn", "data-size": "s", href: href("settings", "access-from-outside"), "data-key": "phone-link-go" }, "Access from outside") : null });
+    sub: "Your phone can't open this Hive yet: only this computer can. It needs an address the phone can reach, either a name on the internet set up under Access from outside, or this computer on your tailnet (Tailscale)." },
+    tail || h("div", { class: "tail-go" }, go, S.app.route === "local" && S.app.outside ? h("a", { class: "btn", "data-size": "s", href: href("settings", "access-from-outside"), "data-key": "phone-link-go" }, "Access from outside") : null));
   return block({ title: "Open on your phone", key: "phone-link",
     sub: L.via === "outside" ? "Scan the code with your phone's camera to open your Hive at its internet address."
-      : "Scan the code with your phone's camera. It opens only with the Tailscale app signed in on the phone." },
-    h("div", { class: "qr-box" }, qrSvg(L.qr, "QR code"), h("p", null, h("code", { "data-key": "phone-link-url" }, L.url), " ", copyButton(L.url))));
+      : "Scan the code with your phone's camera. It opens only with the Tailscale app signed in on the phone.", actions: go },
+    h("div", { class: "qr-box" }, qrSvg(L.qr, "QR code"), h("p", null, h("code", { "data-key": "phone-link-url" }, L.url), " ", copyButton(L.url))), tail);
 }
 // Add to home screen (E56c): how to put the Hive on a phone's home screen, so it opens full screen like an app. Hidden once it is running
 // that way. The Install app button shows only where the browser said it can install the page (beforeinstallprompt, core/notify.js).
@@ -325,7 +380,7 @@ function notifyBlock(ctx) {
 // Push with the page closed (module conn-webpush). Shows only to a full sign-in, and only once `conn on webpush` has made the key: anything else gets no block.
 async function loadPush(ctx) {
   if (!can("config") || !pushSupported()) return;
-  try { const P = await jget("/api/webpush"); F.push = P.available ? { ...P, on: await pushOn() } : null; } catch (e) { F.push = { failed: e.message }; }
+  try { const P = await jget("/api/webpush"); F.push = P.available ? { ...P, on: await pushOn(post) } : null; } catch (e) { F.push = { failed: e.message }; }
   ctx.update();
 }
 async function pushDo(ctx, on) {
@@ -1000,19 +1055,19 @@ function slackSetup(ctx) {
 // their own, a file's too, made in no chat. Each says what it opens, who may open it, when it was made and how often it was opened, with
 // Copy and Turn off; a chat's snapshot made since links remember what was removed (remade) gets Update link, the same address showing
 // the chat as it is now. A page's own link is updated from its Share dialog, where the page is. Turn off all ends every one, after a confirm.
-const SH = { links: null, err: null, base: "", turn: 0, say: {} };   // say: each row's last result line by id, kept across re-renders
+const SH = { links: null, err: null, base: "", any: "", turn: 0, say: {} };   // say: each row's last result line by id, kept across re-renders
 async function loadShares(ctx) {
   if (!can("config")) return;
   const turn = ++SH.turn;
-  try { const r = await jget("/api/share-links"); if (turn !== SH.turn) return; SH.links = Array.isArray(r?.links) ? r.links : []; SH.base = typeof r?.base === "string" && BASE_OK.test(r.base) ? r.base : ""; SH.err = null; }
+  try { const r = await jget("/api/share-links"); if (turn !== SH.turn) return; SH.links = Array.isArray(r?.links) ? r.links : []; SH.base = okBase(r?.base); SH.any = okBase(r?.base_anyone); SH.err = null; }
   catch (e) { if (turn !== SH.turn) return; SH.err = e.message; }
   ctx.update();
 }
 function shareRow(l, ctx) {
-  const url = linkUrl(l, SH.base), said = h("p", { class: "sh-said", role: "status" }, SH.say[l.id] || "");
+  const url = linkUrl(l, SH.base, SH.any), named = l.kind === "people" || l.kind === "chat", said = h("p", { class: "sh-said", role: "status" }, SH.say[l.id] || "");
   // a chat link opens the whole chat, not one page, and keeps up with it: the list says so, as the Share dialog does when it is made (design pass 12-15 #14)
   const who = (l.what === "page" ? tr("This page only") + " · " : "") + (l.kind === "chat" ? tr("Live chat: ") + (l.emails || []).join(", ") + (l.what === "page" ? "" : " · " + tr("opens the whole chat, as it goes on")) : l.kind === "people" ? tr("Only: ") + (l.emails || []).join(", ") : tr("Anyone with the link"))
-    + (!SH.base && isHere() ? " · " + tr("opens only on this computer: no public address is set up") : "");   // a loopback link reaches no one else: say so where the link is listed, as the Share dialog does
+    + (!SH.base && isHere() && (named || !SH.any) ? " · " + tr(SH.any ? NAMED_NOTE : HERE_NOTE) : "");   // a loopback link reaches no one else: say so where the link is listed, as the Share dialog does
   const when = tr("Made") + " " + ago((l.made_at || 0) * 1000) + (l.updated_at ? " · " + tr("updated") + " " + ago(l.updated_at * 1000) : "") + ` · ${tr("opened")} ${l.opened || 0}×`;
   // Turn off can't be undone, so it asks first, as Turn off all does; focus then goes to the row that took its place (the button went with its row)
   const off = () => confirm({ title: "Turn off this link?", body: ["It stops working for everyone who has it. This can't be undone; Share makes a new one."], ok: "Turn off", kind: "danger",
@@ -1050,8 +1105,104 @@ function sharesSection(ctx) {
     L == null ? (SH.err ? h("p", { class: "meta", role: "status" }, "Couldn't read the share links:", " ", SH.err) : waiting()) :
     !L.length ? Object.assign(empty("No share links yet. Use Share in a chat or on a page to make one."), { className: "empty sh-none" }) :
     [SH.err ? h("p", { class: "meta", role: "status" }, "Couldn't read the share links again:", " ", SH.err) : null,
+      !SH.base && !SH.any && isHere() && S.app.outside ? h("p", { class: "meta", "data-key": "share-setup" }, addressLink()) : null,
       h("ul", { class: "sh-set", "aria-label": "Share links" }, L.map(l => shareRow(l, ctx))),
       h("div", { class: "sh-link-a" }, button("Turn off all", all, { size: "s", kind: "danger", title: "Every link stops working" }))]);
+}
+
+// E461: the same with no domain, over Tailscale Funnel (share_funnel.py). The app opens a small server of its own on this computer, for the pages behind
+// links for anyone and nothing else; the one command that puts it on the internet is the owner's to run. Only on the machine itself (route local).
+async function loadFun(ctx) {
+  if (S.app.route !== "local" || !S.app.outside || !can("config")) return;
+  F.funWait = true; ctx.update();
+  try { F.fun = await jget("/api/share-funnel"); } catch (e) { F.fun = { failed: e.message, links: [], others: [] }; }
+  F.funWait = false; ctx.update();
+  if (!F.fun.failed && (F.fun.state === "on") !== !!SH.any) loadShares(ctx);   // the links were read before Tailscale's answer changed: read them again, or the line above still says Off
+}
+async function turnFun(ctx, on) {
+  try {
+    F.fun = await act("share-funnel", on ? "Turning on share links over Tailscale" : "Turning off share links over Tailscale", () => post("/api/share-funnel", on ? { on, seen: F.fun.links.map(l => l.id) } : { on }), ctx.update);
+    say("fun", on ? "" : "Off. Your links no longer open from the internet.", "good"); loadShares(ctx);
+  } catch (e) { await loadFun(ctx); say("fun", e.message, "bad"); }
+  ctx.update();
+}
+// what closes a public address: its command, or, started without --bg, the terminal it runs in
+const closeWith = off => off ? cmd(off) : h("p", { class: "field-h" }, "It was started in a terminal on this computer: press Ctrl+C there.");
+function funPart(ctx) {
+  const V = F.fun, p = (...t) => h("p", null, ...t);
+  if (!V) { if (!F.funWait) setTimeout(() => { if (!F.fun && !F.funWait) loadFun(ctx); }, 0); return p("Checking Tailscale…"); }   // a reload on this page enters it before the app has said what it may do
+  const s = V.state, busy = isBusy("share-funnel"), may = s === "off" || s === "closing";
+  const drop = l => async () => { try { await post("/api/share-unlink", { id: l.id }); } catch (e) { say("fun", e.message, "bad"); } loadShares(ctx); return loadFun(ctx); };
+  return h("div", { class: "tail", "data-key": "share-funnel", "data-state": V.failed ? "failed" : s },
+    V.failed ? p("Couldn't check Tailscale here: ", V.failed) : [
+      V.warn ? [p("Your whole app is open to the internet over Tailscale, not only shared pages, at", " ", h("b", { class: "mono", "data-content": "" }, V.warn.at), ". ", "Close that address, then check again."), closeWith(V.warn.off)] : null,
+      s === "none" && V.setup ? [p("Tailscale can give links for anyone a free address. The people you send a link to don't need Tailscale. Only shared pages open there, never the rest of your Hive."), placeSetup(V)]
+      : s === "none" ? [p("Tailscale can give links for anyone a free address. Install it on this computer and sign in. The people you send a link to don't need it."),
+          h("a", { class: "btn", "data-size": "s", href: "https://tailscale.com/download", target: "_blank", rel: "noreferrer" }, "Get Tailscale")]
+      : s === "busy" ? p(V.on ? "Something else on this computer uses that Tailscale address now, so your links don't open. Close it, or turn this off." : "Tailscale already uses both addresses this could have (ports 8443 and 10000) for something else. Free one, then check again.")
+      : s === "taken" ? [p("Another program on this computer has the port your links use, so they don't open. Turn this off and close the address."), V.off || V.fg ? closeWith(V.off) : null]
+      : s === "run" ? [p("Run this command in a terminal on this computer, then check again. It opens the address on the internet. The first time, it may show a link to allow Funnel: open it and agree."), cmd(V.cmd)]
+      : s === "on" ? [p("New links for anyone use", " ", h("b", { class: "mono", "data-content": "" }, "https://" + V.host)), p("A new address can take up to 10 minutes to open for other people."), V.others.length ? p("Something else answers on the same address too:", " ", h("span", { class: "mono", "data-content": "" }, V.others.join(", "))) : null]
+      : null,
+      s === "closing" ? [p("To close the address too, run this in a terminal on this computer:"), closeWith(V.off), h("p", { class: "field-h" }, "Until then your Hive keeps the address and shows nothing there.")] : null,
+      placeNote(V, V.warn?.off || s === "run" || V.off && (s === "closing" || s === "taken")),
+      s === "off" ? [p("Tailscale can give links for anyone a free address. The people you send a link to don't need Tailscale. Only shared pages open there, never the rest of your Hive."),
+        p("Strangers can see the address in a public list, with this computer's Tailscale name in it:", " ", h("b", { class: "mono", "data-content": "" }, V.host))] : null,
+      may && V.links.length ? [p("Once this is on, these links open for anyone on the internet who has them. Turn off any you don't want open."),
+        h("ul", { class: "sh-set", "aria-label": "Links for anyone" }, V.links.map(l => h("li", { class: "sh-set-row", "data-key": "fun-" + l.id }, h("b", { "data-content": "" }, l.title || "Untitled"), " ", h("span", { class: "meta" }, tr("Made") + " " + ago((l.made_at || 0) * 1000)), " ", button("Turn off", drop(l), { size: "s", kind: "quiet", title: "The link stops working for everyone" }))))] : null],
+    h("div", { class: "blk-a" },
+      may && !V.warn ? button("Turn on", () => turnFun(ctx, true), { size: "s", kind: s === "off" ? "primary" : null, disabled: busy || F.funWait }) : null,
+      V.on ? button("Turn off", () => turnFun(ctx, false), { size: "s", disabled: busy }) : null,
+      button("Check again", () => { say("fun", ""); loadShares(ctx); return loadFun(ctx); }, { size: "s", disabled: busy || F.funWait })),
+    msg("fun"));
+}
+
+// E455: the public address share links use. /s/ID and /si/ID need Access applications of their own in Cloudflare, made by the person; this part
+// says how and takes their audience tags (share_aud). It opens nothing itself, and it saves alone, so a half-typed sign-in rule can't go with it.
+function shareAddress(ctx, o) {
+  const sites = Object.keys(o.sites || {}), hosts = o.hosts.filter(x => !sites.includes(x.toLowerCase()));
+  const doors = [...(hosts.length && o.team && o.aud ? [{ id: "", names: hosts, access: { aud: o.aud, share_aud: o.share_aud } }] : []), ...sites.map(n => ({ id: n, names: [n], access: o.sites[n]?.access || {} }))];
+  const T = F.shareTags ||= {}, saved = d => [].concat(d.access.share_aud || []).join(" "), typed = d => T[d.id] ?? saved(d);
+  const words = s => s.split(/[\s,]+/).filter(Boolean);
+  const tagsFor = d => doors.length < 2 ? "Tags of the two share applications" : h("span", null, tr("Tags of the two share applications"), " (", h("span", { "data-content": "" }, d.names.join(", ")), ")");
+  if (toAddress.open) { toAddress.open = false; F.shareOpen = true; setTimeout(() => document.querySelector("#main [data-key=access-share]")?.scrollIntoView({ block: "start" }), 400); }   // sent here from Share or the list of links
+  const save = async () => {
+    try {
+      const share_aud = {};
+      for (const d of doors) {
+        const tags = share_aud[d.id] = words(typed(d));
+        const odd = tags.find(t => !/^[A-Za-z0-9_-]{1,200}$/.test(t));
+        if (odd) throw new Error(tr("This isn't an audience tag:") + " " + odd);
+        if (tags.length > 4) throw new Error(tr("That's more than 4 tags. Paste only those of the share applications."));
+        if (tags.includes(d.access.aud)) throw new Error(tr("One of these is the tag of the application for the whole name. Paste the tags of the two share applications."));
+      }
+      say("share-aud", "");
+      await act("share-aud", "Saving the address for share links", () => post("/api/access", { share_aud }), ctx.update);
+      F.shareTags = {}; SH.base = "";
+      await loadApp(); loadShares(ctx);
+      say("share-aud", S.app.outside?.share_base ? tr("Saved. Make a link with Share and open it in a private window to check.") : tr("Saved. Share links open only on this computer now."), "good");
+    }
+    catch (e) { say("share-aud", e.message, "bad"); }
+    ctx.update();
+  };
+  return block({ title: "Address for share links", key: "access-share", fold: true, open: F.shareOpen ?? !!(o.share_base || F.fun?.on || F.fun?.state === "closing"), onToggle: v => { F.shareOpen = v; } },
+    h("p", { "data-key": "share-base" }, statusLabel(o.share_base || SH.any ? "working" : "off", o.share_base || SH.any ? "Ready" : "Off"), " ", o.share_base ? [tr("New share links use"), " ", h("b", { class: "mono", "data-content": "" }, o.share_base)] : SH.any ? "Links for anyone open from the internet. Links for people you name open only on this computer." : "Share links open only on this computer."),
+    h("p", { class: "field-h" }, "With an address, the people you send a link to can open that one page. The rest of your Hive stays behind your own sign-in."),
+    h("b", null, "With no domain: Tailscale, for links for anyone"), funPart(ctx),
+    h("b", null, "With your own domain: Cloudflare, for every link"),
+    !doors.length ? h("p", { class: "field-h", "data-key": "share-first" }, "First give this Hive a name, a team and an audience in the part above, and save. Then come back here.") : [
+      h("p", { class: "field-h" }, "Make two new applications in Cloudflare, for the same name. Don't change the one you already have, or its policies. Do it yourself: an agent can't do this part."),
+      h("ol", { class: "sh-steps", "data-key": "share-steps" },
+        h("li", null, "In Cloudflare, open Zero Trust, then Access controls, then Applications. Choose Create new application, Self-hosted and private, then Add public hostname."),
+        h("li", null, "Links for anyone: make a new application for your name, with this path:", " ", h("code", null, "s/*"), h("div", null, "Don't leave the path empty: an empty path covers your whole Hive."), h("div", null, "Add a policy with the action Bypass that includes Everyone. Use Bypass on this path only.")),
+        h("li", null, "Links for people you name: make another new application for your name, with this path:", " ", h("code", null, "si/*"), h("div", null, "Don't leave the path empty: an empty path covers your whole Hive."), h("div", null, "Add a policy with the action Allow that includes Everyone, and choose One-time PIN as the way to sign in. Cloudflare emails each person a code, and your Hive checks that the link is for them."),
+          h("div", null, "If One-time PIN isn't offered, add it first: Integrations, then Identity providers.")),
+        h("li", null, "Open each application again. Under Additional settings, copy its Application Audience (AUD) Tag. Paste both tags here."),
+        h("li", null, "Once it's saved, open your plain address in a private window. It must still ask you to sign in as it did before. A code sent to an email that isn't on your list must not get in.")),
+      h("div", { class: "fgrid" }, doors.map(d => field(tagsFor(d),
+        input({ placeholder: "both tags, with a space between", value: typed(d), "data-key": "share-aud-" + d.id, spellcheck: "false", autocomplete: "off", oninput: (e, n) => { T[d.id] = n.value; } })))),
+      h("div", { class: "frow" }, button("Save share address", save, { kind: "primary", busy: isBusy("share-aud") }), msg("share-aud")),
+      o.share_base ? h("p", { class: "field-h" }, "To stop, delete the tags here and save. Delete the two applications in Cloudflare too.") : null]);
 }
 
 function accessSection(ctx) {
@@ -1071,6 +1222,7 @@ function accessSection(ctx) {
       if (both) throw new Error(`${both} is on both lists. Keep it on one.`);
       say("access", "");
       await act("access", "Saving who can reach this from outside", () => post("/api/access", { can: o.caps.filter(c => A.can.has(c)), hosts: words(A.hosts), access: { team: A.team, aud: A.aud, emails: words(A.emails) }, ...(named ? { people } : {}) }), ctx.update);
+      loadApp();   // the names just saved are what the parts below offer
       say("access", "Saved.", "good"); F.accessTyped = false;
     }
     catch (e) { say("access", e.message, "bad"); }
@@ -1078,7 +1230,7 @@ function accessSection(ctx) {
   };
   const toRows = () => Object.entries(o.sites || {}).map(([host, v]) => {
     const pe = v.people || {}, ks = m => Object.keys(pe).filter(k => pe[k] === m).join(" ");
-    return { host, team: v.access?.team || "", aud: v.access?.aud || "", emails: (v.access?.emails || []).join(" "), full: ks("full"), limited: ks("limited"), names: v.names };
+    return { was: host, host, team: v.access?.team || "", aud: v.access?.aud || "", emails: (v.access?.emails || []).join(" "), full: ks("full"), limited: ks("limited"), names: v.names };
   });
   const R = A.rows ||= toRows();
   const saveSites = async () => {
@@ -1092,10 +1244,12 @@ function accessSection(ctx) {
         for (const a of words(r.full)) { if (people[a]) throw new Error(`${a} is on both lists for ${host}. Keep it on one.`); people[a] = "full"; }
         if (!Object.keys(people).length) throw new Error(`${host} needs at least one person, or it would let nobody in.`);
         if (!r.team.trim() || !r.aud.trim()) throw new Error(`${host} needs an Access team and audience.`);
-        sites[host] = { access: { team: r.team.trim(), aud: r.aud.trim(), ...(words(r.emails).length ? { emails: words(r.emails) } : {}) }, people, ...(r.names ? { names: r.names } : {}) };
+        sites[host] = { access: { team: r.team.trim(), aud: r.aud.trim(), ...(words(r.emails).length ? { emails: words(r.emails) } : {}), ...(o.sites?.[r.was]?.access?.share_aud ? { share_aud: o.sites[r.was].access.share_aud } : {}) }, people, ...(r.names ? { names: r.names } : {}) };
       }
       say("sites", "");
       await act("sites", "Saving the names with their own sign-in", () => post("/api/access", { sites }), ctx.update);
+      for (const r of R) r.was = r.host.trim().toLowerCase();
+      loadApp();
       say("sites", "Saved.", "good"); F.accessTyped = false;
     }
     catch (e) { say("sites", e.message, "bad"); }
@@ -1121,6 +1275,7 @@ function accessSection(ctx) {
           txt("Application audience", "aud", "the Access application's AUD tag"), txt("Allowed emails", "emails", "optional: only these emails"),
           txt("People with full access", "full", "you@example.com"), txt("People with limited access", "limited", "friend@example.com")),
         h("div", { class: "frow" }, button("Save access settings", save, { kind: "primary", busy: isBusy("access") }), msg("access"))),
+      shareAddress(ctx, o),
       block({ title: "Names with their own sign-in", key: "access-sites", fold: true, open: F.sitesOpen ?? R.length > 0, onToggle: v => { F.sitesOpen = v; } },
         h("p", { class: "field-h" }, "A name here has its own Access team, audience and people, apart from the settings above. A sign-in for one name never works on another. Each needs a team, an audience and at least one person, and its tunnel must pass the public name on as the Host. Those above don't change when you save here."),
         ...siteRows,
@@ -1195,7 +1350,9 @@ function saAccountRow(U, l, ctx) {
 function saAccounts(ctx) {
   const U = S.usage;
   if (!can("logins") || simpleOn() || !U || !(U.logins || []).length) return [];
+  const plans = planChoice(U, ctx.update);
   return [h("div", { class: "sa-g", "data-key": "g-accts" }, U.logins.map(l => saAccountRow(U, l, ctx))),
+    plans ? h("div", { class: "sa-g sa-part", "data-key": "g-plans" }, h("h3", { class: "sa-h3" }, "How your plans are used"), plans) : null,
     can("config") ? h("div", { class: "sa-g", "data-key": "g-line" }, h("div", { class: "sa-row" }, h("b", null, "Weekly line"), button(U.stop_pct == null ? "Set" : U.stop_pct + "%", () => askStopLine(U), { size: "s" }))) : null];
 }
 
@@ -1278,10 +1435,10 @@ function saRender(ctx, slug, row) {
 
 export default {
   id: "settings", label: "Settings", about: "accounts, modules, access", tab: () => S.app.app && (can("config") || can("modules") || can("logins")),
-  enter(ctx) { F.navShown = null; F.keysOpen = null; F.flash = {}; F.ed = null; F.lost = false; F.name = null; F.saved = null; if (!F.accessTyped) F.access = null;   /* unsaved access edits stay for the session (3.3.7) */ F.acctOpen = null; F.accessOpen = null; F.sitesOpen = null; F.say = {}; clearSignin(); forget(); F.upLast = F.up || F.upLast; F.up = null; loadCfg(ctx); loadPhone(ctx); loadVoice(ctx); loadPush(ctx); loadUpdate(ctx); watchUpdate(ctx); loadMods(ctx); loadConns(ctx); loadShops(ctx); readBuying(ctx); loadShares(ctx); if (can("tier")) loadTiers(ctx.update, true); if (S.app.settings && can("config")) loadPage(ctx.update);
+  enter(ctx) { F.tail = null; F.tailOpen = false; F.fun = null; F.navShown = null; F.keysOpen = null; F.flash = {}; F.ed = null; F.lost = false; F.name = null; F.saved = null; if (!F.accessTyped) F.access = null;   /* unsaved access edits stay for the session (3.3.7) */ F.acctOpen = null; F.accessOpen = null; F.sitesOpen = null; F.say = {}; clearSignin(); forget(); F.upLast = F.up || F.upLast; F.up = null; loadCfg(ctx); loadPhone(ctx); loadVoice(ctx); loadPush(ctx); loadUpdate(ctx); watchUpdate(ctx); loadMods(ctx); loadConns(ctx); loadShops(ctx); readBuying(ctx); loadShares(ctx); loadFun(ctx); if (can("tier")) loadTiers(ctx.update, true); if (S.app.settings && can("config")) loadPage(ctx.update);
     if (!S.projects && !PM.tried) { PM.tried = true; loadProjects().then(ctx.update); }   // the project list (a read) asks beside the page's other reads, not after /api/app answers: on a slow link that was a second wait (drive_app_slow)
   },
-  back(ctx) { loadCfg(ctx); loadPhone(ctx); loadVoice(ctx); loadPush(ctx); loadUpdate(ctx); loadMods(ctx); loadConns(ctx); loadShops(ctx); readBuying(ctx); loadShares(ctx); if (can("tier")) loadTiers(ctx.update, true); if (S.app.settings && can("config")) loadPage(ctx.update); },   // what enter reads, without enter's clearing: what the person is typing stays
+  back(ctx) { loadCfg(ctx); loadPhone(ctx); loadVoice(ctx); loadPush(ctx); loadUpdate(ctx); loadMods(ctx); loadConns(ctx); loadShops(ctx); readBuying(ctx); loadShares(ctx); loadFun(ctx); if (can("tier")) loadTiers(ctx.update, true); if (S.app.settings && can("config")) loadPage(ctx.update); },   // what enter reads, without enter's clearing: what the person is typing stays
   leave() { F.goTo = null; clearTimeout(shopTimer); shopTimer = null; F.shopTurn = (F.shopTurn || 0) + 1; F.shops = null; clearInterval(upTimer); upTimer = null; clearTimeout(voiceTimer); voiceTimer = null; forget(); forgetSecrets(); buyTurn++; if (Buy) Buy.forgetBuying(); F.connIn = {}; forgetTry(); },   // tokens typed in Connectors but not saved don't outlive the screen
   render(ctx) {
     if (S.app.can == null) return h("div", { class: "page", "data-width": "narrow" }, waiting(S.failed));   // /api/app hasn't answered: don't say "only in the app" yet

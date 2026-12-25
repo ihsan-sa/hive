@@ -314,10 +314,23 @@ export function agentSay(n, thread) {
 }
 
 // ---- the agent card: what an agent runs on. One list of rows, so a new harness or option adds a row here. ----
-// E203g: a run asked for by its short word (--model opus, as a resumed run is) reads as the composer's menu does, not "opus"
-const MODEL_WORD = { opus: "Opus 5.5", sonnet: "Sonnet 5.5", haiku: "Haiku 5.5", fable: "Fable 5.2" };
+// E203g: a run asked for by its short word (--model opus, as a resumed run is) reads as the composer's menu does, not "opus".
+// E459: no version is written here. With no pin, Claude Code picks what the word runs, so the word is named after the newest run asked for by it (ranAs), and is bare until one has run.
+const MODEL_WORD = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable" };
+let ranOf = [], ran = {};
+function ranAs(word) {
+  const files = S.usage && S.usage.files, ss = S.sessions || []; if (!files || !Object.hasOwn(MODEL_WORD, word || "")) return null;
+  if (ranOf[0] !== files || ranOf[1] !== ss || ranOf[2] !== ss.length) {
+    ranOf = [files, ss, ss.length]; ran = {};
+    for (let i = ss.length - 1; i >= 0; i--) {
+      const s = ss[i], f = s.out && files[s.out], id = f && f.init && f.init.model;
+      if (id && !s.provider && Object.hasOwn(MODEL_WORD, s.model || "") && !ran[s.model] && id.startsWith(`claude-${s.model}-`)) ran[s.model] = id;
+    }
+  }
+  return ran[word] || null;
+}
 // config.json's model_ids can pin a word to a newer model than Claude Code's own (S.app.model_ids); the pin is what runs, so it names it.
-export function modelName(id) { const pin = S.app && S.app.model_ids && Object.hasOwn(S.app.model_ids, id || "") ? S.app.model_ids[id] : id, m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(pin || ""); return m ? `${m[1][0].toUpperCase() + m[1].slice(1)} ${m[2]}${m[3] ? "." + m[3] : ""}` : MODEL_WORD[id] || id; }
+export function modelName(id) { const pin = S.app && S.app.model_ids && Object.hasOwn(S.app.model_ids, id || "") ? S.app.model_ids[id] : ranAs(id) || id, m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/.exec(pin || ""); return m ? `${m[1][0].toUpperCase() + m[1].slice(1)} ${m[2]}${m[3] ? "." + m[3] : ""}` : MODEL_WORD[id] || id; }
 export function loginName(path) { const l = ((S.live && S.live.logins) || []).find(x => x.path === path); return l ? l.name : path ? String(path).replace(/^.*\/\.claude-?/, "") || "main" : null; }
 /** [{k, v, short, hint}] — short is the compact form used on Now cards. */
 export function agentCard(n) {
@@ -971,7 +984,9 @@ export function yoursIn(d) {
 }
 /** An agent's older For you line p gave way to its newer one q: q says nothing is needed, or asks for the same step again. Otherwise both stand: an agent asked for an Approve and two
  *  minutes later for some numbers, and the Approve was gone from every list (12231311ede6). As core/away.py. */
-export const gaveWay = (p, q) => !stepLine(q) || restates(p, q);
+export const gaveWay = (p, q) => !EACH_STANDS.has(p.th) && (!stepLine(q) || restates(p, q));
+/** Threads where no line stands for another: two sign-ins' lines differ only by name and date. As core/away.py. */
+const EACH_STANDS = new Set(["sign-in-ends"]);
 // Whether a message of the person's answers an ask. Any message after it used to count, so one about something else in the same chat took a live ask off every list (12231311ede6). Read
 // narrowly: an ask left standing is folded by the look within minutes once it is settled (core/asklook.py), and nobody sees one that is hidden by mistake.
 const QUESTION = /\?["')\]]*\s*$|^(?:how|what|why|where|when|who|which|whats|hows|can|could|do i|do we|does|did(?! (?:it|that|them)(?:\W*$|[.,;!]))|is|are|was|will|would|should|shall)\b/i;

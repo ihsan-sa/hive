@@ -9,6 +9,8 @@ import { act, begin, finish, isBusy, note } from "./activity.js";
 const LOST = "Can't reach the Hive to follow the sign-in. It keeps trying.";
 const REFUSED = "Claude didn't take that code. Open the sign-in page again and paste the new code.";
 const SI = { key: null, v: null, err: "", code: "", note: "", gen: 0 };
+let stopping = null;   // a stop on its way to the Hive: a sign-in begun before it lands would be the one it stops
+const stop = () => { const p = post("/api/signin/cancel", {}); stopping = p.catch(() => {}); return p; };
 
 /** Begin a sign-in for a place on the page (key), a login name or null, and API billing (console); onDone(v) runs once when it has signed in.
  * year: Claude's sign-in that lasts a year, for a Pro or Max login Claude turned down (dash.py SignIn.watch_year). */
@@ -44,15 +46,17 @@ export function startSignin(key, name, api, update, onDone, year) {
     SI.err = e.message; SI.v = { state: "failed", why: e.message }; tell(SI.v, update); update();
   });
   // One is under way already: follow it, here or on another device. One for the same login the other way (a year, or the usual) is stopped first.
-  let swapped = false;
+  // One that was stopped and is still ending is waited for: following it would only say "Cancelled."
+  let swapped = false, waited = false;
   const join = async () => {
     const v = await jget("/api/signin").catch(() => null);
     if (SI.gen !== gen) return;
+    if (v && v.state === "cancelled" && !waited) { waited = true; return ask(6); }
     if (swapped || !v || !name || v.name !== name || !!v.year === !!year || !["starting", "waiting"].includes(v.state)) return tick();
-    swapped = true; await post("/api/signin/cancel", {}).catch(() => {});
+    swapped = true; await stop().catch(() => {});
     if (SI.gen === gen) ask(6);
   };
-  ask(0);
+  Promise.resolve(stopping).then(() => SI.gen === gen && ask(0));
 }
 // The log follows the state and nothing else: v.out is raw terminal output and stays out of it.
 function tell(v, update) {
@@ -74,7 +78,7 @@ const send = async update => {
   try { await act("signin-code", "Sending your code to Claude", () => post("/api/signin/code", { code }), update, "Sent your code to Claude"); } catch (e) { SI.err = e.message; SI.note = ""; }
   update();
 };
-const cancel = async update => { try { await act("signin-cancel", "Cancelling the sign-in", () => post("/api/signin/cancel", {}), update, "Asked the sign-in to stop"); } catch (e) { SI.err = e.message; } update(); };
+const cancel = async update => { try { await act("signin-cancel", "Cancelling the sign-in", stop, update, "Asked the sign-in to stop"); } catch (e) { SI.err = e.message; } update(); };
 
 /** Forget a sign-in that has finished, so an old result doesn't sit on the page. One still under way stays. */
 export function clearSignin() {

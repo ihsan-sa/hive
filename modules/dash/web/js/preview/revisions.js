@@ -5,6 +5,7 @@
 import { h, tr } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
 import { ago, stamp } from "../core/format.js";
+import { draftName } from "./sent.js";
 
 const KIND = { board: "Board", schematic: "Schematic", rules: "Rules", model: "Model", results: "Results", layout: "Layout", code: "Code" };
 export const whatOf = w => (w || []).map(k => tr(KIND[k] || k)).join(", ");
@@ -25,7 +26,7 @@ function saw(key, rev) {
  *  show one (null: follow the newest), compare(older, newer | null) and can() whether two can be shown together, room the frame's drawer,
  *  changed(kinds) what has changed since the person last looked, design(d) to go to the design this file is only a copy of (designlist.py newer's `of`). Returns { chip, row (the chip and What changed), bar, pop, paint, look, step, close, focus, history (opens it), revs, entry, reset, end }. */
 export function revBar({ key, state, load, pick, compare, can = () => true, room, changed = () => {}, design }) {
-  let shown = null, list = null, listOf = "", open = false, asked = 0, last = null, looked = false;   // shown: the revision on the screen, null for the newest; last: where the person left off
+  let shown = null, list = null, listOf = "", open = false, asked = 0, last = null, looked = false, again = 0;   // shown: the revision on the screen, null for the newest; last: where the person left off
   const mk = (label, ic, cls, on) => { const b = h("button", { type: "button", class: "cad-ib rv-b " + cls, title: label, "aria-label": label }, icon(ic)); b.addEventListener("click", on); return b; };
   const name = h("b", { class: "rv-name" }), meta = h("span", { class: "rv-meta" });
   const chip = h("button", { type: "button", class: "rv-main", "aria-haspopup": "true", "aria-expanded": "false", hidden: true }, h("i", { class: "rv-dot" }), name, meta);
@@ -63,9 +64,9 @@ export function revBar({ key, state, load, pick, compare, can = () => true, room
   }
   /** Once the design is up: what has changed since the person last had it open, and from now on this is where they left off. */
   async function look() {
-    const s = state(); if (!s || looked || shown) return; looked = true; last = seenOf(key());
-    if (last && s.rev && last.rev !== s.rev && last.rev !== "draft") try { const l = await revs(), i = l.revs.findIndex(r => r.rev === last.rev); if (i > 0) changed([...new Set(l.revs.slice(0, i).flatMap(r => r.what || []))]); } catch {}
-    saw(key(), s.rev || "draft");
+    const s = state(); if (!s || looked || shown || Date.now() < again) return; looked = true; const k = key(); last = seenOf(k);
+    if (last && s.rev && last.rev !== s.rev && last.rev !== "draft") try { const l = await revs(), i = l.revs.findIndex(r => r.rev === last.rev); if (i > 0 && k === key()) changed([...new Set(l.revs.slice(0, i).flatMap(r => r.what || []))]); } catch { if (k === key()) { looked = false; again = Date.now() + 15000; } return; }   // no history now: nothing is told, so nothing counts as seen
+    if (k === key()) saw(k, s.rev || "draft");
   }
   async function toggle(on) {
     const had = pop.contains(document.activeElement); open = on; chip.setAttribute("aria-expanded", String(on)); pop.hidden = !on; if (!on) { room.close("history"); if (had) chip.focus({ preventScroll: true }); return; }
@@ -75,7 +76,7 @@ export function revBar({ key, state, load, pick, compare, can = () => true, room
     catch (e) { pop.replaceChildren(top(), h("p", { class: "meta" }, "The history couldn't be read: ", String(e.message || e))); }
   }
   const top = () => { const x = mk("Close", "close", "", () => toggle(false)); return h("div", { class: "dgn-rh" }, h("b", null, "History"), x); };
-  const title = r => r.rev === "draft" ? tr("In progress") : r.n ? tr(`Revision ${r.n}`) : r.rev;
+  const title = r => r.rev === "draft" ? draftName(r.t, true) : r.n ? tr(`Revision ${r.n}`) : r.rev;
   function fill() {
     const at = idx(list), out = [], had = pop.contains(document.activeElement) && document.activeElement.dataset.rev; let day = "", ol = null, line = false;
     list.revs.forEach((r, i) => {
@@ -101,17 +102,18 @@ export function revBar({ key, state, load, pick, compare, can = () => true, room
     const old = !!shown, e = old && list ? list.revs.find(r => r.rev === shown) : null, one = !s.total, of = !old && design && s.newest && s.newest.of ? s.newest : null, draft = !old && !!s.draft && !(of && one);
     chip.toggleAttribute("data-old", old); chip.toggleAttribute("data-draft", draft); chip.toggleAttribute("data-copy", !!of); chip.dataset.kind = k; chip.disabled = one;
     const t = old ? e && e.t : s.draft ? s.t : s.saved, by = old ? e && e.who : s.who;
-    name.textContent = old ? tr(e && e.n && s.n ? `rev ${e.n} of ${s.n}` : "older revision") : draft ? tr("in progress") : of && one ? tr("copy") : s.n ? tr(`rev ${s.n}`) : tr("newest");
+    name.textContent = old ? tr(e && e.n && s.n ? `rev ${e.n} of ${s.n}` : "older revision") : draft ? draftName(s.t) : of && one ? tr("copy") : s.n ? tr(`rev ${s.n}`) : tr("newest");
     meta.replaceChildren(...(t ? [when(t)] : []));
     const about = old ? e && (e.title || whatOf(e.what)) : s.draft ? (s.n ? tr(`after revision ${s.n}`) : "") : s.title || whatOf(s.what);
-    chip.title = [one ? "" : tr("History ([ and ] step)"), old ? "" : of ? tr(`Separate copy of ${of.of}`) : tr(draft ? "Being worked on now" : "This is the newest"), about, by ? tr("by") + " " + by : "", t ? stamp(t * 1000) : ""].filter(Boolean).join("\n");
-    bar.hidden = cmp || !(old || of || draft && !one || text); bar.toggleAttribute("data-copy", !!of); bar.toggleAttribute("data-old", old); bar.toggleAttribute("data-draft", draft); bar.dataset.kind = k; bar.title = why;
+    chip.title = [one ? "" : tr("History ([ and ] step)"), old ? "" : of ? tr(`Separate copy of ${of.of}`) : tr(draft ? (Date.now() / 1000 - s.t < 1800 ? "Being worked on now" : "Not in a revision yet") : "This is the newest"), about, by ? tr("by") + " " + by : "", t ? stamp(t * 1000) : ""].filter(Boolean).join("\n");
+    bar.hidden = cmp || !(old || of || draft && !one && !matchMedia("(max-width:700px)").matches || text);   // on a phone the head says it, and the drawing gets the room
+    bar.toggleAttribute("data-copy", !!of); bar.toggleAttribute("data-old", old); bar.toggleAttribute("data-draft", draft); bar.dataset.kind = k; bar.title = why;
     older.hidden = newer.hidden = !old; newer.disabled = !old; older.disabled = old && list ? idx(list) === list.revs.length - 1 : false;
     back.hidden = !old; real.hidden = !of; diff.hidden = one || !canCmp() || !old && !draft; diff.textContent = tr(old ? "What changed here" : "What changed"); diff.disabled = older.disabled;
     latest.hidden = cmp || old || one || of || !canCmp() || !draft && s.n < 2; row.toggleAttribute("data-draft", draft);   // for work in progress the bar has it too, except on a phone (design.css)
     const line = old ? [h("b", null, e && e.n ? tr(`Revision ${e.n}`) : tr("Older revision")), about ? h("span", null, about) : null]
       : of ? [h("b", null, tr("Separate copy")), of.t ? h("span", null, tr(`${of.of} was saved`) + " ", when(of.t)) : null]
-      : draft ? [h("b", null, tr("In progress")), h("span", null, [by ? tr("by") + " " + by : "", (s.changed || []).length ? tr("changed:") + " " + s.changed.slice(0, 3).join(", ") + (s.changed.length > 3 ? "…" : "") : about].filter(Boolean).join(", "))] : [];
+      : draft ? [h("b", null, draftName(s.t, true)), h("span", null, [by ? tr("by") + " " + by : "", (s.changed || []).length ? tr("changed:") + " " + s.changed.slice(0, 3).join(", ") + (s.changed.length > 3 ? "…" : "") : about].filter(Boolean).join(", "))] : [];
     const told = line.map(e => e ? e.textContent : "").join("\n"); if (told !== lined) { lined = told; what.replaceChildren(...line.filter(Boolean)); }
     if (say.textContent !== text) say.textContent = text;   // it is read out loud when it changes, so only then
     const now = (s.sig || "") + s.rev + shown; if (open && (moved || now !== was)) revs().then(() => open && fill()).catch(() => {}); was = now;
@@ -121,5 +123,5 @@ export function revBar({ key, state, load, pick, compare, can = () => true, room
   let up = false;
   const tick = setInterval(() => { if (!chip.isConnected) { if (up) clearInterval(tick); return; } up = true; for (const e of [...chip.querySelectorAll("time[data-t]"), ...bar.querySelectorAll("time[data-t]"), ...pop.querySelectorAll("time[data-t]")]) e.textContent = ago(+e.dataset.t * 1000); }, 20000);
   return { chip, row, bar, pop, paint, look, step, revs, end: () => clearInterval(tick), close: () => { if (!open) return false; toggle(false); return true; }, focus: () => chip.focus({ preventScroll: true }), history: () => { if (!open) toggle(true); },
-    entry: rev => list && list.revs.find(r => r.rev === rev), reset: () => { shown = null; list = null; listOf = ""; looked = false; last = null; asked++; if (open) toggle(false); } };
+    entry: rev => list && list.revs.find(r => r.rev === rev), reset: () => { shown = null; list = null; listOf = ""; looked = false; again = 0; last = null; asked++; if (open) toggle(false); } };
 }

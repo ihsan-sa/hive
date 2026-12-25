@@ -41,16 +41,16 @@ Nothing is open to the internet but SSH, and the app answers only on the server 
 
 Ask your Hive, or run these as its user (`sudo -iu hive`):
 
-1. `server check` says what to fix. Anything with `sudo` in it is yours to run; read it first.
-2. `server backup setup WHERE` makes a daily encrypted backup somewhere off this server. It needs restic: `sudo apt install restic`. Copy the key it names somewhere safe.
-3. `server limits on` keeps a runaway job from taking the machine down.
+1. `hive server check` says what to fix. Anything with `sudo` in it is yours to run; read it first.
+2. `hive server backup setup WHERE` makes a daily encrypted backup somewhere off this server. It needs restic: `sudo apt install restic`. Copy the key it names somewhere safe.
+3. `hive server limits on` keeps a runaway job from taking the machine down.
 
 [The server module](../guide.md#the-server-module) says what each one does.
 
 ## 5. And from your phone
 
 - **Slack** sends jobs and brings answers back from anywhere: [Option B](07-remote.md#option-b-slack).
-- **The whole app** on a phone needs a tunnel you set up with your own Cloudflare account: [Option C](07-remote.md#option-c-the-full-app-through-cloudflare).
+- **The whole app** on your phone: through Tailscale, set up from Settings ([Option C](07-remote.md#option-c-the-full-app-on-your-phone-through-tailscale)), or through a tunnel you set up with your own Cloudflare account ([Option D](07-remote.md#option-d-the-full-app-through-cloudflare)).
 - **Tailscale,** if you already use it: put the server on your tailnet and run the same `ssh -L` line to its tailnet name. We haven't tried this one.
 
 ## If it goes wrong

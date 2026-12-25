@@ -87,13 +87,13 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
 .cad-sheet>h4{margin:var(--s4) 0 var(--s2);font-size:var(--fs-body,15px)}
 .cad-sheet>h4:first-child{margin-top:0}
 .cad-bom{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.cad-bom th{position:sticky;top:0;background:var(--bg);text-align:left;border-bottom:1px solid var(--line);padding:0}
+.cad-bom th{position:sticky;top:0;z-index:1;background:var(--bg);text-align:left;border-bottom:1px solid var(--line);padding:0}
 .cad-th{appearance:none;border:0;background:none;font:inherit;font-weight:600;color:var(--ink-2);padding:var(--s2);cursor:pointer;width:100%;text-align:inherit}
 .cad-bom th[aria-sort] .cad-th{color:var(--ink)}
 .cad-bom th[aria-sort=ascending] .cad-th::after{content:" ↑"}
 .cad-bom th[aria-sort=descending] .cad-th::after{content:" ↓"}
 .cad-bom td{padding:var(--s2);border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
-.cad-bom td:first-child{max-width:40%}
+.cad-bom td[data-c=refs]{max-width:40%}
 .cad-bom .num{text-align:right}
 .cad-bom tbody tr{cursor:pointer}
 .cad-bom tbody tr:hover,.cad-bom tbody tr:focus-visible{background:var(--sunken);outline:none}
@@ -142,7 +142,8 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
 
 /* Two revisions as one drawing (js/preview/compare.js), in place of the tabs while it is open. Red: only in the older one, blue: only in
    the newer one, grey: both. The two colours hold for people who can't tell red from green, and the list says it all in words. */
-.cmp{--del:light-dark(#D3261B,#FF6A61);--add:light-dark(#0072C9,#4CC4F5);display:flex;flex-direction:column;flex:1;min-height:0}
+.cmp,.ger-room,.ger-pill{--del:light-dark(#D3261B,#FF6A61);--add:light-dark(#0072C9,#4CC4F5)}
+.cmp{display:flex;flex-direction:column;flex:1;min-height:0}
 .cmp-head{display:flex;align-items:center;gap:var(--s2);padding:var(--s1) var(--s2);border-bottom:1px solid var(--line);flex:none}
 .cmp-side{display:flex;align-items:center;gap:6px;flex:1 1 0;min-width:0}
 .cmp-defs{position:absolute}

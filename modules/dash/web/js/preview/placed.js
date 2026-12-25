@@ -1,6 +1,7 @@
-// Comments on a view that keeps its own pins: a chip's layout (chip.js) and a simulation's traces (traces.js). The list, the words and the
-// rules are the board's (notelist.js); only where a comment stands differs. A comment is { view, target, at, area }: target is what it is
-// about (a layer's shape, a trace), at the place in the view's own units.
+// What the views with their own canvas share: the drawer's rooms, the ruler, and comments. A chip's layout (chip.js), a board's Gerbers
+// (gerbers.js) and a simulation's traces (traces.js) use them. The list, the words and the rules of comments are the board's (notelist.js);
+// only where a comment stands differs. A comment is { view, target, at, area }: target is what it is about (a layer's shape, a trace), at
+// the place in the view's own units.
 import { h, tr } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
@@ -19,18 +20,40 @@ export const roomsOn = (F, stage) => (name, title, ...body) => {
   stage.append(node); return { node, button, show };
 };
 
-/** F: the frame (design.js). view: "chip" | "plot". stage: the element the view is in. V(): the view once it is up. pin(n) → where V puts the
+/** A ruler laid over a view: press two points and it says how far apart they are. len(v): a distance in the reader's units, num(v): one along
+ *  an axis. turned(on): it was taken up or put away. */
+export function rulerOn({ V, len, num, turned = () => {} }) {
+  const node = h("div", { class: "ev-ruler", hidden: true }), button = tool("Measure", "Measure between two points (M)", () => set(!on), { "aria-pressed": "false" }); let on = false, ends = null;   // ends: [a, b], b null until the second press
+  function set(is) { on = is; if (!is) ends = null; button.setAttribute("aria-pressed", String(is)); turned(is); draw(); }
+  function draw() {
+    node.hidden = !on; if (!on) return; const v = V(), end = p => h("i", { class: "ev-end", style: `left:${p[0]}px;top:${p[1]}px` });
+    if (!ends || !ends[1]) return node.replaceChildren(...(ends ? [end(v.project(ends[0]))] : []), h("span", { class: "ev-say" }, ends ? "Now the second point" : "Press the first point"));
+    const [a, b] = ends, [p, q] = [v.project(a), v.project(b)], dx = b[0] - a[0], dy = b[1] - a[1], w = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    node.replaceChildren(h("i", { class: "ev-line", style: `left:${p[0]}px;top:${p[1]}px;width:${w}px;transform:rotate(${Math.atan2(q[1] - p[1], q[0] - p[0])}rad)` }), end(p), end(q),
+      h("span", { class: "ev-len", style: `left:${(p[0] + q[0]) / 2}px;top:${(p[1] + q[1]) / 2}px` }, h("b", null, len(Math.hypot(dx, dy))), dx && dy ? h("span", null, `Δx ${num(Math.abs(dx))}  Δy ${num(Math.abs(dy))}`) : null));
+  }
+  return {
+    node, button, set, draw, on: () => on, at: () => on ? { ends } : null, put(was) { if (was) { set(true); ends = was.ends; draw(); } },
+    press(at) { V().clear(true); if (at) {   // the shape under the point isn't picked: its outline lay over the ruler and took the first Escape
+      ends = !ends || ends[1] ? [at, null] : [ends[0], at]; draw(); } },
+    /** Escape: the two points first, then the ruler itself. */
+    back() { if (ends) { ends = null; draw(); } else set(false); },
+  };
+}
+
+/** F: the frame (design.js). view: "chip" | "plot" | "board". stage: the element the view is in. V(): the view once it is up. pin(n) → where V puts the
  *  comment's pin, null when what it is about isn't in this revision. about(hit) → { target, title, at, area } of a press. what, empty,
  *  aimed: the words. card(on): called when commenting starts or stops. away(n): it is about another drawing of the same file (a run's other
- *  plot, kept as the comment's sheet), and turn(n) goes there. */
-export function notesOn(F, { view, stage, V, pin, about, what, empty, aimed, card = () => {}, away = () => false, turn }) {
-  const { it, st } = F, doc = it.kb ? "path:" + F.place.path : `file:${it.id}/${it.name}`, api = notesApi(doc);
-  let notes = [], sel = 0, aim = false, asking = null, loaded = null, bad = "", left = draftOf(doc + " " + view);   // left: a comment half-written when the panel closed
+ *  plot, kept as the comment's sheet), turn(n) goes there and part(n) is its name. tab: the tab it is on, where that isn't the comments' own view: a board's
+ *  Gerbers show the board's comments. doc: what they are kept under. gone(n): what it is about is no longer there. */
+export function notesOn(F, { view, tab = view, stage, V, pin, about, what, empty, aimed, card = () => {}, away = () => false, part, turn, doc: kept = "", gone = n => !!n.target && !pin(n) }) {
+  const { it, st } = F, doc = kept || "path:" + F.place.path, api = notesApi(doc), draft = doc + " " + tab;
+  let notes = [], sel = 0, aim = false, asking = null, loaded = null, bad = "", left = draftOf(draft);   // left: a comment half-written when the panel closed
   const say = h("p", { class: "meta m3d-nhelp", role: "status", hidden: true });
   const fail = (e, pre = "That didn't save:") => { bad = tr(pre) + " " + (e.message || e); say.textContent = bad; say.hidden = false; };
   const took = x => { notes = x; bad = ""; say.hidden = true; paint(); };
-  const nl = noteList({ here: view, api: () => api, notes: () => notes, set: took, sel: id => id === undefined ? sel : (sel = id), open: n => open(n.id), send: () => sendAll(), fail, gone: n => n.view === view && !!n.target && !away(n) && !pin(n), rev: st.goRev, compare: F.compares && st.goCompare, empty, doc });
-  const sender = sendRow({ api, name: it.title || it.name, path: it.kb ? F.place.path : "", thread: st.thread, onSent: took });
+  const nl = noteList({ here: view, api: () => api, notes: () => notes, set: took, sel: id => id === undefined ? sel : (sel = id), open: n => open(n.id), send: () => sendAll(), fail, gone: n => n.view === view && !away(n) && gone(n), rev: st.goRev, compare: F.compares && st.goCompare, part, empty, doc });
+  const sender = sendRow({ api, name: it.title || it.name, path: doc.slice(5), thread: st.thread, onSent: took });
   const side = h("div", { class: "m3d-side cad-notes dgn-room", hidden: true }, h("div", { class: "m3d-side-h" }, h("b", null, "Comments"), tool("+ Comment", what, () => start()), shut(() => toggle(false))), say, nl.node, sender.node);
   const hint = h("div", { class: "m3d-hint", hidden: true });
   const list = tool("Comments", "Comments pinned to the design", () => { if (aim) { stop(); toggle(true); } else toggle(side.hidden); }, { "aria-pressed": "false" });
@@ -48,30 +71,31 @@ export function notesOn(F, { view, stage, V, pin, about, what, empty, aimed, car
     side.hidden = !on; list.setAttribute("aria-pressed", String(on)); on ? st.room.open("comments", () => toggle(false)) : st.room.close("comments"); if (on) { paint(); load(); }
   }
   const aimOn = on => { aim = on; st.aim = on; add.setAttribute("aria-pressed", String(on)); hint.hidden = !on; stage.toggleAttribute("data-aim", on); card(on); };
-  function start() { hint.textContent = tr(aimed(touch())); aimOn(true); if (touch() && !side.hidden) toggle(false); }
+  const tell = text => { hint.textContent = text || tr(aimed(touch())); };   // over the drawing while commenting: what to press, or something the view has to say meanwhile
+  function start() { tell(); aimOn(true); if (touch() && !side.hidden) toggle(false); }
   function stop() { aimOn(false); }
-  const back = () => asking ? asking.shut() : stop();
+  const back = () => asking ? asking.f._shut() : stop();   // the box's own cancel: its words are let go too, or they would come back with the next drawing
   /** The box to write in, kept clear of what it is about. */
   function ask(p, words = "") {
-    const text = asking ? asking.f.words() : words, spot = pin({ view, target: p.target, at: p.at, sheet: p.sheet || "" }) || p.at;
+    const text = asking ? asking.f.words() : words, spot = pin({ view, target: p.target, at: p.at, place: p.place, sheet: p.sheet || "" }) || p.at;
     const end = () => { f.remove(); asking = null; paint(); };   // commenting stays on when the box is cancelled, and stops once a comment is kept
-    const f = noteBox({ title: p.title || p.target || tr("This place"), place: p.target ? "Comment on " + p.target : "Comment", text, cancel: end, send: sendAll, kept: { key: doc + " " + view, at: { p } },
-      save: async words => { took(await api.add({ view, target: p.target || "", at: p.at, area: p.area || null, sheet: p.sheet || "", text: words, rev: st.rev || "" })); sel = notes.length ? notes[notes.length - 1].id : 0; end(); stop(); side.hidden ? toggle(true) : paint(); nl.show(); } });
-    if (asking) asking.f.remove(); asking = { f, spot, shut: end }; stage.append(f); paint();
+    const f = noteBox({ title: p.title || p.target || tr("This place"), place: p.target ? "Comment on " + p.target : "Comment", text, cancel: end, send: sendAll, kept: { key: draft, at: { p } },
+      save: async words => { took(await api.add({ view, target: p.target || "", at: p.at, area: p.area || null, place: p.place || null, sheet: p.sheet || "", text: words, rev: st.rev || "" })); sel = notes.length ? notes[notes.length - 1].id : 0; end(); stop(); side.hidden ? toggle(true) : paint(); nl.show(); } });
+    if (asking) asking.f.remove(); asking = { f, spot }; stage.append(f); paint();
     clear(); if (!words) f.focus();
   }
   function clear() { const v = V(), at = asking && v && v.project(asking.spot); if (at) placeBox(asking.f, stage, [at[0] - 12, at[1] - 34, at[0] + 12, at[1] + 4]); }
   new ResizeObserver(clear).observe(stage);   // a phone's keyboard makes the view shorter
   async function sendAll() { if (side.hidden) toggle(true); await loaded; paint(); sender.send(); }
   async function open(id) {
-    if (loaded) await loaded; const n = notes.find(x => x.id === id); if (!n || st.tab !== view) return; sel = id;
-    if (n.view !== view) return F.go(n.view); if (away(n)) return turn(n); if (side.hidden) toggle(true); paint(); nl.show(); const at = pin(n); if (at && n.at) V().show({ at });
+    if (loaded) await loaded; const n = notes.find(x => x.id === id); if (!n || st.tab !== tab) return; sel = id;
+    if (n.view !== view) { const to = tab === view ? n.view : n.view === "sch" ? "sch" : "3d"; await F.go(to); return tab === view ? undefined : st.panes[to]?.notes?.open(id); } if (away(n)) return turn(n); if (side.hidden) toggle(true); paint(); nl.show(); const at = pin(n); if (at && n.at) V().show({ at });
   }
   return {
-    tools: [list, add], open, load, paint, toggle, notes: () => notes, aiming: () => aim,
+    tools: [list, add], open, load, paint, toggle, stop, notes: () => notes, aiming: () => aim,
     /** A press on the view: true when it was for a comment. */
     pick(hit) { if (hit && hit.pin !== undefined) { if (hit.pin) open(hit.pin); return true; } if (!aim) return false; const p = hit && about(hit); if (p) ask(p); return true; },
-    ask,
+    ask, tell,
     key(e) {
       const c = (e.key === "c" || e.key === "C") && !e.ctrlKey && !e.metaKey && !e.altKey; if (!c && !(e.key === "Escape" && (aim || asking))) return false;
       e.preventDefault(); e.stopPropagation(); if (!c) back(); else if (!e.repeat) aim ? stop() : start(); return true;

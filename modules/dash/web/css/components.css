@@ -979,6 +979,7 @@ rc-lazy[data-mode=inline]{display:inline}
 .rc-wrapcells .rc-tbl{table-layout:fixed;width:auto;max-width:100%}
 .rc-wrapcells .rc-tbl td,.rc-wrapcells .rc-tbl th button{white-space:normal;overflow-wrap:break-word;text-align:left;vertical-align:top}
 .rc-wrapcells .rc-tbl th button{height:auto;min-height:28px;padding:4px 10px}
+@media (max-width:700px),(pointer:coarse){.rc-tbl th button{height:36px}.rc-wrapcells .rc-tbl th button{height:auto;min-height:36px}}   /* pressing a heading sorts: tall enough for a finger, as high as a row's own button there */
 .rc-tbl td:last-child,.rc-tbl th:last-child{width:1%;padding:0 4px}
 .rc-tbl [data-t]{text-align:left}
 .rc-tbl td{vertical-align:middle}
@@ -1431,6 +1432,7 @@ html[data-look=a] .cs-state>.cm-row-st:has(>.st:is([data-tone=ended],[data-tone=
 /* a post's file or a project path in a message: underlined, so it reads as a link even inside bold text (feedback 2026-11-08: a bold path looked like plain text) */
 a.ref:is([data-kind=file],[data-kind=kbfile]){display:inline;font-weight:inherit;color:var(--ink);text-decoration:underline;text-decoration-color:var(--ink-3);text-underline-offset:2px;cursor:pointer}
 .md a.ref:is([data-kind=post],[data-kind=thread]){display:inline;font-weight:inherit;color:var(--ink);text-decoration:underline;text-decoration-color:var(--ink-3);text-underline-offset:2px}   /* a message or conversation named in a post: plainly a link (110821183442) */
+.md :is(p,li,td,th,blockquote) a.ref:is([data-kind=file],[data-kind=kbfile]){display:inline;overflow-wrap:anywhere}   /* a file named in a sentence wraps with its words: as a box of its own a long path broke the sentence in two (122317406181) */
 a.ref:is([data-kind=file],[data-kind=kbfile]):hover{text-decoration-color:var(--ink)}
 a.ref:is([data-kind=file],[data-kind=kbfile])[data-pv-on]{background:color-mix(in oklab,var(--accent) 16%,transparent);border-radius:var(--r-s)}
 /* phone: a sheet from the bottom, over the nav bar */
@@ -1873,7 +1875,7 @@ details.blk[open]>summary .blk-t::after{margin-bottom:-1px;transform:rotate(225d
 
 /* ---- slack door setup: guided steps ---- */
 .slk{display:grid;gap:var(--s2);margin-top:var(--s3)}
-.sl-steps{display:grid;gap:var(--s2);margin:0;padding-left:1.3em}
+.sl-steps,.sh-steps{display:grid;gap:var(--s2);margin:0;padding-left:1.3em}
 .sl-step{display:grid;gap:6px}
 .sl-step:not([data-on]):not([data-done]) b{color:var(--ink-3);font-weight:var(--w-med)}
 .sl-step[data-done] b{font-weight:var(--w-med)}
@@ -1911,6 +1913,9 @@ details.blk[open]>summary .blk-t::after{margin-bottom:-1px;transform:rotate(225d
 .check input[type=checkbox]:not(.switch)::before{content:"";position:absolute;inset:-5px}   /* a 26 px tap area round the 16 px box (WCAG 2.5.8) */
 .check input[type=checkbox]:not(.switch):checked{background:var(--ink);border-color:var(--ink)}
 .check input[type=checkbox]:not(.switch):checked::after{content:"";width:8px;height:4px;border-left:1.8px solid var(--on-ink);border-bottom:1.8px solid var(--on-ink);transform:translateY(-1px) rotate(-45deg)}
+.check input[type=radio]{appearance:none;flex:none;margin:2px 0 0;width:16px;height:16px;border:1.5px solid var(--edge);border-radius:50%;background:var(--surface);cursor:pointer}   /* the checkbox's edge, round: the browser's own 1 px ring came out at 2.85:1 in light */
+.check input[type=radio]:checked{border:5px solid var(--ink)}   /* a border, not a fill, so forced colours keep it */
+.check input[type=radio]:disabled{opacity:.5;cursor:default}
 .check .field-h{display:block}
 .checks{display:grid;gap:var(--s2);margin:var(--s3) 0}
 /* NEW: a switch is a checkbox with class="switch" role="switch"; it saves itself */
@@ -3838,6 +3843,21 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .tier-bar{position:sticky;top:calc(var(--top-h,52px) + var(--s2));z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);padding:var(--s2) var(--s3,12px);margin:0 0 var(--s2);background:var(--surface,var(--bg));border:1px solid var(--accent);border-radius:var(--r-s,6px)}
 .tier-bar select.input{width:200px;max-width:100%}
 .tier-it select.input{width:160px;max-width:100%}
+.tier-h{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px var(--s3);white-space:normal}
+.tier-stop{display:inline-flex;align-items:center;gap:var(--s2);min-width:0}
+.tier-stop-l{flex:none;font-size:var(--fs-meta);color:var(--ink-2);white-space:nowrap}
+/* Two fixed widths, so every "Stops at" menu starts at the same x; wider where a language's words need it */
+.tier-stop select.input{width:var(--tier-stop-w,150px)}
+.tier-it select.tier-move,.blk-a select.tier-pause{width:var(--tier-act-w,120px)}
+html:lang(de){--tier-act-w:166px}html:lang(es){--tier-stop-w:160px}html:lang(fr){--tier-act-w:156px;--tier-stop-w:166px}html:lang(id){--tier-act-w:138px}html:lang(it){--tier-act-w:142px;--tier-stop-w:172px}html:lang(pt){--tier-act-w:126px}
+.tier-it .frow-end{align-items:center}
+.tier-it-say{flex-basis:100%;margin:0}
+/* A long name wraps so its menus stay beside it. The classic column is narrow, so a row's "Stops at" is only read out there: the tier's head above says it for the column */
+@media (min-width:641px){.tier-it .tier-it-n{flex:1 1 180px}.blk-a:has(>.tier-stop)>.btn{min-width:var(--tier-act-w,120px)}.blk-a .tier-stop,.tier-it .tier-stop{flex:0 1 auto}
+  html:not([data-look=a]) .tier-it .tier-stop-l{display:none}html:not([data-look=a]) .tier-h{flex-direction:column;align-items:flex-start}.tier-h .sw{white-space:normal}
+  html:not([data-look=a]):is(:lang(de),:lang(es),:lang(fr),:lang(id),:lang(it),:lang(pt)) .blk-h:has(>.blk-a>.tier-stop){grid-template-columns:minmax(0,1fr)}
+  html:not([data-look=a]):is(:lang(de),:lang(es),:lang(fr),:lang(id),:lang(it),:lang(pt)) .blk-h>.blk-a:has(>.tier-stop){grid-column:1;grid-row:auto;justify-self:end;margin-top:var(--s1)}}
+@media (min-width:641px) and (max-width:860px){html:not([data-look=a]) .blk-h:has(>.blk-a>.tier-stop){grid-template-columns:minmax(0,1fr)}html:not([data-look=a]) .blk-h>.blk-a:has(>.tier-stop){grid-column:1;grid-row:auto;justify-self:end;margin-top:var(--s1)}}
 .tier-more{margin-top:var(--s2)}
 .tier-more>summary{cursor:pointer;color:var(--ink-2);font-size:var(--fs-meta);width:max-content}
 .tier-more[open]>summary{margin-bottom:var(--s2)}
@@ -3851,7 +3871,11 @@ kbd.menu-i-r{font-family:inherit;font-size:var(--fs-meta)}
 .dlg .pause-says{font-weight:var(--w-med,500)}
 .dlg .pause-until{display:grid;gap:2px;margin:4px 0 8px}
 .tier-intro { margin: 0 0 12px; }
-@media (max-width:640px){.tier-it .lr-in{flex-direction:column;align-items:stretch;gap:var(--s1)}.tier-it .frow-end{width:100%}.tier-it select.input{width:100%}}
+@media (max-width:640px){.tier-it .lr-in{flex-direction:column;align-items:stretch;gap:var(--s1)}.tier-it .frow-end{width:100%;flex-direction:column;align-items:stretch}.tier-stop{flex-direction:column;align-items:stretch;gap:2px}.tier-stop select.input,.tier-it select.input,.tier-it select.tier-move{width:100%}
+  .blk-a:has(>.tier-stop){flex-wrap:wrap;align-items:flex-end}.blk-a .tier-stop{flex:1 1 calc(var(--tier-stop-w,148px)*1.18)}.blk-a:has(>.tier-stop)>:is(.tier-pause,.btn){flex:1 0 var(--tier-pause-p,112px);max-width:none;min-width:0}
+  html:is(:lang(de),:lang(ja),:lang(ko)){--tier-pause-p:130px}html:is(:lang(fr),:lang(it)){--tier-pause-p:178px}}
+/* 641 to 700: 16px words, as on a phone, so the same menus are wider */
+@media (min-width:641px) and (max-width:700px){.tier-stop select.input{width:calc(var(--tier-stop-w,150px)*1.18)}.tier-it select.tier-move,.blk-a select.tier-pause{width:calc(var(--tier-act-w,120px)*1.18)}.blk-a:has(>.tier-stop)>.btn{min-width:calc(var(--tier-act-w,120px)*1.18)}}
 .voice-log{max-height:9rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-meta);color:var(--ink-2);background:var(--sunken);border-radius:var(--r-s,6px);padding:var(--s2,8px);margin:var(--s2,8px) 0 0}
 
 /* Hide the conversation list (views/comms.js toggleSide): the conversation takes the width. Desktop only; the phone has its own list page. */

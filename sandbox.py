@@ -24,7 +24,7 @@ SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc"
 READ_ONLY = ("core", "modules", "mcp.json", "mcp-tools", "board.jsonl", "log.jsonl", "memory.md", "run", "sessions", "files", "settings.json", ".local/bin", ".local/share/claude",
              ".hive/starter.json", ".hive/usage.json", ".hive/usage_5h.json", ".hive/usage_resets.json", ".hive/paused.json",
              ".hive/login_limits.json", ".hive/login_order.json", ".hive/provider_limits.json", ".hive/providers.json", ".hive/done", ".hive/killed",
-             ".hive/thread-status.jsonl", ".hive/approvals", ".hive/focus.jsonl")  # the bars the dash reads: the stop gate checks them; they are set through the broker
+             ".hive/thread-status.jsonl", ".hive/approvals", ".hive/focus.jsonl", ".hive/apps.json")  # apps.json: the owner's switch for their connected apps (apps.py). The bars the dash reads: the stop gate checks them; they are set through the broker
 # .hive/approvals: the cards (hive approve), set through the broker; the inbox reads them for a No's note, status for the box's own card check (G4)
 WRITABLE = ("projects", "kb", "reports/drafts")  # reports/drafts: hive-report contribute; approvals stay in reports/, out of reach
 # What a Claude run outside would load from a login folder: read-only in every box. `local` is where an older installer keeps the program itself.
@@ -665,7 +665,7 @@ def check():
 def call(req, blobs=()):
     """From inside: one request to the broker. A JSON line, then the blobs' bytes; a JSON line back."""
     s = socket.socket(socket.AF_UNIX)
-    s.settimeout({"module": 320, "fetch": 420, "order": 320}.get(req.get("verb"), 120))  # a module's clone takes the broker up to 300 s; a fetch may add one first (400 s)
+    s.settimeout({"module": 320, "fetch": 420, "order": 320, "buy": 720}.get(req.get("verb"), 120))  # a module's clone takes the broker up to 300 s; a fetch may add one first (400 s)
     try: s.connect(os.environ["HIVE_BROKER"])
     except OSError as x: sys.exit(f"can't reach the broker outside the sandbox: {x}")
     with s, s.makefile("rb") as r:

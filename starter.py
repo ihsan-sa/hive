@@ -804,8 +804,9 @@ def is_held(q):
     try: return Path(f"/proc/{q}/stat").read_text().rsplit(")", 1)[1].split()[0] in "TtZX"
     except (OSError, IndexError): return True
 
+CLAUDE_COMM = ("claude", ".claude-wrapped")   # the second is Claude Code from nixpkgs, which starts through a wrapper (seen on NixOS 26.05 and 26.11, 2026-12-24)
 def is_claude(q):
-    try: return Path(f"/proc/{q}/comm").read_text().strip() == "claude"
+    try: return Path(f"/proc/{q}/comm").read_text().strip() in CLAUDE_COMM
     except OSError: return False
 
 def let_login_save(pid, only=False):
@@ -963,7 +964,7 @@ def interrupt_step(name, post_id=None, only=None, min_s=None, then=None):
     for q in tree_of(rec["pid"])[1:]:
         try:
             st_ = Path(f"/proc/{q}/stat").read_text().rsplit(")", 1)[1].split()
-            if Path(f"/proc/{st_[1]}/comm").read_text().strip() != "claude": continue   # a direct child of the claude process
+            if not is_claude(st_[1]): continue   # a direct child of the claude process
             cmd = Path(f"/proc/{q}/cmdline").read_bytes().split(b"\0")
             out = os.readlink(f"/proc/{q}/fd/1")
         except (OSError, IndexError): continue
@@ -2014,13 +2015,15 @@ def auth_back(st, login):
         post((f"Signed in again. {f'{len(back)} agents carry on.' if len(back) > 1 else '1 agent carries on.'}" if back else "Signed in again.") + alert_pointer(), [])
 
 AUTH_AGAIN_S = 60 * 86400
-def year_pointer(login):
-    """For the posts about a login rejected again or for days: the sign-in that isn't renewed, so there's no renewal for Claude to refuse. Nothing for a company login."""
+def year_pointer(c, login, back=None):
+    """For the posts about a login rejected again or for days: the sign-in that isn't renewed, so there's no renewal for Claude to refuse. Nothing for a
+    company login or one no longer in the config. back: st["auth_before"], when only a login signed in again within AUTH_AGAIN_S is told."""
     try:
         import sandbox_inner
-        if not sandbox_inner.year_ok(STATE, login, box()): return ""
+        if back is not None and time.time() - back.get(login, 0) >= AUTH_AGAIN_S: return ""
+        if login not in [str(Path(l).expanduser()) for l in c.get("logins", [])] or not sandbox_inner.year_ok(STATE, login, box()): return ""
+        return " " + sandbox_inner.year_words(login, account_name(login))
     except Exception: return ""   # the notice matters more than its last sentence
-    return f" For a sign-in that lasts a year, type this in a terminal as the Hive's account: `hive login signin {account_name(login)} --year`."
 
 def alert_pointer():
     """For the "Signed in again" post: where to turn on phone alerts, so the next rejected login reaches an owner who is away.
@@ -2118,13 +2121,13 @@ def auth_watch(c, st):
                 post(f"Still signed out of Claude: account {account_name(login)} has been rejected for {days} day{'s' if days != 1 else ''}"
                      f"{f' and {n} agent' + (' is' if n == 1 else 's are') + ' waiting' if n else ''}. Settings > Accounts."
                      # a Windows Hive has Windows switched off inside it, so only the desktop app puts this on the screen (D, 2026-12-10)
-                     + year_pointer(login) + app_pointer(), ["person"])
+                     + year_pointer(c, login) + app_pointer(), ["person"])
                 desktop_notice(f"still signed out of Claude for {days} day{'s' if days != 1 else ''}. Open the Hive, Settings > Accounts.", c)
             continue
         if time.time() - a.get("since", 0) < c.get("auth_tell_s", 15): continue
         a["told"] = True; a["told_at"] = time.time()
         desktop_notice("sign in again to Claude. Open the Hive, Settings > Accounts.", c)
-        again = year_pointer(login) if time.time() - st.get("auth_before", {}).get(login, 0) < AUTH_AGAIN_S else ""
+        again = year_pointer(c, login, st.get("auth_before", {}))
         logins = [str(Path(l).expanduser()) for l in c.get("logins", [])]
         if any(l != login and time.time() >= st.get("limits", {}).get(l, 0) for l in logins):
             post(f"Sign in again to Claude: account {account_name(login)} has expired. Its agents moved to your other account. Settings > Accounts." + again + app_pointer(), ["person"])
@@ -3716,6 +3719,13 @@ def memory_note(first, prov=None, name=None):
         return memory.note(first) or memory.profile(first, None, name)
     except Exception: return ""
 
+def apps_note(first, prov=None):
+    """That the owner lets this chat read from their connected apps (core/apps.py, E456); "" in every other chat. Never stops a start."""
+    try:
+        import apps
+        return apps.note(first, prov)
+    except Exception: return ""
+
 def from_outside(p, queued=True):
     """A queued post from outside the person and this hive (memory.outside(): a limited user's, a door's, another Hive's, or a copy of one),
     judged when it was queued ("outside") or else now. A continuation is the starter's own. queued=False: a board post, judged on what it
@@ -3928,6 +3938,7 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     # Compacting near resume_max_context also keeps a run resumable instead of leaving an heir. 0 or absent: Claude Code's default.
     if c.get("auto_compact_window"): env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(c["auto_compact_window"])
     env.update(bg_ceiling_env(c)); env.update(auto_memory_env(c))
+    env.update(git_ceiling(tmp))  # `git add -A` in a scratch folder with no repo of its own: refused, not done to all of ~
     env = {**math_threads_env(c), **env}  # a limit already in the starter's own environment stays
     if not prov:  # config "model_ids": {"fable": "claude-fable-5-2"} pins what an alias means, without waiting for a CLI update
         for k, v in (c.get("model_ids") or {}).items(): env[f"ANTHROPIC_DEFAULT_{k.upper()}_MODEL"] = str(v)
@@ -4094,13 +4105,14 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     prompt += mem
     held = FACTS_HEAD in mem or "person-gotchas.md; hive post checks" in gn or (bool(resume) and holds_facts(slept or last_run(name)))  # this session now holds the person's facts: kept in the record (wake, inbox)
     if kind != "warden": prompt += page_edit_note(name, first)
+    if kind != "warden": prompt += apps_note(first, prov)
     if (left := next((p["left"] for p in posts if p.get("left")), None)) and not resume:
         prompt += (f" An earlier run of @{name} on {left['model']} stopped at that model's usage limit with this work under way, and you have none of its memory. "
                    f"Check the thread and the files on disk for what it already did before doing it again; its stream log is {left['out']} (search it, don't read it whole).")
     if (k := next((p["continue"] for p in posts if p.get("continue")), None)):
         prompt += guarded("wake_note", k, first.get("thread"), bool(heir_of)) or ""
     fb = next((p["fallback"] for p in posts if p.get("fallback")), None)
-    if fb: prompt += "\n\n" + FALLBACK_NOTE["codex" if fb == "fallback" and tier_of(model).startswith("codex") else fb].format(model=model, tier=tier_of(model))
+    if fb: prompt += "\n\n" + FALLBACK_NOTE["only" if fb == "fallback" and no_claude_account(c) else "codex" if fb == "fallback" and tier_of(model).startswith("codex") else fb].format(model=model, tier=tier_of(model))
     # Said once per session (a5234, 2026-11-13, load P4): a woken sleeper got it at its start; inbox.model_check asks again at call 40.
     elif kind != "warden" and not prov and not asked and not resume: prompt += step_clause(model)
     if not prov:
@@ -4792,10 +4804,17 @@ REPACK_MAX_STALL = 25   # % (PSI full avg60), where admission also holds agent s
 GIT_BUDGET = [0.0]   # deadline (time.time()) for the git calls of one backup pass; 0 = none. Four calls at 240 s each could pass 10 min.
 GIT_TIMEOUT_S = 240   # under the watchdog's 10 min for an unsaved starter.json; git add is incremental, so the next pass carries on
 
+def git_ceiling(d):
+    """The environment that keeps a git started in d, or below it, from taking a repo above d for its own."""
+    was = os.environ.get("GIT_CEILING_DIRECTORIES")
+    return {"GIT_CEILING_DIRECTORIES": os.pathsep.join([*([was] if was else []), str(d)])}
+
 def home_git(*args, input=None):
     """git in ~, made to flush each object it writes to disk. Git doesn't by default: after a power cut the newest objects came back
     empty and every backup after failed on them (111816060ea8). With a sandbox, kb is agents' to write: a repo in it has its own
-    .git/config, and git would run what that says to check its status, out here."""
+    .git/config, and git would run what that says to check its status, out here. A home with no repo of its own has no backup: git
+    looks in the folders above by itself, so each test's starter in a home under $TMPDIR committed all of the real ~, held its lock
+    or left it behind, and the real backup failed 27 times in a day (2026-12-24)."""
     if not git_fsync:
         try: v = tuple(int(n) for n in re.findall(r"\d+", subprocess.run(["git", "--version"], capture_output=True, text=True).stdout)[:2])
         except (OSError, ValueError): v = ()
@@ -4808,7 +4827,7 @@ def home_git(*args, input=None):
     sb = box()
     cmd = ["git", *(["-c", "diff.ignoreSubmodules=all", "-c", "core.fsmonitor=false"] if sb else []), *git_fsync, *PACK_LIMIT, *args]
     try: return subprocess.run(cmd, cwd=HOME, capture_output=True, text=True, errors="replace", input=input, timeout=left,
-                               env={**os.environ, "GIT_NO_LAZY_FETCH": "1"} if sb else None)
+                               env={**os.environ, **git_ceiling(HOME.parent), **({"GIT_NO_LAZY_FETCH": "1"} if sb else {})})
     except OSError as e: return subprocess.CompletedProcess(cmd, 127, "", str(e))
     except subprocess.TimeoutExpired:   # a git on a swapping host can hang for ever: the loop stopped saving starter.json for 13 min on 2026-12-19 (watchdog starter_wedged)
         return subprocess.CompletedProcess(cmd, 124, "", f"git timed out after {GIT_TIMEOUT_S} s")
@@ -5116,6 +5135,8 @@ FALLBACK_NOTE = {
              "that (the person, 2026-11-07: it doesn't matter if work is done on Claude or Codex): do the whole job as you would on Claude, "
              "builds and sims too. One difference: a fresh agent you start now waits for Claude, so hand on to an agent by name or end on a "
              "`Next:` line. You go back to Claude when you're woken after the reset.",
+    "only": "No Claude account is signed in on this install, so every run here, yours included, is on another account the person added ({model}). "
+            "That is how this install works and not a limit: do the whole job, and agents you start run on it too. Don't tell the person that Claude is out of usage.",
     "fallback": "Every Claude login is at its usage limit, so this run is on a fallback model ({model}, {tier}) because the "
                 "person's post shouldn't wait for the reset. Do only what's time-critical: answer, give an update, a small fix. "
                 "No heavy jobs, no builds or sims, and don't start other agents (they'd wait for Claude anyway). Leave the "
@@ -5127,10 +5148,20 @@ def tier_of(model):
     if not m: return "claude"
     return "codex (no extra cost)" if m[1] == "codex" else "kimi (subscription, no extra cost)" if m[1] == "kimi" else "free" if m[2].endswith(":free") else "paid, real money"
 
+def no_claude_account(c):
+    """What a Hive with no Claude sign-in runs everything on ("your ChatGPT account"), else None: no login has a credentials file and the
+    dash made the added account the fallback for every post. Not a limit, so neither the person nor the agent is told of one (E453)."""
+    fb = c.get("fallback") or {}
+    if "*" not in fb.get("for", []) or any((Path(l).expanduser() / ".credentials.json").exists() for l in c.get("logins") or []): return None
+    pv = next((pv for m in fb.get("chain", []) if (pv := provider_of(c, m)) and not pv[1].get("paused")), None)
+    return pv and ("your ChatGPT account" if family(pv[0], pv[1]) == "codex" else f"the {pv[0]} account you added")
+
 PAUSE_TELL = float(os.environ.get("HIVE_PAUSE_TELL") or 300)  # a pause is announced once it has lasted this long
 def pause_notice(c, signed_in, st=None):
     """What the person is told when no login can take work: true for this install's fallback (config.json fallback and providers), not always Codex."""
     if not signed_in:
+        if (own := no_claude_account(c)):
+            return f"No Claude account is signed in, so everything here runs on {own}. To add Claude, sign in under Settings > Accounts."
         return "No Claude account is signed in yet, so only your own asks start, on another provider if one is set up. Sign in under Settings > Accounts."
     if (hold := holder_of()):  # a demo Hive: no account of its own to unpause or sign in; the holder says why it holds (projects/demo-hives)
         try: a = holder_allowance(hold)

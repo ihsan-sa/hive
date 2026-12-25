@@ -78,6 +78,8 @@ const W = {
   "is back. The text before it is under Versions.": "に戻しました。それまでの本文はバージョンにあります。", "lines the same": "行は同じ",
   "Couldn't add it:": "追加できませんでした:", "Couldn't compare:": "比較できませんでした:", "Couldn't make it:": "作成できませんでした:", "Couldn't name it:": "名前を付けられませんでした:",
   "Couldn't open it:": "開けませんでした:", "Couldn't read the documents:": "文書を読み込めませんでした:", "Couldn't restore:": "復元できませんでした:",
+  "Not restored: the document isn't saved yet": "復元していません。文書がまだ保存されていません",
+  "The last text typed here wasn't saved. It's still on this device:": "ここで最後に入力した文章は保存されませんでした。まだこのデバイスに残っています：",
   "a chart": "グラフ", "a table": "表", "a drawing": "図", "a diagram": "ダイアグラム", "a page": "ページ", "a waveform": "波形",
   "a circuit": "回路", "an S-parameter plot": "S パラメータのグラフ", "a purchase": "購入", "an email": "メール", "code": "コード", "ink": "手書き",
 };

@@ -15,5 +15,9 @@ export default {
   "No connection. What you wrote is kept and goes by itself when you're back online.": "연결되지 않았습니다. 쓴 내용은 그대로 남아 있고, 다시 온라인이 되면 자동으로 보내집니다.",
   "Not sent. What you wrote is kept; Try again sends it.": "보내지 않았습니다. 쓴 내용은 그대로 남아 있습니다. '다시 시도'를 누르면 보내집니다.",
   "Not sent: no connection. It goes by itself when you're back online.": "보내지 않음: 연결되지 않았습니다. 다시 온라인이 되면 자동으로 보내집니다.",
+  "Keep this page open: its file is still being saved.": "이 페이지를 열어 두세요. 파일을 아직 저장하고 있습니다.",
   "no connection. It goes by itself when you're back online": "연결되지 않았습니다. 다시 온라인이 되면 자동으로 보내집니다",
+  "Before you sign in, turn on device code login in ChatGPT's security settings. On a work account, its admin turns it on.": "로그인하기 전에 ChatGPT 보안 설정에서 기기 코드 로그인(device code login)을 켜세요. 업무용 계정에서는 관리자가 켭니다.",
+  "Pictures need a paid ChatGPT plan. On the free one, Codex can't make them.": "그림을 만들려면 유료 ChatGPT 요금제가 필요합니다. 무료 요금제에서는 Codex가 그림을 만들 수 없습니다.",
+  "Open the sign-in page": "로그인 페이지 열기",
 };

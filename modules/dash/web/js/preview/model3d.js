@@ -30,10 +30,11 @@ export function mesh(q, signal) {
   return fetch(API + "model3d?" + new URLSearchParams(q), { cache: "no-store", signal }).then(said);
 }
 
-/** Comments pinned to a design's parts. doc: "path:<project path>" or "file:<post id>/<name>". */
+/** Comments pinned to a design's parts, and the parts ticked in its Parts tab. doc: "path:<its path from home>", files/<post id>/<name> for a file in a post. */
 export function notesApi(doc) {
-  const call = body => fetch(API + "notes", { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ doc, ...body }) }).then(said).then(r => r.notes || []);
-  return { list: () => call({ do: "list" }), add: n => call({ do: "add", ...n }), act: (id, what, text, reply) => call({ do: what, id, text, reply }), sent: (ids, to) => call({ do: "sent", ids, to }) };
+  const ask = body => fetch(API + "notes", { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ doc, ...body }) }).then(said), call = body => ask(body).then(r => r.notes || []), boxes = body => ask(body).then(r => r.ticks || {});
+  return { list: () => call({ do: "list" }), add: n => call({ do: "add", ...n }), act: (id, what, text, reply) => call({ do: what, id, text, reply }), sent: (ids, to) => call({ do: "sent", ids, to }),
+    ticks: () => boxes({ do: "list" }), tick: ({ kind, set, lines }) => boxes({ do: "tick", kind, set, lines }) };
 }
 
 /** The conversation a design was opened from: the item's own, else the chat the page shows. */
@@ -52,8 +53,8 @@ export function sendRow({ api, name, path, thread, onSent, called = () => null }
   let notes = [], busy = false, said = "", bad = false, backs = 0; const held = new Set();   // backs: how many answers were in when the last send went
   const due = () => notes.filter(n => n.status !== "done" && !n.sent && !held.has(n.id));
   const place = n => n.view === "sch" ? "schematic" + (n.sheet ? " sheet " + n.sheet : "") + (n.at ? ` at (${n.at.map(v => +v.toFixed(2)).join(", ")}) mm` : "")
-    : n.view === "board" ? "board" + (n.at ? ` at (${n.at.map(v => +v.toFixed(2)).join(", ")}) mm` : "")
-    : n.view === "chip" ? "layout" + (n.at ? ` at (${n.at.map(v => +v.toFixed(3)).join(", ")}) µm` : "") : n.view === "plot" ? "plot" + (n.at ? ` at x = ${+n.at[0].toPrecision(6)}, y = ${+n.at[1].toPrecision(6)}` : "") : "3D model";
+    : n.view === "board" ? "board" + (n.sheet ? " in " + n.sheet : "") + (n.at ? ` at (${n.at.map(v => +v.toFixed(2)).join(", ")}) mm` : "")
+    : n.view === "chip" ? "layout" + (n.at ? ` at (${n.at.map(v => +v.toFixed(3)).join(", ")}) µm` : "") : n.view === "plot" ? "plot" + (n.sheet ? " " + n.sheet : "") + (n.at ? ` at x = ${+n.at[0].toPrecision(6)}, y = ${+n.at[1].toPrecision(6)}` : "") : "3D model";
   async function send() {
     const ns = due(), th = to(); if (!ns.length || !th || busy || C && !C.maySend()) return;
     busy = true; said = ""; bad = false; paint();
@@ -455,24 +456,31 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     }
 
     // ---- the Real look (reallook.js): fetched the first time it is asked for. It dresses the same parts, so picking, moving, hiding and cutting them go on working ----
-    let look = null, wantReal = false, more = false;
+    let look = null, wantReal = false, more = false, rays = null;
     async function realLook(on = !wantReal) {
       wantReal = on; realB.setAttribute("aria-pressed", String(on));
       if (on && !look) {
         const was = [status.textContent, status.hasAttribute("data-how")];
         realB.disabled = true; say(tr("Making the real look. The first time takes a few seconds."));
         try {
-          const [m, face] = await Promise.all([import("./reallook.js"), real()]); if (dead) return;
+          const [m, face, { traced }] = await Promise.all([import("./reallook.js"), real(), import("./traced.js")]); if (dead) return;
           let l; for (const p of parts) p.o.position.copy(p.p0);   // made with every part in its place, then each goes back to where it was
           try { l = m.realLook({ T, renderer, scene, camera, model, kind: o => { const k = /_(copper|pad|via|silkscreen|soldermask|PCB)(?:_\d+)?$/.exec(meshName(o)); return k && instName(raw(o.parent || o)) ? k[1] : null; }, face, small: touch() }); } finally { parts.forEach(place); model.updateMatrixWorld(true); }
           if (!l || !await l.ready) { if (l) l.dispose(); throw new Error(tr("a picture of the board is missing")); }
           if (dead) return l.dispose(); look = l; say(...was);
+          if (face.ray) rays = traced({ canvas, ask: face.ray, view: seenFrom, hold: () => { controls.enableDamping = false; controls.update(); controls.enableDamping = true; } });
         } catch (e) { if (dead) return; wantReal = false; realB.setAttribute("aria-pressed", "false"); say(tr("The real look didn't come:") + " " + (e.message || e)); }
         realB.disabled = false; if (!look) return;
       }
       if (!look || look.on === wantReal) return;
       look.set(wantReal); if (edges) edges.visible = !wantReal; canvas.toggleAttribute("data-real", wantReal);
       repaint(); section(secAxis.value, +sec.value / 1000);
+    }
+    /** Where the look is seen from, as cad.py pcb_ray takes it: the picture's size, then the eye and what it looks at. "": the look is off, or the board isn't as its file has it. */
+    function seenFrom() {
+      if (!look.on || sel || explodeK || secAxis.value || parts.some(p => p.moved.lengthSq()) || off().length) return "";
+      const { width: w, height: H } = canvas, k = Math.min(1, Math.sqrt(2.4e6 / (w * H)));   // 2.4 million pixels are enough: more take longer and hardly show
+      return [Math.round(w * k), Math.round(H * k), ...[camera.position, controls.target].flatMap(p => [p.x, p.y - look.mid.y, p.z].map(v => (v * 1000).toFixed(4)))].join();
     }
 
     // ---- the dark lines along the edges, made after the first picture ----
@@ -614,7 +622,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       if (controls.update()) need = true;
       if (!need && !more) return; const moved = need; need = false;
       if (look && look.on) more = look.draw(moved); else { more = false; renderer.render(scene, camera); }   // the real look goes on sharpening for a second once the view rests
-      if (moved) { placePins(); if (measuring) drawRule(); }
+      if (moved) { placePins(); if (measuring) drawRule(); if (rays) rays.drew(); }
     };
 
     node._esc = () => { if (measuring) { if (ruler.length) { ruler = []; drawRule(); } else measure(false); } else choose(null); };
@@ -656,7 +664,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
         if (v.ruler) { measure(true); ruler = v.ruler.map(p => new T.Vector3(...p)); drawRule(); }
         const o = v.ask && (v.ask.of ? (findPart(v.ask.of) || {}).o : model); if (o) askAt(o, new T.Vector3(...v.ask.at), v.ask.words);   // a comment half written when a save came in
       },
-      dispose: () => { cancelAnimationFrame(raf); if (look) look.dispose(); ro.disconnect(); tc.dispose(); controls.dispose(); put(); },
+      dispose: () => { cancelAnimationFrame(raf); if (rays) rays.stop(); if (look) look.dispose(); ro.disconnect(); tc.dispose(); controls.dispose(); put(); },
     });
 
     const loader = new GLTFLoader();
@@ -688,7 +696,7 @@ export function modelView(it, opts = {}) {
   if (!/\.gltf$/i.test(it.name)) return designView(it, { ...opts, domain: model });
   const root = h("div", { class: "m3d-wrap" }, h("p", { class: "m3d-status meta" }, tr("A project's .gltf doesn't show here yet; attach it, or export a .glb.")));
   if (it.kb) return root;
-  const v = viewer(`/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`, { name: it.name, doc: `file:${it.id}/${it.name}`, thread: () => threadOf(it) });   // its .bin and textures sit beside it
+  const v = viewer(`/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`, { name: it.name, doc: `path:files/${it.id}/${it.name}`, thread: () => threadOf(it) });   // its .bin and textures sit beside it
   root.replaceChildren(h("div", { class: "m3d-tools" }, ...v.tools), v.node); return root;
 }
 function model(F) {
@@ -708,7 +716,7 @@ function model(F) {
       const { data: r, ver } = await F.load("model3d", file), mesh = `${r.key}/${r.f}`;
       if (last && last.mesh === mesh && was) return { ...last.made, ver };
       const v = viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: it.name, big: r.size > 8e6, room: st.room,
-        doc: it.kb ? "path:" + F.place.path : "file:" + file.file, thread: st.thread, from: was && was.at ? was.at() : null, rev: () => st.rev, onRev: st.goRev, onAim: on => { st.aim = on; } });
+        doc: "path:" + F.place.path, thread: st.thread, from: was && was.at ? was.at() : null, rev: () => st.rev, onRev: st.goRev, onAim: on => { st.aim = on; } });
       if (was) await v.ready;
       last = { mesh, made: { node: v.node, tools: v.tools, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => v.loadNotes() } };
       return { ...last.made, ver };

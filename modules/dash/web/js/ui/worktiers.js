@@ -54,8 +54,8 @@ export function tierState(t) {
 }
 const STATE_HINT = { inuse: "new work in this tier can start", paused: "nothing new in this tier starts until the pause ends; running work pauses gently or stops now, as the pause says", atstop: "the week's usage is past this tier's stop point; it runs again when the week resets", killed: "this tier never starts anything" };
 const levelText = t => [t.pause_at != null ? `pauses gently at ${t.pause_at}%` : "", t.stop_at != null ? `stops now at ${t.stop_at}%` : ""].filter(Boolean).join(" and ");
-const stopText = t => String(t.id) === OFF ? "Nothing in it runs." : (t.stop == null ? "Runs until your accounts reach their own limits." : `Starts nothing new past ${t.stop}% of the week's usage.`)
-  + (levelText(t) ? ` It ${levelText(t)} of the week's usage, and runs again once usage is back under.` : "");
+// The stop itself is in the head's own menu ("Stops at"), so this line says only what that menu doesn't.
+const stopText = t => String(t.id) === OFF ? "Nothing in it runs." : levelText(t) ? `It ${levelText(t)} of the week's usage, and runs again once usage is back under.` : null;
 
 /** The tier a focus or thread sits in, as the page shows it: thread placement (exact, else the longest glob), else its focus, else the default. */
 // fnmatch.fnmatchcase, as core/tiers.py matches: * any run, ? one character, [seq] and [!seq] one of (or none of) a set
@@ -123,7 +123,10 @@ async function change(op, body, done, what, saved) {
 const nextAt = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d.getTime() / 1e3; };
 const nextMonday = () => { const d = new Date(), n = ((8 - d.getDay()) % 7) || 7; return nextAt(n, 9); };
 const PAUSES = [["3h", "For 3 hours", () => Math.round(Date.now() / 1e3 + 3 * 3600)], ["tom", "Until tomorrow 9:00", () => nextAt(1, 9)], ["mon", "Until Monday 9:00", nextMonday], ["none", "Until I resume it", () => null]];
-const STOPS = [["none", "No stop of its own"], ...[95, 90, 85, 80, 70, 60, 50, 40, 30].map(v => [String(v), `Stop at ${v}% of the week`])];
+const weekShare = v => (v == null ? "No stop" : `${v}% of the week`);
+const STOPS = cur => [["none", weekShare(null)], ...[...new Set([95, 90, 85, 80, 70, 60, 50, 40, 30, ...(typeof cur === "number" ? [cur] : [])])].sort((a, b) => b - a).map(v => [String(v), weekShare(v)])];   // a stop set from the command line (65) shows as itself
+const stopOpts = (cur, on) => STOPS(cur).map(([v, l]) => h("option", { value: v, selected: on && lvlVal(cur) === v ? "" : null }, l));
+const stopMenu = (attrs, opts) => h("label", { class: "tier-stop" }, h("span", { class: "tier-stop-l" }, "Stops at"), h("select", { class: "input", disabled: isBusy("tiers-stop") || isBusy("tiers-limit") || null, ...attrs }, opts));
 // Usage levels (core/tiers.py levels; the starter checks every few seconds): past the gentle one the tier pauses gently, past the hard one it stops now,
 // and once usage is back under, the pause lifts by itself. A Resume you press holds until usage next drops under that level.
 const LEVELS = (pre, cur) => [["none", pre === "pause gently" ? "No usage level to pause gently" : "No usage level to stop now"],
@@ -176,12 +179,23 @@ function itemRow(kind, x, t, done) {
     h("div", { class: "lr-in frow fsplit" },
       h("label", { class: "tier-it-n" }, h("input", { type: "checkbox", class: "tier-pick", checked: on, "aria-label": `Select ${label}`, onclick: (e, el) => pick(key, e, el, done) }),
         h("span", null, h("span", { class: "muted" }, (kind === "thread" && x.includes("*") ? "Threads" : KIND[kind]) + " "), h("b", null, label))),
-      h("span", { class: "frow-end" }, h("select", { class: "input", "aria-label": `Move ${label} to`, title: `Move ${label} to another tier`, disabled: isBusy("tiers-set") || null,
+      h("span", { class: "frow-end" }, kind === "focus" ? rowStop(x, t, label, done) : null, h("select", { class: "input tier-move", "aria-label": `Move ${label} to`, title: `Move ${label} to another tier`, disabled: isBusy("tiers-set") || null,
         onchange: e => moveMany([key], e.target.value, done) },
         h("option", { value: "", selected: "" }, "Move to…"),
         tiers().filter(z => z.id !== t.id).map(z => h("option", { value: String(z.id) }, z.name)),
-        kind !== "focus" ? h("option", { value: "_unset" }, kind === "thread" ? (lookA() ? "Follow its project" : "Follow its focus") : "Take out of tiers") : null))));
+        kind !== "focus" ? h("option", { value: "_unset" }, kind === "thread" ? (lookA() ? "Follow its project" : "Follow its focus") : "Take out of tiers") : null)),
+      kind === "focus" ? limitSaid(x, "tier-it-say") : null));
 }
+/** A project's own "Stops at". While it shares its tier, that tier's stop shows as the current choice; one of its own gives it a tier of its own (setLimit). */
+function rowStop(fid, t, label, done) {
+  if (String(t.id) === OFF) return null;
+  const own = aloneIn(t, fid);
+  return stopMenu({ "aria-label": `Stop point for ${label}`, "data-stop": "focus:" + fid, "data-key": "v" + PL.n, title: own ? "Past this share of the week's usage, nothing new in this project starts." : "It follows its tier's stop. Pick one of its own and it moves to a tier of its own, named after it.",
+    onchange: e => setLimit(fid, e.target.value, done) },
+    own ? stopOpts(t.stop, true) : [h("optgroup", { label: tr("Its tier's stop") }, h("option", { value: "", selected: "" }, weekShare(t.stop))), h("optgroup", { label: tr("A stop of its own") }, stopOpts(null, false))]);
+}
+// A save draws its menu anew (a project's row even moves to another tier's list), which drops the keyboard: give it back once, unless it went elsewhere meanwhile.
+const backTo = k => requestAnimationFrame(() => { const a = document.activeElement, n = document.querySelector(`select[data-stop="${CSS.escape(k)}"]`); if (n && (!a || a === document.body)) n.focus({ preventScroll: true }); });
 /** The bar over the tiers while rows are ticked: how many, where to move them, clear. */
 function selBar(done) {
   const keys = [...T.sel], n = keys.length; if (!n) return null;
@@ -200,7 +214,7 @@ function tierBlock(t, done) {
   const paused = !!t.paused && id !== OFF && k === "paused";
   const pauseMenu = id === OFF ? null : paused
     ? button(autoPaused(t) ? "Resume anyway" : "Resume", () => change("resume", { tier: id }, done, `${t.name} runs again.`), { size: "s", busy: isBusy("tiers-resume"), title: autoPaused(t) ? "It runs past its usage level until usage next drops back under it" : null })
-    : h("select", { class: "input", "aria-label": `Pause ${t.name}`, title: `Pause ${t.name}: nothing new in it starts; what is running is asked to stop`, disabled: isBusy("tiers-pause") || null,
+    : h("select", { class: "input tier-pause", "aria-label": `Pause ${t.name}`, title: `Pause ${t.name}: nothing new in it starts; what is running is asked to stop`, disabled: isBusy("tiers-pause") || null,
       onchange: e => { const [m, v] = e.target.value.split(":"), c = PAUSES.find(p => p[0] === v); if (!c || !MODE_SAYS[m]) return;
         const go = () => { const u = c[2](); change("pause", { tier: id, until: u, mode: m }, done, `${t.name} is ${m === "hard" ? "stopped" : "pausing gently"} ${u ? "until " + whenText(u) : "until you resume it"}.`); };
         // Stop now ends every agent's turn in the tier, so it asks first, as Pause all and a focus's Pause do (design pass 1218 #3); gently goes on one pick.
@@ -208,16 +222,16 @@ function tierBlock(t, done) {
         confirm({ title: `Stop ${t.name} now?`, ok: "Stop now", kind: "danger", body: [h("p", { class: "pause-says" }, MODE_SAYS.hard.says), h("p", { class: "meta" }, c[1])], onOk: go }); } },
       h("option", { value: "", selected: "" }, "Pause…"),
       ["gentle", "hard"].map(m => h("optgroup", { label: MODE_SAYS[m].label }, PAUSES.map(([v, l]) => h("option", { value: `${m}:${v}`, title: MODE_SAYS[m].says }, l)))));
+  const stop = id === OFF ? null : stopMenu({ "aria-label": `Stop point for ${t.name}`, "data-stop": "tier:" + id, title: "Past this share of the week's usage, nothing new in this tier starts",
+    onchange: e => change("stop", { tier: id, pct: e.target.value }, done, `${t.name}: stop point saved.`).then(() => backTo("tier:" + id)) }, stopOpts(t.stop, true));
   const items = ["focus", "thread", "job"].flatMap(kind => (holds[kind] || []).slice().sort((a, b) => (kind === "focus" ? focusName(a).localeCompare(focusName(b)) : a.localeCompare(b))).map(x => itemRow(kind, x, t, done)));
   const rn = T.rename[id] ?? t.name;
-  return block({ title: t.name + (t.default ? " (default)" : ""), sub: stopText(t), state: statusLabel(k, words, { title: autoPaused(t) ? AUTO_HINT : STATE_HINT[k] }), key: "tier-" + id, actions: pauseMenu },
+  const name = t.name + (t.default ? " (default)" : ""), state = statusLabel(k, words, { title: autoPaused(t) ? AUTO_HINT : STATE_HINT[k] });
+  // Name and state share one cell beside the menus: the state goes under a long name instead of cutting it.
+  return block({ title: id === OFF ? name : h("span", { class: "tier-h" }, h("span", null, name), state), sub: stopText(t), state: id === OFF ? state : null, key: "tier-" + id, actions: id === OFF ? null : [stop, pauseMenu] },
     h("div", { class: "tier-drop", "data-key": "drop", ...dropZone(id, done) },
       items.length ? h("ul", { class: "list tier-items" }, items) : h("p", { class: "field-h" }, t.default ? (lookA() ? "Every project you don't place goes here." : "Every focus you don't place goes here.") : "Nothing is in this tier. Drag something here, or move it from its own tier.")),
-    id === OFF ? null : h("details", { class: "tier-more", "data-key": "more", open: T.open[id] ? "" : null, ontoggle: e => { T.open[id] = e.target.open; } }, h("summary", null, "Stop point, usage levels, name and more"),
-    h("div", { class: "frow" },
-      field("Start nothing new past", h("select", { class: "input", "aria-label": `Stop point for ${t.name}`, title: "Past this share of the week's usage, nothing new in this tier starts", onchange: e => change("stop", { tier: id, pct: e.target.value }, done, `${t.name}: stop point saved.`) },
-        STOPS.map(([v, l]) => h("option", { value: v, selected: (t.stop == null ? "none" : String(t.stop)) === v ? "" : null }, v === "none" ? l : `${v}% of the week`)))),
-      t.default ? null : button("Make default", () => change("default", { tier: id }, done, `Work with no tier now goes to ${t.name}.`), { size: "s", kind: "quiet" })),
+    id === OFF ? null : h("details", { class: "tier-more", "data-key": "more", open: T.open[id] ? "" : null, ontoggle: e => { T.open[id] = e.target.open; } }, h("summary", null, "Automatic pause, name and more"),
     h("div", { class: "frow", "data-key": "levels" },
       [["pause_at", "pause gently", "Pause gently past", "Past this share of the week's usage, the tier pauses gently: agents finish to a good stopping point"], ["stop_at", "stop now", "Stop now past", "Past this share of the week's usage, the tier stops now: agents end their turn at their next step"]].map(([k, pre, lab, tip]) =>
         field(lab, h("select", { class: "input", "aria-label": `Usage level to ${pre} for ${t.name}`, title: tip, disabled: isBusy("tiers-levels") || null,
@@ -226,6 +240,7 @@ function tierBlock(t, done) {
     h("form", { class: "frow", onsubmit: e => { e.preventDefault(); const v = (T.rename[id] || "").trim(); if (v && v !== t.name) change("rename", { tier: id, name: v }, done, `Renamed to ${v}.`, () => { delete T.rename[id]; }); } },
       h("div", { class: "frow-grow", "data-size": "s" }, field("Name", input({ value: rn, maxlength: 40, "aria-label": `Name of ${t.name}`, oninput: e => { T.rename[id] = e.target.value; } }))),
       button("Rename", null, { type: "submit", size: "s", kind: "quiet" }),
+      t.default ? null : button("Make default", () => change("default", { tier: id }, done, `Work with no tier now goes to ${t.name}.`), { size: "s", kind: "quiet" }),
       t.default ? null : button("Remove tier", () => { confirm({ title: `Remove ${t.name}?`, body: ["What it holds moves to the default tier."], ok: "Remove", kind: "danger", onOk: () => change("drop", { tier: id }, done, `Removed ${t.name}.`) }); }, { size: "s", kind: "danger" }))));
 }
 
@@ -235,12 +250,14 @@ function logBlock() {
     log.length ? h("ul", { class: "plain tier-log" }, log.map((e, i) => h("li", { "data-key": String(i) }, h("span", null, e.text), h("span", { class: "muted" }, ` · ${e.who === "you" ? "you" : "an agent you asked"}, ${ago(e.at * 1e3)}`)))) : h("p", { class: "field-h" }, "Changes you make here show up in this list."));
 }
 
+const STOP_SAYS = "Each plan has its own week. With a stop at 60%, new agents in the tier only use plans that are under 60%. Agents already at work carry on, and a sleeping agent still wakes when it gets a message. Give a project its own stop and it gets a tier of its own.";
 export function tiersSection(ctx) {
   if (!can("tier")) return null;
   const done = ctx.update;
   if (T.data && T.sel.size) { const have = new Set(allKeys()); [...T.sel].forEach(k => { if (!have.has(k)) T.sel.delete(k); }); }
   const body = !T.data ? waiting(T.err, "Reading…", "the tiers")
     : [h("p", { class: "tier-intro" }, "Pause a tier and nothing new in it starts; running work is asked to stop. Tick rows or drag one to move it."),
+      h("p", { class: "tier-intro" }, STOP_SAYS),
       selBar(done),
       T.say ? h("p", { class: "fmsg", "data-tone": T.say.tone, role: "status" }, T.say.text) : null,
       blocks(...tiers().map(t => tierBlock(t, done)), logBlock()),
@@ -371,13 +388,37 @@ export function pausedStrip(kind, id, fid, done) {
 // on the project page"). Pause goes through askPause above. The limit is the stop point of the project's tier: a project with a tier to itself
 // changes that tier's stop; one that shares a tier (most sit in the default one) gets a tier of its own, named after it, with that stop, so the
 // limit holds for this project alone and a later Pause can end at a set time. The Off tier has no limit to set (a paused project sits there).
-const PL = { f: null, say: null };
+const PL = { f: null, say: null, n: 0 };   // n: the menus' data-key. A new one after each save draws them anew, so after a refusal they show the stop that holds, not the one picked
+const limitSaid = (fid, cls) => PL.f === fid && PL.say ? h("p", { class: "fmsg " + cls, "data-key": "limit-said", "data-tone": PL.say.tone, role: "status" }, PL.say.text) : null;
 const tierName = fid => { const base = (focusById(fid) ? focusName(fid) : fid).replace(/[^A-Za-z0-9 ._-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^[^A-Za-z0-9]+/, "").slice(0, 40).trim() || "Project " + fid.slice(0, 30);
   const taken = n => tiers().some(t => t.name.toLowerCase() === n.toLowerCase());
   if (!taken(base)) return base;
   for (let i = 2; i < 100; i++) { const n = base.slice(0, 37).trim() + " " + i; if (!taken(n)) return n; }
   return "Project " + Date.now().toString(36); };
 const aloneIn = (t, fid) => !!t && !t.default && String(t.id) !== OFF && ((t.holds || {}).focus || []).includes(fid) && !((t.holds || {}).focus || []).some(x => x !== fid) && !["thread", "job"].some(k => ((t.holds || {})[k] || []).length);
+/** Put a project into its new tier with what its old one had. A new tier runs, so the old one's pause and usage levels go onto it BEFORE the project moves in:
+ *  a paused project stays paused. d is the server's answer to "new", so a pause made on another device a moment ago counts too.
+ *  A step that fails before the move takes the empty tier away again. After the move is sent it stays, whatever came back: dropping it would put the project in the default tier. */
+async function moveOwn(fid, id, d) {
+  const send = b => post("/api/work-tiers", b), list = (d.tiers || []).filter(z => String(z.id) !== id), at = list.find(z => ((z.holds || {}).focus || []).includes(fid)) || list.find(z => z.default) || {};
+  let sent = false;
+  try {
+    if (String(at.id) === OFF) throw new Error(tr("it was paused a moment ago. Resume it first."));
+    if (at.pause_at != null || at.stop_at != null) await send({ op: "levels", tier: id, pause_at: lvlVal(at.pause_at), stop_at: lvlVal(at.stop_at) });
+    const q = at.paused, now = Date.now() / 1e3;
+    if (q && (q.until == null || q.until > now)) {
+      const mode = q.mode ? { mode: q.mode } : {};
+      // Resume all lifts only the pauses Pause all made, so that one is made again, unless it would also stop a tier that runs now.
+      const all = q.all && d.hold && list.every(z => String(z.id) === OFF || (z.paused && z.paused.auto !== "usage" && (z.paused.until == null || z.paused.until > now)));
+      // A usage pause lifts by itself once usage is back under, and only the starter can make one: a pause sent from here is one by hand, and the starter leaves
+      // those alone. So this one ends after 3 minutes, and the starter's next check pauses the tier by the levels above if usage is still past them.
+      const until = q.auto === "usage" ? Math.round(now + 180) : q.until ?? null;
+      await send({ op: "pause", tier: all ? "all" : id, until, ...mode });
+    }
+    sent = true;
+    return await send({ op: "set", what: "focus:" + fid, tier: id });
+  } catch (e) { if (!sent) await send({ op: "drop", tier: id }).catch(() => {}); throw e; }
+}
 async function setLimit(fid, v, done) {
   const p = pauseOf("focus", fid); if (!p || !v) return;
   const t = p.t, name = focusById(fid) ? focusName(fid) : fid, words = v === "none" ? "no weekly limit of its own" : `stops at ${v}% of the week`;
@@ -388,14 +429,14 @@ async function setLimit(fid, v, done) {
       if (aloneIn(t, fid)) return post("/api/work-tiers", { op: "stop", tier: String(t.id), pct: v });
       const n = tierName(fid), made = await post("/api/work-tiers", v === "none" ? { op: "new", name: n } : { op: "new", name: n, pct: v });
       const nt = (made.tiers || []).find(z => z.name === n); if (!nt) throw new Error("the new tier didn't show up");
-      return post("/api/work-tiers", { op: "set", what: "focus:" + fid, tier: String(nt.id) });
+      return moveOwn(fid, String(nt.id), made);
     }, done, what);
     if (r === false) return;
     if (r && r.tiers) { T.data = r; T.at = Date.now(); }
     PL.say = { text: `Saved: ${words}.`, tone: "good" };
     const said = PL.say; setTimeout(() => { if (PL.say === said) { PL.say = null; done && done(); } }, 6000);
   } catch (e) { PL.say = { text: `Nothing changed: ${e.message}`, tone: "bad" }; loadTiers(done, true); }
-  done && done();
+  PL.n++; done && done(); backTo("focus:" + fid);
 }
 /** The row under a project's name: where it stands (Running, Paused…, Stopped at its limit), Pause… or Resume, and its weekly limit.
  *  null before the tiers are read or without the right to change them. */
@@ -408,12 +449,12 @@ export function projectControls(fid, done) {
   const pause = p.held ? null : button("Pause…", () => askPause("focus", fid, null, done), { size: "s", kind: "quiet", icon: "pause", cls: "pj-pause", title: PAUSE_SAYS, busy: isBusy("tiers-pause") || isBusy("tiers-set") });
   const cur = t.stop == null ? "none" : String(t.stop);
   const limit = off ? null : h("label", { class: "pj-limit", "data-key": "pj-limit" }, h("span", { class: "pj-limit-l" }, "Weekly limit"),
-    h("select", { class: "input", "aria-label": "Weekly limit for this project",
+    h("select", { class: "input", "aria-label": "Weekly limit for this project", "data-stop": "focus:" + fid, "data-key": "v" + PL.n,
       title: shared ? `It shares the ${t.name} work tier${t.default ? " with everything that has no tier of its own" : ""}; a limit set here gives this project a tier of its own.` : "Past this share of the week's usage, nothing new in this project starts.",
       disabled: isBusy("tiers-limit") || null, onchange: e => setLimit(fid, e.target.value, done) },
       shared ? h("option", { value: "", selected: "" }, `${t.name} tier: ${t.stop == null ? "no limit" : t.stop + "% of the week"}`) : null,
-      STOPS.map(([v, l]) => h("option", { value: v, selected: !shared && cur === v ? "" : null }, v === "none" ? "No limit of its own" : l.replace("Stop at", "Stops at")))));
-  const say = PL.f === fid && PL.say ? h("p", { class: "fmsg pj-ctl-say", "data-tone": PL.say.tone, role: "status" }, PL.say.text) : null;
+      STOPS(shared ? null : t.stop).map(([v, l]) => h("option", { value: v, selected: !shared && cur === v ? "" : null }, v === "none" ? "No limit of its own" : `Stops at ${l}`))));
+  const say = limitSaid(fid, "pj-ctl-say");
   return h("div", { class: "pj-ctl", "data-key": "pj-ctl", role: "group", "aria-label": "Run, pause and limit" }, state, pause, limit,
     h("a", { class: "pj-ctl-more", href: tiersAt(), title: "Every tier, pause and limit" }, "All limits"), say);
 }

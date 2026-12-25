@@ -9,6 +9,7 @@ case "$d" in "[systemd-run]"*) ;; *) exit 0;; esac
 cmd=${d#"[systemd-run] "}; f=${cmd%% *}
 th=$( { [ -f "$f" ] && grep -o -m1 -- '--thread [0-9a-z-]\+' "$f"; } | cut -d' ' -f2)
 r=$(systemctl --user show "$u" -p Result -p ExecMainStatus --value | tr '\n' ' ')
+lim=$(systemctl --user show "$u" -p RuntimeMaxUSec --value)   # read here, with the result: after the wait below the unit may be gone or be a new run
 # heavy --notify already posted "finished rc N @owner" in its thread when the job exited; a second post here only adds noise
 case "$cmd" in *"heavy --notify "*) case "$r" in exit-code*) exit 0;; esac;; esac
 # units named <agent>-<job> (a419d-grid) belong to that agent: name it, or the post reaches nobody (a8e73, 2026-12-18: 7 in 3 days unread)
@@ -41,7 +42,12 @@ for l in sys.stdin:
 sys.exit(1)' "$o" "$(cut -d' ' -f2 <<<"$r")" "$ths" && exit 0
   done
 fi
+# Stopped by the time limit it was started with: for a server or a watcher that is the planned end, so don't say its work never happened
+# (a4ce3-phone-copy, 2026-12-24: its test had ended 20 min before; the notice said nothing had happened).
+not="What it was meant to do has not happened."
+[[ "$r" == timeout* && -n "$lim" && "$lim" != infinity ]] &&
+  not="It was still running when its own time limit ($lim) stopped it: normal for a server or a watcher, but a job was cut short."
 cmd=${cmd//\`/}   # a backtick would close the code span, and an @name after it would count as a mention
 hive post "${as[@]}" --thread "${th:-timers}" <<X
-${at}A scheduled job failed and did not finish: \`${cmd:0:160}\` (unit \`$u\`, result $r). What it was meant to do has not happened.$again \`journalctl --user -u $u\` shows its output.
+${at}A scheduled job failed and did not finish: \`${cmd:0:160}\` (unit \`$u\`, result $r). $not$again \`journalctl --user -u $u\` shows its output.
 X

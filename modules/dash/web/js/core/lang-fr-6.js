@@ -2,16 +2,12 @@
 // Exact English keys, as in lang-fr.js; __patterns for a line with a number or a name. Merged in lang.js.
 export default {
   "Astra": "Astra",
-  "Fable 5.2": "Fable 5.2",
   "Alt+Shift+S": "Alt+Shift+S",
   "Ctrl+Alt+S": "Ctrl+Alt+S",
   "Hive": "Hive",
   "Hive": "Hive",
   "Claude": "Claude",
   "Codex": "Codex",
-  "Haiku 5.5": "Haiku 5.5",
-  "Opus 5.5": "Opus 5.5",
-  "Sonnet 5.5": "Sonnet 5.5",
   "Aa": "Aa",
   "npm install -g @openai/codex": "npm install -g @openai/codex",
   "~/projects/project/file.txt": "~/projects/project/file.txt",

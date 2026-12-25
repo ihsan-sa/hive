@@ -5,18 +5,20 @@ KiCad draws them: kicad-cli exports one SVG per board layer and one per schemati
 vias, wires, labels, pins), read from the files' s-expressions, all in the SVGs' own coordinates (board and sheet mm).
 Nothing here edits a file. dash.py loads it on first use (cad_mod()) and serves /api/cad/*.
 """
-import hashlib, importlib.util, json, math, os, re, shutil, subprocess, sys, threading, time
+import hashlib, importlib.util, itertools, json, math, os, re, shutil, subprocess, sys, threading, time, types
 from pathlib import Path
 
 
-def _shown():
-    """shownfile.py, one copy for the whole page: how a file an agent may have written is opened."""
-    if "shownfile" not in sys.modules:
-        s = importlib.util.spec_from_file_location("shownfile", Path(__file__).resolve().with_name("shownfile.py")); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); sys.modules["shownfile"] = m
-    return sys.modules["shownfile"]
+def _one(name):
+    """A module beside this one, one copy for the whole page."""
+    if name not in sys.modules:
+        s = importlib.util.spec_from_file_location(name, Path(__file__).resolve().with_name(name + ".py")); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); sys.modules[name] = m
+    return sys.modules[name]
 
 
-S = _shown()
+S = _one("shownfile")   # how a file an agent may have written is opened
+R = _one("pcbray")      # the boards the ray tracer has on the card
+B = _one("pcbbody")     # a stand-in for a part model that is missing
 
 CACHE = Path(os.environ.get("HIVE_CAD_CACHE") or Path.home() / ".cache" / "hive-cad")
 VERSION = 5   # bump when the index's shape changes, so old caches are rebuilt
@@ -113,6 +115,9 @@ def _lock(key):
 
 
 JOB_MEM = os.environ.get("HIVE_CAD_MEM", "6G")   # a big board can need GBs to export: each job runs in a memory scope of its own, so an overrun ends that job, not the dash
+AHEAD = threading.local()   # .job is set in warm.py's thread, which draws what nobody has asked for yet: its jobs give way to the rest of the machine ({"fast": True}: no longer) and get less memory
+AHEAD_MEM = os.environ.get("HIVE_WARM_MEM", "3G")
+_AHEAD_N = itertools.count(1)
 TOO_BIG = "too big to draw here: it needed more than %s of memory" % JOB_MEM
 
 _scope_ok = None
@@ -143,7 +148,13 @@ def _scoped(cmd):
         w = shutil.which("systemd-run")
         try: _scope_ok = bool(w) and subprocess.run([w, "--user", "--scope", "--quiet", "-p", "MemoryMax=" + JOB_MEM, "true"], capture_output=True, timeout=20).returncode == 0
         except (OSError, subprocess.SubprocessError): _scope_ok = False
-    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=" + JOB_MEM, "-p", "MemorySwapMax=0", *cmd] if _scope_ok else cmd
+    job = getattr(AHEAD, "job", None)
+    if not _scope_ok: return ["nice", "-n", "15", *cmd] if job and not job["fast"] else cmd
+    mem, more = JOB_MEM, []
+    if job:
+        mem = AHEAD_MEM; job["unit"] = f"hive-warm-{os.getpid()}-{next(_AHEAD_N)}"   # named, so that warm.hurry() can raise its share while it runs
+        more = ["--unit", job["unit"], *([] if job["fast"] else ["-p", "CPUWeight=20"])]
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", *more, "-p", "MemoryMax=" + mem, "-p", "MemorySwapMax=0", *cmd]
 
 
 def _job(cmd, timeout, out):
@@ -649,11 +660,18 @@ def _glb_out(f, sha, make):
         if (d / "toobig").is_file(): raise RuntimeError(TOO_BIG)
         d.mkdir(parents=True, exist_ok=True); tmp = d / "model.tmp.glb"; tmp.unlink(missing_ok=True)
         try: info = make(tmp) or {}
-        except TooBig: tmp.unlink(missing_ok=True); _new(d / "toobig", JOB_MEM); raise RuntimeError(TOO_BIG)   # remembered: not tried again on each open
+        except TooBig:
+            tmp.unlink(missing_ok=True)
+            if not getattr(AHEAD, "job", None): _new(d / "toobig", JOB_MEM)   # drawn ahead it had less memory: that says nothing about a real open
+            raise RuntimeError(TOO_BIG)   # remembered: not tried again on each open
         if not S.ok(tmp, d) or tmp.stat().st_size < 20: raise RuntimeError("no 3D model came out" + (": " + info.get("err", "") if info.get("err") else ""))
         tmp.rename(out)
         r = {"v": VERSION, "kind": "model3d", "key": sha, "f": out.name, "name": f.name, "size": out.stat().st_size, **{k: v for k, v in info.items() if k != "err"}}
         _new(meta, json.dumps(r)); return r
+
+
+def _model_key(f): return hashlib.sha256((_sha([f]) + ":3d3").encode()).hexdigest()[:24]   # what a 3D file's GLB is kept under
+def model_kept(key): return all((CACHE / key / n).is_file() for n in ("model.glb", "model.json"))
 
 
 def model3d(f):
@@ -661,7 +679,7 @@ def model3d(f):
     f = Path(f)
     if f.suffix.lower() not in MODEL3D: raise ValueError("not a 3D file this viewer reads")
     if f.stat().st_size > MAX_FILE: raise ValueError("the 3D file is too big to show")
-    sha = hashlib.sha256((_sha([f]) + ":3d3").encode()).hexdigest()[:24]
+    sha = _model_key(f)
     def make(tmp):
         if f.suffix.lower() == ".glb":
             with S.src(f) as a, tmp.open("xb") as b: shutil.copyfileobj(a, b)
@@ -688,17 +706,53 @@ OWN_MODEL = re.compile(r'\(model\s+"?\$[{(]KIPRJMOD[)}]/([^"\s)]+)')
 def _own_models(f):
     """The 3D models a board names by a path from its own folder, as far as they are there: a new one is a new drawing. KiCad takes a STEP beside a WRL."""
     out = set(); f = Path(f).resolve(); top = next((d for d in f.parents if (d / ".git").exists() or re.fullmatch(r"rev-[0-9a-f]{24}", d.name)), f.parent.parent)   # its repo, or the past revision written out
-    for p in set(OWN_MODEL.findall(S.text(f))):
+    for p in _by_stat(_NAMED, f, lambda p: set(OWN_MODEL.findall(S.text(p)))):
         q = Path(os.path.normpath(f.parent / p))
         if S.waits(q): raise ValueError(f"the 3D model {q.name} is not a plain file, so this board isn't drawn")
         out |= {x for x in (q, *(q.with_suffix(e) for e in (".step", ".stp", ".STEP", ".wrl"))) if x.suffix.lower() in (*MODEL3D, ".wrz") and x.is_file() and x.resolve().is_relative_to(top) and S.ok(x) and x.stat().st_size <= MAX_FILE}
     return sorted(out)[:400]
 
 
+_NEEDS, _NAMED, _SHAS = {}, {}, {}   # {board: ...}
+def _by_stat(kept, of, make):
+    """MAKE(OF), kept until a file of OF (one, or a list) is saved again: a page asks for a board's key at every look, and a card with its models is 100 MB to read."""
+    fs = of if isinstance(of, list) else [of]; now = [(str(p), s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_ino) for p in fs for s in [p.stat()]]; had = kept.get(fs[0])
+    if had and had[0] == now: return had[1]
+    r = make(of)
+    if len(kept) > 1000: kept.clear()
+    kept[fs[0]] = now, r; return r
+
+
+def _shelves(f):
+    """Where a part model a board doesn't have may be borrowed from: (KiCad's own models, the project's folder, which files will do). Never the whole home folder."""
+    f = Path(f).resolve(); home = Path.home().resolve() / "projects"
+    if f.is_relative_to(home) and len(f.relative_to(home).parts) > 1: top = home / f.relative_to(home).parts[0]
+    else: top = next((d for d in f.parents if d not in home.parents and ((d / ".git").exists() or re.fullmatch(r"rev-[0-9a-f]{24}", d.name))), f.parent)
+    if top in home.parents: top = home.parent / "no-project"   # a board loose in the home folder borrows nothing
+    try: models = Path(kicad_cli()).resolve().parent.parent / "share" / "kicad" / "3dmodels"
+    except FileNotFoundError: models = Path("/usr/share/kicad/3dmodels")
+    def ok(p): return p.resolve().is_relative_to(top) and S.ok(p) and p.stat().st_size <= MAX_FILE
+    return models, top, ok
+
+
 def _glb_sha(f):
-    """The hash a board's 3D file is kept under: the board, its project and the part models it brings along."""
-    pro = _siblings(f, ".kicad_pro")
-    return hashlib.sha256((_sha([f] + ([pro] if pro else []) + _own_models(f)) + (":glb4box" if S.sandboxed() else ":glb4")).encode()).hexdigest()[:24]
+    """The hash a board's 3D file is kept under: the board, its project and the part models it brings along, and those it borrows (pcbbody.py)."""
+    f = Path(f); pro = _siblings(f, ".kicad_pro"); models, top, ok = _shelves(f)
+    fill, more = B.stands(_by_stat(_NEEDS, f, lambda p: B.needs(S.text(p))), f.resolve(), models, top, ok)
+    files = [f] + ([pro] if pro else []) + _own_models(f); files += [p for p in sorted(more) if p not in files]
+    return hashlib.sha256((_by_stat(_SHAS, files, _sha) + (":glb4box" if S.sandboxed() else ":glb4") + (":drawn1" if fill else "")).encode()).hexdigest()[:24]
+
+
+_READ = types.SimpleNamespace(sexpr=sexpr, kid=kid, kids=kids, num=num, _shape_pts=_shape_pts)   # this file's board reader, for pcbbody.py: the dash loads this file without a name in sys.modules
+def _filled(f, d):
+    """The board F as the 3D view draws it, in D: itself, or a copy with a stand-in for each part model that is missing. (the board to draw, parts drawn as a plain block)."""
+    w = d / "drawn"
+    if w.is_symlink(): w.unlink()
+    shutil.rmtree(w, ignore_errors=True); w.mkdir()
+    try: r = B.fill(S.text(f), f.resolve(), *_shelves(f), w, _READ)
+    except (ValueError, IndexError, TypeError, RecursionError, OSError): r = None   # a board this can't read is still one for KiCad
+    if not r: shutil.rmtree(w, ignore_errors=True)
+    return r or (f, 0)
 
 
 def pcb_glb(f):
@@ -707,17 +761,18 @@ def pcb_glb(f):
     if f.stat().st_size > MAX_FILE: raise ValueError("the board file is too big to show")
     sha = _glb_sha(f)
     def make(tmp):
-        _look(f)
+        _look(f); g, blocks = _filled(f, tmp.parent)
         p = _run(["pcb", "export", "glb", "--subst-models", "--include-tracks", "--include-pads", "--include-zones", "--include-silkscreen", "--include-soldermask",
-                  "--force", "-o", str(tmp), str(f)], tmp.parent, timeout=420)
+                  "--force", "-o", str(tmp), str(g)], tmp.parent, timeout=420)
         missing, n = _missing_models(p.stdout + p.stderr)
-        return {"missing": missing[:40], "missing_n": n, **_merge_prims(tmp)} if p.returncode == 0 else {"err": (p.stderr or p.stdout).strip()[-300:]}
+        return {"missing": missing[:40], "missing_n": n, "blocks": blocks, **_merge_prims(tmp)} if p.returncode == 0 else {"err": (p.stderr or p.stdout).strip()[-300:]}
     return _glb_out(f, sha, make)
 
 
-REAL = "real1"   # raised when pcbreal.py draws differently: a browser keeps the pictures by name
+REAL = "real2"   # raised when pcbreal.py draws differently: a browser keeps the pictures by name
 def pcb_real(f):
-    """What the 3D view's Real look draws a board with (pcbreal.py): a picture of each face, the board's colours and its solder joints, kept beside its model.glb."""
+    """What the 3D view's Real look draws a board with (pcbreal.py): a picture of each face, the board's colours and its solder joints, kept beside its model.glb.
+    ray: whether pcb_ray can draw it too. Not with the sandbox on: a box has no graphics card."""
     f = Path(f)
     def make():
         sha = pcb_glb(f)["key"]; d = CACHE / sha; meta = d / (REAL + ".json")
@@ -729,7 +784,19 @@ def pcb_real(f):
             if _glb_sha(f) != sha: raise Changed()
             r = {"v": VERSION, "kind": "real", "key": sha, **json.loads(p.stdout)}
             _new(meta, json.dumps(r)); return r
-    return _steady(make)
+    return {**_steady(make), "ray": R.here() and not S.sandboxed()}
+
+
+def pcb_ray(f, key, who, view, step):
+    """The board as its Real look shows it, ray-traced from where the 3D view of the page WHO rests: {f, more}, or None while it is being drawn (pcbray.py). KEY: the
+    model.glb that page shows. VIEW: the picture's width and height, then the eye and what it looks at, in the GLB's axes but in mm and from the board's middle height."""
+    f = Path(f); v = [float(x) for x in view.split(",")]
+    if len(v) != 8 or not all(abs(x) < 1e5 for x in v) or not all(16 <= x <= 4096 for x in v[:2]) or not re.fullmatch(r"[a-z0-9]{1,20}", who): raise ValueError("bad view")
+    if S.sandboxed() or not R.here(): raise RuntimeError("there is no ray tracer here")
+    if _glb_sha(f) != key: raise RuntimeError("this board was saved again")
+    drawn = CACHE / key / "drawn" / f.name   # as the 3D view drew it, with its stand-ins
+    def start(): _look(f); return _scoped([sys.executable, "-I", R.__file__, str(R.KRBR), kicad_cli(), str(drawn if drawn.parent.is_dir() and not drawn.parent.is_symlink() and S.ok(drawn) else f), str(CACHE / key)])
+    return R.ask(key, who, [int(v[0]), int(v[1]), *v[2:]], step, start, lambda: _glb_sha(f) == key)
 
 
 NOTES = Path(os.environ.get("HIVE_CAD_NOTES") or Path.home() / "kb" / "cad-notes")
@@ -754,9 +821,35 @@ def notes_mtime(doc):
     except (OSError, ValueError): return 0
 
 
+TICKS = ("have", "soldered")   # what the Parts tab ticks a part as: it is in the drawer, it is on the board
+
+
+def _ticks(nd):
+    """{kind: {ref: what the part was when it was ticked}}, without the kinds nothing is ticked in."""
+    t = nd.get("ticks"); return {k: t[k] for k in TICKS if isinstance(t.get(k), dict) and t[k]} if isinstance(t, dict) else {}
+
+
+def _tick(nd, d):
+    """Ticks or unticks parts, {kind, set, lines: [{is, refs}]}. "is" is the page's word for the part (value, footprint, order number), kept
+    with the tick so that a part which has become another one since isn't taken for ticked. Unticking takes a ref off whatever it was."""
+    kind, lines = d.get("kind"), d.get("lines")
+    if kind not in TICKS or not isinstance(d.get("set"), bool) or not isinstance(lines, list) or not lines: raise ValueError("nothing to tick")
+    ts = _ticks(nd); now = dict(ts.get(kind) or {})
+    for x in lines:
+        part, refs = (x.get("is"), x.get("refs")) if isinstance(x, dict) else (None, None)
+        if not isinstance(part, str) or len(part) > 400 or not isinstance(refs, list) or not all(isinstance(r, str) and 0 < len(r) <= 60 for r in refs): raise ValueError("that is no line of parts")
+        for r in refs:
+            if d["set"]: now[r] = part
+            else: now.pop(r, None)
+    if len(now) > 20000: raise ValueError("too many parts")
+    ts[kind] = now; nd["ticks"] = {k: v for k, v in ts.items() if v}
+    if not nd["ticks"]: del nd["ticks"]
+
+
 def notes_do(d):
-    """Comments pinned to parts of a design (the 3D, board and schematic views): list, add, edit, delete, done, reopen, sent (ids), reply.
-    d = {doc: "path:<kb path>" or "file:<post id>/<name>", do, ...}. Stored in ~/kb/cad-notes/<hash>.json, never beside the design.
+    """Comments pinned to parts of a design (the 3D, board and schematic views): list, add, edit, delete, done, reopen, sent (ids), reply;
+    and tick, the boxes in its Parts tab (_tick).
+    d = {doc: "path:<path from home>", do, ...}. Stored in ~/kb/cad-notes/<hash>.json, never beside the design.
     A comment keeps where its part stood (place: x, y, turn, side), so its pin goes with the part, and "on", the revision it was made on.
     The caller says who replies (by: "" is the person, else an agent's name), "on" and whether it is fixed: dash.py never takes them from a page."""
     import time
@@ -772,7 +865,7 @@ def notes_do(d):
             if "t" not in n:
                 try: n["t"] = int(time.mktime(time.strptime(str(n.get("time")), "%Y-%m-%dT%H:%M:%S")))
                 except (ValueError, OverflowError): pass
-        if do == "list": return {"doc": doc, "notes": ns}
+        if do == "list": return {"doc": doc, "notes": ns, "ticks": _ticks(nd)}
         now = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "t": int(time.time()), **({"on": d["on"]} if isinstance(d.get("on"), dict) else {})}
         words = str(d.get("text") or "").strip()[:4000]
         if do == "add":
@@ -814,9 +907,10 @@ def notes_do(d):
             else:
                 n["status"] = "done" if do == "done" else "open"
                 if do == "reopen": n.pop("sent", None)
+        elif do == "tick": _tick(nd, d)
         else: raise ValueError("unknown action")
         S.write(f, json.dumps(nd, indent=1, ensure_ascii=False) + "\n", linked=True)
-        return {"doc": doc, "notes": ns}
+        return {"doc": doc, "notes": ns, "ticks": _ticks(nd)}
 
 
 def notes_take(doc, olds):
@@ -826,21 +920,23 @@ def notes_take(doc, olds):
         if f.is_file(): return
         nd = {"doc": doc, "next": 1, "notes": [], "from": olds}
         for o in olds:
-            try: ns = json.loads(S.whole(_notes_path(o)))["notes"]; ns = [n for n in ns if isinstance(n, dict) and isinstance(n.get("id"), int)]
+            try: od = json.loads(S.whole(_notes_path(o))); ns = [n for n in od["notes"] if isinstance(n, dict) and isinstance(n.get("id"), int)]
             except (OSError, ValueError, KeyError, TypeError): continue
+            for k, v in _ticks(od).items(): nd.setdefault("ticks", {})[k] = {**v, **nd.get("ticks", {}).get(k, {})}
             up = nd["next"] - 1   # the first keep their numbers, which agents may have been told
             for n in ns: nd["notes"].append({**n, "id": n["id"] + up}); nd["next"] = max(nd["next"], n["id"] + up + 1)
-        if not nd["notes"]: return
+        if not nd["notes"] and not nd.get("ticks"): return
         S.write(f, json.dumps(nd, indent=1, ensure_ascii=False) + "\n", linked=True)
 
 
 def prune(keep_days=30, max_mb=2000):
-    """Drop cached drawings nobody opened for keep_days, and the oldest beyond max_mb."""
+    """Drop cached drawings nobody opened for keep_days, and the oldest beyond max_mb. Only the folders named by a drawing's hash: the small
+    pictures, the read histories and the past revisions beside them are looked after by thumb.py and designs.py."""
     import time
     if not CACHE.is_dir(): return
-    ds = sorted((p for p in CACHE.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
+    ds = sorted((p for p in CACHE.iterdir() if re.fullmatch(r"[0-9a-f]{24}", p.name) and p.is_dir()), key=lambda p: p.stat().st_mtime)
     now, total = time.time(), 0
-    sizes = {p: sum(x.stat().st_size for x in p.glob("*")) for p in ds}
+    sizes = {p: sum(x.stat().st_size for x in p.rglob("*")) for p in ds}
     total = sum(sizes.values())
     for p in ds:
         if now - p.stat().st_mtime > keep_days * 86400 or total > max_mb * 1048576:

@@ -22,6 +22,9 @@
 .m3d-cv{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
 .m3d-cv:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
 .m3d-cv:is(.m3d-aim,.m3d-rule){cursor:crosshair}
+/* the Real look ray-traced, over the canvas while the view rests (traced.js) */
+.m3d-ray{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;animation:m3d-ray var(--dur-l) var(--ease) both}
+@keyframes m3d-ray{from{opacity:0}}
 .ev-end[data-live]{border-style:dotted}
 /* what the model doesn't show as the file has it: parts hidden, the model cut */
 .m3d-state{position:absolute;top:8px;left:8px;z-index:3;display:grid;justify-items:start;gap:4px;max-width:calc(100% - 16px)}

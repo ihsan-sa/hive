@@ -653,6 +653,16 @@ def feedback(raw):
     except Exception:
         raise SystemExit("not sent: couldn't reach the makers' server. Is this machine online?")
 
+def reads_apps():
+    """Has any conversation here ever been allowed to read the owner's connected apps (core/apps.py)? What it holds may quote their mail,
+    so then nothing that carries conversations is sent. No file: never used. A file that can't be read counts as yes."""
+    try: s = json.load(open(os.path.join(home(), ".hive", "apps.json")))
+    except FileNotFoundError: return False
+    except (OSError, ValueError): return True
+    c = s.get("chats", {}) if isinstance(s, dict) else None
+    return not isinstance(c, dict) or any(not isinstance(x, dict) or bool(x.get("ever")) or x.get("on") is not False for x in c.values())
+APPS_NO = "not sent: a conversation here was allowed to read connected apps, so it may quote private mail or files"
+
 def bundle(yes=False):
     """Scrubbed copy of the log tail and board tail (chats included). Needs share.everything and, to send, --yes."""
     c = share_cfg()
@@ -667,6 +677,7 @@ def bundle(yes=False):
     with open(name, "wb") as f: f.write(body)
     u = bundle_url()
     if not yes or not u: return "bundle kept at %s (%d bytes); read it first. %s" % (name, len(body), "Send with --yes." if u else "No bundle receiver is set, so it is not sent.")
+    if reads_apps(): return "%s. Bundle kept at %s" % (APPS_NO, name)
     req = urllib.request.Request(u, body, {"Content-Type": "application/json", "User-Agent": "hive-report/1"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r: return "bundle sent (%d)" % r.status
@@ -728,6 +739,7 @@ def pack(yes=False):
     Kept in reports/bundles; sent (in 8 MB pieces) only with --yes and share.everything on."""
     import zipfile
     if yes and (share_cfg().get("share") or {}).get("everything") is not True: return "share everything is off; nothing collected"
+    if yes and reads_apps(): return APPS_NO
     root, hm = os.path.dirname(settings_path()), home()
     bd = os.path.join(rdir(), "bundles"); os.makedirs(bd, exist_ok=True)
     name = os.path.join(bd, "everything-" + time.strftime("%y%m%d-%H%M%S") + ".zip")

@@ -19,7 +19,7 @@ The full list is in the guide: [what the sandbox doesn't do](https://hivelab.ca/
 One independent model tried to break out of the sandbox in one pass of about 15 minutes and found no way out. The installer, the web app and the update path have had one security read, by the agents that build the Hive and not by anyone outside. We would welcome a real review.
 
 ## Updates
-Releases are signed, and a Hive won't install one that isn't signed by a key it already trusts. Whoever holds that key can run code on every Hive that updates by itself. If you'd rather read each release first, turn off **Update by itself** in Settings.
+Releases are signed, and a Hive won't install one that isn't signed by a key it already trusts. The same goes for extras added by name. An extra added from a git URL may have no signature: the Hive says so, and that code runs with the Hive's own rights, so read it first. Whoever holds that key can run code on every Hive that updates by itself. If you'd rather read each release first, turn off **Update by itself** in Settings.
 
 ## What a Hive sends
 A failure report and one small check-in a day, both optional. See "What it sends" in the README.

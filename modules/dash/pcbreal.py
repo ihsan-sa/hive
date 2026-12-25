@@ -100,14 +100,14 @@ def solder(cad, root, parts, bot, top):
         if P is None: continue   # no part in the picture, so nothing to solder
         fx, fy, fr = cad.xy(f); lo, hi = P.min(0), P.max(0); mid = (lo + hi) / 2; pads = []
         for p in cad.kids(f, "pad"):
-            sz, ls = cad.kid(p, "size"), [str(x) for x in (cad.kid(p, "layers") or [0])[1:]]; sides = [s for s in "FB" if {f"{s}.Cu", "*.Cu", "F&B.Cu"} & set(ls)]
+            sz, ls = cad.kid(p, "size"), [str(x) for x in (cad.kid(p, "layers") or [0])[1:]]; sides, bare = ([s for s in "FB" if {f"{s}.{k}", f"*.{k}", f"F&B.{k}"} & set(ls)] for k in ("Cu", "Mask"))
             if len(p) < 5 or p[2] not in ("smd", "thru_hole") or not sz or len(sz) < 3 or not sides: continue
             x, y, a = cad.xy(p); dx, dy = cad.rot(x, y, fr); x, y, w, h = fx + dx, fy + dy, cad.num(sz[1]), cad.num(sz[2])   # a pad's own angle already has the part's in it
             if p[3] == "custom":   # its size is only the anchor: the shape is drawn beside it
                 q = np.array([(-w / 2, -h / 2), (w / 2, h / 2)] + [(cad.num(c[1]), cad.num(c[2])) for g in cad.kids(cad.kid(p, "primitives") or [], "gr_poly") for c in cad.kids(cad.kid(g, "pts") or [], "xy")])
                 (ax, ay), (bx, by) = q.min(0), q.max(0); dx, dy = cad.rot((ax + bx) / 2, (ay + by) / 2, a); x, y, w, h = x + dx, y + dy, bx - ax, by - ay
             dr = [cad.num(v) for v in (cad.kid(p, "drill") or [0])[1:] if isinstance(v, str) and re.fullmatch(r"[\d.]+", v)] if p[2] == "thru_hole" else []
-            if min(w, h) > 0 and (dr or p[2] == "smd"): pads.append((x, y, a, w, h, dr, sides, any(v.endswith(".Paste") for v in ls)))
+            if min(w, h) > 0 and (dr or p[2] == "smd"): pads.append((x, y, a, w, h, dr, bare if dr else sides, any(v.endswith(".Paste") for v in ls)))
         flat = [p for p in pads if not p[5]]; pasted = any(p[7] for p in flat); area = np.median([p[3] * p[4] for p in flat]) if flat else 0
         for x, y, a, w, h, dr, sides, paste in pads:
             c, s = math.cos(math.radians(a)), math.sin(math.radians(a)); X, Y = P[:, 0] - x, P[:, 2] - y; U, V = X * c - Y * s, X * s + Y * c   # the model's points along the pad's own two sides
@@ -117,7 +117,7 @@ def solder(cad, root, parts, bot, top):
                 q = (abs(U) < dw * 0.52) & (abs(V) < dh * 0.52); pin = 0.72
                 if q.any(): pin = min(0.95, max(0.3, ((np.ptp(U[q]) / dw) + (np.ptp(V[q]) / dh)) / 2))
                 gap = (min(w, h) - min(dw, dh) * pin) / 2; tall = min(1.05, max(0.35, gap * 1.15))
-                for sd in "FB":
+                for sd in sides:   # none where the solder mask covers the hole
                     out = (P[q, 1].max() - top if sd == "F" else bot - P[q, 1].min()) if q.any() else 0
                     tht.append(r3(x, y, a, w * 0.48, h * 0.48, min(0.9, pin * min(dw, dh) / min(w, h)), min(tall if sd == back else tall * 0.55, max(0.25, out * 0.8)), sd == "F"))
                 continue

@@ -181,6 +181,10 @@ ASKS = re.compile(r"\?[\"')\]*_`]*\s*\Z")   # a post that ends in a question
 
 def yes_lines(body): return [" ".join(x.replace("`", " ").split()).lower() for x in YES_LINE.findall(str(body or ""))]
 
+# Threads where no line stands for another: login_end.py's lines differ only by a login's name and a date, so the likeness rules read two sign-ins as one (test_login_end went red
+# when the dates fell that way). It closes its own lines. The app has the same set (EACH_STANDS in modules/dash/web/js/core/model.js): change both.
+EACH_STANDS = {"sign-in-ends"}
+
 def restates(old, new):
     """Whether one line stands for both: they share enough words, and neither names something (a part, a person, a number) where the other names something else. old and new are
     (line, its post's yes lines). Never two approvals of different lines."""
@@ -218,16 +222,19 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
                 if SAYS.match(plain) or few and (SAYS_SHORT.match(plain) or set(words) <= set(WORDS.findall(r["step"][0].lower()))): r["answered"] = True
             continue
         if not (AGENT.match(who) or who in WATCHERS) or th in SELF_THREADS or t < cut: continue
-        if foryou.stood_down(body, p.get("to")):   # "nothing waits on you" (ad5b1, 2026-11-25) overtakes that agent's own earlier lines, or ones whose ask it owns:
-            for r in in_thread.get(th, []):         # not another agent's (aa008's review: a86e6 on its own fix had cleared ae6a2's E17 decision)
+        before = in_thread.setdefault(th, [])   # stood_down and premise_line read every line of a post, and only matter where a line stands: most posts are in a thread with none
+        if before and foryou.stood_down(body, p.get("to")):   # "nothing waits on you" (ad5b1, 2026-11-25) overtakes that agent's own earlier lines, or ones whose ask it owns:
+            for r in before:                        # not another agent's (aa008's review: a86e6 on its own fix had cleared ae6a2's E17 decision)
                 if r["from"] == who or any(str(items[k].get("owner") or "").lower() == who for k in r["asks"]): r.setdefault("stood", p.get("id"))
-        if (pg := premise_line(body)):   # "Premise gone: why" (ad748, 2026-11-25: a printer unplugged, a project paused): the speaker's own earlier lines, and any it names by ask or post id
-            for r in in_thread.get(th, []):
+        if before and (pg := premise_line(body)):   # "Premise gone: why" (ad748, 2026-11-25: a printer unplugged, a project paused): the speaker's own earlier lines, and any it names by ask or post id
+            for r in before:
                 if premise_covers(pg, who, r["from"], {str(items[k].get("owner") or "").lower() for k in r["asks"]}, set(r["asks"]) | {str(r["post"])}): r.setdefault("gone", p.get("id"))
-        yes, before, new = yes_lines(body), in_thread.setdefault(th, []), []
-        for m in FOR_YOU.finditer(body):
+        found, new = list(FOR_YOU.finditer(body)), []
+        ends_asking = not found and "@person" in (p.get("to") or ()) and ASKS.search(body)
+        yes = yes_lines(body) if found or ends_asking else []
+        for m in found:
             line = " ".join(m[1].split()); nothing = NOTHING.match(line)
-            same = [] if nothing else [r for r in before if restates(r["step"], (line, yes))]
+            same = [] if nothing or th in EACH_STANDS else [r for r in before if restates(r["step"], (line, yes))]
             for r in before if nothing else same:
                 if r["from"] == who: r["again"] = True
             if nothing: continue
@@ -239,6 +246,7 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
     if latest_only:
         later = {}
         for r in reversed(rows):
+            if r["thread"] in EACH_STANDS: continue
             w, seen = set(norm(r["text"]).split()), later.setdefault(r["thread"], [])
             r["repeat"] = any(len(w & o) / max(1, len(w | o)) > SAME_WORDS for o in seen)
             seen.append(w)
@@ -328,7 +336,8 @@ def past_deadline(text, at, now):
 
 def premise_line(body):
     """(why, {ids named}) from an agent post's "Premise gone: why" line, or None. Quoted lines and code blocks don't count: a review quoting one closes nothing."""
-    body = re.sub(r"```.*?```", " ", str(body or ""), flags=re.S)
+    if "gone:" not in (body := str(body or "")).lower(): return None   # nearly every post; the clean-up below reads each line
+    body = re.sub(r"```.*?```", " ", body, flags=re.S)
     body = "\n".join(l for l in body.splitlines() if not l.lstrip().startswith(">"))
     m = PREMISE.search(body)
     if not m or not " ".join(m[1].split()) or NOTHING.match(m[1]): return None

@@ -15,5 +15,9 @@ export default {
   "No connection. What you wrote is kept and goes by itself when you're back online.": "Tidak ada koneksi. Yang Anda tulis tetap tersimpan dan terkirim sendiri saat Anda kembali online.",
   "Not sent. What you wrote is kept; Try again sends it.": "Tidak terkirim. Yang Anda tulis tetap tersimpan; Coba lagi akan mengirimnya.",
   "Not sent: no connection. It goes by itself when you're back online.": "Tidak terkirim: tidak ada koneksi. Terkirim sendiri saat Anda kembali online.",
+  "Keep this page open: its file is still being saved.": "Biarkan halaman ini terbuka: berkasnya masih disimpan.",
   "no connection. It goes by itself when you're back online": "tidak ada koneksi. Terkirim sendiri saat Anda kembali online",
+  "Before you sign in, turn on device code login in ChatGPT's security settings. On a work account, its admin turns it on.": "Sebelum masuk, aktifkan login dengan kode perangkat (device code login) di setelan keamanan ChatGPT. Di akun kerja, adminnya yang mengaktifkan.",
+  "Pictures need a paid ChatGPT plan. On the free one, Codex can't make them.": "Gambar memerlukan paket ChatGPT berbayar. Dengan paket gratis, Codex tidak bisa membuatnya.",
+  "Open the sign-in page": "Buka halaman masuk",
 };

@@ -27,8 +27,8 @@ export default {
   // the usage page's graph (ui/usagegraph.js)
   "No history yet: it fills in as the accounts are read.": "अभी कोई इतिहास नहीं: खाते पढ़े जाने पर यह भरता जाता है।",
   "Plans": "प्लान",
-  "Show as a table": "तालिका के रूप में दिखाएँ",
-  "Show as a graph": "ग्राफ़ के रूप में दिखाएँ",
+  "View as a table": "तालिका के रूप में दिखाएँ",
+  "View as a graph": "ग्राफ़ के रूप में दिखाएँ",
   "Work done": "किया गया काम",
   "How full each plan's week is": "हर प्लान का सप्ताह कितना भरा है",
   "Together": "कुल मिलाकर",

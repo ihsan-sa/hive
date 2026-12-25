@@ -171,6 +171,12 @@ setViews(views); initSwitcher(views); watch(() => schedule(false)); offerDeckTou
 const measureBar = () => { const d = document.createElement("div"); d.style.cssText = "position:absolute;top:-200px;width:100px;height:100px;overflow:scroll;visibility:hidden"; document.body.append(d); document.documentElement.style.setProperty("--sbw", d.offsetWidth - d.clientWidth + "px"); d.remove(); };
 measureBar(); addEventListener("resize", measureBar);
 addEventListener("hashchange", route);
+// Chrome sends no hashchange when a Back changes ?panel= as well as the #page (Back from a file that has no entry of its own): the address said
+// Knowledge and the chat stayed on screen (12241450c1ef). So after each popstate, a page that isn't the address's gets the event Chrome left out.
+addEventListener("popstate", () => setTimeout(() => {
+  const r = parse();
+  if (booted && (((r.id && byId.get(r.id)) || home()) !== cur || r.arg !== arg)) dispatchEvent(new HashChangeEvent("hashchange"));
+}));
 addEventListener("keydown", e => { if (e.key !== "Escape") return; if (cur.escape) cur.escape(ctx); if (framed) chatEscape(); });
 const markRoute = () => document.documentElement.toggleAttribute("data-dev", !S.app.app);   // the developer route keeps its dense log (components.css)
 markRoute();

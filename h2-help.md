@@ -136,7 +136,7 @@ hive improve log --what ... --measure ... --check CMD --want up|down [--kind fix
 
 ## hive fresh
 
-hive fresh [--json] [--brief]: the freshness table (core/fresh.py): one row per downstream artifact with its source, failing when the source changed after it; exit 1 if any row fails
+hive fresh [--json] [--brief] | --checked ARTIFACT --why "...": the freshness table (core/fresh.py): one row per downstream artifact with its source, failing when the source changed after it; exit 1 if any row fails. --checked marks a row whose source change needs nothing in it
 
 ## hive steer
 
@@ -185,6 +185,10 @@ hive shell [NAME]: a terminal in this Hive's home as its user; with NAME, the Hi
 ## hive skill
 
 hive skill list | file NAME <<'X' (SKILL.md with description: and trigger: regex) | rm NAME | match CMD: learned skills, methods a run filed for a step that keeps failing across runs; a later run whose command matches the trigger is pointed at the skill (core/skills.py, projects/hive-meta/moving.md section 8)
+
+## hive apps
+
+hive apps | apps read: read from the apps the owner connected in their Claude account (Gmail, Google Drive, Google Calendar). Off until they turn it on for a chat, in the web app. `hive apps` says whether it's on here and what a read costs; `hive apps read` has a small read-only Claude answer the owner's own last message from them (core/apps.py)
 
 ## hive goals
 
@@ -248,4 +252,4 @@ hive mcp new|tools|call|connect|disconnect|list|guide: your own MCP tools (a std
 
 ## hive help
 
-hive help [TOPIC]: the on-demand parts of the orientation (board, agents, hive, core, h4, find): run with no topic for the list
+hive help [TOPIC|COMMAND]: the everyday commands by what you want to do, and the list of guides; with a name, that guide or that command's options

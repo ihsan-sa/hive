@@ -17,7 +17,7 @@
 The index refreshes itself at each call from file times; there is no daemon. A find whose last walk is stale
 searches what's there and walks in a detached child behind its answer (KB_WALK_MAX, default an hour, caps that).
 """
-import argparse, fcntl, glob, hashlib, json, math, os, re, sqlite3, subprocess, sys, time, stat
+import argparse, fcntl, glob, hashlib, json, math, os, re, sqlite3, subprocess, sys, threading, time, stat
 sys.path.append(os.path.dirname(os.path.realpath(__file__)))
 try: import kbuse
 except ImportError: kbuse = None  # a lone copy of this file: kb-search's gate tests one
@@ -439,6 +439,21 @@ def index_history(c):
             c.execute("INSERT OR REPLACE INTO past VALUES(?,?,?,?,?,?,?,?)", (p["id"], str(p.get("thread") or ""), text, ctx, json.dumps(read), json.dumps(recall_vec(text, ctx)), recall_key(text), recall_key(ctx)))
     c.execute("INSERT OR REPLACE INTO meta VALUES('past_off',?)", (str(off),))
 
+def no_flush(c):
+    """This find's new posts go to the journal beside the index and stay there: SQLite would copy them into the index file at a commit or
+    when the last reader closes, and wait for the disk to hold them, 1-5 s of a find on a busy one (hive-meta K211). flush() does that."""
+    try: c.execute("PRAGMA wal_autocheckpoint=0"); c.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+    except (AttributeError, sqlite3.Error): pass   # Python before 3.12 can't say so: that find waits, as before
+
+def flush(c):
+    """The journal into the index file, by the walk that runs behind a find. The write after it starts the journal over, which waits for
+    the disk too, so the next find doesn't have to."""
+    try:
+        c.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+        with c: c.execute("INSERT OR REPLACE INTO meta VALUES('flushed_at',?)", (str(time.time()),))
+        c.execute("PRAGMA wal_autocheckpoint=0"); c.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+    except (AttributeError, sqlite3.Error): pass
+
 def refresh(c, force=False):
     """Bring the index up to date. If another process holds the lock, search what's there rather than wait."""
     os.makedirs(CACHE, exist_ok=True)
@@ -448,17 +463,20 @@ def refresh(c, force=False):
         if c.execute("SELECT 1 FROM doc LIMIT 1").fetchone(): return
         fcntl.flock(lock, fcntl.LOCK_EX)  # first build under way elsewhere: an empty index would read as "nothing there"
     # The walk lists ~25k directories to find what changed, ~70% of a find, and 84% of finds come under a minute after the last
-    # (hive-meta K147). Skip it while the last full walk is fresh; `kb file` passes force, and the board and history still update.
+    # (hive-meta K147). Skip it while the last full walk is fresh; `kb file` passes force, and the board still updates. The history
+    # (what `recall` learns from, an hour behind anyway) is the walk's: it reads the whole board, 0.4 s of every find (K211).
     r = c.execute("SELECT v FROM meta WHERE k='walked_at'").fetchone()
     age = time.time() - float(r[0]) if r else None
     if not force and age is not None and 0 <= age < WALK_TTL:
-        with c: index_board(c); index_history(c)
+        no_flush(c)
+        with c: index_board(c)
         return 0
     # On a box short of memory the walk's directories fall out of cache, and then the walk alone took 20-90 s of a find (K163:
     # 92.7 s, 41.8 s of which 29.7 s was the walk, against 0.7 s warm). So a find searches what's there and walks in a detached
     # child behind its answer; what changed shows from the next find after that walk. An index unwalked for an hour walks inline.
     if not force and age is not None and 0 <= age < WALK_MAX and WALK_TTL > 0 and not os.environ.get("KB_WALK_NOW"):
-        with c: index_board(c); index_history(c)
+        no_flush(c)
+        with c: index_board(c)
         lock.close()
         try: subprocess.Popen(["nice", "-n", "10", sys.executable, "-I", os.path.abspath(__file__), "stats"], env={**os.environ, "KB_WALK_NOW": "1"},
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -485,6 +503,7 @@ def refresh(c, force=False):
         c.execute("INSERT OR REPLACE INTO meta VALUES('walked_at',?)", (str(time.time()),))
         index_board(c)
         index_history(c)
+    if os.environ.get("KB_WALK_NOW"): flush(c)
     lock.close()
     if not force:   # `kb file` doesn't wait for documents
         try: sent_index(SENT_S if os.environ.get("KB_WALK_NOW") else 10)
@@ -573,19 +592,64 @@ WEIGHT = {s: w for s, _, w in ROOTS}; WEIGHT["board"] = 0.9
 WEIGHT["draft"] = 0.5   # drafts are no longer indexed (K151), but a pinned test snapshot still holds them: keep them ranked low there, as before
 def rank(c, expr, limit=400, where="", args=()):
     """bm25 with heading and title weighted above body, then a small nudge for our own notes."""
-    q = f"""SELECT fts.rowid, bm25(fts, 6.0, 3.0, 1.0) AS s FROM fts JOIN chunk ON chunk.id=fts.rowid JOIN doc ON doc.id=chunk.doc
-            WHERE fts MATCH ? {where} ORDER BY s LIMIT ?"""
-    try: return c.execute(q, (expr, *args, limit)).fetchall()
-    except sqlite3.OperationalError: return []
+    def ask(join, n):
+        q = f"""SELECT fts.rowid, bm25(fts, 6.0, 3.0, 1.0) AS s FROM fts {join} WHERE fts MATCH ? {where} ORDER BY s LIMIT ?"""
+        try: return c.execute(q, (expr, *args, n)).fetchall()
+        except sqlite3.OperationalError: return []
+    # The join reads two rows from the disk for every match, up to 100k of them (K211). Without a filter all it does is leave out a passage
+    # whose document is gone (a post indexed twice; 1% on 12-24), so that is asked of the best ones only, and the join when they run short.
+    if not where:
+        more = limit + limit // 4 + 20; rows = ask("", more); there = Spread(c, [i for i, _ in rows], _place).get(); live = [x for x in rows if there[x[0]]]
+        if len(live) >= limit or len(rows) < more: return live[:limit]
+    return ask("JOIN chunk ON chunk.id=fts.rowid JOIN doc ON doc.id=chunk.doc", limit)
+
+READERS = int(os.environ.get("KB_READERS", "8"))
+class Spread:
+    """f(connection, item) for every item, by several readers at once, from the moment this is made; get() waits and gives {item: answer}.
+    What a find reads lies all over a 1 GB file, and one read after another each waited its turn at a busy disk (hive-meta K211). Every
+    reader has a connection of its own that writes nothing; an item none of them could answer is asked of C, where an error shows as before."""
+    def __init__(self, c, items, f, least=40):
+        self.c, self.items, self.f, self.out, self.ts = c, list(dict.fromkeys(items)), f, {}, []
+        db = next((r[2] for r in c.execute("PRAGMA database_list") if r[1] == "main"), "")
+        if not db or len(self.items) < least or READERS < 2: return
+        n = min(READERS, len(self.items))
+        self.ts = [threading.Thread(target=self.read, args=(db, self.items[k::n]), daemon=True) for k in range(n)]
+        for k, t in enumerate(self.ts):
+            try: t.start()
+            except RuntimeError: self.ts = self.ts[:k]; break   # no thread to be had: C reads the rest
+    def read(self, db, some):
+        try:
+            con = sqlite3.connect(db, timeout=20)
+            try:
+                con.execute("PRAGMA query_only=1")
+                for i in some: self.out[i] = self.f(con, i)
+            finally: con.close()
+        except sqlite3.Error: pass
+    def get(self):
+        for t in self.ts: t.join()
+        for i in self.items:
+            if i not in self.out: self.out[i] = self.f(self.c, i)
+        return self.out
+
+def _place(c, cid):
+    """Where passage CID is, and the note that replaces its file; None when it was indexed away since the search."""
+    r = c.execute("SELECT doc.path, doc.source, chunk.line, chunk.end, chunk.date, chunk.hash FROM chunk JOIN doc ON doc.id=chunk.doc WHERE chunk.id=?", (cid,)).fetchone()
+    if not r: return None
+    try: sup = c.execute("SELECT by FROM supers WHERE old=? LIMIT 1", (r[0],)).fetchone()
+    except sqlite3.OperationalError: sup = None  # an index made before Supersedes has no such table: no flags
+    return r, sup
+
+def _body(c, cid): return c.execute("SELECT title, head, body FROM fts WHERE rowid=?", (cid,)).fetchone()
+
+def _count(c, w):
+    """In how many passages a word that starts with W is; for "", how many passages there are."""
+    r = c.execute("SELECT count(*) FROM fts WHERE fts MATCH ?", ('"%s"*' % w,)).fetchone() if w else c.execute("SELECT count(*) FROM chunk").fetchone()
+    return r[0] if r else 0
 
 def hydrate(c, rows):
-    out = []
+    out = []; places = Spread(c, [cid for cid, _ in rows], _place).get()   # the second time for these: from memory
     for cid, s in rows:
-        r = c.execute("SELECT doc.path, doc.source, chunk.line, chunk.end, chunk.date, chunk.hash FROM chunk JOIN doc ON doc.id=chunk.doc WHERE chunk.id=?", (cid,)).fetchone()
-        sup = None
-        if r:
-            try: sup = c.execute("SELECT by FROM supers WHERE old=? LIMIT 1", (r[0],)).fetchone()
-            except sqlite3.OperationalError: pass  # an index made before Supersedes has no such table: no flags
+        r, sup = places[cid] or (None, None)
         if r: out.append({"id": cid, "sup": sup[0] if sup else "", "score": -s * WEIGHT.get(r[1], 1.0), "path": r[0], "source": r[1], "line": r[2], "end": r[3], "date": r[4], "hash": r[5]})
     out.sort(key=lambda x: -x["score"])
     return out
@@ -606,6 +670,7 @@ def search(c, q, frm=None, to=None, src=None, pool=None, spell=True, without=())
     def go(expr, label):
         tried.append(label); return hydrate(c, rank(c, expr, pool, where, args))
     if not words and not phrases: return [], tried, words, 0
+    counts = Spread(c, ["", *words], _count, 2)   # rerank's numbers, counted while the search itself runs: it reads the same lists
     hits = go(fts_expr(words, phrases, False, "OR", al), "words")
     if len(hits) < 5:
         more = go(fts_expr(words, phrases, True, "OR", al), "prefixes")
@@ -613,7 +678,7 @@ def search(c, q, frm=None, to=None, src=None, pool=None, spell=True, without=())
     if not hits and spell:  # a typo or a fragment: match against the vocabulary by edit distance on the stem
         fixed = fuzzy(c, words)
         if fixed: hits = go(fts_expr(fixed, [], True, "OR"), "spelling: " + " ".join(fixed)); words = fixed
-    hits = rerank(c, hits, words)
+    hits = rerank(c, hits, words, counts.get())
     if month:
         for h in hits:
             if h["date"][:2] == month: h["score"] *= MONTHW
@@ -636,18 +701,17 @@ MONTHW = 1.3
 
 def stem(w): return w[:max(4, len(w) - 2)]
 
-def rerank(c, hits, words):
+def rerank(c, hits, words, counts=None):
     """BM25 finds the passages; this orders them. A passage that holds the rare words of the query close together
     beats one that repeats a common word. Score: idf of the query words in the passage's best window, plus a share of BM25."""
-    total = c.execute("SELECT count(*) FROM chunk").fetchone()[0] or 1
-    idf = {}
-    for w in set(words):
-        r = c.execute("SELECT count(*) FROM fts WHERE fts MATCH ?", ('"%s"*' % w,)).fetchone()
-        idf[stem(w)] = math.log(1 + total / (1 + (r[0] if r else 0)))
+    counts = counts or {}; n = {w: counts[w] if w in counts else _count(c, w) for w in ["", *words]}
+    total = n[""] or 1; idf = {}
+    for w in set(words): idf[stem(w)] = math.log(1 + total / (1 + n[w]))
     if not idf or not hits: return hits
     full = sum(idf.values()); top = max(h["score"] for h in hits) or 1
+    texts = Spread(c, [h["id"] for h in hits], _body).get()
     for h in hits:
-        r = c.execute("SELECT title, head, body FROM fts WHERE rowid=?", (h["id"],)).fetchone()
+        r = texts.get(h["id"])
         if not r: h["gone"] = True; continue  # reindexed away since the search; crashed a find 2026-12-22
         low = (r[2] or "").lower(); head = ((r[0] or "") + " " + (r[1] or "")).lower()
         pos = sorted((m.start(), st) for st in idf for m in re.finditer(re.escape(st), low))
@@ -792,6 +856,7 @@ def fold_copies(top, pool, c=None):
         if m and h["path"] not in marked: h["also"] = m; marked.add(h["path"])
     return keep
 
+CUT = {}  # w: the width the reader cuts lines to
 SNIP_TOP = 260
 INLINE_W = int(os.environ.get("KB_INLINE_W", "320"))  # recall --inline: characters of each passage shown under its pointer
 
@@ -802,7 +867,7 @@ def snippet(c, h, words, width=130):
     stems = [w[:max(4, len(w) - 2)] for w in words]
     first = len(body) if "\n" not in body else body.index("\n")   # the chunk's first line is its title: a later window with as many stems shows more
     fm = re.search(r"(?:Filed \d{4}-\d\d-\d\d by \w+\.\s*)+", body[:400])   # K26: a kb note's 'Filed <date> by <agent>.' line says nothing; start after it
-    skip = fm.end() if fm else 0
+    skip = fm.end() if fm and body[fm.end():].strip() else 0   # nothing after it (a short note with the line at its end): show the note, not a blank
     for i in range(skip, max(skip + 1, len(low) - width), 40):
         s = sum(1 for w in stems if w in low[i:i + width]) - (0.5 if i < first and first < len(body) else 0)
         if s > best: best, bi = s, i
@@ -817,6 +882,36 @@ def snippet(c, h, words, width=130):
     t = re.sub(r"\s+", " ", body[bi:end]).strip()
     line = h["line"] + body[:bi].count("\n")
     return t, line
+
+def reader_width():
+    """The N of a `| cut -c1-N` this find's lines go through, else None. K213: a third of agents' finds were cut, and the cut took
+    a searched word off 103 of 179 top lines, because the window is centred for its full width. Read from /proc by the pipe's
+    inode, through a `| head` or a loop in between; no /proc (a Mac), or anything odd, is None: the lines as before."""
+    try:
+        if not stat.S_ISFIFO(os.fstat(1).st_mode): return None
+        pipe = os.readlink("/proc/self/fd/1"); near = []; p = os.getppid()
+        for _ in range(5):   # the readers are children of the shells above this one
+            if p <= 1: break
+            with open(f"/proc/{p}/task/{p}/children") as f: near += f.read().split()
+            with open(f"/proc/{p}/stat") as f: p = int(f.read().rsplit(")", 1)[1].split()[1])
+        for _ in range(4):
+            nxt = None
+            for k in near:
+                try:
+                    if int(k) == os.getpid() or os.readlink(f"/proc/{k}/fd/0") != pipe: continue
+                    with open(f"/proc/{k}/cmdline") as f: av = f.read().split("\0")[:-1]
+                    out = os.readlink(f"/proc/{k}/fd/1")
+                except (OSError, ValueError): continue
+                tool = os.path.basename(av[0]) if av else ""
+                if tool == "cut":
+                    m = re.match(r"-(?:c|b)\s*1?-(\d+)$|--(?:characters|bytes)=1?-(\d+)$", " ".join(av[1:3]) if av[1:2] in (["-c"], ["-b"]) else (av[1:] or [""])[0])
+                    return int(m[1] or m[2]) if m else None
+                if tool in ("head", "tail", "grep", "rg", "sed", "tee", "cat"): nxt = out
+                break
+            if not nxt or nxt == pipe or not nxt.startswith("pipe:"): return None
+            pipe = nxt
+    except (OSError, ValueError, IndexError): pass
+    return None
 
 H4_COPY = ".cache/hive-mirror-kb/h4/"
 def fmt_path(p): return p.replace("archive/knowledge/", "A/").replace(H4_COPY, "H4/")
@@ -839,16 +934,16 @@ def dense_state():
         return {"swap_mb": int(m["VmSwap"].split()[0]) // 1024, "rss_mb": int(m["VmRSS"].split()[0]) // 1024, "load": round(os.getloadavg()[0], 1)}
     except Exception: return {}
 
-def dense_ask(c, q, n=DENSE_DEEP):
+def dense_ask(c, q, n=DENSE_DEEP, db=None, ms=None):
     """Nearest passages by meaning from the kb-dense service (modules/kb-dense) as [path, line, end]; None on any trouble: no service, too slow, a bad reply."""
     import socket
     if os.environ.get("KB_DENSE") == "0": return None
     sock = os.environ.get("KB_DENSE_SOCK") or os.path.expanduser("~/.cache/kb-dense/sock")
     if not os.path.exists(sock): return None
-    end = time.time() + DENSE_MS / 1000; s = socket.socket(socket.AF_UNIX)
+    ms = DENSE_MS if ms is None else ms; end = time.time() + ms / 1000; s = socket.socket(socket.AF_UNIX)
     try:
-        db = next(r[2] for r in c.execute("PRAGMA database_list") if r[1] == "main")
-        s.settimeout(DENSE_MS / 1000); s.connect(sock); dense_peer(s)
+        db = db or main_db(c)
+        s.settimeout(ms / 1000); s.connect(sock); dense_peer(s)
         s.sendall((json.dumps({"db": db, "q": q, "n": n}) + "\n").encode()); buf = b""
         while not buf.endswith(b"\n"):
             left = end - time.time()
@@ -886,6 +981,7 @@ def dense_merge(c, hits, dense, n):
 
 RERANK = {}  # what the last render asked of kb-rerank: {"used": bool, "ms": int, "cut": bool}, for the search log
 RERANK_MS = float(os.environ.get("KB_RERANK_MS", 1000))  # from the start of the find: after this the passages not yet scored stay as they are
+RERANK_OWN = float(os.environ.get("KB_RERANK_OWN", 700))  # but at least this long once it is asked: on a busy machine the word search alone takes seconds (K210: 29 of 30 answered in 600 at load 75)
 RERANK_NW, RERANK_ND, RERANK_BIG, RERANK_CH = 80, 60, 30, 10   # candidates: 80 word hits and up to 60 more; the big ranker takes the best 30 by the small one, in chunks of 10
 RERANK_LAM, RERANK_KEEP = float(os.environ.get("KB_RERANK_LAM", 3)), int(os.environ.get("KB_RERANK_KEEP", 2))  # weight of the live place; how many of the live order's first places stay
 
@@ -1112,6 +1208,26 @@ def sent_hits(q, n, frm=None, to=None):
 
 SENT = {}   # how many document lines the last render added, for the search log
 
+def main_db(c): return next(r[2] for r in c.execute("PRAGMA database_list") if r[1] == "main")
+
+class DenseAsk:
+    """The question to kb-dense, asked in a thread of its own before the word search starts (K209). Asked after it, the service had DENSE_MS and no more,
+    and at load 50+ answered 53% of finds in time, while the words had taken seconds. `get()` still waits DENSE_MS at most, so no find is slower for it."""
+    MAX_MS = 15000   # the thread gives up by itself, in a process that lives on
+    def __init__(self, c, q, n):
+        self.t0 = time.time(); self.out = None; self.ms = None
+        try: db = main_db(c)   # read here: the connection stays with its own thread
+        except Exception: db = None
+        self.th = threading.Thread(target=self._run, args=(q, n, db), daemon=True)
+        self.th.start()
+    def _run(self, q, n, db):
+        if db and DENSE_MS > 0: self.out = dense_ask(None, q, n, db, max(DENSE_MS, self.MAX_MS))
+        self.ms = int((time.time() - self.t0) * 1000)
+    def get(self):
+        self.th.join(DENSE_MS / 1000)
+        if self.th.is_alive(): self.ms = int((time.time() - self.t0) * 1000); return None
+        return self.out
+
 def on_live(c):
     """Is this the live index? The search gate asks its questions of a frozen copy, which the sent documents aren't part of."""
     return any(os.path.realpath(r[2]) == os.path.realpath(DB) for r in c.execute("PRAGMA database_list") if r[1] == "main" and r[2])
@@ -1130,19 +1246,21 @@ def sent_section(live, q, n, frm=None, to=None):
 def render(c, q, n=12, frm=None, to=None, src=None):
     """What an agent sees: a count per source, then one line per passage, then where to go next. Returns text, shown hits."""
     from collections import Counter
-    t0 = time.time(); hits, tried, words, total = search(c, q, frm, to, src)
+    t0 = time.time(); plain = not (frm or to or src); rsock = rerank_sock() if plain else None
+    ask = DenseAsk(c, q, 120 if rsock else DENSE_DEEP) if plain else None   # the first 30 of 120 are the 30
+    hits, tried, words, total = search(c, q, frm, to, src)
     top = diversify(hits, n); DENSE.clear(); RERANK.clear()
-    if not (frm or to or src):
-        rsock = rerank_sock(); t1 = time.time(); d = dense_ask(c, q, 120 if rsock else DENSE_DEEP)   # the first 30 of 120 are the 30
+    if plain:
+        t1 = time.time(); d = ask.get()
         dl = d[:DENSE_DEEP] if d is not None else None; live = None
         if d is not None:
             live = dense_merge(c, hits, dl, 200 if rsock else n); m = live[:n]
             if m: top = m
-            DENSE.update(used=bool(m), ms=int((time.time() - t1) * 1000), **dense_state())
-        elif os.environ.get("KB_DENSE") != "0": DENSE.update(used=False, ms=int((time.time() - t1) * 1000), **dense_state())
+            DENSE.update(used=bool(m), ms=ask.ms, waited=int((time.time() - t1) * 1000), **dense_state())
+        elif os.environ.get("KB_DENSE") != "0": DENSE.update(used=False, ms=ask.ms, waited=int((time.time() - t1) * 1000), **dense_state())
         if rsock:
             RERANK.update(used=False, cut=False)
-            try: r = rerank_order(c, q, live if d is not None and live else diversify(hits, 100)[:RERANK_NW], hits, d, n, rsock, t0 + RERANK_MS / 1000)
+            try: r = rerank_order(c, q, live if d is not None and live else diversify(hits, 100)[:RERANK_NW], hits, d, n, rsock, max(t0 + RERANK_MS / 1000, time.time() + RERANK_OWN / 1000))
             except Exception: r = None   # whatever goes wrong in there, the find prints the live order
             if r: top = r; RERANK["used"] = True
             RERANK["ms"] = int((time.time() - t1) * 1000)
@@ -1154,8 +1272,12 @@ def render(c, q, n=12, frm=None, to=None, src=None):
     for h in hits: by[h["source"]] += 1; files[h["path"]] += 1
     cap = "+" if total >= 400 else ""
     out = [f"{total}{cap} passages in {len(files)}{cap} files  " + " ".join(f"{s}:{k}" for s, k in by.most_common()) + (f"  [{'; '.join(tried[1:])}]" if tried[1:] else "")]
+    CUT.clear(); w = reader_width()
+    if w: CUT["w"] = w
     for k, h in enumerate(top):
-        t, line = snippet(c, h, words, SNIP_TOP if k < 3 else 130); h["shown_line"] = line   # audit-unread: 35% of unread searches had the right place with a snippet too thin to answer; places 1-3 get a longer window
+        room = SNIP_TOP if k < 3 else 130
+        if CUT.get("w"): room = max(40, min(room, CUT["w"] - len(fmt_path(h["path"])) - (11 if h["date"] else 0) - 7))   # 7: `:LINE` and two spaces
+        t, line = snippet(c, h, words, room); h["shown_line"] = line   # audit-unread: 35% of unread searches had the right place with a snippet too thin to answer; places 1-3 get a longer window
         if len(words) <= 2 and k < 3 and h["source"] != "board":   # a518b audit-unread: a one- or two-word query gives six notes that look alike; the file's title says which one
             r = c.execute("SELECT title FROM fts WHERE rowid=?", (h["id"],)).fetchone()
             if r and r[0] and r[0].lower()[:30] not in t.lower(): t = f"«{r[0][:70]}» " + t
@@ -1236,6 +1358,7 @@ def cmd_find(a):
     rec = {"q": q, "n": len(hits) + SENT.get("n", 0), "top": [h["path"] for h in top[:5]], "tried": tried, "ms": int((time.time() - t0) * 1000)}
     if DENSE: rec["dense"] = dict(DENSE)
     if RERANK: rec["rerank"] = dict(RERANK)
+    if CUT: rec["cut"] = CUT["w"]
     if SENT: rec["sent"] = SENT["n"]   # the count alone: the log is no place for the names of the person's papers
     if kbuse:
         shown = [[fmt_path(h["path"]), h["shown_line"]] for h in top]

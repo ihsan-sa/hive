@@ -28,8 +28,8 @@ export default {
   // the usage page's graph (ui/usagegraph.js)
   "No history yet: it fills in as the accounts are read.": "まだ履歴がありません。アカウントの読み取りが進むと埋まっていきます。",
   "Plans": "プラン",
-  "Show as a table": "表で表示",
-  "Show as a graph": "グラフで表示",
+  "View as a table": "表で表示",
+  "View as a graph": "グラフで表示",
   "Work done": "行った作業",
   "How full each plan's week is": "各プランの週の使用率",
   "Together": "合計",

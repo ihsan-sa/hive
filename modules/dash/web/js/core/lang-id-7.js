@@ -496,7 +496,7 @@ export default {
   "in the last week": "dalam seminggu terakhir",
   "the focuses": "fokus",
   // ui/preview.js: what kind of file is open, and the page's name
-  "3D model": "Model 3D", "Designs": "Desain", "Schematic": "Skematik", "Traces": "Kurva",
+  "3D model": "Model 3D", "Designs": "Desain", "Schematic": "Skematik", "Gerbers": "Gerber", "Gerber file": "Berkas Gerber", "Gerber job": "Berkas tugas Gerber", "Chip layout": "Tata letak chip", "KiCad design": "Desain KiCad", "Traces": "Kurva",
 
   __patterns: [],
 };

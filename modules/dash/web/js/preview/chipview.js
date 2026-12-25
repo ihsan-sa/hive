@@ -136,15 +136,17 @@ function scene(d, load, changed) {
 }
 
 /** data: chipfile.layout's answer. load(file, data) gives a pack's bytes (an ArrayBuffer, or a promise of one). onpick(hit, or null and
- *  where) after a press, onview(state) as the view moves, covered() → what hides the drawing [from the right, from the foot, from the top]. The rest is in the object it returns; `ready` settles when the packs are here. */
-export function mount(el, { data, load, onpick, onview, low, covered = () => [0, 0, 0] } = {}) {
-  const cv = h("canvas", { class: "ev-gl", "aria-hidden": "true" }), top = h("canvas", { class: "ev-top", tabindex: "0", role: "application", "aria-roledescription": tr("chip layout"), "aria-label": `${data.name || data.top}. ${tr("Arrow keys move, plus and minus zoom, 0 shows all, Enter tells what is in the middle.")}` });
+ *  where) after a press, onview(state) as the view moves, covered() → what hides the drawing [from the right, from the foot, from the top]. The rest is in the object it returns; `ready` settles when the packs are here.
+ *  recipe: something other than a chip that is made of the same cells and packs, and draws and finds them its own way (gerberdraw.js). */
+export function mount(el, { data, load, onpick, onview, low, covered = () => [0, 0, 0], recipe = null } = {}) {
+  const ground = recipe ? recipe.ground : "#000000", side = () => recipe && recipe.flip ? recipe.flip() : 1;   // side: -1 while the drawing is seen from behind, mirrored
+  const cv = h("canvas", { class: "ev-gl", "aria-hidden": "true" }), top = h("canvas", { class: "ev-top", tabindex: "0", role: "application", "aria-roledescription": tr(recipe ? recipe.role : "chip layout"), "aria-label": `${data.name || data.top}. ${tr("Arrow keys move, plus and minus zoom, 0 shows all, Enter tells what is in the middle.")}` });
   for (const c of [cv, top]) c.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
   top.style.cssText += ";touch-action:none;cursor:grab;outline-offset:-2px";
-  const box = h("div", { class: "ev-chip" }, cv, top); box.style.cssText = "position:absolute;inset:0;overflow:hidden;background:#000;color:#fff"; el.append(box);
+  const box = h("div", { class: "ev-chip" }, cv, top); box.style.cssText = "position:absolute;inset:0;overflow:hidden;background:" + ground + ";color:#fff"; el.append(box);
   if (getComputedStyle(el).position === "static") el.style.position = "relative";
   const gl = cv.getContext("webgl2", { antialias: true, stencil: true, alpha: false, powerPreference: "high-performance" }), g2 = top.getContext("2d");
-  if (!gl) { const p = h("p", { class: "ev-none", role: "status" }, "This browser can't draw a chip: it has no WebGL 2, or it is switched off."); p.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;margin:0;padding:24px;text-align:center"; box.append(p); }
+  if (!gl) { const p = h("p", { class: "ev-none", role: "status" }, recipe ? recipe.none : "This browser can't draw a chip: it has no WebGL 2, or it is switched off."); p.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;margin:0;padding:24px;text-align:center"; box.append(p); }
   let W = 1, H = 1, dpr = 1, prog, quadIx, quadN = 0, unitBuf, instBuf, lost = false, dead = false, raf = 0, anim = 0, to = null;
   let v = { x: 0, y: 0, k: 1 }, fitted = true, mode = "", split = .5, marks = [], changes = [], sel = null, last = null, over = false;
   const drawn = [], A = () => drawn[1] || null, B = scene(data, load, arrived); drawn.push(B);
@@ -163,6 +165,7 @@ export function mount(el, { data, load, onpick, onview, low, covered = () => [0,
     instBuf = gl.createBuffer(); for (const a of [0, 1, 2]) gl.enableVertexAttribArray(a); gl.vertexAttribDivisor(1, 1); gl.vertexAttribDivisor(2, 1);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.STENCIL_TEST); gl.enable(gl.SCISSOR_TEST);
     for (const S of drawn) { S.places = null; S.words.forEach((w, i) => upload(S, i)); for (const c of S.d.cells) for (const g of c.geo || []) g.line = null; }
+    recipe?.init(gl, quadIx);
   }
   cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; }); cv.addEventListener("webglcontextrestored", () => { lost = false; start(); need(); });
 
@@ -181,15 +184,15 @@ export function mount(el, { data, load, onpick, onview, low, covered = () => [0,
   /** Where each layout is drawn: { S, k, x, w, clip: [from, to] }. The newer one is last. */
   const panes = () => !A() ? [{ k: 0, x: 0, w: W, clip: [0, W] }] : mode === "side" ? [{ k: 1, x: 0, w: W / 2, clip: [0, W / 2 - 1] }, { k: 0, x: W / 2, w: W / 2, clip: [W / 2 + 1, W] }] : mode === "slide" ? [{ k: 1, x: 0, w: W, clip: [0, W * split] }, { k: 0, x: 0, w: W, clip: [W * split, W] }] : [{ k: 0, x: 0, w: W, clip: [0, W] }];
   const paneAt = px => panes().find(p => px >= p.clip[0] && px <= p.clip[1]) || panes().at(-1);
-  const project = (at, p = panes().at(-1)) => [p.x + p.w / 2 + (at[0] - v.x) * v.k, H / 2 - (at[1] - v.y) * v.k];
-  const unproject = (q, p = paneAt(q[0])) => [v.x + (q[0] - p.x - p.w / 2) / v.k, v.y - (q[1] - H / 2) / v.k];
+  const project = (at, p = panes().at(-1)) => [p.x + p.w / 2 + side() * (at[0] - v.x) * v.k, H / 2 - (at[1] - v.y) * v.k];
+  const unproject = (q, p = paneAt(q[0])) => [v.x + side() * (q[0] - p.x - p.w / 2) / v.k, v.y - (q[1] - H / 2) / v.k];
   const whole = () => { let b = data.bbox; if (A()) { const o = A().d.bbox, s = A().shift; b = [Math.min(b[0], o[0] + s[0]), Math.min(b[1], o[1] + s[1]), Math.max(b[2], o[2] + s[0]), Math.max(b[3], o[3] + s[1])]; } return b; };
   const around = (b, pad = .06) => { const w = panes().at(-1).w, k = Math.min(w / Math.max(1e-6, b[2] - b[0]), H / Math.max(1e-6, b[3] - b[1])) * (1 - 2 * pad); return { x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, k }; };
   /** The same in what an open drawer leaves free. */
-  const clear = b => { const [r, d, t = 0] = covered(), w = panes().at(-1).w, n = around(b), k = n.k * Math.min((w - r) / w, (H - d - t) / H); return { k, x: n.x + r / 2 / k, y: n.y + (t - d) / 2 / k }; };
-  const bounds = () => { const f = around(whole()).k; return [f / 8, Math.max(f * 4, 400 / Math.max(.001, data.unit * 100))]; };
+  const clear = b => { const [r, d, t = 0] = covered(), w = panes().at(-1).w, n = around(b), k = n.k * Math.min((w - r) / w, (H - d - t) / H); return { k, x: n.x + side() * r / 2 / k, y: n.y + (t - d) / 2 / k }; };
+  const bounds = () => { const f = around(whole()).k; return [f / 8, recipe ? Math.max(f * 4, recipe.closest) : Math.max(f * 4, 400 / Math.max(.001, data.unit * 100))]; };
   function put(n, tell = true) {
-    const b = whole(), [k0, k1] = bounds(), k = Math.max(k0, Math.min(k1, n.k)), [r, d, t = 0] = covered(); v = { k, x: Math.max(b[0], Math.min(b[2] + r / 2 / k, n.x)), y: Math.max(b[1] - d / 2 / k, Math.min(b[3] + t / 2 / k, n.y)) };
+    const b = whole(), [k0, k1] = bounds(), k = Math.max(k0, Math.min(k1, n.k)), [r, d, t = 0] = covered(), m = side(); v = { k, x: Math.max(b[0] - (m < 0 ? r / 2 / k : 0), Math.min(b[2] + (m > 0 ? r / 2 / k : 0), n.x)), y: Math.max(b[1] - d / 2 / k, Math.min(b[3] + t / 2 / k, n.y)) };
     need(); if (tell) onview?.({ ...v });
   }
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches || document.hidden;
@@ -199,8 +202,8 @@ export function mount(el, { data, load, onpick, onview, low, covered = () => [0,
     const a = { ...v }, t0 = performance.now(), step = t => { const f = Math.min(1, Math.max(0, (t - t0) / 220)), e = 1 - (1 - f) ** 3; put({ x: a.x + (n.x - a.x) * e, y: a.y + (n.y - a.y) * e, k: a.k * (n.k / a.k) ** e }); if (f < 1 && !dead) anim = requestAnimationFrame(step); else to = null; };
     anim = requestAnimationFrame(step);
   }
-  const zoom = (k, at) => { halt(); fitted = false; const p = at ? paneAt(at[0]) : panes().at(-1), q = at || [p.x + p.w / 2, H / 2], u = unproject(q, p), [k0, k1] = bounds(), n = Math.max(k0, Math.min(k1, v.k * k)); put({ k: n, x: u[0] - (q[0] - p.x - p.w / 2) / n, y: u[1] + (q[1] - H / 2) / n }); };
-  const move = (dx, dy) => { halt(); fitted = false; put({ k: v.k, x: v.x - dx / v.k, y: v.y + dy / v.k }); };
+  const zoom = (k, at) => { halt(); fitted = false; const p = at ? paneAt(at[0]) : panes().at(-1), q = at || [p.x + p.w / 2, H / 2], u = unproject(q, p), [k0, k1] = bounds(), n = Math.max(k0, Math.min(k1, v.k * k)); put({ k: n, x: u[0] - side() * (q[0] - p.x - p.w / 2) / n, y: u[1] + (q[1] - H / 2) / n }); };
+  const move = (dx, dy) => { halt(); fitted = false; put({ k: v.k, x: v.x - side() * dx / v.k, y: v.y + dy / v.k }); };
 
   // ---- drawing ----
   const need = () => { if (!raf && !dead) raf = requestAnimationFrame(draw); };
@@ -267,9 +270,10 @@ export function mount(el, { data, load, onpick, onview, low, covered = () => [0,
   }
   function draw() {
     raf = 0; if (dead || !gl || lost) return;
-    gl.viewport(0, 0, cv.width, cv.height); gl.scissor(0, 0, cv.width, cv.height); gl.stencilMask(255); gl.clearColor(0, 0, 0, 1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT); gl.useProgram(prog.p);
+    gl.viewport(0, 0, cv.width, cv.height); gl.scissor(0, 0, cv.width, cv.height); gl.stencilMask(255); gl.clearColor(...rgb(ground), 1); gl.clearStencil(0); gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT); gl.useProgram(prog.p);
     const ps = panes();
-    if (A() && mode === "over") { set(A(), 0, W, [0, W]); set(B, 0, W, [0, W]); both(); }
+    if (recipe) for (const p of ps) { const on = onOf(p.k); recipe.draw({ S: drawn[p.k], v, W, H, dpr, p, on: i => on[i], height: cv.height }); }
+    else if (A() && mode === "over") { set(A(), 0, W, [0, W]); set(B, 0, W, [0, W]); both(); }
     else for (const p of ps) { set(drawn[p.k], p.x, p.w, p.clip); gl.clear(gl.STENCIL_BUFFER_BIT); plain(drawn[p.k], p.k); }
     paint(ps); pinned.place(q => { const p = ps.at(-1), at = project(q, p); return at[0] >= p.clip[0] && at[0] <= p.clip[1] && at[1] >= 0 && at[1] <= H ? at : null; });
   }
@@ -277,6 +281,7 @@ export function mount(el, { data, load, onpick, onview, low, covered = () => [0,
     const c = g2; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H); c.textBaseline = "middle"; const font = getComputedStyle(el).getPropertyValue("--font") || "system-ui, sans-serif";
     for (const p of ps) {
       const S = drawn[p.k]; c.save(); c.beginPath(); c.rect(p.clip[0], 0, p.clip[1] - p.clip[0], H); c.clip();
+      const framed = (q, p) => { const a = project([q[0], q[3]], p), b = project([q[2], q[1]], p); return [Math.min(a[0], b[0]), a[1], Math.max(a[0], b[0]), b[1]]; };
       const taken = [], free = (x, y, w, t) => !taken.some(o => x < o[0] + o[2] && x + w > o[0] && y < o[1] + o[3] && y + t > o[1]) && taken.push([x, y, w, t]);
       const say = (t, x, y, ink, size) => { c.font = `${size}px ${font}`; c.lineWidth = 3; c.lineJoin = "round"; c.strokeStyle = "rgba(0,0,0,.8)"; c.strokeText(t, x, y); c.fillStyle = ink; c.fillText(t, x, y); };
       // The labels in the file: pins and nets, where the layer they name is on.
@@ -291,16 +296,16 @@ export function mount(el, { data, load, onpick, onview, low, covered = () => [0,
         if (x + wide > b[0] - 3 || y + 6 > b[1] || !free(x, y - 7, wide, 14)) continue;
         c.strokeStyle = "rgba(255,255,255,.28)"; c.lineWidth = 1; c.strokeRect(a[0] + .5, a[1] + .5, b[0] - a[0] - 1, b[1] - a[1] - 1); say(name, x, y, "rgba(255,255,255,.82)", 11); if (++n > 70) break;
       }
-      const ring = (q, ink, w, pad = 0, dash) => { let [x0, y1] = project([q[0], q[1]], p), [x1, y0] = project([q[2], q[3]], p); const g = Math.max(pad, (9 - (x1 - x0)) / 2), e = Math.max(pad, (9 - (y1 - y0)) / 2); x0 -= g; x1 += g; y0 -= e; y1 += e; if (x1 < p.clip[0] || x0 > p.clip[1] || y1 < 0 || y0 > H) return; c.setLineDash(dash || []); c.strokeStyle = "rgba(0,0,0,.65)"; c.lineWidth = w + 2; c.strokeRect(x0, y0, x1 - x0, y1 - y0); c.strokeStyle = ink; c.lineWidth = w; c.strokeRect(x0, y0, x1 - x0, y1 - y0); c.setLineDash([]); };
+      const ring = (q, ink, w, pad = 0, dash) => { let [x0, y0, x1, y1] = framed(q, p); const g = Math.max(pad, (9 - (x1 - x0)) / 2), e = Math.max(pad, (9 - (y1 - y0)) / 2); x0 -= g; x1 += g; y0 -= e; y1 += e; if (x1 < p.clip[0] || x0 > p.clip[1] || y1 < 0 || y0 > H) return; c.setLineDash(dash || []); c.strokeStyle = "rgba(0,0,0,.65)"; c.lineWidth = w + 2; c.strokeRect(x0, y0, x1 - x0, y1 - y0); c.strokeStyle = ink; c.lineWidth = w; c.strokeRect(x0, y0, x1 - x0, y1 - y0); c.setLineDash([]); };
       // A frame round each change that would be missed otherwise; none while there are too many in view to tell apart.
-      const small = mode === "over" ? 24 : 200, rings = []; for (const r of changes) if (r.boxes && (mode === "over" || r.kind === "mod" || (r.kind !== "add") === (p.k === 1))) for (const q of r.boxes) { const [x, y] = project([q[0], q[3]], p), w = (q[2] - q[0]) * v.k, t = (q[3] - q[1]) * v.k; if (Math.max(w, t) < small && x + w > p.clip[0] && x < p.clip[1] && y + t > 0 && y < H) rings.push([q, r.kind]); }
+      const small = mode === "over" ? 24 : 200, rings = []; for (const r of changes) if (r.boxes && (recipe || mode === "over" || r.kind === "mod" || (r.kind !== "add") === (p.k === 1))) for (const q of r.boxes) { const [x, y] = framed(q, p), w = (q[2] - q[0]) * v.k, t = (q[3] - q[1]) * v.k; if (Math.max(w, t) < small && x + w > p.clip[0] && x < p.clip[1] && y + t > 0 && y < H) rings.push([q, r.kind]); }
       if (rings.length <= 80) for (const [q, kind] of rings) ring(q, kind === "add" ? ADD : kind === "del" ? DEL : MOD, 1, 2, [4, 3]);
       for (const q of marks) ring(q, MARK, 2, 3);
       if (sel) { c.beginPath(); sel.poly.forEach((q, i) => { const [x, y] = project(q, p); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath(); c.strokeStyle = "#000"; c.lineWidth = 4; c.stroke(); c.strokeStyle = "#fff"; c.lineWidth = 2; c.stroke(); }
       c.restore();
     }
     // A length to read the size of things by.
-    const step = [1, 2, 5].flatMap(a => [-3, -2, -1, 0, 1, 2, 3, 4].map(e => a * 10 ** e)).sort((a, b) => a - b), um = step.filter(s => s * v.k <= Math.min(120, W / 4)).at(-1) || step[0], wide = um * v.k, x = 12, y = H - 14 - (low ? low() : 0), t = um >= 1000 ? um / 1000 + " mm" : um >= 1 ? um + " µm" : Math.round(um * 1000) + " nm";
+    const step = [1, 2, 5].flatMap(a => [-3, -2, -1, 0, 1, 2, 3, 4].map(e => a * 10 ** e)).sort((a, b) => a - b), um = step.filter(s => s * v.k <= Math.min(120, W / 4)).at(-1) || step[0], wide = um * v.k, x = 12, y = H - 14 - (low ? low() : 0), t = um >= 1000 || recipe && recipe.mm ? um / 1000 + " mm" : um >= 1 ? um + " µm" : Math.round(um * 1000) + " nm";
     c.font = `11px ${font}`; for (const [w, k] of [[4, "rgba(0,0,0,.75)"], [1.5, "#fff"]]) { c.strokeStyle = k; c.lineWidth = w; c.beginPath(); c.moveTo(x, y - 4); c.lineTo(x, y); c.lineTo(x + wide, y); c.lineTo(x + wide, y - 4); c.stroke(); }
     c.lineWidth = 3; c.strokeStyle = "rgba(0,0,0,.8)"; c.strokeText(t, x, y - 12); c.fillStyle = "#fff"; c.fillText(t, x, y - 12);
     if (over) { const [x0, y0] = [W / 2, H / 2]; c.strokeStyle = "rgba(255,255,255,.8)"; c.lineWidth = 1; c.beginPath(); c.moveTo(x0 - 9, y0); c.lineTo(x0 + 9, y0); c.moveTo(x0, y0 - 9); c.lineTo(x0, y0 + 9); c.stroke(); }
@@ -310,13 +315,13 @@ export function mount(el, { data, load, onpick, onview, low, covered = () => [0,
 
   // ---- hands and keys ----
   function pick(q, nth = -1) {   // nth: this one of the shapes there, else the next one down each time the same place is pressed
-    const p = paneAt(q[0]), S = drawn[p.k], u = unproject(q, p), r = S.under(u, 3 / v.k, onOf(p.k)), same = last && Math.hypot(last.q[0] - q[0], last.q[1] - q[1]) < SLOP && last.k === v.k;
+    const p = paneAt(q[0]), S = drawn[p.k], u = unproject(q, p), r = (recipe ? recipe.under(S, u, 3 / v.k, onOf(p.k)) : S.under(u, 3 / v.k, onOf(p.k))), same = last && Math.hypot(last.q[0] - q[0], last.q[1] - q[1]) < SLOP && last.k === v.k;
     const i = nth >= 0 ? Math.max(0, Math.min(nth, r.hits.length - 1)) : same && r.hits.length ? (last.i + 1) % r.hits.length : 0, e = r.hits[i]; last = { q, i, k: v.k };   // pressed again in the same place: the shape below it
     if (!e && r.cells.length < 2) { sel = null; need(); onpick?.(null, u); return; }
     const path = e ? e.path : r.cells, c = path.at(-1), l = e && S.d.layers[e.l], inside = t => { const q = t; return e && q[0] >= e.box[0] && q[0] <= e.box[2] && q[1] >= e.box[1] && q[1] <= e.box[3]; };
     sel = e ? { poly: e.poly } : path.length > 1 ? { poly: [[c.box[0], c.box[1]], [c.box[2], c.box[1]], [c.box[2], c.box[3]], [c.box[0], c.box[3]]] } : null; need();
     const labels = l ? (S.texts.get(S.d.root) || []).filter(t => t[4].split("/")[0] === l.id.split("/")[0] && inside([t[2] + S.shift[0], t[3] + S.shift[1]])).map(t => t[1]) : [];
-    onpick?.({ at: u, side: A() && p.k === 1 ? "before" : A() ? "after" : "", layer: l ? { id: l.id, name: l.name, color: lift(l.color) } : null, box: e ? e.box : c.box, poly: e ? e.poly : null, labels: [...new Set(labels)], cell: c.name, cells: path, of: r.hits.length, i });
+    onpick?.({ at: u, side: A() && p.k === 1 ? "before" : A() ? "after" : "", layer: l ? { id: l.id, name: l.name, color: lift(l.color) } : null, box: e ? e.box : c.box, poly: e ? e.poly : null, labels: [...new Set(labels)], cell: c.name, cells: path, of: r.hits.length, i, ...(e && e.extra) });
   }
   const held = new Map(); let gone = 0, pinch = 0;
   const here = e => { const r = top.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -342,11 +347,11 @@ export function mount(el, { data, load, onpick, onview, low, covered = () => [0,
 
   // ---- what the page is given ----
   const fit = () => { fitted = true; fly(clear(whole())); };
-  const grown = b => { const w = Math.max(b[2] - b[0], b[3] - b[1], 1.5); const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2, dx = Math.max((b[2] - b[0]) / 2, w * .3) * 1.8, dy = Math.max((b[3] - b[1]) / 2, w * .3) * 1.8; return [x - dx, y - dy, x + dx, y + dy]; };
-  function show({ at: a, box: b, ids } = {}) {
-    marks = b ? [b] : ids?.length ? B.placesOf(ids) : []; if (!marks.length && ids?.length && A()) marks = A().placesOf(ids); sel = null; fitted = false;
-    if (marks.length) { const u = marks.reduce((m, q) => [Math.min(m[0], q[0]), Math.min(m[1], q[1]), Math.max(m[2], q[2]), Math.max(m[3], q[3])]); fly(clear(grown(u))); return true; }
-    if (a) { marks = [[a[0], a[1], a[0], a[1]]]; const [r, d, t = 0] = covered(), k = Math.max(v.k, around([a[0] - 12, a[1] - 12, a[0] + 12, a[1] + 12]).k); fly({ x: a[0] + r / 2 / k, y: a[1] + (t - d) / 2 / k, k }); return true; }
+  const grown = b => { const w = Math.max(b[2] - b[0], b[3] - b[1], recipe ? recipe.least : 1.5); const x = (b[0] + b[2]) / 2, y = (b[1] + b[3]) / 2, dx = Math.max((b[2] - b[0]) / 2, w * .3) * 1.8, dy = Math.max((b[3] - b[1]) / 2, w * .3) * 1.8; return [x - dx, y - dy, x + dx, y + dy]; };
+  function show({ at: a, box: b, boxes: bs, ids } = {}) {
+    marks = bs ? bs : b ? [b] : ids?.length ? B.placesOf(ids) : []; if (!marks.length && ids?.length && A()) marks = A().placesOf(ids); sel = null; fitted = false;
+    if (marks.length) { const u = marks.reduce((m, q) => [Math.min(m[0], q[0]), Math.min(m[1], q[1]), Math.max(m[2], q[2]), Math.max(m[3], q[3])]); const near = clear(grown(u)), all = clear(whole()); fly(near.k < all.k ? all : near); return true; }   // never further off than Fit
+    if (a) { marks = [[a[0], a[1], a[0], a[1]]]; const [r, d, t = 0] = covered(), e = recipe ? recipe.round : 12, k = Math.max(v.k, around([a[0] - e, a[1] - e, a[0] + e, a[1] + e]).k); fly({ x: a[0] + side() * r / 2 / k, y: a[1] + (t - d) / 2 / k, k }); return true; }
     need(); return false;
   }
   /** other: the older layout, or null to stop. rows: chipfile.diff's answer or its list of changes. */
@@ -357,12 +362,14 @@ export function mount(el, { data, load, onpick, onview, low, covered = () => [0,
     changes = (Array.isArray(rows) ? rows : rows?.changes) || []; if (A()) A().shift = rows?.shift || A().shift; sel = null; marks = []; join(); if (fitted) v = clear(whole()); need();
     return A() ? A().ready : Promise.resolve();
   }
+  /** The recipe draws another side, or something else of the same: what was pressed is let go, and the same place stays in the middle. */
+  let faced = side(); const again = () => { const m = side(); land(); if (m !== faced) { sel = null; last = null; if (fitted) v = clear(whole()); else v.x += (m - faced) * covered()[0] / 2 / v.k; faced = m; } need(); };
   const seen = typeof ResizeObserver === "function" ? new ResizeObserver(() => resize()) : null; seen?.observe(el);
   join(); if (gl) { start(); resize(); }
   return {
-    ready: B.ready, fit, zoom, view: () => ({ ...v }), setView: s => { if (!s || !(s.k > 0)) return; halt(); fitted = false; put({ x: +s.x || 0, y: +s.y || 0, k: +s.k }, false); },
+    ready: B.ready, fit, zoom, view: () => ({ ...v, whole: fitted }), setView: s => { const all = !!s && s.whole; if (!all && !(s && s.k > 0)) return; halt(); fitted = !!all; put(all ? clear(whole()) : { x: +s.x || 0, y: +s.y || 0, k: +s.k }, false); },
     layers: () => lays.map(({ id, name, color, on, kind, n }) => ({ id, name, color, on, kind, n })), setLayer(id, on) { const l = lays.find(l => l.id === id); if (l && l.on !== !!on) { l.on = !!on; need(); } },
-    show, press: (a, nth) => pick(project(a), nth), pins: list => { pinned.set(list); need(); }, clear() { sel = null; marks = []; need(); }, project: a => project(a), unproject: q => unproject(q), compare, resize, settle, names: () => data.cells.map(c => c.name),
+    show, press: (a, nth) => pick(project(a), nth), pins: list => { pinned.set(list); need(); }, clear(own) { sel = null; last = null; if (!own) marks = []; need(); }, project: a => project(a), unproject: q => unproject(q), compare, again, scene: B, resize, settle, names: () => data.cells.map(c => c.name),
     destroy() { dead = true; cancelAnimationFrame(raf); halt(); seen?.disconnect(); gl?.getExtension("WEBGL_lose_context")?.loseContext(); box.remove(); },
   };
 }

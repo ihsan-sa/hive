@@ -34,6 +34,30 @@ html[data-look=a] .sa .set-s .sec{margin:0}
 html[data-look=a] .sa .set-s details.fold-row{border:0}
 html[data-look=a] .sa .set-s textarea.input{width:100%;min-height:72px;border-radius:var(--r-m,8px);background:var(--surface)}
 html[data-look=a] .sa .set-s select.input{min-width:min(220px,100%)}
+/* Work tiers: a row's menus stand beside its name and a tier's menus beside its title, each as wide as its words. In a window too narrow for both (the column is about 500px at 1000) they go under */
+html[data-look=a] .sa .set-s :is(.tier-stop,.tier-it,.blk-a) select:is(.tier-move,.tier-pause,.tier-stop>.input){min-width:0}
+html[data-look=a] .page.sa .set-s .blk-h:has(>.blk-a>.tier-stop){grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t a";column-gap:var(--s5);align-items:center}
+html[data-look=a] .page.sa .set-s .blk-h:has(>.blk-s):has(>.blk-a>.tier-stop){grid-template-areas:"t a" "s a"}
+html[data-look=a] .page.sa .set-s .blk-a:has(>.tier-stop)>.btn{min-width:var(--tier-act-w,120px)}
+@media (min-width:641px) and (max-width:700px){html[data-look=a] .page.sa .set-s .blk-a:has(>.tier-stop)>.btn{min-width:calc(var(--tier-act-w,120px)*1.18)}}
+html[data-look=a] .page.sa .tier-it>.lr-in{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+html[data-look=a] .page.sa .tier-it>.lr-in>.frow-end{margin:0}
+html[data-look=a] .page.sa .tier-it>.lr-in>.tier-it-say{grid-column:1/-1}
+@container app (width < 1000px){
+  html[data-look=a] .page.sa .tier-it>.lr-in{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3)}
+  html[data-look=a] .page.sa .tier-it>.lr-in>.frow-end{margin-left:auto;flex-wrap:nowrap;min-width:0}
+  html[data-look=a] .page.sa .set-s .blk-h:is(:has(>.blk-a>.tier-stop),:has(>.blk-s):has(>.blk-a>.tier-stop)){grid-template-columns:minmax(0,1fr);grid-template-areas:"t" "s" "a"}
+  html[data-look=a] .page.sa .set-s .blk-h>.blk-a:has(>.tier-stop){justify-self:stretch;justify-content:flex-end;margin:var(--s1) 0 0}
+}
+/* the column is about 325px at 768: the label goes over its menu, so the two menus keep their words */
+@container app (width < 860px){
+  html[data-look=a] .page.sa .tier-stop{flex-direction:column;align-items:stretch;gap:2px}
+  html[data-look=a] .page.sa :is(.tier-it>.lr-in>.frow-end,.blk-h>.blk-a:has(>.tier-stop)){align-items:flex-end}
+}
+@media (max-width:640px){html[data-look=a] .page.sa .tier-it>.lr-in{flex-wrap:nowrap;align-items:stretch}html[data-look=a] .page.sa .tier-it>.lr-in>.frow-end{align-items:stretch}html[data-look=a] .page.sa .set-s .blk-a:has(>.tier-stop)>.btn{min-width:0}}
+/* The plan order's arrows: a finger's size, as on Usage (pages.css); the chat frame's own button size would win here */
+@container app (width < 700px){html[data-look=a] .page.sa .po .po-b{height:44px;min-height:44px}}
+@media (pointer:coarse){html[data-look=a] .page.sa .po .po-b{height:44px;min-height:44px}}
 html[data-look=a] .sa .set-s .blk-a>input.input[type=number]{width:116px!important;min-width:0;flex:none}   /* !important: components.css has 100%!important on a phone. With no max set, Chrome sizes a number box for 20 digits: on a phone it left the title and help a 45px strip */
 /* phone: a wide control goes under its words, as in the other look, not beside a strip of them; under 360px every control but a switch or a number does */
 @media (max-width:640px){html[data-look=a] .sa .set-s .blk-h:has(>.blk-a>.input:not([type=number],select)){grid-template-columns:minmax(0,1fr);grid-template-areas:"t" "s" "w" "a"}html[data-look=a] .sa .set-s .blk-h:has(>.blk-a>.input:not([type=number],select))>.blk-a{justify-self:stretch;margin-top:var(--s1)}}
@@ -129,3 +153,5 @@ html[data-look=a] .sa .sa-acct .meter:not([data-tone=bad])>i{background:var(--in
   html[data-look=a] .sa[data-picked=no] .sa-navl[aria-current]{font-weight:inherit;color:var(--ink)}
 }
 html[data-look=a] .tier-pick:not(:focus-visible){outline:1px solid var(--edge);outline-offset:0}
+/* E454: Open on your phone, the Tailscale steps: one column under the text, the two ways side by side */
+.tail-go{display:flex;flex-wrap:wrap;gap:var(--s2)}.tail{display:grid;gap:var(--s2);justify-items:start}.tail>*{margin:0}.tail>.cmd{justify-self:stretch}

@@ -5,6 +5,7 @@ import { h, tr } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
 import { API, getJ } from "./design.js";
 import { ago } from "../core/format.js";
+import { draftName } from "./sent.js";
 import { sideNames, edgeFade } from "./splitbar.js";
 
 /** What b has that a hasn't, and the other way round, in the server's words. b: null for the newest. */
@@ -34,7 +35,7 @@ export function twoUp({ revs, onPick, onClose, load, diff, mount, places = () =>
     const i = isA ? +pickA.value : +pickB.value, o = isA ? +pickB.value : +pickA.value, older = Math.max(i, o), newer = Math.min(i, o); if (i === o) return heads();
     onPick(list.revs[older].rev, newer ? list.revs[newer].rev : null);
   });
-  const named = (r, long) => r.rev === "draft" ? tr("In progress") : r.n ? tr(`${long ? "Revision" : "Rev"} ${r.n}`) : r.rev;
+  const named = (r, long) => r.rev === "draft" ? draftName(r.t, true) : r.n ? tr(`${long ? "Revision" : "Rev"} ${r.n}`) : r.rev;
   function heads() {
     if (!list) return; const on = rev => rev ? list.revs.findIndex(r => r.rev === rev) : 0;
     for (const [e, rev, sh] of [[pickA, a, shortA], [pickB, b, shortB]]) {

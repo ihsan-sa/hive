@@ -14,14 +14,14 @@ import { designView, API, getJ, chatOf } from "./design.js";
 import { compareView } from "./compare.js";
 import { pickCard, act, link, names, rowsOf, findRoom, findKey } from "./card.js";
 
-const COL = { "F.Cu": "#C83434", "B.Cu": "#4D7FC4", "In1.Cu": "#7FC87F", "In2.Cu": "#CE7D2C", "In3.Cu": "#4FCBCB", "In4.Cu": "#DBCF56",
+export const COL = { "F.Cu": "#C83434", "B.Cu": "#4D7FC4", "In1.Cu": "#7FC87F", "In2.Cu": "#CE7D2C", "In3.Cu": "#4FCBCB", "In4.Cu": "#DBCF56",
   "F.SilkS": "#F2EDA1", "B.SilkS": "#E8B2A7", "F.Mask": "#D864FF", "B.Mask": "#02FFEE", "Edge.Cuts": "#D0D2CD", "F.CrtYd": "#FF26E2",
   "B.CrtYd": "#26E9FF", "F.Fab": "#AFAFAF", "B.Fab": "#585D84", "Cmts.User": "#5994DC", "Dwgs.User": "#C2C2C2", "F.Paste": "#B4A0A0", "B.Paste": "#00C2C2" };
-const ALPHA = { "F.Mask": .4, "B.Mask": .4, "F.Paste": .5, "B.Paste": .5 };
-const rank = id => id === "Edge.Cuts" ? 90 : id === "F.Cu" ? 50 : id === "B.Cu" ? 10 : /^In(\d+)\.Cu$/.test(id) ? 40 - +id.slice(2, -3) / 2
+export const ALPHA = { "F.Mask": .4, "B.Mask": .4, "F.Paste": .5, "B.Paste": .5 };
+export const rank = id => id === "Edge.Cuts" ? 90 : id === "F.Cu" ? 50 : id === "B.Cu" ? 10 : /^In(\d+)\.Cu$/.test(id) ? 40 - +id.slice(2, -3) / 2
   : id.startsWith("B.") ? { "B.Fab": 1, "B.CrtYd": 2, "B.SilkS": 3, "B.Mask": 4, "B.Paste": 5 }[id] ?? 6
   : id.startsWith("F.") ? { "F.Mask": 55, "F.Paste": 56, "F.SilkS": 60, "F.CrtYd": 62, "F.Fab": 63 }[id] ?? 64 : 70;
-const BOARD_BG = "#001023", PAPER = "#F5F4EF", HI = "#FFFFFF", MARK = "#FFB000";
+export const BOARD_BG = "#001023"; const PAPER = "#F5F4EF", HI = "#FFFFFF", MARK = "#FFB000";
 const light = (hex, k = .45) => "#" + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + 255 * k).toString(16).padStart(2, "0")).join("");
 const SCH_NET = "#0A84FF", SCH_HALO = "#9CD0FF";
 const CAP_Z = 400;   // px per mm at the closest zoom
@@ -36,7 +36,10 @@ const shortFp = fp => String(fp || "").split(":").pop();
 const zoomOf = c => ({ in: () => c.zoomAt(c.W / 2, c.H / 2, 1.5), out: () => c.zoomAt(c.W / 2, c.H / 2, 1 / 1.5), fit: () => c.fit() });
 const btn = (label, ic, on, extra = {}) => { const b = h("button", { type: "button", class: "cad-ib", title: label, "aria-label": label, ...extra }, icon(ic)); b.addEventListener("click", on); return b; };
 
-const EVERY = { "3d": 45000, checks: 30000 };  // these take KiCad a while, so a design saved over and over redraws them no more often than this (ms)
+const EVERY = { "3d": 45000, checks: 30000, gerbers: 45000 };  // these take KiCad a while, so a design saved over and over redraws them no more often than this (ms)
+
+/** What a design's comments and ticks are kept under: its board's path, the schematic's when there is no board. */
+const notesDoc = st => "path:" + String(st.pcbPath || st.schPath || "").replace(/^\/+/, "");
 
 /** The viewer for one KiCad file: the frame every engineering view has (design.js) with KiCad's tabs in it. */
 export const cadView = (it, opts = {}) => designView(it, { ...opts, domain: kicad });
@@ -48,20 +51,25 @@ function kicad(F) {
   const loadPcb = async () => { const r = await load("pcb"); st.pcb = r.data; return r; }, loadSch = async () => { const r = await load("sch"); st.sch = r.data; return r; };
   return {
     first: isPcb ? "board" : "sch", by: "KiCad", every: EVERY,
-    tabs: () => [["board", "Board"], ["3d", "3D"], ["sch", "Schematic"], ["bom", "Parts"], ["checks", "Checks"]].filter(([k]) => k === "board" || k === "3d" ? st.pcbPath : k === "sch" ? st.schPath : true),
+    tabs: () => [["board", "Board"], ["3d", "3D"], ["sch", "Schematic"], ["bom", "Parts"], ["checks", "Checks"], ["gerbers", "Gerbers"]].filter(([k]) => k === "board" || k === "3d" || k === "gerbers" ? st.pcbPath : k === "sch" ? st.schPath : true),
     // Each makes its tab. set(data) puts another version in place; without one the tab is made again (was: the tab as it stands).
     panes: {
       board: async () => { const r = await loadPcb(); return { ...boardPane(r.data, st, { it, path: st.pcbPath, root, go }), ver: r.ver, load: loadPcb }; },
       sch: async () => { const r = await loadSch(); return { ...schPane(r.data, st, { it, path: st.schPath, root, go }), ver: r.ver, load: loadSch }; },
-      bom: async was => { const r = await (st.pcbPath ? loadPcb() : loadSch()); return { ...bomPane(r.data, st, { go, wanted: was && was.wanted ? was.wanted() : "" }), ver: r.ver }; },
+      bom: async was => {
+        const r = await (st.pcbPath ? loadPcb() : loadSch()), doc = notesDoc(st), had = was && was.ticks;
+        return { ...bomPane(r.data, st, { go, toast: F.toast, was: was && was.kept ? was.kept() : {}, ticks: had && had.doc === doc ? had : tickStore(doc, F.toast) }), ver: r.ver };
+      },
       checks: async () => { const v = ver(); return { ...await checksPane(st, { signal, go }), ver: v }; },
+      gerbers: async was => (await import("./gerbers.js")).gerberPane(F, was),
       "3d": async was => { const v = ver(); return { ...await board3dPane(st, { signal, go, was }), ver: v }; },
     },
-    wait: { board: "Opening in KiCad…", sch: "Opening in KiCad…", bom: "Opening in KiCad…", checks: "Running KiCad's checks…", "3d": "Building the board in 3D…" },
-    changed: { board: ["board", "3d", "bom"], schematic: ["sch", "bom"] },
+    wait: { board: "Opening in KiCad…", sch: "Opening in KiCad…", bom: "Opening in KiCad…", checks: "Running KiCad's checks…", "3d": "Building the board in 3D…", gerbers: "Reading the Gerbers…" },
+    changed: { board: ["board", "3d", "bom", "gerbers"], schematic: ["sch", "bom"] },
     compare: { tabs: ["board", "sch"], make: o => compareView({ canvas, keep, svg: (sha, f) => `${API}svg?key=${encodeURIComponent(sha)}&f=${encodeURIComponent(f)}`, tint: id => COL[id] || "#9AA", bg: BOARD_BG, paper: PAPER,
       load: async (k, rev) => (await load(k === "board" ? "pcb" : "sch", rev)).data, ...o }) },
-    doc: () => "path:" + String(st.pcbPath || st.schPath || "").replace(/^\/+/, ""),   // what its comments are kept under (notes2d)
+    doc: () => notesDoc(st),
+    asks: tab => tab === "gerbers" && st.pcbPath && !st.rev ? { fab: st.pcbPath } : {}, heard: s => st.panes.gerbers?.heard?.(s),   // the poll also says when the files beside the board are plotted again
     moved(place) { const pcb = /\.kicad_pcb$/i.test(place.path); st.pcbPath = pcb ? place.path : null; st.schPath = pcb ? null : place.path; },
   };
 }
@@ -773,7 +781,21 @@ function askButton(it, text, where) {
 // A part's order number, under whichever of its usual names the design has it: the maker's, else the shop's.
 const MAKER = /^(mpn|mfr\.? ?part.*|manufacturer[ _]?part.*|part ?(number|no\.?))$/i, SHOP = /^(lcsc|jlc|jlcpcb|digi-?key|mouser)\b/i;
 const partNo = p => { const e = Object.entries(p); return (e.find(([k]) => MAKER.test(k)) || e.find(([k]) => SHOP.test(k)) || [])[1] || ""; };
-function bomPane(X, st, { go, wanted = "" }) {   // X: a board, or a schematic when there is no board; wanted: what the filter had before a save
+// The boxes to tick for each line: the parts are here, and they are on the board. Kept with the design's comments (cad.py notes_do), for each ref
+// with what its part was then (is), so a ref that is another part now shows no tick. now(kind): the server's last answer, with what is still on its
+// way to it on top. One call at a time, so no answer is older than the one before it. A tab made again after a save takes the store over (ticks).
+const TICKS = [["have", "Have it"], ["soldered", "Soldered"]];
+function tickStore(doc, toast) {
+  let got = null, last = Promise.resolve(), unread = null; const sending = [];   // unread: the notice that they couldn't be read, up until they are
+  const put = (m, { set, lines }) => { for (const { is, refs } of lines) for (const r of refs) set ? m.set(r, is) : m.delete(r); return m; };
+  const next = (f, fail, q) => last = last.then(() => import("./model3d.js")).then(m => f(m.notesApi(doc))).then(t => { got = t; if (unread) unread = unread.remove(); }).catch(e => fail(e.message || e))
+    .then(() => { if (q) sending.splice(sending.indexOf(q), 1); T.paint(); });
+  const T = { doc, paint() {}, now: kind => got && sending.filter(q => q.kind === kind).reduce(put, new Map(Object.entries(got[kind] || {}))),   // null until the first answer
+    load: () => next(a => a.ticks(), why => { unread = toast(tr("The ticks couldn't be read:") + " " + why, "", [tr("Try again"), T.load], { key: "tick", ms: 0 }); }),
+    tick(kind, set, lines) { const q = { kind, set, lines }; sending.push(q); T.paint(); return next(a => a.tick(q), why => { toast(tr("That didn't save:") + " " + why, "", null, { key: "tick" }); }, q); } };
+  return T;
+}
+function bomPane(X, st, { go, toast, ticks, was = {} }) {   // X: a board, or a schematic when there is no board; was: the filter and the order it had before a save
   let rows;
   if (X.fps) {
     const P = X, m = new Map();
@@ -793,29 +815,60 @@ function bomPane(X, st, { go, wanted = "" }) {   // X: a board, or a schematic w
     }
     rows = [...m.values()];
   }
-  rows.forEach(r => r.refs.sort(nat));
+  rows.forEach(r => { r.refs.sort(nat); r.is = [r.val, r.fp, r.part].join("|").slice(0, 400); });
   const cut = name => name.split(/(?<=[_-])/).flatMap((x, i) => i ? [h("wbr"), x] : [x]);   // a long name breaks after a _ or a -
   const CELL = { refs: v => h("div", { class: "cad-brefs", title: v.length > 90 ? v : null }, v), fp: cut };
   const COLS = [["refs", "Refs", r => r.refs.join(", ")], ["val", "Value", r => r.val], ["fp", "Footprint", r => r.fp], ["part", "Part", r => r.part], ["qty", "Qty", r => r.refs.length]];
-  let by = "refs", dir = 1;
+  let { find: wanted = "", by = "refs", dir = 1 } = was, on = [];   // on: the lines shown
   const tbody = h("tbody"), head = h("tr"), told = h("p", { class: "meta cad-bn", role: "status" }), total = rows.reduce((a, r) => a + (r.dnp ? 0 : r.refs.length), 0);
   const find = h("input", { type: "search", class: "cad-find", placeholder: tr("Filter the parts"), "aria-label": tr("Filter the parts"), autocomplete: "off", spellcheck: "false" });
   find.addEventListener("input", () => draw()); find.addEventListener("keydown", e => { if (e.key === "Escape" && find.value) { e.preventDefault(); find.value = ""; draw(); } else if (e.key === "Escape") return; e.stopPropagation(); });
+  // The boxes. left(kind, r): the refs of a line not ticked yet. A box of several refs, or of several lines, is half ticked while some are.
+  const left = (kind, r) => { const m = ticks.now(kind); return m ? r.refs.filter(x => m.get(x) !== r.is) : r.refs; };
+  const boxes = [];   // [input, kind, its lines, the count beside it]
+  function box(kind, label, name, lines, count = null) {
+    const b = h("input", { type: "checkbox", value: "", "aria-label": tr(label) + ": " + name });   // no value: with one, the panel takes Escape for the box's own (design.js onKey)
+    b.addEventListener("change", () => press(kind, label, lines())); boxes.push([b, kind, lines, count]);
+    const td = h("td", { "data-c": kind }, h("label", { class: "check" }, b, h("span", null, label), count));
+    td.addEventListener("click", e => e.stopPropagation()); td.addEventListener("keydown", e => { if (e.key === "Enter") e.stopPropagation(); });   // the row under it opens the board
+    return td;
+  }
+  /** Ticks every line, or takes the ticks off when all of them had one. For more than one line, a notice puts back what was there. */
+  function press(kind, label, lines) {
+    const had = ticks.now(kind), set = lines.some(r => left(kind, r).length); ticks.tick(kind, set, lines.map(r => ({ is: r.is, refs: r.refs })));
+    if (lines.length < 2) return;
+    const back = new Map(), off = []; for (const r of lines) for (const x of r.refs) had.has(x) ? back.set(had.get(x), [...back.get(had.get(x)) || [], x]) : off.push(x);
+    toast(tr(label) + ": " + tr(set ? `${lines.length} lines ticked` : `${lines.length} lines unticked`), "", [tr("Undo"), () => { if (off.length) ticks.tick(kind, false, [{ is: "", refs: off }]); if (back.size) ticks.tick(kind, true, [...back].map(([is, refs]) => ({ is, refs }))); }], { key: "tick" });
+  }
+  function paint() {
+    table.toggleAttribute("data-off", !ticks.now("have"));   // not known yet: no box rather than an empty one
+    for (const [b, kind, lines, count] of boxes) {
+      const rs = lines(), refs = rs.reduce((a, r) => a + r.refs.length, 0), miss = rs.flatMap(r => left(kind, r)), some = miss.length > 0 && miss.length < refs;
+      b.checked = !miss.length; b.indeterminate = some; b.toggleAttribute("data-mixed", some);
+      if (count) count.textContent = `${rs.filter(r => !left(kind, r).length).length}/${rs.length}`; else b.parentNode.title = some ? tr("Not ticked:") + " " + miss.join(", ") : "";
+    }
+  }
+  const all = h("tr", { class: "cad-all" });
   const draw = () => {
-    const f = COLS.find(c => c[0] === by)[2];
-    rows.sort((a, b) => dir * (by === "qty" ? f(a) - f(b) : nat(by === "refs" ? a.refs[0] : f(a), by === "refs" ? b.refs[0] : f(b))));
-    head.replaceChildren(...COLS.map(([k, label]) => { const b = h("button", { type: "button", class: "cad-th" }, label); b.addEventListener("click", () => { dir = by === k ? -dir : 1; by = k; draw(); }); return h("th", { "data-c": k, "aria-sort": by === k ? (dir > 0 ? "ascending" : "descending") : null, class: k === "qty" ? "num" : null }, b); }));
-    const w = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean), on = rows.filter(r => { const t = [r.refs.join(" "), r.val, r.fp, r.part].join(" ").toLowerCase(); return w.every(x => t.includes(x)); });
+    const tick = TICKS.some(([k]) => k === by), f = tick ? r => r.dnp ? 2 : 1 - left(by, r).length / r.refs.length : COLS.find(c => c[0] === by)[2];
+    rows.sort((a, b) => dir * (by === "qty" || tick ? f(a) - f(b) : nat(by === "refs" ? a.refs[0] : f(a), by === "refs" ? b.refs[0] : f(b))) || nat(a.refs[0], b.refs[0]));
+    head.replaceChildren(...[...TICKS, ...COLS].map(([k, label]) => { const b = h("button", { type: "button", class: "cad-th" }, label); b.addEventListener("click", () => { dir = by === k ? -dir : 1; by = k; draw(); }); return h("th", { "data-c": k, "aria-sort": by === k ? (dir > 0 ? "ascending" : "descending") : null, class: k === "qty" ? "num" : null }, b); }));
+    const w = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean); on = rows.filter(r => { const t = [r.refs.join(" "), r.val, r.fp, r.part].join(" ").toLowerCase(); return w.every(x => t.includes(x)); });
     told.textContent = w.length ? on.length ? tr(`${on.length} of ${rows.length} lines`) : tr("No part matches") : tr(`${rows.length} lines, ${total} parts fitted`);
+    boxes.length = 0; const fit = on.filter(r => !r.dnp), name = w.length ? "Lines shown" : "All lines"; all.hidden = fit.length < 2;
+    if (!all.hidden) all.replaceChildren(...TICKS.map(([k, label]) => box(k, label, tr(name), () => fit, h("span", { class: "cad-n" }))), h("td", { "data-c": "refs", colspan: COLS.length }, name));
     tbody.replaceChildren(...on.map(r => {
-      const tr = h("tr", { tabindex: "0", "data-dnp": r.dnp ? "" : null }, COLS.map(([k, , f]) => { const v = String(f(r) ?? ""); return h("td", { class: k === "qty" ? "num" : null, "data-c": k }, CELL[k] ? CELL[k](v) : v); }));
+      const say = [r.refs.slice(0, 3).join(", ") + (r.refs.length > 3 ? " +" + (r.refs.length - 3) : ""), r.val].filter(Boolean).join(", ");
+      const tr = h("tr", { tabindex: "0", "data-dnp": r.dnp ? "" : null }, TICKS.map(([k, label]) => r.dnp ? h("td", { "data-c": k }) : box(k, label, say, () => [r])), COLS.map(([k, , f]) => { const v = String(f(r) ?? ""); return h("td", { class: k === "qty" ? "num" : null, "data-c": k }, CELL[k] ? CELL[k](v) : v); }));
       const goTo = async () => { await go(st.pcbPath ? "board" : "sch"); st.panes[st.tab].focus && st.panes[st.tab].focus(r.refs); };
       tr.addEventListener("click", goTo); tr.addEventListener("keydown", e => { if (e.key === "Enter") goTo(); });
       return tr;
     }));
+    paint();
   };
-  find.value = wanted; draw();
-  return { wanted: () => find.value, node: h("div", { class: "cad-sheet" }, h("div", { class: "cad-bh" }, find, told), h("table", { class: "cad-bom" }, h("thead", null, head), tbody)) };
+  const table = h("table", { class: "cad-bom" }, h("thead", null, head, all), tbody);
+  find.value = wanted; draw(); ticks.paint = paint;
+  return { ticks, kept: () => ({ find: find.value, by, dir }), shown: () => ticks.load(), notes: { load: ticks.load }, node: h("div", { class: "cad-sheet" }, h("div", { class: "cad-bh" }, find, told), table) };
 }
 
 // ---------- Checks ----------
@@ -857,8 +910,8 @@ async function checksPane(st, { signal, go }) {
 // Pins are drawn in the overlay at a fixed screen size; a click on one opens it in the list. A note made in another tab opens there.
 // A comment on a part keeps where the part stood (place), so in every revision its pin goes to where the part is now. partAt(ref, near): that part here.
 function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt = () => null, onOpen = () => {}, onKept = () => {}, called = () => null }) {   // called(n): the parts in a region, for its name in the list; onKept: a comment was saved
-  const doc = "path:" + String(st.pcbPath || st.schPath || "").replace(/^\/+/, "");
-  let c = null, api = null, notes = [], sel = 0, aim = !!st.aim, asking = null, loaded = null, left = draftOf(doc + " " + view);   // asking: the open box { f, at, sheet, area, shut }; left: one half-written when the panel closed
+  const doc = notesDoc(st);
+  let c = null, api = null, notes = [], sel = 0, aim = !!st.aim, asking = null, loaded = null, left = draftOf(doc + " " + view);   // asking: the open box { f, at, sheet, area }; left: one half-written when the panel closed
   const g = s("g", { class: "cad-pins" });
   const B = (label, title, fn, extra = {}) => { const b = h("button", { type: "button", class: "m3d-b", title: title || label, ...extra }, label); b.addEventListener("click", fn); return b; };
   const nl = noteList({ here: view, api: () => api, notes: () => notes, set: x => { notes = x; draw(); fill(); }, sel: id => id === undefined ? sel : (sel = id), open: n => open(n.id), send: () => sendAll(),
@@ -909,7 +962,7 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
   const aimOn = () => { st.aim = aim; add.setAttribute("aria-pressed", String(aim)); hint.hidden = !aim; if (c) { c.el.classList.toggle("cad-aim", aim); c.aim = aim; } };
   function start() { aim = true; hint.textContent = tr(touch() ? "Tap a part or drag a box. Press + Comment again to stop." : "Click a part or drag a box. Esc stops."); aimOn(); if (c) c.el.focus({ preventScroll: true }); }
   function stop() { aim = false; aimOn(); }
-  const back = () => asking ? asking.shut() : stop();   // Escape: the open box first, then commenting itself
+  const back = () => asking ? asking.f._shut() : stop();   // Escape: the open box first (its own cancel: the words are let go too), then commenting itself
   hint._shut = back;   // the panel's Escape (ui/preview.js) comes here, wherever the focus is
   function ask(at, target, area = null, words = "") {   // area: the box dragged for it, drawn while the words are written; words: what was typed before the panel closed
     const on = view === "sch" ? sheet() : "", text = asking ? asking.f.words() : words, stood = target ? partAt(target, at) : null;   // aimed again with words in the box: they come along
@@ -921,7 +974,7 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
         sel = notes.length ? notes[notes.length - 1].id : 0; shut(); stop(); onKept(); if (side.hidden) toggle(true); else fill(); nl.show();
       } });
     keep(f); if (asking) asking.f.remove();
-    asking = { f, at, sheet: on, area, shut }; draw(); c.el.append(f); clear(); if (!words) f.focus();
+    asking = { f, at, sheet: on, area }; draw(); c.el.append(f); clear(); if (!words) f.focus();
   }
   // The open box stays clear of what it is about (placeBox), and where there is no room for both the drawing moves down under it. Again when
   // the view changes size, as a phone's keyboard makes it do.
@@ -978,9 +1031,13 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
 async function board3dPane(st, { signal, go, was }) {
   const m = await import("./model3d.js");
   const which = { path: st.pcbPath, ...(st.ref ? { ref: st.ref } : {}), ...(st.rev ? { rev: st.rev } : {}) }, r = await m.mesh(which, signal);
-  const miss = r.missing_n ? `${r.missing_n} part model${r.missing_n === 1 ? "" : "s"} not found` : "";
+  const miss = [r.blocks ? `${r.blocks} part${r.blocks === 1 ? "" : "s"} drawn as ${r.blocks === 1 ? "a plain block" : "plain blocks"}` : "", r.missing_n ? `${r.missing_n} part model${r.missing_n === 1 ? "" : "s"} not found` : ""].filter(Boolean).map(x => tr(x)).join(" · ");
   const v = m.viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread, from: was && was.at ? was.at() : null, rev: () => st.rev, onRev: st.goRev, onCompare: st.goCompare, room: st.room,
-    real: async () => { const q = await m.mesh({ ...which, real: 1 }), url = f => API + "bin?" + new URLSearchParams({ key: q.key, f }); return { ...q, top: url(q.top), bot: url(q.bot) }; },
+    real: async () => {
+      const q = await m.mesh({ ...which, real: 1 }), url = f => API + "bin?" + new URLSearchParams({ key: q.key, f });
+      const ray = async (view, step, who, stop) => { const p = await m.mesh({ ...which, key: q.key, who, ray: view, step }, stop); return p.f ? { src: url(p.f), more: p.more } : null; };
+      return { ...q, top: url(q.top), bot: url(q.bot), ray: q.ray && ray };
+    },
     onAim: on => { st.aim = on; },
     onNote: async n => { await go(n.view); const q = st.panes[n.view]; if (q && q.notes) q.notes.open(n.id); } });   // a board or schematic comment opens in its tab
   v.node.classList.add("cad-3d");

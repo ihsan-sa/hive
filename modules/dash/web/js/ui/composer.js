@@ -36,6 +36,16 @@ import { lookA } from "./looka.js";
 // Two boxes can be on screen: the conversation's and a side chat's (sidechat.js). th is the one in use (the @ list, menus and
 // history are its own); slot: which thread each place holds; md and sig are kept per thread. focus: true puts the cursor in the
 // conversation's box, a thread's key in that box.
+/** On a phone an empty box nobody is writing in rests as one row: +, the words, the mic, Send (css/phone.css; the person, 12241112204d: "everything's
+ *  just too big"). A tap in its field opens it, and it stays open until a press outside it finds it empty, so no button moves away under a finger. */
+const REST = { open: null };
+if (typeof document !== "undefined") document.addEventListener("focusin", e => {   // here and not on the node: core/dom.js hands out no focusin
+  const c = e.target.classList?.contains("cp-t") && e.target.closest(".cp"); if (c) { REST.open = c.getAttribute("data-key"); c.removeAttribute("data-rest"); }
+});
+if (typeof document !== "undefined") document.addEventListener("click", e => {
+  if (!REST.open || e.target.closest?.(".cp,.pop,[role=menu],[role=listbox],dialog,.sheet") || !e.target.isConnected) return;
+  REST.open = null; document.querySelectorAll(".cp[data-empty]").forEach(n => n.setAttribute("data-rest", ""));
+}, true);
 const CP = { update: null, side: null, th: undefined, slot: {}, focus: false, ac: null, menu: false, drag: false, sig: {}, md: new Set(), hist: null, mode: {}, sent: {} };
 // The secret box (the person, 11041306e4d2): a name and a hidden value saved straight to /api/secret. The value never enters the draft, the board or localStorage.
 const SB = { th: null, open: false, rows: [{ name: "", value: "" }], say: "", tone: null, busy: false, lost: false };
@@ -441,7 +451,7 @@ function onBoard(th, l) {
   return up;
 }
 // A quiet resend looks as it did: no redraw. The net mark redraws one the Hive refused on its way back: it kept "goes by itself" and never went (2026-12-13).
-export const outSig = th => outFor(th).map(x => x.lid + (x.quiet && x.state === "sending" ? "failed" : x.state) + (x.net ? "n" : "") + (x.uploading ? "u" : "")).join();
+export const outSig = th => outFor(th).map(x => x.lid + (x.quiet && x.state === "sending" ? "failed" : x.state) + (x.net ? "n" : "") + (x.uploading ? "u" : "") + (x.keepNote ? "k" : "")).join();
 
 // The new chat a send started opens by itself, unless you moved on meanwhile (another page, or New chat again): then the page and what you
 // type stay (12240846d7e7). Still there and typing on: those words are for the chat just started, so they go along to its box.
@@ -469,8 +479,9 @@ async function deliver(it, quiet) {
     else if (res.thread && res.thread !== it.th) { it.th = res.thread; it.aside = true; it.text = it.text.replace(/^\s*\/btw\s*/i, ""); import("./sidechat.js").then(m => m.openSideChat(res.thread, { main: thr })); loadApp(); }   // /btw: it lives in the side thread, opened as a side chat beside this one (sidechat.js); stay here
     poll();
   } catch (e) {
-    // Try again shows only once the memo is in the store: on a loaded machine the save took longer than a refused upload, and a reload in that gap lost it (2026-12-10).
-    if (it.kept) await it.kept;
+    // "Not sent" shows at once. On a busy disk the browser's own save of the file can take much longer than a refused upload: waiting for it here
+    // kept the bubble at "Uploading…" with nothing going (k5029). A reload in that gap loses the file, so the bubble says to keep the page open.
+    if (it.unkept) setTimeout(() => { if (it.unkept && it.state === "failed") { it.keepNote = true; refresh(); } }, 800);
     it.state = "failed"; it.quiet = false; it.tried = true; it.net = unreachedErr(e); it.uploading = false;
     it.err = it.net ? NET_ERR : simpleOn() && !/sign in|read-only/.test(e.message) ? "Check your connection, then try again." : e.message;
     if (inkSids(it).length) dispatchEvent(new CustomEvent("ink:senderr", { detail: { th: it.th, sids: inkSids(it), msg: it.err, net: it.net, uid: it.uid } }));
@@ -525,7 +536,7 @@ function queue(th, d, r, interrupt = false) {
   const main = sideMain(th);
   if (main) { const s = SIDE.get(th) || {}; it.shown = d.text; it.tail = s.tail || ""; it.about = s.about || null; it.wire += it.tail; it.text = d.text; }
   // With files, it is kept as unsent from now: a reload or a closed tab mid-upload leaves it here to Try again.
-  if (it.files.length) { it.tried = true; it.kept = fdo("readwrite", s => s.put(it.files.map(f => f.file), "out:" + it.uid)); }
+  if (it.files.length) { it.tried = it.unkept = true; fdo("readwrite", s => s.put(it.files.map(f => f.file), "out:" + it.uid)).then(() => { it.unkept = false; if (it.keepNote) { it.keepNote = false; refresh(); } }); }
   it.inks = inkSids(it); pinHold(it.uid, th, it.inks);   // its strokes stay on screen however long it waits to go (ink/store.js)
   it.old = new Set(boxPosts(it.th).filter(p => p.from === "person").map(p => p.id));   // on the board before Send: never this message
   OUT.push(it); deliver(it);
@@ -1386,7 +1397,7 @@ function toMenu(th, r) {
 }
 
 // ---- model: what the message starts (or moves) its agent on; the default, the picked one, or an @model typed in the text ----
-const MODELS = [["opus", "Opus 5.5", "Most capable, uses the most of your plan"], ["sonnet", "Sonnet 5.5", "Fast and capable, for most jobs"], ["haiku", "Haiku 5.5", "Quickest, for small jobs"], ["fable", "Fable 5.2", ""], ["astra", "Astra", ""]];
+const MODELS = [["opus", "Opus", "Most capable, uses the most of your plan"], ["sonnet", "Sonnet", "Fast and capable, for most jobs"], ["haiku", "Haiku", "Quickest, for small jobs"], ["fable", "Fable", ""], ["astra", "Astra", ""]];
 // The app look says an agent's place in this conversation in its hover words too (E10); the developer look keeps the code.
 const said = (th, n) => (S.app && S.app.app && n && agentish(n) ? inConversation(th, () => agentLabel(n)) : n);
 const Said = (th, n) => (S.app && S.app.app && n && agentish(n) ? capId(said(th, n)) : n);
@@ -1704,7 +1715,9 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
   const sendWord = approve ? approveLabel(covers || d.text) : armed ? "Interrupt" : place === "thread" || side ? "Send" : "Start";
   const mine = CP.th === th, ac = mine ? CP.ac : null, menu = mine ? CP.menu : false, fresh = !!sideMain(th);   // fresh: a side chat not started yet
   const held2 = CP.menu; if (!mine) CP.menu = false;   // the pop-ups read CP.menu: only the box in use draws them
-  const node = h("div", { class: "cp", "data-key": k, "data-place": place, "data-mode": armed ? "interrupt" : null, "data-fmt": fmtOpen() ? "" : null, onfocusin: () => { if (use(th)) refresh(); }, onpointerdown: () => { if (use(th)) refresh(); }, ...(th ? {} : dropZone(null)) },  // a thread's composer is inside its conversation's zone
+  const plain = empty && !busy && !armed && !d.to && !d.focus && !d.model && !d.effort && !d.name && !d.reply && !d.quote && !d.naming && !menu && !fmtOpen() && !(REC.state && REC.th === th) && !(SB.th === th && SB.open);
+  const node = h("div", { class: "cp", "data-key": k, "data-place": place, "data-mode": armed ? "interrupt" : null, "data-fmt": fmtOpen() ? "" : null, "data-empty": plain ? "" : null, "data-rest": plain && REST.open !== k ? "" : null,
+    onfocusin: () => { if (use(th)) refresh(); }, onpointerdown: () => { if (use(th)) refresh(); }, ...(th ? {} : dropZone(null)) },  // a thread's composer is inside its conversation's zone
     d.err ? h("p", { class: "cp-err", role: "alert", "data-key": "err" }, d.err) : null,
     side ? null : wordBoxPanel(th, update),
     top || null,  // the conversation's status strip: a tab on the box's top edge

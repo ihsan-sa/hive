@@ -207,6 +207,12 @@ def main(argv):
         for h in hs: print(f"{h['scope']:6} {h.get('id') or '':20} by {h.get('by')}" + (f" until {local(h['until'])}" if h.get("until") else "") + (f"  {h['why']}" if h.get("why") else ""))
         if not hs: print("no holds: everything runs")
         return
+    if off and (cmd == "pause" or a.target in (None, "all")):  # a hold nothing reads printed "paused" and paused nothing (cloud test, 12-24): the tiers' pause is the one that works here
+        if a.target not in (None, "hive") and cmd == "pause" and _scope(a.target)[0] != "hive":
+            sys.exit(f"hive pause: nothing paused. This Hive can't hold one focus or thread; `hive pause` holds everything, `hive tier set {a.target} N` moves it to a paused tier (`hive tier list`)")
+        until = ["--until", str(int(dt.datetime.fromisoformat(parse_until(a.until).replace("Z", "+00:00")).timestamp()))] if cmd == "pause" and a.until else []
+        why = ["--why", a.why] if cmd == "pause" and a.why else []
+        sys.stdout.flush(); os.execv(sys.executable, [sys.executable, "-I", str(Path(__file__).resolve().parent / "tiers.py"), cmd, "all", *until, *why, *(["--post", a.post] if a.post else [])])
     by = who(a.post)
     if cmd == "pause":
         if by != "person": sys.exit("hive pause: an agent pauses only for the person: add --post ID (their post that asked for it). Nothing changed.")

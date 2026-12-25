@@ -589,9 +589,10 @@ class _turn:
 def stamp(files): return [(s.st_size, s.st_mtime_ns, s.st_ino) for s in map(os.stat, files)]
 
 
-def once(salt, files, cad, script, job_, name, what="layout", timeout=TIMEOUT):
+def once(salt, files, cad, script, job_, name, what="layout", timeout=TIMEOUT, args=None):
     """The job's answer, kept in the cache folder of the files' hash: {..., key}. A refusal of the file is kept too, so it isn't tried on each open.
-    An answer read while its file was being written is given, as a run that goes on is worth seeing, but not kept: it isn't what the hash says."""
+    An answer read while its file was being written is given, as a run that goes on is worth seeing, but not kept: it isn't what the hash says.
+    args: what the job is given, when that is more than the files."""
     was = stamp(files); key = hashlib.sha256(("".join(cad._sha([f]) for f in files) + salt).encode()).hexdigest()[:24]; d = cad.CACHE / key; meta = d / name; job = d / "job.json"
     with _turn(cad._lock(key)):
         r = json.loads(cad.S.text(meta)) if meta.is_file() else None
@@ -599,7 +600,7 @@ def once(salt, files, cad, script, job_, name, what="layout", timeout=TIMEOUT):
         else:
             d.mkdir(parents=True, exist_ok=True); job.unlink(missing_ok=True)
             with _turn(_TURN.setdefault(what, threading.Lock())):
-                try: p = cad._job([sys.executable, "-I", str(script), job_, str(d), *map(str, files)], timeout, d)
+                try: p = cad._job([sys.executable, "-I", str(script), job_, str(d), *map(str, args or files)], timeout, d)
                 except cad.TooBig: r = {"error": cad.TOO_BIG, "until": time.time() + AGAIN}
                 except subprocess.TimeoutExpired: r = {"error": "this %s took over %d minutes to read" % (what, timeout // 60), "until": time.time() + AGAIN}
                 else:
