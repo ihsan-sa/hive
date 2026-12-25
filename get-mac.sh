@@ -299,7 +299,7 @@ get_lima() {
   [ "$(cat "$D/lima-dist/.version" 2>/dev/null || true)" != "$LIMA_VERSION-$arch" ] || return 0
   echo "Getting Lima $LIMA_VERSION, which runs the VM..."
   t=$(mktemp -d "$D/get.XXXXXX")
-  curl -fsSL -o "$t/lima.tgz" "https://github.com/lima-vm/lima/releases/download/v$LIMA_VERSION/lima-$LIMA_VERSION-Darwin-$arch.tar.gz" \
+  curl -fsSL --retry 4 --retry-delay 10 -o "$t/lima.tgz" "https://github.com/lima-vm/lima/releases/download/v$LIMA_VERSION/lima-$LIMA_VERSION-Darwin-$arch.tar.gz" \
     || { rm -rf "$t"; stage lima-download "Lima download failed"; die "couldn't download Lima. Check your connection and run this again"; }
   [ "$(shasum -a 256 "$t/lima.tgz" | cut -d' ' -f1)" = "$sha" ] || { rm -rf "$t"; stage lima-checksum "Lima checksum mismatch"; die "the Lima download doesn't match its checksum, so I won't use it"; }
   mkdir "$t/x"; tar -xzf "$t/lima.tgz" -C "$t/x"
@@ -362,7 +362,7 @@ main() {
   # The desktop app's public key (signed from the start, step 2), for root in the VM to pin; anything but a 65-byte key in base64url is dropped.
   KEY=${HIVE_APP_KEY:-}; [ ${#KEY} = 87 ] || KEY=""; case $KEY in *[!A-Za-z0-9_-]*) KEY="" ;; esac
   "$L" shell --workdir / "$VM" sudo env HIVE_USER="$U" HIVE_INSIDE=1 HIVE_HOST=mac HIVE_REPORT="${HIVE_REPORT:-}" HIVE_SETUP_CHECKIN="${HIVE_SETUP_CHECKIN:-}" HIVE_BRANCH="${HIVE_BRANCH:-}" HIVE_TAG="$PIN" HIVE_VOICE="${HIVE_VOICE:-}" HIVE_APP_KEY="$KEY" SITE="$SITE" sh -c \
-    '[ -n "$HIVE_BRANCH" ] || unset HIVE_BRANCH; f=$(mktemp); curl -fsSL -o "$f" "$SITE/install.sh" && sh "$f"' </dev/null \
+    '[ -n "$HIVE_BRANCH" ] || unset HIVE_BRANCH; f=$(mktemp); curl -fsSL --retry 4 --retry-delay 10 -o "$f" "$SITE/install.sh" && sh "$f"' </dev/null \
     || die "the install in the VM failed. Run this line again to retry"
   # The Hive id root keeps in the VM's pins file, as its own line for the app to keep.
   HID=$("$L" shell --workdir / "$VM" cat "/var/lib/hive-word/$U/pins.json" </dev/null 2>/dev/null | grep -oE '"hive": "[a-f0-9]{32}"' | head -n 1 | cut -d'"' -f4 || true)

@@ -102,7 +102,7 @@ def line(p, e, posts):
     say = lambda x: re.sub(r"[<>]", "", N.cut(x, 200))
     return (f"The post {p['id']} may be about something that was already called finished: {e['id']} “{say(e.get('ask'))}”, marked finished {str(e['done_at'])[:10]}"
             + (f" on the closing post {ev['id']}" + (f" by `{by}`" if by and not N.theirs(ev) else "") + f" (thread {ev.get('thread')})" if ev.get("id") else ", with no closing post on the board")
-            + ". Find out why that didn't hold before you fix it again. A model matched the two and is wrong about one time in three: if it is something else, leave this.")
+            + ". Find out why that didn't hold before you fix it again. If the first fix covered one place only, look for the other places the same fault can show, and fix or file each one. A model matched the two and is wrong about one time in three: if it is something else, leave this.")
 
 def one(p, threads, posts, pool, ask):
     """The row for one post: {} for no match."""

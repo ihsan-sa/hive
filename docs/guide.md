@@ -236,7 +236,7 @@ Some tabs have a row of pages under the top bar. Chat has none: its pages are th
 - **Yours:** every exchange you had, newest first. Open it from **Yours** at the foot of the Chat list.
 - **Inbox:** every message an agent addressed to you, newest first, with **Mark all read**. Open it from **Inbox** at the foot of the Chat list.
 - **Files:** the files and links from your conversations, at the foot of the Chat list.
-- **Flow,** no longer in the Agents row (find it with Ctrl+K): the same work as a live timeline, one lane per project over the last hours (zoom from 2 hours to a day): each bar is one agent's run, a diamond where one agent handed off to another, a tick where a result or an ask came in, a green line at now with what comes next on each project after it. A lane opens its project's card beside the chart (what it did today, what comes next, what it needs from you); a bar opens the agent. It moves only when something has happened.
+- **Flow,** no longer in the Agents row (find it with Ctrl+K): the same work as a live timeline, one lane per project (zoom from the last hour to the last 3 days): each bar is one agent's run, a diamond where one agent handed off to another, a tick where a result or an ask came in, a line at now with what comes next on each project after it. A lane opens its project's card beside the chart (what it did today, what comes next, what it needs from you); a bar opens the agent. It moves only when something has happened.
 
   ![Flow: a lane per project, bars for runs, a diamond at each hand-off, the now line and what comes next](https://hivelab.ca/img/guide/flow.png)
 

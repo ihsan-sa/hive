@@ -24,6 +24,7 @@ STATE = Path(os.environ.get("HIVE_STATE") or HOME / ".hive")
 FOCUS, BOARD, CACHE = STATE / "focus.jsonl", HOME / "board.jsonl", STATE / "putaway.json"
 READS, READ_DAYS = STATE / "putaway_reads.json", 7   # what newer() picked out of each part, by the exact prompt: a new post changes a verdict's sign(), and the old parts were read again each time
 SPOT, SURE, BATCH, TOP, KEEP_DAYS, RETRY_S, LONG = "haiku", "sonnet", 6, 8, 45, 600, 2000
+HOLD_S = 3600   # an ask that shows is not judged again for new posts by agents alone until this long after its last look: on 2026-12-24 and 25 most of the money went on asks that showed every time
 ROOM, ONE = 100_000, 170_000   # bytes of one prompt; of a prompt with one ask alone
 OWN, NEAR, AFTER, BEFORE, SIDE, NEWS, DUE, KIN, KIN_LONG, REST, CHUNK, MORE, UNREAD = 120, 100, 6000, 6000, 6000, 55_000, 2 * 86400, 4, 1500, 500_000, 80_000, 50_000, "(they wrote more in its thread than is shown here)"
 GLUE = set("the and for you your with from that this then than are was were not but has have had will can its our any all into onto out off who what when where which there their them they yes say approve decide needs person one".split())
@@ -411,25 +412,26 @@ def agree(v, w):
 def judge(asks_, ents=None, said=None, timeout=120, call=None, cache=None, save=True, within=None, tag=None, back=None, upto=None):
     """{ask id: verdict}. The small model spots every ask that could be a put-away one; only the larger one, asked about those alone and agreeing with itself twice, folds it
     (replayed on 2026-12-21 over 1754 asks: the small one alone gave a different answer on the same ask from run to run). A kept verdict holds while the
-    ask's words, its candidates and the person's words about it are the same. within: seconds for all the calls together, for a caller that waits; what it had no time for is not kept, so the dash's own pass judges it. upto: read the board as it stood then (a replay)."""
+    ask's words, its candidates, the person's words about it and the posts around it are the same; when only the posts changed, one that shows holds for HOLD_S (one that is folded is judged at once: the post may bring it back). within: seconds for all the calls together, for a caller that waits; what it had no time for is not kept, so the dash's own pass judges it. upto: read the board as it stood then (a replay)."""
     ents = entries() if ents is None else ents
     said = person_words() if said is None else said
     cache = load() if cache is None else cache
     tag, back = tags() if tag is None else tag, brought_back() if back is None else back
-    out, todo, new, now = {}, [], {}, time.time()
+    out, todo, new, owns, now = {}, [], {}, {}, time.time()
     rows = [(a, candidates(a, ents)) for a in ({**a, "focus": a.get("focus") or tag.get(a.get("th"))} for a in full(asks_)) if flat(a.get("text"))]   # a bar or a For you line names no project: its thread's is it
     for (a, c), g in zip(rows, background([(a, c) if c else ({}, []) for a, c in rows], upto, tag)):
         i = ask_id(a)
         heard = heard_since(a, c, said, tag) if c else []
         b = max(back.get(i, 0), back.get(page_key(a), 0))
-        s, was = sign(a, c, heard + [b], g), cache.get(i)
+        s, own, was = sign(a, c, heard + [b], g), sign(a, c, heard + [b]), cache.get(i); owns[i] = own
         if was and was.get("sig") == s and not (was.get("err") and now - was["at"] > RETRY_S): out[i] = was
+        elif was and not within and was.get("own") == own and not was.get("key") and not was.get("err") and 0 <= now - was["at"] < HOLD_S: out[i] = was
         elif c and (len(g["cut"]) == len(c) or len(prompt([(i, a, c, heard, s, b, g)]).encode()) > ONE): out[i] = new[i] = {"key": None, "why": "more was posted since than one look can read", "no": ["long"], "sig": s, "at": now}   # it would show whatever the model says
         elif not c: out[i] = new[i] = {"key": None, "why": "nothing like it was put away", "sig": s, "at": now}
         else: todo.append((i, a, c, heard, s, b, g))
     call, second, end = call or model, [], now + within if within else None
     def settle(x, v):
-        out[x[0]] = v = {**v, "sig": x[4], "at": time.time(), "text": flat(x[1].get("text"))[:200]}
+        out[x[0]] = v = {**v, "sig": x[4], "own": owns[x[0]], "at": time.time(), "text": flat(x[1].get("text"))[:200]}
         if not (end and v.get("err")): new[x[0]] = v
     def ask(part, which):
         left = min(timeout, end - time.time()) if end else timeout
