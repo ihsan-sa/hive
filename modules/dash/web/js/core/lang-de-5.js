@@ -115,6 +115,7 @@ export default {
   "Needed again": "Wieder nötig",
   "Unarchive": "Aus dem Archiv holen",
   "Out of the list until something new is for you": "Aus der Liste, bis etwas Neues für dich da ist",
+  "Grey, at the bottom of the list, until something new is for you": "Grau, am Ende der Liste, bis etwas Neues für dich da ist",
   "Close the menu": "Menü schließen",
   "Give it a name of your own. Only the dash shows it.": "Gib ihr einen eigenen Namen. Nur das Dash zeigt ihn.",
   "Back among the others": "Wieder bei den anderen",
@@ -464,7 +465,7 @@ export default {
 [/^(?:(\d+) jobs|job) in the queue (\S+)(?:, (\d+) new posts? when it returns)?$/, (_, j, d, n) =>
   (j ? `${j} Jobs in der Warteschlange` : "Job in der Warteschlange") + ` ${d}` + (n ? `, ${n} ${String(n) === "1" ? "neuer Beitrag" : "neue Beiträge"} bei der Rückkehr` : "")],
 // the timeline's running note (views/timeline.js runningNote)
-[/^(\d+) running · (\d+) more below(?: · (\d+) of (\d+) that ended)?$/, (_, r, b, d, a) => `${r} laufen · ${b} weitere weiter unten` + (d ? ` · ${d} von ${a} beendet` : "")],
+[/^(\d+) running · (\d+) more below(?: · (\d+) of (\d+) that ended)?$/, (_, r, b, d, a) => `${r} ${r === "1" ? "läuft" : "laufen"} · ${b} weitere weiter unten` + (d ? ` · ${d} von ${a} beendet` : "")],
 // usage at wall size (views/usage.js usageAnswer, the gauges and their meters)
 [/^Only (\S+) can take new runs\. At the last 6 hours' pace, (\S+) reaches its (\d+)% stop in about (\S+), (\S+) before it resets\.$/, "Nur $1 kann neue Läufe annehmen. Im Tempo der letzten 6 Stunden erreicht $2 seinen Stopp bei $3 % in etwa $4, $5 bevor es zurückgesetzt wird."],
 [/^(\d+) of (\d+) logins can take new runs\. At the last 6 hours' pace, (\S+) reaches its (\d+)% stop in about (\S+), (\S+) before it resets\.$/, "$1 von $2 Logins können neue Läufe annehmen. Im Tempo der letzten 6 Stunden erreicht $3 seinen Stopp bei $4 % in etwa $5, $6 bevor es zurückgesetzt wird."],

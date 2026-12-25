@@ -150,6 +150,7 @@ export default {
   "Needed again": "다시 필요",
   "Unarchive": "보관 해제",
   "Out of the list until something new is for you": "사용자에게 새 내용이 생길 때까지 목록에서 제외됩니다",
+  "Grey, at the bottom of the list, until something new is for you": "사용자에게 새 내용이 생길 때까지 회색으로 목록 맨 아래에 둡니다",
   "Close the menu": "메뉴 닫기",
   "Give it a name of your own. Only the dash shows it.": "원하는 이름을 지정하세요. 대시에서만 표시됩니다.",
   "Back among the others": "다른 항목들 사이로 복귀",

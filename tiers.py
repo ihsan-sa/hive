@@ -135,22 +135,51 @@ def tier_of(d, thread, fid=None, why=False):
     return r if why else r[0]
 
 
-def room(stop, usage=None, lines=None, paused=None, base=100, never=None):
+def signed_out(usage, paused, never=None):
+    """Is no Claude login signed in on this Hive (it runs on ChatGPT or a key)? The dash paused each one because nobody has signed in to it
+    (setup_paused.json) and takes that back at sign-in. A login signed out of keeps its last reading until its week resets (starter.usage),
+    so a number here is no sign of an account."""
+    never = _read("setup_paused.json", []) if never is None else never
+    logins = [k for k in (usage or {}) if not k.startswith("_")]
+    return bool(logins) and isinstance(never, list) and all(k in never and k in paused for k in logins)
+
+
+def gpt_week(now=None, cfg=None, seen=None):
+    """ChatGPT's own weekly %, for a Hive with no Claude signed in: the lowest over its ChatGPT sign-ins, as one with room is enough. None when
+    there is nothing to compare with (a limit for one model, which carries its name, isn't the Hive's week): a sign-in not read yet, a week that has reset since the reading, or work that goes to a key first
+    (config.json's fallback chain), which has no week. cfg: config.json; seen: providers.json, which the dash renews every minute or so."""
+    now = time.time() if now is None else now
+    cfg = _config() if cfg is None else cfg
+    seen = _read("providers.json", {}) if seen is None else seen
+    on = {n: pc for n, pc in (cfg.get("providers") or {}).items() if isinstance(pc, dict) and not pc.get("paused")}
+    gpt = [n for n, pc in on.items() if pc.get("harness") == "codex"]
+    first = next((n for m in (cfg.get("fallback") or {}).get("chain") or [] if (n := str(m).split(":")[0]) in on), None)
+    if first and first not in gpt: return None
+    weeks = []
+    for n in gpt:
+        s = seen.get(n) if isinstance(seen, dict) and isinstance(seen.get(n), dict) else {}
+        if s.get("logged_in") is False and not str(s.get("error") or "").startswith("no reply"): continue   # signed out of: no room there
+        w = [w["used"] for w in s.get("windows") or [] if isinstance(w.get("used"), (int, float)) and (w.get("minutes") or 0) > 1440 and not w.get("model")   # not the 5-hour one
+             and not (isinstance(w.get("resets"), (int, float)) and w["resets"] <= now)]
+        if not w: return None
+        weeks.append(max(w))
+    return min(weeks) if weeks else None
+
+
+def room(stop, usage=None, lines=None, paused=None, base=100, never=None, now=None, gpt=gpt_week):
     """Is there a login a new run could start on under this stop point (each login's own weekly line and this one)?
     No averaging: one login with room is enough. usage: {login: weekly %} (~/.hive/usage.json); lines: login_limits.json;
     paused: logins the person paused; base: config usage_stop_pct (a login with no line of its own); never: the ones paused
-    because nobody has signed in to them (setup_paused.json, the dash's)."""
+    because nobody has signed in to them (setup_paused.json, the dash's); gpt(now): ChatGPT's week, asked for only when that is all of them."""
     if stop is None: return True
     usage = _read("usage.json", {}) if usage is None else usage
     lines = _read("login_limits.json", {}) if lines is None else lines
     paused = _read("paused.json", []) if paused is None else paused
     lines = lines if isinstance(lines, dict) else {}
     paused = paused if isinstance(paused, list) else []
-    # A Hive with only another account (ChatGPT): the dash paused every Claude login because nobody has signed in to one, so there is no Claude
-    # week to be past. Read as "past its stop point", every agent's post to another agent waited for ever (E453, 2026-12-24).
-    never = _read("setup_paused.json", []) if never is None else never
-    logins = [k for k in (usage or {}) if not k.startswith("_")]
-    if logins and isinstance(never, list) and all(k in never and k in paused and usage[k] is None for k in logins): return True
+    # A Hive with only another account (ChatGPT): there is no Claude week to be past. Read as "past its stop point", every agent's post to
+    # another agent waited for ever (E453, 2026-12-24). ChatGPT's own week is the one the stop is compared with (E457).
+    if signed_out(usage, paused, never): return (week := gpt(now)) is None or week < stop
     for k, v in (usage or {}).items():
         if k.startswith("_") or k in paused: continue
         own = (lines.get(k) or {}).get("weekly") if isinstance(lines.get(k), dict) else None
@@ -170,7 +199,7 @@ def held(d, tid, now=None, **kw):
         u = p.get("until")
         if u is None: return OFF if str(t["id"]) == OFF else "paused"
         if now < u: return f"paused until {u}"
-    if not room(t.get("stop"), **kw): return "past its stop point"
+    if not room(t.get("stop"), **{"now": now, **kw}): return "past its stop point"
     return None
 
 
@@ -201,14 +230,15 @@ def mode_text(m):
     return {"gentle": "gentle: work at it winds down to a good stopping point", "hard": "hard stop: work at it stops at its next step"}.get(m, "work at it is asked to stop")
 
 
-def under(lvl, usage=None, paused=None):
+def under(lvl, usage=None, paused=None, never=None, now=None, gpt=gpt_week):
     """Is some login's weekly usage under lvl %? Raw usage only: each login's own weekly line is the stop point's business, not a
-    level's. None when there is no reading (no usage.json, every login paused): a level then does nothing."""
+    level's. With no Claude signed in it is ChatGPT's week, as in room(). None when there is no reading (no usage.json, every login
+    paused): a level then does nothing."""
     usage = _read("usage.json", {}) if usage is None else usage
     paused = _read("paused.json", []) if paused is None else paused
     paused = paused if isinstance(paused, list) else []
     vs = [v for k, v in (usage or {}).items() if not k.startswith("_") and k not in paused and isinstance(v, (int, float))]
-    if not vs: return None
+    if not vs: return week < lvl if signed_out(usage, paused, never) and (week := gpt(now)) is not None else None
     return any(v < lvl for v in vs)
 
 
@@ -233,7 +263,7 @@ def usage_levels(d, now=None, usage=None, paused=None, **kw):
         p = t.get("paused")
         auto = bool(p and p.get("auto") == "usage")
         if p and not auto and (p.get("until") is None or now < p["until"]): continue   # a hand pause still in force; one that ended is no pause
-        want = level_want(t, lambda v: under(v, usage, paused)) if (t.get("pause_at") is not None or t.get("stop_at") is not None) else None
+        want = level_want(t, lambda v: under(v, usage, paused, now=now)) if (t.get("pause_at") is not None or t.get("stop_at") is not None) else None
         skip = t.get("level_skip")
         if want is None:
             if skip: t.pop("level_skip"); out.append(f"usage levels {t['id']}: under again, skip cleared")

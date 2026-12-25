@@ -20,7 +20,7 @@ const fire = e => { for (const f of LISTEN) { try { f(e); } catch (x) { console.
 /** Listen to the call's events; returns the unsubscribe. */
 export function onCallEvent(f) { LISTEN.add(f); return () => LISTEN.delete(f); }
 const C = { id: null, n: 0, ctx: null, mic: null, proc: null, src: null, playing: [], cur: null, hold: null, muted: false,
-  seg: null, partial: "", segAt: 0, inflight: false, holdT: null, pre: [], voiced: 0, quiet: 0, floor: 0.004, agent: "", state: "", lines: [], el: null, ended: true, thinking: false };
+  seg: null, partial: "", segAt: 0, inflight: false, known: false, noisy: false, still: 0, from: 0, ownEnd: null, ownAt: 0, wordsAt: 0, whereAt: 0, finding: false, whereOff: false, cropped: false, holdT: null, pre: [], voiced: 0, quiet: 0, floor: 0.004, agent: "", state: "", lines: [], el: null, ended: true, thinking: false };
 
 // ---- audio out ----
 function ctx() { if (!C.ctx) C.ctx = new (window.AudioContext || window.webkitAudioContext)(); if (C.ctx.state === "suspended") C.ctx.resume(); return C.ctx; }
@@ -115,6 +115,21 @@ function chime(n = 2) {
 }
 
 // ---- audio in: find speech, send each utterance ----
+const OWN_FIN = /[^.][.?!]["')]?$/, UNFIN = /\b(uh|um|so|and|but|like|or|the|a|to)\W*$/i;
+function cutIn() {
+  if (isPlaying()) { stopPlayback(); post(callUrl("interrupt"), {}).catch(() => {}); }
+  fire({ kind: "speech" });
+}
+// Where the person's own voice was in the sound just sent, from the voice lock: null = it can't tell (no lock: the quiet rule alone),
+// [] = speech, none of it theirs, [from, to] = seconds into that sound. `at` and `end` are the turn's seconds at that sound's two ends.
+// Nothing is dropped from the turn: C.from only says where the next look starts. It moves only once the lock has matched the person in
+// this call, so a lock that doesn't fit them changes nothing.
+function ownVoice(own, text, at, end, frameS) {
+  if (!Array.isArray(own)) { if (text && C.noisy) { C.noisy = false; cutIn(); } return; }
+  if (own.length) { if (end <= C.ownAt) return; const first = C.ownEnd === null; C.known = true; C.ownEnd = at + own[1]; C.ownAt = end; if (first && C.noisy) cutIn(); return; }
+  if (!C.known || C.ownEnd !== null || end - at <= 4) return;
+  C.noisy = true; C.from = Math.max(C.from, Math.floor((end - 2) / frameS));  // only other people so far: look at the last 2 s from here on
+}
 async function micStart() {
   const a = ctx();
   C.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
@@ -137,15 +152,16 @@ async function micStart() {
     if (!C.seg) C.floor = rms < C.floor ? C.floor * 0.9 + rms * 0.1 : C.floor * 0.995 + rms * 0.005;
     const gate = Math.max(0.012, C.floor * 3.2) * (isPlaying() ? 2.6 : 1);  // the voice's own echo needs a higher bar
     const loud = rms > gate;
+    C.still = loud ? 0 : C.still + frameS; if (!C.seg && C.still >= 1.5) C.noisy = false;  // the others have stopped
     if (!C.seg) {
       C.pre.push(x); if (C.pre.length > Math.ceil(0.45 / frameS)) C.pre.shift();
       C.voiced = loud ? C.voiced + 1 : 0;
       // On a study call, while the voice plays, a cut-in needs 0.35 s of voice, not 0.12: a short burst of the tutor's own echo used to stop it mid-line,
       // so it said the line again (person, 2026-12-17: "keeps repeating"). The 0.45 s lead-in keeps the person's first word.
       if (C.voiced >= Math.ceil((C.study && isPlaying() ? 0.35 : 0.12) / frameS)) {
-        C.seg = [...C.pre]; C.quiet = 0; C.pre = []; C.partial = ""; C.segAt = a.currentTime;
-        if (isPlaying()) { stopPlayback(); post(callUrl("interrupt"), {}).catch(() => {}); }
-        fire({ kind: "speech" }); draw();
+        C.seg = [...C.pre]; C.quiet = 0; C.pre = []; C.partial = ""; C.segAt = a.currentTime; C.from = 0; C.cropped = false; C.ownEnd = null; C.ownAt = C.wordsAt = C.whereAt = 0;
+        if (!C.noisy) cutIn();  // with other people talking nearby, wait until it is known to be the person (ownVoice)
+        draw();
       }
       return;
     }
@@ -155,9 +171,13 @@ async function micStart() {
     // End of turn: a shorter pause after a finished sentence (the live transcript ends in . ? !, not "..." or a filler like
     // "uh" or "so") or a short reply, a longer one mid-thought, so a pause to think doesn't cut the person off. Whisper
     // puts a full stop on most fragments, so even "finished" waits over a second (the person: "please stretch that").
-    const p = (C.partial || "").trim(), done = len < 1.6 || (/[^.][.?!]["')]?$/.test(p) && !/\b(uh|um|so|and|but|like|or|the|a|to)\W*$/i.test(p));
-    if (C.quiet >= (done ? 1.5 : 2.6) || len > 120) { const seg = C.seg; C.seg = null; C.voiced = 0; if (len - C.quiet > 0.25) sendTurn(seg, a.sampleRate); else C.partial = ""; draw(); return; }
-    if (!C.inflight && a.currentTime - C.segAt >= 1.2 && len > 0.6) { C.segAt = a.currentTime; sendPartial(C.seg, a.sampleRate); }
+    const p = (C.partial || "").trim(), fin = OWN_FIN.test(p) && !UNFIN.test(p), done = len < 1.6 || (fin && !C.cropped);
+    // Other people's talk keeps the mic loud, so quiet alone never ends a turn there. When the service has found the person's own
+    // voice in the sound (ownVoice), their own silence ends it too. Its waits are longer than the quiet rule's: the service sees them start again about 1 s late.
+    const own = C.ownEnd !== null && C.ownAt - C.ownEnd >= (fin && C.wordsAt >= C.ownEnd - 0.3 ? 2.1 : 3.2);  // "finished" counts only if the words reach the end of their voice
+    if (C.quiet >= (done ? 1.5 : 2.6) || len > 120 || own) { const seg = C.seg; C.seg = null; C.voiced = 0; C.noisy = own; if (len - C.quiet > 0.25) sendTurn(own ? seg.slice(C.from) : seg, a.sampleRate, own); else C.partial = ""; draw(); return; }
+    if (!C.inflight && a.currentTime - C.segAt >= 1.2 && len > 0.6) { C.segAt = a.currentTime; sendPartial(C.seg, a.sampleRate, frameS, C.quiet < 0.5); }
+    else if (C.inflight && !C.finding && !C.whereOff && C.quiet < 0.5 && a.currentTime - Math.max(C.segAt, C.whereAt) >= Math.max(1.2, (C.seg.length - C.from) * frameS / 20)) { C.whereAt = a.currentTime; sendWhere(C.seg, a.sampleRate, frameS); }
   };
 }
 function micStop() {
@@ -176,17 +196,27 @@ function toPcm(frames, rate) {
   }
   return pcm;
 }
-const sendPcm = (kind, pcm) => fetch(callUrl(kind), { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Hive-Dash": "1" }, body: pcm.buffer }).then(r => r.json()).catch(() => ({}));
-async function sendPartial(frames, rate) {
-  const seg = frames; C.inflight = true;
-  try { const j = await sendPcm("partial", toPcm(frames.slice(), rate)); if (j.text && C.seg === seg) { C.partial = j.text; draw(); } }
+const sendPcm = (kind, pcm, q = "", signal = undefined) => fetch(callUrl(kind, q), { method: "POST", signal, headers: { "Content-Type": "application/octet-stream", "X-Hive-Dash": "1" }, body: pcm.buffer }).then(r => r.json()).catch(() => ({}));
+// The service writes down only the person's own stretch when 1 s or more of other sound follows it (phone.py, `cut`). That sound may be
+// the person starting again, not recognised yet, so such a text says nothing about whether they have finished (C.cropped).
+async function sendPartial(frames, rate, frameS, loud) {  // cut=1: the mic is still loud, so if the person has stopped, others are talking: write down only the person's stretch
+  const seg = frames, at = C.from * frameS, end = seg.length * frameS; C.inflight = true;
+  try { const j = await sendPcm("partial", toPcm(frames.slice(C.from), rate), loud ? "own=1&cut=1" : "own=1"); if (C.seg === seg) { if (j.text) { C.partial = j.text; C.wordsAt = end; C.cropped = loud && Array.isArray(j.own) && j.own.length > 0 && end - at - j.own[1] >= 1; } ownVoice(j.own, j.text, at, end, frameS); if (j.text) draw(); } }
   finally { C.inflight = false; }
 }
-async function sendTurn(frames, rate) {
+// On a busy machine the words of a look take seconds, and with other people talking the turn can't end before it knows where the person's
+// voice stops. That alone takes a fraction of a second, so while the words are still out, ask for it by itself. Every such look sends the
+// whole turn again: the longer the turn, the rarer they get. A service that doesn't know the question answers with words: stop asking.
+async function sendWhere(seg, rate, frameS) {
+  const at = C.from * frameS, end = seg.length * frameS; C.finding = true;
+  try { const j = await sendPcm("partial", toPcm(seg.slice(C.from), rate), "where=1", AbortSignal.timeout(8000)); if ("text" in j) C.whereOff = true; else if (C.seg === seg && Array.isArray(j.own) && j.own.length) ownVoice(j.own, "", at, end, frameS); }
+  finally { C.finding = false; }
+}
+async function sendTurn(frames, rate, own = false) {
   const pcm = toPcm(frames, rate);
   C.thinking = true; draw();
   try {
-    const j = await sendPcm("turn", pcm);
+    const j = await sendPcm("turn", pcm, own ? "own=1" : "");
     if (!j.text) { C.thinking = false; C.partial = ""; draw(); }  // nothing heard (noise, a cough): back to listening
   } catch { C.thinking = false; C.partial = ""; draw(); }
 }
@@ -194,7 +224,7 @@ async function sendTurn(frames, rate) {
 // ---- the call ----
 export async function startCall({ to = null, ring = null, quiet = false, thread = null, study = false } = {}) {
   if (!C.ended) return;
-  Object.assign(C, { ended: false, n: 0, lines: [], state: "connecting", agent: study ? "Tutor" : to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", lost: false, playbackSaid: false, study, key: null, id: null });
+  Object.assign(C, { seg: null, partial: "", inflight: false, finding: false, whereOff: false, ended: false, known: false, noisy: false, still: 0, n: 0, lines: [], state: "connecting", agent: study ? "Tutor" : to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", lost: false, playbackSaid: false, study, key: null, id: null });
   draw(); ctx(); chime(1);
   try {
     await micStart();

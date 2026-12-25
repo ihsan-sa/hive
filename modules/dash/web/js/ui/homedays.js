@@ -2,7 +2,7 @@
 // 12241112204d: "it would be nice if the home page had the same like bullet views as a chat and project summary so like yesterday today and
 // then like the bullets for each major project"). The events are the project page's own (pjstory.js storyEvents), so the home and the page
 // tell the same story and nothing new is asked of the agents. What waits on the person is above, under Blocked on you, so it isn't said again.
-import { h } from "../core/dom.js";
+import { h, lit, titled } from "../core/dom.js";
 import { S } from "../core/store.js";
 import { clock } from "../core/format.js";
 import { threadTitle, labelCodes } from "../core/model.js";
@@ -44,9 +44,9 @@ const WORD = { stuck: "got stuck.", ended: "was stopped.", started: "started.", 
 function words(e) {
   // "Name (#thread): words": the name is the link, so the conversation's title isn't said beside it
   const m = /^([^:()\n]{2,60}) \(#([\w.-]+)\): ([\s\S]+)$/.exec(e.text || "");
-  if (!e.th && m) return [h("a", { href: threadHref(m[2]), class: "hd-th" }, m[1]), ": ", ...lineText(labelCodes(m[3]), { pill: false, topic: false })];
+  if (!e.th && m) return [h("a", { href: threadHref(m[2]), class: "hd-th" }, lit(m[1])), ": ", ...lineText(labelCodes(m[3]), { pill: false, topic: false })];
   if (!e.th) return lineText(labelCodes(e.text), { pill: false });
-  const a = h("a", { href: threadHref(e.th), class: "hd-th" }, threadTitle(e.th));
+  const a = h("a", { href: threadHref(e.th), class: "hd-th" }, titled(threadTitle(e.th)));
   return e.text && e.kind === "done" ? [a, ": ", ...lineText(labelCodes(e.text), { pill: false, topic: false })] : [a, " ", WORD[e.kind]];
 }
 
@@ -59,7 +59,7 @@ export function homeDaysSec(ps, { update = () => {}, parentOf } = {}) {
     return h("div", { class: "hd-day", "data-key": "d:" + d.day },
       h("h2", { class: "hd-d" }, d.day),
       h("ul", { class: "hd-ps" }, (all ? d.ps : d.ps.slice(0, top)).map(p => h("li", { class: "hd-p", "data-key": "p:" + p.id },
-        h("h3", { class: "hd-n" }, h("a", { href: p.href }, p.name)),
+        h("h3", { class: "hd-n" }, h("a", { href: p.href }, lit(p.name))),
         h("ul", { class: "hd-ul" }, p.lines.map(e => h("li", { "data-key": e.kind + ":" + (e.th || e.text), "data-kind": e.kind },
           h("span", { class: "hd-x" }, ...words(e)), h("time", { class: "meta hd-t", datetime: new Date(e.at).toISOString(), title: exact(e.at) }, clock(e.at)))))))),
       more > 0 ? h("button", { type: "button", class: "hd-more", "aria-expanded": String(all), onclick: () => { all ? HD.all.delete(d.day) : HD.all.add(d.day); update(); } },

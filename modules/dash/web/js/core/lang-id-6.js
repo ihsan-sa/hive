@@ -122,6 +122,7 @@ export default {
   "This Hive's id in the reports it sends": "ID Hive ini dalam laporan yang dikirimnya",
 
   // ui/setup.js
+  "Other browsers and phones signed in to this app may have to sign in again.": "Browser dan ponsel lain yang masuk ke aplikasi ini mungkin harus masuk lagi.",
   "Agents would run without a sandbox. An unsandboxed agent acts on everything your logins and files reach: it can read your credentials, change any file you can, and reach every service on this machine and network.":
     "Agen akan berjalan tanpa sandbox. Agen tanpa sandbox bertindak atas semua yang dijangkau login dan file Anda: ia dapat membaca kredensial Anda, mengubah file apa pun yang dapat Anda ubah, dan menjangkau setiap layanan di mesin dan jaringan ini.",
   "spending money": "membelanjakan uang",

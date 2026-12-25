@@ -45,6 +45,21 @@ def _save(home, idx):
     os.replace(tmp, d / "index.json")
 
 
+NEVER = "this chat was allowed to read your connected apps, so it can't be shared"
+
+
+def private(home, thread):
+    """E456: has this chat ever been allowed to read the owner's connected apps (core/apps.py, ~/.hive/apps.json)? Then what it holds may
+    quote their mail, so it is never shared, not even after the switch goes off. Read here and not through core/apps.py, so it still holds
+    with that file gone. A file that can't be read counts as yes, for every chat; no file at all is an install that never used it."""
+    try: s = json.loads((Path(home) / ".hive" / "apps.json").read_text())
+    except FileNotFoundError: return False
+    except (OSError, ValueError): return True
+    if not isinstance(s, dict) or not isinstance(s.get("chats", {}), dict): return True
+    c = s.get("chats", {}).get(str(thread))
+    return c is not None and (not isinstance(c, dict) or bool(c.get("ever")) or c.get("on") is not False)
+
+
 def emails_of(v):
     """A list, or text with commas, spaces or semicolons, as lowercase emails in order without repeats. ValueError names a bad one."""
     parts = v if isinstance(v, list) else re.split(r"[\s,;]+", str(v or ""))
@@ -89,6 +104,7 @@ def make(home, thread, html, title, kind, emails=(), by="", what="", model_cap=0
     if kind in ("people", "chat") and not emails: raise ValueError("add at least one email")
     if kind == "chat": html = ""
     with LOCK:
+        if private(home, thread): raise ValueError(NEVER)   # asked under the lock end_for takes, so no link slips in while the switch goes on
         idx = _load(home)
         if len(idx) >= MAX_LINKS: raise ValueError(f"{MAX_LINKS} links are on; turn some off first")
         i = secrets.token_urlsafe(16)   # 22 characters, 128 bits: not guessable
@@ -131,6 +147,7 @@ def update(home, i, html, title=None, opts=None):
     with LOCK:
         idx = _load(home); rec = idx.get(i)
         if not rec: return None
+        if private(home, rec.get("thread")): raise ValueError(NEVER)
         if rec.get("kind") == "chat": raise ValueError("a live chat link has no snapshot: it already shows the conversation as it goes")
         d = _dir(home); fd, tmp = tempfile.mkstemp(dir=d, prefix=".page-")   # 0600, swapped in whole: a reader never gets half a page
         try:
@@ -145,6 +162,19 @@ def update(home, i, html, title=None, opts=None):
             rec["opts"] = {"remove": [x for x in opts.get("remove") or [] if isinstance(x, str)][:2000], "files": opts.get("files") is not False}
         rec["updated_at"] = int(time.time()); _save(home, idx)
     return public(rec)
+
+
+def end_for(home, thread):
+    """E456: every link of one chat off, a page's and a live one's too. How many there were."""
+    with LOCK:
+        idx = _load(home); mine = [i for i, r in idx.items() if isinstance(r, dict) and r.get("thread") == thread]
+        if not mine: return 0
+        _save(home, {i: r for i, r in idx.items() if i not in mine})
+        for i in mine:
+            if not ID.fullmatch(str(i)): continue
+            try: (_dir(home) / f"{i}.html").unlink()
+            except FileNotFoundError: pass
+    return len(mine)
 
 
 def off_all(home):
@@ -164,7 +194,7 @@ def get(home, i):
     """(record, page) for a live link, else (None, None)."""
     if not isinstance(i, str) or not ID.fullmatch(i): return None, None
     rec = _load(home).get(i)
-    if not rec: return None, None
+    if not rec or private(home, rec.get("thread")): return None, None   # both doors (dash.py shared(), share_funnel.py) read links here
     try: return rec, (_dir(home) / f"{i}.html").read_text(encoding="utf-8")
     except OSError: return None, None
 
@@ -183,7 +213,7 @@ def may_send(home, i, daily=DAILY):
     """Counts one guest message on a live chat link, or returns why not: the link is off, too soon after the last, or the day's cap."""
     with LOCK:
         idx = _load(home); rec = idx.get(i)
-        if not rec or rec.get("kind") != "chat": return "This link is off."
+        if not rec or rec.get("kind") != "chat" or private(home, rec.get("thread")): return "This link is off."
         now, day = time.time(), time.strftime("%Y-%m-%d")
         if now - float(rec.get("last_sent") or 0) < GAP_S: return f"One message every {GAP_S} seconds, please."
         sent = rec.get("sent") if isinstance(rec.get("sent"), dict) and day in rec["sent"] else {day: 0}
@@ -262,7 +292,7 @@ def may_open(rec, owner, email):
 
 
 # The page runs in a sandbox with no origin of its own: its replay script runs, but it can't read the app's cookies or call the app.
-HEADERS = {"Content-Security-Policy": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; media-src data:; "
+HEADERS = {"Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data:; media-src data:; "
                                       "style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src data: blob:; child-src data: blob:; form-action 'none'; base-uri 'none'",
            "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
 

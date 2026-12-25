@@ -46,12 +46,26 @@ function add(e, kids, only = kids.length === 1) {
   }
 }
 
+/** Words that are data (what a person or an agent wrote, a title, a file's name, code): text nodes, drawn as written. add() looks every
+ *  plain string up in the interface's word list, so a message that says "Stop" read "Stoppen" in German (cloud tester, 2026-12-24). */
+export const lit = s => s == null || typeof s === "boolean" ? null : Array.isArray(s) ? s.map(lit) : s.nodeType ? s : document.createTextNode(textMap ? textMap(String(s)) : String(s));
+/** A chat's title: somebody's words, but for the ones the app gives a chat with no name of its own (model.js baseTitle), which are looked up. */
+export const titled = t => (/^(A conversation|Hive upkeep|Hive watch)$/.test(t) ? tr(t) : /^Aside: /.test(t) ? [tr("Aside:"), " ", lit(t.slice(7))] : lit(t));
+
 /** h("div", {class, style, onclick, "data-key"}, ...children) */
 export function h(tag, props, ...kids) {
   const e = document.createElement(tag);
   if (props) set(e, props);
   add(e, kids);
+  if (tag === "select") choose(e, e._v);
   return e;
+}
+/** Put a menu on its value once its options are in: set() ran before there were any, so the menu showed its first choice until the
+ *  next re-render. A value that isn't one of the choices leaves the menu as it is, not blank. */
+function choose(e, v) {
+  if (v === undefined || e.value === v) return;
+  const i = e.selectedIndex; e.value = v;
+  if (e.selectedIndex < 0) e.selectedIndex = i;
 }
 /** Same for SVG. */
 export function s(tag, props, ...kids) {
@@ -83,12 +97,14 @@ export function morph(a, b) {
   for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value && !(name === "open" && a._pend)) a.setAttribute(name, value);
   a._on = b._on;
   if (said !== null) { a._was.title = b.title; a.title = said; return a; }
-  if (b._v !== undefined && document.activeElement !== a && a.value !== b._v) a.value = b._v;
+  const menu = a.nodeName === "SELECT", had = menu ? a.value : null;   // a menu waits for its choices (below)
+  if (b._v !== undefined && !menu && document.activeElement !== a && a.value !== b._v) a.value = b._v;
   // A box shows the app's state even with focus (a click leaves it focused), so one turned off another way, or refused, shows off;
   // only while its own handler still works (_busy, set in delegate) does it keep the person's tick (fw-bench goals, 2026-11-20).
   if (b._c !== undefined) { a._c = b._c; if (!a._busy) a.checked = b._c; }
   if (own) { if (sigChanged) { if (b.getAttribute("data-own") === "morph") morphKids(a, b); else a.replaceChildren(...b.childNodes); } return a; }
   morphKids(a, b);
+  if (menu) choose(a, document.activeElement === a ? had : b._v);   // the one the person is in keeps its choice, also when the list around it changed
   return a;
 }
 // data-ext: an element another module put in (a side chat's marks in a message, ui/sidechat.js; ink, ink/over.js). Morph steps over it and

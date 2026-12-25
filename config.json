@@ -36,5 +36,7 @@
     "fable"
   ],
   "fail_streak_notice": true,
-  "auth_backoff": true
+  "auth_backoff": true,
+  "pause_end": true,
+  "pause_resume": true
 }

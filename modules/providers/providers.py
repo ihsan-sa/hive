@@ -64,7 +64,8 @@ def room(c, pc, cache):
 
 def model_room(c, pc, model, cache):
     """None if this one model can take a run now, else why. OpenRouter free models (id ends in :free) share a daily request
-    count (1000/day on this account); a tool-using run takes 20-100, so hold below free_min_left (default 100)."""
+    count (1000/day on this account); a tool-using run takes 20-100, so hold below free_min_left (default 100). ChatGPT may limit one model."""
+    if pc.get("harness") == "codex": return codex_model_room(lines(c, pc), model, cache)
     if not model.endswith(":free") or not pc.get("key_check"): return None
     k = key(pc)
     if not k: return f"no key in {pc.get('key_file')}"
@@ -195,20 +196,26 @@ def codex_limits(pc, timeout=20):
             "answered": 2 in got}   # no account/read reply (slow app-server, busy box) is not "logged out"
 
 def windows(limits):
-    """[(used percent, resets_at epoch or None, minutes)] for each window Codex reports (5-hour, weekly), however it nests them."""
+    """[(used percent, resets_at epoch or None, minutes, model)] for each window Codex reports (5-hour, weekly), however it nests them.
+    model: None for a limit that covers all work. ChatGPT may list a limit of its own for one model beside the main one (rateLimitsByLimitId,
+    with a limitName or normalModelSlug): that name, so the limit counts for that model only (E467). The main limit is the one also given
+    as rateLimits; it, and one with no name, counts for all work."""
     out = []
-    def walk(d):
+    main = ((limits.get("rateLimits") or {}).get("limitId") or "codex") if isinstance(limits, dict) else "codex"
+    def walk(d, model=None):
         if isinstance(d, dict):
             u = d.get("usedPercent", d.get("used_percent"))
             if isinstance(u, (int, float)):
-                out.append((float(u), d.get("resetsAt", d.get("resets_at")), d.get("windowDurationMins", d.get("window_minutes")))); return
-            for v in d.values(): walk(v)
+                out.append((float(u), d.get("resetsAt", d.get("resets_at")), d.get("windowDurationMins", d.get("window_minutes")), model)); return
+            if d.get("limitId") not in (None, main): model = d.get("limitName") or d.get("normalModelSlug") or model
+            for v in d.values(): walk(v, model)
         elif isinstance(d, list):
-            for v in d: walk(v)
+            for v in d: walk(v, model)
     walk(limits)
     return list(dict.fromkeys(out))   # app-server can report the same window under two keys
 
 def codex_room(pc, cache):
+    """None if this ChatGPT sign-in can take a run now, else why. A limit for one model doesn't hold the rest: see codex_model_room."""
     hit = cache.get(("codex", str(codex_home(pc))))
     if not hit or time.time() - hit[0] >= pc.get("check_s", 120):
         try:
@@ -216,11 +223,21 @@ def codex_room(pc, cache):
             if not s.get("answered", True): why = "Codex check failed (no reply from codex app-server)"
             elif not s["account"]: why = f"Codex isn't logged in (as this account: CODEX_HOME={codex_home(pc)} codex login --device-auth)"
             else:
-                full = [w for w in windows(s["limits"]) if w[0] >= pc.get("stop_pct", 95)]
+                over = [w for w in windows(s["limits"]) if w[0] >= pc.get("stop_pct", 95)]
+                full = [w for w in over if not w[3]]; cache[("codex models", str(codex_home(pc)))] = [w for w in over if w[3]]
                 why = f"Codex limit at {full[0][0]:.0f}% (stop at {pc.get('stop_pct', 95)}%)" if full else None
         except Exception as e: why = f"Codex check failed ({type(e).__name__})"
         cache[("codex", str(codex_home(pc)))] = hit = (time.time(), why)
     return hit[1]
+
+def codex_model_room(pc, model, cache):
+    """None unless ChatGPT's own limit for this one model is past the stop. Reads what codex_room() just saw. A model picked by hand still
+    starts (the starter asks room() only) and waits for the reset when ChatGPT refuses it."""
+    slug = lambda s: re.sub(r"[^a-z0-9.]+", "-", str(s).lower()).strip("-")
+    codex_room(pc, cache); want = slug(codex_model(pc, model))
+    for u, _, _, name in cache.get(("codex models", str(codex_home(pc)))) or []:
+        if slug(name) == want: return f"Codex limit for {name} at {u:.0f}% (stop at {pc.get('stop_pct', 95)}%)"
+    return None
 
 # ---- dashboard
 
@@ -230,12 +247,15 @@ def codex_room(pc, cache):
 def kimi_home(pc): return Path(pc.get("kimi_home") or "~/.kimi-code").expanduser()
 
 def kimi_hooks(pc):
-    """The inbox hook in KIMI_CODE_HOME/config.toml, appended once; Kimi reads hooks only from there."""
+    """The inbox hook in KIMI_CODE_HOME/config.toml, once per event; Kimi reads hooks only from there. SessionStart is the one that
+    keeps the session's id (kimi_inbox.keep), so a run stopped before its last line can be resumed; a file from before it gets it added."""
     f, hook = kimi_home(pc) / "config.toml", Path(__file__).resolve().parent / "kimi_inbox.py"
     old = f.read_text() if f.exists() else ""
-    if str(hook) in old: return
+    has = lambda e: re.search(rf'event = "{e}"\s*\ncommand = "{re.escape(str(hook))}"', old)
+    new = "".join(f'\n[[hooks]]\nevent = "{e}"\ncommand = "{hook}"\ntimeout = 10\n' for e in ("PreToolUse", "Stop", "SessionStart") if not has(e))
+    if not new: return
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(old + "".join(f'\n[[hooks]]\nevent = "{e}"\ncommand = "{hook}"\ntimeout = 10\n' for e in ("PreToolUse", "Stop")))
+    f.write_text(old + new)
 
 def kimi_command(pc, model, prompt, system, sid, resume):
     kimi_hooks(pc)
@@ -265,8 +285,15 @@ def kimi_room(pc):
     if kimi_live_runs(pc.get("name", "kimi")) >= m: return f"Kimi is at its {m} runs"
     return None
 
+def carried(old, name, now):
+    """The windows of the last good look that haven't reset since, for a look with no reply (a slow app-server on a busy box). Blank read as
+    room: work waiting at a tier's stop point (core/tiers.py gpt_week) was let go for the minute until the next look."""
+    try: return [w for w in old[name]["windows"] if isinstance(w["resets"], (int, float)) and w["resets"] > now]
+    except (KeyError, TypeError): return []
+
 def status(c, max_age=300):
     """{"_checked": t, name: {...}} for every provider: OpenRouter spend, Codex login and limits. Never holds a key."""
+    old = {}
     try:
         old = json.loads(STATUS.read_text())
         if time.time() - old.get("_checked", 0) < max_age: return old
@@ -278,7 +305,8 @@ def status(c, max_age=300):
             if pc.get("harness") == "codex":
                 s = codex_limits(pc)
                 out[name] = {"kind": "codex", "logged_in": bool(s["account"]), "plan": (s["account"] or {}).get("planType"),
-                             "stop_pct": pc.get("stop_pct", 95), "windows": [{"used": u, "resets": r, "minutes": m} for u, r, m in windows(s["limits"])],
+                             "stop_pct": pc.get("stop_pct", 95), "windows": [{"used": u, "resets": r, "minutes": m, **({"model": n} if n else {})} for u, r, m, n in windows(s["limits"])]
+                                        or (carried(old, name, time.time()) if s["limits"] is None and (s["account"] or not s.get("answered", True)) else []),
                              "error": None if s["account"] else "not logged in" if s.get("answered", True) else "no reply from codex app-server"}
             elif pc.get("harness") == "kimi":
                 out[name] = {"kind": "kimi", "logged_in": kimi_logged_in(pc), "runs": kimi_live_runs(name), "max_runs": pc.get("max_runs", 3),
@@ -296,7 +324,9 @@ def status(c, max_age=300):
                              "budget": {x: (d.get("effective_budget") or {}).get(x) for x in ("scope", "limit_usd", "spend_usd", "remaining_usd")}
                                        if d.get("effective_budget") else None}
             else: out[name] = {"kind": "plain"}
-        except Exception as e: out[name] = {"error": f"check failed ({type(e).__name__})"}
+        except Exception as e:   # a Codex look that crashed keeps its last windows too: without them a hard pause lifted until the next look
+            kept = carried(old, name, time.time()) if pc.get("harness") == "codex" else []
+            out[name] = {**({"windows": kept} if kept else {}), "error": f"check failed ({type(e).__name__})"}
     try: STATUS.parent.mkdir(parents=True, exist_ok=True); STATUS.write_text(json.dumps(out, indent=1))
     except OSError: pass
     return out

@@ -36,7 +36,14 @@ step() {
   tick_stop; line_end; STEP=$((STEP + 1)); NOW=$1
   if [ -n "$INSIDE" ]; then echo "$1"; return 0; fi
   printf '[%s/%s] %s ' "$STEP" "$STEPS" "$1"; OPEN=1
-  ( while sleep 5 >/dev/null 2>&1; do kill -0 $$ 2>/dev/null || exit; printf .; done ) </dev/null 3>&- &
+  # With the network gone, dots alone look like work. So a try that failed is said on the line too, as it reaches the log (install.sh's as well), and after 5 minutes where to look.
+  seen=$(grep -c 'Trying again in' "${LOG:-/dev/null}" 2>/dev/null || true)
+  ( k=0; while sleep 5 >/dev/null 2>&1; do
+      kill -0 $$ 2>/dev/null || exit; printf .; k=$((k + 1))
+      n=$(grep -c 'Trying again in' "${LOG:-/dev/null}" 2>/dev/null || true)
+      [ "${n:-0}" -le "${seen:-0}" ] || { seen=$n; printf ' %s ' "$(grep 'Trying again in' "$LOG" | tail -n 1)"; }
+      [ "$k" != 60 ] || printf " (5 minutes so far. A slow or lost connection can do this. What it's doing is in %s) " "$LOG"
+    done ) </dev/null 3>&- &
   TICK=$!
 }
 # A line that has to be seen. In the middle of a step it waits under that step's line, so the dots stay on one line.
@@ -66,7 +73,11 @@ on_exit() {
   [ -z "${T:-}" ] || rm -rf "$T"
   exit "$rc"
 }
+# How long a lost connection may hang before a try counts as failed: apt's own way to say it, and curl's (git's is in fetch). Without these one try took up to 15 minutes.
+APT_NET="-o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20"
+CURL_NET="--connect-timeout 20 --speed-limit 1000 --speed-time 60"
 # A network step tries three times, 10 and 40 s apart: a dropped connection is the commonest reason an install stops. The steps it wraps start clean each time.
+# step's dots show the line it logs, by its words "Trying again in".
 retry() {
   n=1
   until "$@"; do
@@ -150,6 +161,8 @@ in_hive() {
   if [ "$OWN" = 1 ]; then env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME -u CLAUDE_CONFIG_DIR HOME="$H" PATH="$H/.local/bin:$PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" sh -c "$1"
   else $ROOT su - "$U" -c "$1"; fi
 }
+# The Hive's command in the person's own account, by its full path: install.sh put it in ~/.local/bin, or in the Hive's folder when something else has that name.
+own_cmd() { if grep -qs '^# made by the Hive install' "$HOME/.local/bin/hive"; then echo "$HOME/.local/bin/hive"; else echo "$H/.local/bin/hive-account"; fi; }
 # A clickable "Hive" in the person's app menu, so nobody needs a terminal to come back. Not fatal: a desktop-less machine just has none.
 # In your own account the icon runs hive open (it wakes the app first). With a separate hive user the app keeps running, and the icon opens its address: the browser still holds the sign-in from the first visit.
 launcher() {
@@ -157,13 +170,17 @@ launcher() {
   D="${XDG_DATA_HOME:-$HOME/.local/share}"
   mkdir -p "$D/applications" "$D/icons/hicolor/512x512/apps" 2>/dev/null || return 0
   in_hive 'cat ~/modules/dash/web/icons/icon-512.png' </dev/null > "$D/icons/hicolor/512x512/apps/hive.png" 2>/dev/null || return 0
-  if [ "$OWN" = 1 ]; then x="$HOME/.local/bin/hive open"
+  if [ "$OWN" = 1 ]; then x="$(own_cmd) open"
   else p=$(printf '%s' "$addr" | sed -n 's|^http://localhost:\([0-9]*\)/.*|\1|p'); [ -n "$p" ] || return 0; x="xdg-open http://localhost:$p/"; fi
   # If the Hive desktop app (the .deb) is installed, the icon opens it, so there is one way in; otherwise it does what it always did.
   printf '#!/bin/sh\n# made by the Hive install\nfor a in /opt/Hive/hive-app /usr/bin/hive-app; do [ -x "$a" ] && exec "$a"; done\nexec %s\n' "$x" > "$D/hive-launch.sh" 2>/dev/null && chmod +x "$D/hive-launch.sh" || return 0
   printf '[Desktop Entry]\nType=Application\nName=Hive\nComment=Open your Hive\nExec=%s\nIcon=hive\nTerminal=false\nCategories=Utility;\n# made by the Hive install\n' "$D/hive-launch.sh" > "$D/applications/hive.desktop" 2>/dev/null || return 0
   command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$D/applications" >/dev/null 2>&1 || true
   echo "There's now a Hive icon in your app menu. Click it to open the Hive again."
+}
+# The command that lists what a home holds besides a Hive's own files, and besides $2. The same list as in install.sh. core.part is a copy install.sh was stopped in.
+others_in() {
+  printf '%s\n' "find $(q "$1") -mindepth 1 -maxdepth 1 ! -name '.*' ! -name core ! -name core.part ! -name kb ! -name projects ! -name run ! -name sessions ! -name board.jsonl ! -name log.jsonl ! -name reports ! -name asks.jsonl ! -name outcomes.jsonl ! -name progress.jsonl ! -name improvements.jsonl ! -name modules ! -name files ! -name settings.json ! -name memory.md ! -name 'hive-old-*' ! -name $(q "${2:-.}") | head -n 3"
 }
 # The one ending. The address is the key to the hive, so it goes on the screen and never in the log. $2 is set on a new install.
 ending() {
@@ -181,7 +198,8 @@ Your old folder is still at $OLD_ROOT. Delete it when you're happy."; fi
   if [ -n "$INSIDE" ]; then [ -n "${2:-}" ] || said="$1${said:+
 $said}"; [ -z "$said" ] || printf '%s\n' "$said" | sed 's/^/NOTE: /'; return 0; fi
   [ -z "$said" ] || printf '%s\n' "$said"
-  if [ "$OWN" = 1 ]; then web="hive web"; term="hive"; else web="sudo -iu $U hive web"; term="sudo -iu $U hive"; fi
+  # ~/.local/bin is often not on the PATH of the shell this runs in, and the short name would then be "command not found".
+  if [ "$OWN" = 1 ]; then term=$(own_cmd); [ "$(command -v hive 2>/dev/null)" != "$term" ] || term=hive; web="$term web"; else web="sudo -iu $U hive web"; term="sudo -iu $U hive"; fi
   addr=$(in_hive 'hive web 2>/dev/null' </dev/null | sed -n '/^http/{p;q;}')
   echo; echo "$1 Open this address in a browser on this machine, and it takes you from there:"
   [ -n "$addr" ] || addr="(it didn't print just now: wait a minute, then run: $web)"
@@ -201,7 +219,7 @@ deps() {
 }
 deps_get() {
   if command -v apt-get >/dev/null 2>&1; then
-    $ROOT env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 update -qq </dev/null >&3 2>&3 && $ROOT env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y -qq $missing </dev/null >&3 2>&3
+    $ROOT env DEBIAN_FRONTEND=noninteractive apt-get ${APT_NET:-} -o DPkg::Lock::Timeout=120 update -qq </dev/null >&3 2>&3 && $ROOT env DEBIAN_FRONTEND=noninteractive apt-get ${APT_NET:-} -o DPkg::Lock::Timeout=120 install -y -qq $missing </dev/null >&3 2>&3
   elif command -v dnf >/dev/null 2>&1; then $ROOT dnf install -y -q $missing </dev/null >&3 2>&3
   elif command -v pacman >/dev/null 2>&1; then $ROOT pacman -S --noconfirm --needed $(echo "$missing" | sed 's/python3/python/') </dev/null >&3 2>&3
   elif command -v zypper >/dev/null 2>&1; then $ROOT zypper -n install $missing </dev/null >&3 2>&3
@@ -214,7 +232,7 @@ sandbox_dep() {
   command -v bwrap >/dev/null 2>&1 && return 0
   echo "Installing bubblewrap (the sandbox around agents)" >&3
   if command -v apt-get >/dev/null 2>&1; then
-    $ROOT env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 update -qq </dev/null >&3 2>&3 && $ROOT env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y -qq bubblewrap </dev/null >&3 2>&3
+    $ROOT env DEBIAN_FRONTEND=noninteractive apt-get ${APT_NET:-} -o DPkg::Lock::Timeout=120 update -qq </dev/null >&3 2>&3 && $ROOT env DEBIAN_FRONTEND=noninteractive apt-get ${APT_NET:-} -o DPkg::Lock::Timeout=120 install -y -qq bubblewrap </dev/null >&3 2>&3
   elif command -v dnf >/dev/null 2>&1; then $ROOT dnf install -y -q bubblewrap </dev/null >&3 2>&3
   elif command -v pacman >/dev/null 2>&1; then $ROOT pacman -S --noconfirm --needed bubblewrap </dev/null >&3 2>&3
   elif command -v zypper >/dev/null 2>&1; then $ROOT zypper -n install bubblewrap </dev/null >&3 2>&3
@@ -231,7 +249,7 @@ voice_dep() {
   [ -n "$f$v" ] || return 0
   echo "Installing what voice calls and memos need" >&3
   if command -v apt-get >/dev/null 2>&1; then
-    $ROOT env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 update -qq </dev/null >&3 2>&3 && $ROOT env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y -qq --no-install-recommends $f $v </dev/null >&3 2>&3
+    $ROOT env DEBIAN_FRONTEND=noninteractive apt-get ${APT_NET:-} -o DPkg::Lock::Timeout=120 update -qq </dev/null >&3 2>&3 && $ROOT env DEBIAN_FRONTEND=noninteractive apt-get ${APT_NET:-} -o DPkg::Lock::Timeout=120 install -y -qq --no-install-recommends $f $v </dev/null >&3 2>&3
   elif command -v dnf >/dev/null 2>&1; then $ROOT dnf install -y -q ffmpeg-free </dev/null >&3 2>&3
   elif command -v pacman >/dev/null 2>&1; then $ROOT pacman -S --noconfirm --needed ffmpeg </dev/null >&3 2>&3
   elif command -v zypper >/dev/null 2>&1; then $ROOT zypper -n install ffmpeg </dev/null >&3 2>&3
@@ -254,7 +272,8 @@ bwrap_profile() {
     || note "Couldn't load the bubblewrap profile, so the sandbox may not work until it's there. The app will say so."
 }
 
-fetch() { rm -rf "$T/hive"; git clone -q --single-branch -b "$BRANCH" "$REPO" "$T/hive" </dev/null >&3 2>&3; }
+# Under 1 kB/s for a minute is a lost connection. A connect that gets no answer isn't covered: the kernel gives up on it after about 2 minutes.
+fetch() { rm -rf "$T/hive"; GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60 git clone -q --single-branch -b "$BRANCH" "$REPO" "$T/hive" </dev/null >&3 2>&3; }
 clone() {
   [ -z "${T:-}" ] || return 0
   T=$(mktemp -d)
@@ -349,7 +368,7 @@ old_preflight() {
   # The new Hive refuses an account with other things in it, because its agents would have full rights to them.
   if [ "$1" = "$OLD_A" ] && [ "$2" = "$OLD_HM" ]; then
     skip=""; [ -z "$OLD_RENAME" ] || skip=${OLD_ROOT##*/}
-    other=$(as_old "$OLD_A" "find $(q "$OLD_HM") -mindepth 1 -maxdepth 1 ! -name '.*' ! -name core ! -name kb ! -name projects ! -name run ! -name sessions ! -name board.jsonl ! -name log.jsonl ! -name reports ! -name asks.jsonl ! -name outcomes.jsonl ! -name progress.jsonl ! -name improvements.jsonl ! -name modules ! -name files ! -name settings.json ! -name memory.md ! -name 'hive-old-*' ! -name $(q "${skip:-.}") | head -n 3")
+    other=$(as_old "$OLD_A" "$(others_in "$OLD_HM" "$skip")")
     if [ -n "$other" ] || as_old "$OLD_A" "test -e $(q "$OLD_HM/.ssh")"; then
       die "the old Hive is in the account $OLD_A, which also has ~/.ssh or other files, and the new Hive's agents would have full rights to them. Nothing changed. Put the new Hive in its own user and bring the old one's things across:
   HIVE_USER=newhive HIVE_OLD_USER=$OLD_A  in front of the sh of the same line"
@@ -536,7 +555,7 @@ WARN
   ending "The Hive is installed." new
 }
 
-claude_get() { curl -fsSL https://claude.ai/install.sh 2>&3 | env HOME="$H" bash >&3 2>&3; [ -x "$H/.local/bin/claude" ]; }
+claude_get() { curl -fsSL $CURL_NET https://claude.ai/install.sh 2>&3 | env HOME="$H" bash >&3 2>&3; [ -x "$H/.local/bin/claude" ]; }
 
 # Not fatal: the Hive that's there still works.
 # Signed from the start, step 2: the desktop app hands its public key in HIVE_APP_KEY, and root's install.sh pins it. Anything that
@@ -583,17 +602,19 @@ It makes a separate Linux system with the Windows drives switched off. To instal
 
   if [ "$OWN" = 1 ]; then this_account; return 0; fi
   NOW="no sudo"
+  NOROOT="Without root, in a folder of your own account (agents then run in a sandbox around that folder, if this machine allows it; the app says): curl -fsSL https://hivelab.ca/install.sh | sh -s -- --this-account"
 
   if [ "$(id -u)" = 0 ]; then ROOT=""
   elif command -v sudo >/dev/null 2>&1; then ROOT="sudo"; echo "The Hive gets its own Linux user, which takes sudo once."
   else
     die "this needs root to make a user called $U, and there's no sudo here.
-Without root, in a folder of your own account (agents then run in a sandbox around that folder, if this machine allows it; the app says): curl -fsSL https://hivelab.ca/install.sh | sh -s -- --this-account
+$NOROOT
 Or in a spare account: git clone -b $BRANCH $REPO ~/core, install Claude Code, and run ~/core/install.sh"
   fi
 
   # Asked here, and not halfway through a step. An old Hive can't be looked for without it.
-  NOW="sudo refused"; $ROOT true </dev/null || die "couldn't get root through sudo. Nothing changed"
+  NOW="sudo refused"; $ROOT true </dev/null || die "couldn't get root through sudo. Nothing changed.
+$NOROOT"
   # The account the old Hive may be in: named, this one, or the one you run this from.
   NOW="old hive"; old_scan "${HIVE_OLD_USER:-}" "$U" "${SUDO_USER:-$(id -un)}"
   [ -z "${HIVE_OLD_USER:-}" ] || [ "$OLD_A" = "$HIVE_OLD_USER" ] || die "found no old Hive in the account $HIVE_OLD_USER. Nothing changed"
@@ -610,6 +631,16 @@ Or in a spare account: git clone -b $BRANCH $REPO ~/core, install Claude Code, a
     old_import "$U" "$UH"
     ending "$UPDATED"
     return 0
+  fi
+
+  # install.sh refuses an account with other things in it, because the agents would have full rights to them. Looked at here, before anything is put in it. With an old Hive in it, old_preflight has.
+  if [ "$OLD_A" != "$U" ] && [ -n "$UH" ]; then
+    NOW="account in use"
+    if [ -n "$($ROOT sh -c "$(others_in "$UH")" 2>/dev/null </dev/null)" ] || $ROOT test -e "$UH/.ssh"; then
+      die "this machine already has an account called $U, with ~/.ssh or other files in it, and the Hive's agents would have full rights to them. Nothing changed. Give the Hive another name, and it makes a new account for itself:
+  curl -fsSL https://hivelab.ca/install.sh | HIVE_USER=myhive sh
+$NOROOT"
+    fi
   fi
 
   room "${UH:-/home/$U}"

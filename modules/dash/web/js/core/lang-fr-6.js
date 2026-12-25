@@ -158,6 +158,7 @@ export default {
   "Move later": "Déplacer après",
   "Name it…": "Donne-lui un nom…",
   "Not set up yet: see Settings › This device": "Pas encore configuré : vois Réglages › Cet appareil",
+  "Not set up yet: see Settings › Devices and sign-in": "Pas encore configuré : vois Réglages › Appareils et connexion",
   "On the timeline": "Sur la chronologie",
   "Or paste or drop them in the box": "Ou colle-les ou dépose-les dans la zone",
   "Otherwise it is called by its first words": "Sinon, il porte le nom de ses premiers mots",

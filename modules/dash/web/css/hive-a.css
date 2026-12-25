@@ -273,7 +273,8 @@ html[data-look=a] .la-hive[data-tab=history] .hv-sec > .hv-figs{margin-bottom:6p
   html[data-look=a] .la-hive .hv-answer{font-size:16px}
   html[data-look=a] .la-hive .hv-sec.hv-stats{flex-direction:column;align-items:stretch}
   html[data-look=a] .la-hive .hv-sec.hv-stats .hv-morebtn{align-self:flex-start}
-  html[data-look=a] .la-hive .hv-spend li{grid-template-columns:minmax(0,130px) minmax(0,1fr) 64px;column-gap:8px}
+  html[data-look=a] .la-hive .hv-spend li{grid-template-columns:minmax(0,47%) minmax(0,1fr) 64px;column-gap:8px}
+  html[data-look=a] .la-hive .hv-spend[data-key=ua] .hv-mname{white-space:normal;overflow-wrap:anywhere}   /* an agent's letter is at the end of its name, so the name wraps and is never cut */
   html[data-look=a] .la-hive .hv-jobs li{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding:6px 0}
   html[data-look=a] .la-hive .hv-jobs .hv-cmd{grid-column:1/-1;grid-row:2;font-size:13px;color:var(--ink-2)}
   html[data-look=a] .la-hive .hv-bigjobs li{grid-template-columns:8px minmax(0,1fr) 44px;column-gap:10px}
@@ -313,14 +314,15 @@ html[data-look=a] button.sa-fhead:hover{color:var(--ink)}
 html[data-look=a] .sa-fhead svg{flex:none;width:12px;height:12px;transition:transform .15s}
 html[data-look=a] .sa-fold[data-open] .sa-fhead svg{transform:rotate(180deg)}
 html[data-look=a] .sa-farr{flex:none;color:var(--ink-4,var(--ink-3))}
-html[data-look=a] .sa-frows{list-style:none;margin:0;padding:0 0 0 var(--s4);display:grid;grid-template-columns:max-content minmax(0,1fr) fit-content(45%) max-content max-content;column-gap:var(--s3)}   /* state, task, where it runs, time, cost */
+html[data-look=a] .sa-frows{list-style:none;margin:0;padding:0 0 0 var(--s4);display:grid;grid-template-columns:max-content max-content minmax(0,1fr) fit-content(45%) max-content max-content;column-gap:var(--s3)}   /* state, kind, task, where it came from and runs, time, cost */
 html[data-look=a] .sa-frow{display:contents}
 html[data-look=a] .sa-frow>*{min-width:0;line-height:24px;white-space:nowrap}
 html[data-look=a] .sa-fst{color:var(--ink-3)}
 html[data-look=a] .sa-frow[data-s=running]>.sa-fst{color:var(--ok,var(--ink-2));font-weight:var(--w-med)}
+html[data-look=a] .sa-fk{color:var(--ink-3)}
 html[data-look=a] .sa-ftask{display:flex;align-items:center;gap:var(--s1);overflow:hidden}
 html[data-look=a] .sa-ftask .sa-desc{color:var(--ink-2)}
-html[data-look=a] .sa-fon{overflow:hidden;text-overflow:ellipsis}
+html[data-look=a] .sa-fon{overflow:hidden;text-overflow:ellipsis;color:var(--ink-3)}
 html[data-look=a] .sa-fage,html[data-look=a] .sa-fusd{font-variant-numeric:tabular-nums;text-align:right;color:var(--ink-3)}
 html[data-look=a] .sa-fmore{margin:0;padding-left:var(--s4);line-height:24px}
 html[data-look=a] .ag .tb>.tr.sa-foldrow,html[data-look=a] .ag .tb>.tr.sa-foldrow>:first-child{background:none;box-shadow:none;min-height:0}
@@ -332,8 +334,7 @@ html[data-look=a] .la-hive .hv-agent>.hv-kids>.sa-fold{margin-top:-2px}
 html[data-look=a] .sa-also{margin-top:var(--s5)}
 html[data-look=a] .sa-also-h{display:flex;align-items:baseline;gap:10px;margin:0 0 6px;font-size:15px;font-weight:600;color:var(--ink)}
 html[data-look=a] .sa-also-n{font-weight:400;color:var(--ink-3);font-size:var(--fs-meta)}
-html[data-look=a] .sa-also .sa-frows{padding-left:0;font-size:var(--fs-meta)}
-@media (max-width:640px){html[data-look=a] .sa-frows{grid-template-columns:minmax(0,1fr) max-content;grid-auto-flow:row dense;padding-left:var(--s2)}html[data-look=a] .sa-frow>.sa-fon{grid-column:1/-1;line-height:16px}html[data-look=a] .sa-frow>.sa-fage{align-self:center}html[data-look=a] .sa-frow>.sa-fon:empty{display:none}html[data-look=a] .sa-frow>.sa-fst,html[data-look=a] .sa-frow>.sa-fusd{display:none}html[data-look=a] .sa-frow[data-s=running]>.sa-ftask::before{content:"● ";color:var(--ok,var(--ink-2))}}
+html[data-look=a] .sa-also .sa-frows{grid-template-columns:max-content minmax(0,1fr) fit-content(45%) max-content;padding-left:0;font-size:var(--fs-meta)}   /* no state (they all run) and no cost */
 /* a1831: the five tab names fit a phone; on a narrower one the row scrolls on its own, not the page */
 @media (max-width:480px){
   html[data-look=a] .la-hive .hv-head nav{gap:12px;justify-content:space-between;overflow-x:auto;scrollbar-width:none}

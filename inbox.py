@@ -1470,6 +1470,10 @@ def _holding(name, rec, t):
     """(tiers.json, {tier id: its pause}) for each tier paused after this run began (any live pause if the run is not the person's fresh ask), by anyone but this run, still holding at t; None if it can't say."""
     try: at = dt.datetime.fromisoformat(str(rec["at"])); start = (at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)).timestamp()
     except (KeyError, ValueError): return None
+    if os.environ.get("HIVE_BROKER"):   # in the sandbox, with no tiers.json: the starter wrote down the one pause that holds this run, if any (starter.pause_asks)
+        try: a = json.loads((STATE / "pause-ask" / _run_key(name, rec)).read_text()); tid, p = str(a["tier"]), a["paused"]
+        except (OSError, ValueError, KeyError, TypeError): return None
+        return {}, {tid: p} if p.get("until") is None or t < p["until"] else {}
     if not (rec["person_ask"] if "person_ask" in rec else rec.get("from") == "person" and not rec.get("rewake")):
         start = 0.0   # only the person's fresh ask may run on in a paused tier; any other run that got past the gate counts every live pause (1217194190b6)
     try: d = json.loads((STATE / "tiers.json").read_text())
@@ -1557,7 +1561,7 @@ def pause_note(name, rec, t=None, tier_of_thread=None):
         k = m.split()  # moves into a paused tier, or an answer a bad lookup got wrong, is caught (12-18: the last-2000-posts lookup
         if k and newest <= float(k[0]) and len(k) > 1 and t - float(k[1]) < PAUSE_RELOOK_S: return None  # cached fusion as tier 2, and three runs went on)
     except ValueError: pass
-    try: tid = str((tier_of_thread or (lambda th: _thread_tier(d, th)))(rec["thread"]))
+    try: tid = next(iter(fresh)) if os.environ.get("HIVE_BROKER") else str((tier_of_thread or (lambda th: _thread_tier(d, th)))(rec["thread"]))
     except Exception: return None
     p = fresh.get(tid)
     mark.parent.mkdir(parents=True, exist_ok=True)

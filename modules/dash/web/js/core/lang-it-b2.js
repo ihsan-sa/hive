@@ -28,7 +28,6 @@ const SELF = {
   // Working's "Also running" fold and the rootwarden approval card (Spanish: lang-es-15.js, lang-es-rootok.js); product-test, 2026-11-30.
   "Also running": "In corso anche",
   "Temporary files": "File temporanei",
-  "outside the board": "fuori dalla bacheca",
   "Root approved": "Root ha approvato",
   // the Behind the scenes switch in a chat's menu (Spanish: lang-es-15.js); product-test, 2026-12-01.
   "Shown in full": "Mostrati per intero",

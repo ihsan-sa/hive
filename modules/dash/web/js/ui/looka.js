@@ -105,7 +105,7 @@ export function sideTop(ctx, sideBtn) {
     can("post") ? h("a", { class: "la-row la-new", href: href("comms", "~new"), "aria-current": at === href("comms", "~new") ? "page" : null, onclick: newHere }, icon("new"), h("span", null, "New chat")) : null,
     // The places the person keeps things, each saying in its hover what is in it (the person, 11281451c2d4: "What's documents? vs knowledge?
     // Maybe some of these should appear under new chat above waiting on you?"): what you write, what the Hive keeps, what agents made.
-    TOP.map(([id, label, ic, tip, show]) => !show || show() ? h("a", { class: "la-row", href: href(id), title: tip, "data-key": "t-" + id,
+    TOP.map(([id, label, ic, tip, show]) => !show || show() ? h("a", { class: "la-row", href: href(id), title: typeof tip === "function" ? tip() : tip, "data-key": "t-" + id,
       "aria-current": at.split("/")[0] === href(id) || UNDER[at.slice(1).split("/")[0]] === id ? "page" : null }, icon(ic), h("span", null, label)) : null),
     // Blocked apart from "would like your thoughts" (the person, 112814511023): the first stops work until they act, the second lets it go on.
     k.blocked ? h("a", { class: "la-row la-wait", href: href("yours", "waits"), "data-key": "w-b", "aria-current": at.startsWith("#yours/waits") ? "page" : null, title: "Work that can't go on until you act" },
@@ -158,7 +158,7 @@ export function sideFoot(ctx) {
 // Every page, in one short menu (the person, 11281433b5ef: the long list "looks cluttered"). What the sidebar already has is not here:
 // Documents, Knowledge and Outputs sit under New chat (TOP), Waiting on you is the sidebar's line, Inbox is Chat's home. Outbox lives in Mail, the theme and the classic look in Settings › This device,
 // and every module's page (Mail, Phone, Orders, Boards…) on Modules (views/modules.js; the person, 11281437aa45: "hierarchical").
-const TOP = [["docs", "Documents", "doc", "What you write: Markdown and LaTeX with every version kept, and the library's PDFs", () => can("files")],
+const TOP = [["docs", "Documents", "doc", () => S.app.writing ? "What you write: Markdown and LaTeX with every version kept, and the library's PDFs" : "The library's PDFs: comment on one and an agent revises it", () => can("files")],
   ["knowledge", "Knowledge", "folder", "What the Hive keeps: its notes, projects and modules"],
   ["files", "Files", "folder", "Every file the Hive keeps, to read or download: projects, notes, attachments and the system", () => can("files")],
   ["made", "Outputs", "file", "Files and links agents made for you"]];

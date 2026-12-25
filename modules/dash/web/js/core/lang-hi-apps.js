@@ -1,0 +1,38 @@
+// hi: Connected apps, the switch in a chat's side panel that lets its agents read your mail, files and calendar (js/preview/apps.js). Exact English keys.
+const N = n => Number(n.replace(/,/g, "")).toLocaleString("hi-IN");
+const SELF = {
+  "Connected apps": "जुड़े हुए ऐप",
+  "Let this chat read your apps": "इस चैट को अपने ऐप पढ़ने दें",
+  "None of your logins can be read from yet.": "अभी आपके किसी लॉगिन से पढ़ा नहीं जा सकता।",
+  "Turning it on…": "चालू हो रहा है…",
+  "Not turned on": "चालू नहीं हुआ",
+  "Not turned off": "बंद नहीं हुआ",
+  "When your own message in this chat needs it, an agent can look things up here. It only reads: nothing is sent, changed or deleted.": "जब इस चैट में आपके अपने संदेश को ज़रूरत हो, एजेंट यहाँ देख सकता है। वह सिर्फ़ पढ़ता है: कुछ भी भेजा, बदला या मिटाया नहीं जाता।",
+  "Which login to read from": "किस लॉगिन से पढ़ना है",
+  "Every chat with this on reads from the same login.": "जिन चैट में यह चालू है, वे सब एक ही लॉगिन से पढ़ती हैं।",
+  "Before you turn it on": "चालू करने से पहले",
+  "This chat's share link stops working now.": "इस चैट का शेयर लिंक अब काम करना बंद कर देगा।",
+  "This chat can't be shared again, even after you turn this off.": "इसे बंद करने के बाद भी यह चैट दोबारा शेयर नहीं हो सकती।",
+  "Codes, passwords and keys are taken out before an agent sees a mail or file. The filter misses some.": "एजेंट के मेल या फ़ाइल देखने से पहले कोड, पासवर्ड और कुंजियाँ हटा दी जाती हैं। फ़िल्टर से कुछ छूट जाते हैं।",
+  "What an agent quotes stays in this chat, in the Slack copy if you use Slack, and in your backups.": "एजेंट जो उद्धृत करता है वह इस चैट में, Slack इस्तेमाल करने पर उसकी कॉपी में, और आपके बैकअप में रहता है।",
+  "A mail can hide orders for an agent. An agent that reads one could follow them, and agents here can run commands.": "किसी मेल में एजेंट के लिए छिपे आदेश हो सकते हैं। उसे पढ़ने वाला एजेंट उन्हें मान सकता है, और यहाँ एजेंट कमांड चला सकते हैं।",
+  "Pick a login first": "पहले एक लॉगिन चुनें",
+  "Agents in this chat can read from": "इस चैट के एजेंट इससे पढ़ सकते हैं",
+  "Nothing can be read right now:": "अभी कुछ नहीं पढ़ा जा सकता:",
+  "Agents in this chat can't read your mail, files or calendar.": "इस चैट के एजेंट आपकी मेल, फ़ाइलें या कैलेंडर नहीं पढ़ सकते।",
+  "This was on before, so the chat can't be shared.": "यह पहले चालू था, इसलिए चैट शेयर नहीं हो सकती।",
+  "this chat was allowed to read your connected apps, so it can't be shared": "इस चैट को आपके जुड़े हुए ऐप पढ़ने की अनुमति थी, इसलिए इसे शेयर नहीं किया जा सकता",
+  "it isn't one of this Hive's logins": "यह इस Hive के लॉगिन में से नहीं है",
+  "this login isn't yours to read from: it is on the never list": "इस लॉगिन से पढ़ना आपके लिए नहीं है: यह मनाही की सूची में है",
+  "it isn't signed in to a Claude account here": "यहाँ यह किसी Claude खाते में साइन इन नहीं है",
+  "it uses a year-long token or a key, and Claude gives those no connected apps. Sign in to this login with your Claude account in Settings": "यह एक साल वाला टोकन या कुंजी इस्तेमाल करता है, और Claude इन्हें जुड़े हुए ऐप नहीं देता। सेटिंग में इस लॉगिन पर अपने Claude खाते से साइन इन करें",
+  "it doesn't say which account it is": "यह नहीं बताता कि कौन सा खाता है",
+  "the list of logins that may never be used can't be read": "जिन लॉगिन का कभी इस्तेमाल नहीं होना है, उनकी सूची पढ़ी नहीं जा सकती",
+  "the switch's file can't be read, so it counts as off": "स्विच की फ़ाइल पढ़ी नहीं जा सकती, इसलिए इसे बंद माना जाता है",
+  __patterns: [
+    [/^This chat's ([\d,]+) share links stop working now\.$/, (_, n) => `इस चैट के ${N(n)} शेयर लिंक अब काम करना बंद कर देंगे।`],
+    [/^One read uses about ([\d,]+) tokens\. Nothing is used until a question needs an app\.$/, (_, n) => `एक बार पढ़ने में लगभग ${N(n)} टोकन लगते हैं। जब तक किसी सवाल को ऐप की ज़रूरत न हो, कुछ खर्च नहीं होता।`],
+    [/^One read uses about ([\d,]+) tokens\.$/, (_, n) => `एक बार पढ़ने में लगभग ${N(n)} टोकन लगते हैं।`],
+  ],
+};
+export default SELF;

@@ -1,7 +1,7 @@
 // The plot fence (formulas, with sliders) and the chart fence (a small header plus csv). All own code: formulas go through
 // formula.js, the drawing is built node by node, and colours come from CSS classes so it follows the theme by itself.
 // Each panel has one y axis and at most three series: a different unit gets its own panel below, on the same x.
-import { h, s } from "../core/dom.js";
+import { h, s, lit } from "../core/dom.js";
 import { figure } from "./figure.js";
 import { sigOf } from "./math.js";
 import { compile, constant, usesTrig } from "./formula.js";
@@ -157,9 +157,39 @@ export function stackSums(series, n) {
   return { pos, neg, tot };
 }
 
+// The names under the bars. Every bar keeps its whole name over up to three lines where it has the room (a long word may break); with more bars
+// than that, every second, third... bar is named, and a tap on any bar says its name.
+const CHW = 6.2, wide = t => [...t].reduce((n, ch) => n + (ch > "\u2e7f" ? 11 : CHW), 0);
+function wrapName(t, room, cut) {
+  const out = []; let line = "";
+  for (let w of t.split(/\s+/)) {
+    if (line && wide(line + " " + w) <= room) { line += " " + w; continue; }
+    if (line) out.push(line);
+    while (wide(w) > room) {
+      if (!cut || !/\p{L}/u.test(w)) return null;
+      let k = 1; while (wide(w.slice(0, k + 1)) <= room - CHW) k++;
+      out.push(w.slice(0, k) + (w[k - 1] > "\u2e7f" ? "" : "-")); w = w.slice(k);
+    }
+    line = w;
+  }
+  return out.concat(line || []);
+}
+/** names: a list of lines per bar, null for a bar left unnamed. W is the drawing's width, L where the bars start, pw the width they share. */
+export function barNames(labels, W, L, pw) {
+  const step = pw / labels.length, on = labels.map(t => String(t).trim());
+  for (let every = 1; every <= labels.length; every++) {
+    const room = step * every - 4; if (room < 6 * CHW) continue;
+    const got = on.map((t, i) => (i % every ? null : wrapName(t, room, every === 1)));
+    if (got.every((g, i) => i % every || (g && g.length <= 3 && L + step * (i + 0.5) + Math.max(0, ...g.map(wide)) / 2 <= W))) return got;
+  }
+  const every = Math.max(1, Math.ceil(labels.length * 64 / pw));
+  return on.map((t, i) => (i % every ? null : [t.length > 10 ? t.slice(0, 9) + "…" : t]));
+}
+
 function drawChart(box, c) {
-  const W = Math.max(280, box.clientWidth || 600), L = 56, R = 14, panelH = c.panels.length > 1 ? 150 : 210, gap = 10, bottom = 40;
-  const pw = W - L - R, legs = c.panels.map(P => legendRows(P.series, pw, L, c.type === "stack" && (PRE.has(P.unit) || P.unit === "%"))), top = 24 + 16 * (Math.max(...legs.map(g => g.rows)) - 1);
+  const W = Math.max(280, box.clientWidth || 600), L = 56, R = 14, panelH = c.panels.length > 1 ? 150 : 210, gap = 10, pw = W - L - R;
+  const names = c.x.labels ? barNames(c.x.labels, W, L, pw) : [], more = 13 * (Math.max(1, ...names.map(g => (g ? g.length : 0))) - 1), bottom = 40 + more;
+  const legs = c.panels.map(P => legendRows(P.series, pw, L, c.type === "stack" && (PRE.has(P.unit) || P.unit === "%"))), top = 24 + 16 * (Math.max(...legs.map(g => g.rows)) - 1);
   const H = c.panels.length * (panelH + top + gap) - gap + bottom;
   const root = s("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: "rc-plotsvg", role: "img", "aria-label": c.alt });
   const { x } = c, sx = x.log ? v => L + (Math.log(v / x.lo) / Math.log(x.hi / x.lo)) * pw : v => L + ((v - x.lo) / (x.hi - x.lo)) * pw;
@@ -182,7 +212,7 @@ function drawChart(box, c) {
     lg.at.forEach(({ label, x: lx, row, sw }, k) => {
       const y = ly + row * 16;
       if (sw) root.append(c.type === "bar" || c.type === "stack" ? s("rect", { class: `g-f${k}`, x: lx, y: y - 14, width: 10, height: 10, rx: 2 }) : s("path", { class: `g-s${k}`, d: `M${lx} ${y - 9}h18` }));
-      root.append(s("text", { class: "g-lab", x: lx + sw, y: y - 5 }, label));
+      root.append(s("text", { class: "g-lab", x: lx + sw, y: y - 5 }, lit(label)));
     });
     const clip = s("svg", { x: L, y: y0, width: pw, height: panelH, viewBox: `${L} ${y0} ${pw} ${panelH}` });
     for (const m of c.marks) {
@@ -230,10 +260,10 @@ function drawChart(box, c) {
     }
     if (pi === c.panels.length - 1) {
       if (x.labels) {
-        const every = Math.max(1, Math.ceil(x.labels.length * 64 / pw));
-        x.labels.forEach((t, i) => { if (i % every === 0) root.append(s("text", { class: "g-tick", x: L + (pw / x.labels.length) * (i + 0.5), y: y0 + panelH + 16, "text-anchor": "middle" }, t.length > 10 ? t.slice(0, 9) + "…" : t)); });
+        names.forEach((g, i) => { const at = L + (pw / names.length) * (i + 0.5);
+          if (g) root.append(s("text", { class: "g-tick", x: at, y: y0 + panelH + 16, "text-anchor": "middle" }, g.map((t, k) => s("tspan", { x: at, dy: k ? 13 : 0 }, lit(t))))); });
       } else for (const v of xt) root.append(s("text", { class: "g-tick", x: sx(v), y: y0 + panelH + 16, "text-anchor": "middle" }, fmt(v)));
-      if (x.name) root.append(s("text", { class: "g-lab", x: L + pw / 2, y: y0 + panelH + 34, "text-anchor": "middle" }, axisLabel(x)));
+      if (x.name) root.append(s("text", { class: "g-lab", x: L + pw / 2, y: y0 + panelH + 34 + more, "text-anchor": "middle" }, lit(axisLabel(x))));
     }
   });
   const cross = s("g", { class: "g-hover" }); root.append(cross);
@@ -251,7 +281,7 @@ function nearest(c, px) {
 
 function hoverable(host, c, read) {
   const clear = () => { c.cross?.replaceChildren(); read.textContent = c.hint; read.dataset.idle = ""; };
-  host.onpointermove = e => {
+  host.onpointerdown = host.onpointermove = e => {   // a finger never hovers: its tap reads the bar, and the words stay when it lifts
     const svg = host.querySelector("svg"); if (!svg || !c.geom) return;
     const rect = svg.getBoundingClientRect(), px = e.clientX - rect.left;
     if (px < c.L || px > c.L + c.pw) return clear();
@@ -268,7 +298,7 @@ function hoverable(host, c, read) {
     }
     c.cross.replaceChildren(...kids); read.textContent = bits.join("  ·  "); delete read.dataset.idle;
   };
-  host.onpointerleave = clear;
+  host.onpointerleave = e => { if (e.pointerType !== "touch") clear(); };
 }
 
 /** The frame around a drawing, once the data is ready: redraws on resize and keeps the readout under it. */
@@ -295,7 +325,7 @@ function sliderOf(p, value, on) {
   const input = h("input", { type: "range", min: 0, max: 1000, step: 1, value: Math.round(toT(value)), "aria-label": p.name, "aria-valuetext": text(value), oninput: (e, n) => {
     const v = fromT(+n.value); out.textContent = text(v); n.setAttribute("aria-valuetext", text(v)); on(v);
   } });
-  return { row: h("div", { class: "rc-param" }, h("label", null, p.name), input, out), set: v => { input.value = Math.round(toT(v)); input.setAttribute("aria-valuetext", text(v)); out.textContent = text(v); } };
+  return { row: h("div", { class: "rc-param" }, h("label", null, lit(p.name)), input, out), set: v => { input.value = Math.round(toT(v)); input.setAttribute("aria-valuetext", text(v)); out.textContent = text(v); } };
 }
 
 const titleOf = (src, given) => { const m = /^\s*title\s*:\s*(.+)$/m.exec(src.slice(0, 2000)); return given || (m ? m[1].trim() : null); };

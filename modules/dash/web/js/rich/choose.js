@@ -6,7 +6,7 @@
 // person's press of the box's own Send posts them; where the box can't take a draft they are copied for pasting.
 // The picks live in a map by the post and the fence's text, so a redraw (a poll, the thread reopened) keeps them until they are sent,
 // and the same questions asked again in a later post get a card of their own.
-import { h, tr } from "../core/dom.js";
+import { h, tr, lit } from "../core/dom.js";
 import { S, can, subscribe } from "../core/store.js";
 import { agentish } from "../core/model.js";
 import { answer, actions, notSent } from "../ui/composer.js";
@@ -85,8 +85,8 @@ export function chooseCard(code, { lang, title }) {
     return h("button", { type: "button", class: ["rc-ch-o", sel ? "on" : null, rec ? "rec" : null], "aria-pressed": sel ? "true" : "false",
       "data-key": key, onclick: tap(() => (key === OTHER ? (s.otherOpen = i, paint(true)) : pick(i, { key }))) },
     h("span", { class: "rc-ch-k", "aria-hidden": "true" }, badge),
-    h("span", { class: "rc-ch-l" }, h("span", { class: "rc-ch-lab" }, label, rec ? h("span", { class: "rc-ch-rec" }, tr("Recommended")) : null),
-      then ? h("span", { class: "rc-ch-then" }, then) : null));
+    h("span", { class: "rc-ch-l" }, h("span", { class: "rc-ch-lab", dir: "auto" }, lit(label), rec ? h("span", { class: "rc-ch-rec" }, tr("Recommended")) : null),
+      then ? h("span", { class: "rc-ch-then", dir: "auto" }, lit(then)) : null));
   }
 
   function questionPage(i) {
@@ -98,9 +98,9 @@ export function chooseCard(code, { lang, title }) {
         h("button", { type: "submit", class: "btn", "data-size": "s" }, tr("OK")))
       : optionRow(i, OTHER, "…", a && a.key === OTHER ? `${tr("Other:")} ${a.text}` : tr("Other…"), "", false, a && a.key === OTHER);
     return [
-      d.intro && i === 0 ? h("div", { class: "rc-ch-note" }, d.intro) : null,
-      h("div", { class: "rc-ch-q" }, x.q),
-      x.note ? h("div", { class: "rc-ch-note" }, x.note) : null,
+      d.intro && i === 0 ? h("div", { class: "rc-ch-note", dir: "auto" }, lit(d.intro)) : null,
+      h("div", { class: "rc-ch-q", dir: "auto" }, lit(x.q)),
+      x.note ? h("div", { class: "rc-ch-note", dir: "auto" }, lit(x.note)) : null,
       h("div", { class: "rc-ch-os" },
         x.options.map(o => optionRow(i, o.key, o.key, o.label, o.then, o.rec, a && a.key === o.key)),
         optionRow(i, DECIDE, next, tr("Not sure, you decide"), "", false, a && a.key === DECIDE),
@@ -110,8 +110,8 @@ export function chooseCard(code, { lang, title }) {
 
   function summary(answers, locked) {
     return h("ol", { class: "rc-ch-sum" }, d.questions.map((x, i) => h("li", null,
-      locked ? h("span", { class: "rc-ch-sq" }, x.q) : h("button", { type: "button", class: "rc-ch-sq", onclick: tap(() => { s.at = i; paint(true); }) }, x.q),
-      h("b", null, answerWords(x, answers[i]) || tr("No answer yet")))));
+      locked ? h("span", { class: "rc-ch-sq" }, lit(x.q)) : h("button", { type: "button", class: "rc-ch-sq", onclick: tap(() => { s.at = i; paint(true); }) }, lit(x.q)),
+      h("b", null, answers[i] && answers[i].key !== DECIDE && lit(answerWords(x, answers[i])) || tr(answerWords(x, answers[i]) || "No answer yet")))));
   }
 
   let lastWas;
@@ -120,7 +120,7 @@ export function chooseCard(code, { lang, title }) {
     const p = postOf(root), was = p && answeredBy(p, d);
     lastWas = was ? was.id : "";
     const top = h("div", { class: "rc-buy-top" }, h("span", { class: "rc-buy-chip" }, tr(was || s.it || s.boxed ? "Answered" : "Waiting for you")),
-      d.title ? h("span", null, d.title) : null);
+      d.title ? h("span", { dir: "auto" }, lit(d.title)) : null);
     let body, act;
     if (was || (s.it && s.it.state === "sent")) {
       const ans = was ? readAnswers(d, was.text) : s.answers;

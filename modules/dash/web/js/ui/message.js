@@ -3,7 +3,7 @@
 // message(post, opts) returns the whole article. Its head (.msg-h) and receipt (.msg-rc) can be redrawn on their own with
 // messageHead() and messageReceipt(), so a long list refreshes names and read marks without touching the bodies.
 // localMessage(item) draws a message that hasn't reached the board yet: sending, or failed with Retry.
-import { h, copyText, tr, morph } from "../core/dom.js";
+import { h, copyText, tr, morph, lit } from "../core/dom.js";
 import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { jobNotice, isScript, isAgent, isWarden, isRunning, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
@@ -196,9 +196,9 @@ function attachment(p, f) {
   // a guest link that may not open files: the same card, saying what the file is, with nothing to click
   if (GUEST() && !GUEST().files) return h("span", { class: "msg-file", "data-kind": kindOf(f.name), "data-shut": "", title: f.name + " (files don't open from this link)" },
     h("b", { "aria-hidden": "true" }, badgeOf(f.name)),
-    h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [typeWord(f.name), fsize(f.size)].filter(Boolean).join(" · "))));   // a name with no extension says File, not "FILE file", as made.js does (design pass 12-13 #17)
+    h("span", null, h("span", { class: "msg-fn" }, lit(f.name)), h("span", { class: "meta" }, [typeWord(f.name), fsize(f.size)].filter(Boolean).join(" · "))));   // a name with no extension says File, not "FILE file", as made.js does (design pass 12-13 #17)
   if (IMG.test(f.name)) return h("button", { type: "button", class: "msg-thumb", "data-keep": "data-broken", title: f.name + ", click to view", "data-pv-key": key, "data-pv-on": on, onclick: () => viewFile(p, f) },
-    h("img", { src: hadUrl(p.id, f) || fileUrl(p, f), alt: f.name, loading: "lazy", "data-keep": "style data-ink-held" }), h("span", null, f.name));
+    h("img", { src: hadUrl(p.id, f) || fileUrl(p, f), alt: f.name, loading: "lazy", "data-keep": "style data-ink-held" }), h("span", null, lit(f.name)));
   let k = kindOf(f.name);
   // A voice memo or audio file plays in place: a waveform card, with the file's own panel one click away on its name.
   if (VOICE.test(f.name)) return voiceMemo(fileUrl(p, f) + "?view=1", f.name, fsize(f.size), f.size, { key, on, open: () => viewFile(p, f) });
@@ -207,7 +207,7 @@ function attachment(p, f) {
   const file = { id: p.id, name: f.name }, dsg = !GUEST() && maybeDesign(file); if (k === "other" && dsg && isDesign(file)) k = "gerbers";   // a zip found to be a set of Gerbers opens; until then it downloads
   const m = dsg ? designMeta(key, p.th) : null;   // a board, a part, a chip or a trace: a picture of it, and which revision it is
   const body = [h("b", { "aria-hidden": "true", "data-pic": m && m.pic ? "" : null }, m && m.pic ? h("img", { src: m.pic, alt: "", draggable: "false" }) : badgeOf(f.name)),
-    h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, [m && m.line || typeWord(f.name, k), fsize(f.size)].filter(Boolean).join(" · ")))];
+    h("span", null, h("span", { class: "msg-fn" }, lit(f.name)), h("span", { class: "meta" }, [m && m.line || typeWord(f.name, k), fsize(f.size)].filter(Boolean).join(" · ")))];
   if (k === "other") return h("a", { class: "msg-file", href: fileUrl(p, f), download: f.name, title: "Download " + f.name, "data-kind": k, "data-pv-key": dsg ? key : null, "data-dsg": dsg ? "" : null },
     ...body, h("span", { class: "msg-open" }, icon("download"), "Download"));
   return h("button", { type: "button", class: "msg-file", title: "Open " + f.name + " beside the conversation", "data-pv-key": key, "data-pv-on": on, "data-kind": k, "data-dsg": dsg ? "" : null, onclick: () => viewFile(p, f) },
@@ -257,7 +257,7 @@ function docCards(p) {
     out.push(h("button", { type: "button", class: "msg-file", "data-kind": "doc", "data-key": key, "data-pv-key": key, "data-pv-on": previewKey() === key ? "" : null,
         title: `Open ${title} beside the conversation, to mark it up`, onclick: () => openDoc(id, title) },
       h("b", { "aria-hidden": "true" }, "DOC"),
-      h("span", null, h("span", { class: "msg-fn" }, title),
+      h("span", null, h("span", { class: "msg-fn" }, lit(title)),
         h("span", { class: "meta" }, ["Document", m && m.rev && "rev " + m.rev, m && m.pages && m.pages + (m.pages > 1 ? " pages" : " page")].filter(Boolean).join(" · ")),
         st ? h("span", { class: "msg-st", "data-tone": st[1] }, st[0]) : null),
       h("span", { class: "msg-open" }, "Open")));
@@ -317,11 +317,14 @@ function cut(t) {
 
 // A post's markdown, where a bare file name links to the file its conversation means. Rebuilt when the thread grows.
 const NAMED = new Map();
+/** What post p says, as drawn: the Hive's own sentences follow the language, everybody else's words stay as written. */
+const theirs = (p, s) => (SYS.has(p.from) ? s : lit(s));
 function mdIn(t, p) {
-  const d = p && S.threads.get(p.th); if (!d) return markdown(t, null, !!p);
+  const d = p && S.threads.get(p.th); const ours = { ours: !!p && SYS.has(p.from) };   // a line the Hive writes itself is one of its own sentences, so it follows the language
+  if (!d) return markdown(t, null, !!p, ours);
   let c = NAMED.get(p.th);
   if (!c || c.n !== d.posts.length) NAMED.set(p.th, c = { n: d.posts.length, files: filesNamed(d.posts) });
-  return inChat(p.th, p.id, () => markdown(t, c.files, p.t || true));
+  return inChat(p.th, p.id, () => markdown(t, c.files, p.t || true, ours));
 }
 // The pages the chat view shows (posts: what it draws, hidden versions left out), as versions of each other. Parsed again only when they change.
 const PAGES = new Map();
@@ -360,7 +363,7 @@ function report(t, id, ws) {
 const SOURCE = new Set(); let menuFor = null;
 function sourceView(p, ws) {
   return h("div", { class: "msg-b" },
-    h("pre", { class: "rc-raw", tabindex: "0" }, p.text),
+    h("pre", { class: "rc-raw", tabindex: "0", dir: "auto" }, lit(p.text)),
     h("div", { class: "rc-rawnote" }, h("span", null, "What is on the board, as written."),
       h("button", { type: "button", class: "rc-t", onclick: (e, b) => flash(b, p.text) }, "Copy"),
       h("button", { type: "button", class: "rc-t", onclick: (e, b) => { SOURCE.delete(p.id); b.closest(".msg-b").replaceWith(body(p, ws)); } }, "Back to the post")));
@@ -414,8 +417,8 @@ const wordsRe = ws => new RegExp(ws.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\
 /** A string as text and <mark> nodes, for h(). */
 export function markWords(text, ws) {
   const re = wordsRe(ws), out = []; let at = 0;
-  for (const m of text.matchAll(re)) { if (m.index > at) out.push(text.slice(at, m.index)); out.push(h("mark", null, m[0])); at = m.index + m[0].length; }
-  if (at < text.length) out.push(text.slice(at));
+  for (const m of text.matchAll(re)) { if (m.index > at) out.push(lit(text.slice(at, m.index))); out.push(h("mark", null, lit(m[0]))); at = m.index + m[0].length; }
+  if (at < text.length) out.push(lit(text.slice(at)));
   return out;
 }
 /** Mark the words in a rendered post, whatever formatting they sit in. Only touches text nodes, so a post's HTML stays text. */
@@ -498,7 +501,7 @@ export function tagChips(p) {
 function quote(p) {
   const q = S.byId[p.reply_to];
   return h("button", { type: "button", class: "msg-q", title: q ? "Go to the message this answers" : `Answers post ${p.reply_to}, not loaded here`, onclick: () => jumper && jumper(p.reply_to) },
-    icon("reply"), h("b", null, q ? who(q.from) : "An earlier message"), h("span", null, q ? short(mdPlain(displayText(q)), 140) : p.reply_to));
+    icon("reply"), h("b", null, q ? who(q.from) : "An earlier message"), h("span", { dir: "auto" }, q ? theirs(q, short(mdPlain(displayText(q)), 140)) : p.reply_to));
 }
 
 // Copy the message's text. The tick shows for a moment, then the icon comes back.
@@ -576,7 +579,7 @@ function phoneCall(p) {
   return h("article", { class: "msg msg-call", "data-key": p.id, "data-who": "sys", "aria-label": `Phone call, ${stamp(p.t)}` },
     h("details", { class: "msg-call-d", open: OPEN.has(p.id) ? "" : null, ontoggle: (e, d) => { if (d.open) OPEN.add(p.id); else OPEN.delete(p.id); } },
       h("summary", null, icon("phone"), h("b", null, "Phone call"), h("span", { class: "meta" }, ` · ${m[1]} · ${lines.length} lines · ${clock(p.t)}`)),
-      h("div", { class: "msg-call-t" }, lines.map(l => h("p", { class: l.startsWith("(") ? "meta" : null }, l)))));
+      h("div", { class: "msg-call-t" }, lines.map(l => h("p", { class: l.startsWith("(") ? "meta" : null, dir: "auto" }, lit(l))))));
 }
 // E203e (GAPS row 22, the E203c reader): the person's Stop leaves one quiet line under the reply, as Claude.ai's "Stopped" does, not a
 // message from "Your Hive" with an avatar and a head. Its steps fold under it as a run's do; the conversation's header says it too.
@@ -619,7 +622,7 @@ function relayNote(p, opts = {}) {
   const toggle = button(open ? "Hide" : "Show", (e, b) => { if (open) RELAY_OPEN.delete(p.id); else RELAY_OPEN.add(p.id); b.closest(".msg-relayed").replaceWith(relayNote(p, opts)); },
     { kind: "quiet", size: "s", cls: "msg-relayed-t", title: open ? "Fold it back to one line" : "Show the whole post that was passed on" });
   const line = h("p", { class: "msg-stop-l msg-relayed-l meta", title: p.relay_why ? `${by} says: ${p.relay_why}` : null },
-    icon("reply"), h("span", null, `${by} passed on ${whose}`, from ? [" from ", threadRef(from)] : null, open ? null : [": ", h("q", null, short(mdPlain(q), 110))]),
+    icon("reply"), h("span", null, `${by} passed on ${whose}`, from ? [" from ", threadRef(from)] : null, open ? null : [": ", h("q", { dir: "auto" }, lit(short(mdPlain(q), 110)))]),
     h("time", { class: "num", datetime: p.at, title: stamp(p.t) }, " · " + clock(p.t)), toggle);
   return h("article", { class: "msg msg-stopped msg-relayed", tabindex: "-1", "data-key": p.id, "data-who": "sys", "aria-label": `${by} passed on ${whose}, ${stamp(p.t)}` },
     h("div", { class: "msg-c" }, line,
@@ -874,15 +877,15 @@ function ranStep(p, s, i) {
   const k = p.id + ":" + i, long = (s.out || "").split("\n").length > 12 && !RAN_STEP_OPEN.has(k);
   const out = long ? s.out.split("\n").slice(0, 12).join("\n") : s.out;
   if (s.lang === "skill") return h("div", { class: "ran-s ran-skill", "data-key": "skill" },   // E203d: a skill the run used, in words: no code, no "No output"
-    h("div", { class: "ran-h" }, h("span", { class: "ran-lang" }, "Skill"), h("span", { class: "ran-what" }, s.what), s.t ? h("span", { class: "meta ran-t" }, clock(s.t * 1e3)) : null),
-    s.about ? h("div", { class: "meta ran-none" }, s.about) : null);
+    h("div", { class: "ran-h" }, h("span", { class: "ran-lang" }, "Skill"), h("span", { class: "ran-what" }, lit(s.what)), s.t ? h("span", { class: "meta ran-t" }, clock(s.t * 1e3)) : null),
+    s.about ? h("div", { class: "meta ran-none" }, lit(s.about)) : null);
   return h("div", { class: "ran-s", "data-err": s.err ? "" : null },
     h("div", { class: "ran-h" },
       h("span", { class: "ran-lang" }, s.lang === "file" ? s.file || "File" : RAN_LANG[s.lang] || s.lang),
-      s.what ? h("span", { class: "ran-what" }, s.what) : null,
+      s.what ? h("span", { class: "ran-what" }, lit(s.what)) : null,
       s.t ? h("span", { class: "meta ran-t" }, clock(s.t * 1e3)) : null),
-    h("pre", { class: "ran-code" }, h("code", null, s.code)),
-    s.out ? h("pre", { class: "ran-out", "aria-label": s.err ? "Output, with an error" : "Output" }, h("code", null, out)) : s.lang === "file" ? null : h("div", { class: "meta ran-none" }, s.running ? "Running…" : "No output"),
+    h("pre", { class: "ran-code" }, h("code", null, lit(s.code))),
+    s.out ? h("pre", { class: "ran-out", "aria-label": s.err ? "Output, with an error" : "Output" }, h("code", null, lit(out))) : s.lang === "file" ? null : h("div", { class: "meta ran-none" }, s.running ? "Running…" : "No output"),
     long ? button(`Show all ${s.out.split("\n").length} lines`, (ev, b) => { RAN_STEP_OPEN.add(k); b.closest(".ran-s").replaceWith(ranStep(p, s, i)); }, { size: "s", kind: "quiet", cls: "ran-all" }) : null);
 }
 
@@ -952,7 +955,7 @@ function devBody(p) {
 }
 const devText = p => (devBody(p).length > DEV_LONG && !OPEN.has(p.id) ? mdCut(devBody(p), DEV_CUT) : devBody(p));
 function devBodyEl(p, ws) {
-  if (RAW.has(p.id)) return h("pre", { class: "md msg-raw" }, p.text);
+  if (RAW.has(p.id)) return h("pre", { class: "md msg-raw" }, lit(p.text));
   const t = devText(p);
   if (OPEN.has(p.id) && t.length > LONG) {
     const r = report(t, p.id, ws);
@@ -1025,7 +1028,7 @@ function devMessage(p, opts) {
  *  message that didn't go must still say what it asks about (12232044334c). */
 function quoted(it) {
   const q = it.quote, words = q ? short(mdPlain(inConversation(it.th, () => labelCodes(String(q.text || "")))), 140) : "";
-  return words ? h("div", { class: "msg-q", "data-static": "" }, icon("reply"), q.who ? h("b", null, inConversation(it.th, () => labelCodes(q.who))) : null, h("span", null, words)) : null;
+  return words ? h("div", { class: "msg-q", "data-static": "" }, icon("reply"), q.who ? h("b", null, inConversation(it.th, () => labelCodes(q.who))) : null, h("span", { dir: "auto" }, lit(words))) : null;
 }
 /** A message on its way: {lid, text, files:[File], url per image, state: sending|sent|failed, err}. actions: {retry, edit, discard}
  *  Failed (R7): the bubble turns red and one line says why, with Try again and Copy text; Discard drops it. */
@@ -1041,14 +1044,14 @@ export function localMessage(it, { retry, edit, discard }) {
     h("div", { class: "msg-h" }, h("b", { class: "msg-me" }, "You"),
       it.to && !simpleOn() ? [h("span", { class: "msg-to" }, "to"), it.to === "new" ? h("span", { class: "muted" }, "a new agent") : agentRef(it.to)] : null,
       h("span", { class: "msg-end" }, h("time", { class: "meta num msg-time" }, clock(it.t)))),
-    it.reply ? h("div", { class: "msg-q", "data-static": "" }, icon("reply"), h("b", null, who(it.reply.from)), h("span", null, short(mdPlain(displayText(it.reply)), 140))) : quoted(it),
+    it.reply ? h("div", { class: "msg-q", "data-static": "" }, icon("reply"), h("b", null, who(it.reply.from)), h("span", { dir: "auto" }, theirs(it.reply, short(mdPlain(displayText(it.reply)), 140)))) : quoted(it),
     text.trim() ? h("div", { class: "msg-b" }, markdown(text)) : null,
     ink.size || files.length ? h("div", { class: "msg-files" }, ink.size ? inkLine({ th: it.th, id: null, from: "person" }, ink, true) : null, files.map(f => f.url
       ? h("span", { class: "msg-thumb" }, h("img", { src: f.url, alt: f.name }), h("span", null, f.name))
-      : h("span", { class: "msg-file" }, h("b", null, badgeOf(f.name)), h("span", null, h("span", { class: "msg-fn" }, f.name), h("span", { class: "meta" }, fsize(f.size)))))) : null,
+      : h("span", { class: "msg-file" }, h("b", null, badgeOf(f.name)), h("span", null, h("span", { class: "msg-fn" }, lit(f.name)), h("span", { class: "meta" }, fsize(f.size)))))) : null,
     h("div", { class: "msg-rc msg-st", role: failed ? "alert" : "status", "data-tone": failed ? "bad" : null },
       failed ? [h("span", { "data-tone": "bad" }, h("b", { "aria-hidden": "true" }, "!"), `Not sent: ${String(it.err || "the Hive gave no reason").replace(/\.+$/, "")}.`),
-        it.keepNote ? h("span", { class: "msg-keep" }, "Keep this page open: its file is still being saved.") : null,
+        it.keepNote ? h("span", { class: "msg-keep" }, it.unkept === "lost" ? "Your browser couldn't save the file. Keep this page open until this message is sent." : "Keep this page open: its file is still being saved.") : null,
         button("Try again", () => retry(it), { size: "s", cls: "msg-retry" }),
         button("Copy text", (e, b) => copyPress(b, it.text), { size: "s", kind: "quiet", cls: "msg-copytext" }),
         button("Discard", () => discard(it), { size: "s", kind: "quiet", cls: "msg-discard", title: "Drop this unsent message" })]
@@ -1096,7 +1099,7 @@ function helperResultRow(k, r) {
   const line = mdPlain(displayText(r)).replace(/^(?:\s*@[\w.-]+[,:]?\s+)+/, "").split(/\n/).map(x => x.trim()).find(Boolean) || "";
   return h("p", { class: "cm-helper-res", "data-key": "helper-res:" + k.name + ":" + r.id, "data-th": k.name, role: "note" },
     icon("check"),
-    h("span", { class: "cm-helper-res-t" }, h("b", null, (task.length > 50 ? short(task, 50) : task) + " (helper):"), " ", short(line.replace(/\s+/g, " "), 140)),
+    h("span", { class: "cm-helper-res-t" }, h("b", null, lit(task.length > 50 ? short(task, 50) : task), " (helper):"), " ", lit(short(line.replace(/\s+/g, " "), 140))),
     h("span", { class: "meta num" }, clock(r.t)));
 }
 function helperFold(k, opts) {
@@ -1109,7 +1112,7 @@ function helperFold(k, opts) {
       ontoggle: (e, el) => { if (e.target !== el) return; if (el.open) { HELP_OPEN.add(k.name); fill(el); } else HELP_OPEN.delete(k.name); } },
     h("summary", null, icon("chevron-right"),
       h("span", { class: "avs" }, [asker, helper].filter(Boolean).map(x => agentAvatar(x, { size: "s" }))),
-      h("span", { class: "cm-helper-t" }, h("b", null, capFirst(agentLabel(asker))), helper ? " asked a helper: " : " started: ", task.length > 70 ? short(task, 70) : task),
+      h("span", { class: "cm-helper-t" }, h("b", null, capFirst(agentLabel(asker))), helper ? " asked a helper: " : " started: ", lit(task.length > 70 ? short(task, 70) : task)),
       h("span", { class: "meta cm-helper-m" }, `${n} ${n === 1 ? "message" : "messages"} · last: ${short(mdPlain(displayText(lastP)).replace(/\s+/g, " "), 60)}`),
       h("span", { class: "meta num cm-helper-when" }, span)),
     h("div", { class: "cm-helper-b" }));

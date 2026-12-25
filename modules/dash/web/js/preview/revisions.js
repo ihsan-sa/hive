@@ -26,7 +26,7 @@ function saw(key, rev) {
  *  show one (null: follow the newest), compare(older, newer | null) and can() whether two can be shown together, room the frame's drawer,
  *  changed(kinds) what has changed since the person last looked, design(d) to go to the design this file is only a copy of (designlist.py newer's `of`). Returns { chip, row (the chip and What changed), bar, pop, paint, look, step, close, focus, history (opens it), revs, entry, reset, end }. */
 export function revBar({ key, state, load, pick, compare, can = () => true, room, changed = () => {}, design }) {
-  let shown = null, list = null, listOf = "", open = false, asked = 0, last = null, looked = false, again = 0;   // shown: the revision on the screen, null for the newest; last: where the person left off
+  let shown = null, list = null, listOf = "", open = false, asked = 0, kept = 0, gone = 0, last = null, looked = false, again = 0;   // shown: the revision on the screen, null for the newest; last: where the person left off; asked, kept, gone: which question for the list was the last, the one list answers, and the last before reset()
   const mk = (label, ic, cls, on) => { const b = h("button", { type: "button", class: "cad-ib rv-b " + cls, title: label, "aria-label": label }, icon(ic)); b.addEventListener("click", on); return b; };
   const name = h("b", { class: "rv-name" }), meta = h("span", { class: "rv-meta" });
   const chip = h("button", { type: "button", class: "rv-main", "aria-haspopup": "true", "aria-expanded": "false", hidden: true }, h("i", { class: "rv-dot" }), name, meta);
@@ -50,10 +50,11 @@ export function revBar({ key, state, load, pick, compare, can = () => true, room
     const bs = [...pop.querySelectorAll(".rv-row")], i = bs.indexOf(document.activeElement); e.preventDefault(); (bs[Math.max(0, Math.min(bs.length - 1, i + d))] || bs[0])?.focus();
   });
 
-  // The list as it stands: asked for again when the newest has moved on.
+  // The list as it stands: asked for again when the newest has moved on, or has another number than it had. Each caller gets the list it asked for, or a later one.
   async function revs() {
-    const s = state(), k = s ? s.sig + s.rev : ""; if (list && listOf === k) return list;
-    const my = ++asked, r = await load(); if (my === asked || !list) { list = r; listOf = k; }
+    const s = state(), k = s ? [key(), s.sig, s.rev, s.n, s.total].join() : ""; if (list && listOf === k) return list;
+    const my = ++asked, r = await load(); if (my <= gone) return revs();   // the panel went over to another design meanwhile
+    if (my > kept) { list = r; listOf = k; kept = my; }
     return list;
   }
   const idx = l => shown ? l.revs.findIndex(r => r.rev === shown) : 0;
@@ -123,5 +124,5 @@ export function revBar({ key, state, load, pick, compare, can = () => true, room
   let up = false;
   const tick = setInterval(() => { if (!chip.isConnected) { if (up) clearInterval(tick); return; } up = true; for (const e of [...chip.querySelectorAll("time[data-t]"), ...bar.querySelectorAll("time[data-t]"), ...pop.querySelectorAll("time[data-t]")]) e.textContent = ago(+e.dataset.t * 1000); }, 20000);
   return { chip, row, bar, pop, paint, look, step, revs, end: () => clearInterval(tick), close: () => { if (!open) return false; toggle(false); return true; }, focus: () => chip.focus({ preventScroll: true }), history: () => { if (!open) toggle(true); },
-    entry: rev => list && list.revs.find(r => r.rev === rev), reset: () => { shown = null; list = null; listOf = ""; looked = false; again = 0; last = null; asked++; if (open) toggle(false); } };
+    entry: rev => list && list.revs.find(r => r.rev === rev), reset: () => { shown = null; list = null; listOf = ""; looked = false; again = 0; last = null; gone = asked; if (open) toggle(false); } };
 }

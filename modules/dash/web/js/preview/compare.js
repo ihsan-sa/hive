@@ -6,46 +6,25 @@ import { icon } from "../ui/icons.js";
 import { ago } from "../core/format.js";
 import { draftName } from "./sent.js";
 import { diffBoards, diffSheets } from "./diff_kicad.js";
+import { GROUPS, notesOf, tell } from "./diff_words.js";
 import { sideNames, splitBar, edgeFade } from "./splitbar.js";
 
-const n1 = x => String(+(+x).toFixed(Math.abs(x) < 1 ? 2 : 1)), mm = x => n1(x) + " mm", some = v => v === "" || v == null ? tr("none") : String(v);
-const plain = n => String(n || "").replace(/^\/(?=[^/]+$)/, "") || tr("no net");   // KiCad writes a top-sheet net as /NAME
 const COPPER = /\.Cu$/, DEL = "#FF5147", ADD = "#29C7F5", SAME = "#3A4C63", PRINT = "#8FA0B6", PDEL = "#D3261B", PADD = "#0072C9", PSAME = "#A9A89F";
-export const GROUPS = [["board", "Board"], ["sheet", "Sheets"], ["added", "Added"], ["removed", "Removed"], ["changed", "Changed"], ["renamed", "Renamed"], ["net", "Net names"], ["copper", "Tracks and vias"], ["pour", "Copper areas"], ["moved", "Moved"]];
 const WAYS = [["both", "Overlay"], ["slide", "Slider"], ["side", "Side by side"]];
-const TONE = { added: "add", removed: "del", new: "add", gone: "del" };
-
-/** One change in words: { head, lines, tone }. lines: strings, or [name, before, after]. */
-export function tell(r) {
-  const move = m => [m.far ? tr(`moved ${mm(m.far)}`) : "", m.rot ? tr(`turned ${n1(m.rot)}°`) : "", m.side ? tr(m.side === "B" ? "now on the back" : "now on the front") : ""].filter(Boolean).join(", ");
-  const nets = l => (l || []).map(n => [tr(`pin ${n.pin}`), n.was ? plain(n.was) : tr("not connected"), n.is ? plain(n.is) : tr("not connected")]);
-  const tone = TONE[r.how] || TONE[r.k] || (r.k === "moved" ? "mov" : "chg"), short = f => String(f || "").split(":").pop();
-  if (r.k === "added" || r.k === "removed") return { head: r.ref, lines: [[r.val, short(r.fp)].filter(Boolean).join(", ")].filter(Boolean), tone };
-  if (r.k === "renamed") return { head: r.ref, lines: [tr(`was ${r.from}`), ...nets(r.nets)], tone };
-  if (r.k === "moved") return { head: r.ref, lines: [move(r.move) || tr("moved")], tone };
-  if (r.k === "changed") return { head: r.ref, tone, lines: [
-    ...r.diffs.map(d => [d.k === "prop" ? d.name : tr({ value: "value", footprint: "footprint", fitted: "fitted" }[d.k] || d.k), some(d.was), some(d.is)]),
-    ...nets(r.nets), ...(r.move ? [move(r.move)] : []), ...(r.over ? [[tr("sheet"), some(r.over[0]), some(r.over[1])]] : [])] };
-  if (r.k === "net") return { head: plain(r.net), lines: [tr(`was ${plain(r.from)}`)], tone };
-  if (r.k === "copper") {
-    const [a, b] = r.mm, [v, w] = r.vias, len = mm(a) !== mm(b) ? [tr("length"), mm(a), mm(b)] : null, via = v !== w ? [tr("vias"), String(v), String(w)] : null;
-    return { head: plain(r.net), lines: r.how ? [tr(r.how === "new" ? "newly routed" : "no longer routed") + ", " + mm(r.how === "new" ? b : a)] : len || via ? [len, via].filter(Boolean) : [tr("takes another path")], tone };
-  }
-  if (r.k === "pour") return { head: plain(r.net), lines: [(r.how ? tr(r.how === "new" ? "new area" : "area gone") : tr("new outline")) + ", " + r.on], tone };
-  if (r.k === "sheet") return { head: r.name, lines: [tr(r.how === "new" ? "new sheet" : "sheet gone")], tone };
-  if (r.what === "layers") return { head: tr("Copper layers"), lines: [[tr("count"), String(r.from), String(r.to)]], tone };
-  return { head: tr("Size"), lines: [[tr("outline"), `${n1(r.from[0])} × ${mm(r.from[1])}`, `${n1(r.to[0])} × ${mm(r.to[1])}`]], tone };
-}
-const keyOf = r => [r.k, r.ref || r.net || r.name || r.what, r.on || "", r.sheet || ""].join("|");
+/** A name for each row that it keeps while a file is saved again: the chosen change stays chosen. */
+export function keysOf(rows) { const n = new Map(); return rows.map(r => { const k = [r.k, r.ref || r.net || r.name || r.what || r.title || "", r.on || "", r.sheet || "", r.k === "print" ? r.words : ""].join("|"), i = n.get(k) || 0; n.set(k, i + 1); return k + "|" + i; }); }
 const silk = id => id.startsWith("B.") ? "B.SilkS" : id === "F.Cu" ? "F.SilkS" : "";
 // The layers a change can be seen on; none when any of them will do.
-const layersOf = r => r.k === "copper" ? r.layers || [] : r.k === "pour" ? String(r.on).split(", ").filter(Boolean) : r.side || r.ref ? [((r.side || r.at) === "B" ? "B" : "F") + ".Cu"] : [];
+const layersOf = r => r.k === "copper" ? r.layers || [] : r.k === "pour" || r.k === "named" ? String(r.on).split(", ").filter(Boolean) : r.k === "print" ? [COPPER.test(r.on) ? r.on : r.on[0] + ".Cu"] : r.side || r.ref ? [((r.side || r.at) === "B" ? "B" : "F") + ".Cu"] : [];
 
 /** opts: canvas and keep from cad.js; svg(sha, file) the address of a drawing; tint(layer id) its colour; load(kind, rev) one version;
  *  revs() the list of revisions; onPick(a, b) when others are chosen; onClose(). Returns { node, open(kind, a, b), refresh, key, close, state }. */
 export function compareView({ canvas, keep, svg, tint, bg, paper, load, revs, onPick, onClose }) {
   let kind = "board", a = null, b = null, A = null, B = null, D = null, turn = 0, mode = "both", lay = "", sheet = "", sel = -1, layers = [], c = null, list = null;
   let old = null, split = .5, turned = 0;   // old: the older version's own canvas, there while the two are drawn apart; c then has the newer one
+  let named = false;   // the areas that only have a new name are in the list
+  // They come last, and more than a few of them beside other changes stay folded: not counted, not framed, not stepped through. n(): how many rows are.
+  const folds = () => D.count.named > 3 && D.count.named < D.rows.length, n = () => D ? D.rows.length - (folds() && !named ? D.count.named : 0) : 0;
   const two = () => mode === "slide" || mode === "side", shown = () => two() ? "after" : mode;
   const pickA = h("select", { class: "cmp-rev", "aria-label": "Before" }), pickB = h("select", { class: "cmp-rev", "aria-label": "After" });
   const shortA = h("span", { class: "cmp-short", "aria-hidden": "true" }), shortB = h("span", { class: "cmp-short", "aria-hidden": "true" });   // on a phone, in place of the picker's own long line
@@ -81,12 +60,12 @@ export function compareView({ canvas, keep, svg, tint, bg, paper, load, revs, on
   const say = (t, small = false) => { note.textContent = t ? tr(t) : ""; note.hidden = !t; note.toggleAttribute("data-small", small); };
 
   async function bring(fresh) {
-    const my = ++turn, was = sel >= 0 && D ? keyOf(D.rows[sel]) : ""; node.toggleAttribute("data-wait", !!c); node.dataset.on = kind === "board" ? "board" : "paper"; if (!c) say("Drawing both revisions…");
+    const my = ++turn, was = sel >= 0 && D ? keysOf(D.rows)[sel] : ""; node.toggleAttribute("data-wait", !!c); node.dataset.on = kind === "board" ? "board" : "paper"; if (!c) say("Drawing both revisions…");
     try {
       const [x, y, l] = await Promise.all([load(kind, a), load(kind, b), revs()]); if (my !== turn) return true;
       A = x; B = y; list = l; heads(); D = kind === "board" ? diffBoards(A, B) : diffSheets(A, B); say("");
       if (fresh || !places().some(p => p.id === cur())) place(first());
-      sel = was ? D.rows.findIndex(r => keyOf(r) === was) : -1;
+      sel = was ? keysOf(D.rows).indexOf(was) : -1; if (sel >= n()) sel = -1;
       await draw(fresh, my); if (my !== turn) return true; listing(); strips(); if (fresh && c) c.fit(false); return true;
     } catch (e) { if (my !== turn || e.name === "AbortError") return true;
       if (c && D && !b && !fresh) { say(tr("KiCad can't open the newest save, so this is the last good one") + ": " + String(e.message || e), true); return false; }   // the newest, being saved: what was up stays
@@ -98,11 +77,12 @@ export function compareView({ canvas, keep, svg, tint, bg, paper, load, revs, on
   const cur = () => kind === "board" ? lay : sheet, place = id => { if (kind === "board") lay = id; else sheet = id; };
   function places() {
     const both = (p, q, id) => [...q, ...p.filter(x => !q.some(y => y[id] === x[id]))];
-    if (kind === "board") return both(A.layers_drawn, B.layers_drawn, "id").filter(l => COPPER.test(l.id)).sort((p, q) => order(p.id) - order(q.id)).map(l => ({ id: l.id, name: l.name, n: D.rows.filter(r => layersOf(r).includes(l.id)).length }));
-    return both(A.sheets, B.sheets, "path").map(sh => ({ id: sh.path, name: sh.name === "Root" ? sh.title || tr("Top") : sh.name, n: D.rows.filter(r => r.sheet === sh.path).length }));
+    if (kind === "board") return both(A.layers_drawn, B.layers_drawn, "id").filter(l => COPPER.test(l.id)).sort((p, q) => order(p.id) - order(q.id)).map(l => ({ id: l.id, name: l.name, n: D.rows.filter((r, i) => i < n() && layersOf(r).includes(l.id)).length }));
+    const lost = new Set([...A.sheets, ...B.sheets].filter(sh => !sh.file).map(sh => sh.path));   // named under the list (diff_words.js notesOf)
+    return both(A.sheets, B.sheets, "path").filter(sh => !lost.has(sh.path)).map(sh => ({ id: sh.path, name: sh.name === "Root" ? sh.title || tr("Top") : sh.name, n: D.rows.filter(r => r.sheet === sh.path).length }));
   }
   const order = id => id === "F.Cu" ? 0 : id === "B.Cu" ? 99 : +(/\d+/.exec(id) || [50])[0];
-  const first = () => { const r = D.rows.find(r => kind === "board" ? layersOf(r).length : r.sheet), p = places(); return r ? kind === "board" ? layersOf(r)[0] : r.sheet : p[0] ? p[0].id : ""; };
+  const first = () => { const p = places(), r = D.rows.find(r => kind === "board" ? layersOf(r).length : p.some(x => x.id === r.sheet)); return r ? kind === "board" ? layersOf(r)[0] : r.sheet : p[0] ? p[0].id : ""; };
   const onHere = r => kind === "board" ? !layersOf(r).length || layersOf(r).includes(lay) : r.sheet === sheet;
 
   // The drawings: each as a mask filled with one colour. What only one side has is its mask with the other's cut out of it.
@@ -110,17 +90,21 @@ export function compareView({ canvas, keep, svg, tint, bg, paper, load, revs, on
     const [dx, dy] = D.shift, off = x => [x[0] + dx, x[1] + dy, x[2], x[3]], out = [];
     const ids = kind === "board" ? [id, silk(id), "Edge.Cuts"].filter(Boolean) : [id];   // the print lies over the copper
     const at = (P, i) => { if (kind === "board") { const l = P.layers_drawn.find(l => l.id === i); return l && { src: svg(P.sha, l.file), ink: svg(P.sha, l.file), box: P === A && A !== B ? off(P.box) : P.box }; }
-      const sh = P.sheets.find(x => x.path === i); return sh && { src: svg(P.sha, sh.file), ink: svg(P.sha, sh.file.replace(/\.svg$/, ".ink.svg")), box: sh.box }; };
+      const sh = P.sheets.find(x => x.path === i); return sh && sh.file && { src: svg(P.sha, sh.file), ink: svg(P.sha, sh.file.replace(/\.svg$/, ".ink.svg")), box: sh.box }; };
     const mask = (cls, m, colour, ls) => { const url = ls.map(l => `url("${l.ink}")`).join(","), two = ls.length > 1, cut = two ? "-webkit-mask-composite:source-out;mask-composite:subtract;" : "";
       const drawn = h("div", { class: "cad-l " + cls, style: `background:${colour};-webkit-mask-image:${url};mask-image:${url};${cut}` });
       out.push({ m, mask: true, at: ls.map(l => l.box), srcs: ls.map(l => l.ink), in: drawn, el: two ? h("div", { class: "cad-l", style: "filter:url(#cmp-trim)" }, drawn) : drawn }); };
     const full = (m, l, i) => { if (kind === "board") mask("", m, tint(i), [l]); else out.push({ m, mask: false, at: [l.box], srcs: [l.src], el: h("div", { class: "cad-l cad-paper", style: `background-image:url("${l.src}")` }) }); };
+    // Mask and paste would hide the copper: only where they differ are they drawn over it, and see-through in one version alone.
+    const thin = kind === "board" ? [...new Set(D.rows.filter(r => r.k === "print" && /\.(Mask|Paste)$/.test(r.on) && layersOf(r).includes(id)).map(r => r.on))] : [];
     const pairs = ids.map(i => [i, at(A, i), at(B, i)]), [d, p, g] = kind === "board" ? [DEL, ADD, SAME] : [PDEL, PADD, PSAME];
     for (const [i, x, y] of pairs) { if (x) full("before", x, i); if (y) full("after", y, i); if (y && x) mask("cmp-same", "both", kind !== "board" || COPPER.test(i) ? g : PRINT, [y]); }
+    for (const i of thin) { const x = at(A, i), y = at(B, i), c = `color-mix(in srgb,${tint(i)} 45%,transparent)`; pairs.push([i, x, y]); if (x) mask("", "before", c, [x]); if (y) mask("", "after", c, [y]); }
     for (const [, x, y] of pairs) if (x && !(y && x.src === y.src)) mask("cmp-del", "both", d, y ? [x, y] : [x]);
     for (const [, x, y] of pairs) if (y && !(x && x.src === y.src)) mask("cmp-add", "both", p, x ? [y, x] : [y]);
     for (const L of out) L.el.hidden = L.m !== shown();
-    const bs = pairs.flatMap(q => [q[1], q[2]]).filter(Boolean).map(l => l.box), x0 = Math.min(...bs.map(b => b[0])), y0 = Math.min(...bs.map(b => b[1]));
+    const bs = pairs.flatMap(q => [q[1], q[2]]).filter(Boolean).map(l => l.box); if (!bs.length) bs.push(kind === "board" ? B.box : [0, 0, 297, 210]);
+    const x0 = Math.min(...bs.map(b => b[0])), y0 = Math.min(...bs.map(b => b[1]));
     return { layers: out, box: [x0, y0, Math.max(...bs.map(b => b[0] + b[2])) - x0, Math.max(...bs.map(b => b[1] + b[3])) - y0] };
   }
   const before = g => g.layers.filter(L => L.m === "before" && (L.el.hidden = false, true)), colour = () => kind === "board" ? bg : paper;
@@ -156,7 +140,7 @@ export function compareView({ canvas, keep, svg, tint, bg, paper, load, revs, on
     if (!c || !D) return; const rim = kind === "board" && how !== "both", least = c.px(16), pad = c.px(3), out = [], all = mode === "both" || two();
     const frame = (q, cls) => { const w = Math.max(q[2] - q[0] + 2 * pad, least), k = Math.max(q[3] - q[1] + 2 * pad, least); const one = cls => s("rect", { x: (q[0] + q[2] - w) / 2, y: (q[1] + q[3] - k) / 2, width: w, height: k, rx: c.px(3), class: cls, "vector-effect": "non-scaling-stroke" }); if (rim) out.push(one("cmp-rim" + (/cmp-on/.test(cls) ? " cmp-rim-on" : ""))); return one(cls); };   // rim: a dark edge, or a red frame is lost on red copper
     // Added and removed parts come first in the list, so it is gone through backwards: they lie over the rest, and the chosen one over all.
-    [...D.rows.keys()].reverse().sort((i, j) => (i === sel) - (j === sel)).forEach(i => {
+    [...Array(n()).keys()].reverse().sort((i, j) => (i === sel) - (j === sel)).forEach(i => {
       const r = D.rows[i], on = i === sel; if (!onHere(r) || !r.box || !on && (!all || !r.ref && Math.max(r.box[2] - r.box[0], r.box[3] - r.box[1]) > c.px(40))) return; const t = tell(r).tone, side = how === "before" ? "was" : "is", none = two() && !r[side] && !!(r.was || r.is);
       if (r.was && r.is && r.move && how === "both") { const p = r.was, q = r.is; out.push(frame(p, "cmp-m cmp-was" + (on ? " cmp-on" : "")), s("line", { x1: (p[0] + p[2]) / 2, y1: (p[1] + p[3]) / 2, x2: (q[0] + q[2]) / 2, y2: (q[1] + q[3]) / 2, class: "cmp-m cmp-path", "vector-effect": "non-scaling-stroke" }), frame(q, `cmp-m cmp-${t}` + (on ? " cmp-on" : ""))); }
       else if (!none || on) out.push(frame(how !== "both" && r[side] || r.box, `cmp-m cmp-${t}` + (on ? " cmp-on" : "") + (none ? " cmp-was" : "")));
@@ -165,17 +149,24 @@ export function compareView({ canvas, keep, svg, tint, bg, paper, load, revs, on
   }
   function hit([x, y], side) {   // side: the version pressed on, "is" or "was", when the two are apart
     let best = -1, area = Infinity; const e = c.px(6);
-    D.rows.forEach((r, i) => { if (!onHere(r)) return; for (const q of side ? [r[side]] : [r.is, r.was]) if (q && x >= q[0] - e && x <= q[2] + e && y >= q[1] - e && y <= q[3] + e) { const m = (q[2] - q[0]) * (q[3] - q[1]); if (m < area) { area = m; best = i; } } });
+    D.rows.forEach((r, i) => { if (i >= n() || !onHere(r)) return; for (const q of side ? [r[side]] : [r.is, r.was]) if (q && x >= q[0] - e && x <= q[2] + e && y >= q[1] - e && y <= q[3] + e) { const m = (q[2] - q[0]) * (q[3] - q[1]); if (m < area) { area = m; best = i; } } });
     pick(best, false);
   }
 
-  const words = l => typeof l === "string" ? h("span", { class: "cmp-w" }, l) : h("span", { class: "cmp-w" }, l[0] + " ", h("del", null, l[1]), " ", h("span", { "aria-hidden": "true" }, "→"), " ", h("ins", null, l[2]));
+  const words = l => typeof l === "string" ? h("span", { class: "cmp-w" }, l) : h("span", { class: "cmp-w" }, l[0] && l[0] + " ", h("del", null, l[1]), " ", h("span", { "aria-hidden": "true" }, "→"), " ", h("ins", null, l[2]));
   function listing() {
-    const n = D.rows.length; count.textContent = n ? tr(n === 1 ? "1 change" : `${n} changes`) : ""; prev.disabled = next.disabled = !n;
-    if (!n) { const p = h("p", { class: "meta cmp-none" }); rows.replaceChildren(p); A.sha === B.sha ? untouched(p) : alike(p); return; }
-    rows.replaceChildren(...GROUPS.filter(([k]) => D.count[k]).map(([k, label]) => h("section", null, h("h4", null, h("span", null, label), h("span", { class: "cmp-c" }, String(D.count[k]))), D.rows.map((r, i) => {
-      if (r.k !== k) return null; const t = tell(r), e = h("button", { type: "button", class: "cmp-row", "data-i": String(i), "data-t": t.tone, "aria-current": String(i === sel) }, h("b", null, t.head), t.lines.slice(0, 5).map(words), t.lines.length > 5 ? h("span", { class: "cmp-w" }, `and ${t.lines.length - 5} more`) : null);
-      e.addEventListener("click", () => pick(i)); return e; }))));
+    const all = D.rows.length; count.textContent = all ? total() : ""; prev.disabled = next.disabled = !all;
+    const notes = alone => notesOf(kind, D, A, B, alone).map(t => h("p", { class: "meta cmp-none" }, t));
+    if (!all) { if (kind === "board" && A.sha !== B.sha) return rows.replaceChildren(...notes(true)); const p = h("p", { class: "meta cmp-none" }); rows.replaceChildren(p, ...notes(true)); A.sha === B.sha ? untouched(p) : alike(p); return; }
+    const lines = l => l.length > 5 ? [...l.slice(0, 4).map(words), h("span", { class: "cmp-w cmp-more" }, tr(`and ${l.length - 4} more`)), ...l.slice(4).map(x => { const e = words(x); e.classList.add("cmp-over"); return e; })] : l.map(words);   // the rest once it is chosen
+    rows.replaceChildren(...GROUPS.filter(([k]) => D.count[k]).map(([k, label]) => h("section", null, h("h4", null, k === "named" && folds() ? fold(label) : [h("span", null, label), h("span", { class: "cmp-c" }, String(D.count[k]))]), D.rows.map((r, i) => {
+      if (r.k !== k || i >= n()) return null; const t = tell(r), e = h("button", { type: "button", class: "cmp-row", "data-i": String(i), "data-t": t.tone, "aria-current": String(i === sel) }, h("b", null, t.head), lines(t.lines));
+      e.addEventListener("click", () => pick(i)); return e; }))), ...notes(false));
+  }
+  const total = () => tr(n() === 1 ? "1 change" : `${n()} changes`);
+  function fold(label) {
+    const e = h("button", { type: "button", class: "cmp-fold", "aria-expanded": String(named) }, h("span", null, label), h("span", { class: "cmp-c" }, String(D.count.named)), icon("chevron-down"));
+    e.addEventListener("click", () => { named = !named; if (sel >= n()) sel = -1; const at = rows.scrollTop; listing(); current(false); strips(); mark(); rows.scrollTop = at; const f = rows.querySelector(".cmp-fold"); if (f) f.focus({ preventScroll: true }); }); return e;
   }
   /** Both have the same file here: another part of the design changed, and the last revision that did change this one is a press away. */
   function untouched(p) {
@@ -185,15 +176,15 @@ export function compareView({ canvas, keep, svg, tint, bg, paper, load, revs, on
     const go = h("button", { type: "button", class: "btn", "data-size": "s" }, tr(`Show revision ${was.n || was.rev}`)); go.addEventListener("click", () => onPick(list.revs[k + 1].rev, was.rev));
     p.append(" ", tr(`Revision ${was.n || was.rev} was the last to change it.`)); p.after(h("div", { class: "dgn-acts" }, go));
   }
-  /** No part, net or track differs. Whether anything drawn does is read from the drawings themselves. */
+  /** No part or net of the schematic differs. Whether anything drawn does is read from the drawings themselves. */
   async function alike(p) {
-    const x = A, y = B, my = turn, files = P => kind === "board" ? P.layers_drawn.map(l => [l.id, l.file]) : P.sheets.map(sh => [sh.path, sh.file]), one = files(x), two = new Map(files(y));
-    p.textContent = tr("No part, net or track differs.");
+    const x = A, y = B, my = turn, files = P => P.sheets.filter(sh => sh.file).map(sh => [sh.path, sh.file]), one = files(x), two = new Map(files(y));
+    p.textContent = tr("No part or net differs.");
     const text = async (P, f) => { const r = await fetch(svg(P.sha, f)); if (!r.ok) throw new Error(String(r.status)); return (await r.text()).replace(/<(title|desc)>[^]*?<\/\1>|<!--[^]*?-->/g, ""); };
     let same = one.length === two.size;
     try { for (const [id, f] of one) { if (!same || my !== turn) break; same = two.has(id) && await text(x, f) === await text(y, two.get(id)); } } catch { return; }
     if (my !== turn || !p.isConnected) return;
-    p.textContent = tr(same ? "The two drawings are the same. The file was saved again with nothing visible changed." : kind === "board" ? "No part, net or track differs. Other changes, such as printed text, are in colour on the drawing." : "No part or net differs. Other changes, such as notes and wires, are in colour on the drawing.");
+    p.textContent = tr(same ? "The two drawings are the same. The file was saved again with nothing visible changed." : "No part or net differs. Other changes, such as notes and wires, are in colour on the drawing.");
   }
   function strips() {
     const ps = places(); strip.hidden = ps.length < 2; strip.setAttribute("aria-label", tr(kind === "board" ? "Layer" : "Sheet"));
@@ -202,13 +193,13 @@ export function compareView({ canvas, keep, svg, tint, bg, paper, load, revs, on
   }
   async function to(id) { if (id === cur()) return; const over = kind !== "board"; place(id); if (sel >= 0 && !onHere(D.rows[sel])) { sel = -1; current(); } strips(); await draw(over); }
   function current(see = true) { for (const e of rows.querySelectorAll(".cmp-row")) { const on = +e.dataset.i === sel; e.setAttribute("aria-current", String(on)); if (on && see) e.scrollIntoView({ block: "nearest" }); }
-    if (D && D.rows.length) count.textContent = sel >= 0 ? tr(`${sel + 1} of ${D.rows.length}`) : tr(D.rows.length === 1 ? "1 change" : `${D.rows.length} changes`); }
+    if (D && D.rows.length) count.textContent = sel >= 0 ? tr(`${sel + 1} of ${n()}`) : total(); }
   async function pick(i, fly = true) {
     sel = i; current(); const r = D.rows[i]; if (!r) return mark();
     const want = kind === "board" ? layersOf(r) : r.sheet ? [r.sheet] : []; if (want.length && !want.includes(cur())) { place(want[0]); strips(); await draw(kind !== "board"); if (sel !== i) return; }
     if (fly && r.box) { const q = r.box, g = Math.max(kind === "board" ? 1.5 : 8, Math.max(q[2] - q[0], q[3] - q[1]) * .5); c.flyBox([q[0] - g, q[1] - g, q[2] + g, q[3] + g]); } else mark();
   }
-  const go = d => { const n = D ? D.rows.length : 0; if (n) pick(sel < 0 ? (d > 0 ? 0 : n - 1) : (sel + d + n) % n); };
+  const go = d => { const m = n(); if (m) pick(sel < 0 ? (d > 0 ? 0 : m - 1) : (sel + d + m) % m); };
   async function show(m) {
     mode = m; for (const e of seg.children) e.setAttribute("aria-pressed", String(e.dataset.m === m)); if (!c) return;
     const on = c, ls = layers.filter(L => L.m === shown()); if (ls.some(L => L.el.hidden)) await c.load(ls); if (mode !== m || c !== on) return;
@@ -217,7 +208,7 @@ export function compareView({ canvas, keep, svg, tint, bg, paper, load, revs, on
 
   return {
     node,
-    open(k, x, y) { const fresh = k !== kind || !c; kind = k; a = x; b = y; if (fresh) { sel = -1; shut(); D = null; count.textContent = ""; prev.disabled = next.disabled = true; rows.replaceChildren(); strip.hidden = true; } return bring(fresh); },
+    open(k, x, y) { const fresh = k !== kind || !c; kind = k; a = x; b = y; if (fresh) { sel = -1; named = false; shut(); D = null; count.textContent = ""; prev.disabled = next.disabled = true; rows.replaceChildren(); strip.hidden = true; } return bring(fresh); },
     refresh: () => bring(false),
     key(e) {
       if (e.target && e.target.tagName === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.toLowerCase(), eat = () => { e.preventDefault(); e.stopPropagation(); };
@@ -227,6 +218,6 @@ export function compareView({ canvas, keep, svg, tint, bg, paper, load, revs, on
       else if (k === "b") { eat(); show(mode === "before" ? "after" : "before"); } else if (k === "c") { eat(); show("both"); }   // the older one alone, the newer one alone, both
       else if (c) c.key(e);
     },
-    state: () => ({ kind, a, b, mode, at: cur(), sel, rows: D ? D.rows : null, count: D ? D.count : null, busy: node.hasAttribute("data-wait") || !D && note.hidden === false && /…$/.test(note.textContent), note: note.hidden ? "" : note.textContent, view: c, old, split }),
+    state: () => ({ kind, a, b, mode, at: cur(), sel, rows: D ? D.rows : null, n: n(), count: D ? D.count : null, busy: node.hasAttribute("data-wait") || !D && note.hidden === false && /…$/.test(note.textContent), note: note.hidden ? "" : note.textContent, view: c, old, split }),
   };
 }

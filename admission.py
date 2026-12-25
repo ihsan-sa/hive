@@ -91,3 +91,57 @@ class Gate:
         cap = self.cap(c, t)
         half = " (halved while the machine recovers)" if cap < max_agents(c) else ""
         return f"agents working: {n_running}, the cap: {cap}{half}"
+
+# Two agents that keep waking each other are paused, and the person hears of it.
+#
+# An agent that ends every post with the other's name starts it, and gets started back: nothing ended that (a cloud tester's stub pair made
+# 608 starts in 12 minutes, projects/cloud-swarm/reports/06-reliability.txt, finding 9). In the 25,000 starts on this Hive to 2026-12-24 no two
+# agents woke each other more than 6 times each in an hour, or 20 times each in a day, so real work stays under both limits below.
+#
+# The starter calls `pair_held` before it starts an agent, `pair_count` when it has, and `pair_forget` when the person writes to one. State is st["pairs"], by
+# "NAME NAME" (sorted): t the wakes of the last day as [time, who wrote], until when the pause ends, trips when it paused before.
+# A pause holds only posts between the two: anybody else's post starts either of them as always, and takes the waiting posts along.
+PAIR_HOUR_MAX, PAIR_DAY_MAX = 10, 30   # wakes each way; config.json pair_hour_max and pair_day_max, 0 turns that one off
+AGENT_NAME = re.compile(r"[a-z][0-9a-f]{4,}")
+
+def _now_name(st, n):
+    """n, or the agent that has taken its place (st["heirs"]): a pair that goes on through heirs is still one pair."""
+    heirs, seen = st.get("heirs", {}), set()
+    n = str(n or "").lower()
+    while n in heirs and n not in seen: seen.add(n); n = heirs[n]
+    return n
+
+def _pair(st, a, b):
+    a, b = _now_name(st, a), _now_name(st, b)
+    return " ".join(sorted((a, b))) if a != b and AGENT_NAME.fullmatch(a) and AGENT_NAME.fullmatch(b) else None
+
+def pair_held(st, n, posts, now):
+    """True while every post waiting for n is from an agent it is paused with."""
+    pairs = st.get("pairs") or {}
+    return bool(posts) and all(not p.get("continue") and (k := _pair(st, p.get("from"), n)) and now < (pairs.get(k) or {}).get("until", 0) for p in posts)
+
+def pair_count(st, c, n, posts, now):
+    """n was started with these posts. [(the other agent, wakes in all, "hour" or "day", pause end, whether it paused in the last day too)] for each pair that is paused by it."""
+    out, pairs = [], st.setdefault("pairs", {})
+    for k in [k for k, p in pairs.items() if not any(now - t < 86400 for t in [x[0] for x in p.get("t", [])] + p.get("trips", []) + [p.get("until", 0)])]: pairs.pop(k)
+    for a in dict.fromkeys(str(p.get("from") or "").lower() for p in posts if not p.get("continue")):
+        if not (k := _pair(st, a, n)): continue
+        p = pairs.setdefault(k, {"t": []})
+        p["t"] = [x for x in p["t"] if now - x[0] < 86400] + [[round(now), _now_name(st, a)]]
+        for word, secs, most in (("hour", 3600, c.get("pair_hour_max", PAIR_HOUR_MAX)), ("day", 86400, c.get("pair_day_max", PAIR_DAY_MAX))):
+            by = [w for t, w in p["t"] if now - t < secs]
+            each = min(by.count(w) for w in k.split())
+            if not most or each < most: continue
+            trips = [t for t in p.get("trips", []) if now - t < 86400]
+            p.update(t=[], trips=trips + [round(now)], until=round(now + min(86400, 3600 * 2 ** len(trips))))
+            out.append((next(w for w in k.split() if w != _now_name(st, n)), len(by), word, p["until"], bool(trips))); break
+    return out
+
+def pair_forget(st, n):
+    """The person wrote to n: its pairs start again from nothing, and what they held goes out."""
+    n = _now_name(st, n); pairs = st.get("pairs") or {}
+    for k in [k for k in pairs if n in k.split()]: pairs.pop(k)
+
+def pair_words(a, b, wakes, word, until):
+    return (f"`{a}` and `{b}` started each other {wakes} times in the last {word}, so I've paused that. What they write to each other waits until {until}. "
+            "If you write to either one, they go on right away.")

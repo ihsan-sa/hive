@@ -1,0 +1,9 @@
+{
+  "name": "research",
+  "description": "Web research for Claude Code: search many engines at once, read the pages, check every claim against a saved copy, build verified lists, and forecast with backtests. Python standard library only, no API key.",
+  "author": {"name": "Hivelab"},
+  "homepage": "https://github.com/ihsan-sa/hive/tree/v2/modules/research",
+  "repository": "https://github.com/ihsan-sa/hive",
+  "license": "MIT",
+  "keywords": ["research", "web-search", "fact-checking", "citations", "forecasting"]
+}

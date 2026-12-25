@@ -139,7 +139,7 @@ export default {
   "Download": "डाउनलोड करें",
   "Built from": "इससे बनाया गया",
   "How you want answers fits in 2000 characters.": "आप उत्तर कैसे चाहते हैं, यह 2000 अक्षरों में समाना चाहिए।",
-  "Empty means no limit. Saves when you leave the box.": "खाली का मतलब कोई सीमा नहीं। बॉक्स छोड़ते ही सहेजा जाता है।",
+  "Empty means no limit, even when the computer is overloaded. Saves when you leave the box.": "खाली का मतलब कोई सीमा नहीं, कंप्यूटर पर बहुत ज़्यादा लोड होने पर भी। बॉक्स छोड़ते ही सहेजा जाता है।",
   "no limit": "कोई सीमा नहीं",
   "Keep work moving": "काम चलता रखें",
   "How often to keep work moving": "काम को कितनी बार चलता रखें",

@@ -79,7 +79,7 @@ function spanList() {
   const all = lanes(t0, t1).filter(l => !l.house || T.house).flatMap(l => l.bars.map(x => ({ x, th: l.th }))).sort((a, b) => sLive(b.x) - sLive(a.x) || sEndAt(b.x, t) - sEndAt(a.x, t));
   const row = ({ x, th }) => h("div", { class: "lr", "data-key": x.name + "@" + x.start },
     h("a", { class: "lr-in", href: agentHref(x.name), onclick: e => { e.preventDefault(); openPanel("agent", x.name); } },
-      h("div", { class: "lr-t" }, statusDot(sLive(x) ? agentStatus(x.name).key : x.exit ? "failed" : "ended"), h("b", null, x.name), h("span", { class: "meta" }, dur(sEnd(x) - x.start))),
+      h("div", { class: "lr-t" }, statusDot(sLive(x) ? agentStatus(x.name).key : failed(x) ? "failed" : "ended"), h("b", null, x.name), h("span", { class: "meta" }, dur(sEnd(x) - x.start))),
       h("div", { class: "lr-x" }, `${threadTitle(th)} · ${clock(x.start)}${x.end ? "–" + clock(x.end) : ", still running"}`)));
   return h("div", { class: "cvp-stage tl-list", "data-key": "list" },
     all.length ? all.slice(0, T.listN).map(row) : h("p", { class: "meta" }, T.active ? "Nobody running in this range." : "Nothing in this window."),
@@ -96,8 +96,9 @@ function lanes(t0, t1) {
   T.nLive = nLive; T.nDone = nDone;
   return [...all.values()].sort((a, b) => a.house - b.house || b.live - a.live || rank(b) - rank(a) || (a.live ? a.on - b.on : 0));   // running rows all rank "now": the one running longest comes first, so a new one joins under them
 }
-const barTone = x => (sLive(x) ? status(agentStatus(x.name).key) : x.exit ? { tone: "bad", shape: "diamond" } : { tone: "ended", shape: "dot" });
-const barTip = (x, th) => () => [x.name, `${threadTitle(th)} · ${clock(x.start)}${x.end ? "–" + clock(x.end) : ", still running"} · ${dur(sEnd(x) - x.start)}`, `${x.resumed ? "woken" : "started"} by ${x.from || "?"}` + (x.exit ? ` · exit ${x.exit}` : "")];
+const failed = x => x.exit && x.exit !== 143;   // 143: stopped by the person or the Hive (core/store.js), not a failure
+const barTone = x => (sLive(x) ? status(agentStatus(x.name).key) : failed(x) ? { tone: "bad", shape: "diamond" } : { tone: "ended", shape: "dot" });
+const barTip = (x, th) => () => [x.name, `${threadTitle(th)} · ${clock(x.start)}${x.end ? "–" + clock(x.end) : ", still running"} · ${dur(sEnd(x) - x.start)}`, `${x.resumed ? "woken" : "started"} by ${x.from || "?"}` + (failed(x) ? ` · exit ${x.exit}` : "")];
 
 // Rows by pixels, not by time: two short sessions never share a spot, however far out the zoom.
 // On a display tile only running bars add height: ended ones go inline where they fit, newest first, and the rest are left out.

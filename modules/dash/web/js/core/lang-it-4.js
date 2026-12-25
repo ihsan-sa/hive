@@ -173,6 +173,7 @@ export default {
   "Move later": "Sposta dopo",
   "Name it…": "Dagli un nome…",
   "Not set up yet: see Settings › This device": "Non ancora configurato: vedi Impostazioni › Questo dispositivo",
+  "Not set up yet: see Settings › Devices and sign-in": "Non ancora configurato: vedi Impostazioni › Dispositivi e accesso",
   "On the timeline": "Sulla cronologia",
   "Or paste or drop them in the box": "Oppure incollali o trascinali nella casella",
   "Otherwise it is called by its first words": "Altrimenti si chiama con le sue prime parole",

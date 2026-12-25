@@ -59,6 +59,7 @@ export default {
   "Needed again": "Necesario otra vez",
   "Unarchive": "Desarchivar",
   "Out of the list until something new is for you": "Fuera de la lista hasta que haya algo nuevo para ti",
+  "Grey, at the bottom of the list, until something new is for you": "En gris, al final de la lista, hasta que haya algo nuevo para ti",
   "Close the menu": "Cerrar el menú",
   "Give it a name of your own. Only the dash shows it.": "Ponle un nombre tuyo. Solo lo muestra el panel.",
   "Back among the others": "De vuelta entre las demás",

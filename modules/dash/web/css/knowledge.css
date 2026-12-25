@@ -434,7 +434,8 @@ a.fl-place:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;text-decoration:none;cursor:pointer}
 .fl-row:hover{background:var(--hover)}
 .fl-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-.fl-head{cursor:default;font-size:var(--fs-meta);color:var(--ink-3);min-height:0}
+.fl-head{cursor:default;color:var(--ink-3);min-height:0}   /* the small size goes on its words: on the row, its em columns would be narrower than the rows below */
+.fl-head>span{font-size:var(--fs-meta)}
 .fl-head:hover{background:none}
 .fl-name{display:flex;align-items:center;gap:var(--s2);min-width:0}
 .fl-nt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

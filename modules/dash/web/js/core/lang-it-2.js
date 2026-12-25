@@ -128,7 +128,6 @@ export default {
   "Show agents that ended": "Mostra gli agenti terminati",
   "Replay": "Riproduci",
   "Live": "In diretta",
-  "Threads with work": "Thread con lavoro",
   "Spent": "Speso",
   "Posts": "Messaggi",
   "Last to end": "Ultimo a finire",

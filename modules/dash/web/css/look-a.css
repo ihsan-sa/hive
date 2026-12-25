@@ -637,26 +637,27 @@ html[data-look=a][data-has-maincm][data-has-band] body #top .top-in,
 html[data-look=a][data-has-maincm][data-has-band] body #top .top-sub{display:none}
 html[data-look=a]:is([data-has-lost],[data-has-maincm][data-has-band]) body #top{background:var(--bg);border-bottom:0}
 /* design pass 12-13 #8: grey ink-3 words on the page's own colour were easy to miss; a faint tint across the line and ink-2 words set it apart, still one quiet line and not the old bar */
+/* and the lines that a newer version or a newer app is out: neither was in the flag that keeps the bar, so nobody saw them (cloud tester, 12-24) */
 /* and a demo Hive's note, which tells a guest that its owner can read everything here: with the bar gone it was in the page and never on the screen */
-html[data-look=a] .banner:is(.lost,.band,.demo-note){min-height:30px;padding:4px var(--s4,16px);justify-content:center;background:color-mix(in oklch,var(--ink) 6%,var(--bg));border:0;color:var(--ink-2);font-size:var(--fs-meta)}
+html[data-look=a] .banner:is(.lost,.band,.demo-note,.new-ver,.old-app){min-height:30px;padding:4px var(--s4,16px);justify-content:center;background:color-mix(in oklch,var(--ink) 6%,var(--bg));border:0;color:var(--ink-2);font-size:var(--fs-meta)}
 html[data-look=a] .banner.band{color:var(--ink);align-items:center}   /* a warning asks for something, so its words are full ink; its dot carries the colour */
 html[data-look=a] .banner.band>.st{margin:0}
-html[data-look=a] .banner:is(.lost,.band,.demo-note) .banner-t{flex:0 1 auto;text-align:center}
+html[data-look=a] .banner:is(.lost,.band,.demo-note,.new-ver,.old-app) .banner-t{flex:0 1 auto;text-align:center}
 html[data-look=a] .banner.lost b{font-weight:var(--w-med);color:var(--ink)}
-html[data-look=a] .banner:is(.lost,.band,.demo-note) :is(.btn,.banner-x){margin-left:0}
+html[data-look=a] .banner:is(.lost,.band,.demo-note,.new-ver,.old-app) :is(.btn,.banner-x){margin-left:0}
 /* this device is offline (index.html's own line, there before the app's code is): the same quiet line, and gone once that code is up, whose own line has the time and Try now (k3599, 12-23: it was an orange bar over both) */
 html[data-look=a] #offline-line{background:color-mix(in oklch,var(--ink) 6%,var(--bg));color:var(--ink);font:var(--fs-meta)/1.5 var(--font);pointer-events:none}
 html[data-look=a] .banner.reconn .reconn-at{display:none}   /* the phone's short time; the wide line says it in full (design pass 12-13 #7) */
 @media (min-width:701px){   /* the sidebar button (fixed, 12 to 44 px down) sat across the tinted line's lower edge: it moves up into the line, and the line keeps clear of it on both sides so its words stay centred */
   html[data-look=a][data-has-band]:not([data-has-note][data-has-tophid]) .la-peekb{top:2px}
-  html[data-look=a] .banner:is(.lost,.band,.demo-note){padding-inline:56px}
+  html[data-look=a] .banner:is(.lost,.band,.demo-note,.new-ver,.old-app){padding-inline:56px}
 }
 @media (max-width:700px){   /* one short line, the rest is for the wide screen; the ≡ and New chat move down under it (they sat on its words and on Try now) */
-  html[data-look=a] .banner:is(.lost,.band,.demo-note){padding-inline:var(--s3,12px)}
+  html[data-look=a] .banner:is(.lost,.band,.demo-note,.new-ver,.old-app){padding-inline:var(--s3,12px)}
   html[data-look=a][data-has-band] #main .cm :is(.la-peekb,.la-newb){top:calc(var(--bar-h,0px) + 6px)}
   html[data-look=a][data-has-note] #main .cm :is(.la-peekb,.la-newb){top:calc(max(env(safe-area-inset-top,0px),var(--bar-h,0px)) + 6px)}
   html[data-look=a] :is(.banner.reconn .reconn-more,.banner.band .band-more){display:none}
   html[data-look=a] .banner.reconn .reconn-at{display:inline}   /* how old the screen is stays on a phone: Stop and Pause on #now otherwise look live */
-  html[data-look=a] .banner:is(.lost,.band,.demo-note) .banner-t{text-align:left;flex:1}
+  html[data-look=a] .banner:is(.lost,.band,.demo-note,.new-ver,.old-app) .banner-t{text-align:left;flex:1}
   html[data-look=a] .banner.lost .btn{margin-left:auto}
 }

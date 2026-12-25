@@ -118,6 +118,9 @@ function crashPage(v, e) {
 // TYPE_MAX was 3 s: steady typing (a key every 180 ms) then got a forced 200-400 ms redraw under the fingers every 3 s. 10 s keeps the page at most that stale.
 const TYPE_HOLD = 600, TYPE_MAX = 10000;
 let typedAt = 0, heldSince = 0, heldT = 0, penT = 0;
+// Safari ends the composition before the Enter that picked the word (Japanese, Chinese, Korean): that Enter says isComposing false and only its
+// keyCode, 229, tells it from a real one. Every box that sends or adds on Enter asks isComposing, so it is set right here, ahead of them all.
+addEventListener("keydown", e => { if (e.key === "Enter" && e.keyCode === 229 && !e.isComposing) Object.defineProperty(e, "isComposing", { value: true }); }, true);
 addEventListener("keydown", e => { if (e.target && e.target.closest && e.target.closest("textarea, input, [contenteditable]")) typedAt = performance.now(); }, { capture: true, passive: true });
 let penForce = false, stillForce = null;
 function schedule(force) {

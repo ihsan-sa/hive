@@ -91,7 +91,7 @@ def shape(C, g):
 def board(f):
     C = beside("cad"); root = C.sexpr(f.read_text(errors="replace")); P = C.pcb_index(root); ids = [l["id"] for l in P["layers"]]
     todo = collections.defaultdict(list)   # layer -> [(kind, points, width)]
-    for x0, y0, x1, y1, w, l, _ in P["tracks"]:
+    for x0, y0, x1, y1, w, l, *_ in P["tracks"]:
         if l >= 0: todo[ids[l]].append(("line", ((x0, y0), (x1, y1)), w))
     for z in P["zones"]:
         for l, pts in z["fill"]:
@@ -106,8 +106,8 @@ def board(f):
         if s[1] or not s[2]: todo[l].append(("line", pts + pts[:1] if s[3] else pts, s[1]))
     for g in root:
         if isinstance(g, list) and g and str(g[0]).startswith("gr_"): graphic(g, lambda x, y: (x, y))
-    holes = [(x, y, dr) for x, y, _, dr, _, _ in P["vias"]]; cu = [i for i in ids if i.endswith(".Cu")]
-    for x, y, size, _, _, ls in P["vias"]:
+    holes = [(x, y, dr) for x, y, _, dr, *_ in P["vias"]]; cu = [i for i in ids if i.endswith(".Cu")]
+    for x, y, size, _, _, ls, *_ in P["vias"]:
         r = sorted(rank(ids[l]) or 0 for l in ls if l >= 0); a, b = (r[0], r[-1]) if len(r) > 1 else (10, 50)
         for l in cu:
             if a <= (rank(l) or 0) <= b: todo[l].append(("disc", (x, y), size / 2))
@@ -117,10 +117,10 @@ def board(f):
         for g in f_:
             if isinstance(g, list) and g and str(g[0]).startswith("fp_"): graphic(g, place)
         for n, p in zip(C.kids(f_, "pad"), fp["pads"]):
-            _, x, y, w, h, r, kind, _, drill, ls = p; pts = pad(C, n, x, y, w, h, r, kind)
+            _, x, y, w, h, r, kind, _, drill, ls = p[:10]; pts = pad(C, n, x, y, w, h, r, kind)
             for l in ls:
                 for q in pts: todo[ids[l]].append(("poly", q, 0))
-            if drill: holes.append((x, y, drill))
+            if drill: holes.append((*(p[-1].get("hole", (x, y)) if isinstance(p[-1], dict) else (x, y)), drill))   # a hole need not be in the copper's middle
     if not any(todo.values()): raise Bad("nothing is drawn on this board yet")
     S = Sheet(P["edge"], BOARD)
     for l in sorted((l for l in {*todo, "Edge.Cuts"} if rank(l) is not None), key=rank):

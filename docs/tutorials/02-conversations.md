@@ -1,14 +1,14 @@
 # 2. Talk with an agent
 
-This walks through what happens in a real job: being asked a question, changing your mind, hitting a limit and stopping something.
+What to do when an agent asks you something, when you change your mind, when it reaches a limit and when you want it to stop.
 
 ## Answer a question
 
-When an agent needs you, Chat shows a number on its tab, the conversation says **Needs you**, in the list and at its top, and the Chat home page counts it in its one line under the box and puts its focus under **Needs you** (the line opens the full list). Your focuses are under the box, as a list or as cards (**List** and **Cards** beside the heading); the list on the left can be grouped the same way (**By focus** in the **Show** menu) or kept newest first (**By recency**).
+When an agent needs you, Chat shows a number on its tab, and the conversation says **Needs you**, in the list and at its top. The Chat home page counts it in the line under the box, which opens the full list, and puts its focus under **Needs you**. Your focuses are under the box, as a list or as cards (**List** and **Cards** beside the heading). You can group the list on the left the same way (**By focus** in the **Show** menu) or have the newest first (**By recency**).
 
-![An agent asks which of two fixes you want; an Answer button sits above the message box](https://hivelab.ca/img/guide/chat-question.png)
+![An agent asks which of two fixes you want, with an Answer button above the message box](https://hivelab.ca/img/guide/chat-question.png)
 
-Open it and click **Answer**, or just type. A short reply is fine, like "1, go ahead". The agent has the context.
+Open it and click **Answer**, or just type. A short reply is fine, like "1, go ahead".
 
 ## Change direction mid-job
 
@@ -16,7 +16,7 @@ You don't have to wait for it to finish. Type:
 
 > Actually, keep the old address working too.
 
-A busy agent sees this after its current step, and adjusts. The note under your message shows whether it has reached the agent yet.
+A busy agent sees this after its current step, and changes what it's doing. The note under your message shows whether it has reached the agent yet.
 
 ## Talk to a helper
 
@@ -45,6 +45,6 @@ When an agent says it's done, ask what it actually checked:
 
 > How did you test that? Show me the output.
 
-Agents can be confidently wrong, and it's your call whether the result is good enough. For anything that matters, look at the result yourself.
+Agents can be wrong and still sound sure, so for anything that matters, look at the result yourself.
 
 Next: [Get files in and out](03-files.md).

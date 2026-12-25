@@ -409,7 +409,7 @@ def still_held(thread):
     lines = [clean(l) for l in str(newest_status(thread).get("text", "")).splitlines() if l.strip()]
     if lines and lines[-1].lower().startswith("told to stop:"): return True
     mine = [p for p in thread_posts(thread) if p.get("from") == "person"]
-    if mine and (G.PERSON_HOLD.search(str(mine[-1].get("text", ""))) and not G.PERSON_GO.search(str(mine[-1].get("text", "")))): return True
+    if mine and (G.holds(str(mine[-1].get("text", ""))) and not G.PERSON_GO.search(str(mine[-1].get("text", "")))): return True
     f.unlink(missing_ok=True)
     return False
 def note_post(p, stopped):
@@ -427,13 +427,13 @@ USAGE_WORD = re.compile(r"\busage\b|\bcredits?\b|\b(?:rate|weekly|session|usage|
 RESUME_ALL = re.compile(r"\b(?:resume|un-?pause|restart|start)\s+(?:it\s+)?(?:all|everything)(?:\s+(?:the\s+)?(?:stuff|work|agents|of it))?(?=\s*(?:$|[.,!;:]|now\b|please\b|and\b|we\b|i\b))"
                         r"|(?<!when )(?<!once )(?<!after )(?<!if )\busage(?:'s| is) back\b(?!\s+(?:at|by|on|tomorrow|tonight|later)\b)", re.I)
 # A usage pause is a sentence that asks for a pause and gives usage as its reason. Not one that keeps some work running to spend the usage
-# on ("pause the non-critical stuff so we can allocate remaining usage", 11060138e0fd; "...i need to focus on PLL", 112512359e85), talks of a
+# on ("dont start any things just to use up usage", 12241946be21; "pause the non-critical stuff so we can allocate remaining usage", 11060138e0fd; "...i need to focus on PLL", 112512359e85), talks of a
 # feature ("i should be able to click pause account", 110116189643), of stop points, or of pauses that were (30-day replay, 11-28).
 NOT_USAGE_PAUSE = re.compile(r"\b(?:be able to|is there a way|i (?:can|could|should|would) (?:also )?pause|i'?ll keep|i will keep|keep the rest|the pauses|"
-                             r"non-?critical|focus on|allocate|except|but not|keep \w+(?: \w+)? (?:running|going)|stop (?:points?|using at))\b", re.I)
+                             r"(?:just|only|purely|simply) (?:to|for) (?:use|using|burn\w*|spend\w*|wast\w*)|non-?critical|focus on|allocate|except|but not|keep \w+(?: \w+)? (?:running|going)|stop (?:points?|using at))\b", re.I)
 def usage_pause(text):
     if re.match(r"\W*feedback on the app\b", text, re.I): return False   # the dash's feedback box: notes on the app, not orders
-    return any(G.PERSON_HOLD.search(x) and USAGE_WORD.search(x) and not NOT_USAGE_PAUSE.search(x) for x in re.split(r"(?<=[.!?\n])\s+", text))
+    return any(G.holds(x) and USAGE_WORD.search(x) and not NOT_USAGE_PAUSE.search(x) for x in re.split(r"(?<=[.!?\n])\s+", text))
 # "pause all work", "pause everything", "pause it all": all of it, unless a scope follows ("pause everything on the voice board")
 ALL_WORK = re.compile(r"\b(?:pause|stop|halt)\s+(?:all\s+(?:the\s+)?(?:work|agents|of it)|it\s+all|everything|the\s+(?:whole\s+)?hive)\b(?!\s+(?:on|in|for|of|about|related|under|to do with|that|but)\b)", re.I)
 # A thing that should stop everything is a feature, not an order: "the ctrl alt s shortcut for feedback ... It should just stop everything
@@ -445,7 +445,7 @@ THING_DOES = re.compile(r"\b(?:it|this|that|which|(?:the|a|an|this|that)\s+(?:\w
                         r"|\b(?:button|shortcut|key|way|option|toggle|switch)\s+(?:that|which)?\s*(?:to\s+|can\s+|will\s+)?(?:just\s+)?$", re.I)
 def all_work(text):
     """An ALL_WORK order: "pause everything", not a feature that should stop everything (THING_DOES before the verb, same sentence)."""
-    for s in re.split(r"(?<=[.!?\n])\s+", text):
+    for s in re.split(r"(?<=[.!?\n])\s+", G.NOT_HOLD.sub(" ", text)):   # not "i dont wanna say outright stop it all"
         for m in ALL_WORK.finditer(s):
             if not THING_DOES.search(s[:m.start()]): return True
     return False
@@ -474,7 +474,7 @@ def hive_pause(p, T=None):
     if now().timestamp() - at > 3600: return None  # a board replayed from an old offset: an old pause is not a new one
     d = T.load(strict=True)
     held = [t for t in d["tiers"] if (t.get("paused") or {}).get("all") and (t["paused"].get("until") is None or at < t["paused"]["until"])]
-    if RESUME_ALL.search(text) and not G.PERSON_HOLD.search(G.UNTIL_GO.sub("", text)):
+    if RESUME_ALL.search(text) and not G.holds(G.UNTIL_GO.sub("", text)):
         if not held: return None
         done, back = T.resume_all(d); T.save(d, "person", f"resume all (their post): {done}, back {back}", p.get("id"))
         record("hive_resume", post=p.get("id"), tiers=done)
@@ -653,6 +653,7 @@ def check(intent, st, c, alive):
     return None
 
 NEXT_AFTER = re.compile(r"\b(?:after:?|on or after|not before|on)\s*(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?", re.I)
+LATE_AFTER = re.compile(r"(?:[.;]\s+|\()after:(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})Z?)?[\s.)]*$", re.I)   # "Next: A. check: B. after:DATE": a sentence of its own closing the line dates the step, not the check. All 12 such lines of 11-14..12-25 meant a wait and launched at once (accf7 1224200577b3)
 THEN = re.compile(r"(?:[,;.]\s*|\band\s+)then\b.*?(?=\.\s|$)", re.I | re.S)   # to the end of its sentence
 DEFER_MAX_D = 14   # a Next dated further out than this is held only this long: superseded() drops it sooner if anyone moves the thread
 def not_before(line, t=None):
@@ -662,9 +663,9 @@ def not_before(line, t=None):
     "on DATE" counts too: "Next: on 2026-11-24 run ..." launched meta-person 3 times a day on 11-19..22 to find it not due (ac89a)."""
     t = t or now().timestamp()
     step = THEN.sub("", re.split(r"check:", line, maxsplit=1, flags=re.I)[0])   # "A, then B on DATE": A is free now (a74d5 12220402db1d and 2 more of 4006 intents were held for B's date, a8302)
-    m = NEXT_AFTER.search(step) or G.CHECK_ON.search(line)
+    m = NEXT_AFTER.search(step) or (LATE_AFTER.search(line) if re.search(r"check:", line, re.I) else None) or G.CHECK_ON.search(line)
     if not m: return short_date(step, t) or time_only(step, t)
-    timed = m.re is NEXT_AFTER and m.group(2)   # a day alone is midnight on this machine's clock (Toronto), as goals.section reads a rung's after: (affe1)
+    timed = m.re in (NEXT_AFTER, LATE_AFTER) and m.group(2)   # a day alone is midnight on this machine's clock (Toronto), as goals.section reads a rung's after: (affe1)
     try: when = dt.datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}+00:00" if timed else f"{m.group(1)}T00:00").timestamp()
     except ValueError: return None
     return min(when, t + DEFER_MAX_D * 86400) if when > t else None

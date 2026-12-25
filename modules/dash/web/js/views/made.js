@@ -1,5 +1,5 @@
 // Files and links: the files and links agents gave in conversations someone started or wrote in, newest first. Read from the board: no endpoint of its own.
-import { h } from "../core/dom.js";
+import { h, lit } from "../core/dom.js";
 import { S, SYS, OUTSIDE } from "../core/store.js";
 import { threadTitle, displayText } from "../core/model.js";
 import { ago } from "../core/format.js";
@@ -53,12 +53,12 @@ function madeList() {
 function row(t, files) {
   const sub = (...xs) => h("span", { class: "lr-s" }, xs.filter(Boolean).join(" \u00b7 "));
   if (t.kind === "link") return h("a", { class: "lr mf-row", "data-key": t.key, "data-kind": "link", href: t.url, target: "_blank", rel: "noopener noreferrer", title: t.url },
-    h("span", { class: "mf-i", "aria-hidden": "true" }, icon("link")), h("span", { class: "lr-t" }, h("span", null, t.name)), h("span", { class: "lr-x" }, ago(t.t)),
+    h("span", { class: "mf-i", "aria-hidden": "true" }, icon("link")), h("span", { class: "lr-t" }, h("span", null, lit(t.name))), h("span", { class: "lr-x" }, ago(t.t)),
     sub("Link", "from " + threadTitle(t.th)));
   const i = files.indexOf(t), dsg = maybeDesign(t), k = kindOf(t.name) === "other" && dsg && isDesign(t) ? "gerbers" : kindOf(t.name), m = dsg ? designMeta(t.key, t.th) : null;   // a board, a part, a chip or a trace: a picture of it, and which revision it is
   return h("button", { type: "button", class: "lr mf-row", "data-key": t.key, "data-kind": k, "data-pv-key": t.key, "data-pv-on": previewKey() === t.key ? "" : null, "data-dsg": dsg ? "" : null, title: "Open " + t.name + " beside the list",
     onclick: () => openPreview(files.map(f => remember({ id: f.id, name: f.name, size: f.size, from: f.from, t: f.t })), i) },
-    h("span", { class: "mf-i", "aria-hidden": "true" }, m && m.pic ? h("img", { src: m.pic, alt: "", draggable: "false" }) : badgeOf(t.name)), h("span", { class: "lr-t" }, h("span", null, t.name)), h("span", { class: "lr-x" }, ago(t.t)),
+    h("span", { class: "mf-i", "aria-hidden": "true" }, m && m.pic ? h("img", { src: m.pic, alt: "", draggable: "false" }) : badgeOf(t.name)), h("span", { class: "lr-t" }, h("span", null, lit(t.name))), h("span", { class: "lr-x" }, ago(t.t)),
     sub(m && m.rev || typeWord(t.name, k), fsize(t.size), "from " + threadTitle(t.th)));
 }
 

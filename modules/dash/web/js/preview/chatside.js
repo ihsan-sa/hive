@@ -16,6 +16,7 @@ import { button } from "../ui/kit.js";
 import { leaveSheet } from "../ui/preview.js";
 import { lookedAt, sideOn } from "../ui/chatlook.js";
 import { toldList } from "./told.js";
+import { appsPart } from "./apps.js";
 
 const LONG = 320, SHORT = 60, LATEST = 3, GRACE = 3 * 6e4;
 // Notes agents leave for each other in a line: a wait's command and a step's check.
@@ -91,8 +92,9 @@ function parts(th) {
   const titled = !!(items.length || intro), latest = latestOf(th, r, titled, p);
   if (latest && !titled) out.push(latest);   // with no status they are the account of the work, so they lead
   // What its agents were told, decided and were stopped on: last, so nothing above it moves when the counts arrive.
-  const told = toldList(th, { time, jump: p.jump, redraw: () => { for (const b of document.querySelectorAll(".cs[data-th]")) if (b.dataset.th === th) drawSide(b, th); } });
-  const end = [latest && titled ? latest : null, told ? sec("told", "Rules and judgement", told) : null].filter(Boolean);
+  const redraw = () => { for (const b of document.querySelectorAll(".cs[data-th]")) if (b.dataset.th === th) drawSide(b, th); };
+  const told = toldList(th, { time, jump: p.jump, redraw }), apps = appsPart(th, { redraw });   // apps: the owner's switch for reading their mail, files and calendar (E456)
+  const end = [latest && titled ? latest : null, apps ? sec("apps", "Connected apps", apps) : null, told ? sec("told", "Rules and judgement", told) : null].filter(Boolean);
   return { top: out, end: end.length ? end : null, mark: p.mark };
 }
 

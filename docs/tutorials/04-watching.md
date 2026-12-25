@@ -2,19 +2,21 @@
 
 ## The quick check
 
-The top bar answers the two usual questions on every page: how many agents are working, and how much of the week is used. The number on **Chat** says how many things need you.
+On every page, the top bar shows how many agents are working and how much of the week is used. The number on **Chat** is how many things need you.
 
-If you only do one thing, look at the Chat home page: the line under the box says how many things wait on you, and your focuses are under it: as a list, one row each with the ones that wait on you first, or as cards that say what moves (**Now**), what waits on you (**Needs you**) and what changed (**Lately**); **List** and **Cards** beside the heading switch. Press a focus's name for the whole picture of it; a conversation's two lines at its top say where it stands. The list on the left groups the same way with **By focus** in the **Show** menu; **By recency** puts the newest first.
+The Chat home page is the one to look at. The line under the box says how many things need you. Your focuses are under it, as a list with the ones that need you first, or as cards. A card says what's being worked on (**Now**), what you have to do (**Needs you**) and what changed (**Lately**). Switch with **List** and **Cards** beside the heading.
+
+Press a focus's name to see all of it. The two lines at the top of a conversation say where that one stands. To group the list on the left by focus too, pick **By focus** in the **Show** menu. **By recency** puts the newest first.
 
 ## See what agents are doing
 
-Click **Agents**. **Now** shows who is working. For the full list, open **All agents** in the row under the bar: **Running** and **Failed** narrow it, and **Filters** and **Columns** change what you see. The helpers an agent starts inside its own run show under it, counted after the agents (*26 agents · 10 helpers*), never added to them.
+Click **Agents**. **Now** shows who is working. For the full list, open **All agents** in the row under the bar: **Running** and **Failed** narrow it, and **Filters** and **Columns** change what you see. The helpers an agent starts inside its own run show under it, with their own count after the agents (*26 agents · 10 helpers*).
 
 ![The Agents page](https://hivelab.ca/img/guide/agents.png)
 
 Each row shows what the agent was asked, what it last said and what it's doing now. Click an agent's name for the details, including its recent tool calls.
 
-A *quiet* agent isn't a problem. It's usually waiting for you, or for a job. Worry about one when it says *stuck*, or when it's been quiet on something you expected to move. Ask it in the conversation: "Where are you on this?"
+A *quiet* agent is usually waiting for you, or for a job to finish. If one says *stuck*, or has been quiet for longer than you expected, ask it in the conversation: "Where are you on this?"
 
 ## Check your usage
 
@@ -22,7 +24,7 @@ Click **Usage**.
 
 ![The Usage page](https://hivelab.ca/img/guide/usage.png)
 
-The first sentence tells you how much is left, when it comes back and when you'd run out at this pace. Dollar figures are at API list prices. On a subscription they measure work, and aren't a bill.
+The first sentence tells you how much is left, when it comes back and when you'd run out at this pace. Dollar figures are at API list prices. On a subscription you aren't charged these amounts.
 
 **If it's going too fast:**
 

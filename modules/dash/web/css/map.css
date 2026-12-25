@@ -104,7 +104,7 @@
 html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 64px)}
 
 /* ---- the graph: Claude Design's hub-and-fan (~/designs/mesh-graph/GRAPH-HANDOFF.md). The person, 2026-11-04: "make it look good,
-   intuitive, and not random and chaotic". Positions come from mesh-layout.js; this file only draws. */
+   intuitive, and not random and chaotic". Positions come from mesh-layouts.js; this file only draws. */
 .map-stage{position:relative;display:flex;flex-direction:column;height:clamp(420px,calc(100vh - 260px),900px);border:1px solid var(--line);border-radius:var(--r-l);background:var(--surface);overflow:hidden;
   --spoke:color-mix(in oklch,var(--ink-3) 42%,transparent)}
 .map-cap{flex:none;padding:var(--s2) calc(var(--s3) + 124px) var(--s2) var(--s4);font-size:var(--fs-small);font-weight:var(--w-bold);color:var(--ink);border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -119,7 +119,7 @@ html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 6
 .map-cv>button,.map-cv>div:not(.map-hc){position:absolute;left:0;top:0;transition:transform .2s ease,opacity .12s ease,background-color .12s ease}
 .map-cv>.map-in{opacity:0}
 .map-sp{transition:d .2s ease}
-/* the free view (Web, Orbit): the picture is fitted to the panel; wheel zooms, drag pans, a node can be dragged */
+/* the picture is fitted to the panel; wheel zooms, drag pans, a node can be dragged */
 .map-scroll[data-free]{overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .map-scroll[data-free]>.map-cv{transform-origin:0 0;transition:transform .35s ease}
 .map-scroll[data-free] [data-body]{touch-action:none}
@@ -128,13 +128,11 @@ html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 6
 .map-zoom{position:absolute;right:var(--s3);top:4px;z-index:3;display:flex;gap:4px}
 .map-zoom[hidden]{display:none}
 .map-zoom>.btn{min-width:30px;justify-content:center;background:var(--surface)}
-.map-cv[data-dim]>:is(.map-ag,.map-more,.map-old,.map-band):not([data-lit]){opacity:.25}
+.map-cv[data-dim]>.map-ag:not([data-lit]){opacity:.25}
 .map-cv[data-dim]>.map-card:not([data-lit]){opacity:.3}
 .map-cv[data-dim] .map-sp:not([data-lit]){opacity:.25}
 
-/* tier bands */
-.map-band{display:flex;align-items:center;gap:var(--s2);height:20px;font-size:11px;font-weight:var(--w-bold);letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);pointer-events:none}
-.map-band::after{content:"";flex:1;height:1px;background:var(--line)}
+/* a conversation's work tier: the small square on its card */
 .map-tsw{flex:none;width:8px;height:8px;border-radius:2px;background:var(--other)}
 .map-tsw[data-tier=tier1]{background:var(--tier1)}.map-tsw[data-tier=tier2]{background:var(--tier2)}.map-tsw[data-tier=held]{background:var(--held)}
 
@@ -150,8 +148,8 @@ html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 6
 .map-cr2{font-size:12px;color:var(--ink-3)}
 .map-cr2>em{flex:none;font-style:normal;font-weight:var(--w-bold);color:var(--bad-ink)}
 .map-cm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.map-chip,.map-old{display:inline-flex;align-items:center;gap:3px;flex:none;height:16px;padding:0 5px;border-radius:4px;background:var(--sunken);font-size:11px;line-height:16px;color:var(--ink-2);white-space:nowrap}
-.map-chip b,.map-old b{font-weight:var(--w-bold);color:var(--ink)}
+.map-chip{display:inline-flex;align-items:center;gap:3px;flex:none;height:16px;padding:0 5px;border-radius:4px;background:var(--sunken);font-size:11px;line-height:16px;color:var(--ink-2);white-space:nowrap}
+.map-chip b{font-weight:var(--w-bold);color:var(--ink)}
 .map-cb{position:absolute;left:12px;right:12px;bottom:7px;height:3px;border-radius:2px;background:var(--sunken);overflow:hidden}
 .map-cb>i{display:block;height:100%;background:var(--ink-3)}
 .map-cv[data-compact] .map-card{padding:6px 10px 0}
@@ -161,23 +159,15 @@ html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 6
 .map-cv[data-compact] .map-cb{bottom:6px}
 
 /* agents: the glyph is the status, the row is the label */
-.map-ag,.map-more{display:flex;flex-direction:column;align-items:stretch;padding:0 6px 0 var(--lx);margin:0;border:0;border-radius:6px;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;min-height:18px}
+.map-ag{display:flex;flex-direction:column;align-items:stretch;padding:0 6px 0 var(--lx);margin:0;border:0;border-radius:6px;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;min-height:18px}
 .map-ag:hover{background:var(--hover)}
 .map-ag[data-sel]{background:var(--accent-bg)}
 .map-ag[data-sel] .map-aid{color:var(--accent-ink)}
-.map-l1,.map-l2{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-l1{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .map-aid{font:var(--w-bold) 12px/18px var(--mono);color:var(--ink)}
 .map-am{color:var(--ink-3)}
-.map-l2 .map-nl{color:var(--ink-2)}
-.map-nl[data-tone=bad]{color:var(--bad-ink)}
-.map-nl[data-tone=quiet]{color:var(--ink-3)}
-.map-ag[data-ended] .map-aid,.map-ag[data-ghost] .map-aid{color:var(--ink-3)}
-.map-gl{color:var(--ink-3)}
-.map-ag>.map-g,.map-more>.map-g{position:absolute;left:10px;top:9px}
-.map-pill{align-self:flex-start;height:18px;padding:0 8px;border:1px dashed var(--line-2);border-radius:9px;color:var(--ink-2);font-size:11px;line-height:16px}
-.map-more:hover .map-pill{background:var(--hover)}
-.map-old{position:absolute;height:24px;padding:0 8px;border:0;font:inherit;font-size:12px;cursor:pointer}
-.map-old:hover{background:var(--hover)}
+.map-ag[data-ended] .map-aid{color:var(--ink-3)}
+.map-ag>.map-g{position:absolute;left:10px;top:9px}
 
 /* the glyph: shape and colour from the status (status.js) */
 .map-g{--r:6px;display:inline-block;flex:none;width:calc(var(--r)*2);height:calc(var(--r)*2);margin:calc(var(--r)*-1) 0 0 calc(var(--r)*-1);border-radius:50%;background:var(--good);box-sizing:border-box;vertical-align:middle}
@@ -190,11 +180,9 @@ html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 6
 .map-cv[data-lod=min] .map-hp{display:none}
 .map-legend .map-g,.map-hc .map-g,.map-legend .map-g[data-st],.map-hc .map-g[data-st]{position:relative;margin:0}   /* [data-st] beats the stuck/failed/ended offsets, which sit those shapes 4px high here */
 .map-g[data-st=queue]{border-radius:50%;border:2px solid var(--warn);background:linear-gradient(90deg,var(--warn) 50%,var(--surface) 50%)}
-.map-g:is([data-st=quiet],[data-st=limited],[data-st=queued],[data-st=ghost],[data-st=more]){background:var(--surface);border:2px solid var(--quiet)}
+.map-g:is([data-st=quiet],[data-st=limited],[data-st=queued]){background:var(--surface);border:2px solid var(--quiet)}
 .map-g[data-st=limited]{border-color:var(--warn)}
 .map-g[data-st=queued]{border-color:var(--accent)}
-.map-g:is([data-st=ghost],[data-st=more]){border-width:1.5px;border-color:var(--ink-3)}
-.map-g[data-st=more]{border-style:dashed}
 .map-g[data-st=stuck]{width:calc(var(--r)*2.67);height:calc(var(--r)*2.33);margin:calc(var(--r)*-1.33) 0 0 calc(var(--r)*-1.33);border-radius:0;background:var(--bad);clip-path:polygon(50% 0,100% 100%,0 100%)}
 .map-g[data-st=failed]{width:calc(var(--r)*2.67);height:calc(var(--r)*2.33);margin:calc(var(--r)*-1.33) 0 0 calc(var(--r)*-1.33);border-radius:0;background:var(--bad);clip-path:polygon(50% 0,100% 100%,0 100%)}
 .map-g[data-st=killed]{width:calc(var(--r)*2);height:calc(var(--r)*2);margin:calc(var(--r)*-1) 0 0 calc(var(--r)*-1);clip-path:none;border-radius:50%;border:2px solid var(--quiet);background:var(--surface)}
@@ -203,10 +191,10 @@ html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 6
 .map-g[data-sel]{box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--accent)}
 .map-g[data-w][data-sel]{box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--warden),0 0 0 5px var(--surface),0 0 0 7px var(--accent)}
 /* running agents breathe (any status), reduced motion included (the person, 2026-11-03): a slow soft ring, no movement of the dot itself */
-.map-ag:not([data-ghost]):not([data-ended])>.map-g{--ring:var(--good)}
-.map-ag:not([data-ghost]):not([data-ended])>.map-g[data-st=queue]{--ring:var(--warn)}
-.map-ag:not([data-ghost]):not([data-ended])>.map-g:is([data-st=quiet],[data-st=queued],[data-st=limited]){--ring:var(--quiet)}
-.map-ag:not([data-ghost]):not([data-ended])>.map-g::after{content:"";position:absolute;inset:0;border-radius:50%;animation:map-breathe 2.4s ease-out infinite;pointer-events:none}
+.map-ag:not([data-ended])>.map-g{--ring:var(--good)}
+.map-ag:not([data-ended])>.map-g[data-st=queue]{--ring:var(--warn)}
+.map-ag:not([data-ended])>.map-g:is([data-st=quiet],[data-st=queued],[data-st=limited]){--ring:var(--quiet)}
+.map-ag:not([data-ended])>.map-g::after{content:"";position:absolute;inset:0;border-radius:50%;animation:map-breathe 2.4s ease-out infinite;pointer-events:none}
 @keyframes map-breathe{from{box-shadow:0 0 0 0 color-mix(in oklch,var(--ring) 55%,transparent)}to{box-shadow:0 0 0 7px transparent}}
 
 /* lines */
@@ -217,7 +205,6 @@ html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 6
 .map-sp[data-acc]{stroke:var(--accent);opacity:1}
 .map-sp[data-post]{transition-duration:.1s}
 .map-ln{fill:none;stroke:var(--accent);stroke-width:1.5}
-.map-ln[data-ghost]{stroke-dasharray:4 4}
 .map-ahd{fill:var(--accent)}
 .map-dot{fill:var(--accent);stroke:var(--surface);stroke-width:2}
 
@@ -236,6 +223,7 @@ html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 6
 /* the legend */
 .map-legend{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:var(--s2) var(--s4);border-top:1px solid var(--line);font-size:12px;color:var(--ink-3)}
 .map-legend>span{display:inline-flex;align-items:center;gap:6px}
+.map-dash{width:18px;height:0;border-top:1.5px dashed var(--ink-3)}   /* the line to a conversation an agent also posted in */
 
 /* a display tile: the graph only */
 .map[data-tile] .map-stage{height:100%;min-height:200px;border:0;border-radius:0}
@@ -249,28 +237,20 @@ html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 6
 }
 @media (prefers-reduced-motion:reduce){.map-cv>*,.map-sp{transition:none}}
 
-/* Layout toggle (Bands / Web / Orbit). The graph layouts draw their tiers as rings (orbit) and move everything over on a switch. */
-.map-ring{fill:none;stroke:var(--line);stroke-dasharray:2 5}
-text.map-ring-t{font-size:10.5px;font-weight:var(--w-bold);letter-spacing:.05em;text-transform:uppercase;fill:var(--ink-3);text-anchor:middle}
-.map-cv[data-move]>button,.map-cv[data-move]>div:not(.map-hc){transition:transform .55s cubic-bezier(.2,.8,.2,1),opacity .2s ease}
-.map-cv[data-move]>.map-svg{animation:map-redraw .7s ease}
-@keyframes map-redraw{0%,60%{opacity:0}100%{opacity:1}}
-@media (prefers-reduced-motion:reduce){.map-cv[data-move]>*{transition:none;animation:none}}
 
-.map-ho{fill:none;stroke:var(--ink-3);stroke-width:1.25}
+.map-ho{fill:none;stroke:var(--ink-3);stroke-width:1.25;transition:stroke .4s ease}
+.map-ho[data-acc]{stroke:var(--accent)}   /* parent and child in one conversation: the arrow is the child's line too, so it lights up as that line would */
 .map-cv[data-dim] .map-ho{opacity:.25}
 .map-ahg{fill:var(--ink-3)}
-/* level of detail for the free views: as the whole graph is fitted smaller, drop the fine print so it ends as just icons */
-.map-cv[data-lod=small] :is(.map-cc,.map-cr2,.map-am,.map-l2,.map-cb,.map-gl){display:none}
-.map-cv[data-lod=min] :is(.map-l1,.map-l2,.map-pill,.map-gen,.map-card>*){display:none}
+/* level of detail: as the whole graph is fitted smaller, drop the fine print so it ends as just icons */
+.map-cv[data-lod=small] :is(.map-cc,.map-cr2,.map-am,.map-cb){display:none}
+.map-cv[data-lod=min] :is(.map-l1,.map-gen,.map-card>*){display:none}
 .map-cv[data-lod=min] .map-card{padding:0;min-height:0;border:0;border-radius:5px;background:var(--ink-3);opacity:.5;box-shadow:none}
 .map-cv[data-lod=min] .map-card:hover,.map-cv[data-lod=min] .map-card[data-lit],.map-cv[data-lod=min] .map-card[data-sel]{opacity:1}
-.map-cv[data-lod=min] .map-old{width:12px;height:12px;padding:0;border-radius:4px;background:var(--ink-3);opacity:.35;font-size:0}
-.map-cv[data-lod=min] .map-old b{display:none}
 
 /* small targets: the drawn shape stays small, the hit area reaches 24px (WCAG 2.2 target size) */
-.map-card::after,.map-ag::after,.map-more::after{content:"";position:absolute;inset:-4px}
+.map-card::after,.map-ag::after{content:"";position:absolute;inset:-4px}
 .map-cv[data-lod=min] .map-card{overflow:visible}
 .map-cv[data-lod=min] .map-card::after{inset:-5px}
-.map-ag::after,.map-more::after{inset:-5px 0}
-@container (max-width:760px){.map-cv:not([data-lod=min]) :is(.map-ag,.map-more)::after{inset:-17px 0}}   /* a finger's 44 px at the 0.85 a phone opens at; the rows keep 52 apart there (mesh-layouts.js) */
+.map-ag::after{inset:-5px 0}
+@container (max-width:760px){.map-cv:not([data-lod=min]) .map-ag::after{inset:-17px 0}}   /* a finger's 44 px at the 0.85 a phone opens at; the rows keep 52 apart there (mesh-layouts.js) */

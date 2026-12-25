@@ -1,7 +1,7 @@
 // Export a conversation (the person, 11041325e278): Markdown with simple formatting, downloaded as a file;
 // PDF laid out as a clean transcript (a short header with the dates and who speaks, a line per day, speakers in a column
 // on the left; the person, 110413284527, wanted the script layout but not the play trimmings), through the browser's print dialog, so it works on every install with no PDF tool on the server.
-import { h } from "../core/dom.js";
+import { h, titled } from "../core/dom.js";
 import { LOC } from "../core/format.js";
 import { S, SYS } from "../core/store.js";
 import { hiveName } from "../core/simple.js";
@@ -44,7 +44,7 @@ export function scriptPage(th) {
   const ps = posts(th), cast = [...new Set(ps.map(p => speaker(p)).filter(s => !s.stage).map(s => s.name))];
   const when = ps.length ? day(ps[0].t) + (dayKey(ps[0].t) !== dayKey(ps.at(-1).t) ? " to " + day(ps.at(-1).t) : "") : "";
   const kids = [h("header", { class: "xp-head" },
-    h("h1", null, threadTitle(th)),
+    h("h1", null, titled(threadTitle(th))),
     h("p", { class: "xp-meta" }, [hiveName(), `${ps.length} message${ps.length === 1 ? "" : "s"}`, when].filter(Boolean).join(" · ")),
     cast.length ? h("p", { class: "xp-meta" }, "With " + cast.join(", ")) : null)];
   let last = "";

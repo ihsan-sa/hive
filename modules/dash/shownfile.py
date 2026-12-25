@@ -5,7 +5,7 @@ whoever reads it, or be swapped for one of these between a look and the opening.
 open file is looked at: a plain one, and really at a place the page may show. dash.py has the same rule for its own file view (kb_src).
 Programs that open files by themselves (KiCad, the 3D and chip readers, git) run in the sandbox's box where the sandbox is on: boxed().
 With the sandbox off nobody is kept out of anything, so LINKED=True, for the notes and lists the Hive keeps itself, follows its owner's links."""
-import contextlib, fcntl, importlib.util, json, os, secrets, shlex, stat, sys, time
+import contextlib, fcntl, importlib.util, json, os, re, secrets, shlex, stat, sys, time
 from pathlib import Path
 
 HOME = Path(os.environ.get("HIVE_HOME") or Path.home())
@@ -147,3 +147,59 @@ def boxed(cmd, out, env):
     except OSError as e: raise NoBox(f"the sandbox is on, and its box can't be made here ({e}), so this isn't opened") from None
     keep = {**base, **env, "KICAD_CONFIG_HOME": "/tmp/kicad", "XDG_CACHE_HOME": "/tmp/cache", "XDG_CONFIG_HOME": "/tmp/config"}
     return ["env", "-i", *(f"{k}={v}" for k, v in keep.items()), *argv]   # nothing of the page's own environment goes in
+
+
+# ---------- which files a KiCad schematic is made of: cad.py draws them, designs.py follows them and their history ----------
+SHEET = re.compile(r'\(property\s+"Sheet ?file"\s+"((?:[^"\\]|\\.)*)"')
+MANY = 400   # sheets followed in one folder
+
+
+def sheets_in(words):
+    """The sheet files a schematic names, as it names them."""
+    return {re.sub(r"\\(.)", r"\1", n) for n in SHEET.findall(words)}
+
+
+def sheet_at(by, name):
+    """The path of the sheet file NAME that the sheet BY names, from the folder BY's own path starts in, the design's. KiCad looks from the folder of the sheet that names it, and fills in no ${…} there."""
+    return os.path.normpath(os.path.join(os.path.dirname(by), name))
+
+
+def sheets(stem, here, read):
+    """The sheets of the design STEM, as paths from its folder: its root schematic, the ones that names, the ones those name, and any beside it that
+    no other design there uses. HERE: the names of the KiCad files in the folder. READ(paths) gives {path: sheets_in(it)}, without what it can't read."""
+    root = lambda s: {s + ".kicad_sch"}.intersection(here); others = {n[:-10] for n in here if n.endswith((".kicad_pcb", ".kicad_pro"))} - {stem}
+    below = {}
+    def follow(todo, most):
+        while todo and len(below) < most:
+            got = read(sorted(todo)); below.update({p: {sheet_at(p, n) for n in got.get(p, ())} for p in todo})
+            todo = {k for p in todo for k in below[p]} - below.keys()
+    def of(s):
+        out, todo = set(), root(s)
+        while todo: out |= todo; todo = {k for p in todo for k in below.get(p, ())} - out
+        return out
+    follow(root(stem), MANY); mine = of(stem)
+    follow({n for s in others for n in root(s)} - below.keys(), len(below) + MANY); theirs = {p for s in others for p in of(s)}
+    return mine | {n for n in here if n.endswith(".kicad_sch") and n not in theirs}
+
+
+_SHEETS = {}
+def names_of(x):
+    """sheets_in() of the schematic X as it is on the disk, kept until it is saved again."""
+    x = str(x)
+    with src(x) as s:
+        st = os.fstat(s.fileno()); k = st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns; was = _SHEETS.get(x)
+        if was and was[0] == k: return was[1]
+        got = sheets_in(s.read(64 << 20).decode(errors="replace"))
+    if len(_SHEETS) > 5000: _SHEETS.clear()
+    _SHEETS[x] = k, got; return got
+
+
+def sheets_of(f):
+    """sheets() of the board or schematic F as it is on the disk now. Some may not be there."""
+    d = f.parent; here = [e.name for e in os.scandir(d) if e.name.endswith((".kicad_pcb", ".kicad_sch", ".kicad_pro"))]
+    def read(ps):
+        out = {}
+        for p in ps:
+            with contextlib.suppress(OSError, ValueError): out[p] = names_of(os.path.join(d, p))
+        return out
+    return sheets(f.stem, here, read)

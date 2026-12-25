@@ -1,0 +1,14 @@
+{
+  "name": "hivelab",
+  "description": "Tools from the Hive that also work alone in Claude Code.",
+  "owner": {"name": "Hivelab", "url": "https://github.com/ihsan-sa/hive"},
+  "plugins": [
+    {
+      "name": "research",
+      "source": "./modules/research",
+      "description": "Web research for Claude Code: search many engines at once, read the pages, check every claim against a saved copy, build verified lists, and forecast with backtests. Python standard library only, no API key.",
+      "category": "research",
+      "tags": ["research", "web-search", "fact-checking"]
+    }
+  ]
+}

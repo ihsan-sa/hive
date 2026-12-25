@@ -110,6 +110,7 @@ export default {
   "Settings show only in the app, opened from this machine.": "Einstellungen werden nur in der App angezeigt, die von diesem Rechner aus geöffnet wurde.",
   "This connection can't change any settings.": "Diese Verbindung kann keine Einstellungen ändern.",
   "This Hive's id in the reports it sends": "Die ID dieses Hive in den Berichten, die er sendet",
+  "Other browsers and phones signed in to this app may have to sign in again.": "Andere Browser und Telefone, die bei dieser App angemeldet sind, müssen sich vielleicht neu anmelden.",
   "Agents would run without a sandbox. An unsandboxed agent acts on everything your logins and files reach: it can read your credentials, change any file you can, and reach every service on this machine and network.": "Agenten würden ohne Sandbox laufen. Ein Agent ohne Sandbox greift auf alles zu, was deine Zugänge und Dateien erreichen: Er kann deine Zugangsdaten lesen, jede Datei ändern, die du ändern kannst, und jeden Dienst auf diesem Rechner und im Netzwerk erreichen.",
   "spending money": "Geld ausgeben",
   "opening this machine to the network": "diesen Rechner für das Netzwerk öffnen",

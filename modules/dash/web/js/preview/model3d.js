@@ -93,7 +93,7 @@ export function sendRow({ api, name, path, thread, onSent, called = () => null }
     b.disabled = busy || !k || !th; b.addEventListener("click", send);
     const line = said ? h("p", { class: "meta m3d-sent" + (bad ? " bad" : ""), role: bad ? "alert" : "status" }, said)
       : k && !may ? h("p", { class: "meta m3d-sent" }, "This sign-in can comment here but can't send to a chat.")
-      : k ? h("p", { class: "meta m3d-sent" }, tr(k === 1 ? "Pinned, not sent yet: the agent sees it when you press Send." : "Pinned, not sent yet: the agent sees them when you press Send."))
+      : k ? h("p", { class: "meta m3d-sent m3d-due" }, tr(k === 1 ? "Pinned, not sent yet: the agent sees it when you press Send." : "Pinned, not sent yet: the agent sees them when you press Send."))
       : notes.some(n => n.sent) && !countOf(notes).back ? h("p", { class: "meta m3d-sent" }, tr("Every open comment has been sent.")) : null;
     if (node.contains(document.activeElement) && document.activeElement.tagName === "SELECT" && ns && k && may) { b.replaceWith(); node.querySelector(".m3d-sendb")?.replaceWith(b); return; }   // the list is open under a finger: it stays as it is
     node.replaceChildren(...[(k || busy) && may && !own && C ? pick(th) : null, (k || busy) && may ? b : null, line].filter(Boolean));
@@ -107,7 +107,7 @@ const VIEWS = [["Fit", null, "Fit the whole model (F)"], ["Top", [0, 1, 0.0001]]
 /** A viewer for one GLB: { node, tools, reset, key, select }. opts: name, info (a line under it), big (no extras for ~1 M triangles),
  *  doc (notes id; no comments without it), onPick(name) when a part is clicked,
  *  onNote(note) to open a board or schematic comment in its own tab (else it only picks the part here),
- *  rev() the design's older revision shown, onRev(id) and onCompare(older, newer | null) to show others (notelist.js),
+ *  rev() the design's revision on the screen (design.js st.at), onRev(id) and onCompare(older, newer | null) to show others (notelist.js),
  *  onAim(on) when commenting is turned on or off (+ Comment or C), from: another viewer's at(), to open looking from the same place.
  *  room: the frame's drawer (design.js), which shows one of its rooms at a time. ready resolves when the model is drawn, or can't be. */
 export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, rev = () => "", onRev = null, onCompare = null, room = null, real = null } = {}) {   // real: asks for what a board's Real look is drawn with (cad.py pcb_real)
@@ -190,6 +190,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     const v3 = new T.Vector3(), box = new T.Box3();
 
     let model = null, parts = [], json = null, assoc = null, center = new T.Vector3(), size = 1, thin = 1;
+    let deep = [0.01, 100], ball = 1; const lift = { value: 0 };   // for planes(): how near and far the view last framed can see, the radius of the ball around the whole model, how far the dark lines come forward
     let sel = null, hov = null, explodeK = 0, moving = false, commenting = false, notes = [], noteSel = 0, flip = false;
     let asking = null;   // the open comment box: { f, o, at, box }
     let measuring = false, ruler = [], near = null;   // the points measured between, and the one under the pointer
@@ -232,7 +233,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       parts = top.children.map(o => { const name = nameOf(o, seen); o.userData.m3dName = name; return { o, p0: o.position.clone(), moved: new T.Vector3(), dir: new T.Vector3(), name }; });
       if (parts.length === 1 && parts[0].name === "Part" && title) parts[0].name = parts[0].o.userData.m3dName = title;   // a file with one part and no name for it: the file's own
       model.updateMatrixWorld(true);
-      box.setFromObject(model); box.getCenter(center); const s = box.getSize(new T.Vector3()); size = Math.max(s.x, s.y, s.z) || 1;
+      box.setFromObject(model); box.getCenter(center); const s = box.getSize(new T.Vector3()); size = Math.max(s.x, s.y, s.z) || 1; ball = s.length() / 2 || size / 2;
       thin = s.x <= s.y && s.x <= s.z ? 0 : s.y <= s.z ? 1 : 2;
       const flat = [s.x, s.y, s.z][thin] < 0.25 * size;
       // Each part's full-explode offset, scaled to the model: it spreads out SPREAD times its distance from the middle,
@@ -273,7 +274,16 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       d.normalize();
       const dist = standOff(camera, r);
       controls.target.copy(c); camera.position.copy(c).addScaledVector(d, dist);
-      camera.near = Math.max(dist / 1000, 1e-5); camera.far = dist * 100; camera.updateProjectionMatrix(); controls.update(); render();
+      deep = [Math.max(dist / 1000, 1e-5), dist * 100]; controls.update(); render();
+    }
+    /** Near and far, right before each drawing: as tight around the model as they go. A board's green lies 0.015 mm over its copper, and with the wide pair one step of
+     *  depth is more than that, so copper came through in specks. The dark lines come four of the wide pair's steps forward, so a track's still show through the green over it.
+     *  The wide pair stays while parts are away from their places, and in the real look, which takes a new pair for a move. */
+    function planes() {
+      const snug = !(look && look.on) && !moving && !explodeK && !parts.some(p => p.moved.lengthSq()), d = camera.position.distanceTo(center), R = ball * 1.02;
+      const [n, f] = snug ? [Math.max(d - R, T.MathUtils.clamp(camera.position.distanceTo(controls.target) / 20, ball / 1e5, ball / 400)), d + R] : deep;
+      lift.value = snug ? n * f / (f - n) / (standOff(camera, ball) / 1000) / 2 ** 21 : 0;
+      if (camera.near !== n || camera.far !== f) { camera.near = n; camera.far = f; camera.updateProjectionMatrix(); }
     }
 
     // ---- picking ----
@@ -486,6 +496,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     // ---- the dark lines along the edges, made after the first picture ----
     function drawEdges() {
       const lines = new T.LineBasicMaterial({ color: 0x15181d, transparent: true, opacity: 0.55, clippingPlanes: renderer.localClippingEnabled ? [clip] : null, visible: !(look && look.on) });
+      lines.onBeforeCompile = s => { s.uniforms.lift = lift; s.vertexShader = "uniform float lift;\n" + s.vertexShader.replace("#include <project_vertex>", "$&\n\tgl_Position.z -= lift * gl_Position.w;"); };
       if (edgeLines(T, model, lines, { drawn: render, done: () => { if (!dead) node.dataset.edges = ""; }, over: () => dead })) edges = lines;
     }
 
@@ -529,7 +540,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     const nSend = nApi ? sendRow({ api: nApi, name, path: doc.startsWith("path:") ? doc.slice(5) : "", thread, onSent: took }) : null;
     notesEl.append(nHead, nl.node, ...(nSend ? [nSend.node] : []));
     let left = doc && draftOf(doc + " 3d");   // a comment half-written when the panel closed: its box again, on its part
-    function resume() { const d = left, o = d && (d.target ? (findPart(d.target) || {}).o : model); left = null; if (o && !asking) askAt(o, new T.Vector3(...d.at), d.words, false); }
+    function resume() { const d = left, o = d && (d.target ? (findPart(d.target) || {}).o : model); left = null; if (o && !asking) askAt(o, new T.Vector3(...d.at), d.words, false, d.rev); }
     const loadNotes = () => nApi && nApi.list().then(took).catch(e => { say(tr("Comments couldn't be read:") + " " + (e.message || e)); });
     function startNote(o) {
       if (o) {   // a pin at the part's middle, on its surface facing the camera
@@ -548,15 +559,15 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       addB.setAttribute("aria-pressed", String(on)); if (on) canvas.focus({ preventScroll: true }); if (onAim) onAim(on);
     }
     function askNote(x) { const o = partOf(x.object) || model; askAt(o, o.worldToLocal(x.point.clone())); }
-    function askAt(o, local, typed = "", focus = true) {
+    function askAt(o, local, typed = "", focus = true, on = rev() || "") {   // on: the revision it is about, whatever is shown by the time it is added
       const tgt = o === model ? "" : label(o);
       const was = asking, words = was ? was.f.words() : typed;   // aimed again with words in the box: they come along
-      const f = noteBox({ title: tgt || tr("The whole model"), text: words, place: tgt ? "Comment on " + tgt : "Comment", cancel: () => { f.remove(); asking = null; drawPins(); canvas.focus({ preventScroll: true }); }, send: sendAll, kept: { key: doc + " 3d", at: { target: tgt, at: local.toArray() } },
+      const f = noteBox({ title: tgt || tr("The whole model"), text: words, place: tgt ? "Comment on " + tgt : "Comment", cancel: () => { f.remove(); asking = null; drawPins(); canvas.focus({ preventScroll: true }); }, send: sendAll, kept: { key: doc + " 3d", at: { target: tgt, at: local.toArray(), rev: on } },
         save: async text => {
-          notes = await nApi.add({ view: "3d", target: tgt, at: [local.x, local.y, local.z], text, rev: rev() || "" });
+          notes = await nApi.add({ view: "3d", target: tgt, at: [local.x, local.y, local.z], text, rev: on });
           f.remove(); asking = null; comment(false); noteSel = notes.length ? notes[notes.length - 1].id : 0; drawPins(); if (notesEl.hidden) side("notes"); else fillNotes(); nl.show(); showCard();
         } });
-      if (was) was.f.remove(); asking = { f, o, at: local, box: null }; stage.append(f); drawPins(); clear(); if (focus) f.focus();
+      if (was) was.f.remove(); asking = { f, o, at: local, box: null, rev: on }; stage.append(f); drawPins(); clear(); if (focus) f.focus();
     }
     /** The open box stays clear of the place it is about; where there is no room for both, the model moves down under it. */
     function clear() {
@@ -620,7 +631,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (controls.update()) need = true;
-      if (!need && !more) return; const moved = need; need = false;
+      if (!need && !more) return; const moved = need; need = false; planes();
       if (look && look.on) more = look.draw(moved); else { more = false; renderer.render(scene, camera); }   // the real look goes on sharpening for a second once the view rests
       if (moved) { placePins(); if (measuring) drawRule(); if (rays) rays.drew(); }
     };
@@ -649,9 +660,9 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       look: d => frame(null, d || HOME), side, real: realLook, moveMode, resetParts, explode, fitOut, section, comment, measure, undo: () => undo(), redo: () => undo(ahead, past),
       key: keyFn, openNote: id => openNote(id), loadNotes: () => loadNotes(), room: name => { const w = { parts: "tree", comments: "notes" }[name]; if (w && (w === "tree" ? tree : notesEl).hidden) side(w); }, select: (name, zoom = true) => { const p = findPart(name); if (p) { choose(p.o); if (zoom) frame(p.o); } return !!p; },   // zoom false: keep the whole view, just pick it
       reset: () => frame(null, HOME),
-      at: () => ({ eye: camera.position.toArray(), to: controls.target.toArray(), near: camera.near, far: camera.far, sel: sel ? label(sel) : "", ex: ex.value, sec: [secAxis.value, sec.value, flip],
+      at: () => ({ eye: camera.position.toArray(), to: controls.target.toArray(), near: deep[0], far: deep[1], sel: sel ? label(sel) : "", ex: ex.value, sec: [secAxis.value, sec.value, flip],
         off: parts.filter(p => !p.o.visible).map(p => p.name), moved: parts.filter(p => p.moved.lengthSq()).map(p => [p.name, p.moved.toArray()]),
-        real: wantReal, ruler: measuring && ruler.map(p => p.toArray()), ask: asking && { of: asking.o === model ? "" : label(asking.o), at: asking.at.toArray(), words: asking.f.words() } }),
+        real: wantReal, ruler: measuring && ruler.map(p => p.toArray()), ask: asking && { of: asking.o === model ? "" : label(asking.o), at: asking.at.toArray(), words: asking.f.words(), rev: asking.rev } }),
       put: v => {
         for (const n of v.off || []) { const p = findPart(n); if (p) p.o.visible = false; }
         for (const [n, d] of v.moved || []) { const p = findPart(n); if (p) { p.moved.fromArray(d); place(p); } }
@@ -659,10 +670,10 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
         flip = !!v.sec[2];
         if (v.sec[0]) setSection(...v.sec); else sayState();
         const p = v.sel && findPart(v.sel); if (p) choose(p.o);
-        camera.position.fromArray(v.eye); controls.target.fromArray(v.to); camera.near = v.near; camera.far = v.far; camera.updateProjectionMatrix(); controls.update(); render();
+        camera.position.fromArray(v.eye); controls.target.fromArray(v.to); deep = [v.near, v.far]; controls.update(); render();
         if (v.real && real) realLook(true);
         if (v.ruler) { measure(true); ruler = v.ruler.map(p => new T.Vector3(...p)); drawRule(); }
-        const o = v.ask && (v.ask.of ? (findPart(v.ask.of) || {}).o : model); if (o) askAt(o, new T.Vector3(...v.ask.at), v.ask.words);   // a comment half written when a save came in
+        const o = v.ask && (v.ask.of ? (findPart(v.ask.of) || {}).o : model); if (o) askAt(o, new T.Vector3(...v.ask.at), v.ask.words, true, v.ask.rev);   // a comment half written when a save came in
       },
       dispose: () => { cancelAnimationFrame(raf); if (rays) rays.stop(); if (look) look.dispose(); ro.disconnect(); tc.dispose(); controls.dispose(); put(); },
     });
@@ -676,6 +687,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       say(tr(touch() ? `${n} part${n === 1 ? "" : "s"}. Tap one to select it. Drag to turn, two fingers to move or zoom.` : `${n} part${n === 1 ? "" : "s"}. Click one to select it, double-click to zoom to it. Drag to turn, right-drag to pan.`) + (info ? " " + info : ""), true);
       api.ready = true; canvas.dataset.ready = ""; node.dataset.ready = "";
       node._m3d = { parts: () => parts.map(p => p.name), sel: () => sel && label(sel), api, notes: () => notes, pins: () => [...pins.children].filter(b => !b.hidden).length, off: () => off().length, ruler: () => ruler.map(p => p.toArray()), edges: () => { let n = 0; model.traverse(x => { n += !!x.userData.edge; }); return n; },
+        planes: () => ({ near: camera.near, far: camera.far, away: camera.position.distanceTo(center), ball, lift: lift.value }),   // for tests: what planes() chose for the picture on the screen
         // for tests: how far the parts sit from where they started (in model sizes), and how many pairs of parts still overlap
         spread: () => { model.updateMatrixWorld(true); const bs = parts.map(p => new T.Box3().setFromObject(p.o)), mv = parts.map(p => p.o.position.distanceTo(p.p0) / size).filter(x => x > 0);
           let o = 0, n = 0; for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (parts[i].dir.lengthSq() && parts[j].dir.lengthSq()) { n++; if (bs[i].intersectsBox(bs[j])) o++; }
@@ -716,7 +728,7 @@ function model(F) {
       const { data: r, ver } = await F.load("model3d", file), mesh = `${r.key}/${r.f}`;
       if (last && last.mesh === mesh && was) return { ...last.made, ver };
       const v = viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: it.name, big: r.size > 8e6, room: st.room,
-        doc: "path:" + F.place.path, thread: st.thread, from: was && was.at ? was.at() : null, rev: () => st.rev, onRev: st.goRev, onAim: on => { st.aim = on; } });
+        doc: "path:" + F.place.path, thread: st.thread, from: was && was.at ? was.at() : null, rev: st.at, onRev: st.goRev, onAim: on => { st.aim = on; } });
       if (was) await v.ready;
       last = { mesh, made: { node: v.node, tools: v.tools, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => v.loadNotes() } };
       return { ...last.made, ver };

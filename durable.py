@@ -32,6 +32,36 @@ def append_line(path, obj, wait=LOCK_WAIT_S):
     finally: os.close(fd)
 
 
+def is_post(v):
+    """Whether a line of the board has the shape every reader of it counts on. A field may be missing; one that is there is text, and `to` is names."""
+    if not isinstance(v, dict) or any(v.get(k) is not None and not isinstance(v[k], str) for k in ("id", "at", "from", "thread", "text")): return False
+    to = v.get("to")
+    return to is None or isinstance(to, str) or isinstance(to, list) and all(isinstance(t, str) for t in to)
+
+
+def set_aside(path, start, chunk, kept):
+    """Take the lines of `chunk` (read from byte `start` of the board) that are JSON but no post out of it, and return how many. One such line
+    (`null`, a number, a post whose `to` is 5) stopped the starter at every start and `hive read` with it, until someone edited the file by hand.
+    The line goes to `kept` first, then its bytes on the board become spaces, so every offset into the board still holds."""
+    odd = []
+    for line in chunk.split(b"\n"):
+        if line.strip():
+            try: v = json.loads(line)
+            except ValueError: v = {}   # not JSON: every reader skips it already
+            except RecursionError: v = None   # brackets thousands deep: a reader that skips a ValueError stops on this
+            if not is_post(v): odd.append((start, line))
+        start += len(line) + 1
+    if not odd: return 0
+    with open(kept, "ab") as f:
+        f.write(b"".join(l + b"\n" for _, l in odd)); f.flush(); os.fsync(f.fileno())
+    fd = os.open(path, os.O_RDWR)
+    try:
+        for at, line in odd:
+            if os.pread(fd, len(line), at) == line: os.pwrite(fd, b" " * len(line), at)
+    finally: os.close(fd)
+    return len(odd)
+
+
 def copy_of(path): return Path(f"{path}.copy")
 
 

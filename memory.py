@@ -25,7 +25,7 @@ HEAD = "# Memory: facts the person told their chats. Written only by `hive remem
 LINE = re.compile(r"^- (.+) \[([0-9a-f]{6}) · (\d{4}-\d\d-\d\d) · chat ([A-Za-z0-9_.:-]{1,100}) · (asked|kept)\]$")
 SECRET = re.compile(r"(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,}|sk-ant-[A-Za-z0-9_-]{30,}|sk-or-v1-[0-9a-f]{40,}|sk-proj-[A-Za-z0-9_-]{30,}"
                     r"|xox[abprs]-[0-9][\w-]{20,}|xapp-1-[\w-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AIza[0-9A-Za-z_-]{35}"
-                    r"|K00[0-9a-zA-Z]{20,}|https://hooks\.slack\.com/services/[A-Z0-9/]+"   # core/offsite_home.py SECRET
+                    r"|K00[0-9a-zA-Z]{20,}|https://hooks\.slack\.com/services/[A-Z0-9/]+|glpat-[\w-]{20,}|npm_[A-Za-z0-9]{36}|:_authToken\s*=\s*[\w-]{8,}"   # core/offsite_home.py SECRET
                     r"|\b(pass(word|wd|code|phrase)?|pin|pw|pwd|secret|api[ _-]?key|token|cvv|cvc|iban|ssn)\s*(is\s*|[:=#]\s*)\S"
                     r"|\bpwd?\s+\S"
                     r"|\b(door|gate|garage|alarm|lock|locker|safe|wi-?fi|bank|entry|access|security|key ?pad|bike)\s+(code|combination|combo)\b[^.;]{0,30}?\d{3,}"

@@ -1,12 +1,15 @@
 # Install
 
-You need a Claude account. The [guide](guide.md#before-you-install) has the full picture; this page has the commands and what each one does.
+You need a Claude account. Read [Before you install](guide.md#before-you-install) in the guide first. The commands are below.
 
 **Linux with systemd:**
 ```sh
 curl -fsSL https://hivelab.ca/install.sh | sh
 ```
-It asks for your password once, makes a Linux user called `hive`, installs git, Python, ffmpeg, Claude Code and Codex if they're missing, starts setting up voice calls in the background where the machine has room for them (a few more minutes, and the install itself ends without waiting for it, on a Mac or Windows VM too; Settings › This device says how it's going, or why it was skipped; `hive module remove phone voice` takes them out), turns on the reminder timer (it posts what `hive remind` has due, once a minute, with no model), and prints an address. Open that in a browser on the same machine, sign in to Claude, and say what you want. Its closing message also links to the code, issues and updates.
+It asks for your password once. It makes a Linux user called `hive`, installs git, Python, ffmpeg, Claude Code and Codex if they're missing, and prints an address. Open that in a browser on the same machine, sign in to Claude, and say what you want. The last message also has links to the code, issues and updates.
+- If the machine has room for voice calls, they're set up in the background, on a Mac or Windows VM too. That takes a few more minutes, and the install doesn't wait for it. Settings › This device shows how it's going, or why it was skipped. `hive module remove phone voice` takes them out.
+- It also turns on the reminder timer, which posts what `hive remind` has due, once a minute, without using a model.
+- If there's already an account called `hive` with `~/.ssh` or files that aren't a Hive's, the install stops before it changes anything, because the agents would have full rights to them. Give the Hive a name no account has yet, and the install makes that account: `curl -fsSL https://hivelab.ca/install.sh | HIVE_USER=myhive sh` (if you run the script yourself, `sudo ./install.sh myhive`).
 - To stay in a terminal instead of the browser, run `hive setup`: it asks the same three steps, then `hive`.
 - To open it again, click the Hive icon in your app menu (it opens the address your browser already knows). To see the address: `sudo -iu hive hive web`.
 - On a server, forward the port: `ssh -L PORT:127.0.0.1:PORT server`, then open the address on your own machine. The install adds the [server module](guide.md#the-server-module), which checks the setup and gives you backups and memory limits.
@@ -33,14 +36,14 @@ curl -fsSL https://hivelab.ca/install.sh | sh -s -- --this-account
 ```
 It runs as you from `~/hive` and needs git and Python already there. Agents run in a sandbox inside your account. **If you choose to run without it, or this machine can't run it, they have full rights to your account: all your files, `~/.ssh` and your logins.** No agent starts until the sandbox works or you choose. You type `yes` to this first; `HIVE_ACCEPT=1` accepts it where there's no terminal. Voice calls aren't set up here; add them with `hive module add phone && hive phone setup` (and `hive module add voice && hive voice setup` for memos), which needs ffmpeg and `python3-venv` or uv. For another folder than `~/hive`, put `HIVE_DIR=/path` just before `sh`, here and when you uninstall: `curl -fsSL https://hivelab.ca/install.sh | HIVE_DIR=/path sh -s -- --this-account`. In front of `curl` it does nothing.
 
-**Coming from a v0.x Hive?** The install finds it and asks, then removes the old program and brings your projects, notes and chats across. Logins and keys stay behind, so you sign in again. The old folder stays whole as your backup. If a run fails halfway, run the line again. `HIVE_ACCEPT=1` just before `sh` skips the question.
+**If you have a v0.x Hive,** the install finds it and asks, then removes the old program and brings your projects, notes and chats across. Logins and keys stay behind, so you sign in again. The old folder stays whole as your backup. If a run fails halfway, run the line again. `HIVE_ACCEPT=1` just before `sh` skips the question.
 
 **A second Hive on the same machine.** Put `HIVE_USER=name` just before `sh` (in front of `curl` it does nothing) to add another Hive beside the first, with its own Linux user, home, port and sign-in. The first one is left as it was.
 - Linux: `curl -fsSL https://hivelab.ca/install.sh | HIVE_USER=work sh`, then `sudo -iu work hive web` shows its address.
 - Windows: `$env:HIVE_USER = 'work'; irm https://hivelab.ca/install.ps1 | iex`. Its command is `hive-work` (a name that already starts with `hive-` is used as it is). The desktop icon stays with the first Hive. On a Mac, `HIVE_USER=work` goes in front of `sh`, the command is named the same way, and `Hive.app` stays with the first Hive.
 - If that command name already opens another Hive, the install stops and leaves it alone.
 - The main install gives each Hive the first free port from 8077 to 8176 that no other Hive has. It picks under a lock and keeps the list in `/var/lib/hive/ports`, which only root can write, so two installs at once get two ports and running the install again keeps the same one. Removing a Hive gives its port back.
-- The main install also writes `/usr/local/sbin/hive-admin`. As root, `hive-admin list` (add `--json` for programs) shows each Hive in that Linux system: its user, port, whether it is running, version and home folder. The JSON also has its update state, the memory each Hive's user holds now, and the system's total and available memory (on a Mac or Windows, the VM's). `sudo hive-admin stop USER` stops all of that Hive's services and keeps it stopped after a reboot, and `sudo hive-admin start USER` brings it back. `sudo hive-admin open USER` prints only that Hive's local sign-in address, starting the Hive if it was stopped. The address holds the key to that Hive, so keep it to yourself. All three refuse a Hive that is still installing.
+- The main install also writes `/usr/local/sbin/hive-admin`. As root, `hive-admin list` (add `--json` for programs) shows each Hive in that Linux system: its user, port, whether it is running, version and home folder. The JSON also has its update state, the memory each Hive's user holds now, and the system's total and available memory (on a Mac or Windows, the VM's). `sudo hive-admin stop USER` stops all of that Hive's services and keeps it stopped after a reboot, and `sudo hive-admin start USER` brings it back. `sudo hive-admin open USER` prints only that Hive's local sign-in address, starting the Hive if it was stopped. The address holds the key to that Hive, so keep it to yourself. None of the three works on a Hive that is still installing.
 
 **macOS** has a test build. People have run it on their own Macs, but we haven't tested it on one ourselves. See the guide's [list of what isn't tested](guide.md#not-tested-yet).
 
@@ -50,7 +53,7 @@ curl -fsSL https://hivelab.ca/install.sh -o install.sh
 less install.sh
 sh install.sh
 ```
-The `install.sh` address on the site sends you to the file `get.sh` in `https://github.com/ihsan-sa/hive` (branch `v2`); on Windows `install.ps1` is `get.ps1` (the same way). It clones that branch, and the repo's own `install.sh` is the second script it then runs, as root for the main install. The script clones that branch over HTTPS, and runs Anthropic's own installer if Claude Code is missing. This first download isn't checked against a signature: only updates are. Or clone to `~/core` in a spare account, install Claude Code, and run `~/core/install.sh`.
+The `install.sh` address on the site sends you to the file `get.sh` in `https://github.com/ihsan-sa/hive` (branch `v2`); on Windows `install.ps1` is `get.ps1` (the same way). It clones that branch over HTTPS, then runs the repo's own `install.sh`, as root for the main install. It also runs Anthropic's own installer if Claude Code is missing. This first download isn't checked against a signature. Only updates are. Or clone to `~/core` in a spare account, install Claude Code, and run `~/core/install.sh`.
 
 If the install stops partway, it says which step and why, and where the log is. Fix what it names and run the same line again. It carries on from where it stopped.
 
@@ -68,12 +71,12 @@ Run `sudo nixos-rebuild switch`, then the install line from the top of this page
 - NixOS keeps the system's service folder read-only, so the install can't set up the pin service, and the desktop app's messages show as unproved.
 - Claude Code gets newer when you update NixOS. It doesn't update itself there.
 - Tested on 2026-12-24 with Hive 2.3.307, in a virtual machine of each version with no internet and a stand-in for Claude Code: once with the install line, run by a user with sudo, once with `install.sh` as root, and once with `install.sh` in an ordinary account. The app, the timers and the sandbox worked, an agent ran, and the Hive in an ordinary account came back after a restart.
-- The real Claude Code from nixpkgs (2.1.223 on 26.05, 2.1.331 on 26.11) was tested the same day, after the install line: it starts as the Hive's user and inside the sandbox, the app shows it as not signed in, and pressing Sign in brings up Claude's link. Nobody signed in, so no agent has run on it.
-- Hive 2.3.307 and older don't recognise that Claude Code when they stop an agent, and stopping one could sign you out. The next version fixes it.
+- The real Claude Code from nixpkgs (2.1.223 on 26.05, 2.1.331 on 26.11) was tested the same day, after the install line: it starts as the Hive's user and inside the sandbox, the app shows it as not signed in, and pressing Sign in brings up Claude's link. Nobody signed in, so no agent has run on it. Both tests passed again with Hive 2.3.308.
+- Use Hive 2.3.308 or newer. Older ones don't recognise that Claude Code when they stop an agent, and stopping one could sign you out.
 - Not tested on NixOS: signing in to Claude and an agent running on the real Claude Code, Codex, voice, updating the Hive, removing it, the `--this-account` line, the desktop app, and ARM machines.
 
 ## How we check installs
-After every release, a fresh machine installs it and we look for failures. This is what runs:
+After every release we install it on a fresh machine and look for failures:
 
 1. A container (rootless podman) with a real systemd as its first process, on Ubuntu 24.04, Debian 12 and Fedora (latest).
 2. A new user with lingering turned on, so it gets a real `systemd --user` session, as it would on a server.
@@ -83,7 +86,7 @@ After every release, a fresh machine installs it and we look for failures. This 
 
 Every part of this uses the public installer and public releases, so you can repeat it on your own machine with any rootless container tool.
 
-What it does not cover:
+This check doesn't cover:
 - **The Claude sign-in.** The check uses a stand-in for the `claude` program, so nothing is signed in and no agent runs.
 - **macOS and Windows.** The Mac build and WSL have their own tests; they are not part of this check.
 - **Other Linux versions and non-systemd systems.** Only the three above are tried.

@@ -27,6 +27,7 @@ The same model call also picks reusable facts out of result posts: at most one d
   hive outcomes grade [--limit N] [--model sonnet] [--dry]   grade runs ended since the last run (hive-outcomes.timer, hourly)
   hive outcomes list [--since 24h] [--grade G] [--name NAME]
   hive outcomes stats [--since 24h] [--json]
+  hive outcomes stepback                                     who the trial that moves agents from Opus back to their old model would move now; writes nothing
 """
 import argparse, bisect, datetime as dt, hashlib, importlib.util, json, os, random, re, subprocess, sys
 from pathlib import Path
@@ -61,6 +62,16 @@ MODEL_ID = {"sonnet": "claude-sonnet-5-5"}
 CHEAP = (None, "", "sonnet", "haiku")   # models the step-up moves off
 STEP_UP_AFTER = 2          # this many short runs in a row by one agent in one thread, on a cheap model, and its next wake is on opus
 STEP_UP_TO = "opus"
+STEPBACK = "stepback-1225"   # the trial's name, part of the hash that draws the arms (hive-meta L219c; the plan is projects/hive-meta/load.md, "Trial stepback-1225")
+STEPBACK_FROM, STEPBACK_UNTIL = "2026-12-30T12:00:00+00:00", "2027-01-13T12:00:00+00:00"   # agents are moved and the stop rule is read between these; the verdict is due 2027-01-06, one extra week at most
+STEPBACK_PERSON_D = 14     # an agent the person posted to or named in this many days, or since its step-up (they may have typed a model), is left alone
+STEPBACK_STOP_RUNS, STEPBACK_STOP_PTS = 30, 15   # stop once the back arm has this many graded runs, delivers this many points less than in its own week before, and fell this many points more than the stay arm did
+STEPBACK_ROUND_H = 48     # a round whose post no run ever took counts as over this long after its step-up, once some run has ended
+STEPBACK_THREAD, STEPBACK_OWNER = "meta-load", "accf7"   # where a stop is posted, and who reads the trial
+def stepback_on(): return (STATE / f"{STEPBACK}.on").exists()   # the switch: this code ships to other Hives, and their agents' models aren't ours to move. Deleting the file ends the trial where it stands
+R59_WHY = re.compile(r"goals: keeper round on (\S+) with no rung to take, on (sonnet|haiku) \(hive-meta R59\)")   # goals.no_rung_model writes it
+HARDWARE = re.compile(r"(?<![a-z])(?:pcb|pnr|chip|board-|hw|hifi|pll|home-fab|ha-voice|fusion|lumina|makerworld|fw|firmware|cad|mech|printer|drone|motor|rf|kicad|autoroute|route(?!r)|gds|analog|spice|bench-?top)", re.I)   # a thread's name, or its focus's (many threads are named by a post id): that work stays on the stronger model
+NAMED = re.compile(r"(?<![\w`])@([a-z][0-9a-f]{4,})\b")   # agents a post's text names outside backticks
 AGENT = re.compile(r"[a-z][0-9a-f]{4}")   # an agent's name; a timer that shares a name with a service (nightly, boxwatch) starts a chain
 NOT_AGENTS = {"person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router"}   # as goals.py
 LONG_POST = 300   # chars: a waking post this long is result-shaped
@@ -840,6 +851,10 @@ def cmd_grade(a):
     # Claude at its limit is when fallback runs most need grading: hold the cursor, and the next hour picks them up (the ledger's keys stop a run being graded twice)
     if not a.dry and todo and not limited and not other and not back: CURSOR.write_text(json.dumps({"at": min([max(r["ended"] for r in todo)] + [iso(dt.datetime.fromisoformat(h) - dt.timedelta(seconds=1)) for h in held]), "run": iso()}))
     if not a.dry and graded and not other and not back: step_up(graded)
+    if not a.dry and not other and not back:
+        try:
+            if (moved := step_back()): print(f"outcomes: {STEPBACK}: a model file for {', '.join(moved)}")
+        except Exception as e: print(f"outcomes: {STEPBACK} failed: {e}", file=sys.stderr)
     if REREAD_LIVE and not a.dry and not other and not back and not limited and getattr(a, "reread", True):   # hand-off partials 24 h on (rsi-lab rung "Hand-off second read")
         try:
             led = jsonl(LEDGER); due = due_rereads(led); found, c = reread(due, posts, asks, out=lambda s: None, taken=taken_posts(led, {r["key"] for r in due})); cost += c
@@ -926,9 +941,211 @@ def step_up(new, post=None):
         (post or post_board)(thread, text); stepped.append(name)
     return stepped
 
+def _at(s):
+    try: x = dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except ValueError: return 0.0
+    return (x if x.tzinfo else x.replace(tzinfo=dt.timezone.utc)).timestamp()
+
+def called(p):
+    """The agents a post is for: its `to`, and the names in its text outside code (a passed-on copy: `to` only), as starter.callable_names reads it."""
+    to = p.get("to") or []
+    to = {str(x).lstrip("@").lower() for x in (to if isinstance(to, list) else to.replace(",", " ").split())}
+    return to if p.get("relay_of") else to | set(NAMED.findall(re.sub(r"```.*?```|`[^`\n]*`", " ", str(p.get("text") or ""), flags=re.S)))
+
+def model_picks(log, posts):
+    """What set each agent's model, as starter.stays_on holds it: {name: [(time, kind, event or post)]} in time order, and {heir: (parent, time)}.
+    Kinds: "set" (a model_set event) and "post" (a post with a model that names the agent, or that it was first started on). An agent's own post
+    is a pick of its own model only when it names nobody else (`hive model`): "@new --model opus ... end with @me" is about the new agent, and the starter skips the sender."""
+    by_id, picks, heirs, began = {p.get("id"): p for p in posts}, {}, {}, set()
+    for p in posts:
+        if not p.get("model"): continue
+        who, me = called(p), str(p.get("from") or "").lower()
+        for n in who if who == {me} else who - {me}:
+            picks.setdefault(n, []).append((_at(p.get("at")), "post", p))
+    for e in log:
+        n = e.get("name")
+        if e.get("event") == "model_set": picks.setdefault(n, []).append((_at(e.get("at")), "set", e))
+        elif e.get("event") == "heir" and e.get("heir"): heirs[e["heir"]] = (n, _at(e.get("at")))
+        elif e.get("event") == "start" and (n, e.get("post")) not in began:   # resumed on the same post: that post picked its model once
+            began.add((n, e.get("post"))); p = by_id.get(e.get("post")) or {}
+            if p.get("model"): picks.setdefault(n, []).append((_at(e.get("at")), "post", p))
+    for v in picks.values(): v.sort(key=lambda x: x[0])
+    return picks, heirs
+
+def last_pick(name, picks, heirs):
+    """The pick an agent's model rests on, and the line of names it came down: its own latest, else its parent's latest when it took over."""
+    line, t = [name], float("inf")
+    while True:
+        own = [x for x in picks.get(line[-1], []) if x[0] <= t]
+        if own: return own[-1], line
+        if line[-1] not in heirs or heirs[line[-1]][0] in line: return None, line
+        up, at = heirs[line[-1]]; t = min(t, at); line.append(up)
+
+def ancestry(name, heirs):
+    out = [name]
+    while out[-1] in heirs and heirs[out[-1]][0] not in out: out.append(heirs[out[-1]][0])
+    return out
+
+def stepback_coin(s): return hashlib.sha256(f"{STEPBACK}:{s}".encode()).digest()[0] % 2
+
+def stepback_arms(roots, rows, ran):
+    """{root: arm}. A line that joined keeps its arm. The first draw pairs the lines by how much they ran in the week before (`ran`), and the hash says
+    which of each pair goes back: a few agents do most of the runs, and a plain draw put 3 of the 14 busy ones in the back arm. One without a pair, or joining later, goes by its own hash."""
+    arms, left = {r["root"]: r["arm"] for r in rows}, sorted(roots, key=lambda x: (-ran.get(x, 0), x))
+    if not rows:
+        for a, b in zip(left[::2], left[1::2]): arms[a], arms[b] = ("back", "stay") if stepback_coin(f"{a}:{b}") else ("stay", "back")
+    return {x: arms.get(x) or ("back" if stepback_coin(x) else "stay") for x in roots}
+
+def thread_focus(posts):
+    """thread -> its focus, as the pages show it. It raises when the focuses can't be read: better no move this hour than a hardware agent on a cheaper model."""
+    spec = importlib.util.spec_from_file_location("focus", CORE / "focus.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m.focus_finder(m.state(posts=posts), posts)
+
+def round_over(after, rounds, ended, step_up, t):
+    """Whether the keeper round a step-up was for has ended. `after`: the line's starts since, in time order. The step-up is written before the round's
+    post, and other posts can run in between, so the count begins at the first start that took a keeper round's post of that thread (`rounds`): over when
+    that run ended cleanly or a later one took another post. A round nobody took is over after STEPBACK_ROUND_H, once a run has ended."""
+    took = lambda e: {str(e.get("post"))} | {str(x) for x in e.get("joined") or []} | {str(x.get("id")) for k in ("slept", "woke") for x in e.get(k) or [] if isinstance(x, dict)}
+    clean = lambda e: (e.get("name"), e.get("session"), e.get("pid")) in ended
+    i = next((i for i, e in enumerate(after) if took(e) & rounds), None)
+    if i is None: return t.timestamp() - step_up >= STEPBACK_ROUND_H * 3600 and any(clean(e) for e in after)
+    return any(e.get("post") != after[i].get("post") or clean(e) for e in after[i:])
+
+def stepback_plan(log, posts, t=None, rows=()):
+    """Every agent on Opus because a keeper round had no rung (R59) and nothing picked a model for it since: its arm, the model it was on,
+    and `skip`, why the trial leaves it alone for now ("" if it doesn't). An heir is in its first ancestor's arm. `rows`: who joined already. Writes nothing."""
+    t = t or now(); since = t.timestamp() - STEPBACK_PERSON_D * 86400
+    try: st = json.loads((STATE / "starter.json").read_text())
+    except (OSError, ValueError): return []
+    picks, heirs = model_picks(log, posts)
+    persons, starts, ended = {}, {}, set()   # persons: when the person last posted to an agent, named it or started a run of it
+    for p in posts:
+        if p.get("from") in ("person", "phone"):
+            for n in called(p): persons[n] = max(persons.get(n, 0), _at(p.get("at")))
+    for e in log:
+        if e.get("event") == "start":
+            starts.setdefault(e.get("name"), []).append(e)
+            if e.get("from") in ("person", "phone"): persons[e.get("name")] = max(persons.get(e.get("name"), 0), _at(e.get("at")))
+        elif e.get("event") == "end" and e.get("exit") == 0 and e.get("by") in (None, "finished"): ended.add((e.get("name"), e.get("session"), e.get("pid")))
+    of, out = thread_focus(posts), []
+    rounds = [(str(p.get("id")), p.get("thread"), _at(p.get("at"))) for p in posts if "keeper round" in str(p.get("text") or "")[:400].lower()]   # by its words: it often goes out in another agent's name
+    for n, held in sorted(st.get("chosen", {}).items()):
+        if (held or {}).get("model") != STEP_UP_TO or n in st.get("heirs", {}): continue   # an agent with an heir: its wakes go to the heir
+        pick, line = last_pick(n, picks, heirs)
+        m = R59_WHY.match(str(pick[2].get("why") or "")) if pick and pick[1] == "set" else None
+        if not m: continue
+        after = sorted((e for x in line for e in starts.get(x, []) if _at(e.get("at")) >= pick[0]), key=lambda e: _at(e.get("at")))
+        over = round_over(after, {i for i, th, at in rounds if th == m[1] and at >= pick[0] - 300}, ended, pick[0], t)
+        root = ancestry(n, heirs)
+        hw = next((f"{x} ({of(x)})" if of(x) else x for x in [m[1]] + [str(e.get("thread") or "") for y in root for e in starts.get(y, []) if _at(e.get("at")) >= since] if HARDWARE.search(x) or HARDWARE.search(of(x) or "")), None)
+        talked = max(persons.get(x, 0) for x in root)
+        skip = "the person talks to it" if talked >= min(since, pick[0]) else f"hardware: {hw}" if hw else "its round isn't over" if not over else ""
+        out.append({"name": n, "root": root[-1], "was": m[2], "step_up": pick[2].get("at"), "by": line[-1], "thread": m[1], "skip": skip})
+    ran = {}
+    for n, es in starts.items():
+        top = ancestry(n, heirs)[-1]; ran[top] = ran.get(top, 0) + sum(t.timestamp() - 7 * 86400 <= _at(e.get("at")) < t.timestamp() for e in es)
+    arms = stepback_arms({x["root"] for x in out if not x["skip"]}, rows, ran)
+    return [{**x, "arm": arms.get(x["root"], ""), "ran": ran.get(x["root"], 0)} for x in out]
+
+def stepback_state():
+    """The trial's own record: rows (who joined, when, in which arm), the day the stop rule was last read, and when it stopped. A file that is
+    there but can't be read raises: starting a fresh one would lose who joined."""
+    try: return json.loads((STATE / f"{STEPBACK}.json").read_text())
+    except FileNotFoundError: return {"rows": []}
+
+def save_stepback(d):
+    f = STATE / f"{STEPBACK}.json"; f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_suffix(".tmp"); tmp.write_text(json.dumps(d, indent=1)); os.replace(tmp, f)
+
+def set_model(name, model, why):
+    """Leave the starter a model for this agent's next run, unless one is already waiting: that one came first."""
+    f = STATE / "model-set" / f"{name}.json"; f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_name(f".{name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"model": model, "why": why}))
+    try: os.link(tmp, f)   # whole or not at all: the starter reads this folder every few seconds
+    except FileExistsError: return False
+    finally: tmp.unlink()
+    return True
+
+def stepback_shares(rows, heirs, led):
+    """(delivered, graded) for each arm since joining ("back", "stay") and in the week before ("back_before", "stay_before"). A run counts for the
+    line it belongs to (root and heirs), from the first time that line joined; closers are left out, as in delivered_pct."""
+    joined = {}
+    for r in rows: joined.setdefault(r["root"], r)
+    n = {"back": [0, 0], "back_before": [0, 0], "stay": [0, 0], "stay_before": [0, 0]}
+    for r in led:
+        if r.get("grade") not in GRADED or r.get("closer"): continue
+        j = joined.get(ancestry(r.get("name"), heirs)[-1])
+        if not j: continue
+        s, a = _at(r.get("started")), _at(j["at"])
+        k = j["arm"] if s >= a else j["arm"] + "_before" if s >= a - 7 * 86400 else None
+        if k: n[k][0] += r["grade"] == "delivered"; n[k][1] += 1
+    return {k: tuple(v) for k, v in n.items()}
+
+def stepback_stops(sh):
+    """The arms don't start level (81% and 99% on 12-24), so each is read against its own week before."""
+    if sh["back"][1] < STEPBACK_STOP_RUNS or not all(v[1] for v in sh.values()): return False
+    pct = lambda k: 100 * sh[k][0] / sh[k][1]
+    fell, other = pct("back_before") - pct("back"), pct("stay_before") - pct("stay")
+    return fell >= STEPBACK_STOP_PTS and fell - other >= STEPBACK_STOP_PTS
+
+def stop_stepback(d, log, posts, post):
+    """The trial has tripped its stop rule: moves still waiting are taken back, agents on the trial's pick go up again, and the board is told once.
+    Safe to run again, and it is, every hour to the end date: a move the starter was just applying, or a post that failed, is caught the next time."""
+    for f in (STATE / "model-set").glob("*.json"):
+        try: ours = str(json.loads(f.read_text()).get("why") or "").startswith(f"outcomes: {STEPBACK} back")
+        except (OSError, ValueError, AttributeError): continue
+        if ours: f.unlink(missing_ok=True)
+    try: st = json.loads((STATE / "starter.json").read_text())
+    except (OSError, ValueError): return []   # again next hour
+    (picks, heirs), up = model_picks(log, posts), []
+    for n in sorted(st.get("chosen", {})):
+        pick, _ = last_pick(n, picks, heirs)
+        if n not in st.get("heirs", {}) and pick and pick[1] == "set" and str(pick[2].get("why") or "").startswith(f"outcomes: {STEPBACK} back"):
+            if set_model(n, STEP_UP_TO, f"outcomes: {STEPBACK} stopped, delivery fell"): up.append(n)
+    d["up"] = sorted({*d.get("up", []), *up}); save_stepback(d)
+    if not d.get("posted"):
+        say = lambda k: f"{100 * d['shares'][k][0] / d['shares'][k][1]:.0f}% ({d['shares'][k][0]} of {d['shares'][k][1]})"
+        if (post or post_board)(STEPBACK_THREAD, f"The step-back trial stopped itself. The agents that went back to Sonnet delivered {say('back')} of their graded runs, against {say('back_before')} in their week before. "
+                                f"The agents that stayed on Opus delivered {say('stay')}, against {say('stay_before')}. {len(d['up'])} agents are on Opus again from their next run. @{STEPBACK_OWNER} please read the trial (hive-meta L219d)."):
+            d["posted"] = iso(); save_stepback(d)
+    return up
+
+def step_back(log=None, posts=None, post=None, t=None):
+    """The trial: half the agents an R59 round left on Opus go back to the model they were on, once that round is over; the other half stay and
+    are only written down. A later pick wins, whoever made it. Once a day the stop rule is read; when it trips, the agents still on the trial's
+    pick go up again and nobody else is moved. The log and the board are read here, not taken from a grading pass that began minutes ago.
+    Returns the names given a model file."""
+    import fcntl
+    t = t or now()
+    if not (stepback_on() and _at(STEPBACK_FROM) <= t.timestamp() < _at(STEPBACK_UNTIL)): return []
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / f"{STEPBACK}.lock", "a") as lock:
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError: return []   # another pass is at it
+        d = stepback_state(); log, posts = jsonl(LOG) if log is None else log, jsonl(BOARD) if posts is None else posts
+        if not d.get("stopped") and d["rows"] and d.get("checked") != iso(t)[:10]:
+            d["checked"], d["shares"] = iso(t)[:10], stepback_shares(d["rows"], model_picks(log, posts)[1], jsonl(LEDGER))
+            if stepback_stops(d["shares"]): d["stopped"] = iso(t)
+            save_stepback(d)
+        if d.get("stopped"): return stop_stepback(d, log, posts, post)
+        have, due = {(r["by"], r["step_up"]) for r in d["rows"]}, [x for x in stepback_plan(log, posts, t, d["rows"]) if not x["skip"]]
+        new = [{"at": iso(t), **{k: v for k, v in x.items() if k != "skip"}} for x in due if (x["by"], x["step_up"]) not in have]
+        if new: d["rows"] += new; save_stepback(d)   # before the files: a crash in between leaves the pick as it was, and the next hour writes the file
+        return [x["name"] for x in due if x["arm"] == "back" and set_model(x["name"], x["was"], f"outcomes: {STEPBACK} back to {x['was']}, the round with no rung on {x['thread']} is over")]
+
+def cmd_stepback(a):
+    """Who the trial would move if it ran now, whatever the date. Writes nothing."""
+    d = stepback_state(); log, posts = jsonl(LOG), jsonl(BOARD); plan = stepback_plan(log, posts, rows=d["rows"])
+    for x in sorted(plan, key=lambda x: (bool(x["skip"]), x["arm"], -x["ran"], x["name"])):
+        print(f"{'left out' if x['skip'] else 'goes back to ' + x['was'] if x['arm'] == 'back' else 'stays on ' + STEP_UP_TO:18} {x['name']}  {x['ran']:3} runs in 7 days  stepped up {x['step_up'][:16]} on {x['thread']}" + (f"  ({x['skip']})" if x["skip"] else "") + (f"  line of {x['root']}" if x["root"] != x["name"] else ""))
+    print(f"-- {sum(not x['skip'] and x['arm'] == 'back' for x in plan)} would go back, {sum(not x['skip'] and x['arm'] == 'stay' for x in plan)} stay, {sum(bool(x['skip']) for x in plan)} left out. Nothing written. "
+          f"The trial moves agents from {STEPBACK_FROM[:16]}Z to {STEPBACK_UNTIL[:16]}Z; {len(d['rows'])} joined so far{'' if d['rows'] else ', so the pairs are drawn again at the start'}" + (f"; stopped {d['stopped']}" if d.get("stopped") else "") + ("" if stepback_on() else f"; switched off here (no ~/.hive/{STEPBACK}.on)"))
+    rows = d["rows"] or [{"root": x["root"], "arm": x["arm"], "at": iso()} for x in plan if not x["skip"]]
+    for k, (ok, n) in stepback_shares(rows, model_picks(log, posts)[1], jsonl(LEDGER)).items():
+        if n: print(f"{k.replace('_before', ', week before'):18} {ok} of {n} graded runs delivered ({100 * ok / n:.0f}%)")
+
 def post_board(thread, text):
     import subprocess
-    subprocess.run([str(CORE / "hive"), "post", "--thread", thread], input=text, text=True, env=dict(os.environ, HIVE_NAME="outcomes"), check=False, timeout=60)
+    return subprocess.run([str(CORE / "hive"), "post", "--thread", thread], input=text, text=True, env=dict(os.environ, HIVE_NAME="outcomes"), check=False, timeout=60).returncode == 0
 
 def parse_grades(out):
     try: return asks_mod().parse_json(out).get("grades", [])
@@ -1403,6 +1620,7 @@ def main(argv=None):
     p = sp.add_parser("reread", help="second read of hand-off partials 24 h on (the hourly grade does the due ones)"); p.add_argument("keys", nargs="*"); p.add_argument("--since", default="", help="look back this far past the 24 h (default 72h)")
     p.add_argument("--dry", action="store_true"); p.add_argument("--force", action="store_true", help="with keys: read even a row already read or not a hand-off partial"); p.add_argument("--limit", type=int, default=0); p.add_argument("--model", default="sonnet"); p.set_defaults(f=cmd_reread)
     p = sp.add_parser("rerule", help="re-apply the out-of-score rules (limit or login cut, reap, pause, edit) to model grades made before a rule landed"); p.add_argument("--since", default="72h"); p.add_argument("--dry", action="store_true"); p.set_defaults(f=cmd_rerule)
+    p = sp.add_parser("stepback", help=f"who the {STEPBACK} trial would move from Opus back to the model they were on, and its counts so far; writes nothing"); p.set_defaults(f=cmd_stepback)
     p = sp.add_parser("list"); p.add_argument("--since", default="24h"); p.add_argument("--grade"); p.add_argument("--name"); p.set_defaults(f=cmd_list)
     p = sp.add_parser("stats"); p.add_argument("--since", default="24h"); p.add_argument("--json", action="store_true"); p.add_argument("--by", choices=["provider"], help="delivery per provider, person-woken and agent-woken apart"); p.set_defaults(f=cmd_stats)
     a = ap.parse_args(argv); a.f(a)

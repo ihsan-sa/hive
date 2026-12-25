@@ -951,7 +951,9 @@ def key_of(o, dx=0, dy=0):
     return "r", tuple(p), o[2]
 
 
-TOL = 3000                         # nm: two edges this near each other are the same one
+TOL = 3000                         # nm: two edges this near each other are the same one, however each file draws them
+FINER = 700                        # and this near where both files draw the same kind of shape there (nudged)
+ROUNDED = 2000, 1500              # nm: how far writing a file in inches moves the edge of a shape, and a hole's middle or size
 def spans(objs, quads, y, box):
     """Where a layer is covered along the height y, as [from, to] pairs in the box."""
     out = []
@@ -1020,7 +1022,7 @@ class Ground:
         return sorted(self.cut.near(box))
 
 
-def differs(a, b, box, whole):
+def differs(a, b, box, whole, TOL=TOL):
     """Where two layers don't cover the same ground, in the box round one shape or one edge that only one of them has: [box]. whole: one place is
     enough, and the shape's own box is given. The heights just inside and outside its two ends are among those looked at: a long edge that has
     only got longer differs nowhere else."""
@@ -1038,6 +1040,13 @@ def differs(a, b, box, whole):
         if run_: run_[0], run_[2], run_[3] = min(run_[0], l), max(run_[2], r), y
         else: run_ = [l, y, r, y]; out.append(run_)
     return out
+
+
+def nudged(a, b, box, i):
+    """[box] when shape i of a layer, which covers the same ground as the other layer to within TOL, is there in the other one too and yet a hair wider,
+    narrower or further along: a line of 0.200 mm that is 0.205 mm now. Two files that draw a thing in two ways (a pad as an area) are only that near."""
+    o = a.objs[i]; far = [max(abs(u - v) for u, v in zip(box, b.boxes[j])) for j in b.shapes.near(box) if b.objs[j][0] == o[0] and bool(b.objs[j][dark_at(b.objs[j])]) == bool(o[dark_at(o)])]
+    return differs(a, b, box, True, FINER) if far and ROUNDED[0] < min(far) <= 4 * TOL else []
 
 
 def edges(o, dx, dy):
@@ -1070,7 +1079,7 @@ def drills(layers, told):
 
 def holes_apart(A, B, dx, dy):
     """Two sets of holes: ([(box, 0 or 1 for whose it is, which shape)] of those only one has, [which of A's] have copper in A and none in B, and the other
-    way round). A hole is the same one when its middle is within TOL and its size within 2 um: a file in inches is rounded. A hole that is in a
+    way round). A hole is the same one when its middle and its size are within ROUNDED: a file in inches is rounded. A hole that is in a
     file twice is one hole."""
     lists, rest, cell = ([], []), ([], []), lambda p: (round(p[0] / TOL / 2), round(p[1] / TOL / 2))
     for k, M in enumerate((A, B)):
@@ -1079,12 +1088,12 @@ def holes_apart(A, B, dx, dy):
             a = tool(o)
             if o[0] in "fs" and a.kind == "C" and o[dark_at(o)]: p = (o[1] + x, o[2] + y); lists[k].append((p, p if o[0] == "f" else (o[3] + x, o[4] + y), a.size[0], copper_in(a, M.of[i]), i))
             else: rest[k].append(i)
-    near = lambda p, q: abs(p[0] - q[0]) <= TOL and abs(p[1] - q[1]) <= TOL
+    near = lambda p, q: abs(p[0] - q[0]) <= ROUNDED[1] and abs(p[1] - q[1]) <= ROUNDED[1]
     ats = ({}, {})
     for at, some in zip(ats, lists):
         for h in some:
             for p in {h[0], h[1]}: at.setdefault(cell(p), []).append(h)
-    def same(h, at): (p, q, d, *_), (x, y) = h, cell(h[0]); return [g for i in (-1, 0, 1) for j in (-1, 0, 1) for g in at.get((x + i, y + j), ()) if abs(g[2] - d) <= 2000 and (near(p, g[0]) and near(q, g[1]) or near(p, g[1]) and near(q, g[0]))]
+    def same(h, at): (p, q, d, *_), (x, y) = h, cell(h[0]); return [g for i in (-1, 0, 1) for j in (-1, 0, 1) for g in at.get((x + i, y + j), ()) if abs(g[2] - d) <= ROUNDED[1] and (near(p, g[0]) and near(q, g[1]) or near(p, g[1]) and near(q, g[0]))]
     left, copper, bare = [], [], []
     for k in (0, 1):
         for h in lists[k]:
@@ -1109,7 +1118,8 @@ def layer_apart(A, B, dx, dy):
     ea, eb = ([(i, edges(L.objs[i], *d)) for i in x if L.objs[i][0] == "r"] for L, x, d in ((A, ia, (dx, dy)), (B, ib, (0, 0)))); sa, sb = ({e for _, es in v for e in es} for v in (ea, eb)); bits = []
     for w, L, G_, x, ed, other, all_ in ((0, A, ga, ia, ea, sb, ra), (1, B, gb, ib, eb, sa, rb)):
         bits += [(G_.boxes[i], w, i, True) for i in x if L.objs[i][0] != "r"] + [((u[0], min(u[1], v[1]), v[0], max(u[1], v[1])), w, i, False) for i, es in ed for u, v in es if i in all_ or (u, v) not in other]
-    return [(q, w, i) for n, (b_, w, i, one) in enumerate(bits) for q in (differs(ga, gb, b_, one) if n < CHECKS else [b_])], (A, B, ga, gb, ia, ib)
+    look = lambda b_, w, i, one: differs(ga, gb, b_, one) or (nudged(*((gb, ga) if w else (ga, gb)), b_, i) if one else [])
+    return [(q, w, i) for n, (b_, w, i, one) in enumerate(bits) for q in (look(b_, w, i, one) if n < CHECKS else [b_])], (A, B, ga, gb, ia, ib)
 
 
 def places(at, chip, seen=None):
@@ -1198,10 +1208,10 @@ def compare(pa, pb, kept=False):
     return {"v": VERSION, "kind": "gerberdiff", "changes": rows[:200], "count": len(rows), "more": max(0, len(rows) - 200), "shift": [round(dx / 1000, 3), round(dy / 1000, 3)], "same": same, "notes": notes, "without": without, "extra": extra, "unread": bada + badb, "cut": [L.file for L in (la if kept else la + lb) if L.cut]}
 
 
-DATED = re.compile(rb"[^\r\n]*(?:CreationDate|Created by KiCad|DRILL file)[^\r\n]*[\r\n]*")
+LINE, DATED = re.compile(rb"[^\r\n]*[\r\n]*"), (b"CreationDate", b"Created by KiCad", b"DRILL file")   # line by line: one pattern for both goes over a long line again from each of its letters
 def plain(b):
     """A file's mark without its lines that say when it was made: the same board plotted twice is the same."""
-    return zlib.crc32(DATED.sub(b"", b).replace(b"\r\n", b"\n"))
+    return zlib.crc32(b"".join(l for l in LINE.findall(b) if not any(w in l for w in DATED)).replace(b"\r\n", b"\n"))
 
 
 def is_note(name, b): return name.lower().endswith(".gbrjob") or name.lower().endswith(".txt") and b"M48" not in b[:200000]
@@ -1345,11 +1355,11 @@ def stored(rel, f, ref, rev, D, ok, real):
         bad = limits([(p.name, s.st_size) for p, s in sets]); big = heavy([(p.name, s.st_size) for p, s in packs])
         return {"files": [] if bad else [p for p, _ in sets], "bad": bad, "names": [p.name for p, _ in sets], "where": got["dir"], "t": max(s.st_mtime for _, s in sets), "zips": [p for p, _ in packs if p.name not in big], "big": big,
                 "sig": hashlib.sha256(repr([(str(p), s.st_size, s.st_mtime_ns) for p, s in sets + packs]).encode("utf-8", "surrogateescape")).hexdigest()[:16]}
-    repo, folder, tip = D._at(f, ref); cs = D.commits(f, ref); at = tip
+    repo, folder, tip = D._at(f, ref); cs = D.commits(f, ref); at = tip; top = here[:len(here) - len(folder)] if folder else here + "/" if here else ""
     if rev:
         i = next((i for i, c in enumerate(cs) if D._is(c, rev)), None)
         if i is None: return None
-        at = cs[i]["id"]
+        at = cs[i]["id"]; folder = cs[i].get("in", folder)
         if not i: at = tip
         else:
             try: before = D._git(repo, "rev-parse", "--verify", "--end-of-options", cs[i - 1]["id"] + "^1").decode().split()[0]; D._git(repo, "merge-base", "--is-ancestor", at, before); at = before
@@ -1368,7 +1378,7 @@ def stored(rel, f, ref, rev, D, ok, real):
         if len(near) > 60 or boards(by.get(up, ())): return True
         if near: look(*near)
         return any(boards(by.get(d[:-1], ())) for d in near)
-    top = here[:len(here) - len(folder)] if folder else here + "/" if here else ""; pre = lambda d: top + (d + "/" if d else "")
+    pre = lambda d: top + (d + "/" if d else "")
     got = choose([(d, ns, o) for d, o in want if d in by and (ns := [n for n in by[d] if may(pre(d), n)][:4000])], stem, boards(by.get(folder, ())), crowd)
     if not got: return None
     blobs = {n: by[got["dir"]][n] for n in got["names"]}; key = hashlib.sha256(("gerbers\n" + "\n".join("%s\t%s" % (n, b) for n, (b, _) in sorted(blobs.items()))).encode()).hexdigest()[:24]; bad = limits([(n, z) for n, (_, z) in blobs.items()])

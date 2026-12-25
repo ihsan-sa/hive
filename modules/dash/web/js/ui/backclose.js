@@ -5,8 +5,8 @@
 // A page change under an open menu closes it too: a menu or pane from the page you left is never left over the next one.
 // Checked by test/drive_app_back.mjs (part=3).
 import { S } from "../core/store.js";
-const OPEN = "[aria-haspopup]:not([aria-haspopup=false])[aria-expanded=true], dialog[open], .scrim, aside.qa, aside.panel, .ink-focus, .st-view";   // .ink-focus: the Write page, shut by its Escape; .st-view: the study call (study.js), shut by its h2back event
-const isOpen = () => [...document.querySelectorAll(OPEN)].some(e => e.getClientRects().length);
+const OVER = "[aria-haspopup]:not([aria-haspopup=false])[aria-expanded=true], dialog[open], .scrim, aside.qa, aside.panel, .ink-focus, .st-view, html[data-drawer] .la-pinb", FIND = ".cm-find[data-finding]", OPEN = `${OVER}, ${FIND}`;   // .la-pinb: the phone's menu (looka.js), shut by its Escape; .cm-find: the chat's search box, opened by its button; .ink-focus: the Write page, shut by its Escape; .st-view: the study call (study.js), shut by its h2back event
+const shown = sel => [...document.querySelectorAll(sel)].some(e => e.getClientRects().length), isOpen = () => shown(OPEN);
 const MARK = "h2back";
 let pushed = false, queued = false, closing = false;
 // taking: the Back that takes the extra entry off is on its way (history.back() lands later). A page change before it lands (a link, or a test's
@@ -35,7 +35,7 @@ function landed() {
 const STEPS = [
   () => { const v = [...document.querySelectorAll(".st-view")].filter(e => e.getClientRects().length).pop(); return !!v && !v.dispatchEvent(new Event("h2back", { cancelable: true })); },
   () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); },
-  () => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })),
+  () => ((!shown(OVER) && document.querySelector(FIND)) || document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })),   // the search box gets its own: with words in it, no other Escape shuts it
   () => [...document.querySelectorAll(".scrim")].filter(e => e.getClientRects().length).pop()?.click(),
   () => [...document.querySelectorAll("[aria-haspopup]:not([aria-haspopup=false])[aria-expanded=true]")].filter(e => e.getClientRects().length).pop()?.click(),
 ];
@@ -95,8 +95,9 @@ function panelBack() {
     if (!open || (history.state && history.state[PV])) return;
     const top = location.href;
     // A waiting item's conversation (look A's Reply and Comment, quick.js openConv) has no address, but it is what the classic look's reply
-    // pane was, and Back closed that: its entry is the same address again, and the Back to the one under closes it as for a file.
-    if (!pvParam()) { if (/^chat:/.test(detail || "") && !(S.app && S.app.guest)) history.pushState({ [PV]: 1 }, "", top); return; }
+    // pane was, and Back closed that: its entry is the same address again, and the Back to the one under closes it as for a file. So does This chat,
+    // opened by hand over the messages (data-hand).
+    if (!pvParam()) { if ((/^chat:/.test(detail || "") || document.querySelector("aside.pv[data-hand]")) && !(S.app && S.app.guest)) history.pushState({ [PV]: 1 }, "", top); return; }
     const u = new URL(top); u.searchParams.delete("panel");
     history.replaceState(history.state, "", u.pathname + u.search + u.hash);
     history.pushState({ [PV]: 1 }, "", top);
@@ -145,7 +146,7 @@ export function backCloses() {
     ? [...m.addedNodes, ...m.removedNodes].some(n => n.nodeType === 1 && (n.matches?.(OPEN) || n.querySelector?.(OPEN)))
     : m.attributeName !== "class" || !!m.target.matches?.("[aria-haspopup],dialog,.scrim,aside.qa,aside.panel,.ink-focus,.st-view");
   new MutationObserver(ms => { if (!queued && ms.some(relevant)) { queued = true; requestAnimationFrame(check); } })
-    .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-expanded", "open", "class"] });
+    .observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-expanded", "open", "class", "data-finding"] });
   addEventListener("popstate", e => {
     const own = taking && Date.now() - taking.t <= 10e3;
     if (taking && landed()) return;

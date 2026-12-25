@@ -14,11 +14,21 @@ const SHARE_IN = "share-in", SHARED = "hive-shared", PARTS = "hive-old-parts";  
 const WRITES_BUT_SHARE = WRITES.map(r => ({ ...r, condition: { not: { or: [{ not: r.condition }, { urlPattern: new URL(SHARE_IN, self.location.href).pathname }] } } }));
 const addWrites = e => e.addRoutes(WRITES_BUT_SHARE).catch(() => e.addRoutes(WRITES)).catch(() => {});
 self.addEventListener("install", e => {
-  e.waitUntil(Promise.all([e.addRoutes ? addWrites(e) : null, caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})]));
+  e.waitUntil(Promise.all([e.addRoutes ? addWrites(e) : null, caches.open(CACHE).then(c => c.addAll(SHELL).then(() => Promise.race([keepLoaded(c), wait(20e3)]))).catch(() => {})]));
   self.skipWaiting();
 });
+const wait = ms => new Promise(r => setTimeout(r, ms));
+// The first visit loads its scripts and styles before this worker is there to keep them, so the app opened empty with no connection until a second
+// visit. The page names them all with their version; the browser still has them, so this asks the Hive for next to nothing.
+async function keepLoaded(c) {
+  const page = await c.match("index.html"), html = page ? await page.text() : "";
+  const urls = [...new Set([...html.matchAll(/<(?:link|script)\b[^>]*\s(?:href|src)="((?:js|css)\/[^"]+\?v=[^"]+)"/g)].map(m => new URL(m[1], self.location.href).href))];
+  const one = async () => { for (let u; (u = urls.shift());) try { const r = new Request(u); if (!await c.match(r)) await keep(c, r, await fetch(r)); } catch (err) { /* the next visit keeps it */ } };
+  await Promise.all(Array.from({ length: 8 }, one));
+}
 self.addEventListener("activate", e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== SHARED && k !== PARTS).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+const SLOW_MS = 3000, isApp = u => ["./", "index.html"].some(p => new URL(p, self.location.href).pathname === u.pathname);   // not a shared page or a TV page
 const cacheable = u => u.origin === self.location.origin && !/\/(api|login|logout|events|stream|files|share)(\/|$)/.test(u.pathname);
 self.addEventListener("fetch", e => {
   const r = e.request;
@@ -27,10 +37,16 @@ self.addEventListener("fetch", e => {
   let u; try { u = new URL(r.url); } catch (err) { return; }
   if (!cacheable(u)) return;
   if (u.search.startsWith("?v=")) { e.respondWith(versioned(r)); return; }
-  e.respondWith(fetch(r).then(res => {
+  const net = fetch(r).then(res => {
     if (res.ok && res.type === "basic") { const copy = res.clone(); caches.open(CACHE).then(c => c.put(r, copy)).catch(() => {}); }
     return res;
-  }).catch(() => caches.match(r, { ignoreSearch: r.mode !== "navigate" }).then(m => m || (r.mode === "navigate" ? caches.match("index.html") : undefined) || Response.error())));
+  });
+  const saved = () => caches.match(r, { ignoreSearch: r.mode !== "navigate" }).then(m => m || (r.mode === "navigate" ? caches.match("index.html") : undefined));
+  const answer = net.catch(() => saved().then(m => m || Response.error()));
+  // Opening the app on a link that is connected but dead: the saved copy after 3 s, when there is one. The answer is still kept when it comes, for the next time.
+  if (r.mode !== "navigate" || !isApp(u)) { e.respondWith(answer); return; }
+  e.waitUntil(net.catch(() => {}));
+  e.respondWith(Promise.race([answer, wait(SLOW_MS).then(saved).then(m => m || answer, () => answer)]));
 });
 // The page's own css and js carry their file's version in the address (dash.py index_html), so a kept one is right for as long as the page asks for it.
 // Only an answer the Hive marks as that very version is kept, and it takes the place of the file's older ones. With no network any version will do.
@@ -39,11 +55,14 @@ async function versioned(r) {
   if (had) return had;
   let res;
   try { res = await fetch(r); } catch (err) { return (c && await c.match(r, { ignoreSearch: true }).catch(() => null)) || Response.error(); }
-  if (c && res.ok && /\bimmutable\b/.test(res.headers.get("cache-control") || "")) {
-    const copy = res.clone();
-    c.put(r, copy).then(() => c.keys(r, { ignoreSearch: true })).then(ks => Promise.all(ks.filter(k => k.url !== r.url).map(k => c.delete(k)))).catch(() => {});
-  }
+  if (c) keep(c, r, res.clone()).catch(() => {});
   return res;
+}
+async function keep(c, r, res) {
+  if (!res.ok || !/\bimmutable\b/.test(res.headers.get("cache-control") || "")) return;
+  await c.put(r, res);
+  const ks = await c.keys(r, { ignoreSearch: true });
+  await Promise.all(ks.filter(k => k.url !== r.url).map(k => c.delete(k)));
 }
 // A share from another app: keep its words and files in a cache of their own, then open a new conversation with them in the box (composer.js
 // takeShared reads ?shared=ID and deletes the entry). Nothing is sent: the person reads it, adds to it, and presses Send.

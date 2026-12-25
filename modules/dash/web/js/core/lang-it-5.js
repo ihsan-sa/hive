@@ -151,6 +151,7 @@ export default {
   "Needed again": "Necessario di nuovo",
   "Unarchive": "Ripristina dall'archivio",
   "Out of the list until something new is for you": "Fuori dall'elenco finché non c'è qualcosa di nuovo per te",
+  "Grey, at the bottom of the list, until something new is for you": "In grigio, in fondo alla lista, finché non c'è qualcosa di nuovo per te",
   "Close the menu": "Chiudi il menu",
   "Give it a name of your own. Only the dash shows it.": "Dagli un nome tuo. Lo mostra solo il pannello.",
   "Back among the others": "Di nuovo tra le altre",

@@ -171,6 +171,7 @@ export default {
   "Move later": "Später einordnen",
   "Name it…": "Benenn es…",
   "Not set up yet: see Settings › This device": "Noch nicht eingerichtet: siehe Einstellungen › Dieses Gerät",
+  "Not set up yet: see Settings › Devices and sign-in": "Noch nicht eingerichtet: siehe Einstellungen › Geräte und Anmeldung",
   "On the timeline": "Auf der Zeitleiste",
   "Or paste or drop them in the box": "Oder in das Feld einfügen oder ziehen",
   "Otherwise it is called by its first words": "Sonst heißt sie nach ihren ersten Worten",

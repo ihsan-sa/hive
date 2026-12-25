@@ -441,17 +441,23 @@ def judge(asks_, ents=None, said=None, timeout=120, call=None, cache=None, save=
                 if v.get("key") or v.get("like"): second.append(x)
                 else: settle(x, v)
     def older(x):   # what the prompt had no room for is read before anything folds, and what bears on the ask goes to the larger model
-        if not x[6].get("rest"): return x
         left = min(timeout, end - time.time()) if end else timeout
         try: got = newer(x, call, left, save) if left >= 3 else 1 / 0
         except Exception as e: return x, {"key": None, "why": "not judged", "err": f"older posts unread: {type(e).__name__}: {e}"[:160]}
         if got is None: return x, {"key": None, "why": "more was posted since than one look can read", "no": ["long"]}
         return (*x[:6], {**x[6], "new": got + x[6]["new"]})
-    if any(x[6].get("rest") for x in second):
-        with concurrent.futures.ThreadPoolExecutor(4) as p: read = list(p.map(older, second))
+    long = [x for x in second if x[6].get("rest")]
+    if long:   # asked first without its older posts: most of these show whatever those say (43 of 47 on 2026-12-25), so they are read only for an ask that would fold, before the two looks that can fold it
+        fold, parts = [], list(batches(long))
+        with concurrent.futures.ThreadPoolExecutor(4) as p:
+            for part, vs in zip(parts, p.map(lambda part: ask(part, SURE), parts)):
+                for x, v in zip(part, vs):
+                    if v.get("key"): fold.append(x)
+                    else: settle(x, v)
+            read = list(p.map(older, fold))
         for r in read:
             if len(r) == 2: settle(*r)
-        second = [r for r in read if len(r) > 2]
+        second = [x for x in second if not x[6].get("rest")] + [r for r in read if len(r) > 2]
     held, parts = [], list(batches(second))
     pool = concurrent.futures.ThreadPoolExecutor(4) if end and parts else None
     twin = [pool.submit(ask, part, SURE) for part in parts for _ in (0, 1)] if pool else []

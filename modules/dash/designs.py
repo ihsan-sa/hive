@@ -1,7 +1,7 @@
 """A design's revisions for the side panel's viewers (web/js/preview/cad.js): what is newest, what changed, and any past one.
 
-A design is a KiCad board with its schematic sheets, project and rules, in one folder, or any other file (a model, a chip layout, a
-result) by itself. Its revisions are the git commits that touched those files, numbered from 1; files saved since the last commit are
+A design is a KiCad board with its project, its rules and the schematic sheets it is made of, in its folder and in others (shownfile.py's sheets()),
+or any other file (a model, a chip layout, a result) by itself. Its revisions are the git commits that touched those files, numbered from 1; files saved since the last commit are
 the newest revision too, marked as a draft. ref="origin/main" reads the merged design instead of the files in the folder (designlist.py).
 A past revision is written from git's own objects into the drawing cache, and cad.py draws it like any other file. Nothing here
 writes in the design's folder or its repo, and git runs no program the repo names: no filter, text converter, hook, monitor,
@@ -178,25 +178,18 @@ def repo_of(f):
     return r
 
 
-def _mine(name, stem):
-    """Whether a file name in the design's folder belongs to the design: every sheet, and the board, project and rules of its own name."""
-    return name.endswith(".kicad_sch") or name in (stem + ".kicad_pcb", stem + ".kicad_pro", stem + ".kicad_dru")
-
-
-def _part(name, f): return _mine(name, f.stem) if f.name.endswith(KICAD) else name == f.name   # any other file is a design by itself
-
-
 def limit(name): return MAX_FILE if name.endswith(KICAD) else MAX_ALL
 
 
 def files_of(f):
-    """The design's files as they are on disk now."""
-    f = Path(f); out = []
-    for x in sorted(f.parent.iterdir()) if f.name.endswith(KICAD) else [f]:
+    """The design's files as they are on disk now: {path from its folder: the file}. Like in git, one behind a link isn't there."""
+    f = Path(f).resolve(); out = {}
+    for n in sorted({*S.sheets_of(f), *(f.stem + e for e in KICAD)}) if f.name.endswith(KICAD) else [f.name]:
+        x = Path(os.path.normpath(f.parent / n))
         try:
-            if _part(x.name, f) and not x.is_symlink() and x.is_file() and x.stat().st_size <= limit(x.name): out.append(x)
-        except OSError: pass
-    return out[:MAX_FILES]
+            if x.resolve() == x and x.is_file() and x.stat().st_size <= limit(x.name) and S.may(x): out[n] = x
+        except (OSError, RuntimeError): pass
+    return dict(list(out.items())[:MAX_FILES])
 
 
 def _blob_id(x):
@@ -215,18 +208,50 @@ def _blob_id(x):
     return h.hexdigest()
 
 
-def _tree(repo, rev, folder, one=""):
-    """{path under the design's folder: (blob id, size)} for the KiCad files of one commit, or only the file named one. Links and submodules are left out."""
+def _ls(repo, rev, paths):
+    """{path: (blob id, size)} of these files in one commit, or of a folder's own files when the path ends in /. Paths are from the repo's top, "" for all it
+    has there. Links and submodules are left out."""
     out = {}
-    raw = _git(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", rev, "--", *([(folder + "/" if folder else "") + one] if folder or one else []))
-    for e in raw.split(b"\0"):
-        if not e: continue
-        meta, _, name = e.partition(b"\t"); mode, kind, oid, size = meta.split()
-        p = name.decode("utf-8", "surrogateescape")
-        if kind != b"blob" or mode == b"120000" or not size.isdigit(): continue
-        p = p[len(folder) + 1:] if folder else p
-        if p == one if one else p.endswith(KICAD) or p in TABLES: out[p] = (oid.decode(), int(size))
+    for e in _git(repo, "ls-tree", "-l", "-z", "--full-tree", rev, *(["--", *paths] if "" not in paths else [])).split(b"\0"):
+        meta, _, name = e.partition(b"\t"); a = meta.split()
+        if len(a) == 4 and a[1] == b"blob" and a[0] != b"120000" and a[3].isdigit(): out[name.decode("utf-8", "surrogateescape")] = a[2].decode(), int(a[3])
     return out
+
+
+_SHEETS = {}
+def sheets_in(repo, blobs):
+    """{blob id: the sheet files that schematic names}, read from git's objects together and kept: a content never changes."""
+    with _L: out = {b: _SHEETS[b] for b in blobs if b in _SHEETS}
+    todo = sorted(set(blobs) - out.keys())
+    if not todo: return out
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryFile(dir=CACHE) as raw:
+        _git(repo, "cat-file", "--batch", data="".join(b + "\n" for b in todo).encode(), timeout=60, out=raw); raw.seek(0)
+        for b in todo:
+            head = raw.readline().split()
+            if len(head) == 3: out[b] = S.sheets_in(raw.read(int(head[2])).decode("utf-8", "replace")); raw.read(1)
+    with _L:
+        if len(_SHEETS) > 20000: _SHEETS.clear()
+        _SHEETS.update(out)
+    return out
+
+
+def _path(folder, name):
+    """A path from the design's folder as one from the repo's top, or None when it leads out of the repo."""
+    q = os.path.normpath(os.path.join(folder, name)); return None if q.startswith(("/", "../")) or q == ".." else q
+
+
+def _tree(repo, rev, folder, f):
+    """{path from the design's folder: (blob id, size)} of the files the design has in one commit, and of the tables that name its libraries."""
+    pre = folder + "/" if folder else ""; got = {p[len(pre):]: v for p, v in _ls(repo, rev, [pre] if f.name.endswith(KICAD) else [pre + f.name]).items()}
+    if not f.name.endswith(KICAD): return got
+    here = [n for n in got if n.endswith(KICAD)]
+    def read(ps):
+        away = {q: p for p in ps if p not in got and (q := _path(folder, p))}
+        if away: got.update((away[q], v) for q, v in _ls(repo, rev, sorted(away)).items() if q in away)
+        ids = {p: got[p][0] for p in ps if p in got and got[p][1] <= MAX_FILE}; names = sheets_in(repo, ids.values())
+        return {p: names[b] for p, b in ids.items() if b in names}
+    return {n: got[n] for n in sorted({*S.sheets(f.stem, here, read), *(f.stem + e for e in KICAD), *TABLES}) if n in got}
 
 
 REFS = ("origin/main", "origin/master")
@@ -253,34 +278,64 @@ def _what(names, stem):
     return w
 
 
+BESIDE = lambda f, repo: None   # designlist.py: the other folder in the repo that holds this board too (latest/ beside kicad/)
+
+
 def commits(f, ref=""):
-    """The commits that touched the design, newest first: {rev, id, t, title, body, files, what, n}. Read again only when the repo's HEAD (or ref) moves."""
-    f = Path(f); repo, folder, head = _at(f, ref); stem = f.stem
+    """The commits that touched the design, newest first: {rev, id, t, title, body, files, what, n}. Read again only when the repo's HEAD (or ref) moves.
+    A board kept in two folders (BESIDE) has one list: a commit that is only in the other one names that folder as `in`. It starts with the
+    newest commit of f's own folder, and the numbers count from the first in either, so a revision has the same number whichever file is open."""
+    f = Path(f); repo, folder, head = _at(f, ref)
     if not head: return []
-    k = (str(repo), folder, f.name if not f.name.endswith(KICAD) else stem + ".", ref)
+    two = BESIDE(f, repo) if f.name.endswith(KICAD) else None; cs = _walk(f, repo, folder, two, head, ref)
+    if two is None: return cs
+    i = next((i for i, c in enumerate(cs) if "in" not in c), None)
+    return cs[i:] if i is not None else _walk(f, repo, folder, None, head, ref) or cs   # none of its own among the newest MAX_REVS; or none at all, when latest/ has its first board and no commit yet
+
+
+def _where(repo, head, folder, f):
+    """Where a design's commits are looked for: (git's pathspecs, the folders its files are in, the files it has elsewhere). In its own folder and in the ones below
+    that hold its sheets, a sheet that is gone counts too, and one that only another design uses doesn't."""
+    esc = lambda s: re.sub(r"([\\*?\[\]])", r"\\\1", s); at = lambda d, n: f"{d}/{n}" if d else n; glob = lambda p: ":(top,glob)" + p
+    if not f.name.endswith(KICAD): return [glob(esc(at(folder, f.name)))], {folder}, set()
+    mine = {_path(folder, n) for n in _tree_kept(repo, head, folder, f) if n.endswith(".kicad_sch")}; pre = folder + "/" if folder else ""
+    dirs = {folder, *(p.rpartition("/")[0] for p in mine if p.startswith(pre))}; far = {p for p in mine if p.rpartition("/")[0] not in dirs}
+    no = [p for p in _ls(repo, head, sorted(d + "/" if d else "" for d in dirs)) if p.endswith(".kicad_sch") and p.rpartition("/")[0] in dirs and p not in mine]
+    return [*(glob(esc(at(folder, f.stem + e))) for e in KICAD), *(glob(esc(at(d, "")) + "*.kicad_sch") for d in sorted(dirs)), *(":(top,literal)" + p for p in sorted(far)),
+            *(":(top,exclude,literal)" + p for p in sorted(no))], dirs, far
+
+
+def _walk(f, repo, folder, two, head, ref):
+    """commits() of the folder and, unless it is None, of the folder two with it."""
+    stem = f.stem; k = (str(repo), folder, two, f.name if not f.name.endswith(KICAD) else stem + ".", ref); ds = (folder,) if two is None else (folder, two)
     with _L:
         c = _HIST.get(k)
         if c and c[0] == head: return c[1]
+    parts = {d: _where(repo, head, d, f) for d in ds}; spec = [x for d in ds for x in parts[d][0]]
+    if c and c[2] != spec: c = None   # other sheets than before: their history belongs to it as well
     since = [head]   # a repo that moved on is read from where it was: a big one is walked once
     if c:
         try: _git(repo, "merge-base", "--is-ancestor", c[0], head); since = [head, "^" + c[0]]
         except RuntimeError: c = None   # history was rewritten
-    esc = lambda s: re.sub(r"([\\*?\[\]])", r"\\\1", s); pre = esc(folder) + "/" if folder else ""
-    spec = [f":(top,glob){pre}{n}" for n in (("*.kicad_sch", *(esc(stem) + e for e in (".kicad_pcb", ".kicad_pro", ".kicad_dru"))) if f.name.endswith(KICAD) else (esc(f.name),))]
+        if c and _git(repo, "rev-list", "-n", "1", "--min-parents=2", *since).strip(): c, since = None, [head]   # a merge puts commits among the ones before it
     cut = os.urandom(8).hex(); by = "\x02" + cut   # no commit's own words can hold it, whatever they are; -c: with the files a merge changed itself
     raw = _git(repo, "log", "-n", str(MAX_REVS + 1), "-c", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", f"--format=%x01{cut}" + f"%x02{cut}".join(("%H", "%h", "%ct", "%s", "%b")) + f"%x03{cut}", *since, "--", *spec)
     out = []
     for part in raw.decode("utf-8", "replace").split("\x01" + cut)[1:]:
         info, _, names = part.partition("\x03" + cut); a = info.split(by, 4)
         if len(a) < 5 or not a[2].isdigit(): continue
-        ns = sorted({n.strip("\n").rsplit("/", 1)[-1] for n in names.split("\0") if n.strip("\n")})
-        out.append({"rev": a[1], "id": a[0], "t": int(a[2]), "title": "" if a[3].strip() in AUTO else a[3].strip()[:300], "body": a[4].strip()[:2000], "files": ns, "what": _what(ns, stem)})
+        by_ = {}
+        for n in filter(None, (n.strip("\n") for n in names.split("\0"))):
+            for d in ds:
+                if n in parts[d][2] or n.rpartition("/")[0] in parts[d][1]: by_.setdefault(d, set()).add(os.path.relpath("/" + n, "/" + d)); break
+        at = folder if folder in by_ or two not in by_ else two; ns = sorted(by_.get(at, ()))
+        out.append({"rev": a[1], "id": a[0], "t": int(a[2]), "title": "" if a[3].strip() in AUTO else a[3].strip()[:300], "body": a[4].strip()[:2000], "files": ns, "what": _what(ns, stem), **({"in": two} if at != folder else {})})
     if c: out += [dict(r) for r in c[1]]
     more = len(out) > MAX_REVS or bool(c and c[1] and c[1][0]["n"] is None); out = out[:MAX_REVS]
     for i, r in enumerate(out): r["n"] = None if more else len(out) - i   # a number only when the whole history is here to count
     with _L:
         if len(_HIST) > 300: _HIST.clear()
-        _HIST[k] = (head, out)
+        _HIST[k] = (head, out, spec)
     return out
 
 
@@ -351,7 +406,7 @@ def _who_in(paths, t):
 
 def _merged(f, ref):
     """state() of the merged design: its last commit there, never a draft."""
-    repo, folder, tip = _at(f, ref); tree = {n: v[0] for n, v in (_tree_kept(repo, tip, folder, f) if tip else {}).items() if _part(n, f)}
+    repo, folder, tip = _at(f, ref); tree = {n: v[0] for n, v in (_tree_kept(repo, tip, folder, f) if tip else {}).items() if n not in TABLES}
     if f.name not in tree: raise Gone(f.name)
     cs = commits(f, ref); last = cs[0] if cs else {"rev": tip[:9], "n": None, "title": "", "t": 0, "what": []}
     r = {"sig": hashlib.sha256("\n".join(f"{n}\t{b}" for n, b in sorted(tree.items())).encode("utf-8", "surrogateescape")).hexdigest()[:16], "t": last["t"], "settled": True, "draft": False, "changed": [],
@@ -371,19 +426,19 @@ def state(f, ref=""):
     sig changes when any of the design's files does. draft: some differ from the last commit; changed names them."""
     if ref: return _merged(Path(f), ref)
     f = Path(f).resolve(); fs = files_of(f); now = time.time()
-    if f not in fs:
+    if f.name not in fs:
         if f.is_file() and f.stat().st_size > limit(f.name): raise ValueError(f"{f.name} is over {limit(f.name) >> 20} MB, more than this page opens")
         raise Gone(f.name)
-    st = {x: x.stat() for x in fs}; t = max(s.st_mtime for s in st.values())
-    sig = hashlib.sha256("\n".join(f"{x.name}\t{s.st_size}\t{s.st_mtime_ns}" for x, s in st.items()).encode()).hexdigest()[:16]
+    st = {n: x.stat() for n, x in fs.items()}; t = max(s.st_mtime for s in st.values())
+    sig = hashlib.sha256("\n".join(f"{n}\t{s.st_size}\t{s.st_mtime_ns}" for n, s in st.items()).encode()).hexdigest()[:16]
     cs = commits(f); last = cs[0] if cs else None; r = {"sig": sig, "t": t, "settled": now - t > SETTLE or t > now + 60, "draft": False, "changed": [], "what": [], "total": len(cs)}
     if last:
-        repo, folder = repo_of(f); was = {n: v[0] for n, v in _tree_kept(repo, last["id"], folder, f).items() if _part(n, f)}
-        here = {x.name: _blob_id(x) for x in fs}
+        repo, folder = repo_of(f); was = {n: v[0] for n, v in _tree_kept(repo, last["id"], folder, f).items() if n not in TABLES}
+        here = {n: _blob_id(x) for n, x in fs.items() if n in was or "/" not in n or repo_of(x)[0] == repo}   # a sheet from outside this repo has no revisions in it
         r["changed"] = sorted(n for n in set(was) | set(here) if was.get(n) != here.get(n))
         r["draft"] = bool(r["changed"])
         r.update(rev=last["rev"], n=last["n"], title=last["title"], saved=last["t"])
-    else: r.update(draft=True, changed=sorted(x.name for x in fs), rev=None, n=None, title="", saved=None)
+    else: r.update(draft=True, changed=sorted(fs), rev=None, n=None, title="", saved=None)
     r["what"] = _what(r["changed"], f.stem) if r["draft"] else last["what"]
     r.update((_who(f, last["t"] if last else None, t) if r["draft"] else _who(f, cs[1]["t"] if len(cs) > 1 else None, last["t"])) or {})
     return r
@@ -392,10 +447,10 @@ def state(f, ref=""):
 _TREES = {}
 def _tree_kept(repo, rev, folder, f):
     """_tree for one full commit id: it never changes, so it is kept."""
-    one = "" if f.name.endswith(KICAD) else f.name; k = (str(repo), rev, folder, one)
+    k = (str(repo), rev, folder, f.stem + "." if f.name.endswith(KICAD) else f.name)
     with _L:
         if k in _TREES: return _TREES[k]
-    v = _tree(repo, rev, folder, one)
+    v = _tree(repo, rev, folder, f)
     with _L:
         if len(_TREES) > 500: _TREES.clear()
         _TREES[k] = v
@@ -405,9 +460,10 @@ def _tree_kept(repo, rev, folder, f):
 def history(f, ref=""):
     """Every revision for the list, newest first; the draft, when there is one, comes first with rev "draft"."""
     s = state(f, ref); f = Path(f) if ref else Path(f).resolve(); rs = commits(f, ref)
-    if ref: repo, folder, _ = _at(f, ref); who = lambda i, r: _who_merged(f, repo, folder, r["t"])
-    else: who = lambda i, r: _who(f, rs[i + 1]["t"] if i + 1 < len(rs) else None, r["t"])
-    cs = [{**{k: v for k, v in r.items() if k != "id"}, **(who(i, r) or {})} for i, r in enumerate(rs)]
+    repo, folder, _ = _at(f, ref); there = lambda r: repo / r["in"] / f.name if "in" in r else f
+    if ref: who = lambda i, r: _who_merged(f, repo, r.get("in", folder), r["t"])
+    else: who = lambda i, r: _who(there(r), rs[i + 1]["t"] if i + 1 < len(rs) else None, r["t"])
+    cs = [{**{k: v for k, v in r.items() if k not in ("id", "in")}, **(who(i, r) or {})} for i, r in enumerate(rs)]
     d = [{"rev": "draft", "t": s["t"], "title": "", "body": "", "files": s["changed"], "what": s["what"], "n": None, **{k: s[k] for k in ("who", "chat") if k in s}}] if s["draft"] else []
     return {"now": s, "revs": d + cs, "more": bool(cs) and cs[0]["n"] is None}
 
@@ -423,9 +479,8 @@ def _models(repo, commit, folder, board):
     if not want: return {}
     out, room = {}, MODELS
     for d in sorted({q.rpartition("/")[0] for q in want}):   # by folder: a board can name hundreds of files
-        for e in _git(repo, "ls-tree", "-l", "-z", "--full-tree", commit, "--", *([d + "/"] if d else [])).split(b"\0"):
-            meta, _, name = e.partition(b"\t"); a = meta.split(); p = name.decode("utf-8", "surrogateescape")
-            if len(a) == 4 and a[1] == b"blob" and a[0] != b"120000" and p in want and a[3].isdigit() and room > int(a[3]): out[p] = (a[2].decode(), int(a[3])); room -= int(a[3])
+        for p, v in _ls(repo, commit, [d + "/" if d else ""]).items():
+            if p in want and room > v[1]: out[p] = v; room -= v[1]
     return out
 
 
@@ -433,19 +488,20 @@ def at(f, rev, ref="", models=False):
     """The design's main file as it was at a revision from commits(), or with no rev as it is merged at ref: written from git's objects into the
     cache, once per content. models: with the 3D models it names from its own repo."""
     f = Path(f) if ref else Path(f).resolve(); repo, folder, tip = _at(f, ref)
-    c = next((r["id"] for r in commits(f, ref) if _is(r, rev)), None) if rev else tip if ref else None
-    if not c: raise Gone("no such revision")
-    tree = _tree_kept(repo, c, folder, f)
+    r = next((r for r in commits(f, ref) if _is(r, rev)), None) if rev else {"id": tip} if ref else None
+    if not r or not r["id"]: raise Gone("no such revision")
+    c = r["id"]; tree = _tree_kept(repo, c, folder, f)
+    if "in" in r and f.name in (other := _tree_kept(repo, c, r["in"], f)): folder, tree = r["in"], other   # a sheet that is only in its own folder is read there, as it was then
     if f.name not in tree: raise Gone(f"{f.name} wasn't there yet in that revision")
-    want = {n: v for n, v in tree.items() if v[1] <= limit(n) and not any(p in ("", ".", "..") for p in n.split("/"))}
+    want = {n: v for n, v in tree.items() if v[1] <= limit(n)}
     if f.name not in want or len(want) > MAX_FILES or sum(v[1] for v in want.values()) > MAX_ALL: raise ValueError("that revision is too big to show")
-    key = hashlib.sha256("\n".join(f"{n}\t{v[0]}" for n, v in sorted(want.items())).encode("utf-8", "surrogateescape")).hexdigest()[:24]
-    main = _write(repo, key, want, f.name)
+    key = lambda *a: hashlib.sha256("\n".join([*a, *(f"{n}\t{v[0]}" for n, v in sorted(want.items()))]).encode("utf-8", "surrogateescape")).hexdigest()[:24]
+    pre = folder + "/" if folder else ""; laid = {_path(folder, n): v for n, v in want.items()}; k = key()   # as in the repo, so what is in ../lib or ../common is where the design looks
+    far = any(n.startswith("../") for n in want); main = _write(repo, key(folder), laid, pre + f.name) if far else _write(repo, k, want, f.name)
     if not models or f.suffix != ".kicad_pcb": return main
     more = _models(repo, c, folder, main.read_text(errors="replace"))
     if not more: return main
-    pre = folder + "/" if folder else ""; want = {**{pre + n: v for n, v in want.items()}, **more}   # laid out as in the repo, so ../lib is where the board looks
-    return _write(repo, hashlib.sha256((key + "\n".join(f"{n}\t{v[0]}" for n, v in sorted(want.items()))).encode("utf-8", "surrogateescape")).hexdigest()[:24], want, pre + f.name)
+    want = {**laid, **more}; return _write(repo, key(k), want, pre + f.name)
 
 
 def _write(repo, key, want, main):
@@ -518,6 +574,7 @@ def _design(a):
     """A design named on the command line: its board, or the schematic when it has none, or any other design's file. (file, the name its comments are kept under)"""
     f = Path(a).expanduser(); f = f if f.is_absolute() or f.exists() else HOME / a
     import cad, designlist
+    globals().update(BESIDE=designlist.D.BESIDE, COPIES=designlist.D.COPIES)   # run by itself, this file is another module than the one designlist.py has
     if f.is_dir(): f = next(iter(sorted(f.glob("*.kicad_pcb")) + sorted(f.glob("*.kicad_sch"))), f)
     b = f.with_suffix(".kicad_pcb"); f = (b if f.name.endswith(KICAD) and b.is_file() else f).resolve()
     if not f.is_file() or not (designlist.is_design(f.name) or designlist.gerber.is_set(f)): sys.exit(f"no design at {a}: name a board, a schematic, a 3D model, a chip layout, a result or a set of Gerbers")

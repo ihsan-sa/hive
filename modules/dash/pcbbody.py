@@ -5,7 +5,7 @@ A shared board, a fresh clone or a work copy often comes without its library's .
 import os, re, shutil, time
 from pathlib import Path
 
-_BRACKET = re.compile(r'"(?:[^"\\]|\\.)*"|[()]'); _MODEL = re.compile(r'\(model\s+(?:"((?:[^"\\]|\\.)*)"|([^\s()"]+))'); _HIDDEN = re.compile(r"\s*(?:hide\b|\(hide\s+yes\))")
+_BRACKET = re.compile(r'"(?:[^"\\]|\\.)*"|[()]'); _MODEL = re.compile(r'\(model\s+(?:"((?:[^"\\]|\\.)*)"|([^\s()"\\][^\s()"]*))'); _HIDDEN = re.compile(r"\s*(?:hide\b|\(hide\s+yes\))")
 _PART = re.compile(r'\(footprint\s+"((?:[^"\\]|\\.)*)"')
 _SOLID = (".step", ".stp", ".STEP", ".STP")
 _SKIP = {".git", "node_modules", "venv", ".venv", "__pycache__", "site-packages"}
@@ -80,6 +80,20 @@ def needs(t):
             if not _HIDDEN.match(t, m.end(), end): names.add(name_of(m))
             m = _MODEL.search(t, end, at)
     return names, none
+
+
+def own_blocks(t):
+    """The parts a board's makers gave a plain shape of their own in place of a model, a file named BLOCK_...: the models each one shows."""
+    out, at = [], 0
+    for p in _PART.finditer(t):
+        if p.start() < at: continue
+        at = close(t, p.start()); names = []; m = _MODEL.search(t, p.end(), at)
+        while m:
+            end = close(t, m.start())
+            if not _HIDDEN.match(t, m.end(), end): names.append(name_of(m))
+            m = _MODEL.search(t, end, at)
+        if names and all(last(n).startswith("BLOCK_") for n in names): out.append(names)
+    return out
 
 
 def stands(need, board, models, top, ok):
@@ -163,3 +177,9 @@ def fill(t, board, models, top, ok, work, k):
     pro = board.with_suffix(".kicad_pro")
     if pro.is_file(): shutil.copyfile(pro, to.with_suffix(".kicad_pro"))   # the print's ${VARIABLES} are in there
     return to, blocks
+
+
+def gone(copy, t):
+    """Whether COPY, the text fill() made of a board with the text T, names a file that isn't there any more. Names T has too aren't looked at: fill() left them as they were, and a copy with one would be made again at every look."""
+    names = lambda x: {name_of(m) for m in _MODEL.finditer(x)}
+    return any(not os.path.exists(n) for n in names(copy) - names(t))

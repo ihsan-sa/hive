@@ -173,6 +173,7 @@ export default {
   "Move later": "뒤로 이동",
   "Name it…": "이름 지정…",
   "Not set up yet: see Settings › This device": "아직 설정되지 않았습니다. 설정 › 이 기기를 확인하세요",
+  "Not set up yet: see Settings › Devices and sign-in": "아직 설정되지 않았습니다. 설정 › 기기 및 로그인을 확인하세요",
   "On the timeline": "타임라인에서",
   "Or paste or drop them in the box": "또는 입력란에 붙여넣거나 끌어다 놓으세요",
   "Otherwise it is called by its first words": "지정하지 않으면 처음 몇 단어가 이름이 됩니다",

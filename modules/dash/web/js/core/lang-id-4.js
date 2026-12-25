@@ -173,6 +173,7 @@ export default {
   "Move later": "Pindahkan lebih akhir",
   "Name it…": "Beri nama…",
   "Not set up yet: see Settings › This device": "Belum disiapkan: lihat Pengaturan › Perangkat ini",
+  "Not set up yet: see Settings › Devices and sign-in": "Belum disiapkan: lihat Pengaturan › Perangkat dan proses masuk",
   "On the timeline": "Di lini masa",
   "Or paste or drop them in the box": "Atau tempel atau letakkan di kotak",
   "Otherwise it is called by its first words": "Jika tidak, dinamai dari kata-kata pertamanya",

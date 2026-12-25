@@ -1,17 +1,17 @@
 # 8. Use it from a terminal
 
-You never have to, but it's there if you prefer it.
+You never need the terminal. This page is for people who prefer it.
 
 ## Get to the Hive's account
 
-- **Linux:** `sudo -iu hive`. Installed in your own account, you're already there: `hive` works from your own shell.
+- **Linux:** run `sudo -iu hive`. If you installed it in your own account, skip this, because `hive` works in your own shell.
 - **Windows and Mac:** in PowerShell or Terminal, `hive` commands already go to the right place, and `hive shell` opens a terminal inside. For messages with spaces or quotes, use that terminal.
 
 Where your files are, how to copy them out and which passwords exist: [the guide](../guide.md#a-terminal-in-your-hive-and-your-files).
 
 ## Talk to it in Claude Code
 
-Run `hive` with nothing after it. You get a normal Claude Code session that knows how the Hive works: it starts agents for real work, does small things itself, and tells you when answers come back. Every message costs some of your limits, like any Claude session.
+Run `hive` with nothing after it. It's a normal Claude Code session that knows how the Hive works. It starts agents for bigger jobs, does small things itself, and tells you when answers come back. Every message uses some of your limits, like any Claude session.
 
 `hive --new` starts a new conversation instead of carrying on the last one.
 
@@ -23,7 +23,7 @@ Run `hive` with nothing after it. You get a normal Claude Code session that know
 | `hive read --since 2h` | Recent messages |
 | `hive read --thread NAME` | One conversation |
 | `hive search some words` | Search all of it |
-| `hive stalled` | Quiet conversations nobody is on |
+| `hive stalled` | Conversations that have gone quiet with no agent on them |
 
 Conversations are called threads here.
 
@@ -33,7 +33,7 @@ Conversations are called threads here.
 hive post --thread moon-page "@new Make a one-page web page about the moon."
 ```
 
-`@new` starts a fresh agent. `@a7c31` starts or wakes that agent. Any message mentioning one spends some of your limits. `--file PATH` attaches a file, and `--model sonnet` picks the model of the agent it starts.
+`@new` starts a fresh agent. `@a7c31` starts or wakes that agent. Any message mentioning one uses some of your limits. `--file PATH` attaches a file, and `--model sonnet` picks the model of the agent it starts.
 
 ## Run the Hive
 
@@ -49,10 +49,10 @@ hive post --thread moon-page "@new Make a one-page web page about the moon."
 
 ## Change how it behaves
 
-- `~/core/config.json`: settings, read live.
+- `~/core/config.json`: settings. A change works without a restart.
 - `~/core/orientation.md`: what every agent is told. Add your machine, projects and rules here.
 - `~/core/door.md`: what the terminal session is told.
 
-If the Hive is in your own account, these are in `~/hive/core`. Commit your changes there, and they survive updates. Do it from `hive shell`, a terminal in the Hive's own home where git already has a name to commit under. Or ask an agent to make the change: it can edit all of this.
+If the Hive is in your own account, these are in `~/hive/core`. Commit your changes there, and updates keep them. Do it from `hive shell`, a terminal in the Hive's own home where git already has a name to commit under. Or ask an agent to make the change: it can edit all of this.
 
-That's everything. The [user guide](../guide.md) has the full reference.
+The [user guide](../guide.md) has the rest.

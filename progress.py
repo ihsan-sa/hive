@@ -32,7 +32,8 @@ VERDICTS = ("held", "reverted", "inconclusive", "reverted-candidate", "unjudgeab
 # too). Never credited, counted apart with the closings, the fresh reading in --why.
 # level (rung 207, a4418's ruling 11270730c516): a non-owner's fresh reading of the row's own number sits inside a stated noise band of
 # its logged baseline (and of a window before landing, if the --why cites one), so the change didn't reach its expect. It closes the row,
-# is never credited, counts as not-held (beside reverted) in held_share, and is refused on a row with no expect or one marked a reading.
+# is never credited, counts as not-held (beside reverted) in held_share, and is refused on one marked a reading.
+# A row with no expect stands on the size it was first logged with (--gain; a8e41's ruling 1224202296cb, level_size), or is refused.
 CLOSING = ("unjudgeable", "expired", "inseparable", "level")
 LEVEL_HOW = re.compile(r"\b(?:sd|s\.d\.|stdev|std|spread|range|count|n\s*=\s*\d+|\d+\s+(?:readings?|reads|samples|cases|items|pages|runs|rows|posts))\b", re.I)
 LEVEL_PRE = re.compile(r"\bpre-?landing\b|\bbefore (?:it |the change )?land", re.I)
@@ -75,6 +76,23 @@ def level_want(e):
     up = re.search(r">|\b(?:above|over|at least|up|rises?|more|higher|increases?)\b", x, re.I)
     down = re.search(r"<|\b(?:below|under|at most|down|falls?|fewer|less|lower|decreases?)\b", x, re.I)
     return "up" if up and not down else "down" if down and not up else None
+
+def level_size(e, rows):
+    """rows: every record of row e, first one first. (gain, None) when the size e was logged with can stand in for a missing expect, else (None, why not). a8e41's ruling
+    1224202296cb: only a size in the row's first record, with its check, want and before, that the check still measures and the number can
+    reach (one that starts at 0 or above is taken for a count or a share, so it can't end below 0; a percent sized past 100 isn't caught, the judge has to see that). A size or check added later never counts."""
+    first = rows[0] if rows else {}
+    num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)
+    if not (num(first.get("gain")) and first["gain"] > 0 and first.get("check") and first.get("want") in ("up", "down") and num(first.get("before"))):
+        return None, "and no size (--gain) logged with a check in its first record"
+    if e.get("late"): return None, "and its check was attached after landing, so its size isn't about that number"
+    moved = [k for k in ("check", "want", "before", "gain", "control", "control_before") if any(k in r and r[k] != first.get(k) for r in rows)]
+    if moved: return None, f"and its {', '.join(moved)} changed after it was logged, so its size isn't about that number"
+    if first["want"] == "down" and first["before"] >= 0 and first["gain"] > first["before"]:
+        return None, f"and the size it was logged with can't be reached: {first['before']:g} can't fall by {first['gain']:g}"
+    if num(first.get("band")) and first["gain"] <= first["band"]:
+        return None, f"and its own record calls a move of {first['band']:g} noise, as big as the {first['gain']:g} it was sized at"
+    return first["gain"], None
 INSEPARABLE_H = 6
 REAL = ("held", "reverted", "reverted-candidate")
 # R47e: a row that reads a number and changes nothing (a daily reading: i0233, i0240, i0292, i0296; no where, no commit) is no change
@@ -958,33 +976,50 @@ def cmd_judge(a):
                                  f"judge it reverted (hive improve judge {a.id} reverted --why ...), never inseparable.")
         if a.verdict == "level":  # rung 207 (a4418, 11270730c516): conditions 2-6; 1 (non-owner, revisit due, three a day) is the closing's own
             if e.get("kind") == READING: sys.exit(f"hive improve judge: {a.id} was marked a reading ({e.get('reading_by')}), so it owes no verdict; level is for a change.")
-            if not e.get("expect"): sys.exit(f"hive improve judge: {a.id} has no expect on the record; level says a change didn't reach its expect, so a row with none can't take it.")
+            size = None
+            if not e.get("expect"):  # the size it was logged with may stand in (1224202296cb)
+                size, no = level_size(e, [r for r in jsonl(LEDGER) if r.get("id") == a.id])
+                if no: sys.exit(f"hive improve judge: {a.id} has no expect on the record, {no}; level says a change didn't reach what it was logged to reach.")
+            aim = f"expect: {e['expect']}" if size is None else f"sized at {size:g}, want {e['want']}"
+            if not all(math.isfinite(x) for x in (a.now, a.before, a.band, a.pre) if x is not None):
+                sys.exit("hive improve judge: level needs plain numbers for --now, --before, --band and --pre; nan or inf passes every comparison.")
             if None in (a.now, a.before, a.band) or a.band <= 0:
                 sys.exit("hive improve judge: level needs --now N (the fresh reading), --before N (the row's logged baseline) and --band N (the noise band, above 0).")
-            logged = level_baselines(e, a.why)
+            logged = level_baselines(e, a.why) if size is None else [float(e["before"])]  # a size is in the check's units, so only the check's own before
             if not logged: sys.exit(f"hive improve judge: {a.id} has no baseline number on the record, so there is no before to be level with.")
             if not any(abs(a.before - x) < 1e-9 for x in logged):
                 sys.exit(f"hive improve judge: --before {a.before:g} is not {a.id}'s logged baseline ({e.get('baseline') or e.get('before')}); level reads against the baseline it was logged with (its first number, or one after a label --why names too).")
             want = level_want(e)
-            gap = level_gap(e.get("expect"), a.before)
+            gap = level_gap(e.get("expect"), a.before) if size is None else size
             if gap is not None and gap <= a.band:  # rung 186 (b): an expect inside the band can't be told from level
-                sys.exit(f"hive improve judge: {a.id}'s expect ({e['expect']}) is {gap:g} from its baseline {a.before:g}, inside the band {a.band:g}: "
+                sys.exit(f"hive improve judge: {a.id}'s target ({aim}) is {gap:g} from its baseline {a.before:g}, inside the band {a.band:g}: "
                          f"reaching it and staying level read the same, so level says nothing. Give a narrower band from a stated spread, or judge it inconclusive.")
             if not want: sys.exit(f"hive improve judge: {a.id}'s expect ({e['expect']}) names no way for the number to move, so up or down can't be told apart from level.")
             if not (src and LEVEL_HOW.search(a.why)):
                 sys.exit("hive improve judge: level needs --why to say how the band was set (the spread: sd or range over N readings, or the set's count) and where the reading is (a file path or a post id).")
             if LEVEL_PRE.search(a.why) and a.pre is None:
                 sys.exit("hive improve judge: --why cites a window before landing, so give its level with --pre N: the reading has to be level against it too.")
-            for name, b in [("its logged baseline", a.before)] + ([("the window before landing", a.pre)] if a.pre is not None else []):
-                gain = (a.now - b) if want == "up" else (b - a.now)
+            base, base_name = a.before, "its logged baseline"
+            if size is not None:  # the size is a move of the check's number, so the check itself, now, has to be level too, not only the judge's reading
+                n, err = read_check(e)
+                if not n: sys.exit(f"hive improve judge: {a.id}'s check did not read now ({err}), and a size is only level against its own check.")
+                if e.get("control") and e.get("control_before") and n[1] is not None:
+                    if n[1] / e["control_before"] <= 0:
+                        sys.exit(f"hive improve judge: {a.id}'s control went from {e['control_before']:g} to {n[1]:g}, so it gives no baseline to be level with.")
+                    base, base_name = a.before * n[1] / e["control_before"], "its logged baseline moved with its control"
+                    if want == "down" and base >= 0 and size > base:
+                        sys.exit(f"hive improve judge: {a.id}'s size can't be reached any more: its baseline moved with its control to {base:g}, and that can't fall by {size:g}.")
+            against = [(a.now, base_name, base)] + ([(a.now, "the window before landing", a.pre)] if a.pre is not None else []) + ([(n[0], base_name, base)] if size is not None else [])
+            for got, name, b in against:
+                gain = (got - b) if want == "up" else (b - got)
                 if gain < -a.band:
-                    sys.exit(f"hive improve judge: {a.id} reads {a.now:g} against {name} {b:g}, {abs(a.now - b):g} the wrong way ({want} wanted), beyond the band {a.band:g}. "
+                    sys.exit(f"hive improve judge: {a.id} reads {got:g} against {name} {b:g}, {abs(got - b):g} the wrong way ({want} wanted), beyond the band {a.band:g}. "
                              f"That is a reading: judge it reverted (hive improve judge {a.id} reverted --why ...), never level.")
                 if gain > a.band:
-                    sys.exit(f"hive improve judge: {a.id} reads {a.now:g} against {name} {b:g}, {abs(a.now - b):g} the right way ({want} wanted), beyond the band {a.band:g}. "
+                    sys.exit(f"hive improve judge: {a.id} reads {got:g} against {name} {b:g}, {abs(got - b):g} the right way ({want} wanted), beyond the band {a.band:g}. "
                              f"That is a reading: judge it held (hive improve judge {a.id} held --why ...), not level.")
-            a.why += (f"; level: reads {a.now:g} against its logged baseline {a.before:g}" + (f" and {a.pre:g} before landing" if a.pre is not None else "")
-                      + f", band {a.band:g}, {want} wanted; expect: {e['expect']}")
+            a.why += (f"; level: reads {a.now:g} against its logged baseline {a.before:g}" + (f" (moved with its control: {base:g})" if base != a.before else "") + (f" and {a.pre:g} before landing" if a.pre is not None else "")
+                      + f", band {a.band:g}, {want} wanted; {aim}" + (f"; its check reads {n[0]:g} now" if size is not None else ""))
         day = (now() - dt.timedelta(hours=24)).isoformat()
         mine24 = [r["judge"] for r in jsonl(LEDGER) if r.get("judge") and r.get("by") == me and r.get("verdict") in CLOSING and str(r.get("at", "")) >= day]
         if len(mine24) >= 3: sys.exit(f"hive improve judge: you closed {', '.join(mine24)} in the last 24 h; three a day is the most one judge closes. Ask another agent.")
@@ -1137,7 +1172,7 @@ def cmd_list(a):
                  "status": "landed", "revisit": min(x.get("revisit") or "9999" for x in g),
                  "what": " | ".join(x.get("what", "")[:70 // len(g) + 10] for x in g), "measure": g[0].get("measure", "")[:50], "with": ""} for g in groups]
     else:
-        rows = [{"id": e["id"], "at": e.get("at", "")[:10], "by": e.get("by"), "status": str(e.get("status")) + (f" (expect: {str(e.get('expect'))[:40]})" if e.get("status") == "level" else ""), "revisit": e.get("revisit", ""),
+        rows = [{"id": e["id"], "at": e.get("at", "")[:10], "by": e.get("by"), "status": str(e.get("status")) + ((f" (expect: {str(e['expect'])[:40]})" if e.get("expect") else f" (sized at {e['gain']:g}, want {e['want']})") if e.get("status") == "level" else ""), "revisit": e.get("revisit", ""),
                  "what": e.get("what", "")[:70], "measure": e.get("measure", "")[:50], "with": ",".join(judged_with(items, e))}
                 for e in sorted(rows, key=lambda e: e.get("at", ""))]
     table(rows, ["id", "at", "by", "status", "revisit", "what", "measure"] + (["with"] if any(r["with"] for r in rows) else []))
@@ -1822,9 +1857,9 @@ def main(argv=None):
     p.add_argument("--shared", action="store_true", help="the --check reads the number a linked landing reads (its command, or the same number now), on purpose: logged, judged together with it. Without --split or --shared such a landing is not logged")
     p.add_argument("--split", metavar="HOW", help="the --check counts only this change's own cases, though its measure names a number other landings share: say how (its rows, runs, path). Its verdict is then not made inconclusive by the overlap; a check identical to another open row's is refused")
     p.set_defaults(f=cmd_log)
-    p = sp.add_parser("judge", help="judge a landed change on its revisit date: ID held|reverted|inconclusive --why 'the number vs baseline'; expired (its case never came up) or unjudgeable (no number exists) close it with no verdict, never by its owner; level (a non-owner's fresh reading inside a stated band of the logged baseline, the row has an expect): --now N --before N --band N [--pre N]")
+    p = sp.add_parser("judge", help="judge a landed change on its revisit date: ID held|reverted|inconclusive --why 'the number vs baseline'; expired (its case never came up) or unjudgeable (no number exists) close it with no verdict, never by its owner; level (a non-owner's fresh reading inside a stated band of the logged baseline; the row has an expect, or a --gain from its first record): --now N --before N --band N [--pre N]")
     p.add_argument("id"); p.add_argument("verdict", choices=VERDICTS); p.add_argument("--why", default=""); p.add_argument("--self", action="store_true")
-    p.add_argument("--now", type=float, help="level: the fresh reading of the row's own number"); p.add_argument("--before", type=float, help="level: the row's logged baseline")
+    p.add_argument("--now", type=float, help="level: the fresh reading of the row's own number"); p.add_argument("--before", type=float, help="level: the row's logged baseline (for a row with no expect, closed on its --gain: what its check read when logged)")
     p.add_argument("--band", type=float, help="level: the noise band, set from a stated spread or count in --why"); p.add_argument("--pre", type=float, help="level: the number over a window before landing, when --why cites one")
     p.add_argument("--apart", help="FROM..TO (ISO): the number was read over a window when only this row was live, after it landed and before every row it shares a number with; a held then stays held")
     p.add_argument("--base", help="BFROM..BTO (ISO; a time with no zone is UTC), with --apart: the baseline window, ending within the hour before this row landed, with --apart starting within the hour after, the two within a fifth of each other in length; a row it shares a number with that landed a whole window before BFROM (and was never read as reverted) is live in both, so it doesn't block. --why gives the number over each"); p.set_defaults(f=cmd_judge)

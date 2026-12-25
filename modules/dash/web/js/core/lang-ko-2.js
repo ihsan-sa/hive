@@ -127,7 +127,6 @@ export default {
   "Show agents that ended": "종료된 에이전트 표시",
   "Replay": "다시 재생",
   "Live": "실시간",
-  "Threads with work": "작업이 있는 스레드",
   "Spent": "지출",
   "Posts": "글",
   "Last to end": "마지막으로 종료",

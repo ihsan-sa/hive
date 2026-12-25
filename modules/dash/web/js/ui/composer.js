@@ -10,7 +10,7 @@
 import { uploadFile } from "../core/upload.js";
 import { h, tr } from "../core/dom.js";
 import { stopNow } from "../actions.js";
-import { S, can, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, KEPT_NOTE } from "../core/store.js";
+import { S, can, emit, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, KEPT_NOTE } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { foci, focusById, focusOf, focusName, listed, threadLine } from "../core/foci.js";
 import { go, moves } from "../core/router.js";
@@ -26,7 +26,7 @@ import { approveLabel, kindOf } from "./wordkind.js";
 import { rootBox, boxOrigin, boxTakes, boxSides, focusBox, boxFiles } from "./rootbox.js";
 import { runMeta } from "./runmeta.js";
 import { delivery } from "./message.js";   // circular, used only at render time
-import { inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage, pinHold, unpinHold, holdKept } from "../ink/store.js";
+import { TOOL as INK_TOOL, inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage, pinHold, unpinHold, holdKept } from "../ink/store.js";
 import { thumb as inkThumb, sheetTitle, openFocus } from "../ink/sheet.js";
 import { afterClose } from "./backclose.js";
 import { lookA } from "./looka.js";
@@ -43,7 +43,7 @@ if (typeof document !== "undefined") document.addEventListener("focusin", e => {
   const c = e.target.classList?.contains("cp-t") && e.target.closest(".cp"); if (c) { REST.open = c.getAttribute("data-key"); c.removeAttribute("data-rest"); }
 });
 if (typeof document !== "undefined") document.addEventListener("click", e => {
-  if (!REST.open || e.target.closest?.(".cp,.pop,[role=menu],[role=listbox],dialog,.sheet") || !e.target.isConnected) return;
+  if (!REST.open || e.target.closest?.(".cp,.pop,[role=menu],[role=listbox],[role=dialog],dialog,.sheet") || !e.target.isConnected) return;
   REST.open = null; document.querySelectorAll(".cp[data-empty]").forEach(n => n.setAttribute("data-rest", ""));
 }, true);
 const CP = { update: null, side: null, th: undefined, slot: {}, focus: false, ac: null, menu: false, drag: false, sig: {}, md: new Set(), hist: null, mode: {}, sent: {} };
@@ -85,9 +85,10 @@ export function moveDraft(from, to) {
   const b = draft(to); Object.assign(b, { text: a.text, files: a.files, quote: a.quote, model: a.model, effort: a.effort }); keep(b);
   Object.assign(a, { text: "", files: [], quote: null }); keep(a);
 }
-/** Is there unsent text left in this thread's composer (this browser only)? */
+/** Is there unsent text or an unsent file left in this thread's composer (this browser only)? */
 export function hasDraft(th) {
   const d = D.get(dkey(th)); if (d && (d.text.trim() || d.files.length)) return true;
+  if (!d && HELD.has(dkey(th))) return true;
   try { return !!(JSON.parse(localStorage.getItem(dkey(th)) || "{}").text || "").trim(); } catch (e) { return false; }
 }
 /** The next new chat goes in this project (and named track in it), from a project page's New chat. auto: the page picked it, not the picker,
@@ -110,21 +111,48 @@ const FDB = "hive-draft-files", FST = "files";
 let fdb = null;
 const fopen = () => fdb || (fdb = new Promise((ok, no) => { const r = indexedDB.open(FDB, 1); r.onupgradeneeded = () => r.result.createObjectStore(FST); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }).catch(() => null));
 const fsig = fs => fs.filter(f => f.file && !f.ink).map(f => f.name + ":" + f.size).join("|");
+// The browser writes them in the background, a 3 MB one for a second or more on a busy disk. Until that is done, and for as long as the browser has
+// no room for them, a reload would lose them: the browser asks before the page goes, and a line under the files says so (some phones never ask).
+const HELD = new Set();   // the draft keys with files in the store, for hasDraft: a box not opened since the reload has none in D
+const held = (k, on) => { if (HELD.has(k) === on) return; if (on) HELD.add(k); else HELD.delete(k); emit({ drafts: true }); };   // the list's Draft mark
 function keepFiles(d) {
   const sig = fsig(d.files); if (sig === d.fsig) return; d.fsig = sig;
-  const k = dkey(d.th), v = d.files.filter(f => f.file && !f.ink).map(f => f.file);
-  fopen().then(db => { if (!db) return; const s = db.transaction(FST, "readwrite").objectStore(FST); if (v.length) s.put(v, k); else s.delete(k); }).catch(() => {});
+  const k = dkey(d.th), v = d.files.filter(f => f.file && !f.ink).map(f => f.file), n = d.fput = (d.fput || 0) + 1;
+  d.hold = v.length ? "saving" : ""; d.holdSay = d.holdSay && !!v.length;
+  if (v.length) setTimeout(() => { if (d.fput === n && d.hold === "saving" && !d.holdSay) { d.holdSay = true; refresh(); } }, 800);
+  fdo("readwrite", s => (v.length ? s.put(v, k) : s.delete(k))).then(r => {
+    if (r !== null) { held(k, !!v.length); if (FBC) FBC.postMessage(k); }
+    if (d.fput !== n) return;   // changed again meanwhile: the later write answers
+    const said = d.holdSay; d.hold = v.length && r === null ? "lost" : ""; d.holdSay = !!d.hold; if (said || d.hold) refresh();
+  });
 }
+const fromStore = v => (Array.isArray(v) ? v : []).filter(f => f instanceof Blob).map(f => ({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? URL.createObjectURL(f) : null }));
 function loadFiles(d) {
   const k = dkey(d.th);
-  fopen().then(db => db && new Promise(ok => { const r = db.transaction(FST).objectStore(FST).get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); })).then(v => {
+  fdo("readonly", s => s.get(k)).then(v => {
     if (!Array.isArray(v) || !v.length || D.get(k) !== d) return;
-    d.files.unshift(...v.filter(f => f instanceof Blob).map(f => ({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? URL.createObjectURL(f) : null })));
-    keepFiles(d); refresh();
-  }).catch(() => {});
+    const fresh = !d.files.length; d.files.unshift(...fromStore(v));
+    if (fresh) d.fsig = fsig(d.files); else keepFiles(d);   // already in the store as they are, unless one was attached meanwhile
+    refresh();
+  });
 }
+// Two tabs, one draft: the files another tab attached, removed or sent. Without this a later change here wrote over that tab's files in the store.
+const FBC = typeof BroadcastChannel === "function" ? new BroadcastChannel(FDB) : null;
+if (FBC) FBC.onmessage = e => {
+  const k = e.data, d = D.get(k);
+  fdo("readonly", s => s.get(k)).then(v => {
+    held(k, Array.isArray(v) && !!v.length);
+    if (d && D.get(k) === d && !d.hold) {   // this tab's own files still being written, or with no room for them, stay
+      const now = fromStore(v), sig = fsig(now);
+      if (sig !== fsig(d.files)) { for (const f of d.files) if (f.url && !f.ink) URL.revokeObjectURL(f.url); d.files = [...now, ...d.files.filter(f => f.ink || !f.file)]; d.fsig = sig; }
+    }
+    refresh();
+  });
+};
+addEventListener("beforeunload", e => { if ([...D.values()].some(d => d.hold && d.files.length) || OUT.some(onlyHere)) { e.preventDefault(); e.returnValue = ""; } });
 /** Run one request on the file store (IndexedDB); resolves to its result, or null when the browser has no store or refuses. */
 const fdo = (mode, f) => fopen().then(db => db && new Promise(ok => { const t = db.transaction(FST, mode), r = f(t.objectStore(FST)); t.oncomplete = () => ok(r.result === undefined ? true : r.result); t.onerror = t.onabort = () => ok(null); })).catch(() => null);
+fdo("readonly", s => s.getAllKeys()).then(v => { for (const k of Array.isArray(v) ? v : []) if (String(k).startsWith("draft:")) HELD.add(k); if (HELD.size) emit({ drafts: true }); });
 const field = th => document.querySelector(`.cp[data-key="${CSS.escape("cp:" + (th || "(new)"))}"] .cp-t`);
 // Two tabs, one draft: another tab typed, picked or sent in a thread this tab has open, so this tab's copy follows it. Without this a
 // stale copy here wrote over the other tab's text on its next keystroke, and a Send there left the sent text in this box to go twice.
@@ -166,7 +194,9 @@ export function cancelReply() {
   if (!d || !(d.reply || d.replyId)) return false;
   d.reply = null; d.replyId = null; keep(d); refresh(); return true;
 }
-export const focusComposer = () => { CP.focus = true; refresh(); };
+export const focusComposer = () => { fill(null); CP.focus = true; refresh(); };
+/** Text a button put in th's draft, shown in its box at once: a redraw leaves a box with the caret in it alone, and the home's has it from the start (arriveIn). */
+function fill(th) { const el = field(th), t = draft(th).text; if (el && el.value !== t) { el.value = t; mdSync(el); } }
 /** Ready th's box to answer: replying to post p, or with quote q over it when there is no post to reply to ({who, where, text}), the cursor there.
  *  It moves no page: the box is wherever th's composer is drawn (the side panel's, for a waiting item's Comment: ui/quick.js openQuick). */
 export function aimReply(th, p, q, focus = true, to = null) {
@@ -179,7 +209,7 @@ export function aimReply(th, p, q, focus = true, to = null) {
   return () => { const e = draft(th); if (e.text.trim() || e.files.length || e.reply !== set.reply || e.quote !== set.quote || e.to !== set.to) return; Object.assign(e, was); keep(e); refresh(); };
 }
 /** Put text in a thread's box (null: the home's) and the cursor after it, on the person's own click (Stuff to address's "Go through them with an agent"). Nothing is sent: they edit or send it. */
-export function prefill(th, text) { const d = draft(th); if (!d.text.trim()) { d.text = text; keep(d); } CP.focus = aim(th); refresh(); }
+export function prefill(th, text) { const d = draft(th); if (!d.text.trim()) { d.text = text; keep(d); fill(th); } CP.focus = aim(th); refresh(); }
 /** Address the next message in a thread to who (the To menu's choice) and put the cursor in the box. Nothing is typed for the person. */
 export function sayTo(th, who) {
   const d = draft(th); if (who) { d.to = who; keep(d); }
@@ -326,12 +356,19 @@ const UNSENT = "hive.cp.unsent";
 // a tab hears the others' changes (the storage event) so a message sent or discarded there leaves here too, and Try again claims the item
 // first, so the other tab drops it rather than offering to post it a second time.
 const TAB = Math.random().toString(36).slice(2, 10);
-const CLAIM_MS = 60000;
+// The sending tab renews its claim while it sends (deliver), so one this old belongs to a tab that was closed or killed. Were it wrong, the message
+// would only be asked for twice: the server posts a uid once (dash.py post_once).
+const CLAIM_MS = 15000;
+const NET_ERR = "no connection. It goes by itself when you're back online";
+/** Its files are on this page only: not in the browser's store (still being written, or refused) and not on the Hive yet. A reload loses them, so the browser asks first. */
+const onlyHere = x => !!x.unkept && !x.refs && x.state !== "sent";
+let storing = true;   // false: this browser keeps nothing (storage full or blocked), so a message missing from it wasn't sent elsewhere
 const readUnsent = () => { try { const v = JSON.parse(localStorage.getItem(UNSENT) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
-const writeUnsent = v => { try { v.length ? localStorage.setItem(UNSENT, JSON.stringify(v)) : localStorage.removeItem(UNSENT); } catch (e) {} };
-const claimedElsewhere = x => !!x && !!x.by && x.by !== TAB && Date.now() - (x.at || 0) < CLAIM_MS;
+const writeUnsent = v => { try { v.length ? localStorage.setItem(UNSENT, JSON.stringify(v)) : localStorage.removeItem(UNSENT); storing = true; } catch (e) { storing = false; } };
+const claimedElsewhere = x => !!x && !!x.by && x.by !== TAB && Math.abs(Date.now() - (x.at || 0)) < CLAIM_MS;   // abs: a claim from ahead of a clock that was set back would hold for as long as the clock was off
+// One still on its way is kept as "goes by itself" (net): if this tab is closed or killed before the answer, the next one sends it again.
 const pack = x => ({ uid: x.uid, th: x.th, shown: x.shown, text: x.text, wire: x.wire, reply: x.reply ? { id: x.reply.id, from: x.reply.from, text: x.reply.text, th: x.reply.th } : null,
-  quote: x.quote, about: x.about || null, ...(x.state === "sending" ? { by: TAB, at: Date.now() } : {}), to: x.to, name: x.name, model: x.model, effort: x.effort, focus: x.focus, track: x.track, t: x.t, err: x.err, net: x.net || undefined, dec: x.dec || undefined, inks: x.inks && x.inks.length ? x.inks : undefined, refs: x.refs || null, lost: x.refs ? [] : x.files.map(f => f.name).concat(x.lost || []) });
+  quote: x.quote, about: x.about || null, ...(x.state === "sending" ? { by: TAB, at: Date.now() } : {}), to: x.to, name: x.name, model: x.model, effort: x.effort, focus: x.focus, track: x.track, t: x.t, err: x.err, net: x.net || x.state === "sending" || undefined, dec: x.dec || undefined, inks: x.inks && x.inks.length ? x.inks : undefined, refs: x.refs || null, lost: x.refs ? [] : x.files.map(f => f.name).concat(x.lost || []) });
 /** Write this tab's unsent messages, keeping the ones other tabs hold; gone: uids sent, discarded or taken back into a box here. */
 function saveUnsent(gone = []) {
   const mine = OUT.filter(x => x.state === "failed" || (x.tried && x.state === "sending")), here = new Set(OUT.map(x => x.uid));
@@ -343,10 +380,10 @@ function saveUnsent(gone = []) {
 const outLoad = (it, why) => it.loading ||= fdo("readonly", s => s.get("out:" + it.uid)).then(v => {
   if (!Array.isArray(v) || it.files.length || !it.lost.every(n => v.some(f => f.name === n))) return;
   it.files = v.map(f => ({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? URL.createObjectURL(f) : null }));
-  it.lost = []; it.err = why; it.lid = ++lid; refresh();
+  it.lost = []; it.err = why; it.lid = ++lid; if (netDue(it)) netSoon(3000); refresh();   // it was left out of the first try: its file wasn't back yet
 });
 const restore = x => {
-  const why = String(x.err || "it didn't reach the Hive").replace(/\.+$/, "").replace(/\. Attach .* again$/, "");
+  const why = String(x.err || (x.net ? NET_ERR : "it didn't reach the Hive")).replace(/\.+$/, "").replace(/\. Attach .* again$/, "");
   const it = { ...x, lid: ++lid, files: [], interrupt: false, uploading: false, state: "failed", tried: true, by: undefined, at: undefined,
     err: why + (x.lost && x.lost.length ? `. Attach ${x.lost.join(", ")} again` : "") };
   if (it.lost && it.lost.length) outLoad(it, why);
@@ -371,14 +408,16 @@ function keepInk(it) {
 // A reload or a closed tab ends this tab's sends: give up their claim on the way out, so Try again works at once on the next load.
 window.addEventListener("pagehide", () => { const v = readUnsent(), my = v.filter(x => x.by === TAB); if (my.length) { for (const x of my) { delete x.by; delete x.at; } writeUnsent(v); } });
 // Another tab changed the list: drop what it sent, discarded or is sending now; show what failed there.
-window.addEventListener("storage", e => {
-  if (e.key !== UNSENT && e.key !== null) return;
+window.addEventListener("storage", e => { if (e.key === UNSENT || e.key === null) syncUnsent(); });
+let syncT = 0;
+function syncUnsent() {
   const v = readUnsent(), by = new Map(v.map(x => [x.uid, x])); let changed = false;
   for (let i = OUT.length - 1; i >= 0; i--) { const x = OUT[i]; if (x.state !== "failed") continue; const s = by.get(x.uid); if (!s || claimedElsewhere(s)) { unpinHold(x.uid); OUT.splice(i, 1); changed = true; } }
   const have = new Set(OUT.map(x => x.uid));
   for (const x of v) if (x.uid && !have.has(x.uid) && !claimedElsewhere(x)) { OUT.push(restore(x)); changed = true; }
-  if (changed) refresh();
-});
+  if (changed) { refresh(); if (!netT && OUT.some(netDue)) netSoon(); }
+  clearTimeout(syncT); if (v.some(claimedElsewhere)) syncT = setTimeout(syncUnsent, CLAIM_MS + 500);   // that tab may be killed before it is done: then its message comes back here
+}
 // The pictures of the file preview's boxes (markup.js viaBox) ride over the box as a "notes" quote, attached by rootbox.js once the box says
 // "posted" or the bubble lands. On the person's phone neither came through and the picture was lost (12011941519c): so a notes quote is also
 // attached here, whenever the person's post in that thread naming its first picture shows on the board, and the dash takes one attach per post.
@@ -444,14 +483,15 @@ export function boxSettle(it, how, id) {
 /** Messages for one thread (or null: new work) not on the board yet. */
 export function outFor(th) { prune(); const l = OUT.filter(x => x.th === (th || null)), up = onBoard(th, l); return up.size ? l.filter(x => !up.has(x)) : l; }
 // A board update can bring a post before the server's answer to its send does: its bubble isn't drawn beside it (12240846d7e7). Only not drawn:
-// it stays in OUT until the answer, so a send that fails still shows. One post hides one bubble, the oldest first.
+// it stays in OUT until the answer, so a send that fails still shows. The same for one whose answer was lost (net), until netRetry settles it.
+// One post hides one bubble, the oldest first.
 function onBoard(th, l) {
   const up = new Set(), used = new Set(); if (!th || sideMain(th)) return up;
-  for (const it of l) if (!it.boxed && !it.id && it.state === "sending") { const p = landedPost(it, used); if (p) { used.add(p.id); up.add(it); } }
+  for (const it of l) if (!it.boxed && !it.id && (it.state === "sending" || it.state === "failed" && it.net)) { const p = landedPost(it, used); if (p) { used.add(p.id); up.add(it); } }
   return up;
 }
 // A quiet resend looks as it did: no redraw. The net mark redraws one the Hive refused on its way back: it kept "goes by itself" and never went (2026-12-13).
-export const outSig = th => outFor(th).map(x => x.lid + (x.quiet && x.state === "sending" ? "failed" : x.state) + (x.net ? "n" : "") + (x.uploading ? "u" : "") + (x.keepNote ? "k" : "")).join();
+export const outSig = th => outFor(th).map(x => x.lid + (x.quiet && x.state === "sending" ? "failed" : x.state) + (x.net ? "n" : "") + (x.uploading ? "u" : "") + (x.keepNote ? "k" + x.unkept : "")).join();
 
 // The new chat a send started opens by itself, unless you moved on meanwhile (another page, or New chat again): then the page and what you
 // type stay (12240846d7e7). Still there and typing on: those words are for the chat just started, so they go along to its box.
@@ -463,14 +503,15 @@ function openSent(it) {
 }
 // quiet: a resend that goes by itself (netRetry). Its bubble keeps "Not sent … goes by itself" while it tries (message.js), it tries once with
 // no waits (netRetry has its own), and a file shows no "Uploading…": after a reload with the Hive down the bubble said "Uploading…" for 30 s.
+const ANSWER_MS = 30e3;   // no answer by then (a link that is connected but dead): "Not sent", and it goes again by itself. The server gives a repeat the first try's answer, so a slow one isn't posted twice.
 async function deliver(it, quiet) {
   it.state = "sending"; it.quiet = !!quiet; if (!quiet) { it.err = ""; it.moves = moves(); } refresh();
-  // A long upload renews this tab's claim, so another tab doesn't offer to send it a second time.
-  const claim = it.files.length ? setInterval(() => saveUnsent(), CLAIM_MS / 3) : 0;
-  if (it.tried) saveUnsent();
+  // A long upload or a slow answer renews this tab's claim, so another tab doesn't offer to send it a second time.
+  const claim = setInterval(() => saveUnsent(), CLAIM_MS / 3);
+  saveUnsent();
   try {
     if (!it.refs) { it.uploading = !it.quiet && it.files.length > 0; refresh(); const refs = []; for (const f of it.files) refs.push(await uploadFile(f.file, undefined, it.quiet)); it.refs = refs; it.uploading = false; }
-    const res = await post("/api/post", { text: it.wire, thread: sideMain(it.th) || it.th || it.name || null, reply_to: it.reply ? it.reply.id : null, files: it.refs, simple: simpleOn(), model: it.model || null, effort: simpleOn() ? null : it.effort || null, quote: it.quote || null, ...(it.interrupt ? { interrupt: true } : {}), ...(!it.th && it.focus ? { focus: it.focus, ...(it.track ? { track: it.track } : {}) } : {}), ...(kindOf(it.wire)[0] ? { plain_word: true } : {}) });   // send() sent it here, not to the card, on purpose (no card for it): dash.py stale_word
+    const res = await post("/api/post", { uid: it.uid, text: it.wire, thread: sideMain(it.th) || it.th || it.name || null, reply_to: it.reply ? it.reply.id : null, files: it.refs, simple: simpleOn(), model: it.model || null, effort: simpleOn() ? null : it.effort || null, quote: it.quote || null, ...(it.interrupt ? { interrupt: true } : {}), ...(!it.th && it.focus ? { focus: it.focus, ...(it.track ? { track: it.track } : {}) } : {}), ...(kindOf(it.wire)[0] ? { plain_word: true } : {}) }, { signal: AbortSignal.timeout?.(ANSWER_MS) });   // send() sent it here, not to the card, on purpose (no card for it): dash.py stale_word
     it.id = res.id; it.state = "sent"; it.quiet = false; const thr = it.th;
     if (inkSids(it).length) { unpinHold(it.uid); dispatchEvent(new CustomEvent("ink:sent", { detail: { th: thr, sids: inkSids(it) } })); }   // the Write page says Sent ✓ only now (sheet.js openFocus)
     if (res.id) CLAIMED.add(res.id);
@@ -481,7 +522,9 @@ async function deliver(it, quiet) {
   } catch (e) {
     // "Not sent" shows at once. On a busy disk the browser's own save of the file can take much longer than a refused upload: waiting for it here
     // kept the bubble at "Uploading…" with nothing going (k5029). A reload in that gap loses the file, so the bubble says to keep the page open.
-    if (it.unkept) setTimeout(() => { if (it.unkept && it.state === "failed") { it.keepNote = true; refresh(); } }, 800);
+    // One the browser refused to keep (no room) says that at once, and for as long as it waits.
+    it.keepNote = it.unkept === "lost" && onlyHere(it);
+    if (it.unkept === "saving") setTimeout(() => { if (it.unkept === "saving" && it.state === "failed" && onlyHere(it)) { it.keepNote = true; refresh(); } }, 800);
     it.state = "failed"; it.quiet = false; it.tried = true; it.net = unreachedErr(e); it.uploading = false;
     it.err = it.net ? NET_ERR : simpleOn() && !/sign in|read-only/.test(e.message) ? "Check your connection, then try again." : e.message;
     if (inkSids(it).length) dispatchEvent(new CustomEvent("ink:senderr", { detail: { th: it.th, sids: inkSids(it), msg: it.err, net: it.net, uid: it.uid } }));
@@ -489,10 +532,9 @@ async function deliver(it, quiet) {
   clearInterval(claim); if (it.state === "sent") fdo("readwrite", s => s.delete("out:" + it.uid));
   saveUnsent(); refresh();
 }
-// Not reached at all (offline, or the Hive down): nothing landed, so it goes again by itself (netRetry), and its bubble says so. A refusal,
-// or an answer that came too late (it may have landed), waits for Try again: posting it a second time would show it twice.
+// Not reached at all (offline, or the Hive down), or no answer came back: it goes again by itself (netRetry), and its bubble says so. It may have
+// landed, and then the server gives the first try's answer (dash.py post_once). A refusal waits for Try again.
 const unreachedErr = e => navigator.onLine === false || !!(e && e.unreached) || /couldn't be reached|connection to your Hive dropped/.test(String((e && e.message) || ""));
-const NET_ERR = "no connection. It goes by itself when you're back online";
 /** The sheets whose ink a message carries (ink-<sheet>.json from snap.js inkPack; the same names come back from the file store after a reload). */
 const inkSids = it => it.inks || (it.files || []).map(f => (/^ink-(.+)\.json$/.exec(f.name) || [])[1]).filter(Boolean);
 // Sends that didn't reach the Hive go again by themselves (SB-10): soon after the device says it is back online, and every so often while
@@ -500,8 +542,8 @@ const inkSids = it => it.inks || (it.files || []).map(f => (/^ink-(.+)\.json$/.e
 // the others hear its claim and drop their copies), one message after another, oldest first. One whose file has to be attached again waits.
 const netDue = x => x.state === "failed" && x.net && !(x.lost && x.lost.length && !x.refs);
 let netT = 0, netN = 0;
-// A connection that dropped after the Hive took the post looks the same as one that never reached it, and /api/post doesn't know a repeat:
-// before it goes again, a post from the person in that thread that ends with the words sent (the server only puts its notes and the name in
+// A connection that dropped after the Hive took the post looks the same as one that never reached it. The server posts a uid once; the page also
+// looks for itself, so the bubble settles as soon as the board has it: before it goes again, a post from the person in that thread that ends with the words sent (the server only puts its notes and the name in
 // front: dash.py person_post) and has its files, from at most 2 s before Send, settles it instead.
 function landedPost(it, used = CLAIMED) {
   if (!it.th || sideMain(it.th)) return null;   // new work and a new side chat: the post makes the thread, so there is nothing to look in
@@ -535,8 +577,11 @@ function queue(th, d, r, interrupt = false) {
   const it = { lid: ++lid, uid: TAB + "-" + Date.now().toString(36) + "-" + lid, th: th || null, text: d.text, files: d.files, reply: d.reply, quote: d.quote || null, interrupt, to: th ? r.who : null, name: th ? null : d.name.trim() || null, wire: wire(th, d, r), model: d.model || null, effort: d.effort || null, focus: th ? null : d.focus || null, track: th || !d.focus ? null : d.track || null, dec: d.dec || undefined, state: "sending", err: "", t: now() };
   const main = sideMain(th);
   if (main) { const s = SIDE.get(th) || {}; it.shown = d.text; it.tail = s.tail || ""; it.about = s.about || null; it.wire += it.tail; it.text = d.text; }
-  // With files, it is kept as unsent from now: a reload or a closed tab mid-upload leaves it here to Try again.
-  if (it.files.length) { it.tried = it.unkept = true; fdo("readwrite", s => s.put(it.files.map(f => f.file), "out:" + it.uid)).then(() => { it.unkept = false; if (it.keepNote) { it.keepNote = false; refresh(); } }); }
+  // Kept as unsent from now, words and files: a reload, or a tab closed or killed before the answer, and it goes from the next one.
+  it.tried = true;
+  if (it.files.length) { it.unkept = "saving"; fdo("readwrite", s => s.put(it.files.map(f => f.file), "out:" + it.uid)).then(r => {
+    it.unkept = r === null ? "lost" : "";   // refused (no room): the file is on this page only, and the bubble keeps saying so until it goes
+    const said = it.keepNote; it.keepNote = !!it.unkept && it.state === "failed" && onlyHere(it); if (said || it.keepNote) refresh(); }); }
   it.inks = inkSids(it); pinHold(it.uid, th, it.inks);   // its strokes stay on screen however long it waits to go (ink/store.js)
   it.old = new Set(boxPosts(it.th).filter(p => p.from === "person").map(p => p.id));   // on the board before Send: never this message
   OUT.push(it); deliver(it);
@@ -789,7 +834,8 @@ export const actions = {
     if (it.loading) { await it.loading; if (it.state !== "failed" || !OUT.includes(it)) return; }   // its kept file was still being read back after a reload; a second press meanwhile goes no further
     // Sent, discarded or being sent from another tab since this one drew it: drop it here rather than post it twice.
     const v = readUnsent(), mine = v.find(x => x.uid === it.uid);
-    if (it.tried && (!mine || claimedElsewhere(mine))) { unpinHold(it.uid); OUT.splice(OUT.indexOf(it), 1); refresh(); return; }
+    if (it.net && claimedElsewhere(mine)) return netSoon(Math.max(500, mine.at + CLAIM_MS + 200 - Date.now()));   // that tab may be gone (killed while it sent): it stays here, and goes once the claim is old
+    if (it.tried && storing && (!mine || claimedElsewhere(mine))) { unpinHold(it.uid); OUT.splice(OUT.indexOf(it), 1); refresh(); return; }
     if (it.refs || !(it.lost && it.lost.length)) { if (mine) { mine.by = TAB; mine.at = Date.now(); writeUnsent(v); } return deliver(it, quiet); }
     const lost = it.lost; actions.edit(it);
     const d = draft(it.th); d.err = `Attach ${lost.join(", ")} again, then Send.`; refresh();
@@ -1532,10 +1578,20 @@ async function newDoc(th, d) {
     }
   }
 }
-/** What can be started from a box: [key, icon, name, what it does, start]. The + menu lists them; over the signed box they are buttons (startRow). */
+/** Coming to the home or to a conversation, the caret goes in the box, so what is typed next is not lost to F (full screen) and D (the pen).
+ *  Not on a phone or a tablet, where it would raise the keyboard; not with the pen on, whose keys pick its tools; and not when the person has
+ *  since put the focus somewhere else, or something is open over the page. from: what had the focus as they came. Root's signed box is left
+ *  as it was: it is a frame, and with the caret in it the page would hear none of its own keys. */
+function arriveIn(th, from) {
+  const t = field(th), a = document.activeElement;
+  if (!t || a === t || innerWidth <= 600 || matchMedia("(pointer:coarse)").matches || (th && INK_TOOL.pen)) return;
+  if (a && a !== document.body && a !== from || a && a.matches("input,textarea,select,[contenteditable]") || document.querySelector("dialog[open],[aria-modal=true]")) return;
+  t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
+}
+/** What can be started from a box: [key, icon, name, what it does, start]. A document only where the library module, which keeps them, is installed (/api/app `writing`). The + menu lists them; over the signed box they are buttons (startRow). */
 const starts = (th, d) => [
   ["wb-new", "whiteboard", "Whiteboard", th ? "Opens this chat's whiteboard; Send puts your work here" : "Draw and write; Send starts a conversation with it", () => newBoard(th)],
-  can("files") ? ["doc-new", "doc", "Document", th ? "A page to write in; the Hive answers here" : "A page to write in, kept in Documents", () => newDoc(th, d)] : null].filter(Boolean);
+  can("files") && S.app.writing ? ["doc-new", "doc", "Document", th ? "A page to write in; the Hive answers here" : "A page to write in, kept in Documents", () => newDoc(th, d)] : null].filter(Boolean);
 /** Whiteboard and Document over the signed box: its own + has only what goes in a message, so on that page nothing else starts a document, or a whiteboard from home.
  *  Plain buttons, not a menu: a menu here would open against the framed box, and a press in the frame could not close it. */
 function startRow(th, d) {
@@ -1548,7 +1604,7 @@ function addPop(th, d, update) {
   const open = CP.menu === "add", then = f => (e, b) => { const cp = b.closest(".cp"); CP.menu = false; refresh(); f(cp); };
   // Off items say why (everyday E18f): the browser lends a microphone only to https or localhost, and voice may still be building or not on this install.
   const mic = !!(window.isSecureContext && navigator.mediaDevices), voice = !!(S.app && S.app.voice) && mic, call = phoneReady() && !inCall(), dict = phoneReady() && mic;
-  const why = ready => !mic ? "The microphone needs https, or this computer" : ready ? null : "Not set up yet: see Settings › This device";
+  const why = ready => !mic ? "The microphone needs https, or this computer" : ready ? null : lookA() ? "Not set up yet: see Settings › Devices and sign-in" : "Not set up yet: see Settings › This device";
   // When two or more off items share one reason, it is said once under them, not under each (design re-check 12-10, 7).
   const callShown = !(sideMain(th) || (th && CP.slot.side === th)), callWhy = !call && !inCall() ? why(false) : null;
   const offs = [!dict && why(false), !voice && why(S.app && S.app.voice), callShown && callWhy].filter(Boolean);
@@ -1648,7 +1704,8 @@ function filesRow(th, d) {
   return h("div", { class: "cp-files", "data-key": "files" }, d.files.map((f, i) => h("span", { class: "cp-file", "data-key": i + f.name, "data-img": f.url ? "" : null },
     f.url ? h("img", { src: f.url, alt: "" }) : h("b", null, (f.name.split(".").pop() || "file").slice(0, 4).toUpperCase()),
     h("span", { class: "cp-fn" }, h("span", null, f.name), h("span", { class: "meta" }, size(f.size))),
-    h("button", { type: "button", class: "cp-x", title: "Remove " + f.name, "aria-label": "Remove " + f.name, onclick: () => { const [x] = d.files.splice(i, 1); if (x.url) URL.revokeObjectURL(x.url); keepFiles(d); refresh(); } }, "×"))));
+    h("button", { type: "button", class: "cp-x", title: "Remove " + f.name, "aria-label": "Remove " + f.name, onclick: () => { const [x] = d.files.splice(i, 1); if (x.url) URL.revokeObjectURL(x.url); keepFiles(d); refresh(); } }, "×"))),
+    d.holdSay ? h("p", { class: "cp-hold", role: "status", "data-key": "hold" }, d.hold === "lost" ? "Your browser couldn't save these files. Send them before you close or reload this page." : "Keep this page open: its file is still being saved.") : null);
 }
 /** Who the message would reach while it works (the agent it goes to, running now), or null. Only then can it interrupt. */
 /** E203i, E203k: the running agent this box reaches, in the app's look, or null. Its Stop is here (sendStop with an empty box, stopSend with words), not in the strip. */
@@ -1700,6 +1757,7 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
   }
   const d = draft(th), r = recipient(th), k = "cp:" + (th || "(new)"), ink = th ? inkPending(th) : null, inkx = th && INKX.has(th), empty = !d.text.trim() && !d.files.length && !ink;
   if ((CP.focus === true && !side) || CP.focus === th && th || autofocus === true) { CP.focus = false; queueMicrotask(() => { const t = field(th); if (t && document.activeElement !== t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }); }
+  else if (autofocus) queueMicrotask(() => arriveIn(th, autofocus.from));
   mdSoon(th);   // after the render lands, so the layer copies the box's font and padding
   sawApproval(letGo);   // words that went out for approval and now show in their thread leave the box (the phone's return brings no ?approved)
   CP.sig[th] = (named(d.text, th) || "") + "|" + empty + "|" + isBtw(d.text) + "|" + forCard(th, d.text, d.files) + "|" + !!replyWord(th, d);
@@ -1761,7 +1819,7 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
             if ((e.key === "ArrowUp" || e.key === "ArrowDown") && histStep(th, n, e.key === "ArrowUp")) { e.preventDefault(); return; }
             if (e.key === "Tab" && histTab(th, n)) { e.preventDefault(); return; }
           }
-          if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) { const k = { b: "bold", i: "italic", e: "code", k: "link" }[e.key.toLowerCase()]; if (k) { e.preventDefault(); fmt(th, k); return; } }
+          if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) { const k = { b: "bold", i: "italic", e: "code", k: "link" }[e.key.toLowerCase()]; if (k && (n.value || k !== "link")) { e.preventDefault(); fmt(th, k); return; } }   // Ctrl+K in an empty box has nothing to link: it opens the quick switcher (switcher.js), as it does with the focus outside the box
           if (e.key === "Escape") { if (REC.state && REC.th === th) { e.preventDefault(); recStop(false); return; } if (cancelReply()) { e.stopPropagation(); e.preventDefault(); } else if (onEsc) { e.preventDefault(); e.stopPropagation(); onEsc(); } return; }
           if (e.key === "Enter" && e.shiftKey && !e.isComposing && listEnter(th, n)) { e.preventDefault(); return; }
           if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (e.ctrlKey || e.metaKey || !listEnter(th, n)) send(th); }

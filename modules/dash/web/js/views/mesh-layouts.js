@@ -116,7 +116,7 @@ function lineageLayout(data, opt) {
   const GEN = ['Started by you', 'Started by an agent', 'Started by those'];
   const heads = [];
   const colUsed = new Set([...slots.values()].map(p => p.x));   // a column nobody is in gets no heading
-  if (!tile) for (let bi = 0; bi < B; bi++) for (let g = 0; g <= maxG; g++) if (colUsed.has(colX(g, bi))) heads.push({ x: Math.round(colX(g, bi)), y: Math.max(12, pad - 8), text: GEN[g] || 'Generation ' + (g + 1) });
+  if (!tile) for (let bi = 0; bi < B; bi++) for (let g = 0; g <= maxG; g++) if (colUsed.has(colX(g, bi))) heads.push({ x: Math.round(colX(g, bi)), y: Math.max(12, pad - 8), text: GEN[g] || GEN[2] });
   const height = Math.max(yEnd + pad, ...nodes.map(n => n.y + step / 2 + pad), 360);
   return { mode: 'lineage', tile, heads, density: compact ? 'compact' : 'normal', D, cols: 2, colW: width - 2 * pad, cardW, width, height, bands: [], rings: [], clusters, nodes, spokes, handoffs,
            older: { x: pad, y: height, chips: [] }, olderCount: 0, byAgent, byThread, threadById: new Map(data.threads.map(t => [t.id, t])), pos };

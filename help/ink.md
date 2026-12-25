@@ -26,6 +26,7 @@ Marks, one per line:
 - An arrow from a note starts just past the note's end or below it, never inside its words.
 - Any mark may end with a "label" in quotes, written beside it. dashed for a dashed line; fill for a light fill inside a circle or box; exact to stop it snapping onto the person's nearby ink.
 - A note that would land on the person's picture (a photo of a question) moves below it; add exact to write on the picture on purpose. Rings, arrows and ticks stay on the picture, where they point; their labels are written on the paper beside it, so keep a label to a few words.
+- A photo of handwritten work on the sheet: in the same step as you open the picture, run `hive check-photo PATH/ink-<sheet>.json` (about 10 seconds). Two readers go through the photo line by line, each alone, and it tells you what they found and where, in the sheet's units. Do this before you mark or judge anything on the photo.
 - clear: removes your own earlier marks on that sheet. To redo marks you already sent, even earlier in the same post, start the new fence with clear, so the old ones go; your words never mention the redo.
 
 Charts, drawn by hand like the rest (good for signals, functions and data):

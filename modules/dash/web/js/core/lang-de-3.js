@@ -716,7 +716,7 @@ export default {
     [/^(\d+)% left$/, "$1 % übrig"],
     [/^(\d+) for you$/, "$1 für dich"],
     [/^(\d+) waiting on you$/, (_, n) => `${n} ${n === "1" ? "wartet" : "warten"} auf dich`],
-    [/^(\d+) working$/, "$1 arbeiten"],
+    [/^(\d+) working$/, (_, n) => n === "1" ? "1 arbeitet" : `${n} arbeiten`],
     [/^(\d+) open requests?$/, (_, n) => `${n} ${n === "1" ? "offene Anfrage" : "offene Anfragen"}`],
     [/^(\d+) things? waits? on you, newest first\.$/, (_, n) => `${n} ${n === "1" ? "Sache wartet" : "Sachen warten"} auf dich, neueste zuerst.`],
     [/^(\d+) things? waits? on you, what holds up the most first\.$/, (_, n) => `${n} ${n === "1" ? "Sache wartet" : "Sachen warten"} auf dich, was am meisten aufhält zuerst.`],
@@ -728,7 +728,7 @@ export default {
     // the usage pill's title (shell.js appBits) is in lang-es-5.js, whole: this one left its middle in English
     // E18w
     [/^Agent ([a-z][\w-]*)$/, "Agent $1"],
-    [/^(\d+) running · (\d+) (threads?|conversations?)(?: · (.+))?$/, (_, r, n, w, c) => `${r} laufen · ${n} ${n === "1" ? "Unterhaltung" : "Unterhaltungen"}${c ? " · " + c : ""}`],
+    [/^(\d+) running · (\d+) (threads?|conversations?)(?: · (.+))?$/, (_, r, n, w, c) => `${r} ${r === "1" ? "läuft" : "laufen"} · ${n} ${n === "1" ? "Unterhaltung" : "Unterhaltungen"}${c ? " · " + c : ""}`],
     [/^Who (\S+) works with: (\d+) nodes?\.$/, (_, a, n) => `Mit wem ${a} arbeitet: ${n} ${n === "1" ? "Knoten" : "Knoten"}.`],
     [/^Version (\d+) of (\d+) of this page$/, "Version $1 von $2 dieser Seite"],
     [/^An older version \((\d+) of (\d+)\), as it was then\.$/, "Eine ältere Version ($1 von $2), so wie sie damals war."],

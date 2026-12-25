@@ -2,7 +2,7 @@
 // and images stay links because this page loads nothing from elsewhere. Single line breaks are kept, as the board means them.
 // Emphasis is stricter than GFM on purpose: `*` has to open after a space or bracket, so globs and products stay as written.
 // A plain post costs what it always did: maths, footnotes and fences build only light placeholders; js/rich/ draws them near the screen.
-import { h, morph, copyText, tr } from "../core/dom.js";
+import { h, morph, copyText, tr, lit } from "../core/dom.js";
 import { icon } from "./icons.js";
 import { S } from "../core/store.js";
 import { threadHref, postHref, chatAddress } from "../core/router.js";
@@ -80,13 +80,13 @@ const QHEAD = /^([^,\n]{1,40}), ((?:[^\n]{0,24}\d{1,2}[:.h]\d{2}[^\n]{0,8})|summ
 function quoteCard(q) {
   const m = q.length > 1 && QHEAD.exec(q[0].trim());
   if (!m || !q.slice(1).some(l => l.trim())) return null;
-  const t = h("div", { class: "q-t" }, blocks(q.slice(1)));
+  const t = h("div", { class: "q-t", dir: "auto" }, blocks(q.slice(1)));
   inkChips(t);
   if (qRO) qRO.observe(t);
   // data-you, not data-own: morph (core/dom.js) reads data-own as "leave my children alone" and would keep an edited quote's old words
   // Show more opens a card the three lines cut (qRO marks it data-cut); data-keep holds what the click set through a re-render
   return h("blockquote", { class: "q-ag", "data-keep": "data-open data-cut", ...(/^(you|person)$/i.test(m[1]) || m[1] === tr("You") ? { "data-you": "" } : {}) },
-    h("span", { class: "q-who" }, h("b", null, says ? labelCodes(m[1]) : m[1]), " · " + (m[2] === "summary" ? tr("summary") : m[2])), t,
+    h("span", { class: "q-who" }, h("b", null, lit(says ? labelCodes(m[1]) : m[1])), lit(" · " + (m[2] === "summary" ? tr("summary") : m[2]))), t,
     h("button", { type: "button", class: "q-more", "aria-expanded": "false", "data-keep": "aria-expanded", onclick: (e, b) => {
       const bq = b.closest("blockquote"), open = !bq.hasAttribute("data-open"); bq.toggleAttribute("data-open", open); b.setAttribute("aria-expanded", String(open)); } },
       h("span", { class: "q-more-a" }, tr("Show more")), h("span", { class: "q-more-b" }, tr("Show less"))));
@@ -110,16 +110,17 @@ const slugOf = s => s.toLowerCase().replace(/[`*_~]|\[([^\]]*)\]\([^)]*\)/g, "$1
 const here = (slug, ...kids) => h("a", { href: "#" + slug, onclick: (e, a) => { e.preventDefault(); const t = [...(a.closest(".md") || document).querySelectorAll("[data-anchor]")].find(x => x.dataset.anchor === slug); if (t) t.scrollIntoView({ block: "start", behavior: "smooth" }); } }, ...kids);
 // A post's file, written as ~/files/<post id>/<name>: a link that opens it in the preview panel (preview.js handles the click).
 const FILE = /^(?:~|\/home\/[\w.-]+)?\/files\/([0-9a-f]{12})\/([A-Za-z0-9_][A-Za-z0-9_.-]*)$/;
-const fileRef = (id, name, ...kids) => h("a", { class: "ref", "data-kind": "file", "data-pv-key": id + "/" + name, href: `/files/${id}/${encodeURIComponent(name)}`, title: "Preview " + name }, ...kids);
+const fileRef = (id, name, ...kids) => h("a", { class: "ref", "data-kind": "file", "data-pv-key": id + "/" + name, href: `/files/${id}/${encodeURIComponent(name)}`, title: "Preview " + name }, lit(kids));
 
 // A file in a project or the kb, written as projects/x/plan.md: opens in the preview panel, which keeps showing its newest revision.
 const KBREF = new RegExp("^(?:~\\/|\\/home\\/[\\w.-]+\\/)?((?:projects|kb|modules|core|tools|investigations)\\/[\\w.-]+(?:\\/[\\w.-]+)*\\." + KBEXT + ")(" + MARKFR + ")$");
 const markOf = s => ((/#(mark=[^\s]*)$/.exec(s) || [])[1] || null);
-const kbRef = (path, ...kids) => h("a", { class: "ref", "data-kind": "kbfile", "data-pv-kb": path, "data-pv-mark": markOf(String(kids[0]?.textContent ?? kids[0] ?? "")), "data-pv-key": "kb:" + path, href: "#knowledge/" + encodeURIComponent(path), title: "Open " + path + " (live)" }, ...kids);
+const kbRef = (path, ...kids) => h("a", { class: "ref", "data-kind": "kbfile", "data-pv-kb": path, "data-pv-mark": markOf(String(kids[0]?.textContent ?? kids[0] ?? "")), "data-pv-key": "kb:" + path, href: "#knowledge/" + encodeURIComponent(path), title: "Open " + path + " (live)" }, lit(kids));
 
 const KBNAMED = new RegExp(KBREF.source.slice(1, -1) + "(?![\\w/-]|\\.\\w)", "g");
 // A file named without its folder ("REPORT.md is updated"): the conversation's own earlier mention or attachment says which one.
 // known: name -> { kb: path } or { id: post id }, set for the length of one markdown() call.
+let ours = false;   // a note the Hive itself posts (starter, dash): its sentences are the app's own words, so they stay in the word list
 let known = null, inLink = false, says = false, postAt = null, dated = false;   // says: a post's words, where an agent's code reads as its name in the app look (E10); a note or a file keeps what it wrote
 const codeName = c => (says && !inLink && S.app && S.app.app && /^@?a[0-9a-f]{4}$/.test(c) && (isAgent(c.replace("@", "")) || /\d/.test(c)) ? agentLabel(c.replace("@", "")) : null);
 const namedRef = (name, ...kids) => { const k = known && !inLink && known.get(name); return !k ? null : k.kb ? kbRef(k.kb, ...kids) : fileRef(k.id, name, ...kids); };
@@ -131,7 +132,7 @@ const HEXID = /^[0-9a-f]{12}$/;
 export const pageRefs = new Map();
 // A page ref may carry a query, #plug?fw=hello&id=0123abcd: plain words only, so a sentence's full stop stays outside it.
 const PAGEQ = /^\?[a-z]+=[\w-]+(?:&[a-z]+=[\w-]+)*/;
-const thLink = (th, mark) => h("a", { class: "ref", "data-kind": "thread", href: threadHref(th), title: "Open the conversation " + th }, mark + (HEXID.test(th) ? threadTitle(th) || th : th));
+const thLink = (th, mark) => h("a", { class: "ref", "data-kind": "thread", href: threadHref(th), title: "Open the conversation " + th }, lit(mark + (HEXID.test(th) ? threadTitle(th) || th : th)));
 function idRef(id, mark, written) {
   if (inLink) return null;
   if (S.threads && S.threads.has(id)) return thLink(id, mark);
@@ -139,7 +140,7 @@ function idRef(id, mark, written) {
   if (!p) return null;
   return h("a", { class: "ref", "data-kind": "post", "data-post": id, href: threadHref(p.th || p.thread),
     title: `Open ${p.from === "person" ? "your" : p.from + "'s"} message in ${threadTitle(p.th || p.thread) || "its conversation"}, at that message`,
-    onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(id); } }, written);
+    onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(id); } }, lit(written));
 }
 
 // [words](#comms/THREAD), [words](#thread/THREAD) or [words](#THREAD): the conversation, under the words the post gave it. An id that
@@ -156,7 +157,7 @@ function chatLink(c, kids) {
   try { return h("a", { class: "ref", "data-kind": "thread", href: postHref(c.th, c.post), title: "Open the conversation " + (threadTitle(c.th) || c.th) }, kids()); } finally { inLink = was; }
 }
 
-const link = (href, ...kids) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, ...kids);
+const link = (href, ...kids) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, lit(kids));
 
 // While inline text runs, maths sits behind a placeholder (a private-use character and its index), so the emphasis and link
 // rules can't reach into a formula. `\uE000` in a post itself turns the scan off, in mathScan.
@@ -181,7 +182,7 @@ function timed(s) {
   if (!says) parts = parts.map(p => typeof p === "string" || /^(?:\d{4}-)?\d\d-\d\d[T ]/.test(p.src) ? p : p.src);
   if (parts.every(p => typeof p === "string")) return s;
   return parts.map(p => typeof p === "string" ? p
-    : h("time", { class: "md-utc", datetime: new Date(p.t).toISOString(), title: p.src.replace(/\s?Z$/, " UTC") + " as written" }, localLabel(p.t, p.plain ? p.t : ref, p.t2)));
+    : h("time", { class: "md-utc", datetime: new Date(p.t).toISOString(), title: p.src.replace(/\s?Z$/, " UTC") + " as written" }, lit(localLabel(p.t, p.plain ? p.t : ref, p.t2))));
 }
 
 function run(s, ms) {
@@ -190,7 +191,7 @@ function run(s, ms) {
     if (m.index < at) continue;
     let end = m.index + m[0].length, node;
     if (m[1] != null) node = m[1];
-    else if (m[3] != null) { let c = raw(m[3], ms).replace(/\n/g, " "); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && FILE.exec(c), k = !said && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, c)) : k ? kbRef(k[1], h("code", null, c)) : namedRef(c, h("code", null, c)) || HEXID.test(c) && idRef(c, "", h("code", null, c)) || h("code", null, c); }
+    else if (m[3] != null) { let c = raw(m[3], ms).replace(/\n/g, " "); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && FILE.exec(c), k = !said && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, lit(c))) : k ? kbRef(k[1], h("code", null, lit(c))) : namedRef(c, h("code", null, lit(c))) || HEXID.test(c) && idRef(c, "", h("code", null, lit(c))) || h("code", null, lit(c)); }
     else if (m[5] != null && /^#docs\/[\w.-]+$/.test(m[5])) node = h("a", { class: "ref", "data-kind": "doc", "data-pv-key": "doc:" + m[5].slice(6), href: m[5], title: "Open the document " + m[5].slice(6) }, icon("doc"), run(m[4], ms));   // the chat opens it in the side panel (ui/preview.js)
     else if (m[5] != null && m[5][0] === "#" && chatTo(m[5])) node = chatLink(chatTo(m[5]), () => run(m[4], ms));
     else if (m[5] != null && anchors && m[5][0] === "#") node = here(m[5].slice(1), run(m[4], ms));
@@ -207,7 +208,7 @@ function run(s, ms) {
     else if (m[12] != null) {
       const q = !inLink && pageRefs.has(m[12]) && !(S.threads && S.threads.has(m[12])) ? (PAGEQ.exec(s.slice(end)) || [""])[0] : "";   // #plug?fw=NAME: the page with what it should show
       if (q) end += q.length;
-      node = (S.threads && S.threads.has(m[12]) ? thLink(m[12], "#") : !inLink && pageRefs.has(m[12]) && pageRefs.get(m[12])(q) ? h("a", { class: "ref", "data-kind": "page", href: "#" + m[12] + q, title: pageRefs.get(m[12])(q) }, m[0] + q) : HEXID.test(m[12]) && idRef(m[12], "#", m[0])) || m[0];
+      node = (S.threads && S.threads.has(m[12]) ? thLink(m[12], "#") : !inLink && pageRefs.has(m[12]) && pageRefs.get(m[12])(q) ? h("a", { class: "ref", "data-kind": "page", href: "#" + m[12] + q, title: pageRefs.get(m[12])(q) }, lit(m[0] + q)) : HEXID.test(m[12]) && idRef(m[12], "#", m[0])) || m[0];
     }
     else if (m[17] != null) node = idRef(m[17], "", m[0]) || m[0];
     else {
@@ -220,7 +221,7 @@ function run(s, ms) {
     out.push(node); at = end;
   }
   if (at < s.length) out.push(text(s.slice(at), ms));
-  return out;
+  return ours ? out : lit(out);
 }
 
 function inline(s) {
@@ -256,7 +257,7 @@ function sourceOf(body) {
 function sourceCard(n) {
   const s = n.src;
   return h("a", { class: "rc-src", href: s.url, target: "_blank", rel: "noopener noreferrer", title: s.url },
-    h("span", { class: "rc-src-t" }, s.title), h("span", { class: "rc-src-d" }, s.host + (s.more ? " \u00b7 " + s.more : "")));
+    h("span", { class: "rc-src-t", dir: "auto" }, lit(s.title)), h("span", { class: "rc-src-d" }, lit(s.host + (s.more ? " \u00b7 " + s.more : ""))));
 }
 const FOOT = /^\[\^([^\]\s]+)\]:[ \t]+(.*)$/;
 /** Take the definitions out of the lines, outside fences. Returns the lines left. */
@@ -367,9 +368,11 @@ function blocks(ls) {
 }
 
 /** markdown(text, files): a div.md of DOM nodes. files: what a bare file name in it links to (filesNamed). opts.dated: a file shown
- * to read, whose dated UTC times read in the reader's zone (an export renders without it, so it keeps what the file says). */
+ * to read, whose dated UTC times read in the reader's zone (an export renders without it, so it keeps what the file says).
+ * opts.ours: a post the Hive wrote itself. Each block at the top takes its direction from its own first letter (Arabic and Hebrew from
+ * the right), and what sits inside it follows: a list keeps its marks, a table its columns, on the side its words start. */
 export function markdown(text, files, post, opts) {
-  known = files || null; says = !!post; postAt = typeof post === "number" ? post : null;   // post: true, or the post's time in ms
+  ours = !!(opts && opts.ours); known = files || null; says = !!post; postAt = typeof post === "number" ? post : null;   // post: true, or the post's time in ms
   anchors = !!(opts && opts.anchors); dated = !!(opts && opts.dated); base = opts && opts.base ? String(opts.base).replace(/^\/+|\/+$/g, "") : null;
   rx = base ? INLINE_R : anchors ? INLINE_A : INLINE; slugs = anchors ? new Map() : null;
   const t = String(text ?? "").replace(/\r\n?/g, "\n");
@@ -377,11 +380,12 @@ export function markdown(text, files, post, opts) {
   notes = t.includes("[^") ? new Map() : null;
   if (notes) ls = takeNotes(ls);
   if (!notes || !notes.size) { if (notes && !notes.size) notes = null; if (/sources?|references?/i.test(t)) ls = takeSourcesLine(ls); }
-  const body = blocks(ls), got = notes && notes.size ? [...notes] : null;
+  const body = blocks(ls); for (const b of body.flat(9)) if (b && b.nodeType === 1 && !/\brc-(block|eq)\b/.test(b.className)) b.setAttribute("dir", "auto");
+  const got = notes && notes.size ? [...notes] : null;
   const allSrc = got && got.every(([, n]) => n.src);
   const end = got ? h("div", { class: "rc-fns" + (allSrc ? " rc-srcs" : "") }, allSrc ? h("div", { class: "rc-srcs-h" }, "Sources") : null,
     h("ol", null, got.map(([id, n]) => h("li", { "data-fn": id }, n.src ? sourceCard(n) : blocks(n.body))))) : null;
-  notes = known = slugs = postAt = base = null; says = anchors = dated = false; rx = INLINE;
+  notes = known = slugs = postAt = base = null; says = anchors = dated = ours = false; rx = INLINE;
   return h("div", { class: "md", "data-rich": "" }, body, end);
 }
 

@@ -1,0 +1,38 @@
+// ko: Connected apps, the switch in a chat's side panel that lets its agents read your mail, files and calendar (js/preview/apps.js). Exact English keys.
+const N = n => Number(n.replace(/,/g, "")).toLocaleString("ko-KR");
+const SELF = {
+  "Connected apps": "연결된 앱",
+  "Let this chat read your apps": "이 채팅이 내 앱을 읽게 하기",
+  "None of your logins can be read from yet.": "아직 읽을 수 있는 로그인이 없습니다.",
+  "Turning it on…": "켜는 중…",
+  "Not turned on": "켜지 못했습니다",
+  "Not turned off": "끄지 못했습니다",
+  "When your own message in this chat needs it, an agent can look things up here. It only reads: nothing is sent, changed or deleted.": "이 채팅에서 내가 직접 보낸 메시지에 필요할 때 에이전트가 여기에서 찾아볼 수 있습니다. 읽기만 하며, 보내거나 바꾸거나 지우지 않습니다.",
+  "Which login to read from": "읽을 로그인",
+  "Every chat with this on reads from the same login.": "이것을 켠 모든 채팅은 같은 로그인에서 읽습니다.",
+  "Before you turn it on": "켜기 전에",
+  "This chat's share link stops working now.": "이 채팅의 공유 링크는 지금부터 작동하지 않습니다.",
+  "This chat can't be shared again, even after you turn this off.": "끈 뒤에도 이 채팅은 다시 공유할 수 없습니다.",
+  "Codes, passwords and keys are taken out before an agent sees a mail or file. The filter misses some.": "코드, 비밀번호, 키는 에이전트가 메일이나 파일을 보기 전에 제거됩니다. 필터가 일부를 놓칠 수 있습니다.",
+  "What an agent quotes stays in this chat, in the Slack copy if you use Slack, and in your backups.": "에이전트가 인용한 내용은 이 채팅, Slack을 쓰는 경우 Slack 사본, 그리고 백업에 남습니다.",
+  "A mail can hide orders for an agent. An agent that reads one could follow them, and agents here can run commands.": "메일에 에이전트를 향한 명령이 숨어 있을 수 있습니다. 그 메일을 읽은 에이전트가 따를 수 있고, 여기 에이전트는 명령을 실행할 수 있습니다.",
+  "Pick a login first": "먼저 로그인을 고르세요",
+  "Agents in this chat can read from": "이 채팅의 에이전트가 읽을 수 있는 로그인",
+  "Nothing can be read right now:": "지금은 아무것도 읽을 수 없습니다:",
+  "Agents in this chat can't read your mail, files or calendar.": "이 채팅의 에이전트는 내 메일, 파일, 캘린더를 읽을 수 없습니다.",
+  "This was on before, so the chat can't be shared.": "전에 켠 적이 있어 이 채팅은 공유할 수 없습니다.",
+  "this chat was allowed to read your connected apps, so it can't be shared": "이 채팅은 연결된 앱을 읽도록 허용된 적이 있어 공유할 수 없습니다",
+  "it isn't one of this Hive's logins": "이 Hive의 로그인이 아닙니다",
+  "this login isn't yours to read from: it is on the never list": "이 로그인은 읽을 수 없습니다. 금지 목록에 있습니다",
+  "it isn't signed in to a Claude account here": "여기에서 Claude 계정에 로그인되어 있지 않습니다",
+  "it uses a year-long token or a key, and Claude gives those no connected apps. Sign in to this login with your Claude account in Settings": "1년짜리 토큰이나 키를 쓰며, Claude는 여기에 연결된 앱을 제공하지 않습니다. 설정에서 이 로그인에 Claude 계정으로 로그인하세요",
+  "it doesn't say which account it is": "어떤 계정인지 알 수 없습니다",
+  "the list of logins that may never be used can't be read": "절대 쓰면 안 되는 로그인 목록을 읽을 수 없습니다",
+  "the switch's file can't be read, so it counts as off": "스위치 파일을 읽을 수 없어 꺼진 것으로 봅니다",
+  __patterns: [
+    [/^This chat's ([\d,]+) share links stop working now\.$/, (_, n) => `이 채팅의 공유 링크 ${N(n)}개는 지금부터 작동하지 않습니다.`],
+    [/^One read uses about ([\d,]+) tokens\. Nothing is used until a question needs an app\.$/, (_, n) => `한 번 읽을 때 약 ${N(n)}토큰을 씁니다. 질문에 앱이 필요할 때까지는 아무것도 쓰지 않습니다.`],
+    [/^One read uses about ([\d,]+) tokens\.$/, (_, n) => `한 번 읽을 때 약 ${N(n)}토큰을 씁니다.`],
+  ],
+};
+export default SELF;

@@ -61,14 +61,35 @@ export const said = n => n === 403 ? "this sign-in isn't allowed to do that" : n
 const ask = (u, o) => fetch(u, o).catch(e => { throw Object.assign(Error(e && e.name === "TimeoutError" ? said(408) : "can't reach the server"), { unreached: true }); });   // TimeoutError: the caller's AbortSignal.timeout
 // A page's own read that failed for a passing reason (no answer, a 5xx, busy) while the store's reads may still answer: app.js tries the page again soon instead of on its timer.
 const STORE_READS = /^\/api\/(live|log|board|old-parts|approvals|feedback-drafts)$/;
+// A link that is connected but dead never answers, and then the app sat there saying nothing. The reads the page can't do without end when no
+// answer has begun by `limit`, or when an answer that began stops coming for that long. A slow Hive gets twice as long each time, up to 80 s,
+// until one answers. Other reads have no limit: some take minutes by design (a 3D model, a search of the notes).
+const LIMITED = /^\/api\/(live|log|board|approvals|feedback-drafts|app|thread-names|thread-meta|thread-status|agent-status)$/, LIMIT = 20e3;
+let limit = LIMIT;
+async function timed(u, o) {
+  const ac = new AbortController(), ms = limit; let t = 0, late = false;
+  const arm = () => { clearTimeout(t); t = setTimeout(() => { late = true; ac.abort(); }, ms); };
+  const s = o.signal, stop = () => ac.abort(s.reason);
+  if (s) { if (s.aborted) stop(); else s.addEventListener("abort", stop, { once: true }); }
+  const gone = e => { if (!late) throw e; limit = Math.min(Math.max(limit, ms * 2), 80e3); throw Object.assign(Error(said(408)), { unreached: true }); };
+  arm();
+  try {
+    const r = await ask(u, { ...o, signal: ac.signal }).catch(gone);
+    if (!r.ok || !r.body || !r.body.getReader) return r;
+    const rd = r.body.getReader(), got = [];
+    for (;;) { arm(); const { done, value } = await rd.read().catch(gone); if (done) break; got.push(value); }
+    limit = LIMIT;
+    return new Response(new Blob(got), { status: r.status, headers: r.headers });
+  } finally { clearTimeout(t); if (s) s.removeEventListener("abort", stop); }
+}
 let ownFail = () => {};
 export const onOwnFail = fn => { ownFail = fn; };
 const passing = n => !n || n === 408 || n === 429 || n >= 500;
 /** o.signal: an AbortSignal, as for post() below. */
 export async function jget(u, o) {
-  const own = !STORE_READS.test(new URL(u, location.href).pathname);
+  const at = new URL(u, location.href).pathname, own = !STORE_READS.test(at);
   let r;
-  try { r = await ask(u, { cache: "no-store", headers: activeNow() ? { "X-Hive-Active": "1" } : {}, signal: (o && o.signal) || undefined }); } catch (e) { if (own) ownFail(); throw e; }
+  try { r = await (LIMITED.test(at) ? timed : ask)(u, { cache: "no-store", headers: activeNow() ? { "X-Hive-Active": "1" } : {}, signal: (o && o.signal) || undefined }); } catch (e) { if (own) ownFail(); throw e; }
   if (r.status === 401) location.replace("/");
   if (!r.ok) { if (own && passing(r.status)) ownFail(); const e = Error(said(r.status)); e.status = r.status; throw e; }
   return r.json();
@@ -148,9 +169,10 @@ function ingestLog(items) {
     } else if (e.event === "end") {
       const s = S.open[e.name + e.session];
       // -9 right after the starter said it was handing over or tidying up is the starter's own doing, not a crash: it counts as 143, a run the hive ended.
-      const handed = e.exit === -9 && s && s.byStarter, exit = handed ? 143 : e.exit;
+      // A run the person stopped (-15, or -9 when it didn't go at once) is their own doing too, and so is any run ended by the same signal: 143, not a failure.
+      const handed = e.exit === -9 && s && s.byStarter, exit = handed || e.exit === -15 || e.by === "person_killed" ? 143 : e.exit;
       if (s) { s.end = t; s.exit = exit; delete S.open[e.name + e.session]; }
-      const th = s && s.thread, bad = exit && !handed;
+      const th = s && s.thread, bad = exit && exit !== 143;
       ledgerAdd({ t, kind: bad ? "trouble" : "agent", parts: [{ a: e.name }, bad ? ` failed (exit ${exit})` : " ended", th ? " in " : "", th ? { th } : ""] }, [bad ? "failed" : "ended", e.name, th || ""]);
     } else if (e.event === "woken" || e.event === "reaped") { const s = S.open[e.name + e.session]; if (s) s.byStarter = true; }
     else if (e.event === "killed") S.killed[e.name] = t;
@@ -246,7 +268,7 @@ const failWords = e => e && e.what ? `${READ_WORDS[e.what] || "Part of the page"
 // Behind Cloudflare Access, a lapsed sign-in turns every read into a redirect to the Access sign-in, which fetch can't follow across sites, so it looks like no answer.
 // A read with redirect: "manual" tells the two apart; reloading the page then goes through the sign-in.
 async function signInLapsed() {
-  try { return (await fetch("/api/app", { cache: "no-store", redirect: "manual" })).type === "opaqueredirect"; } catch (e) { return false; }
+  try { return (await fetch("/api/app", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout?.(8000) })).type === "opaqueredirect"; } catch (e) { return false; }
 }
 export async function poll() {
   if (polling) return; polling = true;
@@ -338,7 +360,7 @@ function streamFailed() {   // the poll runs again at once (and tells a lapsed s
 function streamTick() {
   const t = Date.now();
   if (ES.es) {
-    if (!ES.up ? t - ES.opened > 8000 : t - ES.last > 40e3) streamFailed();   // no first message, or no keepalive: something between holds the stream back
+    if (!ES.up ? t - ES.opened > 8000 : t - ES.last > 35e3) streamFailed();   // no first message, or no keepalive: something between holds the stream back
     else if (!ES.reopen && [...ES.want.values()].some(w => t - w > 4000)) openStream();   // threads nobody watches any more: the server stops reading their drafts
     return;
   }

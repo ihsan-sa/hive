@@ -6,7 +6,8 @@
 #   cc-github-deny list               the orgs, one per line, comments and blanks gone
 #   cc-github-deny check <text>...    rc 77 and one line naming the org and the list when any argument names a listed
 #                                     org AS AN OWNER — `<org>/…`, `orgs/<org>`, `github.com/<org>/…` — rc 0 otherwise.
-#                                     A repository merely called that under somebody else (`x/<org>`) is not the org.
+#                                     A port, an extra slash, `./`, `x/../`, `%XX` or `[host]` changes nothing. A
+#                                     repository merely called that under somebody else (`x/<org>`) is not the org.
 #   cc-github-deny get|store|erase    git's credential-helper protocol on stdin: `quit=true` for a listed owner, so git
 #                                     asks no other helper and the fetch or push fails naming the org; silent otherwise
 #   cc-github-deny refuse <url>       what git-remote-cc-github-deny prints for the URL git routed to it: the refusal
@@ -55,13 +56,14 @@ orgs(){   # the list, cleaned: one org per line; a line that is not an org name 
 owner_re(){   # $1 org [arg] → the ERE (use with -i) that finds it in OWNER position and nowhere else. In an ARGUMENT a
   # space after the name makes it prose (`-t "zork rules"`), on a line it ends the name (`gh repo list zork --limit 5`).
   local t='(/|[^A-Za-z0-9_.-]|$)'; [ "${2:-}" = arg ] && t='(/|[^A-Za-z0-9_. -]|$)'
-  printf '(^|[^A-Za-z0-9_./-]|(^|[^A-Za-z0-9_.-])(orgs|users|repos)/|github(usercontent)?\.com[/:])%s%s' "$1" "$t"
+  printf '(^|[^A-Za-z0-9_./-]|(^|[^A-Za-z0-9_.-])(orgs|users|repos)/|github(usercontent)?\.com\.?(:[0-9]+)?[/:]/*)%s%s' "$1" "$t"
 }
 url_owner(){   # $1 url → host and owner on stdout as "host owner"; a local path has no host, so nothing to judge
   local a=$1 p h
-  p=${a#*://}; p=${p#*@}
-  case $p in *:*) h=${p%%:*}; p=${p#*:};; *) h=${p%%/*}; p=${p#*/};; esac
-  p=${p#/}
+  p=${a#*://}; h=${p%%/*}; p=${h##*@}${p#"$h"}   # the login goes; an @ further on, in the path, stays
+  case $a in *://*) h=${p%%/*}; p=${p#*/}; h=${h%%:*};;   # in a URL what follows the host's colon is a port
+    *) case $p in *:*) h=${p%%:*}; p=${p#*:};; *) h=${p%%/*}; p=${p#*/};; esac;; esac
+  h=${h%.}; while [ "${p#/}" != "$p" ]; do p=${p#/}; done
   case $p in repos/*|orgs/*|users/*) p=${p#*/};; esac   # the API's and the site's own org-scoped paths
   printf '%s %s\n' "${h,,}" "${p%%/*}"
 }
@@ -71,17 +73,26 @@ listed(){   # $1 owner → rc 0 and the org as written on the list
   while IFS= read -r o; do [ "${o,,}" = "${1,,}" ] && { printf '%s\n' "$o"; return 0; }; done < <(orgs)
   return 1
 }
+plain(){   # $@ texts → the same with their addresses as a server reads them (the hook's plain()); nothing when there is nothing to read
+  case "$*" in *%*|*'['*|*/.*|*./*) "${ME%/*}/cc-github-deny-hook" plain "$@" 2>/dev/null;; esac
+}
+no_login(){ printf '%s' "$1" | sed -E 's#://git@#://\x01#g; s#://[^/[:space:]]*@#://#g; s#://\x01#://git@#g'; }   # `git@` is no secret, and stays
 github_host(){ case ${1,,} in github.com|*.github.com|*.githubusercontent.com) return 0;; esac; return 1; }
 
 case "${1:-}" in
   list) orgs; exit 0;;
-  check) shift
+  check) shift   # what it prints goes to an agent's screen: an address loses the login in it, and a decoded one isn't shown
+    seen=$(plain "$@")
     while IFS= read -r org; do
-      hit=$(printf '%s\n' "$@" | grep -m1 -iE "$(owner_re "$org" arg)") || continue
-      echo "cc-github-deny: refused — '$hit' names '$org', a GitHub org this box may not touch ($LIST)" >&2; exit 77
+      re=$(owner_re "$org" arg)
+      if hit=$(printf '%s\n' "$@" | grep -m1 -iE "$re"); then hit="'$(no_login "$hit")' names '$org'"
+      elif [ -n "$seen" ] && grep -qiE "$re" <<<"$seen"; then hit="an address here names '$org' once its dots, brackets and %XX are read"
+      else continue; fi
+      echo "cc-github-deny: refused — $hit, a GitHub org this box may not touch ($LIST)" >&2; exit 77
     done < <(orgs)
     exit 0;;
   refuse) u=${2:-}
+    u=$(no_login "$u")
     # git routed this URL here because `install` listed its owner; say so — and say if the list has moved on since
     read -r host owner <<<"$(url_owner "$u")"
     if github_host "$host" && org=$(listed "$owner"); then
@@ -96,8 +107,10 @@ case "${1:-}" in
       case $line in host=*) host=${line#host=};; path=*) path=${line#path=};; '') break;; esac
     done
     [ "$1" = get ] || exit 0
-    github_host "$host" || exit 0
-    org=$(listed "${path%%/*}") || exit 0
+    u=https://$host/$path; seen=$(plain "$u")
+    read -r h owner <<<"$(url_owner "${seen:-$u}")"   # a port, a dot or ./ hides no org here either
+    github_host "$h" || exit 0
+    org=$(listed "$owner") || exit 0
     echo "cc-github-deny: refused — $host/$path is under '$org', a GitHub org this box may not touch ($LIST)" >&2
     echo quit=true; exit 0;;
   install)
@@ -176,6 +189,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 n=0; f=0
 ok(){ n=$((n+1)); if [ "$2" = 0 ]; then echo "  ✓ $1"; else f=$((f+1)); echo "  ✗ $1"; fi; }
 D=${ME%/*}; H=$T/home; L=$T/deny; NOL=$T/no-such-list
+S=ssh.github.com   # GitHub's ssh by way of port 443; a whole address in here would read as somebody's email to the release's scan
 mkdir -p "$H/bin" "$T/real" "$T/bin"
 printf '# fake orgs for the selfcheck\nAcme-Denied   # the case the list spells\nzork\nnot an org name!\n\n' > "$L"
 for t in cc-github-deny gh git-remote-cc-github-deny; do ln -s "$D/$t" "$T/bin/$t"; done
@@ -195,35 +209,55 @@ r=0
 run cc-github-deny check repo clone acme-denied/x 2>"$e"; [ $? = 77 ] && grep -qF "'acme-denied/x' names 'Acme-Denied'" "$e" && grep -qF "($L)" "$e" || r=1
 run cc-github-deny check api orgs/ZORK/repos 2>/dev/null;               [ $? = 77 ] || r=1
 run cc-github-deny check pr list -R "https://github.com/Zork/y" 2>/dev/null; [ $? = 77 ] || r=1
+for u in "ssh://git@$S:443/zork/x" ssh://git@github.com:22/Zork/x https://github.com//zork/x https://github.com:443//zork/x git@github.com:/zork/x https://github.com./zork/x; do
+  run cc-github-deny check "$u" 2>/dev/null; [ $? = 77 ] || { r=1; echo "      passed: $u"; }; done
+for u in 'ssh://git@[github.com]:22/zork/x' '[git@github.com:22]:/zork/x' https://github.com/./zork/x https://github.com/../zork/x https://github.com/a/b/../../zork/x https://github.com/%7aork/x https://github.com/%2e/Acme%2DDenied/x \
+         https://api.github.com/repos/./zork/x repos/a/../zork/x git@github.com:./zork/x 'https://github.com/search?q=repo%3Azork%2Fx' https://github.com/a/b,https://github.com/../zork/x; do
+  run cc-github-deny check pr "$u" 2>"$e"; [ $? = 77 ] && grep -qiE "names '(zork|acme-denied)'" "$e" && grep -qF "($L)" "$e" || { r=1; echo "      passed: $u"; }; done
+run cc-github-deny check "https://me:s%2Fcret@${S#ssh.}/%7aork/x" 2>"$e"; [ $? = 77 ] && ! grep -qE 'cret|me:' "$e" || { r=1; echo "      a login was shown: $(cat "$e")"; }
+for u in "ssh://git@$S:443/other/zork" https://github.com//other/zork git@github.com:/zorkish/x https://example.com:443/x/zork \
+         https://github.com/./other/zork https://github.com/other/a/../zork https://github.com/other/%7aork 'ssh://git@[github.com]:22/other/zork' 'https://github.com/other/x/issues?q=is%3Aopen+zorkish' git@github.com:./other/zork; do
+  run cc-github-deny check "$u" 2>/dev/null; [ $? = 0 ] || { r=1; echo "      refused: $u"; }; done
 run cc-github-deny check repo clone other/zork 2>/dev/null;             [ $? = 0 ] || r=1     # a repo called zork is not the org
 run cc-github-deny check issue create -t "zork rules" 2>/dev/null;      [ $? = 0 ] || r=1     # a word, not an owner
 run cc-github-deny check repo clone zorkish/x 2>/dev/null;              [ $? = 0 ] || r=1     # a longer name is another org
 run cc-github-deny check api user 2>/dev/null;                          [ $? = 0 ] || r=1
 GL=$NOL run cc-github-deny check repo clone acme-denied/x 2>/dev/null;  [ $? = 0 ] || r=1
-ok "check: owner positions refused case-insensitively with the org and the list named; a same-named repo, a word and a longer name pass; no list, nothing refused" $r
+ok "check: owner positions refused case-insensitively, also behind dots, brackets and %XX, with the org and the list named and no login shown; a same-named repo, a word and a longer name pass; no list, nothing refused" $r
 
 # 3. refuse (what the remote helper prints): every URL form, any case, names the org as the list spells it and the list;
 #    a URL whose owner is no longer listed still fails, and says the config is stale and what refreshes it
 r=0
-for u in https://github.com/acme-denied/x.git git@github.com:ACME-DENIED/x ssh://git@github.com/Acme-Denied/x git://github.com/acme-denied/x http://github.com/Acme-Denied/x; do
+for u in https://github.com/acme-denied/x.git git@github.com:ACME-DENIED/x ssh://git@github.com/Acme-Denied/x git://github.com/acme-denied/x http://github.com/Acme-Denied/x \
+         "ssh://git@$S:443/acme-denied/x" https://github.com:443//Acme-Denied/x git@github.com:/acme-denied/x; do
   out=$(run cc-github-deny refuse "$u" 2>&1); rc=$?
   [ "$rc" = 1 ] && grep -qF "$u is under 'Acme-Denied'" <<<"$out" && grep -qF "($L)" <<<"$out" || { r=1; echo "      $u: rc $rc, $out"; }; done
 out=$(run cc-github-deny refuse https://github.com/ZORK/y 2>&1); grep -qF "under 'zork'" <<<"$out" || r=1
 for u in https://github.com/other/zork https://github.com/gone-org/x; do
   out=$(run cc-github-deny refuse "$u" 2>&1); rc=$?
   [ "$rc" = 1 ] && grep -qF "no longer names it" <<<"$out" && grep -qF "cc-github-deny install" <<<"$out" || { r=1; echo "      $u: rc $rc, $out"; }; done
-ok "refuse: five URL forms name the org as listed and the list; an owner the list no longer names still fails and names the install that clears the stale config" $r
+ok "refuse: eight URL forms name the org as listed and the list; an owner the list no longer names still fails and names the install that clears the stale config" $r
 
 # 4. the credential helper: quit=true and the reason for a listed owner, nothing for anyone else or another host;
 #    store and erase say nothing
 cred(){ printf 'protocol=https\nhost=%s\npath=%s\n\n' "$1" "$2" | run cc-github-deny "${3:-get}" 2>"$T/e4"; }
 r=0
 [ "$(cred github.com acme-denied/x.git)" = quit=true ] && grep -qF "under 'Acme-Denied'" "$T/e4" && grep -qF "($L)" "$T/e4" || r=1
+while read -r h p; do [ "$(cred "$h" "$p")" = quit=true ] && grep -qF "under 'zork'" "$T/e4" || { r=1; echo "      passed: $h $p"; }; done <<'HOSTS'
+github.com:443 zork/x.git
+github.com. zork/x.git
+GitHub.com.:443 ZORK/x.git
+github.com ./zork/x.git
+github.com /a/../zork/x.git
+github.com %7aork/x.git
+github.com zork/x@v_1.git
+HOSTS
+[ -z "$(cred github.com:443 other/zork.git)" ] && [ -z "$(cred github.com. ./other/zork.git)" ] && [ -z "$(cred gitlab.com:443 zork/x.git)" ] || r=1
 [ -z "$(cred github.com acme-ok/x.git)" ] && [ ! -s "$T/e4" ] || r=1
 [ -z "$(cred gitlab.com zork/x.git)" ] || r=1
 [ -z "$(cred github.com zork/x.git store)" ] && [ -z "$(cred github.com zork/x.git erase)" ] || r=1
 [ -z "$(GL=$NOL cred github.com zork/x.git)" ] || r=1
-ok "credential helper: quit=true naming the org for a listed owner; silent for another owner, another host, store, erase and no list" $r
+ok "credential helper: quit=true naming the org for a listed owner, also behind a port, a dot, ./ or %XX; silent for another owner, another host, store, erase and no list" $r
 
 # 5. install, on a ~/.gitconfig in the hand-wired shape: this helper's path replaces the old copy's, gh's own helper is
 #    kept in its place, useHttpPath is on, the include is added once, and the include holds every org, case and form.

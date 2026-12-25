@@ -41,7 +41,10 @@ export function designView(it, { signal, domain }) {
   const body = h("div", { class: "cad-body" }), foot = h("div", { class: "dgn-foot" }), rail = h("nav", { class: "dgn-rail", "aria-label": "Designs in this project", hidden: true });
   const st = { panes: {}, tab: null, rev: null, thread: () => chatOf(it), name: it.name, ref: place.ref,
     revName: () => { const e = st.rev && bar && bar.entry(st.rev); return st.rev ? tr(e && e.n ? `revision ${e.n}` : "an older revision") + ` (${st.rev})` : ""; } };   // rev: the older revision shown, null while the newest is followed
-  let now = null, follow = "", first = true, info = null, dead = false;   // now: the design as last heard of (designs.py state), follow: the save being shown, info: its project, dead: the panel went on to something else
+  const revAt = new Map();   // each save heard of, by its sig → the revision it is, "" for one in no revision yet
+  /** The revision on the screen, which a save heard of a moment ago isn't yet: what a comment is about. "" for a draft: the server names it. */
+  st.at = () => { const p = st.panes[st.tab], v = p && p.ver || ver(); return v.startsWith("r:") ? v.slice(2) : revAt.get(v.slice(2)) || ""; };
+  const began = Date.now(); let now = null, follow = "", first = true, info = null, dead = false;   // now: the design as last heard of (designs.py state), follow: the save being shown, info: its project, dead: the panel went on to something else
   const q = (more = {}) => { const p = new URLSearchParams({ path: place.path, ...more }); if (place.ref) p.set("ref", place.ref); return p; };
 
   // ---- the drawer: one room at a time (history, details, a pane's comments or layers)
@@ -188,6 +191,7 @@ export function designView(it, { signal, domain }) {
     cmp ||= Object.assign(D.compare.make({ revs: () => bar.revs(), onPick: (x, y) => compare(x, y), onClose: () => cmp.close() }), {
       close(to) { const at = st.cmp.tab; st.cmp = null; drop(cmp); cmp.node.remove(); root.removeAttribute("data-cmp"); if (!to) { show(D.compare.tabs.includes(st.tab) ? at : st.tab); bar.focus(); if (from && (from[0] === st.tab || from[1] === "comments")) st.panes[st.tab].room?.(from[1]); } } });
     if (now && now.settled && !b) follow = now.sig;
+    if (!b || now && b === now.rev) toasts.querySelector('[data-key="rev"]')?.remove();   // it offers what is opening here
     if (!st.cmp) from = room && !SHARED.includes(room.name) ? [st.tab, room.name] : null;
     rooms.shut(); st.cmp = { a, b, tab, sig: b ? "" : follow, tries: 0 }; root.setAttribute("data-cmp", ""); if (!cmp.node.isConnected) body.append(cmp.node);
     drawTabs(); dress(null); say(); return cmp.open(tab, a, b);
@@ -200,6 +204,7 @@ export function designView(it, { signal, domain }) {
   }
 
   // ---- words: which revision, and what is going on when the drawing isn't that one yet
+  const behind = () => { const p = st.panes[st.tab], v = ver(); return !st.cmp && !!p && !!p.node && p.ver !== v && p.bad !== v; };
   function say() {
     if (!bar) return;
     const p = st.panes[st.tab], v = ver(), late = !st.cmp && p && p.node && p.ver !== v;
@@ -210,7 +215,8 @@ export function designView(it, { signal, domain }) {
     if (key) toasts.querySelector(`[data-key="${key}"]`)?.remove();
     const x = h("button", { type: "button", class: "cad-ib", title: "Close", "aria-label": "Close" }, icon("close")), go = act && h("button", { type: "button", class: "btn", "data-size": "s" }, act[0]);
     const t = h("div", { class: "dgn-toast", "data-key": key }, h("span", { class: "dgn-tw" }, h("b", null, text), sub ? h("span", { class: "meta" }, sub) : null), go, x);
-    let timer = ms ? setTimeout(() => t.remove(), ms) : 0; t.addEventListener("pointerenter", () => clearTimeout(timer)); t.addEventListener("pointerleave", () => { if (ms) timer = setTimeout(() => t.remove(), 3000); });
+    const run = n => { timer = setTimeout(() => n && behind() ? run(n - 1) : last(), 500); }, last = () => { timer = setTimeout(() => t.remove(), ms); };   // the time counts from when the drawing it speaks of is there, or after a minute
+    let timer = 0; if (ms) behind() ? run(120) : last(); t.addEventListener("pointerenter", () => clearTimeout(timer)); t.addEventListener("pointerleave", () => { if (ms) timer = setTimeout(() => t.remove(), 3000); });
     x.addEventListener("click", () => t.remove()); if (go) go.addEventListener("click", () => { t.remove(); act[1](); });
     toasts.append(t); while (toasts.children.length > 2) toasts.firstChild.remove(); return t;
   }
@@ -218,21 +224,28 @@ export function designView(it, { signal, domain }) {
   // ---- staying on the newest: this copy's saves, and another copy of the design that has moved past it
   let told = "";   // the revision last spoken of
   function hear(s) {
-    const was = now; now = s; if (!was || s.sig !== was.sig || s.rev !== was.rev || !!s.draft !== !!was.draft) redet();
+    const was = now; now = s; revAt.set(s.sig, s.draft ? "" : s.rev || ""); if (!was || s.sig !== was.sig || s.rev !== was.rev || !!s.draft !== !!was.draft) redet();
     if (!was || !bar || s.rev === was.rev && !!s.draft === !!was.draft) return;
     if (s.rev !== was.rev && s.rev && s.rev !== told && s.total > was.total) {
-      told = s.rev; const back = was.rev;
+      told = s.rev; const back = was.rev, up = st.cmp && st.cmp.a === back && (!st.cmp.b || st.cmp.b === s.rev);   // up: what changed since is on the screen already
       toast(tr(s.n ? `Revision ${s.n} saved` : "New revision saved"), [s.title, s.who && tr("by") + " " + s.who].filter(Boolean).join(", "),
-        st.rev ? [tr("Show it"), () => goRev(null)] : D.compare && back ? [tr("See what changed"), () => compare(back, null)] : null, { key: "rev" });
+        st.rev ? [tr("Show it"), () => goRev(null)] : D.compare && back && !up ? [tr("See what changed"), () => compare(back, null)] : null, { key: "rev" });
     }
   }
   const stay = new Set();   // copies the person didn't want
+  let offer = null;         // the notice of a newer copy: {id, node}
   const idOf = c => (c.ref || "") + ":" + c.path;
   function newer() {
-    const c = now && now.newest; if (!c || !c.path || c.of || st.rev || st.cmp || stay.has(idOf(c)) || root.querySelector("form,textarea:focus")) return;
+    const c = now && now.newest;
+    if (offer && c && idOf(c) !== offer.id) { if (offer.node.isConnected) { offer.node.remove(); stay.delete(offer.id); } offer = null; }   // this copy went past it, or a third did: "Show it" would open an older one
+    if (!c || !c.path || c.of || st.rev || st.cmp || stay.has(idOf(c)) || root.querySelector("form,textarea:focus")) return;
     const whose = c.who ? tr("Saved by") + " " + c.who : c.title || "";
-    if (it.pin || Date.now() / 1000 - (now.saved || now.t || 0) < OWN) { stay.add(idOf(c)); return toast(tr("A newer copy of this design exists"), whose, [tr("Show it"), () => { stay.delete(idOf(c)); move(c); }], { key: "copy", ms: 0 }); }
-    const from = { ...place }; stay.add(idOf(from));
+    if (c.same && !it.pin) {   // in the board's other folder here (latest/ beside kicad/), so in the same list: the newest revision, and no other copy to choose
+      if (!free("", true)) return; const back = now.rev, late = Date.now() - began > 15000; move(c);   // late: it was saved while they looked
+      return toast(tr(!late ? "This is the newest" : c.draft ? "Newer work is in progress" : "New revision saved"), whose, D.compare && back ? [tr("See what changed"), () => compare(back, null)] : null, { key: "rev" });
+    }
+    if (it.pin || Date.now() / 1000 - ((!now.draft && now.saved) || now.t || 0) < OWN) { stay.add(idOf(c)); const node = toast(tr("A newer copy of this design exists"), whose, [tr("Show it"), () => { stay.delete(idOf(c)); move(c); }], { key: "copy", ms: 0 }); offer = { id: idOf(c), node }; return; }
+    const from = { ...place };   // not put in stay: when the work goes on there, it is offered (or shown) again
     move(c); toast(tr("This is the newest copy now"), whose, [tr("Go back"), () => { stay.add(idOf(c)); it.pin = true; move(from); }], { key: "copy", ms: 15000 });
   }
   /** Over to another copy of the same design, in place: the view, the tab and the layers stay. */

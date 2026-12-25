@@ -7,7 +7,7 @@
 // render has been mounted. A poll with nothing new touches nothing in them; a new post is appended, not redrawn, before
 // the messages still on their way (.cm-out), which sync() keeps apart.
 import { lookA, laPinned, laPin, laView, sideTop, sideFoot, laPhone, laDrawer, laDrawerOpen } from "../ui/looka.js";
-import { h, morph, tr, morphInto } from "../core/dom.js";
+import { h, morph, tr, morphInto, lit, titled } from "../core/dom.js";
 import { sideOn } from "../ui/chatlook.js";
 import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, streamDrafts } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
@@ -956,7 +956,7 @@ function searchRows(c, ctx, ws) {
   const all = C.tq.trim();
   return [
     simpleOn() ? (S.history ? null : { key: "(loading)", dim: true, title: found.length ? "Still loading older messages" : "Nothing yet, still loading older messages" }) : { key: "(everything)", href: href("comms", "~all"), title: "All messages", text: (found.length ? `${plural(total, "match", "matches")} in ${plural(found.length, app() ? "conversation" : "thread")}` : S.history ? "Nothing matches" : "Nothing yet") + (S.history ? "" : ", still loading older messages"), current: c.all, onClick: () => { if (c.all) C.q = all; else C.next = all; ctx.update(); } },
-    ...found.map(({ d, hits, rest }) => ({ key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), meta: ago(hits.at(-1).t).replace(" ago", ""),
+    ...found.map(({ d, hits, rest }) => ({ key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), own: true, meta: ago(hits.at(-1).t).replace(" ago", ""),
       lead: tierLead(d.name), onClick: open(d.name, rest.join(" ")),
       text: rest.length ? [`${hits.length > 1 ? hits.length + " · " : ""}${whoSaid(d.name, hits.at(-1).from)}: `, snippet(hits.at(-1), rest)] : `${d.posts.length} · name matches` })),
   ];
@@ -1003,13 +1003,13 @@ function askRows(c) {
   if (AI.st === "error") return note("Couldn't ask", "Try again: press Enter");
   if (AI.st === "done") {
     const rows = AI.res.filter(r => S.threads.has(r.thread)).map(r => { const d = S.threads.get(r.thread);
-      return { key: r.thread, href: threadHref(r.thread), current: c.thread === r.thread, title: railTitle(r.thread), meta: railAge(d), lead: tierLead(r.thread), text: r.why || "fits" }; });
+      return { key: r.thread, href: threadHref(r.thread), current: c.thread === r.thread, title: railTitle(r.thread), own: true, meta: railAge(d), lead: tierLead(r.thread), text: r.why || "fits" }; });
     return rows.length ? rows : note("Nothing fits", "Try other words");
   }
   const a = aiAnswer();
   if (!a) return now() - AI.at < AI_WAIT ? note("Looking…", "An agent is looking it up") : note("No answer yet", "It shows here if it comes. Claude may be at its limit");
   const also = (S.shown || []).filter(r => r.from === a.from && r.at * 1000 >= AI.at - 5000 && S.threads.has(r.thread));   // the app's box above the list holds these; the developer look has no box
-  return [...note(q, a.text, { whole: true }), ...(app() ? [] : also.map(r => ({ key: r.thread, href: threadHref(r.thread), current: c.thread === r.thread, title: railTitle(r.thread), text: r.why || "" })))];
+  return [...note(q, a.text, { whole: true }), ...(app() ? [] : also.map(r => ({ key: r.thread, href: threadHref(r.thread), current: c.thread === r.thread, title: railTitle(r.thread), own: true, text: r.why || "" })))];
 }
 // By focus: a conversation sits under its focus (core/foci.js: the tag, the focus's own thread, else its parent's), the rest under Other.
 const byFocusOn = () => app() && !simpleOn() && !C.imp && C.view === "focus";
@@ -1043,7 +1043,7 @@ function threadRows(c, ctx) {
     // The developer route keeps its one-line log row: 100+ threads have to fit.
     if (!app()) {
       const who = lp.from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return { key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), meta: railAge(d),
+      return { key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), own: true, meta: railAge(d),
         lead: [tierLead(d.name), live ? h("span", { title: "an agent is on this thread now" }, statusDot("working", { live: true })) : null],
         text: `${d.posts.length} · ${lp.from}: ${short(mdPlain(lp.text).replace(new RegExp("^(@\\S+\\s+)*" + who + ":\\s*"), ""), 60)}`, sec: secOf(d.name, null), dim: faded(d.name) };
     }
@@ -1055,9 +1055,9 @@ function threadRows(c, ctx) {
     const say = inConversation(d.name, () => railSay(rowSays(lp))), fd = inConversation(d.name, () => fadeTag(d.name));
     const tag = standWord(s, sLine);
     const from = par ? [h("span", { class: "tm-from", title: "A side conversation, started from " + threadTitle(par) }, "from " + short(threadTitle(par), 28)), " · "] : null;
-    return { key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), meta: railAge(d),
+    return { key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), own: true, meta: railAge(d),
       lead: [tierLead(d.name), standMark(s)],
-      text: [from, d.name !== c.thread && d.name !== sideChat() && hasDraft(d.name) ? [h("span", { class: "cm-draft", title: "You left unsent text in this conversation" }, "Draft"), " · "] : null, tag, tag ? " · " : null, fd, fd ? " · " : null, lp.from === "person" ? ["You: ", ...say] : say], sec: secOf(d.name, true), dim: faded(d.name) };   // no agent code on the row: the conversation names its agent
+      text: [from, d.name !== c.thread && d.name !== sideChat() && hasDraft(d.name) ? [h("span", { class: "cm-draft", title: "You left unsent text in this conversation" }, "Draft"), " · "] : null, tag, tag ? " · " : null, fd, fd ? " · " : null, lp.from === "person" ? ["You: ", ...lit(say)] : SYS.has(lp.from) ? say : lit(say)], sec: secOf(d.name, true), dim: faded(d.name) };   // no agent code on the row: the conversation names its agent
   };
   const dress = (r, th = r.key.replace(/~recent$/, "")) => {
     const im = important(th), pn = pinned(th), m = tmeta(th);
@@ -1279,7 +1279,7 @@ function laRail(c) {
   const proj = f => { const { nd, wk } = ps.get(f.id), key = nd ? "asks" : wk ? "working" : "done", on = c.focus === f.id;
     return h("li", { "data-key": "p:" + f.id, "data-quiet": ps.get(f.id).quiet ? "" : null }, h("a", { class: "la-li", href: href("focus", f.id), "aria-current": on ? "page" : null,
       title: nd ? `${focusName(f)}: waits on you` : wk ? `${focusName(f)}: agents are on it now` : focusName(f) },
-      h("span", { class: "la-li-m" }, statusDot(key, { live: wk > 0 && !nd })), h("span", { class: "la-li-t" }, focusName(f)))); };
+      h("span", { class: "la-li-m" }, statusDot(key, { live: wk > 0 && !nd })), h("span", { class: "la-li-t" }, lit(focusName(f))))); };
   // Show more and Show less look like what they do (a chevron, the accent's ink, smaller), not like a chat row (the person, 113016123f72)
   const more = (key, label, title, on, down = true) => h("button", { type: "button", class: "la-li la-more", "data-key": key, title, "aria-expanded": String(!down), onclick: on }, icon(down ? "chevron-down" : "chevron-up"), h("span", { class: "la-li-t" }, label));
   // A chat shows here when it is the person's: they wrote in it, an agent there named them, or it waits on them; a helper chat agents keep among
@@ -1303,7 +1303,7 @@ function laRail(c) {
     const tag = nd ? h("span", { class: "la-li-w", "data-tone": "warn" }, "needs you") : s && s.running ? h("span", { class: "la-li-w", "data-tone": "good" }, statusDot("working", { live: true }), "working")
       : d.last ? h("span", { class: "la-li-w la-li-ago" }, since(d.last)) : null;
     return h("li", { "data-key": "r:" + d.name, "data-sunk": low ? "" : null }, h("a", { class: "la-li lr-in", href: threadHref(d.name), "aria-current": on ? "page" : null, title: [threadTitle(d.name), standLine(s), low ? "marked not needed" : ""].filter(Boolean).join(" · ") },
-      h("span", { class: "la-li-t" }, railTitle(d.name)), !on && d.name !== sideChat() && hasDraft(d.name) ? h("span", { class: "cm-draft la-li-d", title: "You left unsent text in this conversation" }, "Draft") : null, tag),
+      h("span", { class: "la-li-t" }, titled(railTitle(d.name))), !on && d.name !== sideChat() && hasDraft(d.name) ? h("span", { class: "cm-draft la-li-d", title: "You left unsent text in this conversation" }, "Draft") : null, tag),
       nd ? null : low ? h("button", { type: "button", class: "la-li-x", title: "Bring back: up the list again", "aria-label": `Bring back: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); tryMeta(d.name, { archived: false, faded: false }, L.ctx); } }, icon("arrow-up"))
         : h("button", { type: "button", class: "la-li-x", title: "Not needed: move it to the bottom of the list", "aria-label": `Not needed: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); tryMeta(d.name, { archived: true }, L.ctx); } }, icon("close"))); };
   // the open chat shows even when it is past Show more
@@ -1538,14 +1538,14 @@ export function sideParts(th) {
   // Working ones first, then by their newest message; ten at most and a count. A side chat you asked opens in this panel, an agent's opens as the conversation it is.
   const last = k => (S.threads.get(k) || {}).last || 0, kids = [...threadChildren(th)].sort((a, b) => (kidStand(b) === "run") - (kidStand(a) === "run") || last(b) - last(a));
   const mine = sideChats(th).filter(k => !resolvedChat(k)).sort((a, b) => last(b) - last(a)), n = kids.length + mine.length, cut = kids.slice(0, Math.max(10 - mine.length, 5));
-  const rows = [...mine.slice(0, 5).map(k => { const ks = stand(k); return h("li", { class: "cs-lane", "data-key": "chat:" + k }, standMark(ks), h("button", { type: "button", class: "cs-go", title: "Open this side chat here", onclick: () => openSideChat(k, { main: th }) }, threadTitle(k)), standWord(ks)); }),
-    ...cut.map(k => { const ks = stand(k); return h("li", { class: "cs-lane", "data-key": "kid:" + k }, standMark(ks), h("a", { href: threadHref(k), title: standLine(ks) }, threadTitle(k)), standWord(ks)); })];
+  const rows = [...mine.slice(0, 5).map(k => { const ks = stand(k); return h("li", { class: "cs-lane", "data-key": "chat:" + k }, standMark(ks), h("button", { type: "button", class: "cs-go", title: "Open this side chat here", onclick: () => openSideChat(k, { main: th }) }, titled(threadTitle(k))), standWord(ks)); }),
+    ...cut.map(k => { const ks = stand(k); return h("li", { class: "cs-lane", "data-key": "kid:" + k }, standMark(ks), h("a", { href: threadHref(k), title: standLine(ks) }, titled(threadTitle(k))), standWord(ks)); })];
   const over = n - rows.length, p0 = ((S.threads.get(th) || {}).posts || [])[0];
   const par = S.history || (p0 && p0.parent) || btwParent(th) ? threadParent(th) : null;   // before the older board is in, the first message held may not be the chat's first, and a parent guessed from it named one of its own side chats
   const chats = n ? [h("ul", { class: "cs-lanes", "data-key": "lanes" }, rows),
     over > 0 || (kids.length && post) ? h("div", { class: "cs-foot" }, over > 0 ? h("span", { class: "meta" }, `and ${over} more`) : null,
       kids.length && post ? kidsButton(th, { kind: "quiet", title: "Its side conversations, under its row in the list of chats" }) : null) : null] : null;
-  return { stand: s, age: s && s.at ? stAge(s) : "", by: s && s.from ? stBy(s, th) : "", stale: !!(s && s.at && s.since), on: runs, jobs: jobList(th, true), chats, parent: par ? h("p", { class: "cs-part" }, "Part of ", h("a", { href: threadHref(par) }, threadTitle(par))) : null,
+  return { stand: s, age: s && s.at ? stAge(s) : "", by: s && s.from ? stBy(s, th) : "", stale: !!(s && s.at && s.since), on: runs, jobs: jobList(th, true), chats, parent: par ? h("p", { class: "cs-part" }, "Part of ", h("a", { href: threadHref(par) }, titled(threadTitle(par)))) : null,
     reply: post && r && s && !s.bare ? () => quoteRef(th, { who: inConversation(th, () => capFirst(agentLabel(r.from))), where: "summary", text: r.text }) : null, jump: jumpTo,
     mark: s ? h("span", { class: "cs-state", title: standLine(s) }, standMark(s), h("span", null, s.word)) : null };
 }
@@ -1567,7 +1567,7 @@ function jobList(th, side) {
   const say = t => (app() ? scrub(t) : t), key = j => `job:${j.agent}:${j.kind}:${j.since ? Math.round(j.since) : j.cmd || 0}`, dot = j => statusDot(j.off ? "quiet" : j.waits ? "queue" : "working", { live: !j.off && !j.waits }), age = j => (j.line && j.at ? ago(j.at * 1e3) : j.since ? `started ${ago(j.since * 1e3)}` : "");
   if (side) return h("div", { class: "cm-jobs cs-jobs", "data-key": "jobs", role: "status", "aria-label": "Jobs running" },
     js.slice(0, 6).map(j => h("div", { class: "cm-job", "data-key": key(j), "data-there": j.there ? "" : null, title: j.line || null }, dot(j), h("div", { class: "cs-job-t" },
-      h("div", null, j.there ? h("a", { class: "cm-job-w", href: threadHref(j.th), title: `A job in ${threadTitle(j.th)}` }, short(threadTitle(j.th), 40)) : j.what ? null : h("span", { class: "cm-job-w" }, "Job"),
+      h("div", null, j.there ? h("a", { class: "cm-job-w", href: threadHref(j.th), title: `A job in ${threadTitle(j.th)}` }, lit(short(threadTitle(j.th), 40))) : j.what ? null : h("span", { class: "cm-job-w" }, "Job"),
         j.there && j.what ? " " : null, j.what ? h("span", { "data-content": "" }, capFirst(say(j.what))) : null, age(j) ? [" ", h("span", { class: "meta cm-job-age" }, age(j))] : null),
       j.line || !j.what ? h("div", { class: "cs-job-l", "data-content": j.line ? "" : null }, j.line ? say(j.line) : "no output yet") : null,
       j.machine ? h("div", { class: "cs-job-on" }, runsOn(j, j.th || th)) : null))),
@@ -1575,7 +1575,7 @@ function jobList(th, side) {
   return h("div", { class: "cm-jobs", "data-key": "jobs", role: "status", "aria-label": "Jobs running" },
     js.slice(0, 4).map(j => {
       // The app look shows no shell command: "mkdir -p $TMPDIR/… && cd …" told the person nothing (friction-dash, 11-25). It is on hover; the job's own line says how it goes.
-      const lead = j.there ? h("a", { class: "cm-job-w", href: threadHref(j.th), title: `A job in ${threadTitle(j.th)}` }, short(threadTitle(j.th), 40)) : h("span", { class: "cm-job-w", title: app() && j.cmd ? plainStep("Running: " + j.cmd) : null }, "Job");
+      const lead = j.there ? h("a", { class: "cm-job-w", href: threadHref(j.th), title: `A job in ${threadTitle(j.th)}` }, lit(short(threadTitle(j.th), 40))) : h("span", { class: "cm-job-w", title: app() && j.cmd ? plainStep("Running: " + j.cmd) : null }, "Job");
       const what = j.what ? say(j.what) : app() ? (j.line ? null : "no output yet") : j.cmd ? short(say(j.cmd), 60) : inConversation(th, () => `${capFirst(agentLabel(j.agent))}'s job`);
       return h("div", { class: "cm-job", "data-key": key(j), "data-there": j.there ? "" : null },
         dot(j), lead,
@@ -1654,12 +1654,12 @@ function stripLines(th) {
   // after the working agents (11081336a82e: folded, the strip shows who works and its Interrupt, not where the conversation sits)
   // Where it sits (the person, 110601450d55): a helper's conversation names the one it came from, and that one lists its helpers.
   const par = app() && !folded && threadParent(th), kids = app() && !folded ? threadChildren(th) : [];
-  if (par) out.push(line("ended", ["Part of ", h("a", { href: threadHref(par) }, short(threadTitle(par), 60)), simpleOn() ? null : [": ", who(d0(th), false), " started it from there"]], null, { key: "parent" }));
+  if (par) out.push(line("ended", ["Part of ", h("a", { href: threadHref(par) }, lit(short(threadTitle(par), 60))), simpleOn() ? null : [": ", who(d0(th), false), " started it from there"]], null, { key: "parent" }));
   if (kids.length) {
     // Counted as the list counts them under this conversation's row (kidCount), in the same words, and each link's hover is its row's word:
     // the fold said "2 needs you" where this line said "1 waiting on you", and a helper waiting to start was working in one and not in the other.
     const ks = [...kids].sort((a, b) => S.threads.get(b).last - S.threads.get(a).last), { run: on, need: ask, parts } = kidCount(ks);
-    const links = ks.slice(0, 5).flatMap((k, i) => [i ? ", " : "", h("a", { href: threadHref(k), title: standLine(stand(k)) }, short(threadTitle(k), 40))]);
+    const links = ks.slice(0, 5).flatMap((k, i) => [i ? ", " : "", h("a", { href: threadHref(k), title: standLine(stand(k)) }, lit(short(threadTitle(k), 40)))]);
     out.push(line(on ? "working" : ask ? "asks" : "ended", [plural(kids.length, "side conversation"), parts.length ? [" (", parts.flatMap((p, i) => (i ? [", ", p] : [p])), ")"] : "", ": ", ...links, ks.length > 5 ? ` and ${ks.length - 5} more` : ""],
       post ? kidsButton(th) : null, { key: "kids", live: !!on }));
   }
@@ -1750,7 +1750,7 @@ export function focusMore(f, label, ctx, o = {}) {
     onclick: e => { e.preventDefault(); e.stopPropagation(); const b = e.target.closest("button"), was = rowM && rowM.btn === b; closeRowMenu(); if (!was) openFocusMenu(b, f, ctx, o.after, key); } }, icon("more"), o.text ? h("span", null, o.text) : null);
 }
 export function renameFocusDialog(f, ctx) {
-  const field = h("input", { class: "input", value: focusName(f), maxlength: "80", "aria-label": "Name", autocomplete: "off" });
+  const field = h("input", { class: "input", value: focusName(f), dir: "auto", maxlength: "80", "aria-label": "Name", autocomplete: "off" });
   const dlg = askDialog({ title: (lookA() ? "Rename this project" : "Rename this focus"), ok: "Rename", failText: "Not renamed",
     body: [h("label", { class: "field" }, h("span", { class: "field-l" }, "Name"), field),
       h("p", { class: "meta" }, "Its conversations, page and summary stay as they are. Agents still know it as ", h("code", null, f.id), ".")],
@@ -1798,6 +1798,8 @@ export function popMenu(b, m, key) {
   m.querySelector(".menu-i")?.focus();
 }
 
+// Look A keeps an archived conversation in the list, grey and last; the classic list takes it out, to its Archived link.
+const ARCHIVE_TIP = () => lookA() ? "Grey, at the bottom of the list, until something new is for you" : "Out of the list until something new is for you";
 function openRowMenu(b, th, ctx) {
   const im = important(th), pn = pinned(th), ar = archived(th), fd = faded(th);
   const it = (label, ic, patch, tip) => h("button", { type: "button", class: "menu-i", role: "menuitem", title: tip || null, onclick: e => { e.stopPropagation(); closeRowMenu(); tryMeta(th, patch, ctx); } }, icon(ic), h("span", { class: "menu-i-t" }, label));
@@ -1806,7 +1808,7 @@ function openRowMenu(b, th, ctx) {
     lookA() ? null : it(im ? "Not important" : "Mark important", "star", { important: !im }),
     h("div", { class: "menu-sep", role: "separator" }),
     it(fd ? "Needed again" : "Not needed", "check", { faded: !fd }, fd ? null : "Grey it in the list; back by itself when something new is for you"),
-    it(ar ? "Unarchive" : "Archive", "archive", { archived: !ar }, ar ? null : "Out of the list until something new is for you"));
+    it(ar ? "Unarchive" : "Archive", "archive", { archived: !ar }, ar ? null : ARCHIVE_TIP()));
   // Move to a focus from the row, where both chat apps put move-to-project and a newcomer looks first (E201b, runs/e201/28-1-menu.png):
   // the title menu's Focus picker, as a list of the focuses in place of the menu's items, so it needs no opening of the chat.
   const fs = can("post") && S.foci ? fociOrder().filter(f => !f.misc) : [];
@@ -1824,7 +1826,7 @@ function openRowMenu(b, th, ctx) {
       const r = b.getBoundingClientRect(), mh = m.offsetHeight; m.style.top = (r.bottom + 4 + mh > innerHeight - 8 ? Math.max(8, r.top - 4 - mh) : r.bottom + 4) + "px";   // taller now: placed again like the first time
       (m.querySelector('[aria-checked="true"]') || m.querySelector(".menu-i")).focus(); };
     const mv = h("button", { type: "button", class: "menu-i", role: "menuitem", "aria-haspopup": "true", "data-key": "move", title: (lookA() ? "Put it in a project without opening it" : "File it under a focus without opening it"), onclick: e => { e.stopPropagation(); list(); } },
-      icon("folder"), h("span", { class: "menu-i-t" }, (lookA() ? "Move to a project" : "Move to a focus")), cur && focusById(cur) ? h("small", null, focusName(focusById(cur))) : null);
+      icon("folder"), h("span", { class: "menu-i-t" }, (lookA() ? "Move to a project" : "Move to a focus")), cur && focusById(cur) ? h("small", null, lit(focusName(focusById(cur)))) : null);
     m.insertBefore(mv, m.querySelector(".menu-sep")); items.splice(2, 0, mv);
   }
   const sc = h("button", { type: "button", class: "scrim", "aria-label": "Close the menu", tabindex: "-1", onclick: e => { e.stopPropagation(); closeRowMenu(); } });
@@ -1849,7 +1851,7 @@ function stMenu(th) {
       s.bare ? null : h("p", { class: "meta", title: stBy(s, th) }, stAge(s))]),
     topActs(th, true));
 }
-const checked = (on, b) => { b.setAttribute("role", "menuitemcheckbox"); b.setAttribute("aria-checked", String(on)); return b; };
+const checked = (on, b) => { b.setAttribute("role", "switch"); b.setAttribute("aria-checked", String(on)); return b; };
 function titleMenu(c, n, d, off, ctx) {
   const th = c.thread, full = th && app() && !simpleOn(), mine = can("post");
   const act = (label, ic, fn, title, val) => button(val ? [label, h("small", null, val)] : label, () => { C.menu = null; fn(); ctx.update(); }, { size: "s", kind: "quiet", icon: ic, title });
@@ -1862,7 +1864,7 @@ function titleMenu(c, n, d, off, ctx) {
     mine ? act(pin ? "Unpin" : "Pin to the top", "pin", () => tryMeta(th, { pin: !pin }, ctx), pin ? "Back among the others" : "Keep it at the top of the list, whatever is on") : null,
     mine && !lookA() ? act(im ? "Not important" : "Mark important", "star", () => tryMeta(th, { important: !im }, ctx), im ? "Take the important mark off" : "Keep it above the others in the list") : null) : [];
   const more = full ? part(
-    mine ? act(arch ? "Unarchive" : "Archive", "archive", () => { tryMeta(th, { archived: !arch }, ctx); if (!arch) go("comms"); }, arch ? "Back in the list" : "Out of the list until something new is for you") : null,
+    mine ? act(arch ? "Unarchive" : "Archive", "archive", () => { tryMeta(th, { archived: !arch }, ctx); if (!arch) go("comms"); }, arch ? "Back in the list" : ARCHIVE_TIP()) : null,
     // while it waits on the person, the Not needed above (topActs) is the one: two of that name in one menu would do different things
     mine && (fd || !topWait(th)) ? act(fd ? "Needed again" : "Not needed", "check", () => tryMeta(th, { faded: !fd }, ctx), fd ? fadeWhy(th) : "Grey it in the list: still there to open and write in, and back by itself when something new is for you") : null) : [];
   const prio = th && simpleOn() ? null : th && can("tier") ? button([h("span", { class: "ref-sw", "data-tone": t.tone }), "Priority", h("small", null, t.label)], () => { C.menu = null; askTier(th); }, { size: "s", kind: "quiet", title: "Where this sits in the hive's priority list" })
@@ -1871,7 +1873,7 @@ function titleMenu(c, n, d, off, ctx) {
   const focusRow = full && mine && S.foci ? h("label", { class: "cm-focus-row" }, h("span", null, (lookA() ? "Project" : "Focus")),
     h("select", { class: "cm-focus-sel", "aria-label": (lookA() ? "The project this conversation is in" : "The focus this conversation is filed under"), title: (lookA() ? "Which project this conversation belongs to; No project leaves it in Chats" : "Which focus this conversation belongs to; No focus leaves it in Other"),
       onchange: e => { const v = e.target.value; C.menu = null; if (v === "+new") { ctx.update(); newFocusDialog(th, ctx); return; } apiPost("/api/focus", v ? { thread: th, focus: v } : { thread: th, off: true }).then(() => loadFoci(true), e2 => { C.err = oops("Couldn't file it:", e2); }).then(() => ctx.update()); } },
-      h("option", { value: "", selected: !cur ? "" : null }, (lookA() ? "No project" : "No focus")), fs.map(f => h("option", { value: f.id, selected: f.id === cur ? "" : null }, focusName(f))), h("option", { value: "+new" }, (lookA() ? "New project…" : "New focus…")))) : null;
+      h("option", { value: "", selected: !cur ? "" : null }, (lookA() ? "No project" : "No focus")), fs.map(f => h("option", { value: f.id, selected: f.id === cur ? "" : null }, lit(focusName(f)))), h("option", { value: "+new" }, (lookA() ? "New project…" : "New focus…")))) : null;
   const lead = part(...own,
     focusRow,
     full ? titleExtras(th, { files: () => import("../ui/preview.js").then(m => m.openFiles()), close: () => { C.menu = null; ctx.update(); },
@@ -1895,7 +1897,8 @@ function titleMenu(c, n, d, off, ctx) {
   const tb = document.querySelector(".cm-head .cm-title-b");   // R7b S6: under the title it opens from, not at the far right
   // A name the head cuts ("Dashboard overnight che…" on a phone) is read in full at the top of the menu that opens from it (design pass 12-15 #11)
   const tt = tb?.querySelector(".cm-title"), cut = !!tt && tt.scrollWidth > tt.clientWidth + 1;
-  return h("div", { class: "cm-menu menu", role: "menu", "data-key": "title", "data-side": "bottom-start", style: tb ? `--tx:${tb.offsetLeft}px` : null },
+  // a dialog, not a menu: it holds a cost line, the summary and the project picker, which role=menu may not (popup.js gives it a menu's keys)
+  return h("div", { class: "cm-menu menu", role: "dialog", "aria-label": "Actions for this conversation", "data-key": "title", "data-side": "bottom-start", style: tb ? `--tx:${tb.offsetLeft}px` : null },
     cut ? h("p", { class: "cm-menu-name" }, tt.textContent.trim()) : null,
     h("p", { class: "meta cm-cost" }, (C.q.trim() ? plural(n, "match", "matches") : plural(n, app() ? "message" : "post")) + (d ? ` \u00b7 since ${stamp(d.first)}` : "") + (full && threadCost(th) != null ? ` \u00b7 ${money(threadCost(th))}` : "")),
     stMenu(th), lead, lead.length ? sep() : null, where, out.length ? sep() : null, out,
@@ -1996,8 +1999,8 @@ function head(c, ctx) {
       sideBtn(),
       h("a", { class: "btn cm-back", href: href("comms"), "data-kind": "icon", "aria-label": app() ? "Chats" : "Threads", title: app() ? "Chats" : "Threads" }, icon("chevron-left")),
       c.thread && app() && !simpleOn() ? threadCrumb(c.thread) : null,
-      h("button", { type: "button", class: "cm-title-b", "data-hid": off > 0 && !simpleOn() ? "" : null, title: off > 0 && !simpleOn() ? `${off} hidden: open for the way to show them` : null, "aria-haspopup": "true", "aria-expanded": String(C.menu === "title"), onclick: e => { e.stopPropagation(); C.menu = C.menu === "title" ? null : "title"; ctx.update(); } },
-        h("h1", { class: "cm-title" }, title), icon("chevron-down"),
+      h("button", { type: "button", class: "cm-title-b", "data-hid": off > 0 && !simpleOn() ? "" : null, title: off > 0 && !simpleOn() ? `${off} hidden: open for the way to show them` : null, "aria-haspopup": "dialog", "aria-expanded": String(C.menu === "title"), onclick: e => { e.stopPropagation(); C.menu = C.menu === "title" ? null : "title"; ctx.update(); } },
+        h("h1", { class: "cm-title", dir: "auto" }, c.thread ? titled(title) : title), icon("chevron-down"),
         // the orange dot (data-hid) said its count only on hover (design pass 2026-12-04 #15): a screen reader hears it with the title
         off > 0 && !simpleOn() ? h("span", { class: "vh" }, `${off} hidden: open for the way to show them`) : null,
         titleSub(c.thread)),   // §8.4 phone: where it stands, under the title
@@ -2006,7 +2009,7 @@ function head(c, ctx) {
     h("div", { class: "cm-tools" },
       people.length ? inConversation(c.thread, () => avatars(people)) : null,
       d?.posts.some(p => p.text.length > 2400) ? button("Contents", () => import("../rich/rail.js").then(m => m.openRail()), { kind: "icon", icon: "bands", cls: "rc-railbtn", title: "Contents: what's in this thread" }) : null,
-      input({ type: "search", class: "input cm-find", placeholder: c.thread ? "Search here" : "Search messages", "aria-label": "Search these messages", value: C.q, oninput: e => { C.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(ctx.update, 120); }, onkeydown: e => { if (e.key === "Escape") { e.stopPropagation(); C.q = ""; C.find = false; e.target.blur(); ctx.update(); } } }),
+      input({ type: "search", class: "input cm-find", "data-finding": C.find ? "" : null, placeholder: c.thread ? "Search here" : "Search messages", "aria-label": "Search these messages", value: C.q, oninput: e => { C.q = e.target.value; clearTimeout(qTimer); qTimer = setTimeout(ctx.update, 120); }, onkeydown: e => { if (e.key === "Escape") { e.stopPropagation(); C.q = ""; C.find = false; e.target.blur(); ctx.update(); } } }),
       h("button", { type: "button", class: "btn", "data-kind": "icon", "aria-label": "Search here", title: "Search here", "aria-pressed": String(find),
         onclick: () => { C.find = !find; if (!C.find) C.q = ""; ctx.update(); if (C.find) queueMicrotask(() => document.querySelector(".cm-find")?.focus()); } }, icon("search")),
       // (rule off): SH holds no map while SHOWN_RULE_OFF, so this switch never shows
@@ -2285,7 +2288,7 @@ function homeCatchUp() {
     !tk && (live.length || other) ? h("ul", { class: "cm-cu-l" }, live.map(row), other ? row(other) : null) : null,
     !tk && quiet.length ? h("details", { class: "cm-cu-quiet", "data-key": "cu-quiet", open: CU.quiet || !live.length ? "" : null, ontoggle: (e, d) => { if (e.target === d) CU.quiet = d.open; } },
       h("summary", { class: "meta" }, `Quiet · ${quiet.length}`),
-      h("ul", { class: "cm-cu-ql" }, quiet.map(r => h("li", { "data-key": "q:" + r.id }, h("a", { href: href("focus", r.id), title: arcOf(r.f) || null }, focusName(r.f)),
+      h("ul", { class: "cm-cu-ql" }, quiet.map(r => h("li", { "data-key": "q:" + r.id }, h("a", { href: href("focus", r.id), title: arcOf(r.f) || null }, lit(focusName(r.f))),
         r.cs ? h("span", { class: "meta" }, ` · ${r.done} of ${r.cs}`) : null)))) : null);
 }
 /**
@@ -2379,7 +2382,7 @@ function focusCard(f, ctx, onlyNew) {
   const word = lead && lead.state ? leadWord(lead, since, st.key === "moving" || st.moving) : statusWord(st.tone, st.word);
   return h("article", { class: "fc", "data-key": "fc:" + id, "data-state": st.key, "data-lead": lead ? lead.key || "" : null, "data-needs": asked.length ? "" : null, ...dnd.drop },
     h("header", { class: "fc-hd", ...dnd.grab },
-      h("a", { class: "fc-name", href: page, title: focusName(f) + (f.aim ? ": " + f.aim : ""), draggable: dnd.grab.draggable ? "false" : null }, focusName(f)),
+      h("a", { class: "fc-name", href: page, title: focusName(f) + (f.aim ? ": " + f.aim : ""), draggable: dnd.grab.draggable ? "false" : null }, lit(focusName(f))),
       // + and … sit where the time was and show on hover or focus (the Nov 8 handoff §1.4); the time ends the lead line.
       h("span", { class: "fc-tools" }, can("post") ? button("New conversation in " + focusName(f), () => newIn(id), { kind: "icon", size: "s", icon: "plus", cls: "fc-new" }) : null,
         can("post") ? cardMenu(f, id, ctx) : null),
@@ -2418,7 +2421,7 @@ export function summaryWait(f, i, text) {
 /** One ask on a card: the whole item is a button that opens the quick-answer panel. Plain line where this address can't post. */
 export function askItem(f, i, text) {
   const w = summaryWait(f, i, text), open = answerer(w), lf = liftIn(text), th = lf.th || (S.threads.has(w.th) ? w.th : null);
-  const body = [h("span", { class: "fc-ask-x" }, flat(lineText(lf.text))), when(w.t, "t"), th ? h("span", { class: "fc-ask-in" }, threadTitle(th)) : null];
+  const body = [h("span", { class: "fc-ask-x" }, flat(lineText(lf.text))), when(w.t, "t"), th ? h("span", { class: "fc-ask-in" }, titled(threadTitle(th))) : null];
   if (!open) return h("li", { "data-key": w.key }, h("div", { class: "fc-ask-i" }, body));
   return h("li", { "data-key": w.key }, h("button", { type: "button", class: "fc-ask-i", "aria-haspopup": popup(), title: "Answer: " + text, onclick: open }, body));
 }
@@ -2456,9 +2459,9 @@ function homeGoals() {
   const live = gs.filter(g => !goalOver(g)).length;
   const at = g => g.thread && S.threads.has(g.thread) ? g.thread : "goals";   // withdrawn in the thread it was given in, else a thread of its own
   const row = g => h("li", { class: "cm-goal", "data-key": "goal:" + g.file },
-    h("p", { class: "cm-goal-t" }, g.goal),
+    h("p", { class: "cm-goal-t", dir: "auto" }, lit(g.goal)),
     h("p", { class: "cm-goal-m meta" }, goalOver(g) ? `Its own words ended ${goalEnds(saidEnd(g))}. It stays on this list until ${goalEnds(g.ends)}, or until you withdraw it` : `Until ${goalEnds(saidEnd(g) || g.ends)}`, typeof g.uses === "number" ? ` \u00b7 ${g.uses ? "used " + plural(g.uses, "time") : "not used yet"}` : null,
-      g.thread && S.threads.has(g.thread) ? [" \u00b7 from ", h("a", { href: threadHref(g.thread) }, threadTitle(g.thread))] : null),
+      g.thread && S.threads.has(g.thread) ? [" \u00b7 from ", h("a", { href: threadHref(g.thread) }, titled(threadTitle(g.thread)))] : null),
     can("post") && forCard(at(g), withdrawWords(g)) && !cardWhy(withdrawWords(g)) ? button("Withdraw", () => openApproval(at(g), withdrawWords(g)), { kind: "quiet", size: "s", cls: "cm-goal-w", title: "Opens a card to withdraw this goal. After that, work it covered asks you again." }) : null);
   return h("section", { class: "cm-older cm-goals", "data-key": "goals", "aria-label": "Your goals" },
     h("details", { class: "cm-older-d", open: GOALS.open ? "" : null, ontoggle: (e, d) => { if (e.target === d) GOALS.open = d.open; } },
@@ -2476,7 +2479,7 @@ function homeNeeds(ws) {
     // The whole row opens the panel (the question holds agent and thread links, so it can't be a button itself); Answer is the keyboard's way.
     // Look A: the project it belongs to leads the meta line, and Approve, Deny and Comment stay in view under the question (the person, 112915202c52:
     // "the needs me are tagged with the project on the main page"), as on the project page (views/focus.js).
-    const la = lookA(), pf = la ? (w.focus ? focusById(w.focus) : focusById(focusOf(w.th))) : null, ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, focusName(pf)) : null;
+    const la = lookA(), pf = la ? (w.focus ? focusById(w.focus) : focusById(focusOf(w.th))) : null, ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, lit(focusName(pf))) : null;
     const dup = !!(ptag && needSource(w) === focusName(pf)), inTh = lf.th && lf.th !== w.th, wh = whatWaits(w);
     // The name of who asks, which a phone leaves out (phone.css). First on the line it has no dot before it, and an empty one marks its place for that rule.
     const whoBit = lead => who ? [h("span", { class: "cm-need-wsep" }, lead ? null : " \u00b7 "), simpleOn() || !isCode(who) ? h("span", { class: "cm-need-who" }, plainName(who)) : agentRef(who, { dot: false, pill: true })] : null;
@@ -2492,7 +2495,7 @@ function homeNeeds(ws) {
       h("p", { class: "cm-need-q" }, lineText(lf.text, { pill: false })),
       // (a line from the project's own summary says its name once, on the tag)
       h("p", { class: "cm-need-m meta" }, dup ? null : h("a", { href: to }, needSource(w)),
-        inTh ? [dup ? null : h("span", { class: "cm-need-in" }, " \u00b7 in "), h("a", { class: "th", href: waitHref(w, lf.th) }, threadTitle(lf.th))] : null,
+        inTh ? [dup ? null : h("span", { class: "cm-need-in" }, " \u00b7 in "), h("a", { class: "th", href: waitHref(w, lf.th) }, titled(threadTitle(lf.th)))] : null,
         bare ? [whatBit(true), whoBit(!wh)] : [whoBit(), whatBit()], w.t ? [bare && !wh && !who ? null : h("span", { class: "cm-need-tsep", "aria-hidden": "true" }, " \u00b7 "), when(w.t)] : null),
       open && w.src === "live" && p0 ? pickBar({ ...p0, disp: displayText(p0) }, { cls: "cm-need-pk" }) : null,
       // Its time rests at the right; on hover or focus the actions take its place (data-hover-acts, css §0). On a phone one … holds Later and Not needed and the row tap is Answer.
@@ -2532,7 +2535,7 @@ function homeMoved() {
   if (!ms.length) return null;
   const place = id => id ? h("a", { href: href("focus", id) }, (focusById(id) || {}).name || id) : h("span", null, (lookA() ? "Chats" : "Other"));
   const row = m => h("li", { class: "cm-old cm-mv", "data-key": m.thread + ":" + m.at },
-    h("a", { href: threadHref(m.thread) }, threadTitle(m.thread)),
+    h("a", { href: threadHref(m.thread) }, titled(threadTitle(m.thread))),
     h("span", { class: "cm-old-q" }, m.was ? [place(m.was), " \u2192 "] : "into ", place(m.to)),
     h("span", { class: "meta" }, ago(m.at * 1e3), m.by === "person" ? " \u00b7 by you" : m.by && m.by !== "anon" ? [" \u00b7 by ", agentRef(m.by, { dot: false })] : null));
   return h("section", { class: "cm-older cm-moved", "data-key": "moved", "aria-label": "Recently moved" },
@@ -2625,7 +2628,7 @@ function looseRow([th, ws]) {
   const s = stand(th), t = Math.max(0, ...ws.map(w => w.t || 0)), line = (s && [s.why, s.text].filter(Boolean).map(tr).join(" \u00b7 ")) || firstLine(ws[0].text);
   return h("li", { class: "fo-r fo-th", "data-key": "fo-th:" + th, "data-th": th, "data-you": "" },
     h("div", { class: "fo-top" },
-      h("a", { class: "fo-name", href: threadHref(th), title: threadTitle(th) }, railTitle(th)),
+      h("a", { class: "fo-name", href: threadHref(th), title: threadTitle(th) }, titled(railTitle(th))),
       h("div", { class: "fo-m" }, h("span", { class: "fo-was", "data-key": "fo-nofocus" }, "in no focus"),
         h("span", { class: "fo-you", "data-key": "fo-you" }, h("span", { class: "st", "data-tone": "info", "aria-hidden": "true" }), `${ws.length} for you`), t ? when(t, "t") : null)),
     line ? h("p", { class: "fo-short", "data-key": "fo-short" }, line) : null);
@@ -2684,7 +2687,7 @@ function archivedPane(c, ctx) {
   const ds = [...S.threads.values()].filter(d => archived(d.name) && (threadKinds(d) & mask) && theirs(d)).sort((a, b) => b.last - a.last);
   // a row here says where its conversation stands as the top of its chat does, like every other list of conversations (HA-11)
   const rows = ds.map(d => { const lp = d.posts.at(-1), s = stand(d.name), tag = standWord(s, standLine(s)), say = inConversation(d.name, () => railSay(rowSays(lp)));
-    return { key: d.name, href: threadHref(d.name), title: railTitle(d.name), meta: railAge(d), lead: standMark(s), text: [tag, tag ? " · " : null, lp.from === "person" ? ["You: ", ...say] : say],
+    return { key: d.name, href: threadHref(d.name), title: railTitle(d.name), own: true, meta: railAge(d), lead: standMark(s), text: [tag, tag ? " · " : null, lp.from === "person" ? ["You: ", ...lit(say)] : SYS.has(lp.from) ? say : lit(say)],
       acts: can("post") ? button("Bring back", () => back(d.name), { size: "s", kind: "quiet", icon: "archive", title: "Back in the list", cls: "cm-arch-back" }) : null }; });
   return h("div", { class: "cm-home cm-arch", "data-key": "archived" },
     h("a", { class: "cm-arch-up only-phone", href: href("comms", "~list") }, icon("chevron-left"), "Conversations"),
@@ -2702,12 +2705,13 @@ const dockSet = () => { const n = dockSeen, de = document.documentElement;
 const dockRO = typeof ResizeObserver === "function" ? new ResizeObserver(dockSet) : null;
 const watchDock = () => { const n = document.querySelector(".cm-home>.cm-new"); if (dockRO && n !== dockSeen) { if (dockSeen) dockRO.unobserve(dockSeen); dockSeen = n; if (n) dockRO.observe(n); } dockSet(); };
 if (typeof window !== "undefined") window.addEventListener("resize", () => requestAnimationFrame(dockSet));
+const tookArrival = () => { const a = C.arrived; C.arrived = null; return a; };   // once per arrival, as on the home
 function homePane(ctx) {
   requestAnimationFrame(watchDock);
   const w = can("post"), n = needsN(), local = outFor(null), room = hasRoom(), digest = app();   // n: the one count (core/needs.js), the same as the Chat badge
   if (digest) { loadFoci(); loadNeedsYou(); loadFinished(ctx); loadGoals(ctx); if (can("tier")) loadTiers(ctx.update); }   // work tiers: the chip on each focus card   // the one needs-you load (core/needs.js): the line, the badge and the cards read S.needsYou
   // Only on arriving: taking focus on every render pulled the page back to the box after any real click elsewhere on it.
-  const arrived = C.arrived; C.arrived = false;
+  const arrived = C.arrived, cv = conversation(ctx.arg); C.arrived = null;
   // The line counts the last three days and names the rest as older, so new things don't hide behind stale ones (the person, 110812234faa); the Chat badge and Yours keep the whole count.
   // Older ones (olderWhy: a day on work that moved on, two on quiet work) are out of the count and folded into Stuff to address below (the person, 11081245f002).
   const sp = needsSplit();
@@ -2729,7 +2733,7 @@ function homePane(ctx) {
     w ? h("div", { class: "cm-new", "data-key": "new" },
       h("h1", { class: "cm-home-t" }, "What do you want done?"),
       !room && !hiveStopped() ? h("p", { class: "cm-home-warn", "data-tone": "limited", role: "status" }, statusDot("limited"), simpleOn() ? "Your Hive has used up its allowance for now, so new work waits until it comes back." : (((S.app && S.app.setup && S.app.setup.logins) || []).some(l => l.signed_in) ? "Every Claude account is past its usage line, so new work waits until there's room. See Usage." : "No Claude account is signed in yet. Sign in under Settings > Accounts so new work can start.")) : null,
-      composer({ thread: null, update: ctx.update, place: "home", autofocus: arrived && conversation(ctx.arg).open }),
+      composer({ thread: null, update: ctx.update, place: "home", autofocus: arrived && (cv.open || (cv.list ? false : arrived)) }),   // true takes the focus whatever holds it (New chat); arrived only from a page nobody has touched since (composer.js arriveIn)
       !n && !local.length && ![...S.threads.values()].some(d => d.posts.some(p => p.from === "person")) ? firstJobs() : null,
       local.some(it => it.state !== "failed") ? closeLine() : null,
       local.length ? h("div", { class: "cm-out", "data-key": "out" }, local.map(it => localMessage(it, outActions))) : null) : null,
@@ -2756,7 +2760,7 @@ function phoneList() {
     // each row says where its conversation stands as the top of its chat does (HA-11): the mark, the word, then the one line under the title
     h("ul", { class: "list" }, ds.map(d => { const s = stand(d.name);
       return h("li", { class: "lr", "data-key": d.name }, h("a", { class: "lr-in", href: threadHref(d.name) },
-        h("span", { class: "lr-t" }, standMark(s), h("b", null, threadTitle(d.name)), h("span", { class: "meta" }, d.last ? ago(d.last) : "")),
+        h("span", { class: "lr-t" }, standMark(s), h("b", null, titled(threadTitle(d.name))), h("span", { class: "meta" }, d.last ? ago(d.last) : "")),
         s ? h("span", { class: "lr-x" }, standWord(s), standTail(s)) : null)); })));
 }
 
@@ -2780,7 +2784,7 @@ export default {
   poll: { every: 3000, run: async ctx => { const [a, b] = await Promise.all([pollDelivered(), pollCard()]); if (a || b) ctx.update(); } },
   escape: () => { if (closeQuick()) return; if (C.menu || C.find) { C.menu = null; if (!C.q.trim()) C.find = false; L.ctx && L.ctx.update(); return; } if (C.more) { C.more = null; L.ctx && L.ctx.update(); return; } cancelReply(); },
   // The home is where the focus cards are: arriving on it is the person's look at them (core/foci.js markSeen; never from a driven browser).
-  enter: ctx => { C.arrived = true; const c = conversation(ctx && ctx.arg); if (app() && c.home && !c.list && !c.archived) lookAt(null, true); },
+  enter: ctx => { C.arrived = { from: document.activeElement }; const c = conversation(ctx && ctx.arg); if (app() && c.home && !c.list && !c.archived) lookAt(null, true); },
   leave: () => { clearTimeout(qTimer); C.menu = null; C.more = null; C.find = false; L.newTh = undefined; opened = ""; seenLeave(); },
   render(ctx) {
     if (!S.live) return h("div", { class: "page" }, S.failed ? empty("Couldn't read the conversations. It keeps trying.", { kind: "error" }) : empty("Reading…", { kind: "loading" }));
@@ -2850,7 +2854,7 @@ function frame(ctx, c, pane) {
         c.thread && app() && !(post && c.thread) ? strip(c.thread) : null,
         c.thread && app() ? openCard(c.thread, { jump: jumpTo, answer: (p, yn) => { replyTo(p); if (yn) yesNoFor(p.th, p.id); }, update: ctx.update, atEnd: !L.box || L.box.dataset.key !== "m:" + (c.arg || "") || L.stuck }) : null,   // what's open for the person, so they needn't read back (110401090fd2)
         c.thread && !can("post") ? readOnly(c.thread) : null,   // §5b: where this address can't post, say so in the composer's place
-        post && c.thread ? composer({ thread: c.thread, update: ctx.update, top: app() ? strip(c.thread) : null }) : null,
+        post && c.thread ? composer({ thread: c.thread, update: ctx.update, autofocus: tookArrival(), top: app() ? strip(c.thread) : null }) : null,
         post && c.all ? h("p", { class: "cm-hint meta", "data-key": "hint" }, "To start something new, use New conversation.") : null]);
     const noTop = topHid && !pane && !c.archived && !c.home && !!c.thread;   // the top area is put away (chrome css: .cm[data-top])
     return h("div", { class: "cm", "data-key": "comms", "data-top": noTop ? "hidden" : null, "data-in": c.arg ? "" : null, "data-home": c.home && !c.list ? "" : null, "data-list": c.list ? "" : null, "data-side": lookA() ? (laPinned() ? null : "float") : sideHid && c.arg ? "hidden" : null, style: `--cm-w:${sideW}px` },

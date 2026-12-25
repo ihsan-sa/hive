@@ -4,7 +4,8 @@
 import { h, tr } from "../core/dom.js";
 import { designView, getJ, API } from "./design.js";
 import { mount, say } from "./plotview.js";
-import { notesOn, roomsOn, tool } from "./placed.js";
+import { notesOn, roomsOn } from "./placed.js";
+import { tool } from "./ruler.js";
 import { changesOf, twoUp } from "./twoup.js";
 
 const MOST = 64;   // traces at once, as many as simdata.py gives in one answer

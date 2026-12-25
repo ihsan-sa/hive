@@ -1,7 +1,7 @@
 // The frame every drawing sits in: one tool row, a stage that pans and zooms, the source one press away, and a quiet note if the
 // drawing fails, when the source simply stays. A spec's draw() runs only once the figure nears the screen, one at a time, when idle.
 // What the person set (zoom, source showing) and the height drawn live here by source, so a re-opened thread comes back the same.
-import { h, tr, copyText } from "../core/dom.js";
+import { h, tr, copyText, lit } from "../core/dom.js";
 import { lazyKind } from "./lazy.js";
 import { sigOf } from "./math.js";
 import { askButton } from "./ask.js";
@@ -94,7 +94,7 @@ async function drawFig(lz) {
 lazyKind("fig", drawFig);
 
 function showSource(box, lz, on) {
-  const pre = lz._sourceBox ||= h("div", { class: "rc-fig-srcb" }, h("pre", { class: "rc-fig-src", tabindex: "0" }, lz._src));
+  const pre = lz._sourceBox ||= h("div", { class: "rc-fig-srcb" }, h("pre", { class: "rc-fig-src", tabindex: "0" }, lit(lz._src)));
   const drawn = lz.querySelector(":scope>.rc-stage,:scope>.rc-own");
   if (on) { if (drawn) drawn.hidden = true; if (!pre.isConnected) lz.append(pre); }
   else { pre.remove(); if (drawn) drawn.hidden = false; }
@@ -109,7 +109,7 @@ function escClose(e) {
 /** A figure block. spec: { kind, label, title, src, themed, alt, tools, ask, draw({box,lz,state}) -> {svg} or {own} or null }. */
 export function figure(spec) {
   const sig = sigOf(spec.kind + "\0" + (spec.title || "") + "\0" + spec.src), st = stateOf(sig);
-  const source = h("pre", { class: "rc-fig-src", tabindex: "0" }, spec.src);
+  const source = h("pre", { class: "rc-fig-src", tabindex: "0" }, lit(spec.src));
   const lz = h("rc-lazy", { "data-kind": "fig", class: "rc-figl", style: `min-height:${st.h || spec.reserve || 120}px` }, source);
   lz._spec = spec; lz._src = spec.src; lz._source = source;
   const zb = (txt, label, f) => h("button", { type: "button", class: "rc-t", "data-zoom": "", hidden: true, "aria-label": label, onclick: f }, txt);
@@ -124,7 +124,7 @@ export function figure(spec) {
   return h("div", { class: "rc-block rc-fig", "data-block": spec.kind, "data-own": "", "data-sig": sig, "data-folded": st.fold ? "" : null, tabindex: "-1" },  // a tap focuses it, which shows its tools on touch
     h("div", { class: "rc-bar" },
       h("span", { class: "rc-lang" }, spec.label || spec.kind),
-      spec.title ? h("span", { class: "rc-ttl" }, spec.title) : null,
+      spec.title ? h("span", { class: "rc-ttl" }, lit(spec.title)) : null,
       h("span", { class: "rc-tools" },
         h("button", { type: "button", class: "rc-t", "data-fold": "", "aria-expanded": String(!st.fold), title: "Fold this to its title bar, or open it again",
           onclick: (e, b) => fold(b, b.getAttribute("aria-expanded") === "true") }, st.fold ? "Show" : "Collapse"),

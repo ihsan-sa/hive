@@ -5,8 +5,10 @@ Claude Code writes each Agent-tool helper to <login>/projects/<dir>/<session>/su
 .meta.json beside it (type, description, model, foreground or background, finished). Codex (multi_agent on) records
 each spawned thread in ~/.codex/state_5.sqlite: thread_spawn_edges links parent to child, threads holds the child.
 Sessions map to Hive agent names through the start lines in ~/log.jsonl (a Codex run's thread id is the
-thread.started line of its stream file). Asked for by the person, thread 111919537629 (2026-11-20)."""
-import argparse, datetime as dt, glob, importlib.util, json, os, sqlite3, sys, time
+thread.started line of its stream file). Cloud sessions are the rows `hive cloud` keeps. A claude -p or codex exec leaves no such
+file, so the dash runs Watch, which notes each one while it lives.
+Asked for by the person, thread 111919537629 (2026-11-20)."""
+import argparse, datetime as dt, fcntl, glob, importlib.util, json, os, re, sqlite3, subprocess, sys, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -109,7 +111,7 @@ def claude_helpers(since, cm, memo=None):
             out_tok = sum((u.get("output_tokens") or 0) for _, u in msgs.values())
             fin = meta.get("finished")
             state = "done" if fin else "running" if time.time() - mt < LIVE else "stopped"
-            r = {"harness": "claude-code", "session": Path(f).parent.parent.name, "id": Path(f).stem[6:],
+            r = {"harness": "claude-code", "kind": "subagent", "session": Path(f).parent.parent.name, "id": Path(f).stem[6:],
                  "parent": meta.get("parentAgentId"), "type": meta.get("agentType"), "desc": meta.get("description", ""),
                  "model": meta.get("pickedEffortModel") or meta.get("model"), "mode": meta.get("requestShape"),
                  "depth": meta.get("spawnDepth"), "start": first, "end": last, "state": state, "calls": len(msgs),
@@ -134,7 +136,7 @@ def codex_helpers(since, codex_home=HOME / ".codex"):
         ms = lambda col, sec: (r[col] / 1000 if col in k and r[col] else r[sec])
         moved = ms("updated_at_ms", "updated_at") or 0
         state = "done" if str(r["st"] or "").lower() not in CODEX_OPEN else "running" if time.time() - moved < LIVE else "stopped"
-        yield {"harness": "codex", "thread": r["p"], "id": r["id"], "parent": None,
+        yield {"harness": "codex", "kind": "subagent", "thread": r["p"], "id": r["id"], "parent": None,
                "type": (r["agent_role"] if "agent_role" in k else None) or (r["agent_nickname"] if "agent_nickname" in k else None),
                "desc": r["title"] or (r["first_user_message"] if "first_user_message" in k else "") or "",
                "model": r["model"] if "model" in k else None, "mode": None, "depth": None,
@@ -182,7 +184,7 @@ def _kind(which, args):
     if any(a in ("--version", "-v", "--help", "-h", "-V") for a in args[:2]): return None
     first = next((a for a in args if not a.startswith("-")), None)
     if which == "claude":
-        if first in SUBCMD_SKIP: return None
+        if first in SUBCMD_SKIP or any(a.split("=")[0] in ("--cloud", "--environment") for a in args): return None   # hands a job to a cloud session, which has its own row
         return "claude -p" if ("-p" in args or "--print" in args) else "claude session"
     sub = args[0] if args and not args[0].startswith("-") else None
     if sub in SUBCMD_SKIP or (sub and sub not in ("exec", "e", "app-server", "resume")): return None
@@ -228,26 +230,48 @@ def _unit(pid):
     return cg.removesuffix(".service").removesuffix(".scope") or None
 
 
+SHELLS, JS = {"bash", "sh", "dash", "zsh"}, {"node", "bun", "nodejs", "uv", "deno"}
+TAKES_A_WORD = {"-W", "-X", "-o", "-O", "-r", "-C", "--require", "--import", "--loader", "--rcfile", "--init-file"}
+
+
 def _program(argv):
-    """A readable name for a non-agentic ancestor: the script a python/node/bash runs, a tmux session, or the program itself.
-    None for a wrapper (bash -c, timeout, heavy) the tree only passes through."""
+    """A readable name for a non-agentic ancestor: the script a python/node/bash runs, or the program itself.
+    None for a wrapper (bash -c, timeout, heavy) the tree only passes through. Code given on the command line (bash -lc, python3 -c,
+    node -e), and anything else that doesn't look like a file or a module, is never the name: it can hold a key."""
     if not argv: return None
-    b = os.path.basename(argv[0])
-    if b.startswith("python") or b in ("node", "bun", "nodejs", "uv", "deno") or b in ("bash", "sh"):
+    b = os.path.basename(argv[0]).lstrip("-")            # a login shell calls itself -bash
+    if b in SHELLS or b in JS or b.startswith("python"):
+        code = r"-$|-[a-zA-Z]*[cs]" if b in SHELLS else r"-$|-(-eval|-print|[ep])" if b in JS else r"-$|-[a-zA-Z]*c"
+        skip = False
         for a in argv[1:]:
-            if a == "-c" and b in ("bash", "sh"): return None
-            if a == "-m" or a.startswith("-"): continue
-            return os.path.basename(a) if "/" in a or "." in a else a
-        return None if b in ("bash", "sh") else b
-    if b == "tmux": return "tmux session " + (_opt(argv[1:], "-s", "-t") or "?")
+            if skip: skip = False
+            elif re.match(code, a): break                # what follows is code, or the words given to code on stdin
+            elif a.startswith("-"): skip = a in TAKES_A_WORD or b in SHELLS and a[-1] in "oO"   # bash -eo pipefail
+            elif not (b in JS and a in ("run", "x", "tool")):
+                if re.fullmatch(r"[\w.+@~/-]*[\w.+@~-]", a): return os.path.basename(a)
+                break
+        return None if b in SHELLS else b
     if b in NOT_A_PROGRAM or b.startswith("systemd"): return None
     return b
+
+
+def _tmux(pane):
+    """The tmux session a process runs in, by the pane it hangs under (pane: that child of the tmux server). All sessions share one
+    server, whose own command line only names the first of them, so tmux is asked."""
+    try:
+        env = Path(f"/proc/{pane}/environ").read_bytes().decode(errors="replace").split("\0")
+        sock = next((x[5:].rsplit(",", 2)[0] for x in env if x.startswith("TMUX=")), "")
+        out = subprocess.run(["tmux", *(["-S", sock] if sock else []), "list-panes", "-a", "-F", "#{pane_pid} #{session_name}"],
+                             capture_output=True, text=True, errors="replace", timeout=2).stdout
+    except (OSError, subprocess.SubprocessError): return "tmux"
+    return next((f"tmux session {l.partition(' ')[2]}" for l in out.splitlines() if l.partition(" ")[0] == str(pane)), "tmux")
 
 
 def processes(runs=None, now=None):
     """Every claude or codex process of this user that is not itself an Hive agent's run: a `claude -p` or `codex exec` an agent ran from
     its shell, a script's model call (the grader, the Slack titler, the phone brain), the starter's warm agent, a session someone opened in
-    tmux. Each says who started it: the agent whose run it sits under (agent), or else the program and unit it came from (by).
+    tmux. Each says who started it: the agent whose run it sits under (agent), or else the program and unit it came from (by); and via, the
+    script it was started from (grade.py), None when that agent, or another claude or codex, ran it from its own shell.
     runs: pid -> run dict (default ~/run/*.json). Asked for by the person, thread 111919537629 (2026-11-20): "show all alive agentic processes"."""
     now = now or time.time()
     if runs is None:
@@ -273,7 +297,7 @@ def processes(runs=None, now=None):
     for pid, (w, k) in agentic.items():
         if pid in runs: continue                         # an agent's own run: on the board already
         ppid, start, argv, _ = procs[pid]
-        agent = thread = None; prog = None; anc = []; a, hops = ppid, 0
+        agent = thread = None; prog = via = None; anc = []; a, hops, below = ppid, 0, pid
         while a and a in procs and hops < 64:
             if a in runs:
                 if a not in agentic:                         # a run whose pid is a wrapper: its first claude/codex below is the run itself
@@ -281,15 +305,17 @@ def processes(runs=None, now=None):
                     else: anc.pop()
                 agent, thread = runs[a].get("name"), runs[a].get("thread"); break
             if a in agentic: anc.append(a)
-            elif prog is None: prog = _program(procs[a][2])
-            a, hops = procs[a][0], hops + 1
+            elif prog is None:
+                prog = _tmux(below) if os.path.basename((procs[a][2] or [""])[0]) == "tmux" else _program(procs[a][2])
+                if not anc: via = prog                       # found before any other claude or codex: the script this one was started from
+            below, a, hops = a, procs[a][0], hops + 1
         if anc is None: continue                             # this process is that run
         if not agent:                                        # its shell went (a `cmd &` in a subshell is handed to systemd): the agent's name is in its env
             try: env = dict(x.split("=", 1) for x in Path(f"/proc/{pid}/environ").read_bytes().decode(errors="replace").split("\0") if "=" in x)
             except OSError: env = {}
             r = next((r for r in runs.values() if r.get("name") and r.get("name") == env.get("HIVE_NAME")), None)
             if r: agent, thread = r["name"], r.get("thread")
-        parent, depth = (f"pid{anc[0]}", 2) if anc else (None, 1)
+        parent, depth = (f"pid{anc[0]}-{procs[anc[0]][1]}", 2) if anc else (None, 1)   # with its start, since a pid is used again
         args = _args(argv)
         desc = _prompt(w, args)
         try: cwd = os.readlink(f"/proc/{pid}/cwd")
@@ -304,13 +330,151 @@ def processes(runs=None, now=None):
             else:
                 unit = _unit(pid)
                 by = prog if not unit or unit == prog or (prog or "").startswith("tmux") else f"{prog} ({unit})" if prog else unit
-        if not desc: desc = "task on stdin" + (f", from {prog}" if prog else "") + (f", in {cwd}" if cwd and cwd != "~" else "")
+        if not desc: desc = "task on stdin" + (f", in {cwd}" if cwd and cwd != "~" else "")   # what it came from is in via and by
         t0 = boot + start / tick if boot else None
-        out.append({"harness": "codex" if w == "codex" else "claude-code", "kind": "process", "id": f"pid{pid}", "pid": pid, "parent": parent,
+        out.append({"harness": "codex" if w == "codex" else "claude-code", "kind": "process", "id": f"pid{pid}-{start}", "pid": pid, "parent": parent,
+                    "up": agentic[anc[0]][1] if anc else None,           # what the parent is: it can be gone from the list before this one
                     "type": typ, "desc": desc, "model": _opt(args, "--model", "-m"), "mode": "process", "depth": depth,
                     "start": iso(t0) if t0 else None, "end": iso(now), "state": "running", "calls": None, "tools": None, "out_tokens": None,
-                    "usd": None, "file": None, "moved": now, "agent": agent, "agent_thread": thread, "by": by, "cwd": cwd})
+                    "usd": None, "file": None, "moved": now, "agent": agent, "agent_thread": thread, "by": by, "via": via, "cwd": cwd})
     return out
+
+
+STORE = HOME / ".cache" / "hive-dash" / "processes.sqlite"   # not in the backup: a task's first line can say anything
+KEEP = 7 * 86400
+GAP, LONG = 600, 6 * 3600   # what one script starts is one row until it has been quiet for 10 min, or for at most 6 h
+
+
+def _going(i):
+    """Is the process with this row id still up? Not when its pid is another's by now, when it is a zombie, or when it runs something else."""
+    pid, _, start = i[3:].partition("-")
+    p = _proc(pid)
+    return bool(p and str(p[1]) == start and _which(p[2]))
+
+
+def _looks_like_one(pid):
+    """Does this pid run claude or codex? Only the first two words of its command line are read, so a new pid costs next to nothing."""
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f: words = f.read(4096).split(b"\0")[:2]
+    except OSError: return False
+    return bool(_which([w.decode(errors="replace") for w in words if w]))
+
+
+class Watch:
+    """Notes every process processes() lists, from its start to its end, so that one that has ended can still be listed (kept()): a
+    claude -p leaves no file that says who started it, and most leave none at all. The dash runs one (run()); a lock file makes a
+    second dash stand by. Every second it reads the pids that are new, each twice, since a fresh fork still shows its parent's command
+    line. processes() runs only after a find, and every half minute. One that starts and ends between two looks is missed."""
+    def __init__(self, path=None, fakes=False):
+        self.path, self.fakes = Path(path or STORE), fakes      # fakes: keep a test's python that calls itself claude too
+        self.fd, self.con, self.looks, self.open, self.full, self.touched = None, None, {}, set(), 0, 0
+
+    def db(self):
+        """In WAL mode and kept open, so a commit waits for no disk and a reader for no commit: on a busy disk that took 20 s."""
+        os.close(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600))
+        con = sqlite3.connect(self.path, timeout=10)
+        con.execute("PRAGMA journal_mode = WAL"); con.execute("PRAGMA synchronous = NORMAL")
+        con.execute("CREATE TABLE IF NOT EXISTS process (id TEXT PRIMARY KEY, start REAL, end REAL, row TEXT)")
+        return con
+
+    def start(self):
+        """Take the lock; False while another dash has it. A row left open whose process went meanwhile ended after the last look,
+        and the lock file's time says when that was."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(f"{self.path}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError: os.close(fd); return False
+        self.fd, last = fd, os.fstat(fd).st_mtime
+        self.con = self.db()
+        left = {i for i, in self.con.execute("SELECT id FROM process WHERE end IS NULL")}
+        self.open = {i for i in left if _going(i)}
+        with self.con: self.con.executemany("UPDATE process SET end = max(start, ?) WHERE id = ?", [(last, i) for i in left - self.open])
+        return True
+
+    def stop(self):
+        if self.con: self.con.close(); self.con = None
+        if self.fd is not None: os.close(self.fd); self.fd = None
+
+    def wanted(self, r):
+        """Not the starter's own (a warm agent, or an agent's run a moment before its file is in ~/run), nor a test's fake."""
+        if r["type"] == "warm agent" or r["via"] == "starter.py": return False
+        try: exe = os.path.basename(os.readlink(f"/proc/{r['pid']}/exe"))
+        except OSError: return False
+        return self.fakes or not (exe in SHELLS or exe.startswith("python"))
+
+    def look(self, now=None, runs=None):
+        now = now or time.time()
+        pids = [int(d) for d in os.listdir("/proc") if d.isdigit()]
+        found = [p for p in pids if self.looks.get(p, 0) < 2 and _looks_like_one(p)]
+        self.looks = {p: min(self.looks.get(p, 0) + 1, 2) for p in pids}
+        gone, new, taken = {i for i in self.open if not _going(i)}, {}, set()
+        if found or now - self.full >= 30:
+            up = {r["id"]: r for r in processes(runs, now)}
+            self.full = now
+            new = {i: r for i, r in up.items() if i not in self.open and self.wanted(r)}
+            for i in self.open - gone - set(up): (taken if _going(i) else gone).add(i)   # up but not listed: it is an agent's run after all
+        if gone or new or taken:
+            with self.con as con:
+                con.executemany("INSERT OR REPLACE INTO process VALUES (?, ?, NULL, ?)", [(i, stamp(r["start"]) or now, json.dumps(r)) for i, r in new.items()])
+                con.executemany("UPDATE process SET end = max(start, ?) WHERE id = ?", [(now, i) for i in gone])
+                con.executemany("DELETE FROM process WHERE id = ?", [(i,) for i in taken])
+                con.execute("DELETE FROM process WHERE end < ?", (now - KEEP,))
+            self.open = (self.open | set(new)) - gone - taken
+        if now - self.touched >= 10: os.stat(self.path); os.utime(f"{self.path}.lock"); self.touched = now   # by name: fails if they were cleared away
+
+    def run(self):
+        """For good, in a thread. What goes wrong is said once a minute at most, and it starts afresh."""
+        if not os.path.isdir("/proc"): return
+        said = 0
+        while True:
+            try:
+                if self.fd is None and not self.start(): time.sleep(2); continue
+                self.look()
+            except Exception as ex:
+                if time.time() - said > 60: said = time.time(); print(f"(watching claude and codex processes: {type(ex).__name__}: {ex})", file=sys.stderr, flush=True)
+                self.stop()
+            time.sleep(1)
+
+
+def stamp(t):
+    try: return dt.datetime.fromisoformat(t).timestamp()
+    except (TypeError, ValueError): return None
+
+
+def fold(rows):
+    """What a script started, as one row per owner, script, kind and model, since a grader makes hundreds of calls a day: runs says how
+    many, ms how long they took together, and the task is the last one's. A tmux session is no script."""
+    out, last = [], {}
+    for r in sorted(rows, key=lambda r: r["start"] or ""):
+        a, b = stamp(r["start"]) or 0, stamp(r["end"]) or 0
+        r = {**r, "runs": 1, "ms": int(max(0, b - a) * 1000)}
+        if not r["via"] or r["via"].startswith("tmux"): out.append(r); continue
+        k = (r["agent"], r["by"], r["via"], r["type"], r["model"]); g = last.get(k)
+        if g is None or a - stamp(g["end"]) > GAP or a - stamp(g["start"]) > LONG: last[k] = r; out.append(r); continue
+        going = "running" in (g["state"], r["state"])
+        g.update({**r, "id": g["id"], "start": g["start"], "end": max(g["end"], r["end"]), "moved": max(g["moved"], r["moved"]), "runs": g["runs"] + 1,
+                  "ms": g["ms"] + r["ms"], "state": "running" if going else r["state"]})
+    return out
+
+
+def kept(since, live=(), path=None):
+    """The processes that ended since then, from what Watch noted, together with those up now (live), folded. An ended one says "ended",
+    not "done": nobody was told how it went. Of one that is up, who started it comes from the note, taken while its parents were there."""
+    path = Path(path or STORE); rows = {r["id"]: r for r in live}
+    if path.exists():
+        try: last = os.stat(f"{path}.lock").st_mtime
+        except OSError: last = 0
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try: noted = con.execute("SELECT id, start, end, row FROM process WHERE end IS NULL OR end >= ?", (since,)).fetchall()
+        finally: con.close()
+        for i, t0, t1, row in noted:
+            r = json.loads(row)
+            if i in rows: rows[i] = {**r, **{k: rows[i][k] for k in ("end", "state", "moved")}}; continue
+            if t1 is None:
+                if _going(i): continue                           # an agent's run by now
+                t1 = max(t0, last)                               # it went after the last look
+            if t1 >= since: rows[i] = {**r, "end": iso(t1), "state": "ended", "moved": t1}
+    return fold(rows.values())
 
 
 WF_DONE = {"completed", "failed", "error", "killed", "stopped", "cancelled", "canceled"}
@@ -339,9 +503,29 @@ def workflows(since, cm=None, st=None, up=None):
                    "moved": mt, "agent": e.get("name"), "agent_thread": e.get("thread")}
 
 
+def cloud(since):
+    """Claude Code sessions in the cloud, from the rows `hive cloud` keeps (cloud.py). Those don't know how a session is doing: one
+    says running until somebody marks it, and `checked` is when somebody last looked at it."""
+    spec = importlib.util.spec_from_file_location("h2cloud", Path(__file__).with_name("cloud.py"))
+    c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
+    for r in c.rows():
+        t0, seen = c.stamp(r.get("started")), c.stamp(r.get("checked"))
+        t1 = time.time() if r["state"] == "running" else c.stamp(r.get("ended")) or t0
+        if t1 < since: continue
+        yield {"harness": "claude-code", "kind": "cloud", "id": r["id"], "parent": None, "type": "cloud", "desc": r.get("title") or "",
+               "model": r.get("model"), "mode": "cloud", "depth": 1, "start": iso(t0) if t0 else None, "end": iso(t1) if t1 else None, "state": r["state"],
+               "calls": None, "tools": None, "out_tokens": None, "usd": None, "file": None, "moved": t1, "agent": r.get("agent"),
+               "agent_thread": r.get("thread"), "by": "hive cloud" if r.get("repo") and not r.get("agent") else None, "cwd": tilde(r.get("repo")), "url": r.get("url"), "login": r.get("login"),
+               "checked": iso(seen) if seen else None}
+
+
 def dur(a, b):
     try: s = int((dt.datetime.fromisoformat(b.replace("Z", "+00:00")) - dt.datetime.fromisoformat(a.replace("Z", "+00:00"))).total_seconds())
     except (AttributeError, ValueError, TypeError): return "?"
+    return span(s)
+
+
+def span(s):
     return f"{s}s" if s < 60 else f"{s // 60}m{s % 60:02d}s" if s < 3600 else f"{s // 3600}h{s % 3600 // 60:02d}m"
 
 
@@ -366,19 +550,24 @@ def collect(since, memo=None):
         e = by_codex.get(h["thread"]) or {}
         out.append(settle({**h, "agent": e.get("name"), "agent_thread": e.get("thread")}, bool(e.get("out")) and e["out"] in up))
     out.extend(workflows(since, cm, st, up))
-    try: out.extend(processes())
+    try: out.extend(cloud(since))
+    except Exception as ex: print(f"(cloud sessions unreadable: {type(ex).__name__}: {ex})", file=sys.stderr)
+    live = []
+    try: live = processes()
     except OSError as ex: print(f"(processes unreadable: {ex})", file=sys.stderr)
+    try: out.extend(kept(since, live))
+    except (OSError, ValueError, sqlite3.Error) as ex: out.extend(live); print(f"(ended processes unreadable: {type(ex).__name__}: {ex})", file=sys.stderr)
     return out
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="hive subagents", description="Helpers the Hive's agents started inside Claude Code (Agent tool) or Codex (multi_agent), and every live claude or codex process outside the agents' own runs (claude -p, codex exec, workflow scripts, a tmux session), grouped by who started each.")
+    ap = argparse.ArgumentParser(prog="hive subagents", description="Helpers the Hive's agents started inside Claude Code (Agent tool) or Codex (multi_agent), and every claude or codex process outside the agents' own runs (claude -p, codex exec, workflow scripts, a tmux session; ended ones for 7 days, as noted by the dash) and the cloud sessions of hive cloud, grouped by who started each.")
     ap.add_argument("names", nargs="*", help="only these agents (e.g. a1b2c)")
     ap.add_argument("--since", default="24h", help="how far back by last activity: 2h, 3d, 1w or an ISO time (default 24h)")
     ap.add_argument("--running", action="store_true", help="only helpers still running")
     ap.add_argument("--all", action="store_true", help="also helpers of sessions Hive didn't start (your own CLI sessions)")
     ap.add_argument("--json", action="store_true", help="one JSON object per helper")
-    ap.add_argument("-v", "--files", action="store_true", help="also each helper's transcript path")
+    ap.add_argument("-v", "--files", action="store_true", help="also each helper's transcript path, or a cloud session's address")
     a = ap.parse_args(argv)
     cm = _cost()
     cut = cm.parse_since(a.since).timestamp() if cm else time.time() - 86400
@@ -398,14 +587,16 @@ def main(argv=None):
     for (name, thread, harness, sess), hs in groups.items():
         print(f"\n{name}" + (f"  thread {thread}" if thread else "") + f"  {harness}" + (f"  session {sess}" if name.startswith("(") else ""))
         for r in hs:
-            bits = [(r["start"] or "?")[5:16].replace("T", " "), f"{dur(r['start'], r['end']):>7}", f"{r['state']:<8}",
-                    (r["type"] or "?")[:16], (r["model"] or "?").replace("claude-", ""), {"background": "bg", "foreground": "fg", "process": "proc"}.get(r["mode"], "")]
+            bits = [(r["start"] or "?")[5:16].replace("T", " "), f"{span(r['ms'] // 1000) if r.get('runs', 1) > 1 else dur(r['start'], r['end']):>7}", f"{r['state']:<8}",
+                    (("subagent " if r.get("kind") == "subagent" else "") + (r["type"] or "?"))[:28] + (f" from {r['via']}" if r.get("via") else ""), (r["model"] or "?").replace("claude-", ""), {"background": "bg", "foreground": "fg", "process": "proc"}.get(r["mode"], "")]
+            if r.get("runs", 1) > 1: bits.append(f"{r['runs']} runs")
             if r["calls"] is not None: bits.append(f"{r['calls']} calls")
             if r["usd"] is not None: bits.append(f"${r['usd']:.2f}")
             elif r["out_tokens"]: bits.append(f"{r['out_tokens']} tok")
+            if r.get("kind") == "cloud" and r["state"] == "running": bits.append(f"checked {r['checked'][5:16].replace('T', ' ')}" if r["checked"] else "never checked")
             d = " ".join(str(r["desc"]).split())
             print("  " + "  ".join(b for b in bits if b) + f"  {d[:70]!r}")
-            if a.files: print(f"      {r['file'] or ('pid %s in %s' % (r.get('pid'), r.get('cwd')) if r.get('pid') else '')}")
+            if a.files: print(f"      {r['file'] or r.get('url') or ('pid %s in %s' % (r.get('pid'), r.get('cwd')) if r.get('pid') else '')}")
 
 
 if __name__ == "__main__":

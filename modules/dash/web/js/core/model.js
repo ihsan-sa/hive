@@ -131,6 +131,24 @@ export function agentLabel(n) {
   const here = HERE && cast(HERE).get(n); if (here) return here;
   return awayLabel(n) || "an agent";
 }
+// The Hive's own runs, and the one that looks after the machine, by what they do.
+const BUILT = { keeper: "Hive upkeep", watchdog: "Hive watch", improver: "Self-improvement", starter: "the Hive", rootwarden: "the machine's admin" };
+/** Whoever the log can name, as the app look says it in the middle of a sentence: "you", "Hive upkeep", "Project 66's agent", "an agent"; whoName is the same at the start of a
+ *  line. A code never comes back, and a name nobody signed up with (a script, a timer, a job named by its number) is the Hive. The developer look keeps the name. */
+export function whoWord(n) {
+  if (!n || !S.app || !S.app.app) return n;
+  n = String(n);
+  if (n === "person") return "you";
+  if (simpleOn()) return plainName(n);
+  if (Object.hasOwn(BUILT, n)) return BUILT[n];
+  if (n === "box" || n === "autobox") return "the machine";
+  if (/^user \S/.test(n)) return n;   // another account on this computer ("user root", Now's Machine page): not the Hive
+  if (n === "hives" || /^h\d$/.test(n)) return "other Hives";
+  const guest = /^guest-(.+?)(?:-[a-z0-9]{3})?$/.exec(n); if (guest) return capFirst(guest[1].replace(/[-_]+/g, " "));
+  if (!agentish(n) && !isWarden(n)) return "the Hive";
+  const l = agentLabel(n); return l === n && /^[a-z][0-9a-f]{4,}$/.test(n) ? "an agent" : l;   // agentLabel names a + 4 hex only: an older agent (c716e) came back as its code
+}
+export const whoName = n => { const w = whoWord(n); return typeof w === "string" ? capFirst(w) : w; };
 /** Outside its conversation an agent is "X's agent", and when X has had several agents, with the mark it has inside X ("UI design loop's agent B", "Feedback's agent on the zoom"),
  *  so two agents of one conversation never share a name on Now, Map hand-offs or a focus's agent list (round 1111a), and the name matches what the conversation calls it. */
 function awayLabel(n) {

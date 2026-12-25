@@ -3,7 +3,8 @@
 import { h, tr, copyText } from "../core/dom.js";
 import { designView, API } from "./design.js";
 import { mount, shortCell } from "./chipview.js";
-import { notesOn, roomsOn, rulerOn } from "./placed.js";
+import { notesOn, roomsOn } from "./placed.js";
+import { rulerOn } from "./ruler.js";
 import { pickCard, act } from "./card.js";
 import { changesOf, twoUp } from "./twoup.js";
 
@@ -29,7 +30,7 @@ function chip(F) {
 async function layout(F, data, off, was) {
   const { st, root } = F, el = h("div", { class: "ev-view" }), card = pickCard({ onClose: () => letGo(), onShow: () => { if (!root.hasAttribute("data-wide")) st.room.shut(); } }),
     R = rulerOn({ V: () => V, len: um, num, turned: on => { if (on && notes.aiming()) notes.stop(); if (on && hit) letGo(); stage.toggleAttribute("data-aim", on || notes.aiming()); held(); } }), stage = h("div", { class: "ev-stage ev-dark" }, el, R.node, card.node);
-  const V = mount(el, { data, load: pack, onpick: press, onview: () => R.draw(), low: F.low, covered: F.covered });
+  const V = mount(el, { data, load: pack, onpick: press, onview: () => R.draw(), onpoint: at => R.over(at), low: F.low, covered: F.covered });
   const cells = new Map(data.cells.map(c => [c.name, c])), nameOf = l => l.name || l.id;
   let hit = null;
 

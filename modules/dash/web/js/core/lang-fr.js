@@ -143,7 +143,7 @@ export default {
   "Download": "Télécharger",
   "Built from": "Généré à partir de",
   "How you want answers fits in 2000 characters.": "Comment tu veux les réponses tient en 2000 caractères.",
-  "Empty means no limit. Saves when you leave the box.": "Vide signifie sans limite. S'enregistre quand tu quittes le champ.",
+  "Empty means no limit, even when the computer is overloaded. Saves when you leave the box.": "Vide signifie sans limite, même quand l'ordinateur est surchargé. S'enregistre quand tu quittes le champ.",
   "no limit": "sans limite",
   "Keep work moving": "Garder le travail en marche",
   "How often to keep work moving": "À quelle fréquence garder le travail en marche",

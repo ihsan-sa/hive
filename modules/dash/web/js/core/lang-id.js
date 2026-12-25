@@ -139,7 +139,7 @@ export default {
   "Download": "Unduh",
   "Built from": "Dibuat dari",
   "How you want answers fits in 2000 characters.": "Cara Anda ingin jawaban muat dalam 2000 karakter.",
-  "Empty means no limit. Saves when you leave the box.": "Kosong berarti tanpa batas. Tersimpan saat Anda keluar dari kotak.",
+  "Empty means no limit, even when the computer is overloaded. Saves when you leave the box.": "Kosong berarti tanpa batas, bahkan saat komputer kelebihan beban. Tersimpan saat Anda keluar dari kotak.",
   "no limit": "tanpa batas",
   "Keep work moving": "Jaga pekerjaan tetap berjalan",
   "How often to keep work moving": "Seberapa sering menjaga pekerjaan tetap berjalan",

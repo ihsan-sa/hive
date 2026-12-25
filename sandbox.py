@@ -13,6 +13,7 @@ from pathlib import Path
 HOME = Path.home()
 CORE, STATE, RUN = HOME / "core", HOME / ".hive", HOME / "run"
 SETTINGS, BOX_HOME, SOCKETS = HOME / "settings.json", HOME / ".sandbox" / "home", STATE / "broker"
+CLEAR = STATE / "clear-before-bare"   # the installer writes it; see shoplock.py
 INSIDE, PORT = "/run/sandbox", 31280
 LOGIN = "/run/login"   # in the reviewer's box: the login folder agents write in. What its Claude runs on is a clean one, at the usual place
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -24,7 +25,8 @@ SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc"
 READ_ONLY = ("core", "modules", "mcp.json", "mcp-tools", "board.jsonl", "log.jsonl", "memory.md", "run", "sessions", "files", "settings.json", ".local/bin", ".local/share/claude",
              ".hive/starter.json", ".hive/usage.json", ".hive/usage_5h.json", ".hive/usage_resets.json", ".hive/paused.json",
              ".hive/login_limits.json", ".hive/login_order.json", ".hive/provider_limits.json", ".hive/providers.json", ".hive/done", ".hive/killed",
-             ".hive/thread-status.jsonl", ".hive/approvals", ".hive/focus.jsonl", ".hive/apps.json")  # apps.json: the owner's switch for their connected apps (apps.py). The bars the dash reads: the stop gate checks them; they are set through the broker
+             ".hive/thread-status.jsonl", ".hive/approvals", ".hive/focus.jsonl", ".hive/apps.json", ".hive/pause-ask")  # apps.json: the owner's switch for their connected apps (apps.py). The bars the dash reads: the stop gate checks them; they are set through the broker
+# .hive/pause-ask: a folder, so what the starter puts there shows at once in a box already up; a file it replaces (tiers.json) would stay the old one
 # .hive/approvals: the cards (hive approve), set through the broker; the inbox reads them for a No's note, status for the box's own card check (G4)
 WRITABLE = ("projects", "kb", "reports/drafts")  # reports/drafts: hive-report contribute; approvals stay in reports/, out of reach
 # What a Claude run outside would load from a login folder: read-only in every box. `local` is where an older installer keeps the program itself.
@@ -52,9 +54,15 @@ def settings():
     except (OSError, ValueError): return {}
     return s if isinstance(s, dict) else {}
 
-def on():
+def bare():
+    """What settings.json says: run without the sandbox. No file says so too."""
     s = settings()
-    return s is not None and s.get("sandbox", "on") != "bare"
+    return s is None or s.get("sandbox", "on") == "bare"
+
+def on():
+    """Agents run in the sandbox. A Hive installed with CLEAR stays boxed after the person chose bare until shoplock.go_bare() has deleted what a
+    bare agent must not find; that removes CLEAR last, so nothing that asks here can start bare first."""
+    return not bare() or os.path.lexists(CLEAR)
 
 def power():
     """1, 2 or 3; 2 if unset. Something that isn't one of those is the most careful one."""
@@ -491,7 +499,7 @@ def wrap(argv, env, name, box_home=None, sockets=None):
     box_home, sockets = Path(box_home or BOX_HOME), Path(sockets or prepare(name))
     box_home.mkdir(parents=True, exist_ok=True)
     for w in WRITABLE: (HOME / w).mkdir(parents=True, exist_ok=True)
-    try: (HOME / ".hive" / "approvals").mkdir(parents=True, exist_ok=True); (HOME / ".hive" / "thread-status.jsonl").touch(); (HOME / ".hive" / "focus.jsonl").touch()  # bound as a file: it must be there, or the box reads its own
+    try: (HOME / ".hive" / "approvals").mkdir(parents=True, exist_ok=True); (HOME / ".hive" / "pause-ask").mkdir(exist_ok=True); (HOME / ".hive" / "thread-status.jsonl").touch(); (HOME / ".hive" / "focus.jsonl").touch()  # bound as a file: it must be there, or the box reads its own
     except OSError: pass
     # The board and the log are bound as files too. On a fresh install the warm agent's box starts before the first post, when there is no
     # board yet: --ro-bind-try then binds nothing, the box never sees the person's question, its status call fails and it posts the answer
@@ -672,4 +680,7 @@ def call(req, blobs=()):
         s.sendall((json.dumps({**req, "sizes": [len(b) for b in blobs]}) + "\n").encode())
         for b in blobs: s.sendall(b)
         line = r.readline()
-    return json.loads(line) if line else {"err": "the broker closed the connection"}
+    if line: return json.loads(line)
+    # The request was whole and the answer never came, so what it asked for may have been done: "it failed" made agents post the same thing twice
+    return {"err": "the broker outside the sandbox stopped before it answered, so this may or may not have been done. "
+                   + ("Look before you post again: hive read" + (f" --thread {req['thread']}" if req.get("thread") else "") if req.get("verb") == "post" else "Check before you run it again.")}

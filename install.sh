@@ -194,13 +194,23 @@ pinned_key() { python3 -I -c 'import json,sys; k=json.load(open(sys.argv[1])).ge
 [ "${1:-}" != --pin-service ] || { pin_service; exit; }
 [ "${1:-}" != --pin-app ] || { pin_app "$2"; exit; }
 [ "${1:-}" != --admin-tool ] || { admin_tool; exit; }
+# Whether a home holds nothing but a Hive's own files. The same list as others_in in get.sh. core.part is a copy the root part below was stopped in.
+strangers() {
+  [ ! -e "$1/.ssh" ] && [ -z "$(find "$1" -mindepth 1 -maxdepth 1 ! -name '.*' ! -name core ! -name core.part ! -name kb ! -name projects \
+          ! -name run ! -name sessions ! -name board.jsonl ! -name log.jsonl ! -name reports ! -name asks.jsonl ! -name outcomes.jsonl ! -name progress.jsonl ! -name improvements.jsonl ! -name modules ! -name files ! -name settings.json ! -name memory.md ! -name 'hive-old-*' | head -3)" ]
+}
 if [ "$(id -u)" = 0 ]; then
   U="${1:-hive}"
+  case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "the user must be a plain name other than root, not $U" ;; esac
+  # Before anything is written: the install as that user refuses this too, but only after Claude Code, a port and the rest are in the account.
+  if id "$U" >/dev/null 2>&1 && [ ! -e "$(eval echo "~$U")/.hive-installed" ] && [ -d "$(eval echo "~$U")" ] && ! strangers "$(eval echo "~$U")"; then
+    die "the account $U has files or ~/.ssh, and the Hive's agents would have full rights to them. Nothing changed.
+Name an account that isn't there yet, and it's made for the Hive: sudo ./install.sh NAME"
+  fi
   command -v git >/dev/null && command -v python3 >/dev/null && command -v curl >/dev/null || die "install git, python3 and curl first"
   # hive-admin lists the Hives here for the app's manager: root-owned, rewritten on every run so a rerun updates it.
   mkdir -p /usr/local/sbin   # NixOS has no /usr/local
   admin_tool > /usr/local/sbin/hive-admin.$$ && chmod 755 /usr/local/sbin/hive-admin.$$ && mv -f /usr/local/sbin/hive-admin.$$ /usr/local/sbin/hive-admin || die "couldn't write /usr/local/sbin/hive-admin"
-  case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "the user must be a plain name other than root, not $U" ;; esac
   # Before the rerun's early exit, so a rerun handed a new app key pins it too.
   pin_app "$U" || die "couldn't write the Hive's pins in /var/lib/hive-word"
   PINNER=""; pin_service && PINNER=1
@@ -215,9 +225,10 @@ if [ "$(id -u)" = 0 ]; then
   # Copied beside it and then moved, so a copy cut short (a full disk, a closed window) isn't taken for a whole one on the rerun.
   [ -e "$H/core" ] || { rm -rf "$H/core.part"; cp -a "$CORE" "$H/core.part" && chown -R "$U:" "$H/core.part" && mv "$H/core.part" "$H/core"; } || die "couldn't copy the Hive into $H (is the disk full?); rerun this"
   # Three tries, because a dropped connection is the usual reason it fails. A failed download pipes nothing into bash, which counts as success, so it's checked by looking.
+  net="--connect-timeout 20 --speed-limit 1000 --speed-time 60"   # a lost connection fails a try in about a minute
   has='command -v claude >/dev/null || [ -x ~/.local/bin/claude ]'
   for i in 1 2 3; do
-    su - "$U" -c "$has || curl -fsSL https://claude.ai/install.sh | bash" || true
+    su - "$U" -c "$has || curl -fsSL $net https://claude.ai/install.sh | bash" || true
     su - "$U" -c "$has" && break
     [ "$i" != 3 ] || die "Claude Code didn't install for $U, after three tries. Check this machine's internet connection, then rerun this"
     echo "Claude Code didn't install (try $i of 3). Trying again in $((i * i * 10))s."; sleep "${HIVE_RETRY_WAIT:-$((i * i * 10))}"
@@ -269,9 +280,7 @@ fi
 # Agents run with bypassed permissions and everything this account can reach, so insist on a spare account.
 # Once installed, the files here are the Hive's own work, and an update has to get past this.
 if [ ! -e "$HOME/.hive-installed" ]; then
-  other=$(find "$HOME" -mindepth 1 -maxdepth 1 ! -name '.*' ! -name core ! -name kb ! -name projects \
-          ! -name run ! -name sessions ! -name board.jsonl ! -name log.jsonl ! -name reports ! -name asks.jsonl ! -name outcomes.jsonl ! -name progress.jsonl ! -name improvements.jsonl ! -name modules ! -name files ! -name settings.json ! -name memory.md ! -name 'hive-old-*' | head -3)
-  [ ! -e "$HOME/.ssh" ] && [ -z "$other" ] || die "this account has files or ~/.ssh, and its agents would have full rights to them.
+  strangers "$HOME" || die "this account has files or ~/.ssh, and its agents would have full rights to them.
 Use a new user (sudo ./install.sh), or install in a folder of this account with the --this-account line on the Hive's site."
 fi
 top=$(git -C "$HOME" rev-parse --show-toplevel 2>/dev/null || true)
@@ -314,11 +323,12 @@ git config --global user.email >/dev/null || git config --global user.email hive
 
 # Codex, so the app can sign in to either Claude or Codex (or both). OpenAI's single-file build: no Node. Every update puts it back if
 # it's gone. Not fatal: without it the Hive runs on Claude, and the app says how to add it.
+NET="--connect-timeout 20 --speed-limit 1000 --speed-time 60"   # a lost connection fails a try in about a minute, not in 5
 codex_get() {
   case "$(uname -m)" in x86_64 | amd64) a=x86_64 ;; aarch64 | arm64) a=aarch64 ;; *) return 1 ;; esac
   u="${HIVE_CODEX_URL:-https://github.com/openai/codex/releases/latest/download/codex-$a-unknown-linux-musl.tar.gz}"
   d="$HOME/.local/bin/.codex.part"; rm -rf "$d"; mkdir -p "$d"
-  curl -fsSL --retry 2 -o "$d/c.tgz" "$u" && tar -xzf "$d/c.tgz" -C "$d" && [ -f "$d/codex-$a-unknown-linux-musl" ] \
+  curl -fsSL $NET --retry 2 -o "$d/c.tgz" "$u" && tar -xzf "$d/c.tgz" -C "$d" && [ -f "$d/codex-$a-unknown-linux-musl" ] \
     && chmod 755 "$d/codex-$a-unknown-linux-musl" && "$d/codex-$a-unknown-linux-musl" --version >/dev/null 2>&1 \
     && mv -f "$d/codex-$a-unknown-linux-musl" "$HOME/.local/bin/codex" && rm -f "$HOME/.local/bin/codex-code-mode-host"; r=$?   # that one matched the old codex; it comes again below
   rm -rf "$d"; return $r
@@ -339,7 +349,7 @@ codex_host_get() {
   case "$(uname -m)" in x86_64 | amd64) a=x86_64 ;; aarch64 | arm64) a=aarch64 ;; *) return 1 ;; esac
   v="$("$HOME/.local/bin/codex" --version 2>/dev/null | sed -n 's/^codex-cli \([0-9][0-9A-Za-z.-]*\)$/\1/p')"; [ -n "$v" ] || return 1
   n="codex-code-mode-host-$a-unknown-linux-musl"; d="$HOME/.local/bin/.codex-host.part"; rm -rf "$d"; mkdir -p "$d"
-  code="$(curl -sSL --retry 2 -o "$d/c.tgz" -w '%{http_code}' "${HIVE_CODEX_HOST_URL:-https://github.com/openai/codex/releases/download/rust-v$v/$n.tar.gz}")"; r=$?
+  code="$(curl -sSL $NET --retry 2 -o "$d/c.tgz" -w '%{http_code}' "${HIVE_CODEX_HOST_URL:-https://github.com/openai/codex/releases/download/rust-v$v/$n.tar.gz}")"; r=$?
   if [ "$code" = 404 ]; then rm -rf "$d"; return 0; fi
   [ "$r" = 0 ] && tar -xzf "$d/c.tgz" -C "$d" && [ -f "$d/$n" ] && chmod 755 "$d/$n" && mv -f "$d/$n" "$HOME/.local/bin/codex-code-mode-host"; r=$?
   rm -rf "$d"; return $r
@@ -368,6 +378,18 @@ if [ -n "${HIVE_PLAIN:-}" ]; then "$CORE/hive" web --setup >/dev/null; else "$CO
 # A new Hive gets the setup walkthrough and the sandbox. Only here: no file means an install from before these, which carries on as it was.
 if [ ! -e "$HOME/.hive-installed" ] && [ ! -e "$HOME/settings.json" ]; then
   (umask 077; printf '{"power":3,"sandbox":"on","share":{"failures":true,"usage":false},"share_defaults":1,"setup_done":false}\n' > "$HOME/settings.json")
+  # "Boxed since install" (core/shoplock.py): every agent of this Hive has been in the sandbox. Not where agents ran before: a Hive whose files are still
+  # here, an old one (v0.x), which had this account to itself, or one removed from this account that remove.sh couldn't call always boxed. Nothing else
+  # writes it, and without it there's no factory sign-in. clear-before-bare: going bare has things to delete first, whatever ran here before.
+  ran=""; for x in "$HOME/.hive/starter.json" "$HOME/.config/hive/workspace" "$HOME"/hive-old-* ${ACCOUNT:+"$ACCOUNT/.config/hive/workspace" "$ACCOUNT"/hive-old-* "$ACCOUNT/.hive-ran-unboxed"}; do [ ! -e "$x" ] && [ ! -L "$x" ] || ran=1; done
+  [ -z "$ACCOUNT" ] || for x in "$ACCOUNT"/hive-kept-* "$(dirname "$HOME")"/hive-kept-*; do [ ! -d "$x" ] || [ -e "$x/.always-boxed" ] || ran=1; done
+  (umask 077; mkdir -p "$HOME/.hive"; date -u +%FT%TZ > "$HOME/.hive/clear-before-bare"; [ -n "$ran" ] || cp "$HOME/.hive/clear-before-bare" "$HOME/.hive/boxed-since-install")
+fi
+# The release this is, for a first install of one: `hive update` would write it 5 minutes later, and until then the app said reports go nowhere while the person chose
+# what to send. Only a commit with a release's tag on it: any other copy stays without a version, and sends nothing.
+tag=$(git -C "$CORE" tag --points-at HEAD 2>/dev/null | grep -E '^v2(\.[0-9]+){2}$' | sort -V | tail -n 1 || true)
+if [ -n "$tag" ] && [ ! -e "$HOME/.hive-installed" ] && [ ! -e "$HOME/.hive/update.json" ]; then
+  mkdir -p "$HOME/.hive"; printf '{"tag": "%s"}\n' "$tag" > "$HOME/.hive/update.json.part" && mv "$HOME/.hive/update.json.part" "$HOME/.hive/update.json"
 fi
 # The setup check-in (projects/hive-app/SETUP-STARTED.md): the app's first-screen box comes as HIVE_SETUP_CHECKIN=1 or 0, on a fresh install or a Repair
 # before Finish. Unset (a terminal install, which never showed the box) writes nothing, and absent means off.

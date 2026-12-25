@@ -7,9 +7,9 @@ import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
 import { noteList, stateOf, paintTool } from "./notelist.js";
 import { notesApi, sendRow } from "./model3d.js";
+import { tool } from "./ruler.js";
 
 const LOOK = { fixed: "fixed", done: "done" };
-export const tool = (label, title, fn, extra = {}) => { const b = h("button", { type: "button", class: "m3d-b", title, "aria-label": label, ...extra }, label); b.addEventListener("click", fn); return b; };
 export const shut = fn => { const b = h("button", { type: "button", class: "cad-ib", title: "Close", "aria-label": "Close" }, icon("close")); b.addEventListener("click", fn); return b; };
 
 /** The drawer's rooms of a view: room(name, title, ...body) → { node, button, show(on, quiet) }. The button goes in the dock; node._open(quiet) runs as the room opens, quiet when it was open before the view was made again. */
@@ -19,27 +19,6 @@ export const roomsOn = (F, stage) => (name, title, ...body) => {
   function show(on, quiet) { node.hidden = !on; button.setAttribute("aria-pressed", String(on)); on ? F.st.room.open(name, () => show(false)) : F.st.room.close(name); if (on && node._open) node._open(quiet); }
   stage.append(node); return { node, button, show };
 };
-
-/** A ruler laid over a view: press two points and it says how far apart they are. len(v): a distance in the reader's units, num(v): one along
- *  an axis. turned(on): it was taken up or put away. */
-export function rulerOn({ V, len, num, turned = () => {} }) {
-  const node = h("div", { class: "ev-ruler", hidden: true }), button = tool("Measure", "Measure between two points (M)", () => set(!on), { "aria-pressed": "false" }); let on = false, ends = null;   // ends: [a, b], b null until the second press
-  function set(is) { on = is; if (!is) ends = null; button.setAttribute("aria-pressed", String(is)); turned(is); draw(); }
-  function draw() {
-    node.hidden = !on; if (!on) return; const v = V(), end = p => h("i", { class: "ev-end", style: `left:${p[0]}px;top:${p[1]}px` });
-    if (!ends || !ends[1]) return node.replaceChildren(...(ends ? [end(v.project(ends[0]))] : []), h("span", { class: "ev-say" }, ends ? "Now the second point" : "Press the first point"));
-    const [a, b] = ends, [p, q] = [v.project(a), v.project(b)], dx = b[0] - a[0], dy = b[1] - a[1], w = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    node.replaceChildren(h("i", { class: "ev-line", style: `left:${p[0]}px;top:${p[1]}px;width:${w}px;transform:rotate(${Math.atan2(q[1] - p[1], q[0] - p[0])}rad)` }), end(p), end(q),
-      h("span", { class: "ev-len", style: `left:${(p[0] + q[0]) / 2}px;top:${(p[1] + q[1]) / 2}px` }, h("b", null, len(Math.hypot(dx, dy))), dx && dy ? h("span", null, `Δx ${num(Math.abs(dx))}  Δy ${num(Math.abs(dy))}`) : null));
-  }
-  return {
-    node, button, set, draw, on: () => on, at: () => on ? { ends } : null, put(was) { if (was) { set(true); ends = was.ends; draw(); } },
-    press(at) { V().clear(true); if (at) {   // the shape under the point isn't picked: its outline lay over the ruler and took the first Escape
-      ends = !ends || ends[1] ? [at, null] : [ends[0], at]; draw(); } },
-    /** Escape: the two points first, then the ruler itself. */
-    back() { if (ends) { ends = null; draw(); } else set(false); },
-  };
-}
 
 /** F: the frame (design.js). view: "chip" | "plot" | "board". stage: the element the view is in. V(): the view once it is up. pin(n) → where V puts the
  *  comment's pin, null when what it is about isn't in this revision. about(hit) → { target, title, at, area } of a press. what, empty,
@@ -64,7 +43,7 @@ export function notesOn(F, { view, tab = view, stage, V, pin, about, what, empty
     paintTool(list, notes, "Comments pinned to the design");
     const v = V(); if (v) v.pins([...notes.filter(n => n.view === view && n.at).map(n => ({ n, at: pin(n) })).filter(p => p.at).map(({ n, at }) => ({ id: n.id, n: n.id, at, look: [LOOK[stateOf(n)], n.id === sel ? "on" : ""].filter(Boolean).join(" "), label: (n.target ? n.target + ": " : "") + n.text })), ...(asking ? [{ id: 0, n: "+", at: asking.spot, look: "on", label: tr("Your comment") }] : [])]);
     if (!side.hidden) { nl.paint(); sender.paint(notes); }
-    if (left && v && !away({ ...left.p, view })) { const d = left; left = null; if (!asking) ask(d.p, d.words); }
+    if (left && v && !away({ ...left.p, view })) { const d = left; left = null; if (!asking) ask(d.p, d.words, d.rev); }
   }
   const load = () => loaded = api.list().then(took).catch(e => { if (e.name !== "AbortError") fail(e, "Comments couldn't be read:"); });
   function toggle(on) {
@@ -75,12 +54,12 @@ export function notesOn(F, { view, tab = view, stage, V, pin, about, what, empty
   function start() { tell(); aimOn(true); if (touch() && !side.hidden) toggle(false); }
   function stop() { aimOn(false); }
   const back = () => asking ? asking.f._shut() : stop();   // the box's own cancel: its words are let go too, or they would come back with the next drawing
-  /** The box to write in, kept clear of what it is about. */
-  function ask(p, words = "") {
+  /** The box to write in, kept clear of what it is about. rev: the revision that is, whatever is shown by the time it is added. */
+  function ask(p, words = "", rev = st.at()) {
     const text = asking ? asking.f.words() : words, spot = pin({ view, target: p.target, at: p.at, place: p.place, sheet: p.sheet || "" }) || p.at;
     const end = () => { f.remove(); asking = null; paint(); };   // commenting stays on when the box is cancelled, and stops once a comment is kept
-    const f = noteBox({ title: p.title || p.target || tr("This place"), place: p.target ? "Comment on " + p.target : "Comment", text, cancel: end, send: sendAll, kept: { key: draft, at: { p } },
-      save: async words => { took(await api.add({ view, target: p.target || "", at: p.at, area: p.area || null, place: p.place || null, sheet: p.sheet || "", text: words, rev: st.rev || "" })); sel = notes.length ? notes[notes.length - 1].id : 0; end(); stop(); side.hidden ? toggle(true) : paint(); nl.show(); } });
+    const f = noteBox({ title: p.title || p.target || tr("This place"), place: p.target ? "Comment on " + p.target : "Comment", text, cancel: end, send: sendAll, kept: { key: draft, at: { p, rev } },
+      save: async words => { took(await api.add({ view, target: p.target || "", at: p.at, area: p.area || null, place: p.place || null, sheet: p.sheet || "", text: words, rev })); sel = notes.length ? notes[notes.length - 1].id : 0; end(); stop(); side.hidden ? toggle(true) : paint(); nl.show(); } });
     if (asking) asking.f.remove(); asking = { f, spot }; stage.append(f); paint();
     clear(); if (!words) f.focus();
   }

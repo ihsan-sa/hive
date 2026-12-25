@@ -3,7 +3,7 @@
 // Newest first. The Yours page (views/yours.js) draws it with a day heading and a thin rule at each change of conversation; Chat's @ question
 // looks here before it asks an agent. Pure: no fetch, no DOM.
 import { S } from "./store.js";
-import { SHOW, SIDE_THREAD, postKind, closingPosts, displayText, chatText, threadTitle, isSystemThread } from "./model.js";
+import { SHOW, SIDE_THREAD, postKind, closingPosts, displayText, chatText, threadTitle, isSystemThread, isOver } from "./model.js";
 import { dayName, mdPlain } from "./format.js";
 
 const Y = { sig: "", rows: [] };
@@ -34,10 +34,14 @@ export function personLastAt(th) {
 }
 /** The person said something in p's conversation after p. */
 export const answeredAfter = p => { const t = personLastAt(p.th); return t != null && t > p.t; };
+/** Still something to read or answer: no word from the person after it, and its ask isn't over (closed by an agent, or judged done). */
+export const stillStands = p => !answeredAfter(p) && !isOver(p.id);
 
 /** Plain text of an exchange, as the stream and the search see it. */
 // The "yes:" the signed box asks for in front of an approval is for the machine that checks it, not for reading back.
-export const yoursText = p => { const t = mdPlain(chatText(p) || ""); return p.from === "person" && p.via === "word-shell" ? t.replace(/^\s*yes:\s*(\S)/i, (m, c) => c.toUpperCase()) : t; };
+// The starter's note on an answer it relayed (core/starter.py relay_final) stays in the conversation; a one-line row starts at the answer itself.
+const RELAY_HEAD = /^\s*\(This run ended without posting[^)]*\)\s*/i;
+export const yoursText = p => { const c = chatText(p) || "", t = mdPlain(p.via === "relay" ? c.replace(RELAY_HEAD, "") : c); return p.from === "person" && p.via === "word-shell" ? t.replace(/^\s*yes:\s*(\S)/i, (m, c) => c.toUpperCase()) : t; };
 
 /** The exchanges that hold every word of q (in the text, the author or the conversation's name). */
 export function yoursSearch(q, rows = yoursPosts()) {
