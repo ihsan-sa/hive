@@ -1030,10 +1030,14 @@ def cmd_judge(a):
     elif a.verdict == "held" and judged_with(items, e):
         a.verdict, a.why = "inconclusive", a.why + "; shares its number, so it cannot credit one change"
         print(f"{a.id} shares its number with {', '.join(judged_with(items, e))}: recorded as inconclusive, not held. Give it a number of its own to judge it apart.")
+    # a partner whose own reading is still ahead keeps it: a verdict here would take it off its script's list (i0672, 12-24, 4 h early)
+    early = [i for i in w if (items[i].get("check") and str(items[i].get("due_at") or "") > iso()) or str(items[i].get("revisit") or "") > today]
+    w = [i for i in w if i not in early]
     for i in [a.id] + w:
         append(LEDGER, {"judge": i, "at": iso(), "by": me, "verdict": a.verdict, "why": a.why if i == a.id else f"judged with {a.id}: {a.why}", **run_name(me),
                         **({"apart": a.apart, **({"base": a.base} if a.base else {})} if a.apart and i == a.id else {})})
     if w: print(f"judged with {', '.join(w)}: they share a number, so this verdict is recorded for each of them.")
+    if early: print(f"not recorded for {', '.join(early)}: they share the number, but their own reading is still ahead.")
     print(f"{a.id}: {a.verdict}. " + ("Now revert it (or confirm it was) and say so in its thread." if a.verdict == "reverted" else
                                        "Set a later revisit with hive improve log if the number needs more time." if a.verdict == "inconclusive" else
                                        "Closed level: never credited, counted as not-held beside reverted, and apart from what is owed." if a.verdict == "level" else

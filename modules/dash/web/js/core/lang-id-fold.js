@@ -31,8 +31,13 @@ const say = (n, k, x, w) => N(n, k) + (x === "between agents" ? " antar-agen" : 
 const fold = (h, n, k, x, w) => (h ? "Sembunyikan " : "") + say(n, k, x, w);
 export default {
   ...W,
+  "1 more project": "1 proyek lagi",
+  "All projects": "Semua proyek",
+  "Today and yesterday": "Hari ini dan kemarin",
+  "What moved today and yesterday, by project. Click a project's name for the whole picture.": "Yang bergerak hari ini dan kemarin, per proyek. Klik nama proyek untuk melihat semuanya.",
   __patterns: [
     [/^(\d+) more tracks$/, "$1 jalur lagi"],   // a project's fold of tracks at phone width (tracks.js trackBlocks, design pass 1220 #6); n is always 2 or more
+    [/^(\d+) more projects$/, "$1 proyek lagi"],   // the home's days past the first few projects (ui/homedays.js); 2 or more
     // the title's orange dot (comms.js titleBtn, design pass #15): its count, on hover and to a screen reader
     [/^(\d+) hidden: open for the way to show them$/, (_, n) => `${n} pesan tersembunyi: buka untuk cara menampilkannya`],
     [/^(Hide )?(\d+) (?:(message|update)s?)(?: (between agents|behind the scenes)| (between|from) (.+))?$/, (_, h, n, k, a, b, w) => fold(!!h, +n, k === "update" ? "u" : "m", a || b, w)],

@@ -62,6 +62,11 @@ def jsonl(path):
 
 def append(path, rec):
     with open(path, "a") as f: f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    if rec.get("status") == "done" and path == HOME / "asks.jsonl" and (rec.get("by") == "reconcile" or AGENT_RE.match(str(rec.get("by") or ""))):   # not the person's own close, nor a test's ledger
+        try:   # the row is written, and nothing here may undo, fail or hold up the close
+            if (d := str(Path(__file__).resolve().parent)) not in sys.path: sys.path.insert(0, d)
+            import closemoment; closemoment.start(rec)
+        except Exception: pass
 
 AGENT_RE = re.compile(r"[a-z][0-9a-f]{4}$")   # agent names; machine writers (reconcile, extract, nightly...) don't match
 

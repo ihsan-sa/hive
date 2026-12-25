@@ -1058,6 +1058,22 @@ def newest_result(threads, posts):
             if t > bt: bt, best = t, p
     return bt, best
 
+def newest_results(posts):
+    """{thread: (t, its place on the board, post)}: each thread's newest result, all found in one pass. newest_result reads every post
+    given, so lint, which asks for each focus, read the whole board 29 times over."""
+    by, out = by_thread(posts), {}
+    for th, ps in by.items():
+        t, p = newest_result({th}, ps)
+        if p: out[th] = (t, p)
+    place = {id(p): i for i, p in enumerate(posts)}
+    return {th: (t, place[id(p)], p) for th, (t, p) in out.items()}
+
+def by_thread(posts):
+    """{thread: its posts, in board order}."""
+    out = {}
+    for p in posts: out.setdefault(p.get("thread"), []).append(p)
+    return out
+
 def core_module(name):
     """away, asks or foryou, from beside this file: `hive focus` runs isolated (python -I), with no script directory on the path."""
     import importlib
@@ -1202,6 +1218,7 @@ def lint(st, posts=None, only=None, waits=None, at=None):
     if posts is None:
         posts = board_posts()
         if waits is None: waits = person_waits(st, posts, at)
+    results = None   # newest_results(posts), read at the first focus that needs it
     if waits:
         # Each row with its ask_key, by the focus its thread shows under. Closed rows newest first, and one dropped as a repeat
         # last: the line it repeats is the one that says why the wait ended.
@@ -1295,7 +1312,8 @@ def lint(st, posts=None, only=None, waits=None, at=None):
             b = s["now"][i]
             out.append({"focus": f["id"], "kind": "hidden ask", "part": "now", "what": reads_as_ask(b) or "", "in": b[:80], "fix": "if only the person can do it and it is still open, move the line under ## Needs you with its #thread, so the page shows it as waiting on them; if it isn't theirs, say who does it"})
         if not f.get("summary"): continue
-        t, p = newest_result(set(f["threads"]), posts)
+        if results is None: results = newest_results(posts)
+        t, _, p = max((results[th] for th in set(f["threads"]) if th in results), key=lambda r: (r[0], -r[1]), default=(0, 0, None))   # at the same time, the first on the board, as newest_result
         if p and t > float(s.get("at") or 0) + 60:
             out.append({"focus": f["id"], "kind": "stale", "what": f"a result was posted in #{p['thread']} by {p.get('from')} after the summary", "fix": f"the agent that posts a result updates the summary in the same run: hive focus set {f['id']}"})
     return out
@@ -1347,14 +1365,39 @@ def _titled(thread):
     except (OSError, ValueError): return False
 
 def threads_posted(name, thread, since, posts):
-    """The run's own thread first, then any other thread `name` posted in since `since` (a keeper run posting in someone else's thread)."""
-    out = [thread]
-    for p in posts:
+    """The run's own thread first, then the other threads `name` posted in since `since` (a keeper run posting in someone else's thread), newest post first:
+    the cap drops the oldest. In board order it dropped the newest, and a long run's last result got no card ask (adfbe's 21st thread, 12-24)."""
+    last = {}
+    for i, p in enumerate(posts):
         th = p.get("thread")
-        if th and th not in out and str(p.get("from", "")).lower() == name and ts(p.get("at")) >= since: out.append(th)
-    return out[:20]
+        if th and th != thread and str(p.get("from", "")).lower() == name and ts(p.get("at")) >= since: last[th] = i
+    return [thread] + sorted(last, key=last.get, reverse=True)[:19]
 
 EARLIER_S = 6 * 3600   # how far before a run's start its file-and-title ask looks: a run that dies on a usage limit gets no Stop (aabe2, 11-28)
+TURN_ENDED = ("finished", "woken", "reaped")   # the ends in ~/log.jsonl after a Stop hook. Every other one can cut a run mid-step: limit, pause_stopped, line_stopped, a kill, ... ("moved" mostly had its Stop, not always; an ask already made isn't repeated)
+CUT_BACK_MAX_S = 8 * 86400   # from the cut: a weekly limit's longest pause, and a day
+
+def look_back(name, start):
+    """How far back the Stop of a run that started at `start` looks for posts nobody asked about: EARLIER_S, or, when the runs just
+    before it were cut off (not TURN_ENDED), the start of the first of them. 37 of the 166 cut runs of 12-10 to 12-24 sat out over 5 h (a
+    weekly limit 36 h), so what they had posted before the cut was past the 6 h and their resumed run's Stop never asked for it."""
+    back, runs = start - EARLIER_S, []
+    try:
+        with (HOME / "log.jsonl").open("rb") as f:
+            f.seek(0, 2); size = f.tell(); f.seek(max(0, size - 12_000_000)); lines = f.read().splitlines()   # about three weeks here
+    except OSError: return back
+    key = json.dumps(name).encode()
+    for l in lines:
+        if key not in l or b'"start"' not in l and b'"end"' not in l: continue
+        try: r = json.loads(l); at = ts(r.get("at"))
+        except (ValueError, TypeError, AttributeError): continue
+        if r.get("name") != name or at > start or r.get("event") == "start" and at >= start - 1: continue   # from the run that asks, its own start row (the last run's end can be 1 s before it)
+        if r.get("event") == "start": runs.append([at, at, None, r.get("pid")])
+        elif r.get("event") == "end" and runs and runs[-1][3] == r.get("pid"): runs[-1][1:3] = at, r.get("by")   # by pid: an end whose own start is past the part read isn't the last run's
+    for at, ended, by, _ in reversed(runs):
+        if by in TURN_ENDED or ended < start - CUT_BACK_MAX_S: break
+        back = min(back, at)
+    return back
 
 def summary_nudges(name, thread, since, posts, st=None):
     """The summary reminders for a run: one per focus, over every thread it posted a result in, as the file ask does (rsi-lab-pickups: a keeper or a lab run posting its result in another focus's thread left that card stale)."""
@@ -1851,7 +1894,8 @@ def main(argv=None):
         return
     if a.cmd == "json":
         posts = board_posts()
-        for f in st["foci"]: f["keeper"] = keeper(f, posts)
+        by = by_thread(posts)   # keeper reads only its focus's own thread
+        for f in st["foci"]: f["keeper"] = keeper(f, by.get(f.get("thread") or f["id"], []))
         home = seen_out(st["home_seen"])
         for f in st["foci"]: f["seen"] = seen_out(f.get("seen"))
         out = {"foci": st["foci"], "tags": st["tags"], "track_of": st["track_of"], "agent_tracks": st["agent_tracks"], "later": st["later"], "moved": st["moved"], "misc": MISC, "home_seen": home, "seen_visit": SEEN_VISIT, "lint": lint(st, posts, waits=person_waits(st, posts)), "activity": activity(st, posts, run_starts(now() - WINDOWS["week"])), "at": now()}

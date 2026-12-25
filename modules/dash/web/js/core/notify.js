@@ -45,11 +45,15 @@ export function notifyNew(items) {
 }
 
 // Web Push: reaches this browser with the page closed. The browser's subscription is the on/off state; the server keeps a copy to send to.
+// The server drops its copy when a phone is turned off under Open on your phone, so with `send` (the app's post()) it is asked whether it still has it.
 export const pushSupported = () => notifySupported() && typeof PushManager !== "undefined";
-export async function pushOn() {
+export async function pushOn(send) {
   if (!pushSupported() || Notification.permission !== "granted") return false;
   const reg = await navigator.serviceWorker.getRegistration();
-  return !!(reg && await reg.pushManager.getSubscription());
+  const sub = reg && await reg.pushManager.getSubscription();
+  if (!sub) return false;
+  if (!send) return true;
+  try { return (await send("/api/webpush", { do: "check", endpoint: sub.endpoint })).known !== false; } catch (e) { return true; }   // an older server can't say
 }
 const keyBytes = k => Uint8Array.from(atob(k.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
 /** Must come from a click. `send` is the app's post(), and a browser the server refused doesn't stay subscribed. */

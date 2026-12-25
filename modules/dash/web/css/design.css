@@ -28,9 +28,15 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn-about{margin-left:auto}
 .dgn-head .cad-tabs{flex:0 1000 auto;min-width:84px}   /* the tabs give way first: they scroll, and the revision and its age stay whole */
 .dgn .cad-tab,.dgn-head .cad-tab{height:28px;min-height:28px;padding:0 12px;font-size:var(--fs-small)}
+.dgn-head[data-snug] .cad-tab{padding:0 8px}
 .dgn-head[data-slim] .cad-tab{padding:0 6px}
 .dgn-head[data-slim] .cad-tabs{gap:0}
 .dgn-head .cad-tabs[data-more]{mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+.dgn-head .cad-tabs[data-less]{mask-image:linear-gradient(90deg,transparent,#000 28px)}
+.dgn-head .cad-tabs[data-less][data-more]{mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 28px),transparent)}
+.dgn-head[data-slim]{gap:6px}
+.dgn-head[data-slim] .rv-latest{padding:0 4px}
+.dgn-head[data-slim] .rv-main{padding-right:4px}
 .dgn-foot .dgn-dock[data-more]:not(:has(.m3d-morew)){mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent)}
 .dgn-dot{width:6px;height:6px;margin-left:6px;border-radius:50%;background:var(--data);flex:none}
 
@@ -60,7 +66,7 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .rv-what>b{flex:none;font-weight:var(--w-bold);font-variant-numeric:tabular-nums}
 .rv-sent .rv-what>b{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .rv-what>span{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ink-2)}
-.rv-say{flex:none;max-width:260px;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3)}
+.rv-say{flex:0 1 auto;min-width:0;max-width:260px;overflow:hidden;text-overflow:ellipsis;color:var(--ink-3)}
 .rv-say:empty,.rv-what:empty{display:none}
 .rv[data-kind=bad] .rv-say{color:var(--bad-ink)}
 .rv-b{appearance:none;display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:var(--r-m);background:none;color:var(--ink-2);cursor:pointer}
@@ -72,6 +78,7 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .rv .btn:disabled{opacity:.4;cursor:default}
 .rv .rv-back{font-weight:var(--w-bold)}
 .dgn[data-room] .rv{left:calc((100% - 352px)/2);max-width:calc(100% - 352px - 24px)}
+.dgn[data-room] .rv:not(.rv-sent) .rv-what,.dgn[data-narrow] .rv:not(.rv-sent) .rv-what{flex:none}
 .dgn[data-room]:not([data-wide]) .rv[data-old] .rv-diff,.dgn[data-room] .rv .rv-what>span,.dgn[data-narrow] .rv .rv-what>span{display:none}
 .cad-body:has(>.rv[data-old]:not([hidden]))::after{content:"";position:absolute;inset:0;z-index:5;border:2px dashed var(--quiet);pointer-events:none}
 .cad-body:has(>.rv:not([hidden])) .plt-body{padding-top:64px}
@@ -93,8 +100,12 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn .m3d[data-used] .m3d-status[data-how],.dgn .m3d-stage:has(.m3d-aim)+.m3d-status[data-how],.cad-body:has(>.rv:not([hidden])) .m3d-status[data-how],.dgn[data-room] .m3d-status[data-how],.dgn .m3d-stage:has(>.m3d-state:not(:empty))+.m3d-status[data-how]{display:none}
 .dgn .m3d:has(>.m3d-status:not([data-how],:empty)) .m3d-state{top:calc(var(--gap) + 28px)}
 .dgn .m3d-menu{top:auto;bottom:calc(100% + 10px);border:0;border-radius:var(--r-l);box-shadow:var(--card)}
-.dgn[data-narrow] .dgn-dock>.m3d-v{display:none}
-.dgn[data-narrow] .m3d-vrow{display:flex;flex-wrap:wrap;gap:var(--s1)}
+.dgn .dgn-dock[data-close] .m3d-b{padding:0 8px}
+.dgn-dock[data-few]:not(:has(.m3d-morew)){overflow-x:auto;scrollbar-width:none}   /* still too wide: the bar scrolls, and + Comment stays in view */
+.dgn-dock[data-few]:not(:has(.m3d-morew))>.dgn-add{position:sticky;right:0;border-radius:0;background:var(--surface);box-shadow:-10px 0 8px var(--surface),4px 0 var(--surface)}
+.dgn-dock[data-few]:not(:has(.m3d-morew))>.dgn-add:is(:hover,[aria-pressed=true]){background:linear-gradient(var(--hover),var(--hover)),var(--surface)}
+.dgn[data-narrow] .dgn-dock>.m3d-v,.dgn-dock[data-few]>.m3d-v{display:none}
+.dgn[data-narrow] .m3d-vrow,.dgn-dock[data-few] .m3d-vrow{display:flex;flex-wrap:wrap;gap:var(--s1)}
 .dgn .m3d-state{top:var(--gap);left:var(--gap)}
 .cad-body:has(>.rv:not([hidden])) .m3d-state{top:64px}
 .dgn .m3d-card,.dgn .m3d-tree:not([hidden])~.m3d-card{left:var(--gap);bottom:64px;max-width:calc(100% - 24px);gap:4px;padding:10px 12px;border:0;border-radius:var(--r-l);box-shadow:var(--card);font-size:var(--fs-small)}
@@ -207,21 +218,55 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn .cad-sheet{padding:0 var(--s5) 80px;background:var(--surface)}
 .dgn .cad-bh{position:sticky;top:0;left:0;z-index:2;display:flex;align-items:center;gap:12px;height:52px;background:var(--surface)}
 .dgn .cad-bh>.cad-find{flex:0 1 260px;min-width:0;margin:0}
+.dgn .cad-sheet:has(>.cad-bh){scroll-padding-top:104px}   /* the bar and the headings under it: a row or a box Tab goes back to stops below them */
 .cad-bn{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dgn .cad-bom th{top:52px;background:var(--surface)}
 .dgn .cad-bom td{overflow-wrap:break-word}
-.dgn .cad-bom td:first-child{max-width:none}
-.dgn:not([data-narrow]) .cad-bom{table-layout:fixed;min-width:560px}
-.dgn:not([data-narrow]) .cad-bom th[data-c=refs]{width:32%}
-.dgn:not([data-narrow]) .cad-bom th[data-c=val]{width:20%}
-.dgn:not([data-narrow]) .cad-bom th[data-c=fp]{width:24%}
-.dgn:not([data-narrow]) .cad-bom th[data-c=part]{width:16%}
-.dgn:not([data-narrow]) .cad-bom th[data-c=qty]{width:8%}
+.dgn .cad-bom td[data-c=refs]{max-width:none}
+/* its boxes to tick: the label fills the cell, so a press anywhere in it counts. The heading above says the word, except on a narrow panel */
+.dgn .cad-bom td:is([data-c=have],[data-c=soldered]){padding:0}
+.dgn .cad-bom .check{display:flex;padding:var(--s2);line-height:20px}
+.dgn .cad-bom[data-off] .check{visibility:hidden}
+.dgn:not([data-narrow]) .cad-bom .check>span:not(.cad-n){display:none}
+.cad-n,.cad-all td{color:var(--ink-3)}
+.dgn:not([data-narrow]) .cad-bom{table-layout:fixed}   /* Refs takes what the others leave */
+.dgn:not([data-narrow]) .cad-bom th[data-c=have]{width:84px}
+.dgn:not([data-narrow]) .cad-bom th[data-c=soldered]{width:92px}
+.dgn:not([data-narrow]) .cad-bom th[data-c=val]{width:17%}
+.dgn:not([data-narrow]) .cad-bom th[data-c=fp]{width:20%}
+.dgn:not([data-narrow]) .cad-bom th[data-c=part]{width:14%}
+.dgn:not([data-narrow]) .cad-bom th[data-c=qty]{width:64px}
+/* too narrow for seven columns: a row of two lines, the footprint under the refs and the part under the value, so nothing is cut off or broken in half */
+.dgn .cad-pane[data-k=bom]{container:parts/inline-size}
+@container parts (max-width:860px){
+  .dgn:not([data-narrow]) .cad-sheet:has(>.cad-bh){scroll-padding-top:112px}
+  .dgn:not([data-narrow]) .cad-bom,.dgn:not([data-narrow]) .cad-bom tbody{display:block}
+  .dgn:not([data-narrow]) .cad-bom thead{display:contents}
+  .dgn:not([data-narrow]) .cad-bom tr:not([hidden]){display:grid;grid-template-columns:76px 88px minmax(0,1.7fr) minmax(0,1fr) 44px;border-bottom:1px solid var(--line)}
+  .dgn:not([data-narrow]) .cad-bom thead tr:first-child{position:sticky;top:52px;z-index:1;background:var(--surface)}
+  .dgn:not([data-narrow]) .cad-bom th[data-c]{position:static;width:auto;border:0}
+  .dgn:not([data-narrow]) .cad-bom td{border:0}
+  .dgn:not([data-narrow]) .cad-bom td:is([data-c=have],[data-c=soldered]){display:grid;grid-row:1/span 2}
+  .dgn:not([data-narrow]) .cad-bom [data-c=refs]{grid-column:3}
+  .dgn:not([data-narrow]) .cad-bom .cad-all [data-c=refs]{grid-column:3/-1}
+  .dgn:not([data-narrow]) .cad-bom [data-c=fp]{grid-area:2/3}
+  .dgn:not([data-narrow]) .cad-bom [data-c=part]{grid-area:2/4/auto/-1}
+  .dgn:not([data-narrow]) .cad-bom :is(td,th)[data-c=qty]{grid-area:1/5}
+  .dgn:not([data-narrow]) .cad-bom td:is([data-c=fp],[data-c=part]){padding-top:0;color:var(--ink-3)}
+  .dgn:not([data-narrow]) .cad-bom td:is([data-c=refs],[data-c=val],[data-c=qty]):not([colspan]){padding-bottom:2px}
+  .dgn:not([data-narrow]) .cad-bom th:is([data-c=fp],[data-c=part]) .cad-th{padding-top:0}
+  .dgn:not([data-narrow]) .cad-bom th:not([data-c=fp],[data-c=part]) .cad-th{padding-bottom:2px}
+}
 .cad-brefs{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .dgn[data-narrow] .cad-bom,.dgn[data-narrow] .cad-bom tbody{display:block}
 .dgn[data-narrow] .cad-bom thead{display:block}
-.dgn[data-narrow] .cad-bom thead tr{display:flex;margin:0 -8px;border-bottom:1px solid var(--line)}
+.dgn[data-narrow] .cad-bom thead tr{display:flex;flex-wrap:wrap;margin:0 -8px;border-bottom:1px solid var(--line)}
+.dgn[data-narrow] .cad-bom .cad-all{align-items:center;gap:0 16px;margin:0}
+.dgn[data-narrow] .cad-bom .cad-all td{padding:0;border:0;font-size:var(--fs-small)}
+.dgn[data-narrow] .cad-bom .cad-all td[data-c=refs]{order:-1;flex:1}
+.dgn[data-narrow] .cad-bom th:is([data-c=have],[data-c=soldered]){order:1}
 .dgn[data-narrow] .cad-bom th{position:static;border:0}
+.dgn[data-narrow] .cad-sheet:has(>.cad-bh){scroll-padding-top:68px}
 .dgn[data-narrow] .cad-bom tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
 .dgn[data-narrow] .cad-bom tbody td{width:auto;max-width:none;padding:0;border:0;color:var(--ink-3);font-size:var(--fs-small)}
 .dgn[data-narrow] .cad-bom td[data-c=val]{order:1;color:var(--ink);font-size:var(--fs-body);font-weight:var(--w-med)}
@@ -230,6 +275,11 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn[data-narrow] .cad-bom td[data-c=refs]{order:3;grid-column:1/-1;color:var(--ink-2)}
 .dgn[data-narrow] .cad-bom td[data-c=fp]{order:4}
 .dgn[data-narrow] .cad-bom td[data-c=part]{order:5;text-align:right}
+.dgn[data-narrow] .cad-bom td[data-c=have]{order:6}
+.dgn[data-narrow] .cad-bom td[data-c=soldered]{order:7;justify-self:end}
+.dgn[data-narrow] .cad-bom td:is([data-c=have],[data-c=soldered]):empty{display:none}   /* a part left off: nothing to tick */
+.dgn[data-narrow] .cad-bom .check{align-items:center;min-height:44px;padding:0;color:var(--ink-2)}
+.dgn[data-narrow] .cad-bom .check input{margin:0}
 .dgn .cad-over{background:var(--sunken)}
 
 /* ---- a chip's layout and a simulation's traces: the canvas, what floats over it, and the comments' pins (chipview.js, plotview.js) */
@@ -278,10 +328,46 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn .cad-card dl{font-size:var(--fs-small);line-height:18px}
 .dgn .cad-card .dgn-acts{padding:12px 0 0}
 
+/* a board's Gerbers: what the files on screen are, always in sight at the top left, and the drawer that says more */
+.ger-pill{appearance:none;position:absolute;left:var(--gap);top:var(--gap);z-index:3;display:flex;align-items:center;gap:8px;max-width:calc(100% - 2*var(--gap));height:32px;padding:0 12px;border:0;border-radius:var(--r-l);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-small);box-shadow:var(--e1);cursor:pointer}
+.ger-pill>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ger-pill>i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ink-3)}
+.ger-pill[data-t=ok]>i{background:var(--good)}
+.ger-pill[data-t=chg]>i{background:#FFB000}
+.ger-pill[data-t=bad]>i{background:var(--del)}
+.ger-pill:hover{background:var(--sunken)}
+.ger-pill:focus-visible{outline:none;box-shadow:var(--e1),0 0 0 2px var(--accent)}
+.ev-stage[data-aim]>.ger-pill{display:none}
+@media (max-width:700px){.dgn[data-room] .ger-pill{display:none}}   /* the drawer says it, and the board has little room */
+.cad-body:has(>.rv:not([hidden])) .ger-pill{top:64px}
+.ger-files>*{margin:0 8px}
+.ger-files>:is(.ev-rows,.ger-list){margin:0}
+.dgn .ger-files>h3{margin:16px 0 4px}
+.ger-files>.seg{margin:10px 8px 2px}
+.ger-files dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0 8px;font-size:var(--fs-small);line-height:18px}
+.ger-files dt{color:var(--ink-3)}
+.ger-files dd{margin:0;overflow-wrap:anywhere}
+.ger-files>details{margin-top:8px;font-size:var(--fs-small)}
+.ger-files summary{cursor:pointer}
+.ger-files>.meta{margin-top:4px}
+.ger-list{list-style:none;padding:0}
+.ger-list>li{display:flex;align-items:center;padding-left:8px}
+.ger-list .ev-dot{flex:none;margin-right:0}
+.ger-name{display:flex;flex:1;align-items:center;gap:8px;min-width:0;padding:5px 8px;border-radius:var(--r-m);color:var(--ink);font-size:var(--fs-small);text-decoration:none}
+.ger-name>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ger-name>.meta{flex:none}
+.ger-name svg{flex:none;width:14px;height:14px;color:var(--ink-3)}
+a.ger-name:hover{background:var(--tint)}
+.ger-holes{margin-top:4px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.ger-holes td{padding:2px 14px 2px 0}
+
 /* two revisions as one drawing */
 .cad[data-cmp] .cad-body>:not(.cmp,.dgn-toasts){display:none}
 .cad[data-cmp] .cad-body::after{display:none}
 .cad[data-cmp] .dgn-foot .cad-tools{display:none}
+/* a notice stands low over the drawing there: at the top are the two revisions and the ways to show them */
+.cad[data-cmp] .cad-body>.dgn-toasts{top:auto;bottom:60px;left:min(268px,38%)}
+@media (max-width:640px){.cad[data-cmp] .cad-body>.dgn-toasts{bottom:var(--gap);left:0}}
 .dgn .cmp{background:var(--surface)}
 
 /* ---- pictures of designs: in the menu, the rail and the project's page */
@@ -378,6 +464,9 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
   .rv-row,.dgn-mrow,.dgn-drow,.dgn .cad-layers .cad-lrow,.dgn-room .cad-lrow,.dgn .m3d-tree .m3d-row{min-height:44px}
   .dgn .m3d-eye{width:22px;height:22px;margin:0 6px}
   .dgn-room .btn,.cad-card .btn,.dgn-crumb,.dgn-find{height:44px}
+  .ger-pill{height:44px}
+  .ger-name,.ger-files summary{min-height:44px;align-items:center}
+  .ger-files summary{line-height:44px}
   .dgn .cad-sheets .cad-lrow,.dgn .cad-th,.dgn .cad-nets>li,.dgn .cad-nets .cad-link{min-height:44px}
   .dgn .cad-nets>li{display:flex;align-items:center;gap:6px}
   .dgn .cad-card :is(.cad-refs .cad-link,a.cad-link){display:inline-flex;align-items:center;min-width:32px;min-height:44px}

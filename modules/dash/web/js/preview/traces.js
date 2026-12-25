@@ -34,7 +34,7 @@ function traces(F) {
     const rev = from.get(d), r = await getJ(API + "series?" + q({ table: d.table, x0, x1, pick: ids.join(","), ...(rev ? { rev } : {}) }), F.signal);
     if (r.key !== d.key) throw new DOMException("saved over", "AbortError"); return r;
   }
-  const turn = async name => { if (!F.free("plot")) return false; T.at = name; return F.redo("plot"); };
+  const turn = async name => { if (!F.free("plot")) return false; const was = T.at; T.at = name; const ok = await F.redo("plot"); if (!ok) T.at = was; return ok; };
   /** The plot numbered at in version of, in version rev: by its name, and when each has only one, that one. */
   async function twin(rev, at, of) {
     const n = (await load(of, "", at)).data, r = await load(rev, nameOf(n), at); if (r.data || n.tables.length > 1) return r;
@@ -74,7 +74,7 @@ async function plot(F, T, data, { stretch, turn }, was) {
   // ---- comments: about a trace at a place on x, so the pin stays on the trace when the next run moves it
   const at = p => { const t = data.all.find(t => t.id === p.at.id), sheet = several ? here : ""; if (list) { const [name, v] = data.values[p.at.id]; return { target: name, at: [p.at.id, v ?? 0], sheet }; } return { target: t ? t.name : "", title: [t && t.name, say(p.at.x, data.x.unit)].filter(Boolean).join(", "), at: [p.at.x, p.at.y ?? 0], sheet }; };
   const notes = notesOn(F, { view: "plot", stage, V: () => V, about: at, what: "Comment on the result (C)", 
-    away: n => !!n.sheet && n.sheet !== here && data.tables.some(t => t.name === n.sheet), turn: n => turn(n.sheet).then(ok => ok && F.st.panes.plot.notes?.open(n.id)),
+    part: n => several && n.sheet || "", away: n => !!n.sheet && n.sheet !== here && data.tables.some(t => t.name === n.sheet), turn: n => turn(n.sheet).then(ok => ok && F.st.panes.plot.notes?.open(n.id)),
     pin: n => { if (n.sheet && several && n.sheet !== here) return null; const t = named.get(n.target); if (n.target && !t) return null; if (list) return { id: data.values.findIndex(r => r[0] === n.target) }; return t ? { x: n.at[0], id: t.id } : { x: n.at[0], y: n.at[1] }; },
     empty: finger => finger ? "No comments yet. Press + Comment, then tap a trace." : "No comments yet. Press + Comment (or C), then click a trace.", aimed: finger => finger ? "Tap a trace. Press + Comment again to stop." : "Click a trace. Esc stops.", card: on => { if (on) letGo(); } });
   function press(p) { const aiming = notes.aiming(); if (notes.pick(p)) { if (aiming) V.clear(); return; } hit = !!p; if (p && list) V.show({ ids: [p.at.id] }); told(); }

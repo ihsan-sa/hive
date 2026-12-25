@@ -1309,11 +1309,10 @@ export class Sheet {
   async insertPics(files, at, units) {
     files = [...(files || [])].filter(f => f && /^image\//.test(f.type || ""));
     if (!files.length || !this.th) return [];
-    const c = at || this.lastTap || this.viewMid(), items = [];
-    let lost = false;
+    const c = at || this.lastTap || this.viewMid(), items = [], kept = [];
     for (const f of files) {
       const r = await putPic(f); if (!r) continue;
-      if (!r.kept) lost = true;
+      kept.push(r.kept);
       const it = (units && !items.length ? picItem(r.src, units[0], units[1], c[0], c[1], false) : picItem(r.src, r.w, r.h, c[0], c[1])), last = items.at(-1);
       if (last) { const dy = last.p[1][1] + 16 - it.p[0][1]; it.p = it.p.map(q => [q[0], q[1] + dy, 0]); }
       items.push(it);
@@ -1321,7 +1320,7 @@ export class Sheet {
     if (!items.length) { this.say("That picture couldn't be read"); return []; }
     const ids = K.addStrokes(this.th, this.sid, items, this.meta());
     this.sel = null; this.select(ids, null);
-    if (lost) this.say("This picture is kept only until the page closes: send it before then");
+    Promise.all(kept).then(k => k.every(Boolean) || this.say("This picture is kept only until the page closes: send it before then"));
     return ids;
   }
   /** Photo: the device's picker (the camera or the photo library on an iPad). */

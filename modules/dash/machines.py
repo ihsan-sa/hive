@@ -22,7 +22,7 @@ HOME = Path(os.environ.get("HIVE_HOME") or Path.home())
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,40}")
 JOB = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,60}")
 WHOSE = {"by": NAME, "thread": re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,100}"), "project": re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"), "chip": re.compile(r"gpu|cpu")}   # what a job's file can say of itself
-FEED_LATE, QUEUE_TTL = 300, 90
+FEED_LATE, QUEUE_TTL, LOCK_OLD = 300, 90, 120
 # what every Linux computer runs anyway: left out
 PLUMBING = re.compile(r"^(systemd-|dbus|getty@|serial-getty@|snapd|polkit|rsyslog|cron|chrony|ssh|user@|udisks2|upower|bolt|fwupd|thermald|multipathd|ModemManager|"
                       r"wpa_supplicant|NetworkManager|networkd-dispatcher|unattended-upgrades|smartmontools|containerd|accounts-daemon|irqbalance|at-spi|gpg-agent|dirmngr|"
@@ -79,9 +79,23 @@ def running(path):
 QUEUES, QLOCK = {}, threading.Lock()
 
 def git(d, *a, t=25):
-    r = subprocess.run(["git", "-C", str(d), *a], capture_output=True, text=True, timeout=t, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
-    if r.returncode: raise OSError(r.stderr.strip()[:200] or "git failed")
-    return r.stdout
+    p = subprocess.Popen(["git", "-C", str(d), *a], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    try: out, err = p.communicate(timeout=t)
+    except subprocess.TimeoutExpired:   # asked to stop, git takes its lock files away; killed outright it leaves them
+        p.terminate()
+        try: p.communicate(timeout=5)
+        except subprocess.TimeoutExpired: p.kill(); p.communicate()
+        raise
+    if p.returncode: raise OSError(err.strip()[:200] or "git failed")
+    return out
+
+
+def unlock(d):
+    """Take away the lock files a git that was killed left in d, or every later fetch fails on them. No fetch here lives as long as LOCK_OLD."""
+    for f in (*d.glob("*.lock"), *d.glob("refs/**/*.lock")):
+        try:
+            if time.time() - f.stat().st_mtime > LOCK_OLD: f.unlink()
+        except OSError: pass
 
 
 def read_queue(d):
@@ -128,7 +142,9 @@ def queue(name, url):
         d = folder() / "queues" / f"{name}.git"
         try:
             if not (d / "HEAD").exists(): d.mkdir(parents=True, exist_ok=True); git(d, "init", "-q", "--bare")
-            git(d, "fetch", "-q", "--depth=200", "--no-tags", "--", url, "+HEAD:refs/heads/q"); v = read_queue(d)
+            unlock(d)
+            # the results are hundreds of MB and only the small notes are read: without the big files a fetch takes seconds, with them it can outlast its time every time
+            git(d, "fetch", "-q", "--depth=200", "--filter=blob:limit=100k", "--no-tags", "--", url, "+HEAD:refs/heads/q"); v = read_queue(d)
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             print(f"machines: {name}: {type(e).__name__}: {str(e)[:160]}", file=sys.stderr, flush=True); v = {**v, "stale": True} if v else {"at": None, "stale": True}
         QUEUES[name] = (time.time(), v); return v

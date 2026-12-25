@@ -24,11 +24,26 @@ export default {
   "It runs past its usage level until usage next drops back under it": "사용량이 다시 이 기준 아래로 내려갈 때까지 기준을 넘어도 계속 실행됩니다",
   "usage passed this tier's level, so nothing new starts; it runs again by itself once usage is back under": "사용량이 이 티어의 기준을 넘어 새 작업이 시작되지 않습니다. 사용량이 다시 내려가면 저절로 다시 실행됩니다",
   // design pass 1218 #2, #3: the labels over a tier's stop point and levels, and the Stop now ask
-  "Start nothing new past": "이 수준을 넘으면 새로 시작 안 함",
   "Pause gently past": "이 수준을 넘으면 부드럽게 일시 중지",
   "Stop now past": "이 수준을 넘으면 지금 중지",
+  // a tier's and a project's own "Stops at" menu, and the lines round it (2026-12-24)
+  "No stop": "중지 없음",
+  "A stop of its own": "자체 중지 지점",
+  "Its tier's stop": "티어의 중지 지점",
+  "Automatic pause, name and more": "자동 일시 중지, 이름 등",
+  "Each plan has its own week. With a stop at 60%, new agents in the tier only use plans that are under 60%. Agents already at work carry on, and a sleeping agent still wakes when it gets a message. Give a project its own stop and it gets a tier of its own.": "주간 사용량은 요금제마다 따로 셉니다. 중지 지점을 60%로 두면 이 티어의 새 에이전트는 60% 미만인 요금제만 씁니다. 이미 작업 중인 에이전트는 계속하고, 잠든 에이전트도 메시지를 받으면 깨어납니다. 프로젝트에 자체 중지 지점을 주면 그 프로젝트만의 티어가 생깁니다.",
+  "It follows its tier's stop. Pick one of its own and it moves to a tier of its own, named after it.": "티어의 중지 지점을 따릅니다. 자체 중지 지점을 고르면 같은 이름의 전용 티어로 옮겨집니다.",
+  "it was paused a moment ago. Resume it first.": "조금 전에 일시 중지되었습니다. 먼저 재개하세요.",
   __patterns: [
     [/^Pause gently at (\d+)% of the week$/, "주간 $1%에서 천천히 일시 중지"],
     [/^Stop now at (\d+)% of the week$/, "주간 $1%에서 지금 중지"],
+    [/^It pauses gently at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "주간 사용량이 $1%가 되면 천천히 일시 중지하고, 사용량이 다시 내려가면 다시 실행됩니다."],
+    [/^It stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "주간 사용량이 $1%가 되면 바로 중지하고, 사용량이 다시 내려가면 다시 실행됩니다."],
+    [/^It pauses gently at (\d+)% and stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "주간 사용량이 $1%가 되면 천천히 일시 중지하고 $2%가 되면 바로 중지합니다. 사용량이 다시 내려가면 다시 실행됩니다."],
+    [/^(.+): stop point saved\.$/, "$1: 중지 지점을 저장했습니다."],
+    [/^Stops at (\d+)% of the week$/, "주간의 $1%에서 중지"],
+    [/^Saved: stops at (\d+)% of the week\.$/, "저장됨: 주간의 $1%에서 중지합니다."],
+    [/^Saved: no weekly limit of its own\.$/, "저장됨: 자체 주간 한도가 없습니다."],
+    [/^Nothing changed: (.+)$/, "바뀐 것이 없습니다: $1"],
   ],
 };

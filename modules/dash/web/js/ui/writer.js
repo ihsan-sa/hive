@@ -6,22 +6,22 @@
 // person has typed meanwhile. One live element, kept across the app's redraws: docs.js returns a bare stand-in (data-own) carrying _real.
 // A Markdown document is one page: what is typed turns into the finished text where it is typed (livemd.js; the person, 12232130faa3), and
 // "Show the Markdown text" in the ⋯ menu gives the plain text field. A .tex has the text and its PDF side by side.
-import { h, mount } from "../core/dom.js";
-import { jget, post } from "../core/store.js";
+import { h, mount, tr } from "../core/dom.js";
+import { jget, post, said } from "../core/store.js";
 import { ago, plural } from "../core/format.js";
 import { href, threadHref, go } from "../core/router.js";
 import { boxOrigin, boxTakes } from "./rootbox.js";
 import { aimReply, DOC_FROM, ITEM } from "./composer.js";
-import { button, seg, scrim, icon } from "./kit.js";
+import { button, copyPress, seg, scrim, icon } from "./kit.js";
 import { threadTitle } from "../core/model.js";
 
 const isMac = /Mac|iP(hone|ad)/.test(navigator.platform || navigator.userAgent);
 const MOD = isMac ? "⌘" : "Ctrl+";
-const SAVE_MS = 1500, POLL_MS = 5000;
+const SAVE_MS = 1500, LONGEST_MS = 3000, ANSWER_MS = 30000, LATE_MS = 120000, CLOCK_MS = 300000, POLL_MS = 5000;   // a save waits for a pause in the typing, at most LONGEST_MS, and for its answer at most ANSWER_MS. CLOCK_MS: how far this device's clock may be from the Hive's
 const enc = encodeURIComponent, MD = /\.(md|markdown)$/i;
 const NARROW = 700;   // under this the page shows one side at a time (the text, or what it makes)
 const VIEW = "dash.write.view";   // how the person last had a .tex on a wide screen: write, both or read
-const LEFT = "dash.write.left:";   // and a path: words left there unsaved
+const LEFT = "dash.write.left:";   // and a path, a line end and the page load's own mark: words put aside there. Up to Dec 24 2026 the path stood alone
 const PLAIN = "dash.write.plain";   // "1": they last had Markdown documents open as plain text
 const plainKept = () => { try { return localStorage.getItem(PLAIN) === "1"; } catch (e) { return false; } };
 const viewKept = () => { try { const v = localStorage.getItem(VIEW); return ["write", "both", "read"].includes(v) ? v : "both"; } catch (e) { return "both"; } };
@@ -40,15 +40,10 @@ export function writer(path, ctx) {
 /** Off the writer: timers stop and unsaved text is saved. */
 export function writerLeave() {
   if (!W) return;
-  const w = W, text = w.ta.value; W = null; w.again = false;
-  clearInterval(w.pollT); clearTimeout(w.saveT); w.sizeO.disconnect();
-  removeEventListener("beforeunload", w.unload); document.removeEventListener("keydown", w.esc);
-  // A save on its way gives this one its base: sent at once, it would be refused. What can't be saved comes back when the document is opened here again.
-  const send = () => {
-    if (!w.d || text === w.saved) return;
-    if (w.conflict) keep(w, text); else post("/api/write", { do: "save", path: w.path, text: outText(w, text), base: w.base }).catch(() => keep(w, text));
-  };
-  if (w.saving) w.saving.then(send); else send();
+  const w = W; aside(w); W = null;   // what can't be saved now comes back when the document is opened here again
+  clearInterval(w.pollT); w.sizeO.disconnect();
+  removeEventListener("beforeunload", w.unload); removeEventListener("pagehide", w.hide); document.removeEventListener("visibilitychange", w.hide); document.removeEventListener("keydown", w.esc);
+  save(w);
   if (w.live) w.live.leave();
 }
 
@@ -59,10 +54,13 @@ function make(path) {
   const edit = h("div", { class: "wr-edit" }, ta, ac), view = h("div", { class: "wr-view" }, vbar, pane);
   const body = h("div", { class: "wr-body" }, edit, view);
   const el = h("div", { class: "wr", "data-own": "", "data-sig": path, "data-key": "wr:" + path }, head, bar, body);
-  const w = { path, el, ta, txt: ta, ac, head, bar, vbar, paneEl: pane, edit, body, live: null, d: null, base: "", saved: "", saving: false, again: false, err: null, note: null,
-    conflict: null, buildRes: null, building: false, pane: null, cmp: null, tab: "write", view: viewKept(), narrow: innerWidth < NARROW, menu: null, gen: 0, acOpen: null, ask: "", asked: false, sending: false, keepName: null };
-  w.unload = e => { if (W === w && dirty(w)) { keep(w, w.ta.value); e.preventDefault(); e.returnValue = ""; } };
+  const w = { path, key: LEFT + path + HERE + "." + ++pages, el, ta, txt: ta, ac, head, bar, vbar, paneEl: pane, edit, body, live: null, d: null, base: "", saved: "", saving: false, again: false, err: null, note: null,
+    conflict: null, buildRes: null, building: false, pane: null, cmp: null, tab: "write", view: viewKept(), narrow: innerWidth < NARROW, menu: null, gen: 0, since: 0, retry: false, sent: new Set(), n: 0, looking: false, acOpen: null, ask: "", asked: false, sending: false, keepName: null };
+  w.unload = e => { if (W === w && dirty(w)) { keep(w); e.preventDefault(); e.returnValue = ""; } };
   addEventListener("beforeunload", w.unload);
+  // Out of sight (another app, another tab) or closed: a phone may end the page there without a word, so this doesn't wait for the pause in the typing.
+  w.hide = e => { if (W === w && (e.type === "pagehide" || document.visibilityState === "hidden")) save(w); };
+  document.addEventListener("visibilitychange", w.hide); addEventListener("pagehide", w.hide);
   ta.addEventListener("input", () => typed(w));
   ta.addEventListener("keydown", e => keys(w, e));
   ta.addEventListener("blur", () => acClose(w));
@@ -73,7 +71,10 @@ function make(path) {
   // on the document: opening the menu redraws its button, and with the focus gone from the page's own box a listener there never heard the key
   w.esc = e => { if (e.key === "Escape" && W === w && el.isConnected && w.menu && !e.defaultPrevented) { e.preventDefault(); shut(w); } };
   document.addEventListener("keydown", w.esc);
-  w.pollT = setInterval(() => { if (W === w && el.isConnected && document.visibilityState === "visible") refresh(w); }, POLL_MS);
+  w.pollT = setInterval(() => {
+    if (W !== w || !el.isConnected) return;
+    if (w.retry && !w.conflict) w.d ? save(w) : load(w); else if (document.visibilityState === "visible") w.d ? refresh(w) : w.gone && load(w);   // one that was gone when it was opened may be back
+  }, POLL_MS);
   load(w);
   return w;
 }
@@ -82,7 +83,8 @@ function make(path) {
 function typed(w) { if (w.inserting || W !== w) return; w.note = null; w.asked = false; later(w); acCheck(w); paint(w); }
 
 // A file whose lines all end the Windows way is written in without the \r, and saved with it again.
-const inText = (w, t) => (w.crlf = /\r\n/.test(t) && !/(^|[^\r])\n/.test(t)) ? t.replace(/\r\n/g, "\n") : t;
+const winEnds = t => /\r\n/.test(t) && !/(^|[^\r])\n/.test(t);
+const inText = t => winEnds(t) ? t.replace(/\r\n/g, "\n") : t;
 const outText = (w, t) => w.crlf ? t.replace(/\n/g, "\r\n") : t;
 /** The live text of a Markdown document, or null when its files can't be read: the plain text field then stays, and a line says so. */
 async function liveText(w, text) {
@@ -100,7 +102,8 @@ async function writeIn(w, plain) {
   const old = w.ta, text = old.value, at = [old.selectionStart, old.selectionEnd], had = w.el.contains(document.activeElement);
   if (!plain && !w.live) { w.live = await liveText(w, text); if (W !== w) return; }
   const next = !plain && w.live ? w.live.ta : w.txt; if (next === old) return paint(w);
-  if (next === w.txt) next.value = old.value; else w.live.swap(old.value);
+  if (next !== w.txt) w.live.swap(text);
+  else { next.value = text; if (text === w.saved) w.saved = next.value; }   // a text field changes the line ends of a file that mixes them: nobody typed that
   acClose(w); w.ta = next; old.hidden = true; next.hidden = false;
   if (w.live && !w.live.el.isConnected) w.edit.prepend(w.live.el);
   paint(w); next.setSelectionRange(...at);
@@ -108,67 +111,230 @@ async function writeIn(w, plain) {
 }
 
 async function load(w) {
+  w.retry = w.gone = false;
+  const ks = asides(w.path);   // read before the file: the save sent as the page was left may land in between
   try {
-    const got = jget("/api/write/open?path=" + enc(w.path)), code = MD.test(w.path) && !plainKept() ? import("./livemd.js").catch(() => null) : null;   // both at once: the text shows when the slower one is in
+    const got = file(w), code = MD.test(w.path) && !plainKept() ? import("./livemd.js").catch(() => null) : null;   // both at once: the text shows when the slower one is in
     const d = await got; await code;
+    let k = null, at = null; const done = [];   // words put aside that never got into the file, one page's at a time; and which of that page's texts did get in
+    for (const x of ks) {
+      x.own ??= mark(outText(d, x.text));
+      at = x.text === d.text ? x.own : await reached(w, d, x.n, mine(x, x.late).set(x.own, Infinity));
+      if (W !== w) return;   // this page was left: the open one still has to meet that text
+      if (at !== x.own && (at || !x.same)) k = x;
+      if (!x.key.includes(HERE)) {   // another tab's, or the app was loaded again: what it had sent may still be on its way
+        if (k) late(w).clear();   // and what this tab had sent isn't what those words go on from
+        const sent = new Set(x.same ? x.sent : [...x.sent, x.own]);   // also those on its list: the app may have sent one more as it closed
+        for (const l of [...x.late, ...[...sent].map(m => ({ base: x.base, from: x.was, mark: m, t: x.t }))]) late(w).add(l);
+      }
+      if (x.base !== d.base) landed(w, x.base, at);
+      if (k) break;
+      done.push(x);
+    }
     if (W !== w) return;
-    d.text = inText(w, d.text);
     if (d.kind === "md" && !plainKept() && !w.live) {
       w.live = await liveText(w, d.text); if (W !== w) return;
       if (w.live) { const had = document.activeElement === w.txt; w.edit.prepend(w.live.el); w.ta = w.live.ta; w.txt.hidden = true; if (had) w.ta.focus(); }
     }
     if (w.ta === w.txt) w.ta.value = d.text;
-    w.d = d; w.saved = w.ta.value; w.base = d.base; w.loadErr = null;
-    const k = kept(w);
-    if (k && k.text !== w.saved) { put(w, k.text); if (k.base === d.base) later(w); else w.conflict = { disk: w.saved, base: d.base }; }
-  } catch (e) { w.loadErr = e.status === 404 ? "There's no such document, or it was moved." : "Couldn't open it: " + e.message; }
+    w.d = d; w.loadErr = null; holds(w, d, w.ta.value);
+    for (const x of done) forget(x.key, x.text);   // only now: this page has put aside what it needs of them
+    if (k) {
+      const alone = at ? at === d.mark : k.base === d.base;   // the file is what that page sent, or what it started from when nothing it sent got in: nobody else changed it
+      put(w, k.text); w.fresh = !!k.fresh; w.sent = new Set([...k.sent, k.own]);
+      if (!alone) { w.conflict = { ...d }; w.base = k.base; w.n = k.n; }
+      w.from = { key: k.key, text: k.text }; keep(w);
+      if (alone) later(w);
+    }
+  } catch (e) {
+    w.retry = passing(e); w.gone = e.status === 404; w.loadErr = w.gone ? GONE : "Couldn't open it: " + tr(e.message);
+    if (w.gone) w.left = ks.filter(k => !k.same);
+  }
   paint(w);
 }
 
-/** Words that were left behind unsaved, on this device: put aside, and taken back once. */
-function keep(w, text) { try { localStorage.setItem(LEFT + w.path, JSON.stringify({ text, base: w.base })); } catch (e) {} }
-function kept(w) { try { const k = JSON.parse(localStorage.getItem(LEFT + w.path)); localStorage.removeItem(LEFT + w.path); return k; } catch (e) { return null; } }
-const dirty = w => !!w.d && w.ta.value !== w.saved;
-function later(w) { clearTimeout(w.saveT); w.saveT = setTimeout(() => save(w), SAVE_MS); }
+// Words that may not be in the file yet are put aside on this device, under a key of this page load's own: two tabs never share one. They stay
+// there until the file holds them, and come back when the document opens here again. held: what the device had no room for, as long as the app stays open.
+const HERE = "\n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), held = new Map(); let pages = 0;
+const warn = e => { if ([...held.values()].some(k => k.ask)) { e.preventDefault(); e.returnValue = ""; } };
+function keep(w) {
+  const text = w.ta.value, own = mark(outText(w, text));
+  if (dirty(w)) w.sent.add(own);   // another page may take them from here and save them
+  const k = { text, own, was: mark(outText(w, w.saved)), sent: [...w.sent], late: lately(w), same: text === w.saved, base: w.base, n: w.n, fresh: w.fresh, t: Date.now() };
+  held.delete(w.key);
+  try { localStorage.setItem(w.key, JSON.stringify(k)); } catch (e) {
+    const ask = dirty(w); if (!ask) forget(w.key);   // the words are in the file: the older ones on the device can go, and nothing is asked before the app closes
+    held.set(w.key, { ...k, ask, from: ask && w.from }); if (ask) { addEventListener("beforeunload", warn); return; }
+  }
+  if (w.from) forget(w.from.key, w.from.text); w.from = null;   // the one it took its words from: only now, or a full device would have neither
+}
+/** What is put aside under a key, or null. */
+const under = key => { try { const k = held.get(key) || JSON.parse(localStorage.getItem(key)); return k && { t: 0, ...k, sent: [].concat(k.sent || []), late: [].concat(k.late || []), key }; } catch (e) { return null; } };
+/** A newer page of this app has its words, and the device had no room for that one. */
+const passed = k => [...held.values()].some(j => j.from?.key === k.key && j.from.text === k.text);
+/** text: only while that is what stands there. A page that is still open may have put more aside since it was read. */
+function forget(key, text) {
+  const k = under(key); if (text != null && k?.text !== text) return;
+  held.delete(key); try { localStorage.removeItem(key); } catch (e) {}
+  if (k?.from) forget(k.from.key, k.from.text);
+}
+/** Also the words that are in the file, while a save without an answer could still take them out again. */
+function aside(w) { if (dirty(w) || due(w)) keep(w); else forget(w.key); }
+/** What any page put aside for this document: this tab's own first, which the person has just seen, then the oldest. */
+function asides(path) {
+  const keys = new Set(held.keys());
+  try { for (const key of Object.keys(localStorage)) keys.add(key); } catch (e) {}
+  return [...keys].filter(key => key === LEFT + path || key.startsWith(LEFT + path + "\n")).map(under).filter(k => typeof k?.text === "string" && !passed(k)).sort((a, b) => b.key.includes(HERE) - a.key.includes(HERE) || a.t - b.t);
+}
 
+/** Typed here and not known to be in the file. A text that was sent without an answer counts too, also when it was changed back since: the file may hold it. */
+const dirty = w => !!w.d && (w.ta.value !== w.saved || w.sent.size > 0);
+function later(w) { const now = Date.now(); w.since ||= now; clearTimeout(w.saveT); w.saveT = setTimeout(() => save(w), Math.max(0, Math.min(SAVE_MS, w.since + LONGEST_MS - now))); }
+const GONE = "There's no such document, or it was moved.";
+/** It may work in a moment: no answer, the Hive is busy or hit a problem. The poll tries again. */
+const passing = e => !!e.unreached || e.status === 408 || e.status === 429 || e.status >= 500;
+/** A text's mark, to know the text again without keeping it: its length as the versions give it, and a sum without the \r, because an older version is read without them (size: how long it was). */
+const mark = (s, size) => { let x = 2166136261, n = 0; for (const c of s) { if (c !== "\r") x = Math.imul(x ^ c.codePointAt(0), 16777619); n++; } return (size ?? n) + "." + (x >>> 0); };
+
+/** The saves of a document that have no answer, also those of a page that was left. One may still get in, for as long as the file is what it was sent for. After LATE_MS
+ *  no network holds it any more; that counts from a page's last look at the file (w.seen), for one may have got in at any time since. in: this one did, so it can't again. */
+const LATE = new Map(), late = w => LATE.get(w.path) || LATE.set(w.path, new Set()).get(w.path);
+const lately = w => [...late(w)].filter(l => w.seen - l.t < LATE_MS);
+/** Those that fit on the file as this page knows it, and on one another: two words deleted one after the other and typed again can both be taken out. */
+function onto(w, l = lately(w)) {
+  const open = l.filter(l => !l.in), fit = open.filter(l => l.base === w.base);
+  for (const f of fit) fit.push(...open.filter(l => l.from === f.mark && !fit.includes(l)));
+  return fit;
+}
+/** One may still get in. Also one that doesn't fit now: the file goes back to an earlier text when a word is typed again. */
+const due = w => lately(w).some(l => !l.in);
+const alike = (w, base, m) => [...late(w)].filter(l => l.base === base && l.mark === m);
+/** The file turned out to hold this text, so a save of it got in, and those it fits on: of each the last one, if none is known to have. The same words later are somebody's own. */
+function landed(w, base, m) {
+  const fit = onto({ base }, [...late(w)]);
+  for (let l = fit.find(l => l.mark === m); l; l = l.base !== base && fit.find(b => b.mark === l.from)) { const a = alike(w, l.base, l.mark); if (!a.some(l => l.in)) a.at(-1).in = "seen"; }
+}
+/** A save has its answer. One that got in stays on the list while another of the same text is on its way, or landed() would take that one for it. */
+function answered(w, out, got) {
+  if (!late(w).delete(out)) return;
+  const l = alike(w, out.base, out.mark);
+  if (!got) { if (out.in) landed(w, out.base, out.mark); return; }
+  for (const o of l) if (o.in === "seen") o.in = "";
+  if (l.some(o => !o.in)) { out.in = "yes"; late(w).add(out); }
+}
+/** The marks of what a page sent and nobody confirmed: its own saves, and the late ones that fit on the file as it knows it, each with the time until when it can have got in. */
+function mine(w, l) {
+  const by = new Map(); for (const x of onto(w, l)) by.set(x.mark, Math.max(by.get(x.mark) || 0, x.t + LATE_MS + CLOCK_MS));
+  for (const m of w.sent) by.set(m, Infinity);
+  return by;
+}
+
+/** Read from the Hive, for at most ANSWER_MS. An answer that breaks off counts as none. */
+const read = u => jget(u, { signal: AbortSignal.timeout?.(ANSWER_MS) }).catch(e => { throw e.status || e.unreached ? e : Object.assign(Error(said(408)), { unreached: true }); });
+let behind = 0;   // how far this device's clock is behind the Hive's, as far as the versions tell: the newest one can't be from later than now
+/** The document as the Hive has it now. */
+async function file(w) {
+  const at = Date.now(), d = await read("/api/write/open?path=" + enc(w.path));
+  behind = Math.max(behind, d.versions?.at(-1)?.t * 1000 - at || 0);
+  return { ...d, text: inText(d.text), crlf: winEnds(d.text), mark: mark(d.text), at };
+}
+/** Which of these texts (their marks, each with its time) the file holds, or held at some time since its version n: the last one's mark, or null. Every save keeps a
+ *  version, so this tells a save that got in without its answer from one that never did. Only what "you" saved counts, and only in time: someone may
+ *  put an older text back, and the same words the next day are typed on another device. */
+async function reached(w, d, n, marks) {
+  const sizes = new Set([...marks.keys()].map(m => parseInt(m))), [now, ...older] = [...d.versions || []].reverse();   // the newest is the file itself
+  const has = (m, v) => marks.has(m) && !(v.t * 1000 - behind > marks.get(m));
+  if (now?.who === "you" && has(d.mark, now)) return d.mark;
+  for (const v of older) {
+    if (!(v.n >= n)) break;
+    if (v.who !== "you" || !sizes.has(v.size)) continue;
+    try { const m = mark((await read(`/api/write/version?path=${enc(w.path)}&n=${v.n}`)).text, v.size); if (has(m, v)) return m; }
+    catch (e) { if (passing(e) && e.status !== 500) throw e; }   // one that can't be read counts as somebody else's
+  }
+  return null;
+}
+/** The file holds this text. What was put aside for it can go; what was typed since goes on from here. */
+function holds(w, d, text = d.text) {
+  w.saved = text; w.base = d.base; w.crlf = d.crlf; w.n = (w.d.versions || []).at(-1)?.n;
+  w.sent.clear(); w.conflict = null; w.err = null; w.retry = false; w.seen = Math.max(w.seen || 0, d.at);
+  const k = W !== w && under(w.key);   // a page that was left has put its words aside, and another one may have taken them since
+  if (!dirty(w) && !due(w)) { forget(w.key); w.from = null; } else if (W === w || k && !passed(k)) keep(w);
+}
+/** The file isn't the one this page started from; got: the last text of this page's that reached it. True when nobody else changed it, so what was typed since can go in. */
+function meet(w, d, got) {
+  const now = w.ta.value;
+  if (got) {
+    if (d.mark === got && d.text !== now && !w.sent.has(got)) w.fresh = true;   // should a late save turn out to be the same words typed on another device, a version keeps them
+    if (!w.conflict && (W === w || W?.path !== w.path)) landed(w, w.base, got);   // a page that was left leaves this to the open one, which still has to meet that text
+    w.sent.add(got);
+  }
+  if (d.text === now || d.mark === got) { holds(w, d); return true; }
+  if (W !== w) return false;
+  if (got ? got === mark(outText(w, now)) : now === w.saved && !w.sent.size) { put(w, d.text); holds(w, d, w.ta.value); w.note = "The file changed outside the editor, so this shows the new text. The old one is under Versions."; }
+  else { w.conflict = { ...d }; w.err = null; w.retry = false; }   // w.base stays the old one: words put aside now mustn't pass for typed on this file
+  return false;
+}
+
+const going = new Map();   // a document's save that has no answer yet, also when its page was left
 /** Save the text now; resolves when it is on disk (or refused). */
 async function save(w) {
-  clearTimeout(w.saveT);
-  if (!w.d || w.conflict) return;
+  clearTimeout(w.saveT); w.since = 0;
+  if (!w.d) return;
+  if (W === w) aside(w);   // first of all: a page that dies during a save mustn't take the words along
+  if (w.conflict) return;
   if (w.saving) { w.again = true; return w.saving; }
-  if (!dirty(w)) return;
-  const text = w.ta.value;
+  if (!dirty(w)) { w.retry = false; return; }   // else the poll would go on trying, and never look at the file
   w.gen++;
-  const run = (async () => {
+  const before = going.get(w.path), run = (async () => {
+    // The words are back to what the file holds, and a page that was left still sends others: those first. They fit on this same file, so they would get in last.
+    let busy = !!before; before?.then(() => busy = false);
+    while (busy && w.ta.value === w.saved) await Promise.race([before, new Promise(r => setTimeout(r, SAVE_MS))]);
+    const text = w.ta.value, out = { base: w.base, from: mark(outText(w, w.saved)), mark: mark(outText(w, text)), t: Date.now() }; w.sent.add(out.mark);
+    for (const l of onto(w)) if (out.t - l.t > LATE_MS && w.sent.has(l.mark)) late(w).delete(l);   // w.sent holds those: hours without a connection mustn't pile them up
+    late(w).add(out);
     try {
-      const fresh = w.fresh; w.fresh = false;
-      const r = await post("/api/write", { do: "save", path: w.path, text: outText(w, text), base: w.base, ...(fresh ? { fresh: true } : {}) });
-      w.base = r.base; w.saved = text; w.err = null; kept(w);
+      const r = await post("/api/write", { do: "save", path: w.path, text: outText(w, text), base: out.base, ...(w.fresh ? { fresh: true } : {}) }, { signal: AbortSignal.timeout?.(ANSWER_MS), keepalive: !w.retry });
+      if (!r.base) throw Object.assign(Error("can't reach the server"), { unreached: true });   // the answer broke off
+      const now = W !== w && W?.path === w.path ? W : null;   // this page was left, and the document is open again
+      if (going.get(w.path) === run && (!now || now.base === r.base && !now.saving)) answered(w, out, true);   // else that page is still being read, or a later save may have got in before this one: the open page meets this text at its next look
       if (r.versions) w.d.versions = r.versions;
+      w.fresh = w.gone = false;
+      holds(w, { base: r.base, crlf: w.crlf, at: out.t }, text);
     } catch (e) {
-      if (e.status === 409 && e.body && typeof e.body.disk === "string") w.conflict = { disk: inText(w, e.body.disk), base: e.body.base };
-      else w.err = "Couldn't save: " + e.message;
+      if (!passing(e)) answered(w, out, false);   // it was refused
+      try {
+        if (e.status !== 409) throw e;
+        const d = await file(w), got = await reached(w, d, w.n, mine(w));
+        w.gone = false; w.d.versions = d.versions;
+        if (d.base === w.base) w.retry = dirty(w);   // it was changed and changed back
+        else if (meet(w, d, got)) w.again = dirty(w);
+      } catch (e) { if (dirty(w)) { w.gone = e.status === 404; w.err = w.gone ? GONE : "Couldn't save: " + tr(e.message); w.retry = passing(e); } }   // else the file got these words from a page that was left
     }
   })();
-  w.saving = run; paint(w);
+  w.saving = run; going.set(w.path, run); paint(w);
   await run;
+  if (going.get(w.path) === run) going.delete(w.path);
   w.saving = false; w.gen++;
   if (W === w) paint(w);
-  if (w.again) { w.again = false; if (dirty(w)) return save(w); }
+  if (w.again) { w.again = false; const k = under(w.key); if (W === w || k && !passed(k)) return save(w); }   // a page that was left stops once another one has taken its words over
 }
 
 /** The poll: the file as it is on disk. A change made outside (an agent, another tab) comes in when nothing is typed here; else the clash shows. */
 async function refresh(w) {
-  if (!w.d || w.saving || w.building) return;
+  if (!w.d || w.saving || w.building || w.looking) return;
   const g = w.gen;
-  let d; try { d = await jget("/api/write/open?path=" + enc(w.path)); } catch (e) { return; }
+  let d, got = null;
+  w.looking = true;
+  try { d = await file(w); if (d.base !== (w.conflict || w).base) got = await reached(w, d, w.n, mine(w)); }
+  catch (e) {   // no answer: the next one looks again. A document that is gone isn't "Saved"; but an answer that comes after a later save says nothing any more
+    if (e.status === 404 && W === w && g === w.gen) { w.gone = true; if (!w.err) { w.err = GONE; paint(w); } }
+    return;
+  } finally { w.looking = false; }
   if (W !== w || g !== w.gen || w.saving) return;
-  w.d.versions = d.versions; w.d.built = d.built;
-  if (d.base !== w.base && !w.conflict) {
-    d.text = inText(w, d.text);
-    if (!dirty(w)) { put(w, d.text); w.base = d.base; w.saved = w.ta.value; w.note = "The file changed outside the editor, so this shows the new text. The old one is under Versions."; }
-    else w.conflict = { disk: d.text, base: d.base };
-  }
+  w.d.versions = d.versions; w.d.built = d.built; w.seen = d.at;
+  if (w.gone) { w.gone = false; w.err = null; if (dirty(w)) later(w); }   // it's back
+  if (!dirty(w)) aside(w);   // no save can get in any more: the text needn't stay on the device
+  if (d.base !== (w.conflict || w).base && meet(w, d, got)) save(w);   // a clash that waits for the person shows the newest text too
   paint(w);
 }
 /** Replace the editor's text, keeping the caret where it was as far as the text allows. */
@@ -203,8 +369,7 @@ function nextItem(w) {
 
 async function build(w) {
   if (!w.d || w.building) return;
-  await save(w);
-  if (w.conflict) return;
+  await saved(w); if (!w.isSaved) return;   // or the PDF would be an older text's
   w.building = true; w.menu = null; showPane(w, "pdf");
   try {
     const r = await post("/api/write", { do: "build", path: w.path });
@@ -248,6 +413,12 @@ function showPane(w, pane) {
   paint(w);
 }
 function shut(w) { w.menu = null; paint(w); }
+/** The document is gone, so the words put aside for it can't be saved any more: they are shown, to be taken along. */
+const leftOver = w => h("div", { class: "wr-left" }, h("p", null, "The last text typed here wasn't saved. It's still on this device:"),
+  w.left.map(k => h("div", { class: "wr-left-b" }, h("pre", { translate: "no", tabindex: "0" }, document.createTextNode(k.text)), button("Copy text", (e, b) => copyPress(b, k.text), { size: "s", icon: "copy" }))));
+/** After an error that may pass by itself: the poll goes on trying. */
+const STOP = { ja: "。", hi: "। " };   // as these languages end a sentence
+const trying = (w, s) => w.retry ? [/[.!?]$/.test(s) ? " " : STOP[document.documentElement?.lang] || ". ", h("span", null, "It keeps trying.")] : null;
 function paint(w) {
   if (W !== w) return;
   const d = w.d, kind = kindOf(w), name = w.path.split("/").pop(), from = fromOf(w.path);
@@ -263,14 +434,15 @@ function paint(w) {
       kind === "md" ? null : seg([["write", "Write"], w.narrow ? null : ["both", "Both"], ["read", "PDF"]].filter(Boolean), show, v => setView(w, v), { label: "Show" }),
       askButton(w), moreButton(w)) : null));
   mount(w.bar, h("div", { class: "wr-notes" },
-    w.loadErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.loadErr) : null,
-    w.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.err, " ", button("Try again", () => { w.err = null; save(w); }, { kind: "quiet", size: "s" })) : null,
+    w.loadErr ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.loadErr, trying(w, w.loadErr)) : null,
+    w.loadErr && w.left?.length ? leftOver(w) : null,
+    w.err ? h("div", { class: "fmsg wr-bad", "data-tone": "bad", role: "alert" }, h("span", null, w.err, trying(w, w.err)), button("Try again", () => { if (dirty(w) && !w.conflict) { w.err = null; save(w); } else refresh(w); paint(w); }, { size: "s" })) : null,
     w.conflict ? h("div", { class: "fmsg wr-clash", "data-tone": "warn", role: "alert" },
       h("span", null, "The file changed outside the editor while you were typing here."),
       h("span", { class: "wr-clash-b" },
         button("Compare", () => showPane(w, "theirs"), { kind: "quiet", size: "s" }),
-        button("Take theirs", () => { put(w, w.conflict.disk); kept(w); w.saved = w.ta.value; w.base = w.conflict.base; w.conflict = null; if (w.pane === "theirs") w.pane = null; paint(w); }, { size: "s" }),
-        button("Keep mine", () => { w.base = w.conflict.base; w.conflict = null; if (w.pane === "theirs") w.pane = null; save(w); }, { size: "s", kind: "primary" }))) : null,
+        button("Take theirs", () => { const c = w.conflict; put(w, c.text); w.fresh = false; holds(w, c, w.ta.value); if (w.gone) w.err = GONE; if (w.pane === "theirs") w.pane = null; paint(w); }, { size: "s" }),
+        button("Keep mine", () => { holds(w, w.conflict); if (w.gone) w.err = GONE; w.fresh = true; if (w.pane === "theirs") w.pane = null; save(w); paint(w); }, { size: "s", kind: "primary" }))) : null,
     w.askErr && w.menu !== "ask" ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, w.askErr) : null,
     w.asked && d ? h("p", { class: "fmsg", role: "status" }, "Sent. An agent edits this file and its change shows up here. ", h("a", { href: threadHref(askThread(w)) }, "Open the conversation")) : null,
     w.note ? h("p", { class: "fmsg", role: "status" }, w.note) : null));
@@ -345,7 +517,7 @@ async function openCompare(w, n) {
   await save(w);
   w.cmp = { a: n, lines: null, err: null }; w.keepName = null; w.pane = "compare"; paint(w);
   try { const r = await jget(`/api/write/compare?path=${enc(w.path)}&a=${n}`); if (w.cmp && w.cmp.a === n) w.cmp.lines = r.lines; }
-  catch (e) { if (w.cmp) w.cmp.err = "Couldn't compare: " + e.message; }
+  catch (e) { if (w.cmp) w.cmp.err = "Couldn't compare: " + tr(e.message); }
   paint(w);
 }
 function comparePane(w) {
@@ -362,20 +534,26 @@ function comparePane(w) {
     w.keepName != null ? h("form", { class: "wr-keep", onsubmit: e => { e.preventDefault(); keepAs(w, c.a, e.target.querySelector("input").value); } },
       h("input", { class: "input", type: "text", maxlength: "80", placeholder: "A name, like Sent to the journal", "aria-label": "Name for this version", value: w.keepName, "data-key": "kn" }),
       button("Keep", null, { type: "submit", size: "s", kind: "primary" }), button("Cancel", () => { w.keepName = null; paint(w); }, { size: "s", kind: "quiet" })) : null,
-    c.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, c.err) : !c.lines ? h("p", { class: "muted", role: "status" }, "Comparing…")
+    c.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert" }, c.err) : null,
+    !c.lines ? c.err ? null : h("p", { class: "muted", role: "status" }, "Comparing…")
       : same ? h("p", { class: "muted" }, "Same text as now.") : diffView(c.lines));
 }
 async function restore(w, n) {
+  const c = w.cmp;
   try {
-    const r = await jget(`/api/write/version?path=${enc(w.path)}&n=${n}`);
-    put(w, inText(w, r.text)); w.fresh = true; w.note = "Version " + n + " is back. The text before it is under Versions."; w.pane = null; w.cmp = null;
-    await save(w);
-  } catch (e) { w.err = "Couldn't restore: " + e.message; }
+    const r = await read(`/api/write/version?path=${enc(w.path)}&n=${n}`);
+    await saved(w); if (W !== w) return;   // the text now has to be a version before another one takes its place
+    if (!w.isSaved) c.err = "Not restored: the document isn't saved yet";
+    else {
+      put(w, inText(r.text)); w.fresh = true; w.note = "Version " + n + " is back. The text before it is under Versions."; w.pane = null; w.cmp = null;
+      await save(w);
+    }
+  } catch (e) { c.err = "Couldn't restore: " + tr(e.message); }
   paint(w);
 }
 async function keepAs(w, n, name) {
   try { const r = await post("/api/write", { do: "keep", path: w.path, n, name }); if (r.versions) w.d.versions = r.versions; w.keepName = null; }
-  catch (e) { if (w.cmp) w.cmp.err = "Couldn't name it: " + e.message; }
+  catch (e) { if (w.cmp) w.cmp.err = "Couldn't name it: " + tr(e.message); }
   paint(w);
 }
 
@@ -383,7 +561,7 @@ function theirsPane(w) {
   const c = w.conflict;
   if (!c) return h("p", { class: "muted" }, "Nothing to compare: the clash is settled.");
   return h("div", { class: "wr-cmp" }, h("div", { class: "wr-cmp-h" }, h("b", null, "The file on disk, against your text"),
-    h("span", { class: "meta" }, "Red is only on disk, green only here.")), diffView(lineDiff(c.disk, w.ta.value)));
+    h("span", { class: "meta" }, "Red is only on disk, green only here.")), diffView(lineDiff(c.text, w.ta.value)));
 }
 const diffView = lines => h("div", { class: "wr-diff", role: "table", "aria-label": "Changes" }, lines.map((l, i) => h("div", { class: "wr-dl", "data-op": l.op, role: "row", "data-key": "l" + i },
   h("span", { class: "wr-dm", "aria-label": l.op === "add" ? "added" : l.op === "del" ? "removed" : null }, l.op === "add" ? "+" : l.op === "del" ? "−" : ""),
@@ -450,7 +628,7 @@ function askButton(w) {
 async function askBox(w) {
   if (w.sending) return;
   w.sending = true; w.askErr = null; paint(w);
-  try { await saved(w); } catch (e) { w.askErr = "Couldn't save: " + e.message; w.sending = false; paint(w); return; }
+  try { await saved(w); } catch (e) { w.askErr = "Couldn't save: " + tr(e.message); w.sending = false; paint(w); return; }
   w.sending = false;
   if (!w.isSaved) { w.askErr = "Not sent: the document isn't saved yet"; paint(w); return; }
   const f = "~/" + w.path;
@@ -466,7 +644,7 @@ async function ask(w) {
     await post("/api/post", { text: q + "\n\n" + (from ? "(~/" + w.path + ", written in the dash editor. If you change it, edit the file in place; the editor keeps every version.)"
       : "(About ~/" + w.path + ", open in the dash editor. Edit the file in place; the editor picks up the change and keeps every version.)"), thread: askThread(w) });
     w.ask = ""; w.asked = true; w.menu = null;
-  } catch (e) { w.askErr = "Couldn't send: " + e.message; }
+  } catch (e) { w.askErr = "Couldn't send: " + tr(e.message); }
   w.sending = false;
   if (from && w.asked) { go("comms", from); return; }
   paint(w);

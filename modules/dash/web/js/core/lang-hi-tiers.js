@@ -24,11 +24,26 @@ export default {
   "It runs past its usage level until usage next drops back under it": "उपयोग के फिर से नीचे आने तक यह अपनी उपयोग सीमा के पार चलता रहेगा",
   "usage passed this tier's level, so nothing new starts; it runs again by itself once usage is back under": "उपयोग इस स्तर की सीमा से ऊपर गया, इसलिए कुछ नया शुरू नहीं होगा; उपयोग नीचे आते ही यह अपने आप फिर चलेगा",
   // design pass 1218 #2, #3: the labels over a tier's stop point and levels, and the Stop now ask
-  "Start nothing new past": "इसके बाद कुछ नया शुरू न करें",
   "Pause gently past": "इसके बाद धीरे से रोकें",
   "Stop now past": "इसके बाद अभी रोकें",
+  // a tier's and a project's own "Stops at" menu, and the lines round it (2026-12-24)
+  "No stop": "कोई रोक नहीं",
+  "A stop of its own": "इसकी अपनी रोक",
+  "Its tier's stop": "इसके स्तर की रोक",
+  "Automatic pause, name and more": "अपने आप रुकना, नाम और बाकी",
+  "Each plan has its own week. With a stop at 60%, new agents in the tier only use plans that are under 60%. Agents already at work carry on, and a sleeping agent still wakes when it gets a message. Give a project its own stop and it gets a tier of its own.": "हर प्लान का अपना हफ़्ता होता है। 60% पर रोक हो तो इस स्तर के नए एजेंट सिर्फ़ वे प्लान इस्तेमाल करते हैं जो 60% से नीचे हैं। जो एजेंट पहले से काम कर रहे हैं वे काम जारी रखते हैं, और सोया हुआ एजेंट संदेश मिलने पर फिर भी जाग जाता है। किसी प्रोजेक्ट को उसकी अपनी रोक दें तो उसे अपना अलग स्तर मिलता है।",
+  "It follows its tier's stop. Pick one of its own and it moves to a tier of its own, named after it.": "यह अपने स्तर की रोक मानता है। इसकी अपनी रोक चुनें तो यह अपने नाम वाले अलग स्तर में चला जाता है।",
+  "it was paused a moment ago. Resume it first.": "इसे अभी-अभी रोका गया था। पहले इसे फिर शुरू करें।",
   __patterns: [
     [/^Pause gently at (\d+)% of the week$/, "हफ़्ते के $1% पर धीरे से रोकें"],
     [/^Stop now at (\d+)% of the week$/, "हफ़्ते के $1% पर अभी रोकें"],
+    [/^It pauses gently at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "हफ़्ते के उपयोग के $1% पर धीरे से रुकता है, और उपयोग नीचे आते ही फिर चलता है।"],
+    [/^It stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "हफ़्ते के उपयोग के $1% पर तुरंत रुकता है, और उपयोग नीचे आते ही फिर चलता है।"],
+    [/^It pauses gently at (\d+)% and stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "हफ़्ते के उपयोग के $1% पर धीरे से और $2% पर तुरंत रुकता है, और उपयोग नीचे आते ही फिर चलता है।"],
+    [/^(.+): stop point saved\.$/, "$1: रोक बिंदु सहेजा गया।"],
+    [/^Stops at (\d+)% of the week$/, "हफ़्ते के $1% पर रुकता है"],
+    [/^Saved: stops at (\d+)% of the week\.$/, "सहेजा गया: हफ़्ते के $1% पर रुकता है।"],
+    [/^Saved: no weekly limit of its own\.$/, "सहेजा गया: अपनी कोई साप्ताहिक सीमा नहीं।"],
+    [/^Nothing changed: (.+)$/, "कुछ नहीं बदला: $1"],
   ],
 };

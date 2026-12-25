@@ -3,8 +3,11 @@
 when a file is missing, or when a docs file is in no row (so the table cannot quietly fall behind the hive). Time of a file in ~/core is its last
 commit (its mtime if uncommitted edits sit on it); outside ~/core (kb, modules, projects: the ~ repo is an auto backup) it is the mtime; a directory
 is its newest file. The @closed-issues row lists notes that call a closed GitHub issue open. The keeper starts a sonnet run per stale row, in the row's thread, with brief(row): the source's diff since the artifact's date.
-Usage: hive fresh [--json] [--brief]   exit 1 when any row fails."""
-import json, os, re, subprocess, sys, time
+A source change that needs nothing in the artifact is marked with --checked, not with a note typed into the docs (7 of the docs README's 12 commits
+to 2026-12-24 were such notes). The mark holds until a source's content changes again.
+Usage: hive fresh [--json] [--brief]   exit 1 when any row fails
+       hive fresh --checked ARTIFACT --why WHY   (what changed, and why the artifact needs nothing)"""
+import hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent))
 import plainfile  # noqa: E402
@@ -53,13 +56,40 @@ def shown(s):
     return f"`{s}`" if s.startswith("@") else s
 
 def src_time(s): return release_note_time() if s == "@release-notes" else when(s)
+def marks():
+    """{artifact: its newest --checked mark}."""
+    out = {}
+    try: lines = (H / ".hive/fresh-checked.jsonl").read_text(errors="replace").splitlines()
+    except OSError: return out
+    for l in lines:
+        try: m = json.loads(l)
+        except ValueError: continue
+        if isinstance(m, dict) and isinstance(m.get("sources"), dict): out[m.get("artifact")] = m
+    return out
+def sig(s):
+    """What a mark holds a source to: a file's content (committing it unchanged is no change), else its time."""
+    f = None if s.startswith("@") else p(s)
+    return hashlib.sha256(f.read_bytes()).hexdigest() if f and f.is_file() else str(src_time(s))
+def mark(art, why, rows=None):
+    """Record that the artifact was read against its sources as they are now and needs no change. An error text, or None."""
+    row = next((r for r in rows or ROWS if r[0] == art), None)
+    if not row: return f"{art} is in no row; the rows are what `hive fresh` prints"
+    if art.startswith("@"): return f"{art} runs its own check, so it can't be marked"
+    if not why.strip(): return '--checked needs --why "what changed, and why the artifact needs nothing"'
+    gone = [x for x in (art, *row[1]) if not (src_time(x) if x.startswith("@") else when(x))]
+    if gone: return f"{gone[0]} is missing, so there is nothing to check"
+    f = H / ".hive/fresh-checked.jsonl"; f.parent.mkdir(exist_ok=True)
+    with f.open("a") as o: o.write(json.dumps({"t": round(time.time()), "artifact": art, "by": os.environ.get("HIVE_NAME", ""), "why": why.strip(), "sources": {s: sig(s) for s in row[1]}}) + "\n")
 def iso(t): return time.strftime("%m-%d %H:%M", time.gmtime(t)) if t else "missing"
 
 def diff_since(rel, t0):
-    """The source's diff since the artifact's date: git inside ~/core, else the note that only mtime is known."""
+    """The source's diff since the artifact's date: git inside ~/core, the backup repo of ~ elsewhere, else the note that only mtime is known."""
     f = p(rel)
     try: inner = f.resolve().relative_to(CORE.resolve())
-    except ValueError: return f"(no history for {rel}: changed {iso(when(rel))}; read the file)"
+    except ValueError:
+        base = _git("rev-list", "-1", f"--before={int(t0)}", "HEAD", cwd=H)
+        d = _git("diff", base, "--", rel, cwd=H) if base else ""
+        return d[:6000] or f"(no history for {rel}: changed {iso(when(rel))}; read the file)"
     base = _git("rev-list", "-1", f"--before={int(t0)}", "HEAD")
     d = _git("diff", base, "--", str(inner)) if base else _git("log", "-p", "--", str(inner))
     return d[:6000] or f"(no committed diff for {rel} since {iso(t0)}; uncommitted edits? see git status)"
@@ -118,7 +148,7 @@ def closed_claims(cfg_rel, ask=ask_github):
     return [f"{f}:{i} calls {r} #{n} open, it is {st(r, n).lower()}" for f, i, r, n in claims if st(r, n) in ("CLOSED", "MERGED")], sum(not st(r, n) for _, _, r, n in claims)
 
 def check(rows=None, coverage=True):
-    out = []
+    out = []; marked = marks()
     for art, srcs, thread in rows or ROWS:
         row = dict(artifact=art, sources=srcs, thread=thread, ok=True, why="")
         if art == "@docs-fresh-test":
@@ -137,11 +167,12 @@ def check(rows=None, coverage=True):
         else:
             row["art_t"] = when(art)
             if not row["art_t"]: row.update(ok=False, why=f"artifact {art} is missing")
+        m = marked.get(art) or {}
         for s in srcs:
             st = src_time(s)
             if not st: row.update(ok=False, why=row["why"] or f"source {shown(s)} is missing")
-            elif row["art_t"] and st > row["art_t"] and row["ok"]:
-                row.update(ok=False, why=f"source {shown(s)} changed {iso(st)}, after {art} ({iso(row['art_t'])})", stale_source=s)
+            elif row["art_t"] and st > row["art_t"] and row["ok"] and m.get("sources", {}).get(s) != sig(s):
+                row.update(ok=False, why=f"source {shown(s)} changed {iso(st)}, after {art} ({iso(row['art_t'])})", stale_source=s, since=max(row["art_t"], m.get("t", 0)))
         out.append(row)
     if coverage:
         listed = {a for a, _, _ in (rows or ROWS)} | {s for _, ss, _ in (rows or ROWS) for s in ss}
@@ -159,16 +190,21 @@ def brief(row):
                 "For each: read the line and how the issue ended (its closing comment or PR), then correct the claim in place with the date and your name. "
                 "Keep what the line records; if it was only ever true of a past day, date it. Then re-run `hive fresh` and post the row passing in this thread.")
     s = row.get("stale_source") or (row["sources"][0] if row["sources"] else "")
-    t = row.get("art_t") or 0
+    t = row.get("since") or row.get("art_t") or 0
     body = diff_since(s, t) if s and not s.startswith("@") else ("commits with a Release-note: line:\n" + _git("log", f"--since={int(t)}", "--grep=^Release-note:", "--format=%h %s%n%b") if s else "")
-    return (f"Refresh {row['artifact']}: {row['why']}\n\nSource {shown(s)}, diff since the artifact's date ({iso(t)}):\n\n{body}\n\n"
-            f"Update the artifact to match the source change only (not a rewrite), then re-run `hive fresh` and post the row passing in this thread.")
+    return (f"Refresh {row['artifact']}: {row['why']}\n\nSource {shown(s)}, diff since the artifact was last changed or checked ({iso(t)}):\n\n{body}\n\n"
+            f"Update the artifact to match the source change only (not a rewrite). If it needs no change, leave it alone and run "
+            f"`hive fresh --checked {row['artifact']} --why \"...\"`; don't add a note to it. Then re-run `hive fresh` and post the row passing in this thread.")
 
 def stale_count():
     try: return sum(not r["ok"] for r in check())
     except Exception: return None
 
 def main(argv):
+    if "--checked" in argv:
+        arg = lambda k: next(iter(argv[argv.index(k) + 1:]), "") if k in argv else ""
+        bad = mark(arg("--checked"), arg("--why"))
+        print(bad or f"marked: {arg('--checked')} is ok until a source changes again"); return 2 if bad else 0
     rows = check()
     if "--json" in argv: print(json.dumps([{**r, "brief": brief(r)} if not r["ok"] else r for r in rows], indent=1))
     else:

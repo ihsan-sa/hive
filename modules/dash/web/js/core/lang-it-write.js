@@ -78,6 +78,8 @@ const W = {
   "is back. The text before it is under Versions.": "è tornata. Il testo di prima è in Versioni.", "lines the same": "righe uguali",
   "Couldn't add it:": "Impossibile aggiungerlo:", "Couldn't compare:": "Impossibile confrontare:", "Couldn't make it:": "Impossibile crearlo:", "Couldn't name it:": "Impossibile darle un nome:",
   "Couldn't open it:": "Impossibile aprirlo:", "Couldn't read the documents:": "Impossibile leggere i documenti:", "Couldn't restore:": "Impossibile ripristinare:",
+  "Not restored: the document isn't saved yet": "Non ripristinato: il documento non è ancora salvato",
+  "The last text typed here wasn't saved. It's still on this device:": "L'ultimo testo scritto qui non è stato salvato. È ancora su questo dispositivo:",
   "a chart": "un grafico", "a table": "una tabella", "a drawing": "un disegno", "a diagram": "un diagramma", "a page": "una pagina", "a waveform": "una forma d'onda",
   "a circuit": "un circuito", "an S-parameter plot": "un grafico di parametri S", "a purchase": "un acquisto", "an email": "un'email", "code": "codice", "ink": "inchiostro",
 };

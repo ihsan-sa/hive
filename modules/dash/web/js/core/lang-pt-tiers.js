@@ -24,11 +24,26 @@ export default {
   "It runs past its usage level until usage next drops back under it": "Continua além do seu limite de uso até o uso voltar a ficar abaixo dele",
   "usage passed this tier's level, so nothing new starts; it runs again by itself once usage is back under": "o uso passou o limite deste nível, então nada novo começa; volta a funcionar sozinho quando o uso fica abaixo de novo",
   // design pass 1218 #2, #3: the labels over a tier's stop point and levels, and the Stop now ask
-  "Start nothing new past": "Nada novo a partir de",
   "Pause gently past": "Pausar com calma a partir de",
   "Stop now past": "Parar já a partir de",
+  // a tier's and a project's own "Stops at" menu, and the lines round it (2026-12-24)
+  "No stop": "Sem parada",
+  "A stop of its own": "Uma parada própria",
+  "Its tier's stop": "A parada do nível dele",
+  "Automatic pause, name and more": "Pausa automática, nome e mais",
+  "Each plan has its own week. With a stop at 60%, new agents in the tier only use plans that are under 60%. Agents already at work carry on, and a sleeping agent still wakes when it gets a message. Give a project its own stop and it gets a tier of its own.": "Cada plano tem a própria semana. Com uma parada em 60%, os novos agentes do nível só usam planos que estão abaixo de 60%. Os agentes que já estão trabalhando continuam, e um agente adormecido ainda acorda quando recebe uma mensagem. Dê a um projeto uma parada própria e ele ganha um nível só dele.",
+  "It follows its tier's stop. Pick one of its own and it moves to a tier of its own, named after it.": "Ele segue a parada do nível dele. Escolha uma própria e ele passa para um nível só dele, com o nome dele.",
+  "it was paused a moment ago. Resume it first.": "ele foi pausado há um instante. Retome-o primeiro.",
   __patterns: [
     [/^Pause gently at (\d+)% of the week$/, "Pausar com calma em $1% da semana"],
     [/^Stop now at (\d+)% of the week$/, "Parar agora em $1% da semana"],
+    [/^It pauses gently at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "Pausa com calma em $1% do uso da semana e volta a funcionar quando o uso fica abaixo de novo."],
+    [/^It stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "Para já em $1% do uso da semana e volta a funcionar quando o uso fica abaixo de novo."],
+    [/^It pauses gently at (\d+)% and stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "Pausa com calma em $1% e para já em $2% do uso da semana, e volta a funcionar quando o uso fica abaixo de novo."],
+    [/^(.+): stop point saved\.$/, "$1: ponto de parada salvo."],
+    [/^Stops at (\d+)% of the week$/, "Para em $1% da semana"],
+    [/^Saved: stops at (\d+)% of the week\.$/, "Salvo: para em $1% da semana."],
+    [/^Saved: no weekly limit of its own\.$/, "Salvo: sem limite semanal próprio."],
+    [/^Nothing changed: (.+)$/, "Nada mudou: $1"],
   ],
 };

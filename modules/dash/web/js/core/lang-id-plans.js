@@ -28,8 +28,8 @@ export default {
   // the usage page's graph (ui/usagegraph.js)
   "No history yet: it fills in as the accounts are read.": "Belum ada riwayat: terisi seiring akun dibaca.",
   "Plans": "Paket",
-  "Show as a table": "Tampilkan sebagai tabel",
-  "Show as a graph": "Tampilkan sebagai grafik",
+  "View as a table": "Tampilkan sebagai tabel",
+  "View as a graph": "Tampilkan sebagai grafik",
   "Work done": "Pekerjaan selesai",
   "How full each plan's week is": "Seberapa penuh minggu tiap paket",
   "Together": "Total",

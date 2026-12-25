@@ -487,7 +487,7 @@ export default {
   "in the last week": "최근 일주일",
   "the focuses": "포커스",
   // ui/preview.js: what kind of file is open, and the page's name
-  "3D model": "3D 모델", "Designs": "설계", "Schematic": "회로도", "Traces": "파형",
+  "3D model": "3D 모델", "Designs": "설계", "Schematic": "회로도", "Gerbers": "거버", "Gerber file": "거버 파일", "Gerber job": "거버 작업 파일", "Chip layout": "칩 레이아웃", "KiCad design": "KiCad 설계", "Traces": "파형",
 
   __patterns: [],
 };

@@ -6,10 +6,13 @@ import { W } from "./grammar.js";
 
 const DB = "h2-ink-pics", ST = "b", MAX = 1600, Q = .85;
 let dbp = null;
+// An open that gets no answer (seen in a browser that has only just started) counts as a failure after WAIT ms, so the next call opens again.
+const WAIT = 5000;
 const db = () => dbp || (dbp = new Promise((ok, no) => {
+  let late = false; setTimeout(() => { late = true; no(); }, WAIT);
   const r = indexedDB.open(DB, 1);
   r.onupgradeneeded = () => r.result.createObjectStore(ST);
-  r.onsuccess = () => { const d = r.result; d.onclose = d.onversionchange = () => { dbp = null; try { d.close(); } catch (e) {} }; ok(d); }; r.onerror = () => no(r.error);
+  r.onsuccess = () => { const d = r.result; if (late) return d.close(); d.onclose = d.onversionchange = () => { dbp = null; try { d.close(); } catch (e) {} }; ok(d); }; r.onerror = () => no(r.error);
 }).catch(() => (dbp = null)));
 // null on any failure (quota, private mode, Safari dropping the connection: the next call opens it again)
 const tx = async (mode, fn) => {
@@ -21,7 +24,8 @@ const MEM = new Map();    // key -> the file itself, put in on this page: it sti
 const key = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /** A picture file made ready for a sheet: drawn at most MAX px on its long side, kept as a JPEG (a PNG with see-through parts stays
- *  a PNG). Returns {src, w, h, kept} in pixels (kept: this browser stored it, so it outlives the page), or null if it isn't a picture this browser can read. */
+ *  a PNG). Returns {src, w, h, kept} in pixels, or null if it isn't a picture this browser can read. kept is a promise: true once this
+ *  browser stored it, so it outlives the page. Don't hold the picture back for it: the store can take seconds, or never answer. */
 export async function putPic(file) {
   if (!file || !/^image\//.test(file.type || "")) return null;
   let bmp; try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (e) { try { bmp = await createImageBitmap(file); } catch (e2) { return null; } }
@@ -33,8 +37,9 @@ export async function putPic(file) {
   if (!blob) return null;
   const id = key();
   URLS.set(id, URL.createObjectURL(blob)); MEM.set(id, blob);
-  const kept = (await tx("readwrite", s => s.put(blob, id))) === id;
-  sweep();
+  const keep = async () => (await tx("readwrite", s => s.put(blob, id))) === id;
+  const kept = keep().then(k => k || keep());
+  kept.then(async k => { for (let i = 0; !k && i < 20; i++) { await new Promise(ok => setTimeout(ok, 1000)); k = await keep(); } sweep(); });   // a browser's store can stay stuck for most of a minute
   return { src: "pic:" + id, w, h, kept };
 }
 function seeThrough(ctx, w, h) {

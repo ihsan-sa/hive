@@ -1,12 +1,14 @@
 // The card of a board, a part, a chip or a trace in a chat (ui/message.js attachment) and its row on the Files page (views/made.js): which
 // revision of its design the file is, and a small picture of it. designMeta(key, th) is synchronous, as docmeta.js: it returns what is known,
 // { line, pic, rev }, and the page draws again when more is. Only what is on the screen is asked for, all of it in one question, and again
-// every 20 s while it is there, for the design goes on. key: "<post id>/<file name>"; the element that shows it carries data-dsg and data-pv-key.
+// every 20 s while it is there, for the design goes on. A zip is asked about too: the answer says whether it is a set of Gerbers. key: "<post id>/<file name>"; the element that shows it carries data-dsg and data-pv-key.
 import { S, emit, can } from "../core/store.js";
 import { ago } from "../core/format.js";
 import { cardLine, savedOf } from "../preview/sent.js";
+import { isSet, isZip, told } from "./gerbersets.js";
 
 const API = "/api/cad/", AGAIN = 20e3, REST = 300e3, PICS = 400;
+const itemOf = key => ({ id: key.slice(0, key.lastIndexOf("/")), name: key.slice(key.lastIndexOf("/") + 1) });
 const M = new Map();   // key -> { th, s, at, line, rev, pic, seen, next, n }: s undefined until it is known; rev: line without its age, for a row that has an age of its own; pic: its picture; seen: when it was last on the screen; next: when a picture may be asked for (again), n: how often one was being drawn, 0 when there is none to be had
 let timer = 0, due = 0, busy = false, again = false, rest = 0, waits = 0;
 
@@ -36,10 +38,10 @@ async function look() {
     const r = await fetch(API + "designs?" + new URLSearchParams({ brief: 1, paths: ks.map(k => "files/" + k).join("\n"), ...(th ? { thread: th } : {}) }), { cache: "no-store" });
     if (r.status === 403 || r.status === 404 || r.status === 400) { rest = Date.now() + REST; return; }   // not for this sign-in, or not now
     if (!r.ok) return; const got = (await r.json()).files; if (!got) { rest = Date.now() + 60e3; return; }   // a server from before this
-    ks.forEach((k, i) => { const m = M.get(k), a = got[i]; if (!a) return; if (a.sent === undefined) { open = true; return; } m.s = a.sent; m.at = Date.now(); });
+    ks.forEach((k, i) => { const m = M.get(k), a = got[i]; if (!a) return; if (a.sent === undefined) { open = true; return; } m.s = a.sent; m.at = Date.now(); if (isZip(itemOf(k)) && told(k, !!a.set)) { changed = true; open ||= !!a.set; } });   // a set's card has other words, and a picture to come
   };
   const draw = async k => {
-    const m = M.get(k); if (m.pic) return; if (m.next > now) { if (m.n) open = true; return; }
+    const m = M.get(k), it = itemOf(k); if (m.pic || isZip(it) && !isSet(it)) return; if (m.next > now) { if (m.n) open = true; return; }
     const r = await fetch(API + "thumb?" + new URLSearchParams({ path: "files/" + k }));
     if (r.status === 202) { m.next = Date.now() + Math.min(1200 * 1.6 ** m.n++, 15000); open = true; } else if (r.ok) { m.pic = URL.createObjectURL(await r.blob()); changed = true; } else if (r.status === 404 || r.status === 400) { m.next = Date.now() + REST; m.n = 0; }
   };

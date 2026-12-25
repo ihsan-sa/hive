@@ -1,7 +1,7 @@
 // What the person keeps about a thread, and what's open for them in one (the person, 2026-11-04, posts 110401090fd2 and 11040112fc7b).
 // Pin, rename, archive, important, likely not needed: stored by the dash in ~/.hive/thread-meta.json via /api/thread-meta, not on the board. S.threadMeta mirrors it.
 // The "Open for you" card: at the end of a thread, what agents asked of the person that they haven't answered or had on screen, so they needn't read back.
-import { h } from "../core/dom.js";
+import { h, tr } from "../core/dom.js";
 import { S, can, OUTSIDE, post, loadThreadMeta, emit } from "../core/store.js";
 import { isAgent, threadTitle, FOR_YOU, ASK_FOR, agentLabel, inConversation, isOver, sameAct, stepLine, stepAnswered, gaveWay } from "../core/model.js";
 import { ago, short, mdPlain } from "../core/format.js";
@@ -185,11 +185,11 @@ export function setupAct(a, p, answer) {
 }
 
 // ---- the conversation's header (R7 step 4): the focus it is filed under, and the title menu's ways out ----
-/** The focus name over the title, a link to the focus page; Misc when it has none. */
+/** The focus name over the title, a link to the focus page; Misc when it has none. In the new look that last link shows "Chats", the word the way back beside it has too, so it is spoken with where it goes. */
 export function threadCrumb(th) {
   const f = focusOf(th);
   return h("nav", { class: "cm-crumb", "aria-label": (lookA() ? "Project" : "Focus") },
-    h("a", { href: href("focus", f || "misc"), title: f ? (lookA() ? "Open the project this conversation is in" : "Open the focus this conversation is filed under") : (lookA() ? "Not in a project" : "Not filed under a focus") }, f ? focusName(f) : (lookA() ? "Chats" : "Other")),
+    h("a", { href: href("focus", f || "misc"), "aria-label": !f && lookA() ? tr("Chats") + ", " + tr("Not in a project") : null, title: f ? (lookA() ? "Open the project this conversation is in" : "Open the focus this conversation is filed under") : (lookA() ? "Not in a project" : "Not filed under a focus") }, f ? focusName(f) : (lookA() ? "Chats" : "Other")),
     icon("chevron-right"));
 }
 /** Title menu rows: This chat (Files here where the panel keeps to files), Approvals here (approvals: {n, open}, with the count of cards waiting), Your messages in Yours, and Copy link. close() shuts the menu. Stop the agents here comes back when the server can stop every agent in one conversation (design pass 12-13 #14: no half-built rows). */

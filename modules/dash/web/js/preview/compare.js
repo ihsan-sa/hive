@@ -4,6 +4,7 @@
 import { h, s, tr } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
 import { ago } from "../core/format.js";
+import { draftName } from "./sent.js";
 import { diffBoards, diffSheets } from "./diff_kicad.js";
 import { sideNames, splitBar, edgeFade } from "./splitbar.js";
 
@@ -69,10 +70,10 @@ export function compareView({ canvas, keep, svg, tint, bg, paper, load, revs, on
     const i = isA ? +pickA.value : +pickB.value, o = isA ? +pickB.value : +pickA.value, older = Math.max(i, o), newer = Math.min(i, o); if (i === o) return heads();
     onPick(list.revs[older].rev, newer ? list.revs[newer].rev : null);
   });
-  const called = r => r.rev === "draft" ? tr("In progress") : r.n ? tr(`Rev ${r.n}`) : r.rev;
+  const called = r => r.rev === "draft" ? draftName(r.t, true) : r.n ? tr(`Rev ${r.n}`) : r.rev;
   function heads() {
     if (!list) return; const at = rev => rev ? list.revs.findIndex(r => r.rev === rev) : 0;
-    const opt = (r, i, on) => h("option", { value: String(i), selected: i === on || null }, [r.rev === "draft" ? tr("In progress") : r.n ? tr(`Revision ${r.n}`) : r.rev, i ? "" : tr("newest"), ago(r.t * 1000), r.title || ""].filter(Boolean).join(", ").slice(0, 90));
+    const opt = (r, i, on) => h("option", { value: String(i), selected: i === on || null }, [r.rev === "draft" ? draftName(r.t, true) : r.n ? tr(`Revision ${r.n}`) : r.rev, i ? "" : tr("newest"), ago(r.t * 1000), r.title || ""].filter(Boolean).join(", ").slice(0, 90));
     for (const [e, rev, sh] of [[pickA, a, shortA], [pickB, b, shortB]]) { const on = at(rev); e.replaceChildren(...list.revs.map((r, i) => opt(r, i, on))); e.value = String(on); e.title = e.selectedOptions[0] ? e.selectedOptions[0].textContent : ""; 
       const r = list.revs[on]; sh.textContent = r ? [called(r), on ? ago(r.t * 1000) : r.rev === "draft" ? "" : tr("newest")].filter(Boolean).join(", ") : ""; }
     names.set(...[a, b].map(rev => { const r = list.revs[at(rev)]; return r ? called(r) : ""; }));

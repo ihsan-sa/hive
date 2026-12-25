@@ -3,6 +3,7 @@
 # Inside someone's own account, get.sh --this-account makes a folder with a .hive-account file holding the real home, and runs this with HOME set to that folder.
 # As root, from a clone anywhere:  sudo ./install.sh [user]   makes the user (default hive), copies the clone, installs Claude Code, and runs this as them.
 set -eu
+export HIVE_INSTALLING=1   # `hive module add` below must not start this script again (module_start_units in hive)
 die() { echo "hive install: $*" >&2; exit 1; }
 CORE="$(cd "$(dirname "$0")" && pwd)"; SERVICE=1
 # Each Hive's port, picked under a lock and kept in a list only root can write, so two installs at once get two ports,

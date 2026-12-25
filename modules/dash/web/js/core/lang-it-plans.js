@@ -28,8 +28,8 @@ export default {
   // the usage page's graph (ui/usagegraph.js)
   "No history yet: it fills in as the accounts are read.": "Ancora nessuno storico: si riempie man mano che gli account vengono letti.",
   "Plans": "Piani",
-  "Show as a table": "Mostra come tabella",
-  "Show as a graph": "Mostra come grafico",
+  "View as a table": "Mostra come tabella",
+  "View as a graph": "Mostra come grafico",
   "Work done": "Lavoro svolto",
   "How full each plan's week is": "Quanto è piena la settimana di ogni piano",
   "Together": "Insieme",

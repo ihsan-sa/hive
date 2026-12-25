@@ -53,6 +53,6 @@ hive post --thread moon-page "@new Make a one-page web page about the moon."
 - `~/core/orientation.md`: what every agent is told. Add your machine, projects and rules here.
 - `~/core/door.md`: what the terminal session is told.
 
-Commit your changes in `~/core`, and they survive updates. Or ask an agent to make the change: it can edit all of this.
+If the Hive is in your own account, these are in `~/hive/core`. Commit your changes there, and they survive updates. Do it from `hive shell`, a terminal in the Hive's own home where git already has a name to commit under. Or ask an agent to make the change: it can edit all of this.
 
 That's everything. The [user guide](../guide.md) has the full reference.

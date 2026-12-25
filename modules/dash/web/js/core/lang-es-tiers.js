@@ -26,9 +26,16 @@ export default {
   "It runs past its usage level until usage next drops back under it": "Sigue pasado su nivel de uso hasta que el uso vuelva a bajar de él",
   "usage passed this tier's level, so nothing new starts; it runs again by itself once usage is back under": "el uso pasó el nivel de este grupo, así que no empieza nada nuevo; vuelve a funcionar solo cuando el uso baja de nuevo",
   // design pass 1218 #2, #3: the labels over a tier's stop point and levels, and the Stop now ask
-  "Start nothing new past": "No empezar nada nuevo a partir de",
   "Pause gently past": "Pausar con calma a partir de",
   "Stop now past": "Parar ya a partir de",
+  // a tier's and a project's own "Stops at" menu, and the lines round it (2026-12-24)
+  "No stop": "Sin parada",
+  "A stop of its own": "Una parada propia",
+  "Its tier's stop": "La parada de su nivel",
+  "Automatic pause, name and more": "Pausa automática, nombre y más",
+  "Each plan has its own week. With a stop at 60%, new agents in the tier only use plans that are under 60%. Agents already at work carry on, and a sleeping agent still wakes when it gets a message. Give a project its own stop and it gets a tier of its own.": "Cada plan tiene su propia semana. Con una parada en el 60%, los agentes nuevos del nivel solo usan planes que están por debajo del 60%. Los agentes que ya están trabajando siguen, y un agente dormido se despierta igual cuando recibe un mensaje. Dale a un proyecto su propia parada y tendrá un nivel propio.",
+  "It follows its tier's stop. Pick one of its own and it moves to a tier of its own, named after it.": "Sigue la parada de su nivel. Elige una propia y pasará a un nivel propio, con su nombre.",
+  "it was paused a moment ago. Resume it first.": "se puso en pausa hace un momento. Reanúdalo primero.",
   __patterns: [
     // a usage level's choices and its picker (LEVELS, the levels row)
     [/^Pause gently at (\d+)% of the week$/, "Pausar con calma en el $1% de la semana"],
@@ -39,5 +46,9 @@ export default {
     // what a pause says once it is set: "Normal is pausing gently until Thu 9:00.", "garden is stopped until you resume it."
     [/^(.+) is (pausing gently|stopped) until you resume it\.$/, (_, n, m) => `${n} ${m === "stopped" ? "queda parado" : "se está pausando con calma"} hasta que lo reanudes.`],
     [/^(.+) is (pausing gently|stopped) until (.+)\.$/, (_, n, m, u) => `${n} ${m === "stopped" ? "queda parado" : "se está pausando con calma"} hasta ${u}.`],
+    [/^It pauses gently at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "Se pausa con calma en el $1% del uso de la semana, y vuelve a funcionar cuando el uso baja de ahí."],
+    [/^It stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "Para ya en el $1% del uso de la semana, y vuelve a funcionar cuando el uso baja de ahí."],
+    [/^It pauses gently at (\d+)% and stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "Se pausa con calma en el $1% y para ya en el $2% del uso de la semana, y vuelve a funcionar cuando el uso baja de ahí."],
+    [/^(.+): stop point saved\.$/, "$1: punto de parada guardado."],
   ],
 };

@@ -78,6 +78,8 @@ const W = {
   "is back. The text before it is under Versions.": "(으)로 되돌렸습니다. 그 전 본문은 버전에 있습니다.", "lines the same": "줄 같음",
   "Couldn't add it:": "추가하지 못했습니다:", "Couldn't compare:": "비교하지 못했습니다:", "Couldn't make it:": "만들지 못했습니다:", "Couldn't name it:": "이름을 붙이지 못했습니다:",
   "Couldn't open it:": "열지 못했습니다:", "Couldn't read the documents:": "문서를 읽지 못했습니다:", "Couldn't restore:": "복원하지 못했습니다:",
+  "Not restored: the document isn't saved yet": "복원하지 않았습니다. 문서가 아직 저장되지 않았습니다",
+  "The last text typed here wasn't saved. It's still on this device:": "여기에 마지막으로 입력한 글은 저장되지 않았습니다. 아직 이 기기에 있습니다:",
   "a chart": "차트", "a table": "표", "a drawing": "그림", "a diagram": "다이어그램", "a page": "페이지", "a waveform": "파형",
   "a circuit": "회로", "an S-parameter plot": "S-파라미터 그래프", "a purchase": "구매", "an email": "이메일", "code": "코드", "ink": "손글씨",
 };

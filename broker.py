@@ -394,6 +394,24 @@ def memory(name, req):
     r = subprocess.run([sys.executable, "-I", str(CORE / "memory.py"), *args], text=True, capture_output=True, timeout=60, env={**post_env(name), "HIVE_THREAD": thread})
     return {"out": r.stdout.strip()[-4000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
 
+MARKS = ("show", "important", "fade", "rename", "me", "feedback-draft")
+ASKS = ("list", "check", "show", "add", "own", "done", "hold", "person", "drop", "reopen")   # not the model rounds (extract, reconcile, leftovers) or directions --write: the timers run those
+
+def mark(name, req):
+    """The small notes an agent leaves the person (a thread shown, marked, greyed or renamed, its own `hive me` line, a feedback draft) and the asks register, from inside
+    the sandbox. All are files in ~/.hive out here, which the dash reads; the box wrote its own copies, said it had worked, and nobody saw them (cloud test, 12-24). hive runs
+    here as that name and checks the rest."""
+    cmd, args, text = req.get("cmd"), req.get("args"), req.get("text", "")
+    if cmd not in (*MARKS, "asks"): return {"err": "mark: no such command"}
+    if not isinstance(args, list) or len(args) > 40 or not all(isinstance(x, str) and len(x) <= 8000 for x in args) or not isinstance(text, str) or len(text) > 20_000: return {"err": f"{cmd}: bad arguments"}
+    if cmd == "asks" and args[:1] and args[0] not in ASKS: return {"err": f"asks: from the sandbox, {', '.join(ASKS)}"}
+    if name == "person" and not (cmd == "asks" and args[:1] and args[0] in ("list", "check", "show")): return {"err": f"the door can't do this: it reads what agents write. {cmd}: the person does it in the app"}
+    if cmd != "asks" and any(x.lstrip("#").startswith("step-") for x in args[:1]): return {"err": "a step-... thread is its judge's alone"}
+    thread = str(run_of(name).get("thread") or run_of(name).get("post") or "")
+    if thread and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,100}", thread): thread = ""
+    r = subprocess.run([sys.executable, "-I", str(CORE / "hive"), cmd, *args], input=text, text=True, capture_output=True, timeout=60, cwd=str(HOME), env={**post_env(name), **({"HIVE_THREAD": thread} if thread else {})})
+    return {"out": r.stdout.strip()[-20_000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
+
 def approve(name, req):
     """`hive approve ask|status` from inside the sandbox (goal-to-board G4): the cards live in ~/.hive/approvals out here, where the dash, the inbox and
     the push read them; the box sees them read-only. hive runs here as that name. A setup card's check never runs here: the box runs it and sends
@@ -469,6 +487,34 @@ def order(name, req, blobs=()):
         if tmp: Path(tmp).unlink(missing_ok=True)
     return {"out": r.stdout.strip()[-8000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
 
+def buy(name, req):
+    """`hive buy ...` from inside the sandbox (hive-buy, projects/hive-buy/BOXED-BUY.md): buybox.py, outside, as that agent. Off unless config.json "buy-box" is "on".
+    It runs in a scope of its own where systemd is, so the watcher and the checkout it starts outlive this broker. What it says on stderr stays here."""
+    import buybox
+    if not buybox.on(): return {"err": "buying from the sandbox is off on this Hive. Nothing was asked or bought. `hive order new` puts it on the Orders page, where the owner pays"}
+    if name == "person" or via_of(name): return {"err": "only the Hive's own agents may buy: this run can't"}
+    try: buybox.checked(req)
+    except buybox.No as x: return {"err": f"buy: {x}"}
+    r = run_of(name); thread = str(r.get("thread") or r.get("post") or ""); run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    scope = ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--"] if os.path.exists(f"{run}/systemd/private") and shutil.which("systemd-run") else []
+    try: p = subprocess.run([*scope, sys.executable, "-I", str(CORE / "buybox.py"), "serve"], input=json.dumps({"do": req["do"], "values": req["values"]}), text=True, capture_output=True, timeout=700, cwd=str(HOME),
+                       env={**post_env(name), "XDG_RUNTIME_DIR": run, **({"HIVE_THREAD": thread} if thread and not thread.startswith("step-") else {})})
+    except subprocess.TimeoutExpired: return {"err": "buy: it took too long outside. `hive buy list` shows what is on the books"}
+    if p.stderr.strip(): print(f"buy for {name}: {p.stderr.strip()[-600:]}", file=sys.stderr, flush=True)
+    try: out = json.loads(p.stdout.splitlines()[-1])
+    except (ValueError, IndexError): out = {"err": "buy: nothing came back from outside. `hive buy list` shows what is on the books"}
+    return {k: str(out[k])[:8000] for k in ("out", "err") if out.get(k)}
+
+def apps(name, req):
+    """`hive apps` and `hive apps read` from inside the sandbox (apps.py, everyday E456): the owner's switch, their login and the post log are out here. apps.py checks
+    all of it for the run this name belongs to; nothing the box sends is used but which of the two it is."""
+    args = req.get("args")
+    if args not in ([], ["read"]): return {"err": "apps: `hive apps`, or `hive apps read`"}
+    if name == "person" or is_warden(name) or via_of(name): return {"err": "only an agent the owner started may read from their apps"}
+    try: r = subprocess.run([sys.executable, "-I", str(CORE / "apps.py"), *args], text=True, capture_output=True, timeout=200, cwd=str(HOME), stdin=subprocess.DEVNULL, env=post_env(name))
+    except subprocess.TimeoutExpired: return {"err": "apps: it took too long outside, so nothing was read"}
+    return {"out": r.stdout.strip()[-8000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
+
 packing, packing_lock = set(), threading.Lock()
 
 def order_pack(name, req, blobs):
@@ -533,7 +579,7 @@ def serve_ctl(c, name):
             if [len(b) for b in blobs] != sizes: raise ValueError("the files were cut off on their way here: send them again")
             verb = req.get("verb")
             out = (post(name, req, blobs) if verb == "post" else done(name) if verb == "done" else ask(name, req, blobs) if verb == "ask"
-                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else module(name, req) if verb == "module" else fetch(name, req) if verb == "fetch" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else approve(name, req) if verb == "approve" else focus(name, req) if verb == "focus" else order(name, req, blobs) if verb == "order" else renew(req) if verb == "renew" else {"err": f"no verb {verb}"})
+                   else status(name) if verb == "status" else bar(name, req) if verb == "bar" else verdict(name, req) if verb == "verdict" else apps(name, req) if verb == "apps" else buy(name, req) if verb == "buy" else module(name, req) if verb == "module" else fetch(name, req) if verb == "fetch" else remind(name, req) if verb == "remind" else memory(name, req) if verb == "memory" else approve(name, req) if verb == "approve" else focus(name, req) if verb == "focus" else mark(name, req) if verb == "mark" else order(name, req, blobs) if verb == "order" else renew(req) if verb == "renew" else {"err": f"no verb {verb}"})
         except (OSError, ValueError, TypeError, ArithmeticError, RecursionError, subprocess.SubprocessError) as x:
             out = {"err": str(x)[:300]}
         finally:

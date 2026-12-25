@@ -35,7 +35,7 @@ Ask for it:
 
 > Make this into an extra, so future agents know how to use it.
 
-Or write one: a folder with a `module.json`. The [README](https://github.com/ihsan-sa/hive/tree/v2#modules) shows the format.
+Or write one: a folder with a `module.json`. The [README](https://github.com/ihsan-sa/hive/tree/v2#extras) shows the format.
 
 From a terminal: `hive module list`, `hive module add NAME` and `hive module remove NAME`.
 

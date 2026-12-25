@@ -93,7 +93,7 @@ export function designView(it, { signal, domain }) {
     tabs.querySelector("[aria-selected=true]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); more();
   }
   // A row that goes on past its edge fades out there.
-  const more = () => { for (const e of [tabs, tools]) e.toggleAttribute("data-more", e.scrollLeft + e.clientWidth < e.scrollWidth - 4); };
+  const more = () => { for (const e of [tabs, tools]) { e.toggleAttribute("data-more", e.scrollLeft + e.clientWidth < e.scrollWidth - 4); e.toggleAttribute("data-less", e.scrollLeft > 4); } };
   for (const e of [tabs, tools]) e.addEventListener("scroll", more, { passive: true });
   tabs.addEventListener("keydown", e => {
     const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (!d) return;
@@ -116,13 +116,13 @@ export function designView(it, { signal, domain }) {
     got.set(key, p); while (got.size > 6) got.delete(got.keys().next().value);
     return p;
   }
-  /** Makes a tab again from the same version, as when another part of the file is wanted. False when a comment being written stands in the way. */
-  const redo = async k => { const p = st.panes[k]; if (!p || !free(k)) return false; await p.job; p.ver = ""; await bring(k); return true; };
+  /** Makes a tab again from the same version, as when another part of the file is wanted. False when it wasn't: a comment being written stands in the way, or it can't be read. */
+  const redo = async k => { const p = st.panes[k]; if (!p || !free(k)) return false; await p.job; p.ver = p.bad = ""; await bring(k); return !!p.ver; };
   // A tab made again takes a comment being written in it away with it, so the words come first.
   const wrote = p => !p.set && [...p.el.querySelectorAll("form textarea")].some(t => t.value.trim());
-  /** True when nothing is lost by going to another version; else it says what is in the way. */
-  function free(only = "") {
-    const k = Object.keys(st.panes).find(k => (!only || k === only) && wrote(st.panes[k])); if (!k) return true;
+  /** True when nothing is lost by going to another version; else it says what is in the way, unless quiet. */
+  function free(only = "", quiet = false) {
+    const k = Object.keys(st.panes).find(k => (!only || k === only) && wrote(st.panes[k])); if (!k || quiet) return !k;
     toast(tr("Send or cancel your comment first"), "", k !== st.tab || st.cmp ? [tr("Show it"), () => show(k)] : null, { key: "write" }); return false;
   }
   const F = { it, st, root, signal, place, load, ver, live, redo, go: k => show(k), q, toast, rooms, free, follow: () => follow, low: () => root.hasAttribute("data-tight") ? 52 : 0, covered };
@@ -142,7 +142,7 @@ export function designView(it, { signal, domain }) {
           else {
             const top = p.node ? p.node.scrollTop : 0, again = !!p.node, made = await D.panes[k](p.node ? p : null), old = p.V, f = document.activeElement, at = again && root.contains(f) && f.getAttribute("aria-label"), own = again && st.tab === k && room && !SHARED.includes(room.name) ? room.name : "";
             if (dead) return drop(made.V);
-            Object.assign(p, { tools: null, zoom: null, moved: null, set: null, key: null, shown: null, notes: null, room: null, V: null }, made); p.el.replaceChildren(p.node); p.node.scrollTop = top;
+            Object.assign(p, { tools: null, zoom: null, moved: null, set: null, key: null, shown: null, notes: null, room: null, V: null }, made); if (p.node.parentNode !== p.el) p.el.replaceChildren(p.node); p.node.scrollTop = top;
             if (st.tab === k) { dress(p); if (own) { rooms.shut(); p.room && p.room(own); } p.shown && p.shown(); }
             if (at && !root.contains(f)) [...root.querySelectorAll("[aria-label]")].find(e => e.getAttribute("aria-label") === at)?.focus({ preventScroll: true });   // the hands stay where they were
             if (old !== p.V) drop(old);
@@ -165,7 +165,7 @@ export function designView(it, { signal, domain }) {
   }
   // The open tab's own tools in the dock, and its zoom at the corner.
   function dress(p) {
-    tools.replaceChildren(...(p && p.tools || []).filter(Boolean)); const z = p && p.zoom; zoom.hidden = !z; if (!z) return zoom.replaceChildren();
+    tools.replaceChildren(...(p && p.tools || []).filter(Boolean)); fits(); const z = p && p.zoom; zoom.hidden = !z; if (!z) return zoom.replaceChildren();
     const b = (label, body, on, cls) => { const e = h("button", { type: "button", class: cls, title: label, "aria-label": label }, body); e.addEventListener("click", on); return e; };
     zoom.replaceChildren(...[z.out && b("Zoom out (-)", icon("minus"), z.out, "cad-ib"), z.fit && b("Fit (F)", tr("Fit"), z.fit, "m3d-b dgn-fit"), z.in && b("Zoom in (+)", icon("plus"), z.in, "cad-ib")].filter(Boolean));
   }
@@ -203,7 +203,7 @@ export function designView(it, { signal, domain }) {
   function say() {
     if (!bar) return;
     const p = st.panes[st.tab], v = ver(), late = !st.cmp && p && p.node && p.ver !== v;
-    bar.paint(st.rev, !late ? "" : p.bad === v ? (st.rev ? "" : tr("The newest save doesn't open, so this is the last good one")) : p.job ? tr(st.rev ? "Drawing it…" : "Drawing the newest…") : tr("Newer save, not drawn yet"), !late ? "" : p.bad === v ? "bad" : "busy", late && p.bad === v ? p.why : "", !!st.cmp);
+    bar.paint(st.rev, !late ? "" : p.bad === v ? (st.rev ? "" : tr("The newest save doesn't open, so this is the last good one")) : st.rev ? tr("Drawing it…") : p.job ? tr("Drawing the newest…") : tr("Newer save, not drawn yet"), !late ? "" : p.bad === v ? "bad" : "busy", late && p.bad === v ? p.why : "", !!st.cmp);
   }
   /** A short notice over the drawing. act: [label, fn]; ms 0 keeps it until it is closed. One of each key at a time. */
   function toast(text, sub = "", act = null, { ms = 9000, key = "" } = {}) {
@@ -244,11 +244,11 @@ export function designView(it, { signal, domain }) {
   }
 
   // ---- the project this design is in: its proper name, the menu and the rail
-  let asking = null, asked = 0, sent = null;   // asked: when the answer came in; without a project after that, the file is in none; sent: the design a post's file is a version of (designlist.py sent)
+  let asking = null, asked = 0, sent = null, lost = 0, late = 0;   // lost: how often in a row there was no answer, then it is asked for again (late); asked: when the answer came in; without a project after that, the file is in none; sent: the design a post's file is a version of (designlist.py sent)
   function getInfo(old = 0) {   // old: how old (ms) the answer may be, 0 for any age
     if (!live0 && !sent) return Promise.resolve(null);   // watch() finds out first
     const at = idOf(place), age = Date.now() - asked; if (asked && (info ? info.at === at && !(old && age > old) : age < 30000)) return Promise.resolve(info);
-    return asking ||= infoOf(place, signal, live0 ? "" : st.thread()).then(r => { asking = null; if (at !== idOf(place)) return getInfo(); asked = Date.now(); if (r) { info = { ...r, at }; if (live0 && r.open && r.open.name) { nm.textContent = nameOf(r.open, place); } } return info; }).catch(() => { asking = null; return info; });
+    return asking ||= infoOf(place, signal, live0 ? "" : st.thread()).then(r => { asking = null; if (at !== idOf(place)) return getInfo(); asked = Date.now(); if (r) { info = { ...r, at }; if (live0 && r.open && r.open.name) { nm.textContent = nameOf(r.open, place); } } lost = 0; return info; }).catch(e => { asking = null; if (e.name !== "AbortError" && !dead) { clearTimeout(late); late = setTimeout(opened, Math.min(3000 * 2 ** lost++, 60000)); } return info; });
   }
   let wide = false;
   /** What the open drawer hides of the drawing, [from the right, from the foot] in px: a place looked up is brought into the rest. */
@@ -257,15 +257,22 @@ export function designView(it, { signal, domain }) {
     return !n || !W ? [0, 0] : n.offsetWidth > W * .8 ? [0, Math.min(H * .8, n.offsetHeight)] : [n.offsetWidth + 12, 0];
   }
   const roomy = () => { tight(); st.panes[st.tab]?.moved?.(); };
+  // Where the buttons are wider than the panel they stand closer; if that is not enough, the 3D view's directions go under More.
+  function fits() {
+    const over = () => Math.max(0, ...[...tools.children].map(e => e.getBoundingClientRect().right)) > tools.getBoundingClientRect().right - 2;
+    for (const k of ["data-close", "data-few"]) tools.removeAttribute(k);
+    if (tools.isConnected && !mq.matches) for (const k of ["data-close", "data-few"]) if (over()) tools.setAttribute(k, "");
+  }
   // The tools stand in the middle of the foot. Where they would reach the corners, what stands there (the zoom, a scale, a note) goes above them.
   function tight() {
+    fits();
     const d = tools.isConnected && !mq.matches ? tools.offsetWidth : 0, w = body.clientWidth - (wide && room ? 352 : 0), on = !!d && (w - d) / 2 < Math.max(zoom.offsetWidth, 140) + 24;
     if (on === root.hasAttribute("data-tight")) return; root.toggleAttribute("data-tight", on); st.panes[st.tab]?.moved?.();
   }
   const eye = new ResizeObserver(() => { tight(); more(); }); eye.observe(tools); eye.observe(tabs);
   function opened() { getInfo().then(() => { menu.paint(); railNow(); }); if (bar) setTimeout(() => dead || bar.look(), 1200); }
   function railNow() { const on = wide && info && info.designs && info.designs.length > 1; rail.hidden = !on; if (on) designRail(rail, info, place); }
-  const size = new ResizeObserver(([e]) => { const w = e.contentRect.width >= 1000; root.toggleAttribute("data-narrow", e.contentRect.width < 560); root.toggleAttribute("data-wide", w); head.toggleAttribute("data-slim", e.contentRect.width < 700); if (w !== wide) { wide = w; railNow(); } tight(); }); size.observe(root);
+  const size = new ResizeObserver(([e]) => { const w = e.contentRect.width >= 1000; root.toggleAttribute("data-narrow", e.contentRect.width < 560); root.toggleAttribute("data-wide", w); head.toggleAttribute("data-slim", e.contentRect.width < 740); head.toggleAttribute("data-snug", e.contentRect.width < 860); if (w !== wide) { wide = w; railNow(); } tight(); }); size.observe(root);
 
   // While it is open and in view, the design is asked for its state every few seconds; a whole new save is brought in.
   let miss = 0, seen = false, noted = "", timer = 0;   // noted: when its comments last changed, and the revision they are named by
@@ -274,9 +281,9 @@ export function designView(it, { signal, domain }) {
     if (seen && !document.hidden && !first) {
       const at = idOf(place);
       try {
-        const s = await getJ(API + "state?" + q(D.doc ? { doc: D.doc() } : {}), signal); miss = 0;
+        const s = await getJ(API + "state?" + q({ ...(D.doc ? { doc: D.doc() } : {}), ...(D.asks ? D.asks(st.tab) : {}) }), signal); miss = 0;
         if (at === idOf(place)) {
-          hear(s); const p = st.panes[st.tab], mark = s.notes ? `${s.notes} ${s.n} ${!!s.draft}` : "";
+          hear(s); if (D.heard) D.heard(s); const p = st.panes[st.tab], mark = s.notes ? `${s.notes} ${s.n} ${!!s.draft}` : "";
           if (mark !== noted && p && p.notes && p.notes.load) { noted = mark; p.notes.load(); }
           if (live() && s.settled) follow = s.sig;
           if (st.cmp) again(); else {
@@ -284,12 +291,24 @@ export function designView(it, { signal, domain }) {
             const wait = p && p.node && p.rev === st.rev && (Date.now() - (p.done || 0) < ((D.every || {})[st.tab] || 0) || !p.set && p.el.querySelector("form"));   // not under a comment being written
             if (p && !wait) bring(st.tab);
           }
-          newer(); say();
+          newer(); say(); if (bar) bar.look();   // once: the first state may come in later than opened() asks
           if (wide || !det.hidden) getInfo(60000).then(r => { if (r && !dead) railNow(); });   // the project goes on around it
         }
       } catch (e) { if (e.name === "AbortError") return; miss++; }
     }
     if (!dead) timer = setTimeout(poll, Math.min(POLL * 2 ** miss, 60000));
+  }
+
+  // A post's file: whether somebody answered its comments.
+  let ear = 0, deaf = 0;
+  async function listen() {
+    clearTimeout(ear); if (dead) return; if (root.isConnected) seen = true; else if (seen) return;
+    const p = st.panes[st.tab];
+    if (seen && !document.hidden && p && p.notes && p.notes.load) try {
+      const s = await getJ(API + "state?" + q({ only: "notes", ...(D.doc ? { doc: D.doc() } : {}) }), signal), mark = st.tab + " " + s.notes; deaf = 0;
+      if (s.notes && mark !== noted && st.panes[st.tab] === p) { noted = mark; p.notes.load(); }
+    } catch (e) { if (e.name === "AbortError") return; deaf++; }
+    if (!dead) ear = setTimeout(listen, Math.min(POLL * 2 ** deaf, 60000));
   }
 
   // A post's file: which revision of which design it is, asked again now and then, for the design goes on while this one stands still.
@@ -318,7 +337,7 @@ export function designView(it, { signal, domain }) {
   }
 
   if (bar && once.at) st.rev = once.at;
-  const up = show(D.first); if (bar) timer = setTimeout(poll, POLL); else watch();
+  const up = show(D.first); if (bar) timer = setTimeout(poll, POLL); else { watch(); ear = setTimeout(listen, POLL); }
   if (bar && (once.at || once.past)) getJ(API + "state?" + q(), signal).then(s => { if (dead) return; if (!now) hear(s); say(); if (once.past) bar.history(); }).catch(() => {});
   if (once.since) up.then(() => { if (!dead) compare(once.since, null); });
 
@@ -338,7 +357,7 @@ export function designView(it, { signal, domain }) {
   addEventListener("keydown", onKey);
   // The panel went on to something else, or closed: nothing here goes on asking, listening or holding a drawing.
   function end() {
-    if (dead) return; dead = true; clearTimeout(timer); removeEventListener("keydown", onKey); eye.disconnect(); size.disconnect(); if (bar) bar.end(); menu.end();
+    if (dead) return; dead = true; clearTimeout(timer); clearTimeout(ear); clearTimeout(late); removeEventListener("keydown", onKey); eye.disconnect(); size.disconnect(); if (bar) bar.end(); menu.end();
     for (const p of Object.values(st.panes)) drop(p.V); drop(cmp);
   }
   signal?.aborted ? end() : signal?.addEventListener("abort", end, { once: true });

@@ -265,6 +265,14 @@ def died(run, log):
     return run.get("exit") not in (0, None) and any(r.get("event") == "died" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
         and run["started"] <= r.get("at", "") <= iso(dt.datetime.fromisoformat(run["ended"]) + dt.timedelta(seconds=LIMIT_S)) for r in log)
 
+def cut_exit(run, log):
+    """The run ended on a failure: a non-zero exit, or no exit code and an `end` the starter logged as a limit or an expired login. A starter that
+    restarted mid-run adopts the run and never gets its exit code, so the 31 such ends to 2026-12-24 read as clean finishes: a1831, a8d11 (twice)
+    and a9b20, cut by a limit and resumed on the same post 3-9 s later, read partial alone ($835 of that day's $1,333 of partial runs)."""
+    if run.get("exit") is not None: return run["exit"] != 0
+    return any(r.get("event") == "end" and r.get("by") in ("limit", "login_rejected") and r.get("name") == run.get("name")
+               and r.get("session") == run.get("session") and r.get("at") == run.get("ended") for r in log)
+
 def limit_cut(run, log, until=None):
     """A usage limit stopped this run (exit non-zero, a `limited` event for its session within LIMIT_S of its end) after it had posted, and the
     same session's next start is on the same post, within PARK_WAIT_S (moved to another login, or at the reset). The ask runs on in that run,
@@ -274,7 +282,7 @@ def limit_cut(run, log, until=None):
     claim post on 2026-11-25 04:55, resumed on the same post 64 s later and delivered, and their cut runs read partial (hive-meta R82); an expired login the same (11-30 17:30, 9b). `not_run` covers the limited runs that posted nothing. Returns the resume's start, or None;
     with `until`, "" while no run has started since and PARK_WAIT_S hasn't passed (the reset may still bring it back: grade it later)."""
     ls = line_stopped(run, log)
-    if run.get("exit") in (0, None) and not ls: return None
+    if not ls and not cut_exit(run, log): return None
     try: t1 = dt.datetime.fromisoformat(run["ended"])
     except (KeyError, TypeError, ValueError): return None
     end = iso(t1 + dt.timedelta(seconds=LIMIT_S))
@@ -521,7 +529,7 @@ def not_run(run, mine, limits, log=()):
     not_run only if the starter resumed the same session on the same post (moved to another login, or at the reset), since that run carries
     the ask. a2f16 worked 4.5 min on cc3, hit the limit, moved to another login 2 s later and posted the round at 00:12, yet the stopped run
     was the week's only silent grade (2026-11-23 00:06, post 112219061a91)."""
-    if mine or not run.get("exit"): return False
+    if mine or not cut_exit(run, log): return False
     try: t0, t1 = (dt.datetime.fromisoformat(run[k]) for k in ("started", "ended"))
     except (KeyError, TypeError, ValueError): return False
     ats = limits.get(run.get("session"), []) + limits.get(("name", run.get("name")), [])   # an agent runs one run at a time, so its name in the window is this run

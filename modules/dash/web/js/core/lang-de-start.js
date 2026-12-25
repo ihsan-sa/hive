@@ -15,5 +15,9 @@ export default {
   "No connection. What you wrote is kept and goes by itself when you're back online.": "Keine Verbindung. Was du geschrieben hast, bleibt erhalten und geht von selbst raus, sobald du wieder online bist.",
   "Not sent. What you wrote is kept; Try again sends it.": "Nicht gesendet. Was du geschrieben hast, bleibt erhalten; Nochmal versuchen sendet es.",
   "Not sent: no connection. It goes by itself when you're back online.": "Nicht gesendet: keine Verbindung. Es geht von selbst raus, sobald du wieder online bist.",
+  "Keep this page open: its file is still being saved.": "Lass diese Seite offen: Die Datei wird noch gespeichert.",
   "no connection. It goes by itself when you're back online": "keine Verbindung. Es geht von selbst raus, sobald du wieder online bist",
+  "Before you sign in, turn on device code login in ChatGPT's security settings. On a work account, its admin turns it on.": "Schalte vor dem Anmelden in den Sicherheitseinstellungen von ChatGPT die Anmeldung per Gerätecode (device code login) ein. Bei einem Arbeitskonto schaltet sie der Admin ein.",
+  "Pictures need a paid ChatGPT plan. On the free one, Codex can't make them.": "Bilder brauchen einen bezahlten ChatGPT-Plan. Mit dem kostenlosen kann Codex keine erstellen.",
+  "Open the sign-in page": "Anmeldeseite öffnen",
 };

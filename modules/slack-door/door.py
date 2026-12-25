@@ -892,7 +892,9 @@ def cmd_install():
     units = HOME / ".config/systemd/user"; units.mkdir(parents=True, exist_ok=True)
     here = Path(__file__).resolve().parent
     for u in ("slack-door.service", "slack-door.path"):
-        (units / u).unlink(missing_ok=True); (units / u).symlink_to(here / u)
+        (units / u).unlink(missing_ok=True)
+        if (HOME / ".hive-account").exists(): (units / u).write_text((here / u).read_text().replace("%h", str(HOME)).replace("[Service]\n", f"[Service]\nEnvironment=HOME={HOME}\n"))   # a Hive in a folder of someone's account: systemd's %h and HOME are the account's own
+        else: (units / u).symlink_to(here / u)
     print("Next: make the Slack app from slack-app.json, put the tokens at\n"
           f"  {BOT_TOKEN} (xoxb-) and {APP_TOKEN} (xapp-), mode 600, then\n"
           "  systemctl --user daemon-reload && systemctl --user enable --now slack-door.path")

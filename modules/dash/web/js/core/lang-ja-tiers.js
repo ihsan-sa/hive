@@ -24,11 +24,26 @@ export default {
   "It runs past its usage level until usage next drops back under it": "使用量が再びこの水準を下回るまで、水準を超えても動き続けます",
   "usage passed this tier's level, so nothing new starts; it runs again by itself once usage is back under": "使用量がこのティアの水準を超えたため、新しい作業は始まりません。使用量が下回ると自動で再開します",
   // design pass 1218 #2, #3: the labels over a tier's stop point and levels, and the Stop now ask
-  "Start nothing new past": "これを超えたら新しく始めない",
   "Pause gently past": "これを超えたら穏やかに一時停止",
   "Stop now past": "これを超えたら今すぐ停止",
+  // a tier's and a project's own "Stops at" menu, and the lines round it (2026-12-24)
+  "No stop": "停止なし",
+  "A stop of its own": "独自の停止位置",
+  "Its tier's stop": "ティアの停止位置",
+  "Automatic pause, name and more": "自動の一時停止、名前など",
+  "Each plan has its own week. With a stop at 60%, new agents in the tier only use plans that are under 60%. Agents already at work carry on, and a sleeping agent still wakes when it gets a message. Give a project its own stop and it gets a tier of its own.": "週の使用量はプランごとに数えます。停止位置を60%にすると、このティアの新しいエージェントは60%未満のプランだけを使います。すでに作業中のエージェントはそのまま続け、眠っているエージェントもメッセージが届けば起きます。プロジェクトに独自の停止位置を設定すると、専用のティアができます。",
+  "It follows its tier's stop. Pick one of its own and it moves to a tier of its own, named after it.": "ティアの停止位置に従っています。独自の停止位置を選ぶと、同じ名前の専用ティアに移ります。",
+  "it was paused a moment ago. Resume it first.": "少し前に一時停止されました。先に再開してください。",
   __patterns: [
     [/^Pause gently at (\d+)% of the week$/, "週の$1%で穏やかに一時停止"],
     [/^Stop now at (\d+)% of the week$/, "週の$1%で今すぐ停止"],
+    [/^It pauses gently at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "週の使用量が$1%になると穏やかに一時停止し、使用量が下回ると再開します。"],
+    [/^It stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "週の使用量が$1%になると今すぐ停止し、使用量が下回ると再開します。"],
+    [/^It pauses gently at (\d+)% and stops now at (\d+)% of the week's usage, and runs again once usage is back under\.$/, "週の使用量が$1%になると穏やかに一時停止し、$2%になると今すぐ停止します。使用量が下回ると再開します。"],
+    [/^(.+): stop point saved\.$/, "$1: 停止位置を保存しました。"],
+    [/^Stops at (\d+)% of the week$/, "週の$1%で停止"],
+    [/^Saved: stops at (\d+)% of the week\.$/, "保存しました: 週の$1%で停止します。"],
+    [/^Saved: no weekly limit of its own\.$/, "保存しました: 独自の週の上限はありません。"],
+    [/^Nothing changed: (.+)$/, "何も変わっていません: $1"],
   ],
 };

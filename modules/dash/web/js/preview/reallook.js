@@ -328,5 +328,5 @@ export function realLook({ T, renderer, scene, camera, model, kind, face, small 
     }
   }
   const dispose = () => { set(false); for (const x of made) x.dispose(); for (const s of sun) s.dispose(); };
-  return { set, draw, dispose, get on() { return on; }, get n() { return n; }, ready, samples };
+  return { set, draw, dispose, get on() { return on; }, get n() { return n; }, ready, samples, mid };
 }

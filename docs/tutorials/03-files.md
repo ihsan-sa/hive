@@ -49,7 +49,7 @@ Agents usually keep each project under `~/projects/<name>` (their `~` is the Hiv
 
 ## Keep what matters somewhere else
 
-Everything here sits on one disk, and uninstalling deletes it all. For anything you care about, ask:
+Everything here sits on one disk. Uninstalling keeps your projects, notes and chats unless you say otherwise. For anything you care about, ask:
 
 > Get this project ready to push to my repo and tell me how to check it arrived.
 

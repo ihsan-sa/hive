@@ -5,7 +5,7 @@
 import { h } from "../core/dom.js";
 import { can, said, jget, subscribe } from "../core/store.js";
 import { button, icon } from "../ui/kit.js";
-import { threadShelf, shelfOpens, shelfThread, kindOf, badgeOf, keyOf, isDesign, filesClosedByHand, openFiles, headEnd, panelLink } from "../ui/preview.js";
+import { threadShelf, shelfOpens, shelfThread, kindOf, badgeOf, keyOf, isDesign, maybeDesign, filesClosedByHand, openFiles, headEnd, panelLink } from "../ui/preview.js";
 import { designMeta } from "../ui/designmeta.js";
 import { fix } from "../core/format.js";
 import { agentLabel, inConversation } from "../core/model.js";
@@ -62,7 +62,7 @@ function conversation(open) {
   const show = x => () => open(walk, walk.indexOf(x));
   const one = f => {
     const size = fsize(f.size), from = by(who(f)), r = row(f.name, [size, from].filter(Boolean).join(" · "), f.doc ? "DOC" : badgeOf(f.name), f.doc ? "pdf" : kindOf(f.name), show(f));
-    return !f.doc && isDesign(f) ? designRow(r, f, size, from) : r;
+    return !f.doc && maybeDesign(f) ? designRow(r, f, size, from) : r;
   };
   const link = l => {
     const sub = who({ from: l.by });

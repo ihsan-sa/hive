@@ -4,10 +4,188 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Parts that were missing from boards in 3D, 2026-12-24
+
+- Boards in 3D no longer leave out a part whose 3D model can't be found. The Hive uses a model of the same name from the same project, or draws a plain block of the part's own size. The view says how many blocks it drew.
+- Your board file isn't changed.
+
+## Extras need a signed release, 2026-12-24
+
+- `hive module add NAME` now refuses an extra that has no signed release. All 13 extras in the public list have one, so nothing changes for them.
+- You can still add an extra from a git URL. If it has no signed release, the Hive now says so when it adds it.
+- `hive NAME ...` now runs an extra's own command, like `hive phone setup`. On a Hive in your own account, `phone setup` alone wasn't found.
+- An extra can no longer put its own version of a few system commands, like `nice` or `pgrep`, in front of the real ones.
+
+## Faster to open again, 2026-12-24
+
+- Opening the dashboard again is faster. Your browser now keeps the older messages and run history, and only fetches what's new. On a Hive with 76,000 messages, a second visit read about 1 MB, down from 31 MB. Signing out deletes what it kept.
+- The notes history opens without a wait. It shows what it had at the last visit and reads the newer changes behind it, so open it again to see those.
+
+## The same circuit board routes the same on a slow or busy computer, 2026-12-24
+
+- The board router stopped tidying up after one second at a time. On a slow or busy computer that cut it short, and the same board could come out routed differently. It now gets 30 seconds.
+- Two computers, one about half as fast as the other, now make exactly the same file for three large test boards.
+- A route that is stopped by its own time limit can still differ.
+
+## The model's version in a chat, 2026-12-24
+
+- The **This chat** panel now names the version of the model that really answered. It could show an older one, such as Sonnet 5.5 for a reply Sonnet 5.6 wrote.
+
+## Files sent while offline, 2026-12-24
+
+- A file you send while offline now shows "Not sent" right away, with Try again beside it. On a busy computer it could sit at "Uploading…" long after the upload had failed.
+- If your browser is still saving that file, the message asks you to keep the page open until it's done.
+
+## Tailscale on Windows and a Mac, 2026-12-24
+
+- On Windows and a Mac, Settings now says where Tailscale has to go to open your Hive on your phone, or to give share links an address. It has to be installed in your Hive's own Linux system, and Settings gives you the commands to copy.
+- Settings also says that a new address for share links can take up to 10 minutes to open for other people.
+- The Windows and Mac commands haven't been tried on a real Windows PC or Mac yet.
+
+## Tick off a board's parts, 2026-12-24
+
+- The Parts tab of a board or a schematic has two boxes on each line, **Have it** and **Soldered**, to tick as the parts arrive and as you solder them.
+- The boxes on the top line tick every part, or only the ones you filtered for. Undo puts back what was there.
+- The ticks stay with the design. When a later save puts another part in that place, its tick goes.
+- Your agents see the ticks with the design's comments.
+- Not checked yet: a real phone.
+
+## A phone you turn off stops getting notifications, 2026-12-24
+
+- When you turn a phone off under Open on your phone, or untick it, its push notifications stop too. Your other devices keep theirs.
+- If you tick that phone again, turn push on again on the phone itself.
+- This was tested with a stand-in for Tailscale, not yet with a real phone.
+
+## Boards open faster, 2026-12-24
+
+- The app draws boards, schematics and 3D files before you open them, starting with the ones on your screen. One big board's 3D view took 29 seconds to open and now takes well under a second once it's drawn.
+- It draws one at a time, gives way to your other work, and waits when memory is short.
+- A design you open before its drawing is ready takes as long as it did before.
+- The page itself loads faster: your browser keeps its files and fetches only the ones that changed.
+
+## Voice recordings and small phone fixes, 2026-12-24
+
+- A recording's card shows how long it is, its bars fill as it plays, and a click on them jumps to that point. The length used to read 0:00.
+- A recording is listed as audio, no longer as video.
+- On a phone, a recording's bars stop before the Open button, and the message box stays on one row while you record.
+- On a phone, a long file name in a sentence wraps with the words around it, and the Latest button no longer covers half a line of text.
+- On a computer, Back from a file you opened in a chat takes you to the page you came from, such as your search in Knowledge. The chat used to stay on screen.
+- Not checked yet: a real phone or a real microphone.
+
+## Stop lines and plan order, easier to set, 2026-12-24
+
+- In Settings, Work tiers, every tier and every project has a **Stops at** menu on its own row. Pick a share of the week, such as 60%, or No stop. Before, a tier's stop was folded away under it, and a project had none in the list.
+- A project that shares its tier shows that tier's stop. Pick one of its own and the project gets a tier of its own with that stop.
+- A line at the top says what a stop does. Agents already at work carry on, and a sleeping agent still wakes when it gets a message.
+- With two or more Claude plans, Settings, Accounts now also has **How your plans are used**: all at once, or one after another in the order you set. It was only on Hive > Usage.
+- If a change is refused, the menu goes back to the stop that holds, and the reason is written under it.
+- Giving a paused project a stop of its own used to start it again. Now it stays paused.
+- Not checked yet: a real phone.
+
+## Two Claude sign-ins ending the same week, 2026-12-24
+
+- Each one keeps its own line on your list. One could hide the other, because the two lines read almost the same.
+
+## Cases: round boards drawn as one arc open, 2026-12-24
+
+- A round board opens when its outline was drawn as one full-circle arc in KiCad. It used to stop with "no closed outline".
+- A round hole drawn that way is cut out of the board too.
+
+## Share links with no domain, 2026-12-24
+
+- You can now send someone a link to a page without owning a domain. Tailscale gives your links for anyone a free public address, and the person who opens one doesn't need Tailscale.
+- It's off until you turn it on in Settings, Address for share links. You run one command yourself. Turn off ends the links at once.
+- Only shared pages open there. This was tested with a stand-in for Tailscale, not yet with a real public address.
+- Settings now also warns you if Tailscale has your whole app open to the internet by another path or port.
+
+## Study calls: a line you're partly covering, 2026-12-24
+
+- Ask "Is that right?" while your hand covers part of a line above the newest one, and the tutor now nearly always says what it can see is right so far: 30 of 32 test boards, against 27 before. The other times it asks you a question back.
+- In those tests it never said yes to a part it couldn't see.
+
+## Setup and Settings, 2026-12-24
+
+- When you pressed Finish at the end of setup, the page could show the chat for a moment before the two jobs to try. It now goes straight to the jobs.
+- A change in Settings could show the old value for up to 30 seconds. The app now reads it again at once.
+
+## A smaller home page, 2026-12-24
+
+- Home now shows Today and Yesterday. Each has your projects by name, with up to three short lines on what happened in each. A project's name opens its page.
+- The full list of projects is folded under All projects.
+- On a phone, each thing that waits on you is two lines. Tap one to read all of it and get its buttons.
+- On a phone, an empty message box is one line. Tap it to get the other buttons.
+- On a phone, a project's page has smaller text and shorter lists. Show more opens a list.
+
+## Demo notes and typed words, 2026-12-24
+
+- A demo Hive tells its guests again that the owner can read what they type.
+- Words you typed into a document that was then moved or deleted are shown at its old address, with a button to copy them.
+
+## Gerbers sent in a chat open as a board, 2026-12-24
+
+- A Gerber zip in a chat now opens as the board in it, with its layers, from the top or the bottom. A zip with several boards gets a tab for each. One Gerber file by itself opens too.
+- The label over the drawing says how many files are in the set and that nobody has checked them against a board. If a file stops before its end, the label says so and names it.
+- You can comment on a Gerber zip. An agent can read the comment and answer it there.
+- The Details panel can download the revision on the screen, an older one too.
+- Big 3D files get a small picture once somebody has opened them.
+- A design nobody has saved for a week says "not committed" instead of "in progress".
+- If the app is busy when you open a design, it asks again by itself. The title used to keep the file name, and the marks on changed tabs could get lost.
+- When a board's newest layout is in its latest folder, the Designs list shows that one and opens it. It used to show the older one in the kicad folder. The other one is under Other copies in Details.
+
+## What a ChatGPT sign-in needs, 2026-12-24
+
+- The ChatGPT sign-in now says two things before you start. Turn on device code login in ChatGPT's security settings first. Pictures need a paid ChatGPT plan.
+- When an agent can't make a real picture because there is no ChatGPT sign-in, it says a paid plan is needed.
+
+## Boards drawn like a photo, 2026-12-24
+
+- **Real look** on a board's 3D tab can draw a ray-traced picture, with real shadows and reflections. It fades in when you stop turning the board and goes when you turn it again.
+- It needs Ubuntu 26.04 on an x86_64 computer, a graphics card that does ray tracing in Vulkan, and a ray tracer you build once. The guide says how, under **Real look**. The build takes a few minutes and doesn't need root.
+- Without those, or with the app's sandbox on, Real look stays as it was.
+
+## Photos show on the whiteboard straight away, 2026-12-24
+
+- A photo you add to the whiteboard shows up right away. In a browser that had only just opened, it could take most of a minute or not show at all.
+- The photo is saved in your browser in the background. If that doesn't work, the page tells you to send the photo before you close it.
+
+## Share links other people can open, 2026-12-24
+
+- You can set up the address for share links from the app now. **Settings**, **Access from outside**, **Address for share links** shows the steps in Cloudflare and has a box for the two tags. It needs a Hive you already open through Cloudflare.
+- Someone with a link can open that one page. The rest of your Hive stays behind your own sign-in.
+- The app opens nothing by itself: you make the two applications in Cloudflare.
+- Changing who can reach your Hive from outside no longer drops the address share links use.
+- The steps are also in [the guide](https://github.com/ihsan-sa/hive/blob/main/docs/tutorials/07-remote.md).
+
+## Sharing settings keep your last choice, 2026-12-24
+
+- Changing a sharing setting twice quickly keeps your last choice on the page. A slow answer to the first change could put the old choice back.
+- On a phone, the headings that sort a table are taller and easier to press.
+
+## Open your Hive on your phone with Tailscale, 2026-12-24
+
+- You can set up your phone from the app now. **Settings**, **Devices and sign-in**, **Set up with Tailscale** shows the three steps: install Tailscale, run one command, and tick your phone. Then scan the QR code. It needs a Hive on a Linux computer or server.
+- Only the devices you tick get in, and you can only tick your own. A ticked device can do everything in the app, so keep it locked. **Turn off** stops it at once.
+- The app opens nothing by itself: you run the command.
+- The steps are also in [the guide](https://github.com/ihsan-sa/hive/blob/main/docs/tutorials/07-remote.md).
+
+## Documents save while you type, 2026-12-24
+
+- The document page also saves while you type without a pause, and as soon as you switch away from it. When the Hive can't be reached it keeps trying, and your words are saved once the Hive is back.
+
+## A board's Gerbers beside its drawing, 2026-12-24
+
+- A board now has a **Gerbers** tab. It draws the files a factory makes the board from, one layer at a time or as the finished board from the top or the bottom.
+- The tab compares those files with the board as it is now. If the board changed after the files were saved, it says so and lists what differs. Press a difference to see it on the drawing.
+- When no Gerbers are saved with a board, the tab shows the ones KiCad would make from it today.
+- Press a pad or a track to see its part and its net. You can measure, search for a part, and comment, as on the board itself.
+- A comment you close with Escape no longer comes back on the next drawing.
+
 ## Ask for a picture in the chat, 2026-12-24
 
 - Ask for a picture ("draw me a fox in the snow") and one comes back in the chat. Then ask for a change to it. It's made on your own ChatGPT sign-in, which you add in Settings under Accounts, and it counts against that plan's limits.
 - With no ChatGPT sign-in you get a simpler drawing, and one line saying why.
+- With only a ChatGPT sign-in, chats no longer show "reached its weekly limit" when there was no limit, and agents can hand work to each other.
+- A Hive with only a ChatGPT sign-in now says "everything here runs on your ChatGPT account". It used to say that only your own asks start.
 - Agents on a ChatGPT sign-in can run commands again. The installer left out a program that Codex now needs, so they started and then stopped with nothing done. The next update adds it.
 
 ## A new chat you're writing stays open, 2026-12-24
@@ -119,6 +297,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - The search over every shop uses less memory: at most about 860 MB in our two test searches, down from about 1,400 MB. On a busy machine it could be stopped partway and lose every price it had read.
 - The agent is now told to say it has started before it searches. If the full search is stopped or has to wait, it runs two smaller ones instead of joining the long line.
 - `shop search --stores` also takes a shop's site or name, such as `amazon.ca`.
+- The agent is now told to pick the lowest delivered price among offers it trusts. If it picks a dearer one, its first line has to give the cheaper price and the reason.
 
 ## A usage graph, and the order your Claude plans are used in, 2026-12-24
 

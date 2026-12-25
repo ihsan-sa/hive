@@ -28,8 +28,8 @@ export default {
   // the usage page's graph (ui/usagegraph.js)
   "No history yet: it fills in as the accounts are read.": "아직 기록이 없습니다. 계정을 읽는 대로 채워집니다.",
   "Plans": "요금제",
-  "Show as a table": "표로 보기",
-  "Show as a graph": "그래프로 보기",
+  "View as a table": "표로 보기",
+  "View as a graph": "그래프로 보기",
   "Work done": "한 작업",
   "How full each plan's week is": "요금제별 이번 주 사용률",
   "Together": "합계",

@@ -3,7 +3,7 @@
 import { h, tr, copyText } from "../core/dom.js";
 import { designView, API } from "./design.js";
 import { mount, shortCell } from "./chipview.js";
-import { notesOn, roomsOn, tool } from "./placed.js";
+import { notesOn, roomsOn, rulerOn } from "./placed.js";
 import { pickCard, act } from "./card.js";
 import { changesOf, twoUp } from "./twoup.js";
 
@@ -27,10 +27,11 @@ function chip(F) {
 }
 
 async function layout(F, data, off, was) {
-  const { st, root } = F, el = h("div", { class: "ev-view" }), card = pickCard({ onClose: () => letGo(), onShow: () => { if (!root.hasAttribute("data-wide")) st.room.shut(); } }), rule = h("div", { class: "ev-ruler", hidden: true }), stage = h("div", { class: "ev-stage ev-dark" }, el, rule, card.node);
-  const V = mount(el, { data, load: pack, onpick: press, onview: () => drawRule(), low: F.low, covered: F.covered });
+  const { st, root } = F, el = h("div", { class: "ev-view" }), card = pickCard({ onClose: () => letGo(), onShow: () => { if (!root.hasAttribute("data-wide")) st.room.shut(); } }),
+    R = rulerOn({ V: () => V, len: um, num, turned: on => { if (on && notes.aiming()) notes.stop(); if (on && hit) letGo(); stage.toggleAttribute("data-aim", on || notes.aiming()); held(); } }), stage = h("div", { class: "ev-stage ev-dark" }, el, R.node, card.node);
+  const V = mount(el, { data, load: pack, onpick: press, onview: () => R.draw(), low: F.low, covered: F.covered });
   const cells = new Map(data.cells.map(c => [c.name, c])), nameOf = l => l.name || l.id;
-  let hit = null, ruler = null, measuring = false;   // ruler: [a, b] in um, b null until the second press
+  let hit = null;
 
   // ---- the drawer's rooms: layers, and the cells to find one in
   const room = roomsOn(F, stage);
@@ -55,13 +56,13 @@ async function layout(F, data, off, was) {
   const target = p => { const own = !p.cell || p.cell === data.top, on = [p.labels && p.labels[0], p.layer && nameOf(p.layer)].filter(Boolean).join(", "); return !on ? own ? "" : shortCell(p.cell) : own ? p.labels && p.labels[0] ? on : `${on} at ${num(p.at[0])}, ${num(p.at[1])} µm` : `${on} in ${shortCell(p.cell)}`; };
   const notes = notesOn(F, { view: "chip", stage, V: () => V, pin: n => n.at, what: "Comment on the layout (C)", 
     about: p => ({ target: target(p), title: target(p) || tr("This place"), at: p.at.map(v => +v.toFixed(3)), area: p.layer && p.box ? p.box.map(v => +v.toFixed(3)) : null }),
-    empty: finger => finger ? "No comments yet. Press + Comment, then tap the layout." : "No comments yet. Press + Comment (or C), then click the layout.", aimed: finger => finger ? "Tap the layout. Press + Comment again to stop." : "Click the layout. Esc stops.", card: on => { if (on) { card.hide(); measure(false); } } });
+    empty: finger => finger ? "No comments yet. Press + Comment, then tap the layout." : "No comments yet. Press + Comment (or C), then click the layout.", aimed: finger => finger ? "Tap the layout. Press + Comment again to stop." : "Click the layout. Esc stops.", card: on => { if (on) { hit = null; V.clear(true); held(); card.hide(); R.set(false); } } });
   function press(p, blank) {
     if (notes.pick(p)) return;
-    if (measuring) { const at = p ? p.at : blank; if (at) { ruler = !ruler || ruler[1] ? [at, null] : [ruler[0], at]; drawRule(); } return; }
+    if (R.on()) return R.press(p ? p.at : blank);
     hit = p; paintCard();
   }
-  const held = () => stage.toggleAttribute("data-sel", !!hit || measuring);   // Escape is this view's until they are let go (preview.js)
+  const held = () => stage.toggleAttribute("data-sel", !!hit || R.on());   // Escape is this view's until they are let go (preview.js)
   function paintCard() {
     const p = hit; held(); if (!p) return card.hide();
     const c = cells.get(p.cell), dl = (k, v) => v ? [h("dt", null, k), h("dd", null, v)] : [], nets = (p.labels || []).slice(0, 4).join(", ");
@@ -72,26 +73,15 @@ async function layout(F, data, off, was) {
   }
   const letGo = () => { hit = null; V.clear(); paintCard(); };
 
-  // ---- the ruler
-  const M = tool("Measure", "Measure between two points (M)", () => measure(!measuring), { "aria-pressed": "false" });
-  function measure(on) { measuring = on; if (on && notes.aiming()) notes.key({ key: "Escape", preventDefault() {}, stopPropagation() {} }); if (!on) ruler = null; else if (hit) letGo(); M.setAttribute("aria-pressed", String(on)); stage.toggleAttribute("data-aim", on || notes.aiming()); held(); drawRule(); }
-  function drawRule() {
-    rule.hidden = !measuring; if (!measuring) return;
-    if (!ruler || !ruler[1]) { const p = ruler && V.project(ruler[0]); rule.replaceChildren(...(p ? [h("i", { class: "ev-end", style: `left:${p[0]}px;top:${p[1]}px` })] : []), h("span", { class: "ev-say" }, ruler ? "Now the second point" : "Press the first point")); return; }
-    const [a, b] = ruler, [p, q] = [V.project(a), V.project(b)], dx = b[0] - a[0], dy = b[1] - a[1], w = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    rule.replaceChildren(h("i", { class: "ev-line", style: `left:${p[0]}px;top:${p[1]}px;width:${w}px;transform:rotate(${Math.atan2(q[1] - p[1], q[0] - p[0])}rad)` }), h("i", { class: "ev-end", style: `left:${p[0]}px;top:${p[1]}px` }), h("i", { class: "ev-end", style: `left:${q[0]}px;top:${q[1]}px` }),
-      h("span", { class: "ev-len", style: `left:${(p[0] + q[0]) / 2}px;top:${(p[1] + q[1]) / 2}px` }, h("b", null, um(Math.hypot(dx, dy))), dx && dy ? h("span", null, `Δx ${num(Math.abs(dx))}  Δy ${num(Math.abs(dy))}`) : null));
-  }
-
   if (data.notes && data.notes.length) stage.append(h("p", { class: "meta ev-foot" }, data.notes.join("; ")));
   await V.ready; const old = was && was.at && was.at();   // a save drawn in place of the last one: what was pressed, measured and looked for stays
-  if (old) { V.setView(old.view); find.value = old.find; if (old.measuring) { measure(true); ruler = old.ruler; drawRule(); } else if (old.hit) V.press(old.hit.at, old.hit.i); }
+  if (old) { V.setView(old.view); find.value = old.find; if (old.ruler) R.put(old.ruler); else if (old.hit) V.press(old.hit.at, old.hit.i); }
   return {
-    node: stage, tools: [L.button, C.button, M, ...notes.tools], zoom: { in: () => V.zoom(1.5), out: () => V.zoom(1 / 1.5), fit: () => V.fit() }, notes: { open: notes.open, load: notes.load }, at: () => ({ view: V.view(), hit, ruler, measuring, find: find.value }), room: name => name === "comments" ? notes.toggle(true) : { layers: L, cells: C }[name]?.show(true, true), V, shown: () => { V.resize(); held(); drawRule(); notes.shown(); }, moved: () => V.settle(),
+    node: stage, tools: [L.button, C.button, R.button, ...notes.tools], zoom: { in: () => V.zoom(1.5), out: () => V.zoom(1 / 1.5), fit: () => V.fit() }, notes: { open: notes.open, load: notes.load }, at: () => ({ view: V.view(), hit, ruler: R.at(), find: find.value }), room: name => name === "comments" ? notes.toggle(true) : { layers: L, cells: C }[name]?.show(true, true), V, shown: () => { V.resize(); held(); R.draw(); notes.shown(); }, moved: () => V.settle(),
     key(e) {
       if (notes.key(e)) return true; const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-      if (plain && (e.key === "m" || e.key === "M")) { e.preventDefault(); measure(!measuring); return true; }
-      if (e.key === "Escape" && (measuring || hit)) { e.preventDefault(); e.stopPropagation(); measuring ? ruler ? (ruler = null, drawRule()) : measure(false) : letGo(); return true; }
+      if (plain && (e.key === "m" || e.key === "M")) { e.preventDefault(); R.set(!R.on()); return true; }
+      if (e.key === "Escape" && (R.on() || hit)) { e.preventDefault(); e.stopPropagation(); R.on() ? R.back() : letGo(); return true; }
       return false;
     },
   };

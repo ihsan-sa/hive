@@ -8,7 +8,7 @@ writes in the design's folder or its repo, and git runs no program the repo name
 signature check or fetch. dash.py loads this on first use (designs_mod()) and serves /api/cad/state, /api/cad/history and rev=.
 
 For an agent, the comments someone pinned on a design in the viewer (cad.py keeps them) and an answer to one:
-    designs.py comments BOARD.kicad_pcb [--all]            the ones sent and still open (--all: finished ones too)
+    designs.py comments BOARD.kicad_pcb [--all]            the ones sent and still open (--all: finished ones too), and the parts ticked as had or soldered
     designs.py answer BOARD.kicad_pcb 3 [--fixed] < words  an answer under comment 3. --fixed: it is fixed in the design as saved now
 """
 import hashlib, importlib.util, json, os, re, shutil, stat, subprocess, sys, tempfile, threading, time
@@ -520,23 +520,41 @@ def _design(a):
     import cad, designlist
     if f.is_dir(): f = next(iter(sorted(f.glob("*.kicad_pcb")) + sorted(f.glob("*.kicad_sch"))), f)
     b = f.with_suffix(".kicad_pcb"); f = (b if f.name.endswith(KICAD) and b.is_file() else f).resolve()
-    if not f.is_file() or not designlist.is_design(f.name): sys.exit(f"no design at {a}: name a board, a schematic, a 3D model, a chip layout or a result")
+    if not f.is_file() or not (designlist.is_design(f.name) or designlist.gerber.is_set(f)): sys.exit(f"no design at {a}: name a board, a schematic, a 3D model, a chip layout, a result or a set of Gerbers")
     if not f.is_relative_to(HOME.resolve()): sys.exit("that design is outside the home folder")
     return f, designlist.notes_doc(f.relative_to(HOME.resolve()).as_posix(), cad)
 
 
+def _sent(f): return f.relative_to(HOME.resolve()).parts[0] == "files"   # sent in a post: it has no revisions
+
+
+def runs(refs):
+    """Refs in few words, in order: C1, C2, C3, C7 is "C1-C3, C7"."""
+    out = []
+    for r in sorted(refs, key=lambda r: [int(x) if i % 2 else x for i, x in enumerate(re.split(r"(\d+)", r))]):
+        m = re.fullmatch(r"(.*?)([1-9]\d*)", r); name, n = (m[1], int(m[2])) if m else (r, None)
+        if out and n and out[-1][0] == name and out[-1][2] == n - 1: out[-1][2] = n
+        else: out.append([name, n, n])
+    return ", ".join(x if a is None else f"{x}{a}" + ("" if a == b else f", {x}{b}" if b == a + 1 else f"-{x}{b}") for x, a, b in out)
+
+
 def cli_comments(a, everything=False):
     import cad
-    f, doc = _design(a); ns = named(f, cad.notes_do({"doc": doc})["notes"]); on = on_words(mark(f))
+    f, doc = _design(a); nd = cad.notes_do({"doc": doc}); ns = named(f, nd["notes"]); on = "sent in a post" if _sent(f) else "now " + on_words(mark(f))
     show = [n for n in ns if everything or (n.get("status") != "done" and n.get("sent"))]
     wait = sum(1 for n in ns if n.get("status") != "done" and not n.get("sent"))
-    print(f"{f.name}, now {on}: {len(show)} comment{'' if len(show) == 1 else 's'}" + (f" ({wait} more not sent yet: still being written, leave them)" if wait else ""))
+    print(f"{f.name}, {on}: {len(show)} comment{'' if len(show) == 1 else 's'}" + (f" ({wait} more not sent yet: still being written, leave them)" if wait else ""))
     for n in show:
         at = "" if not n.get("at") or n["view"] == "3d" else f" at x = {n['at'][0]:g}" if n["view"] == "plot" else f" at ({', '.join(f'{v:g}' for v in n['at'])}) {'um' if n['view'] == 'chip' else 'mm'}"
-        where = {"3d": "3D", "sch": "schematic", "page": "drawing", "chip": "layout"}.get(n["view"], n["view"]) + (f"{'' if n['view'] == 'plot' else ' sheet'} {n['sheet']}" if n.get("sheet") else "")
+        where = {"3d": "3D", "sch": "schematic", "page": "drawing", "chip": "layout"}.get(n["view"], n["view"]) + (f"{ {'plot': '', 'board': ' in'}.get(n['view'], ' sheet')} {n['sheet']}" if n.get("sheet") else "")
         print(f"\n#{n['id']} [{n['status']}] {n.get('target') or 'no part'}, {where}{at}" + (f", on {on_words(n['on'])}" if n.get("on") else "") + f": {n['text']}")
         for r in n.get("replies") or []: print(f"   {r['by'] or 'the person'}" + (f", fixed in {on_words(r.get('on'))}" if r.get("fixed") else "") + f": {r['text']}")
     if show: print(f"\nAnswer one, on standard input: python3 {Path(__file__).resolve()} answer {f.relative_to(HOME.resolve())} NUMBER [--fixed]")
+    for kind, box in (("have", "Have it"), ("soldered", "Soldered")):
+        by = {}
+        for ref, part in nd["ticks"].get(kind, {}).items(): by.setdefault(part, []).append(ref)
+        if by: print(f'\n"{box}" is ticked in the Parts tab for these, each as the part it was then:')
+        for part, refs in by.items(): print(f"   {runs(refs)}: {', '.join(x for x in part.split('|') if x)}")
 
 
 def cli_answer(a, nid, words, fixed):
@@ -546,8 +564,8 @@ def cli_answer(a, nid, words, fixed):
     if not n: sys.exit(f"no comment {nid} on {f.name}")
     if fixed and n.get("on") and (on := mark(f)) and (on["rev"], on.get("draft"), on["t"]) == (n["on"].get("rev"), n["on"].get("draft"), n["on"].get("t")):
         sys.exit(f"the design hasn't changed since comment {nid} was made: save the fix first, or answer without --fixed")
-    cad.notes_do({"doc": doc, "do": "reply", "id": nid, "text": words, "by": who, "fixed": fixed, "on": mark(f)})
-    print(f"answered comment {nid} on {f.name}" + (f", fixed in {on_words(mark(f))}" if fixed else ""))
+    cad.notes_do({"doc": doc, "do": "reply", "id": nid, "text": words, "by": who, "fixed": fixed, "on": None if _sent(f) else mark(f)})
+    print(f"answered comment {nid} on {f.name}" + ("" if not fixed else ", fixed" if _sent(f) else f", fixed in {on_words(mark(f))}"))
 
 
 if __name__ == "__main__":

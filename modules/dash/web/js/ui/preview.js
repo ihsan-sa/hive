@@ -14,6 +14,7 @@ import { KB_API } from "./kbapi.js";
 import { S, can, heldStill } from "../core/store.js";
 import { linksNamed } from "./markdown.js";
 import { sideOn, onBack } from "./chatlook.js";
+import { isZip, isSet, maybeSet, askSet } from "./gerbersets.js";
 // A live chat link's guest page (guest.js) opens the same panel; what leads into the app (Knowledge, the Files list, a link to the app) isn't drawn there.
 const GUESTPV = () => !!(S.app && S.app.guest);
 
@@ -23,10 +24,12 @@ export const KINDS = [
   ["kicad", CAD_ON ? /\.(kicad_pcb|kicad_sch)$/i : /^$/, "KICAD"],
   ["image", /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i, "IMG"],
   ["model3d", /\.(step|stp|iges|igs|stl|wrl|glb|gltf|3mf|obj)$/i, "3D"],   // turned, zoomed and panned in preview/model3d.js
+  ["gerber", /\.(gbr|gtl|gbl|gts|gbs|gto|gbo|gtp|gbp|gko|gm1|drl|xln)$/i, "GBR"],   // a layer or the drill of the files a board is made from (preview/gerberset.js)
   ["chip", /\.(gds|gdsii|gds2|oas)(\.gz)?$/i, "GDS"],   // a chip's layout (preview/chipview.js)
   ["plot", /\.s\d{1,2}p$/i, null],
   ["plot", /\.(vcd|raw|s\d{1,2}p)(\.gz)?$/i, "WAVE"],   // a simulation's or an instrument's traces (preview/plotview.js)
   ["svg", /\.svg$/i, "SVG"],
+  ["audio", /^voice-.*\.(webm|mp4)$/i, "AUDIO"],   // a recording made in the box (voicememo.js VOICE), not a video
   ["video", /\.(mp4|webm|mov|m4v)$/i, "VIDEO"],
   ["audio", /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|weba)$/i, "AUDIO"],
   ["pdf", /\.pdf$/i, "PDF"],
@@ -47,6 +50,7 @@ export const KINDS = [
 ];
 export function kindOf(name) { for (const [k, re] of KINDS) if (re.test(name)) return k; return "other"; }
 export function badgeOf(name) {
+  if (/\.gbrjob$/i.test(name)) return "JOB";
   for (const [, re, b] of KINDS) if (re.test(name)) return b || (name.split(".").pop() || "FILE").slice(0, 5).toUpperCase();
   return (name.includes(".") ? name.split(".").pop() : "FILE").slice(0, 5).toUpperCase();
 }
@@ -62,10 +66,12 @@ export const viewHref = it => (it.kb ? kbRaw(it) + (/\.pdf$/i.test(it.name) ? "&
 const pageHref = it => href("page", viewHref(it) + (hashThread() ? "#thread=" + encodeURIComponent(hashThread()) : ""));
 // The page of a project's designs, or with no name in it the list of projects (preview/project.js). A design opened from one carries its name too, beside its own path.
 export const isPage = it => it.project != null && !it.kb && !it.id;
-// What opens in the design viewer (preview/design.js): boards, models, chips, traces, and a table that is a simulation's result (it.design, from a project's designs).
-const DESIGNS = new Set(["kicad", "model3d", "chip", "plot"]);
+// What opens in the design viewer (preview/design.js): boards, models, chips, traces, Gerbers (one file, or a zip once it is known to be a set), and a table that is a simulation's result (it.design, from a project's designs).
+const DESIGNS = new Set(["kicad", "model3d", "chip", "plot", "gerber"]);
 // It asks the server for drawings, which takes a full sign-in: a guest sees the file itself (a .gltf is drawn from the file alone).
-export const isDesign = it => (!!it.kb || !!it.id) && !it.box && (can("files") || /\.gltf$/i.test(it.name)) && (DESIGNS.has(kindOf(it.name)) || it.design === "sim" && kindOf(it.name) === "table");
+export const isDesign = it => (!!it.kb || !!it.id) && !it.box && (can("files") || /\.gltf$/i.test(it.name)) && (DESIGNS.has(kindOf(it.name)) || isSet(it) || it.design === "sim" && kindOf(it.name) === "table");
+/** The same, or a zip nobody has looked inside yet: its card asks (designmeta.js). */
+export const maybeDesign = it => isDesign(it) || maybeSet(it);
 export const keyOf = it => (it.tools === true ? "tools" : it.chat ? "chat:" + it.chat : it.doc ? "doc:" + it.doc : isPage(it) ? "project:" + it.project : it.kb ? "kb:" + it.kb + (it.ref ? "@" + it.ref : "") + (it.box ? "#box=" + it.box : "") + (it.mark ? "#" + it.mark : "") : it.id + "/" + it.name);   // a Python box pinned from the chat (pybox.js) is its own item
 // Every file chip drawn in a message, by key, so the Files list can show this conversation's files with their size and sender.
 const KNOWN = new Map();
@@ -383,7 +389,7 @@ export function closePreview() {
 // The word for a file's kind, first in the header's meta line (R7: "Type · size · from agent, when").
 const TYPE = { image: "Image", svg: "Drawing", video: "Video", audio: "Sound", pdf: "PDF", html: "Web page", md: "Note", table: "Table", notebook: "Notebook",
   json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Change", mermaid: "Diagram", latex: "LaTeX", plot: "Traces", chip: "Chip layout",
-  spice: "Circuit", code: "Code", text: "Text", kicad: "KiCad design", model3d: "3D model" };
+  spice: "Circuit", code: "Code", text: "Text", kicad: "KiCad design", model3d: "3D model", gerber: "Gerber file" };
 export const typeOf = name => TYPE[kindOf(name)] || "File";
 function header(it, r) {
   const n = P.items.length, k = keyOf(it), src = MODE.get(k) === "src";
@@ -596,7 +602,7 @@ async function show(k, sure) {
   }
   sideLeave();
   if (P.mk && P.mk.k !== keyOf(it)) unmark();
-  const page = isPage(it), own = page || isDesign(it) && MODE.get(keyOf(it)) !== "src";   // own: it brings a head of its own
+  const page = isPage(it); let own = page || isDesign(it) && MODE.get(keyOf(it)) !== "src";   // own: it brings a head of its own
   P.root.setAttribute("aria-label", tr(page ? "Designs" : "Preview of " + it.name));
   P.root.dataset.kind = own ? "design" : kindOf(it.name);
   own ? ownHead(it) : header(it, null);
@@ -605,6 +611,10 @@ async function show(k, sure) {
   mark();
   let r;
   try {
+    if (!own && isZip(it)) {   // a set of Gerbers is a zip like any other until the server has looked inside
+      await askSet(it, P.ctl.signal); if (my !== P.seq || !P.root || P.list) return;
+      if (own = isDesign(it)) { P.root.dataset.kind = "design"; ownHead(it); }
+    }
     const m = await import("../preview/render.js");
     r = await m.render(it, { source: MODE.get(keyOf(it)) === "src", mode: MODE.get(keyOf(it)), signal: P.ctl.signal });
   } catch (e) {

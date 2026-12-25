@@ -100,7 +100,7 @@ function walkthrough(ctx, s) {
       h("p", { class: "field-h" }, "What stays your call at every level, and the model, are in ", h("a", { href: href("settings", "power-and-sandbox") }, "Settings"), ".")),
       // A sandbox that doesn't work stops agents from starting, so that one is said in full here.
       sbOk ? null : card("sandbox-step", "The sandbox on this machine", sandboxPart(up)),
-      foot(button("Finish", async () => { if (await saveSettings({ setup_done: true }, up)) { F.finished = true; up(); } }, { kind: "primary", busy: finishing() })));
+      foot(button("Finish", async () => { F.finished = true; if (!await saveSettings({ setup_done: true }, up)) F.finished = false; }, { kind: "primary", busy: finishing() })));
   }
   // Their own CLAUDE.md: offered, never copied without the tick. MCP servers are listed only.
   const im = pg.import, importCard = !im || !(im.claude_md.found || im.mcp.length) ? null : card("import", "Bring your own instructions",

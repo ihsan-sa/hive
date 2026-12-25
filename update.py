@@ -10,6 +10,7 @@ What it keeps: the agents' own commits in ~/core (rebased onto the release) and 
 When either conflicts with the release, the release wins so the Hive still updates: the old state goes to a git branch kept/<tag>-<time>
 in ~/core, and an agent of this Hive is started to see whether any of it still matters (the person, post 110415432d10).
 A failed install or services that don't come back leave the Hive as it was, skip that release and tell the person.
+An update that is killed partway, or runs out of disk, loses nothing: what it takes out of ~/core is written to ~/.hive/update-going.json first, and the next run puts it back (resume()).
 After a good one, selfcheck() looks over the setup at no model cost and starts an agent only when it finds something off. Restarting the starter doesn't stop running agents.
 Modules added from git update here too (modules_update): to the newest tag v<N>.<M>.<P> on their own origin that the module key (principal hive-module in release_signers, which can't sign a release of the Hive) signed for that module, under the same settings. No module code runs to do it.
 A module with local edits or commits, or in use, is left alone; one whose services don't come back goes back to what it ran and skips that release.
@@ -18,10 +19,13 @@ import argparse, calendar, fcntl, json, os, re, shutil, subprocess, sys, tempfil
 from pathlib import Path, PurePath
 
 HOME = Path.home(); CORE = Path(__file__).resolve().parent; STATE = HOME / ".hive"; STATE_F = STATE / "update.json"; NOW = STATE / "update-now"  # NOW: the app's Update now, for the --auto run it starts
+GOING = STATE / "update-going.json"  # what the update under way took out of ~/core, and what it set aside; gone once all is back and said
+LOCK_OLD = 300  # seconds a git lock in ~/core must have stood before it can be a dead one's
 MAJOR = 2
 TAG = re.compile(rf"^v{MAJOR}\.(\d+)\.(\d+)$")
 SETTLE = float(os.environ.get("HIVE_UPDATE_SETTLE", "8"))  # seconds services get to fall over before they count as up
 APP_WAIT = float(os.environ.get("HIVE_UPDATE_APP_WAIT", "90"))  # how long the restarted app may take to listen: a busy machine needs well past SETTLE
+ROOM = 100 << 20  # free disk an update needs before it touches anything: git's objects, the checkout and install.sh's copies come to tens of MB
 CALM_AGE = 12 * 3600; CALM_GAP = 23 * 3600  # update_pace "daily": how long a release is out first, and the wait after an install (under a day, so the hour it happens doesn't drift)
 SYSTEMD = (HOME / ".config/systemd/user/hive-starter.service").exists() and bool(shutil.which("systemctl"))
 
@@ -38,15 +42,22 @@ def later(msg):
 
 def git(*a, check=True, timeout=300):
     r = subprocess.run(["git", "-C", str(CORE), *a], capture_output=True, text=True, timeout=timeout)
-    if check and r.returncode: raise Failed(f"git {a[0]}: {(r.stderr or r.stdout).strip()[-400:]}")
+    if check and r.returncode: raise Failed(f"git {a[0]}: {(r.stderr or r.stdout).strip()[-400:] or f'exit code {r.returncode}, and git gave no reason'}")
     return r.stdout.strip() if check else r
 
 def key(tag): return tuple(int(x) for x in TAG.match(tag).groups())
 def load():
     try: return json.loads(STATE_F.read_text())
     except (OSError, ValueError): return {}
+def write(f, text):
+    """All of it on the disk, or f as it was and an OSError."""
+    t = f.with_name(f".{f.name}.{os.getpid()}")
+    try:
+        with open(t, "w") as o: o.write(text); o.flush(); os.fsync(o.fileno())
+        t.replace(f)
+    except OSError: t.unlink(missing_ok=True); raise
 def save(st):
-    STATE.mkdir(exist_ok=True); t = STATE_F.with_suffix(f".{os.getpid()}"); t.write_text(json.dumps(st, indent=1) + "\n"); t.replace(STATE_F)
+    STATE.mkdir(exist_ok=True); write(STATE_F, json.dumps(st, indent=1) + "\n")
 def config():
     try: return json.loads((CORE / "config.json").read_text())
     except (OSError, ValueError): return {}
@@ -228,21 +239,25 @@ def restore(old, dirty):
     git("reset", "--hard", old)
     if dirty: git("stash", "apply", dirty, check=False)
 
+def changes(base, cur): return {k: v for k, v in cur.items() if k not in base or base[k] != v}, [k for k in base if k not in cur]
+
 def my_settings(installed=None):
     """What this Hive changed in config.json against the release it runs: (changed, removed), or None if nothing or it can't be read.
     Saved settings rewrite the whole file, so a release touching any line would conflict as text. They go on top of the release's file instead.
     A change committed by hand counts too: the rebase keeps the release's file (keep_release), so this is how it survives."""
     try:
         at = installed if installed and git("rev-parse", "-q", "--verify", f"{installed}^{{commit}}", check=False).stdout.strip() else "HEAD"
-        base, cur = json.loads(git("show", f"{at}:config.json")), json.loads((CORE / "config.json").read_text())
+        mine = changes(json.loads(git("show", f"{at}:config.json")), json.loads((CORE / "config.json").read_text()))
     except (Failed, OSError, ValueError): return None
-    changed = {k: v for k, v in cur.items() if k not in base or base[k] != v}; removed = [k for k in base if k not in cur]
-    return (changed, removed) if changed or removed else None
+    return mine if any(mine) else None
 
-def put_settings(mine):
-    c = json.loads((CORE / "config.json").read_text()); c.update(mine[0])
-    for k in mine[1]: c.pop(k, None)
-    t = CORE / f".config.json.{os.getpid()}"; t.write_text(json.dumps(c, indent=2) + "\n"); t.replace(CORE / "config.json")
+def put_settings(*mine, base=None):
+    """Each of mine, in turn, on top of base (the config.json that's there)."""
+    c = json.loads((CORE / "config.json").read_text()) if base is None else base
+    for changed, removed in mine:
+        c.update(changed)
+        for k in removed: c.pop(k, None)
+    write(CORE / "config.json", json.dumps(c, indent=2) + "\n")
 
 def stashes(): return len(git("stash", "list").splitlines())
 
@@ -251,11 +266,13 @@ def keep_release():
     f = STATE / "update.gitattributes"; f.write_text("/config.json merge=keeprelease\n")
     return "-c", f"core.attributesFile={f}", "-c", "merge.keeprelease.driver=true"
 
+def names(a, b): return set(filter(None, git("diff", "--name-only", "--no-renames", "-z", a, b, check=False).stdout.split("\0")))
+def has(tag): return not git("merge-base", "--is-ancestor", tag, "HEAD", check=False).returncode  # ~/core is on that release, or past it
+
 def overlap(tag, old, dirty):
     """Files both this Hive (its commits since the release it came from, and uncommitted edits) and the release changed: where a conflict can be."""
     base = git("merge-base", old, tag, check=False).stdout.strip()
     if not base: return []
-    names = lambda *a: set(git("diff", "--name-only", *a, check=False).stdout.split())
     mine = names(base, old) | (names(old, dirty) if dirty else set())
     return sorted((mine & names(base, tag)) - {"config.json"})
 
@@ -268,9 +285,84 @@ def unfinished():
     if any(git("rev-parse", "-q", "--verify", f"{t}^{{commit}}", check=False).stdout.strip() == onto for t in git("tag", "--list", "v*").split()):
         git("rebase", "--abort", check=False)
 
-def apply(tag, st):
+def git_in_core():
+    """The pid of a git at work in ~/core (in its folder, or with it on the command line), or None."""
+    root = str(CORE)
+    for p in Path("/proc").glob("[0-9]*"):
+        try: cmd = (p / "cmdline").read_bytes().decode(errors="replace").split("\0")
+        except OSError: continue
+        if not os.path.basename(cmd[0]).startswith("git"): continue
+        try: cwd = os.readlink(p / "cwd")
+        except OSError: cwd = ""  # another user's
+        if any(x == root or x.startswith(root + "/") for x in [cwd, *cmd[1:]]): return int(p.name)
+    return None
+
+def unlock():
+    """A git killed in ~/core leaves its lock behind, and every git after it fails, `stash create` without a word why (reliability report, 2026-12-24).
+    One older than LOCK_OLD with no git at work there is let go. Any other stops the update before it changes anything, and is named."""
+    gd = CORE / ".git"
+    for l in [*gd.glob("*.lock"), *(gd / "refs").rglob("*.lock")]:
+        try: young = time.time() - l.stat().st_mtime < LOCK_OLD
+        except FileNotFoundError: continue
+        if young: raise Later(f"hive update: git is at work in ~/core, or was just stopped there ({l} is its lock). If the lock is still there {LOCK_OLD // 60} minutes after it was made, the next update removes it")
+        if pid := git_in_core(): raise Stuck(f"git process {pid} has held ~/core for more than {LOCK_OLD // 60} minutes. Its lock is {l}. If it hangs, stop it, and the next update removes the lock")
+        try: l.unlink(missing_ok=True)
+        except OSError as e: raise Stuck(f"{l} is left from a git that was stopped, and it can't be deleted ({e.strerror}). Delete that file")
+
+def blob(rev, path):
+    r = subprocess.run(["git", "-C", str(CORE), "cat-file", "blob", f"{rev}:{path}"], capture_output=True, timeout=60)
+    return None if r.returncode else r.stdout
+def there(path):
+    f = CORE / path
+    try: return os.readlink(f).encode() if f.is_symlink() else f.read_bytes()
+    except (FileNotFoundError, NotADirectoryError): return None
+def gits(cur, *made): return cur is None or any(m is not None and m.startswith(cur) for m in made)  # what a checkout left, whole or cut short, so not an edit
+
+def put_back(old, tag, dirty):
+    """~/core never got to the release: every file a stopped checkout left as the release or the last commit has it is again as this Hive had it. A file edited since stays."""
+    had = dirty if dirty and not git("cat-file", "-e", dirty, check=False).returncode else old; did = False
+    for p in sorted((names(had, tag) | names(old, had)) - {"config.json"}):
+        cur, was = there(p), blob(had, p)
+        if cur == was or not gits(cur, was, blob(tag, p), blob(old, p)): continue
+        did = True
+        if was is None: (CORE / p).unlink()
+        else: git("checkout", had, "--", p)
+    if did: git("reset", "-q")  # the checkout staged them
+
+def going():
+    try: g = json.loads(GOING.read_text())
+    except (OSError, ValueError): return {}
+    return g if isinstance(g, dict) and g.get("tag") else {}
+def set_going(g): write(GOING, json.dumps(g, indent=1) + "\n")
+
+def resume():
+    """Put right what an update stopped partway left in ~/core, from its record. Returns (what is left of the record, whether settings were missing):
+    "tag", the release ~/core is on by now though nothing has installed it, and "aside", the changes set aside for it that nobody has been told of."""
+    g = going()
+    if "old" not in g: return g, False
+    unlock(); cur = there("config.json"); unfinished()
+    if (d := CORE / ".git" / "rebase-merge").is_dir() and not (d / "onto").exists(): shutil.rmtree(d)  # killed before the rebase's first step: it holds only the edits, which the record has too, and git can't abort it
+    if git("rev-parse", "HEAD") == g["old"] or not has(g["tag"]): put_back(g["old"], g["tag"], g["dirty"])
+    top, since = blob("HEAD", "config.json"), ({}, [])
+    base = json.loads(top)
+    if not gits(cur, top, blob(g["tag"], "config.json")):  # saved since, so it wins
+        try: since = changes(base, json.loads(cur))
+        except ValueError: cur = None
+    c = {**base}; mine = g["mine"] or ({}, [])
+    for changed, removed in (mine, since): c = {k: v for k, v in {**c, **changed}.items() if k not in removed}
+    def off(text):
+        try: return c != json.loads(text or "")
+        except ValueError: return True
+    if off(there("config.json")): put_settings(mine, since, base=base)
+    left = {"tag": g["tag"] if has(g["tag"]) else g["on"], "aside": [x for x in g["aside"] if has(x["tag"])]}
+    if left["aside"] or has(g["tag"]): set_going(left)
+    else: GOING.unlink(); left = {}
+    return left, any(mine) and off(cur)
+
+def apply(tag, st, went):
     if SYSTEMD and systemctl("show-environment"): raise Stuck("can't reach this user's systemd, so the services couldn't be restarted or checked")  # before anything changes: this isn't the release's fault
-    unfinished()
+    if shutil.disk_usage(CORE).free < ROOM: raise Stuck(f"the disk has less than {ROOM >> 20} MB free. Free some space")
+    unlock(); unfinished()
     try:
         git("status", "--porcelain")  # refreshes the index: with a stale one and a clean tree, stash create exits 1
         old = git("rev-parse", "HEAD"); dirty = git("stash", "create"); before = stashes()
@@ -281,35 +373,49 @@ def apply(tag, st):
     if signers is not None and (why := verify(tag, signers)): raise Failed(f"{why}, so it wasn't installed and this Hive stays on what it runs")
     if git("merge-base", "--is-ancestor", st["tag"], tag, check=False).returncode if st.get("tag") else not git("merge-base", "HEAD", tag, check=False).stdout.strip():
         raise Failed(f"{tag} doesn't follow from what's installed, so it was left alone")
-    mine = my_settings(st.get("tag"))
-    if mine: git("checkout", "HEAD", "--", "config.json")
+    on = went.get("tag") or st.get("tag"); mine = my_settings(on); aside = went.get("aside", [])
+    # From here on config.json and the edits are out of ~/core for a while. The record says how to put them back, whatever stops this run.
+    note = lambda *new: set_going({"tag": tag, "old": old, "dirty": dirty, "mine": mine, "on": on, "aside": aside + [*new]})
+    try: note()
+    except OSError as e: raise Stuck(f"can't write {GOING} ({e.strerror}), so nothing was changed")
     def rebase(*a):
+        if mine: git("checkout", "HEAD", "--", "config.json")
         r = git(*keep_release(), *a, "rebase", "--autostash", *(["-i"] if a else []), tag, check=False)
         if not (r.returncode or stashes() > before): return True  # a failed autostash still exits 0, and leaves its stash behind
         if stashes() > before: git("stash", "drop", check=False)
-        restore(old, dirty); return False
-    dropped, kept, files = [], None, []
-    if not rebase():
-        # A "local fix:" commit is a Hive's own patch to its core (orientation, "Fixing the Hive itself"). When the release changed the same lines,
-        # the release wins: it goes in without the fix, and the person hears which one went, since the release may or may not fix the same thing.
-        fixes = [l.split("\t", 1) for l in git("log", "--format=%H%x09%s", f"{tag}..{old}").splitlines() if l.split("\t", 1)[-1].startswith("local fix:")]
-        if not fixes or not rebase("-c", "sequence.editor=sed -i -E '/^(pick|p) (%s)[0-9a-f]* /d'" % "|".join(h[:7] for h, _ in fixes)):
-            # The release wins, so a Hive never stays stuck on an old one: everything local goes to a branch, and an agent looks at it after.
-            kept = f"kept/{tag}-{time.strftime('%Y%m%d%H%M%S', time.gmtime())}"
-            git("branch", "-f", kept, dirty or old)
-            files = overlap(tag, old, dirty)
-            git("reset", "-q", "--hard", tag)
-        else:  # the dropped fixes stay on a branch, so the agent started after can put back any the release didn't make needless
-            dropped = [t for _, t in fixes]; kept = f"dropped/{tag}-{time.strftime('%Y%m%d%H%M%S', time.gmtime())}"; git("branch", "-f", kept, old)
-    try:
-        if mine: put_settings(mine)
-        install(); restart(); healthy()
-    except (Failed, OSError, ValueError, subprocess.SubprocessError, AttributeError) as e:
         restore(old, dirty)
-        try: clear_failed(); install(); restart(); healthy()
-        except (Failed, OSError, subprocess.SubprocessError, AttributeError) as e2: raise Failed(f"{tag} failed ({e}), and so did going back: {e2}. Look at ~/core and rerun ~/core/install.sh")
+        # Only a change of this Hive's own can clash. With none, or with the disk full, it's something on this machine, and saying "your changes clashed" would be wrong.
+        if "No space left" in r.stderr or not (git("rev-list", "-n1", f"{tag}..{old}") or dirty and names(old, dirty) - {"config.json"} or names(old, tag) & set(git("ls-files", "-o", "-z").split("\0"))):
+            raise Failed(f"git rebase: {(r.stderr or r.stdout).strip()[-300:]}")
+        return False
+    def branch(kind): return f"{kind}/{tag}-{time.strftime('%Y%m%d%H%M%S', time.gmtime())}"
+    new = []
+    try:
+        if not rebase():
+            # A "local fix:" commit is a Hive's own patch to its core (orientation, "Fixing the Hive itself"). When the release changed the same lines,
+            # the release wins: it goes in without the fix, and the person hears which one went, since the release may or may not fix the same thing.
+            fixes = [l.split("\t", 1) for l in git("log", "--format=%H%x09%s", f"{tag}..{old}").splitlines() if l.split("\t", 1)[-1].startswith("local fix:")]
+            if fixes:  # the dropped fixes stay on a branch, so the agent started after can put back any the release didn't make needless
+                new = [{"tag": tag, "kept": branch("dropped"), "dropped": [t for _, t in fixes], "files": []}]
+                note(*new); git("branch", "-f", new[0]["kept"], old)
+            if not fixes or not rebase("-c", "sequence.editor=sed -i -E '/^(pick|p) (%s)[0-9a-f]* /d'" % "|".join(h[:7] for h, _ in fixes)):
+                # The release wins, so a Hive never stays stuck on an old one: everything local goes to a branch, and an agent looks at it after.
+                if fixes: git("branch", "-D", new[0]["kept"])
+                new = [{"tag": tag, "kept": branch("kept"), "dropped": [], "files": overlap(tag, old, dirty)}]
+                note(*new); git("branch", "-f", new[0]["kept"], dirty or old)
+                git("reset", "-q", "--hard", tag)
+        if mine: put_settings(mine)
+    except (Failed, OSError, ValueError, subprocess.SubprocessError) as e:  # git or the disk here, not the release: nothing of it is installed yet
+        try: restore(old, dirty); resume()
+        except (Failed, Stuck, Later, OSError, ValueError, subprocess.SubprocessError) as e2: raise Stuck(f"{e}. This Hive's settings and changes in ~/core aren't all back yet, and the next run puts them back: {e2}")
+        for x in new: git("branch", "-D", x["kept"], check=False)  # all of it is back in ~/core, and the next try makes its own
+        raise Stuck(f"{e}. ~/core is back as it was")
+    try: install(); restart(); healthy()
+    except (Failed, OSError, ValueError, subprocess.SubprocessError, AttributeError) as e:
+        try: restore(old, dirty); resume(); clear_failed(); install(); restart(); healthy()
+        except (Failed, Stuck, Later, OSError, ValueError, subprocess.SubprocessError, AttributeError) as e2: raise Failed(f"{tag} failed ({e}), and so did going back: {e2}. Look at ~/core and rerun ~/core/install.sh")
         raise Failed(f"{tag} failed and the Hive went back to what it was running: {e}")
-    return dropped, kept, files
+    return aside + new
 
 def settled(new, st):
     """update_pace "daily": the newest of the releases in new that may go in now, or None to wait.
@@ -327,6 +433,31 @@ def settled(new, st):
         except (Failed, OSError, subprocess.SubprocessError) as e: raise Later(f"hive update: can't read {t}: {e}")
         if date.isdigit() and time.time() - int(date) >= CALM_AGE: return t
     return None
+
+def told(tag, aside):
+    """Say what became of this Hive's own changes in the update to tag, then let the record go: a run stopped before this leaves it for the next one to say."""
+    for x in aside:
+        kept, files, dropped = x["kept"], x["files"], x["dropped"]
+        if dropped:
+            say(f"Updated to {tag}. It changed the same lines as {'this fix' if len(dropped) == 1 else 'these fixes'} your Hive made to itself, so {'it was' if len(dropped) == 1 else 'they were'} dropped: "
+                + "; ".join(d.removeprefix("local fix:").strip() for d in dropped) + ". An agent is putting back any the release doesn't already do.", person=True)
+            # A Hive whose fixes haven't reached a release loses them again at every release that touches the same files (H4's whiteboard, 2-3 Dec: the app went back to slow code each time).
+            say(f"`hive update` put in {tag}, which changed the same lines as {len(dropped)} of this Hive's `local fix:` commits in ~/core, so they were left out. They are kept in the git branch `{kept}`: "
+                f"`git -C ~/core log --format='%h %s' {tag}..{kept} | grep 'local fix:'` lists them.\n\n"
+                "For each, check whether the release already does the same thing. If it doesn't, cherry-pick it onto ~/core, resolving the conflict so both the release's change and the fix stay, and keep its `local fix:` subject. "
+                "Then re-run `~/core/install.sh` and restart hive-dash: the running app (~/modules/dash and the other bundled modules) serves the plain release until you do. Check the app serves the fixes. "
+                "Say here, in a line or two the person can follow, which fixes are back and which the release made needless. Don't delete the branch.", to="new")
+        else:
+            where = f" to {', '.join(files[:8])}" + (" and more" if len(files) > 8 else "") if files else ""
+            say(f"Updated to {tag}. This Hive's own changes in ~/core{where} clashed with it, so the release went in and they were set aside, not lost. An agent is checking whether any still matter.", person=True)
+            say(f"`hive update` put in {tag}, but this Hive's own changes in ~/core{where} clashed with it. The release won so the update could happen. "
+                f"The old state, its commits and any uncommitted edits, is kept in the git branch `{kept}` in ~/core: `git -C ~/core diff {tag} {kept}` shows it, and `git -C ~/core log {tag}..{kept}` its commits.\n\n"
+                "Work out what was set aside and whether any of it still matters on top of the release (the release may already do the same thing). "
+                "If something does: in bare mode, apply it again as a commit in ~/core whose subject starts `local fix:`; in the sandbox ~/core is read-only, so write the diff to a file and draft it with `hive-report contribute`. "
+                "A fix you apply again changes only ~/core: the running app (~/modules/dash and the other bundled modules) still serves the plain release until you re-run `~/core/install.sh` and restart hive-dash, so do that after the last commit and check the app serves it. "
+                "Then say here, in a line or two the person can follow, what was set aside and whether anything was lost. Don't delete the branch.", to="new")
+    if not aside: say(f"Updated to {tag}.")
+    GOING.unlink(missing_ok=True)
 
 MOD_TAG = re.compile(r"^v(\d{1,9})\.(\d{1,9})\.(\d{1,9})$")  # bounded: a tag of 5000 digits can't be sorted
 MOD_STATE = STATE / "module-updates"  # one file per module: tag, commit, at, failed, said; going while it's being changed
@@ -543,7 +674,7 @@ def modules_update(hand=False):
         except Exception as e: print(f"module {d.name}: {e}", file=sys.stderr)  # offline, say: the next run tries again
 
 def module_pin(d):
-    """A module just cloned goes onto its newest signed release, so a new install runs released code. With none, or on a Hive that doesn't update, it stays on what was cloned. Exit 3: couldn't tell, so hive module add drops the clone rather than run code nobody checked."""
+    """A module just cloned goes onto its newest signed release, so a new install runs released code. Exit 4: it has none, so hive module add refuses one asked for by name and warns about one from a git URL. On a Hive that doesn't update, it stays on what was cloned. Exit 3: couldn't tell, so hive module add drops the clone rather than run code nobody checked."""
     if not (HOME / ".hive-installed").exists() or not SIGNERS.exists() or "hive-module " not in SIGNERS.read_text(): return
     STATE.mkdir(exist_ok=True); lock = open(STATE / "update.lock", "w")
     for _ in range(600):  # an update may be running
@@ -558,6 +689,7 @@ def module_pin(d):
             mod_save(d.name, {"tag": t, "commit": mgit(d, "rev-parse", "HEAD"), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
             return print(f"{d.name}: release {t}")
     except (Later, Stuck, OSError, subprocess.SubprocessError) as e: print(f"{d.name}: can't check its releases: {e}"); sys.exit(3)
+    sys.exit(4)
 
 def main():
     p = argparse.ArgumentParser(prog="hive update", description="Update this Hive to the newest release.")
@@ -583,16 +715,34 @@ def main():
     try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError: later("hive update: another update is running")
     st = load()
+    went = {} if a.check else recover(st)
     asked = a.auto and NOW.exists()
     NOW.unlink(missing_ok=True) if asked else None
     off = a.auto and not asked and config().get("auto_update", True) is False
     if not a.check and not off: claude_update(st)
     app_version(st)  # even with auto_update off: an old desktop app is told about either way
-    try: update_core(a, st, asked, off)
+    try: update_core(a, st, asked, off, went)
     finally:  # after the Hive's own update, which may bring a new signing key; whatever became of it
         if not a.check and not off: modules_update(hand=asked or not a.auto)
 
-def update_core(a, st, asked, off):
+def stuck(st, e, text):
+    st["error"] = str(e)
+    if st.get("stuck") != str(e): st["stuck"] = str(e); save(st); say(text, person=True)  # once: the timer is back in 5 minutes
+    save(st); sys.exit(f"hive update: {e}")
+
+def recover(st):
+    """Before anything reads config.json: put back what an update stopped partway took out of ~/core, and say so. Returns what resume() leaves for this run."""
+    try: went, out = resume()
+    except Later as e: st["error"] = str(e); save(st); later(str(e))
+    except (Failed, Stuck, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as e:
+        stuck(st, e, f"An update was stopped partway, and this Hive's settings and changes in ~/core can't be put back yet. It tries again every few minutes, and until then the release's own settings may be in force, spending limits too: {e}")
+    if out:
+        st.pop("stuck", None); st.pop("error", None); save(st)
+        say("An update was stopped partway, by a restart or a full disk, say. Until just now this Hive ran on the release's own settings, spending limits too. Your settings are back.", person=True)
+    if went and went["tag"] == st.get("tag"): told(went["tag"], went["aside"]); went = {}  # it was in, and only the telling was missing
+    return went
+
+def update_core(a, st, asked, off, went):
     every = config().get("update_every_s")
     # A release already seen and not installed (stuck, or offline at the time) doesn't wait out the interval. At the daily pace one is nearly always waiting, on purpose, so it does.
     if a.auto and not asked and type(every) is int and every > 300 and time.time() - st.get("checked", 0) < every and (off or not st.get("newest") or config().get("update_pace") == "daily"):
@@ -618,11 +768,8 @@ def update_core(a, st, asked, off):
     try:
         if a.auto and not asked and config().get("update_pace") == "daily" and not (tag := settled(new, st) or ""):
             return print(f"{new[-1]} is available; update_pace is daily, so it waits")
-        dropped, kept, files = apply(tag, st)
-    except Stuck as e:
-        st["error"] = str(e); save(st)
-        if st.get("stuck") != str(e): st["stuck"] = str(e); save(st); say(f"Can't update, and {tag} will be tried again: {e}", person=True)
-        sys.exit(f"hive update: {e}")
+        aside = apply(tag, st, went)
+    except Stuck as e: stuck(st, e, f"Can't update, and {tag} will be tried again: {e}")
     except (Failed, subprocess.SubprocessError) as e:
         st["failed"] = sorted(set(skip) | {tag}, key=key); st["error"] = str(e); st.pop("newest", None); save(st)
         say(f"Update failed: {e}", person=True)
@@ -632,25 +779,7 @@ def update_core(a, st, asked, off):
     st["failed"] = [t for t in st.get("failed", []) if key(t) > key(tag)]  # a skipped release now installed (by hand, say) is no longer skipped
     if not st["failed"]: st.pop("failed")
     st.pop("stuck", None); st.pop("error", None); st.pop("newest", None); st["tag"] = tag; st["at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()); save(st)
-    if dropped:
-        say(f"Updated to {tag}. It changed the same lines as {'this fix' if len(dropped) == 1 else 'these fixes'} your Hive made to itself, so {'it was' if len(dropped) == 1 else 'they were'} dropped: "
-            + "; ".join(d.removeprefix("local fix:").strip() for d in dropped) + ". An agent is putting back any the release doesn't already do.", person=True)
-        # A Hive whose fixes haven't reached a release loses them again at every release that touches the same files (H4's whiteboard, 2-3 Dec: the app went back to slow code each time).
-        say(f"`hive update` put in {tag}, which changed the same lines as {len(dropped)} of this Hive's `local fix:` commits in ~/core, so they were left out. They are kept in the git branch `{kept}`: "
-            f"`git -C ~/core log --format='%h %s' {tag}..{kept} | grep 'local fix:'` lists them.\n\n"
-            "For each, check whether the release already does the same thing. If it doesn't, cherry-pick it onto ~/core, resolving the conflict so both the release's change and the fix stay, and keep its `local fix:` subject. "
-            "Then re-run `~/core/install.sh` and restart hive-dash: the running app (~/modules/dash and the other bundled modules) serves the plain release until you do. Check the app serves the fixes. "
-            "Say here, in a line or two the person can follow, which fixes are back and which the release made needless. Don't delete the branch.", to="new")
-    elif not kept: say(f"Updated to {tag}.")
-    if kept and not dropped:
-        where = f" to {', '.join(files[:8])}" + (" and more" if len(files) > 8 else "") if files else ""
-        say(f"Updated to {tag}. This Hive's own changes in ~/core{where} clashed with it, so the release went in and they were set aside, not lost. An agent is checking whether any still matter.", person=True)
-        say(f"`hive update` put in {tag}, but this Hive's own changes in ~/core{where} clashed with it. The release won so the update could happen. "
-            f"The old state, its commits and any uncommitted edits, is kept in the git branch `{kept}` in ~/core: `git -C ~/core diff {tag} {kept}` shows it, and `git -C ~/core log {tag}..{kept}` its commits.\n\n"
-            "Work out what was set aside and whether any of it still matters on top of the release (the release may already do the same thing). "
-            "If something does: in bare mode, apply it again as a commit in ~/core whose subject starts `local fix:`; in the sandbox ~/core is read-only, so write the diff to a file and draft it with `hive-report contribute`. "
-            "A fix you apply again changes only ~/core: the running app (~/modules/dash and the other bundled modules) still serves the plain release until you re-run `~/core/install.sh` and restart hive-dash, so do that after the last commit and check the app serves it. "
-            "Then say here, in a line or two the person can follow, what was set aside and whether anything was lost. Don't delete the branch.", to="new")
+    told(tag, aside)
     if bad := selfcheck():
         say(f"Updated to {tag}, but the check after it found something off. An agent is fixing it: " + "; ".join(bad)[:400], person=True)
         say(f"`hive update` put in {tag} and the services came back, but the setup check after it (`hive update --selfcheck`, no model use) found:\n"

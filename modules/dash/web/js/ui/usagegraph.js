@@ -133,7 +133,7 @@ export function usageGraph(U, span, update, t = now()) {
   return h("div", { class: "ug", "data-key": "ug" },
     h("div", { class: "ug-top" },
       h("ul", { class: "ug-key", "aria-label": "Plans" }, all.map(p => h("li", { "data-key": p.name }, h("i", { class: "ug-dot", style: `--c:${p.color}` }), h("span", null, p.name), spent.get(p.name) ? h("b", null, money(spent.get(p.name))) : null))),
-      button(table ? "Show as a graph" : "Show as a table", () => { setPref("usage.table", !table); update && update(); }, { kind: "quiet", size: "s", cls: "ug-sw" })),
+      button(table ? "View as a graph" : "View as a table", () => { setPref("usage.table", !table); update && update(); }, { kind: "quiet", size: "s", cls: "ug-sw" })),   // "View", not "Show": it swaps two drawings of the same numbers and opens nothing (drive_app_state asks a "Show" button to say whether it is open)
     table ? asTable(W, ps, all, ax, t) : [
       W.plans.length ? h("figure", { class: "ug-fig", "data-key": "done" }, h("figcaption", null, h("b", null, "Work done"), U.scanning ? h("span", null, "still reading the older logs") : h("span", { title: LOGS }, `${money(total)} at list prices`)), bars(W, ax)) : null,
       ps.length ? h("figure", { class: "ug-fig", "data-key": "week" }, h("figcaption", null, h("b", null, "How full each plan's week is"), week === ax ? null : h("span", null, "last 7 days")), lines(ps, week, t)) : null]);

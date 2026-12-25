@@ -62,3 +62,7 @@ You can also leave it open: *"Look at how the Hive has been working this week an
 - The short version is in the guide's [For the curious](../guide.md#for-the-curious).
 
 <!-- Checked against orientation.md 2026-12-22: the newest change is how a message the owner types in their own box counts as their word; nothing above changes. -->
+
+<!-- Checked against orientation.md 2026-12-24: the page is shorter; how to run a big build, write maths and pick a model moved to `hive help`. What is said above still holds. -->
+
+<!-- Checked against orientation.md 2026-12-24 (b6b34ad): the Red list wording on how the owner's word counts is shorter; nothing above changes. -->

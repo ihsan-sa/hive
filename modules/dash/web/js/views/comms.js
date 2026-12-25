@@ -16,7 +16,8 @@ import { workBar, workBarHeld } from "../ui/workbar.js";
 import { loadFoci, fociFailed, fociUnread, fociOrder, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
 import { tracksOn, projectBlocks, personTimes } from "../ui/tracks.js";
-import { machineLine, SIDE_THREAD, SPAWN_WORDS, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, chatText, inkSaid, agentState, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
+import { homeDaysSec } from "../ui/homedays.js";
+import { machineLine, SIDE_THREAD, SPAWN_WORDS, agentCard, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, chatText, inkSaid, agentState, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
 import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money } from "../core/format.js";
 import { href, threadHref, postHref, chatAddress, go, parse } from "../core/router.js";
 import { yoursSearch, yoursText, personLastAt } from "../core/yours.js";
@@ -1611,8 +1612,9 @@ function runLines(th, st, post, open = true) {
   }
   return out;
 }
-// The model and effort it runs on, once the line is open: "· Opus 5.5 · high".
-const runModel = a => [a.model ? " · " + modelName(a.model) : "", a.effort ? " · " + a.effort : ""].join("") || null;
+// The model and effort it runs on, once the line is open: "· Opus 5.5 · high". The model is the one the run itself reports (agentCard); a.model is only the word it was asked for (E459).
+const ranOn = a => { const r = agentCard(a.name)[0]; return r && r.v !== "login default" ? r.v : a.model ? modelName(a.model) : ""; };
+const runModel = a => [ranOn(a) ? " · " + ranOn(a) : "", a.effort ? " · " + a.effort : ""].join("") || null;
 // An agent's running helpers (subagents), each on its own line under the agent's: its kind, its task, its tool calls and how long it has run
 // (post 120201188aec, the ideas list item 6), then where it runs. Their words are the agent's own, so they are data-content; four at most and a count.
 function helperLines(rows, th) {
@@ -2235,6 +2237,19 @@ function homeBlocks(fs) {
       paused: can("tier") && !simpleOn() ? pausedWords(pauseOf("focus", f.id)) : "" }; });
   return projectBlocks(ps, { update: () => L.ctx && L.ctx.update(), parentOf: threadParent, personTimes: personTimes() });
 }
+/** Today and Yesterday by project (ui/homedays.js). Grey until the older posts are in: before that a line's own day can't be told. */
+function homeDaysHere() {
+  if (!S.history && !S.offline) return catchUpHeld("days-held");
+  const ps = (S.foci && !S.foci.failed ? fociOrder() : []).filter(f => !f.misc)
+    .map(f => ({ id: f.id, name: focusName(f), href: href("focus", f.id), rows: threadsOf(f.id).filter(r => !archived(r.th)), done: sumLines(f.summary, "lately") }));
+  return homeDaysSec(ps, { update: () => L.ctx && L.ctx.update(), parentOf: threadParent });
+}
+/** The projects' blocks, folded under Today and Yesterday, which say what moved; open by itself when neither day has anything. */
+function homeProjects(days) {
+  const cu = homeCatchUp(); if (!cu || !tracksOn()) return cu;
+  return h("details", { class: "cm-older-d cm-pjs", "data-key": "projects", open: (C.pjsOpen === undefined ? !days : C.pjsOpen) ? "" : null, ontoggle: (e, d) => { if (e.target === d && d.open !== (C.pjsOpen === undefined ? !days : C.pjsOpen)) C.pjsOpen = d.open; } },
+    h("summary", null, h("b", null, "All projects")), cu);
+}
 function homeCatchUp() {
   // with the track blocks on, each block says what moved and when, so the window (Since last visit, 7 or 30 days) and its count have nothing to apply to
   const tk = tracksOn(), win = tk ? "visit" : RECAP.win, days = win === "visit" ? 0 : Number(win), since = days ? now() - days * DAY : SEEN_BEFORE;
@@ -2418,7 +2433,7 @@ function needMore(w) {
 }
 /** Goals the person approved (projects/word-shell/GOALS.md): each one lets work inside it go ahead without asking again, until it ends or is withdrawn.
  *  From root's published list (/api/goals); nothing shows until it has one. Withdraw opens the same approval card as any approval, with the goal's file named. */
-const GOALS = { list: null, err: false, at: 0, open: true };
+const GOALS = { list: null, err: false, at: 0, open: !matchMedia("(max-width:700px)").matches };   // a phone starts them shut: their words filled a screen (12241112204d)
 function loadGoals(ctx) { if (now() - GOALS.at < MIN) return; GOALS.at = now(); jget("/api/goals").then(v => { const l = (v && v.present && Array.isArray(v.goals)) ? v.goals : [], err = !!(v && v.present && v.error); if (err !== GOALS.err || JSON.stringify(l) !== JSON.stringify(GOALS.list)) { GOALS.list = l; GOALS.err = err; ctx.update(); } }).catch(() => { GOALS.at = 0; }); }
 const goalEnds = e => { const d = new Date(e); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); };
 /** The end a goal's own words give ("until the end of 2026-12-19, ..."), when it comes before the end on root's list; null otherwise. */
@@ -2453,6 +2468,7 @@ function homeGoals() {
 }
 function homeNeeds(ws) {
   if (!ws.length) return null;
+  const flip = k => () => { C.needOpen = C.needOpen === k ? null : k; L.ctx && L.ctx.update(); };
   const row = w => {
     const d = S.threads.get(w.th), p = w.post && d ? d.posts.find(x => x.id === w.post) : null, who = (w.st && w.st.who) || (p && p.from) || null;
     const p0 = p || (w.post && S.byId[w.post]) || null;   // the question itself, for its one-tap choices (ui/pick.js)
@@ -2466,7 +2482,8 @@ function homeNeeds(ws) {
     const whoBit = lead => who ? [h("span", { class: "cm-need-wsep" }, lead ? null : " \u00b7 "), simpleOn() || !isCode(who) ? h("span", { class: "cm-need-who" }, plainName(who)) : agentRef(who, { dot: false, pill: true })] : null;
     // The dot is inside, so a line with no room for these words loses the dot with them.
     const whatBit = lead => wh ? h("span", { class: "cm-need-what" }, lead ? wh : " \u00b7 " + wh) : null, bare = dup && !inTh;
-    return h("li", { class: "cm-need", "data-hover-acts": open && !la ? "" : null, "data-key": (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || ""), "data-open": open ? "" : null, "data-dec": la && open ? "" : null,
+    const key = (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || ""), folds = la && open, shown = C.needOpen === key;
+    return h("li", { class: "cm-need", "data-hover-acts": open && !la ? "" : null, "data-key": key, "data-shown": folds && shown ? "" : null, "data-open": open ? "" : null, "data-dec": la && open ? "" : null,
       // A press that began on its link or a button and was let go on the row is called off, not an Answer (WCAG 2.5.2: the click lands on the row they share; drive_app_cancel, 2026-11-26).
       onpointerdown: open ? (e, n) => { n._from = e.target; } : null,
       onclick: open ? (e, n) => { const from = n._from; n._from = null; if (!e.target.closest("a,button") && !(from && from.closest && from.closest("a,button"))) open(e, n); } : null },
@@ -2483,6 +2500,9 @@ function homeNeeds(ws) {
       open ? h("div", { class: "cm-need-b" }, w.t ? h("span", { class: "row-t meta" }, when(w.t, "t")) : null,
         h("span", { class: "row-acts" }, laterButtons(w), h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", onclick: open }, "Answer")), needMore(w))
         : h("div", { class: "cm-need-b" }, h("a", { class: "btn cm-need-a", "data-size": "s", href: to }, "Answer")),
+      // On a phone a row is two lines until it is tapped, then the whole question with its buttons (the person, 12241112204d: "too much information
+      // shown and everything's just too big"). This button lies over the row there; a wide window never shows it (frame-a.css).
+      folds ? h("button", { type: "button", class: "cm-need-tap", "data-key": "tap", "aria-expanded": String(shown), "aria-label": mdPlain(lf.text), onclick: e => { e.stopPropagation(); flip(key)(); } }) : null,
       open && !la ? moveErr(w) : null);
   };
   return h("ul", { class: "cm-needs", "data-key": "needs", "aria-label": "Needs you" }, ws.slice(0, HOME_WAITS).map(row),
@@ -2528,7 +2548,7 @@ const waitsHeld = px => h("div", { class: "cm-hwait", "data-key": "waits-held", 
   h("div", { class: "cm-hwait-l" }, skBar("18%", 11)),
   h("div", { class: "cm-hwait-b" }, [0, 1, 2].map(i => h("div", { class: "cm-hwait-r", "data-key": "r" + i }, skBar(WAIT_W[i], 12), skBar("34%")))));
 /** Look A's catch-up while the focuses are read: grey where its head and first groups (or project blocks) land (drive_skeleton_shapes). */
-const catchUpHeld = () => h("div", { class: "cm-rc cm-cu-held", "data-key": "catchup-held", role: "status" }, h("span", { class: "vh" }, "Reading\u2026"),
+const catchUpHeld = (key = "catchup-held") => h("div", { class: "cm-rc cm-cu-held", "data-key": key, role: "status" }, h("span", { class: "vh" }, "Reading\u2026"),
   h("div", { class: "cm-rc-h" }, skBar("90px", 12)), tracksOn() ? h("ul", { class: "trk-ul" }, [0, 1, 2].map(i => h("li", { class: "trk", "data-key": "w" + i },
     h("div", { class: "trk-hd" }, h("span", { class: "trk-dot", "aria-hidden": "true" }), skBar("40%", 12)), skBar(WAIT_W[i], 11)))) : h("div", { class: "cm-cu-l" }, [0, 1, 2].map(i => h("div", { class: "cm-cu-g", "data-key": "w" + i }, h("span", { class: "cm-cu-dot" }), h("span", { class: "cm-cu-n" }, skBar("40%", 12)),
     h("span", { class: "cm-cu-say" }, skBar(WAIT_W[i], 11))))));
@@ -2704,6 +2724,7 @@ function homePane(ctx) {
   const heads = kn && (n ? [kn.blocked ? h("a", { href: "#yours/waits" }, `${kn.blocked} blocked on you`) : null, kn.blocked && kn.thoughts ? h("span", { "aria-hidden": "true" }, "\u00b7") : null,
     kn.thoughts ? h("a", { href: "#yours/thoughts" }, kn.thoughts === 1 ? "1 wants your thoughts" : `${kn.thoughts} want your thoughts`) : null] : h("span", null, "Nothing new is blocked on you"));
   const line = n || sp.older ? [heads || h("span", null, waits), all] : simpleOn() || S.live.signin?.length ? null : IB.unread ? "No agent is waiting on you" : "Nothing needs you";
+  const la = digest && lookA(), days = la && settled && S.foci !== undefined ? homeDaysHere() : null;
   return h("div", { class: "cm-home", "data-key": "home" },
     w ? h("div", { class: "cm-new", "data-key": "new" },
       h("h1", { class: "cm-home-t" }, "What do you want done?"),
@@ -2716,12 +2737,13 @@ function homePane(ctx) {
     settled && line ? h("p", { class: "cm-hline", "data-key": "line", "data-needs": n ? "" : null }, line) : null,
     settled && n ? homeNeeds(waitingNow()) : null,
     settled && app() && lookA() ? (b => b && h("div", { class: "only-phone cm-hbrought", "data-key": "hbrought" }, b))(brought()) : null,   // look A's phone hides the side list, the only place it was: Home said nothing waits while an agent had brought something up (2026-11-30)
+    days,
     settled && sp.older ? homeOlder(waitingOlder()) : null,
     digest && settled ? homeGoals() : null,
     settled ? homeTip() : null,
     digest && settled ? awayLine() : null,
     digest && settled && !lookA() ? homeFinished() : null,
-    digest && lookA() ? [settled && S.foci && !S.foci.failed ? workBar(S.foci.activity) : null, settled && S.foci !== undefined ? homeCatchUp() : catchUpHeld()] : fociGrid(ctx, settled),
+    digest && lookA() ? [settled && S.foci && !S.foci.failed ? workBar(S.foci.activity) : null, settled && S.foci !== undefined ? homeProjects(days) : catchUpHeld()] : fociGrid(ctx, settled),
     digest && settled ? homeMoved() : null,   // with the rest: drawn before them, the catch-up pushed it (and the phone list) down when it landed
     settled ? phoneList() : null);   // the phone's first load drew the list at once, then moved it a screen down under what waits and the catch-up (2026-11-30)
 }

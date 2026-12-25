@@ -135,16 +135,22 @@ def tier_of(d, thread, fid=None, why=False):
     return r if why else r[0]
 
 
-def room(stop, usage=None, lines=None, paused=None, base=100):
+def room(stop, usage=None, lines=None, paused=None, base=100, never=None):
     """Is there a login a new run could start on under this stop point (each login's own weekly line and this one)?
     No averaging: one login with room is enough. usage: {login: weekly %} (~/.hive/usage.json); lines: login_limits.json;
-    paused: logins the person paused; base: config usage_stop_pct (a login with no line of its own)."""
+    paused: logins the person paused; base: config usage_stop_pct (a login with no line of its own); never: the ones paused
+    because nobody has signed in to them (setup_paused.json, the dash's)."""
     if stop is None: return True
     usage = _read("usage.json", {}) if usage is None else usage
     lines = _read("login_limits.json", {}) if lines is None else lines
     paused = _read("paused.json", []) if paused is None else paused
     lines = lines if isinstance(lines, dict) else {}
     paused = paused if isinstance(paused, list) else []
+    # A Hive with only another account (ChatGPT): the dash paused every Claude login because nobody has signed in to one, so there is no Claude
+    # week to be past. Read as "past its stop point", every agent's post to another agent waited for ever (E453, 2026-12-24).
+    never = _read("setup_paused.json", []) if never is None else never
+    logins = [k for k in (usage or {}) if not k.startswith("_")]
+    if logins and isinstance(never, list) and all(k in never and k in paused and usage[k] is None for k in logins): return True
     for k, v in (usage or {}).items():
         if k.startswith("_") or k in paused: continue
         own = (lines.get(k) or {}).get("weekly") if isinstance(lines.get(k), dict) else None
@@ -303,9 +309,12 @@ def when_arg(s, now=None):
     m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([mhdw])", s)
     if m: return now + float(m[1]) * {"m": 60, "h": 3600, "d": 86400, "w": 604800}[m[2]]
     if re.fullmatch(r"\d{9,11}", s): return float(s)
+    clock = re.fullmatch(r"(\d{1,2}:\d{2}|\d{1,2}(?::\d{2})?\s*[ap]m)", s)
     if re.fullmatch(r"(mon|tue|wed|thu|fri|sat|sun)[a-z]*", s): s = f"next {s} 09:00"
     import zone
     r = subprocess.run(["date", "-d", s, "+%s"], capture_output=True, text=True, env={**os.environ, "TZ": zone.name()})
+    if clock and not r.returncode and float(r.stdout) <= now:  # 09:00 said at 15:00 is tomorrow's, as `hive pause` reads it; today's lifted the pause at once (cloud test, 12-24)
+        r = subprocess.run(["date", "-d", f"tomorrow {s}", "+%s"], capture_output=True, text=True, env={**os.environ, "TZ": zone.name()})
     if r.returncode: sys.exit(f"hive tier: can't read the time {s!r} (try 3h, 2d, mon, or '2026-11-16 09:00', {zone.label()} time)")
     return float(r.stdout)
 
@@ -517,6 +526,7 @@ def say_unplaced(d, ts=None, brief=False):
 def cmd_pause(a, d):
     by = who(a)
     until = when_arg(a.until) if a.until else None
+    if until and until <= time.time(): sys.exit(f"hive tier: --until {a.until!r} is already past. Nothing changed.")
     if [x.lower() for x in a.tiers] == ["all"]:
         keep = [placement_key(x) for x in a.except_ or []]
         done, kept = pause_all(d, keep, until, a.why, by, mode=a.mode)

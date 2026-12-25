@@ -43,20 +43,18 @@ function roomy(box) {
  */
 export function lifeChart(o) {
   const span = Math.max(o.t1 - o.t0, MIN), N = o.bars.length, max = Math.max(1e-9, ...o.bars.map(b => b.v || 0));
-  const X = t => (100 * (t - o.t0)) / span;
-  const sig = JSON.stringify([o.t0, o.t1, o.step, o.bars.map(b => b.v), o.lanes.map(l => [l.a, l.b, l.tone]), o.ticks.map(k => [k.t, k.kind])]);
+  const X = t => Math.round((1000 * (t - o.t0)) / span) / 10;   // to a thousandth of the width: a running session ends "now", and a move no one can see mustn't draw the chart again at every poll
+  const sig = JSON.stringify([o.t0, o.t1, o.step, o.bars.map(b => b.v), o.lanes.map(l => [X(l.a), X(l.b), l.tone]), o.ticks.map(k => [k.t, k.kind])]);
   const svg = s("svg", { viewBox: `0 0 1000 100`, preserveAspectRatio: "none", "aria-hidden": "true" });
   const w = (1000 * o.step) / span;
   o.bars.forEach((b, i) => { if (b.v > 0) { const hgt = Math.max(1.5, (100 * b.v) / max); svg.append(s("rect", { class: "lc-bar", x: i * w + w * 0.12, width: Math.max(1, w * 0.76), y: 100 - hgt, height: hgt })); } });
   const cross = h("i", { class: "lc-cross" });
   const plot = h("div", { class: "lc-plot" }, svg, cross, h("span", { class: "lc-y" }, o.top ? o.top(max) : String(max)));
-  const lane = h("div", { class: "lc-lane", "aria-hidden": "true" }, o.lanes.map(l => h("i", { "data-tone": l.tone, style: `left:${X(l.a)}%;width:max(3px,${X(l.b) - X(l.a)}%)` })));
+  const lane = h("div", { class: "lc-lane", "aria-hidden": "true" }, o.lanes.map(l => h("i", { "data-tone": l.tone, style: `left:${X(l.a)}%;width:max(3px,${(X(l.b) - X(l.a)).toFixed(1)}%)` })));
   const ticks = h("div", { class: "lc-ticks", "aria-hidden": "true" }, o.ticks.map(k => h("i", { "data-kind": k.kind, style: `left:${X(k.t)}%` })));
   const days = h("div", { class: "lc-x", "aria-hidden": "true" }, axis(o.t0, o.t1)); new ResizeObserver(() => roomy(days)).observe(days);
-  const fig = h("figure", { class: "lc", "data-own": "", "data-sig": sig, role: "img", "aria-label": o.label || null },
-    plot, lane, ticks, days,
-    o.legend ? h("figcaption", { class: "lc-key" }, o.legend) : null);
-  fig.addEventListener("pointermove", e => {
+  const draw = h("div", { class: "lc-draw" }, plot, lane, ticks, days);   // the pointer is heard here, not on the figure: new data swaps what is inside the figure, and the figure's own listeners would go on reading the parts taken out
+  const show = e => {
     const r = plot.getBoundingClientRect(), f = (e.clientX - r.left) / r.width;
     if (f < 0 || f > 1) return;
     const t = o.t0 + f * span, i = Math.min(N - 1, Math.max(0, Math.floor((t - o.t0) / o.step)));
@@ -67,9 +65,14 @@ export function lifeChart(o) {
     const out = ps.filter(k => k.kind === "out").length, inn = ps.length - out;
     showTip(e.clientX, e.clientY, `${stamp(a)} – ${clock(b)}`, ...(o.bars[i] ? o.bars[i].tip : []), ...ses,
       ...(ps.length ? [[out ? plural(out, "post") + " written" : null, inn ? plural(inn, "mention") + " of it" : null].filter(Boolean).join(", ")] : []));
-  });
-  fig.addEventListener("pointerleave", () => { cross.style.display = "none"; hideTip(); });
-  return fig;
+  };
+  const hide = () => { cross.style.display = "none"; hideTip(); };
+  // enter: a chart drawn anew under a pointer that keeps still; down and cancel: a finger, which slides sideways over the chart and up or down to scroll the page
+  for (const t of ["pointerenter", "pointerdown", "pointermove"]) draw.addEventListener(t, show);
+  for (const t of ["pointerleave", "pointercancel"]) draw.addEventListener(t, hide);
+  return h("figure", { class: "lc", "data-own": "", "data-sig": sig, role: "img", "aria-label": o.label || null },
+    draw,
+    o.legend ? h("figcaption", { class: "lc-key" }, o.legend) : null);
 }
 
 /** Bucket the server's 5-minute token rows into `step`, and price them: the agent's cost split by weighted tokens.

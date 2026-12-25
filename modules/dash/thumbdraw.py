@@ -134,6 +134,38 @@ def board(f):
     return done(S.im)
 
 
+GERBER = {"F.Cu": "F.Cu", "B.Cu": "B.Cu", "F.Silkscreen": "F.SilkS", "B.Silkscreen": "B.SilkS", "Edge.Cuts": "Edge.Cuts"}   # gerber.py's names for the layers a board shows
+
+
+def gerbers(f):
+    """The set in a zip (its first one), or one Gerber or drill file by itself."""
+    G = beside("gerber"); zipped = f.suffix.lower() == ".zip"; some = G._list(f)[1] if zipped else []
+    if zipped and not some: raise Bad("there are no Gerbers in this zip")
+    layers = G.read_set([f], some[0] if some else None)[0]; cu = lambda n: GERBER.get(n, n if re.fullmatch(r"In\d+\.Cu", n) else "")
+    if not layers: raise Bad("this isn't a Gerber or a drill file")
+    if len(layers) > 1: layers = [L for L in layers if L.drill or cu(L.base)] or layers
+    whole = [G.extent(o) for L in ([L for L in layers if L.base == "Edge.Cuts" and L.objs] or layers) for o in L.objs]
+    if not whole: raise Bad("nothing is drawn in these files")
+    mm = G.MM; S = Sheet((min(b[0] for b in whole) / mm, -max(b[3] for b in whole) / mm, max(b[2] for b in whole) / mm, -min(b[1] for b in whole) / mm), BOARD); ground = S.im; many = len(layers) > 1
+    for L in sorted(layers, key=lambda L: 80 if L.drill else rank(cu(L.base)) or 0):
+        if late(): break
+        S.im = Image.new("L", ground.size, 255 if L.neg else 0); S.d = ImageDraw.Draw(S.im); least = 1.3 if L.base == "Edge.Cuts" else .4   # a mask: what a file rubs out must leave the layers under it be
+        def fill(q, on, x=0, y=0):
+            for i in range(0, len(q), 8): S.poly([((q[i + j] + x) / mm, -(q[i + j + 1] + y) / mm) for j in (0, 2, 4, 6)], on)
+        for n, o in enumerate(L.objs):
+            if n % 2000 == 1999 and late(): break
+            k = o[0]; on = 255 if bool(o[G.dark_at(o)]) != bool(L.neg) else 0
+            if k == "r": fill(G.sweep(o[1]), on); continue
+            a, tf = (o[3], o[4]) if k == "f" else (o[5], o[6]) if k == "s" else (o[8], o[9]); r = a.size[0] / 2 / mm * (tf[2] if tf else 1) if a.kind == "C" else 0; ends = [o[1:3]] if k == "f" else [o[1:3], o[3:5]]
+            if k == "s" and r: S.line([(x / mm, -y / mm) for x, y in ends], 2 * r, on, least)
+            elif k != "f": fill(G.drawn(o)[0], on)
+            if r and (k != "f" or len(a.size) < 2):
+                for x, y in ends: S.disc(x / mm, -y / mm, r, on, .3)
+            elif k == "f": fill(a.quads(tf), on, *ends[0])
+        ground.paste(BOARD if L.drill and many else COL.get(cu(L.base)) or "#99AAAA", mask=S.im)
+    S.im = ground; return done(ground)
+
+
 def pad(C, n, x, y, w, h, r, kind):
     """A pad's copper as polygons on the board."""
     put = lambda q: [(x + dx, y + dy) for dx, dy in (C.rot(a, b, r) for a, b in q)]
@@ -645,6 +677,7 @@ def draw(f):
     if e == ".raw": return spice(f)
     if e == ".vcd": return waves(f)
     if e in (".png", ".jpg", ".jpeg", ".webp"): return picture(f)
+    if e in (".zip", ".gbr", ".gtl", ".gbl", ".gts", ".gbs", ".gto", ".gbo", ".gtp", ".gbp", ".gko", ".gm1", ".drl", ".xln"): return gerbers(f)
     raise Bad("no small picture for this kind of file")
 
 

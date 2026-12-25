@@ -1061,7 +1061,7 @@ def focus_nudge(name, rec):
     The summary reminder comes once per result, not once per run: the mark holds when it was last given, and only a result posted
     after that is asked about, so an agent that ignores it is not held. Once per run missed a result posted after the first
     reminder (a70a4, chipflow-build-195) and a thread filed at this very Stop, whose ask had used the run's one reminder
-    (ad78e, a552f): projects/rsi-lab/pickup_causes.py, thread rsi-lab-pickups. Results from the EARLIER_S before the run count
+    (ad78e, a552f): projects/rsi-lab/pickup_causes.py, thread rsi-lab-pickups. Results from before the run count (focus.look_back)
     too, when posted after the last reminder: a run that dies on an expired login gets no Stop (a12a5, 11-30)."""
     thread = rec.get("thread")
     if os.environ.get("HIVE_DOOR") or not rec.get("at") or not thread or WARDEN.fullmatch(name): return None
@@ -1069,14 +1069,14 @@ def focus_nudge(name, rec):
     try:
         import focus
         at = dt.datetime.fromisoformat(rec["at"]); since = (at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)).timestamp()
-        results_from = since - focus.EARLIER_S
+        back = focus.look_back(name, since)
+        results_from = back
         try:
             _, last = f.read_text().split()
             results_from = max(results_from, float(last))
         except (OSError, ValueError): pass
         posts = focus.board_posts(); st = focus.state()  # once: a state() per thread posted in took ~1.3 s each, and a run in 9 threads (aef1b, 11-23 19:08) ran the Stop hook past its 10 s timeout, so it was killed before asking
         summary = "\n\n".join(focus.summary_nudges(name, thread, results_from, posts, st=st))
-        back = since - focus.EARLIER_S
         ths = focus.threads_posted(name, thread, since, posts)
         ths += [th for th in focus.threads_posted(name, thread, back, posts) if th not in ths]  # this run's first
         msg = "\n\n".join(x for x in (summary, *(focus.file_nudge(name, th, back, posts, st=st, run_since=since) for th in ths)) if x)

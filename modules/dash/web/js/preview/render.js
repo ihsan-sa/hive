@@ -14,6 +14,7 @@ import { jsonTree } from "./json.js";
 import { KB_API } from "../ui/kbapi.js";
 import { icon } from "../ui/icons.js";
 import { backBeside, fullOver } from "../ui/kit.js";
+import { isSet } from "../ui/gerbersets.js";
 
 const TEXT_MAX = 8 * 1048576, SHOW_MAX = 1500000;
 const LANG = { py: "python", pyi: "python", sh: "bash", bash: "bash", zsh: "bash", c: "c", h: "c", cc: "cpp", cpp: "cpp", cxx: "cpp", hpp: "cpp", hh: "cpp",
@@ -232,10 +233,11 @@ export async function render(it, { source, mode, signal } = {}) {
     if (k === "kicad") return { node: (await import("./cad.js")).cadView(it, { signal }), source: true };
     if (k === "model3d") return { node: (await import("./model3d.js")).modelView(it, { signal }) };
     if (k === "chip") return { node: (await import("./chip.js")).chipView(it, { signal }) };
+    if (k === "gerber" || isSet(it)) return { node: (await import("./gerberset.js")).gerberSetView(it, { signal }), source: k === "gerber" };
     return { node: (await import("./traces.js")).tracesView(it, { signal }), source: true };
   }
   if ((k === "model3d" || k === "chip") && !source) return noPreview(it, S.offline ? "Drawings need a connection to your Hive." : fullOver() ? ["Full mode has ended. Sign in again to see the drawing.", " ", backBeside()] : can("files") ? "This drawing doesn't show here." : "Your sign-in can't show drawings.");
-  if (k === "kicad" || k === "model3d" || k === "plot") k = "code";
+  if (k === "kicad" || k === "model3d" || k === "plot" || k === "gerber") k = "code";
   if (it.kb) {   // the Knowledge API gives images and PDFs as bytes and everything else as text, so the rest shows as text
     if (["video", "audio", "xlsx", "docx", "pptx"].includes(k)) return noPreview(it, "This kind of project file doesn't show here yet. Attach it to a message to preview it.");
     // A project page (html) runs in the panel, and a drawing (svg) shows as a picture, both through the server, redacted (R111).

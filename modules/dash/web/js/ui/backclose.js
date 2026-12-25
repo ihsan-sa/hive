@@ -88,7 +88,9 @@ function panelBack() {
     return true;
   };
   // detail, param: what the open panel shows and its ?panel= value, for split() after a landing that lost it (below).
-  let detail = null, param = null;
+  // named: whether the address named what the panel showed last. The Files list that opens by itself has no address and no entry; a file opened
+  // over it gets one, or Back would leave the page with the file (12241450c1ef).
+  let detail = null, param = null, named = false;
   const split = () => {
     if (!open || (history.state && history.state[PV])) return;
     const top = location.href;
@@ -103,7 +105,7 @@ function panelBack() {
   addEventListener("previewchange", e => {
     const now = document.body.hasAttribute("data-pv"), was = open; open = now;
     if (now) { detail = e.detail; if (pvParam()) param = pvParam(); }
-    if (now && !was) queueMicrotask(split);   // after preview.js has written ?panel= (mark, then addr)
+    if (now) queueMicrotask(() => { const had = was && named; named = !!pvParam(); if (!was || (named && !had)) split(); });   // after preview.js has written ?panel= (mark, then addr)
     else if (!now && was) {
       if (byBack) { byBack = false; return; }
       if (history.state && history.state[PV]) {   // closed by hand: lands on the page without ?panel=, which closes nothing

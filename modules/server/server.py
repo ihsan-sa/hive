@@ -221,7 +221,8 @@ def backup_setup(dest):
         (STATE / "backup.json").unlink()
         sys.exit(f"Couldn't set up a backup at {dest}: {(r.stderr if r else 'restic did not finish').strip()}\nNothing is scheduled. For a destination that needs a login, put its settings in {STATE}/backup.env.")
     UNITS.mkdir(parents=True, exist_ok=True)
-    (UNITS / "hive-server-backup.service").write_text("[Unit]\nDescription=Hive backup (module server)\n\n[Service]\nType=oneshot\nEnvironment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin\nExecStart=%h/.local/bin/server backup now\nNice=15\nIOSchedulingClass=idle\n")
+    h, own = (HOME, f"Environment=HOME={HOME}\n") if (HOME / ".hive-account").exists() else ("%h", "")   # a Hive in a folder of someone's account: systemd's %h and HOME are the account's own
+    (UNITS / "hive-server-backup.service").write_text(f"[Unit]\nDescription=Hive backup (module server)\n\n[Service]\nType=oneshot\n{own}Environment=PATH={h}/.local/bin:/usr/local/bin:/usr/bin:/bin\nExecStart={h}/.local/bin/server backup now\nNice=15\nIOSchedulingClass=idle\n")
     (UNITS / TIMER).write_text("[Unit]\nDescription=Hive backup every day (module server)\n\n[Timer]\nOnCalendar=daily\nRandomizedDelaySec=2h\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n")
     run("systemctl", "--user", "daemon-reload")
     t = run("systemctl", "--user", "enable", "--now", TIMER)

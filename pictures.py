@@ -16,7 +16,7 @@ WAIT_S = float(os.environ.get("HIVE_PICTURE_WAIT_S") or 100)   # one call: an ag
 GIVE_UP_S = 420   # a picture took 56 s and an edit 79 s; one held this long is waiting for something that may take hours
 LATE = "the picture didn't come back in time."
 SVG = "Nothing was sent. Draw it yourself as an ```svg block in your reply, and say in one line why it isn't a real picture: {why}"
-NO_LOGIN = "a real picture needs a ChatGPT sign-in, which they can add in Settings, under Accounts."
+NO_LOGIN = "a real picture needs a ChatGPT sign-in on a paid plan, which they can add in Settings, under Accounts."
 
 def ready():
     """(provider name, None) for a ChatGPT sign-in that can work now, else (None, why, in words for the person)."""
