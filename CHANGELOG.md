@@ -4,6 +4,11 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Installers retry downloads, fewer checks on your list, 2026-12-25
+
+- The Windows and Mac installers now retry a download the server refuses for a moment, so one busy reply no longer stops the install.
+- The Hive checks an ask on your list against what you put away at most once an hour while only agents are posting about it. When you write something, it still checks at once.
+
 ## Study call: a right line that takes a detour is left alone, 2026-12-25
 
 - If you write a true line that isn't the answer yet, like "2 · (1 + 2 + ... + 40) = 40 · 41" when the sum is asked for, the tutor now waits for your next line. Before, it often circled the 2 in red.

@@ -274,6 +274,7 @@ def look(st, name, payload, now, quiet=lambda: False):
     for w in typed(payload): mine[w] = mine.pop(w, 0) + 1            # the latest last
     for w in list(mine)[:-TYPED]: del mine[w]
     for r, p in list(pages.items()):       # pages it read before that have changed
+        if SKIP.match(r): del pages[r]; continue                  # noted before SKIP left it out
         try:
             if (mt := when(r)) == p["mt"]: continue
             text = text_of(r); body = flat(text); miss = [k for k, u in p["seen"].items() if norm(u[1]) not in body]
