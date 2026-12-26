@@ -163,7 +163,7 @@ export function leftAnswer(U, t = now()) {
   const F = forecast(U, planUse(U), t), out = F.all.is === "out" ? F.all.at - t : F.all.is === "used" ? 0 : null;
   const act = activeUse(U, t), nowLeft = act ? Math.max(0, 100 - Math.round(act.pct)) : 0;
   const w5 = act && (act.five || (act.tight && act.tight.pct >= 75 ? act.tight : null)), one5 = !!(w5 && w5.name);   // one account's window beside others with room: only when it runs low, by name, never as an alarm
-  let lead, tone = null, lines;   // lines: the answer's sentences, drawn one by one (says) so each is found in the language tables
+  let lead, tone = null, lines, told = false;   // told: the figures say all of it, so a page that shows them leaves the sentence out; lines: the answer's sentences, drawn one by one (says) so each is found in the language tables
   const su = (S.app && S.app.setup) || {};   // a Codex login, a key or a fallback chain: runs still start, so this never says the Hive stopped (core/model.js limitStop)
   if (signInFirst(U)) { lead = "Sign in again to Claude. New agents wait until you do."; lines = [lead]; tone = "bad"; }
   else if (!live.length && !su.other && !su.fallback) {
@@ -174,6 +174,7 @@ export function leftAnswer(U, t = now()) {
     const comes = whole && (F.all.is === "unknown" || (F.all.is === "out" && whole > F.all.at)) ? (whose ? `${whose} comes back first, ${when(back, t)}.` : `It comes back in full ${when(whole, t)}.`) : null;
     lines = [allRuns(F, U, t), comes].filter(Boolean); lead = lines.join(" ");
     if (out != null) tone = "warn";
+    told = !!live.length && (F.all.is === "out" || F.all.is === "left");
   }
   // Short labels, one fact each (the person, 2026-11-04). "Left now" is the accounts the hive can run on now, weighted by plan.
   const tot = totalUse(us, t);
@@ -188,7 +189,7 @@ export function leftAnswer(U, t = now()) {
       note: out != null ? (out ? `${dayName(t + out).split(",")[0]} ${clock(t + out)}, ` : "") + (F.how === "week" ? "at this week's average pace" : "at the last 6 hours' pace") : lasts ? "lasts until it resets" : "no recent pace", tone: out != null ? "warn" : null } : null,
     tot ? { label: "Left overall", value: Math.max(0, 100 - Math.round(tot.pct)) + "%", meter: { value: 100 - tot.pct, tone: tUsed(tot.pct), label: "weekly left, all accounts" }, note: `of ${tot.cap} Pro-weeks, all accounts` } : null,
   ].filter(Boolean);
-  return { lead, lines, tone, figures, account: us.length > 1 ? l.name : null };
+  return { lead, lines, tone, told, figures, account: us.length > 1 ? l.name : null };
 }
 
 /** The answer: can new runs start, and for how long at this pace? */

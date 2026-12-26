@@ -1028,7 +1028,7 @@ export function sameAct(a, b) {
 const otherNames = (a, b, A, B) => actNames(a).some(w => !B.has(w)) && actNames(b).some(w => !A.has(w));
 /** The `yes:` lines of a text: what an Approve card offers, and what a press on it sends. */
 const yesLines = t => [...String(t || "").matchAll(/^[ \t`>]*((?:yes, standing|withdraw standing|yes):[ \t]*.+)$/gim)].map(m => m[1].replace(/[`\s]+/g, " ").trim().toLowerCase());
-const yesLine = p => yesLines(p && p.text)[0] || "";
+export const yesLine = p => yesLines(p && p.text)[0] || "";
 /** An agent's newer For you line b puts its older one a another way, so one stands for both: the same act, or two words and half of the shorter's (they are one agent's, one after the
  *  other). Never two approvals of different lines. */
 function restates(a, b) {

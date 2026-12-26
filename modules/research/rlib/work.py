@@ -240,7 +240,7 @@ def llm_judge(cmd, rows):
     except (OSError, subprocess.TimeoutExpired, ValueError) as e:
         return {}, "--llm: no reply in 300 s" if isinstance(e, subprocess.TimeoutExpired) else f"--llm: {e}"
     if r.returncode: return {}, f"--llm exited {r.returncode}"
-    flat = lambda s: f" {' '.join(re.findall(r'[^\W_]+', fold(s)))} "
+    flat = lambda s: " " + " ".join(re.findall(r"[^\W_]+", fold(s))) + " "
     asked, got = {str(x["id"]): flat(x["claim"]) for x in rows}, collections.defaultdict(list)
     for l in r.stdout.splitlines():
         p = [x.strip() for x in l.strip().strip("|").split("|")]
@@ -1846,7 +1846,7 @@ def dismissive_ai_why(r, page, must):
         said += [" ".join((m.group(1) or m.group(2)).split()) for m in OWN_QUOTE.finditer(span) if PRONOUN_SAID.match(span, m.end())]
     ai = [q for q in dict.fromkeys(said) if any(people.term_regex(m).search(fold(q)) for m in must)]
     if not ai or not all(AI_DISMISS.search(fold(q)) for q in ai): return ""
-    return f"its only AI words of theirs dismiss AI (\u201c{ai[0][:120].rstrip(",;: ")}\u201d): no AI work of theirs"
+    return f"its only AI words of theirs dismiss AI (\u201c{ai[0][:120].rstrip(',;: ')}\u201d): no AI work of theirs"
 
 
 TITLE_NOTE = "its signal page gives them as "

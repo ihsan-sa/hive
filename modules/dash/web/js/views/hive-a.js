@@ -412,11 +412,11 @@ function usage(ctx) {
   const A = leftAnswer(U, t), logins = U.logins || [], wk = weekStart(t);
   const provs = Object.keys(U.providers || {}).filter(k => !k.startsWith("_")).map(k => providerRow(k, U.providers[k], U.providers._checked));
   const out = [
-    h("p", { class: "hv-answer", "data-key": "u:lead", "data-tone": A.tone }, says(A.lines)),
+    A.told ? null : h("p", { class: "hv-answer", "data-key": "u:lead", "data-tone": A.tone }, says(A.lines)),   // the figures give the run-out and the next reset (the person asked for them, 110401065a04): the sentence is for what they can't say
     A.figures.length ? h("div", { class: "hv-figs", "data-key": "u:figs" }, A.figures.slice(0, 4).map((f, i) => fig("u" + i, f.label, f.value, f.note))) : null,
-    graphSec(U, ctx, t),
     h("section", { class: "hv-sec", "data-key": "u:logins" }, h("h3", null, logins.length > 1 ? "Accounts" : "Account"),
       logins.length ? h("ul", { class: "hv-logins", "aria-label": "Each account's week" }, logins.map(l => loginLi(U, l, t))) : h("p", { class: "hv-none" }, "No Claude account yet. Sign in under Settings.")),
+    graphSec(U, ctx, t),
     (c => c ? h("section", { class: "hv-sec", "data-key": "u:plans" }, h("h3", null, "How your plans are used"), c) : null)(planChoice(U, ctx.update)),
     h("section", { class: "hv-sec hv-stats", "data-key": "u:spent" }, done && Object.keys(U.files).length ? h("p", { class: "hv-note" }, `Work done: ${money(done.Today)} today, ${money(done["This week"])} since Monday, at API list prices. The plans cost the same whatever this says.`) : null, fold("usage", ctx))];
   if (F.usage) {

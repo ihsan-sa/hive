@@ -1,0 +1,12 @@
+{
+  "goal": "deans of AI programs at two Ohio colleges",
+  "orgs": ["Columbus State Community College", "Sinclair Community College"],
+  "angles": ["\"{org}\" dean artificial intelligence", "\"{org}\" news release artificial intelligence program"],
+  "roles": "dean|director|chair",
+  "must": ["artificial intelligence", "AI"],
+  "target": 2,
+  "per_org": 1,
+  "workers": 2,
+  "max_seconds": 600,
+  "out": "hunt-out"
+}

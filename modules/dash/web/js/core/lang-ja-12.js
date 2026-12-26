@@ -16,6 +16,7 @@ const msgW = (head, mine, who) => {
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
 const SELF = {
+  "This page has no room left to keep more.": "このページには、これ以上保存する空きがありません。",   // rich/keep.js: a chat page that saves too much
   "How to update": "更新のしかた",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "このリンクは無効になりました。ここにある内容は引き続き読めますが、新しいメッセージは届きません。",
   "Can't reach the conversation right now. Trying again…": "今は会話に接続できません。再試行しています…",

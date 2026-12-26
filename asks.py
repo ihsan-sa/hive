@@ -103,8 +103,23 @@ def live_names():
 
 def open_items(items): return [e for e in items.values() if e.get("status") not in CLOSED]
 
-def moving(items, posts=None, t=None, live=None):
+def last_ends(path=None, tail=4_000_000):
+    """agent -> when its last run ended (ISO), from the end of the log: a few days of it, and moving() asks about hours."""
+    out = {}
+    try:
+        with open(path or HOME / "log.jsonl", "rb") as f:
+            f.seek(0, 2); f.seek(max(0, f.tell() - tail)); lines = f.read().decode(errors="replace").splitlines()
+    except OSError: return out
+    for ln in lines:
+        if '"end"' not in ln: continue
+        try: r = json.loads(ln)
+        except ValueError: continue
+        if isinstance(r, dict) and r.get("event") == "end" and r.get("name") and str(r.get("at", "")) > out.get(r["name"], ""): out[r["name"]] = r["at"]
+    return out
+
+def moving(items, posts=None, t=None, live=None, ends=None):
     """For each entry not closed: when it last moved (an agent post in its thread, or its owner alive), as ISO or None."""
+    if ends is None: ends = last_ends() if posts is None else {}   # a caller's own posts (tests, replays): no live log beside them
     posts = board() if posts is None else posts; t = t or now(); live = live_names() if live is None else live
     last, by_agent = {}, {}
     for p in posts:
@@ -120,6 +135,9 @@ def moving(items, posts=None, t=None, live=None):
         # the owner working in other threads (it delegated this ask to child agents) counts too: 2026-11-25 k2999 tripped while its owner posted in friction-chase
         ob = by_agent.get(str(e.get("owner") or ""))
         if ob and ob > (m or ""): m = ob
+        # a run that posts nothing for hours counted as moving while it lived and as idle since its last post the moment it ended:
+        # k5259 tripped 12-26 10:01:59Z, 16 s after a7a72's 5 h 20 min run
+        if (end := ends.get(str(e.get("owner") or ""))) and end > (m or "") and end <= iso(t): m = end
         if e.get("owner") in live: m = iso(t)
         if e.get("status") == "owned" and e.get("updated") and (t - dt.datetime.fromisoformat(e["updated"])).total_seconds() < OWN_GRACE_S: m = max(m or "", e["updated"])
         out[e["id"]] = m
@@ -139,9 +157,9 @@ def not_due(e, t=None):
     d = after_date(e.get("after")) if e.get("status") == "owned" else None
     return bool(d and d > (t or now()))
 
-def orphaned(items, posts=None, t=None, live=None, after_s=MOVING_S):
+def orphaned(items, posts=None, t=None, live=None, after_s=MOVING_S, ends=None):
     """Open or owned entries nobody has moved for after_s: (entry, last move ISO or None, idle seconds)."""
-    t = t or now(); mv = moving(items, posts, t, live); out = []
+    t = t or now(); mv = moving(items, posts, t, live, ends); out = []
     for e in open_items(items):
         if e.get("status") in WAITING or not_due(e, t): continue
         m = mv.get(e["id"]); since = m or e.get("when") or e.get("at") or iso(t)   # when: the post's time, so a backfilled ask isn't "fresh"
@@ -377,13 +395,27 @@ def by_post(items, pid):
     """The open asks a board post made, for `done` given the post's id instead of the ask's (bench k1-close-ask)."""
     return [k for k, e in items.items() if e.get("post") == pid and e.get("status") not in CLOSED]
 
+def sent_back(e):
+    """When a look last put this ask back, as it was closed (closemoment.py) or a day later (closelook.py); "" for never."""
+    return max(e.get("put_back") or "", e.get("back_at_close") or "")
+
+def on_board(pid):
+    """Whether a board post has this id. Only the lines that hold it are parsed."""
+    with open(BOARD) as f:
+        for l in f:
+            if pid and pid in l:
+                try:
+                    if json.loads(l).get("id") == pid: return True
+                except (ValueError, AttributeError): pass
+    return False
+
 def same_post_again(e, evidence, why, by):
-    """Why agent `by` may not close ask `e` on this post, or None. The day-after look read that post and found a part missing, so closing on it again
+    """Why agent `by` may not close ask `e` on this post, or None. A look read that post and found a part missing, so closing on it again
     has to say what settles it. Two asks were closed again on the rejected post with no word on the missing part (k4857, k4905, 2026-12-25)."""
-    if not e.get("put_back") or str(why or "").strip() or not AGENT_RE.match(str(by).lower()): return None
+    if not (back := sent_back(e)) or str(why or "").strip() or not AGENT_RE.match(str(by).lower()): return None
     eid = re.sub(r"[\s#]", "", str(evidence)); ev = next((p for p in jsonl(BOARD) if p.get("id") == eid), None)
-    if not ev or ev.get("at", "") > e["put_back"]: return None
-    return (f"{e['id']}: not closed. {eid} is older than the second look that put this ask back. {e.get('why') or ''}\n"
+    if not ev or ev.get("at", "") > back: return None
+    return (f"{e['id']}: not closed. {eid} is older than the look that put this ask back. {e.get('why') or ''}\n"
             f"Close it on a newer post that shows the missing part, or say what settles it: hive asks done {e['id']} --evidence {eid} --why \"...\". "
             f"If the part is still owed, leave the ask open or hand it on: hive asks own {e['id']} --owner NAME")
 
@@ -400,10 +432,26 @@ def cmd_done(a):
         if no: sys.exit("\n".join(no))
         return
     e = items.get(a.id) or {}; left = getattr(a, "left", None)
+    if AGENT_RE.match(me()):   # what a close rests on has to be there to read: 16 of the agents' 2,434 closes up to 2026-12-26 named something that is no post
+        a.evidence = re.sub(r"[\s#]", "", a.evidence)
+        if not on_board(a.evidence): sys.exit(f"{a.id}: not closed. No post on the board has the id {a.evidence[:60]!r}. Post what you delivered, then close it on that post: hive asks done {a.id} --evidence POSTID")
     if (no := same_post_again(e, a.evidence, a.why, me())): sys.exit(no)
     set_status(a.id, "done", evidence=a.evidence, why=a.why); print(f"{a.id}: done ({a.evidence})")
     if left: print(f"+ {split_wait(items, e, left, a.evidence, me())['id']} waits on the person, split from {a.id}")
     elif e.get("status") == "held" and NAMES_PERSON.search(e.get("why") or ""): print(f"Its record still names a step for the person: {e['why'][:200]}\nIf that step is still owed, it needs its own row: hive asks done {a.id} --evidence {a.evidence} --left \"the step\"")   # three finished asks hid behind a record like this (lab, 11100413d290)
+def cmd_closes(a):
+    """`done` for one ask or several, then what the looks at these closes put back (closemoment.py), waited for once. One refused doesn't keep the others open."""
+    if a.left and len(a.id) > 1: sys.exit("--left is a step of one ask: close the others in a call of their own. Nothing changed.")
+    no = []
+    for k in a.id:
+        try: cmd_done(argparse.Namespace(**{**vars(a), "id": k}))
+        except SystemExit as x: no.append(str(x))
+    if (looks := sys.modules.get("closemoment")):   # not loaded when nothing here started a look
+        sys.stdout.flush()
+        try:
+            if (said := looks.heard()): print(said)
+        except Exception: pass   # the closes are written, whatever goes wrong here
+    if no: sys.exit("\n".join(no))
 HOLD_ON_PERSON = re.compile(r"\b(?:wait(?:s|ing)? (?:only )?(?:on|for)|needs?) (?:the person)\b|\bstill the person's\b|\bwait(?:s|ing)? on the person's\b", re.I)
 HOLD_OK = re.compile(r"duplicate|priorities|pause|carried|covered by|not (?:on )?the person", re.I)
 def hold_on_person(why):
@@ -893,11 +941,11 @@ def too_early(e, evidence, by, wait=None):
     ev = next((p for p in posts if p.get("id") == eid), None)
     if not ev: return f"its evidence {eid[:20]} is not a post in its thread", None
     if ev.get("at", "") <= (e.get("when") or ""): return f"its evidence {eid} is older than the ask", None
-    if ev.get("at", "") <= (e.get("put_back") or ""): return f"its evidence {eid} is older than the second look that put it back", None   # closelook.py
+    if ev.get("at", "") <= sent_back(e): return f"its evidence {eid} is older than the look that put it back", None
     if (day := after_date(e.get("after"))) and day > now(): return f"its work can't start before {e['after']}", None
     if ev.get("at", "") <= (e.get("set_at") or "") and ((said_by := str(e.get("set_by") or "").lower()) == "person" or AGENT_RE.match(said_by)):
         return f"its evidence {eid} is older than what {said_by} said of it since", None
-    if wait and not e.get("put_back"): return None
+    if wait and not sent_back(e): return None
     who = str(ev.get("from", "")).lower()
     if who in NOT_AGENTS: return None if e.get("status") == "person" or who == "person" else (f"its evidence {eid} is not an agent's post", None)
     if e.get("status") == "person" or wants_answer(e.get("ask")): return None
@@ -1027,7 +1075,7 @@ def main(argv=None):
     p = sp.add_parser("show"); p.add_argument("id"); p.set_defaults(f=cmd_show)
     p = sp.add_parser("add"); p.add_argument("--post", required=True); p.add_argument("--ask", required=True); p.add_argument("--kind", default="ask", choices=("ask", "direction")); p.add_argument("--thread"); p.set_defaults(f=cmd_add)
     p = sp.add_parser("own"); p.add_argument("id"); p.add_argument("--owner"); p.add_argument("--evidence", help="the post that shows it is agent work"); p.add_argument("--why"); p.add_argument("--after", help="the work can't start before this date (YYYY-MM-DD or YYYY-MM-DDTHH:MMZ): no check or wake until then"); p.add_argument("--thread", help="the thread the work is in, when it isn't the one the ask was made in"); p.set_defaults(f=cmd_own)
-    p = sp.add_parser("done"); p.add_argument("id"); p.add_argument("--evidence"); p.add_argument("--why", default=""); p.add_argument("--left", help="a step still owed by the person: gets its own row"); p.set_defaults(f=cmd_done)
+    p = sp.add_parser("done"); p.add_argument("id", nargs="+"); p.add_argument("--evidence"); p.add_argument("--why", default=""); p.add_argument("--left", help="a step still owed by the person: gets its own row"); p.set_defaults(f=cmd_closes)
     for name, f in (("hold", cmd_hold), ("person", cmd_person), ("drop", cmd_drop), ("reopen", cmd_reopen)):
         p = sp.add_parser(name); p.add_argument("id"); p.add_argument("--why", default=""); p.set_defaults(f=f)
         if name == "hold": p.add_argument("--ends", help="what ends it: date:YYYY-MM-DD, ask:kNNNN, tier:N, release:NAME>VERSION, pr:OWNER/REPO#N, order:WHAT, other:WHAT")

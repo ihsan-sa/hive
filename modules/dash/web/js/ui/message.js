@@ -545,13 +545,15 @@ export function plainOf(q) {
   return mdPlain(t).replace(/\s+/g, " ").trim() || (/```choose/.test(q.text || "") ? tr("Questions") : "");
 }
 // Answers the person pressed that the dash posted for them (dash.py answers, and a card's one-tap choice): they read as the person's own message,
-// with only the answers. The post itself stays the dash's, unsigned, and the agent reads all of it.
-const MINE = new WeakMap();
+// with only the answers. The post itself stays the dash's, unsigned, and the agent reads all of it. One pressed on a card with no agent's post behind it
+// replies to nothing: the card's words, which end its line (dash.py card_words), stand over it, where the message it answers would be.
+const MINE = new WeakMap(), CARD_SAID = / The card says: \u201c([\s\S]*)\u201d\s*$/;
+const cardSaid = p => (p.reply_to ? "" : (CARD_SAID.exec(String(p.text || "")) || ["", ""])[1]);
 export function shownAs(p) {
   if (!p || p.from !== "dash") return p;
   const t = String(p.text || ""), one = ONE_TAP.exec(t), all = !one && ANSWER_TAIL.test(t) && isAnswers(p) ? answersShown(t) : "";
   if (!one && !all) return p;
-  if (!MINE.has(p)) MINE.set(p, { ...p, from: "person", pressed: true, disp: one ? one[1] : all });
+  if (!MINE.has(p)) MINE.set(p, { ...p, from: "person", pressed: true, disp: one ? one[1] : all, about: one ? cardSaid(p) : "" });
   return MINE.get(p);
 }
 function quote(p, words = "") {
@@ -690,7 +692,7 @@ function relayNote(p, opts = {}) {
 // its own (the person, 11281430c4d4 and 122519219a7b). A press opens the words cut short. The files keep their place under it.
 const NOTE_TAIL = /\n+\(Attached by the dash: [^\n]*Not a signed message\.\)\s*$/, NOTE_OPEN = new Set();
 const DONE_NOTE = /^✓ Done\. The person pressed Done /;
-export const isAppNote = p => p.from === "dash" && !!p.reply_to && (NOTE_TAIL.test(String(p.text || "")) || DONE_NOTE.test(String(p.text || "")));
+export const isAppNote = p => p.from === "dash" && (DONE_NOTE.test(String(p.text || "")) || !!p.reply_to && NOTE_TAIL.test(String(p.text || "")));
 function noteWords(p) {   // [the app's words, what they are about]
   const t = String(p.text || "").replace(NOTE_TAIL, "").trim();
   let m = /^The person's message above answers this item[^\n]*:\n([\s\S]*)$/.exec(t);
@@ -698,7 +700,7 @@ function noteWords(p) {   // [the app's words, what they are about]
   if (/^Feedback on the app, from the /.test(t)) return ["From the feedback form", ""];
   if ((m = /^Pictures of the boxes in the person's notes above(?: on (.+?))?: one per box/.exec(t))) return ["Your boxes", m[1] || ""];
   if ((m = /^About (~\/.+?), open in the dash editor:/.exec(t))) return ["About", m[1]];
-  if (DONE_NOTE.test(t)) return ["Done", ""];
+  if (DONE_NOTE.test(t)) return ["Done", cardSaid(p)];
   return ["", t];
 }
 function appNote(p, opts = {}) {
@@ -788,7 +790,7 @@ function appMessage(p, opts) {
       messageHead(p, { ...opts, asks }),
       relayLine(p),
       rootApproval(p),   // rootwarden approved and did it: a card at the top of its reply (rootword.js)
-      p.reply_to && !(said && said.querySelector(".msg-q")) ? quote(p) : null,
+      p.reply_to && !(said && said.querySelector(".msg-q")) ? quote(p) : p.about ? quoted({ th: p.th, quote: { who: "Needs you", text: p.about } }) : null,
       said,
       boxes.length ? h("div", { class: "msg-boxes", "data-key": "boxes" }, boxes.map(id => boxEmbed(p.id, id))) : null,
       messageFiles(p, docs),

@@ -4,6 +4,23 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Every question in "Needs you" can be answered where it opens, 2026-12-26
+
+- A question in **Needs you** now has the same buttons and the same time in the chat it opens. Before, some chats showed no Yes or No, and the list could say "2 hours ago" for a question asked two days ago.
+- **Yes** on a line of a project's card now sends your answer to the agent that asked. Before, some of those lines had an Approve button that opened the message box and stopped there.
+- When no agent has written in a chat yet, Yes is refused and the card says so. Before, the card went and nobody read the answer.
+- A request to approve that an agent sends with `hive approve ask` is asked once in its chat, with the buttons it has in the list.
+
+## Smaller fixes, 2026-12-26
+
+- A command that would shut down the Hive by accident is refused in more cases, also when the process number comes from a variable or a search.
+- Your new messages no longer make the Hive re-check every open request at once. It checks each one once an hour, so a request you've already settled may stay on the list up to an hour longer.
+- When no Claude account can take work, the notice now names the accounts you switched off that still have room, how much of each one's week is left, and where to switch it back on.
+- When an agent edits a file, it's told which other agents are working in that folder right now.
+- In **Yours**, a message with a drawing or a small page in it now says "(a page)" or "(a chart)" in the list. Before, the row showed the start of its code.
+- A question on a project's page now has the same buttons and the same time as in **Blocked on you**. Before, the page could show Approve and Deny where the list had Yes and No, or give the question another day.
+- A question you put off with **Later** is gone from its project's page too. Before, it could come back there as a line with a **Done** button.
+
 ## Every board opens in the Real look, and a plainer Blocked on you, 2026-12-26
 
 - A board's 3D tab now opens in the **Real look** by itself on every Hive, with the ray tracer or without it. Before, a Hive without the ray tracer showed the plain view until you pressed **Real look**. The button still turns it off and on.

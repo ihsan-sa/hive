@@ -10,9 +10,13 @@ A file in a git worktree of a repo under ~ (a $TMPDIR checkout of core) counts a
 behind config.json "overlap_note" (on unless set false). Stdlib only and cheap: it runs after every tool call, and never raises
 into the hook (its caller guards).
 
+The same note then names the agents at work beside the editor (blind panel R15-1, 2026-12-26: in 53% of the runs that shared a module or
+project with a live agent, neither named the other): running now, and in the thread they run in changed other files of the same area() in the
+last day. Once a run per agent; core counts a file at a time, so it stays quiet there.
+
 A resumed wake (starter.py) gets near(): who else changed this agent's files in the last day.
 
-  overlap.py who PATH...   who edited these files in the last day (for a look by hand)
+  overlap.py who PATH...   who edited these files, or anything in these folders, in the last day (for a look by hand)
 
 Crowds (the person, 2026-11-30, post 113015026e3d: about 20 agents on the dash at once, "The Hive needs to be able to identify and solve
 issues like this on its own"): crowds() finds an area (modules/X, projects/X, dist/X, else the file) that 8+ agents in 6+ threads changed
@@ -41,6 +45,7 @@ COORD = ("WORKLIST.md", "goals.md", "person.md", "CHANGELOG.md")   # lists many 
 CONTRACTS = ("INTERFACES.md",)   # many write a split's contract: not the file that makes a crowd (projects/fusion 12-14); still co-edit noted
 TESTFILE = re.compile(r"(^|/)(tests?/|test_[^/]*$|\.github/workflows/)|\.test\.[mc]?[jt]s$")   # each new check adds its own case, or its line in CI: nor is a test or CI file (modules/pcb-flow 12-24, platforms.yml 12-25)
 MODDOC = re.compile(r"^modules/[^/]+/(docs/.*|README)\.md$")   # a module's manual, where each change adds its own note: nor is that (pcb-flow playbook 12-24)
+JOURNALS = ("projects/hive-meta/load.md",)   # a measurement log each run appends its own section to: nor is that (12-26, 3 threads, its one shared file); still co-edit noted
 def shared(paths): return [p for p in paths if os.path.basename(str(p)) not in COORD]
 WINDOW_H, TAIL = 24, 2_000_000   # hours an edit counts; bytes of the log read back (a day is ~1-2k edits of ~150 bytes)
 SCOPE = ("core/", "modules/", "projects/", "kb/", "dist/", "bin/", ".claude/")   # a scratch file or the board is nobody's work
@@ -156,24 +161,56 @@ def others(name, thread, paths, t=None, log=None):
             if e["agent"] not in found or e["t"] > found[e["agent"]]["t"]: found[e["agent"]] = e
     return found
 
-def status_of(agent):
-    """What the agent last said it is on (`hive me`), or ""."""
+def said(agent):
+    """(what the agent last said it is on (`hive me`), when), or ("", 0). A standing `--about` line isn't one. An @ is dropped, so copying it wakes nobody."""
     try: lines = (STATE / "agent-status.jsonl").read_text(errors="replace").splitlines()[-2000:]
-    except OSError: return ""
+    except OSError: return "", 0
     for l in reversed(lines):
         try: e = json.loads(l)
         except ValueError: continue
-        if e.get("name") == agent: return str(e.get("text") or "")[:140]
-    return ""
+        if isinstance(e, dict) and e.get("name") == agent and e.get("text"):
+            at = e.get("at")
+            return re.sub(r"@(?=\w)", "", " ".join(str(e["text"]).split()))[:140], at if isinstance(at, (int, float)) else 0
+    return "", 0
+
+def status_of(agent): return said(agent)[0]
 
 def ago(s):
     s = max(0, int(s))
-    return f"{round(s / 60)} min" if s < 5400 else f"{round(s / 3600)} h"
+    return f"{round(s / 60)} min" if s < 5400 else f"{round(s / 3600)} h" if s < 172800 else f"{round(s / 86400)} days"
 
 def area(path):
     """What a crowd is counted over: modules/X, projects/X, dist/X; any other file alone (core is many independent files)."""
     s = str(path).split("/")
     return "/".join(s[:2]) if s[0] in ("modules", "projects", "dist") and len(s) > 2 else str(path)
+
+def folders(agent, log, most=3):
+    """The folders this agent changed last, newest first: modules/X, projects/X or dist/X whole, else the file's own folder."""
+    out = []
+    for e in reversed(log):
+        if e.get("agent") != agent or not e.get("path"): continue
+        a = area(e["path"])
+        d = os.path.dirname(a) if a == e["path"] else a
+        if d not in out: out.append(d)
+        if len(out) == most: break
+    return out
+
+def running():
+    """{agent: the thread it runs in} from ~/run. The starter removes a record when its run ends. The pid isn't tried: from inside a sandbox no other agent's shows."""
+    out = {}
+    for f in (HOME / "run").glob("*.json"):
+        try: r = json.loads(f.read_text()); out[r["name"]] = str(r.get("thread") or r.get("post") or "")
+        except (OSError, ValueError, TypeError, KeyError, AttributeError): continue
+    return out
+
+def beside(name, thread, paths, t, log):
+    """{agent: its latest edit} for agents in other threads, running now, whose edits in that same thread touched the area() of these paths
+    in the window. An agent since woken for something else isn't at work there. An area with a lead is left to its lead."""
+    areas = {a for p in shared(paths) if (a := area(p)) != p} - set(leads(t))
+    if not areas: return {}
+    live = running()
+    log = [e for e in log if live.get(e.get("agent")) and live[e["agent"]] == e.get("thread") and area(e.get("path", "")) in areas]
+    return others(name, thread, set(shared({e["path"] for e in log})), t, log)
 
 def crowd_files(a, files):
     """Whether the area's shared files make it a crowd: one changed from CROWD_SHARED threads by 2+ agents (one agent's threads are no crowd).
@@ -193,7 +230,7 @@ def crowds(t=None, log=None):
         a = area(e.get("path", ""))
         if a.startswith("core/"): continue   # git keeps every change to core: one busy file is no crowd (core/starter.py 12-24)
         A.setdefault(a, set()).add(e["agent"]); T.setdefault(a, set()).add(e.get("thread"))
-        F.setdefault(a, {}).setdefault(e.get("path"), set()).update(() if os.path.basename(e.get("path", "")) in CONTRACTS or TESTFILE.search(e.get("path", "")) or MODDOC.search(e.get("path", "")) else ((e.get("thread") or e["agent"], e["agent"]),))
+        F.setdefault(a, {}).setdefault(e.get("path"), set()).update(() if os.path.basename(e.get("path", "")) in CONTRACTS or e.get("path") in JOURNALS or TESTFILE.search(e.get("path", "")) or MODDOC.search(e.get("path", "")) else ((e.get("thread") or e["agent"], e["agent"]),))
         if e["t"] >= t - HOT_S: H.setdefault(a, set()).add(e["agent"])
     out = [(a, sorted(A[a]), sorted(x for x in T[a] if x), sorted(H.get(a, ()))) for a in A
            if len(A[a]) >= CROWD_AGENTS and len(T[a]) >= CROWD_THREADS and len(H.get(a, ())) >= CROWD_HOT
@@ -239,24 +276,40 @@ def lead_note(name, thread, paths, seen_file, t=None):
                      f"request), end with @{v['agent']}, and let the lead fold it in with the rest. Read the thread first (hive read --thread "
                      f"{v.get('thread') or 'T'} --since 6h): your change may already be in hand." for a, v in hit.items())
 
+def beside_note(hits, t, most=3):
+    """The lines naming who else is at work in the area. No @ before a name: a copied line must wake nobody."""
+    if not hits: return ""
+    by = sorted(hits.items(), key=lambda x: -x[1]["t"])
+    where = sorted({area(e["path"]) for _, e in by})
+    lines = []
+    for a, e in by[:most]:
+        st, at = said(a)
+        lines.append(f"- {a}, in thread {e.get('thread')}: changed {e['path']} {ago(t - e['t'])} ago" + (f". It said {ago(t - at)} ago it is on: {st}" if st else ""))
+    more = f"\n({len(by) - most} more: python3 ~/core/overlap.py who {' '.join(where)})" if len(by) > most else ""
+    return (f"Also at work in {' and '.join(where)} right now, on other files than yours:\n" + "\n".join(lines) + more
+            + "\nIf your change could meet theirs, read their thread first (hive read --thread THREAD --since 24h) and tell them there.")
+
 def note(name, rec, payload, seen_file, t=None):
-    """Log this call's edits; the lines for the editor when another agent changed the same files (once a run per other agent)."""
+    """Log this call's edits; the lines for the editor when another agent changed the same files, then when one is at work in the same
+    module or project (each once a run per other agent)."""
     paths = edited(payload)
     if not paths: return ""
     t = time.time() if t is None else t
     thread = thread_of(rec)
-    hits = others(name, thread, shared(paths), t) if shared(paths) else {}   # read before this call's edits are logged
+    log = recent(t) if shared(paths) else []   # read before this call's edits are logged
     record(name, thread, paths, t)
     if not note_on(): return ""
     led = lead_note(name, thread, paths, seen_file, t)
     if led: return led   # the lead note says where to go; the pairwise one would only add names
-    if not hits: return ""
+    hits, close = others(name, thread, shared(paths), t, log), beside(name, thread, paths, t, log)
+    if not hits and not close: return ""
     try: told = set(Path(seen_file).read_text().split())
     except OSError: told = set()
     new = {a: e for a, e in hits.items() if a not in told}
-    if not new: return ""
+    close = {a: e for a, e in close.items() if not {a, "near:" + a} & (told | set(new))}   # told of a neighbour, it still hears when they meet in one file
+    if not new and not close: return ""
     Path(seen_file).parent.mkdir(parents=True, exist_ok=True)
-    with open(seen_file, "a") as f: f.write("".join(a + "\n" for a in new))
+    with open(seen_file, "a") as f: f.write("".join(a + "\n" for a in [*new, *("near:" + a for a in close)]))
     lines = []
     for a, e in sorted(new.items(), key=lambda x: -x[1]["t"]):
         st, th = status_of(a), e.get("thread") or "?"
@@ -264,7 +317,8 @@ def note(name, rec, payload, seen_file, t=None):
                      + f".\n  Before your next edit to {e['path']}: post one line in thread {th} saying what you are changing in it, ending with @{a}"
                      + f" (read it first: hive read --thread {th} --since 24h).")
     # One action per agent, file and thread named (the old "If your changes meet, post there..." was followed by a post 9% of the time: person.md, 12-01)
-    return "Another agent changed the same file as you in the last day:\n" + "\n".join(lines)
+    same = "Another agent changed the same file as you in the last day:\n" + "\n".join(lines) if lines else ""
+    return "\n".join(x for x in (same, beside_note(close, t)) if x)
 
 def near(name, thread, since=None, t=None, log=None, most=3):
     """For a resumed wake: other agents, in other threads, that in the last day edited files this agent edited in the last day; one
@@ -289,7 +343,7 @@ def near(name, thread, since=None, t=None, log=None, most=3):
 def main(argv):
     if argv[:1] == ["who"] and argv[1:]:
         ps = [c for a in argv[1:] if (c := canon(a))]
-        for e in sorted((e for e in recent() if e.get("path") in ps), key=lambda e: e["t"]):
+        for e in sorted((e for e in recent() if any(e.get("path") == p or str(e.get("path")).startswith(p + "/") for p in ps)), key=lambda e: e["t"]):
             print(time.strftime("%m-%d %H:%M", time.gmtime(e["t"])), e["agent"], e.get("thread", ""), e["path"])
         return 0
     if argv[:1] == ["crowds"]:

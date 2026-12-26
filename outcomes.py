@@ -250,6 +250,8 @@ def parked_through(run, log, until):
     nx = sorted(r.get("at", "") for r in log if r.get("event") == "start" and r.get("name") == run["name"] and r.get("at", "") > last["started"])
     return (last["ended"], nx[0] if nx else None)
 
+MASS_KILL = 5   # agents killed from outside within two minutes: something hit them all
+
 def reap_resumed(run, log):
     """The starter reaped this run while it sat idle on a background shell, then started the same agent again on the same post (its resume after
     the shell ends). The ask runs on in that next run, which is graded with this run's posts as well (`reap_origin`), so this one is outside the
@@ -272,17 +274,27 @@ def line_stopped(run, log=()):
                                                 and r.get("at") == run.get("ended") for r in log)
 
 def died(run, log):
-    """The starter logged this run as `died` (a lost connection, a context that refilled after every compaction): it resumes the session itself."""
-    return run.get("exit") not in (0, None) and any(r.get("event") == "died" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
+    """The starter logged this run as `died` (a lost connection, a context that refilled after every compaction): it resumes the session itself.
+    A run that outlived a starter restart has no exit code, so there the `died` must come after the end (`unseen`: killed mid-turn). On 12-26 a
+    stray machine-wide kill at 12:22Z and 12:24Z cut 20 agents twice; all were resumed on their posts, and the cut runs read silent or nothing."""
+    if run.get("exit") is None: return any(r.get("event") == "died" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
+        and run["ended"] <= r.get("at", "") <= iso(dt.datetime.fromisoformat(run["ended"]) + dt.timedelta(seconds=LIMIT_S)) for r in log)
+    return run["exit"] != 0 and any(r.get("event") == "died" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
         and run["started"] <= r.get("at", "") <= iso(dt.datetime.fromisoformat(run["ended"]) + dt.timedelta(seconds=LIMIT_S)) for r in log)
 
+def mass_kill(run, log):
+    """This run died in a kill that hit MASS_KILL or more agents within two minutes (starter.py's `mass_death` is the same line, for the tries)."""
+    if not died(run, log): return False
+    t1 = dt.datetime.fromisoformat(run["ended"]); lo, hi = (iso(t1 + dt.timedelta(seconds=s)) for s in (-120, 120))
+    return len({r.get("name") for r in log if r.get("event") == "died" and r.get("why") in ("unseen", "killed") and lo <= r.get("at", "") <= hi}) >= MASS_KILL
+
 def cut_exit(run, log):
-    """The run ended on a failure: a non-zero exit, or no exit code and an `end` the starter logged as a limit or an expired login. A starter that
+    """The run ended on a failure: a non-zero exit, or no exit code and an `end` the starter logged as a limit, an expired login or a death. A starter that
     restarted mid-run adopts the run and never gets its exit code, so the 31 such ends to 2026-12-24 read as clean finishes: a1831, a8d11 (twice)
     and a9b20, cut by a limit and resumed on the same post 3-9 s later, read partial alone ($835 of that day's $1,333 of partial runs)."""
     if run.get("exit") is not None: return run["exit"] != 0
     return any(r.get("event") == "end" and r.get("by") in ("limit", "login_rejected") and r.get("name") == run.get("name")
-               and r.get("session") == run.get("session") and r.get("at") == run.get("ended") for r in log)
+               and r.get("session") == run.get("session") and r.get("at") == run.get("ended") for r in log) or died(run, log)
 
 def limit_cut(run, log, until=None):
     """A usage limit stopped this run (exit non-zero, a `limited` event for its session within LIMIT_S of its end) after it had posted, and the
@@ -314,6 +326,9 @@ def resume_carries(nxt, run, log):
     11300902d88f, lost its login at 11-30 17:30 and was resumed at 17:53 on 11292353e9c2 with no `woke`: matched on the woken post alone, its
     cut run read nothing ("only announced ... before login expired") while ad97d's identical cut was out of the score."""
     if (nxt.get("woke") or [nxt.get("post")])[0] == run.get("post"): return True
+    # a kill that hit many agents at once: the session's next start goes on with it whatever post woke it. At 12:30Z on 12-26 the starter gave 17 runs
+    # up at their third such kill, and each was started again by a new post ("carry on where you left off") 1 to 12 min later
+    if nxt.get("resumed") and mass_kill(run, log): return True
     # the starter moved the cut session to another login (`moved`) and resumed it: that restart is the cut run going on, whatever posts queued
     # meanwhile are in `woke`. a12a5 was cut at 12-02 02:33, moved and resumed at 04:35 on the same post, woken by its own heavy job's notice:
     # the cut run read partial ("hit usage limit")

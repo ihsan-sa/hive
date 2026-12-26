@@ -15,8 +15,8 @@ CORE = Path(__file__).resolve().parent
 if str(CORE) not in sys.path: sys.path.insert(0, str(CORE))
 import asks as A, closelook as C, nextpiece as N
 
-Hive = Path.home() / ".hive"
-ROWS, POS, TOLD = Hive / "again-note.jsonl", Hive / "again-note.pos", Hive / "again-told"   # what was found; how far the board was read; <post>-<agent> once told
+STATE = Path.home() / ".hive"   # keep this name: the export rewrites our short name wherever it stands as a word
+ROWS, POS, TOLD = STATE / "again-note.jsonl", STATE / "again-note.pos", STATE / "again-told"   # what was found; how far the board was read; <post>-<agent> once told
 SAME_CHAT_S = 86400    # sooner than this in the chat it was closed in is the same piece of work going on: the agent knows
 FRESH_S = 3600         # a post older than this (the machine was off, the login full) is past helping
 CANDS, JOBS, TRIES = 20, 3, 2
@@ -164,8 +164,8 @@ def show(n=30):
 
 def main(a):
     if a == ["tick"]:
-        the Hive.mkdir(parents=True, exist_ok=True)
-        with open(Hive / "again-note.lock", "w") as f:
+        STATE.mkdir(parents=True, exist_ok=True)
+        with open(STATE / "again-note.lock", "w") as f:
             try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError: return print("again note: another pass is running")
             tick()

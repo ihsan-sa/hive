@@ -8,10 +8,12 @@ import { S } from "../core/store.js";
 import { LOC, clock } from "../core/format.js";
 import { threadTitle, stRead } from "../core/model.js";
 import { threadHref } from "../core/router.js";
+import { happenedAt } from "../core/needs.js";
 import { moveLine } from "./pjmoves.js";
 import { lineText } from "../views/comms.js";
 import { exact } from "./when.js";
 
+export { happenedAt };
 const DAY = 864e5, WINDOW = 7 * DAY, DAYS_SHOWN = 5, NAMED = 3, TAIL = 90, NOTES = 2;
 // the summary states that count as something happening; Done is a finish, the rest say where a chat was left that day
 const SAID = { done: 1, stuck: 1, asks: 1, ended: 1 };
@@ -33,34 +35,16 @@ function dayName(t, now) {
   return (wd ||= new Intl.DateTimeFormat(LOC, { weekday: "long" })).format(new Date(t));
 }
 
-/** When the thing a summary line tells of happened. The line's own time is when its words were last changed, so an old finish reworded this morning
- *  read as today's (test job J13, 2026-12-22: work of 10 Dec under Today). What the line links to knows better: a #post counts at its own time, a
- *  #thread at its newest post by then (not its newest result: an ask or a finish posted without a closing line would hide behind an old one); the newest of several links. Never later than the line's own time. A line that
- *  links to nothing the board holds keeps its own; null while the older posts are still loading, so it isn't drawn under Today and then taken away. */
-export function happenedAt(text, at, th = null) {
-  const ids = [...String(text || "").matchAll(/(?:^|[^\w&])#([\w-]+(?:\.[\w-]+)*)/g)].map(m => m[1]); if (th) ids.push(th);
-  let best = 0, unread = false;
-  for (const id of ids) {
-    const p = S.byId[id], d = S.threads.get(id);
-    // a chat's id is also its first post's: a link to it means the chat
-    if (d) { const x = d.posts.filter(x => x.t <= at).pop(); if (x) best = Math.max(best, x.t); else unread = true; }
-    else if (p) best = Math.max(best, p.t);
-    else unread = true;
-  }
-  if (best) return Math.min(best, at);
-  return unread && !S.history ? null : at;
-}
-
 /** The events of the last WINDOW for a project: [{at, th?, kind, text}]. rows: the project's chats ({th}); id: the project's id.
  *  more: what the page already holds, so the story tells what the person most wants to see (review 12-04 item 5): waits, the page's
- *  Waiting-on-you items ({t, th?, text, card: from the project's card}: one in a chat joins that day's "asked you", one for the whole project is its own line), and
+ *  Waiting-on-you items ({t, th?, text}: t is when it was asked, the time the page and the list show beside it (core/needs.js askedAt); one in a chat joins that day's "asked you", one for
+ *  the whole project is its own line), and
  *  done, the summary's Lately lines ({at, text}: what the project finished, in the lead's words). */
 export function storyEvents(id, rows, now = Date.now(), more = {}) {
   const from = now - WINDOW, out = [], mine = new Set(rows.map(r => r.th));
   for (const w of more.waits || []) {
-    // a card's ask counts from the post it links to: asked before this week, it is not something that moved (Blocked on you above still holds it)
-    const t = w.t && w.card ? happenedAt(w.text, w.t, w.th) : w.t;
-    if (!t || t < from) continue;
+    // asked before this week, it is not something that moved (Blocked on you above still holds it)
+    const t = w.t; if (!t || t < from) continue;
     if (w.th && mine.has(w.th)) out.push({ at: t, th: w.th, kind: "asks", text: short(w.text) });
     else out.push({ at: t, kind: "wait", text: w.text });
   }

@@ -18,6 +18,7 @@ const msgW = (head, mine, who) => {
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
 const SELF = {
+  "This page has no room left to keep more.": "Halaman ini tidak punya ruang lagi untuk menyimpan lebih banyak.",   // rich/keep.js: a chat page that saves too much
   "How to update": "Cara memperbarui",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "Tautan ini sudah dimatikan. Anda masih bisa membaca isinya di sini, tetapi tidak akan ada pesan baru yang masuk.",
   "Can't reach the conversation right now. Trying again…": "Tidak dapat menjangkau percakapan saat ini. Mencoba lagi…",

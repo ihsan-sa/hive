@@ -8,7 +8,7 @@ import { threadParent, isSystemThread, btwParent, isAgent, isRunning, threadTitl
 import { mdPlain, now, DAY, short, fix, fenceWords } from "./format.js";
 import { faded, archived } from "../ui/threadmeta.js";
 import { agentRef, threadRef } from "../ui/refs.js";
-import { waitingNow , laterOf, judgePutAway } from "./needs.js";
+import { waitingNow, laterOf, judgePutAway, opensIn, rowForLine, askId } from "./needs.js";
 import { plainName } from "./simple.js";
 import { hereTimes } from "./localtime.js";
 import { postHref } from "./router.js";
@@ -202,8 +202,17 @@ function agentsNow(id) {
 }
 /** The decisions the agents put to the person in the focus's summary (`## Needs you`): what the card shows, and nothing else.
  *  The person does not read the raw list (too many, 11071606f4d4); agents decide by default and keep this part for what is really theirs. */
-// Less the ones the person put off (Later or Not needed, core/needs.js laterOf).
-export const askedOf = id => { const f = focusById(id), s = f && f.summary; return ((s && s.needs) || []).filter((text, i) => text && !laterOf({ src: "summary", focus: id, text, t: needAt(s, i) })); };
+// Less the ones the person put off (Later or Not needed, core/needs.js laterOf), by the line itself or by the row that stands for it (rowForLine), and less a second line of one row.
+// The project's page draws needsOf's rows of its chats under these, so a line whose row is one of those is left out here; a home card has no place for them and asks for every line (`all`).
+export const askedOf = (id, { all = false } = {}) => {
+  const f = focusById(id), s = f && f.summary, had = new Set(all ? [] : needsOf(id).filter(w => w.src !== "summary").map(askId));
+  return ((s && s.needs) || []).filter((text, i) => {
+    if (!text || laterOf({ src: "summary", focus: id, text, t: needAt(s, i) })) return false;
+    const w = rowForLine(id, text), k = w && askId(w); if (!w) return true;
+    if (had.has(k) || laterOf(w)) return false;
+    had.add(k); return true;
+  });
+};
 /** How many things wait on the person in this focus: the home list's "for you" number and its Needs you group, and the one beside a focus
  *  page's For you here (HA-17). The badge's own count split by focus, so the focuses add up to the badge: an ask the agents listed that has aged
  *  into Stuff to address (needs.js olderWhy) is not in it, though askedOf still lists it. */
@@ -302,12 +311,12 @@ export function railSay(text, max = 70) {
 export const plainPills = text => scrub(text).replace(WORD, (m, a, at, w1, w2, w3) => (at === "#" ? (postIn(w1) ? a + threadTitle(postIn(w1)) : m) : at === "@" || w2 || isCode(w3) ? a + plainName(w1 || w2 || w3) : m));
 /** A thread's one-line description: its status bar's first line, else nothing (the title says what it is). */
 export function threadLine(th) { const r = S.threadStatus && S.threadStatus[th]; const l = r && mdPlain(scrub(r.text.split("\n")[0]).replace(/\s*\(a[0-9a-f]{4,5}\)/g, "")); return l && l !== threadTitle(th) ? l : ""; }
-/** Where a needs row comes from, said for the person: the conversation it is in (friction pass: the focus's name made the Amazon cart ask
+/** Where a needs row comes from, said for the person: the conversation it opens in, as its link does (friction pass: the focus's name made the Amazon cart ask
  *  read "The web app beats the chat apps"); a focus summary's line names its focus, which is where it comes from. */
 export function needSource(w) {
-  const f = w.focus ? focusById(w.focus) : focusById(focusOf(w.th));
-  if (w.src === "summary") return f ? focusName(f) : (w.th && railTitle(w.th)) || "";
-  return (w.th && railTitle(w.th)) || (f ? focusName(f) : "");
+  const f = w.focus ? focusById(w.focus) : focusById(focusOf(w.th)), th = opensIn(w);
+  if (w.src === "summary") return f ? focusName(f) : (th && railTitle(th)) || "";
+  return (th && railTitle(th)) || (f ? focusName(f) : "");
 }
 /** A focus's name, said short where the long name explains more than it names. */
 /** The focus's name from its record or its id (the thread header's crumb and the focus page's links pass ids; handed an id this said Misc for every filed thread, the person, 11081224cf6a); "Misc" for none. */

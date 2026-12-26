@@ -120,7 +120,7 @@ export function openFor(th, { seen = true } = {}) {
 export function openCard(th, { jump, answer, update, atEnd, shown = null }) {
   const d = S.threads.get(th), newest = d && d.posts.at(-1);
   if (atEnd && newest) markSeen([newest.id]);
-  const ap = approvalCard(th, update, answer);
+  const ap = approvalCard(th, update, answer, shown);
   const o = openFor(th); if (!o || doneFor(th) === o.last) return ap;
   if (shown) { o.items = o.items.filter(p => !shown(p)); if (!o.items.length) return ap; }   // what the ask card over the box shows isn't listed again
   const q = o.items.filter(asks).length, one = lookA() && o.items.length === 1;   // one message is one row: no heading over it, and Got it at its end
@@ -143,10 +143,14 @@ function pageRequest() { return null; }
  * ask post, with its Yes (a held press) and No; without it, they send "Yes" or "No" as a reply through the page's own signed send. A signed Yes or
  * No under the ask post settles the request (approval_settle, and the dash's approvals_settle). The page never sends an unsigned approval. */
 const APPROVE_ERR = new Map(), APPROVE_SENT = new Map();
-function approvalCard(th, update, reply) {
-  const open = (S.approvals || []).filter(a => a.thread === th && a.state === "pending"), page = pageRequest(th);
-  if ((!open.length && !page) || !can("stop")) return null;
+/** A request this card says more about than its question does: a step done in Settings, or a major change. Any other is a question of the list, and in look A its chat asks it as
+ *  every other one: the question card has the list's words, time and buttons (ui/askcard.js), and this card leaves out what that one shows or the person put away. Drawn
+ *  here too, its buttons were picked a second way: Approve and Deny where the list had Yes and No, and no time (J22, 1225175170b2). */
+export const ownBar = a => !!(a.setup || a.major);
+function approvalCard(th, update, reply, shown = null) {
   const d = S.threads.get(th), askOf = a => a.post && d && d.posts.find(p => p.id === a.post);
+  const open = (S.approvals || []).filter(a => a.thread === th && a.state === "pending" && !(shown && !ownBar(a) && askOf(a) && shown(askOf(a)))), page = pageRequest(th);
+  if ((!open.length && !page) || !can("stop")) return null;
   const inBox = !!(boxOrigin() && boxTakes(th));
   const answer = async (a, yes) => {
     const p = askOf(a); APPROVE_ERR.delete(th);

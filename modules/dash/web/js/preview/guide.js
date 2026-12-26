@@ -139,6 +139,7 @@ function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, sli
   // the table comes to whatever is lowest now
   const settle = () => { let low = Infinity; for (const p of parts.values()) if (shown(p.name, i)) low = Math.min(low, p.box.min.y + out(p.name).y); if (low < Infinity) floor.position.y = low - .0002; };
   const draw = () => { if (!raf && !signal?.aborted) raf = requestAnimationFrame(frame); };
+  scene.addEventListener("restored", () => { moved = true; draw(); });
   function pose(now) {   // every part's place at this moment
     const el = run ? (now - t0) / SEC : 1e9, list = i >= 0 ? adds[i] : [];
     for (const p of parts.values()) {

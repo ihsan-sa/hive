@@ -145,6 +145,13 @@ def side_brief(p):
                 + json.dumps(str(p["highlight"]), ensure_ascii=False) + ")")
     return out
 
+def record_brief(p):
+    """memory.unrecorded: a post under the person's name that root's list of what they sent doesn't have says so, to whoever reads it mid-run."""
+    if str(p.get("from", "")).lower() != "person": return ""
+    try: import memory; m = memory.unrecorded(p)
+    except Exception: return ""   # a note that raised would hold up this post and every one after it
+    return f"\n  ({m})" if m else ""
+
 def setup_brief(p):
     """goal-to-board G4c: the person's post under an agent's setup card (`hive approve ask --setup`), most often its No, carries a note for the
     agent that asked, so the run it wakes knows which step was turned down and what it had parked. Only on the person's replies to a card's
@@ -169,7 +176,7 @@ def fmt(p):
     tags = (f" for focus {', '.join(map(str, p['foci']))}" if p.get("foci") else "") + (f" (passed on by {p['relay_by']}" + (f", who says: {p['relay_why']}" if p.get("relay_why") else "") + ")" if p.get("relay_of") else "")
     return (f"[{p.get('id')}] {str(p.get('at', ''))[:19]} {p.get('from')}{' -> ' + to if to else ''} "
             f"(thread {p.get('thread')})" + tags + (f" replying to {p['reply_to']}" if p.get("reply_to") else "") + "\n  " + str(p.get("text", "")).replace("\n", "\n  ")
-            + "".join(f"\n  file: {f.get('path')}" for f in p.get("files") or []) + side_brief(p) + setup_brief(p)
+            + "".join(f"\n  file: {f.get('path')}" for f in p.get("files") or []) + record_brief(p) + side_brief(p) + setup_brief(p)
             + ("\n  (Files attached to the person's ask: read them and answer from them, not from another thread's totals; if they differ from earlier numbers, say so. Never show a raw 12-hex thread or post id in the reply.)" if p.get("files") and p.get("from") == "person" else "")
             + ("\n  (The person pressed Interrupt on this: read it before carrying on. If a command you were waiting on was stopped, that was for this; run it again only if this still wants it.)" if p.get("interrupt") else ""))
 
@@ -345,36 +352,55 @@ def going_on(name, rec):
     last = (max(said)[1].strip().splitlines() or [""])[-1] if said else ""
     return last.strip("*_ ").lower().startswith(("waiting:", "next:"))
 
+def back_at_close(name, rec, mine):
+    """Of these open asks, the ones a look put back as they were closed (closemoment.py) and no stop of this agent has said yet, and the ids said in this run.
+    The closing command says it too, but only when the look is over in time, and the hourly reader closes asks with no agent there to hear it."""
+    f = STATE / "nudged-back" / name
+    try: said = [l.split() for l in f.read_text().splitlines()]
+    except OSError: said = []
+    new = [e for e in mine if e.get("set_by") == "close-moment" and not any(l[:2] == [e["id"], e.get("set_at")] for l in said)]
+    if new:
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            with f.open("a") as o: o.write("".join(f"{e['id']} {e['set_at']} {rec['at']}\n" for e in new))
+        except OSError: new = []   # can't mark it: don't risk saying it at every stop
+    return new, {l[0] for l in said if l[2:] == [rec["at"]]} | {e["id"] for e in new}
+
 def owns_open(name, rec):
     """Once per run: asks this agent owns that are still open as it stops. Watchdog trips on 2026-11-04 (k0558, k0559, k0486)
     were owners that delivered and stopped without `hive asks done`/`person`. An ask already shown in an earlier run comes again
     only if this run posted in its thread (it may have just been delivered): over 2026-11-03..06, 147 of 244 of these blocks
     were the same list again and led to no tool call at all (~/projects/agent-weight). An agent that stops on Waiting: or Next: gets
-    it at most once a day: over 2026-12-19..26 they were 483 of 557 of these holds, and 29 of the 483 closed an ask as done."""
+    it at most once a day: over 2026-12-19..26 they were 483 of 557 of these holds, and 29 of the 483 closed an ask as done.
+    An ask that was closed and that a look put back is said first, once, at whichever stop comes next, Waiting: or not."""
     if os.environ.get("HIVE_DOOR") or not rec.get("at"): return None
     mark = STATE / "nudged-asks" / name
     try: lines = mark.read_text().splitlines()
     except OSError: lines = []
-    if lines and lines[0] == rec["at"]: return None
-    if going_on(name, rec):
-        try:
-            if time.time() - mark.stat().st_mtime < 86400: return None   # not marked: a stop that ends the work still gets the list
-        except OSError: pass
-    shown = set(lines[1].split()) if len(lines) > 1 else set()
     try:
         sys.path.insert(0, str(Path(__file__).parent)); import asks
         mine = [e for e in asks.ledger().values() if e.get("owner") == name and e.get("status") not in asks.CLOSED + asks.WAITING]
     except Exception: return None
-    threads = {p.get("thread") for p in own_posts(name, rec["at"]) or []}
-    new = [e for e in mine if e["id"] not in shown or e.get("thread") in threads]
-    mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(rec["at"] + "\n" + " ".join(sorted(shown | {e["id"] for e in mine})))
-    mine = new
-    if not mine: return None
-    rows = "\n".join(f"{e['id']}: {str(e.get('ask'))[:120]}" for e in mine[:8])
-    stop_log(name, rec, "owns_open")
-    return ("You still own these open asks as you stop. Close each one that is delivered with `hive asks done ID --evidence POSTID`, "
+    back, said = back_at_close(name, rec, mine)
+    quiet, new = bool(lines) and lines[0] == rec["at"], []
+    if not quiet and going_on(name, rec):
+        try: quiet = time.time() - mark.stat().st_mtime < 86400   # not marked: a stop that ends the work still gets the list
+        except OSError: pass
+    if not quiet:
+        shown = set(lines[1].split()) if len(lines) > 1 else set()
+        threads = {p.get("thread") for p in own_posts(name, rec["at"]) or []}
+        new = [e for e in mine if e["id"] not in said and (e["id"] not in shown or e.get("thread") in threads)]
+        mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(rec["at"] + "\n" + " ".join(sorted(shown | {e["id"] for e in mine})))
+    if not back and not new: return None
+    stop_log(name, rec, "owns_open", **({"back": [e["id"] for e in back]} if back else {}))
+    out = []
+    if back: out.append("Closed, then opened again, and yours:\n" + "\n".join(f"{e['id']}: {e.get('why') or ''}" for e in back) +
+                        "\nIf the part is still owed and you can do it now, do it. If it waits on something, stop again: the ask stays yours.")
+    if new: out.append("You still own these open asks as you stop. Close each one that is delivered with `hive asks done ID --evidence POSTID`, "
             "mark `hold|person|drop ID --why ...` if it waits or is moot, or leave it if work remains: the register already shows it as yours, "
-            "so don't post about it (a post listing open asks is housekeeping the person then has to read, 11101818169f):\n" + rows)
+            "so don't post about it (a post listing open asks is housekeeping the person then has to read, 11101818169f):\n" +
+            "\n".join(f"{e['id']}: {str(e.get('ask'))[:120]}" for e in new[:8]))
+    return "\n\n".join(out)
 
 def stop_log(name, rec, event, **kw):
     try: (STATE / STOP_LOG).open("a").write(json.dumps({"at": time.time(), "name": name, "run": rec["at"], "thread": rec.get("thread"), "event": event, **kw}) + "\n")
@@ -1477,6 +1503,15 @@ def stopped_note(payload, ps):
     return ("\n\nYour wait was stopped so the person's post could reach you: it did not fail, and what came after it in that command did not run. Read the post first; if you still "
             "need the wait, use `hive wait --until 'CMD' --timeout 590`, which returns as soon as a post arrives.")
 
+def aside_note(payload, ps):
+    """The person's post is here because the starter moved this call's command to the background (aside.py). Claude Code's own line says a user
+    did it by hand, which reads as if they wanted the command out of the way."""
+    r = payload.get("tool_response")
+    if payload.get("tool_name") != "Bash" or not isinstance(r, dict) or not r.get("backgroundedByUser"): return ""
+    out = r.get("backgroundOutputPath")
+    return ("\n\nYour command was still running, so it was moved to the background for this post to reach you. It has not stopped: it goes on"
+            + (f", writes to {out}" if out else "") + ", and you are told when it ends. Answer the post first, and don't start the command again. If you need its result before you can go on, wait for that notice.")
+
 PAUSE_LOG = "pause-runs.jsonl"  # each run a pause reached, with how: "told" (asked, here), "turn" (its turn ended, here), "interrupt" or "not_reached" (the starter). Not pauses.jsonl: that is the hive's pause spans, which progress.py reads
 PAUSE_RELOOK_S = 300  # how long pause_note trusts its "this run's tier isn't paused" answer before it looks again
 PAUSE_GRACE_S = 90  # how long an asked run has to save and stop before its turn is ended for it (starter.PAUSE_GRACE_S is the same)
@@ -1840,7 +1875,7 @@ def main():
             except Exception: pass  # a note never holds up a post
             try: msg += held_note(name, rec, payload, ps)
             except Exception: pass
-        try: msg += stopped_note(payload, ps)
+        try: msg += stopped_note(payload, ps) or aside_note(payload, ps)
         except Exception: pass
         if event == "PostToolUse" and (cn := quiet(clock_note, name, rec)): msg += "\n\n" + cn
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": msg}}))

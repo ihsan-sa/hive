@@ -409,7 +409,9 @@ export function realLook({ T, renderer, scene, camera, model, kind = () => null,
       renderer.shadowMap.enabled = saved.shadow; renderer.shadowMap.type = saved.type; renderer.shadowMap.autoUpdate = saved.auto; renderer.setRenderTarget(null); renderer.setClearColor(0, 0);
     }
   }
-  const dispose = () => { set(false); for (const x of made) x.dispose(); for (const s of sun) s.dispose(); };
+  const restored = e => { due = []; atRest = false; redraw(); if (saved && saved.env === e.was) saved.env = e.env; };   // the graphics came back empty (stand() in lib3d.js): the old fences went with them
+  scene.addEventListener("restored", restored);
+  const dispose = () => { scene.removeEventListener("restored", restored); set(false); for (const x of made) x.dispose(); for (const s of sun) s.dispose(); };
   return { set, draw, fade, dispose, get on() { return on; }, get n() { return n; }, get steady() { return blend >= 1; }, ready, samples, mid };
 }
 

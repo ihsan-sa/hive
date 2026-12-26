@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Of the asks that reached the person, how many they acted on. Read weekly by a row of `hive improve log`.
 
-  asksread.py [WEEKS]   one line a week: shown, acted on, put away, neither
+  asksread.py [WEEKS]   one line a week: shown, acted on, put away, neither; then the finished asks read again a day later (closelook.py)
   asksread.py pct       acted on per 100 shown, over the last seven days that have had two days to be answered
   asksread.py weekly    the last four weeks, posted in thread `progress` (hive-asks-weekly.timer, Mondays)
 
@@ -9,6 +9,7 @@ An ask is a line of a project card, a For you line or a bar that ends "Needs the
 first showed. What putaway.py or asklook.py folds now is left out. Acted on: the person wrote in a thread the ask names (or stands in) within
 two days of it. That is a loose sign: they may have written there about something else, and a sign-in done with no word is missed. So read the
 rate against last week's, not as a score. An ask that names no thread can't be read, and is counted apart.
+Finished asks: the person's own, in the same weeks, by the day closelook.py read them; counted as `hive steer` counts person_held_next_day_pct.
 """
 import json, os, re, subprocess, sys, time
 from pathlib import Path
@@ -16,6 +17,7 @@ CORE = Path(__file__).resolve().parent
 if str(CORE) not in sys.path: sys.path.insert(0, str(CORE))
 import asklook as L, focus, foryou, putaway as P
 DAY, ANSWER, BAR = 86400, 2 * 86400, re.compile(r"Needs the person:\s*(.+)")
+LOOKS = Path.home() / ".hive" / "close-look.jsonl"
 
 def rows(path, word):
     try: f = open(path, errors="replace")
@@ -74,18 +76,25 @@ def read(t0, t1):
         n[k] += 1; n["shown"] += k != "unread"
     return n
 
+def held(t0, t1):
+    """The week's words on finished asks: how many closelook.py read a day later, in how many it found a part missing or nothing tried, how many went back. "" when it read none."""
+    rs = [r for r in rows(LOOKS, '"v"') if r.get("v") in ("ok", "left", "untried") and r.get("kind") != "leftover" and t0 <= P.stamp(r.get("at")) < t1]
+    left, new, back = (sum(map(f, rs)) for f in (lambda r: r["v"] == "left", lambda r: r["v"] == "untried", lambda r: bool(r.get("back"))))
+    return f"{len(rs)} read again, {left} with a part missing, {new} said to work but never tried ({round(100 * (left + new) / len(rs), 1)}% together), {back} sent back to be finished" if rs else ""
+
 def pct(n): return round(100 * n["acted"] / n["shown"], 1) if n["shown"] else 0.0
 
 def main():
     end = time.time() - ANSWER; arg = sys.argv[1] if len(sys.argv) > 1 else "4"
     if arg == "pct": return print(pct(read(end - 7 * DAY, end)))
     if arg != "weekly" and not arg.isdigit(): sys.exit(__doc__)
-    out = []
+    out, back = [], []
     for w in reversed(range(4 if arg == "weekly" else int(arg))):
-        n = read(end - (w + 1) * 7 * DAY, end - w * 7 * DAY)
+        t0, t1 = end - (w + 1) * 7 * DAY, end - w * 7 * DAY; n = read(t0, t1); h = held(t0, t1)
+        if h: back.append(f"week to {P.day(t1)}: {h}")
         out.append(f"week to {P.day(end - w * 7 * DAY)}: {n['shown']} shown, {n['acted']} acted on ({pct(n)}%), {n['away']} put away, {n['neither']} neither; {n['unread']} name no thread")
-    if arg != "weekly": return print("\n".join(out))
-    text = "Asks that reached the person, and how many they acted on within two days:\n\n- " + "\n- ".join(out) + "\n\nRead it against the week before, not as a score: any word of theirs in the ask's thread counts as acting. Counted by `core/asksread.py`.\n\nDone: the weekly reading."
+    if arg != "weekly": return print("\n".join(out + back))
+    text = "Asks that reached the person, and how many they acted on within two days:\n\n- " + "\n- ".join(out) + "\n\nRead it against the week before, not as a score: any word of theirs in the ask's thread counts as acting." + ("\n\nTheir finished asks, read again by a model a day after they were closed:\n\n- " + "\n- ".join(back) if back else "") + "\n\nCounted by `core/asksread.py`.\n\nDone: the weekly reading."
     hive = next((CORE / n for n in ("hive", "hive") if (CORE / n).exists()), CORE / "hive")   # an installed Hive's CLI is called hive
     sys.exit(subprocess.run([sys.executable, str(hive), "post", "--thread", "progress"], input=text, text=True, env={**os.environ, "HIVE_NAME": "progress"}).returncode)
 

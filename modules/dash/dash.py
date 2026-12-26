@@ -1099,6 +1099,18 @@ ANSWERS_TAIL = "(The person pressed these answers on the questions' card in the 
 ANSWERS_LOCK = threading.Lock()
 DONE_SAID = {}   # (thread, card key, line) -> (when, what hive post said): a Done or a choice pressed in two tabs posts once
 
+def press_to(th, to=""):
+    """The agent told of a press on a card with no agent's post to answer: the one the page names, else the one a message in this conversation reaches, else the last to write
+    in it. Never a reviewer: it read one step and is gone. "" for nobody."""
+    return next((a for a in (to, thread_agent(th), INDEX.worker.get(th)) if a and AGENT_CODE.fullmatch(a) and not REVIEWER.fullmatch(a)), "")
+
+def card_words(text):
+    """What a pressed card said, for the end of the line the dash posts about it: one line, with no name that wakes someone and nothing root reads as a word."""
+    t = re.sub(r"[\x00-\x1f\x7f\u2028\u2029@`]+", " ", str(text or "")[:2000])
+    while A_WORD.search(t): t = A_WORD.sub(lambda m: m[0][:-1], t)
+    t = " ".join(t.split())
+    return t if len(t) <= 240 else t[:239].rstrip() + "\u2026"
+
 def choose_fences(text):
     """The choose fences in a post: for each, its questions in order as [(question, {letter: label})]."""
     out = []
@@ -1287,6 +1299,11 @@ def focus_do(d, full=True, driven=False):
         if what not in ("later", "moot", "back") or not key or len(key) > 200 or not key.isprintable(): raise ValueError("bad later")
         pick = x.get("choice")   # checked before the card is put away
         if pick is not None and not (isinstance(pick, str) and CHOICE_RE.fullmatch(pick)): raise ValueError("bad choice")
+        done, say_th = what == "moot" and x.get("done") is True, str(x.get("done_th") or x.get("th") or "")   # say_th: a summary line's own conversation, which the card's key doesn't carry
+        if done and not (say_th and THREAD_NAME.fullmatch(say_th)): raise ValueError("this item names no conversation to tell")   # before, the card went and the answer with it
+        rp = str(x.get("reply") or "") if re.fullmatch(r"[0-9a-f]{12}", str(x.get("reply") or "")) else ""
+        to = str(x.get("to") or "") if rp or not done else press_to(say_th, str(x.get("to") or ""))
+        if done and pick is not None and not rp and not to: raise ValueError("no agent has written in this conversation yet, so nobody would read it. Press Comment and write it there")
         args = ["later", what, key]
         if what == "back":   # the ask's own id beside the entry's: an ask they brought back is never folded onto another entry (core/putaway.py)
             if (ask := str(x.get("ask") or "")) and len(ask) <= 200 and ask.isprintable(): args += ["--ask=" + ask, "--text=" + str(x.get("text") or "")[:300].replace("\n", " ")]
@@ -1302,14 +1319,15 @@ def focus_do(d, full=True, driven=False):
         # Done on a to-do card (the person, 113016409f9c: "done should send the message in thread automatically saying it's done -- like a
         # one line -- and then dismiss the card"). With root's signed box on the page can't post words as the person, so the line goes as
         # "dash", says it was a button press, and is unsigned: it marks a to-do done, it is never an approval.
-        th = str(x.get("done_th") or x.get("th") or "")   # a summary line's own conversation, which the card's key doesn't carry
-        if what == "moot" and x.get("done") is True and th and THREAD_NAME.fullmatch(th):
-            rp, to = str(x.get("reply") or ""), str(x.get("to") or "")
-            cmd = [str(HIVE_BIN), "post", "--as", "dash", "--thread", th] + (["--reply-to", rp] if re.fullmatch(r"[0-9a-f]{12}", rp) else []) + (["--to", to] if NAME_RE.fullmatch(to) and to not in ("person", "dash") else [])
+        if done:
+            # with no agent's post to answer (a summary's line, an ask the person's own post stands for) the line named nobody and nothing, so no agent woke: it ends with the card's words
+            th, about = say_th, "" if rp else card_words(x.get("say") or x.get("text"))
+            cmd = [str(HIVE_BIN), "post", "--as", "dash", "--thread", th] + (["--reply-to", rp] if rp else []) + (["--to", to] if NAME_RE.fullmatch(to) and to not in ("person", "dash") else [])
             line = "✓ Done. The person pressed Done on this item's Needs you card (a button on the dash, not a signed message)."
             # A question's card has its choices as buttons (js/core/choices.js): the press is the answer the agent asked for, and no approval of anything.
             if pick is not None:
                 line = f"Answer: {pick}. The person pressed this choice on the question's Needs you card (a button on the dash, not a signed message). It answers the question; buying anything or an approval still needs its own word."
+            if about: line += f" The card says: \u201c{about}\u201d"
             # A limited sign-in's press goes out marked limited, as its words do (person_post, side_ask): memory.outside() counts it outside (G1d).
             # Pressed again within ten minutes (a second tab, a press whose answer got lost): the same line isn't posted twice.
             with ANSWERS_LOCK:
@@ -1771,6 +1789,7 @@ def set_thread_meta(d):
 
 # ---------- killing an agent's run (POST /api/kill) ----------
 AGENT_CODE = re.compile(r"[a-z][0-9a-f]{4,}")  # every agent's name is a letter and hex digits, so this is also safe in a path
+REVIEWER = re.compile(r"w[0-9a-f]{4}")   # starter.py WARDEN: the run that judges one step
 KILL_LOCK = threading.Lock()
 
 
@@ -5568,6 +5587,7 @@ class BoardIndex:
     for the person. inbox.py decides what's addressed to whom, so this page and the door agree."""
     def __init__(self):
         self.off, self.last, self.authors, self.mine, self.answered, self.lock = 0, {}, {}, [], {}, threading.Lock()
+        self.worker = {}   # thread -> the last agent to write in it, reviewers aside (press_to)
         self.stopped = {}   # stop notices: post id -> the agent whose run the person stopped, for a retry of that reply (everyday E203k)
         self.turns = {}   # thread -> [post ids since the person's last message, the agent the person stopped in them or None] (everyday E203l)
         self.threads, self.names = set(), None
@@ -5600,7 +5620,9 @@ class BoardIndex:
                 elif who == "dash" or AGENT_CODE.fullmatch(who.lower()):
                     turn = self.turns.setdefault(th, [set(), None]); turn[0].add(p.get("id"))
                     if who == "dash" and isinstance(p.get("stopped"), str): turn[1] = p["stopped"]
-                if AGENT_CODE.fullmatch(who.lower()): self.last[th] = who.lower()
+                if AGENT_CODE.fullmatch(who.lower()):
+                    self.last[th] = who.lower()
+                    if not REVIEWER.fullmatch(who.lower()): self.worker[th] = who.lower()
                 if who == PERSON:
                     self.answered[th] = p.get("at", "")
                     if p.get("files"): self.pfiles[p.get("id")] = (th, str(p.get("edit_of") or p.get("id")), [str(f.get("path", "")) for f in p["files"] if isinstance(f, dict)])

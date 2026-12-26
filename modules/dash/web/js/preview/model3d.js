@@ -254,6 +254,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     let need = true;
     let stirred = false;   // a part moved since the last picture: the real look draws its shadow anew
     const render = () => { need = true; }, stir = () => { stirred = need = true; };
+    scene.addEventListener("restored", stir);
 
     const title = fileTitle(name);
     // ---- names: the GLB's own (GLTFLoader strips "[]:." from them), an instance takes its parent's ----

@@ -16,7 +16,7 @@ import { agentRef } from "../ui/refs.js";
 import { openPreview, fileHref } from "../ui/preview.js";
 import { docsOf, docLink } from "../ui/docs.js";
 import { loadFoci, fociFailed, focusById, focusOf, threadsOf, needsOf, askedOf, yoursN, agentsOf, stateOf, pills, plainPills, needSource, scrub, focusName, MISC, FOCI_EVERY, activityOf, shareOf, fractionWords, pct, usd, leadOf, pageSince, newSince, hiddenAsks, markSeen } from "../core/foci.js";
-import { waitingLater, waitingAside, laterSays, rowWords, waitKind } from "../core/needs.js";
+import { waitingLater, waitingAside, laterSays, rowWords, waitKind, askedAt } from "../core/needs.js";
 import { archived } from "../ui/threadmeta.js";
 import { newChatIn, answer, focusComposer } from "../ui/composer.js";
 import { boxOrigin } from "../ui/rootbox.js";
@@ -116,7 +116,7 @@ function askRow(w, src, ctx, since) {
   const open = answerer(w), lf = rowLift(w), th = lf.th || (w.src !== "summary" && S.threads.has(w.th) ? w.th : null);
   const d = w.post && S.threads.get(w.th), p = d ? d.posts.find(x => x.id === w.post) : null, by = (w.st && w.st.who) || (p && p.from) || null;
   const body = [h("span", { class: "fp-ask-x" }, flat(lineText(lf.text))),
-    h("span", { class: "fp-ask-m" }, h("span", null, th ? threadTitle(th) : src), by && by !== "person" ? (simpleOn() ? h("span", null, "· " + plainName(by)) : h("span", null, "· ", flat(agentRef(by, { pill: true })))) : null, w.t ? h("span", null, "· ", when(w.t, "t")) : null),
+    h("span", { class: "fp-ask-m" }, h("span", null, th ? threadTitle(th) : src), by && by !== "person" ? (simpleOn() ? h("span", null, "· " + plainName(by)) : h("span", null, "· ", flat(agentRef(by, { pill: true })))) : null, askedAt(w) ? h("span", null, "· ", when(askedAt(w), "t")) : null),
   ];
   const key = (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || ""), nw = newSince(w.t, since) ? "" : null;
   if (nw === "") body[0].prepend(newMark());
@@ -362,7 +362,7 @@ function projectPage(ctx, f, x) {
   // and it says what waits on the person and what the project finished, not only which chats started (item 5)
   // a lead's line the news above already shows is not said again in the story (design pass 12-18 item 10: the same line twice, back to back)
   const newsText = new Set(news.map(l => l.text));
-  const storyMore = { waits: waits.map(w => { const l = w.src !== "summary" ? { th: w.th, text: rowWords(w) } : rowLift(w); return { t: w.t, th: l.th, text: l.text, card: w.src === "summary" }; }), done: sumLines(sum, "lately").filter(l => !newsText.has(l.text)) };
+  const storyMore = { waits: waits.map(w => { const l = w.src !== "summary" ? { th: w.th, text: rowWords(w) } : rowLift(w); return { t: askedAt(w), th: l.th, text: l.text }; }), done: sumLines(sum, "lately").filter(l => !newsText.has(l.text)) };
   const story = storySec(id, rows, pjSec, "side", storyMore), side = checks.length || made.length || story;
   const newBtn = can("post") ? h("button", { type: "button", class: "pj-new", "data-key": "new", title: `Start a new chat in ${focusName(f)}; the agent it starts works out the rest`, onclick: () => newIn(id) }, icon("plus"), "New chat") : null;
   return h("div", { class: "page fp pj", "data-key": "pj:" + id },
@@ -379,7 +379,7 @@ function projectPage(ctx, f, x) {
         brief,
         PJ.steer || sent || FP.typed[id] ? steerBox(f, ctx) : null,
         ...waitSecs(waits, w => {
-          const at = w.t && w.src === "summary" ? happenedAt(w.text, w.t, liftIn(w.text).th) : w.t, open = answerer(w), body = [h("span", { class: "pj-mark", "data-mark": "needs", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, flat(lineText(rowLift(w).text))), at ? when(at, "pj-time") : null];
+          const at = askedAt(w), open = answerer(w), body = [h("span", { class: "pj-mark", "data-mark": "needs", "aria-hidden": "true" }), h("span", { class: "pj-wait-t" }, flat(lineText(rowLift(w).text))), at ? when(at, "pj-time") : null];
           const key = (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || "");
           return h("li", { "data-key": key }, open ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + rowWords(w), onclick: open }, body)
             : h("div", { class: "pj-wait" }, body), open ? h("span", { class: "pj-wait-l" }, decideBar(w, open)) : null);
