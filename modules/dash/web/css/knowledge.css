@@ -406,6 +406,9 @@
 .kb-views .pv-save{position:relative}
 .kb-pages{margin-top:var(--s3);border-radius:var(--r-m,8px);overflow:hidden}
 .kb-edwrap{margin-top:var(--s3);height:min(78vh,900px);display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--r-m,8px);overflow:hidden}
+.kb-file:has(>.kb-guide){--kb-col:1320px}
+.kb-guide{margin-top:var(--s3);height:min(80vh,900px);min-height:480px;border:1px solid var(--line);border-radius:var(--r-m,8px);overflow:hidden}
+.kb-guide>.kb-later{height:100%}
 .kb-edwrap>.kb-later{flex:1;min-height:0;display:flex;flex-direction:column}
 .kb-pdf{display:block;width:100%;height:min(85vh,1100px);margin-top:var(--s3);border:1px solid var(--line);border-radius:var(--r-m,8px);background:#fff}
 

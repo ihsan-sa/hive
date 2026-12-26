@@ -8,6 +8,7 @@ import { S, emit } from "../core/store.js";
 import { mdPlain } from "../core/format.js";
 import { OUT, answer, actions, notSent } from "./composer.js";
 import { button } from "./kit.js";
+import { optRow } from "./optrow.js";
 import { boxOrigin } from "./rootbox.js";
 
 export const PICK_MS = 10000;
@@ -70,7 +71,6 @@ export function choicesIn(text) {
   return L.items;
 }
 const words = n => `Go with ${n}.`;
-const short = s => (s.length > 34 ? s.slice(0, 33).replace(/\s+\S*$/, "") + "…" : s);
 
 /** Has a choice been made on this question here (held, sending, or sent and not on the board yet)? */
 export function picked(p) {
@@ -178,10 +178,7 @@ export function pickBar(p, { cls = "" } = {}) {
   }
   const cs = choicesIn(p.disp || p.text);
   if (!cs.length) return null;
-  return h("div", { class: ["pk", cls], "data-pick": p.id, "data-key": "pk:" + p.id, role: "group", "aria-label": tr("Answer with one tap"), onclick: e => e.stopPropagation() },
-    cs.map(c => {
-      const b = button(c.words ? `${c.n} · ${short(c.words)}` : words(c.n), () => start(p, c.n), { size: "s", cls: "pk-b", title: `${tr("Sends")} “${words(c.n)}” ${tr("now")}${c.words ? ": " + c.words : ""}. ${tr("10 seconds to undo.")}` });
-      b.setAttribute("data-n", String(c.n));
-      return b;
-    }));
+  return h("div", { class: ["pk", "pk-rows", cls], "data-pick": p.id, "data-key": "pk:" + p.id, role: "group", "aria-label": tr("Answer with one tap"), onclick: e => e.stopPropagation() },
+    cs.map(c => optRow({ badge: String(c.n), label: c.words || words(c.n), cls: "pk-b", onclick: () => start(p, c.n),
+      attrs: { "data-n": String(c.n), "data-key": "pk" + c.n, title: `${tr("Sends")} “${words(c.n)}” ${tr("now")}${c.words ? ": " + c.words : ""}. ${tr("10 seconds to undo.")}` } })));
 }

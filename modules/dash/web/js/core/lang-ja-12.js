@@ -15,7 +15,7 @@ const msgW = (head, mine, who) => {
   s = s.trim();
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
-export default {
+const SELF = {
   "How to update": "更新のしかた",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "このリンクは無効になりました。ここにある内容は引き続き読めますが、新しいメッセージは届きません。",
   "Can't reach the conversation right now. Trying again…": "今は会話に接続できません。再試行しています…",
@@ -131,6 +131,9 @@ export default {
   "Ink on a message": "メッセージへのインク",
   "Ink on the whiteboard": "ホワイトボードへのインク",
   "Ink on your message": "あなたのメッセージへのインク",
+  "this Hive's settings file (settings.json)": "この Hive の設定ファイル (settings.json)",
+  "this Hive's core/config.json, as spawn_model": "この Hive の core/config.json (spawn_model)",
+  "If agents fail to start after a change, your plan may not include that model, so choose another.": "変更後にエージェントが起動しない場合は、プランにそのモデルが含まれていない可能性があるので、別のモデルを選んでください。",
   "It applies to agents started after you change it: an agent that has already run keeps its own model, which you can change in its panel.": "変更後に開始されるエージェントに適用されます。すでに実行したエージェントは自分のモデルを使い続けます。変更はそのエージェントのパネルで行えます。",
   "It applies to new agents, and to agents nobody chose a model for the next time they wake. An agent given a model of its own, in a message or its panel, keeps it.": "新しいエージェントと、モデルが選ばれていないまま次に起動するエージェントに適用されます。メッセージやパネルで個別にモデルを指定されたエージェントは、そのモデルを使い続けます。",
   "It didn't start.": "起動しませんでした。",
@@ -482,10 +485,18 @@ export default {
     [/^Nothing has been asked in Link and nothing is paid\. Reply in the thread with 1, 2 or 3; (.+) goes on from your answer\.$/, "Link では何も依頼しておらず、支払いもしていません。スレッドに 1、2、3 のいずれかで返信してください。$1 がその回答をもとに進めます。"],
     [/^(?:(\d+) )?messages aren't shown here because they may have grades in them\.$/, (m, n) => n ? `${n} 件のメッセージは、成績が含まれている可能性があるため、ここには表示されません。` : "件のメッセージは、成績が含まれている可能性があるため、ここには表示されません。"],
     [/^(?:(\d+) )?agents working$/, (m, n) => n ? `作業中のエージェント ${n} 件` : "作業中のエージェント"],
-    [/^(\d*)% left this week(?: · 5h (\d+)%)?(?: · out in (.+))?$/, (m, n, h, o) => "今週の残り @N@%".replace("@N@", n) + (h ? " · 5h " + h + "%" : "") + (o ? " " + "· @D@後に上限".replace("@D@", o === "under a minute" ? "1分未満" : o) : "")],
+    [/^Usage: not known yet$/, "使用量: まだ不明"],
+    [/^Claude hasn't said yet how much is left\. It shows here after the first reading\. Open Usage$/, "残りの量はまだClaudeから届いていません。最初の読み取り後にここに表示されます。使用量を開く"],
+    [/^Usage: (\d+)% left(, enough for| this week)(?: this week)?$/, (m, n, w) => "使用量: 残り" + n + "%" + (w[0] === "," ? "、今週は足りる見込み" : "（今週）")],
+    [/^Usage: (\d+)% left, may run out in (an hour|6 days)$/, (m, n, w) => "使用量: 残り" + n + "%" + (w[0] === "a" ? "、1時間以内になくなる可能性" : "、約6日でなくなる可能性")],
+    [/^Usage: (\d+)% left, may run out by (.+)$/, (m, n, x) => "使用量: 残り" + n + "%" + "、" + x + "までになくなる可能性"],
+    [/^Usage: (\d+)% left, may run out on (.+)$/, (m, n, x) => "使用量: 残り" + n + "%" + "、" + x + "になくなる可能性"],
+    [/^Usage: (\d+)% left, more at (.+)$/, (m, n, x) => "使用量: 残り" + n + "%" + "、" + x + "に回復"],
     [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
     [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "この録音には言葉が聞き取れませんでした。録音は音声メモとして添付されているので失われません。送信するか、削除してください。"],
     [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "登録された声と一致しなかったため、文字は追加されませんでした。録音は音声メモとして添付されているので失われません。送信するか、削除してください。"],
     [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "音声をテキストにできなかったため (@X@)、録音は音声メモとして添付されています。送信するか、削除してください。".replace("@X@", () => x === "the words are taking over 30 minutes" ? "文字起こしに 30 分以上かかっています" : x)],
+    [/^Saved in (.+?)\. (It applies .+?) (If agents fail to start after a change, .+)$/s, (_, w, n, f) => `保存先: ${SELF[w] || w}。${SELF[n] || n}${SELF[f] || f}`],   // setup.js modelPart
   ],
 };
+export default SELF;

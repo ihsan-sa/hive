@@ -318,16 +318,11 @@ export default {
 
   // Settings › Power and sandbox
   "who decides what agents may do, and what holds them to it; changes save as you make them": "siapa yang menentukan apa yang boleh dilakukan agen, dan apa yang menegakkannya; perubahan tersimpan saat Anda membuatnya",
-  "Agents run in a sandbox. This sets who decides when one needs a step outside it.": "Agen berjalan di sandbox. Ini menentukan siapa yang memutuskan saat satu agen butuh langkah di luarnya.",
   "1. Ask me first": "1. Tanyai saya dulu",
-  "Agents work inside the sandbox on their own. A step that has to leave the sandbox comes to you, and waits for your answer.": "Agen bekerja sendiri di dalam sandbox. Langkah yang harus keluar dari sandbox sampai kepada Anda, dan menunggu jawaban Anda.",
   "2. A warden decides": "2. Seorang penjaga memutuskan",
-  "A warden, an agent whose only job is judging these steps, approves the step and it runs as your computer account. A step that's hard to undo needs more than one opinion.": "Seorang penjaga, agen yang satu-satunya tugasnya menilai langkah-langkah ini, menyetujui langkah itu dan langkah itu berjalan sebagai akun komputer Anda. Langkah yang sulit dibatalkan membutuhkan lebih dari satu pendapat.",
   "3. A warden decides, I hear afterwards": "3. Seorang penjaga memutuskan, saya diberi tahu setelahnya",
-  "A warden settles it without you, and you're told what happened afterwards.": "Seorang penjaga menyelesaikannya tanpa Anda, dan Anda diberi tahu apa yang terjadi setelahnya.",
   "At every level, these stay your call:": "Di setiap tingkat, hal-hal ini tetap keputusan Anda:",
   "spending money, credentials, opening this machine to the network, anything sent off this machine with your accounts or keys (git push, gh, publishing, mail, posting), publishing private details, deleting repos, commits or history.": "mengeluarkan uang, kredensial, membuka mesin ini ke jaringan, apa pun yang dikirim keluar dari mesin ini dengan akun atau kunci Anda (git push, gh, menerbitkan, surel, memposting), menerbitkan data pribadi, menghapus repositori, commit, atau riwayat.",
-  "To approve a step, answer in its conversation with approve step and the step's code. Read the step first: the code works once, for that exact script.": "Untuk menyetujui langkah, balas di percakapannya dengan approve step dan kode langkah itu. Baca langkahnya dulu: kode berlaku sekali, untuk skrip itu saja.",
   "Sandbox": "Sandbox",
   "The sandbox works on this machine.": "Sandbox berfungsi di mesin ini.",
   "Each agent runs shut in: no machine services, private network, other logins or ~/.ssh. It reads only the sign-in of its own login.": "Setiap agen berjalan terkurung: tanpa layanan mesin, jaringan pribadi, login lain, atau ~/.ssh. Ia hanya membaca sesi masuk login-nya sendiri.",

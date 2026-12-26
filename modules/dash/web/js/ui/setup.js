@@ -9,12 +9,15 @@ import { act, begin, finish, isBusy } from "./activity.js";
 
 // What's being typed lives here, so a poll never loses it. A key is held only until it's sent.
 const P = { page: null, asked: false, err: "", keyKind: "anthropic", key: "", keySay: null, codexSay: "", ticking: false, codexSeen: null, seq: 0, saving: {}, saved: null, want: [], heard: new Set(), sent: 0, got: 0 };
-const BARE = "Agents would run without a sandbox. An unsandboxed agent acts on everything your logins and files reach: it can read your credentials, change any file you can, and reach every service on this machine and network.";
+const BARE = "Without the sandbox, an agent can do everything the computer account your Hive runs in can do: read the credentials there, change its files, and reach every service on this machine and network. If that's your own account, that includes your files and sign-ins.";
 const ALWAYS = ["spending money", "credentials", "opening this machine to the network", "anything sent off this machine with your accounts or keys (git push, gh, publishing, mail, posting)", "publishing private details", "deleting repos, commits or history"];
+/** What the sandbox is, and what the levels are for: setup's step 3 and Settings say it in the same words. */
+const BOXED = "Agents run in a sandbox: a closed-off space away from your own files, your other sign-ins and your local network. They can still use the internet, so they can send out anything they can read. Sometimes an agent needs to run a script outside the sandbox, for example to set up a program. That script can reach everything in the computer account your Hive runs in. If that's your own account, that includes your files. Choose who says yes to it.";
+/** What each level does while the sandbox works. With the sandbox off no script has to ask, so no level does anything and the page shows the names alone. */
 export const POWER = [
-  [1, "Ask me first", "Agents work inside the sandbox on their own. A step that has to leave the sandbox comes to you, and waits for your answer.", "A bigger step comes to you first, and the agent waits for your answer."],
-  [2, "A warden decides", "A warden, an agent whose only job is judging these steps, approves the step and it runs as your computer account. A step that's hard to undo needs more than one opinion."],
-  [3, "A warden decides, I hear afterwards", "A warden settles it without you, and you're told what happened afterwards."],
+  [1, "Ask me first", "The agent asks you before it runs a script outside the sandbox, and waits for your answer. Inside the sandbox it works on its own."],
+  [2, "A warden decides", "A warden is another agent whose only job is checking these scripts. It says yes, says no, or passes the script to you. If the script is hard to undo, a second warden has to say yes too. If the script looks like it touches money, passwords or your accounts, the warden's yes isn't enough: you're asked too. You're also asked if a warden doesn't answer. Otherwise you don't hear about it, whether it ran or was refused."],
+  [3, "A warden decides, I hear afterwards", "One warden decides, even when the script is hard to undo. You're asked in the same cases as in 2. You get a message after a script has run, but none if it's refused."],
 ];
 
 export const MODELS = [
@@ -344,6 +347,18 @@ async function saveModel(m, view, update) {
 // ---- power and the sandbox ----
 /** "enforced": the sandbox is on and its own check says it works here. Anything else, the levels are not a limit and the page says so. */
 const enforced = pg => pg.settings.sandbox === "on" && pg.sandbox_check.state === "works";
+const isBare = pg => pg.settings.sandbox === "bare";
+/** What "stays your call" rests on at levels 2 and 3: the broker's word list is a first filter, the warden is the check (broker.py ALWAYS_PERSON). */
+export const CANMISS = "With 2 and 3, a warden is told to pass these to you, but it can miss one.";
+/** Above the levels: what they decide here, or that they decide nothing. */
+export const powerIntro = pg => enforced(pg) ? BOXED
+  : isBare(pg) ? "These levels only work with the sandbox, and it's off. Whichever you pick, nothing makes an agent ask a warden or you."
+  : pg.sandbox_check.state === "broken" ? "These levels count once the sandbox works. A script outside the sandbox can reach everything in the computer account your Hive runs in."
+  : "These levels count only if the sandbox works, and this app couldn't find out whether it does here. A script outside the sandbox can reach everything in the computer account your Hive runs in.";
+export const powerHint = (pg, hint) => isBare(pg) ? null : hint;
+/** With no Claude login there's no warden, so every script comes to the owner. Off the sandbox nothing comes to anyone, and powerIntro says so. */
+export const noWarden = pg => isBare(pg) || pg.accounts.claude.some(l => l.signed_in) ? null
+  : h("p", { class: "fmsg", "data-tone": "warn", "data-key": "no-warden" }, "Wardens run on Claude, and this Hive has no Claude login signed in. So there's no warden: you're asked every time, whichever level is set.");
 /** Where this Hive can sign in to the board factory, or keeps a sign-in: every script outside the sandbox is the owner's to allow, unless they give the
  *  factory sign-in up. Nothing on a Hive without one (dash.py scripts_view). */
 function scriptsPart(pg, update) {
@@ -359,35 +374,34 @@ function scriptsPart(pg, update) {
     saveLine("scripts"));
 }
 export function powerPart(update) {
-  const pg = shown(), cur = pg.settings.power, a = pg.accounts, claude = a.claude.some(l => l.signed_in);
+  const pg = shown(), cur = pg.settings.power;
   return [
-    h("p", null, enforced(pg) ? "Agents run in a sandbox. This sets who decides when one needs a step outside it."
-      : "This sets who decides when an agent wants to do something bigger. Read the sandbox note below: without a working sandbox, this is an instruction to the agents, and nothing on this machine holds them to it."),
-    claude ? null : h("p", { class: "fmsg", "data-tone": "warn", "data-key": "no-warden" }, "Wardens run on Claude, and this Hive has no Claude login signed in. So there's no warden: every step comes to you, whichever level is set."),
-    h("div", { class: "checks cards", role: "radiogroup", "aria-label": "How much power the Hive has" }, POWER.map(([n, label, hint, loose]) => h("label", { class: "check", "data-key": "power-" + n },
+    h("p", null, powerIntro(pg)),
+    noWarden(pg),
+    h("div", { class: "checks cards", role: "radiogroup", "aria-label": "How much power the Hive has" }, POWER.map(([n, label, hint]) => h("label", { class: "check", "data-key": "power-" + n },
       h("input", { type: "radio", name: "power", checked: cur === n, disabled: !local(), onchange: () => saveSettings({ power: n }, update) }),
-      h("span", null, `${n}. ${label}`, h("span", { class: "field-h" }, (!enforced(pg) && loose) || hint))))),
+      h("span", null, `${n}. ${label}`, powerHint(pg, hint) ? h("span", { class: "field-h" }, hint) : null)))),
     saveLine("power"),
     scriptsPart(pg, update),
-    h("p", { "data-key": "always" }, h("b", null, "At every level, these stay your call: "), ALWAYS.join(", ") + "."),
-    h("p", { "data-key": "approve-word" }, "To approve a step, answer in its conversation with approve step and the step's code. Read the step first: the code works once, for that exact script."),
+    h("p", { "data-key": "always" }, h("b", null, enforced(pg) ? "At every level, these stay your call: " : isBare(pg) ? "Agents are told to leave these to you, but nothing on this machine makes them: " : "When the sandbox works, these stay your call at every level: "), ALWAYS.join(", ") + ".", isBare(pg) ? null : [" ", CANMISS]),
+    isBare(pg) ? null : h("p", { "data-key": "approve-word" }, "A script that waits for you is in the chat of the agent that wants to run it, with Approve and Deny under it. Read all of it first. Approve works once, for that exact script. If you don't answer within a day, it won't run. If you see no buttons, open this app on the computer your Hive runs on."),
     localOnly(), saveErr()];
 }
 export function sandboxPart(update) {
-  const pg = shown(), c = pg.sandbox_check, bare = pg.settings.sandbox === "bare";
-  const leave = () => confirm({ title: "Run without the sandbox?", body: [BARE, "Other browsers and phones signed in to this app may have to sign in again."], ok: "Run without it", kind: "danger", onOk: () => saveSettings({ sandbox: "bare" }, update) });
+  const pg = shown(), c = pg.sandbox_check, bare = isBare(pg);
+  const leave = () => confirm({ title: "Run without the sandbox?", body: [BARE, "The power level you picked does nothing without it.", "Other browsers and phones signed in to this app may have to sign in again."], ok: "Run without it", kind: "danger", onOk: () => saveSettings({ sandbox: "bare" }, update) });
   const back = () => saveSettings({ sandbox: "on" }, update);
   const leaveBtn = () => local() ? h("div", { class: "frow" }, button("Run without the sandbox", leave, { kind: "quiet", size: "s", busy: P.saving.sandbox > 0 })) : null;
   let body;
-  if (bare) body = [h("p", null, statusLabel("limited", "Off: you chose to run without the sandbox.")), h("p", null, BARE), h("p", null, "The levels above are only instructions here. Nothing on this machine enforces them."),
+  if (bare) body = [h("p", null, statusLabel("limited", "Off: you chose to run without the sandbox.")), h("p", null, BARE), h("p", null, "The levels above do nothing while the sandbox is off."),
     local() ? h("div", { class: "frow" }, button("Turn the sandbox back on", back, { size: "s", busy: P.saving.sandbox > 0 })) : null];
   else if (c.state === "works") body = [h("p", null, statusLabel("working", "The sandbox works on this machine.")),
     h("p", null, "Each agent runs shut in: no machine services, private network, other logins or ~/.ssh. It reads only the sign-in of its own login."),
     leaveBtn()];
   else if (c.state === "broken") body = [h("p", null, statusLabel("failed", "The sandbox doesn't work on this machine.")), c.why ? h("p", null, c.why) : null, c.fix ? h("p", null, h("b", null, "What you can do: "), c.fix) : null,
-    h("p", null, "Agents won't start until it works, or until you choose to run without it. Without it, nothing on this machine enforces the levels above."), leaveBtn()];
+    h("p", null, "Agents won't start until it works, or until you choose to run without it. Without it, the levels above do nothing."), leaveBtn()];
   else body = [h("p", null, statusLabel("ended", "This app couldn't find out whether the sandbox works here.")),
-    h("p", null, "So don't count on the levels above as a limit: nothing here confirms that this machine enforces them."), leaveBtn()];
+    h("p", null, "If it doesn't, agents won't start."), leaveBtn()];
   return [h("div", { "data-key": "sandbox", "data-state": bare ? "bare" : c.state }, body), saveLine("sandbox"), localOnly(), saveErr()];
 }
 /** What the Secrets box can truthfully say about who reads the file, given the sandbox. */

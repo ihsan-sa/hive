@@ -932,18 +932,100 @@ html[data-look=a] .pj-cut-b{display:none}
   html[data-look=a] :is(.trk-list,.trk-ul){gap:0}
 }
 
+/* ---- Words somebody points at: one look for a reply, a quote and the line over the message box. A thin rule, who said it, their words. No box, no
+   icon (the person, 1225203358d7: replies and quotes "clunky and blocky and inconsistent") ---- */
+html[data-look=a] :is(.msg-q,.msg .md blockquote:not(.md-q),.msg .md blockquote.q-ag,.cp-reply,.cp-reply.cp-quote){border:0;border-inline-start:2px solid var(--line-2);border-radius:0;background:none;box-shadow:none;color:var(--ink-2);font-size:var(--fs-small);line-height:var(--lh)}
+html[data-look=a] .msg-q{display:block;width:auto;max-width:100%;box-sizing:border-box;margin:0 0 var(--s2);padding:0 0 0 var(--s3)}
+html[data-look=a] .msg-q:not([data-static]):hover{border-inline-start-color:var(--ink-3)}
+html[data-look=a] .msg-q b{display:block;max-width:none}
+html[data-look=a] .msg-q span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+html[data-look=a] .msg .md blockquote:not(.md-q){margin:var(--s2) 0;padding:0 0 0 var(--s3)}
+html[data-look=a] .msg .md>blockquote:not(.md-q):first-child{margin-top:0}
+html[data-look=a] :is(.msg-q b,.msg .md blockquote.q-ag>.q-who,.msg .md blockquote.q-ag>.q-who b,.cp-reply b){margin:0;color:var(--ink);font-size:var(--fs-small);font-weight:var(--w-med)}
+html[data-look=a] .msg .md blockquote.q-ag>.q-who{color:var(--ink-3)}
+html[data-look=a] .msg[data-who=me]>.msg-b :is(.msg-q,blockquote){border-inline-start-color:color-mix(in oklch,var(--ink) 22%,transparent)}
+html[data-look=a] :is(.cp-reply,.cp-reply.cp-quote){align-items:center;gap:var(--s2);margin:var(--s2) auto;padding:0 0 0 var(--s3)}
+html[data-look=a] .cp-reply>.ic{display:none}
+html[data-look=a] .cp-reply q{quotes:none}
+
 /* ---- A chat's question over the message box, with its answer buttons (js/ui/askcard.js) ---- */
-html[data-look=a] .ask-card{flex:none;box-sizing:border-box;width:calc(100% - 2 * var(--s5));max-width:var(--chat-col);margin:var(--s2) auto;padding:var(--s3) var(--s4);border-radius:var(--r-l);background:var(--tint)}
-html[data-look=a] .ask-h{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s2);min-height:var(--ctl)}
-html[data-look=a] .ask-h b{color:var(--ink);font-weight:var(--w-med)}
-html[data-look=a] .ask-n{display:inline-flex;align-items:center;gap:var(--s1);margin-left:auto}
-html[data-look=a] .ask-q{margin:0 0 var(--s3);color:var(--ink);overflow-wrap:anywhere;max-height:40vh;overflow-y:auto}
+/* every card in a chat is one kind: the page's own ground, a thin line, the same corners and edge; the words tell them apart, not a colour (12251932e3da) */
+html[data-look=a] .tm-card{border-radius:var(--r-l);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);font-size:inherit}
+html[data-look=a] .tm-card.dock{border-radius:var(--r-xl);box-shadow:none;padding:var(--s2) var(--s2) var(--s2) var(--s4)}
+html[data-look=a] .tm-card.dock .tm-card-h{margin-block:0}
+html[data-look=a] .tm-card.dock .tm-items li{grid-template-columns:minmax(0,1fr) auto;gap:0 var(--s2);padding:var(--s1) 0}
+html[data-look=a] .tm-card.dock .tm-items li+li{border-top:1px solid var(--line)}
+html[data-look=a] .tm-card.dock .tm-say{grid-column:1/-1;grid-row:1;white-space:normal;font-weight:var(--w-med)}
+html[data-look=a] .tm-card.dock .tm-note{display:block;font-weight:400}
+html[data-look=a] .tm-card.dock .tm-who{font-weight:400;color:var(--ink-2);font-size:var(--fs-small)}
+html[data-look=a] .tm-card.dock .tm-who+.tm-say+.meta{grid-row:2;grid-column:1;justify-self:end}
+html[data-look=a] .tm-card.dock .tm-act{grid-row:2;grid-column:2;flex-direction:row-reverse;margin:0;gap:var(--s2)}
+@container tm (max-width:620px){html[data-look=a] .tm-card.dock .tm-act:has(.tm-setup-go){grid-row:3;grid-column:1/-1;margin-top:var(--s1)}}
+/* the same card where the item stands in a list (the home, Blocked on you, a focus page), and the same ground under the small notices (122519346cce) */
+html[data-look=a] :is(.cm-need,.yr-needs .yr-w,.fp-needs,.wk-p[data-part=needs],.qa-ask,.cp-int){border:0;border-radius:var(--r-l);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+html[data-look=a] :is(.fp-needs .fp-h h2,.wk-p[data-part=needs]>dt){color:var(--ink)}
+html[data-look=a] .cm-need .btn.cm-need-a .ic{display:none}
+html[data-look=a] :is(.cm-need[data-dec],.yr-needs .yr-w){padding:var(--s2) var(--s2) var(--s2) var(--s4)}
+html[data-look=a] .cm-need .cm-need-dec{margin-top:var(--s1)}
+/* a dialog: the same thin line, and no empty row kept over its buttons for an error that isn't there */
+html[data-look=a] .dlg{border-color:var(--line)}
+html[data-look=a] .dlg-err:empty{min-height:0;margin:0}
+html[data-look=a] .tm-card-h{color:var(--ink);min-height:var(--ctl)}
+html[data-look=a] .tm-card-h b{font-weight:var(--w-med)}
+html[data-look=a] .tm-card-h .ic{display:none}
+/* Notices and file cards take the same card: white, one thin line. A notice's mark carries its colour, its box doesn't (12251932e3da). */
+html[data-look=a] :is(.note,.cm-tip,.cm-away){border:1px solid var(--line);border-radius:var(--r-l);background:var(--surface);padding:var(--s3) var(--s4)}
+html[data-look=a] .note-t{font-weight:var(--w-med);font-size:inherit}
+html[data-look=a] .note>.st{margin-top:5px}
+html[data-look=a] :is(.fb-sent,.fb-card){border-radius:var(--r-l)}
+html[data-look=a] :is(.msg-file,.msg-thumb):not(:hover){border-color:var(--line)}
+html[data-look=a] .tm-items{margin:0}
+html[data-look=a] .tm-items .tm-who{font-weight:var(--w-med)}
+html[data-look=a] .cp-box[data-flash]{animation:cp-flash .9s ease-out}
+@keyframes cp-flash{0%,40%{box-shadow:0 0 0 2px var(--ink-3)}100%{box-shadow:0 0 0 2px transparent}}
+@media (prefers-reduced-motion:reduce){html[data-look=a] .cp-box[data-flash]{animation:none;outline:2px solid var(--ink-3)}}
+/* the question panel over the message box (ui/askcard.js): the same parts as an agent's own questions (.qp, components.css), so only what differs is here */
+html[data-look=a] .ask-h{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s2);min-height:var(--ctl-s)}
+html[data-look=a] .ask-h .btn{margin:0 calc(-1 * var(--s1))}
+html[data-look=a] .ask-q{margin:0;max-height:40vh;overflow-y:auto}
 html[data-look=a] .ask-q[data-long]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
-html[data-look=a] .ask-card .ask-more{margin:calc(-1 * var(--s2)) 0 var(--s2) calc(-1 * var(--s3))}
-html[data-look=a] .ask-pk{margin-bottom:var(--s2)}
+html[data-look=a] .ask-card .when{color:var(--ink-3);font-size:var(--fs-small);font-weight:400;white-space:nowrap}
+html[data-look=a] .ask-show{margin:0;padding:0;border:0;background:none;font:inherit;cursor:pointer}
+html[data-look=a] .ask-show:hover .when{color:var(--ink);text-decoration:underline;text-underline-offset:2px}
+html[data-look=a] .ask-show:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--r-s)}
+html[data-look=a] .ask-card .dec-all{gap:0}
+html[data-look=a] .ask-card .rdy{margin:0 var(--s4) var(--s2)}
+html[data-look=a] .dec:is([data-panel],[data-line]){flex-direction:column;align-items:stretch;gap:0}
+html[data-look=a] .dec[data-panel]>:not(.qp-f,.dec-rows){margin:0 var(--s4) var(--s2)}
+html[data-look=a] .dec:is([data-panel],[data-line]) .btn .ic{display:none}
+html[data-look=a] .dec:is([data-panel],[data-line]) .dec-later{margin:0;flex-wrap:nowrap}
+html[data-look=a] .dec[data-panel] .qp-f{flex-wrap:wrap;justify-content:flex-start;gap:0;padding-left:var(--s1)}
+html[data-look=a] .dec:is([data-panel],[data-line]) .btn.dec-say{background:none;color:var(--ink-2)}
+html[data-look=a] .dec:is([data-panel],[data-line]) .btn.dec-say:hover{background:var(--hover);color:var(--ink)}
+html[data-look=a] .dec-main{display:flex;gap:var(--s2);margin-left:auto}
+@media (max-width:699px){   /* 9 + 7 is the 16 px the question starts at, and Comment, Later, Not needed, Deny and Approve fit one row on a 390 px phone */
+  html[data-look=a] .dec[data-panel] .qp-f{padding-left:9px}
+  html[data-look=a] .dec[data-panel] .qp-f :is(.btn.dec-say,.dec-later .btn){padding-inline:7px}
+}
+html[data-look=a] .ask-card .ask-pk{margin:0 var(--s4) var(--s2)}
+html[data-look=a] .ask-card .ask-pk.pk-rows{margin:0;border-width:1px 0;border-color:var(--line);border-radius:0}
+html[data-look=a] .ask-card :is(.ask-in,.dec-all)>.dec-st{margin:0 var(--s4) var(--s3)}
+html[data-look=a] .cm-convo .dec[data-panel] :is(.dec-yes,.dec-done),html[data-look=a] .cm-convo .dec[data-panel] :is(.dec-yes,.dec-done):hover{background:var(--ink);color:var(--on-ink)}
+/* a row of a list: the words of the quiet ones start where the question does, and the buttons are the row's smaller size */
+html[data-look=a] .dec[data-line]>:not(.qp-f,.dec-rows){align-self:flex-start;margin-bottom:var(--s2)}
+html[data-look=a] .dec[data-line] .qp-f{flex-wrap:wrap;justify-content:flex-start;gap:0;min-height:var(--ctl-s);margin-left:-8px;padding:0}
+html[data-look=a] .dec[data-line] .qp-f .btn{height:var(--ctl-s)}
+html[data-look=a] .dec[data-line] .qp-f :is(.btn.dec-say,.dec-later .btn){padding-inline:8px}
+html[data-look=a] .dec[data-line] :is(.dec-yes,.dec-done),html[data-look=a] .dec[data-line] :is(.dec-yes,.dec-done):hover{background:var(--ink);color:var(--on-ink)}
+@media (max-width:699px){   /* a row's card is narrower than the panel: the five fit one row at 390 px, and take two on a smaller phone or in a longer language */
+  html[data-look=a] .dec[data-line] .qp-f{margin-left:-6px}
+  html[data-look=a] .dec[data-line] .qp-f :is(.btn.dec-say,.dec-later .btn){padding-inline:6px}
+  html[data-look=a] .dec[data-line] .dec-main .btn{min-width:44px;padding-inline:10px}
+}
+/* in a list the rows run to the card's own edges, inside its line */
+html[data-look=a] :is(.cm-need,.yr-w) .dec-rows{flex-basis:auto;width:calc(100% + var(--s4) + var(--s2) - 2px);margin:var(--s1) calc(1px - var(--s2)) 0 calc(1px - var(--s4))}
 html[data-look=a] .cm-msgs .pk[data-dup]{display:none}
 @container app (width < 701px){
-  html[data-look=a] .ask-card{width:calc(100% - 24px);padding:var(--s2) var(--s3)}
   html[data-look=a] .ask-q{max-height:30vh}
 }
 
@@ -956,3 +1038,34 @@ html[data-look=a] .rdy-v{flex:1;min-width:0;color:var(--ink);overflow-wrap:anywh
 html[data-look=a] .rdy-t{margin:var(--s1) 0 0;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 html[data-look=a] .rdy-t[data-long]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 html[data-look=a] .rdy-b{margin-top:var(--s2);display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
+
+/* Blocked on you and Your thoughts (#yours/waits, #yours/thoughts): one white sheet of plain lines, a hairline between them. A line is the
+   sentence and its time; the open one shows its project, its conversation and its buttons (views/yours.js rowA). */
+html[data-look=a] .page .cm-needs.yr-needs{gap:0;margin:0;border-radius:var(--r-l);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);overflow:clip}
+html[data-look=a] .yr-needs .yr-w.yr-w[data-dec]{gap:0;min-height:0;padding:0;border-radius:0;background:none;box-shadow:none}
+html[data-look=a] .yr-needs .yr-w+.yr-w{border-top:1px solid var(--line)}
+html[data-look=a] .yr-line{position:relative;display:flex;align-items:baseline;gap:var(--s4);padding:var(--s3) var(--s4)}
+html[data-look=a] .yr-line .cm-need-q.cm-need-q{flex:1 1 auto;min-width:0;padding:0;font-size:var(--fs-body);font-weight:400;line-height:var(--lh)}
+html[data-look=a] .yr-line time{flex:none;font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .yr-w:not([data-shown]) .cm-need-q{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-look=a] .yr-w[data-shown] .cm-need-q.cm-need-q{font-weight:var(--w-med)}
+html[data-look=a] .yr-w[data-shown] .cm-need-q :is(a,code){position:relative;z-index:2;user-select:text}
+html[data-look=a] .yr-tap{position:absolute;inset:0;z-index:1;margin:0;padding:0;border:0;border-radius:var(--r-m);background:none;cursor:pointer}
+html[data-look=a] .yr-tap:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--focus,var(--ink))}
+@media (hover:hover){html[data-look=a] .yr-w:not([data-shown]) .yr-line:hover{background:var(--tint)}}
+html[data-look=a] .yr-w[data-shown] .yr-line{padding-bottom:var(--s1)}
+html[data-look=a] .yr-w[data-shown]>:is(.cm-need-m,.meta){margin:0 var(--s4)}
+html[data-look=a] .yr-w[data-shown]>.cm-need-m{position:relative;z-index:2}   /* its links take the whole press, over the cover and the buttons */
+html[data-look=a] .yr-w .cm-need-m>.cm-need-pj.cm-need-pj:first-child{display:inline}   /* phone.css hides a first link before the conversation's; here it is the project */
+html[data-look=a] .yr-w[data-shown]>.cm-need-dec.cm-need-dec{margin:var(--s2) var(--s4) var(--s3)}
+html[data-look=a] .yr-w[data-shown]>.cm-need-dec .dec-rows{width:calc(100% + 2 * var(--s4));margin:0 calc(-1 * var(--s4)) var(--s2)}
+html[data-look=a] .yr-w[data-shown]>.cm-need-dec>.btn:first-child{margin-inline-start:calc(-1 * var(--s3))}   /* Bring back: its word starts where the sentence does */
+html[data-look=a] .fold-in>p:has(+:is(.yr-needs,.yr-capped)){margin-bottom:var(--s2)}
+html[data-look=a] .yr-capped .lr-more{border-top:0}
+html[data-look=a] .yr-acts{display:inline-flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--s1);min-width:0}
+@media (max-width:640px){
+  html[data-look=a] .yr-w[data-shown] .yr-line{padding-bottom:var(--s2)}
+  html[data-look=a] .yr-w .cm-need-m>.cm-need-pj.cm-need-pj{flex:0 1 auto;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  html[data-look=a] .yr-w .cm-need-m>a.th{min-width:min(100px,50%)}
+  html[data-look=a] .yr-w:not([data-shown]) .cm-need-q{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+}

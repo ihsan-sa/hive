@@ -31,8 +31,15 @@ export const DEMO_JOBS = {
 };
 /** The three to offer: a demo Hive's for its module set, otherwise the usual ones. */
 export const jobsHere = () => S.app && S.app.demo ? DEMO_JOBS[S.app.demo_set] || DEMO_JOBS.plain : FIRST_JOBS;
+/** Puts a job in the message box. Words already typed stay, with the job under them (goal-to-board G10d: a press used to wipe them); a job picked before, still as it was, is swapped. */
+export function pickJob(text) {
+  const d = draft(null); let was = (d.text || "").trimEnd();
+  for (const [, t] of jobsHere()) if (was === t || was.endsWith("\n\n" + t)) { was = was.slice(0, -t.length).trimEnd(); break; }
+  d.text = was ? was + "\n\n" + text : text;
+  focusComposer();
+}
 /** The row of buttons. Cheap to show: it is only buttons. */
 export const firstJobs = () => h("div", { class: "frow", "data-key": "starters", role: "group", "aria-label": "First jobs to try" },
-  jobsHere().map(([label, text]) => button(label, () => { draft(null).text = text; focusComposer(); }, { size: "s" })));
+  jobsHere().map(([label, text]) => button(label, () => pickJob(text), { size: "s" })));
 /** One quiet line once a first message has gone: the page can be closed. */
 export const closeLine = () => h("p", { class: "meta", "data-key": "closeok" }, "You can close this page. Your Hive carries on, and the answer is here when you come back.");

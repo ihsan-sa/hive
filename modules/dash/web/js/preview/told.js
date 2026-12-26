@@ -29,7 +29,7 @@ function counts(th, redraw) {
   const n = ((S.threads.get(th) || {}).posts || []).length, was = HELD.get(th);
   if (was && (was.busy || Date.now() - was.at < AGAIN || (was.data && was.n === n))) return was.data;
   const now = { data: was ? was.data : null, n, at: Date.now(), busy: true }; HELD.set(th, now);
-  jget("/api/told?thread=" + encodeURIComponent(th)).then(d => { if (d && d.agents && d.agents.length) now.data = d; }, () => {}).then(() => { now.busy = false; if (now.data) redraw(); });
+  jget("/api/told?thread=" + encodeURIComponent(th)).then(d => { if (d && d.agents && d.agents.length) now.data = d; if (d && d.old) now.n = -1; }, () => {}).then(() => { now.busy = false; if (now.data) redraw(); });
   return now.data;
 }
 /** The lines one agent was given. */

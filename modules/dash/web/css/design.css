@@ -26,6 +26,8 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn-crumb:hover{background:var(--hover);color:var(--ink)}
 .dgn-ttl>svg{width:14px;height:14px;color:var(--ink-3)}
 .dgn-about{margin-left:auto}
+.dgn-steps{flex:none;margin-left:auto}
+.dgn-steps:not([hidden])+.dgn-about{margin-left:0}
 .dgn-head .cad-tabs{flex:0 1000 auto;min-width:84px}   /* the tabs give way first: they scroll, and the revision and its age stay whole */
 .dgn .cad-tab,.dgn-head .cad-tab{height:28px;min-height:28px;padding:0 12px;font-size:var(--fs-small)}
 .dgn-head[data-snug] .cad-tab{padding:0 8px}
@@ -201,6 +203,8 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn .cad-body:has(>.rv:not([hidden])) .cad-markbar{top:64px}
 .dgn-toasts{position:absolute;left:0;right:0;top:var(--gap);z-index:9;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:8px;pointer-events:none}
 .cad-body:has(>.rv:not([hidden]))>.dgn-toasts{top:64px}
+:where(.cad-body:has(.ev-say:not([hidden],[hidden] *)))>.dgn-toasts{top:calc(var(--gap) + 44px)}   /* under what Measure says, or a notice covers its Ask about this */
+.cad-body:has(>.rv:not([hidden])):where(:has(.ev-say:not([hidden],[hidden] *)))>.dgn-toasts{top:108px}
 .dgn-toast{display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);padding:4px 4px 4px 14px;border-radius:var(--r-l);background:var(--surface);color:var(--ink);box-shadow:var(--e3);font-size:var(--fs-small);pointer-events:auto;animation:dgn-drop .26s var(--ease)}
 .dgn-tw{display:flex;align-items:baseline;gap:8px;min-width:0;white-space:nowrap}
 .dgn-tw>b{flex:none;font-weight:var(--w-bold)}
@@ -302,12 +306,18 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .ev-ruler{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none;font-variant-numeric:tabular-nums}
 .ev-ruler[hidden]{display:none}
 .ev-line{position:absolute;height:0;border-top:2px solid #FFD400;transform-origin:0 0;margin-top:-1px;filter:drop-shadow(0 0 1px #000)}
+.ev-edge,.ev-edge>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.ev-edge polyline{fill:none;stroke:#FFD400;stroke-width:3;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 1px #000)}
+.m3d-stage:has(>.ev-ruler:not([hidden])) .m3d-hint{display:none}   /* Measure says what to press instead */
 .ev-end{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border:2px solid #FFD400;border-radius:50%;background:#000}
 .ev-end[data-live]:not([data-live=""]){border-style:solid;background:#FFD400}   /* the point it would take if pressed now */
 .ev-len,.ev-say{position:absolute;padding:4px 10px;border-radius:var(--r-m);background:var(--surface);color:var(--ink);box-shadow:var(--e2);font-size:var(--fs-small);white-space:nowrap}
 .ev-len{display:grid;justify-items:center;transform:translate(-50%,calc(-100% - 10px))}
 .ev-len>b{font-weight:var(--w-bold)}
 .ev-len>span{color:var(--ink-2);font-size:var(--fs-meta)}
+.ev-say{display:flex;align-items:center;gap:8px}
+.ev-say[hidden],.ev-say>[hidden]{display:none}
+.ev-say>.m3d-b{pointer-events:auto}
 .ev-say{left:50%;top:var(--gap);transform:translateX(-50%)}
 @media (min-width:701px){.dgn[data-room] :is(.ev-say,.ev-stage>.m3d-hint){left:calc((100% - var(--drw) - var(--gap))/2);max-width:calc(100% - var(--drw) - 36px)}}
 .cad-body:has(>.rv:not([hidden])) :is(.ev-say,.m3d-hint,.m3d-ask){top:64px}
@@ -440,6 +450,7 @@ a.ger-name:hover{background:var(--tint)}
 .dgn-card:hover .dgn-th{box-shadow:0 0 0 1px var(--line-2),var(--e1)}
 .dgn-card .dgn-db{padding:0 2px}
 .dgn-card .dgn-db>b{font-size:var(--fs-body);font-weight:var(--w-bold)}
+.dgn-dk{color:var(--ink);font-size:var(--fs-meta)}
 .dgn-dt{color:var(--ink-2);font-size:var(--fs-meta)}
 /* a chat's designs in its Files panel */
 .dgn-csec{padding:0 0 8px}
@@ -473,6 +484,8 @@ a.ger-name:hover{background:var(--tint)}
   .dgn-foot .m3d-morew{position:sticky;right:0;background:var(--surface)}
   .dgn .m3d-menu{position:fixed;inset:auto 8px calc(108px + env(safe-area-inset-bottom)) 8px;min-width:0;max-width:none}
   .dgn .m3d-b,.dgn .cad-ib,.dgn-head .cad-ib,.rv-b,.rv .btn,.dgn-toast .btn{min-width:44px;height:44px}
+  :where(.cad-body:has(.ev-say:not([hidden],[hidden] *)))>.dgn-toasts{top:calc(var(--gap) + 60px)}
+  .cad-body:has(>.rv:not([hidden])):where(:has(.ev-say:not([hidden],[hidden] *)))>.dgn-toasts{top:124px}
   .dgn .cad-ib{width:44px}
   .dgn .dgn-ptop .cad-tab{height:44px;min-height:44px}
   .dgn .cad-find{height:44px;font-size:16px}
@@ -526,3 +539,48 @@ a.ger-name:hover{background:var(--tint)}
   .dgn .cad-bn{flex:0 1 auto}
 }
 @media (prefers-reduced-motion:reduce){.dgn .dgn-room,.dgn .m3d-side,.dgn-toast,.rv-dot,.dgn-live{animation:none!important}}
+
+/* ---- Studio (design.js setStudio, model3d.js studio): the panel fills the window, the parts stand on the left, sizes and tools on the right ---- */
+.dgn-studio{flex:none;margin-left:auto}
+.dgn-steps:not([hidden])~.dgn-studio,.dgn-studio:not([hidden])+.dgn-about{margin-left:0}
+.dgn-studio svg{display:none;width:16px;height:16px}
+.dgn-head[data-snug]{gap:8px}
+.dgn-head[data-snug] .dgn-studio{padding:0 8px}
+.dgn-head[data-slim]{gap:6px}
+.dgn-head[data-slim] .dgn-studio{padding:0;width:28px;justify-content:center;border-color:transparent;background:none}
+.dgn-head[data-slim] .dgn-studio svg{display:block}
+.dgn-head[data-slim] .dgn-studio span{display:none}   /* narrow: the mark the full-window button had, in its room */
+@media (min-width:1000px){body:not([data-pv-full]) aside.pv:has(.dgn-studio:not([hidden])) .pv-full{display:none}}   /* Studio fills the window too: one button for it, and the tabs get the room */
+@media (max-width:999px){.dgn-studio{display:none}.dgn-studio:not([hidden])+.dgn-about{margin-left:auto}}
+.dgn .m3d[data-studio]{display:grid;grid-template:minmax(0,1fr)/288px minmax(0,1fr) 288px}
+.dgn .m3d[data-studio]>.m3d-tree{position:static;width:auto;border-radius:0;border-right:1px solid var(--line);box-shadow:none;animation:none}
+.dgn .m3d[data-studio]>.m3d-tree .m3d-side-h>.cad-ib,.dgn[data-studio] .m3d-morew{display:none}
+.m3d-desk{overflow:auto;scrollbar-width:thin;padding:0 20px 20px;border-left:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:var(--fs-small)}
+.m3d-ds{padding:14px 0;border-bottom:1px solid var(--line)}
+.m3d-ds:last-child{border-bottom:0}
+.m3d-ds>h3{margin:0 0 8px;font-size:var(--fs-small);font-weight:var(--w-bold)}
+.m3d-ds p{margin:0}
+.m3d-dn{font-variant-numeric:tabular-nums}
+.m3d-dr{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.m3d-dr>.m3d-range{flex:1;min-width:110px}
+.dgn .m3d-dr>.m3d-b,.dgn .m3d-dp .m3d-card-b>.m3d-b{border:1px solid var(--line)}
+.dgn .m3d-dp>.m3d-card{position:static;max-width:none;padding:0;background:none;box-shadow:none}
+.dgn .m3d-dp>.m3d-card>.m3d-card-b{margin:6px 0 0}
+.m3d-dp:has(>.m3d-card:not([hidden]))>.meta{display:none}
+.vc{--vc:32px;position:absolute;top:28px;right:28px;z-index:2;width:calc(var(--vc)*2);height:calc(var(--vc)*2);perspective:420px}
+.vc-cube{position:relative;width:100%;height:100%;transform-style:preserve-3d}
+.vc-side{position:absolute;inset:0;padding:0;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-meta);line-height:1.1;overflow-wrap:anywhere;backface-visibility:hidden;cursor:pointer}
+.vc-side:hover{background:var(--sunken)}
+.dgn[data-room] .vc,.m3d-aim~.vc{display:none}
+.dgn .m3d[data-studio]>.m3d-status{left:288px;right:400px}   /* over the drawing, clear of the cube */
+/* the bar keeps to the drawing, between the two columns; the cube does what Top, Front, Side and Below do, so those come back only while a drawer hides it */
+.dgn[data-studio][data-tab="3d"] .dgn-dock{max-width:calc(100% - 592px)}
+.dgn[data-studio][data-tab="3d"]:not([data-room]) .dgn-dock>.m3d-v{display:none}
+.dgn[data-studio][data-tab="3d"][data-room] .dgn-dock{left:calc((100% - 64px)/2);max-width:calc(100% - 656px)}
+.dgn[data-studio][data-tab="3d"] .dgn-toasts{right:288px}
+.dgn[data-studio][data-tab="3d"][data-room] .dgn-toasts{right:352px}
+/* a drawer takes the place of the right column, or it would lie over the drawing beside it */
+.dgn[data-studio][data-room] .m3d[data-studio]{grid-template-columns:288px minmax(0,1fr)}
+.dgn[data-studio][data-room] .m3d-desk{display:none}
+.dgn[data-studio] .dgn-dock[data-few]{overflow-x:auto;scrollbar-width:none}
+.dgn[data-studio] .dgn-dock[data-few]>.dgn-add{position:sticky;right:0;border-radius:0;background:var(--surface);box-shadow:-10px 0 8px var(--surface),4px 0 var(--surface)}

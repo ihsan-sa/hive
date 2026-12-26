@@ -7,6 +7,9 @@ import { oldParts } from "./oldparts.js";   // the older board and log, kept on 
 
 export const OUTSIDE = new Set(["person", "hives"]);
 export const SYS = new Set(["starter", "dash", "anon", "all", "400", "mention", "name"]);
+/** The person's pressed answers to an agent's questions, which the dash posts for them (dash.py answers_line; rich/choose.js): their own words, whoever carried them. */
+export const ONE_TAP = /^Answer: ([\s\S]+?)\. The person pressed this choice /;   // a card's one-tap choice (dash.py focus_do, later.choice)
+export const pressedAnswers = p => p.from === "dash" && (ONE_TAP.test(p.text || "") || /^\s*My answers:\n/.test(p.text || "") && /\n\(The person pressed these answers[^\n]*Not a signed message\.\)\s*$/.test(p.text));
 
 // Which of the two apps this browser last saw (/api/app "app"): the first paint draws that shell in the moment before the server answers. A browser with nothing remembered draws the app's, with no pages in its bar (pending), since it can't know yet which pages this Hive shows.
 const lastApp = () => { try { return localStorage.getItem("appRoute"); } catch (e) { return null; } };
@@ -20,6 +23,7 @@ export const S = {
   running: new Map(), pending: {},
   stCache: new Map(),
   foci: undefined,            // /api/foci, read by core/foci.js
+  heldYes: null,              // {the person's Yes: the post it approves}, from root's record (ui/rootword.js pollCard); null until it's read
   ver: 0, uver: 0, fresh: 0, failed: false,
 };
 /** Saved view settings. A TV page keeps its own, apart from the normal tabs. Values are JSON. */
@@ -48,6 +52,8 @@ let still = null;
 export const holdStill = on => { if (on) { still ||= []; return; } const q = still || []; still = null; for (const f of q) f(); };
 /** true when held: fn runs once the page may change again. A draw on a timer of its own gives a key: only its first call waits, not one per tick. */
 export const heldStill = (fn, key) => { if (!still) return false; if (key && still.some(f => f.key === key)) return true; const f = () => fn(); f.key = key; still.push(f); return true; };
+/** Resolves once the page may change: at once, or when feedback closes. */
+export const untilLoose = () => new Promise(r => heldStill(r) || r());
 export const emit = what => { if (heldStill(() => emit(what))) return; for (const f of subs) f(what); };
 
 // ---- API ----
@@ -230,7 +236,7 @@ function ingestBoard(items) {
     const tos = p.men.filter(m => m !== "new");
     boardRow({ t: p.t + 0.5, kind: SYS.has(p.from) ? "hive" : "post", post: p, parts: [{ a: p.from }, tos.length ? " → " : " in ", ...(tos.length ? tos.flatMap((m, i) => (i ? [", ", { a: m }] : [{ a: m }])) : [{ th }]), tos.length ? " in " : "", tos.length ? { th } : ""] },
       [p.from, th, ...tos, String(p.text).slice(0, 600)]);
-    d.posts.push(p); d.last = p.t; if (OUTSIDE.has(p.from)) d.lastYou = p.t; if (!SYS.has(p.from)) d.who.add(p.from);
+    d.posts.push(p); d.last = p.t; if (OUTSIDE.has(p.from) || pressedAnswers(p)) d.lastYou = p.t; if (!SYS.has(p.from)) d.who.add(p.from);
   }
 }
 
@@ -282,8 +288,11 @@ export async function poll() {
       return;
     }
     // All read together, then applied in one go: S.live set with a wait before the board is ingested let a page draw "No conversations yet" while they were still on their way.
+    const from = S.off, logFrom = S.logOff;
     const [l, lg, b, a, d] = await Promise.all([named(jget("/api/live"), "agents"), named(jget("/api/log?from=" + S.logOff + (S.logOff || S.logStart != null ? "" : "&last=" + LOG_FIRST_BYTES)), "activity"), named(jget("/api/board?from=" + S.off + (S.off || S.boardStart != null ? "" : "&last=" + FIRST_BYTES)), "conversations"), jget("/api/approvals").catch(() => null), jget("/api/feedback-drafts").catch(() => null)]);
-    applyRead(l, lg, b, a, d);
+    // The stream can open and bring the same rows while these are on their way: then what they hold is on the page already, and applying it again drew a message twice (a7baf).
+    const nb = S.off === from ? b : { offset: S.off, start: S.boardStart, items: [] }, nl = S.logOff === logFrom ? lg : { offset: S.logOff, start: S.logStart, items: [] };
+    applyRead(l, nl, nb, a, d);
   } catch (e) { S.failed = true; S.failWhy = failWords(e); S.signedOut = !!e.unreached && await signInLapsed(); if (S.signedOut) forgetKept(); else if (e.unreached || [502, 503, 504, 530].includes(e.status)) enterOffline(); emit({ failed: true }); }   // 502/530 too: the tunnel answers but the Hive behind it doesn't
   finally { polling = false; }
 }

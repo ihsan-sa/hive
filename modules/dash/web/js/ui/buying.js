@@ -133,10 +133,13 @@ export function buyingSection(ctx) {
   if (!can("logins")) return null;
   const v = B.v;
   if (!v) { if (!B.err && !B.loading && !B.t) loadBuying(ctx.update); return B.err ? section({ title: "Buying", note: "Stripe Link, for agents' purchases", level: 1 }, h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, B.err)) : buyKnown() ? buyingWaiting() : null; }
-  if (!v.installed) return null;
+  if (!v.installed) {   // a released Hive with the factory's cart on: its sign-in needs no Stripe Link
+    const shops = shopsBlock(!!v.shop_here, ctx.update, !!v.shop_kept, () => loadBuying(ctx.update), v.shop_own || "");
+    return shops && [].concat(shops).length ? section({ title: "Buying", note: "where agents fill a cart; you check it and pay", level: 1, key: "buying" }, blocks(shops)) : null;
+  }
   return section({ title: "Buying", note: "Stripe Link, for agents' purchases; you approve each buy on your phone", level: 1, key: "buying" },
     v.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "The buy module didn't answer: " + v.error) : null,
-    blocks(signinBlock(v, ctx.update), shopsBlock(!!v.here, ctx.update), contactBlock(v, ctx.update), buysBlock(v)), msg(), B.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, B.err) : null);
+    blocks(signinBlock(v, ctx.update), shopsBlock(!!v.shop_here, ctx.update, !!v.shop_kept, () => loadBuying(ctx.update), v.shop_own || ""), contactBlock(v, ctx.update), buysBlock(v)), msg(), B.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, B.err) : null);
 }
 
 /** Settings › Connectors › Sign in to a site: shown once /api/buy has said whether this app is the person's own. */

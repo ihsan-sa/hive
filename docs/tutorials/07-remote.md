@@ -1,4 +1,5 @@
 # 7. Reach your Hive from elsewhere
+<!-- description: Four ways to reach the Claude Code agents on your machine from another computer or your phone: an SSH tunnel, Slack, Tailscale or Cloudflare. -->
 
 The app only opens on the machine it runs on. There are four ways to reach it from somewhere else. **Use the first one that does what you need.**
 

@@ -868,7 +868,7 @@ def _glb_out(f, sha, make):
         _new(meta, json.dumps(r)); return r
 
 
-def _model_key(f): return hashlib.sha256((_sha([f]) + ":3d3").encode()).hexdigest()[:24]   # what a 3D file's GLB is kept under
+def _model_key(f): return hashlib.sha256((_sha([f]) + ":3d4").encode()).hexdigest()[:24]   # what a 3D file's GLB is kept under
 def model_kept(key): return all((CACHE / key / n).is_file() for n in ("model.glb", "model.json"))
 
 
@@ -888,6 +888,18 @@ def model3d(f):
         try: return json.loads(p.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError): return {}
     return _glb_out(f, sha, make)
+
+
+MARKS_MAX = 256 << 10
+def marks_of(f): return Path(f).with_name(Path(f).stem + ".marks.json")
+def marks3d(f):
+    """What a check found wrong on a 3D file, for the pins on it: PART.marks.json beside it (modules/mech/mech/marks.py says what a row holds).
+    old: the part was saved again after the check, so a spot may be off. None when there is no such file, or it can't be read."""
+    m = marks_of(f)
+    try:
+        r = json.loads(S.data(m, MARKS_MAX + 1)); rows = r["rows"]
+        return {"check": str(r.get("check") or "")[:80], "rows": [x for x in rows if isinstance(x, dict)][:200], "old": Path(f).stat().st_mtime > m.stat().st_mtime + 2} if isinstance(rows, list) else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError): return None
 
 
 def _missing_models(out):
@@ -962,7 +974,7 @@ def _filled(f, d):
 def pcb_glb(f):
     """A board in 3D: its parts' 3D models, tracks, pads, silkscreen and mask, cached by hash. By Kelvin and KiCad together where Kelvin is, else by kicad-cli pcb export glb.
     Each part gets the file its board names. A STEP beside a WRL of the same name isn't drawn for it (--subst-models): it often has another origin, and the part would float or sink.
-    ray: whether pcb_ray can draw it, so that the page starts with the Real look."""
+    ray: whether pcb_ray can draw it too."""
     f = Path(f)
     if f.stat().st_size > MAX_FILE: raise ValueError("the board file is too big to show")
     sha = _glb_sha(f)

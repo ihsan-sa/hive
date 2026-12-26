@@ -16,7 +16,7 @@ const msgW = (head, mine, who) => {
   s = s.trim();
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
-export default {
+const SELF = {
   "How to update": "업데이트 방법",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "이 링크는 꺼졌습니다. 여기 있는 내용은 계속 읽을 수 있지만 새 메시지는 오지 않습니다.",
   "Can't reach the conversation right now. Trying again…": "지금은 대화에 연결할 수 없습니다. 다시 시도하는 중…",
@@ -132,6 +132,9 @@ export default {
   "Ink on a message": "메시지에 쓴 잉크",
   "Ink on the whiteboard": "화이트보드에 쓴 잉크",
   "Ink on your message": "내 메시지에 쓴 잉크",
+  "this Hive's settings file (settings.json)": "이 Hive의 설정 파일(settings.json)",
+  "this Hive's core/config.json, as spawn_model": "이 Hive의 core/config.json(spawn_model)",
+  "If agents fail to start after a change, your plan may not include that model, so choose another.": "변경 후 에이전트가 시작되지 않으면 요금제에 해당 모델이 포함되지 않았을 수 있으니 다른 모델을 선택하세요.",
   "It applies to agents started after you change it: an agent that has already run keeps its own model, which you can change in its panel.": "변경한 뒤 시작하는 에이전트에 적용됩니다. 이미 실행된 에이전트는 자신의 모델을 유지하며, 해당 에이전트의 패널에서 바꿀 수 있습니다.",
   "It applies to new agents, and to agents nobody chose a model for the next time they wake. An agent given a model of its own, in a message or its panel, keeps it.": "새 에이전트와, 모델을 따로 고르지 않은 에이전트가 다음에 깨어날 때 적용됩니다. 메시지나 패널에서 자체 모델을 지정한 에이전트는 그 모델을 유지합니다.",
   "It didn't start.": "시작되지 않았습니다.",
@@ -483,10 +486,18 @@ export default {
     [/^Nothing has been asked in Link and nothing is paid\. Reply in the thread with 1, 2 or 3; (.+) goes on from your answer\.$/, "Link에서 요청한 것도, 결제한 것도 없습니다. 스레드에 1, 2, 3 중 하나로 답하세요. $1이(가) 답변에 따라 이어서 진행합니다."],
     [/^(?:(\d+) )?messages aren't shown here because they may have grades in them\.$/, (m, n) => n ? `${n}개의 메시지는 성적이 들어 있을 수 있어 여기에 표시되지 않습니다.` : "개의 메시지는 성적이 들어 있을 수 있어 여기에 표시되지 않습니다."],
     [/^(?:(\d+) )?agents working$/, (m, n) => n ? `작업 중인 에이전트 ${n}개` : "작업 중인 에이전트"],
-    [/^(\d*)% left this week(?: · 5h (\d+)%)?(?: · out in (.+))?$/, (m, n, h, o) => "이번 주 @N@% 남음".replace("@N@", n) + (h ? " · 5h " + h + "%" : "") + (o ? " " + "· @D@ 후 소진".replace("@D@", o === "under a minute" ? "1분 미만" : o) : "")],
+    [/^Usage: not known yet$/, "사용량: 아직 알 수 없음"],
+    [/^Claude hasn't said yet how much is left\. It shows here after the first reading\. Open Usage$/, "Claude가 남은 양을 아직 알려주지 않았습니다. 처음 읽은 뒤 여기에 표시됩니다. 사용량 열기"],
+    [/^Usage: (\d+)% left(, enough for| this week)(?: this week)?$/, (m, n, w) => "사용량: " + n + "% 남음" + (w[0] === "," ? ", 이번 주는 충분함" : " (이번 주)")],
+    [/^Usage: (\d+)% left, may run out in (an hour|6 days)$/, (m, n, w) => "사용량: " + n + "% 남음" + (w[0] === "a" ? ", 1시간 안에 소진될 수 있음" : ", 약 6일 후 소진될 수 있음")],
+    [/^Usage: (\d+)% left, may run out by (.+)$/, (m, n, x) => "사용량: " + n + "% 남음" + ", " + x + "까지 소진될 수 있음"],
+    [/^Usage: (\d+)% left, may run out on (.+)$/, (m, n, x) => "사용량: " + n + "% 남음" + ", " + x + "에 소진될 수 있음"],
+    [/^Usage: (\d+)% left, more at (.+)$/, (m, n, x) => "사용량: " + n + "% 남음" + ", " + x + "에 다시 늘어남"],
     [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
     [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "이 녹음에서는 단어가 들리지 않았습니다. 녹음은 음성 메모로 첨부되어 있어 사라지지 않습니다. 보내거나 삭제하세요."],
     [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "등록된 사용자의 음성으로 인식되지 않아 단어가 추가되지 않았습니다. 녹음은 음성 메모로 첨부되어 있어 사라지지 않습니다. 보내거나 삭제하세요."],
     [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "음성을 텍스트로 바꾸지 못해서 (@X@) 녹음을 음성 메모로 대신 첨부했습니다. 보내거나 삭제하세요.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "텍스트 변환에 30분이 넘게 걸리고 있습니다" : x)],
+    [/^Saved in (.+?)\. (It applies .+?) (If agents fail to start after a change, .+)$/s, (_, w, n, f) => `저장 위치: ${SELF[w] || w}. ${SELF[n] || n} ${SELF[f] || f}`],   // setup.js modelPart
   ],
 };
+export default SELF;

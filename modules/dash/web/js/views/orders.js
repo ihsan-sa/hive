@@ -1,15 +1,16 @@
-// Orders (GET /api/orders, `hive order` in modules/buy; `hive buy` records come as cards too): one card per order, whoever pays for it. Read only. The button opens the shop's
-// own page in a new window, where the person checks it and pays; nothing here pays or sends anything.
+// Orders (GET /api/orders, `hive order` in modules/buy; `hive buy` records come as cards too): one card per order, whoever pays for it. The button opens the shop's
+// own page in a new window, where the person checks it and pays; nothing here pays. A packed board order can also fill the factory's cart (ui/ordercart.js).
 import { h } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
 import { ago, LOC, now, DAY } from "../core/format.js";
 import { block, button, empty, needFull, pageHeader, section, statusLabel } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { over, orderLink } from "../ui/orderlink.js";
+import { cartBlock, cartBusy } from "../ui/ordercart.js";
 export { AD } from "../ui/orderlink.js";
 import { inChatPlace, chatLeave, chatEscape } from "./comms.js";
 
-const O = { v: null, err: "", t: 0, loading: false };
+const O = { v: null, err: "", t: 0, loading: false, next: 0 };
 const TONE = { drafted: "off", quoted: "off", waiting: "asks", approved: "working", ordered: "working", shipped: "working", arrived: "asks", stocked: "ended", returned: "ended", cancelled: "ended" };
 
 async function load(ctx) {
@@ -17,6 +18,12 @@ async function load(ctx) {
   O.loading = true;
   try { O.v = await jget("/api/orders"); O.err = ""; } catch (e) { O.err = e.message; }
   O.loading = false; O.t = Date.now(); ctx.update();
+  clearTimeout(O.next); if (cartBusy(O.v)) O.next = setTimeout(() => { if (document.querySelector('#main [data-key="orders"]')) load(ctx); }, 3000);   // a cart being filled: the card follows it
+}
+// After a press: a read that began before it would show the old card, so that one is waited out first.
+async function reread(ctx) {
+  for (let i = 0; O.loading && i < 100; i++) await new Promise(ok => setTimeout(ok, 100));
+  return load(ctx);
 }
 
 // Integrations rung 52: a card needed within 2 days (or already past) says so in amber, "yours to act on", so a late order shows before the day goes by.
@@ -29,17 +36,17 @@ function needBy(need) {
   return h("span", { class: "order-soon" }, txt + ", " + (n < 0 ? "already past" : n === 0 ? "today" : n === 1 ? "tomorrow" : "in 2 days"));
 }
 
-function card(o) {
+function card(o, ctx) {
   const when = o.updated ? ago(Date.parse(o.updated)) : null;
   const done = over(o), need = o.need_by && !done && !["arrived"].includes(o.state) ? new Date(o.need_by + "T12:00:00") : null;   // integrations rung 48: the day it has to be in hand
   const meta = [needBy(need), o.tracking ? "tracking " + o.tracking : null, o.receipt ? "receipt " + o.receipt : null, lookA() ? null : o.agent, when]
     .filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x]);   // look A: the conversation link says where it came from; the agent's code says nothing more
-  const go = orderLink(o);
-  return block({ title: o.shop || "Order", sub: o.total || null, state: statusLabel(done ? "ended" : TONE[o.state] || "off", lookA() && !done && o.state === "waiting" ? "blocked on you" : o.state_words), key: "order-" + o.id },
+  const go = orderLink(o), cart = o.cart && O.v.cart && !done;
+  return block({ title: o.shop || "Order", sub: o.total ? (cart ? `${o.total}, the agent's estimate` : o.total) : null, state: statusLabel(done ? "ended" : TONE[o.state] || "off", lookA() && !done && o.state === "waiting" ? "blocked on you" : o.state_words), key: "order-" + o.id },
     h("ul", { class: "order-items" }, (o.items || []).map(i => h("li", null, i))),
     o.why ? h("p", { class: "field-h order-note" }, o.why) : null,
     o.note ? h("p", { class: "field-h order-note" }, o.note) : null,
-    go ? h("div", { class: "frow" }, go) : null,
+    cart ? cartBlock(o, O.v, go, () => reread(ctx)) : go ? h("div", { class: "frow" }, go) : null,
     h("p", { class: "muted order-meta" }, meta, o.thread ? [meta.length ? " · " : "", h("a", { href: "#comms/t:" + encodeURIComponent(o.thread) }, "conversation")] : null));
 }
 
@@ -57,17 +64,17 @@ function page(ctx) {
   const a = lookA();
   if (!can("logins")) return needFull("Orders");
   const v = O.v;
-  if (!O.loading && Date.now() - O.t > 15000) setTimeout(() => load(ctx), 0);   // re-read while the page is open
+  if (!O.loading && Date.now() - O.t > (cartBusy(v) ? 2500 : 15000)) setTimeout(() => load(ctx), 0);   // re-read while the page is open
   const all = (v && v.orders) || [], open = all.filter(o => !over(o)), done = all.filter(over);
   return h("div", { class: "page", "data-width": "narrow", "data-key": "orders" },
-    pageHeader({ title: "Orders", lead: "You pay at the shop, or approve in Link. Nothing on this page pays or sends anything." }),
+    pageHeader({ title: "Orders", lead: "You pay at the shop, or approve in Link. Nothing on this page pays." }),
     O.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "Couldn't read the orders: " + O.err) : null,
     !v ? (O.err ? null : empty("Reading…", { kind: "loading" }))
       : !v.installed ? empty("Orders come with the buy module (hive module add buy).")
       : v.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "The buy module didn't answer: " + v.error)
       : !all.length ? empty("No orders yet. Orders your agents get ready show up here.")
       : h("div", { class: "stack" },
-        open.length ? h("div", { class: "stack", "data-key": "orders-open" }, open.map(card)) : empty("Nothing open."),
-        done.length ? section({ title: "Finished", summary: a ? null : String(done.length), fold: true, key: "orders-done" }, h("div", { class: "stack" }, done.map(card))) : null,
+        open.length ? h("div", { class: "stack", "data-key": "orders-open" }, open.map(o => card(o, ctx))) : empty("Nothing open."),
+        done.length ? section({ title: "Finished", summary: a ? null : String(done.length), fold: true, key: "orders-done" }, h("div", { class: "stack" }, done.map(o => card(o, ctx)))) : null,
         v.more ? h("p", { class: "muted" }, `${v.more} older orders aren't shown (hive order list --all).`) : null));
 }

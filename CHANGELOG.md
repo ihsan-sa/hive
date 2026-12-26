@@ -4,6 +4,99 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Every board opens in the Real look, and a plainer Blocked on you, 2026-12-26
+
+- A board's 3D tab now opens in the **Real look** by itself on every Hive, with the ray tracer or without it. Before, a Hive without the ray tracer showed the plain view until you pressed **Real look**. The button still turns it off and on.
+- Open a board or a 3D file and press **Studio** to fill the window, with the parts list and the tools open. **Measure** now takes edges and holes, and **Ask about this** puts what you picked in your message.
+- On a board or a 3D file, a notice no longer covers what Measure says and its Ask about this button.
+- While the feedback box is open, the board behind it stays still. Before, it could change to the Real look, or go on sharpening, under the box.
+- Blocked on you is a plain list now. Press a line to see its buttons, and press the magnifier to search.
+- Approve, Deny, Comment, Later and Not needed are in the same order everywhere.
+- A message could show twice in a chat when the connection dropped and came back. It shows once now.
+- Pressing a suggested first job keeps what you've already typed and puts the job under it. Before, it wiped your words.
+- When an agent takes back a setup step it asked you for, its card leaves the chat. The card's words and buttons no longer lie over each other when a file is open beside the chat.
+- With the sandbox on, an agent can answer a phone call that rings for it, talk, transfer it and hang up. Before, it had no way to reach the phone. It can only touch its own call.
+- On a phone, the name on a part in a build guide is no longer cut off after you open another tab and come back.
+
+## Yes and No buttons that fit the question, and print warnings on a part, 2026-12-25
+
+- Questions, choices and approvals now open in one panel above the message box, and replies and quotes all look the same. One press answers a choice, and the approve steps no longer talk about signing.
+- On Blocked on you, a request that asks for a yes after another step now has Yes and No, and one that asks you to choose has a button for each choice.
+- Agents that run on ChatGPT or a free model now have a name in a chat, like "Agent B". Before, a chat showed the code the app gives them.
+- Open a 3D part after its print check, and a numbered pin marks each spot that may not print well. Press **Problems** for the list.
+- Print-check pins behind a part are faint, and a press on a problem turns the view to a side that shows it.
+- STEP files from KiCad show their real colours, and the title is the file's name.
+- Build guides open looking real, and the picture holds steady when you press Next. **Real look** turns it off.
+- An agent can post a calculation as a card: the result, what went in, the formula, and who checked it.
+- In a chat with more than 26 agents, the later ones are called by two letters (Agent AB), not by the first words of what they were asked.
+- When an agent stops at a usage limit, the chat says so once, over the message box, with the time it carries on. Before, it said it in three places in the chat, and one lay under your message's buttons.
+
+## Assembly guides first on a project's page, 2026-12-25
+
+- A project's designs page now shows its assembly guides first, under their own heading and with their own filter.
+- The search there also finds a design by what it is, such as "KiCad" or "assembly".
+
+## Your message stays in view, and a calmer Usage page, 2026-12-25
+
+- When you scroll up in a chat and send a message, the chat now goes to it. Before, the first message you sent in a chat could stay out of view, and the side chat never moved.
+- The Usage page now names the account when only one is short on its 5 hours. The sidebar no longer shows 0% in red while other accounts have room.
+
+## A steadier Real look, and moving a part with one key, 2026-12-25
+
+- In the 3D view, the Real look keeps the plain picture until the sharp one is steady, then fades into it. It no longer flickers after each move.
+- Hold Alt (Option on a Mac) and drag to move a part, without pressing Move parts first. The card of the part you picked says so.
+- The usage line no longer jumps between two answers: it keeps the day it names until a new one has held for half an hour.
+- Three small headings on messages about feedback now show in all nine languages.
+
+## Model settings in your language, 2026-12-25
+
+- In Settings, the paragraph under the model choice now shows in all nine languages, and the heading Models and power no longer talks about electricity in them.
+
+## Clearer sandbox words, and plainer notes, 2026-12-25
+
+- Setup and Settings say what the sandbox keeps away, who says yes to a script outside it, and what the levels do with the sandbox off.
+- Tips, warnings and small notes use the same white card as the rest of the app. The pink boxes are gone.
+
+## Assembly guides in Knowledge, 2026-12-25
+
+- An assembly guide opened from the Knowledge page opens as the 3D guide, with its text one click away.
+
+## Setup in a terminal, 2026-12-25
+
+- Setup in a terminal now says what the sandbox keeps away, who says yes to a script outside it, and that the levels do nothing with the sandbox off.
+
+## Cards that wait for you, 2026-12-25
+
+- The cards that wait for you look the same everywhere: in a chat, on the home and on Blocked on you.
+- Done, Later and Not needed work on the first press. A card no longer comes back a moment later.
+- The This chat panel sits higher and is a little wider.
+- Notes the app adds to a chat, such as an attached screenshot, are one small line.
+
+## Usage line, 2026-12-25
+
+- The usage line under the chat list says in one sentence how much is left and when it may run out.
+
+## Designs list and guide prices, 2026-12-25
+
+- The Designs list says what each thing is, and an assembly guide has its own row.
+- Copies kept for a demo no longer show up in the Designs list.
+- An assembly guide shows its prices in the currency they were found in.
+
+## Chat in French, 2026-12-25
+
+- The Chat page opens again when the app is in French. It showed an error as soon as a project had messages to count.
+
+## Assembly guides in 3D, 2026-12-25
+
+- A new assembly guide shows how to build something step by step in 3D, with the list to order and the tools you need.
+- A 3D model that has an assembly guide now shows a button that opens it.
+
+## 3D files: a realistic look, and parts you can move, 2026-12-25
+
+- 3D files open with a realistic look. **Real look** turns it off.
+- **Move parts** lets you drag the parts of a 3D file with the mouse or a finger.
+- Pictures inside a 3D file now show on its parts.
+
 ## Voice calls: rebuilt to work like a phone call, 2026-12-25
 
 - Someone usually says hello about two seconds after you press **Call** on a chat or on the Hive itself, and you can talk at once. There is no hold music. A call to one named agent still waits until that agent is free.

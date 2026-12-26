@@ -11,7 +11,7 @@ const SELF = {
   "Set up with Tailscale": "Tailscale로 설정",
   "Choose devices": "기기 선택",
   "Checking Tailscale…": "Tailscale 확인 중…",
-  "Couldn't check Tailscale here: ": "여기서 Tailscale을 확인할 수 없습니다: ",
+  "Couldn't check Tailscale here:": "여기서 Tailscale을 확인할 수 없습니다:",
   "Step 1 of 3": "3단계 중 1단계",
   "Step 2 of 3": "3단계 중 2단계",
   "Step 3 of 3": "3단계 중 3단계",

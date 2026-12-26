@@ -52,6 +52,7 @@
 .cm-msgs .md[data-rich] .md-h2{font-size:1.067em;margin:1.5em 0 .4em}
 .cm-msgs .md[data-rich] .md-h3,.cm-msgs .md[data-rich] .md-h4{font-size:1em;margin:1.3em 0 .3em}
 .cm-msgs .md[data-rich]>:first-child{margin-top:0}
+.cm-msgs .md[data-rich]>:last-child,.cm-msgs .md[data-rich] blockquote>:last-child{margin-bottom:0}   /* the last paragraph's margin padded the bottom of every bubble */
 .cm-msgs .md[data-rich] ul,.cm-msgs .md[data-rich] ol{margin:.6em 0;padding-inline-start:1.4em}
 .cm-msgs .md[data-rich] li{margin:.3em 0}
 .cm-msgs .md code{font-size:.87em;padding:.1em .35em;background:var(--code-bg)}
@@ -267,6 +268,7 @@
 .msg-st[data-tone=accent],.msg-st[data-key=interrupt]{color:var(--accent-ink,var(--accent))}
 .msg-st .ic{width:13px;height:13px}
 .msg-st[data-int]{flex-wrap:nowrap;text-align:right}.msg-st[data-int] .ic{flex:none}   /* Stop and send: the circle stays on its line on a phone */
+.msg-st:is([data-key=queued],[data-key=waiting]){flex-wrap:nowrap}.msg-st:is([data-key=queued],[data-key=waiting])>.st{flex:none;align-self:flex-start;margin-top:4px}   /* the mark stays beside the first of its words */
 .msg-st .btn{--h:24px;font-size:var(--fs-meta)}
 .msg[data-state=failed]>.msg-c>.msg-b{border-color:color-mix(in oklab,var(--bad) 55%,var(--line));background:var(--bad-bg,color-mix(in oklab,var(--bad) 8%,var(--surface)));box-shadow:none}
 .msg[data-state=sending]>.msg-c>.msg-b{opacity:.65}
@@ -285,9 +287,27 @@
 .msg[data-who=me]+.msg:not([data-who=me]):has(>.msg-c)>.msg-tools{top:0}
 /* E203k (the E203j reader): your own message's actions are one row of small icons under it, Edit among them, never over its words. The row
    hangs in the gap before the reply, so no blank line is held for it; only before another message of yours does the message keep room. */
-.msg[data-who=me]:has(>.msg-tools):has(+.msg[data-who=me]){padding-bottom:30px}
 .msg[data-who=me]:has(>.msg-c)>.msg-tools{top:calc(100% - 2px);bottom:auto;box-shadow:none;background:none;padding:0}
-.msg[data-who=me]:has(>.msg-c):has(+.msg[data-who=me])>.msg-tools{top:auto;bottom:1px}
+/* with another message of yours or the app's line right under it there is no such gap: the row stands beside the bubble, and on a narrow chat it
+   floats over what follows, on a card of its own. No room is held for it (it left a hole between two messages; the person, 122519219a7b). */
+.msg[data-who=me]:has(>.msg-c):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>.msg-tools{background:var(--surface);box-shadow:var(--e2,0 2px 8px rgb(0 0 0/.12));padding:2px;z-index:5}
+@container chat (min-width:641px){
+.msg[data-who=me]:has(>.msg-tools):has(+:is(.msg[data-who=me],.msg-note,.cm-ev)){grid-template-columns:minmax(0,1fr) auto}
+.msg[data-who=me]:has(>.msg-tools):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>:not(.msg-c,.msg-tools){grid-column:1/-1}
+.msg[data-who=me]:has(>.msg-tools):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>.msg-c{grid-column:2;grid-row:2;max-width:min(560px,85cqw)}
+.msg[data-who=me]:has(>.msg-c):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>.msg-tools{position:static;grid-column:1;grid-row:2;justify-self:end;align-self:center;margin-right:6px;background:none;box-shadow:none;padding:0}
+}
+/* the app's own line under your message: what it answers, or the picture sent with it */
+.msg.msg-note:has(>.msg-c){display:grid;grid-template-columns:minmax(0,1fr);justify-items:end;padding:0 var(--s2,8px)}
+.cm-msgs .msg+.msg.msg-note{margin-top:2px}
+.msg-note>.msg-c{justify-items:end;max-width:min(560px,85%)}
+.msg-note-l{display:flex;align-items:flex-start;gap:6px;max-width:100%;margin:0;padding:2px 0;border:0;background:none;font:inherit;font-size:var(--fs-meta);line-height:18px;color:var(--ink-3);text-align:start}
+button.msg-note-l{cursor:pointer}button.msg-note-l:hover{color:var(--ink)}
+.msg-note-l .ic{width:12px;height:12px;flex:none;margin-top:3px}
+.msg-note-l>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-note-l[aria-expanded=true]>span:last-child{white-space:pre-line;overflow-wrap:anywhere}
+.msg-note-l b{font-weight:var(--w-bold,600)}
+.msg-note>.msg-c>.msg-files{justify-content:flex-end;min-width:0;max-width:100%}
 .msg[data-who=me]>.msg-tools .btn{--h:26px}
 /* with a mouse or keyboard the hidden row is only faded, so Tab still reaches Edit and copy (focus-within then shows it); a finger keeps press-and-hold */
 @media not all and (hover:none) and (pointer:coarse){

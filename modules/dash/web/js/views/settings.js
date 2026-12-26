@@ -714,7 +714,7 @@ function loginsSection(ctx) {
 // When the sandbox's own check fails, say so in red above the power cards. The words are the check's own (sandbox_check.why); the
 // full note, with what to do, stays under Sandbox below.
 const sandboxBroken = pg => pg.settings.sandbox !== "bare" && pg.sandbox_check.state === "broken"
-  ? h("p", { class: "fmsg", "data-tone": "bad", "data-key": "sandbox-broken", role: "status" }, "The sandbox doesn't work on this machine, so these levels are only an instruction to the agents. ", pg.sandbox_check.why || "") : null;
+  ? h("p", { class: "fmsg", "data-tone": "bad", "data-key": "sandbox-broken", role: "status" }, "The sandbox doesn't work on this machine, so agents don't start. ", pg.sandbox_check.why || "") : null;
 function setupSections(ctx) {
   if (!S.app.settings) return [];
   const pg = pageData(ctx.update);

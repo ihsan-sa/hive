@@ -223,7 +223,6 @@ export default {
   "Show the conversation list": "Die Unterhaltungsliste anzeigen",
   "Hide or show the conversation list in Chat": "Die Unterhaltungsliste im Chat aus- oder einblenden",
   "set up once, but its sign-in has ended; sign in again": "einmal eingerichtet, aber die Anmeldung ist abgelaufen; melde dich erneut an",
-  "Wardens run on Claude, and this Hive has no Claude login signed in. So there's no warden: every step comes to you, whichever level is set.": "Wächter laufen auf Claude, und in diesem Hive ist kein Claude-Login angemeldet. Also gibt es keinen Wächter: Jeder Schritt kommt zu dir, egal welche Stufe eingestellt ist.",
   "Every 5 minutes": "Alle 5 Minuten",
   "Every 15 minutes": "Alle 15 Minuten",
   "Every 6 hours": "Alle 6 Stunden",

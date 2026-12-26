@@ -163,16 +163,11 @@ export default {
 
   // Settings › Power and sandbox
   "who decides what agents may do, and what holds them to it; changes save as you make them": "qui décide ce que les agents peuvent faire, et ce qui les y tient ; les changements s'enregistrent au fur et à mesure",
-  "Agents run in a sandbox. This sets who decides when one needs a step outside it.": "Les agents tournent dans un bac à sable. Ceci fixe qui décide quand l'un d'eux a besoin d'une étape en dehors.",
   "1. Ask me first": "1. Me demander d'abord",
-  "Agents work inside the sandbox on their own. A step that has to leave the sandbox comes to you, and waits for your answer.": "Les agents travaillent seuls dans le bac à sable. Une étape qui doit en sortir t'est soumise et attend ta réponse.",
   "2. A warden decides": "2. Un gardien décide",
-  "A warden, an agent whose only job is judging these steps, approves the step and it runs as your computer account. A step that's hard to undo needs more than one opinion.": "Un gardien, un agent dont le seul travail est de juger ces étapes, approuve l'étape et elle s'exécute avec ton compte sur l'ordinateur. Une étape difficile à annuler demande plus d'un avis.",
   "3. A warden decides, I hear afterwards": "3. Un gardien décide, je suis prévenu après",
-  "A warden settles it without you, and you're told what happened afterwards.": "Un gardien tranche sans toi, et on te dit ensuite ce qui s'est passé.",
   "At every level, these stay your call:": "À tous les niveaux, ceci reste ta décision :",
   "spending money, credentials, opening this machine to the network, anything sent off this machine with your accounts or keys (git push, gh, publishing, mail, posting), publishing private details, deleting repos, commits or history.": "dépenser de l'argent, les identifiants, ouvrir cette machine au réseau, tout ce qui part de cette machine avec tes comptes ou tes clés (git push, gh, publication, courrier, messages), publier des données privées, supprimer des dépôts, des commits ou l'historique.",
-  "To approve a step, answer in its conversation with approve step and the step's code. Read the step first: the code works once, for that exact script.": "Pour approuver une étape, répondez dans sa discussion avec approve step et le code de l'étape. Lisez l'étape d'abord : le code sert une fois, pour ce script précis.",
   "Sandbox": "Bac à sable",
   "The sandbox works on this machine.": "Le bac à sable fonctionne sur cette machine.",
   "Each agent runs shut in: no machine services, private network, other logins or ~/.ssh. It reads only the sign-in of its own login.": "Chaque agent tourne isolé : ni services de la machine, ni réseau privé, ni autres comptes, ni ~/.ssh. Il ne lit que la connexion de son propre compte.",

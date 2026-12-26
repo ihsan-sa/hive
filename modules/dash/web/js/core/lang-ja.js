@@ -318,16 +318,11 @@ export default {
 
   // Settings › Power and sandbox
   "who decides what agents may do, and what holds them to it; changes save as you make them": "エージェントに何を許可するかを誰が決め、何がそれを守らせるかを設定します。変更はそのつど保存されます。",
-  "Agents run in a sandbox. This sets who decides when one needs a step outside it.": "エージェントはサンドボックスで動きます。ここでは、サンドボックスの外の操作が必要なときに誰が決めるかを設定します。",
   "1. Ask me first": "1. 先に私に確認",
-  "Agents work inside the sandbox on their own. A step that has to leave the sandbox comes to you, and waits for your answer.": "エージェントはサンドボックス内で自力で作業します。サンドボックスの外に出る操作はあなたに届き、返答を待ちます。",
   "2. A warden decides": "2. 監視役が判断",
-  "A warden, an agent whose only job is judging these steps, approves the step and it runs as your computer account. A step that's hard to undo needs more than one opinion.": "監視役は、こうした操作の判断だけを担当するエージェントです。操作を承認すると、あなたのコンピューターのアカウントとして実行されます。元に戻しにくい操作には、複数の意見が必要です。",
   "3. A warden decides, I hear afterwards": "3. 監視役が判断し、私には事後に通知",
-  "A warden settles it without you, and you're told what happened afterwards.": "監視役があなたに代わって決定し、何が起きたかは事後にお知らせします。",
   "At every level, these stay your call:": "どのレベルでも、次の項目はあなたが決めます:",
   "spending money, credentials, opening this machine to the network, anything sent off this machine with your accounts or keys (git push, gh, publishing, mail, posting), publishing private details, deleting repos, commits or history.": "お金の支出、認証情報、このマシンのネットワークへの公開、あなたのアカウントやキーでマシン外へ送るすべてのもの（git push、gh、公開、メール、投稿）、個人情報の公開、リポジトリ・コミット・履歴の削除。",
-  "To approve a step, answer in its conversation with approve step and the step's code. Read the step first: the code works once, for that exact script.": "操作を承認するには、その会話で approve step と操作のコードを返信します。先に操作を読んでください。コードはその処理に1回だけ有効です。",
   "Sandbox": "サンドボックス",
   "The sandbox works on this machine.": "このマシンではサンドボックスが動作します。",
   "Each agent runs shut in: no machine services, private network, other logins or ~/.ssh. It reads only the sign-in of its own login.": "各エージェントは閉じた環境で動きます。マシンのサービス、プライベートネットワーク、他のログイン、~/.ssh には触れません。読めるのは自分のログインのサインイン情報だけです。",

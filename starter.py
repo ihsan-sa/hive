@@ -4,7 +4,7 @@ import concurrent.futures, datetime as dt, errno, hashlib, json, os, re, secrets
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # tests load this file by path, under -I
 import spend
-from durable import append_line, copy_of, is_post, load_json, set_aside, write_whole
+from durable import append_line, copy_of, is_post, load_json, set_aside, write_all, write_whole
 import admission
 gate = admission.Gate()  # the cap on agents at once, back-pressure and the owner's lane (admission.py; off without max_agents)
 try: import continuation as cont
@@ -51,14 +51,10 @@ def save(name, v, keep=False):
     """All or nothing: written beside the file and moved into place, so a power cut can't leave it empty or half written (one left a
     hive's files empty, 111816060ea8). Flushed to disk at most once a minute a file, since starter.json is saved on every pass.
     keep: the caller deletes its only other record of something right after this, so it goes to disk, and into the copy, now."""
-    p = STATE / name; tmp = p.with_name(f".{p.name}.tmp")
-    with tmp.open("w") as f:
-        f.write(json.dumps(v, indent=1))
-        if (due := keep or time.time() - fsynced.get(name, 0) >= 60) and not os.environ.get("HIVE_TEST_NO_FSYNC"): f.flush(); os.fsync(f.fileno())
-    os.replace(tmp, p)
-    if due:
-        fsynced[name] = time.time()
-        if name == "starter.json": write_whole(copy_of(p), json.dumps(v, indent=1))   # what first_state goes on from when this file is damaged
+    p = STATE / name; text = json.dumps(v, indent=1)
+    if not (keep or time.time() - fsynced.get(name, 0) >= 60): write_whole(p, text, sync=False); return
+    write_all({p: text, **({copy_of(p): text} if name == "starter.json" else {})})   # the copy is what first_state goes on from when this file is damaged
+    fsynced[name] = time.time()
 
 def post(text, to=(), thread=None, model=None):
     p = {"id": dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2), "at": now(), "from": "starter",
@@ -678,6 +674,12 @@ def daily_cap_holds(c, st):
         post(f"Today's spend reached your daily cap of ${cap:g}, so no new agents start until tomorrow (UTC). Raise or remove the cap in Settings (Budget) to start again.", ["person"])
     return bool(cap)
 
+def plain_login():
+    """After `hive login own`: why no agent starts while the owner's own Claude folder is back among the logins, or "". sandbox.wrap refuses it too."""
+    import agentlogin
+    try: return next((no for l in agentlogin.logins(agentlogin.config()) if (no := agentlogin.refuse(l))), "")
+    except (OSError, ValueError): return ""
+
 def box_holds():
     """On with a failing check: nothing starts, there's no quiet fallback. The person is told once, and it's tried again each minute. A check that only
     ran out of time says the machine is busy, not that the sandbox is broken (k3761's run 2: one slow check at load 200 read as a dead Hive): nothing
@@ -685,6 +687,10 @@ def box_holds():
     if going_bare(): return True
     if not (sb := run_box()): box_state.update(ok=None, at=0, slow=0, told=False); return False
     sb.ensure_broker()
+    if (no := plain_login()):
+        if box_state["told"] != "login": box_state["told"] = "login"; log(event="plain-login", why=no); post(f"No agent can start: {no}.", ["person"])
+        box_state["at"] = 0; return True
+    if box_state["told"] == "login": box_state["told"] = False; post("Agents are on their own login folder again and start now.", ["person"])
     if time.time() - box_state["at"] < (600 if box_state["ok"] else 60): return not box_state["ok"]
     r = sb.check()
     slow = box_state["slow"] + 1 if r.get("slow") else 0
@@ -1287,6 +1293,12 @@ def stop_paused_steps(c, alive, t=None):
             what = f"0 open steps, a helper wrote {h} lines after the grace"
             pause_row(base, what, stop_paused_run(r, key, tid, t))
             pause_tries[key] = [sk, t, "stopped"]
+        elif what == PAUSE_PARKED and c.get("pause_stop_helpers") and stage == "ask" and t - ref >= stop_s \
+                and not helper_lines_since(r, t - PAUSE_STOP_S, main=True) and (h := helper_lines_since(r, ref + stop_s)):
+            # never told, because only the main agent's calls are asked: its turn over and a background helper still at work (12-26)
+            what = f"0 open steps, never asked, a helper wrote {h} lines past the limit"
+            pause_row(base, what, stop_paused_run(r, key, tid, t))
+            pause_tries[key] = [sk, t, "stopped"]
         elif what == PAUSE_PARKED:
             pause_tries[key] = [sk, t, "parked", last[3] + 1 if last and last[0] == sk and last[2] == "parked" else 0, stream_size(r)]
         elif what in PAUSE_LATER: pause_tries[key] = [sk, t, False]
@@ -1322,11 +1334,12 @@ def usage_pause_levels(c, t=None):
 HELPER_LINE = re.compile(rb'"parent_tool_use_id"\s*:\s*"')
 HELPER_TAIL = 1 << 19   # bytes of a run's stream read for its helpers' lines, each parked try: the last 512 KB
 
-def helper_lines_since(r, ts):
+def helper_lines_since(r, ts, main=False):
     """config pause_stop_helpers: how many stream lines a run's helpers (subagents: parent_tool_use_id set) wrote at or after epoch
     ts. A run parked with 0 open steps may still have a background Agent at work: 12-03, adc45 was told of the pause, posted
     "Paused" and ended its turn, and its run_in_background grader went on 10 min (67 messages) until it ended on its own.
-    Only a told run (stage "told") is stopped this way: one never told may be a main agent at work between calls. Counts the
+    A run never told is stopped this way only when the main agent wrote nothing for PAUSE_STOP_S (main=True counts its lines):
+    one that wrote since may be at work between calls. Counts the
     helpers' own messages and tool results (type assistant/user), not tool_progress heartbeats, whose parent id is the main
     agent's own Bash call; a helper deep in one long command writes no such line until it ends. The stop is stop_paused_run's
     kill_tree, so a helper cut mid-edit may leave a half-made change (a git index.lock, say) for the resumed run to find."""
@@ -1336,10 +1349,10 @@ def helper_lines_since(r, ts):
     except (OSError, KeyError, TypeError): return 0
     n = 0
     for line in data.splitlines():
-        if not HELPER_LINE.search(line): continue
+        if not main and not HELPER_LINE.search(line): continue
         try:
             m = json.loads(line)
-            if m.get("type") not in ("assistant", "user") or not m.get("parent_tool_use_id"): continue
+            if m.get("type") not in ("assistant", "user") or bool(m.get("parent_tool_use_id")) == main: continue
             a = dt.datetime.fromisoformat(str(m["timestamp"]).replace("Z", "+00:00"))
             n += (a if a.tzinfo else a.replace(tzinfo=dt.timezone.utc)).timestamp() >= ts
         except (ValueError, TypeError, KeyError, AttributeError): continue
@@ -2152,6 +2165,7 @@ def _running(st, by_hand, ended_files):
             if st is not None and not hit and not authed and not died:
                 st.get("died_tries", {}).pop(f"{r['name']}:{r.get('post')}", None)
                 if (epoch(r.get("at", "")) or 0) >= st.get("auth_told", {}).get(r.get("login"), {}).get("since", float("inf")):
+                    st.setdefault("auth_works", {})[r["login"]] = creds_stamp(r["login"])   # emptied file or not, runs get through (auth_find)
                     auth_back(st, r["login"])  # no credentials file to watch (a Mac's keychain): a run that got through shows it's signed in
             if not hit and not authed and not ended and not (died and st is not None and carries_on(r)): relay_final(r, c.returncode if c else None)
             if st is not None and st.get("launch_hold") and r.get("harness", "claude-code") == "claude-code" and wrote_json(r.get("out")):
@@ -2363,10 +2377,25 @@ def desktop_notice(text, c=None):
         except Exception as e: log(event="desktop_notice", why=type(e).__name__)
     threading.Thread(target=go, daemon=True).start()
 
+AUTH_SETTLE_S = 60   # an emptied credentials file this young may be a sign-in under way
+def auth_find(c, st):
+    """A sign-in Claude has ended (login_end.emptied) is treated as rejected before any run meets it: auth_watch tells the owner, and new runs use another
+    login. Until 2026-12-25 only a refused run said so, and an idle Hive has none (cc0 was emptied and nobody was told)."""
+    import login_end
+    for login in [str(Path(l).expanduser()) for l in c.get("logins", [])]:
+        if login in st.get("auth_told", {}) or not login_end.emptied(login): continue
+        at = creds_stamp(login)
+        if at is None or time.time() - at < AUTH_SETTLE_S or st.get("auth_works", {}).get(login) == at or holder_of(): continue
+        limits = st.setdefault("limits", {}); limits[login] = max(limits.get(login, 0), time.time() + AUTH_HOLD_S)
+        st.setdefault("auth_told", {})[login] = {"since": time.time(), "creds": at, "told": False, "found": True}
+        log(event="login_emptied", login=login)
+
 def auth_watch(c, st):
     """The person's view of a rejected login: one plain post a few seconds after the first rejection, so its count takes in every agent
     stopped by it; and the moment its credentials change (signed in again), everything waiting on it goes, not at the next hourly try.
     Keep the openings "Sign in again to Claude" and "Still signed out of Claude": the desktop app's notice for them opens the sign-in (hive-app lib.js noticeUrl)."""
+    try: auth_find(c, st)
+    except Exception as e: log(event="auth_find_error", why=f"{type(e).__name__}: {e}"[:300])
     for login, a in list(st.get("auth_told", {}).items()):
         if creds_stamp(login) != a.get("creds"):
             auth_back(st, login); continue
@@ -2388,10 +2417,11 @@ def auth_watch(c, st):
         again = year_pointer(c, login, st.get("auth_before", {}))
         logins = [str(Path(l).expanduser()) for l in c.get("logins", [])]
         if any(l != login and time.time() >= st.get("limits", {}).get(l, 0) for l in logins):
-            post(f"Sign in again to Claude: account {account_name(login)} has expired. Its agents moved to your other account. Settings > Accounts." + again + app_pointer(), ["person"])
+            post(f"Sign in again to Claude: account {account_name(login)} has expired. {'Agents use' if a.get('found') else 'Its agents moved to'} your other account. Settings > Accounts." + again + app_pointer(), ["person"])
         else:
             n = sum(r.get("login") == login for r in st.get("resume", {}).values()) + len(st.get("pending", {}))
-            post(f"Sign in again to Claude: {n} agent{' is' if n == 1 else 's are'} waiting. Settings > Accounts." + again + app_pointer(), ["person"])
+            what = f": {n} agent{' is' if n == 1 else 's are'} waiting" if n or not a.get("found") else ". New agents wait until you do"   # as the app's own line has it
+            post(f"Sign in again to Claude{what}. Settings > Accounts." + again + app_pointer(), ["person"])
 
 LOGIN_END_S = 3600
 _login_end = [0.0]
@@ -2907,7 +2937,7 @@ def recent_posts(n=400):
     try:
         for line in board_lines(n):  # a bad byte must not stop every pass
             try: p = json.loads(line)
-            except ValueError: continue
+            except (ValueError, RecursionError): continue   # brackets thousands deep, before the board's reader has set the line aside
             if is_post(p): out.append(p)
     except OSError: pass
     return out
@@ -3504,7 +3534,11 @@ def compacting(n):
     writes its lock, then reads this mark, and this reads the lock after writing the mark, so the two can't both go ahead (L175c)."""
     d = STATE / "sleep_compact"
     try:
-        if (STATE / "sleep_compact.json").exists(): d.mkdir(parents=True, exist_ok=True); (d / f"{n}.waking").write_text(f"{time.time()}\n")
+        if (STATE / "sleep_compact.json").exists():
+            f = d / f"{n}.waking"
+            try: fresh = 0 <= time.time() - f.stat().st_mtime < 60   # a wake that waits is asked about on every pass, and a mark holds 5 min
+            except FileNotFoundError: fresh = False; d.mkdir(parents=True, exist_ok=True)
+            if not fresh: f.write_text(f"{time.time()}\n")
     except OSError: pass
     try:
         pid, at = (STATE / "sleep_compact" / f"{n}.lock").read_text().split()[:2]
@@ -4519,7 +4553,7 @@ def keeper(c, st, alive, login):
 # sentence and the ladder line (projects/rsi-lab/bench/settings.md, improve i0308).
 KEEPER_RULES = ("Do every step; one this post names doesn't replace one it doesn't. Never leave the asks list as you found it: every "
                 "set-aside ask `hive asks check` lists gets a new register line (reopen, hold, person, done or drop, with --why), and so does "
-                "at least one other ask it lists. Run `hive-mirror h3` and `hive-mirror h4`, and `tidy.py report --hours 24` (name any nonzero "
+                "at least one other ask it lists. Run `hive-mirror h4` and `tidy.py report --hours 24` (name any nonzero "
                 "pass in your post). Still dispatch the ladder rungs (`hive goals --post`) as every round does. Step 4 is short now: "
                 "`hive improve list --due`, `hive summary lint` and the watchdog count, each named in your post.")
 
@@ -4792,7 +4826,7 @@ def tail_posts(path=None, nbytes=4_000_000):
     except OSError: return out
     for line in raw.splitlines()[1 if n > nbytes else 0:]:
         try: p = json.loads(line)
-        except ValueError: continue
+        except (ValueError, RecursionError): continue
         if is_post(p): out.append(p)
     return out
 

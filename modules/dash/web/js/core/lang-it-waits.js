@@ -4,6 +4,7 @@ const SELF = {
   "Blocked on you": "Bloccato da te",
   "blocked on you": "bloccato da te",
   "Search what is blocked on you": "Cerca in ciò che è bloccato da te",
+  "Search this list": "Cerca in questo elenco",
   "Your thoughts wanted": "Serve il tuo parere",
   "Thoughts": "Pareri",
   "Moved here": "Spostato qui",
@@ -70,7 +71,6 @@ const SELF = {
     [/^Zoom (\d+)%, back to the sheet's width$/, "Zoom $1%, torna alla larghezza del foglio"],   // ink/sheet.js zoom button, for a screen reader
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "Impostazioni, tutte le pagine e aiuto" : "") + (p === "," ? "," : s ? " ·" : "·") + " " + "nuova posta"],
   ],
-  "Before that": "Prima di allora",
   "Messages since": "Messaggi da allora",
   "Latest messages": "Ultimi messaggi",
   "This chat": "Questa chat",

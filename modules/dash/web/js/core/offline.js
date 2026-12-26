@@ -40,6 +40,7 @@ export function keptCopy() {
   const threads = v.threads.filter(goodRow).map(r => ({ ...r, meta: r.meta || {}, posts: r.posts.filter(goodPost) })).filter(r => r.posts.length);
   return threads.length ? { ...v, threads } : null;
 }
-/** Forget them, and the older board and log kept beside them (sign-out, or the person's own clear). */
+/** Forget them, and the older board and log and the home page (modules/front) kept beside them (sign-out, or the person's own clear). */
 export const PARTS = "hive-old-parts";   // oldparts.js's cache; sw.js leaves it alone
-export function forget() { lastSig = ""; try { localStorage.removeItem(KEY); } catch (e) {} try { caches.delete(PARTS).catch(() => {}); } catch (e) {} }
+export function forget() { lastSig = ""; try { localStorage.removeItem(KEY); } catch (e) {} try { caches.delete(PARTS).catch(() => {}); } catch (e) {} forgetHome().catch(() => {}); }
+async function forgetHome() { for (const k of await caches.keys()) { const c = await caches.open(k); for (const r of await c.keys()) if (/^\/home\/([a-z0-9-]+\/)?$/.test(new URL(r.url).pathname)) await c.delete(r); } }

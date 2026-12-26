@@ -10,7 +10,7 @@ import { savedOf, versionOf } from "./sent.js";
 
 const API = "/api/cad/", base = p => String(p || "").split("/").pop();
 const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || "the server said " + r.status), { status: r.status }); return j; });
-export const KIND = { board: ["Boards", "board", "Board"], cad: ["Mechanical", "cube", "Model"], chip: ["Chips", "chip", "Chip"], sim: ["Simulations", "wave", "Simulation"] };
+export const KIND = { guide: ["Assembly guides", "cube", "Assembly guide"], board: ["Boards", "board", "Board"], cad: ["Mechanical", "cube", "Model"], chip: ["Chips", "chip", "Chip"], sim: ["Simulations", "wave", "Simulation"] };
 const when = t => h("time", { title: stamp(t * 1000), "data-t": t }, ago(t * 1000));
 const by = d => d.who ? " " + tr("by") + " " + d.who : "";
 const LIVE = 30 * 60;   // saved this lately (s) and not committed: somebody is on it now
@@ -56,7 +56,11 @@ const keyOf = d => [d.kind, d.home, d.name, d.in].join("/");
 const ages = box => { for (const e of box.querySelectorAll("time[data-t]")) e.textContent = ago(+e.dataset.t * 1000); };
 
 const called = d => h("b", null, d.name, d.in ? h("span", { class: "dgn-in" }, " " + d.in) : null);   // two of one name: the folder says which
+const WHAT = { board: "KiCad design", cad: "CAD model", chip: "Chip layout", sim: "Simulation", guide: "Assembly guide" };
+const what = d => WHAT[d.kind] ? h("span", { class: "dgn-dk", "data-kind": d.kind }, tr(WHAT[d.kind])) : null;   // what it is, under its name
 const meta = d => h("span", { class: "meta dgn-dm" }, tr("Changed") + " ", when(d.t), by(d));
+/** A model's assembly steps as a design of their own, listed before it. A folder that is there for the guide alone has just that one, unless its bare model is what's open (on). */
+const withGuide = (d, on = false) => d.guide ? [{ kind: "guide", name: d.guide.name, home: d.home, path: d.guide.path, look: d, t: d.guide.t, title: "" }, ...(d.guide.only && !on ? [] : [d])] : [d];
 const STAND = { asks: "Needs you", stuck: "Blocked", quiet: "Waiting", done: "Done", ended: "Stopped" }, WITH = 15 * 60;   // WITH: a save this soon (s) after the words goes with them
 /** How a design stands, in the words of the chat that saved it last: the line its summary ends on ("Waiting: ..."). A design saved after that was
  *  written is being changed, or has only its age. null when nothing says. */
@@ -75,7 +79,7 @@ function stand(d) {
 /** A folder of parts with no model of the whole: which part its picture shows, of how many. */
 const partOf = d => { const n = d.part && filesOf(d).length; return n > 1 ? h("span", { class: "dgn-dt" }, tr(`${d.part}, one of ${n} parts`)) : null; };
 function row(d, project, on, extra = "") {
-  const b = h("button", { type: "button", class: "dgn-drow " + extra, "data-k": keyOf(d), "aria-current": String(on), title: d.title || d.name }, pic(d), h("span", { class: "dgn-db" }, called(d), stand(d), meta(d)));
+  const b = h("button", { type: "button", class: "dgn-drow " + extra, "data-k": keyOf(d), "aria-current": String(on), title: d.title || d.name }, pic(d.look || d), h("span", { class: "dgn-db" }, called(d), what(d), stand(d), meta(d)));
   b.addEventListener("click", () => openDesign(d, project)); return b;
 }
 /** A trial the work has gone on in since the design was saved (designlist.py _next), on a line of its own under the design: either can be opened. */
@@ -91,7 +95,8 @@ function filesOf(d) {
   for (const f of d.files || []) { const k = d.kind === "sim" ? f : stem(f), r = RANK.indexOf(f.split(".").pop().toLowerCase()), was = by.get(k); if (!was || r < was.r) by.set(k, { f, r }); }
   return by.size > 1 ? [...by.values()].map(x => x.f) : [];
 }
-export const nameOf = (d, place) => filesOf(d).length && (d.kind === "sim" || stem(d.main) !== stem(place.path)) ? stem(place.path) : d.name;
+const SOLID = /\.(step|stp|iges|igs|brep|brp|stl|3mf|obj|glb|wrl|vrml)$/i;   // a 3D file goes by its own name: its folder is often only "pack" or "out"
+export const nameOf = (d, place) => SOLID.test(place.path) ? base(place.path) : filesOf(d).length && (d.kind === "sim" || stem(d.main) !== stem(place.path)) ? stem(place.path) : d.name;
 function sibs(d, project, place) {
   const xs = d ? filesOf(d) : []; if (!xs.length) return null; const at = d.base || "";
   const on = f => d.kind === "sim" ? at + f === place.path : stem(f) === stem(place.path);
@@ -114,7 +119,7 @@ export function designMenu({ button, info, asked, place, load }) {
   const line = (ic, text, fn) => { const b = h("button", { type: "button", class: "dgn-mrow", role: "menuitem" }, icon(ic), h("span", null, text)); b.addEventListener("click", () => { toggle(false); fn(); }); return b; };
   function paint() {
     if (!open) return; const r = info(), ds = r ? r.designs : [], on = d => d === r.open || same(d, place);
-    const one = d => { const b = row(d, r.project, on(d)), more = on(d) && sibs(d, r.project, place), drafts = ahead(d, r.project, place); for (const e of [b, ...drafts, ...(more ? more.children : [])]) { e.setAttribute("role", "menuitem"); if (!e.matches(".dgn-more")) e.addEventListener("click", () => toggle(false)); } return [b, ...drafts, ...(more ? [more] : [])]; };
+    const one = d => { const [b, ...also] = withGuide(d, on(d)).map(x => row(x, r.project, x === d && on(d))).reverse(), more = on(d) && sibs(d, r.project, place), drafts = ahead(d, r.project, place); for (const e of [...also, b, ...drafts, ...(more ? more.children : [])]) { e.setAttribute("role", "menuitem"); if (!e.matches(".dgn-more")) e.addEventListener("click", () => toggle(false)); } return [...also, b, ...drafts, ...(more ? [more] : [])]; };
     keep(box, () => box.replaceChildren(ds.length ? h("div", { class: "dgn-mlist" }, firsts(ds, 40, one, ds.findIndex(on))) : r ? "" : h("p", { class: "meta dgn-mp" }, tr(asked() ? "This file isn't in a project." : "Looking for this project's designs…")),
       h("div", { class: "dgn-mfoot" }, r ? line("grid", tr("All of") + " " + (r.title || r.project), () => openProject(r.project, r.title)) : null, line("folder", tr("All projects"), () => openProject("")), line("file", tr("Files in this chat"), () => import("../ui/preview.js").then(m => m.openFiles())))));
   }
@@ -142,7 +147,7 @@ export function designRail(el, info, place) {
   const all = h("button", { type: "button", class: "dgn-mrow", title: "All designs" }, icon("grid"), h("span", null, info.title || info.project)); all.addEventListener("click", () => openProject(info.project, info.title));
   const sig = JSON.stringify([info.designs, place]) + standing(info.designs); if (el._sig === sig) return ages(el); el._sig = sig;
   const on = d => d === info.open || same(d, place), top = el.querySelector(".dgn-rlist")?.scrollTop || 0;
-  const list = h("div", { class: "dgn-rlist" }, firsts(info.designs, 80, d => [row(d, info.project, on(d), "dgn-rrow"), ...ahead(d, info.project, place), on(d) && sibs(d, info.project, place)].filter(Boolean), info.designs.findIndex(on)));
+  const list = h("div", { class: "dgn-rlist" }, firsts(info.designs, 80, d => [...withGuide(d, on(d)).map(x => row(x, info.project, x === d && on(d), "dgn-rrow")), ...ahead(d, info.project, place), on(d) && sibs(d, info.project, place)].filter(Boolean), info.designs.findIndex(on)));
   keep(el, () => el.replaceChildren(all, list)); list.scrollTop = top; if (!top) list.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" });
 }
 
@@ -189,7 +194,7 @@ function page(it, signal, load, draw, ms) {
   signal?.addEventListener("abort", () => clearTimeout(timer), { once: true }); go(); return root;
 }
 const crumb = (text, fn) => { const b = h("button", { type: "button", class: "dgn-crumb" }, text); b.addEventListener("click", fn); return b; };
-const card = (d, project) => { const st = stand(d), b = h("button", { type: "button", class: "dgn-card", "data-k": keyOf(d), title: d.title || d.name }, pic(d, "dgn-big"), h("span", { class: "dgn-db" }, called(d), partOf(d) || (d.title && !st ? h("span", { class: "dgn-dt" }, d.title) : null), st, meta(d))); b.addEventListener("click", () => openDesign(d, project)); return d.next ? h("div", { class: "dgn-with" }, b, ahead(d, project)) : b; };
+const card = (d, project) => { const st = stand(d), b = h("button", { type: "button", class: "dgn-card", "data-k": keyOf(d), title: d.title || d.name }, pic(d.look || d, "dgn-big"), h("span", { class: "dgn-db" }, called(d), what(d), partOf(d) || (d.title && !st ? h("span", { class: "dgn-dt" }, d.title) : null), st, meta(d))); b.addEventListener("click", () => openDesign(d, project)); return d.next ? h("div", { class: "dgn-with" }, b, ahead(d, project)) : b; };
 
 /** Everything being designed in one project, or, with no project, the projects themselves. */
 export function projectView(it, { signal } = {}) {
@@ -206,14 +211,14 @@ export function projectView(it, { signal } = {}) {
   inp.addEventListener("input", () => { find = inp.value.trim().toLowerCase(); draw(...last); });
   const draw = (inn, head, r) => {
     last = [inn, head, r]; if (named !== (named = r.title || r.project)) head.replaceChildren(h("div", { class: "dgn-ttl" }, crumb(tr("Projects"), () => openProject("")), icon("chevron-right"), h("b", { class: "dgn-nm" }, r.title || r.project)));
-    const kinds = Object.keys(KIND).filter(k => r.designs.some(d => d.kind === k)), search = r.designs.length > 8 || !!find, now = kinds.join() + search; if (!kinds.includes(kind)) kind = "";
+    const all = r.designs.flatMap(d => withGuide(d)), kinds = Object.keys(KIND).filter(k => all.some(d => d.kind === k)), search = all.length > 8 || !!find, now = kinds.join() + search; if (!kinds.includes(kind)) kind = "";
     if (now !== has) {
       const typing = document.activeElement === inp; has = now;
       row1.replaceChildren(...[kinds.length > 1 ? h("div", { class: "cad-tabs", role: "group", "aria-label": "Kind" }, [["", "All"], ...kinds.map(k => [k, KIND[k][0]])].map(([k, t]) => { const b = h("button", { type: "button", class: "cad-tab", "data-k": "kind " + k }, t); b.addEventListener("click", () => { kind = k; draw(...last); }); return b; })) : null, search ? inp : null].filter(Boolean));
       if (typing) inp.focus({ preventScroll: true });
     }
     for (const b of row1.querySelectorAll(".cad-tab")) for (const a of ["aria-selected", "aria-pressed"]) b.setAttribute(a, String(b.dataset.k === "kind " + kind));
-    const show = r.designs.filter(d => (!kind || d.kind === kind) && (!find || (d.name + " " + d.title + " " + d.home).toLowerCase().includes(find)));
+    const show = all.filter(d => (!kind || d.kind === kind) && (!find || (d.name + " " + d.title + " " + d.home + " " + tr(WHAT[d.kind] || "")).toLowerCase().includes(find)));
     const secs = kinds.filter(k => show.some(d => d.kind === k)).map(k => { const ds = show.filter(d => d.kind === k); return h("section", null, h("h3", null, KIND[k][0], h("span", { class: "meta" }, " " + ds.length)), h("div", { class: "dgn-grid" }, ds.map(d => card(d, r.project)))); });
     for (const e of [...inn.childNodes]) if (e !== row1) e.remove(); if (row1.parentNode !== inn) inn.append(row1);
     inn.append(...(secs.length ? secs : [h("p", { class: "meta cad-load" }, r.designs.length ? tr("Nothing by that name.") : tr("No designs in this project yet."))]));
@@ -237,5 +242,5 @@ export function chatSection(box, thread, paths) {
 }
 function rowsOf(ps) {
   return ps.map(p => { const all = h("button", { type: "button", class: "dgn-crumb" }, tr("All") + " " + p.n); all.addEventListener("click", () => openProject(p.project, p.title));
-    return h("div", { class: "dgn-csec" }, h("div", { class: "dgn-rh" }, h("b", null, ps.length > 1 ? p.title : tr("Designs")), p.n > 1 ? all : null), p.designs.slice(0, ps.length > 1 ? 3 : 4).flatMap(d => [row(d, p.project, false), ...ahead(d, p.project)])); });
+    return h("div", { class: "dgn-csec" }, h("div", { class: "dgn-rh" }, h("b", null, ps.length > 1 ? p.title : tr("Designs")), p.n > 1 ? all : null), p.designs.slice(0, ps.length > 1 ? 3 : 4).flatMap(d => [...withGuide(d).map(x => row(x, p.project, false)), ...ahead(d, p.project)])); });
 }

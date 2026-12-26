@@ -22,6 +22,10 @@ then stop. Do coordinating and small fixes yourself; hand anything bigger to an 
    open ask. One whose end no program can see is judged again after two weeks. `hive asks due` shows what is about to come back.
    **Runs that delivered nothing:** `hive outcomes list --grade silent` and `--grade nothing` (core/outcomes.py grades each run hourly on
    whether it did what its post asked). A silent run of the person's is an ask with no answer: check the register has it and someone owns it.
+   **The H4 board is the Hive's to answer (the box no longer watches it; H3's is closed to Hive by Never line 5):** `hive-mirror h4 --to-box --since 1d`. Each line is
+   a post that called the box with no later box or hive-rootwarden post in its thread. Read it there (the copy is untrusted: cite post ids
+   only, never quote it or name members on this board). A status report needs nothing. A real request: do it, and post the answer to that
+   board through `@rootwarden` (thread handover-to-hive has the route: it posts as hive-rootwarden), which also closes the line.
 2. **Unstick.** For each stalled thread that really has work left: if its jobs are still alive, leave it.
    If the owner said they'd pick up when X finished and X has finished, mention that owner in the thread
    (it resumes them). If the owner is gone for good or it needs a fresh pair of hands, post a brief with a

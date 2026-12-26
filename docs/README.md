@@ -1,4 +1,5 @@
 # Hive documentation
+<!-- description: How to install and use the Hive, an open source team of Claude Code agents on your own computer: the user guide, the install page and short tutorials. -->
 
 - **[User guide](guide.md):** everything the Hive does and how to use it.
 - **Tutorials:** short walk-throughs. Do the first one, then pick what you need.

@@ -21,6 +21,9 @@
 /* three.js viewer (2026-11-30): canvas, parts tree and comments drawers over the stage, the selected part's card, comment pins. */
 .m3d-cv{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
 .m3d-cv:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
+.m3d-cv.m3d-grab{cursor:grab}
+.m3d-cv.m3d-grabbing{cursor:grabbing}
+.m3d-b[hidden]{display:none}
 .m3d-cv:is(.m3d-aim,.m3d-rule){cursor:crosshair}
 /* the Real look ray-traced, over the canvas while the view rests (traced.js) */
 .m3d-ray{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;animation:m3d-ray var(--dur-l) var(--ease) both}
@@ -32,7 +35,7 @@
 .m3d-st{display:flex;align-items:center;gap:4px;min-height:32px;padding:0 4px 0 12px;border-radius:var(--r-pill,999px);background:#FFB000;color:#1a1300;font-size:var(--fs-meta,12px);font-weight:500;font-variant-numeric:tabular-nums}
 .m3d-st>.m3d-b,.dgn .m3d-st>.m3d-b{height:26px;padding:0 10px;border:0;border-radius:var(--r-pill,999px);background:#0001;color:inherit}
 .m3d-st>.m3d-b:hover,.dgn .m3d-st>.m3d-b:hover{background:#0003;color:inherit}
-.m3d-stage:has(>.m3d-hint:not([hidden])) .m3d-state{top:52px}
+.m3d-stage:has(>.m3d-hint:not([hidden])) .m3d-state{top:60px}
 .m3d-cv.m3d-aim~.m3d-side,.m3d-cv.m3d-aim~.m3d-card{display:none}   /* aiming a comment: the drawers and the card step off the board */
 /* R-1211-j: one row, Fit and the views, then More; the rest sits in More's menu, a line each (parts tools, Explode, Section) */
 .m3d-tools{align-items:center}
@@ -51,7 +54,7 @@
 .m3d-side{position:absolute;top:8px;bottom:8px;width:250px;max-width:46%;display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-s);box-shadow:0 4px 18px rgba(0,0,0,.18);z-index:3;font-size:var(--fs-meta,12px)}
 .m3d-side[hidden],.m3d-card[hidden],.m3d-hint[hidden],.m3d-pin[hidden]{display:none}
 .m3d-tree{left:8px}
-.m3d-notes{right:8px}
+.m3d-notes,.m3d-probs{right:8px}
 .m3d-side-h{display:flex;align-items:center;gap:6px}
 .m3d-side-h>b{font-size:13px}
 .m3d-side-h>.m3d-b:last-child{margin-left:auto}
@@ -120,7 +123,18 @@
 }
 /* a phone: the list of comments is a sheet over the foot of the drawing, as a part's card is */
 @media (max-width:640px){
-  .m3d-side.m3d-notes,.m3d-side.cad-notes{top:auto;bottom:0;left:0;right:0;width:auto;max-width:none;max-height:60%;border-width:1px 0 0;border-radius:var(--r-m) var(--r-m) 0 0}
+  .m3d-side:is(.m3d-notes,.m3d-probs,.cad-notes){top:auto;bottom:0;left:0;right:0;width:auto;max-width:none;max-height:60%;border-width:1px 0 0;border-radius:var(--r-m) var(--r-m) 0 0}
   .m3d-nhelp{display:none}
   .m3d-side-h .m3d-b{white-space:nowrap}
 }
+/* problems a check found on a 3D file (js/preview/marks.js): square, so they aren't taken for comments */
+.mk-pin{--pin:#a35a00;border-radius:5px 5px 5px 1px}.mk-pin.stop{--pin:#b3261e}
+.mk-pin.on{background:var(--pin);color:#fff;outline:3px solid #14161a;outline-offset:1px;z-index:1}
+.m3d-pins>.m3d-behind{opacity:.4}   /* its spot is behind the part */
+.mk-row{display:flex;gap:8px;width:100%;padding:6px;border:0;border-radius:var(--r-s);background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.mk-row:hover,.mk-row.on{background:var(--hover,rgba(127,127,127,.14))}
+.mk-no{flex:none;min-width:20px;height:20px;border-radius:4px;background:#a35a00;color:#fff;font-weight:600;line-height:20px;text-align:center}
+.mk-row.stop .mk-no{background:#b3261e}
+.mk-t{display:grid;gap:1px;min-width:0;overflow-wrap:anywhere}.mk-t small{color:var(--ink-2)}
+@media (pointer:coarse){.mk-row{min-height:44px}}
+.mk-old{margin:0 0 6px}

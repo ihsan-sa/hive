@@ -377,15 +377,30 @@ def by_post(items, pid):
     """The open asks a board post made, for `done` given the post's id instead of the ask's (bench k1-close-ask)."""
     return [k for k, e in items.items() if e.get("post") == pid and e.get("status") not in CLOSED]
 
+def same_post_again(e, evidence, why, by):
+    """Why agent `by` may not close ask `e` on this post, or None. The day-after look read that post and found a part missing, so closing on it again
+    has to say what settles it. Two asks were closed again on the rejected post with no word on the missing part (k4857, k4905, 2026-12-25)."""
+    if not e.get("put_back") or str(why or "").strip() or not AGENT_RE.match(str(by).lower()): return None
+    eid = re.sub(r"[\s#]", "", str(evidence)); ev = next((p for p in jsonl(BOARD) if p.get("id") == eid), None)
+    if not ev or ev.get("at", "") > e["put_back"]: return None
+    return (f"{e['id']}: not closed. {eid} is older than the second look that put this ask back. {e.get('why') or ''}\n"
+            f"Close it on a newer post that shows the missing part, or say what settles it: hive asks done {e['id']} --evidence {eid} --why \"...\". "
+            f"If the part is still owed, leave the ask open or hand it on: hive asks own {e['id']} --owner NAME")
+
 @noting_bar
 def cmd_done(a):
     if not a.evidence: sys.exit("No evidence, not done: --evidence POSTID, the post in the thread that says what was delivered.")
     items = ledger()
     if a.id not in items and (ks := by_post(items, a.id)):
         for k in ks: print(f"{a.id} is a post; it made ask {k}")
-        for k in ks: cmd_done(argparse.Namespace(**{**vars(a), "id": k}))
+        no = []
+        for k in ks:
+            try: cmd_done(argparse.Namespace(**{**vars(a), "id": k}))
+            except SystemExit as x: no.append(str(x))   # one refused doesn't keep the others open
+        if no: sys.exit("\n".join(no))
         return
     e = items.get(a.id) or {}; left = getattr(a, "left", None)
+    if (no := same_post_again(e, a.evidence, a.why, me())): sys.exit(no)
     set_status(a.id, "done", evidence=a.evidence, why=a.why); print(f"{a.id}: done ({a.evidence})")
     if left: print(f"+ {split_wait(items, e, left, a.evidence, me())['id']} waits on the person, split from {a.id}")
     elif e.get("status") == "held" and NAMES_PERSON.search(e.get("why") or ""): print(f"Its record still names a step for the person: {e['why'][:200]}\nIf that step is still owed, it needs its own row: hive asks done {a.id} --evidence {a.evidence} --left \"the step\"")   # three finished asks hid behind a record like this (lab, 11100413d290)

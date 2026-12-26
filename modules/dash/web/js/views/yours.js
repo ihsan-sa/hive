@@ -6,12 +6,12 @@ import { S, can } from "../core/store.js";
 import { yoursPosts, yoursSearch, yoursItems, yoursText } from "../core/yours.js";
 import { waitingOn, rowWords, opensAt, waitHref, laterSays, waitingLater, waitingMoot, waitingAside, olderWhy, needsN, needsSplit, waitKind, needsKinds, needsKnown, loadNeedsYou, queueOn, whatWaits } from "../core/needs.js";
 import { lookA } from "../ui/looka.js";
-import { quickPanel, closeQuick, laterButtons, moveTo, moveErr, quickIs, decideBar, popup } from "../ui/quick.js";
+import { quickPanel, closeQuick, laterButtons, moveTo, moveErr, quickIs, decideBar, decided, doneErr, popup } from "../ui/quick.js";
 import { answerer, flat, chatPlace, lineText, rowLift } from "./comms.js";
 import { when } from "../ui/when.js";
 import { agentRef } from "../ui/refs.js";
 import { focusOf, focusName, focusById, railSay, loadFoci } from "../core/foci.js";
-import { clock, plural, short, ago } from "../core/format.js";
+import { clock, plural, short, ago, mdPlain } from "../core/format.js";
 import { threadTitle } from "../core/model.js";
 import { threadHref, href, go } from "../core/router.js";
 import { simpleOn, hiveName } from "../core/simple.js";
@@ -21,7 +21,7 @@ import { waitsMore, waitsStale } from "./waitsmore.js";
 import { heldRoom } from "../core/room.js";
 import { jump } from "../ui/message.js";
 
-const Y = { q: "", limit: 40, by: "new", menu: false, at: 0, timer: 0, cap: {} };   // by: new (newest first) | focus (grouped by focus, the person, 11081355ecce)
+const Y = { q: "", limit: 40, by: "new", menu: false, at: 0, timer: 0, cap: {}, open: "", find: false };   // by: new (newest first) | focus (grouped by focus, the person, 11081355ecce)
 const STEP = 60;
 // The first read holds only about a day of the log, so an agent's closing word is missing until the older part arrives, and the stream re-orders under the reader (R67).
 // Grey rows until it is in, at most HOLD_MS: a slow link gets what is held rather than a page that keeps waiting.
@@ -94,22 +94,23 @@ function waitList(rows, key = "waits", ctx) {
   return left > 0 ? h("div", { class: "yr-capped", "data-key": key + "-c" }, ul, h("div", { class: "lr-more", "data-key": key + "-more" }, button(`Show ${Math.min(left, 20)} more`, () => { Y.cap[key] = cap + 20; ctx && ctx.update(); }, { kind: "quiet", size: "s" }))) : ul;
 }
 
-/** Look A draws each one as the home's Needs you row (views/comms.js homeNeeds), the person's ask (113012578158: "updated blocked on you view"):
- *  its project on top (not under By focus, where the heading says it), the question, where and when, and Approve, Deny, Comment, Later and
- *  Not needed under it. The whole row is Comment; the meta line's conversation link opens it at that message. Put-off ones keep Bring back. */
+/** Look A draws the list as plain lines on one sheet: the sentence and its time. A press on a line opens it in place, one at a time, with its
+ *  project, its conversation (the link opens it at that message), what waits on it, and the same buttons as the home's row (ui/quick.js decideBar).
+ *  Cards with every button showing were too much at once (the person, 1226014358f5). Put-off ones have Bring back in the same place. */
 function rowA(w, key, ctx, post) {
   const off = OFF.has(key), open = post && !off ? answerer(w) : null, lf = rowLift(w), why = whyOf(w, key);
+  const id = key + ":" + (w.key || w.th) + (w.nth || ""), pressed = Y.open === id, on = pressed || (!!post && !!(moveErr(w) || (!off && (decided(w) || doneErr(w)))));   // a line that is sending, or couldn't, stays open and says so
   const pf = Y.by === "focus" ? null : focusById(w.focus || focusOf(w.th)), ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, lit(focusName(pf))) : null;
-  return h("li", { class: "cm-need yr-w", "data-key": "w:" + (w.key || w.th) + (w.nth || ""), "data-open": open ? "" : null, "data-dec": "",
-    // a press that began on a link or button and was let go on the row is called off, as on the home (WCAG 2.5.2)
-    onpointerdown: open ? (e, n) => { n._from = e.target; } : null,
-    onclick: open ? (e, n) => { const from = n._from; n._from = null; if (!e.target.closest("a,button") && !(from && from.closest && from.closest("a,button"))) open(e, n); } : null },
-    ptag ? h("p", { class: "cm-need-pjl" }, ptag) : null,
-    h("p", { class: "cm-need-q" }, lf.text ? lineText(lf.text, { pill: false }) : "Waits on you"),
-    h("p", { class: "cm-need-m meta" }, h("a", { class: "th", href: opensAt(w) ? waitHref(w) : threadHref(lf.th || w.th), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" }, titled(threadTitle(lf.th || w.th))),
-      why ? [h("span", { "aria-hidden": "true" }, "\u00b7"), h("span", null, why)] : null, w.t ? [h("span", { "aria-hidden": "true" }, "\u00b7"), when(w.t)] : null),
-    off && laterSays(w) ? h("p", { class: "meta" }, laterSays(w)) : null,
-    off ? (post ? h("div", { class: "cm-need-b cm-need-dec" }, button(BACK(key), () => { moveTo(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" }), moveErr(w)) : null)
+  const dot = () => h("span", { "aria-hidden": "true" }, "\u00b7");
+  return h("li", { class: "cm-need yr-w", "data-key": "w:" + (w.key || w.th) + (w.nth || ""), "data-dec": "", "data-shown": on ? "" : null },
+    h("div", { class: "yr-line" },
+      h("button", { type: "button", class: "yr-tap", "aria-expanded": String(on), "aria-label": lf.text ? mdPlain(lf.text) : "Waits on you", onclick: () => { Y.open = pressed ? "" : id; ctx && ctx.update(); } }),
+      h("p", { class: "cm-need-q" }, lf.text ? (on ? lineText(lf.text, { pill: false }) : flat(lineText(lf.text, { pill: false }))) : "Waits on you"), w.t ? when(w.t) : null),
+    on ? h("p", { class: "cm-need-m meta" }, ptag ? [ptag, dot()] : null,
+      h("a", { class: "th", href: opensAt(w) ? waitHref(w) : threadHref(lf.th || w.th), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" }, titled(threadTitle(lf.th || w.th))),
+      why ? [dot(), h("span", null, why)] : null) : null,
+    on && off && laterSays(w) ? h("p", { class: "meta" }, laterSays(w)) : null,
+    !on ? null : off ? (post ? h("div", { class: "cm-need-b cm-need-dec" }, button(BACK(key), () => { moveTo(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" }), moveErr(w)) : null)
       : open ? h("div", { class: "cm-need-b cm-need-dec" }, decideBar(w, open)) : null);
 }
 
@@ -144,7 +145,7 @@ function page(ctx) {
     : "Every exchange you had, newest first: what you said, what was said to you, and each agent's answer. An entry opens in its conversation, at that message.";
   const split = needsSplit();   // the switch below counts the recent ones only: say both halves, so 5 there and 47 here don't look like a mistake
   const halves = (a, b) => (queueOn() ? `${a} in front, ${b} next` : `${a} recent, ${b} older`);
-  const meta = !base.length ? null : Y.q ? `${plural(rows.length, "match", "matches")} of ${base.length}` : Y.kind ? `${halves(rows.filter(w => !olderWhy(w)).length, rows.filter(w => olderWhy(w)).length)}, in ${plural(threads, "conversation")}` : waits ? `${halves(split.recent, split.older)}, in ${plural(threads, "conversation")}` : `${plural(base.length, "exchange")} in ${plural(threads, "conversation")}`;
+  const meta = !base.length || (Y.kind && !Y.q) ? null : Y.q ? `${plural(rows.length, "match", "matches")} of ${base.length}` : Y.kind ? `${halves(rows.filter(w => !olderWhy(w)).length, rows.filter(w => olderWhy(w)).length)}, in ${plural(threads, "conversation")}` : waits ? `${halves(split.recent, split.older)}, in ${plural(threads, "conversation")}` : `${plural(base.length, "exchange")} in ${plural(threads, "conversation")}`;
   // One switch between the two lists (the Nov 8 handoff §4.2).
   const n = held ? 0 : needsN();
   const kn = Y.kind ? (held ? { blocked: 0, thoughts: 0 } : needsKinds()) : null, segB = (on, to, label, c) => h("button", { type: "button", class: "seg-b", "data-key": "k:" + (to || "all"), "aria-pressed": String(on), onclick: () => go("yours", to) }, label, c ? h("i", { class: "n" }, String(c)) : null);
@@ -160,18 +161,22 @@ function page(ctx) {
     menuButton(button(queueOn() ? (lookA() ? "Order: by what waits on it, or by project" : "Order: by what waits on it, or by focus") : (lookA() ? "Order: newest first, or by project" : "Order: newest first, or by focus"), () => { Y.menu = !Y.menu; ctx.update(); }, { kind: "icon", size: "s", icon: "filter", cls: "yr-sort" }), Y.menu),
     Y.menu ? [scrim(() => { Y.menu = false; ctx.update(); }), h("div", { class: "menu", role: "menu", "data-side": "bottom-end", "data-key": "yr-menu" }, ORDER.map(([k, l]) =>
       h("button", { type: "button", class: "menu-i", role: "menuitemradio", "aria-checked": String(Y.by === k), onclick: () => { Y.by = k; Y.menu = false; ctx.update(); } }, l)))] : null) : null;
-  const search = h("div", { class: "yr-tools", "data-key": "tools" }, h("div", { class: "yr-search", "data-key": "search" },
+  // The two lists keep their search behind an icon beside the switch; it stays open while it holds words.
+  const finding = !Y.kind || Y.find || !!Y.q;
+  const find = Y.kind ? button("Search this list", () => { Y.find = !finding; if (!Y.find) Y.q = ""; ctx.update(); if (Y.find) requestAnimationFrame(() => { const el = document.querySelector("#main .yr-search input"); if (el) el.focus(); }); }, { kind: "icon", size: "s", icon: "search", cls: "yr-find" }) : null;
+  if (find) find.setAttribute("aria-expanded", String(finding));
+  const search = !finding ? null : h("div", { class: "yr-tools", "data-key": "tools" }, h("div", { class: "yr-search", "data-key": "search" },
     input({ type: "search", value: Y.q, placeholder: waits ? (lookA() ? "Search what is blocked on you" : "Search what waits on you") : "Search your exchanges", "aria-label": "Search your exchanges",
       oninput: e => { Y.q = e.target.value; Y.limit = 40; ctx.update(); } }),
     waits ? h("div", { class: "seg yr-by", role: "group", "aria-label": "Order" }, ORDER.map(([k, l]) =>
-      h("button", { type: "button", class: "seg-b", "aria-pressed": String(Y.by === k), onclick: () => { Y.by = k; ctx.update(); } }, l))) : null), order);
+      h("button", { type: "button", class: "seg-b", "aria-pressed": String(Y.by === k), onclick: () => { Y.by = k; ctx.update(); } }, l))) : null), Y.kind ? null : order);
   const more = waits && !held && !Y.q && Y.kind !== "thoughts" ? waitsMore(ctx) : null;   // the summary's folds, under Blocked on you
   const body = !S.live && !S.posts.length ? waiting(S.failed, "Reading…", "your exchanges")
     : !rows.length && !(waits && (waitingLater().length || waitingMoot().length || waitingAside().length || more)) ? empty(Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
     : waits ? waitParts(rows, ctx, more) : stream(yoursItems(rows), ctx);
   const px = waits ? heldRoom("yours-" + (Y.kind || "waits"), '[data-key="wparts"]', { settled: !held && !!needsKnown(), usual: !Y.q })
     : heldRoom("yours", ".yr-stream", { settled: !held && !!S.history, usual: !Y.q && Y.limit === 40 });
-  const pg = metrics({ header: pageHeader({ title, hint: lead, actions, after: search }), sections: [waits && !held ? waitsStale() : null, held ? h("p", { class: "meta yr-meta", "data-key": "meta" }, "\u00a0") : meta ? h("p", { class: "meta yr-meta", "data-key": "meta" }, meta) : null, held ? heldStream(px) : body, waits && !(S.live && S.app.app) ? quickPanel(ctx.update) : null].filter(Boolean) });
+  const pg = metrics({ header: pageHeader({ title, hint: lead, actions: Y.kind ? h("span", { class: "yr-acts" }, actions, find, order) : actions, after: search }), sections: [waits && !held ? waitsStale() : null, held && !Y.kind ? h("p", { class: "meta yr-meta", "data-key": "meta" }, "\u00a0") : meta ? h("p", { class: "meta yr-meta", "data-key": "meta" }, meta) : null, held ? heldStream(px) : body, waits && !(S.live && S.app.app) ? quickPanel(ctx.update) : null].filter(Boolean) });
   pg.setAttribute("data-view", "yours");   // centred at the reading width (the Nov 8 handoff §4.1)
   return pg;
 }
@@ -179,10 +184,11 @@ function page(ctx) {
 export default chatPlace("yours", {
   id: "yours", label: "Yours", about: "every exchange you had, newest first",
   tab: true,
-  enter(ctx) { Y.limit = 40; Y.menu = false; Y.at = performance.now(); clearTimeout(Y.timer); if (!S.history || !needsKnown()) Y.timer = setTimeout(ctx.update, HOLD_MS + 20); ctx.update(); },
+  enter(ctx) { Y.limit = 40; Y.menu = false; Y.open = ""; Y.find = !!Y.q; Y.at = performance.now(); clearTimeout(Y.timer); if (!S.history || !needsKnown()) Y.timer = setTimeout(ctx.update, HOLD_MS + 20); ctx.update(); },
   render(ctx) { return page(ctx); },
   // The waiting list left open reads the summary and the foci again; page() itself reads them only when something redraws it.
   poll: { every: 5 * 60e3, run(ctx) { if ((ctx.arg === "waits" || ctx.arg === "thoughts") && !simpleOn() && needsKnown()) Promise.all([loadNeedsYou(true), loadFoci()]).then(() => ctx.update()); } },
-  escape: ctx => { if (closeQuick()) return; if (Y.menu) { Y.menu = false; ctx && ctx.update(); } },   // Escape closes the Order menu too (WCAG 2.1.2)
+  escape: ctx => { if (closeQuick()) return; if (Y.menu) { Y.menu = false; ctx && ctx.update(); } else if (Y.open) { const li = document.activeElement?.closest("#main .yr-w[data-shown]"), key = li ? li.dataset.key : ""; Y.open = ""; ctx && ctx.update();
+    if (key) requestAnimationFrame(() => { const b = document.querySelector(`#main .yr-w[data-key="${CSS.escape(key)}"] .yr-tap`); if (b) b.focus({ preventScroll: true }); }); } },   // Escape closes the Order menu too (WCAG 2.1.2)
   leave() { clearTimeout(Y.timer); closeQuick(); },
 });

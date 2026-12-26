@@ -29,7 +29,7 @@ UI_DIR = Path(__file__).resolve().parent / "web"  # the rebuilt page: index.html
 DISPLAY_PAGES = ("/single-screen", "/dual-screen", "/dual-screen/1", "/dual-screen/2")  # TV pages: web/display.html; which tiles each shows is in js/display/layouts.js
 UI_CT = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2",
          ".webmanifest": "application/manifest+json; charset=utf-8", ".png": "image/png", ".ico": "image/x-icon"}
-APP_FILES = re.compile(r"(?:/new)?/(manifest\.webmanifest|call\.webmanifest|sw\.js|favicon\.ico|icons/[a-z0-9-]+\.(?:png|ico))")  # what lets a browser install the page as an app; plain files, served with no sign-in because the browser fetches them before it has one
+APP_FILES = re.compile(r"(?:/new)?/(manifest\.webmanifest|call\.webmanifest|sw\.js|favicon\.ico|icons/[a-z0-9-]+\.(?:png|ico)|piano/(?:piano\.webmanifest|icon-[0-9]+\.png))")  # what lets a browser install the page as an app; plain files, served with no sign-in because the browser fetches them before it has one
 THREAD_HOURS = 12
 
 
@@ -791,21 +791,36 @@ def core_json(script, *args, timeout=90):
         return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
     except (OSError, ValueError, subprocess.TimeoutExpired): return None
 
-TOLD, TOLD_LOCK = {}, threading.Lock()   # chat -> (read at, core/told.py's answer)
-def told_now(thread, who=""):
-    """What one chat's agents were told at the start, decided without asking and were stopped on (core/told.py), kept a minute.
-    Without `who`: the counts, the decisions and the stops, for the side panel's closed rows. With an agent's name: the lines it was
-    given, minus the facts about the person and the ask itself, which the panel only counts."""
+TOLD, TOLD_LOCK, TOLD_BUSY = {}, threading.Lock(), set()   # chat -> (read at, core/told.py's answer), and the chats being read again
+def told_read(thread):
+    """Read core/told.py for one chat and keep the answer. A read that fails leaves the copy there was."""
     now = time.time()
-    with TOLD_LOCK: at, d = TOLD.get(thread, (0, None))
-    if d is None or (now - at > 60 and not who):
-        d = core_json("told.py", "chat", thread, "--json", timeout=30) or {}
+    try:
+        d = core_json("told.py", "chat", thread, "--json", timeout=30)
         with TOLD_LOCK:
-            for k in [k for k, (t, _) in TOLD.items() if now - t > 600]: del TOLD[k]
+            for k in [k for k, (t, _) in TOLD.items() if now - t > 3600]: del TOLD[k]
+            d = d or TOLD.get(thread, (0, {}))[1]
             TOLD[thread] = (now, d)
+        return d
+    finally:
+        with TOLD_LOCK: TOLD_BUSY.discard(thread)
+
+def told_now(thread, who=""):
+    """What one chat's agents were told at the start, decided without asking and were stopped on (core/told.py).
+    Without `who`: the counts, the decisions and the stops, for the side panel's closed rows. With an agent's name: the lines it was
+    given, minus the facts about the person and the ask itself, which the panel only counts.
+    Only a chat's first read is waited for (5 s on a calm machine, 30 s on a loaded one). After that the kept copy goes out at once,
+    and one over a minute old is read again behind it and marked `old`, so the page asks once more."""
+    with TOLD_LOCK:
+        at, d = TOLD.get(thread, (0, None))
+        old = d is not None and not who and time.time() - at > 60
+        again = old and thread not in TOLD_BUSY
+        if again: TOLD_BUSY.add(thread)
+    if d is None: d = told_read(thread)
+    elif again: threading.Thread(target=told_read, args=(thread,), daemon=True).start()
     agents = d.get("agents") or []
     if who: return {"rows": [{k: r.get(k, "") for k in ("k", "t", "src")} for a in agents if a.get("name") == who for r in a.get("rows") or [] if r.get("k") not in ("you", "task")]}
-    return {"thread": thread, "more": d.get("more") or 0, "agents": [{k: v for k, v in a.items() if k != "rows"} for a in agents]}
+    return {"thread": thread, "old": old, "more": d.get("more") or 0, "agents": [{k: v for k, v in a.items() if k != "rows"} for a in agents]}
 
 def asks_ledger():
     """~/asks.jsonl merged per id the way core/asks.py ledger() merges it: the first record keeps who asked and when, later ones add
@@ -1073,6 +1088,71 @@ CHECKLIST = STATE / "checklist.json"   # needs_you.CHECKS: {"items": [...]}; age
 
 FOCUS_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,60}")
 CHOICE_RE = re.compile(r"(?!.*\b(?:yes|approved?)\s*:)[^\x00-\x1f\x7f\u2028\u2029@`]{1,160}", re.I)   # a choice pressed on a question's card: one plain line, never a mention or a word
+# The questions of a choose fence, as the page reads them (web/js/rich/choose_parse.js, same rules, same limits): answers_line finds each pressed
+# option in the agent's own post again, so a browser can only send back words the agent wrote, or one plain line typed under Other.
+CHOOSE_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*choose\b[^\n]*\n([\s\S]*?)\n[ \t]*\1[ \t]*$", re.M)
+CHOOSE_OPT = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?\(?([A-H])(\*?)\s*(?:\*\*)?\s*(?:[:)]|\.(?=\s))\s*(?:\*\*)?\s*(\S.*)$")
+CHOOSE_REC = re.compile(r"\s*[(\[]\s*recommended\s*[)\]]\s*", re.I)
+A_WORD = re.compile(r"\b(?:yes|approved?|standing)\s*:", re.I)   # reads as a word to root: the dash never writes one for the person
+ANSWER_OTHER = re.compile(r"(?!\s*$)[^\x00-\x1f\x7f\u2028\u2029@`]{1,500}")
+ANSWERS_TAIL = "(The person pressed these answers on the questions' card in the dash. They answer the questions; buying anything or an approval still needs its own word. Not a signed message.)"
+ANSWERS_LOCK = threading.Lock()
+DONE_SAID = {}   # (thread, card key, line) -> (when, what hive post said): a Done or a choice pressed in two tabs posts once
+
+def choose_fences(text):
+    """The choose fences in a post: for each, its questions in order as [(question, {letter: label})]."""
+    out = []
+    for m in CHOOSE_FENCE.finditer(str(text or "").replace("\r", "")):
+        qs = []
+        for raw in m[2].split("\n"):
+            ln = raw.strip()
+            if not ln or (not qs and re.match(r"title\s*:", ln, re.I)): continue
+            o = CHOOSE_OPT.match(ln)
+            if qs and o:
+                rest = CHOOSE_REC.sub(" ", o[3].replace("**", "").strip(), count=1).strip()
+                cut = re.match(r"(.*?)\s+(?:\||—|–|--)\s+(.*)$", rest)
+                label = (cut[1] if cut else rest).strip()
+                if label: qs[-1][1].setdefault(o[1], label[:200])
+            elif ln.startswith("?") or ((not qs or qs[-1][1]) and ln.endswith("?") and not o):
+                q = re.sub(r"^\*\*(.*)\*\*$", r"\1", re.sub(r"^\?\s*", "", ln)).strip()
+                if q: qs.append((q[:300], {}))
+        if qs: out.append(qs)
+    return out
+
+def answers_line(text, picks):
+    """What the person's presses say, as the page's own answersText writes it, or ValueError. picks: one a question, in the fence's order:
+    {q, key, label}, {q, other} or {q} for "Not sure, you decide"."""
+    if not isinstance(picks, list) or not 1 <= len(picks) <= 12 or not all(isinstance(x, dict) and isinstance(x.get("q"), str) for x in picks): raise ValueError("bad answers")
+    qs = next((f for f in choose_fences(text) if [q for q, _ in f] == [x["q"] for x in picks]), None)
+    if not qs: raise ValueError("those questions aren't in that message")
+    says = []
+    for (q, opts), x in zip(qs, picks):
+        if "other" in x:
+            w = x["other"]
+            if not isinstance(w, str) or not ANSWER_OTHER.fullmatch(w): raise ValueError("that answer has to be sent as a message")
+            w = f"Other: {w.strip()}"
+        elif "key" in x:
+            if not isinstance(x["key"], str) or opts.get(x["key"]) is None or opts[x["key"]] != x.get("label"): raise ValueError("that option isn't in that message")
+            w = f"{x['key']} · {opts[x['key']]}"
+        else: w = "Not sure, you decide"
+        if "@" in q + w or A_WORD.search(q + "\n" + w): raise ValueError("that answer has to be sent as a message")   # a name would wake someone; a "yes:" is the person's to write
+        says.append(f"{q} → {w}")
+    return "My answers:\n" + "\n".join(says if len(says) == 1 else [f"{i}. {w}" for i, w in enumerate(says, 1)])
+
+def post_and_reply(pid):
+    """The board's post with this id, and the dash's newest reply to it (or None): read from the board's end back to the post, so a question days old is found."""
+    if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
+    from memory import backwards
+    key, last = pid.encode(), None
+    for ln in backwards(BOARD):
+        if key not in ln: continue
+        try: p = json.loads(ln)
+        except ValueError: continue
+        if not isinstance(p, dict): continue
+        if p.get("id") == pid: return p, last
+        if last is None and p.get("from") == "dash" and p.get("reply_to") == pid: last = p
+    return None, last
+
 def focus_new_id(name):
     """An id for a focus named from the page: the name's letters as a slug, never one in use or retired (focus.py new on a used id renames it,
     on a retired one brings its old chats back), "group" when the name has no Latin letters."""
@@ -1231,10 +1311,32 @@ def focus_do(d, full=True, driven=False):
             if pick is not None:
                 line = f"Answer: {pick}. The person pressed this choice on the question's Needs you card (a button on the dash, not a signed message). It answers the question; buying anything or an approval still needs its own word."
             # A limited sign-in's press goes out marked limited, as its words do (person_post, side_ask): memory.outside() counts it outside (G1d).
-            p = subprocess.run(cmd, input=line, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "limited"} if not full else {})}, cwd=str(HOME), timeout=60)
-            if p.returncode: return {"ok": True, "later": what, "key": key, "said": "", "err": short(p.stderr, 200) or "the done line didn't post"}
+            # Pressed again within ten minutes (a second tab, a press whose answer got lost): the same line isn't posted twice.
+            with ANSWERS_LOCK:
+                for k in [k for k, (at, _) in DONE_SAID.items() if time.time() - at > 600]: del DONE_SAID[k]
+                if (was := DONE_SAID.get((th, key, line))): return {"ok": True, "later": what, "key": key, "said": was[1]}
+                p = subprocess.run(cmd, input=line, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "limited"} if not full else {})}, cwd=str(HOME), timeout=60)
+                if p.returncode: return {"ok": True, "later": what, "key": key, "said": "", "err": short(p.stderr, 200) or "the done line didn't post"}
+                DONE_SAID[(th, key, line)] = (time.time(), p.stdout.strip())
             return {"ok": True, "later": what, "key": key, "said": p.stdout.strip()}
         return {"ok": True, "later": what, "key": key}
+    if "answers" in d:   # {answers: {th, post, picks}}: the questions an agent asked in a choose fence, answered by pressing (the person, 1225203358d7)
+        # With root's signed box on, the page can't post words as the person, so the answers go as "dash", say they were pressed and are unsigned:
+        # they answer the questions and approve nothing, as a card's one-tap choice above. Sent twice (two tabs, a lost reply), they post once.
+        x = d.get("answers") if isinstance(d.get("answers"), dict) else {}
+        th, pid = str(x.get("th") or ""), str(x.get("post") or "")
+        if not THREAD_NAME.fullmatch(th) or not re.fullmatch(r"[0-9a-f]{12}", pid): raise ValueError("bad answers")
+        with ANSWERS_LOCK:
+            asked, last = post_and_reply(pid)
+            who = str((asked or {}).get("from") or "")
+            if not asked or (asked.get("thread") or pid) != th or not AGENT_CODE.fullmatch(who) or asked.get("via"): raise ValueError("that message doesn't ask this")
+            line = answers_line(asked.get("text"), x.get("picks")) + "\n\n" + ANSWERS_TAIL
+            if last and str(last.get("text") or "").strip().endswith(line): return {"ok": True, "answers": pid, "said": last.get("id"), "already": True}
+            p = subprocess.run([str(HIVE_BIN), "post", "--as", "dash", "--thread", th, "--reply-to", pid, "--to", who], input=line, text=True, capture_output=True,
+                               env={**child_env(), **({"HIVE_POST_VIA": "limited"} if not full else {})}, cwd=str(HOME), timeout=60)
+        if p.returncode: return {"ok": False, "error": short(p.stderr, 200) or "the answers didn't post"}   # not refused: the page keeps them and offers Try again
+        got = re.search(r"\b[0-9a-f]{12}\b", p.stdout)
+        return {"ok": True, "answers": pid, "said": got[0] if got else ""}
     if "ask_show" in d:   # an ask core/asklook.py folded, put back by the person: neither it nor the same ask in near words is folded again
         x = d.get("ask_show") if isinstance(d.get("ask_show"), dict) else {}
         i, t = str(x.get("id") or ""), str(x.get("text") or "")[:2100]
@@ -1289,7 +1391,7 @@ def focus_do(d, full=True, driven=False):
             files = [INCOMING / m[1] / m[2] for m in refs]
             if not all(f.is_file() and not f.is_symlink() for f in files): raise ValueError("an attachment is gone")
             page = " ".join(str(x.get("where") or "").split())[:40]
-            line = (f"Feedback on the app, from the {page or 'home'} page: the person's message above." + (" Their screenshot is attached." if files else "")
+            line = (f"Feedback on the app, from the {page or 'home'} page: the person's message above." + (" Their screenshot is attached. The app can't copy the message box, so the one in the picture is drawn in, without its buttons." if files else "")
                     + "\n\n(Attached by the dash: the person sent it from the feedback form. Not a signed message.)")
         elif x.get("kind") == "notes":   # the file preview's boxes, sent through root's box (markup.js viaBox): the notes are in the signed message, their pictures come here
             refs = [UPLOAD_REF.fullmatch(str(u)) for u in (x.get("files") or [])[:20]] if isinstance(x.get("files"), list) else []
@@ -2361,7 +2463,7 @@ def limit_hold(st):
     """When the starter's holds end, with every Claude account held by a limit a run hit (an expired login is told apart: signin_waiting)."""
     every = [str(Path(l).expanduser()) for l in (jload(HOME / "core" / "config.json", {}) or {}).get("logins") or []]
     held = [(st.get("limits") or {}).get(l, 0) for l in every]
-    return min(held) if held and min(held) > time.time() and not st.get("auth_told") else None
+    return min(held) if held and min(held) > time.time() and not any(l in every for l in st.get("auth_told") or {}) else None
 
 def drafts_in(thread, steps=False):
     """The posts live agents are writing in this thread right now: cheap, as activity() is kept per out file until it changes.
@@ -4730,12 +4832,12 @@ FORWARDED = ("cf-ray", "cf-connecting-ip", "cf-access-jwt-assertion", "cf-ipcoun
 GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/events": "read", "/api/drafts": "read", "/api/ran": "read", "/api/away": "read", "/api/board": "read", "/api/log": "read", "/api/usage": "read", "/api/work-tiers": "read", "/api/jobs": "read", "/api/machine-usage": "read", "/api/machines": "read", "/api/agent": "read", "/api/agent-work": "read", "/api/agent-input": "read", "/api/agent-diff": "read", "/api/ledger": "read",
            "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read", "/api/signed": "read",
            "/api/config": "config", "/api/export": "config", "/api/project-job": "config", "/api/project-job/file": "config", "/api/modules": "modules", "/api/connectors": "modules", "/api/shops": "logins", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/slack-door": "modules", "/api/signin": "logins", "/api/plans": "plans", "/api/secrets": "secrets",
-           "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/phone-tailnet": "config", "/api/share-funnel": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/brand/logo": "read",
+           "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/phone-tailnet": "config", "/api/share-funnel": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/own-login": "logins", "/api/brand/logo": "read",
            "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/projects": "files", "/api/cad/designs": "files", "/api/cad/file": "files", "/api/cad/thumb": "files", "/api/cad/pcb": "files", "/api/cad/state": "files", "/api/cad/history": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files", "/api/cad/bin": "files", "/api/cad/layout": "files", "/api/cad/series": "files", "/api/cad/diff": "files", "/api/cad/gerbers": "files", "/api/cad/gercheck": "files"}
 POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/share-page-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/cad/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/login-order": "limits", "/api/provider-limit": "limits",
             "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/inklog": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
-            "/api/signin-codex": "logins", "/api/buy": "logins", "/api/account-key": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/brand": "config", "/api/brand/logo": "config"}
+            "/api/signin-codex": "logins", "/api/buy": "logins", "/api/account-key": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/own-login": "logins", "/api/orders/cart": "logins", "/api/brand": "config", "/api/brand/logo": "config"}
 LOCAL_ONLY = {"/api/access", "/api/settings", "/api/import", "/api/mcp-url", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/phone-tailnet", "/api/share-funnel"}  # who may do what is never changed from outside, whatever outside.can says
 
 GET_CAP["/api/tip"] = "read"
@@ -4750,6 +4852,11 @@ GET_CAP["/api/apps"] = POST_CAP["/api/apps"] = "config"   # E456: the connected 
 GET_CAP["/api/share-links"] = "read"; POST_CAP["/api/share-link"] = POST_CAP["/api/share-unlink"] = POST_CAP["/api/share-update"] = "post"   # share_links.py
 GET_CAP["/api/files/list"] = GET_CAP["/api/files/get"] = GET_CAP["/api/files/zip"] = "files"   # the Files page (files_list, files_get): and a full sign-in, checked in do_GET
 GET_CAP["/api/outbox"] = GET_CAP["/api/outbox/file"] = POST_CAP["/api/outbox"] = "files"   # the Outbox page (outbox.py): the owner's, like Mail
+PIANO_PY = HOME / "modules/piano/piano.py"; _PIANO = {}   # piano: the piano teacher at /piano/ (modules/piano has the page, its calls and its own size limits). No module, no page
+def piano_mod():   # piano: read again when it changes
+    k = PIANO_PY.stat().st_mtime_ns; c = _PIANO
+    if c.get("k") != k: spec = importlib.util.spec_from_file_location("piano_view", PIANO_PY); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); c.update(k=k, m=m)
+    return c["m"]
 
 _DOCS = []
 _OUTBOX = []
@@ -5517,7 +5624,7 @@ INDEX = BoardIndex()
 TEST_LOCK = os.environ.get("HIVE_TEST_LOCK") == "1" or HOME.resolve() == Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()   # the variable can only turn it on
 TEST_HOLD = {"/api/opened", "/api/inbox-read", "/api/inklog"}   # sent by the page itself as a chat is read: answered, nothing written, so nothing is marked read for the person
 TEST_POSTS = {"/api/post", "/api/thread-meta", "/api/shown", "/api/tier", "/api/kill", "/api/stop", "/api/agent-model", "/api/agent-effort", "/api/cad/notes", "/api/focus", "/api/upload", "/api/loadtime", "/api/work-tiers"} | TEST_HOLD
-TEST_NO_GET = re.compile(r"/api/(export|phone/(?!calls$|rings$)|secrets?\b|shop-signin|signin|slack-door|share-)")   # reads that do something, or show a secret
+TEST_NO_GET = re.compile(r"/api/(export|phone/(?!calls$|rings$)|secrets?\b|shop-signin|own-login|signin|slack-door|share-)")   # reads that do something, or show a secret
 TEST_WORD = re.compile(r"^[\s>*`(]*(?:(?:approve|deny)\s+step\b|(?:conn\s+)?pair\s+[a-z0-9-]+\s+[a-z0-9]{4,16}\s*$|yes:|(?:yes|withdraw)\b\s*(?:\S\s*){0,12}\bstanding\b)", re.I | re.M)
 TEST_KEYS = {"/api/post": {"text", "thread", "reply_to", "files", "simple", "model", "effort", "sig", "interrupt", "edit_of", "retry_of", "files_from", "quote", "uid"},
              "/api/thread-meta": {"thread", "title", "pin", "archived", "important", "faded"}, "/api/shown": {"thread"}, "/api/tier": {"thread", "tier"}}
@@ -5844,18 +5951,23 @@ def phone_ready():
 
 
 PHONE_SOCK = STATE / "phone.sock"
-def phone_http(method, path, body=None, ctype="application/json", timeout=60, extra=None):
-    """One request to the phone module's call service. It listens on a Unix socket in this account's state dir, not on
-    loopback, so no other account on the machine can reach it. Returns (status, body). extra: more headers (only the
-    dash's own: X-Hive-Via for a limited sign-in, G1d; a browser's headers are never passed through)."""
+def sock_http(sock, method, path, body=None, headers=None, timeout=60):
+    """One request to a service on a Unix socket in this account's state dir (not loopback, so no other account on the machine
+    can reach it). Returns (status, headers, body)."""
     import http.client, socket
     c = http.client.HTTPConnection("localhost", timeout=timeout)
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(timeout)
     try:
-        s.connect(str(PHONE_SOCK)); c.sock = s
-        c.request(method, path, body=body, headers={"Content-Type": ctype, **(extra or {})})
-        r = c.getresponse(); return r.status, r.read()
-    finally: c.close()
+        s.connect(str(sock)); c.sock = s
+        c.request(method, path, body=body, headers=headers or {})
+        r = c.getresponse(); return r.status, r.headers, r.read()
+    finally: c.close(); s.close()
+
+
+def phone_http(method, path, body=None, ctype="application/json", timeout=60, extra=None):
+    """One request to the phone module's call service. Returns (status, body). extra: more headers (only the dash's own:
+    X-Hive-Via for a limited sign-in, G1d; a browser's headers are never passed through)."""
+    st, _, b = sock_http(PHONE_SOCK, method, path, body, {"Content-Type": ctype, **(extra or {})}, timeout); return st, b
 
 
 DICT_DIR = HOME / "files" / "dictation"   # every dictated recording, kept 30 days: nothing the person says is lost (thread 11272117fa9e)
@@ -9018,6 +9130,50 @@ def shoplock():
     return m if m.HOME == HOME else None   # core only knows its own home
 
 
+def agentlogin():
+    """Core's agentlogin.py (goal-to-board G10q2): agents off the owner's own Claude folder, and what they left there put aside. None on a core from before it."""
+    if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
+    try: import agentlogin as m
+    except ImportError: return None
+    return m if m.HOME == HOME and hasattr(m, "clear") else None   # core only knows its own home
+
+
+def own_login(look=False):
+    """What the owner still has to do in the app before a factory sign-in opens: "move" (agents get a Claude login folder of their own), "wait" (one may still run
+    on the owner's), "clear" (see what agents left there, and put it aside), or "" when that isn't what stands in the way. look: with what is in the folder.
+    An address in it is masked: the owner's email never goes to the page."""
+    m, al = shoplock(), agentlogin()
+    if not m or not al or m.makers(): return {"step": ""}
+    for _ in range(2):   # the wait can end between the two answers
+        no = al.why()
+        if no and m.may_sign_in() == no: break
+    else: return {"step": ""}
+    kept = al.tilde(al.KEPT)
+    try: on_plain = any(al.plain(l) for l in al.logins(al.config()))
+    except (OSError, ValueError): return {"step": "wait", "why": "The list of Claude logins (core/config.json) can't be read.", "kept": kept}
+    if on_plain or not al.moved(): return {"step": "move", "kept": kept}
+    if al.waits(): return {"step": "wait", "why": "An agent that started before the move may still be running in your folder.", "kept": kept}
+    if not look: return {"step": "clear", "kept": kept}
+    try: found = al.look()
+    except al.Failed as e: return {"step": "clear", "why": f"{e}."[:1].upper() + f"{e}."[1:], "folders": [], "kept": kept}
+    hide = lambda t: re.sub(r"[^\s@,;:\"'<>()]+@[\w-]+(?:\.[\w-]+)+", "(an email address)", t)
+    return {"step": "clear", "kept": kept, "folders": [{"path": f["path"], "entries": [{**e, "name": hide(e["name"]), "says": [hide(x) for x in e["says"]]} for e in f["entries"]]} for f in found]}
+
+
+def own_login_do(d):
+    """The owner's press: start the agents' own sign-in, or put aside what they left. Only on a plain yes; nothing is deleted."""
+    step = own_login()["step"]
+    if d.get("do") == "move":
+        if step != "move": raise ValueError("agents have a Claude login folder of their own already")
+        return SIGNIN.start_own()
+    if d.get("do") != "clear" or d.get("yes") is not True: raise ValueError("do: move, or clear with your yes")
+    if step != "clear": raise ValueError("there is nothing to put aside now")
+    al = agentlogin()
+    try: done = al.clear()
+    except al.Failed as e: raise ValueError(f"Nothing was put aside: {e}." if al.moved().get("clearing") is None else f"Not finished: {e}.")
+    return {**own_login(), "cleared": [[al.tilde(a), al.tilde(b)] for a, b in done]}
+
+
 def login_box():
     """Core's sandbox module when this Hive's agents are boxed, else None. They can write in the login folders, and Claude Code acts on what some
     files there say, so nothing here starts it on one: it signs in and runs on a clean folder instead (core/sandbox.py signing_in, outside)."""
@@ -9110,6 +9266,71 @@ class SignIn:
         self.fd = master
         threading.Thread(target=self.follow, args=(self.watch_year, self.proc, master, path, self.stamp(path)), daemon=True).start()
         return dict(self.st)
+
+    def start_own(self):
+        """`hive login own` in the pty: a Claude login folder of their own for the agents. Core signs in, tries it and moves them, or changes nothing."""
+        with self.lock:
+            if self.proc and self.proc.poll() is None or self.st["state"] in self.ON: raise ValueError("a sign-in is already under way")
+            self.st, self.sent = {"state": "starting", "own": True, "refused": 0, "command": "hive login own", "out": ""}, False
+            master, slave = pty.openpty()
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 2000, 0, 0))   # wide, so the link isn't wrapped
+            try:
+                self.proc = subprocess.Popen([str(HIVE_BIN), "login", "own"], stdin=slave, stdout=slave, stderr=slave,
+                                             env={**child_env(), "BROWSER": "true", "TERM": "xterm"}, cwd=str(HOME), start_new_session=True, close_fds=True)
+            except OSError as e:
+                os.close(master); self.st.update(state="failed", why=f"couldn't run hive ({type(e).__name__})")
+                return dict(self.st)
+            finally: os.close(slave)
+            self.fd = master
+            threading.Thread(target=self.follow, args=(self.watch_own, self.proc, master), daemon=True).start()
+            return dict(self.st)
+
+    @staticmethod
+    def own_folder():
+        """Where the agents' new sign-in is: core keeps it there for the next try."""
+        try: return (al := agentlogin()).tilde(al.folder(al.config()))
+        except (AttributeError, OSError, ValueError, al.Failed): return "~/.claude-agents"
+
+    def watch_own(self, proc, fd):
+        """What that terminal shows can name the owner's email, so none of it goes to the page: only the link, and sentences written here."""
+        seen, since, end = b"", 0, time.time() + 900
+        while time.time() < end:
+            if select.select([fd], [], [], 0.5)[0]:
+                try: b = os.read(fd, 65536)
+                except OSError: b = b""
+                if not b: break
+                seen += b
+            elif proc.poll() is not None: break
+            else: continue
+            url = re.search(r"https://[^\s\x07\x1b]+(?=[\s\x07\x1b])", seen.decode(errors="replace"))
+            with self.lock:
+                if self.proc is not proc or self.st["state"] == "cancelled": continue
+                if url and self.st["state"] == "starting": self.st.update(url=url[0], state="waiting")
+                if not self.sent: since = len(seen)
+                elif (new := self.plain(seen[since:])) and "test run on" not in new and re.search(r"(?i)invalid|error|expired", new):   # it takes another code
+                    self.sent, since = False, len(seen); self.st.update(state="waiting", refused=self.st["refused"] + 1)
+        try: proc.wait(10 if time.time() < end else 0)
+        except subprocess.TimeoutExpired:
+            proc.terminate()   # core stops what it started and removes its folder, or finishes the move it's in
+            try: proc.wait(5)
+            except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+        out = self.plain(seen)
+        if proc.returncode == 0: res = {"state": "done", "said": "Your agents have a Claude login folder of their own now. One that's working finishes in the old folder."}
+        else:
+            res = {"state": "failed", "why": f"That account is already one of this Hive's Claude logins, so nothing changed. To use another one, run this in a terminal, then try again: CLAUDE_CONFIG_DIR={self.own_folder()} claude auth logout" if "is already login" in out
+                   else "Claude signed in, but a test run on it failed, so nothing changed. Try again in a few minutes." if "test run on" in out
+                   else "The sign-in worked, but your agents couldn't be moved to it, so nothing changed for them. Try again." if "Nothing changed for your agents" in out
+                   else "The sign-in ran out of time, so nothing changed. Try again." if time.time() >= end
+                   else "The sign-in didn't finish, so nothing changed. Try again."}
+        try: os.close(fd)
+        except OSError: pass
+        SETUP.t = 0
+        with self.lock:
+            if self.proc is not proc: return
+            self.fd = None
+            if self.st["state"] == "cancelled" and res["state"] == "failed": return
+            self.st.update(res); self.st.pop("url", None)
+        sync_accounts()
 
     def watch_year(self, proc, fd, path, stamp):
         """Core runs `claude setup-token`, which prints a token that works for a year, then asks for that token, tries it and saves it. This
@@ -9227,10 +9448,11 @@ class SignIn:
         code = str(code or "").strip()
         if not code or len(code) > 4096 or "\n" in code: raise ValueError("paste the code from the sign-in page")
         with self.lock:
-            year = self.st.get("year")
+            year = self.st.get("year") or self.st.get("own")   # both: one code at a time, and what the terminal shows stays here
             if self.fd is None or not self.proc or self.proc.poll() is not None or (year and (self.sent or self.st["state"] != "waiting")): raise ValueError("no sign-in is waiting for a code")
             if year and re.search(r"[^!-~]", code): raise ValueError("that isn't the code from the sign-in page")   # a control key in it would act on the terminal
             self.sent = bool(year)
+            if self.st.get("own"): self.st["state"] = "checking"
             os.write(self.fd, code.encode() + b"\r")
 
     def cancel(self):
@@ -9518,7 +9740,7 @@ class ShopSignin:
     WEB_LOG = HOME / ".hive" / "web-signins.json"   # {base: {"signed_at": epoch}}: hosts only, read by modules/web/web.mjs
     # Banks and payments, email and identity, government: nobody signs in to these here, and `web` never reads them signed in (warden's advice;
     # the list is tools/web_refuse.json, which tools/web_sites.mjs refused() reads too)
-    # A copy without tools/ (the release export ships none, and so no sign-in helper either) refuses every site rather than failing to start.
+    # A copy without tools/ (an older release shipped none) refuses every site rather than failing to start.
     try: REFUSE = json.loads((Path(__file__).resolve().parent / "tools" / "web_refuse.json").read_text())
     except (OSError, ValueError): REFUSE = None
     SIGNED_DIR = HOME / ".cache" / "web-signed"   # one kept profile per signed-in site (tools/web_sites.mjs signedProfile)
@@ -9611,11 +9833,21 @@ class ShopSignin:
         try: return json.loads(self.LOG.read_text())
         except Exception: return {}
 
+    def websites(self):
+        """Whether this Hive signs in to any site the person names. Only on its maker's own machine: a release has the factory's button and nothing else."""
+        m = shoplock()
+        return m.makers() if m else not SETTINGS.exists()
+
+    def shops(self):
+        """The shops the page offers, each with why it can't be signed in to now, or "". None where filling the factory's cart is switched off."""
+        m, log = shoplock(), self.signed_log()
+        if not self.websites() and not (m and m.cartpack.on()): return []
+        return [{"site": k, "name": v, "signed_at": (log.get(k) or {}).get("signed_at"), "no": m.may_sign_in() if m and self.factory(k) else ""} for k, v in self.SITES.items()]
+
     def view(self):
-        log = self.signed_log()
         return {"site": self.site, "state": self.state, "why": self.why, "seq": self.seq, "w": self.size[0], "h": self.size[1],
                 "left": max(0, int(self.started + self.LIFE_S - time.time())) if self.proc else 0,
-                "sites": [{"site": k, "name": v, "signed_at": (log.get(k) or {}).get("signed_at")} for k, v in self.SITES.items()],
+                "sites": self.shops(), "any": self.websites(),
                 "name": self.name(self.site) if self.site else None,
                 "web": sorted(({"base": k, "signed_at": (v or {}).get("signed_at")} for k, v in self.web_log().items() if isinstance(k, str)), key=lambda x: x["base"])}
 
@@ -9627,6 +9859,8 @@ class ShopSignin:
             m = shoplock()
             why = m.may_sign_in(web=site == "web") if m else "this Hive's core is older than its app: update it first" if SETTINGS.exists() else ""
             if why: raise ValueError(why)
+        if site == "web" and not self.websites(): raise ValueError("this version of the app signs in to the factory only, not to other sites")
+        if not (shutil.which("node") or os.path.exists("/usr/bin/node")): raise ValueError("this machine needs Node.js first. Install it with: sudo apt install nodejs")
         old = self.closing
         if old and old.poll() is None:   # the last one is still shutting down (it saves its cookies first): wait for it rather than hand it back
             try: old.wait(timeout=20)
@@ -9637,6 +9871,7 @@ class ShopSignin:
             if self.proc and self.proc.poll() is None and self.proc is not self.closing:
                 if self.site == site and (site != "web" or self.web_base == base): return self.view()
                 raise ValueError(f"a sign-in to {self.name(self.site)} is open: close it first")
+            if self.factory(site, base) and CART.busy == "signout": raise ValueError("this Hive is signing out now: try again in a moment")   # sign_out sets it under this lock
             if site == "web": self.web_href, self.web_base = href, base
             try:
                 proc = subprocess.Popen(self.cmd(site, base), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -9670,7 +9905,7 @@ class ShopSignin:
                     if st == "signed" and self.state != "signed":   # the helper says so only once the page has held a signed-in address a while
                         self.state = "signed"
                         log = self.signed_log(); log[self.site] = {"signed_at": int(time.time())}
-                        try: self.LOG.parent.mkdir(parents=True, exist_ok=True); self.LOG.write_text(json.dumps(log))
+                        try: self.LOG.parent.mkdir(parents=True, exist_ok=True); write_text_private(self.LOG, json.dumps(log))
                         except OSError: pass
                         threading.Timer(self.SIGNED_CLOSE_S, self.close_if_signed, args=(proc,)).start()
                     elif st == "checking" and self.state == "open": self.state = "checking"   # signed in on the page; waiting to see it hold
@@ -9797,6 +10032,147 @@ class ShopSignin:
 
 
 SHOP = ShopSignin()
+
+
+class CartRun:
+    """The order card's press (goal-to-board G10a, part D): core/cartrun.py puts one packed board order in the factory's cart, in the kept sign-in, outside the
+    sandbox. Also fetches the Chrome it runs in and signs the Hive out of the factory. Nothing here pays: the run stops at the cart, and the card's link is the
+    factory's own cart page. One thing at a time. Who may press is the handler's shop_person()."""
+    CART, RUN_S = "https://cart.jlcpcb.com/shopcart/cart", 1290       # the run ends itself within 21 min
+    FACTS = ("layers", "size", "bom", "parts", "bytes")
+    SAID = ("state", "code", "maybe", "step", "at", "items", "total", "currency", "baking", "unchecked", "unseen", "layers", "size")
+
+    def __init__(self): self.lock, self.busy, self.oid, self.job, self.last, self.chrome = threading.Lock(), "", None, None, {}, None
+
+    def core(self):
+        m = shoplock()
+        return m if m and hasattr(m, "cartpack") and hasattr(m, "sign_out") and (HOME / "core/cartrun.py").is_file() else None
+
+    def cmd(self, script, *args, life):
+        env = os.environ.get("HIVE_CART_CMD")   # tests: a stand-in, no unit
+        if env: return json.loads(env) + [script, *args]
+        run = [sys.executable, "-I", str(HOME / "core" / script), *args]
+        if not shutil.which("systemd-run"): return run
+        return ["systemd-run", "--user", "--quiet", "--collect", "--pipe", f"--unit=hive-cart-{int(time.time())}-{secrets.token_hex(3)}", "-p", "MemoryMax=1500M", "-p", f"RuntimeMaxSec={life}",
+                f"--setenv=HOME={HOME}", f"--setenv=PATH={os.environ.get('PATH', '/usr/bin:/bin')}", *run]
+
+    def kept(self, m=None):
+        """Whether a factory sign-in, finished or not, is on this disk, so it can be deleted. Not on its maker's own machine."""
+        m = m or self.core()
+        return bool(m) and not m.makers() and any(m.there(p) for p in m.PROFILES + m.COOKIES)
+
+    def why(self, m):
+        """Why nothing may be filled here now, or ""."""
+        if not m.cartpack.on(): return "filling the factory's cart is switched off on this Hive"
+        return m.may_sign_in()
+
+    def pack(self, m, oid):
+        """What the broker wrote down about an order's package: its hash, its choices and what it counted in the files."""
+        if not re.fullmatch(r"ord_[0-9a-f]{4,20}", str(oid)): return None
+        try: p = json.loads((m.cartpack.CARTS / oid / "pack/pack.json").read_text())
+        except (OSError, ValueError): return None
+        return p if isinstance(p, dict) and isinstance(p.get("options"), dict) and isinstance(p.get("facts"), dict) and re.fullmatch(r"[0-9a-f]{64}", str(p.get("sha"))) else None
+
+    def ran(self, m, oid):
+        """How the last run went. A run.json that says running while nobody holds the order's lock was cut off. The lock is only tried when no run of ours is on, so
+        looking never stands in the way of one."""
+        try: r = json.loads((m.cartpack.CARTS / oid / "run.json").read_text())
+        except (OSError, ValueError): r = {}
+        if not isinstance(r, dict): r = {}
+        with self.lock: ours, last = self.busy == "fill" and self.oid == oid, self.last.get(oid)
+        if ours: return {"state": "running", "maybe": r.get("maybe") is True, "at": r.get("at")}
+        if r.get("state") == "running" and (held := m.cartpack.hold(oid)):
+            held.close(); r = {**r, "state": "failed", "code": "stopped"}
+        if last and str(last.get("at") or "") > str(r.get("at") or ""):   # a press that never got as far as run.json: what was there before still counts
+            r = {**last, **({"maybe": True} if r.get("maybe") or r.get("state") == "filled" else {})}
+        return {k: r[k] for k in self.SAID if k in r}
+
+    def view(self, v):
+        """orders_view() for the owner's own app, with what each packed order can do."""
+        m = self.core()
+        if not m or not m.cartpack.on() or not isinstance(v.get("orders"), list): return v
+        orders = []
+        for o in v["orders"]:
+            p = self.pack(m, o.get("id")) if isinstance(o, dict) and o.get("state") == "waiting" and not o.get("over") else None
+            if p:
+                opts = p["options"]; said = {k: opts[k] for k in ("remark", "desc", "shipTo") if opts.get(k)}
+                o = {**o, "cart": {"pack": p["sha"], "facts": {k: p["facts"][k] for k in self.FACTS if k in p["facts"]}, "options": {k: x for k, x in opts.items() if k not in said}, "said": said, "run": self.ran(m, o["id"])}}
+            orders.append(o)
+        if not any("cart" in o for o in orders if isinstance(o, dict)): return v
+        try: chrome = json.loads(subprocess.run([sys.executable, "-I", str(HOME / "core/shopchrome.py"), "state"], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL).stdout)
+        except (OSError, subprocess.SubprocessError, ValueError): chrome = {}
+        with self.lock: busy, fetch = self.busy, self.chrome
+        return {**v, "orders": orders, "cart": {"why": self.why(m), "url": self.CART, "signed": any(m.there(p) for p in m.PROFILES + m.COOKIES) and bool(SHOP.signed_log().get("jlc")), "kept": self.kept(m), "busy": busy,
+                                                "chrome": {"have": str(chrome.get("have") or ""), "bytes": chrome.get("bytes") or 0, "fetch": fetch}}}
+
+    def act(self, d):
+        m, do = self.core(), d.get("do") or "fill"
+        if not m: raise ValueError("this Hive's core is older than its app: update it first")
+        if do == "signout": return self.sign_out(m)
+        if do not in ("fill", "chrome"): raise ValueError("fill, chrome or signout")
+        if why := self.why(m): raise ValueError(why)
+        if not may_be_boxed() and not m.makers(): raise ValueError("filling the cart needs the sandbox on")
+        if do == "chrome": self.begin("chrome", None, self.fetching); return {"ok": True}
+        oid, sha = d.get("id"), d.get("pack"); p = self.pack(m, oid)
+        if not p or p["sha"] != sha: raise ValueError("this order's files or choices changed since you opened the page: read the card again")
+        if not (shutil.which("node") or os.path.exists("/usr/bin/node")): raise ValueError("this machine needs Node.js first: run sudo apt install nodejs in a terminal")
+        self.begin("fill", oid, lambda: self.filling(oid, sha)); return {"ok": True}
+
+    def begin(self, what, oid, job):
+        with self.lock:
+            if self.busy: raise ValueError({"fill": "a cart is being filled now: wait for it to end", "chrome": "the browser is being fetched now: wait for it to end", "signout": "this Hive is signing out now: try again in a moment"}[self.busy])
+            self.busy, self.oid, self.job = what, oid, (mine := object())
+            if what == "chrome": self.chrome = {"t": "fetching", "done": 0, "of": 0}
+        def go():
+            try: job()
+            finally:
+                with self.lock:
+                    if self.job is mine: self.busy, self.oid, self.job = "", None, None   # else a sign-out took over, and maybe another job since
+        threading.Thread(target=go, daemon=True).start()
+
+    def lines(self, cmd):
+        """The JSON objects a run prints, one a line."""
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", start_new_session=True)
+        with p.stdout:
+            for line in p.stdout:
+                try: o = json.loads(line)
+                except ValueError: continue
+                if isinstance(o, dict): yield o
+        p.wait()
+
+    def filling(self, oid, sha):
+        r = None
+        try:
+            for r in self.lines(self.cmd("cartrun.py", oid, sha, life=self.RUN_S)): pass
+        except OSError: pass
+        if not r or r.get("state") not in ("filled", "signed-out", "failed"): r = {"state": "failed", "code": "error", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        with self.lock: self.last[oid] = r
+
+    def fetching(self):
+        o = None
+        try:
+            for o in self.lines(self.cmd("shopchrome.py", "fetch", life=3600)):
+                with self.lock: self.chrome = {k: o[k] for k in ("t", "done", "of", "code", "fix", "placed", "switched_off", "names", "bytes") if k in o}
+        except OSError: pass
+        if not o or o.get("t") not in ("done", "error"):
+            with self.lock: self.chrome = {"t": "error", "code": "start"}
+
+    def sign_out(self, m):
+        """Stops what uses the sign-in, deletes it, and takes the factory off the lists here. Also while a cart is being filled, and with the switch off."""
+        with SHOP.lock, self.lock:   # SHOP.lock: a sign-in is either open by now, and closed below, or refused
+            if self.busy == "signout": raise ValueError("this Hive is signing out now")
+            self.busy, self.job = "signout", None
+        try:
+            SHOP.act({"do": "close"}); r = m.sign_out(); SHOP.unlist()
+        except m.Busy: raise ValueError("something still uses the sign-in: try again in a minute")
+        except m.Refused as e: raise ValueError(str(e))
+        finally:
+            with self.lock:
+                self.busy, self.oid = "", None
+        return {"ok": True, "was": bool(r["was"]), "stopped": bool(r["stopped"]), "password": str(r["password"]) if r.get("password") else None}
+
+
+CART = CartRun()
 
 
 def login_ok(path):
@@ -10821,7 +11197,7 @@ class LinkSignIn:
 
     def view(self, show=False):
         """show: this request is the person's own signed-in app (outside or tailnet, full), so the phrase and link may go to it."""
-        if not self.installed(): return {"installed": False}
+        if not self.installed(): return {"installed": False, "here": bool(show)}   # here: the factory's sign-in shows without this module
         with self.lock: st = dict(self.st)
         if not show: st.pop("phrase", None); st.pop("url", None)
         return {**self.module_view(), "installed": True, "here": bool(show), "link_cli": LINK_CLI.is_file(), "signed_in": self.status(), "signin": st}
@@ -11140,6 +11516,15 @@ document.getElementById("f").addEventListener("submit",e=>{e.preventDefault();go
 """
 
 
+def quiet_hangups(srv):
+    """A browser that leaves before its answer is sent isn't an error: without this socketserver prints a whole traceback each time."""
+    plain = srv.handle_error
+    def handle_error(request, client_address):
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)): plain(request, client_address)
+    srv.handle_error = handle_error
+    return srv
+
+
 def serve_socket(path, handler):
     """The tunnel's way in when web.json sets outside.socket: a unix socket in a directory only this user can enter. Nobody else
     can connect to it or take its name, which they could do to the TCP port during a restart. Run with restart to pick up a change."""
@@ -11153,7 +11538,7 @@ def serve_socket(path, handler):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True); path.parent.chmod(0o700)
     path.unlink(missing_ok=True)
     old = os.umask(0o177)
-    try: return Srv(str(path), handler)
+    try: return quiet_hangups(Srv(str(path), handler))
     finally: os.umask(old)
 
 
@@ -11180,7 +11565,7 @@ def serve_tunnel_socket(path, handler):
             return conn, ("unix", 0)  # outside, as on outside.socket: route_of reads this
     path.unlink(missing_ok=True)
     old = os.umask(0o117)
-    try: return Srv(str(path), handler)
+    try: return quiet_hangups(Srv(str(path), handler))
     finally: os.umask(old)
 
 
@@ -11234,8 +11619,12 @@ def serve(port):
         f = Path(__file__).resolve().with_name("goals_view.py")
         if not f.is_file(): return {"present": False, "goals": []}
         spec = importlib.util.spec_from_file_location("goals_view", f); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        _goals.log = m.WORDLOG
         return m.goals(BOARD)
     goals_c = Cached(_goals, 15)
+    def _goals_moved():   # root recorded a word since the last read: an approval just held in its box shows at the next look, not up to 15 s later
+        try: return _goals.log.stat().st_mtime >= goals_c.t > 0
+        except (OSError, AttributeError): return False
     web_c = Cached(web_stamp, 10)
     agent_costs = AgentCosts()
     subagents_c = Subagents()
@@ -11712,6 +12101,20 @@ def serve(port):
                 return self.send(f.read_bytes(), UI_CT[f.suffix], cache="private, max-age=86400")
             return self.send_error(404)
 
+        def piano(self, u, n=None):
+            """The piano teacher (modules/piano/piano.py): its page and its calls, for the owner's sign-in. A ValueError from it is words for the person."""
+            if u.path == "/piano": self.send_response(302); self.send_header("Location", "/piano/"); self.send_header("Content-Length", "0"); self.end_headers(); return
+            if self.route == "open" or not PIANO_PY.is_file(): return self.deny(404, "not found")   # it keeps the owner's practice, so never without a sign-in
+            q = urllib.parse.parse_qs(u.query)
+            try:
+                m = piano_mod()
+                if n is None: b, ct, cache = m.get(u.path, q); return self.send(b, ct, cache=cache)
+                if not 0 < n <= m.POST_SIZE.get(u.path[len("/api/piano/"):], 0): return self.deny(413, "too big")
+                body = self.rfile.read(n)
+                if self.route == "local" and not ((web := web_cfg()) and web.get("secret") and has_session(self.headers.get("cookie"), web, port)): return self.deny(401, "not signed in")   # signed out while the body was coming in
+                return self.send(m.post(u.path, q, body), "application/json")
+            except KeyError: return self.deny(404, "not found")
+            except (ValueError, TypeError) as e: return self.deny(400, str(e)[:300])
         def phone(self, u, n=None):
             """The phone module's call service (modules/phone, on its socket; phone_http), passed through: calls, rings, the person's speech."""
             if n is not None and not 0 <= n <= 20_000_000: return self.deny(413, "too big")
@@ -11735,6 +12138,15 @@ def serve(port):
             """Buying's sign-in, sign-out and delivery details: only the person's own app, through Cloudflare (full) or a pinned tailnet device.
             Not the local cookie: agents on this machine can read it, so a curl from here must never start a Link sign-in (warden 112409231096)."""
             return "logins" in self.can and getattr(self, "route", None) in ("outside", "tailnet") and self.full_signin() and getattr(self, "own_site", False)   # not a site's own full person
+
+        def shop_person(self, out=False):
+            """The factory's sign-in and the cart: buy_person, or the owner in the app on the machine itself, on a released Hive whose sandbox works. There an agent
+            can't read the local cookie, and a request from an agent's own process is refused as well. Never an app without a sign-in, never a Hive that runs
+            bare, and never its maker's own machine, whose agents have no sandbox. out: only to sign out, which works also where nobody may sign in any more."""
+            if self.buy_person(): return True
+            m = shoplock()
+            return bool(getattr(self, "route", None) == "local" and self.signed and "logins" in self.can and WEB.exists() and m and hasattr(m, "cartpack") and not m.makers()
+                        and (out or m.may_sign_in() == "") and may_be_boxed() and SANDBOX.get().get("state") == "works" and not peer_agent(self.client_address, self.connection))
 
         def full_signin(self):
             """The owner's full sign-in: outside in full mode, or the local session. The board page's bridge and the doors need it."""
@@ -11839,7 +12251,7 @@ def serve(port):
             q = parse_qs(u.query)
             shown = re.fullmatch(r"(.+?)(/light|/dark)?/?", u.path)   # a display page takes /light or /dark on the end
             display = bool(shown) and shown[1] in DISPLAY_PAGES
-            page = u.path in ("/", "/index.html", "/login", "/new", "/new/", "/call", "/call/", MCP_OAUTH_PATH) or display
+            page = u.path in ("/", "/index.html", "/login", "/new", "/new/", "/call", "/call/", "/piano", "/piano/", MCP_OAUTH_PATH) or display
             if (sm := SHARE_SUB.fullmatch(u.path)) and (sm[3] is None or sm[1] or sm[3] in ("/frame", "/ask")): return self.shared(sm[2], sm[3], bool(sm[1]), q)   # before admit: a share link opens for whom the link says, not the app's list
             if not self.admit(u.path, page=page): return
             if TEST_LOCK and test_session() and TEST_NO_GET.match(u.path): return self.test_no("this read does something or shows a secret")
@@ -11856,17 +12268,18 @@ def serve(port):
                 return self.send(page_.encode(), "text/html; charset=utf-8")
             m = APP_FILES.fullmatch(u.path)
             if m:
-                f = UI_DIR / ("icons/hive.ico" if m[1] == "favicon.ico" else m[1])   # /favicon.ico: browsers ask for it on pages without an icon link (sign-in, raw files); E56c
+                f = (PIANO_PY.parent / "web" / m[1][6:]) if m[1].startswith("piano/") else UI_DIR / ("icons/hive.ico" if m[1] == "favicon.ico" else m[1])   # /favicon.ico: browsers ask for it on pages without an icon link (sign-in, raw files); E56c
                 if not f.is_file() or f.is_symlink(): return self.send_error(404)
                 return self.send(f.read_bytes(), UI_CT.get(f.suffix, "text/javascript; charset=utf-8"), cache="no-cache")
             if self.route != "open":  # the open dash never asks; its reads and switches stay as they were
                 if u.path == "/login" or (page and not self.signed):
                     return self.send(LOGIN_PAGE.encode(), "text/html; charset=utf-8")
                 if not self.signed: return self.deny(401, "sign in: run hive web")
-                need = GET_CAP.get(u.path) or ("read" if u.path.startswith("/files/") else "post" if u.path.startswith("/api/phone/") else None)
+                need = GET_CAP.get(u.path) or ("read" if u.path.startswith("/files/") else "post" if u.path.startswith("/api/phone/") else "files" if u.path.startswith(("/piano", "/api/piano/")) else None)
                 if need and need not in self.can: return self.deny(403, f"this route doesn't allow {need}")
             if u.path in ("/api/kb/wipe", "/api/kb/copies"): return self.kb_wipe_get(u.path)
             if u.path.startswith("/api/phone/"): return self.phone(u)
+            if u.path.startswith(("/piano", "/api/piano/")): return self.piano(u)
             if display and shown[1] == "/dual-screen":
                 self.send_response(302); self.send_header("Location", "/dual-screen/1" + (shown[2] or "")); self.send_header("Content-Length", "0"); self.end_headers(); return
             if display:
@@ -11895,7 +12308,7 @@ def serve(port):
                 self.send(json.dumps(self.app_info(), default=str).encode(), J)
             elif u.path == "/api/brand/logo":
                 self.send_logo()
-            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/download", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/projects", "/api/cad/designs", "/api/cad/file", "/api/cad/thumb", "/api/cad/pcb", "/api/cad/state", "/api/cad/history", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks", "/api/cad/glb", "/api/cad/model3d", "/api/cad/bin", "/api/cad/layout", "/api/cad/series", "/api/cad/diff", "/api/cad/gerbers", "/api/cad/gercheck") and self.route == "open":
+            elif u.path in ("/api/target", "/api/inbox", "/api/away", "/api/config", "/api/modules", "/api/connectors", "/api/mcp-try", "/api/shops", "/api/voice", "/api/signin", "/api/plans", "/api/secrets", "/api/slack-door", "/api/settings", "/api/ntfy", "/api/webpush", "/api/update", "/api/signin-codex", "/api/buy", "/api/orders", "/api/accounts", "/api/design", "/api/shop-signin", "/api/shop-signin/frame", "/api/own-login", "/api/kb/home", "/api/kb/open", "/api/kb/search", "/api/kb/raw", "/api/kb/download", "/api/kb/map", "/api/kb/history", "/api/mail", "/api/export", "/api/project-job", "/api/project-job/file", "/api/cad/projects", "/api/cad/designs", "/api/cad/file", "/api/cad/thumb", "/api/cad/pcb", "/api/cad/state", "/api/cad/history", "/api/cad/sch", "/api/cad/svg", "/api/cad/checks", "/api/cad/glb", "/api/cad/model3d", "/api/cad/bin", "/api/cad/layout", "/api/cad/series", "/api/cad/diff", "/api/cad/gerbers", "/api/cad/gercheck") and self.route == "open":
                 self.send_error(404)
             elif u.path == "/api/kb/home":
                 self.send(json.dumps(kb_home()).encode(), J)
@@ -11988,8 +12401,8 @@ def serve(port):
                         m = re.fullmatch(r"([0-9a-f]{12}|groups/[A-Za-z0-9_][A-Za-z0-9_-]*)/([A-Za-z0-9_][A-Za-z0-9_.-]*)", arg("file"))
                         f = HOME_FILES / m[1] / m[2] if m else None
                         if not f or f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(HOME_FILES.resolve()): return self.deny(404, "no such file")
-                        r = cad_mod().pcb_glb(f) if f.name.endswith(".kicad_pcb") else cad_mod().model3d(f)
-                        return self.send(json.dumps(r, separators=(",", ":")).encode(), J)
+                        r = cad_mod().pcb_glb(f) if f.name.endswith(".kicad_pcb") else {**cad_mod().model3d(f), "marks": cad_mod().marks3d(f)}
+                        return self.send(redact(json.dumps(r, separators=(",", ":"))).encode(), J)
                     if u.path in ("/api/cad/svg", "/api/cad/glb", "/api/cad/bin"):
                         f = cad_mod().cache_file(arg("key"), arg("f"))
                         if not f: return self.deny(404, "that drawing is gone; open the file again")
@@ -12125,18 +12538,23 @@ def serve(port):
                 self.send(json.dumps(settings_page()).encode(), J)
             elif u.path == "/api/design":
                 self.send(json.dumps(DESIGN.view()).encode(), J)
-            elif u.path in ("/api/shop-signin", "/api/shop-signin/frame"):   # the person's own app only (buy_person): a local curl must never see or drive it (warden 11241330fa1c)
-                if not self.buy_person(): return self.deny(403, "signing in to a shop is only from your own app, signed in")
+            elif u.path in ("/api/shop-signin", "/api/shop-signin/frame"):   # the person's own app only (shop_person): an agent's curl must never see or drive it (warden 11241330fa1c)
+                if not self.shop_person(): return self.deny(403, "signing in to a shop is only from your own app, signed in")
                 if u.path == "/api/shop-signin": return self.send(json.dumps(SHOP.view()).encode(), J)
                 after = int(q["after"][0]) if q.get("after", [""])[0].isdigit() else 0
                 seq, img = SHOP.next_frame(after)   # waits up to 2 s for a newer screen: the page asks again as each answer comes
                 return self.send(json.dumps({**SHOP.view(), "seq": seq, "img": base64.b64encode(img).decode() if img and seq > after else None}).encode(), J)
+            elif u.path == "/api/own-login":   # what agents left in the owner's own Claude folder: the owner's app only, also before anyone may sign in to the factory
+                if not self.shop_person(out=True): return self.deny(403, "this is only from your own app, signed in")
+                self.send(json.dumps(own_login(look=True)).encode(), J)
             elif u.path == "/api/signin-codex":
                 self.send(json.dumps(CODEX.view()).encode(), J)
             elif u.path == "/api/orders":
-                self.send(json.dumps(orders_view()).encode(), J)
+                v = orders_view()
+                self.send(json.dumps(CART.view(v) if self.shop_person() else v).encode(), J)
             elif u.path == "/api/buy":   # Settings > Buying; the phrase and link only to the person's own signed-in app (warden 112409231096)
-                self.send(json.dumps(LINKIN.view(show=self.buy_person())).encode(), J)
+                self.send(json.dumps({**LINKIN.view(show=self.buy_person()), "shop_here": self.shop_person(), "shop_kept": self.shop_person(out=True) and CART.kept(),
+                                      "shop_own": own_login()["step"] if self.shop_person(out=True) else ""}).encode(), J)
             elif u.path == "/api/accounts":
                 self.send(json.dumps(accounts_view()).encode(), J)
             elif u.path == "/api/live":
@@ -12172,7 +12590,9 @@ def serve(port):
                     body = old_part(BOARD if u.path == "/api/board" else LOG, off, num("upto") or 0, tag) if OLD_TAG.fullmatch(tag) else None
                     return self.send(body, J, gzipped=True) if body else self.deny(409, "that part has changed")
                 self.send(tail_json(BOARD if u.path == "/api/board" else LOG, off, num("last") or 0, num("upto"), gz), J, gzipped=gz)
-            elif u.path == "/api/goals": self.send(json.dumps(goals_c.get()).encode(), J)
+            elif u.path == "/api/goals":
+                if _goals_moved(): goals_c.t = 0
+                self.send(json.dumps(goals_c.get()).encode(), J)
             elif u.path == "/api/box-sent":   # the root box's send, by its number: the post it became (ui/rootbox.js opens a new conversation there)
                 seq = (q.get("seq") or [""])[0]
                 self.send(json.dumps(box_sent(seq) if re.fullmatch(r"[0-9]{1,12}", seq) else {}).encode(), J)
@@ -12296,9 +12716,10 @@ def serve(port):
             if u.path in LOCAL_ONLY:
                 if self.route != "local": return self.send_error(403)
             else:
-                need = POST_CAP.get(u.path) or ("post" if u.path.startswith("/api/phone/") else None)
+                need = POST_CAP.get(u.path) or ("post" if u.path.startswith("/api/phone/") else "files" if u.path.startswith("/api/piano/") else None)
                 if not need or need not in self.can: return self.send_error(403)
             if u.path.startswith("/api/phone/"): return self.phone(u, n)
+            if u.path.startswith("/api/piano/"): return self.piano(u, n)
             if u.path == "/api/upload":
                 # ?to=projects/<path> (the Files page, hive files put): the file lands in that Projects folder, not in incoming; a full
                 # sign-in only, and the place is checked before each piece is written, so a refusal writes nothing (files_put_dest).
@@ -12424,7 +12845,7 @@ def serve(port):
                 try: return self.send(json.dumps(share_link(d, self.signer or self.route)).encode(), J)
                 except KeyError: return self.send_error(404)
                 except ValueError as e: return self.deny(400, str(e))
-            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/opened", "/api/checklist", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/phone-tailnet", "/api/share-funnel", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/brand", "/api/slack-door"):
+            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/opened", "/api/checklist", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/phone-tailnet", "/api/share-funnel", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/own-login", "/api/orders/cart", "/api/brand", "/api/slack-door"):
                 ended = {}
                 try:
                     if u.path == "/api/post" and isinstance(d.get("page"), dict): res = page_edit_post(d.get("page"), d.get("thread"), limited="config" not in self.can)
@@ -12474,8 +12895,14 @@ def serve(port):
                     elif u.path == "/api/draft": res = draft_do(d)
                     elif u.path == "/api/design": res = DESIGN.act(d)
                     elif u.path == "/api/shop-signin":
-                        if not self.buy_person(): return self.deny(403, "signing in to a shop is only from your own app, signed in")
+                        if not self.shop_person(): return self.deny(403, "signing in to a shop is only from your own app, signed in")
                         res = SHOP.act(d)
+                    elif u.path == "/api/own-login":
+                        if not self.shop_person(out=True): return self.deny(403, "this is only from your own app, signed in")
+                        res = own_login_do(d)
+                    elif u.path == "/api/orders/cart":
+                        if not self.shop_person(out=d.get("do") == "signout"): return self.deny(403, "filling the cart is only from your own app, signed in")
+                        res = CART.act(d)
                     elif u.path == "/api/signin-codex":
                         if d.get("cancel"): res = CODEX.cancel()
                         elif isinstance(d.get("remove"), str): res = CODEX.remove(d["remove"])
@@ -12555,7 +12982,7 @@ def serve(port):
     global SHARE_DOOR
     cfg = web_cfg() or {}
     SHARE_DOOR = SHARE_FUNNEL.Door(port, port == int(cfg.get("port") or 8077), web_cfg, write_web, lambda p: ts_get(p), SHARE_LINKS, HOME, lambda: app_sockets(web_cfg()))
-    srv = TcpSrv(("127.0.0.1", port), H)  # loopback only: never opens the machine
+    srv = quiet_hangups(TcpSrv(("127.0.0.1", port), H))  # loopback only: never opens the machine
     srv.daemon_threads = True
     cfg = web_cfg() or {}; sock = (cfg.get("outside") or {}).get("socket")
     if port == int(cfg.get("port") or 8077): threading.Thread(target=subagents_c.watch, daemon=True, name="helper-watch").start()   # a test copy on another port reads what this one notes

@@ -7,7 +7,7 @@ const SELF = {
   "Don't use this account": "Dieses Konto nicht verwenden",
   "Weekly line": "Wochengrenze",
   "Projects export and import": "Projekte exportieren und importieren",
-  "Models and power": "Modelle und Energie",
+  "Models and power": "Modelle und Rechte",
   "Data and secrets": "Daten und Geheimnisse",
   "This Hive": "Dieser Hive",
   "Back to Settings": "Zurück zu den Einstellungen",

@@ -1,7 +1,6 @@
 // fr: Approvals here (ui/approvals.js, the title menu's row in ui/threadmeta.js): the side panel of cards still waiting for the person.
 // Exact English keys; __patterns for the menu row's count. aabe2, 2026-12-01.
 const W = {
-  "A card leaves this list once you approve it or root files your word. Only the newest copy of each card is shown.": "Une carte quitte cette liste dès que tu l'approuves ou que root enregistre ta parole. Seule la copie la plus récente de chaque carte est affichée.",
   "Approve on the newer message": "Approuver sur le message plus récent",
   "Approvals here": "Approbations ici",
   "Approvals waiting for you": "Approbations qui t'attendent",
@@ -14,9 +13,7 @@ const W = {
   "A setup step": "Une étape de configuration",
   "A step only you can take": "Une étape que toi seul peux faire",
   "Not done yet, as of the last check.": "Pas encore fait, d'après la dernière vérification.",
-  "Press No in the message box under the request to turn this step down.": "Appuie sur Non dans la zone de message sous la demande pour refuser cette étape.",
   "Scroll the conversation to this request": "Faire défiler la conversation jusqu'à cette demande",
-  "Sends a signed No under this request: the agent goes on without this step": "Envoie un Non signé sous cette demande : l'agent continue sans cette étape",
   "Won't do it": "Je ne le ferai pas",
   "the place the request names": "l'endroit indiqué par la demande",
   "· a step only you can take": "· une étape que toi seul peux faire",

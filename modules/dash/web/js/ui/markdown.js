@@ -122,7 +122,7 @@ const KBNAMED = new RegExp(KBREF.source.slice(1, -1) + "(?![\\w/-]|\\.\\w)", "g"
 // known: name -> { kb: path } or { id: post id }, set for the length of one markdown() call.
 let ours = false;   // a note the Hive itself posts (starter, dash): its sentences are the app's own words, so they stay in the word list
 let known = null, inLink = false, says = false, postAt = null, dated = false;   // says: a post's words, where an agent's code reads as its name in the app look (E10); a note or a file keeps what it wrote
-const codeName = c => (says && !inLink && S.app && S.app.app && /^@?a[0-9a-f]{4}$/.test(c) && (isAgent(c.replace("@", "")) || /\d/.test(c)) ? agentLabel(c.replace("@", "")) : null);
+const codeName = c => (says && !inLink && S.app && S.app.app && (/^@?a(?=[0-9a-f]*\d)[0-9a-f]{4}$/.test(c) || (/^@?[a-vx-z][0-9a-f]{4}$/.test(c) && isAgent(c.replace("@", "")))) ? agentLabel(c.replace("@", "")) : null);
 const namedRef = (name, ...kids) => { const k = known && !inLink && known.get(name); return !k ? null : k.kb ? kbRef(k.kb, ...kids) : fileRef(k.id, name, ...kids); };
 
 // A thread or post the text names by id ("the results thread (110819468566)"): the thread opens under its title,

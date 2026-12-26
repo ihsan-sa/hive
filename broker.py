@@ -422,12 +422,12 @@ def mark(name, req):
     return {"out": r.stdout.strip()[-20_000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
 
 def approve(name, req):
-    """`hive approve ask|status` from inside the sandbox (goal-to-board G4): the cards live in ~/.hive/approvals out here, where the dash, the inbox and
+    """`hive approve ask|status|withdraw` from inside the sandbox (goal-to-board G4): the cards live in ~/.hive/approvals out here, where the dash, the inbox and
     the push read them; the box sees them read-only. hive runs here as that name. A setup card's check never runs here: the box runs it and sends
     the result ("checked"), which only the card's own asker's status (or its heir's) can use (hive's card_owner)."""
     args = req.get("args")
     if not isinstance(args, list) or not args or len(args) > 20 or not all(isinstance(x, str) and len(x) <= 4000 for x in args): return {"err": "approve: bad arguments"}
-    if args[0] not in ("ask", "status"): return {"err": "approve: ask or status"}
+    if args[0] not in ("ask", "status", "withdraw"): return {"err": "approve: ask, status or withdraw"}
     if name == "person": return {"err": "the door asks the person directly: it needs no approval card"}
     for i, x in enumerate(args):
         if (x == "--thread" and args[i + 1:i + 2] and args[i + 1].startswith("step-")) or x.startswith("--thread=step-"): return {"err": "a step-... thread is its judge's alone"}
@@ -642,6 +642,11 @@ def sweep_tunnels():
                     try: s.shutdown(socket.SHUT_RDWR)
                     except OSError: pass
 
+def sweep_pictures():
+    """The page pictures of old cart runs, which hold the owner's address and prices. A cart run clears them too, but there may never be another one."""
+    try: import cartrun; cartrun.sweep()
+    except Exception as x: jot("pictures", "old cart pictures:", repr(x))
+
 def keepalive(s):
     """A far end that went away without a word (a router that forgot the connection, a laptop asleep) is noticed in minutes, not never."""
     try:
@@ -719,7 +724,7 @@ def serve():
     """Every run's sockets, on this one thread: it alone touches them. A run's folder stays (a box holds it by inode), and so do its two sockets.
     Nothing here ends the thread: a failure is noted and tried again, so a name that comes after a bad minute still gets its sockets. Before, each name had
     two threads of its own, and the first accept() to find no file handle free ended that one for good (111816060ea8)."""
-    sel, names, wait, scan_at, heal_at, sweep_at = selectors.DefaultSelector(), {}, {}, 0.0, 0.0, 0.0
+    sel, names, wait, scan_at, heal_at, sweep_at, pics_at = selectors.DefaultSelector(), {}, {}, 0.0, 0.0, 0.0, 0.0
     def drop(name):
         for s, _ in names.pop(name, ()):
             try: sel.unregister(s)
@@ -747,6 +752,7 @@ def serve():
                     except OSError: continue
                     if not same: drop(name); jot("heal", "the sockets of", name, "were removed or replaced; it listens again while its folder is there")
             if now >= sweep_at: sweep_at = now + 30; sweep_tunnels()
+            if now >= pics_at: pics_at = now + 3600; threading.Thread(target=sweep_pictures, daemon=True).start()
             if now < scan_at: continue
             scan_at = now + 0.1  # a new run's folder: sandbox.ready() gives the broker 3 s to have its sockets
             with os.scandir(SOCKETS) as it:

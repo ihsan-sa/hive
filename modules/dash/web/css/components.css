@@ -643,6 +643,7 @@ table.tbl .clip{width:100%;max-width:0;overflow:hidden;text-overflow:ellipsis}
 .fmsg[data-tone=warn]{color:var(--warn-ink)}
 .signin{margin-top:var(--s3);padding:var(--s3);border:1px solid var(--line);border-radius:var(--r-m);background:var(--sunken)}
 .steps{margin:0 0 var(--s2);padding-left:1.2em;display:grid;gap:var(--s1)}
+.own-left{margin:var(--s1) 0 var(--s2);padding-left:1.2em;display:grid;gap:var(--s2);overflow-wrap:anywhere}
 .steps .mono[data-key="phrase"]{white-space:nowrap}
 ul.plain{margin:0;padding-left:1.2em;display:grid;gap:var(--s2)}
 
@@ -790,7 +791,7 @@ button.lr-in{width:calc(100% + 16px);border:0;background:none;text-align:left;fo
 .md code{font-family:var(--mono);font-size:.9em;padding:.05em .3em;border-radius:var(--r-s);background:var(--sunken)}
 .md pre{margin:.45em 0;padding:6px 10px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--sunken);overflow:auto;white-space:pre;overflow-wrap:normal}
 .md pre code{padding:0;background:none;font-size:var(--fs-meta);line-height:1.4}
-.md blockquote{margin:.45em 0;padding-inline-start:10px;border-inline-start:3px solid var(--line-2);color:var(--ink-2)}
+.md blockquote{margin:.45em 0;padding-inline-start:var(--s3);border-inline-start:2px solid var(--line-2);color:var(--ink-2)}
 /* a quoted message (composer Quote, read back by markdown.js quoteCard): who and when, the words held to three lines, the tutor's
    drawing as a pen chip; it sits on the sunken surface so it reads as a reference, not as the reply (design pass 12-13 #13) */
 .msg .md blockquote.q-ag{margin:0 0 var(--s2);padding:var(--s2) var(--s3);border:0;border-radius:var(--r-m);background:var(--sunken);color:var(--ink-2);font-size:var(--fs-small);line-height:var(--lh)}
@@ -1331,6 +1332,9 @@ button.cs-go:hover{text-decoration:underline;text-underline-offset:2px}
 .cs-fold[open]>summary::before{transform:rotate(45deg)}
 .cs-in-fold{padding:0 0 8px 16px}
 .cs-in-fold .cs-list{margin-top:4px}
+.cs-more{margin:-6px 0 14px}
+.cs-more>summary{color:var(--ink-2)}
+.cs-more>.cs-in-fold{padding:8px 0 0}   /* its parts keep the panel's own width: a job's line and Stop need it */
 .cs-n,.cs-from{color:var(--ink-3);font-size:var(--fs-meta)}
 .cs-from{margin:4px 0 2px;font-weight:400}
 .cs-rules{margin:2px 0 10px;padding:0;list-style:none}
@@ -2098,6 +2102,8 @@ details.blk>summary .blk-t::after{border-color:var(--ink-3)}
 .cm-strip[data-open] .cm-line{align-items:flex-start;padding-right:28px}
 .cm-strip[data-open] .cm-line>.st{margin-top:5px}
 .cm-strip[data-open] .cm-line-x,.cm-strip[data-open] .cm-line[data-key^="run:"] .cm-line-x{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.cm-strip:not([data-open]) .cm-line[data-key=limited]{align-items:flex-start;padding:5px 0}.cm-strip:not([data-open]) .cm-line[data-key=limited]>.st{margin-top:4px}
+.cm-strip:not([data-open]) .cm-line[data-key=limited] .cm-line-x{white-space:normal;overflow:visible;text-overflow:clip}   /* why it stopped and when it carries on: said only here, so never cut */
 .cm-strip-t{margin-left:auto;flex:none}                    /* the open/close chevron */
 .cm-strip[data-open] .cm-strip-t{position:absolute;top:4px;right:6px}
 .cm-strip{position:relative}
@@ -2648,8 +2654,8 @@ body[data-pv-full] .sc{max-width:820px;margin:0 auto;width:100%}
 .msg[data-show=comms]>.msg-h::after{content:"agent comms";margin-left:6px;padding:0 6px;border:1px dashed var(--line-2);border-radius:var(--r-pill);font-size:11px;line-height:16px;color:var(--ink-3);white-space:nowrap}
 :root[data-dev] .msg[data-show=comms]>.msg-h::after{content:none}
 
-/* the "Open for you" card, above the composer */
-.tm-card{max-width:var(--chat-col);width:calc(100% - 2 * var(--s5));margin:var(--s2) auto var(--s2);padding:10px 12px;border-radius:var(--r-l);background:var(--accent-bg);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--accent) 35%,transparent);font-size:var(--fs-small)}
+/* the "Open for you" card, above the composer. Its rows follow the card's own width: a file open beside the chat narrows the card, not the window (goal-to-board G10d) */
+.tm-card{container:tm/inline-size;max-width:var(--chat-col);width:calc(100% - 2 * var(--s5));margin:var(--s2) auto var(--s2);padding:10px 12px;border-radius:var(--r-l);background:var(--accent-bg);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--accent) 35%,transparent);font-size:var(--fs-small)}
 .tm-card-h{display:flex;align-items:center;gap:8px;color:var(--accent-ink)}
 .tm-card-h .ic{width:16px;height:16px}
 .tm-card-h .meta{color:var(--ink-3)}
@@ -2659,6 +2665,7 @@ body[data-pv-full] .sc{max-width:820px;margin:0 auto;width:100%}
 .tm-who{font-weight:var(--w-bold);color:var(--ink)}
 .tm-say{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 .tm-items li[data-ask] .tm-say{font-weight:var(--w-med)}
+.tm-items li:has(.tm-setup-go) .tm-say{white-space:normal}   /* a step only the owner can take is read whole, with no file open too */
 .tm-act{display:flex;gap:2px}
 .tm-card>.meta{margin:4px 0 0}
 @media (max-width:720px){
@@ -2670,6 +2677,12 @@ body[data-pv-full] .sc{max-width:820px;margin:0 auto;width:100%}
   .tm-items li:last-child .tm-act{margin-bottom:-10px}
   .tm-card-h{margin-block:-8px}.tm-done{margin-right:-12px}
   .tm-items{gap:6px}
+}
+@container tm (max-width:620px){
+  .tm-items li{grid-template-columns:minmax(0,1fr) auto;row-gap:0}
+  .tm-say{grid-column:1/-1;grid-row:2;white-space:normal}
+  .tm-act:has(.tm-setup-go){grid-column:1/-1;flex-wrap:wrap;align-items:center}
+  .tm-setup-go{max-width:100%;height:auto;min-height:var(--ctl-s);padding-block:4px;white-space:normal;line-height:1.25}
 }
 
 .cm-grip{position:absolute;top:0;bottom:0;right:-4px;width:8px;cursor:col-resize;z-index:5;touch-action:none}
@@ -2767,6 +2780,12 @@ html[data-has-menu] body :is(.ph-call,.ph-rings){z-index:1}
 .ph-line b{color:var(--ink-2);font-weight:600;margin-right:4px}
 .ph-you{color:var(--ink-2)}
 .ph-btns{display:flex;gap:8px;justify-content:flex-end}
+.ph-mic,.ph-speed{display:flex;align-items:center;gap:10px;font-size:14px}
+.ph-mic{margin-top:10px}.ph-mic>span:first-child,.ph-speed span{white-space:nowrap}
+.ph-mic-bar{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.ph-mic-bar i{display:block;height:100%;border-radius:3px;background:var(--data);transform:scaleX(0);transform-origin:left;transition:transform .1s linear}
+html[dir=rtl] .ph-mic-bar i{transform-origin:right}
+.ph-speed{margin:6px 0 10px}.ph-speed input{flex:1;min-width:0;height:32px}
 .ph-btns:empty{display:none}
 .ph-end,.ph-answer{background:var(--bad);color:var(--on-ink,#fff);border-color:transparent}
 .ph-answer{background:var(--good)}
@@ -4385,39 +4404,80 @@ button.rc-buy-open:disabled{opacity:.6;cursor:progress}
 button.rc-buy-no{padding:6px 14px;border-radius:var(--r-m);border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer}
 button.rc-buy-no:disabled,button.rc-buy-open:disabled{opacity:.6;cursor:default}
 /* Question card (rich/choose.js, a choose fence): one question at a time, lettered options as full-width rows, Recommended tag, "you decide" and Other */
-.rc-ch{max-width:34rem}
-.rc-ch-q{margin:var(--s2) 0 var(--s1);font-size:1.1em;font-weight:650;line-height:1.35}
-.rc-ch-note{margin-bottom:var(--s2);color:var(--ink-2);font-size:var(--fs-meta)}
-.rc-ch-os{display:flex;flex-direction:column;gap:6px;margin-top:var(--s2)}
-button.rc-ch-o{display:flex;align-items:flex-start;gap:var(--s3);width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-m);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
-button.rc-ch-o:hover{border-color:var(--ink-3);background:color-mix(in oklch,var(--ink) 4%,transparent)}
-button.rc-ch-o:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
-button.rc-ch-o.on{border-color:var(--accent);background:var(--accent-bg)}
-.rc-ch-k{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;border:1px solid var(--line);font-size:var(--fs-meta);font-weight:700;color:var(--ink-2)}
-.rc-ch-o.on .rc-ch-k{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-.rc-ch-l{display:flex;flex-direction:column;gap:2px;min-width:0;padding-top:2px}
-.rc-ch-lab{font-weight:600;overflow-wrap:anywhere}
-.rc-ch-then{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.4}
-.rc-ch-rec{margin-left:8px;padding:0 7px;border-radius:999px;font-size:var(--fs-meta);font-weight:600;white-space:nowrap;background:color-mix(in oklch,var(--good) 14%,transparent);color:var(--good-ink)}
-.rc-ch-other{display:flex;gap:var(--s2)}
-.rc-ch-other .input{flex:1;min-width:0;min-height:44px}
-.rc-ch-nav{justify-content:flex-start}
-.rc-ch-gap{flex:1}
-button.rc-ch-arrow{width:36px;height:36px;border:1px solid var(--line);border-radius:var(--r-m);background:transparent;color:inherit;font:inherit;font-size:1.2em;cursor:pointer}
-button.rc-ch-arrow:disabled{opacity:.4;cursor:default}
-.rc-ch-count{color:var(--ink-2);font-size:var(--fs-meta)}
-.rc-ch-sum{margin:0;padding-left:1.3em}
-.rc-ch-sum>li{display:flex;flex-direction:column;gap:2px;padding:6px 0}
-.rc-ch-sum>li+li{border-top:1px solid var(--line)}
-.rc-ch-sq{color:var(--ink-2);font-size:var(--fs-meta)}
-button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--fs-meta);color:var(--ink-2);text-align:left;text-decoration:underline;text-decoration-color:var(--line);cursor:pointer}
+/* ---- What a chat waits for the person to answer: an agent's questions (rich/choose.js) and an approval (ui/dock.js). One panel over the
+   message box, tucked under its round top so the two read as one piece; in its message each keeps one slim row (.qr). Rows run the panel's
+   full width with a hairline between, no box of their own. (the person, 1225203358d7) ---- */
+.dock{position:relative;flex:none;box-sizing:border-box;width:calc(100% - 2 * var(--s5));max-width:var(--chat-col);margin:var(--s2) auto;border:1px solid var(--line-2);border-radius:var(--r-xl);background:var(--surface);overflow:hidden;animation:dock-in var(--dur-l) var(--ease)}
+@keyframes dock-in{from{opacity:0;transform:translateY(8px)}}
+.dock:has(+.cp:not([data-reply])>:is(.cp-box,.rb):first-child),.dock:has(+.cp:not([data-reply])>.cm-strip:empty:first-child+:is(.cp-box,.rb)){margin-bottom:calc(-1 * var(--r-xl));padding-bottom:var(--r-xl)}
+.dock:not([data-down])+.cp>.cp-start{display:none}   /* Whiteboard and Document (composer.js startRow) make way for a question, so nothing stands between it and the box */
+.dock:not([data-down]):has(+.cp:not([data-reply])>.cp-start:first-child+:is(.cp-box,.rb)),.dock:not([data-down]):has(+.cp:not([data-reply])>.cp-start:first-child+.cm-strip:empty+:is(.cp-box,.rb)){margin-bottom:calc(-1 * var(--r-xl));padding-bottom:var(--r-xl)}
+.dock+.cp{position:relative;z-index:1}
+.qp{display:flex;flex-direction:column;min-width:0;font-size:var(--fs-body);line-height:1.45;color:var(--ink)}
+.qp-h{display:flex;align-items:flex-start;gap:var(--s3);padding:var(--s3) var(--s3) var(--s2) var(--s4)}
+.qp-q{flex:1;min-width:0;padding-top:3px;font-weight:var(--w-bold);overflow-wrap:anywhere}
+.qp-nav{flex:none;display:flex;align-items:center;gap:2px;color:var(--ink-3)}
+.qp-n{padding:0 2px;font-size:var(--fs-small);white-space:nowrap}
+.qp-note{margin:calc(-1 * var(--s1)) 0 var(--s2);padding:0 var(--s4);color:var(--ink-2);font-size:var(--fs-small);overflow-wrap:anywhere}
+.qp-os{display:flex;flex-direction:column;overflow-y:auto;max-height:min(50vh,440px)}
+.qp-o,.qp-type{display:flex;align-items:center;gap:var(--s3);box-sizing:border-box;width:100%;min-height:var(--row);margin:0;padding:var(--s2) var(--s4);border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left}
+.qp-o{cursor:pointer;transition:background var(--dur) var(--ease)}
+.qp-o:is(:hover,.on){background:var(--hover)}
+.qp-o:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.qp-o:disabled{cursor:default}
+.qp[data-busy] .qp-o:not(.on){opacity:.5}
+.qp-o>.ic{flex:none;width:16px;height:16px;margin-left:auto}
+.qp-k{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:var(--r-s);background:var(--sunken);color:var(--ink-2);font-size:var(--fs-micro);font-weight:var(--w-med)}
+.qp-o:is(:hover,.on) .qp-k{background:var(--surface);color:var(--ink)}
+.qp-k .ic{width:12px;height:12px}
+.qp-l{display:flex;flex-direction:column;min-width:0}
+.qp-lab{font-weight:var(--w-med);overflow-wrap:anywhere}
+.qp-then{color:var(--ink-3);font-size:var(--fs-small);overflow-wrap:anywhere}
+.qp-rec{margin-left:var(--s2);color:var(--ink-3);font-size:var(--fs-meta);font-weight:400;white-space:nowrap}
+.qp-type{padding-right:var(--s2)}
+.qp-type input{flex:1;min-width:0;height:var(--ctl-s);padding:0;border:0;outline:0;background:none;color:var(--ink);font:inherit}
+.qp-type input::placeholder{color:var(--ink-3)}
+.qp-type:focus-within{background:var(--hover)}
+.qp-f{display:flex;align-items:center;justify-content:flex-end;gap:var(--s2);min-height:var(--ctl);padding:var(--s2) var(--s3) var(--s2) var(--s4)}
+.qp[data-kind=choose] .qp-f{border-top:1px solid var(--line)}
+.qp-say{flex:1;min-width:0;color:var(--ink-3);font-size:var(--fs-small);overflow-wrap:anywhere}
+.qp-say[data-bad]{color:var(--bad-ink)}
+.qp[data-kind=word] .qp-h{padding-bottom:0}
+.qp[data-kind=word] .qp-f{padding-top:var(--s1);padding-bottom:var(--s3)}
+.qp-f .btn{height:var(--ctl);padding:0 var(--s3);border-radius:var(--r-m);font-size:var(--fs-small)}
+.qp-q[data-para]{font-weight:var(--w-med)}
+.qp-card,.pk-rows{border:1px solid var(--line-2);border-radius:var(--r-l);overflow:hidden;background:var(--surface)}
+/* folded: one line on the box, pressed to open again */
+.qp-fold{display:flex;align-items:center;gap:var(--s3);box-sizing:border-box;width:100%;min-height:var(--row);margin:0;padding:var(--s2) var(--s4);border:0;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-body);line-height:1.45;text-align:left;cursor:pointer}
+.qp-fold:hover{background:var(--hover);color:var(--ink)}
+.qp-fold:focus-visible{outline:2px solid var(--focus);outline-offset:-2px;border-radius:var(--r-xl) var(--r-xl) 0 0}
+.qp-fold-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qp-fold .ic{flex:none;width:16px;height:16px;color:var(--ink-3)}
+/* in the message: what it is about, how it stands, and a way back to the panel */
+.qr{display:flex;align-items:center;gap:var(--s3);box-sizing:border-box;width:100%;min-height:var(--row);margin:var(--s2) 0;padding:var(--s2) var(--s3) var(--s2) var(--s4);border:1px solid var(--line);border-radius:var(--r-l);background:none;color:var(--ink);font:inherit;font-size:var(--fs-body);line-height:1.45;text-align:left}
+button.qr{cursor:pointer;transition:background var(--dur) var(--ease)}
+button.qr:hover{background:var(--hover)}
+button.qr:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.qr-t{flex:1;min-width:0;font-weight:var(--w-med);overflow-wrap:anywhere}
+.qr-s{flex:none;max-width:50%;color:var(--ink-3);font-size:var(--fs-small)}
+.qr>.ic{flex:none;width:16px;height:16px;color:var(--ink-3);transition:transform var(--dur) var(--ease)}
+.qr[aria-expanded=true]>.ic{transform:rotate(90deg)}
+.qr-l{display:grid;gap:2px;margin:0;padding:0 var(--s4) var(--s1);font-size:var(--fs-body);line-height:1.45}
+.qr-l dt{color:var(--ink-3);font-size:var(--fs-small)}
+.qr-l dd{margin:0 0 var(--s2);overflow-wrap:anywhere}
+.qr-c{margin:0 0 var(--s2) var(--s1)}
+.msg-wordslot .msg-word{margin:0}
+@container app (width < 701px){
+  .dock{width:calc(100% - 16px)}
+  .qp-o,.qp-type{min-height:44px}
+  .qp-os{max-height:42vh}
+}
 .dec-out{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}   /* Needs you row: Yes and No for the email it points at (ui/outyes.js) */
 .dec-out-l{max-width:min(18rem,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dec-out-n{flex-basis:100%}
 .dec[data-kind=out],.dec[data-kind=choice],html[data-look=a] .dec:is([data-kind=out],[data-kind=choice]){flex-wrap:wrap}
-.dec-pick{max-width:100%}
-.dec-opts{flex:0 0 100%;display:grid;gap:2px;margin-bottom:4px;font-size:var(--fs-small);line-height:1.45;color:var(--ink-2);overflow-wrap:anywhere;white-space:normal;text-align:start}
-.dec-opt>b{font-weight:var(--w-med);color:var(--ink)}
+/* a waiting row's choices are the question panel's rows, over the card's full width */
+.dec-rows{flex:0 0 100%;min-width:0;max-height:none;overflow:visible;border-bottom:1px solid var(--line);font-size:var(--fs-body);line-height:1.45;white-space:normal}
 /* a question is read whole where it is answered: on its own page, on a phone, and wherever its choices are the buttons */
 .yr-needs .cm-need-q,.cm-need:has(.dec[data-kind=choice]) .cm-need-q,html[data-look=a] li:has(.dec[data-kind=choice]) .pj-wait-t{display:block;overflow:visible;overflow-wrap:anywhere;white-space:normal}
 @media (max-width:640px){.cm-need-q,html[data-look=a] .pj-wait-t{display:block;overflow:visible;overflow-wrap:anywhere}}
@@ -4455,8 +4515,8 @@ button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--
 /* One-tap answer (friction pass, ui/pick.js): a question's numbered choices as small buttons that send at once; while the 10 s to undo run, one line
    with a shrinking bar and Undo; then "You: Go with 1." Under the ask in the conversation and under a home waiting row. */
 .pk{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:var(--s2)}
-.pk-b{max-width:100%;background:var(--surface);border-color:var(--line-2);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pk-b:hover{border-color:var(--accent);color:var(--accent-ink)}
+.pk-rows{flex-direction:column;align-items:stretch;gap:0;font-size:var(--fs-body);line-height:1.45}
+.pk-rows>.qp-o:first-child{border-top:0}
 .pk-hold,.pk-done{position:relative;gap:var(--s2);min-height:var(--ctl-s,28px);padding:2px 4px 2px 10px;border-radius:var(--r-m,8px);background:var(--accent-bg);color:var(--ink);font-size:var(--fs-small);overflow:hidden;width:max-content;max-width:100%}
 .pk-done{background:none;padding-left:0}
 .pk-done[data-state=failed] .meta{color:var(--bad,#b42318)}
@@ -4467,7 +4527,7 @@ button.rc-ch-sq{padding:0;border:0;background:none;font:inherit;font-size:var(--
 @media (prefers-reduced-motion:reduce){.pk-bar{animation:none;opacity:.5}}
 .cm-need-pk{grid-column:1;margin-top:6px}
 .msg .msg-acts.pk{margin-top:var(--s2)}
-@media (max-width:699px){.pk-b{min-height:40px}.pk-undo{min-height:40px}}
+@media (max-width:699px){.pk-undo{min-height:40px}}
 
 /* An approval in the chat (ui/rootword.js approvalLine): the person's yes: line as one set-apart line saying whether it counts, not a bubble */
 .msg-appr{display:flex;justify-content:flex-end}
@@ -5134,6 +5194,16 @@ button.ink-mi:active{background:var(--tint)}
 .cm-st-stuck{color:var(--bad);font-weight:600}
 .rc-pl-n{min-width:0;overflow-wrap:anywhere}
 .rc-pl-note{display:block;font-weight:400;color:var(--ink-3);font-size:var(--fs-meta)}
+/* A calc fence (rich/calc.js): the result large, then inputs, formula and check in the buy card's rows. A long formula scrolls inside its row. */
+.rc-ca{max-width:34rem}
+.rc-ca-res{display:grid;gap:2px;margin:var(--s2) 0 var(--s3)}
+.rc-ca-res div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s2);overflow-wrap:anywhere}
+.rc-ca-res b{font-size:1.3em;font-weight:650}
+.rc-ca-n{color:var(--ink-2)}
+.rc-ca.rc-ca .rc-ca-in.rc-ca-in{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.rc-ca.rc-ca .rc-ca-in.rc-ca-in li{margin:0}
+.rc-ca-in .rc-buy-note{display:block}
+.rc-ca .rc-ca-f{margin:0;padding:0;border:0;background:none;font-family:var(--mono);font-size:var(--fs-small);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 .sh-how{display:grid;gap:2px;margin-top:var(--s2)}.sh-people[hidden],.sh-links[hidden]{display:none}
 .sh-links{display:grid;gap:var(--s2);margin-top:var(--s3)}.sh-link{border:1px solid var(--line);border-radius:var(--r-m,8px);padding:var(--s2) var(--s3);display:grid;gap:6px;min-width:0}
 .sh-url{width:100%;min-width:0;font-family:var(--mono,monospace);font-size:.85em}.sh-link-a{display:flex;gap:var(--s2);flex-wrap:wrap}

@@ -1,4 +1,5 @@
 # 6. Add tools with extras
+<!-- description: Add tools to your Hive for circuit boards, chip design, 3D-printed parts, ESP32 firmware or Slack, add one from a Git URL, or make your own. -->
 
 Extras (modules) give agents tools and know-how for a kind of work. The Hive works without any of them. Agents can add one when a job needs it, but the tools it needs may have to be installed by you, as an admin on the machine.
 

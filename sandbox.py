@@ -240,10 +240,13 @@ _TREE = _COPY + "one(sys.argv[1], sys.argv[2], sys.argv[3])\n"
 
 def move_session(sid, src, dst):
     """The starter's move_session for a sandboxed install. False if there's nothing to copy."""
-    src, dst = Path(src).resolve(), Path(dst).resolve()
-    dst.mkdir(parents=True, exist_ok=True)
-    try: return _copy_boxed([src, dst], _MOVE, sid, src, dst) == 0
-    except (OSError, subprocess.SubprocessError): return False
+    import agentlogin
+    dst = Path(dst).resolve(); dst.mkdir(parents=True, exist_ok=True)
+    for d in (Path(src), *agentlogin.put_aside(src)):   # the owner's old folder is put aside once it's cleared
+        try:
+            if d.is_dir() and _copy_boxed([d.resolve(), dst], _MOVE, sid, d.resolve(), dst) == 0: return True
+        except (OSError, subprocess.SubprocessError): pass
+    return False
 
 def _memory():
     """The agents' memory, shared by every login. It lives outside them: a folder inside a login can be swapped for a link by any agent on that login,
@@ -523,9 +526,13 @@ def wrap(argv, env, name, box_home=None, sockets=None):
     for w in WRITABLE: a += ["--bind", str(HOME / w), str(HOME / w)]
     for t in dict.fromkeys(("claude", argv[0])): a += _tool(t, env)
     if (STATE / "delivered" / name).exists(): a += ["--bind", str(STATE / "delivered" / name), str(STATE / "delivered" / name)]
+    if env.get("CLAUDE_CONFIG_DIR"):
+        import agentlogin
+        if (no := agentlogin.refuse(env["CLAUDE_CONFIG_DIR"])): raise RuntimeError(no)   # every run in a sandbox comes through here
     if env.get("CLAUDE_CONFIG_DIR") and not judge: pin(env["CLAUDE_CONFIG_DIR"], wait=False)   # before this box can write in it
     for k in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "KIMI_CODE_HOME"):
         if env.get(k): a += _clean_login(env[k]) if judge and k == "CLAUDE_CONFIG_DIR" else _login(env[k], ("config.toml", "hooks.json") if k == "CODEX_HOME" else (), judge)
+    if env.get("CLAUDE_CONFIG_DIR") and (no := agentlogin.refuse(env["CLAUDE_CONFIG_DIR"])): raise RuntimeError(no)   # the move was made since: _login may have just made the folder
     a += ["--ro-bind", str(sockets), INSIDE, "--remount-ro", "/", "--chdir", str(HOME), "--"]
     a += [_python(), "-I", str(CORE / "sandbox_inner.py"), *(["--login", LOGIN, str(env["CLAUDE_CONFIG_DIR"]), pin(env["CLAUDE_CONFIG_DIR"])] if judge and env.get("CLAUDE_CONFIG_DIR") else []), f"{INSIDE}/egress.sock", str(PORT), "--", *argv]
     if bpf: a = ["/bin/sh", "-c", 'exec "$@" 9<"$0"', str(bpf), *a]  # sh only opens the file and becomes bwrap, whoever starts this and whatever it closes
@@ -603,6 +610,7 @@ NOTE = """
 This install runs agents inside a sandbox. What differs from the above:
 - `~` here is the sandbox's own folder. `~/projects` and `~/kb` are the real ones and you can write them; `~/core`, `~/modules`, the board and the run records are read-only. Nothing else of the account is here. So no other logins, no `~/.ssh`, no systemd, no `heavy`, no sudo.
 - `hive post` and `hive done` still work: they go through a broker outside, which signs them with your name. So does `hive module add NAME`, for a module in `hive module list`: not for a git URL, and `hive module remove` is the person's.
+- When a phone call rings for you, `phone answer`, `phone talk`, `phone listen`, `phone hangup` and `phone transfer` work, on that call only. The other `phone` commands don't.
 - Network goes through a proxy (already set in your environment) that reaches the internet but not this machine or its local network. Tools that ignore the proxy settings, and git over ssh, won't connect.
 - You can read the sign-in of the login you run on, because Claude Code can't run without it. Never print it or send it anywhere.
 - To do something outside (`git push` with the person's keys, a service, an account setting), write a script and run `hive step ask --why "what and why, one line" --script PATH`. Depending on the install's power level, the person or the warden decides, except that money, credentials, opening the machine, anything sent off it with the person's accounts or keys (`git push`, `gh`, publishing, mail, posting), publishing private details, copying the person's files into anything you can write, and deleting repos or history always go to the person. To carry a project's commits out, the one form accepted is `git clone -q --bare --no-local <project> "$TMPDIR/c" && git -C "$TMPDIR/c" push <url> <full commit hash>:refs/heads/<branch>`, since running git in the project itself is refused. It runs once, outside, as the user, with up to 10 minutes. You get a post with the exit code, and its output stays with the person. Write the script to work on its own and to use nothing writable from in here, because it can't be judged otherwise. `hive step status` shows yours.

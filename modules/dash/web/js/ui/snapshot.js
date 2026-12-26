@@ -192,7 +192,7 @@ function copyPage(scale, pics) {
     } else if (el instanceof HTMLIFrameElement) {
       const d = document.createElement("div"); for (const a of t.attributes) if (/^(class|style)$/.test(a.name)) d.setAttribute(a.name, a.value);
       Object.assign(d.style, { boxSizing: "border-box", width: cs.width, height: cs.height, padding: "12px 16px", overflow: "hidden", border: "1px solid var(--line-2)", borderRadius: "12px", background: "var(--surface)", color: "var(--ink-2)", font: "13px sans-serif" });
-      d.textContent = el.matches(".rb-f") ? tr("The prompt box is here. Its words can't be copied into the picture.") : tr("This part of the page can't be copied into the picture.");
+      if (el.matches(".rb-f")) promptBox(d, cs.position); else d.textContent = tr("This part of the page can't be copied into the picture.");
       t.replaceWith(d);
     } else if (el instanceof HTMLCanvasElement) {
       const im = document.createElement("img"); for (const a of t.attributes) im.setAttribute(a.name, a.value);
@@ -207,6 +207,15 @@ function copyPage(scale, pics) {
   keepMarked(marked, "var(--sel)");
   if (scrollX || scrollY) copy.style.translate = `${-scrollX}px ${-scrollY}px`;
   return copy;
+}
+// The prompt box is another site's frame, so its words can't be read. The picture shows an empty prompt box, as the page does, with no notice in it
+// (the person, 122519263a30: "it shouldnt look like this or say this").
+function promptBox(d, pos) {
+  const mk = (parent, text, css) => { const e = document.createElement("span"); e.textContent = text; Object.assign(e.style, css); parent.append(e); return e; };
+  Object.assign(d.style, { position: pos === "static" ? "relative" : pos, borderRadius: "20px", padding: "14px 16px", font: "15px sans-serif", color: "var(--ink-3)" }); d.dataset.promptBox = "";
+  mk(d, tr("Message"), {});
+  mk(d, "+", { position: "absolute", left: "16px", bottom: "10px", font: "22px/28px sans-serif" });
+  mk(d, "↑", { position: "absolute", right: "12px", bottom: "10px", width: "30px", height: "30px", borderRadius: "10px", background: "var(--ink-3)", color: "var(--surface)", font: "18px/30px sans-serif", textAlign: "center" });
 }
 const esc = s => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 

@@ -6,13 +6,12 @@
 // The reel pins hive.look = "off" in storage (reel/render.mjs): once look A is the default, "off" stored must still mean the classic look.
 // views/comms.js asks lookA() in two places (the sidebar's top and its foot); css/look-a.css does the rest.
 import { h } from "../core/dom.js";
-import { dur } from "../core/format.js";
 import { S, can, post, loadApp } from "../core/store.js";
 import { needsKinds, needsKnown } from "../core/needs.js";
 import { href } from "../core/router.js";
 import { icon, statusDot } from "./kit.js";
 import { brandMark } from "../core/brand.js";
-import { hiveStopped, usageLeft, usageRing, modeBadge } from "./shell.js";
+import { hiveStopped, usageLeft, usageRing, usageUnread, modeBadge } from "./shell.js";
 import { liveHelpers } from "../core/model.js";
 import { simpleOn } from "../core/simple.js";
 import { HELP, startTour } from "./tour.js";
@@ -142,13 +141,14 @@ export function sideFoot(ctx) {
   const route = S.app.route === "outside" ? h("div", { class: "la-route", "data-key": "la-route" }, modeBadge(S.app.mode)) : null;
   return h("div", { class: "la-foot", "data-key": "la-foot" },
     route,
-    u ? h("a", { class: "la-use", href: href("now", "usage"), title: u.title, "data-tone": u.low ? "bad" : null, "data-key": "la-use" }, usageRing(u.left),
-      h("span", null, u.left + "% left this week" + (u.left5 != null ? ` · 5h ${u.left5}%` : "") + (u.out != null ? ` · out in ${dur(u.out)}` : ""))) : null,
+    u ? h("a", { class: "la-use", href: href("now", "usage"), title: u.title, "data-tone": u.low ? "bad" : null, "data-key": "la-use" }, usageRing(u.shown),
+      h("span", null, u.line))
+      : S.live && !stop && usageUnread() ? h("a", { class: "la-use", href: href("now", "usage"), title: "Claude hasn't said yet how much is left. It shows here after the first reading. Open Usage", "data-key": "la-use" }, usageRing(null), h("span", null, "Usage: not known yet")) : null,
     pill,
     h("div", { class: "la-foot-r" },
       // Voice call with the Hive, as the classic top bar has it (the person, 11301633a75a: "add a call button here too").
       phoneReady() && can("post") ? h("button", { type: "button", class: "btn la-ic la-callb", "data-kind": "icon", disabled: inCall() || null, title: "Voice call with the Hive. Ask it anything, or ask to be put through to whoever is working on something.", "aria-label": "Call the Hive",
-        onclick: () => { if (!inCall()) startCall({ to: null }); } }, icon("phone")) : null,
+        onclick: () => { if (inCall()) return; if (laDrawerOpen()) laDrawer(false); startCall({ to: null }); } }, icon("phone")) : null,
       // aria-haspopup marks it a menu, so Back closes it as it closes every other menu (backclose.js; R-1211-i).
       h("button", { type: "button", class: "btn la-ic la-moreb", "data-kind": "icon", "data-new": mailN() ? "" : null, "aria-haspopup": "menu", "aria-expanded": String(open), title: "Settings, every page and help" + (mailN() ? " · new mail" : ""), "aria-label": "Settings, every page and help" + (mailN() ? ", new mail" : ""),
         onclick: () => { M.open = !open; ctx.update(); } }, icon("more"))),

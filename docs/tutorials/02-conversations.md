@@ -1,4 +1,5 @@
 # 2. Talk with an agent
+<!-- description: How to answer an agent's question, change direction in the middle of a job, stop an agent, check its work, and what to do when it reaches a usage limit. -->
 
 What to do when an agent asks you something, when you change your mind, when it reaches a limit and when you want it to stop.
 

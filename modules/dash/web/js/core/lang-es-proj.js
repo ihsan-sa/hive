@@ -55,7 +55,7 @@ const W = {
   "Project": "Proyecto",
   "Undo this move?": "¿Deshacer este cambio?",
   "Undo it": "Deshacerlo",
-  " (undone)": " (deshecho)",
+  "(undone)": "(deshecho)",
   "This project has no tracks or chats to move.": "Este proyecto no tiene pistas ni chats que mover.",
   "The chats keep their names and messages; only the project they are listed under changes. Undo from History for a week.": "Los chats conservan sus nombres y mensajes; solo cambia el proyecto en el que aparecen. Se puede deshacer desde el Historial durante una semana.",
   "The tracks and chats go back where they were. Any moved again since then stay where they are now.": "Las pistas y los chats vuelven a donde estaban. Los que se movieron otra vez desde entonces se quedan donde están ahora.",

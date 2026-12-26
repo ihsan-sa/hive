@@ -16,21 +16,30 @@ import { lookA } from "../ui/looka.js";
 
 export const FOCI_EVERY = 20e3, ACTIVE_FOR = 7 * DAY;
 export const MISC = { id: null, get name() { return lookA() ? "Chats" : "Other"; }, misc: true, summary: null, checks: [], threads: [], links: [] };
-const L = { at: 0, p: null, failed: false, fails: 0 };
+const L = { at: 0, p: null, next: null, n: 0, failed: false, fails: 0 };
+/** Cards put away or brought back whose save a read may not have seen: key -> {put, saved}. put is the entry, or null when brought back; saved is the
+ *  number of the last read that had left when the save was confirmed, null until then. A read that left before that is older than the press: it brought
+ *  a card back just after Done, and a second press posted Done twice (122519346cce). */
+const MOVES = new Map();
+export function holdMove(key, put) { const m = { put, saved: null }; MOVES.set(key, m); return { saved() { m.saved = L.n; }, drop() { if (MOVES.get(key) === m) MOVES.delete(key); } }; }
+const keepMoves = (v, n) => { for (const [key, m] of MOVES) { if (m.saved !== null && n > m.saved) { MOVES.delete(key); continue; } const rest = (v.later || []).filter(e => e.key !== key); v.later = m.put ? [m.put, ...rest] : rest; } };
 export const fociFailed = () => L.failed;
 /** True until the first read lands, its three quick tries included: a conversation's project, so what holds it, isn't known yet. */
 export const fociUnread = () => S.foci === undefined || (!!S.foci.failed && L.fails <= 3);
 /** Read /api/foci into S.foci (at most every 20 s unless forced); resolves when it is there. Emits on change. */
 export function loadFoci(force) {
-  if (L.p) return L.p;
+  // a forced read follows a change, and the one under way may have left before it: one more goes out after it
+  const again = () => { L.next = null; return loadFoci(true); };
+  if (L.p) return force ? L.next || (L.next = L.p.then(again, again)) : L.p;
   if (!force && S.foci !== undefined && now() - L.at < (L.failed ? 5e3 : FOCI_EVERY)) return Promise.resolve(S.foci);   // a failed read (a dash restart) retries soon
-  L.at = now();
+  L.at = now(); const n = ++L.n;
   L.p = jget("/api/foci").then(v => (v && v.error ? null : v && Array.isArray(v.foci) ? v : { foci: [], tags: {}, lint: [] }), () => null).then(v => {
     L.p = null; L.failed = !v;
     // a first read that failed is tried again after 2 s, 4 s and 8 s: nothing else would redraw the page (J18, 122321194ec0)
     L.fails = v ? 0 : L.fails + 1; if (!v && (S.foci === undefined || S.foci.failed)) { if (L.fails <= 3) setTimeout(() => loadFoci(true), 1e3 * 2 ** L.fails); else if (L.fails === 4 && S.foci) emit({ foci: true }); }
     if (!v) { if (S.foci === undefined) { S.foci = { foci: [], tags: {}, lint: [], failed: true }; emit({ foci: true }); } return S.foci; }
     if (L.want) { if (now() - L.want.at > 60e3 || sameOrder(v.foci, L.want.ids)) L.want = null; else v.foci = arrange(v.foci, L.want.ids); }   // a read that left before the move landed keeps the moved order
+    keepMoves(v, n);
     const sig = x => JSON.stringify(x && [x.tags, x.same, x.aside, x.front, x.front && (x.later || []).map(e => [e.key, e.what, e.t, e.from, e.at]), (x.moved || []).length && x.moved[0].at, x.foci.map(f => [f.id, f.name, f.summary && f.summary.at, f.checks.map(c => c.id + (c.done ? 1 : 0)).join(), f.brief && [f.brief.at, f.brief.text, f.brief.files], f.lead && [f.lead.at, f.lead.text], f.seen && [f.seen.since, f.seen.at], f.summary && f.summary.hidden, (f.tracks || []).map(t => [t.id, t.name, t.at, t.summary && t.summary.at, (t.threads || []).join(), (t.agents || []).join(), (t.posts || []).map(p => p.post + ":" + (p.thread || "")).join()])])]) + (x && x.agent_tracks ? "|" + JSON.stringify(x.agent_tracks) : "") + (x && x.home_seen ? x.home_seen.since : "") + (x && x.retired ? "|" + x.retired.map(r => r.id).join() : "") + (x && x.moves ? "|" + JSON.stringify(x.moves) : "");   // the brief too (E37): a saved group instruction shows at once; and the tracks (D25): a track made, renamed, summed up, given a chat, joined by an agent or given a filed post (R-1205-f) redraws its lane
     if (sig(v) !== sig(S.foci)) { S.foci = v; emit({ foci: true }); }
     judgePutAway(((S.foci && S.foci.foci) || []).flatMap(f => hiddenAsks(f)));

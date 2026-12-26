@@ -49,6 +49,8 @@ export function designView(it, { signal, domain }) {
   const body = h("div", { class: "cad-body" }), foot = h("div", { class: "dgn-foot" }), rail = h("nav", { class: "dgn-rail", "aria-label": "Designs in this project", hidden: true });
   const st = { panes: {}, tab: null, rev: null, thread: () => chatOf(it), name: it.name, ref: place.ref,
     revName: () => { const e = st.rev && bar && bar.entry(st.rev); return st.rev ? tr(e && e.n ? `revision ${e.n}` : "an older revision") + ` (${st.rev})` : ""; } };   // rev: the older revision shown, null while the newest is followed
+  /** Puts words about what is picked above the message box of the chat beside it: a function, or null without a chat. A view that fills the window goes back to the side, and on a phone it closes: the box would stay hidden behind it. */
+  st.ask = () => { const th = chatOf(it); return th ? async (text, where = "3D view") => { const said = text + (st.rev ? ", " + st.revName() : ""), [{ quoteRef }, { leaveSheet }] = await Promise.all([import("../ui/composer.js"), import("../ui/preview.js")]); setStudio(false); fill(false); leaveSheet(); quoteRef(th, { who: it.name, where, text: said }); } : null; };
   const revAt = new Map();   // each save heard of, by its sig → the revision it is, "" for one in no revision yet
   /** The revision on the screen, which a save heard of a moment ago isn't yet: what a comment is about. "" for a draft: the server names it. */
   st.at = () => { const p = st.panes[st.tab], v = p && p.ver || ver(); return v.startsWith("r:") ? v.slice(2) : revAt.get(v.slice(2)) || ""; };
@@ -75,7 +77,11 @@ export function designView(it, { signal, domain }) {
   const nm = h("span", { class: "dgn-nm" }, it.title || it.name);
   const name = h("button", { type: "button", class: "dgn-name", "aria-haspopup": "true", "aria-expanded": "false", title: "Other designs" }, nm, icon("chevron-down"));
   const about = h("button", { type: "button", class: "cad-ib dgn-about", title: "Details", "aria-label": "Details", "aria-expanded": "false" }, icon("info"));
-  const head = h("div", { class: "cad-top dgn-head" }, h("div", { class: "dgn-ttl" }, name, strip.row), tabs, about);
+  const steps = h("button", { type: "button", class: "btn dgn-steps", "data-size": "s", "data-kind": "primary", hidden: true }, tr("Assembly guide"));   // shown when NAME.guide.json is beside NAME.glb (designs.py state)
+  steps.addEventListener("click", () => { const g = now && now.guide; if (g) import("../ui/preview.js").then(m => m.openBeside({ kb: g, name: g.split("/").pop(), thread: st.thread() })); });
+  const studioB = h("button", { type: "button", class: "btn dgn-studio", "data-size": "s", "aria-pressed": "false", hidden: true, title: "Fill the window, with the parts and the tools open", "aria-label": tr("Studio") }, icon("expand"), h("span", {}, tr("Studio")));
+  studioB.addEventListener("click", () => setStudio(!studio));
+  const head = h("div", { class: "cad-top dgn-head" }, h("div", { class: "dgn-ttl" }, name, strip.row), tabs, steps, studioB, about);
   const menu = designMenu({ button: name, info: () => info, asked: () => !!asked, place, load: () => getInfo() });
   const det = h("div", { class: "dgn-room dgn-info", hidden: true, role: "group", "aria-label": "Details" });
   const showDet = on => { const had = det.contains(document.activeElement); det.hidden = !on; about.setAttribute("aria-expanded", String(on)); if (on) { rooms.open("details", () => showDet(false)); redet(); } else { rooms.close("details"); if (had) about.focus({ preventScroll: true }); } };
@@ -86,15 +92,26 @@ export function designView(it, { signal, domain }) {
   root._head = head;
 
   // On a phone the tabs and the tools share the foot, where a thumb is.
-  const mq = matchMedia(PHONE), put = () => { if (mq.matches) foot.append(tabs, tools); else { head.insertBefore(tabs, about); body.insertBefore(tools, toasts); } };
+  const mq = matchMedia(PHONE), put = () => { if (mq.matches) foot.append(tabs, tools); else { head.insertBefore(tabs, steps); body.insertBefore(tools, toasts); } };
   mq.addEventListener("change", put, { signal }); put();
+
+  // Studio: the panel fills the window and the 3D view has its parts and tools open on both sides (model3d.js). Escape, the button and the panel's own "Back to the side" end it.
+  let studio = false;
+  const filled = () => document.body.hasAttribute("data-pv-full");
+  function fill(on) { if (on === filled()) return; const b = root.closest("aside.pv")?.querySelector(".pv-full"); if (b) b.click(); else if (!on) document.body.removeAttribute("data-pv-full"); }
+  function setStudio(on) {
+    if (on === studio) return; studio = on; root.toggleAttribute("data-studio", on);
+    studioB.setAttribute("aria-pressed", String(on)); { const t = tr(on ? "Close Studio" : "Studio"); studioB.lastChild.textContent = t; studioB.setAttribute("aria-label", t); } studioB.title = on ? "" : tr("Fill the window, with the parts and the tools open");
+    fill(on); railNow(); for (const p of Object.values(st.panes)) p.V?.studio?.(on);
+  }
+  const beside = new MutationObserver(() => { if (studio && !filled() && root.closest("aside.pv")) setStudio(false); }); beside.observe(document.body, { attributes: true, attributeFilter: ["data-pv-full"] });
 
   let dots = new Set();
   function drawTabs() {
     if (first) return;   // which tabs there are is known once the first one is in
     const on = st.cmp ? st.cmp.tab : st.tab, had = tabs.contains(document.activeElement) && document.activeElement.dataset.k;
     const list = D.tabs().filter(([k]) => !st.cmp || D.compare.tabs.includes(k));
-    tabs.hidden = list.length < 2;
+    tabs.hidden = list.length < 2; studioB.hidden = !!st.cmp || !D.tabs().some(([k]) => k === "3d");
     tabs.replaceChildren(...list.map(([k, label]) => {
       const b = h("button", { type: "button", role: "tab", class: "cad-tab", "aria-selected": String(on === k), tabindex: on === k ? "0" : "-1", "data-k": k }, h("span", null, label),
         dots.has(k) ? h("i", { class: "dgn-dot", title: "Changed since you last looked" }) : null);
@@ -153,7 +170,7 @@ export function designView(it, { signal, domain }) {
           else {
             const top = p.node ? p.node.scrollTop : 0, again = !!p.node, made = await D.panes[k](p.node ? p : null), old = p.V, f = document.activeElement, at = again && root.contains(f) && f.getAttribute("aria-label"), own = again && st.tab === k && room && !SHARED.includes(room.name) ? room.name : "";
             if (dead) return drop(made.V);
-            Object.assign(p, { tools: null, zoom: null, moved: null, set: null, key: null, shown: null, notes: null, room: null, V: null }, made); if (p.node.parentNode !== p.el) p.el.replaceChildren(p.node); p.node.scrollTop = top;
+            Object.assign(p, { tools: null, zoom: null, moved: null, set: null, key: null, shown: null, notes: null, room: null, V: null }, made); if (p.node.parentNode !== p.el) p.el.replaceChildren(p.node); p.node.scrollTop = top; p.V?.studio?.(studio);
             if (st.tab === k) { dress(p); if (own) { rooms.shut(); p.room && p.room(own); } p.shown && p.shown(); }
             if (at && !root.contains(f)) [...root.querySelectorAll("[aria-label]")].find(e => e.getAttribute("aria-label") === at)?.focus({ preventScroll: true });   // the hands stay where they were
             if (old !== p.V) drop(old);
@@ -232,7 +249,7 @@ export function designView(it, { signal, domain }) {
   // ---- staying on the newest: this copy's saves, and another copy of the design that has moved past it
   let told = "";   // the revision last spoken of
   function hear(s) {
-    const was = now; now = s; revAt.set(s.sig, s.draft ? "" : s.rev || ""); if (!was || s.sig !== was.sig || s.rev !== was.rev || !!s.draft !== !!was.draft) redet();
+    const was = now; now = s; steps.hidden = !s.guide; revAt.set(s.sig, s.draft ? "" : s.rev || ""); if (!was || s.sig !== was.sig || s.rev !== was.rev || !!s.draft !== !!was.draft) redet();
     if (!was || !bar || s.rev === was.rev && !!s.draft === !!was.draft) return;
     if (s.rev !== was.rev && s.rev && s.rev !== told && s.total > was.total) {
       told = s.rev; const back = was.rev, up = st.cmp && st.cmp.a === back && (!st.cmp.b || st.cmp.b === s.rev);   // up: what changed since is on the screen already
@@ -292,8 +309,8 @@ export function designView(it, { signal, domain }) {
   }
   const eye = new ResizeObserver(() => { tight(); more(); }); eye.observe(tools); eye.observe(tabs);
   function opened() { getInfo().then(() => { menu.paint(); railNow(); }); if (bar) setTimeout(() => dead || bar.look(), 1200); }
-  function railNow() { const on = wide && info && info.designs && info.designs.length > 1; rail.hidden = !on; if (on) designRail(rail, info, place); }
-  const size = new ResizeObserver(([e]) => { const w = e.contentRect.width >= 1000; root.toggleAttribute("data-narrow", e.contentRect.width < 560); root.toggleAttribute("data-wide", w); head.toggleAttribute("data-slim", e.contentRect.width < 740); head.toggleAttribute("data-snug", e.contentRect.width < 860); if (w !== wide) { wide = w; railNow(); } tight(); }); size.observe(root);
+  function railNow() { const on = wide && !studio && info && info.designs && info.designs.length > 1; rail.hidden = !on; if (on) designRail(rail, info, place); }
+  const size = new ResizeObserver(([e]) => { const w = e.contentRect.width >= 1000; root.toggleAttribute("data-narrow", e.contentRect.width < 560); root.toggleAttribute("data-wide", w); head.toggleAttribute("data-slim", e.contentRect.width < 740); head.toggleAttribute("data-snug", e.contentRect.width < 860); if (w !== wide) { wide = w; railNow(); } if (studio && innerWidth < 1000) setStudio(false); tight(); }); size.observe(root);
 
   // While it is open and in view, the design is asked for its state every few seconds; a whole new save is brought in.
   let miss = 0, seen = false, noted = "", timer = 0;   // noted: when its comments last changed, and the revision they are named by
@@ -373,12 +390,12 @@ export function designView(it, { signal, domain }) {
     const p = st.panes[st.tab]; if (p && p.key && p.key(e)) return;
     if (e.defaultPrevented) return;
     const z = plain && p && p.zoom, by = z && { "+": z.in, "=": z.in, "-": z.out, f: z.fit, F: z.fit }[e.key]; if (by) { e.preventDefault(); return by(); }
-    if (e.key === "Escape" && (menu.close() || rooms.shut())) { e.preventDefault(); e.stopPropagation(); }
+    if (e.key === "Escape" && (menu.close() || rooms.shut() || studio && (setStudio(false), true))) { e.preventDefault(); e.stopPropagation(); }
   };
   addEventListener("keydown", onKey);
   // The panel went on to something else, or closed: nothing here goes on asking, listening or holding a drawing.
   function end() {
-    if (dead) return; dead = true; clearTimeout(timer); clearTimeout(ear); clearTimeout(late); removeEventListener("keydown", onKey); eye.disconnect(); size.disconnect(); if (bar) bar.end(); menu.end();
+    if (dead) return; dead = true; clearTimeout(timer); clearTimeout(ear); clearTimeout(late); removeEventListener("keydown", onKey); eye.disconnect(); size.disconnect(); beside.disconnect(); if (studio) fill(false); if (bar) bar.end(); menu.end();
     for (const p of Object.values(st.panes)) drop(p.V); drop(cmp);
   }
   signal?.aborted ? end() : signal?.addEventListener("abort", end, { once: true });

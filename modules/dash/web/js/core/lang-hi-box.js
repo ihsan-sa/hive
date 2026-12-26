@@ -1,7 +1,6 @@
 // hi: words of the sends that go through root's signed box (ui/writer.js Ask, ui/docviewer.js notes, ui/feedback.js, ui/message.js Edit)
 const W = {
   "Ask the old machine again for what failed, once its cause is fixed": "कारण ठीक होने के बाद, जो विफल हुआ उसे पुरानी मशीन से फिर माँगें",
-  "Copies your words and opens your signed box replying to this message: paste them, change them and send": "आपके शब्द कॉपी करता है और इस संदेश के जवाब में आपका हस्ताक्षरित बॉक्स खोलता है: उन्हें पेस्ट करें, बदलें और भेजें",
   "Drafted for you: copy it into the box and change what you like.": "आपके लिए मसौदा: इसे बॉक्स में कॉपी करें और जो चाहें बदलें।",
   "Feedback form": "फ़ीडबैक फ़ॉर्म",
   "File editor": "फ़ाइल एडिटर",
@@ -9,7 +8,6 @@ const W = {
   "Make public…": "सार्वजनिक बनाएँ…",
   "Reply in your message box": "अपने संदेश बॉक्स में जवाब दें",
   "Send again": "फिर से भेजें",
-  "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive.": "यह आपके अपने Hive में, feedback नामक बातचीत में, root के बॉक्स के ज़रिए आपके हस्ताक्षर से जाता है। तस्वीर और पेज इसके नीचे जाते हैं। यह Hive के निर्माताओं को नहीं भेजा जाता।",
   "The pictures of your boxes didn't attach": "आपके बॉक्स की तस्वीरें नहीं जुड़ीं",
   "the dash didn't take it": "डैशबोर्ड ने इसे नहीं लिया",
   // Mail's mailboxes (views/mail.js) and a project's Recent documents (views/focus.js)

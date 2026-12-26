@@ -1,4 +1,5 @@
 # 1. Install and run your first job
+<!-- description: Install the Hive on Linux or Windows, sign in to Claude, and have a Claude Code agent do a first small job for you. It takes about 10 minutes. -->
 
 About 10 minutes. You'll need a Claude subscription and a Linux machine with systemd, or Windows 10 or 11.
 

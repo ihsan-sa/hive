@@ -4,12 +4,13 @@
 // What an engineer can do here:
 //   - turn (drag), zoom (wheel, pinch), pan (right-drag, two fingers); Fit, Top, Front, Side, Below;
 //   - the parts tree: search it, click a part to select it (or click the part on the model), hide, isolate, show all;
-//   - explode the assembly with a slider, and drag a selected part to move it (Move); Reset puts every part back;
+//   - explode the assembly with a slider, and grab any part and move it (Move parts); near its place it drops back in, Reset puts every part back;
 //   - cut the model with a section plane (X, Y or Z, the file's own axes) to see inside; what is hidden or cut is said on the model;
-//   - measure between two points, which catch on corners (R); undo and redo what was hidden, moved or put back (Ctrl+Z, Ctrl+Shift+Z);
+//   - measure (R): an edge, a hole or a side gives its own size (edges.js), and two of them, or two points, the distance between; points catch on corners; undo and redo what was hidden, moved or put back (Ctrl+Z, Ctrl+Shift+Z);
 //   - comment on a part: a numbered pin on the model, kept on the server (/api/cad/notes, ~/kb/cad-notes) for everyone.
 // No network beyond this app; three.js loads the first time a 3D file opens.
 import { h, tr } from "../core/dom.js";
+import { heldStill, untilLoose } from "../core/store.js";
 import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
 import { noteList, stateOf, paintTool, countOf, titleOf, revOf, pinned as pinShown, stillPicked } from "./notelist.js";
@@ -17,6 +18,8 @@ import { designView } from "./design.js";
 import { twoUp } from "./twoup.js";
 import { loadLib, stand, away as standOff, edgeLines, HOME } from "./lib3d.js";
 import { noName as instName, fileTitle } from "./partname.js";
+import { shapeOf } from "./edges.js";
+import { viewCube } from "./viewcube.js";
 
 const API = "/api/cad/";
 const said = async r => { if (r.ok) return r.json(); let m = ""; try { m = (await r.json()).error || ""; } catch {} throw new Error(m || "the server said " + r.status); };
@@ -40,12 +43,14 @@ export function mesh(q, signal) {
 export const glbUrl = r => API + "glb?" + new URLSearchParams({ key: r.key, f: r.f });
 // A board opened again: its file is read while the server still looks whether the board changed, since mostly it didn't. The browser has the file from last time.
 // drawnAs: which file each board was drawn from last. early: the file being read, for the viewer that opens next; one that turns out old is dropped.
-const drawnAs = new Map(); let early = null;
+// inPage: the last board's file itself, for ten minutes, so opening it again reads nothing. Only that one, and none over 100 MB. Parsing copies out of it and leaves it as it was.
+const drawnAs = new Map(); let early = null, inPage = null, inPageT;
+const keepFile = (src, data) => { if (![...drawnAs.values()].includes(src)) return; clearTimeout(inPageT); inPage = data.byteLength > 100e6 ? null : { src, data }; inPageT = setTimeout(() => { inPage = null; }, 600000); };
 export async function boardMesh(q, signal) {
   const id = JSON.stringify(q), src = drawnAs.get(id), stop = new AbortController(), end = () => stop.abort(); let mine = null;
-  if (src && !signal?.aborted) { signal?.addEventListener("abort", end, { once: true }); mine = early = { src, data: fetch(src, { signal: stop.signal }).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null) }; }
+  if (src && !signal?.aborted) { signal?.addEventListener("abort", end, { once: true }); mine = early = { src, data: inPage && inPage.src === src ? Promise.resolve(inPage.data) : fetch(src, { signal: stop.signal }).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null) }; }
   const drop = () => { end(); if (early === mine) early = null; };
-  try { const r = await mesh(q, signal), now = glbUrl(r); drawnAs.delete(id); drawnAs.set(id, now); if (drawnAs.size > 50) drawnAs.delete(drawnAs.keys().next().value); if (mine && now !== src) drop(); return r; }
+  try { const r = await mesh(q, signal), now = glbUrl(r); drawnAs.delete(id); drawnAs.set(id, now); if (drawnAs.size > 50) drawnAs.delete(drawnAs.keys().next().value); if (mine && now !== src) { drop(); if (inPage && inPage.src === src) inPage = null; } return r; }
   catch (e) { if (mine) drop(); throw e; }
 }
 
@@ -129,18 +134,22 @@ const VIEWS = [["Fit", null, "Fit the whole model (F)"], ["Top", [0, 1, 0.0001]]
  *  rev() the design's revision on the screen (design.js st.at), onRev(id) and onCompare(older, newer | null) to show others (notelist.js),
  *  onAim(on) when commenting is turned on or off (+ Comment or C), from: another viewer's at(), to open looking from the same place.
  *  room: the frame's drawer (design.js), which shows one of its rooms at a time. ready resolves when the model is drawn, or can't be.
- *  real() asks for what a board's Real look is drawn with (cad.py pcb_real); realFirst: it comes on by itself, unless the person turned it off before. */
-export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, rev = () => "", onRev = null, onCompare = null, room = null, real = null, realFirst = false } = {}) {
+ *  real() asks for what a board's Real look is drawn with (cad.py pcb_real); realFirst: it comes on by itself, unless the person turned it off before.
+ *  marks: what a check found wrong on the file (cad.py marks3d), pinned on its parts and listed under Problems; setMarks() shows newer ones.
+ *  cad: the file is no board: the same look, made from the parts' names and colours alone (reallook.js), and Move parts stands on the bar. */
+export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, rev = () => "", onRev = null, onCompare = null, room = null, real = null, realFirst = false, cad = false, marks: found = null, ask = null } = {}) {
   const canvas = h("canvas", { class: "m3d-cv", tabindex: "0", "aria-label": "3D model of " + name });
-  const pins = h("div", { class: "m3d-pins" });
+  const pins = h("div", { class: "m3d-pins" }), marks = h("div", { class: "m3d-pins" });
   const bar = h("div", { class: "m3d-prog" }, h("i"));
   const card = h("div", { class: "m3d-card", hidden: "" });
   const tree = h("div", { class: "m3d-side m3d-tree", hidden: "" });
   const notesEl = h("div", { class: "m3d-side m3d-notes", hidden: "" });
   const hint = h("div", { class: "m3d-hint", hidden: "" });
-  const rule = h("div", { class: "ev-ruler", hidden: "" });
+  const inked = h("div"), hintT = h("span"), askB = h("button", { type: "button", class: "m3d-b", hidden: "" }, "Ask about this"), hintW = h("span", { class: "ev-say" }, hintT, askB);   // its own, so a redraw never takes the button from under a press
+  const rule = h("div", { class: "ev-ruler", hidden: "" }, inked, hintW);
   const state = h("div", { class: "m3d-state", role: "status" });   // what isn't as the file has it: parts hidden, the model cut
-  const stage = h("div", { class: "m3d-stage" }, canvas, rule, pins, bar, tree, notesEl, state, card, hint);
+  const probsEl = h("div", { class: "m3d-side m3d-probs", hidden: "" });
+  const stage = h("div", { class: "m3d-stage" }, canvas, rule, pins, bar, tree, notesEl, probsEl, state, card, hint);
   const status = h("p", { class: "m3d-status meta" }, "Drawing it…");
   const node = h("div", { class: "m3d" }, stage, status);
   // The line under the stage. how: it is only how the view is used, so in the engineering views (design.css) it goes once the model is touched.
@@ -157,11 +166,12 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   const partsB = B("Parts", "The parts tree", () => call("side", "tree"), { "aria-pressed": "false" });
   const notesB = doc ? B("Comments", "Comments pinned to parts", () => call("side", "notes"), { "aria-pressed": "false" }) : null;
   const addB = doc ? B("+ Comment", "Comment on the model (C)", () => call("comment"), { "aria-pressed": "false", class: "m3d-b dgn-add" }) : null;
-  let wantReal = !!real && (from ? from.real : wantsLook(realFirst)), asked = null;   // wantReal stays when the look can't be made, so the next save tries again. The button says whether it is on, or on its way
-  const askReal = () => asked ||= Promise.all([import("./reallook.js"), real(), import("./traced.js")]), realOn = on => realB.setAttribute("aria-pressed", String(on));
-  const realB = real ? B("Real look", "See the board as it would look on your desk", () => { wantReal = keepLook(realB.getAttribute("aria-pressed") !== "true"); realOn(wantReal); call("real", true); }, { "aria-pressed": String(wantReal) }) : null;
-  const moveB = B("Move", "Drag the selected part to move it (M)", () => call("moveMode"), { "aria-pressed": "false", disabled: "" });
-  const ruleB = B("Measure", "Measure between two points (R)", () => call("measure"), { "aria-pressed": "false" });
+  const probsB = B("Problems", "What the check found on this file", () => call("side", "probs"), { "aria-pressed": "false", hidden: "" });
+  let wantReal = !!(real || cad) && (from ? from.real : wantsLook(realFirst)), asked = null;   // wantReal stays when the look can't be made, so the next save tries again. The button says whether it is on, or on its way
+  const askReal = () => asked ||= Promise.all([import("./reallook.js"), ...(cad ? [] : [real(), import("./traced.js")])]), realOn = on => realB.setAttribute("aria-pressed", String(on));
+  const realB = real || cad ? B("Real look", cad ? "See it as it would look once it is made" : "See the board as it would look on your desk", () => { wantReal = keepLook(realB.getAttribute("aria-pressed") !== "true"); realOn(wantReal); call("real", true); }, { "aria-pressed": String(wantReal) }) : null;
+  const moveB = B("Move parts", "Grab a part and move it (M)", () => call("moveMode"), { "aria-pressed": "false" });
+  const ruleB = B("Measure", "Measure an edge, a hole or a distance (R)", () => call("measure"), { "aria-pressed": "false" });
   const resetB = B("Reset parts", "Put every part back and show them all", () => call("resetParts"));
   const ex = h("input", { type: "range", min: "0", max: "100", value: "0", class: "m3d-range", "aria-label": "Explode" });
   ex.addEventListener("input", () => call("explode", +ex.value / 100));
@@ -176,10 +186,30 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   // Comments stays out, as in every other view. In a narrow panel the four views go in More instead (model3d.css).
   const menu = h("div", { class: "m3d-menu", role: "group", "aria-label": "More 3D tools", hidden: "" },
     h("div", { class: "m3d-mrow m3d-vrow" }, ...looks().slice(1)),
-    h("div", { class: "m3d-mrow" }, partsB, ruleB, moveB, resetB),
+    h("div", { class: "m3d-mrow" }, partsB, ruleB, cad ? null : moveB, resetB),
     h("label", { class: "m3d-mrow m3d-lab" }, h("span", {}, "Explode"), ex),
     h("div", { class: "m3d-mrow m3d-lab" }, h("span", {}, "Section"), secAxis, sec, secFlip));
   const moreB = B("More", "Parts, measure, explode and section", () => setMenu(menu.hidden), { class: "m3d-b m3d-more", "aria-expanded": "false", "aria-haspopup": "true" });
+  // Studio (design.js): the parts stand on the left, and what More holds stands open on the right with the sizes. The same controls, lent there and put back after.
+  const whole = h("p", { class: "m3d-dn" }), pickHint = h("p", { class: "meta" }, "Press a part to see its size."), picked = h("div", { class: "m3d-dp" }, pickHint);
+  const lent = [], lend = (to, ...xs) => { for (const x of xs) if (x) { lent.push([x, x.parentNode, x.nextSibling]); to.append(x); } };
+  const part = (title, ...xs) => h("section", { class: "m3d-ds" }, h("h3", {}, title), ...xs);
+  let desk = null;   // the right side, while Studio is on
+  const cube = viewCube(dir => call("look", dir));
+  function studio(on) {
+    if (on === !!desk) return;
+    if (on) {
+      if (!tree.hidden) call("side", "tree"); setMenu(false);
+      const [t, s, e] = [0, 0, 0].map(() => h("div", { class: "m3d-dr" }));
+      desk = h("div", { class: "m3d-desk", role: "group", "aria-label": "Sizes and tools" }, part("Whole model", whole), part("Picked part", picked), part("Tools", t), part("Section", s), part("Explode", e));
+      lend(picked, card); lend(t, ruleB, cad ? null : moveB, resetB); lend(s, secAxis, sec, secFlip); lend(e, ex);
+      node.prepend(tree); node.append(desk); tree.hidden = false; stage.append(cube.node);
+    } else {
+      for (const [x, up, next] of lent.splice(0).reverse()) up.insertBefore(x, next);
+      desk.remove(); desk = null; cube.node.remove(); tree.hidden = true; stage.insertBefore(tree, notesEl);
+    }
+    node.toggleAttribute("data-studio", on); call("studio", on);
+  }
   const setMenu = on => { menu.hidden = !on; moreB.setAttribute("aria-expanded", String(on)); };
   // A tool that opens something closes the menu; the sliders, the plane and Flip leave it open to be used again.
   for (const b of [partsB, ruleB, moveB, resetB]) b.addEventListener("click", () => setMenu(false));
@@ -188,8 +218,9 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   moreW.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { e.stopPropagation(); setMenu(false); moreB.focus(); } });
   moreW._shut = () => { setMenu(false); moreB.focus(); };   // Escape with the focus anywhere else in the panel (ui/preview.js)
   document.addEventListener("pointerdown", away, true);
-  if (real) tools.push(realB);
-  if (doc) tools.push(notesB, addB);
+  if (realB) tools.push(realB);
+  if (cad) tools.push(moveB);
+  tools.push(probsB); if (doc) tools.push(notesB, addB);
   tools.push(moreW);
 
   const inHand = early && early.src === src ? early.data : null; if (inHand) early = null;   // read already (boardMesh)
@@ -209,6 +240,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     controls.enableDamping = true; controls.dampingFactor = 0.15; controls.screenSpacePanning = true;
     const tc = new TransformControls(camera, canvas); tc.setSize(0.8);
     const tcHelper = tc.getHelper(); scene.add(tcHelper); tcHelper.visible = false; tc.enabled = false;
+    { const mid = []; tcHelper.traverse(o => { if (/^(XYZ|XY|YZ|XZ)$/.test(o.name)) mid.push(o); }); for (const o of mid) o.removeFromParent(); }   // three straight arrows and nothing in the middle: there the part itself is taken
     const clip = new T.Plane(new T.Vector3(1, 0, 0), 0);
     const ray = new T.Raycaster();
     const v3 = new T.Vector3(), box = new T.Box3();
@@ -220,7 +252,8 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     let measuring = false, ruler = [], near = null;   // the points measured between, and the one under the pointer
     let edges = null;    // the dark lines along the parts' edges, one material for all of them
     let need = true;
-    const render = () => { need = true; };
+    let stirred = false;   // a part moved since the last picture: the real look draws its shadow anew
+    const render = () => { need = true; }, stir = () => { stirred = need = true; };
 
     const title = fileTitle(name);
     // ---- names: the GLB's own (GLTFLoader strips "[]:." from them), an instance takes its parent's ----
@@ -246,7 +279,8 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       if (!m.userData.m0) m.userData.m0 = m.material;
       m.material = kind ? (Array.isArray(m.userData.m0) ? m.userData.m0.map(x => tinted(x, kind)) : tinted(m.userData.m0, kind)) : m.userData.m0;
     });
-    const repaint = () => { for (const p of parts) paint(p.o, null); if (hov && hov !== sel) paint(hov, "hov"); if (sel) paint(sel, "sel"); render(); };
+    const real = () => !!(look && look.on);
+    const repaint = () => { for (const p of parts) paint(p.o, null); if (hov && hov !== sel && !real()) paint(hov, "hov"); if (sel && !(moving && look && look.on)) paint(sel, "sel"); render(); };   // a part being moved in the real look keeps its own colour: the arrows on it say which it is
 
     // ---- the parts: the model's top level under any single-child wrappers; each remembers where it was ----
     function collect() {
@@ -256,8 +290,8 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       const seen = new Map();
       parts = top.children.map(o => { const name = nameOf(o, seen); o.userData.m3dName = name; return { o, p0: o.position.clone(), moved: new T.Vector3(), dir: new T.Vector3(), name }; });
       if (parts.length === 1 && parts[0].name === "Part" && title) parts[0].name = parts[0].o.userData.m3dName = title;   // a file with one part and no name for it: the file's own
-      model.updateMatrixWorld(true);
-      box.setFromObject(model); box.getCenter(center); const s = box.getSize(new T.Vector3()); size = Math.max(s.x, s.y, s.z) || 1; ball = s.length() / 2 || size / 2;
+      model.updateMatrixWorld(true); for (const p of parts) p.rest = p.o.matrixWorld.clone().invert();   // from the file's coordinates to the part's own, as it stands in the file
+      box.setFromObject(model); box.getCenter(center); const s = box.getSize(new T.Vector3()); whole.textContent = tr(`${mm(s.x * 1000)} × ${mm(s.z * 1000)} × ${mm(s.y * 1000)} mm`); size = Math.max(s.x, s.y, s.z) || 1; ball = s.length() / 2 || size / 2;
       thin = s.x <= s.y && s.x <= s.z ? 0 : s.y <= s.z ? 1 : 2;
       const flat = [s.x, s.y, s.z][thin] < 0.25 * size;
       // Each part's full-explode offset, scaled to the model: it spreads out SPREAD times its distance from the middle,
@@ -323,44 +357,91 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       }
       return null;
     }
-    let down = null, hoverT = 0;
+    let down = null, hoverT = 0, grab = null, relay = false;
+    // ---- Move parts: a press on a part takes hold of it, and it goes along with the pointer, level with the screen. Beside the parts the view turns as ever ----
+    // With Alt (Option on a Mac) held, a part is taken without the mode. The card of a selected part says so until it has been done once.
+    // Heard on the stage before the view's own controls hear it on the canvas, so they can be told to keep still.
+    let byKey = false; const HOLD = /Mac/.test(navigator.platform || navigator.userAgent) ? "Hold Option and drag to move it" : "Hold Alt and drag to move it", mayMove = e => moving || e.altKey && !moveB.hidden && !measuring && !commenting;
+    const SNAP = 14, REACH = 4;   // px: this near its place a part drops back into it; this far a press is a drag and no tap
+    const level = new T.Plane(), at3 = new T.Vector3(), was3 = new T.Vector3();
+    /** How far, on the screen, a part is from where the file has it. */
+    const astray = p => { const m = p.o.parent.matrixWorld; at3.copy(p.moved).applyMatrix4(m).sub(v3.setFromMatrixPosition(m)); at3.addScaledVector(camera.getWorldDirection(v3), -at3.dot(v3)); return at3.length() / grab.px; };
+    /** Is this press on one of the arrows? Close to where they meet it is on the part. A finger gives no word before it presses, so they are asked here. */
+    function onArrow(e) {
+      if (!tc.enabled) return false; const p = ndc(e); tc.pointerHover(p); if (!tc.axis) return false;
+      v3.copy(handle.position).project(camera); return Math.hypot((v3.x - p.x) * canvas.clientWidth, (v3.y - p.y) * canvas.clientHeight) / 2 > SNAP;
+    }
+    function letGo(back) {
+      if (!grab) return; const g = grab; grab = null; controls.enabled = true; tc.enabled = !!taken; canvas.classList.remove("m3d-grabbing");
+      if (g.on) { if (back) { g.p.moved.copy(g.from); place(g.p); past.pop(); } stir(); showCard(); seen(); }
+    }
+    stage.addEventListener("pointerdown", e => {
+      if (e.target !== canvas || relay) return;
+      if (!tc.dragging) tc.enabled = !!taken && e.isPrimary;   // two fingers are for the view, wherever they land
+      if (grab) {   // a second finger: the part goes back to where it was taken, and the two fingers move the view
+        const first = grab.e; letGo(true); tc.enabled = false; down = null; relay = true;
+        try { canvas.dispatchEvent(new PointerEvent("pointerdown", { pointerId: first.pointerId, pointerType: first.pointerType, clientX: grab0.x, clientY: grab0.y, button: 0, buttons: 1, isPrimary: true })); } finally { relay = false; }
+        return;
+      }
+      if (!mayMove(e) || e.button || e.shiftKey || !e.isPrimary || tc.dragging || onArrow(e)) return;
+      const x = hit(e), o = x && partOf(x.object), p = o && o.userData.part; if (!p) return;
+      level.setFromNormalAndCoplanarPoint(camera.getWorldDirection(v3), x.point);
+      grab = { p, e, at: x.point.clone(), from: p.moved.clone(), on: false, px: 2 * x.point.clone().sub(camera.position).dot(v3) * Math.tan(camera.fov * Math.PI / 360) / (canvas.clientHeight || 1) };
+      grab0.x = e.clientX; grab0.y = e.clientY; grab.off = astray(p) >= SNAP; controls.enableDamping = false; controls.update(); controls.enableDamping = true; controls.enabled = false; tc.enabled = false; canvas.setPointerCapture(e.pointerId);   // a view still coasting stops where it is
+    }, true);
+    const grab0 = { x: 0, y: 0 };   // where the finger that holds a part is now
+    canvas.addEventListener("pointermove", e => {
+      if (!grab || e.pointerId !== grab.e.pointerId) return; grab0.x = e.clientX; grab0.y = e.clientY;
+      if (!grab.on) {
+        if (Math.hypot(e.clientX - grab.e.clientX, e.clientY - grab.e.clientY) < REACH) return;
+        grab.on = true; byKey ||= !moving; keep(); dropRule(); hov = null; canvas.title = ""; canvas.classList.add("m3d-grabbing"); if (sel !== grab.p.o) choose(grab.p.o, true); else repaint();
+      }
+      ray.setFromCamera(ndc(e), camera); if (!ray.ray.intersectPlane(level, at3)) return;
+      const up = grab.p.o.parent, to = up.worldToLocal(was3.copy(at3)).sub(up.worldToLocal(v3.copy(grab.at)));
+      grab.p.moved.copy(grab.from).add(to); const far = astray(grab.p); if (far >= SNAP) grab.off = true; else if (grab.off) grab.p.moved.set(0, 0, 0);
+      place(grab.p); stir();
+    });
+    canvas.addEventListener("pointerup", e => { if (!grab || e.pointerId !== grab.e.pointerId) return; const on = grab.on; letGo(); if (on) down = null; });
+    canvas.addEventListener("pointercancel", e => { if (grab && e.pointerId === grab.e.pointerId) letGo(true); });
     canvas.addEventListener("pointerdown", e => { down = { x: e.clientX, y: e.clientY, b: e.button }; });
     canvas.addEventListener("pointerup", e => {
       if (!down || tc.dragging) { down = null; return; }
       const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5 && down.b === 0; down = null;
       if (!still) return;
       const x = hit(e);
-      if (measuring) { if (x) { ruler = ruler.length === 1 ? [ruler[0], corner(x, e)] : [corner(x, e)]; near = null; drawRule(); } return; }
+      if (measuring) { const p = grip(e); if (p) { ruler = ruler.length === 1 && !again(ruler[0], p) ? ends(ruler[0], p) : [p]; near = null; drawRule(); } return; }
       if (doc && (commenting || e.shiftKey)) { if (x) askNote(x); return; }   // commenting stays on until a comment is kept, or C, the button or Escape
       choose(x ? partOf(x.object) : null, true);
     });
     canvas.addEventListener("dblclick", e => { if (measuring) return; const x = hit(e); if (x) frame(partOf(x.object)); });
     canvas.addEventListener("pointermove", e => {
-      if (e.buttons || big && parts.length > 400) return;
+      if (e.buttons || big && parts.length > 400) return; canvas.classList.toggle("m3d-grab", mayMove(e) && !!hov);
       clearTimeout(hoverT);
-      if (measuring) { hoverT = setTimeout(() => { const x = ruler.length < 2 && hit(e); near = x ? corner(x, e) : null; drawRule(); }, 16); return; }
-      hoverT = setTimeout(() => { const x = hit(e), o = x ? partOf(x.object) : null; if (o !== hov) { hov = o; repaint(); canvas.title = o ? label(o) : ""; } }, 40);
+      if (measuring) { hoverT = setTimeout(() => { near = ruler.length < 2 ? grip(e) : null; drawRule(); }, 16); return; }
+      hoverT = setTimeout(() => { const x = hit(e), o = x ? partOf(x.object) : null; if (o !== hov) { hov = o; if (!real()) repaint(); canvas.title = o ? label(o) : ""; canvas.classList.toggle("m3d-grab", mayMove(e) && !!o); } }, 40);
     });
-    canvas.addEventListener("pointerleave", () => { clearTimeout(hoverT); if (near) { near = null; drawRule(); } if (hov) { hov = null; repaint(); } });
+    canvas.addEventListener("pointerleave", () => { clearTimeout(hoverT); if (near) { near = null; drawRule(); } if (hov) { hov = null; if (!real()) repaint(); } });   // in the real look a tint under the mouse would begin the picture anew at every part it crosses
 
     const held = () => node.toggleAttribute("data-sel", !!sel || measuring);   // Escape lets go of these before it closes anything (ui/preview.js)
     function choose(o, fromModel) {
       sel = o || null; repaint();
-      moveB.disabled = !sel; if (!sel && moving) moveMode(false);
-      if (moving && sel) tc.attach(sel);
+      if (moving) arrows();
       showCard(); markTree(); held();
       if (sel && fromModel && onPick) onPick(label(sel));
     }
     function showCard() {
       if (!sel) { card.hidden = true; return; }
       box.setFromObject(sel); const s = box.getSize(new T.Vector3()).multiplyScalar(1000);
+      const mine = partOf(sel), away1 = mine && mine.userData.part.moved.lengthSq() ? mine.userData.part : null;
       const nn = notes.filter(x => x.target === label(sel) && x.status !== "done").length;
       card.replaceChildren(
         h("b", {}, label(sel)),
         h("span", { class: "meta" }, `${mm(s.x)} × ${mm(s.z)} × ${mm(s.y)} mm`),
+        ...(byKey || moving || moveB.hidden || touch() ? [] : [h("span", { class: "meta m3d-key" }, tr(HOLD))]),
         h("span", { class: "m3d-card-b" },
-          B("Fit", "Zoom to this part", () => frame(sel)), B("Hide", "Hide this part (H)", () => hide(sel)), B("Isolate", "Show only this part (I)", () => isolate(sel)),
-          ...(doc ? [B(nn ? `Comment (${nn})` : "Comment", "Pin a comment on this part", () => startNote(sel))] : [])));
+          B("Fit", "Zoom to this part", () => frame(sel)), B("Hide", "Hide this part (H)", () => hide(sel)), B("Isolate", "Show only this part (I)", () => isolate(sel)), ...(away1 ? [B("Put back", "Put this part back where it belongs", () => putBack([away1]))] : []),
+          ...(doc ? [B(nn ? `Comment (${nn})` : "Comment", "Pin a comment on this part", () => startNote(sel))] : []),
+          ...(ask && ask() ? [B("Ask about this", "", () => ask()?.(aboutPart(sel)))] : [])));
       card.hidden = false;
     }
 
@@ -371,6 +452,8 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     const inside = (o, up) => { for (let x = o; x; x = x.parent) if (x === up) return true; return false; };
     /** What is hidden, each once: not what is inside something hidden. */
     function off(o = model, out = []) { for (const c of o.children) c.visible ? off(c, out) : out.push(c); return out; }
+    const astir = () => parts.filter(p => p.moved.lengthSq());
+    const putBack = ps => { keep(); for (const p of ps) { p.moved.set(0, 0, 0); place(p); } dropRule(); stir(); showCard(); seen(); };
     const seen = () => { markTree(); sayState(); render(); };
 
     // ---- undo: what was hidden and where each part was, kept before a change. whole: the sliders too, for Reset parts ----
@@ -383,14 +466,15 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       parts.forEach((p, i) => p.moved.copy(s.moved[i]));
       if (s.sec) { ex.value = s.ex; explodeK = (+s.ex / 100) ** 2; setSection(...s.sec); }
       for (const p of parts) place(p);
-      dropRule(); if (sel && !shown(sel)) choose(null); else showCard(); seen();
+      dropRule(); stir(); if (sel && !shown(sel)) choose(null); else showCard(); seen();
     }
 
     // ---- what the model doesn't show as the file has it, said on the model ----
     function sayState() {
-      const n = off().length, a = AXES[secAxis.value], line = (text, label, title, fn) => h("div", { class: "m3d-st" }, h("span", {}, text), B(label, title, fn));
+      const n = off().length, k = astir().length, a = AXES[secAxis.value], line = (text, label, title, fn) => h("div", { class: "m3d-st" }, h("span", {}, text), B(label, title, fn));
       const ax = a && span(a[0]);
       state.replaceChildren(...(n ? [line(tr(`${n} part${n === 1 ? "" : "s"} hidden`), "Show all", "Show every part", showAll)] : []),
+        ...(k ? [line(tr(`${k} part${k === 1 ? "" : "s"} moved`), "Put back", "Put every part back where it belongs", () => putBack(astir()))] : []),
         ...(a ? [line(`${tr("Cut at")} ${secAxis.value.toUpperCase()} ${long((ax[1] - ax[0]) * +sec.value / 1000)} ${tr("of")} ${long(ax[1] - ax[0])} mm`, "Turn off", "Show the whole model again", () => { setSection("", sec.value, flip); })] : []));
     }
     const span = i => { box.setFromObject(model); return [box.min.getComponent(i), box.max.getComponent(i)]; };
@@ -437,40 +521,50 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       }
       const on = tree.querySelector(".m3d-li.on"); if (on) on.scrollIntoView({ block: "nearest" });
     }
-    // One of the two at a time, in the frame's drawer when there is one. Shown again it is filled afresh: the board and schematic tabs add to the same comments.
+    const SIDES = { tree: [tree, partsB, "parts"], notes: [notesEl, notesB, "comments"], probs: [probsEl, probsB, "problems"] };   // each with its button, and its name in the frame's drawer
+    // One of them at a time, in the frame's drawer when there is one. Shown again it is filled afresh: the board and schematic tabs add to the same comments.
     function side(which) {
-      const [el, b, other] = which === "tree" ? [tree, partsB, notesEl] : [notesEl, notesB, tree], on = el.hidden;
+      if (desk && which === "tree") return;   // it stands open in Studio
+      const [el, b, own] = SIDES[which], on = el.hidden;
       const set = v => { el.hidden = !v; b.setAttribute("aria-pressed", String(v)); };
-      if (on && !other.hidden) side(which === "tree" ? "notes" : "tree");
-      set(on); if (room) on ? room.open(which === "tree" ? "parts" : "comments", () => set(false)) : room.close(which === "tree" ? "parts" : "comments");
-      if (on) { (which === "tree" ? fillTree : fillNotes)(); if (which !== "tree") loadNotes(); }
+      if (on) for (const k in SIDES) if (k !== which && !SIDES[k][0].hidden) side(k);
+      set(on); if (room) on ? room.open(own, () => set(false)) : room.close(own);
+      if (on && which === "tree") fillTree(); else if (on && which === "notes") { fillNotes(); loadNotes(); }
     }
 
     // ---- explode and move ----
-    function explode(k) { explodeK = k * k; for (const p of parts) place(p); dropRule(); render(); }
+    function explode(k) { explodeK = k * k; for (const p of parts) place(p); dropRule(); stir(); }
     // On letting go of the slider: zoom out, keeping the angle, if the spread parts no longer fit the view.
     function fitOut() {
       box.setFromObject(model); if (box.isEmpty()) return;
       const c = box.getCenter(new T.Vector3()), r = box.getSize(new T.Vector3()).length() / 2;
       if (camera.position.distanceTo(c) < standOff(camera, r) * 0.9) frame(null);
     }
-    function moveMode(on = !moving) {
-      if (on && measuring) measure(false);
-      moving = on && !!sel; moveB.setAttribute("aria-pressed", String(moving));
-      tc.enabled = moving; tcHelper.visible = moving;
-      if (moving) tc.attach(sel); else tc.detach();
-      render();
+    // Any part can be grabbed (above); the one selected gets arrows as well, for a move straight along one of them.
+    // They stand in its middle, on a handle of their own: many a STEP file has every part's own zero in the same far corner.
+    const handle = new T.Object3D(), gap = new T.Vector3(); let taken = null; scene.add(handle);
+    function arrows() {
+      const o = moving && sel && partOf(sel); taken = o || null; tc.enabled = tcHelper.visible = !!o; if (!o) { tc.detach(); return; }
+      o.updateWorldMatrix(true, true); box.setFromObject(o).getCenter(gap).sub(v3.setFromMatrixPosition(o.matrixWorld)); follow(); tc.attach(handle);
     }
-    tc.addEventListener("dragging-changed", e => { controls.enabled = !e.value; if (e.value) { keep(); dropRule(); } });
+    function follow() { if (!taken || tc.dragging) return; taken.updateWorldMatrix(true, false); handle.position.setFromMatrixPosition(taken.matrixWorld).add(gap); handle.updateMatrixWorld(); }
+    function moveMode(on = !moving) {
+      if (on) { if (measuring) measure(false); if (commenting) comment(false); } else letGo();
+      moving = on; moveB.setAttribute("aria-pressed", String(on)); arrows(); if (!on) canvas.classList.remove("m3d-grab");
+      if (on || !commenting) { hint.textContent = on ? tr(touch() ? "Drag a part to move it. Drag beside it to turn the view." : "Drag a part to move it. Drag beside it to turn the view. Esc stops.") : ""; hint.hidden = !on; }
+      held(); repaint(); showCard();
+    }
+    tc.addEventListener("dragging-changed", e => { controls.enabled = !e.value; if (e.value) { keep(); dropRule(); } else { showCard(); seen(); } });
     tc.addEventListener("objectChange", () => {
-      const p = tc.object && tc.object.userData.part;
+      const p = taken && taken.userData.part;
+      if (p) p.o.position.copy(p.o.parent.worldToLocal(at3.copy(handle.position).sub(gap)));
       if (p) p.moved.copy(p.o.position).sub(p.p0).addScaledVector(p.dir, -explodeK);
-      render();
+      stir();
     });
     tc.addEventListener("change", render);
     function resetParts() {
       const apart = explodeK > 0; keep(true); ex.value = "0"; explodeK = 0; for (const p of parts) { p.moved.set(0, 0, 0); place(p); } model.traverse(x => { x.visible = true; });
-      setSection("", 500, false); dropRule(); showCard(); seen(); if (apart) fitOut();   // the view had moved out to hold the parts
+      setSection("", 500, false); dropRule(); stir(); showCard(); seen(); if (apart) fitOut();   // the view had moved out to hold the parts
     }
 
     // ---- section ----
@@ -498,18 +592,18 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       if (look) return dress(); if (!wantReal) return untold();
       if (press) tell(tr("Making the real look. The first time takes a few seconds."));
       if (making) return; trying(true);
-      making = makeLook().then(() => { if (!dead) { dress(); untold(); } }).catch(e => {
+      making = makeLook().finally(untilLoose).then(() => { if (!dead) { dress(); untold(); } }).catch(e => {
         if (dead) return; if (look) look.dispose(); look = rays = asked = null; realOn(false); repaint(); console.info("the Real look didn't come:", e);
         if (told) tell(tr("The real look didn't come:") + " " + (e.message || e));
       }).finally(() => { making = null; setTimeout(trying, 4000, false); });   // once it has been drawn a while: that takes memory too
     }
     async function makeLook() {
-      const [m, face, { traced }] = await askReal(); if (dead) return;
+      const [m, face = null, tr3 = null] = await askReal(); if (dead) return;
       let l; for (const p of parts) p.o.position.copy(p.p0);   // made with every part in its place, then each goes back to where it was
-      try { l = m.realLook({ T, renderer, scene, camera, model, kind: o => { const k = /_(copper|pad|via|silkscreen|soldermask|PCB)(?:_\d+)?$/.exec(meshName(o)); return k && instName(raw(o.parent || o)) ? k[1] : null; }, face, small: touch() }); } finally { parts.forEach(place); model.updateMatrixWorld(true); }
+      try { l = m.realLook({ T, renderer, scene, camera, model, ...(cad ? { names: o => { const p = partOf(o); return (p ? p.userData.m3dName + " " : "") + label(o) + " " + meshName(o); } } : { kind: o => { const k = /_(copper|pad|via|silkscreen|soldermask|PCB)(?:_\d+)?$/.exec(meshName(o)); return k && instName(raw(o.parent || o)) ? k[1] : null; }, face }), small: touch() }); } finally { parts.forEach(place); model.updateMatrixWorld(true); }
       if (!l || !await l.ready) { if (l) l.dispose(); throw new Error(tr("a picture of the board is missing")); }
       if (dead) return l.dispose(); look = l;
-      if (face.ray) rays = traced({ canvas, ask: face.ray, view: seenFrom, levels: m.LEVELS, hold: () => { controls.enableDamping = false; controls.update(); controls.enableDamping = true; } });
+      if (face && face.ray) rays = tr3.traced({ canvas, ask: face.ray, view: seenFrom, levels: m.LEVELS, hold: () => { controls.enableDamping = false; controls.update(); controls.enableDamping = true; } });
     }
     function dress() {
       if (look.on === wantReal) return;
@@ -532,6 +626,69 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
 
     // ---- measure: two points on the model. A press near a corner takes the corner ----
     const onScreen = p => { v3.copy(p).project(camera); return v3.z > 1 ? null : [(v3.x + 1) / 2 * canvas.clientWidth, (1 - v3.y) / 2 * canvas.clientHeight]; };
+    const shapes = new WeakMap(), shape = o => {   // the edges and sides of one mesh, found when it is first measured
+      const g = o.geometry, a = g.attributes.position; if (shapes.has(g)) return shapes.get(g); let s = null;
+      if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && a.array instanceof Float32Array && !a.isInterleavedBufferAttribute && (g.index ? g.index.count : a.count) <= 180000) try { s = shapeOf({ position: a.array, index: g.index && g.index.array }); } catch {}
+      shapes.set(g, s); return s;
+    };
+    const REACH_E = 8;   // px: this near an edge a press takes the edge
+    /** What a press takes hold of: a corner, an edge (a hole's by its middle), or the spot on a side. The point it is measured from, with .edge or .side and .of, the mesh, on it. */
+    function grip(e) {
+      let x = hit(e); for (const [i, j] of x ? [] : [[5, 0], [-5, 0], [0, 5], [0, -5]]) if (x = hit({ clientX: e.clientX + i, clientY: e.clientY + j })) break;   // right beside the outline is on it too
+      if (!x) return null; const o = x.object, s = shape(o); if (!s) return Object.assign(corner(x, e), { of: o });
+      const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, px = 2 * x.distance * Math.tan(camera.fov * Math.PI / 360) / (canvas.clientHeight || 1), deepest = x.distance + REACH_E * 3 * px;
+      const w = p => o.localToWorld(new T.Vector3(...p)); let best = REACH_E, got = null;
+      const lim = REACH_E * 2 * px, local = o.worldToLocal(x.point.clone()), k = o.matrixWorld.getMaxScaleOnAxis() || 1, a = new T.Vector3(), b = new T.Vector3(), q = new T.Vector3();
+      for (const edge of s.edges) for (let i = 1; i < edge.at.length; i++) {
+        a.fromArray(edge.at[i - 1]); b.fromArray(edge.at[i]); const l = a.distanceTo(b), d = b.clone().sub(a), t0 = l ? T.MathUtils.clamp(local.clone().sub(a).dot(d) / l / l, 0, 1) : 0; q.copy(a).addScaledVector(d, t0); if (q.distanceTo(local) * k > lim * 3) continue;
+        const A = onScreen(w(edge.at[i - 1])), B = onScreen(w(edge.at[i])); if (!A || !B) continue;
+        const ux = B[0] - A[0], uy = B[1] - A[1], t = T.MathUtils.clamp(((mx - A[0]) * ux + (my - A[1]) * uy) / (ux * ux + uy * uy || 1), 0, 1), off = Math.hypot(A[0] + ux * t - mx, A[1] + uy * t - my); if (off >= best) continue;
+        const at = w(a.clone().addScaledVector(d, t).toArray()); if (at.distanceTo(camera.position) > deepest || cut(at)) continue;
+        best = off; got = { edge, at };
+      }
+      if (got) {   // near its end an edge gives its corner; on a short one only right at the end
+        const g = got.edge; if (g.kind !== "circle") {
+          const ends = [g.at[0], g.at[g.at.length - 1]].map(w), S = ends.map(onScreen), span = S[0] && S[1] ? Math.hypot(S[0][0] - S[1][0], S[0][1] - S[1][1]) : 0, near1 = Math.min(10, span / 4);
+          for (let i = 0; i < 2; i++) if (S[i] && Math.hypot(S[i][0] - mx, S[i][1] - my) < near1) return Object.assign(ends[i], { of: o });
+        }
+        const p = g.mid ? w(g.mid) : got.at; p.edge = g; p.of = o; p.label = got.at; return p;
+      }
+      const p = x.point.clone(), sd = s.sideOf(x.faceIndex); p.of = o; if (sd && sd.kind !== "curved") p.side = sd; return p;
+    }
+    const again = (a, b) => a.edge ? a.edge === b.edge && a.of === b.of : a.distanceTo(b) < 1e-9;   // the same one twice has no distance: it keeps its own size
+    /** The two ends of a distance: between two edges side by side it is the shortest one. */
+    function ends(a, b) {
+      const way = p => p.edge && p.edge.kind === "line" ? new T.Vector3(...p.edge.dir).transformDirection(p.of.matrixWorld) : null, u = way(a), v = way(b);
+      return u && v && Math.abs(u.dot(v)) > 0.99999 ? [a, Object.assign(a.clone().add(b.clone().sub(a).addScaledVector(u, -b.clone().sub(a).dot(u))), { edge: b.edge, of: b.of })] : [a, b];
+    }
+    /** An edge's or a side's own size: [the number, what it is, how long a round one is]. */
+    function sizeIn(p) {
+      const g = p.edge || p.side; if (!g) return null; const k = (p.of.matrixWorld.getMaxScaleOnAxis() || 1) * 1000, n = v => (v * k).toFixed(2);
+      if (p.side) return g.kind === "flat" ? [`${n(g.size[0])} × ${n(g.size[1])} mm`, "Flat side"] : [`Ø ${n(g.r * 2)} mm`, "Round side", n(g.tall)];
+      return g.kind === "line" ? [n(g.len) + " mm", "Straight edge"] : g.kind === "circle" ? [`Ø ${n(g.r * 2)} mm`, "Round edge"] : g.kind === "arc" ? [`R ${n(g.r)} mm`, "Round edge", n(g.len)] : [`≈ ${n(g.len)} mm`, "Curved edge"];
+    }
+    const sizeOf = p => { const s = sizeIn(p); return s && [s[0], tr(s[1]) + (s[2] ? `, ${tr("length")} ${s[2]} mm` : "")]; };
+
+    // ---- Ask about this: what is picked or measured, in words an agent can find again in the file ----
+    const FILE_MM = cad && /\.(ste?p|ige?s|brep|stl|3mf|obj)$/i.test(name);   // these have the file's own axes; a board's and a .glb's differ from what is drawn
+    const inFile = () => doc.startsWith("path:") ? ` in ${doc.slice(5)}` : ` in ${name}`;
+    /** A spot in the file's own mm, with the part back where the file has it. "" when that isn't known. */
+    function spotIn(o, w) {
+      const m = FILE_MM && o && partOf(o), p = m && m.userData.part; if (!p || !p.rest) return "";
+      const q = m.worldToLocal(w.clone()).applyMatrix4(p.rest.clone().invert()), n = v => +(v * 1000).toFixed(2) + 0; return `(${n(q.x)}, ${n(-q.z)}, ${n(q.y)})`;
+    }
+    function aboutPart(o) {
+      box.setFromObject(o); const s = box.getSize(new T.Vector3()).multiplyScalar(1000), at = spotIn(o, box.getCenter(new T.Vector3()));
+      return `the part ${label(o)}, ${mm(s.x)} × ${mm(s.z)} × ${mm(s.y)} mm${at && `, middle at ${at} mm`},${inFile()}`;
+    }
+    function aboutPoint(p) {
+      const s = sizeIn(p), g = p.edge, w = q => p.of.localToWorld(new T.Vector3(...q)), at = spotIn(p.of, p);
+      const where = !at ? "" : g && g.kind === "line" ? ` from ${spotIn(p.of, w(g.at[0]))} to ${spotIn(p.of, w(g.at[g.at.length - 1]))}` : ` ${g && g.mid ? "centred at" : "at"} ${at}`;
+      return `${s ? `${/^[RØ]/.test(s[0]) ? "a" : "the"} ${s[1].toLowerCase()} ${s[0]}${s[2] ? `, ${s[2]} mm long,` : ""}` : "a point"}${where}${p.of ? ` on ${label(p.of)}` : ""}`;
+    }
+    const aboutRule = () => ruler.length === 2 ? `${long(ruler[0].distanceTo(ruler[1]))} mm between ${aboutPoint(ruler[0])} and ${aboutPoint(ruler[1])},${inFile()}` : `${aboutPoint(ruler[0])},${inFile()}`;
+    const askable = () => !!(ask && ruler.length && ask() && (ruler.length === 2 || ruler[0].of));
+    askB.addEventListener("click", () => { if (askable()) ask()(aboutRule()); });
     function corner(x, e) {
       const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, a = x.object.geometry.attributes.position, reach = 12;
       const px = 2 * x.distance * Math.tan(camera.fov * Math.PI / 360) / (canvas.clientHeight || 1), q = new T.Vector3(); let best = reach, at = x.point.clone();
@@ -550,14 +707,24 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       measuring = on; ruler = []; near = null; ruleB.setAttribute("aria-pressed", String(on)); canvas.classList.toggle("m3d-rule", on); pins.classList.toggle("m3d-thru", on); drawRule(); held();   // a press on a pin is a point too
     }
     const dropRule = () => { if (ruler.length) { ruler = []; near = null; drawRule(); } };   // the parts it was on have moved
+    /** An edge drawn over the picture, where it is on the screen now. */
+    function trace(p) {
+      const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), l = document.createElementNS(NS, "polyline"), pts = p.edge.at.map(q => onScreen(p.of.localToWorld(new T.Vector3(...q)))).filter(Boolean);
+      l.setAttribute("points", pts.map(q => q.map(v => v.toFixed(1)).join()).join(" ")); svg.append(l); return svg;
+    }
     function drawRule() {
       rule.hidden = !measuring; if (!measuring) return;
-      const [a, b = near] = ruler.length ? ruler : [near], p = a && onScreen(a), q = ruler.length && b && onScreen(b), end = (s, live) => h("i", { class: "ev-end", ...(live ? { "data-live": "" } : {}), style: `left:${s[0]}px;top:${s[1]}px` });
-      const words = ruler.length === 2 ? null : h("span", { class: "ev-say" }, tr(ruler.length ? "Now the second point" : touch() ? "Tap the first point" : "Press the first point"));
-      if (!p || !q) { rule.replaceChildren(...[p && end(p, !ruler.length), words].filter(Boolean)); return; }
+      const [a, b] = ruler.length === 1 && near && !again(ruler[0], near) ? ends(ruler[0], near) : ruler.length ? ruler : [near], p = a && onScreen(a), q = ruler.length && b && onScreen(b), end = (s, live) => h("i", { class: "ev-end", ...(live ? { "data-live": "" } : {}), style: `left:${s[0]}px;top:${s[1]}px` });
+      const more = askable(); hintT.textContent = ruler.length === 2 ? "" : tr(ruler.length ? "Now the second point" : touch() ? "Tap a point, an edge or a hole" : "Press a point, an edge or a hole");
+      hintT.hidden = ruler.length === 2; askB.hidden = !more; hintW.hidden = hintT.hidden && !more;
+      const line = c => c && c.edge && h("i", { class: "ev-edge" }, trace(c)), lit = [ruler[0] || near, ruler.length === 1 ? near : ruler[1]].map(line);
+      if (!p || !q) {   // one thing: its own size beside it
+        const own = a && sizeOf(a), l = own && onScreen(a.label || a);
+        inked.replaceChildren(...[...lit, p && end(p, !ruler.length), l && h("span", { class: "ev-len", style: `left:${l[0]}px;top:${l[1]}px` }, h("b", null, own[0]), h("span", null, own[1]))].filter(Boolean)); return;
+      }
       const d = b.clone().sub(a), along = Object.entries(AXES).map(([k, [i]]) => `${k.toUpperCase()} ${long(Math.abs(d.getComponent(i)))}`).join("  ");
-      rule.replaceChildren(...[h("i", { class: "ev-line", style: `left:${p[0]}px;top:${p[1]}px;width:${Math.hypot(q[0] - p[0], q[1] - p[1])}px;transform:rotate(${Math.atan2(q[1] - p[1], q[0] - p[0])}rad)` }), end(p), end(q, ruler.length < 2),
-        h("span", { class: "ev-len", style: `left:${(p[0] + q[0]) / 2}px;top:${(p[1] + q[1]) / 2}px` }, h("b", null, long(d.length()) + " mm"), h("span", null, along)), words].filter(Boolean));
+      inked.replaceChildren(...[...lit, h("i", { class: "ev-line", style: `left:${p[0]}px;top:${p[1]}px;width:${Math.hypot(q[0] - p[0], q[1] - p[1])}px;transform:rotate(${Math.atan2(q[1] - p[1], q[0] - p[0])}rad)` }), end(p), end(q, ruler.length < 2),
+        h("span", { class: "ev-len", style: `left:${(p[0] + q[0]) / 2}px;top:${(p[1] + q[1]) / 2}px` }, h("b", null, long(d.length()) + " mm"), h("span", null, along))].filter(Boolean));
     }
 
     // ---- comments ----
@@ -584,7 +751,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     }
     function comment(on = !commenting) {
       if (!doc || on === commenting) return;
-      if (on && measuring) measure(false);
+      if (on && measuring) measure(false); if (on && moving) moveMode(false);
       commenting = on; hint.textContent = tr(touch() ? "Tap a part to comment. Press + Comment again to stop." : "Click a part to comment. Esc stops."); hint.hidden = !on; canvas.classList.toggle("m3d-aim", on); pins.classList.toggle("m3d-thru", on);   // a click meant for the part goes through a pin on it
       addB.setAttribute("aria-pressed", String(on)); if (on) canvas.focus({ preventScroll: true }); if (onAim) onAim(on);
     }
@@ -607,7 +774,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       const to = Math.max(strip[0] + 34, Math.min(strip[1] - 6, (strip[0] + strip[1]) / 2)), d = camera.position.distanceTo(o.localToWorld(v3.copy(at))), up = new T.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
       up.multiplyScalar((to - y) / H * 2 * d * Math.tan(camera.fov * Math.PI / 360)); camera.position.add(up); controls.target.add(up); controls.update(); render();
     }
-    hint._shut = () => { asking ? asking.f._shut() : comment(false); };   // the panel's Escape (ui/preview.js) stops the aim
+    hint._shut = () => { asking ? asking.f._shut() : moving ? moveMode(false) : comment(false); };   // the panel's Escape (ui/preview.js) stops the aim, or the moving
     function sendAll() { if (notesEl.hidden) side("notes"); else fillNotes(); if (nSend) nSend.send(); }
     const findPart = name => parts.find(p => p.name === name) || (parts.length === 1 && (name === title || /^part$/i.test(name) || instName(name)) ? parts[0] : null);   // a file's only part may get its name later: a comment on it stays
     function pinWorld(n) {
@@ -630,16 +797,73 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       if (notesB) { paintTool(notesB, notes, "Comments pinned to parts"); moreB.toggleAttribute("data-back", notesB.hasAttribute("data-back")); }
       render();
     }
+    const placed = new Map();   // others' own marks, kept on a spot of a part (api.place): element → { o, at }
     function placePins() {
-      const r = canvas.getBoundingClientRect();
-      for (const b of pins.children) {
-        const pw = b._o ? { o: b._o.o, w: b._o.o.localToWorld(b._o.at.clone()) } : pinWorld(b._n);
-        if (!pw || !shown(pw.o) || cut(pw.w)) { b.hidden = true; continue; }
-        v3.copy(pw.w).project(camera);
-        if (v3.z > 1) { b.hidden = true; continue; }
-        b.hidden = false; b.classList.toggle("on", !!b._o || b._n.id === noteSel);
+      const r = canvas.getBoundingClientRect(), put = (b, pw) => {
+        if (!pw || !shown(pw.o) || cut(pw.w)) return b.hidden = true;
+        v3.copy(pw.w).project(camera); if (b.hidden = v3.z > 1) return;
         b.style.transform = `translate(${((v3.x + 1) / 2) * r.width}px,${((1 - v3.y) / 2) * r.height}px)`;
+      }, on = x => ({ o: x.o, w: x.o.localToWorld(x.at.clone()) });
+      for (const b of pins.children) { put(b, b._o ? on(b._o) : pinWorld(b._n)); b.classList.toggle("on", !!b._o || b._n.id === noteSel); }
+      for (const [el, x] of placed) put(el, on(x));
+      clearTimeout(veilT); if (placed.size) veilT = setTimeout(veil, 150, [...placed]);
+    }
+    /** A mark whose spot is behind something is drawn faint, or it seems to lie on what is in front. Asked once the view rests, and a few at a time: on a big model one ray takes a while. */
+    let veilT = 0;
+    function veil(left) {
+      for (const t = performance.now(); left.length && !dead && performance.now() - t < 12;) {
+        const [el, x] = left.shift(); if (el.hidden || !placed.has(el)) continue;
+        el.classList.toggle("m3d-behind", behind(x.o.localToWorld(x.at.clone())));
       }
+      if (left.length && !dead) veilT = setTimeout(veil, 0, left);
+    }
+    /** Is something in front of this spot, seen from where the camera is? */
+    function behind(w) {
+      ray.set(camera.position, w.clone().sub(camera.position).normalize());
+      const f = ray.intersectObject(model, true).find(k => k.object.isMesh && shown(k.object) && !cut(k.point));
+      return !!f && f.distance < camera.position.distanceTo(w) - size / 300;
+    }
+    /** Keeps an element of yours on a spot of a part: it goes along when the part is moved, and hides while the part is hidden or cut away. part: its name; point: [x, y, z] in the part's own coordinates.
+     *  The element's top left corner stands on the spot. Answers with what takes it away again, or null when there is no such part. */
+    function placeMark(el, part, point) {
+      const p = findPart(part); if (!p) return null;
+      if (!marks.isConnected) pins.after(marks); marks.append(el); placed.set(el, { o: p.o, at: new T.Vector3(...point) }); render();
+      return () => { placed.delete(el); el.remove(); };
+    }
+    // ---- problems a check found (marks.js): a pin on each spot, and the same ones in words under Problems
+    let probs = null, markN = 0;
+    async function setMarks(m) {
+      const n = ++markN, M = m && await import("./marks.js").catch(() => null); if (dead || n !== markN) return;
+      if (probs) probs.destroy(); const rows = M ? M.readMarks(m) : [];
+      // The file's millimetres are the whole file's; a pin is kept in its part's own, so it goes along when the part is moved.
+      probs = rows.length ? M.marks({ host: marks, rows, find: api.find, goTo: lookAt, press: (name, at) => { if (probsEl.hidden) side("probs"); const w = spot(name, at); if (w) clearOf(w); },
+        place: (el, name, at) => { const p = findPart(name); return p && placeMark(el, name, new T.Vector3(...at).applyMatrix4(p.rest).toArray()); } }) : null;
+      const k = probs ? probs.n : 0; if (!k && !probsEl.hidden) side("probs");
+      probsB.hidden = !k; probsB.replaceChildren(tr("Problems") + " " + k);
+      probsEl.replaceChildren(...(k ? [h("div", { class: "m3d-side-h" }, h("b", {}, tr(m.check || "Problems")), X(() => side("probs"))), m.old ? h("p", { class: "meta mk-old" }, "The part was saved again after this check, so a pin may be off its spot.") : null, probs.list].filter(Boolean) : []));
+      render();
+    }
+    const spot = (name, at) => { const p = at && findPart(name); return p && p.o.localToWorld(new T.Vector3(...at).applyMatrix4(p.rest)); };
+    /** Slides the view until a spot stands in the middle of what the list leaves free. Unless ALWAYS, only when the spot is under the list or out of view. */
+    function clearOf(w, always) {
+      const c = canvas.getBoundingClientRect(), s = probsEl.getBoundingClientRect(); if (!c.width || !c.height) return; let right = c.right, low = c.bottom;
+      if (s.width && s.top < c.bottom && s.left < c.right) { if (s.width > c.width * 0.7) low = Math.max(s.top, c.top + 40); else right = Math.max(s.left, c.left + 40); }
+      camera.updateMatrixWorld(); const p = w.clone().project(camera), x = c.left + (p.x + 1) / 2 * c.width, y = c.top + (1 - p.y) / 2 * c.height;
+      if (!always && x > c.left + 14 && x < right - 14 && y > c.top + 14 && y < low - 14) return;
+      const to = new T.Vector3((right - c.left) / c.width - 1, 1 - (low - c.top) / c.height, p.z).unproject(camera), d = w.clone().sub(to);
+      camera.position.add(d); controls.target.add(d); controls.update(); render();
+    }
+    /** Turns the camera to a spot, from the side of the part it is on, near enough to see what is round it. When the part hides it from there (the roof of a hole, an underside),
+     *  from the nearest side that shows it. */
+    function lookAt(name, at) {
+      const p = findPart(name); if (!p) return; if (!p.o.visible) { keep(); p.o.visible = true; seen(); }
+      if (parts.length > 1) choose(p.o); frame(p.o); if (!at) return;
+      const w = spot(name, at), r = box.getSize(new T.Vector3()).length() / 2, d = w.clone().sub(box.getCenter(new T.Vector3()));
+      if (d.length() < r * 0.05) d.set(...HOME); d.normalize().addScaledVector(new T.Vector3(...HOME).normalize(), 0.6).normalize();
+      const far = standOff(camera, r) * 0.55, from = q => { controls.target.copy(w); camera.position.copy(w).addScaledVector(q, far); deep = [Math.max(far / 1000, 1e-5), far * 100]; controls.update(); clearOf(w, true); return !behind(w); };
+      if (from(d)) return;
+      const round = Array.from({ length: 120 }, (_, i) => { const y = 1 - (i + 0.5) / 60, a = i * 2.39996, k = Math.sqrt(1 - y * y); return new T.Vector3(k * Math.cos(a), y, k * Math.sin(a)); }).sort((a, b) => b.dot(d) - a.dot(d)), t = performance.now();
+      if (!round.some(q => performance.now() - t < 400 && from(q))) from(d);
     }
     function pickNote(id) {   // a done comment has a pin only while it is picked, so the pins are drawn again when one is picked or let go
       const again = id !== noteSel && notes.some(n => n.status === "done" && (n.id === id || n.id === noteSel));
@@ -665,9 +889,11 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (controls.update()) need = true;
-      if (!need && !more) return; const moved = need; need = false; planes();
-      if (look && look.on) more = look.draw(moved); else { more = false; renderer.render(scene, camera); }   // the real look goes on sharpening for a second once the view rests
-      if (moved) { placePins(); if (measuring) drawRule(); if (rays) rays.drew(); }
+      if (!need && (!more || heldStill(render, canvas))) return; const moved = need; need = false; planes();   // under open feedback it doesn't go on sharpening: it starts over once that closes
+      if (stirred) follow();
+      if (look && look.on) more = look.draw(moved, stirred); else { more = false; renderer.render(scene, camera); }   // the real look goes on sharpening for a second once the view rests
+      stirred = false;
+      if (moved) { if (desk) cube.turn(camera); placePins(); if (measuring) drawRule(); if (rays) rays.drew(); }
     };
 
     node._esc = () => { if (measuring) { if (ruler.length) { ruler = []; drawRule(); } else measure(false); } else choose(null); };
@@ -679,12 +905,13 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       if (t) return;
       if (k === "f" || k === "F" || k === "0") frame(null, HOME);
       else if ((k === "r" || k === "R") && !e.ctrlKey && !e.metaKey && !e.altKey) { if (!e.repeat) measure(); }
-      else if (k === "Escape" && (commenting || measuring || sel)) { if (commenting) hint._shut(); else node._esc(); }
+      else if (k === "Escape" && (commenting || moving || measuring || sel)) { if (commenting || moving) hint._shut(); else node._esc(); }
       else if ((k === "c" || k === "C") && doc && !e.ctrlKey && !e.metaKey && !e.altKey) { if (!e.repeat) comment(); }
       else if ((k === "h" || k === "H") && sel) hide(sel);
       else if ((k === "i" || k === "I") && sel) isolate(sel);
-      else if ((k === "m" || k === "M") && sel) moveMode();
+      else if ((k === "m" || k === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) { if (!e.repeat && !moveB.hidden) moveMode(); }
       else if (k === "Delete" && moving) moveMode(false);
+      else if (k === "Alt" && !moveB.hidden && (sel || hov)) {}   // Windows would put its focus on the browser's menu
       else return;
       e.preventDefault(); e.stopPropagation();
     };
@@ -692,11 +919,13 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
 
     Object.assign(api, {
       look: d => frame(null, d || HOME), side, real: realLook, moveMode, resetParts, explode, fitOut, section, comment, measure, undo: () => undo(), redo: () => undo(ahead, past),
-      key: keyFn, openNote: id => openNote(id), loadNotes: () => loadNotes(), room: name => { const w = { parts: "tree", comments: "notes" }[name]; if (w && (w === "tree" ? tree : notesEl).hidden) side(w); }, select: (name, zoom = true) => { const p = findPart(name); if (p) { choose(p.o); if (zoom) frame(p.o); } return !!p; },   // zoom false: keep the whole view, just pick it
+      key: keyFn, openNote: id => openNote(id), loadNotes: () => loadNotes(), room: name => { const w = Object.keys(SIDES).find(k => SIDES[k][2] === name); if (w && SIDES[w][0].hidden && !SIDES[w][1]?.hidden) side(w); }, setMarks, select: (name, zoom = true) => { const p = findPart(name); if (p) { choose(p.o); if (zoom) frame(p.o); } return !!p; },   // zoom false: keep the whole view, just pick it
       reset: () => frame(null, HOME),
-      at: () => ({ eye: camera.position.toArray(), to: controls.target.toArray(), near: deep[0], far: deep[1], sel: sel ? label(sel) : "", ex: ex.value, sec: [secAxis.value, sec.value, flip],
+      studio: on => { if (on) fillTree(); requestAnimationFrame(() => { if (!dead) { size2(); frame(null); } }); },   // the stage has another shape now: the whole model in it, from the same side
+      place: placeMark, find: name => (name ? findPart(name) : parts.length === 1 ? parts[0] : null)?.name || null,   // no name: the file's only part
+      at: () => ({ arrows: taken && { off: box.setFromObject(taken).getCenter(v3).distanceTo(handle.position) / size, at: v3.copy(handle.position).project(camera).toArray(), axis: tc.axis }, eye: camera.position.toArray(), to: controls.target.toArray(), near: deep[0], far: deep[1], sel: sel ? label(sel) : "", ex: ex.value, sec: [secAxis.value, sec.value, flip],
         off: parts.filter(p => !p.o.visible).map(p => p.name), moved: parts.filter(p => p.moved.lengthSq()).map(p => [p.name, p.moved.toArray()]),
-        real: wantReal, ruler: measuring && ruler.map(p => p.toArray()), ask: asking && { of: asking.o === model ? "" : label(asking.o), at: asking.at.toArray(), words: asking.f.words(), rev: asking.rev } }),
+        real: wantReal, moving, ruler: measuring && ruler.map(p => p.toArray()), ask: asking && { of: asking.o === model ? "" : label(asking.o), at: asking.at.toArray(), words: asking.f.words(), rev: asking.rev } }),
       put: v => {
         for (const n of v.off || []) { const p = findPart(n); if (p) p.o.visible = false; }
         for (const [n, d] of v.moved || []) { const p = findPart(n); if (p) { p.moved.fromArray(d); place(p); } }
@@ -704,7 +933,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
         flip = !!v.sec[2];
         if (v.sec[0]) setSection(...v.sec); else sayState();
         const p = v.sel && findPart(v.sel); if (p) choose(p.o);
-        camera.position.fromArray(v.eye); controls.target.fromArray(v.to); deep = [v.near, v.far]; controls.update(); render();
+        camera.position.fromArray(v.eye); controls.target.fromArray(v.to); deep = [v.near, v.far]; controls.update(); render(); if (v.moving) moveMode(true);
         if (v.ruler) { measure(true); ruler = v.ruler.map(p => new T.Vector3(...p)); drawRule(); }
         const o = v.ask && (v.ask.of ? (findPart(v.ask.of) || {}).o : model); if (o) askAt(o, new T.Vector3(...v.ask.at), v.ask.words, true, v.ask.rev);   // a comment half written when a save came in
       },
@@ -714,26 +943,27 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
     const loader = new GLTFLoader(), arrived = g => {
       if (dead) return;   // closed while it loaded
       json = g.parser.json; assoc = g.parser.associations; model = g.scene; scene.add(model);
-      collect(); size2(); frame(null, HOME); bar.hidden = true;
+      collect(); moveB.hidden = parts.length < 2; size2(); frame(null, HOME); bar.hidden = true;
       const n = parts.length;
       say(tr(touch() ? `${n} part${n === 1 ? "" : "s"}. Tap one to select it. Drag to turn, two fingers to move or zoom.` : `${n} part${n === 1 ? "" : "s"}. Click one to select it, double-click to zoom to it. Drag to turn, right-drag to pan.`) + (info ? " " + info : ""), true);
       api.ready = true; canvas.dataset.ready = ""; node.dataset.ready = "";
-      node._m3d = { parts: () => parts.map(p => p.name), sel: () => sel && label(sel), api, notes: () => notes, pins: () => [...pins.children].filter(b => !b.hidden).length, off: () => off().length, ruler: () => ruler.map(p => p.toArray()), edges: () => { let n = 0; model.traverse(x => { n += !!x.userData.edge; }); return n; },
+      node._m3d = { eye: () => camera.position.clone().sub(controls.target).normalize().toArray(), parts: () => parts.map(p => p.name), sharp: () => look && look.on ? look.n : 0, steady: () => !!(look && look.on && look.steady), sel: () => sel && label(sel), api, notes: () => notes, pins: () => [...pins.children].filter(b => !b.hidden).length, off: () => off().length, ruler: () => ruler.map(p => p.toArray()), px: p => { const s = onScreen(new T.Vector3(...p)), r = canvas.getBoundingClientRect(); return s && [s[0] + r.left, s[1] + r.top]; }, edges: () => { let n = 0; model.traverse(x => { n += !!x.userData.edge; }); return n; },
         planes: () => ({ near: camera.near, far: camera.far, away: camera.position.distanceTo(center), ball, lift: lift.value }),   // for tests: what planes() chose for the picture on the screen
         // for tests: how far the parts sit from where they started (in model sizes), and how many pairs of parts still overlap
         spread: () => { model.updateMatrixWorld(true); const bs = parts.map(p => new T.Box3().setFromObject(p.o)), mv = parts.map(p => p.o.position.distanceTo(p.p0) / size).filter(x => x > 0);
           let o = 0, n = 0; for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (parts[i].dir.lengthSq() && parts[j].dir.lengthSq()) { n++; if (bs[i].intersectsBox(bs[j])) o++; }
           return { moved: mv.length, parts: parts.length, minMove: mv.length ? Math.min(...mv) : 0, overlap: n ? o / n : 0 }; } };
-      if (from) api.put(from); realLook();
+      if (found) setMarks(found); if (from) api.put(from); realLook();
       for (const [f, a] of later.splice(0)) api[f](...a);
       loadNotes(); loop(); drawEdges(); drawn(); resume();
     }, failed = e => { say(tr("The 3D model couldn't be drawn:") + " " + (e.message || e)); bar.hidden = true; drawn(); };
     const read = () => loader.load(src, arrived, e => { if (e.total) bar.firstChild.style.width = Math.round(e.loaded / e.total * 100) + "%"; }, failed);
+    const parse = loader.parse.bind(loader); loader.parse = (data, at, done, bad) => parse(data, at, g => { keepFile(src, data); done(g); }, bad);   // load() parses through here too
     if (inHand) inHand.then(data => { if (dead) return; if (data) loader.parse(data, "", arrived, failed); else read(); }); else read();
   }
 
   const key = e => api.ready && api.key(e);
-  return { node, tools, key, ready, at: () => api.ready ? api.at() : from, reset: () => call("reset"), select: (name, zoom) => call("select", name, zoom), openNote: id => call("openNote", id), loadNotes: () => call("loadNotes"), room: name => call("room", name), comment: on => call("comment", on), destroy, mv: canvas };
+  return { node, tools, key, ready, at: () => api.ready ? api.at() : from, reset: () => call("reset"), select: (name, zoom) => call("select", name, zoom), openNote: id => call("openNote", id), loadNotes: () => call("loadNotes"), room: name => call("room", name), studio, comment: on => call("comment", on), setMarks: m => { found = m; if (api.ready) api.setMarks(m); }, destroy, mv: canvas };
 }
 
 /** The panel's view of a 3D file (preview/render.js): the frame every engineering view has (design.js), with one tab. */
@@ -741,7 +971,7 @@ export function modelView(it, opts = {}) {
   if (!/\.gltf$/i.test(it.name)) return designView(it, { ...opts, domain: model });
   const root = h("div", { class: "m3d-wrap" }, h("p", { class: "m3d-status meta" }, tr("A project's .gltf doesn't show here yet; attach it, or export a .glb.")));
   if (it.kb) return root;
-  const v = viewer(`/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`, { name: it.name, doc: `path:files/${it.id}/${it.name}`, thread: () => threadOf(it) });   // its .bin and textures sit beside it
+  const v = viewer(`/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`, { name: it.name, cad: true, realFirst: true, doc: `path:files/${it.id}/${it.name}`, thread: () => threadOf(it) });   // its .bin and textures sit beside it
   root.replaceChildren(h("div", { class: "m3d-tools" }, ...v.tools), v.node); return root;
 }
 function model(F) {
@@ -759,9 +989,9 @@ function model(F) {
     first: "3d", tabs: () => [["3d", "3D"]], every: { "3d": 15000 }, wait: { "3d": "Reading the model…" },
     panes: { "3d": async was => {
       const { data: r, ver } = await F.load("model3d", file), mesh = `${r.key}/${r.f}`;
-      if (last && last.mesh === mesh && was) return { ...last.made, ver };
-      const v = viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: it.name, big: r.size > 8e6, room: st.room,
-        doc: "path:" + F.place.path, thread: st.thread, from: was && was.at ? was.at() : null, rev: st.at, onRev: st.goRev, onAim: on => { st.aim = on; } });
+      if (last && last.mesh === mesh && was) { last.made.V.setMarks(r.marks); return { ...last.made, ver }; }
+      const v = viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: it.name, big: r.size > 8e6, cad: true, marks: r.marks, realFirst: r.size < 8e6, room: st.room,
+        doc: "path:" + F.place.path, thread: st.thread, ask: st.ask, from: was && was.at ? was.at() : null, rev: st.at, onRev: st.goRev, onAim: on => { st.aim = on; } });
       if (was) await v.ready;
       last = { mesh, made: { node: v.node, tools: v.tools, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => v.loadNotes() } };
       return { ...last.made, ver };

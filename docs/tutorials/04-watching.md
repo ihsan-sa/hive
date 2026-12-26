@@ -1,4 +1,5 @@
 # 4. Keep an eye on the work and your usage
+<!-- description: See which agents are working, what needs you and how much of your Claude limit is used. What to change when usage goes too fast. -->
 
 ## The quick check
 

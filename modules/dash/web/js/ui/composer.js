@@ -21,9 +21,9 @@ import { sixSeven } from "../core/sixseven.js";
 import { startCall, phoneReady, inCall } from "./phone.js";
 import { startStudy } from "./study.js";
 import { run as eggRun } from "../core/easter.js";
-import { wordBoxButton, wordBoxOn, wordBoxToggle, wordBoxIsOpen, wordBoxPanel, forCard, replyWord, cardWhy, openApproval, backFromCard, sawApproval } from "./rootword.js";
+import { wordBoxButton, wordBoxOn, wordBoxToggle, wordBoxIsOpen, wordBoxPanel, forCard, replyWord, cardWhy, openApproval, backFromCard, leftBy, sawApproval } from "./rootword.js";
 import { approveLabel, kindOf } from "./wordkind.js";
-import { rootBox, boxOrigin, boxTakes, boxSides, focusBox, boxFiles } from "./rootbox.js";
+import { rootBox, boxOrigin, boxTakes, boxSides, focusBox, boxFiles, boxLeft } from "./rootbox.js";
 import { runMeta } from "./runmeta.js";
 import { delivery } from "./message.js";   // circular, used only at render time
 import { TOOL as INK_TOOL, inkPending, clearPending, clearSent, pend as inkPend, fold as inkSheets, writePage, pinHold, unpinHold, holdKept } from "../ink/store.js";
@@ -172,9 +172,16 @@ window.addEventListener("storage", e => {
 
 // thread -> the post whose reply shows root's Yes and No: only after the person pressed Approve or Deny on that post's card (ui/quick.js).
 // A plain Reply, Quote or Comment never does (the person, 1212194579d3: "I dont need to 'yes no' approval when i reply to a message").
-const YN = new Map();
-/** Root's box answering post id in thread th shows its Yes and No (the card's Approve or Deny was pressed). */
-export function yesNoFor(th, id) { if (th && id) { YN.set(th, id); refresh(); } }
+const YN = new Map();   // -> {id, no}: no when it was Deny
+/** Root's box answering post id in thread th shows its Yes and No: the card's Approve was pressed, or its Deny (no). */
+export function yesNoFor(th, id, no = false) { if (th && id) { YN.set(th, { id, no }); refresh(); } }
+/** Do Yes and No for post id stand over th's box now? */
+export const yesNoOn = (th, id) => !!id && YN.get(th)?.id === id && draft(th).replyId === id;
+// Root's box has its own link to root's page for the post it answers, and this page isn't told when it is pressed. So what stood in the box as the page
+// was left is what an approval that comes back is for: that post, unless Deny was the one pressed.
+addEventListener("pagehide", () => { const b = boxLeft(); leftBy(b.pressed, b.th, yesNoOn(b.th, b.post) && !YN.get(b.th).no ? b.post : ""); });
+/** What the panel says in place of its buttons while root's Yes and No for that post are up, and until the pressed one is on the board; else "". */
+export const yesNoSay = (th, id) => id && OUT.some(it => it.boxed && it.th === th && it.reply && it.reply.id === id && /^(?:yes|no)[.!]?$/i.test(it.text.trim())) ? tr("Sending…") : yesNoOn(th, id) ? tr(YN.get(th).no ? "Press No below." : "Press Yes below, then hold it.") : "";
 /** Start a reply to a post from anywhere: opens its thread and puts the cursor in the composer. */
 export function replyTo(p) {
   YN.delete(p.th);
@@ -471,8 +478,8 @@ const boxLanded = it => { const ps = boxPosts(it.th);
     CLAIMED.add(p.id); it.id = p.id; return true;   // the id: rootbox.js reap attaches a Needs-you quote to it when the box's "posted" comes late
   }
   return false; };
-export function boxSending(th, text, files = []) {
-  const it = { lid: ++lid, uid: TAB + "-b" + Date.now().toString(36) + "-" + lid, th: th || null, text: String(text || ""), files: files.map(f => ({ ...f, url: f.file && IMGNAME.test(f.name) ? URL.createObjectURL(f.file) : null })), reply: null, quote: null, interrupt: false, to: null, state: "sending", boxed: true, t: Date.now() };
+export function boxSending(th, text, files = [], reply = null) {
+  const it = { lid: ++lid, uid: TAB + "-b" + Date.now().toString(36) + "-" + lid, th: th || null, text: String(text || ""), files: files.map(f => ({ ...f, url: f.file && IMGNAME.test(f.name) ? URL.createObjectURL(f.file) : null })), reply, quote: null, interrupt: false, to: null, state: "sending", boxed: true, t: Date.now() };
   it.old = new Set(boxPosts(it.th).filter(p => sameWords(p, it)).map(p => p.id));
   OUT.push(it); refresh(); return it;
 }
@@ -1753,7 +1760,7 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
     // once the person's signed message posts, the dash attaches the words to it as a reply (rootbox.js posted, dash.py focus_do attach).
     // The person, 1201005353aa: "comment on needs me ... doesnt attacht the needs me".
     const loose = !reply && d.quote && !d.quote.post ? d.quote : null;
-    return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(reply && YN.get(th) === reply), hints: shellHints(th), top: [side ? null : startRow(th, d), top || null, loose ? quoteChip(d) : null, d.err ? h("p", { class: "cp-err", role: "alert", "data-key": "err" }, d.err) : null], place,
+    return rootBox({ thread: th, reply, highlight: q ? verbatim((S.byId[reply] || {}).text, q.text) : null, yesno: !!(reply && YN.get(th)?.id === reply), hints: shellHints(th), top: [side ? null : startRow(th, d), top || null, loose ? quoteChip(d) : null, d.err ? h("p", { class: "cp-err", role: "alert", "data-key": "err" }, d.err) : null], place,
       cb: { refresh, ...(!th && !side ? { filing, filingTook } : {}), quote: () => { const x = draft(th); return !x.reply && !x.replyId && x.quote && !x.quote.post ? { who: x.quote.who, where: x.quote.where, text: x.quote.text, ...(x.quote.kind ? { kind: x.quote.kind } : {}), ...(x.quote.files ? { files: x.quote.files } : {}) } : null; },
         dropQuote: () => { const x = draft(th); if (x.quote && !x.quote.post) { x.quote = null; keep(x); refresh(); } },
         dropReply: () => { const x = draft(th); if (x.reply || x.replyId || (x.quote && x.quote.post)) { x.reply = null; x.replyId = null; if (x.quote && x.quote.post) x.quote = null; keep(x); refresh(); } } } });
@@ -1871,10 +1878,12 @@ function sendButton(word, fn, empty, say, armed) {
 }
 // Back from root's confirm card with ?approved: it sent the yes: line, so the box it came from lets go of those words (rootword.js backFromCard).
 // After this module's graph has run (rootword.js imports this one, so its consts may not be set yet while this body runs).
-// letGo: the box lets go of approved words the way a send does: the text, and the reply or quote they answered.
-function letGo(th, text) {
+// letGo: the box lets go of approved words the way a send does: the text, and the reply or quote they answered. post: that post was approved on its own
+// page, so only a reply to it that has no words goes.
+function letGo(th, text, post = null) {
   const d = draft(th);
-  if (d.text.trim() !== text) return;
+  if (post) YN.delete(th);
+  if (d.text.trim() !== text || (post && d.replyId !== post)) return;
   Object.assign(d, { text: "", reply: null, replyId: null, quote: null, err: "", cardErr: false }); keep(d);
   const el = field(th); if (el) el.value = "";   // morph leaves a focused field alone
 }

@@ -3,7 +3,7 @@
 A step (hive step) runs as the owner, so it can reach everything in the account. Once this Hive can sign in to the factory, that includes a
 signed-in shop, so no model's yes is enough for a step: each goes to the owner, at every power level. An owner who wants models to go on
 allowing scripts picks that in Settings ("scripts": "models"); the app then deletes the kept sign-in first, and there is no factory sign-in after.
-broker.py asks owner_only(), the app asks may_sign_in() and cleared(), and both sides hold one lock file: steps share it, a sign-in, a cart run and
+broker.py asks owner_only(), the app asks may_sign_in(), cleared() and, for the owner signing out, sign_out(), and both sides hold one lock file: steps share it, a sign-in, a cart run and
 the deleting have it alone. Whatever can't be told counts as the careful answer.
 
 A factory sign-in also needs RECORD, "boxed since install" (G10p). The installer writes it on a new Hive, out of every box's reach. It goes before the
@@ -11,7 +11,7 @@ first agent runs without the sandbox (go_bare) and before the first script a mod
 have left something in the account that waits for a sign-in. No record, for whatever reason, counts as having run bare.
 CLEAR, written with it, says that going bare still has things to delete first. Only that deleting removes it, so a Hive whose record went earlier, for a
 script a model allowed, still clears up."""
-import contextlib, fcntl, json, os, secrets, shutil, socket, stat, sys, time
+import contextlib, fcntl, json, os, secrets, shutil, signal, socket, stat, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,6 +27,8 @@ BASES = ("jlcpcb.com", "jlc.com", "lcsc.com", "easyeda.com", "jlc3dp.com", "jlcc
 CONFS = tuple(dict.fromkeys((HOME / ".config/hive", HOME / ".config/hive")))
 PROFILES = tuple(c / "jlc-profile" for c in CONFS) + tuple(HOME / ".cache/web-signed" / b for b in BASES)
 COOKIES = tuple(c / "secrets/jlcpcb-cookies" for c in CONFS)
+CACHES = tuple(HOME / ".cache" / c.name / "jlc-profile" for c in CONFS)      # pages Chrome kept outside a profile in ~/.config before cart_guard.mjs moved them inside: deleted, but no sign-in
+RUN, STOP = STATE / "shop.run", STATE / "shop.stop"        # who holds the lock for the factory's site, and the word to it to stop (sign_out)
 PASSWORDS = tuple(c / "secrets/jlcpcb" for c in CONFS)     # the owner typed it in a file themself: it counts, and only they delete it
 
 class Busy(Exception): pass
@@ -74,7 +76,13 @@ def may_sign_in(web=False):
     if models_allow(): return "you let models allow scripts, so this Hive keeps no factory sign-in"
     if not recorded(): return ("factory sign-in needs a Hive whose agents have been in the sandbox since it was installed, with every script allowed by you. "
                                "This one ran without that at some point, or is older than this rule: only a new install can sign in")
-    return ""
+    import agentlogin
+    return agentlogin.why()   # a Claude the owner starts must not run what an agent left in its folder
+
+def app_signs_in():
+    """This app can sign its owner in to the factory: its tool is here and nothing rules a sign-in out. The tool alone says nothing, since a release
+    carries it with cart-fill off. Whoever sends the owner to that button asks this first."""
+    return (HOME / "modules/dash/tools/shop_signin.mjs").is_file() and not may_sign_in()
 
 # ---- the lock
 def take(alone, wait=0.0):
@@ -92,6 +100,57 @@ def take(alone, wait=0.0):
         if time.monotonic() >= end: raise Busy
         time.sleep(0.2)
 
+# ---- who holds it: a cart run or a sign-in says so in RUN, so that sign_out() can stop that one and nothing else
+def _id(pid):
+    """[PID, when it started], or None: the number alone may be another program's by the time somebody reads it."""
+    try: return [pid, Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[19]]
+    except (OSError, IndexError): return None
+
+def _write(p, text):
+    t = p.with_name(f"{p.name}.{os.getpid()}.{secrets.token_hex(4)}")
+    try:
+        with os.fdopen(os.open(t, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f: f.write(text)
+        t.replace(p)
+    except BaseException: t.unlink(missing_ok=True); raise
+
+def note(token, runner=None, browser=None):
+    """The caller has the lock alone. TOKEN names this run, RUNNER is the process that will hear stop_asked(), BROWSER one that only a kill stops."""
+    _write(RUN, json.dumps({"token": token, "runner": _id(runner) if runner else None, "browser": _id(browser) if browser else None}))
+
+def stop_asked(token):
+    try: return STOP.read_text() == token
+    except (OSError, ValueError): return False
+
+def _holds(who):
+    """WHO, as _id() wrote it, still runs and has the lock file open."""
+    if not (isinstance(who, list) and len(who) == 2 and type(who[0]) is int and who[0] > 1 and _id(who[0]) == who): return False
+    try:
+        a = os.stat(LOCK, follow_symlinks=False)
+        for f in os.scandir(f"/proc/{who[0]}/fd"):
+            try: b = os.stat(f.path)
+            except OSError: continue
+            if (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino): return True
+    except OSError: pass
+    return False
+
+def _stop():
+    """Tell the cart run or sign-in that has the lock to end, and end its browser. False when neither has it."""
+    try: r = json.loads(RUN.read_text())
+    except (OSError, ValueError): return False
+    if not isinstance(r, dict) or not isinstance(r.get("token"), str): return False
+    hit = False; full = None
+    if _holds(r.get("runner")):
+        hit = True
+        try:
+            if not stop_asked(r["token"]): _write(STOP, r["token"])      # first, so the runner knows why its browser is gone
+        except OSError as e: full = e       # a full disk: without a browser to end there is no way to tell it
+    if _holds(r.get("browser")):
+        hit = True; pid = r["browser"][0]
+        try: os.killpg(pid, signal.SIGKILL) if os.getpgid(pid) == pid else os.kill(pid, signal.SIGKILL)     # its Chrome is in the same group
+        except ProcessLookupError: pass
+    elif full: raise full
+    return hit
+
 def _in_use(profile):
     """A Chrome is running on PROFILE: its SingletonLock names the machine and the process."""
     try: host, _, pid = os.readlink(profile / "SingletonLock").rpartition("-")
@@ -99,7 +158,7 @@ def _in_use(profile):
     if host != socket.gethostname() or not pid.isdigit(): return True
     try: os.kill(int(pid), 0)
     except ProcessLookupError: return False
-    except OSError: return True
+    except OSError: pass       # another account's
     try: return os.fsencode(profile) in Path(f"/proc/{int(pid)}/cmdline").read_bytes()   # else the number is another program's by now
     except OSError: return True
 
@@ -117,14 +176,15 @@ def cleared(wait=5.0, bare=False, due=lambda: True):
         if not due(): yield None; return
         for p in PASSWORDS:
             if there(p): raise Refused(f"your factory password is saved in {p}: delete that file first, {then}")
-        for p in PROFILES + ((cartpack.CARTS,) if bare else ()):
+        runs = [] if bare else [q for d in _carts() for q in (d, d / "run")]      # the page pictures of the cart runs: address and prices
+        for p in (*PROFILES, *CACHES, cartpack.CARTS, *runs):
             if _link(p): raise Refused(f"{p} is a link, so I left it: delete what it leads to first")
             if _in_use(p): raise Refused(f"a browser has the kept sign-in open: close it first. If none is open, delete {p / 'SingletonLock'}")
         if bare: _web()   # one that can't be read is said before anything is deleted
         did = {"was": None, "now": None}
         try:
             for p in COOKIES: p.unlink(missing_ok=True)
-            for p in PROFILES + ((cartpack.CARTS,) if bare else ()):
+            for p in PROFILES + CACHES + ((cartpack.CARTS,) if bare else tuple(runs[1::2])):
                 if there(p): shutil.rmtree(p)
             if bare: did["was"], did["now"] = _new_secret()
             RECORD.unlink(missing_ok=True)
@@ -135,6 +195,60 @@ def cleared(wait=5.0, bare=False, due=lambda: True):
             try: CLEAR.unlink(missing_ok=True)
             except OSError as e: raise Refused(f"couldn't note that the kept sign-in is gone ({e.strerror or e}), so nothing runs without the sandbox yet")
     finally: os.close(fd)
+
+def sign_out(wait=45.0):
+    """The owner signs this Hive out of the factory (G10ak): a cart run or a sign-in that is open is stopped, then the kept sign-in and the page pictures of the
+    cart runs are deleted. RECORD, the settings and the app's session stay, so the owner can sign in again. Works with cart-fill off too.
+    Returns {"was": there was a sign-in, "stopped": something was stopped, "password": a file with the owner's own password, which only they delete, or None}.
+    Raises Busy when a script runs outside the sandbox or what was stopped doesn't end, Refused with the sentence for the owner."""
+    def links():
+        for p in PROFILES + CACHES + COOKIES + (cartpack.CARTS,):
+            if _link(p): raise Refused(f"{p} is a link, so I left it: delete what it leads to first")
+    links(); end = time.monotonic() + wait; quiet = time.monotonic() + min(wait, 5.0); stopped = False
+    while True:
+        try: fd = take(True); break
+        except Busy: pass
+        except OSError as e: raise Refused(f"couldn't check that nothing is using the sign-in ({e.strerror or e})")
+        try: hit = _stop()
+        except OSError as e: raise Refused(f"couldn't stop what is using the sign-in ({e.strerror or e})")
+        now = time.monotonic()
+        if hit: stopped = True; quiet = now + 5.0
+        if now >= min(end, quiet): raise Busy
+        time.sleep(0.1)
+    try:
+        for p in (RUN, STOP): p.unlink(missing_ok=True)
+        links(); end = time.monotonic() + 5
+        for p in PROFILES:
+            while _in_use(p):      # a Chrome that was just killed takes a moment
+                if time.monotonic() >= end: raise Refused(f"a browser has the kept sign-in open: close it first. If none is open, delete {p / 'SingletonLock'}")
+                time.sleep(0.1)
+        was, bad = any(map(there, PROFILES + COOKIES)), []
+        failed = lambda f, p, e: bad.append((p, e[1]))      # and goes on with the rest
+        for p in COOKIES:
+            try: p.unlink(missing_ok=True)
+            except OSError as e: bad.append((p, e))
+        for p in PROFILES + CACHES:
+            if there(p): shutil.rmtree(p, onerror=failed)
+        for d in _carts():
+            if _link(d): bad.append((d, "it is a link")); continue
+            try: _cut_off(d)
+            except OSError as e: bad.append((d / "run.json", e))
+            if _link(d / "run"): bad.append((d / "run", "it is a link"))
+            elif there(d / "run"): shutil.rmtree(d / "run", onerror=failed)
+        if bad: raise Refused(f"couldn't delete or change all of it: {bad[0][0]} ({getattr(bad[0][1], 'strerror', None) or bad[0][1]})")
+        return {"was": was, "stopped": stopped, "password": next((str(p) for p in PASSWORDS if there(p)), None)}
+    except OSError as e: raise Refused(f"couldn't delete the kept sign-in ({e.strerror or e})")
+    finally: os.close(fd)
+
+def _carts():
+    try: return sorted(d for d in cartpack.CARTS.iterdir() if d.is_dir())
+    except FileNotFoundError: return []
+
+def _cut_off(d):
+    """The lock is ours, so no cart run is on: a run.json that says "running" is one that never got to write its end. "maybe" stays."""
+    try: r = json.loads((d / "run.json").read_text())
+    except (OSError, ValueError): return
+    if isinstance(r, dict) and r.get("state") == "running": _write(d / "run.json", json.dumps({**r, "state": "failed", "code": "stopped"}) + "\n")
 
 def _link(p):
     """P is a link. Path.is_symlink() raises on a folder we may not read (before Python 3.14); there, deleting says why it can't."""
@@ -179,7 +293,8 @@ def go_bare(wait=0.0):
 
 def signin(cmd, web=False):
     """Become CMD, a sign-in or a cart run, with the lock held for as long as it lives. Run it in a unit
-    of its own, inside systemd-run and not around it: Node doesn't pass the lock to what it starts, and the unit's end ends that too."""
+    of its own, inside systemd-run and not around it: Node doesn't pass the lock to what it starts, and the unit's end ends that too.
+    SHOP_CHROME names the Chrome to start, counted again here; without it CMD starts the machine's own."""
     why = may_sign_in(web)
     if not why:
         try: fd = take(True, 3.0)
@@ -188,7 +303,15 @@ def signin(cmd, web=False):
         else:
             why = may_sign_in(web)   # again, now that nothing can change it
             if not why:
+                import shopchrome       # here, not above: it imports this file
+                try: own = shopchrome.use()
+                except shopchrome.Bad: why = "the Chrome this Hive fetched isn't the one it should be, so it won't start: fetch it again"
+            if not why:
+                os.environ.pop("SHOP_CHROME", None)
+                if own: os.environ["SHOP_CHROME"] = own
                 os.set_inheritable(fd, True)
+                try: note(secrets.token_hex(8), browser=os.getpid())      # CMD keeps this process's number
+                except OSError: pass       # a full disk: sign_out() says busy until this ends
                 try: os.execvp(cmd[0], cmd)
                 except OSError as e: why = f"can't start the browser: {e.strerror or e}"
     print(json.dumps({"t": "error", "why": why}), flush=True)   # the line the app's sign-in window reads (dash.py ShopSignin.read)

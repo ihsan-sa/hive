@@ -160,6 +160,13 @@ def relay(ln, path):
         c, _ = ln.accept()
         threading.Thread(target=serve, args=(c, path), daemon=True).start()
 
+def in_box():
+    """Is bwrap this pid namespace's first process? Started without a sandbox (a test's stand-in for bwrap did it), the kill at the end of main() would hit
+    every process of this account, its systemd too. When in doubt, no: at worst a leftover holds the sandbox open."""
+    try:
+        with open("/proc/1/comm") as f: return f.read().strip() == "bwrap"
+    except OSError: return False
+
 def main():
     args, login = sys.argv[1:], None
     if args[0] == "--login": login, args = args[1:4], args[4:]
@@ -186,8 +193,9 @@ def main():
         try: _, st = os.waitpid(kid, 0); break
         except InterruptedError: pass
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    try: os.kill(-1, signal.SIGKILL)  # everything else in this pid namespace; not this process, not init
-    except OSError: pass
+    if in_box():
+        try: os.kill(-1, signal.SIGKILL)  # everything else in this pid namespace; not this process, not init
+        except OSError: pass
     os._exit(os.waitstatus_to_exitcode(st) & 255 if os.waitstatus_to_exitcode(st) >= 0 else 128 - os.waitstatus_to_exitcode(st))
 
 if __name__ == "__main__": main()

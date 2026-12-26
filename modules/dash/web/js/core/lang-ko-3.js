@@ -235,7 +235,6 @@ export default {
   "Show the conversation list": "대화 목록 표시",
   "Hide or show the conversation list in Chat": "채팅에서 대화 목록 숨기기 또는 표시",
   "set up once, but its sign-in has ended; sign in again": "한 번 설정되었지만 로그인이 만료되었습니다. 다시 로그인하세요",
-  "Wardens run on Claude, and this Hive has no Claude login signed in. So there's no warden: every step comes to you, whichever level is set.": "감시자는 Claude로 실행되는데, 이 Hive에는 로그인된 Claude 계정이 없습니다. 그래서 감시자가 없으며, 어떤 수준으로 설정되어 있든 모든 단계가 나에게 전달됩니다.",
   "Every 5 minutes": "5분마다",
   "Every 15 minutes": "15분마다",
   "Every 6 hours": "6시간마다",

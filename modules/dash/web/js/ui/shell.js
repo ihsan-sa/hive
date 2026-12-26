@@ -9,7 +9,7 @@ import { S, can, needsAccount, poll } from "../core/store.js";
 import { simpleOn, setSimple } from "../core/simple.js";
 import { accountUse, activeUse, endingLogin, fresh7, inUse, ready, runOut, runway, totalUse, limitStop, liveHelpers } from "../core/model.js";
 import { helperCount } from "./helpers.js";
-import { ago, clock, dayName, dur, lostText, now, plural, stamp } from "../core/format.js";
+import { ago, clock, dayName, dur, lostText, now, plural, stamp, weekday } from "../core/format.js";
 import { href, parse } from "../core/router.js";
 import { layout, moreGroups, rowItems } from "../core/nav.js";
 import { getTheme, cycleTheme, setTheme, THEMES } from "../core/theme.js";
@@ -83,23 +83,56 @@ function simpleBits() {
 /** The week used, as a small ring: two circles, the second dashed to the share used. */
 const ring = pct => s("svg", { class: "top-ring", viewBox: "0 0 16 16", "aria-hidden": "true" },
   s("circle", { cx: 8, cy: 8, r: 6, fill: "none", stroke: "var(--line)", "stroke-width": 2.5 }),
-  s("circle", { cx: 8, cy: 8, r: 6, fill: "none", stroke: pct <= 10 ? "var(--bad)" : pct <= 25 ? "var(--warn)" : "var(--data)", "stroke-width": 2.5, "stroke-linecap": "round",
+  pct == null ? null : s("circle", { cx: 8, cy: 8, r: 6, fill: "none", stroke: pct <= 10 ? "var(--bad)" : pct <= 25 ? "var(--warn)" : "var(--data)", "stroke-width": 2.5, "stroke-linecap": "round",
     "stroke-dasharray": `${(Math.min(100, Math.max(0, pct)) * 0.377).toFixed(1)} 37.7`, transform: "rotate(-90 8 8)" }));
 /** A pill that opens a page: the whole pill is the link (a stretched anchor), so the pill keeps the bar's own look. */
 const goPill = (to, say, attrs, ...kids) => h("span", { ...attrs, class: "top-pill" }, ...kids, h("a", { class: "top-pill-go", href: to === "usage" && document.documentElement.dataset.look === "a" ? href("now", "usage") : href(to), "aria-label": say, title: attrs.title || say }));
 /** Voice call with the Hive from any page: the same call as the composer's phone button, with nobody picked, so the Hive answers and can put you through. */
 const callBtn = () => phoneReady() && can("post") ? button("Call the Hive", () => { if (!inCall()) startCall({ to: null }); },
   { kind: "icon", size: "s", icon: "phone", cls: "top-call", title: "Voice call with the Hive. Ask it anything, or ask to be put through to whoever is working on something." }) : null;
+/** The usage line in look A's sidebar foot: one figure and when it stops, in one sentence. A newcomer read "84% left this week · out in 9.7h" as two answers
+ * that clash (E494). The 5-hour window speaks only when it is the one about to stop the work; every figure stays in the line's title and on Usage.
+ * The run-out time is a guess from the pace, so it is a whole hour today and a weekday after that, not minutes that move at each reading. */
+function usageLine(left, left5, back5, out, lasts) {
+  const HOUR = 36e5, t = now(), at = t + out, day = x => new Date(x).toDateString(), hour = x => clock(Math.ceil(x / HOUR) * HOUR).replace(/^(\d+):00(?=\s)/, "$1");
+  if (left5 != null && left5 <= 25 && left5 < left && !(out != null && t + out < back5)) return `Usage: ${left5}% left, more at ${clock(back5)}`;
+  if (out == null) return lasts ? `Usage: ${left}% left, enough for this week` : `Usage: ${left}% left this week`;
+  if (out < HOUR) return `Usage: ${left}% left, may run out in an hour`;
+  if (out < 12 * HOUR || day(at) === day(t)) return `Usage: ${left}% left, may run out by ${hour(at)}`;
+  return out < 144 * HOUR ? `Usage: ${left}% left, may run out on ${weekday(at)}` : `Usage: ${left}% left, may run out in 6 days`;
+}
+/** The usage line keeps its answer until it has been out of date for 30 minutes. The run-out time is a guess that moves with every reading, and near an edge
+ * the line said Thu, Fri and Thu again within the hour (E499: 217 changes in a week). A new answer shows at once when either one is within the hour, when the
+ * accounts or their lines changed, when the share left jumped, or when nobody has looked for an hour. at: when it runs out (ms), null when it lasts;
+ * say(at): the line for it. was: what the last look returned, {at, key, left, seen, since}. */
+export function holdOut(was, at, key, left, say, t = now()) {
+  const near = x => x != null && x - t < 36e5, fresh = { at, key, left, seen: t };
+  if (!was || was.key !== key || !(t - was.seen < 36e5) || Math.abs(was.left - left) > 5 || near(at) || near(was.at) || say(at) === say(was.at)) return fresh;
+  const since = was.since ?? t;
+  return t - since >= 18e5 ? fresh : { ...was, left, seen: t, since };
+}
+/** runOut with its answer held, {at (ms from now), how, lasts}. Kept in the tab, so a reload goes on from it. */
+function steadyOut(U, all, left) {
+  const ro = runOut(U); if (!ro) return null;
+  const t = now(), KEY = "usageLine", key = JSON.stringify([U.login_order && U.login_order.mode, U.stop_pct, all.map(l => [l.name, !!l.paused, l.stop])]);
+  let was = null; try { was = JSON.parse(sessionStorage.getItem(KEY)); } catch (e) { /* no storage: nothing is held */ }
+  const v = holdOut(was, ro.at == null ? null : t + ro.at, key, left, at => usageLine(left, null, null, at == null ? null : at - t, true), t);
+  try { sessionStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* as above */ }
+  return { at: v.at == null ? null : v.at - t, how: ro.how, lasts: v.at == null };
+}
 /** What's left on the accounts in use now, for the top bar's pill and look A's sidebar foot; null before usage is known. */
 export function usageLeft() {
   const all = logins(), tot = totalUse(all), act = activeUse(S.usage || { logins: all });
   if (!act || !act.parts.length) return null;   // in use but not read yet: no figure, not 100% (nightly, 11302003b04e)
   const left = Math.max(0, 100 - Math.round(act.pct)), left5 = act.five ? Math.max(0, 100 - Math.round(act.five.pct)) : null;
   const names = act.ls.map(l => l.name + (l.plan ? " " + l.plan : "")).join(", ");
-  const ro = runOut(S.usage || { logins: all }), out = ro && ro.at != null ? ro.at : null;
+  const ro = steadyOut(S.usage || { logins: all }, all, left), out = ro && ro.at != null ? ro.at : null;
   const title = `Left on the accounts in use now (${names}): ${left}% of this week` + (left5 != null ? `, ${left5}% of the 5-hour window` : "") + (out != null ? `. At ${ro.how === "week" ? "this week's average" : "the last 6 hours'"} pace it runs out in about ${dur(out)}, ${clock(now() + out)}` : ro && ro.lasts ? ". At this pace it lasts until the week resets" : "") + (tot ? `. All accounts together: ${Math.max(0, 100 - Math.round(tot.pct))}% left` : "") + ". Open Usage";
-  return { left, left5, out, title, low: left <= 10 || (left5 != null && left5 <= 10) };
+  const line = usageLine(left, left5, act.five && act.five.r, out, !!(ro && ro.lasts)), shown = / more at /.test(line) ? left5 : left;
+  return { left, left5, out, title, line, shown, low: left <= 10 || (left5 != null && left5 <= 10) };
 }
+/** Signed in to Claude, but no account in use has a reading yet: look A's foot says so in place of a figure. */
+export const usageUnread = () => { const act = activeUse(S.usage || { logins: logins() }); return !!act && !act.parts.length; };
 export { ring as usageRing };
 function appBits() {
   const n = S.running.size, stop = hiveStopped(), u = usageLeft();
@@ -136,7 +169,7 @@ function bandNow(current, update) {
   bandOn = null;
   const row = band(current, update);
   // only on a fresh, whole answer: lost contact, or a first draw before the data is in, says nothing about the states
-  if (!S.failed && S.fresh && S.live && (S.usage || S.usageFailed)) for (const k of BANDS) if (k !== bandOn) forget(k);
+  if (!S.failed && S.fresh && S.live && S.app.can && (S.usage || S.usageFailed)) for (const k of BANDS) if (k !== bandOn) forget(k);
   return row;
 }
 /** The button that opens Settings and starts the sign-in there (views/settings.js, accounts/signin). Pressed with that page already open, as after
@@ -148,7 +181,7 @@ function signInButton(label, update) {
 /** In the last week of a Claude sign-in: when it ends, and the button that starts the new one (views/settings.js, accounts/signin). Its words change
  * when the day is tomorrow and again on the day itself, so a line put away comes back then. Only for someone who can sign in. */
 function endingBand(update) {
-  const l = can("logins") ? endingLogin() : null; if (!l) return null;
+  const l = S.app.can && can("logins") ? endingLogin() : null; if (!l) return null;   // S.app.can: before /api/app answers, can() says yes to all, a guest too
   const days = Math.round((new Date(l.ends).setHours(0, 0, 0, 0) - new Date(now()).setHours(0, 0, 0, 0)) / 864e5);   // calendar days, here; round: a clock change makes one of them 23 or 25 hours
   const when = (days < 1 ? `today at ${clock(l.ends)}` : days < 2 ? "tomorrow" : dayName(l.ends)).replace(/\.$/, ""), one = l.only || simpleOn();
   return stateBand("band.ending", "warn", statusDot("limited"), [one ? `Your Claude sign-in ends ${when}.` : `The Claude sign-in for ${l.name} ends ${when}.`,

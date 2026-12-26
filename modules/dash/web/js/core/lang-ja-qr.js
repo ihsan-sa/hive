@@ -11,7 +11,7 @@ const SELF = {
   "Set up with Tailscale": "Tailscale で設定",
   "Choose devices": "デバイスを選ぶ",
   "Checking Tailscale…": "Tailscale を確認しています…",
-  "Couldn't check Tailscale here: ": "ここでは Tailscale を確認できませんでした: ",
+  "Couldn't check Tailscale here:": "ここでは Tailscale を確認できませんでした:",
   "Step 1 of 3": "ステップ 1/3",
   "Step 2 of 3": "ステップ 2/3",
   "Step 3 of 3": "ステップ 3/3",

@@ -14,6 +14,11 @@ THIN = 200
 ARCHIVE = "https://archive.org"   # the tests replace this
 
 
+def links_in(cell):
+    """The web addresses in a cell. A comma can be part of one (.../wiki/Denison,_Texas); it ends one only before a space, the end or the next address."""
+    return [u.rstrip(",") for u in re.findall(r"https?://(?:(?!,+https?://)[^\s;|])+", cell or "")]
+
+
 def _looks_blocked(parsed):
     """A challenge page is short and says so. A long page mentioning captcha is just a page."""
     text, title = parsed["text"], parsed["title"]

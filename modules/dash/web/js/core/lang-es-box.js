@@ -1,7 +1,6 @@
 // es: words of the sends that go through root's signed box (ui/writer.js Ask, ui/docviewer.js notes, ui/feedback.js, ui/message.js Edit)
 const W = {
   "Ask the old machine again for what failed, once its cause is fixed": "Vuelve a pedir a la máquina antigua lo que falló, una vez arreglada la causa",
-  "Copies your words and opens your signed box replying to this message: paste them, change them and send": "Copia tus palabras y abre tu cuadro firmado respondiendo a este mensaje: pégalas, cámbialas y envía",
   "Drafted for you: copy it into the box and change what you like.": "Redactado para ti: cópialo en el cuadro y cambia lo que quieras.",
   "Feedback form": "Formulario de comentarios",
   "File editor": "Editor de archivos",
@@ -11,7 +10,6 @@ const W = {
   "Send again": "Enviar de nuevo",
   "The pictures of your boxes didn't attach": "Las imágenes de tus recuadros no se adjuntaron",
   "the dash didn't take it": "el panel no lo aceptó",
-  "This goes to your own Hive, in the conversation called feedback, signed as you by root's box. The picture and the page go under it. It isn't sent to the makers of Hive.": "Esto va a tu propio Hive, a la conversación llamada feedback, firmado por ti mediante el cuadro de root. La imagen y la página van debajo. No se envía a los creadores de Hive.",
   // the file preview's notes through the box (preview/markup.js, ab923 1201): js/preview isn't in lang_left's scan, so these are by hand
   "A draft: it goes to the chat only when you press Send.": "Un borrador: va al chat solo cuando pulsas Enviar.",
   "Drafts: they go to the chat only when you press Send.": "Borradores: van al chat solo cuando pulsas Enviar.",

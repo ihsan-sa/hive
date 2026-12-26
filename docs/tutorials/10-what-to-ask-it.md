@@ -1,4 +1,5 @@
 # 10. What to ask it
+<!-- description: Ten jobs to give a Claude Code agent, with messages to paste: a web page, a researched report, an overnight run that fixes failing tests, a circuit board. -->
 
 Ten jobs to try. Paste the message and put your own words in the [brackets].
 
