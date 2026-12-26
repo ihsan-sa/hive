@@ -7,6 +7,7 @@ import { mdPlain } from "../core/format.js";
 import { waitsIn, asksThem, opensAt } from "../core/needs.js";
 import { answerer, lineText, rowLift } from "../views/comms.js";
 import { decideBar, needKind, picksToo } from "./quick.js";
+import { ownBar } from "./threadmeta.js";
 import { pickBar, picked, pickSent } from "./pick.js";
 import { button } from "./kit.js";
 import { foldButton, foldLine, rowKeys } from "./optrow.js";
@@ -25,10 +26,10 @@ const stem = t => { const m = /^(.{12,}?)[\s:,;–-]*(?:^|[\s:])\(?([a1])[).]\s.
 const askOf = x => (x.st && x.st.post && x.st.post.id) || opensAt(x.w) || null;
 
 /** The questions the card shows for a conversation: [{key, id, x}], those in the count first. [] where it doesn't show (the classic look, no way to
- *  post, the list not read yet). One with an approval card of its own is left to that card. */
+ *  post, the list not read yet). A request the approval card says more about (threadmeta.js ownBar) is left to that card. */
 export function chatAsks(th) {
   if (!th || !lookA() || !can("post")) return [];
-  const held = new Set(can("stop") ? (S.approvals || []).filter(a => a.thread === th && a.state === "pending" && a.post).map(a => a.post) : []);
+  const held = new Set(can("stop") ? (S.approvals || []).filter(a => a.thread === th && a.state === "pending" && a.post && ownBar(a)).map(a => a.post) : []);
   const open = waitsIn(th).filter(x => x.w && (x.where === "now" || x.where === "older") && asksThem(x.st) && !held.has(askOf(x)) && !held.has(x.w.post)
     && !pickSent(askOf(x)));   // answered here with one tap: the message shows the answer
   const all = open.map(x => x.w);
@@ -36,10 +37,6 @@ export function chatAsks(th) {
 }
 /** Does the card already show what this post asks? */
 export const cardHas = (asks, p) => asks.some(a => a.id === p.id || a.x.w.post === p.id || (stepLine(p) && sameAct(mdPlain(a.x.text).replace(/^[^:]{0,60}:\s*/, ""), stepLine(p))));
-/** Did the person already put this post's ask away (Done, Not needed, Later), or did the look fold it? Then the open list over the box doesn't bring it back:
- *  the card above went on the press and the same ask stood there again in other colours (12251932e3da). A put-away older than the post doesn't count. */
-export const putOff = (th, p) => ((S.foci && S.foci.later) || []).some(e => e && (e.key === "p:" + p.id || ((e.at || 0) * 1e3 >= p.t && e.th === th && stepLine(p) && sameAct(String(e.text || "").replace(/^[^:]{0,60}:\s*/, ""), stepLine(p)))))
-  || waitsIn(th).some(x => x.where === "aside" && x.w.post === p.id);
 /** The asking message keeps no second set of answer buttons while the card has them; one already tapped there keeps its countdown and Undo. */
 export function hushPicks(box, asks) {
   for (const el of box.querySelectorAll(".msg [data-pick]")) el.toggleAttribute("data-dup", !picked({ id: el.dataset.pick }) && asks.some(a => a.id === el.dataset.pick));

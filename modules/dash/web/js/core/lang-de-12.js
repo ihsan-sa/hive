@@ -17,6 +17,7 @@ const msgW = (head, mine, who) => {
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
 const SELF = {
+  "This page has no room left to keep more.": "Auf dieser Seite ist kein Platz mehr, um noch mehr zu speichern.",   // rich/keep.js: a chat page that saves too much
   "How to update": "So aktualisierst du",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "Dieser Link wurde deaktiviert. Du kannst weiter lesen, was hier steht, aber es kommen keine neuen Nachrichten mehr an.",
   "Can't reach the conversation right now. Trying again…": "Das Gespräch ist gerade nicht erreichbar. Neuer Versuch…",

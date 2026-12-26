@@ -1,11 +1,15 @@
 // Navigation: the frame can't send itself to an outside URL because the app page's own CSP has frame-src 'self' (no navigate-to exists);
 // drive_rich checks it, and fails if the page is served without that CSP (use test/serve_csp.py).
 // An html fence as a live page the person opens: a sandboxed frame with an opaque origin and no network. It can't see this page,
-// its cookie or the board. All it can do is send the two small messages below, and those only ever become numbers and short text.
+// its cookie or the board. All it can do is send the small messages below: those become numbers and short text, and what the page keeps
+// for itself (keep.js), which only the same page gets back.
 import { h, tr } from "../core/dom.js";
 import { figure } from "./figure.js";
 import { sigOf } from "./math.js";
 import { post as apiPost, can } from "../core/store.js";
+import { parse } from "../core/router.js";
+import { slot, adopt, keepFor, keepScript } from "./keep.js";
+import { whoNow, whose } from "../core/offline.js";
 
 const MAX = 1000000, MAX_H = 1200, MIN_H = 80, MSG_MAX = 4000, ST = new Map();
 const stateOf = k => { let s = ST.get(k); if (!s) { ST.set(k, s = { open: false, px: 0, values: null, vb: null }); if (ST.size > 200) ST.delete(ST.keys().next().value); } return s; };
@@ -155,8 +159,8 @@ function kit(scheme) {
     + `const pick=()=>cs==="dark"||(cs!=="light"&&q.matches)?P.d:P.l;Object.defineProperty(hive,"color",{get:pick,enumerable:true});hive.dark=()=>pick()===P.d;})();<\/script>`
     + `<script>window.hive&&(${kitDraw})();<\/script>`;
 }
-const docOf = (code, dark) => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}">`
-  + `<style>html{color-scheme:${dark ? "dark" : "light"}}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>${HELPER}${kit(dark ? "dark" : "light")}${code}`;
+const docOf = (code, dark, key) => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}">`
+  + `<style>html{color-scheme:${dark ? "dark" : "light"}}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>${HELPER}${keepScript(key)}${kit(dark ? "dark" : "light")}${code}`;
 
 // A page in a tab of its own: a small wrapper page from this tab (a blob: address) holding the same sandboxed frame, so the page
 // still runs with no origin and no network. It isn't told the dash's theme or asked for its height: it follows the system, like any page.
@@ -200,11 +204,12 @@ export function cleanValues(v) {
 }
 const valuesText = v => Object.entries(v).map(([k, x]) => `${k} = ${x}`).join(", ");
 
-// One listener for every frame. Only that frame's own window is believed, and only for these two shapes.
+// One listener for every frame. Only that frame's own window is believed, and only for these shapes.
 const FRAMES = new WeakMap(); let listening = false;
 function onMessage(e) {
   const f = e.source && FRAMES.get(e.source), d = e.data;
   if (!f || e.origin !== "null" || !d || typeof d !== "object" || d.hive !== 1) return;
+  if (d.type === "keep") { f.keep(d.d); return; }   // not counted with the rest: keep.js queues them, so a busy page loses no entry
   try { if (JSON.stringify(d).length > MSG_MAX) return; } catch { return; }
   const now = performance.now(); if (now - f.t > 1000) { f.t = now; f.n = 0; } if (++f.n > 30) return;
   if (d.type === "height" && typeof d.px === "number" && isFinite(d.px)) f.height(d.px, d.vh);
@@ -215,7 +220,7 @@ function onMessage(e) {
 // ---- versions: an agent changing a page it posted posts the whole page again, with the same title in the same chat.
 // The newest copy is the page, with ‹ n / m › back to the older ones; an older copy says a newer one is further down.
 // The chat view builds the series from the pages it shows (artifactSeries), so a reply hidden behind Edit or Retry arrows is not a version.
-const SERIES = new Map(), COPY = new Map(), LIVE = new Set();
+const SERIES = new Map(), COPY = new Map(), LIVE = new Set(), NAMES = new Map();   // NAMES: chat -> page -> the names its entries are kept under (keepNames)
 let CUR = null, VIEW = null, COLLECT = null;
 export const chatCtx = () => CUR;
 // A page's name: its fence title=, else its own <title> or first heading. A page with none is not part of a series.
@@ -249,11 +254,17 @@ export function artifactSeries(th, pages) {
   for (const pg of pages) {
     const nm = namesOf(pg.title, pg.code); if (!nm.t && !nm.n) continue;
     let s = find(nm);
-    if (!s) { s = { name: nm.t || nm.n, titles: new Set(), inners: new Set(), codes: [] }; all.push(s); }
-    if (nm.t) s.titles.add(nm.t); if (nm.n) s.inners.add(nm.n);
+    if (!s) { s = { name: nm.t || nm.n, titles: new Set(), inners: new Set(), bare: new Set(), codes: [] }; all.push(s); }
+    if (nm.t) s.titles.add(nm.t); if (nm.n) s.inners.add(nm.n); if (!nm.t) s.bare.add(nm.n);
     const l = s.codes; if (!l.length || l[l.length - 1] !== pg.code) l.push(pg.code);
     pg.key = th + "\0" + all.indexOf(s) + "\0" + s.name; pg.at = l.length - 1;
   }
+  const names = new Map(); NAMES.delete(th); NAMES.set(th, names); if (NAMES.size > 8) NAMES.delete(NAMES.keys().next().value);
+  // Every version of a page keeps its entries under one name: its title=, of which a series has one at most, else the name inside it. A page that got its
+  // title= later takes over what was kept under the name inside; when two pages held that name, the first of them does.
+  const first = new Map(); for (const s of all) for (const n of s.bare) if (!first.has(n)) first.set(n, s);
+  for (const s of all) { const [t] = s.titles; s.keep = t ? ["t:" + t, ...[...s.bare].filter(n => first.get(n) === s).map(n => "n:" + n)] : ["n:" + s.name]; }
+  for (const pg of pages) if (pg.key) names.set(copyKey(pg.id, pg.code), all[+pg.key.split("\0")[1]].keep);
   for (const [i, s] of all.entries()) by.set(i + "\0" + s.name, s.codes);
   for (const [k, c] of [...COPY]) if (c.th === th) COPY.delete(k);
   for (const k of [...SERIES.keys()]) if (k.startsWith(th + "\0")) SERIES.delete(k);
@@ -293,12 +304,20 @@ function drawArtifact(code, title, st, box, ver) {
     const dark = isDark();
     frame.style.colorScheme = dark ? "dark" : "light";
     frame.style.height = (st.px || 240) + "px";
-    frame.srcdoc = docOf(code, dark);
+    // the thread is read here, not when drawn: a reply's first draw has no chat context yet
+    // Every message (~all) and one agent's messages (@name) mix chats, so nothing says which chat a page there is from, and it keeps nothing
+    const view = wrap.closest(".cm-msgs") && parse().arg || "", th = ver?.th || shTh || (/^[~@]/.test(view) ? "" : view);
+    const nm = namesOf(title, code), names = ver && NAMES.get(th)?.get(copyKey(ver.id, code)) || (nm.t ? ["t:" + nm.t] : nm.n ? ["n:" + nm.n] : []);
+    let key = "";
+    const fill = to => { const l = names.map(n => slot(th, n)); key = l[0] || ""; adopt(key, l.slice(1)); to.srcdoc = docOf(code, dark, key); };
+    // right after the app starts it isn't known yet who is signed in: a page that could keep something waits for that, 5 s at most
+    if (!th || !names.length || whoNow()) fill(frame); else { const to = frame; whose().then(() => { if (frame === to) fill(to); }); }
     wrap.prepend(frame);
     if (!listening) { listening = true; addEventListener("message", onMessage); }
     wrap.style.minHeight = "";
     const me = frame, f = {
-      t: 0, n: 0, vh: null, k: 0,
+      t: 0, n: 0, kt: 0, kn: 0, vh: null, k: 0,
+      keep: d => { keepFor(key, d); },
       height: (px, vh) => { if (frame !== me || box.hasAttribute("data-folded")) return; const v = nextHeight(st, f, px, vh); if (v == null) return; st.px = v; me.style.height = v + "px"; },
       // the reader's wheel or touch in the page: the chat can't hear it, and needs to, or it pulls a reader who scrolled up back to the end
       hand: () => { if (me.isConnected) me.dispatchEvent(new Event("rc-hand", { bubbles: true })); },

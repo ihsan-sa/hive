@@ -725,8 +725,11 @@ def state(recs=None, pri=None, posts=None, at=None):
             was = {norm(t): a for k in ("now", "lately") for t, a in zip(prev.get(k) or [], prev.get(k + "_at") or [])}
             for k in ("now", "lately"): parts[k + "_at"] = [was.get(norm(t), r.get("at")) for t in parts[k]]
             # Now lines that read as the person's to do: the page lists them as waiting on them. One that says in other words what a
-            # Needs you line already says is that ask, not a second one (same_ask).
-            parts["hidden"] = [i for i, t in enumerate(parts["now"]) if reads_as_ask(t) and not any(same_ask(t, n) for n in parts["needs"])]
+            # Needs you line already says is that ask, not a second one. Both are on one card, so near_key's lower bar holds them together: at same_ask's
+            # a router line stood under its own ask with a Done button after the person had put the ask off (2026-12-26; every pair on every card since
+            # 19 Nov was read: the lower bar joins 19 more, 10 of them since 1 Dec, and each of those Now lines was an ask its card listed already).
+            asks = [ask_key(n) for n in parts["needs"]]
+            parts["hidden"] = [i for i, t in enumerate(parts["now"]) if reads_as_ask(t) and not any(near_key(ask_key(t), n, 3) for n in asks)]   # 3: two asks of one topic share its two words ("Rug tool: pick a colour" and "Rug tool: pay the shipping")
             f["summary"] = {"text": text, "from": r.get("from"), "at": r.get("at"), **parts}
     # The person's looks, at a focus's page or at the home (look() above keeps the visit); since_seen() turns a record into the time
     # their "new" marks count from.
@@ -1725,7 +1728,8 @@ def main(argv=None):
                 append({"kind": "lead", "focus": f["id"], "text": aligned(ld, text)[:LEAD_CUT]})
             st = state(); f = find(st, f["id"]); flags = [i for i in lint(st, only=f["id"]) if i["kind"] != "stale"]
             was = [x.strip() for x in (sm["text"] if sm else "").splitlines() if x.strip() and x not in text.splitlines()]   # L172i: echo the change, so no show is needed to check it
-            echo = "".join(f"\n  was: {x[:200]}" for x in was) + f"\n  now: - {' '.join(re.sub(r'^[-*•]\s+', '', ' '.join(a.text).strip()).split())}"
+            now_line = " ".join(re.sub(r"^[-*•]\s+", "", " ".join(a.text).strip()).split())   # outside the f-string: Python before 3.12 reads no backslash in its braces
+            echo = "".join(f"\n  was: {x[:200]}" for x in was) + f"\n  now: - {now_line}"
             print((f"{how}: a line on {f['id']}" if a.done else f"{how} a Now line on {f['id']}") + (", In short set" if a.lead else (f"; In short still reads: \"{f['lead']['text'][:160]}\" (rewrite with --card-lead if your line changes it)" if f.get("lead") else "")) + echo
                   + (f"\nreads wrong on the person's page, fix when you can:\n{fmt_lint(flags, 3)}" if flags else ""))
             put_away(f["id"], [n for n in parse_summary(text)["needs"] if n not in parse_summary(sm["text"] if sm else "")["needs"]])

@@ -68,7 +68,7 @@ hive verify ID: does this post carry a good signature from a key root has pinned
 
 ## hive who
 
-who's running Flags: `--usage`: also the logins' weekly usage (the starter paces on it; agents needn't).
+who's running, and on what: each agent's thread and its title, its last hive me line and how old that is, and the folders it changed last in the past day Flags: `--usage`: also the logins' weekly usage (the starter paces on it; agents needn't).
 
 ## hive wait
 

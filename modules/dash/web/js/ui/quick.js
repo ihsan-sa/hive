@@ -4,12 +4,12 @@
 import { h, tr, answerNo } from "../core/dom.js";
 import { S, post, emit } from "../core/store.js";
 import { postHref, go } from "../core/router.js";
-import { displayText, agentish, threadTitle, sameAct, stepLine } from "../core/model.js";
+import { displayText, agentish, threadTitle } from "../core/model.js";
 import { focusById, focusName, holdMove, loadFoci, pills } from "../core/foci.js";
 import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
 import { lookA } from "./looka.js";
-import { askId, laterKey, laterOf, rowWords, answerOf, opensAt, actOf, waitKind } from "../core/needs.js";
+import { askId, laterKey, laterOf, rowWords, answerOf, opensAt, opensIn, namedIn, askedAt, asksSame, waitKind } from "../core/needs.js";
 import { readChoices, kindOf, asksYes } from "../core/choices.js";
 import { OUT, answer, answerFor, actions, notSent, replyTo, focusComposer, aimReply, yesNoFor, yesNoSay } from "./composer.js";
 import { openPreview, previewKey } from "./preview.js";
@@ -212,9 +212,9 @@ export function rowWord(w) {
   if (!cardOrigin()) return null;
   const g = target(w), own = g.post || (w.post && S.byId[w.post]) || null, word = p => (p && agentish(p.from) && THREAD_ID.test(p.th || "") ? wordAsked(p) : null);
   let p = [askPost(w), own].find(word) || null;
-  if (!p && g.th) { const since = own ? own.t : Date.now() - 3 * 86400e3, acts = [rowWords(w), w.text].map(actOf);
+  if (!p && g.th) { const since = own ? own.t : Date.now() - 3 * 86400e3;
     for (let i = S.posts.length - 1; i >= 0; i--) { const q = S.posts[i]; if (q.th !== g.th) continue; if (q.t < since) break;
-      const a = word(q); if (a && [a, stepLine(q)].some(x => acts.some(y => sameAct(actOf(x), y)))) { p = q; break; } } }
+      const a = word(q); if (a && asksSame(w, q, a)) { p = q; break; } } }
   return p ? { th: p.th, a: word(p), p } : null;
 }
 const wordTitle = rw => `Approve "${rw.a}". You confirm it on the next page.`;
@@ -279,11 +279,10 @@ function openBar(w, open, panel) {
  *  question, and the box's own Yes (held 0.6 s: a signed approve: of that post) and No answer it (the person, 11291600: "chat and premade yes no
  *  boxes that send signed yes no"). yn: "yes" or "no", the one pressed; "" for Comment, which shows neither. A row with no post of its own (a summary
  *  line) opens its conversation with the cursor in the box. */
-function boxReply(w, opener, yn = "") {
-  const g = target(w);
+function boxReply(w, opener, yn = "", g = target(w)) {
   if (g.th && document.documentElement.dataset.look === "a") return openConv(w, g, opener, yn);   // look A: the side panel, as unsigned; its box there is root's too (rootbox.js "side")
-  const p = w.post && S.byId[w.post];
-  if (p && agentish(p.from)) { replyTo(p); if (yn) yesNoFor(p.th, p.id, yn === "no"); return; }
+  const p = g.reply;
+  if (p) { replyTo(p); if (yn) yesNoFor(p.th, p.id, yn === "no"); return; }
   // no agent post to reply to (a summary line, a status bar): its words go quoted over the box, and the dash attaches them once the signed
   // message posts (composer.js "loose"); before, the conversation opened with nothing to say what was answered (the person, 1201005353aa)
   if (g.th) { aimReply(g.th, null, g.quote || { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: "Needs you", text: w.text }, true, g.to); go("comms", g.th); focusComposer(); }
@@ -297,14 +296,16 @@ function cardsButton(w, stop) {
 /** Done with root's signed box on (the person, 113016409f9c: "done should send the message in thread automatically saying it's done -- like a one
  *  line -- and then dismiss the card ... ideally dont make it bring up a whole separate page"). The page can't sign, so the card goes at once and
  *  the dash posts the line itself, as "dash", saying it was a button press (dash.py focus_do, later.done): to the agent that asked, when one did.
- *  A choice goes the same way, with its words (c.say), and the line says it is an answer and not an approval. */
+ *  A choice goes the same way, with its words (c.say), and the line says it is an answer and not an approval. With no agent's post to answer the
+ *  line says what the card said, and is for the agent whose message in that conversation the row opens at (dash.py finds one when there is none). It
+ *  is never a reply to that message: `opens` may be the closest match, not the one that asked. */
 function doneNote(w, c) {
-  const g = target(w), p = g.reply, k = keyOf(w);
+  const g = target(w), p = g.reply, o = p ? null : askPost(w), at = p || (o && o.th === g.th ? o : null), k = keyOf(w);
   const on = GOING.get(k), say = c ? c.say : "";
   if (on && on.say === say) return on.going;   // pressed again while the first is on its way: one press, one line in the conversation (122519346cce)
   DONE_ERR.delete(k);
   const fail = e => { DONE_ERR.set(keyOf(w), { c, err: String((e && (e.message || e)) || "no answer") }); setLater(w, "back", null, true).catch(() => {}); };
-  const going = setLater(w, "moot", { done: true, ...(c ? { choice: c.say } : {}), done_th: g.th, reply: p ? p.id : null, to: p ? p.from : null })
+  const going = setLater(w, "moot", { done: true, ...(c ? { choice: c.say } : {}), done_th: g.th, reply: p ? p.id : null, to: at ? at.from : null, ...(p ? {} : { say: rowWords(w) }) })
     .then(r => { if (r && r.err) fail(r.err); }, fail).finally(() => { if ((GOING.get(k) || {}).going === going) GOING.delete(k); });
   GOING.set(k, { say, going });
   return going;
@@ -313,16 +314,22 @@ const GOING = new Map();   // keyOf(w) -> {say, going}: the Done or choice still
 /** A Done or a choice whose line couldn't post: the card comes back with this error and Retry (a choice: its buttons again) (aabe2, 113017565b68: not a silent catch). */
 export const doneErr = w => DONE_ERR.get(keyOf(w));   // a press that couldn't be posted: its line stays open (views/yours.js)
 const DONE_ERR = new Map();   // keyOf(w) -> {c, err}: the choice, if it was one, and the error text
-/** The signed card's buttons. Approve and Deny show for a yes/no whose conversation root's box takes, with or without its post loaded yet: before, a
- *  post still loading (or a summary line, which has none) gave a card with no Approve at all (the person, 1201005353aa: "approval buttons dont work sometimes"). */
+/** The signed card's buttons. Approve and Deny, for a yes/no whose post an agent wrote, open root's box on it. One with no such post (a summary line, an ask that
+ *  the person's own message stands for) has nothing there for the box to sign: its Yes quoted the line over the box and stopped (the person, 1201005353aa:
+ *  "approval buttons dont work sometimes"; J22, 12251751e723). It has Yes and No, never Approve, and a press goes as a choice's does: the answer, and no approval. */
 function signedBar(w, panel) {
   // clicks are delegated (core/dom.js delegate): e.currentTarget is the document, so the button comes as n; it is the panel's opener and focus-back
   const stop = fn => (e, n) => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e, n); };
-  const out = outFor(w, rowText(w)), p = w.post && S.byId[w.post], kind = out.length ? "out" : needKind(w), yn = kind === "yn" && boxTakes(p && agentish(p.from) ? p.th : target(w).th);
+  const g = target(w), out = outFor(w, rowText(w)), kind = out.length ? "out" : needKind(w), rw = kind === "yn" ? rowWord(w) : null;
+  // while a post it names is still on its way (the older board is read last), Approve, which only opens the box: a Yes that turned into it as the post landed had answered without the approval asked there
+  const known = S.history && [w.post, opensAt(w)].every(id => !id || S.byId[id]);
+  const pair = kind === "choice" ? pairOf(w) : kind === "yn" && !rw && !g.reply && known ? [YES, NO] : null, yn = kind === "yn" && !pair && (!!rw || boxTakes(g.th));
+  // the post a No answers: the row's own, or the one that asks for its root word
+  const p = g.reply || (rw && rw.p), no = p && !g.reply ? { ...g, th: p.th, reply: p, quote: null, to: null } : g;
   const derr = DONE_ERR.get(keyOf(w)), says = yn && asksYes(rowWords(w), answerOf(w));
-  const btn = panel ? { size: null } : { size: "s" }, pair = kind === "choice" ? pairOf(w) : null, rw = yn ? rowWord(w) : null, on = panel && yn && !rw && p ? yesNoSay(p.th, p.id) : "", box = yn => stop((e, n) => boxReply(w, n || (e && e.target), yn));
+  const btn = panel ? { size: null } : { size: "s" }, on = panel && yn && p ? yesNoSay(p.th, p.id) : "", box = (yn, at) => stop((e, n) => boxReply(w, n || (e && e.target), yn, at));
   // Approve where the box has no Yes for this post (it names money, say): root's page for the post itself, in one step, as for a post with a line of its own
-  const q = yn && !rw ? target(w).reply : null, given = rw ? approvalState(rw.p) : q ? approvalState(q) : "", whole = q && !boxYes(q);
+  const q = yn && !rw ? g.reply : null, given = rw ? approvalState(rw.p) : q ? approvalState(q) : "", whole = q && !boxYes(q);
   return lay(panel, { "data-signed": "", "data-kind": kind }, {
     lead: [moveErr(w),
       derr ? h("span", { class: "dec-st", role: "status", "data-state": "failed" }, icon("info"), h("span", null, derr.c ? `Couldn't post ${derr.c.label}: ${derr.err}` : `Couldn't post Done: ${derr.err}`)) : null,
@@ -331,7 +338,7 @@ function signedBar(w, panel) {
     yes: on || given ? null : yn ? (rw ? button("Approve", stop(() => openApproval(rw.th, rw.a)), { ...btn, cls: "dec-yes", icon: "check", title: wordTitle(rw) })
       : button(says ? "Yes" : "Approve", whole ? stop((e, n) => { if (!openPostApproval(q)) boxReply(w, n || (e && e.target), "yes"); }) : box("yes"), { ...btn, cls: "dec-yes", icon: "check", title: whole ? wordTitle({ a: rowWords(w) }) : "Then press Yes in the message box and hold it" }))
       : kind === "todo" ? button(derr ? "Retry" : "Done", stop(() => doneNote(w)), { ...btn, cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it and clears this" }) : null,
-    no: given ? approvedSay(given) : on ? h("span", { class: "qp-say", role: "status" }, on) : yn ? button(says && !rw ? answerNo() : "Deny", box("no"), { ...btn, cls: "dec-no", icon: "close", title: "Then press No in the message box" }) : null,
+    no: given ? approvedSay(given) : on ? h("span", { class: "qp-say", role: "status" }, on) : yn ? button(says && !rw ? answerNo() : "Deny", box("no", no), { ...btn, cls: "dec-no", icon: "close", title: "Then press No in the message box" }) : null,
     say: h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: "Comment: write an answer", onclick: box("") }, icon("chat"), h("span", null, "Comment")),
     ...(pair ? pairButtons(pair, c => stop(() => doneNote(w, c)), btn) : null) }, laterButtons(w));
 }
@@ -348,22 +355,16 @@ export function decided(w) {
     undo: async () => { if (await actions.takeBack(d.it)) DEC.delete(k); emit({ foci: true }); } };
 }
 
-/** Of the conversations a card line names as #id that this page knows, the one its ask is in, else the last; null when it names none. "Steps in #a, then #b" has its ask in #a. */
-const ownThread = w => { const ids = [...String(w.text || "").matchAll(/#([A-Za-z0-9][\w.-]{0,63})/g)].map(m => m[1].replace(/[.-]+$/, "")).filter(id => S.threads && S.threads.has(id)), at = (askPost(w) || {}).th || w.opensTh;
-  return ids.includes(at) ? at : ids.at(-1) || null; };
-/** Where it is answered and how: {th, reply, to, quote, focus}. */
 /** The agent's post the row opens at (core/needs.js opensAt), once it is read in: the question the panel shows, and the first place its word is looked for. Which post an answer
  *  replies to stays with `post`: `opens` may be the closest match, not a post the ask names. */
 const askPost = w => { const o = S.byId[opensAt(w)]; return o && agentish(o.from) ? o : null; };
+/** Where a row is answered and how: {th, reply, to, quote, focus, post}. A row whose own post an agent wrote answers that post, a card's line that took a file row's post too (needs.js
+ *  saidBySummary), so Approve and Comment reach the agent that asked (the person, 1201005353aa). Any other is answered in the conversation it opens in (needs.js opensIn), the one that shows
+ *  its buttons: a card's line opened one chat and its Yes was posted in another. Its words go quoted, to the project itself only where the line names no conversation and opens in the project's own. */
 function target(w) {
-  const f = w.focus ? focusById(w.focus) : null;
-  // a summary line answers in the conversation it names ("… (#113014246535)." or ", in #th"), the item's own chat; with none, in the focus's
-  // a bullet that took a file row's post (needs.js saidBySummary) answers that post, so Approve and Comment reply to the agent that asked (the person, 1201005353aa)
-  if (w.src === "summary") { const own = ownThread(w), q = w.post && S.byId[w.post];
-    if (q && agentish(q.from)) return { th: q.th, reply: q, to: null, quote: null, focus: f, post: q };
-    return { th: own || w.th, reply: null, to: own ? null : f ? f.id : null, quote: { who: f ? focusName(f) : (lookA() ? "Project" : "Focus"), where: "Needs you", text: w.text }, focus: f, post: (o => (o && o.th === (own || w.th) ? o : null))(askPost(w)) }; }
-  const p = w.post && S.byId[w.post];
-  return { th: w.th, reply: p && agentish(p.from) ? p : null, to: null, quote: null, focus: f, post: (p && agentish(p.from) ? p : askPost(w) || p) || null };
+  const f = w.focus ? focusById(w.focus) : null, p = w.post && S.byId[w.post], q = p && agentish(p.from) ? p : null, th = q ? q.th : opensIn(w);
+  if (q || w.src !== "summary") return { th, reply: q, to: null, quote: null, focus: f, post: q || askPost(w) || p || null };
+  return { th, reply: null, to: f && th === w.th && !namedIn(w).length ? f.id : null, quote: { who: f ? focusName(f) : (lookA() ? "Project" : "Focus"), where: "Needs you", text: w.text }, focus: f, post: askPost(w) };
 }
 
 function send(el) {
@@ -391,7 +392,7 @@ export function quickPanel(update) {
   // Above the question: the BEFORE messages before it; below it, everything since, so an answer sent here lands under it.
   // A summary line or a bar line has no post: it splits at its time (11081336a101: a sent answer jumped above the
   // question and looked lost). With no time either, the last BEFORE messages go above.
-  const cut = at >= 0 ? at : w.t ? (i => (i < 0 ? posts.length : i))(posts.findIndex(p => p.t > w.t)) : posts.length;
+  const asked = askedAt(w), cut = at >= 0 ? at : asked ? (i => (i < 0 ? posts.length : i))(posts.findIndex(p => p.t > asked)) : posts.length;
   const before = posts.slice(Math.max(0, cut - BEFORE), cut);
   const after = posts.slice(at >= 0 ? at + 1 : cut);
   const reply = w.src === "reply";   // Reply on a focus page's For you here (views/focus.js): a message, not something waiting
@@ -402,7 +403,7 @@ export function quickPanel(update) {
   const qtext = g.post ? mdPlain(displayText(g.post)).replace(/^(@\S+\s+)+/, "").replace(/\s+/g, " ").trim() : rowWords(w);
   const long = qtext.length > LONG;
   const by = g.post ? [reply ? "From " : "Asked by ", g.post.from === "person" ? "you" : agentRef(g.post.from, { dot: false, pill: true }), " · ", when(g.post.t)]
-    : w.t ? ["Since ", when(w.t)] : [];
+    : asked ? ["Since ", when(asked)] : [];
   return h("div", { class: "qa-wrap", "data-key": "qa" },
     h("div", { class: "scrim qa-scrim", "data-dim": "", "aria-hidden": "true", onclick: () => closeQuick() }),
     h("aside", { class: "qa", role: "dialog", "aria-modal": "false", "aria-labelledby": "qa-q", "data-key": "qa:" + keyOf(w), "data-src": w.src,

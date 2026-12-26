@@ -4,7 +4,7 @@
 // looks here before it asks an agent. Pure: no fetch, no DOM.
 import { S } from "./store.js";
 import { SHOW, SIDE_THREAD, postKind, closingPosts, displayText, chatText, threadTitle, isSystemThread, isOver } from "./model.js";
-import { dayName, mdPlain } from "./format.js";
+import { dayName, mdPlain, drawnWords } from "./format.js";
 
 const Y = { sig: "", rows: [] };
 const ended = () => { let n = 0; for (const s of S.sessions) if (s.end) n++; return n; };
@@ -41,7 +41,8 @@ export const stillStands = p => !answeredAfter(p) && !isOver(p.id);
 // The "yes:" the signed box asks for in front of an approval is for the machine that checks it, not for reading back.
 // The starter's note on an answer it relayed (core/starter.py relay_final) stays in the conversation; a one-line row starts at the answer itself.
 const RELAY_HEAD = /^\s*\(This run ended without posting[^)]*\)\s*/i;
-export const yoursText = p => { const c = chatText(p) || "", t = mdPlain(p.via === "relay" ? c.replace(RELAY_HEAD, "") : c); return p.from === "person" && p.via === "word-shell" ? t.replace(/^\s*yes:\s*(\S)/i, (m, c) => c.toUpperCase()) : t; };
+// A drawn block is named before mdPlain takes the backticks off: after that its source can't be told from words (a page showed as "<title>...<style>").
+export const yoursText = p => { const c = drawnWords(chatText(p) || ""), t = mdPlain(p.via === "relay" ? c.replace(RELAY_HEAD, "") : c); return p.from === "person" && p.via === "word-shell" ? t.replace(/^\s*yes:\s*(\S)/i, (m, c) => c.toUpperCase()) : t; };
 
 /** The exchanges that hold every word of q (in the text, the author or the conversation's name). */
 export function yoursSearch(q, rows = yoursPosts()) {

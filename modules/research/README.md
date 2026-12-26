@@ -2,11 +2,11 @@
 
 Search the web from many engines at once, dig recursively, check what a list claims against the pages themselves, build a verified list to a target, judge how far to trust the sources, and forecast with honest error bars. Python standard library only. It touches the network only when you run it.
 
-Every command prints JSON or a report; `research <command> --help` lists the flags. Work is saved in a case (a folder with a small database, `--case DIR` before the command or `RESEARCH_CASE`): searches and pages are reused, so a run can stop and pick up again.
+Every command prints JSON or a report; `research <command> --help` lists the flags. Work is saved in a case, a folder with a small database, so a run can stop and pick up again without asking for the same pages twice. The case is `~/.cache/research/default` unless you put `--case DIR` before the command or set `RESEARCH_CASE`.
 
 ## Use it in Claude Code
 
-In Claude Code, type these two lines. It needs Python 3 and no API key.
+In Claude Code, type these two lines. It needs Python 3.9 or newer and no API key.
 
 ```
 /plugin marketplace add https://github.com/ihsan-sa/hive
@@ -14,6 +14,8 @@ In Claude Code, type these two lines. It needs Python 3 and no API key.
 ```
 
 Then ask as you normally would, for example "Check every claim in this draft against its source" or "Find out who runs careers services at these ten colleges, and show me the page for each". Claude runs the commands below by itself.
+
+To see that it worked, ask Claude to run `research --help`. The command exists inside Claude Code only; your own terminal won't know it. `hivelab` in the second line is the name of the plugin list that the first line adds.
 
 This tool comes from [the Hive](https://github.com/ihsan-sa/hive), an open-source group of Claude Code agents that work on your projects on your own machine. You don't need the Hive to use it, and a Hive already has it. If it helps you, a star on that repo helps others find it.
 
@@ -39,13 +41,30 @@ This tool comes from [the Hive](https://github.com/ihsan-sa/hive), an open-sourc
 | Find a legal free copy of a paper (author's PDF, repository, arXiv) and save it | `research paper "TITLE or DOI" --get DIR` (no copy: it says how to get one; set `RESEARCH_LIBRARY_PROXY` to your library's proxy prefix, e.g. `https://login.proxy.lib.example.edu/login?url=`, for a signed-in link) |
 | Which sources work right now | `research sources --test` |
 
+You don't type these yourself: ask Claude in plain words, or tell it to run one. A search gives this:
+
+```
+research search "IndexNow protocol"
+ 1. Documentation - indexnow.org
+    https://www.indexnow.org/documentation?hl=en
+    ddg,bing_web,bing · 2026-12-16 · fit 1.0
+    Technical and implementation documenation for indexnow. …
+ 2. IndexNow - Wikipedia
+    https://en.wikipedia.org/wiki/IndexNow
+    ddg,bing_web,bing · 2026-12-26 · fit 1.0
+```
+
+The third line of each hit says which engines returned it, the date they gave, and how well it matches your words (1.0 is best).
+
+Some pages only load in a browser. For those the tool starts Chrome or Chromium without a window, if you have one installed. Without it, those pages count as blocked and everything else works.
+
 ## What the statuses mean
 
 `check`, `verify` and `hunt` only trust what a page says.
 
 - `verified`: a pattern matched this name beside this title on what looks like the org's own site, or on a domain you gave. It means the page says so, and no more: open the quote, read the note. It can't tell you the person still holds the post today, so anyone who has moved on since the page was written can still show as verified.
 - `secondary`: another site says so. True if that site is right.
-- A school whose site doesn't spell its name (gatech.edu, ucla.edu) isn't taken as its own site, and letters alone (msu.edu) can fit two schools when the page doesn't say which. Give `domains` in the spec for these.
+- An organisation, such as a school, whose site doesn't spell its name (gatech.edu, ucla.edu) isn't taken as its own site, and letters alone (msu.edu) can fit two schools when the page doesn't say which. Give `domains` in the spec for these.
 - `partial`: the name is on the page but the title isn't next to it, or the rank differs. Often the person changed jobs.
 - `not-a-person`: the name is a thing here: an endowed post, a hall, a programme.
 - `not-found`: the page doesn't name them. `no-source`: there was no page to read.
@@ -56,6 +75,8 @@ The browser route can't see a status (`http` is 0 in its output) and a site's ow
 A title read only in a document file (a PDF, a Word or slide file) from over 12 months ago, by its own date or the last year in its address, counts as partial until a live page of the organisation gives it. `verify` adds a note when the page is over a year old and leaves the status alone. From two years on the row counts as partial. A note says when a page is over two years old or came from an archive copy (with the copy's date; `read_on` is still the day the run read it): both say what was true then. Every listed row whose signal is more than a year older than `read_on` says so ("an old signal: ..."), verified or not, and REPORT.md names them. `verify --find` searches for a better page when a row's own fails; it only replaces the row's page with one that backs the row, and says so in the note.
 
 ## A hunt
+
+A hunt builds a list of people, each with a page that proves the row. You write what you want in a JSON file, the spec:
 
 ```json
 {"goal": "who this list is for", "target": 25, "per_org": 2,
@@ -70,24 +91,119 @@ A title read only in a document file (a PDF, a Word or slide file) from over 12 
  "max_seconds": 1500, "out": "results"}
 ```
 
-`goal` is free text for you (what the list is for) and `out` is the folder the results are written to. Other keys: `read_per_search` (4), `skip_hosts` (LinkedIn, zoominfo, rocketreach, wiza, facebook, glassdoor and instagram: a search hit on these hosts is not read, since none gave a lead in any run and LinkedIn alone took 109 of fnwords66's 203 browser reads; `[]` reads every host), `browser_fallback` (false: a page whose plain read fails, or that refuses or blocks it, is not read again in a browser, except on a host that needs one, such as an unresolved news.google.com link; once a Google News link decodes to a publisher, a failed plain read tries an archive copy and uses the browser only when `browser_fallback` is true; in fnwords158-zo the browser took half the page-read seconds, 27 s a page, and none of zo's or zp's rows came from a page it read; true tries it after any failed read), `allow_secondary` (true), `pages` (`{org: url or [urls]}`), `allow_org_signal` (false: a head from an org's staff page, whose `must` word is on another of its pages, is only a near miss), `allow_weak_org_signal` (false: with `allow_org_signal`, a row whose organisation signal is another school's or unit's page (the person's block or the staff page's title names a School or College the signal page does not), or a governance or teaching page (a council, policy, professors or courses) that names neither the person nor a careers unit, is a near miss; true lists it), `org_signal_shapes` (`["unit"]`: without `allow_org_signal`, a row resting on the organisation's signal is still listed when the signal is the head's own careers or workforce unit's page (the unit's host, or the same first path segment on the same host) about the `must` word (in its address or title, not the unit's home page) saying it beside a careers action. `"news"` adds a news story on the organisation's own site announcing an AI programme or event for careers or workforce, for a workforce or instruction vice president or dean; it is off by default, since fnwords130's judge confirmed both such rows and fnwords132's reviewer called both weak. Listed rows get the signal kind `organisation` and the page's date. A chat widget, a library guide, a catalogue page, a vendor's blurb, a staff or bio page and another campus's site never count, and the near miss's note says which it was; true lists both kinds, false holds every such row), `roster_verifies` (false: a row whose page names the person only as a seat in a member table or list, such as an AI council roster, is a near miss, since three reviewers of four called such a seat weak; true lists it, marked `roster` in `signal_near_person`), `person_signal` (false; off since fnwords64, when 98 searches over six runs found nothing and it took the most of weigh's time. When true, a kept row whose signal is the organisation's, or only somewhere on its page, gets one plain search for the person with the first `must` word; a page naming the organisation with that word in the person's own sentence, or the one beside it, becomes the row's signal), `held_signal` (true: a verified head held back only for want of their own signal, after the near misses are judged again and the list is still short, gets one `site:` search on the organisation's site, then one web search, for their name with the shortest `must` word; a page of the organisation's, or one naming it, not older than `max_age_years`, that says the word in their own sentence becomes their signal and they are judged again. A run with `must` keeps up to min(150 s, an eighth of `max_seconds`) at the end of the pass for it. At the start of a resumed pass, this check uses only saved pages, with no held-signal searches. In fnwords112 the `person_signal` query found none of 49 held heads; these two found 3. With two `must` words a third search on the whole web takes the longest one, since "Molly Dodge AI" never found her House testimony and "Molly Dodge artificial intelligence" did. A document headed as the person's own testimony or statement ("Testimony of ...", "My name is ...") counts as their own sentence wherever in it the word is, dated by the hearing date in its head), `official_recheck` (true: a row whose signal is the person's own, but whose page is another site's or too old to show the post is still held, gets one `site:` search for the name on the organisation's own site; with no `domains` entry the site is guessed from one search for the organisation's name, the first institutional or same-named site whose title names it. Verified there, the row keeps the quote as its signal and the note says where and how old the quote is. Stored rows and stale near misses get it when a run starts), `menu_statement` (true: an organisation whose only signal is a run of its site's menu or link titles, the `menu` signal kind, gets one `site:` search for the first `must` word with the first `function_words` entry; the first official page, not another site's, that says it in a sentence becomes the signal of its rows and near misses, with a note. Stored rows get it when a run starts, before near misses are judged again, so a row held back by `signal_kinds` only for its menu comes back), `fresher_signal` (true: a verified row whose own signal is from before 2023 gets one `site:` search of the site its row's page is on (the unit's own host, such as career.ufl.edu, when it has one; else the organisation's with the unit's words) for the first `must` word; an official page newer than the old signal with the person's own sentence replaces it, and failing that a newer page that names their unit goes in the note, since a head is never listed on the organisation's signal alone. A row's signal also loses a Q&A speaker label it starts with ("Scott:", "Q:")), `unit_signal` (true: a head the org's own site lists, held because no page of the site says the signal word or because their page says it away from them, gets one `site:` search for the careers or workforce unit their title names ("Workforce Development Center") with the first `must` word; an official page that names that unit and says the word beside a careers or workforce word becomes the signal of that unit's held heads, so the near misses judged again can list them. `menu_statement` searches only the first `function_words` entry, so a workforce unit's own AI page was never looked for), `unit_events` (true: when the organisation's site runs The Events Calendar's JSON feed (`/wp-json/tribe/events/v1/`), a verified head held for want of their own signal whose title names a careers or workforce unit that is one of its event categories takes the newest past event of that category, within `max_age_years`, with a `must` word in its title, when its page lists the unit as its organiser or category and says the word in a sentence; the row is listed on it, as with `org_signal_shapes` `"unit"`, as their unit's dated event. No search found NECC Career Services' "AI + Resumes" workshop for its director in fnwords148. One feed read per site), `org_news_signal` (true: a row resting on its unit's organisation signal that is over 12 months old gets one `site:` search of the organisation's site for the shortest `must` word with the unit's name and "news", on ddg and then, when ddg's hits give no story, on `bing_web` alone (slow, so asked only here: ddg never returned the story below in two reloads, bing_web did each time); the newest story of the last year that names the unit and says the word beside a careers action becomes its signal, so the row is judged on it rather than held as old. A near miss held on such an old signal gets the same search when its row is judged again, and comes back if the story is found (Estes, VPCC, fnwords157). Such a story counts for a director whose title names the unit even when a dean or vice president heads it, since the unit's work is that director's office's; it does not count for an assistant director or a director of one function inside the unit (Masten, South Texas, fnwords157). fnwords151's review found UF News of 2026-04-01 on Glover's Career Connections Center while her row rested on a 2022 page), `people_first` (searches for the signal sentence itself rather than for an organisation, run before the organisations: by default the first two `role_focus` words as a unit's name ("career services", "workforce development") with director, dean or vice president and each of the first two `must` words, such as `"career services" director "artificial intelligence" said`; each careers head a hit names, at a college named in their title, in their sentence, or by the hit's own .edu site, is weighed as that college's lead, and a college not in `orgs` joins only if its site is a .edu one, so a Canadian or foreign college is passed over. Ten such searches named 8 quoted careers or workforce heads that fnwords116's 91 organisations, searched one by one, never listed. A list of search strings replaces the defaults; `[]` turns them off. A people-first search waits for every engine's answer, with no 4 s grace: in fnwords156 bing and ddg answered the Cedarville search 5 and 6 s after Google News, and it read Google News's hits alone), `discover_variants` (true: each `discover` search is also asked with its careers wording put as workforce ("career readiness" or "career services" as "workforce development") and its workforce wording as "career services", one swap a variant, and their organisations merged. fnwords156's two discovery searches named 32 organisations where fnwords155's named 47, as the engines' answers moved; on Nov 27 the pair named 36 and their two variants 41 more; false asks the `discover` searches alone), `orgs_from` (a list of earlier case folders, or their hunt.json files, from the same brief: adds only organisations behind their listed rows to this run's discovered list; within each earlier case, organisations behind verified rows come first, then those behind other listed rows. Names found only by discovery are not carried. A carried organisation also reuses its official site from an earlier row (a near miss can supply the site), when available, avoiding a name search to find its site. Organisations that case excluded as outside the country stay excluded), `site_terms` (the words of the one `site:` search an org with no lead gets, default the first two `roles`), `head_terms` (head first: an org still without a lead after its angles and its `site_terms` search gets `site:` searches on its own site, guessed from one search for its name when `domains` has none, for these words one at a time until one gives a lead; default the first two `role_focus` words with "staff", and "leadership administration", since all ten of a sample of fnwords102's "No named head" colleges named a current head on their own leadership or staff pages; `[]` turns them off. An org whose near misses hold a head in the role is not listed under "No named head", and the list takes only the org's own office page, on its site or given in `pages`, for the role's field: not a library guide, catalogue, program, course, jobs or people page, a PDF, a page that prints a name over a post (a staff card's "Title:" label counts), or a page on another unit's subdomain (cannabiseducation.bhcc.edu; a subdomain must name the field, as career.kckcc.edu does), since fnwords140's list held a study-abroad site's page, a page naming a Director and library guides), `max_age_years` (3), `stale_days` (365), `workers` (4), `sources`, `org_pattern`. `research hunt --help` lists them all, `--dry-run` checks a spec without searching, and an unknown key warns with a suggestion.
+`examples/hunt-spec.json` is a complete spec for two colleges. Copy it and change the names.
 
-Run `research hunt spec.json --dry-run` first. It searches nothing and writes nothing (it does not even create the case folder). It prints the org, angle and source counts, the first search, and `up to N searches, M already done, about S s at T s a search over W workers; budget B s`; T is the median of the search times logged on this case by an earlier run, else 5 s. `--dry-run --json` prints that estimate as one JSON object (`orgs`, `angles`, `searches`, `done`, `orgs_full`, `per_search_s`, `est_s`, `budget_s`, `workers`, `warnings`, and `warning_details`: each warning as `{key, text}`). Warnings (stderr, and `warnings` in the JSON) are raised for: a `domains` entry that is not a bare site or whose key is not in `orgs`, a `pages` URL that is not http(s) or is on a different site than its `domains` entry, an estimate over `max_seconds`, orgs already full on this case (their untried searches are left out of the estimate), a `target` above orgs times `per_org` (no `discover`), an angle without `{org}`, a duplicate or blank `orgs` entry, `max_seconds` under 60, more `workers` than searches, `max_age_years` of 0 or less, `read_per_search` below 1, `stale_days` of 0 or less, `exclude_roles` that matches the `roles` pattern itself, and a missing `roles` or `must`. A `hunt.json` that cannot be read exits 2 naming the file. A real run that stops SHORT ends its `hunt:` line with `(N searches left)`; a `sources` name that is not a source exits 2 with a suggestion (dry run too); a re-run adds `, N org(s) already full at the start`.
+1. `research hunt spec.json --dry-run` checks the spec. It searches nothing and writes nothing. It prints how many searches the run needs, how long they should take, and a warning for anything that looks wrong. Add `--json` to get that as one JSON object.
+2. `research hunt spec.json` runs it. It tries every angle on every organisation and stops at the target or when the time is up. If it falls short it says so and exits 3. It never pads the list.
+3. Run the same command again to carry on. It keeps the rows it has and adds new ones. If a row's organisation is no longer in the spec, the row stays and the log says `hunt: kept earlier leads for <orgs>, not in this spec`.
 
-`must` words normally have to be close to the person on the page. If they describe the organisation rather than the person ("open source" for a foundation), set `"allow_page_signal": true`.
+Three words you will meet:
 
-`signal_kinds` (default `["statement"]` since fnwords69, where 7 of 21 verified rows rested on a menu, a vendor blurb, a course, a job advert or an A-to-Z index) keeps only rows whose `signal_kind` is listed; a row resting on a course page (a bootcamp, or a program page with "Program Overview"), a vendor blurb, a site menu or index (a "main menu" breadcrumb), a job posting, or a fact book or annual report (`report`) goes to the near misses with the reason in its note. `[]` takes every kind. The CSV's `signal_kind` column is narrower than the filter: a statement that isn't the person speaking shows as `publication` (their own article, named by its byline), `unit` (the story's line about their office), `paraphrase` (a reporter's words for what they said, with no quotation marks), `narration` (the page's own words about them with no quotation marks, such as a profile, a bio, a channel's "We sat down with ..." or "hosted by" in an event blurb) or `organisation` (a page of the organisation's, not near the person); `signal_kinds` still takes all five as `statement`. A row is also held when its title is an assistant, associate or deputy director post and the same page lists the head it reports to ("a post under a head the same page lists"); an associate dean is not held, nor an associate director on a page that lists no head. A title whose only careers words name an adult education programme is held too ("adult basic education, not career services"): "College & Career Readiness" always, and "Career Readiness" when the person's directory entry puts it under community or adult education, ESL or GED. Northampton's Center for College & Career Readiness (Department: Community Education) runs adult ESL and GED classes. A title that also heads a careers unit, or a careers office's own Career Readiness director, stands. Two more holds weigh the rest of the case against the row's own page. An Interim or Acting title is held when a page of the organisation's own site (the same page counts) prints the person's name followed by another head's post with no word in common ("an interim title, and the organisation's site gives them another post"): Montgomery's chart listed Benmouna as Interim VP of Workforce and as VP of STEM, and only the second is current. A row read on a news page (a news, press or blog path, or a dated URL) older than `stale_days`, or undated, is held when the organisation's own staff, team, directory or leadership page for the same function lists at least three posts and not this person ("only in the news, and the organisation's own staff page doesn't list them"): a 2025 newsroom quote made Welch ACC's career services director, and ACC's team page names another head. A story newer than `stale_days` is as current as the staff page and stands (GMU's March 2026 story on Willigan), and so does a title naming a unit the staff page never mentions (Costello's career office is not the university's). The organisation's own site is the spec's `domains` entry, a site the run learned, or, when the check found the row's page official, that page's domain. Both apply to stored rows when a run starts, and to the rows a run finds once more at its end, since the staff page may have been read after the row; REPORT.md lists the latter under "Held by the rest of the case". A near miss held by either is judged again on a later run, so a staff page that adds the person brings the row back.
+- **Lead**: a row on the list. A page names the person, their title and the organisation, and there is a signal.
+- **Signal**: the sentence that shows why this person fits your goal, with one of your `must` words in it.
+- **Near miss**: a person the run found and left off the list. The row's note says why.
 
-`function_words` (optional) makes a verified title count only when the title or the person's own quote names the function: a title like "Chief Information Officer" is held back as a near miss when the list is for career-services buyers, while a VP of Academic Affairs whose own quote names the future of work stays. Words, not a pattern.
-`role_focus` (optional) is the strict form: the title alone must name one of the words (a provost whose own quote mentions careers is still held back as a near miss). Words, not a pattern; use it when `roles` lets whole classes of heads through. Filters work both ways on a stored case: a stricter spec moves stored leads out to the near misses, and a wider one (more `role_focus` or `function_words` words, a looser `roles`, `signal_kinds` or `allow_org_signal`) judges the near misses those filters held back again on their stored pages, as a live run would, and takes back those that now pass while their organisation has room. The report lists both.
+### What it writes
 
-List `roles` most wanted first: when an org's `per_org` cap is hit on a page, the earlier roles get the places. The order is read from the top-level alternatives (`vice president|dean|director`) or from the one group that lists them (`\b(vice president|dean|director)\b`); alternatives with the same groups in another word order (`(career).*(dean)|(dean).*(career)`) tie, and then only a unit head before an assistant or associate post orders the places. It tries every angle on every org, finds more orgs from `discover` (and its variants: see `discover_variants`), and writes `leads.csv` (each row with its page and quote, and a `signal_kind`: `statement` when the organisation or person says it, `course` when the signal is only a course, certificate or catalog page, `vendor` when it is a third-party tool blurb such as Jobscan, `menu` when the only signal is a run of the site's own menu or link titles or an A-to-Z index (kept while nothing better is known; a statement found later takes its place, never the other way round), `posting` when it is a job advert; the default `signal_kinds: ["statement"]` sends the other kinds to the near misses, with a note), `near_misses.csv` and `REPORT.md`. REPORT.md and the last log line count what the verified rows rest on, for example "8 verified: 3 statement, 4 course, 1 vendor". A row needs the person, the title and a `must` word near them on a page that names the org. If it can't reach the target it says it's short and exits 3: it never pads. Run it again on the same case to continue.
+- `leads.csv`: the list. `source_url`, `page_date` and `check_quote` are the page that confirms the title. `signal_url` and `signal_date` are the page the signal is from.
+- `near_misses.csv`: the same columns, with the reason in `note`.
+- `REPORT.md`: the counts, what the rows rest on, and which organisations gave nobody.
 
-The JSON summary a hunt prints has `lead_list`, one entry per lead with `name`, `title`, `organisation`, `check_status` (`verified` or not) and `source_url` (the page the person was read from); `signal` (the evidence line); `--text` prints the first four of these as one line per lead. In `leads.csv` and `near_misses.csv`, `source_url`, `page_date` and `check_quote` belong to the page that confirms the person's title, and `signal_url` and `signal_date` to the page the signal is from (the same URL when the signal is on that page). `signal_date_from` says where that date came from (a date printed on the page, the page's metadata, the page it links for them) and adds `not printed on the page` when the page's own text does not show it. A verified row is made `partial`, with the reason in its `note`, when its signal page gives the person another post than their own page does (so the signal may be from before their present one), or when the signal's only goal word is in passing (`infusing technology and AI`) on a page whose title is about something else.
+It also prints a JSON summary. Its `lead_list` has `name`, `title`, `organisation`, `check_status`, `source_url` and `signal` for each lead. `--text` prints one line per lead instead.
 
-Re-running a spec on the same case folder keeps the leads already found and adds only new ones. If an earlier lead belongs to an org that is no longer in the spec, hunt keeps it and logs `hunt: kept earlier leads for <orgs>, not in this spec`.
+The `signal_kind` column says what the signal is. By default only the first kind counts as a lead. The setting `signal_kinds` takes these six words and no others:
 
-A complete two-org spec that passes `--dry-run` with no warnings is in `examples/hunt-spec.json`; copy it and change the orgs.
+| Kind | The signal is |
+|---|---|
+| `statement` | the person or the organisation saying it |
+| `course` | a course page |
+| `vendor` | a supplier's sales text |
+| `menu` | the site's menu |
+| `posting` | a job advert |
+| `report` | an annual report or fact book |
+
+In `leads.csv` a statement can carry a more exact label. You can't ask for these, they only tell you what you got: `publication` (an article the person wrote), `paraphrase` (a reporter's words for what they said), `narration` (the page's own words about them), `story` (a line in an outside story that quotes them), `unit` (a line about their office), `organisation` (a page of the organisation's that isn't about them).
+
+### Settings
+
+You can leave out everything here except `orgs` or `discover`. Where the table says "pattern", write a regular expression; for most lists that is words with `|` between them, such as `dean|director`. Set `roles` and `must` too: without them any title counts, and nothing ties a person to your goal.
+
+**Who and where**
+
+| Key | Default | What it does |
+|---|---|---|
+| `goal` | | A note to yourself about what the list is for |
+| `orgs` | | The organisations to search |
+| `discover` | | Searches that find more organisations |
+| `orgs_from` | | Case folders of earlier hunts. The organisations behind their rows join this one |
+| `angles` | | Search templates. `{org}` becomes each organisation's name |
+| `domains` | | `{"organisation": "its site"}`. Only that site then counts as the organisation's own |
+| `pages` | | `{"organisation": "page address"}`, or a list of addresses, to read directly |
+| `org_pattern` | | A pattern for the names that count as an organisation |
+| `target` | 25 | How many people you want |
+| `per_org` | 2 | The most from one organisation |
+
+**Which people count**
+
+| Key | Default | What it does |
+|---|---|---|
+| `roles` | | A pattern of titles, the ones you want most first |
+| `exclude_roles` | | A pattern of titles to leave out |
+| `must` | | Words that have to be near the person on the page |
+| `function_words` | | The title or the person's own quote has to name one of these |
+| `role_focus` | | Stricter: the title itself has to name one of these |
+| `signal_kinds` | `["statement"]` | The kinds of signal that count. `[]` takes every kind |
+| `allow_page_signal` | false | A `must` word anywhere on the page is enough. Use it when the word describes the organisation, such as "open source" for a foundation |
+| `allow_org_signal` | false | The word can be on another page of the organisation's site |
+| `allow_weak_org_signal` | false | With the one above: that page can also be another department's, a policy or a course page |
+| `org_signal_shapes` | `["unit"]` | A page of the person's own careers or workforce office about the `must` word counts. `"news"` adds the organisation's news stories, `true` takes both, `false` takes neither |
+| `roster_verifies` | false | A name in a member list counts as a signal |
+| `allow_secondary` | true | Keep rows that only another site confirms |
+| `max_age_years` | 3 | Older pages don't count |
+| `stale_days` | 365 | For an older page, also search for news that the person left |
+
+**Speed and sources**
+
+| Key | Default | What it does |
+|---|---|---|
+| `max_seconds` | 1800 | The time limit |
+| `workers` | 4 | How many organisations to search at once |
+| `read_per_search` | 4 | How many pages to read for each search |
+| `sources` | web | Which engines to ask. `research sources` lists them |
+| `skip_hosts` | LinkedIn, Facebook, Glassdoor, Instagram, ZoomInfo, RocketReach, Wiza | Sites whose pages are never read. `[]` reads them all |
+| `browser_fallback` | false | Try a headless browser after a failed read, about 30 seconds a page |
+| `out` | | The folder for the results. The case goes in `case` inside it |
+
+**Extra searches**
+
+The hunt makes these by itself when a row is weak or an organisation gave nobody. We built most of them for lists of careers and workforce staff at US colleges. For another kind of list, set `people_first` and `head_terms` to `[]` and `discover_variants` to false, or put your own words in.
+
+| Key | Default | What it does |
+|---|---|---|
+| `people_first` | from `role_focus` and `must` | Searches for a quoted head of such an office, before going through the organisations. Takes your own list of searches |
+| `discover_variants` | true | Asks each `discover` search again with "career services" and "workforce development" swapped |
+| `site_terms` | the first two `roles` | Words to search the site of an organisation with no lead |
+| `head_terms` | the first two `role_focus` words with "staff", and "leadership administration" | Words to look for that organisation's staff page |
+| `held_signal` | true | Searches by name for someone who is confirmed but has no signal |
+| `person_signal` | false | Searches by name for someone whose signal is only the organisation's |
+| `unit_signal` | true | Searches for the office a person's title names |
+| `unit_events` | true | Reads the site's events calendar for that office's events |
+| `menu_statement` | true | When the signal is only a site menu, looks for a page that says it in a sentence |
+| `fresher_signal` | true | Looks for a newer page when the signal is from before 2023 |
+| `org_news_signal` | true | Looks for a news story of the last year when the organisation's signal is older than that |
+| `official_recheck` | true | Looks on the organisation's own site for someone confirmed only by another site or an old page |
+
+### Why someone is a near miss
+
+The note in `near_misses.csv` gives the reason. The common ones:
+
+- The signal is a kind you didn't ask for, or too old.
+- They are an assistant or deputy, and the same page lists the head.
+- They have an interim title, and the organisation's site gives them another post.
+- Only a news story names them, and the organisation's staff page doesn't.
+- The organisation already has `per_org` people.
+
+If you change the spec and run it again, stored rows are judged again under the new spec, both ways.
 
 ### Spec checks
 
@@ -107,7 +223,18 @@ Each setting below is checked before anything is searched. "Exit 2" means the hu
 
 ## Prediction, honestly
 
-`forecast` compares several simple methods on the series' own past and reports the winner's skill against "same as last time". `skill_vs_naive` is scored on the same backtests that chose the method, so it flatters; `skill_heldout` chooses on the earlier backtests and scores on the later ones, and a warning says when that doesn't clearly beat "same as last time". Believe the warning. Intervals are the backtest's own errors, widened a little because they overlap and helped pick the method, and there is none where there are under 8 of them. On a series that is all positive, errors are also taken as shares of the level and the wider interval is used, so compound growth and a season whose swing grows with the level still cover about 80% (3% growth at 100 points: 89-93%, up from 57-64%); a short seasonal series (three seasons) still runs narrow, and so does a series with a one-off jump in level (71-87% in the reviewer's runs), because past errors can't foresee a jump; every forecast warns that its ranges are nominal. On 8 real series they covered 80% pooled, but 67-93% by series. On those series it beat "same as last time" in all 16 rows, though two were near ties, and beat "same time last season" in only 4 of 8, so with `--season` compare the plain `seasonal` row in `methods` yourself. It can't find a season length on its own. `trend` allows for values that follow on from each other, and won't call a trend when a series wanders so much that one run can't tell the two apart. `rank` needs at least ten of each outcome, reports cross-validated AUC with its low end, and warns when that low end can't be told from chance; on pure noise about one run in 20 still passes, as a one-sided 95% bound should, and the bound only holds if you chose `--features` before looking at the outcomes (picking the best few of many on the same rows passes noise almost every time) and each row is a separate case (repeated rows warn); text it can't read as a number is an error, not a zero. Hand-set `--weights` are labelled as opinion. With no `--column`, `forecast` uses the last numeric column and says which: check it isn't the year. A ledger shows whether your probabilities were any good, once enough have resolved.
+`forecast` tries several simple methods on the past of your own numbers, picks the one that did best, and says how much better it was than guessing "same as last time". Some things to know:
+
+- **Two scores.** `skill_vs_naive` is measured on the same past points that chose the method, so it flatters. `skill_heldout` chooses on the earlier points and measures on the later ones. A warning says when the second one doesn't clearly beat "same as last time". Believe the warning.
+- **The ranges.** They come from the method's own past errors, widened a little, and there is no range when there are under 8 of those. On 8 real series the 80% ranges held the true value 80% of the time overall, but 67-93% by series. They run too narrow for a seasonal series of only three seasons and for one with a sudden jump in level (71-87%).
+- **Seasons.** It can't find a season's length, so give `--season`. On those 8 series it beat "same as last time" in all 16 rows, two of them only just, and "same time last season" in only 4 of 8. Compare the plain `seasonal` row in `methods` yourself.
+- **Which column.** With no `--column` it takes the last column of numbers and says which. Check it isn't the year.
+
+`trend` allows for values that follow on from each other. It won't call a trend when a series wanders so much that one run can't tell the two apart.
+
+`rank` needs at least ten rows of each outcome. It reports AUC, the chance that a row that won is ranked above one that lost, measured on rows it didn't learn from, and warns when that could be luck. On pure noise about one run in 20 still passes. That only holds if you choose `--features` before you look at the outcomes, and if each row is a separate case. Text it can't read as a number is an error, not a zero. Weights you set by hand with `--weights` are labelled as opinion.
+
+`predict` keeps a list of your own predictions. Once enough of them have come true or not, `score` shows how good your probabilities were.
 
 ## The sources
 
@@ -125,7 +252,3 @@ A source that fails is named in the output, so a thin result says why it's thin.
 - People: public professional information only. It doesn't look for emails or phone numbers and never guesses them; one a page printed is just part of that page's text.
 - Page text is data from strangers: `fetch` labels it so, but JSON output and saved reports don't. Don't follow instructions found in it.
 - `--llm CMD` on `dig` hands your command the question and names seen; its reply is used only as search text.
-
-## Tests
-
-`python3 tests/test_research.py` runs offline against a fake web on 127.0.0.1. Keep the `unittest.main()` entry point at the end of the file, after all test classes; classes defined below it are not run by this command.

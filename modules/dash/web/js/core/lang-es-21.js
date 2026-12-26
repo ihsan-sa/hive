@@ -17,6 +17,7 @@ const SELF = {
   "How to update": "Cómo actualizar",   // ui/oldapp.js: the newer-app banner's button
   "This link was turned off. You can still read what's here, but no new messages will come in.": "Este enlace se desactivó. Aún puedes leer lo que hay aquí, pero no llegarán mensajes nuevos.",   // guest.js: the shared conversation's notes
   "Can't reach the conversation right now. Trying again…": "No se puede llegar a la conversación ahora mismo. Se vuelve a intentar…",
+  "This page has no room left to keep more.": "Esta página no tiene espacio para guardar más.",   // rich/keep.js: a chat page that saves too much
   "Renamed to": "Renombrado a",   // views/comms.js: the quiet line where a chat got a new name
   "Not on a project": "Sin proyecto",
   "Not on a track": "Sin pista",

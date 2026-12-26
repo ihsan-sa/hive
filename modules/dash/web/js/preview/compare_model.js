@@ -39,6 +39,7 @@ export function mount(el, buf, { onpick } = {}) {
   function build(L) {
     const { T, GLTFLoader, OrbitControls } = L, { renderer, scene, dispose } = stand(L, canvas), camera = new T.PerspectiveCamera(35, 1, .001, 1000), controls = new OrbitControls(camera, canvas), ray = new T.Raycaster();
     controls.enableDamping = true; controls.dampingFactor = .15; controls.screenSpacePanning = true; renderer.autoClear = false;
+    scene.addEventListener("restored", render);
     const v = new T.Vector3(), home = new T.Vector3(...HOME).normalize(), all = new T.Sphere(), lines = new T.LineBasicMaterial({ color: 0x15181d, transparent: true, opacity: .55 });
     let W = 1, H = 1, N = null, O = null, D = null, way = "over", mark = null, ghosts = new Set(), flight = 0, raf = 0;
     const parse = b => new Promise((ok, no) => new GLTFLoader().parse(b.slice(0), "", g => { const at = new Map(); g.scene.traverse(o => { const a = g.parser.associations.get(o); if (a && a.nodes !== undefined && !at.has(a.nodes)) at.set(a.nodes, o); }); ok({ root: g.scene, at }); }, no));

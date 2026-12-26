@@ -4,7 +4,7 @@
 // (the first line of a post whose last line starts Done:/Waiting:/Blocked:), the threads' status bars and the live agent list.
 import { h, lit } from "../core/dom.js";
 import { S } from "../core/store.js";
-import { waitingNow, rowWords } from "../core/needs.js";
+import { waitingNow, rowWords, waitHref, opensAt, askedAt, standsIn } from "../core/needs.js";
 import { threadChildren, threadTitle, displayText } from "../core/model.js";
 import { ago, plural, mdPlain, short, DAY, now } from "../core/format.js";
 import { gist } from "../core/gist.js";
@@ -46,7 +46,7 @@ function reading(s) {
   const threads = [s.thread, ...(s.thread ? threadChildren(s.thread) : [])].filter(Boolean);
   const running = [...S.running.entries()].filter(([, a]) => threads.includes(a.thread)).map(([n]) => n);
   const did = today(threads), st = s.thread ? stand(s.thread) : null;
-  const asks = waitingNow().filter(w => threads.includes(w.th)).map(w => ({ thread: w.th, action: rowWords(w), post: w.post, t: w.t }));   // the one list (core/needs.js), newest first
+  const asks = waitingNow().filter(w => threads.includes(w.th) || threads.some(th => standsIn(w).has(th))).map(w => ({ href: waitHref(w), action: rowWords(w), post: opensAt(w), t: askedAt(w) }));   // the one list (core/needs.js), newest first
   const needs = asks.length;
   const blocked = st && /^(blocked|waiting|needs the person)$/.test(st.word);
   const state = running.length ? { key: "moving", tone: "good", shape: "dot", label: `moving, ${plural(running.length, "agent")} on it` }
@@ -73,7 +73,7 @@ export function card(s) {
     h("div", { class: "wk-hd" }, dot(r.state), h("h3", { class: "wk-t", title: s.state ? `${r.state.label}. ${mdPlain(s.state)}${s.at ? " (" + when(s.at) + ")" : ""}` : r.state.label },
       n ? h("span", { class: "wk-n" }, n + " ") : null, s.thread ? h("a", { href: threadHref(s.thread) }, s.name) : s.name)),
     h("dl", { class: "wk-b" },
-      part("needs", "Needs you", r.needs || s.open_asks ? [ask ? h("a", { href: threadHref(ask.thread) }, ask.action) : null,
+      part("needs", "Needs you", r.needs || s.open_asks ? [ask ? h("a", { href: ask.href }, ask.action) : null,
         decided ? h("span", { class: "meta" }, " If you don't answer: " + short(decided, 120)) : null,
         more > 0 ? h("span", { class: "meta" }, ` · and ${more} more`) : null,
         s.open_asks ? h("span", { class: "meta" }, `${ask ? " · " : ""}${plural(s.open_asks, "open request")} of yours ${s.open_asks === 1 ? "is" : "are"} on it.`) : null] : null),

@@ -4,7 +4,7 @@
 import { h, lit, titled } from "../core/dom.js";
 import { S, can } from "../core/store.js";
 import { yoursPosts, yoursSearch, yoursItems, yoursText } from "../core/yours.js";
-import { waitingOn, rowWords, opensAt, waitHref, laterSays, waitingLater, waitingMoot, waitingAside, olderWhy, needsN, needsSplit, waitKind, needsKinds, needsKnown, loadNeedsYou, queueOn, whatWaits } from "../core/needs.js";
+import { waitingOn, rowWords, opensAt, opensIn, askedAt, waitHref, laterSays, waitingLater, waitingMoot, waitingAside, olderWhy, needsN, needsSplit, waitKind, needsKinds, needsKnown, loadNeedsYou, queueOn, whatWaits } from "../core/needs.js";
 import { lookA } from "../ui/looka.js";
 import { quickPanel, closeQuick, laterButtons, moveTo, moveErr, quickIs, decideBar, decided, doneErr, popup } from "../ui/quick.js";
 import { answerer, flat, chatPlace, lineText, rowLift } from "./comms.js";
@@ -34,7 +34,7 @@ const who = p => (p.from === "person" ? "You" : simpleOn() ? hiveName() : flat(a
 
 /** #yours/waits: the one list itself (core/needs.js, what the badge counts), each entry with its reason in words, newest first;
  *  the R6 review found the stream of exchanges here didn't say why a thing waited. A search cuts it by the words. */
-const waitRows = q => { const k = q.trim().toLowerCase(); return waitingOn().filter(w => (!Y.kind || waitKind(w) === Y.kind || (Y.kind === "blocked" && olderWhy(w))) && (!k || `${threadTitle(w.th)} ${rowWords(w)} ${w.text || ""}`.toLowerCase().includes(k))); };
+const waitRows = q => { const k = q.trim().toLowerCase(); return waitingOn().filter(w => (!Y.kind || waitKind(w) === Y.kind || (Y.kind === "blocked" && olderWhy(w))) && (!k || match(k)(w))); };
 // The new look splits the list in two (the person, 112814511023): Blocked on you (#yours/waits) and Your thoughts wanted (#yours/thoughts). Set per draw.
 const KIND = { blocked: ["Blocked on you", "Nothing is blocked on you.", "Work that can't go on until you act, newest first. Each one opens in its conversation, at that message."],
   thoughts: ["Your thoughts wanted", "No agent is asking for your thoughts.", "Agents would like your view, and the work goes on meanwhile. Newest first; each one opens at its message."] };
@@ -60,7 +60,7 @@ function waitParts(rows, ctx, more) {
     ...part("moot", "Not needed", "You or an agent said these aren't needed. They're kept here in case you want one back.", moot),
     more);
 }
-const match = q => { const k = q.trim().toLowerCase(); return w => !k || `${threadTitle(w.th)} ${rowWords(w)} ${w.text || ""}`.toLowerCase().includes(k); };
+const match = q => { const k = q.trim().toLowerCase(); return w => !k || `${threadTitle(opensIn(w))} ${rowWords(w)} ${w.text || ""}`.toLowerCase().includes(k); };
 const putOff = (src, q) => src().filter(w => (!Y.kind || waitKind(w) === Y.kind) && match(q)(w));
 const focusFor = w => w.focus || focusOf(w.th) || "";
 /** By focus: one small heading per focus, in the order its newest item came, then that focus's items newest first (with the queue on, both in its order). */
@@ -80,11 +80,11 @@ function waitList(rows, key = "waits", ctx) {
   const cap = innerWidth < 640 ? (Y.cap[key] || 4) : Infinity, left = rows.length - cap;
   const shown = left > 0 ? rows.slice(0, cap) : rows;
   const ul = lookA() ? h("ul", { class: "cm-needs yr-needs", "data-key": key }, shown.map(w => rowA(w, key, ctx, post))) : h("ul", { class: "list yr-waits", "data-dense": "", "data-key": key }, shown.map(w => {
-    const ans = post && !OFF.has(key) ? answerer(w) : null, why = whyOf(w, key), lf = rowLift(w);
-    const there = lf.th && threadTitle(lf.th) !== threadTitle(w.th) ? `in ${threadTitle(lf.th)}` : null;   // a trailing ", in #thread" goes to the meta, as on the card; the row is one link, so plain words here
+    const ans = post && !OFF.has(key) ? answerer(w) : null, why = whyOf(w, key), lf = rowLift(w), at = opensIn(w);
+    const there = lf.th && threadTitle(lf.th) !== threadTitle(at) ? `in ${threadTitle(lf.th)}` : null;   // a trailing ", in #thread" goes to the meta, as on the card; the row is one link, so plain words here
     return h("li", { class: "lr yr-w", "data-key": "w:" + (w.key || w.th) + (w.nth || "") },
       h("a", { class: "lr-in", href: waitHref(w), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" },
-        h("div", { class: "lr-t" }, h("b", null, titled(threadTitle(w.th))), h("span", { class: "meta" }, [why, ago(w.t), there].filter(Boolean).join(" \u00b7 "))),
+        h("div", { class: "lr-t" }, h("b", null, titled(threadTitle(at))), h("span", { class: "meta" }, [why, askedAt(w) ? ago(askedAt(w)) : "", there].filter(Boolean).join(" \u00b7 "))),
         h("div", { class: "lr-x clamp-2" }, lf.text ? railSay(lf.text, 400) : "Waits on you"),
         laterSays(w) ? h("div", { class: "meta" }, laterSays(w)) : null),
       post ? h("div", { class: "yr-wb" },
@@ -98,16 +98,18 @@ function waitList(rows, key = "waits", ctx) {
  *  project, its conversation (the link opens it at that message), what waits on it, and the same buttons as the home's row (ui/quick.js decideBar).
  *  Cards with every button showing were too much at once (the person, 1226014358f5). Put-off ones have Bring back in the same place. */
 function rowA(w, key, ctx, post) {
-  const off = OFF.has(key), open = post && !off ? answerer(w) : null, lf = rowLift(w), why = whyOf(w, key);
+  const off = OFF.has(key), open = post && !off ? answerer(w) : null, lf = rowLift(w), why = whyOf(w, key), asked = askedAt(w), at = opensIn(w);
+  const inTh = lf.th && threadTitle(lf.th) !== threadTitle(at) ? lf.th : null;   // a trailing ", in #thread" goes beside the name, as on the home
   const id = key + ":" + (w.key || w.th) + (w.nth || ""), pressed = Y.open === id, on = pressed || (!!post && !!(moveErr(w) || (!off && (decided(w) || doneErr(w)))));   // a line that is sending, or couldn't, stays open and says so
   const pf = Y.by === "focus" ? null : focusById(w.focus || focusOf(w.th)), ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, lit(focusName(pf))) : null;
   const dot = () => h("span", { "aria-hidden": "true" }, "\u00b7");
   return h("li", { class: "cm-need yr-w", "data-key": "w:" + (w.key || w.th) + (w.nth || ""), "data-dec": "", "data-shown": on ? "" : null },
     h("div", { class: "yr-line" },
       h("button", { type: "button", class: "yr-tap", "aria-expanded": String(on), "aria-label": lf.text ? mdPlain(lf.text) : "Waits on you", onclick: () => { Y.open = pressed ? "" : id; ctx && ctx.update(); } }),
-      h("p", { class: "cm-need-q" }, lf.text ? (on ? lineText(lf.text, { pill: false }) : flat(lineText(lf.text, { pill: false }))) : "Waits on you"), w.t ? when(w.t) : null),
+      h("p", { class: "cm-need-q" }, lf.text ? (on ? lineText(lf.text, { pill: false }) : flat(lineText(lf.text, { pill: false }))) : "Waits on you"), asked ? when(asked) : null),
     on ? h("p", { class: "cm-need-m meta" }, ptag ? [ptag, dot()] : null,
-      h("a", { class: "th", href: opensAt(w) ? waitHref(w) : threadHref(lf.th || w.th), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" }, titled(threadTitle(lf.th || w.th))),
+      h("a", { class: "th", href: waitHref(w), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" }, titled(threadTitle(at))),
+      inTh ? [" in ", h("a", { class: "th", href: waitHref(w, inTh) }, titled(threadTitle(inTh)))] : null,
       why ? [dot(), h("span", null, why)] : null) : null,
     on && off && laterSays(w) ? h("p", { class: "meta" }, laterSays(w)) : null,
     !on ? null : off ? (post ? h("div", { class: "cm-need-b cm-need-dec" }, button(BACK(key), () => { moveTo(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" }), moveErr(w)) : null)
@@ -138,7 +140,7 @@ function page(ctx) {
   const held = !(waits ? needsKnown() : S.history) && !Y.q && !S.failed && performance.now() - Y.at < HOLD_MS;   // a failed read has nothing coming: say so now
   Y.kind = waits && lookA() ? (ctx.arg === "thoughts" ? "thoughts" : "blocked") : null;
   const all = yoursPosts(), base = waits ? waitRows("") : all, rows = waits ? waitRows(Y.q) : Y.q ? yoursSearch(Y.q, all) : all;
-  const threads = new Set(rows.map(p => p.th)).size;
+  const threads = new Set(rows.map(p => (waits ? opensIn(p) : p.th))).size;
   const title = Y.kind ? KIND[Y.kind][0] : waits ? "Waits on you" : "Yours";
   const lead = Y.kind ? (queueOn() ? LEAD[Y.kind] : KIND[Y.kind][2]) : waits
     ? queueOn() ? "What waits on you, what holds up the most first: each one opens in its conversation, at that message." : "What waits on you, newest first: each one opens in its conversation, at that message."

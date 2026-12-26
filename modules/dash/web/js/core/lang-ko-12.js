@@ -17,6 +17,7 @@ const msgW = (head, mine, who) => {
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
 const SELF = {
+  "This page has no room left to keep more.": "이 페이지에는 더 저장할 공간이 없습니다.",   // rich/keep.js: a chat page that saves too much
   "How to update": "업데이트 방법",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "이 링크는 꺼졌습니다. 여기 있는 내용은 계속 읽을 수 있지만 새 메시지는 오지 않습니다.",
   "Can't reach the conversation right now. Trying again…": "지금은 대화에 연결할 수 없습니다. 다시 시도하는 중…",

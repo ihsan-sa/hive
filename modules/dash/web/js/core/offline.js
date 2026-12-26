@@ -14,7 +14,14 @@ const goodRow = r => r && typeof r === "object" && typeof r.th === "string" && r
 let owner = null, known; const ready = new Promise(r => { known = r; });
 /** Who is signed in, once /api/app has said (oldparts.js keeps nothing before that); null after 5 s without an answer. */
 export const whose = () => Promise.race([ready.then(() => owner), new Promise(r => setTimeout(() => r(owner), 5000))]);
-export function setOwner(w) { if (!w) return; owner = w; known(); const v = readAll(); if (v && v.who !== w) forget(); }   // a copy with no owner goes too
+export function setOwner(w) { if (!w) return; owner = w; known(); const v = readAll(); if (v && v.who !== w) forget(); dropPages(w); }   // a copy with no owner goes too
+/** Who the entries on an agent's page are kept for (rich/keep.js): the one signed in, or while the kept chats are on the screen the one they belong to. */
+let shownFor = ""; export const whoNow = () => owner || shownFor;
+export const PAGE = "page:";
+// The entries somebody else left on this device go. They stay when the same person's sign-in runs out: the Hive has no other copy of them.
+function dropPages(w) {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(PAGE)) { let who; try { who = JSON.parse(localStorage.getItem(k)).who; } catch (e) {} if (who !== w) localStorage.removeItem(k); } } catch (e) {}
+}
 const slim = p => { const o = {}; for (const k of KEEP) if (p[k] != null) o[k] = k === "text" ? String(p[k]).slice(0, TEXT) : p[k]; return o; };
 
 let lastSig = "";
@@ -38,6 +45,7 @@ export function keptCopy() {
   const v = readAll(); if (!v) return null;
   if (!(Date.now() - Number(v.saved) < MAX_AGE)) { forget(); return null; }
   const threads = v.threads.filter(goodRow).map(r => ({ ...r, meta: r.meta || {}, posts: r.posts.filter(goodPost) })).filter(r => r.posts.length);
+  if (threads.length) shownFor = v.who || "";
   return threads.length ? { ...v, threads } : null;
 }
 /** Forget them, and the older board and log and the home page (modules/front) kept beside them (sign-out, or the person's own clear). */

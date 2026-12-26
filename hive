@@ -65,6 +65,17 @@ def ledger_mark(p):
     except (OSError, subprocess.SubprocessError): return "  ✗ could not check root's ledger"
     return "  " + (out or "✗ no answer from hive-verify-post")
 
+_told = set()
+def no_record(p):
+    """memory.unrecorded's line for a post under the person's name that root has no record of: whole the first time, then its first sentence,
+    as a thread can hold twenty. "" where memory.py isn't there (a copied hive)."""
+    if p.get("from") != "person": return ""
+    try: import memory   # signed() above put core on the path
+    except ImportError: return ""
+    if not (m := memory.unrecorded(p, exact=True)): return ""
+    if m in _told: return m.split(". ")[0] + "."
+    _told.add(m); return m
+
 def show(p):
     to = " ".join("@" + n for n in names(p.get("to")))
     print(f"[{p.get('id')}] {p.get('at','')[:19]} {p.get('from')}{' -> ' + to if to else ''} (thread {p.get('thread')})"
@@ -74,6 +85,7 @@ def show(p):
     for f in p.get("files") or []: print(f"  file: {f.get('path')} ({f.get('size', 0)} bytes)")
     if p.get("from") == "person" and signed() and _signed.shell_posted(p): print("  ✓ posted from the root-run word shell (root's log has this id and text)")
     elif p.get("from") == "person" and p.get("sig") and signed() and (m := _signed.line(_signed.check(p, _nonces), p)): print("  " + m)
+    elif (m := no_record(p)): print("  " + m)
     if (m := ledger_mark(p)): print(m)
 
 def attachable(raw, as_person=False):
@@ -424,6 +436,13 @@ def first_reply_say(p):
         return promises.on_post(p)
     except Exception: return None
 
+def land_say(p):
+    """For a running agent that hands the dash's lead a patch the gates would let it put live itself: the command (landhint.py, hive-meta R119e)."""
+    if not HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")): return None
+    try:
+        import landhint
+        return landhint.on_post(p)
+    except Exception: return None
 def pasteback_say(p):
     """For a running agent: a post that has the person run something and paste or send back what it prints gets a warning to run it
     itself (pasteback.on_post; friction-chase D17: six such rounds in 112008283ab6 on 11-26). Only a warning: the post is on the board already."""
@@ -985,14 +1004,15 @@ def cmd_post(a):
             with open(STATE / "done-needs-notes.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "post": pid, "from": me, "thread": p["thread"]}) + "\n")
         except Exception: pass
     if not a.as_ and (w := pasteback_say(p)): print(w, file=sys.stderr, flush=True)
+    if not a.as_ and (w := land_say(p)): print(w, file=sys.stderr, flush=True)
     if HASH_NAME.fullmatch(me or "") and not a.as_ and (w := order_hint(p)): print(w, file=sys.stderr, flush=True)
     if HASH_NAME.fullmatch(me or "") and not a.as_:  # "I couldn't open X" with nothing filed: name the saved key or `hive wall`, once a thread (walls.py)
         try:
             import walls
             if (w := walls.post_note(me, p["thread"], text, pid)): print(w, file=sys.stderr, flush=True)
         except Exception: pass
-    for k in getattr(a, "done", None) or []:  # the result post closes the ask it delivers: no separate `hive asks done` turn
-        subprocess.run([sys.executable, "-I", str(CORE / "asks.py"), "done", k, "--evidence", pid])
+    if getattr(a, "done", None):  # the result post closes the asks it delivers: no separate `hive asks done` turn. One call for them all, so what a look put back is waited for once
+        subprocess.run([sys.executable, "-I", str(CORE / "asks.py"), "done", *a.done, "--evidence", pid])
     if getattr(a, "done", None):  # a closed ask's durable part goes in the kb, linked back to this post, so the focus page can list it
         print(f"Filed? Put what should outlast this thread in the kb, linked back: kb file \"TITLE\" --from {pid} <<'X' ... X", flush=True)
     upkeep_bad = post_upkeep(a, p, pid) if upkeep_given(a) else 0
@@ -1322,17 +1342,40 @@ def cmd_done(a):
     (d / me).write_text("it said its work was finished\n")
     print(f"{me} is marked done: a later message in its thread starts a new agent, unless the person names {me}.")
 
+def who_ends(runs):
+    """{agent: the end of its `hive who` row}: its thread's title, its last `hive me` line with its age, the folders it changed last (blind panel
+    R15-2, 2026-12-26: the row said who runs, not on what). Last in the row, so what reads the row's start still works. {} when it can't be read."""
+    try:
+        sys.path.insert(0, str(CORE)); import livectx, memory, overlap
+        t, log = time.time(), overlap.recent()
+        ths = {r["thread"] for r in runs if r.get("thread")}
+        names_ = livectx.titles(ths, [], t)   # the renamed ones; the rest are named by their first post
+        rest = {th for th in ths if th not in names_ and re.fullmatch(r"[0-9a-f]{12}", th)}
+        names_.update(livectx.titles(rest, [p for th in rest if (p := memory.by_id(th))], t))
+        out = {}
+        for r in runs:
+            title = names_.get(r.get("thread"), ""); text, at = overlap.said(r["name"]); fs = overlap.folders(r["name"], log)
+            title = "" if title == r.get("thread") else " ".join(title.replace("@", "").split())[:80]
+            out[r["name"]] = ((f'  title "{title}"' if title else "") + (f'  on "{text}" ({overlap.ago(t - at)} ago)' if text else "")
+                              + (f"  changed {', '.join(fs)}" if fs else ""))
+        return out
+    except Exception: return {}   # a row never waits on its end
+
 def cmd_who(a):
     try: c = read_cfg()
     except (OSError, ValueError): c = {}
     runs = sorted(RUN.glob("*.json"))
     if not runs: print("No agents are running.")
+    got = {}
     for f in runs:
-        try: r = json.loads(f.read_text()); r["name"], r["pid"]
-        except (OSError, ValueError, TypeError, KeyError): print(f"{f.name}: a run file that won't read (the starter moves it aside within a minute)"); continue
+        try: r = json.loads(f.read_text()); r["name"], r["pid"]; got[f] = r
+        except (OSError, ValueError, TypeError, KeyError): pass
+    ends = who_ends(got.values()) if got else {}
+    for f in runs:
+        if not (r := got.get(f)): print(f"{f.name}: a run file that won't read (the starter moves it aside within a minute)"); continue
         try: os.kill(r["pid"], 0); alive = "running"
         except OSError: alive = "gone"
-        print(f"@{r['name']:<16} {alive:<8} since {r['at'][:19]}  woken by {r['post']}{'  in ' + r['thread'] if r.get('thread') else ''}  login {login_name(c, r['login'])}  model {r.get('model', 'default')}")
+        print(f"@{r['name']:<16} {alive:<8} since {r['at'][:19]}  woken by {r['post']}{'  in ' + r['thread'] if r.get('thread') else ''}  login {login_name(c, r['login'])}  model {r.get('model', 'default')}{ends.get(r['name'], '')}")
     # Usage is the starter's and the person's business, not an agent's: the person said on a call (2026-11-07, thread
     # 1106213333ad) that agents worrying about usage stop work, so the lines show only on request.
     if not getattr(a, "usage", False): return
@@ -3127,7 +3170,7 @@ p.add_argument("--since", help="only posts after this: 30m, 8h, 2d or an ISO tim
 p.add_argument("words", nargs="+"); p.set_defaults(f=cmd_search)
 p = sp.add_parser("done", help="hive done: your work is finished and needs no follow-up, so a later message gets a new agent instead of waking you"); p.set_defaults(f=cmd_done)
 p = sp.add_parser("verify", help="hive verify ID: does this post carry a good signature from a key root has pinned? exit 0 only if so"); p.add_argument("id"); p.set_defaults(f=cmd_verify)
-p = sp.add_parser("who", help="who's running"); p.add_argument("--usage", action="store_true", help="also the logins' weekly usage (the starter paces on it; agents needn't)"); p.set_defaults(f=cmd_who)
+p = sp.add_parser("who", help="who's running, and on what: each agent's thread and its title, its last hive me line and how old that is, and the folders it changed last in the past day"); p.add_argument("--usage", action="store_true", help="also the logins' weekly usage (the starter paces on it; agents needn't)"); p.set_defaults(f=cmd_who)
 p = sp.add_parser("wait", help="hive wait [--to X] [--thread T] [--timeout 3600]: block until a new post for X or in T arrives. hive wait --until 'CMD' [--every 5] --timeout 590: wait in the foreground for CMD to succeed (exit 0), but return at once (exit 2) when a post for you or in your thread arrives, so it can reach you; use it instead of an until/while-sleep loop")
 p.add_argument("--to"); p.add_argument("--thread"); p.add_argument("--timeout", type=int, default=3600)
 p.add_argument("--until", help="shell condition to wait for"); p.add_argument("--every", type=float, default=5); p.set_defaults(f=cmd_wait)

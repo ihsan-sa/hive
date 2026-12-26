@@ -61,10 +61,14 @@ export const mdPlain = s => String(s || "").replace(/\[([^\]\n]+)\]\((?:https?:|
 const FENCE_WORD = { chart: "a chart", plot: "a chart", csv: "a table", tsv: "a table", svg: "a drawing", mermaid: "a diagram", html: "a page", wavedrom: "a waveform",
   spice: "a circuit", cir: "a circuit", sp: "a circuit", touchstone: "an S-parameter plot", s1p: "an S-parameter plot", s2p: "an S-parameter plot", s3p: "an S-parameter plot",
   s4p: "an S-parameter plot", buy: "a purchase", outward: "an email", ink: "ink" };
-export const fenceWords = s => String(s || "").replace(/^ {0,3}(`{3,}|~{3,})[ \t]*([\w-]*)([^\n]*)\n[\s\S]*?(?:^ {0,3}\1[ \t]*$|(?![\s\S]))/gm, (m, f, k, rest) => {
+const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([\w-]*)([^\n]*)\n[\s\S]*?(?:^ {0,3}\1[ \t]*$|(?![\s\S]))/gm;
+const fenceSay = (k, rest) => {
   const t = /title=(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(rest), name = t ? t[1] || t[2] || t[3] : "";
   return "(" + tr(FENCE_WORD[k.toLowerCase()] || "code") + (name ? `, "${name}"` : "") + ")";
-});
+};
+export const fenceWords = s => String(s || "").replace(FENCE, (m, f, k, rest) => fenceSay(k, rest));
+/** The same for drawn blocks only: code and questions keep their own words. */
+export const drawnWords = s => String(s || "").replace(FENCE, (m, f, k, rest) => (Object.hasOwn(FENCE_WORD, k.toLowerCase()) ? fenceSay(k, rest) : m));
 export function firstSentence(s) {
   s = mdPlain(s).replace(/^(@\S+\s+)+/, "").replace(/\s+/g, " ").trim();
   const m = s.match(/^.{20,240}?[.!?](\s|$)/);

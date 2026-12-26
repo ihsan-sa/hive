@@ -154,7 +154,7 @@ def c_hunt(a):
         if a.json: _out(dict(orgs=len(h.orgs), angles=len(h.angles), searches=n, done=done, orgs_full=len(full), per_search_s=per, est_s=round(est), budget_s=budget, workers=workers, warnings=warns, warning_details=[dict(key=key_of(w), text=w) for w in warns]))
         else:
             print(f"dry run: {len(h.orgs)} orgs, {len(h.angles)} angles, {len(h.sources)} sources, {len(h.pages)} direct pages, target {h.target}; no searches made")
-            print(f"up to {n} searches ({len(disc)} discover), {done} already done, {len(full)} org{"" if len(full) == 1 else "s"} already full, about {est:.0f} s at {per:g} s a search ({'logged median' if secs else 'default'}) over {workers} workers; budget {budget:.0f} s")
+            print(f"up to {n} searches ({len(disc)} discover), {done} already done, {len(full)} org{'' if len(full) == 1 else 's'} already full, about {est:.0f} s at {per:g} s a search ({'logged median' if secs else 'default'}) over {workers} workers; budget {budget:.0f} s")
             if full: print("full, a re-run skips: " + ", ".join(full[:5]) + (f" and {len(full) - 5} more" if len(full) > 5 else ""))
         if a.json: pass
         elif h.orgs and h.angles: print("first search: " + h.angles[0].format(org=h.orgs[0]))

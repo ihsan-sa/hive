@@ -11,13 +11,13 @@ import { h, morph, tr, morphInto, lit, titled } from "../core/dom.js";
 import { sideOn } from "../ui/chatlook.js";
 import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, streamDrafts } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
-import { loadNeedsYou, needsKnown, needsN, needsSplit, needsKinds, needsHref, waitsOn, waitOf, headWait, waitingOn, waitingNow, waitingOlder, queueOn, whatWaits, rowWords, waitHref } from "../core/needs.js";
+import { loadNeedsYou, needsKnown, needsN, needsSplit, needsKinds, needsHref, waitsOn, waitOf, headWait, waitingOn, waitingNow, waitingOlder, queueOn, whatWaits, rowWords, waitHref, opensIn, askedAt, standsIn, putAwayIn, rowForLine } from "../core/needs.js";
 import { workBar, workBarHeld } from "../ui/workbar.js";
 import { loadFoci, fociFailed, fociUnread, fociOrder, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
 import { tracksOn, projectBlocks, personTimes } from "../ui/tracks.js";
 import { homeDaysSec } from "../ui/homedays.js";
-import { machineLine, SIDE_THREAD, SPAWN_WORDS, agentCard, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, keepNames, chatText, inkSaid, agentState, summing, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo } from "../core/model.js";
+import { machineLine, SIDE_THREAD, SPAWN_WORDS, agentCard, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, keepNames, chatText, inkSaid, agentState, summing, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo, stepAnswered } from "../core/model.js";
 import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money } from "../core/format.js";
 import { href, threadHref, postHref, chatAddress, go, parse } from "../core/router.js";
 import { yoursSearch, yoursText, personLastAt } from "../core/yours.js";
@@ -39,7 +39,7 @@ import { penButton, penStrip, inkEyeButton } from "../ink/toolbar.js";
 import { TOOL as INK, writePage as inkPage } from "../ink/store.js";
 import { openQuick, quickOpen, closeQuick, quickPanel, laterButtons, moveTo, moveErr, decideBar, picksToo, popup } from "../ui/quick.js";
 import { pickBar, onPick, shownByAsk } from "../ui/pick.js";
-import { chatAsks, askCard, cardHas, putOff, hushPicks } from "../ui/askcard.js";
+import { chatAsks, askCard, cardHas, hushPicks } from "../ui/askcard.js";
 import { docked, dock, dockSig, openItems, isDown } from "../ui/dock.js";
 import { when } from "../ui/when.js";
 import { loadTiers, focusTierChip, threadTierChip, pauseOf, askPause, pausedStrip, pausedWords, tiersUnread } from "../ui/worktiers.js";
@@ -1292,7 +1292,7 @@ export function laFull(on) { C.full = on; L.ctx && L.ctx.update(); }
 const LA = { k: null };
 function laRail(c) {
   // a put-off or a fade lands before the next read, so what waits on the person is in the key by its contents
-  const lk = [S.ver, liveSig(), tmetaSig(), readSig(S.needsYou), readSig(IB.items), readSig(S.foci), waitingOn().map(w => w.th + "+" + (w.also || []).join("+")).join(), showMask(), simpleOn(), Math.floor(now() / 3e4)].join("|");
+  const lk = [S.ver, liveSig(), tmetaSig(), readSig(S.needsYou), readSig(IB.items), readSig(S.foci), waitingOn().map(w => [...standsIn(w)].join("+")).join(), showMask(), simpleOn(), Math.floor(now() / 3e4)].join("|");
   if (LA.k !== lk) { LA.k = lk; LA.W = new Map(); LA.St = new Map(); LA.ds = null; }
   // waits on the person, worked out once per thread: each waitsOn call filters the whole waiting list, and a row asked it 3-4 times (a43dd, 113017331c4a)
   const W = LA.W, wo = n => W.has(n) ? W.get(n) : (W.set(n, waitsOn(n)), W.get(n));
@@ -2204,12 +2204,12 @@ const closer = (a, done, since = SEEN_BEFORE) => done.find(b => b.thread === a.t
 const moreAsk = a => { const o = (FIN.asks || []).filter(b => b.thread === a.thread && b.id !== a.id); return o.some(b => b.status === "person") ? "person" : o.some(b => b.status === "open" || b.status === "owned") ? "hive" : null; };
 /** since and asks default to the last visit and /api/progress's asks; look A's 7- and 30-day views pass their window and /api/recap's closed asks. */
 function finishedItems(since = SEEN_BEFORE, asks = FIN.asks) {
-  const out = [], seenTh = new Set(), waits = new Set(waitingOn().map(w => w.th)), live = th => !waits.has(th) && S.threads.has(th) && !isSystemThread(S.threads.get(th)) && !btwParent(th);
+  const out = [], seenTh = new Set(), waits = new Set(waitingOn().flatMap(w => [...standsIn(w)])), live = th => !waits.has(th) && S.threads.has(th) && !isSystemThread(S.threads.get(th)) && !btwParent(th);
   const done = (asks || []).filter(a => a.status === "done");
   for (const a of done.filter(a => a.done_at && Date.parse(a.done_at) > since && live(a.thread)).sort((a, b) => (a.done_at < b.done_at ? 1 : -1))) {
     if (seenTh.has(a.thread)) continue; seenTh.add(a.thread); out.push({ th: a.thread, t: Date.parse(a.done_at), what: outcome(closer(a, done, since).evidence) || outcome(a.evidence), more: moreAsk(a) });
   }
-  const rest = [...S.threads.values()].filter(d => !seenTh.has(d.name) && live(d.name) && d.last > since && startedByPerson(d.name) && /(^|\n)Done:/.test(String((S.threadStatus && S.threadStatus[d.name] || {}).text || "").trim().split("\n").pop() || "") && !waitingOn().some(w => w.th === d.name))
+  const rest = [...S.threads.values()].filter(d => !seenTh.has(d.name) && live(d.name) && d.last > since && startedByPerson(d.name) && /(^|\n)Done:/.test(String((S.threadStatus && S.threadStatus[d.name] || {}).text || "").trim().split("\n").pop() || ""))
     .sort((a, b) => b.last - a.last);
   for (const d of rest) out.push({ th: d.name, t: d.last, what: "" });
   return out;
@@ -2277,7 +2277,7 @@ function cuRow(f, xs) {
 function homeBlocks(fs) {
   const ps = fs.map(f => { const nd = needsOf(f.id), cs = f.checks || [], lead = leadOf(f);
     return { id: f.id, name: focusName(f), href: href("focus", f.id), arc: arcOf(f), arcAt: f.arc && f.arc.at ? f.arc.at * 1e3 : (lead && lead.at) || null,
-      rows: threadsOf(f.id).filter(r => !archived(r.th)), waitTh: new Set(nd.map(w => (w.src !== "summary" ? w.th : liftIn(w.text).th)).filter(Boolean)),
+      rows: threadsOf(f.id).filter(r => !archived(r.th)), waitTh: new Set(nd.flatMap(w => [...standsIn(w)])),
       nd: nd.length, working: agentsOf(f.id).now.length > 0, t: Math.max(0, ...nd.map(w => w.t || 0)), cs: cs.length, done: cs.filter(checkDone).length, since: cardSince(f),
       paused: can("tier") && !simpleOn() ? pausedWords(pauseOf("focus", f.id)) : "" }; });
   return projectBlocks(ps, { update: () => L.ctx && L.ctx.update(), parentOf: threadParent, personTimes: personTimes() });
@@ -2286,7 +2286,7 @@ function homeBlocks(fs) {
 function homeDaysHere() {
   if (!S.history && !S.offline) return catchUpHeld("days-held");
   const ps = (S.foci && !S.foci.failed ? fociOrder() : []).map(f => ({ id: f.id || "misc", loose: !!f.misc, name: focusName(f), href: href("focus", f.id || "misc"),
-    rows: threadsOf(f.id).filter(r => !archived(r.th)), done: sumLines(f.summary, "lately"), waits: new Set(needsOf(f.id).map(w => w.th).filter(Boolean)) }));
+    rows: threadsOf(f.id).filter(r => !archived(r.th)), done: sumLines(f.summary, "lately"), waits: new Set(needsOf(f.id).flatMap(w => [...standsIn(w)])) }));
   return homeDaysSec(ps, { update: () => L.ctx && L.ctx.update(), parentOf: threadParent });
 }
 /** The projects' blocks, folded under Today and Yesterday, which say what moved; open by itself when neither day has anything. */
@@ -2411,7 +2411,7 @@ function focusCard(f, ctx, onlyNew) {
     h("header", { class: "fc-hd" }, h("a", { class: "fc-name", href: page, title: rows.length > MISC_THREADS ? `Other: all ${rows.length} conversations` : "Other" }, "Other"), h("span", { class: "fc-tools" }),
       h("div", { class: "fc-lead" }, h("span", { class: "meta" }, "Not filed under a focus"), when(up, "t", "updated"))),
     cardRows(rows, MISC_THREADS));
-  const st = stateOf(id), sum = f.summary, ag = agentsOf(id), asked = askedOf(id), nd = needsOf(id), n = Math.max(nd.length, asked.length);
+  const st = stateOf(id), sum = f.summary, ag = agentsOf(id), asked = askedOf(id, { all: true }), nd = needsOf(id), n = Math.max(nd.length, asked.length);
   const dnd = focusDnd(id, ctx), since0 = onlyNew ? cardSince(f) : null, keepNew = l => !onlyNew || newSince(l.at, since0);   // New only (HA-8): the lines the person has seen are not drawn
   const now = sumLines(sum, "now").filter(keepNew), lately = sumLines(sum, "lately").filter(keepNew);
   const pillsOf = ag.now.length ? ag.now : [];
@@ -2455,17 +2455,18 @@ function focusCard(f, ctx, onlyNew) {
 const HOME_WAITS = 3;
 /** Opens the quick-answer panel (ui/quick.js) for w, or null where this address can't post: then the row links to the conversation. */
 export const answerer = w => (can("post") ? (e, n) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button > 0) return; e.preventDefault(); const el = n || e.target, r = el.closest("li"), b = el.closest(".fc-ask-i, .fp-ask") || (r && r.querySelector(".cm-need-a, .fc-ask-a")); openQuick(w, b || el); } : null);
-/** The summary's i-th ask for focus f as a waiting item (the one list's own entry when it has it), so it opens the panel. */
+/** The summary's i-th ask for focus f as a waiting item: the one list's own row for it, also where that is a chat's row it folded into (needs.js rowForLine), so it opens the panel with that row's buttons. */
 export function summaryWait(f, i, text) {
   const key = `sum:${f.id}:${i}`, s = f.summary, j = s && s.needs ? s.needs.indexOf(text) : -1;
-  return waitingOn().find(w => w.src === "summary" && w.focus === f.id && w.text === text) || { th: f.thread || f.id, text, t: needAt(s, j >= 0 ? j : i), src: "summary", focus: f.id, key };
+  return rowForLine(f.id, text) || { th: f.thread || f.id, text, t: needAt(s, j >= 0 ? j : i), src: "summary", focus: f.id, key };
 }
 /** One ask on a card: the whole item is a button that opens the quick-answer panel. Plain line where this address can't post. */
 export function askItem(f, i, text) {
-  const w = summaryWait(f, i, text), open = answerer(w), lf = liftIn(text), th = lf.th || (S.threads.has(w.th) ? w.th : null);
-  const body = [h("span", { class: "fc-ask-x" }, flat(lineText(lf.text))), when(w.t, "t"), th ? h("span", { class: "fc-ask-in" }, titled(threadTitle(th))) : null];
-  if (!open) return h("li", { "data-key": w.key }, h("div", { class: "fc-ask-i" }, body));
-  return h("li", { "data-key": w.key }, h("button", { type: "button", class: "fc-ask-i", "aria-haspopup": popup(), title: "Answer: " + text, onclick: open }, body));
+  const w = summaryWait(f, i, text), open = answerer(w), lf = liftIn(text), at = opensIn(w), th = S.threads.has(at) ? at : null;
+  const body = [h("span", { class: "fc-ask-x" }, flat(lineText(lf.text))), when(askedAt(w), "t"), th ? h("span", { class: "fc-ask-in" }, titled(threadTitle(th))) : null];
+  const key = (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || "");   // a chat's row has no key of its own
+  if (!open) return h("li", { "data-key": key }, h("div", { class: "fc-ask-i" }, body));
+  return h("li", { "data-key": key }, h("button", { type: "button", class: "fc-ask-i", "aria-haspopup": popup(), title: "Answer: " + text, onclick: open }, body));
 }
 /** The phone's one button on a waiting row: a two-item menu with Later and Not needed (the three buttons don't fit at 390). */
 function needMore(w) {
@@ -2517,12 +2518,13 @@ function homeNeeds(ws) {
   const row = w => {
     const d = S.threads.get(w.th), p = w.post && d ? d.posts.find(x => x.id === w.post) : null, who = (w.st && w.st.who) || (p && p.from) || null;
     const p0 = p || (w.post && S.byId[w.post]) || null;   // the question itself, for its one-tap choices (ui/pick.js)
-    const to = w.src === "summary" && w.focus ? href("focus", w.focus) : waitHref(w), open = answerer(w), lf = rowLift(w);
+    const to = w.src === "summary" && w.focus ? href("focus", w.focus) : waitHref(w), open = answerer(w), lf = rowLift(w), at = opensIn(w), asked = askedAt(w);
     // The whole row opens the panel (the question holds agent and thread links, so it can't be a button itself); Answer is the keyboard's way.
     // Look A: the project it belongs to leads the meta line, and Approve, Deny and Comment stay in view under the question (the person, 112915202c52:
     // "the needs me are tagged with the project on the main page"), as on the project page (views/focus.js).
     const la = lookA(), pf = la ? (w.focus ? focusById(w.focus) : focusById(focusOf(w.th))) : null, ptag = pf && !pf.misc ? h("a", { class: "cm-need-pj", href: href("focus", pf.id) }, lit(focusName(pf))) : null;
-    const dup = !!(ptag && needSource(w) === focusName(pf)), inTh = lf.th && lf.th !== w.th, wh = whatWaits(w);
+    // The chat beside the name: the one a project's own line opens in; for any other row, whose name is that chat's already, one its words end on.
+    const dup = !!(ptag && needSource(w) === focusName(pf)), inTh = w.src === "summary" ? (at !== w.th ? at : null) : lf.th && lf.th !== at ? lf.th : null, wh = whatWaits(w);
     // The name of who asks, which a phone leaves out (phone.css). First on the line it has no dot before it, and an empty one marks its place for that rule.
     const whoBit = lead => who ? [h("span", { class: "cm-need-wsep" }, lead ? null : " \u00b7 "), simpleOn() || !isCode(who) ? h("span", { class: "cm-need-who" }, plainName(who)) : agentRef(who, { dot: false, pill: true })] : null;
     // The dot is inside, so a line with no room for these words loses the dot with them.
@@ -2537,12 +2539,12 @@ function homeNeeds(ws) {
       h("p", { class: "cm-need-q" }, lineText(lf.text, { pill: false })),
       // (a line from the project's own summary says its name once, on the tag)
       h("p", { class: "cm-need-m meta" }, dup ? null : h("a", { href: to }, needSource(w)),
-        inTh ? [dup ? null : h("span", { class: "cm-need-in" }, " \u00b7 in "), h("a", { class: "th", href: waitHref(w, lf.th) }, titled(threadTitle(lf.th)))] : null,
-        bare ? [whatBit(true), whoBit(!wh)] : [whoBit(), whatBit()], w.t ? [bare && !wh && !who ? null : h("span", { class: "cm-need-tsep", "aria-hidden": "true" }, " \u00b7 "), when(w.t)] : null),
+        inTh ? [dup ? null : h("span", { class: "cm-need-in" }, " \u00b7 in "), h("a", { class: "th", href: waitHref(w, inTh) }, titled(threadTitle(inTh)))] : null,
+        bare ? [whatBit(true), whoBit(!wh)] : [whoBit(), whatBit()], asked ? [bare && !wh && !who ? null : h("span", { class: "cm-need-tsep", "aria-hidden": "true" }, " \u00b7 "), when(asked)] : null),
       open && w.src === "live" && p0 && (!la || picksToo(w, p0)) ? pickBar({ ...p0, disp: displayText(p0) }, { cls: "cm-need-pk" }) : null,
       // Its time rests at the right; on hover or focus the actions take its place (data-hover-acts, css §0). On a phone one … holds Later and Not needed and the row tap is Answer.
       la && open ? h("div", { class: "cm-need-b cm-need-dec" }, decideBar(w, open)) :
-      open ? h("div", { class: "cm-need-b" }, w.t ? h("span", { class: "row-t meta" }, when(w.t, "t")) : null,
+      open ? h("div", { class: "cm-need-b" }, asked ? h("span", { class: "row-t meta" }, when(asked, "t")) : null,
         h("span", { class: "row-acts" }, laterButtons(w), h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", onclick: open }, "Answer")), needMore(w))
         : h("div", { class: "cm-need-b" }, h("a", { class: "btn cm-need-a", "data-size": "s", href: to }, "Answer")),
       // On a phone a row is two lines until it is tapped, then the whole question with its buttons (the person, 12241112204d: "too much information
@@ -2560,7 +2562,7 @@ function homeOlder(ws) {
   if (!ws.length) return null;
   const row = w => h("li", { class: "cm-old", "data-key": (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || "") },
     h("a", { href: w.src === "summary" && w.focus ? href("focus", w.focus) : waitHref(w) }, needSource(w)),
-    h("span", { class: "cm-old-q" }, " \u2014 ", firstLine(rowWords(w))), whatWaits(w) ? h("span", { class: "meta" }, " \u00b7 ", whatWaits(w)) : null, w.t ? h("span", { class: "meta" }, " \u00b7 ", when(w.t)) : null);
+    h("span", { class: "cm-old-q" }, " \u2014 ", firstLine(rowWords(w))), whatWaits(w) ? h("span", { class: "meta" }, " \u00b7 ", whatWaits(w)) : null, askedAt(w) ? h("span", { class: "meta" }, " \u00b7 ", when(askedAt(w))) : null);
   return h("section", { class: "cm-older", "data-key": "older", "aria-label": "Stuff to address" },
     h("details", { class: "cm-older-d", open: C.olderOpen ? "" : null, ontoggle: (e, d) => { if (e.target === d) C.olderOpen = d.open; } },   // kept in view state: a live re-render shut it (the person, 110903147963)
       h("summary", null, h("b", null, "Stuff to address"), h("span", { class: "meta" }, queueOn() ? ` \u00b7 ${ws.length} more, in the same order` : ` \u00b7 ${plural(ws.length, "older thing")}, likely moved past or not urgent`)),
@@ -2633,7 +2635,7 @@ function focusRow(f, onlyNew) {
   if (f.misc) return h("li", { class: "fo-r", "data-key": "fo:misc", "data-misc": "" },
     h("div", { class: "fo-top" }, h("a", { class: "fo-name", href: page, title: "Other: conversations not filed under a focus" }, "Other"), h("div", { class: "fo-m" }, when(up, "t", "updated"))),
     h("p", { class: "fo-short fo-none" }, `${plural(rows.length, "conversation")} not filed under a focus.`));
-  const lead = leadOf(f), since = cardSince(f), news = cardNews(f), working = agentsOf(id).now.length, asked = askedOf(id), nd = needsOf(id), hid = hiddenAsks(f);
+  const lead = leadOf(f), since = cardSince(f), news = cardNews(f), working = agentsOf(id).now.length, asked = askedOf(id, { all: true }), nd = needsOf(id), hid = hiddenAsks(f);
   const listed = Math.max(nd.length, asked.length), mine = listed + hid.length, now = sumLines(f.summary, "now"), name = focusName(f);
   // Its state is the group's heading; the row says only what the heading can't: its own state word when an ask put it under Needs you, that the
   // word is old, or what it was before it turned.
@@ -2663,11 +2665,11 @@ function focusRow(f, onlyNew) {
 /** HA-13: what waits on the person in a conversation no listed focus holds (in no focus, or in one that is gone), by conversation: [th, [waits]].
  *  The badge counts these too, and the List home had no row for them (2 of the 9 counted on 2026-11-16), so its Needs you group said less than the badge. */
 const looseWaits = () => { const ids = new Set(foci().map(f => f.id)), m = new Map();
-  for (const w of waitingNow()) { if (!w.th || ids.has(w.focus || focusOf(w.th))) continue; if (!m.has(w.th)) m.set(w.th, []); m.get(w.th).push(w); }
+  for (const w of waitingNow()) { const th = opensIn(w); if (!th || ids.has(w.focus || focusOf(w.th))) continue; if (!m.has(th)) m.set(th, []); m.get(th).push(w); }
   return [...m].sort((a, b) => Math.max(...b[1].map(w => w.t || 0)) - Math.max(...a[1].map(w => w.t || 0))); };
 /** Such a conversation's row in Needs you: its title, one tap from its chat, with the line its top says (what it asks), as a focus row has its In short. */
 function looseRow([th, ws]) {
-  const s = stand(th), t = Math.max(0, ...ws.map(w => w.t || 0)), line = (s && [s.why, s.text].filter(Boolean).map(tr).join(" \u00b7 ")) || firstLine(ws[0].text);
+  const s = stand(th), t = Math.max(0, ...ws.map(askedAt)), line = (s && [s.why, s.text].filter(Boolean).map(tr).join(" \u00b7 ")) || firstLine(ws[0].text);
   return h("li", { class: "fo-r fo-th", "data-key": "fo-th:" + th, "data-th": th, "data-you": "" },
     h("div", { class: "fo-top" },
       h("a", { class: "fo-name", href: threadHref(th), title: threadTitle(th) }, titled(railTitle(th))),
@@ -2901,7 +2903,7 @@ function frame(ctx, c, pane) {
           c.thread && INK.pen && can("post") ? penStrip(c.thread) : null),
         c.thread && app() && !(post && c.thread) ? strip(c.thread) : null,
         c.thread && app() && !up ? askCard(c.thread, asks, { jump: jumpTo }) : null,   // the question, with its answer buttons, once (ui/askcard.js)
-        c.thread && app() && !up ? openCard(c.thread, { jump: jumpTo, answer: answerTo, update: ctx.update, atEnd: !L.box || L.box.dataset.key !== "m:" + (c.arg || "") || L.stuck, shown: p => cardHas(asks, p) || (lookA() && putOff(c.thread, p)) }) : null,   // what's open for the person, so they needn't read back (110401090fd2)
+        c.thread && app() && !up ? openCard(c.thread, { jump: jumpTo, answer: answerTo, update: ctx.update, atEnd: !L.box || L.box.dataset.key !== "m:" + (c.arg || "") || L.stuck, shown: p => cardHas(asks, p) || (lookA() && (putAwayIn(c.thread, p) || stepAnswered(p))) }) : null,   // what's open for the person, so they needn't read back (110401090fd2)
         up || null,
         c.thread && !can("post") ? readOnly(c.thread) : null,   // §5b: where this address can't post, say so in the composer's place
         post && c.thread ? composer({ thread: c.thread, update: ctx.update, autofocus: tookArrival(), top: app() ? strip(c.thread) : null }) : null,

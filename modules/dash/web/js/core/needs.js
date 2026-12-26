@@ -10,13 +10,13 @@
 // all the same. Never on it: a thread archived by hand, a faded or system one, and one the summary dropped as obsolete until the thread said something newer.
 // /api/needs-you is read once here, every five minutes, for every page that wants it (S.needsYou).
 import { S, jget, emit, post, can } from "./store.js";
-import { threadState, isSystemThread, btwParent, displayText, agentLabel, isAgent, stRead, ASK_FOR, FOR_YOU, isOver, sameAct, stepLine, stepAnswered, gaveWay, yoursIn, answersAsk } from "./model.js";
+import { threadState, isSystemThread, btwParent, displayText, agentLabel, agentish, isAgent, stRead, ASK_FOR, FOR_YOU, isOver, sameAct, stepLine, stepAnswered, gaveWay, yoursIn, answersAsk, yesLine } from "./model.js";
 import { seen, IB } from "./inbox.js";
 import { simpleOn } from "./simple.js";
 import { firstSentence, askSentence, mdPlain, short, now, DAY, MIN } from "./format.js";
 import { faded, archived, meta as tmeta, openFor } from "../ui/threadmeta.js";
 import { fociUnread } from "./foci.js";
-import { postHref, threadHref } from "./router.js";
+import { href, postHref, threadHref } from "./router.js";
 
 export const NEEDS_FOR = ASK_FOR, NEEDS_EVERY = 5 * MIN;
 const LISTS = ["waiting", "cards", "stale", "held", "nobody", "done", "states", "built", "stalled", "decided"];
@@ -101,6 +101,12 @@ if (typeof document !== "undefined") for (const ev of ["click", "change", "submi
 const all = () => { const at = readsNow(); if (!memo || !sameReads(memoAt, at)) { memo = waitingOnNow(); memoAt = at; } return memo; };
 /** On the list now. What the look found nothing waits on comes after the rest (S.foci.aside with no fold); each part keeps its order, newest first. */
 export function waitingOn() { if (queueOn()) { const q = queue(); return [...q.front, ...q.next]; } const ws = all().filter(w => !laterOf(w)); return S.foci && S.foci.aside ? [...ws.filter(w => !lookOf(w)), ...ws.filter(w => lookOf(w))] : ws; }
+/** The list's row for a line of a project's card, put off or not: the line's own, or the row it folded into (the question it sends them to, or a chat's row for the same ask). That row stands for
+ *  the line and has its buttons. The project's page made a row of its own for such a line, so it said Approve and Deny where the list said Yes and No (J22, 2026-12-26). */
+export const rowForLine = (focus, text) => {
+  const is = x => x.src === "summary" && x.focus === focus && x.text === text, has = w => is(w) || (w.alt || []).some(is);
+  return all().find(w => has(w) || (w.folded || []).some(has));
+};
 /** Later and Not needed (the person, 1108133400fb): the person puts a needs-you item off, or says it isn't needed any more.
  *  It leaves the top level (the badge, the home, the rail) and a Later one lists on its focus page until they bring it back.
  *  The key is the item's: its post for a question, its words for a summary bullet (the bullets are renumbered when a summary is rewritten).
@@ -179,7 +185,7 @@ export function judgePutAway(more = []) {
   if (!S.foci || !(S.foci.same || S.foci.aside || S.foci.front) || !can("config")) return;
   const held = w => { const e = queueOn() && exactLater(w); return !!e && agentPut(e); }, off = w => { const e = exactLater(w) || sameOf(w); return !!e && !(queueOn() && agentPut(e)); };
   const gone = Date.now() - JUDGE.at; if (gone < 25e3) return;
-  const rows = all().concat(more).filter(w => !exactLater(w) || held(w)).slice(0, 200), said = Math.max(0, ...rows.map(w => (yoursIn(S.threads.get(w.th)).at(-1) || {}).t || 0));
+  const rows = all().concat(more).filter(w => !exactLater(w) || held(w)).slice(0, 200), said = Math.max(0, ...rows.flatMap(w => [w.th, ...standsIn(w)]).map(th => (yoursIn(S.threads.get(th)).at(-1) || {}).t || 0));
   const sig = rows.map(askId).join("\n") + "\n" + (S.foci.later || []).length + "\n" + said;   // said: something they wrote in one of these chats may have settled it in words only the look can read
   if (!rows.length || (sig === JUDGE.sig && gone < 5 * MIN)) return;
   JUDGE.at = Date.now();
@@ -203,9 +209,51 @@ export const waitingAside = () => waitingPutOff("aside");
 /** The post a waiting row opens at: the agent's post that asks (needs_you.py `opens`). A row made from the asks register has the person's own message as its `post`, often weeks above the
  *  post with the button. "" opens the conversation at its end. `post` stays what keys, answers and what was put away hang on. */
 export const opensAt = w => (w && (w.opens != null ? w.opens : w.post)) || "";
-/** The link of a waiting row to that post, in the conversation the post is in: a card's bullet may stand on a post of another one, and a link that names the wrong conversation never
- *  finds it. A link, not a jump: it also finds a post that isn't read in yet. With `th`, the link of a named conversation: at the post only when the post is there. */
-export const waitHref = (w, th) => { const o = opensAt(w), p = S.byId[o], at = (p && p.th) || w.opensTh || w.th || w.thread; return th && th !== at ? threadHref(th) : postHref(o ? at : w.th || w.thread, o); };
+/** The conversations a card's line names as #id that this page knows, in the order it names them. */
+export const namedIn = w => [...String((w && w.text) || "").matchAll(/#([A-Za-z0-9][\w.-]{0,63})/g)].map(m => m[1].replace(/[.-]+$/, "")).filter(id => S.threads.has(id));
+/** The conversation a waiting row opens in: the one the post it opens at is in, else the one the file says, else the last one a card's line names ("Steps in #a, then #b"), else its own.
+ *  One answer for the row's link, the name beside it, the chat that shows its buttons (standsIn) and where a press on them is posted (ui/quick.js target): a project card's line opened the
+ *  kit's chat, which held no Yes or No (aac34's check, 12251751e723). */
+export const opensIn = w => { if (!w) return ""; const p = S.byId[opensAt(w)]; return (p && p.th) || w.opensTh || (w.src === "summary" && namedIn(w).at(-1)) || w.th || w.thread || ""; };
+/** When the thing a summary line tells of happened. The line's own time is when its words were last changed, so an old finish reworded this morning
+ *  read as today's (test job J13, 2026-12-22: work of 10 Dec under Today). What the line links to knows better: a #post counts at its own time, a
+ *  #thread at its newest post by then (not its newest result: an ask or a finish posted without a closing line would hide behind an old one); the newest of several links. Never later than the line's own time. A line that
+ *  links to nothing the board holds keeps its own; null while the older posts are still loading, so it isn't drawn under Today and then taken away. */
+export function happenedAt(text, at, th = null) {
+  const ids = [...String(text || "").matchAll(/(?:^|[^\w&])#([\w-]+(?:\.[\w-]+)*)/g)].map(m => m[1]); if (th) ids.push(th);
+  let best = 0, unread = false;
+  for (const id of ids) {
+    const p = S.byId[id], d = S.threads.get(id);
+    // a chat's id is also its first post's: a link to it means the chat
+    if (d) { const x = d.posts.filter(x => x.t <= at).pop(); if (x) best = Math.max(best, x.t); else unread = true; }
+    else if (p) best = Math.max(best, p.t);
+    else unread = true;
+  }
+  if (best) return Math.min(best, at);
+  return unread && !S.history ? null : at;
+}
+/** When a row's question was asked, in ms: what every place shows as its time. It is the time of the agent's message the row opens at, so the row and the message behind it say one age. The
+ *  row's own `t` is another time: when a card's line was last written, or when somebody last noted an ask in the register (twelve of 44 rows on 2026-12-26). The list said "2h ago" and the chat
+ *  "2d ago" for one ask (aac34's check, 12251751e723). `t` stays what orders the list and what a put-away or an answer is held against: a row noted again counts as new. */
+export const askedAt = w => {
+  if (!w) return 0; const p = S.byId[opensAt(w)]; if (p && agentish(p.from)) return p.t;
+  const th = opensIn(w), a = (w.alt || []).find(x => x.th === th && x.t); if (w.opensT || a) return w.opensT || a.t;
+  // a card's line written since the last half-hour pass has no message named for it yet: what the line links to says when. 0, no time shown, while that post may still be loading: the
+  // line's own time put an old ask under Today until its post came in
+  return (w.src === "summary" && w.t ? happenedAt(w.text, w.t) : w.t) || 0;
+};
+const STANDS = new WeakMap();   // row -> its conversations: the rows are made again whenever something they rest on changes
+/** The conversations that show a row's question with its buttons, and wait on them for it: the one it opens in, its own, and those of the rows it stands for. A card's line belongs to its
+ *  project, so not to the project's main chat unless it opens there. Once they have answered it where it opens, that chat is done with it; the line stays on the list until its agent takes
+ *  it off the card. */
+export function standsIn(w) {
+  let s = STANDS.get(w); if (s) return s;
+  const card = w.src === "summary", at = opensIn(w), alt = (w.alt || []).map(a => a.th), met = card && !alt.includes(at) && answeredSince(at, Math.max(w.t || 0, askedAt(w)), { ids: [w.post, w.opens], text: w.text });
+  s = new Set([...(card ? [] : [w.th, ...(w.also || [])]), ...(met ? [] : [at]), ...alt].filter(Boolean)); STANDS.set(w, s); return s;
+}
+/** The link of a waiting row, in the conversation it opens in: a link that names the wrong one never finds its post. A link, not a jump: it also finds a post that isn't read in yet. With
+ *  `th`, the link of a named conversation: at the post only when the post is there. A line of a project that has no chat yet goes to the project's page. */
+export const waitHref = (w, th) => { const at = opensIn(w), o = opensAt(w); return th && th !== at ? threadHref(th) : !o && w.focus && !S.threads.has(at) ? href("focus", w.focus) : postHref(at, o); };
 export const rowWords = w => (w && (w.say || w.text)) || "";
 /** A row's sentence, and with it the answer it was written for (needs_you.py said_item): `answer`, "yes", "pick", "do" or "tell", and `options` for a pick. Rows lend each other their sentence
  *  (waitingOnNow), and always through here, so the buttons belong to the words on the card. Looked up by the sentence instead, one that stood in the file twice, its options worded a little
@@ -248,7 +296,7 @@ function waitingOnNow() {
   const toBullet = (s, w) => {
     // the bullet takes the row's question post, so its Approve answers that post (root's signed box shows Yes only on a reply to an agent's post;
     // without it the bullet had Comment alone, the person, 1201005353aa: "approval buttons dont work sometimes")
-    if (w.post && !s.post) { s.post = w.post; s.opens = w.opens; s.opensTh = w.opensTh || w.th; }
+    if (w.post && !s.post) { s.post = w.post; s.opens = w.opens; s.opensTh = w.opensTh || w.th; s.opensT = w.opensT; }
     Object.assign(s, sentenceOf(w), { took: true }); absorb(s, w);
   };
   const drops = r => { out.splice(out.indexOf(r), 1); };
@@ -262,7 +310,7 @@ function waitingOnNow() {
       // A row with no ask number goes when its line is closed (its own post's, or the one it opens at). A numbered ask stands while its number is open, also when a line that asked it was
       // closed as a copy of a newer one. A chat's top and the panel beside it both read these rows, so they agree (122318135b9c).
       if (!w || w.stale || !w.thread || (drop[w.thread] && drop[w.thread] * 1e3 >= t) || (!w.ask && !(w.also || []).length && (isOver(w.post) || isOver(w.opens) || since.overtaken(S.byId[w.post])))) continue;
-      const row = { th: w.thread, text: rowText(w), t, src: "file", post: w.post || null, opens: w.opens, ...(w.opens_th ? { opensTh: w.opens_th } : {}), ...sentenceOf(w), ...(w.card ? { card: w.card } : {}), ...(w.confirmed ? { seenAt: Date.parse(w.confirmed) } : {}) };
+      const row = { th: w.thread, text: rowText(w), t, src: "file", post: w.post || null, opens: w.opens, ...(w.opens_th ? { opensTh: w.opens_th } : {}), ...(w.opens_t ? { opensT: Date.parse(w.opens_t) || 0 } : {}), ...sentenceOf(w), ...(w.card ? { card: w.card } : {}), ...(w.confirmed ? { seenAt: Date.parse(w.confirmed) } : {}) };
       const same = `${w.post || w.thread}\n${row.text}`;
       const ask = { ids: [w.post, w.opens], text: row.text };
       if (had.has(same) || answeredSince(row.th, Math.max(t, row.seenAt || 0), ask) || (w.opens_th && answeredSince(w.opens_th, Math.max(Date.parse(w.opens_t) || Infinity, row.seenAt || 0), ask))) continue;   // once they've answered it, it's not waiting on them; an ask the register re-read since (confirmed) counts from that read. One asked in another chat (opens_th) is answered there too
@@ -293,11 +341,18 @@ function waitingOnNow() {
     }
   }
   // A card's bullet that no row lent a sentence: the one written for the bullet, only while its words are still exactly those it was written from.
-  for (const s of out) if (s.src === "summary" && (!s.say || !s.post)) { const c = ((v && v.cards) || []).find(c => c && c.focus === s.focus && c.text === s.text); if (c && c.say && !s.say) Object.assign(s, sentenceOf(c)); if (c && c.post && !s.post) { s.opens = c.post; s.opensTh = c.thread; } }
+  for (const s of out) if (s.src === "summary" && (!s.say || !s.post)) { const c = ((v && v.cards) || []).find(c => c && c.focus === s.focus && c.text === s.text); if (c && c.say && !s.say) Object.assign(s, sentenceOf(c)); if (c && c.post && !s.post) { s.opens = c.post; s.opensTh = c.thread; s.opensT = Date.parse(c.opens_t) || 0; } }
   // A row that opens at another row's post is the same ask put a second way, so it folds into that one. Worked out each time: it is back the moment that row goes.
   // One asked in another chat (opens_th) also folds into that chat's row, or a card's line, that opens at the same post: the question's own live row goes once they have read it.
   for (const w of [...out]) {
     const to = w.post && w.opens && w.opens !== w.post && out.find(x => x !== w && [x, ...(x.alt || [])].some(a => a.post === w.opens || (w.opensTh && w.opensTh !== w.th && a.opens === w.opens && (x.src === "summary" || x.th === w.opensTh))));
+    if (to) { drops(w); absorb(to, w); }
+  }
+  // Two rows with one Approve are one ask. The register's row for the carpet tool's repo opened at the message that first asked and the card's line at the approval written after it, so the
+  // chat asked it twice (12251956fd27). A yes with no approval line where it opens goes under the row that stands on the one its Approve opens.
+  for (const w of [...out]) {
+    if (w.src === "summary" || (answerOf(w) || {}).kind !== "yes" || yesLine(S.byId[opensAt(w)])) continue;
+    const at = opensIn(w), to = out.find(x => { const p = x !== w && S.byId[opensAt(x)]; return !!p && p.th === at && p.t >= w.t && agentish(p.from) && !!yesLine(p) && asksSame(w, p, yesLine(p)); });
     if (to) { drops(w); absorb(to, w); }
   }
   // A chat's own question is shown in its For you line, which can be half a thought out there ("Run both in a terminal", abad5, 12230323624a): the register's sentence for the same ask says
@@ -331,6 +386,8 @@ function saidBySummary(w, rows) {
 const YES_WORDS = /\b(?:press|approve|approval|say|yes|no|post|leave)\b/gi;
 /** What a line asks for, to hold against another's (model.js sameAct): without the conversations it names and the words every approval has. */
 export const actOf = t => String(t || "").replace(/#[\w-]+/g, " ").replace(YES_WORDS, " ");
+/** Does the approval post p, whose line is `line`, ask for what this row asks? Its Approve is then the row's (ui/quick.js rowWord), and a row that already stands on that post stands for both. */
+export const asksSame = (w, p, line) => [line, stepLine(p)].some(x => [rowWords(w), w.text].some(y => sameAct(actOf(x), actOf(y))));
 function namesChat(l, rows) {
   if (!l.st || !["asks", "foryou"].includes(l.st.key)) return undefined;
   const names = s => (String(s.text || "").match(/#[\w-]+/g) || []).some(x => x.slice(1) === l.th);
@@ -429,22 +486,22 @@ export const needsKnown = () => S.waitsIn.meta && S.waitsIn.status && S.history 
 /** {recent, older}: the count and the size of Stuff to address. */
 export const needsSplit = () => { const w = waitingOn(), recent = w.filter(x => !isOlder(x)).length; return { recent, older: w.length - recent }; };
 /** Whether this thread is on the list: the rail's Needs you group and the one count read the same answer. */
-/** Does this conversation itself wait on the person (a live ask, a Needs line, a state word)? A focus summary's asks belong to the focus and show on its card, not here. */
+/** Does this conversation itself wait on the person (a live ask, a Needs line, a state word, a project card's line that opens here)? */
 // The rail asks this up to 4 times per conversation per draw (1,600 on the live board): the set of conversations on the list is made once per read (a4106, a43dd: 240-315 ms of each 330-460 ms draw).
 let onSet = null, onAt = null;
 export const waitsOn = th => {
   const at = readsNow();
-  if (!onSet || !sameReads(onAt, at)) { onSet = new Set(); onAt = at; for (const w of waitingNow()) { for (const r of w.alt || []) onSet.add(r.th); if (w.src !== "summary") { onSet.add(w.th); for (const x of w.also || []) onSet.add(x); } } }
+  if (!onSet || !sameReads(onAt, at)) { onSet = new Set(); onAt = at; for (const w of waitingNow()) for (const x of standsIn(w)) onSet.add(x); }
   return onSet.has(th);
 };
-/** Every row of this conversation on the list, in the list's order, its own first and then the ones that stand for it in another's (one act settles both):
- *  {where: "now" | "older" | "later" | "moot" | "aside", text, say, src, st, t, w}, each in its own words. A focus summary's asks belong to the focus, not here. */
+/** Every row of the list that stands in this conversation (standsIn), in the list's order, its own first: {where: "now" | "older" | "later" | "moot" | "aside", text, say, src, st, t, off, w},
+ *  each in the words it has here. t: when it was asked, as the list says it in the chat the row opens in. off: when it was put away, in ms. */
 export function waitsIn(th) {
   const mine = x => x.src !== "summary" && (x.th === th || (x.also || []).includes(th)), rows = all();
-  return [...rows.filter(mine), ...rows.filter(x => !mine(x) && (x.alt || []).some(a => a.th === th))].map(w => {
+  return [...rows.filter(mine), ...rows.filter(x => !mine(x) && standsIn(x).has(th))].map(w => {
     const e = laterOf(w), own = (w.src !== "summary" && w.th === th ? w : (w.folded || []).find(x => x.th === th) || (w.alt || []).find(a => a.th === th)) || w;
     // w: the list's item, so the chat's top puts off or brings back the same thing its row on the list does (HA-12)
-    return { where: e ? (e.what === "later" ? "later" : e.what) : isOlder(w) ? "older" : "now", text: own.text || w.text || "", say: (own.text ? own.say : w.say) || "", src: own.src, st: own.st || null, t: own.t || w.t || 0, w };
+    return { where: e ? (e.what === "later" ? "later" : e.what) : isOlder(w) ? "older" : "now", text: own.text || w.text || "", say: (own.text ? own.say : w.say) || "", src: own.src, st: own.st || null, t: askedAt(th === opensIn(w) ? w : own), off: e ? (e.at || 0) * 1e3 || 1 : 0, w };
   });
 }
 /** This conversation's place on the list, for its row there (model.js threadStand): of its rows the first in the count, else the first past it, else the first put away; null when it has none.
@@ -465,10 +522,14 @@ export function headWait(th) {
  *  was closed or put away would show for a moment. */
 export function openHere(th) {
   if (simpleOn() || (S.needsYou && !S.needsYou.failed) || !S.waitsIn.meta || fociUnread() || !shownHere(th)) return null;
-  const o = openFor(th, { seen: false }), put = ((S.foci && S.foci.later) || []).filter(e => e && e.th === th);
-  // one put away as the summary's row hangs on that row's post, often the message that started the work: its words say which ask it was
-  const away = w => laterOf(w) || put.some(e => (e.at || 0) * 1e3 >= w.t && sameAct(String(e.text || "").replace(/^[^:]{0,60}:\s*/, ""), stepLine(w.st.post)));
-  return (o ? o.items : []).map(askRow).filter(w => !away(w)).sort((a, b) => b.t - a.t);
+  const o = openFor(th, { seen: false });
+  return (o ? o.items : []).map(askRow).filter(w => !laterOf(w) && !putAwayIn(th, w.st.post)).sort((a, b) => b.t - a.t);
+}
+/** Whether this post's ask is put away: by its own post, or by its words as another row of the list. One put away as the summary's row hangs on that row's post, often the message that
+ *  started the work, and one put away as a card's line on the line, in its project's name: that row is among this conversation's own (waitsIn). A put-away older than the post doesn't count. */
+export function putAwayIn(th, p) {
+  const step = stepLine(p), same = (text, at) => at >= p.t && !!step && sameAct(String(text || "").replace(/^[^:]{0,60}:\s*/, ""), step);
+  return ((S.foci && S.foci.later) || []).some(e => e && (e.key === "p:" + p.id || (e.th === th && same(e.text, (e.at || 0) * 1e3)))) || waitsIn(th).some(x => x.off && (x.w.post === p.id || opensAt(x.w) === p.id || same(x.text, x.off)));
 }
 export const asksThem = st => !st || st.key === "asks" || (st.key === "foryou" && !!st.post && !!stepLine(st.post));   // a question or a For you step, or a row of the summary's or a bar's; not an unread reply, nor a run that broke
 /** A stop that asked the person (its line "Needs the person: …", post `id` of `th` at `t` ms) and whose ask they, or an agent, put away: nothing of this conversation shows on the
@@ -476,7 +537,7 @@ export const asksThem = st => !st || st.key === "asks" || (st.key === "foryou" &
  *  compared here: one word ("don't", "v2.1") turns an ask, and an open one must not hide. Only where the put-away match is on (S.foci.same). */
 export function stopPutAway({ id, th, t }) {
   if (!(S.foci && S.foci.same) || !th) return false;
-  const names = x => (String(x || "").match(/#[\w-]+/g) || []).includes("#" + th), mine = all().filter(w => w.th === th || (w.also || []).includes(th) || names(w.text));
+  const names = x => (String(x || "").match(/#[\w-]+/g) || []).includes("#" + th), mine = all().filter(w => w.th === th || standsIn(w).has(th) || names(w.text));
   // one folded as a copy: the ask it copies may still be open
   if (mine.some(w => { const e = laterOf(w); return !e || e.aside === "copy"; })) return false;
   if (id && mine.some(w => w.post === id && w.src === "live")) return true;
