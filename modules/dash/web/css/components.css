@@ -1153,7 +1153,8 @@ span.msg-thumb,span.msg-file{cursor:default}
 .msg-thumb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2)}
 .msg-thumb[data-broken] img{display:none}
 .msg-thumb[data-broken]::before{content:"Can't show this image";display:grid;place-items:center;height:112px;background:var(--sunken);border-radius:var(--r-s);color:var(--ink-3)}
-.md :is(td,th){overflow-wrap:anywhere;min-width:4ch}   /* one long word in a cell wraps, so the other columns stay in view */
+.md :is(td,th){overflow-wrap:break-word;min-width:4ch}   /* words and prices stay whole; a table too wide for the page scrolls in .md-tw */
+@media (min-width:701px){.md :is(td,th)[data-long]{overflow-wrap:anywhere;min-width:12ch}}   /* one long word in a cell (a path, a hash; markdown.js) wraps, so the other columns stay in view */
 /* Arabic and Hebrew: a message's blocks carry dir=auto (markdown.js). Code and drawings keep reading left to right inside one; a cell and the message box take their side from their own words. */
 .md :is(pre,code,.rc-block){direction:ltr;unicode-bidi:isolate}
 .md[data-rich] :is(td,th):not(.rc-tbl *){text-align:start;unicode-bidi:plaintext}
@@ -1322,7 +1323,7 @@ button.cs-go:hover{text-decoration:underline;text-underline-offset:2px}
 .cs-end:not(:has(.cs-sec)){display:none}
 .cs-st{display:block;min-height:18px;font-size:var(--fs-meta);font-weight:400;color:var(--ink-2)}
 .cs-state{display:inline-flex;align-items:center;gap:6px}
-/* its last part, "Rules and judgement" (preview/told.js): three folded rows, each a topic and its count; the lines come when a fold is opened */
+/* its last part, "How the agent worked" (preview/told.js): three folded rows, each a topic and its count; the lines come when a fold is opened */
 .cs-told{display:grid;grid-template-columns:minmax(0,1fr)}
 .cs-fold>summary{position:relative;padding:3px 0 3px 16px;list-style:none;cursor:pointer;border-radius:var(--r-s);overflow-wrap:anywhere}
 .cs-fold>summary::-webkit-details-marker{display:none}
@@ -1582,7 +1583,8 @@ a.ref:is([data-kind=file],[data-kind=kbfile])[data-pv-on]{background:color-mix(i
 .cm-convo{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--surface)}
 /* a refused save over the chat, until its Close: look A always, and a phone in either look */
 .cm-convo>.cm-err{position:absolute;z-index:61;top:var(--s3);left:50%;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100% - 2 * var(--s3)));margin:0;padding:var(--s1) var(--s1) var(--s1) var(--s3);display:flex;align-items:center;gap:var(--s2);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m,10px);box-shadow:0 4px 16px rgb(0 0 0 / .14)}
-@media (max-width:700px){.cm-convo>.cm-err{top:56px}}
+.cm-convo>.cm-err>.btn{flex:none}
+@media (max-width:700px){.cm-convo>.cm-err{top:56px}.cm-convo>.cm-err[data-key=pdf]{flex-wrap:wrap;justify-content:flex-end;padding-top:var(--s2)}.cm-convo>.cm-err[data-key=pdf]>span{flex:1 0 100%}}
 .cm-head{display:grid;gap:var(--s2);padding:14px var(--s4);border-bottom:1px solid var(--line);background:var(--surface)}
 .cm-tt{display:flex;flex-wrap:wrap;align-items:center;gap:4px var(--s3);min-width:0}
 .cm-title{flex:0 0 auto;font-size:var(--fs-lead);font-weight:var(--w-bold);overflow-wrap:anywhere;max-width:100%}
@@ -4213,6 +4215,12 @@ button.dv-count:hover{background:var(--hover);color:var(--ink)}
 .dv-note[data-tone=quiet]{background:var(--sunken);color:var(--ink-2)}
 .dv-flash .dv-link{flex:none;padding:4px 8px;border-radius:var(--r-s);text-decoration:none;font-weight:var(--w-med)}
 .dv-flash .dv-link:hover{background:var(--tint)}
+/* the same line in the file panel, between its head and the file: a later copy of the open file was posted (preview.js newerNote) */
+.pv>.pv-newer{flex:none;display:flex;align-items:center;gap:var(--s2);margin:var(--s2) var(--s2) var(--s1);padding:6px 6px 6px 10px}
+.pv-newer>span{flex:1;min-width:0}
+.pv-newer>.dv-link{flex:none;padding:4px 8px;border-radius:var(--r-s);text-decoration:none;font-weight:var(--w-med)}
+.pv-newer>.dv-link:hover{background:var(--tint)}
+@media (hover:none){.pv-newer>.dv-link{min-height:44px}}
 
 /* ================= 4. the note card on the page ================= */
 .dv-hint{margin-top:4px;font:var(--fs-micro)/1.3 var(--font);color:#77716A}   /* was monospace: "Enter adds · Shift+Enter new line" in words */

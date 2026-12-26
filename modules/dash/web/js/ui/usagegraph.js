@@ -2,7 +2,7 @@
 // time axis, how full each plan's week is. One key for both, a readout under the pointer, and the same figures as a table.
 import { h } from "../core/dom.js";
 import { S, getPref, setPref } from "../core/store.js";
-import { weekNow } from "../core/model.js";
+import { realReadings, weekNow } from "../core/model.js";
 import { now, clock, dayName, hourLabel, money, LOC, HOUR, DAY } from "../core/format.js";
 import { showTip, hideTip } from "./tip.js";
 import { button } from "./kit.js";
@@ -44,7 +44,7 @@ export function workDone(U, ax) {
 /** Each plan's week, in percent, as points of time: its readings, a drop to 0 where its week began again, and its figure now. */
 export function weekLines(U, from, t = now()) {
   return (U.logins || []).map((l, i) => {
-    const pts = (l.series || []).filter(p => p[2] != null).map(p => [p[0] * 1e3, p[2] * 100]).sort((a, b) => a[0] - b[0]);
+    const pts = realReadings(l.series).filter(p => p[2] != null).map(p => [p[0] * 1e3, p[2] * 100]);
     const ends = [l.limits && l.limits.seven_day && l.limits.seven_day.r, l.resets && l.resets.weekly].filter(Boolean).map(r => r * 1e3), end = ends.length ? Math.max(...ends) : 0;
     // A plan nobody ran on has no reading after its week began again, so its last figure would be carried over the refill: the refill is a point of its own.
     for (const z of end ? [end - 7 * DAY, end] : []) if (z <= t && pts.length && pts[0][0] < z && !pts.some(p => p[0] >= z && p[0] < z + HOUR / 6)) pts.push([z, 0]);
@@ -123,6 +123,9 @@ function asTable(W, ps, all, ax, t) {
     ps.length ? tab("How full each plan's week is", (p, r) => { const w = weekOf.get(p.name), v = w ? valueAt(w, Math.min(t, ax.start + (r.is.at(-1) + 1) * ax.step)) : null; return v == null ? "–" : PCT(v); }) : null];
 }
 
+/** The days a total counts, said beside it: the page's own line counts from Monday, so the two differ (thread ui-test-loop, 122414518d83). */
+const DAYS = { [DAY]: ", last 24 hours", [7 * DAY]: ", last 7 days" };
+
 /** The graph for the last `span` ms, or null when there is nothing to draw yet (one reading and no work). update: redraw the page. */
 export function usageGraph(U, span, update, t = now()) {
   const ax = periods(t, span), W = workDone(U, ax), week = Math.min(span, LINES) === span ? ax : periods(t, 7 * DAY), ps = weekLines(U, week.start, t);
@@ -135,6 +138,6 @@ export function usageGraph(U, span, update, t = now()) {
       h("ul", { class: "ug-key", "aria-label": "Plans" }, all.map(p => h("li", { "data-key": p.name }, h("i", { class: "ug-dot", style: `--c:${p.color}` }), h("span", null, p.name), spent.get(p.name) ? h("b", null, money(spent.get(p.name))) : null))),
       button(table ? "View as a graph" : "View as a table", () => { setPref("usage.table", !table); update && update(); }, { kind: "quiet", size: "s", cls: "ug-sw" })),   // "View", not "Show": it swaps two drawings of the same numbers and opens nothing (drive_app_state asks a "Show" button to say whether it is open)
     table ? asTable(W, ps, all, ax, t) : [
-      W.plans.length ? h("figure", { class: "ug-fig", "data-key": "done" }, h("figcaption", null, h("b", null, "Work done"), U.scanning ? h("span", null, "still reading the older logs") : h("span", { title: LOGS }, `${money(total)} at list prices`)), bars(W, ax)) : null,
+      W.plans.length ? h("figure", { class: "ug-fig", "data-key": "done" }, h("figcaption", null, h("b", null, "Work done"), U.scanning ? h("span", null, "still reading the older logs") : h("span", { title: LOGS }, `${money(total)} at list prices${DAYS[span] || ""}`)), bars(W, ax)) : null,
       ps.length ? h("figure", { class: "ug-fig", "data-key": "week" }, h("figcaption", null, h("b", null, "How full each plan's week is"), week === ax ? null : h("span", null, "last 7 days")), lines(ps, week, t)) : null]);
 }

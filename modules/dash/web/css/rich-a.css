@@ -54,7 +54,11 @@ html[data-look=a] .rc-fig[data-block=html]:not([data-full]){border:0;background:
 html[data-look=a] .rc-artc>span{display:none}
 html[data-look=a] .rc-artc{gap:var(--s2)}
 html[data-look=a] .rc-artgo[data-arttab]{display:none}
-html[data-look=a] .rc-fig[data-block=html]:is(:hover,:focus-within) .rc-artgo[data-arttab]{display:inline-flex}
+html[data-look=a] .rc-fig[data-block=html]:is(:hover,:focus-within) .rc-artgo[data-arttab]{display:inline-flex;align-items:center}
+/* touch: a press focuses the card, which brings its tools in. They hang over the bar instead of making it taller, or Open slides from under the finger and the tap is lost */
+@media (hover:none){
+  html[data-look=a] .rc-fig[data-block=html]:not([data-full]):has(.rc-artc:not([hidden]))>.rc-bar>.rc-tools{margin-block:-12px}
+}
 html[data-look=a] .rc-art .rc-paramsn{border-top:0}
 
 /* ---- what couldn't draw: the source, and one short line ---- */

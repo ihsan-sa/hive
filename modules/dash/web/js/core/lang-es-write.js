@@ -36,6 +36,8 @@ const W = {
   "Document text": "Texto del documento",
   "Show the finished text": "Mostrar el texto terminado",
   "Show the Markdown text": "Mostrar el texto en Markdown",
+  "Table options": "Opciones de la tabla", "Add row": "Añadir fila", "Add column": "Añadir columna", "Delete row": "Borrar fila",
+  "Delete column": "Borrar columna", "Edit as text": "Editar como texto", "Delete table": "Borrar tabla",
   "Open link": "Abrir enlace",
   "Couldn't load the page that shows the finished text, so this is the Markdown text. Reload the page to try again.": "No se pudo cargar la página que muestra el texto terminado, así que este es el texto en Markdown. Recarga la página para intentarlo de nuevo.",
   "Suggestions": "Sugerencias",

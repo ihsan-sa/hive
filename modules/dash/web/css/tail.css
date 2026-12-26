@@ -75,6 +75,8 @@
 .rw-line,.rw-sudo{flex:1;min-width:0;overflow-wrap:anywhere}
 .rw .field{margin-top:var(--s3)}
 .msg-word{margin-top:var(--s1)}
+.msg-step{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-top:var(--s1)}
+.msg-step p{margin:0}
 
 /* Approvals here (120114136f34): the side panel of cards in this conversation still waiting for the person; each is a quiet card like .appr */
 .ap{display:grid;gap:var(--s3)}

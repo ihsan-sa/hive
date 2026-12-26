@@ -28,7 +28,6 @@ export default {
   "No Claude account yet. Sign in under Settings.": "Aún no hay cuenta de Claude. Inicia sesión en Ajustes.",
   "every account is paused or past its line": "todas las cuentas están en pausa o pasadas de su línea",
   "It": "Eso",
-  "Claude hasn't said yet how much of this week is left": "Claude aún no ha dicho cuánto queda de esta semana",
   "Left now": "Queda ahora",
   "weekly left, accounts in use": "semanal restante, cuentas en uso",
   "no account in use": "ninguna cuenta en uso",

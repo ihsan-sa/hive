@@ -1,7 +1,12 @@
-// ko: Rules and judgement, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
+// ko: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("ko-KR");
 const SELF = {
-  "Rules and judgement": "규칙과 판단",
+  // a script that waits for a yes (ui/quick.js, ui/stepask.js)
+  "Open the script": "스크립트 열기",
+  "Read the whole script": "스크립트 전체 읽기",
+  "Approve and Deny are under the script": "승인과 거부는 스크립트 아래에 있습니다",
+  "Approve: the script runs once": "승인: 스크립트가 한 번 실행됩니다",
+  "Deny: the script doesn't run": "거부: 스크립트가 실행되지 않습니다",
   "Told at the start": "시작할 때 들은 내용",
   "Decided without asking": "묻지 않고 결정한 것",
   "Stopped by a check": "검사에서 막힌 횟수",
@@ -17,6 +22,16 @@ const SELF = {
   "Change this": "이것 바꾸기",
   "Start a chat about changing this. Nothing is sent until you press Send.": "이것을 바꾸기 위한 채팅을 시작합니다. 보내기를 누르기 전에는 아무것도 전송되지 않습니다.",
   "Couldn't load these.": "불러오지 못했습니다.",
+  "How the agent worked": "에이전트가 일한 방식",
+  "Rules and checks": "규칙과 검사",
+  "The chat wasn't in a project yet.": "채팅이 아직 프로젝트에 들어 있지 않았습니다.",
+  "The project's summary was out of date.": "프로젝트 요약이 오래된 상태였습니다.",
+  "Something you asked for was still open.": "요청하신 일이 아직 남아 있었습니다.",
+  "Something here was still waiting for you.": "여기에 아직 확인을 기다리는 일이 있었습니다.",
+  "It hadn't answered yet.": "아직 답하지 않았습니다.",
+  "A command of its own was still running.": "실행한 명령이 아직 돌고 있었습니다.",
+  "The chat had no proper title yet.": "채팅에 아직 제대로 된 제목이 없었습니다.",
+  "It hadn't said where the work stands.": "일이 어디까지 됐는지 말하지 않았습니다.",
   __patterns: [
     [/^(up to )?([\d,]+) rules?, ([\d,]+) hard limits?$/, (_, u, r, l) => `규칙 ${u ? "최대 " : ""}${N(r)}개, 엄격한 제한 ${N(l)}개`],
     [/^([\d,]+) hard limits?$/, (_, n) => `엄격한 제한 ${N(n)}개`],

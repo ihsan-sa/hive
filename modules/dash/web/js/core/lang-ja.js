@@ -305,7 +305,6 @@ export default {
   "Until Monday 9:00": "月曜の9:00まで",
   "Until I resume it": "再開するまで",
   "reset, not read since": "リセット済み、その後は未読み取り",
-  "Claude hasn't said yet how much of this week is left.": "今週の残りはClaudeからまだ通知されていません。",
   "Add a tier": "ティアを追加",
   "Running": "実行中",
   "Paused": "一時停止中",
@@ -558,12 +557,8 @@ export default {
     [/^(\d+) notes?$/, "$1件のノート"],
     // Usage
     // Usage: when the week comes back (the day and time come in the browser's language already)
-    [/^(?:(\d+)% of this week is left, and |Claude hasn't said yet how much of this week is left, and )?(?:it comes back in full|It comes back in full|(\S+) is the next to come back,) (.+?), in (\S+)\.(?: At the current pace it lasts until then\.| At the last 6 hours' pace, new agents stop in about (\S+), at the (\d+)% line\.)?$/i, (m, left, who, when, dur, stopIn, line) =>
-      (left ? `今週の残りは${left}%で、` : /^Claude/.test(m) ? "今週の残りはClaudeからまだ通知されておらず、" : "")
-      + (who ? `${who}が次に回復するのは${when}、${dur}後です。` : `${when}、${dur}後に全量が回復します。`)
-      + (/current pace/.test(m) ? "現在のペースなら、その時まで持ちます。" : stopIn ? `直近6時間のペースでは、新しいエージェントは約${stopIn}後、${line}%のラインで停止します。` : "")],
     [/^Comes back in full (.+)$/, "$1に全量が回復"],
-    [/^(\S+) comes back (.+)$/, "$1は$2に回復"],
+    [/^(\S+) comes back (?!first, |in full )(.+)$/, "$1は$2に回復"],
     [/^Refills (.+)$/, "$1に補充"],
     [/^5 hours resets (.+)$/, "5時間: $1にリセット"],
     [/^resets (.+), in (\S+)$/, "$1にリセット、$2後"],

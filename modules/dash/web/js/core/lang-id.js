@@ -305,7 +305,6 @@ export default {
   "Until Monday 9:00": "Sampai Senin pukul 9:00",
   "Until I resume it": "Sampai saya melanjutkannya",
   "reset, not read since": "direset, belum dibaca sejak itu",
-  "Claude hasn't said yet how much of this week is left.": "Claude belum mengatakan berapa sisa minggu ini.",
   "Add a tier": "Tambah tingkat",
   "Running": "Berjalan",
   "Paused": "Dijeda",
@@ -559,12 +558,8 @@ export default {
     [/^(\d+) notes?$/, (_, n) => `${n} catatan`],
     // Usage
     // Usage: when the week comes back (the day and time come in the browser's language already)
-    [/^(?:(\d+)% of this week is left, and |Claude hasn't said yet how much of this week is left, and )?(?:it comes back in full|It comes back in full|(\S+) is the next to come back,) (.+?), in (\S+)\.(?: At the current pace it lasts until then\.| At the last 6 hours' pace, new agents stop in about (\S+), at the (\d+)% line\.)?$/i, (m, left, who, when, dur, stopIn, line) =>
-      (left ? `Sisa ${left}% minggu ini, dan ` : /^Claude/.test(m) ? "Claude belum mengatakan berapa sisa minggu ini, dan " : "")
-      + (who ? `${who} yang berikutnya pulih, pada ${when}, dalam ${dur}.` : `${left || /^Claude/.test(m) ? "pulih" : "Pulih"} penuh pada ${when}, dalam ${dur}.`)
-      + (/current pace/.test(m) ? " Dengan laju saat ini, cukup sampai saat itu." : stopIn ? ` Dengan laju 6 jam terakhir, agen baru berhenti sekitar ${stopIn}, di garis ${line}%.` : "")],
     [/^Comes back in full (.+)$/, "Pulih penuh pada $1"],
-    [/^(\S+) comes back (.+)$/, "$1 pulih pada $2"],
+    [/^(\S+) comes back (?!first, |in full )(.+)$/, "$1 pulih pada $2"],
     [/^Refills (.+)$/, "Terisi ulang pada $1"],
     [/^5 hours resets (.+)$/, "5 jam: direset pada $1"],
     [/^resets (.+), in (\S+)$/, "direset pada $1, dalam $2"],

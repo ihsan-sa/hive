@@ -49,12 +49,17 @@ def read_from(fh, size, rec):
         if at < floor: return start
     return 0
 
+def late_posts(name):
+    """Posts older than this run that are still its own: a chat's quick second message, read once its first had started the agent (starter.just_started)."""
+    try: return set((STATE / "late" / name).read_text().split())
+    except OSError: return set()
+
 def read_new(name, rec):
     """The board lines this agent hasn't been through yet. For one run record the filter below is fixed, so a line it passed over
     once never matches later: keep a byte cursor per agent and read only past it. A new record (a restart, a new session) or a
     shorter board (rotation) starts again, from read_from: the whole file was 90 MB by 2026-12-23, parsed at every run's first tool call. The cursor stops at the last whole line, so a post half-written is read next time."""
     cur = STATE / "cursor" / name
-    key = json.dumps([rec.get("at"), rec.get("session"), rec.get("thread"), rec.get("all_since")])
+    key = json.dumps([rec.get("at"), rec.get("session"), rec.get("thread"), rec.get("all_since"), *sorted(late_posts(name))])   # a late post may lie behind the cursor: read again
     try: k, off = cur.read_text().split("\n")[:2]; off = int(off) if k == key else 0
     except (OSError, ValueError): off = 0
     try:
@@ -94,13 +99,14 @@ class Handing:
     def close(self): self.fh.close()
 
 def new_posts(name, rec, seen, lines=None):
-    out = []
+    out, late = [], late_posts(name)
     for line in lines if lines is not None else BOARD.read_text(errors="replace").splitlines():
         try: p = json.loads(line)
         except ValueError: continue
         if not isinstance(p, dict) or p.get("id") in seen or str(p.get("from", "")).lower() == name: continue
         # A warden judging a step hears its step's thread and nothing else: an @all, or its name in any spelling, would steer the judge from outside.
         if WARDEN.fullmatch(name) and str(rec.get("thread")).startswith("step-") and p.get("thread") != rec["thread"]: continue
+        if p.get("id") in late: out.append(p); continue
         at, targets = str(p.get("at", "")), names(p)
         if at <= rec.get("at", ""):
             # A restart moves "at" to now; an @all posted while the interrupted run couldn't hear it must still arrive.
@@ -1322,6 +1328,7 @@ def memory_wall(name, rec, ps, quiet=False):
 POLL = re.compile(r"\b(until|while)\b[^\n]*\bsleep\b|\bfor\s+(?:\w+\s+in\b|\(\()[^\n]*\bsleep\b|--wait\b|\btail\s+-f\s+/dev/null\b|\bread\s+-t\s*[0-9]")
 STOPPED_LOOP = re.compile(r"\b(until|while)\b[\s\S]*?\bsleep\b|\bfor\s+(?:\w+\s+in\b|\(\()[\s\S]*?\bsleep\b|\btail\s+-f\s+/dev/null\b"
                           r"|\A\s*(?:cd\s+[^\s;&|]+\s*(?:;|&&|\n)\s*)?sleep\s+\d")  # = starter.WAIT_LOOP
+QUICK_JOB = re.compile(r"\bheavy\s+--quick\b")  # = starter.QUICK_JOB
 
 def wait_note(name, rec, payload, ps):
     """The posts sat behind a foreground poll loop (`until ...; sleep`, `while ...sleep`, `--wait`): the hook can hand posts over only
@@ -1444,7 +1451,12 @@ def stopped_note(payload, ps):
     get through (starter.WAIT_LOOP, D16). Say so, so the run doesn't read it as its own command failing."""
     ti = payload.get("tool_input") or {}
     if payload.get("hook_event_name") != "PostToolUseFailure" or payload.get("tool_name") != "Bash" or ti.get("run_in_background"): return ""
-    if not STOPPED_LOOP.search(str(ti.get("command", ""))) or not any(p.get("from") == "person" for p in ps): return ""
+    if not any(p.get("from") == "person" for p in ps): return ""
+    cmd, err = str(ti.get("command", "")), str(payload.get("error") or "")
+    if QUICK_JOB.search(cmd) and re.match(r"Exit code 14[34]\b", err):   # the exit codes of a stopped shell; a job that failed by itself has its own
+        return ("\n\nYour `heavy --quick` job was still waiting for a slot, and was stopped so the person's post could reach you: it had not started. What stood before it in that command "
+                "did run; what stood after it did not. Read the post first, then run it again from that job on.")
+    if not STOPPED_LOOP.search(cmd): return ""
     return ("\n\nYour wait was stopped so the person's post could reach you: it did not fail, and what came after it in that command did not run. Read the post first; if you still "
             "need the wait, use `hive wait --until 'CMD' --timeout 590`, which returns as soon as a post arrives.")
 

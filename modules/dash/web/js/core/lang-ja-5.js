@@ -129,6 +129,7 @@ export default {
   "No threads.": "スレッドはありません。",
   "looks stuck": "停滞しているようです",
   "is waiting for the machine": "マシンを待っています",
+  "is writing itself a summary, then carries on": "自分用の要約を書いています。終わると再開します",
   "Waiting: ...": "待機中: ...",
   "Needs the person: ...": "あなたの対応が必要: ...",
   "is putting you through on your call": "通話をつないでいます",

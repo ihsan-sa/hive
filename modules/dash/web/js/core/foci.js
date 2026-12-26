@@ -238,6 +238,7 @@ export const isCode = w => isAgent(w) || CODE.test(w);
 /** Ask ids out and nothing else, for text in the person's own words. A bracket of nothing but ask ids goes whole; a real agent's code stays. */
 export const noAskIds = text => String(text || "")
   .replace(/\s*\(\s*k\d{4}(?:\s*(?:,|;|\/|&|and)\s*k\d{4})*\s*\)/g, m => (m.match(/k\d{4}/g).some(isAgent) ? m : ""))
+  .replace(/\b(the|this|that)(\s+)(k\d{4})\b/gi, (m, w, sp, id) => (isAgent(id) ? m : w + sp + "ask"))   // "the k4331 row": "the ask row", not "the an ask row"
   .replace(/\bk\d{4}'s\s+/g, m => (isAgent(m.slice(0, 5)) ? m : "the ")).replace(/\bk\d{4}\b/g, w => (isAgent(w) ? w : "an ask"));
 // A ladder step's id: R14, R107b, R-1110f-b, R-1111-r18a, and the two-letter kinds (IM-1b, WT-1, SU-1b). A leading one ("R-1110f-b: the stop…")
 // or a bracket of nothing but them ("… on thread open (R107)") goes; one inside a sentence stays, since taking it out would break the sentence.

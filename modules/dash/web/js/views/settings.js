@@ -18,9 +18,9 @@ import { act, isBusy } from "../ui/activity.js";
 import { confirm } from "../ui/dialog.js";
 import { tiersSection, loadTiers, pausedTiers } from "../ui/worktiers.js";
 import { planChoice } from "../ui/plans.js";
-import { CHANGED, changedLine, startSignin, signinBox, clearSignin } from "../ui/signin.js";
+import { CHANGED, LINK, changedLine, startSignin, signinBox, clearSignin } from "../ui/signin.js";
 import { ago, dur, now, plural, fix, LOC } from "../core/format.js";
-import { accountUse, threadTitle } from "../core/model.js";
+import { accountUse, endingLogin, endsSoon, threadTitle } from "../core/model.js";
 import { href, threadHref } from "../core/router.js";
 import { copyButton } from "../ui/refs.js";
 import { MODELS, POWER, accountsData, codexPart, forget, keysPart, loadPage, modelPart, pageData, powerPart, reading, rootNote, sandboxPart, sharePart } from "../ui/setup.js";
@@ -687,10 +687,10 @@ function loginsSection(ctx) {
   const logins = (S.app.setup && S.app.setup.logins) || [], yes = logins.filter(l => l.signed_in).length, out = logins.length - yes;
   const state = !logins.length ? statusLabel("off", "none yet") : out ? statusLabel("out", `${out} not signed in`) : statusLabel("working", "signed in");
   if (simpleOn()) {  // one account, no names for it, and nothing about the machinery
-    const on = yes > 0, bad = !on && logins.some(l => l.changed), first = logins.find(l => !l.signed_in) || logins[0] || {}, name = first.name || null, yr = on ? null : first;
-    return section({ title: "Accounts", note: "what your agents sign in with", level: 1 }, blocks(block({ title: "Claude", sub: on ? "Your Hive works through this account." : bad ? CHANGED : "Your Hive works through a paid Claude account. Sign in to yours, and it can start.",
+    const on = yes > 0, bad = !on && logins.some(l => l.changed), end = on ? endingLogin() : null, first = logins.find(l => !l.signed_in) || logins[0] || {}, name = (end || first).name || null, yr = on ? null : first;
+    return section({ title: "Accounts", note: "what your agents sign in with", level: 1 }, blocks(block({ title: "Claude", sub: end ? `Sign-in ends ${endDay(end.ends)}` : on ? "Your Hive works through this account." : bad ? CHANGED : "Your Hive works through a paid Claude account. Sign in to yours, and it can start.",
       state: statusLabel(on ? "working" : "out", on ? "signed in" : "not signed in"), key: "claude",
-      actions: [yearButton(yr, "login-first", ctx), button(on || bad ? "Sign in again" : "Sign in to Claude Code", () => startSignin("login-first", name, false, ctx.update), { size: "s", kind: on ? "quiet" : "primary" })] },
+      actions: [yearButton(yr, "login-first", ctx), button(on || bad ? "Sign in again" : "Sign in to Claude Code", () => startSignin("login-first", name, false, ctx.update), { size: "s", kind: on && !end ? "quiet" : "primary" })] },
       yearHint(yr), signinBox("login-first", ctx.update))));
   }
   const other = otherAccounts(ctx) || { rows: [] };
@@ -1328,12 +1328,18 @@ const SA_ALIAS = { you: ["you"], everyday: ["you"], accounts: ["accounts"], "wor
 // One login: its name and plan, when its week resets, a switch to stop using it, and how full the week is (p06b).
 // A signed-out login gets its Sign in here too: the person looked for it at these meters and found none (112920092b28). The button
 // starts the same sign-in as the Claude list below and scrolls to that row, whose box takes the code, so there is one box per login.
+// A login whose sign-in ends within the week gets the button too, beside that date.
+function signInBelow(name, ctx) {
+  const simple = simpleOn(); if (!simple) F.acctOpen = true;
+  if (!isBusy("signin")) startSignin(simple ? "login-first" : "login-" + name, name, false, ctx.update);
+  setTimeout(() => { const el = document.querySelector(simple ? '[data-key="g-signin"]' : `[data-key="g-signin"] li[data-key="${CSS.escape(name)}"]`); if (el) el.scrollIntoView({ block: "center" }); }, 50);
+}
 function saSignIn(l, ctx) {
   const s = ((S.app.setup && S.app.setup.logins) || []).find(x => x.name === l.name);
-  if (!s || s.signed_in || !can("logins") || !ctx) return null;
-  return button(s.changed ? "Sign in again" : "Sign in", () => { F.acctOpen = true; startSignin("login-" + l.name, l.name, false, ctx.update);
-    setTimeout(() => { const el = document.querySelector(`[data-key="g-signin"] li[data-key="${CSS.escape(l.name)}"]`); if (el) el.scrollIntoView({ block: "center" }); }, 50); },
-    { size: "s", kind: "primary", title: s.changed ? CHANGED : "This account's login has run out: sign in to it again" });
+  const soon = endsSoon(l);
+  if (!s || (s.signed_in && !soon) || !can("logins") || !ctx) return null;
+  return button(s.changed || soon ? "Sign in again" : "Sign in", () => signInBelow(l.name, ctx),
+    { size: "s", kind: "primary", title: s.changed ? CHANGED : s.signed_in ? null : "This account's login has run out: sign in to it again" });
 }
 const endDay = t => new Date(t).toLocaleDateString(LOC, { month: "short", day: "numeric", ...(new Date(t).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 function saAccountRow(U, l, ctx) {
@@ -1395,7 +1401,7 @@ function saRender(ctx, slug, row) {
   const hiveName = take(O, "name", "logo", "msg-brand"), versions = [...take(O, "version", "up-look", "up-pace", "auto-update"), msg("hive")];
   // every claim on the shared sources is made above; a section's body is built when it is asked for, and its leftovers (rest) are read then
   const bodies = { you: () => you,
-    accounts: once(() => [...saAccounts(ctx), group("pace", pace), part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)), group("signin", rest(src.logins)), part("use", src.use ? "Usage limit" : null, kids(src.use))]),
+    accounts: once(() => { const acct = group("signin", rest(src.logins)), first = simpleOn(); return [...saAccounts(ctx), first ? acct : null, group("pace", pace), part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)), first ? null : acct, part("use", src.use ? "Usage limit" : null, kids(src.use))]; }),   // the simple view has no meters, so its account comes first
     connectors: once(() => [group("conns", rest(src.connectors)), part("modules", src.modules ? "Skills and modules" : null, kids(src.modules))]),
     purchases: once(() => [group("buying", kids(src.buying))]),
     devices: once(() => [group("device", rest(V)), part("access", src.access ? "Access from outside" : null, kids(src.access))]),
@@ -1444,10 +1450,13 @@ export default {
     if (S.app.can == null) return h("div", { class: "page", "data-width": "narrow" }, waiting(S.failed));   // /api/app hasn't answered: don't say "only in the app" yet
     if (!S.app.app) return h("div", { class: "page", "data-width": "narrow" }, empty("Settings show only in the app, opened from this machine.", { kind: "page", title: "Settings" }));
     const [slug, row] = (ctx.arg || "").split("/");   // #settings/modules/slack-door: the section, then a row to open on (modulesSection's F.goRow)
+    if (F.goTo && F.goTo !== ctx.arg) F.goTo = null;   // gone elsewhere in Settings: the same link works again
     if (row && slug === "modules" && F.goTo !== ctx.arg) { F.goTo = ctx.arg; F.goRow = row; }   // once per link, so "Hide the full list" stays hidden
-    if (row === "signin" && slug === "accounts" && S.app.setup && F.goTo !== ctx.arg && can("logins")) { F.goTo = ctx.arg;   // #settings/accounts/signin: the sign-in starts by itself, once per link, so a member's first step is just opening the link
-      const logins = S.app.setup.logins || [], name = (logins.find(l => !l.signed_in) || logins[0] || {}).name || null;
-      if (!logins.some(l => l.signed_in) && !isBusy("signin")) queueMicrotask(() => startSignin("login-first", name, false, ctx.update)); }   // never over a working account: a signed-in Hive just shows Accounts
+    if (row === "signin" && slug === "accounts" && S.app.setup && (F.goTo !== ctx.arg || LINK.again) && can("logins")) {   // #settings/accounts/signin: the sign-in starts by itself, once per link or press, so a member's first step is just opening the link
+      const logins = S.app.setup.logins || [], out = !logins.some(l => l.signed_in), name = (logins.find(l => !l.signed_in) || logins[0] || {}).name || null;
+      if (out || S.live) { F.goTo = ctx.arg; LINK.again = false; const l = out ? null : S.live.signin?.[0] || endingLogin();   // never over an account with weeks left: that Hive just shows Accounts. It is the one Claude rejected while another works, or the one in its sign-in's last week (the line at the top in ui/shell.js, the desktop app's notice)
+        if (!isBusy("signin")) { if (out && !name) queueMicrotask(() => startSignin("login-first", null, false, ctx.update)); else if (out || l) queueMicrotask(() => signInBelow(out ? name : l.name, ctx)); }
+        else { if (!simpleOn()) F.acctOpen = true; setTimeout(() => { const el = document.querySelector('.signin[data-key^="signin-"]'); if (el) el.scrollIntoView({ block: "center" }); }, 50); } } }   // one is under way: back to it
     if (saOn()) return saRender(ctx, slug, row);
     const hive = hiveSection(ctx), [everyday, setOnce] = Array.isArray(hive) ? hive : [hive, null];
     const secs = [everyday, loginsSection(ctx), buyingPart(ctx), useSection(), tiersSection(ctx), ...setupSections(ctx), secretsSection(ctx), viewSection(ctx), setOnce, connectorsSection(ctx), modulesSection(ctx), accessSection(ctx), sharesSection(ctx), kbWipeSection(ctx)].filter(Boolean);

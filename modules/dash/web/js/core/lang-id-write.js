@@ -37,6 +37,8 @@ const W = {
   "Document text": "Teks dokumen",
   "Show the finished text": "Tampilkan teks jadi",
   "Show the Markdown text": "Tampilkan teks Markdown",
+  "Table options": "Opsi tabel", "Add row": "Tambah baris", "Add column": "Tambah kolom", "Delete row": "Hapus baris",
+  "Delete column": "Hapus kolom", "Edit as text": "Ubah sebagai teks", "Delete table": "Hapus tabel",
   "Open link": "Buka tautan",
   "Couldn't load the page that shows the finished text, so this is the Markdown text. Reload the page to try again.": "Halaman yang menampilkan teks jadi tidak bisa dimuat, jadi ini teks Markdown-nya. Muat ulang halaman untuk mencoba lagi.",
   "Suggestions": "Saran",

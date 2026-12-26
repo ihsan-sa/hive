@@ -131,6 +131,7 @@ export default {
   "No threads.": "스레드가 없습니다.",
   "looks stuck": "멈춘 것 같습니다",
   "is waiting for the machine": "머신을 기다리고 있습니다",
+  "is writing itself a summary, then carries on": "스스로 볼 요약을 작성 중이며, 끝나면 이어서 진행합니다",
   "Waiting: ...": "대기 중: ...",
   "Needs the person: ...": "사용자 확인 필요: ...",
   "is putting you through on your call": "통화를 연결해 드리고 있습니다",

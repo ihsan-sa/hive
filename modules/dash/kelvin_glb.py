@@ -1,7 +1,7 @@
 """A board's 3D file in less time than kicad-cli takes, laid out as kicad-cli lays out its own, so the 3D view, the comparison of two versions and the comments on
 parts read it unchanged.
 
-    python3 -I kelvin_glb.py BOARD.kicad_pcb OUT.glb --kicad KICAD-CLI [--kelvin PROGRAM] [--keep DIR] [--models DIR] [--no-box]
+    python3 -I kelvin_glb.py BOARD.kicad_pcb OUT.glb --kicad KICAD-CLI [--kelvin PROGRAM] [--keep DIR] [--models DIR] [--work DIR] [--no-box]
 
 Two programs share the work. KiCad draws each kind of part (one model file at one scale) once, on a small stand-in board, and the drawing is kept in --keep: the next
 board with that part has it at once. Kelvin (KiCad rewritten in Rust, github.com/hridaya423/kelvin) draws the board itself, its body, copper and print, which is where
@@ -11,7 +11,7 @@ The last line on stdout is JSON: missing (the model files that aren't there), mi
 this time), short (what Kelvin couldn't draw whole: copper, body, print), secs. It exits 1 with a line on stderr when it can't do the board: draw that one with kicad-cli.
 
 Kelvin is GPL-3.0-or-later. It runs as a program of its own, and nothing of its code is in this file. Both programs run without network, write only in a folder of their
-own and see none of the homes but the models: that takes bubblewrap. --no-box is for a caller that has boxed this script already."""
+own (in --work, else beside OUT) and see none of the homes but the models: that takes bubblewrap. --no-box is for a caller that has boxed this script already."""
 import argparse, hashlib, json, math, os, re, shutil, struct, subprocess, sys, tempfile, time, zlib
 from collections import namedtuple
 from contextlib import suppress
@@ -23,7 +23,7 @@ RUNS = {"copper": ["--no-board-body", "--include-tracks", "--include-zones"], "b
 LAYERS = ("copper", "pad", "via", "silkscreen", "soldermask", "PCB")   # in kicad-cli's order
 LAYER = re.compile(r"_(%s)(?:_\d+)?$" % "|".join(LAYERS))
 LIFT, COPPER = .05, .035   # mm: how far above the outer copper KiCad sets a part down, and that copper's height where a side has none
-FORM = 2                   # raised when a kept drawing's shape changes
+FORM = 3                   # raised when a kept drawing's shape changes
 LOTS, LOT = 4, 24 << 20    # how many KiCads draw parts side by side, and the bytes of model files one of them takes on
 MOST = 1500 << 20          # what --keep may hold; the kinds used longest ago go first
 BIG = 256 << 20
@@ -236,8 +236,8 @@ def lot(n, kinds, files, a, work):
     """KiCad draws KINDS, each on a part of its own at 0,0: their solids, in the model's own axes, None for one it left out. Those with a place to be kept are kept."""
     home = work / f"lot{n}"; home.mkdir(); f, out = home / "lot.kicad_pcb", home / "out.glb"
     f.write_text(_HEAD + "".join(_PART % (i, i, k.files, quoted(k.name), *k.scale) for i, k in enumerate(kinds)) + ("" if kinds[0].keep else files) + ")\n", encoding="utf-8")
-    see = [d for d in (kicad_home(a), a.models) if d.is_dir() and len(d.parts) > 2] + [q for k in kinds if k.keep for q in alike(Path(k.name)) if not q.is_relative_to(a.models)]
-    run([a.kicad, "pcb", "export", "glb", "--force", "--subst-models", "--no-board-body", "-o", out, f], home, see, a, "KiCad, drawing the parts,")
+    see = [d for d in (kicad_home(a), a.models) if d.is_dir() and len(d.parts) > 2] + [q for k in kinds if k.keep for q in [Path(k.name)] if not q.is_relative_to(a.models)]
+    run([a.kicad, "pcb", "export", "glb", "--force", "--no-board-body", "-o", out, f], home, see, a, "KiCad, drawing the parts,")
     g = Glb(out.read_bytes()); at = {g.nodes[c].get("name", ""): c for c in g.top}; got = [None] * len(kinds)
     for i, k in enumerate(kinds):
         c = at.get(f"K{i}")
@@ -282,13 +282,7 @@ def found(name, a):
     return next((p for d in (a.board.parent, a.models) for p in [Path(os.path.normpath(d / name.replace("\\", "/")))] if p.suffix.lower() in ENDS and p.is_file()), None)
 
 
-def alike(p):
-    """The files KiCad may take for the model P, those that differ from it in their ending alone: --subst-models has it use the STEP beside a VRML."""
-    try: return sorted(q for q in p.parent.glob(re.sub(r"([*?\[])", r"[\1]", p.stem) + ".*") if q.suffix.lower() in ENDS and q.is_file())
-    except OSError: return [p]
-
-
-def stamp(p): return tuple((q.name, s.st_mtime_ns, s.st_size) for q in alike(p) for s in [q.stat()])
+def stamp(p): s = p.stat(); return s.st_mtime_ns, s.st_size
 
 
 def kinds(where, a, files):
@@ -301,18 +295,17 @@ def kinds(where, a, files):
         f = found(p.name, a); out[k] = None
         if not f: continue
         was = stamp(f)
-        for q in alike(f):
-            if q not in sums:
-                if q.stat().st_size > BIG: raise Failed(f"the 3D model {q.name} is too big")
-                with open(q, "rb") as h: sums[q] = hashlib.file_digest(h, "sha256").hexdigest()
-        key = hashlib.sha256(repr((who, f.suffix, p.scale, [(q.name[len(f.stem):], sums[q]) for q in alike(f)])).encode()).hexdigest()[:32]; out[k] = Kind(str(f), p.scale, "", a.keep / f"{key}.glb", was)
+        if f not in sums:
+            if f.stat().st_size > BIG: raise Failed(f"the 3D model {f.name} is too big")
+            with open(f, "rb") as h: sums[f] = hashlib.file_digest(h, "sha256").hexdigest()
+        key = hashlib.sha256(repr((who, f.suffix, p.scale, sums[f])).encode()).hexdigest()[:32]; out[k] = Kind(str(f), p.scale, "", a.keep / f"{key}.glb", was)
     return out
 
 
 def lots(todo):
     """TODO shared out between the KiCads: the big ones first, each to the lot that has least. Those a board carries inside it go apart from those that are kept: their
     text goes into the stand-in board, and could change what is drawn beside it."""
-    size = lambda k: sum(q.stat().st_size for q in alike(Path(k.name))[:1]) + (1 << 18) if k.keep else 1 << 21; all_ = []
+    size = lambda k: Path(k.name).stat().st_size + (1 << 18) if k.keep else 1 << 21; all_ = []
     for some in ([k for k in todo if k.keep], [k for k in todo if not k.keep]):
         some.sort(key=size, reverse=True); out = [[0, []] for _ in range(min(len(some), max(LOTS, sum(map(size, some)) // LOT + 1)))]
         for k in some: least = min(out, key=lambda x: x[0]); least[0] += size(k); least[1].append(k)
@@ -346,14 +339,14 @@ def layout(board, where, drawn):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0]); ap.add_argument("board", type=Path); ap.add_argument("out", type=Path); ap.add_argument("--kicad", type=Path, required=True)
     ap.add_argument("--kelvin", type=Path, default=TOOLS / "kelvin" / "bin" / "kelvin"); ap.add_argument("--keep", type=Path, default=Path.home() / ".cache" / "hive-cad" / "parts")
-    ap.add_argument("--models", type=Path); ap.add_argument("--no-box", action="store_true"); a = ap.parse_args(); t0 = time.monotonic()
+    ap.add_argument("--models", type=Path); ap.add_argument("--work", type=Path); ap.add_argument("--no-box", action="store_true"); a = ap.parse_args(); t0 = time.monotonic()
     a.board, a.kicad, a.kelvin, a.keep = a.board.resolve(), a.kicad.resolve(), a.kelvin.resolve(), a.keep.absolute(); a.models = (a.models or a.kicad.parent.parent / "share" / "kicad" / "3dmodels").resolve(); a.words, a.short = words(a.board), []
     try:
         for f, what in ((a.board, "board"), (a.kicad, "KiCad"), (a.kelvin, "Kelvin")):
             if not f.is_file(): raise Failed(f"no {what} at {f}")
         try: a.keep.mkdir(parents=True, exist_ok=True)
         except OSError: pass   # then nothing is kept
-        with tempfile.TemporaryDirectory(dir=a.out.absolute().parent, prefix=".kelvin-") as w, ThreadPoolExecutor(len(RUNS)) as ex, ThreadPoolExecutor(LOTS) as px:
+        with tempfile.TemporaryDirectory(dir=(a.work or a.out.parent).absolute(), prefix=".kelvin-") as w, ThreadPoolExecutor(len(RUNS)) as ex, ThreadPoolExecutor(LOTS) as px:
             w = Path(w); (w / "board").mkdir()
             for f in (a.board, a.board.with_suffix(".kicad_pro")):   # the print's ${VARIABLES} are in the second
                 if f.is_file(): shutil.copyfile(f, w / "board" / f.name)

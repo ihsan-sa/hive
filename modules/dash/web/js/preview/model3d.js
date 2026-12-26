@@ -12,7 +12,7 @@
 import { h, tr } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
-import { noteList, stateOf, paintTool, countOf, titleOf, revOf } from "./notelist.js";
+import { noteList, stateOf, paintTool, countOf, titleOf, revOf, pinned as pinShown, stillPicked } from "./notelist.js";
 import { designView } from "./design.js";
 import { twoUp } from "./twoup.js";
 import { loadLib, stand, away as standOff, edgeLines, HOME } from "./lib3d.js";
@@ -24,10 +24,29 @@ const said = async r => { if (r.ok) return r.json(); let m = ""; try { m = (awai
 const AXES = { x: [0, 1], y: [2, -1], z: [1, 1] };
 const long = v => (v * 1000).toFixed(v >= 0.1 ? 1 : 2);   // metres → mm
 const mm = v => v >= 100 ? Math.round(v) + "" : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+// The Real look (viewer's real) as this browser keeps it. LOOK: what its button was last set to, "1" or "0". TRYING: when it was last begun, there only while it is made.
+// A phone short of memory can end the page then and load it again. The mark is still there after that, so for a day the look waits for a press, or it would happen with every board.
+const LOOK = "h2-real-look", TRYING = "h2-real-look-trying", stored = f => { try { return f(localStorage); } catch { return null; } };
+let fell = Date.now() - (stored(s => s.getItem(TRYING)) || 0) < 864e5;
+const trying = on => stored(s => on ? s.setItem(TRYING, String(Date.now())) : s.removeItem(TRYING));
+const wantsLook = first => { const v = stored(s => s.getItem(LOOK)); return !fell && (v ? v === "1" : first); }, keepLook = on => { fell = false; stored(s => s.setItem(LOOK, on ? "1" : "0")); return on; };
+document.addEventListener("visibilitychange", () => { if (document.hidden) trying(false); });   // closed, left or put aside while it was made: that is no fall
 
 /** Asks the server to mesh a file: ?path= a project file, ?file= a post's file. Resolves to { key, f, triangles, missing, ... }. */
 export function mesh(q, signal) {
   return fetch(API + "model3d?" + new URLSearchParams(q), { cache: "no-store", signal }).then(said);
+}
+/** The address a drawn file is read from. */
+export const glbUrl = r => API + "glb?" + new URLSearchParams({ key: r.key, f: r.f });
+// A board opened again: its file is read while the server still looks whether the board changed, since mostly it didn't. The browser has the file from last time.
+// drawnAs: which file each board was drawn from last. early: the file being read, for the viewer that opens next; one that turns out old is dropped.
+const drawnAs = new Map(); let early = null;
+export async function boardMesh(q, signal) {
+  const id = JSON.stringify(q), src = drawnAs.get(id), stop = new AbortController(), end = () => stop.abort(); let mine = null;
+  if (src && !signal?.aborted) { signal?.addEventListener("abort", end, { once: true }); mine = early = { src, data: fetch(src, { signal: stop.signal }).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null) }; }
+  const drop = () => { end(); if (early === mine) early = null; };
+  try { const r = await mesh(q, signal), now = glbUrl(r); drawnAs.delete(id); drawnAs.set(id, now); if (drawnAs.size > 50) drawnAs.delete(drawnAs.keys().next().value); if (mine && now !== src) drop(); return r; }
+  catch (e) { if (mine) drop(); throw e; }
 }
 
 /** Comments pinned to a design's parts, and the parts ticked in its Parts tab. doc: "path:<its path from home>", files/<post id>/<name> for a file in a post. */
@@ -109,8 +128,9 @@ const VIEWS = [["Fit", null, "Fit the whole model (F)"], ["Top", [0, 1, 0.0001]]
  *  onNote(note) to open a board or schematic comment in its own tab (else it only picks the part here),
  *  rev() the design's revision on the screen (design.js st.at), onRev(id) and onCompare(older, newer | null) to show others (notelist.js),
  *  onAim(on) when commenting is turned on or off (+ Comment or C), from: another viewer's at(), to open looking from the same place.
- *  room: the frame's drawer (design.js), which shows one of its rooms at a time. ready resolves when the model is drawn, or can't be. */
-export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, rev = () => "", onRev = null, onCompare = null, room = null, real = null } = {}) {   // real: asks for what a board's Real look is drawn with (cad.py pcb_real)
+ *  room: the frame's drawer (design.js), which shows one of its rooms at a time. ready resolves when the model is drawn, or can't be.
+ *  real() asks for what a board's Real look is drawn with (cad.py pcb_real); realFirst: it comes on by itself, unless the person turned it off before. */
+export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, rev = () => "", onRev = null, onCompare = null, room = null, real = null, realFirst = false } = {}) {
   const canvas = h("canvas", { class: "m3d-cv", tabindex: "0", "aria-label": "3D model of " + name });
   const pins = h("div", { class: "m3d-pins" });
   const bar = h("div", { class: "m3d-prog" }, h("i"));
@@ -137,7 +157,9 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   const partsB = B("Parts", "The parts tree", () => call("side", "tree"), { "aria-pressed": "false" });
   const notesB = doc ? B("Comments", "Comments pinned to parts", () => call("side", "notes"), { "aria-pressed": "false" }) : null;
   const addB = doc ? B("+ Comment", "Comment on the model (C)", () => call("comment"), { "aria-pressed": "false", class: "m3d-b dgn-add" }) : null;
-  const realB = real ? B("Real look", "See the board as it would look on your desk", () => call("real"), { "aria-pressed": "false" }) : null;
+  let wantReal = !!real && (from ? from.real : wantsLook(realFirst)), asked = null;   // wantReal stays when the look can't be made, so the next save tries again. The button says whether it is on, or on its way
+  const askReal = () => asked ||= Promise.all([import("./reallook.js"), real(), import("./traced.js")]), realOn = on => realB.setAttribute("aria-pressed", String(on));
+  const realB = real ? B("Real look", "See the board as it would look on your desk", () => { wantReal = keepLook(realB.getAttribute("aria-pressed") !== "true"); realOn(wantReal); call("real", true); }, { "aria-pressed": String(wantReal) }) : null;
   const moveB = B("Move", "Drag the selected part to move it (M)", () => call("moveMode"), { "aria-pressed": "false", disabled: "" });
   const ruleB = B("Measure", "Measure between two points (R)", () => call("measure"), { "aria-pressed": "false" });
   const resetB = B("Reset parts", "Put every part back and show them all", () => call("resetParts"));
@@ -170,10 +192,12 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   if (doc) tools.push(notesB, addB);
   tools.push(moreW);
 
+  const inHand = early && early.src === src ? early.data : null; if (inHand) early = null;   // read already (boardMesh)
   let dead = false, drawn; const ready = new Promise(r => { drawn = r; });
   const watch = setInterval(() => { if (api.ready && !node.isConnected) destroy(); }, 3000);
   /** Gives the drawing back: the frame calls it once another is shown in its place, or the panel went on to something else. */
   function destroy() { if (dead) return; dead = true; clearInterval(watch); document.removeEventListener("pointerdown", away, true); if (api.dispose) api.dispose(); drawn(); }
+  if (wantReal) askReal().catch(() => {});   // while the model loads, so the plain view shows for as short as can be
   loadLib().then(L => build(L)).catch(e => { say(tr("The 3D viewer didn't load:") + " " + (e.message || e)); clearInterval(watch); drawn(); });
 
   function build(L) {
@@ -465,24 +489,30 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       sayState(); render();
     }
 
-    // ---- the Real look (reallook.js): fetched the first time it is asked for. It dresses the same parts, so picking, moving, hiding and cutting them go on working ----
-    let look = null, wantReal = false, more = false, rays = null;
-    async function realLook(on = !wantReal) {
-      wantReal = on; realB.setAttribute("aria-pressed", String(on));
-      if (on && !look) {
-        const was = [status.textContent, status.hasAttribute("data-how")];
-        realB.disabled = true; say(tr("Making the real look. The first time takes a few seconds."));
-        try {
-          const [m, face, { traced }] = await Promise.all([import("./reallook.js"), real(), import("./traced.js")]); if (dead) return;
-          let l; for (const p of parts) p.o.position.copy(p.p0);   // made with every part in its place, then each goes back to where it was
-          try { l = m.realLook({ T, renderer, scene, camera, model, kind: o => { const k = /_(copper|pad|via|silkscreen|soldermask|PCB)(?:_\d+)?$/.exec(meshName(o)); return k && instName(raw(o.parent || o)) ? k[1] : null; }, face, small: touch() }); } finally { parts.forEach(place); model.updateMatrixWorld(true); }
-          if (!l || !await l.ready) { if (l) l.dispose(); throw new Error(tr("a picture of the board is missing")); }
-          if (dead) return l.dispose(); look = l; say(...was);
-          if (face.ray) rays = traced({ canvas, ask: face.ray, view: seenFrom, hold: () => { controls.enableDamping = false; controls.update(); controls.enableDamping = true; } });
-        } catch (e) { if (dead) return; wantReal = false; realB.setAttribute("aria-pressed", "false"); say(tr("The real look didn't come:") + " " + (e.message || e)); }
-        realB.disabled = false; if (!look) return;
-      }
-      if (!look || look.on === wantReal) return;
+    // ---- the Real look (reallook.js): made the first time it is wanted. It dresses the same parts, so picking, moving, hiding and cutting them go on working ----
+    // The plain view stays until it is ready. When it comes by itself (a board opened, a newer save) nothing is said, not even that it couldn't be made; after a press both are.
+    let look = null, making = null, more = false, rays = null, told = null, word = null;   // told: the line that stood under the view before this look's own, word
+    const tell = w => { if (status.textContent !== word) told = [status.textContent, status.hasAttribute("data-how")]; say(word = w); };
+    const untold = () => { if (told && status.textContent === word) say(...told); told = word = null; };
+    function realLook(press = false) {
+      if (look) return dress(); if (!wantReal) return untold();
+      if (press) tell(tr("Making the real look. The first time takes a few seconds."));
+      if (making) return; trying(true);
+      making = makeLook().then(() => { if (!dead) { dress(); untold(); } }).catch(e => {
+        if (dead) return; if (look) look.dispose(); look = rays = asked = null; realOn(false); repaint(); console.info("the Real look didn't come:", e);
+        if (told) tell(tr("The real look didn't come:") + " " + (e.message || e));
+      }).finally(() => { making = null; setTimeout(trying, 4000, false); });   // once it has been drawn a while: that takes memory too
+    }
+    async function makeLook() {
+      const [m, face, { traced }] = await askReal(); if (dead) return;
+      let l; for (const p of parts) p.o.position.copy(p.p0);   // made with every part in its place, then each goes back to where it was
+      try { l = m.realLook({ T, renderer, scene, camera, model, kind: o => { const k = /_(copper|pad|via|silkscreen|soldermask|PCB)(?:_\d+)?$/.exec(meshName(o)); return k && instName(raw(o.parent || o)) ? k[1] : null; }, face, small: touch() }); } finally { parts.forEach(place); model.updateMatrixWorld(true); }
+      if (!l || !await l.ready) { if (l) l.dispose(); throw new Error(tr("a picture of the board is missing")); }
+      if (dead) return l.dispose(); look = l;
+      if (face.ray) rays = traced({ canvas, ask: face.ray, view: seenFrom, levels: m.LEVELS, hold: () => { controls.enableDamping = false; controls.update(); controls.enableDamping = true; } });
+    }
+    function dress() {
+      if (look.on === wantReal) return;
       look.set(wantReal); if (edges) edges.visible = !wantReal; canvas.toggleAttribute("data-real", wantReal);
       repaint(); section(secAxis.value, +sec.value / 1000);
     }
@@ -532,8 +562,8 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
 
     // ---- comments ----
     const nApi = doc ? notesApi(doc) : null;
-    const took = n => { notes = n; drawPins(); fillNotes(); showCard(); };   // a new list, from here or from the server
-    const nl = noteList({ here: "3d", api: () => nApi, notes: () => notes, set: took, sel: id => id === undefined ? noteSel : (noteSel = id), open: n => openNote(n.id), send: () => sendAll(),
+    const took = n => { noteSel = stillPicked(noteSel, notes, n); notes = n; drawPins(); fillNotes(); showCard(); };   // a new list, from here or from the server
+    const nl = noteList({ here: "3d", api: () => nApi, notes: () => notes, set: took, sel: id => { if (id !== undefined) pickNote(id); return noteSel; }, open: n => openNote(n.id), send: () => sendAll(),
       fail: e => { say(tr("That didn't save:") + " " + (e.message || e)); }, gone: n => (n.view || "3d") === "3d" && !!n.target && !findPart(n.target), rev: onRev, compare: onCompare,
       empty: finger => finger ? "No comments yet. Tap a part and press Comment, or + Comment and tap a part." : "No comments yet. Select a part and press Comment, or + Comment and click a part.", doc });
     const nHead = h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), B("+ Comment", "Click a part to pin a comment on it", () => startNote(sel)), X(() => side("notes")));
@@ -593,7 +623,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
       return p.top.clone();
     }
     function drawPins() {
-      pins.replaceChildren(...notes.filter(pinned).map(n => {
+      pins.replaceChildren(...notes.filter(n => pinned(n) && pinShown(n, noteSel)).map(n => {
         const b = h("button", { type: "button", class: "m3d-pin" + (n.status === "done" ? " done" : stateOf(n) === "fixed" ? " fixed" : ""), title: (n.target ? n.target + ": " : "") + n.text }, String(n.id));
         b._n = n; b.addEventListener("click", () => openNote(n.id, true)); return b;
       }), ...(asking ? [(b => { b._o = asking; return b; })(h("span", { class: "m3d-pin on", title: "Your comment" }, "+"))] : []));
@@ -611,8 +641,12 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
         b.style.transform = `translate(${((v3.x + 1) / 2) * r.width}px,${((1 - v3.y) / 2) * r.height}px)`;
       }
     }
+    function pickNote(id) {   // a done comment has a pin only while it is picked, so the pins are drawn again when one is picked or let go
+      const again = id !== noteSel && notes.some(n => n.status === "done" && (n.id === id || n.id === noteSel));
+      noteSel = id; if (again) drawPins();
+    }
     function openNote(id, here) {
-      noteSel = id; const n = notes.find(x => x.id === id); if (!n) return;
+      pickNote(id); const n = notes.find(x => x.id === id); if (!n) return;
       if (onNote && flat(n) && !here) { fillNotes(); onNote(n); return; }   // made in the board or schematic tab: the list opens it there, its pin here
       if (notesEl.hidden) side("notes"); else fillNotes();
       const p = n.target && findPart(n.target); if (p) { if (!p.o.visible) { p.o.visible = true; seen(); } choose(p.o); }
@@ -671,15 +705,13 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
         if (v.sec[0]) setSection(...v.sec); else sayState();
         const p = v.sel && findPart(v.sel); if (p) choose(p.o);
         camera.position.fromArray(v.eye); controls.target.fromArray(v.to); deep = [v.near, v.far]; controls.update(); render();
-        if (v.real && real) realLook(true);
         if (v.ruler) { measure(true); ruler = v.ruler.map(p => new T.Vector3(...p)); drawRule(); }
         const o = v.ask && (v.ask.of ? (findPart(v.ask.of) || {}).o : model); if (o) askAt(o, new T.Vector3(...v.ask.at), v.ask.words, true, v.ask.rev);   // a comment half written when a save came in
       },
       dispose: () => { cancelAnimationFrame(raf); if (rays) rays.stop(); if (look) look.dispose(); ro.disconnect(); tc.dispose(); controls.dispose(); put(); },
     });
 
-    const loader = new GLTFLoader();
-    loader.load(src, g => {
+    const loader = new GLTFLoader(), arrived = g => {
       if (dead) return;   // closed while it loaded
       json = g.parser.json; assoc = g.parser.associations; model = g.scene; scene.add(model);
       collect(); size2(); frame(null, HOME); bar.hidden = true;
@@ -692,11 +724,12 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
         spread: () => { model.updateMatrixWorld(true); const bs = parts.map(p => new T.Box3().setFromObject(p.o)), mv = parts.map(p => p.o.position.distanceTo(p.p0) / size).filter(x => x > 0);
           let o = 0, n = 0; for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (parts[i].dir.lengthSq() && parts[j].dir.lengthSq()) { n++; if (bs[i].intersectsBox(bs[j])) o++; }
           return { moved: mv.length, parts: parts.length, minMove: mv.length ? Math.min(...mv) : 0, overlap: n ? o / n : 0 }; } };
-      if (from) api.put(from);
+      if (from) api.put(from); realLook();
       for (const [f, a] of later.splice(0)) api[f](...a);
       loadNotes(); loop(); drawEdges(); drawn(); resume();
-    }, e => { if (e.total) bar.firstChild.style.width = Math.round(e.loaded / e.total * 100) + "%"; },
-    e => { say(tr("The 3D model couldn't be drawn:") + " " + (e.message || e)); bar.hidden = true; drawn(); });
+    }, failed = e => { say(tr("The 3D model couldn't be drawn:") + " " + (e.message || e)); bar.hidden = true; drawn(); };
+    const read = () => loader.load(src, arrived, e => { if (e.total) bar.firstChild.style.width = Math.round(e.loaded / e.total * 100) + "%"; }, failed);
+    if (inHand) inHand.then(data => { if (dead) return; if (data) loader.parse(data, "", arrived, failed); else read(); }); else read();
   }
 
   const key = e => api.ready && api.key(e);

@@ -305,7 +305,6 @@ export default {
   "Until Monday 9:00": "월요일 9:00까지",
   "Until I resume it": "내가 재개할 때까지",
   "reset, not read since": "초기화됨, 이후 읽지 않음",
-  "Claude hasn't said yet how much of this week is left.": "Claude가 이번 주 남은 양을 아직 알려주지 않았습니다.",
   "Add a tier": "티어 추가",
   "Running": "실행 중",
   "Paused": "일시 중지됨",
@@ -558,12 +557,8 @@ export default {
     [/^(\d+) notes?$/, (_, n) => `노트 ${n}개`],
     // Usage
     // Usage: when the week comes back (the day and time come in the browser's language already)
-    [/^(?:(\d+)% of this week is left, and |Claude hasn't said yet how much of this week is left, and )?(?:it comes back in full|It comes back in full|(\S+) is the next to come back,) (.+?), in (\S+)\.(?: At the current pace it lasts until then\.| At the last 6 hours' pace, new agents stop in about (\S+), at the (\d+)% line\.)?$/i, (m, left, who, when, dur, stopIn, line) =>
-      (left ? `이번 주 ${left}% 남았고, ` : /^Claude/.test(m) ? "Claude가 이번 주 남은 양을 아직 알려주지 않았고, " : "")
-      + (who ? `${who}의 사용량이 다음으로 돌아옵니다(${when}, ${dur} 후).` : `${when}에 전부 돌아옵니다(${dur} 후).`)
-      + (/current pace/.test(m) ? " 현재 속도로는 그때까지 유지됩니다." : stopIn ? ` 최근 6시간의 속도라면 새 에이전트는 약 ${stopIn} 후 ${line}% 기준선에 도달해 더 이상 시작되지 않습니다.` : "")],
     [/^Comes back in full (.+)$/, "$1에 전부 복구"],
-    [/^(\S+) comes back (.+)$/, "$1: $2에 복구"],
+    [/^(\S+) comes back (?!first, |in full )(.+)$/, "$1: $2에 복구"],
     [/^Refills (.+)$/, "$1에 충전"],
     [/^5 hours resets (.+)$/, "5시간: $1에 초기화"],
     [/^resets (.+), in (\S+)$/, "$1에 초기화, $2 후"],

@@ -110,10 +110,12 @@ def clean(text):
 def one_line(text):
     return " ".join(clean(text).replace("`", "'").replace("@", "(at)").split())[:400]
 
-def shown(s, most=3000):
+def fenced(s, most):
     body = clean(script_text(s["id"]))
     if len(body) > most: body = body[:most] + f"\n... ({len(body) - most} more characters: the whole script is in the attached file)"
-    return f"Asked by {s['from']}: {one_line(s['why'])}\n\n```\n{body}\n```\n"
+    return f"```\n{body}\n```\n"
+
+def shown(s, most=3000): return f"Asked by {s['from']}: {one_line(s['why'])}\n\n{fenced(s, most)}"
 
 def history(s):
     """This agent's steps before this one and how they ended: one step can set up what the next runs. Never a warden's words on this step."""
@@ -144,15 +146,19 @@ def whole(s):
     return (f"The script is {n} line{'s' * (n != 1)} and {len(t)} characters. " +
             ("Open all of it before you say yes.\n\n" if len(t) <= WHOLE else f"Only the first {WHOLE} characters are below: read the attached file before you say yes.\n\n"))
 
-def ask_person(s, why):
+def ask_person(s, why, routine=False):
+    """ROUTINE: every script here is asked about, so why it's theirs says nothing of this one and comes last. Any other reason is a warning or a second ask, and comes before the agent's words."""
     only = shoplock.owner_only()
     s["state"] = "person"; s["until"] = time.time() + PERSON_S; s["full"] = bool(only); save(s)
-    f = attached(s)
-    say(f"Step {s['id']} would run outside the sandbox, as you, on this machine. {why}\n\n"
-        + ("This script can reach everything in your account, your JLCPCB sign-in included.\n\n" + whole(s) if only else "") + shown(s, WHOLE if only else 3000) + "\n"
+    f, first = attached(s), f"\n{why}\n\n"
+    # The question first, then what the step does. Those are the agent's words, so the post says whose they are, and they never start a line (a "For you:" there would be read as one).
+    # The app puts Approve and Deny under this post by its exact start and end (modules/dash/web/js/ui/stepask.js, phone.py script_line): change them together. No word of the buttons here: a phone, Slack or a limited sign-in shows none.
+    say(f"Can {s['from']} run a script on the computer this Hive runs on?\n{'' if routine else first}{s['from']} says what it does: {one_line(s['why'])}\n\n"
+        f"Check that the script does that before you say yes. It would run as you, outside the sandbox agents work in, so it can reach everything in your account{', your JLCPCB sign-in included' if only else ''}.{' ' + why if routine else ''}\n\n"
+        + (whole(s) if only else "") + fenced(s, WHOLE if only else 3000) + "\n"
         + ("Any other file this script calls isn't shown here, and can change after you say yes.\n" if only else "") +
-        "git, make or npm run in a project folder can run code an agent planted there, so check what it runs before you say yes.\n"
-        f"To let it run, reply with this exact line: `{word(s)}`\nTo refuse: `{word(s, 'deny')}`\nNo answer in a day and it's dropped.", ["person"], s["thread"], [f])
+        "git, make or npm run in a project folder can run code an agent planted there, so check what it runs before you say yes.\n\n"
+        f"To say yes, send this line in this chat, exactly as it is: `{word(s)}`\nTo say no: `{word(s, 'deny')}`\nIf you don't answer within a day, it won't run.", ["person"], s["thread"], [f])
     shutil.rmtree(f.parent, ignore_errors=True)
 
 def ask_warden(s, n=1):
@@ -168,8 +174,8 @@ def ask_warden(s, n=1):
 def route(s):
     s["level"] = sandbox.power()
     s["flagged"] = bool(ALWAYS_PERSON.search(s["why"] + "\n" + script_text(s["id"])))
-    if s["level"] == 1: ask_person(s, "At power level 1, this is yours to decide.")
-    elif not warden_can_run(): ask_person(s, "No Claude login here can run the warden, so this is yours to decide.")
+    if s["level"] == 1: ask_person(s, "This Hive is set to ask you about every script like this (power level 1).", True)
+    elif not warden_can_run(): ask_person(s, "No Claude account is signed in here to check it first, so this is yours to decide.", True)
     else: ask_warden(s)
 
 def finish(s, state, text):
@@ -263,7 +269,7 @@ def verdict(name, req):
         s["wardens"].append(name); s["why_" + str(n)] = why; s["level"] = sandbox.power()  # as it is now: it may have dropped since the asking
         if v == "deny": finish(s, "denied", f"the warden refused: {why}")
         elif v == "person": ask_person(s, f"The warden says this is yours to decide: {why}")
-        elif s.get("flagged"): ask_person(s, f"It looks like it touches money, credentials, the network or your accounts, so it's yours to decide at any power level. The warden didn't refuse it, which isn't a yes: {why}")
+        elif s.get("flagged"): ask_person(s, f"This script looks like it touches money, credentials, the network or your accounts, so it's yours to decide at any power level. The warden didn't refuse it, which isn't a yes: {why}")
         elif only := shoplock.owner_only(): ask_person(s, f"It's yours to decide at any power level, because {only}. The warden didn't refuse it, which isn't a yes: {why}")
         elif v == "hard" and n == 1 and s["level"] == 2: ask_warden(s, 2)
         else: start_step(s, "warden")

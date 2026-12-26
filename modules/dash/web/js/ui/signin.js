@@ -72,6 +72,8 @@ function tell(v, update) {
   else if (v.state === "cancelled") finish("signin", "info", "Sign-in cancelled", update);
 }
 export const signingIn = () => isBusy("signin");
+/** Settings opens the address accounts/signin once per visit. again: its button was pressed with that page already open, so it starts once more (views/settings.js). */
+export const LINK = { again: false };
 
 const send = async update => {
   const code = SI.code; SI.code = ""; SI.err = ""; SI.note = "Checking…"; update();

@@ -15,7 +15,7 @@ import { button, waiting, figPending, icon, staleNote, seg } from "../ui/kit.js"
 import { chart } from "../ui/chart.js";
 import { usageGraph } from "../ui/usagegraph.js";
 import { killButton, askStopLine } from "../actions.js";
-import { loginRow, leftAnswer, providerRow } from "./usage.js";
+import { loginRow, leftAnswer, runsLine, says, providerRow } from "./usage.js";
 import { planChoice } from "../ui/plans.js";
 import { hiveStopped } from "../ui/shell.js";
 import { laPhone } from "../ui/looka.js";
@@ -381,7 +381,7 @@ function loginLi(U, l, t) {
     h("div", { class: "hv-bar", ...(pc == null ? {} : { role: "meter", "aria-label": (l.name || "Claude") + " weekly use", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(pc)) }),   // no figure (signed out, or not read yet): an empty bar, not a meter with no value; the words beside it say why
       title: pc == null ? null : Math.round(pc) + "% of the week used" + (stop != null ? `, new agents stop at ${stop}%` : "") },
       h("i", { style: `width:${pc || 0}%` }), stop != null ? h("u", { style: `left:${stop}%` }) : null),
-    line.length || (r.actions || []).some(Boolean) ? h("div", { class: "hv-urow" }, h("div", null, h("div", { class: "hv-note" }, line.flatMap((x, i) => (i ? [" · ", x] : [x]))), h("div", { class: "hv-note" }, r.runs)), h("span", { class: "hv-grow" }), ...(r.actions || []).filter(Boolean)) : null);
+    line.length || (r.actions || []).some(Boolean) ? h("div", { class: "hv-urow" }, h("div", null, h("div", { class: "hv-note" }, line.flatMap((x, i) => (i ? [" · ", x] : [x]))), runsLine(r, word) ? h("div", { class: "hv-note" }, runsLine(r, word)) : null), h("span", { class: "hv-grow" }), ...(r.actions || []).filter(Boolean)) : null);
 }
 /** This week's spend by model, conversation and agent, from the usage files' hourly figures. */
 function weekSpend(U, from) {
@@ -412,14 +412,13 @@ function usage(ctx) {
   const A = leftAnswer(U, t), logins = U.logins || [], wk = weekStart(t);
   const provs = Object.keys(U.providers || {}).filter(k => !k.startsWith("_")).map(k => providerRow(k, U.providers[k], U.providers._checked));
   const out = [
-    h("p", { class: "hv-answer", "data-key": "u:lead", "data-tone": A.tone === "warn" ? null : A.tone }, A.lead),
-    A.runs ? h("p", { class: "hv-answer", "data-key": "u:runs", "data-tone": A.tone === "warn" ? "warn" : null }, A.runs) : null,   // the warning is about the pace, so its mark is on this line
+    h("p", { class: "hv-answer", "data-key": "u:lead", "data-tone": A.tone }, says(A.lines)),
     A.figures.length ? h("div", { class: "hv-figs", "data-key": "u:figs" }, A.figures.slice(0, 4).map((f, i) => fig("u" + i, f.label, f.value, f.note))) : null,
     graphSec(U, ctx, t),
     h("section", { class: "hv-sec", "data-key": "u:logins" }, h("h3", null, logins.length > 1 ? "Accounts" : "Account"),
       logins.length ? h("ul", { class: "hv-logins", "aria-label": "Each account's week" }, logins.map(l => loginLi(U, l, t))) : h("p", { class: "hv-none" }, "No Claude account yet. Sign in under Settings.")),
     (c => c ? h("section", { class: "hv-sec", "data-key": "u:plans" }, h("h3", null, "How your plans are used"), c) : null)(planChoice(U, ctx.update)),
-    h("section", { class: "hv-sec hv-stats", "data-key": "u:spent" }, done && Object.keys(U.files).length ? h("p", { class: "hv-note" }, `Work done: ${money(done.Today)} today, ${money(done["This week"])} this week, at API list prices. The plans cost the same whatever this says.`) : null, fold("usage", ctx))];
+    h("section", { class: "hv-sec hv-stats", "data-key": "u:spent" }, done && Object.keys(U.files).length ? h("p", { class: "hv-note" }, `Work done: ${money(done.Today)} today, ${money(done["This week"])} since Monday, at API list prices. The plans cost the same whatever this says.`) : null, fold("usage", ctx))];
   if (F.usage) {
     const W = weekSpend(U, wk);
     out.push(h("div", { class: "hv-more-body", "data-key": "u:more" },
@@ -429,6 +428,7 @@ function usage(ctx) {
       provs.length ? h("section", { class: "hv-sec", "data-key": "u:prov" }, h("h3", null, "Other providers"), h("ul", { class: "hv-logins" }, provs.map(p => h("li", { "data-key": "p:" + p.name },
         h("div", { class: "hv-loginrow" }, h("span", { class: "hv-login" }, p.name), p.tag ? h("span", { class: "hv-plan" }, p.tag) : null, h("span", { class: "hv-grow" }),
           h("span", { class: "hv-reset" }, p.message || (p.gauges || []).map(g => `${g.label} ${g.value}${g.unit ? " " + g.unit : ""}`).join(" · "))),
+        ...(p.gauges || []).filter(g => g.held).map(g => h("p", { class: "hv-note" }, `${g.label} ${g.lines[0] || ""}`.trim() + `; ${g.model} agents wait, other models keep working`)),
         (p.actions || []).length ? h("div", { class: "hv-urow" }, h("span", { class: "hv-grow" }), ...p.actions) : null)))) : null,
       can("config") ? h("div", { class: "hv-row", "data-key": "u:stop" }, h("span", { class: "hv-note" }, `New agents stop at ${U.stop_pct ?? 100}% of an account's week unless it has its own line.`), button("Change", () => askStopLine(U), { cls: "hv-btn" })) : null));
   }
@@ -593,7 +593,7 @@ function historyTab(ctx) {
     out.push(h("div", { class: "hv-more-body", "data-key": "h:more" },
       rec.length ? h("section", { class: "hv-sec", "data-key": "h:graded" }, h("h3", null, "Latest graded runs"), h("ul", { class: "hv-reqs" }, rec.map(r => { const at = isoAt(r.ended);
         return h("li", { "data-key": "g:" + r.name + r.ended }, h("time", null, at ? whenAt(at) : ""), h("span", { class: "hv-uword", "data-tone": r.grade === "delivered" ? "good" : r.grade === "partial" ? "warn" : r.grade === "nothing" || r.grade === "silent" ? "bad" : null }, GRADE[r.grade] || r.grade),
-          h("span", { class: "hv-line" }, h("a", { href: agentHref(r.name), title: codeTip(r.name) }, whoName(r.name)), r.why ? " · " + hereTimes(firstSentence(r.why)) : null)); }))) : null,
+          h("span", { class: "hv-line" }, h("a", { href: agentHref(r.name), title: codeTip(r.name) }, whoName(r.name)), r.why ? " · " + labelCodes(hereTimes(firstSentence(r.why))) : null)); }))) : null,
       h("section", { class: "hv-sec", "data-key": "h:ledger" }, h("h3", null, "Latest steps"),
         L.data && (L.data.rows || []).length ? h("ul", { class: "hv-reqs" }, L.data.rows.slice().sort((a, b) => b[0] - a[0]).map(([ts, a, th, , , x, d], i) => h("li", { "data-key": "s:" + ts + a + i },
           h("time", null, clock(ts * 1e3)), byLink(a), h("span", { class: "hv-line", title: d || null }, labelCodes(plainStep(x || d || "")))))) : h("p", { class: "hv-none" }, L.failed ? "Couldn't read the steps." : L.data ? "No steps yet." : "Reading…"))));

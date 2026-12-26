@@ -20,11 +20,20 @@ const SELF = {
   "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude ha accettato il codice. Ora l'accesso viene provato con una breve esecuzione; può richiedere fino a tre minuti.",
   "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude ha creato l'accesso, ma un'esecuzione di prova non è riuscita, quindi non è cambiato nulla. Riprova tra qualche minuto.",
   "The sign-in didn't finish, so nothing changed. Try again.": "L'accesso non è stato completato, quindi non è cambiato nulla. Riprova.",
+  // the line at the top in a Claude sign-in's last week (ui/shell.js endingBand)
+  "Sign in again before then to keep your Hive running.": "Accedi di nuovo prima di allora per tenere attivo il tuo Hive.",
+  "Sign in again before then to keep using that account.": "Accedi di nuovo prima di allora per continuare a usare quell'account.",
   __patterns: [
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "Accesso effettuato all'account $1. Dura fino al $2. L'Hive potrebbe non vedere quanto di questo account è usato, e allora il suo limite non può fermare le esecuzioni.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("it", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "Non usare $1"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "$1 della settimana usato"],
     [/^Sign-in ends (.+)$/, "L'accesso scade il $1"],
+    [/^Your Claude sign-in ends today at (.+)\.$/, "Il tuo accesso a Claude scade oggi alle $1."],
+    [/^Your Claude sign-in ends tomorrow\.$/, "Il tuo accesso a Claude scade domani."],
+    [/^Your Claude sign-in ends (.+)\.$/, "Il tuo accesso a Claude scade il $1."],
+    [/^The Claude sign-in for (.+) ends today at (.+)\.$/, "L'accesso a Claude di $1 scade oggi alle $2."],
+    [/^The Claude sign-in for (.+) ends tomorrow\.$/, "L'accesso a Claude di $1 scade domani."],
+    [/^The Claude sign-in for (.+) ends (.+)\.$/, "L'accesso a Claude di $1 scade il $2."],
   ],
 };
 export default SELF;

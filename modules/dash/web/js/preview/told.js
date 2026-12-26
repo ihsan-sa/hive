@@ -15,6 +15,11 @@ const FROM = { page: "From the page every agent starts with", memory: "From the 
 const PLACE = { page: "the page every agent starts with", memory: "the agents' memory list", wake: "the message that starts an agent" };
 const BY = { "cc-cite-hook": "The check on posts", "cc-prewait-hook": "The check on waiting", "cc-github-deny-hook": "The GitHub block list", "cc-listen-hook": "The check for new messages", end: "The check at the end of a turn" };
 
+// The check at the end of a turn writes to the agent, in the Hive's own words ("This conversation is in no focus"). The panel says what was missing instead.
+const MISSING = [[/is in no focus/, "The chat wasn't in a project yet."], [/is in the focus/, "The project's summary was out of date."], [/open asks/, "Something you asked for was still open."], [/wait on the person/, "Something here was still waiting for you."],
+  [/without posting|only say what you will do/, "It hadn't answered yet."], [/background shell/, "A command of its own was still running."], [/first words as a title/, "The chat had no proper title yet."], [/status bar|last line/i, "It hadn't said where the work stands."]];
+const stopText = x => { const m = x.by === "end" && MISSING.find(([re]) => re.test(x.text)); return m ? h("span", null, m[1]) : h("span", { "data-content": "" }, mdPlain(x.text)); };
+
 const some = (n, one, many) => n.toLocaleString("en-US") + " " + (n === 1 ? one : many);
 const nOf = (a, k) => ((a.told || {})[k] || {}).n || 0;
 const late = (x, y) => (Date.parse(y.at) || 0) - (Date.parse(x.at) || 0);
@@ -35,7 +40,7 @@ function linesOf(th, name, redraw) {
   return l;
 }
 
-/** The body of the "Rules and judgement" section, or null while there is nothing to say. time, jump: chatside.js's; redraw draws the panel again. */
+/** The body of the "How the agent worked" section, or null while there is nothing to say. time, jump: chatside.js's; redraw draws the panel again. */
 export function toldList(th, { time, jump, redraw }) {
   const d = can("config") ? counts(th, redraw) : null; if (!d) return null;
   // A fold is remembered here: the panel is drawn again with every new message. The click is remembered at once, the toggle event comes a task later (kit.js section).
@@ -59,8 +64,8 @@ export function toldList(th, { time, jump, redraw }) {
   const given = a => [h("p", { class: "cs-from", "data-key": "all" }, some(a.told.words || 0, "word", "words") + " in all" + (nOf(a, "you") ? ", with " + some(nOf(a, "you"), "fact", "facts") + " about you" : "")),
     ...KINDS.filter(([k]) => nOf(a, k)).map(([k, one, many]) => fold(a.name + ":" + (k || "other"), h("span", null, some(nOf(a, k), one, many)), () => lines(a, k)))];
 
-  const as = d.agents, many = as.length > 1, top = k => Math.max(...as.map(a => nOf(a, k))), out = [];
-  if (top("rule") || top("limit")) out.push(fold("told", topic("Told at the start", (many ? "up to " : "") + gave(top("rule"), top("limit"))), () => many
+  const as = d.agents, many = as.length > 1, top = k => Math.max(...as.map(a => nOf(a, k))), out = [], inner = [];
+  if (top("rule") || top("limit")) inner.push(fold("told", topic("Told at the start", (many ? "up to " : "") + gave(top("rule"), top("limit"))), () => many
     ? [...as.map(a => fold("a:" + a.name, [h("span", null, agentLabel(a.name)), " ", h("span", { class: "cs-n" }, gave(nOf(a, "rule"), nOf(a, "limit")))], () => given(a))),
       d.more ? h("p", { class: "cs-from", "data-key": "more" }, "And " + some(d.more, "earlier agent", "earlier agents")) : null]
     : given(as[0])));
@@ -68,7 +73,9 @@ export function toldList(th, { time, jump, redraw }) {
   if (own.length) out.push(fold("own", topic("Decided without asking", some(own.length, "thing", "things")), () => h("ul", { class: "cs-list" }, own.map((x, i) => h("li", { "data-key": "d:" + x.post + i },
     S.byId[x.post] ? h("button", { type: "button", class: "cs-t cs-go", title: "Show this message in the conversation", "data-content": "", onclick: () => jump(x.post) }, mdPlain(x.text)) : h("span", { class: "cs-t", "data-content": "" }, mdPlain(x.text)),
     " ", time(Date.parse(x.at)))))));
-  if (held.length) out.push(fold("stopped", topic("Stopped by a check", some(held.length, "time", "times")), () => h("ul", { class: "cs-list" }, held.map((x, i) => h("li", { "data-key": "s:" + x.at + i },
-    h("span", { class: "cs-t" }, h("b", null, BY[x.by] || "A check"), " ", h("span", { "data-content": "" }, mdPlain(x.text))), " ", time(Date.parse(x.at)))))));
+  if (held.length) inner.push(fold("stopped", topic("Stopped by a check", some(held.length, "time", "times")), () => h("ul", { class: "cs-list" }, held.map((x, i) => h("li", { "data-key": "s:" + x.at + i },
+    h("span", { class: "cs-t" }, h("b", null, BY[x.by] || "A check"), " ", stopText(x)), " ", time(Date.parse(x.at)))))));
+  // The rules and the checks are one closed row: beside a dinner recipe, "33 rules, 3 hard limits" told a newcomer nothing (E487).
+  if (inner.length) out.push(fold("guide", h("b", null, "Rules and checks"), () => inner));
   return out.length ? h("div", { class: "cs-told" }, out) : null;
 }

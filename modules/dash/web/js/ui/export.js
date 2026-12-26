@@ -58,12 +58,14 @@ export function scriptPage(th) {
   return h("article", { class: "xp", "aria-hidden": "true" }, kids);
 }
 
-export function printScript(th) {
+/** saved(): called when a print window was open and the reader closed it. A browser without one is done at once, and then it is not called. */
+export function printScript(th, saved) {
   document.querySelectorAll(".xp").forEach(x => x.remove());
   const page = scriptPage(th), was = document.title;
   document.body.append(page); document.documentElement.classList.add("xp-on");
   document.title = fileName(th, "pdf").replace(/\.pdf$/, "");   // the browser names the PDF from the title
-  const done = () => { page.remove(); document.documentElement.classList.remove("xp-on"); document.title = was; removeEventListener("afterprint", done); };
+  let from = 0;
+  const done = () => { if (saved && from && performance.now() - from > 1500) saved(); page.remove(); document.documentElement.classList.remove("xp-on"); document.title = was; removeEventListener("afterprint", done); };
   addEventListener("afterprint", done);
-  setTimeout(() => window.print(), 50);
+  setTimeout(() => { from = performance.now(); window.print(); }, 50);
 }

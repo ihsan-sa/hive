@@ -1,7 +1,12 @@
-// id: Rules and judgement, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
+// id: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("id-ID");
 const SELF = {
-  "Rules and judgement": "Aturan dan pertimbangan sendiri",
+  // a script that waits for a yes (ui/quick.js, ui/stepask.js)
+  "Open the script": "Buka skrip",
+  "Read the whole script": "Baca seluruh skrip",
+  "Approve and Deny are under the script": "Setujui dan Tolak ada di bawah skrip",
+  "Approve: the script runs once": "Setujui: skrip berjalan sekali",
+  "Deny: the script doesn't run": "Tolak: skrip tidak dijalankan",
   "Told at the start": "Diberi tahu di awal",
   "Decided without asking": "Diputuskan tanpa bertanya",
   "Stopped by a check": "Dihentikan oleh pemeriksaan",
@@ -17,6 +22,16 @@ const SELF = {
   "Change this": "Ubah ini",
   "Start a chat about changing this. Nothing is sent until you press Send.": "Mulai obrolan untuk mengubah ini. Tidak ada yang dikirim sampai Anda menekan Kirim.",
   "Couldn't load these.": "Tidak dapat dimuat.",
+  "How the agent worked": "Cara agen bekerja",
+  "Rules and checks": "Aturan dan pemeriksaan",
+  "The chat wasn't in a project yet.": "Chat ini belum masuk proyek.",
+  "The project's summary was out of date.": "Ringkasan proyek belum diperbarui.",
+  "Something you asked for was still open.": "Ada permintaan Anda yang belum selesai.",
+  "Something here was still waiting for you.": "Ada yang masih menunggu Anda di sini.",
+  "It hadn't answered yet.": "Agen belum menjawab.",
+  "A command of its own was still running.": "Perintahnya masih berjalan.",
+  "The chat had no proper title yet.": "Chat ini belum punya judul yang pas.",
+  "It hadn't said where the work stands.": "Agen belum bilang sampai mana pekerjaannya.",
   __patterns: [
     [/^(up to )?([\d,]+) rules?, ([\d,]+) hard limits?$/, (_, u, r, l) => `${u ? "hingga " : ""}` + `${N(r)} aturan` + ", " + `${N(l)} batas mutlak`],
     [/^([\d,]+) hard limits?$/, (_, n) => `${N(n)} batas mutlak`],

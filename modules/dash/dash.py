@@ -407,6 +407,9 @@ _steps_lock = threading.Lock()   # live() runs on more than one request thread a
 _STEP = re.compile(rb'"type"\s*:\s*"tool_use"')
 _SUB = re.compile(rb'"parent_tool_use_id"\s*:\s*"')   # a helper's (subagent's) line: its calls are the helper's, shown under it
 _whats = {}  # out path -> {a Bash command: what the run said it is for}, filled by the same read as _steps
+_summing = {}  # out path -> (when it began, its newest notice): a run writing the summary it carries on from (note_summing), by the same read
+_STATUS = (b'{"type":"system","subtype":"status"', b'{"type": "system", "subtype": "status"')
+SUM_QUIET = 300   # its log says so every 30 s, 191 s apart at most in 4,693 of them: none for this long, and the run is no longer at it
 STEP_READ = 4 << 20   # bytes read per poll at most, so a run first seen with a long log doesn't hold the poll
 
 
@@ -419,7 +422,7 @@ def run_steps(out):
     except OSError: return None
     with _steps_lock:
         at, k, mid = _steps.get(p) or [0, 0, False]
-        if n < at: at, k, mid = 0, 0, False; _whats.pop(p, None)   # a new file under the same name
+        if n < at: at, k, mid = 0, 0, False; _whats.pop(p, None); _summing.pop(p, None)   # a new file under the same name
         if n > at:
             try:
                 with open(p, "rb") as f:
@@ -431,6 +434,7 @@ def run_steps(out):
                 lines = data[:end].split(b"\n")
                 if mid and lines: lines = lines[1:]; mid = False   # the tail of a line passed over
                 for line in lines:
+                    if line.startswith(_STATUS): note_summing(p, line); continue
                     if b'"Bash"' in line and b'"description"' in line and line.startswith((b'{"type":"assistant"', b'{"type": "assistant"')): note_whats(p, line)
                     if (line.startswith(b'{"type":"assistant"') or line.startswith(b'{"type": "assistant"')) and not _SUB.search(line):
                         k += len(_STEP.findall(line))
@@ -454,6 +458,24 @@ def run_whats(out):
     its last line of output told the person nothing ("pressed This chat")."""
     if run_steps(out) is None: return {}
     with _steps_lock: return dict(_whats.get(str(out or "")) or {})
+
+
+def note_summing(p, line):
+    """Follow a run's notices that it is writing itself a summary (Claude Code's compaction): "compacting" every 30 s, then one with its result."""
+    try: d = json.loads(line)
+    except ValueError: return
+    if d.get("compact_result"): _summing.pop(p, None)
+    elif d.get("status") == "compacting" and (t := ts(d.get("written_at"))):
+        first, newest = _summing.get(p) or (t, t)
+        _summing[p] = (first if t - newest < SUM_QUIET else t, t)   # one that never got its end (the run was killed in it) is not where this one began
+
+
+def summing(out):
+    """When a run began the summary it is writing itself now, or None. Meanwhile it takes no step and reads nothing sent to it, for a
+    minute or two and up to nine, and its last step stood there as what it was doing (hive-meta, the 12-18..12-25 waits)."""
+    if run_steps(out) is None: return None
+    with _steps_lock: first, newest = _summing.get(str(out or "")) or (None, 0)
+    return first if time.time() - newest < SUM_QUIET else None
 
 
 def activity(out):
@@ -2326,7 +2348,10 @@ def signin_waiting(st):
     held = st.get("limits") or {}
     every = [str(Path(l).expanduser()) for l in c.get("logins") or []]
     names = {str(Path(k).expanduser()): v for k, v in (c.get("login_names") or {}).items()}
-    for login in st.get("auth_told") or {}:
+    for login, a in (st.get("auth_told") or {}).items():
+        try: creds = (Path(login) / ".credentials.json").stat().st_mtime   # as the starter's creds_stamp
+        except OSError: creds = None
+        if login not in every or creds != a.get("creds", creds): continue   # an account taken away, or signed in again since (the starter drops that one at its next beat)
         other = any(l != login and time.time() >= held.get(l, 0) for l in every)
         n = sum(r.get("login") == login for r in (st.get("resume") or {}).values()) + (0 if other else len(st.get("pending") or {}))
         out.append({"name": names.get(login) or Path(login).name.removeprefix(".claude-").lstrip("."), "agents": n, "other": other})
@@ -2367,10 +2392,11 @@ def live():
         r = jload(f, {}) or {}; runs.append({**r, "name": r.get("name", f.stem)})
         if person_stopped(r, f.stem): continue   # E203g: stopped by the person and gone; until the starter reaps its record it read "Stuck, process gone" with a Stop that did nothing
         a, up = activity(r.get("out")), alive(r.get("pid"))
+        summ = summing(r.get("out")) if up else None
         agents.append({
             "name": r.get("name", f.stem), "pid": r.get("pid"), "alive": up,
             "since": ts(r.get("at")), "thread": r.get("thread"), "from": r.get("from"), "post": r.get("post"),
-            "last": a["last"], "doing": a["doing"], "said": a["said"], "out": r.get("out"),
+            "last": a["last"], "doing": "Writing itself a summary" if summ else a["doing"], "summing": summ, "said": a["said"], "out": r.get("out"),
             "draft": a["draft"], "effort": run_effort(r.get("pid")), "model": r.get("model") if isinstance(r.get("model"), str) else None,
             "steps": run_steps(r.get("out")) if up else None,
             "jobs": jobs.get(r.get("name", f.stem)), "shells": bg_shells(r.get("pid")),
@@ -2378,7 +2404,7 @@ def live():
     keep = {str(a["out"]) for a in agents}
     for k in [k for k in _activity if k not in keep]: del _activity[k]
     with _steps_lock:
-        for k in [k for k in _steps if k not in keep]: del _steps[k]; _whats.pop(k, None)
+        for k in [k for k in _steps if k not in keep]: del _steps[k]; _whats.pop(k, None); _summing.pop(k, None)
     st = jload(STATE / "starter.json", {}) or {}
     pending = [{"name": n, "posts": len(v), "threads": sorted({x.get("thread") or "" for x in v}), "ids": [x.get("id") for x in v][-50:],
                 **({"why": "memory"} if n in (st.get("paced") or {}) else {})}   # held until there is memory for another run, not behind other work
@@ -2470,14 +2496,18 @@ def _wt_run(args):
 
 
 def _wt_say(e, names):
-    """A tiers-log line in plain words: no epochs, tier names instead of ids."""
+    """A tiers-log line in plain words: no epochs, tier names instead of ids, and the page's own words (a focus is a project, a job is a timer)."""
     w, nm = str(e.get("what") or ""), lambda i: names.get(str(i), f"tier {i}")
     when = lambda u: datetime.fromtimestamp(float(u)).strftime("%a %d %b %H:%M")
-    if m := re.fullmatch(r"set (focus|thread|job):(\S+) (\S+) -> (\S+)", w): return f"Moved {m[1]} {m[2]} to {nm(m[4])}"
-    if m := re.fullmatch(r"unset (focus|thread|job):(\S+) \(was (\S+)\)", w): return f"Took {m[1]} {m[2]} out of {nm(m[3])}" + (" (it follows its focus now)" if m[1] == "thread" else "")
+    kind = lambda k: {"focus": "project", "job": "timer"}.get(k, k)
+    if m := re.fullmatch(r"set (focus|thread|job):(\S+) (\S+) -> (\S+)", w): return f"Moved {kind(m[1])} {m[2]} to {nm(m[4])}"
+    if m := re.fullmatch(r"unset (focus|thread|job):(\S+) \(was (\S+)\)", w): return f"Took {kind(m[1])} {m[2]} out of {nm(m[3])}" + (" (it follows its project now)" if m[1] == "thread" else "")
     if m := re.fullmatch(r"stop (\S+) (\S+) -> (\S+)", w): return f"{nm(m[1])}: " + ("runs to the accounts' own limits" if m[3] == "None" else f"stops at {float(m[3]):g}% of the week")
     if m := re.fullmatch(r"pause all except \[.*?\] until (\S+)(?: \[(gentle|hard)\])? \((.*?)\): .*", w):
         return "Paused all work" + (f" until {when(m[1])}" if m[1] != "None" else " until resumed") + WT_MODE_SAY.get(m[2], "")
+    # the person's own post can pause everything too (core/continuation.py), and `resume all` lists the tiers it touched: said as Pause all and Resume all are
+    if m := re.fullmatch(r"pause all for usage until (\S+): .*", w): return "Paused all work to save usage" + (f" until {when(m[1])}" if m[1] != "None" else " until resumed")
+    if re.match(r"resume all(?: \(their post\))?: ", w): return "Resumed all work"
     if m := re.fullmatch(r"pause (.+?) until (\S+)(?: \[(gentle|hard)\])? \((.*)\)", w):
         return "Paused " + ", ".join(nm(x) for x in m[1].split()) + (f" until {when(m[2])}" if m[2] != "None" else " until resumed") + WT_MODE_SAY.get(m[3], "") + (f": {m[4]}" if m[4] not in ("None", "", "from Settings") else "")
     if m := re.fullmatch(r"levels (\S+) \S+ -> (\S+)/(\S+)", w):
@@ -2694,7 +2724,8 @@ class Usage:
         self.thread = {}  # session log's stem -> the thread its run was started in, for the foci's cost (by_thread)
         self.lock = threading.Lock()
         # Each file's figures carry "v", the count of changes when they last changed, so a page asks /api/usage?since=V&epoch=E for
-        # only what changed (a few KB, not the 2 MB of every session ever, every 3 s); epoch is new each start, so V never carries over.
+        # only what changed (a few KB, not the 2 MB of every session ever, every 3 s). epoch names one run of the count: a restart that takes
+        # up the kept count keeps it, so a page, or a browser's kept copy (web/js/core/usagekept.js), goes on from its V; any other start has a new one.
         self.ver, self.epoch = 0, secrets.token_hex(4)
 
     def scan_file(self, p):
@@ -2769,6 +2800,7 @@ class Usage:
 
     def read_owners(self):
         """Learn each session log's login from the start events added to ~/log.jsonl since the last look."""
+        first = not self.log_off
         try:
             with open(LOG, "rb") as fh:
                 fh.seek(self.log_off)
@@ -2778,7 +2810,9 @@ class Usage:
                     if b'"event": "start"' not in ln: continue
                     try: e = json.loads(ln)
                     except ValueError: continue
-                    if e.get("out") and e.get("login"): self.owner[Path(e["out"]).name] = e["login"]
+                    if e.get("out") and e.get("login"):
+                        self.owner[Path(e["out"]).name] = e["login"]; f = self.files.get(Path(e["out"]).stem)
+                        if f and not first: self.ver += 1; f["v"] = self.ver   # a page may hold it with no login yet
                     if e.get("out") and e.get("thread"): self.thread[Path(e["out"]).stem] = e["thread"]
         except OSError: pass
 
@@ -2812,7 +2846,7 @@ class Usage:
 
     def keep(self):
         """Write the count to disk. Only run()'s thread changes it, so that thread can write it without the lock."""
-        d = {"rule": self.rule(), "ver": self.ver, "files": self.files, "limits": self.limits,
+        d = {"rule": self.rule(), "ver": self.ver, "epoch": self.epoch, "files": self.files, "limits": self.limits,
              "sess": list(self.sess.items()), "series": {k: list(v.items()) for k, v in self.series.items()}}   # pairs: JSON would turn number keys into text
         tmp = self.KEEP.with_name(self.KEEP.name + ".tmp")
         try: self.KEEP.parent.mkdir(parents=True, exist_ok=True); tmp.write_text(json.dumps(d)); os.replace(tmp, self.KEEP)
@@ -2821,23 +2855,28 @@ class Usage:
     def kept(self):
         """Take up the count on disk; returns {log's file name: how far it was read}, or {} to read every log from the start:
         no count, another rule, or a log now shorter than what was read of it. A log that is gone is dropped from the count."""
-        d, files = jload(self.KEEP, {}) or {}, {}
+        d, files, gone = jload(self.KEEP, {}) or {}, {}, False
         try:
             if d["rule"] != self.rule(): return {}
             for k, f in d["files"].items():
                 try: n = (HOME / "sessions" / f"{k}.jsonl").stat().st_size
-                except OSError: continue
+                except OSError: gone = True; continue
                 if n < f["off"]: return {}
                 files[k] = f
             sess, series = {k: v for k, v in d["sess"]}, {p: {k: v for k, v in x} for p, x in d["series"].items()}
-            ver, limits = int(d["ver"]), dict(d["limits"])
+            ver, limits, epoch = int(d["ver"]), dict(d["limits"]), d.get("epoch")
         except (KeyError, TypeError, ValueError, AttributeError): return {}
-        with self.lock: self.files, self.sess, self.series, self.limits, self.ver = files, sess, series, limits, ver
+        # Changes counted after the last write were given numbers this file doesn't know, and are read again now: they start from the clock's
+        # milliseconds, above any number given before: a pass gives at most 200 a second (run() sleeps 5 ms a file). A fixed step on from the file's number
+        # isn't enough: two restarts before a write would give the same numbers twice. A log that is gone can't be said in a delta.
+        with self.lock:
+            self.files, self.sess, self.series, self.limits, self.ver = files, sess, series, limits, max(ver + 1, int(time.time() * 1000))
+            if isinstance(epoch, str) and epoch and not gone: self.epoch = epoch
         return {f"{k}.jsonl": f["off"] for k, f in files.items()}
 
     def run(self, every=3):
         """A daemon thread: it sleeps between files during the first pass, and afterwards opens only changed ones."""
-        sizes, kept_at, kept_ver = self.kept(), 0, -1
+        sizes, kept_at, kept_ver, seen = self.kept(), 0, -1, {}
         while True:
             self.read_owners()
             try: ps = sorted(((q.stat().st_mtime, q) for q in (HOME / "sessions").glob("*.jsonl")), key=lambda x: x[0])
@@ -2846,6 +2885,9 @@ class Usage:
                 try: n = q.stat().st_size
                 except OSError: continue
                 if sizes.get(q.name) == n: continue
+                if not self.scanning and q.name not in self.owner:   # a run begun since the look above: its limits would land on the first login (limit()), so it waits up to 15 s for its start event
+                    self.read_owners()
+                    if q.name not in self.owner and time.time() - seen.setdefault(q.name, time.time()) < 15: continue
                 sizes[q.name] = n
                 with self.lock: self.scan_file(q)
                 if self.scanning: time.sleep(0.005)
@@ -2868,7 +2910,8 @@ class Usage:
                         hist.setdefault(path, {})[int(r["t"] // 600)] = [r["t"], None if f is None else f / 100, v["w"] / 100]
             by_login = [{**l, "limits": self.limits.get(l["path"], {}),
                          "series": [v for _, v in sorted({**hist.get(l["path"], {}), **self.series.get(l["path"], {})}.items())]} for l in plans]
-            return {"files": files, "logins": by_login, "ver": self.ver, "epoch": self.epoch,
+            return {"files": files, "logins": by_login, "ver": self.ver,
+                    "epoch": self.epoch + "-" + hashlib.sha256(json.dumps(sorted(named.items())).encode()).hexdigest()[:8],   # a login renamed or taken out changes "l" on old sessions: the whole again
                     "scanning": self.scanning, "stop_pct": cfg.get("usage_stop_pct"), "providers": dict(PROVIDERS), "login_order": login_order(by_login)}
 
 
@@ -2934,13 +2977,32 @@ class Subagents:
     process with its memo, so a helper file is read again only when it changed. Like AgentCosts it never makes a request wait:
     a read older than `every` seconds starts a fresh one in a thread and the last result goes out with "refreshing" set.
     No core/subagents.py: rows stay empty. Asked for by the person, thread 111919537629.
-    The memo is kept on disk too (KEEP), so a restart reads only the helper files that changed: all of them were 3.7 GB, 65 s (2026-12-24)."""
+    The memo is kept on disk too (KEEP), so a restart reads only the helper files that changed: all of them were 3.7 GB, 65 s (2026-12-24).
+    A claude -p leaves no file, so watch() notes each one while it runs, and one that has ended stays a row, state "ended" (the person, k4892)."""
     TOOL = HOME / "core" / "subagents.py"
     KEEP, KEEP_S = HOME / ".cache" / "hive-dash" / "subagents.json", 300
 
     def __init__(self, every=45, days=7):
         self.every, self.days, self.at, self.rows, self.busy, self.memo, self.lock, self.mod = every, days, None, [], False, {}, threading.Lock(), None
-        self.kept_at = None
+        self.kept_at, self.loading = None, threading.Lock()
+
+    def load(self):
+        """core/subagents.py, imported once: the reader's thread and the watcher's both ask for it."""
+        with self.loading:
+            if self.mod is None:
+                spec = importlib.util.spec_from_file_location("h2_subagents", self.TOOL); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); self.mod = m
+            return self.mod
+
+    def watch(self):
+        """Core's Watch, for good, in a thread of its own. A core without one lists only the processes that are up. One that can't be
+        read just now (someone is writing it) is asked for again every minute, and said once."""
+        said = False
+        while True:
+            try: watch = getattr(self.load(), "Watch", None); break
+            except Exception as e:
+                if not said: print(f"subagents: no watch yet: {type(e).__name__}: {e}", file=sys.stderr, flush=True); said = True
+            time.sleep(60)
+        if watch: watch().run()
 
     def rule(self):
         """What the memo was made with: a change to core/subagents.py or to the prices starts it over. Worked out once, when it is loaded, as in Usage."""
@@ -2964,12 +3026,11 @@ class Subagents:
     def refresh(self):
         rows = None
         try:
-            if self.mod is None:
-                spec = importlib.util.spec_from_file_location("h2_subagents", self.TOOL); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); self.mod = m
+            mod = self.load()
             keep = {"harness", "id", "parent", "type", "desc", "model", "mode", "depth", "start", "end", "state", "calls", "tools", "out_tokens", "usd", "file", "agent", "agent_thread", "moved",
-                    "kind", "pid", "by", "via", "cwd", "machine", "url", "login", "checked"}   # kind: subagent, process (a claude or codex of its own), workflow or cloud; by: what started it when no agent did; via: the script an agent's process came from; url, login, checked: a cloud session's
+                    "kind", "pid", "by", "via", "cwd", "machine", "url", "login", "checked", "up", "runs", "ms"}   # kind: subagent, process (a claude or codex of its own), workflow or cloud; by: what started it when no agent did; via: the script an agent's process came from; url, login, checked: a cloud session's; up, runs, ms: a process's parent by its type, how many runs of a script the row is, and how long they took together
             if self.kept_at is None: self.memo, self.kept_at = {**self.kept(), **self.memo}, 0
-            got = self.mod.collect(time.time() - self.days * 86400, self.memo)
+            got = mod.collect(time.time() - self.days * 86400, self.memo)
             if time.time() - self.kept_at > self.KEEP_S: self.keep(); self.kept_at = time.time()
             seen = {r.get("file") for r in got}
             for f in [f for f in self.memo if f not in seen and not self.stays(f)]: del self.memo[f]   # a helper file gone or out of the window
@@ -3019,26 +3080,29 @@ class Subagents:
                 threading.Thread(target=self.refresh, daemon=True).start()
             rows, now = self.rows, time.time()
             if self.at and now - self.at > self.every and any(r.get("state") == "running" for r in rows):
-                # an old read while the fresh one runs (after an idle spell): a helper quiet longer than any running one can be is not running.
+                # an old read while the fresh one runs (after an idle spell): a helper quiet longer than any running one can be is not running. A process has no owner's run to be cut off with, so it "ended".
                 # Not a cloud session: it runs until an agent marks it, however old the read.
                 most = getattr(self.mod, "LIVE_OWNED", 900)
-                rows = [{**r, "state": "stopped"} if r.get("state") == "running" and r.get("kind") != "cloud" and now - (r.get("moved") or 0) > most else r for r in rows]
+                rows = [{**r, "state": "ended" if r.get("kind") == "process" else "stopped"} if r.get("state") == "running" and r.get("kind") != "cloud" and now - (r.get("moved") or 0) > most else r for r in rows]
             return {"at": self.at, "refreshing": self.busy, "days": self.days, "rows": rows}
 
 
 def subagents_day(rows, now=None):
-    """The last 24 hours of helpers in numbers, for the Today card beside the running ones: how many finished (done) or were cut off
-    when their owner ended (stopped), what they cost at list prices (already inside their agents' costs), and their working time.
-    Cloud sessions are left out: they end when an agent marks them done, so their hours and their count would be made up."""
-    now = now or time.time(); since = now - 86400; out = {"done": 0, "stopped": 0, "usd": 0.0, "ms": 0}
-    rows = [r for r in rows if r.get("kind") != "cloud"]
+    """The last 24 hours of helpers in numbers, for the Today card beside the running ones: how many finished (done), were cut off
+    when their owner ended (stopped) or are processes that are over (ended: nobody was told how they went), what they cost at list prices
+    (already inside their agents' costs), and their working time. A script's runs are one helper, and work only while one of them is up (ms).
+    Cloud sessions are left out: they end when an agent marks them done, so their hours and their count would be made up. So is what no agent
+    started: a tmux session is up all day, and that is not work."""
+    now = now or time.time(); since = now - 86400; out = {"done": 0, "stopped": 0, "ended": 0, "usd": 0.0, "ms": 0}
+    rows = [r for r in rows if r.get("agent") and r.get("kind") != "cloud"]
     def ts(v):
         try: return datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
         except (TypeError, ValueError): return None
     for r in rows:
         a, b = ts(r.get("start")), (now if r.get("state") == "running" else ts(r.get("end")))
-        if a is not None and b is not None and b > since: out["ms"] += int(1000 * max(0, min(b, now) - max(a, since)))
-        if r.get("state") in ("done", "stopped") and b is not None and since <= b <= now:
+        if a is not None and b is not None and b > since:
+            ms = int(1000 * max(0, min(b, now) - max(a, since))); out["ms"] += ms if r.get("ms") is None else min(ms, r["ms"])
+        if r.get("state") in ("done", "stopped", "ended") and b is not None and since <= b <= now:
             out[r["state"]] += 1; out["usd"] += r.get("usd") or 0
     out["usd"] = round(out["usd"], 2)
     return out
@@ -4495,6 +4559,13 @@ def usage_since(v, q):
     if not since.isdigit() or ep != v.get("epoch"): return v
     n = int(since)
     return {**v, "delta": True, "files": {k: f for k, f in v["files"].items() if (f.get("v") or 0) > n}}
+
+
+def packed_stream(chunks):
+    """Chunks gzipped as one stream, each flushed so the browser has it whole when it arrives."""
+    z = zlib.compressobj(5, zlib.DEFLATED, 31)
+    for b in chunks: yield z.compress(b) + z.flush(zlib.Z_SYNC_FLUSH)
+    yield z.flush()
 
 
 def tail_lines(path, offset, last=0, upto=None):
@@ -6624,6 +6695,46 @@ def kb_saved(p, name="", root=None, design=False):
     return buf.getvalue(), name + ".zip", "application/zip"
 
 
+def order_zip(r, cache):
+    """What gerber.order() gave as one zip, for send_saved. Each file goes as it is or not at all: with a word of it blacked out it would be another
+    board, or another part. Only a note (.md) may have one."""
+    import io, zipfile
+    total = 0
+    def count(n):
+        nonlocal total
+        total += n
+        if total > KB_ZIP_MAX: raise ValueError("these files are over %d MB together" % (KB_ZIP_MAX >> 20))
+    def clear(name, data):
+        with FILES_SCANS: hit = files_hit(data)
+        if hit: raise ValueError(name + " has something in it that looks like a key, so it can't be downloaded")
+    def get(x): count(x.stat().st_size); return kb_bytes(x, root=cache if x.is_relative_to(cache) else None)
+    def take(name, x):
+        data = x.encode() if isinstance(x, str) else get(x); clear(name, data)
+        if b"\0" in data[:8192]: return data
+        t = data.decode(errors="replace"); u = redact(t)
+        if u == t: return data
+        if not name.lower().endswith(".md"): raise ValueError(name + " has something in it that looks like a key, so it can't be downloaded")
+        return u.encode()
+    inner, one, out = io.BytesIO(), r["set"][0], io.BytesIO()
+    if len(r["set"]) == 1 and one.suffix.lower() == ".zip": 
+        inner = get(one)
+        try:
+            with zipfile.ZipFile(io.BytesIO(inner)) as z:
+                for i in z.infolist():
+                    said = "%s in %s" % (i.filename[:80], one.name); parts = [x for x in i.filename.replace("\\", "/").split("/") if x]; count(i.file_size)
+                    if not all(kb_name_ok(x) or x == ".DS_Store" or x.startswith("._") for x in parts): raise ValueError(said + " is named like a private file, so it can't be downloaded")
+                    if not i.is_dir(): clear(said, z.read(i))
+        except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, zipfile.zlib.error): raise ValueError(one.name + " can't be opened, so it can't be downloaded")
+    else:
+        with zipfile.ZipFile(inner, "w", zipfile.ZIP_DEFLATED) as z:
+            for p in r["set"]: z.writestr(p.name, take(p.name, p))
+        inner = inner.getvalue()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(r["inner"], inner)
+        for name, x in r["order"]: z.writestr(name, take(name, x))
+    return out.getvalue(), re.sub(r"[^A-Za-z0-9_.-]", "_", r["name"]), "application/zip"
+
+
 # ---------- the Files page (projects/dash-rethink/FILES-SHELL-CONTROL.md part 1): browse the Hive's files and download one ----------
 # The Knowledge page's roots and checks (kb_path: KB_ROOTS, KB_DENY, dotfiles, links followed), in four places. Only Projects is
 # the person's to change; the rest are read-only here. Full sign-in only (do_GET checks full_signin()), behind the files capability.
@@ -7167,6 +7278,28 @@ def kb_searchable(path):
     return True
 
 
+KB_LINK_ASK = {"url", "urls", "link", "links", "address"}   # words that say what the reader wants back; a post that gives the address rarely holds them
+KB_LINK_DAYS = 14
+
+
+def kb_link_posts(mod, c, q, n=3):
+    """The posts of the last two weeks that give a link for q, best first, when q asks for one ("new site preview url"); else []. They go above
+    the rest: an old project note often holds the word "url" and an address that has gone (aeadf, 12250826ca37)."""
+    ws = q.split(); rest = [w for w in ws if w.lower().strip("?.,:;!'\"") not in KB_LINK_ASK]
+    want = {w.lower().strip("?.,:;!'\"") for w in rest} - {""}
+    if len(rest) == len(ws) or not want: return []
+    hits = mod.search(c, " ".join(rest), src="board", spell=False)[0]
+    days = {time.strftime("%m-%d", time.localtime(time.time() - 86400 * d)) for d in range(-1, KB_LINK_DAYS + 1)}   # a post's date has no year; -1: it may be on UTC's day
+    out = []
+    for x in hits:
+        if x["score"] < 0.85 * hits[0]["score"] or len(out) >= n: break
+        if x["date"] not in days or x["path"] in {o["path"] for o in out}: continue
+        r = c.execute("SELECT body FROM fts WHERE rowid=?", (x["id"],)).fetchone()   # None: indexed away since the search
+        body = (r and r[0] or "").lower()
+        if "://" in body and 2 * sum(w in body for w in want) >= len(want): out.append(x)   # half its words: "link budget" for an antenna is no ask for an address
+    return out
+
+
 def kb_ranked(q, n=40):
     """kb's best passages for q: [{path, line, title, text, source, date, thread, post}], or None when there is no index to ask."""
     mod = kb_tool()
@@ -7179,8 +7312,9 @@ def kb_ranked(q, n=40):
         try:
             if not c.execute("SELECT 1 FROM doc LIMIT 1").fetchone(): return None
             hits, tried, words, total = mod.search(c, q)
+            first = kb_link_posts(mod, c, q); given = {x["id"] for x in first}
             out = []
-            for x in mod.diversify(hits, n * 2):
+            for x in first + [x for x in mod.diversify(hits, n * 2) if x["id"] not in given]:
                 if len(out) >= n: break
                 path = x["path"]; thread = post = None
                 if path.startswith("board:"):
@@ -7646,6 +7780,50 @@ def mark_read(ids=None):
     with (d / PERSON).open("a") as f:
         fcntl.flock(f, fcntl.LOCK_EX); f.write("".join(i + "\n" for i in new))
     return len(new)
+
+
+# ---------- setup left before Finish, opened in a desktop app too old to say so itself (projects/hive-app/SETUP-REMIND.md, "Hives already out") ----------
+# Apps before 0.3.3 have no setup reminder, and nothing but the person updates an app, but they show a notice for each new unread post in
+# this inbox, and a Hive updates itself. So the Hive puts one note in the brief inbox, once ever, a day after it first saw such an app ask
+# while setup was unfinished. It isn't a post: nothing goes on the board, no agent starts and nothing leaves this computer.
+SETUP_NOTE_APP = (0, 3, 3)      # the first app with its own reminder
+SETUP_NOTE_AFTER = 24 * 3600
+SETUP_NOTE_HOLD = 3 * 86400     # so long the note waits for a moment with no page open; after that it goes anyway
+SETUP_NOTE_FOR = 300            # it stays in the inbox so long, then the app's unread count drops back
+SETUP_NOTE_GAP = 200            # the app asks every 60 s; a longer gap may be a new launch, whose first answer gives a count and no notice
+_setup_note_lock, _setup_note_seen = threading.Lock(), {"at": 0.0, "run": 0}
+
+
+def setup_note(agent, looking=False, now=None):
+    """The note as a brief inbox item, or None. agent: the asking app's User-Agent; looking: a page of this Hive is open and visible."""
+    m = re.search(r"(?:^|\s)Hive/(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?=[\s-]|$)", agent or "", re.A)
+    if not m or "Electron/" not in agent or tuple(map(int, m.groups())) >= SETUP_NOTE_APP: return None
+    if (settings_raw() or {}).get("setup_done") is not False: return None
+    now, f = now or time.time(), STATE / "setup-note.json"
+    with _setup_note_lock:
+        seen = _setup_note_seen
+        seen["run"] = seen["run"] + 1 if 0 <= now - seen["at"] <= SETUP_NOTE_GAP else 1
+        seen["at"] = now
+        v = jload(f, {}) or {}
+        if not isinstance(v, dict): v = {}
+        since, shown = (x if type(x := v.get(k)) in (int, float) and 0 < x <= now else 0 for k in ("since", "shown"))
+        if v.get("shown"):
+            if not shown or now - shown > SETUP_NOTE_FOR: return None
+        else:
+            wait = now - since if since else 0
+            if since and (wait < SETUP_NOTE_AFTER or seen["run"] < 3 or (looking and wait < SETUP_NOTE_AFTER + SETUP_NOTE_HOLD)): return None
+            if since: shown = now
+            try:   # kept before it is given: a Hive that can't write the mark says nothing, rather than say it again and again
+                STATE.mkdir(parents=True, exist_ok=True); t = f.with_suffix(".tmp"); t.write_text(json.dumps({"since": since or now, **({"shown": now} if since else {})})); t.replace(f)
+            except OSError: return None
+            if not since: return None
+    return {"id": "setup-note", "thread": "", "name": "Your Hive is waiting for you", "at": datetime.fromtimestamp(shown, timezone.utc).isoformat(timespec="seconds"), "read": False,
+            "text": "Its setup isn't finished yet. Click to pick up where you left off."}
+
+
+def with_setup_note(view, limit, *a):
+    n = setup_note(*a)
+    return {"unread": view["unread"] + 1, "items": [n, *view["items"]][:limit]} if n else view
 
 
 # ---------- phone alerts (phone.py): an ntfy line, with no words from the reply unless the person turns that on when a post for the person goes unread ----------
@@ -8890,7 +9068,7 @@ class SignIn:
             except OSError as e:
                 self.st = {**self.st, "state": "failed", "why": f"couldn't make a folder to sign in with ({type(e).__name__})"}
                 return self.st
-            master, slave = pty.openpty()
+            master, slave = pty.openpty(); stamp = self.stamp(path)
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 2000, 0, 0))  # wide, so the link isn't wrapped
             try:
                 self.proc = subprocess.Popen(["claude", "auth", "login", "--console" if console else "--claudeai"], stdin=slave, stdout=slave, stderr=slave,
@@ -8901,7 +9079,7 @@ class SignIn:
                 self.st = {**self.st, "state": "failed", "why": f"couldn't run claude ({type(e).__name__})"}
                 return self.st
             os.close(slave); self.fd = master
-        threading.Thread(target=self.follow, args=(self.watch, self.proc, master, name, path, new, clean), daemon=True).start()
+        threading.Thread(target=self.follow, args=(self.watch, self.proc, master, name, path, new, clean, stamp), daemon=True).start()
         return self.view()
 
     def follow(self, watch, proc, *a):
@@ -9002,7 +9180,7 @@ class SignIn:
             print(f"dash: the sign-in couldn't be moved into its login: {type(e).__name__}: {e}", file=sys.stderr); return f"The sign-in worked, but it couldn't be saved ({type(e).__name__})."
         return ""
 
-    def watch(self, proc, fd, name, path, new, clean):
+    def watch(self, proc, fd, name, path, new, clean, stamp):
         raw, end = b"", time.time() + 900
         while time.time() < end:
             r, _, _ = select.select([fd], [], [], 1)
@@ -9033,7 +9211,7 @@ class SignIn:
         lost = self.leave(clean, not off and proc.returncode == 0)
         if off: return
         SETUP.t = 0
-        ok = login_ok(path) and not lost and (proc.returncode == 0 or not login_box())   # in a clean folder a sign-in that failed left the old one as it was
+        ok = login_ok(path) and not lost and (proc.returncode == 0 or not login_box() and self.stamp(path) != stamp)   # a sign-in that failed left the old one as it was, and that one may still work
         res = {"state": "done" if ok else "failed"}
         if lost: res["why"] = lost
         elif not ok: res["why"] = "Claude Code didn't report a sign-in. Try again, or run the command below in a terminal as this account."
@@ -11121,7 +11299,7 @@ def serve(port):
             /api/inbox, /api/usage, /api/delivered and /api/shown. Each message is JSON with only what changed: board and log from the
             stream's own offsets (?board=, ?log=), live when it moved (the clock-only fields don't count) or 15 s on, approvals,
             feedback drafts, delivered marks, shown threads and the inbox on a change, usage as a delta from the page's version
-            (?usage=&uepoch=, as /api/usage?since=&epoch=), and the drafts of the threads in ?threads=. The same
+            (?usage=&uepoch=, as /api/usage?since=&epoch=; with ?uask=1 a page that needs the whole is told {ask: true}), and the drafts of the threads in ?threads=. The same
             rules as the separate reads: admit() ran for this request, and drafts and what agents are doing need a full sign-in.
             It ends with a "bye" after EVENTS_LIFE, so the page opens a new one and its sign-in is checked again."""
             num = lambda k: int(v) if (v := (q.get(k) or [""])[0]).isdigit() else 0
@@ -11129,6 +11307,7 @@ def serve(port):
             ths = [t for t in (q.get("threads") or [""])[0].split(",") if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", t)][:8]
             full = self.route != "outside" or self.mode == "full"
             quiet = lambda v: {k: quiet(x) for k, x in v.items() if k not in ("now", "waited")} if isinstance(v, dict) else [quiet(x) for x in v] if isinstance(v, list) else v
+            ask = (q.get("uask") or [""])[0] == "1"   # the page reads the whole figures itself (/api/usage, gzipped): here they were 11 MB in the first message, before anything else in it
             uver, uep = (num("usage") if (q.get("usage") or [""])[0].isdigit() else None), (q.get("uepoch") or [""])[0]
             inbox = self.route != "open"   # /api/inbox's own rule: the open route has no inbox
             sent, at = {}, {"live": 0.0, "slow": 0.0, "drafts": 0.0, "inbox": 0.0, "ping": time.monotonic(), "let": time.monotonic()}
@@ -11160,7 +11339,10 @@ def serve(port):
                         if sig != sent.get(k): out[k], sent[k] = v, sig
                     u = usage_c.get(); sig = json.dumps([u.get("ver"), u.get("epoch"), u.get("logins"), u.get("scanning"), u.get("stop_pct"), u.get("providers"), u.get("login_order")], default=str, sort_keys=True)
                     if sig != sent.get("usage"):   # only the session files that changed since the version this page holds (?usage=&uepoch=, then what this stream sent)
-                        out["usage"], sent["usage"], uver = usage_since(u, {"since": [str(uver)], "epoch": [uep]} if uver is not None else {}), sig, u.get("ver"); uep = u.get("epoch")
+                        v = usage_since(u, {"since": [str(uver)], "epoch": [uep]} if uver is not None else {}); sent["usage"] = sig
+                        if ask and not v.get("delta"):
+                            if sent.get("asked") != u.get("epoch"): out["usage"], sent["asked"] = {"ask": True}, u.get("epoch")   # once: the page opens a new stream when it has them
+                        else: out["usage"], uver, uep = v, u.get("ver"), u.get("epoch")
                     at["slow"] = t
                 if inbox and t - at["inbox"] >= 3:   # the old 3 s poll's pace: it walks the whole index
                     v = inbox_view(); sig = json.dumps(v, default=str, sort_keys=True)
@@ -11815,6 +11997,10 @@ def serve(port):
                     r = designlist_mod().serve(u.path[9:], arg, kb_parts_ok, kb_path, cad_mod())   # a project's designs, or one design at any version
                     if r is None: return self.send(b"{}", J, 202)   # a small picture still being drawn: the page asks again
                     if isinstance(r, dict) and "save" in r: c = cad_mod().CACHE; return self.send_saved(kb_saved(r["save"], r["name"], c if r["save"].is_relative_to(c) else None, design=True))
+                    if isinstance(r, dict) and "order" in r:
+                        got = order_zip(r, cad_mod().CACHE)
+                        if arg("save"): return self.send_saved(got)
+                        r = {"ready": len(got[0])}   # asked first, so what is in the way is told on the page and not by the browser
                     if isinstance(r, Path) and r.suffix.lower() == ".svg":
                         c = cad_mod().CACHE; b = kb_bytes(r, CAD_SVG_MAX + 1, c if r.is_relative_to(c) else None)
                         if len(b) > CAD_SVG_MAX: raise ValueError("this drawing is over 8 MB, more than the page shows")
@@ -11850,7 +12036,10 @@ def serve(port):
                 self.send(json.dumps(thread_target(q.get("thread", [""])[0])).encode(), J)
             elif u.path == "/api/inbox":
                 n = q.get("limit", [""])[0]
-                self.send(json.dumps(inbox_view(min(int(n), 200) if n.isascii() and n.isdigit() and len(n) <= 4 and int(n) > 0 else 200, brief=q.get("brief", [""])[0] == "1")).encode(), J)
+                n, brief = min(int(n), 200) if n.isascii() and n.isdigit() and len(n) <= 4 and int(n) > 0 else 200, q.get("brief", [""])[0] == "1"
+                view = inbox_view(n, brief=brief)
+                if brief and self.route == "local": view = with_setup_note(view, n, self.headers.get("User-Agent"), EVENTS_OPEN[0] > 0)
+                self.send(json.dumps(view).encode(), J)
             elif u.path == "/api/tip":
                 self.send(json.dumps(tip_now()).encode(), J)
             elif u.path == "/api/recap":
@@ -11958,7 +12147,10 @@ def serve(port):
                 with EVENTS_LOCK:
                     if EVENTS_OPEN[0] >= EVENTS_MAX: return self.deny(503, "too many open streams; the page polls instead")
                     EVENTS_OPEN[0] += 1
-                try: self.send(self.event_stream(q), "text/event-stream")
+                # Packed as it goes, each message flushed at once: agents at work move live every second, 140 KB unpacked each time (some 20 MB a
+                # minute to a phone, 2026-12-24). Not from outside: the tunnel's edge may hold a packed stream back.
+                gz = self.route != "outside" and "gzip" in self.headers.get("Accept-Encoding", "")
+                try: self.send(packed_stream(self.event_stream(q)) if gz else self.event_stream(q), "text/event-stream", gzipped=gz)
                 except (BrokenPipeError, ConnectionResetError, TimeoutError): pass   # the tab closed or went to sleep
                 finally:
                     with EVENTS_LOCK: EVENTS_OPEN[0] -= 1
@@ -12366,6 +12558,7 @@ def serve(port):
     srv = TcpSrv(("127.0.0.1", port), H)  # loopback only: never opens the machine
     srv.daemon_threads = True
     cfg = web_cfg() or {}; sock = (cfg.get("outside") or {}).get("socket")
+    if port == int(cfg.get("port") or 8077): threading.Thread(target=subagents_c.watch, daemon=True, name="helper-watch").start()   # a test copy on another port reads what this one notes
     # Only on this install's own port. A test copy on another port shares the home and so the config: it would take the tunnel's socket and leave it dead when it stopped (2026-11-03).
     if sock and port == int(cfg.get("port") or 8077): threading.Thread(target=serve_socket(Path(sock).expanduser(), H).serve_forever, daemon=True).start()
     tsock = (cfg.get("outside") or {}).get("tunnel_socket")

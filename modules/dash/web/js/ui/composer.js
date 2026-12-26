@@ -14,7 +14,7 @@ import { S, can, emit, jget, post, poll, loadApp, fullEnded, kept, keep as keepT
 import { simpleOn, hiveName } from "../core/simple.js";
 import { foci, focusById, focusOf, focusName, listed, threadLine } from "../core/foci.js";
 import { go, moves } from "../core/router.js";
-import { isAgent, agentish, isRunning, agentCard, agentMono, agentLabel, labelCodes, capFirst, ownStep, plainStep, inConversation, agentStatus, threadPeople, partner, displayText, chatText, typedText, threadTitle, threadState, modelName } from "../core/model.js";
+import { isAgent, agentish, isRunning, agentCard, agentMono, agentLabel, labelCodes, capFirst, ownStep, plainStep, summing, inConversation, agentStatus, threadPeople, partner, displayText, chatText, typedText, threadTitle, threadState, modelName } from "../core/model.js";
 import { short, mdPlain, now, fix, excerpt } from "../core/format.js";
 import { backBeside, button, fieldErr, icon, input, invalid, statusDot } from "./kit.js";
 import { sixSeven } from "../core/sixseven.js";
@@ -329,7 +329,9 @@ export function recipient(th) {
   const run = !sv && S.live && S.live.agents.find(a => a.thread === th && a.alive && a.name);
   return { who: sv || (run ? run.name : "new"), why: sv || run ? "last" : "first", server: sv };
 }
+const STEP = /^(approve|deny) step [0-9a-f]{6}-[0-9a-f]{8}$/i;   // core/broker.py takes this line alone: on a line of its own, so no name goes before it
 function wire(th, d, r) {
+  if (th && !d.quote && (d.dec || r.why !== "btw") && STEP.test(d.text.trim())) return d.text.trim();   // dec: a press on the message goes to the broker whatever the box is set to
   let t = (d.quote ? quotePrefix(d.quote) : "") + (d.text.trim() ? d.text : "");   // files with no words go as they are: the post shows them, no "Attached:" line
   if (r.why === "btw" && !isBtw(t)) t = "/btw " + t;   // picked in the To menu: the wire carries it, the box never shows it
   if (!th || r.why === "reply" || r.why === "named" || r.why === "first" || r.why === "btw") return t;   // /btw goes to a fresh agent in a side thread (person_post)
@@ -1661,6 +1663,7 @@ function livePhase(th, who) {
   delete CP.sent[th]; return null;
 }
 function doingWords(who) {
+  if (summing(S.running.get(who))) return "is writing itself a summary, then carries on";
   const L = S.running.get(who), raw = L && String(L.doing || "").trim(), appLook = S.app && S.app.app, x = appLook && raw ? plainStep(raw) : raw;
   if (!x || (appLook && ownStep(raw))) return "is working";
   return /^[A-Z][a-z]+ing\b/.test(x) ? "is " + x[0].toLowerCase() + x.slice(1) : "is working: " + x;
@@ -1843,12 +1846,12 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
           // E203k (the E203j reader: Send, Stop and Interrupt at once): with words, the choice is Send (read after this step) or Stop and send
           // Stop and send and Send stay together when the row wraps (a narrow window left Send alone on a line)
           h("span", { class: "cp-go", "data-key": "go" },
-          busy && !empty && !armed && !approve && S.app && S.app.app ? stopSend(th, busy) : null,
+          busy && !empty && !armed && !approve && S.app && S.app.app && !summing(S.running.get(busy)) ? stopSend(th, busy) : null,   // a summary it writes itself is no step to stop
           busy && empty && !armed && !approve && can("stop") && S.app && S.app.app ? sendStop(th, busy) : sendButton(sendWord, () => send(th), empty, approve ? (covers ? `${sendWord} (Enter). Opens a card that shows "${covers}", what the message you're answering asks. Confirm there sends it as your approval.` : `${sendWord} (Enter). Opens a card that shows these words; Confirm there sends them as your approval.`)
             : armed ? "Enter interrupts and sends · Esc cancels"
-            : busy ? `${sendWord} (Enter). ${Said(th, busy)} reads it after its current step` : side ? `${sendWord} (Enter). Shift+Enter for a new line.` : `${sendWord} (Enter). Shift+Enter for a new line. Edit your last message from its Edit button.`, armed && !approve))))),
+            : busy ? (summing(S.running.get(busy)) ? `${sendWord} (Enter). ${Said(th, busy)} reads it when its summary is done` : `${sendWord} (Enter). ${Said(th, busy)} reads it after its current step`) : side ? `${sendWord} (Enter). Shift+Enter for a new line.` : `${sendWord} (Enter). Shift+Enter for a new line. Edit your last message from its Edit button.`, armed && !approve))))),
     // E203l (the E203k reader): what each of the two does is on screen, not only in a tooltip a phone never shows
-    busy && !empty && !armed && !approve && S.app && S.app.app ? h("p", { class: "cp-wait", "data-key": "wait" }, "Send waits for the current step to end. Stop and send tries to cut that step short.") : null);
+    busy && !empty && !armed && !approve && S.app && S.app.app && !summing(S.running.get(busy)) ? h("p", { class: "cp-wait", "data-key": "wait" }, "Send waits for the current step to end. Stop and send tries to cut that step short.") : null);
   CP.menu = held2;
   return node;
 }

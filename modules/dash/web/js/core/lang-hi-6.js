@@ -393,7 +393,6 @@ export default {
   "No Claude account yet. Sign in under Settings.": "अभी कोई Claude खाता नहीं है। सेटिंग में साइन इन करें।",
   "every account is paused or past its line": "हर खाता रोका हुआ है या अपनी रेखा पार कर चुका है",
   "It": "वह",
-  "Claude hasn't said yet how much of this week is left": "Claude ने अभी नहीं बताया कि इस सप्ताह कितना बचा है",
   "Left now": "अभी शेष",
   "weekly left, accounts in use": "साप्ताहिक शेष, उपयोग में आ रहे खाते",
   "no account in use": "कोई खाता उपयोग में नहीं",

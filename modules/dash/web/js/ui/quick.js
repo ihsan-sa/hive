@@ -4,12 +4,12 @@
 import { h, tr, answerNo } from "../core/dom.js";
 import { S, post, emit } from "../core/store.js";
 import { postHref, go } from "../core/router.js";
-import { displayText, agentish, threadTitle } from "../core/model.js";
+import { displayText, agentish, threadTitle, sameAct, stepLine } from "../core/model.js";
 import { focusById, focusName, loadFoci, pills } from "../core/foci.js";
 import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
 import { lookA } from "./looka.js";
-import { askId, laterKey, laterOf, rowWords, opensAt, waitKind } from "../core/needs.js";
+import { askId, laterKey, laterOf, rowWords, opensAt, actOf, waitKind } from "../core/needs.js";
 import { readChoices, kindOf, asksYes } from "../core/choices.js";
 import { OUT, answer, answerFor, actions, notSent, replyTo, focusComposer, aimReply, yesNoFor } from "./composer.js";
 import { openPreview, previewKey } from "./preview.js";
@@ -19,6 +19,8 @@ import { button } from "./kit.js";
 import { icon } from "./icons.js";
 import { when } from "./when.js";
 import { outFor, outButtons } from "./outyes.js";
+import { readyFor } from "./ready.js";
+import { stepAsk, stepState, openStep } from "./stepask.js";
 import { wordAsked, cardOrigin, openApproval, THREAD_ID } from "./rootword.js";
 
 const BEFORE = 4;   // messages shown above the question: enough to answer, not the whole thread
@@ -175,28 +177,47 @@ function choiceLines(w) {
 }
 /** A waiting row's actions: Approve, Deny, Comment (opens the panel), then Later and Not needed as icons. After Approve or Deny: what was
  *  sent and its state, with Retry if it couldn't go. open is the row's answerer (null where this address can't post: no actions then). */
-/** The root word a yes/no row stands for, or null: {th, a}. A row whose post (or, for a summary line with none, the newest agent post in its
- *  conversation from the last 3 days, or since its post when that asks none) asks a backticked `yes: ...` line. Its Approve opens root's card with those words, as the post's own
- *  button does: "Approved." sent as a message is no word (the person, 12122044e3a2: "clicking approve should make it be approved"). */
+/** The root word a yes/no row stands for, or null: {th, a}. It is the backticked `yes: ...` line of the post the row opens at, or of the row's own post. When neither asks one,
+ *  a newer agent post in its conversation (from the last 3 days for a summary line with no post) that asks one for the same act: by its place alone, the C$700 kit's Approve
+ *  offered to publish a website and the Epstein PDFs' to copy another archive (J22). Its Approve opens root's card with those words, as the post's own button does: "Approved."
+ *  sent as a message is no word (the person, 12122044e3a2: "clicking approve should make it be approved"). */
 export function rowWord(w) {
   if (!cardOrigin()) return null;
-  const g = target(w); let p = g.post || (w.post && S.byId[w.post]) || null;
-  // the row's post asks none (an earlier ask the agent has since put as a yes: line): a newer post in the same conversation that does
-  if (p && !wordAsked(p)) p = null;
-  const own = g.post || (w.post && S.byId[w.post]) || null;
-  if (!p && g.th) { const since = own ? own.t : Date.now() - 3 * 86400e3;
-    for (let i = S.posts.length - 1; i >= 0; i--) { const q = S.posts[i]; if (q.th !== g.th) continue; if (q.t < since) break; if (agentish(q.from) && wordAsked(q)) { p = q; break; } } }
-  const a = p && agentish(p.from) && THREAD_ID.test(p.th || "") ? wordAsked(p) : null;
-  return a ? { th: p.th, a } : null;
+  const g = target(w), own = g.post || (w.post && S.byId[w.post]) || null, word = p => (p && agentish(p.from) && THREAD_ID.test(p.th || "") ? wordAsked(p) : null);
+  let p = [askPost(w), own].find(word) || null;
+  if (!p && g.th) { const since = own ? own.t : Date.now() - 3 * 86400e3, acts = [rowWords(w), w.text].map(actOf);
+    for (let i = S.posts.length - 1; i >= 0; i--) { const q = S.posts[i]; if (q.th !== g.th) continue; if (q.t < since) break;
+      const a = word(q); if (a && [a, stepLine(q)].some(x => acts.some(y => sameAct(actOf(x), y)))) { p = q; break; } } }
+  return p ? { th: p.th, a: word(p) } : null;
 }
 const wordTitle = rw => `Approve: opens root's card showing "${rw.a}". Confirm there makes it your approval.`;
 /** A row's words and its post's, where an email it points at is named (ui/outyes.js). */
 const rowText = w => { const p = w.post && S.byId[w.post]; return [w.text, p && p.text].filter(Boolean).join("\n"); };
+/** The Hive's message about a script this row stands for, while it waits: the row's own post, or the open one in its conversation from the agent that
+ *  asks here, when the row's words are about running or approving something. "Approved." from a row runs nothing, and the script isn't in the row,
+ *  so the row opens that message, where Approve is under the script (ui/stepask.js). */
+const ABOUT_STEP = { yn: /\b(script|step|approv\w*|allow\w*|permission|run|sandbox)\b/i, todo: /\bscript\b|\bapprove step\b/i };
+export function rowStep(w) {
+  const p = w.post && S.byId[w.post];
+  if (p && stepAsk(p)) return stepState(p).key === "open" ? p : openStep(p.th);
+  const g = target(w), q = g.reply || g.post, about = ABOUT_STEP[needKind(w)];
+  if (!about || (q && wordAsked(q)) || rowWord(w) || !about.test(rowWords(w))) return null;
+  return openStep(g.th, q && agentish(q.from) && q.from !== "starter" ? q.from : null);
+}
 /** A waiting row's actions. When the row points at an email waiting on the person (ui/outyes.js), its Yes and No come first, in place of
  *  Approve and Deny: they take the email card's own path. */
 export function decideBar(w, open) {
   if (!open) return null;
-  if (boxOrigin()) return signedBar(w);
+  const bar = boxOrigin() ? signedBar(w) : openBar(w, open), r = decided(w) ? null : readyOf(w);
+  return r ? h("div", { class: "dec-all" }, r, bar) : bar;
+}
+/** What the agent got ready for a thing to do (ui/ready.js): the message to send or the order to pay for, over the row's buttons. */
+function readyOf(w) {
+  if (outFor(w, rowText(w)).length || !["todo", "words"].includes(needKind(w))) return null;
+  const g = target(w), p = askPost(w) || g.post || null;
+  return readyFor(w, rowWords(w), p, [...new Set([g.th, p && p.th, w.th].filter(Boolean))]);
+}
+function openBar(w, open) {
   const d = decided(w);
   if (d) return h("span", { class: "dec-st", role: "status", "data-yes": refused(d.yes) ? null : "", "data-state": d.state },
     icon(d.state === "failed" ? "info" : refused(d.yes) ? "close" : "check"),
@@ -204,10 +225,11 @@ export function decideBar(w, open) {
     d.state === "failed" ? button("Retry", e => { e && e.stopPropagation(); d.retry(); }, { size: "s", cls: "dec-retry" }) : null,
     d.state === "failed" ? button("Undo", e => { e && e.stopPropagation(); d.undo(); }, { size: "s", kind: "quiet", cls: "dec-back", title: tr("Take it back and choose again") }) : null);
   const stop = fn => e => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e); };
-  const lat = laterButtons(w), out = outFor(w, rowText(w)), kind = out.length ? "out" : needKind(w), rw = kind === "yn" ? rowWord(w) : null, says = kind === "yn" && !rw && asksYes(rowWords(w));
+  const lat = laterButtons(w), out = outFor(w, rowText(w)), step = out.length ? null : rowStep(w), kind = out.length ? "out" : step ? "step" : needKind(w), rw = kind === "yn" ? rowWord(w) : null, says = kind === "yn" && !rw && asksYes(rowWords(w));
   return h("span", { class: "dec", "data-kind": kind, "data-word": rw ? "" : null },
     moveErr(w),
     out.length ? outButtons(out) : null,
+    step ? button("Open the script", stop(() => { location.hash = postHref(step.th, step.id); }), { size: "s", cls: "dec-step", title: "Approve and Deny are under the script" }) : null,
     kind === "choice" ? [choiceLines(w), choiceButtons(w, c => stop(() => decide(w, c)))] : null,
     kind === "todo" ? button("Done", stop(() => decide(w, "done")), { size: "s", cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it" }) : null,
     kind === "cards" ? cardsButton(w, stop) : null,
@@ -283,8 +305,9 @@ export function decided(w) {
     undo: async () => { if (await actions.takeBack(d.it)) DEC.delete(k); emit({ foci: true }); } };
 }
 
-/** The last conversation a line names as #id that this page knows, or null. */
-const ownThread = t => { let th = null; for (const m of String(t || "").matchAll(/#([A-Za-z0-9][\w.-]{0,63})/g)) { const id = m[1].replace(/[.-]+$/, ""); if (S.threads && S.threads.has(id)) th = id; } return th; };
+/** Of the conversations a card line names as #id that this page knows, the one its ask is in, else the last; null when it names none. "Steps in #a, then #b" has its ask in #a. */
+const ownThread = w => { const ids = [...String(w.text || "").matchAll(/#([A-Za-z0-9][\w.-]{0,63})/g)].map(m => m[1].replace(/[.-]+$/, "")).filter(id => S.threads && S.threads.has(id)), at = (askPost(w) || {}).th || w.opensTh;
+  return ids.includes(at) ? at : ids.at(-1) || null; };
 /** Where it is answered and how: {th, reply, to, quote, focus}. */
 /** The agent's post the row opens at (core/needs.js opensAt), once it is read in: the question the panel shows, and the first place its word is looked for. Which post an answer
  *  replies to stays with `post`: `opens` may be the closest match, not a post the ask names. */
@@ -293,7 +316,7 @@ function target(w) {
   const f = w.focus ? focusById(w.focus) : null;
   // a summary line answers in the conversation it names ("… (#113014246535)." or ", in #th"), the item's own chat; with none, in the focus's
   // a bullet that took a file row's post (needs.js saidBySummary) answers that post, so Approve and Comment reply to the agent that asked (the person, 1201005353aa)
-  if (w.src === "summary") { const own = ownThread(w.text), q = w.post && S.byId[w.post];
+  if (w.src === "summary") { const own = ownThread(w), q = w.post && S.byId[w.post];
     if (q && agentish(q.from)) return { th: q.th, reply: q, to: null, quote: null, focus: f, post: q };
     return { th: own || w.th, reply: null, to: own ? null : f ? f.id : null, quote: { who: f ? focusName(f) : (lookA() ? "Project" : "Focus"), where: "Needs you", text: w.text }, focus: f, post: (o => (o && o.th === (own || w.th) ? o : null))(askPost(w)) }; }
   const p = w.post && S.byId[w.post];

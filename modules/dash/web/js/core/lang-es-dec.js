@@ -13,7 +13,13 @@ const SELF = {
   "Done": "Hecho",
   "Done.": "Hecho.",
   "Done: tells the conversation you've done it": "Hecho: le dice a la conversación que ya lo hiciste",
+  "Open the script": "Abrir el script",
+  "Approve and Deny are under the script": "Aprobar y Rechazar están debajo del script",
+  "Read the whole script": "Leer el script completo",
+  "Approve: the script runs once": "Aprobar: el script se ejecuta una vez",
+  "Deny: the script doesn't run": "Rechazar: el script no se ejecuta",
   __patterns: [
+    [/^(Approved|Denied) · (\d.*)$/, (_, a, t) => `${a === "Approved" ? "Aprobado" : "Rechazado"} · ${t}`],   // under a script the person answered (ui/stepask.js)
     [/^(\d+) jobs running$/, "$1 tareas en marcha"],
     [/^1 job running$/, "1 tarea en marcha"],
     [/^1 job running: show them$/, "1 tarea en marcha: mostrarla"],

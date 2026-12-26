@@ -305,7 +305,6 @@ export default {
   "Until Monday 9:00": "सोमवार सुबह 9:00 तक",
   "Until I resume it": "जब तक मैं फिर शुरू न करूँ",
   "reset, not read since": "रीसेट हुआ, तब से पढ़ा नहीं गया",
-  "Claude hasn't said yet how much of this week is left.": "Claude ने अभी तक नहीं बताया कि इस सप्ताह का कितना बाकी है।",
   "Add a tier": "स्तर जोड़ें",
   "Running": "चल रहा है",
   "Paused": "रुका हुआ",
@@ -558,12 +557,8 @@ export default {
     [/^(\d+) notes?$/, "$1 नोट"],
     // Usage
     // Usage: when the week comes back (the day and time come in the browser's language already)
-    [/^(?:(\d+)% of this week is left, and |Claude hasn't said yet how much of this week is left, and )?(?:it comes back in full|It comes back in full|(\S+) is the next to come back,) (.+?), in (\S+)\.(?: At the current pace it lasts until then\.| At the last 6 hours' pace, new agents stop in about (\S+), at the (\d+)% line\.)?$/i, (m, left, who, when, dur, stopIn, line) =>
-      (left ? `इस सप्ताह का ${left}% बाकी है, और ` : /^Claude/.test(m) ? "Claude ने अभी नहीं बताया कि इस सप्ताह का कितना बाकी है, और " : "")
-      + (who ? `${who} अगला ${when} को लौटता है, ${dur} में।` : `यह ${when} को पूरा लौट आता है, ${dur} में।`)
-      + (/current pace/.test(m) ? " मौजूदा गति से यह तब तक चलेगा।" : stopIn ? ` पिछले 6 घंटे की गति से, नए एजेंट लगभग ${stopIn} में, ${line}% रेखा पर रुक जाते हैं।` : "")],
     [/^Comes back in full (.+)$/, "$1 को पूरा लौट आता है"],
-    [/^(\S+) comes back (.+)$/, "$1 $2 को लौटता है"],
+    [/^(\S+) comes back (?!first, |in full )(.+)$/, "$1 $2 को लौटता है"],
     [/^Refills (.+)$/, "$1 को फिर भरता है"],
     [/^5 hours resets (.+)$/, "5 घंटे: $1 को रीसेट"],
     [/^resets (.+), in (\S+)$/, "$1 को रीसेट, $2 में"],

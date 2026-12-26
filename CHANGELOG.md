@@ -4,6 +4,175 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Voice calls: rebuilt to work like a phone call, 2026-12-25
+
+- Someone usually says hello about two seconds after you press **Call** on a chat or on the Hive itself, and you can talk at once. There is no hold music. A call to one named agent still waits until that agent is free.
+- Answers start sooner. In four test calls on a busy shared machine, answers came 1.3 to 2.9 s after the caller stopped talking.
+- Your own computer now does all the listening during a call, with a faster speech model (Parakeet). It needs no graphics card. Setup downloads the new model once.
+- The agent stops when you talk over it. After a cough, a noise or another person's voice, it picks its sentence back up.
+- Words from other people and background noise are filtered by voice. A TV that talks the whole time still gets some words in.
+- Study calls, dictation and the phone line work as before.
+- Not covered: tested with computer voices and recordings, not with a person on a real call. The phone line was not called.
+
+## Circuit boards: download everything you order a board with, 2026-12-25
+
+- The Gerbers tab has a **Download** button. One zip holds the Gerbers and drill files, the placement file and the parts list, for the newest version and for an older one you have open.
+- For each version you can take the files saved with the board, or have KiCad make them from the board. The drawer says what is missing, and what was saved at another time than the Gerbers.
+- Before you order, check in the factory's preview how the parts sit. KiCad can count turns another way than the factory.
+- On a busy machine, opening a design could fail while the Designs list was still reading that project's history. The two no longer block each other.
+
+## Shopping: can it be bought, and what does it cost abroad, 2026-12-25
+
+- `shop item` now says **CAN BUY**, **CAN'T BUY** or **NOT SURE** for each link, for your postal code, with the reason. It also warns when few are left, when it takes weeks, or when nobody has rated it.
+- New: `shop world "WORDS"` looks in other countries. It asks Amazon in nine countries and eBay sellers, opens small shops that a web search finds, and lists the prices in Canadian dollars. Shipping to Canada is counted where the shop shows it. Duty and tax are not.
+- Amazon links are read in seconds, without a browser. If Amazon turns the Hive away, every agent leaves that Amazon site alone for half an hour.
+- It never puts anything in a cart, so a refusal that only shows at checkout isn't seen.
+
+## Approve a script with a button, 2026-12-25
+
+- When an agent asks to run a script outside its sandbox, the message now has **Approve** and **Deny** under the script. You don't have to copy a line any more, though the line still works.
+- On **Blocked on you**, the row for that script now has **Open the script**. Approve there used to send "Approved." and nothing ran.
+- If the script is too long for the message, you open the whole script first, and then Approve shows.
+- The phone alert now says why the agent asks, if you let alerts show the message.
+
+## Blocked on you: Approve is only for its own request, 2026-12-25
+
+- **Approve** on a row now opens only the approval that row is about. Before, it could open a newer one from the same chat, such as publishing a website from a row about a purchase.
+- A row that asks you to do something and then say yes or no now has **Yes** and **No**. Before, it had **Approve** beside the step.
+
+## Designs: a changed board opens faster in 3D, and a newer draft shows beside a chat, 2026-12-25
+
+- A board that changed since you last opened it is drawn in 3D sooner. The drawing step took about 11 s on our largest card. Before, it took about 19 s.
+- When a newer draft of a design is saved in another folder, the Designs list beside a chat now says so too. Before, only the project page and the viewer said it.
+
+## Circuit boards: the silkscreen fixer keeps polarity marks, 2026-12-25
+
+- The tool that clears silkscreen warnings could delete part of an LED's polarity mark and report a pass. It now keeps every line that a polarity or pin-1 mark needs.
+- Each line it keeps is listed, and its warning stays. To clear the warning, move the part or the one next to it. No tool here can shorten the line yet.
+
+## The question before a script runs is easier to read, 2026-12-25
+
+- When an agent asks to run a script outside its sandbox, the message now opens with the question and what the script is for. Before, it opened with a step number.
+- If the script looks like it touches money or credentials, that warning now comes before the agent's own description.
+- You still answer with the line in the message.
+
+## Designs: each one says how it stands, 2026-12-25
+
+- In the Designs list beside a chat, and on a project's page, a design now says if it is waiting, done, blocked or being changed. The words are the last line of the summary of the chat that saved it, such as "Waiting: the socket simulation, about 2:20 pm".
+- When a design was saved after that line was written, the old line doesn't show.
+- A design that no chat has saved shows only when it was last changed.
+- A long line under a design now shows up to four lines. Press it to read the rest.
+
+## Voice calls: your words are ready sooner, 2026-12-25
+
+- On a machine without a GPU for speech, a call often turned your last sentence into words twice: once while you were still talking and once more after you stopped. Now it uses the first result when that one already had everything you said.
+- In a test on a shared machine, the time from the moment the page sends your question to its words went from 3.2 s to 1.2 s in the middle case, and from 6.4 s to 6.1 s at worst (19 spoken questions).
+- When someone else talks nearby after you stop, the call still listens a second time. With another person talking under you, 214 test tries had as many misheard words as before: 620 against 621.
+- Not covered: tested with computer voices and recordings, not on a real call, and not with someone nearly as loud as you.
+
+## Usage: a wrong reading no longer moves the run-out time, 2026-12-25
+
+- An account sometimes sends a wrong weekly figure for a few minutes. The **Usage** page now leaves it out. Before, it could move the run-out time and the graph.
+- **Left now** counts only the accounts you are signed in to. Before, it also counted one whose sign-in had ended.
+- If the only accounts with room left are signed out, the page now says to sign in again.
+- A reset or a run-out time now names its day unless it's today. Before, a time tomorrow showed only the hour.
+
+## Pages open at their top, 2026-12-25
+
+- Going from one page to another opened the new page partway down if you had scrolled the page before it. Each page now opens at its top.
+- Back and Forward put you where you left each page.
+- On a phone, the first tap on **Open** on a page an agent made did nothing. It now opens the page.
+- Not checked yet: a real phone.
+
+## Circuit boards are lighter in 3D, 2026-12-25
+
+- A board in the **Real look** is now lighter. It used to come out too dark.
+- The sharper picture from the ray tracer is as light as the look under it, so the board doesn't jump when it fades in.
+
+## The chat says when an agent is summing up, 2026-12-25
+
+- When a chat gets very long, its agent stops for a minute or two (nine at most) and writes itself a summary to carry on from. It reads nothing you send until that is done. The chat now says "is writing itself a summary, then carries on", and for how long. Before, it showed the agent's last step.
+- The note under a message you send meanwhile says "the agent reads it when its summary is done".
+- **Stop and send** and **Interrupt** are hidden while it sums up, because there is no step to cut short. **Stop** stays.
+- It is in every language the app has.
+- Not checked yet: a real phone.
+
+## Circuit boards open in the Real look, 2026-12-25
+
+- A board's 3D tab now opens in the **Real look** by itself when your Hive has the ray tracer. The plain view shows until the look is ready. The button turns it off and on, and your browser remembers which you chose.
+- Without the ray tracer, **Real look** is still a button. Turn it on once and boards open that way until you turn it off.
+- The ray tracer starts only when 4 GB of memory is free. Until then you see the normal 3D view.
+- Some parts floated above the board or sank into it. They now sit where the board's file puts them.
+- One folder of 3D part models can now serve all your boards. In your home folder, make tools/part-models, and in it a folder whose name ends in .3dshapes. Put STEP or WRL files there. A board that names one of those files but doesn't have it takes it from there. A part with no model anywhere is still a plain block.
+- Not covered: two big boards opened at the same time, and a machine whose memory is nearly full.
+
+## Questions from agents, on one card, 2026-12-25
+
+- When an agent asks you something, the question now sits on a card above the message box with its answer buttons, once per chat. With several questions, **Next** shows the other ones.
+- When an agent asks you to send a message it wrote, the ask now shows that message, with a **Copy** button for the words, the address and the subject.
+- When an agent asks you to pay for a cart it filled, the ask now shows the shop and the total, with the same button as on the Orders page.
+- When an agent posts the same approval twice, the older message now has a link, "Approve on the newer message", that takes you to the one with the button. It used to show nothing.
+- A project's page starts with what is blocked on you, then what happened since you last looked. No update is listed twice.
+
+## Usage gives one answer, 2026-12-25
+
+- The top of the Usage page now says when your plans run out at this pace, and which one comes back first. The percent left stands once, under it.
+- Each plan's reset time now comes from the same reading as its percent, so the page and the top bar agree.
+- A ChatGPT limit that counts for one model is now named. When it's full, only that model is marked, not all of Codex.
+- In Settings › Work tiers, pausing or resuming all work shows as one plain line under Recent changes. It used to show code.
+
+## Smaller fixes, 2026-12-25
+
+- In the panel beside a chat, the part about how the agent worked uses plain words: **How the agent worked**, **Decided without asking**, **Rules and checks**.
+- **Share this result** is now right under **Copy link** in the menu by a chat's title. You had to scroll down to find it.
+- Two jobs can no longer hold the sign-in to the same shop at once after a power cut leaves a half-written lock. A lock file that was left empty now clears itself after 10 seconds.
+- **Today** and **Yesterday** on the front page now show or count every chat of the day. A project showed three and said nothing about the rest. It now has a button, such as "2 more chats". Chats in no project are listed last, under **Chats**.
+- More boards open right away. The app keeps more finished drawings when the disk has room: up to a tenth of what is free, 16 GB at most. It used to keep 4 GB.
+- In a document, click a cell of a finished table and type: the table stays drawn, and Tab and Enter move on to the next cell.
+- In a document, open **Ask the Hive** with the keyboard and the cursor is in its text box, not on Send.
+- Press **Done** on a comment and its pin leaves the schematic, the board or the 3D model straight away. The comment stays in the list under Done, and **Reopen** puts the pin back.
+- When an agent posts a changed copy of a page or file you have open, a line above it says there is a newer version, with a **Show the latest** button. Your open page stays as it is.
+- Press **Export as PDF** in a chat and a line now tells you to save it from the print window. If no window opens, **Download as text** beside it gives you a file. Before, nothing showed.
+- An agent's progress line sometimes named a piece of a sum as if it were a file, such as "Running 31,2))". It now says "Running a program".
+- In a table in a chat, words and prices stay whole. A price could break over two lines.
+- A chat you save or share keeps its numbered steps as a list, and calls the agents The agent, or Agent A and Agent B, in place of their codes.
+- Search Knowledge for a "url" or a "link" and the last two weeks' messages that give one come first.
+- A changed board shows its 2D view sooner when the machine is busy writing to the disk.
+- On a phone, the box to write in stays above the keyboard when the connection drops, and clear of the phone's own bar at the bottom edge.
+- On a phone, two fingers now zoom the Lineage picture. They used to make it slide sideways.
+- On a phone, an open note in Knowledge has its way back beside the menu button, not under it. Taps near the top of the note reach what you tap. Some went to the **Source** button.
+- On a phone, every name in Settings shows in full. "Package logs" was cut to "Package l…".
+- On Lineage, the card you see when you point at an agent no longer has the word "null" in it, and a long file name stays inside the panel.
+- If you left your Hive's setup before the end and use an older desktop app, it reminds you once, a day later. Click the note to pick up where you left off.
+- On a phone, a page's text now fades out as it scrolls up under the menu button. Lines used to run behind the button and stay half readable beside it.
+- In a chat with several agents, each one keeps its letter while the page loads. "Agent C" could turn into "Agent A" a few seconds later. The first time you open a long chat on a device, it says "an agent" until the older messages are in.
+- In Designs, a board saved in another folder after the design you see gets a line of its own: **Newer draft**. Press it to open that board.
+- Close a circuit board and open it again within ten minutes, and it is there almost at once. Its 3D view still takes a few seconds.
+- The app reads its log of moved projects once for all projects, not once for each. Other answers wait less.
+- Not checked yet: a real phone.
+
+## JLCPCB orders are paid in two steps, 2026-12-25
+
+- This is in the module **jlc-cart**. After you approve an order, the Hive now makes it at JLCPCB first, unpaid, and stops at the payment page. A second run pays it. If that page looks different than expected, your approval still stands and your card has not been typed in.
+- The Hive won't make the same order twice on one approval. After a run that got to JLC's **Submit Order**, it refuses to do that run again.
+- The steps file of a practice walk can no longer be used to pay. `pay_steps.py` makes the right file from it.
+- Not covered: tested on a stand-in shop. No agent has seen JLC's real payment page yet, so the example steps for it are guesses.
+
+## The tutor's red ring says what went wrong, 2026-12-25
+
+- On a whiteboard, the label beside a red ring now names the slip, like "left out the inner derivative" or "wrong sign". It used to ask often, like "what's missing here?".
+- Tested on nine problems with a planted slip, twice each: 0 of 18 labels asked, against 10 of 18 before.
+- A red ring round a lone minus sign now lies flat. When letters stood close on both sides, it came out tall and looked like a zero.
+- Not covered: the wording was written from those same problems. The nightly tutor test checks it from tonight.
+
+## A line at the top in a Claude sign-in's last week, 2026-12-25
+
+- A Claude sign-in made with a code ends about four weeks later. In its last week, a line at the top of every page now says which day it ends. Press **Sign in again** there and the sign-in page opens. Your agents keep working while you do it.
+- The notice on your computer about the same thing now opens that page too.
+- In **Settings › Accounts**, **Sign in again** now stands beside the end date in that week.
+- With the sandbox off, a wrong code could still answer "Signed in" while the old sign-in worked. Now it says the sign-in didn't go through.
+- Not covered: tested with stand-in sign-ins, not with a real one at the end of its month.
+
 ## Installers retry downloads, fewer checks on your list, 2026-12-25
 
 - The Windows and Mac installers now retry a download the server refuses for a moment, so one busy reply no longer stops the install.

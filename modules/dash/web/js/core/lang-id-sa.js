@@ -20,11 +20,20 @@ const SELF = {
   "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude menerima kodenya. Sekarang proses masuk dicoba dengan satu proses singkat; ini bisa memakan waktu hingga tiga menit.",
   "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude membuat sesi masuknya, tetapi uji cobanya gagal, jadi tidak ada yang berubah. Coba lagi dalam beberapa menit.",
   "The sign-in didn't finish, so nothing changed. Try again.": "Proses masuk tidak selesai, jadi tidak ada yang berubah. Coba lagi.",
+  // the line at the top in a Claude sign-in's last week (ui/shell.js endingBand)
+  "Sign in again before then to keep your Hive running.": "Masuk lagi sebelum itu agar Hive Anda tetap berjalan.",
+  "Sign in again before then to keep using that account.": "Masuk lagi sebelum itu agar akun itu tetap bisa dipakai.",
   __patterns: [
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "Sudah masuk ke akun $1. Berlaku sampai $2. Hive mungkin tidak bisa melihat berapa banyak akun ini terpakai, dan karena itu batasnya tidak bisa menahan proses.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("id", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "Jangan pakai $1"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "$1 minggu ini terpakai"],
     [/^Sign-in ends (.+)$/, "Masa masuk berakhir $1"],
+    [/^Your Claude sign-in ends today at (.+)\.$/, "Masa masuk Claude Anda berakhir hari ini pukul $1."],
+    [/^Your Claude sign-in ends tomorrow\.$/, "Masa masuk Claude Anda berakhir besok."],
+    [/^Your Claude sign-in ends (.+)\.$/, "Masa masuk Claude Anda berakhir $1."],
+    [/^The Claude sign-in for (.+) ends today at (.+)\.$/, "Masa masuk Claude untuk $1 berakhir hari ini pukul $2."],
+    [/^The Claude sign-in for (.+) ends tomorrow\.$/, "Masa masuk Claude untuk $1 berakhir besok."],
+    [/^The Claude sign-in for (.+) ends (.+)\.$/, "Masa masuk Claude untuk $1 berakhir $2."],
   ],
 };
 export default SELF;

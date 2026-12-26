@@ -37,6 +37,8 @@ const W = {
   "Document text": "दस्तावेज़ का पाठ",
   "Show the finished text": "तैयार पाठ दिखाएँ",
   "Show the Markdown text": "Markdown पाठ दिखाएँ",
+  "Table options": "तालिका के विकल्प", "Add row": "पंक्ति जोड़ें", "Add column": "कॉलम जोड़ें", "Delete row": "पंक्ति हटाएँ",
+  "Delete column": "कॉलम हटाएँ", "Edit as text": "टेक्स्ट के रूप में संपादित करें", "Delete table": "तालिका हटाएँ",
   "Open link": "लिंक खोलें",
   "Couldn't load the page that shows the finished text, so this is the Markdown text. Reload the page to try again.": "तैयार पाठ दिखाने वाला पेज लोड नहीं हो सका, इसलिए यह Markdown पाठ है। फिर कोशिश करने के लिए पेज दोबारा लोड करें।",
   "Suggestions": "सुझाव",

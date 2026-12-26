@@ -161,7 +161,7 @@ function page(ctx) {
     Y.menu ? [scrim(() => { Y.menu = false; ctx.update(); }), h("div", { class: "menu", role: "menu", "data-side": "bottom-end", "data-key": "yr-menu" }, ORDER.map(([k, l]) =>
       h("button", { type: "button", class: "menu-i", role: "menuitemradio", "aria-checked": String(Y.by === k), onclick: () => { Y.by = k; Y.menu = false; ctx.update(); } }, l)))] : null) : null;
   const search = h("div", { class: "yr-tools", "data-key": "tools" }, h("div", { class: "yr-search", "data-key": "search" },
-    input({ type: "search", value: Y.q, placeholder: waits ? "Search what waits on you" : "Search your exchanges", "aria-label": "Search your exchanges",
+    input({ type: "search", value: Y.q, placeholder: waits ? (lookA() ? "Search what is blocked on you" : "Search what waits on you") : "Search your exchanges", "aria-label": "Search your exchanges",
       oninput: e => { Y.q = e.target.value; Y.limit = 40; ctx.update(); } }),
     waits ? h("div", { class: "seg yr-by", role: "group", "aria-label": "Order" }, ORDER.map(([k, l]) =>
       h("button", { type: "button", class: "seg-b", "aria-pressed": String(Y.by === k), onclick: () => { Y.by = k; ctx.update(); } }, l))) : null), order);

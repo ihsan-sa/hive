@@ -272,7 +272,6 @@ export default {
   "Until Monday 9:00": "Bis Montag 9:00",
   "Until I resume it": "Bis ich fortsetze",
   "reset, not read since": "zurückgesetzt, seitdem nicht gelesen",
-  "Claude hasn't said yet how much of this week is left.": "Claude hat noch nicht gesagt, wie viel von dieser Woche übrig ist.",
   "Add a tier": "Stufe hinzufügen",
   "Running": "Läuft",
   "Paused": "Pausiert",
@@ -508,12 +507,8 @@ export default {
 // Knowledge
 [/^(\d+) notes?$/, (_, n) => n === "1" ? "1 Notiz" : `${n} Notizen`],
 // Usage: when the week comes back
-[/^(?:(\d+)% of this week is left, and |Claude hasn't said yet how much of this week is left, and )?(?:it comes back in full|It comes back in full|(\S+) is the next to come back,) (.+?), in (\S+)\.(?: At the current pace it lasts until then\.| At the last 6 hours' pace, new agents stop in about (\S+), at the (\d+)% line\.)?$/i, (m, left, who, when, dur, stopIn, line) =>
-  (left ? `Es sind noch ${left}% dieser Woche übrig, und ` : /^Claude/.test(m) ? "Claude hat noch nicht gesagt, wie viel von dieser Woche übrig ist, und " : "")
-  + (who ? `${who} kommt als Nächstes zurück, am ${when}, in ${dur}.` : `${left || /^Claude/.test(m) ? "es" : "Es"} kommt am ${when} vollständig zurück, in ${dur}.`)
-  + (/current pace/.test(m) ? " Im aktuellen Tempo reicht es bis dahin." : stopIn ? ` Im Tempo der letzten 6 Stunden stoppen neue Agenten in etwa ${stopIn}, an der ${line}%-Linie.` : "")],
 [/^Comes back in full (.+)$/, "Kommt am $1 vollständig zurück"],
-[/^(\S+) comes back (.+)$/, "$1 kommt am $2 zurück"],
+[/^(\S+) comes back (?!first, |in full )(.+)$/, "$1 kommt am $2 zurück"],
 [/^Refills (.+)$/, "Füllt sich um $1 wieder auf"],
 [/^5 hours resets (.+)$/, "5 Stunden: setzt sich um $1 zurück"],
 [/^resets (.+), in (\S+)$/, "setzt sich am $1 zurück, in $2"],

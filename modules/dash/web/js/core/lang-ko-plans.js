@@ -35,6 +35,8 @@ export default {
   "Together": "합계",
   "No work": "작업 없음",
   __patterns: [
+    [/^(\S+) comes back first, (.+)\.$/, (_, n, w) => `${n}: 가장 먼저 ${w}에 복구됩니다.`],
+    [/^It comes back in full ([^,]+)\.$/, (_, w) => `${w}에 전부 복구됩니다.`],
     // one plan's line (planRuns)
     [/^Used up until it resets (.+)$/, (_, w) => `소진됨, ${w}에 초기화됩니다`],
     [/^Runs out (.+) at this pace(?:, at its (\d+)% line)?$/, (_, w, p) => `이 속도면 ${w}에 소진됩니다${p ? `(중단선 ${p}%)` : ""}`],
@@ -54,6 +56,8 @@ export default {
     [/^The starter can use (.+) again\. New runs go to the first account in your order that has room\.$/, "시작기가 $1을(를) 다시 사용할 수 있습니다. 새 실행은 정한 순서에서 여유가 있는 첫 번째 계정으로 갑니다."],
     // the usage page's graph: what the work came to
     [/^(\$[\d.,\s]+) at list prices$/, "정가 기준 $1"],
+    [/^(\$[\d.,\s]+) at list prices, last 7 days$/, "정가 기준 $1, 최근 7일"],
+    [/^Work done: (\$[\d.,\s]+) today, (\$[\d.,\s]+) since Monday, at API list prices\. The plans cost the same whatever this says\.$/, "한 작업: 오늘 $1, 월요일부터 $2(API 정가 기준). 이 금액과 관계없이 요금제 가격은 같습니다."],
     [/^Together (\$[\d.,\s]+)$/, "합계 $1"],
     [/^Other (\$[\d.,\s]+)$/, "기타 $1"],
   ],

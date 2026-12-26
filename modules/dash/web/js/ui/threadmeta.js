@@ -116,11 +116,12 @@ export function openFor(th, { seen = true } = {}) {
 }
 
 /** jump(id) shows a message in the list; answer(p) starts a reply to it. atEnd: the list sits at its end, so the newest post is on screen. */
-export function openCard(th, { jump, answer, update, atEnd }) {
+export function openCard(th, { jump, answer, update, atEnd, shown = null }) {
   const d = S.threads.get(th), newest = d && d.posts.at(-1);
   if (atEnd && newest) markSeen([newest.id]);
   const ap = approvalCard(th, update, answer);
   const o = openFor(th); if (!o || doneFor(th) === o.last) return ap;
+  if (shown) { o.items = o.items.filter(p => !shown(p)); if (!o.items.length) return ap; }   // what the ask card over the box shows isn't listed again
   const q = o.items.filter(asks).length;
   const card = h("section", { class: "tm-card", "data-key": "open:" + th, "data-tone": "info", "aria-label": "Open for you" },
     h("header", { class: "tm-card-h" }, icon("bell"), h("b", null, q ? (q > 1 ? `${q} questions for you` : "A question for you") : "For you, further up"),
@@ -192,8 +193,8 @@ export function threadCrumb(th) {
     h("a", { href: href("focus", f || "misc"), "aria-label": !f && lookA() ? tr("Chats") + ", " + tr("Not in a project") : null, title: f ? (lookA() ? "Open the project this conversation is in" : "Open the focus this conversation is filed under") : (lookA() ? "Not in a project" : "Not filed under a focus") }, f ? lit(focusName(f)) : (lookA() ? "Chats" : "Other")),
     icon("chevron-right"));
 }
-/** Title menu rows: This chat (Files here where the panel keeps to files), Approvals here (approvals: {n, open}, with the count of cards waiting), Your messages in Yours, and Copy link. close() shuts the menu. Stop the agents here comes back when the server can stop every agent in one conversation (design pass 12-13 #14: no half-built rows). */
-export function titleExtras(th, { files, close, approvals }) {
+/** Title menu rows: This chat (Files here where the panel keeps to files), Approvals here (approvals: {n, open}, with the count of cards waiting), Your messages in Yours, Copy link, and Share this result right under it (share, its press: a newcomer, 12-25, found it only by scrolling). close() shuts the menu. Stop the agents here comes back when the server can stop every agent in one conversation (design pass 12-13 #14: no half-built rows). */
+export function titleExtras(th, { files, close, approvals, share }) {
   const row = (label, ic, fn, title, cls) => button(label, fn, { size: "s", kind: "quiet", icon: ic, title, cls });
   const link = `${location.origin}${location.pathname}${location.search}#comms/${encodeURIComponent(th)}`;
   return [
@@ -202,5 +203,6 @@ export function titleExtras(th, { files, close, approvals }) {
     approvals ? row(approvals.n ? ["Approvals here", " ", h("small", { class: "cm-m-n" }, String(approvals.n))] : "Approvals here", "shield", () => { close(); approvals.open(); },
       approvals.n ? `${approvals.n} card${approvals.n === 1 ? "" : "s"} in this conversation waiting for your approval, beside it` : "Cards in this conversation waiting for your approval, beside it", "cm-m-appr") : null,
     row("Your messages in Yours", "chat", () => { close(); location.hash = "#yours"; }, "Every exchange you had, newest first", "cm-m-yours"),
-    row("Copy link", "link", (e, b) => { copyPress(b, link); }, "A link that opens this conversation", "cm-m-link")];
+    row("Copy link", "link", (e, b) => { copyPress(b, link); }, "A link that opens this conversation", "cm-m-link"),
+    share ? row("Share this result", "board", () => { close(); share(); }, "Save the conversation as one page you can post: the ask, the agents at work, the result. You see it first and can remove anything.", "cm-m-share") : null];
 }

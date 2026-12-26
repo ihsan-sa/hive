@@ -128,37 +128,82 @@ def _short(t, n=70):
     return t if len(t) <= n else t[:n].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
 
 
+# An agent goes by its code on the board ("a1b2c"), which says nothing to someone reading the page. The page names it as the app does
+# inside a chat (web/js/core/model.js, cast): one agent is "The agent", several are "Agent A", "Agent B" in the order they first appeared.
+CODE = re.compile(r"a[0-9a-f]{4}|(?=[a-z]*\d)[a-z][0-9a-f]{4}")
+CODE_IN = re.compile(r"(?<![\w#/.@`-])(`?)(@?)([a-z][0-9a-f]{4})\1(?![\w`-]|\.\w)")
+STARTS = re.compile(r"(?:^|[.!?:]\s+|\n\s*(?:[-*+]\s+|\d+[.)]\s+)?)\**$")   # what stands right before a word that begins a sentence
+
+
+def _cast(posts, runs):
+    """{code: its name on the page}. An agent that took the chat over from another carries on under that one's name."""
+    heir = {e["name"]: e["heir_of"] for e in runs if e.get("name") and e.get("heir_of") and e["heir_of"] != e["name"]}
+    def root(a):
+        for _ in range(50):
+            if a not in heir: break
+            a = heir[a]
+        return a
+    seen = {}
+    for x, n in [(p, p.get("from")) for p in posts] + [(e, e.get("name")) for e in runs]:
+        if not n or not CODE.fullmatch(n): continue
+        t = _t(x.get("at")); t = t.timestamp() if t else float("inf")
+        seen[root(n)] = min(t, seen.get(root(n), t))
+    order = sorted(seen, key=lambda n: (seen[n], n))
+    name = lambda i: "The agent" if len(order) == 1 else "Agent " + (chr(64 + i // 26) if i >= 26 else "") + chr(65 + i % 26)
+    out = {n: name(i) for i, n in enumerate(order)}
+    out.update({n: out[root(n)] for n in heir if root(n) in out})
+    return out
+
+
+def _named(text, cast):
+    """The words of a message with the agents' codes said as names. What the chat draws (a page, a chart) is left as it is."""
+    def words(t):
+        def sub(m):
+            tick, at, code = m.groups()
+            name = cast.get(code) if at or re.search(r"\d", code) else None   # "added" is a word before it is an agent
+            if not name:
+                if not (at and CODE.fullmatch(code) or re.search(r"\d", code[1:]) and re.search(r"[a-f]", code[1:]) and code[0] == "a"): return m.group(0)
+                name = "Another agent"
+            if name.startswith("Agent "): return name
+            return name if STARTS.search(t, max(0, m.start() - 40), m.start()) else name[0].lower() + name[1:]   # a look at all the text before each name would take 20 s on a long post
+        return CODE_IN.sub(sub, t)
+    out, pos = [], 0
+    for m in VFENCE.finditer(text): out += [words(text[pos:m.start()]), m.group(0)]; pos = m.end()
+    return "".join(out) + words(text[pos:])
+
+
 def preview(thread, home=HOME, title=None):
     """What would go on the page: the conversation as plain scrubbed items the owner can take messages out of."""
     posts, runs = _read(home / "board.jsonl", thread), [e for e in _read(home / "log.jsonl", thread) if e.get("event") == "start"]
     if not posts: raise KeyError(thread)
+    cast = _cast(posts, runs)
     items, files = [], []
     for p in posts:
         who = p.get("from") or "?"
         if who in SYS: continue
         text = scrub(re.sub(r"^(?:@\S+\s+)+", "", str(p.get("text") or ""))).strip()
-        text = _cut(text)
+        text = _cut(_named(text, cast))
         fs = []
         for f in p.get("files") or []:
             name = os.path.basename(str(f.get("name") or f.get("path") or "file"))
             fs.append({"name": scrub(name), "size": f.get("size", 0), "post": p["id"], "path": f.get("path")})
         if not text and not fs: continue
-        items.append({"id": p["id"], "at": p["at"], "who": "asker" if who == "person" else who, "text": text, "files": [dict(f, path=None) for f in fs]})
+        items.append({"id": p["id"], "at": p["at"], "who": "asker" if who == "person" else cast.get(who, who), "text": text, "files": [dict(f, path=None) for f in fs]})
         files += fs
     first = next((i for i in items if i["who"] == "asker"), items[0])
     agents = []
     for e in runs:
-        n = e.get("name")
+        n = cast.get(e.get("name"), e.get("name"))
         if n and n not in SYS and not any(a["name"] == n for a in agents):
-            agents.append({"name": n, "by": "asker" if e.get("from") == "person" else e.get("from"), "at": e.get("at")})
+            agents.append({"name": n, "by": "asker" if e.get("from") == "person" else cast.get(e.get("from"), e.get("from")), "at": e.get("at")})
     for i in items:
         if i["who"] != "asker" and not any(a["name"] == i["who"] for a in agents): agents.append({"name": i["who"], "by": None, "at": i["at"]})
     known = {a["name"] for a in agents}
     for a in agents:
-        if a["by"] not in known and a["by"] != "asker": a["by"] = None
+        if (a["by"] not in known or a["by"] == a["name"]) and a["by"] != "asker": a["by"] = None
     ts = [x for x in (_t(i["at"]) for i in items) if x]
     secs = int((max(ts) - min(ts)).total_seconds()) if ts else 0
-    t = title or _short(scrub(re.sub(r"\s+", " ", first["text"]))) or "A Hive at work"
+    t = _named(title, cast) if title else _short(scrub(re.sub(r"\s+", " ", first["text"]))) or "A Hive at work"
     return {"thread": thread, "title": scrub(t), "ask": first["text"], "ask_id": first["id"], "items": items, "agents": agents,
             "files": [{k: v for k, v in f.items() if k != "path"} for f in files], "seconds": secs,
             "notice": "Everything on this page becomes public if you post it. Paths, links, emails, addresses and long tool output are already taken out; read it and remove anything else."}
@@ -178,27 +223,48 @@ def md(text):
     return "".join(out)
 
 
-def _md(text):
-    out, para, lst, code = [], [], [], None
-    def flush():
-        nonlocal para, lst
-        if para: out.append("<p>" + inline(" ".join(para)) + "</p>"); para = []
-        if lst: out.append("<ul>" + "".join("<li>" + inline(x) + "</li>" for x in lst) + "</ul>"); lst = []
-    for ln in str(text).split("\n"):
+ITEM = re.compile(r"( *)([-*+]|\d{1,9}[.)])([ \t]+)(.*)")
+
+
+def _md(text, deep=0):
+    """The words between drawn blocks. Lists follow the app's own reading (blocks in web/js/ui/markdown.js): a numbered list keeps the number it
+    starts at, blank lines between steps don't end it, and what is indented under a step stays in it."""
+    ls, out, i = str(text).expandtabs(4).split("\n") if not deep else text, [], 0
+    ind = lambda x: len(x) - len(x.lstrip(" "))
+    item = lambda x: ITEM.fullmatch(x) if deep < 8 else None
+    def past(j):
+        while j < len(ls) and not ls[j].strip(): j += 1
+        return j
+    while i < len(ls):
+        ln = ls[i]
+        if not ln.strip(): i += 1; continue
         if ln.startswith("```"):
-            if code is None: flush(); code = []
-            else: out.append("<pre><code>" + esc("\n".join(code)) + "</code></pre>"); code = None
-            continue
-        if code is not None: code.append(ln); continue
-        m = re.match(r"\s*[-*]\s+(.*)", ln)
-        if m: (para and flush()); lst.append(m.group(1)); continue
-        if not ln.strip(): flush(); continue
-        if lst: flush()
+            end = next((j for j in range(i + 1, len(ls)) if ls[j].startswith("```")), len(ls))
+            out.append("<pre><code>" + esc("\n".join(ls[i + 1:end])) + "</code></pre>"); i = end + 1; continue
         h = re.match(r"#{1,6}\s+(.*)", ln)
-        if h: flush(); out.append("<p><b>" + inline(h.group(1)) + "</b></p>"); continue
-        para.append(ln.strip())
-    if code is not None: out.append("<pre><code>" + esc("\n".join(code)) + "</code></pre>")
-    flush()
+        if h: out.append("<p><b>" + inline(h.group(1)) + "</b></p>"); i += 1; continue
+        m = item(ln)
+        if m:
+            num, lis = m.group(2)[0].isdigit(), []
+            while i < len(ls):
+                k = item(ls[i])
+                if not k or k.group(2)[0].isdigit() != num or len(k.group(1)) > len(m.group(1)) + 1: break
+                pad, wide, body = len(k.group(1)), k.start(4), [k.group(4)]; i += 1
+                while i < len(ls):
+                    j = past(i)
+                    if j >= len(ls) or ind(ls[j]) <= pad: break   # blank lines stay in the step only if indented text follows
+                    body += [""] * (j - i) + [ls[j][min(wide, ind(ls[j])):]]; i = j + 1
+                one = _md(body, deep + 1)
+                lis.append("<li>" + re.sub(r"^<p>((?:(?!</p>).)*)</p>(?!<p>)", r"\1", one, flags=re.S) + "</li>")
+                i = past(i)
+            tag, at = ("ol", int(m.group(2)[:-1])) if num else ("ul", 1)
+            out.append(f"<{tag}{f' start={chr(34)}{at}{chr(34)}' if at != 1 else ''}>{''.join(lis)}</{tag}>"); continue
+        para = [ln.strip()]; i += 1
+        while i < len(ls) and ls[i].strip() and not ls[i].startswith("```") and not re.match(r"#{1,6}\s", ls[i]):
+            k = item(ls[i])
+            if k and (not k.group(2)[0].isdigit() or k.group(2)[:-1] == "1"): break   # a line that happens to begin "2024. " is still the sentence before it
+            para.append(ls[i].strip()); i += 1
+        out.append("<p>" + inline(" ".join(para)) + "</p>")
     return "".join(out)
 
 
@@ -383,13 +449,13 @@ h1{font-size:1.6rem;line-height:1.2;margin:.2rem 0 .6rem}h3{font-size:.78rem;let
 .stats{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem;color:var(--ink2);font-size:.9rem;margin:0}.stats b{color:var(--ink)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:.9rem 1rem}.card p{margin:.4rem 0}
 .ask{border-left:4px solid var(--accent)}.result{border-color:var(--accent);background:linear-gradient(var(--accent-bg),var(--accent-bg)),var(--surface)}
-.agents{list-style:none;margin:0;padding:0;font-size:.9rem}.agents li{padding:.15rem 0;color:var(--ink2)}.agents li b{color:var(--ink);font-family:var(--mono);font-weight:600}
+.agents{list-style:none;margin:0;padding:0;font-size:.9rem}.agents li{padding:.15rem 0;color:var(--ink2)}.agents li b{color:var(--ink);font-weight:600}
 .agents ul{list-style:none;margin:0;padding-left:1.1rem;border-left:1px solid var(--line)}
 .bar{display:flex;gap:.6rem;align-items:center;margin:.8rem 0}.bar button{font:inherit;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:.45rem .9rem;border-radius:8px;cursor:pointer;min-height:44px}
 .bar button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.bar span{color:var(--ink3);font-size:.85rem}
 .msg{margin:.6rem 0;padding:.5rem .8rem;border-radius:10px;border:1px solid var(--line);background:var(--surface)}
-.msg header{display:flex;justify-content:space-between;gap:.6rem;font-size:.8rem;color:var(--ink3)}.msg header b{font-family:var(--mono);color:var(--ink2)}.msg.asker header b{font-family:var(--font)}
-.msg p{margin:.35rem 0}.msg ul{margin:.35rem 0;padding-left:1.2rem}
+.msg header{display:flex;justify-content:space-between;gap:.6rem;font-size:.8rem;color:var(--ink3)}.msg header b{color:var(--ink2)}
+.msg p{margin:.35rem 0}.msg :is(ul,ol),.card :is(ul,ol){margin:.35rem 0;padding-left:1.7rem}.msg li,.card li{margin:.2rem 0}
 .msg.hide{display:none}.js .msg.wait{opacity:0;transform:translateY(6px)}.msg{transition:opacity .35s,transform .35s}
 code{font-family:var(--mono);font-size:.88em;background:var(--accent-bg);padding:.05em .3em;border-radius:4px}pre{overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.6rem;max-width:100%}pre code{background:none;padding:0}
 figure{margin:.8rem 0}figure img{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--line)}figcaption,.file{font-size:.85rem;color:var(--ink3)}

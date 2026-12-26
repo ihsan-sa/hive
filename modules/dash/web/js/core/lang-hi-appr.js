@@ -2,6 +2,7 @@
 // Exact English keys; __patterns for the menu row's count. aabe2, 2026-12-01.
 const W = {
   "A card leaves this list once you approve it or root files your word. Only the newest copy of each card is shown.": "कोई कार्ड इस सूची से तब हटता है जब आप उसे मंज़ूर करते हैं या root आपका वचन दर्ज करता है। हर कार्ड की केवल सबसे नई प्रति दिखती है।",
+  "Approve on the newer message": "नए संदेश पर मंज़ूरी दें",
   "Approvals here": "यहाँ की मंज़ूरियाँ",
   "Approvals waiting for you": "आपका इंतज़ार कर रही मंज़ूरियाँ",
   "Cards in this conversation waiting for your approval, beside it": "इस बातचीत के कार्ड जो आपकी मंज़ूरी का इंतज़ार कर रहे हैं, बगल में",

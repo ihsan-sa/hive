@@ -639,6 +639,12 @@ def _place(c, cid):
     except sqlite3.OperationalError: sup = None  # an index made before Supersedes has no such table: no flags
     return r, sup
 
+def _passage(c, key):
+    """The passage at KEY (path, line) as a hit, for one the word search didn't find; None when the index has no such place any more."""
+    r = c.execute("SELECT chunk.id FROM chunk JOIN doc ON doc.id=chunk.doc WHERE doc.path=? AND chunk.line=?", key).fetchone()
+    got = hydrate(c, [(r[0], 0)]) if r else []
+    return got[0] if got else None
+
 def _body(c, cid): return c.execute("SELECT title, head, body FROM fts WHERE rowid=?", (cid,)).fetchone()
 
 def _count(c, w):
@@ -984,19 +990,15 @@ def dense_merge(c, hits, dense, n):
             if key not in sc: sc[key] = 0.0; order.append(key)
             sc[key] += w / (DENSE_K + i) + (DENSE_BON / (i + 1) if w == DENSE_WW else 0)
     order.sort(key=lambda k: -sc[k])  # stable: ties keep the first-seen order
-    out = []
+    out = []; far = Spread(c, [k for k in order[:n] if k not in by], _passage, least=8).get()
     for key in order:
-        h = by.get(key)
-        if h is None:
-            r = c.execute("SELECT chunk.id FROM chunk JOIN doc ON doc.id=chunk.doc WHERE doc.path=? AND chunk.line=?", key).fetchone()
-            got = hydrate(c, [(r[0], 0)]) if r else []
-            if not got: continue
-            h = got[0]
+        h = by.get(key) or (far[key] if key in far else _passage(c, key))
+        if h is None: continue
         out.append(h)
         if len(out) >= n: break
     return out
 
-RERANK = {}  # what the last render asked of kb-rerank: {"used": bool, "ms": int, "cut": bool}, for the search log
+RERANK = {}  # what the last render asked of kb-rerank, for the search log: {"used": bool, "ms": int, "cut": bool, "prep": ms spent reading the passages before the service was asked, "gpu": the ms the service says it took, "err": why it refused}
 RERANK_MS = float(os.environ.get("KB_RERANK_MS", 1000))  # from the start of the find: after this the passages not yet scored stay as they are
 RERANK_OWN = float(os.environ.get("KB_RERANK_OWN", 700))  # but at least this long once it is asked: on a busy machine the word search alone takes seconds (K210: 29 of 30 answered in 600 at load 75)
 RERANK_NW, RERANK_ND, RERANK_BIG, RERANK_CH = 80, 60, 30, 10   # candidates: 80 word hits and up to 60 more; the big ranker takes the best 30 by the small one, in chunks of 10
@@ -1013,25 +1015,22 @@ def rerank_order(c, q, live, hits, dense, n, sock, deadline):
     cross-encoder on the GPU score them; the z-scores are summed, less LAM x log(1 + place in the live order); the first KEEP of the live order stay.
     Returns n hit dicts, or None on any trouble (no answer by the deadline, busy, a bad reply)."""
     import socket, statistics
-    cand = list(live); have = {(h["path"], h["line"]) for h in cand}
+    t0 = time.time(); cand = list(live); have = {(h["path"], h["line"]) for h in cand}
     for h in diversify(hits, 100)[:RERANK_NW]:
         if (h["path"], h["line"]) not in have: cand.append(h); have.add((h["path"], h["line"]))
-    for p, l, _ in (dense or [])[DENSE_DEEP:]:
+    # One read after another, these took up to 1.7 s at a busy disk, and the service was asked too late or not at all (K219)
+    more = Spread(c, [(p, l) for p, l, _ in (dense or [])[DENSE_DEEP:] if (p, l) not in have], _passage, least=8)
+    for h in [more.get()[k] for k in more.items]:
         if len(cand) >= RERANK_NW + RERANK_ND: break
-        if (p, l) in have: continue
-        r = c.execute("SELECT chunk.id FROM chunk JOIN doc ON doc.id=chunk.doc WHERE doc.path=? AND chunk.line=?", (p, l)).fetchone()
-        got = hydrate(c, [(r[0], 0)]) if r else []
-        if got: cand.append(got[0]); have.add((p, l))
+        if h: cand.append(h)
     cand = cand[:RERANK_NW + RERANK_ND]
     if len(cand) <= n: return None
-    tx = []
-    for h in cand:
-        t = c.execute("SELECT title, head, body FROM fts WHERE rowid=?", (h["id"],)).fetchone()
-        tx.append(f"{t[0]} > {t[1]}\n{t[2]}"[:1500] if t else "")
+    text = Spread(c, [h["id"] for h in cand], _body, least=8).get()
+    tx = [f"{t[0]} > {t[1]}\n{t[2]}"[:1500] if t else "" for t in (text[h["id"]] for h in cand)]
     s = socket.socket(socket.AF_UNIX)
     try:
-        left = deadline + 0.15 - time.time()
-        if left <= 0.05: return None
+        RERANK["prep"] = int((time.time() - t0) * 1000)
+        deadline = max(deadline, time.time() + RERANK_OWN / 1000); left = deadline + 0.15 - time.time()
         s.settimeout(left); s.connect(sock)
         s.sendall((json.dumps({"q": q, "tx": tx, "big": RERANK_BIG, "ch": RERANK_CH, "deadline": deadline}) + "\n").encode()); buf = b""
         while not buf.endswith(b"\n"):
@@ -1041,7 +1040,8 @@ def rerank_order(c, q, live, hits, dense, n, sock, deadline):
             if not x: break
             buf += x
         r = json.loads(buf)
-        if not r.get("ok"): return None
+        if not r.get("ok"): RERANK["err"] = str(r.get("err"))[:20]; return None
+        RERANK["gpu"] = r.get("ms")
         mini = [float(v) for v in r["mini"]]; big = {int(k): float(v) for k, v in r["big"].items()}
         if len(mini) != len(cand) or any(not 0 <= k < len(cand) for k in big): return None
         cut = bool(r.get("cut"))
@@ -1277,7 +1277,7 @@ def render(c, q, n=12, frm=None, to=None, src=None):
         elif os.environ.get("KB_DENSE") != "0": DENSE.update(used=False, ms=ask.ms, waited=int((time.time() - t1) * 1000), **dense_state())
         if rsock:
             RERANK.update(used=False, cut=False)
-            try: r = rerank_order(c, q, live if d is not None and live else diversify(hits, 100)[:RERANK_NW], hits, d, n, rsock, max(t0 + RERANK_MS / 1000, time.time() + RERANK_OWN / 1000))
+            try: r = rerank_order(c, q, live if d is not None and live else diversify(hits, 100)[:RERANK_NW], hits, d, n, rsock, t0 + RERANK_MS / 1000)
             except Exception: r = None   # whatever goes wrong in there, the find prints the live order
             if r: top = r; RERANK["used"] = True
             RERANK["ms"] = int((time.time() - t1) * 1000)

@@ -1,6 +1,7 @@
 // The document page's live text (k4939, the person, 12232130faa3): one page where Markdown turns into the finished text where it is typed.
 // The file stays plain Markdown: this only dresses what is written, it never rewrites it. `# ` makes the line a heading and goes out of sight,
-// `**bold**` loses its marks when the caret leaves it, a table or a formula is drawn, and its source opens when the caret goes in.
+// `**bold**` loses its marks when the caret leaves it, a formula is drawn, and its source opens when the caret goes in. A table is typed in cell by
+// cell (ui/livecell.js).
 //
 //   scan(text)       reads the Markdown by the app's own rules (ui/markdown.js mdRules), but says WHERE each mark stands instead of building nodes
 //   build(...)       turns that and the selection into decorations: line looks, marks out of sight, drawn blocks
@@ -14,6 +15,7 @@ import {
 } from "../../vendor/codemirror/codemirror.js";
 import { h, tr } from "../core/dom.js";
 import { markdown, mdStream, mdRules } from "./markdown.js";
+import { tableCells, tableMore, cellAt, cellFor, cellOf, colsOf, isRaw, asOne, spans, wordsIn, fromCell } from "./livecell.js";
 import { mathScan, opensDisplay, displayMath } from "../rich/mathscan.js";
 import { inlineMath } from "../rich/math.js";
 import { drawnFence } from "../rich/blocks.js";
@@ -242,6 +244,7 @@ class Open extends WidgetType {
   ignoreEvent() { return true; }
 }
 /** A table, formula or chart, drawn by the same code as in a chat. */
+const grid = new WeakMap();   // by editor: the cells of its tables (livecell.js)
 class Drawn extends WidgetType {
   constructor(b, open) { super(); this.b = b; this.src = b.src; this.open = open; this.key = [b.d, b.q, b.ql, open ? 1 : 0, b.src].join("\u0001"); }
   eq(o) { return o.key === this.key; }
@@ -249,35 +252,47 @@ class Drawn extends WidgetType {
   dress(el) { el.style.cssText = `--d:${this.b.d};--q:${this.b.q};--ql:${this.b.ql}`; el.toggleAttribute("data-open", this.open); }
   toDOM(view) {
     const md = h("div", { class: "md", "data-rich": "" }), el = h("div", { class: "lmd-draw", "data-kind": this.b.kind }, md);
-    this.dress(el); mdStream(md, this.src); el._src = el._drawn = this.src;
+    this.dress(el); mdStream(md, this.src); el._src = el._drawn = this.src; el._view = view;
     el.addEventListener("click", e => into(view, el, e));
-    (el._size = new ResizeObserver(() => again(view))).observe(el);
+    const cells = () => grid.get(view);
+    if (this.b.kind === "table") { el.append(tableMore(keys => cells().options(el, keys))); el.addEventListener("pointerenter", () => cells().spot(el)); }
+    (el._size = new ResizeObserver(() => { again(view); cells()?.spot(el); })).observe(el);
     return el;
   }
-  updateDOM(el) {   // while its source is being typed it is drawn again when the typing pauses, and at once when the caret leaves
+  updateDOM(el, view) {   // while its source is being typed it is drawn again when the typing pauses, and at once when the caret leaves
     if (el.dataset.kind !== this.b.kind) return false;
     this.dress(el); el._src = this.src; clearTimeout(el._t);
+    if (!this.open && grid.get(view)?.has(el)) return true;   // the cell with the caret draws the rest of its table
     const draw = () => { if (el._drawn !== el._src) { el._drawn = el._src; mdStream(el.firstChild, el._src); } };
     if (this.open) el._t = setTimeout(draw, 250); else draw();
     return true;
   }
-  destroy(el) { clearTimeout(el._t); el._size.disconnect(); }
+  destroy(el) { clearTimeout(el._t); el._size.disconnect(); grid.get(el._view)?.gone(el); }
   ignoreEvent() { return true; }
 }
-// A click on a drawing puts the caret in its source: in a table, in the cell that was clicked. Its own buttons and links do what they say.
+// A click on a drawing puts the caret in its source; in a table, in the cell that was clicked, and the table stays a table. Its own buttons and links do what they say, but a link in a cell is a word of the text: Ctrl+click opens it.
 function into(view, el, e) {
-  if (e.defaultPrevented || e.target.closest("a,button,input,select,textarea,summary,label,[role=button],iframe,video,audio") || String(getSelection())) return;
-  const p = source(view, el, e.target); if (!p) return;
-  opened.set(view, under(view, el, e) || p); goTo(view, p[1], p[1]);
+  const td = el.dataset.kind === "table" && (e.target.closest("td,th") || beside(el, e)), link = td && e.target.closest("a[href]");
+  if (e.defaultPrevented || e.target.closest((link ? "" : "a,button,input,select,textarea,summary,label,[role=button],iframe,video,audio,") + ".lmd-cell,.lmd-more") || String(getSelection()) || link && (e.ctrlKey || e.metaKey)) return;
+  if (link) { e.preventDefault(); e.stopPropagation(); }
+  const p = source(view, el, td || e.target); if (!p) return;
+  opened.set(view, under(view, el, e) || p);
+  if (td) grid.get(view).enter(el, td.parentElement.rowIndex, td.cellIndex, { at: cv => cv.posAtCoords({ x: e.clientX, y: e.clientY }, false) }); else goTo(view, p[1], p[1]);
+}
+/** The cell next to a click beside a table that is narrower than the text. */
+function beside(el, { clientX: x, clientY: y }) {
+  const box = c => c.getBoundingClientRect(), rows = [...el.querySelectorAll("tr")], cells = [...(rows.findLast(r => box(r).top <= y) || rows[0])?.cells || []];
+  return cells.find(c => x < box(c).right) || cells.at(-1);
 }
 const opened = new WeakMap();   // by editor: the source of the word under the click that opened a drawing. The second press of a double click has other text under it by then, so it takes that word
 /** The word under the pointer in a drawing, as its place in the source, or null. */
 function under(view, el, { clientX: x, clientY: y, target }) {
   const p = document.caretPositionFromPoint?.(x, y), r = !p && document.caretRangeFromPoint?.(x, y), n = p ? p.offsetNode : r && r.startContainer, o = p ? p.offset : r && r.startOffset, td = target.closest("td,th");
   const w = td && n && n.nodeType === 3 && td.contains(n) && [...n.data.matchAll(/[\p{L}\p{N}_]+(?:['’][\p{L}\p{N}_]+)*/gu)].find(m => m.index <= o && m.index + m[0].length >= o); if (!w) return null;
-  const before = document.createRange(); before.setStart(td, 0); before.setEnd(n, w.index);
-  return source(view, el, td, w[0], before.toString().split(w[0]).length - 1, td.textContent.split(w[0]).length - 1);
+  return source(view, el, td, w[0], ...nthIn(td, n, w.index, w[0]));
 }
+/** Words that begin at a place in a cell: how many of the same stand before them, and how many the cell has. */
+function nthIn(td, n, o, words) { const g = document.createRange(); g.setStart(td, 0); g.setEnd(n, o); return [String(g).split(words).length - 1, td.textContent.split(words).length - 1]; }
 /** Choose from a to b in the source, open what they stand in, and give the text the keyboard. */
 function goTo(view, a, b) {
   view.focus();
@@ -285,25 +300,35 @@ function goTo(view, a, b) {
 }
 /** Where a place in a drawing stands in its source: from, to. With words, those words when its cell has them `of` times, the one after `nth` others; else from is to. */
 function source(view, el, at, words, nth = 0, of = 1) {
-  const { sc } = view.state.field(live), p = view.posAtDOM(el), b = sc.drawn.find(b => p >= b.from && p <= b.to); if (!b) return null;
+  const { sc, own } = view.state.field(live), p = view.posAtDOM(el), b = asOne(sc.drawn.find(b => p >= b.from && p <= b.to), own); if (!b) return null;
   const td = at.closest("td,th"), line = b.kind === "table" && td && b.text[td.tagName === "TH" ? 0 : td.parentElement.sectionRowIndex + 2];
   if (!line) { const x = b.text[b.text.length > 2 && b.kind !== "table" ? 1 : 0], q = x.at + x.t.length; return [q, q]; }
-  const k = td.cellIndex, z = cellEnd(line.t, k), a = k ? line.t.indexOf("|", cellEnd(line.t, k - 1)) + 1 : 0, cuts = words ? line.t.slice(a, z).split(words) : [];
-  const i = line.at + a + cuts.slice(0, nth + 1).join(words).length; return cuts.length === of + 1 ? [i, i + words.length] : [line.at + z, line.at + z];
+  const c = spans(line.t, line.own)[td.cellIndex], i = words && c ? wordsIn(line.t.slice(c.from, c.to), words, nth, of) : -1, q = line.at + (i >= 0 ? c.from + i : c ? c.to : line.t.trimEnd().length);
+  return [q, i < 0 ? q : q + words.length];
 }
-// Words chosen in a drawing aren't the editor's own selection, so a key would do its work where the caret was last. It goes to the same words in the source; when they can't be told apart there, it only opens the source.
+// Words chosen in a drawing aren't the editor's own selection, so a key would do its work where the caret was last. It goes to the same words in the source; when they can't be told apart there, it only opens the source. Over several cells the chosen words go from each, and a letter goes into the first.
 function picked(view, e) {
   const s = getSelection(), at = inDrawing(view), el = at && at.closest(".lmd-draw");
   if (!el || !(/^(Backspace|Delete|Enter|Tab)$/.test(e.key) || e.key.length === 1 && (typed(e) || /^[bikvx]$/i.test(e.key)))) return false;
-  const p = source(view, el, at, String(s).trim()); if (!p) return false;
+  const g = s.getRangeAt(0), cell = n => (n.nodeType === 1 ? n : n.parentElement).closest("td,th"), a = cell(g.startContainer), z = cell(g.endContainer), words = String(s).trim();
+  if (el.dataset.kind === "table" && a !== z && el.contains(a) && el.contains(z)) {
+    const cut = /^x$/i.test(e.key) && !typed(e), put = typed(e) || /^v$/i.test(e.key);
+    grid.get(view).over(el, g, a, cut || put || /^(Backspace|Delete)$/.test(e.key), cut && copy); if (!put) e.preventDefault(); return !put;
+  }
+  const p = source(view, el, at, words, ...a && a === z && words ? nthIn(a, g.startContainer, g.startOffset, words) : []); if (!p) return false;
   goTo(view, p[0], p[1]);
   if (p[0] === p[1]) e.preventDefault();
   return p[0] === p[1];
 }
+/** Copy this text in place of what is chosen on the page. Says whether that worked. */
+function copy(text) {
+  let done = false; const f = e => { e.preventDefault(); e.stopImmediatePropagation(); e.clipboardData.setData("text/plain", text); done = true; };
+  addEventListener("copy", f, true); try { document.execCommand("copy"); } finally { removeEventListener("copy", f, true); } return done;
+}
 /** The element in a drawing where the browser's selection begins, or null. */
 function stands(view) {
   const n = getSelection()?.anchorNode, at = n && (n.nodeType === 1 ? n : n.parentElement);
-  return at && view.dom.contains(at) && at.closest(".lmd-draw") ? at : null;
+  const d = at && at.closest(".lmd-draw"); return d && view.dom.contains(d) && !at.closest(".lmd-cell") ? at : null;
 }
 /** The same, when words are chosen there. */
 const inDrawing = view => getSelection()?.isCollapsed ? null : stands(view);
@@ -318,17 +343,6 @@ const typed = e => e.key.length === 1 && (!e.ctrlKey && !e.metaKey || e.ctrlKey 
 function lines(sc, s) {
   const a = rowAt(sc, s.from), z = rowAt(sc, s.to);
   return a !== z && s.from <= a.start && (s.to === z.start || s.to === z.from) ? { from: a.from, to: z.from, a } : null;
-}
-/** Where the words of cell k end in a table's line. */
-function cellEnd(l, k) {
-  let i = l.search(/\S/), n = 0, tick = false, end = l.length;
-  if (l[i] === "|") i++;
-  for (let from = i; i <= l.length; i++) {
-    if (l[i] === "\\") { i++; continue; }
-    if (l[i] === "`") tick = !tick;
-    if (i === l.length || l[i] === "|" && !tick) { if (n++ === k) { end = i; while (end > from + 1 && l[end - 1] === " ") end--; break; } from = i + 1; }
-  }
-  return end;
 }
 
 const HIDE = Decoration.replace({}), DIM = Decoration.mark({ class: "lmd-mark" }), LOOK = {
@@ -348,11 +362,12 @@ function lineDeco(cls, r) {   // the same look is the same object: the editor th
   return d;
 }
 
-/** near: the selection whose marks are shown, or null when the text doesn't have the keyboard (then everything is finished text). */
-function build(sc, near) {
+/** near: the selection whose marks are shown, or null when the text doesn't have the keyboard (then everything is finished text). raw: a place in the table shown as its text. own: the words of the cell being typed in. */
+function build(sc, near, raw, own) {
   const out = [], { rows } = sc, main = near && near.main;
   const inside = (a, b) => !!main && main.from >= a && main.to <= b;
-  const openB = new Set(sc.drawn.filter(b => inside(b.from, b.to))), openC = new Set(sc.codes.filter(c => inside(c.from, c.to)));
+  const text = b => isRaw(b, raw) || !main.empty && !cellFor(sc, null, main, own) && !(main.from === b.from && main.to === b.to);   // a table is typed in cell by cell. Words chosen over several cells show its text
+  const openB = new Set(sc.drawn.filter(b => inside(b.from, b.to) && (b.kind !== "table" || text(b)))), openC = new Set(sc.codes.filter(c => inside(c.from, c.to)));
   for (const r of rows) {
     const b = r.block;
     if (b && !openB.has(b)) { if (r.n === b.a) out.push(Decoration.replace({ widget: new Drawn(b, false), block: true }).range(b.from, b.to)); continue; }
@@ -388,15 +403,40 @@ function build(sc, near) {
 }
 
 // ---- the editor's own state ----------------------------------------------------------------------------------------------------------------
-const setFocus = StateEffect.define(), setHold = StateEffect.define(), quiet = Annotation.define();
-/** hold: the selection whose marks stay shown while the mouse button is down, so the words don't move under a drag. undefined: none. */
+const setFocus = StateEffect.define(), setHold = StateEffect.define(), setRaw = StateEffect.define(), quiet = Annotation.define();
+/** The words of a table's cell: one line, where no mark makes a heading or a list. */
+function oneLine(src) {
+  const toks = []; words([{ t: src, at: 0 }], toks); toks.sort((a, b) => a.from - b.from || b.to - a.to);
+  return { rows: [{ n: 0, from: 0, to: src.length, start: 0, qe: 0, kind: "p", d: 0, q: 0, ql: 0, marks: [], item: null, of: null, block: null, tail: null }], drawn: [], codes: [], toks, src };
+}
+const first = one => state => { const sc = (one ? oneLine : scan)(state.doc.toString()); return { sc, one, focus: false, hold: undefined, raw: null, own: null, deco: build(sc, null, null, null) }; };
+const tableAt = (sc, p) => sc.drawn.find(b => b.kind === "table" && p >= b.from && p <= b.to);
+/** Which table is shown as its text after a change: the one being typed by hand, until the caret leaves it. */
+function rawAfter(v, sc, raw, t) {
+  const { main } = t.newSelection, typing = t.docChanged && !t.annotation(fromCell) && (t.isUserEvent("input") && !t.isUserEvent("input.paste") || t.isUserEvent("delete"));
+  if (raw == null && typing && tableAt(sc, main.head)) { let at = null; t.changes.iterChangedRanges(a => { at ??= a; }); if (!tableAt(v.sc, at)) raw = main.head; }
+  const b = raw != null && tableAt(sc, raw); return b && main.from >= b.from && main.to <= b.to ? raw : null;
+}
+/** The words of the cell being typed in, until the caret leaves them. The cell says where they stand; a change by other means (Undo, a button) that stays in one cell leaves it one cell. */
+function ownAfter(v, raw, t) {
+  const { main } = t.newSelection; let own = t.annotation(fromCell) || v.own;
+  if (t.docChanged && !t.annotation(fromCell)) {
+    let a = Infinity, z = -1; t.changes.iterChangedRanges((x, y) => { a = Math.min(a, x); z = Math.max(z, y); });
+    const b = asOne(tableAt(v.sc, a), v.own), p = b && z <= b.to && cellOf(b, a), q = p && cellOf(b, z), c = q && p.row === q.row && p.col === q.col && cellAt(b, p.row, p.col);
+    own = c && { from: t.changes.mapPos(Math.min(c.from, a), -1), to: t.changes.mapPos(Math.max(c.to, z), 1) };
+  }
+  return own && raw == null && main.from >= own.from && main.to <= own.to ? own : null;
+}
+/** hold: the selection whose marks stay shown while the mouse button is down, so the words don't move under a drag. undefined: none. raw: a place in the table shown as its text, or null. one: this is the text of one cell. */
 const live = StateField.define({
-  create(state) { const sc = scan(state.doc.toString()); return { sc, focus: false, hold: undefined, deco: build(sc, null) }; },
+  create: first(false),
   update(v, t) {
-    let { sc, focus, hold } = v, again = t.docChanged || !!t.selection;
-    if (t.docChanged) { sc = scan(t.newDoc.toString()); if (hold) hold = hold.map(t.changes); }
-    for (const e of t.effects) { if (e.is(setFocus)) { focus = e.value; again = true; } if (e.is(setHold)) { hold = e.value; again = true; } }
-    return again ? { sc, focus, hold, deco: build(sc, hold !== undefined ? hold : focus ? t.newSelection : null) } : v;
+    let { sc, one, focus, hold, raw, own } = v, again = t.docChanged || !!t.selection;
+    if (t.docChanged) { sc = (one ? oneLine : scan)(t.newDoc.toString()); if (hold) hold = hold.map(t.changes); if (raw != null) raw = t.changes.mapPos(raw, 1); }
+    for (const e of t.effects) { if (e.is(setFocus)) { focus = e.value; again = true; } if (e.is(setHold)) { hold = e.value; again = true; } if (e.is(setRaw)) { raw = e.value; again = true; } }
+    if (again && hold === undefined) raw = rawAfter(v, sc, raw, t);
+    if (again) own = ownAfter(v, raw, t);
+    return again ? { sc, one, focus, hold, raw, own, deco: build(sc, hold !== undefined ? hold : focus ? t.newSelection : null, raw, own) } : v;
   },
   provide: f => EditorView.decorations.from(f, v => v.deco),
 });
@@ -441,6 +481,9 @@ function enter(view) {
   }
   if (s.empty && s.head === r.to && line.trim() === "$$" && !r.block && !openMath(sc, r)) { const c = carry(sc, r); return put(view, { from: s.head, insert: "\n" + c + "\n" + c + "$$" }, s.head + 1 + c.length); }
   if (["open", "code", "shut"].includes(r.kind)) return nl(carry(sc, r) + (r.kind === "code" ? line.match(/^[ \t]*/)[0].slice(0, Math.max(0, s.from - r.start)) : ""));
+  if (r.block && r.block.kind === "table" && r.n === r.block.a + 1 && r.n === r.block.z && s.empty && s.head === r.to) {   // the line under a heading is finished: its first row comes, and the caret goes into it
+    const head = "\n" + carry(sc, r) + "|"; view.dispatch({ changes: { from: s.head, insert: head + "  |".repeat(colsOf(r.block)) }, selection: { anchor: s.head + head.length + 1 }, effects: setRaw.of(null), scrollIntoView: true, userEvent: "input" }); return true;
+  }
   if (r.kind === "src") return nl(carry(sc, r));
   const bare = s.empty && !line.trim(), last = r.marks[r.marks.length - 1];
   if (bare && last && last.k === "li") return last.item.up && last.item.up.n !== r.n ? shift(view, last.item, -1) : leave(view, sc, r, last.from);
@@ -552,6 +595,7 @@ const upDown = by => view => {   // Up and Down go into a drawing's source, line
   const r = rowAt(sc, s.head), to = view.moveVertically(s, by > 0).head;
   const b = sc.drawn.find(b => b !== r.block && (by > 0 ? b.from > s.head && b.from <= to : b.to < s.head && b.to >= to) && (by > 0 ? b.a === r.n + 1 : b.z === r.n - 1));
   if (!b || rowAt(sc, to) === r) return false;
+  if (b.kind === "table" && grid.get(view)?.from(b, by, view.coordsAtPos(s.head)?.left ?? 0)) return true;
   return put(view, [], by > 0 ? b.from : b.to, undefined, "select");
 };
 const KEYS = [
@@ -588,7 +632,7 @@ function paste(e, view) {
   if (!t) return false;
   // an address pasted over chosen words makes them a link
   if (!s.empty && !raw && /^https?:\/\/[^\s)]+$/.test(url) && !/[\n[\]]|^https?:/.test(was) && !sc.toks.some(k => /^(code|math|link)$/.test(k.k) && k.from < s.to && k.to > s.from)) return set(s.from, s.to, "[" + was + "](" + url + ")");
-  const at = w ? w.a : s.from === r.start ? r : null;
+  const at = state.field(live).one ? null : w ? w.a : s.from === r.start ? r : null;
   if (!raw && at && MARKED.test(t)) {   // its mark takes the place of the line's own
     const m = at.marks[at.marks.length - 1], own = !m || m.k === "q" ? at.start : m.k === "li" ? m.item.from : m.from;
     const text = t.replace(/\n(?=[^\n])/g, "\n" + sc.src.slice(at.from, own).replace(/[^>\s]/g, " "));
@@ -597,26 +641,40 @@ function paste(e, view) {
   }
   return w ? set(w.a.start, full ? w.to : w.to - 1, t) : false;
 }
-const mouse = EditorView.domEventHandlers({
-  copy: take(false), cut: take(true), paste,
-  mousedown(e, view) {
-    if (e.button) return false;
-    const { sc } = view.state.field(live);
-    if (e.ctrlKey || e.metaKey) {   // Ctrl+click opens a link, as in other editors
-      const p = view.posAtCoords({ x: e.clientX, y: e.clientY }), t = p != null && e.target.closest(".lmd-link") && sc.toks.find(t => t.k === "link" && t.from <= p && t.to >= p), a = t && door(t.src);
-      if (a) { e.preventDefault(); a.hidden = true; view.dom.append(a); a.click(); a.remove(); return true; }
-    }
-    return false;
-  },
-});
+/** Ctrl+click opens a link, as in other editors. */
+function follow(e, view) {
+  if (e.button || !(e.ctrlKey || e.metaKey) || !e.target.closest(".lmd-link")) return false;
+  const p = view.posAtCoords({ x: e.clientX, y: e.clientY }), t = p != null && view.state.field(live).sc.toks.find(t => t.k === "link" && t.from <= p && t.to >= p), a = t && door(t.src); if (!a) return false;
+  e.preventDefault(); a.hidden = true; view.dom.append(a); a.click(); a.remove(); return true;
+}
+const mouse = EditorView.domEventHandlers({ copy: take(false), cut: take(true), paste, mousedown: follow, drop: (e, view) => !!grid.get(view)?.drop(e) });
 /** Where a choice from a to b ends. One that takes a drawing's last row with its line end ends with that row: a letter further on the drawing closes, and the choice can't be seen. */
 const lastRow = (sc, a, b) => sc.drawn.some(d => a >= d.from && a <= d.to && b === d.to + 1) ? b - 1 : b;
+let pressed = null;   // the word under the last first press in a text or a cell: its editor, from, to, and the text it stood in
+/** Signs show and hide right after a click, so the second press can have other text under it, or a cell that got shorter can end above it: then this is the word that the first one was on, [from, to, editor]. For a third press: when another row is under it. */
+function met(view, e) {
+  const { pos: p, assoc } = view.posAndSideAtCoords({ x: e.clientX, y: e.clientY }, false), { doc } = view.state, on = w => p > w.from && p < w.to || p === w.from && assoc > 0 || p === w.to && assoc < 0;
+  if (e.detail < 2) { const w = !view.contentDOM.contains(e.target.closest(".lmd-draw")) && view.state.wordAt(p); if (w && on(w)) pressed = { view, from: w.from, to: w.to, doc }; return null; }
+  const w = pressed; if (!w || w.view.state.doc !== w.doc || !w.view.dom.isConnected || e.shiftKey) return null;
+  return w.view === view && (e.detail > 2 ? doc.lineAt(p).from === doc.lineAt(w.from).from : on(w)) ? null : [w.from, w.to, w.view];
+}
+/** Under a drawing that ends the text, and over one that begins it, a press makes an empty line to write on. The text's end or beginning is in the drawing there. */
+function room(view, e) {
+  const { firstElementChild: a, lastElementChild: z } = view.contentDOM, { drawn } = view.state.field(live).sc, end = view.state.doc.length;
+  const at = e.clientY > z.getBoundingClientRect().bottom && drawn.some(b => b.to === end) ? end : e.clientY < a.getBoundingClientRect().top && drawn.some(b => !b.from) ? 0 : -1;
+  if (at >= 0) view.dispatch({ changes: { from: at, insert: "\n\n" }, selection: { anchor: at && at + 2 }, userEvent: "input" });
+}
 /** While the mouse button is down everything stays as it was drawn, so nothing moves away under a click or a drag. */
 function press(view, e) {
-  const o = e.detail > 1 && !e.button && opened.get(view);
-  if (o) { e.preventDefault(); e.stopImmediatePropagation(); const end = view.state.doc.length, l = view.state.doc.lineAt(Math.min(o[0], end)); return e.detail > 2 ? goTo(view, l.from, lastRow(view.state.field(live).sc, l.from, Math.min(l.to + 1, end))) : goTo(view, ...o); }   // three: the whole row with its line end, as the library does in other text
-  opened.delete(view); again(view);   // the click is placed by the heights of this moment
-  const { focus, hold } = view.state.field(live); if (e.button || hold !== undefined) return;
+  if (e.detail < 2) { opened.delete(view); pressed = null; }
+  let o = e.detail > 1 && !e.button && opened.get(view); const cell = e.target.closest(".lmd-cell");
+  if (cell && cell !== view.dom && !(o && e.detail === 2)) return;   // the cell with the caret sees to its own
+  again(view);   // the click is placed by the heights of this moment
+  if (!e.button) o ||= met(view, e);
+  if (o) { e.preventDefault(); e.stopImmediatePropagation(); const v = o[2] || view, end = v.state.doc.length, l = v.state.doc.lineAt(Math.min(o[0], end)); return e.detail > 2 ? goTo(v, l.from, lastRow(v.state.field(live).sc, l.from, Math.min(l.to + 1, end))) : goTo(v, o[0], o[1]); }   // three: the whole row with its line end, as the library does in other text
+  if (e.button || view.state.field(live).hold !== undefined) return;
+  if (grid.get(view) && !e.shiftKey) room(view, e);
+  const { focus } = view.state.field(live);
   view.dispatch({ effects: setHold.of(focus ? view.state.selection : null) });
   const up = () => { removeEventListener("mouseup", up, true); removeEventListener("dragend", up, true); setTimeout(go); }, go = () => {
     if (!view.dom.isConnected) return;
@@ -634,21 +692,18 @@ const copied = EditorView.clipboardOutputFilter.of((t, state) => {
   return !s.empty && s.from === r.start && s.to > r.to && r.start > r.from ? state.sliceDoc(r.from, r.start) + t : t;
 });
 
-/** What differs between two texts, line by line, so a change in two places leaves the caret and Undo between them alone. */
-function changesOf(was, text) {
+const LINES = /(?<=\n)/, WORDS = /(?<=[^\p{L}\p{N}_])|(?=[^\p{L}\p{N}_])/u;
+/** What differs between two texts, line by line and in a changed line word by word, so a change in two places leaves the caret and Undo between them alone. at: where both begin in the whole text. */
+export function changesOf(was, text, at = 0, by = LINES) {
   let a = 0, z = 0; const n = Math.min(was.length, text.length);
   while (a < n && was[a] === text[a]) a++;
   while (z < n - a && was[was.length - 1 - z] === text[text.length - 1 - z]) z++;
-  const x = was.slice(a, was.length - z).split(/(?<=\n)/), y = text.slice(a, text.length - z).split(/(?<=\n)/), N = x.length, M = y.length, W = M + 1;
-  if (N * M > 1.6e7) return [{ from: a, to: was.length - z, insert: text.slice(a, text.length - z) }];
-  const L = new Uint16Array((N + 1) * W), out = [];   // L: how many lines the rests of both still share
+  const old = was.slice(a, was.length - z), neu = text.slice(a, text.length - z), x = old.split(by), y = neu.split(by), N = x.length, M = y.length, W = M + 1; at += a;
+  if (!old || !neu || by === WORDS && N * M < 2 || N * M > (by === LINES ? 1.6e7 : 1e6)) return old || neu ? [{ from: at, to: at + old.length, insert: neu }] : [];
+  const L = new Uint16Array((N + 1) * W), out = [];   // L: how many lines, or words, the rests of both still share
   for (let i = N - 1; i >= 0; i--) for (let j = M - 1; j >= 0; j--) L[i * W + j] = x[i] === y[j] ? L[(i + 1) * W + j + 1] + 1 : Math.max(L[(i + 1) * W + j], L[i * W + j + 1]);
-  let i = 0, j = 0, p = a, from = a, ins = "";
-  const cut = () => {
-    const old = was.slice(from, p), k = Math.min(old.length, ins.length); let b = 0, c = 0; if (old === ins) return;
-    while (b < k && old[b] === ins[b]) b++; while (c < k - b && old[old.length - 1 - c] === ins[ins.length - 1 - c]) c++;
-    out.push({ from: from + b, to: p - c, insert: ins.slice(b, ins.length - c) });
-  };
+  let i = 0, j = 0, p = 0, from = 0, ins = "";
+  const cut = () => { const o = old.slice(from, p); if (by === LINES) out.push(...changesOf(o, ins, at + from, WORDS)); else if (o !== ins) out.push({ from: at + from, to: at + p, insert: ins }); };
   while (i < N || j < M) {
     if (i < N && j < M && x[i] === y[j]) { cut(); p += x[i].length; from = p; ins = ""; i++; j++; }
     else if (j >= M || i < N && L[(i + 1) * W + j] >= L[i * W + j + 1]) p += x[i++].length;
@@ -660,25 +715,27 @@ function changesOf(was, text) {
 const WHOLE = 4000;   // up to this many lines the whole text is on the page, so the browser's own Find sees every word; past it, what is near the screen
 
 /** The live text. o: text; label; onInput() after the person's own edits; onKey(e) before the editor's keys, true or preventDefault when it took it.
- *  Returns { el, ta, view, swap(text), insert(from, to, text), caret(p, box), leave() }. ta is the editable element and answers as a textarea does. */
+ *  Returns { el, ta, view, swap(text), insert(from, to, text), caret(p, box), settle(), leave() }. ta is the editable element and answers as a textarea does. */
 export function liveMd(o) {
+  let cells = null;
   const mine = t => !!t.annotation(quiet);
   const view = new EditorView({
     state: EditorState.create({ doc: o.text, extensions: [
       live, keepIn, oneEnd, history(), EditorView.lineWrapping, copied, EditorState.lineSeparator.of("\n"), EditorView.clipboardInputFilter.of(t => t.replace(/\r\n?/g, "\n")),
       Prec.highest(EditorView.domEventHandlers({ keydown: (e, view) => {
-        if (!e.isComposing) { if (picked(view, e)) return true; if (typed(e) || e.key === "Enter" && !e.ctrlKey && !e.metaKey) over(view); }
+        if (!e.isComposing) { if (picked(view, e)) return true; if (cells.key(e)) return e.defaultPrevented; if (typed(e) || e.key === "Enter" && !e.ctrlKey && !e.metaKey) over(view); }
         o.onKey(e); return e.defaultPrevented;
       } })), Prec.high(mouse), Prec.high(keymap.of(KEYS)), keymap.of(standardKeymap),
       EditorView.focusChangeEffect.of((_, on) => setFocus.of(on)), EditorView.domEventHandlers({ focus: keyboard, blur: keyboard }),
       EditorView.contentAttributes.of({ class: "wr-ta", spellcheck: "true", autocorrect: "on", autocapitalize: "sentences", writingsuggestions: "true", "aria-label": o.label }),
-      EditorView.updateListener.of(u => { if (u.docChanged && !u.transactions.some(mine)) o.onInput(); }),
+      EditorView.updateListener.of(u => { cells?.moved(u); if (u.docChanged && !u.transactions.some(mine)) o.onInput(); }),
     ] }),
   });
   const ta = view.contentDOM, box = view.scrollDOM, whole = () => { if (view.state.doc.lines <= WHOLE) { view.viewState.printing = true; view.requestMeasure(); } };
   whole(); addEventListener("afterprint", whole); ta.addEventListener("mousedown", e => press(view, e), true);
   const sizes = new ResizeObserver(() => again(view)); sizes.observe(ta);   // a narrower pane folds the lines anew
   leaveDrawings(view);
+  cells = tableCells(view, { live, setHold, setRaw, setFocus, first, inDrawing, changesOf, carry, wrap, link, take, nthIn, paste, press, follow, keyboard, onKey: o.onKey, onAway: o.onAway || (() => {}), label: o.label }); grid.set(view, cells);
 
   /** Change only what differs, so the caret, the page's place and Undo stay. */
   function swap(text, notes = []) {
@@ -697,15 +754,19 @@ export function liveMd(o) {
   ta.setSelectionRange = (a, b) => view.dispatch({ selection: EditorSelection.single(cap(a), cap(b ?? a)) });
   ta.setRangeText = (t, a = sel().from, b = sel().to) => insert(cap(a), cap(b), t);
   let inside = false;   // in Safari the editor's own focus() calls this one again, with no options
-  ta.focus = opt => { if (inside || opt && opt.preventScroll) return HTMLElement.prototype.focus.call(ta, opt); inside = true; try { view.focus(); } finally { inside = false; } };
+  ta.focus = opt => { if (inside || opt && opt.preventScroll) return HTMLElement.prototype.focus.call(ta, opt); if (cells.focus()) return; inside = true; try { view.focus(); } finally { inside = false; } };
   ta.addEventListener("input", e => { if (!e.isTrusted) o.onInput(); });   // a script that set .value says so this way, as with a textarea
   return {
-    el: view.dom, ta, view, insert,
+    el: view.dom, ta, view,
+    /** A picked suggestion. In a table's row it stays on the line. */
+    insert: (from, to, text) => insert(from, to, rowAt(view.state.field(live).sc, from).block?.kind === "table" ? text.replaceAll("\n", " ") : text),
     /** An edit made somewhere else, a version brought back: it isn't the person's typing, so Undo doesn't take it away. */
     swap: text => swap(text, [Transaction.addToHistory.of(false), isolateHistory.of("full")]),
     /** Where a place in the text stands on the screen, from the corner of box. */
-    caret(p, from) { const c = view.coordsAtPos(cap(p)) || ta.getBoundingClientRect(), b = from.getBoundingClientRect(); return { left: c.left - b.left, top: c.top - b.top, h: c.bottom - c.top }; },
-    show: p => view.dispatch({ effects: EditorView.scrollIntoView(cap(p), { y: "center" }) }),
-    leave() { sizes.disconnect(); removeEventListener("afterprint", whole); view.destroy(); },
+    caret(p, from) { const c = cells.coords(cap(p)) || view.coordsAtPos(cap(p)) || ta.getBoundingClientRect(), b = from.getBoundingClientRect(); return { left: c.left - b.left, top: c.top - b.top, h: c.bottom - c.top }; },
+    show: p => cells.show(cap(p)) || view.dispatch({ effects: EditorView.scrollIntoView(cap(p), { y: "center" }) }),
+    /** Before the last save: what is half typed in a cell is finished. */
+    settle() { cells.settle(); },
+    leave() { cells.leave(); sizes.disconnect(); removeEventListener("afterprint", whole); view.destroy(); },
   };
 }

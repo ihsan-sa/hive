@@ -2,6 +2,7 @@
 // Exact English keys; __patterns for the menu row's count. aabe2, 2026-12-01.
 const W = {
   "A card leaves this list once you approve it or root files your word. Only the newest copy of each card is shown.": "카드는 승인하거나 root가 당신의 말을 기록하면 이 목록에서 사라집니다. 각 카드는 가장 최신 것만 보입니다.",
+  "Approve on the newer message": "새 메시지에서 승인하기",
   "Approvals here": "여기의 승인",
   "Approvals waiting for you": "승인을 기다리는 항목",
   "Cards in this conversation waiting for your approval, beside it": "이 대화에서 승인을 기다리는 카드, 옆에 표시",

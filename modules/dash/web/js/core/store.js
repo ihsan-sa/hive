@@ -2,6 +2,7 @@
 // (from an offset), so each poll does work in proportion to what is new.
 import { now } from "./format.js";
 import { keptCopy, forget as forgetKept, setOwner } from "./offline.js";
+import { keptUsage, keepUsage } from "./usagekept.js";   // the usage figures, kept there too
 import { oldParts } from "./oldparts.js";   // the older board and log, kept on this device a part at a time
 
 export const OUTSIDE = new Set(["person", "hives"]);
@@ -98,6 +99,8 @@ export async function jget(u, o) {
  *  o.keepalive: the request goes on when the page is closed. A browser takes 64 KB of those at once, so a bigger body goes the usual way. */
 export async function post(path, body, o) {
   if (viewOnly()) { const e = Error(VIEW_ONLY); e.status = 403; e.viewOnly = true; throw e; }   // nothing leaves this page; the server refuses it anyway
+  // Every message carries an id (dash.py post_once), so the server keeps which post it became: the comment senders (a design, a file, a document) passed none.
+  if (path === "/api/post" && body && !body.uid && !body.page) body = { ...body, uid: "p-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10).padEnd(8, "0") };
   const text = JSON.stringify(body), keepalive = !!(o && o.keepalive) && new Blob([text]).size < 60000;
   const r = await ask(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: text, keepalive, signal: (o && o.signal) || undefined });
   if (r.redirected) throw Error("sign in again and reload the page");
@@ -321,7 +324,7 @@ function applyRead(l, lg, b, a, d) {
 // in a row it goes back to the 1.5 s poll and tries the stream again a minute later. No EventSource (old browsers): the poll as before.
 // 5c: it also carries usage (a delta from the version this page holds, ?usage=&uepoch=), the threads brought up (shown), the inbox and
 // the delivered marks, on a change; while it is up their 3-5 s polls skip their reads. inbox.js and message.js take theirs by onStream().
-const ES = { es: null, up: false, fails: 0, next: 0, opened: 0, last: 0, want: new Map(), drafts: new Map(), threads: "", reopen: 0, defer: 0, off: false };
+const ES = { es: null, up: false, fails: 0, next: 0, opened: 0, last: 0, want: new Map(), drafts: new Map(), threads: "", reopen: 0, defer: 0, off: false, ask: false };
 export const streamUp = () => !!(ES.es && ES.up);
 const ON = new Map([["usage", v => applyUsage(v)], ["shown", v => applyShown(v)]]);
 /** fn(value) gets each stream message's `key` (inbox, delivered): the module that polls it keeps it, and skips its poll while streamUp(). */
@@ -335,9 +338,9 @@ function openStream() {
   if (polling) { ES.defer = setTimeout(openStream, 200); return; }   // a full read in flight would move the offsets after the stream took them
   closeStream();
   const t = Date.now(); for (const [th, w] of ES.want) if (t - w > 4000) { ES.want.delete(th); ES.drafts.delete(th); }
-  ES.threads = [...ES.want.keys()].sort().join(","); ES.opened = t;
+  ES.threads = [...ES.want.keys()].sort().join(","); ES.opened = t; ES.ask = false;
   const u = S.usage && S.usage.epoch && S.usage.ver != null ? `&usage=${S.usage.ver}&uepoch=${encodeURIComponent(S.usage.epoch)}` : "";
-  const es = ES.es = new EventSource(`/api/events?board=${S.off}&log=${S.logOff}` + u + (ES.threads ? "&threads=" + encodeURIComponent(ES.threads) : ""));
+  const es = ES.es = new EventSource(`/api/events?board=${S.off}&log=${S.logOff}&uask=1` + u + (ES.threads ? "&threads=" + encodeURIComponent(ES.threads) : ""));
   es.onmessage = e => {
     if (ES.es !== es) return;
     let m; try { m = JSON.parse(e.data); } catch (x) { return; }
@@ -392,27 +395,37 @@ function drawKept(c) {
 function leaveOffline() {
   S.posts = []; S.byId = {}; S.threads = new Map(); S.ledger = S.ledger.filter(r => !r.b); S.history = false; S.offline = 0; S.off = 0; S.boardStart = null;
 }
+const mayKeep = () => !!S.app.can && S.app.can.includes("files");
+let usageBusy = null, held = null;
 export async function pollUsage(force) {
   // After the first read only the session files that changed come (?since=, delta: true; ~2 MB a read otherwise). The files object
   // is kept as it is when none changed, so what is cached on it stays good, and nothing redraws when nothing moved.
-  if (!force && streamUp()) return;   // the stream brings the same delta
+  if (!force && streamUp() && S.usage && !ES.ask) return;   // the stream brings the same delta
+  return usageBusy = usageBusy || readUsage().finally(() => { usageBusy = null; });   // one at a time: on a slow line the whole takes longer than the 3 s between polls
+}
+async function readUsage() {
   try {
-    const was = S.usage, q = was && was.epoch && was.ver != null ? `?since=${was.ver}&epoch=${encodeURIComponent(was.epoch)}` : "";
-    applyUsage(await jget("/api/usage" + q));
+    if (!S.usage && !held) held = await keptUsage(mayKeep);   // from the last visit: not shown before the Hive has answered, its limits are old
+    const was = S.usage || held, q = was && was.epoch && was.ver != null ? `?since=${was.ver}&epoch=${encodeURIComponent(was.epoch)}` : "";
+    applyUsage(await jget("/api/usage" + q), was);
+    if (S.usage) held = null;
+    if (ES.ask && ES.es) openStream();   // the stream asked for this read; a new one goes on from its version
   }
   catch (e) { if (!S.usageFailed) { S.usageFailed = true; emit({ usage: true }); } }
 }
-function applyUsage(v) {
+function applyUsage(v, was = S.usage) {
+  if (v && v.ask) { ES.ask = true; pollUsage(true); return; }   // the stream has no version to go on from: read the whole, packed
   if (!v || typeof v !== "object" || !v.files) return;
-  const was = S.usage, fresh = S.usageFailed;
+  const fresh = S.usageFailed || !S.usage;
   if (v.delta && was) {
     if (v.epoch !== was.epoch) return;   // a delta from another run of the dash: the next full read puts it right
-    const n = Object.keys(v.files).length;
+    const names = Object.keys(v.files), n = names.length;
     v.files = n ? { ...was.files, ...v.files } : was.files; delete v.delta;
     const rest = x => JSON.stringify([x.logins, x.scanning, x.stop_pct, x.providers, x.login_order]);
     S.usage = v; S.usageFailed = false;
     if (n || fresh || rest(v) !== rest(was)) { S.uver++; emit({ usage: true }); }
-  } else if (!v.delta) { S.usage = v; S.usageFailed = false; S.uver++; emit({ usage: true }); }
+    keepUsage(v, names, mayKeep);
+  } else if (!v.delta) { S.usage = v; S.usageFailed = false; S.uver++; emit({ usage: true }); keepUsage(v, null, mayKeep); }
 }
 /** Cost and tokens per agent from the transcripts. Asked for only while a page that shows them is open; the server refreshes at most every 5 minutes. */
 export async function loadAgentCosts() {

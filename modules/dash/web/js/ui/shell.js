@@ -7,13 +7,14 @@ import { canFeedback, openFeedback, FEEDBACK_KEY } from "./feedback.js";
 import { h, s, tr } from "../core/dom.js";
 import { S, can, needsAccount, poll } from "../core/store.js";
 import { simpleOn, setSimple } from "../core/simple.js";
-import { accountUse, activeUse, fresh7, inUse, runOut, runway, totalUse, limitStop, liveHelpers } from "../core/model.js";
+import { accountUse, activeUse, endingLogin, fresh7, inUse, ready, runOut, runway, totalUse, limitStop, liveHelpers } from "../core/model.js";
 import { helperCount } from "./helpers.js";
-import { ago, clock, dur, lostText, now, plural, stamp } from "../core/format.js";
-import { href } from "../core/router.js";
+import { ago, clock, dayName, dur, lostText, now, plural, stamp } from "../core/format.js";
+import { href, parse } from "../core/router.js";
 import { layout, moreGroups, rowItems } from "../core/nav.js";
 import { getTheme, cycleTheme, setTheme, THEMES } from "../core/theme.js";
 import { statusDot, button, icon, scrim, setPageRow, signInAgain } from "./kit.js";
+import { LINK, signingIn } from "./signin.js";
 import { banner, forget } from "./banner.js";
 import { newVersionNote } from "./newversion.js";
 import { oldAppNote } from "./oldapp.js";
@@ -24,7 +25,7 @@ import { D as deck, supported as deckSupported } from "../deck/control.js";
 import { oneKey } from "../core/onekey.js";
 
 export function statusBits() {
-  const n = S.running.size, all = (S.usage && S.usage.logins) || (S.live && S.live.logins) || [], us = all.filter(l => inUse(l, S.usage)), hold = limitStop();
+  const n = S.running.size, all = (S.usage && S.usage.logins) || (S.live && S.live.logins) || [], us = all.filter(l => ready(l, S.usage)), hold = limitStop();
   return [
     S.failed ? h("span", { "data-tone": "bad", style: "color:var(--ci)" }, statusDot("stuck"), lostText(S.fresh)) : null,
     // before the first answer the count is not known: no chip, rather than "0 running"
@@ -124,21 +125,38 @@ function loginMarks() {
     `${full} of ${all.length} full`);
 }
 /** A state band: what is true right now, with a × that puts it away until its words change (banner.js). */
-const BANDS = ["band.signin", "band.account", "band.stopped"];
+const BANDS = ["band.signin", "band.account", "band.stopped", "band.ending"];
 let bandOn = null;   // the state band's key drawn last time
 // A phone shows the first sentence (css/look-a.css, .band-more): put into the person's language whole, then cut, since the language files know the whole line
-const twoParts = say => { const t = tr(say), m = /^(.+?(?:\.(?=\s)|[。।]))(.+)$/s.exec(t); return m ? [m[1], h("span", { class: "band-more" }, m[2])] : t; };
+// (a line given as [first, rest] is cut there: a date in it can hold a full stop of its own, "30. Dez.")
+const twoParts = say => { if (Array.isArray(say)) return [tr(say[0]), h("span", { class: "band-more" }, " " + tr(say[1]))]; const t = tr(say), m = /^(.+?(?:\.(?=\s)|[。।]))(.+)$/s.exec(t); return m ? [m[1], h("span", { class: "band-more" }, m[2])] : t; };
 const stateBand = (key, tone, dot, text, action) => { bandOn = key; return banner({ tone, cls: "band", key, lead: dot, text: twoParts(text), actions: action, age: false }); };
 /** band() but with the record of a state that is over forgotten, so a × only puts away this time that state is true. */
-function bandNow(current) {
+function bandNow(current, update) {
   bandOn = null;
-  const row = band(current);
+  const row = band(current, update);
   // only on a fresh, whole answer: lost contact, or a first draw before the data is in, says nothing about the states
   if (!S.failed && S.fresh && S.live && (S.usage || S.usageFailed)) for (const k of BANDS) if (k !== bandOn) forget(k);
   return row;
 }
+/** The button that opens Settings and starts the sign-in there (views/settings.js, accounts/signin). Pressed with that page already open, as after
+ * Cancel, it starts it again. None there while one is under way: the page has it. */
+function signInButton(label, update) {
+  const there = () => { const r = parse(); return r.id === "settings" && r.arg === "accounts/signin"; };
+  return there() && signingIn() ? null : button(label, e => { if (there()) { e.preventDefault(); LINK.again = true; update(); } }, { href: href("settings", "accounts/signin"), size: "s", kind: "quiet" });
+}
+/** In the last week of a Claude sign-in: when it ends, and the button that starts the new one (views/settings.js, accounts/signin). Its words change
+ * when the day is tomorrow and again on the day itself, so a line put away comes back then. Only for someone who can sign in. */
+function endingBand(update) {
+  const l = can("logins") ? endingLogin() : null; if (!l) return null;
+  const days = Math.round((new Date(l.ends).setHours(0, 0, 0, 0) - new Date(now()).setHours(0, 0, 0, 0)) / 864e5);   // calendar days, here; round: a clock change makes one of them 23 or 25 hours
+  const when = (days < 1 ? `today at ${clock(l.ends)}` : days < 2 ? "tomorrow" : dayName(l.ends)).replace(/\.$/, ""), one = l.only || simpleOn();
+  return stateBand("band.ending", "warn", statusDot("limited"), [one ? `Your Claude sign-in ends ${when}.` : `The Claude sign-in for ${l.name} ends ${when}.`,
+    one ? "Sign in again before then to keep your Hive running." : "Sign in again before then to keep using that account."],
+    signInButton("Sign in again", update));
+}
 /** The band under the bar when the hive has stopped: says why in words, and where to look. */
-function band(current) {
+function band(current, update) {
   if (S.failed && S.signedOut) return banner({ tone: "bad", cls: "lost", dismiss: false, text: [h("b", null, "Your sign-in has run out."), " Sign in again to see your Hive; your typing is kept."],
     actions: button("Sign in again", () => location.reload(), { size: "s", kind: "quiet" }) });
   // E207: nothing came this load, so the chats are the copy kept on this device (core/offline.js): say that, not which read failed
@@ -150,11 +168,11 @@ function band(current) {
   if (S.failed) return banner({ tone: "bad", cls: "lost", dismiss: false, text: [h("b", null, "Can't reach your Hive."), S.fresh ? ` What you see is from ${clock(S.fresh)}.` : "", S.failWhy ? " " + S.failWhy : "", " Trying again every few seconds; your typing is kept."],
     actions: button("Try now", () => poll(), { size: "s", kind: "quiet" }) });
   const sign = signInWords(); if (sign) return stateBand("band.signin", "bad", statusDot("limited"), sign,
-    can("logins") ? button("Sign in", null, { href: href("settings"), size: "s", kind: "quiet" }) : null);
+    can("logins") ? signInButton("Sign in", update) : null);
   if (simpleOn() && needsAccount() && current !== "start" && current !== "settings") return stateBand("band.account", "warn", statusDot("limited"),
     can("logins") ? "Your Hive can't start until you add your Claude account." : "Your Hive isn't ready yet. The person setting it up still has a step to finish.",
     can("logins") ? button("Add it", null, { href: href("settings", "accounts"), size: "s", kind: "quiet" }) : null);
-  const st = hiveStopped(); if (!st) return null;
+  const st = hiveStopped(); if (!st) return endingBand(update);
   if (st.why === "off" && current === "start" && S.app.setup && S.app.setup.starter === false) { bandOn = "band.stopped"; return null; }   // Start says this itself, with the button that fixes it
   if (simpleOn()) return stateBand("band.stopped", "bad", statusDot(st.why === "off" ? "failed" : "limited"),
     (st.why === "off" ? "Your Hive isn't running right now, so it won't answer yet." : "Your Hive has used up its allowance for now and is taking a break." + (st.own ? " What you send still gets an answer." : "") + (st.until ? ` It comes back ${stamp(st.until)}. Nothing is lost.` : " Nothing is lost.")));
@@ -266,6 +284,6 @@ export function topBar({ views, current, update, nav }) {
         app ? null : fullscreenButton())),   // in the app both live in the "…" menu under Look
     h("div", { class: "top-sub", "aria-hidden": "true" }, bits()),
     extra,
-    app ? bandNow(current) : null,
+    app ? bandNow(current, update) : null,
     demoNote() || newVersionNote(update) || oldAppNote(update) || starNote(update));   // its own row under the bar, so nothing on the page is covered; one row at a time
 }

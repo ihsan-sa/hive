@@ -24,7 +24,7 @@ function saw(key, rev) {
 
 /** opts: key() the design's name in the browser's memory, state() the newest as last heard, load() the list (a promise), pick(rev | null) to
  *  show one (null: follow the newest), compare(older, newer | null) and can() whether two can be shown together, room the frame's drawer,
- *  changed(kinds) what has changed since the person last looked, design(d) to go to the design this file is only a copy of (designlist.py newer's `of`). Returns { chip, row (the chip and What changed), bar, pop, paint, look, step, close, focus, history (opens it), revs, entry, reset, end }. */
+ *  changed(kinds) what has changed since the person last looked, design(d) to go to the design this file is only a copy of (designlist.py newer's `of`), or to the trial that is ahead of it (`next`). Returns { chip, row (the chip and What changed), bar, pop, paint, look, step, close, focus, history (opens it), revs, entry, reset, end }. */
 export function revBar({ key, state, load, pick, compare, can = () => true, room, changed = () => {}, design }) {
   let shown = null, list = null, listOf = "", open = false, asked = 0, kept = 0, gone = 0, last = null, looked = false, again = 0;   // shown: the revision on the screen, null for the newest; last: where the person left off; asked, kept, gone: which question for the list was the last, the one list answers, and the last before reset()
   const mk = (label, ic, cls, on) => { const b = h("button", { type: "button", class: "cad-ib rv-b " + cls, title: label, "aria-label": label }, icon(ic)); b.addEventListener("click", on); return b; };
@@ -36,7 +36,7 @@ export function revBar({ key, state, load, pick, compare, can = () => true, room
   const latest = h("button", { type: "button", class: "rv-latest", title: "Compare this revision with the one before it", hidden: true }, "What changed"), row = h("div", { class: "rv-line" }, chip, latest);   // beside the chip, for the newest: the bar isn't there then
   const bar = h("div", { class: "rv", hidden: true }, older, h("span", { class: "rv-lbl" }, what, say), newer, diff, back, real);
   const pop = h("div", { class: "rv-pop dgn-room", hidden: true, role: "group", "aria-label": "History", tabindex: "-1" });
-  chip.addEventListener("click", () => toggle(!open)); back.addEventListener("click", () => pick(null)); real.addEventListener("click", () => { const s = state(); if (s && s.newest && s.newest.of) design(s.newest); });
+  chip.addEventListener("click", () => toggle(!open)); back.addEventListener("click", () => pick(null)); real.addEventListener("click", () => { const s = state(); if (s && s.newest && (s.newest.of || s.newest.next)) design(s.newest.of ? s.newest : s.newest.next); });
   const canCmp = () => !!compare && can();
   // Two places in the list, older first; the newest is told as null, so it goes on being followed.
   const two = (i, j) => { const a = Math.max(i, j), b = Math.min(i, j); compare(list.revs[a].rev, b ? list.revs[b].rev : null); };
@@ -100,20 +100,21 @@ export function revBar({ key, state, load, pick, compare, can = () => true, room
   let was = "", lined = "";
   function paint(rev, text = "", k = "", why = "", cmp = false) {
     const moved = shown !== rev; shown = rev; const s = state(); chip.hidden = !s; if (!s) { bar.hidden = true; return; }
-    const old = !!shown, e = old && list ? list.revs.find(r => r.rev === shown) : null, one = !s.total, of = !old && design && s.newest && s.newest.of ? s.newest : null, draft = !old && !!s.draft && !(of && one);
+    const old = !!shown, e = old && list ? list.revs.find(r => r.rev === shown) : null, one = !s.total, of = !old && design && s.newest && s.newest.of ? s.newest : null, next = !old && !of && design && s.newest && s.newest.next || null, draft = !old && !!s.draft && !(of && one);
     chip.toggleAttribute("data-old", old); chip.toggleAttribute("data-draft", draft); chip.toggleAttribute("data-copy", !!of); chip.dataset.kind = k; chip.disabled = one;
     const t = old ? e && e.t : s.draft ? s.t : s.saved, by = old ? e && e.who : s.who;
     name.textContent = old ? tr(e && e.n && s.n ? `rev ${e.n} of ${s.n}` : "older revision") : draft ? draftName(s.t) : of && one ? tr("copy") : s.n ? tr(`rev ${s.n}`) : tr("newest");
     meta.replaceChildren(...(t ? [when(t)] : []));
     const about = old ? e && (e.title || whatOf(e.what)) : s.draft ? (s.n ? tr(`after revision ${s.n}`) : "") : s.title || whatOf(s.what);
-    chip.title = [one ? "" : tr("History ([ and ] step)"), old ? "" : of ? tr(`Separate copy of ${of.of}`) : tr(draft ? (Date.now() / 1000 - s.t < 1800 ? "Being worked on now" : "Not in a revision yet") : "This is the newest"), about, by ? tr("by") + " " + by : "", t ? stamp(t * 1000) : ""].filter(Boolean).join("\n");
-    bar.hidden = cmp || !(old || of || draft && !one && !matchMedia("(max-width:700px)").matches || text);   // on a phone the head says it, and the drawing gets the room
+    chip.title = [one ? "" : tr("History ([ and ] step)"), old ? "" : of ? tr(of.ahead ? `Newer draft of ${of.of}` : `Separate copy of ${of.of}`) : tr(next ? "A newer draft exists" : draft ? (Date.now() / 1000 - s.t < 1800 ? "Being worked on now" : "Not in a revision yet") : "This is the newest"), about, by ? tr("by") + " " + by : "", t ? stamp(t * 1000) : ""].filter(Boolean).join("\n");
+    bar.hidden = cmp || !(old || of || next || draft && !one && !matchMedia("(max-width:700px)").matches || text);   // on a phone the head says it, and the drawing gets the room
     bar.toggleAttribute("data-copy", !!of); bar.toggleAttribute("data-old", old); bar.toggleAttribute("data-draft", draft); bar.dataset.kind = k; bar.title = why;
     older.hidden = newer.hidden = !old; newer.disabled = !old; older.disabled = old && list ? idx(list) === list.revs.length - 1 : false;
-    back.hidden = !old; real.hidden = !of; diff.hidden = one || !canCmp() || !old && !draft; diff.textContent = tr(old ? "What changed here" : "What changed"); diff.disabled = older.disabled;
+    back.hidden = !old; real.hidden = !of && !next; real.textContent = tr(next ? "Open the draft" : "Open the design"); diff.hidden = one || !canCmp() || !old && !draft; diff.textContent = tr(old ? "What changed here" : "What changed"); diff.disabled = older.disabled;
     latest.hidden = cmp || old || one || of || !canCmp() || !draft && s.n < 2; row.toggleAttribute("data-draft", draft);   // for work in progress the bar has it too, except on a phone (design.css)
     const line = old ? [h("b", null, e && e.n ? tr(`Revision ${e.n}`) : tr("Older revision")), about ? h("span", null, about) : null]
-      : of ? [h("b", null, tr("Separate copy")), of.t ? h("span", null, tr(`${of.of} was saved`) + " ", when(of.t)) : null]
+      : of ? [h("b", null, tr(of.ahead ? "Newer draft" : "Separate copy")), of.t ? h("span", null, tr(`${of.of} was saved`) + " ", when(of.t)) : null]
+      : next ? [h("b", null, tr("Newer draft")), h("span", null, when(next.t), next.who ? " " + tr("by") + " " + next.who : "")]
       : draft ? [h("b", null, draftName(s.t, true)), h("span", null, [by ? tr("by") + " " + by : "", (s.changed || []).length ? tr("changed:") + " " + s.changed.slice(0, 3).join(", ") + (s.changed.length > 3 ? "…" : "") : about].filter(Boolean).join(", "))] : [];
     const told = line.map(e => e ? e.textContent : "").join("\n"); if (told !== lined) { lined = told; what.replaceChildren(...line.filter(Boolean)); }
     if (say.textContent !== text) say.textContent = text;   // it is read out loud when it changes, so only then

@@ -32,7 +32,7 @@
 .sa-hx[data-h=codex]{border-style:dashed;background:var(--sunken)}
 
 /* Helper state: smaller than an agent's .st, same shape language plus one new shape.
-   running = filled dot (green), done = dash, stopped = hollow square, failed = the red triangle an agent's has. Always followed by its word. */
+   running = filled dot (green), done = dash, stopped = hollow square, ended = hollow circle, failed = the red triangle an agent's has. Always followed by its word. */
 .sa-st{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-meta);font-weight:var(--w-med);color:var(--ink-3);white-space:nowrap}
 .sa-st::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--quiet)}
 .sa-st[data-s=running]{color:var(--good-ink)}
@@ -40,6 +40,7 @@
 .sa-st[data-s=done]::before{width:8px;height:2px;border-radius:1px;background:var(--ink-3)}
 .sa-st[data-s=stopped]{color:var(--ink-2)}
 .sa-st[data-s=stopped]::before{width:7px;height:7px;border-radius:1px;background:none;border:1.5px solid var(--ink-3);box-sizing:border-box}
+.sa-st[data-s=ended]::before{width:7px;height:7px;background:none;border:1.5px solid var(--ink-3);box-sizing:border-box}
 .sa-st[data-s=failed]{color:var(--bad-ink)}
 .sa-st[data-s=failed]::before{width:8px;height:7px;border-radius:0;background:var(--bad);clip-path:polygon(50% 0,100% 100%,0 100%)}
 /* What it was started from, beside its task or under it: "from batch.py", "for" its owner */

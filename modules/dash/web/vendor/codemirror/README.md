@@ -17,5 +17,5 @@ One change to the bundle: its class names start with lmd- in place of cm-, becau
 styles already use cm-.
 
 @codemirror/view stays at 6.43.15. With 6.44.4 a row typed under an opened table lost the line breaks
-after it. test/drive_doc_live.mjs checks this ("a row typed there changes nothing after it"): run it
+after it. test/drive_doc_cells.mjs checks this ("a row typed there changes nothing after it"): run it
 before you take a newer version.

@@ -10,14 +10,16 @@ come with a step, `z`: even steps draw, odd ones rub out, and a layer is drawn s
 
 The index is chipfile.layout's with more in it: layers[] say what they are for (role, side), geo entries can have z, t (where the tags of
 their shapes are) and cap (round-ended lines), places have t too; tags are [net, part, pin, what for]; holes, notes, made, job."""
-import array, gc, hashlib, importlib.util, io, itertools, json, math, os, re, shutil, sys, threading, zipfile, zlib
+import array, csv, gc, hashlib, importlib.util, io, itertools, json, math, os, re, shutil, sys, threading, zipfile, zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).resolve()
 VERSION = 6
-MAX_FILE, MAX_SET, MAX_FILES = 24 * 1024 * 1024, 96 * 1024 * 1024, 120
+MAX_FILE, MAX_SET, MAX_FILES, MAX_ORDER = 24 * 1024 * 1024, 96 * 1024 * 1024, 120, 100 * 1024 * 1024
 MAX_OBJ = 600000                   # shapes in one file, a repeated block counted each time
 MM, INCH = 1e6, 25.4e6             # nm
 FINE, ROUND = 1000, 500            # nm a chord may stray from its arc: in a line or a region, and in an aperture
@@ -1286,6 +1288,52 @@ def rooms(folder, posted=False):
     return b + a if inside else a + b
 
 
+# What goes to a factory with the Gerbers, by its name: where the parts go, and what they are.
+PLACING = re.compile(r"(?<![a-z])(pos|positions?|cpl|pnp|pick|placements?|centroids?|xy)(?![a-z])|\.(pos|xy)$", re.I)
+BUYING = re.compile(r"(?<![a-z])(bom|parts?[-_ ]?list|bill[-_ ]of[-_ ]materials?)(?![a-z])|(?<![a-z])parts(?=\.\w+$)", re.I)
+SHEET, NOTE, NETS = (re.compile(r"\.(%s)$" % e, re.I) for e in ("csv|tsv|txt|xlsx?|ods|pos|xy", "md|txt", "ipc|d356"))
+SENT = re.compile(r"fab|gerber|production|manufactur|output|jlc|pcbway|assembly|^out$|^plots?$|^cam$", re.I)     # a folder for what is sent, so its notes are about that
+
+
+def goes_with(name, sent):
+    """What a file beside a set is for whoever orders the board: "placing", "parts", "nets" or, in a folder for what is sent, "notes". "" for any other."""
+    if SHEET.search(name) and (PLACING.search(name) or BUYING.search(name)): return "placing" if PLACING.search(name) else "parts"
+    return "nets" if NETS.search(name) else "notes" if sent and NOTE.search(name) else ""
+
+
+USUAL = set("bom cpl pnp pos position positions pick place placement placements centroid centroids xy part parts list bill of material materials and for all full final hand assembly smt smd tht top bottom bot front back "
+            "jlc jlcpcb pcbway lcsc digikey mouser fab fabrication gerber gerbers production order kicad pcb board v r rev ver version".split())     # words in such a file's name that don't say whose it is
+VER, REV, DAY = re.compile(r"(?<![a-z0-9])(?:v|r|rev|ver|version)[-_ .]?(\d+(?:\.\d+)*)(?![a-z0-9])"), re.compile(r"(?<![a-z])rev[-_ .]?([a-z])(?![a-z0-9])"), re.compile(r"(?<!\d)(\d{4})[-_.]?(\d\d)[-_.]?(\d\d)(?!\d)")
+
+
+def edition(name, low):
+    """What a name says of the version it is of, past the board's own name: (its number or letter, its day), "" for what it doesn't say."""
+    rest = name.lower().replace(low, " ", 1); own = re.match(r"[-_ .](\d{1,3})(?![a-z0-9])", name[len(low):]) if starts(name, low) else None; m = VER.search(rest) or REV.search(rest) or own; d = DAY.search(rest)
+    return m[1] if m else "", "".join(d.groups()) if d else ""
+
+
+def stranger(name, low, own, of):
+    """Whether a file beside a set may well be another board's (mini-lamp_bom.csv, fan_bom.csv) or of another version than the set, whose edition() is `of`."""
+    name = name.rpartition(".")[0].lower(); n, day = edition(name, low)
+    if n != of[0] and n or day and of[1] and day != of[1]: return True
+    m = re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(low), name) if own else PLACING.search(name) or BUYING.search(name); lead = name[:m.start()].strip("-_ .") if m else ""
+    return not (all(w.isdigit() or w in USUAL for w in re.findall(r"[a-z]+|\d+|[^\W\d_]+", lead)) or not own and low.endswith(lead) and not low[:-len(lead)][-1:].isalnum())
+
+
+def company(got, names, stem, others):
+    """([(folder, name, what it is)], [the names left out]) of the files that go with a chosen set: in its own folder, and in the one above when that is for
+    what is sent or the set's own is only the Gerbers'. names(folder): the files there. Another board's aren't given, nor another version's, nor,
+    where several boards share a folder, those with no name. The ones that may only seem so are told of."""
+    low, d = stem.lower(), got["dir"]; up, _, last = d.rpartition("/"); theirs = [o.lower() for o in others if o.lower() != low]; out, left = [], []
+    of = edition(got["names"][0][:-4] if got["names"][0].lower().endswith(".zip") else min({front(n) for n in got["names"]} - {None}, default=""), low)
+    for x in [d] + ([up] if last and re.search("gerber|plot|cam", last, re.I) else []):
+        sent = bool(SENT.search(x.rpartition("/")[2]))
+        for n in sorted(names(x), key=natural):
+            own = is_of(n.rpartition(".")[0], (low, *theirs))
+            if n not in got["names"] and (own == low or not own and got["open"]) and (k := goes_with(n, sent)): left.append(n) if k != "notes" and stranger(n, low, own, of) else out.append((x, n, k))
+    return out[:40], left[:10]
+
+
 def choose(found, stem, others=(), crowd=lambda: False):
     """found: [(folder, its file names, may be unnamed: as rooms gives them)]; others: the names of the boards beside this one; crowd(): whether
     other boards lie in the folders beside its own. {dir, names, zips}: the loose files of the board's set or, with none, its zip, and the other
@@ -1308,9 +1356,9 @@ def choose(found, stem, others=(), crowd=lambda: False):
     zips = [(d, n) for d, names, open_ in found for n in sorted([n for n in names if may(n, open_)], key=lambda n: rank(n, stem), reverse=True)]
     for own in (True, False):
         for d, names, open_ in found:
-            if (own or free(open_)) and (g := loose(names, own)): return {"dir": d, "names": g, "zips": zips[:8]}
+            if (own or free(open_)) and (g := loose(names, own)): return {"dir": d, "names": g, "zips": zips[:8], "open": free(open_)}
         z = next((z for z in zips if named(z[1]) == own and (PACK.search(z[1]) or PACK.search(z[0]))), None)
-        if z: return {"dir": z[0], "names": [z[1]], "zips": [x for x in zips if x != z][:8]}
+        if z: return {"dir": z[0], "names": [z[1]], "zips": [x for x in zips if x != z][:8], "open": free(next(o for d, _, o in found if d == z[0]))}
     return None
 
 
@@ -1334,12 +1382,22 @@ def heavy(packs):
     return out
 
 
-def stored(rel, f, ref, rev, D, ok, real):
+def own_only(names):
+    """A set's files without a placement file or a parts list that is a .txt, as a drill file may be."""
+    return [n for n in names if not (n.lower().endswith(".txt") and goes_with(n, False))] or names
+
+
+def fits(sizes):
+    if sum(sizes) > MAX_ORDER: raise ValueError("these files are over %d MB together" % (MAX_ORDER >> 20))
+
+
+def stored(rel, f, ref, rev, D, ok, real, order=""):
     """The Gerbers kept with a board, at the version asked for: {files: [their paths here], names, where, t, sig, zips: the paths of the zips beside
     them, big: those too big to look into}, or None; with bad, why they can't be drawn, there are no files. An older revision has the set as it was
-    when the next one came: files are plotted once a board is done, so often in a commit of their own after it."""
+    when the next one came: files are plotted once a board is done, so often in a commit of their own after it. order, "list" or "get": with what goes to a
+    factory beside them too, order: [(path, what it is, when it was saved)] and left: names left out. Only "get" takes them out of git."""
     here = rel.rpartition("/")[0]; posted = rel.startswith("files/"); name = f.name; stem = f.stem; boards = lambda names: [n[:-10] for n in names if n.endswith(".kicad_pcb")]
-    may = lambda d, n: n.isprintable() and (NAMES.search(n) or n.lower().endswith(".zip")) and ok([v for v in (d + "/" + n).split("/") if v])       # a name that isn't text can't be asked for, and one the reader may not see isn't told of
+    seen = lambda d, n: n.isprintable() and ok([v for v in (d + "/" + n).split("/") if v]); may = lambda d, n: (NAMES.search(n) or n.lower().endswith(".zip")) and seen(d, n)       # a name that isn't text can't be asked for, and one the reader may not see isn't told of
     if not ref and not rev:
         found, others = [], []
         for d, open_ in rooms(here, posted):
@@ -1349,11 +1407,18 @@ def stored(rel, f, ref, rev, D, ok, real):
             if names := [n for n in names if may(d, n)][:4000]: found.append((d, names, open_))
         got = choose(found, stem, others, lambda: beside(D, here))
         if not got: return None
+        if order: got = {**got, "names": own_only(got["names"])}
         def stat(d, n): p = real(d + "/" + n if d else n); return (p, p.stat()) if p and p.is_file() and not p.is_symlink() else None
         sets, packs = ([x for d, n in some if (x := stat(d, n))] for some in ([(got["dir"], n) for n in got["names"]], got["zips"]))
         if not sets: return None
-        bad = limits([(p.name, s.st_size) for p, s in sets]); big = heavy([(p.name, s.st_size) for p, s in packs])
-        return {"files": [] if bad else [p for p, _ in sets], "bad": bad, "names": [p.name for p, _ in sets], "where": got["dir"], "t": max(s.st_mtime for _, s in sets), "zips": [p for p, _ in packs if p.name not in big], "big": big,
+        bad = limits([(p.name, s.st_size) for p, s in sets]); big = heavy([(p.name, s.st_size) for p, s in packs]); more = {}
+        if order:
+            def there(d):
+                try: return [e.name for e in itertools.islice(os.scandir(D.HOME / d), 20000) if e.is_file(follow_symlinks=False) and seen(d, e.name)]
+                except OSError: return []
+            with_, left = company(got, there, stem, others); all_ = [(*x, k) for d, n, k in with_ if (x := stat(d, n))]; more = {"order": [(p, k, s.st_mtime) for p, s, k in all_], "left": left}
+            if order == "get": fits([s.st_size for _, s in sets] + [s.st_size for _, s, _ in all_])
+        return {**more, "files": [] if bad else [p for p, _ in sets], "bad": bad, "names": [p.name for p, _ in sets], "where": got["dir"], "t": max(s.st_mtime for _, s in sets), "zips": [p for p, _ in packs if p.name not in big], "big": big,
                 "sig": hashlib.sha256(repr([(str(p), s.st_size, s.st_mtime_ns) for p, s in sets + packs]).encode("utf-8", "surrogateescape")).hexdigest()[:16]}
     repo, folder, tip = D._at(f, ref); cs = D.commits(f, ref); at = tip; top = here[:len(here) - len(folder)] if folder else here + "/" if here else ""
     if rev:
@@ -1381,18 +1446,29 @@ def stored(rel, f, ref, rev, D, ok, real):
     pre = lambda d: top + (d + "/" if d else "")
     got = choose([(d, ns, o) for d, o in want if d in by and (ns := [n for n in by[d] if may(pre(d), n)][:4000])], stem, boards(by.get(folder, ())), crowd)
     if not got: return None
+    if order: got = {**got, "names": own_only(got["names"])}
     blobs = {n: by[got["dir"]][n] for n in got["names"]}; key = hashlib.sha256(("gerbers\n" + "\n".join("%s\t%s" % (n, b) for n, (b, _) in sorted(blobs.items()))).encode()).hexdigest()[:24]; bad = limits([(n, z) for n, (_, z) in blobs.items()])
     d = None if bad else D._write(repo, key, blobs, sorted(blobs)[0]).parent; t = D._git(repo, "log", "-1", "--format=%ct", at, "--", ":(top,literal)" + (got["dir"] or ".")).split(); packs, marks = [], [key]
-    big = heavy([(n, by[x][n][1]) for x, n in got["zips"]])
+    big = heavy([(n, by[x][n][1]) for x, n in got["zips"]]); more = {}
+    if order:
+        def there(d):
+            if d not in by: look(*([d + "/"] if d else []))
+            return [n for n in by.get(d, ()) if seen(pre(d), n)]
+        with_, left = company(got, there, stem, boards(by.get(folder, ())))
+        if order == "get": fits([z for _, z in blobs.values()] + [by[x][n][1] for x, n, _ in with_])
+        when = lambda x, n: int((D._git(repo, "log", "-1", "--format=%ct", at, "--", ":(top,literal)" + (x + "/" if x else "") + n).split() or [0])[0]) or None
+        kept = lambda x, n: D._write(repo, hashlib.sha256(("gerbers\n" + n + "\t" + by[x][n][0]).encode()).hexdigest()[:24], {n: by[x][n]}, n) if order == "get" else Path(n)
+        more = {"order": [(kept(x, n), k, when(x, n)) for x, n, k in with_], "left": left}
     for x, n in got["zips"]:
         id_, size = by[x][n]; marks.append(id_ + n)
         if not bad and n not in big: packs.append(D._write(repo, hashlib.sha256(("gerbers\n" + n + "\t" + id_).encode()).hexdigest()[:24], {n: (id_, size)}, n))
-    return {"files": [d / n for n in sorted(blobs)] if d else [], "bad": bad, "names": got["names"], "where": (top + got["dir"]).strip("/"), "t": int(t[0]) if t else None, "zips": packs, "big": big, "sig": hashlib.sha256("\n".join(marks).encode()).hexdigest()[:16]}
+    return {**more, "files": [d / n for n in sorted(blobs)] if d else [], "bad": bad, "names": got["names"], "where": (top + got["dir"]).strip("/"), "t": int(t[0]) if t else None, "zips": packs, "big": big, "sig": hashlib.sha256("\n".join(marks).encode()).hexdigest()[:16]}
 
 
-def plotted(f, cad, chip, extra=()):
+def plotted(f, cad, chip, extra=(), whole=False):
     """The Gerbers and the drill file KiCad makes of the board f as it is saved: their paths, kept with its other drawings. extra: layers wanted besides
-    the usual ones, by the names their files have."""
+    the usual ones, by the names their files have. whole: to order from, so the copper areas are filled anew when they are out of date, and
+    a plot that failed in any part is an error."""
     f = Path(f)
     def make():
         if f.stat().st_size > cad.MAX_FILE: raise ValueError("the board file is too big to show")
@@ -1401,20 +1477,123 @@ def plotted(f, cad, chip, extra=()):
         table = [(m[1], m[2] or m[1]) for m in re.finditer(r'\(\d+ "?([A-Za-z0-9_.]+)"? (?:signal|power|mixed|jumper|user)(?: "((?:[^"\\]|\\.)*)")?\)', text[:40000])]
         want = [c for c, n in table if c.endswith(".Cu") or c in STANDARD or n.replace(".", "_") in extra or c.replace(".", "_") in extra]
         if not want: raise ValueError("this board has no layers to plot")
-        key = hashlib.sha256(("%s:plot%d:%s" % (sha, VERSION, ",".join(want))).encode()).hexdigest()[:24]; d = cad.CACHE / key; done = d / "plot.json"
+        key = hashlib.sha256(("%s:plot%d%s:%s" % (sha, VERSION, "whole" if whole else "", ",".join(want))).encode()).hexdigest()[:24]; d = cad.CACHE / key; done = d / "plot.json"
         with chip._turn(cad._lock(key)):
             if done.is_file(): os.utime(d); return [d / n for n in json.loads(cad.S.text(done))]
             with chip._turn(chip._TURN.setdefault("plot", threading.Lock())):
                 cad._look(f); tmp = d.with_name(key + ".tmp"); shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
                 with ThreadPoolExecutor(2) as two:
-                    ps = [two.submit(cad._run, a, tmp) for a in (["pcb", "export", "gerbers", "-o", str(tmp), "--layers", ",".join(want), str(f)], ["pcb", "export", "drill", "-o", str(tmp) + "/", "--format", "excellon", str(f)])]
+                    ps = [two.submit(cad._run, a, tmp) for a in (["pcb", "export", "gerbers", "-o", str(tmp), "--layers", ",".join(want), *(["--check-zones"] if whole else []), str(f)], ["pcb", "export", "drill", "-o", str(tmp) + "/", "--format", "excellon", str(f)])]
                     p = [x.result() for x in ps]
             if cad._sha(files) != sha: shutil.rmtree(tmp, ignore_errors=True); raise cad.Changed()
             names = sorted(x.name for x in tmp.iterdir() if x.is_file() and not x.is_symlink() and NAMES.search(x.name))
+            if whole and (any(x.returncode for x in p) or not any(n.lower().endswith(".drl") for n in names)):
+                shutil.rmtree(tmp, ignore_errors=True); raise RuntimeError("KiCad couldn't make all the files: " + ((p[1] if p[1].returncode else p[0]).stderr or "one is missing").strip()[-300:])
             if not any(COPPER.search(n) for n in names) and not len(names) > 2: shutil.rmtree(tmp, ignore_errors=True); raise RuntimeError("KiCad plotted nothing: " + (p[0].stderr or p[0].stdout).strip()[-300:])
             (tmp / "plot.json").write_text(json.dumps(names)); shutil.rmtree(d, ignore_errors=True); tmp.rename(d)
             return [d / n for n in names]
     return cad._steady(make)
+
+
+MAKER, SHOP = re.compile(r"(mpn|(mfr|mfg|manufacturer)[ _.]*(part[ _]?(number|num|no\.?|#)?|pn|p/n)|part[ _]?(number|no\.?))$", re.I), re.compile(r"(lcsc|jlc|jlcpcb)(?![a-z])", re.I)
+PLACED = re.compile(r'"?([^",]*)"?,"?(.*?)"?,"?([^",]*)"?,(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(\w+)')   # KiCad puts a quote in a value as it is
+
+
+def bought(text, cad, words={}):
+    """(the parts list of a board as CSV, how many parts are in it, {part: its value}, the names that are no part's): a line for each kind of part that is
+    fitted, under the headings JLCPCB reads. words: the project's own text variables."""
+    lines, vals, none = {}, {}, {""}
+    for p in cad.kids(cad.sexpr(text), "footprint"):
+        attr = cad.kid(p, "attr") or []; ref, val = cad._value(p, "Reference"), cad._value(p, "Value")
+        for q in cad.kids(p, "property"):
+            if len(q) > 2 and q[1] in ("Reference", "Value"): ref, val = (q[2], val) if q[1] == "Reference" else (ref, q[2])
+        for q in cad.kids(p, "fp_text"):   # KiCad 7 and older
+            if len(q) > 2 and q[1] in ("reference", "value"): ref, val = (q[2], val) if q[1] == "reference" else (ref, q[2])
+        ref, val = ref or "", val or ""; marks = {a for a in attr if isinstance(a, str)}; own = cad.fields(p); known = {**words, **own, "REFERENCE": ref, "VALUE": val}
+        for _ in range(3): val = re.sub(r"\$\{([^{}]+)\}", lambda m: known.get(m[1], m[0]), val)[:400]
+        if not ref or ref[0] == "#" or ref.startswith("REF**") or "board_only" in marks: none.add(ref); continue
+        vals[ref] = val
+        if {"dnp", "exclude_from_bom"} & marks or cad.kid(p, "dnp"): continue
+        no = lambda rx, like=r"(?!https?:).+": next((v.strip() for k, v in own.items() if rx.match(k) and re.fullmatch(like, v.strip(), re.I)), "")
+        lines.setdefault((val, str(p[1]).split(":")[-1], no(SHOP, r"C\d+"), no(MAKER)), []).append(ref)
+    out = io.StringIO(); w = csv.writer(out, lineterminator="\r\n"); w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #", "Manufacturer Part", "Quantity"])
+    for (val, fp, lcsc, mpn), refs in sorted(lines.items(), key=lambda x: natural(min(x[1], key=natural))): refs.sort(key=natural); w.writerow([val, ",".join(refs), fp, lcsc, mpn, len(refs)])
+    return out.getvalue(), sum(map(len, lines.values())), vals, none - set(vals)
+
+
+def placing(text, vals={}, none=()):
+    """(KiCad's position file under the headings JLCPCB reads, how many parts are in it). The places and the turns stay KiCad's own. vals, none: as bought() gives them."""
+    lines = text.splitlines(); rows = []
+    if not lines or lines[0].replace('"', "") != "Ref,Val,Package,PosX,PosY,Rot,Side": raise RuntimeError("KiCad's placement file isn't as expected")
+    for l in filter(None, lines[1:]):
+        m = PLACED.fullmatch(l)
+        if not m: raise RuntimeError("a line of KiCad's placement file can't be read: " + l[:80])
+        if m[1] not in none: rows.append([m[1], vals.get(m[1], m[2]), *m.groups()[2:]])
+    out = io.StringIO(); w = csv.writer(out, lineterminator="\r\n"); w.writerow(["Designator", "Val", "Package", "Mid X", "Mid Y", "Rotation", "Layer"])
+    w.writerows(rows)
+    return out.getvalue(), len(rows)
+
+
+def listed_parts(f, cad, chip):
+    """{placing, parts: [a file, how many parts it has]} made from the board f as it is saved, kept with its other drawings."""
+    f = Path(f)
+    def make():
+        if f.stat().st_size > cad.MAX_FILE: raise ValueError("the board file is too big to show")
+        pro = cad._siblings(f, ".kicad_pro"); files = [f] + ([pro] if pro else []); sha = cad._sha(files); key = hashlib.sha256(("%s:order2" % sha).encode()).hexdigest()[:24]; d = cad.CACHE / key; done = d / "order.json"
+        with chip._turn(cad._lock(key)):
+            if not done.is_file():
+                cad._look(f); tmp = d.with_name(key + ".tmp"); shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True); raw = tmp / "pos.csv"
+                p = cad._run(["pcb", "export", "pos", "-o", str(raw), "--format", "csv", "--units", "mm", "--side", "both", "--exclude-dnp", str(f)], tmp)
+                if p.returncode or not raw.is_file(): shutil.rmtree(tmp, ignore_errors=True); raise RuntimeError("KiCad made no placement file: " + (p.stderr or p.stdout).strip()[-300:])
+                try: words = {k: v for k, v in json.loads(cad.S.text(pro))["text_variables"].items() if isinstance(v, str)} if pro else {}
+                except (ValueError, KeyError, TypeError, AttributeError): words = {}
+                kinds, m, vals, none = bought(cad.S.text(f), cad, words); at, n = placing(raw.read_text(encoding="utf-8", errors="replace"), vals, none)
+                if cad._sha(files) != sha: shutil.rmtree(tmp, ignore_errors=True); raise cad.Changed()
+                (tmp / "placement.csv").write_text(at, encoding="utf-8", newline=""); (tmp / "parts.csv").write_text(kinds, encoding="utf-8", newline=""); (tmp / "order.json").write_text(json.dumps({"placing": n, "parts": m})); shutil.rmtree(d, ignore_errors=True); tmp.rename(d)
+            else: os.utime(d)
+            n = json.loads(cad.S.text(done)); return {"placing": [d / "placement.csv", n["placing"]], "parts": [d / "parts.csv", n["parts"]]}
+    return cad._steady(make)
+
+
+TURNS = "KiCad counts a part's turns its own way and a factory may count another, so check how the parts sit in its preview before you order."
+
+
+def order(rel, f, ref, rev, now, save, D, cad, chip, ok, real):
+    """What a board is ordered with, at one version. now: made from the board as it is there, else the files kept with it. Without save, what there
+    is: {saved: {where, t, gerbers, placing, parts, notes: names} or None}, or for now {made: how many parts}. With save {order: [(name in the zip, path or
+    text)], inner: the Gerbers' own zip, set: its [paths], name}: the Gerbers are a zip within the zip, as a factory takes them on their own."""
+    def clock(t):   # by the person's own clock, when ~/.hive/zone names one
+        try: z = ZoneInfo((D.HOME / ".hive" / "zone").read_text().strip())
+        except Exception: z = None
+        return datetime.fromtimestamp(t, z)
+    clean = lambda s: re.sub(r"[^A-Za-z0-9_.-]+", "_", s); day = lambda t: clock(t).strftime("%Y-%m-%d_%H%M"); stem = clean(f.stem); which = "_" + clean(rev)[:12] if rev else ""
+    if now:
+        g = D.at(f, rev, ref) if rev or ref else f; t = None if rev or ref else g.stat().st_mtime
+        def make():
+            was = cad._sha([g]); r = plotted(g, cad, chip, whole=True), listed_parts(g, cad, chip)
+            if cad._sha([g]) != was: raise cad.Changed()     # a save between the two: the holes and the parts would be of two boards
+            return r
+        files, more = cad._steady(make); n = {k: v[1] for k, v in more.items()}
+        if not save: return {"made": n}
+        said = ["%s, made by KiCad from the board%s." % (f.name, " at version " + rev if rev else " as saved " + clock(t).strftime("%Y-%m-%d %H:%M") if t else ""), "",
+                "%s_gerbers.zip: the Gerbers and the drill file" % stem, "%s_placement.csv: where %d parts go" % (stem, n["placing"]), "%s_parts.csv: the parts to buy, %d on a board" % (stem, n["parts"]), "",
+                "Every part the board file says to fit is in these. Files saved with the board may leave some out.", "Copper areas that were out of date were filled anew.", TURNS]
+        return {"name": stem + (which or "_" + day(t) if which or t else "") + "_fab.zip", "inner": stem + "_gerbers.zip", "set": files, "order": [(stem + "_placement.csv", more["placing"][0]), (stem + "_parts.csv", more["parts"][0]), ("README_download.txt", "\r\n".join(said) + "\r\n")]}
+    got = stored(rel, f, ref, rev, D, ok, real, "get" if save else "list")
+    if not got or got["bad"] and save:
+        if save: raise D.Gone(got["bad"] if got else "no Gerbers are saved with this board")
+        return {"saved": None}
+    kinds = {k: [p.name for p, x, _ in got["order"] if x == k] for k in ("placing", "parts", "nets", "notes")}
+    apart = [(p.name, t) for p, x, t in got["order"] if x in ("placing", "parts") and t and got["t"] and abs(t - got["t"]) > 86400]
+    if not save: return {"saved": {"where": got["where"], "t": got["t"], "gerbers": len(got["names"]), "bad": got["bad"], "apart": apart, "left": got["left"], **kinds}}
+    packed = len(got["files"]) == 1 and got["files"][0].suffix.lower() == ".zip"
+    said = ["%s, the files saved with the board%s." % (f.name, " at version " + rev if rev else ""), "From %s%s" % (got["where"] or "the board's folder", ", saved " + clock(got["t"]).strftime("%Y-%m-%d %H:%M") if got["t"] else ""), "They may be older than the board. The Gerbers tab says whether they still match it."]
+    said += [""] + ["No %s is saved with them." % w for k, w in (("placing", "placement file"), ("parts", "parts list")) if not kinds[k]] + (["Read first: " + ", ".join(kinds["notes"])] if kinds["notes"] else [])
+    said += ["%s was saved at another time than the Gerbers: %s" % (n, clock(t).strftime("%Y-%m-%d %H:%M")) for n, t in apart] + (["Left out, as they may be another board's or another version's: " + ", ".join(got["left"])] if got["left"] else []) + ["", TURNS]
+    inner = got["files"][0].name if packed else stem + "_gerbers.zip"; names, out = {"readme_download.txt", inner.lower()}, []
+    for p, _, _ in got["order"]:
+        n = next(n for i in itertools.count(1) if (n := p.name if i < 2 else "%s_%d%s" % (p.stem, i, p.suffix)).lower() not in names); names.add(n.lower()); out.append((n, p))
+    return {"name": stem + (which or ("_" + day(got["t"]) if got["t"] else "")) + "_saved_fab.zip", "inner": inner, "set": got["files"], "order": out + [("README_download.txt", "\r\n".join(said).rstrip() + "\r\n")]}
 
 
 def read(files, cad, chip): return chip.once(":gerber%d" % VERSION, files, cad, HERE, "layout", "gerbers.json", "Gerber set")

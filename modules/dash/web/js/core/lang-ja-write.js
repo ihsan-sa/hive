@@ -37,6 +37,8 @@ const W = {
   "Document text": "文書の本文",
   "Show the finished text": "仕上がった文章を表示",
   "Show the Markdown text": "Markdown の文章を表示",
+  "Table options": "表のオプション", "Add row": "行を追加", "Add column": "列を追加", "Delete row": "行を削除",
+  "Delete column": "列を削除", "Edit as text": "テキストとして編集", "Delete table": "表を削除",
   "Open link": "リンクを開く",
   "Couldn't load the page that shows the finished text, so this is the Markdown text. Reload the page to try again.": "仕上がった文章を表示するページを読み込めなかったため、Markdown の文章を表示しています。ページを再読み込みしてもう一度お試しください。",
   "Suggestions": "候補",

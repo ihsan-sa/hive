@@ -233,12 +233,31 @@ def drop_spawns(st, thread):
         else: st["pending"].pop(n)
     return gone
 
-def queued_spawn(st, thread, word):
+def queued_spawn(st, thread, word, src="person"):
     """A fresh @new/@claude start the person asked for in this thread that is still queued (not started), else None. The person's
     next @new there joins it: a "?" sent while every login sat paused started a second agent that only stood down (a58e7, 120513588f32)."""
     for n, ps in st.get("pending", {}).items():
-        if any(q.get("spawn") == word and q.get("thread") == thread and q.get("from") == "person" for q in ps): return n
+        if any(q.get("spawn") == word and q.get("thread") == thread and q.get("from") == src for q in ps): return n
     return None
+
+def just_started(p):
+    """The agent a first message's @new has just started in p's thread, when p was written before that start and read after it, else
+    None. A chat's quick second message goes out as @new too, since nobody is there yet: "not rendering", then "md" 3 s later, started
+    two agents (122320489f8c, 12-23; 1130051710be). It goes to the first, through ~/.hive/late (inbox.new_posts). A @new written after
+    the start still starts another agent."""
+    for f in RUN.glob("*.json"):
+        try: r = json.loads(f.read_text())
+        except (OSError, ValueError): continue
+        if r.get("thread") == p.get("thread") and r.get("from") == p.get("from") and not r.get("resumed") and r.get("post") != p.get("id") \
+                and str(p.get("at") or "~") <= str(r.get("at") or "") and not run_gone(r): return r.get("name")
+    return None
+
+def hand_late(name, pid):
+    """Tell NAME's inbox hook to take post PID though it is older than the run. Not written: NAME gets it when the run ends, from its queue."""
+    try:
+        f = STATE / "late" / name; f.parent.mkdir(parents=True, exist_ok=True)
+        with f.open("a") as fh: fh.write(f"{pid}\n")
+    except OSError as e: log(event="late_error", name=name, post=pid, err=str(e)[:200])
 
 MODELS = CLAUDE_MODELS  # what a post may ask for with `hive post --model`
 PROVIDER_MODEL = re.compile(r"^([a-z0-9-]+):([A-Za-z0-9][A-Za-z0-9._/:@-]*)$")  # openrouter:openai/gpt-5
@@ -1010,10 +1029,33 @@ def only_sleeping(pid):
     try: return bool(leaves) and all(idle(q) for q in leaves)
     except OSError: return False
 
-def interrupt_step(name, post_id=None, only=None, min_s=None, then=None):
+# 12-25 (improve-survey): 5 of 14 posts from the person that sat over 40 s, with no chat shortening in them, sat behind a `heavy --quick` job
+# that had not started: 324 s of it was the wait for a quick slot. Such a job loses only its place in that line. Plain heavy and --gpu are left:
+# they keep the place of a stopped job by queueing a copy (heavy's keep_wait), so an agent told to run it again would run it twice.
+QUICK_JOB = re.compile(r"\bheavy\s+--quick\b")   # inbox.QUICK_JOB is the same
+QUICK_BESIDE = {"bash", "sh", "dash", "timeout", "sleep", "tail", "head", "grep", "sed", "cut", "sort", "uniq", "wc", "tee", "cat", "awk", "gawk", "mawk", "tr"}
+
+def in_quick_line(shell):
+    """Does the command in `shell` do nothing but wait for a quick slot: a heavy under it holds a ticket (k. or r.<ns>.<pid>, gone
+    once its job starts), and beside it there are only shells and what reads its output? Anything else (an earlier job still
+    running, a build, a script that calls heavy itself) may be work, and the command is left."""
+    tree = set(tree_of(shell))
+    def comm(q):
+        try: return Path(f"/proc/{q}/comm").read_text().strip()
+        except OSError: return "sleep"   # gone since the walk (heavy's own short looks at memory and load): no work
+    held = {q for f in (STATE / "heavy").glob("[kr].*") if (e := f.name.rsplit(".", 1)[-1]).isdigit() and (q := int(e)) in tree and comm(q) == "heavy"}
+    return bool(held) and all(comm(q) in QUICK_BESIDE for q in tree - {k for h in held for k in tree_of(h)})
+
+def only_waits(cmd, shell=None):
+    """Is `cmd` of a kind that only waits, a wait loop or a quick job, and (with its shell) is it waiting right now?"""
+    cmd = strip_heredocs(cmd)
+    return bool(WAIT_LOOP.search(cmd) and (shell is None or only_sleeping(shell)) or QUICK_JOB.search(cmd) and (shell is None or in_quick_line(shell)))
+
+def interrupt_step(name, post_id=None, waits=False, min_s=None, then=None):
     """The person's Interrupt (hive post --interrupt): end the command a running Claude Code agent is waiting on, the way Esc
     does, so the hook hands the post over now (the call ends as a failure, and PostToolUseFailure runs inbox.py) instead of
-    after it. Only when it can be done cleanly: one open step, and it is a Bash call in the foreground, with exactly one shell
+    after it. With `waits`, only a command that does nothing but wait (only_waits) is ended; calls made side by side may then be open too, when one shell is left and
+    the stream names its call: Claude Code may hold back a finished call's result until the ones beside it end. Only when it can be done cleanly: one open step, and it is a Bash call in the foreground, with exactly one shell
     of that shape under the claude process that is no background shell (each of those is named in the stream by its task
     id). That shell and everything under it get SIGTERM, nothing harder, so a command can tidy up; it counts as stopped only once
     all of them have exited (the page's receipt quotes this), else it was only asked to. Anything else (a file
@@ -1025,10 +1067,11 @@ def interrupt_step(name, post_id=None, only=None, min_s=None, then=None):
     if rec.get("harness", "claude-code") != "claude-code": return "not a Claude Code run"
     if run_gone(rec): return "not running"
     steps = open_steps(rec.get("out") or "")
-    if len(steps) != 1: return f"{len(steps)} open steps"
+    if not steps or len(steps) > 1 and not (waits and all(t == "Bash" and not i.get("run_in_background") for _, t, i in steps)): return f"{len(steps)} open steps"
     sid, tool, inp = steps[0]
     if tool != "Bash" or inp.get("run_in_background"): return f"the open step is {tool}" + (" in the background" if tool == "Bash" else "")
-    if only is not None and not only.search(strip_heredocs(str(inp.get("command") or ""))): return "the open step is no wait loop"
+    cmds = {i: str(x.get("command") or "") for i, _, x in steps}
+    if waits and not any(only_waits(c) for c in cmds.values()): return "the open step is no wait loop"
     try: stream = Path(rec["out"]).read_bytes()
     except (OSError, KeyError): return "no output to read"
     # Claude Code now names a foreground command's shell too, in a task_started line under its own call: that shell is the
@@ -1050,12 +1093,12 @@ def interrupt_step(name, post_id=None, only=None, min_s=None, then=None):
         except (OSError, IndexError): continue
         if b"shell-snapshots" not in b" ".join(cmd) or "/tasks/" not in out: continue
         tid = Path(out).name.split(".")[0].encode()
-        if (started[tid] != sid) if tid in started else tid in stream: continue   # a background shell: its id is in the stream, not as this step's
-        shells.append((q, up - int(st_[19]) / tick))
+        if (started[tid] not in cmds) if tid in started else tid in stream: continue   # a background shell: its id is in the stream, not as this step's
+        shells.append((q, up - int(st_[19]) / tick, started.get(tid, sid if len(steps) == 1 else None)))
     if len(shells) != 1: return f"{len(shells)} foreground shells"
-    q, age = shells[0]
+    q, age, sid = shells[0]
     if age < (INTERRUPT_MIN_S if min_s is None else min_s): return "the command just started"
-    if only is not None and not only_sleeping(q): return "the loop is not sleeping now"
+    if waits and not only_waits(cmds.get(sid, ""), q): return "the loop is not sleeping now"
     t0 = uptime_ticks()
     tree = tree_of(q)
     for k in reversed(tree): sigterm(k)
@@ -1103,13 +1146,13 @@ def await_end(shell, tree, t0, t1):
 
 def stop_wait_loops(st):
     """Each tick: a running agent with a post from the person not yet handed over, sitting in a foreground wait loop
-    (WAIT_LOOP, heredoc text aside) 15 s or more and sleeping at that moment, has that loop ended so the hook hands the post over now. Checked every tick, not only when the
+    (WAIT_LOOP, heredoc text aside) 15 s or more and sleeping at that moment, or waiting for a quick slot (QUICK_JOB), has that command ended so the hook hands the post over now. Checked every tick, not only when the
     post lands, so a loop started just before or after the post is caught too. Returns {name: what was done}."""
     did = {}
     for n, ps in list(st.get("pending", {}).items()):
         person = [p for p in not_handed(n, ps) if p.get("from") == "person" and not p.get("continue")]
         if not person or n in st.get("resume", {}) or not runs_now(n): continue
-        try: d = interrupt_step(n, person[0].get("id"), only=WAIT_LOOP, min_s=WAIT_LOOP_MIN_S)
+        try: d = interrupt_step(n, person[0].get("id"), waits=True, min_s=WAIT_LOOP_MIN_S)
         except Exception as e: d = f"{type(e).__name__}: {e}"[:200]
         did[n] = d
         if d == "stopped the running command": log(event="wait_loop_stopped", name=n, post=person[0].get("id"))
@@ -1437,6 +1480,56 @@ def pause_resumes(c, st):
             st["resume"].pop(n); log(event="pause_resume_dropped", name=n, woken_by=by.get("id"))
             stop_cleared(n, r, st, f"@{n} was woken by a newer post")
 
+COMPACT_YIELD_S = 150   # config "compact_yield_s"; 0 turns it off
+_compact_seen = {}   # a run's output file -> when the shortening it is in began
+
+def compacting_since(r):
+    """When the shortening of its chat that this Claude Code run is in the middle of began (unix time), or None. The CLI writes a status line
+    when it starts, one about every 30 s with the letters so far, and one with a null status when it is over. Lines of a helper's own don't count."""
+    out = r.get("out") or ""
+    try:
+        with open(out, "rb") as f:
+            size = f.seek(0, 2); f.seek(max(0, size - 65536)); lines = f.read().splitlines()
+    except OSError: return None
+    began = None
+    for line in lines:
+        if b'"compacting"' not in line and b'"status":null' not in line and b'"message_start"' not in line and b'"tool_result"' not in line: continue
+        try: m = json.loads(line)
+        except ValueError: continue
+        if not isinstance(m, dict) or m.get("parent_tool_use_id"): continue
+        if m.get("type") == "system" and m.get("subtype") == "status" and m.get("status") == "compacting":
+            began = began or epoch(m.get("written_at", "")) or time.time()
+        else: began = None
+    if began is None: _compact_seen.pop(out, None)
+    else: began = _compact_seen.setdefault(out, began)   # a line with no time of its own: from when it was first seen
+    return began
+
+def yields_compaction(c, r, ps):
+    """Whether to stop this run's shortening for a post of the person's in `ps`. At max effort one takes about 200 s and no hook runs in it: 37 of the
+    55 posts that waited over 30 s on a running agent (12-21..12-25) came in during one. Only at xhigh and max (at high it takes about 50 s, and a
+    restart costs some of that), only in its first COMPACT_YIELD_S (later the rest is short), and never with a tool call or a helper agent still open:
+    stopping the run would lose it. precompact.py then holds the next shortening off until the agent has answered."""
+    limit = c.get("compact_yield_s", COMPACT_YIELD_S)
+    if not limit or r.get("harness", "claude-code") != "claude-code" or r.get("effort") not in ("xhigh", "max", "ultra") or is_warden(r["name"]): return False
+    if not any(p.get("from") == "person" for p in ps): return False
+    began = compacting_since(r)
+    return began is not None and time.time() - began <= limit and not open_steps(r.get("out") or "") and not helpers_open(r.get("out") or "")
+
+def helpers_open(out):
+    """Whether a helper agent the run started in the background has not reported yet."""
+    open_ = set()
+    try:
+        with open(out, "rb") as f:
+            for line in f:
+                if b'"task_started"' not in line and b'"task_notification"' not in line: continue
+                try: e = json.loads(line)
+                except ValueError: continue
+                if not isinstance(e, dict) or e.get("type") != "system": continue
+                if e.get("subtype") == "task_started" and e.get("task_type") != "local_bash": open_.add(e.get("task_id"))
+                elif e.get("subtype") == "task_notification": open_.discard(e.get("task_id"))
+    except OSError: return True
+    return bool(open_)
+
 def waiting_posts(st, r):
     """Posts queued for a run that has ended its turn and sits parked on a background shell. The inbox hook fires only on a
     tool call or a stop, so such a run is deaf until the shell ends: a5ea4 was parked on a queued `heavy` job with up to 90 min
@@ -1452,6 +1545,7 @@ def waiting_posts(st, r):
         ps = [p for p in ps if not from_outside(p)]   # G1c: it holds the person's facts; an outside post goes to an heir when it ends
     if any(p.get("supersede") for p in ps): return ps   # the person edited the message it is answering, or asked for another answer: stop that reply now (everyday E12d)
     c = cfg()
+    if yields_compaction(c, r, ps): r["yielded"] = True; return ps   # running() passes the mark on, for the resume text
     grace = (c.get("wake_phone_s", 10) if any(p.get("from") == "phone" or p.get("interrupt") for p in ps)  # the person is on hold for it (modules/phone: phone answer)
              else c.get("wake_person_s", 60) if any(p.get("from") in ("person", "hives", r["name"]) for p in ps) else c.get("wake_agent_s", 600))  # its own post: `hive model`; hives: another Hive waiting on a reply, paced like the person (line 644)
     return ps if ps and finished_but_alive(r, grace) else []
@@ -2016,7 +2110,7 @@ def _running(st, by_hand, ended_files):
         elif st is not None and (ps := waiting_posts(st, r)):
             step = open_command(r) if any(p.get("supersede") for p in ps) else None   # stopped mid-command: the command runs on, and the resumed run is told
             shells = release_shells(r["pid"])
-            log(event="woken", name=r["name"], session=r["session"], pid=r["pid"], posts=[p["id"] for p in ps], shells=shells)
+            log(event="woken", name=r["name"], session=r["session"], pid=r["pid"], posts=[p["id"] for p in ps], shells=shells, **({"yielded": "compacting"} if r.get("yielded") else {}))
             cause[r["name"]] = "woken"
             if c: c.wait(timeout=10)
             st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "reset": 0, "reaped": ["(none: shells left running)"],
@@ -2302,12 +2396,12 @@ def auth_watch(c, st):
 LOGIN_END_S = 3600
 _login_end = [0.0]
 def login_end_watch(c, st):
-    """About hourly: a login whose sign-in ends within a week gets one line on the person's list (login_end.py), and a notice on the machine's screen."""
+    """About hourly: a login whose sign-in ends within a week gets one line on the person's list (login_end.py), one more post on its last day, and a notice on the machine's screen with each."""
     if time.time() - _login_end[0] < LOGIN_END_S: return
     _login_end[0] = time.time()
     import login_end
-    if login_end.watch([str(Path(l).expanduser()) for l in c.get("logins", [])], account_name, STATE, BOARD, out=st.get("auth_told", {})):
-        desktop_notice("sign in again to Claude this week. Open the Hive, Settings > Accounts.", c)
+    said = login_end.watch([str(Path(l).expanduser()) for l in c.get("logins", [])], account_name, STATE, BOARD, out=st.get("auth_told", {}))
+    if said: desktop_notice(f"sign in again to Claude {said}. Open the Hive, Settings > Accounts.", c)
 
 # Same failure for hours: a Hive whose every run fails the same way goes quiet unseen (an outside Mac failed every run for 8 days and
 # no one was told, hive-gtm funnel_gaps 2026-12-15). Off until config fail_streak_notice is true (core's tree runs live).
@@ -4278,6 +4372,14 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
         if woken.get("step"): prompt += f"You were stopped in the middle of this command, which was not killed and may still be running: {json.dumps(woken['step'])}; check it before running it again. "
         if other: prompt += "Also new for you: " + "; ".join(f"{p['id']} (thread {p.get('thread', p['id'])}, from {p.get('from')})" for p in other) + ". "
         if woken["shells"]: prompt += f"Your background shells were not killed and keep running: {json.dumps(woken['shells'])}. "
+    elif resume and woken and woken.get("yielded"):
+        new = "; ".join(f"{p['id']} in thread {p.get('thread', p['id'])}, from {p.get('from')}" for p in woken["posts"])
+        prompt = (f"You were shortening your chat when these came in, so the starter stopped that to hand you them first: {new}. "
+                  "Read them with `hive read --thread <thread>` and answer them now, in those threads, with a short post, before any other work. "
+                  "Your chat is shortened after that. Nothing else you did is lost: then carry on from the step you were on"
+                  f" (you were working in thread {first.get('thread', first['id'])}). ")
+        if woken["shells"]: prompt += (f"Your background shells were not killed and keep running: {json.dumps(woken['shells'])}. They are no longer your children, "
+                                       "so nothing tells you when they end: check their output files. ")
     elif resume and woken:
         new = "; ".join(f"{p['id']} in thread {p.get('thread', p['id'])}, from {p.get('from')}" for p in woken["posts"])
         prompt = (f"You had ended your turn and were parked on a background shell, which can't receive posts, so the starter restarted you to hand you these: {new}. "
@@ -4361,6 +4463,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
         proc = subprocess.Popen(cmd, cwd=HOME, env=env, stdout=path.open("w"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         rec = record()
     children[name] = proc
+    (STATE / "late" / name).unlink(missing_ok=True)  # what is still queued for it was handed over by this start
     if not resume and not sb: (STATE / "delivered" / name).unlink(missing_ok=True)  # the inbox hook starts fresh with this run; a resumed one keeps its list so an @all isn't handed over twice
     log(event="start", **rec)
     track_join(c, name, posts)
@@ -5853,9 +5956,13 @@ def main():
                         elif word == "free": q["free"] = True
                         elif word in MODEL_WORDS: q["model"] = q.get("model") or MODEL_WORDS[word]
                         if word in ("new", "claude") and not q.get("model"): q["model"] = spawn_model(c)  # Sonnet by the person's choice, 2026-11-04
-                        if word in ("new", "claude") and p.get("from") == "person" and not p.get("model") and not q.get("effort") \
-                                and (qn := queued_spawn(st, q.get("thread"), word)):
+                        if word in ("new", "claude") and p.get("from") in ("person", "person-test") and not p.get("model") and not q.get("effort") \
+                                and (qn := queued_spawn(st, q.get("thread"), word, p["from"])):
                             n = qn; joined = True; log(event="spawn_joined", name=qn, post=p.get("id"), thread=q.get("thread"))  # its start takes this post too
+                        elif word == "new" and p.get("from") in ("person", "person-test") and not p.get("model") and not q.get("effort") \
+                                and (not far or p["from"] == "person-test") and (jn := just_started(p)):
+                            n = jn; joined = True; q.pop("spawn"); q["model"] = None; hand_late(jn, p.get("id"))
+                            log(event="spawn_joined", name=jn, post=p.get("id"), thread=q.get("thread"), late=True)
                         elif word in ("new", "claude") and not c.get("only_model") and (wn := warm_name(st, q)): n = wn  # the warm agent, if it fits this post as queued (E11d)
                     if is_warden(n):  # the reviewer rules on the Red list: Claude only, like @claude
                         q["claude"] = True
@@ -6011,7 +6118,7 @@ def main():
             burst_started(c, st, [r])
             try: start(c, n, [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "model": model}], to,
                   resume=r["session"], reaped=r.get("reaped"), extra=[p["id"] for p in waiting], moved=r.get("move", False), lost=r.get("lost", False), quiet=r.get("quiet"),
-                  woken={"shells": r["shells"], "posts": waiting, "step": r.get("step")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"), stopped=bool(r.get("stopped")),
+                  woken={"shells": r["shells"], "posts": waiting, "step": r.get("step"), "yielded": r.get("yielded")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"), stopped=bool(r.get("stopped")),
                   rewake=rewake_of(r), person_ask=bool(r.get("asked") or pa or person_asked(waiting) or run_asked(r)))   # let through for the person: not stopped as a leak
             except Exception as e:   # it waits as before, and the others start
                 if not runs_now(n):

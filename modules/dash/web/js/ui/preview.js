@@ -12,6 +12,7 @@ import { href } from "../core/router.js";
 import { sideViewer, sideLeave } from "./docviewer.js";
 import { KB_API } from "./kbapi.js";
 import { S, can, heldStill } from "../core/store.js";
+import { agentish } from "../core/model.js";
 import { linksNamed } from "./markdown.js";
 import { sideOn, onBack } from "./chatlook.js";
 import { isZip, isSet, maybeSet, askSet } from "./gerbersets.js";
@@ -203,6 +204,35 @@ function postFile(id, name, tries = 0) {
   if (tries < 25) setTimeout(() => postFile(id, name, tries + 1), 300);
 }
 
+// An agent that changes a page or a file it sent posts it again under the same name, and each post keeps its own copy, so the one open here never
+// changes. This is the newest later copy in the same conversation, or null: only an agent's (your own drawings and screenshots,
+// which the dash and Edit mode post too, all share a few names), and a picture only from the agent that sent it (two agents' after.png are two pictures).
+function newerOf(it) {
+  if (!it || !it.id || it.kb || it.doc || it.chat || it.box) return null;
+  const p0 = S.byId && S.byId[it.id], posts = (p0 && (S.threads.get(p0.thread) || {}).posts) || [], name = String(it.name).toLowerCase(), pic = kindOf(it.name) === "image";
+  for (let i = posts.length - 1; i >= 0 && posts[i] !== p0; i--) {
+    const p = posts[i]; if (p.ev || !agentish(p.from) || p.id === it.id || !(p.t >= p0.t) || (pic && p.from !== p0.from)) continue;
+    const f = (p.files || []).find(x => String(x.name).toLowerCase() === name); if (f) return { id: p.id, name: f.name, t: p.t };
+  }
+  return null;
+}
+// It is said above the file, not swapped in: a page may hold what you typed. The line goes between the head and the body, so the page under it isn't moved or loaded again.
+function newerNote() {
+  if (!P.root) return;
+  const it = P.list ? null : P.items[P.i], nw = newerOf(it), old = P.root.querySelector(":scope > .pv-newer"), k = nw && keyOf(it) + ">" + keyOf(nw);
+  if (old && old._k === k) return;
+  const had = old && old.contains(document.activeElement); if (old) old.remove();
+  if (!nw) return;
+  const page = kindOf(it.name) === "html";
+  const b = h("button", { type: "button", class: "dv-link", onclick: () => {
+    const now = newerOf(P.items[P.i]) || nw, all = postItems(now.id); if (!all) return;
+    openPreview(all, Math.max(0, all.findIndex(x => x.name === now.name))); if (P.root) P.root.focus({ preventScroll: true });
+  } }, "Show the latest");
+  const el = h("p", { class: "dv-note pv-newer", "data-tone": "warn", role: "status" },
+    h("span", null, page ? "There is a newer version of this page. It won't have what you typed here." : "There is a newer version of this file."), b);
+  el._k = k; P.head.after(el); if (had) b.focus({ preventScroll: true });
+}
+
 // The Edit tab with unsaved text: anything that would replace or close it asks first (and a reload or a closed tab, the browser's own question).
 const editing = () => { const ed = P.body && P.body.querySelector(".pv-ed"); return ed && ed._ed && ed._ed.dirty() ? ed : null; };
 const leaveOk = () => !editing() || confirm(tr("Leave without saving? Your changes to this file will be lost."));
@@ -244,7 +274,7 @@ export function openFiles(auto, all, stay) {   // stay: drawn again for the conv
   const beside = auto === "float" && besideRoom();   // the chat's own panel with room beside the messages stays open, however it was opened
   P.root.setAttribute("aria-label", tr(sideOn() && (auto || (SHEET.matches && !all)) ? "This chat" : "Files")); P.root.dataset.kind = "files"; delete P.root.dataset.chat; P.foot.hidden = true;
   P.hand = auto === "float" && !beside; P.auto = !!auto; P.root.toggleAttribute("data-auto", P.auto); P.root.toggleAttribute("data-hand", P.hand); placeFiles(); watchCol(); sideMark();   // the small card (components.css): by itself or from the head's button; else the side panel
-  mark();
+  mark(); newerNote();
   import("../preview/files.js").then(m => { if (P.root && P.list) m.drawFiles(P.head, P.body, { open: openPreview, close: closePreview, side: P.auto || (SHEET.matches && !all) }); });
   if (auto !== true && !stay) P.root.focus({ preventScroll: true });
 }
@@ -274,6 +304,7 @@ const drawSideSoon = () => { if (!sideT) sideT = setTimeout(() => { sideT = 0; s
 onBack(drawSideSoon);
 const sideMark = () => document.body.toggleAttribute("data-chatside", !!(P.root && P.list && P.auto && !P.hand && sideOn()));   // the head's own line gives way to it (chat.css)
 export function autoFiles(key) {
+  newerNote();   // each render of the conversation: a copy that just arrived is said over the open one
   if (key === autoFor && P.root && P.list && sideOn()) drawSideSoon();
   const s = threadShelf(false), sig = s.files.length + " " + s.links.length + " " + Math.max(-1, ...[...s.files, ...s.links].map(x => x.seq));
   const same = key === autoFor; if (same && sig === autoSig) return; autoFor = key; autoSig = sig;
@@ -592,6 +623,7 @@ async function show(k, sure) {
   const it = P.items[P.i], my = ++P.seq;
   if (it.chat) P.root.dataset.chat = it.chat; else delete P.root.dataset.chat;   // the conversation shown here: its row in the list doesn't call your words in it a left draft (views/comms.js)
   P.ctl && P.ctl.abort(); P.ctl = new AbortController(); clearTimeout(P.live);
+  newerNote();
   if (it.doc) { unmark(); addr(); return showDoc(it); }
   if (it.tools === true) { sideLeave(); unmark(); return showTools(it); }   // true marks Your tools (mcptry.js ITEM); a conversation's tools is its header buttons function (quick.js openConv), not this panel (12-11 nightly: Comment drew Your tools and threw)
   if (it.chat) {   // a side chat about this conversation (ui/sidechat.js): the person, 11251257161d
@@ -630,6 +662,7 @@ async function show(k, sure) {
   }
   if (own) { P.root.dataset.kind = kindOf(it.name); page ? 0 : header(it, r); } else header(it, r);
   P.body.replaceChildren(r.node);
+  if (it.onshown && r.text != null && !r.node.querySelector(".pv-cut")) it.onshown(r.node);   // all of its text is here: not a file that failed, and not a part of one (ui/stepask.js; message.js opens its fold)
   if (page) return;
   marks(it, r); P.mk && P.mk.refresh && P.mk.refresh();
   live(it, my, { t: 0, size: 0 });

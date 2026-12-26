@@ -69,7 +69,7 @@ const SELF = {
   "All projects": "Todos los proyectos", "All of": "Todo", "Files in this chat": "Archivos de esta conversación", "Project files": "Archivos del proyecto",
   "Boards, models, chips and simulations": "Placas, modelos, chips y simulaciones", "Mechanical": "Mecánica", "Chips": "Chips", "Chip": "Chip",
   "Simulations": "Simulaciones", "Simulation": "Simulación", "Drawings": "Dibujos", "Pictures": "Imágenes", "Other copies": "Otras copias", "These copies can't be read now, so a newer version may be missing:": "Estas copias no se pueden leer ahora, así que puede faltar una versión más nueva:", "Path": "Ruta",
-  "Merged": "Integrada", "into main": "en main", "not yet": "todavía no", "in progress": "en curso", "Being worked on now": "Se está trabajando en él ahora", "not committed": "sin confirmar", "Not committed": "Sin confirmar", "Not in a revision yet": "Todavía no está en ninguna revisión", "Newer work isn't committed yet": "Hay trabajo más nuevo sin confirmar",
+  "Merged": "Integrada", "into main": "en main", "not yet": "todavía no", "in progress": "en curso", "Being worked on now": "Se está trabajando en él ahora", "Being changed now": "Se está cambiando ahora", "not committed": "sin confirmar", "Not committed": "Sin confirmar", "Not in a revision yet": "Todavía no está en ninguna revisión", "Newer work isn't committed yet": "Hay trabajo más nuevo sin confirmar",
   "Changed since you last looked": "Cambió desde la última vez que lo miraste", "Opening": "Abriendo", "Saved by": "Guardado por", "Show it": "Mostrarla", "Go back": "Volver",
   "Fit (F)": "Ajustar a la vista (F)", "Zoom in (+)": "Acercar (+)", "Zoom out (-)": "Alejar (-)",
   "The newest save doesn't open, so this is the last good one": "Lo último guardado no abre; esta es la última versión buena",
@@ -81,7 +81,7 @@ const SELF = {
   "History ([ and ] step)": "Historial ([ y ] lo recorren)", "Reading the history…": "Leyendo el historial…", "The history couldn't be read:": "No se pudo leer el historial:",
   "What changed since": "Qué cambió desde entonces", "Open the newest": "Abrir la más reciente", "Newer work is in progress": "Hay trabajo más nuevo en curso", "another version": "otra versión", "trial version": "versión de prueba", "Press to see its history": "Pulsa para ver su historial",   // preview/sent.js
   "What changed": "Qué cambió", "What changed here": "Qué cambió aquí", "Compare with newest": "Comparar con la más reciente", "This is the newest": "Esta es la más reciente",
-  "changed:": "cambió:", "older revision": "revisión anterior", "Separate copy": "Copia aparte", "Open the design": "Abrir el diseño", "Compare revisions": "Comparar revisiones", "Overlay": "Superpuestas", "Slider": "Cortina", "Side by side": "Lado a lado",
+  "changed:": "cambió:", "older revision": "revisión anterior", "Separate copy": "Copia aparte", "Newer draft": "Borrador más nuevo", "A newer draft exists": "Hay un borrador más nuevo", "Open the draft": "Abrir el borrador", "Open the design": "Abrir el diseño", "Compare revisions": "Comparar revisiones", "Overlay": "Superpuestas", "Slider": "Cortina", "Side by side": "Lado a lado",
   "Compare with": "Comparar con", "3D model, two revisions": "Modelo 3D, dos revisiones", "new shape": "forma nueva", "another colour": "otro color", "material added": "material añadido", "material removed": "material quitado",
   "Volume": "Volumen", "1 part is the same": "1 pieza sin cambios", "1 part has a name now": "1 pieza ya tiene nombre", "1 part has no name now": "1 pieza ya no tiene nombre", "the model is gone; open the file again": "el modelo ya no está; vuelve a abrir el archivo",
   "After": "Después", "Previous change (P)": "Cambio anterior (P)", "Next change (N)": "Cambio siguiente (N)", "Move between before and after": "Mover entre antes y después",
@@ -142,6 +142,16 @@ const SELF = {
   "part of the layout is gone; open the file again": "falta una parte del trazado; abre el archivo otra vez",
   "This browser can't draw a chip: it has no WebGL 2, or it is switched off.": "Este navegador no puede dibujar un chip: no tiene WebGL 2 o está desactivado.",
   // a board's Gerbers (preview/gerbers.js, preview/gerberdraw.js); what the files lack is said by gerber.py
+  // the Download drawer (preview/fabget.js), and what gerber.py's order() says
+  "Newest version": "Versión más reciente", "The version you have open": "La versión que tienes abierta", "Made from the board now": "Hechos ahora a partir de la placa", "Made from this version": "Hechos a partir de esta versión",
+  "Looking for saved files…": "Buscando archivos guardados…", "Couldn't look for saved files:": "No se pudieron buscar archivos guardados:", "No fab files are saved with this version.": "Esta versión no tiene archivos de fabricación guardados.",
+  "Gerbers and drill files": "Gerbers y archivos de taladrado", "Gerbers, drill file, placement file and parts list": "Gerbers, archivo de taladrado, archivo de posiciones y lista de piezas",
+  "No placement file is saved with them.": "No hay archivo de posiciones guardado con ellos.", "No parts list is saved with them.": "No hay lista de piezas guardada con ellos.", "Read before you order:": "Léelo antes de hacer el pedido:",
+  "Left out, as they may be another board's or another version's:": "No se incluyen, porque pueden ser de otra placa o de otra versión:", "Saved at another time than the Gerbers:": "Guardados en otro momento que los Gerbers:",
+  "The files made from the board have every part the board file says to fit. The saved ones may leave some out.": "Los archivos hechos a partir de la placa incluyen todas las piezas que el archivo de la placa dice montar. Los guardados pueden omitir algunas.",
+  "Whether they still match the board isn't checked while an older version is open.": "No se comprueba si aún coinciden con la placa mientras hay una versión anterior abierta.",
+  "Making the files…": "Haciendo los archivos…", "Packing…": "Preparando el zip…", "Couldn't make the download": "No se pudo preparar la descarga",
+  "KiCad's placement file can count turns another way than the factory. Check how the parts sit in the factory's preview before you order.": "El archivo de posiciones de KiCad puede contar los giros de otra manera que la fábrica. Comprueba cómo quedan las piezas en la vista previa de la fábrica antes de hacer el pedido.",
   "Gerber file": "Archivo Gerber", "Gerber job": "Trabajo Gerber", "Chip layout": "Diseño de chip", "KiCad design": "Diseño de KiCad", "can't be read": "no se puede leer", "1 file is cut off": "1 archivo está cortado",
   "These are the files in the zip. They haven't been checked against a board.": "Estos son los archivos del zip. No se han comparado con ninguna placa.",
   "This file and the ones beside it. They haven't been checked against a board.": "Este archivo y los que están junto a él. No se han comparado con ninguna placa.",
@@ -243,6 +253,7 @@ const SELF = {
     [/^Revision (\d+) didn't change the board\.$/, "La revisión $1 no cambió la placa."],
     [/^Revision (\d+) didn't change the schematic\.$/, "La revisión $1 no cambió el esquema."],
     [/^(.+) couldn't open it:$/, "$1 no pudo abrirlo:"],   // preview/design.js, with the name of the program
+    [/^Newer draft of (.+)$/, "Borrador más nuevo de $1"],
     [/^Separate copy of (.+)$/, "Copia aparte de $1"],
     [/^(.+) was saved$/, "$1 se guardó"],
     [/^Revision (\d+) saved$/, "Revisión $1 guardada"],

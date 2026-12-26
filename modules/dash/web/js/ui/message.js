@@ -6,7 +6,7 @@
 import { h, copyText, tr, morph, lit } from "../core/dom.js";
 import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
-import { jobNotice, isScript, isAgent, isWarden, isRunning, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
+import { jobNotice, isScript, isAgent, isWarden, isRunning, summing, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName } from "../core/foci.js";
 import { clock, stamp, now, short, mdPlain, fenceWords, ago, DAY, MIN, fix, int } from "../core/format.js";
 import { markdown, mdCut, filesNamed, mdStream } from "./markdown.js";
@@ -20,7 +20,8 @@ import { boxOrigin } from "./rootbox.js";
 import { askQuote, selected } from "../rich/ask.js";
 import { pickBar, picked } from "./pick.js";
 import { wordAsked, wordButton, approvalLine, cardSig, rootApproval, THREAD_ID } from "./rootword.js";
-import { pendingCards } from "./approvals.js";
+import { pendingCards, newerCard } from "./approvals.js";
+import { stepAsk, stepText, stepBar, stepSig } from "./stepask.js";
 import { voiceMemo, VOICE } from "./voicememo.js";
 import { readAloud, stopReading, reading } from "./speak.js";
 import { openPreview, openDoc, previewKey, kindOf, badgeOf, remember, isDesign, maybeDesign } from "./preview.js";
@@ -75,7 +76,7 @@ async function pollSigned() {
 export const signedMark = p => SIGS.marks[p.id] === "pinned" ? h("span", { class: "msg-sig", role: "img", "aria-label": "signed", title: "Signed with a key root pinned to this Hive. It shows who wrote this, nothing more." }, "✓") : null;
 
 /** What read marks currently depend on, as a string to compare. */
-export const marksSig = () => SIGS.sig + DELIV.sig + JSON.stringify((S.live && S.live.pending) || []) + cardSig();   // and what the approval lines say (rootword.js approvalLine)
+export const marksSig = () => SIGS.sig + DELIV.sig + JSON.stringify((S.live && S.live.pending) || []) + ((S.live && S.live.agents) || []).filter(summing).map(a => a.name) + cardSig() + stepSig();   // and what the approval lines say (rootword.js approvalLine)
 
 /** Where a post stands with one recipient: {key: seen|interrupt|waiting|queued|unseen, tone, text}. null when it doesn't apply.
  *  seen says when it reached the agent when that is known: the hook's time, or the start of the session that had it. */
@@ -106,7 +107,7 @@ export function delivery(p, m, past = []) {
   // The Interrupt button's post: the starter stops a long command the agent is waiting on, so it reads this at once.
   if (p.interrupt && isRunning(m)) return { key: "interrupt", tone: "info", text: `Interrupt sent · asking ${m} to stop its step`, who: m };
   // A running agent gets the post from its hook after its current step, even while the starter also holds it for the next start.
-  if (isRunning(m)) return { key: "waiting", tone: "quiet", text: `Sent · reaches ${m} after its current step`, who: m };
+  if (isRunning(m)) { const sum = !!summing(S.running.get(m)); return { key: "waiting", tone: "quiet", text: sum ? `Sent · ${m} reads it when its summary is done` : `Sent · reaches ${m} after its current step`, who: m, sum }; }
   // held for a run stopped at a usage limit: it reads this when that run carries on, which can be days away (a model's own share), so the receipt
   // names that time, from the function the line over the box uses (core/model.js parkedCarry, HA-16); "to start" read as seconds
   if (queued) { const co = parkedCarry(m), at = co && !co.room ? co.at : null;
@@ -160,7 +161,7 @@ export function messageReceipt(p) {
   else if (top.key === "queued") {   // a held message names its agent as the rest do (X: no code in the app look) and, when its run is paused at a limit, when it reads it (HA-16)
     const at = same.length < 2 && top.at, words = top.waking ? `Waking ${X}…` : !top.start ? top.text : top.held ? (at ? `Waiting for ${X} · it reads this after ${stamp(at)}` : `Waiting for ${X} · it reads this when ${X} ${same.length > 1 ? "are" : "is"} free`) : `Waiting for ${X} to start`;
     el.dataset.tone = "warn"; if (at) el.dataset.at = String(at); el.append(h("span", { class: "st", "data-tone": "warn", "aria-hidden": "true" }), h("span", null, words)); }
-  else if (top.key === "waiting") { el.dataset.tone = "warn"; el.append(h("span", { class: "st", "data-tone": "warn", "aria-hidden": "true" }), h("span", null, `Queued · ${X} reads it after its current step`)); }
+  else if (top.key === "waiting") { el.dataset.tone = "warn"; el.append(h("span", { class: "st", "data-tone": "warn", "aria-hidden": "true" }), h("span", null, same.length < 2 && top.sum ? `Queued · ${X} reads it when its summary is done` : `Queued · ${X} reads it after its current step`)); }
   else if (stopped) {
     const t = cut.t || 0; el.dataset.int = "";
     el.append(icon("stop"), h("span", null, `Read · ${X} stopped its step${t ? " at " + clock(t) : ""}`));
@@ -444,9 +445,15 @@ function body(p, ws) {
   }
   return el;
 }
+/** A message about a script to approve shows all of it: its long code block opens by itself (clicks are delegated, so the button's own handler is called). */
+function whole(el) {
+  for (const b of el.querySelectorAll(".rc-foldb")) if (b._on && b._on.click) b._on.click({}, b);
+  return el;
+}
 function bodyOf(p, ws) {
   if (SOURCE.has(p.id)) return sourceView(p, ws);
-  const t = chatText(p);
+  const t = stepText(p, chatText(p));
+  if (stepAsk(p)) return whole(h("div", { class: "msg-b" }, markBody(mdIn(t, p), ws)));
   if (readLen(t) > LONG) { const r = report(t, p.id, ws); if (r) return r; }
   if (!t.trim()) return (p.files || []).length ? null : h("div", { class: "msg-b" }, h("p", { class: "meta" }, "No text"));
   // A post with footnotes shows whole: head and tail parse apart, so a note hidden in the middle leaves its mark as literal text and the Sources list renumbers (E59).
@@ -634,17 +641,20 @@ const STOP_OPTS = new Map();   // how each stop was last drawn (Retry, versions)
 function stoppedSaidText(p) { const e = RAN.get(p.id), t = e && e.v && e.v.said; return typeof t === "string" && t.trim() ? t : ""; }
 export { approvalLine };
 /** On a post that asks for a `yes: …` line: Approve only while the card still waits (approvals.js pendingCards); once the person's press counts,
- *  a quiet "Approved · time". Withdrawn, replaced or sent as an ordinary message: nothing (their own line below says so). null for other posts.
+ *  a quiet "Approved · time". Asked again further down: a link to the message that has the button now (test round J22, 121220455df6). Withdrawn or
+ *  sent as an ordinary message: nothing (their own line below says so). null for other posts.
  *  The wrapper stays on the post so that comms.js can redraw it when the press arrives. */
 export function wordAct(p) {
+  const slot = kid => h("div", { class: "msg-wordslot", "data-key": "word" }, kid);
+  if (stepAsk(p)) return slot(stepBar(p, shown => openPreview(items(p).slice(0, 1).map(it => ({ ...it, onshown: el => { whole(el); if (!el.querySelector(".rc-foldb")) shown(); } })), 0)));   // the Hive's message about a script: its own Approve and Deny (stepask.js)
   const line = wordAsked(p);
   if (!line) return null;
-  const slot = kid => h("div", { class: "msg-wordslot", "data-key": "word" }, kid);
   if (!THREAD_ID.test(p.th || "") || pendingCards(p.th).some(c => c.p.id === p.id)) return slot(wordButton(p));
   const norm = t => String(t || "").split(/\s+/).filter(Boolean).join(" ").toLowerCase(), words = norm(line);
   const press = S.posts.filter(q => q.th === p.th && q.from === "person" && q.t >= p.t && norm(q.text) === words)
-    .find(q => approvalLine(q)?.dataset.tone === "good");
-  return slot(press ? h("p", { class: "msg-approved meta" }, icon("check"), ` Approved · ${clock(press.t)}`) : null);
+    .find(q => approvalLine(q)?.dataset.tone === "good"), newer = press ? null : newerCard(p);
+  return slot(press ? h("p", { class: "msg-approved meta" }, icon("check"), ` Approved · ${clock(press.t)}`) : newer ? button("Approve on the newer message", () => jump(newer.p.id, newer.p.th),
+    { kind: "quiet", size: "s", cls: "msg-newer", title: "Scroll the conversation to this card's message" }) : null);
 }
 export function message(p, opts = {}) {
   if (!S.app.app) return devMessage(p, opts);

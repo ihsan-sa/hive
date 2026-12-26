@@ -6,7 +6,7 @@ import { PARTS, whose } from "./offline.js";
 
 const AT_ONCE = 3;
 /** The kept parts, or null: no Cache API on a plain http page, or this sign-in isn't one that may keep them. Another owner's parts go first. */
-async function open(may) {
+export async function openParts(may) {
   try {
     const who = await whose();
     if (!who || !may() || typeof caches === "undefined") return null;
@@ -26,7 +26,7 @@ async function one(jget, c, path, [from, upto, tag]) {
 /** The board's and the log's items before those bytes, as [{items}, {items}], null for one whose upto is 0. may(): whether this sign-in may keep them. */
 export async function oldParts(jget, boardUpto, logUpto, may) {
   const all = [["/api/board", boardUpto], ["/api/log", logUpto]], whole = () => Promise.all(all.map(([p, n]) => n ? jget(`${p}?from=0&upto=${n}`) : null));
-  const c = await open(may); if (!c) return whole();
+  const c = await openParts(may); if (!c) return whole();
   let v; try { v = await jget(`/api/old-parts?board=${boardUpto}&log=${logUpto}`); } catch (e) { return whole(); }
   const lists = [v.board, v.log]; if (!lists.every(Array.isArray)) return whole();
   const jobs = [], out = all.map(() => []);
@@ -37,7 +37,7 @@ export async function oldParts(jget, boardUpto, logUpto, may) {
     if (end < n) jobs.push(async () => { out[i][k] = (await jget(`${p}?from=${end}&upto=${n}`)).items; });
   });
   await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let j; (j = jobs.shift());) await j(); }));
-  const named = new Set(["who", ...lists.flat().map(r => r[2])]);
+  const named = new Set(["who", "usage", ...lists.flat().map(r => r[2])]);
   c.keys().then(ks => Promise.all(ks.filter(k => !named.has(k.url.split("/").pop())).map(k => c.delete(k)))).catch(() => {});
   return all.map(([, n], i) => n ? { items: out[i].flat() } : null);
 }

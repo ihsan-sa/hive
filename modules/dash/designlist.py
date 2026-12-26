@@ -242,7 +242,7 @@ def _root(c):
             except (OSError, ValueError, AttributeError, TypeError): pass
         was = _ROOT.get(k)
     if was and abs(now - was[1]) < (86400 if sure(was[0]) else 600): return was[0]
-    try: v = "" if (c / "shallow").exists() else " ".join(sorted(D._git(c.parent if c.name == ".git" else c, "rev-list", "--max-parents=0", "HEAD", timeout=20).decode().split()))
+    try: v = "" if (c / "shallow").exists() else " ".join(sorted(D._git(c.parent if c.name == ".git" else c, "rev-list", "--max-parents=0", "HEAD", timeout=20, walk=True).decode().split()))
     except TROUBLE: v = ""
     if not v and was and sure(was[0]): v, now = was[0], now - 86400 + 600
     if not v:
@@ -482,7 +482,7 @@ def _index(tree):
         c = _IDX.get(tree)
         if c and c[0] == k: return c[1]
     out, last = {}, None
-    raw = D._git(tree, "ls-files", "-s", "--debug", "-z", "--", *SPEC).decode("utf-8", "surrogateescape")
+    raw = D._git(tree, "ls-files", "-s", "--debug", "-z", "--", *SPEC, walk=True).decode("utf-8", "surrogateescape")
     for part in raw.split("\0"):   # "MODE BLOB STAGE\tPATH" NUL "  ctime: s:ns\n  mtime: s:ns\n ... size: N\tflags: F\n" then the next one's head
         m = re.search(r"\n?  mtime: (\d+):(\d+)\n.*?  size: (\d+)\t[^\n]*\n", part, re.S)
         if m and last: out[last[0]] = (last[1], int(m[3]), int(m[1]) * 10**9 + int(m[2]))
@@ -498,7 +498,7 @@ def _commit(tree, sha):
     with _L:
         if sha in _TREE: return _TREE[sha]
     out = {}
-    for e in D._git(tree, "ls-tree", "-r", "-z", "--full-tree", sha).split(b"\0"):
+    for e in D._git(tree, "ls-tree", "-r", "-z", "--full-tree", sha, walk=True).split(b"\0"):
         meta, _, name = e.partition(b"\t"); a = meta.split()
         if len(a) == 3 and a[1] == b"blob" and a[0] != b"120000" and _ours(p := name.decode("utf-8", "surrogateescape")): out[p] = a[2].decode()
     with _L:
@@ -520,7 +520,7 @@ def _untracked(name, tree, repo=True):
     except OSError: busy = False
     out = {}
     if busy:
-        try: out = {p: None for p in D._git(tree, "ls-files", "-o", "--exclude-standard", "-z", "--", *SPEC, timeout=20).decode("utf-8", "surrogateescape").split("\0") if p}
+        try: out = {p: None for p in D._git(tree, "ls-files", "-o", "--exclude-standard", "-z", "--", *SPEC, timeout=20, walk=True).decode("utf-8", "surrogateescape").split("\0") if p}
         except TROUBLE: pass
         if len(out) > 4000: out = {}
     out = {**out, **_runs(tree), **_built(tree, {**_index(tree), **out})}
@@ -578,12 +578,12 @@ def _put_in(tree, late):
     if not late: return []
     was, asks = {}, []
     try:
-        for l in D._git(tree, "log", "-g", "--all", "--no-show-signature", "--format=%at %ct %H", timeout=60).decode().splitlines():
+        for l in D._git(tree, "log", "-g", "--all", "--no-show-signature", "--format=%at %ct %H", timeout=60, walk=True).decode().splitlines():
             at, ct, sha = l.split(); was.setdefault(at, set()).add((int(ct), sha))
         for i, (at, b, p, *_) in enumerate(late):
             if len(was.get(at, ())) > 1 and "\n" not in p: asks += [(i, b, ct, f"{sha}:{p}") for ct, sha in was[at]]
         if not asks: return [None] * len(late)
-        has = D._git(tree, "cat-file", "--batch-check=%(objectname)", data="".join(q + "\n" for *_, q in asks).encode("utf-8", "surrogateescape"), timeout=60).decode("utf-8", "replace").splitlines()
+        has = D._git(tree, "cat-file", "--batch-check=%(objectname)", data="".join(q + "\n" for *_, q in asks).encode("utf-8", "surrogateescape"), timeout=60, walk=True).decode("utf-8", "replace").splitlines()
     except (*TROUBLE, ValueError): return [None] * len(late)
     out = [None] * len(late)
     for (i, b, ct, _), h in zip(asks, has):
@@ -608,7 +608,7 @@ def _history(common, tree, tips):
     revs = "".join(t + "\n" for t in new) + "".join("^" + t + "\n" for t in h["tips"])
     cut = os.urandom(8).hex()   # no commit's title can hold it
     raw = D._git(tree, "log", "--stdin", "--ignore-missing", "-c", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames", "--raw", "--no-abbrev", "-z",
-                 f"--format=%x01{cut}%h%x02%at%x02%ct%x02%s%x03{cut}", data=(revs + "--\n" + "".join(s + "\n" for s in SPEC)).encode(), timeout=180).decode("utf-8", "surrogateescape")
+                 f"--format=%x01{cut}%h%x02%at%x02%ct%x02%s%x03{cut}", data=(revs + "--\n" + "".join(s + "\n" for s in SPEC)).encode(), timeout=180, walk=True).decode("utf-8", "surrogateescape")
     blobs = {p: dict(bs) for p, bs in h["blobs"].items()}; now = int(time.time()); late = []   # late: what is in a commit made well after its author's time
     def put(b, p, t, c, title):
         bs = blobs.setdefault(p, {})
@@ -725,9 +725,49 @@ def _pair(name, x, vs, y, ys, mg, fam, blobs):
     d["beside"] = dict.fromkeys(y["files"], {"at": [n for o in like for n in o["where"]], "merged": any(o["merged"] for o in like)}); return d
 
 
+def _whole_board(rel, ref=""):
+    """(the names of a board's parts, how many pieces of wire it has) at a path from home, or as merged at ref. Kept while the file stays as it is."""
+    f = D.at(D.HOME / rel, None, ref) if ref else D.HOME / rel; s = f.stat(); k = str(f), s.st_mtime_ns, s.st_size
+    with _L: got = _WHOLE.get(k)
+    if got is None:
+        if s.st_size > BIG: return frozenset(), 0
+        b = f.read_bytes(); got = frozenset(re.findall(rb'\((?:property "Reference"|fp_text reference) "?([^"\s)]+)', b)), len(re.findall(rb"\n(?:\t|  )\((?:segment|arc)\b", b))
+        with _L:
+            if len(_WHOLE) > 500: _WHOLE.clear()
+            _WHOLE[k] = got
+    return got
+_WHOLE = {}
+
+
+def _next(name, d, xs, src, merged, idx, blobs, mg, fam):
+    """The board among a design's trials (xs) that the work has gone on in, as _open() names it with t, draft, title and main, or None: saved after the design,
+    never the design's own content, with nearly all its parts and as much wire. A trial of one corner, or one that starts over, is not it,
+    nor is a file that was never committed: a simulation makes itself such boards by the dozen."""
+    held = {b for p in (d["main"], *d.get("beside", ())) for b in blobs.get(p, ())}; left = time.time() - STALE if merged else 0; late = []
+    for x in xs:   # a first look at the times alone: there can be hundreds
+        p = x["main"]; bs = blobs.get(p)
+        if not bs: continue
+        t = bs[merged[3][p]][0] if merged and merged[3].get(p) in bs else 0
+        for n, _ in src:
+            e = idx[n][0].get(p)
+            if e is None and p not in idx[n][1]: continue
+            try: s = (fam["trees"][n] / p).lstat()
+            except OSError: continue
+            t = max(t, bs[e[0]][0] if e and (e[1], e[2]) == (s.st_size, s.st_mtime_ns) and e[0] in bs else s.st_mtime)
+        if t > d["t"]: late.append((t, p, x))
+    found = [(v["saved"], x, v) for _, _, x in sorted(late, key=lambda r: r[:2], reverse=True)[:12] for v in _versions(x, fam, src, merged, idx, blobs)[:1]
+             if v["saved"] > d["t"] and (v["merged"] or v["saved"] >= left) and v["files"][x["main"]] not in held]
+    for t, x, v in sorted(found, key=lambda r: r[0], reverse=True):
+        try:
+            o = _open(name, x, v, mg, fam); mine, wire = _whole_board(d["path"], d.get("ref", "")); its, w = _whole_board(o["path"], o.get("ref", ""))
+            if mine and len(mine & its) >= .95 * len(mine | its) and w >= .9 * wire: return {**o, "t": t, "draft": v["draft"], "title": v["title"], "main": x["main"]}
+        except (*TROUBLE, KeyError): continue   # one that can't be read is no draft to offer
+    return None
+
+
 def read(name):
-    """One project: {project, designs: [...], t}. A design: {kind, name, in, main, home, t, path, ref, draft, merged, copy, who, chat, copies, more, trials}.
-    path (from home) and ref open its newest version; copy names the folder it is in when that isn't the merged one."""
+    """One project: {project, designs: [...], t}. A design: {kind, name, in, main, home, t, path, ref, draft, merged, copy, who, chat, copies, more, trials, next}.
+    next: a trial of a board that has gone on past it (_next), when there is one. path (from home) and ref open its newest version; copy names the folder it is in when that isn't the merged one."""
     fam = families().get(name)
     if not fam: raise D.Gone("no such project")
     with _L: lk = _LOCKS.setdefault(name, threading.Lock()); c = _OUT.get(name)
@@ -762,9 +802,9 @@ def read(name):
         paths = set(merged[3]) if merged else set()
         for ix, new in idx.values(): paths.update(ix); paths.update(new)
         paths = {p for p in paths if D.ALLOWED(("projects", *p.split("/")))}   # before they are grouped: a design's own files aren't named after a hidden one
-        out, tries, way, folds = [], {}, {}, {}; found = group(sorted(paths), _names(fam, src, merged, idx)); later = {x["of"]: x for x in found if x["fold"] and x.get("latest")}
+        out, tries, way, folds, whole = [], {}, {}, {}, {}; found = group(sorted(paths), _names(fam, src, merged, idx)); later = {x["of"]: x for x in found if x["fold"] and x.get("latest")}
         for x in found:
-            if x["fold"] and x.get("of"): tries[x["of"]] = tries.get(x["of"], 0) + 1; folds.update(dict.fromkeys(x["files"], x["of"])); continue
+            if x["fold"] and x.get("of"): tries[x["of"]] = tries.get(x["of"], 0) + 1; folds.update(dict.fromkeys(x["files"], x["of"])); x["kind"] == "board" and x["main"].endswith("_pcb") and whole.setdefault(x["of"], []).append(x); continue
             if x["fold"] and not x.get("way"): tries[None] = tries.get(None, 0) + 1; continue
             vs = _versions(x, fam, src, merged, idx, blobs)
             if not vs: continue
@@ -776,6 +816,9 @@ def read(name):
             ps = w.split("/"); n = len(ps) > 1 and ps[-1].lower() in SIDE and ps[-2] + " " or ""   # pll digital
             out.append(_design(name, {**x, "name": _nice(n + ps[-1])}, vs, mg, fam))
         for d in out: of = folds.get(d["main"]); d["trials"] = tries[of] - 1 if of else tries.get(d["main"], 0)   # of: the one in latest/ is the design now, and no trial
+        for d in out:
+            own = {d["main"], *d.get("beside", ())}; xs = [x for x in whole.get(folds.get(d["main"], d["main"]), ()) if x["main"] not in own] if d["main"].endswith("_pcb") else []
+            if xs and (n := _next(name, d, xs, src, merged, idx, blobs, mg, fam)): d["next"] = n
         r = {"project": name, "title": title(name), "designs": sorted(out, key=lambda d: -d["t"]), "loose": tries.get(None, 0), "copies": len(src), "merged": mg[0] if mg else None, "repo": repo, "at": time.time(), "folds": folds, "left": sorted(lost)}   # left: what couldn't be read, so may hold a newer version
         with _L: _OUT[name] = (time.monotonic(), r)
         _sum_up(name, r["designs"]); return r
@@ -796,7 +839,9 @@ def page(name, ok=lambda parts: True):
     def one(d):
         d = {k: v for k, v in d.items() if k not in ("all", "at", "past")}; d["beside"] = [f for f in d.get("beside", ()) if see(d["base"] + f)]; d["files"] = [f for f in d["files"] if see(d["base"] + f)]
         d["more"] = {k: fs for k, ps in d["more"].items() if (fs := [f for f in ps if see(d["base"] + f)])}
-        d["copies"] = [c for c in d["copies"] if see(c["path"])]; return d
+        d["copies"] = [c for c in d["copies"] if see(c["path"])]
+        if d.get("next") and not see(d["next"]["path"]): del d["next"]
+        return d
     return {**{k: v for k, v in r.items() if k != "folds"}, "left": [n for n in r["left"] if ok(["projects", *n.split("/")])], "designs": [one(d) for d in r["designs"] if see(d["path"])]}
 
 
@@ -818,7 +863,7 @@ def _met(rel, c):
 def newer(rel, ref=""):
     """Whether the version at a path (and ref) is the design's newest: None while that isn't known yet, {} when it is, else the newest one as
     _open() names it, with t, draft and title. A file beside the design (a trial) is no version of it: then it is the design, with
-    its name as `of`; but the board of its name in latest/ is (_pair). It never waits: an open viewer asks every few seconds, and a read older than AGAIN goes on behind."""
+    its name as `of`, and ahead when the work has gone on in it (_next); on the design itself that one is told as {"next": ...}. The board of its name in latest/ is a version (_pair). It never waits: an open viewer asks every few seconds, and a read older than AGAIN goes on behind."""
     c = canon(rel)
     if not c: return {}
     n = c[0]["name"]; met = not ref and _met(str(rel).strip("/"), c)
@@ -829,15 +874,16 @@ def newer(rel, ref=""):
     if not k: return None
     d = next((d for d in k[1]["designs"] if c[1] == d["main"] or c[1] in d["all"] or c[1] in d.get("beside", ())), None)
     give = lambda d: {k: d[k] for k in ("path", "ref", "merged", "copy", "who", "chat", "t", "draft", "title", "rev") if k in d}
+    done = lambda: {"next": give(d["next"])} if d.get("next") else {}
     its = lambda d: d["base"] + next((f for f in d["files"] if f.rsplit("/", 1)[-1] == c[1].rsplit("/", 1)[-1]), d["main"])   # a sheet opens its own sheet there
     if not d:
         of = k[1]["folds"].get(c[1]); d = next((d for d in k[1]["designs"] if of and of in (d["main"], *d["all"])), None)
         if not d: return {}
-        return {**give(d), "of": d["name"], "path": its(d)}
+        return {**give(d), "of": d["name"], "path": its(d), **({"ahead": True} if d.get("next") and d["next"]["main"] == c[1] else {})}
     copy = str(rel).strip("/")[len("projects/"):-len(c[1]) - 1]
     b = d.get("beside", {}).get(c[1])
-    if b: return {} if (b["merged"] if ref else copy in b["at"]) else {**give(d), "path": its(d), "same": (d.get("ref", ""), d["base"]) == (ref, f"projects/{copy}/")}   # same: in this very copy, so in its list of revisions too (_twin)
-    if d["merged"] if ref else copy in d["at"] or copy in d["past"]: return {}   # past: saved later than the merged one, then left (STALE); opened on purpose, it stays
+    if b: return done() if (b["merged"] if ref else copy in b["at"]) else {**give(d), "path": its(d), "same": (d.get("ref", ""), d["base"]) == (ref, f"projects/{copy}/")}   # same: in this very copy, so in its list of revisions too (_twin)
+    if d["merged"] if ref else copy in d["at"] or copy in d["past"]: return done()   # past: saved later than the merged one, then left (STALE); opened on purpose, it stays
     return give(d)
 AGAIN = 15
 
@@ -1006,7 +1052,7 @@ def _said(r, d, p, how, **more):
 
 # ---------- what the pages ask (dash.py's GET /api/cad/<what>) ----------
 SHOWN = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"}   # sent as they are; an SVG is drawn too, but its text goes through dash.py's redaction
-BRIEF = ("kind", "name", "in", "main", "path", "ref", "merged", "copy", "who", "chat", "t", "draft", "title", "rev")
+BRIEF = ("kind", "name", "in", "main", "path", "ref", "merged", "copy", "who", "chat", "t", "draft", "title", "rev", "next")
 
 
 def is_design(name): return name.lower().endswith((*EXTS, ".iges", ".igs", ".brep", ".wrl", ".vrml")) or SPAR.search(name) is not None
@@ -1100,7 +1146,7 @@ def serve(what, arg, ok, real, cad):
         notes = cad.notes_mtime(notes_doc(doc, cad))
         if arg("only") == "notes": return {"notes": notes}   # a file in a post never changes, but its comments are answered
         new = newer(rel, ref)
-        return {**D.state(f, ref), "newest": new if not new or ok(new["path"].split("/")) else {}, "notes": notes, **({"fab": _fab(arg, ok, real)} if arg("fab") else {})}
+        return {**D.state(f, ref), "newest": new if not new or ok((new.get("next") or new)["path"].split("/")) else {}, "notes": notes, **({"fab": _fab(arg, ok, real)} if arg("fab") else {})}
     if what == "history": return D.history(f, ref)
     if what == "file" and arg("save"): return {"save": now(), "name": f.name}   # to keep: dash.py sends it, by the rules every download has
     if what == "file":
@@ -1122,12 +1168,14 @@ def serve(what, arg, ok, real, cad):
     if what in ("gerbers", "gercheck") and f.name.endswith(".kicad_pcb"):   # the files a board is made from, and whether they are what the board gives today
         st = _now(f, ref, rev); r = gerber.view(rel, f, ref, rev, bool(arg("now")), D, cad, chipfile, ok, real) if what == "gerbers" else gerber.check(rel, f, ref, rev, D, cad, chipfile, ok, real)
         return {**r, "design": st, "rev": rev or None}
+    if what == "order" and f.name.endswith(".kicad_pcb"): return gerber.order(rel, f, ref, rev, bool(arg("now")), bool(arg("save") or arg("ready")), D, cad, chipfile, ok, real)   # the files to order a board with, to download
     if what == "gerbers" and not is_design(f.name): st = _now(f, ref, rev); return {**gerber.alone(rel, f, ref, rev, arg("in"), D, cad, chipfile, ok, real), "design": st, "rev": rev or None}
     want = {"pcb": (".kicad_pcb",), "sch": (".kicad_sch",), "checks": (".kicad_pcb", ".kicad_sch")}.get(what)
     if not want or not f.name.endswith(want): raise D.Gone("no such KiCad file")
     st = _now(f, ref, rev); g = now()   # the state is taken before drawing: a save in the middle leaves the viewer one behind, and it asks again
     if what == "checks": r = cad.pcb_drc(g) if g.name.endswith(".kicad_pcb") else cad.sch_erc(g)
-    else: r = cad.pcb(g, rel) if what == "pcb" else cad.sch(g, rel)
+    elif what == "pcb": r = arg("have") and cad.pcb_same(g, rel, arg("have")) or cad.pcb(g, rel)
+    else: r = cad.sch(g, rel)
     return {**r, "design": st, "rev": rev or None}
 
 

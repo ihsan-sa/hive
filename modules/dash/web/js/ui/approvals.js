@@ -45,6 +45,12 @@ export function pendingCards(th, posts = S.posts) {
   }
   return open.filter(c => !(kindOf(c.line)[0] === "standing" && goalInForce(c.line)));
 }
+/** The waiting card that took over from post p's own `yes: …` line (the same line posted again, or the same agent's newer card with that number), or null. */
+export function newerCard(p, posts = S.posts) {
+  const line = wordAsked(p), m = CARD_N.exec(String(p.text || "")), n = m ? +m[1] : null;
+  if (!line) return null;
+  return pendingCards(p.th, posts).find(c => c.p.id !== p.id && c.p.t >= p.t && (same(c.line) === same(line) || (n != null && c.n === n && c.p.from === p.from))) || null;
+}
 /** Setup cards in thread th still waiting (`hive approve ask --setup`, goal-to-board G4b): steps only the person can take. They leave once the asking
  * agent's check settles them done, or the person's signed No denies them. */
 export const setupCards = th => (S.approvals || []).filter(a => a.thread === th && a.setup && a.state === "pending");

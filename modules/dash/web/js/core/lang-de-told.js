@@ -1,7 +1,12 @@
-// de: Rules and judgement, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
+// de: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("de-DE");
 const SELF = {
-  "Rules and judgement": "Regeln und eigenes Urteil",
+  // a script that waits for a yes (ui/quick.js, ui/stepask.js)
+  "Open the script": "Skript öffnen",
+  "Read the whole script": "Ganzes Skript lesen",
+  "Approve and Deny are under the script": "Genehmigen und Ablehnen stehen unter dem Skript",
+  "Approve: the script runs once": "Genehmigen: Das Skript läuft einmal",
+  "Deny: the script doesn't run": "Ablehnen: Das Skript läuft nicht",
   "Told at the start": "Zu Beginn gesagt",
   "Decided without asking": "Ohne Rückfrage entschieden",
   "Stopped by a check": "Von einer Prüfung gestoppt",
@@ -17,6 +22,16 @@ const SELF = {
   "Change this": "Das ändern",
   "Start a chat about changing this. Nothing is sent until you press Send.": "Beginnt einen Chat, um das zu ändern. Nichts wird gesendet, bis du auf „Senden“ drückst.",
   "Couldn't load these.": "Konnten nicht geladen werden.",
+  "How the agent worked": "So hat der Agent gearbeitet",
+  "Rules and checks": "Regeln und Prüfungen",
+  "The chat wasn't in a project yet.": "Der Chat war noch in keinem Projekt.",
+  "The project's summary was out of date.": "Die Zusammenfassung des Projekts war veraltet.",
+  "Something you asked for was still open.": "Etwas, worum du gebeten hast, war noch offen.",
+  "Something here was still waiting for you.": "Etwas hier wartete noch auf dich.",
+  "It hadn't answered yet.": "Er hatte noch nicht geantwortet.",
+  "A command of its own was still running.": "Einer seiner Befehle lief noch.",
+  "The chat had no proper title yet.": "Der Chat hatte noch keinen richtigen Titel.",
+  "It hadn't said where the work stands.": "Er hatte nicht gesagt, wie die Arbeit steht.",
   __patterns: [
     [/^(up to )?([\d,]+) rules?, ([\d,]+) hard limits?$/, (_, u, r, l) => `${u ? "bis zu " : ""}` + (r === "1" ? `${N(r)} Regel` : `${N(r)} Regeln`) + ", " + (l === "1" ? `${N(l)} feste Grenze` : `${N(l)} feste Grenzen`)],
     [/^([\d,]+) hard limits?$/, (_, n) => (n === "1" ? `${N(n)} feste Grenze` : `${N(n)} feste Grenzen`)],

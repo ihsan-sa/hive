@@ -13,8 +13,8 @@ import { agentRef, copyButton, threadRef } from "./refs.js";
 
 export const HX = { "claude-code": ["cc", "Claude Code"], codex: ["cx", "Codex"] };
 const T = v => (v ? Date.parse(v) : null);
-/** How long it ran, or has been running. */
-export const took = r => { const a = T(r.start), b = r.state === "running" ? now() : T(r.end); return a && b && b >= a ? b - a : null; };
+/** How long it ran, or has been running. A script's runs are one row: how long they took together, as of the last read. */
+export const took = r => { if (r.ms != null && (r.runs > 1 || r.state !== "running")) return r.ms; const a = T(r.start), b = r.state === "running" ? now() : T(r.end); return a && b && b >= a ? b - a : null; };
 // Under a minute it reads "40s", not dur's "under a minute": that is wider than the 72 px timer column and pushed a landscape phone's Now page 28 px sideways (drive_app_empty_land, 2026-11-23).
 export const tookText = r => { const v = took(r); return v == null ? "–" : v < 1000 ? "<1s" : v < 59500 ? Math.round(v / 1000) + "s" : dur(v); };
 export const hModel = r => (r.model ? modelName(r.model) : r.harness === "codex" ? "Codex" : "–");
@@ -24,7 +24,7 @@ const modeLong = r => (r.mode === "foreground" ? `${r.agent} waited for it to fi
 export const costText = r => (r.usd != null ? money(r.usd) : r.harness === "codex" ? "–" : "–");
 const costTitle = r => (r.usd == null && r.harness === "codex" ? "Codex doesn't report what a helper cost" : null);
 export const helperKey = r => `${r.harness}:${r.id}`;
-const STATE = { running: "running", done: "done", stopped: "stopped", failed: "failed" };
+const STATE = { running: "running", done: "done", stopped: "stopped", failed: "failed", ended: "ended" };   // ended: a process that is over, and nobody was told how it went
 
 /** The marks: its harness (cc, or cx with a dashed edge), its kind, and its state as a shape and a word. */
 export const hx = r => { const [k, say] = HX[r.harness] || ["?", r.harness || "unknown"]; return h("span", { class: "sa-hx", "data-h": r.harness === "codex" ? "codex" : null, title: say }, k); };
@@ -40,8 +40,10 @@ export const typeOf = r => { const t = typeName(r); return t && h("span", { clas
 const typeTitle = (el, r) => { const t = typeWord(r); if (t) el.setAttribute("title", t); return el; };
 /** A list's first cell. Its kind comes before its type: a narrow column cuts the type, never the mark. */
 export const helperWho = r => typeTitle(h("span", { class: "sa-who" }, hx(r), helperTag(r), typeOf(r)), r);
-/** What it has done so far: a subagent's model calls, a workflow's agents (each of those is a row of its own). null when neither is known. */
-const callsWord = r => (r.calls ? plural(r.calls, r.kind === "workflow" ? "agent" : "call") : null);
+/** How many runs of its script the row is ("12 runs"), or null for one. */
+export const runsWord = r => (r.runs > 1 ? plural(r.runs, "run") : null);
+/** What it has done so far: a subagent's model calls, a workflow's agents (each of those is a row of its own), a script's runs. null when none is known. */
+const callsWord = r => (r.calls ? plural(r.calls, r.kind === "workflow" ? "agent" : "call") : runsWord(r));
 /** The Calls figure in a list. A workflow's own number is its agents, so it isn't one. */
 export const callsText = r => (r.calls != null && r.kind !== "workflow" ? int(r.calls) : "–");
 /** Its cost on hover: only a subagent's is read, and it is part of its owner's. */
@@ -54,7 +56,7 @@ export function fromName(r) {
   if (r.via) return r.via;
   if (!nested(r)) return r.agent ? null : agentLabel(r.by) || null;
   const up = r.kind === "process" && ((S.helpersLive && S.helpersLive.rows) || []).find(x => x.id === r.parent);
-  return up ? kindWord(up) : null;
+  return up ? kindWord(up) : r.up || null;   // its parent can be over and off the list before it
 }
 /** "from batch.py" or "from another subagent", or null when it is simply its owner's. */
 export function fromLine(r) {
@@ -63,8 +65,8 @@ export function fromLine(r) {
 }
 /** A cloud session's state is only as new as the last look at it (core cloud.py), so one that says running says when that was. */
 const checkedWords = r => (r.kind === "cloud" && r.state === "running" ? (r.checked ? "checked " + ago(T(r.checked)) : "not checked yet") : null);
-/** What stands beside its task in a list: what it was started from, how new a cloud session's state is, and where it runs. null when none of them says anything. */
-const aside = (r, { on = true, owner = false } = {}) => { const xs = [owner && r.agent ? around("for {}", agentRef(r.agent, { dot: false })) : null, fromLine(r), checkedWords(r), on ? runsOn(r) : null].filter(Boolean); return xs.length ? join(xs, " · ") : null; };
+/** What stands beside its task in a list: what it was started from, how many runs it is, how new a cloud session's state is, and where it runs. null when none of them says anything. */
+const aside = (r, { on = true, owner = false } = {}) => { const xs = [owner && r.agent ? around("for {}", agentRef(r.agent, { dot: false })) : null, fromLine(r), runsWord(r), checkedWords(r), on ? runsOn(r) : null].filter(Boolean); return xs.length ? join(xs, " · ") : null; };
 /** Who started it: its owner agent, else what ran it ("tmux session h2build", "starter"). */
 export const ownerOf = r => (r.agent ? agentRef(r.agent, { dot: false }) : h("span", { class: "sa-by", title: "Not started by an agent on the board" }, agentLabel(r.by) || "–"));
 const cutOff = r => r.state === "stopped" && r.kind !== "cloud";   // a cloud session outlives its owner's; one that is stopped was stopped
@@ -130,7 +132,7 @@ const what = r => h("span", { class: "sa-what" }, hx(r), helperTag(r), typeOf(r)
 /** One running helper as a row. dev: the developer table's cells (who, what it is doing, time); else the app table's (who, mode, model, calls, time). */
 function kid(r, dev) {
   // no calls yet: "starting" only in its first two minutes; a process's calls are never counted (a tmux session 25 days up isn't starting, ad748)
-  const calls = r.calls ? `${callsWord(r)} so far` : kindWord(r) !== "subagent" || (took(r) || 0) > 2 * MIN ? "running" : "starting";
+  const calls = r.calls ? `${callsWord(r)} so far` : runsWord(r) || (kindWord(r) !== "subagent" || (took(r) || 0) > 2 * MIN ? "running" : "starting");
   const line = () => join([hModel(r), modeWord(r), callsWord(r)].filter(x => x && x !== "–"), " · "), on = join([checkedWords(r), runsOn(r)].filter(Boolean), " · ");
   return h("li", { class: "sa-kid", "data-depth": (r.depth || 1) > 1 ? "2" : null, "data-key": helperKey(r) }, what(r),
     dev ? h("span", { class: "sa-k-model sa-meta", title: calls }, line()) : [h("span", { class: "sa-k-mode sa-meta" }, lookA() && modeWord(r) === "–" ? null : modeWord(r)), h("span", { class: "sa-k-model sa-meta" }, lookA() && hModel(r) === "–" ? null : hModel(r)), h("span", { class: "sa-k-st sa-meta" }, calls)],
@@ -200,7 +202,7 @@ export function helperList(owner, rows, { update } = {}) {
 function reach(r) {
   const a = r.agent, tell = a ? `To change what it does, write to ${a}.` : null;
   const says = r.kind === "cloud" ? ["This runs in Claude's cloud, not on your computers.", r.url ? "You can open it on claude.ai, signed in to the plan it runs on." : null, tell]
-    : !a ? [`No agent on the board started this, so there is nobody to write to about it. ${agentLabel(r.by) || "Something outside the board"} runs it.`]
+    : !a ? [r.state === "ended" ? "No agent on the board started this, so there is nobody to write to about it." : `No agent on the board started this, so there is nobody to write to about it. ${agentLabel(r.by) || "Something outside the board"} runs it.`]
     : r.kind === "process" ? ["You can't message this process.", `${a} started it and reads what it prints.`, tell]
     : r.kind === "workflow" ? ["You can't message a workflow.", `It is a script ${a} runs, and it starts agents of its own.`, tell]
     : ["You can't message a helper.", `It works for ${a}, inside ${a}'s own run, and reports only to it.`, tell];
@@ -211,11 +213,11 @@ export function openHelper(r) {
   const ownUsd = agentCost(r.agent), cloud = r.kind === "cloud", sub = kindWord(r) === "subagent", by = agentLabel(r.by);
   const dl = rows => h("dl", { class: "sa-dl" }, rows.filter(Boolean).map(([k, v, small]) => [h("dt", null, k), h("dd", null, v, small ? h("small", null, small) : null)]));
   const own = !!r.agent, pj = projectOf(r);   // a process no board agent started has no owner to open or write to
-  const work = [r.calls != null ? plural(r.calls, r.kind === "workflow" ? "agent" : "model call") : null, r.tools != null ? plural(r.tools, "tool call") : null, r.out_tokens ? int(r.out_tokens) + " output tokens" : null].filter(Boolean);
+  const work = [r.calls != null ? plural(r.calls, r.kind === "workflow" ? "agent" : "model call") : runsWord(r), r.tools != null ? plural(r.tools, "tool call") : null, r.out_tokens ? int(r.out_tokens) + " output tokens" : null].filter(Boolean);
   const dlg = h("dialog", { class: "sa-drawer", "aria-label": (own || cloud ? "Helper: " : "Process: ") + (r.desc || r.type || "") },
     h("div", { class: "sa-drawer-b" }, hx(r), helperTag(r), typeOf(r), button("Close", () => dlg.close(), { kind: "quiet", size: "s" })),
     h("div", { class: "sa-drawer-in" },
-      h("div", null, h("h2", null, task(r)), h("p", { class: "sa-line" }, helperState(r), h("span", { class: "meta" }, r.state === "running" ? `started ${ago(T(r.start))}` : r.end ? `ended ${ago(T(r.end))}` : ""))),
+      h("div", null, h("h2", null, task(r)), h("p", { class: "sa-line" }, helperState(r), h("span", { class: "meta" }, r.state === "running" ? `started ${ago(T(r.start))}` : !r.end ? "" : r.state === "ended" ? ago(T(r.end)) : `ended ${ago(T(r.end))}`))),
       h("div", { class: "sa-cant" }, s("svg", { viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "aria-hidden": "true" }, s("circle", { cx: 8, cy: 8, r: 6.5 }), s("path", { d: "M8 7v4M8 4.8v.2" })),
         h("p", { style: "margin:0" }, reach(r)),
         own || r.url ? h("div", { class: "btn-row" }, r.url ? h("a", { class: "btn", "data-size": "s", href: r.url, target: "_blank", rel: "noopener noreferrer" }, "Open on claude.ai") : null,
@@ -225,7 +227,7 @@ export function openHelper(r) {
         nested(r) ? ["Started by", own ? (r.kind === "process" ? "another program " + r.agent + " runs" : "another helper of " + r.agent) : "another agentic process"] : null,
         r.via && r.via.replace(/\.\w+$/, "") !== by ? ["Run through", h("span", { "data-content": "" }, r.via)] : null,   // the warm agent is by "starter", through starter.py: named once
         r.cwd ? [cloud ? "Uploaded from" : "Folder", h("code", null, r.cwd)] : null,
-        r.pid ? ["Process", "pid " + r.pid] : null,
+        r.pid && r.state === "running" ? ["Process", "pid " + r.pid] : null,   // a pid is used again once it is over
         cloud && r.login ? ["Plan", h("span", { "data-content": "" }, r.login)] : null,   // the one to be signed in to on claude.ai
         cloud ? ["Computer", "Claude's cloud"] : r.machine ? ["Computer", runsOn(r, null, { project: false })] : null,
         pj ? ["Project", h(pj.id ? "a" : "span", { href: pj.id ? href("focus", pj.id) : null, "data-content": "" }, pj.name)] : null,

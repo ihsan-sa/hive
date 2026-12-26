@@ -37,6 +37,8 @@ const W = {
   "Document text": "문서 본문",
   "Show the finished text": "완성된 글 보기",
   "Show the Markdown text": "Markdown 글 보기",
+  "Table options": "표 옵션", "Add row": "행 추가", "Add column": "열 추가", "Delete row": "행 삭제",
+  "Delete column": "열 삭제", "Edit as text": "텍스트로 편집", "Delete table": "표 삭제",
   "Open link": "링크 열기",
   "Couldn't load the page that shows the finished text, so this is the Markdown text. Reload the page to try again.": "완성된 글을 보여 주는 페이지를 불러오지 못해 Markdown 글을 표시합니다. 페이지를 새로고침해 다시 시도하세요.",
   "Suggestions": "제안",

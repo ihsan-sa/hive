@@ -1,7 +1,12 @@
-// fr: Rules and judgement, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
+// fr: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("fr-FR");
 const SELF = {
-  "Rules and judgement": "Règles et jugement",
+  // a script that waits for a yes (ui/quick.js, ui/stepask.js)
+  "Open the script": "Ouvrir le script",
+  "Read the whole script": "Lire tout le script",
+  "Approve and Deny are under the script": "Approuver et Refuser sont sous le script",
+  "Approve: the script runs once": "Approuver : le script s'exécute une fois",
+  "Deny: the script doesn't run": "Refuser : le script ne s'exécute pas",
   "Told at the start": "Dit au départ",
   "Decided without asking": "Décidé sans demander",
   "Stopped by a check": "Arrêté par un contrôle",
@@ -15,15 +20,25 @@ const SELF = {
   "The check at the end of a turn": "Le contrôle en fin de tour",
   "A check": "Un contrôle",
   "Change this": "Modifier ceci",
-  "Start a chat about changing this. Nothing is sent until you press Send.": "Ouvre un chat pour modifier ceci. Rien n'est envoyé tant que vous n'appuyez pas sur Envoyer.",
+  "Start a chat about changing this. Nothing is sent until you press Send.": "Ouvre un chat pour modifier ceci. Rien n'est envoyé tant que tu n'appuies pas sur Envoyer.",
   "Couldn't load these.": "Impossible de les charger.",
+  "How the agent worked": "Comment l'agent a travaillé",
+  "Rules and checks": "Règles et contrôles",
+  "The chat wasn't in a project yet.": "Le chat n'était pas encore dans un projet.",
+  "The project's summary was out of date.": "Le résumé du projet n'était pas à jour.",
+  "Something you asked for was still open.": "Une de tes demandes était encore ouverte.",
+  "Something here was still waiting for you.": "Quelque chose ici t'attendait encore.",
+  "It hadn't answered yet.": "Il n'avait pas encore répondu.",
+  "A command of its own was still running.": "Une de ses commandes tournait encore.",
+  "The chat had no proper title yet.": "Le chat n'avait pas encore de vrai titre.",
+  "It hadn't said where the work stands.": "Il n'avait pas dit où en est le travail.",
   __patterns: [
     [/^(up to )?([\d,]+) rules?, ([\d,]+) hard limits?$/, (_, u, r, l) => `${u ? "jusqu'à " : ""}` + (r === "1" ? `${N(r)} règle` : `${N(r)} règles`) + ", " + (l === "1" ? `${N(l)} limite stricte` : `${N(l)} limites strictes`)],
     [/^([\d,]+) hard limits?$/, (_, n) => (n === "1" ? `${N(n)} limite stricte` : `${N(n)} limites strictes`)],
     [/^([\d,]+) rules? on how to act$/, (_, n) => (n === "1" ? `${N(n)} règle sur la façon d'agir` : `${N(n)} règles sur la façon d'agir`)],
     [/^([\d,]+) lines? on how things work here$/, (_, n) => (n === "1" ? `${N(n)} ligne sur le fonctionnement ici` : `${N(n)} lignes sur le fonctionnement ici`)],
     [/^([\d,]+) lines? not sorted yet$/, (_, n) => (n === "1" ? `${N(n)} ligne pas encore triée` : `${N(n)} lignes pas encore triées`)],
-    [/^([\d,]+) words? in all(?:, with ([\d,]+) facts? about you)?$/, (_, n, f) => (n === "1" ? `${N(n)} mot en tout` : `${N(n)} mots en tout`) + (f ? (f === "1" ? `, dont ${N(f)} fait sur vous` : `, dont ${N(f)} faits sur vous`) : "")],
+    [/^([\d,]+) words? in all(?:, with ([\d,]+) facts? about you)?$/, (_, n, f) => (n === "1" ? `${N(n)} mot en tout` : `${N(n)} mots en tout`) + (f ? (f === "1" ? `, dont ${N(f)} fait sur toi` : `, dont ${N(f)} faits sur toi`) : "")],
     [/^([\d,]+) things?$/, (_, n) => (n === "1" ? `${N(n)} chose` : `${N(n)} choses`)],
     [/^([\d,]+) times?$/, (_, n) => `${N(n)} fois`],
     [/^And ([\d,]+) earlier agents?$/, (_, n) => (n === "1" ? `Et ${N(n)} agent précédent` : `Et ${N(n)} agents précédents`)],

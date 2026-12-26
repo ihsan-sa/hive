@@ -275,19 +275,21 @@ html[data-look=a] .page[data-key=orders] .order-meta{font-size:var(--fs-meta);co
 html[data-look=a] .page[data-key=orders] .order-meta a{color:inherit}
 html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:var(--s3)}
 
-/* the phone has one bar, the tab bar at the bottom: it carries every page, and the More sheet Settings. The top strip (wordmark, agents
-   pill, Settings) goes, unless it carries a warning (the line lost, a band, Paused: no sidebar here to say it). */
+/* On the phone the top strip (wordmark, agents pill, Settings) goes, for the drawer below carries every page and Settings, unless it carries a warning: on the home any of them, in an open chat or page only a lost line (components.css hides the others there). */
 @media (max-width:700px){
   html[data-look=a] :is(.la-top,.la-foot,.la-edge,.la-peekb){display:none}
   html[data-look=a] .cm:not([data-list]) :is(.la-top,.la-foot,.la-edge,.la-peekb){display:revert}   /* the drawer below brings them back; the list page (#comms/~list) keeps its own head */
   html[data-look=a][data-has-maincm]:not([data-has-band]) body{--bar-h:0px}   /* only once the page that carries the ≡ is drawn: */
   html[data-look=a][data-has-maincm]:not([data-has-band]) body #top{display:none}   /* while the app loads, the bar stays, so there is always a way round */
-  html[data-look=a][data-has-maincm]:not([data-has-band]):not([data-has-tophid]) body #main{padding-top:env(safe-area-inset-top,0px)}   /* the installed app runs under the clock */
+  /* where a phone lays its clock over the page, the page leaves that strip free if the bar does not, and is as much shorter, or its last lines (the write box) lie below the edge of the screen */
+  html[data-look=a][data-has-maincm]:is(:not([data-has-tophid]),[data-has-lost]) body #main{--clock:max(0px,env(safe-area-inset-top,0px) - var(--bar-h,0px));padding-top:var(--clock)}
+  html[data-look=a][data-has-maincm]:is(:not([data-has-tophid]),[data-has-lost]) body #main .cm{height:calc(100dvh - var(--bar-h,0px) - var(--clock))}
+  html[data-look=a][data-has-maincm]:is(:not([data-has-tophid]),[data-has-lost]) body[data-kb=open] #main .cm{height:calc(var(--vvh,100dvh) - var(--bar-h,0px) - var(--clock))}   /* the keyboard is up: the room it leaves */
+  html[data-look=a]:not([data-has-lost]) body[data-kb=open] #main .cm[data-top=hidden]{padding-top:env(safe-area-inset-top,0px)}   /* its top put away: the chat's name stands under the clock's strip, as it does with the keyboard down */
   /* a demo Hive's note stays up in an open chat too: that is where its guest types. phone.css and components.css hide the bar there for both looks, so a warning they hide stays hidden beside the note.
      The bar leaves the clock's strip free, or the page does while the keyboard is up and the bar is away */
   html[data-look=a][data-has-maincm][data-has-note]:not([data-has-tophid]) body:not([data-kb=open]) #top{display:block}
-  html[data-look=a][data-has-maincm][data-has-note] body #top{padding-top:env(safe-area-inset-top,0px)}
-  html[data-look=a][data-has-maincm][data-has-note]:not([data-has-tophid]) body #main{padding-top:max(0px,env(safe-area-inset-top,0px) - var(--bar-h,0px))}
+  html[data-look=a] body #top{padding-top:env(safe-area-inset-top,0px)}
   html[data-look=a][data-has-note]:not([data-has-lost]):is([data-has-cmin],[data-has-thread],[data-has-kbin]) body #top .band,
   html[data-look=a][data-has-note] body[data-kb=open] #top .demo-note{display:none}
 }
@@ -316,7 +318,7 @@ html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:va
   html[data-look=a][data-drawer] #main .cm .la-edge{opacity:1;pointer-events:auto}
   /* ≡ at the top left and, on the home, New chat at the top right: 44 px, floating over the page */
   html[data-look=a] #main .cm .la-peekb{display:inline-flex;align-items:center;justify-content:center}
-  html[data-look=a] #main .cm :is(.la-peekb,.la-newb){position:fixed;z-index:45;top:calc(env(safe-area-inset-top,0px) + 6px);min-width:44px;min-height:44px;border-radius:22px;background:var(--bg);box-shadow:var(--la-float)}
+  html[data-look=a] #main .cm :is(.la-peekb,.la-newb){position:fixed;z-index:45;top:calc(max(env(safe-area-inset-top,0px),var(--bar-h,0px)) + 6px);min-width:44px;min-height:44px;border-radius:22px;background:var(--bg);box-shadow:var(--la-float)}
   html[data-look=a] #main .cm:has(.cp .menu) :is(.la-peekb,.la-newb){z-index:1}   /* under the dim of a sheet opened from the composer (home docks it at z 6), as under every other sheet */
   /* they float over text once the page scrolls, so they take the one soft shadow for what floats; without it a plain disc cut a heading with no edge to show why (design pass 12-15 #17) */
   html[data-look=a] #main .cm[data-list] .la-peekb{display:none}   /* the list page has its own way back at its top left; the ≡ sat on it */
@@ -326,12 +328,26 @@ html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:va
   /* the page keeps clear of them: the conversation's head starts beside the ≡ (no back arrow: the drawer is the way out), a page and the home start under it */
   html[data-look=a] #main .cm:not([data-list]) .cm-head{padding-left:52px;min-height:56px}
   html[data-look=a] #main .cm:not([data-list]) .cm-head .cm-back{display:none}
-  html[data-look=a] #main .cm:not([data-list]) .cm-fpane{padding-top:calc(env(safe-area-inset-top,0px) + 56px);scroll-padding-top:calc(env(safe-area-inset-top,0px) + 56px)}   /* and a jump to a block (#settings/logs, Tab) stops below the floating ≡, not with its heading under it (design pass 12-04, 9) */
+  html[data-look=a] #main .cm:not([data-list]) .cm-fpane{padding-top:56px;scroll-padding-top:56px}   /* and a jump to a block (#settings/logs, Tab) stops below the floating ≡, not with its heading under it (design pass 12-04, 9) */
   html[data-look=a] #main .cm:not([data-list]) .cm-fpane>.cm-back{display:none}
   html[data-look=a] #main .cm:not([data-list]) .cm-fpane .page>.ph:first-child>.subnav:first-child{margin-top:0}   /* the tabs' -8px lift put Now under the ≡ (drive_phone_targets) */
-  html[data-look=a] #main .cm[data-home] .cm-home{padding-top:calc(env(safe-area-inset-top,0px) + 56px)}
+  html[data-look=a] #main .cm[data-home] .cm-home{padding-top:56px}   /* the clock's strip is above it already */
   html[data-look=a] #main .cm[data-home] .cm-side{flex:none}
+  /* once the page scrolls, its lines fade out under the page's colour before they reach the ≡ and New chat; the disc alone cut words in half (12251500cc77).
+     At rest the title sits beside the ≡, so there is no fade. Knowledge, Timeline and the design page hold their own bar at the top. z 5: over the page's text, under its menus, sheets and the home's write box (6). */
+  @supports (animation-timeline:scroll()){
+    html[data-look=a] #main .cm:not([data-list]) :is(.cm-fpane:not(:has(.kb,.cvp,.dgn-page)),.cm-home){scroll-timeline:--la-pane block}
+    html[data-look=a] #main .cm:not([data-list]) :is(.cm-fpane:not(:has(.kb,.cvp,.dgn-page)),.cm-home)::before{content:"";position:fixed;z-index:5;top:var(--bar-h,0px);left:0;right:0;
+      height:calc(max(0px,env(safe-area-inset-top,0px) - var(--bar-h,0px)) + 64px);background:linear-gradient(var(--bg) calc(100% - 18px),transparent);pointer-events:none;opacity:0;
+      animation:la-under linear both;animation-timeline:--la-pane;animation-range:0 24px}
+  }
+  /* the write box stays above the strip the phone keeps at its bottom edge; the keyboard covers that strip */
+  html[data-look=a] body:not([data-kb=open]) #main .cm-convo>.cp{padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}
+  html[data-look=a] body:not([data-kb=open]) #main .cm-home>.cm-new{padding-bottom:max(var(--s3),env(safe-area-inset-bottom,0px))}
+  html[data-look=a] #main .cm[data-list] .cm-tl{padding-bottom:max(4px,env(safe-area-inset-bottom,0px))}   /* so does the last button of the list page */
 }
+
+@keyframes la-under{to{opacity:1}}
 
 /* Modules (js/views/modules.js): three plain lists with room between them; the "All connectors" / "Add a module" doors are quiet words, not underlined links; an empty list is one muted line, not a dashed box. */
 html[data-look=a] .mods .sec { margin-top: 28px; }
@@ -520,6 +536,13 @@ html[data-look=a] .set-s .blk textarea.input{min-height:64px}
 @media (max-width:640px){
   html[data-look=a] .set-s .blk-h:has(>.blk-a>.switch:only-child){grid-template-columns:minmax(0,1fr) auto}
   html[data-look=a] .set-s .blk-h:has(>.blk-a>.switch:only-child)>.blk-a{grid-column:2;grid-row:1/span 2;margin-top:0}
+  /* Package logs, and a row of four choices or more (Style): the controls go under the words. Beside them "Package logs" had 75px and "Style" none
+     (abad5, 122509301076). Any other name wraps */
+  html[data-look=a] .page.sa .set-s .blk:is([data-key=logs],:has(>.blk-h>.blk-a>:nth-child(4)))>.blk-h{grid-template-columns:minmax(0,1fr);grid-template-areas:"t" "s" "a"}
+  html[data-look=a] .page.sa .set-s .blk:is([data-key=logs],:has(>.blk-h>.blk-a>:nth-child(4)))>.blk-h>.blk-a{justify-self:stretch;margin-top:var(--s2)}
+  html[data-look=a] .page.sa .set-s .blk[data-key=logs]>.blk-h>.blk-a{flex-wrap:nowrap}
+  html[data-look=a] .page.sa .set-s .blk[data-key=logs]>.blk-h>.blk-a>.input{flex:1;min-width:0;width:auto!important}
+  html[data-look=a] .page.sa .set-s .blk-t{white-space:normal;overflow:visible}
 }
 html[data-look=a] .set-s .blk[data-key=projects] .frow{flex-wrap:nowrap;align-items:center;margin-top:var(--s2)}
 html[data-look=a] .set-s .blk[data-key=projects] .frow>.input{flex:1;min-width:0;width:auto}
@@ -654,8 +677,6 @@ html[data-look=a] .banner.reconn .reconn-at{display:none}   /* the phone's short
 }
 @media (max-width:700px){   /* one short line, the rest is for the wide screen; the ≡ and New chat move down under it (they sat on its words and on Try now) */
   html[data-look=a] .banner:is(.lost,.band,.demo-note,.new-ver,.old-app){padding-inline:var(--s3,12px)}
-  html[data-look=a][data-has-band] #main .cm :is(.la-peekb,.la-newb){top:calc(var(--bar-h,0px) + 6px)}
-  html[data-look=a][data-has-note] #main .cm :is(.la-peekb,.la-newb){top:calc(max(env(safe-area-inset-top,0px),var(--bar-h,0px)) + 6px)}
   html[data-look=a] :is(.banner.reconn .reconn-more,.banner.band .band-more){display:none}
   html[data-look=a] .banner.reconn .reconn-at{display:inline}   /* how old the screen is stays on a phone: Stop and Pause on #now otherwise look live */
   html[data-look=a] .banner:is(.lost,.band,.demo-note,.new-ver,.old-app) .banner-t{text-align:left;flex:1}

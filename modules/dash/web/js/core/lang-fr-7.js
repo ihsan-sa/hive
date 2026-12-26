@@ -96,6 +96,7 @@ export default {
   "No threads.": "Aucun fil.",
   "looks stuck": "semble bloqué",
   "is waiting for the machine": "attend la machine",
+  "is writing itself a summary, then carries on": "se rédige un résumé, puis reprend",
   "Waiting: ...": "En attente : ...",
   "Needs the person: ...": "A besoin de la personne : ...",
   "is putting you through on your call": "te passe ton appel",

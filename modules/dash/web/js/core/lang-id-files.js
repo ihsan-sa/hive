@@ -38,4 +38,6 @@ export default {
   "Replace this file?": "Ganti file ini?",
   "A file with this name is in this folder already. Uploading replaces it.": "File dengan nama ini sudah ada di folder ini. Mengunggah akan menggantinya.",
   "Upload a file from this device into this folder": "Unggah file dari perangkat ini ke folder ini",
+  "There is a newer version of this page. It won't have what you typed here.": "Ada versi yang lebih baru dari halaman ini. Yang kamu ketik di sini tidak ada di versi itu.",
+  "There is a newer version of this file.": "Ada versi yang lebih baru dari file ini.",
 };

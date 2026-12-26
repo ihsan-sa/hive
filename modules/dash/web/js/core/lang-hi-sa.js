@@ -20,11 +20,20 @@ const SELF = {
   "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude ने कोड ले लिया। अब एक छोटे रन से साइन-इन को परखा जा रहा है; इसमें तीन मिनट तक लग सकते हैं।",
   "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude ने साइन-इन बनाया, लेकिन उस पर एक जाँच रन विफल रहा, इसलिए कुछ नहीं बदला। कुछ मिनट बाद फिर कोशिश करें।",
   "The sign-in didn't finish, so nothing changed. Try again.": "साइन-इन पूरा नहीं हुआ, इसलिए कुछ नहीं बदला। फिर कोशिश करें।",
+  // the line at the top in a Claude sign-in's last week (ui/shell.js endingBand)
+  "Sign in again before then to keep your Hive running.": "अपना Hive चालू रखने के लिए उससे पहले फिर से साइन इन करें।",
+  "Sign in again before then to keep using that account.": "उस खाते का इस्तेमाल जारी रखने के लिए उससे पहले फिर से साइन इन करें।",
   __patterns: [
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "$1 खाते में साइन इन हो गया। यह साइन-इन $2 तक चलेगा। हो सकता है कि Hive यह न देख पाए कि इस खाते का कितना इस्तेमाल हुआ है, और तब इसकी सीमा रन को नहीं रोक सकती।".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("hi", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "$1 का उपयोग न करें"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "हफ़्ते का $1 उपयोग हुआ"],
     [/^Sign-in ends (.+)$/, "साइन-इन $1 को समाप्त होगा"],
+    [/^Your Claude sign-in ends today at (.+)\.$/, "आपका Claude साइन-इन आज $1 पर समाप्त होगा।"],
+    [/^Your Claude sign-in ends tomorrow\.$/, "आपका Claude साइन-इन कल समाप्त होगा।"],
+    [/^Your Claude sign-in ends (.+)\.$/, "आपका Claude साइन-इन $1 को समाप्त होगा।"],
+    [/^The Claude sign-in for (.+) ends today at (.+)\.$/, "$1 का Claude साइन-इन आज $2 पर समाप्त होगा।"],
+    [/^The Claude sign-in for (.+) ends tomorrow\.$/, "$1 का Claude साइन-इन कल समाप्त होगा।"],
+    [/^The Claude sign-in for (.+) ends (.+)\.$/, "$1 का Claude साइन-इन $2 को समाप्त होगा।"],
   ],
 };
 export default SELF;

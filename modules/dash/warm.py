@@ -3,7 +3,7 @@
 One thread draws, one file at a time, through cad.py and into its cache, so the viewer finds the drawing there. First come the designs on somebody's
 screen: the 3D and the Real look of a board that was just opened, then the designs of a list. With nothing waiting it looks every TICK for designs
 changed lately. Its jobs give way to everything else on the machine (cad.AHEAD), until somebody opens the very file it is at (hurry)."""
-import collections, os, re, subprocess, sys, threading, time
+import collections, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
 KINDS = re.compile(r"\.(?:kicad_pcb|kicad_sch|step|stp|iges|igs|brep|wrl|vrml|stl|3mf|obj)$", re.I)
@@ -12,7 +12,7 @@ REST = 90              # seconds a file must have been left alone: an agent at w
 FREE = float(os.environ.get("HIVE_WARM_FREE_GB", "5"))   # GB of memory that must be free, or nothing is drawn ahead
 AGAIN, FAILED = 6 * 3600, 86400   # seconds until a drawn one is looked at again (a part's model or a sheet may have changed), and one that failed
 WAIT = 60              # designs kept in the line
-CACHE_DAYS, CACHE_MB = 30, 4000
+CACHE_DAYS, CACHE_MB = 30, 4000   # on a disk with room it is more (_room)
 _L = threading.Condition(); _Q = collections.OrderedDict(); _DONE = {}; _S = {"on": False, "now": None, "job": None, "pruned": 0.0}
 
 
@@ -22,6 +22,12 @@ def can(name): return bool(KINDS.search(name))
 def _free():
     try: return int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) / 1048576
     except (OSError, TypeError): return FREE   # no such file (a Mac): it can't tell
+
+
+def _room(d):
+    """MB the kept drawings may take: a tenth of what is free on the disk of D, 4 GB at least and 16 at most. A busy day fills 4 GB in 7 hours, and what is dropped is drawn again when somebody opens it."""
+    try: return min(4 * CACHE_MB, max(CACHE_MB, shutil.disk_usage(d).free // 10 ** 7))
+    except OSError: return CACHE_MB
 
 
 def _mark(f, ref, D):
@@ -107,7 +113,7 @@ def _work(L, cad, ok, real):
                 _one(*item, L.D, cad)
             elif time.monotonic() >= at:
                 at = time.monotonic() + TICK
-                if time.time() - _S["pruned"] > 3600: _S["pruned"] = time.time(); cad.prune(CACHE_DAYS, CACHE_MB)
+                if time.time() - _S["pruned"] > 3600: _S["pruned"] = time.time(); cad.prune(CACHE_DAYS, _room(cad.CACHE))
                 if _free() >= FREE: soon(lately(L, ok, real))
         except Exception as e: print(f"warm: {type(e).__name__}: {e}", file=sys.stderr); time.sleep(1)   # one bad file never ends the line
 

@@ -304,7 +304,6 @@ export default {
   "Until Monday 9:00": "Até segunda às 9:00",
   "Until I resume it": "Até eu retomar",
   "reset, not read since": "reiniciado, sem leitura desde então",
-  "Claude hasn't said yet how much of this week is left.": "O Claude ainda não disse quanto resta desta semana.",
   "Add a tier": "Adicionar um nível",
   "Running": "Em andamento",
   "Paused": "Em pausa",
@@ -558,12 +557,8 @@ export default {
     [/^(\d+) notes?$/, (_, n) => n === "1" ? "1 nota" : `${n} notas`],
     // Usage
     // Usage: when the week comes back (the day and time come in the browser's language already)
-    [/^(?:(\d+)% of this week is left, and |Claude hasn't said yet how much of this week is left, and )?(?:it comes back in full|It comes back in full|(\S+) is the next to come back,) (.+?), in (\S+)\.(?: At the current pace it lasts until then\.| At the last 6 hours' pace, new agents stop in about (\S+), at the (\d+)% line\.)?$/i, (m, left, who, when, dur, stopIn, line) =>
-      (left ? `Resta ${left}% desta semana, e ` : /^Claude/.test(m) ? "O Claude ainda não disse quanto resta desta semana, e " : "")
-      + (who ? `${who} é a próxima a voltar, em ${when}, daqui a ${dur}.` : `${left || /^Claude/.test(m) ? "volta" : "Volta"} inteira em ${when}, daqui a ${dur}.`)
-      + (/current pace/.test(m) ? " No ritmo atual, dura até lá." : stopIn ? ` No ritmo das últimas 6 horas, os novos agentes param em cerca de ${stopIn}, na linha de ${line}%.` : "")],
     [/^Comes back in full (.+)$/, "Volta inteira em $1"],
-    [/^(\S+) comes back (.+)$/, "$1 volta em $2"],
+    [/^(\S+) comes back (?!first, |in full )(.+)$/, "$1 volta em $2"],
     [/^Refills (.+)$/, "Recarrega às $1"],
     [/^5 hours resets (.+)$/, "5 horas: reinicia às $1"],
     [/^resets (.+), in (\S+)$/, "reinicia em $1, daqui a $2"],
