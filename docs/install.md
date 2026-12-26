@@ -1,4 +1,5 @@
 # Install
+<!-- description: Install the Hive on Linux, Windows or a Mac with one command. What each install does to your machine, how to run it without sudo, and what has been tested. -->
 
 You need a Claude account. Read [Before you install](guide.md#before-you-install) in the guide first. The commands are below.
 

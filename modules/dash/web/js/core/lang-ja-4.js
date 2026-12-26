@@ -413,6 +413,13 @@ export default {
   "Hide": "非表示",
   "On hold": "保留中",
   "Couldn't hang up. Try again.": "切断できませんでした。もう一度試してください。",
+  "Connecting your microphone…": "マイクを接続しています…",
+  "Waiting for your microphone. If the browser asks, choose Allow.": "マイクを待っています。ブラウザに聞かれたら「許可」を選んでください。",
+  "Your browser is holding the sound back. Click or tap anywhere to turn it on.": "ブラウザが音声を止めています。どこかをクリックまたはタップするとオンになります。",
+  "Nothing is coming from your microphone. Trying it again…": "マイクから何も届いていません。再試行しています…",
+  "Your sound isn't getting through. Trying again…": "音声が届いていません。再試行しています…",
+  "Your microphone": "マイク",
+  "This page is an old copy and calls don't work on it any more. Reload it, then call again.": "このページは古いコピーのため、通話はもう使えません。再読み込みしてから、もう一度かけてください。",
   "The browser didn't allow the microphone.": "ブラウザーがマイクを許可しませんでした。",
   "No microphone found on this device.": "このデバイスにマイクが見つかりません。",
   "Call": "通話",
@@ -428,6 +435,7 @@ export default {
     // HTML (see above): the call screens' words with a name or a number in them
     [/^(.+) is calling$/, "$1 から着信中です"],
     [/^On hold: putting you through to (.*)$/, "保留中:$1 におつなぎしています"],
+    [/^No sound from your microphone \((.*)\)\. Is it muted\?$/, "マイク（$1）から音が届いていません。ミュートになっていませんか？"],
     [/^On a call, (\d+) min · on another device$/, "通話中、$1分 · 別のデバイス"],
     [/^(\d+) min · transcript$/, "$1分 · 文字起こし"],
     // HAND (see above): the hand-set words with a number in them

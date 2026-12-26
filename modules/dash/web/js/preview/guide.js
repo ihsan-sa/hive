@@ -1,0 +1,225 @@
+// The guide player: a build shown step by step in 3D, from a <name>.guide.json in a project (format: projects/build-guides/README.md).
+// Parts come from one GLB with a name on each part. Every step's picture follows from its number alone, so Back and a jump work like Next.
+// Positions in the file are the CAD's own: mm, Z up. The lights and three.js are lib3d.js's.
+import { h, tr, lit } from "../core/dom.js";
+import { loadLib, stand } from "./lib3d.js";
+import { cadLook } from "./reallook.js";
+import { OAK } from "./oak.js";
+
+const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+// The Real look is on unless this browser has it off (the same switch as the 3D files', model3d.js).
+const LOOK = "h2-real-look", kept = () => { try { return localStorage.getItem(LOOK); } catch { return null; } }, keep = on => { try { localStorage.setItem(LOOK, on ? "1" : "0"); } catch {} };
+// what a part is made of, told by its colour's name in the GLB (lib/guideglb.py): the look knows these words (reallook.js, STUFF). "" keeps the file's own.
+const MADE = { graphite: "printed", grey: "printed", orange: "printed", c4e545f: "printed", cd8d6cd: "printed", "dark-steel": "oxide", sheet: "rolled", steel: "steel", bright: "steel", brass: "brass", copper: "copper" };
+const madeOf = m => { const x = m.userData.m || m.material; return MADE[x.name] ?? (x.map || x.metalness > .3 || x.roughness < .2 || /silicone|wood/.test(x.name) ? "" : "plastic"); };
+const globs = l => { const r = [].concat(l || []).map(g => new RegExp("^" + g.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$")); return n => r.some(x => x.test(n)); };
+const cad = a => [a[0] / 1000, a[2] / 1000, -a[1] / 1000];   // CAD mm, Z up, to the scene's metres, Y up
+const safeUrl = u => /^https:\/\//.test(u || "") ? u : null;
+
+export function guideView(it, { signal, read, model } = {}) {
+  const root = h("div", { class: "gd" }, h("p", { class: "gd-wait meta" }, tr("Opening the guide…")));
+  (async () => {
+    const g = JSON.parse(await read()); if (!g.guide || !Array.isArray(g.steps)) throw new Error(tr("this file isn't a guide"));
+    if (signal?.aborted) return; root.replaceChildren(player(g, it, { signal, model }));
+  })().catch(e => { if (!signal?.aborted) root.replaceChildren(h("p", { class: "gd-wait meta" }, tr("The guide didn't open: ") + e.message)); });
+  return root;
+}
+
+function player(g, it, { signal, model }) {
+  const KEY = "h2-guide:" + (it.kb || it.id + "/" + it.name); let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
+  kept.done ||= {}; kept.have ||= {}; const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch {} };
+  const money = n => (g.money || "C$") + n.toFixed(2);   // the sign the file gives its prices in
+  const N = g.steps.length; let at = Math.min(kept.at ?? -1, N - 1), tab = "build", D = null;   // at -1: the finished thing
+  const cv = h("canvas", { class: "gd-cv", tabindex: "0", "aria-label": tr("3D view of the build") }), tags = h("div", { class: "gd-tags" }), note = h("p", { class: "gd-load meta" }, tr("Loading the 3D parts…")), name = h("div", { class: "gd-name", hidden: true });
+  const bBack = h("button", { type: "button", class: "btn gd-back", onclick: () => go(at - 1) }, tr("Back")), bNext = h("button", { type: "button", class: "btn gd-next", "data-kind": "primary", onclick: () => go(at + 1) }, tr("Next"));
+  const bPlay = h("button", { type: "button", class: "btn gd-play", onclick: () => play(!D?.auto) }, tr("Play all")), bAgain = h("button", { type: "button", class: "btn gd-again", onclick: () => D && D.enter(at, true) }, tr("Show again"));
+  const bMove = h("button", { type: "button", class: "btn gd-move", "aria-pressed": "false", title: tr("Drag a part to move it. Drag beside the parts to turn the view."), onclick: () => D && D.grab(!D.grabbing()) }, tr("Move parts")), bPut = h("button", { type: "button", class: "btn gd-put", hidden: true, onclick: () => D && D.put() }, tr("Put it back")), bReal = h("button", { type: "button", class: "btn gd-real", "aria-pressed": "false", title: tr("See it as it would look once it is made"), onclick: () => D && D.real(!D.isReal(), true) }, tr("Real look"));
+  const slide = h("input", { type: "range", min: "0", max: "100", value: "0", class: "gd-apart", "aria-label": tr("Take it apart"), oninput: e => D && D.apart(e.target.value / 100) }), apart = h("label", { class: "gd-apartbox" }, tr("Take it apart"), slide);
+  // the studio picture of the finished thing, on the first page until somebody reaches for it
+  const src = /^projects\/[^?#]+\.(jpe?g|png|webp)$/i.test(g.picture || "") ? "/api/kb/raw?path=" + encodeURIComponent(g.picture) : null;
+  let seen = !src; const uncover = () => { if (!seen) { seen = true; el.dataset.cover = ""; } };
+  const cover = src && h("div", { class: "gd-cover", onpointerdown: uncover }, h("img", { src, alt: "" }), h("button", { type: "button", class: "btn", onclick: uncover }, tr("Turn it in 3D")));
+  if (cover) cover.firstChild.addEventListener("error", uncover);   // not h()'s onerror: an image's error never reaches the root
+  const stage = h("div", { class: "gd-stage" }, cv, tags, note, cover, name, h("div", { class: "gd-tools" }, bMove, bPut, bAgain, bReal), apart);
+  const side = h("div", { class: "gd-side" }), count = h("span", { class: "gd-count" }), pick = h("select", { class: "gd-pick", "aria-label": tr("Go to a step"), onchange: e => go(+e.target.value) });
+  pick.append(h("option", { value: "-1" }, tr("The finished build")), ...g.steps.map((s, i) => h("option", { value: String(i) }, lit(`${i + 1}. ${s.title}`))));
+  const bar = h("div", { class: "gd-bar" }, bBack, h("div", { class: "gd-mid" }, pick), bPlay, bNext);
+  const TABS = [["build", tr("Build")], g.order && ["order", tr("To order")], g.print && ["print", tr("Print")], g.tools && ["tools", tr("Tools")]].filter(Boolean);
+  const nav = h("div", { class: "gd-nav", role: "tablist" }, ...TABS.map(([k, w]) => h("button", { type: "button", role: "tab", class: "gd-tab", "data-k": k, onclick: () => { tab = k; words(); } }, w)));
+  const el = h("div", { class: "gd-in" }, h("div", { class: "gd-top" }, h("h2", { class: "gd-title" }, lit(g.title)), nav), h("div", { class: "gd-body" }, stage, side), bar);
+  const P = s => h("p", {}, lit(s)), list = a => [].concat(a || []);
+  const itemOf = id => (g.order || []).find(o => o.id === id);
+
+  function go(i) { i = Math.max(-1, Math.min(N - 1, i)); if (tab !== "build") tab = "build"; const same = i === at; at = i; kept.at = i; keep(); words(); if (D) D.enter(i, same); }
+  function play(on) { if (!D) return; D.auto = on; bPlay.textContent = on ? tr("Stop") : tr("Play all"); if (on) { if (at >= N - 1) go(0); else if (at < 0) go(0); else D.enter(at, true); } }
+  function words() {
+    for (const b of nav.children) b.setAttribute("aria-selected", String(b.dataset.k === tab)); el.dataset.tab = tab; el.dataset.at = at; el.dataset.cover = !seen && at < 0 ? "1" : "";
+    pick.value = String(at); bBack.disabled = at < 0; bNext.disabled = at >= N - 1; bNext.textContent = at < 0 ? tr("Start") : tr("Next"); apart.hidden = !(at < 0 || g.steps[at].whole); bAgain.hidden = at < 0;
+    side.replaceChildren(...(tab === "order" ? order() : tab === "print" ? prints() : tab === "tools" ? tools() : at < 0 ? first() : step(g.steps[at], at))); side.scrollTop = 0;
+  }
+  const first = () => [h("p", { class: "gd-about" }, lit(g.about || "")), ...list(g.notes).map(P), g.order && left(), g.steps.length ? h("ol", { class: "gd-list" }, ...g.steps.map((s, i) => h("li", {}, h("button", { type: "button", class: "gd-go", "data-done": kept.done[s.id ?? i] ? "1" : null, onclick: () => go(i) }, lit(s.title))))) : null].filter(Boolean);
+  // A document to have open beside a step or an order row: `read`, rows of { what, file }. It opens in the preview like any file.
+  function fileLink(file, what) { return h("a", { class: "ref", "data-kind": "kbfile", "data-pv-kb": file, "data-pv-key": "kb:" + file, href: "#knowledge/" + encodeURIComponent(file) }, lit(what)); }
+  function reads(o) { const l = list(o.read).filter(r => r && r.file); return l.length ? h("p", { class: "gd-read" }, ...l.map(r => fileLink(r.file, r.what || r.file))) : null; }
+  function step(s, i) {
+    const id = s.id ?? i, tick = h("input", { type: "checkbox", checked: !!kept.done[id], onchange: e => { kept.done[id] = e.target.checked; keep(); } });
+    return [h("h3", {}, lit(`${i + 1}. ${s.title}`)),
+      s.need && h("ul", { class: "gd-need" }, ...s.need.map(n => h("li", {}, h("b", {}, lit(n.n + " × ")), lit(n.what), n.item && itemOf(n.item) && !has(itemOf(n.item)) ? h("button", { type: "button", class: "gd-toorder", onclick: () => { tab = "order"; words(); } }, tr("not bought yet")) : null))),
+      s.use && h("p", { class: "gd-use" }, h("b", {}, tr("Get out: ")), lit(list(s.use).join(", "))), reads(s), ...list(s.do).map(P),
+      s.careful && h("div", { class: "gd-careful" }, h("b", {}, tr("Careful")), ...list(s.careful).map(P)), s.right && h("div", { class: "gd-right" }, h("b", {}, tr("It's right when")), ...list(s.right).map(P)),
+      s.open && h("div", { class: "gd-open" }, h("b", {}, tr("Not settled in the design")), ...list(s.open).map(P)), h("label", { class: "gd-done" }, tick, tr("Done"))].filter(Boolean);
+  }
+  const has = o => kept.have[o.id] ?? !!o.have;
+  // one sentence, so a language can word it whole
+  function left() { const l = g.order.filter(o => !has(o)), n = l.length, known = l.filter(o => o.price != null), more = n - known.length; return h("p", { class: "gd-left" }, n ? `Still to buy: ${n} ${n === 1 ? "thing" : "things"}.${known.length ? ` ${more ? `The ${known.length} with a price ${known.length === 1 ? "comes" : "come"}` : n === 1 ? "It comes" : "They come"} to ${money(known.reduce((a, o) => a + o.price, 0))} before tax.` : ""}` : "Everything is bought."); }
+  const order = () => [left(), g.order_note && P(g.order_note), h("ul", { class: "gd-order" }, ...g.order.map(o => { const u = safeUrl(o.url);
+    return h("li", { "data-have": has(o) ? "1" : null }, h("input", { type: "checkbox", checked: has(o), "aria-label": tr("Bought: ") + o.what, onchange: e => { kept.have[o.id] = e.target.checked; keep(); const y = side.scrollTop; words(); side.scrollTop = y; } }),
+      h("div", {}, u ? h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, lit(o.what)) : h("span", {}, lit(o.what)), h("small", {}, lit([o.uses, o.arrives && tr("Arrives ") + o.arrives, o.note].filter(Boolean).map(x => x.replace(/\.$/, "")).join(". "))), reads(o)), h("span", { class: "gd-price" }, o.price != null ? lit(money(o.price)) : lit(o.price_note || ""))); }))];
+  const prints = () => [...list(g.print.about).map(P), h("ul", { class: "gd-order gd-prints" }, ...g.print.parts.map(p => h("li", {}, h("b", {}, lit(p.n + " ×")), h("div", {}, p.file ? fileLink(p.file, p.what) : lit(p.what), p.note && h("small", {}, lit(p.note))))))];
+  const tools = () => [h("ul", { class: "gd-order gd-tools-l" }, ...g.tools.map(t => h("li", {}, h("div", {}, lit(t.what), h("small", {}, lit(t.why))))))];
+  el.addEventListener("keydown", e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return; if (e.key === "ArrowRight") go(at + 1); else if (e.key === "ArrowLeft") go(at - 1); else return; e.preventDefault(); e.stopPropagation(); });
+  words();
+  (async () => {
+    const [lib, buf] = await Promise.all([loadLib(), model(g.model)]); if (signal?.aborted) return;
+    const gltf = await new lib.GLTFLoader().parseAsync(buf, ""); if (signal?.aborted) return;
+    D = scene3d(lib, gltf.scene, g, { cv, stage, tags, name, bMove, bPut, bReal, slide, signal, ended: () => { if (D.auto) { if (at >= N - 1) play(false); else go(at + 1); } }, stop: () => D.auto && play(false) });
+    el._guide = D; note.remove(); D.enter(at, false, true);
+  })().catch(e => { if (!signal?.aborted) note.textContent = tr("The 3D parts didn't load: ") + e.message; });
+  return el;
+}
+
+function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, slide, signal, ended, stop }) {
+  const { T } = lib, S = stand(lib, cv), { renderer, scene } = S, cam = new T.PerspectiveCamera(32, 1, .002, 20), orbit = new lib.OrbitControls(cam, cv), ray = new T.Raycaster(), v = new T.Vector3();
+  orbit.enableDamping = true; orbit.dampingFactor = .12; orbit.zoomToCursor = true;
+  scene.add(model); model.updateMatrixWorld(true);
+  const parts = new Map(); for (const o of [...model.children]) { const hold = new T.Group(); hold.name = o.name; model.add(hold); hold.add(o); parts.set(o.name, { o: hold, name: o.name, box: new T.Box3().setFromObject(o), moved: null }); }
+  for (const p of parts.values()) { p.c = p.box.getCenter(new T.Vector3()); p.r = p.box.getSize(v).length() / 2; p.o.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; m.userData.part = p; m.userData.m = m.material; } }); }
+  const names = [...parts.keys()], find = l => { const f = globs(l); return names.filter(f); };
+  // what each step adds, resolved once; a name that matches nothing is told in the console, for whoever writes the guide
+  const adds = g.steps.map((s, i) => { let t = 0; return (s.add || []).map(a => { const n = find(a.parts); if (!n.length) console.warn(`guide: step ${i + 1} names ${a.parts}, and the model has no such part`); if (a.with) t = Math.max(0, t - 1); const r = { ...a, n, t0: t, dir: new T.Vector3(...cad(a.from || [0, 0, 40])) }; t++; return r; }); });
+  const born = new Map(), way = new Map(); adds.forEach((l, i) => l.forEach(a => a.n.forEach(n => { if (!born.has(n)) { born.set(n, i); way.set(n, a.dir); } })));
+  for (const x of g.apart || []) for (const n of find(x.parts)) way.set(n, new T.Vector3(...cad(x.by)));
+  const mates = new Map(); for (const l of g.together || []) { const n = find(l); n.forEach(x => mates.set(x, n)); }
+  const shift = (n, i) => { const r = new T.Vector3(); for (const s of i >= 0 && g.steps[i].place || []) if (globs(s.parts)(n)) r.add(v.set(...cad(s.by))); return r; };
+  const out = n => { const r = shift(n, i); return open && way.has(n) ? r.addScaledVector(way.get(n), open) : r; };   // where a part rests now, the slider counted in
+  const shown = (n, i) => i < 0 ? !g.start_hidden || !globs(g.start_hidden)(n) : (g.steps[i].only ? globs(g.steps[i].only)(n) : true) && (born.get(n) ?? -1) <= i && !(g.steps[i].hide && globs(g.steps[i].hide)(n));
+  // the table it stands on, for a shadow
+  const all = new T.Box3(); for (const p of parts.values()) all.union(p.box); const R = all.getSize(v).length() / 2, mid = all.getCenter(new T.Vector3());
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+  const key = new T.DirectionalLight(0xfff4e6, 1.5); key.position.copy(mid).add(v.set(-.6, 1.5, .5).normalize().multiplyScalar(R * 3)); key.target.position.copy(mid); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 5; key.shadow.normalBias = .0004; key.shadow.bias = -.0002;
+  Object.assign(key.shadow.camera, { left: -R * 2, right: R * 2, top: R * 2, bottom: -R * 2, near: R * .5, far: R * 6 }); scene.add(key, key.target); for (const l of scene.children) if (l.isDirectionalLight && l !== key) l.intensity = .5;
+  const floor = new T.Mesh(new T.PlaneGeometry(R * 16, R * 16), new T.ShadowMaterial({ opacity: .42 })); floor.rotation.x = -Math.PI / 2; floor.position.y = all.min.y - .0002; floor.receiveShadow = true; scene.add(floor);
+  const ghosts = new Map(), ghost = m => { if (!ghosts.has(m)) { const x = m.clone(); x.transparent = true; x.opacity = .22; x.depthWrite = false; ghosts.set(m, x); } return ghosts.get(m); };
+  let i = -1, t0 = 0, dur = 0, run = false, open = 0, W = 0, H = 0, raf = 0, flight = null, over = false, hold = 0; const fine = !matchMedia("(pointer:coarse)").matches; let grabbing = fine;
+  const still = matchMedia("(prefers-reduced-motion:reduce)").matches, SEC = 1250;
+  bMove.setAttribute("aria-pressed", String(grabbing));
+
+  // The Real look (reallook.js) brings its own table, lamps and shadows. It is made once, with every part in its place.
+  let look = null, real = false, moved = true, turned = true, own = false, slow = 0, last = 0;
+  const wear = () => { for (const p of parts.values()) { if (real) look.fade(p.o, p.ghost ? .22 : null); p.o.traverse(m => { if (!m.isMesh) return; if (!real) m.material = p.ghost ? ghost(m.userData.m) : m.userData.m; m.castShadow = !p.ghost; }); } };
+  function setReal(on, asked) {
+    if (asked) { own = true; keep(on); } slow = last = 0;
+    if (on !== real) {
+      if (on) { real = false; wear(); const was = [...parts.values()].map(p => [p.o, p.o.position.clone(), p.o.quaternion.clone(), p.o.visible]); for (const [o] of was) { o.position.set(0, 0, 0); o.quaternion.identity(); o.visible = true; } model.updateMatrixWorld(true);
+        try { if (look) look.look.set(true); else look = cadLook({ T, renderer, scene, camera: cam, model, names: madeOf, small: !fine, table: { ...OAK, floor: () => floor.position.y + .0002, changed: () => draw() } }); real = true; } catch (e) { console.warn("guide: no real look:", e.message); }
+        for (const [o, p, q, vis] of was) { o.position.copy(p); o.quaternion.copy(q); o.visible = vis; } }
+      else { for (const p of parts.values()) look.fade(p.o); look.look.set(false); real = false; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = true; }
+      wear();
+    }
+    floor.visible = !real; bReal.setAttribute("aria-pressed", String(real)); moved = true; draw();
+  }
+  // true while the picture can still get sharper
+  function paint(now) {
+    if (!real) { renderer.render(scene, cam); return false; }
+    const go = moved || turned, more = go ? look.render(moved) : look.rest(); moved = turned = false;
+    // it goes back to the plain look by itself where the view can't keep up with the hand; never when the person asked for it
+    if (go && last && now - last < 1500) { slow = now - last > 140 ? slow + (now - last > 350 ? 3 : 1) : 0; if (slow > 8 && !own) { setReal(false); return false; } } last = go ? now : 0;
+    return more;
+  }
+  // the table comes to whatever is lowest now
+  const settle = () => { let low = Infinity; for (const p of parts.values()) if (shown(p.name, i)) low = Math.min(low, p.box.min.y + out(p.name).y); if (low < Infinity) floor.position.y = low - .0002; };
+  const draw = () => { if (!raf && !signal?.aborted) raf = requestAnimationFrame(frame); };
+  function pose(now) {   // every part's place at this moment
+    const el = run ? (now - t0) / SEC : 1e9, list = i >= 0 ? adds[i] : [];
+    for (const p of parts.values()) {
+      const vis = shown(p.name, i); let a = null; for (const x of list) if (x.n.includes(p.name)) a = x; p.o.visible = vis && !(a && el < a.t0 + .02 && !still); if (!vis) continue;
+      p.o.quaternion.identity(); p.o.position.copy(shift(p.name, i));
+      if (a) { const k = 1 - ease(Math.max(0, Math.min(1, (el - a.t0 - .15) / .85))); p.o.position.addScaledVector(a.dir, k); if (a.turns && k > 0) { v.copy(a.dir).normalize(); const q = new T.Quaternion().setFromAxisAngle(v, k * a.turns * 2 * Math.PI); p.o.quaternion.copy(q); p.o.position.add(p.c.clone().sub(p.c.clone().applyQuaternion(q))); } }
+      if (open && way.has(p.name)) p.o.position.addScaledVector(way.get(p.name), open);
+      if (p.moved) p.o.position.add(p.moved);
+    }
+    if (run && el >= dur) { run = false; hold = now; }
+  }
+  function frame(now) {
+    raf = 0; if (signal?.aborted) return bye(); if (!cv.isConnected && W) return;
+    if (run) moved = true; pose(now);
+    if (flight) { turned = true; const k = ease(Math.min(1, (now - flight.t) / flight.ms)); cam.position.lerpVectors(flight.a, flight.b, k).sub(v.lerpVectors(flight.ta, flight.tb, k)).setLength(flight.da + (flight.db - flight.da) * k).add(v); orbit.target.copy(v); cam.lookAt(v); if (k >= 1) { flight = null; orbit.update(); } }
+    const turning = !flight && orbit.update(); if (turning) turned = true; const more = paint(now); label();
+    if (run || flight || turning || more) draw(); if (!(run || flight || turning)) if (api.auto && !over) { over = true; setTimeout(() => api.auto && !signal?.aborted && ended(), Math.max(2600, 45 * JSON.stringify(g.steps[i]?.do || "").length)); }
+  }
+  // turned: from where the person looks now, not from the file's side. Taken apart, the parts are where the slider has put them.
+  function fly(to, now, turned) {
+    const s = i >= 0 ? g.steps[i] : g, l = s.look || g.look || {}, box = new T.Box3(), pts = open ? names.filter(n => shown(n, i)) : l.at && typeof l.at[0] === "number" ? null : find(l.at || (i >= 0 && adds[i].length ? adds[i].flatMap(a => a.n) : names)).filter(n => shown(n, i));
+    if (pts) for (const n of pts.length ? pts : names) box.union(parts.get(n).box.clone().translate(out(n))); const c = pts ? box.getCenter(new T.Vector3()) : new T.Vector3(...cad(l.at)), dir = turned ? cam.position.clone().sub(orbit.target).normalize() : new T.Vector3(...cad(l.from || [-55, -95, 75])).normalize(), half = Math.tan(cam.fov * Math.PI / 360), tight = half * .84;
+    // as close as the parts' own corners allow, seen from there; a size in the file is a ball that must fit
+    const side = new T.Vector3(0, 1, 0).cross(dir).normalize(), top = dir.clone().cross(side), fit = pts && (!l.size || open) ? (pts.length ? pts : names).flatMap(n => { const b = parts.get(n).box, s = out(n); return [0, 1, 2, 3, 4, 5, 6, 7].map(k => new T.Vector3(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z).add(s).sub(c)); }) : null;
+    let d = l.size && !open ? l.size / 2000 / Math.sin(Math.atan(half * Math.min(1, cam.aspect))) : .06;
+    if (fit) { const mid = a => { const l = fit.map(p => p.dot(a)); return (Math.max(...l) + Math.min(...l)) / 2; }, mx = mid(side), my = mid(top); c.addScaledVector(side, mx).addScaledVector(top, my); for (const p of fit) d = Math.max(d, p.dot(dir) + Math.abs(p.dot(side) - mx) / (tight * cam.aspect), p.dot(dir) + Math.abs(p.dot(top) - my) / (tight * .92)); }
+    if (i < 0 && H) { const bar = Math.min(.3, 64 / H); d /= 1 - bar; c.addScaledVector(top, -bar * d * Math.tan(half)); }   // room for the slider under it
+    const b = c.clone().addScaledVector(dir, d);
+    orbit.minDistance = .015; orbit.maxDistance = R * 12;
+    if (now || still) { cam.position.copy(b); orbit.target.copy(c); cam.lookAt(c); orbit.update(); flight = null; } else flight = { a: cam.position.clone(), b, ta: orbit.target.clone(), tb: c, da: cam.position.distanceTo(orbit.target), db: d, t: performance.now(), ms: 1100 };
+  }
+  // names beside the parts that just came in, kept apart from each other
+  let marks = [];
+  const face = (p, d) => { const s = p.box.getSize(new T.Vector3()), k = ["x", "y", "z"].reduce((a, b) => Math.abs(d[b]) > Math.abs(d[a]) ? b : a), c = p.c.clone(); c[k] += Math.sign(d[k]) * s[k] * .45; return c; };   // the side it came in from: a screw's head, a cap's front
+  function setMarks() { tags.replaceChildren(); marks = (i >= 0 ? adds[i] : []).filter(a => a.label).map(a => { const e = h("span", { class: "gd-tag" }, lit(a.label)), l = h("i", { class: "gd-lead" }); tags.append(l, e); const p = parts.get(a.n[0]); return { a, e, l, p, c: p && face(p, a.dir) }; }); }
+  function label() {
+    const el = run ? (performance.now() - t0) / SEC : 1e9, put = []; for (const m of marks) if (m.p) m.y = v.copy(m.c).applyQuaternion(m.p.o.quaternion).add(m.p.o.position).project(cam).y;
+    for (const m of [...marks].sort((a, b) => b.y - a.y)) {   // highest first, so the lines don't cross
+      const on = !!m.p && m.p.o.visible && el > m.a.t0 + .4 && !open; m.e.hidden = m.l.hidden = !on; if (!on) continue;
+      v.copy(m.c).applyQuaternion(m.p.o.quaternion).add(m.p.o.position).project(cam); const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H; if (v.z > 1 || x < 0 || y < 0 || x > W || y > H) { m.e.hidden = m.l.hidden = true; continue; }
+      const w = (m.w ||= m.e.offsetWidth) || 90, right = x < W / 2; let tx = right ? Math.max(8, x - 46 - w) : Math.min(W - w - 8, x + 46), ty = Math.max(52, Math.min(H - 30, y - 40));
+      for (let n = 0; n < 12 && put.some(q => Math.abs(q.y - ty) < 26 && tx < q.x + q.w + 6 && q.x < tx + w + 6); n++) ty += 27; put.push({ x: tx, y: ty, w });
+      m.e.style.transform = `translate(${tx}px,${ty}px)`; const ax = right ? tx + w : tx, ay = ty + 11, dx = x - ax, dy = y - ay; m.l.style.width = Math.hypot(dx, dy) + "px"; m.l.style.transform = `translate(${ax}px,${ay}px) rotate(${Math.atan2(dy, dx)}rad)`;
+    }
+  }
+  // grab a part: it follows the pointer in the plane that faces you
+  const spot = e => { const r = cv.getBoundingClientRect(); return new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); };
+  const hit = e => { ray.setFromCamera(spot(e), cam); for (const x of ray.intersectObjects([...parts.values()].filter(p => p.o.visible && !p.ghost).map(p => p.o), true)) return x; return null; };
+  let drag = null, down = null;
+  const say = p => { name.hidden = !p; if (p) name.textContent = g.names?.[p.name] || (Object.entries(g.names || {}).find(([k]) => globs(k)(p.name)) || [, p.name.replace(/_/g, " ")])[1]; };
+  cv.addEventListener("pointerdown", e => {
+    if (e.button || !e.isPrimary) { if (drag) { drag = null; orbit.enabled = true; } return; }
+    const x = hit(e); down = { x: e.clientX, y: e.clientY, p: x?.object.userData.part }; flight = null; if (api.auto) stop();
+    if (!(grabbing || e.altKey) || !x) return; const p = down.p, set = (mates.get(p.name) || [p.name]).map(n => parts.get(n)).filter(q => q.o.visible);
+    drag = { set, from: x.point.clone(), plane: new T.Plane().setFromNormalAndCoplanarPoint(cam.getWorldDirection(new T.Vector3()), x.point), was: set.map(q => (q.moved || new T.Vector3()).clone()) };
+    orbit.enabled = false; try { cv.setPointerCapture(e.pointerId); } catch {} say(p); e.stopImmediatePropagation();
+  }, { capture: true });
+  cv.addEventListener("pointermove", e => {
+    if (!drag) { if (fine && !e.buttons) { const x = grabbing && hit(e); cv.style.cursor = x ? "grab" : ""; } return; }
+    ray.setFromCamera(spot(e), cam); const q = ray.ray.intersectPlane(drag.plane, new T.Vector3()); if (!q) return; cv.style.cursor = "grabbing"; q.sub(drag.from); if (q.length() < R * .002) return;
+    drag.set.forEach((p, k) => { p.moved = drag.was[k].clone().add(q); }); bPut.hidden = false; moved = true; draw();
+  });
+  const up = e => { if (drag) { drag = null; orbit.enabled = true; cv.style.cursor = ""; } else if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) say(down.p); down = null; draw(); };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up); orbit.addEventListener("start", () => { flight = null; if (api.auto) stop(); }); orbit.addEventListener("change", () => { turned = true; draw(); });
+  let away = false;   // hidden by another tab: the labels are placed again when the view comes back
+  const size = () => { const w = stage.clientWidth, hh = stage.clientHeight; if (!w || !hh) { away = true; return; } if (w === W && hh === H) { if (away) { away = false; draw(); } return; } away = false; const was = W; W = w; H = hh; renderer.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); moved = true; if (!was || !api.touched) fly(i, true); draw(); };
+  orbit.addEventListener("start", () => { api.touched = true; });
+  const ro = new ResizeObserver(size); ro.observe(stage); let gone = false; const bye = () => { if (gone) return; gone = true; ro.disconnect(); orbit.dispose(); look?.destroy(); S.dispose(); }; signal?.addEventListener("abort", bye);
+  const api = {
+    auto: false, touched: false, parts, cam, orbit, grabbing: () => grabbing, real: setReal, isReal: () => real, steady: () => !!(real && look && look.look.steady), busy: () => run || !!flight, step: () => i,
+    where: n => { const p = parts.get(n); v.copy(p.c).add(p.o.position).project(cam); const r = cv.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, on: p.o.visible, off: p.o.position.toArray() }; },
+    hitAt: (x, y) => hit({ clientX: x, clientY: y })?.object.userData.part.name,
+    enter(n, again, now) {
+      i = n; over = false; api.touched = false; api.put(true); open = 0; slide.value = 0; run = n >= 0 && adds[n].length > 0 && !still; dur = n >= 0 && adds[n].length ? adds[n].at(-1).t0 + 1 : 0; t0 = performance.now() + (now || again ? 100 : 500);
+      const gh = n >= 0 && g.steps[n].ghost ? globs(g.steps[n].ghost) : () => false; for (const p of parts.values()) p.ghost = gh(p.name); wear(); moved = true;
+      settle();
+      say(null); setMarks(); size(); fly(n, !!now); draw();
+    },
+    apart(x) { open = x; moved = true; settle(); fly(i, true, api.touched); draw(); }, grab(on) { grabbing = on; bMove.setAttribute("aria-pressed", String(on)); },
+    put(quiet) { bPut.hidden = true; if (quiet || still) { for (const p of parts.values()) p.moved = null; moved = true; draw(); return; } const l = [...parts.values()].filter(p => p.moved), was = l.map(p => p.moved.clone()), t = performance.now(), at = i;
+      const back = () => { if (i !== at) return; const k = 1 - ease(Math.min(1, (performance.now() - t) / 500)); l.forEach((p, j) => { p.moved = k ? was[j].clone().multiplyScalar(k) : null; }); moved = true; draw(); if (k && !signal?.aborted) requestAnimationFrame(back); }; back(); },
+  };
+  own = kept() === "1"; size(); if (kept() !== "0") setReal(true); return api;
+}

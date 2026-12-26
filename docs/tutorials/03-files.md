@@ -1,4 +1,5 @@
 # 3. Get files in and out
+<!-- description: Give your agents files or a Git repo to work on, download what they make, comment on a result, and keep a copy of what matters somewhere else. -->
 
 Agents run in a sandbox around the Hive's folder, so they start with none of your files. You give them what they need.
 

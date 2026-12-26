@@ -422,6 +422,13 @@ def _who_merged(f, repo, folder, t):
 COPIES = lambda repo: [repo.relative_to(HOME / "projects").as_posix()] if repo.is_relative_to(HOME / "projects") else []
 
 
+def _marks_sig(f):
+    """A 3D file's PART.marks.json (cad.py marks3d) is no file of the design, but when a check writes it again the page has new pins to show."""
+    if f.name.endswith(KICAD): return b""
+    try: s = f.with_name(f.stem + ".marks.json").stat(); return f"\nmarks\t{s.st_size}\t{s.st_mtime_ns}".encode()
+    except OSError: return b""
+
+
 def state(f, ref=""):
     """The newest revision, cheap enough to ask every few seconds: {sig, t, settled, draft, changed, what, rev, n, title, saved, total}.
     sig changes when any of the design's files does. draft: some differ from the last commit; changed names them."""
@@ -431,7 +438,7 @@ def state(f, ref=""):
         if f.is_file() and f.stat().st_size > limit(f.name): raise ValueError(f"{f.name} is over {limit(f.name) >> 20} MB, more than this page opens")
         raise Gone(f.name)
     st = {n: x.stat() for n, x in fs.items()}; t = max(s.st_mtime for s in st.values())
-    sig = hashlib.sha256("\n".join(f"{n}\t{s.st_size}\t{s.st_mtime_ns}" for n, s in st.items()).encode()).hexdigest()[:16]
+    sig = hashlib.sha256("\n".join(f"{n}\t{s.st_size}\t{s.st_mtime_ns}" for n, s in st.items()).encode() + _marks_sig(f)).hexdigest()[:16]
     cs = commits(f); last = cs[0] if cs else None; r = {"sig": sig, "t": t, "settled": now - t > SETTLE or t > now + 60, "draft": False, "changed": [], "what": [], "total": len(cs)}
     if last:
         repo, folder = repo_of(f); was = {n: v[0] for n, v in _tree_kept(repo, last["id"], folder, f).items() if n not in TABLES}
@@ -441,6 +448,7 @@ def state(f, ref=""):
         r.update(rev=last["rev"], n=last["n"], title=last["title"], saved=last["t"])
     else: r.update(draft=True, changed=sorted(fs), rev=None, n=None, title="", saved=None)
     r["what"] = _what(r["changed"], f.stem) if r["draft"] else last["what"]
+    if (g := f.with_name(f.stem + ".guide.json")).is_file() and g.resolve().is_relative_to(HOME.resolve()): r["guide"] = g.resolve().relative_to(HOME.resolve()).as_posix()   # its assembly steps (guide.js)
     r.update((_who(f, last["t"] if last else None, t) if r["draft"] else _who(f, cs[1]["t"] if len(cs) > 1 else None, last["t"])) or {})
     return r
 

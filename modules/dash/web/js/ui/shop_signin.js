@@ -5,9 +5,10 @@
 // Nothing here keeps, logs or shows back what is typed: each key goes to the server and is dropped.
 import { h, tr } from "../core/dom.js";
 import { jget, post } from "../core/store.js";
-import { block, button, statusLabel, field, input } from "./kit.js";
+import { block, button, statusLabel, field, input, note, cmd } from "./kit.js";
 import { confirm } from "./dialog.js";
 import { ago } from "../core/format.js";
+import { ownLoginBlock, ownSaid, forgetOwn } from "./own_login.js";
 
 const J = { v: null, err: "", loading: false, gen: 0, dlg: null, url: "", say: null, busy: "" };
 const SPECIAL = new Set(["Enter", "Backspace", "Tab", "Delete", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End"]);
@@ -21,7 +22,7 @@ export async function loadShops(update) {
   J.loading = false; update();
 }
 /** Leaving Settings closes the live view and the browser with it. */
-export function forgetShops() { J.url = ""; J.said = null; J.gen++; if (J.dlg) { const d = J.dlg; J.dlg = null; send({ do: "close" }); try { d.close(); } catch (e) {} d.remove(); } J.v = null; J.err = ""; }
+export function forgetShops() { forgetOwn(); J.url = ""; J.said = null; J.gen++; if (J.dlg) { const d = J.dlg; J.dlg = null; send({ do: "close" }); try { d.close(); } catch (e) {} d.remove(); } J.v = null; J.err = ""; }
 
 // One request at a time, in order: keys sent side by side could arrive out of order and scramble a password (review a31c707b29fe918db).
 let chain = Promise.resolve();
@@ -30,7 +31,8 @@ const send = body => (chain = chain.then(() => post("/api/shop-signin", body)).c
 const closeOnLeave = () => { if (J.dlg) fetch("/api/shop-signin", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ do: "close" }) }).catch(() => {}); };
 addEventListener("pagehide", closeOnLeave);
 
-function openView(site, name, update, url) {
+/** The live view. update runs when it closes, after /api/shop-signin was read again. */
+export function openView(site, name, update, url) {
   const web = site === "web";
   if (J.dlg) return;
   const gen = ++J.gen;
@@ -111,16 +113,28 @@ function openView(site, name, update, url) {
   send(web ? { do: "start", site, url } : { do: "start", site }).then(v => { if (v) loop(); else if (line.dataset.tone !== "bad") line.textContent = tr("It didn't start."); });
 }
 
+/** Deletes the factory sign-in kept here. filling: a cart is being filled now, and stops. done(r): signed out; r.password is a saved password's file, still there. */
+export const signOutButton = (filling, done) => button("Sign out of JLCPCB", () => confirm({ title: "Sign out of JLCPCB?", ok: "Sign out", kind: "danger", busyText: "Signing out. This can take a minute…",
+  body: [filling ? "The cart being filled now stops, and the Hive forgets your factory sign-in." : "The Hive forgets your factory sign-in. What is in your cart stays there."],
+  onOk: async () => { done(await post("/api/orders/cart", { do: "signout" })); } }), { size: "s", kind: "quiet" });
+/** What signing out did. */
+export const signedOut = r => r.password ? note({ tone: "warn", title: "Your factory password is still saved here", key: "cart-password" }, h("p", null, "Signed out of JLCPCB. Delete this file yourself:"), cmd(r.password))
+  : h("p", { class: "fmsg", "data-tone": "good", role: "status", "data-key": "cart-said-out" }, "Signed out of JLCPCB.");
+
 /** One row per shop under Buying. Only on the person's own app (v.here from /api/buy); elsewhere the server would refuse anyway. */
-export function shopsBlock(here, update) {
-  if (!here) return null;
+export function shopsBlock(here, update, kept = false, reload = update, own = "") {
+  // The factory's sign-in can be deleted here also when nobody may sign in any more, or a sign-in was never finished
+  const out = kept ? h("div", { class: "frow", "data-key": "shop-out" }, signOutButton(false, r => { J.out = r; J.v = null; reload(); })) : J.out ? signedOut(J.out) : null;
+  if (!here && own) return [ownLoginBlock(own, update, reload), out].filter(Boolean);   // first the agents' own Claude folder (own_login.js)
+  if (!here) return out && block({ title: "JLCPCB", key: "shop-jlc", sub: kept ? "The Hive still keeps your factory sign-in." : null }, out);
   if (!J.v) { if (!J.loading && !J.err) loadShops(update); return J.err ? block({ title: "Shop sign-ins", key: "shop-signin" }, h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, J.err)) : null; }
   return (J.v.sites || []).map(s => {
     const busy = OPEN.has(J.v.state) && J.v.site === s.site;
     return block({ title: s.name, key: "shop-" + s.site,
       sub: s.signed_at ? `Signed in here ${ago(s.signed_at * 1000)}. Agents fill the cart and check out in that browser; you pay.` : "Sign the Hive's browser in once, so agents can fill the cart without pasted cookies.",
       state: statusLabel(s.signed_at ? "working" : "off", s.signed_at ? "signed in" : "not signed in"),
-      actions: button(s.signed_at ? "Sign in again" : `Sign in to ${s.name}`, () => openView(s.site, s.name, update), { size: "s", kind: s.signed_at ? "quiet" : "primary", busy: !!J.dlg && busy }) });
+      actions: s.no ? null : button(s.signed_at ? "Sign in again" : `Sign in to ${s.name}`, () => openView(s.site, s.name, update), { size: "s", kind: s.signed_at ? "quiet" : "primary", busy: !!J.dlg && busy }) },
+      s.site === "jlc" ? ownSaid() : null, s.no ? h("p", { class: "field-h", "data-key": "shop-no" }, s.no[0].toUpperCase() + s.no.slice(1) + ".") : null, s.site === "jlc" ? out : null);   // why it can't be signed in to now (core/shoplock.py may_sign_in)
   });
 }
 
@@ -129,6 +143,7 @@ export function shopsBlock(here, update) {
 export function sitesBlock(here, update) {
   if (here == null) return null;
   if (here && !J.v && !J.loading && !J.err) loadShops(update);
+  if (J.v && J.v.any === false) return null;   // a released Hive signs in to the factory only
   const sites = (J.v && J.v.web) || [];
   const say = (text, tone) => { J.said = text ? { text, tone } : null; update(); };
   const go = (u, label) => {

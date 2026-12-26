@@ -920,6 +920,10 @@ def cmd_post(a):
     files = attach([attachable(f, a.as_ == "person") for f in a.file or []], pid)
     p = {"id": pid, "at": now(), "from": a.as_ or os.environ.get("HIVE_NAME", "anon"),
          "to": ["@" + n for n in dict.fromkeys(to)], "thread": a.thread or pid, "text": text}
+    if HASH_NAME.fullmatch(str(p["from"]).lower()) and not a.as_ and not getattr(a, "as_written", False) and not os.environ.get("HIVE_POST_VIA"):   # `docs/plan.md` opens nothing in the app: write the whole path (fullpath.py)
+        try: import fullpath; p["text"], short = fullpath.whole(text, fullpath.calls, lambda: fullpath.thread(BOARD, p["thread"]))
+        except Exception: short = {}   # a copied hive without fullpath.py: posting still works
+        if short: print("hive post: these names open nothing in the app, so the post has the whole path: " + "; ".join(f"{k} -> {v}" for k, v in short.items()), file=sys.stderr)
     if a.model: p["model"] = a.model
     if getattr(a, "effort", None): p["effort"] = a.effort
     mem = chat_memory(p) if HASH_NAME.fullmatch(str(p["from"]).lower()) and not a.as_ else None
@@ -1131,6 +1135,7 @@ def cmd_approve(a):
             print(f"The person won't take this step ({r.get('what')}): go on without it, and say in the thread what becomes of what you parked"
                   + (f" ({r['parked']})" if r.get("parked") else "") + ".", file=sys.stderr)
         return
+    if a.do == "withdraw": return approve_withdraw(a, me, d)
     if not me: sys.exit("hive approve ask: only an agent asks")
     if a.setup or a.test: return setup_ask(a, me, d)
     if not a.why.strip() or not a.thread: sys.exit('hive approve ask --thread T [--major] --why "what you want to do, in a plain sentence"')
@@ -1148,7 +1153,7 @@ def cmd_approve(a):
     if re.fullmatch(r"[0-9a-f]{12}", pid):   # the ask post: a signed Yes or No that replies to it settles the request (approval_settle)
         rec = json.loads((d / f"{aid}.json").read_text()); rec["post"] = pid; (d / f"{aid}.json").write_text(json.dumps(rec))
     print(aid)
-    print(f"Request {aid} is waiting. Check with: hive approve status {aid} (pending|approved|denied). Only a signed answer settles it (the person's Yes or No under the post, a signed reply, or the dashboard's button); it also arrives as a post.", file=sys.stderr)
+    print(f"Request {aid} is waiting. Check with: hive approve status {aid} (pending|approved|denied). Only a signed answer settles it (the person's Yes or No under the post, a signed reply, or the dashboard's button); it also arrives as a post. If you stop needing it: hive approve withdraw {aid} --why \"...\"", file=sys.stderr)
 
 # goal-to-board G4a: a setup card, for a step only the person can take (a sign-in, Link, a reach channel). It names the one place to do it, and
 # clears when the asking agent's own check passes: the person does the step and answers nothing. Their signed No denies it. A root command is not
@@ -1172,9 +1177,10 @@ def setup_ask(a, me, d):
     if not setup_on(): sys.exit('hive approve ask --setup: setup cards are off here (config.json "setup-cards": "on" turns them on)')
     k = setup_kind(a.setup or "")
     if not k: sys.exit(f"hive approve ask --setup: KIND is one of {', '.join(SETUP_KINDS)} or reach:CHANNEL")
-    # k3761: a released app has no factory sign-in (tools/shop_signin.mjs isn't exported), so the card sent a person to a page with nothing on it
-    if a.setup == "signin:jlcpcb" and not (HOME / "modules/dash/tools/shop_signin.mjs").is_file():
-        sys.exit("hive approve ask --setup signin:jlcpcb: this app can't sign in to JLCPCB, so the card would lead nowhere. Go on without it: price the job from "
+    # k3761: where the app can't sign in to the factory (a release with cart-fill off), the card sent a person to a page with nothing on it
+    if a.setup == "signin:jlcpcb":
+        sys.path.insert(0, str(CORE)); import shoplock
+        if not shoplock.app_signs_in(): sys.exit("hive approve ask --setup signin:jlcpcb: this app can't sign in to JLCPCB, so the card would lead nowhere. Go on without it: price the job from "
                  "the factory's published rates, and tell the person what to upload on the factory's own page")
     test = (a.test or "").strip()
     parked = " ".join((a.parked or "").split())
@@ -1202,7 +1208,29 @@ def setup_ask(a, me, d):
     if re.fullmatch(r"[0-9a-f]{12}", pid): rec["post"] = pid; f.write_text(json.dumps(rec))
     print(aid)
     print(f"Setup card {aid} is waiting. `hive approve status {aid}` runs your check and prints pending, done or denied (the person's signed No). "
-          "Go on with what doesn't need this step meanwhile.", file=sys.stderr)
+          "Go on with what doesn't need this step meanwhile. "
+          f"If the job stops needing it: hive approve withdraw {aid} --why \"...\"", file=sys.stderr)
+
+def approve_withdraw(a, me, d):
+    """`hive approve withdraw ID --why TEXT`: the agent that asked (or its heir) takes back a card nobody needs any more, so the person isn't left with a
+    step that leads nowhere (goal-to-board G10d). Only a pending one: an answer the person already gave stands. Its For you line closes with it."""
+    f = d / f"{a.id}.json"
+    try:
+        if not re.fullmatch(r"[0-9a-f]{8}", a.id or ""): raise ValueError
+        r = json.loads(f.read_text()); r["state"]
+    except (OSError, ValueError, KeyError, TypeError): sys.exit(f"hive approve withdraw: no request {a.id or '(give its ID)'}")
+    if not card_owner(me, r): sys.exit(f"hive approve withdraw: {a.id} is @{r.get('from')}'s to take back")
+    why = " ".join(a.why.split())
+    if not why: sys.exit("hive approve withdraw: say with --why why the person's answer isn't needed any more")
+    if r.get("setup") and r["state"] == "approved": r["state"] = "pending"   # as status does: a yes settles no setup card
+    r = approval_settle(f, r)
+    if r["state"] != "pending": sys.exit(f"hive approve withdraw: {a.id} is already {r['state']}, and that stands")
+    r.update(state="withdrawn", answered=now(), by=me, withdrawn=why[:300])
+    f.write_text(json.dumps(r))
+    if r.get("post"):
+        import away
+        away.close_for_yous([r["post"]], me, f"withdrew card {a.id}: {why[:300]}")
+    print(f"withdrawn: {a.id} is off the person's cards")
 
 def card_owner(me, r):
     """Whether `me` may run (and settle by) this card's check: the agent that asked, or its heir. An agent whose session can't be brought
@@ -1232,7 +1260,7 @@ def card_owner(me, r):
 
 def approve_boxed(a, me, d):
     """`hive approve` inside the sandbox: the box's own ~/.hive is not the one the dash, the inbox and the push read, so a card written there reached no
-    one (goal-to-board G4 drive test). The broker runs ask and status outside, as this run. A setup card's check is agent-written shell, so it never
+    one (goal-to-board G4 drive test). The broker runs ask, status and withdraw outside, as this run. A setup card's check is agent-written shell, so it never
     runs outside: the box sees the records read-only (sandbox.READ_ONLY), runs its own card's check in here and hands the broker only the result."""
     args = [a.do] + ([a.id] if a.id else []) + [x for k in ("thread", "why", "setup", "test", "parked") if getattr(a, k) for x in (f"--{k}", getattr(a, k))]
     args += ["--major"] if a.major else []
@@ -1495,6 +1523,9 @@ def door(extra):
     f = STATE / "door_session"
     if "--new" in extra or not f.exists(): f.write_text(str(uuid.uuid4()))
     sid, extra = f.read_text().strip(), [x for x in extra if x != "--new"]
+    if (sb := boxed()) and not any(Path(login, "projects").glob(f"*/{sid}.jsonl")):   # agents got a folder of their own since (hive login own): the chat comes along
+        import agentlogin
+        if (was := agentlogin.moved().get("from")) and not agentlogin.plain(login): sb.move_session(sid, was, login)
     said = any(Path(login, "projects").glob(f"*/{sid}.jsonl"))  # resume only a session that holds a conversation
     system = (CORE / "orientation.md").read_text() + "\n\n" + (CORE / "door.md").read_text()
     os.chdir(HOME)
@@ -1509,8 +1540,9 @@ def door(extra):
         r = sb.check()
         if not r["works"]: sys.exit(f"{r['why']}\n{r['fix']}\nNo agent starts until that's fixed, or until you choose to run without the sandbox (\"sandbox\": \"bare\" in {sb.SETTINGS}).".replace("\n\n", "\n"))
         sb.prepare("person"); sb.ensure_broker(); sb.ready("person")
-        cmd, env = sb.wrap(["claude", "--append-system-prompt", system + sb.NOTE + sb.DOOR_NOTE, "--allowedTools", "Bash(hive *)",
-                            "--resume" if said else "--session-id", sid, *extra], dict(os.environ), "person")
+        try: cmd, env = sb.wrap(["claude", "--append-system-prompt", system + sb.NOTE + sb.DOOR_NOTE, "--allowedTools", "Bash(hive *)",
+                                 "--resume" if said else "--session-id", sid, *extra], dict(os.environ), "person")
+        except RuntimeError as e: sys.exit(f"The chat can't start: {e}.")
         os.execvpe(cmd[0], cmd, env)
     os.execvp("claude", ["claude", "--append-system-prompt", system, "--allowedTools", "Bash(hive *)",
                          "--resume" if said else "--session-id", sid, *extra])
@@ -2413,6 +2445,66 @@ def login_signin(name, year=False):
     if rc: sys.exit(f"The sign-in didn't finish, so {name} is as it was.")
     print(f"{name} is signed in{' as ' + e if (e := login_status(d).get('email')) else ''}.")
 
+def login_try(c, d):
+    """A real one-word run on login dir d, with the flags agents run with, on the cheapest model. What went wrong, or "": a login at its limit is signed in."""
+    with tempfile.TemporaryDirectory() as cwd, box().outside(d) as clean:
+        r = subprocess.run(["claude", "-p", "Reply with the single word ok.", "--model", "haiku", "--strict-mcp-config", *c["claude_args"]], cwd=cwd,
+                           env=login_env(clean), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
+    return f"(exit {r.returncode}):\n{(r.stdout + r.stderr)[-800:]}" if r.returncode and not AT_LIMIT.search(r.stdout + r.stderr) else ""
+
+def login_own():
+    """Agents off the Claude folder the owner's own `claude` uses, onto one of their own with its own sign-in (agentlogin.py). A factory sign-in needs it."""
+    if not boxed(): sys.exit("This is for agents in the sandbox, and it's off here. Nothing changed.")
+    import agentlogin as al
+    c = read_cfg(); hit = [l for l in al.logins(c) if al.plain(l)]
+    if not hit: al.finish(None); print("Agents already have a Claude login folder of their own."); return
+    old, d = Path(hit[0]).expanduser(), al.folder(c); st = {}
+    for q in (signal.SIGHUP, signal.SIGTERM): signal.signal(q, lambda *_: sys.exit(1))   # a closed window: the clean folder it signs in with still goes
+    if login_status(old, own=True):   # else agents run on a key from the environment, or nobody has signed in yet: the folder is all there is to move
+        if not login_status(d, own=True):
+            if not sys.stdin.isatty(): sys.exit("Signing in needs a terminal: run this yourself, as this account.")
+            print("Agents get a Claude login folder of their own, so a `claude` you start yourself never runs something an agent left in yours.\n"
+                  "Sign in for them now. It can be the same account. If no browser opens, open the link it prints, then paste the code back here.")
+            with box().signing_in(d) as new: subprocess.run(["claude", "auth", "login", "--claudeai"], env=login_env(new))
+        if not (st := login_status(d, own=True)): sys.exit("The sign-in didn't finish, so nothing changed. Run hive login own again to retry.")
+        for l in al.logins(c):
+            if not al.plain(l) and st.get("email") and login_status(Path(l).expanduser()).get("email") == st["email"]:
+                sys.exit(f"That account ({st['email']}) is already login {login_name(c, l)}, so nothing changed. To use another one: CLAUDE_CONFIG_DIR={d} claude auth logout, then run this again.")
+        if (bad := login_try(c, d)): sys.exit(f"A test run on the new folder failed, so nothing changed {bad}")
+    for q in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT): signal.signal(q, signal.SIG_IGN)   # from here it's done in seconds, and a cancel would leave it half made
+    try: al.finish(d)
+    except al.Failed as e: sys.exit(f"Nothing changed for your agents: {e}. Run hive login own again to retry.")
+    print(f"Agents now use {al.tilde(d)}{' as ' + st['email'] if st.get('email') else ''}. An agent that's working finishes on the old folder. Your own `claude` stays on {al.tilde(old)}.")
+
+def login_clear():
+    """What agents could have left in the owner's own Claude folder: shown, and put aside on their yes (agentlogin.clear). A factory sign-in needs it."""
+    if not boxed(): sys.exit("This is for agents in the sandbox, and it's off here. Nothing changed.")
+    import agentlogin as al
+    if al.moved().get("clear") is True: print("Your own Claude login folder is clear already."); return
+    if (no := al.waits()): sys.exit(f"Nothing changed: {no}.")
+    heads = {"runs": "Can start a program", "tells": "Tells Claude what to do", "chats": "Chats and history", "other": "Everything else"}
+    try: found = al.look()
+    except al.Failed as e: sys.exit(f"Not cleared: {e}.")
+    for d in found:
+        print(f"\n{d['path']}: your agents could write here until they got a folder of their own.")
+        for k, head in heads.items():
+            if not (es := [e for e in d["entries"] if e["does"] == k]): continue
+            print(f"\n  {head}")
+            if k == "other": print(f"    {', '.join(e['name'] for e in es)}"); continue
+            for e in es:
+                print(f"    {e['name']:<22} {time.strftime('%Y-%m-%d', time.localtime(e['newest']))}  {e['files']} file{'s' * (e['files'] != 1)}{', some of it closed to you' if e['shut'] else ''}")
+                for l in e["says"]: print(f"      {l}")
+    print(f"\nI can't tell your files from an agent's. Clearing puts all of it aside in {al.tilde(al.KEPT)}, where no Claude reads it. Nothing is deleted.\n"
+          "Your own `claude` then starts with fresh settings and no old chats, and asks you to sign in again. You can copy back what you know is yours.")
+    if not sys.stdin.isatty(): sys.exit("Nothing changed: your yes needs a terminal. Run this yourself, as this account.")
+    try: yes = input("Clear it? Type yes: ").strip().lower() == "yes"
+    except (EOFError, KeyboardInterrupt): yes = print()
+    if not yes: sys.exit("Nothing changed.")
+    try: got = al.clear()
+    except al.Failed as e: sys.exit(f"Not cleared: {e}.")
+    for a, b in got: print(f"Cleared. What was in {al.tilde(a)} is now in {al.tilde(b)}.")
+    print("Sign in the next time you start `claude`. In a folder your agents work in, like ~/projects, it still reads what they put there, so start it somewhere else.")
+
 def login_add(name, paused=False):
     c = read_cfg()
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name): sys.exit("A login name is lowercase letters, digits and dashes, like cc3.")
@@ -2435,12 +2527,7 @@ def login_add(name, paused=False):
         s = json.loads(first.read_text()); s.pop("hooks", None); f.write_text(json.dumps(s, indent=2) + "\n")
     used = login_weekly(d)
     stop = c["usage_stop_pct"]
-    if used is None or used < 100:  # a real one-word run, with the flags agents run with, on the cheapest model
-        with tempfile.TemporaryDirectory() as cwd, box().outside(d) as clean:
-            r = subprocess.run(["claude", "-p", "Reply with the single word ok.", "--model", "haiku", "--strict-mcp-config", *c["claude_args"]], cwd=cwd,
-                               env=login_env(clean), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
-        if r.returncode and not AT_LIMIT.search(r.stdout + r.stderr):
-            sys.exit(f"A test run on {name} failed, so it wasn't added (exit {r.returncode}):\n{(r.stdout + r.stderr)[-800:]}")
+    if (used is None or used < 100) and (bad := login_try(c, d)): sys.exit(f"A test run on {name} failed, so it wasn't added {bad}")
     c = read_cfg()  # again: the config may have changed during the sign-in
     home = str(d).replace(str(HOME), "~", 1)
     if paused: set_paused(str(d), True)  # before the config, so the starter never sees it unpaused
@@ -2460,9 +2547,11 @@ def login_add(name, paused=False):
             + "The hold in kb/priorities.md stands: a new login doesn't lift it, only the person does.")
     cmd_post(argparse.Namespace(text=[text], to=None, thread="keeper", as_="hive-login", model=None, file=None, reply_to=None, routed=False))
 
-SETUP_POWER = ((1, "Ask me first", "Agents work inside the sandbox on their own. A step that has to leave the sandbox comes to you, and waits for your answer."),
-               (2, "A warden decides", "A warden, an agent whose only job is judging these steps, approves the step and it runs as your computer account. A step that's hard to undo needs more than one opinion."),
-               (3, "A warden decides, I hear afterwards", "A warden settles it without you, and you're told what happened afterwards."))  # the web's POWER (dash web/js/ui/setup.js)
+SETUP_BOXED = "Agents run in a sandbox: a closed-off space away from your own files, your other sign-ins and your local network. They can still use the internet, so they can send out anything they can read. Sometimes an agent needs to run a script outside the sandbox, for example to set up a program. That script can reach everything in the computer account your Hive runs in. If that's your own account, that includes your files. Choose who says yes to it."
+SETUP_BARE = "These levels only work with the sandbox, and it's off. Whichever you pick, nothing makes an agent ask a warden or you."
+SETUP_POWER = ((1, "Ask me first", "The agent asks you before it runs a script outside the sandbox, and waits for your answer. Inside the sandbox it works on its own."),
+               (2, "A warden decides", "A warden is another agent whose only job is checking these scripts. It says yes, says no, or passes the script to you. If the script is hard to undo, a second warden has to say yes too. If the script looks like it touches money, passwords or your accounts, the warden's yes isn't enough: you're asked too. You're also asked if a warden doesn't answer. Otherwise you don't hear about it, whether it ran or was refused."),
+               (3, "A warden decides, I hear afterwards", "One warden decides, even when the script is hard to undo. You're asked in the same cases as in 2. You get a message after a script has run, but none if it's refused."))  # these five are the web's BOXED, powerIntro and POWER, word for word (dash web/js/ui/setup.js)
 SETUP_SHARE = (("Nothing", "Nothing goes to Hive's developer.", False, False),
                ("Failure reports and a daily check-in", "What failed, when and why, and one small message a day saying this Hive is running and whether an agent has been started yet (yes or no).", True, False),
                ("Failure reports and a daily check-in, and usage reports", "Counts of runs, restarts and limit hits.", True, True))  # the web's three (start.js), from SHARES
@@ -2508,7 +2597,9 @@ def cmd_setup(a):
     # 3 how much power
     print("\nStep 3 of 3: how much power: how much agents may do on this computer without asking")
     p = cur.get("power") if type(cur.get("power")) is int and 1 <= cur.get("power") <= 3 else 2
-    for k, label, hint in SETUP_POWER: print(f"  {k} {label}{'  (now)' if k == p else ''}\n      {hint}")
+    bare = cur.get("sandbox") == "bare"  # no script has to ask then, so no level does anything
+    print("  " + (SETUP_BARE if bare else SETUP_BOXED))
+    for k, label, hint in SETUP_POWER: print(f"  {k} {label}{'  (now)' if k == p else ''}" + ("" if bare else f"\n      {hint}"))
     power = int(ask(f"Choose 1, 2 or 3 [{p}]: ", ("1", "2", "3", "")) or p)
     failures, usage = SETUP_SHARE[share][2], SETUP_SHARE[share][3]
     cur = json.loads(f.read_text())  # the file again: the app may have changed something while the questions were open
@@ -2543,6 +2634,8 @@ def cmd_login(a):
         if not a.name: sys.exit("Usage: hive login add NAME  (for example: hive login add cc3)")
         return login_add(a.name, a.paused)
     if a.do == "signin": return login_signin(a.name, a.year)
+    if a.do == "own": return login_own()
+    if a.do == "clear": return login_clear()
     if a.do == "pick":
         # The login the starter would give a new run now (same stop lines, holds and 5-hour lines), so a job that calls claude
         # and waits in heavy's queue picks its login when it starts, not when it was queued (2026-12-16: a4f57's design_bench
@@ -3056,15 +3149,15 @@ p = sp.add_parser("waits", help="hive waits [--after 12]: runs that stopped on a
 p.add_argument("--after", type=float, default=12); p.set_defaults(f=cmd_waits)
 p = sp.add_parser("stalled", help="hive stalled [--quiet 2h] [--within 3d] [--all]: quiet threads nobody is on with something still open (an ask, a question, a name that got no reply); --all adds resting ones")
 p.add_argument("--quiet", default="2h"); p.add_argument("--within", default="3d"); p.add_argument("--all", action="store_true"); p.set_defaults(f=cmd_stalled)
-p = sp.add_parser("login", help="hive login list | pick [--model M] | order [any | NAME NAME ...] | add NAME [--paused] | signin NAME [--year] | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (order shows or sets how new runs pick one: any, or parallel, uses all at once, NAME NAME ... uses the first up before the next; add signs in and puts it to use; signin signs one in again, with --year on a token that lasts a year and is never renewed; a paused login is still read for usage but gets no runs)")
-p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit", "pick", "order", "signin"]); p.add_argument("--model", help="with pick: the run's model (sonnet, opus, fable), so a login held for that model only is skipped"); p.add_argument("name", nargs="?"); p.add_argument("new", nargs="?"); p.add_argument("more", nargs="*", help="with order: the rest of the names"); p.add_argument("--paused", action="store_true", help="with add: add it paused"); p.add_argument("--year", action="store_true", help="with signin: use Claude's one-year token (claude setup-token), so there is no renewal to fail")
+p = sp.add_parser("login", help="hive login list | pick [--model M] | order [any | NAME NAME ...] | add NAME [--paused] | signin NAME [--year] | own | clear | rename OLD NEW | pause NAME | resume NAME | limit NAME --weekly N --five-hour N: the Claude logins Hive runs on (order shows or sets how new runs pick one: any, or parallel, uses all at once, NAME NAME ... uses the first up before the next; add signs in and puts it to use; own gives agents a login folder apart from the ~/.claude your own claude uses, and clear then shows what they may have left in yours and puts it aside once you say yes; signin signs one in again, with --year on a token that lasts a year and is never renewed; a paused login is still read for usage but gets no runs)")
+p.add_argument("do", choices=["list", "add", "rename", "pause", "resume", "limit", "pick", "order", "signin", "own", "clear"]); p.add_argument("--model", help="with pick: the run's model (sonnet, opus, fable), so a login held for that model only is skipped"); p.add_argument("name", nargs="?"); p.add_argument("new", nargs="?"); p.add_argument("more", nargs="*", help="with order: the rest of the names"); p.add_argument("--paused", action="store_true", help="with add: add it paused"); p.add_argument("--year", action="store_true", help="with signin: use Claude's one-year token (claude setup-token), so there is no renewal to fail")
 p.add_argument("--weekly", help="with limit: stop at N%% weekly, or off"); p.add_argument("--five-hour", dest="five_hour", help="with limit: stop at N%% of the 5-hour limit, or off")
 p.add_argument("--hard-weekly", dest="hard_weekly", help="with limit: stop running agents at once at N%% weekly, or off")
 p.add_argument("--hard-five-hour", dest="hard_five_hour", help="with limit: stop running agents at once at N%% of the 5-hour limit, or off"); p.set_defaults(f=cmd_login)
 p = sp.add_parser("feedback-draft", help="hive feedback-draft [TEXT] (or text on stdin): draft feedback about Hive for the makers; the dashboard opens the Send feedback window prefilled and the person presses Send. Not for board posts")
 p.add_argument("text", nargs="?"); p.set_defaults(f=cmd_feedback_draft)
-p = sp.add_parser("approve", help="hive approve ask --thread T [--major] --why \"...\" | status ID: ask the person for a yes no reviewer can give; the dashboard shows an Approve/Deny card; the answer is the person's signed Yes or No reply under the ask post, and status settles from it (an unsigned yes counts for nothing). ask --setup KIND --test CMD --parked TEXT: a setup card for a step only the person can take, cleared once CMD passes")
-p.add_argument("do", choices=["ask", "status"]); p.add_argument("id", nargs="?"); p.add_argument("--thread"); p.add_argument("--why", default=""); p.add_argument("--major", action="store_true")
+p = sp.add_parser("approve", help="hive approve ask --thread T [--major] --why \"...\" | status ID | withdraw ID --why \"...\": ask the person for a yes no reviewer can give; the dashboard shows an Approve/Deny card; the answer is the person's signed Yes or No reply under the ask post, and status settles from it (an unsigned yes counts for nothing); withdraw takes back your own card once nobody needs the answer. ask --setup KIND --test CMD --parked TEXT: a setup card for a step only the person can take, cleared once CMD passes")
+p.add_argument("do", choices=["ask", "status", "withdraw"]); p.add_argument("id", nargs="?"); p.add_argument("--thread"); p.add_argument("--why", default=""); p.add_argument("--major", action="store_true")
 p.add_argument("--setup", help="a setup card instead, for a step only the person can take: signin:jlcpcb, link or reach:CHANNEL (config \"setup-cards\", off by default)")
 p.add_argument("--test", help="with --setup: a shell command that exits 0 once the step is done; status runs it and settles the card done")
 p.add_argument("--parked", help="with --setup: what the job set aside until the step is done, in a plain sentence (the card post says it)"); p.set_defaults(f=cmd_approve)

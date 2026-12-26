@@ -11,7 +11,7 @@ const SELF = {
   "Set up with Tailscale": "Configurer avec Tailscale",
   "Choose devices": "Choisir les appareils",
   "Checking Tailscale…": "Vérification de Tailscale…",
-  "Couldn't check Tailscale here: ": "Impossible de vérifier Tailscale ici : ",
+  "Couldn't check Tailscale here:": "Impossible de vérifier Tailscale ici :",
   "Step 1 of 3": "Étape 1 sur 3",
   "Step 2 of 3": "Étape 2 sur 3",
   "Step 3 of 3": "Étape 3 sur 3",

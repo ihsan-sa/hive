@@ -2,8 +2,10 @@
 // light a model stands in, the corner it is first seen from, and the dark lines along a part's edges.
 const V = "../../vendor/three/";
 let LIB = null;
+// A file's own pictures come as blob: addresses. The page's policy lets an <img> open those and fetch() not, and the loader would use fetch(): the parts stayed white.
+const withPictures = (T, Loader) => class extends Loader { constructor(manager) { super(manager); this.register(p => { p.textureLoader = new T.TextureLoader(p.options.manager); return { name: "pictures" }; }); } };
 export const loadLib = () => LIB || (LIB = Promise.all(["three.module.min.js", "GLTFLoader.js", "OrbitControls.js", "TransformControls.js", "RoomEnvironment.js"].map(f => import(V + f)))
-  .then(([T, G, O, X, R]) => ({ T, GLTFLoader: G.GLTFLoader, OrbitControls: O.OrbitControls, TransformControls: X.TransformControls, RoomEnvironment: R.RoomEnvironment }))
+  .then(([T, G, O, X, R]) => ({ T, GLTFLoader: withPictures(T, G.GLTFLoader), OrbitControls: O.OrbitControls, TransformControls: X.TransformControls, RoomEnvironment: R.RoomEnvironment }))
   .catch(e => { LIB = null; throw e; }));
 export const HOME = [-0.55, 0.75, 0.95];
 

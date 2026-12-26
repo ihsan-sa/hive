@@ -321,6 +321,7 @@ def ledger():
     # rsi-loop's landed wins count too: they're the measured ones
     for r in jsonl(RSI_LEDGER):
         if r.get("verdict") != "win": continue
+        if "no land step" in str((r.get("land") or {}).get("why")): continue  # a rule won on a replay changed nothing live yet (heavyq n3, 12-26); whoever puts it in logs it
         i, proj = f"rsi-{r.get('arm')}", r.get("project")
         if proj and i in items and items[i].get("project") != proj:  # arm names repeat across projects (n1 in dupefind and jsonltally)
             i = f"rsi-{proj}-{r.get('arm')}"

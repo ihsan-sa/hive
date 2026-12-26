@@ -23,10 +23,17 @@ const fire = e => { for (const f of LISTEN) { try { f(e); } catch (x) { console.
 export function onCallEvent(f) { LISTEN.add(f); return () => LISTEN.delete(f); }
 const C = { id: null, n: 0, ctx: null, mic: null, proc: null, src: null, playing: [], cur: null, hold: null, muted: false,
   seg: null, partial: "", segAt: 0, inflight: false, known: false, noisy: false, still: 0, from: 0, ownEnd: null, ownAt: 0, wordsAt: 0, whereAt: 0, finding: false, whereOff: false, cropped: false, holdT: null, pre: [], voiced: 0, quiet: 0, floor: 0.004, agent: "", state: "", lines: [], el: null, ended: true, thinking: false,
-  live: false, up: null, soft: false, hearing: false };
+  live: false, up: null, soft: false, hearing: false, plain: null };
+const V = 2;   // how this page calls; the machine refuses an older copy of it, whose sound it can't use (phone.py PAGE_V)
 
 // ---- audio out ----
-function ctx() { if (!C.ctx) C.ctx = new (window.AudioContext || window.webkitAudioContext)(); if (C.ctx.state === "suspended") C.ctx.resume(); return C.ctx; }
+function ctx() {
+  if (!C.ctx || C.ctx.state === "closed") C.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (C.ctx.state !== "running") Promise.resolve(C.ctx.resume()).catch(() => {});   // "suspended", and iOS's "interrupted"
+  return C.ctx;
+}
+// A browser that holds the sound back lets it go at a click, a tap or a key.
+for (const t of ["pointerdown", "pointerup", "keydown"]) addEventListener(t, () => { if (!C.ended && C.ctx && C.ctx.state !== "running") ctx(); }, true);
 // Speech plays one chunk at a time so the speed slider can act on what is already playing: each chunk carries the speed it
 // was synthesised at, and plays at playbackRate = slider / that speed. An <audio> element keeps the pitch while the rate
 // changes (preservesPitch); moving the slider retunes the running chunk, and queued ones take the live rate when they start.
@@ -81,7 +88,8 @@ export function setLiveSpeed(v) { SLIDER = +v; if (C.cur) C.cur.a.playbackRate =
 const SOFT = 0.25;
 function soften(on) { C.soft = on; if (C.cur && !C.cur.buffered) C.cur.a.volume = on ? SOFT : 1; }
 function stopPlayback() { const c = C.cur; C.cur = null; for (const q of C.playing) URL.revokeObjectURL(q.a.src); C.playing = []; if (c) { c.a.onended = c.a.onerror = null; c.a.pause(); URL.revokeObjectURL(c.a.src); } }
-export const __t = { play, remaining, cur: () => C.cur, events, C };   // for test/drive_phone_speed.mjs
+const W = { iv: null, key: "", say: "" };
+export const __t = { play, remaining, cur: () => C.cur, events, C, W };   // for test/drive_phone_speed.mjs
 
 // Soft hold music: a slow electric-piano arpeggio over a quiet pad, I–vi–IV–V in C, looping until pickup.
 function holdStart() {
@@ -138,39 +146,103 @@ function ownVoice(own, text, at, end, frameS) {
 }
 // The mic of a live call, sent on as it comes in. One request at a time: what gathers while one is under way goes with the next, so a slow
 // network makes the pieces bigger, never out of order. `at` is a piece's first sample's place in the call; a piece sent again counts once.
+// ---- is the sound getting there? ----
+// The person talked through a whole call and nothing reached the machine, while the card said "Go ahead, I'm listening" (2026-12-25, call 6ca47c3602).
+// So on an ordinary call the page looks twice a second at every step from the mic to the machine, says on the card which one is stuck, tries it again
+// itself, and tells the machine what it saw (~/.hive/phone-trouble.jsonl). A study call has its own screen and isn't watched.
+const SOUND = 2e-5;   // under this a mic gives nothing at all: muted by its own switch or the system. A silent room is well above it.
+const watching = () => !C.ended && !C.study;
+function watch() {
+  clearInterval(W.iv);
+  Object.assign(W, { key: "", say: "", since: 0, told: false, askAt: 0, openAt: 0, idAt: 0, frames: 0, frameAt: 0, soundAt: 0, peak: 0, offAt: 0, mutedAt: 0, sentAt: 0, okAt: 0, failAt: 0, failWhy: "", againAt: 0, drawnAt: 0 });
+  W.iv = setInterval(look, 500);
+}
+const micTrack = () => C.mic && C.mic.getTracks()[0];
+/** What is stuck now: [a word for the log, what the card says], or null. */
+function stuck(now) {
+  const over = (t, ms) => !!t && now - t > ms, t = micTrack();
+  W.offAt = C.ctx && C.ctx.state !== "running" ? W.offAt || now : 0;
+  W.mutedAt = t && t.muted ? W.mutedAt || now : 0;
+  if (!W.openAt) return over(W.askAt, 2000) ? ["asking", "Waiting for your microphone. If the browser asks, choose Allow."] : null;
+  if (over(W.offAt, 1500)) return ["paused", "Your browser is holding the sound back. Click or tap anywhere to turn it on."];
+  if (W.frameAt < W.openAt ? over(W.openAt, 4500) : over(W.frameAt, 2500)) return ["no frames", "Nothing is coming from your microphone. Trying it again…"];
+  if (C.muted) return null;
+  if (over(W.mutedAt, 1500) || (W.soundAt < W.openAt && over(W.openAt, 5000))) return ["silent", `No sound from your microphone (${(t && t.label) || "?"}). Is it muted?`];
+  if (C.live && (over(W.failAt, 3000) || over(W.sentAt, 3000) || (!W.okAt && over(W.idAt, 4000)))) return ["not sent", "Your sound isn't getting through. Trying again…"];
+  return null;
+}
+function look() {
+  if (!watching()) { clearInterval(W.iv); return; }
+  const now = Date.now(), [key, say] = stuck(now) || ["", ""];
+  if (key !== W.key) {
+    if (W.told) tell(`${W.key}: over after ${Math.round((now - W.since) / 1000)} s`);
+    Object.assign(W, { key, say, since: now, told: false }); draw();
+  }
+  if (key && !W.told && (key !== "asking" || now - W.since > 8000)) { W.told = true; tell(`${key}: ${micState()}`); }
+  if (key === "no frames" && now - W.againAt > 8000) { W.againAt = now; micAgain(true); }
+}
+/** For the log: numbers and states only, no device's name. */
+function micState() {
+  const a = C.ctx, t = micTrack(), now = Date.now(), ago = x => (x ? `${((now - x) / 1000).toFixed(1)} s ago` : "never");
+  return `audio ${a ? `${a.state} at ${a.sampleRate} Hz` : "none"}, mic ${t ? `${t.readyState}${t.muted ? " muted" : ""}` : "none"}, open ${ago(W.openAt)}, ${W.frames} frames, last ${ago(W.frameAt)}, loudest ${W.peak.toFixed(5)}, got through ${ago(W.okAt)}${W.failWhy ? `, last failure ${W.failWhy}` : ""}, page ${document.visibilityState}`;
+}
+const TELLS = []; let telling = false;
+/** Tells the machine what went wrong, for its log. Kept and sent again while the network is gone, after the call too. */
+async function tell(why) {
+  TELLS.push({ why: String(why).slice(0, 400), call: C.id || "", at: Date.now() }); if (TELLS.length > 10) TELLS.shift();
+  if (telling) return; telling = true;
+  for (let i = 0; TELLS.length && i < 40; i++) {
+    const x = TELLS[0];
+    try { await post(`${API}/trouble`, { why: x.why, call: x.call, ago: Math.round((Date.now() - x.at) / 1000) }); if (TELLS[0] === x) TELLS.shift(); }
+    catch { await new Promise(f => setTimeout(f, 3000)); }
+  }
+  telling = false;
+}
+function sawFrame(x) {
+  let p = 0; for (let i = 0; i < x.length; i++) { const v = Math.abs(x[i]); if (v > p) p = v; }
+  const now = W.frameAt = Date.now(); W.frames++; if (p > W.peak) W.peak = p; if (p > SOUND) W.soundAt = now;
+  if (now - W.drawnAt > 90) { W.drawnAt = now; micBar(C.muted ? 0 : p); }
+}
+
+const pcm16 = v => Math.max(-1, Math.min(1, v)) * 32767;
 const PIECE = 2560, KEEP = 20 * 16000;   // 160 ms at 16 kHz; what is kept while the network is gone
 class Uplink {
-  constructor(rate) { Object.assign(this, { step: rate / 16000, pos: 0, n: 0, sum: 0, cnt: 0, out: [], at: 0, busy: false, end: false }); }
+  constructor(rate) { Object.assign(this, { step: rate / 16000, pos: 0, n: 0, sum: 0, cnt: 0, out: [], psum: 0, pout: [], at: 0, busy: false, end: false }); }
   /** Down to 16 kHz without a seam between frames: each output sample is the average of the input samples in its span. */
-  add(x) {
+  add(x, plain) {
+    const y = plain || x;   // `pout` runs beside `out`, sample for sample; without a plain copy the usual one stands in
     for (let i = 0; i < x.length; i++) {
-      this.sum += x[i]; this.cnt++; this.n++;
-      if (this.n >= this.pos + this.step) { this.out.push(Math.max(-1, Math.min(1, this.sum / this.cnt)) * 32767); this.sum = this.cnt = 0; this.pos += this.step; }
+      this.sum += x[i]; this.psum += y[i]; this.cnt++; this.n++;
+      if (this.n >= this.pos + this.step) { this.out.push(pcm16(this.sum / this.cnt)); this.pout.push(pcm16(this.psum / this.cnt)); this.sum = this.psum = this.cnt = 0; this.pos += this.step; }
     }
-    if (this.out.length > KEEP) { const k = this.out.length - KEEP; this.out.splice(0, k); this.at += k; }
+    if (this.out.length > KEEP) this.drop(this.out.length - KEEP);
     if (this.out.length >= PIECE) this.send();
   }
+  drop(k) { this.out.splice(0, k); this.pout.splice(0, k); this.at += k; }
   /** Muted: what was said so far counts, nothing after it is sent. */
   stop() { if (!this.end) { this.end = true; this.send(); } }
   async send() {
     if (this.busy || C.ended || !C.id || C.up !== this) return;
-    this.busy = true; const end = this.end, pcm = Int16Array.from(this.out), at = this.at;
-    let ok = false;
+    this.busy = true; const end = this.end, n = this.out.length, two = !!C.plain, at = this.at, pcm = Int16Array.from(two ? this.out.concat(this.pout) : this.out);
+    let ok = false, why = ""; W.sentAt = Date.now();
     try {
-      const r = await fetch(callUrl("mic", `at=${at}&play=${(remaining() || 0).toFixed(2)}${end ? "&end=1" : ""}`), { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Hive-Dash": "1" }, body: pcm.buffer, signal: AbortSignal.timeout(8000) });
-      ok = r.ok; if (r.status === 409) C.live = false;
-    } catch {}
-    if (ok) { const k = at + pcm.length - this.at; if (k > 0) { this.out.splice(0, k); this.at += k; } }
+      const r = await fetch(callUrl("mic", `at=${at}&play=${(remaining() || 0).toFixed(2)}${end ? "&end=1" : ""}${two ? "&plain=1" : ""}`), { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Hive-Dash": "1" }, body: pcm.buffer, signal: AbortSignal.timeout(8000) });
+      ok = r.ok; if (!ok) why = `status ${r.status}`; if (r.status === 409) C.live = false;
+      if (ok && two && (await r.json()).plain === false && C.up === this) plainStop();
+    } catch (e) { why = e.name || "error"; }
+    W.sentAt = 0; if (ok) { if (!W.okAt) { W.okAt = Date.now(); draw(); } W.okAt = Date.now(); W.failAt = 0; } else { W.failAt ||= Date.now(); W.failWhy = why; }
+    if (ok) { const k = at + n - this.at; if (k > 0) this.drop(k); }
     else await new Promise(f => setTimeout(f, 400));
     this.busy = false;
     if (this.out.length >= PIECE || (this.end && !(ok && end))) this.send();
   }
 }
-function frameLive(x, rate) {
+function frameLive(x, rate, plain) {
   if (!C.id) return;
   if (!C.up) C.up = new Uplink(rate);
+  if (C.up.step !== rate / 16000) Object.assign(C.up, { step: rate / 16000, pos: 0, n: 0, sum: 0, cnt: 0 });   // another mic, at another rate
   if (C.muted) { C.up.stop(); return; }
-  C.up.end = false; C.up.add(x);
+  C.up.end = false; C.up.add(x, plain);
 }
 // The mic's frames come from an audio worklet, which the page's own work can't make skip a beat; a browser without one uses the old processor node.
 const TAP = new URL("./mic-tap.js", import.meta.url).href;
@@ -178,20 +250,38 @@ async function tap(a, src, onFrame) {
   if (!C.study && a.audioWorklet) {
     try {
       if (!a.tapped) { await Promise.race([a.audioWorklet.addModule(TAP), new Promise((_, no) => setTimeout(no, 3000, Error("its file took over 3 s")))]); a.tapped = true; }
-      const n = new AudioWorkletNode(a, "mic-tap", { numberOfOutputs: 1 }); n.port.onmessage = e => onFrame(e.data); return n;
+      const n = new AudioWorkletNode(a, "mic-tap", { numberOfInputs: 2, numberOfOutputs: 1 }); n.port.onmessage = e => onFrame(e.data.x, e.data.plain); return n;
     } catch (e) { console.warn("phone: no audio worklet", e); }
   }
   const n = a.createScriptProcessor(2048, 1, 1); n.onaudioprocess = e => onFrame(new Float32Array(e.inputBuffer.getChannelData(0))); return n;
 }
-async function micStart() {
-  const a = ctx();
-  C.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+// Chrome's echo remover takes the person's words away too when the agent has just begun to speak. So the first seconds of a call on a computer
+// send a second copy of the mic that hasn't been through it. The machine uses it when the agent's voice isn't in it (headphones), and says when it
+// has no more use for it. Chrome on a computer only: other browsers may give both copies the same treatment, or stop the first.
+async function plainStart(mic) {
+  const ua = navigator.userAgentData, here = () => !C.ended && C.mic === mic && C.proc && C.proc.port;
+  if (!ua || ua.mobile || C.study) return;
+  let s = null;
+  try {
+    s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    const ec = m => m.getAudioTracks()[0].getSettings().echoCancellation;
+    if (!here() || ec(s) !== false || ec(mic) === false) throw Error("not used");
+    const src = ctx().createMediaStreamSource(s); src.connect(C.proc, 0, 1); C.plain = { s, src };
+  } catch { if (s) s.getTracks().forEach(t => t.stop()); }
+}
+function plainStop() { const p = C.plain; C.plain = null; if (p) { try { p.src.disconnect(); } catch {} p.s.getTracks().forEach(t => t.stop()); } }
+async function micStart(first = false) {
+  const a = ctx(), no = C.no; W.askAt = Date.now(); W.openAt = 0;
+  const got = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  if (C.ended || C.no !== no) { got.getTracks().forEach(t => t.stop()); return; }   // hung up while the browser was asking
+  C.mic = got; W.openAt = Date.now();
   C.src = a.createMediaStreamSource(C.mic);
   const mic = C.mic, one = mic.getTracks()[0]; if (one) one.onended = () => { if (!C.ended && C.mic === mic) micAgain(); };   // unplugged, or the headset went away
   const frameS = 2048 / a.sampleRate;
-  const onFrame = x => {
+  const onFrame = (x, plain) => {
     if (C.ended) return;
-    if (C.live) return frameLive(x, a.sampleRate);
+    if (!C.study) sawFrame(x);
+    if (C.live) return frameLive(x, a.sampleRate, plain);
     let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i];
     const rms = Math.sqrt(s / x.length);
     C.level = rms;
@@ -234,19 +324,26 @@ async function micStart() {
     if (C.ended || C.mic !== mic) { mic.getTracks().forEach(t => t.stop()); return; }
     C.proc = proc; const mute = a.createGain(); mute.gain.value = 0;
     C.src.connect(C.proc); C.proc.connect(mute); mute.connect(a.destination);
+    if (first) plainStart(mic);
   });
   // A live call is placed without waiting for the tap, so a slow connection to its file doesn't hold up the hello.
   if (C.study) await hook; else hook.catch(e => { if (!C.ended && C.mic === mic) { C.err = String(e.message || e); end(); } });
 }
 /** The mic went away in the middle of a call: take the one the computer has now. */
-async function micAgain() {
+async function micAgain(fresh = false) {
+  const no = C.no, gone = () => C.ended || C.no !== no;
+  if (C.reopening === no) return; C.reopening = no;
   micStop();
-  for (let i = 0; i < 5 && !C.ended; i++) {
-    try { await micStart(); return; } catch { await new Promise(f => setTimeout(f, 1000)); }
+  if (fresh && !(C.cur && C.cur.buffered)) {   // the sound engine itself may be what's stuck: a new one, with the hold music carried over
+    const old = C.ctx, held = !!C.hold; holdStop(); C.ctx = null; setTimeout(() => { try { Promise.resolve(old.close()).catch(() => {}); } catch {} }, 900); if (held) holdStart();
   }
-  if (!C.ended) { C.err = "No microphone found on this device."; end(); }
+  for (let i = 0; i < 5 && !gone(); i++) {
+    try { await micStart(); if (C.reopening === no) C.reopening = null; return; } catch { await new Promise(f => setTimeout(f, 1000)); }
+  }
+  if (!gone()) { C.reopening = null; C.err = "No microphone found on this device."; tell("the mic went away and didn't come back"); end(); }
 }
 function micStop() {
+  plainStop();
   try { C.proc && (C.proc.port ? C.proc.port.onmessage = null : C.proc.onaudioprocess = null, C.proc.disconnect()); C.src && C.src.disconnect(); } catch {}
   if (C.mic) C.mic.getTracks().forEach(t => t.stop());
   C.mic = C.proc = C.src = null;
@@ -290,19 +387,22 @@ async function sendTurn(frames, rate, own = false) {
 // ---- the call ----
 export async function startCall({ to = null, ring = null, quiet = false, thread = null, study = false } = {}) {
   if (!C.ended) return;
-  Object.assign(C, { seg: null, partial: "", inflight: false, finding: false, whereOff: false, ended: false, known: false, noisy: false, still: 0, n: 0, lines: [], state: "connecting", agent: study ? "Tutor" : to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", lost: false, playbackSaid: false, study, key: null, id: null, live: false, up: null, soft: false, hearing: false });
+  Object.assign(C, { seg: null, partial: "", inflight: false, finding: false, whereOff: false, ended: false, known: false, noisy: false, still: 0, n: 0, lines: [], state: "connecting", agent: study ? "Tutor" : to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", lost: false, playbackSaid: false, study, key: null, id: null, live: false, up: null, soft: false, hearing: false, old: false });
+  const me = C.no = (C.no || 0) + 1, gone = () => C.ended || C.no !== me;   // a second call placed while the first still waits for the mic is the one that counts
+  plainStop();
+  if (!study) watch();
   draw(); ctx(); chime(1);
   try {
-    await micStart();
-    if (C.ended) { micStop(); return; }   // hung up (End, Cancel) while the mic was being asked for
-    const r = await post(`${API}/call`, study ? { study: true, quiet, thread } : { to, ring, quiet, thread });
-    if (r.error) throw new Error(r.error);
-    if (C.ended) {   // hung up while the service was starting it: end the call it made, so no tutor runs for nobody
-      micStop(); if (r.id) post(`${API}/call/${r.id}/end?${r.key ? `k=${encodeURIComponent(r.key)}` : ""}`, {}).catch(() => {}); return;
+    await micStart(true);
+    if (gone()) return;   // hung up (End, Cancel) while the mic was being asked for: micStart let it go
+    const r = await post(`${API}/call`, study ? { study: true, quiet, thread } : { v: V, to, ring, quiet, thread });
+    if (r.error) { C.old = !!r.old; throw new Error(C.old ? "This page is an old copy and calls don't work on it any more. Reload it, then call again." : r.error); }
+    if (gone()) {   // hung up while the service was starting it: end the call it made, so no tutor runs for nobody
+      if (C.no === me) micStop(); if (r.id) post(`${API}/call/${r.id}/end?${r.key ? `k=${encodeURIComponent(r.key)}` : ""}`, {}).catch(() => {}); return;
     }
-    C.id = r.id; C.agent = r.agent; C.key = r.key || null; C.live = !!r.live; C.seg = null;
+    C.id = r.id; C.agent = r.agent; C.key = r.key || null; C.live = !!r.live; C.seg = null; W.idAt = Date.now();
     events(r.id);
-  } catch (e) { C.err = e.name === "NotAllowedError" ? "The browser didn't allow the microphone." : e.name === "NotFoundError" ? "No microphone found on this device." : String(e.message || e); end(false); }
+  } catch (e) { if (gone()) return; if (!study) tell(`couldn't start: ${e.name} ${e.message}, ${micState()}`); C.err = e.name === "NotAllowedError" ? "The browser didn't allow the microphone." : e.name === "NotFoundError" ? "No microphone found on this device." : String(e.message || e); end(false); }
   draw(); fire({ kind: C.ended ? "failed" : "started", id: C.id, err: C.err });
 }
 const LOST_MS = 4000;
@@ -374,10 +474,18 @@ export function speedControl() {
   jget(`${API}/settings`).then(r => { inp.min = r.min; inp.max = r.max; inp.value = r.speed; SLIDER = +r.speed; show(); }).catch(() => {}); show();
   return SPEED;
 }
+// How loud the mic is, so the person sees that they're heard. One element kept across redraws, as the slider is.
+let MIC = null;
+function micMeter() {
+  if (MIC) return MIC;
+  MIC = document.createElement("div"); MIC.className = "ph-mic"; MIC.innerHTML = `<span>${esc(tr("Your microphone"))}</span><span class="ph-mic-bar" aria-hidden="true"><i></i></span>`;
+  return MIC;
+}
+function micBar(p) { if (MIC && MIC.isConnected) MIC.querySelector("i").style.transform = `scaleX(${Math.max(0, Math.min(1, (20 * Math.log10(p + 1e-6) + 54) / 48)).toFixed(3)})`; }
 function fill(html) {
   const was = C.el.querySelector(".ph-lines"), back = was && was.scrollTop + was.clientHeight < was.scrollHeight - 24 ? was.scrollTop : null;
   C.el.innerHTML = html;
-  const slot = C.el.querySelector(".ph-speed-slot"); if (slot) slot.replaceWith(speedControl());
+  const slot = C.el.querySelector(".ph-speed-slot"); if (slot) slot.replaceWith(micMeter(), speedControl());
   const box = C.el.querySelector(".ph-lines"); box.scrollTop = back == null ? box.scrollHeight : back;
 }
 function draw() {
@@ -388,19 +496,20 @@ function draw() {
   const other = !show && LIVE.calls.find(c => c.id !== C.id && !LIVE.hidden.has(c.id));
   C.el.hidden = !show && !other; if (other) return drawOther(other); if (!show) return;
   const who = C.agent === "the Hive" ? tr("the Hive") : C.agent;
-  const st = esc(tr(C.err ? C.err : C.lost && !C.ended ? "Can't reach the Hive. Trying again…" : C.state === "connecting" ? "Connecting…" : C.state === "hold" ? `On hold: putting you through to ${C.holdFor || ""}` :
-    C.state === "ended" ? "Call ended" : C.muted ? "Muted" : C.seg || C.hearing ? "Listening…" : C.thinking ? "" : isPlaying() ? "Speaking" : "Go ahead, I'm listening"));
+  const st = esc(tr(C.err ? C.err : C.lost && !C.ended ? "Can't reach the Hive. Trying again…" : W.say && !C.ended ? W.say : C.state === "connecting" ? "Connecting…" : C.state === "hold" ? `On hold: putting you through to ${C.holdFor || ""}` :
+    C.state === "ended" ? "Call ended" : C.muted ? "Muted" : C.seg || C.hearing ? "Listening…" : C.thinking ? "" : isPlaying() ? "Speaking" : C.live && !W.okAt ? "Connecting your microphone…" : "Go ahead, I'm listening"));
   let prev = null;   // a name shows once per run of lines by the same speaker
   const lines = C.lines.slice(C.partial ? -3 : -4).map(l => { const same = l.who === prev; prev = l.who; return `<div class="ph-line${l.who === "you" ? " ph-you" : ""}">${same ? "" : `<b>${esc(l.who === "you" ? tr("You") : l.who || "")}</b> `}${esc(l.text)}</div>`; }).join("")
     + (C.partial ? `<div class="ph-line ph-you ph-partial">${prev === "you" ? "" : `<b>${esc(tr("You"))}</b> `}<i>${esc(C.partial)}…</i></div>` : "");
   fill(`<div class="ph-top"><span class="ph-dot ${C.state}${C.seg || C.hearing ? " live" : ""}"></span><div><div class="ph-who">${esc(who)}</div><div class="ph-st" aria-live="polite">${st}</div></div></div>
     <div class="ph-lines">${lines}</div>
     ${C.ended ? "" : `<div class="ph-speed-slot"></div>`}
-    <div class="ph-btns">${C.ended ? (C.err ? `<button class="btn" data-a="close">${esc(tr("Close"))}</button>` : "") : `<button class="btn ph-mute" data-a="mute" aria-pressed="${C.muted}">${esc(tr(C.muted ? "Unmute" : "Mute"))}</button><button class="btn ph-end" data-a="end">${esc(tr("Hang up"))}</button>`}</div>`);
+    <div class="ph-btns">${C.ended ? (C.err ? `${C.old ? `<button class="btn" data-a="reload">${esc(tr("Reload"))}</button>` : ""}<button class="btn" data-a="close">${esc(tr("Close"))}</button>` : "") : `<button class="btn ph-mute" data-a="mute" aria-pressed="${C.muted}">${esc(tr(C.muted ? "Unmute" : "Mute"))}</button><button class="btn ph-end" data-a="end">${esc(tr("Hang up"))}</button>`}</div>`);
 }
 function onClick(e) {
   const a = e.target.closest("[data-a]"); if (!a) return;
   if (a.dataset.a === "end") end();
+  else if (a.dataset.a === "reload") location.reload();
   else if (a.dataset.a === "close") { C.err = ""; C.id = null; draw(); }
   else if (a.dataset.a === "hangup") hangUp(a.dataset.call);
   else if (a.dataset.a === "mute") { C.muted = !C.muted; post(callUrl("mute"), { muted: C.muted }).catch(() => {}); draw(); }

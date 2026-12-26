@@ -317,16 +317,11 @@ export default {
 
   // Settings › Power and sandbox
   "who decides what agents may do, and what holds them to it; changes save as you make them": "quem decide o que os agentes podem fazer, e o que os mantém dentro disso; as mudanças são salvas ao serem feitas",
-  "Agents run in a sandbox. This sets who decides when one needs a step outside it.": "Os agentes rodam numa sandbox. Isto define quem decide quando um precisa de um passo fora dela.",
   "1. Ask me first": "1. Pergunte a mim primeiro",
-  "Agents work inside the sandbox on their own. A step that has to leave the sandbox comes to you, and waits for your answer.": "Os agentes trabalham sozinhos dentro do ambiente isolado. Um passo que precise sair dele chega até você e espera sua resposta.",
   "2. A warden decides": "2. Um guardião decide",
-  "A warden, an agent whose only job is judging these steps, approves the step and it runs as your computer account. A step that's hard to undo needs more than one opinion.": "Um guardião, um agente cuja única tarefa é julgar esses passos, aprova o passo e ele roda como a sua conta do computador. Um passo difícil de desfazer precisa de mais de uma opinião.",
   "3. A warden decides, I hear afterwards": "3. Um guardião decide, eu fico sabendo depois",
-  "A warden settles it without you, and you're told what happened afterwards.": "Um guardião resolve sem você, e você é informado do que aconteceu depois.",
   "At every level, these stay your call:": "Em todos os níveis, estas continuam sendo decisão sua:",
   "spending money, credentials, opening this machine to the network, anything sent off this machine with your accounts or keys (git push, gh, publishing, mail, posting), publishing private details, deleting repos, commits or history.": "gastar dinheiro, credenciais, abrir esta máquina para a rede, qualquer coisa enviada para fora desta máquina com suas contas ou chaves (git push, gh, publicar, e-mail, mensagens), publicar dados privados, apagar repositórios, commits ou histórico.",
-  "To approve a step, answer in its conversation with approve step and the step's code. Read the step first: the code works once, for that exact script.": "Para aprovar um passo, responda na conversa dele com approve step e o código do passo. Leia o passo antes: o código vale uma vez, para aquele script exato.",
   "Sandbox": "Ambiente isolado",
   "The sandbox works on this machine.": "O ambiente isolado funciona nesta máquina.",
   "Each agent runs shut in: no machine services, private network, other logins or ~/.ssh. It reads only the sign-in of its own login.": "Cada agente roda isolado: sem serviços da máquina, rede privada, outros logins ou ~/.ssh. Lê só o login da própria conta.",

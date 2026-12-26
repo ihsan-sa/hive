@@ -556,13 +556,14 @@ def _built(tree, known):
 
 
 def _walk(tree, most=30000, deep=7, secs=4):
-    """The design files of a folder with no repo, looked for within bounds; a repo inside it is a project of its own."""
+    """The design files of a folder with no repo, looked for within bounds; a repo inside it is a project of its own.
+    A folder with a .no-designs file in it is left out with all it holds: copies kept for something else, as a demo's are."""
     out, todo, end = {}, [(str(tree), "", 0)], time.monotonic() + secs
     while todo and most > 0 and time.monotonic() < end:
         d, rel, k = todo.pop()
         try: es = list(os.scandir(d))
         except OSError: continue
-        if k and any(e.name == ".git" for e in es): continue
+        if any(e.name == ".no-designs" or k and e.name == ".git" for e in es): continue
         for e in es:
             most -= 1
             if e.name.startswith(".") or e.is_symlink(): continue
@@ -811,6 +812,7 @@ def read(name):
             if x["fold"]: way.setdefault(x["way"], []).append((vs[0]["t"], x, vs))   # nothing but trials so far: the newest stands for the design
             elif (y := later.get(x["main"])) and (ys := _versions(y, fam, src, merged, idx, blobs)): out.append(_pair(name, x, vs, y, ys, mg, fam, blobs))
             else: out.append(_design(name, x, vs, mg, fam))
+        made = tuple(d["home"] + "/" for d in out if d.get("guide", {}).get("only")); out = [d for d in out if not (made and d["kind"] == "cad" and d["home"].startswith(made))]   # what a guide's model is put together from
         for w, xs in way.items():
             t, x, vs = max(xs, key=lambda r: r[0]); tries[x["main"]] = len(xs) - 1
             ps = w.split("/"); n = len(ps) > 1 and ps[-1].lower() in SIDE and ps[-2] + " " or ""   # pll digital
@@ -841,6 +843,7 @@ def page(name, ok=lambda parts: True):
         d["more"] = {k: fs for k, ps in d["more"].items() if (fs := [f for f in ps if see(d["base"] + f)])}
         d["copies"] = [c for c in d["copies"] if see(c["path"])]
         if d.get("next") and not see(d["next"]["path"]): del d["next"]
+        if d.get("guide") and not see(d["guide"]["path"]): del d["guide"]
         return d
     return {**{k: v for k, v in r.items() if k != "folds"}, "left": [n for n in r["left"] if ok(["projects", *n.split("/")])], "designs": [one(d) for d in r["designs"] if see(d["path"])]}
 
@@ -1052,7 +1055,7 @@ def _said(r, d, p, how, **more):
 
 # ---------- what the pages ask (dash.py's GET /api/cad/<what>) ----------
 SHOWN = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"}   # sent as they are; an SVG is drawn too, but its text goes through dash.py's redaction
-BRIEF = ("kind", "name", "in", "main", "path", "ref", "merged", "copy", "who", "chat", "t", "draft", "title", "rev", "next")
+BRIEF = ("kind", "name", "in", "main", "path", "ref", "merged", "copy", "who", "chat", "t", "draft", "title", "rev", "next", "guide")
 
 
 def is_design(name): return name.lower().endswith((*EXTS, ".iges", ".igs", ".brep", ".wrl", ".vrml")) or SPAR.search(name) is not None
@@ -1154,7 +1157,7 @@ def serve(what, arg, ok, real, cad):
         return now()
     if what == "model3d" and arg("ray") and f.suffix == ".kicad_pcb": return cad.pcb_ray(now(), arg("key"), arg("who"), arg("ray"), int(arg("step") or 1))   # that look, ray-traced
     if what == "model3d" and arg("real") and f.suffix == ".kicad_pcb": return cad.pcb_real(now())   # what its Real look is drawn with
-    if what == "model3d": st = _now(f, ref, rev); g = now(); return {**(cad.pcb_glb(g) if f.suffix == ".kicad_pcb" else cad.model3d(g)), "design": st, "rev": rev or None}
+    if what == "model3d": st = _now(f, ref, rev); g = now(); return {**(cad.pcb_glb(g) if f.suffix == ".kicad_pcb" else {**cad.model3d(g), "marks": None if rev or ref else cad.marks3d(f)}), "design": st, "rev": rev or None}
     if what in ("layout", "series"):   # a chip's shapes; a simulation's traces, from x0 to x1
         st = _now(f, ref, rev); g = now()
         if what == "layout": r = chipfile.layout(g, cad)
@@ -1223,6 +1226,12 @@ def _design(name, x, vs, mg, fam):
         for fs in (d["files"] if x["kind"] == "sim" else None, d["more"].get("results")):
             if fs: new = _waves(D.HOME / d["base"], fs); fs += new; d["all"] = [*d["all"], *new]
     if x["kind"] == "cad" and len({_stem(f) for f in d["files"]}) > 1 and _whole(_stem(x["main"]), x["home"].rsplit("/", 1)[-1]) == 3: d["part"] = _stem(x["main"])   # no model of the whole: it opens on this part
+    if x["kind"] == "cad" and (g := (D.HOME / d["path"]).with_name(_stem(x["main"]) + ".guide.json")).is_file():   # its assembly steps, a row of their own (project.js); only: the folder is there for the guide alone
+        only = x["home"].rsplit("/", 1)[-1].lower() == "guide"
+        try: called = str(json.loads(g.read_text()).get("title") or "").strip()[:80]
+        except (OSError, ValueError, AttributeError): called = ""
+        d["guide"] = {"path": d["path"].rpartition("/")[0] + "/" + g.name, "t": g.stat().st_mtime, "only": only, "name": called or d["name"]}
+        if only: d["name"] = d["guide"]["name"]; d.pop("in", None)   # "guide" says nothing
     if mg and not v["merged"]: d["gone"] = not any(o["merged"] for o in vs)   # never merged
     d["copies"] = [{**_open(name, o.get("x", x), o, mg, fam), "t": o["t"], "draft": o["draft"], "title": o["title"], **({"dir": o["dir"]} if o.get("dir") else {})} for o in vs[1:7]]; d["n_copies"] = len(vs)
     return d

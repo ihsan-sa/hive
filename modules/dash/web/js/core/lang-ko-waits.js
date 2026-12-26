@@ -4,6 +4,7 @@ const SELF = {
   "Blocked on you": "나 때문에 멈춤",
   "blocked on you": "나 때문에 멈춤",
   "Search what is blocked on you": "나 때문에 멈춘 항목 검색",
+  "Search this list": "이 목록에서 검색",
   "Your thoughts wanted": "의견 요청",
   "Thoughts": "의견",
   "Moved here": "여기로 옮겨짐",
@@ -70,7 +71,6 @@ const SELF = {
     [/^Zoom (\d+)%, back to the sheet's width$/, "확대/축소 $1%, 시트 너비로 되돌리기"],   // ink/sheet.js zoom button, for a screen reader
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "설정, 모든 페이지 및 도움말" : "") + (p === "," ? "," : s ? " ·" : "·") + " " + "새 메일"],
   ],
-  "Before that": "그 이전",
   "Messages since": "그 이후 메시지",
   "Latest messages": "최근 메시지",
   "This chat": "이 대화",

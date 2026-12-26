@@ -1,7 +1,7 @@
 // References to agents and threads. Real links (#agent/<name>, #comms/<thread>), so they open in a new tab,
 // show in the status bar, and work by keyboard. Status is shape + colour + the label in the tooltip.
 import { h, copyText, tr, titled } from "../core/dom.js";
-import { agentBrief, agentLabel, agentMono, capFirst, inScope, agentStatus, isAgent, isRunning, isWarden, threadTitle, tierOf } from "../core/model.js";
+import { agentBrief, agentLabel, agentMono, capFirst, codeName, inScope, agentStatus, isAgent, isRunning, isWarden, threadTitle, tierOf } from "../core/model.js";
 import { agentHref, threadHref } from "../core/router.js";
 import { status, tier } from "../core/status.js";
 import { statusDot, wardenMark } from "./kit.js";
@@ -52,7 +52,7 @@ const mono = agentMono;
 export function avatars(names, { max = 4, size } = {}) {
   if (!names.length) return null;
   // In a conversation an agent and its heirs share one name (E12b): one avatar for them, the running one else the last.
-  if (inScope()) { const by = new Map(); for (const n of names) { const l = /^a[0-9a-f]{4}$/.test(n) ? agentLabel(n) : n, o = by.get(l); if (!o || !isRunning(o)) by.set(l, n); } names = [...by.values()]; }
+  if (inScope()) { const by = new Map(); for (const n of names) { const l = codeName(n) ? agentLabel(n) : n, o = by.get(l); if (!o || !isRunning(o)) by.set(l, n); } names = [...by.values()]; }
   const running = names.filter(n => isRunning(n)).length;
   shutOnEscape();
   return h("span", { class: "avs-w", tabindex: "0", "aria-label": `${names.length} agents here; show the list` },

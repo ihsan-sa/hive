@@ -29,7 +29,7 @@ import { heldRoom } from "../core/room.js";
 import { confirm as askDialog } from "../ui/dialog.js";
 import { bar as skBar, button, empty, icon, input, list, openFold, scrim, seg, skeleton, statusDot, statusWord } from "../ui/kit.js";
 import { agentRef, avatars, copyButton, threadRef } from "../ui/refs.js";
-import { message, messageHead, messageReceipt, messageFiles, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan, wordAct } from "../ui/message.js";
+import { message, isAppNote, messageHead, messageReceipt, messageFiles, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan, wordAct, shownAs } from "../ui/message.js";
 import { runsOn } from "../ui/helpers.js";
 import { chatView } from "../rich/artifact.js";
 import { openSideChat, openSideList, resolved as resolvedChat, sideChats, sync as scSync } from "../ui/sidechat.js";
@@ -37,9 +37,10 @@ import { cvSync } from "../ui/cvmsg.js";
 import { sync as inkSync } from "../ink/over.js";
 import { penButton, penStrip, inkEyeButton } from "../ink/toolbar.js";
 import { TOOL as INK, writePage as inkPage } from "../ink/store.js";
-import { openQuick, quickOpen, closeQuick, quickPanel, laterButtons, moveTo, moveErr, decideBar, popup } from "../ui/quick.js";
+import { openQuick, quickOpen, closeQuick, quickPanel, laterButtons, moveTo, moveErr, decideBar, picksToo, popup } from "../ui/quick.js";
 import { pickBar, onPick, shownByAsk } from "../ui/pick.js";
-import { chatAsks, askCard, cardHas, hushPicks } from "../ui/askcard.js";
+import { chatAsks, askCard, cardHas, putOff, hushPicks } from "../ui/askcard.js";
+import { docked, dock, dockSig, openItems, isDown } from "../ui/dock.js";
 import { when } from "../ui/when.js";
 import { loadTiers, focusTierChip, threadTierChip, pauseOf, askPause, pausedStrip, pausedWords, tiersUnread } from "../ui/worktiers.js";
 import { downloadMarkdown, printScript } from "../ui/export.js";
@@ -228,10 +229,13 @@ function threadEventsHere(th) {
   if (!app()) return out;
   // E203j (the E203i reader): "its last message above" only when the run wrote one; a run that failed before writing points at the next step
   const wrote = s => posts.some(p => p.from === s.name && p.t >= s.start - 1e3 && p.t <= s.end + 1e3);
+  // While a run is still held, the line over the box says so and when it carries on, so its row here waits until the run has carried on: then the row
+  // says what happened and when, with no promise left in it. Another agent's held run, which that line doesn't name, keeps its row.
+  const st = threadState(th, seen), held = s => s === S.lastSess[s.name] && (S.limitedNow.has(s.session) || S.diedNow.has(s.session)), said = s => st.key === "limited" && st.who === s.name && held(s);
   for (const s of S.sessions) {
     if (s.thread !== th || !s.end) continue;
-    if (s.limited) out.push({ ev: true, key: "ev:" + s.session + ":" + s.start, t: s.end, tone: "limited", text: simpleOn() ? "Your Hive took a break" : `${(w => w[0].toUpperCase() + w.slice(1))(agentLabel(s.name))} stopped at a usage limit`, sub: (u => (u ? `It carries on by itself after ${stamp(u)}.` : "It carries on by itself once there's room."))(s === S.lastSess[s.name] && S.limitedNow.has(s.session) && carryOn(S.limitedUntil[s.session], limitStop(), now(), !!S.limitedScope[s.session]).at) });   // when it carries on while it still holds, as the strip says (carryOn, HA-15); an older stop of a session that has carried on since names no new time
-    else if (s.retry) out.push({ ev: true, key: "ev:" + s.session + ":" + s.start, t: s.end, tone: "limited", text: simpleOn() ? "Your Hive took a break" : `${(w => w[0].toUpperCase() + w.slice(1))(agentLabel(s.name))} stopped (${retryWords(s.retry)})`, sub: "It carries on by itself." });
+    if (s.limited) out.push({ said: said(s), ev: true, key: "ev:" + s.session + ":" + s.start, t: s.end, tone: "limited", text: simpleOn() ? "Your Hive took a break" : `${(w => w[0].toUpperCase() + w.slice(1))(agentLabel(s.name))} stopped at a usage limit`, sub: !held(s) ? "" : (u => (u ? `It carries on by itself after ${stamp(u)}.` : "It carries on by itself once there's room."))(carryOn(S.limitedUntil[s.session], limitStop(), now(), !!S.limitedScope[s.session]).at) });   // when it carries on while it still holds, as the strip says (carryOn, HA-15); an older stop of a session that has carried on since names no new time
+    else if (s.retry) out.push({ said: said(s), ev: true, key: "ev:" + s.session + ":" + s.start, t: s.end, tone: "limited", text: simpleOn() ? "Your Hive took a break" : `${(w => w[0].toUpperCase() + w.slice(1))(agentLabel(s.name))} stopped (${retryWords(s.retry)})`, sub: held(s) ? "It carries on by itself." : "" });
     else if (s.exit && s.exit !== 143) out.push({ ev: true, key: "ev:" + s.session + ":" + s.start, t: s.end, tone: "failed", text: simpleOn() ? "Your Hive ran into a problem" : `${(w => w[0].toUpperCase() + w.slice(1))(agentLabel(s.name))} stopped with an error (exit ${s.exit})`, sub: simpleOn() || !wrote(s) ? "Send a message and it tries again." : "Its last message above is where it got to." });
   }
   // A new name is one quiet line at its time, "Renamed to “Email”" (the person, 11301557c3fa): the person's own, and an agent's short ones; a long title an agent gave is no name shown
@@ -249,7 +253,7 @@ export function sameInARow(evs, posts) {
   const out = [];
   for (const e of evs) {
     const prev = out[out.length - 1];
-    if (prev && prev.text === e.text && prev.tone === e.tone && !posts.some(p => p.t > prev.t && p.t < e.t)) { const n = (prev.times || 1) + 1; out[out.length - 1] = { ...e, key: prev.key, times: n, sub: `${e.sub} (${n} times in a row)` }; }
+    if (prev && prev.text === e.text && prev.tone === e.tone && !posts.some(p => p.t > prev.t && p.t < e.t)) { const n = (prev.times || 1) + 1; out[out.length - 1] = { ...e, key: prev.key, times: n, sub: e.sub ? `${e.sub} (${n} times in a row)` : `(${n} times in a row)` }; }
     else out.push(e);
   }
   return out;
@@ -275,8 +279,9 @@ function refresh(c) {
   const src = c.thread ? (S.threads.get(c.thread) || { posts: NONE }).posts : c.home || c.focus != null || c.place ? NONE : S.posts;
   // With For you on, a run ending can promote a post already in the list, so the list is redone then. That must not move someone who has scrolled up.
   L.th = c.thread || null; if (c.thread && L.ctx) loadShown(c.thread, L.ctx);
-  const mask = maskFor(c), ended = mask & SHOW.you ? endedRuns() : 0, every = !!c.thread && showAll(c.thread), q = words(C.q).length ? C.q : "", base = [c.arg, q, mask, every].join("\0"), key = base + "\0" + ended, match = matcher(c, mask);
-  const evs = c.thread && !q ? threadEvents(c.thread) : [];
+  const mask = maskFor(c), ended = mask & SHOW.you ? endedRuns() : 0, every = !!c.thread && showAll(c.thread), q = words(C.q).length ? C.q : "", base = [c.arg, q, mask, every].join("\0"), match = matcher(c, mask);
+  const evAll = c.thread && !q ? threadEvents(c.thread) : [], evs = evAll.filter(e => !e.said);
+  const key = base + "\0" + ended + "\0" + evAll.filter(e => e.said).map(e => e.key).join(" ");   // a run that carries on brings its row in at its own time: the list is built again
   // In one conversation, what the Show setting hides is kept in its place, to draw as one line per run (foldRow), not left out
   // (a machine's line to an agent is left out until Show every message: machineLine)
   const inAll = c.thread && c.thread !== SIDE_THREAD && mask !== SHOW.ALL && !words(C.q).length ? matcher(c, SHOW.ALL) : null, fold = inAll && (p => inAll(p) && (every || !machineLine(p)));
@@ -446,7 +451,7 @@ function notesRow(p, dn) {
 }
 function evRow(e) {
   if (e.rename) return h("div", { class: "cm-ev cm-rename", "data-key": e.key, role: "note" }, ...(e.plain ? [h("span", null, e.text)] : [h("span", null, "Renamed to"), h("b", null, "“" + e.text + "”")]), h("span", { class: "meta" }, clock(e.t)));
-  return h("div", { class: "cm-ev", "data-key": e.key, "data-tone": status(e.tone).tone, role: "note" }, statusDot(e.tone), h("b", null, e.text), h("span", { class: "meta" }, clock(e.t) + " · " + e.sub));
+  return h("div", { class: "cm-ev", "data-key": e.key, "data-tone": status(e.tone).tone, role: "note" }, statusDot(e.tone), h("b", null, e.text), h("span", { class: "meta" }, clock(e.t) + (e.sub ? " · " + e.sub : "")));
 }
 const KIND_NAME = { [SHOW.you]: "you", [SHOW.updates]: "updates", [SHOW.comms]: "comms" };
 // ---- E12: edited messages and replies tried again, with the older versions kept ----
@@ -509,6 +514,7 @@ function rows(items) {
     if (p.ev) { out.push(evRow(p)); L.prev = null; continue; }
     const sh = shownOf(p);
     if (sh && sh.show === "hidden") continue;
+    if (S.app.app && !L.opts.showThread && isAppNote(p)) { out.push(message(p, L.opts)); continue; }   // a line of the message above it: your next message still joins that one
     if (i > openTo && L.fold.has(p.id) && !showAll(L.th)) {
       const run = foldRun(items, i, d), open = FOLD_OPEN.has(p.id) || run.some(q => FOLD_WANT.has(q.id));
       out.push(foldRow(run, open)); L.prev = null;
@@ -542,7 +548,7 @@ const FOLD_OPEN = new Set(), FOLD_WANT = new Set();
 function foldRun(items, i, d) {
   const run = [items[i]];
   for (let j = i + 1; j < items.length; j++) {
-    const q = items[j]; if (q.ev || dayName(q.t) !== d) break;
+    const q = items[j]; if (q.ev || isAppNote(q) || dayName(q.t) !== d) break;
     if (L.fold.has(q.id)) run.push(q);
     else if (shownOf(q)?.show !== "hidden") break;   // a message the one-line rule leaves out is no break in the run
   }
@@ -671,7 +677,8 @@ onJump(jumpTo);
 function syncOut(c, box) {
   const th = c.thread; if (!th || !L.out) return;
   const byAsk = shownByAsk(box), out = outFor(th).filter(it => !byAsk.has(it));   // an answer tapped on a question drawn here shows in the question
-  const all = outSig(th), sig = all && all + "|" + out.map(it => it.lid).join(); if (sig === L.outSig) return;
+  const all = outSig(th), sig = all && all + "|" + out.map(it => it.lid).join();
+  if (sig === L.outSig) { if (!sig) { L.outTh = th; L.outN = 0; } return; }   // nothing waiting here yet: note the chat, or the first message sent in it isn't counted as new and the list stays where the reader had scrolled (E503)
   const n = out.length, grew = th === L.outTh && n > L.outN; L.outSig = sig; L.outTh = th; L.outN = n;   // by count: a redraw empties the signature, and a send already waiting is not a new one
   L.out.replaceChildren(...out.map(it => localMessage(it, outActions)));
   if (grew) unpin();   // the reader's own message: show it
@@ -804,7 +811,7 @@ function sync(c, ctx) {
         if (!L.stuck && !L.pin && L.mark && !swiping() && getComputedStyle(box).overflowAnchor !== "auto" && box.scrollHeight !== L.mark.sh) holdMark(box, true);
         else L.mark = L.stuck || L.pin ? null : markAt(box);
       }, { passive: true });
-      for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, () => { L.hand = performance.now(); }, { passive: true });
+      for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, () => { L.hand = performance.now(); L.glide?.finish(); }, { passive: true });
       // A swipe on an iPad (the person, 12121943ae1e, H4: "chats in h4 keep jimping"): iOS stops a swipe and throws the list back when the
       // page writes scrollTop in it, and the hold above only knew a touch in the last second, so a finger that rested first, or the glide
       // after it lifts, had scrollTop written under it. The swipe is a finger on the list, and the glide: scrolls each within 200 ms of the
@@ -898,15 +905,36 @@ function sync(c, ctx) {
     syncOut(c, box);
     if (c.thread) hushPicks(box, app() ? chatAsks(c.thread) : []);   // the card over the box has the buttons
     syncDrafts(c, box); fastDrafts(c.thread);
-    refreshHeads();
+    refreshHeads(c.thread);
   }
   syncThreads(c, ctx);
 }
 
+// The panel over the message box goes once its question is answered. For a reader at the end the messages slide down into its place: they
+// dropped its whole height in one frame, half a second after the press.
+const DOCK_H = () => document.querySelector("#main .cm-convo>.dock")?.offsetHeight || 0;
+/** Before a redraw: how tall the panel is and where the last few messages stand. */
+function glideFrom() {
+  const box = L.box; if (!box || !box.isConnected || !L.stuck || L.pin) return null;
+  return { box, h: DOCK_H(), rows: [...box.children].slice(-8).filter(r => r.dataset.key).map(r => [r.dataset.key, r.getBoundingClientRect().top]) };
+}
+/** After it: when the panel's height changed, start the list from where it stood and let it slide. A press or a scroll ends the slide (L.glide). */
+function glide(was) {
+  const box = L.box; if (!was || was.box !== box || !L.stuck || L.pin || was.h === DOCK_H() || swiping() || document.body.hasAttribute("data-ink-pen")) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.hasAttribute("data-still")) return;
+  L.glide?.cancel(); L.glide = null; box.scrollTop = box.scrollHeight;
+  for (const [key, top] of was.rows) {
+    const el = box.querySelector(`:scope > [data-key="${CSS.escape(key)}"]`); if (!el) continue;
+    const d = el.getBoundingClientRect().top - top; if (d < 4 || d > box.clientHeight) return;   // down only: up, it would show a gap at the top
+    L.glide = box.animate([{ transform: `translateY(${-d}px)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.7,.2,1)" });
+    return;
+  }
+}
+
 /** Names and read marks change with no new post. Only the head and receipt of a post are morphed, only near the viewport
  *  (at 1700 posts, all of them took half a second); the others catch up as they scroll into view. */
-function refreshHeads() {
-  let sig = S.ver + "|" + marksSig();
+function refreshHeads(th) {
+  let sig = S.ver + "|" + marksSig() + "|" + dockSig(th);   // which question or approval stands over the box: its own row says so
   for (const n of L.names) sig += "|" + agentStatus(n).key;
   if (sig === L.heads) return;
   L.heads = sig;
@@ -917,7 +945,7 @@ function refreshHeads() {
 function refreshHead(a) {
   if (a._head === L.heads) return;
   a._head = L.heads;
-  const p = S.byId[a.getAttribute("data-key")]; if (!p) return;
+  const p = shownAs(S.byId[a.getAttribute("data-key")]); if (!p) return;
   const ap = approvalLine(p);   // an approval line (rootword.js) is redrawn whole: what it says changes with root's record, and it may only now have become one
   if (ap || a.classList.contains("msg-appr")) { const n = ap || message(p, L.opts); n.dataset.show = a.dataset.show || ""; n._head = L.heads; const b = morph(a, n); b._head = L.heads; return; }
   if (!a.querySelector(":scope > .msg-cutran")) { const n = cutRan(p), c = n && a.querySelector(":scope > .msg-c"); if (c) c.before(n); }   // E203o: the stopped step shows as soon as the stop is logged
@@ -1044,7 +1072,7 @@ function threadRows(c, ctx) {
   const roots = ds.filter(d => flat || rootOf(d) === d);
   roots.sort((a, b) => (act.get(b.name) || b.last) - (act.get(a.name) || a.last));
   const mk = d => {
-    const lp = d.posts[d.posts.length - 1], live = ran.has(d.name);
+    const lp = shownAs(d.posts[d.posts.length - 1]), live = ran.has(d.name);
     // The developer route keeps its one-line log row: 100+ threads have to fit.
     if (!app()) {
       const who = lp.from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1409,7 +1437,9 @@ const topStand = th => inConversation(th, () => standHeld(th, standSay(threadSta
 // the bar says that as its second fact), then the one line. standLine is that line as a hover text; standTail is what follows the word where it is
 // drawn (the line under a phone's title, a row on a phone's home), each part a text node of its own so the language table can match it whole.
 const standLine = s => (s ? [s.word, s.why, s.text].filter(Boolean).map(tr).join(" · ") : "");   // each part through the language table by itself: the joined line is in no table
-const onCard = (th, s) => s.word === "Needs you" && chatAsks(th).length > 0;   // the question is on its card over the box, so the title says only "Needs you"
+// The line over the box has it, so the title says only the word: a question on its card, or why a run is paused and when it carries on (one stop
+// was said four times on one screen; test/drive_limit_once.mjs). A list row or a project page has no such line and keeps the words.
+const onCard = (th, s) => (s.word === "Needs you" && chatAsks(th).length > 0) || (s.key === "limited" && s.word === "Paused" && threadState(th, seen).key === "limited");
 const standTail = s => [s.why ? " · " : null, s.why || null, s.text ? " · " : null, s.text || null];
 // The mark and the word of a row, made here for every list of conversations (the side list, a phone's home, the Archived page), so no list can say
 // a stand its own way: the mark is the state's dot, pulsing while an agent is on the conversation, and the word is the one the top of the chat leads with.
@@ -1489,7 +1519,7 @@ function statusBar(th) {
   // The head opens to the whole summary. With no summary it opens only when its one line may be cut short (a second fact, which a narrow bar
   // drops, or a long line): a bare "Working · started 5m ago" is all there, so it is not a button that does nothing.
   const you = toYouLine(th, s), lanes = lanesLine(th);
-  const opens = !s.bare || !!s.also || s.text.length > 60 || !!you || !!lanes, open = opens && stOpen.has(th), r = (S.threadStatus || {})[th];
+  const opens = !s.bare || !!s.also || (!onCard(th, s) && s.text.length > 60) || !!you || !!lanes, open = opens && stOpen.has(th), r = (S.threadStatus || {})[th];
   if (can("tier") && !simpleOn()) loadTiers(L.ctx && L.ctx.update);
   // Paused (ad748, friction-redesign): a "Paused" chip and Resume in place of the tier chip, so stopping it again is one press.
   const tierChip = can("tier") && !simpleOn() ? pausedStrip("thread", th, focusOf(th), L.ctx && L.ctx.update) || threadTierChip(th, focusOf(th)) : null;
@@ -1572,9 +1602,11 @@ function jobRows(th) {
 // side: the panel beside the chat, which has the height: what a job is for, then under it the newest line it wrote and how old that is.
 function jobList(th, side) {
   const js = inConversation(th, () => jobsFor(th)); if (!js.length) return null;
-  const say = t => (app() ? scrub(t) : t), key = j => `job:${j.agent}:${j.kind}:${j.since ? Math.round(j.since) : j.cmd || 0}`, dot = j => statusDot(j.off ? "quiet" : j.waits ? "queue" : "working", { live: !j.off && !j.waits }), age = j => (j.line && j.at ? ago(j.at * 1e3) : j.since ? `started ${ago(j.since * 1e3)}` : "");
+  // A folder of this computer says nothing to the reader: "~/projects/y/test.log" is "test.log" here.
+  const names = t => String(t).replace(/(?:~|\/home|\/tmp|\/mnt)(?:\/[\w.@+-]+)*\/([\w.@+-]+)\/?/g, "$1");
+  const say = t => (app() ? scrub(side ? names(t) : t) : t), key = j => `job:${j.agent}:${j.kind}:${j.since ? Math.round(j.since) : j.cmd || 0}`, dot = j => statusDot(j.off ? "quiet" : j.waits ? "queue" : "working", { live: !j.off && !j.waits }), age = j => (j.line && j.at ? ago(j.at * 1e3) : j.since ? `started ${ago(j.since * 1e3)}` : "");
   if (side) return h("div", { class: "cm-jobs cs-jobs", "data-key": "jobs", role: "status", "aria-label": "Jobs running" },
-    js.slice(0, 6).map(j => h("div", { class: "cm-job", "data-key": key(j), "data-there": j.there ? "" : null, title: j.line || null }, dot(j), h("div", { class: "cs-job-t" },
+    js.slice(0, 6).map(j => h("div", { class: "cm-job", "data-key": key(j), "data-there": j.there ? "" : null, title: j.line ? say(j.line) : null }, dot(j), h("div", { class: "cs-job-t" },
       h("div", null, j.there ? h("a", { class: "cm-job-w", href: threadHref(j.th), title: `A job in ${threadTitle(j.th)}` }, lit(short(threadTitle(j.th), 40))) : j.what ? null : h("span", { class: "cm-job-w" }, "Job"),
         j.there && j.what ? " " : null, j.what ? h("span", { "data-content": "" }, capFirst(say(j.what))) : null, age(j) ? [" ", h("span", { class: "meta cm-job-age" }, age(j))] : null),
       j.line || !j.what ? h("div", { class: "cs-job-l", "data-content": j.line ? "" : null }, j.line ? say(j.line) : "no output yet") : null,
@@ -1657,7 +1689,7 @@ function stripLines(th) {
     out.push(line("limited", [who(st.who), simpleOn() ? " is taking a break. " : ` stopped at a usage limit ${ago(st.t)} and hasn't carried on. `, room ? "There's room again now, so it should carry on by itself soon." : at ? `It carries on by itself after ${stamp(at)}.` : "It carries on by itself once there's room.",
       // the starter resumes a run held on its model's own limit at once on another model a message asks for (core/starter.py resume_model_switched)
       own && !simpleOn() ? " A message that picks another model has it carry on now." : null, held],
-      room && post && !held ? button("Carry on", () => say(th, "Please carry on where you stopped.", st.who), { size: "s", title: boxOrigin() ? "Opens your signed box: ask it to carry on there" : null }) : null, { key: "limited" }));
+      room && post && !held ? button("Carry on", () => say(th, "Please carry on where you stopped.", st.who), { size: "s", title: boxOrigin() ? "Opens the message box: ask it to carry on there" : null }) : null, { key: "limited" }));
   }
   if (st.key === "failed") out.push(line("failed", [who(st.who), simpleOn() ? " ran into a problem. Send a message and it tries again." : ` stopped with an error ${ago(st.t)}. A message wakes it to try again.`], null, { key: "failed" }));
   const folded = sideFold(th);   // the panel beside the chat has who is on it, where it came from and its side chats (sideParts)
@@ -2507,7 +2539,7 @@ function homeNeeds(ws) {
       h("p", { class: "cm-need-m meta" }, dup ? null : h("a", { href: to }, needSource(w)),
         inTh ? [dup ? null : h("span", { class: "cm-need-in" }, " \u00b7 in "), h("a", { class: "th", href: waitHref(w, lf.th) }, titled(threadTitle(lf.th)))] : null,
         bare ? [whatBit(true), whoBit(!wh)] : [whoBit(), whatBit()], w.t ? [bare && !wh && !who ? null : h("span", { class: "cm-need-tsep", "aria-hidden": "true" }, " \u00b7 "), when(w.t)] : null),
-      open && w.src === "live" && p0 ? pickBar({ ...p0, disp: displayText(p0) }, { cls: "cm-need-pk" }) : null,
+      open && w.src === "live" && p0 && (!la || picksToo(w, p0)) ? pickBar({ ...p0, disp: displayText(p0) }, { cls: "cm-need-pk" }) : null,
       // Its time rests at the right; on hover or focus the actions take its place (data-hover-acts, css §0). On a phone one … holds Later and Not needed and the row tap is Answer.
       la && open ? h("div", { class: "cm-need-b cm-need-dec" }, decideBar(w, open)) :
       open ? h("div", { class: "cm-need-b" }, w.t ? h("span", { class: "row-t meta" }, when(w.t, "t")) : null,
@@ -2696,7 +2728,7 @@ function archivedPane(c, ctx) {
   const mask = showMask(), back = th => tryMeta(th, { archived: false }, ctx);
   const ds = [...S.threads.values()].filter(d => archived(d.name) && (threadKinds(d) & mask) && theirs(d)).sort((a, b) => b.last - a.last);
   // a row here says where its conversation stands as the top of its chat does, like every other list of conversations (HA-11)
-  const rows = ds.map(d => { const lp = d.posts.at(-1), s = stand(d.name), tag = standWord(s, standLine(s)), say = inConversation(d.name, () => railSay(rowSays(lp)));
+  const rows = ds.map(d => { const lp = shownAs(d.posts.at(-1)), s = stand(d.name), tag = standWord(s, standLine(s)), say = inConversation(d.name, () => railSay(rowSays(lp)));
     return { key: d.name, href: threadHref(d.name), title: railTitle(d.name), own: true, meta: railAge(d), lead: standMark(s), text: [tag, tag ? " · " : null, lp.from === "person" ? ["You: ", ...lit(say)] : SYS.has(lp.from) ? say : lit(say)],
       acts: can("post") ? button("Bring back", () => back(d.name), { size: "s", kind: "quiet", icon: "archive", title: "Back in the list", cls: "cm-arch-back" }) : null }; });
   return h("div", { class: "cm-home cm-arch", "data-key": "archived" },
@@ -2852,9 +2884,14 @@ function frame(ctx, c, pane) {
     L.opts = { showThread: !c.thread, mark: words(C.q) };
     searchPlace(c);
     refresh(c);
-    queueMicrotask(() => { sync(c, ctx); scSync(); inkSync(); cvSync(); });
+    const was = c.thread && app() ? glideFrom() : null;
+    queueMicrotask(() => { sync(c, ctx); glide(was); scSync(); inkSync(); cvSync(); });
     if (c.thread && app()) { const un = unreadIn(c.thread), sig = c.thread + un.map(x => x.id).join(); if (un.length && sig !== L.marked && !document.hidden) { L.marked = sig; markRead({ ids: un.map(x => x.id) }); } }
-    const post = S.app.app && can("post"), asks = c.thread && app() ? chatAsks(c.thread) : [];
+    const post = S.app.app && can("post"), waits = c.thread && app() ? chatAsks(c.thread) : [], dk = c.thread && app() ? docked(c.thread, new Set(waits.map(a => a.id))) : null;
+    // a post whose own question or approval is on the panel gets no second card; folded, the panel makes way for another post's question
+    const own = dk ? new Set(openItems(c.thread).map(x => x.p.id)) : null, asks = own ? waits.filter(a => !own.has(a.id)) : waits;
+    const answerTo = (p, yn) => { replyTo(p); if (yn) yesNoFor(p.th, p.id, yn === "no"); };
+    const up = dk && !(asks.length && isDown(dk)) && dock(dk);   // an agent's questions or an approval, one panel on the message box (ui/dock.js): the cards below wait behind it
     const convo = pane || (c.archived ? archivedPane(c, ctx) : c.home ? homePane(ctx)
       : [head(c, ctx),
         // Keyed by conversation: another one is a new element, so it opens at its end. Wrapped so that swap doesn't move the composer, which would drop focus.
@@ -2863,8 +2900,9 @@ function frame(ctx, c, pane) {
           h("div", { class: "ink-over", "data-key": "ink", "data-own": "", "data-sig": "ink", "aria-hidden": "true" }),   // ink on the messages (ink/over.js)
           c.thread && INK.pen && can("post") ? penStrip(c.thread) : null),
         c.thread && app() && !(post && c.thread) ? strip(c.thread) : null,
-        c.thread && app() ? askCard(c.thread, asks, { jump: jumpTo }) : null,   // the question, with its answer buttons, once (ui/askcard.js)
-        c.thread && app() ? openCard(c.thread, { jump: jumpTo, answer: (p, yn) => { replyTo(p); if (yn) yesNoFor(p.th, p.id); }, update: ctx.update, atEnd: !L.box || L.box.dataset.key !== "m:" + (c.arg || "") || L.stuck, shown: asks.length ? p => cardHas(asks, p) : null }) : null,   // what's open for the person, so they needn't read back (110401090fd2)
+        c.thread && app() && !up ? askCard(c.thread, asks, { jump: jumpTo }) : null,   // the question, with its answer buttons, once (ui/askcard.js)
+        c.thread && app() && !up ? openCard(c.thread, { jump: jumpTo, answer: answerTo, update: ctx.update, atEnd: !L.box || L.box.dataset.key !== "m:" + (c.arg || "") || L.stuck, shown: p => cardHas(asks, p) || (lookA() && putOff(c.thread, p)) }) : null,   // what's open for the person, so they needn't read back (110401090fd2)
+        up || null,
         c.thread && !can("post") ? readOnly(c.thread) : null,   // §5b: where this address can't post, say so in the composer's place
         post && c.thread ? composer({ thread: c.thread, update: ctx.update, autofocus: tookArrival(), top: app() ? strip(c.thread) : null }) : null,
         post && c.all ? h("p", { class: "cm-hint meta", "data-key": "hint" }, "To start something new, use New conversation.") : null]);

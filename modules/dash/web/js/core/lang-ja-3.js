@@ -235,7 +235,6 @@ export default {
   "Show the conversation list": "スレッド一覧を表示",
   "Hide or show the conversation list in Chat": "チャットのスレッド一覧を非表示/表示",
   "set up once, but its sign-in has ended; sign in again": "設定済みですが、サインインの有効期限が切れています。再度サインインしてください",
-  "Wardens run on Claude, and this Hive has no Claude login signed in. So there's no warden: every step comes to you, whichever level is set.": "監視役は Claude で動きますが、この Hive には Claude にサインインしたログインがありません。そのため監視役はおらず、どのレベルでもすべてのステップがあなたに回ってきます。",
   "Every 5 minutes": "5分ごと",
   "Every 15 minutes": "15分ごと",
   "Every 6 hours": "6時間ごと",

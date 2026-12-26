@@ -318,16 +318,11 @@ export default {
 
   // Settings › Power and sandbox
   "who decides what agents may do, and what holds them to it; changes save as you make them": "에이전트가 할 수 있는 일을 누가 결정하고 무엇이 이를 지키게 하는지 정합니다. 변경 내용은 바꾸는 즉시 저장됩니다",
-  "Agents run in a sandbox. This sets who decides when one needs a step outside it.": "에이전트는 샌드박스에서 실행됩니다. 여기서 샌드박스 밖 작업이 필요할 때 누가 정할지 고릅니다.",
   "1. Ask me first": "1. 먼저 나에게 묻기",
-  "Agents work inside the sandbox on their own. A step that has to leave the sandbox comes to you, and waits for your answer.": "에이전트는 샌드박스 안에서 스스로 작업합니다. 샌드박스를 벗어나야 하는 단계는 나에게 전달되며 내 답변을 기다립니다.",
   "2. A warden decides": "2. 감시자가 결정",
-  "A warden, an agent whose only job is judging these steps, approves the step and it runs as your computer account. A step that's hard to undo needs more than one opinion.": "이런 단계를 판단하는 것만이 역할인 에이전트, 즉 감시자가 단계를 승인하면 내 컴퓨터 계정으로 실행됩니다. 되돌리기 어려운 단계는 두 명 이상의 의견이 필요합니다.",
   "3. A warden decides, I hear afterwards": "3. 감시자가 결정하고 나는 나중에 확인",
-  "A warden settles it without you, and you're told what happened afterwards.": "감시자가 나 없이 처리하고, 어떻게 되었는지는 나중에 알려 드립니다.",
   "At every level, these stay your call:": "모든 단계에서 다음은 항상 내가 결정합니다:",
   "spending money, credentials, opening this machine to the network, anything sent off this machine with your accounts or keys (git push, gh, publishing, mail, posting), publishing private details, deleting repos, commits or history.": "비용 지출, 자격 증명, 이 기기를 네트워크에 여는 일, 내 계정이나 키로 이 기기 밖으로 보내는 모든 것(git push, gh, 게시, 메일, 글 올리기), 개인 정보 공개, 저장소·커밋·기록 삭제.",
-  "To approve a step, answer in its conversation with approve step and the step's code. Read the step first: the code works once, for that exact script.": "단계를 승인하려면 그 대화에 approve step과 단계 코드를 답하세요. 먼저 단계를 읽으세요. 코드는 그 스크립트에 한 번만 통합니다.",
   "Sandbox": "샌드박스",
   "The sandbox works on this machine.": "이 기기에서 샌드박스가 작동합니다.",
   "Each agent runs shut in: no machine services, private network, other logins or ~/.ssh. It reads only the sign-in of its own login.": "각 에이전트는 격리되어 실행됩니다. 컴퓨터 서비스, 사설 네트워크, 다른 로그인, ~/.ssh에 닿지 않습니다. 자기 로그인의 로그인 정보만 읽습니다.",

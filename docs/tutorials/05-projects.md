@@ -1,4 +1,5 @@
 # 5. Run a bigger project, or something on a schedule
+<!-- description: Agree a plan with an agent before a big job, split the work between helpers, keep notes that last, and have the Hive do something on a schedule. -->
 
 ## Plan first
 

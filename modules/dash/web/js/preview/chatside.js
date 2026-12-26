@@ -1,7 +1,8 @@
 // The part of the panel beside a chat that says how the work stands (the person, 12-21: it is hard to keep track of progress in a chat, and the project
-// page's bullets are the part that works). From the top: the conversation's bullets, one for each line of its status, each with the time
-// that line last changed and the ones new since your last look first, with Reply; what waits on you; who is on it now (Interrupt, Stop); its jobs; its side
-// chats and what it is part of (1223110433d2: a second panel under the head's ⋯ had those). Its files and links follow (preview/files.js), then the messages that came after the status. A part with nothing in it is not drawn, so the panel takes the shape of the work.
+// page's bullets are the part that works). From the top: what waits on you; then three lines of its status, each with the time it last changed: the one that
+// says where it stands ("Waiting: ..."), then the ones new since your last look, then the oldest. One closed row holds the rest (their pick, 12260309e85d):
+// the other lines with Reply, who is on it now (Interrupt, Stop), its jobs, its side chats and what it is part of (1223110433d2: a second panel under the
+// head's ⋯ had those). Its files and links follow (preview/files.js), then the messages that came after the status. A part with nothing in it is not drawn, so the panel takes the shape of the work.
 import { h, mount, selecting } from "../core/dom.js";
 import { S, heldStill } from "../core/store.js";
 import { firstSentence, mdPlain } from "../core/format.js";
@@ -19,7 +20,9 @@ import { lookedAt, sideOn } from "../ui/chatlook.js";
 import { toldList } from "./told.js";
 import { appsPart } from "./apps.js";
 
-const LONG = 320, SHORT = 60, LATEST = 3, GRACE = 3 * 6e4;
+const LONG = 320, SHORT = 60, LATEST = 3, GRACE = 3 * 6e4, LINES = 3;
+// The topic of the line that says where the work stands, which agents write last.
+const STATE = /^(?:waiting|blocked|needs the person|next|done|told to stop)$/i, UNFOLDED = new Set();
 // Notes agents leave for each other in a line: a wait's command and a step's check.
 function clean(t) {
   t = t.replace(/^\s*(?:[-*•]\s+)/, "").replace(/\s*\bwhen:\s*`[^`]*`/g, "");
@@ -67,12 +70,19 @@ function parts(th) {
   // on a phone this panel is a sheet over the chat: it goes, so the message it shows is there to read
   const jump = p.jump; p.jump = id => { leaveSheet(); jump(id); };
   const { intro, items } = r && r.text ? bulletsOf(r) : { intro: "", items: [] };
-  const isNew = l => base > 0 && l.at > base, fresh = items.filter(isNew), rest = items.filter(l => !isNew(l));
+  const isNew = l => base > 0 && l.at > base, si = items.findLastIndex(l => STATE.test((topicOf(l.text) || {}).key || ""));
+  let sn = si < 0 ? 0 : 1; while (sn && items[si + sn] && items[si + sn].more) sn++;   // a long one is several bullets: they stay together
+  const others = si < 0 ? items : items.filter((_, i) => i < si || i >= si + sn);
+  const lines = [...(si < 0 ? [] : items.slice(si, si + sn)), ...others.filter(isNew), ...others.filter(l => !isNew(l))];
+  const cut = lines.length > LINES + 1 ? LINES : lines.length, under = lines.slice(cut);   // one line alone isn't worth a row that hides it
   const list = ls => h("ul", { class: "cs-list" }, ls.map(l => bullet(l, "l:" + l.text.slice(0, 80))));
-  if (intro) out.push(h("p", { class: "cs-intro", "data-key": "intro", "data-content": "" }, lineText(intro)));
-  if (fresh.length) out.push(sec("new", "Since you last looked", list(fresh)));
-  if (rest.length) out.push(sec("stands", fresh.length ? "Before that" : "Where it stands", list(rest)));
-  if (p.reply && (intro || items.length)) out.push(h("p", { class: "meta cs-reply", "data-key": "reply", title: p.by || null }, p.age, button("Reply", () => { leaveSheet(); p.reply(); }, { kind: "quiet", size: "s", title: "Reply about this summary" })));
+  const about = intro ? h("p", { class: "cs-intro", "data-key": "intro", "data-content": "" }, lineText(intro)) : null;
+  if (about && !lines.length) out.push(about);
+  if (lines.length) out.push(sec("stands", "Where it stands", list(lines.slice(0, cut))));
+  const more = [], names = [];   // the closed row: what is in it, and what it says it holds
+  if (about && lines.length) more.push(about);
+  if (under.length) { more.push(sec("rest", null, list(under))); names.push(`${under.length} more lines`); }
+  if (p.reply && (intro || items.length)) more.push(h("p", { class: "meta cs-reply", "data-key": "reply", title: p.by || null }, p.age, button("Reply", () => { leaveSheet(); p.reply(); }, { kind: "quiet", size: "s", title: "Reply about this summary" })));
 
   // What waits on you here: every row the Needs you list has for this conversation, then what the card over the messages holds. An ask you put away, or that the look found over, stays
   // off here too, and one whose line was closed goes by the list's own rule, so this and the chat's top agree. Until the half-hour summary is in, the chat's own open asks stand in for
@@ -83,15 +93,20 @@ function parts(th) {
   for (const x of own ? own.map(r => r.st.post) : o ? o.items.slice(0, 4) : []) if (!away.has(x.id)) put(x.id, clean(mdPlain((/for you\W*:\W*(.+)/i.exec(x.text) || [])[1] || "")), x.t);
   // The list's own name for it, so the panel and the list say the same.
   const name = !lookA() ? "Waiting on you" : asks.length === 1 && w && w.where && waitKind(w.w) === "thoughts" ? "Your thoughts wanted" : "Blocked on you";
-  if (asks.length && !chatAsks(th).length) out.splice(intro ? 1 : 0, 0, sec("waits", name, h("ul", { class: "cs-list cs-waits" }, asks.map(a => h("li", { "data-key": "w:" + a.k },
+  const waits = !(asks.length && !chatAsks(th).length) ? null : (sec("waits", name, h("ul", { class: "cs-list cs-waits" }, asks.map(a => h("li", { "data-key": "w:" + a.k },
     h("span", { class: "cs-t", "data-content": "" }, lineText(a.text, { topic: false }), a.id && (S.byId[a.id] || {}).th === th ? [" ", button("Show", () => p.jump(a.id), { kind: "quiet", size: "s", cls: "cs-show", title: "Show this message in the conversation" })] : null), " ", time(a.t))))));
 
-  if (p.on.length) out.push(sec("on", "On it now", h("div", { class: "cs-on" }, p.on)));
-  if (p.jobs) out.push(sec("jobs", "Jobs", p.jobs));
-  if (p.chats) out.push(sec("chats", "Side chats", ...p.chats));
-  if (p.parent) out.push(sec("parent", null, p.parent));
+  const held = (key, title, ...body) => { more.push(sec(key, title, ...body)); names.push(title); };
+  if (p.on.length) held("on", "On it now", h("div", { class: "cs-on" }, p.on));
+  if (p.jobs) held("jobs", "Jobs", p.jobs);
+  if (p.chats) held("chats", "Side chats", ...p.chats);
+  if (p.parent) more.push(sec("parent", null, p.parent));
   const titled = !!(items.length || intro), latest = latestOf(th, r, titled, p);
   if (latest && !titled) out.push(latest);   // with no status they are the account of the work, so they lead
+  if (names.length) out.push(h("details", { class: "cs-fold cs-more", "data-key": "more", open: UNFOLDED.has(th) ? "" : null, ontoggle: (e, n) => { if (e.target !== n) return; if (n.open) UNFOLDED.add(th); else UNFOLDED.delete(th); } },
+    h("summary", { onclick: (e, n) => { if (n.parentNode.open) UNFOLDED.delete(th); else UNFOLDED.add(th); } }, names.flatMap((t, i) => [i ? " · " : null, h("span", null, t)])), h("div", { class: "cs-in-fold" }, more)));
+  else { if (about && lines.length) out.unshift(more.shift()); out.push(...more); }   // nothing to fold: what it is about leads, as it did
+  if (waits) out.unshift(waits);
   // What its agents were told, decided and were stopped on: last, so nothing above it moves when the counts arrive.
   const redraw = () => { for (const b of document.querySelectorAll(".cs[data-th]")) if (b.dataset.th === th) drawSide(b, th); };
   const told = toldList(th, { time, jump: p.jump, redraw }), apps = appsPart(th, { redraw });   // apps: the owner's switch for reading their mail, files and calendar (E456)

@@ -16,7 +16,7 @@ const msgW = (head, mine, who) => {
   s = s.trim();
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
-export default {
+const SELF = {
   "How to update": "अपडेट कैसे करें",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "यह लिंक बंद कर दिया गया है। आप यहाँ जो है उसे अब भी पढ़ सकते हैं, लेकिन कोई नया संदेश नहीं आएगा।",
   "Can't reach the conversation right now. Trying again…": "अभी बातचीत तक नहीं पहुँच पा रहे। फिर से कोशिश हो रही है…",
@@ -132,6 +132,9 @@ export default {
   "Ink on a message": "संदेश पर स्याही",
   "Ink on the whiteboard": "व्हाइटबोर्ड पर स्याही",
   "Ink on your message": "आपके संदेश पर स्याही",
+  "this Hive's settings file (settings.json)": "इस Hive की सेटिंग फ़ाइल (settings.json)",
+  "this Hive's core/config.json, as spawn_model": "इस Hive की core/config.json (spawn_model)",
+  "If agents fail to start after a change, your plan may not include that model, so choose another.": "बदलाव के बाद एजेंट शुरू न हों, तो हो सकता है आपके प्लान में वह मॉडल न हो; दूसरा चुनें।",
   "It applies to agents started after you change it: an agent that has already run keeps its own model, which you can change in its panel.": "यह बदलाव के बाद शुरू होने वाले एजेंटों पर लागू होता है: जो एजेंट पहले चल चुका है वह अपना मॉडल रखता है, जिसे आप उसके पैनल में बदल सकते हैं।",
   "It applies to new agents, and to agents nobody chose a model for the next time they wake. An agent given a model of its own, in a message or its panel, keeps it.": "यह नए एजेंटों पर लागू होता है, और उन एजेंटों पर भी जिनके लिए किसी ने मॉडल नहीं चुना, उनके अगली बार जागने पर। जिस एजेंट को संदेश या उसके पैनल में अपना मॉडल दिया गया है, वह उसे रखता है।",
   "It didn't start.": "यह शुरू नहीं हुआ।",
@@ -483,10 +486,18 @@ export default {
     [/^Nothing has been asked in Link and nothing is paid\. Reply in the thread with 1, 2 or 3; (.+) goes on from your answer\.$/, "Link में कुछ नहीं माँगा गया और कुछ भुगतान नहीं हुआ। थ्रेड में 1, 2 या 3 लिखकर जवाब दें; $1 आपके जवाब से आगे बढ़ेगा।"],
     [/^(?:(\d+) )?messages aren't shown here because they may have grades in them\.$/, (m, n) => n ? `${n} संदेश यहाँ नहीं दिखते, क्योंकि उनमें परीक्षा के अंक हो सकते हैं।` : "संदेश यहाँ नहीं दिखते, क्योंकि उनमें परीक्षा के अंक हो सकते हैं।"],
     [/^(?:(\d+) )?agents working$/, (m, n) => n ? `${n} एजेंट काम कर रहे हैं` : "एजेंट काम कर रहे हैं"],
-    [/^(\d*)% left this week(?: · 5h (\d+)%)?(?: · out in (.+))?$/, (m, n, h, o) => "इस हफ़्ते @N@% बचा".replace("@N@", n) + (h ? " · 5h " + h + "%" : "") + (o ? " " + "· @D@ में समाप्त".replace("@D@", o === "under a minute" ? "1 मिनट से कम" : o) : "")],
+    [/^Usage: not known yet$/, "उपयोग: अभी पता नहीं"],
+    [/^Claude hasn't said yet how much is left\. It shows here after the first reading\. Open Usage$/, "Claude ने अभी नहीं बताया कि कितना बचा है। पहली बार पढ़ने के बाद यहाँ दिखेगा। उपयोग खोलें"],
+    [/^Usage: (\d+)% left(, enough for| this week)(?: this week)?$/, (m, n, w) => "उपयोग: " + n + "% बचा" + (w[0] === "," ? ", इस हफ़्ते के लिए काफ़ी" : " इस हफ़्ते")],
+    [/^Usage: (\d+)% left, may run out in (an hour|6 days)$/, (m, n, w) => "उपयोग: " + n + "% बचा" + (w[0] === "a" ? ", एक घंटे में ख़त्म हो सकता है" : ", लगभग 6 दिन में ख़त्म हो सकता है")],
+    [/^Usage: (\d+)% left, may run out by (.+)$/, (m, n, x) => "उपयोग: " + n + "% बचा" + ", " + x + " तक ख़त्म हो सकता है"],
+    [/^Usage: (\d+)% left, may run out on (.+)$/, (m, n, x) => "उपयोग: " + n + "% बचा" + ", " + x + " को ख़त्म हो सकता है"],
+    [/^Usage: (\d+)% left, more at (.+)$/, (m, n, x) => "उपयोग: " + n + "% बचा" + ", " + x + " पर और मिलेगा"],
     [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
     [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "उस रिकॉर्डिंग में कोई शब्द सुनाई नहीं दिया। रिकॉर्डिंग वॉइस मेमो के रूप में जुड़ी है, इसलिए खोएगी नहीं। इसे भेजें, या हटा दें।"],
     [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "यह आपकी पंजीकृत आवाज़ जैसी नहीं लगी, इसलिए कोई शब्द नहीं जोड़े गए। रिकॉर्डिंग वॉइस मेमो के रूप में जुड़ी है, इसलिए खोएगी नहीं। इसे भेजें, या हटा दें।"],
     [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "आवाज़ को टेक्स्ट में नहीं बदला जा सका (@X@), इसलिए रिकॉर्डिंग वॉइस मेमो के रूप में जुड़ी है। इसे भेजें, या हटा दें।".replace("@X@", () => x === "the words are taking over 30 minutes" ? "टेक्स्ट बनने में 30 मिनट से ज़्यादा लग रहे हैं" : x)],
+    [/^Saved in (.+?)\. (It applies .+?) (If agents fail to start after a change, .+)$/s, (_, w, n, f) => `${SELF[w] || w} में सहेजा गया। ${SELF[n] || n} ${SELF[f] || f}`],   // setup.js modelPart
   ],
 };
+export default SELF;

@@ -146,7 +146,7 @@ function kit(scheme) {
   return `<style>@layer hive{:root{color-scheme:${scheme};${vars};--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);accent-color:var(--accent)}`
     + `h1,h2,h3{margin:0 0 .5em;font-weight:600;line-height:1.3}h1{font-size:20px}h2{font-size:16px}h3{font-size:14px}`
     + `a{color:inherit;text-decoration-color:var(--ink-3)}code,pre,kbd{font-family:var(--mono);font-size:.92em}`
-    + `button{font:inherit;color:var(--ink);background:var(--tint);border:0;border-radius:8px;padding:6px 12px;cursor:pointer}button:hover{background:var(--line)}`
+    + `button{font:inherit;color:inherit;background:color-mix(in srgb,currentColor 8%,transparent);border:0;border-radius:8px;padding:6px 12px;cursor:pointer}button:hover{background:color-mix(in srgb,currentColor 14%,transparent)}`   // the page's own ink, not the theme's: a page may paint its own dark or white ground (E516)
     + `button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}`
     + `input:not([type=range],[type=checkbox],[type=radio],[type=color]),select,textarea{font:inherit;color:inherit;background:var(--sunken);border:1px solid var(--line);border-radius:8px;padding:5px 8px}`
     + `table{border-collapse:collapse}th{text-align:left;font-weight:600;border-bottom:1px solid var(--line-2)}td,th{padding:6px 10px}`

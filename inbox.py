@@ -333,16 +333,33 @@ def intent_only(name, rec):
             "or Waiting: naming the job, reminder or post that will wake you). If your post was the whole answer (all that was asked "
             "was a yes, a time or an acknowledgement), stop again.")
 
+def going_on(name, rec):
+    """Does this run stop with its work still going: is the last reason it gave, in its bar or its newest post, a Waiting: or a Next:?"""
+    since, said = dt.datetime.fromisoformat(rec["at"]).timestamp(), []
+    st = last_status(rec.get("thread"))
+    if str(st.get("from", "")).lower() == name and isinstance(st.get("at"), (int, float)) and st["at"] >= since: said.append((st["at"], str(st.get("text", ""))))
+    for p in (own_posts(name, rec["at"]) or [])[-1:]:
+        lines = [l for l in str(p.get("reason") or p.get("text", "")).strip().splitlines() if l.strip()]
+        while len(lines) > 1 and re.fullmatch(r"\W*(?:@[\w.-]+[\s,.]*)+", lines[-1]): lines.pop()
+        said.append((dt.datetime.fromisoformat(p["at"]).timestamp(), "\n".join(lines)))
+    last = (max(said)[1].strip().splitlines() or [""])[-1] if said else ""
+    return last.strip("*_ ").lower().startswith(("waiting:", "next:"))
+
 def owns_open(name, rec):
     """Once per run: asks this agent owns that are still open as it stops. Watchdog trips on 2026-11-04 (k0558, k0559, k0486)
     were owners that delivered and stopped without `hive asks done`/`person`. An ask already shown in an earlier run comes again
     only if this run posted in its thread (it may have just been delivered): over 2026-11-03..06, 147 of 244 of these blocks
-    were the same list again and led to no tool call at all (~/projects/agent-weight)."""
+    were the same list again and led to no tool call at all (~/projects/agent-weight). An agent that stops on Waiting: or Next: gets
+    it at most once a day: over 2026-12-19..26 they were 483 of 557 of these holds, and 29 of the 483 closed an ask as done."""
     if os.environ.get("HIVE_DOOR") or not rec.get("at"): return None
     mark = STATE / "nudged-asks" / name
     try: lines = mark.read_text().splitlines()
     except OSError: lines = []
     if lines and lines[0] == rec["at"]: return None
+    if going_on(name, rec):
+        try:
+            if time.time() - mark.stat().st_mtime < 86400: return None   # not marked: a stop that ends the work still gets the list
+        except OSError: pass
     shown = set(lines[1].split()) if len(lines) > 1 else set()
     try:
         sys.path.insert(0, str(Path(__file__).parent)); import asks

@@ -1,6 +1,7 @@
 // A board's Real look ray-traced (cad.py pcb_ray, pcbray.py): a picture laid over the canvas once the view rests, a little grainy at first and then clean. It goes the
 // moment the view moves, or a part is picked, hidden, moved or cut. Where there is no ray tracer, or it fails, the look stays as it is and nothing is said.
 import { h } from "../core/dom.js";
+import { untilLoose } from "../core/store.js";
 
 const REST = 300, AGAIN = 250, LATER = 2000, TRIES = 3;   // ms until a view counts as at rest, ms until it asks again, and after a failure; failures in a row until it stops asking
 const FADED = 1500;   // ms after which a picture has faded in for sure: a page that draws nothing more can leave animationend out
@@ -23,7 +24,7 @@ export function traced({ canvas, view, hold, ask, levels }) {
     for (let step = 1; step && bad < TRIES;) {
       try {
         const r = await ask(from, step, who, me.signal), p = r && h("img", { class: "m3d-ray", alt: "", src: r.src });
-        if (p) await p.decode(); if (job !== me) return;
+        if (p) await p.decode(); await untilLoose(); if (job !== me) return;
         if (p) { p.style.filter = levels; lay(p); bad = 0; step = r.more ? step + 1 : 0; } else await sleep(AGAIN);
       } catch { if (job !== me) return; bad++; await sleep(LATER); }
       if (job !== me) return;

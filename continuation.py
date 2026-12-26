@@ -431,9 +431,12 @@ RESUME_ALL = re.compile(r"\b(?:resume|un-?pause|restart|start)\s+(?:it\s+)?(?:al
 # feature ("i should be able to click pause account", 110116189643), of stop points, or of pauses that were (30-day replay, 11-28).
 NOT_USAGE_PAUSE = re.compile(r"\b(?:be able to|is there a way|i (?:can|could|should|would) (?:also )?pause|i'?ll keep|i will keep|keep the rest|the pauses|"
                              r"(?:just|only|purely|simply) (?:to|for) (?:use|using|burn\w*|spend\w*|wast\w*)|non-?critical|focus on|allocate|except|but not|keep \w+(?: \w+)? (?:running|going)|stop (?:points?|using at))\b", re.I)
+# "can i pause the account to preserve usage" (11271039a720) asks whether they may; "can you pause it" is still an order. Cut up to the next
+# comma, so "can i pause it, actually just pause everything, im out of usage" still pauses.
+MAY_I = re.compile(r"\b(?:can|could|may|should|shall)\s+i\s+(?:(?:just|safely|now|also|gracefully)\s+)*(?:pause|stop|halt)\b[^,;.!?\n]*", re.I)
 def usage_pause(text):
     if re.match(r"\W*feedback on the app\b", text, re.I): return False   # the dash's feedback box: notes on the app, not orders
-    return any(G.holds(x) and USAGE_WORD.search(x) and not NOT_USAGE_PAUSE.search(x) for x in re.split(r"(?<=[.!?\n])\s+", text))
+    return any(G.holds(x) and USAGE_WORD.search(x) and not NOT_USAGE_PAUSE.search(x) for x in re.split(r"(?<=[.!?\n])\s+", MAY_I.sub(" ", text)))
 # "pause all work", "pause everything", "pause it all": all of it, unless a scope follows ("pause everything on the voice board")
 ALL_WORK = re.compile(r"\b(?:pause|stop|halt)\s+(?:all\s+(?:the\s+)?(?:work|agents|of it)|it\s+all|everything|the\s+(?:whole\s+)?hive)\b(?!\s+(?:on|in|for|of|about|related|under|to do with|that|but)\b)", re.I)
 # A thing that should stop everything is a feature, not an order: "the ctrl alt s shortcut for feedback ... It should just stop everything
@@ -445,7 +448,7 @@ THING_DOES = re.compile(r"\b(?:it|this|that|which|(?:the|a|an|this|that)\s+(?:\w
                         r"|\b(?:button|shortcut|key|way|option|toggle|switch)\s+(?:that|which)?\s*(?:to\s+|can\s+|will\s+)?(?:just\s+)?$", re.I)
 def all_work(text):
     """An ALL_WORK order: "pause everything", not a feature that should stop everything (THING_DOES before the verb, same sentence)."""
-    for s in re.split(r"(?<=[.!?\n])\s+", G.NOT_HOLD.sub(" ", text)):   # not "i dont wanna say outright stop it all"
+    for s in re.split(r"(?<=[.!?\n])\s+", MAY_I.sub(" ", G.NOT_HOLD.sub(" ", text))):   # not "i dont wanna say outright stop it all"
         for m in ALL_WORK.finditer(s):
             if not THING_DOES.search(s[:m.start()]): return True
     return False

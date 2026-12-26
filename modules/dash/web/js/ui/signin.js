@@ -13,10 +13,11 @@ let stopping = null;   // a stop on its way to the Hive: a sign-in begun before 
 const stop = () => { const p = post("/api/signin/cancel", {}); stopping = p.catch(() => {}); return p; };
 
 /** Begin a sign-in for a place on the page (key), a login name or null, and API billing (console); onDone(v) runs once when it has signed in.
- * year: Claude's sign-in that lasts a year, for a Pro or Max login Claude turned down (dash.py SignIn.watch_year). */
-export function startSignin(key, name, api, update, onDone, year) {
+ * year: Claude's sign-in that lasts a year, for a Pro or Max login Claude turned down (dash.py SignIn.watch_year).
+ * own: a login folder of their own for the agents (SignIn.start_own). It has no name, and what comes after the code is watched the same way. */
+export function startSignin(key, name, api, update, onDone, year, own) {
   const gen = ++SI.gen;
-  Object.assign(SI, { key, v: null, err: "", code: "", note: "", name: name || null, seen: null, got: false, year: !!year, refused: null });
+  Object.assign(SI, { key, v: null, err: "", code: "", note: "", name: name || null, seen: null, got: false, year: !!year, own: !!own, refused: null });
   begin("signin", "Starting the sign-in" + (name ? " for " + name : ""), update);
   let misses = 0;
   const tick = async () => {
@@ -40,7 +41,7 @@ export function startSignin(key, name, api, update, onDone, year) {
     if (v.state === "failed" || v.state === "cancelled") return;
     setTimeout(tick, 1500);
   };
-  const ask = tries => post("/api/signin", { name: name || null, console: !!api, ...(year ? { year: true } : {}) }).then(tick).catch(e => {
+  const ask = tries => (own ? post("/api/own-login", { do: "move" }) : post("/api/signin", { name: name || null, console: !!api, ...(year ? { year: true } : {}) })).then(tick).catch(e => {
     if (SI.gen !== gen) return;
     if (/under way/.test(e.message)) return tries ? setTimeout(() => SI.gen === gen && ask(tries - 1), 1000) : join();   // the one just stopped takes a moment to end
     SI.err = e.message; SI.v = { state: "failed", why: e.message }; tell(SI.v, update); update();
@@ -96,7 +97,7 @@ export function signinBox(key, update) {
     : !simpleOn() ? h("p", { class: "field-h" }, "Doesn't work here? In a terminal, as this account: ", h("code", null, v.command)) : null;
   let body;
   if (!v || v.state === "idle" || !v.state) body = say("Starting Claude's sign-in…");
-  else if (v.name && SI.name && (v.name !== SI.name || !!v.year !== !!SI.year)) body = say("Another sign-in is under way. Finish or cancel it first.", "warn");
+  else if (v.state !== "idle" && !!v.own !== !!SI.own || v.name && SI.name && (v.name !== SI.name || !!v.year !== !!SI.year)) body = say("Another sign-in is under way. Finish or cancel it first.", "warn");
   else if (v.state === "waiting") body = [
     h("ol", { class: "steps" },
       h("li", null, /^https:\/\//.test(v.url) ? h("a", { href: v.url, target: "_blank", rel: "noreferrer noopener" }, "Open the sign-in page") : "The sign-in page didn't give a usable link.", " and sign in.",
@@ -108,8 +109,8 @@ export function signinBox(key, update) {
     SI.err ? say(SI.err, "bad") : SI.note ? say(SI.note) : null, fallback];
   // After the code: Claude Code finishes, then a new account is added and makes one short test run (dash.py SignIn.watch, up to
   // 5 minutes). Before, this fell to "Starting Claude's sign-in…" and read as stuck (consumer feedback, 2026-11-08).
-  else if (v.state === "checking") body = say(v.year ? "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes." : SI.key === "login-new" ? "Claude took the code. Now adding the account and making one short test run; this can take a minute or two." : "Claude took the code. Checking that the sign-in worked…");
-  else if (v.state === "done") body = say(simpleOn() ? "Signed in. Your Hive is ready." : `Signed in${v.name ? " as login " + v.name : ""}.${v.said ? " " + v.said : ""}`, "good");
+  else if (v.state === "checking") body = say(v.own ? "Now trying the sign-in with one short run. This can take up to three minutes." : v.year ? "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes." : SI.key === "login-new" ? "Claude took the code. Now adding the account and making one short test run; this can take a minute or two." : "Claude took the code. Checking that the sign-in worked…");
+  else if (v.state === "done") body = say(v.own ? v.said : simpleOn() ? "Signed in. Your Hive is ready." : `Signed in${v.name ? " as login " + v.name : ""}.${v.said ? " " + v.said : ""}`, "good");
   else if (v.state === "failed") body = [say(v.why || "That didn't work.", "bad"), fallback];
   else if (v.state === "cancelled") body = say("Cancelled.");
   else body = say("Starting Claude's sign-in…");

@@ -413,6 +413,13 @@ export default {
   "Hide": "숨기기",
   "On hold": "대기 중",
   "Couldn't hang up. Try again.": "통화를 끊지 못했습니다. 다시 시도하세요.",
+  "Connecting your microphone…": "마이크를 연결하는 중…",
+  "Waiting for your microphone. If the browser asks, choose Allow.": "마이크를 기다리는 중입니다. 브라우저가 물으면 허용을 선택하세요.",
+  "Your browser is holding the sound back. Click or tap anywhere to turn it on.": "브라우저가 소리를 막고 있습니다. 아무 곳이나 클릭하거나 탭하면 켜집니다.",
+  "Nothing is coming from your microphone. Trying it again…": "마이크에서 아무것도 들어오지 않습니다. 다시 시도하는 중…",
+  "Your sound isn't getting through. Trying again…": "소리가 전달되지 않고 있습니다. 다시 시도하는 중…",
+  "Your microphone": "내 마이크",
+  "This page is an old copy and calls don't work on it any more. Reload it, then call again.": "이 페이지는 이전 사본이라 더 이상 통화가 되지 않습니다. 새로고침한 다음 다시 전화하세요.",
   "The browser didn't allow the microphone.": "브라우저가 마이크를 허용하지 않았습니다.",
   "No microphone found on this device.": "이 기기에서 마이크를 찾을 수 없습니다.",
   "Call": "통화",
@@ -428,6 +435,7 @@ export default {
     // HTML (see above): the call screens' words with a name or a number in them
     [/^(.+) is calling$/, "$1 님이 전화를 걸고 있습니다"],
     [/^On hold: putting you through to (.*)$/, "대기 중: $1 님에게 연결하는 중입니다"],
+    [/^No sound from your microphone \((.*)\)\. Is it muted\?$/, "마이크($1)에서 소리가 나지 않습니다. 음소거되어 있나요?"],
     [/^On a call, (\d+) min · on another device$/, "통화 중, $1분 · 다른 기기에서"],
     [/^(\d+) min · transcript$/, "$1분 · 대화 내용"],
     // HAND (see above): the hand-set words with a number in them

@@ -318,16 +318,11 @@ export default {
 
   // Settings › Power and sandbox
   "who decides what agents may do, and what holds them to it; changes save as you make them": "एजेंट क्या कर सकते हैं यह कौन तय करता है, और उन्हें उसकी सीमा में क्या रखता है; बदलाव करते ही सहेज लिए जाते हैं",
-  "Agents run in a sandbox. This sets who decides when one needs a step outside it.": "एजेंट सैंडबॉक्स में चलते हैं। यह तय करता है कि किसी को बाहर का कदम चाहिए तो कौन फ़ैसला करे।",
   "1. Ask me first": "1. पहले मुझसे पूछें",
-  "Agents work inside the sandbox on their own. A step that has to leave the sandbox comes to you, and waits for your answer.": "एजेंट सैंडबॉक्स के अंदर अपने आप काम करते हैं। जो कदम सैंडबॉक्स से बाहर जाना चाहता है, वह आपके पास आता है और आपके उत्तर की प्रतीक्षा करता है।",
   "2. A warden decides": "2. निगरानीकर्ता तय करता है",
-  "A warden, an agent whose only job is judging these steps, approves the step and it runs as your computer account. A step that's hard to undo needs more than one opinion.": "निगरानीकर्ता, यानी वह एजेंट जिसका एकमात्र काम इन कदमों को परखना है, कदम को मंज़ूरी देता है और वह आपके कंप्यूटर खाते के रूप में चलता है। जिस कदम को पलटना कठिन हो, उसके लिए एक से अधिक राय चाहिए।",
   "3. A warden decides, I hear afterwards": "3. निगरानीकर्ता तय करता है, मुझे बाद में बताया जाए",
-  "A warden settles it without you, and you're told what happened afterwards.": "निगरानीकर्ता आपके बिना इसे निपटाता है, और क्या हुआ यह आपको बाद में बताया जाता है।",
   "At every level, these stay your call:": "हर स्तर पर, ये आपके ही फ़ैसले रहते हैं:",
   "spending money, credentials, opening this machine to the network, anything sent off this machine with your accounts or keys (git push, gh, publishing, mail, posting), publishing private details, deleting repos, commits or history.": "पैसे खर्च करना, क्रेडेंशियल, इस मशीन को नेटवर्क पर खोलना, आपके खातों या कुंजियों के साथ इस मशीन से बाहर भेजी गई कोई भी चीज़ (git push, gh, प्रकाशन, मेल, पोस्टिंग), निजी जानकारी प्रकाशित करना, रिपॉज़िटरी, कमिट या इतिहास हटाना।",
-  "To approve a step, answer in its conversation with approve step and the step's code. Read the step first: the code works once, for that exact script.": "किसी कदम को मंज़ूरी देने के लिए उसकी बातचीत में approve step और कदम का कोड लिखें। पहले कदम पढ़ें: कोड एक बार, उसी स्क्रिप्ट के लिए चलता है।",
   "Sandbox": "सैंडबॉक्स",
   "The sandbox works on this machine.": "इस मशीन पर सैंडबॉक्स काम करता है।",
   "Each agent runs shut in: no machine services, private network, other logins or ~/.ssh. It reads only the sign-in of its own login.": "हर एजेंट बंद होकर चलता है: मशीन की सेवाएँ, निजी नेटवर्क, दूसरे लॉगिन या ~/.ssh नहीं। वह सिर्फ़ अपने लॉगिन का साइन-इन पढ़ता है।",

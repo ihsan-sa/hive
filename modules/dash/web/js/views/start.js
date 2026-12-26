@@ -9,10 +9,10 @@ import { button, statusLabel, waiting } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { changedLine, startSignin, signinBox, signingIn, terminalRoute } from "../ui/signin.js";
 import { act, activityLog, isBusy } from "../ui/activity.js";
-import { firstJobs, closeLine, jobsHere } from "../ui/firstjobs.js";
-import { composer, draft, focusComposer, outFor, actions as outActions } from "../ui/composer.js";
+import { firstJobs, closeLine, jobsHere, pickJob } from "../ui/firstjobs.js";
+import { composer, outFor, actions as outActions } from "../ui/composer.js";
 import { localMessage } from "../ui/message.js";
-import { POWER, SHARES, anyAccount, codexPart, stuckLine, finishing, keysPart, local, pageData, reading, rootNote, sandboxPart, saveSettings } from "../ui/setup.js";
+import { CANMISS, POWER, SHARES, anyAccount, codexPart, stuckLine, finishing, keysPart, local, noWarden, pageData, powerHint, powerIntro, reading, rootNote, sandboxPart, saveSettings } from "../ui/setup.js";
 
 const hasSent = () => [...S.threads.values()].some(d => d.posts.some(p => p.from === "person"));
 const F = { starterErr: "", chose: null, know: false, step: 1, finished: false, codex: false, keyOpen: false };
@@ -94,10 +94,11 @@ function walkthrough(ctx, s) {
   if (n === 3) {
     const cur = pg.settings.power;
     return page(card("power", null,
-      h("div", { class: "setup-list", role: "radiogroup", "aria-label": "How much power" }, POWER.map(([k, label, hint, loose]) =>
-        opt("power-" + k, cur === k, () => saveSettings({ power: k }, up), `${k} · ${label}`, (!sbOk && loose) || hint))),
-      sbOk ? h("p", { class: "meta", "data-key": "defaults-sb" }, statusLabel("working", "Sandbox on"), simpleOn() ? " Your Hive works in a protected space, and anything bigger asks first." : " Agents run in a sandbox, and anything bigger asks first.") : null,
-      h("p", { class: "field-h" }, "What stays your call at every level, and the model, are in ", h("a", { href: href("settings", "power-and-sandbox") }, "Settings"), ".")),
+      h("p", { class: "meta", "data-key": "defaults-sb" }, sbOk ? [statusLabel("working", "Sandbox on"), " "] : null, powerIntro(pg)),
+      noWarden(pg),
+      h("div", { class: "setup-list", role: "radiogroup", "aria-label": "How much power" }, POWER.map(([k, label, hint]) =>
+        opt("power-" + k, cur === k, () => saveSettings({ power: k }, up), `${k} · ${label}`, powerHint(pg, hint)))),
+      h("p", { class: "field-h" }, sbOk ? ["Whichever you pick, a script outside the sandbox that spends money, reads or copies your passwords and keys, or sends anything from your accounts is your call.", " ", CANMISS, " ", "The full list, and the model, are in "] : "The model, and what agents are told to leave to you, are in ", h("a", { href: href("settings", "power-and-sandbox") }, "Settings"), ".")),
       // A sandbox that doesn't work stops agents from starting, so that one is said in full here.
       sbOk ? null : card("sandbox-step", "The sandbox on this machine", sandboxPart(up)),
       foot(button("Finish", async () => { F.finished = true; if (!await saveSettings({ setup_done: true }, up)) F.finished = false; }, { kind: "primary", busy: finishing() })));
@@ -147,7 +148,7 @@ function setUp(ctx) {
     h("p", { class: "fmsg", "data-tone": "good", "data-key": "set-note" }, "You can change sharing, power and accounts in ", h("a", { href: href("settings") }, "Settings"), " any time."),
     composer({ thread: null, update: ctx.update, place: "start", autofocus: true }),
     h("div", { class: "btn-row", "data-key": "starters", role: "group", "aria-label": "Jobs to try" }, h("span", { class: "meta" }, "Try one:"),
-      jobsHere().slice(0, 2).map(([label, text]) => button(label, () => { draft(null).text = text; focusComposer(); ctx.update(); }, { size: "s" }))),
+      jobsHere().slice(0, 2).map(([label, text]) => button(label, () => { pickJob(text); ctx.update(); }, { size: "s" }))),
     activityLog({ hideEmpty: true }));
 }
 

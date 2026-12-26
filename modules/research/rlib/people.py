@@ -13,7 +13,7 @@ _PARTICLE = r"(?:de|del|della|di|du|la|le|van|von|der|den|ter|bin|ibn|al|el|da|d
 NAME = rf"{_W}(?:{_SP}[A-Z]\.)*(?:{_SP}(?:{_PARTICLE}{_SP})*{_W}){{1,2}}"
 _CAP_PARTICLE = r"(?:De|Del|Della|Di|Du|La|Le|Van|Von|Der|Den|Da|Dos|Das)"
 LINE_NAME = NAME.replace(r"[A-Z]\.", r"[A-Z]\.?", 1).replace(f"(?:{_PARTICLE}{_SP})*", f"(?:(?:{_PARTICLE}|{_CAP_PARTICLE}){_SP})*")  # a capitalised particle too, on a line that is only a name: STC's contact block "Olivia De La Rosa" (fnwords158 review); a line or cell that is only a name may drop the initial's dot, "Marittza M Adame" (South Texas's chart); in prose "Plan B Funding" would pass
-SUFFIX = r"(?:,?\s+(?:Jr\.?|Sr\.?|II|III|IV|Ph\.?\s?D\.?|Ed\.?\s?D\.?|M\.?D\.?|J\.?D\.?|MBA|M\.?S\.?|DBA|Esq\.?|M\.A\.|MA|M\.?Ed\.?|M\.?P\.?A\.?|MSW|Ed\.?S\.?|CPA|CMA|CFA|PMP|MPH|MFA|MSN|RN|LCSW|PHR|SPHR|SHRM-SCP|GCDF)(?!\w))*"  # whole words only: "MSEE" lost its "MS" (6z14k). CMA: "Steve Pappageorge, MBA, CMA" over his post (Moraine Valley, fnwords155 6z12r)
+SUFFIX = r"(?:,?\s+(?:Jr\.?|Sr\.?|II|III|IV|Ph\.?\s?D\.?|Ed\.?\s?D\.?|M\.?D\.?|J\.?D\.?|MBA|M\.?S\.?|B\.?Eng\.?|M\.?Eng\.?|P\.?\s?Eng\.?|BASc|MASc|B\.?Sc\.?|M\.?Sc\.?|DBA|Esq\.?|M\.A\.|MA|M\.?Ed\.?|M\.?P\.?A\.?|MSW|Ed\.?S\.?|CPA|CMA|CFA|PMP|MPH|MFA|MSN|RN|LCSW|PHR|SPHR|SHRM-SCP|GCDF)(?!\w))*"  # whole words only: "MSEE" lost its "MS" (6z14k). CMA: "Steve Pappageorge, MBA, CMA" over his post (Moraine Valley, fnwords155 6z12r)
 HONOR = r"(?:(?:Dr|Prof|Mr|Ms|Mrs|Mx)\.?\s+)?"
 NOT_NAME = set("""has officially stepped steps expect compensation analysis by blvd boulevard ave avenue road rd drive highway parkway suite log copy position profile vertically integrated projects effectiveness governor senator congressman representative act acts report reports offices hub directory services resources contact contacts apply news events calendar careers staff faculty students alumni tech university college community center centre office department school institute program programs campus board foundation technology artificial intelligence data science workforce president vice dean director chief associate assistant executive senior interim the news read more contact student students services academic affairs human resources learn click home about our staff faculty new state national american united north south east west county city district education learning development innovation career careers business engineering computer health online division professional continuing leadership team trustees chancellor provost professor manager coordinator chair head email phone view all meet his her their this that these those when where with from for and page press release media event events research strategic planning economic public relations information systems digital cyber security machine ai it us january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday he she we they you read share follow privacy policy site map search menu working title property management job jobs salary posting vacancy vacancies opening openings breakfast club summit webinar webinars technical pathway pathways academy academies initiative initiatives partnerships solutions lab labs designer librarian librarians sciences trades skills service aid nursing room rooms auditorium criminal therapy assisting recruit officer officers counsel excellence access equitable success audit internal institutional advancement organizational chart police lieutenant technologies assist request info my salon grooming""".split())
 _LINE_ROLE = re.compile(rf"^(?:the\s+)?(?:(?:program|project|center|centre|department|unit|division|regional|operations|office|workforce|career|academic|student|campus|site|general)[ \t]+){{0,2}}(?:{ROLE.replace('Vice |', 'Vice[ -]|')})\b", re.I)   # "Vice-President for" too, on a line of its own
@@ -344,8 +344,9 @@ def name_regex(name):
     if not toks: return re.compile(r"(?!)")
     if len(toks) < 2: return re.compile(rf"(?<![\w-]){re.escape(toks[0])}(?![\w-])")
     first, last, middles = re.escape(toks[0]), re.escape(toks[-1]), {t[0] for t in toks[1:-1]}
+    edge = r"(?<!\w)(?<!\w-)"   # a dash that opens the line or follows a space is a signature's, "-Serge Theriault, President"; one inside a word ("Mary-Jane Doe") isn't (6z14n)
     only = rf"(?=[{''.join(re.escape(c) for c in sorted(middles))}])" if middles else ""
-    return re.compile(rf"(?<![\w-]){first}(?:\s+{only}(?!and\b|or\b)[\w.'-]+){{{{0,2}}}}?\s+{last}(?![\w-])|(?<![\w-]){last},\s+{first}(?![\w-])".replace("{{", "{").replace("}}", "}"))
+    return re.compile(rf"{edge}{first}(?:\s+{only}(?!and\b|or\b)[\w.'-]+){{{{0,2}}}}?\s+{last}(?![\w-])|{edge}{last},\s+{first}(?![\w-])".replace("{{", "{").replace("}}", "}"))
 
 
 def person_key(name):
@@ -578,6 +579,7 @@ def _own(org, phrase):
     noise = ORG_NOISE - {"state"}
     org_toks = set(re.findall(r"[a-z0-9]+", fold(org)))
     words = [t for t in re.findall(r"[a-z0-9]+", fold(org_core(org))) if t not in noise]
+    words = [t for t in words if t not in ("inc", "ltd", "llc", "corp", "corporation", "limited", "ltee")] or words   # "co-owners of Acme Dairy" for Acme Dairy Ltd. (6z14n)
     initials = "".join(t[0] for t in re.findall(r"[a-z0-9]+", fold(org)) if t not in ("the", "of", "and", "at", "for", "in"))
     for p in (fold(phrase), re.sub(r"\b(?:college|school|department|division|office|center|centre|institute|faculty) of\b.*$", "", fold(phrase))):
         toks = re.findall(r"[a-z0-9]+", re.sub(r"['’]s\b", "", p))
@@ -612,6 +614,52 @@ def _no_leaders(text, rx):
 
 
 _RANK_END = re.compile(r"\b(?:assoc|asst|associate|assistant|deputy|vice|interim|acting|former|formerly|retired|then|ex)\.?\s*-?\s*$", re.I)
+
+
+_PEOPLE_HEAD = re.compile(r"(?:(?:meet\s+)?(?:the|our)\s+)?(?:(?:senior|executive|company)\s+)?(?:leadership|management|leaders|people|team|executives)(?:\s+team)?", re.I)
+
+
+def _posts_first(lines, i):
+    """Is the name at i in a staff list that prints each post over its name? From a heading like "Leadership" the lines must run post, name, post, name for three people or more and stop after a name with no post under it. A list that prints the name first ends on a post (6z14n)."""
+    def pair(k): return k > 0 and _alone_name(lines[k]) and len(lines[k - 1].split()) <= 8 and not _alone_name(lines[k - 1]) and not _PEOPLE_HEAD.fullmatch(lines[k - 1])
+    top = end = i
+    while pair(top) and top >= 2 and not _PEOPLE_HEAD.fullmatch(lines[top - 2]): top -= 2
+    if not pair(top) or top < 2 or not _ROLE_RE.search(lines[top - 1]): return False   # the walk up ended somewhere other than the heading
+    while end + 2 < len(lines) and pair(end + 2): end += 2
+    return (end - top) // 2 >= 2 and not (end + 1 < len(lines) and _ROLE_RE.search(lines[end + 1]))
+
+
+_GIVEN = r"[A-ZÀ-Þ][\w'’]+(?:-[A-ZÀ-Þ][\w'’]+)?"
+_COUPLE = re.compile(rf"[\s–—-]*({_GIVEN})\s+(?:and|&|et)\s+({_GIVEN})\s+({_GIVEN}),\s+([^,;]+?)(?:(?:,|\s+(?:of|at|de))\s+(?:the\s+)?([^,;]+?))?\.?\s*")
+_PLURAL_POST = re.compile(r"\b(owner|founder|president|director|partner|principal|manager|publisher|officer|chair)s\b")
+
+
+def couple_slot(text, name, title, org=""):
+    """(the line, the second person's full name) where two people who share a surname sign with one plural post: "- Bruce and Sharon Vandenberg, Co-Owners, Mariposa Dairy Ltd." gives each of them Co-Owner. The line must hold nothing else, the post must be the claim's whole title in the plural, and a body after it must be the org (6z14n)."""
+    want = [t for t in fold(clean_name(name)).split() if t.strip(".")]
+    for line in _page_lines(text):
+        m = _COUPLE.fullmatch(line)
+        if not m or len(want) != 2 or fold(m.group(3)) != want[1] or want[0] not in (fold(m.group(1)), fold(m.group(2))): continue
+        post = long_form(fold(m.group(4)))
+        one = _PLURAL_POST.sub(r"\1", post)
+        if one == post or one != long_form(fold(title)).strip(" .") or (m.group(5) and not _own(org, m.group(5))): continue
+        return " ".join(line.split())[:300], f"{m.group(2)} {m.group(3)}"
+    return "", ""
+
+
+def french_slot(text, name, title, org=""):
+    """"... avec Stéphane Brown, le président d'Euroverre": the article, the claim's whole title, then the org itself. After "de" the post could be someone else's ("le fils de ..."), so only a name that opens its sentence or follows avec, par, selon or et counts (6z14n)."""
+    post = fold(title).strip(" .")
+    if not post or not org: return ""
+    rx = re.compile(name_regex(name).pattern)
+    for line in _page_lines(text):
+        for sent in _sentences(line):
+            low = fold(sent)
+            for m in rx.finditer(low):
+                if not re.search(r"(?:^|\b(?:avec|par|selon|et))\s*(?:m\.|mme)?\s*$", low[:m.start()]): continue
+                t = re.match(rf"\s*,?\s*(?:le|la)\s+{re.escape(post)}\s+(?:de la\s|de l'|du\s|des\s|de\s|d')\s*([^,:;!?]+?)\s*(?:[,:;!?.]|$)", low[m.end():])
+                if t and _own(org, t.group(1)): return " ".join(sent.split())[:300]
+    return ""
 
 
 def title_slot(text, name, title, org=""):
@@ -661,6 +709,8 @@ def title_slot(text, name, title, org=""):
             if at and (_own(org, at.group(1)) or _own(org, re.sub(r"\s+in\s+[a-z.]+(?:\s[a-z.]+)?$", "", at.group(1)))) and (not rest.strip(" .") or _VERB_AFTER.match("," + rest)): return True
             place, _, rest = tail.lstrip(",").partition(",")  # "Chief Learning Officer, Cuyahoga Community College"
             if tail.startswith(",") and _own(org, place) and len(place.split()) <= 8 and (not rest.strip(" .") or _VERB_AFTER.match("," + rest)): return True
+            dot = re.fullmatch(r"[·•|]\s*(.+?)\.?", tail)   # "Founder, President & CEO · Foreseeson Technology Inc." under a speaker's name (6z14n)
+            if dot and len(dot.group(1).split()) <= 8 and _own(org, dot.group(1)): return True
             # A title cut at 110 characters ends early: the rest of the post, then the org itself, with no comma between.
             cut = re.fullmatch(r"[\w&'’ -]{1,60}?(?:\s(?:at|of|with)\s+(?:the\s+)?([\w&'’ -]+?))?\.?", tail)
             if len(title) >= 100 and cut and cut.group(1) and _own(org, cut.group(1)): return True
@@ -696,6 +746,9 @@ def title_slot(text, name, title, org=""):
         for k, sent in enumerate(sents):
             m = rx.search(sent)
             if not m: continue
+            if _alone(line, m) and _posts_first(lines, i):   # the post is the line above; the one below is the next person's
+                if role(lines[i - 1]): return " ".join((lines[i - 1] + " " + sent).split())[:300]
+                continue
             head, tail = sent[:m.start()].strip(), sent[m.end():].strip()
             # "Pictured: Jane Roe, Dean; Dr. Jane Doe, Vice President; Bob Poe, ...": a semicolon list, each entry its own slot.
             if ";" in head or re.match(r"(?:(?:Dr|Mr|Ms|Mrs|Prof)\.?\s+)?[A-Z][\w'’-]+(?:\s+[A-Z][\w.'’-]*){1,3},", tail.partition(";")[2].strip()):
@@ -819,9 +872,14 @@ def org_core(org):
     return " ".join((m.group(1) if m else o).split())
 
 
+_LEGAL_FORM = re.compile(r"(?:[\s,]+(?:inc|ltd|llc|corp|corporation|limited|ltee)\b\.?)+\s*$")
+
+
 def names_org(org, text):
     low = fold(text)
-    return fold(org) in low or fold(org_core(org)) in low
+    if fold(org) in low or fold(org_core(org)) in low: return True
+    bare = _LEGAL_FORM.sub("", fold(org_core(org)))   # a story says "Acme Dairy", not "Acme Dairy Ltd."; one word alone ("Target Corp.") could be any word (6z14n)
+    return len(bare.split()) > 1 and bool(re.search(rf"(?<!\w){re.escape(bare)}(?!\w)", low))
 
 
 def org_words(org):
@@ -919,6 +977,8 @@ def org_initials(org):
     # A capital inside a word counts too: NorthWest Arkansas Community College is NWACC (Lynch, 6z14f). Not after Mc, Mac, De, Du, La, Le: McHenry's is MCC.
     camel = re.sub(r"\b(?!(?:Mc|Mac|De|Du|La|Le)[A-Z])([A-Z][a-z]+)(?=[A-Z][a-z])", r"\1 ", org or "")
     if camel != (org or ""): out |= org_initials(camel)
+    short = re.search(r"\(([A-Z][A-Z&]{1,7})\)", org or "")   # the short name it gives itself: "Recharge Vehicule Electrique (RVE)" (6z14n)
+    if short: out.add(short.group(1).lower())
     return out
 
 
@@ -1018,11 +1078,17 @@ def employer_listed(text, name, org, official=False):
         if low and low <= POST_WORDS | ORG_NOISE | GENERIC_EMPLOYER | {"counsel"}: return ""  # the person's own unit or second post: "Technology Transfer", "Associate General Counsel"
         if _SCHOOL.search(fold(label)) and not names_org(org, label) and not low <= POST_WORDS: return label
         if not low or low & own or _ROLE_RE.search(label) or _NOT_EMPLOYER.search(label) or re.search(r"\d|@", label) or low <= NOT_NAME | ORG_NOISE: return ""
+        if (who := re.fullmatch(rf"{HONOR}({LINE_NAME})({SUFFIX})", label)) and who.group(2) and plausible_name(who.group(1)): return ""  # the next card's person, letters and all: "Bob Roe, MBA" (6z14n)
         return "" if plausible_name(label) and len(words) in (2, 3) and not re.search(r"\b(?:Inc|LLC|Ltd|Corp|Corporation|Company|Group|Bank|Partners)\b", label) else label
     lines = _page_lines(text)
+    def card_tag(label):
+        """On the organisation's own site, a word printed over every card (a button's "TOUCH") falls under the card before it too. Its first use stands over a name and under no post; a speaker's employer first shows under a post."""
+        k = lines.index(label)
+        return official and lines.count(label) >= 3 and k + 1 < len(lines) and _alone_name(lines[k + 1]) and not (k and _ROLE_RE.search(lines[k - 1]))
     for i, line in enumerate(lines):
         m = rx.search(line)
         if not m: continue
+        if _alone(line, m) and i + 2 < len(lines) and card_tag(lines[i + 2]): continue
         if _alone(line, m) and i + 2 < len(lines) and _ROLE_RE.search(lines[i + 1]) and foreign(lines[i + 2]): return lines[i + 2]
         parts = re.split(r"\s*(?:,|\s[|–—-]\s)\s*", re.sub(rf"^{SUFFIX}", "", line[m.end():]))
         parts = [p for p in parts if p.strip()]
@@ -1260,6 +1326,12 @@ OLD_DOC_NOTE = "the title rests on a document from "
 def old_document_note(when): return f"{OLD_DOC_NOTE}{when}: no live page of the organisation read here shows the post is held now"
 
 
+def team_page(page_title, org):
+    """Is this the organisation's own staff page by its title, "Meet the Team | Cosm Medical"? One part is only a staff heading and another only the organisation's name. Such a page may name the company nowhere but its footer (6z14n)."""
+    parts = [p.strip() for p in re.split(r"\s+[|–—·-]\s+", page_title or "") if p.strip()]
+    return len(parts) > 1 and any(_PEOPLE_HEAD.fullmatch(p) for p in parts) and any(_own(org, p) for p in parts if not _PEOPLE_HEAD.fullmatch(p))
+
+
 def check(page, name, title, org="", domains=None, claim="", today=None):
     """Does this saved page back 'name holds title at org'? Returns {status, quote, note, ...}.
     verified: on a site that looks like the org's own, the role's words are attached to the name (same sentence or the lines under it, with no other person between). A pattern match, not a reading of the page, and a page saying they held a post doesn't show they hold it today. secondary: the same on another site. partial: the name is there and the role isn't, or the page says they've left.
@@ -1271,9 +1343,10 @@ def check(page, name, title, org="", domains=None, claim="", today=None):
     text = page["text"]
     res["official"] = bool(org) and official(org, page.get("final_url") or page["url"], domains, text, page.get("title"))
     if len([t for t in fold(clean_name(name)).split() if len(t.strip(".")) > 1]) < 2: return dict(res, status="not-found", note="that isn't a full name, so there's nothing to check")
-    if not name_regex(name).search(fold(text)): return dict(res, status="not-found", note="the page has no such name")
-    if named_not_person(text, name): return dict(res, status="not-a-person", note="the name appears only as part of a named post or place")
     whole = _unbroken(text)
+    couple, partner = couple_slot(whole, name, title, org)
+    if not couple and not name_regex(name).search(fold(text)): return dict(res, status="not-found", note="the page has no such name")
+    if named_not_person(text, name): return dict(res, status="not-a-person", note="the name appears only as part of a named post or place")
     share, quote, other_rank = title_on(whole, name, title, org)
     res.update(title_share=round(share, 2), quote=verbatim(whole, quote_from_open(whole, quote)))
     notes = []
@@ -1292,7 +1365,7 @@ def check(page, name, title, org="", domains=None, claim="", today=None):
             res["claim_share"] = round(sum(1 for w in words if w in low) / len(words), 2)
             if res["claim_share"] < 0.5: notes.append("the page doesn't mention most of the claim's words")
     if claim: notes.append("a free-form claim needs a reading of the source; word overlap does not verify it")
-    left = departed(text, name)
+    left = departed(text, name) or (departed(text, partner) if couple else "")   # "Bruce and Sharon Vandenberg have retired" names only Sharon in full
     if left:
         res["left"] = left
         return dict(res, status="partial", note="; ".join([f"the page says they left or are leaving: {left}"] + notes))
@@ -1304,14 +1377,14 @@ def check(page, name, title, org="", domains=None, claim="", today=None):
             res["other_employer"] = other
             return dict(res, status="partial", note="; ".join([f"the page puts them at {other}, not {org}"] + notes))
     if other_rank: return dict(res, status="partial", note="; ".join([f"the page gives a different post: {other_rank}"] + notes))
-    if share < 0.6 and not title_slot(whole, name, title, org): return dict(res, status="partial", note="; ".join(["the name is on the page, the title isn't given as theirs"] + notes))
-    slot = title_slot(whole, name, title, org)
+    slot = title_slot(whole, name, title, org) or couple or french_slot(whole, name, title, org)
+    if share < 0.6 and not slot: return dict(res, status="partial", note="; ".join(["the name is on the page, the title isn't given as theirs"] + notes))
     if not slot: return dict(res, status="partial", note="; ".join(["no unambiguous name/title slot; read the quoted text"] + notes))
     # A page that is old, an archive copy, or silent on a claim can't stand as a held post today.
     if res["stale"] or res["via"] == "archive" or (claim and (res["claim_share"] == "" or res["claim_share"] < 0.5)): return dict(res, status="partial", note="; ".join(notes))
     res["quote"] = verbatim(whole, quote_from_open(whole, slot))
     if org and not names_org(org, text) and not res["official"]: return dict(res, status="partial")
-    if org and not res["official"] and not org_near(text, name, org): return dict(res, status="partial", note="; ".join(["the page names the organisation, but not near this person"] + notes))
+    if org and not res["official"] and not org_near(text, partner or name, org) and not team_page(page.get("title"), org): return dict(res, status="partial", note="; ".join(["the page names the organisation, but not near this person"] + notes))
     return dict(res, status="verified" if res["official"] else "secondary")
 
 

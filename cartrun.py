@@ -6,6 +6,7 @@ neither this account's files nor ~/.hive/carts. It never pays: modules/jlc-cart/
 Before the browser starts, with the shop's lock and the order's own both held: cart-fill is on, a sign-in is allowed here, the card still waits and is still its maker's, and the
 files are the very ones SHA names. They are run from a copy made of the bytes that were hashed. A Chrome this Hive fetched itself (shopchrome.py) is hashed too. The card is asked about once more right before the save.
 `unchecked`, with "filled": the parts nobody could compare, because the BOM gives no factory number for them, each row with the number the factory chose (null: it showed none or several).
+`unseen`, with "filled": the choices that were made on the factory's form but that its cart doesn't show, so nobody read them back (from the order, not from the page).
 The result holds only numbers, designators from the BOM and words from fixed lists, never what a page said; `step` and the page pictures are for the owner. `maybe`: it can be in the cart although the run failed.
 carts/ID/run/ keeps each run's log and pictures for 7 days. run.json that says "running" while nobody holds the order's lock is a run that was cut off;
 it says `maybe` too once the save was allowed. After a run that filled the cart, or may have, a failed one says `maybe` as well unless it saw the cart without this order."""
@@ -19,7 +20,7 @@ FILL = cartpack.HOME / "modules" / "jlc-cart" / "cart_fill.mjs"
 KEEP_S, RUN_S = 7 * 86400, 21 * 60      # the browser ends itself after 20 minutes
 LINE = 65536      # its last line; cart_fill.mjs stops before the save when the list of parts alone is over 40000
 CODES = {"off", "moved", "changed", "busy", "options", "list", "signed-out", "already", "upload", "board", "option", "country", "step", "dialog", "parts", "cart", "total",
-         "refused", "window", "socket", "chrome", "closed", "timeout", "error"}
+         "refused", "stopped", "window", "socket", "chrome", "closed", "timeout", "error"}
 
 def pressed(oid, sha):
     """Why this run may not go on, or "": asked at the start and again right before the save."""
@@ -48,14 +49,17 @@ def clean(r, went):
     if isinstance(r.get("step"), str) and re.fullmatch(r"[A-Za-z &/:]{1,60}", r["step"]): out["step"] = r["step"]
     return {"state": "signed-out" if code == "signed-out" else "failed", "code": code, **({"maybe": True} if went and (r.get("maybe") is True or "code" not in r) else {}), **out}
 
+def unseen(opts): return [k for k in ("inner", "stackup", "via", "minVia", "remark") if opts.get(k)]
+
 def sweep():
+    """Also called by the broker every hour, so that the pictures go after 7 days when no other cart run comes."""
     for d in cartpack.CARTS.glob("*/run/*"):
         try:
             if d.parent.is_symlink() or d.parent.parent.is_symlink(): continue
             if time.time() - d.lstat().st_mtime > KEEP_S: shutil.rmtree(d) if d.is_dir() and not d.is_symlink() else d.unlink()
         except OSError: pass
 
-def drive(cmd, job, ask, fds, env):
+def drive(cmd, job, ask, fds, env, began=lambda pid: None, stopped=lambda: False):
     """Start the browser's script, answer its one question, return its last line. The locks go with it: they hold for as long as it lives, even if this process is killed."""
     keep = {k: os.environ[k] for k in ("HOME", "PATH", "LANG", "TMPDIR") if k in os.environ}
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", env={**keep, **(env or {})}, cwd=job["dir"], pass_fds=fds, start_new_session=True)
@@ -68,6 +72,7 @@ def drive(cmd, job, ask, fds, env):
         except ProcessLookupError: pass
     t = threading.Timer(RUN_S, end); t.daemon = True; t.start()
     try:
+        began(p.pid)
         p.stdin.write(json.dumps(job) + "\n"); p.stdin.flush(); line = p.stdout.readline(LINE)
         if line == "READY\n":
             why = ask(); went = not why; p.stdin.write("go\n" if went else "no\n"); p.stdin.flush(); line = p.stdout.readline(LINE)
@@ -82,6 +87,7 @@ def drive(cmd, job, ask, fds, env):
     if late: return {"code": "timeout", "maybe": went}, went
     try: r = json.loads(line)
     except ValueError: r = {}
+    if stopped() and not (isinstance(r, dict) and r.get("state") == "filled"): return {"code": "stopped", "maybe": went}, went      # the owner signs out: shoplock.sign_out() ended the browser
     if why and isinstance(r, dict): r["code"] = why        # the browser only knows it was told no
     return r, went
 
@@ -92,11 +98,11 @@ def run(oid, sha, cmd=None, env=None):
     if not re.fullmatch(r"ord_[0-9a-f]{4,20}", str(oid)) or not re.fullmatch(r"[0-9a-f]{64}", str(sha)): return no("changed")
     if not cartpack.on(): return no("off")
     if not (cartpack.CARTS / oid / "pack").is_dir(): return no("changed")
-    had = False
+    had = False; token = secrets.token_hex(8); stopped = lambda: shoplock.stop_asked(token)
     try: shop = shoplock.take(True, 3.0)
     except (shoplock.Busy, OSError): return no("busy")
     try:
-        lock = cartpack.hold(oid)
+        shoplock.note(token, runner=os.getpid()); lock = cartpack.hold(oid)
         if not lock: return no("busy")
         with lock:
             base = cartpack.CARTS / oid; note = base / "run.json"
@@ -116,10 +122,14 @@ def run(oid, sha, cmd=None, env=None):
             except shopchrome.Bad: return save(no("chrome"))
             for f in base.glob("run/*/*"):       # what a run that was killed left of its files; this order's lock is ours, so none is in use
                 if f.suffix in (".zip", ".csv") and not f.parent.is_symlink() and not f.parent.parent.is_symlink(): f.unlink(missing_ok=True)
+            if stopped(): return save(no("stopped"))
             save({"state": "running", "at": at()}); name = f"{oid}_{secrets.token_hex(3)}"; d = base / "run" / name
             made = []
+            def began(pid):
+                try: shoplock.note(token, runner=os.getpid(), browser=pid)
+                except OSError: pass       # a full disk: a sign-out still stops it at the save
             def ask():       # on disk before the save is allowed: if this process dies after it, the card still says the cart may have it
-                why = pressed(oid, sha)
+                why = "stopped" if stopped() else pressed(oid, sha)
                 if not why:
                     try: save({"state": "running", "maybe": True, "at": at()})
                     except OSError: why = "error"
@@ -128,7 +138,8 @@ def run(oid, sha, cmd=None, env=None):
                 (base / "run").mkdir(mode=0o700, exist_ok=True); d.mkdir(mode=0o700)
                 for f, k in ((f"{name}.zip", "gerber"), ("bom.csv", "bom"), ("cpl.csv", "cpl")): made.append(d / f); (d / f).write_bytes(files[k])
                 job = {"dir": str(d), "name": name, "options": opts, "facts": {"layers": facts["layers"], "size": facts["size"]}, **({"chrome": own} if own else {})}
-                r = clean(*drive(cmd or ["node", str(FILL)], job, ask, (shop, lock.fileno()), env))
+                r = clean(*drive(cmd or ["node", str(FILL)], job, ask, (shop, lock.fileno()), env, began, stopped))
+                if r["state"] == "filled": r["unseen"] = unseen(opts)
             except OSError: r = no("error")
             finally:
                 for f in made:

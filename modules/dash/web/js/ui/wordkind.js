@@ -6,3 +6,5 @@ export const kindOf = t => KINDS.find(([, x]) => String(t || "").trim().slice(0,
 /** What Send says for these words: Approve, Approve goal, or Withdraw goal. */
 export const LABEL = { yes: "Approve", standing: "Approve goal", withdraw: "Withdraw goal" };
 export const approveLabel = text => LABEL[kindOf(text)[0]] || "Approve";
+/** The action an approval line states, as a sentence. */
+export const actionOf = line => { const s = String(line).slice(kindOf(line)[1].length).trim(); return s.charAt(0).toUpperCase() + s.slice(1); };

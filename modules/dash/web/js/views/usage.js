@@ -1,7 +1,7 @@
 // Usage: are we about to run out, then where the work went. Template: metrics.
 import { h } from "../core/dom.js";
 import { S, SYS, can, getPref, setPref } from "../core/store.js";
-import { spendSince, totalUse, activeUse, weekNow, planWeight, fresh7, sessionNewer, inUse, ready, realReadings, signedOut, signInFirst, runway, forecast, nextBack, weeklyStop, fileInfo, threadTitle, tierOf, agentStatus, sEnd, hasTiers, agentLabel } from "../core/model.js";
+import { spendSince, totalUse, activeUse, weekNow, planWeight, fresh5, fresh7, sessionNewer, inUse, ready, realReadings, signedOut, signInFirst, runway, forecast, nextBack, weeklyStop, fileInfo, threadTitle, tierOf, agentStatus, sEnd, hasTiers, agentLabel } from "../core/model.js";
 import { now, ago, dur, clock, dayName, untilText, money, money$, toks, pct, plural, HOUR, DAY, MIN, fix } from "../core/format.js";
 import { TIERS, tier, status } from "../core/status.js";
 import { threadHref, agentHref, href } from "../core/router.js";
@@ -158,10 +158,11 @@ export const says = lines => lines.flatMap((x, i) => (i ? [" ", x] : [x]));
 export function leftAnswer(U, t = now()) {
   const us = U.logins || [], gone = signedOut(), live = us.filter(l => ready(l, U)), awake = us.filter(l => !l.paused), signed = awake.filter(l => !gone.has(l.name)), pick = (live.length ? live : signed.length ? signed : awake.length ? awake : us).map(l => ({ l, v: fresh7(l), r: runway(l, U) })).sort((a, b) => (a.v ?? 0) - (b.v ?? 0))[0];
   if (!pick) return { lead: "No Claude account yet. Sign in under Settings.", lines: ["No Claude account yet. Sign in under Settings."], tone: "quiet", figures: [] };
-  const { l, v, r } = pick, L = l.limits || {}, w5 = !l.no_five_hour && L.five_hour && L.five_hour.r * 1e3 > t ? L.five_hour : null;
-  const next = nextBack(U, t), back = next && next.at, several = us.length > 1, whose = next && several && next.l.name, left = v == null ? null : Math.max(0, 100 - Math.round(v)), room = v == null ? null : Math.max(0, Math.round(r.stop - v));
+  const { l, v, r } = pick;
+  const next = nextBack(U, t), back = next && next.at, several = us.length > 1, whose = next && several && next.l.name, whole = next && (several ? next.at : next.week), left = v == null ? null : Math.max(0, 100 - Math.round(v)), room = v == null ? null : Math.max(0, Math.round(r.stop - v));
   const F = forecast(U, planUse(U), t), out = F.all.is === "out" ? F.all.at - t : F.all.is === "used" ? 0 : null;
   const act = activeUse(U, t), nowLeft = act ? Math.max(0, 100 - Math.round(act.pct)) : 0;
+  const w5 = act && (act.five || (act.tight && act.tight.pct >= 75 ? act.tight : null)), one5 = !!(w5 && w5.name);   // one account's window beside others with room: only when it runs low, by name, never as an alarm
   let lead, tone = null, lines;   // lines: the answer's sentences, drawn one by one (says) so each is found in the language tables
   const su = (S.app && S.app.setup) || {};   // a Codex login, a key or a fallback chain: runs still start, so this never says the Hive stopped (core/model.js limitStop)
   if (signInFirst(U)) { lead = "Sign in again to Claude. New agents wait until you do."; lines = [lead]; tone = "bad"; }
@@ -170,7 +171,7 @@ export function leftAnswer(U, t = now()) {
     lines = [lead]; tone = "bad";
   } else {
     // One answer: when it runs out, then who comes back first. "Left now" below has the percent; a reset before the run-out is already counted in it.
-    const comes = back && (F.all.is === "unknown" || (F.all.is === "out" && back > F.all.at)) ? (whose ? `${whose} comes back first, ${when(back, t)}.` : `It comes back in full ${when(back, t)}.`) : null;
+    const comes = whole && (F.all.is === "unknown" || (F.all.is === "out" && whole > F.all.at)) ? (whose ? `${whose} comes back first, ${when(back, t)}.` : `It comes back in full ${when(whole, t)}.`) : null;
     lines = [allRuns(F, U, t), comes].filter(Boolean); lead = lines.join(" ");
     if (out != null) tone = "warn";
   }
@@ -181,8 +182,8 @@ export function leftAnswer(U, t = now()) {
     // An account in use but not read yet has no figure ("–", as Now shows) until Claude says, not a made-up 100% (nightly, 11302003b04e)
     { label: "Left now", value: (act ? !act.parts.length : gone.has(l.name)) ? "–" : (act || left == null ? nowLeft : left) + "%", meter: act && act.parts.length ? { value: nowLeft, tone: tUsed(act.pct), stop: live.length === 1 ? 100 - r.stop : null, label: "weekly left, accounts in use" } : null,
       note: act ? act.ls.map(x => x.name).join(", ") + (live.length === 1 && room != null ? ` · ${room} points to its line` : "") : "no account in use", tone: !live.length ? "bad" : null },
-    { label: "Next to come back", value: back ? `${dayName(back).split(",")[0]} ${clock(back)}` : "?", note: back ? "in " + dur(next.in) + (whose ? `, when ${whose} resets` : ", all of it") : !awake.length ? "every account is paused" : null },
-    act && act.five ? { label: "5-hour left", value: Math.max(0, 100 - Math.round(act.five.pct)) + "%", meter: { value: 100 - act.five.pct, tone: tUsed(act.five.pct), label: "5-hour left" }, note: `refills ${clock(act.five.r)}`, tone: act.five.pct >= 90 ? "bad" : null } : null,
+    { label: "Next to come back", value: back ? `${dayName(back).split(",")[0]} ${clock(back)}` : "?", note: back ? "in " + dur(next.in) + (whose ? `, when ${whose} resets` : back === whole ? ", all of it" : "") : !awake.length ? "every account is paused" : null },
+    w5 ? { label: one5 ? [w5.name + ": ", "5-hour left"] : "5-hour left", value: Math.max(0, 100 - Math.round(w5.pct)) + "%", meter: { value: 100 - w5.pct, tone: one5 ? "warn" : tUsed(w5.pct), label: "5-hour left" }, note: `refills ${clock(w5.r)}`, tone: !one5 && w5.pct >= 90 ? "bad" : null } : null,
     live.length ? { label: "Projected run out", value: out != null ? (out ? "in " + dur(out) : "now") : lasts ? "Not this week" : "?",
       note: out != null ? (out ? `${dayName(t + out).split(",")[0]} ${clock(t + out)}, ` : "") + (F.how === "week" ? "at this week's average pace" : "at the last 6 hours' pace") : lasts ? "lasts until it resets" : "no recent pace", tone: out != null ? "warn" : null } : null,
     tot ? { label: "Left overall", value: Math.max(0, 100 - Math.round(tot.pct)) + "%", meter: { value: 100 - tot.pct, tone: tUsed(tot.pct), label: "weekly left, all accounts" }, note: `of ${tot.cap} Pro-weeks, all accounts` } : null,
@@ -202,8 +203,8 @@ export function usageAnswer(U, t = now()) {
   } else {
     lead = live.length === 1 ? `Only ${live[0].name} can take new runs.` : `${live.length} of ${us.length} logins can take new runs.`;
     tone = live.length === 1 || F.all.is === "out" ? "warn" : "good";
-    const hot = live.map(l => ({ l, w: l.limits && l.limits.five_hour })).filter(x => x.w && x.w.r * 1e3 > t && x.w.u >= 0.9);
-    if (hot.length) lead += ` ${hot.map(x => x.l.name).join(", ")} ${hot.length > 1 ? "are" : "is"} at ${Math.round(hot[0].w.u * 100)}% of the 5-hour limit.`;
+    const hot = live.map(l => ({ l, w: fresh5(l, t) })).filter(x => x.w && x.w.v >= 90);
+    if (hot.length) lead += ` ${hot.map(x => x.l.name).join(", ")} ${hot.length > 1 ? "are" : "is"} at ${Math.round(hot[0].w.v)}% of the 5-hour limit.`;
   }
   return { lead, tone, runs: allRuns(F, U, t) };
 }
@@ -239,14 +240,14 @@ function appHead(U, t, R, pick) {
 /** Two meters: this week against the stop line, and this 5 hours. The bar and its words come from the same figure. */
 function hero(U, t, used, stopAt, act) {
   if (used == null) return null;
-  const next = nextBack(U, t), back = next && next.at;
+  const next = nextBack(U, t), many = (U.logins || []).length > 1, back = next && (many ? next.at : next.week);
   const one = (label, pct, stop, under, k) => h("div", { class: "u-m", "data-key": k },
     h("div", { class: "u-m-h" }, h("span", { class: "u-m-l" }, label), h("span", { class: "meta num" }, `${pct}% used` + (stop != null ? ` · stop line at ${stop}%` : ""))),
     meter({ value: pct, stop, tone: stop != null && pct >= stop ? "bad" : null, label: `${pct}% of ${label.toLowerCase()} used` + (stop != null ? `; stop line at ${stop}%` : "") }),
     under ? h("span", { class: "meta" }, under) : null);
   const five = act && act.five ? Math.round(act.five.pct) : null;
   return h("div", { class: "usage-hero" },
-    one("This week", used, stopAt < 100 ? stopAt : null, back ? (next.l && (U.logins || []).length > 1 ? `${next.l.name} comes back ${dayName(back).split(",")[0]} ${clock(back)}` : `Comes back in full ${dayName(back).split(",")[0]} ${clock(back)}`) : null, "week"),
+    one("This week", used, stopAt < 100 ? stopAt : null, back ? (many ? `${next.l.name} comes back ${dayName(back).split(",")[0]} ${clock(back)}` : `Comes back in full ${dayName(back).split(",")[0]} ${clock(back)}`) : null, "week"),
     five != null ? one("This 5 hours", five, null, `Refills ${clock(act.five.r)}`, "five") : null);
 }
 

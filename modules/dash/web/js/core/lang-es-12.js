@@ -218,7 +218,6 @@ export default {
 
   // ui/quick.js
   "The question": "La pregunta",
-  "Show the whole question": "Mostrar la pregunta entera",
   "Reading the conversation…": "Leyendo la conversación…",
   "Before the question": "Antes de la pregunta",
   "This focus has no conversation yet. Your answer starts it, and reaches whoever looks after the focus.": "Este enfoque aún no tiene conversación. Tu respuesta la empieza y llega a quien se ocupa del enfoque.",

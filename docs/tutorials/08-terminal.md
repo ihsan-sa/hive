@@ -1,4 +1,5 @@
 # 8. Use it from a terminal
+<!-- description: Use the Hive from a terminal, without the app: talk to it in Claude Code, see what the agents are doing, start and direct work, and change how it behaves. -->
 
 You never need the terminal. This page is for people who prefer it.
 

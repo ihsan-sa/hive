@@ -238,7 +238,6 @@ export default {
   "Show the conversation list": "Afficher la liste des conversations",
   "Hide or show the conversation list in Chat": "Masquer ou afficher la liste des conversations dans le chat",
   "set up once, but its sign-in has ended; sign in again": "configuré une fois, mais sa connexion a pris fin ; reconnecte-toi",
-  "Wardens run on Claude, and this Hive has no Claude login signed in. So there's no warden: every step comes to you, whichever level is set.": "Les gardiens fonctionnent avec Claude, et ce Hive n'a aucun compte Claude connecté. Il n'y a donc pas de gardien : chaque étape te revient, quel que soit le niveau choisi.",
   "Every 5 minutes": "Toutes les 5 minutes",
   "Every 15 minutes": "Toutes les 15 minutes",
   "Every 6 hours": "Toutes les 6 heures",

@@ -413,6 +413,13 @@ export default {
   "Hide": "छिपाएँ",
   "On hold": "होल्ड पर",
   "Couldn't hang up. Try again.": "कॉल काटी नहीं जा सकी। दोबारा कोशिश करें।",
+  "Connecting your microphone…": "आपका माइक्रोफ़ोन जोड़ा जा रहा है…",
+  "Waiting for your microphone. If the browser asks, choose Allow.": "आपके माइक्रोफ़ोन का इंतज़ार है। ब्राउज़र पूछे तो अनुमति दें चुनें।",
+  "Your browser is holding the sound back. Click or tap anywhere to turn it on.": "आपका ब्राउज़र आवाज़ रोक रहा है। चालू करने के लिए कहीं भी क्लिक या टैप करें।",
+  "Nothing is coming from your microphone. Trying it again…": "आपके माइक्रोफ़ोन से कुछ नहीं आ रहा। फिर से कोशिश कर रहे हैं…",
+  "Your sound isn't getting through. Trying again…": "आपकी आवाज़ नहीं पहुँच रही। फिर से कोशिश कर रहे हैं…",
+  "Your microphone": "आपका माइक्रोफ़ोन",
+  "This page is an old copy and calls don't work on it any more. Reload it, then call again.": "यह पेज पुरानी कॉपी है और इस पर कॉल अब काम नहीं करते। इसे रीलोड करें, फिर दोबारा कॉल करें।",
   "The browser didn't allow the microphone.": "ब्राउज़र ने माइक्रोफ़ोन की अनुमति नहीं दी।",
   "No microphone found on this device.": "इस डिवाइस पर कोई माइक्रोफ़ोन नहीं मिला।",
   "Call": "कॉल करें",
@@ -428,6 +435,7 @@ export default {
     // HTML (see above): the call screens' words with a name or a number in them
     [/^(.+) is calling$/, "$1 आपको कॉल कर रहे हैं"],
     [/^On hold: putting you through to (.*)$/, "होल्ड पर: आपको $1 से जोड़ा जा रहा है"],
+    [/^No sound from your microphone \((.*)\)\. Is it muted\?$/, "आपके माइक्रोफ़ोन ($1) से कोई आवाज़ नहीं आ रही। क्या यह म्यूट है?"],
     [/^On a call, (\d+) min · on another device$/, "कॉल पर, $1 मिनट · दूसरे डिवाइस पर"],
     [/^(\d+) min · transcript$/, "$1 मिनट · ट्रांसक्रिप्ट"],
     // HAND (see above): the hand-set words with a number in them

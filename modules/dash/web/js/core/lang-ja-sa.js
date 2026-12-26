@@ -7,7 +7,7 @@ const SELF = {
   "Don't use this account": "このアカウントを使わない",
   "Weekly line": "週の上限",
   "Projects export and import": "プロジェクトの書き出しと取り込み",
-  "Models and power": "モデルと電源",
+  "Models and power": "モデルと権限",
   "Data and secrets": "データとシークレット",
   "This Hive": "この Hive",
   "Back to Settings": "設定に戻る",

@@ -7,7 +7,7 @@ const SELF = {
   "Don't use this account": "Jangan pakai akun ini",
   "Weekly line": "Batas mingguan",
   "Projects export and import": "Ekspor dan impor proyek",
-  "Models and power": "Model dan daya",
+  "Models and power": "Model dan wewenang",
   "Data and secrets": "Data dan rahasia",
   "This Hive": "Hive ini",
   "Back to Settings": "Kembali ke Pengaturan",

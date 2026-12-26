@@ -412,6 +412,13 @@ export default {
   "Hide": "Nascondi",
   "On hold": "In attesa",
   "Couldn't hang up. Try again.": "Impossibile riagganciare. Riprova.",
+  "Connecting your microphone…": "Collegamento del microfono…",
+  "Waiting for your microphone. If the browser asks, choose Allow.": "In attesa del microfono. Se il browser lo chiede, scegli Consenti.",
+  "Your browser is holding the sound back. Click or tap anywhere to turn it on.": "Il browser sta bloccando l'audio. Fai clic o tocca un punto qualsiasi per attivarlo.",
+  "Nothing is coming from your microphone. Trying it again…": "Dal microfono non arriva nulla. Nuovo tentativo…",
+  "Your sound isn't getting through. Trying again…": "Il tuo audio non arriva. Nuovo tentativo…",
+  "Your microphone": "Il tuo microfono",
+  "This page is an old copy and calls don't work on it any more. Reload it, then call again.": "Questa pagina è una vecchia copia e le chiamate non funzionano più. Ricaricala, poi richiama.",
   "The browser didn't allow the microphone.": "Il browser non ha consentito il microfono.",
   "No microphone found on this device.": "Nessun microfono trovato su questo dispositivo.",
   "Call": "Chiama",
@@ -427,6 +434,7 @@ export default {
     // HTML (see above): the call screens' words with a name or a number in them
     [/^(.+) is calling$/, "$1 ti sta chiamando"],
     [/^On hold: putting you through to (.*)$/, "In attesa: ti passo $1"],
+    [/^No sound from your microphone \((.*)\)\. Is it muted\?$/, "Nessun suono dal tuo microfono ($1). È disattivato?"],
     [/^On a call, (\d+) min · on another device$/, "In chiamata, $1 min · su un altro dispositivo"],
     [/^(\d+) min · transcript$/, "$1 min · trascrizione"],
     // HAND (see above): the hand-set words with a number in them

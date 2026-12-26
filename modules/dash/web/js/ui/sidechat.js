@@ -265,6 +265,7 @@ function draw(force) {
   const th = it.chat, list = th === "list", d = !list && th !== "new" ? S.threads.get(th) : null, posts = d ? d.posts : [];
   const kids = it.conv ? [] : sideChats(it.main);
   const out = list ? "" : outSig(chatKey(it));
+  const key = list ? "" : chatKey(it), nOut = key ? outFor(key).length : 0, mine = key === cur.outKey && nOut > cur.outN; cur.outKey = key; cur.outN = nOut;   // a message just sent here: show it, however far up the reader was (E503)
   const ds = list || th === "new" ? [] : draftsOf(th, posts);
   const sig = [th, S.ver, marksSig(), posts.length, posts.length && posts.at(-1).id, posts.length && (posts.at(-1).text || "").length, out, draftSig(ds), OPENQ.has(th), kids.length, list ? kids.map(t => (S.threads.get(t) || { posts: [] }).posts.length).join() : ""].join("|");
   if (!list && th !== "new") watchDrafts(th);
@@ -277,7 +278,7 @@ function draw(force) {
   // a waiting item's conversation opens on its question, the messages before it above and the reply box below
   const q = force && it.conv && it.at && cur.nodes.get(it.at);
   if (q && q.node.isConnected) box.scrollTop = Math.max(0, q.node.offsetTop - box.offsetTop - 48);
-  else if (atEnd || force) box.scrollTop = box.scrollHeight;
+  else if (atEnd || force || mine) box.scrollTop = box.scrollHeight;
 }
 
 // ---- a reply being written here, and the code its run has run, as under the main chat's messages (comms.js syncDrafts) ----

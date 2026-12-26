@@ -1,7 +1,6 @@
 // id: Approvals here (ui/approvals.js, the title menu's row in ui/threadmeta.js): the side panel of cards still waiting for the person.
 // Exact English keys; __patterns for the menu row's count. aabe2, 2026-12-01.
 const W = {
-  "A card leaves this list once you approve it or root files your word. Only the newest copy of each card is shown.": "Kartu hilang dari daftar ini setelah kamu menyetujuinya atau root mencatat kata-katamu. Hanya salinan terbaru tiap kartu yang ditampilkan.",
   "Approve on the newer message": "Setujui di pesan yang lebih baru",
   "Approvals here": "Persetujuan di sini",
   "Approvals waiting for you": "Persetujuan yang menunggumu",
@@ -14,9 +13,7 @@ const W = {
   "A setup step": "Langkah penyiapan",
   "A step only you can take": "Langkah yang hanya bisa kamu lakukan",
   "Not done yet, as of the last check.": "Belum selesai, menurut pemeriksaan terakhir.",
-  "Press No in the message box under the request to turn this step down.": "Tekan Tidak di kotak pesan di bawah permintaan untuk menolak langkah ini.",
   "Scroll the conversation to this request": "Gulir percakapan ke permintaan ini",
-  "Sends a signed No under this request: the agent goes on without this step": "Mengirim Tidak yang ditandatangani di bawah permintaan ini: agen lanjut tanpa langkah ini",
   "Won't do it": "Tidak akan saya lakukan",
   "the place the request names": "tempat yang disebut permintaan",
   "· a step only you can take": "· langkah yang hanya bisa kamu lakukan",

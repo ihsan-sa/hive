@@ -3,13 +3,14 @@
 // The "Open for you" card: at the end of a thread, what agents asked of the person that they haven't answered or had on screen, so they needn't read back.
 import { h, tr, lit } from "../core/dom.js";
 import { S, can, OUTSIDE, post, loadThreadMeta, emit } from "../core/store.js";
-import { isAgent, threadTitle, FOR_YOU, ASK_FOR, agentLabel, inConversation, isOver, sameAct, stepLine, stepAnswered, gaveWay } from "../core/model.js";
+import { isAgent, threadTitle, FOR_YOU, ASK_FOR, agentLabel, capFirst, inConversation, isOver, sameAct, stepLine, stepAnswered, gaveWay } from "../core/model.js";
 import { ago, short, mdPlain } from "../core/format.js";
 import { button, empty, icon, copyPress } from "./kit.js";
 import { focusOf, focusName } from "../core/foci.js";
 import { href } from "../core/router.js";
 import { confirm } from "./dialog.js";
-import { boxOrigin, boxTakes } from "./rootbox.js";
+import { boxOrigin, boxTakes, boxYes } from "./rootbox.js";
+import { openPostApproval, justApproved } from "./rootword.js";
 import { sideOn } from "./chatlook.js";
 import { lookA } from "./looka.js";
 
@@ -122,15 +123,15 @@ export function openCard(th, { jump, answer, update, atEnd, shown = null }) {
   const ap = approvalCard(th, update, answer);
   const o = openFor(th); if (!o || doneFor(th) === o.last) return ap;
   if (shown) { o.items = o.items.filter(p => !shown(p)); if (!o.items.length) return ap; }   // what the ask card over the box shows isn't listed again
-  const q = o.items.filter(asks).length;
-  const card = h("section", { class: "tm-card", "data-key": "open:" + th, "data-tone": "info", "aria-label": "Open for you" },
-    h("header", { class: "tm-card-h" }, icon("bell"), h("b", null, q ? (q > 1 ? `${q} questions for you` : "A question for you") : "For you, further up"),
-      button("Got it", () => { setDone(th, o.last); update(); }, { kind: "quiet", size: "s", cls: "tm-done", title: "Hide this until something new is for you" })),
+  const q = o.items.filter(asks).length, one = lookA() && o.items.length === 1;   // one message is one row: no heading over it, and Got it at its end
+  const got = button("Got it", () => { setDone(th, o.last); update(); }, { kind: "quiet", size: "s", cls: "tm-done", title: "Hide this until something new is for you" });
+  const card = h("section", { class: lookA() ? "tm-card dock" : "tm-card", "data-key": "open:" + th, "data-tone": "info", "data-one": one ? "" : null, "aria-label": "Open for you" },
+    one ? null : h("header", { class: "tm-card-h" }, icon("bell"), h("b", null, q ? (q > 1 ? `${q} questions for you` : "A question for you") : "For you, further up"), got),
     h("ul", { class: "tm-items" }, o.items.slice(0, 4).map(p => h("li", { "data-key": p.id, "data-ask": asks(p) ? "" : null },
-      h("span", { class: "tm-who", title: p.from }, inConversation(th, () => agentLabel(p.from))), h("span", { class: "tm-say" }, sentence(forYouLine(p))), h("span", { class: "meta" }, ago(p.t)),   // the name the chat calls it ("Agent A"), not its code (design pass 12-13 #17); the code stays as the hover
+      h("span", { class: "tm-who", title: S.app.app ? null : p.from }, inConversation(th, () => agentLabel(p.from))), h("span", { class: "tm-say" }, sentence(forYouLine(p))), h("span", { class: "meta" }, ago(p.t)),   // the name the chat calls it ("Agent A"), not its code (design pass 12-13 #17); only the developer look has the code, as the hover
       h("span", { class: "tm-act" },
         button("Show", () => jump(p.id), { kind: "quiet", size: "s", title: "Show this message in the conversation" }),
-        can("post") ? button(asks(p) ? "Answer" : "Reply", () => answer(p), { kind: "quiet", size: "s", title: "Reply to this message" }) : null)))),
+        can("post") ? button(asks(p) ? "Answer" : "Reply", () => answer(p), { kind: "quiet", size: "s", title: "Reply to this message" }) : null, one ? got : null)))),
     o.items.length > 4 ? h("p", { class: "meta" }, `and ${o.items.length - 4} more above`) : null);
   return ap ? h("div", null, ap, card) : card;
 }
@@ -149,13 +150,15 @@ function approvalCard(th, update, reply) {
   const inBox = !!(boxOrigin() && boxTakes(th));
   const answer = async (a, yes) => {
     const p = askOf(a); APPROVE_ERR.delete(th);
-    if (inBox && reply) { reply(p, true); APPROVE_SENT.set(a.id, "box"); update(); return; }   // true: the box shows its Yes and No under this reply
+    if (inBox && yes && !boxYes(p) && openPostApproval(p)) return;   // the box has no Yes for this post: root's page for it, in one step
+    if (inBox && reply) { reply(p, yes ? "yes" : "no"); APPROVE_SENT.set(a.id, yes ? "box" : "boxno"); update(); return; }   // the box shows its Yes and No under this reply
     try { await post("/api/post", { text: yes ? "Yes" : "No", thread: th, reply_to: p.id }); APPROVE_SENT.set(a.id, yes ? "yes" : "no"); }
     catch (e) { APPROVE_ERR.set(th, `Couldn't send that: ${e.message}. Nothing changed.`); }
     emit({ live: true }); update();
   };
-  const said = a => a.setup ? ({ box: "Press No in the message box under the request to turn this step down.", no: "Your signed No was sent." })[APPROVE_SENT.get(a.id)] : ({ box: "Hold Yes in the message box to approve, or press No there.", yes: "Your signed Yes was sent. The request closes once it's read.", no: "Your signed No was sent." })[APPROVE_SENT.get(a.id)];
-  return h("section", { class: "tm-card", "data-key": "approve:" + th, "data-tone": "warn", "aria-label": "Approval needed" },
+  const given = a => { const p = askOf(a); return p && justApproved(th, null, p.id) ? "yes" : APPROVE_SENT.get(a.id); };   // back from root's page: approved, until the request settles
+  const said = a => a.setup ? ({ boxno: "Press No in the message box to turn this down.", no: "You said no." })[APPROVE_SENT.get(a.id)] : ({ boxno: "Press No in the message box to turn this down.", box: "Press Yes in the message box and hold it, or press No.", yes: "You approved this. It closes in a moment.", no: "You said no." })[given(a)];
+  return h("section", { class: lookA() ? "tm-card dock" : "tm-card", "data-key": "approve:" + th, "data-tone": "warn", "aria-label": "Approval needed" },
     h("header", { class: "tm-card-h" }, icon("bell"), h("b", null, open.length + !!page > 1 ? `${open.length + !!page} ${open.every(a => a.setup) && !page ? "steps" : "approvals"} needed`
       : open.length && open[0].setup ? "A step only you can take" : "Your approval is needed")),
     APPROVE_ERR.has(th) ? empty(APPROVE_ERR.get(th), { kind: "error" }) : null,
@@ -163,10 +166,10 @@ function approvalCard(th, update, reply) {
       open.map(a => {
       const p = askOf(a), note = said(a);
       return h("li", { "data-key": a.id },
-        h("span", { class: "tm-who" }, a.from), h("span", { class: "tm-say" }, (a.major ? "Major change: " : "") + a.why, note ? h("span", { class: "meta tm-note", role: "status" }, " " + note) : null),
-        a.setup ? setupAct(a, p, answer) : h("span", { class: "tm-act" }, /^(yes|no)$/.test(APPROVE_SENT.get(a.id) || "") ? null : p && can("post")
-          ? [button("Approve", () => answer(a, true), { size: "s", title: inBox ? "Opens the message box under this request: hold its Yes to approve" : "Sends a signed Yes as your reply to this request" }),
-             button("Deny", () => answer(a, false), { kind: "quiet", size: "s", title: inBox ? "Opens the message box under this request: press No there" : "Sends a signed No as your reply to this request" })]
+        h("span", { class: "tm-who", title: a.from }, lookA() ? inConversation(th, () => capFirst(agentLabel(a.from))) : a.from), h("span", { class: "tm-say" }, (a.major ? "Major change: " : "") + a.why, note ? h("span", { class: "meta tm-note", role: "status" }, " " + note) : null),
+        a.setup ? setupAct(a, p, answer) : h("span", { class: "tm-act" }, /^(yes|no)$/.test(given(a) || "") ? null : p && can("post")
+          ? [button("Approve", () => answer(a, true), { size: "s", kind: lookA() ? "primary" : undefined, title: inBox ? "Then press Yes in the message box and hold it" : "Let the agent do this" }),
+             button("Deny", () => answer(a, false), { kind: "quiet", size: "s", title: inBox ? "Then press No in the message box" : "Turn this down" })]
           : h("span", { class: "meta" }, "Answer with a reply to the request in this conversation")));
     })));
 }
@@ -182,7 +185,7 @@ export function setupAct(a, p, answer) {
     : h("span", { class: "meta" }, `Do it in ${a.place || "the place the request names"}.`);
   const chk = a.checked && a.checked.rc ? h("span", { class: "meta tm-note" }, " Not done yet, as of the last check.") : null;
   return h("span", { class: "tm-act" }, go, chk, sent === "no" || !p || !can("post") || !answer ? null
-    : button("Won't do it", () => answer(a, false), { kind: "quiet", size: "s", title: "Sends a signed No under this request: the agent goes on without this step" }));
+    : button("Won't do it", () => answer(a, false), { kind: "quiet", size: "s", title: "The agent goes on without this step" }));
 }
 
 // ---- the conversation's header (R7 step 4): the focus it is filed under, and the title menu's ways out ----

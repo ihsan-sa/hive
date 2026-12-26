@@ -1,4 +1,5 @@
 # 11. Put a Hive on a small server in 10 minutes
+<!-- description: Run Claude Code agents on a small rented server that stays on when your laptop sleeps: create it, open it from your computer or phone, and back it up. -->
 
 A server stays on when your laptop sleeps, so agents carry on overnight. You rent one, paste one file when you create it, and it installs the Hive by itself. You need an account with a server provider, an SSH key, and a Claude subscription or API key. The server costs money every month. The Hive opens nothing to the internet.
 

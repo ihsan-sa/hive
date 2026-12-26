@@ -1,0 +1,19 @@
+{
+  "_": "Sites nobody signs in to from Settings › Connectors, and whose sessions `web` never uses. Read by dash.py (ShopSignin.refused) and tools/web_sites.mjs (refused). 'names' match the site's name in any country (paypal.com, paypal.ca, paypal.co.uk); 'bases' match one site exactly; 'ends' match any site under that ending; a name with 'bank' in it is refused too.",
+  "why": {
+    "money": "is a bank or payment site: agents don't sign in there",
+    "identity": "is an email, account or password site: signed in there, a page could show reset links and codes for every other account",
+    "gov": "is a government site: agents don't sign in there"
+  },
+  "names": {
+    "money": ["paypal", "stripe", "wise", "transferwise", "venmo", "squareup", "revolut", "klarna", "affirm", "afterpay", "interac", "rbc", "rbcroyalbank", "td", "tdbank", "tdcanadatrust", "scotiabank", "bmo", "cibc", "chase", "bankofamerica", "wellsfargo", "citi", "citibank", "capitalone", "americanexpress", "amex", "discover", "desjardins", "tangerine", "simplii", "eqbank", "nationalbank", "bnc", "atb", "wealthsimple", "questrade", "koho", "hsbc", "barclays", "monzo", "n26", "schwab", "fidelity", "vanguard", "robinhood", "coinbase", "binance", "kraken", "usbank", "pnc", "ally", "sofi", "chime", "zellepay", "westernunion", "moneygram", "payoneer", "skrill", "neteller", "remitly", "santander", "lloyds", "natwest", "halifax", "starling", "ing", "bnpparibas", "deutsche-bank", "commbank", "westpac", "anz", "nab"],
+    "identity": ["google", "gmail", "googlemail", "youtube", "microsoft", "microsoftonline", "live", "outlook", "hotmail", "office", "office365", "apple", "icloud", "yahoo", "aol", "proton", "protonmail", "fastmail", "zoho", "gmx", "tutanota", "tuta", "mail", "yandex", "okta", "auth0", "onelogin", "1password", "lastpass", "bitwarden", "dashlane", "keeper", "authy", "github", "gitlab"]
+  },
+  "bases": {
+    "money": ["link.com", "cash.app", "paypal.me", "crypto.com", "gemini.com", "neo.ca"],
+    "gov": ["canada.ca", "cra-arc.gc.ca", "irs.gov", "studentaid.gov", "ssa.gov", "gov.uk"]
+  },
+  "ends": {
+    "gov": [".gc.ca", ".gov", ".gov.uk", ".gouv.fr", ".gov.au", ".mil"]
+  }
+}

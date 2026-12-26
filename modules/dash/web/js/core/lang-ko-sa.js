@@ -7,7 +7,7 @@ const SELF = {
   "Don't use this account": "이 계정 사용 안 함",
   "Weekly line": "주간 기준선",
   "Projects export and import": "프로젝트 내보내기 및 가져오기",
-  "Models and power": "모델 및 전원",
+  "Models and power": "모델과 권한",
   "Data and secrets": "데이터 및 비밀",
   "This Hive": "이 Hive",
   "Back to Settings": "설정으로 돌아가기",

@@ -4,6 +4,19 @@ Search the web from many engines at once, dig recursively, check what a list cla
 
 Every command prints JSON or a report; `research <command> --help` lists the flags. Work is saved in a case (a folder with a small database, `--case DIR` before the command or `RESEARCH_CASE`): searches and pages are reused, so a run can stop and pick up again.
 
+## Use it in Claude Code
+
+In Claude Code, type these two lines. It needs Python 3 and no API key.
+
+```
+/plugin marketplace add https://github.com/ihsan-sa/hive
+/plugin install research@hivelab
+```
+
+Then ask as you normally would, for example "Check every claim in this draft against its source" or "Find out who runs careers services at these ten colleges, and show me the page for each". Claude runs the commands below by itself.
+
+This tool comes from [the Hive](https://github.com/ihsan-sa/hive), an open-source group of Claude Code agents that work on your projects on your own machine. You don't need the Hive to use it, and a Hive already has it. If it helps you, a star on that repo helps others find it.
+
 ## What to run
 
 | Job | Command |

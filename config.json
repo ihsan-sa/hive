@@ -38,5 +38,11 @@
   "fail_streak_notice": true,
   "auth_backoff": true,
   "pause_end": true,
-  "pause_resume": true
+  "pause_resume": true,
+  "tool-fetch": "on",
+  "setup-cards": "on",
+  "shapes": "on",
+  "usage-estimate": "on",
+  "profile-quiet": "on",
+  "order-ending": "on"
 }

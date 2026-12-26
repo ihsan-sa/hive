@@ -4,6 +4,7 @@ const SELF = {
   "Blocked on you": "Terhambat oleh Anda",
   "blocked on you": "terhambat oleh Anda",
   "Search what is blocked on you": "Cari yang terhambat oleh Anda",
+  "Search this list": "Cari di daftar ini",
   "Your thoughts wanted": "Pendapat Anda diminta",
   "Thoughts": "Pendapat",
   "Moved here": "Dipindah ke sini",
@@ -70,7 +71,6 @@ const SELF = {
     [/^Zoom (\d+)%, back to the sheet's width$/, "Zoom $1%, kembali ke lebar lembar"],   // ink/sheet.js zoom button, for a screen reader
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "Pengaturan, semua halaman, dan bantuan" : "") + (p === "," ? "," : s ? " ·" : "·") + " " + "surat baru"],
   ],
-  "Before that": "Sebelum itu",
   "Messages since": "Pesan sejak itu",
   "Latest messages": "Pesan terbaru",
   "This chat": "Obrolan ini",

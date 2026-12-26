@@ -233,7 +233,6 @@ export default {
   "Show the conversation list": "Tampilkan daftar percakapan",
   "Hide or show the conversation list in Chat": "Sembunyikan atau tampilkan daftar percakapan di Obrolan",
   "set up once, but its sign-in has ended; sign in again": "sudah disiapkan, tetapi sesi masuknya berakhir; masuk lagi",
-  "Wardens run on Claude, and this Hive has no Claude login signed in. So there's no warden: every step comes to you, whichever level is set.": "Penjaga berjalan dengan Claude, dan Hive ini tidak punya login Claude yang sedang masuk. Jadi tidak ada penjaga: setiap langkah datang kepada Anda, apa pun tingkat yang diatur.",
   "Every 5 minutes": "Setiap 5 menit",
   "Every 15 minutes": "Setiap 15 menit",
   "Every 6 hours": "Setiap 6 jam",

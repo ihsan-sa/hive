@@ -413,6 +413,13 @@ export default {
   "Hide": "Sembunyikan",
   "On hold": "Ditahan",
   "Couldn't hang up. Try again.": "Tidak bisa menutup telepon. Coba lagi.",
+  "Connecting your microphone…": "Menghubungkan mikrofon Anda…",
+  "Waiting for your microphone. If the browser asks, choose Allow.": "Menunggu mikrofon Anda. Jika browser bertanya, pilih Izinkan.",
+  "Your browser is holding the sound back. Click or tap anywhere to turn it on.": "Browser Anda menahan suara. Klik atau ketuk di mana saja untuk menyalakannya.",
+  "Nothing is coming from your microphone. Trying it again…": "Tidak ada yang masuk dari mikrofon Anda. Mencoba lagi…",
+  "Your sound isn't getting through. Trying again…": "Suara Anda tidak sampai. Mencoba lagi…",
+  "Your microphone": "Mikrofon Anda",
+  "This page is an old copy and calls don't work on it any more. Reload it, then call again.": "Halaman ini salinan lama dan panggilan tidak lagi berfungsi di sini. Muat ulang, lalu telepon lagi.",
   "The browser didn't allow the microphone.": "Peramban tidak mengizinkan mikrofon.",
   "No microphone found on this device.": "Tidak ada mikrofon di perangkat ini.",
   "Call": "Telepon",
@@ -428,6 +435,7 @@ export default {
     // HTML (see above): the call screens' words with a name or a number in them
     [/^(.+) is calling$/, "$1 menelepon Anda"],
     [/^On hold: putting you through to (.*)$/, "Ditahan: menyambungkan Anda ke $1"],
+    [/^No sound from your microphone \((.*)\)\. Is it muted\?$/, "Tidak ada suara dari mikrofon Anda ($1). Apakah dibisukan?"],
     [/^On a call, (\d+) min · on another device$/, "Sedang menelepon, $1 mnt · di perangkat lain"],
     [/^(\d+) min · transcript$/, "$1 mnt · transkrip"],
     // HAND (see above): the hand-set words with a number in them

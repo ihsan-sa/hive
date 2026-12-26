@@ -11,7 +11,7 @@ const SELF = {
   "Set up with Tailscale": "Siapkan dengan Tailscale",
   "Choose devices": "Pilih perangkat",
   "Checking Tailscale…": "Memeriksa Tailscale…",
-  "Couldn't check Tailscale here: ": "Tidak bisa memeriksa Tailscale di sini: ",
+  "Couldn't check Tailscale here:": "Tidak bisa memeriksa Tailscale di sini:",
   "Step 1 of 3": "Langkah 1 dari 3",
   "Step 2 of 3": "Langkah 2 dari 3",
   "Step 3 of 3": "Langkah 3 dari 3",

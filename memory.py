@@ -100,9 +100,13 @@ def connectors_on(): return str(config().get("step-connectors", "off")).lower() 
 def ending_on(): return str(config().get("order-ending", "off")).lower() == "on"   # k3761's flag (a board job ends in a design, a price and an order to press), off until its check passes
 
 def shop_way():
-    """How the order card gets its link (k3761). The app's factory sign-in runs tools/shop_signin.mjs, which a release doesn't carry: there, naming
-    its Settings sent a person to a page that isn't there."""
-    if (HOME / "modules/dash/tools/shop_signin.mjs").is_file(): return "Once they sign in at Settings › Purchases, fill its cart with the jlc-cart module and link the cart; if they haven't,"
+    """How the order card gets its link (k3761). Naming the app's Settings where it can't sign in to the factory sent a person to a button that isn't there."""
+    try:
+        sys.path.insert(0, str(CORE)); import shoplock
+        can, bare = shoplock.app_signs_in(), shoplock.makers()
+    except Exception: can = False   # can't tell: the quote page always works
+    if can and bare: return "Once they sign in at Settings › Purchases, fill its cart with the jlc-cart module and link the cart; if they haven't,"
+    if can: return "Once they sign in at Settings › Purchases, give the card the files with `hive order pack`, and its button fills their cart; if they haven't,"
     return "This app can't sign in to the factory, so don't send them to its Settings for that or offer to fill the cart:"
 
 def caps_on(): return str(config().get("buy-caps", "off")).lower() == "on"   # G5b's flag (hive buy caps from the intake budget), off until G5's check passes

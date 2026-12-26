@@ -1,5 +1,6 @@
 // What the data means: statuses, the agent card, hive stats, usage pace. Pure reads of the store.
-import { S, OUTSIDE, SYS, getPref, setPref } from "./store.js";
+import { S, OUTSIDE, SYS, getPref, setPref, pressedAnswers } from "./store.js";
+import { answersShown } from "../rich/choose_parse.js";
 import { simpleOn, plainName } from "./simple.js";
 import { LOC, money, now, ago, dur, stamp, median, short, mdPlain, bareLinks, firstSentence, onWords, namesNoWork, MIN, HOUR, DAY } from "./format.js";
 
@@ -21,7 +22,10 @@ export function agentThread(n) { const l = sessionsOf(n); return l.length ? l[l.
 // "Agent A", "Agent B" in the order they first appeared, so a name and its avatar letter hold still as the agents move on. Drawing code scopes it with inConversation(th, fn).
 let HERE = null;
 export const inConversation = (th, fn) => { const was = HERE; HERE = th || null; try { return fn(); } finally { HERE = was; } };
-const CODE_NAME = /^a[0-9a-f]{4}$/, CAST = new Map();
+// An agent's code by its shape: a + 4 hex for Claude's, and another letter for the rest (c ChatGPT's, f a free model's), which needs a digit in it or a run in the log. Not w, a warden's.
+// Only for a name from a post or a run: a to-do in a text (c2940) has this shape too, so agentLabel gives an unknown one back as it is.
+export const codeName = n => /^a[0-9a-f]{4}$/.test(n) || (/^[b-vx-z][0-9a-f]{4}$/.test(n) && (/\d/.test(n) || isAgent(n)));
+const CAST = new Map();
 // Sessions by thread and by agent, in log order: cast, agentLabel, threadParent and threadPeople each scanned every session per call (16k sessions on
 // the machine: 100-215 ms a draw each, 2026-11-30). The list only grows (the store pushes) or is replaced whole (resetLog), so the index takes the new ones as
 // they come and starts over on a new list. Callers must not change the lists it hands out.
@@ -69,7 +73,7 @@ export function keepNames(th) {
 }
 function castSoFar(th) {
   const v = (kept ||= getPref(KEPT, {}))[th], names = new Map(Array.isArray(v) ? v : []);
-  for (const a of [...(S.threads.get(th)?.posts || []).map(p => p.from), ...sessionsIn(th).map(s => s.name), ...threadPeople(th)]) if (CODE_NAME.test(a) && !names.has(a)) names.set(a, "an agent");
+  for (const a of [...(S.threads.get(th)?.posts || []).map(p => p.from), ...sessionsIn(th).map(s => s.name), ...threadPeople(th)]) if (codeName(a) && !names.has(a)) names.set(a, "an agent");
   return names;
 }
 function cast(th) {
@@ -81,17 +85,15 @@ function cast(th) {
   // so it takes the name of the one it took over from, and the cast counts the chain once.
   const heirOf = new Map(); for (const s of sessionsIn(th)) if (s.heirOf && s.heirOf !== s.name) heirOf.set(s.name, s.heirOf);
   const root = a => { for (let i = 0; i < 50 && heirOf.has(a); i++) a = heirOf.get(a); return a; };
-  const first = new Map(), saw = (a, t) => { if (!CODE_NAME.test(a)) return; a = root(a); if (!(first.get(a) <= t)) first.set(a, t); };
+  const first = new Map(), saw = (a, t) => { if (!codeName(a)) return; a = root(a); if (!(first.get(a) <= t)) first.set(a, t); };
   if (d) for (const p of d.posts) saw(p.from, p.t);
   for (const s of sessionsIn(th)) saw(s.name, s.start);
-  for (const a of threadPeople(th)) if (CODE_NAME.test(a) && !first.has(root(a))) first.set(root(a), Infinity);   // running or queued here, nothing posted yet: after the ones already seen
+  for (const a of threadPeople(th)) if (codeName(a) && !first.has(root(a))) first.set(root(a), Infinity);   // running or queued here, nothing posted yet: after the ones already seen
   const order = [...first].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)).map(x => x[0]), names = new Map();
-  // Past Z a letter runs out and "Agent 30" tells a person nothing (R-1110f-f): say where it lives, else what it was asked here, else two letters.
-  const taken = new Set(), late = (a, i) => {
-    for (const l of [homeLabel(a, th), askedName(a, th)]) if (l && !taken.has(l)) { taken.add(l); return l; }
-    return "Agent " + String.fromCharCode(65 + Math.floor(i / 26) - 1) + String.fromCharCode(65 + i % 26);
-  };
-  order.forEach((a, i) => names.set(a, order.length === 1 ? "the agent" : i < 26 ? "Agent " + String.fromCharCode(65 + i) : late(a, i)));
+  // Past Z an agent reads by where it lives, else two letters, never "Agent 30" (R-1110f-f). Not by the first words of what it was asked: they rarely name anything ("Agent on export line is in").
+  const letters = i => (i < 26 ? "" : letters(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + i % 26);
+  const taken = new Set(), late = (a, i) => { const l = homeLabel(a, th); if (l && !taken.has(l)) { taken.add(l); return l; } return "Agent " + letters(i); };
+  order.forEach((a, i) => names.set(a, order.length === 1 ? "the agent" : i < 26 ? "Agent " + letters(i) : late(a, i)));
   for (const a of heirOf.keys()) if (names.has(root(a))) names.set(a, names.get(root(a)));
   CAST.set(th, { n, s: S.sessions.length, lv, names, part, late: order.length > 26, v: S.ver });
   if (th === onScreen) keepNames(th);
@@ -155,9 +157,9 @@ export function agentLabel(n) {
   if (n === "person") return "you";
   if (n === "starter") return "the Hive";   // a scheduled wake ("Asked by starter: Hop 13") is the Hive asking, and "starter" is a builder word
   if (isWarden(n)) return "the warden";
-  if (!CODE_NAME.test(n)) return n;
+  if (!codeName(n)) return n;
   const here = HERE && cast(HERE).get(n); if (here) return here;
-  return awayLabel(n) || "an agent";
+  return awayLabel(n) || (n[0] === "a" || isAgent(n) ? "an agent" : n);
 }
 // The Hive's own runs, and the one that looks after the machine, by what they do.
 const BUILT = { keeper: "Hive upkeep", watchdog: "Hive watch", improver: "Self-improvement", starter: "the Hive", rootwarden: "the machine's admin" };
@@ -177,14 +179,14 @@ export function whoWord(n) {
   const l = agentLabel(n); return l === n && /^[a-z][0-9a-f]{4,}$/.test(n) ? "an agent" : l;   // agentLabel names a + 4 hex only: an older agent (c716e) came back as its code
 }
 export const whoName = n => { const w = whoWord(n); return typeof w === "string" ? capFirst(w) : w; };
-/** Outside its conversation an agent is "X's agent", and when X has had several agents, with the mark it has inside X ("UI design loop's agent B", "Feedback's agent on the zoom"),
+/** Outside its conversation an agent is "X's agent", and when X has had several agents, with the mark it has inside X ("UI design loop's agent B"),
  *  so two agents of one conversation never share a name on Now, Map hand-offs or a focus's agent list (round 1111a), and the name matches what the conversation calls it. */
 function awayLabel(n) {
   let base = homeLabel(n); if (!base) return "";
   const th = agentThread(n), q = apart(base, th); if (q) base += " (" + q + ")";
   const names = cast(th); if (names.size < 2) return base;
-  const c = names.get(n) || "", m = /^Agent ([A-Z]{1,2})$/.exec(c);
-  return m ? base + " " + m[1] : /^Agent on /.test(c) ? base + c.slice(5) : base;
+  const c = names.get(n) || "", m = /^Agent ([A-Z]+)$/.exec(c);
+  return m ? base + " " + m[1] : base;
 }
 // Two conversations can shorten to one name ("Phone call handling's agent" for ten of them, R-1111a-a): such a name takes what differs in its title, else its day.
 let BASES = null, BASES_N = -1;
@@ -205,43 +207,17 @@ function homeLabel(n, skip) { const th = agentThread(n); return th && th !== ski
 /** "X's agent" for a conversation by its own title: apart() files each conversation under this, not under the base of whichever agent spoke there last (that agent may live elsewhere now). */
 function threadBase(th) {
   const t = threadTitle(th);
-  if (!t || t === "A conversation" || /\ba[0-9a-f]{4}\b/.test(t)) return "";
+  if (!t || t === "A conversation" || (t.match(/\b[a-vx-z][0-9a-f]{4}\b/g) || []).some(w => w[0] === "a" || isAgent(w))) return "";
   // "RSI lab: measure the hive and keep improving it" is "RSI lab's agent": the part before the colon names it, and a name cut in the middle read badly beside "'s agent".
   const head = /^Aside:/.test(t) ? "" : (t.match(/^([^:]{3,32}):\s/) || [])[1];
   const w = (head || (t.length <= 32 ? t : titleName(t))).replace(/[\s?!.,;:\u2026]+$/, "");
   return w + (/[^suiSUI]s$/.test(w) ? "' agent" : "'s agent");   // "RSI lab rules' agent", not "rules's"; "Hive status's agent" keeps its s   // "Do modules update?" is "Do modules update's agent", never "?'s agent"
 }
-/** What an agent was first asked in this conversation, in a few words ("Agent on mesh page: the zoom"): the post that woke it, without its mentions, codes or "Brief:" lead. */
-// Who woke each agent (the authors of the posts that started its sessions), by agent, rebuilt when sessions or posts grow: askedName scanned every session per name.
-let WOKEN = { n: -1, m: new Map() };
-function wokenBy(a) {
-  if (WOKEN.n !== S.sessions.length || WOKEN.ids !== S.posts.length) {
-    const m = new Map(); for (const x of S.sessions) { const q = x.post && S.byId[x.post]; if (!q || !q.from) continue; let l = m.get(x.name); if (!l) m.set(x.name, l = new Set()); l.add(q.from); }
-    WOKEN = { n: S.sessions.length, ids: S.posts.length, m };
-  }
-  return WOKEN.m.get(a) || NO_SET;
-}
-const NO_SET = new Set();
-function askedName(n, th) {
-  const s = sessionsIn(th).find(x => x.name === n && x.post), p = s && S.byId[s.post];
-  if (!p || !p.text || wokenBy(p.from).has(n)) return "";   // a reply to its own brief asked it nothing
-  let t = String(p.text).split(/\n/).find(l => l.trim() && !/^\s*(?:@\S+\s*)+$/.test(l)) || "";
-  t = t.replace(/@\S+/g, " ").replace(/\([^)]*\)/g, " ").replace(/\b[a-z](?=[0-9a-f]{0,3}\d)[0-9a-f]{4}\b|\bk\d{3,}\b/g, " ")
-    .replace(/^\s*(?:keeper\s+)?(?:brief|round)\b[^:]{0,70}:\s*/i, "").replace(/^\s*feedback on the app,\s*from the\s*/i, "")
-    .replace(/[`*_#>]/g, "").replace(/\s+/g, " ").trim().split(/[.!?;](?:\s|$)/)[0];   // its first sentence: "R79 is done. Inbox" read as one name
-  const w = titleName(t.replace(/^(?:(?:a|an|the|of|in|on|to|for|and|or|with|at|by|from)\s+)+/i, "")).replace(/[\s?!.,;:\u2026]+$/, "");
-  // a rung or post id says nothing to a person ("UI redesign's agent on R79 is done", R-1111a-e): such an agent takes two letters instead
-  // a post that speaks to it ("you said here", "Your points 1, 2") names no subject: "Agent on you said here"
-  if (/^(?:you|your|yours|i|my|we|our|it|its|this|that|these|those|here|there|he|she|they|yes|no|ok|okay|thanks|please|both|all|each|every|some|any|none|most|one|two|three|four|five)\b(?!-)/i.test(w)) return "";
-  return w.length >= 3 && !/\b[A-Z]{1,2}-?\d|\b[0-9a-f]{12}\b/.test(w) ? "Agent on " + w : "";
-}
-
 /** An agent's two marks on its avatar: a8779 → 87, other names their first two letters. The app look shows no code there either (E10): the first letter of what agentLabel calls it ("Why is the sky…'s agent" → W). */
 export function agentMono(n) {
   if (!/^[a-z][0-9a-f]{4,}$/.test(n)) return String(n).slice(0, 2);
   if (!S.app || !S.app.app) return n.slice(1, 3);
   const l = agentLabel(n), letter = /^Agent (\S+)$/.exec(l); if (letter) return letter[1];
-  const on = /^Agent on (.)/u.exec(l); if (on) return on[1].toUpperCase();
   const c = l && l !== n && l !== "an agent" && l !== "the agent" ? (l.match(/[\p{L}\p{N}]/u) || [])[0] : "";
   return c ? c.toUpperCase() : "A";
 }
@@ -529,10 +505,18 @@ export function weekReset(l, t = now()) {
 export function fresh7(l) { const w = l.limits && l.limits.seven_day; return w && sessionNewer(l) && w.r * 1e3 > now() ? w.u * 100 : l.weekly; }
 export const weeklyStop = (l, U) => { const st = l.stop || {}; return st.weekly ?? st.global ?? (U && U.stop_pct) ?? 98; };
 /** In use: an account the starter can still give new runs to (not paused, under its weekly stop line). */
+/** A login's open 5-hour window, {v (percent used), r (its refill, ms)}: the newest of the session logs' figure and the API reading, as fresh7 is for the week; the other one when
+ *  the newest has no open window. Null: none is open, or the plan has no 5-hour limit. */
+export function fresh5(l, t = now()) {
+  if (l.no_five_hour) return null;
+  const w = l.limits && l.limits.five_hour, r5 = l.resets && l.resets.five_hour;
+  const own = w && w.r * 1e3 > t ? { v: w.u * 100, r: w.r * 1e3 } : null, api = l.five != null && r5 && r5 * 1e3 > t ? { v: l.five, r: r5 * 1e3 } : null;
+  return sessionNewer(l) ? own || api : api || own;
+}
 /** The login's own 5-hour stop line, when it has one and its 5-hour window is still open (the starter's pick_login skips it past that line too). */
-export function fiveFull(l) { const st = l.stop || {}, w = l.limits && l.limits.five_hour, r5 = l.resets && l.resets.five_hour;
-  const used = w && w.r * 1e3 > now() ? w.u * 100 : l.five != null && r5 && r5 * 1e3 > now() ? l.five : null;
-  return st.five_hour != null && used != null && used >= st.five_hour; }
+export function fiveFull(l, t = now()) { const st = l.stop || {}, w = fresh5(l, t); return st.five_hour != null && !!w && w.v >= st.five_hour; }
+/** When a login that only its 5-hour line holds has room again (ms): its refill. Null when it isn't at that line, or its week is used up too. */
+export function fiveBack(l, U, t = now()) { const v = fresh7(l); return fiveFull(l, t) && (v == null || v < weeklyStop(l, U)) ? fresh5(l, t).r : null; }
 export function inUse(l, U) { if (l.paused || fiveFull(l)) return false; const v = fresh7(l); return v == null || v < weeklyStop(l, U); }
 /** The one answer to "is the Hive held at a usage limit?": {why: "limit"|"paused", until} or null. The starter's hold (S.live.limit_until, while it lasts)
  *  or every Claude login past its line / paused; with a Codex login, a key or a fallback chain (setup.other, setup.fallback) agents still start, so nothing is held. Every banner, pill
@@ -542,7 +526,7 @@ export function limitStop() {
   const out = signedOut(), all = ((S.usage && S.usage.logins) || (S.live && S.live.logins) || []).filter(l => !out.has(l.name)), hold = S.live && S.live.limit_until;   // a signed-out account has no room to give; with none signed in it's signInFirst's to say
   if (hold && hold * 1e3 > now()) return { why: "limit", until: hold * 1e3 };
   if (all.length && !all.some(l => inUse(l, S.usage))) {
-    const r = all.filter(l => !l.paused).map(l => runway(l, S.usage).toReset).filter(x => x != null).sort((a, b) => a - b)[0];
+    const r = all.filter(l => !l.paused).map(l => { const five = fiveBack(l, S.usage); return five ? five - now() : runway(l, S.usage).toReset; }).filter(x => x != null).sort((a, b) => a - b)[0];
     // The person\'s own posts still start past the stop line, up to a real limit (starter.login_for, a fixed 100 that setup.person_stop reports): say so, so nothing claims "nothing starts".
     const line = su.person_stop ?? 100, own = all.some(l => !l.paused && (fresh7(l) == null || fresh7(l) < line));
     return { why: all.every(l => l.paused) ? "paused" : "limit", until: r != null && r > 0 ? now() + r : null, own };
@@ -586,19 +570,14 @@ export function totalUse(all, t = now()) {
   return { pct: parts.reduce((a, x) => a + x.v * x.w, 0) / cap, cap, parts, unread };
 }
 /** The accounts in use now (signed in, not paused, under their weekly line) as one, weighted by plan like totalUse: what the hive can still run on.
- * five: the same over the in-use accounts that have a 5-hour window open, {pct, r (ms, soonest refill)}. null when none is in use. */
+ * five: the same for their 5-hour windows, {pct, r (ms, soonest refill)}, only when every one of them has one open: beside an account with room a full window stops nothing
+ * (one at 100% next to two with no 5-hour limit read "5-hour left 0%", 2026-12-25). tight: the fullest window when only some have one open, {name, pct, r}. null when none is in use. */
 export function activeUse(U, t = now()) {
   const ls = ((U && U.logins) || []).filter(l => ready(l, U)); if (!ls.length) return null;
-  const tot = totalUse(ls, t), f5 = [];
-  for (const l of ls) {
-    if (l.no_five_hour) continue;
-    const L = l.limits || {}, w = L.five_hour, r5 = l.resets && l.resets.five_hour;
-    if (w && sessionNewer(l) && w.r * 1e3 > t) f5.push({ v: w.u * 100, r: w.r * 1e3, w: planWeight(l) });
-    else if (l.five != null && r5 && r5 * 1e3 > t) f5.push({ v: l.five, r: r5 * 1e3, w: planWeight(l) });
-  }
-  const c5 = f5.reduce((a, x) => a + x.w, 0);
+  const tot = totalUse(ls, t), f5 = ls.map(l => ({ name: l.name, w: planWeight(l), ...fresh5(l, t) })).filter(x => x.r);
+  const c5 = f5.length === ls.length ? f5.reduce((a, x) => a + x.w, 0) : 0, top = c5 ? null : f5.sort((a, b) => b.v - a.v)[0];
   return { ls, pct: tot ? tot.pct : 0, cap: tot ? tot.cap : ls.reduce((a, l) => a + planWeight(l), 0), parts: tot ? tot.parts : [],
-    five: c5 ? { pct: f5.reduce((a, x) => a + x.v * x.w, 0) / c5, r: Math.min(...f5.map(x => x.r)) } : null };
+    five: c5 ? { pct: f5.reduce((a, x) => a + x.v * x.w, 0) / c5, r: Math.min(...f5.map(x => x.r)) } : null, tight: top ? { name: top.name, pct: top.v, r: top.r } : null };
 }
 /** The Claude login whose sign-in ends soonest, when that is within a week (its credentials' own date, core/login_end.py): {name, ends (ms), only}, else null.
  * Past that date Claude turns the login down and its agents stop, so the app asks for the new sign-in while the Hive still works. */
@@ -611,10 +590,8 @@ export function endingLogin(t = now()) {
 export function accountUse(t = now()) {
   const all = (S.usage && S.usage.logins) || (S.live && S.live.logins) || [], out = signedOut(), rank = l => fresh7(l) ?? 101;
   const l = [...all.filter(x => ready(x, S.usage))].sort((a, b) => rank(a) - rank(b))[0] || all.find(x => !out.has(x.name)) || all[0]; if (!l) return null;
-  const L = l.limits || {}, rs = l.resets || {}, v = fresh7(l), w5 = L.five_hour && L.five_hour.r * 1e3 > t ? L.five_hour : null;
-  const fr = w5 ? w5.r : rs.five_hour;
-  const week = v == null ? null : { used: Math.round(v), back: weekReset(l, t) };
-  const five = w5 ? { used: Math.round(w5.u * 100), back: fr * 1e3 } : l.five != null && fr && fr * 1e3 > t ? { used: Math.round(l.five), back: fr * 1e3 } : null;
+  const v = fresh7(l), w5 = fresh5(l, t);
+  const week = v == null ? null : { used: Math.round(v), back: weekReset(l, t) }, five = w5 ? { used: Math.round(w5.v), back: w5.r } : null;
   return week || five ? { week, five } : null;
 }
 /** An account's readings in time order, without the false ones. Claude can give a wrong share of the week for a few minutes (46%, 20%, then 47% again on 2026-12-25),
@@ -707,10 +684,11 @@ export function runOut(U, t = now()) {
   const { all, how } = forecast(U, U.login_order, t);
   return all.is === "out" ? { at: all.at - t, how } : all.is === "left" ? { at: null, lasts: true } : null;
 }
-/** The next account to come in: the soonest weekly reset among the accounts that can use it, the used-up ones before one that still has room. Not a paused one, a signed-out one, one whose line never lets it run, or a reset that has already passed with no new reading. {l, at, in}, or null. */
+/** The next account to come in: the soonest weekly reset among the accounts that can use it, the used-up ones before one that still has room; one that only its 5-hour line holds comes back at that refill.
+ * Not a paused one, a signed-out one, one whose line never lets it run, or a reset that has already passed with no new reading. {l, at, in, week (its weekly reset)}, or null. */
 export function nextBack(U, t = now()) {
   const out = signedOut();
-  return (U.logins || []).filter(l => !l.paused && !out.has(l.name) && weeklyStop(l, U) > 0).map(l => ({ l, at: weekReset(l, t), full: weekNow(l, t) >= weeklyStop(l, U) })).filter(x => x.at != null).sort((a, b) => b.full - a.full || a.at - b.at).map(x => ({ ...x, in: x.at - t }))[0] || null;
+  return (U.logins || []).filter(l => !l.paused && !out.has(l.name) && weeklyStop(l, U) > 0).map(l => { const five = fiveBack(l, U, t), week = weekReset(l, t); return { l, week, at: five ?? week, full: !!five || weekNow(l, t) >= weeklyStop(l, U) }; }).filter(x => x.at != null).sort((a, b) => b.full - a.full || a.at - b.at).map(x => ({ ...x, in: x.at - t }))[0] || null;
 }
 // ---- conversations: what a thread is called, who is in it, what state it is in ----
 const MENTIONS = /^(?:[ \t]*@[\w.-]+[,:]?[ \t]+)+/;
@@ -747,6 +725,8 @@ export function displayText(p) {
   if (p.from === "person" && (p.files || []).length && t.trim() === "Attached: " + p.files.map(f => f.name).join(", ")) t = "";
   // Root's box posts a files-only send as "A file." or "N files." (the board needs words; box.js send): the file card says it, so no bubble (120517407c69)
   if (p.from === "person" && (p.files || []).length && /^(A file|\d+ files)\.$/.test(t.trim())) t = "";
+  // answers picked in the panel and sent by the page: the bubble, the lists and every quote show the answers, not the questions again
+  if (p.from === "person" && /My answers:/.test(p.text || "")) t = answersShown(p.text) || t;
   // an agent's "@person" on a line of its own words: the post already says "to you", so the bare handle is noise
   if (p.from !== "person") t = t.replace(/^([ \t]*)@person\b[,:]?[ \t]*/gm, "$1").replace(/[ \t]+@person[.!]?[ \t]*$/gm, "");
   // an ask id (k1812) means nothing to a person; the timer's note says "a request" instead
@@ -902,7 +882,7 @@ export const isScript = n => !/^[a-z][0-9a-f]{4,5}$/.test(n) && !OUTSIDE.has(n) 
 export function postKind(p) {
   if (p.lv !== undefined) return p.lv;
   if (p.th === SIDE_THREAD) return p.lv = 0;
-  if (p.from === "person" || p.men.includes("person") || p.stopped) return p.lv = SHOW.you;   // E203c: the line saying the person stopped a run is theirs to see
+  if (p.from === "person" || p.men.includes("person") || p.stopped || pressedAnswers(p)) return p.lv = SHOW.you;   // E203c: the line saying the person stopped a run is theirs to see
   if (SYS.has(p.from) || OPS.has(p.from) || HOUSE.has(p.th)) return p.lv = SHOW.comms;
   if (p.men.some(m => m !== p.from && !OUTSIDE.has(m))) return p.lv = SHOW.comms;
   // A note an agent leaves itself (heavy's "finished rc 0 (auto notify) @a1831", a remind) wakes that agent, not the person: behind the scenes, though
@@ -1057,11 +1037,11 @@ function restates(a, b) {
   const A = actWords(x), B = actWords(y); let n = 0; for (const w of A) if (B.has(w)) n++;
   return n >= 2 && n >= 0.5 * Math.min(A.size, B.size) && !otherNames(x, y, A, B);
 }
-/** The person's own messages in a thread, oldest first. Kept until a post arrives in it: this is read for every open ask on each redraw. */
+/** The person's own messages in a thread, oldest first, with the answers they pressed. Kept until a post arrives in it: this is read for every open ask on each redraw. */
 const MINE = new WeakMap();
 export function yoursIn(d) {
   if (!d) return []; const n = d.posts.length, end = d.posts[n - 1], c = MINE.get(d); if (c && c.n === n && c.end === end) return c.mine;
-  const mine = d.posts.filter(p => p.from === "person"); MINE.set(d, { n, end, mine }); return mine;
+  const mine = d.posts.filter(p => p.from === "person" || pressedAnswers(p)); MINE.set(d, { n, end, mine }); return mine;
 }
 /** An agent's older For you line p gave way to its newer one q: q says nothing is needed, or asks for the same step again. Otherwise both stand: an agent asked for an Approve and two
  *  minutes later for some numbers, and the Approve was gone from every list (12231311ede6). As core/away.py. */
@@ -1190,7 +1170,7 @@ export const SPAWN_WORDS = new Set(["new", "claude", "codex", "free", "opus", "s
 // no pick-up of this message, so "Not picked up" would be a false alarm.
 // Who wrote last, for case 7: an agent by its name; the person as "You"; any other sender (the starter, asks, boxwatch, a door) is the Hive's own
 // machinery, whose name is a builder word ("Asks wrote last").
-const lastWriter = (n, Name) => n === "person" ? "You" : isAgent(n) || CODE_NAME.test(n) || isWarden(n) ? Name(n) : "The Hive";
+const lastWriter = (n, Name) => n === "person" ? "You" : isAgent(n) || codeName(n) || isWarden(n) ? Name(n) : "The Hive";
 const STOP_RE = /^(all |everyone )?stop( it| now| all( of)?( this| that)?| everything| everyone)?$/;
 const WEB_PREFIX = /^(?:@[\w-]+\s+)*(?:reply to message [0-9a-f]+:\s*)?/, WEB_HEAD = /^\((?:from [^,()]+, )?web app(?:, simple mode: [^()]*? whether it can be undone)?\)/;
 const isStop = p => {
@@ -1232,7 +1212,7 @@ export function threadStand(th, read, waits) {
   // a summary opens with what the conversation is about, which its title says already: that line is a second fact only when it is the whole summary.
   // The second fact is the newest finished result the summary holds, else its last line (HA-28d: the result sat behind a click).
   const first = sr.about[0] || "", detail = sr.about.length > 1 ? stResult(sr.about) || sr.about.at(-1) : "", only = sr.about.at(-1) || "";
-  const Name = n => { const l = (n && agentLabel(n)) || "the agent"; return CODE_NAME.test(l) ? l : capFirst(l); };
+  const Name = n => { const l = (n && agentLabel(n)) || "the agent"; return codeName(l) ? l : capFirst(l); };
   // since: the messages after the summary. you: the person's own last message after it (the store's lastYou also counts the mail box and the other Hives,
   // which are not the person answering). back: an agent's last message after that.
   let since = 0, you = null, back = null;
@@ -1347,10 +1327,10 @@ export function threadStand(th, read, waits) {
   const lp = d && d.posts.at(-1); if (!lp) return null;
   if (lp.stopped && lp.from === "dash") return out("ended", "Stopped", `You stopped it ${ago(lp.t)}`);   // E203c: the person pressed Stop, and nothing has been written since
   // a page's edit notice (dash.py, tagged page:edit) is written as the person but asks nobody, so nobody was meant to pick it up
-  if (lp.from !== "person" || (lp.tags || []).includes("page:edit")) {
+  if ((lp.from !== "person" && !pressedAnswers(lp)) || (lp.tags || []).includes("page:edit")) {
     // E203n: a chat the person wrote in, where an agent has the last word and no agent is on it, is a finished chat: say so in plain words.
     // Not "Done": nobody said the work is done (HA-21).
-    const by = lastWriter(lp.from, Name), agent = isAgent(lp.from) || CODE_NAME.test(lp.from) || isWarden(lp.from);
+    const by = lastWriter(lp.from, Name), agent = isAgent(lp.from) || codeName(lp.from) || isWarden(lp.from);
     if (agent && d.posts.some(p => p.from === "person" && !(p.tags || []).includes("page:edit"))) return out("done", "Replied", `${ago(lp.t)}, from ${agentLabel(lp.from) || "the agent"}`);
     return out("done", "Quiet", `${by} wrote last, ${ago(lp.t)}`);
   }

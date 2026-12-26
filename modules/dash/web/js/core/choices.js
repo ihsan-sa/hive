@@ -15,7 +15,8 @@ const YESNO = /^(?:yes|no|go|no[- ]go|ok)$/i, MAX = 6, SHORT = 28;
 const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const bare = s => String(s || "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
 /** An option's few words for its button: up to its first stop, or "" when even that is too long. */
-const short = s => { const t = bare(s).split(/[:;,.](?=\s|$)|\s[–—(]/)[0].trim(); return t && t.length <= SHORT && !/[@`]|\b(?:yes|approved?)\s*:/i.test(t) ? cap(t) : ""; };   // the dash posts these words: never a mention or a word
+const fits = t => !!t && t.length <= SHORT && !/[@`]|\b(?:yes|approved?)\s*:/i.test(t);   // the dash posts these words: never a mention or a word
+const short = s => { const t = bare(s).split(/[:;,.](?=\s|$)|\s[–—(]/)[0].trim(); return fits(t) ? cap(t) : ""; };
 
 /** The same with more of its words kept, for options that start alike: "Enter, all rights reserved" beside "Enter, files free to reuse". */
 const longer = s => { const t = bare(s).split(/[:;.](?=\s|$)|\s[–—(]/)[0].trim(); return t.length <= SHORT ? short(t.replace(/,/g, "\u0001")).replace(/\u0001/g, ",") : ""; };
@@ -80,9 +81,23 @@ function worded(line, post) {
 }
 /** A row's sentence without its lead "**Project** (…):". */
 const unled = s => String(s || "").replace(/^\s*(?:\*\*[^*]*\*\*\s*)?(?:\([^)]*\)\s*)?:?\s*/, "");
-/** [{key, label, say, full}] or null. line is the row's words, post its post's text, shown the sentence the card shows when that is another one. The line's
- *  own list wins; then a choice the shown sentence names; the post's own list is read when either asks something or says to say, choose, pick or reply. */
-export function readChoices(line, post, shown = line) {
+/** Whether the post's own options are the ones the sentence names: as many, in the same order, and each has every word of its name. "(a) Both boards now: US$558.75" is "Both boards"; another list in the
+ *  post is not. One word in common is too little: "the" is enough to take two ways to post a parcel for two cases. A miss costs little, since the buttons then read as the sentence does. */
+const alike = (cs, names) => cs.length === names.length && cs.every((c, i) => { const has = new Set(wordsIn(c.full)), name = wordsIn(names[i]); return name.length > 0 && name.every(x => has.has(x)); });
+const wordsIn = s => String(s || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+/** [{key, label, say, full}] or null: a waiting row's choices. asks is the answer its sentence was written for (core/needs.js answerOf), and it decides: a choice has the options named there, in the
+ *  post's own words when it lists the same ones, since those say what each costs; a yes has none, but for "Say yes if …", whose Yes and No the post may explain; a thing to do, or to say in
+ *  words, has none. Without it they are read from the words themselves (guessed). */
+export function readChoices(line, post, shown = line, asks = null) {
+  if (!asks) return guessed(line, post, shown);
+  const own = asks.kind === "pick" || asks.kind === "yes" ? guessed(line, post, shown) : null;
+  if (asks.kind === "yes") return own && own.every(c => YESNO.test(c.key)) ? own : null;
+  if (asks.kind !== "pick" || asks.options.length < 2 || !asks.options.every(fits)) return null;
+  return own && alike(own, asks.options) ? own : asks.options.map(o => ({ key: o.toLowerCase(), label: cap(o), say: cap(o), full: cap(o) }));
+}
+/** line is the row's words, post its post's text, shown the sentence the card shows when that is another one. The line's own list wins; then a choice the shown sentence names; the post's
+ *  own list is read when either asks something or says to say, choose, pick or reply. */
+function guessed(line, post, shown) {
   const ask = asking(post), opts = options(ask), l = unled(line), s = unled(shown) || l, own = listed(line, opts, post) || (s !== l && listed(shown, opts, post)) || worded(s, post) || worded(l, post);
   if (own) return own;
   if (!/\?/.test(line || "") && (YES_NO.test(s) || !(ASKS.test(s) || ASKS.test(l)))) return null;
@@ -90,8 +105,8 @@ export function readChoices(line, post, shown = line) {
   return opts && /\?/.test(ask) ? apart([...opts].map(([k, v]) => choice(k, v))) : null;
 }
 
-const ASKS_GO = /\b(?:approve|approval(?! (?:pages?|box(?:es)?|flow))|(?:your|give|grant) permission|permission (?:to|for)|allow|sign[- ]?off|green[- ]?light|(?:the|a|your) go[- ]ahead|give (?:the |your |a )?go|go or no[- ]go|yes or no|yes\/no|whether (?:\S+ ){0,3}should|ok(?:ay)? to)\b|^(?:say|reply|answer) yes (?:to|if)\b/i;
-const WANTS_WORDS = /^(?:choose|pick|decide|describe|explain|name|list)\b|\b(?:tell|say|reply|answer)(?: me| us| here)? (?:whether|which|what|how|with)\b|\bsend (?:(?:one |a |an )?line|(?:one |a |an |the )?(?:example|amount|answer|numbers?|choice|(?:\w+ )?name))\b/i;
+const ASKS_GO = /\b(?:approve|approval(?! (?:pages?|box(?:es)?|flow))|(?:your|give|grant) permission|permission (?:to|for)|allow|sign[- ]?off|green[- ]?light|(?:the|a|your) go[- ]ahead|give (?:the |your |a )?go|go or no[- ]go|yes or no|yes\/no|whether (?:\S+ ){0,3}should|ok(?:ay)? to)\b|^(?:say|reply|answer) yes (?:to|if)\b|\b(?:then|and) (?:say|reply|answer) yes\b/i;
+const WANTS_WORDS = /^(?:choose|pick(?! (?:(?:it|them|the \S+) )?up\b(?! to\b))|decide|describe|explain|name|list)\b|\b(?:tell|say|reply|answer)(?: me| us| here)? (?:whether|which|what|how|with)\b|\bsend (?:(?:one |a |an )?line|(?:one |a |an |the )?(?:example|amount|answer|numbers?|choice|(?:\w+ )?name))\b/i;
 const POLAR = /^(?:should|shall|can|may|could|do|does|is|are|will|would|want|ok(?:ay)?)\b[^?]*\?/i;
 // several approvals in one line ("four Approve cards so rootwarden can install …"): one press can't cover them, root takes one word per action
 // and each has its own card in the conversation. Its Approve opened the chat with the line quoted and said nothing about why (the person, 120108373e3f)
@@ -109,16 +124,19 @@ const lineKind = t => {
   return ASKS_GO.test(t) || POLAR.test(t) ? "yn" : WANTS_WORDS.test(t) ? "words" : "todo"; };
 const oneKind = t => { let k = lineKind(t); if (k === "todo") k = lineKind(t.replace(/^[^:?!\n]{1,90}:\s+/, ""));
   return k === "todo" && /\?(?=["”')*]*(?:\s|$))/.test(t) ? "words" : k; };
-/** What a waiting row asks of the person: "yn", "words", "todo", "cards" or "choice" (ui/quick.js needKind says what each gets). It is read from shown, the sentence on the
- *  card, so the buttons answer what the person reads: read from the row's stored words, "Say yes or no to an account" had Done (design round, 12230233e752).
+/** What a waiting row asks of the person: "yn", "words", "todo", "cards" or "choice" (ui/quick.js needKind says what each gets). asks is the answer its sentence was written for: the pass
+ *  that writes the sentence reads the whole ask and names it (needs_you.py said_item, core/needs.js answerOf). Without it, as for an ask newer than the last pass, it is read from shown, the sentence
+ *  on the card, so the buttons answer what the person reads: read from the row's stored words, "Say yes or no to an account" had Done (design round, 12230233e752). Read from words
+ *  alone, about one row in ten had the wrong buttons, and each new wording could be the next (J22, 1225175170b2).
  *  choices is what readChoices gave; word is true when the row's post asks for a root word, whose card a yes or no opens. */
-export function kindOf(line, shown, choices, word) {
+export function kindOf(line, shown, choices, word, asks = null) {
   const t = unled(line), s = unled(shown) || t;
   if (CARDS.test(t) || CARDS.test(s)) return "cards";
   if (choices) return "choice";
   const k = oneKind(s), old = s === t ? k : oneKind(t);
+  if (asks) return asks.kind === "yes" || (word && old === "yn") ? "yn" : asks.kind === "do" ? "todo" : "words";
   return word && old === "yn" ? "yn" : k === "todo" && old === "words" && TELLS.test(s) && !isDeed(s) ? "words" : k;
 }
-/** Whether the shown sentence asks for a yes in so many words: its buttons then read Yes and No, not Approve and Deny. "Say yes or no" and "reply go or no-go" count after a step
- *  too: Approve beside "Flash the file onto one board, then say yes or no to publishing it" read as approving the flashing (design round, J22). */
-export const asksYes = shown => (s => YES_NO.test(s) || /\b(?:say|reply|answer|tell me) (?:yes or no|go or no[- ]go)\b/i.test(s))(unled(shown));
+/** Whether a yes or no reads Yes and No, not Approve and Deny. One the pass named does unless its sentence says approve; one read from its words does when the sentence asks for a yes in so many
+ *  words, also after a step: Approve beside "Flash the file onto one board, then say yes or no to publishing it" read as approving the flashing (design round, J22). */
+export const asksYes = (shown, asks = null) => (s => asks ? asks.kind === "yes" && !/\bapprov/i.test(s) : YES_NO.test(s) || /\b(?:say|reply|answer|tell me) (?:yes or no|go or no[- ]go)\b|\b(?:then|and) (?:say|reply|answer) yes\b/i.test(s))(unled(shown));

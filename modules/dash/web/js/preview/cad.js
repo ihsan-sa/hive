@@ -10,7 +10,7 @@ import { h, s, tr } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
 import { noteList, stateOf, paintTool, follow, titleOf, pinned, stillPicked } from "./notelist.js";
-import { designView, API, getJ, chatOf } from "./design.js";
+import { designView, API, getJ } from "./design.js";
 import { compareView } from "./compare.js";
 import { pickCard, act, link, names, rowsOf, findRoom, findKey } from "./card.js";
 import { rulerOn } from "./ruler.js";
@@ -518,7 +518,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
         nets.size ? [h("h4", null, "Nets"), names([...nets].sort(nat), showNet, 20)] : null] });
     if (!calm) c.clear(b);
   }
-  const askBtn = text => askButton(it, () => text() + (st.rev ? ", " + st.revName() : ""), "board");
+  const askBtn = text => askButton(st, text);
 
   // An agent's marks (#mark=U3,R5&net=GND): amber, until dismissed. mine: several parts the person asked for from the parts list, which
   // go as soon as something else is picked.
@@ -712,7 +712,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
     else if (r.pin) gHov.append(s("line", { x1: r.pin[2], y1: r.pin[3], x2: r.pin[4], y2: r.pin[5], ...a }));
     else if (r.g != null) for (const w of sh.wires) if (w[5] === r.g) gHov.append(s("line", { x1: w[0], y1: w[1], x2: w[2], y2: w[3], ...a }));
   }
-  const askBtn = text => askButton(it, () => text() + (st.rev ? ", " + st.revName() : ""), "schematic");
+  const askBtn = text => askButton(st, text, "schematic");
   const onBoard = on => st.pcbPath ? act("Show on board", async () => { await go("board"); const q = st.panes.board; q && on(q); }) : null;
   function netOn(name, withCard, g, at) {   // at: where it was clicked, for a comment on it
     hover(null); net = name; netAt = at || null; sel.sym = -1; sel.box = null; gSel.replaceChildren(); gBox.replaceChildren(); drawNet(name, name ? null : g); flag();
@@ -795,10 +795,10 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
 }
 
 // ---------- Ask about this ----------
-function askButton(it, text, where) {
-  const th = chatOf(it); if (!th) return null;
+function askButton(st, text, where = "board") {
+  if (!st.ask()) return null;
   const b = h("button", { type: "button", class: "btn cad-ask", "data-size": "s" }, "Ask about this");
-  b.addEventListener("click", async () => { const { quoteRef } = await import("../ui/composer.js"); quoteRef(th, { who: it.name, where, text: text() }); });
+  b.addEventListener("click", () => st.ask()?.(text(), where));
   return b;
 }
 
@@ -1059,8 +1059,8 @@ async function board3dPane(st, { signal, go, was }) {
   const m = await import("./model3d.js");
   const which = { path: st.pcbPath, ...(st.ref ? { ref: st.ref } : {}), ...(st.rev ? { rev: st.rev } : {}) }, r = await m.boardMesh(which, signal);
   const miss = [r.blocks ? `${r.blocks} part${r.blocks === 1 ? "" : "s"} drawn as ${r.blocks === 1 ? "a plain block" : "plain blocks"}` : "", r.missing_n ? `${r.missing_n} part model${r.missing_n === 1 ? "" : "s"} not found` : ""].filter(Boolean).map(x => tr(x)).join(" · ");
-  const v = m.viewer(m.glbUrl(r), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread, from: was && was.at ? was.at() : null, rev: st.at, onRev: st.goRev, onCompare: st.goCompare, room: st.room,
-    realFirst: r.ray, real: async () => {
+  const v = m.viewer(m.glbUrl(r), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread, ask: st.ask, from: was && was.at ? was.at() : null, rev: st.at, onRev: st.goRev, onCompare: st.goCompare, room: st.room,
+    realFirst: true, real: async () => {
       const q = await m.mesh({ ...which, real: 1 }), url = f => API + "bin?" + new URLSearchParams({ key: q.key, f });
       const ray = async (view, step, who, stop) => { const p = await m.mesh({ ...which, key: q.key, who, ray: view, step }, stop); return p.f ? { src: url(p.f), more: p.more } : null; };
       return { ...q, top: url(q.top), bot: url(q.bot), ray: q.ray && ray };

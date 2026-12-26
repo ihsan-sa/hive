@@ -34,7 +34,7 @@ html[data-look=a] :is(.pj-conv-t,.pj-made-t){min-width:0;overflow:hidden;text-ov
 html[data-look=a] .pj-wait{align-items:baseline;padding:7px 0}
 html[data-look=a] .pj-wait-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 html[data-look=a] :is(.pj-waits,.pj-yr) li{display:grid;grid-template-columns:minmax(0,1fr)}
-html[data-look=a] .pj-wait-l{display:flex;gap:var(--s2);padding-left:24px}
+html[data-look=a] .pj-wait-l{display:flex;gap:var(--s2);padding-left:28px}
 /* An item with its own buttons (Done, Comment, Later, Not needed) lights up whole on hover, buttons and all: the tint on its text line alone left the
    buttons outside it, as if they belonged to the next item (the person, 113000105448: "highlight doesnt highlight the right blocks").
    For you here is the same: its "in <conversation>" line belongs to the message above it (11300015c8aa). */
@@ -100,12 +100,10 @@ html[data-look=a] .pj-todo-b:hover{color:var(--ink)}
 html[data-look=a] .pj-todo-b>span:nth-child(2){font-weight:var(--w-semi,600);color:var(--ink)}
 html[data-look=a] .pj-todo-n{margin-left:auto;font-size:var(--fs-meta)}
 @media (max-width:700px){html[data-look=a] .pj-todo-b{min-height:44px;font-size:14px}}
-/* Approve, Deny, Comment on a waiting row (the person, 112915202c52); Later and Not needed after them, quiet */
+/* The answers of a waiting item, one order everywhere (ui/quick.js lay): Comment, Later and Not needed quiet on the left, Deny and Approve or Done on the right */
 html[data-look=a] .dec{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
 html[data-look=a] .dec .btn{gap:6px}
 html[data-look=a] .dec .btn svg{width:14px;height:14px}
-html[data-look=a] .dec .dec-yes,html[data-look=a] .dec .dec-done{color:var(--good-ink)}
-html[data-look=a] .dec .dec-yes:hover,html[data-look=a] .dec .dec-done:hover{background:color-mix(in srgb,var(--good) 14%,transparent)}
 html[data-look=a] .dec-later{display:inline-flex;flex-wrap:wrap;gap:2px;margin-left:auto}
 html[data-look=a] .cm-need-b .dec-later .btn:is(.nd-later,.nd-moot){width:auto;font-size:var(--fs-small)}   /* components.css draws them as icons alone; that is the classic look now */
 html[data-look=a] .dec-st{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2);min-height:32px}
@@ -119,10 +117,6 @@ html[data-look=a] .pj-wait-l .dec{flex:1}
   html[data-look=a] .dec>.btn{padding-inline:9px}
   html[data-look=a] .dec-later{gap:0}
   html[data-look=a] .dec .dec-later .btn{padding-inline:7px}   /* .dec too: frame-a.css sets every button's padding and comes later */
-  /* the answers first; Comment, Later and Not needed share the last row: Later and Not needed alone on a row of their own looked like the next ask's (design round 12-23) */
-  html[data-look=a] .dec:has(>:not(.dec-say,.dec-later,.dec-st))::before{content:"";flex:0 0 100%;order:1;margin-top:calc(-1 * var(--s2))}
-  html[data-look=a] .dec:has(>:not(.dec-say,.dec-later,.dec-st))>.dec-say{order:2}
-  html[data-look=a] .dec:has(>:not(.dec-say,.dec-later,.dec-st))>.dec-later{order:3}
   html[data-look=a] .pj-waits li:has(>.pj-wait-l)+li{margin-top:var(--s4)}
 }
 @media (max-width:359px){ html[data-look=a] .dec .dec-later .btn{padding-inline:4px} html[data-look=a] .dec .btn.dec-say{padding-inline:8px} }   /* the smallest phones: the three still fit on one row */

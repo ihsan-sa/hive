@@ -5,11 +5,11 @@
 // or the same line posted again, replaces it; a later post of the agent's that withdraws it (says withdraw and names the card) hides it.
 import { h } from "../core/dom.js";
 import { S } from "../core/store.js";
-import { clock, short } from "../core/format.js";
+import { clock, short, now, MIN } from "../core/format.js";
 import { parse, threadHref } from "../core/router.js";
 import { button } from "./kit.js";
-import { wordAsked, wordButton, goalInForce, THREAD_ID } from "./rootword.js";
-import { kindOf } from "./wordkind.js";
+import { wordAsked, wordButton, goalInForce, approvalLine, justApproved, THREAD_ID } from "./rootword.js";
+import { kindOf, actionOf } from "./wordkind.js";
 import { setupAct } from "./threadmeta.js";
 
 const same = t => String(t || "").split(/\s+/).filter(Boolean).join(" ").toLowerCase();
@@ -19,9 +19,34 @@ const WITHDRAW = /\bwithdr[ae]w(?:n|s|ing)?\b/i;
 const QUOTED = /`[^`\n]*`/g;
 /** The card's own words, after yes:, yes, standing: or withdraw standing:, as same() compares them. */
 const action = line => same(String(line).slice(kindOf(line)[1].length));
+const said = (q, w) => String(q.text || "").trim().replace(/[.!]$/, "").toLowerCase() === w;
+/** The person's approval of post id, held in root's box or pressed on root's own page: root's record names both (S.heldYes), and its words can be theirs
+ *  ("Yes", "Approved", or what they added). A typed "yes" is an ordinary reply. */
+const holds = (q, id) => !!S.heldYes && Object.hasOwn(S.heldYes, q.id) && S.heldYes[q.id] === id;
+export const YES_WAITS = 2 * MIN;   // how long root's record may take to name a new Yes
+/** The person's "yes" to post p and how it stands: {q, state} with "held" (it counts), "checking" (root's record isn't read yet, or may still name it) or
+ *  "none" (it was only typed: nothing is approved). null when they haven't said yes to it. just: they pressed Approve on root's page a moment ago, and
+ *  their post (q) may not be here yet. */
+export function yesOn(p, posts = S.posts) {
+  const ys = posts.filter(q => q.from === "person" && q.reply_to === p.id && q.th === p.th && (holds(q, p.id) || said(q, "yes") || said(q, "approved"))), q = ys.find(q => holds(q, p.id));
+  if (!q && justApproved(p.th, wordAsked(p), p.id)) return { q: ys.at(-1) || null, state: "checking", just: true };
+  if (q || !ys.length) return q ? { q, state: "held" } : null;
+  return { q: ys.at(-1), state: !S.heldYes || now() - ys.at(-1).t < YES_WAITS ? "checking" : "none" };
+}
+/** The person's own post that approved this line: the same words, or their approval of this very post, once root's record has it. */
+export function pressOf(p, line) {
+  const y = yesOn(p); if (y && y.state === "held") return y.q;
+  return (line && S.posts.filter(q => q.th === p.th && q.from === "person" && q.t >= p.t && same(q.text) === same(line)).find(q => approvalLine(q)?.dataset.tone === "good")) || null;
+}
+/** What stands in place of post p's Approve and Deny: "sent" (the approval is on the board), "sending" (just given on root's page), or "" (nothing given). */
+export function approvalState(p) {
+  const line = wordAsked(p); if (pressOf(p, line)) return "sent";
+  const at = justApproved(p.th, line, p.id); if (!at) return "";
+  return S.posts.some(q => q.th === p.th && q.from === "person" && q.t >= p.t && ((line && same(q.text) === same(line)) || (q.reply_to === p.id && q.t > at - MIN && (said(q, "yes") || said(q, "approved"))))) ? "sent" : "sending";
+}
 /** Does this later post answer or withdraw the card c? */
 function ends(c, q) {
-  if (q.from === "person") return same(q.text) === same(c.line);
+  if (q.from === "person") return same(q.text) === same(c.line) || (q.reply_to === c.p.id && (said(q, "no") || holds(q, c.p.id)));   // the box's own No, and an approval in root's record, on this post
   const t = String(q.text || "");
   if (q.from === "rootwarden" && WORD_FILE.test(t)) { const a = action(c.line), s = same(t); return s.includes(a) || s.includes(a.slice(0, 80)) || t.includes(c.p.id); }
   if (q.from !== c.p.from) return false;
@@ -71,7 +96,7 @@ function row(c) {
   return h("li", { class: "ap-card", "data-card": c.p.id },
     h("p", { class: "ap-h" }, h("b", null, c.p.from), h("span", { class: "meta" }, ` · ${clock(c.p.t)}`)),
     lead ? h("p", { class: "ap-lead" }, lead) : null,
-    h("p", { class: "ap-w" }, c.line),
+    h("p", { class: "ap-w" }, actionOf(c.line)),
     h("div", { class: "ap-a" }, wordButton(c.p),
       button("Show in chat", go, { size: "s", kind: "quiet", icon: "chat", cls: "ap-jump", title: "Scroll the conversation to this card's message" })));
 }
@@ -94,7 +119,7 @@ function draw() {
     h("h2", { class: "ap-t" }, "Approvals here", n ? h("span", { class: "ap-n" }, String(n)) : null),
     n ? h("ul", { class: "ap-list", "aria-label": "Approvals waiting for you" }, ss.map(setupRow), cs.map(row))
       : h("p", { class: "ap-none" }, "Nothing in this conversation is waiting for your approval."),
-    h("p", { class: "meta ap-why" }, "A card leaves this list once you approve it or root files your word. Only the newest copy of each card is shown."));
+    h("p", { class: "meta ap-why" }, "Something you approve leaves this list."));
 }
 /** Open the panel for thread th (the title menu's Approvals here). */
 export function openApprovals(th) {

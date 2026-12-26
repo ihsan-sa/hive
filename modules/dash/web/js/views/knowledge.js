@@ -14,7 +14,7 @@ import { kbChat } from "./kbchat.js";
 import { oneKeyOn } from "../core/onekey.js";
 import { lookA } from "../ui/looka.js";
 
-const K = { map: null, mapAt: 0, topics: new Set(), allTopics: false, home: null, seen: new Map(), failed: new Map(), q: "", res: null, timer: 0, worktrees: false, limit: 300, view: { path: "", v: "" }, edit: null, shown: null, memo: {}, mentions: { key: "", v: [] } };
+const K = { map: null, mapAt: 0, topics: new Set(), allTopics: false, home: null, seen: new Map(), failed: new Map(), q: "", res: null, timer: 0, worktrees: false, limit: 300, view: { path: "", v: "" }, edit: null, shown: null, placed: null, memo: {}, mentions: { key: "", v: [] } };
 const open = (path, line) => href("knowledge", line ? `${path}::${line}` : path);
 const parse = arg => { const m = /^(.*)::(\d+)$/.exec(arg || ""), path = (m ? m[1] : arg || "").replace(/\/+$/, ""); return { path, line: m ? +m[2] : 0 }; };   // a trailing slash names the same folder (kb/ is kb), so it draws the same page: no empty last crumb
 const parent = p => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
@@ -45,9 +45,7 @@ function refresh(ctx) {
   if (!path || path.startsWith("kb/")) loadMap(ctx);
   if (!path) return loadHome(ctx);
   fetchPath(path, ctx);
-  const up = parent(path), cur = K.seen.get(path);
-  if (up && !K.seen.has(up) && (!cur || cur.type !== "dir")) fetchPath(up, ctx);
-  for (let a = up; a; a = parent(a)) if (a !== up && !K.seen.has(a)) fetchPath(a, ctx);   // the sidebar tree shows every folder above the open one
+  for (let a = parent(path); a; a = parent(a)) if (!K.seen.has(a)) fetchPath(a, ctx);   // the sidebar tree shows every folder above the open one
 }
 // One search box: it finds file names and searches inside them (ranked passages and lines).
 function search(ctx) {
@@ -106,7 +104,7 @@ function linkPaths(root, from) {
   return root;
 }
 // Bodies can be half a megabyte: built once per version, and left alone between refreshes.
-function once(sig, build) { if (K.memo.sig !== sig) K.memo = { sig, node: build() }; return K.memo.node; }
+function once(sig, build) { if (K.memo.sig !== sig) { K.memo.node?._stop?.(); K.memo = { sig, node: build() }; } return K.memo.node; }
 // The node can only live in one place: while it's on the page, the new tree gets an empty twin, and morph keeps the one that's there.
 // If morph used the twin after all (the layout around it changed), the node moves into it.
 function own(cls, sig, build) {
@@ -126,7 +124,9 @@ function codeBody(text, line) {
 const mdBody = (text, from) => linkPaths(markdown(text, null, null, { anchors: true, dated: true, base: from ? String(from).replace(/\/?[^/]*$/, "") : null }), from);
 // A file's ways to show, as in the side panel (ui/preview.js header): a note as pages (paged.js), as flowing text, as its source,
 // and in the editor (preview/edit.js) when the server says it may be edited; a text file as itself, and editable the same way.
-const viewsOf = d => d.type === "md" ? [["", "Page"], ["text", "Text"], ["src", "Source"], ...(d.editable ? [["edit", "Edit"]] : [])]
+// A build guide opens in its player, as it does from a chat (preview/guide.js).
+const isGuide = d => d.type === "text" && !d.truncated && /\.guide\.json$/i.test(d.path) && can("files");
+const viewsOf = d => isGuide(d) ? [["", "Guide"], ["src", "Text"], ...(d.editable ? [["edit", "Edit"]] : [])] : d.type === "md" ? [["", "Page"], ["text", "Text"], ["src", "Source"], ...(d.editable ? [["edit", "Edit"]] : [])]
   : d.type === "text" ? [["", "Text"], ...(d.editable ? [["edit", "Edit"]] : [])] : [];
 const viewOf = d => { const v = K.view.path === d.path ? K.view.v : ""; return viewsOf(d).some(([k]) => k === v) ? v : ""; };
 const edOf = () => { const n = K.memo.node; return n && n._kbed ? n._kbed._ed : null; };
@@ -136,6 +136,10 @@ function later(load) { const box = h("div", { class: "kb-later" }); load().then(
 function viewBody(d, line) {
   const v = line ? "src" : viewOf(d);
   if (d.type === "md" && v === "") return own("kb-pages", `${d.path}|${d.t}|page`, () => later(() => import("../preview/paged.js").then(m => m.paged(d.text, { cut: d.truncated, md: mdBody(d.text, d.path) }))));   // mdBody: [x](deep/other.md) and ~/kb paths link within Knowledge, as in Text
+  if (isGuide(d) && v === "") return own("kb-guide", `${d.path}|${d.t}|guide`, () => {
+    const off = new AbortController(), box = later(() => import("../preview/render.js").then(async m => (await m.render({ kb: d.path, name: d.name }, { signal: off.signal })).node));
+    box._stop = () => off.abort(); return box;   // once() stops the 3D view when another file takes its place
+  });
   if (v === "edit") {   // keyed without the time: your own save, or the 30 s refresh, mustn't wipe what's being typed
     return own("kb-edwrap", `${d.path}|edit`, () => later(() => import("../preview/edit.js").then(m => m.editor({ kb: d.path, name: d.name }, d.text, d.version))));
   }
@@ -309,7 +313,9 @@ function folderRows(dir, cur, ctx) {
     const kids = onPath && K.seen.get(e.path);
     if (kids && kids.type === "dir" && kids.path === e.path) walk(kids, depth + 1);   // only a listing of that folder: one that answers for another path (the preview's one fixture) looped until the stack ran out
   });
-  walk(root && root.type === "dir" && top !== here ? root : dir, 0);
+  // A phone shows a folder's own files alone: the crumbs above lead back up, and the tree put every other project before them.
+  const own = dir.path === cur && matchMedia("(max-width: 640px)").matches;
+  walk(root && root.type === "dir" && top !== here && !own ? root : dir, 0);
   return [
     list(rows, { empty: "Nothing to show here.", dense: true, limit: K.limit, onMore: () => { K.limit += 500; ctx.update(); } }),
     hidden ? button(K.worktrees ? "Hide worktrees" : `Show ${plural(hidden, "worktree")}`, () => { K.worktrees = !K.worktrees; ctx.update(); }, { kind: "quiet", size: "s", cls: "kb-more" }) : null,
@@ -500,9 +506,20 @@ export default {
       requestAnimationFrame(() => {
         const box = document.querySelector(".kb-main"), mark = box && box.querySelector(".kb-code-at");
         if (box) { box.scrollTop = 0; if (mark) mark.scrollIntoView({ block: "center" }); }
-        const pane = document.querySelector(`.kb-list [aria-current]`); if (pane && pane.scrollIntoView) pane.scrollIntoView({ block: "nearest" });
       });
     }
+    // The open row comes into view once per page, after every folder above it is read: each one that arrives pushes the row further down.
+    const above = path.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"));
+    if (d && K.placed !== path && above.every(p => K.seen.has(p) || K.failed.has(p))) {
+      K.placed = path;
+      if (isFile || !matchMedia("(max-width: 640px)").matches) requestAnimationFrame(() => {
+        const row = document.querySelector(".kb-list [aria-current]"); if (!row) return;
+        const kids = [...document.querySelectorAll(".kb-list .lr")].filter(e => (e.dataset.key || "").startsWith(path + "/"));
+        if (kids.length) kids[kids.length - 1].scrollIntoView({ block: "nearest" });   // a folder's files first, then the folder: with a long folder its name ends up on top
+        row.scrollIntoView({ block: "nearest" });
+      });
+    }
+    if (!path) K.placed = null;
     return h("div", { class: "kb", "data-key": "kb", "data-home": !path && !searching && !editing && lookA() ? "" : null, "data-in": isFile || editing || (path && K.failed.has(path)) ? "" : null }, side, main);
   },
 };

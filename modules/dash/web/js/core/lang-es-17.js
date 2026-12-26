@@ -120,7 +120,6 @@ const SELF = {
   "Open the shop": "Abrir la tienda",
   "Open the ad": "Abrir el anuncio",
   "Open the app": "Abrir la app",
-  "You pay at the shop, or approve in Link. Nothing on this page pays or sends anything.": "Pagas en la tienda o apruebas en Link. Nada en esta página paga ni envía nada.",
   "Orders come with the buy module (hive module add buy).": "Los pedidos vienen con el módulo buy (hive module add buy).",
   "No orders yet. Orders your agents get ready show up here.": "Aún no hay pedidos. Los pedidos que preparen tus agentes aparecerán aquí.",
   "what the Hive has drafted or ordered: shop, items, total, where it stands, and a button to the shop's page": "lo que el Hive ha preparado o pedido: tienda, artículos, total, en qué punto está y un botón a la página de la tienda",

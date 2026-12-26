@@ -4,7 +4,7 @@
 // messageHead() and messageReceipt(), so a long list refreshes names and read marks without touching the bodies.
 // localMessage(item) draws a message that hasn't reached the board yet: sending, or failed with Retry.
 import { h, copyText, tr, morph, lit } from "../core/dom.js";
-import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp } from "../core/store.js";
+import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp, ONE_TAP } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { jobNotice, isScript, isAgent, isWarden, isRunning, summing, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName } from "../core/foci.js";
@@ -19,8 +19,12 @@ import { placeName } from "../ink/sheet.js";
 import { boxOrigin } from "./rootbox.js";
 import { askQuote, selected } from "../rich/ask.js";
 import { pickBar, picked } from "./pick.js";
-import { wordAsked, wordButton, approvalLine, cardSig, rootApproval, THREAD_ID } from "./rootword.js";
-import { pendingCards, newerCard } from "./approvals.js";
+import { wordAsked, wordButton, approvalLine, cardSig, rootApproval, cardOrigin, THREAD_ID } from "./rootword.js";
+import { actionOf } from "./wordkind.js";
+import { openDock, dockHas } from "./dock.js";
+import { DOCK, slimRow } from "../rich/choose.js";
+import { isAnswers, answersShown, ANSWER_TAIL } from "../rich/choose_parse.js";
+import { pendingCards, newerCard, yesOn, pressOf, approvalState } from "./approvals.js";
 import { stepAsk, stepText, stepBar, stepSig } from "./stepask.js";
 import { voiceMemo, VOICE } from "./voicememo.js";
 import { readAloud, stopReading, reading } from "./speak.js";
@@ -111,7 +115,7 @@ export function delivery(p, m, past = []) {
   // held for a run stopped at a usage limit: it reads this when that run carries on, which can be days away (a model's own share), so the receipt
   // names that time, from the function the line over the box uses (core/model.js parkedCarry, HA-16); "to start" read as seconds
   if (queued) { const co = parkedCarry(m), at = co && !co.room ? co.at : null;
-    return { key: "queued", tone: "info", text: co && !co.room ? (at ? `Waiting for ${m} · it reads this after ${stamp(at)}` : `Waiting for ${m} · it reads this when ${m} is free`) : `Waiting for ${m} to start`, who: m, start: true, at, held: !!co && !co.room }; }
+    return { key: "queued", tone: "info", text: co && !co.room ? (at ? `Waiting for ${m} · it reads this after ${stamp(at)}` : `Waiting for ${m} · it reads this when ${m} is free`) : `Waiting for ${m} to start`, who: m, start: true, at, held: !!co && !co.room, waking: !(co && !co.room) && now() - p.t < 2 * MIN }; }   // one wording in the first minutes, whether the starter has picked it up yet or not
   // Just posted to a sleeping agent: the starter takes a moment to wake it, so it isn't "not reached" yet.
   if (now() - p.t < 2 * MIN) return { key: "queued", tone: "info", text: `Waking ${m}…`, who: m, waking: true };
   return { key: "unseen", tone: "bad", text: `Hasn't reached ${m}`, who: m };
@@ -129,6 +133,19 @@ let lastMine = { ver: -1, by: {} };
 function isLastMine(p) {
   if (lastMine.ver !== S.ver) { lastMine = { ver: S.ver, by: {} }; for (const x of S.posts) if (OUTSIDE.has(x.from) && !x.retry_of) lastMine.by[x.th] = x.id; }   // a Retry draws no message of its own, so the receipt stays where it was
   return lastMine.by[p.th] === p.id;
+}
+/** Another message of yours, with no reply between, waits for the same agent: the line under that one speaks for both. */
+const HELD = new Set(["queued", "waiting", "unseen"]);
+function saidBelow(p) {
+  const ps = S.threads.get(p.th)?.posts || []; let i = ps.length - 1;
+  while (i >= 0 && ps[i] !== p && ps[i].id !== p.id) i--;
+  for (i = i < 0 ? ps.length : i + 1; i < ps.length; i++) {
+    const q = ps[i]; if (isAppNote(q) || q.retry_of) continue;
+    if (q.from !== p.from) return false;
+    if (q.interrupt || q.men.length !== p.men.length || /^\s*yes:/i.test(q.text || "")) return false;   // an approval line draws no status of its own
+    return p.men.every(m => { const e = q.men.includes(m) && delivery(q, m), was = delivery(p, m); return !!e && !!was && e.key === was.key; });
+  }
+  return false;
 }
 /** The receipt under your own message: one status line, in words. Always returns the element, empty when there's nothing to say.
  *  The full look (R7): the state that needs you most, for the recipient it concerns: an interrupt reaching its agent, then one
@@ -152,6 +169,7 @@ export function messageReceipt(p) {
   if (!ds.length) { if (last || all) el.append(icon("check"), h("span", null, "Sent")); return el; }
   const top = ds.reduce((a, d) => RANK[d.key] < RANK[a.key] ? d : a), same = ds.filter(d => d.key === top.key && d.who).map(d => d.who);
   const app = S.app && S.app.app, X = names((same.length ? same : [top.who || "the agent"]).map(n => app && isAgent(n) ? inConversation(p.th, () => agentLabel(n)) : n));   // E10: no agent code in the app look
+  if (!all && !p.interrupt && top.who && HELD.has(top.key) && saidBelow(p)) return el;
   el.dataset.key = top.key;
   // A Stop and send has one status line, this one, and says "stopped" only when the starter's log says a step was stopped.
   const cut = p.interrupt ? S.cut[p.id] : null, stopped = !!cut && cut.did === "stopped the running command";
@@ -181,7 +199,7 @@ export const PAGE = /\.html?$/i;
 export const pageUrl = (p, f) => fileUrl(p, f) + "?view=1";
 export const fsize = n => (n == null ? "" : n >= 1048576 ? fix((n / 1048576), 1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " kB" : n + " B");
 export const TYPE = { svg: "Picture", video: "Video", audio: "Audio", pdf: "PDF", html: "Web page", md: "Document", table: "Table", notebook: "Notebook", json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Changes", mermaid: "Diagram", code: "Code", text: "Text",
-  model3d: "3D model", chip: "Chip layout", plot: "Traces", spice: "Circuit", gerber: "Gerber file", gerbers: "Gerbers" };
+  model3d: "3D model", guide: "Assembly guide", chip: "Chip layout", plot: "Traces", spice: "Circuit", gerber: "Gerber file", gerbers: "Gerbers" };
 /** The word for a file's type on its card and in the Files list. */
 export const typeWord = (name, k = kindOf(name)) => k === "image" ? "Picture" : /\.kicad_pcb$/i.test(name) ? "Board" : /\.kicad_sch$/i.test(name) ? "Schematic" : /\.gbrjob$/i.test(name) ? "Gerber job" : TYPE[k] || (name.includes(".") ? badgeOf(name) + " file" : "File");
 const OPEN_VERB = { video: "Play", audio: "Play" };
@@ -434,8 +452,22 @@ export function markBody(el, ws) {
 }
 
 // On a live link's guest page an attachment's download and any link into the app go: the guest can't open the app's pages.
+/** Look A: the person's reply says what it answers inside its own bubble, as a quote does. Words they quoted from that same post are that line,
+ *  so they don't stand twice. {el, p}: the line, and the post with those words taken out of its text; null where the line isn't in the bubble. */
+function replyIn(p) {
+  if (!lookA() || p.from !== "person" || !p.reply_to || SOURCE.has(p.id)) return null;
+  const q = S.byId[p.reply_to], t = displayText(p), m = /^\s*((?:[ \t]*>[^\n]*(?:\n|$))+)\s*/.exec(t); let said = "", rest = t;
+  if (q && m) {
+    const flat = x => mdPlain(x).replace(/\s+/g, " ").trim(), ls = m[1].trim().split("\n").map(l => l.replace(/^[ \t]*> ?/, ""));
+    const words = flat(ls.join("\n")), tail = flat(ls.slice(1).join("\n")), src = flat(displayText(q));
+    said = words && src.includes(words) ? words : tail && src.includes(tail) ? tail : "";   // the first line may name who and when (markdown.js quoteCard)
+    if (said) rest = t.slice(m[0].length);
+  }
+  return { el: quote(p, said), p: said ? { ...p, disp: rest } : p };
+}
 function body(p, ws) {
-  const el = bodyOf(p, ws);
+  const re = replyIn(p), el = bodyOf(re ? re.p : p, ws);
+  if (re && el) { el.prepend(re.el); if (el.dataset.sig) el.dataset.sig += ":" + re.el.textContent; }
   if (GUEST() && el) for (const a of el.querySelectorAll(".md-att-dl, a[href^='/']")) a.classList.contains("md-att-dl") ? a.remove() : a.removeAttribute("href");
   // a project path opens in the same panel only inside the projects this link may read (S.app.guest.kb); any other stays as plain words
   if (GUEST() && el) for (const a of el.querySelectorAll("a.ref[data-kind=kbfile]")) {
@@ -505,10 +537,27 @@ export function tagChips(p) {
   }
   return chips.length ? h("div", { class: "msg-tags", "aria-label": "Tags" }, chips.map(([kind, label, to, title]) => h("a", { class: "msg-tag", "data-kind": kind, href: to, title }, h("span", null, label)))) : null;
 }
-function quote(p) {
+/** A message as one plain line, for a strip that points at it: no quote marks, no fence, an approval as its action. */
+export function plainOf(q) {
+  const line = wordAsked(q);
+  let t = displayText(shownAs(q)).replace(/^\s*>+ ?/gm, "").replace(/```(\w*)[^\n]*\n[\s\S]*?```/g, (m, k) => (k === "choose" ? "" : m));
+  if (line) t = t.replace("`" + line + "`", actionOf(line));
+  return mdPlain(t).replace(/\s+/g, " ").trim() || (/```choose/.test(q.text || "") ? tr("Questions") : "");
+}
+// Answers the person pressed that the dash posted for them (dash.py answers, and a card's one-tap choice): they read as the person's own message,
+// with only the answers. The post itself stays the dash's, unsigned, and the agent reads all of it.
+const MINE = new WeakMap();
+export function shownAs(p) {
+  if (!p || p.from !== "dash") return p;
+  const t = String(p.text || ""), one = ONE_TAP.exec(t), all = !one && ANSWER_TAIL.test(t) && isAnswers(p) ? answersShown(t) : "";
+  if (!one && !all) return p;
+  if (!MINE.has(p)) MINE.set(p, { ...p, from: "person", pressed: true, disp: one ? one[1] : all });
+  return MINE.get(p);
+}
+function quote(p, words = "") {
   const q = S.byId[p.reply_to];
   return h("button", { type: "button", class: "msg-q", title: q ? "Go to the message this answers" : `Answers post ${p.reply_to}, not loaded here`, onclick: () => jumper && jumper(p.reply_to) },
-    icon("reply"), h("b", null, q ? who(q.from) : "An earlier message"), h("span", { dir: "auto" }, q ? theirs(q, short(mdPlain(displayText(q)), 140)) : p.reply_to));
+    lookA() ? null : icon("reply"), h("b", null, q ? who(q.from) : "An earlier message"), h("span", { dir: "auto" }, words ? lit(short(words, 280)) : q ? theirs(q, short(plainOf(q), 140)) : lookA() ? null : p.reply_to));
 }
 
 // Copy the message's text. The tick shows for a moment, then the icon comes back.
@@ -636,10 +685,51 @@ function relayNote(p, opts = {}) {
       open && p.relay_why ? h("p", { class: "msg-relayed-why meta" }, `${by} says: ${p.relay_why}`) : null,
       open ? h("div", { class: "msg-b msg-relayed-b" }, markBody(mdIn(q, p))) : null));
 }
+// The app's own note under one of the person's messages: what a Needs you comment answers, the feedback form's page and picture, the boxes drawn on a
+// file, the file an Ask was about (dash.py attach). It is written for the agent; the chat shows one small line under that message, never a message of
+// its own (the person, 11281430c4d4 and 122519219a7b). A press opens the words cut short. The files keep their place under it.
+const NOTE_TAIL = /\n+\(Attached by the dash: [^\n]*Not a signed message\.\)\s*$/, NOTE_OPEN = new Set();
+const DONE_NOTE = /^✓ Done\. The person pressed Done /;
+export const isAppNote = p => p.from === "dash" && !!p.reply_to && (NOTE_TAIL.test(String(p.text || "")) || DONE_NOTE.test(String(p.text || "")));
+function noteWords(p) {   // [the app's words, what they are about]
+  const t = String(p.text || "").replace(NOTE_TAIL, "").trim();
+  let m = /^The person's message above answers this item[^\n]*:\n([\s\S]*)$/.exec(t);
+  if (m) return ["Answers", m[1].replace(/^> ?/gm, "").trim()];
+  if (/^Feedback on the app, from the /.test(t)) return ["From the feedback form", ""];
+  if ((m = /^Pictures of the boxes in the person's notes above(?: on (.+?))?: one per box/.exec(t))) return ["Your boxes", m[1] || ""];
+  if ((m = /^About (~\/.+?), open in the dash editor:/.exec(t))) return ["About", m[1]];
+  if (DONE_NOTE.test(t)) return ["Done", ""];
+  return ["", t];
+}
+function appNote(p, opts = {}) {
+  const [lead, about] = noteWords(p), open = NOTE_OPEN.has(p.id), plain = mdPlain(displayText({ ...p, text: about, disp: null }));
+  const words = [icon(lead === "Done" ? "check" : "reply"), h("span", null, lead ? h("b", null, lead) : null, lead && plain ? " " : null, plain ? h("span", { dir: "auto" }, lit(open ? plain : short(plain, 160))) : null)];
+  const line = plain ? h("button", { type: "button", class: "msg-note-l", "aria-expanded": String(open), title: open ? "Fold it back to one line" : "Show all of it",
+    onclick: (e, b) => { if (open) NOTE_OPEN.delete(p.id); else NOTE_OPEN.add(p.id); const n = appNote(p, opts); b.closest(".msg-note").replaceWith(n); n.querySelector(".msg-note-l")?.focus({ preventScroll: true }); } }, words) : h("p", { class: "msg-note-l" }, words);
+  return h("article", { class: "msg msg-note", tabindex: "-1", "data-key": p.id, "data-who": "sys", "aria-label": lead || "Note" }, h("div", { class: "msg-c" }, line, messageFiles(p)));
+}
 const STOP_OPTS = new Map();   // how each stop was last drawn (Retry, versions), for the redraw when its kept reply arrives
 // E203g: what it had started writing when you stopped it (kill_run keeps it with the steps, /api/ran returns it as said).
 function stoppedSaidText(p) { const e = RAN.get(p.id), t = e && e.v && e.v.said; return typeof t === "string" && t.trim() ? t : ""; }
 export { approvalLine };
+const saidNo = p => S.posts.find(q => q.th === p.th && q.from === "person" && q.reply_to === p.id && /^no[.!]?$/i.test(String(q.text || "").trim()));
+/** Just approved on root's page: sent, or still on its way to the board. */
+const onWay = p => `${tr("Approved")} · ${tr(approvalState(p) === "sent" ? "Sent" : "Sending\u2026")}`;
+/** Look A: the approval a message asks for, as the slim row a question has: the action in plain words, then how it stands. A press opens it over the
+ *  message box; where there's no such panel (the side chat, a list) the Approve button stands under the row. */
+function wordRow(p, line) {
+  const go = wordButton(p), waits = !!go && pendingCards(p.th).some(c => c.p.id === p.id), what = lit(actionOf(line));
+  if (waits) {
+    const yes = cardOrigin() && yesOn(p);   // they answered yes: only one held in root's box counts, and its record says so a moment later
+    if (yes && yes.state === "checking") return slimRow(what, yes.just ? onWay(p) : tr("Checking\u2026"));
+    if (cardOrigin() && DOCK.on(p)) return slimRow(what, yes ? tr("Not approved yet.") : dockHas(p) ? "" : tr("Waiting for your OK"), { onclick: () => openDock(p, "word"), title: tr("Approve over the message box") });
+    return [slimRow(what, yes ? tr("Not approved yet.") : ""), go];
+  }
+  const press = pressOf(p, line), no = press ? null : saidNo(p), newer = press || no ? null : newerCard(p);
+  if (press || no) return slimRow(what, `${tr(press ? "Approved" : "Not approved")} · ${clock((press || no).t)}`);
+  if (approvalState(p)) return slimRow(what, onWay(p));   // their post is here, root's record of it isn't yet
+  return newer ? slimRow(what, tr("Asked again below"), { onclick: () => jump(newer.p.id, newer.p.th) }) : slimRow(what, "");
+}
 /** On a post that asks for a `yes: …` line: Approve only while the card still waits (approvals.js pendingCards); once the person's press counts,
  *  a quiet "Approved · time". Asked again further down: a link to the message that has the button now (test round J22, 121220455df6). Withdrawn or
  *  sent as an ordinary message: nothing (their own line below says so). null for other posts.
@@ -649,18 +739,26 @@ export function wordAct(p) {
   if (stepAsk(p)) return slot(stepBar(p, shown => openPreview(items(p).slice(0, 1).map(it => ({ ...it, onshown: el => { whole(el); if (!el.querySelector(".rc-foldb")) shown(); } })), 0)));   // the Hive's message about a script: its own Approve and Deny (stepask.js)
   const line = wordAsked(p);
   if (!line) return null;
+  if (lookA()) return slot(wordRow(p, line));
+  const press = pressOf(p, line);
+  if (!press && approvalState(p)) return slot(h("p", { class: "msg-approved meta", role: "status" }, icon("check"), ` ${onWay(p)}`));
   if (!THREAD_ID.test(p.th || "") || pendingCards(p.th).some(c => c.p.id === p.id)) return slot(wordButton(p));
-  const norm = t => String(t || "").split(/\s+/).filter(Boolean).join(" ").toLowerCase(), words = norm(line);
-  const press = S.posts.filter(q => q.th === p.th && q.from === "person" && q.t >= p.t && norm(q.text) === words)
-    .find(q => approvalLine(q)?.dataset.tone === "good"), newer = press ? null : newerCard(p);
+  const newer = press ? null : newerCard(p);
   return slot(press ? h("p", { class: "msg-approved meta" }, icon("check"), ` Approved · ${clock(press.t)}`) : newer ? button("Approve on the newer message", () => jump(newer.p.id, newer.p.th),
     { kind: "quiet", size: "s", cls: "msg-newer", title: "Scroll the conversation to this card's message" }) : null);
+}
+/** A message's words without the raw approval line its row states: a line of its own goes, one inside a sentence keeps the action. */
+function dropWord(t, line) {
+  const code = "`" + line + "`", at = t.lastIndexOf(code) >= 0 ? code : (new RegExp("`\\s*" + line.split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+") + "\\s*`", "i").exec(t) || [""])[0];
+  if (!at) return t;
+  return t.split("\n").map(l => (l.includes(at) ? (/^[\s>*_-]*$/.test(l.replace(at, "").replace(/[.:]/g, "")) ? null : l.replace(at, "“" + actionOf(line) + "”")) : l)).filter(l => l !== null).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 export function message(p, opts = {}) {
   if (!S.app.app) return devMessage(p, opts);
   return opts.showThread === false ? inConversation(p.th, () => appMessage(p, opts)) : appMessage(p, opts);   // read in its own conversation, it names agents by their place there
 }
 function appMessage(p, opts) {
+  p = shownAs(p);
   const files = p.files || [], ws = opts.mark, docs = docCards(p);
   if (ws && ws.length && !OPEN.has(p.id) && readLen(displayText(p)) > LONG) {
     const lc = displayText(p).toLowerCase(), f = fold(displayText(p));
@@ -670,13 +768,17 @@ function appMessage(p, opts) {
   const call = phoneCall(p); if (call) return call;
   if (p.stopped && p.from === "dash" && EDIT.id !== p.id) return stoppedMark(p, opts);
   if (p.relay_of && EDIT.id !== p.id && !opts.side) return relayNote(p, opts);   // a post the Hive passed on is a quiet line, not a chat bubble (the person, 11281430c4d4)
+  if (isAppNote(p) && !opts.showThread) return appNote(p, opts);   // with every conversation in one list it keeps its head, which names the conversation
   if (EDIT.id !== p.id) { const ap = approvalLine(p); if (ap) return ap; }   // the person's yes:, yes, standing: or withdraw standing: as one line saying whether it counts
   const kind = SYS.has(p.from) || isScript(p.from) ? "sys" : p.from === "person" ? "me" : OUTSIDE.has(p.from) ? "out" : "agent";
   const asks = kind === "agent" && !simpleOn() && asksYou(p), split = kind === "agent" && !SOURCE.has(p.id) ? didSplit(p) : null;
   let q = split ? { ...p, disp: split.text } : p;
+  const asked = lookA() && EDIT.id !== p.id && kind === "agent" ? wordAsked(p) : null;
+  if (asked) q = { ...q, disp: dropWord(displayText(q), asked) };
   const boxes = boxesOn() && EDIT.id !== p.id ? boxIds(p.text) : [];   // a Python box inline (ui/pybox.js): the frame stands in for its line
   if (boxes.length) q = { ...q, disp: dropBoxLines(displayText(q)) };
   const inkOnly = inkFiles(p, files) && EDIT.id !== p.id && (q = { ...q, disp: inkText(displayText(q)) }, !q.disp.trim() && !docs.length && files.every(f => INKF.test(f.name)));
+  const said = EDIT.id === p.id ? editBox(p, opts) : (boxes.length || asked) && !q.disp ? null : body(q, ws);
   return h("article", { class: "msg", "data-ink-only": inkOnly ? "" : null, tabindex: "-1", "data-key": p.id, "data-who": kind, "data-cont": opts.cont ? "" : null, "data-report": displayText(p).length > LONG ? "" : null,
     "data-state": kind === "me" && p.interrupt ? "interrupt" : null, "data-asks": asks ? "" : null, "aria-label": `${who(p.from)}, ${stamp(p.t)}` },
     msgAvatar(p, kind),
@@ -686,8 +788,8 @@ function appMessage(p, opts) {
       messageHead(p, { ...opts, asks }),
       relayLine(p),
       rootApproval(p),   // rootwarden approved and did it: a card at the top of its reply (rootword.js)
-      p.reply_to ? quote(p) : null,
-      EDIT.id === p.id ? editBox(p, opts) : boxes.length && !q.disp ? null : body(q, ws),
+      p.reply_to && !(said && said.querySelector(".msg-q")) ? quote(p) : null,
+      said,
       boxes.length ? h("div", { class: "msg-boxes", "data-key": "boxes" }, boxes.map(id => boxEmbed(p.id, id))) : null,
       messageFiles(p, docs),
       kind === "agent" ? savedNote(p) : null,
@@ -735,7 +837,7 @@ function editButton(p, opts, kind = "quiet") {
   // Root's box on: a new version must be signed too, and the box can't hold an edit (aff3f 12011209a82e). Edit copies the words and opens
   // the box replying to this message: paste, change, send. The chat shows it as a reply, not as a version behind the arrows.
   if (boxOrigin()) return button("Edit", () => { copyText(typedText(p).replace(/^@new\s+/, "")).catch(() => {}); replyTo(p); },
-    { size: "s", kind, icon: "edit", cls: "msg-vact msg-edit", title: "Copies your words and opens your signed box replying to this message: paste them, change them and send" });
+    { size: "s", kind, icon: "edit", cls: "msg-vact msg-edit", title: "Copies your words and replies to this message: paste them, change them and send" });
   return button("Edit", () => { Object.assign(EDIT, { id: p.id, text: typedText(p).replace(/^@new\s+/, ""), err: "", busy: false, focused: false }); opts.redraw && opts.redraw(); }, { size: "s", kind, icon: "edit", cls: "msg-vact msg-edit", title: "Change this message and get a new answer; the old one stays behind the arrows" });
 }
 async function retry(p, root, e) {
@@ -1038,7 +1140,7 @@ function devMessage(p, opts) {
  *  message that didn't go must still say what it asks about (12232044334c). */
 function quoted(it) {
   const q = it.quote, words = q ? short(mdPlain(inConversation(it.th, () => labelCodes(String(q.text || "")))), 140) : "";
-  return words ? h("div", { class: "msg-q", "data-static": "" }, icon("reply"), q.who ? h("b", null, inConversation(it.th, () => labelCodes(q.who))) : null, h("span", { dir: "auto" }, lit(words))) : null;
+  return words ? h("div", { class: "msg-q", "data-static": "" }, lookA() ? null : icon("reply"), q.who ? h("b", null, inConversation(it.th, () => labelCodes(q.who))) : null, h("span", { dir: "auto" }, lit(words))) : null;
 }
 /** A message on its way: {lid, text, files:[File], url per image, state: sending|sent|failed, err}. actions: {retry, edit, discard}
  *  Failed (R7): the bubble turns red and one line says why, with Try again and Copy text; Discard drops it. */
@@ -1049,13 +1151,14 @@ export function localMessage(it, { retry, edit, discard }) {
   const ink = inkOf(it.files), said = ink.size ? inkText(it.text) : it.text, files = ink.size ? it.files.filter(f => !INKF.test(f.name)) : it.files;
   // Root's box sends files with no words as "A file.", "N files." or only the picked "@name " (a typed one has no space after it): its stand-in, not the
   // person's words, so it isn't shown, as displayText does for the post; the files themselves are (rootbox.js filesFor; 12231321dd8d).
-  const text = it.boxed && /^(?:A file\.|\d+ files\.|@[\w.:-]+ )$/.test(said) ? "" : said;
+  const text = it.boxed && /^(?:A file\.|\d+ files\.|@[\w.:-]+ )$/.test(said) ? "" : answersShown(said) || said;
+  const about = it.reply ? inConversation(it.th, () => h("div", { class: "msg-q", "data-static": "" }, lookA() ? null : icon("reply"), h("b", null, who(it.reply.from)), h("span", { dir: "auto" }, theirs(it.reply, short(plainOf(it.reply), 140))))) : quoted(it);
   const kids = [
     h("div", { class: "msg-h" }, h("b", { class: "msg-me" }, "You"),
       it.to && !simpleOn() ? [h("span", { class: "msg-to" }, "to"), it.to === "new" ? h("span", { class: "muted" }, "a new agent") : agentRef(it.to)] : null,
       h("span", { class: "msg-end" }, h("time", { class: "meta num msg-time" }, clock(it.t)))),
-    it.reply ? h("div", { class: "msg-q", "data-static": "" }, icon("reply"), h("b", null, who(it.reply.from)), h("span", { dir: "auto" }, theirs(it.reply, short(mdPlain(displayText(it.reply)), 140)))) : quoted(it),
-    text.trim() ? h("div", { class: "msg-b" }, markdown(text)) : null,
+    lookA() && text.trim() ? null : about,
+    text.trim() ? h("div", { class: "msg-b" }, lookA() ? about : null, markdown(text)) : null,
     ink.size || files.length ? h("div", { class: "msg-files" }, ink.size ? inkLine({ th: it.th, id: null, from: "person" }, ink, true) : null, files.map(f => f.url
       ? h("span", { class: "msg-thumb" }, h("img", { src: f.url, alt: f.name }), h("span", null, f.name))
       : h("span", { class: "msg-file" }, h("b", null, badgeOf(f.name)), h("span", null, h("span", { class: "msg-fn" }, lit(f.name)), h("span", { class: "meta" }, fsize(f.size)))))) : null,
@@ -1123,7 +1226,7 @@ function helperFold(k, opts) {
     h("summary", null, icon("chevron-right"),
       h("span", { class: "avs" }, [asker, helper].filter(Boolean).map(x => agentAvatar(x, { size: "s" }))),
       h("span", { class: "cm-helper-t" }, h("b", null, capFirst(agentLabel(asker))), helper ? " asked a helper: " : " started: ", lit(task.length > 70 ? short(task, 70) : task)),
-      h("span", { class: "meta cm-helper-m" }, `${n} ${n === 1 ? "message" : "messages"} · last: ${short(mdPlain(displayText(lastP)).replace(/\s+/g, " "), 60)}`),
+      h("span", { class: "meta cm-helper-m" }, `${n} ${n === 1 ? "message" : "messages"} · last: ${short(labelCodes(mdPlain(displayText(lastP)).replace(/\s+/g, " ")), 60)}`),
       h("span", { class: "meta num cm-helper-when" }, span)),
     h("div", { class: "cm-helper-b" }));
   if (HELP_OPEN.has(k.name)) { d.open = true; fill(d); }

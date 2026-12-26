@@ -28,8 +28,9 @@ async function keepLoaded(c) {
 }
 self.addEventListener("activate", e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== SHARED && k !== PARTS).map(k => caches.delete(k)))).then(() => self.clients.claim())));
-const SLOW_MS = 3000, isApp = u => ["./", "index.html"].some(p => new URL(p, self.location.href).pathname === u.pathname);   // not a shared page or a TV page
-const cacheable = u => u.origin === self.location.origin && !/\/(api|login|logout|events|stream|files|share)(\/|$)/.test(u.pathname);
+const SLOW_MS = 3000, isApp = u => ["./", "index.html", "home/"].some(p => new URL(p, self.location.href).pathname === u.pathname);   // not a shared page or a TV page
+const atHome = u => u.pathname.startsWith(new URL("home/", self.location.href).pathname);   // the home page (modules/front): only its own copy stands in for it, the app's page would look for its files under /home/
+const cacheable = u => u.origin === self.location.origin && !/\/(api|login|logout|events|stream|files|share|home\/img)(\/|$)/.test(u.pathname);   // home/img: those never change, so the browser keeps them itself
 self.addEventListener("fetch", e => {
   const r = e.request;
   if (r.method === "POST" && new URL(r.url).pathname.endsWith("/" + SHARE_IN)) { e.respondWith(shareIn(r)); return; }
@@ -41,7 +42,7 @@ self.addEventListener("fetch", e => {
     if (res.ok && res.type === "basic") { const copy = res.clone(); caches.open(CACHE).then(c => c.put(r, copy)).catch(() => {}); }
     return res;
   });
-  const saved = () => caches.match(r, { ignoreSearch: r.mode !== "navigate" }).then(m => m || (r.mode === "navigate" ? caches.match("index.html") : undefined));
+  const saved = () => caches.match(r, { ignoreSearch: r.mode !== "navigate" }).then(m => m || (r.mode === "navigate" && !atHome(u) ? caches.match("index.html") : undefined));
   const answer = net.catch(() => saved().then(m => m || Response.error()));
   // Opening the app on a link that is connected but dead: the saved copy after 3 s, when there is one. The answer is still kept when it comes, for the next time.
   if (r.mode !== "navigate" || !isApp(u)) { e.respondWith(answer); return; }

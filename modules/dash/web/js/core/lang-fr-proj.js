@@ -1,5 +1,6 @@
 // fr: Settings › Projects, export a project and bring one in (settings.js projectsBlock, projJob); product-test rung, 2026-11-27.
 // Exact English keys; the patterns are the status lines with a project or file name in them.
+const pl = (n, one, many) => (n === "1" || n === "0" ? one : many);
 const W = {
   // E207: the line in a conversation's reply place while it shows the copy kept on this device (views/comms.js readOnly)
   "Offline. This is the copy kept on this device, read only; replies need a connection.": "Hors ligne. C'est la copie gardée sur cet appareil, en lecture seule ; répondre demande une connexion.",

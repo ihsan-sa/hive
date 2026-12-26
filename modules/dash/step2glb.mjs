@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { faceColours } from "./stepcolour.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const [inp, out] = process.argv.slice(2);
@@ -23,6 +24,7 @@ async function readOcct(buf) {
   const r = occt.ReadFile(fmt, buf, { linearUnit: "millimeter", linearDeflectionType: "bounding_box_ratio", linearDeflection: 0.001, angularDeflection: 0.5 });
   if (!r || !r.success) throw new Error("OpenCASCADE couldn't read this file");
   TREE = r.root || null;
+  if (fmt === "step") try { faceColours(Buffer.from(buf.buffer, buf.byteOffset, buf.length).toString("latin1"), r.meshes); } catch (e) { console.error("face colours: " + (e.message || e)); }   // the shape is right without them
   return r.meshes.map(m => {
     const idx = m.index.array, base = m.color || GREY, by = new Map();
     const faces = m.brep_faces && m.brep_faces.length ? m.brep_faces : [{ first: 0, last: idx.length / 3 - 1, color: null }];

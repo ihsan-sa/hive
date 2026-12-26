@@ -36,6 +36,7 @@ export const clock = fmt({ hour: "numeric", minute: "2-digit" });
 export const dayName = fmt({ weekday: "short", month: "short", day: "numeric" });
 export const stamp = t => dayName(t) + " " + clock(t);
 export const hourLabel = fmt({ hour: "numeric" });
+export const weekday = fmt({ weekday: Array.isArray(LOC) ? "short" : "long" });   // "Wed" in English; the language tables build their sentence on the whole word
 /** The start and the end of a text as one line for a reply or quote chip: about the first 140 characters, " … ", about the last 60 (all of it up to 201). Cuts between words where there is one to cut at, and never mid-character. */
 export function excerpt(s, head = 140, tail = 60) {
   const f = Array.from(String(s || "").replace(/\s+/g, " ").trim());

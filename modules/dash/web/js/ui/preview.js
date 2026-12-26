@@ -22,6 +22,7 @@ const GUESTPV = () => !!(S.app && S.app.guest);
 /** A file's kind, from its name: picks the renderer and the badge. */
 const CAD_ON = (() => { try { return localStorage.getItem("h2-cad") !== "0"; } catch { return true; } })();   // the KiCad viewer (preview/cad.js); localStorage h2-cad=0 turns it off
 export const KINDS = [
+  ["guide", /\.guide\.json$/i, "GUIDE"],   // a build shown step by step in 3D (preview/guide.js)
   ["kicad", CAD_ON ? /\.(kicad_pcb|kicad_sch)$/i : /^$/, "KICAD"],
   ["image", /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i, "IMG"],
   ["model3d", /\.(step|stp|iges|igs|stl|wrl|glb|gltf|3mf|obj)$/i, "3D"],   // turned, zoomed and panned in preview/model3d.js
@@ -329,7 +330,7 @@ export function autoFiles(key) {
   }), 500);
 }
 // Room for the small Files list (208px wide, 16px in from the right: components.css) clear of the message column and the box under it, with a gap.
-const FILES_W = 208 + 16 + 16, SIDE_W = 320;
+const FILES_W = 208 + 16 + 16, SIDE_W = 380, SIDE_OVER = 320;   // SIDE_OVER: opened by hand where there is less room than that, it covers the messages
 function roomRight() {
   let right = 0;
   for (const m of document.querySelectorAll("#main .cm-msgs .msg,#main .cm-convo .cp-box")) right = Math.max(right, m.getBoundingClientRect().right);
@@ -337,12 +338,18 @@ function roomRight() {
 }
 export function filesRoom() { return roomRight() >= FILES_W; }
 const besideRoom = () => sideOn() && innerWidth >= 1100 && filesRoom();
-// The small list sits just under the conversation's head, whose controls it covered when placed by a fixed offset (the top bar's height changes).
-// The chat's panel takes the room there is beside the messages, up to SIDE_W; opened by hand where there is none, it covers them at that width.
+// The small list sits just under the head's controls that stand above it, not under the whole head: its second line is mostly the status on the left,
+// and the card hung a line lower than it had to (12251959cc05). The chat's panel takes the room there is beside the messages, up to SIDE_W.
+function underControls(head, w) {
+  const left = innerWidth - w - 24, all = head.getBoundingClientRect(); let end = 0;
+  for (const el of head.querySelectorAll("button,a,input,h1,h2")) { const b = el.getBoundingClientRect(); if (b.width && b.height && b.right > left && b.top < all.bottom && getComputedStyle(el).visibility !== "hidden") end = Math.max(end, b.bottom); }
+  return Math.min(all.bottom, end || all.bottom);
+}
 function placeFiles() {
   const head = P.root && document.querySelector("#main .cm-head");
-  if (head) P.root.style.setProperty("--files-top", Math.round(head.getBoundingClientRect().bottom + 8) + "px");
-  if (P.root && sideOn()) P.root.style.setProperty("--files-w", (P.hand ? SIDE_W : Math.max(208, Math.min(SIDE_W, Math.floor(roomRight() - 32)))) + "px");
+  const w = sideOn() ? Math.max(P.hand ? SIDE_OVER : 208, Math.min(SIDE_W, Math.floor(roomRight() - 32))) : 208;
+  if (P.root && sideOn()) P.root.style.setProperty("--files-w", w + "px");
+  if (head) P.root.style.setProperty("--files-top", Math.round(underControls(head, w) + (document.documentElement.dataset.look === "a" ? 0 : 8)) + "px");   // look A's own margin is 8 px more
   if (P.root) clearBox();
 }
 // Where the card stands over the prompt box's side of the chat (a window too narrow for both), it ends above the box: Send and the model picker stay free.
@@ -420,7 +427,7 @@ export function closePreview() {
 // The word for a file's kind, first in the header's meta line (R7: "Type · size · from agent, when").
 const TYPE = { image: "Image", svg: "Drawing", video: "Video", audio: "Sound", pdf: "PDF", html: "Web page", md: "Note", table: "Table", notebook: "Notebook",
   json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Change", mermaid: "Diagram", latex: "LaTeX", plot: "Traces", chip: "Chip layout",
-  spice: "Circuit", code: "Code", text: "Text", kicad: "KiCad design", model3d: "3D model", gerber: "Gerber file" };
+  spice: "Circuit", code: "Code", text: "Text", kicad: "KiCad design", model3d: "3D model", gerber: "Gerber file", guide: "Assembly guide" };
 export const typeOf = name => TYPE[kindOf(name)] || "File";
 function header(it, r) {
   const n = P.items.length, k = keyOf(it), src = MODE.get(k) === "src";
@@ -766,7 +773,7 @@ addEventListener("keydown", e => {
   if (document.querySelector(".avs-w:hover:not([data-shut]), .avs-w:focus-within:not([data-shut])")) return;   // an avatar stack's list is open under the pointer or focus: it closes first (refs.js, WCAG 1.4.13)
   if (P.list && P.auto && !P.hand && sideOn() && !P.root.querySelector(".pv-menu:not([hidden])")) return;   // the chat's own panel is part of the page: its × or the head's button closes it
   if (e.target.closest && e.target.closest(".pv-ed")) return;   // in the editor: Escape is the editor's (it never closes the panel over your text)
-  if (P.root.querySelector(".cad-pane:not([hidden])>[data-sel]:not(.m3d), .cad[data-cmp], .cad[data-room], .dgn-name[aria-expanded=true]")) return;   // a design has something selected or marked, two revisions compared, its drawer or its list of designs open: its Escape clears that first (preview/design.js, cad.js)
+  if (P.root.querySelector(".cad-pane:not([hidden])>[data-sel]:not(.m3d), .cad[data-cmp], .cad[data-room], .cad[data-studio], .dgn-name[aria-expanded=true]")) return;   // a design has something selected or marked, two revisions compared, its drawer or its list of designs open: its Escape clears that first (preview/design.js, cad.js)
   if (P.root.querySelector("[data-boxing]")) return;   // a box being drawn: markup.js's Escape stops drawing first
   const nb = [...P.root.querySelectorAll(".m3d-hint:not([hidden]),.m3d-ask,.m3d-edit,.m3d-morew:has(>.m3d-menu:not([hidden]))")].find(x => x._shut && x.getClientRects().length);
   if (nb) { e.preventDefault(); e.stopPropagation(); nb._shut(); return; }   // a comment on a board or 3D model being written, or its spot being picked, or a 3D model's More menu open: Escape shuts that first (preview/notebox.js, model3d.js)

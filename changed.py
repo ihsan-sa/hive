@@ -53,6 +53,8 @@ SECRET = re.compile(r"gh[pousr]_\w{20,}|github_pat_\w{20,}|sk-[\w-]{20,}|xox[abp
 STAMP = re.compile(r"(last )?(updated|checked|verified|reviewed|as of)\b([\W\dtz]|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)*(by \S+)?")
 
 
+WAIT = 5     # seconds for another call's lock; giving up forgets what this call read, and the hook has 10 in all
+
 def mode():
     try: return json.loads((CORE / "config.json").read_text()).get("changed_note", True)
     except (OSError, ValueError): return None
@@ -325,10 +327,12 @@ def note(name, payload, quiet=lambda: False, now=None):
     now, sid = now or time.time(), payload.get("session_id")
     DIR.mkdir(parents=True, exist_ok=True, mode=0o700)               # it holds page text
     with (DIR / (re.sub(r"[^\w.-]", "_", name) + ".json")).open("a+") as f:
-        for _ in range(40):                # two calls of one agent can end together
+        until = time.monotonic() + WAIT    # several calls of one agent can end together
+        while True:
             try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); break
-            except OSError: time.sleep(.05)
-        else: return ""
+            except OSError:
+                if time.monotonic() > until: return ""
+                time.sleep(.05)
         f.seek(0); before = f.read()
         try: st = json.loads(before)
         except ValueError: st = {}

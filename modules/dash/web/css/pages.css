@@ -137,4 +137,11 @@
 .order-items{margin:0;padding-left:1.2em;color:var(--ink);overflow-wrap:anywhere}
 .order-host,.order-meta{font-size:var(--fs-small);overflow-wrap:anywhere}
 .order-note{overflow-wrap:anywhere}   /* a note or reason with a long word wraps instead of widening the card (long walk, 390, 2026-11-26) */
+.order-cart{display:grid;gap:var(--s4);min-width:0}   /* the card that fills the factory's cart (ui/ordercart.js) */
+.cart-said{display:grid;gap:var(--s2);padding-left:var(--s3);border-left:2px solid var(--line-2,var(--line));overflow-wrap:anywhere}   /* the agent's own words, apart from the app's */
+.cart-do,.cart-step{display:grid;gap:var(--s3);justify-items:start;min-width:0}
+.cart-do>*,.cart-step>*{max-width:100%;margin:0}
+.order-cart{margin-top:var(--s3)}
+.cart-out .btn{margin-left:-12px}   /* its words start at the card's left edge: a quiet button shows no box */
+.cart-total b{font-size:var(--fs-title,1.25em);font-variant-numeric:tabular-nums}
 .order-meta .order-soon{color:var(--accent-ink);font-weight:var(--w-semi,600)}   /* needed within 2 days: amber text, 7.3:1 (integrations rung 52) */

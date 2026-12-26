@@ -1,22 +1,26 @@
-// The one place a question is answered in its chat (look A): the words, who asked and when, and the same buttons its row has on every other page,
+// The one place a question is answered in its chat (look A): the words, when it was asked, and the same buttons its row has on every other page,
 // over the message box. The strip's "waits for your answer", the open list and the side panel's section stand down for what it shows (12250307cc28).
 import { h, tr } from "../core/dom.js";
 import { S, can, emit } from "../core/store.js";
-import { isAgent, agentLabel, inConversation, sameAct, stepLine, displayText } from "../core/model.js";
+import { agentish, agentLabel, capFirst, inConversation, sameAct, stepLine, displayText } from "../core/model.js";
 import { mdPlain } from "../core/format.js";
 import { waitsIn, asksThem, opensAt } from "../core/needs.js";
 import { answerer, lineText, rowLift } from "../views/comms.js";
-import { decideBar, needKind } from "./quick.js";
+import { decideBar, needKind, picksToo } from "./quick.js";
 import { pickBar, picked, pickSent } from "./pick.js";
 import { button } from "./kit.js";
+import { foldButton, foldLine, rowKeys } from "./optrow.js";
 import { when } from "./when.js";
 import { lookA } from "./looka.js";
 
 const AT = new Map();     // conversation -> key of the question shown, when there are several
+const DOWN = new Set();   // questions folded to one line on the box
 const FULL = new Set();   // questions opened past their four lines
 // not the row's own number (w.nth): that is its place in the list, which a newer question changes
 const keyOf = (w, all) => { const k = w.key || w.th + ":" + (w.post || w.src); return all.some(o => o !== w && o.post === w.post) ? k + ":" + String(w.text || "").slice(0, 80) : k; };
-const LONG = 280;
+const long4 = t => t.length > (innerWidth < 640 ? 170 : 340);   // about four lines of the card at this width
+/** The question without the options written into it, "Which order? (a) both, (b) one": they are rows of their own under it. */
+const stem = t => { const m = /^(.{12,}?)[\s:,;–-]*(?:^|[\s:])\(?([a1])[).]\s.+?[\s,;]\(?(b|2)[).]\s/is.exec(t); return m && "a1".indexOf(m[2].toLowerCase()) === "b2".indexOf(m[3].toLowerCase()) ? m[1] + (/\?\s*$/.test(t) && !/[?.!]$/.test(m[1]) ? "?" : "") : t; };
 /** The post that asks: the one the row stands on, or the one it opens (a row from the asks register has the person's own message as its post). */
 const askOf = x => (x.st && x.st.post && x.st.post.id) || opensAt(x.w) || null;
 
@@ -32,6 +36,10 @@ export function chatAsks(th) {
 }
 /** Does the card already show what this post asks? */
 export const cardHas = (asks, p) => asks.some(a => a.id === p.id || a.x.w.post === p.id || (stepLine(p) && sameAct(mdPlain(a.x.text).replace(/^[^:]{0,60}:\s*/, ""), stepLine(p))));
+/** Did the person already put this post's ask away (Done, Not needed, Later), or did the look fold it? Then the open list over the box doesn't bring it back:
+ *  the card above went on the press and the same ask stood there again in other colours (12251932e3da). A put-away older than the post doesn't count. */
+export const putOff = (th, p) => ((S.foci && S.foci.later) || []).some(e => e && (e.key === "p:" + p.id || ((e.at || 0) * 1e3 >= p.t && e.th === th && stepLine(p) && sameAct(String(e.text || "").replace(/^[^:]{0,60}:\s*/, ""), stepLine(p)))))
+  || waitsIn(th).some(x => x.where === "aside" && x.w.post === p.id);
 /** The asking message keeps no second set of answer buttons while the card has them; one already tapped there keeps its countdown and Undo. */
 export function hushPicks(box, asks) {
   for (const el of box.querySelectorAll(".msg [data-pick]")) el.toggleAttribute("data-dup", !picked({ id: el.dataset.pick }) && asks.some(a => a.id === el.dataset.pick));
@@ -39,20 +47,19 @@ export function hushPicks(box, asks) {
 
 export function askCard(th, asks, { jump }) {
   if (!asks.length) return null;
-  const i = Math.max(0, asks.findIndex(a => a.key === AT.get(th))), { key, id, x } = asks[i], w = x.w;
-  AT.set(th, key);   // a newer question joins the count: it never takes the place of the one being read or pressed
-  const p = (id && S.byId[id]) || null, who = (x.st && x.st.who) || (p && isAgent(p.from) ? p.from : null);
-  // a row made from the post itself starts with who asks, which the line above says
-  const lift = rowLift({ text: x.text, say: x.say }).text, text = x.src === "live" && !x.say ? lift.replace(/^[^:\n]{0,60}:\s*/, "") : lift, long = text.length > LONG, full = FULL.has(key);
-  const own = p && isAgent(p.from) && (picked(p) || needKind(w) !== "choice") ? pickBar({ ...p, disp: displayText(p) }, { cls: "ask-pk" }) : null;
-  return h("section", { class: "ask-card", "data-key": "ask:" + th, "aria-label": tr("Needs you") },
-    h("div", { class: "ask-in", "data-key": key, "data-asks": id },
-      h("div", { class: "ask-h meta" }, h("b", null, tr("Needs you")),
-        who ? h("span", { class: "ask-who", title: who }, inConversation(th, () => agentLabel(who))) : null, x.t ? when(x.t) : null,
-        p && p.th === th ? button("Show", () => jump(id), { kind: "quiet", size: "s", cls: "ask-show", title: "Show this message in the conversation" }) : null,
-        asks.length > 1 ? h("span", { class: "ask-n" }, h("span", { class: "num" }, `${i + 1}/${asks.length}`),
-          button("Next", () => { AT.set(th, asks[(i + 1) % asks.length].key); emit({ needs: true }); }, { kind: "quiet", size: "s", cls: "ask-next", title: tr("Next question") })) : null),
-      h("p", { class: "ask-q", "data-long": long && !full ? "" : null }, lineText(text, { pill: false })),
-      long ? button(full ? "Show less" : "Show the whole question", () => { full ? FULL.delete(key) : FULL.add(key); emit({ needs: true }); }, { kind: "quiet", size: "s", cls: "ask-more" }) : null,
-      own, h("div", { class: "ask-b" }, decideBar(w, answerer(w)))));
+  const i = Math.max(0, asks.findIndex(a => a.key === AT.get(th))), n = asks.length, { key, id, x } = asks[i], w = x.w, go = d => () => { AT.set(th, asks[(i + d + n) % n].key); emit({ needs: true, dock: true }); };
+  AT.set(th, key);
+  const p = (id && S.byId[id]) || null, who = (x.st && x.st.who) || (p && agentish(p.from) ? p.from : null);
+  const lift = rowLift({ text: x.text, say: x.say }).text, whole = x.src === "live" && !x.say ? lift.replace(/^[^:\n]{0,60}:\s*/, "") : lift, kind = needKind(w), text = kind === "choice" ? stem(whole) : whole, long = long4(text), full = FULL.has(key);
+  const sec = (...kids) => h("section", { class: "ask-card dock", "data-key": "ask:" + th, "data-down": DOWN.has(key) ? "" : null, "aria-label": tr("Needs you"), onkeydown: rowKeys }, ...kids);
+  if (DOWN.has(key)) return sec(foldLine(lineText(text.length > 160 ? text.slice(0, 160) : text, { pill: false }), () => { DOWN.delete(key); emit({ dock: true }); }, "fold:" + key));
+  const own = p && agentish(p.from) && picksToo(w, p) ? pickBar({ ...p, disp: displayText(p) }, { cls: "ask-pk" }) : null;
+  // the time ends the question, small and grey, and goes to the message that asks. Only a long question keeps a line of its own for it, with Read more
+  const at = !x.t ? null : p && p.th === th ? h("button", { class: "ask-show", type: "button", title: tr("Show this message in the conversation"), onclick: () => jump(id) }, when(x.t)) : when(x.t);
+  return sec(h("div", { class: "ask-in qp", "data-key": key, "data-asks": id },
+    h("div", { class: "qp-h" }, h("p", { class: "ask-q qp-q", dir: "auto", "data-long": long && !full ? "" : null, "data-para": text.length > 80 ? "" : null, title: who ? inConversation(th, () => capFirst(agentLabel(who))) : null }, lineText(text, { pill: false }), long ? null : [" ", at]),
+      h("div", { class: "qp-nav ask-n" }, n > 1 ? [button("Previous question", go(-1), { kind: "icon", size: "s", icon: "chevron-left", cls: "ask-prev" }), h("span", { class: "qp-n num" }, tr(`${i + 1} of ${n}`)),
+        button("Next question", go(1), { kind: "icon", size: "s", icon: "chevron-right", cls: "ask-next" })] : null, foldButton(() => { DOWN.add(key); emit({ dock: true }); }))),
+    long ? h("div", { class: "qp-note ask-h" }, at, button(full ? "Show less" : "Read more", () => { full ? FULL.delete(key) : FULL.add(key); emit({ needs: true, dock: true }); }, { kind: "quiet", size: "s", cls: "ask-more" })) : null,
+    own, decideBar(w, answerer(w), { panel: true })));
 }

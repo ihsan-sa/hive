@@ -17,7 +17,7 @@ const msgW = (head, mine, who) => {
   s = s.trim();
   return head && head.indexOf("·") < 0 ? s : s.charAt(0).toUpperCase() + s.slice(1);
 };
-export default {
+const SELF = {
   "How to update": "Cara memperbarui",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "Tautan ini sudah dimatikan. Anda masih bisa membaca isinya di sini, tetapi tidak akan ada pesan baru yang masuk.",
   "Can't reach the conversation right now. Trying again…": "Tidak dapat menjangkau percakapan saat ini. Mencoba lagi…",
@@ -133,6 +133,9 @@ export default {
   "Ink on a message": "Tinta di sebuah pesan",
   "Ink on the whiteboard": "Tinta di papan tulis",
   "Ink on your message": "Tinta di pesan Anda",
+  "this Hive's settings file (settings.json)": "file pengaturan Hive ini (settings.json)",
+  "this Hive's core/config.json, as spawn_model": "core/config.json Hive ini, sebagai spawn_model",
+  "If agents fail to start after a change, your plan may not include that model, so choose another.": "Jika agen gagal mulai setelah perubahan, paket Anda mungkin tidak mencakup model itu, jadi pilih yang lain.",
   "It applies to agents started after you change it: an agent that has already run keeps its own model, which you can change in its panel.": "Berlaku untuk agen yang dimulai setelah Anda mengubahnya: agen yang sudah pernah berjalan tetap memakai modelnya sendiri, yang dapat Anda ubah di panelnya.",
   "It applies to new agents, and to agents nobody chose a model for the next time they wake. An agent given a model of its own, in a message or its panel, keeps it.": "Berlaku untuk agen baru, dan untuk agen yang belum dipilihkan model saat bangun berikutnya. Agen yang diberi model sendiri, lewat pesan atau panelnya, tetap memakainya.",
   "It didn't start.": "Tidak dapat dimulai.",
@@ -484,10 +487,18 @@ export default {
     [/^Nothing has been asked in Link and nothing is paid\. Reply in the thread with 1, 2 or 3; (.+) goes on from your answer\.$/, "Belum ada yang diminta di Link dan belum ada yang dibayar. Balas di utas dengan 1, 2, atau 3; $1 melanjutkan dari jawaban Anda."],
     [/^(?:(\d+) )?messages aren't shown here because they may have grades in them\.$/, (m, n) => n ? `${n} pesan tidak ditampilkan di sini karena mungkin berisi nilai kuliah.` : "pesan tidak ditampilkan di sini karena mungkin berisi nilai kuliah."],
     [/^(?:(\d+) )?agents working$/, (m, n) => n ? `${n} agen bekerja` : "agen bekerja"],
-    [/^(\d*)% left this week(?: · 5h (\d+)%)?(?: · out in (.+))?$/, (m, n, h, o) => "@N@% tersisa minggu ini".replace("@N@", n) + (h ? " · 5h " + h + "%" : "") + (o ? " " + "· habis dalam @D@".replace("@D@", o === "under a minute" ? "kurang dari semenit" : o) : "")],
+    [/^Usage: not known yet$/, "Pemakaian: belum diketahui"],
+    [/^Claude hasn't said yet how much is left\. It shows here after the first reading\. Open Usage$/, "Claude belum memberi tahu berapa yang tersisa. Akan tampil di sini setelah pembacaan pertama. Buka Pemakaian"],
+    [/^Usage: (\d+)% left(, enough for| this week)(?: this week)?$/, (m, n, w) => "Pemakaian: sisa " + n + "%" + (w[0] === "," ? ", cukup untuk minggu ini" : " minggu ini")],
+    [/^Usage: (\d+)% left, may run out in (an hour|6 days)$/, (m, n, w) => "Pemakaian: sisa " + n + "%" + (w[0] === "a" ? ", bisa habis dalam satu jam" : ", bisa habis dalam sekitar 6 hari")],
+    [/^Usage: (\d+)% left, may run out by (.+)$/, (m, n, x) => "Pemakaian: sisa " + n + "%" + ", bisa habis sebelum pukul " + x],
+    [/^Usage: (\d+)% left, may run out on (.+)$/, (m, n, x) => "Pemakaian: sisa " + n + "%" + ", bisa habis hari " + x],
+    [/^Usage: (\d+)% left, more at (.+)$/, (m, n, x) => "Pemakaian: sisa " + n + "%" + ", bertambah pukul " + x],
     [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
     [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Tidak ada kata yang terdengar dalam rekaman itu. Rekaman dilampirkan sebagai memo suara, jadi tidak hilang. Kirim, atau hapus."],
     [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Itu tidak terdengar seperti suara Anda yang terdaftar, jadi tidak ada kata yang ditambahkan. Rekaman dilampirkan sebagai memo suara, jadi tidak hilang. Kirim, atau hapus."],
     [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "Suara tidak dapat diubah menjadi teks (@X@), jadi rekaman dilampirkan sebagai memo suara. Kirim, atau hapus.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "transkripsi memakan waktu lebih dari 30 menit" : x)],
+    [/^Saved in (.+?)\. (It applies .+?) (If agents fail to start after a change, .+)$/s, (_, w, n, f) => `Disimpan di ${SELF[w] || w}. ${SELF[n] || n} ${SELF[f] || f}`],   // setup.js modelPart
   ],
 };
+export default SELF;

@@ -216,7 +216,7 @@ onOwnFail(() => {
   soon = setTimeout(() => { soon = 0; if (hiveAway || cur !== page || document.hidden) return; if (cur.poll) cur.poll.run(ctx); if (cur.back) cur.back(ctx); }, soonWait);
 });
 subscribe(w => {
-  markRoute(); schedule(false);
+  markRoute(); schedule(!!w?.dock);   // the panel over the box: always the person's own press, so it doesn't wait for the pause in typing (Enter in Other)
   if (w?.failed) hiveAway = true;
   else if (w?.live && hiveAway) { hiveAway = false; if (S.foci !== undefined) loadFoci(true); if (S.needsYou !== undefined) loadNeedsYou(true); if (cur.poll) cur.poll.run(ctx); if (cur.back) cur.back(ctx); }   // the Hive came back: the shared reads and the open page read now, or Needs you would say "couldn't refresh" for up to five more minutes; a page with no poll that reads on enter names its read as back
 });

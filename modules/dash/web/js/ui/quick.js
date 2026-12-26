@@ -5,27 +5,31 @@ import { h, tr, answerNo } from "../core/dom.js";
 import { S, post, emit } from "../core/store.js";
 import { postHref, go } from "../core/router.js";
 import { displayText, agentish, threadTitle, sameAct, stepLine } from "../core/model.js";
-import { focusById, focusName, loadFoci, pills } from "../core/foci.js";
+import { focusById, focusName, holdMove, loadFoci, pills } from "../core/foci.js";
 import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
 import { lookA } from "./looka.js";
-import { askId, laterKey, laterOf, rowWords, opensAt, actOf, waitKind } from "../core/needs.js";
+import { askId, laterKey, laterOf, rowWords, answerOf, opensAt, actOf, waitKind } from "../core/needs.js";
 import { readChoices, kindOf, asksYes } from "../core/choices.js";
-import { OUT, answer, answerFor, actions, notSent, replyTo, focusComposer, aimReply, yesNoFor } from "./composer.js";
+import { OUT, answer, answerFor, actions, notSent, replyTo, focusComposer, aimReply, yesNoFor, yesNoSay } from "./composer.js";
 import { openPreview, previewKey } from "./preview.js";
-import { boxOrigin, boxTakes } from "./rootbox.js";
+import { picked } from "./pick.js";
+import { boxOrigin, boxTakes, boxYes } from "./rootbox.js";
 import { markdown } from "./markdown.js";
 import { button } from "./kit.js";
 import { icon } from "./icons.js";
+import { optRow, otherRow, approvedSay } from "./optrow.js";
+import { approvalState } from "./approvals.js";
 import { when } from "./when.js";
 import { outFor, outButtons } from "./outyes.js";
+import { choicesIn } from "./pick.js";
 import { readyFor } from "./ready.js";
 import { stepAsk, stepState, openStep } from "./stepask.js";
-import { wordAsked, cardOrigin, openApproval, THREAD_ID } from "./rootword.js";
+import { wordAsked, cardOrigin, openApproval, openPostApproval, THREAD_ID } from "./rootword.js";
 
 const BEFORE = 4;   // messages shown above the question: enough to answer, not the whole thread
 const Q = { w: null, opener: null, sent: [], update: null, full: false, conv: null, convTh: null };
-const LONG = 280;   // characters past which the question clamps at four lines, with "Show the whole question"
+const LONG = 280;   // characters past which the question clamps at four lines, with "Read more"
 const refresh = () => Q.update && Q.update();
 const phone = () => typeof matchMedia === "function" && matchMedia("(max-width: 699px)").matches;
 
@@ -46,16 +50,18 @@ export function openQuick(w, opener) {
  *  "make the comment button bring up the chat in side panel with thread selected/in reply quoted"). The page under it stays put; the panel
  *  is the chat's own (ui/sidechat.js, its conv mode): every message, drafts on their way, and the chat's own box, signed or not.
  *  With that conversation already on screen, its own box answers instead. */
-function openConv(w, g, opener, yn = false) {
+/** The box this chat already shows lights up for a moment: Comment pressed in the open chat only set the quote over it, so a second press changed nothing. */
+function flashBox() { const b = document.querySelector(".cm-convo .cp-box, .cm .cp-box"); if (!b) return; b.removeAttribute("data-flash"); void b.offsetWidth; b.setAttribute("data-flash", ""); setTimeout(() => b.removeAttribute("data-flash"), 900); }
+function openConv(w, g, opener, yn = "") {
   const mine = w.src === "reply";   // Reply on a focus page's For you here: a message, not something waiting, so no Later or Not needed
   const q = g.quote || (g.reply ? null : { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: mine ? "" : "Needs you", text: w.text });
   const on = /^#comms\/([^/?]+)/.exec(location.hash);
-  if (on && decodeURIComponent(on[1]) === g.th) { g.reply ? replyTo(g.reply) : aimReply(g.th, null, q, true, g.to); if (yn && g.reply) yesNoFor(g.th, g.reply.id); return; }
+  if (on && decodeURIComponent(on[1]) === g.th) { g.reply ? replyTo(g.reply) : aimReply(g.th, null, q, true, g.to); if (yn && g.reply) yesNoFor(g.th, g.reply.id, yn === "no"); flashBox(); return; }
   if (Q.w) closeQuick();
   const o = opener instanceof Element ? opener : document.activeElement, row = o && o.closest && o.closest("[data-key]"), k = row && row.dataset.key, me = keyOf(w);
   const refocus = () => (k && document.querySelector(`#main [data-key="${CSS.escape(k)}"] :is(.dec-say, .cm-need-a)`)) || (m => { if (m && !m.hasAttribute("tabindex")) m.tabIndex = -1; return m; })(document.querySelector("#main"));   // its row answered and gone: the page, not <body>
   const undo = aimReply(g.th, g.reply, q, !phone(), g.to);
-  if (yn && g.reply) yesNoFor(g.th, g.reply.id);   // Approve or Deny: root's box shows its Yes and No under the reply; Comment doesn't
+  if (yn && g.reply) yesNoFor(g.th, g.reply.id, yn === "no");   // Approve or Deny: root's box shows its Yes and No under the reply; Comment doesn't
   Q.conv = me; Q.convTh = g.th;   // the thread it opened: a summary line's item has none of its own (target() finds it), so quickIs checks this one
   // closed: the opener reads as shut again and a box left empty loses the aim (no quote waiting in that conversation's draft)
   const onclose = () => { if (Q.conv === me) Q.conv = null; if (o && o.isConnected && o.hasAttribute("aria-expanded")) o.setAttribute("aria-expanded", "false"); undo(); };
@@ -79,6 +85,7 @@ export function closeQuick() {
  *  throws: a button goes through moveTo, which says so on the item. keep: leave the move as it is on a failure (doneNote's own "back"). */
 export function setLater(w, what, extra, keep = false) {
   // an item held off as another entry in other words (needs.js sameOf) comes back by that entry's key
+  if (what === "back") GOING.delete(keyOf(w));
   if (what === "back" && (laterOf(w) || {}).what === "aside") {   // folded by the look, not by them: put back, it is not folded again (core/asklook.py show)
     const aside = { ...S.foci.aside }, id = askId(w), had = aside[id]; delete aside[id]; S.foci = { ...S.foci, aside }; emit({ foci: true });
     return post("/api/focus", { ask_show: { id: askId(w), text: w.text || "" } }).then(r => { loadFoci(true); return r; },
@@ -95,8 +102,9 @@ export function setLater(w, what, extra, keep = false) {
   // until the next read of the foci (HA-12's drive: Later on the chat's top moved the count and the top, not the rail)
   S.foci = { ...F, later: put ? [put, ...rest] : rest };
   if (Q.w && keyOf(Q.w) === keyOf(w) && what !== "back") closeQuick();
+  const hold = holdMove(key, put);   // a read that left before this press doesn't undo it
   emit({ foci: true });
-  return post("/api/focus", { later: { what, key, th: w.th, focus: fid, text: w.text || "", t: w.t || null, ...(what === "back" ? { ask: askId(w) } : {}), ...(extra || {}) } }).then(r => { loadFoci(true); return r; }, e => { undo(); loadFoci(true); throw e; });
+  return post("/api/focus", { later: { what, key, th: w.th, focus: fid, text: w.text || "", t: w.t || null, ...(what === "back" ? { ask: askId(w) } : {}), ...(extra || {}) } }).then(r => { hold.saved(); loadFoci(true); return r; }, e => { hold.drop(); undo(); loadFoci(true); throw e; });
 }
 /** A press on Later, Not needed or Bring back. One that couldn't be saved puts the item back where it was and says so on it (moveErr) until the next
  *  press: with the server down the row left the list and came back at some later read, with no word (drive_need_down.mjs). fail: a page that has
@@ -150,34 +158,53 @@ function putAway(d, n = 0) {
 }
 setTimeout(() => { for (const it of OUT) if (it.dec && it.dec.k && it.dec.w && !DEC.has(it.dec.k)) follow(it.dec.k, { yes: it.dec.yes, it, w: it.dec.w, put: false }); });   // kept from before a reload
 /** What a waiting row asks of the person (the person, 112918483255: "not every need me is a yes no question so not all need approval yes no
- *  option"): "yn" when it asks for a go (approve, allow, give the go, yes or no, whether something should, a should/can/is… question), which
- *  gets Approve and Deny (Yes and No when it says "Say yes …"); "words" for a which/what/how… question or a notice ("an agent stopped with an error"), which gets Comment alone;
- *  a thing to answer in words (choose, decide, reply with, say whether) gets Comment alone too, and
- *  "choice" for one whose choices can be read (core/choices.js), which gets a button for each and Comment;
- *  "todo" for a thing to do (run a line, open a link, pay), which gets Done, sending "Done." when it's done. A lead "**Project** (…):" or
- *  "Phone's agent A:" is skipped, so the project's own name never decides it. A line with a question in it is never a todo: Done would put
+ *  option"), and what it gets: "yn", a yes or a no, has Yes and No, or Approve and Deny (core/choices.js asksYes says which); "choice" has a button for each choice;
+ *  "todo", a thing to do (run a line, open a link, pay), has Done, sending "Done." when it's done; "words", a thing to say or a notice ("an agent stopped with an error"),
+ *  has Comment alone, which the others have too. The pass that writes a row's sentence names its answer (core/needs.js answerOf). A row without one, as an ask newer than
+ *  the last pass, is read from its words: approve, allow, should, can and is ask for a go; which, what, how, choose and decide for words. There a lead "**Project** (…):" or
+ *  "Phone's agent A:" is skipped, so the project's own name never decides it, and a line with a question in it is never a todo: Done would put
  *  the card away and leave the agent that asked with no answer (design round, 12220226634b). */
 /** The choices w's card can offer, or null: none when its post asks for a root word, which only that word's own card gives. */
-export function choicesOf(w) { const p = w.post && S.byId[w.post], o = askPost(w); return (p && wordAsked(p)) || (o && wordAsked(o)) ? null : readChoices(w.text, p && agentish(p.from) ? p.text : "", rowWords(w)); }
-export const needKind = w => { const p = w.post && S.byId[w.post], o = askPost(w); return kindOf(w.text, rowWords(w), choicesOf(w), !!((p && wordAsked(p)) || (o && wordAsked(o)))); };
+export function choicesOf(w) {
+  const p = w.post && S.byId[w.post], o = askPost(w); if ((p && wordAsked(p)) || (o && wordAsked(o))) return null;
+  return readChoices(w.text, p && agentish(p.from) ? p.text : "", rowWords(w), answerOf(w)) || (boxOrigin() && kindOf(w.text, rowWords(w), null, false, answerOf(w)) === "words" ? numbered(p || o) : null);
+}
+/** The choices of a post that asks with a plain "1. … 2. …" list. Where this page can send for itself they stand under the message (ui/pick.js); with
+ *  root's box on they had no buttons at all. Here they go the way every choice goes: a line from the dash that says it is an answer. */
+function numbered(p) {
+  const cs = p && agentish(p.from) ? choicesIn(displayText(p)) : []; if (!cs.length) return null;
+  return cs.map(c => { const t = String(c.words || "").replace(/[`@\x00-\x1f\x7f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim(), cut = t.length > 120 ? t.slice(0, 119).trimEnd() + "\u2026" : t;
+    return { key: String(c.n), label: c.words || `Go with ${c.n}`, full: c.words || "", say: !cut || /\b(?:yes|approved?)\s*:/i.test(cut) ? `Go with ${c.n}` : `Go with ${c.n}: ${cut}` }; });
+}
+export const needKind = w => { const p = w.post && S.byId[w.post], o = askPost(w); return kindOf(w.text, rowWords(w), choicesOf(w), !!((p && wordAsked(p)) || (o && wordAsked(o))), answerOf(w)); };
 export const yesNo = w => needKind(w) === "yn";
+/** Whether w's row (the home's, the card in its chat) also draws the numbered answers its post p lists (ui/pick.js). Not when its own buttons are the whole answer: its choices, or the Yes
+ *  and No its sentence was written for. The row then had two sets for one question. One already tapped stays, with its countdown and Undo. */
+export const picksToo = (w, p) => { const k = needKind(w); return !!picked(p) || !(k === "choice" || (k === "yn" && answerOf(w))); };
 const WORD = { true: "Approved", false: "Denied", done: "Done" }, saidOf = y => (y && y.label === "No" ? answerNo() : y && y.label) || WORD[y];
 /** The two answers of a sentence that says "Say yes to …" (core/choices.js asksYes): the card has its words, Yes and No, and they are what is sent. */
 const YES = { key: "yes", label: "Yes", say: "Yes" }, NO = { key: "no", label: "No", say: "No" }, refused = y => !y || y.key === "no";
-/** One button per choice. A press is an answer to the agent that asked, never an approval or the word for a purchase. */
-const choiceButtons = (w, press) => (choicesOf(w) || []).map(c => h("button", { type: "button", class: "btn dec-pick", "data-size": "s", "data-key": "ch:" + c.key, "data-pick": c.key, title: `Answers \u201c${c.full}\u201d`, onclick: press(c) }, c.label === "No" ? answerNo() : c.label));
-/** What each choice comes to, a line each over the buttons, when any says more than its button does and the row doesn't say it already: a price or a
- *  date in the post that asked was only in the button's tip, which a phone never shows (12220454c9c3). */
+/** "Say yes if …" offers just Yes and No: the two buttons of any yes/no, and a press still goes the way a choice goes. */
+const pairOf = w => { const cs = choicesOf(w) || []; return cs.length === 2 && cs[0].key === "yes" && cs[1].key === "no" ? cs : null; };
+const pairButtons = ([yes, no], press, btn) => ({
+  yes: button("Yes", press(yes), { ...btn, cls: "dec-yes", icon: "check", title: "Answers \u201cYes\u201d" }),
+  no: button(answerNo(), press(no), { ...btn, cls: "dec-no", icon: "close", title: "Answers \u201cNo\u201d" }) });
+/** One row per choice, the same as in the question panel (ui/optrow.js), and "Other" last for an answer in the person's own words. A press is an
+ *  answer to the agent that asked, never an approval or the word for a purchase. What a choice comes to stands under its words when the question
+ *  doesn't say it already: a price or a date in the post that asked was only in the button's tip, which a phone never shows (12220454c9c3). */
 const same = s => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}$%.]+/gu, " ").replace(/[. ]+$/, "").trim();
-function choiceLines(w) {
-  const cs = choicesOf(w) || [], said = same(rowWords(w)), more = c => { const f = same(c.full), l = same(c.label), x = f.startsWith(l) ? f.slice(l.length).trim() : f; return x && !said.includes(f) && (/[$€£%]/.test(x) || x.split(" ").length > 3); };   // "(Apache 2.0, suggested)" after a button's own words is not worth printing every option twice (12232023dcdf)
-  if (!cs.some(more)) return null;
-  return h("span", { class: "dec-opts", role: "list" }, cs.map(c => { const l = c.label, on = c.full.toLowerCase().startsWith(l.toLowerCase());
-    return h("span", { class: "dec-opt", role: "listitem", "data-key": "co:" + c.key }, h("b", null, on ? c.full.slice(0, l.length) : l), on ? c.full.slice(l.length) : c.full && same(c.full) !== same(l) ? ": " + c.full : ""); }));
+function choiceRows(w, press, other) {
+  const said = same(rowWords(w));
+  return h("div", { class: "dec-rows qp-os", role: "group", "aria-label": tr("Choices") }, (choicesOf(w) || []).map((c, i) => {
+    const one = /^[a-z0-9]$/i.test(c.key), bare = one && same(c.label) === c.key, full = String(c.full || "").trim(), at = full.toLowerCase().startsWith(c.label.toLowerCase()) ? full.slice(c.label.length) : full;
+    const more = at.replace(/^[\s,.:;\u2013\u2014-]+/, "").replace(/^\(([^()]*)\)\.?$/, "$1"), say = !bare && same(more) && !said.includes(same(more));
+    return optRow({ badge: one ? c.key.toUpperCase() : String.fromCharCode(65 + i), label: bare ? full || c.label : c.label === "No" ? answerNo() : c.label, then: say ? more : null, cls: "dec-pick",
+      attrs: { "data-key": "ch:" + c.key, "data-pick": c.key, title: `Answers \u201c${c.full}\u201d` }, onclick: press(c) }); }),
+    otherRow({ cls: "dec-say cm-need-a", ...other }));
 }
 /** A waiting row's actions: Approve, Deny, Comment (opens the panel), then Later and Not needed as icons. After Approve or Deny: what was
  *  sent and its state, with Retry if it couldn't go. open is the row's answerer (null where this address can't post: no actions then). */
-/** The root word a yes/no row stands for, or null: {th, a}. It is the backticked `yes: ...` line of the post the row opens at, or of the row's own post. When neither asks one,
+/** The root word a yes/no row stands for, or null: {th, a, p: the post that asks for it}. It is the backticked `yes: ...` line of the post the row opens at, or of the row's own post. When neither asks one,
  *  a newer agent post in its conversation (from the last 3 days for a summary line with no post) that asks one for the same act: by its place alone, the C$700 kit's Approve
  *  offered to publish a website and the Epstein PDFs' to copy another archive (J22). Its Approve opens root's card with those words, as the post's own button does: "Approved."
  *  sent as a message is no word (the person, 12122044e3a2: "clicking approve should make it be approved"). */
@@ -188,9 +215,9 @@ export function rowWord(w) {
   if (!p && g.th) { const since = own ? own.t : Date.now() - 3 * 86400e3, acts = [rowWords(w), w.text].map(actOf);
     for (let i = S.posts.length - 1; i >= 0; i--) { const q = S.posts[i]; if (q.th !== g.th) continue; if (q.t < since) break;
       const a = word(q); if (a && [a, stepLine(q)].some(x => acts.some(y => sameAct(actOf(x), y)))) { p = q; break; } } }
-  return p ? { th: p.th, a: word(p) } : null;
+  return p ? { th: p.th, a: word(p), p } : null;
 }
-const wordTitle = rw => `Approve: opens root's card showing "${rw.a}". Confirm there makes it your approval.`;
+const wordTitle = rw => `Approve "${rw.a}". You confirm it on the next page.`;
 /** A row's words and its post's, where an email it points at is named (ui/outyes.js). */
 const rowText = w => { const p = w.post && S.byId[w.post]; return [w.text, p && p.text].filter(Boolean).join("\n"); };
 /** The Hive's message about a script this row stands for, while it waits: the row's own post, or the open one in its conversation from the agent that
@@ -206,10 +233,18 @@ export function rowStep(w) {
 }
 /** A waiting row's actions. When the row points at an email waiting on the person (ui/outyes.js), its Yes and No come first, in place of
  *  Approve and Deny: they take the email card's own path. */
-export function decideBar(w, open) {
+export function decideBar(w, open, { panel = false } = {}) {
   if (!open) return null;
-  const bar = boxOrigin() ? signedBar(w) : openBar(w, open), r = decided(w) ? null : readyOf(w);
+  const bar = boxOrigin() ? signedBar(w, panel) : openBar(w, open, panel), r = decided(w) ? null : readyOf(w);
   return r ? h("div", { class: "dec-all" }, r, bar) : bar;
+}
+/** The parts of a waiting item's answers. Look A has one order everywhere, in the panel over the message box (ui/askcard.js, data-panel) and in a list row
+ *  (data-line): the quiet ones on the left, and what settles it last on the right, where the question panel has its own button. The classic look keeps
+ *  the answers first, then Comment, then Later. */
+function lay(panel, attrs, { lead, rows, yes, no, say }, later) {
+  const end = h("span", { class: "dec-later" }, later);
+  return panel || lookA() ? h("div", { class: "dec", [panel ? "data-panel" : "data-line"]: "", ...attrs }, lead, rows, h("div", { class: "qp-f", "data-key": "f" }, rows ? null : say, end, no || yes ? h("span", { class: "dec-main" }, no, yes) : null))
+    : h("span", { class: "dec", ...attrs }, lead, rows, yes, no, rows ? null : say, end);
 }
 /** What the agent got ready for a thing to do (ui/ready.js): the message to send or the order to pay for, over the row's buttons. */
 function readyOf(w) {
@@ -217,7 +252,7 @@ function readyOf(w) {
   const g = target(w), p = askPost(w) || g.post || null;
   return readyFor(w, rowWords(w), p, [...new Set([g.th, p && p.th, w.th].filter(Boolean))]);
 }
-function openBar(w, open) {
+function openBar(w, open, panel) {
   const d = decided(w);
   if (d) return h("span", { class: "dec-st", role: "status", "data-yes": refused(d.yes) ? null : "", "data-state": d.state },
     icon(d.state === "failed" ? "info" : refused(d.yes) ? "close" : "check"),
@@ -225,30 +260,30 @@ function openBar(w, open) {
     d.state === "failed" ? button("Retry", e => { e && e.stopPropagation(); d.retry(); }, { size: "s", cls: "dec-retry" }) : null,
     d.state === "failed" ? button("Undo", e => { e && e.stopPropagation(); d.undo(); }, { size: "s", kind: "quiet", cls: "dec-back", title: tr("Take it back and choose again") }) : null);
   const stop = fn => e => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e); };
-  const lat = laterButtons(w), out = outFor(w, rowText(w)), step = out.length ? null : rowStep(w), kind = out.length ? "out" : step ? "step" : needKind(w), rw = kind === "yn" ? rowWord(w) : null, says = kind === "yn" && !rw && asksYes(rowWords(w));
-  return h("span", { class: "dec", "data-kind": kind, "data-word": rw ? "" : null },
-    moveErr(w),
-    out.length ? outButtons(out) : null,
-    step ? button("Open the script", stop(() => { location.hash = postHref(step.th, step.id); }), { size: "s", cls: "dec-step", title: "Approve and Deny are under the script" }) : null,
-    kind === "choice" ? [choiceLines(w), choiceButtons(w, c => stop(() => decide(w, c)))] : null,
-    kind === "todo" ? button("Done", stop(() => decide(w, "done")), { size: "s", cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it" }) : null,
-    kind === "cards" ? cardsButton(w, stop) : null,
-    says ? [button("Yes", stop(() => decide(w, YES)), { size: "s", cls: "dec-yes", icon: "check", title: "Answers \u201cYes\u201d" }),
-      button(answerNo(), stop(() => decide(w, NO)), { size: "s", cls: "dec-no", icon: "close", title: "Answers \u201cNo\u201d" })]
-    : kind === "yn" ? [rw ? button("Approve", stop(() => openApproval(rw.th, rw.a)), { size: "s", cls: "dec-yes", icon: "check", title: wordTitle(rw) })
-      : button("Approve", stop(() => decide(w, true)), { size: "s", cls: "dec-yes", icon: "check", title: "Approve: sends \u201cApproved.\u201d to the conversation" }),
-      button("Deny", stop(() => decide(w, false)), { size: "s", cls: "dec-no", icon: "close", title: "Deny: sends \u201cDenied.\u201d to the conversation" })] : null,
-    h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Comment: write an answer", onclick: stop(open) }, icon("chat"), h("span", null, "Comment")),
-    h("span", { class: "dec-later" }, lat));
+  const lat = laterButtons(w), out = outFor(w, rowText(w)), step = out.length ? null : rowStep(w), kind = out.length ? "out" : step ? "step" : needKind(w), rw = kind === "yn" ? rowWord(w) : null, given = rw ? approvalState(rw.p) : "", says = kind === "yn" && !rw && asksYes(rowWords(w), answerOf(w));
+  const btn = panel ? { size: null, kind: null } : { size: "s" }, pair = kind === "choice" ? pairOf(w) : null, yes = says
+    ? button("Yes", stop(() => decide(w, YES)), { ...btn, cls: "dec-yes", icon: "check", title: "Answers \u201cYes\u201d" })
+    : rw ? button("Approve", stop(() => openApproval(rw.th, rw.a)), { ...btn, cls: "dec-yes", icon: "check", title: wordTitle(rw) })
+    : button("Approve", stop(() => decide(w, true)), { ...btn, cls: "dec-yes", icon: "check", title: "Approve: sends \u201cApproved.\u201d to the conversation" });
+  return lay(panel, { "data-kind": kind, "data-word": rw ? "" : null }, {
+    lead: [moveErr(w), out.length ? outButtons(out) : null,
+      step ? button("Open the script", stop(() => { location.hash = postHref(step.th, step.id); }), { size: "s", cls: "dec-step", title: "Approve and Deny are under the script" }) : null,
+      kind === "cards" ? cardsButton(w, stop) : null],
+    rows: kind === "choice" && !pair ? choiceRows(w, c => stop(() => decide(w, c)), { onclick: stop(open), attrs: { "data-key": "say", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Write your own answer" } }) : null,
+    yes: given ? null : kind === "yn" ? yes : kind === "todo" ? button("Done", stop(() => decide(w, "done")), { ...btn, cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it" }) : null,
+    no: given ? approvedSay(given) : kind === "yn" ? button(says ? answerNo() : "Deny", stop(() => decide(w, says ? NO : false)), { ...btn, cls: "dec-no", icon: "close", title: says ? "Answers \u201cNo\u201d" : "Deny: sends \u201cDenied.\u201d to the conversation" }) : null,
+    say: h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Comment: write an answer", onclick: stop(open) }, icon("chat"), h("span", null, "Comment")),
+    ...(pair ? pairButtons(pair, c => stop(() => decide(w, c)), btn) : null) }, lat);
 }
 /** With root's signed box on, the page can't send for the person: Approve, Deny and Comment open the conversation with the box replying to the
  *  question, and the box's own Yes (held 0.6 s: a signed approve: of that post) and No answer it (the person, 11291600: "chat and premade yes no
- *  boxes that send signed yes no"). A row with no post of its own (a summary line) opens its conversation with the cursor in the box. */
-function boxReply(w, opener, yn = false) {
+ *  boxes that send signed yes no"). yn: "yes" or "no", the one pressed; "" for Comment, which shows neither. A row with no post of its own (a summary
+ *  line) opens its conversation with the cursor in the box. */
+function boxReply(w, opener, yn = "") {
   const g = target(w);
   if (g.th && document.documentElement.dataset.look === "a") return openConv(w, g, opener, yn);   // look A: the side panel, as unsigned; its box there is root's too (rootbox.js "side")
   const p = w.post && S.byId[w.post];
-  if (p && agentish(p.from)) { replyTo(p); if (yn) yesNoFor(p.th, p.id); return; }
+  if (p && agentish(p.from)) { replyTo(p); if (yn) yesNoFor(p.th, p.id, yn === "no"); return; }
   // no agent post to reply to (a summary line, a status bar): its words go quoted over the box, and the dash attaches them once the signed
   // message posts (composer.js "loose"); before, the conversation opened with nothing to say what was answered (the person, 1201005353aa)
   if (g.th) { aimReply(g.th, null, g.quote || { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: "Needs you", text: w.text }, true, g.to); go("comms", g.th); focusComposer(); }
@@ -264,33 +299,41 @@ function cardsButton(w, stop) {
  *  the dash posts the line itself, as "dash", saying it was a button press (dash.py focus_do, later.done): to the agent that asked, when one did.
  *  A choice goes the same way, with its words (c.say), and the line says it is an answer and not an approval. */
 function doneNote(w, c) {
-  const g = target(w), p = g.reply;
-  DONE_ERR.delete(keyOf(w));
+  const g = target(w), p = g.reply, k = keyOf(w);
+  const on = GOING.get(k), say = c ? c.say : "";
+  if (on && on.say === say) return on.going;   // pressed again while the first is on its way: one press, one line in the conversation (122519346cce)
+  DONE_ERR.delete(k);
   const fail = e => { DONE_ERR.set(keyOf(w), { c, err: String((e && (e.message || e)) || "no answer") }); setLater(w, "back", null, true).catch(() => {}); };
-  return setLater(w, "moot", { done: true, ...(c ? { choice: c.say } : {}), done_th: g.th, reply: p ? p.id : null, to: p ? p.from : null })
-    .then(r => { if (r && r.err) fail(r.err); }, fail);
+  const going = setLater(w, "moot", { done: true, ...(c ? { choice: c.say } : {}), done_th: g.th, reply: p ? p.id : null, to: p ? p.from : null })
+    .then(r => { if (r && r.err) fail(r.err); }, fail).finally(() => { if ((GOING.get(k) || {}).going === going) GOING.delete(k); });
+  GOING.set(k, { say, going });
+  return going;
 }
+const GOING = new Map();   // keyOf(w) -> {say, going}: the Done or choice still being saved; Bring back clears it
 /** A Done or a choice whose line couldn't post: the card comes back with this error and Retry (a choice: its buttons again) (aabe2, 113017565b68: not a silent catch). */
+export const doneErr = w => DONE_ERR.get(keyOf(w));   // a press that couldn't be posted: its line stays open (views/yours.js)
 const DONE_ERR = new Map();   // keyOf(w) -> {c, err}: the choice, if it was one, and the error text
 /** The signed card's buttons. Approve and Deny show for a yes/no whose conversation root's box takes, with or without its post loaded yet: before, a
  *  post still loading (or a summary line, which has none) gave a card with no Approve at all (the person, 1201005353aa: "approval buttons dont work sometimes"). */
-function signedBar(w) {
+function signedBar(w, panel) {
   // clicks are delegated (core/dom.js delegate): e.currentTarget is the document, so the button comes as n; it is the panel's opener and focus-back
   const stop = fn => (e, n) => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e, n); };
-  const out = outFor(w, rowText(w)), p = w.post && S.byId[w.post], kind = out.length ? "out" : needKind(w), yn = kind === "yn" && boxTakes(p && agentish(p.from) ? p.th : target(w).th), hold = "Opens the reply in your signed box: hold Yes there to approve";
-  const derr = DONE_ERR.get(keyOf(w)), says = yn && asksYes(rowWords(w));
-  return h("span", { class: "dec", "data-signed": "", "data-kind": kind },
-    moveErr(w),
-    derr ? h("span", { class: "dec-st", role: "status", "data-state": "failed" }, icon("info"), h("span", null, derr.c ? `Couldn't post ${derr.c.label}: ${derr.err}` : `Couldn't post Done: ${derr.err}`)) : null,
-    out.length ? outButtons(out) : null,
-    kind === "choice" ? [choiceLines(w), choiceButtons(w, c => stop(() => doneNote(w, c)))] : null,
-    kind === "todo" ? button(derr ? "Retry" : "Done", stop(() => doneNote(w)), { size: "s", cls: "dec-done", icon: "check", title: "Done: puts a one-line \u201cdone\u201d in the conversation and clears the card" }) : null,
-    kind === "cards" ? cardsButton(w, stop) : null,
-    yn ? [(rw => rw ? button("Approve", stop(() => openApproval(rw.th, rw.a)), { size: "s", cls: "dec-yes", icon: "check", title: wordTitle(rw) })
-      : button(says ? "Yes" : "Approve", stop((e, n) => boxReply(w, n || (e && e.target), true)), { size: "s", cls: "dec-yes", icon: "check", title: hold }))(rowWord(w)),
-      button(says && !rowWord(w) ? answerNo() : "Deny", stop((e, n) => boxReply(w, n || (e && e.target), true)), { size: "s", cls: "dec-no", icon: "close", title: "Opens the reply in your signed box: press No there" })] : null,
-    h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: "Comment: write an answer in your signed box", onclick: stop((e, n) => boxReply(w, n || (e && e.target))) }, icon("chat"), h("span", null, "Comment")),
-    h("span", { class: "dec-later" }, laterButtons(w)));
+  const out = outFor(w, rowText(w)), p = w.post && S.byId[w.post], kind = out.length ? "out" : needKind(w), yn = kind === "yn" && boxTakes(p && agentish(p.from) ? p.th : target(w).th);
+  const derr = DONE_ERR.get(keyOf(w)), says = yn && asksYes(rowWords(w), answerOf(w));
+  const btn = panel ? { size: null } : { size: "s" }, pair = kind === "choice" ? pairOf(w) : null, rw = yn ? rowWord(w) : null, on = panel && yn && !rw && p ? yesNoSay(p.th, p.id) : "", box = yn => stop((e, n) => boxReply(w, n || (e && e.target), yn));
+  // Approve where the box has no Yes for this post (it names money, say): root's page for the post itself, in one step, as for a post with a line of its own
+  const q = yn && !rw ? target(w).reply : null, given = rw ? approvalState(rw.p) : q ? approvalState(q) : "", whole = q && !boxYes(q);
+  return lay(panel, { "data-signed": "", "data-kind": kind }, {
+    lead: [moveErr(w),
+      derr ? h("span", { class: "dec-st", role: "status", "data-state": "failed" }, icon("info"), h("span", null, derr.c ? `Couldn't post ${derr.c.label}: ${derr.err}` : `Couldn't post Done: ${derr.err}`)) : null,
+      out.length ? outButtons(out) : null, kind === "cards" ? cardsButton(w, stop) : null],
+    rows: kind === "choice" && !pair ? choiceRows(w, c => stop(() => doneNote(w, c)), { onclick: box(""), attrs: { "data-key": "say", title: "Write your own answer" } }) : null,
+    yes: on || given ? null : yn ? (rw ? button("Approve", stop(() => openApproval(rw.th, rw.a)), { ...btn, cls: "dec-yes", icon: "check", title: wordTitle(rw) })
+      : button(says ? "Yes" : "Approve", whole ? stop((e, n) => { if (!openPostApproval(q)) boxReply(w, n || (e && e.target), "yes"); }) : box("yes"), { ...btn, cls: "dec-yes", icon: "check", title: whole ? wordTitle({ a: rowWords(w) }) : "Then press Yes in the message box and hold it" }))
+      : kind === "todo" ? button(derr ? "Retry" : "Done", stop(() => doneNote(w)), { ...btn, cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it and clears this" }) : null,
+    no: given ? approvedSay(given) : on ? h("span", { class: "qp-say", role: "status" }, on) : yn ? button(says && !rw ? answerNo() : "Deny", box("no"), { ...btn, cls: "dec-no", icon: "close", title: "Then press No in the message box" }) : null,
+    say: h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: "Comment: write an answer", onclick: box("") }, icon("chat"), h("span", null, "Comment")),
+    ...(pair ? pairButtons(pair, c => stop(() => doneNote(w, c)), btn) : null) }, laterButtons(w));
 }
 /** The decision sent from w's row, or null: {yes, state: "sending"|"sent"|"failed", err, retry}. Once sent it puts the item away, once. */
 export function decided(w) {
@@ -370,7 +413,7 @@ export function quickPanel(update) {
         h("div", { class: "qa-ht" },
           h("p", { class: "qa-k" }, h("span", { class: "qa-kw" }, head), " · ", h("span", { class: "qa-src", title: where }, where)),
           h("h2", { id: "qa-q", class: "qa-q", "data-clamp": long && !Q.full ? "" : null }, pills(qtext)),
-          long ? button(Q.full ? "Show less" : reply ? "Show the whole message" : "Show the whole question", () => { Q.full = !Q.full; refresh(); }, { size: "s", kind: "quiet", cls: "qa-more" }) : null,
+          long ? button(Q.full ? "Show less" : reply ? "Show the whole message" : "Read more", () => { Q.full = !Q.full; refresh(); }, { size: "s", kind: "quiet", cls: "qa-more" }) : null,
           by.length ? h("p", { class: "meta qa-by" }, ...by) : null),
         button("Close", () => closeQuick(), { kind: "icon", icon: "close", cls: "qa-x", title: "Close (Esc)" })),
       h("div", { class: "qa-body" },

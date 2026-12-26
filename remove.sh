@@ -21,6 +21,14 @@ bwrap_note() {
   fi
 }
 
+# The Chrome its owner let root install for the factory cart (shopchrome.py). Every Hive on the machine shares it, so this only tells you.
+chrome_note() {
+  c="${HIVE_CHROME_DIR:-/var/lib/hive-chrome}"; set -- "${HIVE_AA_DIR:-/etc/apparmor.d}"/hive-chrome-*
+  [ -e "$1" ] || set --
+  [ -e "$c" ] || [ $# -gt 0 ] || return 0
+  echo "The Chrome the Hive uses for the factory cart is still on this machine. If no other Hive here uses it, remove it with: $(for f in "$@"; do printf "sudo apparmor_parser -R %s; sudo rm %s; " "$f" "$f"; done)sudo rm -r $c"
+}
+
 # The app-menu icon get.sh made, in the account that ran it (yours). Only the one it made.
 launcher_gone() {
   D="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -163,6 +171,7 @@ this_account() {
   echo "Removed."
   [ -z "$K" ] || echo "Kept in $K: $(keep_words)."
   bwrap_note
+  chrome_note
 }
 
 main() {
@@ -219,6 +228,7 @@ main() {
   echo "Removed."
   [ -z "$K" ] || echo "Kept in $K: $(keep_words)."
   bwrap_note
+  chrome_note
 }
 
 main "$@"

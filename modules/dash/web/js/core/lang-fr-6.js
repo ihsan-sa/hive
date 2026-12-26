@@ -389,6 +389,13 @@ export default {
   "Hide": "Masquer",
   "On hold": "En attente",
   "Couldn't hang up. Try again.": "Impossible de raccrocher. Réessaie.",
+  "Connecting your microphone…": "Connexion de ton micro…",
+  "Waiting for your microphone. If the browser asks, choose Allow.": "En attente de ton micro. Si le navigateur demande, choisis Autoriser.",
+  "Your browser is holding the sound back. Click or tap anywhere to turn it on.": "Ton navigateur bloque le son. Clique ou touche n'importe où pour l'activer.",
+  "Nothing is coming from your microphone. Trying it again…": "Rien n'arrive de ton micro. Nouvel essai…",
+  "Your sound isn't getting through. Trying again…": "Ton son ne passe pas. Nouvel essai…",
+  "Your microphone": "Ton micro",
+  "This page is an old copy and calls don't work on it any more. Reload it, then call again.": "Cette page est une ancienne copie et les appels n'y fonctionnent plus. Recharge-la, puis rappelle.",
   "The browser didn't allow the microphone.": "Le navigateur n'a pas autorisé le micro.",
   "No microphone found on this device.": "Aucun micro trouvé sur cet appareil.",
   "Call": "Appeler",
@@ -403,6 +410,7 @@ export default {
     // HTML (see above): the call screens' words with a name or a number in them
     [/^(.+) is calling$/, "$1 t'appelle"],
     [/^On hold: putting you through to (.*)$/, "En attente : je te passe $1"],
+    [/^No sound from your microphone \((.*)\)\. Is it muted\?$/, "Aucun son de ton micro ($1). Est-il coupé ?"],
     [/^On a call, (\d+) min · on another device$/, "En appel, $1 min · sur un autre appareil"],
     [/^(\d+) min · transcript$/, "$1 min · transcription"],
     // HAND (see above): the hand-set words with a number in them

@@ -26,6 +26,16 @@ def ends_at(login):
     t = o.get("refreshTokenExpiresAt") if o.get("refreshToken") else o.get("expiresAt")
     return t / 1000 if isinstance(t, (int, float)) and not isinstance(t, bool) and 0 < t < 1e15 else None
 
+def emptied(login):
+    """Has Claude ended this sign-in? Claude Code then leaves the file with both tokens empty. A one-year sign-in still has its access token, signing out by
+    hand takes the entry away, and a Console sign-in's key is in .claude.json: none of those is one."""
+    d = Path(login).expanduser()
+    try: o = json.loads((d / ".credentials.json").read_text())["claudeAiOauth"]
+    except (OSError, ValueError, KeyError, TypeError): return False
+    if not isinstance(o, dict) or "accessToken" not in o or o["accessToken"] or o.get("refreshToken"): return False
+    try: return not json.loads((d / ".claude.json").read_text()).get("primaryApiKey")
+    except (OSError, ValueError, AttributeError): return True
+
 def day(t):
     """The end as the person's own date: "Dec 27", with the year when it isn't this one."""
     d = dt.datetime.fromtimestamp(t, zone.tz())

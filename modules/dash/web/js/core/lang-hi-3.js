@@ -233,7 +233,6 @@ export default {
   "Show the conversation list": "बातचीत की सूची दिखाएँ",
   "Hide or show the conversation list in Chat": "चैट में बातचीत की सूची छिपाएँ या दिखाएँ",
   "set up once, but its sign-in has ended; sign in again": "एक बार सेट अप हुआ था, पर उसका साइन-इन समाप्त हो गया; फिर से साइन इन करें",
-  "Wardens run on Claude, and this Hive has no Claude login signed in. So there's no warden: every step comes to you, whichever level is set.": "निगरानीकर्ता Claude पर चलते हैं, और इस Hive में कोई Claude लॉगिन साइन इन नहीं है। इसलिए कोई निगरानीकर्ता नहीं है: कोई भी स्तर चुना हो, हर कदम आपके पास आता है।",
   "Every 5 minutes": "हर 5 मिनट में",
   "Every 15 minutes": "हर 15 मिनट में",
   "Every 6 hours": "हर 6 घंटे में",
