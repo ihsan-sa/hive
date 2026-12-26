@@ -20,11 +20,20 @@ const SELF = {
   "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude a accepté le code. La connexion est maintenant testée par une courte exécution ; cela peut prendre jusqu'à trois minutes.",
   "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude a créé la connexion, mais une exécution de test a échoué, donc rien n'a changé. Réessayez dans quelques minutes.",
   "The sign-in didn't finish, so nothing changed. Try again.": "La connexion ne s'est pas terminée, donc rien n'a changé. Réessayez.",
+  // the line at the top in a Claude sign-in's last week (ui/shell.js endingBand)
+  "Sign in again before then to keep your Hive running.": "Reconnecte-toi avant pour que ton Hive continue de tourner.",
+  "Sign in again before then to keep using that account.": "Reconnecte-toi avant pour continuer à utiliser ce compte.",
   __patterns: [
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "Connecté au compte $1. La connexion dure jusqu'au $2. Le Hive ne verra peut-être pas combien de ce compte est utilisé, et sa limite ne pourra alors pas retenir les exécutions.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("fr", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "Ne pas utiliser $1"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "$1 de la semaine utilisé"],
     [/^Sign-in ends (.+)$/, "La connexion expire le $1"],
+    [/^Your Claude sign-in ends today at (.+)\.$/, "Ta connexion à Claude expire aujourd'hui à $1."],
+    [/^Your Claude sign-in ends tomorrow\.$/, "Ta connexion à Claude expire demain."],
+    [/^Your Claude sign-in ends (.+)\.$/, "Ta connexion à Claude expire le $1."],
+    [/^The Claude sign-in for (.+) ends today at (.+)\.$/, "La connexion à Claude de $1 expire aujourd'hui à $2."],
+    [/^The Claude sign-in for (.+) ends tomorrow\.$/, "La connexion à Claude de $1 expire demain."],
+    [/^The Claude sign-in for (.+) ends (.+)\.$/, "La connexion à Claude de $1 expire le $2."],
   ],
 };
 export default SELF;

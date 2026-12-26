@@ -9,7 +9,7 @@
 import { h, s, tr } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
-import { noteList, stateOf, paintTool, follow, titleOf } from "./notelist.js";
+import { noteList, stateOf, paintTool, follow, titleOf, pinned, stillPicked } from "./notelist.js";
 import { designView, API, getJ, chatOf } from "./design.js";
 import { compareView } from "./compare.js";
 import { pickCard, act, link, names, rowsOf, findRoom, findKey } from "./card.js";
@@ -403,7 +403,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
     partAt: ref => { const f = P.fps.find(f => f.ref === ref); return f ? [f.at[0], f.at[1], f.at[2] || 0, String(f.side || "").slice(0, 1)] : null; },
     targetAt: pt => { const r = hit(pt, c); return !r ? "" : r.fp != null ? P.fps[r.fp].ref : (r.track != null || r.via != null) && P.nets[r.net] ? "net " + P.nets[r.net] : ""; },
     called: n => { const r = regionOf(n.target); return r && partsIn(r); },
-    onKept: () => { if (sel.box) clear(); },
+    onKept: () => { if (sel.box) clear(); }, onShut: () => clear(),
     onOpen: n => {   // a comment picked in the list: what it is about is outlined, and the list stays
       const i = n.target ? P.fps.findIndex(f => f.ref === n.target) : -1, net = /^net /.test(n.target || "") ? P.nets.indexOf(n.target.slice(4)) : -1, r = regionOf(n.target);
       clear(); if (i >= 0) pick(i, undefined, false); else if (net > 0) netOn(net, false, n.at); else if (r) { region(r, false); return c.near(r, 12); }
@@ -763,7 +763,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
   N = notes2d({ st, view: "sch", go, sheet: () => S.sheets[cur].path || "", targetAt: pt => c.hitName(pt),
     partAt: (ref, near) => { const d = y => Math.hypot(y.at[0] - near[0], y.at[1] - near[1]), y = S.sheets[cur].syms.filter(y => y.ref === ref).sort((a, b) => d(a) - d(b))[0]; return y ? [y.at[0], y.at[1], y.at[2] || 0, ""] : null; },   // a part in several units: the nearest
     called: n => { const r = (n.sheet || "") === (here().path || "") && regionOf(n.target); return r && partsIn(r); },
-    onKept: () => { if (sel.box) clear(); },
+    onKept: () => { if (sel.box) clear(); }, onShut: () => clear(),
     onOpen: n => { const i = S.sheets.findIndex(sh => (sh.path || "") === (n.sheet || "")); turnTo(i >= 0 ? i : cur, () => {   // as on the board
       clear(); const k = n.target ? here().syms.findIndex(y => y.ref === n.target) : -1, r = regionOf(n.target);
       if (k >= 0) pickSym(k, false); else if (/^net /.test(n.target || "")) netOn(n.target.slice(4), false, null, n.at); else if (r) { region(r, false); return c.near(r, 60); }
@@ -934,12 +934,12 @@ async function checksPane(st, { signal, go }) {
 // A 2D note is { view: "board" | "sch", target: the ref under it or "", at: [x, y] in mm, sheet: the sheet's path }.
 // Pins are drawn in the overlay at a fixed screen size; a click on one opens it in the list. A note made in another tab opens there.
 // A comment on a part keeps where the part stood (place), so in every revision its pin goes to where the part is now. partAt(ref, near): that part here.
-function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt = () => null, onOpen = () => {}, onKept = () => {}, onAim = () => {}, called = () => null }) {   // called(n): the parts in a region, for its name in the list; onKept: a comment was saved; onAim: commenting begins
+function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt = () => null, onOpen = () => {}, onShut = () => {}, onKept = () => {}, onAim = () => {}, called = () => null }) {   // called(n): the parts in a region, for its name in the list; onShut: the picked comment was ended or let go; onKept: a comment was saved; onAim: commenting begins
   const doc = notesDoc(st);
   let c = null, api = null, notes = [], sel = 0, aim = !!st.aim, asking = null, loaded = null, left = draftOf(doc + " " + view);   // asking: the open box { f, at, sheet, area }; left: one half-written when the panel closed
   const g = s("g", { class: "cad-pins" });
   const B = (label, title, fn, extra = {}) => { const b = h("button", { type: "button", class: "m3d-b", title: title || label, ...extra }, label); b.addEventListener("click", fn); return b; };
-  const nl = noteList({ here: view, api: () => api, notes: () => notes, set: x => { notes = x; draw(); fill(); }, sel: id => id === undefined ? sel : (sel = id), open: n => open(n.id), send: () => sendAll(),
+  const nl = noteList({ here: view, api: () => api, notes: () => notes, set: x => { took(x); draw(); fill(); }, sel: id => { if (id !== undefined) { if (!id && sel) onShut(); sel = id; } return sel; }, open: n => open(n.id), send: () => sendAll(),
     fail: e => { c && (c.hud.textContent = tr("That didn't save:") + " " + (e.message || e)); }, gone: n => shown(n) && !!n.place && !partAt(n.target, n.place), rev: st.goRev, compare: st.goCompare, called, doc,
     empty: finger => finger ? "No comments yet. Press + Comment, then tap a part or drag a box." : "No comments yet. Press + Comment (or C), then click a part or drag a box. Holding Shift does the same." });
   let sender = null; const sendBox = h("div");   // Send to the chat (model3d.js sendRow), made with the notes api
@@ -950,15 +950,16 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
   const tool = B("Comments", "Comments pinned to the design", () => { if (aim) { stop(); toggle(true); } else toggle(side.hidden); }, { "aria-pressed": "false" });
   const add = B("+ Comment", "Comment on the drawing (C)", () => aim ? stop() : start(), { "aria-pressed": "false", class: "m3d-b dgn-add" });
   keep(side);
-  const shown = n => n.view === view && n.at && (view !== "sch" || (n.sheet || "") === sheet());
+  const shown = n => n.view === view && n.at && pinned(n, sel) && (view !== "sch" || (n.sheet || "") === sheet());
   const load = () => loaded = (api ? Promise.resolve(api) : import("./model3d.js").then(m => {
       if (api) return api;   // load() can run twice before the import lands: one api, one Send row
       api = m.notesApi(doc);
-      sender = m.sendRow({ api, name: st.name || doc.split("/").pop(), path: doc.startsWith("path:") ? doc.slice(5) : "", thread: st.thread || (() => m.threadOf(null)), called, onSent: x => { notes = x; draw(); fill(); } });
+      sender = m.sendRow({ api, name: st.name || doc.split("/").pop(), path: doc.startsWith("path:") ? doc.slice(5) : "", thread: st.thread || (() => m.threadOf(null)), called, onSent: x => { took(x); draw(); fill(); } });
       sendBox.replaceWith(sender.node); fill();
       return api;
     }))
-    .then(a => a.list()).then(n => { notes = n; draw(); fill(); }).catch(e => { c && (c.hud.textContent = tr("Comments couldn't be read:") + " " + (e.message || e)); });
+    .then(a => a.list()).then(n => { took(n); draw(); fill(); }).catch(e => { c && (c.hud.textContent = tr("Comments couldn't be read:") + " " + (e.message || e)); });
+  const took = x => { const on = stillPicked(sel, notes, x); notes = x; if (on !== sel) { sel = on; onShut(); } };
   const label = () => paintTool(tool, notes, "Comments pinned to the design");
   const spot = n => n.place ? follow(n.at, n.place, partAt(n.target, n.place)) : n.at;
   function draw() {
@@ -1056,10 +1057,10 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
 // A newer save is built off the screen and shown from where you were looking, the same part selected.
 async function board3dPane(st, { signal, go, was }) {
   const m = await import("./model3d.js");
-  const which = { path: st.pcbPath, ...(st.ref ? { ref: st.ref } : {}), ...(st.rev ? { rev: st.rev } : {}) }, r = await m.mesh(which, signal);
+  const which = { path: st.pcbPath, ...(st.ref ? { ref: st.ref } : {}), ...(st.rev ? { rev: st.rev } : {}) }, r = await m.boardMesh(which, signal);
   const miss = [r.blocks ? `${r.blocks} part${r.blocks === 1 ? "" : "s"} drawn as ${r.blocks === 1 ? "a plain block" : "plain blocks"}` : "", r.missing_n ? `${r.missing_n} part model${r.missing_n === 1 ? "" : "s"} not found` : ""].filter(Boolean).map(x => tr(x)).join(" · ");
-  const v = m.viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread, from: was && was.at ? was.at() : null, rev: st.at, onRev: st.goRev, onCompare: st.goCompare, room: st.room,
-    real: async () => {
+  const v = m.viewer(m.glbUrl(r), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread, from: was && was.at ? was.at() : null, rev: st.at, onRev: st.goRev, onCompare: st.goCompare, room: st.room,
+    realFirst: r.ray, real: async () => {
       const q = await m.mesh({ ...which, real: 1 }), url = f => API + "bin?" + new URLSearchParams({ key: q.key, f });
       const ray = async (view, step, who, stop) => { const p = await m.mesh({ ...which, key: q.key, who, ray: view, step }, stop); return p.f ? { src: url(p.f), more: p.more } : null; };
       return { ...q, top: url(q.top), bot: url(q.bot), ray: q.ray && ray };

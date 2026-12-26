@@ -100,15 +100,14 @@ html[data-look=a] .pj-todo-b:hover{color:var(--ink)}
 html[data-look=a] .pj-todo-b>span:nth-child(2){font-weight:var(--w-semi,600);color:var(--ink)}
 html[data-look=a] .pj-todo-n{margin-left:auto;font-size:var(--fs-meta)}
 @media (max-width:700px){html[data-look=a] .pj-todo-b{min-height:44px;font-size:14px}}
-/* Approve, Deny, Comment on a waiting row (the person, 112915202c52); Later and Not needed as icons after them */
+/* Approve, Deny, Comment on a waiting row (the person, 112915202c52); Later and Not needed after them, quiet */
 html[data-look=a] .dec{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
 html[data-look=a] .dec .btn{gap:6px}
 html[data-look=a] .dec .btn svg{width:14px;height:14px}
 html[data-look=a] .dec .dec-yes,html[data-look=a] .dec .dec-done{color:var(--good-ink)}
 html[data-look=a] .dec .dec-yes:hover,html[data-look=a] .dec .dec-done:hover{background:color-mix(in srgb,var(--good) 14%,transparent)}
-html[data-look=a] .dec-later{display:inline-flex;gap:2px;margin-left:auto}
-html[data-look=a] .dec-later .btn{min-width:32px;padding-inline:6px;position:relative}   /* holds its hidden label: unpositioned, the label hung off the home's scroll box and made the page scroll (drive_shell_noscroll) */
-html[data-look=a] .dec-later .btn span{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-look=a] .dec-later{display:inline-flex;flex-wrap:wrap;gap:2px;margin-left:auto}
+html[data-look=a] .cm-need-b .dec-later .btn:is(.nd-later,.nd-moot){width:auto;font-size:var(--fs-small)}   /* components.css draws them as icons alone; that is the classic look now */
 html[data-look=a] .dec-st{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2);min-height:32px}
 html[data-look=a] .dec-st svg{width:14px;height:14px}
 html[data-look=a] .dec-st[data-yes]{color:var(--good-ink)}
@@ -117,26 +116,16 @@ html[data-look=a] .pj-waits li:has(.dec-st[data-state=sent]){opacity:.75;transit
 html[data-look=a] .pj-wait-l .dec{flex:1}
 @media (max-width:699px){
   html[data-look=a] .pj-wait-l{padding-left:0}
-  html[data-look=a] .dec{flex-wrap:nowrap;gap:6px}
   html[data-look=a] .dec>.btn{padding-inline:9px}
   html[data-look=a] .dec-later{gap:0}
-  html[data-look=a] .dec-later .btn{min-width:30px;padding-inline:4px}
-  /* after an ask with choices, Comment, Later and Not needed share the last row: Later and Not needed alone on a row of their own looked like the next ask's (design round 12-23) */
-  html[data-look=a] .pj-wait-l .dec[data-kind=choice]::before{content:"";flex:0 0 100%;order:1}
-  html[data-look=a] .pj-wait-l .dec[data-kind=choice]>.dec-say{order:2;margin-top:-6px}
-  html[data-look=a] .pj-wait-l .dec[data-kind=choice]>.dec-later{order:3;margin-top:-6px}
+  html[data-look=a] .dec .dec-later .btn{padding-inline:7px}   /* .dec too: frame-a.css sets every button's padding and comes later */
+  /* the answers first; Comment, Later and Not needed share the last row: Later and Not needed alone on a row of their own looked like the next ask's (design round 12-23) */
+  html[data-look=a] .dec:has(>:not(.dec-say,.dec-later,.dec-st))::before{content:"";flex:0 0 100%;order:1;margin-top:calc(-1 * var(--s2))}
+  html[data-look=a] .dec:has(>:not(.dec-say,.dec-later,.dec-st))>.dec-say{order:2}
+  html[data-look=a] .dec:has(>:not(.dec-say,.dec-later,.dec-st))>.dec-later{order:3}
   html[data-look=a] .pj-waits li:has(>.pj-wait-l)+li{margin-top:var(--s4)}
 }
-/* Approve, Deny, Comment and the two icons are 373 px in one line: past the margin at 390, and at 320 the whole page scrolled sideways.
-   Tighter down to 390; narrower than that, Comment and the icons share a second row, as after an ask with choices */
-@media (max-width:699px){html[data-look=a] .cm-fpane .pj-wait-l .dec:has(>.dec-yes)>.btn{padding-inline:9px}}
-@media (max-width:389px){
-  html[data-look=a] .pj-wait-l .dec:has(>.dec-yes){flex-wrap:wrap}
-  html[data-look=a] .pj-wait-l .dec:has(>.dec-yes)::before{content:"";flex:0 0 100%;order:1}
-  html[data-look=a] .pj-wait-l .dec:has(>.dec-yes)>.dec-say{order:2}
-  html[data-look=a] .pj-wait-l .dec:has(>.dec-yes)>.dec-later{order:3}
-}
-
+@media (max-width:359px){ html[data-look=a] .dec .dec-later .btn{padding-inline:4px} html[data-look=a] .dec .btn.dec-say{padding-inline:8px} }   /* the smallest phones: the three still fit on one row */
 /* The home's waiting rows in look A: the project tag leads the meta line, and Approve, Deny and Comment sit under the question in view (the person, 112915202c52) */
 html[data-look=a] .cm-need[data-dec]{grid-template-columns:minmax(0,1fr)}
 html[data-look=a] .cm-need-b.cm-need-dec{grid-column:1;grid-row:auto;margin:8px 0 0;justify-content:flex-start}

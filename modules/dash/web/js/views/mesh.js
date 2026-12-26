@@ -281,14 +281,27 @@ scroller.addEventListener("wheel", e => {
   GS.view.x -= dx; GS.view.y -= dy; GS.view.user = true; scroller.setAttribute("data-drag", ""); applyView();
   clearTimeout(GS.wheelT); GS.wheelT = setTimeout(() => scroller.removeAttribute("data-drag"), 120);
 }, { passive: false });
+// Two fingers zoom the picture about the point between them and carry it along. The browser's own pinch never comes here: touch-action is none on the picture.
+const FINGERS = new Map(); let pinches = 0;
+const between = () => { const [a, b] = [...FINGERS.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(40, Math.hypot(a.x - b.x, a.y - b.y)) }; };   // closer than 40 px they only carry it
+scroller.addEventListener("pointermove", e => {
+  const f = FINGERS.get(e.pointerId), was = f && FINGERS.size === 2 && between(); if (!f) return;
+  f.x = e.clientX; f.y = e.clientY; if (!was) return;
+  const m = between(), r = scroller.getBoundingClientRect(); pinches++; hideCard(); hideTip();
+  GS.view.x += m.x - was.x; GS.view.y += m.y - was.y; zoomAt(GS.view.k * m.d / was.d, m.x - r.left, m.y - r.top, false);
+});
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, e => FINGERS.delete(e.pointerId), true);
 scroller.addEventListener("pointerdown", e => {
   if (!free() || e.button !== 0 || e.target.closest(".map-hc")) return;
+  if (e.pointerType === "touch") { if (e.isPrimary) FINGERS.clear(); FINGERS.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (FINGERS.size > 1) for (const f of FINGERS.keys()) scroller.setPointerCapture(f); }   // captured only now: a tap's click has to land on its card
   let b = e.target.closest("[data-body]");
   if (b && e.pointerType === "touch") { const r = b.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom) b = null; }   // the room round a row is there to be tapped; a finger that drags from it moves the picture, not the agent
-  const id = b && b.dataset.body, p0 = id && GS.pos && GS.pos.get(id);
+  let id = b && b.dataset.body; const p0 = id && GS.pos && GS.pos.get(id);
   if (b && !p0) return;
-  const st = { x: e.clientX, y: e.clientY, v0: { ...GS.view }, on: false };
+  const st = { x: e.clientX, y: e.clientY, v0: { ...GS.view }, on: false, n: pinches };
   const mv = ev => {
+    if (ev.pointerId !== e.pointerId || FINGERS.size > 1) return;
+    if (st.n !== pinches) { id = null; Object.assign(st, { x: ev.clientX, y: ev.clientY, v0: { ...GS.view }, n: pinches }); }   // the finger left after a pinch carries the picture on from where it is
     const dx = ev.clientX - st.x, dy = ev.clientY - st.y;
     if (!st.on) {
       if (Math.hypot(dx, dy) < 4) return;
@@ -299,7 +312,8 @@ scroller.addEventListener("pointerdown", e => {
       if (!GS.raf) GS.raf = requestAnimationFrame(() => { GS.raf = 0; GS.sig = ""; syncGraph(M.D); });
     } else { GS.view.x = st.v0.x + dx; GS.view.y = st.v0.y + dy; applyView(); }
   };
-  const up = () => {
+  const up = ev => {
+    if (ev.pointerId !== e.pointerId) return;
     scroller.removeEventListener("pointermove", mv); scroller.removeEventListener("pointerup", up); scroller.removeEventListener("pointercancel", up);
     if (st.on) { GS.dragged = true; setTimeout(() => { GS.dragged = false; }, 0); scroller.removeAttribute("data-drag"); }
   };
@@ -434,12 +448,12 @@ cv.addEventListener("pointerout", e => {
 function hideCard() { clearTimeout(GS.hoverT); hcEl.hidden = true; }
 function showCard(id) {
   const n = GS.nodes.get(id); if (!n) return; const a = n.agent, st = status(a.status), D = M.D;
-  hcEl.replaceChildren(
+  hcEl.replaceChildren(...[
     h("div", { class: "map-hc-h" }, glyph(n), h("b", null, whoName(a.id)), h("span", null, dots(...(a.running ? [st.label, a.last && ago(a.last)] : [fill("Ended {}", clock(a.track.end))]), a.model, a.warden && "warden", a.from && fromWho(a.from)))),
     a.now ? h("div", { class: "map-hc-now" }, short(step(a.now), 220)) : null,
     h("div", { class: "map-hc-f" }, dots(titled(threadTitle(a.main)), plural(a.posts, "post"), a.cost >= 0.005 && money(a.cost))),
     a.helpers.length ? h("div", { class: "map-hc-f" }, helpersWord(a.helpers), (t => (t.length ? [": ", join(t, ", ")] : null))([...new Set(a.helpers.map(r => r.type).filter(Boolean))].slice(0, 3))) : null,
-    h("small", null, "Click to select, double-click to open"));
+    h("small", null, "Click to select, double-click to open")].filter(Boolean));   // replaceChildren writes a missing line as the word "null"
   hcEl.hidden = false;
   const W = GS.w, H = GS.L.height, cw = Math.min(280, W - 16), x = Math.max(8, Math.min(n.labelX + 4, W - cw - 8));
   hcEl.style.width = cw + "px";

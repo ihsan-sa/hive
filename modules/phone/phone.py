@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""phone: talk to Hive by voice. Speech recognition (faster-whisper) and the voice (Kokoro) run on this machine: on the GPU
-when it has one with CUDA, else on the CPU with a smaller recognition model.
+"""phone: talk to Hive by voice. Everything that hears or speaks runs on this machine. On a call from the dashboard the page streams the
+mic and talk.py listens as it comes in (Parakeet, on the CPU). Study calls, dictation and a real phone line send whole turns to
+faster-whisper: on the GPU when there is one with CUDA, else on the CPU with a smaller model. The voice is Kokoro.
 
-  phone setup                      build the speech environment, download the models (about 1.1 GB on the CPU, 6 GB with an NVIDIA GPU), start hive-phone.service
+  phone setup                      build the speech environment, download the models (about 1.8 GB on the CPU, 7 GB with an NVIDIA GPU), start hive-phone.service
 
   phone serve                      the call service on ~/.hive/phone.sock (hive-phone.service); the dash proxies /api/phone/*
   phone answer CALL                an agent called by name picks up the call itself (the board post says so)
@@ -29,6 +30,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import study   # the study call's tutor (projects/study-call/DESIGN.md)
+import talk    # live talk: hearing the person while they speak, and stopping for them
 
 HOME = Path.home()
 MOD = Path(__file__).resolve().parent
@@ -53,6 +55,9 @@ text-to-speech voice, sentence by sentence, as you write it. So:
 - No markdown, lists, code, file paths, ids, URLs or symbols. Say numbers and names the way you'd say them aloud.
 - Never read out command output. Sum it up in a sentence.
 - Don't announce tool use or add filler ("let me check", "one sec", "sure thing"): run the tool silently, then say what you found.
+- Start with a short first sentence: the person hears it while you think of the rest.
+- The person can cut you off. Then their words come with a note, in [brackets], of how far they heard you. Answer what they said now; pick
+  your old point up again only if it still matters. The same goes for a turn that carries on from their last one: answer the two as one.
 - What you hear comes from speech recognition and may have small errors. Read a word that sounds alike by what fits the
   conversation and the Hive's own terms (a queue, not a cue; Claude, not clawed). Someone nearby may get transcribed too: if part of a
   turn doesn't fit, don't act on it. Guess sensibly, ask only if it matters.
@@ -65,6 +70,12 @@ text-to-speech voice, sentence by sentence, as you write it. So:
   nothing more: your part of the call is over.
 - When the person says goodbye, say a short goodbye back.
 """
+
+# The agent a call without a name starts. It picks up at once, so the person never waits for a run to be started for them.
+NEW_AGENT = """
+You are agent {name}, a new agent of the Hive, and this call is your first contact with the person. {about}
+Do what they ask, as on any task. When the call ends you get its transcript on the board and can carry on there, so on the call say what
+you'll do and do only the quick part."""
 
 RECEPTION = SPEAK_RULES + """
 You are Hive itself answering the phone: the front desk of the Hive. You can answer questions about what's going on
@@ -82,7 +93,11 @@ contacts), and don't change settings, spend, or sign in to anything for them."""
 
 _stt = _tts = _hint = None
 _beam = 5   # finals get beam search on a GPU; on the CPU greedy decoding, three times faster
+LOOK_END = 0.05   # s of quiet a look must end with before its words stand for the final's (_in_look)
+LOOK_OFF = 0.20   # how far a look's cleaned sound may be from the final's, as a part of its energy, and still count as the same (_in_look)
 _mlock = threading.Lock()
+_tlock = threading.Lock()   # the voice has its own: a reply mustn't wait until a recognition is done
+_loaded = False
 
 
 def _preload_cuda():
@@ -134,7 +149,7 @@ def setup():
         try: run([uv, "venv", "-q", str(venv)] if uv else [getattr(sys, "_base_executable", sys.executable), "-m", "venv", str(venv)])
         except subprocess.CalledProcessError:
             shutil.rmtree(venv, ignore_errors=True); sys.exit("phone: couldn't make a Python environment: install python3-venv (apt install python3-venv) or uv, then rerun phone setup")
-    pkgs = ["faster-whisper", "huggingface_hub", "numpy"] + (["kokoro-onnx[gpu]", "nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"] if gpu else ["kokoro-onnx"])
+    pkgs = ["faster-whisper", "huggingface_hub", "numpy", "onnx-asr>=0.13"] + (["kokoro-onnx[gpu]", "nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"] if gpu else ["kokoro-onnx"])
     run([uv, "pip", "install", "-q", "--python", str(py)] + pkgs if uv else [str(py), "-m", "pip", "install", "-q"] + pkgs)
     m = MOD / "models"; m.mkdir(exist_ok=True)
     for f in ("kokoro-v1.0.onnx", "voices-v1.0.bin"):
@@ -143,6 +158,8 @@ def setup():
         run(["curl", "-fsSL", "--retry", "3", "-o", str(m / "speaker-campplus.onnx.part"), SPK_URL]); (m / "speaker-campplus.onnx.part").rename(m / "speaker-campplus.onnx")
     for n in ([STT_GPU] if gpu else [STT_CPU]):
         if not (m / n).is_dir(): run([str(py), "-c", f"from huggingface_hub import snapshot_download as d; d('{STT_REPO[n]}', local_dir={str(m / (n + '.part'))!r})"]); (m / (n + ".part")).rename(m / n)
+    if not (m / talk.ASR).is_dir():
+        run([str(py), "-c", f"from huggingface_hub import snapshot_download as d; d('{talk.ASR_REPO}', local_dir={str(m / (talk.ASR + '.part'))!r}, allow_patterns={talk.ASR_FILES!r})"]); (m / (talk.ASR + ".part")).rename(m / talk.ASR)
     print(f"phone: speech ready for the {'GPU' if gpu else 'CPU'}", flush=True)
     unit = MOD / "hive-phone.service"
     if not shutil.which("systemctl"): print(f"No systemd here: run {py} {MOD / 'phone.py'} serve yourself, and keep it running."); return
@@ -200,8 +217,9 @@ def _trim(now):
 
 
 def models():
-    global _stt, _tts, _beam, _hint, _used
+    global _stt, _tts, _beam, _hint, _used, _loaded
     _used = time.time()
+    if _loaded: return _stt, _tts
     with _mlock:
         if _tts is None:
             _preload_cuda()
@@ -218,6 +236,7 @@ def models():
             d = stt_dir(gpu); _hint = None if "distil" in d.name else STT_HINT
             _stt = WhisperModel(str(d), device="cuda" if gpu else "cpu", compute_type="float16" if gpu else "int8")
             _tts.create("Ready.", voice=VOICE, speed=1.0, lang="en-us")  # the first run on the GPU is slow; do it now, not on the call
+            _loaded = True
     return _stt, _tts
 
 
@@ -250,7 +269,7 @@ def tts_wav(text, voice=None, speed=None):
     """Text to 24 kHz mono 16-bit wav bytes."""
     import numpy as np
     _, tts = models()
-    with _mlock:
+    with _tlock:
         samples, sr = tts.create(text, voice=voice or VOICE, speed=speed or get_speed(), lang="en-us")
     pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
     b = io.BytesIO()
@@ -447,13 +466,67 @@ def to16k(wav_b64):
     return a if sr == 16000 else np.interp(np.arange(int(len(a) * 16000 / sr)) * sr / 16000, np.arange(len(a)), a).astype("float32")
 
 
+LOOK_KEEP = 30   # s a look's sound is kept
+_forget = None   # the timer that throws them away; None when no look is kept
+_looks = []   # the last two live looks that heard words: (call, its sound, the sound Whisper got laid out on it, what Whisper gave, when), newest last. Two, because the page
+              # may look at the next stretch while a final still waits for its turn; a final drops its own call's
+def _drop_looks():
+    """Throws away each look LOOK_KEEP after it came, whoever is still talking, and comes back for the rest: no sound of theirs is kept after a call."""
+    global _looks, _forget
+    with _mlock:
+        now = time.monotonic(); _looks = [k for k in _looks if now - k[4] < LOOK_KEEP]; _forget = None
+        if _looks: _drop_later(LOOK_KEEP - now + _looks[0][4])
+
+def _drop_later(secs):
+    global _forget
+    _forget = threading.Timer(secs + .01, _drop_looks); _forget.daemon = True; _forget.start()
+
+def _in_look(look, call, pcm16k, full):
+    """True when that look had all of this final's speech in it, so Whisper needn't hear it a second time: the same call, the same sound from
+    the start, the same parts of it kept, and nobody talking from LOOK_END before the look's end on. On any doubt False: the final is transcribed."""
+    import numpy as np
+    if not look or look[0] != call or not look[3]: return False
+    was, n = look[2], len(look[2])
+    if n > len(full) or n < 8000 or not pcm16k.startswith(look[1][:-64]): return False   # the page's last sample or two can differ
+    now = full[:n]; e = float(now @ now)
+    if not e or float(was @ was) == 0: return False
+    k = float(now @ was) / float(was @ was); off = now - k * was
+    if float(off @ off) > LOOK_OFF * e: return False   # another stretch muted, or cleaned another way
+    m = n % 800; W, N = ((x[m:].reshape(-1, 800) ** 2).mean(1) for x in (k * was, now)); low = np.percentile(N, 95) * 10 ** -5   # 50 dB down: Whisper wrote out a second talker at -40
+    if (((W > low) & (N < W / 10)) | ((N > low) & (W < N / 10))).any(): return False   # a twentieth of a second that only one of them has: someone else's words, or theirs lost
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    m = max(0, n - 32000)
+    return all(t["end"] + m <= n - LOOK_END * 16000 for t in get_speech_timestamps(full[m:], VadOptions(threshold=0.35, min_silence_duration_ms=150, speech_pad_ms=30)))
+
+
+# Whisper's own rule: a segment is silence only when it is both likely no-speech and decoded with low confidence.
+# Stricter than that on the usual hallucination signs: a segment decoded with very low confidence, one that is repetitive
+# (compression ratio), or one the model half-thinks is silence and is not confident about.
+def _ok(s):
+    if s.no_speech_prob > 0.6 and s.avg_logprob < -1.0: return False
+    if s.avg_logprob < -1.4 or getattr(s, "compression_ratio", 0) > 2.4: return False
+    if s.no_speech_prob > 0.4 and s.avg_logprob < -0.8: return False
+    return True
+
+def _words(segs, n):
+    """The words in what Whisper gave for n samples, without what's most likely noise. None: it was a loop, or one of its usual noise words."""
+    text = " ".join(s.text.strip() for s in segs if _ok(s)).strip()
+    loop = re.compile(r"(?i)\b(\w+(?:\W+\w+){0,3}?)(?:\W+\1\b){3,}")   # the same few words over and over: a loop, not speech
+    if loop.search(text):
+        rest = loop.sub(r"\1", text)   # a long memo keeps its real words: drop only the loop (a whole-text reject lost a 5-min memo, 2026-11-28)
+        if len(rest.split()) < 30 or len(rest) < len(text) / 2: return None
+        text = rest
+    if re.fullmatch(r"(?i)\W*(thank you|thanks for watching|thanks for listening|please subscribe|subtitles by.*|you|bye|bye-bye|okay|ok|yeah|oh|uh|um|hmm|mm|\.+)\W*", text) and n < 16000 * 1.5: return None  # whisper's usual noise words
+    return text
+
 def stt(pcm16k, partial=False, channel="browser", info=None, call=None, seen=None, cut=False):
     """16 kHz mono int16 little-endian bytes to text. Drops what's most likely noise, not speech.
     partial: a look at speech still going on, for showing it live; gives None rather than wait behind another transcription.
     channel: browser or line, which enrolled voice to compare a final with. info, a dict, gets kept (fraction of the turn that
     was the enrolled voice) and not_person (none of it was: the text is "" and what was heard goes to the log). call: the call's id."""
     import numpy as np
-    info = {} if info is None else info
+    global _looks, _forget
+    info = {} if info is None else info; i = 0
     a = np.frombuffer(pcm16k, dtype="<i2").astype("float32") / 32768
     if len(a) < 16000 * 0.25: return ""
     _yield_gpu()
@@ -474,28 +547,22 @@ def stt(pcm16k, partial=False, channel="browser", info=None, call=None, seen=Non
         if info.get("own") == () and kept != 0: info["own"] = None   # no speech in it, or a short or faint word that passes here below the bar of span()
     else: g = voice_gain(a, channel, info, call=call, clean=clean)
     a = clean if g is None else clean * g
+    full = np.zeros(len(pcm16k) // 2, dtype="float32"); full[i:i + len(a)] = a   # what Whisper gets, laid out on the whole sound
     if not _mlock.acquire(blocking=not partial): return None
     try:
         # _hint is None on distil-whisper: with a prompt it gave no segments at all for 22 of 51 chunks of real speech
         # (the "long turns come back empty" bug); without it, 0 of 136, clean or choppy. Finals get beam search.
-        segs, _ = st.transcribe(a, language="en", beam_size=1 if partial else _beam, vad_filter=True, condition_on_previous_text=False, hotwords=_hint)
-        segs = list(segs)
+        had = None if partial or _beam != 1 or call is None else next((k for k in reversed(_looks) if all(map(_ok, k[3])) and _words(k[3], len(a)) and _in_look(k, call, pcm16k, full)), None)
+        if had: segs = had[3]; info["look"] = True
+        else: segs = list(st.transcribe(a, language="en", beam_size=1 if partial else _beam, vad_filter=True, condition_on_previous_text=False, hotwords=_hint)[0])
+        if call is not None and _beam == 1:
+            if not partial: _looks = [k for k in _looks if k[0] != call or not pcm16k.startswith(k[1][:-64])]   # said and done; a look at the next stretch stays
+            elif segs:
+                _looks = [*_looks[-1:], (call, bytes(pcm16k), full, segs, time.monotonic())]
+                if not _forget: _drop_later(LOOK_KEEP)
     finally: _mlock.release()
-    # Whisper's own rule: a segment is silence only when it is both likely no-speech and decoded with low confidence.
-    # Stricter than that on the usual hallucination signs: a segment decoded with very low confidence, one that is repetitive
-    # (compression ratio), or one the model half-thinks is silence and is not confident about.
-    def _ok(s):
-        if s.no_speech_prob > 0.6 and s.avg_logprob < -1.0: return False
-        if s.avg_logprob < -1.4 or getattr(s, "compression_ratio", 0) > 2.4: return False
-        if s.no_speech_prob > 0.4 and s.avg_logprob < -0.8: return False
-        return True
-    text = " ".join(s.text.strip() for s in segs if _ok(s)).strip()
-    loop = re.compile(r"(?i)\b(\w+(?:\W+\w+){0,3}?)(?:\W+\1\b){3,}")   # the same few words over and over: a loop, not speech
-    if loop.search(text):
-        rest = loop.sub(r"\1", text)   # a long memo keeps its real words: drop only the loop (a whole-text reject lost a 5-min memo, 2026-11-28)
-        if len(rest.split()) < 30 or len(rest) < len(text) / 2: return ""
-        text = rest
-    if re.fullmatch(r"(?i)\W*(thank you|thanks for watching|thanks for listening|please subscribe|subtitles by.*|you|bye|bye-bye|okay|ok|yeah|oh|uh|um|hmm|mm|\.+)\W*", text) and len(a) < 16000 * 1.5: return ""  # whisper's usual noise words
+    text = _words(segs, len(a))
+    if text is None: return ""
     if info.get("not_person"):
         print(f"phone: {channel} turn {len(a) / 16000:.1f}s is not the enrolled voice, dropped {text!r}", flush=True); return ""
     if info.get("kept", 1) < 1: print(f"phone: {channel} turn {len(a) / 16000:.1f}s kept {info['kept']:.0%} as the enrolled voice", flush=True)
@@ -568,6 +635,7 @@ def thread_of(name):
 
 CALLS, RINGS = {}, {}
 _glock = threading.Lock()
+FIRST_BIT = re.compile(r"(\S.{23,}?(?:[,;:\u2013\u2014]| -))\s+(?=\S)", re.S)   # a turn's first piece may end at a comma: the voice starts that much sooner
 SENT_END = re.compile(r"(?<=[.!?])[\"')\]]?\s+|\n+")
 
 
@@ -638,6 +706,7 @@ class Brain:
         this session) all see it. Only for a brain under a fresh name: a copy of an existing agent must not touch that agent's records."""
         self.call, self.name, self.dead = call, name, False
         self.register, self.reg, self._rlock, self._elock = register, None, threading.Lock(), threading.Lock()
+        self.open, self.drop, self.next, self._slock = 0, False, None, threading.Lock()   # turns it hasn't finished; the open one was cut off; what to send once it has stopped
         login = login or best_login()
         self.login = login
         if getattr(call, "limited", False): prompt += "\n" + LIMITED_CALL
@@ -659,11 +728,41 @@ class Brain:
         threading.Thread(target=self._err, daemon=True).start()
         if first: self.send(first)
 
+    def _write(self, m):
+        try: self.p.stdin.write(json.dumps(m) + "\n"); self.p.stdin.flush()
+        except (OSError, ValueError): self.dead = True
+
     def send(self, text):
         if self.dead: return
-        try:
-            self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n"); self.p.stdin.flush()
-        except (OSError, ValueError): self.dead = True
+        self.open += 1
+        self._write({"type": "user", "message": {"role": "user", "content": text}})
+
+    def instead(self, text):
+        """Stop the turn it is on, if any, and take TEXT. It is still the same session: it knows what it had said and was doing."""
+        with self._slock:
+            if self.dead or not self.open: return self.send(text)
+            self.next = f"{self.next}\n{text}" if self.next else text
+            self._cut_turn()
+        def late(want=self.open):   # it answers in well under a second; if it doesn't, the words go in behind the old turn
+            with self._slock:
+                if self.next and self.open == want and not self.dead: t, self.next = self.next, None; self.send(t)
+        threading.Timer(4, late).start()
+
+    def hush(self):
+        """Stop the turn it is on: the person hadn't finished. The rest of their words follow (instead)."""
+        with self._slock:
+            if self.open and not self.dead: self.next = None; self._cut_turn()
+
+    def _cut_turn(self):
+        if self.drop: return   # already stopping
+        self.drop = True; self._write({"type": "control_request", "request_id": secrets.token_hex(4), "request": {"subtype": "interrupt"}})
+
+    def speak(self, s):
+        s = speakable(s)
+        if not s or self.drop: return False
+        if self.call.mouth: self.call.mouth.put(s, self)   # ordinary calls: made into sound beside this thread, so the next words keep coming
+        else: self.call.say(s, self)
+        return True
 
     def _err(self):
         for line in self.p.stderr: self.call.note(f"brain stderr: {line.strip()[:300]}")
@@ -678,32 +777,42 @@ class Brain:
             try: m = json.loads(line)
             except ValueError: continue
             t = m.get("type")
-            if t == "system" and m.get("session_id") and self.register and not self.reg: self._registered(m["session_id"])
+            if t == "system" and m.get("session_id") and self.register and not self.reg:
+                if "thread_soon" in self.register: threading.Thread(target=self._registered, args=(m["session_id"],), daemon=True).start()   # its thread is still being opened: the hello doesn't wait for that
+                else: self._registered(m["session_id"])
             if t == "stream_event":
                 ev = m.get("event") or {}
                 if ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
                     buf += ev["delta"].get("text", "")
                     parts = SENT_END.split(buf)
-                    for s in parts[:-1]:
-                        if speakable(s): self.call.say(speakable(s), self); spoke = True
+                    if len(parts) == 1 and not spoke and self.call.mouth and (c := FIRST_BIT.match(buf)): parts = [c[1], buf[c.end():]]
+                    for s in parts[:-1]: spoke = self.speak(s) or spoke
                     buf = parts[-1]
                 elif ev.get("type") == "content_block_start" and (ev.get("content_block") or {}).get("type") == "tool_use":
-                    if speakable(buf): self.call.say(speakable(buf), self); spoke = True
+                    spoke = self.speak(buf) or spoke
                     buf = ""
                     if not spoke: self.call.filler(self)
                     self.call.thinking(True)
                 elif ev.get("type") == "message_start":
                     self.call.thinking(False)
             elif t == "result":
-                if speakable(buf): self.call.say(speakable(buf), self)
+                spoke = self.speak(buf) or spoke
+                failed = m.get("is_error") and not self.drop and not spoke
+                with self._slock:
+                    self.open = max(0, self.open - 1); self.drop = False
+                    t, self.next = self.next, None
+                    if t: self.send(t)
                 buf, spoke = "", False
-                self.call.turn_done(self)
+                if failed and self.call.mouth: self.call.note(f"brain error: {str(m.get('result') or m.get('subtype'))[:200]}"); break   # a login out of room, say: another agent takes the call over
+                if self.call.mouth and not t: self.call.mouth.mark(lambda: self.call.turn_done(self))   # a transfer waits for the last line
+                elif not t: self.call.turn_done(self)
         self.dead = True
         self._end_box()   # the run record goes last: core/broker.py reads there that a limited sign-in's call made this agent
         self._ended()
         self.call.brain_exit(self)
 
     def _registered(self, session):
+        if self.register.get("thread_soon"): self.register["thread_soon"].wait(30)
         with self._rlock:
             if self.reg or self.dead: return
             def proc():
@@ -775,6 +884,8 @@ class AgentLine:
             if not self.dead and self.call.brain is self and self.spoke < t0 and self.heard == []: self.call.filler(self)
         threading.Timer(FILLER_S, nudge).start()
 
+    instead = send   # the agent reads it at its next `phone talk`; what it had still to say was dropped already
+
     def take(self, timeout):
         """What the person said since the last take: waits up to TIMEOUT for something, the end of the call, or a transfer away."""
         end = time.time() + timeout
@@ -793,6 +904,8 @@ KEEP_AUDIO = 30   # events that still carry their TTS audio; older ones keep onl
 
 
 class Call:
+    mouth = ear = None; limited = False
+
     def __init__(self, who="person", ring=None):
         self.id = uuid.uuid4().hex[:10]
         self.events, self.cv = [], threading.Condition()
@@ -807,6 +920,7 @@ class Call:
         self.started, self.last = time.time(), time.time()
         self.busy_since = None   # a turn is out to the brain since then
         self.pending = None      # a transfer waiting for the current turn to finish
+        self.gate = threading.Lock()    # a line goes out, or the person cuts in: never both at once
         self.saying = threading.Lock()  # a sentence in TTS goes out before a transfer's hold, so the hold can't cut it off
         self.ring = ring
         self.notes = []
@@ -828,6 +942,11 @@ class Call:
         self.said_at = 0.0       # the last line spoken aloud
         self.polled_at = time.time()   # study call: the page's last events poll; a closed tab stops polling (reaper)
         self.look_at = 0.0       # study call: the last asked look (a Look now tap), for the throttle on POST /frame
+        self.mouth = self.ear = None   # ordinary calls (talk.py): the agent's lines go out through Mouth, the person's sound comes in through Ear
+        self.hushed = False      # the person cut in: the voice waits until it's clear whether that was a turn
+        self.on_hold = []        # what they said with nobody on the line yet: whoever picks up gets it
+        self.guessed = None      # (brain, note): it has the words of a turn that isn't over yet (guess)
+        self.lost = 0            # agents lost during the call (brain_lost)
         self.limited = False     # a limited sign-in's call (the dash's X-Hive-Via header): its posts go out via limited and its brains go without the person's facts (G1d)
 
     # events --------------------------------------------------------------
@@ -855,27 +974,37 @@ class Call:
         self.lines.append((self.agent, text))
         self.emit("card", text=text, agent=self.agent)
 
-    def say(self, text, brain, again=False):
-        """again: a line an echo cut off, said once more (resume_cut): not a new line in the transcript."""
+    def sound(self, text):
+        """(the line as base64 wav, its speed)"""
+        spd = get_speed(); return base64.b64encode(tts_wav(text, speed=spd)).decode(), spd
+
+    def say(self, text, brain, again=False, live=None, made=None):
+        """again: a line an echo cut off, said once more (resume_cut): not a new line in the transcript.
+        live: asked once more when the sound is there: False (the person spoke meanwhile) and the line isn't said, and this returns False.
+        made: its sound(), when it's there already."""
         with self.saying:
             if brain is not self.brain or brain is self.leaving or self.ended: return
-            if not again: self.lines.append((self.agent, text)); self.spoken = (self.spoken + [text])[-4:]
+            if not again and not live: self.lines.append((self.agent, text)); self.spoken = (self.spoken + [text])[-4:]
             self.said_at = time.time()
             t0 = time.time()
-            spd = get_speed()
-            try: audio = base64.b64encode(tts_wav(text, speed=spd)).decode()
-            except Exception as e: self.note(f"tts: {e}"); audio = None
+            try: audio, spd = made or self.sound(text)
+            except Exception as e: self.note(f"tts: {e}"); audio, spd = None, get_speed()
             if time.time() - t0 > 3: print(f"phone: call {self.id} slow tts {time.time() - t0:.1f}s for {len(text)} chars", flush=True)
             if isinstance(brain, AgentLine): brain.spoke = time.time()
-            if self.state == "hold":
-                self.state = "talking"; self.emit("pickup", agent=self.agent)
-            starts = max(time.time(), self.say_until)
-            self.say_until = starts + wav_seconds(audio)
-            self.voiced = (self.voiced + [(text, starts, self.say_until)])[-6:]
-            if self.study and audio:
-                a = to16k(audio)
-                if a is not None: self.voiced_audio = {k: v for k, v in self.voiced_audio.items() if any(k == s for _, s, _ in self.voiced)} | {starts: a}
-            self.emit("say", text=text, agent=self.agent, audio=audio, speed=spd)
+            with self.gate:   # a cut_in comes before all of this or after it
+                if live:
+                    if self.ended or brain is not self.brain: return
+                    if not live(): return False
+                    if not again: self.lines.append((self.agent, text)); self.spoken = (self.spoken + [text])[-4:]
+                if self.state == "hold":
+                    self.state = "talking"; self.emit("pickup", agent=self.agent)
+                starts = max(time.time(), self.say_until)
+                self.say_until = starts + wav_seconds(audio)
+                self.voiced = (self.voiced + [(text, starts, self.say_until)])[-6:]
+                if self.study and audio:
+                    a = to16k(audio)
+                    if a is not None: self.voiced_audio = {k: v for k, v in self.voiced_audio.items() if any(k == s for _, s, _ in self.voiced)} | {starts: a}
+                self.emit("say", text=text, agent=self.agent, audio=audio, speed=spd)
 
     def echo_sound(self, pcm, began):
         """Study call: how much this turn (16 kHz pcm16) sounds like the line it cut off, coming back through the mic (echo_score);
@@ -906,15 +1035,106 @@ class Call:
         for t in again: self.say(t, self.brain, again=True)
         return again
 
+    # live talk (talk.py) ---------------------------------------------------
+    def listen_live(self, ear=True):
+        """An ordinary call: the page streams its mic to an Ear. Without the models for it, or on a real phone line (ear=False), whole
+        turns come in, as on study calls."""
+        self.mouth = talk.Mouth(self, held=lambda: bool(self.ear and (self.ear.holds() or self.hushed and self.ear.seg)), soon=lambda: bool(self.ear and self.ear.soon()))
+        if not ear or not talk.ready(): return
+        try: import speaker; ref = speaker.refs().get("browser")
+        except Exception as e: self.note(f"voice check off: {type(e).__name__}: {e}"); ref = None
+        self.ear = talk.Ear(self, ref)
+
+    def keep(self, a):
+        import numpy as np
+        keep_turn(self.id, (np.clip(a, -1, 1) * 32767).astype("<i2").tobytes(), tag="live-")
+
+    def cut_in(self):
+        """The person talks over the agent, in real words: the voice stops now. Whether that was a turn shows when it ends: take_turn or carry_on."""
+        with self.gate:
+            self.voice_at = now = time.time(); self.hushed = True
+            self.cut = (now, [t for t, _, e in self.voiced if e > now])
+            self.say_until = min(self.say_until, now)
+            self.emit("stop")
+
+    def got_to(self):
+        """How far the person heard the agent before they cut in: the last line's words up to there, or None if nothing was cut."""
+        at, cut = self.cut or (0.0, [])
+        if not cut: return None
+        played = [(t, s, e) for t, s, e in self.voiced if s < at]
+        if not played: return ""
+        t, s, e = played[-1]; w = t.split()
+        return " ".join(w[:round(len(w) * min(1, (at - s) / max(0.1, e - s)))])
+
+    def quiet_agent(self, cut):
+        """The agent stops what it was saying. Returns the note for it on how far it was heard, if it was cut off."""
+        busy = self.mouth.busy(); rest = self.mouth.clear()   # first, so that no line comes after the stop
+        if not cut and (self.say_until > time.time() + 0.2 or busy): self.cut_in()   # one word over the voice: enough once it proved to be a turn
+        to = self.got_to()
+        return f'[You were cut off. The last they heard of you: "{to}"]\n' if to else "[You were cut off before they heard any of your last answer.]\n" if to == "" or rest else ""
+
+    def guess(self, text, cut=False):
+        """The person has probably finished: the agent gets the words now and thinks while Ear waits out the quiet. Its lines are held back
+        until take_turn. False where the words can't be taken back: nobody there yet, or the agent itself reads them with `phone talk`."""
+        b = self.brain
+        if not isinstance(b, Brain) or b.dead or b is self.leaving: return False
+        note = self.guessed[1] if self.guessed else self.quiet_agent(cut)   # a second guess in one turn: the note still stands
+        more = "[They hadn't finished, and nobody heard an answer. All they said:]\n" if self.guessed else ""
+        self.mouth.clear(); self.guessed = (b, note); self.busy_since = time.time()
+        b.instead(note + more + text); return True
+
+    def unguess(self):
+        """They went on after all."""
+        if self.guessed: self.guessed[0].hush(); self.mouth.clear()
+
+    def take_turn(self, text, cut=False, told=False):
+        """The person's turn, from Ear. The agent stops what it was saying and doing and takes this in. told: it has these words already (guess)."""
+        g, self.guessed = self.guessed, None
+        if g and told and g[0] is self.brain and not g[0].dead:
+            self.cut, self.hushed = None, False
+            self.lines.append(("person", text)); self.last = time.time(); self.partial = ""; self.emit("heard", text=text)
+            if g[0].open or self.mouth.busy(): self.busy_since = time.time()
+            return
+        note = g[1] + "[They hadn't finished, and nobody heard an answer. All they said:]\n" if g else self.quiet_agent(cut)
+        if g: self.mouth.clear()
+        self.cut, self.hushed = None, False
+        self.heard(text, note=note)
+
+    def carry_on(self, cut=False, ducked=False):
+        """What came through the mic wasn't the person's turn (a noise, a nod, another voice): the agent goes on, from the line that was cut."""
+        if ducked: self.emit("unduck")
+        if cut:
+            at, lines = self.cut or (0.0, []); self.cut = None
+            again = [t for t in lines if t not in self.resaid]; self.resaid = (self.resaid + again)[-8:]
+            self.mouth.first(again, self.brain)
+        self.hushed = False
+
+    def brain_lost(self):
+        """The call's own agent died, or its login ran out of room: a new one takes over with the call so far, instead of a dead line."""
+        self.lost += 1
+        if self.lost > 2 or self.ended: return False
+        said = "\n".join(f"{'person' if s == 'person' else 'you'}: {t}" for s, t in self.lines[-30:] if s != "system")
+        self.busy_since = None
+        self.pick_up(so_far=f"The line to the agent on this call just dropped and you take it over. The call so far:\n{said}\n",
+                     first="[phone] You're on the line now. If the person's last words weren't answered, answer them; else say in a few words that you're back.")
+        return True
+
     def filler(self, brain):
         return  # no spoken filler ("let me check"): silence beats generic sayings
 
     def thinking(self, on):
         self.emit("thinking", on=on)
 
-    def heard(self, text, typed=False):
+    def heard(self, text, typed=False, note=""):
         self.lines.append(("person", text)); self.last = time.time(); self.partial = ""
         self.emit("heard", text=text, **({"typed": True} if typed else {}))
+        if self.mouth:
+            with self.cv:
+                b = self.brain
+                if not b or b.dead or b is self.leaving: self.on_hold.append(text); return
+            if not note: self.mouth.clear()   # typed, or a whole turn from a phone line or an older page
+            if not isinstance(b, AgentLine): self.busy_since = time.time()
+            return b.instead(note + text)
         if self.brain and not self.brain.dead and self.state != "hold":
             if not isinstance(self.brain, AgentLine): self.busy_since = time.time()  # the agent's own turn isn't ours to wait on
             if typed and isinstance(self.brain, study.StudyBrain): self.brain.send(text, typed=True)
@@ -927,8 +1147,10 @@ class Call:
         if self.pending: p, self.pending = self.pending, None; self._do_transfer(*p)
 
     def brain_exit(self, brain):
-        if brain is self.brain and not self.ended and not self.pending and self.state != "hold":
-            self.note("brain exited"); self.emit("error", text="The line dropped on our side.")
+        if brain is self.brain and not self.ended and not self.pending and (self.state != "hold" or self.mouth and brain is not self.leaving):
+            self.note("brain exited")
+            if self.mouth and self.brain_lost(): return
+            self.emit("error", text="The line dropped on our side.")
 
     def post_env(self):
         """The env for this call's own `hive post --as phone`: a limited sign-in's call posts via limited, so the memory wall counts it outside
@@ -937,7 +1159,10 @@ class Call:
 
     # transfer ------------------------------------------------------------
     def transfer(self, to, why):
-        """Asked from inside the brain's own Bash call: go on hold now, swap brains when its turn ends."""
+        """Asked from inside the brain's own Bash call: go on hold now, swap brains when its turn ends. False: it was asked on half a sentence."""
+        while self.ear and self.ear.soon() and not self.ended: time.sleep(0.05)   # until the turn is over, or they go on
+        if self.guessed: return False
+        if self.mouth: self.mouth.drain(6)   # "I'll put you through" is heard before the music
         with self.saying:   # waits for a sentence still in TTS, so it reaches the person before the hold
             self.state, self.leaving = "hold", self.brain
             self.emit("hold", agent=to, why=why)
@@ -951,8 +1176,42 @@ class Call:
         if old: threading.Thread(target=old.stop, daemon=True).start()
         self.agent = to
         self.thread = (self.ring or {}).get("thread") or thread_of(to) or self.thread
-        if to.lower() in RECEPTION_NAMES: self.brain = self.start_brain(lambda: brain_for(self, "Hive", "[phone] The person was put back through to you, the front desk. Pick up in a few words."))
+        if to == "new": self.pick_up()
+        elif to.lower() in RECEPTION_NAMES: self.brain = self.start_brain(lambda: brain_for(self, "Hive", "[phone] The person was put back through to you, the front desk. Pick up in a few words."))
         else: self.summon(to, f"put through by {old.name if old and old.name != 'phone' else 'the front desk'}: {why or 'no reason given'}")
+
+    def pick_up(self, so_far="", first=None):
+        """A new agent of the call's own answers, at once: on the call's thread, or on a thread opened for it. It is an agent like any other
+        (Brain's register): it shows in `hive who`, and a post to it after the call wakes it with this call in its memory."""
+        self.agent = name = fresh_name(); self.summoned = None; soon = None
+        reg = None if self.quiet and not self.limited else {"post": f"phone call {self.id}"}
+        about = so_far + (f"They called thread {self.thread}. " if self.thread else "They called without naming a thread or an agent. ")
+        if self.thread and not self.limited: about += "Its last posts, newest last (hive read has the rest):\n" + recent_posts(self.thread) + "\n"
+        elif self.thread: about += f"Read it first, one quick look: hive read --thread {self.thread}"
+        elif reg is not None:
+            soon = threading.Event()
+            def opened():
+                try: self.thread = self.open_thread(name)
+                finally: reg["thread"] = self.thread; soon.set()
+            if self.limited: opened()   # its record says whose words it carries: complete before it starts
+            else: reg["thread_soon"] = soon; threading.Thread(target=opened, daemon=True).start()
+        if reg is not None: reg.setdefault("thread", self.thread)
+        first = first or "[phone] The person is on the line. Say hi in a few words and ask what they need."
+        b = self.start_brain(lambda: Brain(self, name, SPEAK_RULES + NEW_AGENT.format(name=name, about=about), first=first, register=reg))
+        self.pass_on(b)
+        return b
+
+    def pass_on(self, b):
+        """What the person said while nobody was there."""
+        with self.cv: said, self.on_hold = self.on_hold, []
+        if b and said: b.instead(" ".join(said)) if isinstance(b, AgentLine) else b.send("[said before you picked up] " + " ".join(said))
+
+    def open_thread(self, name):
+        try: r = subprocess.run(["hive", "post", "--as", "phone"], input=f"A phone call. `{name}` picked up; the transcript follows when it ends.", text=True, timeout=30, capture_output=True, env=self.post_env())
+        except (OSError, subprocess.SubprocessError) as e: self.note(f"thread: {e}"); return None
+        t = r.stdout.strip().split("\n")[0]
+        if re.fullmatch(r"[0-9a-f]{12}", t): return t
+        self.note(f"thread: {r.stderr.strip()[:300]}")
 
     # the agent itself --------------------------------------------------------
     def summon(self, name, why, thread=None):
@@ -992,12 +1251,7 @@ class Call:
         if self.ended or self.summoned is not summoned or self.brain: return
         name = summoned[0]
         if name == "new":
-            self.summoned = None
-            self.lines.append(("system", f"no new agent picked up in {SUMMON_S}s; the front desk answered"))
-            self.agent = fresh_name()
-            self.brain = self.start_brain(lambda: Brain(self, self.agent, SPEAK_RULES + f"\nYou are agent {self.agent}, a new agent on thread {self.thread}, answering the person's call about it. Read the thread first (hive read --thread {self.thread}, one quick look).",
-                               first="[phone] The person called about this thread and is on hold. Pick up: say hi in a few words and ask what they need.",
-                               register=None if self.quiet and not getattr(self, "limited", False) else {"thread": self.thread, "post": f"phone call {self.id}"}))
+            self.lines.append(("system", f"no new agent picked up in {SUMMON_S}s; one started for the call answered")); self.pick_up()
             return
         self.hold_say("Still here. They'll be right with you.")
         threading.Timer(max(1, SUMMON_LONG_S - SUMMON_S), self._give_up, args=(summoned,)).start()
@@ -1031,7 +1285,7 @@ class Call:
             if self.brain or not self.summoned: return "taken"
             self.summoned, self.agent = None, name
             self.brain = AgentLine(self, name)
-        self.lines.append(("system", f"{name} picked up"))
+        self.lines.append(("system", f"{name} picked up")); self.pass_on(self.brain)
         return "ok"
 
     # end -----------------------------------------------------------------
@@ -1043,7 +1297,7 @@ class Call:
     def person_talking(self, line):
         """Before a goodbye: words the agent hasn't read yet, or the person speaking right now. A call never ends on them (the person, 2026-11-06, post 11061803e095). A dict for the agent, or None."""
         if line.heard: return {"hung_up": False, "heard": self.taken_words(line)}
-        if self.stt_busy or time.time() - self.voice_at < HANGUP_QUIET_S: return {"hung_up": False, "speaking": True}
+        if self.stt_busy or (self.ear and self.ear.talking()) or time.time() - self.voice_at < HANGUP_QUIET_S: return {"hung_up": False, "speaking": True}
         return None
 
     def end_when_quiet(self, name, line):
@@ -1054,7 +1308,7 @@ class Call:
             if self.ended or self.brain is not line: return {"hung_up": True}
             if line.heard: return {"hung_up": False, "heard": self.taken_words(line)}
             t = time.time()
-            if not self.stt_busy and t >= self.say_until + HANGUP_GRACE_S and t - self.voice_at >= HANGUP_QUIET_S: break
+            if not self.stt_busy and not (self.mouth and self.mouth.busy()) and not (self.ear and self.ear.talking()) and t >= self.say_until + HANGUP_GRACE_S and t - self.voice_at >= HANGUP_QUIET_S: break
             time.sleep(0.1)
         else:
             if self.partial: return {"hung_up": False, "speaking": True}
@@ -1065,6 +1319,7 @@ class Call:
         if self.ended: return
         self.ended, self.state = True, "ended"
         self.emit("end", why=why)
+        if self.ear: self.ear.close()
         if self.brain: threading.Thread(target=self.brain.stop, daemon=True).start()
         threading.Thread(target=self.post_transcript, daemon=True).start()
 
@@ -1090,12 +1345,22 @@ class Call:
         agents = [a for a in dict.fromkeys(s for s, _ in spoken if s not in ("person", "system", "Hive"))]
         thread = self.thread or (self.ring or {}).get("thread") or (thread_of(agents[-1]) if agents else None)
         argv = ["hive", "post", "--as", "phone"] + (["--thread", thread] if thread else [])
+        b = self.brain   # the call's own agent went to sleep with the call: woken to do what it promised, unless hardly a word was said
+        if getattr(b, "register", None) is not None and sum(len(t.split()) for s, t in spoken if s == "person") >= 5:
+            argv += ["--to", b.name]; body += "\n(The call is over. Do now what you said on it you would do, and post the result here. If nothing is left to do, just stop.)"
         try: subprocess.run(argv, input=body.replace("@", "＠"), text=True, timeout=60, capture_output=True, env=self.post_env())
         except (OSError, subprocess.SubprocessError) as e: self.note(f"post: {e}")
 
     def view(self):
         return {"id": self.id, "agent": self.agent, "thread": self.thread, "state": self.state, "started": self.started,
                 "partial": self.partial, "lines": self.lines[-50:]}
+
+
+def recent_posts(thread, n=10):
+    """The thread's last posts for an agent that has just picked up, so it needn't look them up while the person waits."""
+    try: r = subprocess.run(["hive", "read", "--thread", thread], text=True, timeout=10, capture_output=True)
+    except (OSError, subprocess.SubprocessError): return "(couldn't be read)"
+    return r.stdout.strip()[-6000:] or "(empty)"
 
 
 def brain_for(call, name, first):
@@ -1115,20 +1380,19 @@ def brain_for(call, name, first):
     return Brain(call, name, prompt + f"\nAgent {name} has no session to copy, so you stand in for it: `hive read` its thread first (one quick look) to know what it was doing.", first=first)
 
 
-def start_call(ring_id=None, to=None, quiet=False, thread=None, limited=False):
-    """A call to Hive (the receptionist), to agent TO itself, to a new agent on THREAD, or answering a ring (that agent itself).
+def start_call(ring_id=None, to=None, quiet=False, thread=None, limited=False, ear=True):
+    """A call to agent TO itself, or answering a ring (that agent itself): they're on hold until it picks up. Any other call, to Hive or to
+    THREAD, gets a new agent of its own that answers at once.
     limited: a limited sign-in's call (G1d), set before the first summon so that post goes out via limited."""
     ring = RINGS.pop(ring_id, None) if ring_id else None
     c = Call(ring=ring); c.quiet = bool(quiet); c.limited = bool(limited)
     with _glock: CALLS[c.id] = c
     if to and to.lower() in RECEPTION_NAMES: to = None
-    c.state = "talking"
+    c.state = "talking"; c.listen_live(ear)
     c.emit("connected", agent=(ring or {}).get("from") or to or ("a new agent" if thread else "Hive"))
     if ring: c.summon(ring["from"], f"you rang them ({ring['why'] or 'no reason given'}) and they picked up", ring.get("thread") or thread_of(ring["from"]))
     elif to: c.summon(to, "they asked for you directly", thread_of(to))
-    elif thread: c.summon("new", f"they called thread {thread}, which starts a new agent on it", thread)
-    else: c.summon("new", "they called the Hive; this call gets its own new agent and thread, like a new session. Nothing to read first: "
-                          "greet them and do what they ask, as on any task")
+    else: c.thread = thread; threading.Thread(target=c.pick_up, daemon=True).start()
     return c
 
 
@@ -1177,12 +1441,13 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def out(self, obj, code=200):
+        if self.command == "POST" and not self.got: self.body()   # what an answer leaves unread would be taken for the next request
         b = json.dumps(obj).encode()
         self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(b)
 
     def body(self):
-        n = int(self.headers.get("Content-Length") or 0)
+        self.got = True; n = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(n) if 0 < n <= 20_000_000 else b""
 
     def jbody(self):
@@ -1230,7 +1495,7 @@ class H(BaseHTTPRequestHandler):
         if not m: self.out({"error": "not found"}, 404)
 
     def do_POST(self):
-        u = urlparse(self.path); p = u.path.rstrip("/")
+        self.got = False; u = urlparse(self.path); p = u.path.rstrip("/")
         lim = self.headers.get("X-Hive-Via") == "limited"   # G1d: the dash sends it for a limited sign-in; it can raise a call's limited flag, never lower it
         if p == "/call":
             b = self.jbody()
@@ -1241,7 +1506,7 @@ class H(BaseHTTPRequestHandler):
                 except study.NoLogin as e: return self.out({"error": str(e)}, 503)
                 return self.out({"id": c.id, "agent": c.agent, "key": c.key, "study": True})
             c = start_call(b.get("ring"), (b.get("to") or "").strip() or None, b.get("quiet"), th, limited=lim)
-            return self.out({"id": c.id, "agent": c.agent})
+            return self.out({"id": c.id, "agent": c.agent, "live": bool(c.ear)})
         if p == "/settings":
             try: return self.out({"speed": set_speed(self.jbody()["speed"])})
             except (KeyError, ValueError, TypeError): return self.out({"error": "speed: a number"}, 400)
@@ -1271,12 +1536,18 @@ class H(BaseHTTPRequestHandler):
             return self.out({"text": text or "", "seconds": round(len(pcm) / 32000, 1), **({"why": "not the enrolled voice"} if info.get("not_person") else {})})
         m = re.fullmatch(r"/ring/(\w+)/decline", p)
         if m: RINGS.pop(m[1], None); return self.out({"ok": True})
-        m = re.fullmatch(r"/call/(\w+)/(turn|partial|text|transfer|end|interrupt|answer|say|hangup|mute|playback|frame|mode)", p)
+        m = re.fullmatch(r"/call/(\w+)/(turn|partial|text|transfer|end|interrupt|answer|say|hangup|mute|playback|frame|mode|mic)", p)
         if not m: return self.out({"error": "not found"}, 404)
         c = self.call(m[1], lim)
         if not c: return
         if lim: c.limited = True   # sticky: once a limited sign-in has spoken on a call, the rest of it is theirs too
         if c.ended: return self.out({"error": "call ended"}, 410)
+        if m[2] == "mic":   # a live call: the next piece of the mic. at: its first sample's place in the call; play: seconds of the agent's voice the page still has to play
+            pcm = self.body(); q = parse_qs(u.query)
+            if not c.ear: return self.out({"error": "this call takes whole turns"}, 409)
+            try: at, play = max(0, int(q["at"][0])), float((q.get("play") or ["0"])[0])
+            except (KeyError, ValueError): return self.out({"error": "at: the first sample's place"}, 400)
+            return self.out({"ok": True, "have": c.ear.feed(at, pcm, play, "end" in q)})
         if m[2] == "turn":
             pcm = self.body()
             began = time.time() - len(pcm) / 32000   # when the turn's audio started (its end is about now)
@@ -1327,6 +1598,7 @@ class H(BaseHTTPRequestHandler):
             c.voice_at = now = time.time(); c.lines.append(("system", "the person cut in"))
             c.cut = (now, [t for t, _, e in c.voiced if e > now])   # what this cut stopped: said again if the cut was only an echo
             c.say_until = min(c.say_until, now)   # the browser stopped the voice: what's left of it can't come back as echo
+            if c.mouth: c.mouth.clear()
             if c.study and c.brain: c.brain.cancel()
             return self.out({"ok": True})
         if m[2] == "frame":   # study call: one JPEG of the board (DESIGN 3); kept in memory only
@@ -1352,7 +1624,8 @@ class H(BaseHTTPRequestHandler):
         if m[2] == "transfer":
             b = self.jbody(); to = str(b.get("to") or "").strip()
             if not to: return self.out({"error": "to: an agent name"}, 400)
-            c.transfer(to, str(b.get("why") or "")[:300]); return self.out({"ok": True, "to": to})
+            if c.transfer(to, str(b.get("why") or "")[:300]) is False: return self.out({"error": "they went on talking: hear them out first"}, 409)
+            return self.out({"ok": True, "to": to})
         if m[2] == "end":
             c.end(); return self.out({"ok": True})
         if m[2] in ("answer", "say", "hangup"):   # the agent itself on the line (phone answer / talk / hangup)
@@ -1364,14 +1637,14 @@ class H(BaseHTTPRequestHandler):
             if not line: return self.out({"error": "you aren't on this call (run phone answer first, or it moved on)"}, 409)
             if m[2] == "hangup" and (talking := c.person_talking(line)): return self.out(talking)
             for s in SENT_END.split(str(b.get("text") or "")):
-                if speakable(s): c.say(speakable(s), line)
+                if speakable(s): c.mouth.put(speakable(s), line) if c.mouth else c.say(speakable(s), line)
             c.busy_since = None
             if m[2] == "hangup": return self.out({"ok": True, **c.end_when_quiet(name, line)})
             return self.out({"ok": True})
 
 
 def serve():
-    t0 = time.time(); models(); print(f"phone: models ready in {time.time() - t0:.1f}s, listening on {SOCK}", flush=True)
+    t0 = time.time(); models(); talk.load(); print(f"phone: models ready in {time.time() - t0:.1f}s, listening on {SOCK}", flush=True)
     threading.Thread(target=reaper, daemon=True).start()
     try: import telnyx   # the optional real phone line: only where telnyx.py is installed beside this file
     except ImportError: telnyx = None
@@ -1479,7 +1752,7 @@ def main(argv):
                   + f"\n\n{ON_THE_LINE.format(id=a.call)}" + (f"\n\n{LIMITED_CALL}" if r.get("limited") else "")
                   + f'\n\nNow say hi: phone talk {a.call} "..."')
         elif r.get("result") == "taken" or r.get("result") == "ended" or r.get("error"):
-            print(f"Too late: {'the call ended' if r.get('result') == 'ended' or r.get('error') else 'someone else has the line (a copy of you, if you took too long)'}. "
+            print(f"Too late: {'the call ended' if r.get('result') == 'ended' or r.get('error') else 'someone else has the line'}. "
                   "Carry on with your work; the transcript gets posted in the thread.")
         return
     if a.cmd in ("talk", "hangup"):

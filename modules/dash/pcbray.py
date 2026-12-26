@@ -5,7 +5,7 @@ it, a program of its own outside this folder: without it, or without a graphics 
 ask() is the app's side. A board on show has one helper: this file run as a program, in a memory scope of its own. The helper gives krbr a copy of
 the board, hands it each view, and keeps each picture as a WebP beside the board's model.glb. It ends when the app lets go of it, or when nobody
 has asked for IDLE seconds."""
-import importlib.util, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time
+import base64, importlib.util, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,6 +19,8 @@ WAIT = 3          # seconds a question is held; then the page asks again
 STUCK = 90        # seconds a picture may take
 AGAIN = 600       # seconds until a board that couldn't be drawn is tried again
 KEEP = 12         # pictures a helper leaves lying: their pages have fetched the older ones
+ROOM = int(os.environ.get("HIVE_RAY_ROOM_MB") or 4096) << 20   # bytes of memory to be free before a board goes on the card: krbr takes 2 to 3 GB for one. 0: don't look
+BIG = 256 << 20   # bytes a 3D model inside a board may unpack to
 _C = threading.Condition(); _ON, _NO, _ASK = {}, {}, {}   # the boards on the card, those that can't be drawn, each page's question
 
 
@@ -27,10 +29,41 @@ def here():
     return os.access(KRBR, os.X_OK) and ("HIVE_KRBR" in os.environ or any(Path("/dev").glob("nvidia[0-9]*")) or any(Path("/dev/dri").glob("renderD*")))
 
 
+CG = Path("/sys/fs/cgroup")
+def _left(g):
+    """Bytes the memory group G can take before the kernel slows down all that is in it, or ends some of it, counting the file cache it can drop. None without a limit."""
+    top = [int(x) for x in ((g / n).read_text() for n in ("memory.high", "memory.max")) if x.strip() != "max"]
+    if not top: return None
+    m = dict(x.split() for x in (g / "memory.stat").read_text().splitlines())
+    return min(top) - int((g / "memory.current").read_text()) + int(m["inactive_file"]) + (int(m["active_file"]) + int(m["slab_reclaimable"])) // 2
+
+
+def _free(cmd):
+    """Bytes of memory there are for what CMD starts: the machine's, or fewer where a group it will be in has a limit. None where nothing says so, as on a Mac."""
+    got = []
+    try:
+        got += [int(x.split()[1]) << 10 for x in Path("/proc/meminfo").read_text().splitlines() if x.startswith("MemAvailable:")]
+        if cmd[0] == "systemd-run": g = CG / "user.slice/user-{0}.slice/user@{0}.service/app.slice".format(os.getuid())   # where a scope of its own goes (cad.py's _scoped)
+        else: g = CG / Path("/proc/self/cgroup").read_text().split("0::/")[-1].strip()
+        around = [x for x in (g, *g.parents) if CG in (x, *x.parents)]
+    except (OSError, ValueError, IndexError): around = []
+    for x in around:
+        try: got.append(_left(x))
+        except (OSError, ValueError, KeyError): pass   # the one around them all has no such files
+    return min((x for x in got if x is not None), default=None)
+
+
+def _room(cmd):
+    """Whether there is memory for one more board. One that is still being read in hasn't taken its share yet, so it counts as a whole one. Used with _C held."""
+    free = _free(cmd) if ROOM else None
+    return free is None or free >= ROOM * (1 + sum(not r.up for r in _ON.values()))
+
+
 class _Run:
-    """One board on the card: its helper, the view it draws (job) and each page's last one (jobs), with the pictures that came of it. Used with _C held."""
+    """One board on the card: its helper, whether krbr has read it in (up), the view it draws (job) and each page's last one (jobs), with the pictures that came of it. Used with
+    _C held."""
     def __init__(self, key, cmd, still):
-        self.key, self.n, self.job, self.jobs, self.at = key, 0, None, {}, time.monotonic()
+        self.key, self.n, self.job, self.jobs, self.at, self.up = key, 0, None, {}, time.monotonic(), False
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
         threading.Thread(target=self._read, args=(still,), name="ray", daemon=True).start()
 
@@ -58,6 +91,7 @@ class _Run:
                 continue
             with _C:
                 if "over" in d: why = d["over"]
+                elif d.get("ready"): self.up = True
                 elif self.job and d.get("n") == self.job.n:
                     if d.get("f"): self.job.got[d["step"]] = d["f"]
                     else: self.job.bad = d.get("why") or "it couldn't be drawn"
@@ -72,7 +106,8 @@ class _Run:
 
 def ask(key, who, view, step, start, still):
     """The board KEY from VIEW (width, height, then the eye and what it looks at, in mm) for the page WHO: {f, more}, or None while it is being drawn, and the
-    page asks again. start() gives the helper's command; still() says whether the board is still the one KEY was made of. RuntimeError: there won't be one."""
+    page asks again. start() gives the helper's command; still() says whether the board is still the one KEY was made of. RuntimeError: there won't be one.
+    Short of memory it waits too: a board nobody draws now makes room, and nothing starts until there is ROOM."""
     end, me, cmd = time.monotonic() + WAIT, object(), None if key in _ON else start()
     with _C:
         _ASK[who] = me; _C.notify_all()   # a page has one question at a time: its last one ends here
@@ -82,9 +117,9 @@ def ask(key, who, view, step, start, still):
                 if why and now - t < AGAIN: raise RuntimeError(why)
                 if not r and not cmd: return None   # it has ended
                 if not r:
-                    old = min(_ON.values(), key=lambda x: x.at) if len(_ON) >= MOST else None
+                    old = min(_ON.values(), key=lambda x: x.at) if _ON and (len(_ON) >= MOST or not _room(cmd)) else None
                     if old and not old.busy(): old.end(); old = None
-                    if not old: r = _ON[key] = _Run(key, cmd, still); cmd = None
+                    if not old and _room(cmd): r = _ON[key] = _Run(key, cmd, still); cmd = None
                 if r:
                     r.at = now; j = r.jobs.get(who)
                     if not j or j.view != view or j is not r.job and max(j.got, default=0) < step:   # not drawn yet, or another page's came between
@@ -111,15 +146,46 @@ def _beside(name):
 B = _beside("pcbbody")   # how a board names its models, and where they are
 
 
+_KEPT = re.compile(r'\(file\s+\(name\s+(?:"((?:[^"\\]|\\.)*)"|([^\s()"]+))\s*\)\s*\(type\s+\w+\s*\)\s*\(data\s+\|([^|]*)\|')
+def _inside(t):
+    """What the board T carries inside it, as a question: (a model's name, where it is named) -> its data as the board has it, its part's own before the board's, or None."""
+    spans = []
+    for p in B._PART.finditer(t):
+        if not spans or p.start() >= spans[-1][1]: spans.append((p.start(), B.close(t, p.start())))
+    part = lambda i: next((a for a, z in spans if a <= i < z), None); kept = {}
+    for m in _KEPT.finditer(t): kept.setdefault((part(m.start()), B.name_of(m)), m[3])
+    return lambda name, i: kept.get((part(i), name)) or kept.get((None, name))
+
+
+def _unpack(data):
+    try: from compression import zstd
+    except ImportError: raise RuntimeError("a part's 3D model is kept inside the board file") from None   # Python before 3.14 has nothing to unpack it with
+    d = zstd.ZstdDecompressor()
+    try: b = d.decompress(base64.b64decode(data), BIG)
+    except (ValueError, zstd.ZstdError): b = b""
+    if not b or not d.eof: raise RuntimeError("a part's 3D model inside the board file can't be read")
+    return b
+
+
 def copy(board, models, missing, work):
-    """The board as krbr is to read it, in WORK: each part's 3D model by its full path, without those that are hidden or not there. MISSING names the files KiCad
+    """The board as krbr is to read it, in WORK: each part's 3D model by its full path, without those that are hidden or not there. A WRL gets a folder of its own: krbr takes
+    a STEP that lies beside it, which often has another origin, and the part would float or sink. One the board carries inside it is written out. MISSING names the files KiCad
     didn't find either. RuntimeError when one more can't be found: its part would go from the picture as it fades in."""
-    t = board.read_text(encoding="utf-8", errors="replace"); out, at, lost = [], 0, set()
+    t = board.read_text(encoding="utf-8", errors="replace"); out, at, lost, own = [], 0, set(), {}; kept = _inside(t) if "kicad-embed:" in t else None
+    def alone(what, name, put):
+        if what not in own:
+            d = work / "models" / str(len(own)); d.mkdir(parents=True); own[what] = d / name; put(own[what])
+        return own[what]
     for m in B._MODEL.finditer(t):
         if m.start() < at: continue
-        name = B.name_of(m); end = B.close(t, m.start()); hidden = B._HIDDEN.match(t, m.end(), end)
-        if name.startswith("kicad-embed:"): raise RuntimeError("a part's 3D model is kept inside the board file")
-        f = None if hidden else B.file(name, board, models)
+        name = B.name_of(m); end = B.close(t, m.start()); hidden = B._HIDDEN.match(t, m.end(), end); f = None
+        if hidden: pass
+        elif name.startswith("kicad-embed:"):
+            data = kept(B.last(name), m.start())
+            if data: f = alone(data, "model" + Path(B.last(name)).suffix.lower(), lambda p: p.write_bytes(_unpack(data)))
+        else:
+            f = B.file(name, board, models)
+            if f and f.suffix.lower() in (".wrl", ".wrz"): f = alone(f, f.name, lambda p: shutil.copyfile(f, p))
         if not f and not hidden: lost.add(B.last(name))   # cut as cad.py cuts the names KiCad gives
         out.append(t[at:m.start()] + ('(model "%s"' % str(f).replace("\\", "\\\\").replace('"', '\\"') if f else "")); at = m.end() if f else end
     more = lost - set(missing)

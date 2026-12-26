@@ -35,6 +35,8 @@ export default {
   "Together": "Total",
   "No work": "Tidak ada pekerjaan",
   __patterns: [
+    [/^(\S+) comes back first, (.+)\.$/, (_, n, w) => `${n} pulih lebih dulu, ${at(w)}.`],
+    [/^It comes back in full ([^,]+)\.$/, (_, w) => `Pulih penuh ${at(w)}.`],
     // one plan's line (planRuns)
     [/^Used up until it resets (.+)$/, (_, w) => `Habis sampai direset ${at(w)}`],
     [/^Runs out (.+) at this pace(?:, at its (\d+)% line)?$/, (_, w, p) => `Habis ${at(w)} dengan laju ini${p ? `, di garis hentinya ${p}%` : ""}`],
@@ -53,6 +55,8 @@ export default {
     [/^The starter can use (.+) again\. New runs go to the first account in your order that has room\.$/, "Starter bisa memakai $1 lagi. Proses baru masuk ke akun pertama dalam urutan Anda yang masih punya ruang."],
     // the usage page's graph: what the work came to
     [/^(\$[\d.,\s]+) at list prices$/, "$1 dengan harga daftar"],
+    [/^(\$[\d.,\s]+) at list prices, last 7 days$/, "$1 dengan harga daftar, 7 hari terakhir"],
+    [/^Work done: (\$[\d.,\s]+) today, (\$[\d.,\s]+) since Monday, at API list prices\. The plans cost the same whatever this says\.$/, "Pekerjaan selesai: $1 hari ini, $2 sejak Senin, dengan harga daftar API. Harga paket Anda tetap sama, berapa pun angka ini."],
     [/^Together (\$[\d.,\s]+)$/, "Total $1"],
     [/^Other (\$[\d.,\s]+)$/, "Lainnya $1"],
   ],

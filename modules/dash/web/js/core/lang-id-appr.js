@@ -2,6 +2,7 @@
 // Exact English keys; __patterns for the menu row's count. aabe2, 2026-12-01.
 const W = {
   "A card leaves this list once you approve it or root files your word. Only the newest copy of each card is shown.": "Kartu hilang dari daftar ini setelah kamu menyetujuinya atau root mencatat kata-katamu. Hanya salinan terbaru tiap kartu yang ditampilkan.",
+  "Approve on the newer message": "Setujui di pesan yang lebih baru",
   "Approvals here": "Persetujuan di sini",
   "Approvals waiting for you": "Persetujuan yang menunggumu",
   "Cards in this conversation waiting for your approval, beside it": "Kartu di percakapan ini yang menunggu persetujuanmu, di samping",

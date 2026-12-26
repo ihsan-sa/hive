@@ -29,8 +29,24 @@ import { inkWait, writePage as inkPage } from "./ink/store.js";
 const byId = new Map(views.map(v => [v.id, v]));
 const top = document.getElementById("top"), main = document.getElementById("main");
 const mnav = document.body.appendChild(Object.assign(document.createElement("div"), { id: "mnav" }));   // phone bottom bar (css/phone.css hides it on wider screens)
-new ResizeObserver(() => document.documentElement.style.setProperty("--bar-h", top.offsetHeight + "px")).observe(top);   // follows the bar down to 0 when a look hides it; phones wrap the bar and a tab's row adds to it; sticky headers and full-height pages follow
-const scrolls = {};
+new ResizeObserver(() => document.documentElement.style.setProperty("--bar-h", top.offsetHeight + "px")).observe(top, { box: "border-box" });   // the whole box: its padding (a phone's clock strip) counts too; follows the bar down to 0 when a look hides it; phones wrap the bar and a tab's row adds to it; sticky headers and full-height pages follow
+const scrolls = {};   // where each page was left
+// What scrolls: in Chat's frame the page's pane, in the classic look the window.
+const paneOf = () => main.querySelector(".cm-fpane"), scroller = () => paneOf() || document.scrollingElement;
+// On Back and Forward the browser moves the window to the next page's place before hashchange, so the place you leave is read on popstate, which comes first.
+let leftY = 0;
+addEventListener("popstate", () => { leftY = scrollY; }, true);
+// Settings opens short and grows when its data lands, so the place you left isn't there yet: for 3 s each draw that changed the page's height puts it back.
+// Touching anything ends it, and so does a page that went to a place of its own (it moved while its height stayed).
+let owed = null;
+function payScroll() {
+  if (!owed) return;
+  const box = scroller(), tall = box.scrollHeight;
+  if (performance.now() > owed.till || (tall === owed.tall && Math.abs(box.scrollTop - owed.got) > 1)) { owed = null; return; }
+  if (tall === owed.tall) return;
+  box.scrollTop = owed.y; owed.tall = tall; owed.got = box.scrollTop;
+}
+for (const e of ["wheel", "touchstart", "pointerdown", "keydown"]) addEventListener(e, () => { owed = null; }, { capture: true, passive: true });
 // Where an empty address lands: the chat in the app, Now on the developer route.
 const home = () => byId.get(S.app.app ? "comms" : "now");
 let booted = false;   // true once S.app is in: home() depends on it, so a stale address waits for it before it is corrected
@@ -54,7 +70,7 @@ function render(force) {
   if (framed) page = laFramed(ctx, cur.id, page);
   mount(main, page);
   tellShell();   // framed by the word shell: where its box goes on this page (nothing otherwise)
-  whereSoon();
+  whereSoon(); payScroll();
   // On a phone the page head's row (.subnav) scrolls sideways: bring the page you are on into view once, when you arrive. Sideways only, so it never moves the page.
   const here = main.querySelector(".subnav a[aria-current=page]"), row = here && here.parentNode;
   if (row && (centred !== cur.id || row !== centredRow)) { centred = cur.id; centredRow = row; centreTab(here, row); }
@@ -150,7 +166,9 @@ function route() {
   if (r.post) { history.replaceState(history.state, "", href(r.id, r.arg)); jump(r.post, r.arg); }   // a link to one message: the address is the conversation's from here on, and Chat goes to the message once it holds it
   if (!entered || next !== cur || r.arg !== arg) {
     entered = true;
-    scrolls[cur.id + (arg || "")] = scrollY;
+    // The pane stays on screen from one page to the next, so its scroll stayed too: History left at 600 opened Usage at 600 (12251258374e).
+    // Up first, so a page that goes to a place of its own while it draws is told apart below, and is left there.
+    const left = paneOf(); owed = null; scrolls[cur.id + (arg || "")] = left ? left.scrollTop : leftY; if (left && left.scrollTop) left.scrollTop = 0;
     if (cur.leave) cur.leave();
     if (framed) chatLeave();
     clearInterval(timer);
@@ -158,7 +176,8 @@ function route() {
     if (cur.enter) cur.enter(ctx);
     if (cur.poll) { cur.poll.run(ctx); timer = setInterval(() => { if (!document.hidden) cur.poll.run(ctx); }, cur.poll.every); }
     render(true);
-    scrollTo(0, scrolls[cur.id + (arg || "")] || 0);
+    const y = scrolls[cur.id + (arg || "")] || 0, pane = paneOf();
+    scrollTo(0, pane ? 0 : y); if (y && !(pane && pane.scrollTop)) { owed = { y, till: performance.now() + 3000 }; payScroll(); }
   }
 }
 

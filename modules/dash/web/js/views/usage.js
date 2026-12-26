@@ -1,7 +1,7 @@
 // Usage: are we about to run out, then where the work went. Template: metrics.
 import { h } from "../core/dom.js";
 import { S, SYS, can, getPref, setPref } from "../core/store.js";
-import { spendSince, totalUse, activeUse, weekNow, planWeight, fresh7, sessionNewer, inUse, runway, forecast, nextBack, weeklyStop, fileInfo, threadTitle, tierOf, agentStatus, sEnd, hasTiers, agentLabel } from "../core/model.js";
+import { spendSince, totalUse, activeUse, weekNow, planWeight, fresh7, sessionNewer, inUse, ready, realReadings, signedOut, signInFirst, runway, forecast, nextBack, weeklyStop, fileInfo, threadTitle, tierOf, agentStatus, sEnd, hasTiers, agentLabel } from "../core/model.js";
 import { now, ago, dur, clock, dayName, untilText, money, money$, toks, pct, plural, HOUR, DAY, MIN, fix } from "../core/format.js";
 import { TIERS, tier, status } from "../core/status.js";
 import { threadHref, agentHref, href } from "../core/router.js";
@@ -16,8 +16,8 @@ import { lookA } from "../ui/looka.js";
 import { planChoice, planUse } from "../ui/plans.js";
 import { usageGraph, slot, LIST } from "../ui/usagegraph.js";
 
-/** A time to come as the rows say it: the clock alone within a day, else with its weekday. */
-const when = (ms, t) => (ms - t > DAY ? dayName(ms).split(",")[0] + " " : "") + clock(ms);
+/** A time to come as the rows say it: the clock alone today, else with its weekday, tomorrow too. */
+const when = (ms, t) => (dayName(ms) !== dayName(t) ? dayName(ms).split(",")[0] + " " : "") + clock(ms);
 /** When one plan runs out (its row in forecast, model.js), always one of: when, how much is left if it doesn't, or that nobody can say yet. */
 function planRuns(r, stop, t) {
   if (!r || r.is === "unknown") return "No run-out time yet: its pace isn't known";
@@ -47,7 +47,7 @@ function limitGauge(label, w, stop, t, extra = [], short = false) {
 export function loginRow(U, l, t, span = 48 * HOUR) {
   // The app keeps a row to figures and one short line each (the person, 2026-11-04: "too much text"); the developer view keeps the sentences.
   const short = !!S.app.app, no5 = !!l.no_five_hour, L = l.limits || {}, st = l.stop || {}, wStop = st.weekly ?? U.stop_pct, hStop = st.five_hour;
-  const runs = planRuns(forecast(U, planUse(U), t).per.get(l.name), weeklyStop(l, U), t), pace = short ? null : runs;   // the app's rows give it a line of its own
+  const row = forecast(U, planUse(U), t).per.get(l.name), runs = planRuns(row, weeklyStop(l, U), t), pace = short ? null : runs;   // the app's rows give it a line of its own
   const rs = l.resets || {}, src = short ? null : l.read_at ? "read " + ago(l.read_at * 1e3) : "from the last reading";
   const fresh = sessionNewer(l);
   const weekly = L.seven_day && fresh && (L.seven_day.r * 1e3 > t || l.weekly == null) ? limitGauge("Weekly", L.seven_day, wStop, t, [pace], short)
@@ -66,13 +66,13 @@ export function loginRow(U, l, t, span = 48 * HOUR) {
         : short ? null : `${cap(m)}'s own weekly share, inside the weekly limit.`], short) }));
   // history, in about 190 buckets carried forward, aligned so it holds still
   const N = 192, step = Math.max(MIN, Math.round(span / N / MIN) * MIN), start = Math.floor((t - N * step) / step) * step, a5 = new Array(N).fill(null), a7 = new Array(N).fill(null);
-  for (const [w, u5, u7] of l.series || []) { const i = Math.floor((w * 1e3 - start) / step); if (i >= 0 && i < N) { if (u5 != null) a5[i] = u5 * 100; if (u7 != null) a7[i] = u7 * 100; } }
+  for (const [w, u5, u7] of realReadings(l.series)) { const i = Math.floor((w * 1e3 - start) / step); if (i >= 0 && i < N) { if (u5 != null) a5[i] = u5 * 100; if (u7 != null) a7[i] = u7 * 100; } }
   carry(a5); carry(a7);
   const any = a => a.some(v => v != null), series = [a7, ...(!no5 && any(a5) ? [a5] : [])];
   // Signing in lives in Settings; a lapsed account says so here too, because this is where it stops working.
   const out = S.app.app && ((S.app.setup && S.app.setup.logins) || []).find(x => x.name === l.name && !x.signed_in);
   return {
-    key: l.name, name: l.name, tag: l.plan ? (short ? l.plan : `plan: ${l.plan}`) : null, dim: l.paused, runs,
+    key: l.name, name: l.name, tag: l.plan ? (short ? l.plan : `plan: ${l.plan}`) : null, dim: l.paused, runs, is: row && row.is,
     state: out ? { key: "out" } : l.paused ? { key: "paused", text: "paused: no new runs" } : inUse(l, U) ? { key: "inuse" } : { key: "atstop" },
     note: short ? (st.weekly != null ? `own line: ${st.weekly}%` : null)
       : `Stops at ${wStop}% weekly${st.weekly == null ? " (global)" : ""}` + (no5 ? ". No 5-hour limit on this plan." : hStop != null ? `, ${hStop}% 5-hour.` : ", no 5-hour stop."),
@@ -103,10 +103,13 @@ export function providerRow(name, p, checked) {
   }
   if (p.kind === "codex") {
     if (!p.logged_in) return msg((p.error || "not logged in") + ": the starter sends no runs to Codex until the ChatGPT login is set up (codex login).");
-    const ws = (p.windows || []).slice().sort((a, b) => (a.minutes || 0) - (b.minutes || 0)), nm = m => (m === 300 ? "5-hour" : m === 10080 ? "Weekly" : m ? dur(m * MIN) : "Limit");
-    const t = now(), over = ws.some(w => w.used >= p.stop_pct);
+    // a window with a `model` counts for that model only: after the account's own, named, and full it holds that model's agents, not the account (E474)
+    const ws = (p.windows || []).slice().sort((a, b) => (a.model ? 1 : 0) - (b.model ? 1 : 0) || String(a.model || "").localeCompare(String(b.model || "")) || (a.minutes || 0) - (b.minutes || 0)), nm = m => (m === 300 ? "5-hour" : m === 10080 ? "Weekly" : m ? dur(m * MIN) : "Limit");
+    const t = now(), over = ws.some(w => !w.model && w.used >= p.stop_pct);
+    const own = w => { const held = w.used >= p.stop_pct && !(w.resets * 1e3 < t), n = nm(w.minutes);
+      return { model: w.model, held, ...limitGauge(`${w.model} ${n === "Weekly" || n === "Limit" ? n.toLowerCase() : n}`, { u: w.used / 100, r: w.resets }, p.stop_pct, t, [held ? h("b", null, `${w.model} agents wait for this reset; other models keep working.`) : null]) }; };
     return { ...base, tag: p.plan ? `plan: ${p.plan}` : "Codex CLI", state: over ? { key: "atstop" } : { key: "inuse" }, note: [`Stops at ${p.stop_pct}% of any window.`, read].filter(Boolean).join(" "),
-      gauges: ws.length ? ws.map(w => limitGauge(nm(w.minutes), { u: w.used / 100, r: w.resets }, p.stop_pct, t)) : [{ label: "Limits", value: "–", lines: ["No limit windows reported."] }] };
+      gauges: ws.length ? ws.map(w => w.model ? own(w) : limitGauge(nm(w.minutes), { u: w.used / 100, r: w.resets }, p.stop_pct, t)) : [{ label: "Limits", value: "–", lines: ["No limit windows reported."] }] };
   }
   return msg(p.error || "No limits to show.");
 }
@@ -120,7 +123,7 @@ export function totalSeries(us, t = now(), span = 7 * DAY, step = 30 * MIN) {
   const start = Math.floor((t - span) / step) * step, N = Math.ceil((t - start) / step);
   const per = us.map(l => {
     const a = new Array(N).fill(null);
-    for (const [w, , u7] of l.series || []) { const i = Math.floor((w * 1e3 - start) / step); if (u7 != null && i >= 0 && i < N) a[i] = u7 * 100; }
+    for (const [w, , u7] of realReadings(l.series)) { const i = Math.floor((w * 1e3 - start) / step); if (u7 != null && i >= 0 && i < N) a[i] = u7 * 100; }
     const v = weekNow(l, t); if (v != null) a[N - 1] = v;
     return { l, vals: carry(a) };
   }).filter(x => x.vals.some(v => v != null));
@@ -150,31 +153,33 @@ function totalSection(U, t, R) {
 
 /** The app's answer: how much is left, and when more comes in. One account usually; with several, what's left is the one with most room, and when it comes back is the next one due that isn't paused. */
 const tUsed = p => (p >= 90 ? "bad" : p >= 75 ? "warn" : "data");
+/** The answer's sentences as separate texts with a space between. */
+export const says = lines => lines.flatMap((x, i) => (i ? [" ", x] : [x]));
 export function leftAnswer(U, t = now()) {
-  const us = U.logins || [], live = us.filter(l => inUse(l, U)), awake = us.filter(l => !l.paused), pick = (live.length ? live : awake.length ? awake : us).map(l => ({ l, v: fresh7(l), r: runway(l, U) })).sort((a, b) => (a.v ?? 0) - (b.v ?? 0))[0];
-  if (!pick) return { lead: "No Claude account yet. Sign in under Settings.", tone: "quiet", figures: [] };
+  const us = U.logins || [], gone = signedOut(), live = us.filter(l => ready(l, U)), awake = us.filter(l => !l.paused), signed = awake.filter(l => !gone.has(l.name)), pick = (live.length ? live : signed.length ? signed : awake.length ? awake : us).map(l => ({ l, v: fresh7(l), r: runway(l, U) })).sort((a, b) => (a.v ?? 0) - (b.v ?? 0))[0];
+  if (!pick) return { lead: "No Claude account yet. Sign in under Settings.", lines: ["No Claude account yet. Sign in under Settings."], tone: "quiet", figures: [] };
   const { l, v, r } = pick, L = l.limits || {}, w5 = !l.no_five_hour && L.five_hour && L.five_hour.r * 1e3 > t ? L.five_hour : null;
   const next = nextBack(U, t), back = next && next.at, several = us.length > 1, whose = next && several && next.l.name, left = v == null ? null : Math.max(0, 100 - Math.round(v)), room = v == null ? null : Math.max(0, Math.round(r.stop - v));
   const F = forecast(U, planUse(U), t), out = F.all.is === "out" ? F.all.at - t : F.all.is === "used" ? 0 : null;
-  const act = activeUse(U, t), nowLeft = act ? Math.max(0, 100 - Math.round(act.pct)) : 0, said = act && act.parts.length ? nowLeft : left;   // the headline says the same figure as "Left now", not the emptiest account's
-  let lead, tone = null, tail = null;
-  const due = back ? `${dayName(back)} ${clock(back)}, in ${dur(next.in)}` : "";
+  const act = activeUse(U, t), nowLeft = act ? Math.max(0, 100 - Math.round(act.pct)) : 0;
+  let lead, tone = null, lines;   // lines: the answer's sentences, drawn one by one (says) so each is found in the language tables
   const su = (S.app && S.app.setup) || {};   // a Codex login, a key or a fallback chain: runs still start, so this never says the Hive stopped (core/model.js limitStop)
-  if (!live.length && !su.other && !su.fallback) { lead = `The Hive has stopped starting agents: ${!awake.length ? (several ? "every account is paused" : "your account is paused") : several ? "every account is paused or past its line" : `your account is past its ${r.stop}% line`}.` + (back ? ` ${whose || "It"} comes back ${due}.` : ""); tone = "bad"; }
-  else {
-    const first = said == null ? "Claude hasn't said yet how much of this week is left" : `${said}% of this week is left`;
-    const comes = back ? (whose ? `${whose} is the next to come back, ${due}.` : `It comes back in full ${due}.`) : "";
+  if (signInFirst(U)) { lead = "Sign in again to Claude. New agents wait until you do."; lines = [lead]; tone = "bad"; }
+  else if (!live.length && !su.other && !su.fallback) {
+    lead = `The Hive has stopped starting agents: ${!awake.length ? (several ? "every account is paused" : "your account is paused") : several ? "every account is paused or past its line" : `your account is past its ${r.stop}% line`}.` + (back ? ` ${whose || "It"} comes back ${dayName(back)} ${clock(back)}, in ${dur(next.in)}.` : "");
+    lines = [lead]; tone = "bad";
+  } else {
+    // One answer: when it runs out, then who comes back first. "Left now" below has the percent; a reset before the run-out is already counted in it.
+    const comes = back && (F.all.is === "unknown" || (F.all.is === "out" && back > F.all.at)) ? (whose ? `${whose} comes back first, ${when(back, t)}.` : `It comes back in full ${when(back, t)}.`) : null;
+    lines = [allRuns(F, U, t), comes].filter(Boolean); lead = lines.join(" ");
     if (out != null) tone = "warn";
-    lead = first + (comes ? ", and " + comes[0].toLowerCase() + comes.slice(1) : ".");
-    // The app look has the figure in its headline already: its lead starts at the coming-back part.
-    tail = comes;
   }
   // Short labels, one fact each (the person, 2026-11-04). "Left now" is the accounts the hive can run on now, weighted by plan.
   const tot = totalUse(us, t);
   const lasts = F.all.is === "left";
   const figures = [
     // An account in use but not read yet has no figure ("–", as Now shows) until Claude says, not a made-up 100% (nightly, 11302003b04e)
-    { label: "Left now", value: act && !act.parts.length ? "–" : (act || left == null ? nowLeft : left) + "%", meter: act && act.parts.length ? { value: nowLeft, tone: tUsed(act.pct), stop: live.length === 1 ? 100 - r.stop : null, label: "weekly left, accounts in use" } : null,
+    { label: "Left now", value: (act ? !act.parts.length : gone.has(l.name)) ? "–" : (act || left == null ? nowLeft : left) + "%", meter: act && act.parts.length ? { value: nowLeft, tone: tUsed(act.pct), stop: live.length === 1 ? 100 - r.stop : null, label: "weekly left, accounts in use" } : null,
       note: act ? act.ls.map(x => x.name).join(", ") + (live.length === 1 && room != null ? ` · ${room} points to its line` : "") : "no account in use", tone: !live.length ? "bad" : null },
     { label: "Next to come back", value: back ? `${dayName(back).split(",")[0]} ${clock(back)}` : "?", note: back ? "in " + dur(next.in) + (whose ? `, when ${whose} resets` : ", all of it") : !awake.length ? "every account is paused" : null },
     act && act.five ? { label: "5-hour left", value: Math.max(0, 100 - Math.round(act.five.pct)) + "%", meter: { value: 100 - act.five.pct, tone: tUsed(act.five.pct), label: "5-hour left" }, note: `refills ${clock(act.five.r)}`, tone: act.five.pct >= 90 ? "bad" : null } : null,
@@ -182,14 +187,15 @@ export function leftAnswer(U, t = now()) {
       note: out != null ? (out ? `${dayName(t + out).split(",")[0]} ${clock(t + out)}, ` : "") + (F.how === "week" ? "at this week's average pace" : "at the last 6 hours' pace") : lasts ? "lasts until it resets" : "no recent pace", tone: out != null ? "warn" : null } : null,
     tot ? { label: "Left overall", value: Math.max(0, 100 - Math.round(tot.pct)) + "%", meter: { value: 100 - tot.pct, tone: tUsed(tot.pct), label: "weekly left, all accounts" }, note: `of ${tot.cap} Pro-weeks, all accounts` } : null,
   ].filter(Boolean);
-  return { lead, tail: tail ?? lead, tone, runs: allRuns(F, U, t), figures, account: us.length > 1 ? l.name : null };
+  return { lead, lines, tone, figures, account: us.length > 1 ? l.name : null };
 }
 
 /** The answer: can new runs start, and for how long at this pace? */
 export function usageAnswer(U, t = now()) {
-  const us = U.logins || [], live = us.filter(l => inUse(l, U)), F = forecast(U, planUse(U), t);
+  const us = U.logins || [], live = us.filter(l => ready(l, U)), F = forecast(U, planUse(U), t);
   let lead, tone;
   if (!us.length) { lead = "No logins reported yet."; tone = "quiet"; }
+  else if (signInFirst(U)) { lead = "Sign in again to Claude. New agents wait until you do."; tone = "bad"; }
   else if (!live.length) {
     const next = nextBack(U, t);
     lead = `No login has room, so nothing new starts.` + (next ? ` The first to reset is ${next.l.name}, in ${dur(next.in)}.` : ""); tone = "bad";
@@ -218,15 +224,15 @@ const PLAIN_TIER = { tier1: "First", tier2: "Second", held: "Held", other: "Ever
 
 /** The app look (R7, design-d-usage): a state word, one answer, two meters, the accounts as rows, the detail behind closed rows. */
 function appHead(U, t, R, pick) {
-  const us = U.logins || [], ans = leftAnswer(U, t), act = activeUse(U, t), wk = act || totalUse(us, t);
+  const us = U.logins || [], ans = leftAnswer(U, t), sign = signInFirst(U), act = activeUse(U, t), wk = act || totalUse(us, t);
   const used = wk && (wk.parts || []).length ? Math.round(wk.pct) : null, stopAt = U.stop_pct ?? 100, atStop = us.some(l => !l.paused) ? !us.some(l => inUse(l, U)) : used != null && used >= stopAt;
-  const state = used == null ? { tone: "quiet", text: "Not read yet" } : atStop ? { tone: "bad", text: "At the stop line" } : used >= 80 ? { tone: "warn", text: "Getting close" } : ans.tone === "warn" ? { tone: "warn", text: "Going fast" } : { tone: "good", text: "Plenty left" };
+  const state = sign ? { tone: "bad", text: "Signed out" } : used == null ? { tone: "quiet", text: "Not read yet" } : atStop ? { tone: "bad", text: "At the stop line" } : used >= 80 ? { tone: "warn", text: "Getting close" } : ans.tone === "warn" ? { tone: "warn", text: "Going fast" } : { tone: "good", text: "Plenty left" };
   const who = wk && wk.ls && us.length > 1 && wk.ls.length ? wk.ls.map(x => x.name) : null;
-  const title = used == null ? "Usage isn't read yet." : atStop ? "You're at the stop line." : who ? `${who.join(", ")} ${who.length > 1 ? "have" : "has"} ${Math.max(0, 100 - used)}% left.` : `${Math.max(0, 100 - used)}% of this week is left.`;
+  const title = sign ? ans.lead : used == null ? "Usage isn't read yet." : atStop ? "You're at the stop line." : who ? `${who.join(", ")} ${who.length > 1 ? "have" : "has"} ${Math.max(0, 100 - used)}% left.` : `${Math.max(0, 100 - used)}% of this week is left.`;
   const tt = ans.figures.find(f => f.label === "Left overall");
   const raise = atStop && us.some(l => !l.paused) && can("config") ? button("Raise the stop line…", () => askStopLine(U), { kind: "primary" }) : null;
   const lastAt = Math.max(0, ...us.map(l => (l.limits && l.limits.at) || 0));
-  return pageHeader({ subnav: pageNav(), state, title, lead: (tt && who ? `${tt.value} left across all accounts. ` : "") + (atStop ? ans.lead : ans.tail), sub: ans.runs, tone: ans.tone, actions: [raise, pick], after: hero(U, t, used, stopAt, act),
+  return pageHeader({ subnav: pageNav(), state, title, lead: sign ? null : says([tt && who ? `${tt.value} left across all accounts.` : null, ...ans.lines].filter(Boolean)), tone: ans.tone, actions: [raise, pick], after: hero(U, t, used, stopAt, act),
     meta: [U.scanning ? "still reading the older logs" : null, lastAt ? `limits as last reported ${ago(lastAt * 1e3)}` : null] });
 }
 
@@ -244,6 +250,8 @@ function hero(U, t, used, stopAt, act) {
     five != null ? one("This 5 hours", five, null, `Refills ${clock(act.five.r)}`, "five") : null);
 }
 
+/** A row's run-out line. None for a used-up plan, whose line above already has its reset, nor a run-out time for one its 5-hour limit holds now. */
+export const runsLine = (r, word) => (r.is === "used" || (r.is === "out" && word === "5-hour full") ? null : r.runs);
 /** One account's state word, read from the same weekly figure its bar draws, so a full bar can't say "in use". */
 function acctWord(r) {
   const w = r.gauges.find(g => g.label === "Weekly"), f = r.gauges.find(g => g.label === "5-hour");
@@ -267,7 +275,7 @@ function appAccounts(U, t, R) {
       h("span", { class: "u-acct-m" },
         h("span", { class: "lr-t" }, h("b", null, r.name), r.tag ? h("span", { class: "meta" }, (lookA() ? "" : "Claude · ") + r.tag) : null),
         ((t2) => t2 ? h("span", { class: "lr-s" }, t2) : null)([w && w.value !== "?" ? `Week ${w.value}` : null, f ? `5 hours ${f.value}` : null, ...ms.map(g => `${g.label} ${g.value}`)].filter(Boolean).join(" · ")),   // E56b: no "Week ?" before the week is read; "not read yet" below says it
-        h("span", { class: "gauge-rs meta" }, reset(w) || "not read yet"), h("span", { class: "gauge-rs meta" }, r.runs), f && reset(f) ? h("span", { class: "gauge-rs meta" }, "5 hours " + reset(f)) : null,
+        h("span", { class: "gauge-rs meta" }, reset(w) || "not read yet"), runsLine(r, word) ? h("span", { class: "gauge-rs meta" }, runsLine(r, word)) : null, f && reset(f) ? h("span", { class: "gauge-rs meta" }, "5 hours " + reset(f)) : null,
         // a model's own limit (Fable's): its reset shows once it's nearly full, and that its agents wait while the starter holds them
         ...ms.filter(g => g.held || g.pct >= 90).map(g => h("span", { class: "gauge-rs meta" }, `${g.label} ${reset(g) || ""}`.trim() + (g.held ? `; ${g.label} agents wait, other models keep working` : "")))),
       w && w.pct != null ? meter({ value: w.pct, stop: w.stop, tone: tone === "bad" ? "bad" : null, label: `${r.name}: ${w.value} of the week used` }) : h("span", { class: "meta" }, "–"),
@@ -292,9 +300,9 @@ export default {
     if (!U) return h("div", { class: "page" }, pageNav(), waiting(S.usageFailed, "Reading usage…", "usage", "usage"));
     const t = now(), us = U.logins || [], P = U.providers || {}, R = range(U, t);
     const pick = seg(RANGES.map(x => [x[0], x[1], x[3]]), R.key, k => { setPref("usage.range", k); ctx && ctx.update ? ctx.update() : null; }, { label: "Time range" });
-    const live = us.filter(l => inUse(l, U)), paused = us.filter(l => l.paused), full = us.filter(l => !l.paused && !inUse(l, U));
+    const live = us.filter(l => ready(l, U)), paused = us.filter(l => l.paused), full = us.filter(l => !l.paused && !inUse(l, U));
 
-    const app = S.app.app, ans = app ? leftAnswer(U, t) : null, { lead, tone, runs } = app ? ans : usageAnswer(U, t);
+    const app = S.app.app, ans = app ? leftAnswer(U, t) : null, { lead, tone, runs } = app ? { ...ans, runs: ans.tone === "bad" ? null : says(ans.lines) } : usageAnswer(U, t);
     const lastAt = Math.max(0, ...us.map(l => (l.limits && l.limits.at) || 0));
     const d1 = spendSince(R.since);
     // The app shows its answer as short figures; a sentence only when nothing can start.

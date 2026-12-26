@@ -393,7 +393,6 @@ export default {
   "No Claude account yet. Sign in under Settings.": "아직 Claude 계정이 없습니다. 설정에서 로그인하세요.",
   "every account is paused or past its line": "모든 계정이 일시 중지되었거나 기준선을 넘었습니다",
   "It": "해당 계정",
-  "Claude hasn't said yet how much of this week is left": "이번 주 잔여량을 Claude가 아직 알려 주지 않았습니다",
   "Left now": "현재 잔여",
   "weekly left, accounts in use": "주간 잔여, 사용 중인 계정",
   "no account in use": "사용 중인 계정 없음",

@@ -131,6 +131,7 @@ export default {
   "No threads.": "कोई थ्रेड नहीं।",
   "looks stuck": "अटका हुआ लगता है",
   "is waiting for the machine": "मशीन की प्रतीक्षा में है",
+  "is writing itself a summary, then carries on": "अपने लिए सारांश लिख रहा है, फिर काम जारी रखेगा",
   "Waiting: ...": "प्रतीक्षा में: ...",
   "Needs the person: ...": "व्यक्ति की ज़रूरत है: ...",
   "is putting you through on your call": "आपकी कॉल जोड़ रहा है",

@@ -34,6 +34,8 @@ export default {
   "Together": "कुल मिलाकर",
   "No work": "कोई काम नहीं",
   __patterns: [
+    [/^(\S+) comes back first, (.+)\.$/, (_, n, w) => `सबसे पहले ${n} ${w} पर लौटता है।`],
+    [/^It comes back in full ([^,]+)\.$/, (_, w) => `यह ${w} पर पूरा लौटता है।`],
     // one plan's line (planRuns)
     [/^Used up until it resets (.+)$/, (_, w) => `खत्म हो गया, ${w} पर रीसेट होगा`],
     [/^Runs out (.+) at this pace(?:, at its (\d+)% line)?$/, (_, w, p) => `इस गति से ${w} पर${p ? ` अपनी ${p}% की रोक-सीमा पर` : ""} खत्म हो जाएगा`],
@@ -53,6 +55,8 @@ export default {
     [/^The starter can use (.+) again\. New runs go to the first account in your order that has room\.$/, "स्टार्टर $1 को फिर इस्तेमाल कर सकता है। नए रन आपके क्रम के उस पहले खाते को जाते हैं जिसमें गुंजाइश हो।"],
     // the usage page's graph: what the work came to
     [/^(\$[\d.,\s]+) at list prices$/, "सूची दरों पर $1"],
+    [/^(\$[\d.,\s]+) at list prices, last 7 days$/, "सूची दरों पर $1, पिछले 7 दिन"],
+    [/^Work done: (\$[\d.,\s]+) today, (\$[\d.,\s]+) since Monday, at API list prices\. The plans cost the same whatever this says\.$/, "किया गया काम: आज $1, सोमवार से $2, API की सूची दरों पर। यह रकम जो भी हो, आपके प्लान की कीमत वही रहती है।"],
     [/^Together (\$[\d.,\s]+)$/, "कुल मिलाकर $1"],
     [/^Other (\$[\d.,\s]+)$/, "अन्य $1"],
   ],

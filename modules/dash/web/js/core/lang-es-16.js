@@ -20,6 +20,8 @@ export default {
   "Document pages": "Páginas del documento",
   "Revision": "Revisión",
   "Show the latest": "Mostrar la última",
+  "Save it as a PDF from the print window. No window?": "Guárdalo como PDF desde la ventana de impresión. ¿No se abrió?",
+  "Download as text": "Descargar como texto",
   "A note on the whole document": "Una nota sobre todo el documento",
   "With the agent": "Con el agente",
   "Show it on the page": "Mostrarla en la página",

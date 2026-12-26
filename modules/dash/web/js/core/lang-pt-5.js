@@ -132,6 +132,7 @@ export default {
   "No threads.": "Nenhuma conversa.",
   "looks stuck": "parece travado",
   "is waiting for the machine": "está esperando a máquina",
+  "is writing itself a summary, then carries on": "está escrevendo um resumo para si e depois continua",
   "Waiting: ...": "Esperando: ...",
   "Needs the person: ...": "Precisa da pessoa: ...",
   "is putting you through on your call": "está transferindo você na sua chamada",

@@ -38,4 +38,6 @@ export default {
   "Replace this file?": "यह फ़ाइल बदलें?",
   "A file with this name is in this folder already. Uploading replaces it.": "इस फ़ोल्डर में इस नाम की फ़ाइल पहले से है। अपलोड करने पर वह बदल जाएगी।",
   "Upload a file from this device into this folder": "इस डिवाइस से एक फ़ाइल इस फ़ोल्डर में अपलोड करें",
+  "There is a newer version of this page. It won't have what you typed here.": "इस पेज का नया संस्करण है। इसमें आपने जो लिखा है, वह नए में नहीं होगा।",
+  "There is a newer version of this file.": "इस फ़ाइल का नया संस्करण है।",
 };

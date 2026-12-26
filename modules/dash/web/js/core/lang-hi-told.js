@@ -1,7 +1,12 @@
-// hi: Rules and judgement, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
+// hi: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("en-IN");
 const SELF = {
-  "Rules and judgement": "नियम और अपनी समझ",
+  // a script that waits for a yes (ui/quick.js, ui/stepask.js)
+  "Open the script": "स्क्रिप्ट खोलें",
+  "Read the whole script": "पूरी स्क्रिप्ट पढ़ें",
+  "Approve and Deny are under the script": "स्वीकृत करें और अस्वीकार करें स्क्रिप्ट के नीचे हैं",
+  "Approve: the script runs once": "स्वीकृत करें: स्क्रिप्ट एक बार चलती है",
+  "Deny: the script doesn't run": "अस्वीकार करें: स्क्रिप्ट नहीं चलती",
   "Told at the start": "शुरुआत में बताया गया",
   "Decided without asking": "बिना पूछे तय किया",
   "Stopped by a check": "जाँच ने रोका",
@@ -17,6 +22,16 @@ const SELF = {
   "Change this": "इसे बदलें",
   "Start a chat about changing this. Nothing is sent until you press Send.": "इसे बदलने के लिए चैट शुरू करें। जब तक आप “भेजें” न दबाएँ, कुछ नहीं भेजा जाता।",
   "Couldn't load these.": "ये लोड नहीं हो सके।",
+  "How the agent worked": "एजेंट ने कैसे काम किया",
+  "Rules and checks": "नियम और जाँच",
+  "The chat wasn't in a project yet.": "चैट अभी किसी प्रोजेक्ट में नहीं थी।",
+  "The project's summary was out of date.": "प्रोजेक्ट का सारांश पुराना था।",
+  "Something you asked for was still open.": "आपकी माँगी हुई कोई चीज़ अभी बाकी थी।",
+  "Something here was still waiting for you.": "यहाँ कुछ अब भी आपका इंतज़ार कर रहा था।",
+  "It hadn't answered yet.": "उसने अभी जवाब नहीं दिया था।",
+  "A command of its own was still running.": "उसका एक कमांड अब भी चल रहा था।",
+  "The chat had no proper title yet.": "चैट का अभी कोई ठीक शीर्षक नहीं था।",
+  "It hadn't said where the work stands.": "उसने नहीं बताया था कि काम कहाँ तक पहुँचा।",
   __patterns: [
     [/^(up to )?([\d,]+) rules?, ([\d,]+) hard limits?$/, (_, u, r, l) => `${u ? "अधिकतम " : ""}` + `${N(r)} नियम` + ", " + (l === "1" ? `${N(l)} सख़्त सीमा` : `${N(l)} सख़्त सीमाएँ`)],
     [/^([\d,]+) hard limits?$/, (_, n) => (n === "1" ? `${N(n)} सख़्त सीमा` : `${N(n)} सख़्त सीमाएँ`)],

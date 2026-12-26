@@ -5,7 +5,7 @@ KiCad draws them: kicad-cli exports one SVG per board layer and one per schemati
 vias, wires, labels, pins), read from the files' s-expressions, all in the SVGs' own coordinates (board and sheet mm).
 Nothing here edits a file. dash.py loads it on first use (cad_mod()) and serves /api/cad/*.
 """
-import hashlib, importlib.util, itertools, json, math, os, re, shutil, subprocess, sys, threading, time, types
+import hashlib, importlib.util, itertools, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, types
 from pathlib import Path
 
 
@@ -21,6 +21,7 @@ R = _one("pcbray")      # the boards the ray tracer has on the card
 B = _one("pcbbody")     # a stand-in for a part model that is missing
 
 CACHE = Path(os.environ.get("HIVE_CAD_CACHE") or Path.home() / ".cache" / "hive-cad")
+SPARE = Path(os.environ.get("HIVE_PART_MODELS") or S.HOME / "tools" / "part-models")   # models for parts whose own board has none (pcbbody.py spare)
 VERSION = 5   # bump when the index's shape changes, so old caches are rebuilt
 _LOCKS, _LOCKS_LOCK = {}, threading.Lock()
 MAX_FILE = 64 * 1048576
@@ -102,11 +103,11 @@ def r4(v): return round(v, 4)
 
 # ---------- cache ----------
 def _sha(files):
-    """The hash of these files: their bytes, and their names from the first one's folder."""
+    """The hash of these files: their bytes, and their names from the first one's folder, or from the shared folder of part models."""
     h = hashlib.sha256(str(VERSION).encode())
     for f in files:
-        h.update(os.path.relpath(f, files[0].parent).encode("utf-8", "surrogateescape")); h.update(b"\0")
-        with S.src(f) as s:
+        shared = f.is_relative_to(SPARE); h.update(os.path.relpath(f, SPARE if shared else files[0].parent).encode("utf-8", "surrogateescape")); h.update(b"\0")
+        with S.src(f, SPARE if shared else None) as s:
             for b in iter(lambda: s.read(1 << 20), b""): h.update(b)
     return h.hexdigest()[:24]
 
@@ -158,9 +159,29 @@ def _scoped(cmd):
     return ["systemd-run", "--user", "--scope", "--quiet", "--collect", *more, "-p", "MemoryMax=" + mem, "-p", "MemorySwapMax=0", *cmd]
 
 
+SHM = Path("/dev/shm")
+
+
+def _settings(ram):
+    """KiCad's settings for one job, a copy in memory: {its variable: the folder}. As it ends, kicad-cli saves six settings files and waits for the disk
+    twice for each: 20 s and more when others are writing, for a drawing of 2 s. {} where there is no such memory: it uses its own folder, as ever."""
+    try:
+        now = Path(os.environ.get("KICAD_CONFIG_HOME") or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kicad")
+        if now.is_dir(): shutil.copytree(now, ram, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.kicad-save-*", "kicad_common[!.]*"))   # not what a stopped save left
+    except (OSError, shutil.Error): return {}
+    return {"KICAD_CONFIG_HOME": str(ram)}
+
+
 def _job(cmd, timeout, out):
+    """_job_in, with KiCad's settings in memory while it runs."""
+    try: ram = tempfile.TemporaryDirectory(prefix="hive-kicad-", dir=SHM, ignore_cleanup_errors=True)
+    except OSError: return _job_in(cmd, timeout, out, {})
+    with ram: return _job_in(cmd, timeout, out, _settings(ram.name))
+
+
+def _job_in(cmd, timeout, out, more):
     """CMD run to its end. OUT: the folder its result goes in, the only one it can write to where the sandbox is on (S.boxed)."""
-    env = {"KICAD_CLI_NO_SPLASH": "1"}
+    env = {"KICAD_CLI_NO_SPLASH": "1", **more}
     p = subprocess.run(_scoped(S.boxed(cmd, out, env)), capture_output=True, text=True, errors="replace", timeout=timeout, env={**os.environ, **env})
     if p.returncode in (-9, 137): raise TooBig(TOO_BIG)   # SIGKILL: the scope's memory limit (or the kernel's) ended it; 137 is how the box says so
     return p
@@ -446,6 +467,15 @@ def pcb(f, rel=None):
     """A board for the viewer: its index, and its layers drawn by KiCad (cached)."""
     f = Path(f); idx = _steady(lambda: _pcb(f))
     return {**idx, "sch": _beside(rel, f.with_suffix(".kicad_sch").name) if _siblings(f, ".kicad_sch") else None}
+
+
+def pcb_same(f, rel, have):
+    """The small part of pcb()'s answer when the page still holds this very board (have: its sha and INDEX, "sha.iv"), so that the whole index isn't read, packed and sent again. Else None."""
+    f = Path(f); pro = _siblings(f, ".kicad_pro"); sha, _, iv = have.partition(".")
+    if iv != str(INDEX) or not re.fullmatch(r"[0-9a-f]{24}", sha) or not (CACHE / sha / "pcb.json").is_file() or f.stat().st_size > MAX_FILE or _sha([f] + ([pro] if pro else [])) != sha: return None
+    try: os.utime(CACHE / sha)
+    except OSError: return None   # its drawings were just cleared away: it is drawn again
+    return {"same": True, "sha": sha, "name": f.name, "sch": _beside(rel, f.with_suffix(".kicad_sch").name) if _siblings(f, ".kicad_sch") else None}
 
 
 def _pcb(f):
@@ -791,9 +821,16 @@ def _quick():
 
 
 def _kelvin(g, tmp):
-    """The board G drawn into TMP by kelvin_glb.py: what it says of it, or None when it can't do this one, and KiCad is to draw it."""
+    """The board G drawn into TMP by kelvin_glb.py: what it says of it, or None when it can't do this one, and KiCad is to draw it.
+    Its work files are in memory where there is some: Kelvin and KiCad wait for the disk with each file they save, though these are thrown away."""
+    try: ram = tempfile.TemporaryDirectory(prefix="hive-kelvin-", dir=SHM, ignore_cleanup_errors=True)
+    except OSError: return _kelvin_in(g, tmp, tmp.parent)
+    with ram: return _kelvin_in(g, tmp, ram.name)
+
+
+def _kelvin_in(g, tmp, work):
     try:
-        p = _job([sys.executable, "-I", str(KELVINGLB), str(g), str(tmp), "--kicad", kicad_cli(), "--kelvin", str(KELVIN), "--keep", str(CACHE / "parts")], 300, tmp.parent)
+        p = _job([sys.executable, "-I", str(KELVINGLB), str(g), str(tmp), "--kicad", kicad_cli(), "--kelvin", str(KELVIN), "--keep", str(CACHE / "parts"), "--work", str(work)], 300, tmp.parent)
         if p.returncode == 0 and S.ok(tmp, tmp.parent): r = json.loads(p.stdout.strip().splitlines()[-1]); return {"missing": r["missing"], "missing_n": r["missing_n"], "by": "kelvin"}
     except (TooBig, subprocess.SubprocessError, ValueError, LookupError, OSError): pass
     tmp.unlink(missing_ok=True)
@@ -865,12 +902,13 @@ def _missing_models(out):
 
 OWN_MODEL = re.compile(r'\(model\s+"?\$[{(]KIPRJMOD[)}]/([^"\s)]+)')
 def _own_models(f):
-    """The 3D models a board names by a path from its own folder, as far as they are there: a new one is a new drawing. KiCad takes a STEP beside a WRL."""
+    """The 3D models a board names by a path from its own folder, as far as they are there: a new one is a new drawing. For a WRL that isn't there, the STEP at its place (pcbbody.py near)."""
     out = set(); f = Path(f).resolve(); top = next((d for d in f.parents if (d / ".git").exists() or re.fullmatch(r"rev-[0-9a-f]{24}", d.name)), f.parent.parent)   # its repo, or the past revision written out
     for p in _by_stat(_NAMED, f, lambda p: set(OWN_MODEL.findall(S.text(p)))):
         q = Path(os.path.normpath(f.parent / p))
         if S.waits(q): raise ValueError(f"the 3D model {q.name} is not a plain file, so this board isn't drawn")
-        out |= {x for x in (q, *(q.with_suffix(e) for e in (".step", ".stp", ".STEP", ".wrl"))) if x.suffix.lower() in (*MODEL3D, ".wrz") and x.is_file() and x.resolve().is_relative_to(top) and S.ok(x) and x.stat().st_size <= MAX_FILE}
+        x = B.file(str(q), f, f.parent)
+        if x and x.suffix.lower() in (*MODEL3D, ".wrz") and x.resolve().is_relative_to(top) and S.ok(x) and x.stat().st_size <= MAX_FILE: out.add(x)
     return sorted(out)[:400]
 
 
@@ -896,14 +934,17 @@ def _shelves(f):
     return models, top, ok
 
 
+def _spare(): return B.spare(SPARE, lambda p: p.suffix.lower() in (*MODEL3D, ".wrz") and S.ok(p, SPARE) and p.stat().st_size <= MAX_FILE)
+
+
 def _glb_sha(f):
     """The hash a board's 3D file is kept under: the board, its project and the part models it brings along, and those it borrows (pcbbody.py)."""
     f = Path(f); pro = _siblings(f, ".kicad_pro"); models, top, ok = _shelves(f)
-    fill, more = B.stands(_by_stat(_NEEDS, f, lambda p: B.needs(S.text(p))), f.resolve(), models, top, ok)
+    fill, more, put = B.stands(_by_stat(_NEEDS, f, lambda p: B.needs(S.text(p))), f.resolve(), models, top, ok, _spare())
     files = [f] + ([pro] if pro else []) + _own_models(f); files += [p for p in sorted(more) if p not in files]
-    sha = _by_stat(_SHAS, files, _sha); key = lambda how: hashlib.sha256((sha + how + (":drawn1" if fill else "")).encode()).hexdigest()[:24]
-    kicad = key(":glb4box" if S.sandboxed() else ":glb4")
-    return key(":glb4k1") if _quick() and not model_kept(kicad) else kicad   # a board KiCad has drawn already isn't drawn again
+    sha = _by_stat(_SHAS, files, _sha); key = lambda how: hashlib.sha256((sha + how + (":drawn2" if fill else "") + "\n".join(put)).encode()).hexdigest()[:24]
+    kicad = key(":glb5box" if S.sandboxed() else ":glb5")
+    return key(":glb5k1") if _quick() and not model_kept(kicad) else kicad   # a board KiCad has drawn already isn't drawn again
 
 
 _READ = types.SimpleNamespace(sexpr=sexpr, kid=kid, kids=kids, num=num, _shape_pts=_shape_pts)   # this file's board reader, for pcbbody.py: the dash loads this file without a name in sys.modules
@@ -912,34 +953,37 @@ def _filled(f, d):
     w = d / "drawn"
     if w.is_symlink(): w.unlink()
     shutil.rmtree(w, ignore_errors=True); w.mkdir()
-    try: r = B.fill(S.text(f), f.resolve(), *_shelves(f), w, _READ)
+    try: r = B.fill(S.text(f), f.resolve(), *_shelves(f), w, _READ, _spare())
     except (ValueError, IndexError, TypeError, RecursionError, OSError): r = None   # a board this can't read is still one for KiCad
     if not r: shutil.rmtree(w, ignore_errors=True)
     return r or (f, 0)
 
 
 def pcb_glb(f):
-    """A board in 3D: its parts' 3D models (STEP preferred), tracks, pads, silkscreen and mask, cached by hash. By Kelvin and KiCad together where Kelvin is, else by kicad-cli pcb export glb."""
+    """A board in 3D: its parts' 3D models, tracks, pads, silkscreen and mask, cached by hash. By Kelvin and KiCad together where Kelvin is, else by kicad-cli pcb export glb.
+    Each part gets the file its board names. A STEP beside a WRL of the same name isn't drawn for it (--subst-models): it often has another origin, and the part would float or sink.
+    ray: whether pcb_ray can draw it, so that the page starts with the Real look."""
     f = Path(f)
     if f.stat().st_size > MAX_FILE: raise ValueError("the board file is too big to show")
     sha = _glb_sha(f)
     def make(tmp):
         _look(f); g, blocks = _filled(f, tmp.parent); r = _quick() and _kelvin(g, tmp)
         if r: return {**r, "blocks": blocks}
-        p = _run(["pcb", "export", "glb", "--subst-models", "--include-tracks", "--include-pads", "--include-zones", "--include-silkscreen", "--include-soldermask",
+        p = _run(["pcb", "export", "glb", "--include-tracks", "--include-pads", "--include-zones", "--include-silkscreen", "--include-soldermask",
                   "--force", "-o", str(tmp), str(g)], tmp.parent, timeout=420)
         missing, n = _missing_models(p.stdout + p.stderr)
         return {"missing": missing[:40], "missing_n": n, "blocks": blocks, **_merge_prims(tmp)} if p.returncode == 0 else {"err": (p.stderr or p.stdout).strip()[-300:]}
-    r = _glb_out(f, sha, make); own = _by_stat(_BLOCKS, f, lambda p: B.own_blocks(S.text(p)))
-    if not own: return r
-    shelves = _shelves(f); n = sum(any(B.near(x, f.resolve(), *shelves)[0] for x in names) for names in own)   # one that isn't there was counted as it was drawn
-    return {**r, "blocks": r.get("blocks", 0) + n}   # counted here and not kept with the drawing, so a board drawn before says it too
+    r = {**_glb_out(f, sha, make), "ray": ray_here()}; own = _by_stat(_BLOCKS, f, lambda p: B.own_blocks(S.text(p)))
+    return {**r, "blocks": r.get("blocks", 0) + B.plain(own, f.resolve(), *_shelves(f), _spare())} if own else r   # counted here and not kept with the drawing, so a board drawn before says it too
+
+
+def ray_here(): return R.here() and not S.sandboxed()   # a box has no graphics card
 
 
 REAL = "real2"   # raised when pcbreal.py draws differently: a browser keeps the pictures by name
 def pcb_real(f):
     """What the 3D view's Real look draws a board with (pcbreal.py): a picture of each face, the board's colours and its solder joints, kept beside its model.glb.
-    ray: whether pcb_ray can draw it too. Not with the sandbox on: a box has no graphics card."""
+    ray: whether pcb_ray can draw it too."""
     f = Path(f)
     def make():
         sha = pcb_glb(f)["key"]; d = CACHE / sha; meta = d / (REAL + ".json")
@@ -951,7 +995,7 @@ def pcb_real(f):
             if _glb_sha(f) != sha: raise Changed()
             r = {"v": VERSION, "kind": "real", "key": sha, **json.loads(p.stdout)}
             _new(meta, json.dumps(r)); return r
-    return {**_steady(make), "ray": R.here() and not S.sandboxed()}
+    return {**_steady(make), "ray": ray_here()}
 
 
 def pcb_ray(f, key, who, view, step):
@@ -959,7 +1003,7 @@ def pcb_ray(f, key, who, view, step):
     model.glb that page shows. VIEW: the picture's width and height, then the eye and what it looks at, in the GLB's axes but in mm and from the board's middle height."""
     f = Path(f); v = [float(x) for x in view.split(",")]
     if len(v) != 8 or not all(abs(x) < 1e5 for x in v) or not all(16 <= x <= 4096 for x in v[:2]) or not re.fullmatch(r"[a-z0-9]{1,20}", who): raise ValueError("bad view")
-    if S.sandboxed() or not R.here(): raise RuntimeError("there is no ray tracer here")
+    if not ray_here(): raise RuntimeError("there is no ray tracer here")
     if _glb_sha(f) != key: raise RuntimeError("this board was saved again")
     drawn = CACHE / key / "drawn" / f.name   # as the 3D view drew it, with its stand-ins
     def shown():

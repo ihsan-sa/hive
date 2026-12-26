@@ -22,6 +22,14 @@ const said = async r => { if (r.ok) return r.json(); let m = ""; try { m = (awai
 export const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(said);
 export const pathOf = it => it.kb || `files/${it.id}/${it.name}`;
 export const chatOf = it => it.thread || (m => m && decodeURIComponent(m[1]))(/^#comms\/([^/?]+)/.exec(location.hash));
+// The board shown last stays after its view is closed, since a big one is megabytes to send and read: opened again, the page says which one it has (have)
+// and the server answers with the few lines that can differ (cad.py pcb_same). One board, for ten minutes; nothing writes into it.
+let kept = null, keptT = 0;
+const keepBoard = (at, data) => { kept = { at, data }; clearTimeout(keptT); keptT = setTimeout(() => { kept = null; }, 600000); };
+async function getBoard(u, at, signal) {
+  const was = kept && kept.at === at ? kept.data : null, r = await getJ(u + (was ? `&have=${was.sha}.${was.iv}` : ""), signal), { same, ...now } = r, data = same ? { ...was, ...now } : r;
+  if (data.sha) keepBoard(at, data); return data;
+}
 const POLL = 3000;            // how often an open design asks whether it was saved
 const OWN = 30 * 60;          // a copy saved this lately (s) is somebody's work in hand: its newer twin is offered, not switched to
 const PHONE = "(max-width:700px)";
@@ -111,7 +119,7 @@ export function designView(it, { signal, domain }) {
   function load(kind, args = {}, rev = st.rev) {
     const v = rev ? "r:" + rev : "s:" + follow, id = kind + JSON.stringify(args) + " ", key = id + v, was = got.get(key), at = place.path + place.ref;
     if (was) { got.delete(key); got.set(key, was); return was; }
-    const p = getJ(API + kind + "?" + q(rev ? { ...args, rev } : args), signal).then(data => {
+    const u = API + kind + "?" + q(rev ? { ...args, rev } : args), p = (kind === "pcb" ? getBoard(u, u, signal) : getJ(u, signal)).then(data => {
       if (rev || !data.design || at !== place.path + place.ref) return { data, ver: v };
       hear(data.design); if (live()) follow = now.sig;
       const r = { data, ver: "s:" + now.sig }; got.delete(key); got.set(id + r.ver, Promise.resolve(r)); say(); return r;

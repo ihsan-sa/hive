@@ -47,6 +47,15 @@ def first_line(text):
     return ""
 
 
+def script_line(p):
+    """The Hive's question about a script (core/broker.py ask_person), with why it asks: a warning when the message opens with one, else the agent's own reason, said as theirs. None for another post."""
+    import re
+    m = p.get("from") == "starter" and re.match(r"Can (\S+) run a script on the computer this Hive runs on\?\n\s*([^\n]+)", str(p.get("text") or ""))
+    if not m: return None
+    who, said = m[1], m[2].strip().removeprefix(f"{m[1]} says what it does: ")
+    return first_line(f"Can {who} run a script? " + (said if said == m[2].strip() else f"{who} says: {said}"))
+
+
 def http_send(url, headers, body, timeout=15):
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as r: r.read()
@@ -149,7 +158,7 @@ class PhoneAlert:
         line = LINE
         if v.get("preview") is True:
             newest = max(due, key=lambda p: str(p.get("at") or ""))
-            first = first_line(newest.get("text"))
+            first = script_line(newest) or first_line(newest.get("text"))
             if first: line = first + (f" (and {len(due) - 1} more)" if len(due) > 1 else "")
         try: self._push(v, "Hive", line); v.pop("error", None)
         except Exception as e: v["error"] = "Couldn't reach ntfy: " + str(e)[:120]

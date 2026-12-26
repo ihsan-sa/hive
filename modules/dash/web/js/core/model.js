@@ -1,5 +1,5 @@
 // What the data means: statuses, the agent card, hive stats, usage pace. Pure reads of the store.
-import { S, OUTSIDE, SYS } from "./store.js";
+import { S, OUTSIDE, SYS, getPref, setPref } from "./store.js";
 import { simpleOn, plainName } from "./simple.js";
 import { LOC, money, now, ago, dur, stamp, median, short, mdPlain, bareLinks, firstSentence, onWords, namesNoWork, MIN, HOUR, DAY } from "./format.js";
 
@@ -50,10 +50,33 @@ function liveIn(th) {
   }
   return m.get(th) || "";
 }
+// The page first holds only the last day of the board and the log. Letters given out from that changed seconds later, when the rest was in: one agent was "Agent C", then
+// "Agent A" (1225152949b8). Until then a chat whose first message isn't held uses the names it had last time on this device, and an agent not among them is "an agent".
+const KEPT = "cast", KEEP = 200;
+let kept = null, keepSoon = 0, onScreen = "";
+// a chat is called after its first message, and the log held has to reach back that far too
+const partOf = th => {
+  const p = S.byId[th]; if (p && S.sessions[0] && S.sessions[0].start <= p.t) return false;
+  return !S.history || !!((S.offline || S.boardStart || S.logStart) && (kept ||= getPref(KEPT, {}))[th]);   // offline, or the older part never came: the kept names if there are any, else what's held is all there is
+};
+/** The chat on screen keeps its names on this device, once all of it is in. Only a chat that is opened: the list draws every chat's names, and 200 others pushed this one out. */
+export function keepNames(th) {
+  onScreen = th;   // a chat opened before all of it is in is kept when its letters are worked out (cast): the page doesn't always draw the whole view again then
+  if (!S.history || S.offline || S.boardStart || S.logStart) return;
+  kept ||= getPref(KEPT, {}); const v = [...cast(th)]; if (!v.length) return; if (kept[th] && kept[th].join() === v.join()) return;
+  delete kept[th]; kept[th] = v; for (const k of Object.keys(kept).slice(0, -KEEP)) delete kept[k];
+  clearTimeout(keepSoon); keepSoon = setTimeout(() => { try { setPref(KEPT, kept); } catch (e) { /* no storage: this page only */ } }, 1000);
+}
+function castSoFar(th) {
+  const v = (kept ||= getPref(KEPT, {}))[th], names = new Map(Array.isArray(v) ? v : []);
+  for (const a of [...(S.threads.get(th)?.posts || []).map(p => p.from), ...sessionsIn(th).map(s => s.name), ...threadPeople(th)]) if (CODE_NAME.test(a) && !names.has(a)) names.set(a, "an agent");
+  return names;
+}
 function cast(th) {
   const d = S.threads.get(th), n = d ? d.posts.length : 0, c = CAST.get(th);
-  const lv = liveIn(th);
-  if (c && c.n === n && c.s === S.sessions.length && c.lv === lv && (!c.late || c.v === S.ver)) return c.names;   // past Z the labels read other threads' titles, so a big cast also keys on S.ver
+  const lv = liveIn(th), part = partOf(th);
+  if (c && c.part === part && c.n === n && c.s === S.sessions.length && c.lv === lv && (!c.late || c.v === S.ver)) return c.names;   // past Z the labels read other threads' titles, so a big cast also keys on S.ver
+  if (part) { const names = castSoFar(th); CAST.set(th, { n, s: S.sessions.length, lv, names, part }); return names; }
   // An heir (a fresh agent the starter hands the chat to after its agent said Done) carries on the same conversation: it is the same agent to the person (E12b),
   // so it takes the name of the one it took over from, and the cast counts the chain once.
   const heirOf = new Map(); for (const s of sessionsIn(th)) if (s.heirOf && s.heirOf !== s.name) heirOf.set(s.name, s.heirOf);
@@ -70,13 +93,17 @@ function cast(th) {
   };
   order.forEach((a, i) => names.set(a, order.length === 1 ? "the agent" : i < 26 ? "Agent " + String.fromCharCode(65 + i) : late(a, i)));
   for (const a of heirOf.keys()) if (names.has(root(a))) names.set(a, names.get(root(a)));
-  CAST.set(th, { n, s: S.sessions.length, lv, names, late: order.length > 26, v: S.ver });
+  CAST.set(th, { n, s: S.sessions.length, lv, names, part, late: order.length > 26, v: S.ver });
+  if (th === onScreen) keepNames(th);
   return names;
 }
 /** True while drawing inside one conversation (inConversation): the app look's hovers there name no code either (E10). */
 export const inScope = () => HERE != null;
 /** A step that is only the agent talking to its Hive (reading the board, posting, setting its status): nothing a person needs to read in the app look. */
 export const ownStep = d => /^Running:\s*(?:cd\s+\S+\s*(?:&&|;)\s*)?(?:hive|h2|kb)\b/.test(String(d || ""));
+// Only a word that reads as a file's name is said: a sum in inline code ("round(45*11/31,2))"), a pattern ("*.log") and a value ("96.5") have a slash or a dot too.
+const stepFile = x => { const n = x.replace(/['"]/g, "").split("/").pop(); return /^[\p{L}\p{N}_.@+~-]*\.[A-Za-z]\w{0,9}$/u.test(n) ? n : ""; };
+const INLINE = { node: /^(?:-\w*[ep]|--eval|--print|-)$/, python: /^(?:-\w*[cm]|-)$/, python3: /^(?:-\w*[cm]|-)$/, bash: /^-\w*c$/, sh: /^-\w*c$/ };   // what follows is code or a module, not a script
 /**
  * A step in plain words for the app look: a shell command the agent gave no description for read "Running: cd ~/core; sed -n 296,345p away.py" in the
  * strip (a0ad9's re-check, friction-dash-review2). The command's first real word says what kind of work it is; a file it reads is named by its last
@@ -86,13 +113,13 @@ export function plainStep(d) {
   const m = /^Running:\s*([\s\S]*)$/.exec(String(d || "")); if (!m) return d;
   let c = m[1].trim().split(/\s*(?:&&|;|\|\|?|\n)\s*/).map(x => x.trim()).filter(x => x && !/^(?:cd|export|set|source|\.)\b/.test(x))[0] || "";
   c = c.replace(/^(?:\w+=\S*\s+)+/, "").replace(/^(?:(?:heavy|nice|time|env|sudo|setsid|nohup)(?:\s+--?\w[\w-]*)*\s+|timeout\s+\S+\s+)+/, "").replace(/^timeout\s+\S+\s+/, "");
-  const w = c.split(/\s+/), cmd = (w[0] || "").split("/").pop(), raw = w.slice(1), args = raw.map(x => x.replace(/[\d&]?[<>].*$/, "")).filter((x, i) => x && !/^-/.test(x) && !/[<>]$/.test(raw[i - 1] || ""));   // a redirect ("2>/dev/null", "> out.json", "< in.txt", "x.py>/dev/null") and its target are not a file the command works on
-  const file = (args.filter(x => /[\w~]\/|\.\w{1,5}$/.test(x) && !/^['"]/.test(x)).pop() || "").replace(/['"]/g, "").split("/").pop();
+  const w = c.match(/(?:[^\s"']|"[^"]*"?|'[^']*'?)+/g) || [], cmd = (w[0] || "").split("/").pop(), raw = w.slice(1), args = raw.map(x => x.replace(/[\d&]?[<>].*$/, "")).filter((x, i) => x && !/^-/.test(x) && !/[<>]$/.test(raw[i - 1] || ""));   // a redirect ("2>/dev/null", "> out.json", "< in.txt", "x.py>/dev/null") and its target are not a file the command works on
+  const names = args.filter(x => !/^['"]/.test(x)).map(stepFile).filter(Boolean), file = names.at(-1) || "";
   // a write: "sed -i", or output sent into a file ("cat > x.py", "echo … >> notes.md"; not "2>/dev/null" or "&>" noise), reads as editing, not reading (a0ad9 #1)
-  const into = (/(?:^|[^\d&>])1?>>?\s*([^\s&|;<>]+)/.exec(c) || [])[1];
-  const target = into && !/^\/dev\//.test(into) ? into.replace(/['"]/g, "").split("/").pop() : "";
-  if (/^(?:sed|cat|head|tail|awk|jq|echo|printf|tee|perl)$/.test(cmd) && (target || (cmd === "sed" || cmd === "perl") && /(?:^|\s)-\w*i/.test(c) || cmd === "tee")) {
-    const f = target || file; return f ? `Editing ${f}` : "Editing files";
+  const bare = c.replace(/"[^"]*"?|'[^']*'?/g, q => /[\s<>]/.test(q) ? "''" : q), into = ((/(?:^|[^\d&>])1?>>?\s*([^\s&|;<>]+)/.exec(bare) || [])[1] || "").replace(/['"]/g, "");   // a > inside quotes is the text's own
+  const target = into && !/^\/dev\//.test(into);
+  if (/^(?:sed|cat|head|tail|awk|jq|echo|printf|tee|perl)$/.test(cmd) && (target || (cmd === "sed" || cmd === "perl") && /(?:^|\s)-\w*i/.test(bare) || cmd === "tee")) {
+    const f = target ? stepFile(into) : file; return f ? `Editing ${f}` : "Editing files";
   }
   if (/^(?:sed|cat|head|tail|less|wc|awk|jq|diff|cmp|stat|file|xxd|od)$/.test(cmd)) return file ? `Reading ${file}` : "Reading files";
   if (/^(?:grep|rg|egrep|find|ls|tree|fd|du|locate)$/.test(cmd)) return "Looking through the files";
@@ -105,7 +132,8 @@ export function plainStep(d) {
   if (/^(?:pytest|npm|npx|node|python3?|bash|sh|make|cargo|go|deno)$/.test(cmd)) {
     if (/\btest|spec|drive_|check/i.test(c)) return "Running the tests";
     if (/shot|playwright|chrom/i.test(c)) return "Taking screenshots";
-    return file && cmd !== "make" ? `Running ${file}` : "Running a program";
+    const code = raw.findIndex(x => INLINE[cmd]?.test(x)), script = raw.findIndex(x => !/^['"-]/.test(x) && stepFile(x));
+    return names.length && cmd !== "make" && !(code >= 0 && (script < 0 || code < script)) ? `Running ${names[0]}` : "Running a program";
   }
   if (/^(?:curl|wget)$/.test(cmd)) return "Fetching a page";
   if (cmd === "systemctl" || cmd === "journalctl") return /restart|start|stop|reload/.test(c) ? "Restarting a service" : "Checking a service";
@@ -264,11 +292,13 @@ export function tierOf(th) {
 export const hasTiers = () => !!(S.live && S.live.priorities && S.live.priorities.tier1);
 export const tierRank = th => ["tier1", "tier2", "other", "held"].indexOf(tierOf(th));
 
+/** When a running agent began the summary it is writing itself now (dash.py summing), in ms, or 0. Meanwhile it takes no step and reads nothing sent to it. */
+export const summing = a => (a && a.alive && a.summing ? a.summing * 1e3 : 0);
 /** A running agent's state: {key: working|queue|quiet|stuck, text}. Same test as before. */
 export function agentState(a) {
   const q = now() - (a.last ? a.last * 1e3 : 0);
   if (!a.alive) return { key: "stuck", text: "process gone" };
-  if (q < 3 * MIN) return { key: "working", text: "working" };
+  if (q < 3 * MIN || summing(a)) return { key: "working", text: "working" };
   const since = a.last ? a.last * 1e3 : 0;
   let unseen = 0;
   for (let i = S.posts.length - 1; i >= 0; i--) { const p = S.posts[i]; if (p.t <= since) break; if (p.from !== a.name && (p.men.includes(a.name) || (a.thread && p.thread === a.thread))) unseen++; }
@@ -490,6 +520,11 @@ export function fileInfo(k) {
 }
 /** Is a session's own limit reading the newest we have? An account nobody runs on keeps its last session's figure for days, so the API's reading wins when it's newer. */
 export function sessionNewer(l) { return !l.read_at || ((l.limits && l.limits.at) || 0) >= l.read_at || l.weekly == null; }
+/** When a login's week resets (ms), from the same reading its share comes from; the other one only when that has passed or isn't there. Null: neither is ahead. */
+export function weekReset(l, t = now()) {
+  const a = l.limits && l.limits.seven_day && l.limits.seven_day.r, b = l.resets && l.resets.weekly;
+  return (sessionNewer(l) ? [a, b] : [b, a]).map(r => (r ? r * 1e3 : 0)).find(r => r > t) ?? null;
+}
 /** A login's weekly share: the newest of the session logs' figure and the API reading. */
 export function fresh7(l) { const w = l.limits && l.limits.seven_day; return w && sessionNewer(l) && w.r * 1e3 > now() ? w.u * 100 : l.weekly; }
 export const weeklyStop = (l, U) => { const st = l.stop || {}; return st.weekly ?? st.global ?? (U && U.stop_pct) ?? 98; };
@@ -504,7 +539,7 @@ export function inUse(l, U) { if (l.paused || fiveFull(l)) return false; const v
  *  and strip line reads this (shell.js hiveStopped, comms.js hasRoom), so two of them can't disagree. */
 export function limitStop() {
   const su = (S.app && S.app.setup) || {}; if (su.other || su.fallback) return null;   // a Codex login, a key or a fallback chain: runs still start
-  const all = (S.usage && S.usage.logins) || (S.live && S.live.logins) || [], hold = S.live && S.live.limit_until;
+  const out = signedOut(), all = ((S.usage && S.usage.logins) || (S.live && S.live.logins) || []).filter(l => !out.has(l.name)), hold = S.live && S.live.limit_until;   // a signed-out account has no room to give; with none signed in it's signInFirst's to say
   if (hold && hold * 1e3 > now()) return { why: "limit", until: hold * 1e3 };
   if (all.length && !all.some(l => inUse(l, S.usage))) {
     const r = all.filter(l => !l.paused).map(l => runway(l, S.usage).toReset).filter(x => x != null).sort((a, b) => a - b)[0];
@@ -550,10 +585,10 @@ export function totalUse(all, t = now()) {
   const cap = parts.reduce((a, x) => a + x.w, 0); if (!cap) return null;
   return { pct: parts.reduce((a, x) => a + x.v * x.w, 0) / cap, cap, parts, unread };
 }
-/** The accounts in use now (not paused, under their weekly line) as one, weighted by plan like totalUse: what the hive can still run on.
+/** The accounts in use now (signed in, not paused, under their weekly line) as one, weighted by plan like totalUse: what the hive can still run on.
  * five: the same over the in-use accounts that have a 5-hour window open, {pct, r (ms, soonest refill)}. null when none is in use. */
 export function activeUse(U, t = now()) {
-  const ls = ((U && U.logins) || []).filter(l => inUse(l, U)); if (!ls.length) return null;
+  const ls = ((U && U.logins) || []).filter(l => ready(l, U)); if (!ls.length) return null;
   const tot = totalUse(ls, t), f5 = [];
   for (const l of ls) {
     if (l.no_five_hour) continue;
@@ -565,34 +600,63 @@ export function activeUse(U, t = now()) {
   return { ls, pct: tot ? tot.pct : 0, cap: tot ? tot.cap : ls.reduce((a, l) => a + planWeight(l), 0), parts: tot ? tot.parts : [],
     five: c5 ? { pct: f5.reduce((a, x) => a + x.v * x.w, 0) / c5, r: Math.min(...f5.map(x => x.r)) } : null };
 }
+/** The Claude login whose sign-in ends soonest, when that is within a week (its credentials' own date, core/login_end.py): {name, ends (ms), only}, else null.
+ * Past that date Claude turns the login down and its agents stop, so the app asks for the new sign-in while the Hive still works. */
+export const endsSoon = (l, t = now()) => !!l.ends && !l.paused && l.ends * 1e3 > t && l.ends * 1e3 - t <= 7 * 864e5;
+export function endingLogin(t = now()) {
+  const all = (S.live && S.live.logins) || [], due = all.filter(l => endsSoon(l, t)).sort((a, b) => a.ends - b.ends)[0];
+  return due ? { name: due.name, ends: due.ends * 1e3, only: all.length === 1 } : null;
+}
 /** Simple mode's figures: how much of the account with the most room is used, this week and in this 5 hours. {week, five}, each {used, back} or null; null with no reading at all. */
 export function accountUse(t = now()) {
-  const all = (S.usage && S.usage.logins) || (S.live && S.live.logins) || [], rank = l => fresh7(l) ?? 101;
-  const l = [...all.filter(x => inUse(x, S.usage))].sort((a, b) => rank(a) - rank(b))[0] || all[0]; if (!l) return null;
+  const all = (S.usage && S.usage.logins) || (S.live && S.live.logins) || [], out = signedOut(), rank = l => fresh7(l) ?? 101;
+  const l = [...all.filter(x => ready(x, S.usage))].sort((a, b) => rank(a) - rank(b))[0] || all.find(x => !out.has(x.name)) || all[0]; if (!l) return null;
   const L = l.limits || {}, rs = l.resets || {}, v = fresh7(l), w5 = L.five_hour && L.five_hour.r * 1e3 > t ? L.five_hour : null;
-  const wr = (L.seven_day && L.seven_day.r) || rs.weekly, fr = w5 ? w5.r : rs.five_hour;
-  const week = v == null ? null : { used: Math.round(v), back: wr && wr * 1e3 > t ? wr * 1e3 : null };
+  const fr = w5 ? w5.r : rs.five_hour;
+  const week = v == null ? null : { used: Math.round(v), back: weekReset(l, t) };
   const five = w5 ? { used: Math.round(w5.u * 100), back: fr * 1e3 } : l.five != null && fr && fr * 1e3 > t ? { used: Math.round(l.five), back: fr * 1e3 } : null;
   return week || five ? { week, five } : null;
 }
+/** An account's readings in time order, without the false ones. Claude can give a wrong share of the week for a few minutes (46%, 20%, then 47% again on 2026-12-25),
+ * and a dip reads as a weekly reset, so the pace and the run-out time went wrong for hours. A share over 3 points off the last one, with one back within 3 points of
+ * that inside 2 hours, is left out along with the rows between. A real reset stays low, so it stays. */
+export function realReadings(series) {
+  const rows = [...(series || [])].sort((a, b) => a[0] - b[0]), kept = [], near = (r, v) => r[2] != null && Math.abs(r[2] - v) <= .03; let last = null;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (r[2] != null && last != null && !near(r, last)) {
+      const back = rows.findIndex((x, j) => j > i && near(x, last));
+      if (back > i && rows[back][0] - r[0] <= 7200) { i = back - 1; continue; }
+    }
+    kept.push(r); if (r[2] != null) last = r[2];
+  }
+  return kept;
+}
 /** Pace over the last 6 hours of a login's series: {rate per second, at}. */
 export function usageProjection(series) {
-  const pts = (series || []).filter(x => x[2] != null && x[0] * 1e3 > now() - 6 * HOUR); if (pts.length < 2) return null;
+  const pts = realReadings(series).filter(x => x[2] != null && x[0] * 1e3 > now() - 6 * HOUR); if (pts.length < 2) return null;
   const a = pts[0], b = pts[pts.length - 1]; if (b[0] - a[0] < 1800) return null;
   const rate = (b[2] - a[2]) / (b[0] - a[0]); return rate > 0 ? { rate, at: b[2] } : null;
 }
 /** Hours until a login reaches its weekly stop at the recent pace, and hours until it resets. */
 export function runway(l, U) {
-  const L = l.limits || {}, stop = weeklyStop(l, U), pr = usageProjection(l.series);
-  const reset = L.seven_day ? L.seven_day.r * 1e3 : l.resets && l.resets.weekly ? l.resets.weekly * 1e3 : null;
+  const L = l.limits || {}, stop = weeklyStop(l, U), pr = usageProjection(l.series), gone = (L.seven_day && L.seven_day.r) || (l.resets && l.resets.weekly);
+  const reset = weekReset(l) ?? (gone ? gone * 1e3 : null);
   const toStop = pr ? ((stop / 100 - pr.at) / pr.rate) * 1e3 : null;
   return { stop, toStop, toReset: reset ? reset - now() : null, before: toStop != null && reset != null && toStop < reset - now() };
 }
 /** The accounts that can't be used until someone signs in again. */
-const signedOut = () => new Set(((S.app && S.app.app && S.app.setup && S.app.setup.logins) || []).filter(x => !x.signed_in).map(x => x.name));
+export const signedOut = () => new Set(((S.app && S.app.app && S.app.setup && S.app.setup.logins) || []).filter(x => !x.signed_in).map(x => x.name));
+/** Whether new agents can start on an account now: it has room and is signed in. */
+export const ready = (l, U) => inUse(l, U) && !signedOut().has(l.name);
+/** Whether new agents wait for a sign-in: the only accounts with room are signed out, and there's no Codex login, key or fallback chain (as in limitStop). */
+export function signInFirst(U) {
+  const su = (S.app && S.app.setup) || {}, ls = (U && U.logins) || [];
+  return !su.other && !su.fallback && ls.some(l => inUse(l, U)) && !ls.some(l => ready(l, U));
+}
 /** When an account's week ends: {at (ms), known}. Not known: it gave no reset, or that one has passed with no reading since; then a week on is the guess. */
 function weekEnd(l, t) {
-  const r = [l.limits && l.limits.seven_day && l.limits.seven_day.r, l.resets && l.resets.weekly].filter(Boolean).map(x => x * 1e3), next = r.find(x => x > t);
+  const r = [l.limits && l.limits.seven_day && l.limits.seven_day.r, l.resets && l.resets.weekly].filter(Boolean).map(x => x * 1e3), next = weekReset(l, t);
   if (next) return { at: next, known: true };
   let at = r.length ? Math.max(...r) : t; while (at <= t) at += 7 * DAY;
   return { at, known: false };
@@ -600,7 +664,7 @@ function weekEnd(l, t) {
 /** How fast each account's week fills, paused ones too: its rise over the last 6 hours, or when none rose the week's average since it began (the line
  * the who command draws). {how: "6h" | "week", of: Map(account -> points an hour)}, or null when neither says anything yet. */
 function weekPace(ls, t) {
-  const pts = ls.map(l => (l.series || []).filter(x => x[2] != null && x[0] * 1e3 > t - 6 * HOUR)), ts = pts.flat().map(x => x[0]);
+  const pts = ls.map(l => realReadings(l.series).filter(x => x[2] != null && x[0] * 1e3 > t - 6 * HOUR)), ts = pts.flat().map(x => x[0]);
   const hours = ts.length ? (Math.max(...ts) - Math.min(...ts)) / 3600 : 0;   // one span for all, so a pause that moved the agents over doesn't count them twice
   const rise = p => { let up = p.length ? p[p.length - 1][2] - p[0][2] : 0; for (let i = 1; i < p.length; i++) if (p[i][2] < p[i - 1][2] - .03) up += p[i - 1][2] - p[i][2]; return Math.max(0, up) * 100; };   // a drop of over 3 points is a weekly reset, not less use
   const six = hours >= .5 ? pts.map(p => rise(p) / hours) : [];
@@ -643,11 +707,10 @@ export function runOut(U, t = now()) {
   const { all, how } = forecast(U, U.login_order, t);
   return all.is === "out" ? { at: all.at - t, how } : all.is === "left" ? { at: null, lasts: true } : null;
 }
-/** The next account to come in: the soonest weekly reset among the accounts that can use it. Not a paused one, a signed-out one, one whose line never lets it run, or a reset that has already passed with no new reading. {l, at, in}, or null. */
+/** The next account to come in: the soonest weekly reset among the accounts that can use it, the used-up ones before one that still has room. Not a paused one, a signed-out one, one whose line never lets it run, or a reset that has already passed with no new reading. {l, at, in}, or null. */
 export function nextBack(U, t = now()) {
   const out = signedOut();
-  const when = l => { const L = l.limits || {}, rs = l.resets || {}; return [L.seven_day && L.seven_day.r, rs.weekly].map(r => (r ? r * 1e3 : 0)).find(r => r > t) ?? null; };
-  return (U.logins || []).filter(l => !l.paused && !out.has(l.name) && weeklyStop(l, U) > 0).map(l => ({ l, at: when(l) })).filter(x => x.at != null).sort((a, b) => a.at - b.at).map(x => ({ ...x, in: x.at - t }))[0] || null;
+  return (U.logins || []).filter(l => !l.paused && !out.has(l.name) && weeklyStop(l, U) > 0).map(l => ({ l, at: weekReset(l, t), full: weekNow(l, t) >= weeklyStop(l, U) })).filter(x => x.at != null).sort((a, b) => b.full - a.full || a.at - b.at).map(x => ({ ...x, in: x.at - t }))[0] || null;
 }
 // ---- conversations: what a thread is called, who is in it, what state it is in ----
 const MENTIONS = /^(?:[ \t]*@[\w.-]+[,:]?[ \t]+)+/;

@@ -1,7 +1,12 @@
-// ja: Rules and judgement, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
+// ja: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("ja-JP");
 const SELF = {
-  "Rules and judgement": "ルールと判断",
+  // a script that waits for a yes (ui/quick.js, ui/stepask.js)
+  "Open the script": "スクリプトを開く",
+  "Read the whole script": "スクリプト全体を読む",
+  "Approve and Deny are under the script": "承認と拒否はスクリプトの下にあります",
+  "Approve: the script runs once": "承認：スクリプトが1回実行されます",
+  "Deny: the script doesn't run": "拒否：スクリプトは実行されません",
   "Told at the start": "開始時の指示",
   "Decided without asking": "確認せずに決めたこと",
   "Stopped by a check": "チェックで止められた回数",
@@ -17,6 +22,16 @@ const SELF = {
   "Change this": "これを変える",
   "Start a chat about changing this. Nothing is sent until you press Send.": "これを変えるためのチャットを始めます。「送信」を押すまで何も送られません。",
   "Couldn't load these.": "読み込めませんでした。",
+  "How the agent worked": "エージェントの進め方",
+  "Rules and checks": "ルールとチェック",
+  "The chat wasn't in a project yet.": "チャットがまだプロジェクトに入っていませんでした。",
+  "The project's summary was out of date.": "プロジェクトの要約が古いままでした。",
+  "Something you asked for was still open.": "頼まれたことがまだ残っていました。",
+  "Something here was still waiting for you.": "ここにはまだあなたを待っていることがありました。",
+  "It hadn't answered yet.": "まだ返事をしていませんでした。",
+  "A command of its own was still running.": "自分のコマンドがまだ動いていました。",
+  "The chat had no proper title yet.": "チャットにまだきちんとした題名がありませんでした。",
+  "It hadn't said where the work stands.": "作業がどこまで進んだかを伝えていませんでした。",
   __patterns: [
     [/^(up to )?([\d,]+) rules?, ([\d,]+) hard limits?$/, (_, u, r, l) => `ルール${u ? "最大" : ""}${N(r)}件、厳格な制限${N(l)}件`],
     [/^([\d,]+) hard limits?$/, (_, n) => `厳格な制限${N(n)}件`],

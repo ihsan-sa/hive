@@ -20,11 +20,20 @@ const SELF = {
   "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude hat den Code akzeptiert. Die Anmeldung wird jetzt mit einem kurzen Lauf getestet; das kann bis zu drei Minuten dauern.",
   "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude hat die Anmeldung erstellt, aber ein Testlauf damit ist fehlgeschlagen, also hat sich nichts geändert. Versuch es in ein paar Minuten noch einmal.",
   "The sign-in didn't finish, so nothing changed. Try again.": "Die Anmeldung wurde nicht abgeschlossen, also hat sich nichts geändert. Versuch es noch einmal.",
+  // the line at the top in a Claude sign-in's last week (ui/shell.js endingBand)
+  "Sign in again before then to keep your Hive running.": "Melde dich vorher erneut an, damit dein Hive weiterläuft.",
+  "Sign in again before then to keep using that account.": "Melde dich vorher erneut an, um dieses Konto weiter zu nutzen.",
   __patterns: [
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "Als Konto $1 angemeldet. Die Anmeldung gilt bis $2. Der Hive sieht vielleicht nicht, wie viel von diesem Konto verbraucht ist, und dann kann das Limit keine Läufe zurückhalten.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("de", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "$1 nicht verwenden"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "$1 der Woche verbraucht"],
     [/^Sign-in ends (.+)$/, "Anmeldung endet am $1"],
+    [/^Your Claude sign-in ends today at (.+)\.$/, "Deine Claude-Anmeldung endet heute um $1."],
+    [/^Your Claude sign-in ends tomorrow\.$/, "Deine Claude-Anmeldung endet morgen."],
+    [/^Your Claude sign-in ends (.+)\.$/, "Deine Claude-Anmeldung endet am $1."],
+    [/^The Claude sign-in for (.+) ends today at (.+)\.$/, "Die Claude-Anmeldung für $1 endet heute um $2."],
+    [/^The Claude sign-in for (.+) ends tomorrow\.$/, "Die Claude-Anmeldung für $1 endet morgen."],
+    [/^The Claude sign-in for (.+) ends (.+)\.$/, "Die Claude-Anmeldung für $1 endet am $2."],
   ],
 };
 export default SELF;

@@ -194,7 +194,7 @@ def chat(thread, most=AGENTS):
         page, here = page_of(r["session"]), set(re.findall(r"\b[0-9a-f]{12}\b", woke))
         rs = rows(page or now, "page", known) + rows(notes(session(r["session"])), "memory", known) + rows(woke, "wake", known, [str(ps[i].get("text") or "") for i in here if i in ps])
         own = [{"post": p["id"], "at": p.get("at"), "text": flat(m[1])[:400]} for p in ps.values() if p.get("from") == r["name"] and p.get("thread") == thread for m in map(DECIDED.match, str(p.get("text") or "").split("\n")) if m]
-        out.append({"name": r["name"], "at": r["at"], "model": r["model"], "exact": bool(page), "told": count(rs), "decided": own, "stopped": sorted((s for s in stops if within(s["at"], spans[r["name"]])), key=lambda s: s["at"] or ""), "rows": [{**r, "t": shown(r["t"])} for r in rs]})
+        out.append({"name": r["name"], "at": r["at"], "model": r["model"], "exact": bool(page), "told": count(rs), "decided": own, "stopped": sorted((s for s in stops if not s["text"].startswith(NEWS) and within(s["at"], spans[r["name"]])), key=lambda s: s["at"] or ""), "rows": [{**r, "t": shown(r["t"])} for r in rs]})
     return {"thread": thread, "agents": out, "more": max(0, len(newest) - most)}
 
 def page(text=None):

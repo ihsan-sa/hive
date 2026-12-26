@@ -2,6 +2,7 @@
 // Exact English keys; __patterns for the menu row's count. aabe2, 2026-12-01.
 const W = {
   "A card leaves this list once you approve it or root files your word. Only the newest copy of each card is shown.": "Una scheda lascia questo elenco appena la approvi o root registra la tua parola. Di ogni scheda si vede solo la copia più recente.",
+  "Approve on the newer message": "Approva nel messaggio più recente",
   "Approvals here": "Approvazioni qui",
   "Approvals waiting for you": "Approvazioni che ti aspettano",
   "Cards in this conversation waiting for your approval, beside it": "Schede di questa conversazione che attendono la tua approvazione, a lato",

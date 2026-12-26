@@ -40,7 +40,7 @@ export function writer(path, ctx) {
 /** Off the writer: timers stop and unsaved text is saved. */
 export function writerLeave() {
   if (!W) return;
-  const w = W; aside(w); W = null;   // what can't be saved now comes back when the document is opened here again
+  const w = W; if (w.live) w.live.settle(); aside(w); W = null;   // what can't be saved now comes back when the document is opened here again
   clearInterval(w.pollT); w.sizeO.disconnect();
   removeEventListener("beforeunload", w.unload); removeEventListener("pagehide", w.hide); document.removeEventListener("visibilitychange", w.hide); document.removeEventListener("keydown", w.esc);
   save(w);
@@ -59,7 +59,7 @@ function make(path) {
   w.unload = e => { if (W === w && dirty(w)) { keep(w); e.preventDefault(); e.returnValue = ""; } };
   addEventListener("beforeunload", w.unload);
   // Out of sight (another app, another tab) or closed: a phone may end the page there without a word, so this doesn't wait for the pause in the typing.
-  w.hide = e => { if (W === w && (e.type === "pagehide" || document.visibilityState === "hidden")) save(w); };
+  w.hide = e => { if (W !== w) return; if (e.type === "pagehide" && w.live) w.live.settle(); if (e.type === "pagehide" || document.visibilityState === "hidden") save(w); };
   document.addEventListener("visibilitychange", w.hide); addEventListener("pagehide", w.hide);
   ta.addEventListener("input", () => typed(w));
   ta.addEventListener("keydown", e => keys(w, e));
@@ -91,7 +91,7 @@ async function liveText(w, text) {
   try {
     const { liveMd } = await import("./livemd.js");
     if (W !== w) return null;
-    const live = liveMd({ text, label: "Document text", onInput: () => typed(w), onKey: e => keys(w, e) }), ta = live.ta;
+    const live = liveMd({ text, label: "Document text", onInput: () => typed(w), onKey: e => keys(w, e), onAway: () => acClose(w) }), ta = live.ta;
     for (const [k, v] of [["aria-autocomplete", "list"], ["aria-controls", "wr-ac"], ["aria-expanded", "false"]]) ta.setAttribute(k, v);
     ta.addEventListener("blur", () => acClose(w)); ta.addEventListener("click", () => acClose(w)); live.view.scrollDOM.addEventListener("scroll", () => acClose(w), { passive: true });
     return live;
@@ -709,7 +709,7 @@ function acDraw(w) {
   ac.replaceChildren(...o.items.map((it, i) => h("li", { id: "wr-ac-" + i, role: "option", "aria-selected": String(i === o.i),
     onmousedown: e => e.preventDefault(), onclick: () => { o.i = i; acPick(w); } }, h("span", { class: "wr-ac-n" }, it.label), it.hint ? h("span", { class: "wr-ac-h" }, it.hint) : null)));
   ac.hidden = false;
-  ta.setAttribute("aria-expanded", "true"); ta.setAttribute("aria-activedescendant", "wr-ac-" + o.i);
+  acSay(w, "wr-ac-" + o.i);
   let top, left;
   if (ta !== w.txt) { const c = w.live.caret(o.from, w.edit); top = c.top + c.h + 4; left = c.left; }
   else { const at = caretAt(w, ta.selectionStart); top = ta.offsetTop + at.top - ta.scrollTop + (parseFloat(getComputedStyle(ta).lineHeight) || 20); left = ta.offsetLeft + at.left - ta.scrollLeft; }
@@ -718,7 +718,14 @@ function acDraw(w) {
 function acClose(w) {
   if (!w.acOpen) return;
   w.acOpen = null; w.ac.hidden = true; w.ac.replaceChildren();
-  w.ta.setAttribute("aria-expanded", "false"); w.ta.removeAttribute("aria-activedescendant");
+  acSay(w, "");
+}
+/** Tell a screen reader which suggestion is chosen: in the text, and in a table's open cell, which has the keyboard then. */
+function acSay(w, id) {
+  for (const e of [w.ta, ...w.edit.querySelectorAll(".lmd-cell [contenteditable=true]")]) {
+    if (e !== w.ta) { e.setAttribute("aria-autocomplete", "list"); e.setAttribute("aria-controls", "wr-ac"); }
+    e.setAttribute("aria-expanded", String(!!id)); if (id) e.setAttribute("aria-activedescendant", id); else e.removeAttribute("aria-activedescendant");
+  }
 }
 function acKeys(w, e) {
   const o = w.acOpen, ta = w.ta;

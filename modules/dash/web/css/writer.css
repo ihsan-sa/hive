@@ -98,6 +98,23 @@ textarea.wr-ta{flex:1;width:100%;min-height:0;margin:0;border:0;border-radius:0;
 .wr .lmd-draw>.md>:is(:first-child,.rc-eq){margin-block:0}   /* the empty lines around it are its margins */
 .wr .lmd-draw[data-open]{padding-top:var(--s2)}
 .wr .lmd-draw[data-kind=table] :is(td,th){min-width:2em}
+/* the cell with the caret holds a small editor of its own: it looks like the words it stands for */
+.wr .lmd-draw .lmd-cell.lmd-editor{display:block;height:auto;flex:none;min-height:0;font:inherit;color:inherit}
+.wr .lmd-draw .lmd-cell .lmd-scroller{display:block;height:auto;overflow:visible;font:inherit;line-height:inherit}
+.wr .lmd-draw .lmd-cell .lmd-content{padding:0;margin:0;max-width:none;min-height:0;isolation:auto;overflow-wrap:inherit;word-break:inherit}
+.wr .lmd-draw .lmd-cell .lmd-line{padding:0}
+.wr .lmd-draw[data-kind=table] .md-tw{margin:-3px -8px;padding:3px 8px}   /* room for the frame at the table's edges, which this box would cut */
+.wr .lmd-draw :is(td,th).lmd-on{position:relative;z-index:0}
+/* the ⋯ beside a table: shown under the pointer, while a cell is typed in, and by key. Its place comes from ui/livecell.js, and so does its menu's */
+.wr .lmd-more{position:absolute;z-index:1;left:var(--x,0);top:var(--y,0);opacity:0;pointer-events:none}
+.wr .lmd-more .btn{position:relative;color:var(--ink-3)}
+.wr .lmd-more .btn::before{content:"";position:absolute;inset:-6px}   /* room for a finger, and no gap for the pointer on its way from the table */
+.wr .lmd-draw:is(:hover,[data-cell])>.lmd-more,.wr .lmd-more:focus-within{opacity:1;pointer-events:auto}
+.wr .lmd-draw[data-open]>.lmd-more{display:none}
+.wr .lmd-menu{outline:none}
+@media (min-width:701px){.wr .lmd-menu{top:var(--y);left:var(--x)}}
+.wr .lmd-draw :is(td,th).lmd-on::before{content:"";position:absolute;z-index:-1;inset:2px 8px 2px -7px;border:1.5px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:var(--r-s);background:color-mix(in srgb,var(--accent) 7%,transparent);pointer-events:none}
+.wr .lmd-draw :is(td,th).lmd-on:last-child::before{right:-7px}
 
 /* the menu of suggestions at the caret */
 .wr-ac{position:absolute;z-index:6;margin:0;padding:4px 0;list-style:none;min-width:200px;max-width:min(420px,100%);max-height:264px;overflow:auto;

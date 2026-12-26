@@ -1,7 +1,6 @@
-// es: Rules and judgement, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
+// es: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("es-ES");
 const SELF = {
-  "Rules and judgement": "Reglas y criterio propio",
   "Told at the start": "Dicho al empezar",
   "Decided without asking": "Decidido sin preguntar",
   "Stopped by a check": "Frenado por un control",
@@ -17,6 +16,16 @@ const SELF = {
   "Change this": "Cambiar esto",
   "Start a chat about changing this. Nothing is sent until you press Send.": "Abre un chat para cambiar esto. No se envía nada hasta que pulses Enviar.",
   "Couldn't load these.": "No se pudieron cargar.",
+  "How the agent worked": "Cómo trabajó el agente",
+  "Rules and checks": "Reglas y controles",
+  "The chat wasn't in a project yet.": "El chat aún no estaba en un proyecto.",
+  "The project's summary was out of date.": "El resumen del proyecto no estaba al día.",
+  "Something you asked for was still open.": "Algo que pediste seguía pendiente.",
+  "Something here was still waiting for you.": "Algo aquí seguía esperándote.",
+  "It hadn't answered yet.": "Aún no había respondido.",
+  "A command of its own was still running.": "Uno de sus comandos seguía en marcha.",
+  "The chat had no proper title yet.": "El chat aún no tenía un título de verdad.",
+  "It hadn't said where the work stands.": "No había dicho cómo va el trabajo.",
   __patterns: [
     [/^(up to )?([\d,]+) rules?, ([\d,]+) hard limits?$/, (_, u, r, l) => `${u ? "hasta " : ""}` + (r === "1" ? `${N(r)} regla` : `${N(r)} reglas`) + ", " + (l === "1" ? `${N(l)} límite estricto` : `${N(l)} límites estrictos`)],
     [/^([\d,]+) hard limits?$/, (_, n) => (n === "1" ? `${N(n)} límite estricto` : `${N(n)} límites estrictos`)],

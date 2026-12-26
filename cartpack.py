@@ -46,7 +46,7 @@ OPTIONS = {
     "desc": (_list(2, _text(60)), "one or two product description lines"),
     "shipTo": (lambda v: _text(60)(v) and not re.search(r"\d", v), "a country, no street or postal code"),
 }
-NEEDED = ("qty", "shipTo")
+NEEDED = ("qty", "pcbaQty", "type", "side", "desc", "shipTo")    # what the factory's form would otherwise pick itself, and the owner would pay for or declare to customs
 
 def options(o):
     if not isinstance(o, dict): raise Bad("the options are one JSON object")

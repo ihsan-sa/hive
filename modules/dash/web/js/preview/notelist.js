@@ -15,6 +15,13 @@ export function stateOf(n) {
   const rs = n.replies || [], since = rs.slice(rs.findLastIndex(r => !r.by) + 1);   // what agents said since the person last did
   return since.some(r => r.fixed) ? "fixed" : !n.sent ? "new" : since.length ? "answered" : "sent";
 }
+/** Which comments keep their pin on the drawing: the ones not done, and a done one only while it is picked in the list. */
+export const pinned = (n, sel) => n.status !== "done" || n.id === sel;
+/** The picked comment once a new list is in: 0 when it is gone, or was ended since the last one, so its pin and outline leave the drawing. */
+export function stillPicked(sel, was, is) {
+  const a = was.find(n => n.id === sel), b = is.find(n => n.id === sel);
+  return a && (!b || b.status === "done" && a.status !== "done") ? 0 : sel;
+}
 /** The answer that said it was fixed, whatever was said after it. */
 const fixOf = n => (n.replies || []).findLast(r => r.by && r.fixed) || null;
 /** What a comment is about, in a person's words. called(n): the parts in a region drawn here, null for one drawn somewhere else. */
@@ -84,7 +91,7 @@ export function noteList({ here, api, notes, set, fail, sel, open, send, gone = 
       stands(n, k),
       rs.length ? h("ul", { class: "m3d-rs" }, rs.map(r => reply(n, r))) : null,
       boxOf(n, 0) || h("span", { class: "m3d-card-b" },
-        B(done ? "Reopen" : "Done", () => quiet(act(n, done ? "reopen" : "done").then(() => { if (!done && n.id === sel()) { sel(0); set(notes()); } }))), B("Reply", () => write(n, 0, "")),
+        B(done ? "Reopen" : "Done", () => quiet(act(n, done ? "reopen" : "done"))), B("Reply", () => write(n, 0, "")),
         B("Edit", () => write(n, null, n.text)), deleteButton(n.id, () => quiet(act(n, "delete")))));
     li.addEventListener("click", e => { if (!e.target.closest("button,textarea,form") && !String(getSelection())) open(n); });
     return li;

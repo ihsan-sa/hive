@@ -323,12 +323,14 @@ function saidBySummary(w, rows) {
  *  no post and stood as two asks. Two approvals in one chat can read alike, so the words alone don't settle it: the line is newer than the question (an older one is about the question before
  *  it), it is the only line that names the chat, the chat holds one question, and the act is the same with the words every approval has left out. */
 const YES_WORDS = /\b(?:press|approve|approval|say|yes|no|post|leave)\b/gi;
+/** What a line asks for, to hold against another's (model.js sameAct): without the conversations it names and the words every approval has. */
+export const actOf = t => String(t || "").replace(/#[\w-]+/g, " ").replace(YES_WORDS, " ");
 function namesChat(l, rows) {
   if (!l.st || !["asks", "foryou"].includes(l.st.key)) return undefined;
-  const names = s => (String(s.text || "").match(/#[\w-]+/g) || []).some(x => x.slice(1) === l.th), own = t => String(t || "").replace(/#[\w-]+/g, " ").replace(YES_WORDS, " ");
+  const names = s => (String(s.text || "").match(/#[\w-]+/g) || []).some(x => x.slice(1) === l.th);
   const at = rows.filter(s => s.src === "summary" && s.th !== l.th && names(s)), s = at[0];
   if (at.length !== 1 || s.took || !(s.t > l.t) || rows.some(x => x !== l && x.src !== "summary" && x.th === l.th)) return undefined;
-  return sameAct(own(l.text.replace(/^[^:]{0,60}:\s*/, "")), own(s.text)) ? s : undefined;
+  return sameAct(actOf(l.text.replace(/^[^:]{0,60}:\s*/, "")), actOf(s.text)) ? s : undefined;
 }
 /** A waiting row's action with the steps the file merged into its `also` ({ask, post, action}): the file's own `shown` (needs_you.py's row_text) when it has one, so the dash and the file
  *  say one thing (a0ad9, 11250326d281); a file built before `shown` gets the simple join. A merged step shows where the row shows (a0ad9, 112503027c3b). */
@@ -462,7 +464,7 @@ export function openHere(th) {
   const away = w => laterOf(w) || put.some(e => (e.at || 0) * 1e3 >= w.t && sameAct(String(e.text || "").replace(/^[^:]{0,60}:\s*/, ""), stepLine(w.st.post)));
   return (o ? o.items : []).map(askRow).filter(w => !away(w)).sort((a, b) => b.t - a.t);
 }
-const asksThem = st => !st || st.key === "asks" || (st.key === "foryou" && !!st.post && !!stepLine(st.post));   // a question or a For you step, or a row of the summary's or a bar's; not an unread reply, nor a run that broke
+export const asksThem = st => !st || st.key === "asks" || (st.key === "foryou" && !!st.post && !!stepLine(st.post));   // a question or a For you step, or a row of the summary's or a bar's; not an unread reply, nor a run that broke
 /** A stop that asked the person (its line "Needs the person: …", post `id` of `th` at `t` ms) and whose ask they, or an agent, put away: nothing of this conversation shows on the
  *  list, and this very post's ask is put away there. The home's Latest line then doesn't draw it as an ask (ui/tracks.js; the person's wants, 12212035995a). Another ask's words are never
  *  compared here: one word ("don't", "v2.1") turns an ask, and an open one must not hide. Only where the put-away match is on (S.foci.same). */

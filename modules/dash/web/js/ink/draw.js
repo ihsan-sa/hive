@@ -976,7 +976,10 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
     box = { x: x - a, y: up ? y - t : y, w: 2 * a, h: t };
   } else  switch (k) {
     case "circle": {
-      if (run) { const g = ringRound(run, own.filter(b => !run.includes(b)), true); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }
+      if (run) { const g = ringRound(run, own.filter(b => !run.includes(b)), true);
+        // a lone minus between close neighbours: an upright ring round it reads as a 0 ("=0 sin(x³)"), so it lies flat
+        if (run.length === 1 && run[0].h <= 4 && run[0].w > 2 * run[0].h && g.ry > .75 * g.rx) g.ry = Math.max(run[0].h / 2 + 5, .75 * g.rx);
+        paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }
       if (hits) { const g = ringFit(hits, own, aim); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }
       if (m.anchor && rect.near && rect.near.length) { const g = ringRound([rect], rect.near); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }   // round printed words: clear of the letters either side
       const rx = rect.w / 2 + (fit ? 12 : 0), ry = rect.h / 2 + (fit ? (rect.h < 40 ? 10 : 8) : 0); const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2; paths = circleP(cx, cy, rx, ry, r); box = { x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry }; break; }

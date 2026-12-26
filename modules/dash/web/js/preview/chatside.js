@@ -9,6 +9,7 @@ import { displayText, inConversation, isAgent, sameAct } from "../core/model.js"
 import { lookA } from "../ui/looka.js";
 import { waitsIn, waitOf, openHere, opensAt, waitKind } from "../core/needs.js";
 import { openFor } from "../ui/threadmeta.js";
+import { chatAsks } from "../ui/askcard.js";
 import { flat, lineText, topicOf, liveAgo, sideParts } from "../views/comms.js";
 import { exact } from "../ui/when.js";
 import { jobNotice } from "../ui/message.js";
@@ -82,7 +83,7 @@ function parts(th) {
   for (const x of own ? own.map(r => r.st.post) : o ? o.items.slice(0, 4) : []) if (!away.has(x.id)) put(x.id, clean(mdPlain((/for you\W*:\W*(.+)/i.exec(x.text) || [])[1] || "")), x.t);
   // The list's own name for it, so the panel and the list say the same.
   const name = !lookA() ? "Waiting on you" : asks.length === 1 && w && w.where && waitKind(w.w) === "thoughts" ? "Your thoughts wanted" : "Blocked on you";
-  if (asks.length) out.splice(intro ? 1 : 0, 0, sec("waits", name, h("ul", { class: "cs-list cs-waits" }, asks.map(a => h("li", { "data-key": "w:" + a.k },
+  if (asks.length && !chatAsks(th).length) out.splice(intro ? 1 : 0, 0, sec("waits", name, h("ul", { class: "cs-list cs-waits" }, asks.map(a => h("li", { "data-key": "w:" + a.k },
     h("span", { class: "cs-t", "data-content": "" }, lineText(a.text, { topic: false }), a.id && (S.byId[a.id] || {}).th === th ? [" ", button("Show", () => p.jump(a.id), { kind: "quiet", size: "s", cls: "cs-show", title: "Show this message in the conversation" })] : null), " ", time(a.t))))));
 
   if (p.on.length) out.push(sec("on", "On it now", h("div", { class: "cs-on" }, p.on)));
@@ -94,7 +95,7 @@ function parts(th) {
   // What its agents were told, decided and were stopped on: last, so nothing above it moves when the counts arrive.
   const redraw = () => { for (const b of document.querySelectorAll(".cs[data-th]")) if (b.dataset.th === th) drawSide(b, th); };
   const told = toldList(th, { time, jump: p.jump, redraw }), apps = appsPart(th, { redraw });   // apps: the owner's switch for reading their mail, files and calendar (E456)
-  const end = [latest && titled ? latest : null, apps ? sec("apps", "Connected apps", apps) : null, told ? sec("told", "Rules and judgement", told) : null].filter(Boolean);
+  const end = [latest && titled ? latest : null, apps ? sec("apps", "Connected apps", apps) : null, told ? sec("told", "How the agent worked", told) : null].filter(Boolean);
   return { top: out, end: end.length ? end : null, mark: p.mark };
 }
 

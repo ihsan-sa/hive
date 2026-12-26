@@ -96,6 +96,7 @@ export default {
   "No threads.": "Keine Unterhaltungen.",
   "looks stuck": "scheint festzuhängen",
   "is waiting for the machine": "wartet auf die Maschine",
+  "is writing itself a summary, then carries on": "schreibt sich eine Zusammenfassung, dann geht es weiter",
   "Waiting: ...": "Wartet: ...",
   "Needs the person: ...": "Braucht die Person: ...",
   "is putting you through on your call": "stellt dich bei deinem Anruf durch",

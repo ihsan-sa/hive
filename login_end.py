@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """When each Claude login's sign-in ends, said a week ahead: one line on the person's list, which goes by itself once they have signed in again.
+Still the same sign-in on its last day: one more post, for an owner who doesn't open the app (0 of 5 outside Hives came back after a rejected login, 2026-12-25).
 
 A usual sign-in renews itself every few hours until refreshTokenExpiresAt, about a month after it was made; a yearly one (`hive login signin NAME --year`)
 has no refresh token and ends at its expiresAt. Until 2026-12-24 nothing said so and three of five logins would have ended in one week.
@@ -13,7 +14,9 @@ from durable import append_line, write_whole
 
 DAYS_AHEAD, DAY = 7, 86400
 THREAD = "sign-in-ends"   # its own: a For you line in a thread whose status says Done counts as answered (away.view_rule)
-TOLD = "login_end.json"   # {login: {"end": epoch it was told about, "post": the post that said so}}
+TOLD = "login_end.json"   # {login: {"end": epoch it was told about, "post": the post that said so, "at": when, "last": the last day's post}}
+TOGETHER = 1.5 * DAY       # the last day's post takes in the sign-ins that end up to this far off, so two on one day are one post
+WAKING, LATE = range(8, 21), DAY / 2   # the last day's post waits for these hours of the person's day, unless less than LATE is left (the machine was off)
 
 def ends_at(login):
     """Epoch seconds when this login's sign-in ends for good, or None when its credentials give no date."""
@@ -32,16 +35,19 @@ def when(t):
     d = dt.datetime.fromtimestamp(t, zone.tz())
     return f"{d:%A, %B} {d.day}, {d.hour % 12 or 12}:{d.minute:02d} {'am' if d.hour < 12 else 'pm'} {zone.label()} time"
 
-def words(rows):
-    """The post for [(name, end)], soonest first."""
+def words(rows, today=False, again=False):
+    """The post for [(name, end)], soonest first. today: the first of them ends within a day. again: the second post, with no For you line, because the first post's still stands on the list.
+    Keep the opening "Sign in again to Claude": the desktop app's notice for it opens the sign-in (hive-app lib.js SIGNIN_POST)."""
     names = [n for n, _ in rows]; all_ = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
     ends = "\n".join(f"- {n}: {when(t)}" for n, t in rows)
-    return (f"Sign in again to Claude this week. {'These sign-ins end' if len(rows) > 1 else 'This sign-in ends'} soon, and agents can't use the account after that:\n\n{ends}\n\n"
-            f"For you: sign in again to {all_} in Settings › Accounts, before {when(rows[0][1])}.")
+    said = (f"Sign in again to Claude {'today' if today else 'this week'}. {'These sign-ins end' if len(rows) > 1 else 'This sign-in ends'} soon, and agents can't use the account after that:\n\n{ends}\n\n")
+    return said + ("Do it in Settings › Accounts. Your agents keep working while you sign in." if again else
+                   f"For you: sign in again to {all_} in Settings › Accounts, before {when(rows[0][1])}.")
 
 def watch(logins, name, state, board, out=(), now=None):
-    """Tells the person once about each login whose sign-in ends within DAYS_AHEAD days, all of them in one post, and takes the line off their list
-    when every login it named has a later end. out: logins Claude already rejects, which the starter tells about itself. Returns the post's id, or None."""
+    """Tells the person about each login whose sign-in ends within DAYS_AHEAD days, all of them in one post, and once more on its last day. Takes the line off
+    their list when every login it named has a later end. out: logins Claude already rejects, which the starter tells about itself.
+    Returns "today" or "this week", for the notice on the machine's screen, or None when it said nothing."""
     now = now or time.time(); f = Path(state) / TOLD
     try: told = json.loads(f.read_text())
     except (OSError, ValueError): told = {}
@@ -51,10 +57,21 @@ def watch(logins, name, state, board, out=(), now=None):
         del told[l]
         if r.get("post") and not any(x.get("post") == r["post"] for x in told.values()): away.close_for_yous([r["post"]], "starter", "signed in again, or the login was taken off")
     due = sorted(((l, t) for l, t in ends.items() if t and 0 < t - now <= DAYS_AHEAD * DAY and l not in told and l not in out), key=lambda x: x[1])
-    pid = None
-    if due:
+    def today(rows): return rows[0][1] - now <= DAY
+    def post(rows, again=False):
         pid = dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2)
-        append_line(board, {"id": pid, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "from": "starter", "to": ["@person"], "thread": THREAD, "text": words([(name(l), t) for l, t in due])})
-        told.update({l: {"end": t, "post": pid} for l, t in due})
+        append_line(board, {"id": pid, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "from": "starter", "to": ["@person"], "thread": THREAD, "text": words([(name(l), t) for l, t in rows], today(rows), again)})
+        return pid
+    # told at least a day ago, not told twice, and its line not closed by an agent (the person may not want that account any more)
+    shut = away.closed_for_yous()
+    again = sorted(((l, ends[l]) for l, r in told.items() if ends.get(l) and 0 < ends[l] - now <= TOGETHER and l not in out and not r.get("last")
+                    and now - r.get("at", 0) >= DAY and str(r.get("post")) not in shut), key=lambda x: x[1])
+    said = None
+    if due:
+        pid, said = post(due), "today" if today(due) else "this week"
+        told.update({l: {"end": t, "post": pid, "at": now} for l, t in due})
+    if again and today(again) and (again[0][1] - now <= LATE or dt.datetime.fromtimestamp(now, zone.tz()).hour in WAKING):
+        pid, said = post(again, again=True), "today"
+        for l, _ in again: told[l]["last"] = pid
     if json.dumps(told, sort_keys=True) != before: write_whole(f, json.dumps(told))
-    return pid
+    return said

@@ -6,7 +6,7 @@
 .map-sum b{color:var(--ink);font-weight:var(--w-bold)}
 .map-bd{display:flex;flex-wrap:wrap;align-items:flex-start}
 .map-chart{flex:999 1 640px;min-width:0;padding:var(--s4) var(--s5) var(--s5);display:flex;flex-direction:column;gap:var(--s3)}
-.map-side{flex:0 1 352px;min-width:0;align-self:stretch;padding:var(--s5) var(--s5);background:var(--surface);border-left:1px solid var(--line);display:flex;flex-direction:column;gap:22px}
+.map-side{flex:0 1 352px;min-width:0;align-self:stretch;padding:var(--s5) var(--s5);background:var(--surface);border-left:1px solid var(--line);display:flex;flex-direction:column;gap:22px;overflow-wrap:break-word}
 
 
 .lane-sw{width:8px;height:8px;border-radius:2px;background:var(--c);flex:none}
@@ -188,6 +188,7 @@ html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 6
 .map-g[data-st=killed]{width:calc(var(--r)*2);height:calc(var(--r)*2);margin:calc(var(--r)*-1) 0 0 calc(var(--r)*-1);clip-path:none;border-radius:50%;border:2px solid var(--quiet);background:var(--surface)}
 .map-g:is([data-st=ended],[data-st=none]){width:calc(var(--r)*1.33);height:calc(var(--r)*1.33);margin:calc(var(--r)*-.67) 0 0 calc(var(--r)*-.67);background:var(--ended)}
 .map-g[data-w]{box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--warden)}
+.map-legend .map-g[data-w]{margin-inline:3.5px}   /* the ring is drawn outside the sign, so it touched the word beside it */
 .map-g[data-sel]{box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--accent)}
 .map-g[data-w][data-sel]{box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--warden),0 0 0 5px var(--surface),0 0 0 7px var(--accent)}
 /* running agents breathe (any status), reduced motion included (the person, 2026-11-03): a slow soft ring, no movement of the dot itself */

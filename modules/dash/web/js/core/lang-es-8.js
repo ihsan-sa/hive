@@ -40,6 +40,7 @@ export default {
   "No threads.": "No hay hilos.",
   "looks stuck": "parece atascado",
   "is waiting for the machine": "está esperando a la máquina",
+  "is writing itself a summary, then carries on": "está escribiendo un resumen para sí y luego sigue",
   "Waiting: ...": "Esperando: ...",
   "Needs the person: ...": "Necesita a la persona: ...",
   "is putting you through on your call": "te está pasando la llamada",

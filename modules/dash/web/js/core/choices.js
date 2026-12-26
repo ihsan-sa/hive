@@ -119,5 +119,6 @@ export function kindOf(line, shown, choices, word) {
   const k = oneKind(s), old = s === t ? k : oneKind(t);
   return word && old === "yn" ? "yn" : k === "todo" && old === "words" && TELLS.test(s) && !isDeed(s) ? "words" : k;
 }
-/** Whether the shown sentence asks for a yes in so many words: its buttons then read Yes and No, not Approve and Deny. */
-export const asksYes = shown => YES_NO.test(unled(shown));
+/** Whether the shown sentence asks for a yes in so many words: its buttons then read Yes and No, not Approve and Deny. "Say yes or no" and "reply go or no-go" count after a step
+ *  too: Approve beside "Flash the file onto one board, then say yes or no to publishing it" read as approving the flashing (design round, J22). */
+export const asksYes = shown => (s => YES_NO.test(s) || /\b(?:say|reply|answer|tell me) (?:yes or no|go or no[- ]go)\b/i.test(s))(unled(shown));

@@ -124,11 +124,12 @@ class Busy(OSError):
     """git can't answer in this repo now. No RuntimeError, which is git's own no: a page must not read this as a repo with no history."""
 
 
-def _git(repo, *args, data=None, timeout=25, out=None):
+def _git(repo, *args, data=None, timeout=25, out=None, walk=False):
     """git's answer (bytes), or in the open file OUT. Where the sandbox is on, git runs in its box: a repo can name another one anywhere on the disk as
-    the place of its objects or refs, or a file to include."""
-    d = Path(os.path.abspath(repo)); k = str(next((p for p in (d, *d.parents) if os.path.lexists(p / ".git")), d)); now = time.monotonic()
-    if now - _STUCK.get(k, -AGAIN) < AGAIN or any(now - t > SLOW for t in list(_RUN.get(k, ()))): raise Busy(SLOW_SAID)
+    the place of its objects or refs, or a file to include. WALK: a read of the whole repo for the Designs list, slow in a big one on a busy machine. It is
+    counted apart, so that it turns away only other walks, never the page of someone with a design open."""
+    d = Path(os.path.abspath(repo)); k = str(next((p for p in (d, *d.parents) if os.path.lexists(p / ".git")), d)); now = time.monotonic(); mine = (k, "walk") if walk else k
+    if any(now - _STUCK.get(q, -AGAIN) < AGAIN or any(now - t > SLOW for t in list(_RUN.get(q, ()))) for q in {k, mine}): raise Busy(SLOW_SAID)
     if now - _CLEAR.get((k, str(d)), -10) > 5:
         if _held_up(d): raise Busy("something in this repo that isn't a file would hold git up, so its history isn't read")
         if len(_CLEAR) > 5000: _CLEAR.clear()
@@ -141,15 +142,15 @@ def _git(repo, *args, data=None, timeout=25, out=None):
     box = cmd if own else S.boxed(cmd, None, {n: v for n, v in env.items() if n.startswith("GIT_") or n == "LC_ALL"})
     if box is not cmd: box = ["/bin/sh", "-c", f'ulimit -f {2 * MAX_ALL // 512}; ulimit -c 0; exec "$@"', "sh", *box]   # it can't fill the disk either
     with tempfile.TemporaryFile() as got, tempfile.TemporaryFile() as err:   # files, not pipes: nothing git starts can fill the page's memory or keep it waiting
-        with _L: _RUN.setdefault(k, []).append(now)
+        with _L: _RUN.setdefault(mine, []).append(now)
         try: p = subprocess.run(box, cwd=str(d), stdout=out or got, stderr=err, timeout=timeout, env=env, **({"stdin": subprocess.DEVNULL} if data is None else {"input": data}))
         except subprocess.TimeoutExpired:
             if len(_STUCK) > 500: _STUCK.clear()
-            _STUCK[k] = time.monotonic(); raise Busy(SLOW_SAID) from None
+            _STUCK[mine] = time.monotonic(); raise Busy(SLOW_SAID) from None
         finally:
             with _L:
-                _RUN[k].remove(now)
-                if not _RUN[k]: del _RUN[k]
+                _RUN[mine].remove(now)
+                if not _RUN[mine]: del _RUN[mine]
         err.seek(0); got.seek(0)
         if p.returncode: raise RuntimeError("git: " + err.read(1 << 16).decode("utf-8", "replace").strip()[-200:])
         if os.fstat(got.fileno()).st_size > GIT_MAX: raise RuntimeError("git's answer here is too long to read")

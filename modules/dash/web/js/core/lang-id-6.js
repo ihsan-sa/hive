@@ -393,7 +393,6 @@ export default {
   "No Claude account yet. Sign in under Settings.": "Belum ada akun Claude. Masuk di Pengaturan.",
   "every account is paused or past its line": "semua akun dijeda atau melewati garisnya",
   "It": "Itu",
-  "Claude hasn't said yet how much of this week is left": "Claude belum memberi tahu berapa sisa minggu ini",
   "Left now": "Tersisa sekarang",
   "weekly left, accounts in use": "sisa mingguan, akun yang dipakai",
   "no account in use": "tidak ada akun yang dipakai",

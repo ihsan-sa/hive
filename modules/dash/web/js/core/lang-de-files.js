@@ -38,4 +38,6 @@ export default {
   "Replace this file?": "Diese Datei ersetzen?",
   "A file with this name is in this folder already. Uploading replaces it.": "Eine Datei mit diesem Namen liegt schon in diesem Ordner. Das Hochladen ersetzt sie.",
   "Upload a file from this device into this folder": "Eine Datei von diesem Gerät in diesen Ordner hochladen",
+  "There is a newer version of this page. It won't have what you typed here.": "Es gibt eine neuere Version dieser Seite. Was du in dieser hier eingegeben hast, ist dort nicht enthalten.",
+  "There is a newer version of this file.": "Es gibt eine neuere Version dieser Datei.",
 };

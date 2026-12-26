@@ -13,7 +13,7 @@ import { S, start, subscribe } from "../core/store.js";
 import { brandIcon, brandMark } from "../core/brand.js";
 import { h, mount, delegate, tr } from "../core/dom.js";
 import { LOC } from "../core/format.js";
-import { agentState, inUse, runway, threadTitle, limitStop } from "../core/model.js";
+import { agentState, ready, signInFirst, runway, threadTitle, limitStop } from "../core/model.js";
 import { clock, dur, now } from "../core/format.js";
 import { statusDot } from "../ui/kit.js";
 import { fullscreenButton } from "../ui/shell.js";
@@ -125,7 +125,7 @@ function counts() {
 }
 function room() {
   const U = S.usage; if (!U || !(U.logins || []).length) return null;
-  const us = U.logins, live = us.filter(l => inUse(l, U));
+  const us = U.logins, live = us.filter(l => ready(l, U));
   const soon = live.map(l => ({ l, r: runway(l, U) })).filter(x => x.r.before && x.r.toStop > 0).sort((a, b) => a.r.toStop - b.r.toStop)[0];
   return h("div", { class: "dt-room", "data-tone": !live.length ? "bad" : soon || live.length === 1 ? "warn" : null },
     statusDot(live.length ? "inuse" : "atstop"), h("b", null, `${live.length} of ${us.length}`),
@@ -148,8 +148,9 @@ function trouble() {
     if (limitStop() && limitStop().until) out.push(["Starts held", "until " + clock(limitStop().until)]);
   }
   if (U && (U.logins || []).length) {
-    const live = U.logins.filter(l => inUse(l, U));
-    if (limitStop()) out.push(["No account has room", "nothing new starts"]);
+    const live = U.logins.filter(l => ready(l, U));
+    if (signInFirst(U)) out.push(["Sign in again to Claude. New agents wait until you do.", null]);
+    else if (limitStop()) out.push(["No account has room", "nothing new starts"]);
     for (const l of live) { const w = l.limits && l.limits.five_hour; if (w && w.r * 1e3 > t && w.u >= .9) out.push([`${l.name} at ${Math.round(w.u * 100)}%`, "of its 5-hour limit"]); }
   }
   return out.length ? h("div", { class: "dt-trouble", role: "alert" }, out.map(([a, b]) => h("span", { "data-key": a }, statusDot("stuck"), h("b", null, a), b ? h("span", null, b) : null))) : null;

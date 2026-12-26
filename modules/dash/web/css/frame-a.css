@@ -76,7 +76,8 @@ html[data-look=a] .la-hive :is(.hv-head nav,.hv-subs) a:hover{color:var(--ink)}
      primary  ink fill, on-ink text          .dec-yes, .ob-approve, [data-kind=primary], .hv-primary
      plain    --tint fill, ink text           .btn (default): Deny, Comment, Stop line, Mark all read, Auto on…, Options
      quiet    no fill, ink-2 text             [data-kind=quiet], Stop, Pause…, Resume, the project Pause…, Show all
-     icon     quiet, square                   [data-kind=icon], .nd-later, .nd-moot, .yr-sort, .pj-menu-b, zoom ± */
+              (Later and Not needed too: icon and word)
+     icon     quiet, square                   [data-kind=icon], .yr-sort, .pj-menu-b, zoom ± */
 html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;
   gap:calc(var(--s1) + 2px);width:auto;height:var(--ctl);min-height:var(--ctl);min-width:0;padding:0 var(--s3);
   border:0;border-radius:var(--r-m);background:var(--tint);color:var(--ink);font:inherit;font-size:var(--fs-small);font-weight:var(--w-med);
@@ -88,8 +89,8 @@ html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=primary],
 html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=primary],.dec-yes,.ob-approve,.hv-primary):where(:not(:disabled)):hover{background:color-mix(in oklch,var(--ink) 86%,var(--bg))}
 html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=quiet],[data-kind=icon],[data-kind=word],.hv-ppause,.pj-pause,.nd-later,.nd-moot,.yr-sort,.pj-more-b){background:none;color:var(--ink-2)}
 html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=quiet],[data-kind=icon],[data-kind=word],.hv-ppause,.pj-pause,.nd-later,.nd-moot,.yr-sort,.pj-more-b):where(:not(:disabled)):hover{background:var(--tint);color:var(--ink)}
-html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.nd-later,.nd-moot,.yr-sort,.map-zoom>.btn){width:var(--ctl);padding:0}
-html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.nd-later,.nd-moot)>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.yr-sort,.map-zoom>.btn){width:var(--ctl);padding:0}
+html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn[data-kind=icon]>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* where a button's state wins over the set above: off, dangerous, open or pressed, busy, a label that may wrap */
 :where(html[data-look=a]) .btn{position:relative}   /* holds the hit area; at one class it leaves a button placed by its own rule (the chat's floating chips) alone */
 html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:disabled{cursor:not-allowed}
@@ -114,13 +115,15 @@ html[data-look=a] .la-hive .btn.hv-btn.hv-stop:where(:not(:hover)){color:var(--i
 }
 @container app (width < 701px){
   html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn{height:var(--ask-pick-h);min-height:var(--ask-pick-h)}
-  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.nd-later,.nd-moot,.yr-sort,.map-zoom>.btn){width:var(--ask-pick-h)}
+  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.yr-sort,.map-zoom>.btn){width:var(--ask-pick-h)}
   html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) :is(.btn:where(:not([aria-busy=true])),.seg button)::after{content:"";position:absolute;left:50%;top:50%;
     width:max(100%,var(--tap));height:max(100%,var(--tap));transform:translate(-50%,-50%)}
   /* a one-tap answer cuts long words at its sides, never the hit area above and below it (drive_pick) */
   html[data-look=a] .pk-b{overflow:clip visible}
   /* a picker's buttons touch, so their hit area grows only in height; wider, the last one made the track scroll and fade */
-  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .page .seg>button::after{width:100%}
+  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .seg>button::after{width:100%}
+  /* and it hangs on its own button: without this, a note's Source button lay over the whole top of the page and took every tap (Dec 25, drive_kb_save) */
+  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .seg button{position:relative}
   /* text buttons sit --s2 apart on a phone, so two 44 px hit areas never overlap */
   /* who is here, in a conversation's open More row: as tall as the buttons beside it, with their hit area */
   html[data-look=a] .cm-head[data-more]>.cm-tools>.avs-w{min-height:var(--ask-pick-h)}
@@ -129,7 +132,7 @@ html[data-look=a] .la-hive .btn.hv-btn.hv-stop:where(:not(:hover)){color:var(--i
 @media (pointer:coarse){
   html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) :is(.btn,.pj-pause,.yr-sort){min-height:var(--ask-pick-h)!important;min-width:0!important}
   html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .page .seg>button,html[data-look=a] .page .seg>button{min-height:0!important;min-width:0!important}
-  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.nd-later,.nd-moot,.yr-sort){min-width:var(--ask-pick-h)!important}
+  html[data-look=a] :is(.cm-fpane,.cm-home,.cm-convo) .btn:is([data-kind=icon],.yr-sort){min-width:var(--ask-pick-h)!important}
 }
 
 /* ============ 5. SEGMENTED CONTROL AND FIELDS ============
@@ -230,11 +233,10 @@ html[data-look=a] .page :is(.lr-in>.lr-x,.mr-snip,.mf-row>.lr-s,.blk-s,.cm-cu-sa
 /* ============ 9. ASK CARD ============
    What waits on you, on Home and Blocked on you. --sunken, --r-l, 12/16 padding, --s2 between cards.
    Lines: the project (--fs-meta ink-2) · the question (--fs-title 15, 500) · where and when (--fs-meta ink-3) · one row of answers.
-   Answers: Approve (primary), Deny (plain), Comment (plain), all one height. Later (clock) and Not needed (✕) are icon buttons pinned
-   to the card's top right, so they never float loose or drop to a row of their own; the first line keeps clear of them. */
+   Answers: Approve (primary), Deny (plain), Comment (plain), all one height. Later and Not needed say their words, quiet,
+   at the right end of the same row (design round 12-25); on a phone they share the second row with Comment (project-a.css .dec). */
 html[data-look=a] .page .cm-needs,html[data-look=a] .cm-home .cm-needs{display:grid;gap:var(--s2);margin:0;padding:0;list-style:none;border:0;background:none}
 html[data-look=a] .cm-need{position:relative;display:grid;gap:var(--s1);margin:0;padding:var(--s3) var(--s4);border:0;border-radius:var(--r-l);background:var(--sunken)}
-html[data-look=a] .cm-need>:first-child{padding-right:calc(2 * var(--ctl) + var(--s1))}
 html[data-look=a] .cm-need p{margin:0}
 html[data-look=a] .cm-need-pjl{font-size:var(--fs-meta);line-height:var(--lh)}
 html[data-look=a] .cm-need-pj{color:var(--ink-2);text-decoration:none}
@@ -246,11 +248,8 @@ html[data-look=a] .cm-need-m .ref.pill{padding:0;border:0;background:none;color:
 html[data-look=a] .cm-need-b{margin-top:var(--s2)}
 html[data-look=a] .cm-need .dec{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
 html[data-look=a] .cm-need .btn.cm-need-a{background:var(--tint)}   /* look-a.css made Comment a bigger grey block: it is plain, like Deny */
-html[data-look=a] .cm-need .dec-later{position:absolute;top:var(--s2);right:var(--s2);display:flex;gap:0}
 @container app (width < 701px){
   html[data-look=a] .cm-need{padding:var(--s3)}
-  html[data-look=a] .cm-need>:first-child{padding-right:calc(2 * var(--ask-pick-h) + var(--s2))}
-  html[data-look=a] .cm-need .dec-later{top:var(--s1);right:var(--s1);gap:var(--s2)}
 }
 
 /* ============ 10. STATUS SHAPES (tokens.css: a shape as well as a colour) ============
@@ -389,8 +388,8 @@ html[data-look=a] .pj-ctl-more{display:inline-flex;align-items:center;min-height
   html[data-look=a] .pj-side .pj-story-side{display:none}
   html[data-look=a] .pj-story-at.pj-story-main{display:block}
   html[data-look=a] .pj-limit{flex:1 1 auto;min-width:0;max-width:100%}   /* as wide as its words, "All limits" goes below: "no limit" was cut to "no li…" (design round 12-23) */
-  html[data-look=a] .cm-fpane>.page.stp{padding-top:calc(env(safe-area-inset-top,0px) + 60px)}   /* clear of the menu button: this page has no title row */
-  html[data-look=a] .cm-fpane>.page>.empty:not([data-kind=page]):first-child{margin-top:calc(env(safe-area-inset-top,0px) + 48px)}   /* so has a page that is only a line of text (a focus that is gone) */
+  html[data-look=a] .cm-fpane>.page.stp{padding-top:60px}   /* clear of the menu button: this page has no title row */
+  html[data-look=a] .cm-fpane>.page>.empty:not([data-kind=page]):first-child{margin-top:48px}   /* so has a page that is only a line of text (a focus that is gone) */
   html[data-look=a] .pj-limit-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   html[data-look=a] .pj-limit select.input{flex:1 1 auto;width:100%;min-width:0;height:var(--tap);min-height:var(--tap);
     margin-block:calc(-1 * var(--s1));border-block:var(--s1) solid transparent;background-clip:padding-box;border-radius:var(--r-m)/calc(var(--r-m) + var(--s1))}   /* drawn --ask-pick-h, hit --tap */
@@ -504,6 +503,7 @@ html[data-look=a] .la-hive .map-side .fig{display:grid;gap:2px}
 html[data-look=a] .la-hive .map-side .fig>span,html[data-look=a] .la-hive .map-side .fig>small{font-size:var(--fs-meta);color:var(--ink-3)}
 html[data-look=a] .la-hive .map-side .fig>b{font-size:var(--fs-head);font-weight:var(--w-bold);font-variant-numeric:tabular-nums;color:var(--ink)}
 html[data-look=a] .la-hive .map-side .map-more-btn{justify-self:start}
+html[data-look=a] .la-hive .map-side .map-sec>h3{margin-bottom:var(--s2)}   /* --s2 to what it heads, like every heading here: the line under "Agents" touched its g */
 html[data-look=a] .cvp-note .legend{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);font-size:var(--fs-meta);color:var(--ink-2)}
 html[data-look=a] .cvp-note .legend>span{display:inline-flex;align-items:center;gap:var(--s1)}
 html[data-look=a] .cvp-bar{margin:0;padding:0;border:0;background:none}
@@ -668,6 +668,8 @@ html[data-look=a] .trk-deep{padding-top:0;border-top:0}
 /* ---- Chat header: one ≡, not the floating one and the header's own side by side; the state line ends in an ellipsis ---- */
 html[data-look=a] .cm:has(.la-peekb) .cm-convo>.cm-head .cm-sidebtn:not(.la-peekb){display:none}
 html[data-look=a] .cm-convo>.cm-head .cm-tt{flex:1 1 auto;min-width:0;padding-left:0}
+/* a row under the title (Paused, the running jobs) lets the head wrap: the title gives way, so Search and … stay beside it (122421268222) */
+html[data-look=a] .cm-convo>.cm-head:has(>:is(.cm-paused,.cm-jobs,.cm-status)):not([data-more],[data-find])>.cm-tt{flex:1 1 0}
 html[data-look=a] .cm-convo>.cm-head .cm-title-sub{display:block}
 
 /* ---- Focus: the page frame's width and title, the ⋯ in the title row, not pinned to the window ---- */
@@ -724,6 +726,8 @@ html[data-look=a] .kb-h .kb-t,html[data-look=a] .kb-home-h .kb-t{min-height:var(
 @container app (width < 701px){
   html[data-look=a] .kb-note{padding-top:6px}
   html[data-look=a] .kb-h .kb-t,html[data-look=a] .kb-home-h .kb-t{padding-left:42px;font-size:var(--fs-lead)}
+  html[data-look=a] .kb-h .kb-back{height:var(--tap);margin-left:42px}   /* a note opens with its way back: that is the row beside the ≡, so the name under it starts at the edge */
+  html[data-look=a] .kb-h .kb-back~.kb-t{padding-left:0}
 }
 
 /* ---- small alignments found on the first pass of pictures ---- */
@@ -877,11 +881,11 @@ html[data-look=a] .cm-need-tap{display:none}
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-q{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
   html[data-look=a] .cm-home .cm-need[data-shown]>:is(.cm-need-pk,.cm-need-dec,.cm-need-m,.cm-need-pjl){z-index:2}
   html[data-look=a] .cm-home .cm-need[data-shown]>:is(.cm-need-pk,.cm-need-m,.cm-need-pjl){position:relative}
-  /* A project's name is hit at 42 px, the gap above it included, and drawn at the line's height. The hit area is placed in the heading, not in the
+  /* A project's name is hit at 44 px, the gap above it included, and drawn at the line's height. The hit area is placed in the heading, not in the
      name: a long name is cut at its end (.hd-n>a below), and that cut would take the area with it. */
   html[data-look=a] .hd-n{position:relative;min-height:28px;display:flex;align-items:center}
   html[data-look=a] .hd-n a{position:static}
-  html[data-look=a] .hd-n a::after{content:"";position:absolute;inset:-14px 0 0}
+  html[data-look=a] .hd-n a::after{content:"";position:absolute;inset:-16px 0 0}
   html[data-look=a] .hd-more{min-height:var(--tap)}
 }
 html[data-look=a] .pj-cut-b{display:none}
@@ -927,3 +931,28 @@ html[data-look=a] .pj-cut-b{display:none}
   html[data-look=a] :is(.trk,.trk[data-state=done],.trk[data-state=needs]){padding:var(--s1) 0}
   html[data-look=a] :is(.trk-list,.trk-ul){gap:0}
 }
+
+/* ---- A chat's question over the message box, with its answer buttons (js/ui/askcard.js) ---- */
+html[data-look=a] .ask-card{flex:none;box-sizing:border-box;width:calc(100% - 2 * var(--s5));max-width:var(--chat-col);margin:var(--s2) auto;padding:var(--s3) var(--s4);border-radius:var(--r-l);background:var(--tint)}
+html[data-look=a] .ask-h{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s2);min-height:var(--ctl)}
+html[data-look=a] .ask-h b{color:var(--ink);font-weight:var(--w-med)}
+html[data-look=a] .ask-n{display:inline-flex;align-items:center;gap:var(--s1);margin-left:auto}
+html[data-look=a] .ask-q{margin:0 0 var(--s3);color:var(--ink);overflow-wrap:anywhere;max-height:40vh;overflow-y:auto}
+html[data-look=a] .ask-q[data-long]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+html[data-look=a] .ask-card .ask-more{margin:calc(-1 * var(--s2)) 0 var(--s2) calc(-1 * var(--s3))}
+html[data-look=a] .ask-pk{margin-bottom:var(--s2)}
+html[data-look=a] .cm-msgs .pk[data-dup]{display:none}
+@container app (width < 701px){
+  html[data-look=a] .ask-card{width:calc(100% - 24px);padding:var(--s2) var(--s3)}
+  html[data-look=a] .ask-q{max-height:30vh}
+}
+
+/* ---- What an agent got ready for a thing to do: the message to send, or the order to pay for, over the row's buttons (js/ui/ready.js) ---- */
+html[data-look=a] .dec-all{display:flex;flex-direction:column;gap:var(--s3);flex:1;min-width:0;max-width:100%}
+html[data-look=a] .dec-all>.dec{flex:none}
+html[data-look=a] .rdy{box-sizing:border-box;min-width:0;max-width:var(--chat-col);padding:var(--s2) var(--s3) var(--s3);border-radius:var(--r-m);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);cursor:auto;user-select:text}
+html[data-look=a] .rdy-l{display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl)}
+html[data-look=a] .rdy-v{flex:1;min-width:0;color:var(--ink);overflow-wrap:anywhere}
+html[data-look=a] .rdy-t{margin:var(--s1) 0 0;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+html[data-look=a] .rdy-t[data-long]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+html[data-look=a] .rdy-b{margin-top:var(--s2);display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}

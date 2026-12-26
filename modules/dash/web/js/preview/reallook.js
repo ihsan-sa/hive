@@ -16,6 +16,10 @@ const LONGEST = 4000;   // ms a still picture goes on sharpening: a graphics car
 // azimuth, elevation (degrees), distance, width, height (in board diagonals), light on the board, colour, spread (degrees)
 const LAMPS = [[-42, 38, 2.2, 1.45, 1.05, 2.45, [1, 0.836, 0.709], 70], [118, 25, 2.1, 2.2, 0.42, 1.75, [0.893, 0.889, 1], 56], [-12, 74, 2.4, 1.45, 0.45, 0.72, [1, 0.923, 0.846], 76], [60, 28, 2.4, 1.65, 1.1, 0.38, [0.748, 0.804, 1], 86]];
 const SKY = 0.42;   // light from all round, on top of the lamps
+// What the finished picture shows as black and as white. Under these lamps a board uses the middle only, and looked 0.4 to 0.6 stops darker than the pictures on the website
+const BLACK = 0.02, WHITE = 0.84;
+/** The same for the ray-traced picture laid over the look, as a CSS filter: the two have to match, or the board jumps as it fades in. */
+export const LEVELS = `contrast(${(1 / (1 - 2 * BLACK)).toFixed(4)}) brightness(${((1 - 2 * BLACK) / (WHITE - BLACK)).toFixed(4)})`;
 
 const STUDIO = /* glsl */`
 uniform vec4 pC[4], pR[4], pU[4]; uniform vec3 pL[4]; uniform vec4 lampP[2]; uniform vec2 lampL; uniform float upY, fillE;
@@ -104,6 +108,7 @@ void main() {
   s = pow(max(vec3(0.), vec3(dot(s, vec3(1.057168, -.039414, -.017754)), dot(s, vec3(-.023556, .984542, .039014)), dot(s, vec3(-.266861, .149165, 1.117696)))), vec3(2.4));
   s = clamp(vec3(dot(s, vec3(1.6605, -.5876, -.0728)), dot(s, vec3(-.1246, 1.1329, -.0083)), dot(s, vec3(-.0182, -.1006, 1.1187))), 0., 1.);
   s = mix(1.055 * pow(s, vec3(1. / 2.4)) - .055, s * 12.92, vec3(lessThanEqual(s, vec3(.0031308))));
+  s = (s - ${BLACK.toFixed(4)}) / ${(WHITE - BLACK).toFixed(4)};
   gl_FragColor = vec4(s + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255., 1.);
 }`;
 

@@ -288,7 +288,7 @@ function pjMenu(b, f, ctx, tierOn, pz) {
 function pjRow(r, waiting) {
   const d = S.threads.get(r.th), s = rowStand(r.th).s, t = d ? d.last : 0;
   let mark = "ended", meta = t ? ago(t) : "";
-  if (waiting) { mark = "needs"; meta = "waits on you"; }
+  if (waiting) { mark = "needs"; meta = "blocked on you"; }
   else if (s && s.running && !/^queue/.test(s.key)) { mark = "working"; meta = s.word.toLowerCase(); }   // p04a adds the agent's code; R16 keeps ids off a project page outside pills, and a row is one link
   else if (s && s.key !== "done" && s.key !== "ended") { mark = "quiet"; meta = `${s.word.toLowerCase()} ${ago(t)}`; }
   return h("li", { "data-key": "th:" + r.th }, h("a", { class: "pj-conv", href: threadHref(r.th), title: s ? [s.word, s.text].filter(Boolean).join(" · ") : null },
@@ -341,7 +341,10 @@ function projectPage(ctx, f, x) {
   const dated = k => sumLines(sum, k).map(l => ({ ...l, wrote: l.at, at: l.at ? happenedAt(l.text, l.at) : l.at }));
   const lines = [...dated("lately"), ...dated("now")].sort((a, b) => (b.at || 0) - (a.at || 0));
   const fresh = since ? lines.filter(l => newSince(l.wrote, since)) : [];
-  const news = fresh.length ? fresh.slice(0, 5) : dated("lately").slice(0, 3);
+  const latest = fresh.length ? fresh.slice(0, 5) : dated("lately").slice(0, 3);
+  // one answer to "what happened here": the paragraph shows only while no line is newer than it, and the latest results only while the paragraph is not newer (design round 12-25)
+  const arc = arcOf(f), newest = Math.max(0, ...latest.map(l => l.at || 0)), stands = !!arc && (arcAt(f) || 0) >= newest;
+  const news = fresh.length || !stands ? latest : [];
   const waitTh = new Set(waits.map(w => (w.src !== "summary" ? w.th : liftIn(w.text).th)).filter(Boolean));
   const last = r => S.threads.get(r.th)?.last || 0, working = r => { const s = rowStand(r.th).s; return !!s?.running && !/^queue/.test(s.key); }, rank = r => (waitTh.has(r.th) ? 0 : working(r) ? 1 : 2);
   const live = rows.filter(r => !archived(r.th)).map(r => [rank(r), r]).sort((a, b) => a[0] - b[0] || last(b[1]) - last(a[1])).map(a => a[1]);
@@ -350,14 +353,14 @@ function projectPage(ctx, f, x) {
   const todos = PJ.todos ? [...openC, ...fin] : openC;
   // recent documents: the project folder's files and the files given in its chats (ui/docs.js), so none needs a scroll up a chat to find
   const made = docsOf(rows.map(r => r.th), (f.files || []).filter(m => !/^kb\//.test(m.path))), madeShown = PJ.made ? made : made.slice(0, PJ_MADE);
-  const arc = arcOf(f), aim = f.aim || "", tkOn = tracksOn();
+  const aim = f.aim || "", tkOn = tracksOn();
   const brief = FP.brief && FP.brief.f === id ? briefSec(f, ctx) : PJ.brief ? briefSec(f, ctx) : null;
   const sent = FP.sent.some(m => m.f === id);
   const more = tierOn || can("config") || can("post") || f.brief?.text;
   // The project's own + (the person, 11301636e603): a new chat filed under this project, beside each track's own + for its track.
   // How the work moved (review 12-04 item 1: it sat two screens down): in the right column at wide widths, high in the one column on narrow ones
   // and it says what waits on the person and what the project finished, not only which chats started (item 5)
-  // a lead's line the Lately section below already shows is not said again in the story (design pass 12-18 item 10: the same line twice, back to back)
+  // a lead's line the news above already shows is not said again in the story (design pass 12-18 item 10: the same line twice, back to back)
   const newsText = new Set(news.map(l => l.text));
   const storyMore = { waits: waits.map(w => { const l = w.src !== "summary" ? { th: w.th, text: rowWords(w) } : rowLift(w); return { t: w.t, th: l.th, text: l.text, card: w.src === "summary" }; }), done: sumLines(sum, "lately").filter(l => !newsText.has(l.text)) };
   const story = storySec(id, rows, pjSec, "side", storyMore), side = checks.length || made.length || story;
@@ -381,13 +384,13 @@ function projectPage(ctx, f, x) {
           return h("li", { "data-key": key }, open ? h("button", { type: "button", class: "pj-wait", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Answer: " + rowWords(w), onclick: open }, body)
             : h("div", { class: "pj-wait" }, body), open ? h("span", { class: "pj-wait-l" }, decideBar(w, open)) : null);
         }),
-        // what waits on the person first, then where it stands (design round 12-22, change 3)
-        arc ? pjSec("stands", "Where it stands", null, h("p", { class: "pj-arc" }, lineText(arc, { topic: false }), tkOn && arcAt(f) ? when(arcAt(f), "pj-time") : null)) : null,
+        // what waits on the person first, then what is newest: the lines since they last looked, or the paragraph when no line is newer (design rounds 12-22 and 12-25)
+        news.length ? pjSec("since", fresh.length ? "Since you last looked" : "Lately", pjCut("news", news.map(l => l.text), redraw), h("ul", { class: "pj-news", "data-all": PJ.cut === "news" ? "" : null }, news.map(l => h("li", { "data-key": "n:" + l.text.slice(0, 80) },
+          h("span", { class: "pj-news-t" }, lineText(l.text)), l.at ? when(l.at, "pj-time") : null)))) : null,
+        stands ? pjSec("stands", "Where it stands", null, h("p", { class: "pj-arc" }, lineText(arc, { topic: false }), tkOn && arcAt(f) ? when(arcAt(f), "pj-time") : null)) : null,
         laterSec(id, ctx),
         pjYours(f, waits, ctx),
         story ? storySec(id, rows, pjSec, "main", { ...storyMore, cut: ts => pjCut("story", ts, redraw), all: PJ.cut === "story" }) : null,
-        news.length ? pjSec("since", fresh.length ? "Since you last looked" : "Lately", pjCut("news", news.map(l => l.text), redraw), h("ul", { class: "pj-news", "data-all": PJ.cut === "news" ? "" : null }, news.map(l => h("li", { "data-key": "n:" + l.text.slice(0, 80) },
-          h("span", { class: "pj-news-t" }, lineText(l.text)), l.at ? when(l.at, "pj-time") : null)))) : null,
         tkOn ? pjSec("tracks", "Tracks", [newBtn, can("config") ? h("button", { type: "button", class: "pj-new", "data-key": "new-track", title: `Add a track to ${focusName(f)}: a lane for one piece of work, with no chat until one starts in it`, onclick: () => newTrackDialog(f.id, focusName(f), f.tracks || [], redraw) }, icon("plus"), "New track") : null],
           trackBlocks(live, { waitTh, since, update: redraw, parentOf: threadParent, personTimes: personTimes(), key: id, named: f.tracks || [], move: can("config") ? pre => splitDialog(f, ctx, pre) : null }),
           rows.some(r => archived(r.th)) ? pjMore(FP.more ? "Hide archived" : `Archived (${rows.filter(r => archived(r.th)).length})`, FP.more, () => { FP.more = !FP.more; redraw(); }) : null,

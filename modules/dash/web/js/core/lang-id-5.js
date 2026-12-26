@@ -132,6 +132,7 @@ export default {
   "No threads.": "Tidak ada utas.",
   "looks stuck": "tampaknya macet",
   "is waiting for the machine": "sedang menunggu mesin",
+  "is writing itself a summary, then carries on": "sedang menulis ringkasan untuk dirinya, lalu melanjutkan",
   "Waiting: ...": "Menunggu: ...",
   "Needs the person: ...": "Butuh orangnya: ...",
   "is putting you through on your call": "sedang menyambungkan Anda pada panggilan Anda",

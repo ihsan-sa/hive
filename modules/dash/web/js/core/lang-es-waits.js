@@ -2,6 +2,8 @@
 // from Other into a focus (views/comms.js noteMoves, k3404). Exact English keys.
 const SELF = {
   "Blocked on you": "Bloqueado por ti",
+  "blocked on you": "bloqueado por ti",
+  "Search what is blocked on you": "Buscar en lo bloqueado por ti",
   "Your thoughts wanted": "Quieren tu opinión",
   "Thoughts": "Opiniones",
   "Moved here": "Movido aquí",

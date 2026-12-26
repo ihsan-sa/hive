@@ -38,4 +38,6 @@ export default {
   "Replace this file?": "이 파일을 바꿀까요?",
   "A file with this name is in this folder already. Uploading replaces it.": "이 폴더에 같은 이름의 파일이 이미 있습니다. 업로드하면 바뀝니다.",
   "Upload a file from this device into this folder": "이 기기의 파일을 이 폴더에 업로드",
+  "There is a newer version of this page. It won't have what you typed here.": "이 페이지의 새 버전이 있습니다. 여기에 입력한 내용은 새 버전에 들어 있지 않습니다.",
+  "There is a newer version of this file.": "이 파일의 새 버전이 있습니다.",
 };

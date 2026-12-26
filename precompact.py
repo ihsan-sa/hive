@@ -10,6 +10,8 @@ error in the trial leaves only MARK and exits 0. Delete the file to end the tria
 Config: {"name": "...", "until": ISO, "share": 0.5, "limit": 10000, "base_limit": 8000}; agents outside share get base_limit
 (L94b, a5234, 2026-11-15), or no ask when it is missing. Every compaction under a live trial adds a line to ~/.hive/compact_limit.log,
 treated or not, with the session id: that is the map from a transcript to its arm.
+It also holds a shortening off while a post from the person waits for this agent's answer (answer_first): exit 2 blocks it, and Claude Code
+asks again at the next turn. At max effort one takes about 200 s, and the person waited behind it (improve-survey, 2026-12-25).
 COMPACT_LIMIT_CONF and COMPACT_LIMIT_LOG move those two files for a test.
 """
 import datetime as dt, hashlib, json, os, sys
@@ -42,10 +44,51 @@ def trial_ask(h):
         except OSError: pass
     return ASK.format(limit=lim) if lim else ""
 
+HOLD_S = 600          # from the person's post: after that the shortening goes ahead, answered or not
+HOLD_TOKENS = 170000  # above this it goes ahead too: the smallest model window is 200,000
+
+def context_tokens(path):
+    """The tokens in the session's last call, from the end of its transcript; None if unknown."""
+    with open(path, "rb") as f:
+        f.seek(max(0, f.seek(0, 2) - 1_000_000)); lines = f.read().splitlines()
+    for line in reversed(lines):
+        if b'"usage"' not in line or b'"assistant"' not in line: continue
+        try: m = json.loads(line)
+        except ValueError: continue
+        if m.get("type") != "assistant" or m.get("isSidechain"): continue
+        u = m["message"]["usage"]
+        return sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
+
+def answer_first(h):
+    """The id of a post by the person, at most HOLD_S old, that is for this agent (names it, or is in its run's thread and names nobody) and that
+    it has not posted after in that thread; else None."""
+    name = os.environ.get("HIVE_NAME")
+    if not name or h.get("trigger") != "auto" or os.environ.get("HIVE_DOOR"): return None
+    n = context_tokens(h["transcript_path"])
+    if n is None or n > HOLD_TOKENS: return None
+    rec = json.loads((Path.home() / "run" / f"{name}.json").read_text())
+    with (Path.home() / "board.jsonl").open("rb") as f:
+        f.seek(max(0, f.seek(0, 2) - 2_000_000)); lines = f.read().splitlines()
+    since, open_ = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=HOLD_S), {}
+    for line in lines:
+        try: p = json.loads(line)
+        except ValueError: continue
+        if not isinstance(p, dict): continue
+        who, th = str(p.get("from", "")).lower(), p.get("thread") or p.get("id")
+        if who == name: open_.pop(th, None); continue
+        if who != "person": continue
+        to = [str(t).lower().lstrip("@") for t in p.get("to") or []]
+        if name not in to and (to or th != rec.get("thread")): continue
+        if dt.datetime.fromisoformat(str(p["at"]).replace("Z", "+00:00")) >= since: open_[th] = p["id"]
+    return next(iter(open_.values()), None)
+
 def main():
     try: h = {} if sys.stdin.isatty() else json.load(sys.stdin)
     except ValueError: h = {}
     if not isinstance(h, dict): h = {}
+    try: wait = answer_first(h)
+    except Exception: wait = None
+    if wait: print(f"held off: post {wait} from the person is answered first", file=sys.stderr); sys.exit(2)
     try: ask = trial_ask(h)
     except Exception: ask = ""
     print(" ".join(x for x in (ask, MARK) if x))

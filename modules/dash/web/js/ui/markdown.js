@@ -297,25 +297,28 @@ const FENCE = /^ *(`{3,}(?=[^`]*$)|~{3,})(.*)$/, TASK = /^\[( |x|X)\][ \t]+/, HE
   ITEM = /^( *)([-*+]|\d{1,9}[.)])([ \t]+)(.*)$/, TSEP = /^ *\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 const indent = l => l.match(/^ */)[0].length;
 
-// A | inside code doesn't split a cell.
-function cells(l) {
-  l = l.trim().replace(/^\|/, ""); const out = []; let c = "", tick = false;
-  const ms = l.includes("$") || l.includes("\\(") ? mathScan(l) : null, inMath = i => ms && ms.some(m => i > m.from && i < m.to);  // nor one inside a formula
-  for (let i = 0; i < l.length; i++) {
+// Where a table's line is cut into cells: a and z are the ends of what stands between two |. One after a \ doesn't cut, nor one inside code or a formula.
+// A ` that is never closed is only a letter, so it can't take the cells after it along.
+function cellsAt(l) {
+  const out = [], end = l.trimEnd().length; let a = l.search(/\S/), tick = false; if (a < 0) return out;
+  if (l[a] === "|") a++;
+  const o = a, ms = l.includes("$") || l.includes("\\(") ? mathScan(l.slice(o, end)) : null, inMath = i => ms && ms.some(m => i - o > m.from && i - o < m.to);
+  for (let i = a, esc = false; i < end; i++) {   // esc: the \ before this letter is not itself written \\
     const k = l[i];
-    if (k === "\\" && l[i + 1] === "|") { c += "\\|"; i++; }
-    else if (k === "`") { tick = !tick; c += k; }
-    else if (k === "|" && !tick && !inMath(i)) { out.push(c.trim()); c = ""; }
-    else c += k;
+    if (k === "\\") { if (l[i + 1] === "|") { i++; esc = false; } else esc = !esc; continue; }
+    if (k === "`") tick = !tick && !esc && l.indexOf("`", i + 1) > 0;
+    else if (k === "|" && !tick && !inMath(i)) { out.push({ a, z: i }); a = i + 1; }
+    esc = false;
   }
-  if (c.trim()) out.push(c.trim());
+  if (l.slice(a, end).trim()) out.push({ a, z: end });
   return out;
 }
+const cells = l => cellsAt(l).map(c => l.slice(c.a, c.z).trim().replace(/`[^`]+`/g, code => code.replaceAll("\\|", "|")));   // in code the \ of a \| is only there for the table
 const isTable = (l, n) => l.includes("|") && n != null && n.includes("-") && n.includes("|") && TSEP.test(n);
 const startsBlock = (ls, i) => { const l = ls[i]; return FENCE.test(l) || HEAD.test(l) || HR.test(l) || QUOTE.test(l) || ITEM.test(l) || isTable(l, ls[i + 1]) || (opensDisplay(l) && displayMath(ls, i)); };
 /** The line and word rules above, for the document page's live text (ui/livemd.js): it dresses the Markdown where it is typed and has to read it
  *  as this file does. Read only: nothing here is changed from there. */
-export const mdRules = { FENCE, TASK, HEAD, HR, QUOTE, ITEM, FOOT, INLINE, indent, isTable, startsBlock };
+export const mdRules = { FENCE, TASK, HEAD, HR, QUOTE, ITEM, FOOT, INLINE, indent, isTable, startsBlock, cellsAt };
 
 function blocks(ls) {
   const out = []; let i = 0;
@@ -331,9 +334,11 @@ function blocks(ls) {
     if (isTable(l, ls[i + 1])) {
       const head = cells(l), rows = [];
       for (i += 2; i < ls.length && ls[i].trim() && ls[i].includes("|"); i++) rows.push(cells(ls[i]));
+      // Words and prices stay whole ("$89.9/9" was one price cut in two, 122421268222); only a cell with a word too long for a column (a path, a hash) may break it
+      const cell = (tag, src) => { const c = h(tag, null, inline(src)); if (/\S{25}/.test(c.textContent)) c.dataset.long = ""; return c; };
       out.push(h("div", { class: "md-tw" }, h("table", null,
-        h("thead", null, h("tr", null, head.map(c => h("th", null, inline(c))))),
-        h("tbody", null, rows.map(r => h("tr", null, head.map((_, k) => h("td", null, inline(r[k] || "")))))))));
+        h("thead", null, h("tr", null, head.map(c => cell("th", c)))),
+        h("tbody", null, rows.map(r => h("tr", null, head.map((_, k) => cell("td", r[k] || ""))))))));
       continue;
     }
     if ((m = l.match(HEAD))) { const hd = h("h" + Math.min(m[1].length + 1, 6), { class: "md-h" + m[1].length }, inline(m[2])); if (slugs) { const b = slugOf(m[2]), n = slugs.get(b) || 0; slugs.set(b, n + 1); hd.dataset.anchor = n ? b + "-" + n : b; } out.push(hd); i++; continue; }   // one level down: the page or file around it owns the h1 (WCAG 1.3.1); md-hN keeps the look of the level written

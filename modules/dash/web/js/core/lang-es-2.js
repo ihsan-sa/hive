@@ -156,7 +156,6 @@ export default {
   "Until Monday 9:00": "Hasta el lunes a las 9:00",
   "Until I resume it": "Hasta que lo reanude",
   "reset, not read since": "reiniciado, sin leer desde entonces",
-  "Claude hasn't said yet how much of this week is left.": "Claude aún no ha dicho cuánto queda de esta semana.",
   "Add a tier": "Añadir un nivel",
   "Running": "En marcha",
   "Paused": "En pausa",
@@ -383,12 +382,8 @@ export default {
     [/^(\d+) notes?$/, (_, n) => n === "1" ? "1 nota" : `${n} notas`],
     // Usage
     // Usage: when the week comes back (the day and time come in the browser's language already)
-    [/^(?:(\d+)% of this week is left, and |Claude hasn't said yet how much of this week is left, and )?(?:it comes back in full|It comes back in full|(\S+) is the next to come back,) (.+?), in (\S+)\.(?: At the current pace it lasts until then\.| At the last 6 hours' pace, new agents stop in about (\S+), at the (\d+)% line\.)?$/i, (m, left, who, when, dur, stopIn, line) =>
-      (left ? `Queda el ${left}% de esta semana, y ` : /^Claude/.test(m) ? "Claude aún no ha dicho cuánto queda de esta semana, y " : "")
-      + (who ? `${left || /^Claude/.test(m) ? "" : ""}${who} es la siguiente en volver, el ${when}, en ${dur}.` : `${left || /^Claude/.test(m) ? "vuelve" : "Vuelve"} entera el ${when}, en ${dur}.`)
-      + (/current pace/.test(m) ? " Al ritmo actual dura hasta entonces." : stopIn ? ` Al ritmo de las últimas 6 horas, los agentes nuevos se paran en unas ${stopIn}, en la línea del ${line}%.` : "")],
     [/^Comes back in full (.+)$/, "Vuelve entera el $1"],
-    [/^(\S+) comes back (.+)$/, "$1 vuelve el $2"],
+    [/^(\S+) comes back (?!first, |in full )(.+)$/, "$1 vuelve el $2"],
     [/^Refills (.+)$/, "Se recarga a las $1"],
     [/^5 hours resets (.+)$/, "5 horas: se reinicia a las $1"],
     [/^resets (.+), in (\S+)$/, "se reinicia el $1, en $2"],

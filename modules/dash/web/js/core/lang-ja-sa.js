@@ -20,11 +20,20 @@ const SELF = {
   "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claudeがコードを受け付けました。短い実行でサインインを確認しています。最長3分かかることがあります。",
   "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claudeはサインインを作成しましたが、テスト実行に失敗したため、何も変わっていません。数分後にもう一度お試しください。",
   "The sign-in didn't finish, so nothing changed. Try again.": "サインインが完了しなかったため、何も変わっていません。もう一度お試しください。",
+  // the line at the top in a Claude sign-in's last week (ui/shell.js endingBand)
+  "Sign in again before then to keep your Hive running.": "Hive を動かし続けるには、それまでにもう一度サインインしてください。",
+  "Sign in again before then to keep using that account.": "そのアカウントを使い続けるには、それまでにもう一度サインインしてください。",
   __patterns: [
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "アカウント$1にサインインしました。期限は$2です。このアカウントの使用量がHiveから見えないことがあり、その場合は上限で実行を止められません。".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("ja", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "$1 を使わない"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "今週の $1 を使用"],
     [/^Sign-in ends (.+)$/, "サインインの期限：$1"],
+    [/^Your Claude sign-in ends today at (.+)\.$/, "Claude のサインインの期限は今日の $1 です。"],
+    [/^Your Claude sign-in ends tomorrow\.$/, "Claude のサインインの期限は明日です。"],
+    [/^Your Claude sign-in ends (.+)\.$/, "Claude のサインインの期限は $1 です。"],
+    [/^The Claude sign-in for (.+) ends today at (.+)\.$/, "$1 の Claude サインインの期限は今日の $2 です。"],
+    [/^The Claude sign-in for (.+) ends tomorrow\.$/, "$1 の Claude サインインの期限は明日です。"],
+    [/^The Claude sign-in for (.+) ends (.+)\.$/, "$1 の Claude サインインの期限は $2 です。"],
   ],
 };
 export default SELF;

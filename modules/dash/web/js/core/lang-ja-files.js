@@ -38,4 +38,6 @@ export default {
   "Replace this file?": "このファイルを置き換えますか？",
   "A file with this name is in this folder already. Uploading replaces it.": "このフォルダには同じ名前のファイルがすでにあります。アップロードすると置き換えられます。",
   "Upload a file from this device into this folder": "この端末のファイルをこのフォルダにアップロード",
+  "There is a newer version of this page. It won't have what you typed here.": "このページには新しい版があります。このページに入力した内容は、新しい版には入りません。",
+  "There is a newer version of this file.": "このファイルには新しい版があります。",
 };

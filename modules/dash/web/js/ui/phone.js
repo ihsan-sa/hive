@@ -1,9 +1,11 @@
 // Phone: voice calls with the Hive (modules/phone). The call screen lives outside the rendered tree, on document.body,
-// so a re-render never interrupts audio. Speech is found here in the browser (a level gate with a noise floor), sent as
-// 16 kHz PCM to /api/phone/call/<id>/turn, recognised on the machine's GPU, and answered by a brain whose sentences come
-// back as wav in the event stream and play in order. Talking over it stops playback (barge-in). Hold music is
-// synthesised here, so it needs no file. Agents ring with `phone ring`: rings show as a banner on every page.
-// While the person talks, the speech so far goes to /partial every ~1.2 s so their words show as they say them.
+// so a re-render never interrupts audio. On an ordinary call (C.live) the mic streams to the machine as 16 kHz PCM, a small piece every
+// 160 ms (/api/phone/call/<id>/mic), and the machine does all the listening: when the person talks, what they say, whose voice it is, when
+// they are done (modules/phone/talk.py). It answers in the event stream: `partial` (their words so far), `duck`/`unduck` (someone talks
+// over the voice: play it softly, or go on), `stop` (it was the person: be quiet), and `say`, the agent's sentences as wav, which play in order.
+// A study call, or a service without the live models, still finds speech here in the browser (a level gate with a noise floor) and sends
+// whole turns to /turn, and the speech so far to /partial every ~1.2 s so the words show as they are said.
+// Hold music is synthesised here, so it needs no file. Agents ring with `phone ring`: rings show as a banner on every page.
 // Every page polls /calls, so a call placed on one device shows live on the others: in its thread's strip (callFor, used by
 // the comms view), as "On a call" on the agent, and as a card here, where any of them can hang it up.
 // A study call (study.js) runs on this same audio path: it starts with {study:true}, every route of it carries the call's key (?k=),
@@ -20,7 +22,8 @@ const fire = e => { for (const f of LISTEN) { try { f(e); } catch (x) { console.
 /** Listen to the call's events; returns the unsubscribe. */
 export function onCallEvent(f) { LISTEN.add(f); return () => LISTEN.delete(f); }
 const C = { id: null, n: 0, ctx: null, mic: null, proc: null, src: null, playing: [], cur: null, hold: null, muted: false,
-  seg: null, partial: "", segAt: 0, inflight: false, known: false, noisy: false, still: 0, from: 0, ownEnd: null, ownAt: 0, wordsAt: 0, whereAt: 0, finding: false, whereOff: false, cropped: false, holdT: null, pre: [], voiced: 0, quiet: 0, floor: 0.004, agent: "", state: "", lines: [], el: null, ended: true, thinking: false };
+  seg: null, partial: "", segAt: 0, inflight: false, known: false, noisy: false, still: 0, from: 0, ownEnd: null, ownAt: 0, wordsAt: 0, whereAt: 0, finding: false, whereOff: false, cropped: false, holdT: null, pre: [], voiced: 0, quiet: 0, floor: 0.004, agent: "", state: "", lines: [], el: null, ended: true, thinking: false,
+  live: false, up: null, soft: false, hearing: false };
 
 // ---- audio out ----
 function ctx() { if (!C.ctx) C.ctx = new (window.AudioContext || window.webkitAudioContext)(); if (C.ctx.state === "suspended") C.ctx.resume(); return C.ctx; }
@@ -43,7 +46,7 @@ async function play(b64, spd) {
 }
 function next() {
   const c = C.playing.shift(); if (!c) { C.cur = null; draw(); return; }
-  C.cur = c; c.a.playbackRate = rate(c);
+  C.cur = c; c.a.playbackRate = rate(c); c.a.volume = C.soft ? SOFT : 1;
   c.a.onended = () => { URL.revokeObjectURL(c.a.src); if (C.cur === c) next(); };
   c.a.onerror = () => playBuffer(c, "element error " + (c.a.error ? c.a.error.code : ""));
   c.a.play().catch(e => playBuffer(c, e.name));
@@ -74,6 +77,9 @@ async function playBuffer(c, why) {
   s.start(0, pos);
 }
 export function setLiveSpeed(v) { SLIDER = +v; if (C.cur) C.cur.a.playbackRate = rate(C.cur); }   // the slider moved
+// Someone talks over the voice: it goes on softly while the machine works out whether it is the person saying something. If not, it comes back up.
+const SOFT = 0.25;
+function soften(on) { C.soft = on; if (C.cur && !C.cur.buffered) C.cur.a.volume = on ? SOFT : 1; }
 function stopPlayback() { const c = C.cur; C.cur = null; for (const q of C.playing) URL.revokeObjectURL(q.a.src); C.playing = []; if (c) { c.a.onended = c.a.onerror = null; c.a.pause(); URL.revokeObjectURL(c.a.src); } }
 export const __t = { play, remaining, cur: () => C.cur, events, C };   // for test/drive_phone_speed.mjs
 
@@ -130,17 +136,62 @@ function ownVoice(own, text, at, end, frameS) {
   if (!C.known || C.ownEnd !== null || end - at <= 4) return;
   C.noisy = true; C.from = Math.max(C.from, Math.floor((end - 2) / frameS));  // only other people so far: look at the last 2 s from here on
 }
+// The mic of a live call, sent on as it comes in. One request at a time: what gathers while one is under way goes with the next, so a slow
+// network makes the pieces bigger, never out of order. `at` is a piece's first sample's place in the call; a piece sent again counts once.
+const PIECE = 2560, KEEP = 20 * 16000;   // 160 ms at 16 kHz; what is kept while the network is gone
+class Uplink {
+  constructor(rate) { Object.assign(this, { step: rate / 16000, pos: 0, n: 0, sum: 0, cnt: 0, out: [], at: 0, busy: false, end: false }); }
+  /** Down to 16 kHz without a seam between frames: each output sample is the average of the input samples in its span. */
+  add(x) {
+    for (let i = 0; i < x.length; i++) {
+      this.sum += x[i]; this.cnt++; this.n++;
+      if (this.n >= this.pos + this.step) { this.out.push(Math.max(-1, Math.min(1, this.sum / this.cnt)) * 32767); this.sum = this.cnt = 0; this.pos += this.step; }
+    }
+    if (this.out.length > KEEP) { const k = this.out.length - KEEP; this.out.splice(0, k); this.at += k; }
+    if (this.out.length >= PIECE) this.send();
+  }
+  /** Muted: what was said so far counts, nothing after it is sent. */
+  stop() { if (!this.end) { this.end = true; this.send(); } }
+  async send() {
+    if (this.busy || C.ended || !C.id || C.up !== this) return;
+    this.busy = true; const end = this.end, pcm = Int16Array.from(this.out), at = this.at;
+    let ok = false;
+    try {
+      const r = await fetch(callUrl("mic", `at=${at}&play=${(remaining() || 0).toFixed(2)}${end ? "&end=1" : ""}`), { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Hive-Dash": "1" }, body: pcm.buffer, signal: AbortSignal.timeout(8000) });
+      ok = r.ok; if (r.status === 409) C.live = false;
+    } catch {}
+    if (ok) { const k = at + pcm.length - this.at; if (k > 0) { this.out.splice(0, k); this.at += k; } }
+    else await new Promise(f => setTimeout(f, 400));
+    this.busy = false;
+    if (this.out.length >= PIECE || (this.end && !(ok && end))) this.send();
+  }
+}
+function frameLive(x, rate) {
+  if (!C.id) return;
+  if (!C.up) C.up = new Uplink(rate);
+  if (C.muted) { C.up.stop(); return; }
+  C.up.end = false; C.up.add(x);
+}
+// The mic's frames come from an audio worklet, which the page's own work can't make skip a beat; a browser without one uses the old processor node.
+const TAP = new URL("./mic-tap.js", import.meta.url).href;
+async function tap(a, src, onFrame) {
+  if (!C.study && a.audioWorklet) {
+    try {
+      if (!a.tapped) { await Promise.race([a.audioWorklet.addModule(TAP), new Promise((_, no) => setTimeout(no, 3000, Error("its file took over 3 s")))]); a.tapped = true; }
+      const n = new AudioWorkletNode(a, "mic-tap", { numberOfOutputs: 1 }); n.port.onmessage = e => onFrame(e.data); return n;
+    } catch (e) { console.warn("phone: no audio worklet", e); }
+  }
+  const n = a.createScriptProcessor(2048, 1, 1); n.onaudioprocess = e => onFrame(new Float32Array(e.inputBuffer.getChannelData(0))); return n;
+}
 async function micStart() {
   const a = ctx();
   C.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
   C.src = a.createMediaStreamSource(C.mic);
-  C.proc = a.createScriptProcessor(2048, 1, 1);
-  const mute = a.createGain(); mute.gain.value = 0;
-  C.src.connect(C.proc); C.proc.connect(mute); mute.connect(a.destination);
+  const mic = C.mic, one = mic.getTracks()[0]; if (one) one.onended = () => { if (!C.ended && C.mic === mic) micAgain(); };   // unplugged, or the headset went away
   const frameS = 2048 / a.sampleRate;
-  C.proc.onaudioprocess = e => {
+  const onFrame = x => {
     if (C.ended) return;
-    const x = new Float32Array(e.inputBuffer.getChannelData(0));
+    if (C.live) return frameLive(x, a.sampleRate);
     let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i];
     const rms = Math.sqrt(s / x.length);
     C.level = rms;
@@ -179,9 +230,24 @@ async function micStart() {
     if (!C.inflight && a.currentTime - C.segAt >= 1.2 && len > 0.6) { C.segAt = a.currentTime; sendPartial(C.seg, a.sampleRate, frameS, C.quiet < 0.5); }
     else if (C.inflight && !C.finding && !C.whereOff && C.quiet < 0.5 && a.currentTime - Math.max(C.segAt, C.whereAt) >= Math.max(1.2, (C.seg.length - C.from) * frameS / 20)) { C.whereAt = a.currentTime; sendWhere(C.seg, a.sampleRate, frameS); }
   };
+  const hook = tap(a, C.src, onFrame).then(proc => {
+    if (C.ended || C.mic !== mic) { mic.getTracks().forEach(t => t.stop()); return; }
+    C.proc = proc; const mute = a.createGain(); mute.gain.value = 0;
+    C.src.connect(C.proc); C.proc.connect(mute); mute.connect(a.destination);
+  });
+  // A live call is placed without waiting for the tap, so a slow connection to its file doesn't hold up the hello.
+  if (C.study) await hook; else hook.catch(e => { if (!C.ended && C.mic === mic) { C.err = String(e.message || e); end(); } });
+}
+/** The mic went away in the middle of a call: take the one the computer has now. */
+async function micAgain() {
+  micStop();
+  for (let i = 0; i < 5 && !C.ended; i++) {
+    try { await micStart(); return; } catch { await new Promise(f => setTimeout(f, 1000)); }
+  }
+  if (!C.ended) { C.err = "No microphone found on this device."; end(); }
 }
 function micStop() {
-  try { C.proc && (C.proc.onaudioprocess = null, C.proc.disconnect()); C.src && C.src.disconnect(); } catch {}
+  try { C.proc && (C.proc.port ? C.proc.port.onmessage = null : C.proc.onaudioprocess = null, C.proc.disconnect()); C.src && C.src.disconnect(); } catch {}
   if (C.mic) C.mic.getTracks().forEach(t => t.stop());
   C.mic = C.proc = C.src = null;
 }
@@ -224,7 +290,7 @@ async function sendTurn(frames, rate, own = false) {
 // ---- the call ----
 export async function startCall({ to = null, ring = null, quiet = false, thread = null, study = false } = {}) {
   if (!C.ended) return;
-  Object.assign(C, { seg: null, partial: "", inflight: false, finding: false, whereOff: false, ended: false, known: false, noisy: false, still: 0, n: 0, lines: [], state: "connecting", agent: study ? "Tutor" : to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", lost: false, playbackSaid: false, study, key: null, id: null });
+  Object.assign(C, { seg: null, partial: "", inflight: false, finding: false, whereOff: false, ended: false, known: false, noisy: false, still: 0, n: 0, lines: [], state: "connecting", agent: study ? "Tutor" : to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", lost: false, playbackSaid: false, study, key: null, id: null, live: false, up: null, soft: false, hearing: false });
   draw(); ctx(); chime(1);
   try {
     await micStart();
@@ -234,7 +300,7 @@ export async function startCall({ to = null, ring = null, quiet = false, thread 
     if (C.ended) {   // hung up while the service was starting it: end the call it made, so no tutor runs for nobody
       micStop(); if (r.id) post(`${API}/call/${r.id}/end?${r.key ? `k=${encodeURIComponent(r.key)}` : ""}`, {}).catch(() => {}); return;
     }
-    C.id = r.id; C.agent = r.agent; C.key = r.key || null;
+    C.id = r.id; C.agent = r.agent; C.key = r.key || null; C.live = !!r.live; C.seg = null;
     events(r.id);
   } catch (e) { C.err = e.name === "NotAllowedError" ? "The browser didn't allow the microphone." : e.name === "NotFoundError" ? "No microphone found on this device." : String(e.message || e); end(false); }
   draw(); fire({ kind: C.ended ? "failed" : "started", id: C.id, err: C.err });
@@ -258,7 +324,11 @@ async function events(id) {
     for (const e of r.events || []) {
       C.n = e.n + 1;
       if (e.kind === "say") { C.thinking = false; C.lines.push({ who: e.agent, text: e.text }); if (e.audio) play(e.audio, e.speed); }
-      else if (e.kind === "heard") { C.lines.push({ who: "you", text: e.text }); if (!C.seg) C.partial = ""; }
+      else if (e.kind === "heard") { C.lines.push({ who: "you", text: e.text }); if (!C.seg) C.partial = ""; C.hearing = false; if (C.soft) soften(false); }
+      else if (e.kind === "partial") { C.partial = e.text; C.hearing = !!e.text; }
+      else if (e.kind === "duck") soften(true);
+      else if (e.kind === "unduck") soften(false);
+      else if (e.kind === "stop") { stopPlayback(); soften(false); }
       else if (e.kind === "connected") { C.state = "talking"; C.agent = e.agent; }
       else if (e.kind === "hold") {   // let the last voice finish its sentence, then the music
         C.state = "hold"; C.holdFor = e.agent; clearTimeout(C.holdT);
@@ -319,11 +389,11 @@ function draw() {
   C.el.hidden = !show && !other; if (other) return drawOther(other); if (!show) return;
   const who = C.agent === "the Hive" ? tr("the Hive") : C.agent;
   const st = esc(tr(C.err ? C.err : C.lost && !C.ended ? "Can't reach the Hive. Trying again…" : C.state === "connecting" ? "Connecting…" : C.state === "hold" ? `On hold: putting you through to ${C.holdFor || ""}` :
-    C.state === "ended" ? "Call ended" : C.muted ? "Muted" : C.seg ? "Listening…" : C.thinking ? "" : isPlaying() ? "Speaking" : "Go ahead, I'm listening"));
+    C.state === "ended" ? "Call ended" : C.muted ? "Muted" : C.seg || C.hearing ? "Listening…" : C.thinking ? "" : isPlaying() ? "Speaking" : "Go ahead, I'm listening"));
   let prev = null;   // a name shows once per run of lines by the same speaker
   const lines = C.lines.slice(C.partial ? -3 : -4).map(l => { const same = l.who === prev; prev = l.who; return `<div class="ph-line${l.who === "you" ? " ph-you" : ""}">${same ? "" : `<b>${esc(l.who === "you" ? tr("You") : l.who || "")}</b> `}${esc(l.text)}</div>`; }).join("")
     + (C.partial ? `<div class="ph-line ph-you ph-partial">${prev === "you" ? "" : `<b>${esc(tr("You"))}</b> `}<i>${esc(C.partial)}…</i></div>` : "");
-  fill(`<div class="ph-top"><span class="ph-dot ${C.state}${C.seg ? " live" : ""}"></span><div><div class="ph-who">${esc(who)}</div><div class="ph-st" aria-live="polite">${st}</div></div></div>
+  fill(`<div class="ph-top"><span class="ph-dot ${C.state}${C.seg || C.hearing ? " live" : ""}"></span><div><div class="ph-who">${esc(who)}</div><div class="ph-st" aria-live="polite">${st}</div></div></div>
     <div class="ph-lines">${lines}</div>
     ${C.ended ? "" : `<div class="ph-speed-slot"></div>`}
     <div class="ph-btns">${C.ended ? (C.err ? `<button class="btn" data-a="close">${esc(tr("Close"))}</button>` : "") : `<button class="btn ph-mute" data-a="mute" aria-pressed="${C.muted}">${esc(tr(C.muted ? "Unmute" : "Mute"))}</button><button class="btn ph-end" data-a="end">${esc(tr("Hang up"))}</button>`}</div>`);

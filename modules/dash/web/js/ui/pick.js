@@ -79,6 +79,8 @@ export function picked(p) {
   if (x.it && x.it.state === "sent" && x.it.id && S.byId[x.it.id]) return "posted";
   return true;
 }
+/** Has the choice made here gone out? The card over the box then leaves; the message keeps "You: Go with 1." */
+export const pickSent = id => { const x = HOLD.get(id); return !!(x && x.it && x.it.state === "sent"); };
 /** The items on their way that a question's own line already shows in box ("You: Go with 1. · Couldn't send", Retry, Undo): drawn there and nowhere
  *  else, so a failed answer doesn't show twice with two sets of buttons. A question not drawn in box leaves its answer to the outbox's bubble. */
 export function shownByAsk(box) {
@@ -115,24 +117,33 @@ function follow(it) {
 // The time left, never more than the 10 seconds: a clock set back since the hold was made (or the preview's own clock) can't stretch it.
 const leftOf = x => { if (x.at > Date.now()) x.at = Date.now(); return Math.max(0, PICK_MS - (Date.now() - x.at)); };
 function hold(id, x, r) { x.timer = setTimeout(() => send(id, x, r), leftOf(x)); HOLD.set(id, x); }
+// Where the keyboard goes next. The card over the message box comes first: a copy in the message may be hidden or scrolled away. The card may
+// have the question's own words as buttons, or be on another question: then its Next, never that question's answers.
+function focusOn(id, sel) {
+  requestAnimationFrame(() => {
+    const k = CSS.escape(id), on = `.ask-in[data-asks="${k}"]`, shown = q => [...document.querySelectorAll(q)].find(el => el.getClientRects().length);
+    const el = shown(`${on} ${sel}`) || shown(`[data-pick="${k}"] ${sel}`) || shown(`${on} .dec-pick`) || shown(".ask-card .ask-next");
+    if (el) el.focus();
+  });
+}
 function start(p, n) {
   const was = HOLD.get(p.id); if (was && was.timer) clearTimeout(was.timer);
   const x = { n, th: p.th, at: Date.now(), timer: 0, it: null }, r = asReply(p);
   keep(p.id, { n, th: p.th, at: x.at, r }); hold(p.id, x, r); redraw();
   // focus moves to Undo, so a keyboard press can take it back (the button it was on is gone)
-  requestAnimationFrame(() => { const u = document.querySelector(`[data-pick="${CSS.escape(p.id)}"] .pk-undo`); if (u) u.focus(); });
+  focusOn(p.id, ".pk-undo");
 }
 function undo(p) {
   const x = HOLD.get(p.id); if (!x || !x.timer) return;
   clearTimeout(x.timer); HOLD.delete(p.id); keep(p.id, null); redraw();
-  requestAnimationFrame(() => { const b = document.querySelector(`[data-pick="${CSS.escape(p.id)}"] .pk-b`); if (b) b.focus(); });
+  focusOn(p.id, ".pk-b");
 }
 
 /** An answer that couldn't be sent is taken back, and the choices show again. */
 async function takeBack(p, it) {
   if (!await actions.takeBack(it)) return redraw();   // it went after all
   HOLD.delete(p.id); redraw();
-  requestAnimationFrame(() => { const b = document.querySelector(`[data-pick="${CSS.escape(p.id)}"] .pk-b`); if (b) b.focus(); });
+  focusOn(p.id, ".pk-b");
 }
 
 // On load: every kept hold comes back, counting down from when it was made; one already past its 10 seconds goes now.

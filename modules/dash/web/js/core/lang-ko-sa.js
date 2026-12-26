@@ -20,11 +20,20 @@ const SELF = {
   "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude가 코드를 받았습니다. 이제 짧은 실행으로 로그인을 확인합니다. 최대 3분이 걸릴 수 있습니다.",
   "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude가 로그인을 만들었지만 테스트 실행이 실패해서 바뀐 것은 없습니다. 몇 분 뒤에 다시 시도하세요.",
   "The sign-in didn't finish, so nothing changed. Try again.": "로그인이 끝나지 않아서 바뀐 것은 없습니다. 다시 시도하세요.",
+  // the line at the top in a Claude sign-in's last week (ui/shell.js endingBand)
+  "Sign in again before then to keep your Hive running.": "Hive가 계속 돌아가게 하려면 그 전에 다시 로그인하세요.",
+  "Sign in again before then to keep using that account.": "그 계정을 계속 쓰려면 그 전에 다시 로그인하세요.",
   __patterns: [
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "$1 계정에 로그인했습니다. $2까지 유지됩니다. Hive가 이 계정의 사용량을 보지 못할 수 있고, 그러면 한도로 실행을 막을 수 없습니다.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("ko", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "$1 사용 안 함"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "이번 주 $1 사용"],
     [/^Sign-in ends (.+)$/, "로그인 만료: $1"],
+    [/^Your Claude sign-in ends today at (.+)\.$/, "Claude 로그인이 오늘 $1에 만료됩니다."],
+    [/^Your Claude sign-in ends tomorrow\.$/, "Claude 로그인이 내일 만료됩니다."],
+    [/^Your Claude sign-in ends (.+)\.$/, "Claude 로그인이 $1에 만료됩니다."],
+    [/^The Claude sign-in for (.+) ends today at (.+)\.$/, "$1의 Claude 로그인이 오늘 $2에 만료됩니다."],
+    [/^The Claude sign-in for (.+) ends tomorrow\.$/, "$1의 Claude 로그인이 내일 만료됩니다."],
+    [/^The Claude sign-in for (.+) ends (.+)\.$/, "$1의 Claude 로그인이 $2에 만료됩니다."],
   ],
 };
 export default SELF;

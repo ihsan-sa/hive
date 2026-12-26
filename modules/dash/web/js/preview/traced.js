@@ -7,8 +7,9 @@ const FADED = 1500;   // ms after which a picture has faded in for sure: a page 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** view(): what is looked at, in the server's words, or "" while no picture can stand for it. hold(): stops the camera where it is, for good.
- *  ask(view, step, who, signal) → { src, more }, or null while that step is being drawn. → { drew(), called after each drawing; stop() }. */
-export function traced({ canvas, view, hold, ask }) {
+ *  ask(view, step, who, signal) → { src, more }, or null while that step is being drawn. levels: the CSS filter that makes a picture as light as the look under it.
+ *  → { drew(), called after each drawing; stop() }. */
+export function traced({ canvas, view, hold, ask, levels }) {
   const who = Math.random().toString(36).slice(2, 12);
   let at = "", timer = 0, job = null, bad = 0, pics = [];
   function clear() { clearTimeout(timer); if (job) job.abort(); job = null; for (const p of pics) p.remove(); pics = []; }
@@ -23,7 +24,7 @@ export function traced({ canvas, view, hold, ask }) {
       try {
         const r = await ask(from, step, who, me.signal), p = r && h("img", { class: "m3d-ray", alt: "", src: r.src });
         if (p) await p.decode(); if (job !== me) return;
-        if (p) { lay(p); bad = 0; step = r.more ? step + 1 : 0; } else await sleep(AGAIN);
+        if (p) { p.style.filter = levels; lay(p); bad = 0; step = r.more ? step + 1 : 0; } else await sleep(AGAIN);
       } catch { if (job !== me) return; bad++; await sleep(LATER); }
       if (job !== me) return;
     }

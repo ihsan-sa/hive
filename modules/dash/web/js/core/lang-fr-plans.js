@@ -35,6 +35,8 @@ export default {
   "Together": "Ensemble",
   "No work": "Aucun travail",
   __patterns: [
+    [/^(\S+) comes back first, (.+)\.$/, (_, n, w) => `${n} revient en premier, ${at(w)}.`],
+    [/^It comes back in full ([^,]+)\.$/, (_, w) => `Il revient en entier ${at(w)}.`],
     // one plan's line (planRuns)
     [/^Used up until it resets (.+)$/, (_, w) => `Épuisé jusqu'à sa réinitialisation ${at(w)}`],
     [/^Runs out (.+) at this pace(?:, at its (\d+)% line)?$/, (_, w, p) => `S'épuise ${at(w)} à ce rythme${p ? `, à sa ligne d'arrêt de ${p} %` : ""}`],
@@ -53,6 +55,8 @@ export default {
     [/^The starter can use (.+) again\. New runs go to the first account in your order that has room\.$/, "Le démarreur peut de nouveau utiliser $1. Les nouvelles exécutions vont au premier compte de ton ordre qui a de la marge."],
     // the usage page's graph: what the work came to
     [/^(\$[\d.,\s]+) at list prices$/, "$1 aux tarifs publics"],
+    [/^(\$[\d.,\s]+) at list prices, last 7 days$/, "$1 aux tarifs publics, 7 derniers jours"],
+    [/^Work done: (\$[\d.,\s]+) today, (\$[\d.,\s]+) since Monday, at API list prices\. The plans cost the same whatever this says\.$/, "Travail effectué : $1 aujourd'hui, $2 depuis lundi, aux tarifs publics de l'API. Tes abonnements coûtent la même chose, quel que soit ce montant."],
     [/^Together (\$[\d.,\s]+)$/, "Ensemble $1"],
     [/^Other (\$[\d.,\s]+)$/, "Autres $1"],
   ],

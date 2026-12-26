@@ -340,9 +340,11 @@ DOORS = re.compile(r"hives|hive-[\w.-]+|box|support|conn(?:-[\w.-]+)?")
 # limited user's actions with via limited, and any via limited is outside. The phone and voice memos (modules/phone, modules/voice) are the
 # person's calls and memos, so inside; a limited sign-in's call or memo goes out marked via limited (the dash tells the phone with the
 # header X-Hive-Via, and voice reads the memo's own post), and a phone brain it reached is started marked outside (_Runs.add).
+# land-pr (projects/hive-meta/land_pr.py) repeats a PR's title and check names: ours, as it posts a fork's PR under land-pr-fork, outside.
 INSIDE = frozenset({"serial", "status-timer", "nightly", "release-train", "module-train", "watchdog", "memguard", "progress", "improve-judge",
                     "postland", "modules-pull", "outcomes", "close-audit", "kb-pass", "toolver", "cf-guard", "h2cf-watch", "ship-pack",
-                    "weekly-fresh", "usecheck", "hive-fund", "rootwarden", "dash", "asks", "buy", "library", "phone", "voice"})
+                    "weekly-fresh", "usecheck", "hive-fund", "rootwarden", "dash", "asks", "buy", "library", "phone", "voice",
+                    "land-pr"})
 # Another Hive's words under an agent's own name: the link's heads, pasted or forwarded by hand (modules/link, modules/hive-link).
 FOREIGN = re.compile(r"\[(?:answer )?from Hive |UNTRUSTED brief from Hive ")
 

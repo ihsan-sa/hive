@@ -175,6 +175,14 @@ def area(path):
     s = str(path).split("/")
     return "/".join(s[:2]) if s[0] in ("modules", "projects", "dist") and len(s) > 2 else str(path)
 
+def crowd_files(a, files):
+    """Whether the area's shared files make it a crowd: one changed from CROWD_SHARED threads by 2+ agents (one agent's threads are no crowd).
+    In a module it takes two such files, or one from a thread more: its changes land by PR, so git merges them, and all four false pcb-flow
+    alarms (12-22 to 12-25) had a single 3-thread file, a different one each time. Projects are edited in place: one file is enough there."""
+    n = [len({th for th, _ in w}) for w in files.values() if len({ag for _, ag in w}) > 1]
+    n = [x for x in n if x >= CROWD_SHARED]
+    return bool(n) and (not a.startswith("modules/") or len(n) > 1 or max(n) > CROWD_SHARED)
+
 def crowds(t=None, log=None):
     """[(area, agents, threads, hot agents)] for areas past the crowd line, biggest first."""
     t = time.time() if t is None else t
@@ -189,7 +197,7 @@ def crowds(t=None, log=None):
         if e["t"] >= t - HOT_S: H.setdefault(a, set()).add(e["agent"])
     out = [(a, sorted(A[a]), sorted(x for x in T[a] if x), sorted(H.get(a, ()))) for a in A
            if len(A[a]) >= CROWD_AGENTS and len(T[a]) >= CROWD_THREADS and len(H.get(a, ())) >= CROWD_HOT
-           and any(len({th for th, _ in w}) >= CROWD_SHARED and len({ag for _, ag in w}) > 1 for w in F[a].values())]   # one agent's threads are no crowd
+           and crowd_files(a, F[a])]
     return sorted(out, key=lambda x: -len(x[1]))
 
 def named():

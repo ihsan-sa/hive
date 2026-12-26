@@ -9,6 +9,7 @@ import { mount } from "./chipview.js";
 import { gerberRecipe } from "./gerberdraw.js";
 import { notesOn, roomsOn } from "./placed.js";
 import { rulerOn } from "./ruler.js";
+import { fabOn } from "./fabget.js";
 import { pickCard, act, link, findRoom, findKey } from "./card.js";
 import { follow } from "./notelist.js";
 import { pack } from "./chip.js";
@@ -128,6 +129,7 @@ async function layout(F, data, args, was, ger, own) {
 
   // ---- what these files are, and whether the board has moved on
   const files = h("div", { class: "ger-files dgn-scr" }), G = room("files", "Files", files); G.node.classList.add("ger-room"); G.node._open = () => paintFiles();
+  const D = own ? null : fabOn(F, stage, st.pcbPath, () => !st.rev && from.has ? state().slice(1, 3) : null);
   pill.addEventListener("click", () => G.show(G.node.hidden));
   const n = () => sum ? sum.count || 0 : 0, some = k => sum && sum[k] || [], both = xs => xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs.at(-1), times = v => v ? ago(v * 1000) : "";
   const broken = () => own ? data.cut || [] : some("cut"), cutOff = f => `${f} stops before its end, so part of it may be missing.`;   // it was drawn as far as it goes
@@ -159,7 +161,7 @@ async function layout(F, data, args, was, ger, own) {
       extra.length ? `The saved files also have ${both(extra)}, which the board doesn't give` : ""].filter(Boolean).map(dot).concat(ends);
   }
   const lag = on => { if (on === late) return; late = on; paintPill(); notes.tell(on ? tr("The saved files changed") : ""); };   // the pill is out of the way while a comment is written, so the line over the box says it
-  function paintPill() { const [tone, words] = state(); pill.dataset.t = tone; pill.replaceChildren(h("i", { "aria-hidden": "true" }), h("span", null, words)); if (!G.node.hidden) paintFiles(); }
+  function paintPill() { const [tone, words] = state(); pill.dataset.t = tone; pill.replaceChildren(h("i", { "aria-hidden": "true" }), h("span", null, words)); if (!G.node.hidden) paintFiles(); if (D) D.again(); }
   /** One difference on the drawing. nth: which of its places, or none for all of them at once. */
   const flyTo = (c, nth) => { const s = from.stored ? ger.shift : [0, 0], bs = c.boxes && c.boxes.length ? c.boxes : [c.where], l = from.stored ? by.get(c.layer) || by.get(c.board) : by.get(c.board) || by.get(c.layer);
     if (hit || light) letGo(); if (l && ger.mode !== "layers" && (l.side === "inner" || !["copper", "silk", "mask"].includes(l.role))) turn("layers"); else if (l && ger.mode !== "layers" && l.side && l.side !== ger.mode) turn(l.side); if (l && ger.mode === "layers" && !on(l)) { set(l, true); paintLayers(); }
@@ -204,8 +206,8 @@ async function layout(F, data, args, was, ger, own) {
   }
   check(args); parts();
   const pane = {
-    node: stage, tools: [seg, named && findB, G.button, R.button, ...notes.tools], zoom: { in: () => V.zoom(1.5), out: () => V.zoom(1 / 1.5), fit: () => V.fit() }, notes: { open: notes.open, load: notes.load },
-    at: () => ({ view: V.view(), hit, light, ruler: R.at(), shift: ger.shift }), room: name => name === "comments" ? notes.toggle(true) : name === "find" ? find.show(true) : { layers: L, files: G }[name]?.show(true, true),
+    node: stage, tools: [seg, named && findB, G.button, D && D.button, R.button, ...notes.tools], zoom: { in: () => V.zoom(1.5), out: () => V.zoom(1 / 1.5), fit: () => V.fit() }, notes: { open: notes.open, load: notes.load },
+    at: () => ({ view: V.view(), hit, light, ruler: R.at(), shift: ger.shift }), room: name => name === "comments" ? notes.toggle(true) : name === "find" ? find.show(true) : { layers: L, files: G, download: D }[name]?.show(true, true),
     V, shown: () => { V.resize(); held(); R.draw(); notes.shown(); }, moved: () => V.settle(), net: net => look({ net }), focus: refs => look({ part: refs[0] }),
     /** The poll's word of the files beside the board: other ones than are drawn here are read in, once, and after a comment that is being written. */
     heard(s) {
