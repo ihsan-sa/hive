@@ -11,6 +11,10 @@ Vectors live in one store keyed by a hash of the exact text that was embedded, s
 (the live one, a snapshot). A passage whose text has no vector yet is simply not in the answer.
 CPU only. The vectors are fp16 on disk and memory-mapped; the product runs in chunks, never as one fp32 matrix."""
 import array, ctypes, os, signal
+# Every search runs in a thread of its own, and glibc gives threads up to 8 memory pools per core, each keeping some of what
+# it freed: 0.8 GB after a start became 1.3 GB in 6 hours (a084d, 2026-12-27). Two pools (M_ARENA_MAX), set before any thread starts.
+try: ctypes.CDLL("libc.so.6").mallopt(-8, int(os.environ.get("KB_DENSE_ARENAS", 2)))
+except (OSError, AttributeError): pass   # not glibc
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
 os.environ.setdefault("OMP_NUM_THREADS", "2"); os.environ.setdefault("MKL_NUM_THREADS", "2")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false"); os.environ.setdefault("HF_HUB_OFFLINE", "1")

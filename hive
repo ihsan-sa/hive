@@ -433,6 +433,34 @@ def done_needs_told(row, p):
     except OSError: pass
     return False
 
+DONE_NEEDS_ASKED = re.compile(r"^\W*(?:Needs the person|For you)\b", re.M | re.I)
+
+def done_needs_theirs(row, p):
+    """The wait is the poster's own: they own the row's ask, wrote the post it names, or asked the person something in this thread in the last
+    DONE_NEEDS_OLD_D days. Anyone else has nothing to close (Done-warning read 12-21..12-27, projects/hive-meta/person.md: 62 of 82 warnings
+    went to agents who had asked nothing there, and 48 of those led to nothing). A board that can't be read warns."""
+    me, th = str(p.get("from") or ""), str(p.get("thread") or "")
+    if row.get("ask"):
+        try:
+            sys.path.insert(0, str(CORE)); import asks as A
+            if (A.ledger().get(row["ask"]) or {}).get("owner") == me: return True
+        except Exception: pass
+    since = time.time() - DONE_NEEDS_OLD_D * 86400
+    try:
+        with open(BOARD) as fh:
+            for line in fh:
+                if me not in line or th not in line: continue
+                try: q = json.loads(line)
+                except ValueError: continue
+                if q.get("from") != me or q.get("thread") != th: continue
+                if row.get("post") and q.get("id") == row["post"]: return True
+                if "@person" not in (q.get("to") or ()) and not DONE_NEEDS_ASKED.search(f"{q.get('text') or ''}\n{q.get('reason') or ''}"): continue
+                try:
+                    if dt.datetime.fromisoformat(str(q.get("at"))).timestamp() >= since: return True
+                except ValueError: continue
+    except OSError: return True
+    return False
+
 def done_needs_say(p, text, closes=()):
     """For a running agent: a post whose stop line is Done: in a thread whose Needs-you summary row still waits on the person gets a
     warning, since the bar then says finished while the summary says waiting, and the lint flags it stale (hive-meta Person rung 120,
@@ -442,8 +470,9 @@ def done_needs_say(p, text, closes=()):
     if not re.match(r"Done\s*:", last, re.I): return None
     try: rows = json.loads((HOME / "needs-you.json").read_text()).get("waiting") or []
     except (OSError, ValueError, AttributeError): return None
-    row = next((r for r in rows if isinstance(r, dict) and r.get("thread") == p.get("thread") and r.get("ask") not in set(closes) and not done_needs_standing(r, p)), None)
-    if not row or done_needs_told(row, p): return None
+    row = next((r for r in rows if isinstance(r, dict) and r.get("thread") == p.get("thread") and r.get("ask") not in set(closes)
+                and not done_needs_standing(r, p) and not done_needs_told(r, p) and done_needs_theirs(r, p)), None)
+    if not row: return None
     what = " ".join(str(row.get("action") or "").split())[:120]
     return (f"hive post: this post ends Done:, but the person's summary still waits on them in this thread ({what}). "
             "If that is still theirs, end with `Needs the person:` and what is left, so the bar and the summary agree; "
@@ -456,6 +485,14 @@ def first_reply_say(p):
     try:
         import promises
         return promises.on_post(p)
+    except Exception: return None
+
+def gap_say(p):
+    """For a running agent whose question for the person leans on a line, link or file that stands nowhere (askgap.py, 12270145f3c9)."""
+    if not HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")): return None
+    try:
+        import askgap
+        return askgap.on_post(p, posts())
     except Exception: return None
 
 def land_say(p):
@@ -1025,6 +1062,7 @@ def cmd_post(a):
     if not a.as_ and (w := served_say(p)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := srcfresh_say(p)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := first_reply_say(p)): print(w, file=sys.stderr, flush=True)
+    if not a.as_ and (w := gap_say(p)): print(w, file=sys.stderr, flush=True)
     if not a.as_ and (w := done_needs_say(p, text, getattr(a, "done", None) or ())):
         print(w, file=sys.stderr, flush=True)
         try:  # counted, so whether the warning moves anyone can be read (hive-meta Person ladder, 12-13 read)

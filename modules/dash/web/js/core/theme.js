@@ -7,7 +7,7 @@ const bar = t => document.querySelectorAll("meta[name=theme-color]").forEach(m =
 export function getTheme() { const t = localStorage.getItem(KEY); return t === "light" || t === "dark" ? t : "auto"; }
 export function setTheme(t) {
   const r = document.documentElement;
-  if (t === "auto") { delete r.dataset.theme; localStorage.removeItem(KEY); } else { r.dataset.theme = t; localStorage.setItem(KEY, t); }
+  if (t === "auto") { delete r.dataset.theme; localStorage.removeItem(KEY); } else { r.dataset.theme = t; try { localStorage.setItem(KEY, t); } catch (e) {} }   // no room to keep it: it lasts until the page is loaded again
   bar(t); dispatchEvent(new Event("themechange"));
 }
 export function cycleTheme() { const i = THEMES.findIndex(x => x[0] === getTheme()); setTheme(THEMES[(i + 1) % 3][0]); }

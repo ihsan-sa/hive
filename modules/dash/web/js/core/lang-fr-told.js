@@ -26,6 +26,7 @@ const SELF = {
   "Careful": "Attention",
   "It's right when": "C'est bon quand",
   "Not settled in the design": "Pas encore décidé dans la conception",
+  "The design has changed since this guide was last checked.": "La conception a changé depuis la dernière vérification de ce guide.", "These steps may be out of date:": "Ces étapes ne sont peut-être plus à jour :", "It isn't known which steps that touches.": "On ne sait pas quelles étapes sont touchées.", "may be out of date": "peut-être plus à jour", "This step may be out of date": "Cette étape n'est peut-être plus à jour", "The design has changed since somebody last checked this step.": "La conception a changé depuis la dernière vérification de cette étape.",
   "not bought yet": "pas encore acheté",
   "Bought:": "Acheté :",
   "Arrives": "Arrive",
@@ -43,6 +44,7 @@ const SELF = {
   "Drag a part to move it. Drag beside it to turn the view. Esc stops.": "Fais glisser une pièce pour la déplacer. Fais glisser à côté pour tourner la vue. Échap arrête.",
   "See it as it would look once it is made": "Voir à quoi ça ressemblera une fois fabriqué",
   "Real look": "Aspect réel",
+  "The graphics card is busy. A sharper picture comes once it is free.": "La carte graphique est occupée. Une image plus nette arrivera dès qu’elle sera libre.",
   // a script that waits for a yes (ui/quick.js, ui/stepask.js)
   "Open the script": "Ouvrir le script",
   "Read the whole script": "Lire tout le script",

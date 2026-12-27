@@ -26,6 +26,7 @@ const SELF = {
   "Careful": "Hati-hati",
   "It's right when": "Sudah benar jika",
   "Not settled in the design": "Belum diputuskan di desain",
+  "The design has changed since this guide was last checked.": "Desain sudah berubah sejak panduan ini terakhir diperiksa.", "These steps may be out of date:": "Langkah-langkah ini mungkin sudah usang:", "It isn't known which steps that touches.": "Belum diketahui langkah mana yang terpengaruh.", "may be out of date": "mungkin sudah usang", "This step may be out of date": "Langkah ini mungkin sudah usang", "The design has changed since somebody last checked this step.": "Desain sudah berubah sejak langkah ini terakhir diperiksa.",
   "not bought yet": "belum dibeli",
   "Bought:": "Sudah dibeli:",
   "Arrives": "Tiba",
@@ -43,6 +44,7 @@ const SELF = {
   "Drag a part to move it. Drag beside it to turn the view. Esc stops.": "Seret komponen untuk memindahkannya. Seret di sampingnya untuk memutar tampilan. Esc untuk berhenti.",
   "See it as it would look once it is made": "Lihat seperti apa tampilannya setelah jadi",
   "Real look": "Tampilan nyata",
+  "The graphics card is busy. A sharper picture comes once it is free.": "Kartu grafis sedang sibuk. Gambar yang lebih tajam akan muncul setelah kartunya bebas.",
   // a script that waits for a yes (ui/quick.js, ui/stepask.js)
   "Open the script": "Buka skrip",
   "Read the whole script": "Baca seluruh skrip",

@@ -875,8 +875,8 @@ def recap(days):
     return {"days": days, "done": done, "open": open_n, "person": person_n}
 
 def progress_state():
-    """What /api/progress serves. The scoreboard comes from core/progress.py (a few seconds: cached stale, so a page never waits
-    past the first read), with the last snapshots in ~/progress.jsonl as its trend; the rest is read straight from the ledgers."""
+    """What /api/progress serves. The scoreboard comes from core/progress.py (a minute or more on a busy machine: cached stale, and
+    kept on disk over a restart, so a page doesn't wait), with the last snapshots in ~/progress.jsonl as its trend; the rest is read straight from the ledgers."""
     now = time.time(); day = datetime.now(timezone.utc).date().isoformat()
     board = core_json("progress.py", "progress", "--json")
     snaps = []
@@ -1015,6 +1015,79 @@ def record_inklog(d, route):
     try: old = INKLOG.read_text().splitlines()[-(4000 - len(lines)):]
     except OSError: old = []
     INKLOG.write_text("\n".join(old + lines) + "\n")
+    return {"ok": True}
+
+
+_page_errors, _page_errors_lock = {"at": {}, "last": []}, threading.Lock()
+PAGE_ERROR_NAMES = frozenset("Error TypeError ReferenceError SyntaxError RangeError URIError EvalError AggregateError InternalError DOMException AbortError NotFoundError NotAllowedError NotSupportedError InvalidStateError QuotaExceededError SecurityError DataCloneError HierarchyRequestError InvalidCharacterError NetworkError TimeoutError DataError IndexSizeError LoadError".split())
+# The words browsers write their own messages with. Any other word stays only when it stands in the code at the place that failed.
+PAGE_ERROR_WORDS = frozenset("""a access accessed after already an and any appear argument arguments array as assignment at base be been before big call callback called can can't cannot child circular class clone cloned closed configurable
+constant constructor convert converting could currently cyclic dynamically decode declaration defined delete deleted descriptor did does doesn't don't element empty end error evaluating exceeded execute exist expected export extensible failed fetch fetched find for
+found from function get getter global group has have identifier if import imported in index initialization initialize initialized input instance int integer invalid is isn't it iterable iterator json json.parse key left length lexical literal load loading long loop malformed many match maximum
+media missing module must name negative network new no node not null number object of on one only operation or out outside parameter parse permission play position primitive private properties property prototype provided read reading recursion redeclaration regular
+rejection remove removed request requested required response result returned separator sequence set setter size stack storage string strict structure super symbol take target than that the this to token too type undefined
+unexpected unhandled unicode uri use used user valid value variable was when while with without write zero""".split())
+
+
+def page_error_file(path):
+    """(the file on disk, what to call it) of an address a page's error names, or None: only files these pages are made of."""
+    pages = {"/": "index.html", "/index.html": "index.html", "/call/": "call.html", **dict.fromkeys(DISPLAY_PAGES, "display.html")}
+    if not isinstance(path, str) or len(path) > 200: return None
+    if path in pages: return UI_DIR / pages[path], pages[path]
+    if not re.fullmatch(r"/[A-Za-z0-9_./-]+\.(?:js|mjs|css)", path): return None
+    spots = [(UI_DIR, path[1:])]
+    for root, rel in spots:
+        f = (root / rel).resolve()
+        if f.is_relative_to(root.resolve()) and f.is_file(): return f, rel
+    return None
+
+
+def page_error_words(message, near):
+    """A browser's error message with every word that isn't its own or the code's turned into "…": a message can quote what is on the page."""
+    code = set(re.findall(r"[A-Za-z_$][\w$]*", near))
+    def keep(m):
+        w = m[0].replace("’", "'")
+        if w.isspace(): return " "
+        return w if w in "().:'\"" or w.lower() in PAGE_ERROR_WORDS or all(x in code for x in w.split(".")) else "…"
+    out = re.sub(r"\s+|[^\W\d][\w$]*(?:['’.][^\W\d][\w$]*)*|\d\w*|.", keep, message[:300], flags=re.S)
+    return re.sub(r"…[…\s]*…", "…", out).strip()[:200]
+
+
+def record_page_error(d, route, agent=""):
+    """An error a page threw (web/js/core/pageerror.js), as one line in this service's own log, where core/watchdog.py finds the ones that keep
+    coming. It names our file and line and never the page's text. Once a minute for each place, at most 20 in ten minutes."""
+    frames = [f for f in d.get("frames") or [] if isinstance(f, dict)][:4] if isinstance(d.get("frames"), list) else []
+    num = lambda v: v if type(v) is int and 0 <= v < 10**7 else 0
+    place = near = ""
+    for f in frames:
+        got = page_error_file(f.get("file"))
+        if not got: continue
+        line = num(f.get("line")); place = f"{got[1]}:{line}:{num(f.get('col'))}"
+        if got[0] and got[0].suffix != ".html":   # a page goes out with lines added, so its numbers aren't the file's
+            near = "\n".join(got[0].read_text(errors="replace").splitlines()[max(0, line - 3):line + 2])
+        break
+    name = d["name"] if isinstance(d.get("name"), str) and d["name"] in PAGE_ERROR_NAMES else "Error"
+    message = d.get("message") if isinstance(d.get("message"), str) else ""
+    gone = d.get("missing") if isinstance(d.get("missing"), str) else ""
+    text, net = page_error_words(message, near), False
+    if gone:   # a file that didn't come: ours to fix when it isn't on the disk, the connection's doing when it is
+        got = page_error_file(gone); net = bool(got)
+        text = f"{'did not arrive' if got else 'no such file'}: {got[1] if got else gone if re.fullmatch(r'/[A-Za-z0-9_./-]{1,80}[.](?:js|mjs|css)', gone) else '…'}"
+    elif name in ("AbortError", "NetworkError") or re.match(r"Failed to fetch|Load failed|NetworkError|The network connection was lost", message): net = True
+    if not place and not text: raise ValueError("no error")
+    page = page_error_file(d.get("page")); view = d.get("view") if isinstance(d.get("view"), str) and re.fullmatch(r"[A-Za-z~_-]{1,20}", d["view"]) else ""
+    where = (page[1] if page else "a page") + (f" #{view}" if view else "")
+    ua = agent or ""; browser = next((n for k, n in (("Headless", "headless"), ("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("CriOS/", "Chrome iOS"), ("Safari/", "Safari")) if k in ua), "other")
+    now, key = time.time(), (name, place or text)
+    with _page_errors_lock:
+        at, last = _page_errors["at"], [t for t in _page_errors["last"] if now - t < 600]
+        for k in [k for k, t in at.items() if now - t >= 60]: del at[k]
+        _page_errors["last"] = last
+        if key in at or len(last) > 20: return {"ok": True}
+        at[key] = now; last.append(now); full = len(last) > 20
+    # Without "Error:" the watchdog passes a line by: a dropped connection is no fault in the code.
+    said = "page errors: over 20 in ten minutes, the rest aren't written" if full else f"page {'lost the network' if net else 'error'} {name}{',' if net else ':'} {text or '…'} at {place or 'no known place'} ({where}, {browser}, {route})"
+    print(said, file=sys.stderr, flush=True)
     return {"ok": True}
 
 
@@ -4079,7 +4152,23 @@ class CachedStale(Cached):
             try: self.v = fn(self.v)
             except Exception: self.t = 0
 
-PROGRESS = CachedStale(progress_state, 300)  # the Progress page's data (progress_state above)
+PROGRESS_KEPT = STATE / "progress-page.json"
+
+def progress_read():
+    """progress_state(), written down for progress_kept(): the first read after a restart takes one to two minutes on a busy machine."""
+    v = progress_state()
+    if (v.get("scoreboard") or {"stale": True}).get("stale"): return v   # its scoreboard couldn't be read: the answer on disk is the better one
+    try: write_private(PROGRESS_KEPT, v)
+    except (OSError, TypeError, ValueError): pass
+    return v
+
+def progress_kept():
+    """The Progress page's data as the last run of the app had it, or None: never written, over a day old, or another shape than progress_state() gives."""
+    try: v = json.loads(PROGRESS_KEPT.read_text()); ok = set(v) == {"at", "scoreboard", "snapshots", "asks", "improvements", "outcomes"} and 0 <= time.time() - v["at"] < 86400
+    except (OSError, ValueError, TypeError, KeyError): return None
+    return v if ok else None
+
+PROGRESS = CachedStale(progress_read, 300)  # the Progress page's data
 far_c = CachedStale(far_read, 60); far_c.v, far_c.t = [], 1   # /api/live asks every second and a fresh answer takes the network: it starts from an empty one, so even the first ask doesn't wait
 
 
@@ -4589,12 +4678,54 @@ def live_files_for(thread):
     if not isinstance(names, list): return []
     return [n for n in names if isinstance(n, str) and PROJ_NAME.fullmatch(n) and kb_name_ok(n) and not (PROJECTS / n).is_symlink() and (PROJECTS / n).is_dir()]
 
-LIVE_KEY_NAME = re.compile(r"^_?(netrc|pgpass|shadow|vault|cookies?|auth|keys?|privkey\d*|.+[_-]keys?)$", re.I)
+LIVE_KEY_NAME = re.compile(r"^_?(netrc|pgpass|shadow|vault|cookies?|auth|keys?|(ssh|deploy|priv(ate)?|sign(ing)?|host|server|client|access|master|wg|auth|gpg|pgp|tls|ssl|rsa)?keys?([_-]?(\d+|old|new|bak|backup))?|.+[_-]keys?\d*)$", re.I)
+LIVE_KEY_SUF = {"", ".txt", ".json", ".yaml", ".yml", ".toml", ".cfg", ".ini", ".log", ".dat", ".out", ".csv", ".tsv"}   # endings a login is kept under; key.v and keys.py are code
+_LT = r"(?:\[\w+ removed\]\S*|the machine|a Hive|\S+)"   # one word, or what the scrub put in its place
+LIVE_NETRC = re.compile(rf"(\b(?:machine\s+{_LT}\s+(?:(?:login|account|port)\s+{_LT}\s+){{0,3}}|default\s+(?:(?:login|account|port)\s+{_LT}\s+){{1,3}})passw(?:or)?d\s+)(?:\x22[^\x22\n]*\x22|{_LT})", re.I)   # runs on scrubbed text, so it can only take more away
+_LG = r"\s+(?:#[^\n]{0,400}\n\s*){0,12}"   # the space between two words, with any comments in it; bounded, so a long file can't hang the page
+LIVE_NETRC_C = re.compile(rf"(\b(?:machine{_LG}{_LT}{_LG}(?:(?:login|account|port)\s+{_LT}{_LG}){{0,3}}|default{_LG}(?:(?:login|account|port)\s+{_LT}{_LG}){{1,3}})passw(?:or)?d\s+)(?:\x22[^\x22\n]*\x22|{_LT})((?:[ \t]+#[^\n]*)?)", re.I)   # the same, with comments between the words
+LIVE_NETRC_OLD = re.compile(r"(\bpassw(?:or)?d[ \t]+)(?:\x22[^\x22\n]*\x22|\S+)", re.I)   # an old password left in one of those comments
+
+def live_netrc(text):
+    """The text with the passwords of its netrc login lines hidden, those in the lines' comments too. The plain pattern goes first:
+    the second one takes in whole comments, and a login that starts inside a comment would be missed."""
+    old = lambda t: re.sub(r"#[^\n]*", lambda c: LIVE_NETRC_OLD.sub(r"\1[hidden]", c[0]), t)
+    return LIVE_NETRC_C.sub(lambda m: old(m[1]) + "[hidden]" + old(m[2]), LIVE_NETRC.sub(r"\1[hidden]", text))
 
 def live_text_ok(name):
-    """A file name the link may open as text. One with no ending says nothing about what is in it, so a name logins are kept under stays shut."""
+    """A file name the link may open as text. A name logins are kept under stays shut, with no ending or a plain data one."""
     suf = Path(name).suffix.lower()
-    return suf in LIVE_FILE_TEXT and not (suf == "" and LIVE_KEY_NAME.search(name))
+    return suf in LIVE_FILE_TEXT and not (suf in LIVE_KEY_SUF and LIVE_KEY_NAME.search(Path(name).stem))
+
+# Files attached to the conversation's messages: off unless web.json lists the conversation ("live_attached": ["<thread>"]), a switch apart from
+# live_files. The same two routes read one as files/<the shown message's id>/<name>, under the same rules for names, kinds and scrubbing.
+LIVE_SHOWN = 400   # how many of the newest messages the link sends, and so whose files it may open
+
+def live_attached(thread):
+    """Whether a live link on this conversation opens the files attached to its messages (the default: no)."""
+    w = web_cfg(); on = w.get("live_attached") if isinstance(w, dict) else None
+    return isinstance(on, list) and isinstance(thread, str) and thread in on and live_share_on()
+
+def live_attachments(post):
+    """{name: path} of the files on a shown message (LiveFeed's) that a guest may open: a plain file in the message's own folder, its name
+    unchanged by the scrub, and of a name and kind a project's file opens under."""
+    at = HOME_FILES / str(post.get("dir") or "-")
+    if not re.fullmatch(r"\w+", at.name) or HOME_FILES.is_symlink() or at.is_symlink(): return {}
+    return {n: at / n for n in post.get("own") or [] if "\\" not in n and kb_name_ok(n) and (live_text_ok(n) or live_raw_type(n) or live_layout_type(n))
+            and (at / n).is_file() and not (at / n).is_symlink()}
+
+def live_attached_path(thread, rel):
+    """live_file_path for files/<message>/<name>: only on a message the guest is shown, so never by a folder's name alone."""
+    m = re.fullmatch(r"files/(\w+)/([^/]+)", rel)
+    if not m or not live_attached(thread): return None
+    post = next((x for x in live_feed.get(thread)[0][-LIVE_SHOWN:] if x["id"] == m[1]), None)
+    f = live_attachments(post).get(m[2]) if post else None
+    try: return (f.resolve(strict=True), rel) if f else None
+    except (OSError, RuntimeError): return None
+
+def live_root(got):
+    """The folder a file live_file_path found must still be in when it is opened: its message's own, or its project's."""
+    return HOME_FILES / got[0].parent.name if got[1].startswith("files/") else PROJECTS / got[1].split("/")[1]
 
 def live_file_path(thread, rel):
     """(real path, home-relative path) for a guest's projects/<name>/... on this conversation, or None. Checked part by part:
@@ -4602,6 +4733,7 @@ def live_file_path(thread, rel):
     rel = str(rel or "").strip("/")
     if not rel or len(rel) > 512 or "\0" in rel or "\\" in rel: return None
     parts = rel.split("/")
+    if parts[0] == "files": return live_attached_path(thread, rel)
     if len(parts) < 2 or len(parts) > 16 or parts[0] != "projects" or parts[1] not in live_files_for(thread): return None
     if any(p in ("", ".", "..") or not kb_name_ok(p) for p in parts[1:]): return None
     cur = PROJECTS
@@ -4620,7 +4752,7 @@ def live_file_open(thread, rel):
     S = _share()
     got = live_file_path(thread, rel)
     if not got: return None
-    p, rel = got; top = PROJECTS / rel.split("/")[1]; res = {"path": rel, "name": p.name}
+    p, rel = got; top = live_root(got); res = {"path": rel, "name": p.name}
     if p.is_dir():
         rows, found = [], []
         try:
@@ -4646,7 +4778,7 @@ def live_file_open(thread, rel):
     res["t"] = int(st.st_mtime)
     if raw: res.update(type="pdf" if suf == ".pdf" else "image", size=st.st_size, linked=[]); return res
     if b"\0" in head[:8192]: return None
-    text = S.scrub(redact(head.decode(errors="replace")))
+    text = live_netrc(S.scrub(redact(head.decode(errors="replace"))))
     res.update(type="md" if suf in (".md", ".markdown") else "text", size=st.st_size, linked=[], text=text,
                truncated=st.st_size > KB_TEXT_MAX, version=str(st.st_mtime_ns))
     return res
@@ -4719,14 +4851,16 @@ class LiveFeed:
                 text = S._cut(S.scrub(re.sub(r"^(?:@\S+\s+)+", "", str(p.get("text") or ""))).strip())
                 if who.startswith("guest-"): text = re.sub(r"^\(outside guest via a shared live chat link\.[^)]*\)\s*", "", text)
                 files = [S.scrub(os.path.basename(str(x.get("name") or x.get("path") or "file"))) for x in p.get("files") or [] if isinstance(x, dict)]
+                own = [n for n in files if any(isinstance(x, dict) and x.get("path") == str(HOME_FILES / str(p.get("id")) / n) for x in p.get("files") or [])]
                 if p.get("edit_of"):   # an edited message: the newest words in the first one's place, before the empty check (a blanked edit removes)
                     old = next((x for x in items if x["id"] == p["edit_of"]), None)
                     if old:
                         old["text"], old["files"] = (text, files or old["files"]) if text or files else ("(removed)", [])
+                        if files or not text: old["dir"], old["own"] = p.get("id"), own   # the edit brought its own files, or took them away
                         self.ver[thread] = self.ver.get(thread, 0) + 1
                     continue
                 if not text and not files: continue
-                items.append({"id": p.get("id"), "at": p.get("at"), "from": who, "text": text, "files": files})
+                items.append({"id": p.get("id"), "at": p.get("at"), "from": who, "text": text, "files": files, "dir": p.get("id"), "own": own})
             del items[:-1000]
             if len(self.items) > 50:
                 self.items.pop(next(k for k in self.items if k != thread))
@@ -4744,7 +4878,9 @@ def live_posts(rec, after=""):
     if after:
         ids = [x["id"] for x in items]
         if after in ids: items = items[ids.index(after) + 1:]
-    return {"posts": items[-400:], "waiting": waiting, "ver": ver, "title": rec.get("title") or "A conversation"}
+    on = live_attached(rec["thread"])
+    posts = [{**{k: v for k, v in x.items() if k not in ("dir", "own")}, **({"open": list(live_attachments(x))} if on and x["files"] else {})} for x in items[-LIVE_SHOWN:]]
+    return {"posts": posts, "waiting": waiting, "ver": ver, "title": rec.get("title") or "A conversation", **({"attached": True} if on else {})}
 
 
 LIVE_NEW, LIVE_NEW_LOCK = {}, threading.Lock()   # thread -> when a guest's message last started a new agent there
@@ -4964,7 +5100,7 @@ GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/events": "read",
            "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/phone-tailnet": "config", "/api/share-funnel": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/own-login": "logins", "/api/brand/logo": "read",
            "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/projects": "files", "/api/cad/designs": "files", "/api/cad/file": "files", "/api/cad/thumb": "files", "/api/cad/pcb": "files", "/api/cad/state": "files", "/api/cad/history": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files", "/api/cad/bin": "files", "/api/cad/layout": "files", "/api/cad/series": "files", "/api/cad/diff": "files", "/api/cad/gerbers": "files", "/api/cad/gercheck": "files"}
 POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/share-page-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/cad/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/login-order": "limits", "/api/provider-limit": "limits",
-            "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/inklog": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
+            "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/inklog": "post", "/api/page-error": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
             "/api/signin-codex": "logins", "/api/buy": "logins", "/api/account-key": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/own-login": "logins", "/api/orders/cart": "logins", "/api/brand": "config", "/api/brand/logo": "config"}
 LOCAL_ONLY = {"/api/access", "/api/settings", "/api/import", "/api/mcp-url", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/phone-tailnet", "/api/share-funnel"}  # who may do what is never changed from outside, whatever outside.can says
@@ -5754,7 +5890,7 @@ INDEX = BoardIndex()
 # anything new is refused until someone adds it. It holds a session that says it's a test (the h2_test_<port> cookie); one that drops the cookie
 # is not a test session any more, and this can't tell. On a throwaway dash (HIVE_HOME elsewhere) there's nothing to protect, so it's off.
 TEST_LOCK = os.environ.get("HIVE_TEST_LOCK") == "1" or HOME.resolve() == Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()   # the variable can only turn it on
-TEST_HOLD = {"/api/opened", "/api/inbox-read", "/api/inklog"}   # sent by the page itself as a chat is read: answered, nothing written, so nothing is marked read for the person
+TEST_HOLD = {"/api/opened", "/api/inbox-read", "/api/inklog", "/api/page-error"}   # sent by the page itself as a chat is read: answered, nothing written, so nothing is marked read for the person
 TEST_POSTS = {"/api/post", "/api/thread-meta", "/api/shown", "/api/tier", "/api/kill", "/api/stop", "/api/agent-model", "/api/agent-effort", "/api/cad/notes", "/api/focus", "/api/upload", "/api/loadtime", "/api/work-tiers"} | TEST_HOLD
 TEST_NO_GET = re.compile(r"/api/(export|phone/(?!calls$|rings$)|secrets?\b|shop-signin|own-login|signin|slack-door|share-)")   # reads that do something, or show a secret
 TEST_WORD = re.compile(r"^[\s>*`(]*(?:(?:approve|deny)\s+step\b|(?:conn\s+)?pair\s+[a-z0-9-]+\s+[a-z0-9]{4,16}\s*$|yes:|(?:yes|withdraw)\b\s*(?:\S\s*){0,12}\bstanding\b)", re.I | re.M)
@@ -6686,6 +6822,7 @@ KB_CODE = {".py", ".go", ".js", ".mjs", ".ts", ".tsx", ".css", ".md", ".html", "
 KB_BLOB = re.compile(r"[A-Za-z0-9+/=_-]{40,}")  # a search shows one line, so a key's middle line has none of the marks redact() looks for
 KB_IMAGE = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 KB_RAW_MAX = 200 * 1024 * 1024
+KB_PAGE_MAX = 20 * 1024 * 1024   # a project's page in the preview, whole: half a page doesn't run. redact() takes a second at this size
 # A PDF in the file preview is drawn as page pictures, not in the browser's own viewer (the person, 12011833fefc: a box drawn in the
 # viewer had no page and no picture, and lost its outline on a scroll). ?pdf=info gives its pages' sizes, ?pdf=N one page as a PNG.
 PDF_PAGES_DIR = HOME / ".cache" / "hive-dash" / "pdf-pages"
@@ -7854,7 +7991,6 @@ def delivered():
     except OSError: return set()
 
 
-_LADDER = {"at": 0.0, "rows": {}}
 USAGE = None  # the one Usage, set by serve(): foci_bytes lays its per-session costs on the foci
 
 def foci_costs(act, usage):
@@ -7992,23 +8128,25 @@ def foci_bytes():
     return json.dumps(out if isinstance(out, dict) else {"foci": [], "tags": {}, "error": "focus.py gave nothing"}).encode()
 foci_c = CachedStale(foci_bytes, 20)  # stale, not Cached: at nice 15 focus.py took 2 to 9 s on a cold read, and every page that opened then waited on it (design round 2026-11-09)
 
-def ladder_now(ttl=20):
-    """Each focus's open rung and counts, live from core/goals.py (0.1 s), by row name. The 30-minute summary carries the same fields and lags
-    while agents tick rungs, so the Work page's Next comes from here. {} when goals can't answer."""
-    if time.time() - _LADDER["at"] > ttl:
-        d = core_json("goals.py", "--json", timeout=20) or {}
-        _LADDER.update(at=time.time(), rows={r["name"]: {k: r.get(k) for k in ("rung", "rungs_done", "rungs_left")} for r in d.get("rows", []) if isinstance(r, dict) and r.get("name")})
-    return _LADDER["rows"]
+def ladder_rows():
+    """Each focus's open rung and counts, from core/goals.py (5 to 20 s on a busy machine), by row name, after the time that read began. The 30-minute
+    summary carries the same fields and lags while agents tick rungs, so the Work page's Next comes from here. A read that failed keeps the last good
+    rows and their time."""
+    at, d = time.time(), core_json("goals.py", "--json", timeout=60)
+    if not isinstance(d, dict): return ladder_c.v
+    return at, {r["name"]: {k: r.get(k) for k in ("rung", "rungs_done", "rungs_left")} for r in d.get("rows", []) if isinstance(r, dict) and r.get("name")}
 
     f = HOME / "needs-you.json"
     if not f.exists(): return b'{"absent": true}'  # needs_you.py writes it, atomically, every 30 min
     raw = f.read_bytes()
     try:
-        d = json.loads(raw); live = ladder_now()
+        d = json.loads(raw); at, live = ladder_c.get()
+        if at <= f.stat().st_mtime: live = {}   # read before this summary was written (nobody had the page open for a while): its own rungs are newer
         for st in d.get("states") or []:
             if isinstance(st, dict) and st.get("key") in live: st.update(live[st["key"]])
         return json.dumps(d).encode() if live else raw
     except (ValueError, AttributeError): return raw
+ladder_c = CachedStale(ladder_rows, 60); ladder_c.v, ladder_c.t = (0, {}), 1   # starts from no rows, so nobody waits, not even the first after a restart: the summary's own rungs show until the read is in
 
 AWAY = {}   # core/away.py, loaded once
 
@@ -10192,13 +10330,13 @@ SHOP = ShopSignin()
 
 class CartRun:
     """The order card's press (goal-to-board G10a, part D): core/cartrun.py puts one packed board order in the factory's cart, in the kept sign-in, outside the
-    sandbox. Also fetches the Chrome it runs in and signs the Hive out of the factory. Nothing here pays: the run stops at the cart, and the card's link is the
+    sandbox. Also adds or updates the module that does it, fetches the Chrome it runs in and signs the Hive out of the factory. Nothing here pays: the run stops at the cart, and the card's link is the
     factory's own cart page. One thing at a time. Who may press is the handler's shop_person()."""
     CART, RUN_S = "https://cart.jlcpcb.com/shopcart/cart", 1290       # the run ends itself within 21 min
     FACTS = ("layers", "size", "bom", "parts", "bytes")
     SAID = ("state", "code", "maybe", "step", "at", "items", "total", "currency", "baking", "unchecked", "unseen", "layers", "size")
 
-    def __init__(self): self.lock, self.busy, self.oid, self.job, self.last, self.chrome = threading.Lock(), "", None, None, {}, None
+    def __init__(self): self.lock, self.busy, self.oid, self.job, self.last, self.chrome, self.no_module = threading.Lock(), "", None, None, {}, None, ""
 
     def core(self):
         m = shoplock()
@@ -10211,6 +10349,29 @@ class CartRun:
         if not shutil.which("systemd-run"): return run
         return ["systemd-run", "--user", "--quiet", "--collect", "--pipe", f"--unit=hive-cart-{int(time.time())}-{secrets.token_hex(3)}", "-p", "MemoryMax=1500M", "-p", f"RuntimeMaxSec={life}",
                 f"--setenv=HOME={HOME}", f"--setenv=PATH={os.environ.get('PATH', '/usr/bin:/bin')}", *run]
+
+    def module(self):
+        """What the card says of the module that fills the cart, or None when it can: `is` missing or old (from before it could), `busy` while the Hive's update runs,
+        `err` when adding it or the update didn't help. The update restarts this app, so the press is remembered on disk."""
+        d, asked = HOME / "modules/jlc-cart", STATE / "cart-module-asked"
+        if (d / "cart_fill.mjs").is_file(): return None
+        if not d.is_dir(): return {"is": "missing", "busy": False, "err": self.no_module}
+        try: ago = time.time() - asked.stat().st_mtime
+        except OSError: ago = None
+        busy = update_view()["running"] or (STATE / "update-now").exists() and ago is not None and ago < 120 or ago is not None and ago < 5
+        return {"is": "old", "busy": busy, "err": "still" if ago is not None and ago < 86400 and not busy else ""}
+
+    def get_module(self):
+        what = self.module()
+        if not what: raise ValueError("the JLCPCB module is already here: read the page again")
+        if what["busy"]: raise ValueError("the Hive is being updated now: wait for it to end")
+        if what["is"] == "missing": return self.begin("module", None, self.adding)
+        update_do("install"); (STATE / "cart-module-asked").write_text("")
+
+    def adding(self):
+        self.no_module = ""
+        try: module_do("add", "jlc-cart")
+        except (ValueError, OSError, subprocess.SubprocessError) as e: self.no_module = short(str(e), 300) or "it couldn't be added"
 
     def kept(self, m=None):
         """Whether a factory sign-in, finished or not, is on this disk, so it can be deleted. Not on its maker's own machine."""
@@ -10243,8 +10404,8 @@ class CartRun:
             r = {**last, **({"maybe": True} if r.get("maybe") or r.get("state") == "filled" else {})}
         return {k: r[k] for k in self.SAID if k in r}
 
-    def view(self, v):
-        """orders_view() for the owner's own app, with what each packed order can do."""
+    def view(self, v, setup=""):
+        """orders_view() for the owner's own app, with what each packed order can do. setup: the owner still has a step to do in Settings (own_login)."""
         m = self.core()
         if not m or not m.cartpack.on() or not isinstance(v.get("orders"), list): return v
         orders = []
@@ -10255,19 +10416,23 @@ class CartRun:
                 o = {**o, "cart": {"pack": p["sha"], "facts": {k: p["facts"][k] for k in self.FACTS if k in p["facts"]}, "options": {k: x for k, x in opts.items() if k not in said}, "said": said, "run": self.ran(m, o["id"])}}
             orders.append(o)
         if not any("cart" in o for o in orders if isinstance(o, dict)): return v
+        if setup: return {**v, "orders": orders, "cart": {"setup": setup}}
         try: chrome = json.loads(subprocess.run([sys.executable, "-I", str(HOME / "core/shopchrome.py"), "state"], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL).stdout)
         except (OSError, subprocess.SubprocessError, ValueError): chrome = {}
-        with self.lock: busy, fetch = self.busy, self.chrome
-        return {**v, "orders": orders, "cart": {"why": self.why(m), "url": self.CART, "signed": any(m.there(p) for p in m.PROFILES + m.COOKIES) and bool(SHOP.signed_log().get("jlc")), "kept": self.kept(m), "busy": busy,
+        mod = self.module()
+        with self.lock: busy, fetch = self.busy or ("module" if mod and mod["busy"] else ""), self.chrome
+        return {**v, "orders": orders, "cart": {"why": self.why(m), "module": mod, "url": self.CART, "signed": any(m.there(p) for p in m.PROFILES + m.COOKIES) and bool(SHOP.signed_log().get("jlc")), "kept": self.kept(m), "busy": busy,
                                                 "chrome": {"have": str(chrome.get("have") or ""), "bytes": chrome.get("bytes") or 0, "fetch": fetch}}}
 
     def act(self, d):
         m, do = self.core(), d.get("do") or "fill"
         if not m: raise ValueError("this Hive's core is older than its app: update it first")
         if do == "signout": return self.sign_out(m)
-        if do not in ("fill", "chrome"): raise ValueError("fill, chrome or signout")
+        if do not in ("fill", "chrome", "module"): raise ValueError("fill, chrome, module or signout")
         if why := self.why(m): raise ValueError(why)
         if not may_be_boxed() and not m.makers(): raise ValueError("filling the cart needs the sandbox on")
+        if do == "module": self.get_module(); return {"ok": True}
+        if self.module(): raise ValueError("this Hive needs the newest JLCPCB module first: read the page again")
         if do == "chrome": self.begin("chrome", None, self.fetching); return {"ok": True}
         oid, sha = d.get("id"), d.get("pack"); p = self.pack(m, oid)
         if not p or p["sha"] != sha: raise ValueError("this order's files or choices changed since you opened the page: read the card again")
@@ -10276,7 +10441,7 @@ class CartRun:
 
     def begin(self, what, oid, job):
         with self.lock:
-            if self.busy: raise ValueError({"fill": "a cart is being filled now: wait for it to end", "chrome": "the browser is being fetched now: wait for it to end", "signout": "this Hive is signing out now: try again in a moment"}[self.busy])
+            if self.busy: raise ValueError({"fill": "a cart is being filled now: wait for it to end", "chrome": "the browser is being fetched now: wait for it to end", "module": "the JLCPCB module is being added now: wait for it to end", "signout": "this Hive is signing out now: try again in a moment"}[self.busy])
             self.busy, self.oid, self.job = what, oid, (mine := object())
             if what == "chrome": self.chrome = {"t": "fetching", "done": 0, "of": 0}
         def go():
@@ -11774,7 +11939,6 @@ def serve(port):
     if port == int((web_cfg() or {}).get("port") or 8077): L = designlist_mod(); L.warm.start(L, cad_mod(), kb_parts_ok, kb_path)   # designs drawn before they are opened; the live app only, not a copy an agent tries out
     threading.Thread(target=files_tmp_sweep, daemon=True).start()   # .upload-* a crash left in a Projects folder
     deliv_c = Cached(delivered_view, 2.5)
-    # Both run hundreds of git calls or the ladder's checks: seconds inside this busy process, so a page gets the last answer while a new one is read.
     def _goals():   # the home page's Goals list (goals_view.py): this machine's file, loaded by path; the release leaves it out, so no list shows there
         f = Path(__file__).resolve().with_name("goals_view.py")
         if not f.is_file(): return {"present": False, "goals": []}
@@ -11830,7 +11994,7 @@ def serve(port):
             if modified: self.send_header("Last-Modified", modified)
             if cookie: self.send_header("Set-Cookie", cookie)
             # Board text is written by agents: the page takes nothing from elsewhere and sends nothing anywhere.
-            framing = "; frame-ancestors 'self'" if framed_here else "" if self.route == "open" else "; frame-ancestors 'none'" if not (self.route != "open" and "post" in self.can and word_shell()) else "; frame-ancestors " + " ".join(word_shell())  # the page can post as the person, so it can't sit in someone's frame; a TV page may sit in this site's own (the deck's single screen)
+            framing = "; frame-ancestors " + " ".join(("'self'", *(framed_here == "page" and word_shell() or ()))) if framed_here else "" if self.route == "open" else "; frame-ancestors 'none'" if not (self.route != "open" and "post" in self.can and word_shell()) else "; frame-ancestors " + " ".join(word_shell())  # the page can post as the person, so it can't sit in someone's frame; a TV page may sit in this site's own (the deck's single screen)
             frames = ""
             if self.route != "open" and ct.startswith("text/html") and "post" in self.can and (rb := word_shell("word_composer")): frames += " " + " ".join(rb)   # root's box in place of the composer (k3014)
             self.send_header("Content-Security-Policy", "default-src 'none'; connect-src 'self'; frame-src 'self'; manifest-src 'self'; worker-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'".replace("frame-src 'self'", "frame-src 'self'" + frames) + framing)
@@ -11972,12 +12136,12 @@ def serve(port):
             self.wfile.write(b)
 
         def send_kb_page(self, f):
-            """A project's html page, for the preview to frame (?view=1), or its .svg for an <img>: redacted like any text, then served under the same sandbox as one from a post (R111)."""
-            if f.stat().st_size > KB_TEXT_MAX: return self.send_error(404)
-            try: body = redact(kb_bytes(f, KB_TEXT_MAX).decode(errors="replace")).encode()
+            """A project's html page, for the preview to frame (?view=1), or its .svg for an <img>: redacted like any text, then served under the same sandbox as one from a post (R111).
+            One over KB_PAGE_MAX is a line that says so: a 404 looked like a file that is gone."""
+            size = f.stat().st_size; big = size > KB_PAGE_MAX; svg = f.suffix.lower() == ".svg" and not big
+            try: body = f'<!doctype html><meta charset="utf-8"><p style="font: 16px system-ui; margin: 2em">This page is {size / 1048576:.0f} MB, too big to show here. Download it instead.</p>'.encode() if big else redact(kb_bytes(f, KB_PAGE_MAX).decode(errors="replace")).encode()
             except OSError: return self.send_error(404)
-            svg = f.suffix.lower() == ".svg"
-            self.send_response(200)
+            self.send_response(413 if big else 200)
             self.send_header("Content-Type", "image/svg+xml; charset=utf-8" if svg else "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Content-Disposition", "inline")
@@ -12228,16 +12392,16 @@ def serve(port):
                 return self.send(json.dumps({**live_posts(rec, after if re.fullmatch(r"[0-9a-f]{6,20}", after) else ""),
                                              "me": "" if owner else SHARE_LINKS.guest_name(email), "owner": owner,
                                              "files": live_files_for(rec.get("thread"))}, default=str).encode(), J)
-            if sub in ("/api/kb/open", "/api/kb/raw"):   # the preview panel's reads, only inside this conversation's projects (live_files, off by default)
+            if sub in ("/api/kb/open", "/api/kb/raw"):   # the preview panel's reads, only inside this conversation's projects and its messages' files (live_files, live_attached; off by default)
                 rel = (q.get("path") or [""])[0]
-                if not live_files_for(rec.get("thread")): return self.send_error(404)
+                if not live_files_for(rec.get("thread")) and not live_attached(rec.get("thread")): return self.send_error(404)
                 if sub == "/api/kb/open":
                     try: got = live_file_open(rec.get("thread"), rel)
                     except (OSError, ValueError): got = None
                     return self.send(json.dumps(got).encode(), J) if got else err(404, "not found")
                 got = live_file_path(rec.get("thread"), rel)
                 if not got or not live_raw_type(got[0].name): return self.send_error(404)
-                f, root = got[0], (PROJECTS / got[1].split("/")[1]).resolve(); is_pdf = f.suffix.lower() == ".pdf"; part = (q.get("pdf") or [""])[0]
+                f, root = got[0], live_root(got).resolve(); is_pdf = f.suffix.lower() == ".pdf"; part = (q.get("pdf") or [""])[0]
                 if is_pdf and part:   # the panel draws a PDF page by page; a failure says nothing of the paths here, as send_pdf_part's words would
                     try:
                         if f.stat().st_size > KB_RAW_MAX: raise ValueError("too big")
@@ -12245,9 +12409,9 @@ def serve(port):
                     except (ValueError, OSError, subprocess.SubprocessError): return err(404, "that page couldn't be drawn")
                     return self.send(out, "application/json" if part == "info" else "image/png", cache="no-store")
                 return self.send_kb_raw(rel, is_pdf and q.get("view") == ["1"], f=f, root=root)
-            if sub in ("/api/cad/layout", "/api/cad/bin"):   # a chip layout in the preview panel: the same projects, read only; what goes wrong is said without a path
+            if sub in ("/api/cad/layout", "/api/cad/bin"):   # a chip layout in the preview panel: the same files, read only; what goes wrong is said without a path
                 th, arg = rec.get("thread"), lambda k: (q.get(k) or [""])[0]
-                if not live_files_for(th): return self.send_error(404)
+                if not live_files_for(th) and not live_attached(th): return self.send_error(404)
                 try: got = live_layout(th, arg("path")) if sub == "/api/cad/layout" else live_pack(th, arg("path"), arg("key"), arg("f"))
                 except designlist_mod().chipfile.Busy: return err(503, "another layout is being read; try again in a minute")
                 except (ValueError, OSError, RuntimeError, LookupError, subprocess.SubprocessError): return err(404, "that layout couldn't be drawn")
@@ -12721,8 +12885,9 @@ def serve(port):
             elif u.path == "/api/signin-codex":
                 self.send(json.dumps(CODEX.view()).encode(), J)
             elif u.path == "/api/orders":
-                v = orders_view()
-                self.send(json.dumps(CART.view(v) if self.shop_person() else v).encode(), J)
+                v, may = orders_view(), self.shop_person()
+                setup = own_login()["step"] if not may and self.shop_person(out=True) else ""   # a new Hive: the card points to the steps in Settings
+                self.send(json.dumps(CART.view(v, setup) if may or setup else v).encode(), J)
             elif u.path == "/api/buy":   # Settings > Buying; the phrase and link only to the person's own signed-in app (warden 112409231096)
                 self.send(json.dumps({**LINKIN.view(show=self.buy_person()), "shop_here": self.shop_person(), "shop_kept": self.shop_person(out=True) and CART.kept(),
                                       "shop_own": own_login()["step"] if self.shop_person(out=True) else ""}).encode(), J)
@@ -13019,7 +13184,7 @@ def serve(port):
                 try: return self.send(json.dumps(share_link(d, self.signer or self.route)).encode(), J)
                 except KeyError: return self.send_error(404)
                 except ValueError as e: return self.deny(400, str(e))
-            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/opened", "/api/checklist", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/phone-tailnet", "/api/share-funnel", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/own-login", "/api/orders/cart", "/api/brand", "/api/slack-door"):
+            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/page-error", "/api/opened", "/api/checklist", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/phone-tailnet", "/api/share-funnel", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/own-login", "/api/orders/cart", "/api/brand", "/api/slack-door"):
                 ended = {}
                 try:
                     if u.path == "/api/post" and isinstance(d.get("page"), dict): res = page_edit_post(d.get("page"), d.get("thread"), limited="config" not in self.can)
@@ -13032,6 +13197,7 @@ def serve(port):
                         res = record_loadtime(d, self.route)
                         if self.full_signin() and "Headless" not in (self.headers.get("User-Agent") or ""): note_zone(d.get("zone"))   # the owner's own browser: no guest's, no agent's
                     elif u.path == "/api/inklog": res = record_inklog(d, self.route)
+                    elif u.path == "/api/page-error": res = record_page_error(d, self.route, self.headers.get("User-Agent") or "")
                     elif u.path == "/api/opened": res = record_opened(d, self.route)
                     elif u.path == "/api/checklist": res = checklist_do(d)
                     elif u.path == "/api/focus": res = focus_do(d, full="config" in self.can, driven="Headless" in (self.headers.get("User-Agent") or ""))
@@ -13152,8 +13318,9 @@ def serve(port):
             if not steps.busy: break
             time.sleep(1)
         PROGRESS.get()
+    if v := progress_kept(): PROGRESS.v, PROGRESS.t = v, 1   # shown at once after a restart, while the first read runs
     threading.Thread(target=warm_progress, daemon=True).start()
-    threading.Thread(target=lambda: (proj_c.get()), daemon=True).start()
+    threading.Thread(target=proj_c.get, daemon=True).start()
     threading.Thread(target=mcp_oauth_loop, daemon=True).start()  # E129: signed-in connectors get a fresh token before theirs ends
     threading.Thread(target=SETUP.get, daemon=True).start()  # so the first page after a restart doesn't pay for it
     threading.Thread(target=kb_mend_start, daemon=True).start()  # a wipe this dash was stopped in the middle of: its record and its line on the board

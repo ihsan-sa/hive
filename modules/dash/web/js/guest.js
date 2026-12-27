@@ -4,7 +4,7 @@
 // first, refuses any request outside this link, so nothing the app's modules do reaches the app's /api/.
 import "./guest-fence.js";
 import { h, delegate, tr } from "./core/dom.js";
-import { S } from "./core/store.js";
+import { S, timed } from "./core/store.js";
 import { dayName } from "./core/format.js";
 import { message } from "./ui/message.js";
 import { kbApiAt, cadApiAt } from "./ui/kbapi.js";
@@ -49,9 +49,9 @@ S.app.app = true; S.app.pending = false; S.app.can = ["read"];
 $("g-files").onclick = () => openFiles();   // the project folders this link may read, in the panel a file opens in (preview/files.js)
 const nameOf = (n) => (n === "person" ? "You" : n === "owner" ? "Owner" : isAgent(n) ? "Agent" : guestName(n));
 S.app.guest = { name: nameOf, mark: (n) => (n === "owner" ? "O" : isAgent(n) ? "" : nameOf(n).charAt(0).toUpperCase()) };
-// a post as the chat's model has it: yours is the person's (the right-hand bubble); files are names only
+// a post as the chat's model has it: yours is the person's (the right-hand bubble); a file is its name, and where this link reads it if it may (p.open)
 const asApp = (p) => ({ id: p.id, th: "guest", from: kind(p) === "me" ? "person" : p.from, men: [], tags: [], t: t(p.at), at: p.at, text: p.text || "",
-  files: (p.files || []).map((f) => ({ name: String(f).split("/").pop() })) });
+  files: (p.files || []).map((f) => ({ name: String(f).split("/").pop(), kb: (p.open || []).includes(f) ? `files/${p.id}/${f}` : null })) });
 
 const t = (at) => Date.parse(at) || 0;
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
@@ -137,7 +137,7 @@ function note(text, tone, opts = {}) {
   sr.textContent = ""; requestAnimationFrame(() => { sr.textContent = text; });
   say.dataset.tone = tone || "info"; say.dataset.key = opts.key || "";
   say.replaceChildren(svg(IC.info), h("span", {}, text),
-    opts.close === false ? null : h("button", { type: "button", class: "g-say-x", "aria-label": "Dismiss", onclick: () => note("") }, "×"));
+    ...(opts.close === false ? [] : [h("button", { type: "button", class: "g-say-x", "aria-label": "Dismiss", onclick: () => note("") }, "×")]));   // replaceChildren writes a null as the word
   say.hidden = false;
 }
 function kindly(status, err) {
@@ -163,8 +163,9 @@ function linkOff() {
 
 async function poll() {
   if (off) return;
+  const t0 = Date.now();
   try {
-    const r = await fetch("api/posts" + (last ? "?after=" + encodeURIComponent(last) : ""), { credentials: "same-origin", cache: "no-store" });
+    const r = await timed("api/posts" + (last ? "?after=" + encodeURIComponent(last) : ""), { credentials: "same-origin", cache: "no-store" });
     if (r.status === 404) return linkOff();
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
@@ -176,9 +177,10 @@ async function poll() {
     me = d.me || ""; owner = !!d.owner;
     // the projects this link may open files from (web.json live_files; none by default): the preview panel reads them under this link
     const kb = Array.isArray(d.files) ? d.files.filter((n) => typeof n === "string") : [];
-    if (kb.join("/") !== (S.app.guest.kb || []).join("/")) {
-      S.app.guest.kb = kb; $("g-files").hidden = !kb.length; kbApiAt(new URL("api/kb/", location.href).pathname); cadApiAt(new URL("api/cad/", location.href).pathname);
-      if (!first && last) { last = ""; reread = true; return setTimeout(poll, 0); }   // project paths already drawn change: draw them again
+    if (kb.join("/") !== (S.app.guest.kb || []).join("/") || !!d.attached !== !!S.app.guest.attached) {
+      S.app.guest.kb = kb; S.app.guest.attached = !!d.attached;   // attached: the files on its messages open too (web.json live_attached)
+      $("g-files").hidden = !kb.length; kbApiAt(new URL("api/kb/", location.href).pathname); cadApiAt(new URL("api/cad/", location.href).pathname);
+      if (!first && last) { last = ""; reread = true; return setTimeout(poll, 0); }   // project paths and files already drawn change: draw them again
     }
     const title = d.title || tr("Shared conversation");
     $("g-title").textContent = title; document.title = title;
@@ -206,7 +208,7 @@ async function poll() {
   } catch (e) {
     fails++;
     setLive("down", "Reconnecting…");
-    if (fails >= 3 && say.dataset.key !== "net") note("Can't reach the conversation right now. Trying again…", "info", { key: "net", close: false });
+    if ((fails >= 3 || Date.now() - t0 > 15e3) && say.dataset.key !== "net") note("Can't reach the conversation right now. Trying again…", "info", { key: "net", close: false });
   }
   clearTimeout(timer);
   timer = setTimeout(poll, document.hidden ? 15000 : fails ? Math.min(3000 * 2 ** (fails - 1), 30000) : 3000);
@@ -280,13 +282,18 @@ form.addEventListener("submit", async (ev) => {
   w ? col.insertBefore(el, w) : col.append(el);
   box.value = ""; fit(); sync(); toBottom(true);
   let ok = false, id = "";
+  const ac = new AbortController(), late = setTimeout(() => ac.abort(), 75e3);   // dash.py gives a send 60 s
   try {
-    const r = await fetch("api/post", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ text }) });
+    const r = await fetch("api/post", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ text }), signal: ac.signal });
     const d = await r.json().catch(() => ({}));
     if (r.status === 404 || (r.status === 429 && /link is off/i.test(d.error || ""))) { linkOff(); }
     else if (!r.ok) note(kindly(r.status, d.error), "warn");
     else { ok = true; id = typeof d.id === "string" ? d.id : ""; }
-  } catch (e) { note(kindly(0), "warn"); }
+  } catch (e) {
+    if (q.landed) ok = true;   // it's in the chat: only the answer was lost
+    else note(ac.signal.aborted ? "No answer after a minute, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat." : kindly(0), "warn");
+  }
+  clearTimeout(late);
   if (ok) {
     delete el.dataset.state; el.querySelector(".msg-st")?.remove();
     q.id = id;

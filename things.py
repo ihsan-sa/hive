@@ -157,10 +157,10 @@ class Reader:
             for e in self.asks.values():
                 i = own.get(e.get("in") or e.get("thread")) or own.get(e.get("thread"))
                 if i not in v or e.get("kind") in ("direction", "leftover") or e.get("status") == "dropped": continue
-                when = ts(e.get("when") or e.get("at"))
+                when = ts(e.get("when") or e.get("at")); back = ts(max(e.get("put_back") or "", e.get("back_at_close") or "") or 0)   # when a check last sent it back after it was marked finished (the day-after look, the check at closing); 0: never
                 if e.get("status") == "done":
-                    if at - ts(e.get("done_at")) < 14 * 86400: v[i]["done"].append({"id": e["id"], "ask": e.get("ask"), "at": when, "done_at": ts(e.get("done_at")), "post": e.get("evidence"), "chat": e.get("thread")})
-                else: v[i]["open"].append({"id": e["id"], "ask": e.get("ask"), "at": when, "post": e.get("post"), "chat": e.get("thread"), "state": "you" if e.get("status") == "person" else "held" if e.get("status") == "held" else "working" if e.get("owner") in live else "open", "why": e.get("why") or e.get("ends") or "", "owner": e.get("owner")})
+                    if at - ts(e.get("done_at")) < 14 * 86400: v[i]["done"].append({"id": e["id"], "ask": e.get("ask"), "at": when, "done_at": ts(e.get("done_at")), "post": e.get("evidence"), "chat": e.get("thread"), "back": back})
+                else: v[i]["open"].append({"id": e["id"], "ask": e.get("ask"), "at": when, "post": e.get("post"), "chat": e.get("thread"), "state": "you" if e.get("status") == "person" else "held" if e.get("status") == "held" else "working" if e.get("owner") in live else "open", "why": e.get("why") or e.get("ends") or "", "owner": e.get("owner"), "back": back})
             for a, c in live.items():
                 if own.get(c) in v: v[own[c]]["who"][a] = {"chat": c, "files": []}
             for r in rows(TOUCHES, 1_500_000):

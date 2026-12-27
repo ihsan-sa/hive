@@ -26,6 +26,7 @@ const SELF = {
   "Careful": "सावधान",
   "It's right when": "सही तब है जब",
   "Not settled in the design": "डिज़ाइन में अभी तय नहीं",
+  "The design has changed since this guide was last checked.": "इस गाइड की पिछली जाँच के बाद डिज़ाइन बदल गया है।", "These steps may be out of date:": "ये चरण पुराने हो सकते हैं:", "It isn't known which steps that touches.": "यह पता नहीं कि किन चरणों पर असर पड़ता है।", "may be out of date": "पुराना हो सकता है", "This step may be out of date": "यह चरण पुराना हो सकता है", "The design has changed since somebody last checked this step.": "इस चरण की पिछली जाँच के बाद डिज़ाइन बदल गया है।",
   "not bought yet": "अभी नहीं खरीदा",
   "Bought:": "खरीदा:",
   "Arrives": "पहुँचेगा:",
@@ -43,6 +44,7 @@ const SELF = {
   "Drag a part to move it. Drag beside it to turn the view. Esc stops.": "पुर्ज़े को हिलाने के लिए उसे खींचें। दृश्य घुमाने के लिए उसके बगल में खींचें। Esc से बंद होगा।",
   "See it as it would look once it is made": "देखें कि बनने के बाद यह कैसा दिखेगा",
   "Real look": "असली रूप",
+  "The graphics card is busy. A sharper picture comes once it is free.": "ग्राफ़िक्स कार्ड व्यस्त है। उसके खाली होते ही ज़्यादा साफ़ तस्वीर आएगी।",
   // a script that waits for a yes (ui/quick.js, ui/stepask.js)
   "Open the script": "स्क्रिप्ट खोलें",
   "Read the whole script": "पूरी स्क्रिप्ट पढ़ें",

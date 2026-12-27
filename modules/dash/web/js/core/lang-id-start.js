@@ -15,6 +15,7 @@ export default {
   "No connection. What you wrote is kept and goes by itself when you're back online.": "Tidak ada koneksi. Yang Anda tulis tetap tersimpan dan terkirim sendiri saat Anda kembali online.",
   "Not sent. What you wrote is kept; Try again sends it.": "Tidak terkirim. Yang Anda tulis tetap tersimpan; Coba lagi akan mengirimnya.",
   "Not sent: no connection. It goes by itself when you're back online.": "Tidak terkirim: tidak ada koneksi. Terkirim sendiri saat Anda kembali online.",
+  "Your browser can't save what you type here. Send it before you close or reload this page.": "Browser Anda tidak dapat menyimpan yang Anda ketik di sini. Kirim sebelum Anda menutup atau memuat ulang halaman ini.",
   "Your browser couldn't save these files. Send them before you close or reload this page.": "Browser Anda tidak dapat menyimpan berkas ini. Kirim dulu sebelum menutup atau memuat ulang halaman ini.",
   "Keep this page open: its file is still being saved.": "Biarkan halaman ini terbuka: berkasnya masih disimpan.",
   "Your browser couldn't save the file. Keep this page open until this message is sent.": "Browser Anda tidak dapat menyimpan berkas ini. Biarkan halaman ini terbuka sampai pesan ini terkirim.",

@@ -26,6 +26,7 @@ const SELF = {
   "Careful": "주의",
   "It's right when": "제대로 된 상태",
   "Not settled in the design": "설계에서 아직 정하지 않음",
+  "The design has changed since this guide was last checked.": "이 가이드를 마지막으로 확인한 뒤 설계가 바뀌었습니다.", "These steps may be out of date:": "오래되었을 수 있는 단계:", "It isn't known which steps that touches.": "어느 단계에 영향이 있는지는 알 수 없습니다.", "may be out of date": "오래되었을 수 있음", "This step may be out of date": "이 단계는 오래되었을 수 있습니다", "The design has changed since somebody last checked this step.": "이 단계를 마지막으로 확인한 뒤 설계가 바뀌었습니다.",
   "not bought yet": "아직 구매 안 함",
   "Bought:": "구매함:",
   "Arrives": "도착:",
@@ -43,6 +44,7 @@ const SELF = {
   "Drag a part to move it. Drag beside it to turn the view. Esc stops.": "부품을 드래그하면 옮겨집니다. 부품 옆을 드래그하면 화면이 돌아갑니다. Esc를 누르면 끝납니다.",
   "See it as it would look once it is made": "완성되었을 때의 모습으로 보기",
   "Real look": "실제 모습",
+  "The graphics card is busy. A sharper picture comes once it is free.": "그래픽 카드가 사용 중입니다. 비는 대로 더 선명한 그림이 나옵니다.",
   // a script that waits for a yes (ui/quick.js, ui/stepask.js)
   "Open the script": "스크립트 열기",
   "Read the whole script": "스크립트 전체 읽기",

@@ -1178,12 +1178,7 @@ export class Sheet {
         ink ? h("button", { type: "button", class: "btn ink-selcb", "data-kind": "quiet", "data-size": "s", "aria-pressed": String(col), onclick: () => { this.selCol = !this.selCol; this.selShow(); } }, tr("Colour")) : null,
         own ? b2("Duplicate", () => this.selDup(), "plus") : null, own ? b2("Cut", () => this.selCut()) : null, own ? b2("Copy", () => this.selCopy(), "copy") : null,
         b2("Delete", () => this.selDel(), "trash"), b2("Save as picture", () => this.selSave()), b2("Ask about it", () => this.selAsk()), b2("Done", () => this.unselect()), row);
-      // a Pencil tap on Delete, Ask or Done is clicked here on the lift: on the iPad its own click did not come, four taps on 13 Dec
-      // 01:59 left the selection up (freezewatch "dead pen"). The browser's click that may still follow is eaten, so it acts once.
-      const M = this.selM; let penAt = 0, penB = null;
-      M.addEventListener("pointerdown", e => { penB = e.pointerType === "pen" && e.target.closest ? e.target.closest("button") : null; });
-      M.addEventListener("pointerup", e => { const b = penB; penB = null; if (!b || e.pointerType !== "pen") return; const el = document.elementFromPoint(e.clientX, e.clientY); if (!el || b !== el.closest("button")) return; penAt = performance.now(); b.click(); });
-      M.addEventListener("click", e => { if (e.isTrusted && performance.now() - penAt < 800) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+      this.penTaps(this.selM);
       this.c.append(this.selM);
       this.selMW = null;
     }
@@ -1194,6 +1189,14 @@ export class Sheet {
     const [mw, mh] = this.selMW, x = Math.max(0, Math.min(sel.box.x, W - mw)), up = sel.box.y - mh - 8;
     const y = this.rect().top + up / k < 0 ? hy + 20 * k : up;
     Object.assign(this.selM.style, { left: pc(x / W), top: pc(Math.max(y, -2000) / H), translate: "", visibility: "" });
+  }
+  /** A Pencil tap on a button of menu M is clicked here on the lift: on the iPad its own click did not come, four taps on 13 Dec
+   *  01:59 left the selection up (freezewatch "dead pen"). The browser's click that may still follow is eaten, so it acts once. */
+  penTaps(M) {
+    let penAt = 0, penB = null;
+    M.addEventListener("pointerdown", e => { penB = e.pointerType === "pen" && e.target.closest ? e.target.closest("button") : null; });
+    M.addEventListener("pointerup", e => { const b = penB; penB = null; if (!b || e.pointerType !== "pen") return; const el = document.elementFromPoint(e.clientX, e.clientY); if (!el || b !== el.closest("button")) return; penAt = performance.now(); b.click(); });
+    M.addEventListener("click", e => { if (e.isTrusted && performance.now() - penAt < 800) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   }
   /** The person's pictures that are selected hide on the paper (the selection layer draws them). */
   picSel() { if (this.picEls) for (const [id, el] of this.picEls) el.toggleAttribute("data-sel", !!this.sel && this.sel.ids.has(id)); }
@@ -1281,15 +1284,26 @@ export class Sheet {
     if (blob) blob.units = [w, hh];   // its size on the sheet
     return blob;
   }
-  /** Save as picture: the selection downloaded as a PNG. */
+  /** Save as picture: the selection as a PNG, to the share sheet on a phone or a tablet, else to the downloads. */
   async selSave() {
     const items = this.selItems(), gs = items.filter(st => st.k === "ag").map(st => this.agG(st.id)).filter(Boolean);
-    const b = await this.inkPng(items.filter(st => st.k !== "ag"), gs, true).catch(() => null);
+    const [b, sh] = await Promise.all([this.inkPng(items.filter(st => st.k !== "ag"), gs, true), import("../ui/share.js")]).catch(() => []);
     if (!b) { this.say("That picture couldn't be made"); return; }
     const d = new Date(), z = n => String(n).padStart(2, "0");
-    const u = URL.createObjectURL(b), a = h("a", { href: u, download: `${tr("Selection")} ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.png`, hidden: "" });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(u), 60e3);
+    const name = `${tr("Selection")} ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}.${z(d.getMinutes())}.png`;
+    const file = new File([b], name, { type: "image/png" }), did = await sh.shareFile(file);
+    if (did === "late") this.picReady(async () => { const again = await sh.shareFile(file); if (!again || again === "late") sh.download(b, name, 60e3); });
+    else if (!did) sh.download(b, name, 60e3);
+  }
+  /** The picture took so long to draw that the phone wants a new tap before it opens its share sheet: a Save button for that tap,
+   *  in place of the selection's menu (the two would lie on each other on a phone). */
+  picReady(save) {
+    this.unselect(); this.tapOff();
+    const at = this.viewMid(), H = this.H || 1, pc = n => Math.round(n * 1e4) / 100 + "%", b2 = (label, fn) => button(label, () => { this.tapOff(); fn(); }, { kind: "quiet", size: "s" });
+    const m = this.tapM = h("div", { class: "ink-selm ink-tapm", role: "group", "aria-label": "Your picture is ready" }, h("span", { role: "status" }, "Your picture is ready"), b2("Save", save), b2("Done", () => {}));
+    this.penTaps(m); this.c.append(m);
+    const cw = this.c.clientWidth || 1, mw = m.offsetWidth * W / cw;
+    Object.assign(m.style, { left: pc(Math.max(0, Math.min(at[0] - mw / 2, W - mw)) / W), top: pc(at[1] / H) });
   }
   /** Paste Image: what was copied, flattened into one picture at at (as the paper shows it now, on a clear background). */
   async pastePic(at) {

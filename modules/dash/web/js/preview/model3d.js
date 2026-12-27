@@ -597,6 +597,11 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
     let look = null, making = null, more = false, rays = null, told = null, word = null;   // told: the line that stood under the view before this look's own, word
     const tell = w => { if (status.textContent !== word) told = [status.textContent, status.hasAttribute("data-how")]; say(word = w); };
     const untold = () => { if (told && status.textContent === word) say(...told); told = word = null; };
+    /** The graphics card is full, so the look stays without its ray-traced picture for now (traced.js). What the line says of the board stays in front of it. */
+    function cardBusy(on) {
+      if (!on) return untold(); const was = status.hasAttribute("data-how") ? "" : status.textContent;
+      tell([was, tr("The graphics card is busy. A sharper picture comes once it is free.")].filter(Boolean).join(" · "));
+    }
     function realLook(press = false) {
       if (look) return dress(); if (!wantReal) return untold();
       if (press) tell(tr("Making the real look. The first time takes a few seconds."));
@@ -612,7 +617,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
       try { l = m.realLook({ T, renderer, scene, camera, model, ...(cad ? { names: o => { const p = partOf(o); return (p ? p.userData.m3dName + " " : "") + label(o) + " " + meshName(o); } } : { kind: o => { const k = /_(copper|pad|via|silkscreen|soldermask|PCB)(?:_\d+)?$/.exec(meshName(o)); return k && instName(raw(o.parent || o)) ? k[1] : null; }, face }), small: touch() }); } finally { parts.forEach(place); model.updateMatrixWorld(true); }
       if (!l || !await l.ready) { if (l) l.dispose(); throw new Error(tr("a picture of the board is missing")); }
       if (dead) return l.dispose(); look = l;
-      if (face && face.ray) rays = tr3.traced({ canvas, ask: face.ray, view: seenFrom, levels: m.LEVELS, hold: () => { controls.enableDamping = false; controls.update(); controls.enableDamping = true; } });
+      if (face && face.ray) rays = tr3.traced({ canvas, ask: face.ray, view: seenFrom, levels: m.LEVELS, busy: cardBusy, hold: () => { controls.enableDamping = false; controls.update(); controls.enableDamping = true; } });
     }
     function dress() {
       if (look.on === wantReal) return;

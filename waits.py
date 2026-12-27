@@ -187,12 +187,24 @@ def alike(a, b, topics=True):
     if topics and any(t <= common for t in TOPICS): return True
     return len(common) >= 4 and len(common) >= 0.6 * min(len(a), len(b))
 
+# the ending every For you line has had since 12-26 (bfa1e53e) and the button it names say how to answer, not what is asked
+STOCK = set("approve approved press button pick else".split())
+BY = re.compile(r"[,;]?\s*\bby\s+[^.,;:!?]{1,40}$", re.I)
+
+def subject(line):
+    """words() of a line without its "by DATE, else it stays undone" and without the button words: what is left is the thing asked. Against another thread's line only this counts.
+    a797a, 2026-12-27: 14 of the 22 warnings in the week to 12-27 matched nothing but "press Approve by DATE, else it stays undone" with an unrelated ask. What follows "else" stays in when it names something."""
+    line = " ".join(str(line or "").split())
+    if m := away.ELSE.search(line):
+        line = BY.sub("", line[:m.start()]) + ("" if away.UNDONE.match(m[1].strip()) else " " + m[1]) + line[m.end():]
+    return words(line) - STOCK
+
 def repeats(text, thread, pid, posts, open_ids, now=None, open_asks=()):
     """For you lines in a new post that restate one from the last 14 days which is still open in another thread, or which the person may have answered since (a reply to it, or a post in its thread naming its author; another person post there isn't an answer). [(kind, earlier post, its thread, the person's post or None)], one per earlier post. The same thread's open line is same_wait's."""
     now = now or time.time()
-    new = [words(l) for l in foryou.lines(text) if not foryou.NOTHING.match(l)]
-    new = [w for w in new if w]
+    new = [l for l in foryou.lines(text) if not foryou.NOTHING.match(l)]
     if not new: return []
+    here, bare = [words(l) for l in new], [subject(l) for l in new]   # in its own thread a line's whole wording counts: a second "press Approve" there is the same button asked again
     posts = list(posts)
     out, said = [], {}
     for p in posts:
@@ -201,14 +213,15 @@ def repeats(text, thread, pid, posts, open_ids, now=None, open_asks=()):
         if str(p.get("id")) == str(pid) or str(p.get("from", "")).lower() in away.PERSON: continue
         at = away.stamp(p.get("at"))
         if not at or at < now - WINDOW or not foryou.FOR_YOU.search(str(p.get("text") or "")): continue
-        if not any(alike(n, words(l)) for l in foryou.lines(p.get("text")) for n in new): continue
         t, i = p.get("thread"), str(p.get("id"))
+        of, mine = (words, here) if t == thread else (subject, bare)
+        if not any(alike(n, of(l)) for l in foryou.lines(p.get("text")) for n in mine): continue
         if i in open_ids:
             if t != thread: out.append(("open", i, t, None))
         elif after := [x for x in said.get(t, []) if x[0] > at and answers(x[2], i, str(p.get("from", "")).lower())]:
             out.append(("answered", i, t, after[0][1]))
     for a in open_asks:   # a3973, 12-01: boxwatch's For you 12010006f4d7 restated ask k3122 (the same four pool sign-ins), open since 11-26 in another thread; asks live in asks.jsonl, not in For you lines, so nothing compared them. Words only: an ask is a long title, and the Claude + sign-in topic matched two demo-hive asks (k3749, k3754) that only mention a login
-        if a.get("thread") != thread and any(alike(n, words(a.get("ask", "")), topics=False) for n in new): out.append(("ask", str(a.get("id")), a.get("thread"), None))
+        if a.get("thread") != thread and any(alike(n, subject(a.get("ask", "")), topics=False) for n in bare): out.append(("ask", str(a.get("id")), a.get("thread"), None))
     return out
 
 def on_repeat(text, thread, pid):

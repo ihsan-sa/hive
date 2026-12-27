@@ -211,6 +211,7 @@ const SELF = {
   "See it as it would look once it is made": "Verlo como quedaría una vez fabricado",
   "Real look": "Aspecto real", "See the board as it would look on your desk": "Ver la placa como se vería en tu mesa",
   "Making the real look. The first time takes a few seconds.": "Preparando el aspecto real. La primera vez tarda unos segundos.",
+  "The graphics card is busy. A sharper picture comes once it is free.": "La tarjeta gráfica está ocupada. Cuando quede libre llegará una imagen más nítida.",
   "The real look didn't come:": "No salió el aspecto real:", "a picture of the board is missing": "falta una imagen de la placa",
   "Section": "Corte", "Section plane": "Plano de corte", "No section": "Sin corte", "Section X": "Corte X", "Section Y": "Corte Y", "Section Z": "Corte Z", "Section position": "Posición del corte",
   "Flip": "Invertir", "Flip which side is cut away": "Cambiar el lado que se corta", "More 3D tools": "Más herramientas 3D", "Parts, measure, explode and section": "Piezas, medida, separar y corte",
@@ -232,6 +233,7 @@ const SELF = {
   "3D view of the build": "Vista 3D del montaje", "Loading the 3D parts…": "Cargando las piezas 3D…", "The 3D parts didn't load:": "Las piezas 3D no se cargaron:", "The finished build": "El montaje terminado", "Go to a step": "Ir a un paso",
   "Play all": "Ver todo seguido", "Turn it in 3D": "Girarlo en 3D", "See it as it would look once it is made": "Ver cómo quedaría una vez hecho", "Move parts": "Mover piezas", "Put it back": "Devolverla a su sitio", "Take it apart": "Desmontar", "Drag a part to move it. Drag beside the parts to turn the view.": "Arrastra una pieza para moverla. Arrastra fuera de las piezas para girar la vista.",
   "Get out:": "Ten a mano:", "Careful": "Cuidado", "It's right when": "Está bien cuando", "Not settled in the design": "Sin decidir en el diseño", "not bought yet": "sin comprar", "Bought:": "Comprado:", "Print": "Imprimir", "To order": "Por pedir", "Arrives": "Llega", "Everything is bought.": "Todo está comprado.",
+  "The design has changed since this guide was last checked.": "El diseño cambió desde la última vez que se revisó esta guía.", "These steps may be out of date:": "Puede que estos pasos ya no estén al día:", "It isn't known which steps that touches.": "No se sabe a qué pasos afecta.", "may be out of date": "puede que no esté al día", "This step may be out of date": "Puede que este paso ya no esté al día", "The design has changed since somebody last checked this step.": "El diseño cambió desde la última vez que se revisó este paso.",
   // problems a check found on a 3D file (preview/marks.js; the words are modules/mech/mech/marks.py's)
   "Problems": "Problemas",
   "Print check": "Revisión de impresión",

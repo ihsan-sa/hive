@@ -24,6 +24,7 @@ export default {
   "Ink from the whiteboard": "ホワイトボードのインク",
   "Nothing to paste": "貼り付けるものがありません",
   "That picture couldn't be made": "画像を作成できませんでした",
+  "Your picture is ready": "画像の準備ができました",
   "This picture is kept only until the page closes: send it before then": "この画像はページを閉じるまでしか保存されません。その前に送信してください",
   "That picture couldn't be read": "画像を読み込めませんでした",
   "Orange": "オレンジ",

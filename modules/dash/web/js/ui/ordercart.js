@@ -12,6 +12,7 @@ const P = { oid: "", err: "", said: null };   // the last press: which card it w
 const NEEDS_LOOK = { inner: "inner copper", stackup: "stackup", via: "via covering", minVia: "smallest via", remark: "note to the factory" };
 const WHY = {   // core/cartrun.py's codes
   off: "Filling the cart is switched off on this Hive.",
+  module: "This Hive's JLCPCB module can't fill a cart yet.",
   moved: "The order's card changed while the cart was being filled, so it stopped.",
   changed: "The order's files or choices changed, so it stopped. Read the card again.",
   busy: "This order's cart was already being filled.",
@@ -77,6 +78,17 @@ function words(c) {
   return rows.length ? h("div", { class: "cart-said", "data-key": "cart-said" }, plain("The agent wrote these. They go to the factory with your order, so read them first."), defs(rows)) : null;
 }
 
+// The module that fills the cart, before Chrome and the sign-in: without it neither is any use. An old one comes up to date with the Hive's own update.
+function moduleStep(o, v, reload) {
+  const m = v.cart.module, old = m.is === "old", busy = v.cart.busy === "module";
+  if (busy) return line(old ? "Updating. This can take a few minutes, and this page may reconnect." : "Adding the JLCPCB module…", null, "cart-module");
+  return h("div", { class: "stack cart-step", "data-key": "cart-module" },
+    m.err ? line(old ? "The Hive looked for updates, but its JLCPCB module is still the old one. Ask an agent what holds it back." : "The JLCPCB module couldn't be added.", "bad") : null,
+    m.err && !old ? h("p", { class: "field-h", translate: "no" }, m.err) : null,
+    m.err ? null : plain(old ? "This Hive's JLCPCB module is too old to fill a cart. Update the Hive to get the new one." : "To fill the cart, the Hive needs the JLCPCB module."),
+    h("div", { class: "frow" }, button(m.err ? "Try again" : old ? "Update the Hive" : "Add the module", () => press(o.id, { do: "module" }, reload), { size: "s", kind: "primary", disabled: !!v.cart.busy })));
+}
+
 function chrome(o, v, reload) {
   const c = v.cart.chrome || {}, f = c.fetch, go = label => button(label, () => press(o.id, { do: "chrome" }, reload), { kind: "primary", size: "s", busy: v.cart.busy === "chrome" });
   if (v.cart.busy === "chrome") return line(f && f.t === "checking" ? "Checking the download…" : f && f.t === "trying" ? "Trying Chrome out…" : f && f.of ? `Getting Chrome: ${mb(f.done)} of ${mb(f.of)} MB` : "Getting Chrome…", null, "cart-chrome");
@@ -125,15 +137,19 @@ export function cartBlock(o, v, shop, reload) {
   const signin = text => h("div", { class: "stack cart-step", "data-key": "cart-signin" }, text, h("div", { class: "frow" },
     button("Sign in to JLCPCB", () => openView("jlc", "JLCPCB", reload), { size: "s", kind: "primary", disabled: !!V.busy }), maybe ? pays(V.url, null) : null));
   const inCart = maybe && r.state !== "filled" ? line("This order may already be in your cart. Look there before you try again.", "warn", "cart-maybe") : null;
+  const bake = maybe && r.baking ? plain("The factory also charges for baking the parts. The cart's total may leave that out.", "cart-bake") : null;   // the filled cart says its own, under its total
   const failed = r.state === "failed" ? line(WHY[r.code] || "The cart wasn't filled. Something went wrong on this computer.", "bad", "cart-failed") : null;
   let step;
-  if (V.why) step = [plain(cap(V.why) + ".", "cart-why"), shop ? h("div", { class: "frow" }, shop) : null];
+  if (V.setup) step = [plain("The Hive can put this order in your JLCPCB cart. You set that up once, in Settings.", "cart-setup"),
+    h("div", { class: "frow" }, h("a", { class: "btn", "data-size": "s", href: "#settings/buying" }, "Set it up"), shop)];
+  else if (V.why) step = [plain(cap(V.why) + ".", "cart-why"), shop ? h("div", { class: "frow" }, shop) : null];
   else if (r.state === "running") step = line("Filling your cart. It takes a few minutes, and you can leave this page.", null, "cart-running");
-  else if (was.pack !== c.pack) step = [inCart, changed(o, was, reload), maybe ? h("div", { class: "frow" }, pays(V.url, null)) : null];
+  else if (was.pack !== c.pack) step = [inCart, bake, changed(o, was, reload), maybe ? h("div", { class: "frow" }, pays(V.url, null)) : null];
   else if (r.state === "filled") step = filled(o, v, r, again);
-  else if (!(V.chrome || {}).have) step = [failed, inCart, chrome(o, v, reload)];
-  else if (!V.signed || r.state === "signed-out") step = [inCart, signin(r.state === "signed-out" ? line("JLCPCB signed the Hive out. Sign in again, then fill the cart.", "bad") : plain("Sign in to JLCPCB once. Then this app can put the order in your cart."))];
-  else step = [failed, inCart, failed || inCart ? null : plain("This puts the order in your JLCPCB cart. You check it there and pay."),
+  else if (V.module) step = [inCart, bake, moduleStep(o, v, reload), maybe ? h("div", { class: "frow" }, pays(V.url, null)) : null];
+  else if (!(V.chrome || {}).have) step = [failed, inCart, bake, chrome(o, v, reload)];
+  else if (!V.signed || r.state === "signed-out") step = [inCart, bake, signin(r.state === "signed-out" ? line("JLCPCB signed the Hive out. Sign in again, then fill the cart.", "bad") : plain("Sign in to JLCPCB once. Then this app can put the order in your cart."))];
+  else step = [failed, inCart, bake, failed || inCart ? null : plain("This puts the order in your JLCPCB cart. You check it there and pay."),
     h("div", { class: "frow" }, again(failed ? "Try again" : "Fill my cart"), maybe ? pays(V.url, null) : null)];
   return h("div", { class: "order-cart", "data-key": "cart-" + o.id },
     defs(factRows(c)), words(c),

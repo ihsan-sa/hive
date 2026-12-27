@@ -101,8 +101,9 @@ export function newChatIn(focus, track) {
 const filing = () => { const d = draft(null); return d.focus ? { focus: d.focus, track: d.track || "" } : null; };
 const filingTook = () => { const d = draft(null); d.focus = d.track = ""; d.auto = false; keep(d); refresh(); };
 function keep(d) {
-  const k = dkey(d.th), rid = d.reply ? d.reply.id : d.replyId;
-  try { if (d.text || rid || d.quote || d.to || d.name || d.model || d.effort || d.focus) localStorage.setItem(k, JSON.stringify({ text: d.text, reply: rid, quote: d.quote, to: d.to, name: d.name, model: d.model, effort: d.effort, focus: d.focus, track: d.track || "", ...(d.auto ? { auto: true } : {}) })); else localStorage.removeItem(k); } catch (e) {}
+  const k = dkey(d.th), rid = d.reply ? d.reply.id : d.replyId, was = !!d.nokeep; d.nokeep = !!window.nothingKept;
+  try { if (d.text || rid || d.quote || d.to || d.name || d.model || d.effort || d.focus) localStorage.setItem(k, JSON.stringify({ text: d.text, reply: rid, quote: d.quote, to: d.to, name: d.name, model: d.model, effort: d.effort, focus: d.focus, track: d.track || "", ...(d.auto ? { auto: true } : {}) })); else localStorage.removeItem(k); } catch (e) { d.nokeep = true; }
+  d.nokeep = d.nokeep && !!d.text.trim(); if (d.nokeep !== was) refresh();   // storage full or blocked: a line under the box says so, and closing the page asks first
   keepFiles(d);
 }
 // Files attached and not sent stay with the draft too, until sent or removed (the person, 11300015c8aa: "drafts should exist as well as for
@@ -149,7 +150,7 @@ if (FBC) FBC.onmessage = e => {
     refresh();
   });
 };
-addEventListener("beforeunload", e => { if ([...D.values()].some(d => d.hold && d.files.length) || OUT.some(onlyHere)) { e.preventDefault(); e.returnValue = ""; } });
+addEventListener("beforeunload", e => { if ([...D.values()].some(d => d.hold && d.files.length || d.nokeep && d.text.trim()) || OUT.some(x => onlyHere(x) || (window.nothingKept || !storing) && x.state !== "sent")) { e.preventDefault(); e.returnValue = ""; } });
 /** Run one request on the file store (IndexedDB); resolves to its result, or null when the browser has no store or refuses. */
 const fdo = (mode, f) => fopen().then(db => db && new Promise(ok => { const t = db.transaction(FST, mode), r = f(t.objectStore(FST)); t.oncomplete = () => ok(r.result === undefined ? true : r.result); t.onerror = t.onabort = () => ok(null); })).catch(() => null);
 fdo("readonly", s => s.getAllKeys()).then(v => { for (const k of Array.isArray(v) ? v : []) if (String(k).startsWith("draft:")) HELD.add(k); if (HELD.size) emit({ drafts: true }); });
@@ -1799,6 +1800,7 @@ export function composer({ thread, update, place = "thread", autofocus, top, pla
   const node = h("div", { class: "cp", "data-key": k, "data-place": place, "data-mode": armed ? "interrupt" : null, "data-fmt": fmtOpen() ? "" : null, "data-empty": plain ? "" : null, "data-rest": plain && REST.open !== k ? "" : null,
     onfocusin: () => { if (use(th)) refresh(); }, onpointerdown: () => { if (use(th)) refresh(); }, ...(th ? {} : dropZone(null)) },  // a thread's composer is inside its conversation's zone
     d.err ? h("p", { class: "cp-err", role: "alert", "data-key": "err" }, d.err) : null,
+    d.nokeep ? h("p", { class: "cp-hold", role: "status", "data-key": "nokeep" }, "Your browser can't save what you type here. Send it before you close or reload this page.") : null,
     side ? null : wordBoxPanel(th, update),
     top || null,  // the conversation's status strip: a tab on the box's top edge
     // the strip already names a working agent and carries its Interrupt (or, folded, the head's ⋯ does): the line over the box shows only an interrupt on its way.

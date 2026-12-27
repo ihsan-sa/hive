@@ -1641,12 +1641,15 @@ def reversal_numbers(posts, t0, t1, within_h=24):
     """Reversals per 100 `Decided:` lines (hive-meta P4): decisions in the window whose thread got a person post within 24 h that reads as a reversal (keyword match, so a count to watch, not a verdict). Empty when there are no decisions."""
     skip = ("person", "starter", "keeper"); n = rev = 0
     stamp = lambda a: dt.datetime.fromisoformat(str(a)[:19]).timestamp()
+    said = {}   # thread -> when the person said something that reads as a reversal: one pass over the board, not one for each decision (13 s of `hive progress`, 2026-12-26)
+    for q in posts:
+        if q.get("from") == "person" and q.get("at", "") > t0 and REVERSE.search(str(q.get("text", ""))): said.setdefault(q.get("thread"), []).append(q["at"])
     for p in posts:
         if not t0 <= p.get("at", "") <= t1 or p.get("from") in skip or p.get("thread") in ("keeper", "improve", "watchdog"): continue
         k = len(DECIDED_LINE.findall(str(p.get("text", ""))))
         if not k: continue
         n += k; t = stamp(p["at"])
-        if any(q.get("from") == "person" and q.get("thread") == p.get("thread") and 0 < stamp(q["at"]) - t <= within_h * 3600 and REVERSE.search(str(q.get("text", ""))) for q in posts if q.get("at", "") > p["at"]): rev += k
+        if any(at > p["at"] and 0 < stamp(at) - t <= within_h * 3600 for at in said.get(p.get("thread"), ())): rev += k
     return {"reversals_per_100": round(100.0 * rev / n, 1) if n else 0.0} if n else {}
 
 def summary_numbers():

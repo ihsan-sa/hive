@@ -55,7 +55,7 @@ export default {
   "How much is left": "Cuánto queda",
   "Claude accounts": "Cuentas de Claude",
   "Logins": "Cuentas",
-  "pause one to keep the starter off it, or set where it stops": "pausa una para que el arranque no la use, o fija dónde se detiene",
+  "pause a login to stop new runs on it, or set its stop line": "pausa una cuenta para que no inicie ejecuciones nuevas, o fija su línea de parada",
   "In range": "En el periodo",
   "Per board post": "Por mensaje del tablero",
   "Input served from cache": "Entrada servida desde la caché",

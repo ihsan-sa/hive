@@ -18,10 +18,12 @@ TURN = 20         # seconds a page that stopped asking keeps its turn
 WAIT = 3          # seconds a question is held; then the page asks again
 STUCK = 90        # seconds a picture may take
 AGAIN = 600       # seconds until a board that couldn't be drawn is tried again
+FULL = re.compile(r"out of (?:device |video |gpu )?memory|OUT_OF_DEVICE_MEMORY", re.I)   # krbr's words when the graphics card has no memory left for the board
+MORE = 256        # MB more free on the card than when a board didn't fit: then it is tried again before AGAIN
 KEEP = 12         # pictures a helper leaves lying: their pages have fetched the older ones
 ROOM = int(os.environ.get("HIVE_RAY_ROOM_MB") or 4096) << 20   # bytes of memory to be free before a board goes on the card: krbr takes 2 to 3 GB for one. 0: don't look
 BIG = 256 << 20   # bytes a 3D model inside a board may unpack to
-_C = threading.Condition(); _ON, _NO, _ASK = {}, {}, {}   # the boards on the card, those that can't be drawn, each page's question
+_C = threading.Condition(); _ON, _NO, _ASK = {}, {}, {}   # the boards on the card, those that can't be drawn (when, why, and how much of the card was free if it was too full), each page's question
 
 
 def here():
@@ -59,11 +61,17 @@ def _room(cmd):
     return free is None or free >= ROOM * (1 + sum(not r.up for r in _ON.values()))
 
 
+def _card():
+    """MB of memory free on the graphics card, the emptiest one where there are several. None where nothing says so."""
+    try: return max(int(x) for x in subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3).stdout.split())
+    except (OSError, ValueError, subprocess.SubprocessError): return None
+
+
 class _Run:
-    """One board on the card: its helper, whether krbr has read it in (up), the view it draws (job) and each page's last one (jobs), with the pictures that came of it. Used with
-    _C held."""
-    def __init__(self, key, cmd, still):
-        self.key, self.n, self.job, self.jobs, self.at, self.up = key, 0, None, {}, time.monotonic(), False
+    """One board on the card: its helper, whether krbr has read it in (up), the view it draws (job) and each page's last one (jobs), with the pictures that came of it. card: MB
+    free on the graphics card before it. Used with _C held."""
+    def __init__(self, key, cmd, still, card):
+        self.card = card; self.key, self.n, self.job, self.jobs, self.at, self.up = key, 0, None, {}, time.monotonic(), False
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
         threading.Thread(target=self._read, args=(still,), name="ray", daemon=True).start()
 
@@ -99,27 +107,29 @@ class _Run:
         with _C:
             self.end()
             if len(_NO) > 200: _NO.clear()
-            if why: _NO[self.key] = time.monotonic(), why
+            if why: _NO[self.key] = time.monotonic(), why, self.card
             _C.notify_all()
         self.p.wait()
 
 
 def ask(key, who, view, step, start, still):
     """The board KEY from VIEW (width, height, then the eye and what it looks at, in mm) for the page WHO: {f, more}, or None while it is being drawn, and the
-    page asks again. start() gives the helper's command; still() says whether the board is still the one KEY was made of. RuntimeError: there won't be one.
+    page asks again. {busy: True}: the graphics card is too full for it, and the page asks again later. start() gives the helper's command; still() says whether the board is still the one KEY was made of. RuntimeError: there won't be one.
     Short of memory it waits too: a board nobody draws now makes room, and nothing starts until there is ROOM."""
-    end, me, cmd = time.monotonic() + WAIT, object(), None if key in _ON else start()
+    end, me, cmd = time.monotonic() + WAIT, object(), None if key in _ON else start(); card = _card() if cmd else None
     with _C:
         _ASK[who] = me; _C.notify_all()   # a page has one question at a time: its last one ends here
         try:
             while _ASK.get(who) is me:
-                now = time.monotonic(); t, why = _NO.get(key, (0, "")); r = _ON.get(key)
-                if why and now - t < AGAIN: raise RuntimeError(why)
+                now = time.monotonic(); t, why, had = _NO.get(key, (0, "", None)); r = _ON.get(key); full = FULL.search(why)
+                if why and now - t < AGAIN and not (full and None not in (card, had) and card >= had + MORE):
+                    if full: return {"busy": True}
+                    raise RuntimeError(why)
                 if not r and not cmd: return None   # it has ended
                 if not r:
                     old = min(_ON.values(), key=lambda x: x.at) if _ON and (len(_ON) >= MOST or not _room(cmd)) else None
                     if old and not old.busy(): old.end(); old = None
-                    if not old and _room(cmd): r = _ON[key] = _Run(key, cmd, still); cmd = None
+                    if not old and _room(cmd): _NO.pop(key, None); r = _ON[key] = _Run(key, cmd, still, card); cmd = None
                 if r:
                     r.at = now; j = r.jobs.get(who)
                     if not j or j.view != view or j is not r.job and max(j.got, default=0) < step:   # not drawn yet, or another page's came between
@@ -127,8 +137,9 @@ def ask(key, who, view, step, start, still):
                     if j:
                         j.at = now; best = max(j.got, default=0)
                         if best >= step: return {"f": j.got[best], "more": best < len(STEPS)}
+                        if FULL.search(j.bad): r.end(); _NO[key] = now, j.bad, r.card; continue   # what it holds of the card is given back
                         if j.bad: del r.jobs[who]; raise RuntimeError(j.bad)   # said once: the next question tries that view again
-                        if now - j.since > STUCK: r.end(); _NO[key] = now, "the ray tracer is stuck"; continue
+                        if now - j.since > STUCK: r.end(); _NO[key] = now, "the ray tracer is stuck", None; continue
                 if now >= end: return None
                 _C.wait(end - now)
         finally:

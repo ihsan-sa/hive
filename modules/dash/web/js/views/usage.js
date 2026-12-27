@@ -315,7 +315,7 @@ export default {
     });
 
     const key = h("span", { class: "chart-key" }, h("span", null, h("i"), "weekly"), h("span", null, h("i", { "data-k": "1" }), "5-hour"), h("span", null, h("i", { "data-k": "mark" }), "stop"), h("span", null, "· " + (R.span > 7 * DAY ? "last 7 days" : R.name)));
-    const limits = section({ title: app ? "Claude accounts" : "Logins", note: app ? `how much of each is used; stop line ${U.stop_pct}%` : "pause one to keep the starter off it, or set where it stops",
+    const limits = section({ title: app ? "Claude accounts" : "Logins", note: app ? `how much of each is used; stop line ${U.stop_pct}%` : "pause a login to stop new runs on it, or set its stop line",
         actions: app && can("config") ? button("Change stop line", () => askStopLine(U), { size: "s", kind: "quiet" }) : null },
       gaugeRows({ head: ["Account", "Limits", key, ""], histKey: key, rows: us.map(l => loginRow(U, l, t, Math.min(R.span, 7 * DAY))) }));
     const choice = planChoice(U, () => { if (ctx && ctx.update) ctx.update(); }), plans = choice ? section({ title: "How your plans are used" }, choice) : null;
@@ -348,7 +348,7 @@ export default {
         { label: "Per agent-hour", value: hours ? money(d1 / hours) : "–", note: `${fix(hours, 0)} agent-hours, ${R.name}` },
         { label: app ? "Per message" : "Per board post", value: posts ? money(d1 / posts) : "–", note: `${posts} posts, ${R.name}` },
         { label: "Tokens written", value: toks(tk[1]), note: `output, all of it; ${toks(tk[0])} plain input` },
-        app ? { label: "Read from memory instead of again", value: pct(tk[2], tk[0] + tk[2] + tk[3]), note: "of what agents read (cheaper)" }
+        app ? { label: "Read from cache", value: pct(tk[2], tk[0] + tk[2] + tk[3]), note: "of what agents read (cheaper)" }
           : { label: "Input served from cache", value: pct(tk[2], tk[0] + tk[2] + tk[3]), note: `${toks(tk[2])} read from cache, ${toks(tk[3])} written to it` },
       ]));
     const charts = cols(

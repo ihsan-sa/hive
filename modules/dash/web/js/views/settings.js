@@ -117,7 +117,7 @@ function versionBlocks(ctx, save) {
   if (!U || !U.installed) return null;
   const busy = isBusy("up-check") || isBusy("up-install");
   const seen = U.checked ? `Looked for a release ${ago(U.checked * 1000)}.` : "It hasn't looked for a release yet.";
-  const news = U.running ? "Updating now." : U.newest ? `${U.newest} is available.${U.update_pace === "daily" && U.auto_update ? " It goes in by itself once it has been out for 12 hours, at most one a day." : ""}` : U.checked && !U.failed.length ? "This is the newest." : "";
+  const news = U.running ? "Updating now." : U.newest ? `${U.newest} is available.${U.update_pace === "daily" && U.auto_update ? " It installs automatically 12 hours after its release, at most one a day." : ""}` : U.checked && !U.failed.length ? "This is the newest." : "";
   const every = U.update_every_s, opts = EVERY.some(o => o[0] === every) ? EVERY : [...EVERY, [every, `Every ${plural(Math.round(every / 60), "minute")}`]];
   return [
     block({ key: "version", title: "Version", sub: `${seen} ${news}`, state: h("b", { "data-up": "tag" }, U.tag || "before the first release"),
@@ -173,7 +173,7 @@ async function voiceRetry(ctx) {
   F.busy.voice = false; await loadVoice(ctx);
 }
 const VOICE_WHY = {
-  "own-account": "your Hive lives in a folder of your own account, so it doesn't start a multi-GB speech build there by itself. Ask an agent to set up voice calls if you want them.",
+  "own-account": "your Hive is installed in your own account, and the speech software takes several GB. Ask an agent to set up voice calls if you want them.",
   wsl: "Windows (WSL) can't run the call service yet.",
   "not-linux": "voice calls need Linux.",
   "no-service": "this Hive was installed without its background service, which runs the calls.",
@@ -632,7 +632,7 @@ function hiveSection(ctx) {
         actions: button("Download", null, { size: "s", href: "/api/export", icon: "download", title: "Download my chats" }) }) : null,
       projectsBlock(ctx),
       logsBlock(ctx),
-      block({ key: "at-once", title: "Agents at once", sub: "Empty means no limit, even when the computer is overloaded. Saves when you leave the box.",
+      block({ key: "at-once", title: "Agents at once", sub: "Leave it empty for no limit, even when the computer is overloaded. Saves when you leave the box.",
         actions: [savedMark("Agents at once"), input({ type: "number", min: 1, max: 200, placeholder: "no limit", "aria-label": "Agents at once", value: E.max, ...invalid("err-max", F.bad.max), oninput: (e, n) => { E.max = n.value; F.badIn.max = n.validity.badInput; }, onchange: saveMax, onfocusout: saveMax })] },
         boxErr("max"), keptNote("max")),
       // Always on: picking up work that stopped is the Hive's promise, not a switch (the person, 2026-11-08, post 110818074c18). Only the pace is chosen.
@@ -675,13 +675,13 @@ function useSection() {
   const use = simpleOn() && !needsAccount() ? accountUse() : null; if (!use) return null;
   const row = (title, x, word) => x && block({ title, sub: x.back ? `${word} in ${dur(x.back - now())}` : null, state: h("b", null, x.used + "% used"), key: title }, meter({ value: x.used, label: title }));
   return section({ title: "Usage limit", note: "where new work stops", level: 1 },
-    h("p", null, "Your Claude account has a limit for the week and a shorter one for every 5 hours. If one fills up, your Hive takes a break until it refills."),
+    h("p", null, "Your Claude account has a weekly limit and a 5-hour limit. When either is used up, your Hive is paused until it refills."),
     blocks(row("This week", use.week, "Refills"), row("These 5 hours", use.five, "Refills")));
 }
 
 // Beside Sign in for a Pro or Max login Claude has turned down: Claude's sign-in that lasts a year (setup_state's year).
 const yearButton = (l, key, ctx) => l && l.year ? button("Sign in for a year", () => startSignin(key, l.name, false, ctx.update, null, true), { size: "s", kind: "quiet" }) : null;
-const yearHint = l => l && l.year ? h("p", { class: "field-h", "data-key": "year-hint" }, "Signed out again and again? A sign-in for a year has nothing to renew until it ends. But your Hive may not see how much of the account is used, and then it can't stop at your limit.") : null;
+const yearHint = l => l && l.year ? h("p", { class: "field-h", "data-key": "year-hint" }, "If you keep getting signed out, use the sign-in that lasts a year. With that one your Hive can't always read how much of the account is used, and then it won't stop at your limit.") : null;
 function loginsSection(ctx) {
   if (!can("logins")) return null;
   const logins = (S.app.setup && S.app.setup.logins) || [], yes = logins.filter(l => l.signed_in).length, out = logins.length - yes;
@@ -706,7 +706,7 @@ function loginsSection(ctx) {
         h("div", { class: "frow-grow", "data-size": "s" }, field("Add another account", input({ placeholder: "a name for it, like work", value: F.newLogin, ...invalid("err-login", F.bad.login), oninput: (e, n) => { F.newLogin = n.value; } }))),
         button("Sign in to it", null, { type: "submit" })),
       fieldErr("err-login", F.bad.login), msg("newlogin"),
-      h("p", { class: "field-h" }, "A second subscription gives the Hive more room: new agents go to whichever has the most left. Adding one signs in, checks it isn't one you already have, and makes one short test run."),
+      h("p", { class: "field-h" }, "With a second subscription, new agents start on the account that has the most left. You sign in, then your Hive checks that you haven't added that account before and makes one short test run."),
       signinBox("login-new", ctx.update)), other.rows));
 }
 
