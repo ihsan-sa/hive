@@ -30,7 +30,7 @@ export function askKill(n, said) {
       // The app look says it in the person's words (E203, GAPS row 22: "starter", "nohup" and "pids" read as back-room talk); the developer look keeps the detail.
       ...(S.app && S.app.app ? ["This stops it right away, without letting it save what it was in the middle of. It won't carry on by itself: send a message in the conversation when you want it to."] : [
       "This ends the run and the shells it started, right away, without letting it save its work.",
-      "The starter won't resume it, and any wakes queued for it are dropped. A new post that mentions it starts it again. Jobs it detached with nohup keep running, and you'll be told their pids."]),
+      "It won't start again on its own, and the posts queued for it are dropped. A new post that mentions it starts it again. Jobs it started with nohup keep running, and you'll be told their pids."]),
     ],
     onOk: async code => {
       let d;

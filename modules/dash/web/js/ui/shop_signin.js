@@ -175,7 +175,7 @@ export function sitesBlock(here, update) {
     here ? h("form", { class: "frow", "data-key": "web-signin-form", onsubmit: e => { e.preventDefault(); go(J.url); } },
       h("div", { class: "frow-grow" }, field("Site address", input({ type: "text", inputmode: "url", enterkeyhint: "go", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "etsy.com", value: J.url, oninput: (e, n) => { J.url = n.value; } }))),
       button("Sign in", null, { type: "submit", size: "s", kind: "primary", busy: !!J.dlg || J.busy === "start" }))
-      : h("p", { class: "field-h", "data-key": "web-signin-where" }, "Signing in to a site works only from your own app opened through Cloudflare or Tailscale, not from this connection."),
+      : h("p", { class: "field-h", "data-key": "web-signin-where" }, "You can sign in to a site only from your own app, opened through Cloudflare or Tailscale."),
     J.err && here ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, J.err) : null,
     J.said ? h("p", { class: "fmsg", "data-tone": J.said.tone || null, role: "status", "data-key": "web-signin-say" }, J.said.text) : null,
     sites.length ? h("ul", { class: "list conn-list" }, sites.map(row)) : null);

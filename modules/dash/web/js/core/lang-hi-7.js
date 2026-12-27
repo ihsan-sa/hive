@@ -54,7 +54,7 @@ export default {
   "This call has left the part of the log that's kept, so its text can't be shown.": "यह कॉल लॉग के सहेजे गए भाग से बाहर हो चुकी है, इसलिए इसका टेक्स्ट नहीं दिखाया जा सकता।",
   "nothing new": "कुछ नया नहीं",
   "Nothing new since the call before: it all came from the carried context.": "पिछली कॉल के बाद कुछ नया नहीं: सब कुछ आगे लाए गए संदर्भ से आया।",
-  "Your sign-in sees the sizes, not the text.": "आपका साइन-इन केवल आकार देखता है, टेक्स्ट नहीं।",
+  "With your sign-in you see only the sizes.": "आपके साइन-इन से आपको केवल आकार दिखते हैं।",
   "Pull requests": "पुल रिक्वेस्ट",
   "opened by this agent": "इस एजेंट द्वारा खोले गए",
   "Commits": "कमिट",
@@ -187,7 +187,7 @@ export default {
   "waits for its provider": "अपने प्रदाता की प्रतीक्षा में है",
   "was mentioned, but nobody has that name": "का उल्लेख किया गया, पर इस नाम का कोई नहीं है",
   "moved to another login": "दूसरे लॉगिन पर चला गया",
-  "hit a rejected login": "अस्वीकृत लॉगिन से टकराया",
+  "had its login rejected": "का लॉगिन अस्वीकार हुआ",
   "started as a helper: the agent asked was busy": "सहायक के रूप में शुरू हुआ: जिस एजेंट से कहा गया था वह व्यस्त था",
   "was killed": "को बलपूर्वक बंद कर दिया गया",
   "The hive stopped starting agents: usage": "Hive ने एजेंट शुरू करना बंद कर दिया: उपयोग",
@@ -317,7 +317,7 @@ export default {
   "Control": "कंट्रोल",
   "Always": "हमेशा",
   "What the deck sends": "डेक क्या भेजता है",
-  "Newest first. If a control does nothing, send these lines to the thread: the map was built from Mixxx's published map, not on a real deck.": "सबसे नया पहले। यदि कोई कंट्रोल कुछ नहीं करता, तो ये पंक्तियाँ थ्रेड में भेजें: यह मैप Mixxx के प्रकाशित मैप से बनाया गया था, असली डेक पर नहीं।",
+  "Newest first. If a control does nothing, send these lines to the thread. The map was made from Mixxx's published one, without a real deck to try it on.": "सबसे नया पहले। यदि कोई कंट्रोल कुछ नहीं करता, तो ये पंक्तियाँ थ्रेड में भेजें। यह मैप Mixxx के प्रकाशित मैप से बनाया गया है, इसे आज़माने के लिए असली डेक नहीं था।",
 
   // deck/tour.js
   "the oldest agent": "सबसे पुराना एजेंट",

@@ -55,6 +55,7 @@
 .cad-card dd{margin:0;overflow-wrap:anywhere}
 .cad-card p{margin:0}
 .cad-nets{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.cad-onnet{flex-basis:100%;margin:2px 0 6px;padding-left:10px;border-left:2px solid var(--line,currentColor)}
 .cad-refs{overflow-wrap:anywhere;line-height:1.6}
 .cad-link{appearance:none;border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer;text-decoration:none}
 .cad-link:hover{text-decoration:underline}

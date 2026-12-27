@@ -1213,6 +1213,7 @@ def serve(what, arg, ok, real, cad):
         new = newer(rel, ref)
         return {**D.state(f, ref), "newest": new if not new or ok((new.get("next") or new)["path"].split("/")) else {}, "notes": notes, **({"fab": _fab(arg, ok, real)} if arg("fab") else {})}
     if what == "history": return D.history(f, ref)
+    if what == "stock": return _stock(rel, f, ref, ok, real) if not rev else {}   # what could be bought when somebody last looked: about the board as it is now
     if what == "file" and arg("save"): return {"save": now(), "name": f.name}   # to keep: dash.py sends it, by the rules every download has
     if what == "file":
         if f.suffix.lower() not in SHOWN | {".svg"}: raise ValueError("that kind of file isn't shown this way")
@@ -1257,6 +1258,33 @@ def _fab(arg, ok, real):
     try: rel, f = find(lambda k: arg("fab") if k == "path" else arg(k), ok, real); got = gerber.stored(rel, f, arg("ref"), "", D, ok, real) if f.name.endswith(".kicad_pcb") else None
     except (LookupError, OSError, RuntimeError, ValueError): return ""
     return got["sig"] if got else ""
+
+
+STOCK, STOCK_MAX = "reports/stock_check.json", 4 << 20
+def _stock(rel, f, ref, ok, real):
+    """What JLC could sell of a board's parts when pcb-flow's stock_check.py last asked: {at, boards, rows: [{lcsc, status, available, need, why}]}, {} when
+    nobody has. Its file is in the folder over the board's or beside it, and is read where the board is: on disk, or with ref from the merged branch,
+    which the folder needn't have checked out."""
+    here = rel.rpartition("/")[0]; repo, folder, tip = D._at(f, ref) if ref else (None, "", None)
+    if rel.startswith("files/") or ref and not tip: return {}
+    for up in (1, 0):
+        d, _, tail = here.rpartition("/") if up else (here, "", ""); p = f"{d}/{STOCK}"
+        if not d or not ok(p.split("/")): continue
+        try:
+            if ref:
+                if up and not folder: continue   # over the repo's top
+                q = (folder.rpartition("/")[0] if up else folder); q = f"{q}/{STOCK}" if q else STOCK
+                got = D._ls(repo, tip, [q]).get(q)
+                if not got or got[1] > STOCK_MAX: continue
+                text = D._git(repo, "cat-file", "blob", got[0])
+            else:
+                x = real(p)
+                if not x or not x.is_file() or x.stat().st_size > STOCK_MAX: continue
+                with D.S.src(x) as s: text = s.read(STOCK_MAX)
+            j = json.loads(text); rows = j.get("rows") if isinstance(j, dict) else None
+        except (D.Busy, OSError, ValueError, RuntimeError): continue
+        if isinstance(rows, list): return {"at": j.get("checked_at"), "boards": j.get("boards"), "rows": [{k: r.get(k) for k in ("lcsc", "status", "available", "need", "why")} for r in rows if isinstance(r, dict)]}
+    return {}
 
 
 def _span(arg):

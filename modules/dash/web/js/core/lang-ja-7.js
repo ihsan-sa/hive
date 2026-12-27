@@ -54,7 +54,7 @@ export default {
   "This call has left the part of the log that's kept, so its text can't be shown.": "この呼び出しは保存されているログの範囲外のため、テキストを表示できません。",
   "nothing new": "新しい内容なし",
   "Nothing new since the call before: it all came from the carried context.": "前回の呼び出しから新しい内容はありません。すべて引き継いだコンテキストからです。",
-  "Your sign-in sees the sizes, not the text.": "現在のサインインではサイズのみ表示され、テキストは表示されません。",
+  "With your sign-in you see only the sizes.": "現在のサインインではサイズだけが表示されます。",
   "Pull requests": "プルリクエスト",
   "opened by this agent": "このエージェントが作成",
   "Commits": "コミット",
@@ -187,7 +187,7 @@ export default {
   "waits for its provider": "プロバイダーを待っています",
   "was mentioned, but nobody has that name": "メンションされましたが、その名前の人はいません",
   "moved to another login": "別のアカウントに移りました",
-  "hit a rejected login": "拒否されたアカウントに当たりました",
+  "had its login rejected": "ログインが拒否されました",
   "started as a helper: the agent asked was busy": "ヘルパーとして起動: 依頼先のエージェントが使用中でした",
   "was killed": "強制終了されました",
   "The hive stopped starting agents: usage": "Hiveがエージェントの起動を停止: 使用量",
@@ -318,7 +318,7 @@ export default {
   "Control": "コントロール",
   "Always": "常時",
   "What the deck sends": "デッキの送信内容",
-  "Newest first. If a control does nothing, send these lines to the thread: the map was built from Mixxx's published map, not on a real deck.": "新しい順。コントロールが反応しない場合は、これらの行をスレッドに送ってください。このマップは実機ではなく、Mixxxの公開マップから作られています。",
+  "Newest first. If a control does nothing, send these lines to the thread. The map was made from Mixxx's published one, without a real deck to try it on.": "新しい順。コントロールが反応しない場合は、これらの行をスレッドに送ってください。このマップは Mixxx の公開マップをもとに作ったもので、実機で試してはいません。",
 
   // deck/tour.js
   "the oldest agent": "最も古いエージェント",

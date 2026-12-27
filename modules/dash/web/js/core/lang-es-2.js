@@ -62,7 +62,7 @@ export default {
   "No history yet: the chart fills in as the accounts are read.": "Aún no hay historial: el gráfico se llena a medida que se leen las cuentas.",
   "How much work was done": "Cuánto trabajo se hizo",
   "The figures": "Las cifras",
-  "At API list prices: what this would cost if billed per token. A measure of work, not what the plan charges.": "A precios de lista de la API: lo que costaría si se cobrara por token. Una medida del trabajo, no lo que cobra el plan.",
+  "What this would cost at API list prices, billed per token. Your plan doesn't charge this.": "Lo que costaría a precios de lista de la API, cobrado por token. Tu plan no cobra esto.",
   "All of it": "Todo",
   "Per agent-hour": "Por hora de agente",
   "Per message": "Por mensaje",
@@ -317,7 +317,7 @@ export default {
   "What it holds moves to the default tier.": "Lo que contiene pasa al nivel predeterminado.",
   "It comes off this Hive. You can add it back from this page.": "Se quita de este Hive. Puedes volver a añadirlo desde esta página.",
   "This ends the run and the shells it started, right away, without letting it save its work.": "Esto termina la ejecución y las terminales que inició, en el acto, sin dejar que guarde su trabajo.",
-  "The starter won't resume it, and any wakes queued for it are dropped. A new post that mentions it starts it again. Jobs it detached with nohup keep running, and you'll be told their pids.": "El arrancador no la reanudará, y se descartan los despertares que tuviera en cola. Un mensaje nuevo que lo mencione lo vuelve a iniciar. Los trabajos que soltó con nohup siguen en marcha, y se te dirán sus pids.",
+  "It won't start again on its own, and the posts queued for it are dropped. A new post that mentions it starts it again. Jobs it started with nohup keep running, and you'll be told their pids.": "No vuelve a empezar por su cuenta, y se descartan los mensajes que tuviera en cola. Un mensaje nuevo que lo mencione lo vuelve a iniciar. Los trabajos que inició con nohup siguen en marcha, y se te dirán sus pids.",
 
   // words set outside h() (through tr(): copy buttons, the feedback window, the preview panel)
   "Copy": "Copiar",

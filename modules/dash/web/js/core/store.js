@@ -167,7 +167,7 @@ class PostRow {   // a row made from a board post: dropped and remade when older
   }
   get lc() { const p = this.p; return lower(this.opens ? ["new thread", p.th, p.from] : [p.from, p.th, ...this.tos, String(p.text).slice(0, 600)]); }
 }
-const LOGTEXT = { delivered: "had queued posts handed to it mid-run", kill_dropped: "had its queued wakes dropped after a kill", model_set: "was moved to another model from its panel", paced: "start was paced", provider_held: "waits for its provider", fallback_held: "waits: no fallback has room", unknown_mention: "was mentioned, but nobody has that name", free_spawn_ignored: "tried to start agents from a free model; ignored", reaped: "was ended by the starter after going quiet", moved: "moved to another login", login_rejected: "hit a rejected login", helper: "started as a helper: the agent asked was busy",
+const LOGTEXT = { delivered: "had queued posts handed to it mid-run", kill_dropped: "had its queued wakes dropped after a kill", model_set: "was moved to another model from its panel", paced: "waits for free memory", provider_held: "waits for its provider", fallback_held: "waits: no fallback has room", unknown_mention: "was mentioned, but nobody has that name", free_spawn_ignored: "tried to start agents from a free model; ignored", reaped: "had finished, so the starter closed its session", moved: "moved to another login", login_rejected: "had its login rejected", helper: "started as a helper: the agent asked was busy",
   // An event that isn't here or below gets no row: the rest is the starter's own bookkeeping (wakes, warm starts, tidying), and log.jsonl keeps it.
   died: "stopped unexpectedly", launch_failed: "couldn't start", wake_failed: "couldn't be woken", line_stop: "stopped: its login is near its limit", fallback_back_to_claude: "went back to Claude", stopped_by_hand: "was stopped by hand",
   limit_reset_early: "A usage limit reset early", login_back: "A login can be used again", improve: "The improver started a round", starter_crash: "The program that starts agents crashed", starter_recovered: "The program that starts agents is running again",
@@ -179,7 +179,7 @@ function logRow(e, t) {
     case "start": case "end": return null;
     case "killed": return { t, kind: "trouble", parts: [a, " was killed", e.by ? " by " + e.by : ""] };
     case "limited": return { t, kind: "trouble", parts: [a, " stopped at a usage limit"] };
-    case "login_rejected": return { t, kind: "trouble", parts: [a, " hit a rejected login"] };
+    case "login_rejected": return { t, kind: "trouble", parts: [a, " had its login rejected"] };
     case "paused": return { t, kind: "hive", parts: ["The hive stopped starting agents: usage"] };
     case "resumed": return { t, kind: "hive", parts: ["The hive started agents again"] };
     case "logins_paused": return { t, kind: "hive", parts: ["Logins paused: " + ((e.logins || []).length || "none")] };

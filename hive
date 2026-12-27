@@ -266,6 +266,10 @@ ASK_LINE = re.compile(r"(?m)^[ \t]*(?:[-*][ \t]+|\d+[.)][ \t]+)?(?:\*\*)?" + ASK
 FENCED = re.compile(r"```.*?(?:```|\Z)", re.S)
 WHOEVER = re.compile(r"\b(whoever|anyone|anybody|someone|somebody)\b", re.I)
 WRITE_NAME = re.compile(r"\b(?:with|write|writing|mention|mentioning|add|include|including|put)[ \t]+`@[^`\n]*`", re.I)   # "post it with `@rootwarden`": the person is told what to write
+# Root's name is in many posts that ask someone else for something, so it counts only when its own line asks or opens by addressing it: over
+# 10-31..12-27 that keeps the 7 warned posts that speak to root and drops the 4 that ask someone else (rsi-loop, 122709004140).
+ROOT_NAME = re.compile(r"`@?rootwarden`", re.I)
+ROOT_OPENS = re.compile(r"[ \t]*(?:[-*][ \t]+|\d+[.)][ \t]+)?(?:\*\*)?`@?rootwarden`(?:\*\*)?[ \t]*[:,]", re.I)
 
 def unwoken_ask_note(text, to, me, thread, board=None, running=None):
     """A warning when an agent's post asks someone to act but names the agent it means only in backticks, so it wakes nobody.
@@ -294,6 +298,8 @@ def unwoken_ask_note(text, to, me, thread, board=None, running=None):
         if not (to - {me}) and any(ASK_WORDS.search(z) and not WHOEVER.search(z) for z in re.split(r"(?<=[.!?])\s+|\n", spoken)):
             asked = {m.group(1).lower() for c in CODE.finditer(WRITE_NAME.sub(" ", plain))
                      if (m := re.fullmatch(ASKED_NAME, c.group(0).strip()))} & (here | {"rootwarden"})   # an ask aimed at "whoever ..." is aimed at nobody named; root is asked before it has posted in a thread
+            if "rootwarden" in asked and not any(ROOT_NAME.search(l) and (ROOT_OPENS.match(l) or ASK_WORDS.search(QUOTE_SPAN.sub(" ", CODE.sub(" ", l))))
+                                                 for l in WRITE_NAME.sub(" ", plain).splitlines()): asked.discard("rootwarden")
         idle = sorted(n for n in (lined | asked) - to - {me} if not live(n))
     except Exception: return None
     if not idle: return None

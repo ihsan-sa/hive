@@ -64,17 +64,31 @@ function player(g, it, { signal, open, model }) {
     return h("p", { class: "gd-moved" }, tr("The design has changed since this guide was last checked."), " ", ...(l.length ? [tr("These steps may be out of date:"), " ", ...l.flatMap(([s, i], k) => [k ? ", " : null, h("button", { type: "button", class: "gd-to", title: s.title, onclick: () => go(i) }, String(i + 1))])] : [tr("It isn't known which steps that touches.")]));
   }
   if (open && /^projects\/[^?#]+\.json$/i.test(g.moved || "")) open(g.moved).then(t => { const m = JSON.parse(t); if (signal?.aborted || !m.moved) return; moved = true; old = new Set(list(m.steps)); const y = side.scrollTop; words(); side.scrollTop = y; }).catch(() => {});
-  const first = () => [h("p", { class: "gd-about" }, lit(g.about || "")), ...list(g.notes).map(P), g.order && left(), g.steps.length ? h("ol", { class: "gd-list" }, ...g.steps.map((s, i) => h("li", {}, h("button", { type: "button", class: "gd-go", "data-done": kept.done[s.id ?? i] ? "1" : null, onclick: () => go(i) }, lit(s.title)), old.has(s.id ?? i) && h("small", { class: "gd-old" }, tr("may be out of date"))))) : null].filter(Boolean);
+  const first = () => [h("p", { class: "gd-about" }, lit(g.about || "")), total(), ...list(g.notes).map(P), g.order && left(), g.steps.length ? h("ol", { class: "gd-list" }, ...g.steps.map((s, i) => h("li", {}, h("button", { type: "button", class: "gd-go", "data-done": kept.done[s.id ?? i] ? "1" : null, onclick: () => go(i) }, lit(s.title)), old.has(s.id ?? i) && h("small", { class: "gd-old" }, tr("may be out of date"))))) : null].filter(Boolean);
   // A document to have open beside a step or an order row: `read`, rows of { what, file }. It opens in the preview like any file.
   function fileLink(file, what) { return h("a", { class: "ref", "data-kind": "kbfile", "data-pv-kb": file, "data-pv-key": "kb:" + file, href: "#knowledge/" + encodeURIComponent(file) }, lit(what)); }
   function reads(o) { const l = list(o.read).filter(r => r && r.file); return l.length ? h("p", { class: "gd-read" }, ...l.map(r => fileLink(r.file, r.what || r.file))) : null; }
   function step(s, i) {
     const id = s.id ?? i, tick = h("input", { type: "checkbox", checked: !!kept.done[id], onchange: e => { kept.done[id] = e.target.checked; keep(); } });
     return [h("h3", {}, lit(`${i + 1}. ${s.title}`)), old.has(id) && h("div", { class: "gd-moved" }, h("b", {}, tr("This step may be out of date")), P(tr("The design has changed since somebody last checked this step."))),
+      s.time?.hands && h("p", { class: "gd-time" }, takes(s.time), s.time.from && h("small", {}, lit(s.time.from))),
       s.need && h("ul", { class: "gd-need" }, ...s.need.map(n => h("li", {}, h("b", {}, lit(n.n + " × ")), lit(n.what), n.item && itemOf(n.item) && !has(itemOf(n.item)) ? h("button", { type: "button", class: "gd-toorder", onclick: () => { tab = "order"; words(); } }, tr("not bought yet")) : null))),
       s.use && h("p", { class: "gd-use" }, h("b", {}, tr("Get out: ")), lit(list(s.use).join(", "))), reads(s), ...list(s.do).map(P),
       s.careful && h("div", { class: "gd-careful" }, h("b", {}, tr("Careful")), ...list(s.careful).map(P)), s.right && h("div", { class: "gd-right" }, h("b", {}, tr("It's right when")), ...list(s.right).map(P)),
       s.open && h("div", { class: "gd-open" }, h("b", {}, tr("Not settled in the design")), ...list(s.open).map(P)), h("label", { class: "gd-done" }, tick, tr("Done"))].filter(Boolean);
+  }
+  // How long: `time` on a step, in minutes. Whole sentences, so a language can word them. The start page adds the steps up once each one has a time.
+  // The guide's own `time` can name steps to count twice (`again`, the waits overlap) and steps to add up apart (`extra`).
+  const half = n => { const k = Math.max(1, Math.round(n * 2)); return `${k > 1 ? k >> 1 : ""}${k % 2 ? "\u00bd" : ""}`; }, some = (n, one) => { const t = half(n); return t === "\u00bd" ? `half ${/^h/.test(one) ? "an" : "a"} ${one}` : `${t} ${one}${t === "1" ? "" : "s"}`; };
+  const long = m => m < 60 ? `${m} minute${m === 1 ? "" : "s"}` : m < 1440 ? some(m / 60, "hour") : some(m / 1440, "day"), DAY = 6;   // hours at the bench in a day
+  const takes = t => [`About ${long(t.hands)} at the bench.`, t.print && `The printer runs for about ${long(t.print)}.`, t.wait && `Then you wait about ${long(t.wait)}.`].filter(Boolean).join(" ");
+  function total() {
+    if (!g.steps.length || !g.steps.every(s => s.time?.hands)) return null;
+    const { again, extra } = g.time || {}, nth = id => g.steps.findIndex(s => s.id === id), inside = (r, i) => !!r && i >= nth(r.from) && i <= nth(r.to), span = r => `${nth(r.from) + 1} to ${nth(r.to) + 1}`;
+    const add = (k, out) => g.steps.reduce((a, s, i) => a + (inside(extra, i) === out ? (s.time[k] || 0) * (k === "hands" && inside(again, i) ? 2 : 1) : 0), out ? extra?.[k] || 0 : 0), days = m => some(m / 60 / DAY, "day");
+    const more = (w, p) => w && p ? `You also wait about ${long(w)}, and the printer runs for about ${long(p)}.` : w ? `You also wait about ${long(w)}.` : p ? `The printer runs for about ${long(p)}.` : "";
+    return h("p", { class: "gd-total" }, h("b", {}, `About ${days(add("hands", false))} at the bench, at ${DAY} hours a day.`), " ", more(add("wait", false), add("print", false)),
+      again && ` That counts the work in steps ${span(again)} twice, because ${again.why}.`, extra && ` Steps ${span(extra)} ${extra.why}. They add about ${days(add("hands", true))} at the bench. ${more(add("wait", true), add("print", true))}`);
   }
   const has = o => kept.have[o.id] ?? !!o.have;
   // one sentence, so a language can word it whole

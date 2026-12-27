@@ -1,4 +1,4 @@
-import sqlite3, argparse, contextlib, difflib, csv, faulthandler, http.client, json, os, re, signal, sys, time, types
+import sqlite3, argparse, contextlib, difflib, csv, faulthandler, http.client, json, os, re, signal, stat, sys, time, types
 from pathlib import Path
 from . import engines, fetcher, names, net, people, predict, store, work
 from .extract import parse_date, domain_of, registrable
@@ -62,13 +62,29 @@ def c_search(a):
     if stopped: _end_stopped(stopped[-1], 0)
 
 
+def _short(s, n): return s if len(s) <= n else s[:n - 1].rstrip() + "…"
+
+
 def _print_search(a, hits, errs):
     if a.json: return _out({"results": hits, "failed": errs})
     for i, h in enumerate(hits, 1):
-        print(f"{i:2}. {h['title'][:100]}\n    {h['url']}\n    {','.join(h['sources'])}{' · ' + h['date'] if h['date'] else ''} · fit {h['relevance']}\n    {h['snippet'][:220]}")
+        print(f"{i:2}. {_short(h['title'], 100)}\n    {h['url']}\n    {','.join(h['sources'])}{' · ' + h['date'] if h['date'] else ''} · fit {h['relevance']}\n    {_short(h['snippet'], 220)}")
     for s, e in errs.items(): print(f"failed: {s}: {e}", file=sys.stderr)
-    if not hits: print("No results." + (" Sources failed, so this doesn't mean nothing exists." if errs else ""), file=sys.stderr)
+    if not hits: print("No results." + (" Sources failed, so this doesn't mean nothing exists: " + "; ".join(f"{s}: {e}" for s, e in errs.items()) if errs else ""), file=sys.stdout if _kept() else sys.stderr)   # in the saved file: with 2>/dev/null ten searches their timeout stopped left ten empty files and no word why
     print("\nA snippet says where to look. It proves nothing: read the page before you state it.", file=sys.stderr)
+
+
+LINKS = 200   # the same for --links
+SHOWN = 20000   # characters of a page printed into an agent's context or a terminal when --max isn't given
+
+
+def _kept(fd=1):
+    """True when what's printed goes to a pipe or to a file the caller named, so a long page costs no context and a cut one goes unnoticed. A terminal isn't, and neither is the file Claude Code collects a command's direct output in (.../tasks/ID.output)."""
+    try:
+        mode = os.fstat(fd).st_mode
+        if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode): return True
+        return stat.S_ISREG(mode) and not re.search(r"/tasks/[^/]+\.output( \(deleted\))?$", os.readlink(f"/proc/self/fd/{fd}"))
+    except OSError: return False   # no /proc: cut, and say so
 
 
 def c_fetch(a):
@@ -78,23 +94,59 @@ def c_fetch(a):
         os.write(1, (said + "\n").encode()); _end_stopped(sig, 3)   # os.write: print can't be re-entered from a signal handler
     with _on_stop(stop): p = fetcher.fetch(a.url, _case(a), refresh=a.refresh, allow_archive=not a.no_archive, allow_browser=not a.no_browser)
     if a.json: return _out({k: v for k, v in p.items() if a.links or k != "links"})
+    try:
+        _print_page(a, p); sys.stdout.flush()
+    except BrokenPipeError: os.dup2(os.open(os.devnull, os.O_WRONLY), 1)   # `| head` has what it wanted
+
+
+def _print_page(a, p):
     print(f"status: {p['status']}\nvia: {p.get('via') or '-'}\nurl: {p.get('final_url') or p['url']}\ntitle: {p.get('title') or ''}\npage date: {p.get('date') or 'none'}{' (' + p['date_from'] + ')' if p.get('date_from') else ''}")
     if p.get("snapshot"): print(f"ARCHIVE COPY from {p['snapshot']}: it says what was true then")
     if p.get("note"): print(f"note: {p['note']}")
     if p["status"] != "ok": sys.exit(3)
-    print(UNTRUSTED); print(p["text"][:a.max] + ("\n[cut: use --max]" if len(p["text"]) > a.max else ""))
+    whole = len(p["text"]); most = a.max if a.max is not None else whole if _kept() else SHOWN
+    if whole > most: print(f"CUT: this is the first {most:,} of the page's {whole:,} characters. --max {whole} prints it all, and so does saving it (> FILE) without --max")
+    print(UNTRUSTED); print(p["text"][:most] + (f"\n[cut at {most:,} of {whole:,} characters: use --max {whole}]" if whole > most else ""))
     if a.links:
-        for u, t in p["links"][:200]: print(f"link: {u}  {t}")
+        links = p["links"]; most = len(links) if _kept() else LINKS
+        if len(links) > most: print(f"CUT: these are the first {most} of the page's {len(links):,} links. Saving them (> FILE) or a pipe gets them all")
+        for u, t in links[:most]: print(f"link: {u}  {t}")
+
+
+TIMED_OUT = "the command's time limit"
+
+
+def _say_and_end(sig, text, code):
+    """From a signal handler: print can't be re-entered there, so the text goes straight to stdout, all of it, and the command ends."""
+    b = text.encode(errors="replace")
+    try:
+        while b: b = b[os.write(1, b):]
+    except OSError: pass   # the reader is gone
+    _end_stopped(sig, code)
 
 
 def c_crawl(a):
-    r = work.crawl(a.url, _case(a), depth=a.depth, max_pages=a.max, match=a.match, log=_log)
-    _out({"read": sum(p["status"] == "ok" for p in r["pages"]), "unread": sum(p["status"] != "ok" for p in r["pages"]), "left_in_queue": r["left_in_queue"], "robots_skipped": r["robots_skipped"], "pages": [{"url": p["url"], "status": p["status"], "title": p.get("title", "")[:90]} for p in r["pages"]]})
+    def report(r, **more): return {**more, "read": sum(p["status"] == "ok" for p in r["pages"]), "unread": sum(p["status"] != "ok" for p in r["pages"]), "left_in_queue": r["left_in_queue"], "robots_skipped": r["robots_skipped"], "pages": [{"url": p["url"], "status": p["status"], "title": p.get("title", "")[:90]} for p in r["pages"]]}
+    live = []
+    def stop(sig):
+        r = report(live[0]() if live else {"pages": [], "left_in_queue": 1, "robots_skipped": 0}, stopped=TIMED_OUT)
+        _say_and_end(sig, json.dumps(r, indent=1, ensure_ascii=False) + "\n", 0 if r["read"] else 3)
+    with _on_stop(stop): r = work.crawl(a.url, _case(a), depth=a.depth, max_pages=a.max, match=a.match, log=_log, live=live)
+    _out(report(r))
 
 
 def c_dig(a):
-    d = work.dig(a.question, _case(a), sources=a.source or ["web", "news"], rounds=a.rounds, per_round=a.per_round, read=a.read, max_pages=a.max_pages, max_seconds=a.max_seconds, llm=a.llm, seeds=a.seed or [], log=_log)
-    text = work.dig_report(d)
+    def report(d): return work.dig_report(d, full=bool(a.out) or _kept())
+    live = []
+    def stop(sig):
+        if not live: _say_and_end(sig, f"Stopped: {TIMED_OUT}, before the first search.\n", 3)
+        d = live[0](TIMED_OUT); text = report(d)
+        if a.out:
+            try: Path(a.out).write_text(text); text = f"report: {a.out}\nStopped: {TIMED_OUT}. The report holds what was read by then.\n"
+            except OSError as e: text = f"couldn't write {a.out}: {e}\n{text}"
+        _say_and_end(sig, text, 0 if any(p["status"] == "ok" for p in d["pages"].values()) else 3)
+    with _on_stop(stop): d = work.dig(a.question, _case(a), sources=a.source or ["web", "news"], rounds=a.rounds, per_round=a.per_round, read=a.read, max_pages=a.max_pages, max_seconds=a.max_seconds, llm=a.llm, seeds=a.seed or [], log=_log, live=live)
+    text = report(d)
     if a.out: Path(a.out).write_text(text); print(f"report: {a.out}")
     else: print(text)
 
@@ -362,7 +414,7 @@ def main(argv=None):
         p.add_argument("--case", default=argparse.SUPPRESS, help="the folder for this piece of work; works before the command too")   # SUPPRESS: a --case given before the command isn't reset
         return p
     p = cmd("search", c_search, "many engines at once, merged and ranked"); p.add_argument("query"); p.add_argument("-s", "--source", action="append", help="a source or group, repeatable (default web). See: research sources"); p.add_argument("-n", type=int, default=10); p.add_argument("--json", action="store_true", help="print JSON, {\"results\": [...], \"failed\": {source: error}}; without it the output is numbered text and json.load fails on it")
-    p = cmd("fetch", c_fetch, "read a page: direct, then browser, then archive copy"); p.add_argument("url"); p.add_argument("--max", type=int, default=20000); p.add_argument("--refresh", action="store_true"); p.add_argument("--links", action="store_true"); p.add_argument("--json", action="store_true"); p.add_argument("--no-archive", action="store_true"); p.add_argument("--no-browser", action="store_true")
+    p = cmd("fetch", c_fetch, "read a page: direct, then browser, then archive copy"); p.add_argument("url"); p.add_argument("--max", type=int, metavar="N", help=f"print at most N characters of the page (default: {SHOWN} on screen, with the full length named; all of it into a file or a pipe)"); p.add_argument("--refresh", action="store_true"); p.add_argument("--links", action="store_true"); p.add_argument("--json", action="store_true"); p.add_argument("--no-archive", action="store_true"); p.add_argument("--no-browser", action="store_true")
     p = cmd("crawl", c_crawl, "walk one site, keeping to robots.txt"); p.add_argument("url"); p.add_argument("--depth", type=int, default=2); p.add_argument("--max", type=int, default=50); p.add_argument("--match", help="regex: follow matching links first")
     p = cmd("dig", c_dig, "recursive: search, read, search what the pages name, until saturated"); p.add_argument("question"); p.add_argument("-s", "--source", action="append"); p.add_argument("--rounds", type=int, default=4); p.add_argument("--per-round", type=int, default=4); p.add_argument("--read", type=int, default=5); p.add_argument("--max-pages", type=int, default=60); p.add_argument("--max-seconds", type=int, default=900); p.add_argument("--seed", action="append", help="another starting query"); p.add_argument("--llm", help="a command that gets the state as JSON on stdin and prints queries, one a line"); p.add_argument("--out")
     p = cmd("people", c_people, "names with roles on a page (candidates, not facts)"); p.add_argument("url")
@@ -382,7 +434,7 @@ def main(argv=None):
     cmd("case", c_case, "what this case holds")
     a = ap.parse_args(argv)
     try:
-        if a.cmd not in ("search", "fetch"): faulthandler.register(signal.SIGTERM, all_threads=True, chain=True)   # a run its timeout stops leaves every thread's stack on stderr, then dies as before: one run went silent 6 min after its round loop and its log could not say where. search and fetch say what they had instead
+        if a.cmd not in ("search", "fetch", "crawl", "dig"): faulthandler.register(signal.SIGTERM, all_threads=True, chain=True)   # a run its timeout stops leaves every thread's stack on stderr, then dies as before: one run went silent 6 min after its round loop and its log could not say where. these four say what they had instead
     except (AttributeError, ValueError, RuntimeError): pass
     try:
         a.fn(a)

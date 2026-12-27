@@ -223,7 +223,7 @@ function inputs(n, panel, brief = false) {
           bits.length ? bits.map(p => h("div", { class: "stack", "data-key": p.src + p.label }, h("p", null, h("b", null, p.label), h("span", { class: "meta" }, ` · ${SRC[p.src]} · about ${toks(p.n)} tokens${p.items.length > 1 ? `, ${p.items.length} pieces` : ""}`)),
             limited ? null : pieces(t, p))) : h("p", { class: "meta" }, "Nothing new since the call before: it all came from the carried context.")) : null];
     })),
-    limited ? h("p", { class: "meta" }, "Your sign-in sees the sizes, not the text.") : null);
+    limited ? h("p", { class: "meta" }, "With your sign-in you see only the sizes.") : null);
 }
 
 function diffView(d) {
@@ -250,7 +250,7 @@ function changed(n, D, host) {
     w.files.length > (panel ? 8 : 30) ? h("p", { class: "meta" }, `and ${w.files.length - (panel ? 8 : 30)} more`) : null));
   if (D.attached.length) parts.push(section({ title: "Files it posted", note: "attached to its posts" }, h("ul", { class: "wf" }, D.attached.slice(-8).reverse().map(({ p, f }) => h("li", { "data-key": p.id + f.name },
     h("a", { href: fileUrl(p, f), target: "_blank", rel: "noopener" }, f.name), h("span", { class: "meta" }, ago(p.t)))))));
-  if (limited) parts.push(h("p", { class: "meta" }, `${plural(w.nfiles, "file")} changed, ${plural(w.ncommits, "commit")}; your sign-in sees counts only.`));
+  if (limited) parts.push(h("p", { class: "meta" }, `${plural(w.nfiles, "file")} changed, ${plural(w.ncommits, "commit")}. With your sign-in you see only the counts.`));
   return parts.length ? h("div", { class: "stack" }, parts) : empty("Nothing it edited, committed or posted shows in its logs.");
 }
 
@@ -270,7 +270,7 @@ function modelPicker(n, row, L) {
   return h("span", { class: "mpick" },
     moved ? h("s", { class: "meta", title: "the model its current or last run used" }, row.v) : row.v,
     h("select", { class: "cp-model", "aria-label": `Model for ${n}'s next run`, disabled: MP.busy === n,
-      title: L ? `${n} is running on ${row.v}. Pick another and it moves to it from its next run (it can't switch mid-run), and stays there.` : `${n} wakes on ${moved ? label : row.v}. Pick another and its next run starts on that one, and stays there. Nothing wakes it now.`,
+      title: L ? `${n} is running on ${row.v}. Your pick is used from its next run on.` : `${n}'s next run uses ${moved ? label : row.v}. Your pick is used from that run on. Picking one doesn't start a run.`,
       onchange: pick },
       [["", moved ? `→ ${label} next run` : "Change…"], ...PICKS.map(([w, l]) => [w, l])].map(([v, l]) => h("option", { value: v, selected: v === "" }, l))),
     MP.err ? h("span", { class: "meta", role: "alert" }, " " + MP.err) : null);
@@ -292,7 +292,7 @@ function effortPicker(n, row, L) {
   return h("span", { class: "mpick mpick-e" },
     moved && known ? h("s", { class: "meta", title: "the effort its current or last run used" }, row.v) : row.v,
     h("select", { class: "cp-model cp-effort", "aria-label": `Effort for ${n}'s next run`, disabled: EP.busy === n,
-      title: L ? `${n} is running. A run's effort is fixed when it starts, so a pick here is for its next run, and stays there.` : `A pick here is for ${n}'s next run, and stays there. Nothing wakes it now.`,
+      title: L ? `${n} is running. A run's effort can't change once it has started. Your pick is used from the next run on.` : `Your pick is used from ${n}'s next run on. Picking one doesn't start a run.`,
       onchange: pick },
       [["", moved ? `→ ${next} next run` : "Set for next run…"], ...EFFS.map(v => [v, v]), ...(next ? [["default", "Claude's default"]] : [])].map(([v, l]) => h("option", { value: v, selected: v === "" }, l))),
     L && moved ? h("span", { class: "meta mpick-n" }, asked ? `Asked ${n} to restart: it finishes its current step, then comes back in this conversation at ${next}.` : `This run stays at ${known ? row.v : "its effort"} until it ends.`) : null,

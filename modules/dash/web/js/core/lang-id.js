@@ -211,7 +211,7 @@ export default {
   "No history yet: the chart fills in as the accounts are read.": "Belum ada riwayat: bagan terisi seiring akun dibaca.",
   "How much work was done": "Seberapa banyak pekerjaan yang dilakukan",
   "The figures": "Angka-angkanya",
-  "At API list prices: what this would cost if billed per token. A measure of work, not what the plan charges.": "Dengan harga daftar API: biaya jika ditagih per token. Ukuran pekerjaan, bukan yang ditagihkan paket.",
+  "What this would cost at API list prices, billed per token. Your plan doesn't charge this.": "Biaya ini dengan harga daftar API, ditagih per token. Paket Anda tidak menagih jumlah ini.",
   "All of it": "Semuanya",
   "Per agent-hour": "Per jam agen",
   "Per message": "Per pesan",
@@ -466,7 +466,7 @@ export default {
   "What it holds moves to the default tier.": "Isinya dipindahkan ke tingkat bawaan.",
   "It comes off this Hive. You can add it back from this page.": "Dilepas dari Hive ini. Anda dapat menambahkannya kembali dari halaman ini.",
   "This ends the run and the shells it started, right away, without letting it save its work.": "Ini mengakhiri proses dan shell yang dimulainya, seketika, tanpa memberinya kesempatan menyimpan pekerjaan.",
-  "The starter won't resume it, and any wakes queued for it are dropped. A new post that mentions it starts it again. Jobs it detached with nohup keep running, and you'll be told their pids.": "Starter tidak akan melanjutkannya, dan semua permintaan bangun yang antre untuknya dibuang. Postingan baru yang menyebutnya memulainya lagi. Pekerjaan yang dilepasnya dengan nohup tetap berjalan, dan Anda akan diberi tahu pid-nya.",
+  "It won't start again on its own, and the posts queued for it are dropped. A new post that mentions it starts it again. Jobs it started with nohup keep running, and you'll be told their pids.": "Ia tidak akan mulai lagi sendiri, dan postingan yang antre untuknya dibuang. Postingan baru yang menyebutnya memulainya lagi. Pekerjaan yang dimulainya dengan nohup tetap berjalan, dan Anda akan diberi tahu pid-nya.",
 
   // words set outside h() (through tr(): copy buttons, the feedback window, the preview panel)
   "Copy": "Salin",

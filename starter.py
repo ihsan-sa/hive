@@ -15,6 +15,8 @@ try: import holds
 except ImportError: holds = None  # no hold record: only the tiers hold work
 try: import aside
 except ImportError: aside = None  # a post from the person waits for the command an agent is in, as it did before
+try: import codex_half
+except ImportError: codex_half = None  # agents may use all of Codex, as before
 try: import chat_split
 except ImportError: chat_split = None  # a very long chat is read whole at each start, as before
 
@@ -286,12 +288,12 @@ def home_of(pc):
     h = pc.get("codex_home") or pc.get("kimi_home") or {"codex": "~/.codex", "kimi": "~/.kimi-code"}.get(pc.get("harness"))
     return str(Path(h).expanduser()) if h else None
 
-def with_room(c, pv, cache):
+def with_room(c, pv, cache, person=False):
     """pv, or else another provider of its family that has room now (a second Codex login when the first is at its limit).
     The model id is kept; the caller rewrites the posts to the new provider name, so a resume finds the same login."""
-    if provider_room(c, pv[0], pv[1], cache) is None: return pv
+    if provider_room(c, pv[0], pv[1], cache, person) is None: return pv
     for name, pc in c.get("providers", {}).items():
-        if name != pv[0] and family(name, pc) == family(pv[0], pv[1]) and provider_room(c, name, pc, cache) is None: return name, pc, pv[2]
+        if name != pv[0] and family(name, pc) == family(pv[0], pv[1]) and provider_room(c, name, pc, cache, person) is None: return name, pc, pv[2]
     return pv
 
 def retarget(c, posts, src, dst):
@@ -373,10 +375,38 @@ def has_root():
     _root = (time.time(), yes)
     return yes
 
-def provider_room(c, name, pc, cache):
+def for_person(c, st, n, posts=(), r=None):
+    """Whether this work is the person's own, so it may use the half of Codex agents leave alone (codex_half): a post of theirs (config
+    fallback.for, or by phone) is among `posts`, or it draws a picture for a chat (pictures.py). r: a run of agent n, at work or stopped. It is
+    theirs if they started it, or once a post of theirs waits for it or was given to it on the way (those stay in pending until it ends). start()
+    keeps the answer on the run ("theirs"), and what starts that work again takes it along: by then the post itself is out of pending."""
+    whom = {*((c.get("fallback") or {}).get("for") or ["person"]), "person", "phone"}
+    def theirs(p): return bool(p.get("theirs") or p.get("from") in whom or str(p.get("thread") or "").startswith("picture-")) and not p.get("continue")
+    if r and (run_asked(r) or r.get("asked") or r.get("by") == "phone" or theirs(r)): return True
+    return any(theirs(p) for p in [*posts, *((st.get("pending") or {}).get(n) or [] if r else [])])
+
+half_errors = set()   # what went wrong while codex_half was asked, each logged once
+def half_held(c, name, pc):
+    """Why an agent's run may not start on this Codex sign-in although Codex has room: half is used, and the rest is the person's. None otherwise."""
+    if not codex_half: return None
+    try:
+        o = codex_half.over(c, name, pc)
+        return codex_half.why(o, lambda t: _clock(t, day=True)) if o else None
+    except Exception as e:
+        half_error(e); return None
+
+def half_error(e):
+    """Never raises: the error may be a full disk, and then the log can't be written either. It is logged at the next one, once."""
+    why = f"{type(e).__name__}: {e}"[:300]
+    if why in half_errors: return
+    try: log(event="codex_half_error", why=why); half_errors.add(why)
+    except Exception: pass
+
+def provider_room(c, name, pc, cache, person=False):
     """Why provider `name` can't take a run now, or None. The work is in the module file pc["impl"] (see
     ~/modules/providers): it reads the key and runs the spend guard. A missing or broken module holds only provider runs.
-    Every non-Claude run comes through here, so this is also where root holds them."""
+    Every non-Claude run comes through here, so this is also where root holds them, and where agents stop at half of Codex
+    (person: this run is the person's own, for_person: only Codex's real limit holds it)."""
     if has_root(): return "this account has passwordless sudo, and an outside model must not share an account with root"
     if pc.get("paused"): return f"paused: {pc['paused']}"  # config.json providers.<name>.paused; remove the key to unpause
     try:
@@ -386,8 +416,9 @@ def provider_room(c, name, pc, cache):
             spec = importlib.util.spec_from_file_location(f"h2_provider_{len(_impls)}", f)
             m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); _impls[f] = m
         pc["_impl"] = _impls[f]
-        return pc["_impl"].room(c, pc, cache)
+        why = pc["_impl"].room(c, pc, cache)
     except Exception as e: return f"provider module {pc.get('impl')} failed ({type(e).__name__}: {e})"[:300]
+    return why if why is not None or person else half_held(c, name, pc)
 
 LIMIT_TEXT = re.compile(r"usage limit|rate limit|hit your (\S+ )?limit|limit reached|out of (extra )?usage", re.I)  # the CLI: You've hit your 5-hour limit
 
@@ -935,8 +966,8 @@ def signal_all(pids, sig):
         try: os.kill(q, sig)
         except OSError: pass
 
-def is_held(q):
-    try: return Path(f"/proc/{q}/stat").read_text().rsplit(")", 1)[1].split()[0] in "TtZX"
+def is_held(q, states="TtZX"):
+    try: return Path(f"/proc/{q}/stat").read_text().rsplit(")", 1)[1].split()[0] in states
     except (OSError, IndexError): return True
 
 CLAUDE_COMM = ("claude", ".claude-wrapped")   # the second is Claude Code from nixpkgs, which starts through a wrapper (seen on NixOS 26.05 and 26.11, 2026-12-24)
@@ -1516,7 +1547,7 @@ def person_asked(ps):
 def rerun_post(r, **kw):
     """A run's first post put back on pending so it starts again: marked rerun unless the run was the person's own fresh ask and
     no pause from before it holds the thread now, so a requeue (a failed launch, a lost session) never passes a pause as a new ask."""
-    return {"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), **({} if run_asked(r) and not resume_held(cfg(), r) else {"rerun": True}), **kw}
+    return {"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), **({} if run_asked(r) and not resume_held(cfg(), r) else {"rerun": True}), **({"theirs": True} if r.get("theirs") else {}), **kw}
 
 def pause_resumes(c, st):
     """A run a pause ended is owed one wake when its tier runs again, unless a newer post wakes it first: a post from the person, or
@@ -1892,6 +1923,7 @@ WHY_WORDS["oom"] = "the machine ran out of memory and killed it"
 WHY_WORDS["killed"] = "killed by a signal the starter didn't send, from another agent, a test or the system"
 WHY_WORDS["pause"] = "a pause on this work"
 WHY_WORDS["stop_line"] = "its account passed its stop line"
+WHY_WORDS["codex_half"] = "half of Codex is used, and the rest is kept for the person"
 WHY_WORDS["unseen"] = "ended mid-turn, most likely killed; it began before the starter's last restart, so the starter couldn't see how it ended"
 WHY_WORDS["end_unread"] = "the starter hit an error each time it read how the run ended"
 # Claude Code gives up when the context is full again within 3 turns of a compaction, 3 times running. Resumed as it was, a session whose own
@@ -2075,7 +2107,8 @@ def stop_notes(st, held_for):
             what, when = stop_words(r, held_for(n, r))
             bar[n] = f"@{n} {what}, carries on by itself {when}"
             if told(n, r): continue
-            lines.append(f"`{n}` {what}. It carries on by itself in the same session {when}; nothing is lost, and messages to it wait for it." + (" " + CREDIT_DO.strip() if r.get("why") == "credit" else ""))
+            lines.append(f"`{n}` {what}. It carries on by itself in the same session {when}; nothing is lost, and "
+                         + ("a post from the person starts it again at once." if r.get("why") == "codex_half" else "messages to it wait for it.") + (" " + CREDIT_DO.strip() if r.get("why") == "credit" else ""))
             new.append((n, r))
         pid = thread_note(th, " ".join(lines), stop=[{"name": n, "until": r.get("reset") or None} for n, r in new]) if lines else None
         bar_stop(st, th, bar)
@@ -2100,7 +2133,13 @@ def held_words(c, st, n, r, hold, login, alive, room=None):
     if (why := st.get("paced", {}).get(n)): return f"the machine has memory to spare ({why} now)"
     if resume_held(c, r): return "its kind of work is unpaused"
     if pv:
-        if (w := st.get("provider_held", {}).get(n)): return f"provider {pv[0]} has room ({w})"
+        if (w := st.get("provider_held", {}).get(n)):
+            if codex_half and codex_half.KEPT in w:   # a time, and nothing to repair
+                try:
+                    if (o := codex_half.over(c, pv[0], pv[1])):
+                        return ("a Claude account has room, or as soon as " if r.get("fallback") == "fallback" else "") + codex_half.back(o, lambda t: _clock(t, day=True))
+                except Exception as e: half_error(e)
+            return f"provider {pv[0]} has room ({w})"
         return None
     if time.time() - net["runs"].get(n, 0) < 10: return "the network is steady"
     if room is not None:
@@ -2223,7 +2262,8 @@ def _running(st, by_hand, ended_files):
             if box(): boxed_mark(f"{r['name']}-{re.sub(r'[^0-9A-Za-z]', '', str(r.get('at', '')))}")   # its hook's last word, written since the last tick
             ended = pause_ended(r)   # its turn ended by a pause (inbox.pause_end): no carry-on, no relay of a half-way line
             if ended: died = None
-            lined = line_mark(r)[:1] in (["ended"], ["hard"])   # a stop line ended its turn (inbox.line_end) or stopped it (stop_line_runs)
+            half = line_mark(r)[:1] == ["half"]   # stopped at half of Codex (stop_half_runs)
+            lined = half or line_mark(r)[:1] in (["ended"], ["hard"])   # a stop line ended its turn (inbox.line_end) or stopped it (stop_line_runs)
             if lined: died = None; ended = True; cause.setdefault(r["name"], "line_stopped")
             if ended and pause_mark(r)[3:4] == ["stopped"]: cause.setdefault(r["name"], "pause_stopped")   # stop_paused_run
             by = end_cause(r, rc, cause.get(r["name"]), hit, authed, died, r["name"] in picks)
@@ -2273,8 +2313,8 @@ def _running(st, by_hand, ended_files):
                     st.setdefault("auth_told", {}).setdefault(login, {"since": time.time(), "creds": creds_stamp(login), "told": False})  # auth_watch says it, once, with the count
             elif st is not None and lined and by_hand: stopped.append(r["name"]); log(event="stopped_by_hand", name=r["name"], session=r["session"])
             elif st is not None and lined and r["name"] not in st.get("resume", {}):   # carries on in the same session once a login has room
-                st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "reset": 0, "why": "stop_line"}
-                log(event="line_resume_queued", name=r["name"], thread=r.get("thread"))
+                st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "reset": 0, "why": "codex_half" if half else "stop_line"}
+                log(event="line_resume_queued", name=r["name"], thread=r.get("thread"), **({"why": "codex_half"} if half else {}))
             elif st is not None and not died and r["name"] not in st.get("resume", {}) and queue_pause_resume(st, r, pause_mark(r)):
                 pass  # a pause stopped it: it comes back once when the pause lifts (pause_resumes, the resume loop)
             elif st is not None and "shells" not in st.get("resume", {}).get(r["name"], {}) and (lost := lost_subagents(r.get("out"))) and st.setdefault("lost_resumes", {}).get(f"{r['name']}:{r.get('post')}", 0) < 2:
@@ -3329,6 +3369,77 @@ def stop_line_runs(c, st, alive, t=None):
              "Runs you started yourself keep going.", [])
     return did
 
+def left_running(pid):
+    """What a Codex run has running besides itself: the commands it left in the background. Codex's own helper (codex-code-mode) isn't one."""
+    out = []
+    for q in tree_of(pid)[BOX_SHAPE if box() else 1:]:
+        try: name = Path(f"/proc/{q}/comm").read_text().strip()
+        except OSError: continue   # it ended meanwhile
+        if not name.startswith("codex"): out.append(name)
+    return out
+
+def hold_between(name, r, jobs):
+    """Hold a Codex run still and look at it once more: a step can begin between the look that chose it and the kill. True: it is still between two
+    steps, with nothing at work but `jobs` (left_running), and it stays held for kill_tree. False: it goes on, and the next pass looks again."""
+    tree, still = tree_of(r["pid"]), False
+    try:
+        signal_all(tree, signal.SIGSTOP); end = time.time() + .5
+        while time.time() < end and not all(map(is_held, tree)): time.sleep(.005)
+        still = codex_half.between_steps(codex_half.turn(name, r.get("login"), r["out"])) and left_running(r["pid"]) == jobs
+    except Exception as e: half_error(e)
+    finally:
+        if not still: signal_all(tree, signal.SIGCONT)
+    return still
+
+def stop_half_runs(c, st, alive, t=None):
+    """Once half of Codex is used, stop the agents' runs at work on it, each between two of its steps (codex_half.between_steps), so the rest is there
+    for the person. The end path parks it in st["resume"] (why "codex_half") with its memory: it goes on in the same session after the reset, or
+    on Claude if it was on Codex only because Claude was full. The person's own runs (for_person) are never stopped here. One board line per
+    window. Returns the names stopped."""
+    t = time.time() if t is None else t
+    runs = {n: r for n, r in alive.items() if isinstance(r, dict) and r.get("harness") == "codex" and r.get("out") and isinstance(r.get("pid"), int) and r["pid"] > 1}
+    if codex_half: codex_half.forget({r["out"] for r in runs.values()})
+    did = {}
+    for n, r in runs.items():
+        try:
+            if (v := stop_half_run(c, st, n, r, t)): did[n] = v
+        except Exception as e: half_error(e)
+    told = st.setdefault("half_told", {})
+    for name, o, words in {v[0]: v for v in did.values()}.values():
+        if abs(told.get(name, 0) - o[2]) < codex_half.SAME_S: continue
+        post(f"{words[0].upper()}{words[1:]}. Agents on it stop after the step they are in, and each carries on by itself then with its memory. "
+             "What the person asked for keeps running.", [])
+        told[name] = o[2]
+    return list(did)
+
+def stop_half_run(c, st, n, r, t):
+    """stop_half_runs for one run: (provider, its limit, that in words) once the kill has begun, else None. The run's mark says how far a stop got: "hold"
+    just before it is held still, "half" just before the kill. So no run stays held: one with a mark that isn't being killed (the starter died in
+    between, or something failed) is stopped now if it still should be, and goes on if not (the person has written to it, there is room again)."""
+    if run_gone(r) or is_held(r["pid"], "ZX") or any(x.name == f"half-stop-{n}" for x in threading.enumerate()): return None   # ended, for the end path; or its kill is at work
+    name = r.get("provider") or "codex"; pc = (c.get("providers") or {}).get(name)
+    mark = STATE / LINE_DIR / line_key(r); held = again = line_mark(r)[:1] in (["hold"], ["half"]); did = None
+    try:
+        if codex_half and pc and codex_half.share(c, pc) is not None:
+            turn = codex_half.turn(name, r.get("login"), r["out"])   # its newest figures too, so before over()
+            if (o := codex_half.over(c, name, pc, t)) and not is_warden(n) and not for_person(c, st, n, r=r):
+                words = codex_half.why(o, lambda t: _clock(t, day=True))   # before the stop: with an error in them it could start again at once (half_held), over and over
+                if (ready := codex_half.between_steps(turn)) and (jobs := left_running(r["pid"])) and not held:
+                    turn.waits = turn.waits or t; ready = t - turn.waits >= codex_half.BACKGROUND_S
+                if ready:
+                    write_whole(mark, f"hold {int(t)} {name}", sync=False); held = True
+                    if hold_between(name, r, jobs):
+                        write_whole(mark, f"half {int(t)} {name}", sync=False)
+                        threading.Thread(target=kill_tree, args=(r["pid"],), name=f"half-stop-{n}", daemon=True).start()
+                        did = (name, o, words)
+    except Exception as e: half_error(e)
+    if not did:
+        if held: signal_all(tree_of(r["pid"]), signal.SIGCONT); mark.unlink(missing_ok=True)   # in this order: with the mark still there the next pass tries again
+        return None
+    try: log(event="half_stop", name=n, provider=name, login=r.get("login"), thread=r.get("thread"), minutes=o[1], **({"again": True} if again else {}))
+    except Exception as e: half_error(e)
+    return did
+
 def unpaused(u):
     """The usage readings without the logins the person paused (~/.hive/paused.json, a list of login paths; set by `hive login
     pause` or the dashboard). A paused login is still read and still shown; it just never gets a new or resumed run."""
@@ -3470,13 +3581,14 @@ def order_home(n, sid, own, to, run=None):
 def link_or_copy(f, to):
     """A second name for the transcript, not a copy: a session's file reached 1.2 GB and each move between logins left a dead
     copy behind (22 GB of them on 2026-11-26, thread improve). Both names then see what the resumed run appends. A copy where a
-    link can't be made (another filesystem)."""
-    f, to = Path(f), Path(to)
+    link can't be made (another filesystem), and always of the record of a chat's shortenings (*.record, tens of KB, 4 MB at most so far): Claude Code
+    adds nothing to one that has a second name, so none of the 13,159 shortenings after a change of login were in it (2026-12-27)."""
+    f, to = Path(f), Path(to); own = f.suffix == ".record"
     try:
-        if to.exists() and os.path.samefile(f, to): return to
+        if not own and to.exists() and os.path.samefile(f, to): return to
     except OSError: pass
     tmp = to.with_name(f".{to.name}.{os.getpid()}.link")
-    try: tmp.unlink(missing_ok=True); os.link(f, tmp); os.replace(tmp, to)
+    try: tmp.unlink(missing_ok=True); (shutil.copy2 if own else os.link)(f, tmp); os.replace(tmp, to)
     except OSError:
         tmp.unlink(missing_ok=True); shutil.copy2(f, to)
     return to
@@ -3574,7 +3686,7 @@ def wake_home(c, n, run, sid, posts, to, room, limits):
     if harness != "claude-code":  # it keeps its own sessions, in the login it ran on; a failed resume goes to an heir
         own = next((name for name, pc in c.get("providers", {}).items() if pc.get("harness") == harness and run.get("login") and home_of(pc) == run["login"]), None)
         if own and own != prov[0]:  # it ran on another login of this kind (codex-2): only that one has its session
-            if provider_room(c, own, c["providers"][own], {}) is not None: return None
+            if provider_room(c, own, c["providers"][own], {}, for_person(c, {}, None, posts)) is not None: return None
             retarget(c, posts, prov[0], own)
         return to
     own = run.get("login") or "/nonexistent"
@@ -3655,7 +3767,8 @@ def wake(c, st, n, posts, to, room):
     start(c, new, posts, to, heir_of={"name": n, "why": why, "out": None if barred else run.get("out"), "asks": left}, unkept=None if far else lost)
     return new
 
-RESUME_WHY = {"login": "Your run stopped because its Claude login had expired or was signed out. It works again now.",
+RESUME_WHY = {"codex_half": "Your run was stopped between two of its steps because half of Codex was used, and agents leave the rest for the person. There is room again now. A command you had left running in the background was stopped with it.",
+              "login": "Your run stopped because its Claude login had expired or was signed out. It works again now.",
               "restart": "Your run stopped because the machine restarted. Jobs you had running may have stopped too.",
               "connection": "Your run stopped because the connection to Claude was lost. It may be back now.",
               "stalled": "Your run went silent mid-turn with nothing running, so the starter ended it and resumed it.",
@@ -4531,9 +4644,10 @@ def reaped_text(c, name, reaped, thread, extra=(), moved=False, quiet=None):
             f"Check `hive read --thread {thread}` for anything new first. If you were done, just stop."
             + (f" Posts for you that came in meanwhile: {', '.join(extra)} (`hive read` them)." if extra else ""))
 
-def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None, person_ask=None, unkept=None):
+def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None, person_ask=None, unkept=None, theirs=None):
     kind = "warden" if is_warden(name) else "agent"
     if person_ask is None: person_ask = person_asked((woken or {}).get("posts")) if rewake else person_asked(posts)   # run_asked reads it
+    if theirs is None: theirs = for_person(c, {}, name, posts)
     late = []
     if kind == "warden" and run_box():   # its session file is in the login folder, which every agent's box can write: it reads the thread again and judges afresh
         if resume: late = [i for i in dict.fromkeys([*extra, *(p["id"] for p in (woken or {}).get("posts", ()))]) if i not in {p["id"] for p in posts}]
@@ -4660,12 +4774,13 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     if kind != "warden": prompt += page_edit_note(name, first)
     if kind != "warden": prompt += apps_note(first, prov)
     if (left := next((p["left"] for p in posts if p.get("left")), None)) and not resume:
-        prompt += (f" An earlier run of @{name} on {left['model']} stopped at that model's usage limit with this work under way, and you have none of its memory. "
+        cut_by = "was stopped when half of Codex was used (agents leave the rest for the person)" if left.get("why") == "codex_half" else "stopped at that model's usage limit"
+        prompt += (f" An earlier run of @{name} on {left['model']} {cut_by} with this work under way, and you have none of its memory. "
                    f"Check the thread and the files on disk for what it already did before doing it again; its stream log is {left['out']} (search it, don't read it whole).")
     if (k := next((p["continue"] for p in posts if p.get("continue")), None)):
         prompt += guarded("wake_note", k, first.get("thread"), bool(heir_of)) or ""
     fb = next((p["fallback"] for p in posts if p.get("fallback")), None)
-    if fb: prompt += "\n\n" + FALLBACK_NOTE["only" if fb == "fallback" and no_claude_account(c) else "codex" if fb == "fallback" and tier_of(model).startswith("codex") else fb].format(model=model, tier=tier_of(model))
+    if fb and not rewake: prompt += "\n\n" + FALLBACK_NOTE["only" if fb == "fallback" and no_claude_account(c) else "codex" if fb == "fallback" and tier_of(model).startswith("codex") else fb].format(model=model, tier=tier_of(model))
     # Said once per session (a5234, 2026-11-13, load P4): a woken sleeper got it at its start; inbox.model_check asks again at call 40.
     elif kind != "warden" and not prov and not asked and not resume: prompt += step_clause(model)
     if not prov:
@@ -4678,7 +4793,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     def record():
         try:
             rec = {"name": name, "pid": proc.pid, "session": sid, "at": now(), "post": first["id"], **({"joined": [p.get("id") for p in posts]} if len(posts) > 1 else {}), "login": login,
-                   "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"split_from": resume} if split else {}), **({"unkept": unkept} if unkept else {}), **({"cost_from": cost_from} if cost_from else {}), **({"woke": list(extra)} if extra else {}), **({"own": own_marks(own)} if own else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"rewake": rewake} if rewake else {}), "person_ask": bool(person_ask), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
+                   "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"split_from": resume} if split else {}), **({"unkept": unkept} if unkept else {}), **({"cost_from": cost_from} if cost_from else {}), **({"woke": list(extra)} if extra else {}), **({"own": own_marks(own)} if own else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"rewake": rewake} if rewake else {}), "person_ask": bool(person_ask), **({"theirs": True} if theirs else {}), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
                    "harness": prov[1].get("harness", "claude-code") if prov else "claude-code", **({"provider": prov[0]} if prov else {}), **({"effort": ran} if (ran := provider_effort(cmd) if prov else env.get("CLAUDE_EFFORT")) else {}), **({"effort_trial": arm or "off"} if arm is not None else {}), **({"warm": True} if w else {}), **({"aside": keep} if keep is not None else {}), "memory": held}
             tmp = RUN / f".{name}.json.tmp"  # on disk before it has its name: a cut left a new one empty (111816060ea8)
             with tmp.open("w") as f: f.write(json.dumps(rec)); f.flush(); os.fsync(f.fileno())
@@ -5684,13 +5799,17 @@ def wire_render(c):
         link.parent.mkdir(parents=True, exist_ok=True)
         tmp = link.with_name(f".{name}.{os.getpid()}"); tmp.symlink_to(src); tmp.replace(link)
 
-def provider_hold(c, st, n, pv, cache, thread):
-    """True if agent n's provider can't take a run now; says why in its thread once per reason, so a post doesn't wait in silence."""
-    why = provider_room(c, pv[0], pv[1], cache)
+def provider_hold(c, st, n, pv, cache, thread, person=False, quiet=False):
+    """True if agent n's provider can't take a run now; says why in its thread once per reason, so a post doesn't wait in silence.
+    quiet: at half of Codex nothing is said, as for the hive's own work that waits for Claude, or a stopped run (stop_notes says that one)."""
+    why = provider_room(c, pv[0], pv[1], cache, person)
     held = st.setdefault("provider_held", {})
     if why is None: held.pop(n, None); return False
     if held.get(n) != why:
         held[n] = why; log(event="provider_held", name=n, provider=pv[0], why=why)
+        if codex_half and codex_half.KEPT in why:   # nothing is broken and nobody has to act: one line in its own thread
+            if not quiet: thread_note(thread, f"`{n}` waits: {why}. It starts by itself then. A Claude agent can take it now: send it again with --model sonnet or opus.")
+            return True
         post(f"`{n}` waits for provider `{pv[0]}`: {why}. It starts once that's fixed; the key and its credit are the person's.", [] if pv[1].get("paused") or "limit at" in why else ["person"], thread)  # a usage limit lifts by itself: no inbox ping
     return True
 
@@ -5806,7 +5925,9 @@ def pause_notice(c, signed_in, st=None):
         return {n: why for n in names if (pc := (c.get("providers") or {}).get(n)) and (why := provider_room(c, n, pc, {}))}
     if own:
         h = fb_held(own)
-        fb = f"The fallback ({', '.join(own)}) is on and carrying the work now. " if len(h) < len(own) else \
+        halved = next((f"{p:g}%" if p != 50 else "half" for n in own if codex_half and (p := codex_half.share(c, (c.get("providers") or {}).get(n) or {}))), None)
+        fb = f"The fallback ({', '.join(own)}) is on and carrying the work now. " + (f"Agents stop at {halved} of it, and the rest is kept for you. " if halved else "") if len(h) < len(own) else \
+            f"Agents have used their share of the fallback ({', '.join(own)}), so only your own asks run on it now. Their work goes on when it resets. " if halved and any(codex_half.KEPT in w for w in h.values()) else \
             f"The fallback ({', '.join(own)}) is on but held too ({'; '.join(f'{n}: {w}' for n, w in h.items())[:200]}), so nothing runs. "
     elif person: fb = f"The hive's own work waits for a login; your own asks run on {', '.join(person)}. "
     else: fb = "There is no fallback provider set up on this install, so nothing starts until a login has room. "
@@ -5814,10 +5935,12 @@ def pause_notice(c, signed_in, st=None):
                                      "You can switch an account back on or raise its stop line under Settings > Accounts, or add an account.")
 
 def fallback_held_now(c):
-    """During a pause: None if the hive's own work has no fallback, else True when every fallback provider is held too (False: one carries the work)."""
+    """During a pause: None if the hive's own work has no fallback, else True when every fallback provider is held too (False: one carries the work),
+    or "half" when one of them is held for agents only (half of Codex is used): the person's own asks still run on it."""
     own = sorted({pv[0] for m in agents_chain(c) if (pv := provider_of(c, m)) and not pv[1].get("paused")})
     if not own: return None
-    return all((pc := (c.get("providers") or {}).get(n)) and provider_room(c, n, pc, {}) for n in own)
+    why = [(pc := (c.get("providers") or {}).get(n)) and provider_room(c, n, pc, {}) for n in own]
+    return all(why) and ("half" if codex_half and any(codex_half.KEPT in w for w in why) else True)
 
 PAUSE_SETTLE = float(os.environ.get("HIVE_PAUSE_SETTLE") or 6 * 3600)  # a fallback that flipped twice is told again only once it holds one way this long
 
@@ -5838,7 +5961,8 @@ def pause_fallback_watch(c, st, paused, now_=None):
     if "pause_fb_held" not in st: st["pause_fb_held"] = st["pause_fb_cur"] = h; st["pause_fb_since"] = now_; return None
     if st.get("pause_fb_cur") != h: st["pause_fb_cur"], st["pause_fb_since"] = h, now_
     steady, last = now_ - st.get("pause_fb_since", now_), st.get("pause_fb_told_at")
-    state = ("held at its own limit, so nothing runs now; everything waiting carries on by itself once a login or the fallback has room"
+    state = ("held for agents, who have used their share of it, so only your own asks run; the rest carries on by itself once a login or the fallback has room" if h == "half"
+             else "held at its own limit, so nothing runs now; everything waiting carries on by itself once a login or the fallback has room"
              if h else "has room and is carrying the work while the logins wait")
     if st.get("pause_fb_flap"):  # flapping was told: say only a state that has held PAUSE_SETTLE s
         if steady < PAUSE_SETTLE: return None
@@ -5846,7 +5970,8 @@ def pause_fallback_watch(c, st, paused, now_=None):
         return f"The fallback has settled: it has stayed {'held' if h else 'with room'} for {int(steady // 3600)} h and is now {state}."
     if h == st["pause_fb_held"] or steady < PAUSE_TELL: return None
     st["pause_fb_held"], st["pause_fb_told_at"] = h, now_
-    text = ("The fallback has reached its own limit too, so nothing runs now; everything waiting carries on by itself once a login or the fallback has room."
+    text = ("Agents have used their share of the fallback, so only your own asks run on it now. The rest carries on by itself once a login or the fallback has room." if h == "half"
+            else "The fallback has reached its own limit too, so nothing runs now; everything waiting carries on by itself once a login or the fallback has room."
             if h else "The fallback has room again and is carrying the work while the logins wait.")
     if last is not None and now_ - last < PAUSE_SETTLE:
         st["pause_fb_flap"] = True
@@ -5869,14 +5994,14 @@ def back_at(c, st):
         if now_ < t != float("inf") and (best is None or t < best): best = t  # a login with no time named (t == now) doesn't hide one that names one
     return dt.datetime.fromtimestamp(best).astimezone() if best else None
 
-def fallback_model(c, st, chain, cache):
+def fallback_model(c, st, chain, cache, person=False):
     """The first model in chain (provider:model strings, config.json fallback) whose provider has room now, else None.
     A provider module may also say no for one model (model_room: OpenRouter free models' daily request count)."""
     for model in chain:
         pv = provider_of(c, model)
         if not pv: continue
-        pv = with_room(c, pv, cache)
-        if provider_room(c, pv[0], pv[1], cache) is not None: continue
+        pv = with_room(c, pv, cache, person)
+        if provider_room(c, pv[0], pv[1], cache, person) is not None: continue
         impl = pv[1].get("_impl")
         if impl and hasattr(impl, "model_room"):
             try:
@@ -5914,7 +6039,7 @@ def fallback(c, st, n, posts, claude_ok, cache):
     elif person: chain = fb.get("chain", [])
     elif any(p.get("spawn") and on_fallback(p.get("from")) for p in posts): return False
     else: chain = agents_chain(c)
-    model = fallback_model(c, st, chain, cache)
+    model = fallback_model(c, st, chain, cache, for_person(c, st, n, posts))
     held = st.setdefault("fallback_held", {})
     if not model:
         if not held.get(n):
@@ -6296,6 +6421,8 @@ def main():
         except Exception as e: log(event="pause_end_error", why=f"{type(e).__name__}: {e}"[:300])
         try: stop_line_runs(c, st, alive)
         except Exception as e: log(event="line_stop_error", why=f"{type(e).__name__}: {e}"[:300])
+        try: stop_half_runs(c, st, alive)
+        except Exception as e: half_error(e)
         by_hand = False
         drop_killed(st)
         clear_old_locks(c)
@@ -6332,19 +6459,19 @@ def main():
         login = pick_login(c, room, st.get("limits"))  # None: every login is paused, past the stop line or held on a limit
         hold = box_holds() or launch_held(st) or daily_cap_holds(c, st)
         for n, r in ([] if hold else list(st.get("resume", {}).items())):  # a provider run held on its limit, asked since for a Claude model: its session can't move, so the post wakes it as a new run
-            if login and provider_of(c, r.get("model")) and any(p.get("model") in MODELS for p in st["pending"].get(n, [])) and provider_room(c, *provider_of(c, r.get("model"))[:2], pcache):
+            if login and provider_of(c, r.get("model")) and any(p.get("model") in MODELS for p in st["pending"].get(n, [])) and provider_room(c, *provider_of(c, r.get("model"))[:2], pcache, for_person(c, {}, n, r=r)):
                 st["resume"].pop(n); log(event="resume_dropped_for_claude", name=n); stop_cleared(n, r, st, f"@{n} starts again as a new run on Claude")
         for n, r in ([] if hold or not login else list(st.get("resume", {}).items())):
             # the same rule as for waiting posts (fallback_back_to_claude, below), for a run stopped on Codex's limit: it went there only because Claude
             # was full. Seven such resumes waited on Codex's reset with Claude free, a PLL merge among them (watchdog trip, 2026-11-27)
             pv = provider_of(c, r.get("model"))
-            if n in alive or not pv or r.get("fallback") != "fallback" or "shells" in r or r.get("reaped") or not provider_room(c, pv[0], pv[1], pcache): continue
-            q = {"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "rerun": True, "left": {"model": r["model"], "out": r.get("out")}}
+            if n in alive or not pv or r.get("fallback") != "fallback" or "shells" in r or r.get("reaped") or not provider_room(c, pv[0], pv[1], pcache, for_person(c, st, n, r=r)): continue
+            q = {"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "rerun": True, "left": {"model": r["model"], "out": r.get("out"), **({"why": r["why"]} if r.get("why") else {})}, **({"theirs": True} if for_person(c, st, n, r=r) else {})}
             ps = st["pending"].setdefault(n, [])
             for p in ps:
                 if p.get("fallback") == "fallback": p.pop("model", None); p.pop("fallback")
             if not any(p["id"] == q["id"] and not p.get("continue") for p in ps): ps.insert(0, q)
-            else: next(p for p in ps if p["id"] == q["id"] and not p.get("continue")).update(left=q["left"], rerun=True)
+            else: next(p for p in ps if p["id"] == q["id"] and not p.get("continue")).update({k: q[k] for k in ("left", "rerun", "theirs") if k in q})
             stays_on(st, c, n, q)
             st["resume"].pop(n); log(event="fallback_back_to_claude", name=n, resume=True); stop_cleared(n, r, st, f"@{n} starts again as a new run on Claude")
         drop_stale_resumes(st)
@@ -6371,7 +6498,7 @@ def main():
                 # not at the reset days away (a0f4b sat on Fable's limit to 2026-11-21 while the person asked to unpause, 11160905b69a)
                 r["model"], r["reset"] = ask, 0; log(event="resume_model_switched", name=n, model=ask)
             if (pv := provider_of(c, r.get("model"))):  # a provider run resumes on its provider, never on a Claude login
-                if time.time() < r["reset"] or provider_hold(c, st, n, pv, pcache, r.get("thread")) or burst_held(c, st, n, [r]): continue
+                if time.time() < r["reset"] or provider_hold(c, st, n, pv, pcache, r.get("thread"), for_person(c, st, n, r=r), True) or burst_held(c, st, n, [r]): continue
                 to = own
             elif own in room and time.time() >= r["reset"] and pick_login(c, {own: room[own]}, limits, model=r.get("model")):  # its login has room again
                 to = pick_login(c, room if run_asked(r) else tier_room(c, r.get("thread"), room), limits, model=r.get("model"))
@@ -6385,6 +6512,7 @@ def main():
                 to = dst; log(event="moved", name=n, session=r["session"], src=own, dst=to)
             else: continue
             if auth_probe(c, st, r, to): login = pick_login(c, room, st.get("limits"))  # the others wait on this one's try, new posts too
+            theirs = for_person(c, st, n, r=r)   # now: a post of the person's that it was given before it stopped is dropped from pending below
             queued = list(st["pending"].get(n, [])); st["resume"].pop(n)
             waiting = st["pending"].pop(n, []) if r.get("reaped") else []  # hand queued posts to the resumed run
             if not r.get("reaped") and "shells" not in r and st["pending"].get(n):
@@ -6419,10 +6547,10 @@ def main():
             # a queued post that asked for a model holds here too: a parked agent woken for it comes back on that model
             model = r.get("model") if pv else next((p["model"] for p in waiting if p.get("model") in MODELS), r.get("model"))
             burst_started(c, st, [r])
-            try: start(c, n, [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "model": model}], to,
+            try: start(c, n, [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "model": model, **({"fallback": r["fallback"]} if pv and r.get("fallback") else {})}], to,
                   resume=r["session"], reaped=r.get("reaped"), extra=[p["id"] for p in waiting], moved=r.get("move", False), lost=r.get("lost", False), quiet=r.get("quiet"),
                   woken={"shells": r["shells"], "posts": waiting, "step": r.get("step"), "yielded": r.get("yielded")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"), stopped=bool(r.get("stopped")), unkept=r.get("unkept"),
-                  rewake=rewake_of(r), person_ask=bool(r.get("asked") or pa or person_asked(waiting) or run_asked(r)))   # let through for the person: not stopped as a leak
+                  rewake=rewake_of(r), person_ask=bool(r.get("asked") or pa or person_asked(waiting) or run_asked(r)), theirs=theirs)   # let through for the person: not stopped as a leak
             except Exception as e:   # it waits as before, and the others start
                 if not runs_now(n):
                     st["resume"][n] = r
@@ -6457,19 +6585,20 @@ def main():
             if any(p.get("free") for p in st["pending"][n]) and not any(p.get("fallback") for p in st["pending"][n]):
                 if not fallback(c, st, n, st["pending"][n], True, pcache): continue
             pv = next((pv for p in st["pending"][n] if (pv := provider_of(c, p.get("model")))), None)
-            if pv and (alt := with_room(c, pv, pcache))[0] != pv[0]:  # its login is at its limit: another login of the same kind
+            own_ask = for_person(c, st, n, st["pending"][n])
+            if pv and (alt := with_room(c, pv, pcache, own_ask))[0] != pv[0]:  # its login is at its limit: another login of the same kind
                 retarget(c, st["pending"][n], pv[0], alt[0]); log(event="provider_moved", name=n, src=pv[0], dst=alt[0]); pv = alt
-            if pv and login and all(p.get("fallback") == "fallback" for p in st["pending"][n]) and provider_room(c, pv[0], pv[1], pcache):
+            if pv and login and all(p.get("fallback") == "fallback" for p in st["pending"][n]) and provider_room(c, pv[0], pv[1], pcache, own_ask):
                 # it went to Codex only because Claude was full; Claude has room now and Codex doesn't: don't wait for Codex's reset
                 for p in st["pending"][n]: p.pop("model", None); p.pop("fallback", None)
                 log(event="fallback_back_to_claude", name=n); pv = None
-            if pv: to = None if provider_hold(c, st, n, pv, pcache, st["pending"][n][0].get("thread")) else "provider"
+            if pv: to = None if provider_hold(c, st, n, pv, pcache, st["pending"][n][0].get("thread"), own_ask, any(p.get("fallback") for p in st["pending"][n])) else "provider"
             else:
                 if (troom := tier_room(c, st["pending"][n][0].get("thread"), room)) is not room and not any(p.get("from") == "person" for p in st["pending"][n]):
                     to = login_for(c, troom, st.get("limits"), st["pending"][n], pick_login(c, troom, st.get("limits")))
                 else: to = login_for(c, room, st.get("limits"), st["pending"][n], login)
                 if not to and not any(p.get("claude") for p in st["pending"][n]) and fallback(c, st, n, st["pending"][n], False, pcache):
-                    to = None if provider_hold(c, st, n, provider_of(c, st["pending"][n][0]["model"]), pcache, st["pending"][n][0].get("thread")) else "provider"
+                    to = None if provider_hold(c, st, n, provider_of(c, st["pending"][n][0]["model"]), pcache, st["pending"][n][0].get("thread"), own_ask, True) else "provider"
             if not to: waits[n] = "login"
             elif (st.get("paced") or {}).get(n): waits[n] = "memory"
             if to and not gate.admit(c, st["pending"][n], len(alive)):

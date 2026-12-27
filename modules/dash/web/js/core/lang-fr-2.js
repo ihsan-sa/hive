@@ -54,7 +54,7 @@ export default {
   "No history yet: the chart fills in as the accounts are read.": "Pas encore d'historique : le graphique se remplit à mesure que les comptes sont lus.",
   "How much work was done": "Combien de travail a été fait",
   "The figures": "Les chiffres",
-  "At API list prices: what this would cost if billed per token. A measure of work, not what the plan charges.": "Aux tarifs publics de l'API : ce que cela coûterait facturé au token. Une mesure du travail, pas ce que facture l'abonnement.",
+  "What this would cost at API list prices, billed per token. Your plan doesn't charge this.": "Ce que cela coûterait aux tarifs publics de l'API, facturé au token. Ton abonnement ne facture pas ce montant.",
   "Last 24h": "Dernières 24 h",
   "All of it": "Tout",
   "Per agent-hour": "Par heure d'agent",
@@ -312,7 +312,7 @@ export default {
   "What it holds moves to the default tier.": "Ce qu'il contient passe au niveau par défaut.",
   "It comes off this Hive. You can add it back from this page.": "Il est retiré de ce Hive. Tu peux le rajouter depuis cette page.",
   "This ends the run and the shells it started, right away, without letting it save its work.": "Ceci termine l'exécution et les terminaux qu'elle a lancés, tout de suite, sans lui laisser enregistrer son travail.",
-  "The starter won't resume it, and any wakes queued for it are dropped. A new post that mentions it starts it again. Jobs it detached with nohup keep running, and you'll be told their pids.": "Le lanceur ne la reprendra pas, et les réveils en attente pour elle sont abandonnés. Un nouveau message qui la mentionne la relance. Les tâches qu'elle a détachées avec nohup continuent de tourner, et on te donnera leurs pids.",
+  "It won't start again on its own, and the posts queued for it are dropped. A new post that mentions it starts it again. Jobs it started with nohup keep running, and you'll be told their pids.": "Il ne redémarre pas de lui-même, et les messages en attente pour lui sont abandonnés. Un nouveau message qui le mentionne le relance. Les tâches qu'il a lancées avec nohup continuent de tourner, et on te donnera leurs pids.",
 
   // words set outside h() (through tr(): copy buttons, the feedback window, the preview panel)
   "Copy": "Copier",
