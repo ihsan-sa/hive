@@ -146,6 +146,8 @@ def jsonl(path):
 
 
 STOP_LINE = re.compile(r"^\s*\**(?:Waiting|Done|Blocked|Needs the person|Told to stop):", re.M | re.I)
+NAMES = re.compile(r"(?<![\w/.-])(?!added\b)([a-z][0-9a-f]{4})\b")   # an agent's name in a stop line
+CAME_S = 30 * 60       # an answer the waiter has had this long without a word there: in the replay of the 14 days to 2026-12-26 28 waits stood so, 17 for good
 GRACE_MIN_S = 10 * 60  # the grace is a quarter of the promised span, between this and GRACE_S: "about 23:30" said at 23:27 is late by 23:40
 # A promise in a post's text, not only on its stop line (review a0ad9, 11-25: replayed, the stop line alone caught none of the person's 8 chases):
 # a sentence saying something comes back here, and naming a time ahead. Without a time it is not counted (every post says what comes next).
@@ -311,7 +313,7 @@ def overdue(now, stops=None, posts=None, reminders=None, lookback=LOOKBACK_S, so
     that agent in that thread: a Done:/Blocked:/Needs the person:/Told to stop: line, a post that delivers (delivers()), or a hand-off. A later
     promise or Waiting: with a time replaces it; a post that only says it is still on it, or a Waiting: with no time, keeps the time already
     promised (review a0ad9, 11-25: "any later post closes it" let interim notes end the wait). It is not due while: no other agent ended a run
-    there since (unless that stop names it); if a stop line waits on the person, they haven't spoken; it has a reminder pending in that thread.
+    there since (unless that stop names it, or it is the answer the line waits for: came()); if a stop line waits on the person, they haven't spoken; it has a reminder pending in that thread.
     `soon` adds the waits about to come due, marked "soon": a time the agent named itself, from soon_from() until it passes, in a thread the
     person wrote in within ASKED_S before it was named, or since. The wake above comes 10 min to 1 h after the time, so an agent that had stopped was always late:
     58 of the 239 late or missed answers in the 14 days to 2026-12-23, 10 of the 51 where the person was waiting
@@ -391,6 +393,17 @@ def soon_from(said, d):
     return d - min(SOON_S, max(SOON_LEAST_S, (d - said) / 4), (d - said) / 2)
 
 
+def came(why, name, at, rows):
+    """What a `Waiting:` line of `name`'s waited for, when it names other agents and each of them has since ended on `Done:` in that thread:
+    (when, who, its Done: line) of the last one, else None. rows: (time, agent, stop lines). Any run end is not an answer: of the 173 waits
+    whose named agent ended a run there in the 14 days to 2026-12-26, 125 of those runs ended on a `Waiting:` themselves."""
+    names, last = set(NAMES.findall(why)) - {name}, {}
+    for a, who, w in sorted(rows):
+        said = [l.strip().lstrip("*") for l in w.splitlines() if STOP_LINE.match(l)]
+        if a > at and who in names and said: last[who] = (a, who, said[-1])
+    return max(last.values()) if names and set(last) == names and all(l.lower().startswith("done:") for _, _, l in last.values()) else None
+
+
 def _pair(name, thread, es, now, lookback, pt, by_thread, remind, fires=None):
     """The lapsed wait of one agent in one thread, or None (overdue's loop body). With `fires` (overdue's `soon`), also one about to come due."""
     cur = None; es = sorted(es, key=lambda e: (e[0], e[1]))
@@ -398,21 +411,28 @@ def _pair(name, thread, es, now, lookback, pt, by_thread, remind, fires=None):
     if not cur: return None
     why, at, d = cur["why"], cur["at"], cur["due"]
     if ON_KEEPER.search(why): return None
+    after = [x for x in pt.get(thread, ()) if x[0] > at]
+    rows = by_thread.get(thread, []) + [(a, who, "\n".join([str(p.get("reason", ""))] + [l for l in str(p.get("text", "")).splitlines() if STOP_LINE.match(l)]))
+                                        for a, who, p in after if p.get("reason") or STOP_LINE.search(str(p.get("text", "")))]
+    ans = came(why, name, at, rows) if cur["kind"] == "stop" else None
+    if ans and any(who in NAMES.findall(why) and re.search(rf"(?<![\w`])@{name}\b", str(p.get("text", ""))) for _, who, p in after): ans = None   # that post woke it
+    late = grace(at, d)
+    if ans and (not cur["named"] or ans[0] > d): d, late = ans[0], CAME_S   # the answer is in: due now. A time the line names that is still ahead stands
     soon = now < d
     if soon:
+        ans = None
         if fires is None or not cur["named"] or now < soon_from(es[-1][0], d): return None
         if not any(who == "person" and a >= at - ASKED_S for a, who, _ in pt.get(thread, ())): return None
         if fires.get((name, thread), d + 61) <= d + 60: return None
-    elif now < d + grace(at, d) or now - d > lookback: return None
-    after = [x for x in pt.get(thread, ()) if x[0] > at]
+    elif now < d + late or now - d > lookback: return None
     spoke = max((a for a, who, _ in after if who in ("person", "hives")), default=0)
     if (ON_PERSON if cur["kind"] == "stop" else ON_PERSON_TEXT).search(why) and not spoke: return None
-    said = [(a, who, "\n".join([str(p.get("reason", ""))] + [l for l in str(p.get("text", "")).splitlines() if STOP_LINE.match(l)]))
-            for a, who, p in after if p.get("reason") or STOP_LINE.search(str(p.get("text", "")))]
-    if any(a > max(at, spoke) and who != name and who not in NOT_AGENT and name not in w for a, who, w in by_thread.get(thread, []) + said): return None
+    if any(a > max(at, spoke, ans[0] if ans else 0) and who != name and who not in NOT_AGENT and name not in w for a, who, w in rows): return None
     if not soon and (name, thread) in remind: return None
-    pid = cur["post"] or next((p.get("id") for a, who, p in reversed(pt.get(thread, ())) if who == name and a <= at + 5), None)
-    return {"name": name, "thread": thread, "at": at, "why": why, "due": d, "post": pid, "kind": cur["kind"], **({"soon": True} if soon else {})}
+    post_of = lambda n, t: next((p.get("id") for a, who, p in reversed(pt.get(thread, ())) if who == n and a <= t + 5), None)
+    pid = cur["post"] or post_of(name, at)
+    return {"name": name, "thread": thread, "at": at, "why": why, "due": d, "post": pid, "kind": cur["kind"], **({"soon": True} if soon else {}),
+            **({"came": {"at": ans[0], "by": ans[1], "line": ans[2], "post": post_of(ans[1], ans[0])}} if ans else {})}
 
 
 def hm(t): return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%m-%d %H:%MZ")
@@ -420,8 +440,15 @@ def hm(t): return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%m-%d 
 def wake_text(w, now):
     """The wake post: what was promised, where, and since when, naming the agent so its own session resumes."""
     named = "the time in that line" if w.get("kind") == "text" or named_due(w["why"], w["at"]) is not None else f"{DEFAULT_S // 3600} h with no time named"
-    clean = " ".join(w["why"].replace("@", "").replace("`", "'").split())[:300]
+    quote = lambda s: " ".join(s.replace("@", "").replace("`", "'").split())[:300]
+    clean = quote(w["why"])
     said = "you said here at" if w.get("kind") == "text" else "your run here stopped at"
+    if (c := w.get("came")):
+        return (f"@{w['name']} {said} {hm(w['at'])}" + (f" (post {w['post']})" if w.get("post") else "") + f":\n> {clean}\n"
+                f"`{c['by']}` has finished here since, at {hm(c['at'])}" + (f" (post {c['post']})" if c.get("post") else "") + f":\n> {quote(c['line'])}\n"
+                "Read that post. If it is what you waited for, take your next step and post the result here. If it is about something else, "
+                "end with a new `Waiting:` line that says what is still missing.\n"
+                "(The watchdog says this once for each wait; wake_waits in core/watchdog.py, core/promises.py.)")
     if w.get("soon"):
         return (f"@{w['name']} {said} {hm(w['at'])}" + (f" (post {w['post']})" if w.get("post") else "") + f":\n> {clean}\n"
                 f"That time, {hm(w['due'])}, is {max(1, round((w['due'] - now) / 60))} min away, and the person has been writing in this thread. "

@@ -1,6 +1,7 @@
 // A chip's layout in the side panel: the frame every engineering view has (design.js) round the drawing (chipview.js). Layers and cells
 // each open in the drawer, a press says what is there, and Measure lays a ruler, as in KLayout. The shapes come from chipfile.py.
 import { h, tr, copyText } from "../core/dom.js";
+import { S } from "../core/store.js";
 import { designView, API } from "./design.js";
 import { mount, shortCell } from "./chipview.js";
 import { notesOn, roomsOn } from "./placed.js";
@@ -10,7 +11,7 @@ import { changesOf, twoUp } from "./twoup.js";
 
 const num = v => (Math.abs(v) >= 100 ? v.toFixed(1) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(3)).replace(/\.?0+$/, "");
 const um = v => num(v) + " µm", size = b => `${num(b[2] - b[0])} × ${num(b[3] - b[1])} µm`;
-export const pack = (f, d) => fetch(API + "bin?" + new URLSearchParams({ key: d.key, f })).then(r => { if (!r.ok) throw new Error(tr("part of the layout is gone; open the file again")); return r.arrayBuffer(); });
+export const pack = (f, d) => fetch(API + "bin?" + new URLSearchParams({ key: d.key, f, ...(d.file ? { path: d.file } : {}) })).then(r => { if (!r.ok) throw new Error(tr("part of the layout is gone; open the file again")); return r.arrayBuffer(); });
 
 /** What changed, as a reader knows it: a layer (of the whole chip unless a block is named), or a cell without its library's name. */
 const called = (r, top) => { const [l, c] = r.cell ? ["", r.cell] : r.what.split(" in "); return !c ? r.what : !l ? shortCell(c) : c === top ? l : l + " " + tr("in") + " " + shortCell(c); };
@@ -18,14 +19,18 @@ const called = (r, top) => { const [l, c] = r.cell ? ["", r.cell] : r.what.split
 export const chipView = (it, opts = {}) => designView(it, { ...opts, domain: chip });
 function chip(F) {
   const { st, q } = F, load = (rev = st.rev) => F.load("layout", {}, rev), off = new Map();   // off: the layers switched by hand, kept from one version to the next
-  F.compares = true;
+  const guest = !!(S.app && S.app.guest);   // on a live chat link: the drawing, its layers, cells and ruler, with no comments and no other version to set beside it
+  F.compares = !guest;
   return {
     first: "chip", tabs: () => [["chip", "Layout"]], every: { chip: 10000 }, wait: { chip: "Reading the layout…" },
     panes: { chip: async was => { const r = await load(); return { ...await layout(F, r.data, off, was), ver: r.ver }; } },
     changed: { chip: ["chip"] }, doc: () => "path:" + F.place.path,
-    compare: { tabs: ["chip"], make: o => twoUp({ ...o, load, diff: async (a, b) => { const [d, n] = await Promise.all([changesOf(q, a, b, F.signal), load(b)]); return { ...d, changes: d.changes.map(r => ({ ...r, what: called(r, n.data.top) })) }; }, mount: (el, data, press, bar) => mount(el, { data, load: pack, covered: () => [0, 0, bar()] }), ground: "dark" }) },
+    compare: guest ? null : { tabs: ["chip"], make: o => twoUp({ ...o, load, diff: async (a, b) => { const [d, n] = await Promise.all([changesOf(q, a, b, F.signal), load(b)]); return { ...d, changes: d.changes.map(r => ({ ...r, what: called(r, n.data.top) })) }; }, mount: (el, data, press, bar) => mount(el, { data, load: pack, covered: () => [0, 0, bar()] }), ground: "dark" }) },
   };
 }
+
+/** What notesOn() gives, for a page without comments. */
+const NONOTES = { tools: [], aiming: () => false, pick: () => false, key: () => false, stop() {}, open() {}, load() {}, toggle() {}, ask() {}, shown() {} };
 
 async function layout(F, data, off, was) {
   const { st, root } = F, el = h("div", { class: "ev-view" }), card = pickCard({ onClose: () => letGo(), onShow: () => { if (!root.hasAttribute("data-wide")) st.room.shut(); } }),
@@ -55,7 +60,7 @@ async function layout(F, data, off, was) {
   // ---- a press: what is there, a point of the ruler, or a comment's place
   // A comment's name: the net and the layer, then the block it is in, or where it is when the shape is the chip's own.
   const target = p => { const own = !p.cell || p.cell === data.top, on = [p.labels && p.labels[0], p.layer && nameOf(p.layer)].filter(Boolean).join(", "); return !on ? own ? "" : shortCell(p.cell) : own ? p.labels && p.labels[0] ? on : `${on} at ${num(p.at[0])}, ${num(p.at[1])} µm` : `${on} in ${shortCell(p.cell)}`; };
-  const notes = notesOn(F, { view: "chip", stage, V: () => V, pin: n => n.at, what: "Comment on the layout (C)", 
+  const notes = !F.compares ? NONOTES : notesOn(F, { view: "chip", stage, V: () => V, pin: n => n.at, what: "Comment on the layout (C)", 
     about: p => ({ target: target(p), title: target(p) || tr("This place"), at: p.at.map(v => +v.toFixed(3)), area: p.layer && p.box ? p.box.map(v => +v.toFixed(3)) : null }),
     empty: finger => finger ? "No comments yet. Press + Comment, then tap the layout." : "No comments yet. Press + Comment (or C), then click the layout.", aimed: finger => finger ? "Tap the layout. Press + Comment again to stop." : "Click the layout. Esc stops.", card: on => { if (on) { hit = null; V.clear(true); held(); card.hide(); R.set(false); } } });
   function press(p, blank) {
@@ -69,7 +74,7 @@ async function layout(F, data, off, was) {
     const c = cells.get(p.cell), dl = (k, v) => v ? [h("dt", null, k), h("dd", null, v)] : [], nets = (p.labels || []).slice(0, 4).join(", ");
     card.show({ title: [p.layer ? h("i", { class: "ev-dot", style: `background:${p.layer.color}` }) : null, p.layer ? nameOf(p.layer) : shortCell(p.cell)], meta: nets || null,
       details: [h("dl", null, dl("Size", p.box ? size(p.box) : c && c.bbox ? size(c.bbox) : ""), dl("Cell", p.cell ? shortCell(p.cell) : ""), dl("Inside", (p.cells || []).slice(0, -1).map(c => shortCell(c.name)).join(" › ")), dl("Here", `${num(p.at[0])}, ${num(p.at[1])} µm`), dl("Under it", p.of > 1 ? tr(`${p.i + 1} of ${p.of}, press again for the next`) : ""))],
-      acts: [act("Comment", () => { const x = hit; letGo(); notes.ask({ target: target(x), title: target(x) || tr("This place"), at: x.at.map(v => +v.toFixed(3)), area: x.layer && x.box ? x.box.map(v => +v.toFixed(3)) : null }); }),
+      acts: [!F.compares ? null : act("Comment", () => { const x = hit; letGo(); notes.ask({ target: target(x), title: target(x) || tr("This place"), at: x.at.map(v => +v.toFixed(3)), area: x.layer && x.box ? x.box.map(v => +v.toFixed(3)) : null }); }),
         p.layer ? act("Only this layer", () => { for (const l of V.layers()) set(l.id, l.id === p.layer.id); paintLayers(); L.show(true); }) : null, p.cell && p.cell !== data.top ? act("Show each of this cell", () => showCell(p.cell)) : null, p.cell ? act("Copy name", () => copyText(p.cell)) : null] });
   }
   const letGo = () => { hit = null; V.clear(); paintCard(); };

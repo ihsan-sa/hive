@@ -512,14 +512,26 @@ def never_ran(e):
             return f"{u} finished no run in the window since landing"
     return None
 
-def score(base, after, want, band=None):
-    """The verdict for a move from base to after. band is the move that counts as noise: 5% of the baseline unless stated.
-    Inside it a number says nothing, so inconclusive, except a count that wanted down and stayed at 0."""
-    band = abs(base) * 0.05 if band is None else band
+UNIT = re.compile(r"\W*(?:[\w-]+ ){0,2}(?:minutes|hours|seconds|percent|share|average|median|mean|ratio)\b", re.I)
+def not_count(e):
+    """Why a row's number isn't a count of things that happened: "fixed" (a test result, no chance in it), "rate" (a share, an average, a
+    time: --rate, or its measure opens with the unit), None when it may be one."""
+    return "fixed" if e.get("fixed") else "rate" if e.get("rate") or UNIT.match(e.get("measure") or "") else None
+
+def noise(base, after, how=None, logged=None):
+    """The move that counts as noise when the row states no band: 5% of the baseline, and for a count also 2 x sqrt(before + after), about
+    what two counts of the same thing differ by with nothing changed (blind-panel-1226 R13-2: 60 of the 100 whole-number helds the script had
+    given were inside it). A count is whole numbers of 0 or more on a row not_count() lets through (how); logged is the row's own before when base was moved by its control."""
+    count = not how and all(x >= 0 and float(x).is_integer() for x in (base if logged is None else logged, after))
+    return max(abs(base) * 0.05, 2 * math.sqrt(max(base, 0) + after) if count else 0)
+
+def score(base, after, want, band=None, how=None, logged=None):
+    """The verdict for a move from base to after: held or worse only past the band, noise() unless stated. Inside it a number says
+    nothing, so inconclusive; that takes in a count that stayed at 0, which didn't move. A fixed test that has to stay at 0 and does, holds."""
+    if how == "fixed" and want == "down" and base == after == 0: return "held"
+    band = noise(base, after, how, logged) if band is None else band
     gain = (after - base) if want == "up" else (base - after)
-    if gain > band: return "held"
-    if gain < -band: return "reverted-candidate"
-    return "held" if want == "down" and base == after == 0 else "inconclusive"
+    return "held" if gain > band else "reverted-candidate" if gain < -band else "inconclusive"
 
 def check_fields(a):
     if a.want not in ("up", "down"): sys.exit("hive improve: --check needs --want up|down, the way the number should move.")
@@ -550,11 +562,11 @@ def autojudge(post=True, t=None):
             if after is None and (rr is not None or not retries_over): continue  # a check that fails once gets a day of hourly retries; a failed re-read tries next hour (REREAD_LATE bounds it)
             if after is not None and base is not None and e.get("control") and e.get("control_before"): base = base * after[1] / e["control_before"]  # what the untouched thing says would have happened anyway
             control = after[1] if after is not None else None; after = after[0] if after is not None else None
-            reading = "inconclusive" if after is None or base is None else score(base, after, e.get("want"), e.get("band"))
+            reading = "inconclusive" if after is None or base is None else score(base, after, e.get("want"), e.get("band"), not_count(e), e.get("before"))
             idle = never_ran(e) if reading == "held" and e.get("want") == "down" else None
             if idle and not retries_over: continue  # its next run may still come: a day of hourly retries, as for a failed check
             if idle: reading = "inconclusive"
-            why = (f"check failed: {err}" if after is None else "no baseline" if base is None else f"{e.get('want')}: {e.get('before'):g} -> {after:g}" + (f" (expected {base:g} from control {e['control_before']:g} -> {control:g})" if e.get("control") else "") + (f" (noise band {e['band']:g})" if e.get("band") is not None else ""))
+            why = (f"check failed: {err}" if after is None else "no baseline" if base is None else f"{e.get('want')}: {e.get('before'):g} -> {after:g}" + (f" (expected {base:g} from control {e['control_before']:g} -> {control:g})" if e.get("control") else "") + (f" (noise band {e['band']:g})" if e.get("band") is not None else f" (a move of up to {noise(base, after, not_count(e), e.get('before')):.3g} is noise)" if reading == "inconclusive" and not idle else ""))
             seen = None if after is None or base is None else (after - base if e.get("want") == "up" else base - after)
             sized = seen is not None and isinstance(e.get("gain"), (int, float)) and not e.get("late")  # a check attached later is not the number the size was written for
             if sized: why += f"; sized at {e['gain']:g} before landing, came to {seen:g}" + (" net of the control" if e.get("control") else "")
@@ -569,11 +581,8 @@ def autojudge(post=True, t=None):
             pb, pa = paused_windows(e, t)
             if rr is not None: pa, why = paused_share(t - rr, t), why + f"; re-read on the {round(rr.total_seconds() / 86400, 1):g} days before now, {round(100 * paused_share(t - rr, t))}% paused, after a first read the pause left inconclusive ({REREAD_FLAG})"
             if max(pb, pa) > PAUSED_MAX:  # a count reads the pause; a rate or paired comparison loses sample, not meaning (ae868, 11131132a3fd): noted, kept
-                # a count that wanted down and read 0 over an after window with no pause in it holds on the after window alone:
-                # a paused baseline cannot make a clean week read 0 (i0316, i0317, i0353, i0355 were held by hand on this)
-                zero_clean = reading == "held" and base == after == 0 and e.get("want") == "down" and pa <= PAUSED_MAX
-                why += f"; window {round(100 * max(pb, pa))}% paused ({'before' if pb >= pa else 'after'} landing)" + (", a fixed result file, so the pause doesn't touch the number" if e.get("fixed") else ", a rate, so the reading stands on a smaller sample" if e.get("rate") else ", but it stayed at 0 with the after window unpaused, so the reading stands" if zero_clean else ", which does not explain a failure that came up after landing" if cases and pa <= PAUSED_MAX else ", so the number reads the pause")
-                if not e.get("rate") and not e.get("fixed") and not zero_clean: v = "inconclusive"
+                why += f"; window {round(100 * max(pb, pa))}% paused ({'before' if pb >= pa else 'after'} landing)" + (", a fixed result file, so the pause doesn't touch the number" if e.get("fixed") else ", a rate, so the reading stands on a smaller sample" if e.get("rate") else ", which does not explain a failure that came up after landing" if cases and pa <= PAUSED_MAX else ", so the number reads the pause")
+                if not e.get("rate") and not e.get("fixed"): v = "inconclusive"
             if waited: v, why = "inconclusive", why + f"; read {PAUSED_WAIT.days} days or more past due while the last day was {round(100 * rp)}% paused, so this {reading} reading is not a verdict: a hand verdict may follow ({WAIT_CAP_FLAG})"
             if e.get("late"): v, why = "inconclusive", why + f"; the check was written after landing, so this read {reading} is not a verdict"
             if w: v, why = "inconclusive", why + f"; shares its number with {', '.join(w)}, so this cannot credit one change"
@@ -587,9 +596,9 @@ def autojudge(post=True, t=None):
     out = [(e, "inconclusive" if v == "waited-worse" else v, why) for e, v, why in out]
     if bad and post:
         owner = lambda e: "@" + e["by"] if re.fullmatch(r"[a-z][0-9a-f]{4}", str(e.get("by"))) else str(e.get("by"))
-        body = ("A check says these changes made their number worse. Nothing was reverted. An agent that didn't build the change reads each one and records it with `hive improve judge ID reverted|held --why ...`; "
+        body = ("A check says these changes made their number worse. Nothing was reverted. An agent that didn't build the change reads each one and records it with `hive improve judge ID reverted --why ...` or `held --before N --now N --why ...`; "
                 "the owner may record reverted, but not held.\n" if worse_needs_other() else
-                "A check says these changes made their number worse. Nothing was reverted; each owner decides, then records it with `hive improve judge ID reverted|held --why ...`.\n") + "\n".join(f"- {e['id']} {owner(e)}: {why}. {e.get('what', '')[:100]}" for e, why in bad)
+                "A check says these changes made their number worse. Nothing was reverted; each owner decides, then records it with `hive improve judge ID reverted --why ...` or `held --before N --now N --why ...`.\n") + "\n".join(f"- {e['id']} {owner(e)}: {why}. {e.get('what', '')[:100]}" for e, why in bad)
         subprocess.run([sys.executable, "-I", str(Hive), "post", "--thread", "improve"], input=body, text=True, capture_output=True, env={**os.environ, "HIVE_NAME": "improve-judge"})
     return out
 
@@ -623,8 +632,7 @@ def joint_groups(items=None):
         e, r = items.get(i, {}), last.get(i, {})
         if e.get("status") != "inconclusive" or r.get("by") != "check" or r.get("verdict") != "inconclusive" or not r.get("with") or r.get("reading") not in REAL or r.get("waited"): return None  # a waited-out read is no verdict (autojudge_wait_cap)
         p = r.get("paused") or [0, 0]
-        zero_clean = r["reading"] == "held" and r.get("before") == r.get("after") == 0 and e.get("want") == "down" and p[-1] <= PAUSED_MAX
-        if max(p) > PAUSED_MAX and not e.get("rate") and not e.get("fixed") and not zero_clean: return None
+        if max(p) > PAUSED_MAX and not e.get("rate") and not e.get("fixed"): return None
         return r["reading"]
     out, seen = [], set()
     for i in sorted(items):
@@ -688,7 +696,7 @@ def joint_read(i, t=None, write=True):
         n, err = read_check(o)
         if n is None: bad.append(f"{x}'s check did not read: {err}"); reads[x] = (None, 0.0, 0.0); continue
         base = o["before"] * n[1] / o["control_before"] if o.get("control") and o.get("control_before") else o["before"]
-        v = score(base, n[0], o["want"], o.get("band"))
+        v = score(base, n[0], o["want"], o.get("band"), not_count(o), o["before"])
         pb, pa = paused_windows(o, t)
         if v != "held": bad.append(f"{x} {o['want']}: {o['before']:g} -> {n[0]:g} reads {v}")
         elif max(pb, pa) > PAUSED_MAX: bad.append(f"{x}'s window is {round(100 * max(pb, pa))}% paused")
@@ -873,17 +881,18 @@ def cmd_log(a):
     append_new(rec)
     if a.check and not a.fixed and fixed_hint(a.check):
         print(f"note: this check only reads a file under projects/, so a hive pause doesn't move its number; if that file is a fixed result, mark it now so autojudge reads it through pauses: hive improve fixed {rec['id']} --why 'what it reads' (by someone else), or log with --fixed next time.")
-    print(f"{rec['id']} logged; before {fields['before']:g}; its check judges it at {fields['due_at']}, no agent needed." if a.check else f"{rec['id']} logged; revisit {rev}. Someone else judges it then: hive improve judge {rec['id']} held|reverted|inconclusive --why ...")
+    print(f"{rec['id']} logged; before {fields['before']:g}; its check judges it at {fields['due_at']}, no agent needed." if a.check else f"{rec['id']} logged; revisit {rev}. Someone else judges it then: hive improve judge {rec['id']} reverted|inconclusive --why ..., or held --before N --now N --why ...")
     if a.check and a.want == "down" and not a.ran and "journalctl" in a.check:
         units = [u for us, _ in journal_reads(a.check) for u in us]
         print(f"note: a held here also needs a finished run of {', '.join(units)} after landing, so a dead job can't pass. If it often exits nonzero for other reasons, count its runs yourself with --ran CMD." if units else
               "note: this reads the journal but names no unit with -u, so nothing checks that the job ran; a dead job would read as fixed. Give --ran CMD, printing how many runs the window holds.")
-    elif a.check and a.want == "down" and not a.ran and not a.fixed and fields["before"] == 0:  # 15 rows were held on 0 -> 0 with no count of cases; i0480 had had none at all
-        print(f"ask: the check reads 0 before the change, so 0 at the revisit reads held even if the case never came up. Count the cases in the check's window (runs, prints, posts, whatever could have failed): "
-              f"have another agent run hive improve ran {rec['id']} --count CMD --why ... (you can't set it on your own row), or give --ran CMD when you log. While it prints 0 the row reads inconclusive.")
+    if a.check and a.want == "down" and a.band is None and not a.fixed and noise(fields["before"], 0, not_count(rec)) >= fields["before"] >= 0:  # 30 rows had read held on 0 -> 0
+        print(f"note: the check reads {fields['before']:g} before the change. That is too few to fall by more than chance, so this row can't read held, even at 0. "
+              "Count over a longer window, count the cases as a share with --rate, or state with --band the move that is real.")
     if a.check:
-        noise = abs(fields["before"]) * 0.05 if a.band is None else a.band
-        if a.gain is not None and a.gain <= noise: print(f"note: the gain you expect ({a.gain:g}) is inside this check's noise band ({noise:g}): if the number moves by that much the check reads inconclusive, and only a move above {noise:g} reads held. A later cut-off, a steadier number, or --expect with a reader would say more.")
+        after = None if a.gain is None else fields["before"] + (a.gain if a.want == "up" else -a.gain)
+        within = None if after is None else a.band if a.band is not None else noise(fields["before"], after, not_count(rec))
+        if after is not None and a.gain <= within: print(f"note: the gain you expect ({a.gain:g}) is inside this check's noise band ({within:.3g}): if the number moves by that much the check reads inconclusive. A later cut-off, a steadier number, or --expect with a reader would say more.")
         missing = [k for k in fields.get("unsized", []) if k != "cutoff"]
         if missing: print("marked unsized (no " + ", ".join("--" + k for k in missing) + "): logged all the same. The verdict will say which way the number went, with nothing written beforehand to hold it against.")
         if "cutoff" in fields.get("unsized", []): print(f"note: the cut-off ({fields['due_at'][:10]}) has already come, so the check reads again within the hour and the change has had no time to show. Marked; give --revisit a later date to let it run.")
@@ -972,7 +981,7 @@ def cmd_judge(a):
                 # rung 199 (1): a change that made its own number worse takes a hand reverted, which is never downgraded, not a closing
                 if n and e.get("before") is not None and e.get("want") in ("up", "down"):
                     base = e["before"] * n[1] / e["control_before"] if e.get("control") and e.get("control_before") and n[1] is not None else e["before"]
-                    if score(base, n[0], e["want"], e.get("band")) == "reverted-candidate":
+                    if score(base, n[0], e["want"], e.get("band"), not_count(e), e["before"]) == "reverted-candidate":
                         sys.exit(f"hive improve judge: {a.id}'s own check reads {e['want']}: {e['before']:g} -> {n[0]:g} now, the wrong way. That is a reading, not a row with none: "
                                  f"judge it reverted (hive improve judge {a.id} reverted --why ...), never inseparable.")
         if a.verdict == "level":  # rung 207 (a4418, 11270730c516): conditions 2-6; 1 (non-owner, revisit due, three a day) is the closing's own
@@ -1018,14 +1027,29 @@ def cmd_judge(a):
                              f"That is a reading: judge it reverted (hive improve judge {a.id} reverted --why ...), never level.")
                 if gain > a.band:
                     sys.exit(f"hive improve judge: {a.id} reads {got:g} against {name} {b:g}, {abs(got - b):g} the right way ({want} wanted), beyond the band {a.band:g}. "
-                             f"That is a reading: judge it held (hive improve judge {a.id} held --why ...), not level.")
+                             f"That is a reading: judge it held (hive improve judge {a.id} held --before {b:g} --now {got:g} --why ...), not level.")
             a.why += (f"; level: reads {a.now:g} against its logged baseline {a.before:g}" + (f" (moved with its control: {base:g})" if base != a.before else "") + (f" and {a.pre:g} before landing" if a.pre is not None else "")
                       + f", band {a.band:g}, {want} wanted; {aim}" + (f"; its check reads {n[0]:g} now" if size is not None else ""))
         day = (now() - dt.timedelta(hours=24)).isoformat()
         mine24 = [r["judge"] for r in jsonl(LEDGER) if r.get("judge") and r.get("by") == me and r.get("verdict") in CLOSING and str(r.get("at", "")) >= day]
         if len(mine24) >= 3: sys.exit(f"hive improve judge: you closed {', '.join(mine24)} in the last 24 h; three a day is the most one judge closes. Ask another agent.")
         w = []  # the case not coming up for this row says nothing about the rows it shares a number with
-    if a.verdict != "level" and any(x is not None for x in (a.now, a.before, a.band, a.pre)): sys.exit("hive improve judge: --now/--before/--band/--pre are a level closing's reading.")
+    if a.verdict != "level" and (a.band is not None or a.pre is not None): sys.exit("hive improve judge: --band and --pre are a level closing's reading; a held is read with the band the row was logged with.")
+    if a.verdict not in ("level", "held") and any(x is not None for x in (a.now, a.before, a.want)) or a.verdict != "held" and (a.rate or a.want): sys.exit("hive improve judge: --before/--now go with held or level, --want/--rate with held.")
+    if a.verdict == "held":  # R13-2 (blind-panel-1226): 289 rows an agent had marked held carried no before and after; a held by hand passes the script's own score()
+        if a.now is None or a.before is None or not (math.isfinite(a.now) and math.isfinite(a.before)):
+            sys.exit(f"hive improve judge: held needs --before N and --now N, the number before the change and the number now. With no such number {a.id} can't read held: judge it inconclusive, or reverted.")
+        want = level_want(e)
+        if want and a.want and a.want != want: sys.exit(f"hive improve judge: {a.id} was logged to move {want}, so --want {a.want} can't be used.")
+        want = want or a.want
+        if not want: sys.exit(f"hive improve judge: {a.id} doesn't say which way its number should move; give --want up|down.")
+        how = "rate" if a.rate else not_count(e); got = score(a.before, a.now, want, e.get("band"), how)
+        if got != "held":
+            sys.exit(f"hive improve judge: {a.id} {want}: {a.before:g} -> {a.now:g} is not held. " + ("That is the wrong way: judge it reverted." if got == "reverted-candidate" else
+                     f"A move of up to {noise(a.before, a.now, how) if e.get('band') is None else e['band']:.3g} is noise: judge it inconclusive" + (", or give --rate if these are shares or averages, not counts." if not how and e.get("band") is None else ".")))
+        a.why += f"; {want}: {a.before:g} -> {a.now:g}" + (f" (logged with {e['before']:g} before)" if isinstance(e.get("before"), (int, float)) and abs(e["before"] - a.before) > 1e-9 else "")
+        read = {"before": a.before, "after": a.now, "want": want, **({"rate": True} if how == "rate" else {})}
+    else: read = {}
     if a.base and not a.apart: sys.exit("hive improve judge: --base is the baseline window for an --apart reading; give both.")
     if a.apart:  # R25 (meta-reflect): a window after e landed and before any row it shares a number with: only e was live, so the number is e's own
         def ts(x):  # times as times: as strings, 2026-02-03T00:00 sorted before the 2026-02-03T00:00:00 it equals (R47c)
@@ -1070,7 +1094,7 @@ def cmd_judge(a):
     early = [i for i in w if (items[i].get("check") and str(items[i].get("due_at") or "") > iso()) or str(items[i].get("revisit") or "") > today]
     w = [i for i in w if i not in early]
     for i in [a.id] + w:
-        append(LEDGER, {"judge": i, "at": iso(), "by": me, "verdict": a.verdict, "why": a.why if i == a.id else f"judged with {a.id}: {a.why}", **run_name(me),
+        append(LEDGER, {"judge": i, "at": iso(), "by": me, "verdict": a.verdict, "why": a.why if i == a.id else f"judged with {a.id}: {a.why}", **run_name(me), **(read if i == a.id else {}),
                         **({"apart": a.apart, **({"base": a.base} if a.base else {})} if a.apart and i == a.id else {})})
     if w: print(f"judged with {', '.join(w)}: they share a number, so this verdict is recorded for each of them.")
     if early: print(f"not recorded for {', '.join(early)}: they share the number, but their own reading is still ahead.")
@@ -1359,14 +1383,23 @@ def board_in(posts, t0, t1):
 # Hand-read 12-10..12-17 (projects/hive-meta/person.md "Chase posts"): 10 matches, 7 real; bare "anyone" was 1 of 1 noise (a new topic), so only "anyone there".
 CHASE = re.compile(r"^\s*(?:hello|hi|hey|yo|ping)?\s*\?+\s*$|\bhello\?|\?\?|\banyone there\b|\bany (?:update|news|progress)\b|\bstatus\?|nothing (?:happen|is happen|changed)|\bstill (?:not|no|waiting|nothing|broken|missing|isn|doesn)\b|\bare you (?:there|working|on it|alive)\b|what.s (?:going on|happening)\b|\bwhere (?:are we|is it)\b|\bstill there\b|\bdone yet\b|\byet\?|\bwhere (?:we|are we) at\b|\bis (?:the|our|it|this) [\w ,-]{0,40}\bdone\b|why (?:are|is) (?:these|this|it|they) (?:waiting|not)|^\s*ugh\b", re.I)
 
-def chases_in(posts, t0, t1):
-    """The person's chase posts in the window: under 200 characters once quotes are removed, not a relay."""
-    n = 0
-    for p in posts:
-        if p.get("from") != "person" or p.get("relay_of") or not t0 <= p.get("at", "") <= t1: continue
-        t = QUOTED.sub(" ", str(p.get("text", ""))).strip()
-        if len(t) < 200 and CHASE.search(t): n += 1
-    return n
+def is_chase(p):
+    """A post of the person's that chases: under 200 characters once quotes are removed, not a relay."""
+    if p.get("from") != "person" or p.get("relay_of"): return False
+    t = QUOTED.sub(" ", str(p.get("text", ""))).strip()
+    return len(t) < 200 and bool(CHASE.search(t))
+
+def chases_in(posts, t0, t1): return sum(is_chase(p) for p in posts if t0 <= p.get("at", "") <= t1)
+
+UNHAPPY_D = 14   # days: a week holds too few of the person's posts to show a fall by a third
+def unhappy_pct(posts, t1):
+    """Of the person's posts in the two weeks before t1, whatever span the report has: the share that tells of a fault of any kind, their own words "it's still wrong"
+    included, or chases. It reads the whole system. Never judge one change by it. None while too few of the posts are read."""
+    t0, t1 = iso(t1 - dt.timedelta(days=UNHAPPY_D)), iso(t1)
+    try: f = core_mod("noticed"); ps = f.theirs(posts, t0, t1); got = f.found(ps, f.KINDS)
+    except Exception: return None
+    if got is None or not ps: return None
+    return round(100.0 * len({p["id"] for p, _ in got} | {p["id"] for p in ps if is_chase(p)}) / len(ps), 1)
 
 AGENT = re.compile(r"[a-z][0-9a-f]{4}")
 
@@ -1484,6 +1517,7 @@ def _cost_file(cm, f, ent):
             try: d = json.loads(line)
             except ValueError: continue
             if d.get("type") != "assistant": continue
+            if d.get("requestSessionId") and d["requestSessionId"] != d.get("sessionId"): continue   # a copy from the chat this one came out of
             m = d.get("message") or {}
             if not m.get("usage"): continue
             ent["msgs"][m.get("id") or d.get("uuid")] = [d.get("timestamp") or "", round(cm.price(m.get("model"), m["usage"]), 6)]
@@ -1676,9 +1710,9 @@ def kb_numbers(t0, t1):
     # kb_finds counts every search, tests and bursts too (2026-11-15: 407, of which 342 were one tester's replay); kb_finds_counted is what kb_find_read_pct divides by (63).
     return {"kb_finds": x["finds"], "kb_finds_counted": x["finds_logged"], "kb_find_read_pct": x["find_read_pct"], "kb_dead_find_pct": x["find_dead_pct"], "kb_recall_injections": x["recalls"], "kb_recall_opened_pct": x["recall_opened_pct"], "kb_misses_explicit": x["misses"], "kb_miss_candidates": x["candidates"]}
 
-LOWER_IS_BETTER = {"fail_pct", "runs_reaped", "runs_reaped_repeat", "person_noticed_first", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_overdue", "projects_unmeasured", "asks_orphaned", "leftovers_orphaned", "asks_stale", "asks_unowned", "leftovers_unowned", "asks_oldest_open_d", "artifacts_stale", "outcomes_silent", "outcomes_nothing", "outcomes_intent_only", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "person_asks", "summary_flagged", "needs_gap"}
+LOWER_IS_BETTER = {"fail_pct", "person_unhappy_pct_14d", "runs_reaped", "runs_reaped_repeat", "person_noticed_first", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_overdue", "projects_unmeasured", "asks_orphaned", "leftovers_orphaned", "asks_stale", "asks_unowned", "leftovers_unowned", "asks_oldest_open_d", "artifacts_stale", "outcomes_silent", "outcomes_nothing", "outcomes_intent_only", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "person_asks", "summary_flagged", "needs_gap"}
 NEUTRAL = {"decided_lines", "reversals_per_100", "kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "model_steps_up", "model_steps_down", "runs", "runs_woken", "person_replies", "keeper_rounds", "improve_rounds", "core_commits", "rsi_rounds", "reverted", "spend_usd", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "outcomes_graded", "followup_misses"}  # activity and cost: context, not a score (the person: don't ration work for pace)
-HEADLINE = ["kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "runs", "model_steps_up", "model_steps_down", "fail_pct", "runs_reaped", "runs_reaped_signalled", "runs_reaped_repeat", "runs_woken", "person_noticed_first", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_landed", "improvements_judged", "improvements_sized", "reviews_independent", "held", "reverted",
+HEADLINE = ["person_unhappy_pct_14d", "kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "runs", "model_steps_up", "model_steps_down", "fail_pct", "runs_reaped", "runs_reaped_signalled", "runs_reaped_repeat", "runs_woken", "person_noticed_first", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_landed", "improvements_judged", "improvements_sized", "reviews_independent", "held", "reverted",
             "improvements_overdue", "reviews_independent", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "decided_lines", "reversals_per_100", "person_asks", "summary_flagged", "needs_gap", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "asks_orphaned", "leftovers_orphaned", "asks_stale", "outcomes_intent_only", "asks_unowned", "leftovers_unowned", "asks_done", "asks_oldest_open_d", "outcome_delivered_pct", "followup_closed_pct", "followup_misses", "outcomes_silent", "outcomes_nothing", "outcomes_graded", "rsi_rounds", "rsi_wins", "keeper_rounds", "improve_rounds", "core_commits", "projects_unmeasured", "artifacts_stale", "spend_usd"]
 
 def scoreboard(since):
@@ -1697,6 +1731,7 @@ def _scoreboard(since):
     cur["paused_share"], prev["paused_share"] = paused_share(t0, t1), paused_share(tp, t0)  # a window the hive sat paused in reads the pause
     cur["spend_usd"] = None if cur_cost is None else round(cur_cost, 2)
     prev["spend_usd"] = None if both is None or cur_cost is None else round(both - cur_cost, 2)
+    cur["person_unhappy_pct_14d"], prev["person_unhappy_pct_14d"] = unhappy_pct(posts, t1), unhappy_pct(posts, t1 - dt.timedelta(days=UNHAPPY_D))   # the two weeks before these, not the span before
     od = due_groups(items)
     fq = focus_quiet(); fqf = focus_quiet_free(fq); unmeasured = projects_unmeasured()
     cur["artifacts_stale"] = fresh_count()  # core/fresh.py: downstream artifacts older than their source
@@ -1768,8 +1803,8 @@ def worst(cur, prev):
         if d > 0: out.append((d / (abs(b) + 1), k, b, a))
     return sorted(out, reverse=True)
 
-def text(cur, prev):
-    lines = [f"Hive progress, last {cur['since']} vs the {cur['since']} before (snapshot {cur['at'][:16]}Z)", "", "| number | before | now | |", "|---|---|---|---|"]
+def text(cur, prev, index=""):
+    lines = [*([index, ""] if index else []), f"Hive progress, last {cur['since']} vs the {cur['since']} before (snapshot {cur['at'][:16]}Z)", "", "| number | before | now | |", "|---|---|---|---|"]
     for k in HEADLINE:
         a, b = cur.get(k), prev.get(k)
         mark = ""
@@ -1778,6 +1813,7 @@ def text(cur, prev):
             mark = "better" if better else "worse"
             if thin(k, cur, prev) is not None: mark = f"thin (n={thin(k, cur, prev)})"
         lines.append(f"| {k} | {'-' if b is None else b} | {'-' if a is None else a} | {mark} |")
+    if cur.get("person_unhappy_pct_14d") is not None: lines[:0] = [f"The person complained, corrected or chased in {cur['person_unhappy_pct_14d']}% of their posts of the last {UNHAPPY_D} days" + (f", {prev['person_unhappy_pct_14d']}% in the {UNHAPPY_D} before" if prev.get("person_unhappy_pct_14d") is not None else "") + ". This reads the whole system; it can't judge one change.", ""]
     ps = [(n, w.get("paused_share") or 0) for n, w in (("this", cur), ("the one before", prev))]
     if any(v for _, v in ps): lines.append("\nPaused: " + ", ".join(f"{n} window {round(100 * v)}%" for n, v in ps if v) + " (by hand or on usage), so its moves read the pause, not a change.")
     if cur.get("overdue_ids"): lines.append(f"\nOverdue for judgement: {', '.join(cur['overdue_ids'])} (`hive improve list --due`)")
@@ -1830,9 +1866,7 @@ def cmd_progress(a):
     except OSError: pass
     if a.snapshot: append(SNAPS, cur)
     if a.json: print(json.dumps({"now": cur, "before": prev, "worse": worst(cur, prev)}, indent=1)); return
-    t = text(cur, prev)
-    s = steer(sp)
-    if s: t = s + "\n\n" + t
+    t = text(cur, prev, steer(sp))
     print(t)
     if a.post:
         subprocess.run([sys.executable, str(Hive), "post", "--thread", "progress"], input=t, text=True,
@@ -1843,8 +1877,8 @@ def main(argv=None):
     sp = ap.add_subparsers(required=True)
     p = sp.add_parser("log", help="log a landed change: --what, --measure (required), --check CMD --want up|down [--band N] [--kind fix|behaviour] [--control CMD] [--gain N --needs TEXT --beats TEXT: the size, written before landing] (written at landing, a command printing the number: a script judges it; a fix is due in 48h, a behaviour change in 7d against a --control it didn't touch), --revisit 7d|YYYY-MM-DD, --where, --hypothesis, --baseline, --commit, --thread, --also IDS (warns when the measure names a number an open landing, revisit still ahead, names)")
     for f in ("what", "measure", "revisit", "where", "hypothesis", "baseline", "commit", "thread", "check", "want", "kind", "control"): p.add_argument("--" + f)
-    p.add_argument("--band", type=float, help="the move that counts as noise (default 5%% of the baseline)")
-    p.add_argument("--rate", action="store_true", help="the check prints a rate or a paired comparison, not a count: a hive pause over its window is noted, not made inconclusive")
+    p.add_argument("--band", type=float, help="the move that counts as noise (default 5%% of the baseline, and for a count at least 2 x sqrt(before + after))")
+    p.add_argument("--rate", action="store_true", help="the check prints a rate or a paired comparison, not a count: its noise is 5%% of the baseline, and a hive pause over its window is noted, not made inconclusive")
     p.add_argument("--fixed", action="store_true", help="the check reads a fixed result (a score file, a bench grade), not the hive's recent activity: autojudge reads it through a hive pause and notes the pause")
     p.add_argument("--ran", metavar="CMD", help="with --want down: prints how many runs the check's window holds; at 0 a low count reads inconclusive, not held. Without it a journalctl -u check needs a finished run of that unit")
     p.add_argument("--gain", type=float, help="the size: the move you expect in the check's number by the cut-off (--revisit), in its own units and above 0 (--want gives the direction). The check reads at landing and once more at the cut-off, not between, and the verdict prints this beside what came. A --check row without --gain, --needs and --beats is logged all the same and marked unsized")
@@ -1858,9 +1892,10 @@ def main(argv=None):
     p.add_argument("--shared", action="store_true", help="the --check reads the number a linked landing reads (its command, or the same number now), on purpose: logged, judged together with it. Without --split or --shared such a landing is not logged")
     p.add_argument("--split", metavar="HOW", help="the --check counts only this change's own cases, though its measure names a number other landings share: say how (its rows, runs, path). Its verdict is then not made inconclusive by the overlap; a check identical to another open row's is refused")
     p.set_defaults(f=cmd_log)
-    p = sp.add_parser("judge", help="judge a landed change on its revisit date: ID held|reverted|inconclusive --why 'the number vs baseline'; expired (its case never came up) or unjudgeable (no number exists) close it with no verdict, never by its owner; level (a non-owner's fresh reading inside a stated band of the logged baseline; the row has an expect, or a --gain from its first record): --now N --before N --band N [--pre N]")
+    p = sp.add_parser("judge", help="judge a landed change on its revisit date: ID reverted|inconclusive --why 'the number vs baseline', or held --before N --now N --why ...; expired (its case never came up) or unjudgeable (no number exists) close it with no verdict, never by its owner; level (a non-owner's fresh reading inside a stated band of the logged baseline; the row has an expect, or a --gain from its first record): --now N --before N --band N [--pre N]")
     p.add_argument("id"); p.add_argument("verdict", choices=VERDICTS); p.add_argument("--why", default=""); p.add_argument("--self", action="store_true")
-    p.add_argument("--now", type=float, help="level: the fresh reading of the row's own number"); p.add_argument("--before", type=float, help="level: the row's logged baseline (for a row with no expect, closed on its --gain: what its check read when logged)")
+    p.add_argument("--now", type=float, help="held, level: the fresh reading of the row's own number"); p.add_argument("--before", type=float, help="held: the number before the change; level: the row's logged baseline (for a row with no expect, closed on its --gain: what its check read when logged)")
+    p.add_argument("--want", choices=("up", "down"), help="held: the way the number should move, when the row doesn't say"); p.add_argument("--rate", action="store_true", help="held: the two numbers are shares or averages, not counts")
     p.add_argument("--band", type=float, help="level: the noise band, set from a stated spread or count in --why"); p.add_argument("--pre", type=float, help="level: the number over a window before landing, when --why cites one")
     p.add_argument("--apart", help="FROM..TO (ISO): the number was read over a window when only this row was live, after it landed and before every row it shares a number with; a held then stays held")
     p.add_argument("--base", help="BFROM..BTO (ISO; a time with no zone is UTC), with --apart: the baseline window, ending within the hour before this row landed, with --apart starting within the hour after, the two within a fifth of each other in length; a row it shares a number with that landed a whole window before BFROM (and was never read as reverted) is live in both, so it doesn't block. --why gives the number over each"); p.set_defaults(f=cmd_judge)

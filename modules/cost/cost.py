@@ -189,6 +189,7 @@ def _call(raw):
     try: d = json.loads(raw.decode("utf-8", "replace"))
     except ValueError: return None
     if not isinstance(d, dict) or d.get("type") != "assistant": return None
+    if d.get("requestSessionId") and d["requestSessionId"] != d.get("sessionId"): return None   # a copy from the chat this one came out of: it counts there
     m = d.get("message") or {}
     if not m.get("usage"): return None
     return m.get("id") or d.get("uuid"), [d.get("timestamp") or "", m.get("model"), _slim(m["usage"]), d.get("cwd"), d.get("gitBranch")]

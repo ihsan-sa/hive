@@ -69,6 +69,22 @@ export function flush() {
   }
 }
 addEventListener("pagehide", flush);
+// The same page can be open twice: in its message and in the file panel beside it, or in two tabs. The copy that wasn't touched would show old
+// ticks, and saving from it would put them back. So it starts again with the new ones: at once when the other copy is on this screen, and when
+// the person comes back to its tab otherwise. Only the copy the person is in counts, so two pages that save as they open don't restart each other.
+const OPEN = new Set(), LATER = new Map();
+/** Frame `el` shows a page kept under key(); again() starts it with what is kept now. */
+export function hold(el, key, again) { for (const o of OPEN) if (o.el === el) OPEN.delete(o); OPEN.add({ el, key, again, old: false }); }
+/** A change from frame `el`, the page `key`. */
+export function keepFrom(el, key, j) {
+  keepFor(key, j);
+  if (!key || document.activeElement !== el) return;
+  clearTimeout(LATER.get(key)); LATER.set(key, setTimeout(() => { LATER.delete(key); flush(); renew(o => o.el !== el && home(o.key()) === home(key)); }, 500));
+}
+function renew(which) { for (const o of [...OPEN]) if (!o.el.isConnected) OPEN.delete(o); else if (o.key() && which(o)) { o.old = false; o.again(); } }
+const back = () => { if (!document.hidden) renew(o => o.old); };
+addEventListener("storage", e => { if (e.key?.startsWith(PRE)) for (const o of OPEN) if (o.key() && home(o.key()) === e.key) o.old = true; });
+addEventListener("focus", back); addEventListener("visibilitychange", back);
 const cost = (k, v) => JSON.stringify(k).length + JSON.stringify(v).length + 2;
 // Puts one change into what is there. One that isn't in that form, or would make the page hold too much, is left out whole.
 function merge(st, j) {

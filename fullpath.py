@@ -19,7 +19,7 @@ from pathlib import Path
 
 HOME = Path.home()
 ROOTS = ("projects", "kb", "modules", "core", "tools", "investigations")   # what the app links: KBREF and KBEXT in modules/dash/web/js/ui/markdown.js
-EXT = r"(?:md|markdown|txt|csv|json|ya?ml|py|sh|html|pdf|png|jpe?g|gif|webp|svg|kicad_pcb|kicad_sch)"
+EXT = r"(?:md|markdown|txt|csv|json|ya?ml|py|sh|html|tsv|v|sv|vh|spice|sp|cir|tcl|sdc|toml|mk|lef|def|rst|log|c|h|cc|cpp|hpp|js|css|tex|bib|mag|cfg|ini|xml|ext|dat|inc|il|ys|smtc|smt2|ywa?|out|d|sby|sdf|spef|f|vvp|tech|drc|lvs|lib|lyrdb|rpt|gtkw|nodes|sim|info|mcy|lock|exit|pdf|png|jpe?g|gif|webp|svg|kicad_pcb|kicad_sch|(?:gds|oas)(?:\.gz)?|diff|patch|jsonl)"
 SHORT = re.compile(r"(?<!`)`((?:[\w@+-][\w.@+-]*/)+[\w.@+-]+\." + EXT + r")`(?!`)")
 WHOLE = re.compile(r"(?<![\w/.@+-])(?:~/|/home/[\w.-]+/)?((?:" + "|".join(ROOTS) + r")/[\w.@+-]+(?:/[\w.@+-]+)*)")
 FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?(?:^[ \t]*\1[^\n]*$|\Z)", re.M | re.S)

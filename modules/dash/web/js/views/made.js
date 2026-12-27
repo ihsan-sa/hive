@@ -1,11 +1,11 @@
 // Files and links: the files and links agents gave in conversations someone started or wrote in, newest first. Read from the board: no endpoint of its own.
-import { h, lit } from "../core/dom.js";
+import { h, lit, tr } from "../core/dom.js";
 import { S, SYS, OUTSIDE } from "../core/store.js";
 import { threadTitle, displayText } from "../core/model.js";
 import { ago } from "../core/format.js";
 import { pageHeader, empty, icon, waiting, button } from "../ui/kit.js";
 import { fileUrl, pageUrl, PAGE, typeWord, fsize } from "../ui/message.js";
-import { openPreview, remember, kindOf, badgeOf, previewKey, isDesign, maybeDesign } from "../ui/preview.js";
+import { openPreview, remember, kindOf, badgeOf, previewKey, isDesign, maybeDesign, verKey } from "../ui/preview.js";
 import { designMeta } from "../ui/designmeta.js";
 import { inChatPlace, chatEscape, chatLeave } from "./comms.js";
 import { lookA } from "../ui/looka.js";
@@ -30,10 +30,15 @@ function madeList() {
   const out = [], seen = new Set();
   for (const d of S.threads.values()) {
     if (!d.posts.some(p => p.from === "person")) continue;
+    const vers = new Map();   // a file changed in a conversation is one line, its newest copy; the older ones are behind the panel's arrows
     for (let i = d.posts.length - 1; i >= 0; i--) {
       const p = d.posts[i];
       if (OUTSIDE.has(p.from) || SYS.has(p.from)) continue;
-      for (const f of p.files || []) out.push({ key: p.id + "/" + f.name, name: f.name, url: PAGE.test(f.name) ? pageUrl(p, f) : fileUrl(p, f), kind: PAGE.test(f.name) ? "page" : "file", th: d.name, t: p.t, id: p.id, size: f.size, from: p.from });
+      for (const f of p.files || []) {
+        const vk = verKey({ id: p.id, name: f.name, from: p.from }), had = vk && vers.get(vk); if (had) { had.vers++; continue; }
+        out.push({ key: p.id + "/" + f.name, name: f.name, url: PAGE.test(f.name) ? pageUrl(p, f) : fileUrl(p, f), kind: PAGE.test(f.name) ? "page" : "file", th: d.name, t: p.t, id: p.id, size: f.size, from: p.from, vers: 1 });
+        if (vk) vers.set(vk, out[out.length - 1]);
+      }
       for (const m of displayText(p).match(LINK) || []) {
         const url = m.replace(/[.,;:!?*_]+$/, ""), at = host(url);
         if (!at || seen.has(url)) continue;
@@ -59,7 +64,7 @@ function row(t, files) {
   return h("button", { type: "button", class: "lr mf-row", "data-key": t.key, "data-kind": k, "data-pv-key": t.key, "data-pv-on": previewKey() === t.key ? "" : null, "data-dsg": dsg ? "" : null, title: "Open " + t.name + " beside the list",
     onclick: () => openPreview(files.map(f => remember({ id: f.id, name: f.name, size: f.size, from: f.from, t: f.t })), i) },
     h("span", { class: "mf-i", "aria-hidden": "true" }, m && m.pic ? h("img", { src: m.pic, alt: "", draggable: "false" }) : badgeOf(t.name)), h("span", { class: "lr-t" }, h("span", null, lit(t.name))), h("span", { class: "lr-x" }, ago(t.t)),
-    sub(m && m.rev || typeWord(t.name, k), fsize(t.size), "from " + threadTitle(t.th)));
+    sub(m && m.rev || typeWord(t.name, k), fsize(t.size), t.vers > 1 && tr(`${t.vers} versions`), "from " + threadTitle(t.th)));
 }
 
 // The list shows the newest rows and "Show more" adds STEP. A phone starts with fewer, so the page stays under 5,000 px at 390 (R88).

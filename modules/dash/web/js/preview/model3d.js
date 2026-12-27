@@ -46,11 +46,18 @@ export const glbUrl = r => API + "glb?" + new URLSearchParams({ key: r.key, f: r
 // inPage: the last board's file itself, for ten minutes, so opening it again reads nothing. Only that one, and none over 100 MB. Parsing copies out of it and leaves it as it was.
 const drawnAs = new Map(); let early = null, inPage = null, inPageT;
 const keepFile = (src, data) => { if (![...drawnAs.values()].includes(src)) return; clearTimeout(inPageT); inPage = data.byteLength > 100e6 ? null : { src, data }; inPageT = setTimeout(() => { inPage = null; }, 600000); };
-export async function boardMesh(q, signal) {
+/** Reads the model at SRC for the viewer that opens next: { src, data: its bytes or null, tell }. tell(n), once the viewer sets it, hears how many bytes have come. */
+const readEarly = (src, signal) => { const e = { src, tell: null }; let n = 0;
+  e.data = fetch(src, { signal }).then(r => !r.ok ? null : !r.body || !window.TransformStream ? r.arrayBuffer() : new Response(r.body.pipeThrough(new TransformStream({ transform(b, out) { n += b.byteLength; if (e.tell) e.tell(n); out.enqueue(b); } }))).arrayBuffer()).catch(() => null);
+  return e; };
+/** last: the model from before the last save will do while the newest is made (cad.py glb_last). It is marked older, and isn't remembered: the newest is asked for next. */
+export async function boardMesh(q, signal, last = false) {
   const id = JSON.stringify(q), src = drawnAs.get(id), stop = new AbortController(), end = () => stop.abort(); let mine = null;
-  if (src && !signal?.aborted) { signal?.addEventListener("abort", end, { once: true }); mine = early = { src, data: inPage && inPage.src === src ? Promise.resolve(inPage.data) : fetch(src, { signal: stop.signal }).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null) }; }
+  if (src && !signal?.aborted) { signal?.addEventListener("abort", end, { once: true }); mine = early = inPage && inPage.src === src ? { src, data: Promise.resolve(inPage.data) } : readEarly(src, stop.signal); }
   const drop = () => { end(); if (early === mine) early = null; };
-  try { const r = await mesh(q, signal), now = glbUrl(r); drawnAs.delete(id); drawnAs.set(id, now); if (drawnAs.size > 50) drawnAs.delete(drawnAs.keys().next().value); if (mine && now !== src) { drop(); if (inPage && inPage.src === src) inPage = null; } return r; }
+  try { const r = await mesh(last ? { ...q, last: 1 } : q, signal), now = glbUrl(r); drawnAs.delete(id); if (!r.older) drawnAs.set(id, now); if (drawnAs.size > 50) drawnAs.delete(drawnAs.keys().next().value); if (mine && now !== src) { drop(); if (inPage && inPage.src === src) inPage = null; }
+    if (!(mine && now === src) && !signal?.aborted) { const s = new AbortController(); signal?.addEventListener("abort", () => s.abort(), { once: true }); early = readEarly(now, s.signal); }   // beside the 3D library, not after it
+    return r; }
   catch (e) { if (mine) drop(); throw e; }
 }
 
@@ -134,10 +141,11 @@ const VIEWS = [["Fit", null, "Fit the whole model (F)"], ["Top", [0, 1, 0.0001]]
  *  rev() the design's revision on the screen (design.js st.at), onRev(id) and onCompare(older, newer | null) to show others (notelist.js),
  *  onAim(on) when commenting is turned on or off (+ Comment or C), from: another viewer's at(), to open looking from the same place.
  *  room: the frame's drawer (design.js), which shows one of its rooms at a time. ready resolves when the model is drawn, or can't be.
+ *  from: the view to start with, as at() gave it; still(): the same asked again once the model is in, since the last viewer could be used until then.
  *  real() asks for what a board's Real look is drawn with (cad.py pcb_real); realFirst: it comes on by itself, unless the person turned it off before.
  *  marks: what a check found wrong on the file (cad.py marks3d), pinned on its parts and listed under Problems; setMarks() shows newer ones.
  *  cad: the file is no board: the same look, made from the parts' names and colours alone (reallook.js), and Move parts stands on the bar. */
-export function viewer(src, { name = "", info = "", big = false, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, rev = () => "", onRev = null, onCompare = null, room = null, real = null, realFirst = false, cad = false, marks: found = null, ask = null } = {}) {
+export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, still = null, rev = () => "", onRev = null, onCompare = null, room = null, real = null, realFirst = false, cad = false, marks: found = null, ask = null } = {}) {
   const canvas = h("canvas", { class: "m3d-cv", tabindex: "0", "aria-label": "3D model of " + name });
   const pins = h("div", { class: "m3d-pins" }), marks = h("div", { class: "m3d-pins" });
   const bar = h("div", { class: "m3d-prog" }, h("i"));
@@ -223,7 +231,7 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
   tools.push(probsB); if (doc) tools.push(notesB, addB);
   tools.push(moreW);
 
-  const inHand = early && early.src === src ? early.data : null; if (inHand) early = null;   // read already (boardMesh)
+  const hand = early && early.src === src ? early : null, inHand = hand && hand.data; if (hand) early = null;   // read already (boardMesh)
   let dead = false, drawn; const ready = new Promise(r => { drawn = r; });
   const watch = setInterval(() => { if (api.ready && !node.isConnected) destroy(); }, 3000);
   /** Gives the drawing back: the frame calls it once another is shown in its place, or the panel went on to something else. */
@@ -954,12 +962,13 @@ export function viewer(src, { name = "", info = "", big = false, doc = "", threa
         spread: () => { model.updateMatrixWorld(true); const bs = parts.map(p => new T.Box3().setFromObject(p.o)), mv = parts.map(p => p.o.position.distanceTo(p.p0) / size).filter(x => x > 0);
           let o = 0, n = 0; for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (parts[i].dir.lengthSq() && parts[j].dir.lengthSq()) { n++; if (bs[i].intersectsBox(bs[j])) o++; }
           return { moved: mv.length, parts: parts.length, minMove: mv.length ? Math.min(...mv) : 0, overlap: n ? o / n : 0 }; } };
-      if (found) setMarks(found); if (from) api.put(from); realLook();
+      if (found) setMarks(found); from = still && still() || from; if (from) { if (still && realB && from.real !== wantReal) realOn(wantReal = from.real); api.put(from); } realLook();
       for (const [f, a] of later.splice(0)) api[f](...a);
       loadNotes(); loop(); drawEdges(); drawn(); resume();
     }, failed = e => { say(tr("The 3D model couldn't be drawn:") + " " + (e.message || e)); bar.hidden = true; drawn(); };
     const read = () => loader.load(src, arrived, e => { if (e.total) bar.firstChild.style.width = Math.round(e.loaded / e.total * 100) + "%"; }, failed);
     const parse = loader.parse.bind(loader); loader.parse = (data, at, done, bad) => parse(data, at, g => { keepFile(src, data); done(g); }, bad);   // load() parses through here too
+    if (hand && bytes) hand.tell = n => { bar.firstChild.style.width = Math.min(100, Math.round(n / bytes * 100)) + "%"; };
     if (inHand) inHand.then(data => { if (dead) return; if (data) loader.parse(data, "", arrived, failed); else read(); }); else read();
   }
 

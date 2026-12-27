@@ -31,11 +31,15 @@ def stale():
             st[r["thread"]] = r["at"]; bar[r["thread"]] = r
     except OSError: pass
     now = time.time()
-    def waiting(t):
-        r = bar.get(t, {}); last_line = (str(r.get("text", "")).strip().splitlines() or [""])[-1]
-        return (last_line.lower().startswith("waiting:") and r.get("from") != "status-timer" and now - r["at"] < WAIT_HOLD
+    def held_line(t):
+        l = (str(bar.get(t, {}).get("text", "")).strip().splitlines() or [""])[-1]
+        return l if l.lower().startswith("waiting:") else ""
+    def waiting(t):   # the sweep sets bars in its own run's name and never posts in the thread, so a bar whose author never posted there is not held
+        r, last_line = bar.get(t, {}), held_line(t)
+        return (last_line and r.get("from") != "status-timer" and (t, r.get("from")) in by and now - r["at"] < WAIT_HOLD
                 and not any(by.get((t, a), 0) > r["at"] + 60 for a in WAITED_ON.findall(last_line) if a != r.get("from")))
-    out = [(t, l) for t, l in last.items() if t not in SKIP and now - l < 6 * 3600 and l > st.get(t, 0) + 60 and (t in st or n[t] > 1) and not waiting(t)]
+    seen_for = lambda t: 6 * 3600 + (WAIT_HOLD if held_line(t) else 0)   # posts under a held bar are read when the hold ends: 6 h alone had passed by then
+    out = [(t, l) for t, l in last.items() if t not in SKIP and now - l < seen_for(t) and l > st.get(t, 0) + 60 and (t in st or n[t] > 1) and not waiting(t)]
     out.sort(key=lambda x: -x[1])
     return [t for t, _ in out[:MAX]]
 

@@ -15,6 +15,8 @@ try: import holds
 except ImportError: holds = None  # no hold record: only the tiers hold work
 try: import aside
 except ImportError: aside = None  # a post from the person waits for the command an agent is in, as it did before
+try: import chat_split
+except ImportError: chat_split = None  # a very long chat is read whole at each start, as before
 
 HOME = Path.home()
 CORE, BOARD, LOG, RUN, STATE = HOME / "core", HOME / "board.jsonl", HOME / "log.jsonl", HOME / "run", HOME / ".hive"
@@ -49,6 +51,14 @@ def load(name, default):
     try: return json.loads((STATE / name).read_text())
     except (OSError, ValueError): return default
 fsynced = {}  # STATE file -> when save() last flushed it to disk
+def save_all(files):
+    """save() for several files, flushed at the same time: once a minute, all of them."""
+    texts = {STATE / name: json.dumps(v, indent=1) for name, v in files.items()}
+    if all(time.time() - fsynced.get(name, 0) < 60 for name in files):
+        for p, text in texts.items(): write_whole(p, text, sync=False)
+        return
+    write_all(texts); fsynced.update(dict.fromkeys(files, time.time()))
+
 def save(name, v, keep=False):
     """All or nothing: written beside the file and moved into place, so a power cut can't leave it empty or half written (one left a
     hive's files empty, 111816060ea8). Flushed to disk at most once a minute a file, since starter.json is saved on every pass.
@@ -503,11 +513,24 @@ def session_in(out):
     except (OSError, TypeError): pass
     return sid
 
+def chat_of(r, sid):
+    """sid, or the chat it came out of when run r was to move that to a new file and left nothing there (chat_split.py)."""
+    return chat_split.chat_of(r, sid) if chat_split and r.get("split_from") else sid
+
+def chat_now(sid, r):
+    """Before a start that carries on in the chat sid after run r: (the chat to open, r, the run that isn't in it or None: chat_split.unkept). If the
+    chat went on in another than r says, the start that moved it was lost, so r gets that one's login, and counts as holding the person's facts, as that
+    run may have been given them. Raises an OSError if a file can't be read right now: the start must wait then."""
+    if not chat_split: return sid, r, None
+    if (now_in := chat_split.went_on(sid, r.get("login"))) != sid and now_in != r.get("session"):
+        r = {**r, "login": chat_split.login_of(now_in) or r.get("login"), "memory": True}
+    return now_in, r, chat_split.unkept(r, now_in)
+
 def session_of(r):
     """The session a run can be resumed in. Codex names its own on its first line, Kimi only on its last, so a Kimi run stopped before
     that is looked up by the id the starter gave it: Kimi's start hook (modules/providers/kimi_inbox.py) keeps its session's id in
     KIMI_CODE_HOME/hive-sessions/<that id>. With neither, the starter's own id, which only Claude Code was started with (E475)."""
-    if sid := session_in(r.get("out")): return sid
+    if sid := session_in(r.get("out")): return chat_of(r, sid)
     if r.get("harness") == "kimi" and r.get("login"):
         f, kept = Path(r["login"]) / "hive-sessions" / str(r.get("session")), ""
         try:
@@ -515,7 +538,7 @@ def session_of(r):
                 with f.open(errors="replace") as h: kept = h.read(120).strip()
         except (OSError, ValueError): pass
         if re.fullmatch(r"session_[A-Za-z0-9-]{1,80}", kept): return kept   # it becomes an argument of the next run
-    return r.get("session")
+    return chat_of(r, r.get("session"))
 
 woke, slept_was = 0.0, None
 
@@ -667,6 +690,11 @@ def run_cost(out):
                     if isinstance(v, (int, float)) and not isinstance(v, bool): cost = v
     except (OSError, TypeError): pass
     return cost
+
+def chat_cost(r):
+    """run_cost, without what a chat that was moved to a new file had cost before that (chat_split.py)."""
+    cost = run_cost(r.get("out"))
+    return chat_split.own_cost(r, cost, LOG) if chat_split and cost is not None else cost
 
 def daily_cap_holds(c, st):
     """Today's spend is at the person's daily cap: nothing new starts. The person is told once a day."""
@@ -1501,7 +1529,7 @@ def pause_resumes(c, st):
             st["resume"].pop(n); log(event="pause_resume_dropped", name=n, woken_by=by.get("id"))
             stop_cleared(n, r, st, f"@{n} was woken by a newer post")
 
-COMPACT_YIELD_S = 150   # config "compact_yield_s"; 0 turns it off
+COMPACT_YIELD_S = 3600   # at any moment of it: none takes that long. config "compact_yield_s"; 0 turns it off
 _compact_seen = {}   # a run's output file -> when the shortening it is in began
 
 def compacting_since(r):
@@ -1526,12 +1554,13 @@ def compacting_since(r):
     return began
 
 def yields_compaction(c, r, ps):
-    """Whether to stop this run's shortening for a post of the person's in `ps`. At max effort one takes about 200 s and no hook runs in it: 37 of the
-    55 posts that waited over 30 s on a running agent (12-21..12-25) came in during one. Only at xhigh and max (at high it takes about 50 s, and a
-    restart costs some of that), only in its first COMPACT_YIELD_S (later the rest is short), and never with a tool call or a helper agent still open:
-    stopping the run would lose it. precompact.py then holds the next shortening off until the agent has answered."""
+    """Whether to stop this run's shortening for a post of the person's in `ps`. No hook runs in one, so the post waits until it is over: about
+    190 s at max effort, 96 at xhigh, 36 at high (24..26 Dec). Until 26 Dec it was stopped only at xhigh and max and in its first 150 s. Replayed
+    on 339 of their posts (20..26 Dec, projects/replyq), stopping it whenever they write takes the slowest tenth of replies from 93 to 78 s.
+    Never with a tool call or a helper agent still open: stopping the run would lose it. precompact.py then holds the next shortening off until
+    the agent has answered."""
     limit = c.get("compact_yield_s", COMPACT_YIELD_S)
-    if not limit or r.get("harness", "claude-code") != "claude-code" or r.get("effort") not in ("xhigh", "max", "ultra") or is_warden(r["name"]): return False
+    if not limit or r.get("harness", "claude-code") != "claude-code" or is_warden(r["name"]): return False
     if not any(p.get("from") == "person" for p in ps): return False
     began = compacting_since(r)
     return began is not None and time.time() - began <= limit and not open_steps(r.get("out") or "") and not helpers_open(r.get("out") or "")
@@ -1961,7 +1990,7 @@ def stop_words(r, held):
     elif why == "login": what = "hit an account that needs signing in again"
     elif why in WHY_WORDS: what = f"stopped ({WHY_WORDS[why]})"
     else: what = "stopped at a usage limit" + (f" on account {account_name(r['login'])}" if r.get("login") and len(cfg().get("logins", [])) > 1 else "")
-    if why == "login": when = "once the account is signed in again, or sooner on another account with room"
+    if why == "login": when = "once the account is signed in again (Settings > Accounts), or sooner on another account with room"
     elif reset > time.time():  # a provider run never moves to a Claude account, so no "sooner" for it
         when = f"at {_clock(reset)}" + (", sooner if another account has room" if not why and not provider_of(cfg(), r.get("model")) else "")
     else: when = f"as soon as {held}" if held else "now"
@@ -2029,7 +2058,10 @@ def stop_notes(st, held_for):
     for th, sb in list((st.get("stop_bars") or {}).items()):  # a stop that ended by a path that didn't say so
         for n in [n for n in sb["names"] if n not in st.get("resume", {})]: bar_clear(st, n, th, f"@{n}'s stop is over ({_clock(now_)})")
     seen = st.setdefault("noted_at", {})
-    for n in [n for n, v in seen.items() if now_ - v[0] > NOTE_AGAIN_S]: seen.pop(n)
+    # one signed-out spell is one note, however many days it lasts: each timed try stops the run again, and nothing new is known
+    out = lambda v: len(v) > 2 and v[2] and st.get("auth_told", {}).get(v[2], {}).get("since", float("inf")) <= v[0]
+    for n in [n for n, v in seen.items() if now_ - v[0] > NOTE_AGAIN_S and not out(v)]: seen.pop(n)
+    told = lambda n, r: n in seen and (now_ - seen[n][0] <= NOTE_AGAIN_S or (r.get("why") == "login" and r.get("login") == seen[n][2]))
     by_thread = {}
     for n, r in st.get("resume", {}).items():
         if "shells" in r: continue  # woken for a post: the run was asked to stop, and carries on straight away
@@ -2042,14 +2074,14 @@ def stop_notes(st, held_for):
         for n, r in rs:
             what, when = stop_words(r, held_for(n, r))
             bar[n] = f"@{n} {what}, carries on by itself {when}"
-            if n in seen: continue
+            if told(n, r): continue
             lines.append(f"`{n}` {what}. It carries on by itself in the same session {when}; nothing is lost, and messages to it wait for it." + (" " + CREDIT_DO.strip() if r.get("why") == "credit" else ""))
             new.append((n, r))
         pid = thread_note(th, " ".join(lines), stop=[{"name": n, "until": r.get("reset") or None} for n, r in new]) if lines else None
         bar_stop(st, th, bar)
         for n, r in rs:
-            again = n in seen
-            if not again: seen[n] = [now_, pid]
+            again = told(n, r)
+            if not again: seen[n] = [now_, pid, r.get("login") if r.get("why") == "login" else None]
             r["noted"] = seen[n][1] or "bar"
             log(event="stop_noted", name=n, thread=th, post=None if again else pid, again=again, why=r.get("why") or ("reaped" if r.get("reaped") else "limit"))
 
@@ -2199,7 +2231,7 @@ def _running(st, by_hand, ended_files):
             if by.startswith("signal_") and died == "other": died = "killed"
             elif by == "other" and rc is None and not has_result(r.get("out")): died = "unseen"  # an error result keeps the error words
             if by == "oom": died = "oom"; oom_seen["left"] -= 1  # said as such in its thread, and it carries on like any other death
-            log(event="end", name=r["name"], session=r["session"], pid=r["pid"], exit=rc, by=by, **({"cost": cost} if (cost := run_cost(r.get("out"))) is not None else {}))
+            log(event="end", name=r["name"], session=r["session"], pid=r["pid"], exit=rc, by=by, **({"cost": cost} if (cost := chat_cost(r)) is not None else {}))
             try: fail_streak(st, cfg(), r, by, rc)
             except Exception as e: log(event="fail_streak_error", why=f"{type(e).__name__}: {e}"[:200])
             if st is not None and not hit and not authed and not died:
@@ -2221,7 +2253,7 @@ def _running(st, by_hand, ended_files):
                 fresh = not any(time.time() < t for k, t in limits.items() if str(k).partition("#")[2] == (scope or "")) \
                     and time.time() - st.get("limit_said", {}).get(scope or "", 0) > 60  # first stop of this limit episode (a reset already past still counts as one)
                 limits[key] = max(limits.get(key, 0), hit[0])
-                st.setdefault("resume", {})[r["name"]] = {**r, "session": hit[1] or r["session"], "reset": hit[0]}
+                st.setdefault("resume", {})[r["name"]] = {**r, "session": chat_of(r, hit[1] or r["session"]), "reset": hit[0]}
                 log(event="limited", name=r["name"], session=hit[1] or r["session"],
                     resets=dt.datetime.fromtimestamp(hit[0], dt.timezone.utc).isoformat(timespec="seconds"),
                     **({"scope": scope} if scope else {}))  # a model's own limit: the chat names its reset and says another model carries on now (HA-15)
@@ -2235,7 +2267,7 @@ def _running(st, by_hand, ended_files):
                 login, limits = r["login"], st.setdefault("limits", {})
                 until = time.time() + auth_hold_s(cfg(), st, login)
                 limits[login] = max(limits.get(login, 0), until)
-                st.setdefault("resume", {})[r["name"]] = {**r, "session": sid or r["session"], "reset": until, "why": "login"}
+                st.setdefault("resume", {})[r["name"]] = {**r, "session": chat_of(r, sid or r["session"]), "reset": until, "why": "login"}
                 log(event="login_rejected", name=r["name"], login=login, **({"holder": True} if holder_of() else {}))
                 if not holder_of():  # a demo Hive has no sign-in: its holder refused (allowance spent), and the pause notice says so, not "sign in again"
                     st.setdefault("auth_told", {}).setdefault(login, {"since": time.time(), "creds": creds_stamp(login), "told": False})  # auth_watch says it, once, with the count
@@ -2250,6 +2282,17 @@ def _running(st, by_hand, ended_files):
                 key = f"{r['name']}:{r.get('post')}"; st["lost_resumes"][key] = st["lost_resumes"].get(key, 0) + 1
                 st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "reset": 0, "reaped": lost, "lost": True}
                 log(event="lost_subagents", name=r["name"], session=r["session"], lost=lost)
+            elif st is not None and chat_split and r.get("split_from") and r["name"] not in st.get("resume", {}) and died not in ("connection", "credit") \
+                    and not (STATE / "killed" / f"{r['name']}.json").exists() and resume_failed(r.get("out"), c.returncode if c else None):
+                # it was to move its long chat to a new file and ended before its first word. The old chat is as it was: the posts go back, and the
+                # next start opens that one, so it keeps its memory (the branches below would hold every start, or hand the posts to an heir)
+                ps = r.get("slept") or [rerun_post(r, **({"model": r["model"]} if r.get("model") else {}))]
+                st["pending"][r["name"]] = ps + [p for p in st["pending"].get(r["name"], []) if p["id"] not in {q["id"] for q in ps}]
+                tell = chat_split.failed(r, c.returncode if c else None)
+                log(event="split_failed", name=r["name"], session=r["session"], split_from=r["split_from"], exit=rc, by=by)
+                if tell:
+                    post(f"`{r['name']}` was to wake in a new, small chat file and ended with an error (exit {rc}), so that is off for every agent now: each wakes with its old "
+                         f"file, as before. Nothing is lost, and its posts are handed over again. Its output: {r.get('out')}. `core/chat_split.py` says how to turn it on again.", [tell])
             elif st is not None and r.get("harness", "claude-code") == "claude-code" and (why := launch_failed(r.get("out"), c.returncode if c else None)):
                 # claude refused to start at all (a flag an update dropped, a broken install): not this agent's fault, so it keeps
                 # its session and its posts, and nothing starts until it's tried again (tested 2026-11-04: a rejected flag made every woken agent dead)
@@ -2295,13 +2338,29 @@ def creds_stamp(login):
     try: return (Path(login) / ".credentials.json").stat().st_mtime
     except OSError: return None
 
+def no_sign_in(login):
+    """True only when this login has no sign-in of any kind (login_end.absent)."""
+    try:
+        import login_end
+        return login_end.absent(login) is True
+    except Exception: return False
+
+def signed_in(login):
+    """True only when a sign-in of some kind is there; False too when that can't be read just now."""
+    try:
+        import login_end
+        return login_end.absent(login) is False
+    except Exception: return False
+
 def auth_hold_s(c, st, login):
     """How long a rejected login is held before its runs try again. AUTH_HOLD_S at first. With config auth_backoff, as long as it
     has been rejected so far (1 h, then 2, 4, 8 ... up to AUTH_HOLD_MAX_S), so a login left signed out stops failing every waiting
     agent every hour (an outside Windows Hive: 2 runs rejected on the hour, every hour, for 11 days, 2026-12). Only where signing in
-    again is seen at once (creds_stamp, auth_watch): with no credentials file the timed try is the only way back, so it stays hourly."""
+    again is seen at once (auth_watch): the credentials file is the one refused, or there's no sign-in at all, so any new one shows (an outside Linux Hive
+    with its file gone: a run failed every hour, 2026-12-26). Else the timed try is the only way back, so it stays hourly."""
     a, now = st.get("auth_told", {}).get(login), creds_stamp(login)
-    if not c.get("auth_backoff") or not a or now is None or now != a.get("creds"): return AUTH_HOLD_S
+    if not c.get("auth_backoff") or not a: return AUTH_HOLD_S
+    if (now is None or now != a.get("creds")) and not no_sign_in(login): return AUTH_HOLD_S
     return min(max(AUTH_HOLD_S, time.time() - a.get("since", time.time())), AUTH_HOLD_MAX_S)
 
 AUTH_PROBE_S = 600  # with auth_backoff, how long a signed-out login's other runs wait on its one try
@@ -2418,11 +2477,32 @@ def desktop_notice(text, c=None):
     threading.Thread(target=go, daemon=True).start()
 
 AUTH_SETTLE_S = 60   # an emptied credentials file this young may be a sign-in under way
+AUTH_GONE_S = 600    # a sign-in gone for less than this may be someone changing accounts: signed out, and in the browser for the new one
+_had_at = {}         # {login: its credentials file's time when it was last seen signed in}: an unchanged file isn't read again each pass
+def auth_gone(st, login):
+    """Since when this login has had no sign-in at all (its file deleted, or its entry taken out), or None. Only for a login seen signed in before: one
+    that never was is setup's to ask about. None too while it may be someone changing accounts, and where a run got through with no file."""
+    at, had, gone = creds_stamp(login), st.setdefault("auth_had", {}), st.setdefault("auth_gone", {})
+    if at is not None and login in had and _had_at.get(login) == at: gone.pop(login, None); return None
+    if signed_in(login):
+        had[login] = True; gone.pop(login, None); _had_at[login] = at
+        if (works := st.get("auth_works", {})) and login in works and (at is None or works[login] != at): works.pop(login)   # said of an older file, or of none
+        return None
+    if login not in had or not no_sign_in(login): return None
+    since = gone.setdefault(login, time.time())
+    if login in st.get("auth_works", {}) and st["auth_works"][login] == at: return None
+    return since if time.time() - since >= AUTH_GONE_S else None
+
 def auth_find(c, st):
-    """A sign-in Claude has ended (login_end.emptied) is treated as rejected before any run meets it: auth_watch tells the owner, and new runs use another
-    login. Until 2026-12-25 only a refused run said so, and an idle Hive has none (cc0 was emptied and nobody was told)."""
+    """A sign-in Claude has ended (login_end.emptied), or one that is gone (auth_gone), is treated as rejected before any run meets it: auth_watch tells the
+    owner, and new runs use another login. Until 2026-12-25 only a refused run said so, and an idle Hive has none (cc0 was emptied and nobody was told)."""
     import login_end
     for login in [str(Path(l).expanduser()) for l in c.get("logins", [])]:
+        since = auth_gone(st, login)
+        if since and login not in st.get("auth_told", {}) and login not in st.get("paused_logins", []) and not holder_of():
+            limits = st.setdefault("limits", {}); limits[login] = max(limits.get(login, 0), time.time() + AUTH_HOLD_S)
+            st.setdefault("auth_told", {})[login] = {"since": since, "creds": creds_stamp(login), "told": False, "found": True, "gone": True}
+            log(event="login_gone", login=login); continue
         if login in st.get("auth_told", {}) or not login_end.emptied(login): continue
         at = creds_stamp(login)
         if at is None or time.time() - at < AUTH_SETTLE_S or st.get("auth_works", {}).get(login) == at or holder_of(): continue
@@ -2436,11 +2516,17 @@ def auth_watch(c, st):
     Keep the openings "Sign in again to Claude" and "Still signed out of Claude": the desktop app's notice for them opens the sign-in (hive-app lib.js noticeUrl)."""
     try: auth_find(c, st)
     except Exception as e: log(event="auth_find_error", why=f"{type(e).__name__}: {e}"[:300])
+    logins = [str(Path(l).expanduser()) for l in c.get("logins", [])]
+    # another account agents can use now; busy=True counts one that is only at its limit
+    others = lambda login, busy=False: any(l != login and l not in st.get("auth_told", {}) and l not in st.get("paused_logins", []) and (busy or time.time() >= st.get("limits", {}).get(l, 0)) for l in logins)
     for login, a in list(st.get("auth_told", {}).items()):
-        if creds_stamp(login) != a.get("creds"):
+        now, gone = creds_stamp(login), no_sign_in(login)
+        if gone: a["creds"], a["gone"] = now, True   # signed out by hand is a changed file too, but not "Signed in again"
+        elif now != a.get("creds") or a.get("gone") and signed_in(login):   # a Console sign-in leaves no credentials file
             auth_back(st, login); continue
         if a.get("told"):  # still rejected: say it again once a day, or a Hive goes quiet unnoticed (2 outside Hives did, Nov 2026)
             every = c.get("auth_retell_s", AUTH_RETELL_S)
+            if gone and a.get("found") and others(login, busy=True): continue   # signed out by hand with another account in use: said once is enough
             if every and time.time() - a.get("told_at", a.get("since", 0)) >= every:
                 a["told_at"] = time.time()
                 n = sum(r.get("login") == login for r in st.get("resume", {}).values())
@@ -2455,9 +2541,8 @@ def auth_watch(c, st):
         a["told"] = True; a["told_at"] = time.time()
         desktop_notice("sign in again to Claude. Open the Hive, Settings > Accounts.", c)
         again = year_pointer(c, login, st.get("auth_before", {}))
-        logins = [str(Path(l).expanduser()) for l in c.get("logins", [])]
-        if any(l != login and time.time() >= st.get("limits", {}).get(l, 0) for l in logins):
-            post(f"Sign in again to Claude: account {account_name(login)} has expired. {'Agents use' if a.get('found') else 'Its agents moved to'} your other account. Settings > Accounts." + again + app_pointer(), ["person"])
+        if others(login):
+            post(f"Sign in again to Claude: account {account_name(login)} {'is signed out' if gone else 'has expired'}. {'Agents use' if a.get('found') else 'Its agents moved to'} your other account. Settings > Accounts." + again + app_pointer(), ["person"])
         else:
             n = sum(r.get("login") == login for r in st.get("resume", {}).values()) + len(st.get("pending", {}))
             what = f": {n} agent{' is' if n == 1 else 's are'} waiting" if n or not a.get("found") else ". New agents wait until you do"   # as the app's own line has it
@@ -2568,6 +2653,19 @@ def save_step_gone(st, n, ps):
     cont.step_taken(ps)
     left = [p for p in ps if not p.get("continue")] + st["pending"].get(n, [])
     save("starter.json", {**st, "pending": {**{k: v for k, v in st["pending"].items() if k != n}, **({n: left} if left else {})}}, keep=True)
+
+STEP_TRIES = 3
+def step_back(n, p, e):
+    """Whether a `Next:` step goes back in the queue now that its start failed with nothing running. The count is kept on the step, so a restart doesn't
+    begin it anew. At the last try it is dropped, with a line in its thread."""
+    p["tries"] = p.get("tries", 0) + 1
+    if p["tries"] < STEP_TRIES: return True
+    k = p["continue"]
+    try: thread_note(p.get("thread"), f"I tried {p['tries']} times to start `{n}` on the next step here, and it failed each time ({type(e).__name__}: {str(e)[:160]}). "
+                     f"I won't try again. Name an agent here if you still want it done. The step was: {str(k.get('line', '')).removeprefix('Next: ')}".replace("@", ""))   # an @name in it would start that agent
+    except OSError: return True   # a full disk: told at the next try instead
+    guarded("drop", {**k, "name": n, "thread": p.get("thread")}, "start_failed")
+    return False
 
 def drop_killed(st):
     """The person killed a run from the dashboard: ~/.hive/killed/<name>.json holds its pid, written before the signal.
@@ -2717,7 +2815,7 @@ def usage(c, u):
             # the runs on this login printed its real figure: fresher than a carried one, and there even with no good read yet
             if (seen := newest_seen(str(d))) and time.time() < seen[1]:
                 u[str(d)] = max(seen[0], u[str(d)] or 0); resets[str(d)] = {"five_hour": None, "has_five_hour": False, **resets[str(d)], "weekly": seen[1]}
-    save("usage.json", u); save("usage_5h.json", five); save("usage_resets.json", resets); save("usage_scoped.json", scoped)
+    save_all({"usage.json": u, "usage_5h.json": five, "usage_resets.json": resets, "usage_scoped.json": scoped})   # one wait on the drive, not four
     return u
 
 fresh_reads = {}  # {login: (weekly pct, 5-hour pct, scoped shares)} from usage()'s last good reads, taken (and cleared) by limits_reset
@@ -2854,7 +2952,7 @@ def start_waits(st, n):
     """Its last start failed and it isn't time to try again."""
     return time.time() < (st.get("start_failed", {}).get(n) or {}).get("until", 0)
 
-def start_failed(st, n, e, thread=None):
+def start_failed(st, n, e, thread=None, kept=True):
     """One agent's start raised: logged, tried again after 10 s, doubling to 10 min, and the person told at its third failure in a row, once a
     day for the same error, since a broken setup fails every start alike."""
     err = f"{type(e).__name__}: {e}"[:300]
@@ -2872,7 +2970,7 @@ def start_failed(st, n, e, thread=None):
     for k in [k for k, t in told.items() if time.time() - t >= 86400]: told.pop(k)
     if f["n"] >= 3 and sig not in told:
         try:
-            post(f"`{n}` can't be started ({err[:160]}). Its posts are kept, and the starter tries again every 10 minutes at most. "
+            post(f"`{n}` can't be started ({err[:160]}). " + ("Its posts are kept, and the starter tries again every 10 minutes at most. " if kept else "The step it was to take is dropped, and its thread says so. ") +
                  "Other agents start as before, unless the same error stops them too.", ["person"])
             told[sig] = time.time()
         except OSError: pass   # told at the next try instead
@@ -3470,7 +3568,7 @@ def wake(c, st, n, posts, to, room):
         start(c, n, posts, to); return n
     why, forced = dead_why(c, n, run), any(p.get("no_revive") for p in posts)
     named = not forced and named_by(n, posts)
-    sid = session_of(run)
+    sid, run, lost = chat_now(session_of(run), run)
     wall = walled(posts, run)  # G1c: that session holds the person's saved facts and a post here comes from outside: an heir answers
     bar = None if wall else facts_barred(c, posts)
     barred = wall or (bar is not None and holds_facts(run))  # G1d: nor are they sent to a provider they don't go to: wake_home won't resume it there, and its heir isn't pointed at its log
@@ -3478,7 +3576,7 @@ def wake(c, st, n, posts, to, room):
         if (home := wake_home(c, n, run, sid, posts, to, room, st.get("limits"))):
             (STATE / "done" / n).unlink(missing_ok=True); st.get("heirs", {}).pop(n, None)
             log(event="wake_resumed", name=n, session=sid, was_dead=why, slept_from=run.get("ended"))
-            start(c, n, posts, home, resume=sid, slept=run)
+            start(c, n, posts, home, resume=sid, slept=run, unkept=lost)
             return n
         why = why or (f"its session holds the person's saved facts, which don't go to {bar[0]}, the provider this post runs on" if barred
                       else "its session can't be resumed on this login or model")
@@ -3493,8 +3591,8 @@ def wake(c, st, n, posts, to, room):
     if n in effort_picks[0]: effort_picks[0][new] = {k: v for k, v in effort_picks[0][n].items() if k != "asked"}  # the heir has not been asked
     elif efforts[0].get(n) in HIGH_EFFORTS: effort_picks[0][new] = old_pick(n, efforts[0][n])  # the heir's own log holds no earlier start
     log(event="heir", name=n, heir=new, why=why)
-    left = {} if barred or any(from_outside(p) for p in posts) else asks_left(n, st["heirs"])
-    start(c, new, posts, to, heir_of={"name": n, "why": why, "out": None if barred else run.get("out"), "asks": left})
+    far = barred or any(from_outside(p) for p in posts); left = {} if far else asks_left(n, st["heirs"])
+    start(c, new, posts, to, heir_of={"name": n, "why": why, "out": None if barred else run.get("out"), "asks": left}, unkept=None if far else lost)
     return new
 
 RESUME_WHY = {"login": "Your run stopped because its Claude login had expired or was signed out. It works again now.",
@@ -4342,7 +4440,7 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     cmd = argv or ["claude", "-p", *([prompt] if prompt is not None else ["--input-format", "stream-json"]), "--append-system-prompt", system,
                    *(["--disallowedTools", ",".join(drop)] if drop else []),
                    *(["--effort", claude_effort(effort or arm)] if (effort or arm) and not prov else []),
-                   *(["--resume", sid] if resume else ["--session-id", sid]),
+                   *(["--resume", resume, *(["--fork-session", "--session-id", sid] if sid != resume else [])] if resume else ["--session-id", sid]),  # another id: the chat goes on in a new file (chat_split.py)
                    *(["--model", prov[2] if prov else model] if model else []),
                    *(["--max-budget-usd", str(c["max_budget_usd"])] if c.get("max_budget_usd") and not prov else []), *(["--mcp-config", str(HOME / "mcp.json")] if (HOME / "mcp.json").is_file() and not prov else []), *c["claude_args"],
                    *(["--include-partial-messages"] if "stream-json" in c["claude_args"] and "--include-partial-messages" not in c["claude_args"] else [])]  # per-run cap; 0/absent = none; mcp.json: the servers the person ticked at setup; partial messages: the dash shows a post while it is written (E11)
@@ -4373,7 +4471,7 @@ def reaped_text(c, name, reaped, thread, extra=(), moved=False, quiet=None):
             f"Check `hive read --thread {thread}` for anything new first. If you were done, just stop."
             + (f" Posts for you that came in meanwhile: {', '.join(extra)} (`hive read` them)." if extra else ""))
 
-def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None, person_ask=None):
+def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None, person_ask=None, unkept=None):
     kind = "warden" if is_warden(name) else "agent"
     if person_ask is None: person_ask = person_asked((woken or {}).get("posts")) if rewake else person_asked(posts)   # run_asked reads it
     late = []
@@ -4403,6 +4501,9 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     prov = provider_of(c, model)
     system, trial, cut = (None, w["trial"], w["cut"]) if w else system_for(name, kind, ahead["modules"].result() if kind != "warden" else "")
     sb = run_box()
+    split = chat_split.begin(name, resume, login) if chat_split and resume and slept and kind != "warden" and not w and not prov and not sb else None
+    if split: sid = split[0]   # its chat has grown very long: from this start on it is in a new file, and `resume` is the old one (chat_split.py)
+    cost_from = split[2] if split else chat_split.opened(resume, login) if chat_split and resume else None   # read before the run adds to the file
     prompt = (f"You are @{name}. You were woken by board post {', '.join(p['id'] for p in posts)} "
               f"(thread {first.get('thread', first['id'])}, from {first.get('from')}). "
               f"Start with `hive read --thread {first.get('thread', first['id'])}`.")
@@ -4510,17 +4611,19 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     if not prov:
         try: prompt += effort_note(name)
         except Exception as e: log(event="effort_note_error", name=name, why=f"{type(e).__name__}: {e}"[:200])  # a note never stops a start
+    if split: prompt += f" What this chat held before its last summary is in {split[1]} (search it, don't read it whole)."
+    if unkept: prompt += chat_split.unkept_note(unkept, name, prompt)
     path = HOME / "sessions" / f"{name}-{dt.datetime.now():%m%d-%H%M%S}.jsonl"
     last_start[0] = time.time(); recent_starts.append(last_start[0])
     def record():
-        rec = {"name": name, "pid": proc.pid, "session": sid, "at": now(), "post": first["id"], **({"joined": [p.get("id") for p in posts]} if len(posts) > 1 else {}), "login": login,
-               "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"woke": list(extra)} if extra else {}), **({"own": own_marks(own)} if own else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"rewake": rewake} if rewake else {}), "person_ask": bool(person_ask), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
-               "harness": prov[1].get("harness", "claude-code") if prov else "claude-code", **({"provider": prov[0]} if prov else {}), **({"effort": ran} if (ran := provider_effort(cmd) if prov else env.get("CLAUDE_EFFORT")) else {}), **({"effort_trial": arm or "off"} if arm is not None else {}), **({"warm": True} if w else {}), **({"aside": keep} if keep is not None else {}), "memory": held}
-        tmp = RUN / f".{name}.json.tmp"  # on disk before it has its name: a cut left a new one empty (111816060ea8)
         try:
+            rec = {"name": name, "pid": proc.pid, "session": sid, "at": now(), "post": first["id"], **({"joined": [p.get("id") for p in posts]} if len(posts) > 1 else {}), "login": login,
+                   "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"split_from": resume} if split else {}), **({"unkept": unkept} if unkept else {}), **({"cost_from": cost_from} if cost_from else {}), **({"woke": list(extra)} if extra else {}), **({"own": own_marks(own)} if own else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"rewake": rewake} if rewake else {}), "person_ask": bool(person_ask), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
+                   "harness": prov[1].get("harness", "claude-code") if prov else "claude-code", **({"provider": prov[0]} if prov else {}), **({"effort": ran} if (ran := provider_effort(cmd) if prov else env.get("CLAUDE_EFFORT")) else {}), **({"effort_trial": arm or "off"} if arm is not None else {}), **({"warm": True} if w else {}), **({"aside": keep} if keep is not None else {}), "memory": held}
+            tmp = RUN / f".{name}.json.tmp"  # on disk before it has its name: a cut left a new one empty (111816060ea8)
             with tmp.open("w") as f: f.write(json.dumps(rec)); f.flush(); os.fsync(f.fileno())
             os.replace(tmp, RUN / f"{name}.json")
-        except OSError: proc.kill(); raise   # the start is tried again, and a run with no record would work beside the next one
+        except BaseException: proc.kill(); raise   # the start is tried again, and a run with no record would work beside the next one
         return rec
     if at_launch: at_launch.pop()()
     keep = aside.wanted(name) if aside and kind != "warden" and not prov and not sb and "stream-json" in c["claude_args"] else None   # its input stays open while it works (aside.py)
@@ -6194,6 +6297,10 @@ def main():
             if n in st.get("paced", {}) and resume_held(c, r) and not person_asked(st["pending"].get(n)): st["paced"].pop(n)
             if resume_held(c, r) and not (pa := person_asked(st["pending"].get(n))): continue  # its tier is paused or off: it waits like a new post would (a4cd7 resumed into the paused voice-board tier on a login move, 2026-11-16)
             if paced(c, st, n, [{"from": r.get("from")}]): continue
+            if not r.get("chat_known"):   # once per entry: it may wait for hours, and passes here every second or two
+                try: sid, was, gone = chat_now(chat_of(r, r["session"]), r)   # end_unread took the id as it was, and chat_of may not have been able to read it
+                except Exception as e: start_failed(st, n, e, r.get("thread")); save("starter.json", st); continue
+                r.update(session=sid, login=was.get("login"), unkept=gone, chat_known=True)
             own, limits = r.get("login"), st.get("limits")
             if not provider_of(c, r.get("model")) and time.time() < r.get("reset", 0) and scope_held(limits, own, r.get("model")) \
                     and (ask := next((p["model"] for p in reversed(st["pending"].get(n, [])) if p.get("model") in MODELS
@@ -6252,7 +6359,7 @@ def main():
             burst_started(c, st, [r])
             try: start(c, n, [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "model": model}], to,
                   resume=r["session"], reaped=r.get("reaped"), extra=[p["id"] for p in waiting], moved=r.get("move", False), lost=r.get("lost", False), quiet=r.get("quiet"),
-                  woken={"shells": r["shells"], "posts": waiting, "step": r.get("step"), "yielded": r.get("yielded")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"), stopped=bool(r.get("stopped")),
+                  woken={"shells": r["shells"], "posts": waiting, "step": r.get("step"), "yielded": r.get("yielded")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"), stopped=bool(r.get("stopped")), unkept=r.get("unkept"),
                   rewake=rewake_of(r), person_ask=bool(r.get("asked") or pa or person_asked(waiting) or run_asked(r)))   # let through for the person: not stopped as a leak
             except Exception as e:   # it waits as before, and the others start
                 if not runs_now(n):
@@ -6318,14 +6425,17 @@ def main():
                 heir = st.get("heirs", {}).get(n); had = len(st["pending"].get(heir, []))
                 try: who = wake(c, st, n, ps, to, room)
                 except Exception as e:
-                    if at_launch: at_launch.pop()()   # a step whose start fails is dropped, or it would fail every restart
                     at_launch.clear()
                     new = st.get("heirs", {}).get(n)   # an heir from before this wake may be running without having been given these posts (case 29c)
+                    theirs = {(p.get("id"), bool(p.get("continue"))) for p in st["pending"].get(heir, [])[had:]}   # those this wake gave the heir; a post that names them both was in its queue before (case 29e)
+                    mine = [p for p in ps if (p.get("id"), bool(p.get("continue"))) not in theirs]
+                    began = any((RUN / f"{x}.json").exists() for x in {n, new if new != heir else n})   # a run's record outlives it until the next pass, so a step that did start is never put back, even if its run is gone already
+                    steps = [p for p in mine if p.get("continue") and not began and step_back(n, p, e)]
+                    cont and cont.step_taken([p for p in mine if p not in steps])
                     if not (runs_now(n) or new != heir and runs_now(new)):   # its posts go back in its queue and the others start: one bad start stopped the starter, and every agent called before it in the pass started again (core/test_faults.py cases 29 and 29b)
-                        theirs = {p.get("id") for p in st["pending"].get(heir, [])[had:]}   # those this wake gave the heir; a post that names them both was in its queue before (case 29e)
-                        if (back := [p for p in ps if not p.get("continue") and p.get("id") not in theirs]): st["pending"][n] = back + st["pending"].get(n, [])
+                        if (back := [p for p in mine if not p.get("continue") or p in steps]): st["pending"][n] = back + st["pending"].get(n, [])
                         if not heir: st.get("heirs", {}).pop(n, None)   # an heir that never started
-                    start_failed(st, n, e, ps[0].get("thread")); save("starter.json", st); continue
+                    start_failed(st, n, e, ps[0].get("thread"), kept=bool(st["pending"].get(n))); save("starter.json", st); continue
                 if at_launch: cont.step_taken(ps)
                 at_launch.clear()   # it went to an heir's queue: saved with the pass
                 if who:

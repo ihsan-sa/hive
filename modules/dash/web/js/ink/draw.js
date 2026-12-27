@@ -293,7 +293,10 @@ const SYM = { alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", 
   Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω", infty: "∞", cdot: "·", times: "×", div: "÷", pm: "±", mp: "∓", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠",
   approx: "≈", equiv: "≡", sim: "∼", propto: "∝", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", Leftrightarrow: "⇔", iff: "⇔", implies: "⇒", mapsto: "↦", sum: "Σ", prod: "Π", int: "∫", oint: "∮", partial: "∂", nabla: "∇", neg: "¬", lnot: "¬",
   in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩", forall: "∀", exists: "∃", emptyset: "∅", ldots: "…", cdots: "⋯", dots: "…", angle: "∠", circ: "∘", degree: "°", star: "⋆", ast: "∗", quad: "  ", qquad: "    ", Re: "Re", Im: "Im",
-  sin: "sin", cos: "cos", tan: "tan", log: "log", ln: "ln", exp: "exp", lim: "lim", max: "max", min: "min" };
+  sin: "sin", cos: "cos", tan: "tan", log: "log", ln: "ln", exp: "exp", lim: "lim", max: "max", min: "min",
+  // names a note drew with their backslash, like \det (five sends on one sheet, 26 Dec): upright words in TeX too
+  sec: "sec", csc: "csc", cot: "cot", arcsin: "arcsin", arccos: "arccos", arctan: "arctan", sinh: "sinh", cosh: "cosh", tanh: "tanh", coth: "coth", det: "det", dim: "dim", ker: "ker", rank: "rank", tr: "tr", deg: "deg", gcd: "gcd", arg: "arg", sgn: "sgn",
+  sup: "sup", inf: "inf", limsup: "lim sup", liminf: "lim inf", argmax: "arg max", argmin: "arg min", Pr: "Pr", mod: "mod", bmod: "mod", perp: "⊥", parallel: "∥", therefore: "∴", because: "∵", vdots: "⋮", ell: "ℓ", hbar: "ħ", prime: "′" };
 const BB = { R: "ℝ", C: "ℂ", N: "ℕ", Z: "ℤ", Q: "ℚ" };
 const FRAC = { "1/2": "½", "1/3": "⅓", "2/3": "⅔", "1/4": "¼", "3/4": "¾", "1/5": "⅕", "1/8": "⅛" };
 const ARG = String.raw`\{((?:[^{}]|\{[^{}]*\})*)\}`;
@@ -1218,6 +1221,8 @@ export function blocked(b, notes, ink, pics = true) {
  *  first (up). b: the words' box; n: their letter size. */
 export function clearLabel(b, notes, ink, n, up = 0) {
   const low = (dx, dy, gap = 0) => blocked({ ...b, x: b.x + dx - gap, w: b.w + gap, y: b.y + dy }, notes, ink, false);
+  // clear where it stands, but glued to the writing before it ("1wrong sign", 26 Dec): a little to the right
+  if (low(0, 0) == null) { for (let dx = 0; dx <= 10 && b.x + dx + b.w <= W - 4; dx += 2) if (low(dx, 0, 8) == null) return { dx, dy: 0 }; return { dx: 0, dy: 0 }; }
   let dy = 0;
   for (let k = 0, l; k < 40 && (l = low(0, dy)) != null; k++) dy = l + 6 - b.y;
   if (dy <= n * (up ? .5 : 2)) return { dx: 0, dy };

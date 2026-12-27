@@ -4,6 +4,21 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## The JLCPCB module no longer pays, 2026-12-26
+
+- Version 0.1.8 of the module **jlc-cart** has no checkout. The Hive fills your JLCPCB cart, and you pay on JLCPCB's own page. The two-step payment announced on 25 December is gone with it, and so is the tool that wrote your JLCPCB sign-in to a file.
+- It no longer takes cookies pasted from your browser. A sign-in already in the module's own Chrome keeps working. If you pasted cookies before, you can delete the file `jlcpcb-cookies` in your Hive's `secrets` folder.
+- Signing in from **Settings › Purchases** comes with the order button that fills a cart. Both are still switched off in this release.
+- Not covered: tested on a stand-in shop, not on JLCPCB itself.
+
+## Look now sends your question, 2026-12-26
+
+- In a study call with other people talking, the tutor sometimes doesn't notice a short question of yours. Tap Look now right after it: the tutor gets the question and the picture from the moment of the tap. If it can't find your voice, it just looks, as before. It works in Silent too.
+
+## A Digi-Key link shows the price of the right maker's part, 2026-12-26
+
+- When two makers sell a part under the same number, the shop search could show one maker's price on a link to the other's. It now goes by the page the link opens. If Digi-Key's search doesn't return that page, it says so and gives no price.
+
 ## Every question in "Needs you" can be answered where it opens, 2026-12-26
 
 - A question in **Needs you** now has the same buttons and the same time in the chat it opens. Before, some chats showed no Yes or No, and the list could say "2 hours ago" for a question asked two days ago.
@@ -13,6 +28,8 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-26
 
+- The README, the install guide and the first tutorial now offer the desktop app first, for Windows, Mac and Linux.
+- The research plugin starts on Python 3.9 to 3.11 again, and its page says how to check the install and explains every hunt setting.
 - A command that would shut down the Hive by accident is refused in more cases, also when the process number comes from a variable or a search.
 - Your new messages no longer make the Hive re-check every open request at once. It checks each one once an hour, so a request you've already settled may stay on the list up to an hour longer.
 - When no Claude account can take work, the notice now names the accounts you switched off that still have room, how much of each one's week is left, and where to switch it back on.
@@ -20,6 +37,14 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - In **Yours**, a message with a drawing or a small page in it now says "(a page)" or "(a chart)" in the list. Before, the row showed the start of its code.
 - A question on a project's page now has the same buttons and the same time as in **Blocked on you**. Before, the page could show Approve and Deny where the list had Yes and No, or give the question another day.
 - A question you put off with **Later** is gone from its project's page too. Before, it could come back there as a line with a **Done** button.
+- What you tick and type on a page an agent made is there again however you open it: in the message, in the file panel, in a new tab and after a reload.
+- A picture in a note shows also when the note gives it no description. Before, you saw its code.
+- On a phone, a note opens on its text. Press **Page** to see it laid out as a page.
+- The path of a chip layout (`.gds`, `.oas`) in a message is now a link that opens it beside the chat.
+- On a phone, the first tap on **Full screen** over a page opens it, and the buttons there no longer lie over each other.
+- In Slack, a time an agent wrote in UTC or in Toronto time now shows on your own clock, as in the app. Before, only times in UTC did.
+- A question with options to press now has the same options in **Blocked on you** as in its conversation, and one press answers it in both places. Before, the list had a Yes and a No of its own, and the conversation went on asking.
+- Two questions in one conversation that use the same words each keep their own row in **Blocked on you**. Before, one of them could be missing from the list, or go when you answered the other.
 
 ## Every board opens in the Real look, and a plainer Blocked on you, 2026-12-26
 

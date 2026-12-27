@@ -40,4 +40,7 @@ export default {
   "Upload a file from this device into this folder": "Unggah file dari perangkat ini ke folder ini",
   "There is a newer version of this page. It won't have what you typed here.": "Ada versi yang lebih baru dari halaman ini. Yang kamu ketik di sini tidak ada di versi itu.",
   "There is a newer version of this file.": "Ada versi yang lebih baru dari file ini.",
+  "Older version of this file": "Versi file ini yang lebih lama",
+  "Newer version of this file": "Versi file ini yang lebih baru",
+  "Newest version of this file.": "Versi terbaru file ini.",
 };

@@ -21,8 +21,8 @@ export const callUrl = (kind, q = "") => `${API}/call/${C.id}/${kind}?${C.key ? 
 const fire = e => { for (const f of LISTEN) { try { f(e); } catch (x) { console.error(x); } } };
 /** Listen to the call's events; returns the unsubscribe. */
 export function onCallEvent(f) { LISTEN.add(f); return () => LISTEN.delete(f); }
-const C = { id: null, n: 0, ctx: null, mic: null, proc: null, src: null, playing: [], cur: null, hold: null, muted: false,
-  seg: null, partial: "", segAt: 0, inflight: false, known: false, noisy: false, still: 0, from: 0, ownEnd: null, ownAt: 0, wordsAt: 0, whereAt: 0, finding: false, whereOff: false, cropped: false, holdT: null, pre: [], voiced: 0, quiet: 0, floor: 0.004, agent: "", state: "", lines: [], el: null, ended: true, thinking: false,
+const C = { id: null, n: 0, line: null, ctx: null, mic: null, proc: null, src: null, playing: [], cur: null, hold: null, muted: false,
+  seg: null, partial: "", segAt: 0, inflight: false, known: false, kept: null, turn: null, heardAt: 0, over: false, noisy: false, still: 0, from: 0, ownEnd: null, ownAt: 0, wordsAt: 0, whereAt: 0, finding: false, whereOff: false, cropped: false, holdT: null, pre: [], voiced: 0, quiet: 0, floor: 0.004, agent: "", state: "", lines: [], el: null, ended: true, thinking: false,
   live: false, up: null, soft: false, hearing: false, plain: null };
 const V = 2;   // how this page calls; the machine refuses an older copy of it, whose sound it can't use (phone.py PAGE_V)
 
@@ -131,7 +131,7 @@ function chime(n = 2) {
 // ---- audio in: find speech, send each utterance ----
 const OWN_FIN = /[^.][.?!]["')]?$/, UNFIN = /\b(uh|um|so|and|but|like|or|the|a|to)\W*$/i;
 function cutIn() {
-  if (isPlaying()) { stopPlayback(); post(callUrl("interrupt"), {}).catch(() => {}); }
+  if (isPlaying() || C.line) { C.line = null; stopPlayback(); post(callUrl("interrupt"), {}).catch(() => {}); }   // C.line: between a line's two sounds
   fire({ kind: "speech" });
 }
 // Where the person's own voice was in the sound just sent, from the voice lock: null = it can't tell (no lock: the quiet rule alone),
@@ -299,8 +299,8 @@ async function micStart(first = false) {
       C.voiced = loud ? C.voiced + 1 : 0;
       // On a study call, while the voice plays, a cut-in needs 0.35 s of voice, not 0.12: a short burst of the tutor's own echo used to stop it mid-line,
       // so it said the line again (person, 2026-12-17: "keeps repeating"). The 0.45 s lead-in keeps the person's first word.
-      if (C.voiced >= Math.ceil((C.study && isPlaying() ? 0.35 : 0.12) / frameS)) {
-        C.seg = [...C.pre]; C.quiet = 0; C.pre = []; C.partial = ""; C.segAt = a.currentTime; C.from = 0; C.cropped = false; C.ownEnd = null; C.ownAt = C.wordsAt = C.whereAt = 0;
+      if (C.voiced >= Math.ceil((C.study && (isPlaying() || C.line) ? 0.35 : 0.12) / frameS)) {
+        C.seg = [...C.pre]; C.quiet = 0; C.pre = []; C.partial = ""; C.segAt = a.currentTime; C.from = 0; C.cropped = false; C.ownEnd = null; C.ownAt = C.wordsAt = C.whereAt = 0; C.over = isPlaying() || !!C.line;
         if (!C.noisy) cutIn();  // with other people talking nearby, wait until it is known to be the person (ownVoice)
         draw();
       }
@@ -375,19 +375,61 @@ async function sendWhere(seg, rate, frameS) {
   try { const j = await sendPcm("partial", toPcm(seg.slice(C.from), rate), "where=1", AbortSignal.timeout(8000)); if ("text" in j) C.whereOff = true; else if (C.seg === seg && Array.isArray(j.own) && j.own.length) ownVoice(j.own, "", at, end, frameS); }
   finally { C.finding = false; }
 }
-async function sendTurn(frames, rate, own = false) {
-  const pcm = toPcm(frames, rate);
+function sendTurn(frames, rate, own = false, tap = "") {   // resolves to true when words were heard in it
+  const pcm = toPcm(frames, rate), id = C.id, end = Date.now(), over = C.over;
   C.thinking = true; draw();
-  try {
-    const j = await sendPcm("turn", pcm, own ? "own=1" : "");
-    if (!j.text) { C.thinking = false; C.partial = ""; draw(); }  // nothing heard (noise, a cough): back to listening
-  } catch { C.thinking = false; C.partial = ""; draw(); }
+  const p = (async () => {
+    let j = {};
+    try { j = await sendPcm("turn", pcm, tap ? "own=1" + tap : own ? "own=1" : ""); } catch {}
+    if (j.text) { if (C.id === id) { C.kept = null; C.heardAt = Date.now(); } return true; }
+    if (C.id !== id) return false;
+    C.thinking = false; C.partial = ""; draw();   // nothing heard (noise, a cough): back to listening
+    if (C.study && !tap && !over && j.why !== "echo" && C.heardAt <= end) { const f = frames.slice(-Math.ceil(KEEP_S * rate / 2048)); C.kept = { frames: f, rate, at: Date.now(), from: end - secs(f, rate) * 1000 }; }   // begun over the tutor's voice, it may be that voice; with words heard since, it is an old question
+    return false;
+  })();
+  C.turn = p; p.then(() => { if (C.turn === p) C.turn = null; });
+  return p;
+}
+
+// ---- Look now ----
+// With other people talking, the voice lock misses about a third of one-second questions, and then the page can't tell that the turn is over
+// or the service drops it as someone else's. A tap on "Look now" says that the person did ask something. It ends the open sentence, or takes
+// the last one that came back empty, and the service looks for their voice in it with a lower bar (phone.py, `tap`). The mic stays on.
+const KEEP_S = 15, KEPT_MS = 10000, TAIL_MS = 500;   // the service looks back 12 s (speaker.py TAP_BACK)
+const secs = (frames, rate) => frames.length * 2048 / rate;
+const fresh = () => C.kept && Date.now() - C.kept.at < KEPT_MS;
+const openTurn = () => C.seg && (C.seg.length * 2048 / C.ctx.sampleRate) - C.quiet > 0.25;
+function tapTurn(frames, rate, k) {   // k: the kept part the sound starts with. The service is told how long ago that began and how long it is.
+  C.kept = null;   // the tutor's voice stays on until the service has found words (phone.py /turn)
+  return sendTurn(frames, rate, true, "&tap=1" + (k ? "&kept=" + ((Date.now() - k.from) / 1000).toFixed(2) + ":" + secs(k.frames, rate).toFixed(2) : ""));
+}
+/** null = there is nothing to send; otherwise a promise: true when the tutor has the person's words. Nothing new is sent once `within` ms have gone by. */
+export function tapSend(within = Infinity) {
+  if (C.ended || !C.id || !C.study || C.muted || C.state === "hold" || !(openTurn() || C.turn || fresh())) return null;
+  return tapGo(C.id, within);
+}
+async function tapGo(id, within) {
+  const t0 = Date.now(), out = C.turn ? [C.turn] : [], off = () => C.ended || C.id !== id || C.muted || C.state === "hold";
+  if (C.seg && C.quiet < 0.3) await new Promise(f => setTimeout(f, TAIL_MS));   // the tap often comes on the last word
+  if (C.id === id && C.turn && !out.includes(C.turn)) out.push(C.turn);   // sent in that half second: by its own end, or by Mute
+  if (!off() && openTurn()) {
+    const seg = C.seg, rate = C.ctx.sampleRate, max = Math.ceil(KEEP_S * rate / 2048);
+    // The lock knows them: the last 15 s are all the service looks at, and more only if they were found further back. Else the whole sentence.
+    const part = C.known ? seg.slice(Math.max(0, C.ownEnd !== null ? Math.min(C.from, seg.length - max) : seg.length - max)) : seg;
+    const k = C.ownEnd === null && fresh() && C.kept.rate === rate ? C.kept : null;
+    C.seg = null; C.voiced = 0; C.noisy = true;   // the others are still talking: that is no cut-in
+    out.push(tapTurn(k ? [...k.frames, ...part] : part, rate, k));
+  }
+  if (out.length && await new Promise(f => { let left = out.length; for (const p of out) p.then(ok => { if (ok || !--left) f(ok); }); })) return true;
+  if (C.id === id && C.heardAt >= t0) return true;   // sent and answered within that half second
+  if (off() || !fresh() || Date.now() - t0 >= within) return false;
+  return tapTurn(C.kept.frames, C.kept.rate, C.kept);
 }
 
 // ---- the call ----
 export async function startCall({ to = null, ring = null, quiet = false, thread = null, study = false } = {}) {
   if (!C.ended) return;
-  Object.assign(C, { seg: null, partial: "", inflight: false, finding: false, whereOff: false, ended: false, known: false, noisy: false, still: 0, n: 0, lines: [], state: "connecting", agent: study ? "Tutor" : to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", lost: false, playbackSaid: false, study, key: null, id: null, live: false, up: null, soft: false, hearing: false, old: false });
+  Object.assign(C, { seg: null, line: null, partial: "", inflight: false, finding: false, whereOff: false, ended: false, known: false, kept: null, turn: null, heardAt: 0, over: false, noisy: false, still: 0, n: 0, lines: [], state: "connecting", agent: study ? "Tutor" : to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", lost: false, playbackSaid: false, study, key: null, id: null, live: false, up: null, soft: false, hearing: false, old: false });
   const me = C.no = (C.no || 0) + 1, gone = () => C.ended || C.no !== me;   // a second call placed while the first still waits for the mic is the one that counts
   plainStop();
   if (!study) watch();
@@ -395,7 +437,7 @@ export async function startCall({ to = null, ring = null, quiet = false, thread 
   try {
     await micStart(true);
     if (gone()) return;   // hung up (End, Cancel) while the mic was being asked for: micStart let it go
-    const r = await post(`${API}/call`, study ? { study: true, quiet, thread } : { v: V, to, ring, quiet, thread });
+    const r = await post(`${API}/call`, study ? { study: true, parts: true, quiet, thread } : { v: V, to, ring, quiet, thread });
     if (r.error) { C.old = !!r.old; throw new Error(C.old ? "This page is an old copy and calls don't work on it any more. Reload it, then call again." : r.error); }
     if (gone()) {   // hung up while the service was starting it: end the call it made, so no tutor runs for nobody
       if (C.no === me) micStop(); if (r.id) post(`${API}/call/${r.id}/end?${r.key ? `k=${encodeURIComponent(r.key)}` : ""}`, {}).catch(() => {}); return;
@@ -423,12 +465,13 @@ async function events(id) {
     if (C.lost) { C.lost = false; draw(); fire({ kind: "reachable" }); }
     for (const e of r.events || []) {
       C.n = e.n + 1;
-      if (e.kind === "say") { C.thinking = false; C.lines.push({ who: e.agent, text: e.text }); if (e.audio) play(e.audio, e.speed); }
-      else if (e.kind === "heard") { C.lines.push({ who: "you", text: e.text }); if (!C.seg) C.partial = ""; C.hearing = false; if (C.soft) soften(false); }
+      if (e.kind === "say" && e.more) { if (C.line === e.line) { C.line = null; if (e.audio) play(e.audio, e.speed); } }   // the rest of a line whose first sentence is playing: no caption of its own, and none of it once the line was cut
+      else if (e.kind === "say") { C.thinking = false; C.line = e.line || null; C.lines.push({ who: e.agent, text: e.text }); if (e.audio) play(e.audio, e.speed); }
+      else if (e.kind === "heard") { C.lines.push({ who: "you", text: e.text }); C.kept = null; C.heardAt = Date.now(); if (!C.seg) C.partial = ""; C.hearing = false; if (C.soft) soften(false); }
       else if (e.kind === "partial") { C.partial = e.text; C.hearing = !!e.text; }
       else if (e.kind === "duck") soften(true);
       else if (e.kind === "unduck") soften(false);
-      else if (e.kind === "stop") { stopPlayback(); soften(false); }
+      else if (e.kind === "stop") { C.line = null; stopPlayback(); soften(false); }
       else if (e.kind === "connected") { C.state = "talking"; C.agent = e.agent; }
       else if (e.kind === "hold") {   // let the last voice finish its sentence, then the music
         C.state = "hold"; C.holdFor = e.agent; clearTimeout(C.holdT);
@@ -546,7 +589,7 @@ export const inCall = () => !C.ended;
 export const callInfo = () => ({ id: C.id, key: C.key, study: !!C.study, state: C.state, ended: C.ended, muted: C.muted, thinking: C.thinking, speaking: isPlaying(), partial: C.partial, listening: !!C.seg, err: C.err, lines: C.lines });
 export function setMuted(on) { if (C.ended || !C.id) return; C.muted = !!on; post(callUrl("mute"), { muted: C.muted }).catch(() => {}); draw(); }
 /** Stop the voice now (the person tapped the card or pressed Quiet). */
-export function hush() { if (isPlaying()) { stopPlayback(); if (C.id) post(callUrl("interrupt"), {}).catch(() => {}); } }
+export function hush() { if (isPlaying() || C.line) { C.line = null; stopPlayback(); if (C.id) post(callUrl("interrupt"), {}).catch(() => {}); } }
 
 // ---- calls in progress anywhere (another device, another tab) ----
 const LIVE = { calls: [], sig: "", hidden: new Set(), ending: new Set(), failed: null, iv: null };

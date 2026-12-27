@@ -31,7 +31,6 @@ const say = (n, k, x, w) => (x === "between agents" ? "エージェント間の"
 const fold = (h, n, k, x, w) => say(n, k, x, w) + (h ? "を隠す" : "");
 export default {
   ...W,
-  "1 more project": "他に1件のプロジェクト",
   "All projects": "すべてのプロジェクト",
   "Today and yesterday": "今日と昨日",
   "What moved today and yesterday, by project. Click a project's name for the whole picture.": "今日と昨日に動きがあったことを、プロジェクトごとに表示します。プロジェクト名をクリックすると全体が見られます。",

@@ -1,10 +1,11 @@
 // Mail: the Hive's mail, read-only. Owner-only (`files` right). Bodies are untrusted: plain text nodes, nothing is linked or loaded.
-// the other role addresses. An outward email that waits has the Outbox's own Approve and Reject under it; approving still ends on root's card. Owner-only (`files` right). Bodies are untrusted: plain text nodes, nothing is linked or loaded.
+// the other role addresses. An outward email that waits has the Outbox's own Approve and Reject under it; approving still ends on root's card. Owner-only (`files` right). Bodies are untrusted: plain text nodes, nothing is loaded; a web address is a link that shows the address itself (ui/weblink.js).
 import { h } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
 import { ago, LOC } from "../core/format.js";
 import { empty, list, pageHeader, needFull } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
+import { linked, plainUrl, shortUrl, webLink } from "../ui/weblink.js";
 import { markMailSeen } from "../core/mailnew.js";
 import { chatPlace } from "./comms.js";
 import { lookA } from "../ui/looka.js";
@@ -14,7 +15,7 @@ import { loadOutbox, mailActs } from "./outbox.js";
 const M = { data: null, open: null, box: "" };
 const kb = n => n == null ? "" : n < 1024 ? n + " B" : Math.round(n / 1024) + " KB";
 // Mail that came in as HTML has a text copy that writes bold as *word* and a link as <https://…> (Gmail, and most senders' tools). Shown as bold and as
-// a bracketed address: still text nodes only, nothing linked. The nested form "*Title — *Name*" comes first; a star with no partner stays as typed.
+// a bracketed address, itself the link, so a bad email can't hide where one goes. The nested form "*Title — *Name*" comes first; a star with no partner stays as typed.
 // \r is left out of the first class on purpose: a line end must match one way only, or a stray star in a long email takes minutes to give up on.
 const MARKS = /\*(?=[^\s*])([^*\n]*\s)\*(?=[^\s*])([^*\n]+)\*(?!\w)|(?<![\w*])\*(?=[^\s*])((?:[^*\r\n]|\r?\n(?![ \t]*(?:\r?\n|- )))+?)\*(?![\d*])|<(https?:\/\/[^\s<>]+)>/g;
 // The sender's program also breaks lines at about 76 characters; a long line that runs on is rejoined, lists, quotes and blank lines are left.
@@ -27,12 +28,14 @@ export const mailText = text => {
   const s = text.replace(/\ufeff/g, "").replace(HARD, " ").replace(GAP, "\n\n").replace(UNWRAP, (m, line) => line.trimEnd() + " "), out = []; let at = 0;
   for (const m of s.matchAll(MARKS)) {
     const [all, a, b, bold, url] = m; out.push(s.slice(at, m.index)); at = m.index + all.length;
-    if (!url) { out.push(h("strong", null, bold ?? a + b)); continue; }
-    const short = url.length > 60 ? url.slice(0, url.indexOf("/", 8) + 1 || 60) + "…" : url;
-    out.push((/\s$/.test(s.slice(0, m.index)) ? "" : " ") + "(" + short + ")" + (/^\w/.test(s.slice(at)) ? "\n" : ""));
+    if (!url) { out.push(h("strong", null, ...linked(bold ?? a + b))); continue; }
+    const short = shortUrl(url), pre = (/\s$/.test(s.slice(0, m.index)) ? "" : " ") + "(", post = ")" + (/^\w/.test(s.slice(at)) ? "\n" : "");
+    out.push(...(plainUrl(url) ? [pre, webLink(url, short), post] : [pre + short + post]));
   }
-  out.push(s.slice(at)); return out;
+  out.push(s.slice(at)); return out.flatMap(x => typeof x === "string" ? linked(x) : [x]);
 };
+// What goes out is shown as it was written, every address whole: the person may be about to approve it.
+const bodyOf = x => x.dir === "out" ? linked(x.text || "", { full: true }) : mailText(x.text || "");
 const unmarked = s => mailText(s).map(x => typeof x === "string" ? x : x.textContent).join("");
 
 const load = async ctx => { try { M.data = await jget("/api/mail"); markMailSeen(M.data.items); if (M.data.items.some(m => (m.msgs || []).some(unsent))) await loadOutbox(ctx); } catch (e) { M.data = { items: [], ...M.data, error: true }; } ctx.update(); };   // a failed refresh keeps what was already read
@@ -65,7 +68,7 @@ export default chatPlace("mail", {
         text: on ? h("div", { class: "mail-msgs" },
           msgs.map(x => h("div", { class: "mail-msg", "data-dir": x.dir },
             msgs.length > 1 || x.from || x.state ? h("p", { class: "mail-hd" }, [x.from && x.to ? x.from + " to " + x.to : x.from || x.to || "", when(x.at), x.state || ""].filter(Boolean).join(" · ")) : null,
-            h("pre", { class: "mail-body" }, x.text),
+            h("pre", { class: "mail-body" }, bodyOf(x)),
             att(x.attachments), actsFor(x, m, ctx))),
           m.truncated ? h("p", { class: "meta" }, "The rest of this message was cut off.") : null) : (last.text || m.text || "").slice(0, 160),
       };
@@ -125,7 +128,7 @@ function reader(ctx, d) {
       field("To", x.to || (x.dir === "in" ? m.box : m.with)),
       field("Date", x.at ? h("span", null, full(x.at), " · ", ago(Date.parse(x.at))) : m.date || ""),   // "just now" its own text, so the language table finds it
       field("Status", unsent(x) ? h("span", null, x.state, " · ", h("a", { href: "#outbox" }, "Open in Outbox")) : status(x))),
-    h("pre", { class: "mail-body mr-body" }, x.dir === "in" ? mailText(x.text || "") : x.text || ""),
+    h("pre", { class: "mail-body mr-body" }, bodyOf(x)),
     (x.attachments || []).length ? h("ul", { class: "mr-att", "aria-label": "Attachments" }, x.attachments.map(f => h("li", null, icon("attach"), h("span", null, f.name), f.size != null ? h("span", { class: "mr-kb" }, kb(f.size)) : null))) : null,
     actsFor(x, m, ctx));
   const readPane = shown ? h("section", { class: "mr-read", "aria-label": "Email", "data-key": "mr:" + shown.id },

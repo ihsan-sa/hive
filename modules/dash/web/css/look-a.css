@@ -35,6 +35,7 @@ html[data-look=a] .cm-convo>.cm-err{border-radius:var(--r-l);box-shadow:var(--la
   html[data-look=a] .cm[data-side=float] :is(.la-edge,.la-peekb):hover~.cm-side,
   html[data-look=a] .cm[data-side=float] .cm-side:is(:hover,:has(:focus-visible),:has(.la-menu),:has([data-tour])),
   html[data-look=a][data-has-lrmenu] body .cm[data-side=float] .cm-side{transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
+  html[data-look=a][data-la-tuck] body .cm[data-side=float] nav.cm-side:is(.cm-side,:has(:focus-visible)){transform:translateX(calc(-100% - 16px));visibility:hidden;transition:transform .16s var(--ease,ease),visibility 0s linear .16s}   /* New chat was pressed in it (looka.js tuck) */
   html[data-look=a] .cm[data-side=float] .cm-grip{display:none}
   html[data-look=a] .la-edge{position:fixed;z-index:39;left:0;top:0;bottom:0;width:12px}
   html[data-look=a] .la-peekb{position:fixed;z-index:39;left:12px;top:12px}
@@ -101,6 +102,7 @@ html[data-look=a] .la-li-m{flex:none;display:inline-grid;place-items:center;widt
 html[data-look=a] .la-li-t{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 html[data-look=a] .la-li-w{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-meta);color:var(--ink-2)}
 html[data-look=a] .la-li-w[data-tone=good]{color:var(--good-ink)}
+html[data-look=a] .la-sec li[data-new]>.la-li .la-li-t{font-weight:var(--w-semi,600);opacity:1}   /* an answer they haven't opened (E521): bold, no dot */
 html[data-look=a] .la-li-w[data-tone=warn]{color:var(--warn-ink)}
 html[data-look=a] .la-li-d{flex:none;font-size:var(--fs-meta)}
 /* a section's title folds it (the person, 11301634673c); a chat marked not needed sits at the bottom, muted */
@@ -271,6 +273,7 @@ html[data-look=a] .mail-held{margin:var(--s4) 0 0;font-size:var(--fs-meta);color
 html[data-look=a] .page[data-key=orders] .blk{border:0;padding:var(--s4) var(--s5);border-radius:var(--r-xl);background:var(--sunken)}
 html[data-look=a] .page[data-key=orders] .stack{gap:var(--s3)}
 html[data-look=a] .page[data-key=orders] .order-items{padding:0;list-style:none}
+html[data-look=a] .page[data-key=orders] .order-items a{display:inline-block;padding:4px 0}
 html[data-look=a] .page[data-key=orders] .order-meta{font-size:var(--fs-meta);color:var(--ink-3)}
 html[data-look=a] .page[data-key=orders] .order-meta a{color:inherit}
 html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:var(--s3)}

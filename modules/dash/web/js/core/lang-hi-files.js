@@ -40,4 +40,7 @@ export default {
   "Upload a file from this device into this folder": "इस डिवाइस से एक फ़ाइल इस फ़ोल्डर में अपलोड करें",
   "There is a newer version of this page. It won't have what you typed here.": "इस पेज का नया संस्करण है। इसमें आपने जो लिखा है, वह नए में नहीं होगा।",
   "There is a newer version of this file.": "इस फ़ाइल का नया संस्करण है।",
+  "Older version of this file": "इस फ़ाइल का पुराना संस्करण",
+  "Newer version of this file": "इस फ़ाइल का नया संस्करण",
+  "Newest version of this file.": "इस फ़ाइल का नवीनतम संस्करण।",
 };

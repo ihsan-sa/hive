@@ -550,6 +550,7 @@ export default {
   "At risk": "위험 있음",
   "On track": "순조로움",
   "Waiting on others": "다른 쪽 대기 중",
+  "Your turn": "내 차례",
   "Done": "완료",
   "No state yet": "아직 상태 없음",
   "Not in a focus": "포커스 없음",

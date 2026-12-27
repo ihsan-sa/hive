@@ -22,6 +22,8 @@ import { parseChoose, answersText, answerShort, readAnswers, isAnswers, plainOth
 
 /** What the panel over the box offers a message (ui/dock.js sets both): on(p): p's conversation has one on this page; open(p, kind, code). */
 export const DOCK = { on: () => false, open: () => false, reply: null };
+/** What the lists do when a card is answered here (ui/quick.js sets it): the rows that stand for it leave with it. */
+export const ROWS = { settle: () => {} };
 const ST = new Map();   // post id + fence text -> { at, answers, typing, other, busy, err, it, sent, edit }
 /** The person's answers so far to the questions in fence code of post p. */
 export function chooseState(p, code) {
@@ -55,7 +57,7 @@ async function send(p, code, d, redraw) {
   s.err = "";
   if (!boxOrigin()) {   // this page's own composer signs and sends: its outbox, its Retry
     s.it = answer(p.th, text, { reply: { id: p.id, from: p.from, text: p.text, th: p.th } }); s.busy = true; redraw();
-    const tick = () => { if (!s.it) return; const bad = notSent(s.it); if (s.it.state === "sent") { s.busy = false; s.sent = s.it.id || "sent"; s.edit = false; s.it = null; return redraw(); }
+    const tick = () => { if (!s.it) return; const bad = notSent(s.it); if (s.it.state === "sent") { s.busy = false; s.sent = s.it.id || "sent"; s.edit = false; s.it = null; ROWS.settle(p, code); return redraw(); }
       if (bad !== !!s.err) { s.err = bad ? s.it.err || tr("Couldn't send") : ""; s.busy = !bad; redraw(); } setTimeout(tick, 300); };
     return void setTimeout(tick, 100);
   }
@@ -70,7 +72,7 @@ async function send(p, code, d, redraw) {
   try {
     const r = await post("/api/focus", { answers: { th: p.th, post: p.id, picks: picksOf(d, s.answers) } });
     if (r && r.ok === false) throw Error(r.error || "");
-    s.sent = (r && r.said) || "sent"; s.edit = false;
+    s.sent = (r && r.said) || "sent"; s.edit = false; ROWS.settle(p, code);
   } catch (e) {   // refused: asking again would be refused again, so the answers go in the box. Anything else (no connection, a restart) keeps Try again.
     if (e && (e.status === 400 || e.status === 404)) byHand(); else s.err = (e && e.message) || tr("Couldn't send"); }
   s.busy = false; redraw();

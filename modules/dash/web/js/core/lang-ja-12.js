@@ -17,6 +17,10 @@ const msgW = (head, mine, who) => {
 };
 const SELF = {
   "This page has no room left to keep more.": "このページには、これ以上保存する空きがありません。",   // rich/keep.js: a chat page that saves too much
+  "What you tick and type is kept on this device.": "チェックや入力した内容は、この端末に保存されます。",   // preview/render.js, ui/share.js: pages that save ticks and typing
+  "What you tick and type is gone when you close it.": "チェックや入力した内容は、閉じると消えます。",
+  "What you ticked and typed on it stays with you: the page goes out empty.": "チェックや入力した内容は手元に残り、ページは空の状態で送られます。",
+  "What you tick and type here is gone when you close this page.": "ここでチェックや入力した内容は、このページを閉じると消えます。",
   "How to update": "更新のしかた",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "このリンクは無効になりました。ここにある内容は引き続き読めますが、新しいメッセージは届きません。",
   "Can't reach the conversation right now. Trying again…": "今は会話に接続できません。再試行しています…",

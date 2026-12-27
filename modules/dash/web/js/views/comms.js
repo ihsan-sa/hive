@@ -13,17 +13,18 @@ import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, str
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
 import { loadNeedsYou, needsKnown, needsN, needsSplit, needsKinds, needsHref, waitsOn, waitOf, headWait, waitingOn, waitingNow, waitingOlder, queueOn, whatWaits, rowWords, waitHref, opensIn, askedAt, standsIn, putAwayIn, rowForLine } from "../core/needs.js";
 import { workBar, workBarHeld } from "../ui/workbar.js";
-import { loadFoci, fociFailed, fociUnread, fociOrder, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
+import { loadFoci, fociFailed, fociUnread, fociOrder, agedThreads, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
 import { tracksOn, projectBlocks, personTimes } from "../ui/tracks.js";
 import { homeDaysSec } from "../ui/homedays.js";
-import { machineLine, SIDE_THREAD, SPAWN_WORDS, agentCard, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, keepNames, chatText, inkSaid, agentState, summing, agentStatus, btwParent, threadParent, threadChildren, isAgent, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo, stepAnswered } from "../core/model.js";
+import { machineLine, SIDE_THREAD, SPAWN_WORDS, agentCard, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, keepNames, chatText, inkSaid, agentState, summing, agentStatus, btwParent, threadParent, threadChildren, isAgent, agentish, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo, stepAnswered } from "../core/model.js";
 import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money } from "../core/format.js";
 import { href, threadHref, postHref, chatAddress, go, parse } from "../core/router.js";
 import { yoursSearch, yoursText, personLastAt } from "../core/yours.js";
 import { tier, status } from "../core/status.js";
 import { askTier, askStop, stopNow, stopButton } from "../actions.js";
 import { seen, unreadIn, markRead, onInbox, IB } from "../core/inbox.js";
+import { newAnswer, sawChat } from "../core/answers.js";
 import { MN, onMail } from "../core/mailnew.js";
 import { heldRoom } from "../core/room.js";
 import { confirm as askDialog } from "../ui/dialog.js";
@@ -87,7 +88,10 @@ const watchHead = () => { const n = document.querySelector(".cm-head"); if (head
 let sideHid = (() => { try { return localStorage.getItem("cm.sidehid") === "1"; } catch (e) { return false; } })();
 const railNow = () => document.documentElement.style.setProperty("--rail-now", sideHid ? "auto" : sideW + "px");
 railNow();
-function toggleSide() { if (lookA() && laPhone()) { laDrawer(!laDrawerOpen()); return; }   // the phone: the drawer (looka.js)
+function toggleSide() {
+  if (lookA() && laPhone()) {   // the phone: the drawer (looka.js). It opens on the whole list: the last search's word was still there and hid the chats (everyday E525)
+    if (!laDrawerOpen()) { clearTimeout(C.tqT); C.tq = C.tqBox = ""; }
+    laDrawer(!laDrawerOpen()); return; }
   if (lookA()) { laPin(); L.ctx && L.ctx.update();
     // keep focus on the button that now stands for the sidebar; leaving it inside a hidden sidebar would hold the sidebar out
     requestAnimationFrame(() => { if (!laPinned()) document.activeElement?.blur?.(); document.querySelector(laPinned() ? ".la-pinb" : ".la-peekb")?.focus({ preventScroll: true }); }); return; } sideHid = !sideHid; try { localStorage.setItem("cm.sidehid", sideHid ? "1" : "0"); } catch (e) {} railNow(); L.ctx && L.ctx.update(); }
@@ -578,15 +582,18 @@ function foldGist(run) {
     if (end) return end;
   }
   const first = clean(run.at(-1)).split("\n").map(x => x.trim()).find(Boolean) || "";
-  return (first.match(/^.*?[.!?](\s|$)/) || [first])[0].trim();
+  const gist = (first.match(/^.*?[.!?](\s|$)/) || [first])[0].trim();
+  // "You carry on: ..." from one agent to another reads as said to the person (run 3b, 122617186650): the count and names alone, then
+  return run.at(-1).men.some(agentish) && /\byou(rs?|rself)?\b/i.test(gist) ? "" : gist;
 }
 function foldRow(run, open) {
   const key = run[0].id, t0 = run[0].t || Date.parse(run[0].at), t1 = run.at(-1).t || Date.parse(run.at(-1).at);
   const when = clock(t0) + (clock(t1) !== clock(t0) ? "\u2013" + clock(t1) : "");
+  const gist = open ? "" : foldGist(run);
   const flip = () => { if (open) FOLD_OPEN.delete(key); else FOLD_OPEN.add(key); for (const q of run) FOLD_WANT.delete(q.id); L.rebuild = true; L.keep = true; L.ctx && L.ctx.update(); };
   return h("div", { class: "cm-fold", "data-key": "fold:" + key, "data-open": open ? "" : null },
     h("button", { type: "button", class: "cm-one-b cm-fold-b", "aria-expanded": String(open), title: open ? "Fold them back into one line" : "Show them here", onclick: flip },
-      icon(open ? "chevron-down" : "chevron-right"), h("span", { class: "cm-one-t" }, (open ? "Hide " : "") + foldWords(run)), h("span", { class: "cm-fold-at" }, h("span", { class: "cm-fold-dot", "aria-hidden": "true" }, "\u00b7 "), when), open ? null : h("span", { class: "cm-fold-g" }, foldGist(run))));   // the time never cut: the words take the "…"
+      icon(open ? "chevron-down" : "chevron-right"), h("span", { class: "cm-one-t" }, (open ? "Hide " : "") + foldWords(run)), h("span", { class: "cm-fold-at" }, h("span", { class: "cm-fold-dot", "aria-hidden": "true" }, "\u00b7 "), when), !gist ? null : h("span", { class: "cm-fold-g" }, gist)));   // the time never cut: the words take the "…"
 }
 
 function paint(box, ctx) {
@@ -1088,9 +1095,10 @@ function threadRows(c, ctx) {
     const say = inConversation(d.name, () => railSay(rowSays(lp))), fd = inConversation(d.name, () => fadeTag(d.name));
     const tag = standWord(s, sLine);
     const from = par ? [h("span", { class: "tm-from", title: "A side conversation, started from " + threadTitle(par) }, "from " + short(threadTitle(par), 28)), " · "] : null;
+    const fresh = d.name !== c.thread && d.name !== sideChat() && !(s && s.running) && newAnswer(d.name);   // the side list's mark (laRail), in the full list too
     return { key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), own: true, meta: railAge(d),
       lead: [tierLead(d.name), standMark(s)],
-      text: [from, d.name !== c.thread && d.name !== sideChat() && hasDraft(d.name) ? [h("span", { class: "cm-draft", title: "You left unsent text in this conversation" }, "Draft"), " · "] : null, tag, tag ? " · " : null, fd, fd ? " · " : null, lp.from === "person" ? ["You: ", ...lit(say)] : SYS.has(lp.from) ? say : lit(say)], sec: secOf(d.name, true), dim: faded(d.name) };   // no agent code on the row: the conversation names its agent
+      text: [from, fresh ? [h("span", { class: "cm-ans", title: "New answer since you last opened it" }, "new"), " · "] : null, d.name !== c.thread && d.name !== sideChat() && hasDraft(d.name) ? [h("span", { class: "cm-draft", title: "You left unsent text in this conversation" }, "Draft"), " · "] : null, tag, tag ? " · " : null, fd, fd ? " · " : null, lp.from === "person" ? ["You: ", ...lit(say)] : SYS.has(lp.from) ? say : lit(say)], sec: secOf(d.name, true), dim: faded(d.name) };   // no agent code on the row: the conversation names its agent
   };
   const dress = (r, th = r.key.replace(/~recent$/, "")) => {
     const im = important(th), pn = pinned(th), m = tmeta(th);
@@ -1332,10 +1340,12 @@ function laRail(c) {
   const order = xs => xs.sort((a, b) => rank.get(a.name) - rank.get(b.name) || b.last - a.last);
   const pds = order(ds.filter(inProj)), ods = order(ds.filter(d => !inProj(d)));
   const conv = d => { const s = st(d.name), nd = wo(d.name), on = c.thread === d.name, low = rank.get(d.name) === 3;
+    const fresh = !on && !nd && !(s && s.running) && d.name !== sideChat() && newAnswer(d.name);   // answered while they were elsewhere: a bold name until they open it (E521)
     // a quiet chat says how long since its last message, on the right where a busy one says "working" (the person, 113016123f72)
     const tag = nd ? h("span", { class: "la-li-w", "data-tone": "warn" }, "needs you") : s && s.running ? h("span", { class: "la-li-w", "data-tone": "good" }, statusDot("working", { live: true }), "working")
+      : fresh ? h("span", { class: "la-li-w", "data-tone": "good" }, "new")
       : d.last ? h("span", { class: "la-li-w la-li-ago" }, since(d.last)) : null;
-    return h("li", { "data-key": "r:" + d.name, "data-sunk": low ? "" : null }, h("a", { class: "la-li lr-in", href: threadHref(d.name), "aria-current": on ? "page" : null, title: [threadTitle(d.name), standLine(s), low ? "marked not needed" : ""].filter(Boolean).join(" · ") },
+    return h("li", { "data-key": "r:" + d.name, "data-sunk": low ? "" : null, "data-new": fresh ? "" : null }, h("a", { class: "la-li lr-in", href: threadHref(d.name), "aria-current": on ? "page" : null, title: [threadTitle(d.name), fresh ? "New answer since you last opened it" : "", standLine(s), low ? "marked not needed" : ""].filter(Boolean).join(" · ") },
       h("span", { class: "la-li-t" }, titled(railTitle(d.name))), !on && d.name !== sideChat() && hasDraft(d.name) ? h("span", { class: "cm-draft la-li-d", title: "You left unsent text in this conversation" }, "Draft") : null, tag),
       nd ? null : low ? h("button", { type: "button", class: "la-li-x", title: "Bring back: up the list again", "aria-label": `Bring back: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); tryMeta(d.name, { archived: false, faded: false }, L.ctx); } }, icon("arrow-up"))
         : h("button", { type: "button", class: "la-li-x", title: "Not needed: move it to the bottom of the list", "aria-label": `Not needed: ${railTitle(d.name)}`, onclick: e => { e.preventDefault(); tryMeta(d.name, { archived: true }, L.ctx); } }, icon("close"))); };
@@ -2282,12 +2292,14 @@ function homeBlocks(fs) {
       paused: can("tier") && !simpleOn() ? pausedWords(pauseOf("focus", f.id)) : "" }; });
   return projectBlocks(ps, { update: () => L.ctx && L.ctx.update(), parentOf: threadParent, personTimes: personTimes() });
 }
+const DAYS_SAID = new Set();   // the chats Today and Yesterday name, so the phone's list under them doesn't say them again
 /** Today and Yesterday by project (ui/homedays.js). Grey until the older posts are in: before that a line's own day can't be told. */
 function homeDaysHere() {
   if (!S.history && !S.offline) return catchUpHeld("days-held");
-  const ps = (S.foci && !S.foci.failed ? fociOrder() : []).map(f => ({ id: f.id || "misc", loose: !!f.misc, name: focusName(f), href: href("focus", f.id || "misc"),
-    rows: threadsOf(f.id).filter(r => !archived(r.th)), done: sumLines(f.summary, "lately"), waits: new Set(needsOf(f.id).flatMap(w => [...standsIn(w)])) }));
-  return homeDaysSec(ps, { update: () => L.ctx && L.ctx.update(), parentOf: threadParent });
+  const ok = S.foci && !S.foci.failed, fs = ok ? fociOrder() : []; if (ok && !fs.some(f => f.misc) && agedThreads(null).length) fs.push(MISC);
+  const ps = fs.map(f => ({ id: f.id || "misc", loose: !!f.misc, name: focusName(f), href: href("focus", f.id || "misc"),
+    rows: [...threadsOf(f.id).filter(r => !archived(r.th)), ...agedThreads(f.id)], done: sumLines(f.summary, "lately"), waits: new Set(needsOf(f.id).flatMap(w => [...standsIn(w)])) }));
+  const sec = homeDaysSec(ps, { update: () => L.ctx && L.ctx.update(), parentOf: threadParent, said: DAYS_SAID }); if (!sec) DAYS_SAID.clear(); return sec;
 }
 /** The projects' blocks, folded under Today and Yesterday, which say what moved; open by itself when neither day has anything. */
 function homeProjects(days) {
@@ -2793,14 +2805,14 @@ function homePane(ctx) {
     digest && settled && !lookA() ? homeFinished() : null,
     digest && lookA() ? [settled && S.foci && !S.foci.failed ? workBar(S.foci.activity) : null, settled && S.foci !== undefined ? homeProjects(days) : catchUpHeld()] : fociGrid(ctx, settled),
     digest && settled ? homeMoved() : null,   // with the rest: drawn before them, the catch-up pushed it (and the phone list) down when it landed
-    settled ? phoneList() : null);   // the phone's first load drew the list at once, then moved it a screen down under what waits and the catch-up (2026-11-30)
+    settled ? phoneList(days ? DAYS_SAID : new Set()) : null);   // the phone's first load drew the list at once, then moved it a screen down under what waits and the catch-up (2026-11-30)
 }
 /** On a phone the rail is a page of its own; home lists the latest conversations instead (css/phone.css shows it only there). */
-function phoneList() {
-  const ds = [...S.threads.values()].filter(d => !isSystemThread(d) && !archived(d.name) && !faded(d.name)).sort((a, b) => (pinned(b.name) - pinned(a.name)) || (b.last - a.last)).slice(0, 20);
+function phoneList(said) {
+  const ds = [...S.threads.values()].filter(d => !isSystemThread(d) && !archived(d.name) && !faded(d.name) && !said.has(d.name)).sort((a, b) => (pinned(b.name) - pinned(a.name)) || (b.last - a.last)).slice(0, 20);
   if (!ds.length) return null;
   return h("section", { class: "sec only-phone cm-plist", "data-key": "plist", "aria-label": "Conversations" },
-    h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, "Conversations")),
+    h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, said.size ? "Other conversations" : "Conversations")),
     // each row says where its conversation stands as the top of its chat does (HA-11): the mark, the word, then the one line under the title
     h("ul", { class: "list" }, ds.map(d => { const s = stand(d.name);
       return h("li", { class: "lr", "data-key": d.name }, h("a", { class: "lr-in", href: threadHref(d.name) },
@@ -2820,6 +2832,7 @@ function showSays(mask) {
 }
 
 let opened = "";   // the thread the beacon last went out for; leaving the page forgets it
+document.addEventListener("visibilitychange", () => { if (opened) sawChat(opened); });   // back to the tab: what came in this chat meanwhile is on the screen now
 export default {
   id: "comms", label: () => (app() ? "Chat" : "Comms"),
   title: a => (a === "~list" ? (app() ? "Conversations" : "Threads") : a === "~new" ? (app() ? "New conversation" : "New thread") : null),   // the tab's title (app.js where): a thread is named by its h1
@@ -2833,6 +2846,7 @@ export default {
   render(ctx) {
     if (!S.live) return h("div", { class: "page" }, S.failed ? empty("Couldn't read the conversations. It keeps trying.", { kind: "error" }) : empty("Reading…", { kind: "loading" }));
     const cv = conversation(ctx.arg);
+    for (const th of new Set([cv.thread, sideChat()])) if (th) sawChat(th, th === cv.thread && th !== opened);   // before the list is drawn: the chat being opened has no mark any more
     if (cv.thread && cv.thread !== opened) { opened = cv.thread; apiPost("/api/opened", { thread: cv.thread }).catch(() => {}); }   // R107: the open beacon, once per thread open, no UI, no retry
     if (cv.thread && !S.offline) keepForOffline(cv.thread, S.threads.get(cv.thread), { name: S.threadNames[cv.thread], meta: S.threadMeta[cv.thread], status: S.threadStatus[cv.thread] });   // E207: what this device read, for opening it with no connection
     if (cv.thread) keepNames(cv.thread);
@@ -2889,9 +2903,9 @@ function frame(ctx, c, pane) {
     const was = c.thread && app() ? glideFrom() : null;
     queueMicrotask(() => { sync(c, ctx); glide(was); scSync(); inkSync(); cvSync(); });
     if (c.thread && app()) { const un = unreadIn(c.thread), sig = c.thread + un.map(x => x.id).join(); if (un.length && sig !== L.marked && !document.hidden) { L.marked = sig; markRead({ ids: un.map(x => x.id) }); } }
-    const post = S.app.app && can("post"), waits = c.thread && app() ? chatAsks(c.thread) : [], dk = c.thread && app() ? docked(c.thread, new Set(waits.map(a => a.id))) : null;
+    const post = S.app.app && can("post"), waits = c.thread && app() ? chatAsks(c.thread) : [], dk = c.thread && app() ? docked(c.thread, new Set(waits.flatMap(a => [a.id, a.x.w.post]))) : null;
     // a post whose own question or approval is on the panel gets no second card; folded, the panel makes way for another post's question
-    const own = dk ? new Set(openItems(c.thread).map(x => x.p.id)) : null, asks = own ? waits.filter(a => !own.has(a.id)) : waits;
+    const own = dk ? new Set(openItems(c.thread).map(x => x.p.id)) : null, asks = own ? waits.filter(a => !own.has(a.id) && !own.has(a.x.w.post)) : waits;
     const answerTo = (p, yn) => { replyTo(p); if (yn) yesNoFor(p.th, p.id, yn === "no"); };
     const up = dk && !(asks.length && isDown(dk)) && dock(dk);   // an agent's questions or an approval, one panel on the message box (ui/dock.js): the cards below wait behind it
     const convo = pane || (c.archived ? archivedPane(c, ctx) : c.home ? homePane(ctx)

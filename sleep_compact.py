@@ -155,11 +155,13 @@ def logged():
 
 def candidates(any_idle=False):
     """Every sleeping session with why it is or isn't eligible: list of dicts."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent)); import chat_split  # as in boxed()
     t0, runs, q, seen, rows, tails = now(), last_runs(), queued(), logged(), [], Tails()
     for n, r in runs.items():
         s, e = r["start"], r["end"]
         if r["ended"] is None or t0 - r["ended"] > 6 * 3600: continue
         sid = (e or {}).get("session") or s.get("session"); login = s.get("login") or str(HOME / ".claude")
+        sid = chat_split.chat_of({"split_from": chat_split.note(sid).get("from"), "login": login}, sid)  # the old chat, if this run was to move it and didn't get through
         row = {"name": n, "session": sid, "model": s.get("model"), "login": login, "why": None}
         if s.get("provider") or s.get("harness", "claude-code") != "claude-code": row["why"] = "not Claude Code"
         elif alive(n): row["why"] = "a run is alive"
@@ -283,7 +285,7 @@ def command(spec, sid, line, turns=None, login=None):
     --allow-account-switch (L191d): with json out, Claude Code refuses to resume a session begun on another account; a starter run (stream-json)
     isn't refused. Passed only when `login`, the one the session's last run used, is the spec's, so its history goes to no account it hasn't been to."""
     a = list(spec["cmd"]); out = [a[0], "-p", line]
-    skip = {"-p", "--include-partial-messages", "--verbose"}; two = {"--input-format", "--resume", "--session-id", "--output-format", "--max-turns"}
+    skip = {"-p", "--include-partial-messages", "--verbose", "--fork-session"}; two = {"--input-format", "--resume", "--session-id", "--output-format", "--max-turns"}
     k = 1
     while k < len(a):
         if a[k] in two: k += 2; continue

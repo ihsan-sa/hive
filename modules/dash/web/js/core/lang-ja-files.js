@@ -40,4 +40,7 @@ export default {
   "Upload a file from this device into this folder": "この端末のファイルをこのフォルダにアップロード",
   "There is a newer version of this page. It won't have what you typed here.": "このページには新しい版があります。このページに入力した内容は、新しい版には入りません。",
   "There is a newer version of this file.": "このファイルには新しい版があります。",
+  "Older version of this file": "このファイルの古いバージョン",
+  "Newer version of this file": "このファイルの新しいバージョン",
+  "Newest version of this file.": "このファイルの最新バージョンです。",
 };

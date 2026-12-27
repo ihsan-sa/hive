@@ -116,6 +116,7 @@ export default {
   "Likely not needed": "Kemungkinan tidak perlu",
   "an agent is on this thread now": "ada agen di utas ini sekarang",
   "A side conversation, started from": "Percakapan pembantu, dimulai dari",
+  "New answer since you last opened it": "Jawaban baru sejak terakhir kali Anda membukanya",
   "You left unsent text in this conversation": "Anda meninggalkan teks yang belum terkirim di percakapan ini",
   "Important": "Penting",
   "Pinned to the top": "Disematkan di atas",

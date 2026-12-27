@@ -43,6 +43,15 @@
 .secrets .frow .fmsg{margin:0}
 
 
+/* ---- a page an agent made, on paper by itself (js/rich/printpage.js): its still copy waits out of sight. Some phones print the whole app
+   whichever frame was asked, so the app shows nothing but that copy on paper while it is there ---- */
+.print-f{position:fixed;left:-9999px;top:0;width:680px;height:10px;border:0}
+@media print{
+  html.print-on body>*:not(.print-f){display:none!important}
+  html.print-on,html.print-on body{background:#fff!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;overflow:visible!important}
+  html.print-on .print-f{position:static;display:block;width:100%;height:var(--print-h)}
+}
+
 /* ---- a conversation exported as a transcript (js/ui/export.js): only print shows it ---- */
 .xp{display:none}
 @media print{

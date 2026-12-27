@@ -157,28 +157,33 @@ export function trackOf(th) {
 export const workingIn = th => ((S.live && S.live.agents) || []).some(a => a.thread === th && a.alive !== false);   // the live list is short; the sessions are thousands
 export const listed = th => memo().listed.has(th);
 const listedNow = th => { const d = S.threads.get(th); return !!d && !btwParent(th) && !isSystemThread(d) && (!faded(th) || workingIn(th)) && !archived(th); };
+// Put away by its age alone, not by a hand, and written in within the last two days: gone from the lists, but still part of what happened yesterday.
+const agedOut = d => { const m = (S.threadMeta && S.threadMeta[d.name]) || {}; return !m.archived && now() - lastAt(d.name) < 2 * DAY && !btwParent(d.name) && !isSystemThread(d) && !faded(d.name) && archived(d.name); };
 const lastAt = th => { const d = S.threads.get(th), p = d && d.posts.at(-1); return p ? p.t : 0; };
 // What threadsOf and agentsOf work out holds until the board, the log, the foci, the thread marks or who is working where changes, or a minute passes
 // (the week and day windows): the home asked for every focus's threads on every 1.5 s poll, each ask walking every thread (11231146bc6e, the person:
 // the dashboard was laggy, typing included). The live list's own clock ticks on every poll, so it counts by who is alive in which thread only.
 const LIVE_SIG = new WeakMap();
 const liveSig = () => { const L = S.live; if (!L) return ""; let v = LIVE_SIG.get(L); if (v == null) { v = (L.agents || []).map(a => a.name + "@" + a.thread + (a.alive === false ? "-" : "")).sort().join(); LIVE_SIG.set(L, v); } return v; };
-let MEMO = { key: null, by: null, agents: new Map() };
+let MEMO = { key: null, by: null, aged: new Map(), agents: new Map() };
 function memo() {
   const k = [S.ver, S.threads.size, S.posts.length, S.sessions.length, S.foci, S.threadMeta, liveSig(), Math.floor(now() / 60e3)];
   if (MEMO.key && MEMO.key.every((x, i) => x === k[i])) return MEMO;
-  const by = new Map(), at = now(), ok = new Set();
+  const by = new Map(), aged = new Map(), at = now(), ok = new Set();
   for (const d of S.threads.values()) {
-    if (!listedNow(d.name)) continue;
+    if (!listedNow(d.name)) { if (agedOut(d)) { const f = focusOf(d.name); aged.set(f, [...(aged.get(f) || []), { th: d.name, t: lastAt(d.name), active: true }]); } continue; }
     ok.add(d.name);
     const f = focusOf(d.name), t = lastAt(d.name); let l = by.get(f); if (!l) by.set(f, l = []);
     l.push({ th: d.name, t, active: at - t < ACTIVE_FOR });
   }
   for (const l of by.values()) l.sort((a, b) => b.t - a.t);
-  return (MEMO = { key: k, by, listed: ok, agents: new Map() });
+  return (MEMO = { key: k, by, aged, listed: ok, agents: new Map() });
 }
 /** The threads of a focus (id, or null for Misc), newest activity first: {th, t, active} where active is a post in the last week. A fresh array each call. */
 export function threadsOf(id) { return (memo().by.get(id ?? null) || []).map(r => ({ ...r })); }
+/** The threads of a focus that left the lists by age in the last two days, for a list of what happened yesterday: a short chat goes after 24 hours, so
+ *  yesterday morning's was missing from the home's Yesterday by the next noon (E514). */
+export const agedThreads = id => (memo().aged.get(id ?? null) || []).map(r => ({ ...r }));
 export const activeThreads = id => threadsOf(id).filter(r => r.active);
 /** The cards' order: the foci as listed, then Misc, only when something is going on there. */
 export function fociOrder() { const fs = foci().slice(); if (activeThreads(null).length) fs.push(MISC); return fs; }

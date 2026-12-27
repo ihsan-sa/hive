@@ -1,9 +1,13 @@
 # 1. Install and run your first job
-<!-- description: Install the Hive on Linux or Windows, sign in to Claude, and have a Claude Code agent do a first small job for you. It takes about 10 minutes. -->
+<!-- description: Install the Hive on Linux, Windows or a Mac, sign in to Claude, and have a Claude Code agent do a first small job for you. It takes about 10 minutes. -->
 
-About 10 minutes. You'll need a Claude subscription and a Linux machine with systemd, or Windows 10 or 11.
+About 10 minutes. You'll need a Claude subscription and a Linux machine with systemd, Windows 10 or 11, or a Mac (a test build).
 
 ## Install
+
+**With the app:** [download it](https://hivelab.ca/download/) for Windows, a Mac or Linux, double-click it and press **Install on this computer**. The Hive opens in the app when it's done, and you can go straight to [signing in](#sign-in-to-claude).
+
+Or paste the command for your system.
 
 **Linux:** open a terminal and paste this. Give your password when asked.
 ```sh
@@ -15,7 +19,7 @@ curl -fsSL https://hivelab.ca/install.sh | sh
 irm https://hivelab.ca/install.ps1 | iex
 ```
 
-When it finishes, it prints an address starting `http://localhost`. Windows opens it for you. After that, click the Hive icon on your Desktop, in the Start menu, in your Applications folder or in your app menu to open it again. On Linux, open it in a browser on the same machine. On a server, see [Install](../guide.md#install) in the guide.
+When the command finishes, it prints an address starting `http://localhost`. Windows opens it for you. After that, click the Hive icon on your Desktop, in the Start menu, in your Applications folder or in your app menu to open it again. On Linux, open it in a browser on the same machine. On a server, see [Install](../guide.md#install) in the guide.
 
 **That address has your key in it, so don't share it.** You can get it again at any time with `sudo -iu hive hive web` on Linux (`hive web` if you installed it in your own account), or `hive web` in a new PowerShell window on Windows.
 

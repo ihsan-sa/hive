@@ -24,6 +24,7 @@ export default {
   "Likely not needed": "Probablemente no hace falta",
   "an agent is on this thread now": "ahora hay un agente en este hilo",
   "A side conversation, started from": "Una conversación de ayuda, iniciada desde",
+  "New answer since you last opened it": "Respuesta nueva desde que la abriste por última vez",
   "You left unsent text in this conversation": "Dejaste texto sin enviar en esta conversación",
   "Important": "Importante",
   "Pinned to the top": "Fijada arriba",

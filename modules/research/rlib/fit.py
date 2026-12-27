@@ -98,9 +98,9 @@ def around(text, quote, org, cap=6500):
 def _page(url, case):
     """The page as the model may see it. A PDF that came back as raw bytes has no words in it: its text is dropped and it counts as unreadable."""
     p = (case.page_at(url) if case else None) if url else None
-    if url and (not p or p.get("status") != "ok"): p = fetcher.fetch(url, case)
+    if url and (not p or p.get("status") != "ok" or fetcher.raw_pdf(p)): p = fetcher.fetch(url, case)
     p = dict(p or {"status": "no page", "url": url})
-    if (p.get("text") or "").startswith("%PDF"): p.update(text="", status="unreadable")
+    if fetcher.raw_pdf(p): p.update(text="", status="unreadable")
     return p
 
 

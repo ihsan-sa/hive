@@ -31,7 +31,6 @@ const say = (n, k, x, w) => (x === "between agents" ? "एजेंटों क
 const fold = (h, n, k, x, w) => say(n, k, x, w) + (h ? " छिपाएँ" : "");
 export default {
   ...W,
-  "1 more project": "1 और प्रोजेक्ट",
   "All projects": "सभी प्रोजेक्ट",
   "Today and yesterday": "आज और कल",
   "What moved today and yesterday, by project. Click a project's name for the whole picture.": "आज और कल क्या आगे बढ़ा, प्रोजेक्ट के हिसाब से। पूरी तस्वीर के लिए प्रोजेक्ट के नाम पर क्लिक करें।",

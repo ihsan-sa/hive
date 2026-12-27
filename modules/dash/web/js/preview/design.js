@@ -12,12 +12,14 @@
 //   compare   { tabs, make(onClose) } when two revisions can be shown as one drawing (compare.js)
 //   doc()     what its comments are kept under; moved(place): the frame went over to another copy; changed: kind of file → its tabs
 import { h, tr } from "../core/dom.js";
+import { S } from "../core/store.js";
 import { icon } from "../ui/icons.js";
 import { revBar } from "./revisions.js";
 import { sentBar } from "./sent.js";
 import { designMenu, designRail, detailsOf, infoOf, nameOf } from "./project.js";
 
-export const API = "/api/cad/";
+export { CAD_API as API } from "../ui/kbapi.js";
+import { CAD_API as API } from "../ui/kbapi.js";
 const said = async r => { if (r.ok) return r.json(); let m = ""; try { m = (await r.json()).error || ""; } catch {} const e = new Error(m || "the server said " + r.status); e.status = r.status; throw e; };
 export const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(said);
 export const pathOf = it => it.kb || `files/${it.id}/${it.name}`;
@@ -28,7 +30,7 @@ let kept = null, keptT = 0;
 const keepBoard = (at, data) => { kept = { at, data }; clearTimeout(keptT); keptT = setTimeout(() => { kept = null; }, 600000); };
 async function getBoard(u, at, signal) {
   const was = kept && kept.at === at ? kept.data : null, r = await getJ(u + (was ? `&have=${was.sha}.${was.iv}` : ""), signal), { same, ...now } = r, data = same ? { ...was, ...now } : r;
-  if (data.sha) keepBoard(at, data); return data;
+  if (data.sha && !data.older) keepBoard(at, data); return data;
 }
 const POLL = 3000;            // how often an open design asks whether it was saved
 const OWN = 30 * 60;          // a copy saved this lately (s) is somebody's work in hand: its newer twin is offered, not switched to
@@ -43,6 +45,8 @@ const SHARED = ["history", "details"];   // the drawer's rooms that are the fram
 export function designView(it, { signal, domain }) {
   const place = { path: pathOf(it), ref: it.ref || "" }, live0 = !!it.kb && !place.path.startsWith("files/"), once = { at: it.at, since: it.since, past: it.past };   // live0: false for a file sent in a post
   it.at = it.since = it.past = null;
+  // A guest on a live chat link (guest.js) looks at the drawing and nothing round it: no revisions, details, comments, other designs or news of a save.
+  const guest = !!(S.app && S.app.guest);
   const root = h("div", { class: "cad dgn" });
   const tabs = h("div", { class: "cad-tabs", role: "tablist", "aria-label": "Views" }), tools = h("div", { class: "cad-tools dgn-dock", role: "toolbar", "aria-label": "Tools" });
   const zoom = h("div", { class: "dgn-zoom", hidden: true }), toasts = h("div", { class: "dgn-toasts", role: "status" });
@@ -67,9 +71,9 @@ export function designView(it, { signal, domain }) {
   };
   st.room = rooms;
 
-  const bar = live0 ? revBar({ key: () => (place.ref ? place.ref + ":" : "") + place.path, state: () => now, load: () => getJ(API + "history?" + q(), signal), pick: rev => goRev(rev),
+  const bar = live0 && !guest ? revBar({ key: () => (place.ref ? place.ref + ":" : "") + place.path, state: () => now, load: () => getJ(API + "history?" + q(), signal), pick: rev => goRev(rev),
     compare: (a, b) => compare(a, b), can: () => !!D.compare, room: rooms, changed: kinds => { dots = new Set(kinds.flatMap(k => (D.changed || {})[k] || [])); dots.delete(st.tab); drawTabs(); }, design: c => move(c) }) : null;
-  const mail = live0 ? null : sentBar({ open: how => toDesign(how), can: () => !!D.compare }), strip = bar || mail;
+  const mail = live0 || guest ? null : sentBar({ open: how => toDesign(how), can: () => !!D.compare }), strip = bar || mail;
   function goRev(rev) { if (!free()) return; st.rev = rev && rev !== "draft" ? rev : null; if (!st.rev && now && now.settled) follow = now.sig; redet(); if (st.cmp) return cmp.close(); say(); bring(st.tab); }
   if (bar) { st.goRev = goRev; st.goCompare = (a, b) => compare(a, b); }
 
@@ -81,13 +85,13 @@ export function designView(it, { signal, domain }) {
   steps.addEventListener("click", () => { const g = now && now.guide; if (g) import("../ui/preview.js").then(m => m.openBeside({ kb: g, name: g.split("/").pop(), thread: st.thread() })); });
   const studioB = h("button", { type: "button", class: "btn dgn-studio", "data-size": "s", "aria-pressed": "false", hidden: true, title: "Fill the window, with the parts and the tools open", "aria-label": tr("Studio") }, icon("expand"), h("span", {}, tr("Studio")));
   studioB.addEventListener("click", () => setStudio(!studio));
-  const head = h("div", { class: "cad-top dgn-head" }, h("div", { class: "dgn-ttl" }, name, strip.row), tabs, steps, studioB, about);
-  const menu = designMenu({ button: name, info: () => info, asked: () => !!asked, place, load: () => getInfo() });
+  const head = h("div", { class: "cad-top dgn-head" }, h("div", { class: "dgn-ttl" }, guest ? nm : name, strip && strip.row), tabs, steps, studioB, guest ? null : about);
+  const menu = guest ? { paint() {}, close: () => false, end() {} } : designMenu({ button: name, info: () => info, asked: () => !!asked, place, load: () => getInfo() });
   const det = h("div", { class: "dgn-room dgn-info", hidden: true, role: "group", "aria-label": "Details" });
   const showDet = on => { const had = det.contains(document.activeElement); det.hidden = !on; about.setAttribute("aria-expanded", String(on)); if (on) { rooms.open("details", () => showDet(false)); redet(); } else { rooms.close("details"); if (had) about.focus({ preventScroll: true }); } };
   const redet = () => { if (!det.hidden) detailsOf(det, { it, place, now: () => now, info: () => getInfo(), sent, close: () => showDet(false), rev: st.rev, revName: st.revName() }); };   // again when what it tells of has changed
   about.addEventListener("click", () => showDet(det.hidden));
-  body.append(strip.bar, ...(bar ? [bar.pop] : []), det, zoom, tools, toasts);
+  body.append(...(strip ? [strip.bar] : []), ...(bar ? [bar.pop] : []), det, zoom, tools, toasts);
   root.append(head, h("div", { class: "dgn-row" }, rail, body), foot);
   root._head = head;
 
@@ -132,13 +136,15 @@ export function designView(it, { signal, domain }) {
   const ver = () => st.rev ? "r:" + st.rev : "s:" + follow;   // the version the open tab should show
   const live = () => !st.rev || !!st.cmp && !st.cmp.b;        // the newest is on the screen, alone or as one side of two
   const got = new Map();   // the last few answers, so stepping back and forth is quick
-  /** One version's data from a route: { data, ver }. args: the route's own; an answer that carries the design's state is taken as heard. */
-  function load(kind, args = {}, rev = st.rev) {
-    const v = rev ? "r:" + rev : "s:" + follow, id = kind + JSON.stringify(args) + " ", key = id + v, was = got.get(key), at = place.path + place.ref;
+  /** One version's data from a route: { data, ver }. args: the route's own; an answer that carries the design's state is taken as heard.
+   *  last: the drawing from before the last save will do while the newest is made (cad.py pcb_last). Its ver is "s:older", and the newest is asked for at once. */
+  function load(kind, args = {}, rev = st.rev, last = false) {
+    const v = rev ? "r:" + rev : "s:" + follow, id = kind + JSON.stringify(args) + " ", key = id + v + (last ? " last" : ""), was = got.get(key), at = place.path + place.ref;
     if (was) { got.delete(key); got.set(key, was); return was; }
-    const u = API + kind + "?" + q(rev ? { ...args, rev } : args), p = (kind === "pcb" ? getBoard(u, u, signal) : getJ(u, signal)).then(data => {
+    const u = API + kind + "?" + q(rev ? { ...args, rev } : args), p = (kind === "pcb" ? getBoard(last && !rev ? u + "&last=1" : u, u, signal) : getJ(u, signal)).then(data => {
       if (rev || !data.design || at !== place.path + place.ref) return { data, ver: v };
       hear(data.design); if (live()) follow = now.sig;
+      if (data.older) { got.delete(key); load(kind, args, rev).catch(() => {}); return { data, ver: "s:older" }; }
       const r = { data, ver: "s:" + now.sig }; got.delete(key); got.set(id + r.ver, Promise.resolve(r)); say(); return r;
     }).catch(e => { got.delete(key); throw e; });
     got.set(key, p); while (got.size > 6) got.delete(got.keys().next().value);
@@ -176,6 +182,7 @@ export function designView(it, { signal, domain }) {
             if (old !== p.V) drop(old);
           }
           p.rev = rev; p.done = Date.now(); p.fails = 0;
+          if (first && p.ver === "s:older") { first = false; opened(); drawTabs(); }   // it can be used while the newest is drawn
         } catch (e) {
           if (e.name === "AbortError" || dead) return;
           got.clear();   // asked for afresh the next time: what an answer leads to may be gone from the server
@@ -284,7 +291,7 @@ export function designView(it, { signal, domain }) {
   // ---- the project this design is in: its proper name, the menu and the rail
   let asking = null, asked = 0, sent = null, lost = 0, late = 0;   // lost: how often in a row there was no answer, then it is asked for again (late); asked: when the answer came in; without a project after that, the file is in none; sent: the design a post's file is a version of (designlist.py sent)
   function getInfo(old = 0) {   // old: how old (ms) the answer may be, 0 for any age
-    if (!live0 && !sent) return Promise.resolve(null);   // watch() finds out first
+    if (guest || !live0 && !sent) return Promise.resolve(null);   // watch() finds out first
     const at = idOf(place), age = Date.now() - asked; if (asked && (info ? info.at === at && !(old && age > old) : age < 30000)) return Promise.resolve(info);
     return asking ||= infoOf(place, signal, live0 ? "" : st.thread()).then(r => { asking = null; if (at !== idOf(place)) return getInfo(); asked = Date.now(); if (r) { info = { ...r, at }; if (live0 && r.open && r.open.name) { nm.textContent = nameOf(r.open, place); } } lost = 0; return info; }).catch(e => { asking = null; if (e.name !== "AbortError" && !dead) { clearTimeout(late); late = setTimeout(opened, Math.min(3000 * 2 ** lost++, 60000)); } return info; });
   }
@@ -375,7 +382,7 @@ export function designView(it, { signal, domain }) {
   }
 
   if (bar && once.at) st.rev = once.at;
-  const up = show(D.first); if (bar) timer = setTimeout(poll, POLL); else { watch(); ear = setTimeout(listen, POLL); }
+  const up = show(D.first); if (bar) timer = setTimeout(poll, POLL); else if (!guest) { watch(); ear = setTimeout(listen, POLL); }
   if (bar && (once.at || once.past)) getJ(API + "state?" + q(), signal).then(s => { if (dead) return; if (!now) hear(s); say(); if (once.past) bar.history(); }).catch(() => {});
   if (once.since) up.then(() => { if (!dead) compare(once.since, null); });
 

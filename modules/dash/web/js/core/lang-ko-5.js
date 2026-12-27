@@ -115,6 +115,7 @@ export default {
   "Likely not needed": "불필요할 가능성이 높음",
   "an agent is on this thread now": "지금 이 스레드에 에이전트가 있습니다",
   "A side conversation, started from": "도우미 대화입니다. 시작한 곳:",
+  "New answer since you last opened it": "마지막으로 연 뒤 새 답변이 왔습니다",
   "You left unsent text in this conversation": "이 대화에 보내지 않은 텍스트가 있습니다",
   "Important": "중요",
   "Pinned to the top": "맨 위에 고정됨",

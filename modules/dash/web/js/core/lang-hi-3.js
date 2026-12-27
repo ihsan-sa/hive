@@ -548,6 +548,7 @@ export default {
   "At risk": "जोखिम में",
   "On track": "ठीक चल रहा है",
   "Waiting on others": "दूसरों की प्रतीक्षा में",
+  "Your turn": "आपकी बारी",
   "Done": "पूरा",
   "No state yet": "अभी कोई स्थिति नहीं",
   "Not in a focus": "किसी फ़ोकस में नहीं",

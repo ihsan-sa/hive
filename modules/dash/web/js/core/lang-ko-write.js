@@ -92,6 +92,8 @@ export default {
     [/^Line (\d+)$/, "$1번째 줄"],
     [/^Page (\d+)$/, "$1쪽"],
     [/^Version (\d+)$/, "버전 $1"],
+    [/^Version (\d+) of (\d+)$/, "버전 $1/$2"],
+    [/^(\d+) versions$/, "버전 $1개"],
     [/^Built (.+) from an older text\. Build PDF makes it again\.$/, (_, t) => `${AGO(t)} 이전 본문으로 빌드했습니다. PDF 빌드로 다시 만듭니다.`],
     [/^The last PDF that built, (.+), from an older text\.$/, (_, t) => `마지막으로 빌드된 PDF(${AGO(t)})는 이전 본문에서 만든 것입니다.`],
     [/^(\d+) pages?, built (.+)$/, (_, n, t) => `${n}쪽, ${AGO(t)} 빌드`],

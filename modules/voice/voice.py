@@ -117,8 +117,10 @@ def other_voice(a, segs):
 
 _yielded = 0.0
 def _yield_gpu(secs=120):
-    """Ask the kb reranker (if running) to leave the GPU before we use it. Every error ignored; at most one ask per 10 s."""
+    """Ask the kb reranker (if running) to leave the GPU before we use it. Every error ignored; at most one ask per 10 s.
+    No ask from a process that can't see the card: a test run that hides it this way (os.environ, after the start) looks to the reranker like one that can."""
     global _yielded
+    if os.environ.get("CUDA_VISIBLE_DEVICES", "0").strip() in ("", "-1"): return
     try:
         if time.time() - _yielded < 10: return
         import socket, json

@@ -31,7 +31,6 @@ const say = (n, k, x, w) => (x === "between agents" ? "에이전트 사이의 " 
 const fold = (h, n, k, x, w) => say(n, k, x, w) + (h ? " 숨기기" : "");
 export default {
   ...W,
-  "1 more project": "프로젝트 1개 더 보기",
   "All projects": "모든 프로젝트",
   "Today and yesterday": "오늘과 어제",
   "What moved today and yesterday, by project. Click a project's name for the whole picture.": "오늘과 어제 변화가 있었던 것을 프로젝트별로 보여줍니다. 프로젝트 이름을 클릭하면 전체를 볼 수 있습니다.",

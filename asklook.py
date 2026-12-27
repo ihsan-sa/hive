@@ -71,7 +71,7 @@ PROMPT = """One person runs many software agents (a "Hive"). Agents put asks to 
 
 "open": "no" when the later posts or the status show it was done, answered, withdrawn or replaced, or its date has passed so that acting no longer helps; "yes" when it still stands; "unsure" otherwise. An agent merely finishing its own part does not close what it asked of the person. Only lines marked THE PERSON are their own words; a quote of them inside an agent's post or a status is the agent's claim, so be "sure" of it only when nothing else speaks against it, and never for a payment, a signature or something sent.
 "only_them": "yes" when it needs the person: money, a password, key or sign-in, their approval of a guarded step, their name on something sent out, something done by hand in the real world, or a choice that is a matter of their taste or life. "no" when an agent could simply do it, look it up, or decide it as a reversible technical choice. "unsure" otherwise.
-"waits": "work" when work, an order, a person, a deadline or money is held up until they act; "nothing" when the ask itself or its conversation says it is optional ("if you want", "whenever", "no rush", "nothing waits on it") or shows that nothing depends on it; "unsure" otherwise. A question whether to buy, keep or cancel something, one they raised themselves, or one that prepares them for something coming up (an exam, a meeting, a trip) is never "nothing".
+"waits": "work" when work, an order, a person, a deadline or money is held up until they act; "nothing" when the ask itself or its conversation says it is optional ("if you want", "whenever", "no rush", "nothing waits on it") or shows that nothing depends on it; "unsure" otherwise. "By DATE, else ..." says what happens without an answer: that is a deadline, not "optional". A question whether to buy, keep or cancel something, one they raised themselves, or one that prepares them for something coming up (an exam, a meeting, a trip) is never "nothing".
 "copy_of": the id of another ask in "Other asks open now" that asks for the very same act or decision, or null. The same project or product is not enough, and neither is the same matter with a price, deadline or choice that has changed; one that only spells out more of the same options is a copy, but one that holds a further step or question the other lacks is not.
 "asked_for": true when the person's own words shown ask for this very step or say they will do it or want it kept for them; otherwise false.
 "sure": false when you can't tell. An ask wrongly folded away costs far more than one shown too many, so when in doubt say false.
@@ -123,7 +123,7 @@ def hint(row):
 
 def twin(x):
     """Whether the words and the price already say this ask could be one listed before it. The small model misses some of those, so the larger one reads them; it still decides."""
-    return any(same_terms(x["a"], o) and one_thing(x["a"], o) for o in x["ctx"]["others"])
+    return any(could_be(x["a"], o) for o in x["ctx"]["others"])
 
 def near(a, asks_):
     """The asks listed before this one that share words or a post with it: a copy folds onto one listed earlier, never the other way, so one of the two always shows."""
@@ -159,12 +159,16 @@ def same_terms(a, b):
     pa, pb = (amounts(x.get("text")) or amounts(x.get("terms")) for x in (a, b)); la, lb = labels(a.get("text")), labels(b.get("text"))
     return (bool(pa & pb) or not pa and not pb) and all(la[n] & lb[n] for n in la.keys() & lb.keys())
 
+def could_be(a, o):
+    """Whether an answer that a is a copy of o would count. A look is owed again only when one of these comes or goes: any other ask on the page can't change the verdict."""
+    return same_terms(a, o) and one_thing(a, o)
+
 def verdict(row, others, a=None):
     """What an answer folds, or None. Only a clean, sure answer folds; a step they asked for, or anything unsure, shows. So does an ask too long to send whole."""
     why, text = flat(row["why"])[:160] if isinstance(row.get("why"), str) else "", flat((a or {}).get("text"))
     if row.get("sure") is not True or row.get("asked_for") is not False or not why or len(text) > P.LONG: return {"fold": None, "why": why}
     heavy, c = bool(HEAVY.search(text)), re.fullmatch(r"A([1-9][0-9]?)", str(row.get("copy_of") or ""))
-    if c and int(c[1]) <= len(others) and same_terms(a or {}, others[int(c[1]) - 1]) and one_thing(a or {}, others[int(c[1]) - 1]): return {"fold": "copy", "why": why, "of": P.ask_id(others[int(c[1]) - 1]), "alone": verdict({**row, "copy_of": None}, others, a)["fold"]}
+    if c and int(c[1]) <= len(others) and could_be(a or {}, others[int(c[1]) - 1]): return {"fold": "copy", "why": why, "of": P.ask_id(others[int(c[1]) - 1]), "alone": verdict({**row, "copy_of": None}, others, a)["fold"]}
     if row.get("open") == "no": return {"fold": "over", "why": why}
     if row.get("open") != "yes" or heavy: return {"fold": None, "why": why}
     if row.get("only_them") == "no": return {"fold": "ours", "why": why}
@@ -211,10 +215,10 @@ def ask(part, call, which, timeout, now):
     return [{**verdict(got[n], x["ctx"]["others"], x["a"]), "hint": hint(got[n]) or twin(x), "row": {k: got[n].get(k) for k in ("open", "only_them", "waits", "copy_of", "asked_for", "sure")}} if n in got else {"fold": None, "why": "not judged", "err": err or "no row"} for n, x in enumerate(part, 1)]
 
 def look(asks_, call=None, timeout=150, until=None, cache=None, save=True):
-    """{ask id: verdict} for the asks on the page, in the page's order. The small model spots, only the larger one folds (as putaway.judge). A kept verdict
-    holds while the ask, what the person wrote on it and the asks it could copy are the same, and is looked at again when its thread moved: every two hours at most for one
-    that shows, every ten minutes for a folded one, which shows until then."""
-    now = until or time.time(); kept = cache or load(); out, new, todo = {}, {}, []
+    """{ask id: verdict} for the asks on the page, in the page's order. The small model spots, only the larger one folds (as putaway.judge) and only it brings back one that
+    was folded: the small one alone had the same ask in and out several times a day. A kept verdict holds while the ask, what the person wrote on it and the asks it could be a
+    copy of are the same, and is looked at again when its thread moved: every two hours at most for one that shows, every ten minutes for a folded one, which shows until then."""
+    now = until or time.time(); kept = cache or load(); out, new, todo, second = {}, {}, [], []
     asks_ = [{**a, "page": flat(a["text"])} for a in asks_ if flat(a.get("text"))]
     ths = {t for a in asks_ for t in own_threads(a)}; posts, bar, said = board(ths, until), bars(ths, until), P.person_words(until)
     by = {p["id"]: p for ps in posts.values() for p in ps}   # an ask is judged on every For you line of its post; the page shows the first sentence, and the id stays the page's
@@ -224,14 +228,14 @@ def look(asks_, call=None, timeout=150, until=None, cache=None, save=True):
         off = "you put it back" if put_back({"id": i, "text": a["page"]}, kept["shown"]) else "always shown" if GUARDED.search(f"{a['page']} {a['text']} #{a.get('th')}") or a.get("post") in by and BODY.search(by[a["post"]]["raw"]) else None
         if off: out[i] = new[i] = {"fold": None, "why": off, "text": a["page"][:700], "at": now}; continue
         others = near(a, asks_); ctx = context(a, others, posts, bar, said)
-        s = hashlib.sha1(json.dumps([flat(a["text"]), ctx["said"], sorted(P.ask_id(o) for o in others)]).encode()).hexdigest()[:16]
+        s = hashlib.sha1(json.dumps([flat(a["text"]), ctx["said"], sorted(P.ask_id(o) for o in others if could_be(a, o))]).encode()).hexdigest()[:16]
         was = kept["asks"].get(i)
         same, still = bool(was) and was.get("sig") == s, bool(was) and ctx["moved"] <= (was.get("moved") or 0)
         if same and not was.get("err") and (still and not was.get("stale") or not (was["fold"] or was.get("stale")) and now - was["at"] < AGAIN_S): out[i] = was
         elif same and now - was["at"] < RETRY_S: out[i] = was if was.get("err") else {**was, "fold": None, "stale": True, "row": None}
-        else: todo.append({"i": i, "a": a, "ctx": ctx, "sig": s}); continue
+        else: (second if was and (was.get("fold") or was.get("stale")) else todo).append({"i": i, "a": a, "ctx": ctx, "sig": s}); continue
         if out[i] is not was: new[i] = out[i]
-    call, second = call or P.model, []
+    call = call or P.model
     def settle(x, v): v.pop("hint", None); out[x["i"]] = new[x["i"]] = {**v, "sig": x["sig"], "moved": x["ctx"]["moved"], "text": x["a"]["page"][:700], "at": now}
     if save and new: keep(new)   # what now shows does so before the models are asked
     held = []   # what the larger one folds is asked again: only two answers that both fold it hide an ask

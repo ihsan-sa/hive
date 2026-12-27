@@ -7,13 +7,13 @@ ROLE = r"(?:(?:Senior |Associate |Assistant |Deputy |Interim |Acting |Executive 
 _ROLE_RE = re.compile(r"\b" + ROLE + r"\b", re.I)
 IROLE = f"(?i:{ROLE})"
 _W = r"[A-ZÀ-Þ][\w'’-]+"
-_SP = r"[ \u00a0]{1,2}(?![ \t\u00a0])"  # a name stays on one line (across lines it's a menu) and in one cell: a tab or 3 spaces is a PDF column gap, "Connection      Jim Bayne" (fnwords42)
+_SP = r"[ \u00a0]{1,2}(?![ \t\u00a0])"  # a name stays on one line (across lines it's a menu) and in one cell: a tab or 3 spaces is a PDF column gap, "Connection      Alex Doe"
 _GAP = re.compile(r"\t+|[ \u00a0]{3,}")
-_PARTICLE = r"(?:de|del|della|di|du|la|le|van|von|der|den|ter|bin|ibn|al|el|da|dos|das)"  # Jean de la Verpilliere
+_PARTICLE = r"(?:de|del|della|di|du|la|le|van|von|der|den|ter|bin|ibn|al|el|da|dos|das)"  # Alex de la Roe
 NAME = rf"{_W}(?:{_SP}[A-Z]\.)*(?:{_SP}(?:{_PARTICLE}{_SP})*{_W}){{1,2}}"
 _CAP_PARTICLE = r"(?:De|Del|Della|Di|Du|La|Le|Van|Von|Der|Den|Da|Dos|Das)"
-LINE_NAME = NAME.replace(r"[A-Z]\.", r"[A-Z]\.?", 1).replace(f"(?:{_PARTICLE}{_SP})*", f"(?:(?:{_PARTICLE}|{_CAP_PARTICLE}){_SP})*")  # a capitalised particle too, on a line that is only a name: STC's contact block "Olivia De La Rosa" (fnwords158 review); a line or cell that is only a name may drop the initial's dot, "Marittza M Adame" (South Texas's chart); in prose "Plan B Funding" would pass
-SUFFIX = r"(?:,?\s+(?:Jr\.?|Sr\.?|II|III|IV|Ph\.?\s?D\.?|Ed\.?\s?D\.?|M\.?D\.?|J\.?D\.?|MBA|M\.?S\.?|B\.?Eng\.?|M\.?Eng\.?|P\.?\s?Eng\.?|BASc|MASc|B\.?Sc\.?|M\.?Sc\.?|DBA|Esq\.?|M\.A\.|MA|M\.?Ed\.?|M\.?P\.?A\.?|MSW|Ed\.?S\.?|CPA|CMA|CFA|PMP|MPH|MFA|MSN|RN|LCSW|PHR|SPHR|SHRM-SCP|GCDF)(?!\w))*"  # whole words only: "MSEE" lost its "MS" (6z14k). CMA: "Steve Pappageorge, MBA, CMA" over his post (Moraine Valley, fnwords155 6z12r)
+LINE_NAME = NAME.replace(r"[A-Z]\.", r"[A-Z]\.?", 1).replace(f"(?:{_PARTICLE}{_SP})*", f"(?:(?:{_PARTICLE}|{_CAP_PARTICLE}){_SP})*")  # a capitalised particle too, on a line that is only a name: STC's contact block "Alex Doe"; a line or cell that is only a name may drop the initial's dot, "Sam Q Roe" (South Texas's chart); in prose "Plan B Funding" would pass
+SUFFIX = r"(?:,?\s+(?:Jr\.?|Sr\.?|II|III|IV|Ph\.?\s?D\.?|Ed\.?\s?D\.?|M\.?D\.?|J\.?D\.?|MBA|M\.?S\.?|B\.?Eng\.?|M\.?Eng\.?|P\.?\s?Eng\.?|BASc|MASc|B\.?Sc\.?|M\.?Sc\.?|DBA|Esq\.?|M\.A\.|MA|M\.?Ed\.?|M\.?P\.?A\.?|MSW|Ed\.?S\.?|CPA|CMA|CFA|PMP|MPH|MFA|MSN|RN|LCSW|PHR|SPHR|SHRM-SCP|GCDF)(?!\w))*"  # whole words only: "MSEE" lost its "MS". CMA: "Alex Doe, MBA, CMA" over his post (Moraine Valley)
 HONOR = r"(?:(?:Dr|Prof|Mr|Ms|Mrs|Mx)\.?\s+)?"
 NOT_NAME = set("""has officially stepped steps expect compensation analysis by blvd boulevard ave avenue road rd drive highway parkway suite log copy position profile vertically integrated projects effectiveness governor senator congressman representative act acts report reports offices hub directory services resources contact contacts apply news events calendar careers staff faculty students alumni tech university college community center centre office department school institute program programs campus board foundation technology artificial intelligence data science workforce president vice dean director chief associate assistant executive senior interim the news read more contact student students services academic affairs human resources learn click home about our staff faculty new state national american united north south east west county city district education learning development innovation career careers business engineering computer health online division professional continuing leadership team trustees chancellor provost professor manager coordinator chair head email phone view all meet his her their this that these those when where with from for and page press release media event events research strategic planning economic public relations information systems digital cyber security machine ai it us january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday he she we they you read share follow privacy policy site map search menu working title property management job jobs salary posting vacancy vacancies opening openings breakfast club summit webinar webinars technical pathway pathways academy academies initiative initiatives partnerships solutions lab labs designer librarian librarians sciences trades skills service aid nursing room rooms auditorium criminal therapy assisting recruit officer officers counsel excellence access equitable success audit internal institutional advancement organizational chart police lieutenant technologies assist request info my salon grooming""".split())
 _LINE_ROLE = re.compile(rf"^(?:the\s+)?(?:(?:program|project|center|centre|department|unit|division|regional|operations|office|workforce|career|academic|student|campus|site|general)[ \t]+){{0,2}}(?:{ROLE.replace('Vice |', 'Vice[ -]|')})\b", re.I)   # "Vice-President for" too, on a line of its own
@@ -35,8 +35,8 @@ def plausible_name(n):
     if not 2 <= len(toks) <= 4 or len(n) > 45: return False
     if _heading_like(toks): return False
     if any(len(t) == 1 and t.isupper() for t in n.split()[1:-1]) and (toks[0].lower() in _LETTER_LABEL or toks[-1].lower() in _COMMON or toks[-1].lower() in _LETTER_LABEL or (len(toks[-1]) > 6 and _ABSTRACT.search(toks[-1]))):
-        return False  # a dotless initial, as a chart prints "Marittza M Adame", but "Plan B Funding", "Title V Grant", "Building C Services" are labels (review 112215240022)
-    if any(t.lower() in NOT_NAME for t in toks) or n.rstrip().endswith("-"): return False  # "Tunjarnika Coleman-": a PDF cell cut the name
+        return False  # a dotless initial, as a chart prints "Alex Q Doe", but "Plan B Funding", "Title V Grant", "Building C Services" are labels
+    if any(t.lower() in NOT_NAME for t in toks) or n.rstrip().endswith("-"): return False  # "Alex Doe-": a PDF cell cut the name
     # BizTUCSON: capitals in the middle of a word make a brand. McDonald, DeShawn and O'Brien have just one.
     if any(re.search(r"[a-z].*[A-Z].*[A-Z]", part) for t in toks for part in re.split(r"[-'’]", t)): return False
     # CARES Act, NOVA Offices: one shouted word among ordinary ones is a label, not a name.
@@ -46,13 +46,13 @@ def plausible_name(n):
 
 
 def clean_name(n):
-    n = re.sub(r"^(?:(?:Join|Meet|Welcome|Contact|Email|Call|Ask|Thank|Thanks|Congratulations|Congratulate|Featuring|Hear from|With|By|Via)\s+)+(?=[A-Z])", "", n.strip())  # "Join Beth Mitchell, Career Services Director, for ..."
+    n = re.sub(r"^(?:(?:Join|Meet|Welcome|Contact|Email|Call|Ask|Thank|Thanks|Congratulations|Congratulate|Featuring|Hear from|With|By|Via)\s+)+(?=[A-Z])", "", n.strip())  # "Join Alex Doe, Career Services Director, for ..."
     n = re.sub(r"^(?:Dr|Prof|Mr|Ms|Mrs|Mx)\.?\s+", "", n)
     n = re.sub(SUFFIX + "$", "", n).strip(" ,")
     return n.title() if n.isupper() else n  # BRIAN BARNETT, as some directories print it
 
 
-HR_CODE = re.compile(r"[\s,(]+(?=[A-Z0-9]*(?:\d[A-Z]*){5})(?=[A-Z0-9]*[A-Z])[A-Z0-9]{5,12}\)?\s*$")  # an org chart's position code after the title: "Dean Business & Workforce Development 297FA059" (Germanna, fnwords82)
+HR_CODE = re.compile(r"[\s,(]+(?=[A-Z0-9]*(?:\d[A-Z]*){5})(?=[A-Z0-9]*[A-Z])[A-Z0-9]{5,12}\)?\s*$")  # an org chart's position code after the title: "Dean Business & Workforce Development 297FA059" (Germanna)
 
 
 def drop_code(t):
@@ -62,44 +62,44 @@ def drop_code(t):
 
 PHONE_TAIL = re.compile(r",?\s*\(?\d{3}\)?[ .-]?\d{3}[ .-]\d{4}(?:\s*(?:x|ext\.?)\s*\d+)?$")
 def drop_phone(t):
-    """A title without the phone cell a directory prints beside the post: "Interim Director, Workforce Development & Strategic Initiatives, 937-512-2220" (Bobo, fnwords155 review)."""
+    """A title without the phone cell a directory prints beside the post: "Interim Director, Workforce Development & Strategic Initiatives, 937-512-2220"."""
     return PHONE_TAIL.sub("", t or "").strip(" ,") if t else t
 
 
 def clean_title(t):
     t = drop_code(t.split("\n")[0])
-    # Where the post ends ("Special Assistant to the President" goes on past its "to"): "CEO of Nexeon, said:", "..., Dr Alex Groombridge, CTO" (the next person), "CEO, spearheads the ...".
+    # Where the post ends ("Special Assistant to the President" goes on past its "to"): "CEO of Nexeon, said:", "..., Dr Alex Doe, CTO" (the next person), "CEO, spearheads the ...".
     t = re.split(r"(?<![A-Z])(?<!Assist)(?<!Asst)(?<!Assoc)(?<!Exec)(?<!Coord)(?<!Dept)(?<!aka)[.;:|•]\s|\s[–—-]\s|(?<!Associates)(?<!Associate)(?<!Bachelors)(?<!Bachelor)(?<!Masters)(?<!Master)\sin\s|\s(?:said|says|who|and has|has|is|was|will|at|on)\s|(?<![Aa]ssistant)\sto\s|[\"“”(]|,\s+(?:sees|see|feels|believes|notes|adds|hopes|expects|thinks|wants|plans|looks|knows|argues|stresses)\b|,?\s(?:said|says|added|explained)\b|,\s+(?:Dr|Prof|Mr|Ms|Mrs)\.?\s|,\s+[a-z]+s\s+(?:the|a|an|its)\b|,\s+the\s+[a-z]|,\s+(?:where|which|whose|when)\b|\suntil\s|\sand\s+(?:highly|widely|also|one)\b", t)[0].strip(" ,.")
     t = re.sub(r"\b((?:co-?)?founder)\s+of\s+[a-z][a-z -]*(?:,.*)?$", r"\1", t, flags=re.I)  # "co-founder of advanced materials supplier"
     t = re.sub(r"\s+\S+@\S+.*$", "", t)  # "Interim Director jdoe@example.com": the email is no part of the post
     t = drop_phone(t)
-    t = re.sub(r"(?<=[a-z])\s+(?:Ph\.?D|M\.?B\.?A|Ed\.?D|M\.?Ed|MPA|MPH|MSW|MFA|DBA|JD)\.?$", "", t)  # a degree glued on by a catalog's next line: "Interim Vice President for Lifelong Learning and Workforce Development PhD" (MWCC, fnwords148 CC review #17, #18)
-    if len(t) > 160: t = t[:160].rsplit(" ", 1)[0].strip(" ,")  # whole words only: a cut "Inno" read as another employer. 160, not 110: UF's "Associate Vice President for ... and Executive Director of the Career Connections Center" is 120 (fnwords123 review cut it at "the Career")
+    t = re.sub(r"(?<=[a-z])\s+(?:Ph\.?D|M\.?B\.?A|Ed\.?D|M\.?Ed|MPA|MPH|MSW|MFA|DBA|JD)\.?$", "", t)  # a degree glued on by a catalog's next line: "Interim Vice President for Lifelong Learning and Workforce Development PhD" (MWCC, twice in a review)
+    if len(t) > 160: t = t[:160].rsplit(" ", 1)[0].strip(" ,")  # whole words only: a cut "Inno" read as another employer. 160, not 110: UF's "Associate Vice President for ... and Executive Director of the Career Connections Center" is 120 (a review cut it at "the Career")
     return t
 
 
-# The title sits in a lookahead: a match takes only the name, so the 150-character tail can't swallow the next "Sam Roe, director ..." in the same paragraph (fnwords41). 150, not 90: at 90 "Keith Phillips, ACCS deputy chancellor of workforce and economic development and executive director of the Alabama Training Network, said" was cut at "Netw", check() couldn't seat it, and deans3-1qq dropped him from the story that held his AI quote (rung 6z12zzzzzw); clean_title still ends the post at ", said" and at 160.
+# The title sits in a lookahead: a match takes only the name, so the 150-character tail can't swallow the next "Sam Roe, director ..." in the same paragraph. 150, not 90: at 90 "Alex Doe, ACCS deputy chancellor of workforce and economic development and executive director of the Alabama Training Network, said" was cut at "Netw", check() couldn't seat it, and one run dropped him from the story that held his AI quote; clean_title still ends the post at ", said" and at 160.
 _PATS = [
-    # An org named between the name and a lowercase post is dropped: "Kimberly Lea, Palm Beach State College dean of workforce education and development," (a PBSC news story, fnwords155 6z12r).
+    # An org named between the name and a lowercase post is dropped: "Alex Doe, Palm Beach State College dean of workforce education and development," (a PBSC news story).
     re.compile(rf"(?P<name>{HONOR}{NAME}){SUFFIX}\s*(?:,|\s[–—|-]\s)\s*(?:the\s+|an?\s+|[A-Z][\w&.-]*['’]s\s+|(?:[A-Z][\w&.'’-]*\s+){{0,5}}(?:College|University|Institute)\s+(?=[a-z]))?(?=(?P<title>(?:[A-Z][\w&'-]*\s+|of\s+|for\s+|and\s+){{0,3}}{IROLE}\b[^\n]{{0,150}}))"),
-    # The comma after a degree is allowed: "Sammi Morrill, Ph.D., serves as the ... Vice Chancellor" (Alamo, fnwords128).
+    # The comma after a degree is allowed: "Alex Doe, Ph.D., serves as the ... Vice Chancellor" (Alamo).
     re.compile(rf"(?P<name>{HONOR}{NAME}){SUFFIX},?\s+(?:is|was|serves as|served as|has been named|was named|was appointed|has been appointed|became|joined as)\s+(?:the\s+|an?\s+|as\s+)*(?:new\s+)?(?=(?P<title>(?:[A-Z][\w&'-]*\s+|of\s+|for\s+|and\s+){{0,3}}{IROLE}\b[^\n]{{0,150}}))"),
     re.compile(rf"(?<![A-Za-z] )(?P<title>{ROLE}(?:{_SP}(?:of|for){_SP}[A-Z][\w&'-]*(?:{_SP}(?:and{_SP})?[A-Z][\w&'-]*){{0,4}})?){_SP}(?P<name>(?:Dr\.\s+)?{NAME})\b(?!\s+(?:of|for)\b)"),
 ]
 
 
-_LAST_FIRST = re.compile(r"([A-Z][\w'’]+(?:-[A-Z][\w'’]+)?),\s+((?:[A-Z][a-z][\w'’-]*|[A-Z]\.)(?:\s+(?:[A-Z]\.?|[A-Z][a-z][\w'’-]*))?)")  # "Seado, Christina", "Garcia-Lopez, Ana M", "Lee, J. R." (review 112215240022)
+_LAST_FIRST = re.compile(r"([A-Z][\w'’]+(?:-[A-Z][\w'’]+)?),\s+((?:[A-Z][a-z][\w'’-]*|[A-Z]\.)(?:\s+(?:[A-Z]\.?|[A-Z][a-z][\w'’-]*))?)")  # "Doe, Jane", "Doe-Roe, Ann M", "Lee, J. R."
 
 
 _PRONOUN_WORD = r"(?:she|her|hers|he|him|his|they|them|their|theirs|ze|zir|zirs|xe|xem|xyr|any|all)"
-# A profile card's pronouns line between the name and the post: "Pronouns:" / "He/Him/His" (WMU's /directory/ profiles, fnwords157 6z12u). A label, not a post or another person.
+# A profile card's pronouns line between the name and the post: "Pronouns:" / "He/Him/His" (WMU's /directory/ profiles). A label, not a post or another person.
 _PRONOUN_LINE = re.compile(rf"\s*(?:pronouns?\s*:?\s*)?\(?{_PRONOUN_WORD}(?:\s*/\s*{_PRONOUN_WORD})+\)?\s*|\s*pronouns?\s*:?\s*", re.I)
-_STACKED_LAST_FIRST = re.compile(r"([A-Z][\w'’]+(?:[ -][A-Z][\w'’]+)?),\s+([A-Z][a-z][\w'’-]*(?:\s+(?:[A-Z]\.?|[A-Z][a-z][\w'’-]*))?)")  # a line that is only "Blanchard Smith, Korrie L": a two-word surname is fine on a line of its own
+_STACKED_LAST_FIRST = re.compile(r"([A-Z][\w'’]+(?:[ -][A-Z][\w'’]+)?),\s+([A-Z][a-z][\w'’-]*(?:\s+(?:[A-Z]\.?|[A-Z][a-z][\w'’-]*))?)")  # a line that is only "Example Smith, Jane L": a two-word surname is fine on a line of its own
 _STAFF_HEAD = re.compile(r"(?:Meet\s+(?:the|our)\s+)?([A-Z][\w&',. -]{2,60}?)\s+(?:Staff|Team|Staff Directory)")
 _UNIT_LINE = re.compile(r"(?:[A-Z][\w&'.-]*\s+){1,5}(?:Center|Centre|Studio|Services|Office|Department|Division|Hub)")
 _BARE_RANK = re.compile(r"(?:(?:Senior|Executive|Interim|Acting|Managing)\s+)*(?:Director|Dean|Vice President|Vice Chancellor|Head)")  # a heading line that names a unit: "MDC WORKS Career Studio", "Career Development Center"
 _WRAP_TAIL = re.compile(r"([A-Z][\w&'’-]*(?:\s+(?:of\s+|for\s+|and\s+|&\s+)?[A-Z][\w&'’-]*){0,2}),\s")  # the start of a line that ends a wrapped post: "Development, Henry M. Example College"
-# What shows that a long post was cut at the line's end: it stops on a joining word, or the next line opens with one or with the noun its last words wait for ("... and Workforce" / "Development, ..."). Without one of these the next line is its own: a campus and room ("Columbia Campus, Hickman 107"), a degree ("MBA, Example University"), the department again ("Workforce Development, College & Career Pathways"). Of 493 joins over 23,611 saved pages five were real cuts, and all five show it (heldout2, 6z13g).
+# What shows that a long post was cut at the line's end: it stops on a joining word, or the next line opens with one or with the noun its last words wait for ("... and Workforce" / "Development, ..."). Without one of these the next line is its own: a campus and room ("Columbia Campus, Example Hall 107"), a degree ("MBA, Example University"), the department again ("Workforce Development, College & Career Pathways"). Of 493 joins over 23,611 saved pages five were real cuts, and all five show it.
 _CUT_POST = re.compile(r"(?:\b(?:of|for|and|the)|&)$", re.I)
 _CUT_NOUN = re.compile(r"(?:Development|Programs?|Affairs|Services|Initiatives|Partnerships|Operations|Engagement|Relations|Advancement|Management)\b")
 
@@ -117,7 +117,7 @@ _CONTACT = re.compile(r"@|\bemail\b|\[email|^\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}$"
 
 
 def _broken_post(post, under):
-    """A post the page breaks over several lines, each but the last ending on a joining word: "Vice-President for" / "Academic Affairs &" / "Workforce Development" (Western Piedmont's administration page, 6z13o). The post as printed when it doesn't end that way, or when what is under it can't be the rest of it: a line in small letters, a table's row, another post, a contact, the next person."""
+    """A post the page breaks over several lines, each but the last ending on a joining word: "Vice-President for" / "Academic Affairs &" / "Workforce Development" (Western Piedmont's administration page). The post as printed when it doesn't end that way, or when what is under it can't be the rest of it: a line in small letters, a table's row, another post, a contact, the next person."""
     got = post
     for l in under:
         l = l.strip()
@@ -143,7 +143,7 @@ def _unbroken(text):
     return "\n".join(lines)
 
 
-# A directory that prints the post short: "Drew Woodrow Thurman" / "Dir, Workforce Quality & Dev", "VP Inst & Stu Svcs" (Houston CC's profile listing, fnwords157 6z12x). Only a capitalised short rank opening a line, before a comma, a capital or the line's end, is spelled out; "dir" in prose stays.
+# A directory that prints the post short: "Alex Q. Doe" / "Dir, Workforce Quality & Dev", "VP Inst & Stu Svcs" (Houston CC's profile listing). Only a capitalised short rank opening a line, before a comma, a capital or the line's end, is spelled out; "dir" in prose stays.
 _SHORT_RANK = re.compile(r"^([ \t\u00a0]*)((?:(?:Sr|Exec|Assoc|Asst|Interim|Senior|Executive|Associate|Assistant)\.?[ \t]+)*)(Dir|AVP|SVP|EVP|VP)\b\.?(?=,|[ \t]+[A-Z&]|[ \t]*$)")
 _SHORT_WORD = {"sr": "Senior", "exec": "Executive", "assoc": "Associate", "asst": "Assistant", "dir": "Director", "avp": "Associate Vice President", "svp": "Senior Vice President", "evp": "Executive Vice President", "vp": "Vice President"}
 
@@ -162,8 +162,8 @@ def _unit_cell(l):
 
 
 def _cell_name(cell, flip=False):
-    """(name, interim) when a table cell is just a person: "Richard White, Interim", "Dr. Deborah Copeland,". ("", False) otherwise.
-    flip: the cell sits in a staff list's name column, where "Seado, Christina" is Christina Seado (Palm Beach State)."""
+    """(name, interim) when a table cell is just a person: "Sam Roe, Interim", "Dr. Alex Doe,". ("", False) otherwise.
+    flip: the cell sits in a staff list's name column, where "Roe, Sam" is Sam Roe (Palm Beach State)."""
     if flip and (m := _LAST_FIRST.fullmatch(cell.strip())) and m.group(2).lower() != "interim" and not re.fullmatch(SUFFIX, ", " + m.group(2)): cell = m.group(2) + " " + m.group(1)
     bare = re.sub(r",?\s*interim\b.*$", "", cell, flags=re.I).strip(" ,")
     if bare and re.fullmatch(HONOR + LINE_NAME + SUFFIX, bare) and plausible_name(clean_name(bare)): return bare, bare != cell.strip(" ,")
@@ -171,7 +171,7 @@ def _cell_name(cell, flip=False):
 
 
 def _row_names_another(text, m):
-    """A "Role Name" match inside one cell of a margin table row whose own name sits in another cell: "Vice President Growth Expan, Provost ...      Dr. Maria Vallejo"."""
+    """A "Role Name" match inside one cell of a margin table row whose own name sits in another cell: "Vice President Growth Expan, Provost ...      Dr. Alex Doe"."""
     a = text.rfind("\n", 0, m.start()) + 1
     line = text[a:text.find("\n", a) if "\n" in text[a:] else len(text)]
     if line[:1] in " \t\u00a0": return False
@@ -181,7 +181,7 @@ def _row_names_another(text, m):
 
 
 def people_in(text, ld=(), alts=None):
-    """[{name, title, how}] on a page, one per name, with the longest title seen. Candidates, not facts: check() decides. With `alts` (a dict), every title seen for a name is kept there too, by fold(name), in page order: the longest can be the one check() can't seat ("Ms. Belinthia Berry is the Acting Dean of Workforce Development" in her bio, under the card "Belinthia Berry / Dean, Workforce Development": partial, so the dean was dropped while her associate and assistant deans were held; St. Petersburg, deans3-1pn)."""
+    """[{name, title, how}] on a page, one per name, with the longest title seen. Candidates, not facts: check() decides. With `alts` (a dict), every title seen for a name is kept there too, by fold(name), in page order: the longest can be the one check() can't seat ("Ms. Alex Doe is the Acting Dean of Workforce Development" in her bio, under the card "Alex Doe / Dean, Workforce Development": partial, so the dean was dropped while her associate and assistant deans were held; St. Petersburg)."""
     text = _plain(text)
     out = {}
     def add(name, title, how):
@@ -192,8 +192,8 @@ def people_in(text, ld=(), alts=None):
         if k not in out or len(title) > len(out[k]["title"]): out[k] = {"name": name, "title": title, "how": how}
     for p in ld: add(p["name"], p["title"], "structured")
     found = [m for pat in _PATS for m in pat.finditer(text)]
-    # Where another person begins: "Sam Roe, ..." or "Dean Jayant Anand". A title stops there, and one that opens on it ("Monica Erling, Dean Jayant Anand, Associate Dean ...") is that person's, not this one's (fnwords41).
-    def begins(m):  # a person really starts here: "Dean Jayant Anand," counts, "Professor Diagnostic Medical Imaging Radiography" and "Faculty Success System Administrator/" don't
+    # Where another person begins: "Sam Roe, ..." or "Dean Alex Doe". A title stops there, and one that opens on it ("Sam Roe, Dean Alex Doe, Associate Dean ...") is that person's, not this one's.
+    def begins(m):  # a person really starts here: "Dean Alex Doe," counts, "Professor Diagnostic Medical Imaging Radiography" and "Faculty Success System Administrator/" don't
         if not plausible_name(clean_name(m.group("name"))): return False
         if m.start("name") < m.start("title"): return True
         return not _ROLE_RE.search(m.group("name")) and re.match(r"\s*(?:[,.;:)]|\band\b|\n|$)", text[m.end("name"):]) is not None
@@ -223,40 +223,40 @@ def people_in(text, ld=(), alts=None):
         m = _STAFF_HEAD.fullmatch(re.sub(r"^The\s+", "", l.strip()))
         if m and not _ROLE_RE.search(m.group(1)) and not re.search(r"\b(?:of|for|and|the|to)$", m.group(1)) and fold(m.group(1)).split()[0] not in ("our", "the", "meet", "all", "faculty", "leadership", "support", "full", "part", "administrative"): return m.group(1)
         return ""
-    def menu_link(i, u):  # "Navigate Staff" beside "Navigate Student" in a portal menu is a link, not a staff list's heading: it named MDC's career studio director "Director, Navigate" (fnwords129, Miami Dade)
+    def menu_link(i, u):  # "Navigate Staff" beside "Navigate Student" in a portal menu is a link, not a staff list's heading: it named MDC's career studio director "Director, Navigate" (Miami Dade)
         return any(j != i and lines[j].strip() != lines[i].strip() and not head_unit(lines[j]) and re.fullmatch(re.escape(u) + r"\s+[A-Z][\w&'-]*", lines[j].strip()) for j in range(max(0, i - 8), min(len(lines), i + 9)))  # a sibling that is itself a staff heading ("Career Services Staff" twice on Boise State's page) is no menu
-    def near_unit(li):  # a unit's heading a few lines over a contact block: "MDC WORKS Career Studio" / an office / a phone line / "Yvonne Malave" / "Director" (fnwords129, Miami Dade); another person's post or name above stops the look
+    def near_unit(li):  # a unit's heading a few lines over a contact block: "MDC WORKS Career Studio" / an office / a phone line / "Alex Doe" / "Director" (Miami Dade); another person's post or name above stops the look
         for j in range(li - 1, max(-1, li - 5), -1):
             l = lines[j].strip()
             if _LINE_ROLE.match(l) or re.fullmatch(HONOR + LINE_NAME + SUFFIX, l): return ""
             if len(l) <= 60 and _UNIT_LINE.fullmatch(l) and not _ROLE_RE.search(l):
                 above = next((x.strip() for x in reversed(lines[max(0, j - 3):j]) if x.strip()), "")
-                return "" if _LINE_ROLE.match(above) else l  # a unit under another's post is that person's: "Kier Byrnes" / "Director" / "Robsham Theater Arts Center" / "Katie Dalton" (BC's staff page prints each unit under the post)
+                return "" if _LINE_ROLE.match(above) else l  # a unit under another's post is that person's: "Alex Doe" / "Director" / "Robsham Theater Arts Center" / "Sam Roe" (BC's staff page prints each unit under the post)
         return ""
     heads = [(lambda u: "" if u and menu_link(i, u) else u)(head_unit(l)) for i, l in enumerate(lines)]
     unit, units = "", []
-    for h in heads: unit = h or unit; units.append(unit)  # the nearest "<Unit> Staff" heading above a line names its unit: "The Workforce Development Center Team" over Brackman, not the "Administrative Team" under him (Cincinnati State, fnwords108)
+    for h in heads: unit = h or unit; units.append(unit)  # the nearest "<Unit> Staff" heading above a line names its unit: "The Workforce Development Center Team" over a workforce head, not the "Administrative Team" under him (Cincinnati State)
     for li, (a, b, c) in enumerate(zip(lines, lines[1:], lines[2:] + [""])):
-        unit = (near_unit(li) if _BARE_RANK.fullmatch(b.strip()) else "") or units[li]  # only a bare rank: "Project Manager" under a degree's "BFA ... Art Institute", a post under another's "Clerk III Box Office" took them (fnwords129 recheck over six cases)
+        unit = (near_unit(li) if _BARE_RANK.fullmatch(b.strip()) else "") or units[li]  # only a bare rank: "Project Manager" under a degree's "BFA ... Art Institute", a post under another's "Clerk III Box Office" took them (a recheck over six cases)
         margin, a, b, c = a[:1] not in " \t\u00a0", a.strip(), b.strip(), c.strip()
-        # A PDF table row: the name is the one cell that is a name ("Connection | Jim Bayne", "Bernadette Russell | Russell"), the post the first cell under it.
+        # A PDF table row: the name is the one cell that is a name ("Connection | Alex Doe", "Sam Roe | Roe"), the post the first cell under it.
         row = _GAP.split(a)
         if margin and len(row) > 1 and any(_LINE_ROLE.match(x) for x in row): continue  # a table row that holds its own post: the line under it is the next person's
         cells = [x for x in row if re.fullmatch(HONOR + LINE_NAME + SUFFIX, x)]
         a, b = cells[0] if len(cells) == 1 else a, _GAP.split(b)[0]
         if re.fullmatch(HONOR + LINE_NAME + SUFFIX, a) and _LINE_ROLE.match(b) and li and not gap[li] and gap[li + 1] and _LINE_ROLE.match(lines[li - 1].strip()) and len(lines[li - 1].strip()) < 160:
-            add(a, lines[li - 1].strip(), "directory"); continue  # "Vice President, Student Success" / "Shelli Allen" / blank / "Vice President, Workforce Development" / "Elisa Waldman": blocks that print the post above the name; the post under it, past the blank line, is the next person's (JCCC's cabinet page, fnwords113 review)
+            add(a, lines[li - 1].strip(), "directory"); continue  # "Vice President, Student Success" / "Alex Doe" / blank / "Vice President, Workforce Development" / "Sam Roe": blocks that print the post above the name; the post under it, past the blank line, is the next person's (JCCC's cabinet page)
         if re.fullmatch(HONOR + LINE_NAME + SUFFIX, a) and _LINE_ROLE.match(b) and len(b) < 160 and "directory" not in b.lower():  # 160: UF's "Associate Vice President for ... and Executive Director of the ... Center" is 120
-            # A post ending in a comma goes on to its unit on the next line, and a rank printed after the post turns round: "Director, Senior," / "Career and Professional Development Services" (ASU's profile pages, fnwords106).
+            # A post ending in a comma goes on to its unit on the next line, and a rank printed after the post turns round: "Director, Senior," / "Career and Professional Development Services" (ASU's profile pages).
             if b.endswith(",") and c and len(c) <= 90 and not _LINE_ROLE.match(c) and not _CONTACT.search(c) and not _cell_name(c)[0]:
                 b = b.rstrip(", ") + ", " + c
                 if inv := re.match(r"([^,]+),\s+(Senior|Associate|Assistant|Executive|Interim|Acting|Deputy|Managing)\s*,\s*(.+)$", b): b = f"{inv.group(2)} {inv.group(1)}, {inv.group(3)}"
-            # A long post the page wrapped mid-phrase, its last words opening the next line before the employer: "Associate Dean for Industry Partnerships and Workforce" / "Development, Example College of Engineering" (a college's event PDF, Mack in the fnwords123 review).
+            # A long post the page wrapped mid-phrase, its last words opening the next line before the employer: "Associate Dean for Industry Partnerships and Workforce" / "Development, Example College of Engineering" (a college's event PDF).
             elif len(b) >= 40 and not re.search(r"[,.;:)]$", b) and (w := _WRAP_TAIL.match(c)) and not _TOWN_LINE.fullmatch(c) and not _ORGISH.search(w.group(1)) and not _LINE_ROLE.match(c) and not _cell_name(c)[0] and _cut_mid_phrase(b, w.group(1)):
                 b = b + " " + w.group(1)
             b = _broken_post(b, lines[li + 2:li + 5])
-            add(a, b + (", " + unit if unit and not re.search(r"\b(?:of|for)\b|,", b) and fold(unit) not in fold(b) else ""), "directory")  # a bare post on a unit's staff list is that unit's: "Interim Executive Director" on "Continuing Education & Workforce Training Staff" (DMACC, fnwords106)
-    # A cabinet page of boxes, each the post, the name and a link word, a blank line between boxes: "Vice Chancellor for Economic Mobility and Workforce Development" / "Sammi Morrill, Ph.D." / "Profile" (Alamo's administration page, fnwords128). The rules above want the line under the name to be a post, so they read only the boxes whose link word was missing.
+            add(a, b + (", " + unit if unit and not re.search(r"\b(?:of|for)\b|,", b) and fold(unit) not in fold(b) else ""), "directory")  # a bare post on a unit's staff list is that unit's: "Interim Executive Director" on "Continuing Education & Workforce Training Staff" (DMACC)
+    # A cabinet page of boxes, each the post, the name and a link word, a blank line between boxes: "Vice Chancellor for Economic Mobility and Workforce Development" / "Alex Doe, Ph.D." / "Profile" (Alamo's administration page). The rules above want the line under the name to be a post, so they read only the boxes whose link word was missing.
     starts_at = [i for i in range(len(lines)) if i == 0 or gap[i]] + [len(lines)]
     for s0, s1 in zip(starts_at, starts_at[1:]):
         box = [l.strip() for l in lines[s0:s1]]
@@ -264,12 +264,12 @@ def people_in(text, ld=(), alts=None):
         if not re.fullmatch(HONOR + LINE_NAME + SUFFIX, box[1]) or _LINE_ROLE.match(box[1]): continue
         if len(box) == 3 and not re.fullmatch(r"(?:View\s+|Read\s+|Full\s+)?(?:Profile|Bio|Biography|More|Read More|Learn More)\.?", box[2], re.I): continue
         add(box[1], box[0], "directory")
-    # A directory that stacks "Last, First M", the email, then the post and its unit on lines of their own (Wake Tech's /directory/dept/ pages: "Blanchard Smith, Korrie L" / "[email protected]" / "Dean of Career Services" / "Career Services"). fnwords106 read no one there.
+    # A directory that stacks "Last, First M", the email, then the post and its unit on lines of their own (Wake Tech's /directory/dept/ pages: "Example Smith, Jane L" / "[email protected]" / "Dean of Career Services" / "Career Services"). One run read no one there.
     rows = [l.strip() for l in lines]
-    # A catalog's "Laflam, Jennifer (2025)" prints the year the person came; a directory may print the unit between the contact lines and the post: "Smith, Jimmy" / phone / email / "Workforce" / "Dean of Workforce Education" (Sacramento City's catalog, NTCC's directory, fnwords155 6z12r).
+    # A catalog's "Doe, Jane (2025)" prints the year the person came; a directory may print the unit between the contact lines and the post: "Roe, Sam" / phone / email / "Workforce" / "Dean of Workforce Education" (Sacramento City's catalog, NTCC's directory).
     for i, a in enumerate(rows):
         m = _STACKED_LAST_FIRST.fullmatch(re.sub(r"\s*\((?:19|20)\d{2}\)$", "", a))
-        if not m or m.group(2).lower() == "interim" or re.fullmatch(SUFFIX, ", " + m.group(2)): continue  # "Erin Tipton, EdD" is a name and its degree, not "Last, First" (a uky.edu event page gave "EdD Erin Tipton", fnwords129)
+        if not m or m.group(2).lower() == "interim" or re.fullmatch(SUFFIX, ", " + m.group(2)): continue  # "Alex Doe, EdD" is a name and its degree, not "Last, First" (a uky.edu event page gave "EdD Alex Doe")
         name = _cell_name(m.group(2) + " " + m.group(1))[0]
         j = i + 1
         while j < len(rows) and j <= i + 2 and _CONTACT.search(rows[j]): j += 1
@@ -279,11 +279,11 @@ def people_in(text, ld=(), alts=None):
         post, unit = rows[j], dept or (rows[j + 1] if j + 1 < len(rows) else "")
         if unit and _unit_cell(unit) and fold(unit) not in fold(post) and not (dept and re.search(r"\b(?:of|for)\b|,", post)): post += ", " + unit  # a unit printed before a post that already says of what is no part of it: "Director of CE and Corporate Training" under "Continuing Education & Corporate Training"
         add(name, post, "directory")
-    # A catalog of labelled fields, a blank line between them: "Name Gina De Rosier Cook" / "Position Dean of Workforce Development & Continuing Ed" (Elgin's administrators, fnwords155 6z12r). The label says it is a name, so four words pass ("De" is no particle here).
+    # A catalog of labelled fields, a blank line between them: "Name Jane De Roe Doe" / "Position Dean of Workforce Development & Continuing Ed" (Elgin's administrators). The label says it is a name, so four words pass ("De" is no particle here).
     for a, b in zip(rows, rows[1:]):
         m, n = re.fullmatch(r"Name:?\s+(.+)", a), re.fullmatch(r"(?:Position|Title|Job Title):?\s+(.+)", b)
         if m and n and re.fullmatch(HONOR + rf"{_W}(?:{_SP}(?:[A-Z]\.?|{_W})){{1,3}}" + SUFFIX, m.group(1)) and _LINE_ROLE.match(n.group(1)) and len(n.group(1)) < 160: add(m.group(1), n.group(1), "directory")
-    # A staff list that prints the post above the name and the email under it: "Director, Career Center" / "Audrey Cooper" / "jdoe@example.com", or with a unit line between, "Associate Director" / "Employer Relations" / "Joseph Pietromonico" (TCNJ, fnwords106). The email line is what says the post belongs to the name above it, not the name below.
+    # A staff list that prints the post above the name and the email under it: "Director, Career Center" / "Alex Doe" / "jdoe@example.com", or with a unit line between, "Associate Director" / "Employer Relations" / "Sam Roe" (TCNJ). The email line is what says the post belongs to the name above it, not the name below.
     for i, a in enumerate(rows):
         if not _LINE_ROLE.match(a) or len(a) >= 160: continue
         for k in (1, 2):
@@ -291,12 +291,12 @@ def people_in(text, ld=(), alts=None):
             nm, mid = rows[i + k], rows[i + 1:i + k]
             if not re.fullmatch(HONOR + LINE_NAME + SUFFIX, nm) or any(_LINE_ROLE.match(x) or len(x) >= 160 or _cell_name(x)[0] for x in mid): continue
             add(nm, a + "".join(", " + x for x in mid), "directory")
-    # A table row at the margin, "Interim Associate Vice President ...      Dr. Holly Bennett      Bennett, Holly": post and name side by side in the first two cells. An indented row is an org chart's boxes, where the cells beside each other are different people's.
-    # A staff list whose section header holds the post, "Title: Dean,      Name      Email to:" (Palm Beach State): each row under it gives the unit, then the name ("Health Sciences, LW      Dr. Alphonso Baldwin"). A header ending in a comma wants the unit after it; without one the post is whole.
+    # A table row at the margin, "Interim Associate Vice President ...      Dr. Alex Doe      Doe, Alex": post and name side by side in the first two cells. An indented row is an org chart's boxes, where the cells beside each other are different people's.
+    # A staff list whose section header holds the post, "Title: Dean,      Name      Email to:" (Palm Beach State): each row under it gives the unit, then the name ("Health Sciences, LW      Dr. Alex Doe"). A header ending in a comma wants the unit after it; without one the post is whole.
     head, email, prev = None, False, ""
     for line in text.split("\n"):
         cells = _GAP.split(line.strip()) if line[:1] not in " \t\u00a0" else []
-        if len(cells) == 1 and not prev.strip(): head = None  # a lone heading after a blank line ("Campus Contacts") ends the section: the rows after it are not the header's post (review 112215240022). Blank lines and lone wrapped words ("Groves") also fall inside a section, so neither alone ends it.
+        if len(cells) == 1 and not prev.strip(): head = None  # a lone heading after a blank line ("Campus Contacts") ends the section: the rows after it are not the header's post. Blank lines and lone wrapped words ("Groves") also fall inside a section, so neither alone ends it.
         prev = line
         if any(x.lower() == "name" for x in cells[1:3]):  # the header row (`_plain` has already dropped its "Title:" label)
             first = re.sub(r"^title\s*:\s*", "", cells[0], flags=re.I)  # a header on the page's first line keeps its label
@@ -305,7 +305,7 @@ def people_in(text, ld=(), alts=None):
             continue
         if head and len(cells) >= 2 and not _LINE_ROLE.match(cells[0]) and not _cell_name(cells[0])[0]:
             at = next((i for i, x in enumerate(cells[1:3], 1) if _cell_name(x, True)[0]), None)
-            if at and email and not any(_LAST_FIRST.fullmatch(x.strip()) for x in cells[at:at + 2]): at = None  # under an "Email to:" header each row prints "Last, First" beside the name; a row without it ("Main Campus  John Carter  561-555-1212") is no longer the header's list
+            if at and email and not any(_LAST_FIRST.fullmatch(x.strip()) for x in cells[at:at + 2]): at = None  # under an "Email to:" header each row prints "Last, First" beside the name; a row without it ("Main Campus  Alex Doe  555-555-0100") is no longer the header's list
             if at:
                 name, interim = _cell_name(cells[at], True)
                 post = head.rstrip(", ") + (", " + cells[0] if head.endswith(",") else "")
@@ -313,19 +313,19 @@ def people_in(text, ld=(), alts=None):
         if len(cells) >= 2:
             for a, b in (cells[:2], cells[1::-1]):
                 if re.fullmatch(HONOR + LINE_NAME + SUFFIX, a) and _LINE_ROLE.match(b) and len(b) < 160: add(a, b, "directory")
-            # "Controller      Finance      James Duffie      Duffie, James      District @ LW": the post first, a unit between, and one cell further on the only name (Palm Beach State's staff list).
-            # "Chief Information Officer      Information Technology      Libutti, Kenneth      Libutti, Kenneth": the name column may print "Last, First", and the email column repeats it.
+            # "Controller      Finance      Alex Doe      Doe, Alex      District @ LW": the post first, a unit between, and one cell further on the only name (Palm Beach State's staff list).
+            # "Chief Information Officer      Information Technology      Doe, Alex      Doe, Alex": the name column may print "Last, First", and the email column repeats it.
             # A unit cell can have a name's shape ("Information Technology"), so the first two cells are checked as people, not by shape.
-            # A "Last, First" cell counts only where no cell prints the name the plain way: "Jamie Smith      Smith, James" is one person.
+            # A "Last, First" cell counts only where no cell prints the name the plain way: "Jim Doe      Doe, James" is one person.
             names = list(dict.fromkeys(clean_name(n) for n in (_cell_name(x)[0] for x in cells[2:]) if n)) or list(dict.fromkeys(clean_name(n) for n in (_cell_name(x, True)[0] for x in cells[2:]) if n))
             # The unit cell has words: "Registrar's Office      1522      105 ATLC REG      Upward Bound      4853" is a phone list of offices (Cincinnati State).
             if len(names) == 1 and _LINE_ROLE.match(cells[0]) and len(cells[0]) < 160 and not any(_cell_name(x)[0] for x in cells[:2]) and re.search(r"[A-Za-z]{2}", cells[1]) and not re.match(r"\d", cells[1]):
                 post = cells[0]
-                inv = re.fullmatch(r"([^,]+),\s+(Associate|Assistant|Vice|Executive|Senior|Deputy|Interim|Acting|Managing)", post)  # "Director, Associate": a list sorted by the post word. Only a rank word turns round; "Dean, Students" stays as printed, not "Students Dean" (review 112215240022)
+                inv = re.fullmatch(r"([^,]+),\s+(Associate|Assistant|Vice|Executive|Senior|Deputy|Interim|Acting|Managing)", post)  # "Director, Associate": a list sorted by the post word. Only a rank word turns round; "Dean, Students" stays as printed, not "Students Dean"
                 if inv and _ROLE_RE.fullmatch(inv.group(1)): post = inv.group(2) + " " + inv.group(1)
                 if (_ROLE_RE.fullmatch(post) or len(post.split()) <= 2) and not _LINE_ROLE.match(cells[1]) and not re.fullmatch(r"[A-Z]{2,6}(?:,\s*[A-Z]{2,6})*", cells[1]): post += ", " + cells[1].rstrip(" &,-–")  # "Director      eLearning": the unit cell says director of what (not a code like "CCE")
                 add(names[0], post, "directory")
-    # A "Role Name" read whose name is the tail of a post the page prints whole for someone else: "Associate Vice Chancellor of Workforce Training Network" under Patricia Parma gave a person "Training Network" (Alamo's NLC catalog, fnwords129).
+    # A "Role Name" read whose name is the tail of a post the page prints whole for someone else: "Associate Vice Chancellor of Workforce Training Network" under Alex Doe gave a person "Training Network" (Alamo's NLC catalog).
     posts = [fold(v["title"]) for v in out.values()]
     for k, v in list(out.items()):
         if v["how"] == "prose" and any(fold(v["title"] + " " + v["name"]) in t for t in posts): del out[k]
@@ -344,29 +344,29 @@ def name_regex(name):
     if not toks: return re.compile(r"(?!)")
     if len(toks) < 2: return re.compile(rf"(?<![\w-]){re.escape(toks[0])}(?![\w-])")
     first, last, middles = re.escape(toks[0]), re.escape(toks[-1]), {t[0] for t in toks[1:-1]}
-    edge = r"(?<!\w)(?<!\w-)"   # a dash that opens the line or follows a space is a signature's, "-Serge Theriault, President"; one inside a word ("Mary-Jane Doe") isn't (6z14n)
+    edge = r"(?<!\w)(?<!\w-)"   # a dash that opens the line or follows a space is a signature's, "-Alex Doe, President"; one inside a word ("Mary-Jane Doe") isn't
     only = rf"(?=[{''.join(re.escape(c) for c in sorted(middles))}])" if middles else ""
     return re.compile(rf"{edge}{first}(?:\s+{only}(?!and\b|or\b)[\w.'-]+){{{{0,2}}}}?\s+{last}(?![\w-])|{edge}{last},\s+{first}(?![\w-])".replace("{{", "{").replace("}}", "}"))
 
 
 def person_key(name):
-    """One key for one person: Justin H. Lonon and Justin Lonon are the same row."""
+    """One key for one person: Alex Q. Doe and Alex Doe are the same row."""
     toks = [t for t in fold(clean_name(name)).split() if len(t.strip(".")) > 1]
     return f"{toks[0]} {toks[-1]}" if len(toks) >= 2 else fold(name)
 
 
 def term_regex(term):
-    """A term as whole words in folded text, so AI doesn't match training or villain. A last word of 3 or more letters also takes its plural: career finds Careers, internship finds Internships, agency finds agencies (fnwords36: Director of Careers failed role_focus career). Short acronyms stay exact, and a short one inside an apostrophe-joined word is not it."""
+    """A term as whole words in folded text, so AI doesn't match training or villain. A last word of 3 or more letters also takes its plural: career finds Careers, internship finds Internships, agency finds agencies (Director of Careers failed role_focus career). Short acronyms stay exact, and a short one inside an apostrophe-joined word is not it."""
     t = fold(term)
     m = re.search(r"([a-z]{3,})$", t)
-    if not m: return re.compile(rf"(?<![\w])(?<!\w'){re.escape(t)}(?![\w])(?!'(?!s\b)\w)")   # not inside a name joined by apostrophes: "Amber Ka'ai'ai" in a committee roster lent Burroughs 'AI' (fnwords115); "AI's" still counts
+    if not m: return re.compile(rf"(?<![\w])(?<!\w'){re.escape(t)}(?![\w])(?!'(?!s\b)\w)")   # not inside a name joined by apostrophes: "Alex Do'ai'ai" in a committee roster lent a career head 'AI'; "AI's" still counts
     stem = t[:-1] if t.endswith("y") and t[-2:-1] not in "aeiou" else t
     tail = "(?:y|ies)" if stem != t else ("(?:es)?" if t.endswith(("s", "x", "z", "ch", "sh")) else "s?")
     return re.compile(rf"(?<![\w]){re.escape(stem)}{tail}(?![\w])")
 
 
 def named_not_person(text, name):
-    """True when the name shows up here only as part of something named after someone: the Fannie Mitchell Executive Director, Jane Doe Hall. A name with a title on the next line is a person: that's how staff pages are laid out."""
+    """True when the name shows up here only as part of something named after someone: the Alex Doe Executive Director, Jane Doe Hall. A name with a title on the next line is a person: that's how staff pages are laid out."""
     low = fold(text)
     ms = list(name_regex(name).finditer(low))
     def named(m):
@@ -410,7 +410,7 @@ _LABEL = re.compile(r"\n[ \t]*(?:(?:job|current)\s+)?(?:title|position|role|desi
 _LABEL_ALONE = re.compile(r"\n[ \t\xa0]*(?:name|(?:(?:job|current)\s+)?(?:title|position|role|designation))[ \t]*:?[ \t\xa0]*(?=\n)", re.I)
 
 
-# "Hello Prospective Student," ends a letter's greeting, not a wrapped sentence: beside a staff list, it joined the first entry (Gerard, Pitt CC, 6z14f).
+# "Hello Prospective Student," ends a letter's greeting, not a wrapped sentence: beside a staff list, it joined the first entry (a workforce head, Pitt CC).
 _GREETING = re.compile(r"(?:^|\s\s|\t)(?:Hello|Dear|Hi|Greetings)\b[^,.;:]{0,40},$")
 
 
@@ -421,7 +421,7 @@ def _page_lines(text, starts=False):
     for block in re.split(r"\n\s*\n", _plain(text)):
         lines = [l.strip() for l in block.split("\n") if l.strip()]
         for k, line in enumerate(lines):
-            if len(lines) > 1 and out and out[-1] is not None and not _GREETING.search(out[-1][-80:]) and (re.match(r"[a-z(]", line) or re.search(r"(?:\b(?:and|or|of|the|for|in|at|to|with|said)|,)$", out[-1]) or (";" in out[-1] and not re.search(r"[.;:!?\"”)]$", out[-1]))): out[-1] += " " + line  # a caption's "Name, Post; Name, Post" list wrapped mid-post (CCAC, fnwords131)
+            if len(lines) > 1 and out and out[-1] is not None and not _GREETING.search(out[-1][-80:]) and (re.match(r"[a-z(]", line) or re.search(r"(?:\b(?:and|or|of|the|for|in|at|to|with|said)|,)$", out[-1]) or (";" in out[-1] and not re.search(r"[.;:!?\"”)]$", out[-1]))): out[-1] += " " + line  # a caption's "Name, Post; Name, Post" list wrapped mid-post (CCAC)
             else: out.append(line); first.append(k == 0)
         out.append(None); first.append(None)
     kept = [(l, f) for l, f in zip(out, first) if l is not None]
@@ -430,7 +430,7 @@ def _page_lines(text, starts=False):
 
 
 def _sentences(line):
-    """A line cut into sentences, not at Dr. or Inc. or an initial; an all-capital name of three letters or more ends one ("... director of Career Services at UNLV. “It's ...", hop 10)."""
+    """A line cut into sentences, not at Dr. or Inc. or an initial; an all-capital name of three letters or more ends one ("... director of Career Services at UNLV. “It's ...")."""
     out, at = [], 0
     for m in re.finditer(r"(?:(?<=[a-z0-9)])|(?<=\b[A-Z]{3})|(?<=[A-Z]{4}))[.!?]\s+(?=[A-Z\"“])", line):
         word = re.search(r"[A-Za-z]+$", line[at:m.start()])
@@ -529,13 +529,13 @@ def title_on(text, name, title, org=""):
     return best[1], quote, below
 
 
-# A verb right after "Name, Title," says what this person did; a capitalised word there would be another employer (folded text loses case, so only known verbs and -ed words count). "also" may stand before the verb: "..., the director of facilities at UCI Health, also spoke to" (6z14i).
+# A verb right after "Name, Title," says what this person did; a capitalised word there would be another employer (folded text loses case, so only known verbs and -ed words count). "also" may stand before the verb: "..., the director of facilities at UCI Health, also spoke to".
 _VERB_AFTER = re.compile(r",\s*(?:also\s+)?(?:spoke|said|says|leads|runs|opened|told|wrote|added|noted|stated|explained|announced|welcomed|presented|discussed|introduced|praised|launched|led|oversees|joined|was (?:appointed|named|elected|selected|invited|honou?red|recogni[sz]ed)|is (?:a|an|the|responsible|leading)|responsible for|addresses|speaks|presents|welcomes|greets|accepts|receives|delivers|congratulates|discusses|highlights|has (?:led|been|served|worked|overseen|built|helped)|will (?:lead|serve|speak|present|oversee|join)|who (?:leads|oversees|is|has|will|serves|directs)|offers|shares|brings|explains|adds|notes|believes|serves|recalls|recalled)\b|,\s*(?:also\s+)?(?!(?:college|university|school|institute)\b)[a-z]{3,}ed\s+(?!college\b|university\b)")
 
 
-_GIVEN_END = re.compile(r"\s+(?:at|with|from)\s+(?:the\s+)?[A-Z]|[,;.:()\n|–—]|\s-\s|\s+(?:who|which|whose|since|where|when)\s")  # a relative clause ends the post: "director of alumni career and professional development who joined UTAA in 2021" read its "joined" and "2021" as unit words (Spaulding, fnwords155 review)
+_GIVEN_END = re.compile(r"\s+(?:at|with|from)\s+(?:the\s+)?[A-Z]|[,;.:()\n|–—]|\s-\s|\s+(?:who|which|whose|since|where|when)\s")  # a relative clause ends the post: "director of alumni career and professional development who joined UTAA in 2021" read its "joined" and "2021" as unit words
 def title_given(text, name):
-    """The post a page prints right after the person's name ("Cheryl Rotyliano, Senior Associate Director of Market Readiness and Employment at the Wake Forest ..."), up to an employer, a comma or a stop; the first such with a role word, or ''."""
+    """The post a page prints right after the person's name ("Alex Doe, Senior Associate Director of Market Readiness and Employment at the Wake Forest ..."), up to an employer, a comma or a stop; the first such with a role word, or ''."""
     rx = re.compile(name_regex(name).pattern, re.I)
     for m in rx.finditer(str(text or "")):
         rest = re.match(r"\s*,\s*(?:the\s+|our\s+)?", text[m.end():m.end() + 4])
@@ -549,7 +549,7 @@ def title_given(text, name):
 
 _BEFORE_WORD = re.compile(r"(?:[A-ZÀ-Þ][\w'’&-]*|of|for|and|the|&|in)$")
 def title_before(text, name):
-    """The post a page prints right before the person's name, as a news story does: "Vice President and Provost of Academic Affairs and Economic Development Anahid Petrosian, Ph.D., said" (South Texas College, fnwords148 review). The capitalised run ending at the name, from its first rank or role word, on one line; the first such with a role word, or ''."""
+    """The post a page prints right before the person's name, as a news story does: "Vice President and Provost of Academic Affairs and Economic Development Alex Doe, Ph.D., said" (South Texas College). The capitalised run ending at the name, from its first rank or role word, on one line; the first such with a role word, or ''."""
     rx = re.compile(name_regex(name).pattern, re.I)
     for m in rx.finditer(str(text or "")):
         line = text[:m.start()].rsplit("\n", 1)[-1][-160:]
@@ -579,7 +579,7 @@ def _own(org, phrase):
     noise = ORG_NOISE - {"state"}
     org_toks = set(re.findall(r"[a-z0-9]+", fold(org)))
     words = [t for t in re.findall(r"[a-z0-9]+", fold(org_core(org))) if t not in noise]
-    words = [t for t in words if t not in ("inc", "ltd", "llc", "corp", "corporation", "limited", "ltee")] or words   # "co-owners of Acme Dairy" for Acme Dairy Ltd. (6z14n)
+    words = [t for t in words if t not in ("inc", "ltd", "llc", "corp", "corporation", "limited", "ltee")] or words   # "co-owners of Acme Dairy" for Acme Dairy Ltd.
     initials = "".join(t[0] for t in re.findall(r"[a-z0-9]+", fold(org)) if t not in ("the", "of", "and", "at", "for", "in"))
     for p in (fold(phrase), re.sub(r"\b(?:college|school|department|division|office|center|centre|institute|faculty) of\b.*$", "", fold(phrase))):
         toks = re.findall(r"[a-z0-9]+", re.sub(r"['’]s\b", "", p))
@@ -589,16 +589,16 @@ def _own(org, phrase):
 
 
 _SAID = r"(?:said|says|added|adds|noted|notes|explained|explains|stated|shared|shares|according to)"
-# Letters after a name that are a licence or degree. A closed list: any other capitals there may be an employer ("Jane Doe, IBM, director of ...") (6z14k).
+# Letters after a name that are a licence or degree. A closed list: any other capitals there may be an employer ("Jane Doe, IBM, director of ...").
 _CREDS = re.compile(r"^(?:,?\s*(?:Ph\.?\s?D|Ed\.?\s?D|M\.?D|P\.?E|MBA|MPH|MHA|MPA|MSEE|MSME|M\.?S|RN|CHFM|CHC|CHSP|CHESP|FASHE|SASHE|SrHE|FACHE|CEM|CEFP|CFM|PMP|AIA|FAIA|LEED(?:\s(?:AP|GA)(?:\s(?:BD|ID|O)\+[CM])?)?)\b\.?(?=\s*,))+,\s*")
-_THEIR = re.compile(r"^the\s+(?:health\s+)?(?:system|hospital|college|university|organi[sz]ation|company|school|district|institution)['’]s\s+", re.I)   # "says Beth Schenk, the system's chief environmental stewardship officer": the employer the story is about (6z14k)
+_THEIR = re.compile(r"^the\s+(?:health\s+)?(?:system|hospital|college|university|organi[sz]ation|company|school|district|institution)['’]s\s+", re.I)   # "says Alex Doe, the system's chief environmental stewardship officer": the employer the story is about
 
 
 _END_PHONE = re.compile(r"(?:\(?\b\d{3}\)?[ .-]?)?\b\d{3}[ .-]\d{4}$")
 
 
 def _no_leaders(text, rx):
-    """A printed staff list runs dots, or the unreadable marks a PDF gives for them, from the post to a phone number (Gerard, Pitt CC, 6z14f): cut the name's own line at the dots.
+    """A printed staff list runs dots, or the unreadable marks a PDF gives for them, from the post to a phone number (a workforce head, Pitt CC): cut the name's own line at the dots.
     Only a line with both the name and a post: in "Jane Doe ..... 555-0100" over "Dean of Students ..... 555-0101" the phones are what keep two entries apart."""
     out = text.split("\n")
     for i, line in enumerate(out):
@@ -620,7 +620,7 @@ _PEOPLE_HEAD = re.compile(r"(?:(?:meet\s+)?(?:the|our)\s+)?(?:(?:senior|executiv
 
 
 def _posts_first(lines, i):
-    """Is the name at i in a staff list that prints each post over its name? From a heading like "Leadership" the lines must run post, name, post, name for three people or more and stop after a name with no post under it. A list that prints the name first ends on a post (6z14n)."""
+    """Is the name at i in a staff list that prints each post over its name? From a heading like "Leadership" the lines must run post, name, post, name for three people or more and stop after a name with no post under it. A list that prints the name first ends on a post."""
     def pair(k): return k > 0 and _alone_name(lines[k]) and len(lines[k - 1].split()) <= 8 and not _alone_name(lines[k - 1]) and not _PEOPLE_HEAD.fullmatch(lines[k - 1])
     top = end = i
     while pair(top) and top >= 2 and not _PEOPLE_HEAD.fullmatch(lines[top - 2]): top -= 2
@@ -635,7 +635,7 @@ _PLURAL_POST = re.compile(r"\b(owner|founder|president|director|partner|principa
 
 
 def couple_slot(text, name, title, org=""):
-    """(the line, the second person's full name) where two people who share a surname sign with one plural post: "- Bruce and Sharon Vandenberg, Co-Owners, Mariposa Dairy Ltd." gives each of them Co-Owner. The line must hold nothing else, the post must be the claim's whole title in the plural, and a body after it must be the org (6z14n)."""
+    """(the line, the second person's full name) where two people who share a surname sign with one plural post: "- Sam and Alex Doe, Co-Owners, Mariposa Dairy Ltd." gives each of them Co-Owner. The line must hold nothing else, the post must be the claim's whole title in the plural, and a body after it must be the org."""
     want = [t for t in fold(clean_name(name)).split() if t.strip(".")]
     for line in _page_lines(text):
         m = _COUPLE.fullmatch(line)
@@ -648,7 +648,7 @@ def couple_slot(text, name, title, org=""):
 
 
 def french_slot(text, name, title, org=""):
-    """"... avec Stéphane Brown, le président d'Euroverre": the article, the claim's whole title, then the org itself. After "de" the post could be someone else's ("le fils de ..."), so only a name that opens its sentence or follows avec, par, selon or et counts (6z14n)."""
+    """"... avec Stéphane Brown, le président d'Euroverre": the article, the claim's whole title, then the org itself. After "de" the post could be someone else's ("le fils de ..."), so only a name that opens its sentence or follows avec, par, selon or et counts."""
     post = fold(title).strip(" .")
     if not post or not org: return ""
     rx = re.compile(name_regex(name).pattern)
@@ -670,9 +670,9 @@ def title_slot(text, name, title, org=""):
     rx = re.compile(name_regex(name).pattern, re.I)
     text = _no_leaders(re.sub(r" {40,}", " " * 40, text), rx)   # 20,000 spaces in a row took 4 seconds
     lines, opens = _page_lines(text, starts=True)
-    # A bare post on a staff list took its unit from the heading above it ("Director/Senior Business Manager" under "The Workforce Development Center Team", Cincinnati State, fnwords108): the card prints the post alone.
+    # A bare post on a staff list took its unit from the heading above it ("Director/Senior Business Manager" under "The Workforce Development Center Team", Cincinnati State): the card prints the post alone.
     base, _, unit = title.rpartition(", ")
-    bare_post = fold(base).strip(" .") if base and any((_STAFF_HEAD.fullmatch(re.sub(r"^The\s+", "", l.strip())) and fold(unit) in fold(l)) or (_UNIT_LINE.fullmatch(l.strip()) and fold(l.strip()) == fold(unit)) for l in text.split("\n")) else ""  # or under the unit's own heading line ("MDC WORKS Career Studio", fnwords129)
+    bare_post = fold(base).strip(" .") if base and any((_STAFF_HEAD.fullmatch(re.sub(r"^The\s+", "", l.strip())) and fold(unit) in fold(l)) or (_UNIT_LINE.fullmatch(l.strip()) and fold(l.strip()) == fold(unit)) for l in text.split("\n")) else ""  # or under the unit's own heading line ("MDC WORKS Career Studio")
     def role(candidate, appt=False, exact=False):
         candidate = long_form(fold(candidate)).strip(" .")
         candidate = re.sub(r"^(?:the|a|an)\s+", "", candidate)
@@ -694,12 +694,12 @@ def title_slot(text, name, title, org=""):
             if not tail or tail == ".": return True
             if exact: continue   # nothing at all between the post and what follows it
             if re.fullmatch(r"since (?:19|20)\d\d\.?", tail): return True
-            if HR_CODE.fullmatch(" " + tail.upper()): return True  # an org chart's position code after the post: "Dean Business & Workforce Development 297FA059" (Germanna, fnwords82)
+            if HR_CODE.fullmatch(" " + tail.upper()): return True  # an org chart's position code after the post: "Dean Business & Workforce Development 297FA059" (Germanna)
             # A directory card's tags run on with no space after the comma: "Dean / Business & Workforce Development,Administration".
             if re.fullmatch(r",[a-z][a-z &-]{2,40}", tail): return True
             if tail.startswith(("|", "—", "–")) and "@" in tail: return True
             if _VERB_AFTER.match(tail): return True
-            if re.match(r"[–—-]\s", tail) and _VERB_AFTER.match("," + tail[1:]): return True  # "Jane Doe – TCC's dean of workforce training – said" (6z14k)
+            if re.match(r"[–—-]\s", tail) and _VERB_AFTER.match("," + tail[1:]): return True  # "Jane Doe – TCC's dean of workforce training – said"
             # An appointment sentence names the unit the post sits in: "... appointed Dean within the College of X."
             if appt and re.fullmatch(r",\s*[a-z][\w ,&'-]{2,80}\.?", tail): return True  # the unit's name continues past a comma
             if appt and re.fullmatch(r"(?:within|in|at)\s+(?:the\s+)?[\w ,&'-]{3,120}\.?", tail): return True
@@ -709,13 +709,13 @@ def title_slot(text, name, title, org=""):
             if at and (_own(org, at.group(1)) or _own(org, re.sub(r"\s+in\s+[a-z.]+(?:\s[a-z.]+)?$", "", at.group(1)))) and (not rest.strip(" .") or _VERB_AFTER.match("," + rest)): return True
             place, _, rest = tail.lstrip(",").partition(",")  # "Chief Learning Officer, Cuyahoga Community College"
             if tail.startswith(",") and _own(org, place) and len(place.split()) <= 8 and (not rest.strip(" .") or _VERB_AFTER.match("," + rest)): return True
-            dot = re.fullmatch(r"[·•|]\s*(.+?)\.?", tail)   # "Founder, President & CEO · Foreseeson Technology Inc." under a speaker's name (6z14n)
+            dot = re.fullmatch(r"[·•|]\s*(.+?)\.?", tail)   # "Founder, President & CEO · Foreseeson Technology Inc." under a speaker's name
             if dot and len(dot.group(1).split()) <= 8 and _own(org, dot.group(1)): return True
             # A title cut at 110 characters ends early: the rest of the post, then the org itself, with no comma between.
             cut = re.fullmatch(r"[\w&'’ -]{1,60}?(?:\s(?:at|of|with)\s+(?:the\s+)?([\w&'’ -]+?))?\.?", tail)
             if len(title) >= 100 and cut and cut.group(1) and _own(org, cut.group(1)): return True
             if len(title) >= 100 and org and re.fullmatch(r"[\w&'’ -]{1,60}\.?", tail) and set(re.findall(r"[a-z0-9]+", tail)) <= set(re.findall(r"[a-z0-9]+", fold(org))): return True
-            # ... or just the rest of the post's own words: "... Executive Director of the Career" + " Connections Center" (UF's directory, fnwords30). Words that name an employer are not the post.
+            # ... or just the rest of the post's own words: "... Executive Director of the Career" + " Connections Center" (UF's directory). Words that name an employer are not the post.
             if len(title) >= 100 and re.fullmatch(r"[\w&'’ -]{1,40}\.?", tail) and len(tail.split()) <= 4 and not re.search(r"\b(?:at|with|from|university|college|school|institute|inc|llc|ltd|corp|company|group|foundation|formerly|previously)\b", tail): return True
             acr = re.fullmatch(r"\(([a-z&]{2,10})\)\.?", tail)  # "Information Technology Services (ITS)": the initials of the post's last words
             if acr and "".join(w[0] for w in re.findall(r"[a-z]+", candidate[:m.end()]) if w not in ("of", "and", "the", "for"))[-len(acr.group(1).replace("&", "")):] == acr.group(1).replace("&", ""): return True
@@ -725,7 +725,7 @@ def title_slot(text, name, title, org=""):
             extension = re.sub(r"^(?:of|for|and)\s+", "", tail)
             ws = set(re.findall(r"[\w-]+", extension))
             if tail.startswith(("of ", "for ", "and ")) and ws and ws <= POST_WORDS and not ws & {"emeritus", "emerita", "student", "member", "day"}: return True
-            # "Vice President, Institutional Advancement and Workforce Development." (Middlesex, fnwords131): the unit after a comma, all post words, to the sentence's end.
+            # "Vice President, Institutional Advancement and Workforce Development." (Middlesex): the unit after a comma, all post words, to the sentence's end.
             if re.fullmatch(r",\s*[a-z][a-z &-]{2,80}\.?", tail) and len(ws) <= 8 and ws and ws <= POST_WORDS and not ws & {"emeritus", "emerita", "student", "member", "day", "former", "retired", "assistant", "associate", "secretary"}: return True  # "Dean of Students, Executive Assistant": the dean's assistant
         return False
     toks = [t for t in fold(clean_name(name)).split() if len(t.strip(".")) > 1]
@@ -733,7 +733,7 @@ def title_slot(text, name, title, org=""):
     then = re.compile(rf"^(?:she|he|they|{re.escape(toks[-1]) if toks else 'she'})\s+(?:is|serves as|has been)\s+(.*)$", re.I)
     contact = re.compile(r"\s*(?:[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\+?[\d(][\d ().-]{6,}\d)\s*$")
     def contact_line(line):
-        # One item, or several on the one line: "jdoe@example.com (608) 555-0100" (Madison College's directory, 6z12x).
+        # One item, or several on the one line: "jdoe@example.com (608) 555-0100" (Madison College's directory).
         item = r"(?:[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\[email\s*protected\]|\+?[\d(][\d ().-]{6,}\d)"
         return bool(re.fullmatch(r"\s*(?:(?:e-?mail|phone|tel|fax|contact)\b.*|" + item + r"(?:\s*[|,;/]?\s*" + item + r")*)\s*", line, re.I))  # "[email protected]": Cloudflare hides the address (Wake Tech, ASU)
     for i, line in enumerate(lines):
@@ -757,24 +757,24 @@ def title_slot(text, name, title, org=""):
             # '"...," said Dr. Jane Doe, Dean ...': what was quoted is not the slot; what follows "said" is.
             quoted = re.fullmatch(r"(?:.*[\"”’,]\s*)?" + _SAID + r"\s*(.*)", head, flags=re.I | re.S)
             if quoted: head = quoted.group(1).strip()
-            head = re.sub(r"^(?:[—–-]+|(?:.*[\s,.])?(?:please\s+)?contact\b)\s*", "", head, flags=re.I | re.S).strip()  # "—Jane Doe, Dean", "contact Jane Doe, Dean, at ...", "visit the website or contact Jane Doe, Dean, at 555-..." (Century, fnwords131)
+            head = re.sub(r"^(?:[—–-]+|(?:.*[\s,.])?(?:please\s+)?contact\b)\s*", "", head, flags=re.I | re.S).strip()  # "—Jane Doe, Dean", "contact Jane Doe, Dean, at ...", "visit the website or contact Jane Doe, Dean, at 555-..." (Century)
             head = re.sub(r"^(?:said\s+)?(?:Dr|Prof|Mr|Ms|Mrs)\.?$", "", head, flags=re.I).strip()
             if head.lower() == "said": head = ""
             raw = tail
-            tail = re.sub(rf"^\s*{SUFFIX}", "", " " + tail).strip()  # "Robert Earl, Jr., Director, ..." (BMCC, fnwords131): the comma before Jr. too
-            if tail != raw: tail = re.sub(r"^,\s*(?=(?:is|serves as|has been|was|currently)\b)", "", tail)  # "Sammi Morrill, Ph.D., serves as ..." (Alamo): no comma left before the verb
+            tail = re.sub(rf"^\s*{SUFFIX}", "", " " + tail).strip()  # "Sam Roe, Jr., Director, ..." (BMCC): the comma before Jr. too
+            if tail != raw: tail = re.sub(r"^,\s*(?=(?:is|serves as|has been|was|currently)\b)", "", tail)  # "Alex Doe, Ph.D., serves as ..." (Alamo): no comma left before the verb
             tail = re.sub(r"^,?\s*(?:(?:Ph\.?\s?D\.?|Ed\.?\s?D\.?|MBA|M\.?D\.?),?\s*)+", "", tail, flags=re.I)
             tail = _CREDS.sub("", tail)
             if not head:
                 value = re.sub(r"^(?:[,|–—-]\s*|(?:currently\s+)?(?:(?:has been|was|is) (?:appointed|named|promoted|elevated) (?:as |to )?|(?:is|serves as|has been)\s+))", "", tail, count=1, flags=re.I)
                 value = _THEIR.sub("", value)
-                own = re.match(r"((?:[\w&.-]+\s+){0,4}[\w&.-]+)['’]s\s+(?:\([A-Z]{2,8}\)\s+)?", value)   # the initials in brackets too: "Northcentral Technical College's (NTC) dean" (6z14k)
+                own = re.match(r"((?:[\w&.-]+\s+){0,4}[\w&.-]+)['’]s\s+(?:\([A-Z]{2,8}\)\s+)?", value)   # the initials in brackets too: "Northcentral Technical College's (NTC) dean"
                 initials = "".join(w[0] for w in re.findall(r"[a-z0-9]+", fold(org)) if w not in ("of", "the", "and", "for", "at"))
-                # "CCAC's Vice President ..." / "MCC's Vice President ...": the org's own initials own the post too (fnwords131).
-                orgpre = re.match(r"((?:[A-Z][\w&.'’-]*\s+){0,5}(?:College|University|Institute))\s+(?=[a-z])", value)  # "Kimberly Lea, Palm Beach State College dean of workforce education and development, has been selected" (a PBSC news story, fnwords155 6z12r): the org's own name, then its post in lowercase
-                bare_value = value[orgpre.end():] if orgpre and org and _own(org, orgpre.group(1)) and set(re.findall(r"[a-z0-9]+", fold(orgpre.group(1)))) <= set(re.findall(r"[a-z0-9]+", fold(org))) | {"the"} else ""   # tried after the whole: a title that keeps the org ("George Mason University vice president for research", Marshall) still matches as printed
+                # "CCAC's Vice President ..." / "MCC's Vice President ...": the org's own initials own the post too.
+                orgpre = re.match(r"((?:[A-Z][\w&.'’-]*\s+){0,5}(?:College|University|Institute))\s+(?=[a-z])", value)  # "Alex Doe, Palm Beach State College dean of workforce education and development, has been selected" (a PBSC news story): the org's own name, then its post in lowercase
+                bare_value = value[orgpre.end():] if orgpre and org and _own(org, orgpre.group(1)) and set(re.findall(r"[a-z0-9]+", fold(orgpre.group(1)))) <= set(re.findall(r"[a-z0-9]+", fold(org))) | {"the"} else ""   # tried after the whole: a title that keeps the org ("George Mason University vice president for research") still matches as printed
                 if own and _own(org, own.group(1)) and (set(re.findall(r"[a-z0-9]+", fold(own.group(1)))) <= set(re.findall(r"[a-z0-9]+", fold(org))) | {"the"} or (len(initials) > 1 and fold(own.group(1)).replace(".", "") in {initials} | org_initials(org))): value = value[own.end():]
-                acrpre = re.match(r"([A-Z]{3,8})\s+(?=[A-Za-z])", value)   # "said Greg Willging, NICC economic development services director." (6z14f): the college's initials, then its post
+                acrpre = re.match(r"([A-Z]{3,8})\s+(?=[A-Za-z])", value)   # "said Alex Doe, NICC economic development services director.": the college's initials, then its post
                 if not bare_value and acrpre and acrpre.group(1).lower() in org_initials(org): bare_value = value[acrpre.end():]
                 appt = bool(re.match(r"(?:(?:has been|was|is) (?:appointed|named|promoted|elevated)\b)", tail, re.I))
                 if tail and (role(value, appt) or bare_value and role(bare_value, appt)): return " ".join(sent.split())[:300]
@@ -788,7 +788,7 @@ def title_slot(text, name, title, org=""):
             # "Assoc. / Dean of Students Jane Doe" and "said Interim" over "Dean of Students Jane Doe": the cut left the rank behind.
             if m.start() and _RANK_END.search((sents[k - 1] if k else lines[i - 1] if i else "")[-40:]): ws = []
             before = bool(ws) and any((j == 0 or _own(org, " ".join(ws[:j]))) and role(" ".join(ws[j:])) for j in range(min(5, len(ws))))
-            # "said Vice President of X Jane Doe." (Clinton CC, 6z14f) ends at the full stop, the post right against the name: "the Dean of Students, assisted by Jane Doe." is someone else's.
+            # "said Vice President of X Jane Doe." (Clinton CC) ends at the full stop, the post right against the name: "the Dean of Students, assisted by Jane Doe." is someone else's.
             if ws and tail == "." and any((j == 0 or _own(org, " ".join(ws[:j]))) and role(" ".join(ws[j:]), exact=True) for j in range(min(5, len(ws)))): return " ".join(sent.split())[:300]
             if before and (not tail or re.fullmatch(r"(?:opened the event|spoke)\.?|\((?:pictured|left|right|cent(?:er|re)|above|below|top|bottom|front|back|middle|seated|standing)\b[^()]*\)\.?|,?\s*" + _SAID + r"\b.*|(?:" + _VERB_AFTER.pattern + ").*", tail, re.I | re.S)):
                 return " ".join(sent.split())[:300]
@@ -804,7 +804,7 @@ def title_slot(text, name, title, org=""):
             bare = contact.sub("", sent)
             bare = re.sub(rf"\s*\(\s*{_PRONOUN_WORD}(?:\s*/\s*{_PRONOUN_WORD})+\s*\)\s*$", "", bare, flags=re.I)  # "Jane Doe (she/her)": the pronouns are no part of the line
             if _alone(bare, rx.search(bare) or m):
-                # Blocks that print the post above the name: "Vice President, Student Success" / "Shelli Allen" / blank / "Vice President, Workforce Development" / "Elisa Waldman". The post over the name, in its block, is theirs; the one past the blank line is the next person's (JCCC's cabinet page, fnwords113 review).
+                # Blocks that print the post above the name: "Vice President, Student Success" / "Alex Doe" / blank / "Vice President, Workforce Development" / "Sam Roe". The post over the name, in its block, is theirs; the one past the blank line is the next person's (JCCC's cabinet page).
                 if i and not opens[i] and i + 1 < len(lines) and opens[i + 1] and _LINE_ROLE.match(lines[i - 1]) and len(lines[i - 1]) < 160 and (i < 2 or opens[i - 1]):
                     # "Vice President, Student Success and Engagement/Chief Student Affairs Officer (CSAO)": two posts, either one theirs.
                     if role(lines[i - 1]) or any(role(x) for x in re.split(r"\s*/\s*", lines[i - 1]) if x): return " ".join((lines[i - 1] + " " + sent).split())[:300]
@@ -824,18 +824,18 @@ def title_slot(text, name, title, org=""):
                 two = lines[nxt + 1] if nxt + 1 < len(lines) else ""
                 if below and two and not contact_line(below) and not contact_line(two) and not _alone_name(two) and len(below.split()) <= 8 and role(below + " " + two):
                     return " ".join((sent + " " + below + " " + two).split())[:300]
-                # ... with the rank printed after the post: "Director, Senior," / "Career and Professional Development Services" (ASU's profile pages, fnwords108).
+                # ... with the rank printed after the post: "Director, Senior," / "Career and Professional Development Services" (ASU's profile pages).
                 inv = re.fullmatch(r"([^,]+),\s+(Senior|Associate|Assistant|Executive|Interim|Acting|Deputy|Managing)\s*,?", below)
                 if inv and two and not contact_line(two) and not _alone_name(two) and role(f"{inv.group(2)} {inv.group(1)}, {two}"):
                     return " ".join((sent + " " + below + " " + two).split())[:300]
-                # The name's own line may carry its email ("Audrey Cooper jdoe@example.com"): the card ends there, so the post over it is theirs (TCNJ, fnwords107).
+                # The name's own line may carry its email ("Alex Doe jdoe@example.com"): the card ends there, so the post over it is theirs (TCNJ).
                 ends = not below or contact_line(below) or (bare.strip() != sent.strip() and "@" in sent)
                 if ends and i and role(lines[i - 1]) and not (i > 1 and _alone_name(lines[i - 2])):
                     return " ".join((lines[i - 1] + " " + sent).split())[:300]
-                # ... or over two lines, the post then its unit: "Associate Director" / "Employer Relations" / "Joseph Pietromonico jroe@example.com".
+                # ... or over two lines, the post then its unit: "Associate Director" / "Employer Relations" / "Alex Doe jroe@example.com".
                 if ends and i > 1 and not contact_line(lines[i - 1]) and not contact_line(lines[i - 2]) and len(lines[i - 1].split()) <= 8 and not _ROLE_RE.search(lines[i - 1]) and role(lines[i - 2] + ", " + lines[i - 1]) and not (i > 2 and _alone_name(lines[i - 3])):
                     return " ".join((lines[i - 2] + " " + lines[i - 1] + " " + sent).split())[:300]
-    # A directory card that prints "Last, First M" on its own line, then the email, then the post (Wake Tech's /directory/dept/ pages, fnwords108).
+    # A directory card that prints "Last, First M" on its own line, then the email, then the post (Wake Tech's /directory/dept/ pages).
     for i, line in enumerate(lines):
         lf = _STACKED_LAST_FIRST.fullmatch(line.strip())
         if not lf or not rx.fullmatch(f"{lf.group(2)} {lf.group(1)}"): continue
@@ -878,7 +878,7 @@ _LEGAL_FORM = re.compile(r"(?:[\s,]+(?:inc|ltd|llc|corp|corporation|limited|ltee
 def names_org(org, text):
     low = fold(text)
     if fold(org) in low or fold(org_core(org)) in low: return True
-    bare = _LEGAL_FORM.sub("", fold(org_core(org)))   # a story says "Acme Dairy", not "Acme Dairy Ltd."; one word alone ("Target Corp.") could be any word (6z14n)
+    bare = _LEGAL_FORM.sub("", fold(org_core(org)))   # a story says "Acme Dairy", not "Acme Dairy Ltd."; one word alone ("Target Corp.") could be any word
     return len(bare.split()) > 1 and bool(re.search(rf"(?<!\w){re.escape(bare)}(?!\w)", low))
 
 
@@ -912,7 +912,7 @@ def org_near(text, name, org, window=300):
     """Is the organisation named close to the person, by the distinctive words of its name? A long page can name the college and also a panel of people from elsewhere."""
     low = fold(text)
     words = [t for t in re.findall(r"[a-z0-9]+", fold(org_core(org))) if t not in ORG_NOISE] or re.findall(r"[a-z0-9]+", fold(org_core(org)))
-    # Its initials count too: High Point's blog calls its VP "HPU's vice president" (fnwords140, Doug Hall).
+    # Its initials count too: High Point's blog calls its VP "HPU's vice president" (Alex Doe).
     initials = "".join(t[0] for t in re.findall(r"[a-z0-9]+", fold(org_core(org))) if t not in ("the", "of", "and", "at", "for", "in"))
     for m in name_regex(name).finditer(low):
         near = low[max(0, m.start() - window):m.end() + window]
@@ -969,22 +969,22 @@ UNI_ACRONYM_NOT = {"UX", "UI", "US", "USA", "UK", "UN", "UAV", "UAS", "GUI", "EU
 
 
 def org_initials(org):
-    """The initials a college goes by, with and without its possessive: Prince George's Community College is PGCC, not PGSCC (Snowden, fnwords148 CC review #19)."""
+    """The initials a college goes by, with and without its possessive: Prince George's Community College is PGCC, not PGSCC (a workforce head, in a review)."""
     out = set()
     for o in (re.sub(r"['’]s\b", "", org or ""), org or ""):
         i = "".join(t[0] for t in re.findall(r"[a-z0-9]+", fold(o)) if t not in ("the", "of", "and", "at", "for", "in"))
         if len(i) >= 2: out.add(i)
-    # A capital inside a word counts too: NorthWest Arkansas Community College is NWACC (Lynch, 6z14f). Not after Mc, Mac, De, Du, La, Le: McHenry's is MCC.
+    # A capital inside a word counts too: NorthWest Arkansas Community College is NWACC. Not after Mc, Mac, De, Du, La, Le: McHenry's is MCC.
     camel = re.sub(r"\b(?!(?:Mc|Mac|De|Du|La|Le)[A-Z])([A-Z][a-z]+)(?=[A-Z][a-z])", r"\1 ", org or "")
     if camel != (org or ""): out |= org_initials(camel)
-    short = re.search(r"\(([A-Z][A-Z&]{1,7})\)", org or "")   # the short name it gives itself: "Recharge Vehicule Electrique (RVE)" (6z14n)
+    short = re.search(r"\(([A-Z][A-Z&]{1,7})\)", org or "")   # the short name it gives itself: "Recharge Vehicule Electrique (RVE)"
     if short: out.add(short.group(1).lower())
     return out
 
 
-# A catalog's degree line under a name is not an employer: "MA, Art, U Iowa, IA", "BS Arkansas State University", "PhD, Brown University" (fnwords148 CC review #13, #15, #17, #18).
+# A catalog's degree line under a name is not an employer: "MA, Art, U Iowa, IA", "BS Arkansas State University", "PhD, Brown University" (four rows of a review).
 DEGREE_LINE = re.compile(r"(?:A\.?A|A\.?S|AAS|AAA|B\.?A|B\.?S|BSN|BSc|BFA|BBA|M\.?A|M\.?S|MSc|M\.?B\.?A|M\.?Ed|MFA|MPA|MPH|MSW|MSN|Ed\.?D|EdS|Ph\.?D|J\.?D|DBA|DNP)\.?(?:[ ,]|$)")
-# An org chart's next heading names a group of posts, not a body: "Workforce Project Managers" (Maybry, #14).
+# An org chart's next heading names a group of posts, not a body: "Workforce Project Managers" (a workforce head, #14).
 GROUP_HEADING = re.compile(r"\b(?:Managers|Directors|Coordinators|Specialists|Advisors|Advisers|Deans|Officers|Assistants|Analysts|Navigators|Coaches|Staff|Team)$")
 
 
@@ -1003,18 +1003,18 @@ GENERIC_EMPLOYER = {"organization", "organisation", "employer", "company", "webi
 
 
 def employer_after(text, name, org, window=120):
-    """The outside body the page gives right after this person's post ("Jamie Atchison, senior director at ASPPH"), or ''."""
+    """The outside body the page gives right after this person's post ("Alex Doe, senior director at ASPPH"), or ''."""
     own = set(re.findall(r"[a-z0-9]+", fold(org)))
     initials = "".join(t[0] for t in re.findall(r"[a-z0-9]+", fold(org)) if t not in ("the", "of", "and", "at", "for", "in"))
     rx = re.compile(name_regex(name).pattern, re.I)
     # Accents and spacing off as fold does, but capitals kept: they are how an employer shows.
     plain = " ".join("".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).replace("’", "'").split(" "))
-    plain = re.sub(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)*", "; ", plain)  # "contact NAME, POST, at" an email address: where to write, not an employer, and the reading stops there (Collins, Jackson College, 6z14f)
+    plain = re.sub(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)*", "; ", plain)  # "contact NAME, POST, at" an email address: where to write, not an employer, and the reading stops there (Jackson College)
     for m in rx.finditer(plain):
-        tail = re.split(r"[.;:!?\n“”\"]", plain[m.end():m.end() + window + 60])[0]   # the body may run past the window: cut at it, "at the Magner" read as an outside employer where the page says "at the Magner Career Center", Brooklyn's own (Guarin-Klein, fnwords91)
+        tail = re.split(r"[.;:!?\n“”\"]", plain[m.end():m.end() + window + 60])[0]   # the body may run past the window: cut at it, "at the Magner" read as an outside employer where the page says "at the Magner Career Center", Brooklyn's own
         at = re.search(r"\bat\s+(?:the\s+)?([A-Z][\w&-]*(?:\s+[A-Z][\w&-]*)*)", tail)
         if not at or at.start() >= window: continue
-        # "Ilya Sutskever at the Mathematics Genealogy Project" (a reference title) gives no post, so no employer.
+        # "Alex Doe at the Mathematics Genealogy Project" (a reference title) gives no post, so no employer.
         if not _ROLE_RE.search(tail[:at.start()]): continue
         words = [fold(w) for w in at.group(1).split()]
         if at.group(1).lower() == initials or at.group(1).lower() in org_initials(org) or set(words) & (own - ORG_NOISE) or set(words) <= GENERIC_EMPLOYER: continue
@@ -1025,7 +1025,7 @@ def employer_after(text, name, org, window=120):
 
 
 def employer_before(text, name, org, window=90):
-    """The other employer named in front of this person's post ("Intel Corporation (Intel) Vice President of Government Relations Al Thompson"), or ''."""
+    """The other employer named in front of this person's post ("Intel Corporation (Intel) Vice President of Government Relations Alex Doe"), or ''."""
     rx = re.compile(name_regex(name).pattern, re.I)
     plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).replace("’", "'")
     for m in rx.finditer(plain):
@@ -1033,7 +1033,7 @@ def employer_before(text, name, org, window=90):
         seg = re.split(r"[.;:!?,\n“”\"]", seg)[-1]
         seg = re.sub(r"\([^)]*\)\s*", "", seg)
         seg = re.sub(r"^(?:[^A-Z]*\s)?(?=[A-Z])", "", seg).strip()
-        # "Request Executive Vice Chancellor Monique Reeves": a sentence's first word, not an employer.
+        # "Request Executive Vice Chancellor Alex Doe": a sentence's first word, not an employer.
         seg = re.sub(r"^(?:Request|Invite|Contact|Meet|Ask|Email|Call|Join|Welcome|Congratulations|Thanks|Thank|Former|New|Our|The|By|With|From|When|While|Then|According|Said|Says)\s+", "", seg)
         if not seg: continue
         head = re.match(rf"((?:[A-Z][\w&.-]*\s+){{1,3}}?){_POST_HEAD}", seg)
@@ -1052,7 +1052,7 @@ _UNIT_OF = re.compile(r"(?:College|School|Division|Department|Office|Center|Cent
 
 
 def own_unit(label, org):
-    """On the organisation's own site, a line under a post that is shaped like one of its units: a university's "College of Natural Sciences" (UT's career leadership page), or a unit named in post words but one ("Career and Transfer Pathways", HCCC's directory; fnwords60)."""
+    """On the organisation's own site, a line under a post that is shaped like one of its units: a university's "College of Natural Sciences" (UT's career leadership page), or a unit named in post words but one ("Career and Transfer Pathways", HCCC's directory)."""
     label = label.strip(" ,.;:|-–—")
     if _UNIT_OF.match(label) and re.search(r"\bUniversity\b", org) and not names_org(org, label): return True  # a college of a university; a college's own page that names "College of Charleston" is another body
     words = re.findall(r"[a-z]+", fold(label))
@@ -1060,7 +1060,7 @@ def own_unit(label, org):
 
 
 def employer_listed(text, name, org, official=False):
-    """The other body printed straight after a person's name and post: "Mike Pettit / Senior Vice President / Wabash" on three lines, or "Jane Doe, Vice President, Intel". Offices and departments of the org don't count, nor, on its own site (`official`), a line shaped like one of its units (own_unit)."""
+    """The other body printed straight after a person's name and post: "Alex Doe / Senior Vice President / Wabash" on three lines, or "Jane Doe, Vice President, Intel". Offices and departments of the org don't count, nor, on its own site (`official`), a line shaped like one of its units (own_unit)."""
     own = set(re.findall(r"[a-z0-9]+", fold(org))) - ORG_NOISE
     initials = "".join(t[0] for t in re.findall(r"[a-z0-9]+", fold(org)) if t not in ("the", "of", "and", "at", "for", "in"))
     rx = re.compile(name_regex(name).pattern, re.I)
@@ -1073,12 +1073,12 @@ def employer_listed(text, name, org, official=False):
         if DEGREE_LINE.match(label) or GROUP_HEADING.search(label) or label.lower() in org_initials(org): return ""
         if official and own_unit(label, org): return ""
         if SITE_NOTICE.fullmatch(label): return ""  # a browser banner under the last staff entry (Broward: "Attention!")
-        if GREETING.match(label) or set(re.findall(r"[a-z]+", fold(label))) & own_name: return ""  # a link to the person's own profile: "Meet Gabriel", "Email Robin", "Robin's calendar" (Kogod staff page)
+        if GREETING.match(label) or set(re.findall(r"[a-z]+", fold(label))) & own_name: return ""  # a link to the person's own profile: "Meet Alex", "Email Sam", "Sam's calendar" (Kogod staff page)
         low = set(re.findall(r"[a-z0-9]+", fold(label)))
         if low and low <= POST_WORDS | ORG_NOISE | GENERIC_EMPLOYER | {"counsel"}: return ""  # the person's own unit or second post: "Technology Transfer", "Associate General Counsel"
         if _SCHOOL.search(fold(label)) and not names_org(org, label) and not low <= POST_WORDS: return label
         if not low or low & own or _ROLE_RE.search(label) or _NOT_EMPLOYER.search(label) or re.search(r"\d|@", label) or low <= NOT_NAME | ORG_NOISE: return ""
-        if (who := re.fullmatch(rf"{HONOR}({LINE_NAME})({SUFFIX})", label)) and who.group(2) and plausible_name(who.group(1)): return ""  # the next card's person, letters and all: "Bob Roe, MBA" (6z14n)
+        if (who := re.fullmatch(rf"{HONOR}({LINE_NAME})({SUFFIX})", label)) and who.group(2) and plausible_name(who.group(1)): return ""  # the next card's person, letters and all: "Bob Roe, MBA"
         return "" if plausible_name(label) and len(words) in (2, 3) and not re.search(r"\b(?:Inc|LLC|Ltd|Corp|Corporation|Company|Group|Bank|Partners)\b", label) else label
     lines = _page_lines(text)
     def card_tag(label):
@@ -1106,7 +1106,7 @@ def same_first_name(a, b):
 
 
 def same_person(a, b):
-    """Antonio Delgado and Antonio Delgado Fornaguera: same first name, and all of the shorter name is in the longer one. The first name may be a short form of the other (Jacqui and Jacqueline Stackhouse, fnwords36)."""
+    """Sam Roe and Sam Q. Roe: same first name, and all of the shorter name is in the longer one. The first name may be a short form of the other (Kate and Katherine Poe)."""
     x, y = ([t for t in fold(clean_name(n)).split() if len(t.strip(".")) > 1] for n in (a, b))
     if len(x) < 2 or len(y) < 2 or not same_first_name(x[0], y[0]): return False
     return set(x[1:]) <= set(y[1:]) or set(y[1:]) <= set(x[1:])
@@ -1178,7 +1178,7 @@ _SCHOOL_WORD = re.compile(r"\b(?:colleges?|university|school|institute|campus)\b
 
 def other_school_page(org, url, title):
     """True when a page sits on another college's or school's part of a shared domain: a subdomain (not www) that doesn't spell the org, on a domain that names only part of the org or none of it, whose title names a college or school but none of the org's words the domain doesn't spell.
-    Reynolds' site was guessed as vccs.edu, Virginia's system domain, so Scott Hall on es.vccs.edu ("President's Office - Eastern Shore Community College") was filed as Reynolds'; Yas Hardaway on gsep.pepperdine.edu ("... Pepperdine Graduate School of Education and Psychology") was filed under Seaver College (fnwords130). A domain that is the whole org's (asu.edu for Arizona State University, harper.edu for Harper College) keeps every subdomain."""
+    Reynolds' site was guessed as vccs.edu, Virginia's system domain, so Alex Doe on es.vccs.edu ("President's Office - Eastern Shore Community College") was filed as Reynolds'; Sam Roe on gsep.pepperdine.edu ("... Pepperdine Graduate School of Education and Psychology") was filed under Seaver College. A domain that is the whole org's (asu.edu for Arizona State University, harper.edu for Harper College) keeps every subdomain."""
     if not org or not title: return False
     host = domain_of(url)
     reg = registrable(host)
@@ -1226,7 +1226,7 @@ def official(org, url, domains=None, text=None, title=None):
     # duke.com is not Duke University, and acme.co.uk is not Acme CC: a school takes an institutional domain, or one named in the spec.
     # Nor does a school sit on an open gTLD anyone can buy (duke.university, harvard.college): those need the domain given.
     if _SCHOOL.search(fold(org_core(org))) and ((len(tld) > 2 and not institutional) or tld in ("co", "io") or ".co." in reg): return False
-    # Nor on a government's site, whose name may spell the school's: miamidade.gov is Miami-Dade County's, and Miami Dade College's is mdc.edu (fnwords143 review). A school that does sit on one is named in the spec's domains.
+    # Nor on a government's site, whose name may spell the school's: miamidade.gov is Miami-Dade County's, and Miami Dade College's is mdc.edu. A school that does sit on one is named in the spec's domains.
     if _SCHOOL.search(fold(org_core(org))) and (tld == "gov" or re.search(r"\.gov\.[a-z]{2}$", reg)): return False
     if text and _rival_school(toks, org, text): return False
     joined = "".join(toks)
@@ -1278,7 +1278,7 @@ def departed(text, name):
 
 
 def _span(text, quote):
-    """Where the quote stands on the page as (start, end), or None: its words in order with any space between, a straight apostrophe matching a curly one, and an accent the plain text dropped matching its letter. A slot quote is read from _plain's text, which straightens apostrophes and drops accents (Willigan's "Costello's", fnwords146 review)."""
+    """Where the quote stands on the page as (start, end), or None: its words in order with any space between, a straight apostrophe matching a curly one, and an accent the plain text dropped matching its letter. A slot quote is read from _plain's text, which straightens apostrophes and drops accents ("D'Roe's")."""
     words = str(quote or "").split()
     if not words: return None
     m = re.search(r"\s+".join(re.escape(w).replace("'", "['\u2019]") for w in words), text)
@@ -1298,7 +1298,7 @@ def _span(text, quote):
 
 
 def verbatim(text, quote):
-    """The quote in the page's own characters (its curly marks and accents, as the page prints them), cut back to a word's end and marked " …" when it stops inside a word: a quote cut at 300 characters ended "... and more all u" (Mitchell, fnwords146 review). The quote unchanged when it isn't found on the page."""
+    """The quote in the page's own characters (its curly marks and accents, as the page prints them), cut back to a word's end and marked " …" when it stops inside a word: a quote cut at 300 characters ended "... and more all u". The quote unchanged when it isn't found on the page."""
     sp = _span(text, quote)
     if not sp: return quote
     s, e = sp
@@ -1309,7 +1309,7 @@ def verbatim(text, quote):
 
 
 def quote_from_open(text, quote):
-    """The quote widened back to its opening mark when it closes a quote it doesn't open: a name's sentence that ends a two-sentence quote ('We must move beyond ...," said Daniel Newell') starts at the quote's first sentence. The nearest opening mark before it, with no closing mark between and at most 1200 characters back; the quote unchanged when it isn't found on the page as written. Newell's check_quote started mid-quote (fnwords144 review)."""
+    """The quote widened back to its opening mark when it closes a quote it doesn't open: a name's sentence that ends a two-sentence quote ('We must move beyond ...," said Alex Doe') starts at the quote's first sentence. The nearest opening mark before it, with no closing mark between and at most 1200 characters back; the quote unchanged when it isn't found on the page as written. Doe's check_quote started mid-quote."""
     q = str(quote or "")
     curly = q.count("\u201d") > q.count("\u201c")
     straight = not curly and q.count('"') % 2 == 1 and bool(re.search(r'[,.!?]"', q))
@@ -1327,7 +1327,7 @@ def old_document_note(when): return f"{OLD_DOC_NOTE}{when}: no live page of the 
 
 
 def team_page(page_title, org):
-    """Is this the organisation's own staff page by its title, "Meet the Team | Cosm Medical"? One part is only a staff heading and another only the organisation's name. Such a page may name the company nowhere but its footer (6z14n)."""
+    """Is this the organisation's own staff page by its title, "Meet the Team | Cosm Medical"? One part is only a staff heading and another only the organisation's name. Such a page may name the company nowhere but its footer."""
     parts = [p.strip() for p in re.split(r"\s+[|–—·-]\s+", page_title or "") if p.strip()]
     return len(parts) > 1 and any(_PEOPLE_HEAD.fullmatch(p) for p in parts) and any(_own(org, p) for p in parts if not _PEOPLE_HEAD.fullmatch(p))
 
@@ -1365,7 +1365,7 @@ def check(page, name, title, org="", domains=None, claim="", today=None):
             res["claim_share"] = round(sum(1 for w in words if w in low) / len(words), 2)
             if res["claim_share"] < 0.5: notes.append("the page doesn't mention most of the claim's words")
     if claim: notes.append("a free-form claim needs a reading of the source; word overlap does not verify it")
-    left = departed(text, name) or (departed(text, partner) if couple else "")   # "Bruce and Sharon Vandenberg have retired" names only Sharon in full
+    left = departed(text, name) or (departed(text, partner) if couple else "")   # "Sam and Alex Doe have retired" names only Alex in full
     if left:
         res["left"] = left
         return dict(res, status="partial", note="; ".join([f"the page says they left or are leaving: {left}"] + notes))
@@ -1388,21 +1388,21 @@ def check(page, name, title, org="", domains=None, claim="", today=None):
     return dict(res, status="verified" if res["official"] else "secondary")
 
 
-SENT_BREAK = re.compile(r"(?<=[.!?])(?<!\b[A-Z]\.)(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bMrs\.)(?<!\bProf\.)\s+|(?<!,)\s*\n\s*(?![a-z])")   # not after a middle initial or a title, nor at a line break inside a sentence (after a comma, or before a lowercase word): "... along with Dr." and "Dr. Gregory Newman\nof The University of Texas" cut Cooper's sentence (fnwords121)
+SENT_BREAK = re.compile(r"(?<=[.!?])(?<!\b[A-Z]\.)(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bMrs\.)(?<!\bProf\.)\s+|(?<!,)\s*\n\s*(?![a-z])")   # not after a middle initial or a title, nor at a line break inside a sentence (after a comma, or before a lowercase word): "... along with Dr." and "Dr. Alex Doe\nof The University of Texas" cut a workforce head's sentence
 
 
-CREDIT = re.compile(r"\((?:(?:photo|image|file|credit|courtesy)\b[^()]{0,120}|[^()/]{1,60}/[^()/]{1,60})\)\s*$", re.I)   # a photo credit, "(Spectrum News 1/Geraldine Torrellas)" or "(Photo courtesy of ...)"
+CREDIT = re.compile(r"\((?:(?:photo|image|file|credit|courtesy)\b[^()]{0,120}|[^()/]{1,60}/[^()/]{1,60})\)\s*$", re.I)   # a photo credit, "(Spectrum News 1/Alex Doe)" or "(Photo courtesy of ...)"
 
 
 def _not_prose(segs, i):
-    """A heading or a photo caption, which a story's signal for someone it names elsewhere may not be: a line with no closing stop ("Planning a career in the age of AI: How new tech is changing what students choose to study", Kostenbauder's headline) or a line a credit follows ("Temple College's AI and Innovation Lab, paid for by Meta. (Spectrum News 1/...)", Griffith's caption; fnwords121 review)."""
+    """A heading or a photo caption, which a story's signal for someone it names elsewhere may not be: a line with no closing stop ("Planning a career in the age of AI: How new tech is changing what students choose to study", workforce head A's headline) or a line a credit follows ("Temple College's AI and Innovation Lab, paid for by Meta. (Spectrum News 1/...)", workforce head B's caption; a review)."""
     s = segs[i].strip()
     if not re.search(r"[.!?…\"”’')]$", s): return True
     return i + 1 < len(segs) and bool(CREDIT.match(segs[i + 1].strip()))
 
 
 def _clip(s, limit):
-    """A sentence cut to `limit` characters at a whole word, with "…" to show it goes on: a bare slice ended Newell's signal mid-word, "Empathy and Active List" (fnwords122 review)."""
+    """A sentence cut to `limit` characters at a whole word, with "…" to show it goes on: a bare slice ended a career head's signal mid-word, "Empathy and Active List"."""
     s = " ".join(s.split())
     if len(s) <= limit: return s
     cut = s[:limit - 1]
@@ -1414,14 +1414,14 @@ BYLINE = re.compile(r"\bby\s*$", re.I)
 
 
 def _byline(segs, i, near):
-    """True when segment i names the person only as the byline under a title: "... Workforce Development Lens by Ian Roark" (Roark's own article, fnwords122 review)."""
+    """True when segment i names the person only as the byline under a title: "... Workforce Development Lens by Alex Doe" (Doe's own article)."""
     s = fold(segs[i])
     m = near.search(s)
     return bool(m) and _not_prose(segs, i) and bool(BYLINE.search(s[:m.start()]))
 
 
 def byline(text, near):
-    """True when the page credits the person as its writer: a line with "by" just before their name ("... Lens by Ian Roark", "By Jane Doe"). A writer's own article speaks for them, sentence by sentence (Roark, fnwords122 review)."""
+    """True when the page credits the person as its writer: a line with "by" just before their name ("... Lens by Alex Doe", "By Jane Doe"). A writer's own article speaks for them, sentence by sentence."""
     for ln in str(text or "").split("\n"):
         low = fold(ln)
         for m in near.finditer(low):
@@ -1431,7 +1431,7 @@ def byline(text, near):
 
 LIST_PARTS = 5
 def list_item(sent, terms, blank=None, regs=None):
-    """True when every mention of the terms in the sentence is one short item (five words or fewer) of a list of LIST_PARTS or more comma or semicolon parts: "seven core competencies among students, including Resilience and Adaptability, Analytical Thinking, Creative Thinking, AI & Technological Literacy, ..." names AI as one skill of seven and says nothing about it (Newell, fnwords144 review)."""
+    """True when every mention of the terms in the sentence is one short item (five words or fewer) of a list of LIST_PARTS or more comma or semicolon parts: "seven core competencies among students, including Resilience and Adaptability, Analytical Thinking, Creative Thinking, AI & Technological Literacy, ..." names AI as one skill of seven and says nothing about it."""
     parts = re.split(r"[,;]", blank(sent) if blank else sent)
     if len(parts) < LIST_PARTS: return False
     regs = regs or [term_regex(t) for t in terms]   # compiled ones from unit_ai_sentence
@@ -1440,8 +1440,8 @@ def list_item(sent, terms, blank=None, regs=None):
 
 
 def sentences_with(text, terms, near=None, limit=300, blank=None):
-    """The first sentence with one of the terms, preferring one close to `near` (a compiled pattern on folded text). `blank` (without_events) hides words from the test but not from the sentence returned: "World Economic Forum" names no one's job, yet the stored sentence keeps it (Newell's "adopts the 's future-ready skills framework", fnwords120 review).
-    With `near` and no sentence naming it, the one nearest the first that does is taken, never a heading or a photo caption: the first on the page was a headline or a caption above the story (fnwords121 review)."""
+    """The first sentence with one of the terms, preferring one close to `near` (a compiled pattern on folded text). `blank` (without_events) hides words from the test but not from the sentence returned: "World Economic Forum" names no one's job, yet the stored sentence keeps it (a career head's "adopts the 's future-ready skills framework").
+    With `near` and no sentence naming it, the one nearest the first that does is taken, never a heading or a photo caption: the first on the page was a headline or a caption above the story."""
     segs = SENT_BREAK.split(text)
     hits, at = [], None
     for i, s in enumerate(segs):
@@ -1452,6 +1452,6 @@ def sentences_with(text, terms, near=None, limit=300, blank=None):
             hits.append(i)
     prose = [i for i in hits if not _not_prose(segs, i) or (at is not None and i == at - 1)]   # the line just above the name is their unit's label ("Artificial Intelligence Office" over "Jane Doe"), not a headline
     if not prose: return ""
-    prose = [i for i in prose if not list_item(segs[i], terms, blank)] or prose   # a sentence that says it over one that only lists it: SDSU's "seven core competencies ... AI & Technological Literacy, ..." for Newell, beside "integrate AI literacy into career preparation" (fnwords144 review)
+    prose = [i for i in prose if not list_item(segs[i], terms, blank)] or prose   # a sentence that says it over one that only lists it: SDSU's "seven core competencies ... AI & Technological Literacy, ..." for a career head, beside "integrate AI literacy into career preparation"
     i = min(prose, key=lambda i: abs(i - at)) if at is not None else prose[0]
     return _clip(segs[i], limit)

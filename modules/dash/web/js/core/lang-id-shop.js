@@ -149,7 +149,7 @@ const SELF = {
   "The sign-in worked, but your agents couldn't be moved to it, so nothing changed for them. Try again.": "Berhasil masuk, tetapi agen Anda tidak bisa dipindahkan ke sana, jadi tidak ada yang berubah bagi mereka. Coba lagi.",
   __patterns: [
     [/^Chats and other files \((\d+)\)$/, "Obrolan dan berkas lain ($1)"],
-    [/^That account is already one of this Hive's Claude logins, so nothing changed\. To use another one, run this in a terminal, then try again: (.+)$/, "Akun itu sudah menjadi salah satu login Claude di Hive ini, jadi tidak ada yang berubah. Untuk memakai yang lain, jalankan ini di terminal, lalu coba lagi: $1"],
+    [/^That account is already one of this Hive's Claude logins, so nothing changed\. To use another one, start again and sign in with that one\.$/, "Akun itu sudah menjadi salah satu login Claude di Hive ini, jadi tidak ada yang berubah. Untuk memakai yang lain, mulai lagi dan masuk dengan akun itu."],
     [/^It didn't start: factory sign-in is off on this Hive$/, "Tidak dapat dimulai: masuk ke pabrik dimatikan di Hive ini"],
     [/^It didn't start: factory sign-in needs the sandbox on$/, "Tidak dapat dimulai: masuk ke pabrik memerlukan sandbox yang aktif"],
     [/^It didn't start: you let models allow scripts, so this Hive keeps no factory sign-in$/, "Tidak dapat dimulai: Anda membiarkan model mengizinkan skrip, jadi Hive ini tidak menyimpan sesi masuk ke pabrik"],

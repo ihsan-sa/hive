@@ -285,7 +285,7 @@ def families(fresh=False):
     here = {p for f in v.values() for p in f["trees"].values()}
     with _L:
         _FAM.update(t=time.monotonic(), v=v)
-        for kept, by_ in ((_IDX, here), (_NEW, here), (_HIST, by), (_PACK, by), (_OUT, v), (_READS, v)):   # nothing is kept for what is gone
+        for kept, by_ in ((_IDX, here), (_NEW, here), (_HIST, by), (_PACK, by), (_OUT, v), (_READS, v), (_BEHIND, v)):   # nothing is kept for what is gone
             for k in [k for k in kept if k not in by_]: del kept[k]
         for k in [k for k, l in _LOCKS.items() if k not in v and not l.locked()]: del _LOCKS[k]
     return v
@@ -823,8 +823,70 @@ def read(name):
             if xs and (n := _next(name, d, xs, src, merged, idx, blobs, mg, fam)): d["next"] = n
         r = {"project": name, "title": title(name), "designs": sorted(out, key=lambda d: -d["t"]), "loose": tries.get(None, 0), "copies": len(src), "merged": mg[0] if mg else None, "repo": repo, "at": time.time(), "folds": folds, "left": sorted(lost)}   # left: what couldn't be read, so may hold a newer version
         with _L: _OUT[name] = (time.monotonic(), r)
-        _sum_up(name, r["designs"]); return r
+        _sum_up(name, r["designs"]); _put_by(name, fam, r); return r
     finally: lk.release()
+
+
+# The last list of each project is on disk too: the app is restarted several times a day, and the first read after that can take ten seconds on a busy machine.
+LISTS, DAY = KEEP / "lists", 86400
+_CODE, _BY = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16], {}   # a list made by another version of this file isn't used
+
+
+def _of(name, fam): repo = {n: str(c) for c, ns in fam["repos"].items() for n in ns}; return {"code": _CODE, "name": name, "copies": {n: [str(p), repo.get(n, "")] for n, p in sorted(fam["trees"].items())}}
+def _list(name): return LISTS / (hashlib.sha256(name.encode()).hexdigest()[:24] + ".json")
+
+
+def _put_by(name, fam, r):
+    """Writes a list down for _last(), at most once a minute, and one that is still the same every ten."""
+    k = hashlib.sha256(json.dumps([_of(name, fam), {**r, "at": 0}]).encode()).digest(); was, t = _BY.get(name, (None, LONG))
+    if time.monotonic() - t < (600 if k == was else 60): return
+    try: LISTS.mkdir(parents=True, exist_ok=True); f = _list(name); tmp = f.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp"); tmp.write_text(json.dumps({"of": _of(name, fam), "list": r})); tmp.replace(f); _BY[name] = k, time.monotonic()
+    except OSError: pass
+
+
+def _last(name):
+    """The list a project had before the app was started, or None: when it is over a day old, when one of the project's copies is gone or belongs to
+    another repo now, or when it names a file that may not be shown any more. A copy made since is no reason: the read that runs finds it. Only kept() uses it, while the first read runs."""
+    try:
+        fam = families().get(name); d = json.loads(_list(name).read_text()) if fam else None
+        if not d: return None
+        now, was = _of(name, fam), d["of"]
+        if {**was, "copies": 0} != {**now, "copies": 0} or not was["copies"].items() <= now["copies"].items() or not 0 <= time.time() - d["list"]["at"] < DAY: return None
+        r = d["list"]; ps = {*r["folds"], *r["folds"].values()}
+        for x in r["designs"]: ps.update([x["main"], *x["files"], *x.get("beside", ()), *(p for v in x["more"].values() for p in v)])
+        return r if all(D.ALLOWED(("projects", *p.split("/"))) for p in ps) else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError): return None
+
+
+def kept(names, has=""):
+    """read() of each project, for a page that asks again every few seconds: one read a moment ago as it was then, when the new read takes longer than
+    SOON, and the new one at the next asking. Read and waited for as ever: a project never read, one whose last read failed, and one where the file
+    `has` (its path in the repo) isn't in what was kept. Just after a start, what was kept is the list on disk (_last)."""
+    due = {}; disk = {n: (0, r) for n in dict.fromkeys(names) if n not in _OUT and (r := _last(n))}
+    with _L:
+        for n in dict.fromkeys(names):
+            c, b = _OUT.get(n), _BEHIND.get(n)
+            if c and time.monotonic() - c[0] < 4: continue
+            if not b or b[0].is_set():
+                if b and b[1]: del _BEHIND[n]; continue   # it failed: read() below says why
+                b = _BEHIND[n] = [threading.Event(), None]; threading.Thread(target=_behind, args=(n, b), daemon=True).start()
+            due[n] = b
+    end = time.monotonic() + SOON
+    for n, b in due.items():
+        if n in _OUT or n in disk: b[0].wait(max(0, end - time.monotonic()))
+    out = []
+    for n in names:
+        with _L: c, b = _OUT.get(n) or disk.get(n), due.get(n)
+        old = c and b and not b[0].is_set() and (not has or any(has == d["main"] or has in d["files"] or has in d.get("beside", ()) for d in c[1]["designs"]))
+        out.append(c[1] if old else read(n))
+    return out
+SOON, _BEHIND = .6, {}
+
+
+def _behind(n, b):
+    try: read(n)
+    except Exception as e: b[1] = e
+    finally: b[0].set()
 
 
 def _any(names, fn):
@@ -835,9 +897,9 @@ def _any(names, fn):
     raise err
 
 
-def page(name, ok=lambda parts: True):
-    """read() as a page gets it: without the lists only this file needs, and without anything whose name may not be shown (ok)."""
-    r = read(name); see = lambda p: ok(p.split("/"))
+def page(name, ok=lambda parts: True, r=None):
+    """read() (or r, one kept) as a page gets it: without the lists only this file needs, and without anything whose name may not be shown (ok)."""
+    r = r or read(name); see = lambda p: ok(p.split("/"))
     def one(d):
         d = {k: v for k, v in d.items() if k not in ("all", "at", "past")}; d["beside"] = [f for f in d.get("beside", ()) if see(d["base"] + f)]; d["files"] = [f for f in d["files"] if see(d["base"] + f)]
         d["more"] = {k: fs for k, ps in d["more"].items() if (fs := [f for f in ps if see(d["base"] + f)])}
@@ -1127,14 +1189,14 @@ def serve(what, arg, ok, real, cad):
             for p in (arg("paths") or "").split("\n")[:12]:
                 c = canon(p) if p and ok(p.strip("/").split("/")) else None
                 if c and c[0]["name"] not in names: names.append(c[0]["name"])
-            for n in names[:4]:
-                r = page(n, ok)
+            for n, r in zip(names[:4], kept(names[:4])):
+                r = page(n, ok, r)
                 if r["designs"]: out.append({**{k: r[k] for k in ("project", "title")}, "n": len(r["designs"]), "designs": [{k: d[k] for k in BRIEF if k in d} for d in r["designs"][:12]]}); warm.soon(files(r["designs"][:2], ok, real), first=True)
             return {"projects": out}
         c = canon(arg("path")) if arg("path") else None
         if arg("path") and not c and families(fresh=True): c = canon(arg("path"))   # a project made since the folders were last looked at
         if arg("path") and not c: raise D.Gone("that file is in no project")
-        r = page(c[0]["name"] if c else arg("project"), ok)
+        n = c[0]["name"] if c else arg("project"); r = page(n, ok, kept([n], c[1] if c else "")[0])
         warm.soon(files(r["designs"][:warm.PER], ok, real), first=True)   # one of these is opened next
         if c: r["open"] = next((i for i, d in enumerate(r["designs"]) if c[1] == d["main"] or c[1] in d["files"] or c[1] in d["beside"]), None)
         return r
@@ -1156,8 +1218,14 @@ def serve(what, arg, ok, real, cad):
         if f.suffix.lower() not in SHOWN | {".svg"}: raise ValueError("that kind of file isn't shown this way")
         return now()
     if what == "model3d" and arg("ray") and f.suffix == ".kicad_pcb": return cad.pcb_ray(now(), arg("key"), arg("who"), arg("ray"), int(arg("step") or 1))   # that look, ray-traced
+    if what == "model3d" and arg("real") and arg("last") and f.suffix == ".kicad_pcb" and not rev: return cad.real_last(f, ref, arg("key"))
     if what == "model3d" and arg("real") and f.suffix == ".kicad_pcb": return cad.pcb_real(now())   # what its Real look is drawn with
-    if what == "model3d": st = _now(f, ref, rev); g = now(); return {**(cad.pcb_glb(g) if f.suffix == ".kicad_pcb" else {**cad.model3d(g), "marks": None if rev or ref else cad.marks3d(f)}), "design": st, "rev": rev or None}
+    keep = not rev and not rel.startswith("files/")   # a revision, or a file in a post, is never saved again
+    if what == "model3d" and f.suffix == ".kicad_pcb":
+        st = _now(f, ref, rev); g = now(); r = keep and arg("last") and cad.glb_last(f, ref, g) or cad.pcb_glb(g)
+        if keep and not r.get("older"): cad.drawn(f, ref, r["key"], "3d")
+        return {**r, "design": st, "rev": rev or None}
+    if what == "model3d": st = _now(f, ref, rev); return {**cad.model3d(now()), "marks": None if rev or ref else cad.marks3d(f), "design": st, "rev": rev or None}
     if what in ("layout", "series"):   # a chip's shapes; a simulation's traces, from x0 to x1
         st = _now(f, ref, rev); g = now()
         if what == "layout": r = chipfile.layout(g, cad)
@@ -1177,7 +1245,9 @@ def serve(what, arg, ok, real, cad):
     if not want or not f.name.endswith(want): raise D.Gone("no such KiCad file")
     st = _now(f, ref, rev); g = now()   # the state is taken before drawing: a save in the middle leaves the viewer one behind, and it asks again
     if what == "checks": r = cad.pcb_drc(g) if g.name.endswith(".kicad_pcb") else cad.sch_erc(g)
-    elif what == "pcb": r = arg("have") and cad.pcb_same(g, rel, arg("have")) or cad.pcb(g, rel)
+    elif what == "pcb":
+        r = arg("have") and cad.pcb_same(g, rel, arg("have")) or keep and arg("last") and cad.pcb_last(f, ref, g, rel, arg("have")) or cad.pcb(g, rel)
+        if keep and not r.get("older"): cad.drawn(f, ref, r["sha"])
     else: r = cad.sch(g, rel)
     return {**r, "design": st, "rev": rev or None}
 

@@ -92,6 +92,8 @@ export default {
     [/^Line (\d+)$/, "$1 行目"],
     [/^Page (\d+)$/, "$1 ページ"],
     [/^Version (\d+)$/, "バージョン $1"],
+    [/^Version (\d+) of (\d+)$/, "バージョン $1/$2"],
+    [/^(\d+) versions$/, "$1 バージョン"],
     [/^Built (.+) from an older text\. Build PDF makes it again\.$/, (_, t) => `${AGO(t)}に古い本文からビルドしたものです。「PDF をビルド」で作り直せます。`],
     [/^The last PDF that built, (.+), from an older text\.$/, (_, t) => `最後にビルドできた PDF（${AGO(t)}）は古い本文からのものです。`],
     [/^(\d+) pages?, built (.+)$/, (_, n, t) => `${n} ページ、${AGO(t)}にビルド`],

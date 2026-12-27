@@ -7,7 +7,8 @@ import { h, delegate, tr } from "./core/dom.js";
 import { S } from "./core/store.js";
 import { dayName } from "./core/format.js";
 import { message } from "./ui/message.js";
-import { kbApiAt } from "./ui/kbapi.js";
+import { kbApiAt, cadApiAt } from "./ui/kbapi.js";
+import { openFiles } from "./ui/preview.js";
 
 delegate(document);   // buttons inside posts (a chart's Fit, a page's Open, Copy) keep their handlers on the node, as in app.js
 const $ = (id) => document.getElementById(id);
@@ -45,6 +46,7 @@ function guestName(f) {
 }
 // message() in guest mode: a plain read view of one conversation, named and marked as this page names people
 S.app.app = true; S.app.pending = false; S.app.can = ["read"];
+$("g-files").onclick = () => openFiles();   // the project folders this link may read, in the panel a file opens in (preview/files.js)
 const nameOf = (n) => (n === "person" ? "You" : n === "owner" ? "Owner" : isAgent(n) ? "Agent" : guestName(n));
 S.app.guest = { name: nameOf, mark: (n) => (n === "owner" ? "O" : isAgent(n) ? "" : nameOf(n).charAt(0).toUpperCase()) };
 // a post as the chat's model has it: yours is the person's (the right-hand bubble); files are names only
@@ -175,7 +177,7 @@ async function poll() {
     // the projects this link may open files from (web.json live_files; none by default): the preview panel reads them under this link
     const kb = Array.isArray(d.files) ? d.files.filter((n) => typeof n === "string") : [];
     if (kb.join("/") !== (S.app.guest.kb || []).join("/")) {
-      S.app.guest.kb = kb; kbApiAt(new URL("api/kb/", location.href).pathname);
+      S.app.guest.kb = kb; $("g-files").hidden = !kb.length; kbApiAt(new URL("api/kb/", location.href).pathname); cadApiAt(new URL("api/cad/", location.href).pathname);
       if (!first && last) { last = ""; reread = true; return setTimeout(poll, 0); }   // project paths already drawn change: draw them again
     }
     const title = d.title || tr("Shared conversation");

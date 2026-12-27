@@ -18,6 +18,10 @@ const msgW = (head, mine, who) => {
 };
 const SELF = {
   "This page has no room left to keep more.": "이 페이지에는 더 저장할 공간이 없습니다.",   // rich/keep.js: a chat page that saves too much
+  "What you tick and type is kept on this device.": "체크하고 입력한 내용은 이 기기에 저장됩니다.",   // preview/render.js, ui/share.js: pages that save ticks and typing
+  "What you tick and type is gone when you close it.": "체크하고 입력한 내용은 닫으면 사라집니다.",
+  "What you ticked and typed on it stays with you: the page goes out empty.": "체크하고 입력한 내용은 내게만 남고, 페이지는 빈 상태로 나갑니다.",
+  "What you tick and type here is gone when you close this page.": "여기에 체크하고 입력한 내용은 이 페이지를 닫으면 사라집니다.",
   "How to update": "업데이트 방법",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "이 링크는 꺼졌습니다. 여기 있는 내용은 계속 읽을 수 있지만 새 메시지는 오지 않습니다.",
   "Can't reach the conversation right now. Trying again…": "지금은 대화에 연결할 수 없습니다. 다시 시도하는 중…",

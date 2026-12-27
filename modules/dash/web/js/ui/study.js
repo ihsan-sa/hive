@@ -5,20 +5,20 @@
 // frames it marked sliding into a rail beside the video (right in landscape, under it in portrait; no rail until a frame is marked).
 // Frames (DESIGN 3): a small grey copy of the camera is compared every 400 ms. A frame is sent when the board changed and then stayed
 // still for 2 s (settled), when the person starts talking after a change (keep: held for their words), on Look now, and once after 90 s
-// with no change (stuck). At least 8 s between automatic frames, at most 240 an hour, none in Silent. Frames live in this page's memory
+// with no change (stuck). Look now while they talk sends their sentence at once, with the picture from the tap (lookNow, phone.js tapSend). At least 8 s between automatic frames, at most 240 an hour, none in Silent. Frames live in this page's memory
 // only (blob URLs, revoked as they leave and when the call ends); Save on an enlarged frame is the only way one outlives the call.
 // The tutor's MARK events draw on the frame they name, never on the live video (the board may have moved on: DESIGN 5).
 import { tr } from "../core/dom.js";
 import { icon } from "./icons.js";
 import { ago } from "../core/format.js";
-import { startCall, end, onCallEvent, callInfo, callUrl, setMuted, hush, phoneReady, inCall } from "./phone.js";
+import { startCall, end, onCallEvent, callInfo, callUrl, setMuted, hush, tapSend, phoneReady, inCall } from "./phone.js";
 import { mathScan } from "../rich/mathscan.js";
 import "../rich/math.js";   // registers the "tex" kind of rc-lazy (KaTeX, loaded the first time a formula shows)
 
 // Tuning (DESIGN 3; thresholds from the synthesised test clips, test/drive_study.mjs). Tests may change these through __st.T.
 export const T = {
   tick: 400, motion: 18, motionShare: 0.02, change: 14, changeShare: 0.0015, hold: 3, settle: 2000, minGap: 8000, keepGap: 1500, perHour: 240,
-  never: 20000, stuck: 90000, moved: 0.15, long: 1280, q: 0.8, keep: 12, rail: 6, frame: 500, lookGap: 4000, sendMs: 15000,
+  never: 20000, stuck: 90000, moved: 0.15, long: 1280, q: 0.8, keep: 12, rail: 6, frame: 500, lookGap: 4000, tapWait: 6000, sendMs: 15000,
   dark: 60, glare: 250, glareShare: 0.08, blur: 0.03, flat: 150, shake: 0.25, shakeFor: 2000,
 };
 const MODES = ["voice", "card", "quiet"];
@@ -72,7 +72,7 @@ function build(thread) {
   card.append(head, text);
   const rail = el("div", "st-rail"); rail.setAttribute("aria-label", tr("Frames the tutor marked"));
   const bar = el("div", "st-bar");
-  const look = ibtn("st-b", icon("eye"), tr("Look now"), () => { if (Date.now() - V.lastLook < T.lookGap) return; V.lastLook = Date.now(); sendFrame("look"); });   // a double tap is one look
+  const look = ibtn("st-b", icon("eye"), tr("Look now"), () => { if (V.asking || Date.now() - V.lastLook < T.lookGap) return; V.lastLook = Date.now(); lookNow(); });   // a double tap is one look
   // five buttons at 390: "Look now" wrapped onto two lines, so the bar's words sat at different heights; a phone says "Look" (design pass 1218 #9)
   look.setAttribute("aria-label", tr("Look now"));
   const thin = matchMedia("(max-width:420px)"), lookWord = () => { look.lastChild.textContent = thin.matches && tr("Look now") === "Look now" ? tr("Look") : tr("Look now"); };   // "Look" is a noun in the languages' lists (a page's look), so only English shortens
@@ -113,7 +113,7 @@ function build(thread) {
     cv, cx: cv.getContext("2d", { willReadFrequently: true }), fc, fx: fc.getContext("2d", { willReadFrequently: true }),
     mode: MODES.includes(mem.get("h2.study.mode")) ? mem.get("h2.study.mode") : "voice",
     stream: null, camId: null, phase: "framing", frames: new Map(), order: [], railed: [], n: 0, sent: null, prev: null,
-    lastMotion: 0, changeTicks: 0, changeSince: 0, lastAuto: 0, autos: [], lastSent: 0, lastLook: 0, camSeq: 0, stuckArmed: false, shakeSince: 0,
+    lastMotion: 0, changeTicks: 0, changeSince: 0, lastAuto: 0, autos: [], lastSent: 0, lastLook: 0, asking: false, camSeq: 0, stuckArmed: false, shakeSince: 0,
     lines: [], timers: [], off: null, audio: null, overflow: document.documentElement.style.overflow, ro: null };
   document.documentElement.style.overflow = "hidden";   // the page behind the call stays put (css :has() too; this is for browsers without it)
   // The mode menu hangs from the card's bottom edge, wherever the card's height (the remark's lines, the text size) puts it.
@@ -282,6 +282,7 @@ function onEvent(e) {
   else if (k === "look") { V.dot.classList.add("st-looking"); }
   else if (k === "thinking") { V.card.classList.toggle("st-thinking", !!e.on); }
   else if (k === "turn_done" || k === "quiet") { V.dot.classList.remove("st-looking"); V.card.classList.remove("st-thinking"); }
+  else if (k === "say" && e.more) {}   // the second sound of a line that is on the card already
   else if (k === "say" || k === "card") remark(e.text, k === "card");
   else if (k === "heard") heard(e);
   else if (k === "mark") mark(e);
@@ -375,7 +376,7 @@ function detect() {
   if (V.stuckArmed && room && !changed && now - V.lastSent >= T.stuck) { V.stuckArmed = false; return sendFrame("stuck"); }
 }
 
-/** Grab the board, keep it in memory and send it to the tutor. why: settled / keep / look / stuck. */
+/** Grab the board, keep it in memory and send it to the tutor. why: settled / keep / look / stuck. Resolves to the picture {n, blob}, before it has arrived. */
 async function sendFrame(why) {
   if (!V || V.phase !== "live" || V.video.readyState < 2) return;
   const vw = V.video.videoWidth, vh = V.video.videoHeight, s = Math.min(1, T.long / Math.max(vw, vh)), w = Math.round(vw * s), h = Math.round(vh * s);
@@ -389,7 +390,21 @@ async function sendFrame(why) {
   V.frames.set(n, { n, url: URL.createObjectURL(blob), w, h, thumb: g, at: now, marks: [], why, fig: null, moved: false });
   V.order.push(n); prune();
   V.dot.classList.add("st-sent"); setTimeout(() => V && V.dot.classList.remove("st-sent"), 500);
-  try { await fetch(callUrl("frame", `n=${n}&why=${why}`), { method: "POST", headers: { "Content-Type": "image/jpeg", "X-Hive-Dash": "1" }, body: blob }); } catch {}
+  postFrame(n, why, blob);
+  return { n, blob };
+}
+const postFrame = (n, why, blob) => fetch(callUrl("frame", `n=${n}&why=${why}`), { method: "POST", headers: { "Content-Type": "image/jpeg", "X-Hive-Dash": "1" }, body: blob }).catch(() => {});
+
+/** Look now: the picture is taken at the tap. If the person was saying something, or just had, their words go with it and the tutor answers those.
+ *  With no words, or none within T.tapWait, it looks at the same picture unasked. Words that come after that still go in, as an ordinary question. */
+async function lookNow() {
+  const said = tapSend(T.tapWait);   // null: nothing was said, or the mic is off
+  if (!said) return sendFrame("look");
+  const v = V, pic = sendFrame("keep"); v.asking = true;
+  const heard = await Promise.race([said, new Promise(f => setTimeout(f, T.tapWait, false))]);
+  v.asking = false; if (heard) return;
+  const p = await pic; if (!p || V !== v || V.phase !== "live") return;
+  V.lastLook = Date.now(); postFrame(p.n, "look", p.blob);
 }
 function prune() {   // keep the newest T.keep frames and every frame in the rail; the rest are freed
   const keep = new Set([...V.order.slice(-T.keep), ...V.railed]);

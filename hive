@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """hive: the board CLI. Board = ~/board.jsonl, one JSON post per line: {id, at, from, to, thread, text}; a thread opened by an agent working in another one has parent: that thread."""
-import argparse, datetime as dt, errno, fcntl, json, os, pwd, re, secrets, shlex, signal, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid
+import argparse, contextlib, datetime as dt, errno, fcntl, json, os, pwd, re, secrets, shlex, signal, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid
 from pathlib import Path
 
 HOME = Path.home()
@@ -103,10 +103,32 @@ def attachable(raw, as_person=False):
     if src.stat().st_size > cap: sys.exit(f"hive post: {raw} is over {cap // 2**20} MB")
     return src
 
-def attach(srcs, pid):
+def same_bytes(a, b):
+    try: return a.stat().st_size == b.stat().st_size and a.read_bytes() == b.read_bytes()
+    except OSError: return False
+
+def clean_name(n): return re.sub(r"[^A-Za-z0-9_.-]+", "_", n).lstrip(".-") or "file"
+
+def own_names(srcs, thread):
+    """{source: name} for files that would carry the exact name of a file the person sent in this conversation and hold something else: a corrected
+    copy of their budget.xlsx goes in as budget-new.xlsx, so two different files never share a name (everyday E523). Their own file sent back keeps its name."""
+    theirs, out = {}, {}
+    for p in (posts() if srcs and thread else ()):
+        if p.get("thread") == thread and p.get("from") == "person":
+            for f in p.get("files") or []: theirs.setdefault(str(f.get("name", "")).lower(), []).append(Path(str(f.get("path", ""))))
+    for s in srcs:
+        name = clean_name(s.name)
+        if name.lower() not in theirs or any(same_bytes(s, t) for t in theirs[name.lower()]): continue
+        stem, dot, ext = name.rpartition(".") if "." in name else (name, "", "")
+        n, i = f"{stem}-new{dot}{ext}", 1
+        while n.lower() in theirs: i += 1; n = f"{stem}-new{i}{dot}{ext}"
+        out[s] = n
+    return out
+
+def attach(srcs, pid, names=None):
     out = []
     for i, src in enumerate(srcs):
-        name = re.sub(r"[^A-Za-z0-9_.-]+", "_", src.name).lstrip(".-") or "file"
+        name = (names or {}).get(src) or clean_name(src.name)
         if (m := re.fullmatch(r"exec-[0-9a-f-]{36}(\.[a-z]+)", name)): name = "picture" + m[1]   # Codex's image tool names its files so
         if any(f["name"] == name for f in out): name = f"{i}-{name}"
         dest = FILES / pid / name
@@ -899,6 +921,8 @@ def cmd_post(a):
     # (friction T1). Refused before anything is written, like the checks above: as a hint after the post it was ignored.
     # A For you line that reads as more than a plain ask, refused before it lands: warned after, the agent's fix was a second post (5 of 9 re-asks within 2 min, meta-person 12-02).
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and not getattr(a, "as_written", False) and (w := foryou.refusal(text)): sys.exit(w)
+    # Every question to the person says by when, and what happens without an answer (blind panel R5-3). config.json "foryou_by_date": false turns it off.
+    if c.get("foryou_by_date") and not a.as_ and not getattr(a, "as_written", False) and (w := waits_say("undated", text)): sys.exit(w)
     # A run that ends waiting on GitHub's checks for its own PR: land_pr.py merges it with nobody awake (hive-meta R117c). Before the post, because
     # with --end nothing after it is read. Quiet where the Hive has no land_pr.py; an error says nothing.
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and not getattr(a, "as_written", False):
@@ -936,7 +960,10 @@ def cmd_post(a):
     if a.as_ and a.as_.lower() in ("person", "phone", "voice") and re.fullmatch(r"[a-z][0-9a-f]{4,}(?:-[a-z0-9-]+)?", os.environ.get("HIVE_NAME", "").lower()):   # G1d: a person's post (their chat, call or memo) wakes runs with their saved facts and passes the memory wall; an agent's can't pass as one
         sys.exit(f"hive post: nothing posted. An agent can't post as `{a.as_}`: those posts are the person's own (their web chat, phone, voice memos or Slack door) and wake runs as theirs, saved facts and all. Post as your own name.")   # a courtesy check, like the one above: any process of this user can still append to the board
     pid = new_id()
-    files = attach([attachable(f, a.as_ == "person") for f in a.file or []], pid)
+    srcs = [attachable(f, a.as_ == "person") for f in a.file or []]
+    renamed = own_names(srcs, a.thread) if not a.as_ and HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "").lower()) else {}
+    files = attach(srcs, pid, renamed)
+    for s, n in renamed.items(): print(f"hive post: the person sent a file named {clean_name(s.name)} in this conversation, so yours went in as {n}. Call it that from here on.", file=sys.stderr)
     p = {"id": pid, "at": now(), "from": a.as_ or os.environ.get("HIVE_NAME", "anon"),
          "to": ["@" + n for n in dict.fromkeys(to)], "thread": a.thread or pid, "text": text}
     if HASH_NAME.fullmatch(str(p["from"]).lower()) and not a.as_ and not getattr(a, "as_written", False) and not os.environ.get("HIVE_POST_VIA"):   # `docs/plan.md` opens nothing in the app: write the whole path (fullpath.py)
@@ -973,6 +1000,7 @@ def cmd_post(a):
     # so the dash can fold it under that conversation (110601450d55). The starter sets HIVE_THREAD to the thread that woke the agent.
     if (par := woke_thread()) and p["thread"] == pid and par != pid: p["parent"] = par
     if os.environ.get("HIVE_POST_VIA"): p["via"] = os.environ["HIVE_POST_VIA"]
+    if p["from"] == "person" and re.fullmatch(r"[0-9a-f]{32}", sid := os.environ.get("HIVE_POST_SEND", "")): p["send"] = sid   # the app's own id for this message: it looks for it here before it sends one again
     if (tags := post_tags(given, p, where, [n for n in asked + said if n not in where and n not in ignored], foci_hit)): p["tags"] = tags
     if re.fullmatch(r"f[0-9a-f]{4}", str(p["from"]).lower()) and (w := [n for n in said if n in FRESH]):
         print(f"hive post: from a free agent, {', '.join(w)} in the text starts nothing: leave the word out and use --to new", file=sys.stderr)
@@ -1912,7 +1940,7 @@ def cmd_module(a):
 
 def cmd_update(a):
     """Everything is in update.py, which also runs alone from the timer."""
-    os.execv(sys.executable, [sys.executable, str(CORE / "update.py")] + (["--check"] if a.check else []) + (["--auto"] if a.auto else []))
+    os.execv(sys.executable, [sys.executable, str(CORE / "update.py")] + (["--check"] if a.check else []) + (["--auto"] if a.auto else []) + (["--selfcheck"] if a.selfcheck else []))
 
 def cmd_share(a):
     """One conversation as one page to post (the app's Share this result). The page-maker is the dash's share.py; nothing is uploaded."""
@@ -1927,16 +1955,18 @@ def listed_ports():
     me = pwd.getpwuid(os.getuid()).pw_name
     return [p for u, p in listed if u == me], {p for u, p in listed if u != me}
 
-def web_save(web, fresh=False):
-    """web.json, written under the lock that ending every session takes. Unless web brings a fresh secret, the one on disk by now stays: it may have been replaced since web was read (shoplock._new_secret)."""
+def web_save(change):
+    """web.json, read, changed and written under the lock that ending every session takes, so nothing written meanwhile is put back: a secret (shoplock._new_secret), or the port another run just moved to.
+    CHANGE gets what is on disk by then ({} for none, or one that can't be read) and returns what to write. Returns what was written."""
     f = STATE / "web.json"; STATE.mkdir(exist_ok=True)
     with os.fdopen(os.open(STATE / "web.lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600), "w") as lock:   # shoplock.web_lock, taken here: a small core has no shoplock.py
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if not fresh:
-            try: web["secret"] = json.loads(f.read_text())["secret"] or web["secret"]
-            except (OSError, ValueError, KeyError, TypeError): pass
+        try: now = json.loads(f.read_text())
+        except (OSError, ValueError): now = {}
+        web = change(now if isinstance(now, dict) else {})
         t = STATE / f".web.json.{os.getpid()}"
         t.touch(mode=0o600); t.chmod(0o600); t.write_text(json.dumps(web, indent=1) + "\n"); t.replace(f)
+    return web
 
 def port_held(p):
     """Who answers at localhost:p, from the kernel's list: "ours", "theirs" (another account on this machine, which must never be handed our address or secret), or None for nobody. Where there is no list to read, a port in use counts as ours."""
@@ -1954,8 +1984,10 @@ def port_move(web):
     Take a free port, with a new secret since the old one may have been opened at the other program, and start the app on it."""
     mine, others = listed_ports(); port = web.get("port", 8077)
     if mine: sys.exit(f"Another account's program on this machine answers on port {port}, which is this Hive's, so its address isn't given out. Stop that program, then: systemctl --user restart hive-dash")
-    web = {**web, "port": next(p for p in range(8077, 8177) if p not in others and port_free(p) and not port_held(p)), "secret": secrets.token_urlsafe(32)}
-    try: web_save(web, fresh=True)
+    def move(now):
+        if now.get("port", port) != port and now.get("secret"): return now   # another run moved it since we looked: one address, not two
+        return {**(now or web), "port": next(p for p in range(8077, 8177) if p not in others and port_free(p) and not port_held(p)), "secret": secrets.token_urlsafe(32)}
+    try: web = web_save(move)
     except OSError as e: sys.exit(f"Another account's program on this machine answers on port {port}, which was this Hive's, and a new one can't be saved ({e})")
     print(f"Another account on this machine uses port {port} now, so this Hive's app moved to port {web['port']}. Its address is new, and the old one no longer works.", file=sys.stderr)
     if shutil.which("systemctl"):
@@ -1983,9 +2015,12 @@ def cmd_web(a):
         mine, others = listed_ports()
         web = {"port": int(given) if given.isdigit() else mine[0] if mine else next(p for p in range(8077, 8177) if p not in others and port_free(p))}
     elif port_held(web.get("port", 8077)) == "theirs": web = port_move(web)
-    if a.setup and not web.get("secret") or a.new_secret: web["secret"] = secrets.token_urlsafe(32)
     if a.setup or a.new_secret:
-        web_save(web, fresh=a.new_secret)
+        was = web
+        def change(now):
+            new = {"port": was.get("port", 8077), **(now or was)}   # what is on disk by now counts, not what was there when we looked: a key taken out since then stays out
+            return {**new, "secret": secrets.token_urlsafe(32)} if a.new_secret or not new.get("secret") else new
+        web = web_save(change)
         if a.new_secret: print("New secret: every browser has to open the new address, and the old one no longer works.", file=sys.stderr)
     port = web.get("port", 8077)
     if recover:
@@ -2195,10 +2230,28 @@ def open_asks_by_thread():
     return out
 
 STOP_LINE = re.compile(r"^\s*\**(?:Waiting|Done|Blocked|Needs the person|Told to stop):", re.M | re.I)
+def tier_held(thread):
+    """The thread's work tier is paused or stopped: nothing in it is stuck, it is held on purpose (watchdog.thread_held, read in-process: `hive tier why` took 1.5 s a thread)."""
+    try: sys.path.insert(0, str(Path(__file__).resolve().parent)); import watchdog; return watchdog.thread_held(thread)
+    except Exception: return False
+
+def bar_over(ps, r):
+    """Why a thread's status bar (its last row `r` in thread-status.jsonl) still says `Waiting:` over a result: an agent posted a `Done:` there
+    since, else None. 20 threads stood so on 2026-12-26 and neither this list nor `hive waits` read the bar."""
+    line = (str((r or {}).get("text", "")).strip().splitlines() or [""])[-1]
+    if not line.lower().startswith("waiting:"): return None
+    since = dt.datetime.fromtimestamp(r.get("at", 0) + 60, dt.timezone.utc).isoformat()
+    for p in reversed(ps):
+        if str(p.get("at", "")) <= since: return None
+        if HASH_NAME.fullmatch(str(p.get("from", ""))) and re.search(r"^\s*\**Done:", f"{p.get('reason') or ''}\n{p.get('text', '')}", re.M | re.I):
+            return f"its status still says \"{line[:100]}\", and {p['from']} posted a result since"
+    return None
+
 def cmd_waits(a):
     """Runs that stopped on a `Waiting:` reason (~/.hive/stop-gate.jsonl) and have not posted since: the wait came due (--after, default
     3h old, or a post landed in the thread) without waking them, and still the thread's state (see the skips below). The keeper resumes these by name before starting anyone new."""
-    now = time.time(); cutoff = now - 86400
+    now = time.time(); cutoff = now - 3 * 86400   # as the watchdog's own look (promises.LOOKBACK_S): one day hid a7f9f's killed job and a8302's wait
+    sys.path.insert(0, str(Path(__file__).resolve().parent)); import promises as P
     try: st = json.loads((STATE / "starter.json").read_text())
     except (OSError, ValueError): st = {}
     # held: its wake waits for a paused or stopped work tier (`hive tier`), as in cmd_stalled; a keeper ping to it is held too (ae5e1 pinged twice on 2026-11-21, held each time)
@@ -2225,13 +2278,16 @@ def cmd_waits(a):
         # Board posts count too: a Codex run (a4f35) passes no stop gate, but its post's own stop line, or its moved-out `reason`, says the same.
         said = [(ts(p), str(p.get("from", "")).lower(), "\n".join([str(p.get("reason", ""))] + [l for l in str(p.get("text", "")).splitlines() if STOP_LINE.match(l)]))
                 for p in after if p.get("reason") or STOP_LINE.search(str(p.get("text", "")))]
-        if any(at > max(r["at"], spoke) and who != name and who not in ("person", "starter", "remind", "watchdog") and name not in why
+        ans = P.came(r["why"], name, r["at"], stops.get(thread, []) + said)   # the agent it waited for has finished: that is the answer, not another agent taking it on
+        if any(at > max(r["at"], spoke, ans[0] if ans else 0) and who != name and who not in ("person", "starter", "remind", "watchdog") and name not in why
                for at, who, why in stops.get(thread, []) + said): continue  # unless that stop waits on this one
         if "person" in r["why"].lower() and not spoke: continue  # a wait on the person lapses only when they speak (a56bb's pause, 11-21)
         age = now - r["at"]
+        if (P.named_due(r["why"], r["at"]) or 0) > now: continue   # the line names a time still ahead
         if not after and age < a.after * 3600: continue  # a lead, not a verdict
+        if tier_held(thread): continue
         n += 1
-        print(f"{name}  {thread}  waiting {age / 3600:.1f}h, {len(after)} posts since: {r['why'][:110]}")
+        print(f"{name}  {thread}  waiting {age / 3600:.1f}h, {len(after)} posts since: {r['why'][:110]}" + (f"\n  {ans[1]} finished: {ans[2][:110]}" if ans else ""))
     print(f"-- {n} waits to resume by name (`hive post --thread T` with @name)" if n else "-- no lapsed waits")
 
 def cmd_stalled(a):
@@ -2260,13 +2316,21 @@ def cmd_stalled(a):
     for f in (STATE / "delivered").glob("*"):
         try: seen[f.name] = set(f.read_text().split())
         except OSError: pass
+    bars = {}
+    try: rows = (STATE / "thread-status.jsonl").read_text(errors="replace").splitlines()
+    except OSError: rows = []
+    for ln in rows:
+        try: r = json.loads(ln); bars[r["thread"]] = r
+        except (ValueError, KeyError, TypeError): continue
     for t, ps in sorted(threads.items(), key=lambda kv: kv[1][-1].get("at", "")):
         last = ps[-1]
         if not (within < last.get("at", "") < quiet) or t in ("keeper", "side"): continue
         who = list(dict.fromkeys(str(p.get("from", "")).lower() for p in ps if str(p.get("from", "")).lower() not in ext))
         if not who or any(w in live or w in queued for w in who): continue
-        if DONE.search(str(last.get("text", ""))[:300]) and last.get("from") not in ("person", "hives"): continue
-        why = open_in(t, ps, asks, ext, last_post, known, seen)
+        over = bar_over(ps, bars.get(t))
+        if over and tier_held(t): over = None
+        if not over and DONE.search(str(last.get("text", ""))[:300]) and last.get("from") not in ("person", "hives"): continue
+        why = open_in(t, ps, asks, ext, last_post, known, seen) or over
         if not why and not a.all: continue
         jobs = {w: jobs_of(w) for w in who}
         shown += 1
@@ -2386,11 +2450,20 @@ def login_order(c, names):
     if not to: print("No login has room now, so new runs wait.")
     if names: print("Agents already running stay where they are.")
 
-def set_paused(path, on):
-    v = [x for x in paused_logins() if x != path] + ([path] if on else [])
+@contextlib.contextmanager
+def logins_lock():
+    """Around the read and the write of paused.json and login_limits.json: the dash and agentlogin.py write them too, under the same lock."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent)); from durable import Busy, locked
     STATE.mkdir(exist_ok=True)
-    t = STATE / f".paused.json.{os.getpid()}"
-    t.write_text(json.dumps(v, indent=1)); t.replace(STATE / "paused.json")  # the starter reads it every poll
+    try:
+        with locked(STATE / "logins.lock"): yield
+    except Busy as e: sys.exit(f"hive login: {e}")
+
+def set_paused(path, on):
+    with logins_lock():
+        v = [x for x in paused_logins() if x != path] + ([path] if on else [])
+        t = STATE / f".paused.json.{os.getpid()}"
+        t.write_text(json.dumps(v, indent=1)); t.replace(STATE / "paused.json")  # the starter reads it every poll
     try:  # every login paused at once is a hive pause: pauses.jsonl, so checks over that window read inconclusive
         sys.path.insert(0, str(Path(__file__).resolve().parent)); import pauses
         pauses.note({str(Path(l).expanduser()) for l in read_cfg()["logins"]} <= set(v), "hive login " + ("pause" if on else "resume"), path=STATE / "pauses.jsonl")
@@ -2405,14 +2478,14 @@ def login_limits():
 
 def set_limit(path, key, v):
     """Set (a number, clamped to 0-100) or clear (None) one stop line. A line above the global one is the person's to set."""
-    allv = login_limits(); mine = allv.get(path) if isinstance(allv.get(path), dict) else {}
-    if v is None: mine.pop(key, None)
-    else: mine[key] = min(100.0, max(0.0, float(v)))
-    if mine: allv[path] = mine
-    else: allv.pop(path, None)
-    STATE.mkdir(exist_ok=True)
-    t = STATE / f".login_limits.json.{os.getpid()}"
-    t.write_text(json.dumps(allv, indent=1)); t.replace(STATE / "login_limits.json")  # the starter reads it every poll
+    with logins_lock():
+        allv = login_limits(); mine = allv.get(path) if isinstance(allv.get(path), dict) else {}
+        if v is None: mine.pop(key, None)
+        else: mine[key] = min(100.0, max(0.0, float(v)))
+        if mine: allv[path] = mine
+        else: allv.pop(path, None)
+        t = STATE / f".login_limits.json.{os.getpid()}"
+        t.write_text(json.dumps(allv, indent=1)); t.replace(STATE / "login_limits.json")  # the starter reads it every poll
 
 def lines_text(c, path):
     m = login_limits().get(path) or {}
@@ -2488,6 +2561,10 @@ def login_signin(name, year=False):
     if rc: sys.exit(f"The sign-in didn't finish, so {name} is as it was.")
     print(f"{name} is signed in{' as ' + e if (e := login_status(d).get('email')) else ''}.")
 
+def login_twin(st, logins):
+    """The login that already runs on the account st says, or None. logins: {name: folder}."""
+    return next((n for n, l in logins.items() if st.get("email") and login_status(Path(l).expanduser()).get("email") == st["email"]), None)
+
 def login_try(c, d):
     """A real one-word run on login dir d, with the flags agents run with, on the cheapest model. What went wrong, or "": a login at its limit is signed in."""
     with tempfile.TemporaryDirectory() as cwd, box().outside(d) as clean:
@@ -2504,15 +2581,15 @@ def login_own():
     old, d = Path(hit[0]).expanduser(), al.folder(c); st = {}
     for q in (signal.SIGHUP, signal.SIGTERM): signal.signal(q, lambda *_: sys.exit(1))   # a closed window: the clean folder it signs in with still goes
     if login_status(old, own=True):   # else agents run on a key from the environment, or nobody has signed in yet: the folder is all there is to move
-        if not login_status(d, own=True):
+        rest = {login_name(c, l): l for l in al.logins(c) if not al.plain(l)}
+        if not (st := login_status(d, own=True)) or (twin := login_twin(st, rest)) and sys.stdin.isatty():   # left by a try with an account that's in use here: ask for another
             if not sys.stdin.isatty(): sys.exit("Signing in needs a terminal: run this yourself, as this account.")
             print("Agents get a Claude login folder of their own, so a `claude` you start yourself never runs something an agent left in yours.\n"
                   "Sign in for them now. It can be the same account. If no browser opens, open the link it prints, then paste the code back here.")
+            if st: print(f"Last time you signed in as {st['email']}, and login {twin} uses that account. Pick another account this time.")
             with box().signing_in(d) as new: subprocess.run(["claude", "auth", "login", "--claudeai"], env=login_env(new))
         if not (st := login_status(d, own=True)): sys.exit("The sign-in didn't finish, so nothing changed. Run hive login own again to retry.")
-        for l in al.logins(c):
-            if not al.plain(l) and st.get("email") and login_status(Path(l).expanduser()).get("email") == st["email"]:
-                sys.exit(f"That account ({st['email']}) is already login {login_name(c, l)}, so nothing changed. To use another one: CLAUDE_CONFIG_DIR={d} claude auth logout, then run this again.")
+        if (twin := login_twin(st, rest)): sys.exit(f"That account ({st['email']}) is already login {twin}, so nothing changed. To use another one, start again and sign in with that one.")
         if (bad := login_try(c, d)): sys.exit(f"A test run on the new folder failed, so nothing changed {bad}")
     for q in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT): signal.signal(q, signal.SIG_IGN)   # from here it's done in seconds, and a cancel would leave it half made
     try: al.finish(d)
@@ -2554,17 +2631,16 @@ def login_add(name, paused=False):
     listed = {login_name(c, l): l for l in c["logins"]}
     if name in listed: sys.exit(f"{name} is already a login ({listed[name]}).")
     d = HOME / f".claude-{name}"
-    if not login_status(d, own=True):   # an environment's token isn't this login's
+    if not (st := login_status(d, own=True)) or (twin := login_twin(st, listed)) and sys.stdin.isatty():   # an environment's token isn't this login's
         if not sys.stdin.isatty(): sys.exit("Signing in needs a terminal: run this yourself, as this account.")
+        if st: print(f"Last time you signed in as {st['email']}, and login {twin} uses that account. Pick another account this time.")
         print(f"Sign in with the account for {name}. If no browser opens, open the link it prints, then paste the code back here.")
         d.mkdir(exist_ok=True, mode=0o700)
         with box().signing_in(d) as new: subprocess.run(["claude", "auth", "login", "--claudeai"], env=login_env(new))
     st = login_status(d, own=True)
     if not st: sys.exit(f"{name} isn't signed in, so nothing changed. Run the command again to retry.")
-    for other, l in listed.items():  # the same account twice would look like room it doesn't have
-        if st.get("email") and login_status(Path(l).expanduser()).get("email") == st["email"]:
-            sys.exit(f"That account ({st.get('email')}) is already login {other}, so nothing changed. "
-                     f"To use another account: CLAUDE_CONFIG_DIR={d} claude auth logout, then run this again.")
+    if (twin := login_twin(st, listed)):  # the same account twice would look like room it doesn't have
+        sys.exit(f"That account ({st['email']}) is already login {twin}, so nothing changed. To use another one, start again and sign in with that one.")
     f, first = d / "settings.json", Path(c["logins"][0]).expanduser() / "settings.json"
     if not f.exists() and first.exists():  # the same settings as the first login; the starter adds the hooks itself
         s = json.loads(first.read_text()); s.pop("hooks", None); f.write_text(json.dumps(s, indent=2) + "\n")
@@ -3176,8 +3252,8 @@ p.add_argument("--to"); p.add_argument("--thread"); p.add_argument("--timeout", 
 p.add_argument("--until", help="shell condition to wait for"); p.add_argument("--every", type=float, default=5); p.set_defaults(f=cmd_wait)
 p = sp.add_parser("module", help="hive module list [--json] | add NAME|GIT-URL | fetch NAME | remove NAME... | caps: what is installed and what the marketplace offers; fetch adds a module if it's missing and starts its tool download in the background (pcb-flow: 4 GB); caps prints what this core can do with modules (store-links)")
 p.add_argument("do", nargs="?", default="list", choices=["list", "add", "fetch", "remove", "caps"]); p.add_argument("name", nargs="*"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_module)  # bare `hive module` lists (af3f2 2026-11-20)
-p = sp.add_parser("update", help="hive update [--check]: an installed Hive goes to the newest release, and back if that fails")
-p.add_argument("--check", action="store_true"); p.add_argument("--auto", action="store_true"); p.set_defaults(f=cmd_update)
+p = sp.add_parser("update", help="hive update [--check | --selfcheck]: an installed Hive goes to the newest release, and back if that fails; --selfcheck looks over this Hive's setup and installs nothing")
+p.add_argument("--check", action="store_true"); p.add_argument("--auto", action="store_true"); p.add_argument("--selfcheck", action="store_true"); p.set_defaults(f=cmd_update)
 p = sp.add_parser("share", help="hive share CONVERSATION [-o FILE] [--show] [--remove ID,ID] [--no-files]: write one conversation as a single page you can post (the ask, the agents at work, the result). Private details are taken out; nothing is uploaded. --show prints the text to read first")
 p.add_argument("rest", nargs=argparse.REMAINDER); p.set_defaults(f=cmd_share)
 p = sp.add_parser("web", help="hive web: the address of the local web app, with its secret. --new-secret replaces the secret; --setup is install's")
@@ -3209,7 +3285,7 @@ p.add_argument("do", choices=["check"]); p.add_argument("--json", action="store_
 p = sp.add_parser("step", help="hive step ask --why \"...\" --script PATH | status | list | approve ID | deny ID: run something once outside the sandbox")
 p.add_argument("do", choices=["ask", "status", "list", "approve", "deny", "verdict"]); p.add_argument("id_or_script", nargs="?"); p.add_argument("verdict", nargs="?")
 p.add_argument("--why", default=""); p.add_argument("--script"); p.set_defaults(f=cmd_step)
-sp.add_parser("improve", help="hive improve log --what ... --measure ... --check CMD --want up|down [--kind fix|behaviour --control CMD] (a script judges it), or --no-check WHY | attach ID --check CMD --want up|down (late: never a held) | autojudge | num FIELD | judge ID held|reverted|inconclusive --why ... | reading ID --why ... (read a number, changed nothing: not owed a verdict) | list [--due] | show ID: the ledger of changes meant to make the hive better, each judged later by someone else (core/progress.py)")
+sp.add_parser("improve", help="hive improve log --what ... --measure ... --check CMD --want up|down [--kind fix|behaviour --control CMD] (a script judges it), or --no-check WHY | attach ID --check CMD --want up|down (late: never a held) | autojudge | num FIELD | judge ID reverted|inconclusive --why ... | judge ID held --before N --now N --why ... (refused when the move is inside the noise) | reading ID --why ... (read a number, changed nothing: not owed a verdict) | list [--due] | show ID: the ledger of changes meant to make the hive better, each judged later by someone else (core/progress.py)")
 sp.add_parser("fresh", help="hive fresh [--json] [--brief] | --checked ARTIFACT --why \"...\": the freshness table (core/fresh.py): one row per downstream artifact with its source, failing when the source changed after it; exit 1 if any row fails. --checked marks a row whose source change needs nothing in it")
 sp.add_parser("steer", help="hive steer [--brief|--first|--log]: the few numbers the hive steers by, first one first (the RSI lab's index; hive progress heads with its --brief)")
 sp.add_parser("progress", help="hive progress [--since 1d] [--snapshot] [--post] [--json]: the hive's numbers for the window against the window before, with what got worse (core/progress.py)")
@@ -3285,7 +3361,7 @@ if sys.argv[1:2] == ["focus"]: cmd_focus(argparse.Namespace(rest=sys.argv[2:]))
 sp.add_parser("tier", help="hive tier [list|set X N|unset X|stop N PCT|levels N --pause-at PCT --stop-at PCT|pause N...|all [--except X...] --until WHEN [--mode gentle|hard]|resume N...|all|new|rename|drop|default|jobs|why X|install]: work tiers, the person's settings for which work runs: each focus, thread and timer sits in a tier with a usage stop point and an optional pause that lifts by itself; the starter and a gate before each placed timer hold a tier's new work (core/tiers.py). An agent changes them only with --post (the person's post asking). When the person asks to pause everything (or everything but X), it is one command, `hive tier pause all --except X --until WHEN --post ID`, not a post to each agent; `hive tier resume all` undoes exactly that (friction D8). Two ways to pause: `--mode gentle` tells running agents to work on to a good stopping point (their turn is ended for them after config pause_gentle_max_s, 30 min), `--mode hard` ends their turn at the next tool call; both resume in the same session. `hive tier levels N --pause-at 70 --stop-at 90` makes the starter pause the tier gently, or stop it hard, past that share of the week's usage, and lift it once usage is back under")
 if sys.argv[1:2] == ["tier"] and sys.argv[2:3] and sys.argv[2] not in ("list", "why", "jobs", "-h", "--help") and not {"-h", "--help"} & set(sys.argv[3:]): boxed_setting(f"hive tier {sys.argv[2]}", "the app, or in their own terminal")
 if sys.argv[1:2] == ["tier"]: cmd_tier(argparse.Namespace(rest=sys.argv[2:]))
-sp.add_parser("pause", help="hive pause [hive|FOCUS|THREAD] [--until WHEN] [--why TEXT] | --list: hold new runs there (the hive by default) in one record, ~/.hive/holds.json; posts, the person's too, wait and start on resume. An agent pauses or lifts one only with --post ID, the person's post asking (core/holds.py)")
+sp.add_parser("pause", help="hive pause [hive|FOCUS|THREAD] [--until WHEN] [--why TEXT] | --list: hold new runs there (the hive by default) in one record, ~/.hive/holds.json; posts, the person's too, wait and start on resume. An agent pauses or lifts one only with --post ID, the person's post asking (core/holds.py). Everything but X: hive tier pause all --except X --until WHEN --post ID; it holds the hive's own upkeep too, apart from the timers it lists")
 sp.add_parser("resume", help="hive resume [hive|FOCUS|THREAD|all]: lift a hold `hive pause` made; the held posts start")
 if sys.argv[1:2] in (["pause"], ["resume"]) and not {"-h", "--help", "--list"} & set(sys.argv[2:]): boxed_setting(f"hive {sys.argv[1]}", "the app (Pause all), or in their own terminal")
 if sys.argv[1:2] in (["pause"], ["resume"]): os.execv(sys.executable, [sys.executable, "-I", str(CORE / "holds.py")] + sys.argv[1:])

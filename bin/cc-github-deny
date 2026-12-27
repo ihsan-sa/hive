@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # cc-github-deny — the GitHub orgs this box may not touch, and the git and gh side of refusing them.
 # THE LIST is ~/.cc/github-deny (CC_GITHUB_DENY overrides the path): one org per line, # comments, matched
-# case-insensitively. The names are the box's identity, so they live in ~/.cc and never in this tree. No list, or
-# one that cannot be read, denies nothing — every layer passes, and only `status` says so.
+# case-insensitively. The names are the box's identity, so they live in ~/.cc and never in this tree. No list
+# denies nothing. A list that is there but can't be read is no empty list: `check` fails with the file's name, so gh, curl
+# and wget send nothing to GitHub, and `install` keeps the rules git has. Layers 2 and 4 below pass then.
 #   cc-github-deny list               the orgs, one per line, comments and blanks gone
 #   cc-github-deny check <text>...    rc 77 and one line naming the org and the list when any argument names a listed
 #                                     org AS AN OWNER — `<org>/…`, `orgs/<org>`, `github.com/<org>/…` — rc 0 otherwise.
-#                                     A port, an extra slash, `./`, `x/../`, `%XX` or `[host]` changes nothing. A
+#                                     A port, an extra slash, `./`, `x/../`, `%XX` or `[host]` changes nothing. Any
+#                                     other rc is a check that failed, which is no yes: the shims refuse then. A
 #                                     repository merely called that under somebody else (`x/<org>`) is not the org.
 #   cc-github-deny get|store|erase    git's credential-helper protocol on stdin: `quit=true` for a listed owner, so git
 #                                     asks no other helper and the fetch or push fails naming the org; silent otherwise
@@ -21,7 +23,7 @@
 #   cc-github-deny status             what is wired, what is on PATH, and whether the git config matches the list
 #   cc-github-deny selfcheck          every layer below, on a fake list, a HOME and a PATH of its own; no network
 #
-# THE LAYERS, and what each one covers. None of them can break an allowed call: each answers only for a listed org.
+# THE LAYERS, and what each one covers. Each answers only for a listed org, and 3 and 5 also refuse while the check fails or the list can't be read.
 #   1. git, by URL: `install` rewrites every `https://github.com/<org>/…` (and the http, git@, ssh:// and git:// forms,
 #      in the case the list gives, lower and upper) to `cc-github-deny::…`, and git hands that to
 #      git-remote-cc-github-deny, which prints the refusal and exits — so clone, fetch, ls-remote and push all fail
@@ -43,15 +45,19 @@ LIST=${CC_GITHUB_DENY:-$HOME/.cc/github-deny}
 INC=${CC_GITHUB_DENY_GITCONFIG:-$HOME/.cc/github-deny.gitconfig}
 ME=$(readlink -f -- "$0")
 
-orgs(){   # the list, cleaned: one org per line; a line that is not an org name ([A-Za-z0-9-]) is skipped
-  [ -r "$LIST" ] || return 0
-  local l
+orgs(){   # the list, cleaned: one org per line; a line that is not an org name ([A-Za-z0-9-]) is skipped. No list is rc 0 and no
+  # org; one that is there but can't be read (permissions, a folder in its place, a bad disk) is rc 1 with the file and the reason on stderr
+  local l txt
+  if ! txt=$(LC_ALL=C cat -- "$LIST" 2>&1); then
+    case $txt in *": No such file or directory"|*": Not a directory") return 0;; esac
+    echo "cc-github-deny: can't read the list of GitHub orgs this box may not touch ($LIST: ${txt##*: })" >&2; return 1
+  fi
   while IFS= read -r l || [ -n "$l" ]; do
     l=${l%%#*}; l=${l//[[:space:]]/}
     [ -n "$l" ] || continue
     case $l in *[!A-Za-z0-9-]*) continue;; esac
     printf '%s\n' "$l"
-  done < "$LIST"
+  done <<<"$txt"
 }
 owner_re(){   # $1 org [arg] → the ERE (use with -i) that finds it in OWNER position and nowhere else. In an ARGUMENT a
   # space after the name makes it prose (`-t "zork rules"`), on a line it ends the name (`gh repo list zork --limit 5`).
@@ -70,26 +76,38 @@ url_owner(){   # $1 url → host and owner on stdout as "host owner"; a local pa
 listed(){   # $1 owner → rc 0 and the org as written on the list
   local o
   [ -n "$1" ] || return 1
-  while IFS= read -r o; do [ "${o,,}" = "${1,,}" ] && { printf '%s\n' "$o"; return 0; }; done < <(orgs)
+  while IFS= read -r o; do [ "${o,,}" = "${1,,}" ] && { printf '%s\n' "$o"; return 0; }; done < <(orgs 2>/dev/null)
   return 1
 }
 plain(){   # $@ texts → the same with their addresses as a server reads them (the hook's plain()); nothing when there is nothing to read
   case "$*" in *%*|*'['*|*/.*|*./*) "${ME%/*}/cc-github-deny-hook" plain "$@" 2>/dev/null;; esac
 }
 no_login(){ printf '%s' "$1" | sed -E 's#://git@#://\x01#g; s#://[^/[:space:]]*@#://#g; s#://\x01#://git@#g'; }   # `git@` is no secret, and stays
+named(){   # $1 ERE, then texts → the lines that match; rc 1 for none, anything else is a failure. grep reads every line: with -m1, -q or its
+  # output on /dev/null it quits at the first match while printf still writes, pipefail makes that a "no", and a listed org passed (2026-12-26)
+  local re=$1 out; shift
+  out=$(printf '%s\n' "$@" | grep -iE -- "$re") || return $?
+  printf '%s\n' "$out"
+}
+broke(){ echo "cc-github-deny: the check itself failed: $1" >&2; exit 3; }
 github_host(){ case ${1,,} in github.com|*.github.com|*.githubusercontent.com) return 0;; esac; return 1; }
 
 case "${1:-}" in
-  list) orgs; exit 0;;
+  list) orgs; exit;;
   check) shift   # what it prints goes to an agent's screen: an address loses the login in it, and a decoded one isn't shown
-    seen=$(plain "$@")
-    while IFS= read -r org; do
+    # rc 0 is the one answer that says "allowed", so anything that breaks in here ends in rc 3, never in 0.
+    all=$(orgs) || exit 3   # orgs said which file and why
+    seen=$(plain "$@") || broke "the addresses couldn't be read"
+    for org in $all; do   # names of [A-Za-z0-9-] only, so nothing here splits or expands
       re=$(owner_re "$org" arg)
-      if hit=$(printf '%s\n' "$@" | grep -m1 -iE "$re"); then hit="'$(no_login "$hit")' names '$org'"
-      elif [ -n "$seen" ] && grep -qiE "$re" <<<"$seen"; then hit="an address here names '$org' once its dots, brackets and %XX are read"
+      if hit=$(named "$re" "$@"); then hit="'$(no_login "${hit%%$'\n'*}")' names '$org'"
+      elif [ $? != 1 ]; then broke "grep failed"
+      elif [ -z "$seen" ]; then continue
+      elif named "$re" "$seen" >/dev/null; then hit="an address here names '$org' once its dots, brackets and %XX are read"
+      elif [ $? != 1 ]; then broke "grep failed"
       else continue; fi
       echo "cc-github-deny: refused — $hit, a GitHub org this box may not touch ($LIST)" >&2; exit 77
-    done < <(orgs)
+    done
     exit 0;;
   refuse) u=${2:-}
     u=$(no_login "$u")
@@ -97,6 +115,8 @@ case "${1:-}" in
     read -r host owner <<<"$(url_owner "$u")"
     if github_host "$host" && org=$(listed "$owner"); then
       echo "cc-github-deny: refused — $u is under '$org', a GitHub org this box may not touch ($LIST)" >&2
+    elif ! why=$(orgs 2>&1); then
+      echo "cc-github-deny: refused — $u: ${why#*: }" >&2
     else
       echo "cc-github-deny: refused — $u is under '${owner:-?}', which git config still routes here though the list ($LIST) no longer names it: run 'cc-github-deny install' to refresh the config" >&2
     fi
@@ -114,6 +134,9 @@ case "${1:-}" in
     echo "cc-github-deny: refused — $host/$path is under '$org', a GitHub org this box may not touch ($LIST)" >&2
     echo quit=true; exit 0;;
   install)
+    if ! all=$(orgs); then   # an empty rule file made from it would let git reach every org on the list
+      echo "cc-github-deny: git config is unchanged$([ -e "$INC" ] && echo ", and the rules already in $INC still hold")" >&2; exit 1
+    fi
     if [ ! -r "$LIST" ] && [ ! -e "$INC" ]; then echo "cc-github-deny: no list at $LIST — nothing is denied and nothing was written"; exit 0; fi
     changed=""
     helper=$HOME/bin/cc-github-deny   # the installed link, which outlives a checkout that moves; this file itself otherwise
@@ -147,27 +170,29 @@ case "${1:-}" in
     mkdir -p "${INC%/*}"; tmp=$(mktemp "${INC}.XXXXXX") || exit 1
     { echo "# written by 'cc-github-deny install' from $LIST — do not edit; edit the list and run it again"
       while IFS= read -r org; do
+        [ -n "$org" ] || continue
         printf '%s\n' "$org" "${org,,}" "${org^^}" | awk '!s[$0]++' | while IFS= read -r o; do
           for form in "https://github.com/$o/" "http://github.com/$o/" "git@github.com:$o/" "ssh://git@github.com/$o/" "git://github.com/$o/"; do
             printf '[url "cc-github-deny::%s"]\n\tinsteadOf = %s\n' "$form" "$form"
           done
         done
-      done < <(orgs); } > "$tmp"
+      done <<<"$all"; } > "$tmp"
     if cmp -s "$tmp" "$INC"; then rm -f "$tmp"; else mv -f "$tmp" "$INC"; changed="$changed $INC"; fi
     # shellcheck disable=SC2088  # git expands the ~ itself, and a path that names no user follows HOME wherever it goes
     incpath='~/.cc/github-deny.gitconfig'; [ "$INC" = "$HOME/.cc/github-deny.gitconfig" ] || incpath=$INC
     git config --global --get-all include.path 2>/dev/null | grep -qxF -- "$incpath" \
       || { git config --global --add include.path "$incpath"; changed="$changed include.path"; }
-    [ -n "$changed" ] && echo "cc-github-deny: git config updated:$changed ($(orgs | wc -l) orgs)"
+    [ -n "$changed" ] && echo "cc-github-deny: git config updated:$changed ($(wc -w <<<"$all") orgs)"
     exit 0;;
   status)
-    if [ -r "$LIST" ]; then echo "list: $LIST ($(orgs | wc -l) orgs)"; else echo "list: none at $LIST — nothing is denied"; fi
+    if ! all=$(orgs 2>&1); then echo "list: ${all#*: } — gh, curl and wget refuse GitHub calls until it can be read"
+    elif [ -e "$LIST" ]; then echo "list: $LIST ($(wc -w <<<"$all") orgs)"; else echo "list: none at $LIST — nothing is denied"; fi
     for url in https://github.com https://gist.github.com; do
       echo "credential.$url.helper:"; git config --global --get-all "credential.$url.helper" 2>/dev/null | sed 's/^/  /'
     done
     echo "credential.useHttpPath: $(git config --global --get credential.useHttpPath 2>/dev/null || echo unset)"
     if git config --global --get-all include.path 2>/dev/null | grep -qE '(^|/)\.cc/github-deny\.gitconfig$'; then echo "include: $INC"; else echo "include: NOT in ~/.gitconfig — run 'cc-github-deny install'"; fi
-    if [ -f "$INC" ]; then
+    if [ -f "$INC" ] && orgs >/dev/null 2>&1; then
       have=$(grep -oE 'insteadOf = https://github\.com/[^/]+/' "$INC" | sed 's|.*/\([^/]*\)/$|\1|' | tr '[:upper:]' '[:lower:]' | sort -u)
       want=$(orgs | tr '[:upper:]' '[:lower:]' | sort -u)
       [ "$have" = "$want" ] && echo "insteadOf: matches the list" || echo "insteadOf: STALE against the list — run 'cc-github-deny install'"

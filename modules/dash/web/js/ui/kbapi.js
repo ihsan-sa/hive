@@ -2,3 +2,6 @@
 // the link's own address (/si/<id>/api/kb/), which the server answers only inside the conversation's projects (dash.py live_file_open).
 export let KB_API = "/api/kb/";
 export const kbApiAt = (base) => { KB_API = base; };
+// Where a drawing is asked for (preview/design.js, preview/chip.js). On a guest's page only a chip's layout answers there (dash.py live_layout).
+export let CAD_API = "/api/cad/";
+export const cadApiAt = (base) => { CAD_API = base; };

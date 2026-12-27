@@ -70,19 +70,19 @@ class Case:
     def _row(r):
         d = dict(r)
         d["links"], d["people_ld"] = json.loads(d["links"] or "[]"), json.loads(d["people_ld"] or "[]")
-        if not d.get("date") and d.get("status") == "ok" and (td := extract.text_date(d.get("text") or "", d.get("title") or "")): d["date"], d["date_from"] = td, "text"  # a page stored before text_date read its dateline (Parks' GRCC story, fnwords74)
+        if not d.get("date") and d.get("status") == "ok" and (td := extract.text_date(d.get("text") or "", d.get("title") or "")): d["date"], d["date_from"] = td, "text"  # a page stored before text_date read its dateline (a workforce head's GRCC story)
         if d.get("date_from") in (*extract.META_FROM, "modified", "rest") and d.get("date") and (rd := extract.local_day(d.get("fetched_at"))) and len(rd) == 10:
             try:
-                if (dt.date.fromisoformat(d["date"][:10]) - dt.date.fromisoformat(rd)).days == 1: d["date"] = rd   # a page stored before parse_date read a UTC stamp as the local day: its metadata date is the day after it was read (Garib's, fnwords134)
+                if (dt.date.fromisoformat(d["date"][:10]) - dt.date.fromisoformat(rd)).days == 1: d["date"] = rd   # a page stored before parse_date read a UTC stamp as the local day: its metadata date is the day after it was read
             except ValueError: pass
-        if d.get("date_from") == "text" and d.get("date") and (rd := extract.local_day(d.get("fetched_at"))) and len(rd) == 10 and (str(d["date"])[:10] > rd or extract.NOTICE.search((d.get("text") or "")[:1500])):   # or dated by a notice before body_date passed over one (GTCC's closure, fnwords149 review)
-            try: d["date"] = extract.body_date(d.get("text") or "", d.get("title") or "", dt.date.fromisoformat(rd))   # a page stored before body_date dropped a date after its reading (GTCC's closure notice, fnwords134)
+        if d.get("date_from") == "text" and d.get("date") and (rd := extract.local_day(d.get("fetched_at"))) and len(rd) == 10 and (str(d["date"])[:10] > rd or extract.NOTICE.search((d.get("text") or "")[:1500])):   # or dated by a notice before body_date passed over one (GTCC's closure)
+            try: d["date"] = extract.body_date(d.get("text") or "", d.get("title") or "", dt.date.fromisoformat(rd))   # a page stored before body_date dropped a date after its reading (GTCC's closure notice)
             except ValueError: pass
-        if d.get("status") == "ok" and d.get("date_from") in (None, "", "text") and (m := extract.month_date(d.get("url"), d.get("text"), d.get("date") or ""))[0]: d["date"], d["date_from"] = m   # a page stored before month_date took its masthead's date (Ekanger, third held-out draw)
+        if d.get("status") == "ok" and d.get("date_from") in (None, "", "text") and (m := extract.month_date(d.get("url"), d.get("text"), d.get("date") or ""))[0]: d["date"], d["date_from"] = m   # a page stored before month_date took its masthead's date
         if d.get("status") == "ok" and d.get("date_from") != "event" and extract.EVENT_PATH.search(d.get("url") or "") and (rd := extract.local_day(d.get("fetched_at"))) and len(rd) == 10:
             try: ev = extract.event_date(d.get("url"), [], d.get("text") or "", d.get("title") or "", dt.date.fromisoformat(rd))
             except ValueError: ev = ""
-            if ev: d["date"], d["date_from"], d["published"] = ev, "event", ev   # a page stored before event_date: dated by its posting, not its event (Mitchell's Forsyth Works page, fnwords135 review)
+            if ev: d["date"], d["date_from"], d["published"] = ev, "event", ev   # a page stored before event_date: dated by its posting, not its event (a career head's Forsyth Works page)
         return d
 
     def page(self, url):

@@ -213,10 +213,10 @@ def beside(name, thread, paths, t, log):
     return others(name, thread, set(shared({e["path"] for e in log})), t, log)
 
 def crowd_files(a, files):
-    """Whether the area's shared files make it a crowd: one changed from CROWD_SHARED threads by 2+ agents (one agent's threads are no crowd).
-    In a module it takes two such files, or one from a thread more: its changes land by PR, so git merges them, and all four false pcb-flow
+    """Whether the area's shared files make it a crowd: one changed from CROWD_SHARED threads by as many agents (an agent sees its own edits,
+    so its second thread adds no one: projects/home-fab 12-26, a guide.json 2 agents changed from 3 threads). In a module it takes two such files, or one from a thread more: its changes land by PR, so git merges them, and all four false pcb-flow
     alarms (12-22 to 12-25) had a single 3-thread file, a different one each time. Projects are edited in place: one file is enough there."""
-    n = [len({th for th, _ in w}) for w in files.values() if len({ag for _, ag in w}) > 1]
+    n = [min(len({th for th, _ in w}), len({ag for _, ag in w})) for w in files.values()]
     n = [x for x in n if x >= CROWD_SHARED]
     return bool(n) and (not a.startswith("modules/") or len(n) > 1 or max(n) > CROWD_SHARED)
 

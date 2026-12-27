@@ -5,7 +5,7 @@ KiCad draws them: kicad-cli exports one SVG per board layer and one per schemati
 vias, wires, labels, pins), read from the files' s-expressions, all in the SVGs' own coordinates (board and sheet mm).
 Nothing here edits a file. dash.py loads it on first use (cad_mod()) and serves /api/cad/*.
 """
-import hashlib, importlib.util, itertools, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, types
+import concurrent.futures, contextlib, gzip, hashlib, importlib.util, itertools, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, types
 from pathlib import Path
 
 
@@ -156,6 +156,7 @@ def _scoped(cmd):
     if job:
         mem = AHEAD_MEM; job["unit"] = f"hive-warm-{os.getpid()}-{next(_AHEAD_N)}"   # named, so that warm.hurry() can raise its share while it runs
         more = ["--unit", job["unit"], *([] if job["fast"] else ["-p", "CPUWeight=20"])]
+    if not job or job["fast"]: more += ["-p", "CPUWeight=1000"]   # somebody waits for it: ahead of the agents' jobs, as the dash itself is
     return ["systemd-run", "--user", "--scope", "--quiet", "--collect", *more, "-p", "MemoryMax=" + mem, "-p", "MemorySwapMax=0", *cmd]
 
 
@@ -220,6 +221,25 @@ def cache_file(sha, name):
     return f if f.is_file() and not f.is_symlink() else None   # a job can leave a link there: it leads nowhere
 
 
+PACK_FROM = 1 << 20   # bytes: a smaller model packs in a few ms each time
+def packed_model(f, read):
+    """(the 3D model F gzipped, what to call once it is sent) for a browser, or None when F isn't a big model. A 100G card is 72 MB and took 1.3 s to
+    pack at every opening: it is packed once, quickly, and kept beside the model, where cache_file never gives it out by name. READ: how a cached file is read."""
+    if f.suffix != ".glb" or f.stat().st_size < PACK_FROM: return None
+    z = f.with_name(f.name + ".gz")
+    try:
+        if z.stat().st_mtime_ns >= f.stat().st_mtime_ns: return read(z), lambda: None
+    except OSError: pass
+    b = gzip.compress(read(f), 1)
+    def keep():
+        t = z.with_name(f".{z.name}.{os.getpid()}-{threading.get_ident()}")
+        try:
+            with open(t, "xb") as o: o.write(b); o.flush(); os.fsync(o.fileno())   # whole on the disk before it has its name: a power cut can't leave half a model there
+            os.replace(t, z)
+        except OSError: t.unlink(missing_ok=True)   # a full disk, or the folder was cleared away: the browser has its model all the same
+    return b, keep
+
+
 def _ink(src, dst):
     """A sheet's drawing without its paper and other pale fills, so two versions can be laid over each other as masks (compare.js)."""
     if not src.is_file() or src.is_symlink(): return
@@ -229,7 +249,7 @@ def _ink(src, dst):
 
 def _boxed_svg(src, dst, box):
     """KiCad's SVG with its view cut to box (x, y, w, h in the drawing's own mm), kept as KiCad drew it otherwise."""
-    t = S.text(src, root=dst.parent)
+    t = S.text(src, root=Path(src).parent)
     x, y, w, h = box
     t = re.sub(r'width="[^"]*mm" height="[^"]*mm" viewBox="[^"]*"', f'width="{w:.4f}mm" height="{h:.4f}mm" viewBox="{x:.4f} {y:.4f} {w:.4f} {h:.4f}"', t, count=1)
     t = re.sub(r"<title>.*?</title>", "", t, count=1, flags=re.S)
@@ -478,6 +498,57 @@ def pcb_same(f, rel, have):
     return {"same": True, "sha": sha, "name": f.name, "sch": _beside(rel, f.with_suffix(".kicad_sch").name) if _siblings(f, ".kicad_sch") else None}
 
 
+def _last(f, ref, what=""): return CACHE / "last" / hashlib.sha256((f"{f}\0{ref or ''}" + (what and "\0" + what)).encode("utf-8", "surrogateescape")).hexdigest()[:24]
+
+
+def drawn(f, ref, sha, what=""):
+    """Remember that the board F (of the branch or revision REF, "" for the file as it is) was last drawn as SHA, for pcb_last. WHAT: "3d" for its 3D model's key, for glb_last."""
+    p = _last(f, ref, what)
+    try:
+        if not p.is_file() or S.text(p, 99) != sha: p.parent.mkdir(parents=True, exist_ok=True); S.write(p, sha)
+    except OSError: pass   # only the next opening is slower for it
+
+
+def pcb_last(f, ref, g, rel, have=""):
+    """The board's drawing from before its last save, marked older, to look at while the new one is made. None when the board as it is now is drawn already, or the one before is gone.
+    G: the file REF gives for F. have: as in pcb_same, and then the index isn't sent again."""
+    g = Path(g); pro = _siblings(g, ".kicad_pro")
+    try:
+        sha = S.text(_last(f, ref), 99)
+        if not re.fullmatch(r"[0-9a-f]{24}", sha) or g.stat().st_size > MAX_FILE or (CACHE / _sha([g] + ([pro] if pro else [])) / "pcb.json").is_file(): return None
+        idx = json.loads(S.text(CACHE / sha / "pcb.json")); os.utime(CACHE / sha)
+    except (OSError, ValueError): return None
+    if idx.get("iv") != INDEX: return None
+    if have == f"{sha}.{INDEX}": idx = {"same": True, "sha": sha}
+    return {**idx, "name": g.name, "older": True, "sch": _beside(rel, g.with_suffix(".kicad_sch").name) if _siblings(g, ".kicad_sch") else None}
+
+
+_NEAR = re.compile(r"\$\{(?:VCS\w*|FILEPATH|PROJECTPATH|KIPRJMOD)\}", re.I)   # what a board's text can say about the folder it is in
+_LAYERS = re.compile(r"^(\t|  )\(layers\s*$.*?^\1\)", re.M | re.S)
+
+
+@contextlib.contextmanager
+def _in_memory(f, words, tmp):
+    """(the board KiCad is to draw, the folder its drawings go in): a copy of F, whose text is WORDS, in memory while it is drawn. KiCad saves a .kicad_prl beside each board
+    it opens and waits for the disk twice, and waits again with each drawing: seconds when others are writing. F itself and TMP where there is no room, or its text names its folder."""
+    pro = _siblings(f, ".kicad_pro"); said = re.sub(r'\(model\s+"[^"]*"', "", words) + (S.text(pro) if pro else ""); ram = None
+    try:
+        if not _NEAR.search(said) and shutil.disk_usage(SHM).free > 1 << 30:
+            ram = tempfile.TemporaryDirectory(prefix="hive-flat-", dir=SHM, ignore_cleanup_errors=True); g = Path(ram.name) / f.name
+            for x in (f, pro, _siblings(f, ".kicad_prl")):
+                if x: (g.parent / x.name).write_bytes(S.data(x))
+    except OSError:
+        if ram: ram.cleanup()
+        ram = None
+    if not ram: yield f, tmp; return
+    with ram: yield g, g.parent
+
+
+def _draw_layers(board, out, names, job):
+    AHEAD.job = job   # this runs in a thread of its own
+    return _run(["pcb", "export", "svg", "--mode-multi", "-l", ",".join(names), "--page-size-mode", "1", "--exclude-drawing-sheet", "--drill-shape-opt", "0", "-o", str(out), str(board)], out)
+
+
 def _pcb(f):
     if f.stat().st_size > MAX_FILE: raise ValueError("the board file is too big to show")
     pro = _siblings(f, ".kicad_pro")
@@ -490,29 +561,33 @@ def _pcb(f):
             fresh = pcb_index(sexpr(S.text(f))); b, e = idx["box"], fresh["edge"]   # kept by an older reader of the file: its drawings are still good if the whole board is in them
             if b[0] <= e[0] and b[1] <= e[1] and b[0] + b[2] >= e[2] and b[1] + b[3] >= e[3]:
                 idx.update(fresh); _new(ix, json.dumps(idx, separators=(",", ":"))); return idx
-        root = sexpr(S.text(f))
-        if not root or root[0] != "kicad_pcb": raise ValueError("this isn't a KiCad board")
-        _look(f)
-        idx = pcb_index(root)
-        x0, y0, x1, y1 = idx["edge"]; m = max(1.0, 0.04 * max(x1 - x0, y1 - y0))
-        box = (r4(x0 - m), r4(y0 - m), r4(x1 - x0 + 2 * m), r4(y1 - y0 + 2 * m))
+        words = S.text(f); _look(f)
         tmp = d.with_name(sha + ".tmp"); shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
-        names = [n for _, n, _ in _pcb_layers(root)]
-        p = _run(["pcb", "export", "svg", "--mode-multi", "-l", ",".join(names), "--page-size-mode", "1", "--exclude-drawing-sheet", "--drill-shape-opt", "0", "-o", str(tmp), str(f)], tmp)
-        made = {}
-        for line in p.stdout.splitlines():
-            m2 = re.match(r"Plotted to '(.*)'", line.strip())
-            if m2:
-                out = tmp / Path(m2[1]).name; made[out.stem.rsplit("-", 1)[-1]] = out
-        layers = []
-        for L in idx["layers"]:
-            src = made.get(L["name"].replace(".", "_")) or made.get(L["id"].replace(".", "_"))
-            if not src or not src.is_file(): continue
-            t = S.text(src, root=tmp)
-            if "<path" not in t and "<circle" not in t and "<polyline" not in t and "<text" not in t: continue
-            key = re.sub(r"[^A-Za-z0-9_]", "_", L["id"]) + ".svg"
-            _boxed_svg(src, tmp / key, box); src.unlink()
-            layers.append({**L, "file": key, "on": L["id"] in SHOW})
+        with _in_memory(f, words, tmp) as (board, out), concurrent.futures.ThreadPoolExecutor(1) as side:
+            head = _LAYERS.search(words) if words.startswith("(kicad_pcb") else None   # the layers are named near the top: KiCad draws while the rest is read here
+            names = [n for _, n, _ in _pcb_layers(["", sexpr(head[0])])] if head else []; job = getattr(AHEAD, "job", None)
+            early = side.submit(_draw_layers, board, out, names, job) if names else None
+            root = sexpr(words)
+            if not root or root[0] != "kicad_pcb": raise ValueError("this isn't a KiCad board")
+            idx = pcb_index(root)
+            x0, y0, x1, y1 = idx["edge"]; m = max(1.0, 0.04 * max(x1 - x0, y1 - y0))
+            box = (r4(x0 - m), r4(y0 - m), r4(x1 - x0 + 2 * m), r4(y1 - y0 + 2 * m))
+            p = early.result() if early else None; whole = [n for _, n, _ in _pcb_layers(root)]
+            if names != whole: p = side.submit(_draw_layers, board, out, whole, job).result()
+            made = {}
+            for line in p.stdout.splitlines():
+                m2 = re.match(r"Plotted to '(.*)'", line.strip())
+                if m2:
+                    at = out / Path(m2[1]).name; made[at.stem.rsplit("-", 1)[-1]] = at
+            layers = []
+            for L in idx["layers"]:
+                src = made.get(L["name"].replace(".", "_")) or made.get(L["id"].replace(".", "_"))
+                if not src or not src.is_file(): continue
+                t = S.text(src, root=out)
+                if "<path" not in t and "<circle" not in t and "<polyline" not in t and "<text" not in t: continue
+                key = re.sub(r"[^A-Za-z0-9_]", "_", L["id"]) + ".svg"
+                _boxed_svg(src, tmp / key, box); src.unlink()
+                layers.append({**L, "file": key, "on": L["id"] in SHOW})
         for x in tmp.glob("*"):
             if x.suffix == ".svg" and x.name not in {l["file"] for l in layers}: x.unlink()
         if _sha([f] + ([pro] if pro else [])) != sha: shutil.rmtree(tmp, ignore_errors=True); raise Changed()
@@ -989,6 +1064,18 @@ def pcb_glb(f):
     return {**r, "blocks": r.get("blocks", 0) + B.plain(own, f.resolve(), *_shelves(f), _spare())} if own else r   # counted here and not kept with the drawing, so a board drawn before says it too
 
 
+def glb_last(f, ref, g=None):
+    """The board's 3D model from before its last save, marked older, to look at while the new one is made, as pcb_last does for the flat board. None when the board as it is now has its model, or the one before is gone.
+    G: the file REF gives for F. Without it, that model's key alone. ray: never, since the tracer draws the board as it is now. look: whether it has a Real look, for real_last."""
+    try:
+        key = S.text(_last(f, ref, "3d"), 99)
+        if not re.fullmatch(r"[0-9a-f]{24}", key) or not model_kept(key): return None
+        if g is None: return key
+        if Path(g).stat().st_size > MAX_FILE or model_kept(_glb_sha(g)): return None
+        os.utime(CACHE / key); return {**json.loads(S.text(CACHE / key / "model.json")), "ray": False, "older": True, "look": (CACHE / key / (REAL + ".json")).is_file()}
+    except (OSError, ValueError): return None
+
+
 def ray_here(): return R.here() and not S.sandboxed()   # a box has no graphics card
 
 
@@ -1008,6 +1095,13 @@ def pcb_real(f):
             r = {"v": VERSION, "kind": "real", "key": sha, **json.loads(p.stdout)}
             _new(meta, json.dumps(r)); return r
     return {**_steady(make), "ray": ray_here()}
+
+
+def real_last(f, ref, key):
+    """The Real look of the model glb_last gave as KEY, as far as it was made while that was the newest: it can't be made any more."""
+    if key != glb_last(f, ref): raise RuntimeError("this board was saved again")
+    try: os.utime(CACHE / key); return {**json.loads(S.text(CACHE / key / (REAL + ".json"))), "ray": False}
+    except (OSError, ValueError): raise RuntimeError("the last model has no Real look") from None
 
 
 def pcb_ray(f, key, who, view, step):
@@ -1175,6 +1269,14 @@ def prune(keep_days=30, max_mb=2000):
     for p in ds:
         if now - p.stat().st_mtime > keep_days * 86400 or total > max_mb * 1048576:
             total -= sizes[p]; shutil.rmtree(p, ignore_errors=True)
+    for p in CACHE.glob("*/.*.glb.gz.*"):   # a packed model left half written: the app was restarted while packed_model() kept it
+        try:
+            if now - p.lstat().st_mtime > 3600: p.unlink()
+        except OSError: pass
+    for p in (CACHE / "last").glob("*"):   # what drawn() wrote for a board nobody draws any more
+        try:
+            if now - p.stat().st_mtime > keep_days * 86400: p.unlink()
+        except OSError: pass
 
 
 if __name__ == "__main__":

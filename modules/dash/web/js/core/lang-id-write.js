@@ -92,6 +92,8 @@ export default {
     [/^Line (\d+)$/, "Baris $1"],
     [/^Page (\d+)$/, "Halaman $1"],
     [/^Version (\d+)$/, "Versi $1"],
+    [/^Version (\d+) of (\d+)$/, "Versi $1 dari $2"],
+    [/^(\d+) versions$/, "$1 versi"],
     [/^Built (.+) from an older text\. Build PDF makes it again\.$/, (_, t) => `Dibangun ${AGO(t)} dari teks yang lebih lama. Bangun PDF membuatnya lagi.`],
     [/^The last PDF that built, (.+), from an older text\.$/, (_, t) => `PDF terakhir yang berhasil dibangun, ${AGO(t)}, dari teks yang lebih lama.`],
     [/^(\d+) pages?, built (.+)$/, (_, n, t) => `${n} halaman, dibangun ${AGO(t)}`],

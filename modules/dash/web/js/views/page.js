@@ -9,10 +9,14 @@ import { h } from "../core/dom.js";
 import { button } from "../ui/kit.js";
 import { closePreview, keyOf } from "../ui/preview.js";
 
-const OK = /^\/(api\/kb\/raw\?|files\/)/;
+// A page in a message opens here too when it saves what a person puts in (post/<post>/<number>, rich/artifact.js openTab): it finds its entries.
+const OK = /^\/(api\/kb\/raw\?|files\/)/, POST = /^post\/([0-9a-f]{12,13})\/(\d{1,3})$/;
 let fresh = true; setTimeout(() => { fresh = false; });   // the first route() runs as the app loads: a page opened from a link outside the app has nothing behind it to go back to
 let fromApp = false;
+const TITLES = new Map();   // a message's page: its title, once read
+const KEPT = new Set();     // files that got their entries here
 const nameOf = src => {
+  if (POST.test(src)) return TITLES.get(src) || "Page";
   try {
     const u = new URL(src, location.origin), p = u.pathname.startsWith("/api/kb/raw") ? u.searchParams.get("path") || "" : decodeURIComponent(u.pathname);
     return p.split("/").filter(Boolean).pop() || "Page";
@@ -33,7 +37,7 @@ const unmark = () => { if (mk) { mk.stop(); mk = null; } };
 function marks(src, thread) {
   const host = document.querySelector(".pgv-b");
   if (mk && mk.host === host) { if (mk.refresh) mk.refresh(); return; }   // the board came in: "Send to" names the conversation's agent
-  if (!host || !thread) return;
+  if (!host || !thread || POST.test(src)) return;
   unmark();
   const it = itemOf(src), mine = mk = { host, stop() {} };
   import("../preview/markup.js").then(m => {
@@ -44,6 +48,21 @@ function marks(src, thread) {
   });
 }
 
+// The page goes in once its frame is on the screen; a later draw of this view leaves the frame alone.
+async function fill(src) {
+  const fr = document.querySelector(".pgv-b>.pgv-frame"); if (!fr || fr._for === src) return;
+  fr._for = src;
+  const m = await import("../rich/keepfile.js"), at = POST.exec(src);
+  if (!at) {
+    if (await m.fillFile(fr, itemOf(src), src) !== "kept") return;
+    KEPT.add(src); document.querySelector(".pgv-bar a.btn")?.remove(); return;   // the bare address behind "New tab" has nowhere to keep entries
+  }
+  const t = await m.fillPost(fr, at[1], +at[2]); if (!fr.isConnected) return;
+  if (t == null) return fr.replaceWith(h("p", { class: "pgv-none meta" }, "This page can't be opened here."));
+  if (!t) return;
+  TITLES.set(src, t); const n = document.querySelector(".pgv-n"); if (n) n.textContent = n.title = t; fr.title = document.title = t;
+}
+
 export default {
   id: "page",
   label: "Page",
@@ -52,15 +71,16 @@ export default {
   enter() { fromApp = !fresh; closePreview(); },   // the file panel it was opened from would sit over it; Back shows the conversation
   leave() { unmark(); },
   render(ctx) {
-    const { src, thread } = split(ctx.arg || ""), ok = OK.test(src), name = ok ? nameOf(src) : "Page", sig = src + "#" + (thread || "");
-    if (ok) setTimeout(() => marks(src, thread));
+    const { src, thread } = split(ctx.arg || ""), post = POST.test(src), ok = post || OK.test(src), name = ok ? nameOf(src) : "Page", sig = src + "#" + (thread || "");
+    if (ok) setTimeout(() => { fill(src); marks(src, thread); });
     return h("div", { class: "pgv", "data-key": "pgv" },
       h("div", { class: "pgv-bar", "data-key": "bar" },
         button("Back", back, { kind: "quiet", size: "s", icon: "chevron-left", cls: "pgv-back" }),
         h("h1", { class: "pgv-n", title: name }, name),
-        ok ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: src, target: "_blank", rel: "noopener noreferrer", title: "Open in a new tab" }, "New tab") : null),
+        ok ? button("Print", async e => { const b = e.currentTarget, fr = document.querySelector(".pgv-b>.pgv-frame"); if (fr) (await import("../rich/keepfile.js")).printFrame(b, fr); }, { size: "s", kind: "quiet", cls: "pgv-print", title: "Print this page" }) : null,
+        ok && !post && !KEPT.has(src) ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: src, target: "_blank", rel: "noopener noreferrer", title: "Open in a new tab" }, "New tab") : null),
       ok ? h("div", { class: "pgv-b", "data-key": "b:" + sig, "data-own": "", "data-sig": sig },   // its own children: the notes bar and card markup.js adds stay
-        h("iframe", { class: "pgv-frame", src, title: name, sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", referrerpolicy: "no-referrer" }))
+        h("iframe", { class: "pgv-frame", title: name, sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", referrerpolicy: "no-referrer" }))
         : h("p", { class: "pgv-none meta", "data-key": "none" }, "This page can't be opened here."));
   },
 };

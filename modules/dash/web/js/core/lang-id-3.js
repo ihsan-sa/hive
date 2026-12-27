@@ -548,6 +548,7 @@ export default {
   "At risk": "Berisiko",
   "On track": "Sesuai rencana",
   "Waiting on others": "Menunggu pihak lain",
+  "Your turn": "Giliran Anda",
   "Done": "Selesai",
   "No state yet": "Belum ada status",
   "Not in a focus": "Tanpa fokus",

@@ -3,7 +3,7 @@
 // The "Open for you" card: at the end of a thread, what agents asked of the person that they haven't answered or had on screen, so they needn't read back.
 import { h, tr, lit } from "../core/dom.js";
 import { S, can, OUTSIDE, post, loadThreadMeta, emit } from "../core/store.js";
-import { isAgent, threadTitle, FOR_YOU, ASK_FOR, agentLabel, capFirst, inConversation, isOver, sameAct, stepLine, stepAnswered, gaveWay } from "../core/model.js";
+import { isAgent, threadTitle, FOR_YOU, ASK_FOR, agentLabel, capFirst, inConversation, isOver, oneAsk, lineOf, stepLine, stepAnswered, gaveWay } from "../core/model.js";
 import { ago, short, mdPlain } from "../core/format.js";
 import { button, empty, icon, copyPress } from "./kit.js";
 import { focusOf, focusName } from "../core/foci.js";
@@ -111,7 +111,7 @@ export function openFor(th, { seen = true } = {}) {
     if (stepLine(p) && !isOver(p.id) && !later.some(q => gaveWay(p, q)) && !stepAnswered(p)) open.push(p);
   }
   const one = [];
-  for (const p of open.sort((a, b) => forYouLine(b).length - forYouLine(a).length)) if (!one.some(q => sameAct(forYouLine(p), forYouLine(q)))) one.push(p);
+  for (const p of open.sort((a, b) => forYouLine(b).length - forYouLine(a).length)) if (!one.some(q => oneAsk(lineOf(p), lineOf(q)))) one.push(p);
   const items = one.filter(p => !seen || !sawIt(p.id)).sort((a, b) => asks(b) - asks(a) || b.t - a.t);
   return items.length ? { items, last: last.id } : null;   // last: the newest line, open or not, which "Got it" keeps
 }

@@ -93,6 +93,8 @@ export default {
     [/^Line (\d+)$/, "Línea $1"],
     [/^Page (\d+)$/, "Página $1"],
     [/^Version (\d+)$/, "Versión $1"],
+    [/^Version (\d+) of (\d+)$/, "Versión $1 de $2"],
+    [/^(\d+) versions$/, "$1 versiones"],
     [/^Built (.+) from an older text\. Build PDF makes it again\.$/, (_, t) => `Compilado ${AGO(t)} a partir de un texto anterior. Compilar PDF lo vuelve a hacer.`],
     [/^The last PDF that built, (.+), from an older text\.$/, (_, t) => `El último PDF que se compiló, ${AGO(t)}, a partir de un texto anterior.`],
     [/^(\d+) pages?, built (.+)$/, (_, n, t) => `${n} ${n === "1" ? "página" : "páginas"}, compilado ${AGO(t)}`],

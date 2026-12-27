@@ -549,6 +549,7 @@ export default {
   "At risk": "リスクあり",
   "On track": "順調",
   "Waiting on others": "他の対応待ち",
+  "Your turn": "あなたの番",
   "Done": "完了",
   "No state yet": "状態はまだありません",
   "Not in a focus": "フォーカスなし",

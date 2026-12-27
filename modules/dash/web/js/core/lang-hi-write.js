@@ -92,6 +92,8 @@ export default {
     [/^Line (\d+)$/, "पंक्ति $1"],
     [/^Page (\d+)$/, "पेज $1"],
     [/^Version (\d+)$/, "संस्करण $1"],
+    [/^Version (\d+) of (\d+)$/, "संस्करण $1 / $2"],
+    [/^(\d+) versions$/, "$1 संस्करण"],
     [/^Built (.+) from an older text\. Build PDF makes it again\.$/, (_, t) => `${AGO(t)} पुराने पाठ से बनाया गया। PDF बनाएँ इसे फिर से बनाता है।`],
     [/^The last PDF that built, (.+), from an older text\.$/, (_, t) => `आख़िरी बना PDF, ${AGO(t)}, पुराने पाठ से।`],
     [/^(\d+) pages?, built (.+)$/, (_, n, t) => `${n} पेज, ${AGO(t)} बनाया गया`],

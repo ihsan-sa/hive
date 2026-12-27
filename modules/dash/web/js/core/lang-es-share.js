@@ -94,4 +94,6 @@ export default {
   "Once this is on, these links open for anyone on the internet who has them. Turn off any you don't want open.": "Cuando esto esté activado, estos enlaces se abrirán para cualquiera en internet que los tenga. Desactiva los que no quieras abiertos.",
   "Something else answers on the same address too:": "Otra cosa responde también en la misma dirección:",
   "A new address can take up to 10 minutes to open for other people.": "Una dirección nueva puede tardar hasta 10 minutos en abrirse para otras personas.",
+  "Print this page": "Imprimir esta página",
+  "Couldn't print": "No se pudo imprimir",
 };

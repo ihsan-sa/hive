@@ -90,7 +90,7 @@ def _browser_page(url):
 
 
 def ddg(q, n):
-    """ddg on whichever front end's gate frees sooner, lite or html, and the other one if that one refuses. 6z12zzzzzzzg step 2f: in deans3-1r35 every plain ddg search (588) went to lite.duckduckgo.com, which set the hunt's pace (2931 s of gate wait over 965 requests) while html.duckduckgo.com waited 107 s over 363; lite refuses more at a shorter gap (step 2d), so the load is spread instead. A test server set for lite alone (BASES["ddg"] without BASES["ddg_html"]) keeps every ask on it."""
+    """ddg on whichever front end's gate frees sooner, lite or html, and the other one if that one refuses. In one run every plain ddg search (588) went to lite.duckduckgo.com, which set the hunt's pace (2931 s of gate wait over 965 requests) while html.duckduckgo.com waited 107 s over 363; lite refuses more at a shorter gap, so the load is spread instead. A test server set for lite alone (BASES["ddg"] without BASES["ddg_html"]) keeps every ask on it."""
     if "ddg" in BASES and "ddg_html" not in BASES: return ddg_lite(q, n)
     lite = urllib.parse.urlsplit(base("ddg", "https://lite.duckduckgo.com")).hostname
     html = urllib.parse.urlsplit(base("ddg_html", "https://html.duckduckgo.com")).hostname
@@ -102,7 +102,7 @@ def ddg(q, n):
         except SourceError: _ddg_refused(); raise first
 
 
-DDG_TIME = {}   # 6z12zzzzzzzg step 2u: where ddg_twice's seconds go, part -> [seconds, calls]: "cool-off sleep", then the slower front end's "gate", "plain request", "browser" (lite's fallback after an empty plain answer) and "other" (parse, threads), "one front end" (TWICE_QUEUE asked one only) and "all" (the whole call). In deans3-1r56 a site search took 8.5 s and the ddg gates and cool-offs explained under half of it
+DDG_TIME = {}   # Where ddg_twice's seconds go, part -> [seconds, calls]: "cool-off sleep", then the slower front end's "gate", "plain request", "browser" (lite's fallback after an empty plain answer) and "other" (parse, threads), "one front end" (TWICE_QUEUE asked one only) and "all" (the whole call). In one run a site search took 8.5 s and the ddg gates and cool-offs explained under half of it
 _DDG_PARTS, _DDG_LOCK = __import__("threading").local(), __import__("threading").Lock()
 def _ddg_part(name, secs):
     d = getattr(_DDG_PARTS, "d", None)
@@ -121,10 +121,10 @@ DDG_COOL = 60.0
 _ddg_cool = {}   # (lite base, html base) -> time.monotonic() until which ddg isn't asked
 def _ddg_key(): return (base("ddg", "https://lite.duckduckgo.com"), base("ddg_html", "https://html.duckduckgo.com"))
 def _ddg_cooling():
-    """6z12zzzzzzzg step 2i: once both front ends refuse, ddg is left alone for DDG_COOL seconds, and its asks fail at once. In deans3-1r36 to 1r38 ddg refused every search in one unbroken block from about minute 20 to the run's end (29, 46 and 51 searches), and 1r38, started 3 min after 1r37, was refused for its first 2 min (62): each refused lite ask still cost a browser load and a grace wait, while Bing and Google News answered."""
+    """Once both front ends refuse, ddg is left alone for DDG_COOL seconds, and its asks fail at once. In several runs ddg refused every search in one unbroken block from about minute 20 to the run's end (29, 46 and 51 searches), and run A, started 3 min after run B, was refused for its first 2 min (62): each refused lite ask still cost a browser load and a grace wait, while Bing and Google News answered."""
     left = _ddg_cool.get(_ddg_key(), 0) - time.monotonic()
     if left > 0: raise SourceError(f"ddg left alone {left:.0f} s more: both front ends refused (probably blocked)")
-DDG_COOL_FIRST, DDG_COOL_AGAIN = 15.0, 60.0   # 6z12zzzzzzzg step 2v: the first cool-off is DDG_COOL_FIRST seconds, doubled up to DDG_COOL when ddg refuses again within DDG_COOL_AGAIN seconds of one ending. In deans3-1r58 ddg refused 4 times in 23 min, each a lone 202 that it answered right after its 60 s, and those cool-offs held site searches asleep 1114 of their 2236 s; a real block (1r36 to 1r38) refuses again at once and so still reaches 60 s within three asks
+DDG_COOL_FIRST, DDG_COOL_AGAIN = 15.0, 60.0   # The first cool-off is DDG_COOL_FIRST seconds, doubled up to DDG_COOL when ddg refuses again within DDG_COOL_AGAIN seconds of one ending. In one run ddg refused 4 times in 23 min, each a lone 202 that it answered right after its 60 s, and those cool-offs held site searches asleep 1114 of their 2236 s; a real block refuses again at once and so still reaches 60 s within three asks
 def _ddg_refused():
     k, now = _ddg_key(), time.monotonic()
     with _DDG_LOCK:
@@ -136,7 +136,7 @@ def ddg_cool_left():
     """Seconds left of ddg's cool-off (0 when ddg may be asked): a hunt defers a site search rather than hold a worker through it (see work.Hunt.DEFER_COOLED)."""
     return max(0.0, _ddg_cool.get(_ddg_key(), 0) - time.monotonic())
 def _ddg_wait_out():
-    """6z12zzzzzzzg step 2k: a site search waits out ddg's cool-off and then asks, instead of failing at once. ddg is the only engine a site search asks (work.SITE_SOURCES: bing's feed ignores site:), so in deans3-1r41 the cool-off left 288 site searches with no answer from any source, and the hunt stopped on 290 unanswered; in 1r39 each block of refusals ended when its cool-off did."""
+    """A site search waits out ddg's cool-off and then asks, instead of failing at once. ddg is the only engine a site search asks (work.SITE_SOURCES: bing's feed ignores site:), so in run A the cool-off left 288 site searches with no answer from any source, and the hunt stopped on 290 unanswered; in run B each block of refusals ended when its cool-off did."""
     left = _ddg_cool.get(_ddg_key(), 0) - time.monotonic()
     if left > 0: time.sleep(left)
     return max(0.0, left)
@@ -148,7 +148,7 @@ def ddg_lite(q, n):
     r = _ddg_get(url)
     hits = _parse_ddg(r.text, n) if r.status == 200 and not r.error else []
     if hits: return hits
-    if r.error and not r.status: raise SourceError(f"ddg can't be reached ({r.error}): down, or it refuses this machine's connections")   # no answer at all, so a browser can't get one either: in deans3-1r70 no connection to ddg opened, and 39 site searches spent 4266 s in the browser (109 s each)
+    if r.error and not r.status: raise SourceError(f"ddg can't be reached ({r.error}): down, or it refuses this machine's connections")   # no answer at all, so a browser can't get one either: in one run no connection to ddg opened, and 39 site searches spent 4266 s in the browser (109 s each)
     t = time.monotonic()
     try: page = _browser_page(url)
     finally: _ddg_part("browser", time.monotonic() - t)
@@ -184,9 +184,9 @@ def ddg_html(q, n):
     raise SourceError(f"no results page (HTTP {r.status}{': ' + r.error if r.error else ''}): probably blocked")
 
 
-TWICE_QUEUE = 3.0   # 6z12zzzzzzzg step 2t: when both ddg front ends' gates are this many seconds out, a site search asks the sooner one only (the other if it refuses); None asks both always. In deans3-1r54 and 1r55 the two ddg hosts' gates held requests 2242 and 1998 s (about 1.4 s a request), against at most 21 and 48 site searches that slept out a cool-off: the doubled asks queue behind each other, and the load is what ddg refuses
+TWICE_QUEUE = 3.0   # When both ddg front ends' gates are this many seconds out, a site search asks the sooner one only (the other if it refuses); None asks both always. In several runs the two ddg hosts' gates held requests 2242 and 1998 s (about 1.4 s a request), against at most 21 and 48 site searches that slept out a cool-off: the doubled asks queue behind each other, and the load is what ddg refuses
 def ddg_twice(q, n):
-    """ddg asked twice (lite and html front ends), the answers interleaved without repeats, as one ddg list (so merge doesn't count it as two engines agreeing). ddg answers the same query with different pages from call to call: 57% of the URLs repeated across two runs on `site:` queries, against 97% for bing, and fnwords56 lost 5 verified leads to pages only an earlier ddg answer had held. A hunt's site searches use it; one answer stands if the other call fails."""
+    """ddg asked twice (lite and html front ends), the answers interleaved without repeats, as one ddg list (so merge doesn't count it as two engines agreeing). ddg answers the same query with different pages from call to call: 57% of the URLs repeated across two runs on `site:` queries, against 97% for bing, and one run lost 5 verified leads to pages only an earlier ddg answer had held. A hunt's site searches use it; one answer stands if the other call fails."""
     parts = []   # each ask's DDG_TIME parts, from its own thread
     def one(ask):
         _DDG_PARTS.d = d = {}; t = time.monotonic()
@@ -206,7 +206,7 @@ def ddg_twice(q, n):
                 if not k.startswith("_"): _ddg_tally(k, v)
             _ddg_tally("other", max(0.0, slow["_secs"] - sum(v for k, v in slow.items() if not k.startswith("_"))))
 def _ddg_twice(q, n, one, parts):
-    # Side by side, and on two hosts: one after the other, fnwords57's site searches waited 338 worker-seconds against 148; both on lite, the per-host gap queued every ddg ask behind the doubled load (fnwords58: 3.6 s engine wait a search).
+    # Side by side, and on two hosts: one after the other, one run's site searches waited 338 worker-seconds against 148; both on lite, the per-host gap queued every ddg ask behind the doubled load (3.6 s engine wait a search).
     slept = _ddg_wait_out()
     if slept: parts.append({"slept": slept})
     asks = (ddg_lite, ddg_html)
@@ -234,10 +234,10 @@ def _ddg_twice(q, n, one, parts):
 
 
 def ddg_deep(q, n):
-    """ddg twice (see ddg_twice) and then lite's next result pages, up to n hits, as one ddg list. Discovery asks it: the same two discovery queries named 21 to 31 organisations a run over fnwords150 to fnwords153, from a union of 41, because each engine gave its first 10 to 19 hits and those changed from run to run; bing's feed and lite's plain GET give no second page, but lite's next-page form does, with the page's vqd token (15 more hits a page, 2026-11-26). A later page that fails leaves the first page's answer standing."""
-    if _ddg_cool.get(_ddg_key(), 0) > time.monotonic(): return bing_pages(q, n)   # in ddg's cool-off discovery asks bing at once rather than wait (step 2k)
+    """ddg twice (see ddg_twice) and then lite's next result pages, up to n hits, as one ddg list. Discovery asks it: the same two discovery queries named 21 to 31 organisations a run over several runs, from a union of 41, because each engine gave its first 10 to 19 hits and those changed from run to run; bing's feed and lite's plain GET give no second page, but lite's next-page form does, with the page's vqd token (15 more hits a page, 2026-11-26). A later page that fails leaves the first page's answer standing."""
+    if _ddg_cool.get(_ddg_key(), 0) > time.monotonic(): return bing_pages(q, n)   # in ddg's cool-off discovery asks bing at once rather than wait
     try: out = list(ddg_twice(q, 10))
-    except SourceError: return bing_pages(q, n)   # deans3-1r22: ddg answered all 4 discovery searches with a 403, and discovery named 32 colleges against 1r21's 60, losing Bell and Estes (6z12zzzzzzya)
+    except SourceError: return bing_pages(q, n)   # Run A: ddg answered all 4 discovery searches with a 403, and discovery named 32 colleges against run B's 60, losing workforce head A and workforce head B
     seen = set()
     for h in out:
         try: seen.add(canonical(h.url))
@@ -288,7 +288,7 @@ def bing_pages(q, n):
     out, seen = [], set()
     for first in range(1, 10 * (n // 10 + 2), 10):
         if len(out) >= n: break
-        form = "" if first == 1 else "&FORM=PERE" + (str(first // 10 - 1) if first > 11 else "")   # without the pager's own FORM (PERE, PERE1, PERE2, ...) bing answers a cold browser's first=11 with page 1 again (6z12zzzzzzya)
+        form = "" if first == 1 else "&FORM=PERE" + (str(first // 10 - 1) if first > 11 else "")   # without the pager's own FORM (PERE, PERE1, PERE2, ...) bing answers a cold browser's first=11 with page 1 again
         try: got = _parse_bing(_browser_page(base("bing", "https://www.bing.com") + f"/search?q={q_(q)}" + (f"&first={first}{form}" if first > 1 else "")), 50)
         except SourceError:
             if out: break
@@ -466,7 +466,7 @@ FULL_FIT = 0.25  # the share of the query's words a result needs before its engi
 
 
 SECS, _SECS_LOCK = {}, __import__("threading").Lock()   # seconds each source spent answering, cache hits aside: a hunt logs it, to say which engine its searches wait on
-LIVE = {}   # source -> searches sent to it, cache hits aside: a hunt's report says when its pass ran from the case's cache (fnwords146 review)
+LIVE = {}   # source -> searches sent to it, cache hits aside: a hunt's report says when its pass ran from the case's cache
 
 
 NEWS_SOURCES, NEWS_WAIT = ("google_news", "bing_news"), 3   # a news feed's hits alone start a longer grace, NEWS_WAIT times the grace, while a web engine is still out
@@ -474,7 +474,7 @@ NEWS_SOURCES, NEWS_WAIT = ("google_news", "bing_news"), 3   # a news feed's hits
 
 def search(q, sources, n=10, case=None, grace=None, late=None):
     """Run the sources side by side. (merged, {source: error}). A source that errors stays out of the merge and stays in the report, and isn't cached, so a rerun asks it again.
-    With `grace` (seconds), once one source has answered with hits the search waits at most that long for the rest, then returns what it has: the late ones finish on their own and save their answer to the case, so a rerun has it, but this search doesn't wait (fnwords67: 33 of 292 searches waited over 6 s, up to 48 s, and took 371 of the 923 engine-seconds). Their names go in `late` (a list) if one is given; they are neither answers nor errors."""
+    With `grace` (seconds), once one source has answered with hits the search waits at most that long for the rest, then returns what it has: the late ones finish on their own and save their answer to the case, so a rerun has it, but this search doesn't wait (33 of 292 searches waited over 6 s, up to 48 s, and took 371 of the 923 engine-seconds). Their names go in `late` (a list) if one is given; they are neither answers nor errors."""
     errors, lists = {}, []
     def one(s):
         cached = case.cached_search(q, s) if case else None
@@ -508,7 +508,7 @@ def search(q, sources, n=10, case=None, grace=None, late=None):
                 if err: errors[s] = err
             if grace is None or until is not None or not any(got.values()): continue
             if any(h for s, h in got.items() if s not in NEWS_SOURCES) or all(s in NEWS_SOURCES for s in pending.values()): until = time.monotonic() + grace
-            elif news_until is None: news_until = time.monotonic() + NEWS_WAIT * grace   # news hits alone, a web engine still out: in deans3-1pv ddg was refused and Google News's 8 stories answered `"Alabama Community College" vice president workforce continuing education AI` first; Bing's answer, ACCS's staff directory first (Phillips's page in 1pq to 1pu), came past the grace and was never read (6z12zzzzp)
+            elif news_until is None: news_until = time.monotonic() + NEWS_WAIT * grace   # news hits alone, a web engine still out: in one run ddg was refused and Google News's 8 stories answered `"Alabama Community College" vice president workforce continuing education AI` first; Bing's answer, ACCS's staff directory first (a workforce head's page in several runs), came past the grace and was never read
         lists = [got[s] for s in sources if s in got]   # in the sources' order, as before, so merge breaks ties the same way
         if late is not None: late.extend(pending.values())
     finally:

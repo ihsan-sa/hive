@@ -29,15 +29,28 @@ def _looks_blocked(parsed):
 
 
 def _pdf_text(body):
+    """(the text or None, why not)."""
     exe = shutil.which("pdftotext")
-    if not exe: return None
+    if not exe: return None, "a PDF, and pdftotext isn't installed"
     with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
         f.write(body); f.flush()
         try: text = subprocess.run([exe, "-layout", f.name, "-"], capture_output=True, timeout=60).stdout.decode("utf-8", "replace")
-        except (OSError, subprocess.TimeoutExpired): return None
+        except (OSError, subprocess.TimeoutExpired) as e: return None, f"a PDF that pdftotext couldn't read ({type(e).__name__})"
         try: boxes = pdfboxes.org_chart_pages(subprocess.run([exe, "-bbox", f.name, "-"], capture_output=True, timeout=60).stdout.decode("utf-8", "replace"))
         except (OSError, subprocess.TimeoutExpired): boxes = {}
-    return pdf_pages(text, boxes)
+    text = pdf_pages(text, boxes).strip()
+    return (text, "") if text else (None, "a PDF with no text in it (scanned?)")
+
+
+def _pdf_parsed(url, body):
+    """(a PDF in the shape parse_html gives a page, why not)."""
+    text, why = _pdf_text(body)
+    return (dict(title=url.rsplit("/", 1)[-1], text=text, links=[], date="", date_from="", people_ld=[]) if text else None), why
+
+
+def raw_pdf(page):
+    """True for a page saved with a PDF's code as its text, as archive copies were before _archive read PDFs. It has no words in it."""
+    return bool(page) and (page.get("text") or "").lstrip("\ufeff\0 \t\r\n").startswith("%PDF")
 
 
 def pdf_pages(text, boxes):
@@ -54,7 +67,7 @@ def _ok(url, final, via, http, parsed, **more):
 
 
 def _wp_date(parsed, url):
-    """A WordPress page dated only by its last edit gets the published date from its own REST record, the <link rel="alternate" type="application/json"> it prints: uConnect's episode page says og:updated_time 2026-05-05, its record "date" 2026-02-03 (Castonguay, fnwords120 review)."""
+    """A WordPress page dated only by its last edit gets the published date from its own REST record, the <link rel="alternate" type="application/json"> it prints: uConnect's episode page says og:updated_time 2026-05-05, its record "date" 2026-02-03."""
     u = parsed.get("wp_json") or ""
     if parsed.get("date_from") != "modified" or not u or domain_of(u) != domain_of(url): return parsed
     r = net.get(u)
@@ -62,7 +75,7 @@ def _wp_date(parsed, url):
     try: rec = json.loads(r.body)
     except ValueError: return parsed
     d = parse_date(str(rec.get("date") or "")) if isinstance(rec, dict) else ""
-    return dict(parsed, date=d, date_from="rest") if d else parsed   # its own source: the episode HTML has no such date, so "its page's metadata" was wrong (fnwords147 review)
+    return dict(parsed, date=d, date_from="rest") if d else parsed   # its own source: the episode HTML has no such date, so "its page's metadata" was wrong
 
 
 def _direct(url):
@@ -70,11 +83,9 @@ def _direct(url):
     r = net.get(url)
     if r.error: return None, r.error
     if r.status != 200: return None, f"HTTP {r.status}"
-    if r.ctype == "application/pdf" or r.body[:5] == b"%PDF-":
-        text = _pdf_text(r.body)
-        if text is None: return None, "a PDF, and pdftotext isn't installed"
-        if not text.strip(): return None, "a PDF with no text in it (scanned?)"
-        return _ok(url, r.url, "direct", 200, {"title": url.rsplit("/", 1)[-1], "text": text.strip(), "links": [], "date": "", "date_from": "", "people_ld": []}), ""
+    if r.ctype == "application/pdf" or net.is_pdf(r.body):
+        parsed, why = _pdf_parsed(url, r.body)
+        return (_ok(url, r.url, "direct", 200, parsed), "") if parsed else (None, why)
     if r.ctype and not (r.ctype.startswith("text/") or "html" in r.ctype or "xml" in r.ctype or "json" in r.ctype): return None, f"not a page ({r.ctype})"
     parsed = parse_html(r.text, r.url)
     if _looks_blocked(parsed): return None, "challenge page"
@@ -86,7 +97,7 @@ def is_redirector(url): return (urllib.parse.urlsplit(url or "").hostname or "")
 
 
 def _browser(url):
-    html, err = net.chrome_dump(url, budget_ms=12000, timeout=80) if is_redirector(url) else net.chrome_dump(url)   # Google's hop to the article and the article itself: 7 s came back empty for Moore's link, 12 s read it
+    html, err = net.chrome_dump(url, budget_ms=12000, timeout=80) if is_redirector(url) else net.chrome_dump(url)   # Google's hop to the article and the article itself: 7 s came back empty for a career head's link, 12 s read it
     if err: return None, err
     parsed = parse_html(html, url)
     if _looks_blocked(parsed): return None, "challenge page in a browser"
@@ -95,7 +106,7 @@ def _browser(url):
     m = re.search(r"""<link[^>]+rel=["']canonical["'][^>]+href=["'](https?://[^"']+)|<meta[^>]+property=["']og:url["'][^>]+content=["'](https?://[^"']+)""", html[:200000], re.I)
     said = (m.group(1) or m.group(2)) if m else url
     if is_redirector(url) and not is_redirector(said) and domain_of(said) != domain_of(url):
-        # A news.google.com link only sends the browser on to the publisher's article, and the article names its own address. That address is read again directly, so the page saved is the publisher's server's word for it and not the page's alone: Moore's quote was kept under an unresolved Google link while the page read was Vegas Inc's (fnwords134 review).
+        # A news.google.com link only sends the browser on to the publisher's article, and the article names its own address. That address is read again directly, so the page saved is the publisher's server's word for it and not the page's alone: a career head's quote was kept under an unresolved Google link while the page read was Vegas Inc's.
         try:
             net.check_url(said, resolve=False)
             page, why = _direct(said)
@@ -121,13 +132,20 @@ def _archive(url):
     raw = re.sub(r"(/web/\d+)/", r"\1id_/", snap, count=1)   # the page as saved, without the archive's toolbar
     r = net.get(raw)
     if r.error or r.status != 200: return None, r.error or f"HTTP {r.status}"
+    parsed, why = _copy_parsed(r, url)
+    return (_ok(url, snap, "archive", 200, parsed, snapshot=when), "") if parsed else (None, why)
+
+
+def _copy_parsed(r, url):
+    """(what the archive's reply holds, why not): a PDF through the PDF reader, anything else as a web page."""
+    if r.ctype == "application/pdf" or net.is_pdf(r.body): return _pdf_parsed(url, r.body)
     parsed = parse_html(r.text, url)
     if len(parsed["text"]) < THIN or _looks_blocked(parsed): return None, "the copy has no text"
-    return _ok(url, snap, "archive", 200, parsed, snapshot=when), ""
+    return parsed, ""
 
 
 def archive_before(url, day):
-    """(text, YYYY-MM-DD) of the Wayback copy of url saved nearest before `day` (an ISO date), or (None, why): the copy a page's last edit is compared with (Kaylor's Boise State guide, edited 2026-06-01, against its copy of 2026-01-12: fnwords157 review)."""
+    """(text, YYYY-MM-DD) of the Wayback copy of url saved nearest before `day` (an ISO date), or (None, why): the copy a page's last edit is compared with (a career head's Boise State guide, edited 2026-06-01, against its copy of 2026-01-12)."""
     try: before = (dt.date.fromisoformat(str(day)[:10]) - dt.timedelta(days=1)).strftime("%Y%m%d")
     except ValueError: return None, "no day"
     r = net.get(ARCHIVE + "/wayback/available?url=" + urllib.parse.quote(url, safe="") + "&timestamp=" + before)
@@ -141,9 +159,8 @@ def archive_before(url, day):
     raw = re.sub(r"(/web/\d+)/", r"\1id_/", re.sub(r"^http:", "https:", snap["url"]), count=1)
     g = net.get(raw)
     if g.error or g.status != 200: return None, g.error or f"HTTP {g.status}"
-    parsed = parse_html(g.text, url)
-    if len(parsed["text"]) < THIN or _looks_blocked(parsed): return None, "the copy has no text"
-    return parsed["text"], when
+    parsed, why = _copy_parsed(g, url)
+    return (parsed["text"], when) if parsed else (None, why)
 
 
 NEEDS_BROWSER = ("news.google.com",)
@@ -152,7 +169,7 @@ GNEWS_DECODE = "https://news.google.com/_/DotsSplashUi/data/batchexecute"
 
 
 def gnews_target(url):
-    """(the publisher's address a news.google.com article link leads to, why not). Two plain requests to Google News, about 2-3 s: its article page carries a signature and a time stamp, and its own decoding call (the one its page makes in a browser) answers the address for them. In fnwords158-zq the browser took 43 s a link to follow the same hop, 7,562 of the run's 9,061 browser-plus-blocked seconds (6z12zr)."""
+    """(the publisher's address a news.google.com article link leads to, why not). Two plain requests to Google News, about 2-3 s: its article page carries a signature and a time stamp, and its own decoding call (the one its page makes in a browser) answers the address for them. In one run the browser took 43 s a link to follow the same hop, 7,562 of the run's 9,061 browser-plus-blocked seconds."""
     u = urllib.parse.urlsplit(url)
     if (u.hostname or "").lower() != "news.google.com": return "", "not a Google News link"
     aid = u.path.rstrip("/").rsplit("/", 1)[-1]
@@ -225,7 +242,7 @@ def roster_pairs(data):
 
 
 def script_roster(url):
-    """(JSON address, [(name, title)]) of the staff list a page draws by script, or ("", []). The page's own HTML and its same-site scripts are read for a same-site path with staff, people, directory or personnel in it; the paths are asked shortest first, up to three, and the first JSON with two pairs or more is the roster, with its next pages (up to five) when it says it has more. Purdue CCO's meet-the-staff page prints 1,644 characters and no one: its script reads /api/staff-management, whose JSON lists "Mary Andrade", "Senior Director, Career Success" (fnwords155 review)."""
+    """(JSON address, [(name, title)]) of the staff list a page draws by script, or ("", []). The page's own HTML and its same-site scripts are read for a same-site path with staff, people, directory or personnel in it; the paths are asked shortest first, up to three, and the first JSON with two pairs or more is the roster, with its next pages (up to five) when it says it has more. Purdue CCO's meet-the-staff page prints 1,644 characters and no one: its script reads /api/staff-management, whose JSON lists "Alex Doe", "Senior Director, Career Success"."""
     r = net.get(url)
     if r.error or r.status != 200 or not r.text: return "", []
     base, host = r.url or url, (urllib.parse.urlsplit(r.url or url).hostname or "").lower()
@@ -273,7 +290,7 @@ SITE_SEARCH_FORM_ID = re.compile(r"(?:google_cse\w*|search_(?:block_|api_page_)?
 
 
 def directory_form(url):
-    """(action URL, the text field's name, [(hidden name, value)]) of the search form a staff directory keeps for itself, or None. The form asks by GET for the page's own address (not the site's /search), and has one text field; its hidden fields go with every query, its drop-downs are left at all. Madison College's directory prints no one until it is asked: `/about/directory?name_title=career` lists its Director, Career & Employment Services, and Houston CC's profile listing wants `?keywords=workforce&showall=1` (fnwords157, 6z12x)."""
+    """(action URL, the text field's name, [(hidden name, value)]) of the search form a staff directory keeps for itself, or None. The form asks by GET for the page's own address (not the site's /search), and has one text field; its hidden fields go with every query, its drop-downs are left at all. Madison College's directory prints no one until it is asked: `/about/directory?name_title=career` lists its Director, Career & Employment Services, and Houston CC's profile listing wants `?keywords=workforce&showall=1`."""
     r = net.get(url)
     if r.error or r.status != 200 or not r.text: return None
     base = r.url or url
@@ -285,7 +302,7 @@ def directory_form(url):
         act = urllib.parse.urljoin(base, action or base)
         a = urllib.parse.urlsplit(act)
         if method != "get" or (a.hostname or "").lower() != (here.hostname or "").lower() or a.path.rstrip("/") != here.path.rstrip("/"): continue
-        if SITE_SEARCH_PATH.search(a.path) or any(n.lower() in ("cx", "cof") or (n == "form_id" and SITE_SEARCH_FORM_ID.match(v)) for t, ty, n, v in fields): continue   # a site-search box, not a directory: Germanna's /faculty-staff keeps a Google custom search box (hidden cx, google_cse_search_box_form) that asks for the page's own address, and fnwords157's 6z12y reload asked it for 'career' and 'workforce' (6z12za)
+        if SITE_SEARCH_PATH.search(a.path) or any(n.lower() in ("cx", "cof") or (n == "form_id" and SITE_SEARCH_FORM_ID.match(v)) for t, ty, n, v in fields): continue   # a site-search box, not a directory: Germanna's /faculty-staff keeps a Google custom search box (hidden cx, google_cse_search_box_form) that asks for the page's own address, and one run's reload asked it for 'career' and 'workforce'
         text = [n for t, ty, n, v in fields if t in ("input", "textarea") and ty in ("text", "search", "textarea") and n]
         if len(text) != 1: continue
         hidden = [(n, v) for t, ty, n, v in fields if t == "input" and ty == "hidden" and n]
@@ -310,7 +327,7 @@ def _step():
 
 
 def _count_read(case, url, secs, waited=0.0):
-    """Add one read's seconds and count to case.reads[(step, host, route)], when the case keeps a tally (a hunt sets one: 6z12zq, where the run's log said what each route cost but not which host or which step)."""
+    """Add one read's seconds and count to case.reads[(step, host, route)], when the case keeps a tally (a hunt sets one: where the run's log said what each route cost but not which host or which step)."""
     reads = getattr(case, "reads", None)
     if reads is None: return
     host = (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
@@ -318,7 +335,7 @@ def _count_read(case, url, secs, waited=0.0):
     with READS_LOCK:
         t = reads.setdefault(key, [0.0, 0, 0.0]); t[0] = round(t[0] + secs, 2); t[1] += 1
         if len(t) < 3: t.append(0.0)
-        t[2] = round(t[2] + waited, 2)   # of those seconds, the time spent waiting on net's per-host gap (6z12zzzzzzzg)
+        t[2] = round(t[2] + waited, 2)   # of those seconds, the time spent waiting on net's per-host gap
 
 
 READS_LOCK = threading.Lock()
@@ -335,7 +352,7 @@ def _dead_key(url): return (urllib.parse.urlsplit(url).hostname or "").lower().r
 
 
 def _host_dead(case, url):
-    """True when a plain read of this host timed out earlier in the run and no plain read of it has had any answer since, for a case that keeps the tally (a hunt sets case.dead_hosts: see Hunt.DEAD_HOSTS). Its next page goes straight to the archive and doesn't wait out the 25 s again: deans3-1r50 and 1r53 each sent 11 or 12 such reads to hosts already silent (cehd, citweb, cmconnect), all timing out, and only one page of three runs would have been missed (6z12zzzzzzzg)."""
+    """True when a plain read of this host timed out earlier in the run and no plain read of it has had any answer since, for a case that keeps the tally (a hunt sets case.dead_hosts: see Hunt.DEAD_HOSTS). Its next page goes straight to the archive and doesn't wait out the 25 s again: several runs each sent 11 or 12 such reads to hosts already silent (cehd, citweb, cmconnect), all timing out, and only one page of three runs would have been missed."""
     dead = getattr(case, "dead_hosts", None)
     if dead is None: return False
     with READS_LOCK: return dead.get(_dead_key(url)) == "silent"
@@ -363,7 +380,7 @@ def _fetch(url, case, refresh, allow_archive, allow_browser):
         net.check_url(url, resolve=False)   # a saved page too: the list may have changed since
         if case and not refresh:
             known = case.page(url)
-            if known and known["status"] == "ok":
+            if known and known["status"] == "ok" and not raw_pdf(known):
                 LAST.route = "saved"
                 return known
         host = (urllib.parse.urlsplit(url).hostname or "").lower()
@@ -374,7 +391,7 @@ def _fetch(url, case, refresh, allow_archive, allow_browser):
             try: target, why = gnews_target(url)
             except net.Refused: raise
             except Exception as e: target, why = "", f"{type(e).__name__}: {e}"
-            if target:   # a publisher that refuses the plain read is tried in the archive (and the browser only for a case with browser_fallback), not by the browser on the Google link: that took 25 s a link in fnwords158-zr's third pass and gave no row (6z12zt)
+            if target:   # a publisher that refuses the plain read is tried in the archive (and the browser only for a case with browser_fallback), not by the browser on the Google link: that took 25 s a link in one run's third pass and gave no row
                 net.check_url(target, resolve=False)
                 at = target
                 routes = [("decoded", _direct)] + ([("browser", _browser)] if allow_browser and getattr(case, "browser_fallback", True) else []) + [("archive", _archive)]

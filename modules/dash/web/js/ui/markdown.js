@@ -13,8 +13,9 @@ import { equation, inlineMath } from "../rich/math.js";
 import { mathScan, opensDisplay, displayMath } from "../rich/mathscan.js";
 import { utcTimes, localLabel } from "../core/localtime.js";
 
-// What the preview panel can show from a project: text, and the images and PDFs the Knowledge API gives as bytes.
-const KBEXT = "(?:md|markdown|txt|csv|json|ya?ml|py|sh|html|pdf|png|jpe?g|gif|webp|svg|kicad_pcb|kicad_sch)";
+// What the preview panel can show from a project: text, and the images and PDFs the Knowledge API gives as bytes. From tsv to exit: what
+// chip tools, code and papers are written in (the endings dash.py LIVE_FILE_TEXT opens on a live link).
+const KBEXT = "(?:md|markdown|txt|csv|json|ya?ml|py|sh|html|tsv|v|sv|vh|spice|sp|cir|tcl|sdc|toml|mk|lef|def|rst|log|c|h|cc|cpp|hpp|js|css|tex|bib|mag|cfg|ini|xml|ext|dat|inc|il|ys|smtc|smt2|ywa?|out|d|sby|sdf|spef|f|vvp|tech|drc|lvs|lib|lyrdb|rpt|gtkw|nodes|sim|info|mcy|lock|exit|pdf|png|jpe?g|gif|webp|svg|kicad_pcb|kicad_sch|(?:gds|oas)(?:\\.gz)?|diff|patch|jsonl)";   // core/fullpath.py EXT has the same kinds
 // A KiCad file can carry what an agent points at: boards/x.kicad_pcb#mark=U3,R5&net=GND (preview/cad.js shows it, the person dismisses it).
 const MARKFR = "(?:#mark=[\\w.,=&%+/~-]+)?";
 // What a pair of marks may hold: a paragraph's lines arrive joined by a newline, and a file is written hard-wrapped, so bold, code
@@ -32,7 +33,7 @@ const INLINE = new RegExp([
   "https?:\\/\\/[^\\s<>]+",                                                // bare link
   "\\[\\^([^\\]\\s]+)\\]",                                                  // 11 footnote reference
   "(?<![\\w&#/])#([A-Za-z0-9][\\w.-]*[A-Za-z0-9_]|[A-Za-z0-9])",                // 12 #thread
-  "(?<![\\w/.-])(?:~|\\/home\\/[\\w.-]+)?\\/files\\/([0-9a-f]{12})\\/([A-Za-z0-9_][A-Za-z0-9_.-]*[A-Za-z0-9_])",  // 13,14 a post's file
+  "(?<![\\w/.-])(?:(?:~|\\/home\\/[\\w.-]+)?\\/)?files\\/([0-9a-f]{12})\\/([A-Za-z0-9_][A-Za-z0-9_.-]*[A-Za-z0-9_])",  // 13,14 a post's file
   "(?<![\\w/.-])(?:~\\/|\\/home\\/[\\w.-]+\\/)?((?:projects|kb|modules|core|tools|investigations)\\/[\\w.-]+(?:\\/[\\w.-]+)*\\." + KBEXT + ")" + MARKFR + "(?![\\w/-]|\\.\\w)",  // 15 a project's file (and an agent's #mark=, read from m[0])
   "(?<![\\w/.~-])([A-Za-z0-9_][\\w.-]*\\.[A-Za-z0-9]{1,8})(?![\\w/-]|\\.\\w)",  // 16 a bare file name: a link if this conversation knows it
   "(?<![\\w/.~#-])([0-9a-f]{12})(?![\\w/-])",                                  // 17 a bare post or thread id: a link if the board has it
@@ -41,7 +42,8 @@ const INLINE = new RegExp([
 const INLINE_A = new RegExp(INLINE.source.replace("\\((https?:\\/\\/[^\\s)]+|", "\\(((?:https?:\\/\\/|#)[^\\s)]+|"), "g");
 // A note shown as a file (opts.base, its folder): [text](T1.zip), [text](T1/) or [text](sheets/x.pdf) is an attachment, a chip that
 // opens the file in the preview and downloads it; a folder or a .zip downloads as a zip, its text redacted (dash.py kb_download).
-const INLINE_R = new RegExp(INLINE.source.replace("\\((https?:\\/\\/[^\\s)]+|", "\\(([^\\s)]+|"), "g");
+// It also takes a picture with no words, ![](badge.svg): a README often starts with a row of them.
+const INLINE_R = new RegExp(INLINE.source.replace("\\((https?:\\/\\/[^\\s)]+|", "\\(([^\\s)]+|").replace("!?\\[([^\\]\\n]+)\\]", "(?:!\\[|\\[(?!\\]))([^\\]\\n]*)\\]"), "g");
 let rx = INLINE, anchors = false, slugs = null, base = null;
 function under(dir, to) {   // the home-relative path [text](to) names, from a note in dir; null if it leaves the kb roots or isn't a path
   if (/^[a-z][\w+.-]*:|^[#?]|^\/(?!home\/)/i.test(to)) return null;
@@ -59,6 +61,13 @@ function picture(path, alt, chip) {
   a.firstChild.addEventListener("error", () => a.replaceWith(chip()));   // not h()'s onerror: those are caught at the page's root, where an error never arrives
   a.classList.add("md-pic");
   return a;
+}
+// ![](x.svg), a picture with no words: the picture, or its file's name when it won't load or is on another site. One outside the folders
+// shown here (GitHub's own ../../workflows/…/badge.svg) has nothing to show, so it is left out.
+function bare(to, base) {
+  const web = /^https?:\/\//.test(to), p = web ? null : under(base, to), name = (web ? to.split(/[?#]/)[0] : p || "").split("/").filter(Boolean).pop() || to;
+  if (web) return link(to, [name]);
+  return !p ? "" : PIC.test(p) ? picture(p, "", () => attach(p, false, [name])) : attach(p, false, [name]);
 }
 function attach(path, folder, kids) {
   const name = path.split("/").pop(), zip = folder || /\.zip$/i.test(name), k = !folder && KBREF.exec(path);
@@ -108,8 +117,8 @@ function inkChips(el) {
 }
 const slugOf = s => s.toLowerCase().replace(/[`*_~]|\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-");
 const here = (slug, ...kids) => h("a", { href: "#" + slug, onclick: (e, a) => { e.preventDefault(); const t = [...(a.closest(".md") || document).querySelectorAll("[data-anchor]")].find(x => x.dataset.anchor === slug); if (t) t.scrollIntoView({ block: "start", behavior: "smooth" }); } }, ...kids);
-// A post's file, written as ~/files/<post id>/<name>: a link that opens it in the preview panel (preview.js handles the click).
-const FILE = /^(?:~|\/home\/[\w.-]+)?\/files\/([0-9a-f]{12})\/([A-Za-z0-9_][A-Za-z0-9_.-]*)$/;
+// A post's file, written as ~/files/<post id>/<name>, or without the ~/: a link that opens it in the preview panel (preview.js handles the click).
+const FILE = /^(?:(?:~|\/home\/[\w.-]+)?\/)?files\/([0-9a-f]{12})\/([A-Za-z0-9_][A-Za-z0-9_.-]*)$/;
 const fileRef = (id, name, ...kids) => h("a", { class: "ref", "data-kind": "file", "data-pv-key": id + "/" + name, href: `/files/${id}/${encodeURIComponent(name)}`, title: "Preview " + name }, lit(kids));
 
 // A file in a project or the kb, written as projects/x/plan.md: opens in the preview panel, which keeps showing its newest revision.
@@ -175,11 +184,10 @@ function text(s, ms) {
 // as written; a reader on UTC sees the text unchanged. A file opened to read (opts.dated) does the same for times that carry their
 // date: one without a date has no post time to be nearest to, so it stays as written (thread meta-moving, moving.md § 12).
 function timed(s) {
-  if (!(says || dated) || !/\d:\d\d|\d\s?[ap]\.?m/i.test(s)) return s;
+  if (!(says || dated) || !/\d:\d\d|\dZ|\d\s?[ap]\.?m|noon|midnight/i.test(s)) return s;
   const ref = postAt ?? Date.now();
   if (new Date(ref).getTimezoneOffset() === 0) return s;
-  let parts = utcTimes(s, ref);
-  if (!says) parts = parts.map(p => typeof p === "string" || /^(?:\d{4}-)?\d\d-\d\d[T ]/.test(p.src) ? p : p.src);
+  const parts = utcTimes(s, ref, true, !says);
   if (parts.every(p => typeof p === "string")) return s;
   return parts.map(p => typeof p === "string" ? p
     : h("time", { class: "md-utc", datetime: new Date(p.t).toISOString(), title: p.src.replace(/\s?Z$/, " UTC") + " as written" }, lit(localLabel(p.t, p.plain ? p.t : ref, p.t2))));
@@ -192,6 +200,7 @@ function run(s, ms) {
     let end = m.index + m[0].length, node;
     if (m[1] != null) node = m[1];
     else if (m[3] != null) { let c = raw(m[3], ms).replace(/\n/g, " "); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && FILE.exec(c), k = !said && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, lit(c))) : k ? kbRef(k[1], h("code", null, lit(c))) : namedRef(c, h("code", null, lit(c))) || HEXID.test(c) && idRef(c, "", h("code", null, lit(c))) || h("code", null, lit(c)); }
+    else if (m[5] != null && !m[4]) node = bare(raw(m[5], ms), base);
     else if (m[5] != null && /^#docs\/[\w.-]+$/.test(m[5])) node = h("a", { class: "ref", "data-kind": "doc", "data-pv-key": "doc:" + m[5].slice(6), href: m[5], title: "Open the document " + m[5].slice(6) }, icon("doc"), run(m[4], ms));   // the chat opens it in the side panel (ui/preview.js)
     else if (m[5] != null && m[5][0] === "#" && chatTo(m[5])) node = chatLink(chatTo(m[5]), () => run(m[4], ms));
     else if (m[5] != null && anchors && m[5][0] === "#") node = here(m[5].slice(1), run(m[4], ms));

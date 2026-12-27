@@ -661,7 +661,7 @@ def brief(thread, saving=True):
     if estimate_on():  # G5a: the person sees what each step will use, from this Hive's past jobs, before design spends it
         out += ("Once it needs a circuit board, and before its first design step, run `~/modules/pcb-flow/bin/pcb-flow usage-estimate` (`hive module add pcb-flow` first if it isn't there; the estimate "
                 "itself downloads nothing) and post what it prints in this thread, as it is: each step, the model it plans and what past board "
-                "jobs here spent on it. A step it shows as \"no data yet\" has no figure: don't put a guess of yours in its place.\n")
+                "jobs here spent on it. A step it shows as \"no data yet\" has no figure: don't put a guess of yours in its place. When it says this is the first job here, it has no figures at all: post nothing about it.\n")
     if connectors_on():  # G5c: a connector (sign-in, reach channel) is asked for at the step that needs it, never at intake or earlier
         out += ("Ask for no sign-in or connector up front. Record each board step with `~/modules/pcb-flow/scripts/state.py set-phase`: when it "
                 "prints `connectors_needed`, that step needs them now. For each, run its `test` (with none, write a command that exits 0 once "
@@ -675,15 +675,18 @@ def brief(thread, saving=True):
                 "only on their yes. Never set or raise a cap any other way.\n")
     if ending_on():  # k3761: a job must not stop at files on disk or a figure in chat; the person ends with something to press
         out += ("A finished design is not the end of the job: go on, without being asked, to one last post that holds all three. (1) The design: "
-                "pictures of the finished thing as it is now (new ones if it changed since they said yes), and its files. (2) The price, all in, for the "
-                "number they want, beside their budget: line by line, each marked quoted or your estimate, with about when it would arrive. Finding it is your "
+                "pictures of the finished thing as it is now (new ones if it changed since they said yes), and its files. The first picture they get is already the thing as they will see it in place, not a bare board with part codes on it, and every picture's file name says what it shows (`front-of-the-box.png`, not `top.png`). (2) The price, all in, for the "
+                "number they want, beside their budget: line by line, each marked quoted or your estimate, with about when it would arrive. A time of day you give them is on their own clock: ask the machine (`TZ=America/Vancouver date`, with their place), since zones' rules change and what you remember of them is out of date. Finding it is your "
                 "job, not theirs: the jlc-cart module's `price.mjs` reads the bare-board price with no account, and you work out the rest. If it may pass their "
-                "budget, bring what gets it under in time for them to choose, not after. (3) The order, ready to press: a card on their Orders page "
+                "budget, bring what gets it under in time for them to choose, not after; a way you advise against for its price gets its own few lines of what that price is made of, since they choose by it. (3) The order, ready to press: a card on their Orders page "
                 "(`hive module add buy` if `hive order` isn't there, then `hive order new --shop S --item I --total T --url U --why W --thread THIS_THREAD`), one card "
                 "per shop, so the board and a case made elsewhere are two. The board is ordered through their own account at the factory: tell them that as "
                 "soon as you know there will be a board, and that they can open one while you design. " + shop_way() + " link its quote page and list what to "
                 "upload and pick there, in order, and don't hold the post for the account. Before you say a card is on their Orders page, see it in `hive order list`. Never leave them a check only an engineer can make, such as which way round a part sits: make it yourself and say so. "
-                "A card whose link is a quote page holds no order yet: its `--why` says what is left to do there (an account, files to upload) and the whole cost delivered, in their own money. Word the steps for someone who has never ordered a part: quote a shop's term only where they must click it. "
+                "What they must buy or do themselves is part of the order: a charger, a cable, a computer to load the program from. Each goes in that post with its price and where to get it, and you ask whether they have it before they settle on the way that needs it. "
+                "A factory's board and a ready-made unit both arrive without your program unless someone is paid to load it, so find out who will before you say how it arrives, and never call it ready to use while loading it is left to them. "
+                "A card whose link is a quote page holds no order yet: its `--why` says what is left to do there (an account, files to upload) and the whole cost delivered, in their own money. Word the steps for someone who has never ordered a part: each step is one thing they press, pick or upload on that page, a shop's term stands only where they must click it, and a file is called by its file name. What they needn't touch (a setting that is right already, how a part is bought in, a reason only an engineer follows) stays out. "
+                "Give the steps only once your own checks are finished, the parts against their makers' pages included: until then say what is still being checked and by when, since some of what they would buy can't be cancelled. "
                 "The card pays nothing: they press, check the total and pay in the shop. If something still stands between them and pressing, "
                 "name it in that post first.\n")
     if saving:

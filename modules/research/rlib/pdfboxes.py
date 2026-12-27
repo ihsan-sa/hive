@@ -1,5 +1,5 @@
 """Org charts read by position. A line-by-line PDF reading runs side-by-side boxes into one line, so a box's post lands on its neighbour's name
-(Montgomery College's chart gave Deidre Price the post from the box under hers, fnwords43). This groups words into boxes from where they sit
+(Montgomery College's chart gave Alex Doe the post from the box under hers). This groups words into boxes from where they sit
 (`pdftotext -bbox`) and writes each box as "Name" then its post, the way a staff list reads. Only pages that look like an org chart are rewritten:
 on a table or plain prose the layout reading is better, and the caller keeps it."""
 import html as _html, re, unicodedata
@@ -50,7 +50,7 @@ def columns(frags):
             g = c[-1]
             pitch, gap = f["y0"] - g["y0"], f["y0"] - g["y1"]
             over = min(f["x1"], g["x1"]) - max(f["x0"], g["x0"])
-            # A name sits further below its post than one line of a post below the next: "Chief of Staff" .. "Dr. Stephen Cain" is 1.3 lines down.
+            # A name sits further below its post than one line of a post below the next: "Chief of Staff" .. "Dr. Alex Doe" is 1.3 lines down.
             room = 1.6 if f["n"] and not g["n"] else 0.8
             if 0 < pitch < 3 * h and gap < room * h and over > 0.5 * min(f["x1"] - f["x0"], g["x1"] - g["x0"]):
                 if best is None or pitch < best[0]: best = (pitch, c)
@@ -62,7 +62,7 @@ def columns(frags):
 def name_line(t, honour=False):
     """The person a box line names, or "". With `honour`, only a line with Dr./Mr./Ms. counts: on a chart that titles its people,
     "Environmental Safety" and "Auxillary Enterprises" are lines of a post."""
-    t = _ACTING.sub("", re.sub(r"\s*\([^)]*\)", "", t).strip())  # Ms. Elizabeth (Liz) Greaney; Interim Dr. Margo Vargas-Ayala
+    t = _ACTING.sub("", re.sub(r"\s*\([^)]*\)", "", t).strip())  # Ms. Samantha (Sam) Roe; Interim Dr. Alex Doe
     if t.lower() == "vacant": return "Vacant"
     if not _NAME_LINE.fullmatch(t) or (honour and not _HONOUR.match(t)): return ""
     n = people.clean_name(t)

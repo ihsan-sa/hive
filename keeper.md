@@ -54,7 +54,7 @@ then stop. Do coordinating and small fixes yourself; hand anything bigger to an 
    that is the progress read, the `--due` list and the tidy audit below, so don't run them again by hand. A step the last keeper wrote down as not
    done is yours first this round: don't copy its "Not done" line forward (11-18..19, eight rounds in a row did, word for word).
    - `hive improve list --due`: judge every overdue entry you didn't make yourself against its baseline
-     (`hive improve judge ID held|reverted|inconclusive --why "<the number>"`); revert what didn't hold and say so in its thread.
+     (`hive improve judge ID reverted|inconclusive --why "<the number>"`, or `held --before N --now N --why ...`, refused when the move is inside the noise); revert what didn't hold and say so in its thread.
      If it says no overdue revisits, say that and move on. One whose number can't exist yet, with the date it comes written down (an
      extended A/B, data that lands on a date): `hive improve defer ID --to DATE --why "<what it waits on, post id or path>"`, not "left for the improver".
    - `hive summary lint`: fix each stale, duplicate or wrong-owner item it lists, or say why one stays. A stale thread whose bar says Done but still holds an open person ask: set its bar (`hive status THREAD`) to what it waits on, last line `Waiting: ...`; don't leave it for the next round.

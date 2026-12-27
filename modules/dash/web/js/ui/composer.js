@@ -10,7 +10,7 @@
 import { uploadFile } from "../core/upload.js";
 import { h, tr } from "../core/dom.js";
 import { stopNow } from "../actions.js";
-import { S, can, emit, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, KEPT_NOTE } from "../core/store.js";
+import { S, OUTSIDE, can, emit, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, KEPT_NOTE } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { foci, focusById, focusOf, focusName, listed, threadLine } from "../core/foci.js";
 import { go, moves } from "../core/router.js";
@@ -315,6 +315,17 @@ function stoppedHere(th, p) {
   for (let i = ps.length - 1; i >= 0; i--) { if (ps[i].from === p) return false; if (ps[i].stopped === p && ps[i].from === "dash") return true; }
   return false;
 }
+/** Who answered the person's last message in p's place: p had ended without a word on it, so its heir did (post 122616194378). null when p did, or runs. */
+function answeredFor(th, p) {
+  if (!S.live || isRunning(p) || S.pending[p]) return null;
+  const ps = S.threads.get(th)?.posts || [];
+  for (let i = ps.length - 1, who = null; i >= 0; i--) {
+    const q = ps[i]; if (q.from === p) { if (!q.men.length || q.men.includes("person")) return null; continue; }
+    if (OUTSIDE.has(q.from)) return who;
+    if (!who && isAgent(q.from) && !q.men.length && q.via !== "relay") who = q.from;   // the last one that spoke to the person, not a note to an agent
+  }
+  return null;
+}
 /** {who: name | "new" | null, why: reply | named | chosen | partner | last | first, server: who the server would wake} */
 export function recipient(th) {
   if (!th) return { who: "new", why: "first" };
@@ -331,6 +342,7 @@ export function recipient(th) {
   // The one it talked to was stopped and another agent took over: the box is for the one at work, or Stop is missing for its whole run.
   const heir = p && !isRunning(p) && stoppedHere(th, p) && S.live ? S.live.agents.find(a => a.thread === th && a.alive && a.name) : null;
   if (heir) return { who: heir.name, why: "last", server: sv };
+  const took = p && answeredFor(th, p); if (took) return { who: took, why: "last", server: sv };
   if (p) return { who: p, why: sv && sv !== p ? "partner" : "last", server: sv };
   // The target is fetched when the board changes, and a run starting doesn't change the board: an agent already running here still counts.
   const run = !sv && S.live && S.live.agents.find(a => a.thread === th && a.alive && a.name);

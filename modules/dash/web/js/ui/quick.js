@@ -9,7 +9,7 @@ import { focusById, focusName, holdMove, loadFoci, pills } from "../core/foci.js
 import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
 import { lookA } from "./looka.js";
-import { askId, laterKey, laterOf, rowWords, answerOf, opensAt, opensIn, namedIn, askedAt, asksSame, waitKind } from "../core/needs.js";
+import { askId, laterKey, laterOf, waitingOn, rowWords, answerOf, opensAt, opensIn, namedIn, askedAt, asksSame, waitKind } from "../core/needs.js";
 import { readChoices, kindOf, asksYes } from "../core/choices.js";
 import { OUT, answer, answerFor, actions, notSent, replyTo, focusComposer, aimReply, yesNoFor, yesNoSay } from "./composer.js";
 import { openPreview, previewKey } from "./preview.js";
@@ -26,6 +26,8 @@ import { choicesIn } from "./pick.js";
 import { readyFor } from "./ready.js";
 import { stepAsk, stepState, openStep } from "./stepask.js";
 import { wordAsked, cardOrigin, openApproval, openPostApproval, THREAD_ID } from "./rootword.js";
+import { chooseOpen, chooseState, ROWS } from "../rich/choose.js";
+import { fencesIn, answersText, picksOf, DECIDE } from "../rich/choose_parse.js";
 
 const BEFORE = 4;   // messages shown above the question: enough to answer, not the whole thread
 const Q = { w: null, opener: null, sent: [], update: null, full: false, conv: null, convTh: null };
@@ -82,8 +84,9 @@ export function closeQuick() {
 /** Put w off (the person, 1108133400fb, 110813526b10): "later" moves it off the home and its count into Later on its focus page and on
  *  Waits on you; "moot" (Not needed) drops it; "back" brings it back. Shown at once here, kept by focus.py (the "later" action), so agents see it too.
  *  When it can't be saved the move is taken back here (a read of the foci fails too while the server is down, so it can't be left to that) and it
- *  throws: a button goes through moveTo, which says so on the item. keep: leave the move as it is on a failure (doneNote's own "back"). */
-export function setLater(w, what, extra, keep = false) {
+ *  throws: a button goes through moveTo, which says so on the item. keep: leave the move as it is on a failure (doneNote's own "back"). after: an answer still on its way: the
+ *  row goes at once, and is saved as put away only when that has gone through. */
+export function setLater(w, what, extra, keep = false, after = null) {
   // an item held off as another entry in other words (needs.js sameOf) comes back by that entry's key
   if (what === "back") GOING.delete(keyOf(w));
   if (what === "back" && (laterOf(w) || {}).what === "aside") {   // folded by the look, not by them: put back, it is not folded again (core/asklook.py show)
@@ -104,7 +107,8 @@ export function setLater(w, what, extra, keep = false) {
   if (Q.w && keyOf(Q.w) === keyOf(w) && what !== "back") closeQuick();
   const hold = holdMove(key, put);   // a read that left before this press doesn't undo it
   emit({ foci: true });
-  return post("/api/focus", { later: { what, key, th: w.th, focus: fid, text: w.text || "", t: w.t || null, ...(what === "back" ? { ask: askId(w) } : {}), ...(extra || {}) } }).then(r => { hold.saved(); loadFoci(true); return r; }, e => { hold.drop(); undo(); loadFoci(true); throw e; });
+  const save = () => post("/api/focus", { later: { what, key, th: w.th, focus: fid, text: w.text || "", t: w.t || null, ...(what === "back" ? { ask: askId(w) } : {}), ...(extra || {}) } });
+  return (after ? after.then(save) : save()).then(r => { hold.saved(); loadFoci(true); return r; }, e => { hold.drop(); undo(); loadFoci(true); throw e; });
 }
 /** A press on Later, Not needed or Bring back. One that couldn't be saved puts the item back where it was and says so on it (moveErr) until the next
  *  press: with the server down the row left the list and came back at some later read, with no word (drive_need_down.mjs). fail: a page that has
@@ -133,9 +137,10 @@ const keyOf = w => (w.key || (w.post ? "p:" + w.post : w.src + ":" + w.th)) + (w
  *  (it.dec), or it offered Approve and Deny again and a second, opposite answer went after the first (drive_answer_kept.mjs). */
 const DEC = new Map();   // keyOf(w) -> {yes, it, w, put}
 export function decide(w, yes) {   // yes: true, false, "done", or one of choicesOf(w)
-  const g = target(w), k = keyOf(w);
-  const it = answer(g.th, (yes.say || WORD[yes]) + ".", { reply: g.reply, to: g.to, quote: g.quote || (g.reply ? null : { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: "Needs you", text: w.text }),
+  const k = keyOf(w), at = yes.at && S.byId[yes.at], g = at ? { th: at.th, reply: at, to: null, quote: null } : target(w);   // an answer to a question card goes to the post that has it, in the card's own words
+  const it = answer(g.th, at ? yes.say : (yes.say || WORD[yes]) + ".", { reply: g.reply, to: g.to, quote: g.quote || (g.reply ? null : { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: "Needs you", text: w.text }),
     dec: { k, yes, w: { key: w.key, src: w.src, th: w.th, post: w.post, focus: w.focus, text: w.text, t: w.t } } });
+  cardSays(yes, { busy: true, it });
   follow(k, { yes, it, w, put: false }); emit({ foci: true });
   return it;
 }
@@ -143,10 +148,11 @@ export function decide(w, yes) {   // yes: true, false, "done", or one of choice
 function follow(k, d) {
   DEC.set(k, d);
   // the outbox redraws only the chat; the page with the row hears of Sent or Couldn't send from here
-  const { it } = d; let was = notSent(it) ? "failed" : it.state; const tick = setInterval(() => {
+  const { it } = d; let was = notSent(it) ? "failed" : it.state, told = ""; const tick = setInterval(() => {
     const out = it.state !== "sent" && !OUT.includes(it);
     const now = notSent(it) ? "failed" : it.state;
     if (now !== was || out) { was = now; emit({ foci: true }); }
+    if ((out ? "out" : now) !== told) { told = out ? "out" : now; cardSays(d.yes, out ? { answers: [] } : now === "sent" ? { sent: it.id || "sent" } : now === "failed" ? { it, err: it.err || tr("Couldn't send") } : { it, busy: true }); }
     if (was === "sent") putAway(d);
     if (was === "sent" || out) clearInterval(tick); }, 300);
   return d;
@@ -164,9 +170,38 @@ setTimeout(() => { for (const it of OUT) if (it.dec && it.dec.k && it.dec.w && !
  *  the last pass, is read from its words: approve, allow, should, can and is ask for a go; which, what, how, choose and decide for words. There a lead "**Project** (…):" or
  *  "Phone's agent A:" is skipped, so the project's own name never decides it, and a line with a question in it is never a todo: Done would put
  *  the card away and leave the agent that asked with no answer (design round, 12220226634b). */
-/** The choices w's card can offer, or null: none when its post asks for a root word, which only that word's own card gives. */
+/** The question card (a choose fence, rich/choose.js) a row stands for while it is still to answer, or null: {p, code, d}. It is in the row's own post, or in the post the row opens at when that one asks the same.
+ *  The row then has the card's own choices, and a press answers the card. A row's Yes was a message of its own: the card in the chat went on asking, and could be answered the other way (J22,
+ *  1225175170b2). A post with several questions is answered in its chat. One that needs the person's word keeps its Approve, as a press here is no word. */
+const NEEDS_WORD = /\b(?:your|their|the person['\u2019]s) word\b/i, unsafe = t => /@|\b(?:yes|approved?|standing)\s*:/i.test(t);   // the server turns these down as an answer (dash.py answers_line)
+const about = t => new Set((String(t || "").toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || []).filter(x => !/^(?:pick|choose|options?|answer|reply|which|what|with|this|that|from|your|they|them|before|after|until|january|february|march|april|june|july|august|september|october|november|december)$/.test(x)).map(x => x.slice(0, 6)));
+function fenceOf(w, open = chooseOpen) {
+  if ((answerOf(w) || {}).kind === "do") return null;
+  const own = w.post && S.byId[w.post], o = askPost(w);
+  for (const p of new Set([own, o])) {
+    if (!p || !agentish(p.from) || p.via || !/^[ \t]*(?:`{3,}|~{3,})[ \t]*choose\b/m.test(p.text || "") || NEEDS_WORD.test(p.text)) continue;
+    const fs = fencesIn(p.text), f = fs[0]; if (fs.length !== 1 || f.d.questions.length !== 1 || !open(p, f.code, f.d)) continue;
+    const x = f.d.questions[0], says = [x.q, x.note, f.d.title, ...x.options.flatMap(y => [y.label, y.then])].join(" "), words = about(`${w.text} ${rowWords(w)}`);
+    if ([x.q, ...x.options.map(y => y.label)].some(unsafe)) continue;
+    if (p === own ? [...about(says)].some(y => words.has(y)) : asksSame(w, p, x.q)) return { p, ...f };   // a post can ask for two things: the row's own words say which one it is
+  }
+  return null;
+}
+/** The card's choices as a row has them: plain data, since a press waits in the outbox and through a reload. at: the post with the card; picks: what the server looks up in it. */
+function cardChoices({ p, code, d }) {
+  const x = d.questions[0], one = (key, label, then, rec, badge) => ({ key, label, full: then ? `${label}: ${then}` : label, then, rec, badge, say: answersText(d, [{ key }]), at: p.id, code, picks: picksOf(d, [{ key }]) });
+  return [...x.options.map(o => one(o.key, o.label, o.then, o.rec, o.key)), one(DECIDE, tr("Not sure, you decide"), "", false, String.fromCharCode(Math.max(...x.options.map(o => o.key.charCodeAt(0))) + 1))];
+}
+/** The card in the chat shows a row's answer on its way, refused or sent, as if it was pressed there: the chat could be opened and answered the other way before the reply was read back. */
+function cardSays(c, now) { const p = c && c.at && S.byId[c.at]; if (!p) return; Object.assign(chooseState(p, c.code), { answers: [{ key: c.key }], busy: false, err: "", it: null, sent: "", edit: false, ...now }); emit({ dock: true }); }
+/** And the other way round: a card answered in its chat takes the rows that stand for it off the list at once, a project card's line too, which stayed until its agent took it off the card. */
+ROWS.settle = (p, code) => { for (const w of waitingOn().filter(w => { const f = !needsWord(w) && fenceOf(w, () => true); return f && f.p.id === p.id && f.code.trim() === String(code).trim(); })) setLater(w, "moot").catch(() => putAway({ w })); };
+/** Whether one of w's posts asks for a root word, which only that word's own card gives. */
+const needsWord = w => [w.post && S.byId[w.post], askPost(w)].some(p => p && wordAsked(p));
+/** The choices w's card can offer, or null: none when its post asks for a root word. */
 export function choicesOf(w) {
-  const p = w.post && S.byId[w.post], o = askPost(w); if ((p && wordAsked(p)) || (o && wordAsked(o))) return null;
+  const p = w.post && S.byId[w.post], o = askPost(w); if (needsWord(w)) return null;
+  const f = fenceOf(w); if (f) return cardChoices(f);
   return readChoices(w.text, p && agentish(p.from) ? p.text : "", rowWords(w), answerOf(w)) || (boxOrigin() && kindOf(w.text, rowWords(w), null, false, answerOf(w)) === "words" ? numbered(p || o) : null);
 }
 /** The choices of a post that asks with a plain "1. … 2. …" list. Where this page can send for itself they stand under the message (ui/pick.js); with
@@ -176,7 +211,7 @@ function numbered(p) {
   return cs.map(c => { const t = String(c.words || "").replace(/[`@\x00-\x1f\x7f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim(), cut = t.length > 120 ? t.slice(0, 119).trimEnd() + "\u2026" : t;
     return { key: String(c.n), label: c.words || `Go with ${c.n}`, full: c.words || "", say: !cut || /\b(?:yes|approved?)\s*:/i.test(cut) ? `Go with ${c.n}` : `Go with ${c.n}: ${cut}` }; });
 }
-export const needKind = w => { const p = w.post && S.byId[w.post], o = askPost(w); return kindOf(w.text, rowWords(w), choicesOf(w), !!((p && wordAsked(p)) || (o && wordAsked(o))), answerOf(w)); };
+export const needKind = w => kindOf(w.text, rowWords(w), choicesOf(w), needsWord(w), answerOf(w));
 export const yesNo = w => needKind(w) === "yn";
 /** Whether w's row (the home's, the card in its chat) also draws the numbered answers its post p lists (ui/pick.js). Not when its own buttons are the whole answer: its choices, or the Yes
  *  and No its sentence was written for. The row then had two sets for one question. One already tapped stays, with its countdown and Undo. */
@@ -196,6 +231,7 @@ const same = s => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}$%.]+/gu, "
 function choiceRows(w, press, other) {
   const said = same(rowWords(w));
   return h("div", { class: "dec-rows qp-os", role: "group", "aria-label": tr("Choices") }, (choicesOf(w) || []).map((c, i) => {
+    if (c.at) return optRow({ badge: c.badge, label: c.label, then: c.then || null, rec: c.rec, cls: "dec-pick", attrs: { "data-key": "ch:" + c.key, "data-pick": c.key, title: `Answers \u201c${c.full}\u201d` }, onclick: press(c) });   // the question card's own rows
     const one = /^[a-z0-9]$/i.test(c.key), bare = one && same(c.label) === c.key, full = String(c.full || "").trim(), at = full.toLowerCase().startsWith(c.label.toLowerCase()) ? full.slice(c.label.length) : full;
     const more = at.replace(/^[\s,.:;\u2013\u2014-]+/, "").replace(/^\(([^()]*)\)\.?$/, "$1"), say = !bare && same(more) && !said.includes(same(more));
     return optRow({ badge: one ? c.key.toUpperCase() : String.fromCharCode(65 + i), label: bare ? full || c.label : c.label === "No" ? answerNo() : c.label, then: say ? more : null, cls: "dec-pick",
@@ -304,11 +340,20 @@ function doneNote(w, c) {
   const on = GOING.get(k), say = c ? c.say : "";
   if (on && on.say === say) return on.going;   // pressed again while the first is on its way: one press, one line in the conversation (122519346cce)
   DONE_ERR.delete(k);
-  const fail = e => { DONE_ERR.set(keyOf(w), { c, err: String((e && (e.message || e)) || "no answer") }); setLater(w, "back", null, true).catch(() => {}); };
-  const going = setLater(w, "moot", { done: true, ...(c ? { choice: c.say } : {}), done_th: g.th, reply: p ? p.id : null, to: at ? at.from : null, ...(p ? {} : { say: rowWords(w) }) })
+  const fail = e => { DONE_ERR.set(keyOf(w), { c, err: String((e && (e.message || e)) || "no answer") }); if (c && c.at) emit({ foci: true }); else setLater(w, "back", null, true).catch(() => {}); };   // a card's row was never saved as put away
+  const going = (c && c.at ? cardNote(w, c) : setLater(w, "moot", { done: true, ...(c ? { choice: c.say } : {}), done_th: g.th, reply: p ? p.id : null, to: at ? at.from : null, ...(p ? {} : { say: rowWords(w) }) }))
     .then(r => { if (r && r.err) fail(r.err); }, fail).finally(() => { if ((GOING.get(k) || {}).going === going) GOING.delete(k); });
   GOING.set(k, { say, going });
   return going;
+}
+/** A press on a row that has its question card's choices: the row goes at once, and the answer goes the way a press on the card itself does (rich/choose.js send, dash.py answers). The row is
+ *  saved as put away only once the answer is on the board: saved together, a refused answer with the page closed by then took the question off the list with nobody told. */
+function cardNote(w, c) {
+  cardSays(c, { busy: true });
+  const sent = post("/api/focus", { answers: { th: S.byId[c.at].th, post: c.at, picks: c.picks } }).then(r => { if (r && r.ok === false) throw Error(r.error || "no answer"); cardSays(c, { sent: (r && r.said) || "sent" }); return r; })
+    .catch(e => { cardSays(c, { answers: [] }); throw e; });
+  setLater(w, "moot", null, false, sent).catch(() => sent.then(() => putAway({ w }), () => {}));   // answered, but not saved as put away: that is tried again
+  return sent;
 }
 const GOING = new Map();   // keyOf(w) -> {say, going}: the Done or choice still being saved; Bring back clears it
 /** A Done or a choice whose line couldn't post: the card comes back with this error and Retry (a choice: its buttons again) (aabe2, 113017565b68: not a silent catch). */

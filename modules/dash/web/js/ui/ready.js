@@ -4,7 +4,7 @@
 import { h, tr } from "../core/dom.js";
 import { S, can, jget, emit } from "../core/store.js";
 import { button, copyPress } from "./kit.js";
-import { orderLink, canOpen, BUY } from "./orderlink.js";
+import { orderLink, eachOwn, canOpen, BUY } from "./orderlink.js";
 import { lookA } from "./looka.js";
 
 const EVERY = 60e3;   // a file or the orders are read at most once a minute, and only while a row asks for them
@@ -111,7 +111,7 @@ function draftCard(d) {
       long ? button(full ? "Show less" : "Show all", e => { still(e); full ? FULL.delete(k) : FULL.add(k); redraw(); }, { size: "s", kind: "quiet" }) : null));
 }
 const orderCard = o => h("div", { class: "rdy", "data-kind": "order", role: "group", "aria-label": o.shop || tr("Order"), onclick: still },
-  h("div", { class: "rdy-l" }, h("b", { class: "rdy-v" }, o.shop || tr("Order")), o.total ? h("span", null, o.total) : null), h("div", { class: "rdy-b" }, orderLink(o)));
+  h("div", { class: "rdy-l" }, h("b", { class: "rdy-v" }, o.shop || tr("Order")), o.total ? h("span", null, o.total) : null), h("div", { class: "rdy-b" }, eachOwn(o) ? h("a", { class: "btn", "data-kind": "primary", "data-size": "s", href: "#orders" }, "Open the order") : orderLink(o)));
 
 /** What is ready for row w, drawn, or null. look A only; words: the row's own; p: the post that asks; ths: the conversations it stands in. */
 export function readyFor(w, words, p, ths) {

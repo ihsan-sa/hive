@@ -81,6 +81,7 @@ export default {
   "Likely not needed": "Wahrscheinlich nicht nötig",
   "an agent is on this thread now": "gerade ist ein Agent in dieser Unterhaltung",
   "A side conversation, started from": "Eine Helfer-Unterhaltung, gestartet von",
+  "New answer since you last opened it": "Neue Antwort, seit du sie zuletzt geöffnet hast",
   "You left unsent text in this conversation": "Du hast in dieser Unterhaltung ungesendeten Text gelassen",
   "Important": "Wichtig",
   "Pinned to the top": "Oben angepinnt",

@@ -2,7 +2,7 @@
 // over the message box. The strip's "waits for your answer", the open list and the side panel's section stand down for what it shows (12250307cc28).
 import { h, tr } from "../core/dom.js";
 import { S, can, emit } from "../core/store.js";
-import { agentish, agentLabel, capFirst, inConversation, sameAct, stepLine, displayText } from "../core/model.js";
+import { agentish, agentLabel, capFirst, inConversation, oneAsk, askOn, lineOf, stepLine, displayText } from "../core/model.js";
 import { mdPlain } from "../core/format.js";
 import { waitsIn, asksThem, opensAt } from "../core/needs.js";
 import { answerer, lineText, rowLift } from "../views/comms.js";
@@ -36,7 +36,7 @@ export function chatAsks(th) {
   return [...open.filter(x => x.where === "now"), ...open.filter(x => x.where === "older")].map(x => ({ key: keyOf(x.w, all), id: askOf(x), x }));
 }
 /** Does the card already show what this post asks? */
-export const cardHas = (asks, p) => asks.some(a => a.id === p.id || a.x.w.post === p.id || (stepLine(p) && sameAct(mdPlain(a.x.text).replace(/^[^:]{0,60}:\s*/, ""), stepLine(p))));
+export const cardHas = (asks, p) => asks.some(a => a.id === p.id || a.x.w.post === p.id || (stepLine(p) && oneAsk(askOn([a.id, a.x.w.post], mdPlain(a.x.text).replace(/^[^:]{0,60}:\s*/, "")), lineOf(p))));
 /** The asking message keeps no second set of answer buttons while the card has them; one already tapped there keeps its countdown and Undo. */
 export function hushPicks(box, asks) {
   for (const el of box.querySelectorAll(".msg [data-pick]")) el.toggleAttribute("data-dup", !picked({ id: el.dataset.pick }) && asks.some(a => a.id === el.dataset.pick));

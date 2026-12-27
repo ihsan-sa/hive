@@ -4,7 +4,7 @@
 // messageHead() and messageReceipt(), so a long list refreshes names and read marks without touching the bodies.
 // localMessage(item) draws a message that hasn't reached the board yet: sending, or failed with Retry.
 import { h, copyText, tr, morph, lit } from "../core/dom.js";
-import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp, ONE_TAP } from "../core/store.js";
+import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp, ONE_TAP, DONE_NOTE } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { jobNotice, isScript, isAgent, isWarden, isRunning, summing, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName } from "../core/foci.js";
@@ -691,7 +691,6 @@ function relayNote(p, opts = {}) {
 // file, the file an Ask was about (dash.py attach). It is written for the agent; the chat shows one small line under that message, never a message of
 // its own (the person, 11281430c4d4 and 122519219a7b). A press opens the words cut short. The files keep their place under it.
 const NOTE_TAIL = /\n+\(Attached by the dash: [^\n]*Not a signed message\.\)\s*$/, NOTE_OPEN = new Set();
-const DONE_NOTE = /^✓ Done\. The person pressed Done /;
 export const isAppNote = p => p.from === "dash" && (DONE_NOTE.test(String(p.text || "")) || !!p.reply_to && NOTE_TAIL.test(String(p.text || "")));
 function noteWords(p) {   // [the app's words, what they are about]
   const t = String(p.text || "").replace(NOTE_TAIL, "").trim();

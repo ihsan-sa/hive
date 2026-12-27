@@ -4,7 +4,7 @@
 `hive away [--since 12h] [--full] [--json]`. The app's Chat home and Overview show the same thing (GET /api/away), and --full and the JSON hold every row.
 Everything comes from the log, the board and the asks register, so it holds across a crash or a restart of the Hive. Made goes by evidence and each row
 says which (a file, a closed ask, a status of Done): a file can be a failure screenshot, so none of it is called shipped. An agent's last word is only an update."""
-import argparse, datetime as dt, json, math, re, subprocess, sys, time
+import argparse, datetime as dt, functools, json, math, re, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))   # run with -I, which leaves this folder off the path
@@ -15,7 +15,7 @@ STATE = HOME / ".hive"
 AGENT = re.compile(r"^[a-z][0-9a-f]{4,}$")   # agents' names are a letter and hex digits; the Hive's own (starter, keeper...) are words
 PERSON = {"person", "box"}
 WATCHERS = {"rootwarden", "boxwatch", "starter"}     # the Hive's own that ask the person for things only they can do: their For you lines count like an agent's (starter: a sign-in that ends this week, login_end.py)
-SELF_THREADS = {"starter", "keeper", "improve", "watchdog", "progress"}
+SELF_THREADS = {"starter", "keeper", "improve", "watchdog", "progress"}   # the Hive's own chats: their runs aren't the person's results or faults. A question asked in one still counts (for_yous)
 FOR_YOU = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*|__)?for you(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$", re.I | re.M)
 DECIDED = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*|__)?decided(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$", re.I | re.M)   # as FOR_YOU
 NOTHING = foryou.NOTHING
@@ -171,6 +171,7 @@ GLUE = frozenset("the and for you your with from that this then than are was wer
 STEP_WORD, STEP_NAME = re.compile(r"[a-z][a-z0-9]{2,}|[0-9]+"), re.compile(r"\b(?:[A-Z]{2,}[a-z0-9]*|[0-9]+)\b|(?<=[a-z0-9,;] )[A-Z][A-Za-z0-9]+")
 YES_LINE = re.compile(r"^[ \t`>]*((?:yes, standing|withdraw standing|yes):[ \t]*.+)$", re.I | re.M)   # what an Approve card sends
 HEADS = re.compile(r"^(?:\s*(?:@[\w.-]+[,:]?(?=\s)|reply to message \w+:|\((?:from [^,)\n]{1,80}, )?(?:web app|in Slack|via the box)[^)\n]*\)))+\s*", re.I)   # what the app and the server put before the person's words
+GO = re.compile(r"(?:ok(?:ay)?|good|great|perfect|cool|fine|alright|sounds good|lgtm)\b[\s,.!]*(?:(?:good|great|perfect|fine|cool|yes|yeah|then|just|please|pls|you can)\b[\s,.!]*)*(?:do|go|publish|send|build|land|ship|merge|post|order|buy|use|keep|start|run|delete|install|add)\b", re.I)   # "OK good do that", "good publish it": only as their first post after the line
 QUESTION = re.compile(r"\?[\"')\]]*\s*$|^(?:how|what|why|where|when|who|which|whats|hows|can|could|do i|do we|does|did(?! (?:it|that|them)(?:\W*$|[.,;!]))|is|are|was|will|would|should|shall)\b", re.I)
 
 # What reads as the person's answer: a yes, a no or a done, or four words or fewer that say so. The app has the same words (SAYS in the same file).
@@ -178,6 +179,8 @@ SAYS = re.compile(r"(?:y|n|yes|yep|yeah|yup|no(?! (?:idea|clue|longer|worries))|
 SAYS_SHORT, WORDS = re.compile(r"(?:ok(?:ay)?|k)\W*$|(?:hold|stop|cancel|skip|wait|finished)\b", re.I), re.compile(r"[a-z0-9]+(?:['\u2019.][a-z0-9]+)*")
 
 ASKS = re.compile(r"\?[\"')\]*_`]*\s*\Z")   # a post that ends in a question
+# How to answer, not what it's about: "May I delete the old compiler files? Pick yes or no." and the same of another agent's network card files shared 9 words of 14, and one of the two left the list
+HOW = re.compile(r"^\W*(?:may|can|could|should|shall) (?:i|we)\b|(?:\b(?:please|pick|choose|say|press|reply|answer|with|a|your)\s+)*\byes or (?:a )?no\b", re.I)
 
 def yes_lines(body): return [" ".join(x.replace("`", " ").split()).lower() for x in YES_LINE.findall(str(body or ""))]
 
@@ -185,19 +188,45 @@ def yes_lines(body): return [" ".join(x.replace("`", " ").split()).lower() for x
 # when the dates fell that way). It closes its own lines. The app has the same set (EACH_STANDS in modules/dash/web/js/core/model.js): change both.
 EACH_STANDS = {"sign-in-ends"}
 
+# What the app posts as "dash" when the person presses a button on a question (dash.py: Done, a choice, the answers of a choose block). It names the question in reply_to.
+PRESSED = re.compile(r"✓ Done\. The person pressed Done |Answer: .+?\. The person pressed this choice |My answers:\n.+\n\(The person pressed these answers ", re.S)
+
+def takes_up(plain, line):
+    """Whether the first sentence of the person's post is mostly the line's own words: three or more that carry meaning, and half of its own (263 lines, 60 days: 4 right, 0 wrong; at two words 1 of 5 was wrong)."""
+    a, b = ({w for w in STEP_WORD.findall(t.lower()) if w not in GLUE} for t in (re.split(r"(?<=[.!?])\s", plain, maxsplit=1)[0], matter(line)))
+    return len(a & b) >= 3 and 2 * len(a & b) >= len(a)
+
+@functools.lru_cache(maxsize=8192)
+def matter(line):
+    """What a line asks: without how to answer it, and without its "by DATE, else ...". `hive post` asks every line for that clause since 26 December: two questions with one date shared six
+    words and read as one, and one question asked again with a new date named two numbers and read as two. The line itself when nothing else is left of it."""
+    m = ELSE.search(line); ask, rest = (line[:m.start()], line[m.end():]) if m else (line, "")
+    dates = list(by_dates(ask))
+    for a, b, *_ in reversed(dates): ask = f"{ask[:a]} {ask[b:]}"
+    out = HOW.sub(" ", f"{ask} {rest}" if dates else line)
+    return out if STEP_WORD.search(out.lower()) else line
+
 def restates(old, new):
     """Whether one line stands for both: they share enough words, and neither names something (a part, a person, a number) where the other names something else. old and new are
     (line, its post's yes lines). Never two approvals of different lines."""
     (a, yes_a), (b, yes_b) = old, new
     if yes_a and yes_b and yes_a[0] != yes_b[0]: return False
+    a, b = matter(a), matter(b)
     A, B = ({w for w in STEP_WORD.findall(t.lower()) if w not in GLUE} for t in (a, b))
     both, short = len(A & B), min(len(A), len(B))
     if not (both >= 3 and both >= 0.3 * short or both >= 2 and both >= 0.5 * short): return False
     return not (any(w.lower() not in B for w in STEP_NAME.findall(a)) and any(w.lower() not in A for w in STEP_NAME.findall(b)))
 
+def one_ask(a, b):
+    """Whether two rows of for_yous are one question, so an answer to one answers both: an agent's put another way, or another agent's that shares five words with it or nearly all of
+    them. "May I delete the old compiler files?" and another agent's "May I delete my old network card files?" are two (on the board, 14 of the 17 pairs that share five were one, and about half of the 29 that share four)."""
+    if not restates(a["step"], b["step"]): return False
+    A, B = ({w for w in STEP_WORD.findall(matter(r["step"][0]).lower()) if w not in GLUE} for r in (a, b))
+    return a["from"] == b["from"] or len(A & B) >= 5 or len(A & B) > SAME_WORDS * len(A | B)
+
 def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
     """Every For you line still outstanding: one row a line, gone only on evidence. The ask it names or belongs to left state person,
-    the person replied to that post, sent its `yes:` line, or gave the thread's newest ask a yes, a no, a done or its own words back. A question of theirs answers nothing, and another person post in the thread clears nothing.
+    the person replied to that post, pressed a button on its question, sent its `yes:` line, or gave the thread's newest ask a yes, a no, a done or its own words back. A question of theirs answers nothing, and another person post in the thread clears nothing.
     A later post in the thread from the same agent (or the owner of the line's ask) that tells the person nothing waits on them now (foryou.stood_down) overtakes its earlier lines there.
     An agent's `hive foryou close` retracts a line. dropped, a list, collects each line code took off, with its rule.
     latest_only also drops a line when the same agent has a later For you in the thread that asks for the same step again (restates), even an answered one, or says nothing is needed. Two different steps both
@@ -207,21 +236,31 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
     for p in posts:
         th, who, t, body = p.get("thread"), str(p.get("from", "")).lower(), stamp(p.get("at")), p.get("text") or ""
         if not th or t is None: continue
+        if who == "dash" and PRESSED.match(body):
+            for r in by_post.get(p.get("reply_to"), ()): r["pressed"] = True
+            continue
         if who in PERSON:
             # Read by its words. Not by the post's `to`: the web app addresses every person post to the thread's agent (ab3be 121523308d08: 12 of 17 "answered" since 1 Dec, 9 never answered).
             # Nor by an agent's name in it: a message that only mentioned one took all its lines off (12231311ede6).
             said = HEADS.sub("", body); plain = " ".join(said.split()); words = WORDS.findall(plain.lower()); few = len(words) <= 4
             back = QUESTION.search(plain) and (few or not SAYS.match(plain))   # "done?" asks; "yes, and when is it ready?" answers
             yes = yes_lines(said)
+            to = by_post.get(p.get("reply_to"), ())   # the lines of the post they replied to: that ask's answer, and no other's
             if not back:
-                for r in by_post.get(p.get("reply_to"), ()): r["answered"] = True
+                for r in to: r["answered"] = True
             for r in rows if yes else ():   # a press on Approve sends that card's line: the answer to its own ask, in every thread that offers it, and to no other ("yes: do it" is a plain yes)
                 if any(o.startswith(y[:80].rstrip(". ")) for y in yes for o in r["step"][1]): r["answered"] = True
+                # its own thread's question may give the line inside a sentence or a command (typed in quotes after it: "yes: ..."): six questions answered that way stood open (abad5, 12-26)
+                elif r["thread"] == th and any(len(y.split()) > 4 and y[:80].rstrip(". ") in r["body"] for y in yes): r["answered"] = True
             if back or not words or yes and not few and not SAYS.match(yes[0].split(":", 1)[1].strip()): continue
-            for r in asked.get(th, []):   # a yes goes to the newest ask before it
+            ours = lambda r: not to or any(r is o or one_ask(o, r) for o in to)   # two agents asked in one chat, and a yes in reply to the first took the second off the list too
+            for r in filter(ours, asked.get(th, [])):   # a yes goes to the newest ask before it, or to the one it replies to
+                first = not r.get("said")   # their first post there since the line, questions aside
+                if first and (GO.match(plain) or takes_up(plain, r["step"][0])): r["answered"] = True
                 if SAYS.match(plain) or few and (SAYS_SHORT.match(plain) or set(words) <= set(WORDS.findall(r["step"][0].lower()))): r["answered"] = True
+            for r in filter(ours, in_thread.get(th, [])): r.setdefault("said", p.get("id"))
             continue
-        if not (AGENT.match(who) or who in WATCHERS) or th in SELF_THREADS or t < cut: continue
+        if not (AGENT.match(who) or who in WATCHERS) or t < cut: continue   # in any chat, the Hive's own too: what an agent asks there waits on the person all the same (12261423f683)
         before = in_thread.setdefault(th, [])   # stood_down and premise_line read every line of a post, and only matter where a line stands: most posts are in a thread with none
         if before and foryou.stood_down(body, p.get("to")):   # "nothing waits on you" (ad5b1, 2026-11-25) overtakes that agent's own earlier lines, or ones whose ask it owns:
             for r in before:                        # not another agent's (aa008's review: a86e6 on its own fix had cleared ae6a2's E17 decision)
@@ -239,22 +278,24 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
                 if r["from"] == who: r["again"] = True
             if nothing: continue
             asks = {k for k in ASK_ID.findall(line) if k in items} | {k for k in links.get(str(p.get("id")), ()) if k in items}
-            r = {"kind": "for_you", "thread": th, "from": who, "at": t, "post": p.get("id"), "text": clip(line, 220), "asks": sorted(asks), "step": (line, yes)}
-            rows.append(r); new.append(r); by_post.setdefault(r["post"], []).append(r); asked[th] = (asked[th] if len(new) > 1 else []) + [r, *same]
+            r = {"kind": "for_you", "thread": th, "from": who, "at": t, "post": p.get("id"), "text": clip(line, 220), "asks": sorted(asks), "step": (line, yes), "body": " ".join(body.replace("`", " ").split()).lower()}
+            if r["text"] != line: r["whole"] = line   # its "by DATE, else ..." stands at the end, past the clip
+            rows.append(r); new.append(r); by_post.setdefault(r["post"], []).append(r); asked[th] = (asked[th] if len(new) > 1 else []) + [r, *(o for o in same if one_ask(o, r))]
         if not new and "@person" in (p.get("to") or ()) and ASKS.search(body): asked[th] = [r for r in before if restates(r["step"], (body, yes))]
         before += new
     if latest_only:
         later = {}
         for r in reversed(rows):
             if r["thread"] in EACH_STANDS: continue
-            w, seen = set(norm(r["text"]).split()), later.setdefault(r["thread"], [])
+            w, seen = set(norm(matter(r["step"][0])).split()), later.setdefault(r["thread"], [])
             r["repeat"] = any(len(w & o) / max(1, len(w | o)) > SAME_WORDS for o in seen)
             seen.append(w)
     out, closed, pending = [], closed_for_yous(), pending_approvals()
     for r in rows:
         if str(r["post"]) in pending: r["approval"] = True   # view_rule: a Done bar doesn't answer it
-        repeat, answered, stood, gone, again = r.pop("repeat", False), r.pop("answered", False), r.pop("stood", None), r.pop("gone", None), r.pop("again", False)
-        del r["step"]
+        repeat, answered, pressed, stood, gone, again = r.pop("repeat", False), r.pop("answered", False), r.pop("pressed", False), r.pop("stood", None), r.pop("gone", None), r.pop("again", False)
+        answered = answered or pressed and not r.get("approval")   # a press on a card is no approval
+        del r["step"], r["body"]
         if str(r["post"]) in closed: continue
         rule = ("repeat" if repeat else "answered" if answered else "premise gone" if gone else "stood down" if stood else "ask moved" if r["asks"] and all(items[k].get("status") != "person" for k in r["asks"])
                 else "newer line" if latest_only and again else None)
@@ -292,30 +333,52 @@ def deadlines(text, at, roll=False):
     text = str(text or "")
     if FALLBACK.search(text): return []
     out = []
-    for m in DEADLINE.finditer(text):
-        rest = text[m.end():]
-        lead = FILLER.match(rest).end()
-        if not WHEN_START.match(rest, lead): continue
-        end = CLAUSE_END.search(rest, lead); bit = rest[lead:end.start() if end else len(rest)][:40]
+    for start, end, bit, clocks, dated in by_dates(text):
         if promises.SPAN.search(bit) or WORDSPAN.search(bit): continue
-        bit = bit + (rest[len(bit) + lead:len(bit) + lead + 1] if rest[len(bit) + lead:len(bit) + lead + 1] == "." else "")   # "3:30 p.m." keeps its last dot
-        dated = any(r.search(bit) for r in (promises.DATE, promises.DAYMON, promises.MD, promises.TOMORROW))
-        clocks = [x for x in promises.CLOCK.finditer(bit) if x[2] is not None or x[3]]
         if not dated:
-            c = clocks[0] if clocks else None
-            if not c: continue
-            h, mi, ap = int(c[1]), int(c[2] or 0), (c[3] or "").lower().replace(".", "")
+            c = clocks[0]; h, mi, ap = int(c[1]), int(c[2] or 0), (c[3] or "").lower().replace(".", "")
             if ap: h = h % 12 + (12 if ap == "pm" else 0)
             if h > 23 or mi > 59: continue
             base = dt.datetime.fromtimestamp(at, promises._tz(c[4]))
             when = base.replace(hour=h, minute=mi, second=0, microsecond=0).timestamp()
             if when < at and not roll: continue   # a clock time already past when it was written: "next morning" or a slip; not read as a deadline
             if when < at: when += 86400
-            out.append((when, m.start(), m.end() + lead + c.end())); continue
+            out.append((when, start, end)); continue
         t = promises.due(bit, at)
-        ends = [x.end() for r in (promises.DATE, promises.DAYMON, promises.MD, promises.TOMORROW) for x in r.finditer(bit)] + [x.end() for x in clocks]
-        if t != at + promises.DEFAULT_S and t > at: out.append((t, m.start(), m.end() + lead + max(ends)))
+        if t != at + promises.DEFAULT_S and t > at: out.append((t, start, end))
     return out
+
+DAYS = promises.DATE, promises.DAYMON, promises.MD, promises.TOMORROW
+def by_dates(text):
+    """(start, end, the words that say when, their clock times, whether they name a day) of each "by 26 November" in text, whatever moment that is. The app has the same (byDates in modules/dash/web/js/core/model.js): change both."""
+    for m in DEADLINE.finditer(text):
+        rest = text[m.end():]
+        lead = FILLER.match(rest).end()
+        if not WHEN_START.match(rest, lead): continue
+        end = CLAUSE_END.search(rest, lead); bit = rest[lead:end.start() if end else len(rest)][:40]
+        bit = bit + (rest[len(bit) + lead:len(bit) + lead + 1] if rest[len(bit) + lead:len(bit) + lead + 1] == "." else "")   # "3:30 p.m." keeps its last dot
+        days = [x.end() for r in DAYS for x in r.finditer(bit)]
+        clocks = [x for x in promises.CLOCK.finditer(bit) if x[2] is not None or x[3]]
+        if days or clocks: yield m.start(), m.end() + lead + (max(days + [x.end() for x in clocks]) if days else clocks[0].end()), bit, clocks, bool(days)
+
+# "For you: red or blue? By 28 December, else I use blue." (blind panel R5-3, 2026-12-26: of 118 lines in 14 days 26 were answered, 2 named a date, and nobody went back to the rest.)
+# `hive post` asks for it (waits.undated). On the date the line leaves the list with no grace, since it says what happens then, and its author is woken to do it (expire_notes).
+ELSE = re.compile(r"(?<!\bone)(?<!\bbody)(?<!thing)(?<!\bwhat)(?<!\bwho)[,;]?\s+(?:or\s+)?else,?\s+(.+?)(?=[.;!?](?:\s|$)|$)", re.I)
+UNDONE = re.compile(r"(?:it|this|that|they|these|both) (?:all |both )?(?:stays?|remains?) undone\W*$", re.I)
+# What the Red list keeps for the person, beside the money, secrets, sending and deleting asklook.HEAVY knows: an approval, root, their own pause, something made public, rights handed out, a repo.
+RED = re.compile(r"\bapprov\w*|\bdeny\b|\byes:|\b(?:root|rootwarden|sudo|shell v2|word shell)\b|\b(?:un)?paus\w*|\bresum\w*|\b(?:public|outside|domain|dm|message|share|grant|rights|admin|member\w*|seats?|repo\w*|history|merg\w*|backblaze|claude plan|\w+ plan)\b", re.I)
+
+def plan(text, at):
+    """(unix time, what follows) of a line that says "by DATE, else ...", or None. Only a date before the "else" counts, read as deadline() reads it: one with no clock time ends with that day on the person's clock."""
+    text = " ".join(str(text or "").split()); m = ELSE.search(text)
+    d = deadline(text[:m.start()], at) if m else None
+    return (d, m[1].strip()) if d else None
+
+def red(text):
+    """The word in a line that puts it, or what it would do, near the Red list, or None. A word list, so it catches too much: the line then says "it stays undone", which harms nothing."""
+    from asklook import HEAVY
+    m = HEAVY.search(re.sub(r"\breply\b", " ", str(text or ""), flags=re.I)) or RED.search(str(text or ""))
+    return m[0] if m else None
 
 def passed_said(text, at, now):
     """The line with each deadline it states that has already passed taken out, and a note saying it passed: "Approve the change before about 06:33Z so it can go in" reads
@@ -330,7 +393,8 @@ def passed_said(text, at, now):
     return f"{text} (its deadline passed)"
 
 def past_deadline(text, at, now):
-    """The stated deadline when it passed more than DEADLINE_GRACE_S before now, else None."""
+    """The stated deadline when it passed more than DEADLINE_GRACE_S before now, else None. No grace for a line that says what happens then (plan)."""
+    if p := plan(text, at): return p[0] if now > p[0] else None
     d = deadline(text, at)
     return d if d and now > d + DEADLINE_GRACE_S else None
 
@@ -478,7 +542,7 @@ def premise_of(e, gone):
 def view_rule(r, done, now=None):
     """Why open_on_person leaves out a For you that for_yous kept, or None. With now, a line whose stated deadline passed (past_deadline) goes too, even one tied to an open ask."""
     if r["thread"] in done and not r.get("approval") and not (isinstance(done, dict) and r["at"] is not None and r["at"] > done[r["thread"]]): return "done bar"   # a set: every line in the thread. Never a pending approval: the agent's part is done, the press isn't (k4784: one sat unseen for 3 weeks)
-    if now is not None and past_deadline(r["text"], r["at"], now): return "deadline passed"
+    if now is not None and past_deadline(r.get("whole") or r["text"], r["at"], now): return "deadline passed"
     if r["asks"]: return None
     return "ends by itself" if BY_THEMSELVES.search(r["text"]) else "offer" if foryou.OFFER.match(r["text"]) else None
 
@@ -556,9 +620,17 @@ def expire_notes(rows, now):
             out.setdefault(r["thread"], []).append(f"Off the person's list: For you {r['post']} (\"{clip(r.get('text') or '', 90)}\") had no answer in {FOR_YOU_DAYS} days. {name}: if it is still theirs and worth their time, file it in one plain sentence, `hive asks add --post {r['post']} --thread {r['thread']} --ask \"...\"`, then `hive asks person ID --why \"...\"`; an ask there doesn't age out. If not, do nothing.")
             continue
         if r.get("rule") != "deadline passed": continue
-        d = deadline(r.get("text"), r.get("at")); who = r.get("from") or ""
+        who = r.get("from") or ""
         name = f"@{who}" if AGENT.match(who) else f"`{who}`" if who else ""
         what = f"ask {r['id']}" if r.get("id") else f"For you {r.get('post')}"
+        said_it = r.get("whole") or r.get("text")
+        if p := plan(said_it, r.get("at")):   # the line said what happens now
+            then = ("It stays undone. Go on with what doesn't need it, or end there. Ask again, with a new date, only if it still matters." if UNDONE.match(p[1]) or red(said_it)
+                    else f"You wrote what happens then: \"else {clip(p[1], 160).replace('@', '')}\". Do that now and post what you did, with a `Decided:` line.")
+            said = f" They wrote here after it (post {r['said']}): read that first, and if it answers you, do what it says instead." if r.get("said") else ""
+            out.setdefault(r["thread"], []).append(f"{name + ': ' if name else ''}no answer came to {what} (\"{clip(r.get('text') or '', 90)}\") by {fmt_t(p[0])}, and it is off the person's list.{said} {then}")
+            continue
+        d = deadline(said_it, r.get("at"))
         out.setdefault(r["thread"], []).append(f"Off the person's list: {what} (\"{clip(r.get('text') or '', 90)}\") stated a deadline, {fmt_t(d) if d else 'a date'}, that passed. If it still matters, put it to them again with a new date{', ' + name if name else ''}.")
     return {th: "\n".join(v) for th, v in out.items()}
 

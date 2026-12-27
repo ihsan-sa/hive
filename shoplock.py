@@ -24,7 +24,7 @@ RECORD, CLEAR = STATE / "boxed-since-install", sandbox.CLEAR
 WEB = STATE / "web.json"
 # One company's sites. Whether each takes the factory's account isn't checked for all of them, so a sign-in to any counts as one to the factory.
 BASES = ("jlcpcb.com", "jlc.com", "lcsc.com", "easyeda.com", "jlc3dp.com", "jlccnc.com", "jlcmc.com", "oshwlab.com", "szlcsc.com")
-CONFS = tuple(dict.fromkeys((HOME / ".config/hive", HOME / ".config/hive")))
+CONFS = (HOME / ".config/hive", HOME / ".config" / ("h" "2"))      # the second is the folder an older Hive left, and jlc-cart uses it when it is the only one: in two parts, so a release's renaming leaves it
 PROFILES = tuple(c / "jlc-profile" for c in CONFS) + tuple(HOME / ".cache/web-signed" / b for b in BASES)
 COOKIES = tuple(c / "secrets/jlcpcb-cookies" for c in CONFS)
 CACHES = tuple(HOME / ".cache" / c.name / "jlc-profile" for c in CONFS)      # pages Chrome kept outside a profile in ~/.config before cart_guard.mjs moved them inside: deleted, but no sign-in
@@ -186,14 +186,14 @@ def cleared(wait=5.0, bare=False, due=lambda: True):
             for p in COOKIES: p.unlink(missing_ok=True)
             for p in PROFILES + CACHES + ((cartpack.CARTS,) if bare else tuple(runs[1::2])):
                 if there(p): shutil.rmtree(p)
-            if bare: did["was"], did["now"] = _new_secret()
             RECORD.unlink(missing_ok=True)
+            if bare: did["was"], did["now"] = _new_secret()   # last: a try that stops here or before has signed no browser out, and the starter tries again every few seconds
         except OSError as e:
-            raise Refused(f"couldn't delete all of the kept sign-in ({e.strerror or e}), so " + ("nothing runs without the sandbox yet" if bare else "scripts stay yours to allow"))
+            raise Refused(f"couldn't delete all of the kept sign-in ({e.strerror or e}), so " + ("nothing runs without the sandbox yet. Your browsers are still signed in to the app" if bare else "scripts stay yours to allow"))
         yield did
         if bare:
             try: CLEAR.unlink(missing_ok=True)
-            except OSError as e: raise Refused(f"couldn't note that the kept sign-in is gone ({e.strerror or e}), so nothing runs without the sandbox yet")
+            except OSError as e: raise Refused(f"couldn't note that the kept sign-in is gone ({e.strerror or e}), so nothing runs without the sandbox yet: delete {CLEAR} yourself" + (". Every browser is signed out of the app: after that, run hive open to get back in" if did["now"] else ""))
     finally: os.close(fd)
 
 def sign_out(wait=45.0):

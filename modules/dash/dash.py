@@ -15,7 +15,7 @@ The web page is web/ next to this file; it does all its own counting in the brow
   hive-dash serve [--port P] web UI on http://127.0.0.1:P/ (loopback only; default 8077)
   hive-dash --json          the snapshot as JSON
 """
-import base64, bisect, inspect, math, ipaddress, socket, urllib.parse, email.utils, shlex, errno, fcntl, gzip, hashlib, hmac, importlib.util, json, os, pty, pwd, re, secrets, select, shutil, signal, sqlite3, unicodedata, stat, struct, subprocess, sys, tempfile, termios, threading, time, zlib, contextlib
+import base64, bisect, inspect, math, ipaddress, socket, urllib.parse, email.utils, shlex, errno, fcntl, gzip, hashlib, hmac, importlib.util, json, mmap, os, pty, pwd, re, secrets, select, shutil, signal, sqlite3, unicodedata, stat, struct, subprocess, sys, tempfile, termios, threading, time, zlib, contextlib
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -703,20 +703,32 @@ def login_limits():
     return v if isinstance(v, dict) else {}
 
 
+@contextlib.contextmanager
+def logins_lock():
+    """Around the read and the write of paused.json and login_limits.json. `hive login` and core/agentlogin.py take the same lock. ValueError after 10 seconds."""
+    if str(HOME / "core") not in sys.path: sys.path.insert(0, str(HOME / "core"))
+    try: from durable import Busy, locked
+    except ImportError: yield; return   # a core from before 2026-12-26
+    try:
+        with locked(STATE / "logins.lock"): yield
+    except Busy: raise ValueError("Something else is changing the accounts right now, so nothing was changed. Try again in a minute.")
+
+
 def set_limits(name, d):
     """Set or clear the stop lines of the login called `name` (the starter's stop_lines reads them every poll).
     d: {"weekly": N|None, "five_hour": N|None}, only the keys given; numbers are clamped to 0-100. True if the login exists."""
     hit = [l["path"] for l in logins() if l["name"] == name]
     if not hit: return False
-    allv = login_limits(); mine = dict(allv.get(hit[0]) or {})
-    for k in ("weekly", "five_hour"):
-        if k not in d: continue
-        if d[k] is None: mine.pop(k, None)
-        else: mine[k] = min(100.0, max(0.0, float(d[k])))
-    if mine: allv[hit[0]] = mine
-    else: allv.pop(hit[0], None)
-    t = STATE / f".login_limits.json.{os.getpid()}.{threading.get_ident()}"
-    t.write_text(json.dumps(allv, indent=1)); t.replace(STATE / "login_limits.json")
+    with logins_lock():
+        allv = login_limits(); mine = dict(allv.get(hit[0]) or {})
+        for k in ("weekly", "five_hour"):
+            if k not in d: continue
+            if d[k] is None: mine.pop(k, None)
+            else: mine[k] = min(100.0, max(0.0, float(d[k])))
+        if mine: allv[hit[0]] = mine
+        else: allv.pop(hit[0], None)
+        t = STATE / f".login_limits.json.{os.getpid()}.{threading.get_ident()}"
+        t.write_text(json.dumps(allv, indent=1)); t.replace(STATE / "login_limits.json")
     return True
 
 
@@ -730,9 +742,10 @@ def set_paused(name, on):
     True if there's a login by that name."""
     hit = [l["path"] for l in logins() if l["name"] == name]
     if not hit: return False
-    v = [x for x in paused_logins() if x != hit[0]] + ([hit[0]] if on else [])
-    t = STATE / f".paused.json.{os.getpid()}.{threading.get_ident()}"
-    t.write_text(json.dumps(v, indent=1)); t.replace(STATE / "paused.json")
+    with logins_lock():
+        v = [x for x in paused_logins() if x != hit[0]] + ([hit[0]] if on else [])
+        t = STATE / f".paused.json.{os.getpid()}.{threading.get_ident()}"
+        t.write_text(json.dumps(v, indent=1)); t.replace(STATE / "paused.json")
     try:  # every login paused at once is a hive pause (core/pauses.py), so checks over that window read inconclusive
         sys.path.insert(0, str(HOME / "core")); import pauses
         pauses.note({l["path"] for l in logins()} <= set(v), "dashboard " + ("pause" if on else "resume"), by="dash", path=STATE / "pauses.jsonl")
@@ -944,15 +957,29 @@ def record_loadtime(d, route):
     return {"ok": True}
 
 
+def note_zone(name):
+    """The zone of the browser the owner opened the app in, for the times agents write them (core/zone.py reads it after ~/.hive/zone, the one they
+    chose). A new owner in Vancouver was written the machine's New York times (goal-to-board run 3b). UTC is what a browser that hides its zone
+    says, so it isn't kept. Never raises: the page's report matters more."""
+    try:
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z]+(?:/[A-Za-z0-9_+-]+){1,2}", name) or name.startswith("Etc/"): return
+        from zoneinfo import ZoneInfo
+        ZoneInfo(name)
+        f = STATE / "zone.seen"
+        if f.exists() and f.read_text().strip() == name: return
+        t = f.with_name(f"zone.seen.{os.getpid()}.{threading.get_ident()}.tmp"); t.write_text(name + "\n"); t.replace(f)
+    except Exception: pass   # a zone this machine doesn't know (ZoneInfoNotFoundError is a KeyError), a full disk
+
+
 SLOW_ANSWERS = STATE / "slow-answers.jsonl"  # reads that kept a page waiting; core/watchdog.py check_slow_pages reads it
 SLOW_ANSWER_S = 5.0
 _slow_lock = threading.Lock()
 
 
 def slow_name(path):
-    """An address cut to what says which read it was: /api/ and up to two plain words, else the first folder. No query, file name or share key."""
+    """An address cut to what says which read it was: /api/ or /home/ and up to two plain words, else the first folder. No query, file name or share key."""
     seg = path.partition("?")[0].split("/")[1:]
-    keep = seg[:3] if seg[0] == "api" else seg[:1]
+    keep = seg[:3] if seg[0] in ("api", "home") else seg[:1]
     return "/" + "/".join(x if re.fullmatch(r"[a-z0-9_-]{0,24}", x) else "*" for x in keep)
 
 
@@ -997,8 +1024,30 @@ def record_opened(d, route):
     th = str(d.get("thread") or "")
     if not THREAD_NAME.fullmatch(th): raise ValueError("a thread name is letters, digits and . _ : -")
     THREAD_OPENED.parent.mkdir(parents=True, exist_ok=True)
-    with THREAD_OPENED.open("a") as f: f.write(json.dumps({"at": round(time.time(), 3), "thread": th, "from": "app", "route": route}) + "\n")
+    stay = {"stay": True} if d.get("stay") is True else {}   # an answer landed while the chat was already on their screen (web/js/core/answers.js)
+    with THREAD_OPENED.open("a") as f: f.write(json.dumps({"at": round(time.time(), 3), "thread": th, "from": "app", "route": route, **stay}) + "\n")
     return {"ok": True}
+
+
+_OPENED = {"sig": None, "v": {}}
+
+
+def opened_at(days=14):
+    """{thread: ms} when the person last had each chat open, on any device, over the last days: the list stops marking an answer they have seen."""
+    try: st = THREAD_OPENED.stat()
+    except OSError: return {}
+    sig = (st.st_ino, st.st_size, st.st_mtime_ns, int(time.time() // 3600))
+    if _OPENED["sig"] != sig:
+        v, old = {}, time.time() - days * 86400
+        try:
+            with THREAD_OPENED.open("rb") as f: f.seek(max(0, st.st_size - 2_000_000)); lines = f.read().split(b"\n")
+        except OSError: return {}
+        for ln in lines:
+            try: r = json.loads(ln); at = float(r["at"]); th = str(r["thread"])
+            except (ValueError, KeyError, TypeError): continue   # the first line may be cut
+            if at > old: v[th] = max(v.get(th, 0), int(at * 1000))
+        _OPENED.update(sig=sig, v=v)
+    return _OPENED["v"]
 
 
 TIPS_FILE = STATE / "tips-dismissed.json"   # which tips the person closed: ["day2_second_job", ...]
@@ -2843,6 +2892,7 @@ class Usage:
         self.files, self.sess, self.limits, self.series, self.scanning = {}, {}, {}, {}, True
         self.owner, self.log_off = {}, 0  # session log's file name -> login path; how far ~/log.jsonl has been read
         self.thread = {}  # session log's stem -> the thread its run was started in, for the foci's cost (by_thread)
+        self.begins = {}  # session log's file name -> (its session, the one it came out of, the total its run starts from): a very long chat goes on in a new file (carry)
         self.lock = threading.Lock()
         # Each file's figures carry "v", the count of changes when they last changed, so a page asks /api/usage?since=V&epoch=E for
         # only what changed (a few KB, not the 2 MB of every session ever, every 3 s). epoch names one run of the count: a restart that takes
@@ -2935,7 +2985,20 @@ class Usage:
                         self.owner[Path(e["out"]).name] = e["login"]; f = self.files.get(Path(e["out"]).stem)
                         if f and not first: self.ver += 1; f["v"] = self.ver   # a page may hold it with no login yet
                     if e.get("out") and e.get("thread"): self.thread[Path(e["out"]).stem] = e["thread"]
+                    if e.get("out") and isinstance(e.get("cost_from"), dict): self.begins[Path(e["out"]).name] = (e.get("session"), e.get("split_from"), e["cost_from"])
         except OSError: pass
+
+    def carry(self, name):
+        """A very long chat goes on in a new file under a new session (core/chat_split.py), and Claude Code counts its cost on from the total last saved
+        in the file it opened. Taken as a new session's own, that would be the chat's whole past again. So each start event in such a chat says that
+        total, {"c": dollars, "mu": {model: [four token counts, dollars]}}, and before its run's first figures are read the session is put there; or at
+        what was counted so far if that is less, as after a summary made while it slept, which no log holds. A killed run saves no total: the next one
+        starts from the total before it, or from 0."""
+        new, old, at = self.begins.get(name, (None, None, None))
+        if not new or (self.files.get(name.removesuffix(".jsonl")) or {}).get("turns"): return
+        s = self.sess.get(new) or (self.sess.get(old) if old else None)   # a result line with no session id counts under None
+        try: self.sess[new] = json.loads(json.dumps(s)) if s and s["c"] <= at["c"] else {"c": at["c"] + 0.0, "mu": {m: {"t": v[:4], "c": v[4]} for m, v in at["mu"].items()}}
+        except (KeyError, TypeError, IndexError, AttributeError): pass   # a start event it can't read must not end the count of every other log
 
     def by_thread(self, since):
         """{thread: cost} since `since` (a timestamp), from each session log's hourly figures laid on the thread its run was started in;
@@ -3010,7 +3073,7 @@ class Usage:
                     self.read_owners()
                     if q.name not in self.owner and time.time() - seen.setdefault(q.name, time.time()) < 15: continue
                 sizes[q.name] = n
-                with self.lock: self.scan_file(q)
+                with self.lock: self.carry(q.name); self.scan_file(q)
                 if self.scanning: time.sleep(0.005)
             self.scanning = False
             if self.ver != kept_ver and time.time() - kept_at > self.KEEP_S: self.keep(); kept_at, kept_ver = time.time(), self.ver
@@ -4498,11 +4561,24 @@ def ask_wrapper(sid, title, nonce):
 # /si/ID/api/kb/open and /si/ID/api/kb/raw, instead of the app's /api/kb/*. Off unless web.json names the projects per conversation:
 # "live_files": {"<thread>": ["<project>", ...]}. Only files inside those project folders, every part of the path a plain name
 # (kb_name_ok: no dotfiles, nothing named like a key) and no link anywhere on the way; text redacted, then scrubbed as a share page is;
-# raw bytes only for images. No PDF, no page that runs, no edit, no notes.
+# raw bytes only for images and PDFs (a PDF's words can't be redacted: look through a project's PDFs before naming it). No page that runs, no edit, no notes.
+# A chip layout (.gds, .oas) is drawn by the dashboard's own viewer, from /si/ID/api/cad/layout and /si/ID/api/cad/bin (live_layout, live_pack): the
+# shapes, layers, cells and labels chipfile.py reads out of it, never the file's own bytes, its history, its comments or another design.
 LIVE_FILE_TEXT = {".md", ".markdown", ".txt", ".csv", ".tsv", ".json", ".py", ".v", ".sv", ".vh", ".sp", ".spice", ".cir", ".tcl", ".sdc", ".yaml", ".yml",
-                  ".toml", ".sh", ".mk", ".lef", ".rst", ".log", ".c", ".h", ".js", ".css", ".tex", ".bib", ".mag", ".cfg", ".ini"}
+                  ".toml", ".sh", ".mk", ".lef", ".rst", ".log", ".c", ".h", ".js", ".css", ".tex", ".bib", ".mag", ".cfg", ".ini",
+                  # what chip tools read and write, and a file with no ending (Makefile, LICENSE); one that isn't text is refused when it's opened
+                  "", ".xml", ".ext", ".dat", ".inc", ".il", ".ys", ".smtc", ".smt2", ".yw", ".ywa", ".def", ".out", ".d", ".cc", ".cpp", ".hpp", ".sby", ".sdf", ".f", ".vvp",
+                  ".tech", ".drc", ".lvs", ".lib", ".lyrdb", ".spef", ".rpt", ".gtkw", ".nodes", ".sim", ".info", ".aig", ".aim", ".mcy", ".lock", ".exit"}
 
 LIVE_LIST_MAX = 500
+
+def live_raw_type(name):
+    """The type a guest gets this file's own bytes as: an image or a PDF, else None."""
+    suf = Path(name).suffix.lower(); return KB_IMAGE.get(suf) or ("application/pdf" if suf == ".pdf" else None)
+
+def live_layout_type(name):
+    """Whether a guest gets this file drawn as a chip layout."""
+    return str(name).lower().endswith(designlist_mod().chipfile.SUFFIX)
 
 def live_files_for(thread):
     """The project names a live link on this conversation may read files from, or [] (the default: files don't open)."""
@@ -4512,6 +4588,13 @@ def live_files_for(thread):
     names = m.get(thread) if isinstance(m, dict) and isinstance(thread, str) else None
     if not isinstance(names, list): return []
     return [n for n in names if isinstance(n, str) and PROJ_NAME.fullmatch(n) and kb_name_ok(n) and not (PROJECTS / n).is_symlink() and (PROJECTS / n).is_dir()]
+
+LIVE_KEY_NAME = re.compile(r"^_?(netrc|pgpass|shadow|vault|cookies?|auth|keys?|privkey\d*|.+[_-]keys?)$", re.I)
+
+def live_text_ok(name):
+    """A file name the link may open as text. One with no ending says nothing about what is in it, so a name logins are kept under stays shut."""
+    suf = Path(name).suffix.lower()
+    return suf in LIVE_FILE_TEXT and not (suf == "" and LIVE_KEY_NAME.search(name))
 
 def live_file_path(thread, rel):
     """(real path, home-relative path) for a guest's projects/<name>/... on this conversation, or None. Checked part by part:
@@ -4549,24 +4632,51 @@ def live_file_open(thread, rel):
                     except OSError: continue
                     row = {"name": e.name, "path": f"{rel}/{e.name}", "t": int(est.st_mtime)}
                     if e.is_dir(follow_symlinks=False): row["dir"] = True
-                    elif e.is_file(follow_symlinks=False) and (Path(e.name).suffix.lower() in LIVE_FILE_TEXT or Path(e.name).suffix.lower() in KB_IMAGE): row["size"] = est.st_size
+                    elif e.is_file(follow_symlinks=False) and (live_text_ok(e.name) or live_raw_type(e.name) or live_layout_type(e.name)): row["size"] = est.st_size
                     else: continue
                     rows.append(row)
         except OSError: return None
         res.update(type="dir", entries=rows, more=len(found) > LIVE_LIST_MAX, doc=None)
         return res
-    suf = p.suffix.lower()
-    if suf not in KB_IMAGE and suf not in LIVE_FILE_TEXT: return None
+    suf, raw = p.suffix.lower(), live_raw_type(p.name)
+    if not raw and not live_text_ok(p.name): return None
     try:
-        with kb_src(p, top) as src: st = os.fstat(src.fileno()); head = b"" if suf in KB_IMAGE else src.read(KB_TEXT_MAX)
+        with kb_src(p, top) as src: st = os.fstat(src.fileno()); head = b"" if raw else src.read(KB_TEXT_MAX)
     except OSError: return None
     res["t"] = int(st.st_mtime)
-    if suf in KB_IMAGE: res.update(type="image", size=st.st_size, linked=[]); return res
+    if raw: res.update(type="pdf" if suf == ".pdf" else "image", size=st.st_size, linked=[]); return res
     if b"\0" in head[:8192]: return None
     text = S.scrub(redact(head.decode(errors="replace")))
     res.update(type="md" if suf in (".md", ".markdown") else "text", size=st.st_size, linked=[], text=text,
                truncated=st.st_size > KB_TEXT_MAX, version=str(st.st_mtime_ns))
     return res
+
+def _live_layout(thread, rel):
+    """(home-relative path, chipfile.layout's own answer) for a guest's layout file, or None. chipfile.py keeps its answer by the file's hash."""
+    got = live_file_path(thread, rel)
+    if not got or not got[0].is_file() or not live_layout_type(got[0].name): return None
+    return got[1], designlist_mod().chipfile.layout(got[0], cad_mod())
+
+def live_layout(thread, rel):
+    """What /si/ID/api/cad/layout answers: the layout as the app's viewer draws it, each of its words redacted and scrubbed as a file's text is.
+    One word at a time, not the whole answer as one text, so no number or bracket of it can be taken for a secret."""
+    got = _live_layout(thread, rel)
+    if not got: return None
+    S, seen = _share(), {}
+    def clean(v):
+        if isinstance(v, str):
+            if v not in seen: seen[v] = S.scrub(redact(v))
+            return seen[v]
+        if isinstance(v, list): return [clean(x) for x in v]
+        return {k: clean(x) for k, x in v.items()} if isinstance(v, dict) else v
+    return {**clean({k: v for k, v in got[1].items() if k not in ("key", "packs")}), "key": got[1]["key"], "packs": got[1]["packs"], "file": got[0]}
+
+def live_pack(thread, rel, key, name):
+    """One file of a layout's shapes, or None: only a pack this very layout lists, so the key opens nothing else in the drawings' cache."""
+    got = _live_layout(thread, rel)
+    if not got or key != got[1]["key"] or name not in [p["f"] for p in got[1]["packs"]]: return None
+    f = cad_mod().cache_file(key, name)
+    return kb_bytes(f, root=cad_mod().CACHE) if f else None
 
 
 class LiveFeed:
@@ -5089,6 +5199,7 @@ def proof_value(web, port, nonce):
     return hmac.new(str(web["secret"]).encode(), f"proof:{port}:{nonce}".encode(), hashlib.sha256).hexdigest()
 
 
+SIGNED_OUT = "this sign-in has ended: run hive open"
 def cookie_name(port): return f"app_session_{port}"  # cookies ignore ports, so two installs on one machine mustn't share a name
 
 
@@ -5302,8 +5413,7 @@ def set_tailnet(d, port, get=None):
         if v["state"] not in ("pick", "on"): raise ValueError("Tailscale isn't set up for this app yet")
         if not set(ids) <= {x["id"] for x in v["devices"]}: raise ValueError("one of those isn't your own device on Tailscale any more. Check again")
         t.update(host=v["host"], nodes=sorted(set(ids)))
-    new = {k: v for k, v in web.items() if k != "tailnet"}
-    write_web({**new, "tailnet": t} if t else new)
+    write_web(tailnet=t)
     off = not ids or tailnet_nodes(web) - set(ids)   # a device was taken out: one that can't open the app gets no notifications either (E462)
     try: push_forget(set(ids), {h for h in (tailnet_host(web), t.get("host")) if h} if off else ())
     except OSError: raise ValueError("Saved, but notifications to a device you turned off couldn't be stopped. Try again")
@@ -5523,17 +5633,17 @@ def set_access(d):
             if tags and not (acc.get("team") and acc.get("aud") and (name or out.get("hosts"))): return False   # the name itself comes first: without its team no sign-in could be checked
             if acc.get("aud") in tags: return False   # the whole name's own tag: a sign-in made for the app is not one for a link
             door["access"] = {**acc, **({"share_aud": tags} if tags else {})}
-    write_web({**web, "outside": out})
+    write_web(outside=out)
     return True
 
 
-def write_web(value):
-    """web.json, with the secret it has now: going bare may have replaced it since VALUE was read (core shoplock.py), and the old one must not come back."""
+def write_web(**parts):
+    """Saves these parts of web.json ({} or None takes one out) and leaves the rest as the file has it by now: since the caller read it, going bare may have replaced the secret (core shoplock.py), `hive web` moved the port, or another save taken a device out."""
     m = shoplock()
     with m.web_lock() if hasattr(m, "web_lock") else contextlib.nullcontext():
-        try: now = json.loads(WEB.read_text()).get("secret")
-        except (OSError, ValueError, AttributeError): now = None
-        write_private(WEB, {**value, "secret": now} if now else value)
+        now = web_cfg()
+        if not now or now.get("broken"): raise ValueError("this app has no settings file to save to")
+        write_private(WEB, {k: v for k, v in {**now, **parts}.items() if k not in parts or v})
 
 
 def write_private(path, value):
@@ -6131,7 +6241,7 @@ def stale_word(text, plain_word, card):
     return bool(card) and plain_word is not True and bool(WORD_LINE.match(str(text or "")))
 EDIT_NOTE = "(edited message {v}: this version replaces it. Answer it instead, as if that message and your answer to it were never sent; anything already done for it stays done, so don't redo it.)\n"
 
-def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limited=False, simple=False, model=None, sig=None, interrupt=False, effort=None, notice=False, edit_of=None, retry_of=None, files_from=None, focus=None, track=None):
+def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limited=False, simple=False, model=None, sig=None, interrupt=False, effort=None, notice=False, edit_of=None, retry_of=None, files_from=None, focus=None, track=None, send=None):
     """A post as the person. As the Slack mirror does it: a plain message wakes the agent on the thread (thread_agent), a reply wakes the author
     of the post replied to, and no thread (or a thread with no agent yet) starts a new agent. Mentions in the text win.
     signer: who signed in, from a verified Access token, when more than one person can: it heads the text, so an agent and the board can see who wrote it.
@@ -6146,6 +6256,7 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
     files_from: with edit_of, the version being edited (its id): its files go with the new version, so editing the words keeps them (E12d).
     focus: a new chat started under this group (the composer's picker): the first post carries group:ID, so the starter gives the agent the
     group's instructions even before the thread's tag lands (core/starter.py group_of), and the thread is filed there right after (E37).
+    send: post_once's key for this message, kept on the post, so a repeat finds it on the board.
     Returns {"id", "thread", "said"}, or raises ValueError with a sentence for the page."""
     text = str(text or "").strip()
     focus = str(focus or "").lower() or None
@@ -6217,7 +6328,7 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
     test = test_session()
     cmd = [str(HIVE_BIN), "post", "--as", TEST_PERSON if test else PERSON] + (["--thread", str(thread)] if thread else []) + (["--to", who] if who else []) + (["--routed"] if routed else []) + (["--reply-to", reply_to] if reply_to else []) + (["--model", PICK_MODELS[model]] if model else []) + (["--effort", effort] if effort and not word else []) + (["--interrupt"] if interrupt and not limited and not word else []) + (["--edit-of", str(edit_of)] if edit_of else []) + (["--retry-of", str(retry_of)] if retry_of else []) + (["--tag", f"group:{focus}"] if focus else []) + (["--tag", f"track:{focus}/{track}"] if track else [])
     for p in paths + kept: cmd += ["--file", str(p)]
-    r = subprocess.run(cmd, input=text, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "web-notice"} if (notice or btw) and not limited else {}), **({"HIVE_POST_VIA": "limited"} if limited else {}), **({"HIVE_POST_VIA": "web-pair"} if pairing else {}), **({"HIVE_POST_VIA": "web-test"} if test else {})}, cwd=str(HOME), timeout=60)
+    r = subprocess.run(cmd, input=text, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "web-notice"} if (notice or btw) and not limited else {}), **({"HIVE_POST_VIA": "limited"} if limited else {}), **({"HIVE_POST_VIA": "web-pair"} if pairing else {}), **({"HIVE_POST_VIA": "web-test"} if test else {}), **({"HIVE_POST_SEND": send} if send else {})}, cwd=str(HOME), timeout=60)
     if r.returncode: raise ValueError(short(r.stderr, 300) or "the post failed")
     for p in paths: shutil.rmtree(p.parent, ignore_errors=True)
     pid = r.stdout.strip()
@@ -6250,9 +6361,18 @@ def sent_ids():
         SENT_IDS = {e["k"]: e["res"] for e in keep}
     return SENT_IDS
 
+def on_board(k):
+    """The answer for the message sent under key k, read off its post, or None. The receipt file misses one when the app stopped, or gave up waiting, right after the post."""
+    try:
+        with BOARD.open("rb") as f, contextlib.closing(mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)) as m:   # 25 ms for 98 MB
+            if (at := m.rfind(f'"send": "{k}"'.encode())) < 0: return None   # in a post's own words the quotes are escaped, so this is the field
+            end = m.find(b"\n", at); p = json.loads(m[m.rfind(b"\n", 0, at) + 1:end if end >= 0 else len(m)])
+        return {"id": p["id"], "thread": p.get("thread") or p["id"], "said": ""} if p.get("send") == k and p.get("from") == PERSON else None
+    except (OSError, ValueError, KeyError): return None
+
 def post_once(uid, who, do):
-    """do() and its answer, once per uid and sign-in (who). A page without a uid (an old copy still open) posts as it always did."""
-    if not isinstance(uid, str) or not SENT_UID.fullmatch(uid): return do()
+    """do(key) and its answer, once per uid and sign-in (who). A page without a uid (an old copy still open) posts as it always did: do(None)."""
+    if not isinstance(uid, str) or not SENT_UID.fullmatch(uid): return do(None)
     k = hashlib.sha256(f"{who}\0{uid}".encode()).hexdigest()[:32]
     with SENT_CV:
         while k in SENT_NOW: SENT_CV.wait(90)
@@ -6260,7 +6380,11 @@ def post_once(uid, who, do):
         if k in ids: return ids[k]
         SENT_NOW.add(k)
     try:
-        res = do()
+        res = on_board(k)
+        if not res:
+            try: res = do(k)
+            except (ValueError, subprocess.SubprocessError):
+                if not (res := on_board(k)): raise   # it failed after the post was made: sent all the same
         with SENT_CV:
             ids[k] = res
             while len(ids) > SENT_MAX: del ids[next(iter(ids))]
@@ -6580,6 +6704,10 @@ def pdf_info(f, src=None):
         if not m: raise ValueError("not a PDF that could be read")
         sizes = [[612.0, 792.0]] * min(int(m[1]), PDF_MAX_PAGES)
     return {"pages": sizes, "v": _pdf_key(f, src)}   # v: the version, which the preview puts in each page's URL so a cached page of an older copy isn't shown
+def _pdf_png_at(x):
+    """When a kept page was drawn, or 0 when another request deleted it a moment ago: two pages asked for at once both tidy the same folder."""
+    try: return x.stat().st_mtime
+    except OSError: return 0
 def pdf_page_png(f, p, src=None):
     """Page p of a PDF as PNG bytes at 144 dpi, cached by the file's path, size and time."""
     p = int(p)
@@ -6587,7 +6715,7 @@ def pdf_page_png(f, p, src=None):
     PDF_PAGES_DIR.mkdir(parents=True, exist_ok=True)
     out = PDF_PAGES_DIR / f"{_pdf_key(f, src)}-{p}.png"
     if not out.exists():
-        olds = sorted(PDF_PAGES_DIR.glob("*.png"), key=lambda x: x.stat().st_mtime)
+        olds = sorted(PDF_PAGES_DIR.glob("*.png"), key=_pdf_png_at)
         for x in olds[:max(0, len(olds) - 400)]: x.unlink(missing_ok=True)
         tmp = PDF_PAGES_DIR / f".{os.getpid()}-{threading.get_ident()}-{out.stem}"
         _pdf_run(["pdftoppm", "-r", "144", "-f", str(p), "-l", str(p), "-png", "-singlefile"], f, src, str(tmp), timeout=60, check=True)
@@ -6761,6 +6889,18 @@ def kb_open(rel):
         if st.st_size <= KB_TEXT_MAX and kb_editable(rel, p, head): res["editable"] = True
     return res
 
+
+KB_NEAR_MAX = 80   # folders looked in for one file
+
+
+def kb_near(rel, folders):
+    """The file an agent named by the end of its path only (`tools/a.py`, in projects/x/boards/b), from FOLDERS, the ones its chat names.
+    None when it is in none of them, or when two of them hold different ones: the reader would get the wrong file and not know it."""
+    rel, fit = str(rel or "").strip("/"), {}
+    for d in dict.fromkeys(str(d).strip("/") for d in folders[:KB_NEAR_MAX]):
+        p = kb_path(f"{d}/{rel}") if d and rel else None
+        if p and p.is_file(): fit.setdefault(p, f"{d}/{rel}")
+    return kb_open(*fit.values()) if len(fit) == 1 else None
 
 
 KB_ZIP_MAX, KB_ZIP_FILES = 100 * 1024 * 1024, 2000
@@ -9307,12 +9447,6 @@ class SignIn:
             threading.Thread(target=self.follow, args=(self.watch_own, self.proc, master), daemon=True).start()
             return dict(self.st)
 
-    @staticmethod
-    def own_folder():
-        """Where the agents' new sign-in is: core keeps it there for the next try."""
-        try: return (al := agentlogin()).tilde(al.folder(al.config()))
-        except (AttributeError, OSError, ValueError, al.Failed): return "~/.claude-agents"
-
     def watch_own(self, proc, fd):
         """What that terminal shows can name the owner's email, so none of it goes to the page: only the link, and sentences written here."""
         seen, since, end = b"", 0, time.time() + 900
@@ -9339,7 +9473,7 @@ class SignIn:
         out = self.plain(seen)
         if proc.returncode == 0: res = {"state": "done", "said": "Your agents have a Claude login folder of their own now. One that's working finishes in the old folder."}
         else:
-            res = {"state": "failed", "why": f"That account is already one of this Hive's Claude logins, so nothing changed. To use another one, run this in a terminal, then try again: CLAUDE_CONFIG_DIR={self.own_folder()} claude auth logout" if "is already login" in out
+            res = {"state": "failed", "why": "That account is already one of this Hive's Claude logins, so nothing changed. To use another one, start again and sign in with that one." if "is already login" in out
                    else "Claude signed in, but a test run on it failed, so nothing changed. Try again in a few minutes." if "test run on" in out
                    else "The sign-in worked, but your agents couldn't be moved to it, so nothing changed for them. Try again." if "Nothing changed for your agents" in out
                    else "The sign-in ran out of time, so nothing changed. Try again." if time.time() >= end
@@ -10345,7 +10479,7 @@ def going_bare(cur):
             except OSError: pass
     except m.Busy: raise ValueError("a script is running outside the sandbox, or a factory sign-in is open: try again when it has ended")
     except m.Refused as e: raise ValueError(str(e))
-    except OSError as e: raise ValueError(f"couldn't save that: {e.strerror or e}" + (". The sandbox is still on, but the factory sign-in is gone and every browser is signed out: run hive open, then try again" if did else ""))
+    except OSError as e: raise ValueError(f"couldn't save that: {e.strerror or e}" + (". The sandbox is still on, but the factory sign-in is gone" + (" and every browser is signed out: run hive open, then try again" if did["now"] else ". Your browsers are still signed in: try again") if did else ""))
 
 
 def set_settings(d, ended=None):
@@ -11485,9 +11619,13 @@ def sync_accounts():
     for l in logins():
         signed = login_ok(l["path"])
         if owned and not signed and l["path"] not in paused_logins():
-            set_paused(l["name"], True); held.append(l["path"]) if l["path"] not in held else None
+            try: set_paused(l["name"], True)
+            except ValueError as e: sys.stderr.write(f"hive-dash: {l['name']} not paused: {e}\n"); continue   # the next sync does it
+            held.append(l["path"]) if l["path"] not in held else None
         elif l["path"] in held and (signed or not owned):
-            set_paused(l["name"], False); held.remove(l["path"])
+            try: set_paused(l["name"], False)
+            except ValueError as e: sys.stderr.write(f"hive-dash: {l['name']} not resumed: {e}\n"); continue
+            held.remove(l["path"])
     write_text_private(held_f, json.dumps(held))
     SETUP.t = 0
 
@@ -11850,10 +11988,10 @@ def serve(port):
             self.end_headers()
             self.wfile.write(body)
 
-        def send_drawing(self, body, ct, cache="private, max-age=604800, immutable"):
-            """A design's drawing or picture. An SVG can hold a script, so it is sandboxed: opened by itself it runs nothing."""
+        def send_drawing(self, body, ct, cache="private, max-age=604800, immutable", packed=False):
+            """A design's drawing or picture. An SVG can hold a script, so it is sandboxed: opened by itself it runs nothing. packed: gzipped already, for a browser that takes that."""
             gz = not ct.startswith(("image/png", "image/jpeg", "image/webp")) and "gzip" in self.headers.get("Accept-Encoding", "")
-            if gz: body = gzip.compress(body, 5)
+            if gz and not packed: body = gzip.compress(body, 5)
             self.send_response(200)
             self.send_header("Content-Type", ct)
             self.send_header("Content-Length", str(len(body)))
@@ -12098,19 +12236,23 @@ def serve(port):
                     except (OSError, ValueError): got = None
                     return self.send(json.dumps(got).encode(), J) if got else err(404, "not found")
                 got = live_file_path(rec.get("thread"), rel)
-                ct = KB_IMAGE.get(got[0].suffix.lower()) if got else None
-                if not ct or not got[0].is_file() or got[0].stat().st_size > KB_RAW_MAX: return self.send_error(404)
-                f = got[0]
-                self.send_response(200)
-                self.send_header("Content-Type", ct)
-                self.send_header("Content-Length", str(f.stat().st_size))
-                self.send_header("Content-Disposition", "inline; filename=\"" + re.sub(r"[^A-Za-z0-9_.-]", "_", f.name) + "\"")
-                self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                with f.open("rb") as src: shutil.copyfileobj(src, self.wfile)
-                return
+                if not got or not live_raw_type(got[0].name): return self.send_error(404)
+                f, root = got[0], (PROJECTS / got[1].split("/")[1]).resolve(); is_pdf = f.suffix.lower() == ".pdf"; part = (q.get("pdf") or [""])[0]
+                if is_pdf and part:   # the panel draws a PDF page by page; a failure says nothing of the paths here, as send_pdf_part's words would
+                    try:
+                        if f.stat().st_size > KB_RAW_MAX: raise ValueError("too big")
+                        with kb_src(f, root) as src: out = json.dumps(pdf_info(f, src)).encode() if part == "info" else pdf_page_png(f, part, src)
+                    except (ValueError, OSError, subprocess.SubprocessError): return err(404, "that page couldn't be drawn")
+                    return self.send(out, "application/json" if part == "info" else "image/png", cache="no-store")
+                return self.send_kb_raw(rel, is_pdf and q.get("view") == ["1"], f=f, root=root)
+            if sub in ("/api/cad/layout", "/api/cad/bin"):   # a chip layout in the preview panel: the same projects, read only; what goes wrong is said without a path
+                th, arg = rec.get("thread"), lambda k: (q.get(k) or [""])[0]
+                if not live_files_for(th): return self.send_error(404)
+                try: got = live_layout(th, arg("path")) if sub == "/api/cad/layout" else live_pack(th, arg("path"), arg("key"), arg("f"))
+                except designlist_mod().chipfile.Busy: return err(503, "another layout is being read; try again in a minute")
+                except (ValueError, OSError, RuntimeError, LookupError, subprocess.SubprocessError): return err(404, "that layout couldn't be drawn")
+                if got is None: return err(404, "not found")
+                return self.send_drawing(got, "application/octet-stream", "no-store") if sub == "/api/cad/bin" else self.send(json.dumps(got, separators=(",", ":")).encode(), J)
             m = re.fullmatch(r"/w/((?:css|js)(?:/[a-zA-Z0-9_-]+)*/[a-zA-Z0-9_-]+\.(?:js|css))", sub or "")
             if m:
                 f = UI_DIR / m[1]
@@ -12133,14 +12275,19 @@ def serve(port):
                 if n is None: b, ct, cache = m.get(u.path, q); return self.send(b, ct, cache=cache)
                 if not 0 < n <= m.POST_SIZE.get(u.path[len("/api/piano/"):], 0): return self.deny(413, "too big")
                 body = self.rfile.read(n)
-                if self.route == "local" and not ((web := web_cfg()) and web.get("secret") and has_session(self.headers.get("cookie"), web, port)): return self.deny(401, "not signed in")   # signed out while the body was coming in
+                if self.session_ended(): return self.deny(401, "not signed in")
                 return self.send(m.post(u.path, q, body), "application/json")
             except KeyError: return self.deny(404, "not found")
             except (ValueError, TypeError) as e: return self.deny(400, str(e)[:300])
+        def session_ended(self):
+            """Asked again once a request's body is in, which can be long after the door was passed: a local session that ended meanwhile (going_bare, a new secret) changes nothing."""
+            return self.route == "local" and not ((web := web_cfg()) and web.get("secret") and has_session(self.headers.get("cookie"), web, port))
+
         def phone(self, u, n=None):
             """The phone module's call service (modules/phone, on its socket; phone_http), passed through: calls, rings, the person's speech."""
             if n is not None and not 0 <= n <= 20_000_000: return self.deny(413, "too big")
             body = self.rfile.read(n) if n else b""
+            if n and self.session_ended(): return self.deny(401, SIGNED_OUT)
             path = u.path[len("/api/phone"):] + (f"?{u.query}" if u.query else "")
             if u.path.rstrip("/") == "/api/phone/transcribe" and n is not None:   # dictation: saved on the machine first, then words in the background
                 if not body: return self.deny(400, "no audio")
@@ -12350,7 +12497,7 @@ def serve(port):
             elif u.path == "/api/kb/search":
                 self.send(json.dumps(kb_search(q.get("q", [""])[0], q.get("part", [None])[0])).encode(), J)
             elif u.path == "/api/kb/open":
-                v = kb_open(q.get("path", [""])[0])
+                rel = q.get("path", [""])[0]; v = kb_open(rel) or kb_near(rel, q.get("in", []))   # in: folders the chat names, for a path an agent cut short
                 if v is None: return self.deny(404, "that isn't here, or isn't shown")
                 self.send(json.dumps(v).encode(), J)
             elif u.path == "/api/kb/raw":
@@ -12428,7 +12575,9 @@ def serve(port):
                     if u.path in ("/api/cad/svg", "/api/cad/glb", "/api/cad/bin"):
                         f = cad_mod().cache_file(arg("key"), arg("f"))
                         if not f: return self.deny(404, "that drawing is gone; open the file again")
-                        return self.send_drawing(kb_bytes(f, root=cad_mod().CACHE), {".glb": "model/gltf-binary", ".bin": "application/octet-stream", ".webp": "image/webp"}.get(f.suffix, "image/svg+xml"))   # the key is the files' hash: a changed file gets a new one
+                        read = lambda p: kb_bytes(p, root=cad_mod().CACHE)
+                        if "gzip" in self.headers.get("Accept-Encoding", "") and (z := cad_mod().packed_model(f, read)): self.send_drawing(z[0], "model/gltf-binary", packed=True); return z[1]()
+                        return self.send_drawing(read(f), {".glb": "model/gltf-binary", ".bin": "application/octet-stream", ".webp": "image/webp"}.get(f.suffix, "image/svg+xml"))   # the key is the files' hash: a changed file gets a new one
                     r = designlist_mod().serve(u.path[9:], arg, kb_parts_ok, kb_path, cad_mod())   # a project's designs, or one design at any version
                     if r is None: return self.send(b"{}", J, 202)   # a small picture still being drawn: the page asks again
                     if isinstance(r, dict) and "save" in r: c = cad_mod().CACHE; return self.send_saved(kb_saved(r["save"], r["name"], c if r["save"].is_relative_to(c) else None, design=True))
@@ -12654,7 +12803,7 @@ def serve(port):
             elif u.path == "/api/thread-names":
                 self.send(json.dumps(thread_names()).encode(), J)
             elif u.path == "/api/thread-meta":
-                self.send(json.dumps({**thread_meta(), "~over": over_asks()}).encode(), J)   # "~over" is no thread's name: the page takes it off (store.js loadThreadMeta)
+                self.send(json.dumps({**thread_meta(), "~over": over_asks(), "~opened": opened_at()}).encode(), J)   # neither "~" name is a thread's: the page takes them off (store.js loadThreadMeta)
             elif u.path == "/api/shown":
                 self.send(json.dumps(shown_now()).encode(), J)
             elif u.path == "/api/thread-find":
@@ -12754,6 +12903,8 @@ def serve(port):
                     except FilesNo as e: return self.deny(e.code, str(e))
                     except OSError as e: return self.deny(400, str(e))
                 def landed(v):
+                    if self.session_ended():   # the sign-in went while the file came in: the file goes too
+                        shutil.rmtree(INCOMING / (v.get("id") or v["ref"].split("/")[0]), ignore_errors=True); return FilesNo(401, SIGNED_OUT)
                     if to is None or "ref" not in v: return v
                     try: return files_put_land(v["ref"], to, rep, once)
                     except FilesNo as e: return e
@@ -12769,14 +12920,15 @@ def serve(port):
                 return self.deny(v.code, str(v)) if isinstance(v, FilesNo) else self.send(json.dumps(v).encode(), "application/json")
             if u.path == "/api/brand/logo":
                 if not 0 < n <= LOGO_MAX: return self.deny(413, "a logo can be up to 2 MB")
-                try: return self.send(json.dumps(set_logo(self.rfile.read(n))).encode(), "application/json")
+                img = self.rfile.read(n)
+                if self.session_ended(): return self.deny(401, SIGNED_OUT)
+                try: return self.send(json.dumps(set_logo(img)).encode(), "application/json")
                 except (ValueError, OSError) as e: return self.deny(400, str(e))
             if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/write": 2**21, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**17, "/api/share-link": 2**21, "/api/share-update": 2**21, "/api/share-page-build": 2**21, "/api/share-funnel": 2**15}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
             try: d = json.loads(self.rfile.read(n))
             except ValueError: return self.send_error(400)
             if not isinstance(d, dict): return self.send_error(400)
-            # the body can come long after the door was passed: a session that ended meanwhile (going_bare, a new secret) changes nothing
-            if self.route == "local" and not ((web := web_cfg()) and web.get("secret") and has_session(self.headers.get("cookie"), web, port)): return self.deny(401, "this sign-in has ended: run hive open")
+            if self.session_ended(): return self.deny(401, SIGNED_OUT)
             if locked and (why := test_refusal(u.path, d)) is not None: return self.test_no(why) if why else self.send(b'{"ok":true}', "application/json")
             num = lambda v: v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
             J = "application/json"
@@ -12872,11 +13024,13 @@ def serve(port):
                 try:
                     if u.path == "/api/post" and isinstance(d.get("page"), dict): res = page_edit_post(d.get("page"), d.get("thread"), limited="config" not in self.can)
                     elif u.path == "/api/post" and stale_word(d.get("text"), d.get("plain_word"), word_shell("word_card")): raise ValueError(STALE_WORD)
-                    elif u.path == "/api/post": res = post_once(d.get("uid"), f"{self.signer}|{'config' in self.can}", lambda: person_post(d.get("text"), d.get("thread"), d.get("reply_to"), d.get("files"), signer=self.signer, limited="config" not in self.can, simple=d.get("simple") is True, model=d.get("model"), effort=d.get("effort"), sig=d.get("sig"), interrupt=d.get("interrupt") is True, edit_of=d.get("edit_of"), retry_of=d.get("retry_of"), files_from=d.get("files_from"), focus=d.get("focus"), track=d.get("track")))
+                    elif u.path == "/api/post": res = post_once(d.get("uid"), f"{self.signer}|{'config' in self.can}", lambda k: person_post(d.get("text"), d.get("thread"), d.get("reply_to"), d.get("files"), signer=self.signer, limited="config" not in self.can, simple=d.get("simple") is True, model=d.get("model"), effort=d.get("effort"), sig=d.get("sig"), interrupt=d.get("interrupt") is True, edit_of=d.get("edit_of"), retry_of=d.get("retry_of"), files_from=d.get("files_from"), focus=d.get("focus"), track=d.get("track"), send=k))
                     elif u.path == "/api/side-ask": res = side_ask(d.get("q"), signer=self.signer, limited="config" not in self.can)
                     elif u.path == "/api/thread-meta": res = set_thread_meta(d)
                     elif u.path == "/api/shown": res = dismiss_shown(d)
-                    elif u.path == "/api/loadtime": res = record_loadtime(d, self.route)
+                    elif u.path == "/api/loadtime":
+                        res = record_loadtime(d, self.route)
+                        if self.full_signin() and "Headless" not in (self.headers.get("User-Agent") or ""): note_zone(d.get("zone"))   # the owner's own browser: no guest's, no agent's
                     elif u.path == "/api/inklog": res = record_inklog(d, self.route)
                     elif u.path == "/api/opened": res = record_opened(d, self.route)
                     elif u.path == "/api/checklist": res = checklist_do(d)
@@ -12961,7 +13115,9 @@ def serve(port):
                 return self.send(json.dumps(res).encode(), "application/json")
             if u.path == "/api/login-pause":
                 if not isinstance(d.get("paused"), bool): return self.send_error(400)
-                if not set_paused(d.get("name"), d["paused"]): return self.send_error(404)
+                try:
+                    if not set_paused(d.get("name"), d["paused"]): return self.send_error(404)
+                except ValueError as e: return self.deny(409, str(e))
             elif u.path == "/api/login-order":   # {"mode": "even" | "order", "order": [login names, first used first]}
                 o = d.get("order")
                 if d.get("mode") not in ("even", "order") or not isinstance(o, list) or not o or not all(isinstance(n, str) for n in o) or len(set(o)) < len(o): return self.send_error(400)
@@ -12971,7 +13127,9 @@ def serve(port):
             elif u.path == "/api/login-limit":
                 d2 = {k: d[k] for k in ("weekly", "five_hour") if k in d}
                 if not d2 or not all(num(v) for v in d2.values()): return self.send_error(400)
-                if not set_limits(d.get("name"), d2): return self.send_error(404)
+                try:
+                    if not set_limits(d.get("name"), d2): return self.send_error(404)
+                except ValueError as e: return self.deny(409, str(e))
             else:
                 if d.get("tier") not in (None, "tier1", "tier2", "held", "other"): return self.send_error(400)
                 if not set_tier(d.get("thread"), d.get("tier")): return self.send_error(400)
@@ -13003,7 +13161,7 @@ def serve(port):
         request_queue_size = 256  # the default is 5: a page load's burst of ~120 module reads through a tunnel to this port overflowed it, and cloudflared got EOF for them (H4, 2026-12-03, k3946)
     global SHARE_DOOR
     cfg = web_cfg() or {}
-    SHARE_DOOR = SHARE_FUNNEL.Door(port, port == int(cfg.get("port") or 8077), web_cfg, write_web, lambda p: ts_get(p), SHARE_LINKS, HOME, lambda: app_sockets(web_cfg()))
+    SHARE_DOOR = SHARE_FUNNEL.Door(port, port == int(cfg.get("port") or 8077), web_cfg, lambda v: write_web(share_funnel=v.get("share_funnel")), lambda p: ts_get(p), SHARE_LINKS, HOME, lambda: app_sockets(web_cfg()))
     srv = quiet_hangups(TcpSrv(("127.0.0.1", port), H))  # loopback only: never opens the machine
     srv.daemon_threads = True
     cfg = web_cfg() or {}; sock = (cfg.get("outside") or {}).get("socket")

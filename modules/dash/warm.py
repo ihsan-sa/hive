@@ -60,7 +60,7 @@ def hurry():
     job = _S["job"]
     if not job or job["fast"]: return
     job["fast"] = True; unit = job.get("unit")
-    if unit: subprocess.Popen(["systemctl", "--user", "set-property", "--runtime", unit + ".scope", "CPUWeight=100"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if unit: subprocess.Popen(["systemctl", "--user", "set-property", "--runtime", unit + ".scope", "CPUWeight=1000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def draw(f, ref, D, cad):
@@ -69,7 +69,10 @@ def draw(f, ref, D, cad):
     if n.endswith(".kicad_pcb"): todo = [(cad.pcb, g), *([(cad.sch, s)] if s.is_file() and cad.S.ok(s) else []), (cad.pcb_glb, g), (cad.pcb_real, g)]
     else: todo = [(cad.sch if n.endswith(".kicad_sch") else cad.model3d, g)]
     for make, x in todo:
-        try: make(x)
+        try:
+            r = make(x)
+            if make == cad.pcb: cad.drawn(f, ref, r["sha"])   # what is shown first after the next save
+            if make == cad.pcb_glb: cad.drawn(f, ref, r["key"], "3d")
         except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as e: bad.append(f"{make.__name__}: {type(e).__name__}: {str(e)[-200:]}")
     return bad
 
