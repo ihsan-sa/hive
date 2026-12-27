@@ -139,7 +139,7 @@ def run(oid, sha, cmd=None, env=None):
             try:
                 (base / "run").mkdir(mode=0o700, exist_ok=True); d.mkdir(mode=0o700)
                 for f, k in ((f"{name}.zip", "gerber"), ("bom.csv", "bom"), ("cpl.csv", "cpl")): made.append(d / f); (d / f).write_bytes(files[k])
-                job = {"dir": str(d), "name": name, "options": opts, "facts": {"layers": facts["layers"], "size": facts["size"]}, **({"chrome": own} if own else {})}
+                job = {"dir": str(d), "name": name, "options": {k: v for k, v in opts.items() if k not in cartpack.SAID}, "facts": {"layers": facts["layers"], "size": facts["size"]}, **({"chrome": own} if own else {})}
                 r = clean(*drive(cmd or ["node", str(FILL)], job, ask, (shop, lock.fileno()), env, began, stopped))
                 if r["state"] == "filled": r["unseen"] = unseen(opts)
                 elif r.get("maybe") and (d / "baking.txt").is_file(): r["baking"] = True       # a run cut off after the save has no last line to say it, but its picture of the factory's question is there

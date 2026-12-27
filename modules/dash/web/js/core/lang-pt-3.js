@@ -6,6 +6,9 @@ const FST = { "on track": "no rumo", "at risk": "em risco", blocked: "bloqueado"
 const fwas = w => (w === "no longer needs you" ? "não precisa mais de você" : w === "was on track" ? "antes estava no rumo" : "antes " + (FST[w.slice(4)] || w.slice(4)));
 // an agent named in a receipt: "the agent", or the app look's label ("Agent A", "Agent A and Agent B")
 const ag = a => a === "the agent" ? "o agente" : a.replace(/\bAgent ([A-Z]{1,2})\b/g, "Agente $1").replace(/ and /g, " e ");
+// an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
+const agS = a => a === "The agent" ? "O agente" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agente ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "O agente de «$1»");
+const mdl = m => ({ "the default model": "o modelo padrão", "its model": "o modelo dele" })[m] || m;
 export default {
   "to you": "para você",
   "Lately learned": "Aprendido recentemente",
@@ -704,12 +707,12 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 está usando $2. Sua escolha vale a partir da próxima execução."],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "Sua escolha vale a partir da próxima execução de $1. Escolher não inicia nenhuma."],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 está rodando. O esforço de uma execução não pode mudar depois que ela começa. Sua escolha vale a partir da próxima execução."],
-    [/^(.+?) wakes at Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${a} acorda com o esforço padrão do Claude${p ? ". Escolha outro para mudar." : ""}`],
-    [/^(.+?) wakes at (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} acorda com esforço ${e}${p ? ". Escolha outro para mudar." : ""}`],
-    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} está com esforço ${e} nesta execução${p ? ". Escolha outro para mudar." : ""}`],
-    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${a} mantém o esforço nesta execução${p ? ". Escolha outro para mudar." : ""}`],
-    [/^(.+?) wakes on (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} acorda com ${m}${p ? ". Escolha outro para mudar." : ""}`],
-    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} usa ${m} nesta execução${p ? ". Escolha outro para mudar." : ""}`],
+    [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} vai usar o esforço padrão do Claude na próxima execução${p ? ". Escolha outro para mudar." : ""}`],
+    [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} vai usar esforço ${e} na próxima execução${p ? ". Escolha outro para mudar." : ""}`],
+    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} está com esforço ${e} nesta execução${p ? ". Escolha outro para mudar." : ""}`],
+    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} mantém o esforço nesta execução${p ? ". Escolha outro para mudar." : ""}`],
+    [/^(.+?)'s next run uses (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} vai usar ${mdl(m)} na próxima execução${p ? ". Escolha outro para mudar." : ""}`],
+    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} usa ${mdl(m)} nesta execução${p ? ". Escolha outro para mudar." : ""}`],
     [/^Write to (\S+): opens its thread with the message addressed to it\.$/, "Escrever para $1: abre a conversa dele com a mensagem endereçada a ele."],
     [/^Copy @(\S+)$/, "Copiar @$1"],
     [/^Last said: ([\s\S]+)$/, "Última fala: $1"],

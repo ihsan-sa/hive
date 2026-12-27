@@ -90,9 +90,8 @@ export default {
   "Text size and formatting": "글자 크기 및 서식",
   "Send a secret": "비밀 값 보내기",
   "Send a secret: saved on this computer, only its name is posted": "비밀 값 보내기: 이 컴퓨터에 저장되며 이름만 게시됩니다",
-  "How hard a new agent thinks. Pick one to change it.": "새 에이전트가 얼마나 깊이 생각할지 정합니다. 다른 항목을 선택하면 바뀝니다.",
+  "The effort a new agent starts at. Pick one to change it.": "새 에이전트가 처음 사용하는 추론 강도입니다. 바꾸려면 하나를 고르세요.",
   "Who this goes to. Change it here, or type @ and a name.": "이 메시지를 받을 대상입니다. 여기서 바꾸거나 @와 이름을 입력하세요.",
-  "The agent wakes at Claude's default effort. Pick one to change it.": "에이전트는 Claude의 기본 추론 강도로 깨어납니다. 다른 항목을 선택하면 바뀝니다.",
   "Start (Enter). Shift+Enter for a new line. Edit your last message from its Edit button. ↑ past messages · Tab completes": "시작(Enter). Shift+Enter는 줄바꿈. 마지막 메시지는 '편집' 버튼으로 고칠 수 있습니다. ↑ 이전 메시지 · Tab 자동 완성",
   "Start (Enter). Shift+Enter for a new line. Edit your last message from its Edit button.": "시작(Enter). Shift+Enter는 줄바꿈. 마지막 메시지는 '편집' 버튼으로 고칠 수 있습니다.",
   "Send (Enter). Shift+Enter for a new line. Edit your last message from its Edit button. ↑ past messages · Tab completes": "보내기(Enter). Shift+Enter는 줄바꿈. 마지막 메시지는 '편집' 버튼으로 고칠 수 있습니다. ↑ 이전 메시지 · Tab 자동 완성",
@@ -541,7 +540,6 @@ export default {
     [/^Model: (.+)$/, (_, m) => "모델: " + (m === "Default" ? "기본" : m)],
     [/^Effort: (.+)$/, (_, e) => "추론 강도: " + (EFFORT_KO[e] || e)],   // E56a: the composer's aria-label read "추론 강도: Default"
     [/^New agents start on (.+)\. Pick another to change it\.$/, "새 에이전트는 $1(으)로 시작합니다. 다른 항목을 선택하면 바뀝니다."],
-    [/^The agent wakes on (.+)\. Pick another to change it\.$/, "에이전트는 $1(으)로 깨어납니다. 다른 항목을 선택하면 바뀝니다."],
     [/^Show the (\d+) marked Likely not needed again$/, "'불필요할 수 있음'으로 표시한 $1건 다시 표시"],
     [/^(\d+) agents? here; show the list$/, "여기 에이전트 $1개, 목록 보기"],
     [/^The agent: ended (.+) ago$/, "에이전트: $1 전에 종료됨"],

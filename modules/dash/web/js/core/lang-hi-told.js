@@ -25,6 +25,7 @@ const SELF = {
   "Get out:": "निकाल कर रखें:",
   "Careful": "सावधान",
   "It's right when": "सही तब है जब",
+  "If it isn't": "अगर ऐसा नहीं है",
   "Not settled in the design": "डिज़ाइन में अभी तय नहीं",
   "The design has changed since this guide was last checked.": "इस गाइड की पिछली जाँच के बाद डिज़ाइन बदल गया है।", "These steps may be out of date:": "ये चरण पुराने हो सकते हैं:", "It isn't known which steps that touches.": "यह पता नहीं कि किन चरणों पर असर पड़ता है।", "may be out of date": "पुराना हो सकता है", "This step may be out of date": "यह चरण पुराना हो सकता है", "The design has changed since somebody last checked this step.": "इस चरण की पिछली जाँच के बाद डिज़ाइन बदल गया है।",
   "not bought yet": "अभी नहीं खरीदा",

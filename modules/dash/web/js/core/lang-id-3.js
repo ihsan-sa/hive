@@ -6,6 +6,9 @@ const FST = { "on track": "sesuai rencana", "at risk": "berisiko", blocked: "ter
 const fwas = w => (w === "no longer needs you" ? "tidak lagi butuh Anda" : w === "was on track" ? "tadinya sesuai rencana" : "tadinya " + (FST[w.slice(4)] || w.slice(4)));
 // an agent named in a receipt: "the agent", or the app look's label ("Agent A", "Agent A and Agent B")
 const ag = a => a === "the agent" ? "agen" : a.replace(/\bAgent ([A-Z]{1,2})\b/g, "Agen $1").replace(/ and /g, " dan ");
+// an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
+const agS = a => a === "The agent" ? "Agen" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agen ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "Agen «$1»");
+const mdl = m => ({ "the default model": "model bawaan", "its model": "modelnya" })[m] || m;
 export default {
   "to you": "untuk Anda",
   "Lately learned": "Baru dipelajari",
@@ -703,12 +706,12 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 sedang memakai $2. Pilihan Anda dipakai mulai proses berikutnya."],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "Pilihan Anda dipakai mulai proses $1 berikutnya. Memilih tidak memulai proses."],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 sedang berjalan. Upaya sebuah proses tidak bisa diubah setelah dimulai. Pilihan Anda dipakai mulai proses berikutnya."],
-    [/^(.+?) wakes at Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${a} bangun dengan upaya bawaan Claude${p ? ". Pilih satu untuk mengubahnya." : ""}`],
-    [/^(.+?) wakes at (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} bangun dengan upaya ${e}${p ? ". Pilih satu untuk mengubahnya." : ""}`],
-    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} memakai upaya ${e} pada proses ini${p ? ". Pilih satu untuk mengubahnya." : ""}`],
-    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${a} mempertahankan upayanya pada proses ini${p ? ". Pilih satu untuk mengubahnya." : ""}`],
-    [/^(.+?) wakes on (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} bangun dengan ${m}${p ? ". Pilih yang lain untuk mengubahnya." : ""}`],
-    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} memakai ${m} pada proses ini${p ? ". Pilih yang lain untuk mengubahnya." : ""}`],
+    [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} akan memakai upaya bawaan Claude pada proses berikutnya${p ? ". Pilih satu untuk mengubahnya." : ""}`],
+    [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} akan memakai upaya ${e} pada proses berikutnya${p ? ". Pilih satu untuk mengubahnya." : ""}`],
+    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} memakai upaya ${e} pada proses ini${p ? ". Pilih satu untuk mengubahnya." : ""}`],
+    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} mempertahankan upayanya pada proses ini${p ? ". Pilih satu untuk mengubahnya." : ""}`],
+    [/^(.+?)'s next run uses (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} akan memakai ${mdl(m)} pada proses berikutnya${p ? ". Pilih yang lain untuk mengubahnya." : ""}`],
+    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} memakai ${mdl(m)} pada proses ini${p ? ". Pilih yang lain untuk mengubahnya." : ""}`],
     [/^Write to (\S+): opens its thread with the message addressed to it\.$/, "Tulis ke $1: membuka utasnya dengan pesan yang ditujukan kepadanya."],
     [/^Copy @(\S+)$/, "Salin @$1"],
     [/^Last said: ([\s\S]+)$/, "Terakhir dikatakan: $1"],

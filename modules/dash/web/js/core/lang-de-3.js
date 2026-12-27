@@ -1,5 +1,8 @@
 // German (rung E111, a12fd 2026-11-22): the strings Spanish has in lang-es-4.js.
 // Exact English keys, as in lang-es.js; __patterns for a line with a number or a name. Merged in lang.js.
+// an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
+const agS = a => a === "The agent" ? "Der Agent" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agent ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "Der Agent von «$1»");
+const mdl = m => ({ "the default model": "das Standardmodell", "its model": "sein Modell" })[m] || m;
 export default {
   "to you": "für dich",
   "Lately learned": "Zuletzt gelernt",
@@ -701,12 +704,12 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 läuft mit $2. Deine Wahl gilt ab dem nächsten Lauf."],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "Deine Wahl gilt ab dem nächsten Lauf von $1. Sie startet keinen Lauf."],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 läuft. Der Aufwand eines Laufs lässt sich nach dem Start nicht mehr ändern. Deine Wahl gilt ab dem nächsten Lauf."],
-    [/^(.+?) wakes at Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${a} wacht mit dem Standardaufwand von Claude auf${p ? ". Wähle einen anderen, um ihn zu ändern." : ""}`],
-    [/^(.+?) wakes at (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} wacht mit Aufwand ${e} auf${p ? ". Wähle einen anderen, um ihn zu ändern." : ""}`],
-    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} hat in diesem Lauf Aufwand ${e}${p ? ". Wähle einen anderen, um ihn zu ändern." : ""}`],
-    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${a} behält in diesem Lauf seinen Aufwand${p ? ". Wähle einen anderen, um ihn zu ändern." : ""}`],
-    [/^(.+?) wakes on (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} wacht mit ${m} auf${p ? ". Wähle ein anderes Modell, um es zu ändern." : ""}`],
-    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} nutzt in diesem Lauf ${m}${p ? ". Wähle ein anderes Modell, um es zu ändern." : ""}`],
+    [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} nutzt im nächsten Lauf den Standardaufwand von Claude${p ? ". Wähle einen anderen, um ihn zu ändern." : ""}`],
+    [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} nutzt im nächsten Lauf Aufwand ${e}${p ? ". Wähle einen anderen, um ihn zu ändern." : ""}`],
+    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} hat in diesem Lauf Aufwand ${e}${p ? ". Wähle einen anderen, um ihn zu ändern." : ""}`],
+    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} behält in diesem Lauf seinen Aufwand${p ? ". Wähle einen anderen, um ihn zu ändern." : ""}`],
+    [/^(.+?)'s next run uses (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} nutzt im nächsten Lauf ${mdl(m)}${p ? ". Wähle ein anderes Modell, um es zu ändern." : ""}`],
+    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} nutzt in diesem Lauf ${mdl(m)}${p ? ". Wähle ein anderes Modell, um es zu ändern." : ""}`],
     [/^Write to (\S+): opens its thread with the message addressed to it\.$/, "An $1 schreiben: öffnet die Unterhaltung mit der an den Agent gerichteten Nachricht."],
     [/^Copy @(\S+)$/, "@$1 kopieren"],
     [/^Last said: ([\s\S]+)$/, "Zuletzt gesagt: $1"],

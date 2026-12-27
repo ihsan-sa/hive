@@ -72,6 +72,7 @@ const SELF = {
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "Pengaturan, semua halaman, dan bantuan" : "") + (p === "," ? "," : s ? " ·" : "·") + " " + "surat baru"],
   ],
   "Messages since": "Pesan sejak itu",
+  "You wrote after this": "Anda menulis setelah ini",
   "Latest messages": "Pesan terbaru",
   "This chat": "Obrolan ini",
   "This chat: where it stands, what is new and its files": "Obrolan ini: sampai di mana, apa yang baru, dan filenya",

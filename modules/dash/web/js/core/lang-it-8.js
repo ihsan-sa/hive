@@ -267,11 +267,11 @@ export default {
   // connectors.json: what each one needs
   "Your calendar's private ICS link: paste it here.": "Il link ICS privato del tuo calendario: incollalo qui.",
   "A long-lived token from your Home Assistant, pasted here, then an agent or a terminal writes the list of allowed services.": "Un token di lunga durata del tuo Home Assistant, incollato qui; poi un agente o un terminale scrive la lista dei servizi consentiti.",
-  "Nothing from you. Ask an agent to watch a feed or page.": "Nulla da parte tua. Chiedi a un agente di controllare un feed o una pagina.",
+  "Ask an agent to watch a feed or page.": "Chiedi a un agente di controllare un feed o una pagina.",
   "The address to send to. An agent or a terminal adds it to the approved list.": "L'indirizzo a cui inviare. Un agente o un terminale lo aggiunge alla lista approvata.",
   "A config file with each sender's key, written by an agent or in a terminal.": "Un file di configurazione con la chiave di ogni mittente, scritto da un agente o in un terminale.",
   "The ntfy app on your phone. Set it up in Phone alerts.": "L'app ntfy sul telefono. Configurala in Avvisi sul telefono.",
-  "Nothing else. Set it up in Push notifications.": "Nient'altro. Configurala in Notifiche push.",
+  "Set it up in Push notifications.": "Configurala in Notifiche push.",
   "An app token from your Gotify server, pasted here, then an agent or a terminal sets the server's address.": "Un token app del tuo server Gotify, incollato qui; poi un agente o un terminale imposta l'indirizzo del server.",
   "A Workflows webhook address you made in Teams, pasted here, then an agent or a terminal turns it on.": "Un indirizzo webhook di Workflows creato in Teams, incollato qui; poi un agente o un terminale lo attiva.",
   "An incoming webhook address you made in the space, pasted here, then an agent or a terminal turns it on.": "Un indirizzo webhook in entrata creato nello spazio, incollato qui; poi un agente o un terminale lo attiva.",

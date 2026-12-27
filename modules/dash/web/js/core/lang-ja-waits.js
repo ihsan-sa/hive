@@ -72,6 +72,7 @@ const SELF = {
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "設定、すべてのページとヘルプ" : "") + (p === "," ? "," : s ? " ·" : "·") + " " + "新着メール"],
   ],
   "Messages since": "その後のメッセージ",
+  "You wrote after this": "この後にあなたが書き込みました",
   "Latest messages": "最新のメッセージ",
   "This chat": "このチャット",
   "This chat: where it stands, what is new and its files": "このチャット：現在の状況、新着、ファイル",

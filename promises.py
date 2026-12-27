@@ -570,6 +570,46 @@ def _named(p):
     return max(got, default=0)
 
 
+PAST_S = (3 * 60, 3 * 3600)   # a promised time this far behind the clock is a wrong hour (the hour or two between the machine's clock and the person's, a slip), not another day's
+TO_COME = re.compile(r"\b(?:I'll|I will|we'll|you'll|you will|I(?:'m| am)? (?:now )?expect(?:ing)?|expect (?:it|them|the|my|a|an|results?)|(?:is|are) still on for|will be (?:up|ready|here|done|in|posted|live))\b", re.I)
+BY_CLOCK = re.compile(r"\b(?:by|at|around|before)\s+(?:about\s+|around\s+|roughly\s+)?(?=\d)", re.I)
+OTHER_DAY = re.compile(r"\b(?:tomorrow|tonight|every|each|daily|nightly|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day|yesterday|earlier|last)\b", re.I)
+
+
+def past_time(text, now):
+    """(the sentence, unix time) of the first promise in `text` whose named clock time had already passed at unix `now`, else None: "you'll have it
+    by about 12:20 pm", posted at 1:04 pm (1227150431a5). named_due reads such a line as naming no time, so nothing watched it. Only a time after the
+    words that promise, minutes to PAST_S back, in a sentence that names no other day; "by 1:15" counts when either 1:15 is that close."""
+    plain = "\n".join(l for l in FENCE.sub(" ", str(text or "").replace("\u2019", "'")).splitlines() if not l.lstrip().startswith(">"))
+    plain = re.sub(r'"[^"\n]*"|\u201c[^\u201d\n]*\u201d', '""', plain)   # words it quotes are not its own promise
+    for s in SENTENCE.split(plain):
+        f = TO_COME.search(s)
+        if not f or OTHER_DAY.search(s) or DATE.search(s) or DAYMON.search(s) or SPAN.search(s, f.start()) or WORDSPAN.search(s, f.start()): continue
+        d = named_due(s[f.start():], now)
+        if d and d - now < 20 * 3600: continue   # it names a time ahead; more than that is "11:50 pm" said just after midnight, read as tonight's
+        for b in BY_CLOCK.finditer(s, f.end()):
+            m = CLOCK.match(s, b.end())
+            if not m or m[2] is None and not m[3]: continue
+            h, mi, ap = int(m[1]), int(m[2] or 0), (m[3] or "").lower().replace(".", "")
+            if h > 23 or mi > 59 or ap and not 1 <= h <= 12: continue
+            hours = [h % 12 + (12 if ap == "pm" else 0)] if ap else [h] if m[4] or h > 12 or h == 0 else [h, (h + 12) % 24]
+            base = dt.datetime.fromtimestamp(now, dt.timezone.utc).astimezone(_tz(m[4]))
+            for x in hours:
+                back = (now - base.replace(hour=x, minute=mi, second=0, microsecond=0).timestamp()) % 86400
+                if PAST_S[0] <= back <= PAST_S[1]: return " ".join(s.split()), now - back
+    return None
+
+
+def past_refusal(text, now=None):
+    """What `hive post` says instead of posting a promise for a time already gone, else None."""
+    now = dt.datetime.now(dt.timezone.utc).timestamp() if now is None else now
+    got = past_time(text, now)
+    if not got: return None
+    at = lambda t: dt.datetime.fromtimestamp(t, LOCAL).strftime("%-I:%M %p").lower()
+    return (f'hive post: nothing posted. "{got[0][:200]}" promises a time that has already passed: it is {at(now)} {zone.label()} now, and that was {at(got[1])}. '
+            "Work out the time again from now and post, or add --as-written if the time is right.")
+
+
 def on_post(p, posts=None):
     """After `hive post` by an agent: the warning for a first reply to the person's ask with no time, or for a later post while that ask
     is still open that says more is coming and not when, else None."""

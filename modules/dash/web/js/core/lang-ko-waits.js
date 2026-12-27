@@ -72,6 +72,7 @@ const SELF = {
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "설정, 모든 페이지 및 도움말" : "") + (p === "," ? "," : s ? " ·" : "·") + " " + "새 메일"],
   ],
   "Messages since": "그 이후 메시지",
+  "You wrote after this": "이후에 메시지를 보냈습니다",
   "Latest messages": "최근 메시지",
   "This chat": "이 대화",
   "This chat: where it stands, what is new and its files": "이 대화: 현재 상황, 새로운 내용, 파일",

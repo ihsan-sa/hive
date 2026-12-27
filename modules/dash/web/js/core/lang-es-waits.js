@@ -26,6 +26,7 @@ const SELF = {
   "It leaves the list of side chats, and its mark leaves the chat. The messages stay on the board.": "Sale de la lista de conversaciones laterales y su marca sale de la conversación. Los mensajes siguen en el tablero.",
   "Full mode has ended, so commands and what this agent said are hidden. Sign in again to see them.": "El modo completo terminó, así que los comandos y lo que dijo este agente están ocultos. Vuelve a iniciar sesión para verlos.",
   "Messages since": "Mensajes desde entonces",
+  "You wrote after this": "Escribiste después de esto",
   "Latest messages": "Últimos mensajes",
   "This chat": "Esta conversación",
   "This chat: where it stands, what is new and its files": "Esta conversación: cómo va, qué hay de nuevo y sus archivos",

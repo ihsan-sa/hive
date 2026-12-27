@@ -8,6 +8,9 @@ const fwas = w => (w === "no longer needs you" ? "더 이상 확인이 필요하
 const ag = a => a === "the agent" ? "에이전트" : a.replace(/\bAgent ([A-Z]{1,2})\b/g, "에이전트 $1").replace(/ and /g, "와 ");
 // "5m ago" -> "5분 전" (the unit letters of the app's short times)
 const agoKo = t => t.replace(/^(\d+(?:[.,]\d)?)([smhd])$/, (_, n, u) => n + { s: "초", m: "분", h: "시간", d: "일" }[u] + " 전");
+// an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
+const agS = a => a === "The agent" ? "에이전트는" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "에이전트 ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "'$1'의 에이전트") + (a.endsWith(" agent") ? "는" : "은(는)");
+const mdl = m => ({ "the default model": "기본 모델을", "its model": "해당 모델을" })[m] || `${m}을(를)`;
 export default {
   "to you": "나에게",
   "Lately learned": "최근 알게 된 것",
@@ -705,12 +708,12 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1은(는) $2(으)로 실행 중입니다. 고른 값은 다음 실행부터 적용됩니다."],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "고른 값은 $1의 다음 실행부터 적용됩니다. 골라도 실행이 시작되지는 않습니다."],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1은(는) 실행 중입니다. 실행이 시작된 뒤에는 추론 강도를 바꿀 수 없습니다. 고른 값은 다음 실행부터 적용됩니다."],
-    [/^(.+?) wakes at Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${a}은(는) Claude 기본 추론 강도로 깨어납니다${p ? ". 바꾸려면 하나를 고르세요." : ""}`],
-    [/^(.+?) wakes at (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a}은(는) 추론 강도 ${e}(으)로 깨어납니다${p ? ". 바꾸려면 하나를 고르세요." : ""}`],
-    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a}은(는) 이번 실행에서 추론 강도 ${e}입니다${p ? ". 바꾸려면 하나를 고르세요." : ""}`],
-    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${a}은(는) 이번 실행에서 추론 강도를 유지합니다${p ? ". 바꾸려면 하나를 고르세요." : ""}`],
-    [/^(.+?) wakes on (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a}은(는) ${m}(으)로 깨어납니다${p ? ". 바꾸려면 다른 것을 고르세요." : ""}`],
-    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a}은(는) 이번 실행에서 ${m}을(를) 사용합니다${p ? ". 바꾸려면 다른 것을 고르세요." : ""}`],
+    [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} 다음 실행에서 Claude 기본 추론 강도를 사용합니다${p ? ". 바꾸려면 하나를 고르세요." : ""}`],
+    [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} 다음 실행에서 추론 강도 ${e}을(를) 사용합니다${p ? ". 바꾸려면 하나를 고르세요." : ""}`],
+    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} 이번 실행에서 추론 강도 ${e}입니다${p ? ". 바꾸려면 하나를 고르세요." : ""}`],
+    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} 이번 실행에서 추론 강도를 유지합니다${p ? ". 바꾸려면 하나를 고르세요." : ""}`],
+    [/^(.+?)'s next run uses (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} 다음 실행에서 ${mdl(m)} 사용합니다${p ? ". 바꾸려면 다른 것을 고르세요." : ""}`],
+    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} 이번 실행에서 ${mdl(m)} 사용합니다${p ? ". 바꾸려면 다른 것을 고르세요." : ""}`],
     [/^Write to (\S+): opens its thread with the message addressed to it\.$/, "$1에게 쓰기: 해당 에이전트를 받는 사람으로 지정한 메시지와 함께 스레드를 엽니다."],
     [/^Copy @(\S+)$/, "@$1 복사"],
     [/^Last said: ([\s\S]+)$/, "마지막 발언: $1"],

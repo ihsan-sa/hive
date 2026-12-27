@@ -99,6 +99,7 @@
   .cm-convo:has(>.cm-home>.cm-new .cm-home-warn){--cm-dock:166px}
   .cm-home:has(>.cm-new){margin-bottom:var(--cm-dock-live,var(--cm-dock));padding-bottom:var(--s3)}   /* E56h: comms.js sets --cm-dock-live from the composer's real height (a long draft, a note); --cm-dock is the first paint */
   .cm-home>.cm-new{position:absolute;left:0;right:0;bottom:0;margin:0;background:var(--bg)}
+  .cm-home>.cm-new:has(.menu){z-index:61}   /* a menu opened from the box is a sheet: over the bottom bar (50), which hid its last line */
   .cm-home>.cm-new>.cm-home-t,.cm-home>.cm-new>.cm-home-l,.cm-home>section:first-child h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   .cm-home .cp-t{min-height:44px;max-height:120px}
   .cm-home .fc{padding:14px 14px 6px}
@@ -140,7 +141,7 @@
   .cp-focus,.cm-focus-sel{min-width:0;flex:0 1 auto;max-width:40vw;text-overflow:ellipsis}
   .cp-fpick{height:40px;flex:0 1 auto;min-width:0}
   /* R13: one row; the Model pill and send keep their width (the pill's wrapper too, or the button spills under send), the focus name gets what is left; once a focus is picked its word "Focus" goes, so "A dashboard built…" reads, not "Get the…" */
-  .cp-bar{flex-wrap:nowrap}
+  .cp-bar{flex-wrap:nowrap;align-items:flex-end}   /* a long project name puts the pickers on a line above: then +, the mic and send still share the bottom one (12271436046d) */
   /* the pickers' chevrons go on a phone (the pill itself reads as a button), so Focus, Model, Effort and send share one row at 390px */
   .cp-r :is(.dd,.cp-to)>.ic:last-child:not(.cp-ficon){display:none}
   .cp-fpick .cp-focus{max-width:none;flex:0 1 auto;min-width:0}

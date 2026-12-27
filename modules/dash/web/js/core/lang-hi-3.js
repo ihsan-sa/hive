@@ -6,6 +6,9 @@ const FST = { "on track": "ठीक चल रहा है", "at risk": "ज�
 const fwas = w => (w === "no longer needs you" ? "अब आपकी ज़रूरत नहीं है" : w === "was on track" ? "पहले ठीक चल रहा था" : "पहले " + (FST[w.slice(4)] || w.slice(4)));
 // an agent named in a receipt: "the agent", or the app look's label ("Agent A", "Agent A and Agent B")
 const ag = a => a === "the agent" ? "एजेंट" : a.replace(/\bAgent ([A-Z]{1,2})\b/g, "एजेंट $1").replace(/ and /g, " और ");
+// an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
+const agS = a => a === "The agent" ? "एजेंट" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "एजेंट ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "«$1» का एजेंट");
+const mdl = m => ({ "the default model": "डिफ़ॉल्ट मॉडल", "its model": "अपने मॉडल" })[m] || m;
 export default {
   "to you": "आपके लिए",
   "Lately learned": "हाल में सीखा गया",
@@ -703,12 +706,12 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 $2 पर चल रहा है। आपकी पसंद इसके अगले रन से लागू होगी।"],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "आपकी पसंद $1 के अगले रन से लागू होगी। चुनने से कोई रन शुरू नहीं होता।"],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 चल रहा है। रन शुरू होने के बाद उसका प्रयास स्तर नहीं बदला जा सकता। आपकी पसंद अगले रन से लागू होगी।"],
-    [/^(.+?) wakes at Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${a} Claude के डिफ़ॉल्ट प्रयास स्तर पर जागता है${p ? "। बदलने के लिए एक चुनें।" : ""}`],
-    [/^(.+?) wakes at (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} ${e} प्रयास स्तर पर जागता है${p ? "। बदलने के लिए एक चुनें।" : ""}`],
-    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} इस रन में ${e} प्रयास स्तर पर है${p ? "। बदलने के लिए एक चुनें।" : ""}`],
-    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${a} इस रन में अपना प्रयास स्तर रखता है${p ? "। बदलने के लिए एक चुनें।" : ""}`],
-    [/^(.+?) wakes on (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} ${m} पर जागता है${p ? "। बदलने के लिए दूसरा चुनें।" : ""}`],
-    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} इस रन में ${m} पर है${p ? "। बदलने के लिए दूसरा चुनें।" : ""}`],
+    [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} अगले रन में Claude का डिफ़ॉल्ट प्रयास स्तर इस्तेमाल करेगा${p ? "। बदलने के लिए एक चुनें।" : ""}`],
+    [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} अगले रन में ${e} प्रयास स्तर इस्तेमाल करेगा${p ? "। बदलने के लिए एक चुनें।" : ""}`],
+    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} इस रन में ${e} प्रयास स्तर पर है${p ? "। बदलने के लिए एक चुनें।" : ""}`],
+    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} इस रन में अपना प्रयास स्तर रखता है${p ? "। बदलने के लिए एक चुनें।" : ""}`],
+    [/^(.+?)'s next run uses (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} अगले रन में ${mdl(m)} इस्तेमाल करेगा${p ? "। बदलने के लिए दूसरा चुनें।" : ""}`],
+    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} इस रन में ${mdl(m)} पर है${p ? "। बदलने के लिए दूसरा चुनें।" : ""}`],
     [/^Write to (\S+): opens its thread with the message addressed to it\.$/, "$1 को लिखें: उसका थ्रेड उसी के नाम के संदेश के साथ खोलता है।"],
     [/^Copy @(\S+)$/, "@$1 कॉपी करें"],
     [/^Last said: ([\s\S]+)$/, "आख़िरी बात: $1"],

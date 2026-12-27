@@ -64,10 +64,11 @@ const meta = d => h("span", { class: "meta dgn-dm" }, tr("Changed") + " ", when(
 const withGuide = (d, on = false) => d.guide ? [{ kind: "guide", name: d.guide.name, home: d.home, path: d.guide.path, look: d, t: d.guide.t, title: "" }, ...(d.guide.only && !on ? [] : [d])] : [d];
 const STAND = { asks: "Needs you", stuck: "Blocked", quiet: "Waiting", done: "Done", ended: "Stopped" }, WITH = 15 * 60;   // WITH: a save this soon (s) after the words goes with them
 /** How a design stands, in the words of the chat that saved it last: the line its summary ends on ("Waiting: ..."). A design saved after that was
- *  written is being changed, or has only its age. null when nothing says. */
+ *  written is being changed; once that is over, a line that waits on something stays, with its age, and a Done goes. null when nothing says. */
 function stands(d) {
   const r = d.chat && (S.threadStatus || {})[d.chat], st = r ? stRead(r.text).state : null, live = going(d);
-  if (st && d.t - r.at < (live ? 0 : WITH)) return { k: st.key, word: STAND[st.key], text: labelCodes(st.tail, new Map()), at: r.at, old: st.key !== "done" && st.key !== "ended" && Date.now() / 1000 - r.at > 86400 };
+  const over = st && (st.key === "done" || st.key === "ended"), later = st && d.t - r.at >= WITH;   // later: saved again since the words, which still hold when they say what it waits on
+  if (st && (live ? d.t < r.at : !later || !over)) return { k: st.key, word: STAND[st.key], text: labelCodes(st.tail, new Map()), at: r.at, old: !over && (later || Date.now() / 1000 - r.at > 86400) };
   return live ? { k: "live", word: "Being changed now" } : null;
 }
 const standing = ds => JSON.stringify((ds || []).map(stands));   // part of what a list is drawn again for

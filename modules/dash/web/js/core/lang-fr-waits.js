@@ -72,6 +72,7 @@ const SELF = {
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "Réglages, toutes les pages et l'aide" : "") + (p === "," ? "," : s ? " ·" : "·") + " " + "nouveau courrier"],
   ],
   "Messages since": "Messages depuis",
+  "You wrote after this": "Vous avez écrit après",
   "Latest messages": "Derniers messages",
   "This chat": "Cette conversation",
   "This chat: where it stands, what is new and its files": "Cette conversation : où elle en est, ce qui est nouveau et ses fichiers",

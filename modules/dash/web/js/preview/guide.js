@@ -42,7 +42,22 @@ export function guideView(it, { signal, read, open, model, sync } = {}) {
     await Promise.race([there, new Promise(r => setTimeout(r, 1500))]);   // so it opens where they were on another device; a slow answer is taken in when it comes
     if (signal?.aborted) return; root.replaceChildren(player(g, it, { signal, open, model, mine }));
   })().catch(e => { if (!signal?.aborted) root.replaceChildren(h("p", { class: "gd-wait meta" }, tr("The guide didn't open: ") + e.message)); });
-  return root;
+  awake(root, signal); return root;
+}
+
+const REST = 30 * 60e3;   // nobody touched it for this long: the screen may sleep again, so a guide left open doesn't light a room all night
+/** The screen stays on while the guide is open and in front: hands with glue or solder on them can't wake it. */
+function awake(root, signal) {
+  if (!navigator.wakeLock) return; let lock = null, asking = false, rest = 0, idle = false;
+  const wanted = () => !signal?.aborted && !document.hidden && !idle && root.offsetWidth > 0;
+  const see = async () => {
+    if (asking) return; if (!wanted()) { const l = lock; lock = null; l?.release().catch(() => {}); return; } if (lock) return;
+    asking = true; try { const l = lock = await navigator.wakeLock.request("screen"); l.addEventListener("release", () => { if (lock === l) lock = null; }); } catch { /* a low battery: the browser says no */ } asking = false; if (lock && !wanted()) see();
+  };
+  const touch = () => { clearTimeout(rest); rest = setTimeout(() => { idle = true; see(); }, REST); if (idle || !lock) { idle = false; see(); } };
+  const ro = new ResizeObserver(see); ro.observe(root); document.addEventListener("visibilitychange", () => document.hidden ? see() : touch(), { signal });
+  for (const e of ["pointerdown", "keydown", "wheel"]) document.addEventListener(e, touch, { signal, passive: true, capture: true });
+  signal?.addEventListener("abort", () => { clearTimeout(rest); ro.disconnect(); see(); }); touch();
 }
 
 function player(g, it, { signal, open, model, mine }) {
@@ -107,7 +122,7 @@ function player(g, it, { signal, open, model, mine }) {
       s.time?.hands && h("p", { class: "gd-time" }, takes(s.time), s.time.from && h("small", {}, lit(s.time.from))),
       s.need && h("ul", { class: "gd-need" }, ...s.need.map(n => h("li", {}, h("b", {}, lit(n.n + " × ")), lit(n.what), n.item && itemOf(n.item) && !has(itemOf(n.item)) ? h("button", { type: "button", class: "gd-toorder", onclick: () => { tab = "order"; words(); } }, tr("not bought yet")) : null))),
       s.use && h("p", { class: "gd-use" }, h("b", {}, tr("Get out: ")), lit(list(s.use).join(", "))), reads(s), ...list(s.do).map(P),
-      s.careful && h("div", { class: "gd-careful" }, h("b", {}, tr("Careful")), ...list(s.careful).map(P)), s.right && h("div", { class: "gd-right" }, h("b", {}, tr("It's right when")), ...list(s.right).map(P)), list(s.readings).length && measures(s, id),
+      s.careful && h("div", { class: "gd-careful" }, h("b", {}, tr("Careful")), ...list(s.careful).map(P)), s.right && h("div", { class: "gd-right" }, h("b", {}, tr("It's right when")), ...list(s.right).map(P)), s.wrong && h("div", { class: "gd-wrong" }, h("b", {}, tr("If it isn't")), ...list(s.wrong).map(P)), list(s.readings).length && measures(s, id),
       s.open && h("div", { class: "gd-open" }, h("b", {}, tr("Not settled in the design")), ...list(s.open).map(P)), h("label", { class: "gd-done" }, tick, tr("Done")), i === N - 1 && end].filter(Boolean);
   }
   // What the builder measures: a box for each limit a step gives (`readings`), kept with the step as it was typed. A number it can't be sure of gets no verdict.
@@ -168,7 +183,10 @@ function player(g, it, { signal, open, model, mine }) {
   const order = () => [left(), g.order_note && P(g.order_note), h("ul", { class: "gd-order" }, ...g.order.map(o => { const u = safeUrl(o.url);
     return h("li", { "data-have": has(o) ? "1" : null }, h("input", { type: "checkbox", checked: has(o), "aria-label": tr("Bought: ") + o.what, onchange: e => { set("have." + o.id, e.target.checked); const y = side.scrollTop; words(); side.scrollTop = y; } }),
       h("div", {}, u ? h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, lit(o.what)) : h("span", {}, lit(o.what)), h("small", {}, lit([o.uses, o.arrives && tr("Arrives ") + o.arrives, o.note].filter(Boolean).map(x => x.replace(/\.$/, "")).join(". "))), reads(o)), h("span", { class: "gd-price" }, o.price != null ? lit(money(o.price)) : lit(o.price_note || ""))); }))];
-  const prints = () => [...list(g.print.about).map(P), h("ul", { class: "gd-order gd-prints" }, ...g.print.parts.map(p => h("li", {}, h("b", {}, lit(p.n + " ×")), h("div", {}, p.file ? fileLink(p.file, p.what) : lit(p.what), p.note && h("small", {}, lit(p.note))))))];
+  // a plate is a whole bed of parts with the settings in the file; the parts one by one stay below it for another slicer
+  const plates = () => g.print.plates && [h("ul", { class: "gd-order gd-prints gd-plates" }, ...g.print.plates.map(p => h("li", {}, h("b", {}, lit((p.n || 1) + " ×")), h("div", {}, fileLink(p.file, p.what), h("small", {}, lit([p.g && `${Math.round(p.g)} g`, p.min && [p.min >= 60 && `${Math.floor(p.min / 60)} h`, p.min % 60 && `${p.min % 60} min`].filter(Boolean).join(" ")].filter(Boolean).join(", "))), p.note && h("small", {}, lit(p.note))),
+    h("a", { class: "gd-get", href: "/api/cad/file?save=1&path=" + encodeURIComponent(p.file), download: p.file.split("/").pop(), "aria-label": tr("Download") + " " + p.what }, tr("Download"))))), h("h4", {}, tr("The same parts, one file each"))];
+  const prints = () => [...list(g.print.about).map(P), ...plates() || [], h("ul", { class: "gd-order gd-prints" }, ...g.print.parts.map(p => h("li", {}, h("b", {}, lit(p.n + " ×")), h("div", {}, p.file ? fileLink(p.file, p.what) : lit(p.what), p.note && h("small", {}, lit(p.note))))))];
   const tools = () => [h("ul", { class: "gd-order gd-tools-l" }, ...g.tools.map(t => h("li", {}, h("div", {}, lit(t.what), h("small", {}, lit(t.why))))))];
   el.addEventListener("keydown", e => { if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return; if (e.key === "ArrowRight") go(at + 1); else if (e.key === "ArrowLeft") go(at - 1); else return; e.preventDefault(); e.stopPropagation(); });
   words();

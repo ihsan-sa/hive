@@ -267,11 +267,11 @@ export default {
   // connectors.json: what each one needs
   "Your calendar's private ICS link: paste it here.": "캘린더의 비공개 ICS 링크입니다. 여기에 붙여 넣으세요.",
   "A long-lived token from your Home Assistant, pasted here, then an agent or a terminal writes the list of allowed services.": "Home Assistant의 장기 토큰을 여기에 붙여 넣으면, 에이전트 또는 터미널이 허용할 서비스 목록을 작성합니다.",
-  "Nothing from you. Ask an agent to watch a feed or page.": "준비할 것은 없습니다. 에이전트에게 피드나 페이지를 지켜보도록 요청하세요.",
+  "Ask an agent to watch a feed or page.": "에이전트에게 피드나 페이지를 지켜보도록 요청하세요.",
   "The address to send to. An agent or a terminal adds it to the approved list.": "보낼 주소입니다. 에이전트 또는 터미널이 승인 목록에 추가합니다.",
   "A config file with each sender's key, written by an agent or in a terminal.": "발신자별 키가 담긴 설정 파일로, 에이전트 또는 터미널에서 작성합니다.",
   "The ntfy app on your phone. Set it up in Phone alerts.": "휴대폰의 ntfy 앱입니다. '휴대폰 알림'에서 설정합니다.",
-  "Nothing else. Set it up in Push notifications.": "다른 것은 필요 없습니다. '푸시 알림'에서 설정합니다.",
+  "Set it up in Push notifications.": "'푸시 알림'에서 설정합니다.",
   "An app token from your Gotify server, pasted here, then an agent or a terminal sets the server's address.": "Gotify 서버의 앱 토큰을 여기에 붙여 넣으면, 에이전트 또는 터미널이 서버 주소를 설정합니다.",
   "A Workflows webhook address you made in Teams, pasted here, then an agent or a terminal turns it on.": "Teams에서 만든 Workflows 웹훅 주소를 여기에 붙여 넣으면, 에이전트 또는 터미널이 켭니다.",
   "An incoming webhook address you made in the space, pasted here, then an agent or a terminal turns it on.": "스페이스에서 만든 수신 웹훅 주소를 여기에 붙여 넣으면, 에이전트 또는 터미널이 켭니다.",

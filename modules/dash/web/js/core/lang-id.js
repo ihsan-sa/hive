@@ -90,9 +90,8 @@ export default {
   "Text size and formatting": "Ukuran dan format teks",
   "Send a secret": "Kirim rahasia",
   "Send a secret: saved on this computer, only its name is posted": "Kirim rahasia: disimpan di komputer ini, hanya namanya yang diposting",
-  "How hard a new agent thinks. Pick one to change it.": "Seberapa keras agen baru berpikir. Pilih yang lain untuk mengubahnya.",
+  "The effort a new agent starts at. Pick one to change it.": "Upaya yang dipakai agen baru saat mulai. Pilih yang lain untuk mengubahnya.",
   "Who this goes to. Change it here, or type @ and a name.": "Kepada siapa ini dikirim. Ubah di sini, atau ketik @ dan sebuah nama.",
-  "The agent wakes at Claude's default effort. Pick one to change it.": "Agen bangun dengan upaya bawaan Claude. Pilih yang lain untuk mengubahnya.",
   "Start (Enter). Shift+Enter for a new line. Edit your last message from its Edit button. ↑ past messages · Tab completes": "Mulai (Enter). Shift+Enter untuk baris baru. Ubah pesan terakhir Anda lewat tombol Ubah. ↑ pesan sebelumnya · Tab melengkapi",
   "Start (Enter). Shift+Enter for a new line. Edit your last message from its Edit button.": "Mulai (Enter). Shift+Enter untuk baris baru. Ubah pesan terakhir Anda lewat tombol Ubah.",
   "Send (Enter). Shift+Enter for a new line. Edit your last message from its Edit button. ↑ past messages · Tab completes": "Kirim (Enter). Shift+Enter untuk baris baru. Ubah pesan terakhir Anda lewat tombol Ubah. ↑ pesan sebelumnya · Tab melengkapi",
@@ -541,7 +540,6 @@ export default {
     [/^Model: (.+)$/, (_, m) => "Model: " + (m === "Default" ? "Bawaan" : m)],
     [/^Effort: (.+)$/, (_, e) => "Upaya: " + (EFFORT_ID[e] || e)],   // the composer's aria-label
     [/^New agents start on (.+)\. Pick another to change it\.$/, "Agen baru mulai dengan $1. Pilih yang lain untuk mengubahnya."],
-    [/^The agent wakes on (.+)\. Pick another to change it\.$/, "Agen bangun dengan $1. Pilih yang lain untuk mengubahnya."],
     [/^Show the (\d+) marked Likely not needed again$/, "Tampilkan lagi $1 yang ditandai Kemungkinan tidak perlu"],
     [/^(\d+) agents? here; show the list$/, "$1 agen di sini; tampilkan daftar"],
     [/^The agent: ended (.+) ago$/, "Agen: berakhir $1 lalu"],

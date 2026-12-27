@@ -55,7 +55,10 @@ function gist(text) {
 }
 const time = t => (t ? h("time", { class: "cs-at", datetime: new Date(t).toISOString(), title: exact(t) }, liveAgo(t)) : null);
 const sec = (key, title, ...body) => h("section", { class: "cs-sec", "data-key": key, "aria-label": title || null }, title ? h("h3", { class: "pf-h", "aria-level": "2" }, title) : null, ...body);
-const bullet = (l, key) => h("li", { "data-key": key }, h("span", { class: "cs-t", "data-content": "" }, lineText(l.text)), " ", l.more ? null : time(l.at));
+const bullet = (l, key) => h("li", { "data-key": key }, h("span", { class: "cs-t", "data-content": "" }, lineText(l.text)), " ", l.more ? null : time(l.at), l.since ? [" ", h("span", { class: "cs-at cs-since" }, "You wrote after this")] : null);
+// A line that waits on you ("Waiting for you: your spending limit"). Its agent takes it off when it next writes the status, which can be a long job later: until then the line says you have written since.
+const ON_YOU = /^(?:(?:waiting|blocked):? (?:for |on )?(?:you|your|the person)\b|needs (?:you|the person)\b)/i;
+const yours = th => (((S.threads.get(th) || {}).posts || []).findLast(x => x.from === "person" && !x.ev) || {}).t || 0;
 
 /** The newest messages: all there is without a status, and what the status can't know yet when they came after it. A chat of a few messages has them all in view, so they are not said twice. */
 function latestOf(th, r, titled, p) {
@@ -70,6 +73,7 @@ function parts(th) {
   // on a phone this panel is a sheet over the chat: it goes, so the message it shows is there to read
   const jump = p.jump; p.jump = id => { leaveSheet(); jump(id); };
   const { intro, items } = r && r.text ? bulletsOf(r) : { intro: "", items: [] };
+  const wrote = yours(th); for (const l of items) l.since = !l.more && l.at > 0 && wrote > l.at && ON_YOU.test(mdPlain(l.text).trim());
   const isNew = l => base > 0 && l.at > base, si = items.findLastIndex(l => STATE.test((topicOf(l.text) || {}).key || ""));
   let sn = si < 0 ? 0 : 1; while (sn && items[si + sn] && items[si + sn].more) sn++;   // a long one is several bullets: they stay together
   const others = si < 0 ? items : items.filter((_, i) => i < si || i >= si + sn);

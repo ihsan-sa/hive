@@ -3372,10 +3372,10 @@ def stop_line_runs(c, st, alive, t=None):
              "Runs you started yourself keep going.", [])
     return did
 
-def left_running(pid):
+def left_running(r):
     """What a Codex run has running besides itself: the commands it left in the background. Codex's own helper (codex-code-mode) isn't one."""
     out = []
-    for q in tree_of(pid)[BOX_SHAPE if box() else 1:]:
+    for q in tree_of(r["pid"])[BOX_SHAPE if box() and not r.get("cli") else 1:]:   # cli: a session an agent started itself, already inside its box
         try: name = Path(f"/proc/{q}/comm").read_text().strip()
         except OSError: continue   # it ended meanwhile
         if not name.startswith("codex"): out.append(name)
@@ -3388,38 +3388,120 @@ def hold_between(name, r, jobs):
     try:
         signal_all(tree, signal.SIGSTOP); end = time.time() + .5
         while time.time() < end and not all(map(is_held, tree)): time.sleep(.005)
-        still = codex_half.between_steps(codex_half.turn(name, r.get("login"), r["out"])) and left_running(r["pid"]) == jobs
+        still = codex_half.between_steps(codex_half.turn(name, r.get("login"), r["out"])) and left_running(r) == jobs
     except Exception as e: half_error(e)
     finally:
         if not still: signal_all(tree, signal.SIGCONT)
     return still
 
+def above(pid):
+    """A process's parents, the nearest first."""
+    out = []
+    try:
+        while (pid := int(proc_stat(pid)[1])) > 1 and pid not in out: out.append(pid)
+    except (OSError, ValueError, IndexError): pass   # one of them has just ended
+    return out
+
+def started_by(pid, st, alive):
+    """The run of the agent whose shell this process came from, by the HIVE_NAME it was started with. None if it has a terminal (then it may be the
+    person's), or if that agent is neither at work nor parked: a service that an agent once started has its name too. Also None if the process, or a
+    script it came from, is older than that run: an earlier one left it behind, and that may have been the person's."""
+    def look(q):
+        try: return (s := proc_stat(q)), set(h2_names(q, s))
+        except (OSError, IndexError): return None, set()   # it has ended, or its environment can't be read
+    s, names = look(pid)
+    if len(names) != 1 or s[4] != "0": return None
+    n = min(names)[8:].decode(errors="replace"); r = alive.get(n) or (st.get("resume") or {}).get(n)
+    began = min([int(s[19]), *(int(t[19]) for t, its in map(look, above(pid)) if its == names)])   # as proc_start gives it
+    return r if isinstance(r, dict) and r.get("boot") == boot_id() and int(r.get("proc") or began + 1) <= began else None
+
+def own_codex_runs(c, st, alive):
+    """The Codex sessions that agents started themselves from a shell (`codex exec`), for stop_half_runs: {line_key(r): r}, each r like a run's record.
+    A session belongs to the agent whose run it is under, and still does when that run has ended (st["own_codex"]). One that was never seen under a
+    run (nohup, setsid) goes by its environment (started_by). Any other is left alone, and stays so. It is the person's once its agent's run is (for_person)."""
+    homes = {home_of(pc): n for n, pc in (c.get("providers") or {}).items() if codex_half.share(c, pc) is not None}
+    found, known, out = codex_half.sessions(homes), st.setdefault("own_codex", {}), {}
+    runs = {r["pid"]: r for r in alive.values() if isinstance(r, dict) and isinstance(r.get("pid"), int) and not run_gone(r)}
+    for pid, (home, f) in found.items():
+        start, up = proc_start(pid), [pid, *above(pid)]; key = f"{pid}x{start}"
+        i = next((i for i, q in enumerate(up) if q in runs), None); run = None if i is None else runs[up[i]]
+        if start is None or run and run.get("harness") == "codex" and not any(q in found for q in up[1:i + 1]): continue   # it has just ended, or is that run itself
+        if (by := run or (None if key in known else started_by(pid, st, alive))):
+            known[key] = {"name": by["name"], "thread": by.get("thread"), "theirs": bool(known.get(key)) and known[key]["theirs"]}
+        else: known.setdefault(key, None)   # left alone, to its end: once the script it came from has ended, it would pass for the present run's
+        if (own := known.get(key)):
+            own["theirs"] = own["theirs"] or for_person(c, st, own["name"], r=by or alive.get(own["name"]) or own)
+            r = {**own, "at": f"own{key}", "pid": pid, "proc": start, "boot": boot_id(), "out": f, "login": home, "provider": homes[home], "harness": "codex", "cli": True}
+            out[line_key(r)] = r
+    for key in [k for k in known if proc_start(int(k.partition("x")[0])) != k.partition("x")[2]]: known.pop(key)
+    return out
+
+def let_go_own(own):
+    """Nobody else looks after these sessions, so none may stay held still: one with a mark that isn't in `own` (the setting is off, or whose it is isn't
+    known any more) goes on, and its mark goes. So does the mark of one that has ended."""
+    for f in (STATE / LINE_DIR).glob("*-own*"):
+        m = re.fullmatch(r".+-own(\d+)x(\d+)", f.name)
+        if not m or f.name in own or any(x.name == f"half-stop-{f.name}" for x in threading.enumerate()): continue
+        if proc_start(int(m[1])) == m[2]: signal_all(tree_of(int(m[1])), signal.SIGCONT)
+        f.unlink(missing_ok=True)
+
+def keep_told(st, told, limit, reset):
+    """Said, so it goes to disk now: a starter that dies later in this pass would say it again. A full disk must not cost the next agent its post."""
+    told[limit] = reset
+    try: save("starter.json", st)
+    except Exception as e: half_error(e)
+
+def tell_own(st, own, did, t):
+    """Nothing starts such a session again, so its agent gets a post (which wakes it, if its run has ended): which, why, until when, and what it can do.
+    One for each reset of a limit: it names the agent's other sessions, and says that new ones stop too."""
+    told = st["half_own_told"] = {k: v for k, v in (st.get("half_own_told") or {}).items() if v > t}
+    for n, name in dict.fromkeys((own[k]["name"], own[k]["provider"]) for k in did if k in own):
+        mine = {k: r for k, r in own.items() if (r["name"], r["provider"]) == (n, name) and not r["theirs"]}
+        (_, o, words), r = next((did[k], mine[k]) for k in mine if k in did)
+        if abs(told.get(limit := f"{n} {name} {o[1]}", 0) - o[2]) < codex_half.SAME_S: continue
+        ids, rest = ([codex_half.id_of(r["out"]) for k, r in mine.items() if (k in did) == x] for x in (True, False))
+        env = "" if r["login"] == str(Path("~/.codex").expanduser()) else f"CODEX_HOME={r['login']} "
+        text = (f"`{n}`: {words}. So I stopped the Codex session{'s' if ids[1:] else ''} you started yourself, between two steps: {', '.join(ids)}. "
+                + (f"{', '.join(rest)} stop{'' if rest[1:] else 's'} after the step {'they are' if rest[1:] else 'it is'} in. " if rest else "")
+                + f"Nothing starts {'them' if ids[1:] or rest else 'it'} again by itself. After the reset, go on with `{env}codex exec resume {ids[0]} \"go on\"`. "
+                + "If you start another one before that, I stop it too. If the work can't wait, give it to a Claude agent.")
+        if thread_note(r.get("thread"), text, to=[f"@{n}"]) is None: post(text, [n], r.get("thread"))
+        keep_told(st, told, limit, o[2])
+
 def stop_half_runs(c, st, alive, t=None):
     """Once half of Codex is used, stop the agents' runs at work on it, each between two of its steps (codex_half.between_steps), so the rest is there
     for the person. The end path parks it in st["resume"] (why "codex_half") with its memory: it goes on in the same session after the reset, or
     on Claude if it was on Codex only because Claude was full. The person's own runs (for_person) are never stopped here. One board line per
-    window. Returns the names stopped."""
+    window. The Codex sessions agents started themselves stop the same way (own_codex_runs), but nothing starts those again: tell_own says so to
+    their agents. Returns the names stopped, and the line_key of each such session."""
     t = time.time() if t is None else t
     runs = {n: r for n, r in alive.items() if isinstance(r, dict) and r.get("harness") == "codex" and r.get("out") and isinstance(r.get("pid"), int) and r["pid"] > 1}
+    own = {}
+    try: own = own_codex_runs(c, st, alive) if codex_half else {}
+    except Exception as e: half_error(e)
+    runs.update(own)
     if codex_half: codex_half.forget({r["out"] for r in runs.values()})
     did = {}
     for n, r in runs.items():
         try:
             if (v := stop_half_run(c, st, n, r, t)): did[n] = v
         except Exception as e: half_error(e)
+    let_go_own(own)
     told = st.setdefault("half_told", {})
-    for name, o, words in {v[0]: v for v in did.values()}.values():
-        if abs(told.get(name, 0) - o[2]) < codex_half.SAME_S: continue
+    for name, o, words in {v[0]: v for n, v in did.items() if n not in own}.values():
+        if abs(told.get(limit := f"{name} {o[1]}", 0) - o[2]) < codex_half.SAME_S: continue
         post(f"{words[0].upper()}{words[1:]}. Agents on it stop after the step they are in, and each carries on by itself then with its memory. "
              "What the person asked for keeps running.", [])
-        told[name] = o[2]
+        keep_told(st, told, limit, o[2])
+    tell_own(st, own, did, t)
     return list(did)
 
-def stop_half_run(c, st, n, r, t):
+def stop_half_run(c, st, key, r, t):
     """stop_half_runs for one run: (provider, its limit, that in words) once the kill has begun, else None. The run's mark says how far a stop got: "hold"
     just before it is held still, "half" just before the kill. So no run stays held: one with a mark that isn't being killed (the starter died in
     between, or something failed) is stopped now if it still should be, and goes on if not (the person has written to it, there is room again)."""
-    if run_gone(r) or is_held(r["pid"], "ZX") or any(x.name == f"half-stop-{n}" for x in threading.enumerate()): return None   # ended, for the end path; or its kill is at work
+    n = r["name"]
+    if run_gone(r) or is_held(r["pid"], "ZX") or any(x.name == f"half-stop-{key}" for x in threading.enumerate()): return None   # ended, for the end path; or its kill is at work
     name = r.get("provider") or "codex"; pc = (c.get("providers") or {}).get(name)
     mark = STATE / LINE_DIR / line_key(r); held = again = line_mark(r)[:1] in (["hold"], ["half"]); did = None
     try:
@@ -3427,19 +3509,20 @@ def stop_half_run(c, st, n, r, t):
             turn = codex_half.turn(name, r.get("login"), r["out"])   # its newest figures too, so before over()
             if (o := codex_half.over(c, name, pc, t)) and not is_warden(n) and not for_person(c, st, n, r=r):
                 words = codex_half.why(o, lambda t: _clock(t, day=True))   # before the stop: with an error in them it could start again at once (half_held), over and over
-                if (ready := codex_half.between_steps(turn)) and (jobs := left_running(r["pid"])) and not held:
+                if (ready := codex_half.between_steps(turn)) and (jobs := left_running(r)) and not held:
                     turn.waits = turn.waits or t; ready = t - turn.waits >= codex_half.BACKGROUND_S
                 if ready:
                     write_whole(mark, f"hold {int(t)} {name}", sync=False); held = True
                     if hold_between(name, r, jobs):
                         write_whole(mark, f"half {int(t)} {name}", sync=False)
-                        threading.Thread(target=kill_tree, args=(r["pid"],), name=f"half-stop-{n}", daemon=True).start()
+                        threading.Thread(target=kill_tree, args=(r["pid"],), name=f"half-stop-{key}", daemon=True).start()
                         did = (name, o, words)
     except Exception as e: half_error(e)
     if not did:
         if held: signal_all(tree_of(r["pid"]), signal.SIGCONT); mark.unlink(missing_ok=True)   # in this order: with the mark still there the next pass tries again
         return None
-    try: log(event="half_stop", name=n, provider=name, login=r.get("login"), thread=r.get("thread"), minutes=o[1], **({"again": True} if again else {}))
+    try: log(event="half_stop_own" if r.get("cli") else "half_stop", name=n, provider=name, login=r.get("login"), thread=r.get("thread"), minutes=o[1],
+             **({"session": codex_half.id_of(r["out"])} if r.get("cli") else {}), **({"again": True} if again else {}))
     except Exception as e: half_error(e)
     return did
 

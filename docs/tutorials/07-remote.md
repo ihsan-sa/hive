@@ -72,7 +72,7 @@ Good for the whole app from anywhere, on any device, and for letting other peopl
 
 1. Set up a Cloudflare Tunnel from the machine to `http://127.0.0.1:PORT`, on a hostname such as `hive.example.com`. An agent can help you with this, but do the sign-ins yourself.
 2. Create a Cloudflare Access application on that hostname, and allow only your own email. Prefer a Google or similar sign-in with 2-step verification over emailed codes, because anyone who gets into your mailbox can read the codes.
-3. On the machine itself, open **Settings**, then **Access from outside**. Enter the hostname, the Access team domain, the application's audience tag and your email. Type these yourself: an agent's tools can refuse your account's address.
+3. On the machine itself, open **Settings**, **Devices and sign-in**, then **Access from outside**. Enter the hostname, the Access team domain, the application's audience tag and your email. Type these yourself: an agent's tools can refuse your account's address.
 4. Tick only what you need. It's read-only until you tick more. **Post as you** lets you give agents orders from outside, and so can anyone else with that sign-in.
 
 To let other people in, name them under **People with full access** or **People with limited access**. With limited access they can read, chat and stop agents. With full access they can do everything, and it changes to limited after 30 minutes with no clicks or typing (the badge at the top turns orange and says Limited). Once you've named anyone, the ticks don't apply, and everyone else is refused.
@@ -91,7 +91,7 @@ Make two new applications in Cloudflare. Don't change the one you already have, 
 2. For links anyone can open, make a new application for your hostname with the path `s/*`. Don't leave the path empty: an empty path covers your whole Hive. Add a policy with the action **Bypass** that includes **Everyone**. Use Bypass on this path only: Cloudflare asks nobody to sign in there, and it doesn't log the visits.
 3. For links to people you name, make another new application for your hostname with the path `si/*`. Don't leave this path empty either. Add a policy with the action **Allow** that includes **Everyone**, and choose **One-time PIN** as the way to sign in. Cloudflare emails each person a code, and your Hive checks that the link is for them. If One-time PIN isn't offered, add it first under **Integrations**, **Identity providers**.
 4. Open each application again and copy its **Application Audience (AUD) Tag**, under **Additional settings**.
-5. On the machine itself, open **Settings**, **Access from outside**, **Address for share links**. Paste both tags with a space between them, and choose **Save share address**.
+5. On the machine itself, open **Settings**, **Devices and sign-in**, **Access from outside**, **Address for share links**. Paste both tags with a space between them, and choose **Save share address**.
 6. Open your plain address in a private window. It must still ask you to sign in as it did before, and a code sent to an email that isn't on your list must not get in. If it does, delete both new applications and check the policies of the first one.
 7. Make a link with **Share this result** and open it in a private window to check.
 
@@ -104,7 +104,7 @@ To stop, delete the tags in Settings and save, then delete the two applications 
 Tailscale can give your links for anyone a free public address. It calls this [Funnel](https://tailscale.com/kb/1223/funnel). The people you send a link to don't need Tailscale. We've tested this with a stand-in for Tailscale, but not yet with a real public address.
 
 1. Install [Tailscale](https://tailscale.com/download) on the machine your Hive runs on, and sign in. On Windows and a Mac it [goes inside your Hive's own Linux system](#tailscale-on-windows-and-a-mac).
-2. On the machine itself, open **Settings**, **Access from outside**, **Address for share links**. Look at the list of links for anyone. They will all open from the internet, so turn off any you don't want open. Then choose **Turn on**.
+2. On the machine itself, open **Settings**, **Devices and sign-in**, **Access from outside**, **Address for share links**. Look at the list of links for anyone. They will all open from the internet, so turn off any you don't want open. Then choose **Turn on**.
 3. Run the command it shows in a terminal on that machine. The first time, Tailscale may show a link to allow Funnel. Open it and agree.
 4. Choose **Check again**. New links for anyone now use the public address. A new address [can take up to 10 minutes](https://tailscale.com/kb/1223/funnel) to open for other people.
 

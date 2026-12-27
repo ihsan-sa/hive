@@ -30,6 +30,7 @@ def _int(lo, hi, step=1):
     return lambda v: type(v) is int and lo <= v <= hi and v % step == 0
 def _is(rx): return lambda v: isinstance(v, str) and bool(rx.fullmatch(v))
 def _text(n): return lambda v: isinstance(v, str) and len(v) <= n and bool(PLAIN.fullmatch(v)) and bool(v.strip())
+def _say(n): return lambda v: isinstance(v, str) and len(v) <= n and v.isprintable() and bool(v.strip())   # for the owner alone, in their language: the factory never gets it
 def _list(n, one): return lambda v: isinstance(v, list) and 1 <= len(v) <= n and all(one(x) for x in v)
 OPTIONS = {
     "qty": (_int(5, 1000, 5), "a number of boards, 5 to 1000 in fives"),
@@ -45,8 +46,22 @@ OPTIONS = {
     "dnp": (lambda v: _list(50, _is(re.compile(r"[A-Za-z0-9_+.-]{1,12}(,[A-Za-z0-9_+.-]{1,12})*")))(v) and sum(map(len, v)) <= 1000, "a list of BOM rows' designators, [\"U15,U16\", \"R3\"]"),
     "desc": (_list(2, _text(60)), "one or two product description lines"),
     "shipTo": (lambda v: _text(60)(v) and not re.search(r"\d", v), "a country, no street or postal code"),
+    "asks": (_say(200), "one plain sentence for the owner on what the remark asks the factory to do, with no part numbers and no words only an engineer knows"),
+    "rest": (lambda v: _list(6, lambda x: isinstance(x, dict) and set(x) == {"what", "cost", "why"} and _say(40)(x["what"]) and _say(90)(x["why"])
+                             and type(x["cost"]) in (int, float) and 0 <= x["cost"] < 1e6)(v),
+             "what the owner pays that the cart's total leaves out, a list of up to 6 {\"what\": \"Shipping\", \"cost\": 50, \"why\": \"the factory adds it at checkout\"}: shipping, tax and customs, "
+             "and work the button can't order such as loading the program; each cost is your estimate, a number in the card's own currency, and the card's --total is everything together in the owner's money"),
 }
 NEEDED = ("qty", "pcbaQty", "type", "side", "desc", "shipTo")    # what the factory's form would otherwise pick itself, and the owner would pay for or declare to customs
+
+SAID = ("asks", "rest")      # what the card tells the owner beside the cart's total and the note. Only a new package has to have them: one packed before they were there can still be filled
+
+def told(opts, card):
+    """The two prices on the card have to add up for the owner (owner test, run 4): the cart's in the factory's money, and the agent's for everything."""
+    for k in SAID:
+        if k not in opts and (k == "rest" or opts.get("remark")): raise Bad(f"option {k} is missing: {OPTIONS[k][1]}")
+    total = re.match(r"\D*([\d,]+(?:\.\d+)?)", str(card.get("total") or "")); rest = sum(x["cost"] for x in opts["rest"])
+    if total and rest >= float(total[1].replace(",", "")): raise Bad(f"option rest comes to {rest:g}, and the card's total is {card['total']}: the total has to be everything together, the cart and the rest, in the owner's money")
 
 def options(o):
     if not isinstance(o, dict): raise Bad("the options are one JSON object")
@@ -332,7 +347,7 @@ def pack(name, oid, opts, files):
         c = card_of(oid)
         if not waits(c): raise Bad(f"{oid} isn't waiting for the owner (it is {c.get('state_words') or 'unknown'}); move it to waiting first")
         if not re.search(r"\bjlc", str(c.get("shop")), re.I): raise Bad(f"{oid} isn't a JLCPCB order")
-    mine()
+    mine(); told(opts, card_of(oid))
     if not _readers.acquire(timeout=2 * READ_S): raise Bad("other packages are being checked; try again in a minute")
     try: facts, files = boxed_read(files, opts.get("dnp", ()))
     finally: _readers.release()
