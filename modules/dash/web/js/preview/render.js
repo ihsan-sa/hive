@@ -246,7 +246,7 @@ export async function render(it, { source, mode, signal } = {}) {
   if (k === "guide" && !source && can("files")) {   // a build step by step in 3D; its parts are a project's GLB, read the way the 3D tab reads one
     const { mesh, glbUrl } = await import("./model3d.js");
     const model = async path => { const r = await fetch(glbUrl(await mesh({ path }, signal)), { signal }); if (!r.ok) throw new Error(said(r.status)); return r.arrayBuffer(); };
-    return { node: (await import("./guide.js")).guideView(it, { signal, read: async () => (await textOf(it, signal)).t, model }), source: true };
+    return { node: (await import("./guide.js")).guideView(it, { signal, read: async () => (await textOf(it, signal)).t, open: async kb => (await textOf({ kb }, signal)).t, model }), source: true };
   }
   if ((k === "model3d" || k === "chip") && !source) return noPreview(it, S.offline ? "Drawings need a connection to your Hive." : fullOver() ? ["Full mode has ended. Sign in again to see the drawing.", " ", backBeside()] : can("files") ? "This drawing doesn't show here." : "Your sign-in can't show drawings.");
   if (k === "kicad" || k === "model3d" || k === "plot" || k === "gerber") k = "code"; else if (k === "guide") k = "json";

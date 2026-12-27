@@ -8,12 +8,12 @@ export default {
   "Looking for a release": "Buscando una versión",
   "Updating": "Actualizando",
   "Updating now.": "Actualizando ahora.",
-  "It goes in by itself once it has been out for 12 hours, at most one a day.": "Se instala sola cuando lleva 12 horas publicada, como mucho una al día.",
+  "It installs automatically 12 hours after its release, at most one a day.": "Se instala sola cuando lleva 12 horas publicada, como mucho una al día.",
   "This is the newest.": "Esta es la más reciente.",
   "Last try:": "Último intento:",
   "On: nothing moves by itself.": "Activada: nada se mueve solo.",
-  "your Hive lives in a folder of your own account, so it doesn't start a multi-GB speech build there by itself. Ask an agent to set up voice calls if you want them.":
-    "tu Hive vive en una carpeta de tu propia cuenta, así que no empieza ahí por sí solo una compilación de voz de varios GB. Pide a un agente que configure las llamadas de voz si las quieres.",
+  "your Hive is installed in your own account, and the speech software takes several GB. Ask an agent to set up voice calls if you want them.":
+    "tu Hive está instalado en tu propia cuenta y el software de voz ocupa varios GB. Pide a un agente que configure las llamadas de voz si las quieres.",
   "voice calls need Linux.": "las llamadas de voz necesitan Linux.",
   "this Hive was installed without its background service, which runs the calls.": "este Hive se instaló sin su servicio en segundo plano, que es el que hace las llamadas.",
   "it was turned off when this Hive was installed.": "se desactivó al instalar este Hive.",
@@ -77,8 +77,8 @@ export default {
   "% used": "% usado",
   "Usage limit": "Límite de uso",
   "where new work stops": "donde se detiene el trabajo nuevo",
-  "Your Claude account has a limit for the week and a shorter one for every 5 hours. If one fills up, your Hive takes a break until it refills.":
-    "Tu cuenta de Claude tiene un límite semanal y otro más corto cada 5 horas. Si uno se llena, tu Hive se toma un descanso hasta que se recarga.",
+  "Your Claude account has a weekly limit and a 5-hour limit. When either is used up, your Hive is paused until it refills.":
+    "Tu cuenta de Claude tiene un límite semanal y otro de 5 horas. Cuando se agota uno de los dos, tu Hive queda en pausa hasta que se recarga.",
   "Refills": "Se recarga",
   "These 5 hours": "Estas 5 horas",
   "Your Hive works through this account.": "Tu Hive trabaja con esta cuenta.",
@@ -342,7 +342,7 @@ export default {
   "Danger": "Peligro",
   "Disabled": "Desactivado",
   "Session limit": "Límite de sesión",
-  "How many agents run at once. Empty means no limit.": "Cuántos agentes funcionan a la vez. Vacío significa sin límite.",
+  "How many agents run at once. Leave it empty for no limit.": "Cuántos agentes funcionan a la vez. Déjalo vacío para no poner límite.",
   "Find": "Buscar",
   "Filter by agent, thread or words": "Filtrar por agente, hilo o palabras",
   "Section heads": "Encabezados de sección",

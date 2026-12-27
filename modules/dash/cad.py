@@ -1105,7 +1105,7 @@ def real_last(f, ref, key):
 
 
 def pcb_ray(f, key, who, view, step):
-    """The board as its Real look shows it, ray-traced from where the 3D view of the page WHO rests: {f, more}, or None while it is being drawn (pcbray.py). KEY: the
+    """The board as its Real look shows it, ray-traced from where the 3D view of the page WHO rests: {f, more}, {busy} while the graphics card is full, or None while it is being drawn (pcbray.py). KEY: the
     model.glb that page shows. VIEW: the picture's width and height, then the eye and what it looks at, in the GLB's axes but in mm and from the board's middle height."""
     f = Path(f); v = [float(x) for x in view.split(",")]
     if len(v) != 8 or not all(abs(x) < 1e5 for x in v) or not all(16 <= x <= 4096 for x in v[:2]) or not re.fullmatch(r"[a-z0-9]{1,20}", who): raise ValueError("bad view")

@@ -24,6 +24,7 @@ export default {
   "Ink from the whiteboard": "व्हाइटबोर्ड की स्याही",
   "Nothing to paste": "चिपकाने के लिए कुछ नहीं",
   "That picture couldn't be made": "वह चित्र बनाया नहीं जा सका",
+  "Your picture is ready": "आपका चित्र तैयार है",
   "This picture is kept only until the page closes: send it before then": "यह चित्र पेज बंद होने तक ही रहेगा: उससे पहले भेज दें",
   "That picture couldn't be read": "वह चित्र पढ़ा नहीं जा सका",
   "Orange": "नारंगी",

@@ -50,7 +50,7 @@ export default {
             button("Kill", () => {}, { kind: "quiet", size: "s", tone: "bad" }), button("Danger", () => {}, { kind: "danger" }), button("Disabled", () => {}, { disabled: true }),
             seg([["1h", "1h"], ["6h", "6h"], ["24h", "24h"], ["all", "All"]], V.seg, k => { V.seg = k; ctx.update(); }, { label: "Window" }),
             button("Open a confirm window", () => confirm({ title: "Kill a6a89?", kind: "danger", ok: "Kill a6a89", typed: "a6a89", body: ["This ends the run right away. Type the code to enable the button."], onOk: async () => { throw Error("this is the system page"); } }))),
-          h("div", { class: "cols sys-gap" }, field("Session limit", input({ type: "number", value: "40" }), "How many agents run at once. Empty means no limit."), field("Find", input({ type: "search", placeholder: "Filter by agent, thread or words" })))),
+          h("div", { class: "cols sys-gap" }, field("Session limit", input({ type: "number", value: "40" }), "How many agents run at once. Leave it empty for no limit."), field("Find", input({ type: "search", placeholder: "Filter by agent, thread or words" })))),
         section({ title: "Section heads", note: "two levels, one component: section() in kit.js" },
           h("div", { class: "stack" },
             section({ title: "Level 1: a part of a long page", note: "Settings groups, website parts, guide h2", level: 1 }, h("p", { class: "muted" }, "The larger title, no rule. Use it where a page has parts someone scans for.")),

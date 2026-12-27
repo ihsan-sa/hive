@@ -45,17 +45,29 @@ function linkRowOf(l, env) {
   return row;
 }
 
+/** Hands a file to the device's share sheet, where that is how files are kept (a phone or a tablet: an app on a phone's home
+ *  screen can't follow a download link). "shared"; "cancelled"; "late" when the last tap was too long ago for the browser to open it,
+ *  so ask for another; "" when there is no share sheet here or it failed: save the file with download(). */
+export async function shareFile(file, title) {
+  if (!file || !matchMedia("(pointer: coarse)").matches || !navigator.canShare?.({ files: [file] })) return "";
+  try { await navigator.share(title ? { files: [file], title } : { files: [file] }); return "shared"; }
+  catch (e) { return { AbortError: "cancelled", NotAllowedError: "late" }[e?.name] || ""; }
+}
+/** Saves a blob to the downloads under that name. */
+export function download(blob, name, keepMs = 5000) {
+  const u = URL.createObjectURL(blob), a = h("a", { href: u, download: name, hidden: "" });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), keepMs);
+}
+
 // A built page ({ html, name }) to the person: a phone hands the file to its share sheet (Messages, Mail, Files); a computer, or a
 // phone that says no, saves it to downloads. Returns what the window says.
 async function saveFile(r) {
   const file = typeof File === "function" ? new File([r.html], r.name, { type: "text/html" }) : null;
-  if (file && matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: r.name }); return `Shared ${r.name}. It is a single page that works offline.`; }
-    catch (e) { if (e?.name === "AbortError") return "Not shared."; }
-  }
-  const u = URL.createObjectURL(new Blob([r.html], { type: "text/html;charset=utf-8" }));
-  const a = h("a", { href: u, download: r.name }); document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(u), 5000);
+  const did = await shareFile(file, r.name);
+  if (did === "shared") return `Shared ${r.name}. It is a single page that works offline.`;
+  if (did === "cancelled") return "Not shared.";
+  download(new Blob([r.html], { type: "text/html;charset=utf-8" }), r.name);
   return `Saved as ${r.name} in your downloads. It is a single page that works offline.`;
 }
 

@@ -1068,7 +1068,7 @@ async function board3dPane(st, { signal, go, was, last = false }) {
     realFirst: true, real: async () => {
       if (r.older && !r.look) throw Error("the last model has no Real look");   // the newest gets one
       const q = await m.mesh({ ...which, real: 1, ...(r.older ? { last: 1, key: r.key } : {}) }), url = f => API + "bin?" + new URLSearchParams({ key: q.key, f });
-      const ray = async (view, step, who, stop) => { const p = await m.mesh({ ...which, key: q.key, who, ray: view, step }, stop); return p.f ? { src: url(p.f), more: p.more } : null; };
+      const ray = async (view, step, who, stop) => { const p = await m.mesh({ ...which, key: q.key, who, ray: view, step }, stop); return p.f ? { src: url(p.f), more: p.more } : p.busy ? p : null; };
       return { ...q, top: url(q.top), bot: url(q.bot), ray: q.ray && ray };
     },
     onAim: on => { st.aim = on; },

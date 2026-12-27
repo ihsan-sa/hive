@@ -562,7 +562,10 @@ Agents' posts:
 {posts}
 """
 
-LEFT = re.compile(r"\b(left( to| over|:)|what is left|remaining|remains|not (yet )?(done|finished)|still (needs?|open|to do|missing|broken|fails)|todo|to-do|next steps?|nobody (is|has|took)|no one (is|has)|someone (should|needs|has to)|waits? on|waiting on|unfinished|follow-?ups?|open questions?|outstanding|not implemented|deferred|punted|out of scope|didn.t get to|ran out of)\b", re.I)
+LEFT = re.compile(r"\b(left( to| over|:)|what is left|remaining|remains|not (yet )?(done|finished)|still (needs?|open|to do|missing|broken|fails)|todo|to-do|next steps?|nobody (is|has|took)|no one (is|has)|someone (should|needs|has to)|waits? on|waiting on|unfinished|follow-?ups?|open questions?|outstanding|not implemented|deferred|punted|out of scope|didn.t get to|ran out of"
+                  # 12-27, plain wording: of 40 closes whose own post named a missing part, 14 got past the words above and 34 get past with these, for 1.4 times the posts (thread 1223224133b8)
+                  r"|untried|untested|unchecked|unverified|for now|partly|one (part|thing|piece) (isn.t|is not|is still)|the rest (of|is|waits)|I.m (still )?(fixing|testing|working on)|I have a fix|(is|are) (redoing|still working|working on)|keeps working"
+                  r"|still (slow|untried|takes?|says?|turn\w+|gets?|feels?|shows?|can|has|have|is|are|the|a))\b", re.I)
 NOT_AGENTS = ("person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router")
 
 def agent_posts(posts, since=""):
@@ -588,7 +591,6 @@ def cmd_leftovers(a):
     todo = agent_posts(posts, since)
     if not todo:
         print("no new agent posts that speak of something left")
-        if not a.dry and not a.no_close: close_leftovers(a)
         return
     by_id = {p["id"]: p for p in posts if p.get("id")}
     added = 0; cost = 0.0
@@ -611,23 +613,8 @@ def cmd_leftovers(a):
             append_new(rec); items[rec["id"]] = rec; added += 1; print("+ " + fmt(rec))
         save_cursor(left_at=b[-1]["at"], left_post=b[-1]["id"], left_run=iso())
     if not a.dry: print(f"{added} leftovers filed from {len(todo)} posts, ${cost:.2f}")
-    if not a.dry and not a.no_close: close_leftovers(a)
-
-def owner_finished(e, by):
-    """The id of a later post by the leftover's own owner whose last line starts `Done:`: the agent that said it was left has since closed its thread, so the remainder was optional."""
-    if e.get("by") != "leftovers" or not e.get("owner"): return None
-    for p in by.get(e.get("thread") or e.get("post"), []):
-        if p.get("from") == e["owner"] and p.get("at", "") > (e.get("when") or "") and p.get("id") != e.get("post"):
-            lines = [l.strip() for l in str(p.get("text", "")).strip().splitlines() if l.strip()]
-            if lines and lines[-1].startswith("Done:"): return p["id"]
-    return None
-
-def close_leftovers(a):
-    """Drop the leftovers whose owner has finished. What later posts say about the others is read by `reconcile`, which the timer runs next."""
-    by = thread_posts(board())
-    for e in open_items(ledger()):
-        if e.get("kind") == "leftover" and e.get("status") in ("open", "owned") and (pid := owner_finished(e, by)):
-            set_status(e["id"], "dropped", why=f"its owner {e['owner']} ended post {pid} with Done: after filing it; the remainder was optional"); print(f"= {e['id']} dropped: owner finished in {pid}")
+# No leftover is dropped because its owner later ended a post with `Done:` (the rule of 11-07, gone 12-27): of 36 such drops in a week, 17 were on a Done:
+# written before the part was even filed, and the later ones were about other work in the same thread. `reconcile` reads what later posts say of the part.
 
 def login_dir(skip=(), room_only=False):
     """The Claude login with the most weekly room, or the first with room in the person's order (login_order.json), judged the way the
@@ -1122,7 +1109,7 @@ def main(argv=None):
     sp = ap.add_subparsers(required=True)
     p = sp.add_parser("list"); p.add_argument("--open", action="store_true"); p.add_argument("--all", action="store_true"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_list)
     p = sp.add_parser("leftovers", help="file what agents' posts say is left undone (kind leftover)"); p.add_argument("--all", action="store_true"); p.add_argument("--hours", type=float, default=24, help="first run: how far back")
-    p.add_argument("--model", default="sonnet"); p.add_argument("--dry", action="store_true"); p.add_argument("--limit", type=int, default=0); p.add_argument("--no-close", action="store_true", help="skip reconciling open leftovers"); p.set_defaults(f=cmd_leftovers)
+    p.add_argument("--model", default="sonnet"); p.add_argument("--dry", action="store_true"); p.add_argument("--limit", type=int, default=0); p.set_defaults(f=cmd_leftovers)
     p = sp.add_parser("check"); p.add_argument("--json", action="store_true"); p.add_argument("--after", type=float, default=MOVING_S / 3600, help="hours idle")
     p.add_argument("--stale", type=float, default=STALE_S / 86400, help="days open after which an ask is listed even in a busy thread"); p.add_argument("--unowned", type=float, default=UNOWNED_S / 3600, help="hours open with no owner after which an ask is listed even in a busy thread"); p.add_argument("--limit", type=int, default=15); p.set_defaults(f=cmd_check)
     p = sp.add_parser("show"); p.add_argument("id"); p.set_defaults(f=cmd_show)

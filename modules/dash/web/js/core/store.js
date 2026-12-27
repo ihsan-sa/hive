@@ -31,7 +31,7 @@ export const S = {
 const prefKey = k => (document.body.classList.contains("dt-page") ? "tv:" : "") + k;
 export const onTV = () => document.body.classList.contains("dt-page");
 export function getPref(k, dflt) { try { const v = localStorage.getItem(prefKey(k)); return v == null ? dflt : JSON.parse(v); } catch (e) { return dflt; } }
-export const setPref = (k, v) => localStorage.setItem(prefKey(k), JSON.stringify(v));
+export const setPref = (k, v) => { try { localStorage.setItem(prefKey(k), JSON.stringify(v)); } catch (e) {} };   // no room to keep it: the page goes on
 // Showing the chats kept on this device (S.offline, E207): reading only, since nothing could reach the Hive.
 // A read-only guest (mode "view", dash.py person_can) gets the prompt box drawn as for "post", so they see the whole Hive; what they send is
 // stopped in post() below and refused by the server whatever the page does.
@@ -74,7 +74,7 @@ const STORE_READS = /^\/api\/(live|log|board|old-parts|approvals|feedback-drafts
 // until one answers. Other reads have no limit: some take minutes by design (a 3D model, a search of the notes).
 const LIMITED = /^\/api\/(live|log|board|approvals|feedback-drafts|app|thread-names|thread-meta|thread-status|agent-status)$/, LIMIT = 20e3;
 let limit = LIMIT;
-async function timed(u, o) {
+export async function timed(u, o) {
   const ac = new AbortController(), ms = limit; let t = 0, late = false;
   const arm = () => { clearTimeout(t); t = setTimeout(() => { late = true; ac.abort(); }, ms); };
   const s = o.signal, stop = () => ac.abort(s.reason);

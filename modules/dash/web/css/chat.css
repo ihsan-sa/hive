@@ -127,6 +127,17 @@
 .rc-fig:not([data-full])>.rc-bar:not(:has(.rc-ttl)) .rc-tools{border-radius:var(--r-m);padding:1px}
 .rc-fig:is(:hover,:focus-within):not([data-full])>.rc-bar:not(:has(.rc-ttl)) .rc-tools,
 .rc-fig:not([data-full])>.rc-bar:not(:has(.rc-ttl)) .rc-tools:has([aria-pressed=true],[data-artclose]:not([hidden]),[data-ok]){background:var(--surface);box-shadow:0 0 0 1px var(--line),var(--e1)}
+/* a figure narrower than its tools (a small window, or 400 % zoom): one row as wide as the figure that scrolls, Full screen first; it ran off the page's left edge */
+@media (hover:hover){@container (max-width:500px){
+  .rc-fig:not([data-full])>.rc-bar:not(:has(.rc-ttl)){max-width:100%}
+  .rc-fig:not([data-full])>.rc-bar:not(:has(.rc-ttl)) .rc-tools{justify-content:flex-start;overflow-x:auto;scrollbar-width:none}
+  .rc-fig:not([data-full])>.rc-bar:not(:has(.rc-ttl)) .rc-tools>*{flex:none}
+  .rc-fig:not([data-full])>.rc-bar:not(:has(.rc-ttl)) .rc-tools>[data-fs]{order:-1}
+}}
+/* a table: its headings stay on top while you scroll and pressing one sorts, so the tools sit just above it (they were under the headings, where a mouse couldn't see or press them) */
+@media (hover:hover){.rc-fig[data-block=csv]:not([data-full],[data-folded]):not(:has(.rc-ttl)){overflow:visible}
+  .rc-fig[data-block=csv]:not([data-full],[data-folded])>.rc-bar:not(:has(.rc-ttl)){top:auto;bottom:100%;z-index:2}
+  .rc-fig[data-block=csv]:not(:hover,:focus-within,[data-full],[data-folded])>.rc-bar:not(:has(.rc-ttl)){pointer-events:none}}   /* out of sight, they don't take a press meant for the line above */
 /* touch: Full screen always shows there, so a card over the drawing would hide a corner of it. The bar sits in its own short row instead, as plain text. */
 @media (hover:none){.rc-fig:not([data-full])>.rc-bar:not(:has(.rc-ttl)){position:static;justify-content:flex-end;margin-bottom:2px}
   .rc-fig:not([data-full])>.rc-bar:not(:has(.rc-ttl)) .rc-tools{background:none!important;box-shadow:none!important}}

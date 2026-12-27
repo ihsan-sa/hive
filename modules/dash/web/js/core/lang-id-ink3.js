@@ -24,6 +24,7 @@ export default {
   "Ink from the whiteboard": "Tinta dari papan tulis",
   "Nothing to paste": "Tidak ada yang bisa ditempel",
   "That picture couldn't be made": "Gambar itu tidak bisa dibuat",
+  "Your picture is ready": "Gambarmu sudah siap",
   "This picture is kept only until the page closes: send it before then": "Gambar ini hanya tersimpan sampai halaman ditutup: kirim sebelum itu",
   "That picture couldn't be read": "Gambar itu tidak bisa dibaca",
   "Orange": "Oranye",

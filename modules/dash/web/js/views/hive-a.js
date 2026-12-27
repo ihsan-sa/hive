@@ -123,7 +123,7 @@ function agentLi(a, { waits, t }, helpers, ctx, also) {
         a.thread ? [" · in ", talk(a.thread)] : null,
         model ? h("span", { class: "meta now-model" }, " · " + model) : null,   // the person asked for the model in the list (11062230cb09)
         also && also.length ? " · also on " + also.join(", ") : null,
-        asks ? h("span", { class: "hv-asks" }, " · waits on you") : null,
+        asks ? h("span", { class: "hv-asks" }, " · waiting for you") : null,
         tone === "gone" ? " · process gone" : null)),
     h("span", { class: "hv-up" }, dur(t - a.since * 1e3)),
     h("span", { class: "hv-acts" }, asks ? button("Answer", null, { cls: "hv-btn hv-primary now-answer", href: threadHref(a.thread) }) : null,
@@ -564,19 +564,19 @@ const STALE = "Couldn't refresh, so this shows what it read last. It keeps tryin
 /** A refresh that failed after a good read: said above what the tab read last, as the classic pages say it (rootwarden.js, ledger.js). */
 const stale = (key, ...rs) => (rs.some(r => r && r.failed && r.data) ? h("div", { "data-key": key }, staleNote(STALE)) : null);
 // ---- History: who started whom, what's still owed, how runs ended ----
-const ASK = { open: "nobody on it yet", owned: "in hand", held: "held", person: "waits on you" };
-const GRADE = { delivered: "delivered", partial: "partial", nothing: "nothing", silent: "silent", quiet: "quiet", not_asked: "not asked" };
+const ASK = { open: "no agent yet", owned: "with an agent", held: "on hold", person: "waiting for you" };
+const GRADE = { delivered: "done", partial: "partly done", nothing: "not done", silent: "posted nothing", quiet: "no reply needed", not_asked: "not counted", not_run: "hit a usage limit" };
 const isoAt = s => { const x = Date.parse(s || ""); return Number.isFinite(x) ? x : null; };
 function owed(ctx) {
   const P = read("/api/progress", 60000, ctx), V = P.data;
   if (!V) return P.failed ? null : h("p", { class: "hv-none", "data-key": "h:owed" }, "Reading the asks…");
   const asks = (V.asks || []).filter(a => ASK[a.status]), n = k => asks.filter(a => a.status === k).length;
-  const c = (V.outcomes && V.outcomes.counts) || {}, graded = (c.delivered || 0) + (c.partial || 0) + (c.nothing || 0) + (c.quiet || 0);
+  const c = (V.outcomes && V.outcomes.counts) || {}, graded = (c.delivered || 0) + (c.partial || 0) + (c.nothing || 0) + (c.silent || 0);
   const list = asks.slice().sort((a, b) => (b.status === "person") - (a.status === "person") || (b.status === "open") - (a.status === "open") || (isoAt(b.when) || 0) - (isoAt(a.when) || 0)).slice(0, 6);
   return h("section", { class: "hv-sec", "data-key": "h:owed" }, h("h3", null, "What you asked for"),
-    h("div", { class: "hv-figs" }, fig("h1", "Still owed", int(asks.length), `${int(n("owned"))} in hand · ${int(n("held"))} held`),
-      fig("h2", "Wait on you", int(n("person")), "asks back to you"), fig("h3", "Nobody on it", int(n("open")), "not taken yet"),
-      graded ? fig("h4", "Runs that delivered", Math.round(100 * (c.delivered || 0) / graded) + "%", `of ${int(graded)} graded`) : null),
+    h("div", { class: "hv-figs" }, fig("h1", "Not done yet", int(asks.length), `${int(n("owned"))} with an agent, ${int(n("held"))} on hold`),
+      fig("h2", "Waiting for you", int(n("person"))), fig("h3", "No agent yet", int(n("open"))),
+      graded ? fig("h4", "Did what was asked", Math.round(100 * (c.delivered || 0) / graded) + "%", `of ${plural(graded, "run")} in the last day`) : null),
     list.length ? h("ul", { class: "hv-owed" }, list.map(a => h("li", { "data-key": "a:" + a.id },
       h("span", { class: "hv-line" }, h("span", { class: "hv-askt", title: a.ask || null }, labelCodes(hereTimes(firstSentence(a.ask || "")) || "An ask")), a.thread ? [" · ", talk(a.thread)] : null),
       h("span", { class: "hv-uword", "data-tone": a.status === "person" ? "warn" : a.status === "open" ? "bad" : null }, ASK[a.status])))) : null);
@@ -591,7 +591,7 @@ function historyTab(ctx) {
   if (F.history) {
     const P = R["/api/progress"] || {}, rec = ((P.data && P.data.outcomes && P.data.outcomes.recent) || []).slice(0, 20);
     out.push(h("div", { class: "hv-more-body", "data-key": "h:more" },
-      rec.length ? h("section", { class: "hv-sec", "data-key": "h:graded" }, h("h3", null, "Latest graded runs"), h("ul", { class: "hv-reqs" }, rec.map(r => { const at = isoAt(r.ended);
+      rec.length ? h("section", { class: "hv-sec", "data-key": "h:graded" }, h("h3", null, "What the latest runs got done"), h("ul", { class: "hv-reqs" }, rec.map(r => { const at = isoAt(r.ended);
         return h("li", { "data-key": "g:" + r.name + r.ended }, h("time", null, at ? whenAt(at) : ""), h("span", { class: "hv-uword", "data-tone": r.grade === "delivered" ? "good" : r.grade === "partial" ? "warn" : r.grade === "nothing" || r.grade === "silent" ? "bad" : null }, GRADE[r.grade] || r.grade),
           h("span", { class: "hv-line" }, h("a", { href: agentHref(r.name), title: codeTip(r.name) }, whoName(r.name)), r.why ? " · " + labelCodes(hereTimes(firstSentence(r.why))) : null)); }))) : null,
       h("section", { class: "hv-sec", "data-key": "h:ledger" }, h("h3", null, "Latest steps"),

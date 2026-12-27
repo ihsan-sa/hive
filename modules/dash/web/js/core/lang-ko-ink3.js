@@ -24,6 +24,7 @@ export default {
   "Ink from the whiteboard": "화이트보드의 잉크",
   "Nothing to paste": "붙여넣을 것이 없습니다",
   "That picture couldn't be made": "이미지를 만들 수 없습니다",
+  "Your picture is ready": "이미지가 준비되었습니다",
   "This picture is kept only until the page closes: send it before then": "이 이미지는 페이지를 닫을 때까지만 보관됩니다. 그 전에 보내세요",
   "That picture couldn't be read": "이미지를 읽을 수 없습니다",
   "Orange": "주황",

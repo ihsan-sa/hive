@@ -16,16 +16,16 @@ const globs = l => { const r = [].concat(l || []).map(g => new RegExp("^" + g.re
 const cad = a => [a[0] / 1000, a[2] / 1000, -a[1] / 1000];   // CAD mm, Z up, to the scene's metres, Y up
 const safeUrl = u => /^https:\/\//.test(u || "") ? u : null;
 
-export function guideView(it, { signal, read, model } = {}) {
+export function guideView(it, { signal, read, open, model } = {}) {
   const root = h("div", { class: "gd" }, h("p", { class: "gd-wait meta" }, tr("Opening the guide…")));
   (async () => {
     const g = JSON.parse(await read()); if (!g.guide || !Array.isArray(g.steps)) throw new Error(tr("this file isn't a guide"));
-    if (signal?.aborted) return; root.replaceChildren(player(g, it, { signal, model }));
+    if (signal?.aborted) return; root.replaceChildren(player(g, it, { signal, open, model }));
   })().catch(e => { if (!signal?.aborted) root.replaceChildren(h("p", { class: "gd-wait meta" }, tr("The guide didn't open: ") + e.message)); });
   return root;
 }
 
-function player(g, it, { signal, model }) {
+function player(g, it, { signal, open, model }) {
   const KEY = "h2-guide:" + (it.kb || it.id + "/" + it.name); let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
   kept.done ||= {}; kept.have ||= {}; const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch {} };
   const money = n => (g.money || "C$") + n.toFixed(2);   // the sign the file gives its prices in
@@ -50,20 +50,27 @@ function player(g, it, { signal, model }) {
   const P = s => h("p", {}, lit(s)), list = a => [].concat(a || []);
   const itemOf = id => (g.order || []).find(o => o.id === id);
 
-  function go(i) { i = Math.max(-1, Math.min(N - 1, i)); if (tab !== "build") tab = "build"; const same = i === at; at = i; kept.at = i; keep(); words(); if (D) D.enter(i, same); }
+  function go(i) { i = Math.max(-1, Math.min(N - 1, i)); if (tab !== "build") tab = "build"; const same = i === at; at = i; told = true; kept.at = i; keep(); words(); if (D) D.enter(i, same); }
   function play(on) { if (!D) return; D.auto = on; bPlay.textContent = on ? tr("Stop") : tr("Play all"); if (on) { if (at >= N - 1) go(0); else if (at < 0) go(0); else D.enter(at, true); } }
   function words() {
     for (const b of nav.children) b.setAttribute("aria-selected", String(b.dataset.k === tab)); el.dataset.tab = tab; el.dataset.at = at; el.dataset.cover = !seen && at < 0 ? "1" : "";
     pick.value = String(at); bBack.disabled = at < 0; bNext.disabled = at >= N - 1; bNext.textContent = at < 0 ? tr("Start") : tr("Next"); apart.hidden = !(at < 0 || g.steps[at].whole); bAgain.hidden = at < 0;
-    side.replaceChildren(...(tab === "order" ? order() : tab === "print" ? prints() : tab === "tools" ? tools() : at < 0 ? first() : step(g.steps[at], at))); side.scrollTop = 0;
+    side.replaceChildren(...(tab === "order" ? order() : tab === "print" ? prints() : tab === "tools" ? tools() : at < 0 ? [changed(), ...first()].filter(Boolean) : [told ? null : changed(), ...step(g.steps[at], at)].filter(Boolean))); side.scrollTop = 0;
   }
-  const first = () => [h("p", { class: "gd-about" }, lit(g.about || "")), ...list(g.notes).map(P), g.order && left(), g.steps.length ? h("ol", { class: "gd-list" }, ...g.steps.map((s, i) => h("li", {}, h("button", { type: "button", class: "gd-go", "data-done": kept.done[s.id ?? i] ? "1" : null, onclick: () => go(i) }, lit(s.title))))) : null].filter(Boolean);
+  // `moved`: a file that lib/stale.py keeps, with the steps that lean on a design file that changed since somebody last read the guide against it. Nothing shows while nothing changed or the file can't be read.
+  let old = new Set(), moved = false, told = false;   // told: the line stands on the first page, and on the step the guide opened at until the person moves on
+  function changed() {
+    if (!moved) return null; const l = g.steps.map((s, i) => [s, i]).filter(([s, i]) => old.has(s.id ?? i));
+    return h("p", { class: "gd-moved" }, tr("The design has changed since this guide was last checked."), " ", ...(l.length ? [tr("These steps may be out of date:"), " ", ...l.flatMap(([s, i], k) => [k ? ", " : null, h("button", { type: "button", class: "gd-to", title: s.title, onclick: () => go(i) }, String(i + 1))])] : [tr("It isn't known which steps that touches.")]));
+  }
+  if (open && /^projects\/[^?#]+\.json$/i.test(g.moved || "")) open(g.moved).then(t => { const m = JSON.parse(t); if (signal?.aborted || !m.moved) return; moved = true; old = new Set(list(m.steps)); const y = side.scrollTop; words(); side.scrollTop = y; }).catch(() => {});
+  const first = () => [h("p", { class: "gd-about" }, lit(g.about || "")), ...list(g.notes).map(P), g.order && left(), g.steps.length ? h("ol", { class: "gd-list" }, ...g.steps.map((s, i) => h("li", {}, h("button", { type: "button", class: "gd-go", "data-done": kept.done[s.id ?? i] ? "1" : null, onclick: () => go(i) }, lit(s.title)), old.has(s.id ?? i) && h("small", { class: "gd-old" }, tr("may be out of date"))))) : null].filter(Boolean);
   // A document to have open beside a step or an order row: `read`, rows of { what, file }. It opens in the preview like any file.
   function fileLink(file, what) { return h("a", { class: "ref", "data-kind": "kbfile", "data-pv-kb": file, "data-pv-key": "kb:" + file, href: "#knowledge/" + encodeURIComponent(file) }, lit(what)); }
   function reads(o) { const l = list(o.read).filter(r => r && r.file); return l.length ? h("p", { class: "gd-read" }, ...l.map(r => fileLink(r.file, r.what || r.file))) : null; }
   function step(s, i) {
     const id = s.id ?? i, tick = h("input", { type: "checkbox", checked: !!kept.done[id], onchange: e => { kept.done[id] = e.target.checked; keep(); } });
-    return [h("h3", {}, lit(`${i + 1}. ${s.title}`)),
+    return [h("h3", {}, lit(`${i + 1}. ${s.title}`)), old.has(id) && h("div", { class: "gd-moved" }, h("b", {}, tr("This step may be out of date")), P(tr("The design has changed since somebody last checked this step."))),
       s.need && h("ul", { class: "gd-need" }, ...s.need.map(n => h("li", {}, h("b", {}, lit(n.n + " × ")), lit(n.what), n.item && itemOf(n.item) && !has(itemOf(n.item)) ? h("button", { type: "button", class: "gd-toorder", onclick: () => { tab = "order"; words(); } }, tr("not bought yet")) : null))),
       s.use && h("p", { class: "gd-use" }, h("b", {}, tr("Get out: ")), lit(list(s.use).join(", "))), reads(s), ...list(s.do).map(P),
       s.careful && h("div", { class: "gd-careful" }, h("b", {}, tr("Careful")), ...list(s.careful).map(P)), s.right && h("div", { class: "gd-right" }, h("b", {}, tr("It's right when")), ...list(s.right).map(P)),

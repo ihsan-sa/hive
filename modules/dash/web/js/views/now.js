@@ -147,7 +147,7 @@ export function forYouRows(t = now()) {
   return Object.values(fy).sort((a, b) => b.t - a.t).map(p => ({ key: p.th, href: threadHref(p.th), title: threadTitle(p.th), sub: p.from, meta: ago(p.t), text: firstSentence(p.text) }));
 }
 
-/** How it's working as a hive, last 24 hours: the figures for stats(). */
+/** Agents working together, last 24 hours: the figures for stats(). */
 export function hiveFigures(t = now()) {
   const hs = hiveStats(t - DAY, t);
   return [
@@ -258,7 +258,7 @@ export default {
       const hrs = tierHours(t - DAY, t), tot = Object.values(hrs).reduce((a, b) => a + b, 0) || 1;
       const more = h("details", { class: "now-more", open: V.more || null, ontoggle: (e, n) => { if (e.target === n) V.more = n.open; } }, h("summary", null, "Hive activity, last 24 hours"),
         h("p", { class: "meta" }, [`${plural(lastHour, "post")} in the last hour`, queuedPosts.length ? `${queuedPosts.length} waiting to start` : null, S.usage ? `${money(spendSince(t - DAY))} of work in 24h, at list prices` : null].filter(Boolean).join(" · ")),
-        section({ title: "How it's working as a hive", note: "last 24 hours" }, stats(hiveFigures(t))),
+        section({ title: "Agents working together", note: "last 24 hours" }, stats(hiveFigures(t))),
         cols(...activityCharts(t)),   // "Agents at work" would draw the same line as "running at once": one chart, not two
         hasTiers() ? section({ title: "Where the agent hours went", note: "against your priority list, last 24 hours" },
           share(TIERS.map(x => ({ key: x.key, label: S.app.app ? APP_TIER[x.key] || x.label : x.label, tone: x.tone, value: hrs[x.key], text: `${fix((hrs[x.key] / HOUR), 1)}h (${Math.round((100 * hrs[x.key]) / tot)}%)` })))) : null);
@@ -279,7 +279,7 @@ export default {
       meta: run.length ? null : metaBits,   // R-1110c-b: with agents running they ride the one line above
     });
 
-    const hive = section({ title: "How it's working as a hive", note: "last 24 hours" }, stats(hiveFigures(t).map(f => ({ ...f, title: f.note, note: null }))));
+    const hive = section({ title: "Agents working together", note: "last 24 hours" }, stats(hiveFigures(t).map(f => ({ ...f, title: f.note, note: null }))));
     const charts = cols(...activityCharts(t));
 
     const hrs = tierHours(t - DAY, t), tot = Object.values(hrs).reduce((a, b) => a + b, 0) || 1;

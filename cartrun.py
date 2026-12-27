@@ -47,7 +47,7 @@ def clean(r, went):
         return {"state": "filled", "items": 1, "total": round(r["total"], 2), "currency": r["currency"], "baking": r.get("baking") is True, "unchecked": r["unchecked"], **out}
     code = r.get("code") if r.get("code") in CODES else "error"
     if isinstance(r.get("step"), str) and re.fullmatch(r"[A-Za-z &/:]{1,60}", r["step"]): out["step"] = r["step"]
-    return {"state": "signed-out" if code == "signed-out" else "failed", "code": code, **({"maybe": True} if went and (r.get("maybe") is True or "code" not in r) else {}), **out}
+    return {"state": "signed-out" if code == "signed-out" else "failed", "code": code, **({"maybe": True, **({"baking": True} if r.get("baking") is True else {})} if went and (r.get("maybe") is True or "code" not in r) else {}), **out}
 
 def unseen(opts): return [k for k in ("inner", "stackup", "via", "minVia", "remark") if opts.get(k)]
 
@@ -99,7 +99,7 @@ def run(oid, sha, cmd=None, env=None):
     if not cartpack.on(): return no("off")
     if cmd is None and not FILL.is_file(): return no("module")       # no jlc-cart here, or one from before it could fill a cart
     if not (cartpack.CARTS / oid / "pack").is_dir(): return no("changed")
-    had = False; token = secrets.token_hex(8); stopped = lambda: shoplock.stop_asked(token)
+    had, baked = False, {}; token = secrets.token_hex(8); stopped = lambda: shoplock.stop_asked(token)
     try: shop = shoplock.take(True, 3.0)
     except (shoplock.Busy, OSError): return no("busy")
     try:
@@ -110,8 +110,9 @@ def run(oid, sha, cmd=None, env=None):
             try: old = json.loads(note.read_text())
             except (OSError, ValueError): old = {}
             had = isinstance(old, dict) and (old.get("state") == "filled" or old.get("maybe") is True)
+            baked = {"baking": True} if had and old.get("baking") is True else {}       # the fee for baking isn't in the cart's total, so the card says it for as long as the order may be in there
             def told(r):       # an earlier "filled" or "maybe" stands until a run has seen the cart without this order: only then is the board uploaded
-                return {**r, "maybe": True} if had and r["state"] != "filled" and "layers" not in r else r
+                return {**r, "maybe": True, **baked} if had and r["state"] != "filled" and "layers" not in r else r
             def save(r):
                 r = told(r); t = base / "run.json.new"; t.write_text(json.dumps(r) + "\n"); os.chmod(t, 0o600); t.replace(note); return r
             sweep(); why = pressed(oid, sha); got = None if why else cartpack.read(oid, sha)
@@ -149,7 +150,7 @@ def run(oid, sha, cmd=None, env=None):
             r = told({**r, "at": at()})
             try: return save(r)
             except OSError: return r       # a full disk: the one who started it still hears how it went, and run.json keeps its "maybe"
-    except OSError: return {**no("error"), **({"maybe": True} if had else {})}        # nothing could be written down, so no browser was started
+    except OSError: return {**no("error"), **({"maybe": True, **baked} if had else {})}        # nothing could be written down, so no browser was started
     finally: os.close(shop)
 
 if __name__ == "__main__":

@@ -73,6 +73,7 @@ const DESIGNS = new Set(["kicad", "model3d", "chip", "plot", "gerber"]);
 // It asks the server for drawings, which takes a full sign-in: a guest sees the file itself (a .gltf is drawn from the file alone). On a live chat link
 // the link's own address draws a project's chip layouts and no other kind.
 const guestDraws = it => GUESTPV() && !!it.kb && kindOf(it.name) === "chip";
+const attached = it => GUESTPV() && !!it.kb && it.kb.startsWith("files/");   // a message's file on that link (message.js): its address there names no folder of ours
 export const isDesign = it => (!!it.kb || !!it.id) && !it.box && (can("files") || guestDraws(it) || /\.gltf$/i.test(it.name)) && (DESIGNS.has(kindOf(it.name)) || isSet(it) || it.design === "sim" && kindOf(it.name) === "table");
 /** The same, or a zip nobody has looked inside yet: its card asks (designmeta.js). */
 export const maybeDesign = it => isDesign(it) || maybeSet(it);
@@ -456,9 +457,9 @@ const TYPE = { image: "Image", svg: "Drawing", video: "Video", audio: "Sound", p
 export const typeOf = name => TYPE[kindOf(name)] || "File";
 function header(it, r) {
   const n = P.items.length, k = keyOf(it), src = modeOf(it) === "src";
-  const who = it.from ? (it.from === "person" ? "you" : it.from) : null;
+  const who = it.from ? (attached(it) ? S.app.guest.name(it.from) : it.from === "person" ? "you" : it.from) : null;
   const when = it.t ? stamp(it.t) : null;
-  const meta = [tr(it.box ? "Python box" : typeOf(it.name)), fsize(it.size), it.kb ? it.kb.replace(/\/[^/]*$/, "") : who ? "from " + who + (when ? ", " + when : "") : when].filter(Boolean).join(" · ");
+  const meta = [tr(it.box ? "Python box" : typeOf(it.name)), fsize(it.size), it.kb && !attached(it) ? it.kb.replace(/\/[^/]*$/, "") : who ? "from " + who + (when ? ", " + when : "") : when].filter(Boolean).join(" · ");
   // A project file downloads as its raw bytes only if it's an image or PDF; otherwise as the text shown, and Open goes to Knowledge.
   // it.dl: the file's own bytes from a route that checks it (views/files.js: /api/files/get, which refuses a file holding a key).
   const dl = it.dl || (!it.kb || kbRawOk(it) ? fileHref(it) : r && r.text != null ? URL.createObjectURL(new Blob([r.text], { type: "text/plain" })) : null);
@@ -476,7 +477,7 @@ function header(it, r) {
     } }, t)),
     here > 1 ? h("button", { type: "button", class: "pv-tab pv-here", "aria-pressed": "false", title: "This conversation's files", onclick: () => openFiles() }, `All files here · ${here}`) : null) : null;
   // The footer: where the file is, in mono, and Copy path.
-  const path = it.kb ? (GUESTPV() ? "" : "~/") + it.kb : `files/${it.id}/${it.name}`;
+  const path = it.kb ? (!GUESTPV() ? "~/" + it.kb : attached(it) ? it.name : it.kb) : `files/${it.id}/${it.name}`;
   P.foot.hidden = false;
   P.foot.replaceChildren(h("code", { class: "pv-path", title: path }, path), button("Copy path", (e, b) => copyPress(b, path), { size: "s", kind: "quiet", icon: "copy", cls: "pv-cp" }));
   const copy = r && r.text != null ? button("Copy", (e, b) => copyPress(b, textNow(r)), { size: "s", kind: "quiet", icon: "copy", title: "Copy the text" }) : null;

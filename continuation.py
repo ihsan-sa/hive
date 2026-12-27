@@ -600,6 +600,7 @@ def step_head(line):
     """(head, is_id) of a Next line: its leading rung id ("G6", "R30", "C12m") or its words up to the first bracket, colon, semicolon or full stop
     ("Many Hives, step 8", "App layer, step 1"), or None when that is too short or too long to name one step."""
     s = re.sub(r"^\W*next:\s*", "", str(line), flags=re.I).replace("`", "").replace("**", "").strip()
+    s = re.sub(r"^\([a-z][0-9a-f]{4}\b[^)]{0,20}\)\s*", "", s)   # who wrote the rung and when, "(a1b2c 12-26) Open what ...", isn't its name
     if (m := RUNG_ID.match(s)): return m.group(1), True
     if (m := NUM_STEP.match(s)): return m.group(1), True   # "8. Build slice: the side panel" (dash-rethink 12-10: aabe2's "rung 8a" was missed)
     head = re.split(r"\s*[(:;]|\.(?!\d)", s, maxsplit=1)[0].strip()
@@ -623,6 +624,32 @@ def recent_posts(since):
         try: p = json.loads(ln)
         except ValueError: continue
         if isinstance(p, dict) and (epoch(p.get("at")) or 0) >= since: out.append(p)
+    return out
+
+def closing(p):
+    """A post's closing line. `hive post` files some of them (1 `Done:` in 6, 12-20..26) under `reason`, off the text."""
+    lines = [clean(l) for l in str(p.get("text", "")).splitlines() if l.strip()]
+    return clean(str(p.get("reason") or "")) or (lines[-1] if lines else "")
+
+BRIEF_KEY = 60   # characters of a rung that tell it from the ladder's others
+def brief_claims(intent, posts, t):
+    """{agent: when} for another agent a keeper brief in this thread handed the intent's rung to ("@a1315 Keeper round on ... **Your rung:** R"), until that agent's own
+    later post in the thread closes on anything but `Waiting:`. Its brief is often the only trace while it works and posts elsewhere (meta-person 12-27: a4b60's `Done:`
+    carried it on to the rung a1315 had been given an hour before). Read for a hop only (the intent has a post): the keeper itself may hand a rung to someone else."""
+    if not intent.get("post"): return {}
+    key = G._rkey(re.sub(r"^\W*next:\s*", "", str(intent.get("line", "")), flags=re.I))[:BRIEF_KEY]
+    if len(key) < 30: return {}
+    n, out = str(intent.get("name", "")).lower(), {}
+    for p in posts:
+        if p.get("thread") != intent.get("thread"): continue
+        at, text = epoch(p.get("at")) or 0, str(p.get("text") or "")
+        if at > t: continue
+        if (m := re.match(r"\s*@([a-z][0-9a-f]{4})\b", text)) and "**Your rung:**" in text:
+            if G._rkey(text.split("**Your rung:**", 1)[1]).startswith(key):
+                for w in [w for w in out if w != m.group(1)]: out.pop(w)   # handed to someone else since
+                out[m.group(1)] = at
+        elif (who := str(p.get("from") or "").lower()) in out and (is_next(end := closing(p)) or STOP_NOT_WAIT.match(end)): out.pop(who)
+    out.pop(n, None)
     return out
 
 def claims_in(text, rx, n):
@@ -650,11 +677,14 @@ def claimed(intent, alive=None, t=None, posts=None, ev=None):
     A bare rung id like G6 counts only in the intent's own thread, since another ladder may use the same id."""
     n, thread = str(intent.get("name", "")).lower(), intent.get("thread")
     got = step_head(intent.get("line", ""))
-    if not got: return None
-    head, is_id = got; rx = head_re(head, is_id)
+    if not got and not intent.get("post"): return None
     t = now().timestamp() if t is None else t
     since = t - CLAIM_ALIVE_S
     posts = recent_posts(since) if posts is None else posts
+    for who, at in brief_claims(intent, [p for p in posts if (epoch(p.get("at")) or 0) >= since], t).items():
+        if at >= t - CLAIM_S or who in (alive or {}): return who
+    if not got: return None
+    head, is_id = got; rx = head_re(head, is_id)
     ev = events() if ev is None else ev
     found = {}   # agent -> newest claim time
     for e in ev:
@@ -680,8 +710,7 @@ def claimed(intent, alive=None, t=None, posts=None, ev=None):
         if is_id and (p.get("thread") or p.get("id")) != thread: continue
         if not (how := claims_in(p.get("text") or "", rx, n)): continue
         if how == "line" and p.get("id") in unwoken: continue   # a Next its writer's run left in another thread: the starter hands it on, so it holds nothing
-        lines = [clean(l) for l in str(p.get("text", "")).splitlines() if l.strip()]
-        if lines and STOP_NOT_WAIT.match(lines[-1]): ended[who] = max(ended.get(who, 0), at)
+        if STOP_NOT_WAIT.match(closing(p)): ended[who] = max(ended.get(who, 0), at)
         else: found[who] = max(found.get(who, 0), at)
     for who, at in sorted(found.items(), key=lambda x: -x[1]):
         if ended.get(who, 0) > at: continue

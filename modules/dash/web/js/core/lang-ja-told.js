@@ -26,6 +26,7 @@ const SELF = {
   "Careful": "注意",
   "It's right when": "正しくできた目安",
   "Not settled in the design": "設計で未決定",
+  "The design has changed since this guide was last checked.": "このガイドを最後に確認したあとで設計が変わりました。", "These steps may be out of date:": "古くなっている可能性のある手順:", "It isn't known which steps that touches.": "どの手順に影響するかは分かっていません。", "may be out of date": "古い可能性あり", "This step may be out of date": "この手順は古くなっている可能性があります", "The design has changed since somebody last checked this step.": "この手順を最後に確認したあとで設計が変わりました。",
   "not bought yet": "未購入",
   "Bought:": "購入済み:",
   "Arrives": "到着:",
@@ -43,6 +44,7 @@ const SELF = {
   "Drag a part to move it. Drag beside it to turn the view. Esc stops.": "部品をドラッグすると動かせます。部品の横をドラッグすると視点が回ります。Escで終了します。",
   "See it as it would look once it is made": "完成したときの見た目で表示",
   "Real look": "実物の見た目",
+  "The graphics card is busy. A sharper picture comes once it is free.": "グラフィックカードが使用中です。空きしだい、より鮮明な画像が表示されます。",
   // a script that waits for a yes (ui/quick.js, ui/stepask.js)
   "Open the script": "スクリプトを開く",
   "Read the whole script": "スクリプト全体を読む",

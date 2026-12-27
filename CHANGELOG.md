@@ -28,6 +28,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-26
 
+- On a phone or tablet, **Save as picture** on the drawing sheet now opens the share sheet, so you can save the picture or send it on. Before, it only tried a download. If drawing the picture takes long, a note says it's ready and you press **Save**.
 - The README, the install guide and the first tutorial now offer the desktop app first, for Windows, Mac and Linux.
 - The research plugin starts on Python 3.9 to 3.11 again, and its page says how to check the install and explains every hunt setting.
 - A command that would shut down the Hive by accident is refused in more cases, also when the process number comes from a variable or a search.

@@ -24,6 +24,7 @@ export default {
   "Ink from the whiteboard": "Tinte vom Whiteboard",
   "Nothing to paste": "Nichts zum Einfügen",
   "That picture couldn't be made": "Das Bild konnte nicht erstellt werden",
+  "Your picture is ready": "Dein Bild ist fertig",
   "This picture is kept only until the page closes: send it before then": "Dieses Bild bleibt nur, bis die Seite geschlossen wird: schick es vorher ab",
   "That picture couldn't be read": "Das Bild konnte nicht gelesen werden",
   "Orange": "Orange",

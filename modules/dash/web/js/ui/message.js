@@ -28,7 +28,7 @@ import { pendingCards, newerCard, yesOn, pressOf, approvalState } from "./approv
 import { stepAsk, stepText, stepBar, stepSig } from "./stepask.js";
 import { voiceMemo, VOICE } from "./voicememo.js";
 import { readAloud, stopReading, reading } from "./speak.js";
-import { openPreview, openDoc, previewKey, kindOf, badgeOf, remember, isDesign, maybeDesign } from "./preview.js";
+import { openPreview, openDoc, previewKey, kindOf, badgeOf, remember, isDesign, maybeDesign, keyOf, fileHref } from "./preview.js";
 import { designMeta } from "./designmeta.js";
 import { docMeta } from "./docmeta.js";
 import { boxIds, boxEmbed, boxesOn, dropBoxLines } from "./pybox.js";
@@ -192,7 +192,7 @@ export function messageReceipt(p) {
 
 // ---- attachments: images as thumbnails, everything else as a chip; a click opens the file in the preview panel (preview.js) ----
 export const IMG = /\.(png|jpe?g|gif|webp)$/i;
-export const fileUrl = (p, f) => GUEST() && GUEST().files ? GUEST().files(p, f) : `/files/${encodeURIComponent(p.id)}/${encodeURIComponent(f.name)}`;
+export const fileUrl = (p, f) => f.kb ? fileHref(f) : `/files/${encodeURIComponent(p.id)}/${encodeURIComponent(f.name)}`;
 export const PDF = /\.pdf$/i;
 export const VID = /\.(mp4|webm|mov|m4v)$/i;
 export const PAGE = /\.html?$/i;
@@ -208,12 +208,15 @@ const OPEN_VERB = { video: "Play", audio: "Play" };
 if (typeof document !== "undefined") document.addEventListener("error", e => {
   const t = e.target && e.target.tagName === "IMG" && e.target.closest(".msg-thumb"); if (t) t.dataset.broken = "";
 }, true);
-const items = p => (p.files || []).map(f => remember({ id: p.id, name: f.name, size: f.size, from: p.from, t: p.t }));
-const viewFile = (p, f) => openPreview(items(p), Math.max(0, (p.files || []).findIndex(x => x.name === f.name)));
+// On a live chat link a file the link may open carries its address there (f.kb, guest.js); the others aren't in the panel's list.
+const itemOf = (p, f) => ({ ...(f.kb ? { kb: f.kb } : { id: p.id }), name: f.name, size: f.size, from: p.from, t: p.t });
+const inPanel = p => (p.files || []).filter(f => !GUEST() || f.kb);
+const items = p => inPanel(p).map(f => remember(itemOf(p, f)));
+const viewFile = (p, f) => openPreview(items(p), Math.max(0, inPanel(p).findIndex(x => x.name === f.name)));
 function attachment(p, f) {
-  const key = p.id + "/" + f.name, on = previewKey() === key ? "" : null;
+  const key = keyOf(itemOf(p, f)), on = previewKey() === key ? "" : null;
   // a guest link that may not open files: the same card, saying what the file is, with nothing to click
-  if (GUEST() && !GUEST().files) return h("span", { class: "msg-file", "data-kind": kindOf(f.name), "data-shut": "", title: f.name + " (files don't open from this link)" },
+  if (GUEST() && !f.kb) return h("span", { class: "msg-file", "data-kind": kindOf(f.name), "data-shut": "", title: f.name + (GUEST().attached ? " (this file doesn't open from this link)" : " (files don't open from this link)") },
     h("b", { "aria-hidden": "true" }, badgeOf(f.name)),
     h("span", null, h("span", { class: "msg-fn" }, lit(f.name)), h("span", { class: "meta" }, [typeWord(f.name), fsize(f.size)].filter(Boolean).join(" · "))));   // a name with no extension says File, not "FILE file", as made.js does (design pass 12-13 #17)
   if (IMG.test(f.name)) return h("button", { type: "button", class: "msg-thumb", "data-keep": "data-broken", title: f.name + ", click to view", "data-pv-key": key, "data-pv-on": on, onclick: () => viewFile(p, f) },
@@ -227,7 +230,7 @@ function attachment(p, f) {
   const m = dsg ? designMeta(key, p.th) : null;   // a board, a part, a chip or a trace: a picture of it, and which revision it is
   const body = [h("b", { "aria-hidden": "true", "data-pic": m && m.pic ? "" : null }, m && m.pic ? h("img", { src: m.pic, alt: "", draggable: "false" }) : badgeOf(f.name)),
     h("span", null, h("span", { class: "msg-fn" }, lit(f.name)), h("span", { class: "meta" }, [m && m.line || typeWord(f.name, k), fsize(f.size)].filter(Boolean).join(" · ")))];
-  if (k === "other") return h("a", { class: "msg-file", href: fileUrl(p, f), download: f.name, title: "Download " + f.name, "data-kind": k, "data-pv-key": dsg ? key : null, "data-dsg": dsg ? "" : null },
+  if (k === "other" && !f.kb) return h("a", { class: "msg-file", href: fileUrl(p, f), download: f.name, title: "Download " + f.name, "data-kind": k, "data-pv-key": dsg ? key : null, "data-dsg": dsg ? "" : null },
     ...body, h("span", { class: "msg-open" }, icon("download"), "Download"));
   return h("button", { type: "button", class: "msg-file", title: "Open " + f.name + " beside the conversation", "data-pv-key": key, "data-pv-on": on, "data-kind": k, "data-dsg": dsg ? "" : null, onclick: () => viewFile(p, f) },
     ...body, h("span", { class: "msg-open" }, OPEN_VERB[k] || "Open"));

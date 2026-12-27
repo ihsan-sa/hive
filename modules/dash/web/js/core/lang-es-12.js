@@ -199,7 +199,7 @@ export default {
   "you,": "tú,",
   "waits on you ·": "te espera ·",
   // look A's Hive page (views/hive-a.js)
-  "· waits on you": "· te espera",
+  "· waiting for you": "· te espera",
   "all agents, all time": "todos los agentes, desde el principio",
   "Machine": "Máquina",
   "last run": "última ejecución",

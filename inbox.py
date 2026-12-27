@@ -1805,6 +1805,11 @@ def main():
             import goalshint
             if (gh := goalshint.note(name, rec.get("at", ""), payload)): check = "\n\n".join(x for x in (check, gh.strip()) if x)
         except Exception: pass
+    if event == "PostToolUse":  # a helper started with no model named runs on its parent's: say so once a run (helpermodel.py)
+        try:
+            import helpermodel
+            if (hn := helpermodel.note(name, rec, payload)): check = "\n\n".join(x for x in (check, hn) if x)
+        except Exception: pass
     if event in ("PostToolUse", "PostToolUseFailure") and not os.environ.get("HIVE_DOOR"):  # a wall others already got through (no right, no such tool, a page that refuses): say the way, once a run (walls.py)
         try:
             import walls
