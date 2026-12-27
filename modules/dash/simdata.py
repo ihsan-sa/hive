@@ -16,7 +16,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 3
+VERSION = 4
 MAX_FILE = 256 * 1024 * 1024
 MAX_VALUES = 40_000_000            # numbers kept of one file: 320 MB
 MAX_COLS, MAX_EVENTS, MAX_RUNS = 5000, 8_000_000, 100
@@ -69,6 +69,7 @@ def named(head):
     m = re.fullmatch(r"(.+?)\s*[\[(]([^()\[\]]{1,12})[\])]", h) or re.fullmatch(r"(.+?)\s*[/,]\s*([^\s/]{1,8})", h)
     if m and unit(m[2]): return m[1].strip(), unit(m[2])
     m = re.fullmatch(r"(.+?)[_ ]([A-Za-z%]{1,5})", h)
+    if m and len(m[1]) == len(m[2]) == 1 and m[1].lower() not in {"s": "t", "v": "vue", "a": "i", "w": "pq"}.get(m[2].lower(), ""): return h, ""   # x_s, T_a: a letter with its index, not seconds or amperes
     if m and m[2].lower() not in ("m", "k", "g", "t", "n", "h", "b", "j", "f") and unit(m[2], True):
         if m[2].lower() != "c": return m[1], unit(m[2], True)
         if "temp" in low: return m[1], "°C"

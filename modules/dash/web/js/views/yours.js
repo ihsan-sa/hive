@@ -17,7 +17,7 @@ import { threadHref, href, go } from "../core/router.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { metrics } from "../templates.js";
 import { bar, button, empty, input, pageHeader, scrim, section, waiting } from "../ui/kit.js";
-import { waitsMore, waitsStale } from "./waitsmore.js";
+import { waitsMore, waitsStale, waitsStaleRows } from "./waitsmore.js";
 import { heldRoom } from "../core/room.js";
 import { jump } from "../ui/message.js";
 
@@ -42,8 +42,9 @@ const KIND = { blocked: ["Blocked on you", "Nothing is blocked on you.", "Work t
 const LEAD = { blocked: "Work that can't go on until you act, what holds up the most first. Each one opens in its conversation, at that message.",
   thoughts: "Agents would like your view, and the work goes on meanwhile. What holds up the most first; each one opens at its message." };
 /** What waits now, then Stuff to address: the older ones (core/needs.js olderWhy: a day on work that moved on, two on quiet work),
- *  then Later: what the person put off (the person, 1108133400fb, 110813526b10). Each part under the first is a shut fold with its count, so
- *  the page is what waits now; a search shows them open, as its matches may be in any. Blocked on you holds the older ones of both kinds,
+ *  then Put aside: Later, what the person put off (the person, 1108133400fb, 110813526b10), and the other three kinds, as small headings in
+ *  one fold (a4e94, 122702182358). Each part under the first is a shut fold with its count, so the page is what waits now; a search shows
+ *  them open, as its matches may be in any. Blocked on you holds the older ones of both kinds,
  *  the number the home's Stuff to address gives, and the summary's own folds (views/waitsmore.js). */
 function waitParts(rows, ctx, more) {
   const now = rows.filter(w => !olderWhy(w)), old = rows.filter(w => olderWhy(w));
@@ -52,13 +53,18 @@ function waitParts(rows, ctx, more) {
     lead ? h("p", { class: "meta", "data-key": k + "-l" }, lead) : null, grouped(list, kind || k, ctx))] : [
     h("h2", { class: "sec-t yr-older", "data-key": k + "-h" }, `${title} \u00b7 ${list.length}`),
     lead ? h("p", { class: "meta", "data-key": k + "-l" }, lead) : null, grouped(list, kind || k, ctx)];
+  const off = [["later", "Later", queueOn() ? "Put off for later, and out of the count. What you put here stays until you bring it back; what an agent put here comes back when it is its turn." : "You put these off. They stay out of the count until you bring one back.", later],
+    ["aside", "Probably not yours now", "Not in the count. Each says why; Show again keeps it on your list.", aside],
+    ["moot", "Not needed", "You or an agent said these aren't needed. They're kept here in case you want one back.", moot]];
+  const stale = more && !Y.q ? waitsStaleRows(ctx) : { n: 0 }, n = off.reduce((k, o) => k + o[3].length, stale.n);
+  const small = (k, title, count, ...body) => count ? h("div", { "data-key": "yr-" + k }, h("h3", { class: "yr-gt" }, title, h("span", { class: "meta" }, " \u00b7 " + count)), body) : null;
+  const put = n && !Y.q ? section({ title: "Put aside", key: "yr-put", fold: true, summary: String(n) }, off.map(([k, title, lead, list]) => [
+    small(k, title, list.length, h("p", { class: "meta", "data-key": k + "-l" }, lead), grouped(list, k, ctx)),
+    k === "aside" ? small("stale", "Probably no longer needs you", stale.n, stale.body) : null])) : null;
   return h("div", { "data-key": "wparts" },
     now.length ? grouped(now, "waits", ctx) : h("p", { class: "meta" }, Y.kind ? KIND[Y.kind][1] : rows.length ? "Nothing new waits on you." : "Nothing waits on you."),
     ...part("older", "Stuff to address", queueOn() ? "Not in the count: what comes next, in the same order. Answer one above and the next moves up." : "Not in the count: asks that sat a day while their work moved on (likely obsolete), or two days on quiet work. Go through them when you have time.", old),
-    ...part("aside", "Probably not yours now", "Not in the count. Each says why; Show again keeps it on your list.", aside),
-    ...part("later", "Later", queueOn() ? "Put off for later, and out of the count. What you put here stays until you bring it back; what an agent put here comes back when it is its turn." : "You put these off. They stay out of the count until you bring one back.", later),
-    ...part("moot", "Not needed", "You or an agent said these aren't needed. They're kept here in case you want one back.", moot),
-    more);
+    ...(Y.q ? off.flatMap(o => part(...o)) : [more ? more(put) : put]));
 }
 const match = q => { const k = q.trim().toLowerCase(); return w => !k || `${threadTitle(opensIn(w))} ${rowWords(w)} ${w.text || ""}`.toLowerCase().includes(k); };
 const putOff = (src, q) => src().filter(w => (!Y.kind || waitKind(w) === Y.kind) && match(q)(w));
@@ -172,9 +178,9 @@ function page(ctx) {
       oninput: e => { Y.q = e.target.value; Y.limit = 40; ctx.update(); } }),
     waits ? h("div", { class: "seg yr-by", role: "group", "aria-label": "Order" }, ORDER.map(([k, l]) =>
       h("button", { type: "button", class: "seg-b", "aria-pressed": String(Y.by === k), onclick: () => { Y.by = k; ctx.update(); } }, l))) : null), Y.kind ? null : order);
-  const more = waits && !held && !Y.q && Y.kind !== "thoughts" ? waitsMore(ctx) : null;   // the summary's folds, under Blocked on you
+  const more = waits && !held && !Y.q && Y.kind !== "thoughts" ? aside => waitsMore(ctx, aside) : null;   // the summary's folds, under Blocked on you
   const body = !S.live && !S.posts.length ? waiting(S.failed, "Reading…", "your exchanges")
-    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length || waitingAside().length || more)) ? empty(Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
+    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length || waitingAside().length || (more && (waitsMore(ctx) || waitsStaleRows(ctx).n)))) ? empty(Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
     : waits ? waitParts(rows, ctx, more) : stream(yoursItems(rows), ctx);
   const px = waits ? heldRoom("yours-" + (Y.kind || "waits"), '[data-key="wparts"]', { settled: !held && !!needsKnown(), usual: !Y.q })
     : heldRoom("yours", ".yr-stream", { settled: !held && !!S.history, usual: !Y.q && Y.limit === 40 });

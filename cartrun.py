@@ -142,6 +142,7 @@ def run(oid, sha, cmd=None, env=None):
                 job = {"dir": str(d), "name": name, "options": opts, "facts": {"layers": facts["layers"], "size": facts["size"]}, **({"chrome": own} if own else {})}
                 r = clean(*drive(cmd or ["node", str(FILL)], job, ask, (shop, lock.fileno()), env, began, stopped))
                 if r["state"] == "filled": r["unseen"] = unseen(opts)
+                elif r.get("maybe") and (d / "baking.txt").is_file(): r["baking"] = True       # a run cut off after the save has no last line to say it, but its picture of the factory's question is there
             except OSError: r = no("error")
             finally:
                 for f in made:

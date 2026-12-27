@@ -56,7 +56,6 @@ export default {
   "None": "Keine",
   "Not merged": "Nicht zusammengeführt",
   "Not on a project": "Ohne Projekt",
-  "Not on a track": "Ohne Spur",
   "Not sent. The email is cancelled.": "Nicht gesendet. Die E-Mail ist abgebrochen.",
   "Not undone": "Nicht rückgängig gemacht",
   "Nothing else is busy.": "Sonst ist nichts beschäftigt.",

@@ -350,7 +350,7 @@ export default {
   "exact": "正確",
   "stated": "申告",
   "still there": "現在も存在",
-  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. An arrow means the line says it supersedes or replaces.": "実線は明記されたリンクで、ノートが相手のノートのパスを記載しています。破線は推定されたリンクで、相手のノートの名前だけが挙げられ、名前で照合しました。矢印は、その行が置き換え(supersedes / replaces)を述べていることを示します。",
+  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. There's an arrow when the note says one replaces the other.": "実線は明記されたリンクで、ノートが相手のノートのパスを記載しています。破線は推定されたリンクで、相手のノートの名前だけが挙げられ、名前で照合しました。一方が他方に置き換わるとノートに書かれている場合は矢印が付きます。",
   // aria-labels and titles set outside h() (panel, preview, map, ego graph, full screen, tours, voice call, artifact versions)
   "Back to the side": "横のパネルに戻す",
   "Expand": "拡大",
@@ -736,7 +736,7 @@ export default {
     // the tours' built lines
     [/^Click (Chat|Knowledge|Agents|Usage) at the (top|bottom)\.$/, (_, t, w) => `${w === "top" ? "上部" : "下部"}の「${({ Chat: "チャット", Knowledge: "ナレッジ", Agents: "エージェント", Usage: "使用量" })[t]}」をクリックしてください。`],
     [/^Press left pad (\d+)\.$/, "左のパッド $1 を押してください。"],
-    [/^Press right pad 1: (.+), the oldest running\. Lit means running, blinking means stuck\.$/, (_, a) => `右のパッド 1 を押してください: ${a === "the oldest agent" ? "最も古いエージェント" : a}(実行時間が最長)。点灯は実行中、点滅は停滞を示します。`],
+    [/^Press right pad 1: (.+), the oldest running\. A pad is lit while its agent runs and blinks when it's stuck\.$/, (_, a) => `右のパッド 1 を押してください: ${a === "the oldest agent" ? "最も古いエージェント" : a}(実行時間が最長)。エージェントの実行中はパッドが点灯し、停滞すると点滅します。`],
     [/^Hold SHIFT and press right pad 1\. It opens the Kill window for (.+)\. Nothing gets killed: the tour lets you do nothing here but cancel\.$/, (_, a) => `SHIFT を押したまま右のパッド 1 を押してください。${a === "that agent" ? "そのエージェント" : a}の強制終了ウィンドウが開きます。何も強制終了されません。ここではツアー中、キャンセル以外の操作はできません。`],
     [/^That was (.+)\.$/, (_, a) => `${({ "a pad": "パッド", "a pad-mode button": "パッドモードボタン", "a jog wheel": "ジョグホイール", "the crossfader": "クロスフェーダー", "a TEMPO slider": "TEMPO スライダー", "the headphone CUE": "ヘッドホン CUE", "a channel fader": "チャンネルフェーダー", "a TRIM knob": "TRIM ノブ", "an EQ knob": "EQ ノブ", "a CFX knob": "CFX ノブ", "the headphone mix": "ヘッドホンミックス", "the FX level knob": "FX レベルノブ", "the FX channel switch": "FX チャンネルスイッチ" })[a] || a}でした。`],
     // a running agent

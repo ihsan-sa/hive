@@ -397,7 +397,7 @@ export default {
   "Says it was filed by": "के अनुसार दर्ज करने वाला:",
   "Section “": "अनुभाग “",
   "” by": "” लेखक:",
-  "says it supersedes or replaces": "के अनुसार यह इसकी जगह लेता है या इसे बदलता है:",
+  "says one replaces the other": "कहता है कि एक नोट दूसरे की जगह लेता है",
   "the history": "इतिहास",
   "backup commit": "बैकअप कमिट",
   "backup commits": "बैकअप कमिट",

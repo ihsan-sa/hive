@@ -13,7 +13,7 @@ const SELF = {
   "Back to Settings": "Torna alle impostazioni",
   "Weekly use not read yet": "Uso settimanale non ancora letto",
   "Style": "Stile",
-  "For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites.": "Per i siti che respingono gli agenti, come Etsy o Mouser: accedi una volta con il browser dell’Hive e gli agenti leggono le pagine. Non comprano, pubblicano o modificano mai nulla. Niente banche o siti di pagamento.",
+  "Some sites, like Etsy and Mouser, block agents. Sign in here once so agents can read them. Agents never buy, post or change anything there. No banks or payment sites.": "Alcuni siti, come Etsy e Mouser, bloccano gli agenti. Accedi qui una volta perché gli agenti possano leggerli. Lì gli agenti non comprano, pubblicano o modificano mai nulla. Niente banche o siti di pagamento.",
   "Sign in for a year": "Accedi per un anno",
   "If you keep getting signed out, use the sign-in that lasts a year. With that one your Hive can't always read how much of the account is used, and then it won't stop at your limit.": "Se vieni disconnesso di continuo, usa l'accesso che dura un anno. Con quello il tuo Hive non sempre riesce a leggere quanto dell'account è usato, e allora non si ferma al tuo limite.",
   "Claude didn't take that code. Open the sign-in page again and paste the new code.": "Claude non ha accettato quel codice. Riapri la pagina di accesso e incolla il nuovo codice.",

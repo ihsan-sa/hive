@@ -14,8 +14,8 @@ export default {
   "One question is waiting for you, above.": "위에서 질문 1개가 답변을 기다리고 있습니다.",
   "Nothing is waiting for you.": "기다리는 것이 없습니다.",
   ...Object.fromEntries(NAMES.map(n => [n, n])),
-  "A key starts nothing on its own: an agent uses it when a post names it, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
-    "키만으로는 아무것도 시작되지 않습니다. 게시물이 --model NAME:MODEL 형식으로 지정하면 에이전트가 그 키를 사용합니다. 실행할 때마다 해당 키에 비용이 발생하므로 공급자 쪽에서 지출 한도를 설정하세요.",
+  "To use a key, name it in a post, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
+    "키를 사용하려면 게시물에서 --model NAME:MODEL 형식으로 지정하세요. 실행할 때마다 해당 키에 비용이 발생하므로 공급자 쪽에서 지출 한도를 설정하세요.",
   "Agents shown": "표시된 에이전트",
   "Anthropic, OpenRouter or any Anthropic-compatible API. Charged per use.": "Anthropic, OpenRouter 또는 Anthropic 호환 API입니다. 사용한 만큼 과금됩니다.",
   "Asked": "요청 시각",
@@ -134,6 +134,10 @@ export default {
   "was on": "담당했던 작업",
   "was on:": "담당했던 작업:",
   "before this run:": "이번 실행 전:",
+  "Before this run": "이번 실행 전",
+  "before this run": "이번 실행 전",
+  "Its own words": "직접 남긴 말",
+  "The conversation's status": "대화 상태",
   "what is this about": "무엇에 관한 것인지",
   "worse than the day before": "전날보다 나빠짐",
   "you asked": "내가 요청함",

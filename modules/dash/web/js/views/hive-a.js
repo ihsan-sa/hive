@@ -3,7 +3,7 @@
 // One address per page (rung 7a, drive_looka_routes): the Working tab links to #now and the Agents tab to the page open in it; #now/working
 // and #now/agents still open, but no link uses them.
 // Drawn by views/now.js in the app look only; the classic look and the developer route keep their pages. CSS: css/hive-a.css.
-import { h, lit, titled } from "../core/dom.js";
+import { h, lit, titled, tr } from "../core/dom.js";
 import { S, SYS, OUTSIDE, can, getPref, setPref, jget, post, loadApp, loadAgentCosts, loadHelpers } from "../core/store.js";
 import { threadTitle, agentCard, displayText, labelCodes, whoWord, whoName, plainStep, liveHelpersBy, liveHelpers, liveLoose, helpersOf, costsPending, modelName, sEnd, spendSince, toksSince, fileInfo } from "../core/model.js";
 import { helperFold, helperKey, alsoRunning, inLine, runsOn } from "../ui/helpers.js";
@@ -77,16 +77,20 @@ export function retryHive(ctx) {
 const talk = th => (th ? h("a", { class: "hv-talk", href: threadHref(th) }, titled(threadTitle(th))) : null);
 
 // ---- Working ----
-/** The line an agent is known by: what it says it is on, else who asked, else its conversation. */
+/** The line an agent is known by: what it says it is on in this run, else who asked, else its conversation. A line it wrote before this run is
+ *  old work beside a working dot (a4e94, 122702182358), and an agent with no line of its own had
+ *  the conversation's status, the same words on every agent in it (12270417ee58): in both cases the row gives the conversation's name and keeps the line in the hover. */
 function doingOf(a) {
   const say = nowSay(a), task = S.byId[a.post];
+  if (say && (!say.own || say.before) && a.thread) return { lead: "", text: threadTitle(a.thread), say: null, was: say, chat: true };
   if (say) { const [lead, text] = onWords(say); return { lead: say.own && lead !== "on " ? lead : "", text: labelCodes(text), say }; }
-  return { lead: "", text: askedLine(task, a.from) || (a.thread ? threadTitle(a.thread) : "Working"), say: null };
+  const by = askedLine(task, a.from);
+  return { lead: "", text: by || (a.thread ? threadTitle(a.thread) : "Working"), say: null, chat: !by && !!a.thread };   // chat: the line is the conversation's name, so the small line under it doesn't say it again
 }
 const modelOf = a => { const m = (agentCard(a.name)[0] || {}).short; return m || null; };
 
 function runList() {
-  const t = now(), waits = new Set(forYouRows(t).map(r => r.key));
+  const t = now(), waits = new Map(forYouRows(t).map(r => [r.key, r.t]));
   const isWorking = a => a.alive && t - (a.last || 0) * 1e3 < 3 * MIN, group = a => (isWorking(a) ? 0 : a.alive ? 1 : 2);
   // The same order the page always had: waiting on the person first, then working (longest up first), quiet (least quiet first), gone.
   const rows = [...S.live.agents].sort((a, b) => (waits.has(b.thread) - waits.has(a.thread)) || group(a) - group(b) || (group(a) ? (b.last || 0) - (a.last || 0) : (a.since || 0) - (b.since || 0)) || String(a.name).localeCompare(String(b.name)));
@@ -117,13 +121,16 @@ function agentLi(a, { waits, t }, helpers, ctx, also) {
     h("span", { class: "hv-mark", "data-tone": tone, role: "img", "aria-label": tone === "gone" ? "Its process is gone" : tone === "quiet" ? "Quiet" : "Working" }),
     h("div", { class: "hv-main" },
       h("button", { type: "button", class: "hv-title", "aria-expanded": String(V.open === a.name),
-        title: [d.say && d.say.own ? `Its own words, said ${ago(d.say.at)}${d.say.before ? ", before this run" : ""}` : null, asked && d.say ? asked : null, a.doing ? "Last step: " + a.doing : null].filter(Boolean).join("\n") || null, onclick: open },
+        // Each line is put into the reader's language on its own: the four joined together match no line in the language files.
+        title: [d.was ? `${d.was.own ? `${tr("Before this run")}, ${tr(ago(d.was.at))}` : tr("The conversation's status")}: ${labelCodes(d.was.text)}` : null,
+          d.say && d.say.own ? [tr("Its own words"), tr(ago(d.say.at)), d.say.before ? tr("before this run") : null].filter(Boolean).join(", ") : null,
+          asked && (d.say || d.was) ? tr(asked) : null, a.doing ? tr("Last step: " + a.doing) : null].filter(Boolean).join("\n") || null, onclick: open },
         d.lead ? h("span", { class: "hv-lead" }, d.lead) : null, ...(d.say ? [].concat(railSay(d.text, 200)) : [d.text])),
       h("div", { class: "hv-sub" }, h("span", { class: "hv-who" }, a.name),
-        a.thread ? [" · in ", talk(a.thread)] : null,
+        a.thread && !d.chat ? [" · in ", talk(a.thread)] : null,
         model ? h("span", { class: "meta now-model" }, " · " + model) : null,   // the person asked for the model in the list (11062230cb09)
         also && also.length ? " · also on " + also.join(", ") : null,
-        asks ? h("span", { class: "hv-asks" }, " · waiting for you") : null,
+        asks ? h("span", { class: "hv-asks" }, waits.get(a.thread) < (a.since || 0) * 1e3 ? " · an older question here is still open" : " · waiting for you") : null,   // it runs, so an ask from before this run isn't what it is stopped on
         tone === "gone" ? " · process gone" : null)),
     h("span", { class: "hv-up" }, dur(t - a.since * 1e3)),
     h("span", { class: "hv-acts" }, asks ? button("Answer", null, { cls: "hv-btn hv-primary now-answer", href: threadHref(a.thread) }) : null,
@@ -175,10 +182,10 @@ function groups(L) {
       const tr = g.tracks.get(tk); tr.rows.push({ a, also: pl.also }); tr.asks += w;
     }
   }
-  // projects with an agent waiting on the person first, then the busiest; agents on no project last. Inside one, the same for its tracks
+  // projects with an agent waiting on the person first, then the busiest; agents on no project last. Inside one, the same for its tracks, after the agents on none, which stand right under the project's name with no heading
   // (a big quiet track sat above the one waiting on the person: drive_hive_a); the rows in a track keep runList's order, waiting first.
   return [...P.values()].sort((x, y) => (!x.focus - !y.focus) || (y.asks > 0) - (x.asks > 0) || y.n - x.n)
-    .map(g => ({ ...g, tracks: [...g.tracks.values()].sort((x, y) => (!x.track - !y.track) || (y.asks > 0) - (x.asks > 0) || y.rows.length - x.rows.length) }));
+    .map(g => ({ ...g, tracks: [...g.tracks.values()].sort((x, y) => (!y.track - !x.track) || (y.asks > 0) - (x.asks > 0) || y.rows.length - x.rows.length) }));
 }
 /** What runs with no agent of this page above it, for Also running: processes no board agent started, and the running helpers of an agent that isn't up now. */
 function runAlso(L, helpers) {
@@ -204,7 +211,7 @@ function working(ctx) {
       h("h2", { class: "hv-proj-h" }, g.focus ? h("a", { href: href("focus", g.focus) }, lit(focusName(g.focus))) : "Not on a project", h("span", { class: "hv-n" }, plural(g.n, "agent")), projPause(g.focus, ctx)),
       g.tracks.map(t => t.track
         ? h("div", { class: "hv-track", "data-key": "t:" + t.track.key }, h("h3", { class: "hv-track-h" }, t.track.name), list(t.rows, (g.focus || "") + "|" + t.track.key))
-        : h("div", { class: "hv-track", "data-key": "t:", "data-loose": "" }, g.tracks.length > 1 ? h("h3", { class: "hv-track-h" }, "Not on a track") : null, list(t.rows, (g.focus || "") + "|")))))), alsoRunning(runAlso(L, helpers))];
+        : h("div", { class: "hv-track", "data-key": "t:", "data-loose": "" }, list(t.rows, (g.focus || "") + "|")))))), alsoRunning(runAlso(L, helpers))];
 }
 
 // ---- Usage: the totals, and Show more under them (the person, 11300902d88f; they stood over the Working list until 12-22): every agent's numbers and who started whom ----
@@ -301,7 +308,7 @@ const byLink = n => h("a", { class: "hv-by", href: agentHref(n), title: codeTip(
 function card(ctx) {
   const a = V.open && S.live.agents.find(x => x.name === V.open);
   if (!a) { V.open = null; return null; }
-  const d = doingOf(a), rows = [["Conversation", talk(a.thread) || "None"], ["Doing", d.lead + d.text], ["Model", modelOf(a)], ["Running for", dur(now() - a.since * 1e3)]].filter(r => r[1]);
+  const d = doingOf(a), rows = [["Conversation", talk(a.thread) || "None"], ["Doing", d.chat ? null : d.lead + d.text], ["Model", modelOf(a)], ["Running for", dur(now() - a.since * 1e3)]].filter(r => r[1]);
   const r = read("/api/agent?name=" + encodeURIComponent(a.name), 5000, ctx);
   const steps = (Array.isArray(r.data) ? r.data : []).filter(x => x.k === "tool" && x.x).slice(-6);
   return h("aside", { class: "hv-card", "data-key": "card:" + a.name, "aria-label": "Agent " + a.name },

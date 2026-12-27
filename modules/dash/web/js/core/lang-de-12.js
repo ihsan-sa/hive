@@ -25,6 +25,9 @@ const SELF = {
   "How to update": "So aktualisierst du",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "Dieser Link wurde deaktiviert. Du kannst weiter lesen, was hier steht, aber es kommen keine neuen Nachrichten mehr an.",
   "Can't reach the conversation right now. Trying again…": "Das Gespräch ist gerade nicht erreichbar. Neuer Versuch…",
+  "Your sign-in has run out. Copy anything you haven't sent, then reload this page to sign in again.": "Deine Anmeldung ist abgelaufen. Kopiere, was du noch nicht gesendet hast, und lade dann diese Seite neu, um dich wieder anzumelden.",
+  "No answer after a minute, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "Nach einer Minute kam keine Antwort, deshalb wurde das vielleicht nicht gesendet. Dein Text steht noch im Feld. Sende ihn noch einmal, wenn er nicht im Chat erscheint.",
+  "Your email can't open this conversation any more. Ask the person who shared it with you.": "Mit deiner E-Mail-Adresse lässt sich dieses Gespräch nicht mehr öffnen. Frag die Person, die es mit dir geteilt hat.",
   "Skills and modules": "Skills und Module",
   "This approval has hidden characters in it. Retype it, then Approve.": "Diese Freigabe enthält versteckte Zeichen. Tippe sie neu und wähle dann Freigeben.",
   "Use plain letters in an approval: some of these can look like others. Retype it, then Approve.": "Verwende in einer Freigabe normale Buchstaben, denn manche sehen anderen zum Verwechseln ähnlich. Tippe sie neu und wähle dann Freigeben.",

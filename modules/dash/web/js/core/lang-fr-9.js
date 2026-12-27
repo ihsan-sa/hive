@@ -377,7 +377,7 @@ export default {
   "Says it was filed by": "Dit avoir été classé par",
   "Section “": "Section «",
   "” by": "» par",
-  "says it supersedes or replaces": "dit qu'il remplace",
+  "says one replaces the other": "dit que l'une remplace l'autre",
   "the history": "l'historique",
   "backup commit": "commit de sauvegarde",
   "backup commits": "commits de sauvegarde",

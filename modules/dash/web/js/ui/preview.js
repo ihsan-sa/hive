@@ -427,6 +427,8 @@ function shell(stay) {
 const SHEET = matchMedia("(max-width:700px)");
 function sheetInert() { const on = !!P.root && SHEET.matches; for (const el of document.querySelectorAll("body > #top, body > #main, body > #mnav")) el.inert = on; }
 SHEET.addEventListener("change", sheetInert);
+// The page under the sheet takes no taps, so a tap on the strip of it above the sheet lands on <body>: it closes the sheet, as a tap beside any sheet does.
+document.addEventListener("click", e => { if (P.root && SHEET.matches && e.target === document.body && e.clientY < P.root.getBoundingClientRect().top) closePreview(); });
 
 /** Leave a phone's sheet, so what a button in it shows in the page isn't under it; a panel beside the page stays open. */
 export function leaveSheet() { if (P.root && SHEET.matches) closePreview(); }

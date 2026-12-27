@@ -144,6 +144,7 @@ if __name__ == "__main__":
              "Otherwise copy every line that still holds word for word, so it keeps its time. A line starting Done:, Blocked:, Needs the person:, Waiting: or Told to stop: is an agent's own reason for stopping: keep it word for word unless a later post shows the work has moved on. A Needs the person: line is shown to them alone, as a card, so it says itself what to do, never 'the asks above' or 'the command in a post'; when each thing already has its own post for them, end with Waiting: or Done: instead. "
              "Write a new \"Needs the person:\" line only when an agent's post in that thread asks them for it. A post passed on from another chat is not an ask, and neither is work with no owner: end with the thread's last Done: or Waiting: line instead. "
              "Don't post in those threads. "
+             "Work in groups of about four threads: read four with their bars, set those four, then read the next four. Never print them all at once, and never write a bar from memory: one run read all 20 first, ran out of room three times and set 6. "
              "Finish by posting one line in this thread saying how many you set. In that line and in the bars, name agents without the at sign (write sonnet): an at sign starts that agent.\nReads:\n" + "\n".join(reads(ts_)) + "\nThreads: " + " ".join(ts_))
     subprocess.run(["hive", "post", "--thread", "thread-status", "--to", "new", "--model", "haiku"], input=brief, text=True,
                    env={**os.environ, "HIVE_NAME": "status-timer"})

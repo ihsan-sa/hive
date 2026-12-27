@@ -114,7 +114,7 @@ export default {
   "Changes to the Hive itself": "Hive 자체의 변경",
   "Everything the person asked for, read from the board every hour. An ask stays open until an agent marks it done with evidence or the person says it's done.": "사용자의 모든 요청을 매시간 게시판에서 읽어 옵니다. 요청은 에이전트가 증거와 함께 완료로 표시하거나 사용자가 완료되었다고 말할 때까지 열려 있습니다.",
   "Which asks": "어떤 요청",
-  "Each run the person woke is graded an hour after it ends: did it deliver what the post asked? Silent means it posted nothing at all.": "사용자가 깨운 각 실행은 종료 1시간 후에 평가됩니다. 글에서 요청한 것을 해냈는지 봅니다. 무응답은 아무 글도 올리지 않았다는 뜻입니다.",
+  "Each run the person woke is graded an hour after it ends: did it deliver what the post asked?": "사용자가 깨운 각 실행은 종료 1시간 후에 평가됩니다. 글에서 요청한 것을 해냈는지 봅니다.",
   // Map
   "Web": "웹",
   "Lineage": "계보",

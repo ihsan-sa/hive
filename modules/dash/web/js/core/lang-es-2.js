@@ -126,7 +126,7 @@ export default {
   "Key": "Clave",
   "Save key": "Guardar clave",
   "a name for it, like work": "un nombre, como trabajo",
-  "finished its turn; a post wakes it": "terminó su turno; un mensaje lo despierta",
+  "finished its turn; a post starts it again": "terminó su turno; un mensaje lo vuelve a iniciar",
   "Which provider": "Qué proveedor",
   "nothing to run on yet: no login or key": "aún no hay con qué ejecutar: ninguna cuenta ni clave",
 
@@ -234,9 +234,9 @@ export default {
   "How often to update": "Cada cuánto actualizar",
   "Every release installs each as it comes out. About once a day installs at most one a day, 12 hours after it's out.": "Cada versión instala cada una al salir. Más o menos una vez al día instala como mucho una al día, 12 horas después de salir.",
   "Update by itself": "Actualizar solo",
-  "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. Off: it only says a release is out.": "Instala versiones nuevas tan a menudo como elegiste arriba, conserva tus ajustes y vuelve atrás si una falla. Desactivado: solo avisa de que hay una versión.",
+  "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. When it's off, this page only shows that a new one is out.": "Instala versiones nuevas tan a menudo como elegiste arriba, conserva tus ajustes y vuelve atrás si una falla. Si está desactivado, esta página solo muestra que hay una versión nueva.",
   "Budget per run": "Presupuesto por ejecución",
-  "Empty means no cap. A run that reaches the cap (at API prices) stops and says so in its thread.": "Vacío significa sin límite. Una ejecución que llega al límite (a precios de API) se detiene y lo dice en su hilo.",
+  "Leave it empty for no cap. A run that reaches the cap (at API prices) stops and says so in its thread.": "Déjalo vacío para no poner límite. Una ejecución que llega al límite (a precios de API) se detiene y lo dice en su hilo.",
   "Daily cap": "Tope diario",
   "Which model new agents use": "Qué modelo usan los agentes nuevos",
   "Hive name": "Nombre del Hive",
@@ -389,6 +389,7 @@ export default {
     [/^(.+), weighted by plan$/, "$1, ponderado por plan"],
     [/^(\d+)% of this week is left\.$/, "Queda el $1% de esta semana."],
     [/^(\d+)% used · stop line at (\d+)%$/, "$1% usado · línea de parada en $2%"],
+    [/^(.+) · (\d+)% left before its stop line$/, "$1 · le queda un $2% hasta su línea de parada"],
     [/^(\d+)% used$/, "$1% usado"],
     [/^Week (\d+)% · 5 hours (\d+)%$/, "Semana $1% · 5 horas $2%"],
     [/^(\S+) at list prices, last 24 hours$/, "$1 a precios de lista, últimas 24 horas"],
@@ -399,7 +400,7 @@ export default {
     [/^(\d+)% of this week used; stop line at (\d+)%(: stop line at \d+%)?$/, "$1% de esta semana usado; línea de parada en $2%"],
     [/^(\d+)% of this 5 hours used$/, "$1% de estas 5 horas usado"],
     [/^(\S+): (\d+)% of the week used(: stop line at (\d+)%)?$/, (_, n, p, s, l) => `${n}: ${p}% de la semana usado` + (s ? `: línea de parada en ${l}%` : "")],
-    [/^A bar and its word come from the same reading; the stop line is (\d+)%\.$/, "Una barra y su palabra salen de la misma lectura; la línea de parada está en $1%."],
+    [/^The stop line is (\d+)%((?:, \d+% for [^,]+)*)\.$/, (_, n, a) => `La línea de parada está en ${n}%${a.replace(/ for /g, " para ").replace(/ and /g, " y ")}.`],
     [/^since (.+)$/, "desde $1"],
     // Settings › Accounts
     [/^(\d+) accounts?$/, (_, n) => n === "1" ? "1 cuenta" : `${n} cuentas`],
@@ -422,7 +423,9 @@ export default {
     [/^Name of (.+)$/, "Nombre de $1"],
     [/^Remove (.+)\?$/, "¿Quitar $1?"],
     // Settings › Set once
-    [/^Spent today: (\S+) at API prices \(UTC day\)\. Empty means no cap\. A cap holds new agents from starting once a day's spend reaches it; running ones finish\.$/, "Gastado hoy: $1 a precios de la API (día UTC). Vacío significa sin tope. Un tope impide que empiecen agentes nuevos cuando el gasto del día lo alcanza; los que están en marcha terminan."],
+    [/^Spent today: (\S+) at API prices \(UTC day\)\. Leave it empty for no cap\. Once a day's spend reaches the cap, no new agents start; running ones finish\.$/, "Gastado hoy: $1 a precios de la API (día UTC). Déjalo vacío para no poner tope. Cuando el gasto del día llega al tope, no empiezan agentes nuevos; los que están en marcha terminan."],
+    [/^Spent today: (\S+) at API prices \(UTC day\)\. No new agents start once a day's spend reaches (\S+); running ones finish\. Empty the box to remove the cap\.$/, "Gastado hoy: $1 a precios de la API (día UTC). Cuando el gasto del día llega a $2, no empiezan agentes nuevos; los que están en marcha terminan. Vacía la casilla para quitar el tope."],
+    [/^Each run stops at (\S+), counted at API prices, and says so in its thread\. Applies from each run's next start\. Empty the box to remove the cap\.$/, "Cada ejecución se detiene en $1, contado a precios de API, y lo dice en su hilo. Se aplica desde el próximo inicio de cada ejecución. Vacía la casilla para quitar el límite."],
     // Settings › Modules
     [/^Browse all (\d+) public modules$/, "Ver los $1 módulos públicos"],
     [/^About (.+)$/, "Sobre $1"],

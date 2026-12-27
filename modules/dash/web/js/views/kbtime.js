@@ -167,7 +167,7 @@ function overview(t) {
     h("section", { class: "map-sec" }, button("How to read this", () => { K.how = !K.how; K.update(); }, { kind: "quiet", size: "s", icon: K.how ? "chevron-down" : "chevron-right", cls: "kbt-how-t" })),
     !K.how ? null : h("section", { class: "map-sec" }, h("ul", { class: "kbt-how" },
       h("li", null, "Each dot is a note, in its topic's box, oldest first. Its size is its length. Dots that changed lately are lit; a hollow dot was deleted or dropped."),
-      h("li", null, "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. An arrow means the line says it supersedes or replaces."),
+      h("li", null, "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. There's an arrow when the note says one replaces the other."),
       h("li", null, `Times on the slider are recorded times: backup commits, a few minutes apart, from ${stamp(D.start)}. Notes that were already there then show as existing before records began.`),
       h("li", null, "Dates a note gives itself (Filed … by …) are stated times, kept apart and to the day."),
       h("li", null, `Hatched stretches had no backup commit for over ${Math.round(D.gap / 60)} minutes. What happened in them is not known, and nothing is drawn for them.`))),
@@ -204,7 +204,7 @@ function spark(vs, D) {
 function linkSide(l, t) {
   const kind = l.kind === "doc" ? "Documented: the note writes this note's path." : "Inferred: the note only names it (a [[name]] or a bare file name), and the name was matched to this note.";
   return [
-    h("div", { class: "map-sh" }, h("div", null, h("h2", null, "Link"), h("small", null, l.sup ? "says it supersedes or replaces" : l.kind === "doc" ? "documented" : "inferred")), button("Close", () => select(null), { kind: "icon", icon: "close", size: "s" })),
+    h("div", { class: "map-sh" }, h("div", null, h("h2", null, "Link"), h("small", null, l.sup ? "says one replaces the other" : l.kind === "doc" ? "documented" : "inferred")), button("Close", () => select(null), { kind: "icon", icon: "close", size: "s" })),
     sec("Linking note", row("a", noteName(l.a), null, () => select({ kind: "note", id: l.a }))),
     sec("Linked note", row("b", noteName(l.b), null, () => select({ kind: "note", id: l.b }))),
     sec("Evidence", h("p", { class: "kbt-p" }, kind),

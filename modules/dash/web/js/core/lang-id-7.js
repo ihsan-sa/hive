@@ -407,7 +407,7 @@ export default {
   "Says it was filed by": "Menyebut diarsipkan oleh",
   "Section “": "Bagian “",
   "” by": "” oleh",
-  "says it supersedes or replaces": "menyebut menggantikan atau mengganti",
+  "says one replaces the other": "menyebut yang satu menggantikan yang lain",
   "the history": "riwayat",
   "backup commit": "commit pencadangan",
   "backup commits": "commit pencadangan",

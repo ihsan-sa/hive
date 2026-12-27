@@ -68,6 +68,13 @@ function jpeg(c) {
   }
   throw Error("the picture is too large. Tick Send only the boxed part, or leave the picture out.");
 }
+/** Move the note down until it lies over no button of the open file: how many rows stand above a board (its versions, its sheets) differs from file to file. */
+function clear(note) {
+  const n = note.getBoundingClientRect(), GAP = 8, end = innerHeight - n.height - GAP;
+  const taken = [...document.querySelectorAll("aside.pv button, aside.pv a")].map(b => b.getBoundingClientRect()).filter(r => r.width && r.height && r.left < n.right && r.right > n.left).sort((a, b) => a.top - b.top);
+  let top = n.top; for (const r of taken) if (r.top < top + n.height && r.bottom > top) top = r.bottom + GAP;
+  if (top !== n.top && top <= end) note.style.top = top + "px";
+}
 function sentNote() {   // Sending ends the overlay: the person is back on the page they were on, with a small note in the corner
   for (const old of document.querySelectorAll(".fb-sent")) old.remove();
   const note = toMakers()
@@ -75,7 +82,7 @@ function sentNote() {   // Sending ends the overlay: the person is back on the p
     : h("div", { class: "fb-sent", role: "status" }, h("span", null, "Sent. An agent in your Hive will read it."),
         button("Open the conversation", null, { href: threadHref("feedback"), size: "s" }), button("Close", () => note.remove(), { size: "s", kind: "quiet" }));
   note.querySelector("a")?.addEventListener("click", () => note.remove());
-  document.body.append(note); addEventListener("hashchange", () => note.remove(), { once: true });   // it holds a link: no clock (WCAG 2.2.1); Close, or going to another page
+  document.body.append(note); clear(note); addEventListener("hashchange", () => note.remove(), { once: true });   // it holds a link: no clock (WCAG 2.2.1); Close, or going to another page
 }
 
 /** An agent drafted feedback (hive feedback-draft): open the window with its words in, once. The person edits and presses Send, or closes it; either clears the draft. */

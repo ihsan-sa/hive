@@ -56,7 +56,6 @@ export default {
   "None": "कोई नहीं",
   "Not merged": "नहीं मिलाया गया",
   "Not on a project": "बिना प्रोजेक्ट",
-  "Not on a track": "बिना ट्रैक",
   "Not sent. The email is cancelled.": "नहीं भेजा गया। ईमेल रद्द है।",
   "Not undone": "पूर्ववत नहीं हुआ",
   "Nothing else is busy.": "और कुछ व्यस्त नहीं है।",

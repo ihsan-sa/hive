@@ -8,6 +8,10 @@ const SELF = {
   "Nothing waits on it": "이 일을 기다리는 것이 없음",
   "Same as another one here": "여기 있는 다른 항목과 같음",
   "Folded": "접힘",
+  "Your requests": "내 요청",
+  "Put aside": "따로 둔 항목",
+  "Decided for you (open the thread and reply to reverse one)": "대신 결정한 것(되돌리려면 대화를 열어 답장)",
+  "· an older question here is still open": "· 이전 질문이 아직 열려 있음",
   "It looked like it isn't yours to do now": "지금 직접 할 일이 아닌 것 같았습니다",
   // the front as a queue (core/needs.js queueOn)
   "Work that can't go on until you act, what holds up the most first. Each one opens in its conversation, at that message.": "내가 처리해야 진행되는 작업을 영향이 큰 순으로 표시합니다. 각각 해당 대화의 그 메시지에서 열립니다.",

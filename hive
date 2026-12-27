@@ -2974,7 +2974,9 @@ def cmd_status(a):
             if r.get("thread") == th: prev = r
     except OSError: pass
     if os.environ.get("HIVE_BROKER"): forward({"verb": "bar", "thread": th, "text": text})  # in the sandbox ~/.hive is the box's own: the dash would never see this bar (projects/everyday E30)
-    rec = {"thread": th, "from": os.environ.get("HIVE_NAME", "anon"), "text": text, "at": time.time(), **({"via": a.via} if getattr(a, "via", None) else {}), **noted}
+    lost = [l for l in lines if l not in set(text.splitlines())] if text != "\n".join(lines) else []
+    rec = {"thread": th, "from": os.environ.get("HIVE_NAME", "anon"), "text": text, "at": time.time(), **({"via": a.via} if getattr(a, "via", None) else {}), **noted,
+           **({"cut": [l[:160] for l in lost]} if lost else {})}   # what the limit took: inbox.bar_cut_owed holds an --end on it once
     STATE.mkdir(parents=True, exist_ok=True)
     with open(f_, "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX); f.write(json.dumps(rec) + "\n")
@@ -2984,7 +2986,6 @@ def cmd_status(a):
     if twice:
         print("hive status: the bar keeps one closing line, its last. Left out:\n" + "\n".join(f"  {l[:200]}" for l in twice) + "\nIf one of these still holds, set the bar again with it said inside the last line.", file=sys.stderr)
     if text != "\n".join(lines):
-        shown = set(text.splitlines()); lost = [l for l in lines if l not in shown]
         why = " and ".join([f"has {len(lines)} lines and keeps {STATUS_LINES}"] * (len(lines) > STATUS_LINES) + [f"is {len(full)} characters and keeps {STATUS_MAX}"] * (text != full))
         print(f"hive status: the bar {why}, its last line always. Dropped or cut:\n" + "\n".join(f"  {l[:160]}" for l in lost) + "\nSet it again in fewer words if one of these still matters.", file=sys.stderr)
     try:

@@ -334,7 +334,7 @@ export default {
   "Radius: 4 for small things, 6 for controls, 10 for things that float. Nothing on the page is a rounded box unless it floats.":
     "반경: 작은 요소는 4, 컨트롤은 6, 떠 있는 요소는 10입니다. 떠 있지 않으면 페이지의 어떤 것도 둥근 상자가 아닙니다.",
   "Numbers are tabular and right-aligned in tables. Units smaller than the figure.": "숫자는 고정폭이며 표에서는 오른쪽 정렬입니다. 단위는 숫자보다 작게 표시합니다.",
-  "Colour means status or category only. Accent blue is links, focus and neutral data series.": "색상은 상태나 카테고리만 나타냅니다. 강조 파란색은 링크, 포커스, 중립 데이터 계열에 사용합니다.",
+  "Colour shows status or category, nothing else. Blue is for links, focus and neutral data series.": "색상은 상태나 카테고리만 나타냅니다. 파란색은 링크, 포커스, 중립 데이터 계열에 사용합니다.",
   "Buttons, choices, fields": "버튼, 선택 항목, 입력란",
   "Primary": "기본",
   "Kill": "강제 종료",

@@ -1,5 +1,5 @@
 // Now: what each agent is doing. Template: overview.
-import { h, lit } from "../core/dom.js";
+import { h, lit, tr } from "../core/dom.js";
 import { S, SYS } from "../core/store.js";
 import { threadTitle, agentLabel, capFirst, labelCodes, agentOn, agentSay, agentState, isRunning, hiveStats, tierHours, agentThread, spendSince, sEnd, hasTiers, activeUse, limitStop, liveHelpersBy, liveLoose } from "../core/model.js";
 import { needsKnown, needsN } from "../core/needs.js";
@@ -57,7 +57,7 @@ export const plainPaths = s => String(s || "").replace(/(\b[a-z]+:\/\/\S+)|(?<![
 export function askedLine(task, from) {
   if (!task) return null;
   const who = from || task.from;
-  if (who && who !== "person") return `${capFirst(agentLabel(who))} asked it`;
+  if (who && who !== "person") return `${capFirst(agentLabel(who))} ${tr("asked it")}`;
   const words = plainPaths(labelCodes(hereTimes(firstSentence(displayText(task)), task.t))).trim();
   return words && !/^[\w.@+-]+\.\w+$/.test(words) ? `You asked: ${words}` : null;
 }
@@ -144,7 +144,7 @@ function devTables(run, states, t, ctx, hp) {
 export function forYouRows(t = now()) {
   const lastYou = {}; for (const p of S.posts) if (p.from === "person" || p.from === "box") lastYou[p.th] = p.t;
   const fy = {}; for (const p of S.posts) if (p.t > t - 3 * DAY && p.men.includes("person") && p.t > (lastYou[p.th] || 0)) fy[p.th] = p;
-  return Object.values(fy).sort((a, b) => b.t - a.t).map(p => ({ key: p.th, href: threadHref(p.th), title: threadTitle(p.th), sub: p.from, meta: ago(p.t), text: firstSentence(p.text) }));
+  return Object.values(fy).sort((a, b) => b.t - a.t).map(p => ({ key: p.th, href: threadHref(p.th), title: threadTitle(p.th), sub: p.from, meta: ago(p.t), t: p.t, text: firstSentence(p.text) }));
 }
 
 /** Agents working together, last 24 hours: the figures for stats(). */

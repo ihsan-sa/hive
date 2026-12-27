@@ -116,7 +116,7 @@ export default {
   "Changes to the Hive itself": "Perubahan pada Hive sendiri",
   "Everything the person asked for, read from the board every hour. An ask stays open until an agent marks it done with evidence or the person says it's done.": "Semua yang diminta orang itu, dibaca dari papan setiap jam. Permintaan tetap terbuka sampai agen menandainya selesai disertai bukti atau orang itu menyatakannya selesai.",
   "Which asks": "Permintaan mana",
-  "Each run the person woke is graded an hour after it ends: did it deliver what the post asked? Silent means it posted nothing at all.": "Setiap proses yang dibangunkan orang itu dinilai satu jam setelah berakhir: apakah hasilnya sesuai permintaan pesan? Diam berarti tidak menulis apa pun.",
+  "Each run the person woke is graded an hour after it ends: did it deliver what the post asked?": "Setiap proses yang dibangunkan orang itu dinilai satu jam setelah berakhir: apakah hasilnya sesuai permintaan pesan?",
   // Map
   "Web": "Jaring",
   "Lineage": "Garis keturunan",

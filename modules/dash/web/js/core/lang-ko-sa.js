@@ -13,7 +13,7 @@ const SELF = {
   "Back to Settings": "설정으로 돌아가기",
   "Weekly use not read yet": "주간 사용량을 아직 읽지 못했습니다",
   "Style": "스타일",
-  "For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites.": "Etsy나 Mouser처럼 에이전트를 막는 사이트용: Hive의 브라우저로 한 번 로그인하면 에이전트가 페이지를 읽습니다. 구매, 게시, 변경은 절대 하지 않습니다. 은행이나 결제 사이트는 제외합니다.",
+  "Some sites, like Etsy and Mouser, block agents. Sign in here once so agents can read them. Agents never buy, post or change anything there. No banks or payment sites.": "Etsy나 Mouser처럼 에이전트를 차단하는 사이트가 있습니다. 여기서 한 번 로그인하면 에이전트가 읽을 수 있습니다. 에이전트는 그곳에서 구매, 게시, 변경을 절대 하지 않습니다. 은행이나 결제 사이트는 제외합니다.",
   "Sign in for a year": "1년 동안 로그인",
   "If you keep getting signed out, use the sign-in that lasts a year. With that one your Hive can't always read how much of the account is used, and then it won't stop at your limit.": "계속 로그아웃된다면 1년 동안 유지되는 로그인을 사용하세요. 이 경우 Hive가 계정 사용량을 읽지 못할 때가 있고, 그러면 한도에서 멈추지 않습니다.",
   "Claude didn't take that code. Open the sign-in page again and paste the new code.": "Claude가 그 코드를 받지 않았습니다. 로그인 페이지를 다시 열고 새 코드를 붙여넣으세요.",

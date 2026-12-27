@@ -173,7 +173,7 @@ export default {
   "Says it was filed by": "Dice que lo archivó",
   "Section “": "Sección «",
   "” by": "» de",
-  "says it supersedes or replaces": "dice que sustituye o reemplaza a",
+  "says one replaces the other": "dice que una sustituye a la otra",
   "the history": "el historial",
   "backup commit": "commit de copia",
   "backup commits": "commits de copia",

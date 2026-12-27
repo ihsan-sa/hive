@@ -350,7 +350,7 @@ export default {
   "exact": "exato",
   "stated": "declarado",
   "still there": "ainda está lá",
-  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. An arrow means the line says it supersedes or replaces.": "Uma linha contínua é documentada: a nota escreve o caminho da outra nota. Uma linha tracejada é inferida: só cita a outra nota, e o nome foi associado. Uma seta significa que a linha diz que substitui.",
+  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. There's an arrow when the note says one replaces the other.": "Uma linha contínua é documentada: a nota escreve o caminho da outra nota. Uma linha tracejada é inferida: só cita a outra nota, e o nome foi associado. Há uma seta quando a nota diz que uma substitui a outra.",
   // E18w: aria-labels and titles set outside h() (panel, preview, map, ego graph, full screen, tours, voice call, artifact versions)
   "Back to the side": "Voltar para o lado",
   "Expand": "Ampliar",
@@ -739,7 +739,7 @@ export default {
     // E18x: the tours' built lines
     [/^Click (Chat|Knowledge|Agents|Usage) at the (top|bottom)\.$/, (_, t, w) => `Clique em ${({ Chat: "Chat", Knowledge: "Conhecimento", Agents: "Agentes", Usage: "Uso" })[t]} ${w === "top" ? "no alto" : "embaixo"}.`],
     [/^Press left pad (\d+)\.$/, "Pressione o pad esquerdo $1."],
-    [/^Press right pad 1: (.+), the oldest running\. Lit means running, blinking means stuck\.$/, (_, a) => `Pressione o pad direito 1: ${a === "the oldest agent" ? "o agente mais antigo" : a}, o que está rodando há mais tempo. Aceso quer dizer rodando; piscando, travado.`],
+    [/^Press right pad 1: (.+), the oldest running\. A pad is lit while its agent runs and blinks when it's stuck\.$/, (_, a) => `Pressione o pad direito 1: ${a === "the oldest agent" ? "o agente mais antigo" : a}, o que está rodando há mais tempo. Um pad fica aceso enquanto o agente dele roda e pisca quando ele trava.`],
     [/^Hold SHIFT and press right pad 1\. It opens the Kill window for (.+)\. Nothing gets killed: the tour lets you do nothing here but cancel\.$/, (_, a) => `Segure SHIFT e pressione o pad direito 1. Abre a janela de Encerrar para ${a === "that agent" ? "esse agente" : a}. Nada é encerrado: aqui o tour só deixa você cancelar.`],
     [/^That was (.+)\.$/, (_, a) => `Isso foi ${({ "a pad": "um pad", "a pad-mode button": "um botão de modo de pad", "a jog wheel": "um jog", "the crossfader": "o crossfader", "a TEMPO slider": "um controle TEMPO", "the headphone CUE": "o CUE do fone", "a channel fader": "um fader de canal", "a TRIM knob": "um botão TRIM", "an EQ knob": "um botão de EQ", "a CFX knob": "um botão CFX", "the headphone mix": "a mixagem do fone", "the FX level knob": "o botão de nível de FX", "the FX channel switch": "o seletor de canal de FX" })[a] || a}.`],
     // E18y: a running agent

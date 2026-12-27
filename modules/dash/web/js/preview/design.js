@@ -122,10 +122,12 @@ export function designView(it, { signal, domain }) {
       b.addEventListener("click", () => st.cmp ? compare(st.cmp.a, st.cmp.b, k) : show(k)); return b;
     }));
     if (had) tabs.querySelector(`[data-k="${had}"]`)?.focus({ preventScroll: true });
-    tabs.querySelector("[aria-selected=true]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); more();
+    tabs.querySelector("[aria-selected=true]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); rows(); more();
   }
   // A row that goes on past its edge fades out there.
   const more = () => { for (const e of [tabs, tools]) { e.toggleAttribute("data-more", e.scrollLeft + e.clientWidth < e.scrollWidth - 4); e.toggleAttribute("data-less", e.scrollLeft > 4); } };
+  // Where the tabs don't all fit beside the name, they take a row of their own under it: scrolled away, nobody finds the schematic.
+  const rows = () => { if (mq.matches || tabs.hidden || !head.clientWidth) return head.removeAttribute("data-rows"); head.removeAttribute("data-rows"); head.toggleAttribute("data-rows", tabs.scrollWidth > tabs.clientWidth + 4); };
   for (const e of [tabs, tools]) e.addEventListener("scroll", more, { passive: true });
   tabs.addEventListener("keydown", e => {
     const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (!d) return;
@@ -314,7 +316,7 @@ export function designView(it, { signal, domain }) {
     const d = tools.isConnected && !mq.matches ? tools.offsetWidth : 0, w = body.clientWidth - (wide && room ? 352 : 0), on = !!d && (w - d) / 2 < Math.max(zoom.offsetWidth, 140) + 24;
     if (on === root.hasAttribute("data-tight")) return; root.toggleAttribute("data-tight", on); st.panes[st.tab]?.moved?.();
   }
-  const eye = new ResizeObserver(() => { tight(); more(); }); eye.observe(tools); eye.observe(tabs);
+  const eye = new ResizeObserver(() => { tight(); rows(); more(); }); for (const e of [tools, tabs, head, head.querySelector(".dgn-ttl")]) if (e) eye.observe(e);
   function opened() { getInfo().then(() => { menu.paint(); railNow(); }); if (bar) setTimeout(() => dead || bar.look(), 1200); }
   function railNow() { const on = wide && !studio && info && info.designs && info.designs.length > 1; rail.hidden = !on; if (on) designRail(rail, info, place); }
   const size = new ResizeObserver(([e]) => { const w = e.contentRect.width >= 1000; root.toggleAttribute("data-narrow", e.contentRect.width < 560); root.toggleAttribute("data-wide", w); head.toggleAttribute("data-slim", e.contentRect.width < 740); head.toggleAttribute("data-snug", e.contentRect.width < 860); if (w !== wide) { wide = w; railNow(); } if (studio && innerWidth < 1000) setStudio(false); tight(); }); size.observe(root);

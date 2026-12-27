@@ -486,7 +486,8 @@ NAME = re.compile(r"[a-z][a-z0-9-]{0,40}")
 
 def tainted(queries, board=None, step=False):
     """Whether any of these agents had an outside post reach it: queries are (name, unix time or None for now). A post reached it when it
-    started or woke on it, slept on it (the start's record, ~/log.jsonl), or was handed it mid-run (the inbox hook's ~/.hive/delivered/NAME);
+    started or woke on it, slept on it (the start's record, ~/log.jsonl), or was handed it mid-run (the inbox hook's ~/.hive/delivered/NAME,
+    and ~/.hive/taken-back/NAME for what a killed run was handed as it died: starter.unhand);
     an heir carries its predecessor's up to the heir's start (it was told the old run's thread). A name is an agent's code or another name
     with starts of its own (nightly is a run; a script has none, so it is never tainted). G1d: so a helper that a limited user's reader
     wakes doesn't get the person's profile.
@@ -508,8 +509,10 @@ def tainted(queries, board=None, step=False):
                 if t > at: continue
                 if out: return True
                 ids.update(got)
-            try: lines = (DELIVERED / name).read_text().split()
-            except OSError: lines = []
+            lines = []
+            for d in (DELIVERED, DELIVERED.parent / "taken-back"):
+                try: lines += (d / name).read_text().split()
+                except OSError: pass
             batch = []
             for ln in lines:
                 if not ln.startswith("@"): batch.append(ln); continue

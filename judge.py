@@ -347,8 +347,7 @@ def write_intent(r, case, v, t):
     intent = {"chain": chain, "hop": hop, "run": r.get("session"), "post": case["post"], "name": r.get("name"), "thread": r.get("thread"),
               "line": f"Next: {v['step']}", "since": case["since"], "at": C.iso(), "key": f"judgeq-{C.safe(r.get('name'))}-{C.safe(r.get('at'))}",
               "judge": {"verdict": v["verdict"], "why": v["why"], **({"minutes": v["minutes"]} if wait else {})}, **({"not_before": t + v["minutes"] * 60} if wait else {})}
-    C.DIR.mkdir(parents=True, exist_ok=True)
-    tmp = C.DIR / f".{C.safe(chain)}.tmp"; tmp.write_text(json.dumps(intent)); tmp.replace(C.DIR / f"{C.safe(chain)}.json")
+    C.put_intent(intent)
     C.record("intent", judge=v["verdict"], **{k: intent[k] for k in ("chain", "hop", "thread", "post", "name", "line")})
     return intent
 

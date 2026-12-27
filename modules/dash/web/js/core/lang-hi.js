@@ -275,7 +275,7 @@ export default {
   "Key": "कुंजी",
   "Save key": "कुंजी सहेजें",
   "a name for it, like work": "इसका एक नाम, जैसे काम",
-  "finished its turn; a post wakes it": "अपनी बारी पूरी की; पोस्ट आने पर यह जागता है",
+  "finished its turn; a post starts it again": "अपनी बारी पूरी की; पोस्ट आने पर यह फिर शुरू होता है",
   "Which provider": "कौन-सा प्रदाता",
   "nothing to run on yet: no login or key": "अभी चलाने के लिए कुछ नहीं: न लॉगिन है, न कुंजी",
 
@@ -383,9 +383,9 @@ export default {
   "How often to update": "कितनी बार अपडेट करें",
   "Every release installs each as it comes out. About once a day installs at most one a day, 12 hours after it's out.": "हर रिलीज़ हर नई रिलीज़ आते ही इंस्टॉल करता है। लगभग दिन में एक बार दिन में ज़्यादा से ज़्यादा एक इंस्टॉल करता है, आने के 12 घंटे बाद।",
   "Update by itself": "अपने आप अपडेट",
-  "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. Off: it only says a release is out.": "ऊपर चुने अनुसार नई रिलीज़ इंस्टॉल करता है, आपकी सेटिंग रखता है और कोई विफल हो तो वापस जाता है। बंद: बस बताता है कि रिलीज़ आई है।",
+  "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. When it's off, this page only shows that a new one is out.": "ऊपर चुने अनुसार नई रिलीज़ इंस्टॉल करता है, आपकी सेटिंग रखता है और कोई विफल हो तो वापस जाता है। बंद होने पर यह पेज बस दिखाता है कि नई रिलीज़ आ गई है।",
   "Budget per run": "प्रति रन बजट",
-  "Empty means no cap. A run that reaches the cap (at API prices) stops and says so in its thread.": "खाली मतलब कोई सीमा नहीं। जो रन सीमा (API कीमतों पर) तक पहुँचे वह रुकता है और अपने थ्रेड में बताता है।",
+  "Leave it empty for no cap. A run that reaches the cap (at API prices) stops and says so in its thread.": "कोई सीमा न रखने के लिए इसे खाली छोड़ें। जो रन सीमा (API कीमतों पर) तक पहुँचे वह रुकता है और अपने थ्रेड में बताता है।",
   "Daily cap": "दैनिक सीमा",
   "Which model agents use": "एजेंट कौन-सा मॉडल उपयोग करें",
   "Hive name": "Hive का नाम",
@@ -564,6 +564,7 @@ export default {
     [/^(.+), weighted by plan$/, "$1, प्लान के अनुसार भारित"],
     [/^(\d+)% of this week is left\.$/, "इस सप्ताह का $1% बाकी है।"],
     [/^(\d+)% used · stop line at (\d+)%$/, "$1% उपयोग हुआ · रोक-रेखा $2% पर"],
+    [/^(.+) · (\d+)% left before its stop line$/, "$1 · रोक-रेखा तक $2% बाकी"],
     [/^(\d+)% used$/, "$1% उपयोग हुआ"],
     [/^Week (\d+)% · 5 hours (\d+)%$/, "सप्ताह $1% · 5 घंटे $2%"],
     [/^(\S+) at list prices, last 24 hours$/, "सूची मूल्य पर $1, पिछले 24 घंटे"],
@@ -574,7 +575,7 @@ export default {
     [/^(\d+)% of this week used; stop line at (\d+)%(: stop line at \d+%)?$/, "इस सप्ताह का $1% उपयोग हुआ, रोक-रेखा $2% पर"],
     [/^(\d+)% of this 5 hours used$/, "इन 5 घंटों का $1% उपयोग हुआ"],
     [/^(\S+): (\d+)% of the week used(: stop line at (\d+)%)?$/, (_, n, p, s, l) => `${n}: सप्ताह का ${p}% उपयोग हुआ` + (s ? `, रोक-रेखा ${l}% पर` : "")],
-    [/^A bar and its word come from the same reading; the stop line is (\d+)%\.$/, "बार और उसका शब्द एक ही रीडिंग से आते हैं; रोक-रेखा $1% है।"],
+    [/^The stop line is (\d+)%((?:, \d+% for [^,]+)*)\.$/, (_, n, a) => `रोक-रेखा ${n}% है${a.replace(/, (\d+%) for ([^,]+)/g, (_, p, w) => `, ${w.replace(/ and /g, " और ")} के लिए ${p}`)}।`],
     [/^since (.+)$/, "$1 से"],
     // Settings › Accounts
     [/^(\d+) accounts?$/, (_, n) => n === "1" ? "1 खाता" : n + " खाते"],
@@ -597,7 +598,9 @@ export default {
     [/^Name of (.+)$/, "$1 का नाम"],
     [/^Remove (.+)\?$/, "$1 को हटाएँ?"],
     // Settings › Set once
-    [/^Spent today: (\S+) at API prices \(UTC day\)\. Empty means no cap\. A cap holds new agents from starting once a day's spend reaches it; running ones finish\.$/, "आज का खर्च: API मूल्य पर $1 (UTC दिन)। खाली का मतलब कोई सीमा नहीं। दिन का खर्च सीमा तक पहुँचते ही नए एजेंट शुरू नहीं होते; चल रहे एजेंट अपना काम पूरा करते हैं।"],
+    [/^Spent today: (\S+) at API prices \(UTC day\)\. Leave it empty for no cap\. Once a day's spend reaches the cap, no new agents start; running ones finish\.$/, "आज का खर्च: API मूल्य पर $1 (UTC दिन)। कोई सीमा न रखने के लिए इसे खाली छोड़ें। दिन का खर्च सीमा तक पहुँचते ही नए एजेंट शुरू नहीं होते; चल रहे एजेंट अपना काम पूरा करते हैं।"],
+    [/^Spent today: (\S+) at API prices \(UTC day\)\. No new agents start once a day's spend reaches (\S+); running ones finish\. Empty the box to remove the cap\.$/, "आज का खर्च: API मूल्य पर $1 (UTC दिन)। दिन का खर्च $2 तक पहुँचते ही नए एजेंट शुरू नहीं होते; चल रहे एजेंट अपना काम पूरा करते हैं। सीमा हटाने के लिए बॉक्स खाली करें।"],
+    [/^Each run stops at (\S+), counted at API prices, and says so in its thread\. Applies from each run's next start\. Empty the box to remove the cap\.$/, "हर रन API कीमतों पर $1 तक पहुँचकर रुकता है और अपने थ्रेड में बताता है। यह हर रन की अगली शुरुआत से लागू होता है। सीमा हटाने के लिए बॉक्स खाली करें।"],
     // Settings › Modules
     [/^Browse all (\d+) public modules$/, "सभी $1 सार्वजनिक मॉड्यूल देखें"],
     [/^About (.+)$/, "$1 के बारे में"],

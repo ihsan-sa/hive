@@ -115,7 +115,7 @@ export default {
   "Changes to the Hive itself": "Modifiche alla Hive stessa",
   "Everything the person asked for, read from the board every hour. An ask stays open until an agent marks it done with evidence or the person says it's done.": "Tutto ciò che la persona ha chiesto, letto dalla bacheca ogni ora. Una richiesta resta aperta finché un agente non la segna come fatta con le prove o la persona non dice che è fatta.",
   "Which asks": "Quali richieste",
-  "Each run the person woke is graded an hour after it ends: did it deliver what the post asked? Silent means it posted nothing at all.": "Ogni esecuzione risvegliata dalla persona viene valutata un'ora dopo la fine: ha consegnato ciò che chiedeva il messaggio? In silenzio significa che non ha pubblicato nulla.",
+  "Each run the person woke is graded an hour after it ends: did it deliver what the post asked?": "Ogni esecuzione risvegliata dalla persona viene valutata un'ora dopo la fine: ha consegnato ciò che chiedeva il messaggio?",
   // Map
   "Web": "Rete",
   "Lineage": "Discendenza",

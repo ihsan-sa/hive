@@ -14,8 +14,8 @@ export default {
   "One question is waiting for you, above.": "Una domanda ti aspetta, qui sopra.",
   "Nothing is waiting for you.": "Niente ti aspetta.",
   ...Object.fromEntries(NAMES.map(n => [n, n])),
-  "A key starts nothing on its own: an agent uses it when a post names it, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
-    "Una chiave non avvia nulla da sola: un agente la usa quando un messaggio la nomina, come --model NOME:MODELLO. Ogni esecuzione costa denaro su quella chiave, quindi imposta un limite di spesa presso il fornitore.",
+  "To use a key, name it in a post, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
+    "Per usare una chiave, nominala in un messaggio, come --model NOME:MODELLO. Ogni esecuzione costa denaro su quella chiave, quindi imposta un limite di spesa presso il fornitore.",
   "Agents shown": "Agenti mostrati",
   "Anthropic, OpenRouter or any Anthropic-compatible API. Charged per use.": "Anthropic, OpenRouter o qualsiasi API compatibile con Anthropic. Si paga a consumo.",
   "Asked": "Richiesto",
@@ -134,6 +134,10 @@ export default {
   "was on": "era su",
   "was on:": "era su:",
   "before this run:": "prima di questa esecuzione:",
+  "Before this run": "Prima di questa esecuzione",
+  "before this run": "prima di questa esecuzione",
+  "Its own words": "Con parole sue",
+  "The conversation's status": "Stato della conversazione",
   "what is this about": "di cosa si tratta",
   "worse than the day before": "peggio del giorno prima",
   "you asked": "l'hai chiesto tu",

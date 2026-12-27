@@ -376,6 +376,7 @@ def _needs_browser(url):
 def _fetch(url, case, refresh, allow_archive, allow_browser):
     notes, page = [], None
     LAST.route = "blocked"
+    LAST.notes, LAST.trying = notes, ""   # for a command stopped part way
     try:
         net.check_url(url, resolve=False)   # a saved page too: the list may have changed since
         if case and not refresh:
@@ -403,6 +404,7 @@ def _fetch(url, case, refresh, allow_archive, allow_browser):
             if name in ("direct", "decoded") and _host_dead(case, at):
                 notes.append(f"{name}: {domain_of(at)}: not tried, the host timed out earlier and has not answered since")
                 continue
+            LAST.trying = name
             try: page, why = route(at)
             except net.Refused: raise
             except Exception as e: page, why = None, f"{type(e).__name__}: {e}"  # one bad page never ends a long run

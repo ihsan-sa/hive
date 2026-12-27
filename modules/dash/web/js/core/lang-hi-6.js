@@ -334,7 +334,7 @@ export default {
   "Radius: 4 for small things, 6 for controls, 10 for things that float. Nothing on the page is a rounded box unless it floats.":
     "त्रिज्या: छोटी चीज़ों के लिए 4, नियंत्रणों के लिए 6, तैरने वाली चीज़ों के लिए 10। पेज पर कुछ भी गोल कोनों वाला बॉक्स नहीं है जब तक वह तैरता न हो।",
   "Numbers are tabular and right-aligned in tables. Units smaller than the figure.": "संख्याएँ तालिका-रूप में होती हैं और तालिकाओं में दाएँ संरेखित रहती हैं। इकाइयाँ अंक से छोटी होती हैं।",
-  "Colour means status or category only. Accent blue is links, focus and neutral data series.": "रंग का अर्थ केवल स्थिति या श्रेणी है। एक्सेंट नीला लिंक, फ़ोकस और तटस्थ डेटा शृंखला के लिए है।",
+  "Colour shows status or category, nothing else. Blue is for links, focus and neutral data series.": "रंग केवल स्थिति या श्रेणी दिखाता है। नीला लिंक, फ़ोकस और तटस्थ डेटा शृंखला के लिए है।",
   "Buttons, choices, fields": "बटन, विकल्प, फ़ील्ड",
   "Primary": "मुख्य",
   "Kill": "बलपूर्वक बंद करें",

@@ -182,7 +182,7 @@ export function leftAnswer(U, t = now()) {
   const figures = [
     // An account in use but not read yet has no figure ("–", as Now shows) until Claude says, not a made-up 100% (nightly, 11302003b04e)
     { label: "Left now", value: (act ? !act.parts.length : gone.has(l.name)) ? "–" : (act || left == null ? nowLeft : left) + "%", meter: act && act.parts.length ? { value: nowLeft, tone: tUsed(act.pct), stop: live.length === 1 ? 100 - r.stop : null, label: "weekly left, accounts in use" } : null,
-      note: act ? act.ls.map(x => x.name).join(", ") + (live.length === 1 && room != null ? ` · ${room} points to its line` : "") : "no account in use", tone: !live.length ? "bad" : null },
+      note: act ? act.ls.map(x => x.name).join(", ") + (live.length === 1 && room != null ? ` · ${room}% left before its stop line` : "") : "no account in use", tone: !live.length ? "bad" : null },
     { label: "Next to come back", value: back ? `${dayName(back).split(",")[0]} ${clock(back)}` : "?", note: back ? "in " + dur(next.in) + (whose ? `, when ${whose} resets` : back === whole ? ", all of it" : "") : !awake.length ? "every account is paused" : null },
     w5 ? { label: one5 ? [w5.name + ": ", "5-hour left"] : "5-hour left", value: Math.max(0, 100 - Math.round(w5.pct)) + "%", meter: { value: 100 - w5.pct, tone: one5 ? "warn" : tUsed(w5.pct), label: "5-hour left" }, note: `refills ${clock(w5.r)}`, tone: !one5 && w5.pct >= 90 ? "bad" : null } : null,
     live.length ? { label: "Projected run out", value: out != null ? (out ? "in " + dur(out) : "now") : lasts ? "Not this week" : "?",
@@ -286,7 +286,7 @@ function appAccounts(U, t, R) {
   };
   return section({ title: "Accounts", actions: can("config") ? button("Change stop line", () => askStopLine(U), { size: "s" }) : null },
     h("div", { class: "list u-accts" }, rows.map(row)),
-    h("p", { class: "meta u-note" }, `A bar and its word come from the same reading; the stop line is ${U.stop_pct}%` + stopsApart(rows, U.stop_pct) + "."));
+    h("p", { class: "meta u-note" }, `The stop line is ${U.stop_pct}%` + stopsApart(rows, U.stop_pct) + "."));
 }
 /** Accounts whose own weekly stop line differs from the global one, so the note doesn't say 100% beside a lead that says 75% (round 1111b, R15-1). */
 function stopsApart(rows, g) {

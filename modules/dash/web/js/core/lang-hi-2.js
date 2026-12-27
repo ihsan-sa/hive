@@ -114,7 +114,7 @@ export default {
   "Changes to the Hive itself": "स्वयं Hive में किए गए बदलाव",
   "Everything the person asked for, read from the board every hour. An ask stays open until an agent marks it done with evidence or the person says it's done.": "व्यक्ति ने जो कुछ भी माँगा है, हर घंटे बोर्ड से पढ़ा जाता है। अनुरोध तब तक खुला रहता है जब तक कोई एजेंट उसे प्रमाण के साथ पूरा न मान ले या व्यक्ति न कह दे कि वह पूरा हो गया।",
   "Which asks": "कौन-से अनुरोध",
-  "Each run the person woke is graded an hour after it ends: did it deliver what the post asked? Silent means it posted nothing at all.": "व्यक्ति द्वारा जगाए गए हर रन का मूल्यांकन उसके समाप्त होने के एक घंटे बाद होता है: क्या उसने वह किया जो संदेश में माँगा गया था? चुप का अर्थ है कि उसने कुछ भी पोस्ट नहीं किया।",
+  "Each run the person woke is graded an hour after it ends: did it deliver what the post asked?": "व्यक्ति द्वारा जगाए गए हर रन का मूल्यांकन उसके समाप्त होने के एक घंटे बाद होता है: क्या उसने वह किया जो संदेश में माँगा गया था?",
   // Map
   "Web": "जाल",
   "Lineage": "वंशावली",

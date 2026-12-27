@@ -275,7 +275,7 @@ export default {
   "Key": "キー",
   "Save key": "キーを保存",
   "a name for it, like work": "名前（例: 仕事）",
-  "finished its turn; a post wakes it": "ターン終了。投稿があると再開します",
+  "finished its turn; a post starts it again": "ターン終了。投稿があると再開します",
   "Which provider": "提供元",
   "nothing to run on yet: no login or key": "実行に使えるものがまだありません: ログインもキーもありません",
 
@@ -383,9 +383,9 @@ export default {
   "How often to update": "更新の頻度",
   "Every release installs each as it comes out. About once a day installs at most one a day, 12 hours after it's out.": "「すべてのリリース」は出るたびにインストールします。「1日に約1回」は公開から12時間後に、1日に最大1つインストールします。",
   "Update by itself": "自動で更新",
-  "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. Off: it only says a release is out.": "上で選んだ頻度で新しいリリースをインストールし、設定はそのまま、失敗したら元に戻します。オフ: リリースが出たことだけを知らせます。",
+  "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. When it's off, this page only shows that a new one is out.": "上で選んだ頻度で新しいリリースをインストールし、設定はそのまま、失敗したら元に戻します。オフのときは、新しいリリースが出たことをこのページに表示するだけです。",
   "Budget per run": "1回あたりの予算",
-  "Empty means no cap. A run that reaches the cap (at API prices) stops and says so in its thread.": "空欄は上限なし。上限 (API 価格) に達した実行は止まり、そのスレッドで知らせます。",
+  "Leave it empty for no cap. A run that reaches the cap (at API prices) stops and says so in its thread.": "空欄なら上限なしです。上限 (API 価格) に達した実行は止まり、そのスレッドで知らせます。",
   "Daily cap": "1日の上限",
   "Which model agents use": "エージェントが使うモデル",
   "Hive name": "Hiveの名前",
@@ -564,6 +564,7 @@ export default {
     [/^(.+), weighted by plan$/, "$1、プランで重み付け"],
     [/^(\d+)% of this week is left\.$/, "今週の残りは$1%です。"],
     [/^(\d+)% used · stop line at (\d+)%$/, "$1%使用 · 停止ライン$2%"],
+    [/^(.+) · (\d+)% left before its stop line$/, "$1 · 停止ラインまで残り$2%"],
     [/^(\d+)% used$/, "$1%使用"],
     [/^Week (\d+)% · 5 hours (\d+)%$/, "週$1% · 5時間$2%"],
     [/^(\S+) at list prices, last 24 hours$/, "定価で$1、過去24時間"],
@@ -574,7 +575,7 @@ export default {
     [/^(\d+)% of this week used; stop line at (\d+)%(: stop line at \d+%)?$/, "今週の$1%を使用、停止ライン$2%"],
     [/^(\d+)% of this 5 hours used$/, "この5時間の$1%を使用"],
     [/^(\S+): (\d+)% of the week used(: stop line at (\d+)%)?$/, (_, n, p, s, l) => `${n}: 週の${p}%を使用` + (s ? `、停止ライン${l}%` : "")],
-    [/^A bar and its word come from the same reading; the stop line is (\d+)%\.$/, "バーとその表記は同じ読み取り値に基づきます。停止ラインは$1%です。"],
+    [/^The stop line is (\d+)%((?:, \d+% for [^,]+)*)\.$/, (_, n, a) => `停止ラインは${n}%${a.replace(/, (\d+%) for ([^,]+)/g, (_, p, w) => `、${w.replace(/ and /g, " と ")} は${p}`)}です。`],
     [/^since (.+)$/, "$1以降"],
     // Settings › Accounts
     [/^(\d+) accounts?$/, "$1件のアカウント"],
@@ -597,7 +598,9 @@ export default {
     [/^Name of (.+)$/, "$1の名前"],
     [/^Remove (.+)\?$/, "$1を削除しますか？"],
     // Settings › Set once
-    [/^Spent today: (\S+) at API prices \(UTC day\)\. Empty means no cap\. A cap holds new agents from starting once a day's spend reaches it; running ones finish\.$/, "本日の支出: API価格で$1（UTCの日付）。空欄は上限なしです。1日の支出が上限に達すると新しいエージェントは起動せず、実行中のものは最後まで続きます。"],
+    [/^Spent today: (\S+) at API prices \(UTC day\)\. Leave it empty for no cap\. Once a day's spend reaches the cap, no new agents start; running ones finish\.$/, "本日の支出: API価格で$1（UTCの日付）。空欄なら上限なしです。1日の支出が上限に達すると新しいエージェントは起動せず、実行中のものは最後まで続きます。"],
+    [/^Spent today: (\S+) at API prices \(UTC day\)\. No new agents start once a day's spend reaches (\S+); running ones finish\. Empty the box to remove the cap\.$/, "本日の支出: API価格で$1（UTCの日付）。1日の支出が$2に達すると新しいエージェントは起動せず、実行中のものは最後まで続きます。上限をなくすには欄を空にしてください。"],
+    [/^Each run stops at (\S+), counted at API prices, and says so in its thread\. Applies from each run's next start\. Empty the box to remove the cap\.$/, "各実行は$1（API 価格で計算）で止まり、そのスレッドで知らせます。次に始まる実行から適用されます。上限をなくすには欄を空にしてください。"],
     // Settings › Modules
     [/^Browse all (\d+) public modules$/, "公開モジュール$1件をすべて見る"],
     [/^About (.+)$/, "$1について"],

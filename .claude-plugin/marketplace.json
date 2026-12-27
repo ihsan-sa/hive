@@ -9,6 +9,13 @@
       "description": "Web research for Claude Code: search many engines at once, read the pages, check every claim against a saved copy, build verified lists, and forecast with backtests. Python standard library only, no API key.",
       "category": "research",
       "tags": ["research", "web-search", "fact-checking"]
+    },
+    {
+      "name": "lit",
+      "source": {"source": "url", "url": "https://github.com/Hive-RSI-Lab/hive-lit.git"},
+      "description": "Papers for Claude Code: search arXiv, Semantic Scholar, OpenAlex, OpenReview and Crossref at once, read a paper by section, and check quotes and reference lists against the real text. Python standard library only, no API key.",
+      "category": "research",
+      "tags": ["papers", "citations", "arxiv"]
     }
   ]
 }

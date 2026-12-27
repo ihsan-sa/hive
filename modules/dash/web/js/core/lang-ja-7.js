@@ -398,7 +398,7 @@ export default {
   "Says it was filed by": "登録者の記載:",
   "Section “": "セクション「",
   "” by": "」 作成:",
-  "says it supersedes or replaces": "置き換えまたは差し替えと記載",
+  "says one replaces the other": "一方が他方に置き換わると記載",
   "the history": "履歴",
   "backup commit": "バックアップのコミット",
   "backup commits": "バックアップのコミット",

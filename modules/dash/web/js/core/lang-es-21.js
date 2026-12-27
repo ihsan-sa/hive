@@ -17,6 +17,9 @@ const SELF = {
   "How to update": "Cómo actualizar",   // ui/oldapp.js: the newer-app banner's button
   "This link was turned off. You can still read what's here, but no new messages will come in.": "Este enlace se desactivó. Aún puedes leer lo que hay aquí, pero no llegarán mensajes nuevos.",   // guest.js: the shared conversation's notes
   "Can't reach the conversation right now. Trying again…": "No se puede llegar a la conversación ahora mismo. Se vuelve a intentar…",
+  "Your sign-in has run out. Copy anything you haven't sent, then reload this page to sign in again.": "Tu inicio de sesión ha caducado. Copia lo que no hayas enviado y vuelve a cargar esta página para iniciar sesión de nuevo.",
+  "No answer after a minute, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "No ha habido respuesta en un minuto, así que puede que esto no se haya enviado. Tu texto sigue en el cuadro. Envíalo de nuevo si no aparece en el chat.",
+  "Your email can't open this conversation any more. Ask the person who shared it with you.": "Tu correo ya no puede abrir esta conversación. Pregunta a la persona que la compartió contigo.",
   "This page has no room left to keep more.": "Esta página no tiene espacio para guardar más.",   // rich/keep.js: a chat page that saves too much
   "What you tick and type is kept on this device.": "Lo que marcas y escribes se guarda en este dispositivo.",   // preview/render.js, ui/share.js: pages that save ticks and typing
   "What you tick and type is gone when you close it.": "Lo que marcas y escribes se pierde al cerrarla.",
@@ -24,7 +27,6 @@ const SELF = {
   "What you tick and type here is gone when you close this page.": "Lo que marcas y escribes aquí se pierde al cerrar esta página.",
   "Renamed to": "Renombrado a",   // views/comms.js: the quiet line where a chat got a new name
   "Not on a project": "Sin proyecto",
-  "Not on a track": "Sin pista",
   "Running agents, by project and track": "Agentes en marcha, por proyecto y pista",
   "Not sent yet": "Aún sin enviar",
   "Date": "Fecha",

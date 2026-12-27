@@ -56,7 +56,6 @@ export default {
   "None": "Tidak ada",
   "Not merged": "Tidak digabungkan",
   "Not on a project": "Tanpa proyek",
-  "Not on a track": "Tanpa jalur",
   "Not sent. The email is cancelled.": "Tidak terkirim. Email dibatalkan.",
   "Not undone": "Tidak diurungkan",
   "Nothing else is busy.": "Tidak ada lagi yang sibuk.",

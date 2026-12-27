@@ -14,8 +14,8 @@ export default {
   "One question is waiting for you, above.": "上で質問が1件あなたの返答を待っています。",
   "Nothing is waiting for you.": "あなたの対応待ちはありません。",
   ...Object.fromEntries(NAMES.map(n => [n, n])),
-  "A key starts nothing on its own: an agent uses it when a post names it, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
-    "キーだけでは何も起動しません。投稿が --model NAME:MODEL の形で指定したときに、エージェントがそのキーを使います。実行のたびにそのキーに料金がかかるので、プロバイダー側で利用上限を設定してください。",
+  "To use a key, name it in a post, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
+    "キーを使うには、投稿の中で --model NAME:MODEL の形で指定してください。実行のたびにそのキーに料金がかかるので、プロバイダー側で利用上限を設定してください。",
   "Agents shown": "表示するエージェント",
   "Anthropic, OpenRouter or any Anthropic-compatible API. Charged per use.": "Anthropic、OpenRouter、または Anthropic 互換の API。使った分だけ課金されます。",
   "Asked": "依頼日時",
@@ -134,6 +134,10 @@ export default {
   "was on": "担当していたのは",
   "was on:": "担当していたのは:",
   "before this run:": "今回の実行より前:",
+  "Before this run": "今回の実行より前",
+  "before this run": "今回の実行より前",
+  "Its own words": "本人の言葉",
+  "The conversation's status": "会話の状況",
   "what is this about": "これは何についてか",
   "worse than the day before": "前日より悪化",
   "you asked": "あなたの依頼",

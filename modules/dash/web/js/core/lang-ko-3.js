@@ -351,7 +351,7 @@ export default {
   "exact": "정확함",
   "stated": "신고됨",
   "still there": "아직 있음",
-  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. An arrow means the line says it supersedes or replaces.": "실선은 명시된 링크로, 노트가 상대 노트의 경로를 적어 둔 경우입니다. 점선은 추정된 링크로, 상대 노트의 이름만 언급되어 이름으로 연결한 경우입니다. 화살표는 해당 줄에 대체한다는 내용이 적혀 있음을 뜻합니다.",
+  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. There's an arrow when the note says one replaces the other.": "실선은 명시된 링크로, 노트가 상대 노트의 경로를 적어 둔 경우입니다. 점선은 추정된 링크로, 상대 노트의 이름만 언급되어 이름으로 연결한 경우입니다. 노트에 하나가 다른 하나를 대체한다고 적혀 있으면 화살표가 붙습니다.",
   // aria-labels and titles set outside h() (panel, preview, map, ego graph, full screen, tours, voice call, artifact versions)
   "Back to the side": "옆으로 돌아가기",
   "Expand": "확대",
@@ -740,7 +740,7 @@ export default {
     // E18x: the tours' built lines
     [/^Click (Chat|Knowledge|Agents|Usage) at the (top|bottom)\.$/, (_, t, w) => `${w === "top" ? "위쪽" : "아래쪽"}의 ${({ Chat: "채팅", Knowledge: "지식", Agents: "에이전트", Usage: "사용량" })[t]}을(를) 누르세요.`],
     [/^Press left pad (\d+)\.$/, "왼쪽 패드 $1을(를) 누르세요."],
-    [/^Press right pad 1: (.+), the oldest running\. Lit means running, blinking means stuck\.$/, (_, a) => `오른쪽 패드 1을 누르세요: ${a === "the oldest agent" ? "가장 오래된 에이전트" : a}, 가장 오래 실행 중입니다. 켜져 있으면 실행 중, 깜빡이면 멈춘 상태입니다.`],
+    [/^Press right pad 1: (.+), the oldest running\. A pad is lit while its agent runs and blinks when it's stuck\.$/, (_, a) => `오른쪽 패드 1을 누르세요: ${a === "the oldest agent" ? "가장 오래된 에이전트" : a}, 가장 오래 실행 중입니다. 에이전트가 실행 중이면 패드가 켜져 있고, 멈추면 깜빡입니다.`],
     [/^Hold SHIFT and press right pad 1\. It opens the Kill window for (.+)\. Nothing gets killed: the tour lets you do nothing here but cancel\.$/, (_, a) => `SHIFT를 누른 채 오른쪽 패드 1을 누르세요. ${a === "that agent" ? "해당 에이전트" : a}의 강제 종료 창이 열립니다. 아무것도 종료되지 않습니다. 둘러보기에서는 여기서 취소만 할 수 있습니다.`],
     [/^That was (.+)\.$/, (_, a) => `방금 누른 것은 ${({ "a pad": "패드", "a pad-mode button": "패드 모드 버튼", "a jog wheel": "조그 휠", "the crossfader": "크로스페이더", "a TEMPO slider": "TEMPO 슬라이더", "the headphone CUE": "헤드폰 CUE", "a channel fader": "채널 페이더", "a TRIM knob": "TRIM 노브", "an EQ knob": "EQ 노브", "a CFX knob": "CFX 노브", "the headphone mix": "헤드폰 믹스", "the FX level knob": "FX 레벨 노브", "the FX channel switch": "FX 채널 스위치" })[a] || a}였습니다.`],
     // E18y: a running agent
