@@ -8,6 +8,10 @@ const SELF = {
   "Nothing waits on it": "Tidak ada yang menunggu ini",
   "Same as another one here": "Sama dengan yang lain di sini",
   "Folded": "Dilipat",
+  "Your requests": "Permintaan Anda",
+  "Put aside": "Disisihkan",
+  "Decided for you (open the thread and reply to reverse one)": "Diputuskan untuk Anda (buka percakapan dan balas untuk membatalkan)",
+  "· an older question here is still open": "· pertanyaan lama di sini masih terbuka",
   "It looked like it isn't yours to do now": "Tampaknya ini bukan tugas Anda sekarang",
   // the front as a queue (core/needs.js queueOn)
   "Work that can't go on until you act, what holds up the most first. Each one opens in its conversation, at that message.": "Pekerjaan yang tidak bisa lanjut sampai Anda bertindak, yang paling menghambat dahulu. Masing-masing terbuka di percakapannya, pada pesan itu.",

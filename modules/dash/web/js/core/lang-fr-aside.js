@@ -8,6 +8,10 @@ const SELF = {
   "Nothing waits on it": "Rien n'en dépend",
   "Same as another one here": "Identique à une autre ici",
   "Folded": "Replié",
+  "Your requests": "Tes demandes",
+  "Put aside": "Mis de côté",
+  "Decided for you (open the thread and reply to reverse one)": "Décidé pour toi (ouvre la conversation et réponds pour annuler)",
+  "· an older question here is still open": "· une question plus ancienne est encore ouverte ici",
   "It looked like it isn't yours to do now": "Cela ne semblait pas être à toi de le faire maintenant",
   // the front as a queue (core/needs.js queueOn)
   "Work that can't go on until you act, what holds up the most first. Each one opens in its conversation, at that message.": "Travail qui ne peut pas avancer tant que tu n'agis pas, ce qui bloque le plus d'abord. Chacun s'ouvre dans sa conversation, à ce message.",

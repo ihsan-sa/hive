@@ -107,7 +107,7 @@
 .rc-fig .rc-lang{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .rc-fig>.rc-bar{margin-bottom:var(--s1)}
 .rc-fig>.rc-bar:not(:has(.rc-ttl)){position:absolute;top:0;right:0;z-index:1;min-height:0;margin:0}
-.rc-stage{padding:0;background:none;cursor:default;display:grid;justify-content:safe center}
+.rc-stage{padding:0;background:none;cursor:default;display:grid;justify-content:center;justify-content:safe center}
 .rc-stage[data-drag]{cursor:grabbing}
 .rc-fig-note{min-height:0;padding:var(--s1) 0 0;border:0}
 .rc-params{padding:var(--s2) 0 0;border:0}
@@ -188,7 +188,7 @@
 @media (hover:hover){
   .rc-block:not(:hover,:focus-within,[data-full]) .rc-tools>:not([aria-pressed=true],[data-artclose],[data-ok],[aria-expanded=true],.rc-filter:not(:placeholder-shown)){opacity:0}
   .rc-tbl tbody tr:not(:hover,:focus-within) .rc-ask{opacity:0}
-  .rc-im:hover{background:none;text-decoration:underline dotted var(--ink-3);text-underline-offset:3px}
+  .rc-im:hover{background:none;text-decoration:underline;text-decoration-style:dotted;text-decoration-color:var(--ink-3);text-underline-offset:3px}
 }
 /* Touch has no hover. A tap on a block focuses it (tabindex=-1, see notes 6) and shows its tools in the same row:
    no row appears, so nothing below moves. At rest only the one tool a thumb wants most stays: Full screen on a drawing,

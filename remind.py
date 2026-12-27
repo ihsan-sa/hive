@@ -719,8 +719,9 @@ def pid_alive(pid, start):
 def post_lost(o, run=subprocess.run):
     check_names(o["name"])
     n, cmds = len(o["cmds"]), o["cmds"][:8]
-    head = (f"Something killed the process that tells you when a `heavy` job of yours ends, after {o['at']}. It was watching {n} job{'s' * (n > 1)}:" if o.get("killed") else
-            f"The machine restarted just after {o['at']}, which stopped {n} `heavy` job{'s' * (n > 1)} of yours, running or waiting in line:")
+    at = o["at"] + (f" on {o['day']}" if o.get("day") not in (None, f"{dt.date.today()}") else "")   # one that couldn't be posted for hours may come a day late
+    head = (f"Something killed the process that tells you when a `heavy` job of yours ends, after {at}. It was watching {n} job{'s' * (n > 1)}:" if o.get("killed") else
+            f"The machine restarted just after {at}, which stopped {n} `heavy` job{'s' * (n > 1)} of yours, running or waiting in line:")
     text = (f"@{o['name']} {head}\n"
             + "\n".join("- `" + (c.replace("`", "'") or "(command not recorded)") + "`" for c in cmds) + (f"\n- and {n - 8} more" if n > 8 else "")
             + ("\n\nThe job itself may have died with it or may still be running, so look first." if o.get("killed") else "")
@@ -751,6 +752,7 @@ def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=pos
     on_disk = lambda f: [p for p in (nd / f, *(nd / f.replace(".live.", k) for k in (".dead.", ".ending."))) if p.exists()]
     if st.get("boot"):
         seen, at, killed = {tuple(k) for k in st.get("live", [])}, dt.datetime.fromtimestamp(st["ts"]).strftime("%H:%M"), st["boot"] == boot
+        day = dt.datetime.fromtimestamp(st["ts"]).strftime("%Y-%m-%d")
         incall = set(st.get("incall", []))   # its tool call was still open at the last tick; a shell that ended before that says nothing about the job
         told, groups = {f for o in owed for f in o["files"]}, {}
         for j in jobs:
@@ -760,21 +762,24 @@ def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=pos
             # started since that tick: its call was open less than a minute ago, when the wrapper wrote it down
             open_ = j["file"] in incall or j["shell"] and (j["file"], j["start"]) not in seen
             run = j["run"] if killed and open_ and not there(*j["shell"]) and there(*j["run"]) else []
-            o = groups.setdefault((j["name"], j["thread"], *run), {**({"run": run} if run else {}), "name": j["name"], "thread": j["thread"], "at": at, "killed": killed, "cmds": [], "files": []})
+            o = groups.setdefault((j["name"], j["thread"], *run), {**({"run": run} if run else {}), "name": j["name"], "thread": j["thread"], "at": at, "day": day, "killed": killed, "cmds": [], "files": []})
             o["cmds"].append(j["cmd"]); o["files"].append(j["file"])
         owed = owed + list(groups.values())
     st = {"boot": boot, "ts": now.timestamp(), "live": [[j["file"], j["start"]] for j in up], "incall": [j["file"] for j in up if j["shell"] and there(*j["shell"])], "owed": owed}
     save(st, store)   # before any post: a tick that dies here retries what is owed and finds nothing twice
     for o in owed:
         if o.get("run") and not o.get("waited"): o["waited"] = True; continue
+        if o.get("next", 0) > now.timestamp(): continue
         try:
             if o.get("run") and there(*o["run"]): print(f"remind: no lost-job notice for {o['name']}: its run goes on and saw the call end: {o['cmds'][0][:80]}", file=sys.stderr)
             else: o.pop("run", None); post(o); posted.append((o["name"], o["thread"]))
         except SystemExit as e: print(f"remind: no lost-job notice for {o['name']}: {e}", file=sys.stderr)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
             o["fails"] = o.get("fails", 0) + 1
-            if o["fails"] < MAX_FAILS: continue   # next tick
-            print(f"remind: gave up on the lost-job notice for {o['name']} in {o['thread']}", file=sys.stderr)
+            if o["fails"] >= MAX_FAILS:   # never dropped: tried once an hour from here on, as a reminder is
+                o["next"] = (now + dt.timedelta(hours=1)).timestamp()
+                print(f"remind: the lost-job notice for {o['name']} in {o['thread']} could not be posted {MAX_FAILS} times or more; next try in an hour", file=sys.stderr)
+            continue   # next tick, or the hour above
         o["done"] = True
         for f in o["files"]:   # a pid may come back as a live wrapper with the same file name
             j = next((j for j in live_jobs(d) if j["file"] == f), None)

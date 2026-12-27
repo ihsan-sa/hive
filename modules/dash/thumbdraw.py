@@ -561,8 +561,43 @@ def table(f):
     if len(a) < 2: raise Bad("no numbers to draw in this file")
     good = [a[:, i] for i in range(wide) if np.isfinite(a[:, i]).mean() > .5]
     if not good: raise Bad("no numbers to draw in this file")
-    x = good[0]; up = len(good) > 1 and np.isfinite(x).all() and (np.diff(x) >= 0).all() and len(np.unique(x)) > .6 * len(x)
-    return curves(x, good[1:], (x[0] > 0 and x[-1] / x[0] > 300)) if up else curves(np.arange(len(a)), good)
+    x = good[0]; up = len(good) > 1 and np.isfinite(x).all() and (np.diff(x) >= 0).all() and len(np.unique(x)) > .6 * len(x); nth = up and len(x) <= 24 and (np.diff(x) == 1).mean() > .7   # 1, 2, 3...: a list of cases
+    return curves(x, good[1:], (x[0] > 0 and x[-1] / x[0] > 300)) if up and not nth else sweep(good[1:] if up else good)
+
+
+def sweep(cols):
+    """A table with no one thing going up through all of it: runs with settings that repeat, or a list of cases. Row after row those are only zigzags.
+    What came out (the last column with about as many values as any) stands over a setting: a line for each time that setting starts again, dots when
+    it doesn't go in steps, and a bar for each row of a short list."""
+    kinds = [len(np.unique(c[np.isfinite(c)])) for c in cols]; most = max(kinds)
+    if most < 2 or len(cols) < 2 and len(cols[0]) > 24: return curves(np.arange(len(cols[0])), cols)
+    k = max(i for i, n in enumerate(kinds) if n >= .5 * most); y = cols[k]; fin = y[np.isfinite(y)]
+    s = len(y) // 60000 + 1
+    def parts(c):   # where the setting starts again
+        d = np.diff(c); way = 1 if np.nansum(d > 0) >= np.nansum(d < 0) else -1; return np.flatnonzero(~(d * way > 0)) + 1
+    runs = [(i, p) for i, c in enumerate(cols) if i != k and np.isfinite(c).all() and len(c) / (len(p := parts(c)) + 1) >= 3]
+    n = 3; im = Image.new("RGB", (W * n, H * n), "#FFFFFF"); d = ImageDraw.Draw(im); L, R, T, B = 22 * n, (W - 22) * n, 26 * n, (H - 26) * n
+    for i in range(5): q = T + (B - T) * i / 4; d.line((L, q, R, q), fill="#E9EBEE" if i < 4 else "#C4C8CE", width=n)
+    pos = fin[fin > 0]; log = len(pos) > .7 * len(fin) and fin.min() >= 0 and np.percentile(pos, 95) / np.percentile(pos, 5) > 300; f = (lambda v: np.log10(np.where(v > 0, v, np.nan))) if log else (lambda v: v)
+    if len(y) <= 24 and not (runs and len(y) > 8):
+        v = f(y); lo, hi = (np.nanmin(v) - .3 if log else min(0, np.nanmin(v))), max(np.nanmax(v), 0 if not log else -np.inf); at = lambda q: B - (q - lo) / ((hi - lo) or 1) * (B - T); w = (R - L) / len(v)
+        for i, q in enumerate(v):
+            if np.isfinite(q): a, b = sorted((at(q), at(lo if log else 0))); d.rectangle((L + w * (i + .18), a, L + w * (i + .82), max(b, a + n)), fill=LINES[0])
+        return done(im)
+    if runs: i, cut = min(runs, key=lambda r: len(r[1]))
+    else: i, cut = max((j for j in range(len(cols)) if j != k), key=lambda j: (kinds[j] <= .5 * most, kinds[j])), []
+    x = cols[i]; g = x[np.isfinite(x)]
+    if g.min() > 0 and g.max() / g.min() > 300: x = np.log10(np.where(x > 0, x, np.nan))
+    v = f(y); a, b, lo, hi = np.nanmin(x), np.nanmax(x), np.nanmin(v), np.nanmax(v); px, py = L + (x - a) / ((b - a) or 1) * (R - L), B - (v - lo) / ((hi - lo) or 1) * (B - T)
+    if runs:
+        each = np.split(np.arange(len(y)), cut); each = [each[j] for j in np.unique(np.linspace(0, len(each) - 1, min(len(each), 40)).astype(int))]; c0, c1 = np.array([168, 200, 236]), np.array([31, 84, 150])
+        for j, r in enumerate(each):
+            r = r[np.isfinite(px[r]) & np.isfinite(py[r])]; col = tuple((c0 + (c1 - c0) * (j / max(1, len(each) - 1))).astype(int)); _run(d, [(float(p), float(q)) for p, q in zip(px[r], py[r])], col, n)
+    else:
+        z = (2.4 if len(y) < 400 else 1.4) * n
+        for p, q in zip(px[::s], py[::s]):
+            if np.isfinite(p) and np.isfinite(q): d.ellipse((p - z, q - z, p + z, q + z), fill=LINES[0])
+    return done(im)
 
 
 def touchstone(f):

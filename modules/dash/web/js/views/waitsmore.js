@@ -37,23 +37,33 @@ export function waitsStale() {
     : "This page hasn't refreshed in over an hour, so it may be missing things.") : null;
 }
 
-/** The folds, each with its count and a page of rows at a time; none when there is no summary to read. */
-export function waitsMore(ctx) {
+const paged = (ctx, key, xs, size = 12) => list(xs, { limit: SHOWN[key] || size, onMore: () => { SHOWN[key] = (SHOWN[key] || size) + 25; ctx.update(); } });
+
+/** What probably no longer needs you, for the Put aside fold (views/yours.js): how many, and the rows. */
+export function waitsStaleRows(ctx) {
+  const V = summary(), xs = ((V && V.stale) || []).map(w => thRow("w:" + w.thread + w.post, w, { text: scrub(w.action), whole: true }));
+  return { n: xs.length, body: xs.length ? paged(ctx, "stale", xs) : null };
+}
+
+/** The folds, each with its count and a page of rows at a time; none when there is no summary to read. aside: the Put aside fold, which stands
+ *  after Your requests. The rest is one fold, More (a4e94, 12270417ee58). */
+export function waitsMore(ctx, aside = null) {
   const V = summary();
-  if (!V) return null;
+  if (!V) return aside;
   const rows = k => V[k] || [];
-  const paged = (key, xs, size = 12) => list(xs, { limit: SHOWN[key] || size, onMore: () => { SHOWN[key] = (SHOWN[key] || size) + 25; ctx.update(); } });
-  const fold = (key, title, xs, body) => (xs.length ? section({ title, key, fold: true, summary: String(xs.length) }, body || paged(key, xs)) : null);
+  const fold = (key, title, xs, body) => (xs.length ? section({ title, key, fold: true, summary: String(xs.length) }, body || paged(ctx, key, xs)) : null);
   const decided = rows("decided").map(d => ({ key: d.id, href: threadHref(d.thread), title: noAskIds(d.text), sub: d.what === "dropped" ? "dropped" : "your direction", meta: when(d.at), text: d.why ? scrub(d.why) : null }));
-  const done = byThread(rows("done"));
+  const done = byThread(rows("done")), nobody = rows("nobody").map(askRow), held = rows("held").map(askRow);
+  const stalled = rows("stalled").map(s => thRow("s:" + s.thread, s, { text: scrub(s.text) })), built = rows("built").map(builtRow);
+  const forYou = rows("agent_decided").map(d => thRow(d.id, d, { sub: d.from, text: scrub(d.text), whole: true }));
+  const small = (title, xs, body) => (xs.length ? [h("h3", { class: "yr-gt" }, title, h("span", { class: "meta" }, " \u00b7 " + xs.length)), body || paged(ctx, title, xs)] : null);   // the one nobody is on goes first
   const parts = [
-    fold("stale", "Probably no longer needs you", rows("stale").map(w => thRow("w:" + w.thread + w.post, w, { text: scrub(w.action), whole: true }))),
-    fold("held", "Your requests on hold", rows("held").map(askRow)),
-    fold("nobody", "You asked, and nobody is on it yet", rows("nobody").map(askRow)),
-    fold("done", "Decided or done since yesterday", [...decided, ...done], [decided.length ? paged("decided", decided, 6) : null, done.length ? paged("done", done) : null]),
-    fold("agentdecided", "Decided for you (open the thread and reply to reverse one)", rows("agent_decided").map(d => thRow(d.id, d, { sub: d.from, text: scrub(d.text), whole: true }))),
-    fold("stalled", "Quiet with nobody on them", rows("stalled").map(s => thRow("s:" + s.thread, s, { text: scrub(s.text) }))),
-    fold("built", "Already built that could help", rows("built").map(builtRow)),
+    fold("asked", "Your requests", [...nobody, ...held], [small("You asked, and nobody is on it yet", nobody), small("Your requests on hold", held)]),
+    aside,
+    fold("rest", "More", [...decided, ...done, ...stalled, ...built, ...forYou], [
+      small("Decided or done since yesterday", [...decided, ...done], [decided.length ? paged(ctx, "decided", decided, 6) : null, done.length ? paged(ctx, "done", done) : null]),
+      small("Quiet with nobody on them", stalled), small("Already built that could help", built),
+      small("Decided for you (open the thread and reply to reverse one)", forYou)]),   // by far the longest, so it goes last
   ].filter(Boolean);
   return parts.length ? h("div", { class: "yr-more", "data-key": "waits-more" }, parts, V.at ? h("p", { class: "meta" }, `Updated ${when(V.at)}`) : null) : null;
 }

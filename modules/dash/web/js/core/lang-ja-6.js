@@ -334,7 +334,7 @@ export default {
   "Radius: 4 for small things, 6 for controls, 10 for things that float. Nothing on the page is a rounded box unless it floats.":
     "角丸: 小さい要素は4、コントロールは6、浮かぶ要素は10です。浮かない限り、ページ上に角丸のボックスはありません。",
   "Numbers are tabular and right-aligned in tables. Units smaller than the figure.": "数字は等幅で、表では右揃えにします。単位は数字より小さくします。",
-  "Colour means status or category only. Accent blue is links, focus and neutral data series.": "色はステータスまたはカテゴリだけを表します。アクセントの青は、リンク、フォーカス、中立のデータ系列に使います。",
+  "Colour shows status or category, nothing else. Blue is for links, focus and neutral data series.": "色はステータスまたはカテゴリだけを表します。青は、リンク、フォーカス、中立のデータ系列に使います。",
   "Buttons, choices, fields": "ボタン、選択肢、入力欄",
   "Primary": "プライマリ",
   "Kill": "強制終了",

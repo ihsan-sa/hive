@@ -9,8 +9,8 @@ const AGO = a => a === "just now" ? "ahora mismo" : a.replace(/^(\d+(?:,\d)?|\d+
 const DUR = d => d === "under a minute" ? "menos de un minuto" : d;
 export default {
   ...Object.fromEntries(NAMES.map(n => [n, n])),
-  "A key starts nothing on its own: an agent uses it when a post names it, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
-    "Una clave no pone nada en marcha por sí sola: un agente la usa cuando un mensaje la nombra, como --model NOMBRE:MODELO. Cada ejecución cuesta dinero en esa clave, así que pon un límite de gasto con el proveedor.",
+  "To use a key, name it in a post, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
+    "Para usar una clave, nómbrala en un mensaje, como --model NOMBRE:MODELO. Cada ejecución cuesta dinero en esa clave, así que pon un límite de gasto con el proveedor.",
   "Agents shown": "Agentes mostrados",
   "Anthropic, OpenRouter or any Anthropic-compatible API. Charged per use.": "Anthropic, OpenRouter o cualquier API compatible con Anthropic. Se cobra por uso.",
   "Asked": "Pedido",
@@ -128,6 +128,10 @@ export default {
   "was on": "estaba con",
   "was on:": "estaba con:",
   "before this run:": "antes de esta ejecución:",
+  "Before this run": "Antes de esta ejecución",
+  "before this run": "antes de esta ejecución",
+  "Its own words": "En sus propias palabras",
+  "The conversation's status": "Estado de la conversación",
   "a commit": "un commit",
   "a core commit": "un commit de core",
   "a dash commit": "un commit del panel",

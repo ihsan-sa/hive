@@ -1032,7 +1032,7 @@ html[data-look=a] .cm-msgs .pk[data-dup]{display:none}
 /* ---- What an agent got ready for a thing to do: the message to send, or the order to pay for, over the row's buttons (js/ui/ready.js) ---- */
 html[data-look=a] .dec-all{display:flex;flex-direction:column;gap:var(--s3);flex:1;min-width:0;max-width:100%}
 html[data-look=a] .dec-all>.dec{flex:none}
-html[data-look=a] .rdy{box-sizing:border-box;min-width:0;max-width:var(--chat-col);padding:var(--s2) var(--s3) var(--s3);border-radius:var(--r-m);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);cursor:auto;user-select:text}
+html[data-look=a] .rdy{box-sizing:border-box;min-width:0;max-width:var(--chat-col);padding:var(--s2) var(--s3) var(--s3);border-radius:var(--r-m);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);cursor:auto;-webkit-user-select:text;user-select:text}
 html[data-look=a] .rdy-l{display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl)}
 html[data-look=a] .rdy-v{flex:1;min-width:0;color:var(--ink);overflow-wrap:anywhere}
 html[data-look=a] .rdy-t{margin:var(--s1) 0 0;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -1049,7 +1049,7 @@ html[data-look=a] .yr-line .cm-need-q.cm-need-q{flex:1 1 auto;min-width:0;paddin
 html[data-look=a] .yr-line time{flex:none;font-size:var(--fs-meta);color:var(--ink-3)}
 html[data-look=a] .yr-w:not([data-shown]) .cm-need-q{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html[data-look=a] .yr-w[data-shown] .cm-need-q.cm-need-q{font-weight:var(--w-med)}
-html[data-look=a] .yr-w[data-shown] .cm-need-q :is(a,code){position:relative;z-index:2;user-select:text}
+html[data-look=a] .yr-w[data-shown] .cm-need-q :is(a,code){position:relative;z-index:2;-webkit-user-select:text;user-select:text}
 html[data-look=a] .yr-tap{position:absolute;inset:0;z-index:1;margin:0;padding:0;border:0;border-radius:var(--r-m);background:none;cursor:pointer}
 html[data-look=a] .yr-tap:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--focus,var(--ink))}
 @media (hover:hover){html[data-look=a] .yr-w:not([data-shown]) .yr-line:hover{background:var(--tint)}}

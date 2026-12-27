@@ -377,7 +377,7 @@ export default {
   "Says it was filed by": "Sagt, es wurde abgelegt von",
   "Section “": "Abschnitt „",
   "” by": "“ von",
-  "says it supersedes or replaces": "sagt, es ersetzt oder löst ab",
+  "says one replaces the other": "sagt, dass eine die andere ersetzt",
   "the history": "der Verlauf",
   "backup commit": "Sicherungs-Commit",
   "backup commits": "Sicherungs-Commits",

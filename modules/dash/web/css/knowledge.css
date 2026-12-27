@@ -42,7 +42,7 @@
 
 /* ---------- main pane ---------- */
 .kb-main{position:relative;min-width:0;min-height:0;overflow:auto;background:var(--surface);scroll-padding-top:64px}   /* positioned, so the note's absolute bits (.vh labels) scroll and clip with it instead of making the whole page taller */
-.kb-find{position:sticky;top:0;z-index:4;padding:var(--s3) var(--gutter);background:color-mix(in oklab,var(--surface) 90%,transparent);backdrop-filter:blur(10px)}
+.kb-find{position:sticky;top:0;z-index:4;padding:var(--s3) var(--gutter);background:color-mix(in oklab,var(--surface) 90%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .kb-find .kb-q{max-width:calc(var(--kb-col) - 2*var(--gutter));margin-inline:auto}
 .kb-find .kb-q input{height:var(--ctl-l);border-radius:var(--r-l);background:var(--bg);border-color:transparent;font-size:var(--fs-body)}
 .kb-find .kb-q input:hover{border-color:var(--line)}
@@ -157,7 +157,7 @@
 .kb-codewrap{min-width:0}
 .kb-code{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);border:1px solid var(--line);border-radius:var(--r-m);background:var(--surface);font-size:var(--fs-small);line-height:1.55;overflow:hidden}
 .kb-code pre{margin:0;padding:var(--s3) var(--s4);font:inherit;font-family:var(--mono);line-height:1.55;white-space:pre;tab-size:4}
-.kb-gutter{text-align:right;color:var(--ink-3);background:var(--bg);border-right:1px solid var(--line);user-select:none}
+.kb-gutter{text-align:right;color:var(--ink-3);background:var(--bg);border-right:1px solid var(--line);-webkit-user-select:none;user-select:none}
 .kb-src{overflow-x:auto}
 .kb-code-at{position:absolute;left:0;right:0;height:1.55em;background:var(--accent-bg);box-shadow:inset 2px 0 0 var(--accent);pointer-events:none}
 

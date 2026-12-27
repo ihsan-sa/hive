@@ -56,7 +56,6 @@ export default {
   "None": "없음",
   "Not merged": "병합되지 않음",
   "Not on a project": "프로젝트 없음",
-  "Not on a track": "트랙 없음",
   "Not sent. The email is cancelled.": "보내지 않았습니다. 이메일이 취소되었습니다.",
   "Not undone": "되돌리지 않음",
   "Nothing else is busy.": "다른 작업은 없습니다.",

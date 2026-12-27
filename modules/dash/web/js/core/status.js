@@ -12,7 +12,7 @@ export const STATUS = {
   limited:  { label: "limited",      tone: "warn",  shape: "half",    hint: "stopped at a usage limit, resumes on reset" },
   failed:   { label: "failed",       tone: "bad",   shape: "diamond", hint: "its last run ended with an error" },
   killed:   { label: "killed",       tone: "quiet", shape: "diamond", hint: "killed from here" },
-  ended:    { label: "ended",        tone: "ended", shape: "dot",     hint: "finished its turn; a post wakes it" },
+  ended:    { label: "ended",        tone: "ended", shape: "dot",     hint: "finished its turn; a post starts it again" },
   none:     { label: "hasn't run",   tone: "ended", shape: "dot",     hint: "known, but no run has started yet" },
   // conversations, for the person
   asks:     { label: "waiting for your answer", tone: "info", shape: "square", hint: "an agent asked you something and is waiting" },

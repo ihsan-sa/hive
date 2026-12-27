@@ -407,7 +407,7 @@ export default {
   "Says it was filed by": "Dice di essere stato archiviato da",
   "Section “": "Sezione «",
   "” by": "» di",
-  "says it supersedes or replaces": "dice che sostituisce o rimpiazza",
+  "says one replaces the other": "dice che una sostituisce l'altra",
   "the history": "la cronologia",
   "backup commit": "commit di backup",
   "backup commits": "commit di backup",

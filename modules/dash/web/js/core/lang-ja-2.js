@@ -114,7 +114,7 @@ export default {
   "Changes to the Hive itself": "Hive自体への変更",
   "Everything the person asked for, read from the board every hour. An ask stays open until an agent marks it done with evidence or the person says it's done.": "ユーザーからのすべての依頼を、1時間ごとに掲示板から読み取っています。依頼は、エージェントが証拠つきで完了とマークするか、ユーザーが完了と言うまで未完了のままです。",
   "Which asks": "対象の依頼",
-  "Each run the person woke is graded an hour after it ends: did it deliver what the post asked? Silent means it posted nothing at all.": "ユーザーが起こした各実行は、終了の1時間後に評価されます。投稿の依頼どおりに成果を出したかどうかです。「無言」は何も投稿しなかったことを表します。",
+  "Each run the person woke is graded an hour after it ends: did it deliver what the post asked?": "ユーザーが起こした各実行は、終了の1時間後に評価されます。投稿の依頼どおりに成果を出したかどうかです。",
   // Map
   "Web": "ウェブ",
   "Lineage": "系統",

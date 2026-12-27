@@ -208,7 +208,7 @@ export function keysPart(update) {
   const keys = a.keys || [];
   const hint = a.settings_file
     ? "Used only when no Claude or Codex login has room. Every run costs money on that key, so set a spending limit with the provider. An OpenRouter key must have a limit on it, or Hive won't use it."
-    : "A key starts nothing on its own: an agent uses it when a post names it, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.";
+    : "To use a key, name it in a post, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.";
   return h("div", { class: "signin", "data-key": "keys" },
     h("div", { class: "frow fsplit" }, h("b", null, "API keys"), h("span", { class: "muted" }, "charged per use")),
     keys.length ? h("ul", { class: "list" }, keys.map(k => h("li", { class: "lr", "data-key": k.name },

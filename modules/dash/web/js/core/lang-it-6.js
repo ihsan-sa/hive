@@ -334,7 +334,7 @@ export default {
   "Radius: 4 for small things, 6 for controls, 10 for things that float. Nothing on the page is a rounded box unless it floats.":
     "Raggio: 4 per le cose piccole, 6 per i controlli, 10 per ciò che fluttua. Nulla nella pagina è un riquadro arrotondato a meno che non fluttui.",
   "Numbers are tabular and right-aligned in tables. Units smaller than the figure.": "I numeri sono tabulari e allineati a destra nelle tabelle. Le unità più piccole della cifra.",
-  "Colour means status or category only. Accent blue is links, focus and neutral data series.": "Il colore indica solo stato o categoria. Il blu d'accento è per link, focus e serie di dati neutre.",
+  "Colour shows status or category, nothing else. Blue is for links, focus and neutral data series.": "Il colore indica solo stato o categoria. Il blu è per link, focus e serie di dati neutre.",
   "Buttons, choices, fields": "Pulsanti, scelte, campi",
   "Primary": "Primario",
   "Kill": "Termina",

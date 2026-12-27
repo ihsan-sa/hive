@@ -84,7 +84,7 @@ function asksSection(V, update) {
 function outcomesSection(V, update) {
   const c = V.outcomes.counts, order = ["delivered", "partial", "nothing", "silent", "quiet", "not_asked", "not_run"];
   const rows = V.outcomes.recent.filter(r => P.outs === "all" || r.grade === P.outs);
-  return section({ title: "How each run ended", key: "outcomes", info: "Each run the person woke is graded an hour after it ends: did it deliver what the post asked? Silent means it posted nothing at all.",
+  return section({ title: "How each run ended", key: "outcomes", info: "Each run the person woke is graded an hour after it ends: did it deliver what the post asked?",
     actions: seg([["all", "All"], ...order.filter(g => c[g]).map(g => [g, `${GRADE_TEXT[g]} ${c[g]}`])], P.outs, k => { P.outs = k; update(); }, { label: "Result" }) },
     table({ key: r => r.key, empty: "No run graded in the last day.", caption: "Runs' outcomes in the last day", fold: PHONE_FOLD("outcomes"),
       columns: [

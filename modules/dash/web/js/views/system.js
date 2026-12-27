@@ -44,7 +44,7 @@ export default {
             h("li", null, "Rows: 34 px, 28 px dense. Controls 30 px, 24 px small. Phone hit targets 44 px: rows and folded cards are whole-row targets."),
             h("li", null, "One primary line per item: an agent's now line, a limit's percent. Everything else is 12–13 px, ink-2 or ink-3."),
             h("li", null, "Numbers are tabular and right-aligned in tables. Units smaller than the figure."),
-            h("li", null, "Colour means status or category only. Accent blue is links, focus and neutral data series."))),
+            h("li", null, "Colour shows status or category, nothing else. Blue is for links, focus and neutral data series."))),
         section({ title: "Buttons, choices, fields" },
           h("div", { class: "demo" }, button("Primary", () => {}, { kind: "primary" }), button("Default", () => {}), button("Quiet", () => {}, { kind: "quiet" }), button("Small", () => {}, { size: "s" }),
             button("Kill", () => {}, { kind: "quiet", size: "s", tone: "bad" }), button("Danger", () => {}, { kind: "danger" }), button("Disabled", () => {}, { disabled: true }),

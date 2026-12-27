@@ -1255,10 +1255,11 @@ def choose_fences(text):
 
 def answers_line(text, picks):
     """What the person's presses say, as the page's own answersText writes it, or ValueError. picks: one a question, in the fence's order:
-    {q, key, label}, {q, other} or {q} for "Not sure, you decide"."""
+    {q, key, label}, {q, other}, {q} for "Not sure, you decide", or {q, none: true} for a question left open, which not all of them can be."""
     if not isinstance(picks, list) or not 1 <= len(picks) <= 12 or not all(isinstance(x, dict) and isinstance(x.get("q"), str) for x in picks): raise ValueError("bad answers")
     qs = next((f for f in choose_fences(text) if [q for q, _ in f] == [x["q"] for x in picks]), None)
     if not qs: raise ValueError("those questions aren't in that message")
+    if all(x.get("none") is True for x in picks): raise ValueError("no question is answered")
     says = []
     for (q, opts), x in zip(qs, picks):
         if "other" in x:
@@ -1268,7 +1269,7 @@ def answers_line(text, picks):
         elif "key" in x:
             if not isinstance(x["key"], str) or opts.get(x["key"]) is None or opts[x["key"]] != x.get("label"): raise ValueError("that option isn't in that message")
             w = f"{x['key']} · {opts[x['key']]}"
-        else: w = "Not sure, you decide"
+        else: w = "(no answer)" if x.get("none") is True else "Not sure, you decide"
         if "@" in q + w or A_WORD.search(q + "\n" + w): raise ValueError("that answer has to be sent as a message")   # a name would wake someone; a "yes:" is the person's to write
         says.append(f"{q} → {w}")
     return "My answers:\n" + "\n".join(says if len(says) == 1 else [f"{i}. {w}" for i, w in enumerate(says, 1)])
@@ -1426,6 +1427,12 @@ def focus_do(d, full=True, driven=False):
         rp = str(x.get("reply") or "") if re.fullmatch(r"[0-9a-f]{12}", str(x.get("reply") or "")) else ""
         to = str(x.get("to") or "") if rp or not done else press_to(say_th, str(x.get("to") or ""))
         if done and pick is not None and not rp and not to: raise ValueError("no agent has written in this conversation yet, so nobody would read it. Press Comment and write it there")
+        # the approval still waiting in the chat that this Done settles, as the page names it: an agent's own post there that asks with one line, as Done can't say which of two it means. The page closes it by this id
+        card = str(x.get("card") or "") if done and pick is None and re.fullmatch(r"[0-9a-f]{12}", str(x.get("card") or "")) else ""
+        if card:
+            it = post_and_reply(card)[0] or {}; from foryou import ASKED   # post_and_reply put core on the path
+            lines = {w for m in ASKED.finditer(str(it.get("text") or "")) if not (w := m[1].strip()).endswith(("\u2026", "..."))}   # one cut short only speaks of another (js/ui/rootword.js)
+            if (it.get("thread") or card) != say_th or it.get("via") or not AGENT_CODE.fullmatch(str(it.get("from") or "")) or len(lines) != 1: card = ""
         args = ["later", what, key]
         if what == "back":   # the ask's own id beside the entry's: an ask they brought back is never folded onto another entry (core/putaway.py)
             if (ask := str(x.get("ask") or "")) and len(ask) <= 200 and ask.isprintable(): args += ["--ask=" + ask, "--text=" + str(x.get("text") or "")[:300].replace("\n", " ")]
@@ -1449,6 +1456,7 @@ def focus_do(d, full=True, driven=False):
             # A question's card has its choices as buttons (js/core/choices.js): the press is the answer the agent asked for, and no approval of anything.
             if pick is not None:
                 line = f"Answer: {pick}. The person pressed this choice on the question's Needs you card (a button on the dash, not a signed message). It answers the question; buying anything or an approval still needs its own word."
+            if card: line += f" It closes the approval asked in message {card}. Nothing is approved."
             if about: line += f" The card says: \u201c{about}\u201d"
             # A limited sign-in's press goes out marked limited, as its words do (person_post, side_ask): memory.outside() counts it outside (G1d).
             # Pressed again within ten minutes (a second tab, a press whose answer got lost): the same line isn't posted twice.
@@ -10401,7 +10409,8 @@ class CartRun:
         if r.get("state") == "running" and (held := m.cartpack.hold(oid)):
             held.close(); r = {**r, "state": "failed", "code": "stopped"}
         if last and str(last.get("at") or "") > str(r.get("at") or ""):   # a press that never got as far as run.json: what was there before still counts
-            r = {**last, **({"maybe": True} if r.get("maybe") or r.get("state") == "filled" else {})}
+            kept = last.get("state") != "filled" and "layers" not in last and (r.get("maybe") or r.get("state") == "filled")   # told() in core/cartrun.py: until a run has filled the cart, or seen it without this order
+            r = {**last, **({"maybe": True, **({"baking": True} if r.get("baking") is True else {})} if kept else {})}
         return {k: r[k] for k in self.SAID if k in r}
 
     def view(self, v, setup=""):

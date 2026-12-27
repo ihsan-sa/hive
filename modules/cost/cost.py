@@ -3,7 +3,8 @@
 
 Read-only. Reads the transcripts Claude Code already writes
 (<login>/projects/*/<session>.jsonl and their subagents/) plus ~/log.jsonl
-(which agent/thread each session run was). Nothing is added to agents.
+(which agent/thread each session run was, and what it booked at its end). Nothing is added to agents.
+What a run booked beyond the calls in its files is a line of its own, model "(not split by model)".
 
 Attribution of one model call (one assistant message):
   project/board  from the call's cwd: ~/projects/<p>[-<agent>...]/boards/<b>/...
@@ -18,7 +19,7 @@ Prices are a table below (per MTok), checked against the CLI's own costUSD.
 What each transcript holds is kept in ~/.cache/hive-cost/calls.db, so a run reads only what was written since
 the last one. Safe to delete: the next run reads everything again.
 """
-import argparse, collections, datetime as dt, fcntl, glob, hashlib, json, os, re, sqlite3, stat, sys, time, zlib
+import argparse, collections, datetime as dt, fcntl, glob, hashlib, importlib.util, json, os, re, sqlite3, stat, sys, time, zlib
 
 HOME = os.path.expanduser("~")
 PROJ = os.path.join(HOME, "projects")
@@ -34,6 +35,7 @@ PRICES = {
     "claude-haiku-5-5": (0.10, 0.50, 0.01), "claude-haiku-4-5": (1, 5, 0.10),
 }
 WEB_SEARCH = 10 / 1000  # $ per request
+UNSEEN = "(not split by model)"   # the model of money a run booked that is in no file: the app shows these words beside the models' names
 unknown_models = collections.Counter()
 
 
@@ -159,6 +161,20 @@ def load_runs():
     return runs
 
 
+def load_booked():
+    """session -> [(start, end, usd)] of its ended runs: what each added to the chat's bill, as core/day_spend.py works it out from ~/log.jsonl."""
+    booked, core = collections.defaultdict(list), os.path.join(HOME, "core", "day_spend.py")
+    if not os.path.exists(core): return booked
+    try:
+        spec = importlib.util.spec_from_file_location("h2_day_spend", core); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        for r in m.runs_of(os.path.join(HOME, "log.jsonl"), "9"):   # "9": every date sorts before it
+            if r["session"] and r["end"] and r["usd"] is not None: booked[r["session"]].append((r["start"][:19], r["end"][:19], r["usd"]))
+    except Exception as e:
+        print(f"hive-cost: can't read what the runs booked ({type(e).__name__}: {e}); money in no file is left out", file=sys.stderr); booked.clear()
+    for v in booked.values(): v.sort(key=lambda r: r[1])
+    return booked
+
+
 def logins():
     try:
         cfg = json.load(open(os.path.join(HOME, "core", "config.json")))
@@ -170,6 +186,7 @@ def logins():
 CACHE = os.path.join(HOME, ".cache", "hive-cost", "calls.db")
 FORMAT = 1       # raise it when a kept call changes shape: the cache is then built again
 TAIL = 2000      # the bytes before the kept place must be the same ones, or the file is read from the start
+RECORD = ".jsonl.record"
 SAVE_S = 5       # a run that is stopped halfway loses at most this much reading
 
 
@@ -193,6 +210,26 @@ def _call(raw):
     m = d.get("message") or {}
     if not m.get("usage"): return None
     return m.get("id") or d.get("uuid"), [d.get("timestamp") or "", m.get("model"), _slim(m["usage"]), d.get("cwd"), d.get("gitBranch")]
+
+
+def _shortenings(fh):
+    """The calls of a chat's record file, as in _call(). The calls that shorten a long chat are in no transcript: here an answer ("came") has the
+    usage, and the question it hangs under ("sent", a line or two up) the model."""
+    sent, up, out = {}, {}, {}
+    for raw in fh:
+        try: d = json.loads(raw.decode("utf-8", "replace"))
+        except ValueError: continue   # half a line: the file has grown by the next run, and is read whole again
+        if not isinstance(d, dict): continue
+        at, x = d.get("uuid"), d.get("parentUuid"); up[at] = x; a = d.get("attachment")
+        if not isinstance(a, dict) or a.get("type") != "model_call": continue
+        if isinstance(a.get("sent"), dict): sent[at] = a["sent"].get("model")
+        came = a.get("came")
+        if not isinstance(came, dict) or not came.get("usage"): continue
+        for _ in range(60):
+            if x is None or x in sent: break
+            x = up.get(x)
+        out[at] = [d.get("timestamp") or "", sent.get(x), _slim(came["usage"]), d.get("cwd"), d.get("gitBranch")]
+    return out
 
 
 def _pack(msgs): return zlib.compress(json.dumps(msgs, separators=(",", ":")).encode(), 3)
@@ -228,6 +265,7 @@ def _read_new(f, st, row):
     """The row for one transcript, reading only past the place kept in `row` (transcripts only grow; one that was replaced or cut is read again)."""
     off, msgs = 0, {}
     with open(f, "rb") as fh:
+        if f.endswith(RECORD): return (st.st_ino, st.st_size, st.st_mtime_ns, 0, b"", _pack(_shortenings(fh)))   # at most 4 MB: whole, an answer needs the lines above it
         if row and row[0] == st.st_ino and row[3] <= st.st_size and _mark(fh, row[3]) == row[4]: off, msgs = row[3], _unpack(row[5])
         fh.seek(off)
         for raw in fh:
@@ -268,14 +306,57 @@ def _subfiles(main):
     except OSError: return []
 
 
+def _morefiles(main):
+    """What calls() leaves out: the helpers a workflow started, and the record of the calls that shorten the chat."""
+    d = os.path.join(main[:-6], "subagents"); rec = os.path.join(d, "model-calls", "calls" + RECORD)
+    return sorted(glob.glob(os.path.join(glob.escape(d), "workflows", "wf_*", "agent-*.jsonl"))) + [rec] * os.path.isfile(rec)
+
+
+def _unseen(booked, seen):
+    """(start, end, usd, place) for each run that booked more than its calls in `seen` [(time, usd, place)] add up to; both in order of time."""
+    i, pl, over = 0, None, 0.0
+    for start, end, usd in booked:
+        own = before = 0.0
+        while i < len(seen) and seen[i][0] <= end:
+            if seen[i][0] < start: before += seen[i][1]
+            else: own += seen[i][1]
+            pl = seen[i][2]; i += 1
+        # `before`: calls of a run that was killed and booked nothing. The next booking holds them or it doesn't: whichever is nearer.
+        left = usd - min((own, own + before), key=lambda x: abs(usd - x)) + over
+        over = min(0.0, left)   # calls for more than was booked: the chat's next bookings have the rest
+        if left >= 0.005: yield start, end, left, pl
+
+
 def calls(since=None):
-    """Yield dict per model call, deduped by message id, in session order."""
-    runs = load_runs()
+    """Yield dict per model call in the chats and their helpers' files, deduped by message id, in session order. `sub`: a helper's; `file`: where it was read."""
+    return _walk(since, False)
+
+
+def spend(since=None):
+    """calls(), and the money that isn't there: the helpers a workflow started, the calls that shorten a long chat, and per ended run what it
+    booked beyond all of those (model UNSEEN, no tokens, dated at the run's end). A run still going has booked nothing yet."""
+    return _walk(since, True)
+
+
+def _run_at(rs, ts):
+    name, thread = "(not started by hive)", "-"
+    for at, n, t in rs:
+        if at <= ts[:19]:
+            name, thread = n, t
+        else:
+            break
+    return name, thread
+
+
+def _walk(since, more):
+    runs, booked = load_runs(), load_booked() if more else {}
+    floor = since.strftime("%Y-%m-%dT%H:%M:%S") if since else ""  # transcripts are UTC
     mains = [m for login in logins() for m in glob.glob(os.path.join(login, "projects", "*", "*.jsonl"))]
     copies = collections.Counter(os.path.basename(m) for m in mains)
     parts, every, want = {}, set(), {}   # transcript -> it and its subagents' files; all files; the ones this run needs, with their stat
     for main in mains:
-        parts[main] = [main] + _subfiles(main); every.update(parts[main]); sts = {}
+        extra = _morefiles(main); every.update(extra)   # calls() names them too: a row not in `every` goes, and the next spend() would read its file again
+        parts[main] = [main] + _subfiles(main) + (extra if more else []); every.update(parts[main]); sts = {}
         for f in parts[main]:
             try: sts[f] = os.stat(f)
             except OSError: pass   # gone mid-scan (a session moved between logins or swept)
@@ -283,6 +364,7 @@ def calls(since=None):
         else: want.update(sts)
     db = _open_cache()
     _sync(db, want, every)
+    held, togo = {}, collections.Counter(os.path.basename(m)[:-6] for m in parts)   # a session on two logins: its bookings are met once, with the calls of both
     counted = collections.defaultdict(set)  # session -> message ids already yielded, only for a session stored on more than one login (moved between logins: same messages in each copy)
     for login in logins():
         for main in (m for m in mains if m.startswith(os.path.join(login, "projects") + os.sep)):
@@ -293,19 +375,14 @@ def calls(since=None):
             for f in parts[main]:
                 row = db.execute("SELECT msgs FROM files WHERE path=?", (f,)).fetchone()
                 if row:
-                    msgs.update((k, (*v, f != main)) for k, v in _unpack(row[0]).items())
+                    msgs.update((k, (*v, f)) for k, v in _unpack(row[0]).items())
             if copies[os.path.basename(main)] > 1:
                 msgs = {k: v for k, v in msgs.items() if k not in counted[session]}
                 counted[session].update(msgs)
             rs = runs.get(session, [])
-            last, lastboard = None, {}
-            for ts, model, u, cwd, branch, sub in sorted(msgs.values(), key=lambda r: r[0]):
-                name, thread = "(not started by hive)", "-"
-                for at, n, t in rs:
-                    if at <= ts[:19]:
-                        name, thread = n, t
-                    else:
-                        break
+            last, lastboard, seen = None, {}, held.pop(session, [])
+            for ts, model, u, cwd, branch, f in sorted(msgs.values(), key=lambda r: r[0]):
+                name, thread = _run_at(rs, ts)
                 pl = place(cwd, branch) or last
                 if pl and pl[1] is None and not pl[0].startswith("module:"):
                     b = board_from_thread(pl[0], thread) or lastboard.get(pl[0])
@@ -316,11 +393,25 @@ def calls(since=None):
                         lastboard[pl[0]] = pl[1]
                 else:
                     pl = ("(home)", "thread " + thread)
-                if since and ts and ts[:19] < since.strftime("%Y-%m-%dT%H:%M:%S"):  # transcripts are UTC
+                old = bool(ts) and ts[:19] < floor
+                if old and not more:
                     continue
-                yield {"ts": ts, "session": session, "model": model, "usd": price(model, u),
-                       "project": pl[0], "board": pl[1], "agent": name, "thread": thread, "sub": sub,
-                       "out": u.get("output_tokens", 0) or 0, "tokens": tokens_of(u)}
+                usd = price(model, u)
+                if more: seen.append((ts[:19], usd, pl))   # an old one too: its run may have booked it since
+                if old:
+                    continue
+                yield {"ts": ts, "session": session, "model": model, "usd": usd,
+                       "project": pl[0], "board": pl[1], "agent": name, "thread": thread, "sub": f != main and not f.endswith(RECORD),
+                       "out": u.get("output_tokens", 0) or 0, "tokens": tokens_of(u), "file": f}
+            togo[session] -= 1
+            if togo[session]:
+                held[session] = seen; continue
+            for start, end, usd, pl in _unseen(booked.get(session, ()), sorted(seen, key=lambda s: s[0])):
+                if end < floor:
+                    continue
+                name, thread = _run_at(rs, start); pl = pl or ("(home)", "thread " + thread)
+                yield {"ts": end + "Z", "session": session, "model": UNSEEN, "usd": usd, "project": pl[0], "board": pl[1],
+                       "agent": name, "thread": thread, "sub": False, "out": 0, "tokens": [0, 0, 0, 0], "file": None}
 
 
 def local_day(ts):
@@ -354,17 +445,18 @@ def main():
     toks = collections.defaultdict(lambda: [0, 0, 0, 0])
     models = collections.defaultdict(collections.Counter)  # key -> model -> usd
     sub_usd = collections.Counter()
-    grand = 0.0
-    for c in calls(since):
+    grand = unseen = 0.0
+    for c in spend(since):
         if a.project and c["project"] != a.project:
             continue
         key = {"board": (c["project"], c["board"] or "(project-wide)"), "project": (c["project"],),
                "thread": (c["thread"],), "agent": (c["agent"],), "day": (local_day(c["ts"]),),
                "model": (c["model"] or "?",)}[a.by]
         t = tot[key]
-        t[0] += c["usd"]; t[1] += 1
+        t[0] += c["usd"]; t[1] += c["model"] != UNSEEN
         sess[key].add(c["session"])
         grand += c["usd"]
+        if c["model"] == UNSEEN: unseen += c["usd"]
         for i, n in enumerate(c["tokens"]):
             toks[key][i] += n
         models[key][c["model"] or "?"] += c["usd"]
@@ -377,7 +469,7 @@ def main():
             ptot[k[0]] += v[0]
         rows = sorted(tot.items(), key=lambda kv: (-ptot[kv[0][0]], kv[0][0], -kv[1][0]))
     if a.json:
-        print(json.dumps({"since": a.since, "by": a.by, "total_usd": round(grand, 2),
+        print(json.dumps({"since": a.since, "by": a.by, "total_usd": round(grand, 2), "unrecorded_usd": round(unseen, 2),
                           "rows": [{"key": list(k), "usd": round(v[0], 4), "calls": v[1], "sessions": len(sess[k]),
                                    "tokens": toks[k], "models": {m: round(u, 4) for m, u in models[k].items()}, "sub_usd": round(sub_usd[k], 4)} for k, v in rows],
                           "unknown_models": dict(unknown_models)}, indent=1))
@@ -393,6 +485,7 @@ def main():
         else:
             print(f"{' / '.join(k):<40} ${v[0]:>9.2f}  {v[1]:>6} calls  {len(sess[k]):>3} sessions")
     print(f"\n{'total':<40} ${grand:>9.2f}")
+    if unseen >= 0.005: print(f"{'  of that, in no transcript':<40} ${unseen:>9.2f}  what runs booked at their end beyond their calls")
     if unknown_models:
         print("unpriced models (charged at opus-5-5 rates):", dict(unknown_models), file=sys.stderr)
 

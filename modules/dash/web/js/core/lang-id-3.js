@@ -349,7 +349,7 @@ export default {
   "exact": "tepat",
   "stated": "dinyatakan",
   "still there": "masih ada",
-  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. An arrow means the line says it supersedes or replaces.": "Garis utuh berarti terdokumentasi: catatan menulis path catatan lainnya. Garis putus-putus berarti disimpulkan: hanya menyebut nama catatan lainnya, dan namanya dicocokkan. Tanda panah berarti baris itu menyatakan menggantikan.",
+  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. There's an arrow when the note says one replaces the other.": "Garis utuh itu terdokumentasi: catatan menulis path catatan lainnya. Garis putus-putus itu disimpulkan: hanya menyebut nama catatan lainnya, dan namanya dicocokkan. Ada tanda panah bila catatan menyatakan yang satu menggantikan yang lain.",
   // E18w: aria-labels and titles set outside h() (panel, preview, map, ego graph, full screen, tours, voice call, artifact versions)
   "Back to the side": "Kembali ke samping",
   "Expand": "Luaskan",
@@ -738,7 +738,7 @@ export default {
     // E18x: the tours' built lines
     [/^Click (Chat|Knowledge|Agents|Usage) at the (top|bottom)\.$/, (_, t, w) => `Klik ${({ Chat: "Obrolan", Knowledge: "Pengetahuan", Agents: "Agen", Usage: "Pemakaian" })[t]} di ${w === "top" ? "atas" : "bawah"}.`],
     [/^Press left pad (\d+)\.$/, "Tekan pad kiri $1."],
-    [/^Press right pad 1: (.+), the oldest running\. Lit means running, blinking means stuck\.$/, (_, a) => `Tekan pad kanan 1: ${a === "the oldest agent" ? "agen tertua" : a}, yang paling lama berjalan. Menyala berarti berjalan, berkedip berarti macet.`],
+    [/^Press right pad 1: (.+), the oldest running\. A pad is lit while its agent runs and blinks when it's stuck\.$/, (_, a) => `Tekan pad kanan 1: ${a === "the oldest agent" ? "agen tertua" : a}, yang paling lama berjalan. Pad menyala selama agennya berjalan dan berkedip saat agennya macet.`],
     [/^Hold SHIFT and press right pad 1\. It opens the Kill window for (.+)\. Nothing gets killed: the tour lets you do nothing here but cancel\.$/, (_, a) => `Tahan SHIFT dan tekan pad kanan 1. Membuka jendela Hentikan paksa untuk ${a === "that agent" ? "agen itu" : a}. Tidak ada yang dihentikan paksa: di sini tur hanya mengizinkan Anda membatalkan.`],
     [/^That was (.+)\.$/, (_, a) => `Itu tadi ${({ "a pad": "sebuah pad", "a pad-mode button": "tombol mode pad", "a jog wheel": "roda jog", "the crossfader": "crossfader", "a TEMPO slider": "penggeser TEMPO", "the headphone CUE": "CUE headphone", "a channel fader": "fader kanal", "a TRIM knob": "kenop TRIM", "an EQ knob": "kenop EQ", "a CFX knob": "kenop CFX", "the headphone mix": "mix headphone", "the FX level knob": "kenop level FX", "the FX channel switch": "sakelar kanal FX" })[a] || a}.`],
     // E18y: a running agent

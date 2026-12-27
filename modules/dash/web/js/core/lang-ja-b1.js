@@ -56,7 +56,6 @@ export default {
   "None": "なし",
   "Not merged": "統合されませんでした",
   "Not on a project": "プロジェクトなし",
-  "Not on a track": "トラックなし",
   "Not sent. The email is cancelled.": "送信されていません。メールはキャンセルされました。",
   "Not undone": "取り消されませんでした",
   "Nothing else is busy.": "ほかに実行中のものはありません。",

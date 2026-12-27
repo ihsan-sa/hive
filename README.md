@@ -223,7 +223,7 @@ Everything beyond the core is an optional extra (a module), the app included. Ag
 | Chip design (`chip-flow`) | Open-tool chip flows: simulation, formal proofs, timing, layout and the checks between them. | on demand, needs big tools |
 | Enclosures and firmware (`mech`, `fw`) | 3D-printable enclosures fitted to a board, and ESP32 firmware with tests and simulated boots. | on demand |
 
-The research tool also works without a Hive. In Claude Code, type `/plugin marketplace add https://github.com/ihsan-sa/hive`, then `/plugin install research@hivelab`. It needs Python 3 and no API key.
+The research tool also works without a Hive. In Claude Code, type `/plugin marketplace add https://github.com/ihsan-sa/hive`, then `/plugin install research@hivelab`. It needs Python 3 and no API key. The paper checker does too: `/plugin install lit@hivelab` finds papers and checks quotes and reference lists against the real text. It needs Python 3.9 or newer, and `pdftotext` for papers that come only as a PDF.
 
 `hive module list` shows the rest and says which need big tools of their own. Optional and off to begin with: a buzz on your phone, one contentless line through ntfy.sh when an agent has something waiting for you. To write your own extra, make a folder or git repo with a `module.json`:
 ```json

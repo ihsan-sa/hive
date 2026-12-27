@@ -14,8 +14,8 @@ export default {
   "One question is waiting for you, above.": "Satu pertanyaan menunggu Anda, di atas.",
   "Nothing is waiting for you.": "Tidak ada yang menunggu Anda.",
   ...Object.fromEntries(NAMES.map(n => [n, n])),
-  "A key starts nothing on its own: an agent uses it when a post names it, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
-    "Kunci tidak memulai apa pun sendiri: agen memakainya saat sebuah pesan menyebutnya, sebagai --model NAMA:MODEL. Setiap proses menghabiskan uang pada kunci itu, jadi tetapkan batas pengeluaran di penyedia.",
+  "To use a key, name it in a post, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
+    "Untuk memakai sebuah kunci, sebutkan dalam pesan, sebagai --model NAMA:MODEL. Setiap proses menghabiskan uang pada kunci itu, jadi tetapkan batas pengeluaran di penyedia.",
   "Agents shown": "Agen ditampilkan",
   "Anthropic, OpenRouter or any Anthropic-compatible API. Charged per use.": "Anthropic, OpenRouter, atau API apa pun yang kompatibel dengan Anthropic. Dikenai biaya per pemakaian.",
   "Asked": "Diminta",
@@ -134,6 +134,10 @@ export default {
   "was on": "sedang mengerjakan",
   "was on:": "sedang mengerjakan:",
   "before this run:": "sebelum sesi ini:",
+  "Before this run": "Sebelum sesi ini",
+  "before this run": "sebelum sesi ini",
+  "Its own words": "Dengan kata-katanya sendiri",
+  "The conversation's status": "Status percakapan",
   "what is this about": "ini tentang apa",
   "worse than the day before": "lebih buruk dari hari sebelumnya",
   "you asked": "Anda yang meminta",

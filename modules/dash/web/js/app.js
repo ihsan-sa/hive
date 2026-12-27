@@ -18,6 +18,7 @@ import { mobileNav, setView } from "./ui/mobilenav.js";
 import views, { APP_NAV, APP_NAV_A, RETIRED_A, SIMPLE_NAV } from "./views/index.js";
 import { simpleOn } from "./core/simple.js";
 import "./core/still.js";   // sets html[data-still] before the first paint of a view (Settings > This device > Still screen)
+import "./core/grow.js";   // write boxes that grow with the text, on phones with iOS before 26.2
 import { resume, setViews, watch } from "./deck/control.js";
 import { offer as offerDeckTour } from "./deck/tour.js";
 import { offerTour } from "./ui/tour.js";

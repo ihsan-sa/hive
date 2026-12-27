@@ -70,16 +70,18 @@ def google_news(q, n): return _rss(_get(base("google_news", "https://news.google
 
 
 def _parse_ddg(html, n):
-    links = re.findall(r"""<a[^>]*href=["']([^"']+)["'][^>]*class=['"]result-link['"][^>]*>(.*?)</a>|<a[^>]*class=['"]result-link['"][^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""", html, re.S)
-    snips = re.findall(r"""class=['"]result-snippet['"][^>]*>(.*?)</td>""", html, re.S)
+    """lite.duckduckgo.com: a table with a result-link row per answer and its result-snippet row under it. A snippet belongs to the link it follows: an ad has two links and one snippet, and an answer may have none, so counting the two lists apart gave every answer below an ad its neighbour's words."""
+    links = list(re.finditer(r"""<a[^>]*href=["']([^"']+)["'][^>]*class=['"]result-link['"][^>]*>(.*?)</a>|<a[^>]*class=['"]result-link['"][^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>""", html, re.S))
     out = []
-    for i, m in enumerate(links):
-        u, t = (m[0], m[1]) if m[0] else (m[2], m[3])
+    for m, after in zip(links, [*links[1:], None]):
+        u, t = (m[1], m[2]) if m[1] else (m[3], m[4])
         u = htmllib.unescape(u)
         if "uddg=" in u: u = urllib.parse.parse_qs(urllib.parse.urlsplit(u).query).get("uddg", [u])[0]
+        elif re.match(r"(?:https?:)?//duckduckgo\.com/", u): continue   # an answer's link goes through /l/?uddg=; a bare one to ddg itself is an ad or its "more info"
         if u.startswith("//"): u = "https:" + u
         if "duckduckgo.com/y.js" in u: continue   # an ad
-        out.append(Hit(url=u, title=_strip(t), snippet=_strip(snips[i]) if i < len(snips) else "", source="ddg"))
+        sn = re.search(r"""class=['"]result-snippet['"][^>]*>(.*?)</td>""", html[m.end():after.start() if after else len(html)], re.S)
+        out.append(Hit(url=u, title=_strip(t), snippet=_strip(sn.group(1)) if sn else "", source="ddg"))
     return out[:n]
 
 
@@ -472,9 +474,10 @@ LIVE = {}   # source -> searches sent to it, cache hits aside: a hunt's report s
 NEWS_SOURCES, NEWS_WAIT = ("google_news", "bing_news"), 3   # a news feed's hits alone start a longer grace, NEWS_WAIT times the grace, while a web engine is still out
 
 
-def search(q, sources, n=10, case=None, grace=None, late=None):
+def search(q, sources, n=10, case=None, grace=None, late=None, stop=None):
     """Run the sources side by side. (merged, {source: error}). A source that errors stays out of the merge and stays in the report, and isn't cached, so a rerun asks it again.
-    With `grace` (seconds), once one source has answered with hits the search waits at most that long for the rest, then returns what it has: the late ones finish on their own and save their answer to the case, so a rerun has it, but this search doesn't wait (33 of 292 searches waited over 6 s, up to 48 s, and took 371 of the 923 engine-seconds). Their names go in `late` (a list) if one is given; they are neither answers nor errors."""
+    With `grace` (seconds), once one source has answered with hits the search waits at most that long for the rest, then returns what it has: the late ones finish on their own and save their answer to the case, so a rerun has it, but this search doesn't wait (33 of 292 searches waited over 6 s, up to 48 s, and took 371 of the 923 engine-seconds). Their names go in `late` (a list) if one is given; they are neither answers nor errors.
+    `stop`, a function, is asked every quarter second; once it says True the search returns what it has the same way."""
     errors, lists = {}, []
     def one(s):
         cached = case.cached_search(q, s) if case else None
@@ -497,9 +500,10 @@ def search(q, sources, n=10, case=None, grace=None, late=None):
         pending = {ex.submit(one, s): s for s in sources}
         until, news_until, got = None, None, {}
         while pending:
-            stop = until if until is not None else news_until
-            left = None if stop is None else stop - time.monotonic()
-            if left is not None and left <= 0: break
+            end = until if until is not None else news_until
+            left = None if end is None else end - time.monotonic()
+            if (left is not None and left <= 0) or (stop and stop()): break
+            if stop: left = 0.25 if left is None else min(left, 0.25)
             done, _ = cf.wait(pending, timeout=left, return_when=cf.FIRST_COMPLETED)
             for f in done:
                 del pending[f]

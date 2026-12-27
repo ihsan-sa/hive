@@ -16,6 +16,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import goals as G
+from durable import Busy, locked
 
 HOME = Path.home()
 DIR, BOARD, STATUS, PROJECTS, CONFIG, OUTCOMES = HOME / ".hive" / "continue", HOME / "board.jsonl", HOME / ".hive" / "thread-status.jsonl", HOME / "projects", Path(__file__).resolve().parent / "config.json", HOME / "outcomes.jsonl"
@@ -1105,11 +1106,19 @@ def _on_run_end(r, c, st, alive):
     if not why and queued(st, r.get("name")): intent["after_queued"] = True   # held until that wake has run, then checked again (L183c)
     if why:
         claim(ran); claim(DIR / "done" / safe(got["post"])); drop(intent, why); return None
-    DIR.mkdir(parents=True, exist_ok=True)
-    tmp = DIR / f".{safe(chain)}.tmp"; tmp.write_text(json.dumps(intent)); tmp.replace(DIR / f"{safe(chain)}.json")
+    put_intent(intent)
     claim(ran)
     record("intent", **{k: intent[k] for k in ("chain", "hop", "thread", "post", "name", "line", "not_before", "job_len_hold", "wait_file", "wait_ci", "wait_when", "after_queued") if k in intent})
     return intent
+
+def put_intent(intent):
+    """Write an intent under its chain's name, for the starter and for the judge (a process of its own). used() holds the same lock from its last look at
+    a file to its deletion, so an intent written in between isn't deleted unread. A lock that can't be had doesn't stop the write."""
+    DIR.mkdir(parents=True, exist_ok=True); name = safe(intent["chain"])
+    tmp = DIR / f".{name}.{os.getpid()}.tmp"; tmp.write_text(json.dumps(intent))
+    try:
+        with locked(DIR, 5): tmp.replace(DIR / f"{name}.json")
+    except Busy: tmp.replace(DIR / f"{name}.json")
 
 _texts = {}   # intent file -> (what stat said of it, its text)
 
@@ -1145,8 +1154,12 @@ def as_listed(f, text):
     except (OSError, ValueError): return False
 
 def used(f, text):
-    """Delete a dealt-with intent, but not one that has come under its name since: saving the state takes long enough for the judge to write its next."""
-    if as_listed(f, text): f.unlink(missing_ok=True)
+    """Delete a dealt-with intent, but not one that has come under its name since: saving the state takes long enough for the judge to write its next.
+    Without the lock (put_intent) the file stays: its done marker keeps it from going out again, and the next pass deletes it."""
+    try:
+        with locked(DIR, 1):
+            if as_listed(f, text): f.unlink(missing_ok=True)
+    except Busy: pass
 
 def step_taken(ps):
     """Mark these posts' steps as dealt with, as they start: enqueue does so too, but a disk error there leaves the file with no marker, and the step ran again."""

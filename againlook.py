@@ -12,6 +12,9 @@ shown beside it (`against`). Nothing here closes, drops or changes a direction.
 Not named: an ask or a direction of a group with its own instructions, to a chat outside that group.
 config.json "again_note": "off" (or absent), "log" (rows without a line, so nobody is told) or "on".   again_note_a_day: posts read a day (250)
 "again_directions": the same three words for the directions; it runs only while again_note does.
+"again_rest": "on" (or absent) tells the agent that gets any complaint to try the rest of the same thing before it posts the fix. Of 84 posts telling of a fault,
+12-17 to 12-27, 24 were about something they had complained of up to four days before (projects/hive-meta/same-thing-faults.md). The complaint reader found 28 of 36
+posts telling of a fault, and took none of 36 others for one. It needs again_directions "on", whose first step is that reader.
 `tick` reads what is new on the board (hive-again.timer); `list` shows the last matches and who was told; `directions` how often each direction was broken."""
 import fcntl, json, math, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -187,6 +190,12 @@ def direction_line(p, e, other, before, posts):
     if other: s += f" Another direction of theirs asks for the opposite ({its(other)}). Both still stand. The newer one goes first where they differ. Don't drop or change either."
     return s + " A model matched the two and is wrong about one time in five: if the post is about something else, leave this."
 
+def rest_line(p):
+    """What the agent with a complaint is told besides: the next fault is often in the same thing."""
+    return (f"The post {p['id']} tells of something wrong. About one in four of the faults the person tells of is in a thing they had complained about in the four days before. "
+            "So before you post the fix, go through the rest of that same thing the way they use it: each step, button and view, on a phone too if they open it there. Fix or file "
+            "what else is wrong, and say in your post what you tried. If the post is about how agents work, or about nothing one can try, leave this.")
+
 def one(p, threads, posts, pool, ask):
     """The row for one post: {} for no match."""
     with ThreadPoolExecutor(2) as ex:
@@ -237,6 +246,7 @@ def tick(c=None, ask=A.ask_model, t=None):
             elif mode == rules == "on":   # one line a post: it is handed over once
                 said = direction_line(p, e, other, len([i for i in broken(rows()).get(e["id"], []) if i != p["id"]]), posts)
                 r.update(line="\n\n".join(x for x in (r.get("line"), said) if x), **({"only": p.get("thread")} if w else {}))
+        if r.get("complaint") and mode == rules == "on" and c.get("again_rest", "on") == "on": r.update(rest=True, line="\n\n".join(x for x in (r.get("line"), rest_line(p)) if x))
         add(**r, after_s=round(now() - N.when(p.get("at"))))
     with ThreadPoolExecutor(JOBS) as ex:
         jobs = []

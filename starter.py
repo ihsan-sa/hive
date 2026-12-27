@@ -4,7 +4,7 @@ import concurrent.futures, datetime as dt, errno, hashlib, json, os, re, secrets
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # tests load this file by path, under -I
 import spend
-from durable import append_line, copy_of, is_post, load_json, set_aside, write_all, write_whole
+from durable import append_line, copy_of, is_post, load_json, locked, set_aside, write_all, write_whole
 import admission
 gate = admission.Gate()  # the cap on agents at once, back-pressure and the owner's lane (admission.py; off without max_agents)
 try: import continuation as cont
@@ -2649,10 +2649,43 @@ def continuations(st, c, alive):
 
 def save_step_gone(st, n, ps):
     """starter.json with this batch's `Next:` step gone, as its agent is about to start. The posts beside it stay queued on disk until the pass
-    is saved, as in any other start: if this one fails, they are tried again."""
+    is saved, as in any other start: if this one fails, they are tried again. What is on disk also says which start this is (`launching`): a starter
+    killed between here and the agent's first moment used to lose the step. The save after the start leaves it out again."""
     cont.step_taken(ps)
+    launching = {"name": n, "who": st.get("heirs", {}).get(n) or n, "at": time.time(), "steps": [p for p in ps if p.get("continue")]}
     left = [p for p in ps if not p.get("continue")] + st["pending"].get(n, [])
-    save("starter.json", {**st, "pending": {**{k: v for k, v in st["pending"].items() if k != n}, **({n: left} if left else {})}}, keep=True)
+    save("starter.json", {**st, "pending": {**{k: v for k, v in st["pending"].items() if k != n}, **({n: left} if left else {})}, "launching": launching}, keep=True)
+
+def step_began(who, at):
+    """Whether `who` was started at `at` or later: by its run's file, the log, or the output file a start opens for it. That file counts only once something
+    is in it or a process writes to it; its process alone isn't looked for by name, since a job an earlier run left behind carries the same one."""
+    if (RUN / f"{who}.json").exists(): return True
+    if (epoch(str((last_run(who) or {}).get("at"))) or 0) >= int(at): return True
+    outs = set()
+    for f in (HOME / "sessions").glob(f"{who}-*.jsonl"):
+        if not re.fullmatch(re.escape(who) + r"-\d{4}-\d{6}\.jsonl", f.name): continue   # `web-fix`'s file isn't `web`'s
+        try: s = f.stat()
+        except OSError: continue
+        if s.st_mtime < at - 0.1: continue   # a file's clock runs a few ms behind
+        if s.st_size: return True
+        outs.add(str(f.resolve()))
+    for fd in Path("/proc").glob("[0-9]*/fd/1") if outs else []:
+        try:
+            if os.readlink(fd) in outs: return True
+        except OSError: pass
+    return False
+
+def step_left(st):
+    """At the starter's start: a `Next:` step the last one had taken off the queue (save_step_gone) goes back if its agent never started. It counts as a
+    failed try, so a step that takes the starter down with it ends at STEP_TRIES."""
+    k = st.pop("launching", None)
+    if not isinstance(k, dict) or step_began(k["who"], k["at"]): return
+    n = k["name"]
+    back = [p for p in k["steps"] if step_back(n, p, RuntimeError("the starter stopped just before the start"))]
+    if back: st["pending"][n] = back + st["pending"].get(n, [])
+    if k["who"] != n: st.get("heirs", {}).pop(n, None)   # an heir that never started
+    log(event="step_left", name=n, who=k["who"], posts=[p.get("id") for p in k["steps"]], back=len(back))
+    save("starter.json", st, keep=True)
 
 STEP_TRIES = 3
 def step_back(n, p, e):
@@ -2666,6 +2699,26 @@ def step_back(n, p, e):
     except OSError: return True   # a full disk: told at the next try instead
     guarded("drop", {**k, "name": n, "thread": p.get("thread")}, "start_failed")
     return False
+
+def unhand(n, at):
+    """Take back what `n`'s inbox hook marked as handed over since `at`, when the person killed it: a post made in the seconds it took to die was
+    marked as read by a run that never got to it. The list is in time order, a batch of ids and then `@` and its second, so its end is cut off.
+    What is cut goes to ~/.hive/taken-back/<n> first: the dying run may have seen a post of an outsider's, and memory.tainted() has to know."""
+    f = STATE / "delivered" / n
+    try:
+        if not f.exists(): return
+        with locked(f, 3):   # the hook's own lock (inbox.Handing)
+            data, keep, done = f.read_bytes(), 0, 0
+            for line in data.splitlines(keepends=True):
+                done += len(line)
+                if line.startswith(b"@"):
+                    if int(line[1:]) >= int(at): break
+                    keep = done
+            else: return   # nothing was handed over since
+            back = STATE / "taken-back" / n; back.parent.mkdir(exist_ok=True)
+            with back.open("ab") as b: b.write(data[keep:])
+            os.truncate(f, keep)
+    except (OSError, ValueError) as e: log(event="unhand_error", name=n, why=f"{type(e).__name__}: {e}"[:300])
 
 def drop_killed(st):
     """The person killed a run from the dashboard: ~/.hive/killed/<name>.json holds its pid, written before the signal.
@@ -2687,6 +2740,7 @@ def drop_killed(st):
             posts += [p.get("id") for p in ps if p not in later]
             if later: q[n] = later
         resume = st.get("resume", {}).pop(n, None)
+        if at: unhand(n, at)
         log(event="kill_dropped", name=n, posts=posts, resume=bool(resume))
         if resume: stop_cleared(n, resume, st, f"@{n} was stopped by the person")
         mark_done(n, "the person killed its last run")
@@ -3381,11 +3435,17 @@ def login_for(c, u, limits, posts, login):
     if login: return pick_login(c, u, limits, model=model)
     return pick_login(c, u, limits, 100, model) if any(p.get("from") == "person" for p in posts) else None
 
+def transcripts(login, sid):
+    """A session's transcript files under a login. Every agent starts in HOME, so its folder is looked in first: a login keeps up to
+    1,400 folders (one per folder a claude was ever started in), and searching them all cold held the loop 112 s on a busy drive."""
+    home = Path(login) / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(HOME)) / f"{sid}.jsonl"
+    return [home] if home.is_file() else list(Path(login).glob(f"projects/*/{sid}.jsonl"))
+
 def move_session(sid, src, dst):
     if (sb := run_box()): return sb.move_session(sid, src, dst)  # a login folder is agents' to write: no following their links out here
     """Copy a session's transcript to another login so --resume finds it there. False if there's nothing to copy."""
     src, dst = Path(src), Path(dst)
-    found = list(src.glob(f"projects/*/{sid}.jsonl"))
+    found = transcripts(src, sid)
     for f in found:
         to = dst / f.relative_to(src); to.parent.mkdir(parents=True, exist_ok=True); link_or_copy(f, to)
         if f.with_suffix("").is_dir(): shutil.copytree(f.with_suffix(""), to.with_suffix(""), dirs_exist_ok=True, copy_function=link_or_copy)
@@ -3528,7 +3588,7 @@ def wake_home(c, n, run, sid, posts, to, room, limits):
             to = own  # the only login where the cache can still be warm
         where = to
     if own != where: return to if move_session(sid, own, where) else None
-    return to if list(Path(own).glob(f"projects/*/{sid}.jsonl")) else None
+    return to if transcripts(own, sid) else None
 
 def start_logins(c, n, posts, to, room, limits):
     """The logins n's start may be on, as wake and wake_home pick them: its own while that has room, `to` for a new agent or an heir. Moves nothing."""
@@ -3536,7 +3596,7 @@ def start_logins(c, n, posts, to, room, limits):
     run = last_run(n); own = (run or {}).get("login")
     if own not in room or not pick_login(c, {own: room[own]}, limits, model=run_model(posts)): return [to]
     if not stays_home(n, own, to, run) or any(p.get("no_revive") for p in posts) or walled(posts, run): return [to]
-    if not list(Path(own).glob(f"projects/*/{session_of(run)}.jsonl")): return [to]   # no transcript: an heir
+    if not transcripts(own, session_of(run)): return [to]   # no transcript: an heir
     return [own] if named_by(n, posts) or not dead_why(c, n, run) else [to]
 
 def facts_barred(c, posts):
@@ -6100,6 +6160,8 @@ def main():
     try: wire_render(cfg())
     except OSError as e: log(event="render_slot", problem=f"{type(e).__name__}: {e}"[:200])
     st = first_state()
+    try: step_left(st)
+    except Exception as e: log(event="step_left_error", why=f"{type(e).__name__}: {e}"[:300])   # an odd record may not keep the starter down
     if BOARD.exists():   # an odd line the last starter had read past: it still stops readers of the whole board
         with BOARD.open("rb") as f: at = max(0, st["offset"] - 8_000_000); f.seek(at); old = f.read(st["offset"] - at)
         if at: cut = old.find(b"\n") + 1; at += cut; old = old[cut:]

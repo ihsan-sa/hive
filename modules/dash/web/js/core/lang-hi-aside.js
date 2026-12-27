@@ -8,6 +8,10 @@ const SELF = {
   "Nothing waits on it": "इस पर कुछ रुका नहीं है",
   "Same as another one here": "यहाँ के दूसरे अनुरोध जैसा ही",
   "Folded": "समेटा हुआ",
+  "Your requests": "आपके अनुरोध",
+  "Put aside": "अलग रखे गए",
+  "Decided for you (open the thread and reply to reverse one)": "आपके लिए तय किया गया (बदलने के लिए बातचीत खोलकर जवाब दें)",
+  "· an older question here is still open": "· यहाँ एक पुराना सवाल अभी खुला है",
   "It looked like it isn't yours to do now": "लगा कि यह अभी आपके करने का नहीं है",
   // the front as a queue (core/needs.js queueOn)
   "Work that can't go on until you act, what holds up the most first. Each one opens in its conversation, at that message.": "काम जो आपके कुछ करने तक आगे नहीं बढ़ सकता, जिससे सबसे ज़्यादा काम रुका है वह पहले। हर एक अपनी बातचीत में उसी संदेश पर खुलता है।",

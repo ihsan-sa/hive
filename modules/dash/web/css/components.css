@@ -686,7 +686,7 @@ ul.plain{margin:0;padding-left:1.2em;display:grid;gap:var(--s2)}
   .panel{top:8px;right:8px;bottom:8px;width:min(var(--panel-w,640px),calc(100% - 16px));border:1px solid var(--line);border-radius:var(--r-l);background:var(--surface)}
   .panel-b{border-radius:var(--r-l) var(--r-l) 0 0}
 }
-.panel-b{border-bottom:0;background:color-mix(in oklch,var(--surface) 88%,transparent);backdrop-filter:blur(8px)}
+.panel-b{border-bottom:0;background:color-mix(in oklch,var(--surface) 88%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 /* A sheet (a view's own piece, e.g. a Flow lane's Work card) moves the page over by its width, like the file preview, so what was
    clicked and Flow's now line stay in view; an agent's page keeps floating over the view. Under 1000 px there is no room: it covers. */
 @media (min-width:1000px){body[data-panel=sheet] :is(#top,#main){margin-right:calc(min(var(--panel-w,640px),100% - 16px) + 16px)}}
@@ -806,7 +806,7 @@ html[data-look=a][data-sub=flat] .msg[data-who=me]>.msg-b .md blockquote.q-ag{ba
 .msg .md blockquote.q-ag>.q-t{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .msg .md blockquote.q-ag[data-open]>.q-t{display:block;overflow:visible}
 /* Show more, under words the three lines cut (markdown.js qRO sets data-cut): a quiet link-like button whose tap area reaches 44px */
-.msg .md blockquote.q-ag>.q-more{display:none;position:relative;user-select:none;margin:2px 0 0;padding:0;border:0;background:none;color:var(--ink-3);font:inherit;font-size:var(--fs-meta);font-weight:var(--w-med);cursor:pointer}
+.msg .md blockquote.q-ag>.q-more{display:none;position:relative;-webkit-user-select:none;user-select:none;margin:2px 0 0;padding:0;border:0;background:none;color:var(--ink-3);font:inherit;font-size:var(--fs-meta);font-weight:var(--w-med);cursor:pointer}
 .msg .md blockquote.q-ag:is([data-cut],[data-open])>.q-more{display:inline-block}
 .msg .md blockquote.q-ag>.q-more::after{content:"";position:absolute;inset:-13px -10px}
 .msg .md blockquote.q-ag>.q-more:hover{color:var(--ink)}
@@ -920,7 +920,7 @@ a.rc-cite{text-decoration:none;font-weight:600}
 .rc-failnote{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--s2);padding:4px 10px;border-bottom:1px solid var(--line);font-size:var(--fs-meta);color:var(--ink-3)}
 .rc-failnote b{color:var(--ink-2);font-weight:var(--w-med)}
 .rc-failsrc{margin:0;padding:8px 10px;overflow:auto;font:var(--fs-meta)/1.5 var(--mono);white-space:pre;background:var(--surface)}
-.rc-failinl{font:.9em var(--mono);padding:.05em .3em;border-radius:var(--r-s);background:var(--sunken);text-decoration:underline dotted var(--ink-3);text-underline-offset:3px}
+.rc-failinl{font:.9em var(--mono);padding:.05em .3em;border-radius:var(--r-s);background:var(--sunken);text-decoration:underline;text-decoration-style:dotted;text-decoration-color:var(--ink-3);text-underline-offset:3px}
 rc-lazy{display:contents}
 rc-lazy[data-kind=code],rc-lazy.rc-eq-b{display:block}
 rc-lazy[data-mode=inline]{display:inline}
@@ -1203,7 +1203,7 @@ html[data-has-pvauto] body[data-pv] :is(#top,#main){margin-right:0}
 .pgv-b{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}   /* the frame and, from the panel's Open in new tab, its notes bar under it (views/page.js) */
 .pgv-none{padding:var(--s4)}
 body[data-view=page] :is(#top,#mnav){display:none}   /* the page has the whole screen; its own bar has Back */
-body[data-pv-drag]{cursor:col-resize;user-select:none}
+body[data-pv-drag]{cursor:col-resize;-webkit-user-select:none;user-select:none}
 body[data-pv-drag] .pv-frame{pointer-events:none}
 .pv-grip{position:fixed;top:8px;bottom:8px;right:calc(min(var(--pv-w,560px),100% - 16px) + 8px);width:8px;margin-right:-4px;z-index:41;cursor:col-resize;touch-action:none;outline:none}
 .pv-grip::after{content:"";position:absolute;top:0;bottom:0;left:3px;width:2px;background:transparent;transition:background .12s}
@@ -1463,6 +1463,8 @@ a.ref:is([data-kind=file],[data-kind=kbfile])[data-pv-on]{background:color-mix(i
   .pv-full{display:none}
   body[data-pv-full] .pv{left:0}
   .pv-h{padding-top:6px}
+  body[data-pv]{cursor:pointer}   /* the strip above the sheet closes it (ui/preview.js); Safari on a phone sends no click from a plain page without this */
+  .pv{cursor:auto}
   .pv[data-kind=files]{top:auto;bottom:0;right:0;width:100%;height:auto;max-height:85dvh}   /* the Files list: as tall as its list, full width */
 }
 @media (prefers-reduced-motion:reduce){.pv{animation:none}}
@@ -1873,7 +1875,7 @@ details.blk[open]>summary .blk-t::after{margin-bottom:-1px;transform:rotate(225d
 /* ---- cmd: a command to copy. It wraps rather than hide its end on a phone. ---- */
 .cmd{display:flex;align-items:flex-start;gap:var(--s3);padding:7px 7px 7px var(--s3);border:1px solid var(--line-2);border-radius:var(--r-m);background:var(--surface)}
 .cmd+.cmd{margin-top:var(--s2)}
-.cmd code{flex:1;min-width:0;padding:4px 0;font-family:var(--mono);font-size:var(--fs-small);line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+.cmd code{flex:1;min-width:0;padding:4px 0;font-family:var(--mono);font-size:var(--fs-small);line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 .cmd .btn{flex:none}
 .linkbtn{padding:0;border:0;background:none;color:var(--link);text-decoration:underline;text-underline-offset:2px;cursor:pointer;font:inherit}
 .linkbtn:hover{color:var(--ink)}
@@ -2262,7 +2264,7 @@ html:not([data-dev]) .av>.st[data-tone=ended]{display:none}   /* design 1110g: i
 :root[data-dev] .cm-tl .lr-x{-webkit-line-clamp:1;line-height:inherit}
 /* Deck tour: floats above the page, and inside a modal window while one is open */
 .deck-tour{position:fixed;left:16px;bottom:16px;z-index:62;width:min(560px,calc(100vw - 32px));padding:var(--s3);background:var(--surface);color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r-m);box-shadow:0 8px 28px rgba(0,0,0,.28);text-align:left}
-.deck-tour .dt-top{display:flex;align-items:center;gap:var(--s2);cursor:move;touch-action:none;user-select:none}
+.deck-tour .dt-top{display:flex;align-items:center;gap:var(--s2);cursor:move;touch-action:none;-webkit-user-select:none;user-select:none}
 .deck-tour .dt-btns{margin-left:auto;display:flex;gap:2px}
 .deck-tour .dt-btns button{background:none;border:0;color:var(--link);font:inherit;font-size:var(--fs-meta);padding:2px 6px;cursor:pointer;border-radius:var(--r-s)}
 .deck-tour .dt-btns button:hover{background:var(--hover)}
@@ -2287,7 +2289,7 @@ html:not([data-dev]) .av>.st[data-tone=ended]{display:none}   /* design 1110g: i
 .dt-c[data-k=browse][data-want] text{fill:var(--info-ink)}
 /* The app's tour: floats above the page, moves out of the way of what it marks */
 .tour-w{position:fixed;z-index:62;width:min(360px,calc(100% - 32px));padding:var(--s3) var(--s4);background:var(--surface);color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r-l);box-shadow:0 8px 28px rgba(0,0,0,.28);text-align:left}
-.tour-w .tw-top{cursor:move;touch-action:none;user-select:none}
+.tour-w .tw-top{cursor:move;touch-action:none;-webkit-user-select:none;user-select:none}
 .tour-w .tw-t{margin:2px 0 var(--s1);font-size:var(--fs-head)}
 .tour-w .tw-p{margin:0 0 var(--s3)}
 .tour-w .tw-btns{display:flex;gap:var(--s1);align-items:center}
@@ -2430,7 +2432,9 @@ dialog.fb.fb-live::backdrop{background:none}   /* the canvas over the page holds
 .fb-r:empty,.fb-r:has(>label[hidden]:only-child){display:none}
 .fb-r>.meta{flex:1 1 240px;min-width:0}
 .fb-card>.meta{margin:0}
-.fb-sent{position:fixed;right:16px;bottom:16px;z-index:50;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:calc(100vw - 32px);padding:10px 12px;background:var(--surface);color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r-l);box-shadow:var(--e2)}
+.fb-sent{position:fixed;right:16px;top:calc(max(env(safe-area-inset-top,0px),var(--bar-h,0px)) + 80px);z-index:52;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:calc(100vw - 32px);padding:10px 12px;background:var(--surface);color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r-l);box-shadow:var(--e2)}   /* under the heads, clear of the message box and of a board's tools, which stand at the bottom; over a phone's sheet (z 51) */
+body[data-pv] .fb-sent{top:calc(max(env(safe-area-inset-top,0px),var(--bar-h,0px)) + 140px)}   /* a schematic's row of sheets is under its head */
+@media (max-width:700px){body[data-pv] .fb-sent{top:calc(8dvh + 134px)}}
 
 /* Design: the session's screen, as text */
 .dscreen { height: 24rem; overflow: auto; margin: 0 0 var(--s2); padding: var(--s3); font-size: .78rem; line-height: 1.3; white-space: pre; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
@@ -3043,7 +3047,7 @@ details.fold-row>.fold-in{padding:4px 0 24px}
 .md-mk,.md-h{color:var(--accent,#58f);font-weight:600}
 .md-x{opacity:.4}   /* the ** ` marks around styled text: kept (they keep the cursor aligned) but faint */
 .md-b{-webkit-text-stroke:.55px currentColor}
-.md-i{text-decoration:underline dotted;text-underline-offset:3px}   /* not font-style:italic: an italic face can be wider, which would drift the cursor */
+.md-i{text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}   /* not font-style:italic: an italic face can be wider, which would drift the cursor */
 .md-code{background:color-mix(in srgb,currentColor 13%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,currentColor 13%,transparent);border-radius:3px;color:var(--accent,#58f)}
 .md-a{color:var(--accent,#58f);text-decoration:underline}
 
@@ -4843,7 +4847,7 @@ html[data-has-tophid]:not([data-has-lost]) body .ink-tb[data-dock=float]{top:cal
 .ink-eye[data-off]{background:var(--tint);color:var(--ink)}
 body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 /* the pen-on strip over the top of the messages: the tool row, then what the pointer does now */
-.ink-on{position:absolute;left:0;right:0;top:0;z-index:4;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 12px;padding:6px 10px;background:color-mix(in oklab,var(--accent-bg) 92%,transparent);backdrop-filter:blur(6px);color:var(--accent-ink);font-size:var(--fs-meta);border-bottom:1px solid color-mix(in oklab,var(--accent) 25%,transparent)}
+.ink-on{position:absolute;left:0;right:0;top:0;z-index:4;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 12px;padding:6px 10px;background:color-mix(in oklab,var(--accent-bg) 92%,transparent);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);color:var(--accent-ink);font-size:var(--fs-meta);border-bottom:1px solid color-mix(in oklab,var(--accent) 25%,transparent)}
 .ink-on .ink-tb{background:var(--surface)}
 /* touch (R-1125-s): every pen control is a 44 px target; a phone can't fit nine in a row, so Undo and Redo wrap to a second row */
 @media (pointer:coarse){

@@ -824,6 +824,15 @@ def came_meanwhile(name, rec):
         return bool(ps and memory_wall(name, rec, ps))
     finally: hand.close()
 
+def bar_cut_owed(name, post):
+    """`hive post --status` with --end whose bar was over the limit: the line saying what was dropped came back to a run that had already ended. 74 of the
+    97 bars left cut from 12-25T09Z to 12-27T09Z were set that way, of 322 such bars (hive-meta R115a4, bars_left_cut.py). The post stays out; the run is held once to set the bar again."""
+    st = last_status(post.get("thread"))
+    at = st.get("at") if isinstance(st.get("at"), (int, float)) else 0
+    if not st.get("cut") or st.get("from") != name or at < int(post_time(post)): return ""
+    return (f"Your post is out, but its status bar was over the limit ({BAR_MAX} characters, {BAR_LINES} lines), so these lines were dropped or cut:\n"
+            + "\n".join(f"  {l}" for l in st["cut"]) + f"\nShorten the finished lines and set the whole bar again with `hive status {post.get('thread')} <<'X'`, then end your turn. Don't post again.")
+
 def end_decision(name, rec, post):
     """A run asked to end on its post (`hive post --end`, L48 in projects/hive-meta/load.md). Ending from PostToolUse skips the Stop hook, so this is the
     Stop path run early: the same holds in the same order, the bars at the end. Returns None to end, else what holds it, handed to the run at once
@@ -831,7 +840,7 @@ def end_decision(name, rec, post):
     one holds it first: ending would throw it away unread, and the starter counts it as delivered. The reply call this saves is 1.46% of run money."""
     unread = "A post reached you around this one, so read it first."
     if delivered_since(name, post_time(post) - END_FRESH_S): why = unread
-    else: why = "\n\n".join(x for x in (unanswered(name, rec) or intent_only(name, rec) or owns_open(name, rec), remote_waits_open(name, rec) or hop_bg_open(name, rec) or helper_end_held(name, rec), stop_gate(name, rec), rungs_owed(name, rec), rung_split_owed(name, rec), focus_nudge(name, rec)) if x)
+    else: why = "\n\n".join(x for x in (unanswered(name, rec) or intent_only(name, rec) or owns_open(name, rec), remote_waits_open(name, rec) or hop_bg_open(name, rec) or helper_end_held(name, rec), stop_gate(name, rec), rungs_owed(name, rec), rung_split_owed(name, rec), bar_cut_owed(name, post), focus_nudge(name, rec)) if x)
     if not why and (came_meanwhile(name, rec) or delivered_since(name, post_time(post) - END_FRESH_S)): why = unread   # last: the checks above take a while
     if why:
         d = STATE / "end-held"; d.mkdir(parents=True, exist_ok=True); (d / name).write_text(post["id"])

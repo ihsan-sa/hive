@@ -334,7 +334,7 @@ export default {
   "Radius: 4 for small things, 6 for controls, 10 for things that float. Nothing on the page is a rounded box unless it floats.":
     "Radius: 4 untuk hal kecil, 6 untuk kontrol, 10 untuk yang melayang. Tidak ada kotak membulat di halaman kecuali yang melayang.",
   "Numbers are tabular and right-aligned in tables. Units smaller than the figure.": "Angka bersifat tabular dan rata kanan di tabel. Satuan lebih kecil dari angkanya.",
-  "Colour means status or category only. Accent blue is links, focus and neutral data series.": "Warna hanya berarti status atau kategori. Biru aksen untuk tautan, fokus, dan seri data netral.",
+  "Colour shows status or category, nothing else. Blue is for links, focus and neutral data series.": "Warna hanya menunjukkan status atau kategori. Biru untuk tautan, fokus, dan seri data netral.",
   "Buttons, choices, fields": "Tombol, pilihan, kolom",
   "Primary": "Utama",
   "Kill": "Hentikan paksa",

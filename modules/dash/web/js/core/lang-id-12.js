@@ -26,6 +26,9 @@ const SELF = {
   "How to update": "Cara memperbarui",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "Tautan ini sudah dimatikan. Anda masih bisa membaca isinya di sini, tetapi tidak akan ada pesan baru yang masuk.",
   "Can't reach the conversation right now. Trying again…": "Tidak dapat menjangkau percakapan saat ini. Mencoba lagi…",
+  "Your sign-in has run out. Copy anything you haven't sent, then reload this page to sign in again.": "Sesi masuk Anda sudah habis. Salin yang belum Anda kirim, lalu muat ulang halaman ini untuk masuk lagi.",
+  "No answer after a minute, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "Tidak ada jawaban setelah satu menit, jadi pesan ini mungkin belum terkirim. Teks Anda masih ada di kotak. Kirim lagi jika tidak muncul di chat.",
+  "Your email can't open this conversation any more. Ask the person who shared it with you.": "Email Anda tidak bisa lagi membuka percakapan ini. Tanyakan kepada orang yang membagikannya kepada Anda.",
   "Skills and modules": "Skill dan modul",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link, untuk pembelian oleh agen; Anda menyetujui setiap pembelian di ponsel",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Sudah masuk ke Link. Agen kini bisa meminta pembelian; setiap pembelian tetap menunggu persetujuan Anda di aplikasi Link.",

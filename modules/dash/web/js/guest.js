@@ -161,12 +161,22 @@ function linkOff() {
   note("This link was turned off. You can still read what's here, but no new messages will come in.", "off", { key: "off", close: false });
 }
 
+// the door's own answers, before the link's: a sign-in that ran out is sent to another site to sign in (or gets a 401), and an email
+// that was taken off the link gets a 403. Neither comes right by waiting, so the page says what to do. It keeps asking: a sign-in in another tab brings it back.
+function shut(kind) {
+  setLive("down", "Signed out");
+  if (say.dataset.key !== kind) note(kind === "signin" ? "Your sign-in has run out. Copy anything you haven't sent, then reload this page to sign in again."
+    : "Your email can't open this conversation any more. Ask the person who shared it with you.", "warn", { key: kind, close: false });
+}
+const signedOut = (r) => r.type === "opaqueredirect" || r.status === 401;
+
 async function poll() {
   if (off) return;
   const t0 = Date.now();
   try {
-    const r = await timed("api/posts" + (last ? "?after=" + encodeURIComponent(last) : ""), { credentials: "same-origin", cache: "no-store" });
+    const r = await timed("api/posts" + (last ? "?after=" + encodeURIComponent(last) : ""), { credentials: "same-origin", cache: "no-store", redirect: "manual" });
     if (r.status === 404) return linkOff();
+    if (signedOut(r) || r.status === 403) throw Object.assign(new Error(r.status), { shut: r.status === 403 ? "other" : "signin" });
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
     if (ver !== null && d.ver !== ver && last) { ver = d.ver; last = ""; reread = true; return setTimeout(poll, 0); }   // a message was edited: read it all again
@@ -204,11 +214,12 @@ async function poll() {
     else if (fresh) jump.hidden = false;
     first = false; fails = 0;
     setLive("ok", owner ? "Live · read only" : "Live");
-    if (say.dataset.key === "net") note("");
+    if (["net", "signin", "other"].includes(say.dataset.key)) note("");
   } catch (e) {
     fails++;
-    setLive("down", "Reconnecting…");
-    if ((fails >= 3 || Date.now() - t0 > 15e3) && say.dataset.key !== "net") note("Can't reach the conversation right now. Trying again…", "info", { key: "net", close: false });
+    if (e.shut) shut(e.shut);
+    else setLive("down", "Reconnecting…");
+    if (!e.shut && (fails >= 3 || Date.now() - t0 > 15e3) && say.dataset.key !== "net") note("Can't reach the conversation right now. Trying again…", "info", { key: "net", close: false });
   }
   clearTimeout(timer);
   timer = setTimeout(poll, document.hidden ? 15000 : fails ? Math.min(3000 * 2 ** (fails - 1), 30000) : 3000);
@@ -284,9 +295,10 @@ form.addEventListener("submit", async (ev) => {
   let ok = false, id = "";
   const ac = new AbortController(), late = setTimeout(() => ac.abort(), 75e3);   // dash.py gives a send 60 s
   try {
-    const r = await fetch("api/post", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ text }), signal: ac.signal });
+    const r = await fetch("api/post", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ text }), signal: ac.signal, redirect: "manual" });
     const d = await r.json().catch(() => ({}));
     if (r.status === 404 || (r.status === 429 && /link is off/i.test(d.error || ""))) { linkOff(); }
+    else if (signedOut(r)) shut("signin");
     else if (!r.ok) note(kindly(r.status, d.error), "warn");
     else { ok = true; id = typeof d.id === "string" ? d.id : ""; }
   } catch (e) {

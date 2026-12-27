@@ -275,7 +275,7 @@ export default {
   "Key": "Kunci",
   "Save key": "Simpan kunci",
   "a name for it, like work": "nama untuknya, misalnya kerja",
-  "finished its turn; a post wakes it": "selesai gilirannya; sebuah postingan membangunkannya",
+  "finished its turn; a post starts it again": "selesai gilirannya; sebuah postingan memulainya lagi",
   "Which provider": "Penyedia mana",
   "nothing to run on yet: no login or key": "belum ada yang bisa dipakai: tidak ada akun atau kunci",
 
@@ -383,9 +383,9 @@ export default {
   "How often to update": "Seberapa sering memperbarui",
   "Every release installs each as it comes out. About once a day installs at most one a day, 12 hours after it's out.": "Setiap rilis memasang tiap rilis begitu keluar. Sekitar sekali sehari memasang paling banyak satu per hari, 12 jam setelah keluar.",
   "Update by itself": "Perbarui otomatis",
-  "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. Off: it only says a release is out.": "Memasang rilis baru sesering yang dipilih di atas, menyimpan pengaturan Anda, dan kembali jika gagal. Mati: hanya memberi tahu ada rilis.",
+  "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. When it's off, this page only shows that a new one is out.": "Memasang rilis baru sesering yang dipilih di atas, menyimpan pengaturan Anda, dan kembali jika gagal. Jika dimatikan, halaman ini hanya menunjukkan bahwa ada rilis baru.",
   "Budget per run": "Anggaran per proses",
-  "Empty means no cap. A run that reaches the cap (at API prices) stops and says so in its thread.": "Kosong berarti tanpa batas. Run yang mencapai batas (harga API) berhenti dan memberi tahu di utasnya.",
+  "Leave it empty for no cap. A run that reaches the cap (at API prices) stops and says so in its thread.": "Biarkan kosong untuk tanpa batas. Run yang mencapai batas (harga API) berhenti dan memberi tahu di utasnya.",
   "Daily cap": "Batas harian",
   "Which model agents use": "Model mana yang dipakai agen",
   "Hive name": "Nama Hive",
@@ -565,6 +565,7 @@ export default {
     [/^(.+), weighted by plan$/, "$1, dibobot menurut paket"],
     [/^(\d+)% of this week is left\.$/, "Sisa $1% minggu ini."],
     [/^(\d+)% used · stop line at (\d+)%$/, "$1% terpakai · garis henti di $2%"],
+    [/^(.+) · (\d+)% left before its stop line$/, "$1 · sisa $2% sebelum garis hentinya"],
     [/^(\d+)% used$/, "$1% terpakai"],
     [/^Week (\d+)% · 5 hours (\d+)%$/, "Minggu $1% · 5 jam $2%"],
     [/^(\S+) at list prices, last 24 hours$/, "$1 dengan harga daftar, 24 jam terakhir"],
@@ -575,7 +576,7 @@ export default {
     [/^(\d+)% of this week used; stop line at (\d+)%(: stop line at \d+%)?$/, "$1% minggu ini terpakai; garis henti di $2%"],
     [/^(\d+)% of this 5 hours used$/, "$1% dari 5 jam ini terpakai"],
     [/^(\S+): (\d+)% of the week used(: stop line at (\d+)%)?$/, (_, n, p, s, l) => `${n}: ${p}% minggu ini terpakai` + (s ? `: garis henti di ${l}%` : "")],
-    [/^A bar and its word come from the same reading; the stop line is (\d+)%\.$/, "Sebuah batang dan katanya berasal dari pembacaan yang sama; garis hentinya $1%."],
+    [/^The stop line is (\d+)%((?:, \d+% for [^,]+)*)\.$/, (_, n, a) => `Garis hentinya ${n}%${a.replace(/ for /g, " untuk ").replace(/ and /g, " dan ")}.`],
     [/^since (.+)$/, "sejak $1"],
     // Settings › Accounts
     [/^(\d+) accounts?$/, (_, n) => `${n} akun`],
@@ -598,7 +599,9 @@ export default {
     [/^Name of (.+)$/, "Nama $1"],
     [/^Remove (.+)\?$/, "Hapus $1?"],
     // Settings › Set once
-    [/^Spent today: (\S+) at API prices \(UTC day\)\. Empty means no cap\. A cap holds new agents from starting once a day's spend reaches it; running ones finish\.$/, "Pengeluaran hari ini: $1 dengan harga API (hari UTC). Kosong berarti tanpa batas. Batas menahan agen baru agar tidak mulai setelah pengeluaran sehari mencapainya; yang sedang berjalan selesai."],
+    [/^Spent today: (\S+) at API prices \(UTC day\)\. Leave it empty for no cap\. Once a day's spend reaches the cap, no new agents start; running ones finish\.$/, "Pengeluaran hari ini: $1 dengan harga API (hari UTC). Biarkan kosong untuk tanpa batas. Setelah pengeluaran sehari mencapai batas, agen baru tidak dimulai; yang sedang berjalan selesai."],
+    [/^Spent today: (\S+) at API prices \(UTC day\)\. No new agents start once a day's spend reaches (\S+); running ones finish\. Empty the box to remove the cap\.$/, "Pengeluaran hari ini: $1 dengan harga API (hari UTC). Setelah pengeluaran sehari mencapai $2, agen baru tidak dimulai; yang sedang berjalan selesai. Kosongkan kotaknya untuk menghapus batas."],
+    [/^Each run stops at (\S+), counted at API prices, and says so in its thread\. Applies from each run's next start\. Empty the box to remove the cap\.$/, "Setiap run berhenti pada $1, dihitung dengan harga API, dan memberi tahu di utasnya. Berlaku sejak run berikutnya dimulai. Kosongkan kotaknya untuk menghapus batas."],
     // Settings › Modules
     [/^Browse all (\d+) public modules$/, "Lihat semua $1 modul publik"],
     [/^About (.+)$/, "Tentang $1"],

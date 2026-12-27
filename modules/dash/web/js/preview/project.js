@@ -3,6 +3,7 @@
 // and the page keeps up as designs are saved. The answers come from designlist.py (/api/cad/projects, /designs and /thumb).
 import { h, tr, copyText } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
+import { canFeedback, openFeedback } from "../ui/feedback.js";
 import { ago, stamp } from "../core/format.js";
 import { S } from "../core/store.js";
 import { stRead, labelCodes } from "../core/model.js";
@@ -164,6 +165,9 @@ export async function detailsOf(el, { it, place, now, info, sent = null, close, 
   // KiCad's files, tables and simulator output are text; the file on disk is what opens, so not for a merged or an older one
   const text = !place.ref && !rev && /\.(kicad_pcb|kicad_sch|csv|tsv|vcd|cir|sp|spice|net|log|s\d+p|gbr|g[tb][losp]|gko|gm1|drl|xln)$/i.test(place.path) && h("button", { type: "button", class: "btn", "data-size": "s" }, "Open as text");
   if (text) text.addEventListener("click", () => import("../ui/preview.js").then(m => m.asText(it)));
+  // A phone's sheet covers the menu that holds Send feedback, so it is here too
+  const tell = matchMedia("(max-width:700px)").matches && canFeedback() ? h("button", { type: "button", class: "btn dgn-tell", "data-size": "s" }, "Send feedback") : null;
+  if (tell) tell.addEventListener("click", () => { close(); openFeedback(); });
   const draw = r => {
     const d = r && r.open, at = d && d.base || "", files = (name, xs) => xs && xs.length ? [h("h3", null, name), h("div", { class: "dgn-fl" }, firsts(xs, 40, f => { const b = h("button", { type: "button", class: "dgn-mrow", title: f, "data-k": at + f }, icon(/\.(png|jpe?g|webp|svg)$/i.test(f) ? "image" : "file"), h("span", null, base(f)));
       b.addEventListener("click", () => import("../ui/preview.js").then(m => m.openPreview([{ kb: at + f, ref: d.ref || "", name: base(f) }], 0))); return b; }))] : [];
@@ -172,7 +176,7 @@ export async function detailsOf(el, { it, place, now, info, sent = null, close, 
     const top = el.querySelector(".dgn-scr")?.scrollTop || 0;
     keep(el, () => el.replaceChildren(head, h("div", { class: "dgn-scr" }, h("dl", { class: "dgn-kv" }, dl("Project", v ? v.title : r && (r.title || r.project)), dl("Design", v && v.design), dl("Revision", v ? versionOf(v) : rev ? revName : s && (s.draft ? tr("in progress") : s.n ? tr(`revision ${s.n}`) : "")), dl("Saved", saved ? [when(saved), v ? "" : by(s)] : ""),
       dl("Sent", !it.kb && it.t ? [when(it.t / 1000), it.from ? " " + tr("by") + " " + (it.from === "person" ? tr("you") : it.from) : ""] : ""),
-      dl("Merged", place.ref ? tr("into main") : same(d, place) && !d.merged && r.merged ? tr("not yet") : ""), dl("Path", h("code", null, place.path))), h("div", { class: "dgn-acts" }, copy, get, text || null),
+      dl("Merged", place.ref ? tr("into main") : same(d, place) && !d.merged && r.merged ? tr("not yet") : ""), dl("Path", h("code", null, place.path))), h("div", { class: "dgn-acts" }, copy, get, text || null, tell),
       ...files(tr("Files"), others), ...files(tr("Drawings"), more.drawings), ...files(tr("Pictures"), more.pictures), ...files(tr("Results"), more.results),
       ...(copies.length ? [h("h3", null, "Other copies"), h("div", { class: "dgn-fl" }, copies.map(c => { const b = h("button", { type: "button", class: "dgn-mrow", title: c.title || "" }, icon("copy"), h("span", null, c.merged ? tr("Merged into main") : c.copy || c.path.split("/")[1], h("span", { class: "meta" }, ", ", c.dir ? c.dir + "/, " : "", when(c.t)))); b.addEventListener("click", () => openDesign({ ...c, name: d.name }, r.project, { pin: true })); return b; }))] : []))));
     if (top) el.querySelector(".dgn-scr").scrollTop = top;

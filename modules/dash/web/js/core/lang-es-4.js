@@ -379,7 +379,7 @@ export default {
   "exact": "exacto",
   "stated": "declarado",
   "still there": "sigue ahí",
-  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. An arrow means the line says it supersedes or replaces.": "Una línea continua es documentada: la nota escribe la ruta de la otra nota. Una línea discontinua es inferida: solo nombra la otra nota, y se emparejó el nombre. Una flecha significa que la línea dice que sustituye o reemplaza.",
+  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. There's an arrow when the note says one replaces the other.": "Una línea continua es documentada: la nota escribe la ruta de la otra nota. Una línea discontinua es inferida: solo nombra la otra nota, y se emparejó el nombre. Hay una flecha cuando la nota dice que una sustituye a la otra.",
   // E18w: aria-labels and titles set outside h() (panel, preview, map, ego graph, full screen, tours, voice call, artifact versions)
   "Back to the side": "Volver al lado",
   "Expand": "Ampliar",
@@ -782,7 +782,7 @@ export default {
     // E18x: the tours' built lines
     [/^Click (Chat|Knowledge|Agents|Usage) at the (top|bottom)\.$/, (_, t, w) => `Haz clic en ${({ Chat: "Chat", Knowledge: "Conocimiento", Agents: "Agentes", Usage: "Uso" })[t]} ${w === "top" ? "arriba" : "abajo"}.`],
     [/^Press left pad (\d+)\.$/, "Pulsa el pad izquierdo $1."],
-    [/^Press right pad 1: (.+), the oldest running\. Lit means running, blinking means stuck\.$/, (_, a) => `Pulsa el pad derecho 1: ${a === "the oldest agent" ? "el agente más antiguo" : a}, el que lleva más tiempo corriendo. Encendido es que corre; parpadeando, que está atascado.`],
+    [/^Press right pad 1: (.+), the oldest running\. A pad is lit while its agent runs and blinks when it's stuck\.$/, (_, a) => `Pulsa el pad derecho 1: ${a === "the oldest agent" ? "el agente más antiguo" : a}, el que lleva más tiempo corriendo. Un pad está encendido mientras su agente corre y parpadea cuando está atascado.`],
     [/^Hold SHIFT and press right pad 1\. It opens the Kill window for (.+)\. Nothing gets killed: the tour lets you do nothing here but cancel\.$/, (_, a) => `Mantén SHIFT y pulsa el pad derecho 1. Abre la ventana de Matar para ${a === "that agent" ? "ese agente" : a}. No se mata nada: aquí el recorrido solo te deja cancelar.`],
     [/^That was (.+)\.$/, (_, a) => `Eso fue ${({ "a pad": "un pad", "a pad-mode button": "un botón de modo de pad", "a jog wheel": "un jog", "the crossfader": "el crossfader", "a TEMPO slider": "un deslizador TEMPO", "the headphone CUE": "el CUE de auriculares", "a channel fader": "un fader de canal", "a TRIM knob": "un mando TRIM", "an EQ knob": "un mando de EQ", "a CFX knob": "un mando CFX", "the headphone mix": "la mezcla de auriculares", "the FX level knob": "el mando de nivel de FX", "the FX channel switch": "el selector de canal de FX" })[a] || a}.`],
     // E18y: a running agent

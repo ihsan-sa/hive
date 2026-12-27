@@ -23,6 +23,9 @@ const SELF = {
   "How to update": "Como atualizar",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "Este link foi desativado. Você ainda pode ler o que está aqui, mas nenhuma mensagem nova vai chegar.",
   "Can't reach the conversation right now. Trying again…": "Não foi possível acessar a conversa agora. Tentando de novo…",
+  "Your sign-in has run out. Copy anything you haven't sent, then reload this page to sign in again.": "Seu login expirou. Copie o que você ainda não enviou e recarregue esta página para entrar de novo.",
+  "No answer after a minute, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "Não houve resposta depois de um minuto, então isto pode não ter sido enviado. Seu texto continua na caixa. Envie de novo se ele não aparecer no chat.",
+  "Your email can't open this conversation any more. Ask the person who shared it with you.": "Seu e-mail não pode mais abrir esta conversa. Fale com a pessoa que a compartilhou com você.",
   "Skills and modules": "Skills e módulos",
   "This approval has hidden characters in it. Retype it, then Approve.": "Esta aprovação tem caracteres ocultos. Digite de novo e depois toque em Aprovar.",
   "Use plain letters in an approval: some of these can look like others. Retype it, then Approve.": "Use letras comuns numa aprovação: algumas podem parecer outras. Digite de novo e depois toque em Aprovar.",

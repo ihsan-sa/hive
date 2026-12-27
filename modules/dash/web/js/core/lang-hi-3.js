@@ -349,7 +349,7 @@ export default {
   "exact": "सटीक",
   "stated": "बताया गया",
   "still there": "अब भी मौजूद",
-  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. An arrow means the line says it supersedes or replaces.": "ठोस रेखा दर्ज की गई है: नोट दूसरे नोट का पथ लिखता है। टूटी रेखा अनुमानित है: वह केवल दूसरे नोट का नाम लेती है, और नाम मिलाया गया। तीर का मतलब है कि पंक्ति कहती है कि वह किसी की जगह लेता है।",
+  "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. There's an arrow when the note says one replaces the other.": "ठोस रेखा दर्ज की गई है: नोट दूसरे नोट का पथ लिखता है। टूटी रेखा अनुमानित है: वह केवल दूसरे नोट का नाम लेती है, और नाम मिलाया गया। तीर तब होता है जब नोट कहता है कि एक नोट दूसरे की जगह लेता है।",
   // aria-labels and titles set outside h() (panel, preview, map, ego graph, full screen, tours, voice call, artifact versions)
   "Back to the side": "बगल में वापस",
   "Expand": "फैलाएँ",
@@ -738,7 +738,7 @@ export default {
     // E18x: the tours' built lines
     [/^Click (Chat|Knowledge|Agents|Usage) at the (top|bottom)\.$/, (_, t, w) => `${w === "top" ? "ऊपर" : "नीचे"} ${({ Chat: "चैट", Knowledge: "ज्ञान", Agents: "एजेंट", Usage: "उपयोग" })[t]} पर क्लिक करें।`],
     [/^Press left pad (\d+)\.$/, "बायाँ पैड $1 दबाएँ।"],
-    [/^Press right pad 1: (.+), the oldest running\. Lit means running, blinking means stuck\.$/, (_, a) => `दायाँ पैड 1 दबाएँ: ${a === "the oldest agent" ? "सबसे पुराना एजेंट" : a}, जो सबसे ज़्यादा समय से चल रहा है। जलता हो तो चल रहा है, झपकता हो तो अटका हुआ है।`],
+    [/^Press right pad 1: (.+), the oldest running\. A pad is lit while its agent runs and blinks when it's stuck\.$/, (_, a) => `दायाँ पैड 1 दबाएँ: ${a === "the oldest agent" ? "सबसे पुराना एजेंट" : a}, जो सबसे ज़्यादा समय से चल रहा है। एजेंट चल रहा हो तो पैड जलता रहता है, और अटक जाए तो झपकता है।`],
     [/^Hold SHIFT and press right pad 1\. It opens the Kill window for (.+)\. Nothing gets killed: the tour lets you do nothing here but cancel\.$/, (_, a) => `SHIFT दबाए रखें और दायाँ पैड 1 दबाएँ। यह ${a === "that agent" ? "उस एजेंट" : a} के लिए बलपूर्वक बंद करने की विंडो खोलता है। कुछ भी बलपूर्वक बंद नहीं होता: यहाँ टूर आपको केवल रद्द करने देता है।`],
     [/^That was (.+)\.$/, (_, a) => `वह ${({ "a pad": "एक पैड", "a pad-mode button": "एक पैड-मोड बटन", "a jog wheel": "एक जॉग व्हील", "the crossfader": "क्रॉसफ़ेडर", "a TEMPO slider": "एक TEMPO स्लाइडर", "the headphone CUE": "हेडफ़ोन CUE", "a channel fader": "एक चैनल फ़ेडर", "a TRIM knob": "एक TRIM नॉब", "an EQ knob": "एक EQ नॉब", "a CFX knob": "एक CFX नॉब", "the headphone mix": "हेडफ़ोन मिक्स", "the FX level knob": "FX स्तर का नॉब", "the FX channel switch": "FX चैनल स्विच" })[a] || a} था।`],
     // E18y: a running agent

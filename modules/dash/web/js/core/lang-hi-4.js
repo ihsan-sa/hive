@@ -14,8 +14,8 @@ export default {
   "One question is waiting for you, above.": "ऊपर एक सवाल आपके उत्तर की प्रतीक्षा में है।",
   "Nothing is waiting for you.": "कुछ भी आपकी प्रतीक्षा में नहीं है।",
   ...Object.fromEntries(NAMES.map(n => [n, n])),
-  "A key starts nothing on its own: an agent uses it when a post names it, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
-    "कुंजी अपने आप कुछ शुरू नहीं करती: जब कोई पोस्ट इसे --model NAME:MODEL के रूप में बताती है, तब एजेंट इसका उपयोग करता है। हर रन पर उस कुंजी से पैसे खर्च होते हैं, इसलिए प्रदाता के पास खर्च की सीमा तय करें।",
+  "To use a key, name it in a post, as --model NAME:MODEL. Every run costs money on that key, so set a spending limit with the provider.":
+    "कुंजी का उपयोग करने के लिए, किसी पोस्ट में इसे --model NAME:MODEL के रूप में लिखें। हर रन पर उस कुंजी से पैसे खर्च होते हैं, इसलिए प्रदाता के पास खर्च की सीमा तय करें।",
   "Agents shown": "दिखाए गए एजेंट",
   "Anthropic, OpenRouter or any Anthropic-compatible API. Charged per use.": "Anthropic, OpenRouter या Anthropic के साथ संगत कोई भी API। उपयोग के अनुसार शुल्क लगता है।",
   "Asked": "अनुरोध का समय",
@@ -134,6 +134,10 @@ export default {
   "was on": "इस पर था",
   "was on:": "इस पर था:",
   "before this run:": "इस रन से पहले:",
+  "Before this run": "इस रन से पहले",
+  "before this run": "इस रन से पहले",
+  "Its own words": "उसके अपने शब्दों में",
+  "The conversation's status": "बातचीत की स्थिति",
   "what is this about": "यह किस बारे में है",
   "worse than the day before": "पिछले दिन से बदतर",
   "you asked": "आपने कहा था",

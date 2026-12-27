@@ -305,7 +305,7 @@ export default {
   "Space, radius, elevation, density": "Espacement, rayon, élévation, densité",
   "Radius: 4 for small things, 6 for controls, 10 for things that float. Nothing on the page is a rounded box unless it floats.": "Rayon : 4 pour les petits éléments, 6 pour les contrôles, 10 pour ce qui flotte. Rien sur la page n'est une boîte arrondie sauf si ça flotte.",
   "Numbers are tabular and right-aligned in tables. Units smaller than the figure.": "Les nombres sont tabulaires et alignés à droite dans les tableaux. Unités plus petites que le chiffre.",
-  "Colour means status or category only. Accent blue is links, focus and neutral data series.": "La couleur ne signifie que l'état ou la catégorie. Le bleu d'accent sert aux liens, au focus et aux séries de données neutres.",
+  "Colour shows status or category, nothing else. Blue is for links, focus and neutral data series.": "La couleur montre seulement l'état ou la catégorie. Le bleu sert aux liens, au focus et aux séries de données neutres.",
   "Buttons, choices, fields": "Boutons, choix, champs",
   "Primary": "Principal",
   "Kill": "Tuer",

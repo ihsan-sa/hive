@@ -25,6 +25,9 @@ const SELF = {
   "How to update": "업데이트 방법",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "이 링크는 꺼졌습니다. 여기 있는 내용은 계속 읽을 수 있지만 새 메시지는 오지 않습니다.",
   "Can't reach the conversation right now. Trying again…": "지금은 대화에 연결할 수 없습니다. 다시 시도하는 중…",
+  "Your sign-in has run out. Copy anything you haven't sent, then reload this page to sign in again.": "로그인이 만료되었습니다. 아직 보내지 않은 내용을 복사한 다음 이 페이지를 새로고침해 다시 로그인하세요.",
+  "No answer after a minute, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "1분이 지나도 응답이 없어 전송되지 않았을 수 있습니다. 입력한 글은 입력란에 그대로 있습니다. 채팅에 나타나지 않으면 다시 보내세요.",
+  "Your email can't open this conversation any more. Ask the person who shared it with you.": "이 이메일로는 더 이상 이 대화를 열 수 없습니다. 공유한 사람에게 문의하세요.",
   "Skills and modules": "스킬 및 모듈",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link(에이전트 구매용). 구매는 한 건씩 휴대폰에서 승인합니다",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Link에 로그인했습니다. 이제 에이전트가 구매를 요청할 수 있습니다. 모든 구매는 Link 앱에서 승인해야 진행됩니다.",

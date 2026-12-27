@@ -24,6 +24,9 @@ const SELF = {
   "How to update": "更新のしかた",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "このリンクは無効になりました。ここにある内容は引き続き読めますが、新しいメッセージは届きません。",
   "Can't reach the conversation right now. Trying again…": "今は会話に接続できません。再試行しています…",
+  "Your sign-in has run out. Copy anything you haven't sent, then reload this page to sign in again.": "サインインの有効期限が切れました。まだ送信していない内容をコピーしてから、このページを再読み込みしてサインインし直してください。",
+  "No answer after a minute, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "1分たっても応答がなかったため、送信されていない可能性があります。入力した文章は入力欄に残っています。チャットに表示されない場合は、もう一度送信してください。",
+  "Your email can't open this conversation any more. Ask the person who shared it with you.": "あなたのメールアドレスでは、この会話をもう開けません。共有した人に確認してください。",
   "Skills and modules": "スキルとモジュール",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link(エージェントの購入用)。購入は1件ずつスマホで承認します",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Link にサインインしました。エージェントは購入をリクエストできるようになりました。購入は毎回、Link アプリでの承認を待ちます。",

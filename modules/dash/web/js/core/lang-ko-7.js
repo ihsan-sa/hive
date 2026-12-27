@@ -398,7 +398,7 @@ export default {
   "Says it was filed by": "등록자로 기재됨:",
   "Section “": "섹션 “",
   "” by": "” 작성자:",
-  "says it supersedes or replaces": "대체하거나 교체한다고 기재됨:",
+  "says one replaces the other": "하나가 다른 하나를 대체한다고 적혀 있음",
   "the history": "기록",
   "backup commit": "백업 커밋",
   "backup commits": "백업 커밋",

@@ -25,6 +25,9 @@ const SELF = {
   "How to update": "अपडेट कैसे करें",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "यह लिंक बंद कर दिया गया है। आप यहाँ जो है उसे अब भी पढ़ सकते हैं, लेकिन कोई नया संदेश नहीं आएगा।",
   "Can't reach the conversation right now. Trying again…": "अभी बातचीत तक नहीं पहुँच पा रहे। फिर से कोशिश हो रही है…",
+  "Your sign-in has run out. Copy anything you haven't sent, then reload this page to sign in again.": "आपका साइन-इन समाप्त हो गया है। जो आपने अभी नहीं भेजा है उसे कॉपी कर लें, फिर दोबारा साइन इन करने के लिए यह पेज रीलोड करें।",
+  "No answer after a minute, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "एक मिनट तक कोई जवाब नहीं आया, इसलिए हो सकता है कि यह भेजा न गया हो। आपका टेक्स्ट अभी भी बॉक्स में है। अगर यह चैट में न दिखे, तो इसे दोबारा भेजें।",
+  "Your email can't open this conversation any more. Ask the person who shared it with you.": "आपके ईमेल से यह बातचीत अब नहीं खुल सकती। जिसने इसे आपके साथ साझा किया था, उनसे पूछें।",
   "Skills and modules": "स्किल और मॉड्यूल",
   "Stripe Link, for agents' purchases; you approve each buy on your phone": "Stripe Link, एजेंटों की खरीद के लिए; आप हर खरीद को अपने फ़ोन पर स्वीकृत करते हैं",
   "Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.": "Link में साइन इन हो गया। अब एजेंट खरीदने का अनुरोध कर सकते हैं; हर खरीद फिर भी Link ऐप में आपकी स्वीकृति की प्रतीक्षा करती है।",

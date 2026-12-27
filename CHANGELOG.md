@@ -4,6 +4,11 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## The paper checker works in Claude Code without a Hive, 2026-12-27
+
+- In Claude Code, type `/plugin marketplace add https://github.com/ihsan-sa/hive`, then `/plugin install lit@hivelab`. Claude can then find papers, read them by section, and check a draft's quotes and references against the real papers. It needs Python 3.9 or newer and no API key.
+- On a Hive, the same tool is the module **lit**: `hive module add lit`.
+
 ## The JLCPCB module no longer pays, 2026-12-26
 
 - Version 0.1.8 of the module **jlc-cart** has no checkout. The Hive fills your JLCPCB cart, and you pay on JLCPCB's own page. The two-step payment announced on 25 December is gone with it, and so is the tool that wrote your JLCPCB sign-in to a file.

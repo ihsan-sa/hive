@@ -8,6 +8,10 @@ const SELF = {
   "Nothing waits on it": "これを待っているものはありません",
   "Same as another one here": "ここにある別の依頼と同じです",
   "Folded": "折りたたみ",
+  "Your requests": "あなたの依頼",
+  "Put aside": "保留にしたもの",
+  "Decided for you (open the thread and reply to reverse one)": "代わりに決定したこと(取り消すには会話を開いて返信)",
+  "· an older question here is still open": "· 以前の質問がまだ残っています",
   "It looked like it isn't yours to do now": "今はあなたの対応が不要に見えました",
   // the front as a queue (core/needs.js queueOn)
   "Work that can't go on until you act, what holds up the most first. Each one opens in its conversation, at that message.": "あなたが対応するまで進められない作業です。影響の大きい順に並び、それぞれスレッドの該当メッセージで開きます。",

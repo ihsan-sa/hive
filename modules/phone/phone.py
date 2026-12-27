@@ -205,6 +205,22 @@ _used = _trimmed = 0.0
 TRIM_AFTER = 60   # seconds without speech work before the freed memory goes back
 
 
+def _shrink():
+    """Have the ONNX models (Kokoro, Parakeet) give back the working memory they grew in a call: one tiny run each, with ONNX Runtime's own option for it.
+    Without this the service crept from 1,982 MB to 2,316 after one long turn and 2,730 after five; with it, back to 1,955 (CPU, 2026-12-27, k5449)."""
+    if not _loaded: return False
+    import numpy as np, onnxruntime as ort
+    me, whole, opt = threading.get_ident(), ort.InferenceSession.run, ort.RunOptions()
+    opt.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
+    def run(self, names, feed, options=None): return whole(self, names, feed, opt if threading.get_ident() == me else options)   # a call that starts meanwhile runs as ever
+    ort.InferenceSession.run = run
+    try:
+        _tts.create("Ok.", voice=VOICE, speed=1.0, lang="en-us")
+        if talk.ready(): talk.transcribe(np.zeros(16000, np.float32) + 1e-3)
+    finally: ort.InferenceSession.run = whole
+    return True
+
+
 def _trim(now):
     """Give memory the speech models freed back to the machine, once after each spell of work and never in a call. The models stay
     loaded: glibc otherwise keeps about 1 GB that loading and a long turn left behind (projects/hive-meta/qwait-gates.md, 2026-12-23)."""
@@ -212,6 +228,8 @@ def _trim(now):
     if _used <= _trimmed or now - _used < TRIM_AFTER or any(not c.ended for c in list(CALLS.values())): return False
     import ctypes
     _trimmed = now
+    try: _shrink()
+    except Exception as e: print(f"trim: the models kept their working memory ({e})", flush=True)
     try: ctypes.CDLL("libc.so.6").malloc_trim(0)
     except (OSError, AttributeError): return False   # not glibc
     return True

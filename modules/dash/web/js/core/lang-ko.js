@@ -275,7 +275,7 @@ export default {
   "Key": "키",
   "Save key": "키 저장",
   "a name for it, like work": "이름, 예: 업무",
-  "finished its turn; a post wakes it": "차례를 마쳤습니다. 게시물이 올라오면 깨어납니다",
+  "finished its turn; a post starts it again": "차례를 마쳤습니다. 게시물이 올라오면 다시 시작합니다",
   "Which provider": "제공업체 선택",
   "nothing to run on yet: no login or key": "아직 실행할 수단이 없습니다: 로그인이나 키가 없음",
 
@@ -383,9 +383,9 @@ export default {
   "How often to update": "업데이트 주기",
   "Every release installs each as it comes out. About once a day installs at most one a day, 12 hours after it's out.": "모든 릴리스는 나올 때마다 설치합니다. 하루 약 한 번은 나온 지 12시간 뒤에 하루 최대 하나를 설치합니다.",
   "Update by itself": "자동 업데이트",
-  "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. Off: it only says a release is out.": "위에서 고른 주기로 새 릴리스를 설치하고, 설정을 유지하며, 실패하면 되돌립니다. 꺼짐: 릴리스가 나왔다고만 알립니다.",
+  "Installs new releases as often as chosen above, keeps your settings and goes back if one fails. When it's off, this page only shows that a new one is out.": "위에서 고른 주기로 새 릴리스를 설치하고, 설정을 유지하며, 실패하면 되돌립니다. 꺼져 있으면 이 페이지에 새 릴리스가 나왔다고만 표시합니다.",
   "Budget per run": "실행당 예산",
-  "Empty means no cap. A run that reaches the cap (at API prices) stops and says so in its thread.": "비워 두면 한도 없음. 한도(API 가격 기준)에 닿은 실행은 멈추고 그 스레드에 알립니다.",
+  "Leave it empty for no cap. A run that reaches the cap (at API prices) stops and says so in its thread.": "비워 두면 한도가 없습니다. 한도(API 가격 기준)에 닿은 실행은 멈추고 그 스레드에 알립니다.",
   "Daily cap": "일일 상한",
   "Which model agents use": "에이전트가 사용할 모델",
   "Hive name": "Hive 이름",
@@ -564,6 +564,7 @@ export default {
     [/^(.+), weighted by plan$/, "$1, 요금제별 가중치 적용"],
     [/^(\d+)% of this week is left\.$/, "이번 주 $1% 남았습니다."],
     [/^(\d+)% used · stop line at (\d+)%$/, "$1% 사용 · 중단선 $2%"],
+    [/^(.+) · (\d+)% left before its stop line$/, "$1 · 중단선까지 $2% 남음"],
     [/^(\d+)% used$/, "$1% 사용"],
     [/^Week (\d+)% · 5 hours (\d+)%$/, "주간 $1% · 5시간 $2%"],
     [/^(\S+) at list prices, last 24 hours$/, "정가 기준 $1, 최근 24시간"],
@@ -574,7 +575,7 @@ export default {
     [/^(\d+)% of this week used; stop line at (\d+)%(: stop line at \d+%)?$/, "이번 주 $1% 사용, 중단선 $2%"],
     [/^(\d+)% of this 5 hours used$/, "이번 5시간 중 $1% 사용"],
     [/^(\S+): (\d+)% of the week used(: stop line at (\d+)%)?$/, (_, n, p, s, l) => `${n}: 이번 주 ${p}% 사용` + (s ? `, 중단선 ${l}%` : "")],
-    [/^A bar and its word come from the same reading; the stop line is (\d+)%\.$/, "막대와 그 옆의 글자는 같은 측정값에서 나옵니다. 중단선은 $1%입니다."],
+    [/^The stop line is (\d+)%((?:, \d+% for [^,]+)*)\.$/, (_, n, a) => `중단선은 ${n}%${a.replace(/, (\d+%) for ([^,]+)/g, (_, p, w) => ` (${w.replace(/ and /g, ", ")}: ${p})`)}입니다.`],
     [/^since (.+)$/, "$1 이후"],
     // Settings › Accounts
     [/^(\d+) accounts?$/, (_, n) => `계정 ${n}개`],
@@ -597,7 +598,9 @@ export default {
     [/^Name of (.+)$/, "$1의 이름"],
     [/^Remove (.+)\?$/, "$1 삭제하시겠습니까?"],
     // Settings › Set once
-    [/^Spent today: (\S+) at API prices \(UTC day\)\. Empty means no cap\. A cap holds new agents from starting once a day's spend reaches it; running ones finish\.$/, "오늘 지출: API 가격 기준 $1 (UTC 날짜). 비워 두면 상한이 없습니다. 하루 지출이 상한에 도달하면 새 에이전트는 시작되지 않으며, 실행 중인 에이전트는 끝까지 진행됩니다."],
+    [/^Spent today: (\S+) at API prices \(UTC day\)\. Leave it empty for no cap\. Once a day's spend reaches the cap, no new agents start; running ones finish\.$/, "오늘 지출: API 가격 기준 $1 (UTC 날짜). 비워 두면 상한이 없습니다. 하루 지출이 상한에 도달하면 새 에이전트는 시작되지 않으며, 실행 중인 에이전트는 끝까지 진행됩니다."],
+    [/^Spent today: (\S+) at API prices \(UTC day\)\. No new agents start once a day's spend reaches (\S+); running ones finish\. Empty the box to remove the cap\.$/, "오늘 지출: API 가격 기준 $1 (UTC 날짜). 하루 지출이 $2에 도달하면 새 에이전트는 시작되지 않으며, 실행 중인 에이전트는 끝까지 진행됩니다. 상한을 없애려면 칸을 비우세요."],
+    [/^Each run stops at (\S+), counted at API prices, and says so in its thread\. Applies from each run's next start\. Empty the box to remove the cap\.$/, "각 실행은 $1(API 가격 기준)에서 멈추고 그 스레드에 알립니다. 다음에 시작하는 실행부터 적용됩니다. 한도를 없애려면 칸을 비우세요."],
     // Settings › Modules
     [/^Browse all (\d+) public modules$/, "공개 모듈 $1개 모두 보기"],
     [/^About (.+)$/, "$1 정보"],

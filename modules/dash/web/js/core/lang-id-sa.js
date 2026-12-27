@@ -13,7 +13,7 @@ const SELF = {
   "Back to Settings": "Kembali ke Pengaturan",
   "Weekly use not read yet": "Pemakaian minggu ini belum terbaca",
   "Style": "Gaya",
-  "For sites that turn agents away, like Etsy or Mouser: sign the Hive's browser in once and agents read the pages. They never buy, post or change anything. No banks or payment sites.": "Untuk situs yang menolak agen, seperti Etsy atau Mouser: masuk sekali lewat peramban Hive dan agen bisa membaca halamannya. Mereka tidak pernah membeli, memposting, atau mengubah apa pun. Tanpa bank atau situs pembayaran.",
+  "Some sites, like Etsy and Mouser, block agents. Sign in here once so agents can read them. Agents never buy, post or change anything there. No banks or payment sites.": "Beberapa situs, seperti Etsy dan Mouser, memblokir agen. Masuk sekali di sini supaya agen bisa membacanya. Agen tidak pernah membeli, memposting, atau mengubah apa pun di sana. Tanpa bank atau situs pembayaran.",
   "Sign in for a year": "Masuk untuk setahun",
   "If you keep getting signed out, use the sign-in that lasts a year. With that one your Hive can't always read how much of the account is used, and then it won't stop at your limit.": "Jika Anda terus-menerus keluar, gunakan proses masuk yang berlaku setahun. Dengan itu, Hive Anda tidak selalu bisa membaca berapa banyak akun yang terpakai, dan saat itu tidak berhenti di batas Anda.",
   "Claude didn't take that code. Open the sign-in page again and paste the new code.": "Claude tidak menerima kode itu. Buka lagi halaman masuk dan tempel kode yang baru.",

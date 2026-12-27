@@ -82,7 +82,7 @@ html[data-look=a] .la-sec{display:grid;gap:1px;min-width:0}
 /* three kinds of line, three looks (the person, 113016123f72: "show more and show less, and modules, etc, they all look the same"): a section
    heading is small capitals over a hairline and takes no clicks; a row you open is body text on a hover tint; Show more/less is a short accent
    line with a chevron */
-html[data-look=a] .la-sec-h{margin:0 0 4px;padding:0 10px;font-size:11px;line-height:16px;font-weight:var(--w-semi,600);color:var(--ink-3,var(--ink-2));letter-spacing:.07em;text-transform:uppercase;cursor:default;user-select:none}
+html[data-look=a] .la-sec-h{margin:0 0 4px;padding:0 10px;font-size:11px;line-height:16px;font-weight:var(--w-semi,600);color:var(--ink-3,var(--ink-2));letter-spacing:.07em;text-transform:uppercase;cursor:default;-webkit-user-select:none;user-select:none}
 html[data-look=a] .la-sec+.la-sec{padding-top:var(--s2);border-top:1px solid var(--line,var(--border))}
 /* Not needed on a chat row: shown in place of the time on hover or keyboard focus, always on a touch screen (the person, 11301628bda6) */
 html[data-look=a] .la-sec li:has(>.la-li-x){position:relative}
@@ -597,7 +597,6 @@ html[data-look=a] .cm-cu-bar{display:none}
 html[data-look=a] .cm-cu-quiet>summary{min-height:44px;display:flex;align-items:center}
 html[data-look=a] .cm-cu-ql{display:grid;gap:0}
 html[data-look=a] .cm-cu-ql a{display:inline-flex;align-items:center;min-height:44px}
-}
 }
 html[data-look=a] .la-li.la-more{width:auto;justify-self:start;gap:4px;min-height:26px;padding:0 10px 0 6px;color:var(--ink-2);font-size:var(--fs-meta);font-weight:var(--w-semi,600)}
 html[data-look=a] .la-li.la-more:hover{background:var(--tint);color:var(--ink)}
