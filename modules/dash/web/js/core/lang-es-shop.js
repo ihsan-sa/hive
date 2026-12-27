@@ -147,7 +147,7 @@ const SELF = {
   "The sign-in worked, but your agents couldn't be moved to it, so nothing changed for them. Try again.": "El inicio de sesión funcionó, pero no se pudo pasar a tus agentes, así que nada cambió para ellos. Inténtalo de nuevo.",
   __patterns: [
     [/^Chats and other files \((\d+)\)$/, "Chats y otros archivos ($1)"],
-    [/^That account is already one of this Hive's Claude logins, so nothing changed\. To use another one, run this in a terminal, then try again: (.+)$/, "Esa cuenta ya es uno de los inicios de sesión de Claude de este Hive, así que no cambió nada. Para usar otra, ejecuta esto en un terminal y vuelve a intentarlo: $1"],
+    [/^That account is already one of this Hive's Claude logins, so nothing changed\. To use another one, start again and sign in with that one\.$/, "Esa cuenta ya es uno de los inicios de sesión de Claude de este Hive, así que no cambió nada. Para usar otra, empieza de nuevo e inicia sesión con ella."],
     [/^It didn't start: factory sign-in is off on this Hive$/, "No arrancó: el inicio de sesión en la fábrica está desactivado en este Hive"],
     [/^It didn't start: factory sign-in needs the sandbox on$/, "No arrancó: el inicio de sesión en la fábrica necesita el sandbox activado"],
     [/^It didn't start: you let models allow scripts, so this Hive keeps no factory sign-in$/, "No arrancó: dejas que los modelos permitan scripts, así que este Hive no guarda ningún inicio de sesión en la fábrica"],

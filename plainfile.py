@@ -1,7 +1,7 @@
 """One way to open a file in a folder agents write (~/projects, ~/kb) from outside their sandbox. An agent can leave a link there that leads to any file
-of the owner's, or a pipe that a read waits on for ever. Stdlib only; kb.py, staleclaims.py and the readers and writers of goals.md use it, and
+of the owner's, or a pipe that a read waits on for ever. Stdlib and durable.py only; kb.py, staleclaims.py and the readers and writers of goals.md use it, and
 test_linked_files.py holds them to it. Every refusal is an OSError, so a caller's `except OSError` treats such a file as one it can't read."""
-import os, stat
+import contextlib, os, secrets, stat
 
 AGENTS = ("projects", "kb")   # sandbox.WRITABLE's folders that anything reads for its text
 BIG = 32 << 20                # no plan or note is near this; a sparse file of gigabytes would fill the memory
@@ -90,6 +90,26 @@ def read_text(p, home, errors="replace", head=None):
 
 
 def write_text(p, home, text):
-    """New text for a plan or note that exists, under the same rules as read_text."""
+    """New text for a plan or note that exists, under the same rules as read_text. It is written beside the old file and swapped in, so a write that is
+    cut off (a kill, a full disk) leaves the old text whole."""
     root = guarded(p, home)
-    with opened(p, root, "r+", links=not root) as f: f.truncate(0); f.write(text)
+    with opened(p, root, "r+", links=not root) as f: mode, real = stat.S_IMODE(os.fstat(f.fileno()).st_mode), _place(f.fileno(), p)
+    d = folder(os.path.dirname(real), root or "/")   # the file's real place, so a link the owner made stays a link
+    name = os.path.basename(real); tmp = f".{name}.{secrets.token_hex(4)}.tmp"
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=d), "w") as f:
+            f.write(text); f.flush(); os.fchmod(f.fileno(), mode); os.fsync(f.fileno())
+        os.replace(tmp, name, src_dir_fd=d, dst_dir_fd=d)
+    except BaseException:
+        with contextlib.suppress(OSError): os.unlink(tmp, dir_fd=d)
+        raise
+    finally: os.close(d)
+
+
+def changing(p, home):
+    """`with changing(P, HOME):` around reading a plan and writing it back, so two changes at once both stay. The lock is on the folder the file really
+    is in: nothing is left beside the plan, and agents in a sandbox and out of it take the same one. durable.Busy (an OSError) after 10 seconds."""
+    from durable import locked
+    root = guarded(p, home)
+    with opened(p, root, links=not root) as f: d = os.path.dirname(_place(f.fileno(), p))
+    return locked(d)

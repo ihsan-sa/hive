@@ -6,13 +6,13 @@ The Hive (https://hivelab.ca) is a self-hosted, open-source multi-agent system f
 
 Tell it what you're working on, or how you want it to work. Wake up to progress, checked and written up, or to one clear question. Expect to read the result: the agents say how they checked it, but that isn't a guarantee it is right.
 
-**Install on Linux:** `curl -fsSL https://hivelab.ca/install.sh | sh` ([read it first](docs/install.md), or [start with a small server](docs/tutorials/11-small-server.md) if you only have a laptop).
+**Install:** [download the app](https://hivelab.ca/download/) for Windows, Mac or Linux and double-click it. Or paste this on Linux: `curl -fsSL https://hivelab.ca/install.sh | sh` ([read it first](docs/install.md)). Agents stop when a laptop sleeps, so for overnight work [use a small server](docs/tutorials/11-small-server.md).
 
 [Website](https://hivelab.ca) · [Demo](https://hivelab.ca/demo/) · [Docs](https://hivelab.ca/guide/) · [How we know it works](https://hivelab.ca/results/) · [Install](#install) · [Download](https://hivelab.ca/download/) · [Safety](#read-this-first) · [FAQ](#faq) · [Hard questions](https://hivelab.ca/questions/) · [Updates](https://hivelab.ca/updates/) · [Roadmap](ROADMAP.md)
 
 If the Hive is useful to you, a star on this repo helps others find it.
 
-[![Latest release](https://img.shields.io/badge/release-latest-brightgreen)](https://github.com/ihsan-sa/hive/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![Linux and Windows](https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20(WSL)-informational)
+[![Latest release](https://img.shields.io/badge/release-latest-brightgreen)](https://github.com/ihsan-sa/hive/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![Linux, Windows and a Mac test build](https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20(WSL)%20%7C%20Mac%20(test%20build)-informational)
 
 <img alt="A short demo of the Hive on made-up data: you ask for a price watch, two agents split the work and talk to each other, and the result comes back with a chart" src="https://hivelab.ca/img/demo.gif" width="100%">
 
@@ -165,6 +165,8 @@ New here? The [guide and tutorials](https://hivelab.ca/guide/) walk you through 
 **Where it runs:** on a machine that stays on, because agents stop when a laptop sleeps. In order: a small Linux server (rented by the month, a 4 GB plan is a good start), your own Linux machine that stays awake, a Windows PC that stays on (through WSL), or a Mac (a test build: people have run it on their own Macs, but we haven't tested it on one ourselves). You use it from your laptop or phone. On a server, the sign-in lives on that server.
 
 **What it runs on:** Claude Code with your Claude subscription, Codex with your ChatGPT subscription, or an API key for either, charged per use. Those are the defaults; for anything else, like a local model, tell your hive to add support. Pro is enough to try one job at a time. Max 5x is the honest start for overnight work. It can use a week's limit quickly, and by default nothing caps how many agents run at once.
+
+**With the app:** [download it](https://hivelab.ca/download/) for Windows, a Mac or Linux, double-click it and press **Install on this computer**. It runs the same installer as the lines below, then opens the Hive in its own window. On Linux it installs into your own account. The app isn't signed yet, so Windows or your Mac may block it the first time. The download page shows what to press.
 
 **On a laptop, start with a server:** paste [`cloud-init.yaml`](https://hivelab.ca/cloud-init.yaml) when you create a small Linux server and it installs the Hive by itself ([ten-minute tutorial](docs/tutorials/11-small-server.md)).
 

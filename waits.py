@@ -56,6 +56,22 @@ def same_wait(thread, undo, skip_post=None, skip_ask=None):
     other = f"\n{theirs[0]['from']} already waits on the person here ({label(theirs[0])}): if it is the same thing, close yours and add to theirs, not the other way round." if theirs else ""
     return f"This thread already has open on the person:\n{said}{other}\nIs yours the same wait? Then point to that one instead of opening another: {undo}"
 
+PLAN_DAYS = away.FOR_YOU_DAYS   # no list of the person's looks back further than this
+def undated(text, now=None):
+    """What `hive post` says in place of posting an agent's For you line that has no "by DATE, else ...", or None. With money, a secret, an account, their name or a deletion in it,
+    the only thing that may follow "else" is "it stays undone": silence is never their word for one of those (blind panel R5-3)."""
+    now = now or time.time()
+    for l in foryou.lines(text):
+        if foryou.NOTHING.match(l): continue
+        p, word = away.plan(l, now), away.red(l); day = away.dt.datetime.fromtimestamp(now + 3 * 86400, away.promises.LOCAL); eg = f"{day.day} {day:%B}"
+        if not p: say = (f'The For you line says neither by when nor what happens without an answer. End it with a date and one of these: "by {eg}, else it stays undone", or "by {eg}, else I <what you will do>". '
+                         + (f'This one has "{word}" in it, so it takes the first. ' if word else "") + "You are woken on that date if no answer came.")
+        elif p[0] > now + PLAN_DAYS * 86400: say = f"The date in the For you line is more than {PLAN_DAYS} days off, and the person's list goes back no further. Name a nearer one; you can ask again then."
+        elif word and not away.UNDONE.match(p[1]): say = f'The For you line has "{word}" in it. For money, a key or password, an account, an approval, their name or a deletion, no answer is never a yes: write "by {eg}, else it stays undone".'
+        else: continue
+        return f"hive post: nothing posted. {say} (`--as-written` posts it as it is.)"
+    return None
+
 def on_for_you(text, thread, pid):
     """After `hive post` with a For you line, in a thread that already has one open."""
     lines = [l for l in foryou.lines(text) if not foryou.NOTHING.match(l)]

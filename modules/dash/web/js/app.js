@@ -62,7 +62,10 @@ function render(force) {
 
   setView(cur.id, arg);   // body[data-view]: css/phone.css hides the bars in a conversation or a file
   mount(mnav, mobileNav({ views, current: cur.id, update: ctx.update, nav: simpleOn() ? SIMPLE_NAV : lookA() && S.app.app ? APP_NAV_A : APP_NAV }));
-  if (!force && selecting()) return;          // hold still while text is selected
+  if (!force && selecting()) {   // hold still while text is being selected, but not for good: words left selected kept the whole page as it was until a reload (goal-to-board G10ee)
+    const left = selAt + SEL_HOLD - performance.now();
+    if (left > 0) { selT ||= setTimeout(() => { selT = 0; schedule(false); }, left); return; }
+  }
   let page;
   try { page = cur.render(ctx); } catch (e) { console.error("view " + cur.id + " failed:", e); page = crashPage(cur, e); }
   // Look A: every page sits in Chat's frame, so the sidebar is the same on every page (the person, 11290352d7a2: "always keep the sidebar the same").
@@ -134,6 +137,10 @@ function crashPage(v, e) {
 // TYPE_MAX was 3 s: steady typing (a key every 180 ms) then got a forced 200-400 ms redraw under the fingers every 3 s. 10 s keeps the page at most that stale.
 const TYPE_HOLD = 600, TYPE_MAX = 10000;
 let typedAt = 0, heldSince = 0, heldT = 0, penT = 0;
+// SEL_HOLD: how long the page stays still after the selection last moved. A draw after that keeps words selected in a message that didn't change (mount).
+const SEL_HOLD = 20000;
+let selAt = 0, selT = 0;
+document.addEventListener("selectionchange", () => { selAt = performance.now(); if (selT && !selecting()) { clearTimeout(selT); selT = 0; schedule(false); } });
 // Safari ends the composition before the Enter that picked the word (Japanese, Chinese, Korean): that Enter says isComposing false and only its
 // keyCode, 229, tells it from a real one. Every box that sends or adds on Enter asks isComposing, so it is set right here, ahead of them all.
 addEventListener("keydown", e => { if (e.key === "Enter" && e.keyCode === 229 && !e.isComposing) Object.defineProperty(e, "isComposing", { value: true }); }, true);

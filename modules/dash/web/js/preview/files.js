@@ -2,8 +2,9 @@
 // first, from the posts, so folded and older messages count), then a project's folder you browse. A click opens the file in the same preview; All files in its header comes back here, to the
 // folder you were in. Folders come from the Knowledge API (/api/kb/open, under the "files" right), so a project file is read
 // the way Knowledge reads it: redacted text, images as images, nothing run.
-import { h } from "../core/dom.js";
-import { can, said, jget, subscribe } from "../core/store.js";
+import { h, tr } from "../core/dom.js";
+import { S, can, said, jget, subscribe } from "../core/store.js";
+import { KB_API } from "../ui/kbapi.js";
 import { button, icon } from "../ui/kit.js";
 import { threadShelf, shelfOpens, shelfThread, kindOf, badgeOf, keyOf, isDesign, maybeDesign, filesClosedByHand, openFiles, headEnd, panelLink } from "../ui/preview.js";
 import { designMeta } from "../ui/designmeta.js";
@@ -17,6 +18,8 @@ const KEY = "pv.dir", ROOT = "projects";
 let dir = null;   // the folder shown, kept between openings
 try { dir = localStorage.getItem(KEY); } catch (e) {}
 if (!dir || !(dir === ROOT || dir.startsWith(ROOT + "/"))) dir = ROOT;
+// On a live chat link's page (guest.js) the list is only the project folders that link may read; null in the app itself.
+const guestDirs = () => (S.app && S.app.guest ? (S.app.guest.kb || []).map(n => ROOT + "/" + n) : null);
 
 const fsize = n => (n == null ? "" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + " kB" : fix((n / 1048576), 1) + " MB");
 // The sender as the messages name them: "the agent", "Agent B", never a code like a1b2c.
@@ -61,7 +64,7 @@ function conversation(open) {
   const by = w => (w ? "from " + w : "");
   const show = x => () => open(walk, walk.indexOf(x));
   const one = f => {
-    const size = fsize(f.size), from = by(who(f)), r = row(f.name, [size, from].filter(Boolean).join(" · "), f.doc ? "DOC" : badgeOf(f.name), f.doc ? "pdf" : kindOf(f.name), show(f));
+    const size = fsize(f.size), from = by(who(f)), r = row(f.name, [size, f.vers > 1 ? tr(`${f.vers} versions`) : "", from].filter(Boolean).join(" · "), f.doc ? "DOC" : badgeOf(f.name), f.doc ? "pdf" : kindOf(f.name), show(f));
     return !f.doc && maybeDesign(f) ? designRow(r, f, size, from) : r;
   };
   const link = l => {
@@ -101,16 +104,17 @@ export function redrawHere(body, open) {
 /** The conversation's own part (chatside.js), as its status, messages and runs change. */
 export function redrawSide(body) { const b = body.querySelector(".cs"); if (b) drawSide(b, b.dataset.th); }
 export function drawFiles(head, body, { open, close, side }) {
+  const guest = guestDirs();
   const own = side && sideOn() && shelfThread() ? chatSide(shelfThread()) : null;
   head.replaceChildren(h("div", { class: "pv-t" },
     icon(own ? "sidebar" : "folder", { cls: "pf-ic" }),
     h("div", { class: "pv-n" }, h("span", { class: "pv-fn" }, own ? "This chat" : "Files"), own ? h("span", { class: "cs-st" }) : null),
-    headEnd({ link: panelLink("files"), esc: !own, close: () => { filesClosedByHand(); close(); } })));   // the head every panel has (re-check 12-10, 1)
-  const here = conversation(open);
+    headEnd({ link: panelLink("files"), esc: !own, close: () => { if (!guest) filesClosedByHand(); close(); } })));   // the head every panel has (re-check 12-10, 1)
+  const here = guest ? null : conversation(open);
   // The newest designs of the projects this chat works on, or whose files its posts link to; it keeps up by itself (project.js).
   const dsg = can("files") && shelfThread() ? h("section", { class: "dgn-chat", "aria-label": "Designs", hidden: true }) : null;
   // Beside a chat the panel is that chat's: the project folders and the library are behind its "All files" (abad5, 12-21).
-  const proj = !own && can("files") ? h("section", { class: "pf-sec", "aria-label": "Project files" }, h("h3", { class: "pf-h", "aria-level": "2" }, "Project files"), row("All designs", "Boards, models, chips and simulations", icon("cube"), "cad", () => openProject("")), h("div", { class: "pf-dir" })) : null;
+  const proj = guest || !own && can("files") ? h("section", { class: "pf-sec", "aria-label": "Project files" }, h("h3", { class: "pf-h", "aria-level": "2" }, "Project files"), guest ? null : row("All designs", "Boards, models, chips and simulations", icon("cube"), "cad", () => openProject("")), h("div", { class: "pf-dir" })) : null;
   // The library's documents, newest first: one opens beside this chat to mark up, its notes coming here (ui/docviewer.js sideViewer).
   const docs = !own && can("files") && thread() ? h("section", { class: "pf-sec", "aria-label": "Documents", hidden: true }) : null;
   body.replaceChildren(h("div", { class: "pf" }, own, dsg, here, own ? h("div", { class: "cs cs-end" }) : null, docs, proj));
@@ -142,11 +146,15 @@ async function library(box, open) {
 }
 
 async function browse(box, path, open) {
+  // A guest starts in the link's one project, or at a list of them when it has several; a folder of any other project is never asked for.
+  const mine = guestDirs(), top = mine && mine.length === 1 ? mine[0] : ROOT;
+  if (mine && !mine.some(m => path === m || path.startsWith(m + "/"))) path = top;
   box.replaceChildren(h("p", { class: "meta pf-none" }, "Loading…"));
   let d;
-  try {
-    const r = await fetch("/api/kb/open?path=" + encodeURIComponent(path), { cache: "no-store" });
-    if (r.status === 404 && path !== ROOT) return browse(box, ROOT, open);   // the remembered folder went away
+  if (mine && path === ROOT) d = { entries: mine.map(p => ({ dir: true, path: p, name: p.slice(ROOT.length + 1) })) };
+  else try {
+    const r = await fetch(KB_API + "open?path=" + encodeURIComponent(path), { cache: "no-store" });
+    if (r.status === 404 && path !== top) return browse(box, top, open);   // the remembered folder went away
     if (r.status === 403) return box.replaceChildren(h("p", { class: "meta pf-none" }, "This sign-in can't read project files."));
     if (!r.ok) throw new Error(said(r.status));
     d = await r.json();
@@ -154,11 +162,12 @@ async function browse(box, path, open) {
     return box.replaceChildren(h("p", { class: "meta pf-none" }, "Couldn't list this folder: " + (e && e.message || e)));
   }
   if (!box.isConnected) return;
-  dir = path; try { localStorage.setItem(KEY, path); } catch (e) {}
-  const parts = path.split("/"), go = p => () => browse(box, p, open);
+  dir = path; if (!mine) try { localStorage.setItem(KEY, path); } catch (e) {}
+  const parts = path.split("/"), from = top === ROOT ? 0 : 1, go = p => () => browse(box, p, open);
   const crumbs = h("nav", { class: "pf-crumbs", "aria-label": "Folder" }, parts.map((p, i) => {
+    if (i < from) return null;   // the link has one project: the path starts at its name
     const to = parts.slice(0, i + 1).join("/"), last = i === parts.length - 1;
-    return [i ? h("span", { class: "pf-sep", "aria-hidden": "true" }, "/") : null,
+    return [i > from ? h("span", { class: "pf-sep", "aria-hidden": "true" }, "/") : null,
       last ? h("span", { class: "pf-cur", "aria-current": "page" }, i ? p : "Projects")
         : h("button", { type: "button", class: "pf-crumb", onclick: go(to) }, i ? p : "Projects")];
   }));
@@ -172,5 +181,5 @@ async function browse(box, path, open) {
   const list = h("div", { class: "pf-list" }, cap ? rows.slice(0, 6) : rows);
   if (cap) list.append(h("button", { type: "button", class: "pf-more", onclick: () => { box.dataset.all = "1"; browse(box, path, open); } }, "Show all " + rows.length + " projects"));
   box.replaceChildren(parts.length > 1 ? crumbs : "", rows.length ? list : h("p", { class: "meta pf-none" }, "This folder is empty."),
-    ...(d.more ? [h("p", { class: "meta pf-none" }, "More files are here than the list shows; Knowledge has them all.")] : []));
+    ...(d.more ? [h("p", { class: "meta pf-none" }, mine ? "More files are here than the list shows." : "More files are here than the list shows; Knowledge has them all.")] : []));
 }

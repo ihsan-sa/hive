@@ -335,13 +335,13 @@ function projectPage(ctx, f, x) {
   const { rows, sum, checks, name, since, waits, tierOn, pz } = x, id = f.id;
   pjReset(id);
   const redraw = () => ctx.update();
-  // since the person last looked: the summary's lines written after that look; with none (or on a first look) the latest results, under their own name
+  // since the person last looked: the summary's lines written after that look; with none (or on a first look) the three newest of Now and Lately, as "Latest": results alone hid what the project is on (12261439def9)
   // new words count as new (`wrote`: a line can say something new and link an old post), but each line shows, and sorts by, when what it links to happened
   // (ui/pjstory.js happenedAt): an old finish whose words were touched today doesn't say "11m ago" (J13, 12-22)
   const dated = k => sumLines(sum, k).map(l => ({ ...l, wrote: l.at, at: l.at ? happenedAt(l.text, l.at) : l.at }));
   const lines = [...dated("lately"), ...dated("now")].sort((a, b) => (b.at || 0) - (a.at || 0));
   const fresh = since ? lines.filter(l => newSince(l.wrote, since)) : [];
-  const latest = fresh.length ? fresh.slice(0, 5) : dated("lately").slice(0, 3);
+  const latest = fresh.length ? fresh.slice(0, 5) : lines.slice(0, 3);
   // one answer to "what happened here": the paragraph shows only while no line is newer than it, and the latest results only while the paragraph is not newer (design round 12-25)
   const arc = arcOf(f), newest = Math.max(0, ...latest.map(l => l.at || 0)), stands = !!arc && (arcAt(f) || 0) >= newest;
   const news = fresh.length || !stands ? latest : [];
@@ -385,7 +385,7 @@ function projectPage(ctx, f, x) {
             : h("div", { class: "pj-wait" }, body), open ? h("span", { class: "pj-wait-l" }, decideBar(w, open)) : null);
         }),
         // what waits on the person first, then what is newest: the lines since they last looked, or the paragraph when no line is newer (design rounds 12-22 and 12-25)
-        news.length ? pjSec("since", fresh.length ? "Since you last looked" : "Lately", pjCut("news", news.map(l => l.text), redraw), h("ul", { class: "pj-news", "data-all": PJ.cut === "news" ? "" : null }, news.map(l => h("li", { "data-key": "n:" + l.text.slice(0, 80) },
+        news.length ? pjSec("since", fresh.length ? "Since you last looked" : "Latest", pjCut("news", news.map(l => l.text), redraw), h("ul", { class: "pj-news", "data-all": PJ.cut === "news" ? "" : null }, news.map(l => h("li", { "data-key": "n:" + l.text.slice(0, 80) },
           h("span", { class: "pj-news-t" }, lineText(l.text)), l.at ? when(l.at, "pj-time") : null)))) : null,
         stands ? pjSec("stands", "Where it stands", null, h("p", { class: "pj-arc" }, lineText(arc, { topic: false }), tkOn && arcAt(f) ? when(arcAt(f), "pj-time") : null)) : null,
         laterSec(id, ctx),

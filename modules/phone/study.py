@@ -647,22 +647,33 @@ def drop_said(text, recent):
 
 ECHO_CUT_S = 2.0                 # a cut-in stops the voice this long at most after its turn's audio began (0.45 s lead-in, plus the trip)
 ECHO_SLACK_S = 1.0               # a turn that began up to this long after the tutor's voice should have ended can still be its echo
+ECHO_LATE_S = 0.5                # the browser plays a line a little later than the service thinks
 
 
-def echo(text, call, began):
+def echo(text, call, began, at=None):
     """The person, 2026-12-17: "it keeps repeating the same things". A turn that began while the tutor's voice was playing and is
     mostly the tutor's own spoken words is the speaker heard through the mic (it also cut the voice off, as a barge-in): answered as
     the person's words, the tutor talks to itself and says it all again. True for such a turn: 3 words or more (small words aside),
     0.75 of them in the tutor's last few spoken lines. One or two words are an echo only when that turn itself cut the voice off
-    (echo_cut): "negative" or "node B" right after the tutor asked about them is an answer. Typed words never come here."""
-    if began > getattr(call, "say_until", 0) + ECHO_SLACK_S: return False
+    (echo_cut): "negative" or "node B" right after the tutor asked about them is an answer. Typed words never come here.
+    `at`: when the words were spoken, [(from, to), ...], given for a question sent by a tap. It can be older than the lines said since,
+    and the page may not have stopped the voice it was spoken over. So only the lines that were playing then count, and one or two
+    words are also an echo of a line that was playing halfway through them (an answer comes after the line)."""
+    if at is None and began > getattr(call, "say_until", 0) + ECHO_SLACK_S: return False
+    under = playing(call, [((a + b) / 2, (a + b) / 2) for a, b in at]) if at else []
+    if echo_cut(text, call, began) or under and piece_of(text, under): return True
     w = gist(text)[0]
-    if len(w) < 3: return echo_cut(text, call, began)
+    if len(w) < 3: return False
     said = set()
-    spoken = getattr(call, "spoken", None)
+    spoken = getattr(call, "spoken", None) if at is None else playing(call, at, ECHO_LATE_S)
     if spoken is None: spoken = [t for s, t in call.lines[-12:] if s not in ("person", "system", "phone")]
     for t in spoken[-4:]: said |= gist(t)[0]
-    return len(w & said) / len(w) >= 0.75 or echo_cut(text, call, began)
+    return len(w & said) / len(w) >= 0.75
+
+
+def playing(call, spans, late=0.0):
+    """The tutor's lines that were playing at some moment of `spans`, [(from, to), ...]. A line that was cut ended at the cut."""
+    return [t for t, s, e in call.voiced if any(s < b and min(e, call.say_until) + late > a for a, b in spans)]
 
 
 ECHO_NOISE = re.compile(r"thank(s| you)( (very|so) much| a lot)?( for (watching|listening))?|please subscribe|subtitles? (by|from)\b.*"
@@ -712,12 +723,16 @@ def echo_cut(text, call, began):
     ("Thank you.", "Sous-titrage Société Radio-Canada") are left out first, and a turn that is nothing else is the echo: a person who
     cuts the tutor off with only "thank you" hears the cut line again."""
     at, cut = getattr(call, "cut", None) or (0.0, [])
-    if not cut or not began - 1.0 <= at <= began + ECHO_CUT_S: return False
+    return bool(cut) and began - 1.0 <= at <= began + ECHO_CUT_S and piece_of(text, cut)
+
+
+def piece_of(text, lines):
+    """Is text (up to 6 words) mostly a piece of these lines? See echo_cut."""
     words = echo_words(ECHO_NOISE.sub(" ", text))
     if not words: return bool(ECHO_NOISE.search(text))
     words = [w for w in words if w not in ("bye", "bye-bye")] or words   # its stock "Bye." too, but a lone "bye" is the person's
     if len(words) > 6: return False
-    line = echo_words(" ".join(cut))
+    line = echo_words(" ".join(lines))
     def same(w, x): return w == x or len(w) >= 3 and (x.startswith(w) or difflib.SequenceMatcher(None, w, x).ratio() >= 0.8) or sounds_like(w, x)
     best = [0] * (len(line) + 1)   # longest run of the turn's words found in the line in the same order (an echo is a piece of it,
     for w in words:                # so "No, the second one." after "...the sign on the second line" keeps only "the second": 2 of 4)

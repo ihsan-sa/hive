@@ -19,7 +19,7 @@ import cartpack, shopchrome, shoplock
 FILL = cartpack.HOME / "modules" / "jlc-cart" / "cart_fill.mjs"
 KEEP_S, RUN_S = 7 * 86400, 21 * 60      # the browser ends itself after 20 minutes
 LINE = 65536      # its last line; cart_fill.mjs stops before the save when the list of parts alone is over 40000
-CODES = {"off", "moved", "changed", "busy", "options", "list", "signed-out", "already", "upload", "board", "option", "country", "step", "dialog", "parts", "cart", "total",
+CODES = {"off", "module", "moved", "changed", "busy", "options", "list", "signed-out", "already", "upload", "board", "option", "country", "step", "dialog", "parts", "cart", "total",
          "refused", "stopped", "window", "socket", "chrome", "closed", "timeout", "error"}
 
 def pressed(oid, sha):
@@ -97,6 +97,7 @@ def run(oid, sha, cmd=None, env=None):
     no = lambda code: {"state": "failed", "code": code, "at": at()}
     if not re.fullmatch(r"ord_[0-9a-f]{4,20}", str(oid)) or not re.fullmatch(r"[0-9a-f]{64}", str(sha)): return no("changed")
     if not cartpack.on(): return no("off")
+    if cmd is None and not FILL.is_file(): return no("module")       # no jlc-cart here, or one from before it could fill a cart
     if not (cartpack.CARTS / oid / "pack").is_dir(): return no("changed")
     had = False; token = secrets.token_hex(8); stopped = lambda: shoplock.stop_asked(token)
     try: shop = shoplock.take(True, 3.0)

@@ -4,7 +4,7 @@
 # list is refused with the org and the list named, and the real tool never runs. Every other call IS the real tool, exec'd
 # with the same arguments. This is the layer Codex agents and scripts reach, which the Claude hook (layer 4) never sees.
 # Only arguments that mention github are read, so a word on the list elsewhere (a header, a form field) passes.
-# With no list, or no cc-github-deny beside this file, every call passes. Python's own HTTP, or the real binary by full path,
+# With no list, or no cc-github-deny beside this file, every call passes; a check that fails twice, or a list that is there but can't be read, refuses. Python's own HTTP, or the real binary by full path,
 # walks past this shim: it's a guard against mistakes, not a boundary.
 me=$(readlink -f -- "$0"); d=${me%/*}; tool=${0##*/}
 real=""; IFS=:; for p in $PATH; do
@@ -15,8 +15,12 @@ done; unset IFS
 [ -n "$real" ] || { echo "$tool: this is the deny-list shim and no real $tool is behind it on PATH" >&2; exit 127; }
 gh_args=()
 for a in "$@"; do case ${a,,} in *github*) gh_args+=("$a");; esac; done
-if [ ${#gh_args[@]} -gt 0 ] && [ -x "$d/cc-github-deny" ]; then
-  "$d/cc-github-deny" check "${gh_args[@]}"
-  [ $? = 77 ] && exit 77
+if [ ${#gh_args[@]} -gt 0 ] && [ -e "$d/cc-github-deny" ]; then   # as in the gh shim: only "allowed" (rc 0) passes, a failed check is asked once more
+  for _ in 1 2; do
+    why=$("$d/cc-github-deny" check "${gh_args[@]}" 2>&1 >/dev/null); rc=$?
+    [ $rc = 0 ] && break
+    [ $rc = 77 ] && { printf '%s\n' "$why" >&2; exit 77; }
+  done
+  [ $rc = 0 ] || { echo "$tool: the check for GitHub orgs this box may not touch failed twice (rc $rc), so nothing was sent to GitHub$([ $rc = 3 ] && echo ". ${why##*$'\n'}")" >&2; exit 75; }
 fi
 exec "$real" "$@"

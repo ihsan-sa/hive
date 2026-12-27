@@ -365,11 +365,11 @@ function scriptsPart(pg, update) {
   const v = pg.scripts;
   if (!v) return null;
   const busy = P.saving.scripts > 0;
-  const ask = () => confirm({ title: "Let models allow scripts?", body: ["This deletes the sign-ins to JLCPCB and its sister sites (LCSC, EasyEDA) kept on this machine. This Hive can't sign in there again until you change this back.", "After that, the level you picked decides who allows a script."],
+  const ask = () => confirm({ title: "Let models allow scripts?", body: ["This deletes the sign-ins to JLCPCB and its sister sites (LCSC, EasyEDA) kept on this machine. This Hive can't sign in there again, even if you change this back.", "After that, the level you picked decides who allows a script."],
     ok: "Delete it and let models allow", kind: "danger", onOk: () => saveSettings({ scripts: "models" }, update) });
   const btn = (label, on) => local() ? h("div", { class: "frow" }, button(label, on, { kind: "quiet", size: "s", busy })) : null;
   return h("div", { "data-key": "scripts", "data-state": v.owner_only ? "owner" : "models" }, v.owner_only
-    ? [h("p", null, "This Hive can sign in to JLCPCB, or keeps a sign-in there, and a script outside the sandbox could use it. So every script comes to you, whichever level is set."), btn("Let models allow scripts", ask)]
+    ? [h("p", null, "A script outside the sandbox could use a JLCPCB sign-in. So every script comes to you, whichever level is set."), btn("Let models allow scripts", ask)]
     : [h("p", null, "You let models allow scripts, so this Hive keeps no JLCPCB sign-in."), btn("Send every script to me", () => saveSettings({ scripts: "owner" }, update))],
     saveLine("scripts"));
 }

@@ -40,11 +40,22 @@ export function docsOf(ths, folder = []) {
   return out;
 }
 
+/** Where a document is from, when another in the list has the same name ("l34.png" twice): its chat's title, or its folder with as many
+ *  parents as tell the two apart. "" when the name is enough. title: a chat's name -> its title. */
+export function whereOf(x, list, title = threadTitle) {
+  const same = list.filter(y => y.name === x.name && y.key !== x.key); if (!same.length) return "";
+  if (!x.kb) return title(x.th);
+  const dirs = p => String(p).split("/").slice(0, -1), mine = dirs(x.kb), tail = (d, n) => d.slice(-n).join("/");
+  let n = 1; while (n < mine.length && same.some(y => y.kb && tail(dirs(y.kb), n) === tail(mine, n))) n++;
+  return tail(mine, n);
+}
+
 const item = x => (x.kb ? { kb: x.kb, name: x.name, t: x.t } : remember({ id: x.id, name: x.name, size: x.size, from: x.from, t: x.t }));
 /** One document as a link that opens in the preview (a plain click), or in its own place (a modified click). cls: the list's class prefix. */
 export function docLink(x, list, cls = "pj-made") {
+  const where = whereOf(x, list);
   const href = x.kb ? "#knowledge/" + encodeURIComponent(x.kb) : `/files/${x.id}/${encodeURIComponent(x.name)}`;
   return h("a", { href, "data-pv-key": x.key, "data-pv-on": previewKey() === x.key ? "" : null, title: x.kb ? x.kb : `${x.name}, in ${threadTitle(x.th)}`,
     onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); openPreview(list.map(item), list.indexOf(x)); } },
-    icon("file"), h("span", { class: cls + "-t" }, x.name), x.t ? when(x.t, "pj-time") : null);
+    icon("file"), h("span", { class: cls + "-t" }, x.name, where ? h("span", { class: "meta" }, " · " + where) : null), x.t ? when(x.t, "pj-time") : null);
 }

@@ -149,7 +149,7 @@ const SELF = {
   "The sign-in worked, but your agents couldn't be moved to it, so nothing changed for them. Try again.": "로그인은 되었지만 에이전트를 옮기지 못해 에이전트에는 바뀐 것이 없습니다. 다시 시도하세요.",
   __patterns: [
     [/^Chats and other files \((\d+)\)$/, "채팅과 기타 파일 ($1)"],
-    [/^That account is already one of this Hive's Claude logins, so nothing changed\. To use another one, run this in a terminal, then try again: (.+)$/, "이 계정은 이미 이 Hive의 Claude 로그인 중 하나라서 바뀐 것이 없습니다. 다른 계정을 쓰려면 터미널에서 다음을 실행한 뒤 다시 시도하세요: $1"],
+    [/^That account is already one of this Hive's Claude logins, so nothing changed\. To use another one, start again and sign in with that one\.$/, "이 계정은 이미 이 Hive의 Claude 로그인 중 하나라서 바뀐 것이 없습니다. 다른 계정을 쓰려면 다시 시작해서 그 계정으로 로그인하세요."],
     [/^It didn't start: factory sign-in is off on this Hive$/, "시작되지 않았습니다: 이 Hive에서는 공장 로그인이 꺼져 있습니다"],
     [/^It didn't start: factory sign-in needs the sandbox on$/, "시작되지 않았습니다: 공장 로그인을 하려면 샌드박스가 켜져 있어야 합니다"],
     [/^It didn't start: you let models allow scripts, so this Hive keeps no factory sign-in$/, "시작되지 않았습니다: 모델이 스크립트를 허용할 수 있게 해 두어서 이 Hive는 공장 로그인을 보관하지 않습니다"],

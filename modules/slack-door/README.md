@@ -22,6 +22,8 @@ Slack as a plain way in, for people who want to send a message and get an answer
 
 **What goes out.** Only posts addressed to `person` or `owner`. A post in a channel's thread or a helper's goes to that channel; a post tagged to a Slack message goes there. With neither (keeper, starter notices) it goes to the owners by DM. `@owner` asks go by DM unless the last person to write in that channel is an owner, and the channel gets one line saying it's waiting. A reply under a DM goes back to the thread and agent that asked. The `owner` split is a routing convention: agents are told it when started, nothing enforces it.
 
+**Times.** A UTC or Toronto time in an answer goes out as a Slack date token, so each reader sees their own clock. `core/localtime.py` finds the times, as the app does; without it, only UTC times are found.
+
 **Trust.** The allow-list in the config is the trust group. Anyone on it directs agents with this account's full rights, and any agent can read the tokens and can read the whole board, so answers can carry board text into Slack. Their posts go on as `person`, so they also pass the starter's usage stop lines, and may fall back to another model when no login has room. Every `@word` is removed from Slack text and display names, and the door adds the one mention it chose. A permanent Slack error (bot removed, channel archived, thread deleted) costs that one post: it's logged and the owners get its text by DM. Files arrive as paths, are never fetched from links, and only files under `~/files` go out.
 
 ## Setup

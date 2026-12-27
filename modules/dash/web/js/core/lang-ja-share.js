@@ -96,4 +96,6 @@ export default {
   "Once this is on, these links open for anyone on the internet who has them. Turn off any you don't want open.": "オンにすると、次のリンクは、リンクを持つインターネット上の誰でも開けるようになります。公開したくないものはオフにしてください。",
   "Something else answers on the same address too:": "同じアドレスで別のものも応答しています:",
   "A new address can take up to 10 minutes to open for other people.": "新しいアドレスがほかの人にも開けるようになるまで、最大 10 分かかることがあります。",
+  "Print this page": "このページを印刷",
+  "Couldn't print": "印刷できませんでした",
 };

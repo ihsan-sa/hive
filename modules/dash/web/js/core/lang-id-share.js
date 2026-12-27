@@ -96,4 +96,6 @@ export default {
   "Once this is on, these links open for anyone on the internet who has them. Turn off any you don't want open.": "Setelah ini menyala, tautan ini terbuka bagi siapa saja di internet yang memilikinya. Matikan yang tidak ingin Anda buka.",
   "Something else answers on the same address too:": "Ada hal lain yang juga menjawab di alamat yang sama:",
   "A new address can take up to 10 minutes to open for other people.": "Alamat baru bisa butuh sampai 10 menit untuk terbuka bagi orang lain.",
+  "Print this page": "Cetak halaman ini",
+  "Couldn't print": "Tidak bisa mencetak",
 };

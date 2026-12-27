@@ -116,6 +116,7 @@ export default {
   "Likely not needed": "Probabilmente non serve",
   "an agent is on this thread now": "ora c'è un agente su questo thread",
   "A side conversation, started from": "Una conversazione di aiuto, avviata da",
+  "New answer since you last opened it": "Nuova risposta dall'ultima volta che l'hai aperta",
   "You left unsent text in this conversation": "Hai lasciato del testo non inviato in questa conversazione",
   "Important": "Importante",
   "Pinned to the top": "Fissata in alto",

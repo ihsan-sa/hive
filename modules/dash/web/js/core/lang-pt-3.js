@@ -549,6 +549,7 @@ export default {
   "At risk": "Em risco",
   "On track": "No rumo",
   "Waiting on others": "Esperando outros",
+  "Your turn": "Sua vez",
   "Done": "Feito",
   "No state yet": "Ainda sem estado",
   "Not in a focus": "Sem foco",

@@ -9,7 +9,7 @@ to sign in to again (clear()). shoplock.may_sign_in() refuses a factory sign-in 
 import contextlib, errno, fcntl, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
-import sandbox
+import durable, sandbox
 
 HOME, CORE = sandbox.HOME, sandbox.CORE
 STATE = sandbox.STATE
@@ -127,6 +127,12 @@ def _skills(c, old, new):
 def _write(p, v, indent=1):
     t = p.with_name(f".{p.name}.{os.getpid()}"); t.write_text(json.dumps(v, indent=indent) + "\n"); t.replace(p)
 
+@contextlib.contextmanager
+def _lock():
+    try:
+        with durable.locked(STATE / "logins.lock"): yield
+    except durable.Busy as e: raise Failed(str(e))
+
 def _state(old, new, after=False):
     """The app's own notes about a login are kept by its path: its pause, its limits, its place in the order. Before the config is written the new path
     gets them too; after it, the old one's go. So a pause holds whichever of the two the config names, also when this is cut off in between."""
@@ -139,11 +145,12 @@ def _state(old, new, after=False):
     def limits(v):
         if not isinstance(v, dict) or a not in v: return v
         return {k: x for k, x in v.items() if k != a} if after else {b: v[a], **v}
-    for name, turn in (("paused.json", paths), ("login_limits.json", limits),
-                       ("login_order.json", lambda v: {**v, "order": paths(v["order"], tilde)} if isinstance(v, dict) and "order" in v else v)):
-        try: was = json.loads((STATE / name).read_text())
-        except (OSError, ValueError): continue
-        if (now := turn(was)) != was: _write(STATE / name, now)
+    with _lock():   # `hive login` and the dash write these too
+        for name, turn in (("paused.json", paths), ("login_limits.json", limits),
+                           ("login_order.json", lambda v: {**v, "order": paths(v["order"], tilde)} if isinstance(v, dict) and "order" in v else v)):
+            try: was = json.loads((STATE / name).read_text())
+            except (OSError, ValueError): continue
+            if (now := turn(was)) != was: _write(STATE / name, now)
 
 def _mark(old, home):
     """clear only where there is no plain folder at all: else agents may have written in it, and looking it through is a step of its own (G10q2)."""

@@ -90,16 +90,19 @@ def run_starts():
     return out
 
 def limit_cuts():
-    """{name: when a usage limit, or a move off a spent login, last ended its run} from ~/log.jsonl: that run got no Stop either
-    (a47e5, 12-24: its run ended "by": "moved", and the pass 2 min later took the thread its resumed run was still working in)."""
-    out = {}
+    """{name: when a usage limit, a move off a spent login, or a post that broke into a compaction last ended its run} from
+    ~/log.jsonl: that run got no Stop either (a47e5, 12-24: its run ended "by": "moved", and the pass 2 min later took the thread its
+    resumed run was still working in; a1315, 12-27: a "woken" end after a "woken" row with "yielded", so no summary ask before the pass).
+    Any other "woken" end came after a Stop."""
+    out, yielded = {}, set()
     try:
         with (HOME / "log.jsonl").open() as f:
             for line in f:
-                if '"by": "limit"' not in line and '"by": "moved"' not in line: continue
+                if '"by": "limit"' not in line and '"by": "moved"' not in line and '"by": "woken"' not in line and '"yielded"' not in line: continue
                 try:
                     r = json.loads(line)
-                    if r.get("event") == "end": out[r["name"]] = fc.ts(r.get("at"))
+                    if r.get("event") == "woken" and r.get("yielded"): yielded.add((r["name"], r.get("pid")))
+                    elif r.get("event") == "end" and (r.get("by") != "woken" or (r["name"], r.get("pid")) in yielded): out[r["name"]] = fc.ts(r.get("at"))
                 except (ValueError, KeyError, TypeError, AttributeError): pass
     except OSError: pass
     return out

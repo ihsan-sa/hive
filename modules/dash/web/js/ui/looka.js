@@ -94,6 +94,14 @@ addEventListener("keydown", e => { if (e.key !== "Escape" || !M.open || e.defaul
 
 /** New chat pressed on a project's page goes in that project; from any other page, in none (the composer shows which, and can change it). */
 const newHere = () => { const at = location.hash, m = /^#focus\/([^/?]+)/.exec(at); if (at !== href("comms", "~new")) newChatIn(m && m[1] !== "misc" ? decodeURIComponent(m[1]) : ""); };
+/** Slide a sidebar that is only out because the pointer is on it back in, so it isn't over the message box you pressed New chat for (everyday E522).
+ *  Held away until the pointer next moves: the browser counts it as still on the sidebar till then, and would bring it straight back out. */
+let tucked = 0;
+function tuck() {
+  const d = document.documentElement, off = () => { d.removeAttribute("data-la-tuck"); for (const t of ["pointermove", "pointerdown"]) removeEventListener(t, off, true); };
+  d.setAttribute("data-la-tuck", ""); clearTimeout(tucked);
+  tucked = setTimeout(() => { for (const t of ["pointermove", "pointerdown"]) addEventListener(t, off, true); }, 300);
+}
 
 /** The sidebar's top: its toggle and the wordmark, New chat, and the one line on what waits on the person. */
 export function sideTop(ctx, sideBtn) {
@@ -101,7 +109,9 @@ export function sideTop(ctx, sideBtn) {
   const k = can("post") && needsKnown() ? needsKinds() : { blocked: 0, thoughts: 0 }, at = location.hash || "#comms";
   return h("div", { class: "la-top", "data-key": "la-top" },
     h("div", { class: "la-brand" }, sideBtn, h("a", { class: "la-word", href: href("comms"), title: "Home" }, brandMark())),
-    can("post") ? h("a", { class: "la-row la-new", href: href("comms", "~new"), "aria-current": at === href("comms", "~new") ? "page" : null, onclick: newHere }, icon("new"), h("span", null, "New chat")) : null,
+    // the phone has no path above a chat, and nobody guessed that the wordmark goes home (everyday E525)
+    laPhone() ? h("a", { class: "la-row", href: href("comms"), "data-key": "t-home", onclick: () => laDrawer(false), "aria-current": at === "#comms" || at === "#" ? "page" : null }, icon("home"), h("span", null, "Home")) : null,
+    can("post") ? h("a", { class: "la-row la-new", href: href("comms", "~new"), "aria-current": at === href("comms", "~new") ? "page" : null, onclick: () => { newHere(); tuck(); } }, icon("new"), h("span", null, "New chat")) : null,
     // The places the person keeps things, each saying in its hover what is in it (the person, 11281451c2d4: "What's documents? vs knowledge?
     // Maybe some of these should appear under new chat above waiting on you?"): what you write, what the Hive keeps, what agents made.
     TOP.map(([id, label, ic, tip, show]) => !show || show() ? h("a", { class: "la-row", href: href(id), title: typeof tip === "function" ? tip() : tip, "data-key": "t-" + id,

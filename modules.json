@@ -76,7 +76,7 @@
  },
  "jlc-cart": {
   "repo": "https://github.com/Hive-RSI-Lab/hive-jlc-cart.git",
-  "about": "Headless-Chrome tools for JLCPCB and LCSC: sign-in session, cart, prices and freight, order status, and a recorded checkout that stops before payment. Paying goes through buy, one approved purchase at a time.",
+  "about": "Headless-Chrome tools for JLCPCB and LCSC: sign-in session, cart, prices and freight, and order status. It never opens checkout: you pay on JLCPCB's own page.",
   "needs": "node 22 and google-chrome; the buy module (added with it)"
  }
 }

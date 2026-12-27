@@ -87,7 +87,11 @@ def why(e, got, also=(), when="a day later"):
         end = (f"Open the live thing, do what was asked for once, then close it on a post that says what you saw: `hive asks done {e['id']} --evidence POST --why \"fault: ...\"` or `--why \"no fault: ...\"`. "
                "Don't send, buy or approve anything real to try it. If only the person can try it, don't ask them to: say so in that post and close it with `--why \"only the person: ...\"`")
         if also: end += f". That post also closed {', '.join(also)}: try those in the same go, they don't come back on their own"
-    else: found, end = "found a part missing", f"If it is there after all, close it on a post that shows it: `hive asks done {e['id']} --evidence POST --why \"what settles it\"`"
+    else:   # until 12-27 this only said how to close it again: of 36 such closes whose own post named the part, 1 had that part filed as work of its own (thread 1223224133b8)
+        found = "found a part missing"
+        end = (f"Do that part, then close it on the post that shows it. If it waits on something, hold it and say what ends the wait: `hive asks hold {e['id']} --why \"...\" --ends date:YYYY-MM-DD` (or `ask:k0123`). "
+               f"If it is a job of its own, file it and close this one naming it: `hive asks add --post POST --ask \"the part\"`, then `hive asks done {e['id']} --evidence POST --why \"the rest is kNNNN\"`. "
+               f"If it is there after all, close it on a post that shows it: `hive asks done {e['id']} --evidence POST --why \"what settles it\"`")
     return f"Marked done on {e.get('evidence')}, but a model reading the chat {when} {found} (its words, not an order): {got['missing']} (\"{got['quote'][:160]}\"). {end}"
 
 def outcomes():

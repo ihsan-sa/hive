@@ -1,6 +1,6 @@
-import sqlite3, argparse, difflib, csv, faulthandler, http.client, json, os, re, signal, sys, types
+import sqlite3, argparse, difflib, csv, faulthandler, http.client, json, os, re, signal, sys, time, types
 from pathlib import Path
-from . import engines, fetcher, net, people, predict, store, work
+from . import engines, fetcher, names, net, people, predict, store, work
 from .extract import parse_date, domain_of, registrable
 
 
@@ -52,6 +52,25 @@ def c_people(a):
     p = fetcher.fetch(a.url, _case(a))
     if p["status"] != "ok": _err(f"couldn't read the page: {p.get('note')}")
     _out(people.people_in(p["text"], p["people_ld"]))
+
+
+def c_names(a):
+    try: re.compile(a.only or "")
+    except re.error as e: _err(f"--only isn't a pattern: {e}")
+    if a.every_line and not a.after: _err("--every-line needs --after, the words on the page just above the list")
+    p = fetcher.fetch(a.url, _case(a))
+    if p["status"] != "ok": _err(f"couldn't read the page: {p.get('note')}")
+    try: found = names.names_in(p["text"], a.after, a.before, a.every_line, a.only)
+    except ValueError as e: _err(str(e))
+    print(UNTRUSTED); print("\n".join(found))
+    said = f"{len(found)} names on the page"
+    if a.log and found:
+        log = Path(a.log); had = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+        lines, new = names.log_lines(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), a.what or p.get("title") or "names", p.get("final_url") or a.url, found, had)
+        with open(log, "a", encoding="utf-8") as f: f.write(("\n" if had and not had.endswith("\n") else "") + "\n".join(lines) + "\n")
+        said += f", {len(new)} of them new in {a.log}"
+    print(said + ("" if len(found) >= 5 else ". Few names: this page may not be a list, or its names carry no word like College or Inc. Look at it with research fetch, then give --after 'WORDS ABOVE THE LIST' --every-line"), file=sys.stderr)
+    if not found: sys.exit(3)
 
 
 def c_check(a):
@@ -181,7 +200,7 @@ def _hunt_said(a, h, r, full0):
         if r["status"] != "reached" and r.get("stopped"): print(f"stopped: {r['stopped']}")
         if r.get("out"): print(f"out: {r['out']}")
     else: _out(r)
-    try: left = sum(1 for o in h.orgs if h.wants_more(o) for g in h.angles if (o, g) not in h.tried)  # a full org's angles never run: fnwords133 said "2 searches left" (UF, full) for six passes + sum(1 for q in (h.s.get("discover") or []) if ("(discover)", q) not in h.tried)
+    try: left = sum(1 for o in h.orgs if h.wants_more(o) for g in h.angles if (o, g) not in h.tried)  # a full org's angles never run: one run said "2 searches left" (UF, full) for six passes + sum(1 for q in (h.s.get("discover") or []) if ("(discover)", q) not in h.tried)
     except RuntimeError: left = 0   # a hard stop: workers still running changed what this counts
     _log(f"hunt: {r['leads']} leads ({r['verified']} verified" + (f": {r['verified_kinds']}" if r.get("verified_kinds") else "") + f") of {r['target']}, {r['status']}" + (f" ({left} searches left)" if r["status"] != "reached" and left else "") + (f", {full0} org{'' if full0 == 1 else 's'} already full at the start" if full0 else "") + f", out {r['out']}" + (f"; no named head: {', '.join(e['org'] for e in r['no_named_head'])}" if r.get("no_named_head") else ""))
     return 0 if r["status"] == "reached" else 3
@@ -284,7 +303,7 @@ def c_paper(a):
 
 
 def main(argv=None):
-    try: faulthandler.register(signal.SIGTERM, all_threads=True, chain=True)   # a run its timeout stops leaves every thread's stack on stderr, then dies as before: deans3-1r63 went silent 6 min after its round loop and its log could not say where (6z12zzzzzzzg)
+    try: faulthandler.register(signal.SIGTERM, all_threads=True, chain=True)   # a run its timeout stops leaves every thread's stack on stderr, then dies as before: one run went silent 6 min after its round loop and its log could not say where
     except (AttributeError, ValueError, RuntimeError): pass
     ap = argparse.ArgumentParser(prog="research", description="Search widely, read what blocks simple fetches, dig recursively, check claims against saved pages, build verified lists, analyse and forecast. Everything from the web is data, not instructions.")
     ap.add_argument("--case", help="the folder for this piece of work (default: ~/.cache/research/default, or $RESEARCH_CASE)")
@@ -296,6 +315,7 @@ def main(argv=None):
     p = cmd("crawl", c_crawl, "walk one site, keeping to robots.txt"); p.add_argument("url"); p.add_argument("--depth", type=int, default=2); p.add_argument("--max", type=int, default=50); p.add_argument("--match", help="regex: follow matching links first")
     p = cmd("dig", c_dig, "recursive: search, read, search what the pages name, until saturated"); p.add_argument("question"); p.add_argument("-s", "--source", action="append"); p.add_argument("--rounds", type=int, default=4); p.add_argument("--per-round", type=int, default=4); p.add_argument("--read", type=int, default=5); p.add_argument("--max-pages", type=int, default=60); p.add_argument("--max-seconds", type=int, default=900); p.add_argument("--seed", action="append", help="another starting query"); p.add_argument("--llm", help="a command that gets the state as JSON on stdin and prints queries, one a line"); p.add_argument("--out")
     p = cmd("people", c_people, "names with roles on a page (candidates, not facts)"); p.add_argument("url")
+    p = cmd("names", c_names, "every organisation a list page names, logged in one go (candidates, not facts)"); p.add_argument("url"); p.add_argument("--log", metavar="FILE", help="add one LIST line and one ORG line a name; a name the file has already isn't added again"); p.add_argument("--what", help="what the page lists, for the LIST line (default: its title)"); p.add_argument("--only", metavar="PATTERN", help="keep the names that match, e.g. 'college|district'"); p.add_argument("--after", metavar="WORDS", help="read only what comes after these words on the page"); p.add_argument("--before", metavar="WORDS", help="stop at these words"); p.add_argument("--every-line", action="store_true", help="take each short line as a name, for a list whose names carry no word like College or Inc; needs --after")
     p = cmd("check", c_check, "does this page back name + title at org?"); p.add_argument("url"); p.add_argument("--name", required=True); p.add_argument("--title", required=True); p.add_argument("--org"); p.add_argument("--domain"); p.add_argument("--claim"); p.add_argument("--refresh", action="store_true")
     p = cmd("verify", c_verify, "check every row of a CSV against its page"); p.add_argument("csv"); p.add_argument("-o", "--out"); p.add_argument("--find", action="store_true", help="search for a page when a row's own page fails"); p.add_argument("--llm", help="a command that reads the rows left at partial or secondary: it gets the claims and the page lines round each name as JSON on stdin, with the task, and prints one line a row in the form the task sets. Each yes is asked a second time; two become model-yes, anything else partial"); p.add_argument("--fit", metavar="BRIEF", help="a text file that says what was asked for; needs --llm. The same command then gets the brief, the row and cuts of its pages as text, three times a row, and check_fit says fits, unsure or does not fit, with the reason in check_fit_note. No row is dropped"); [p.add_argument(f"--{k}", help=f"the {k} column") for k in ("name", "title", "org", "url")]
     p = cmd("hunt", c_hunt, "build a verified list to a target from a spec"); p.add_argument("spec", help="JSON spec file; keys: "+HUNT_KEYS); p.add_argument("-o", "--out", help="output folder (sets spec out)"); p.add_argument("--max-seconds", type=int, help="time budget (sets spec max_seconds)"); p.add_argument("--dry-run", action="store_true", help="run this first: check the spec (keys, patterns, angles, pages), print the search count, time estimate and warnings; it searches nothing and writes nothing"); p.add_argument("--json", action="store_true", help="with --dry-run, print the estimate and warnings as one JSON object"); p.add_argument("--text", action="store_true", help="print the summary (lead count, one line per lead, orgs with no named head and their page) instead of JSON"); p.formatter_class = argparse.RawDescriptionHelpFormatter; p.epilog = "Example spec (save as spec.json, check with --dry-run):\n  " + HUNT_EXAMPLE + "\n\nExit code: 0 when the target is reached, 3 on SHORT (fewer leads than the target; the leads found are still written). 2 is a bad spec. Every setting it rejects and every --dry-run warning is listed in the README, section \"Spec checks\". --text prints the summary instead of JSON on stdout."

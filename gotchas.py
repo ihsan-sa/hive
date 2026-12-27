@@ -6,7 +6,8 @@ at the point of need instead of left in a note nobody thinks to search.
 bare `ssh` there is an old client that cannot negotiate a key exchange, and which account the laptop's key opens; the
 lesson sat in a board thread and later a kb page, and nobody looked (thread person-fact-recall). Recall on the incoming message
 (`kb recall`) can't catch this kind: the person's question ("can I see the sim?") shares no word with the fact; only the answer
-does ("ssh -L"). So the rules are matched against what an agent is about to post.
+does ("ssh -L"). So the rules are matched against what an agent is about to post, as the person will read it: the app shows a plain
+UTC or Toronto time on their own clock (localtime.py), and leaves `code` as written.
 
 The rules live outside core, in RULES (~/kb/person-gotchas.md: the person's facts never ship with core's export). One rule:
 
@@ -18,6 +19,8 @@ The rules live outside core, in RULES (~/kb/person-gotchas.md: the person's fact
     fix: ...           what to write instead (one line)
     level: warn        optional: this rule only warns, even when hive post refuses (a rule whose regex reads prose, not a command)
     hold: to-person    optional, with level warn: still refuse when the post goes to the person themselves (to_person()), warn otherwise
+    agents: skip       optional: what the post says to an agent ("@a1234 please ...", "For `a1234`: ...") is not judged by this rule. Leave it out
+                       of a rule about a command or a fact: agents pass those on to the person
     learned: ...       where it was learned and missed (thread or post ids, dates)
     hit: TEXT          example post that must trigger (one or more; `hive gotchas test` runs them)
     pass: TEXT         example post that must not trigger (one or more)
@@ -33,7 +36,7 @@ HOME = Path.home()
 RULES = Path(os.environ.get("HIVE_GOTCHAS") or HOME / "kb" / "person-gotchas.md")
 STATE = HOME / ".hive"
 LOG = STATE / "gotchas.jsonl"
-FIELDS = ("when", "unless", "ask", "level", "hold", "fact", "fix", "learned", "hit", "pass")
+FIELDS = ("when", "unless", "ask", "level", "hold", "agents", "fact", "fix", "learned", "hit", "pass")
 MULTI = ("hit", "pass")
 FIELD = re.compile(r"^(" + "|".join(FIELDS) + r"):\s?(.*)$")
 
@@ -89,25 +92,84 @@ def lead(text, at):
     return line + "\n" + (prev[-1] if prev and a else "")
 
 
+# A closing line quoted whole in backticks: the keeper's briefs show "`Waiting: the sim, about 04:20 UTC`" as a line to write (12-26).
+QUOTED_LINE = re.compile(r"(?i)`[ \t]*(?:next|done|blocked|needs the person|waiting|told to stop|decided):[^`\n]*`")
+
+
 def quoted(text, m):
-    """Whether match m sits inside a "..." or “...” quote on its line: words reported, not said (12-12: this project's own result post
-    quoted the career phrase in a table and tripped the rule)."""
+    """Whether match m sits inside a "..." or “...” quote on its line, or in a closing line quoted in backticks (QUOTED_LINE) with other
+    words around it: words reported, not said (12-12: this project's own result post quoted the career phrase in a table and tripped the rule)."""
     a = text.rfind("\n", 0, m.start()) + 1; b = text.find("\n", m.end()); b = len(text) if b < 0 else b
     before, inside, after = text[a:m.start()], m.group(0).strip(), text[m.end():b]
+    for q in QUOTED_LINE.finditer(text, a, b):
+        if q.start() < m.start() and m.end() < q.end() and re.search(r"\w", text[a:q.start()] + text[q.end():b]): return True
     if '"' in inside or "“" in inside: return False
     return (before.count('"') % 2 == 1 and '"' in after) or (before.rfind("“") > before.rfind("”") and "”" in after)
 
 
-def matches(text, rules=None):
-    """The rules with a `when` match in the text that is not on a not-for-them line (NOT_FOR_THEM), and whose `unless` is not in it."""
+def as_read(text, now=None):
+    """The post as the person reads it: its UTC and Toronto times on their clock, as the app shows them. As written if that can't be done."""
+    try:
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path: sys.path.insert(0, here)
+        import localtime
+        return localtime.here_times(text, time.time() if now is None else now)
+    except Exception: return text
+
+
+# What a post says to an agent, not to the person: a paragraph or list item that opens on its @name, or on "For `a1234`:".
+ONE = r"(?:[acfw][0-9a-f]{4,}|rootwarden|reviewer)"
+ANY = rf"(?:{ONE}|hives|nightly|new|claude|codex|free|astra|opus|sonnet|haiku|fable)"   # words only an @ makes a name
+ADDRESS = re.compile(rf"[ \t>*_#-]*(?:\d+[.)][ \t]+)?[*_]*(?:(?:@{ANY}(?![\w-]|['’]s)[*_]*(?:,?[ \t]+(?:and[ \t]+)?(?=@))?)+|"
+                     rf"(?i:for you,?|(?:note[ \t]+)?(?:for|to))[ \t]+[*_]*`?@?{ONE}`?(?:(?:,|[ \t]+and)[ \t]+`?@?{ONE}`?)*(?![\w-]|['’]s)[*_]*[ \t]*[:,])")
+ABOUT = re.compile(r"[ \t]+(?:is|are|was|were|has|had|will|can|does|did|says|said|[a-z]+ed)\b")   # "@a1234 finished it" is told to the person ...
+YOU = re.compile(r"(?i)\b(?:you|your|please)\b")   # ... unless the paragraph turns to the agent ("@a1234 is your run done?")
+ITEM = re.compile(r"[ \t]*(?:[-*+]|\d+[.)])[ \t]")
+LED = re.compile(r"[ \t]*(?:[-*+][ \t]|\d+[.)][ \t]|```|>|\|)")   # what a paragraph that ends in a colon leads in to
+CLOSING = re.compile(r"(?i)[ \t>*_-]*(?:done|blocked|needs the person|waiting|told to stop|decided)[*_]*:")   # they read these in the status bar
+
+
+def to_agents(text):
+    """A byte per character, 1 where the text is said to an agent. Not a line that names the person or closes the post, and nothing
+    under a line that holds only the name ("@a1234", then the next line)."""
+    said, blocks, cur, fence, pos = bytearray(len(text)), [], None, False, 0
+    for line in text.split("\n"):
+        if line.lstrip().startswith("```"): fence = not fence
+        elif not fence and not line.strip(): cur = None; pos += len(line) + 1; continue
+        elif not fence and ITEM.match(line): cur = None
+        if cur is None: cur = []; blocks.append(cur)
+        cur.append((pos, line)); pos += len(line) + 1
+    led = None   # after an agent's paragraph that ends in a colon: the indent its list items are deeper than
+    for b in blocks:
+        first, whole = b[0][1], "\n".join(l for _, l in b)
+        depth, colon = len(first) - len(first.lstrip()) if ITEM.match(first) else -1, whole.rstrip(" \t*_").endswith(":")
+        m = ADDRESS.match(first)
+        if m: mine = bool(re.search(r"\w", first[m.end():]) or first.rstrip(" \t*_").endswith(":")) and not (ABOUT.match(first, m.end()) and not YOU.search(whole))
+        else: mine = led is not None and bool(LED.match(first)) and not 0 <= depth <= led
+        if mine and names_them(whole): mine = False
+        led = None if not mine else led if not m else depth if colon else None
+        for at, line in b if mine else ():
+            if not CLOSING.match(line): said[at:at + len(line)] = b"\1" * len(line)
+    return said
+
+
+def matches(text, rules=None, now=None, shown=True):
+    """The rules with a `when` match in the text that is not on a not-for-them line (NOT_FOR_THEM), and whose `unless` is not in it. The text
+    is judged as the person reads it at `now` (as_read), or as written with shown=False (a web page)."""
     if rules is None: rules = load()[0]
     text = (text or "")[:CAP]
-    out = []
+    if shown: text = as_read(text, now)
+    out, said = [], None
     for r in rules:
         try:
             if r.get("unless_re") and r["unless_re"].search(text): continue
-            for i, m in enumerate(r["when_re"].finditer(text)):
-                if i >= MOST: break
+            looked = 0
+            for m in r["when_re"].finditer(text):
+                if r.get("agents") == "skip":
+                    if said is None: said = to_agents(text)
+                    if said[m.end() - len(m.group(0).lstrip())]: continue
+                looked += 1
+                if looked > MOST: break
                 # a rule whose own match holds the word ("they don't take students") is about that prose, so the line test is skipped
                 if r.get("level") == "warn" and quoted(text, m): continue   # prose rules only: a command rule fires inside bash -lc "..."
                 if NOT_FOR_THEM.search(m.group(0)) or not NOT_FOR_THEM.search(lead(text, m.start() + (1 if text[m.start():m.start() + 1] in "\n" else 0))):
@@ -123,12 +185,18 @@ def asked(text, rules=None):
 
 
 FOR_YOU = re.compile(r"(?im)^\W{0,4}for you\b|@person\b")
+FOR_AGENT = re.compile(rf"(?m)^\W{{0,4}}(?i:for you),?[ \t]+[*_]*`?@?{ONE}`?[*_]*[ \t]*(?=[:,]|$)")   # "**For you, `a1234`**"
+
+
+def names_them(text):
+    """Whether the text itself names the person: @person or a For you line. A backticked `@person` names them, it doesn't ping them."""
+    return bool(FOR_YOU.search(re.sub(r"`[^`\n]*`", " ", FOR_AGENT.sub(" ", text or ""))))
 
 
 def person_thread(thread, board, to=(), text=""):
     """Whether the person reads this post: it names them (--to person, @person, a For you: line), or the person has posted in its thread."""
     if "person" in [str(t).lstrip("@").lower() for t in to or ()]: return True
-    if FOR_YOU.search(re.sub(r"`[^`\n]*`", " ", text or "")): return True   # a backticked `@person` names them, it doesn't ping them
+    if names_them(text): return True
     if not thread: return False
     try:
         for p in board:
@@ -146,7 +214,7 @@ def to_person(thread, board, to=(), text="", who="", now=None):
     came within 20 min of their post (one a result after a "taking this" reply, one a correction); the other 40 came hours or
     days after, as agents' notes in threads the person once posted in. `who` is kept for callers; it does not change the answer."""
     if "person" in [str(t).lstrip("@").lower() for t in to or ()]: return True
-    if FOR_YOU.search(re.sub(r"`[^`\n]*`", " ", text or "")): return True
+    if names_them(text): return True
     if not thread: return False
     try:
         from datetime import datetime
@@ -179,7 +247,7 @@ def check_post(text, thread, board, to=(), mode="warn", who="", as_written=False
     which turns a refusal into the warning (it never silences the fact: the review found it would have let every repeat through)."""
     try:
         if mode not in ("warn", "refuse"): return None
-        hits = matches(text)
+        hits = matches(text, now=now)
         if not hits: return None
         if callable(board): board = board()   # read the board only when a rule fired
         if not isinstance(board, (list, tuple)): board = list(board)   # read twice below (person_thread, to_person)
@@ -224,15 +292,18 @@ def log(rec):
     except OSError: pass
 
 
+EXAMPLES_AT = 1797883200   # 2026-12-21 20:00 UTC: the examples read the same every night
+
+
 def selftest(rules):
     """Each rule against its own hit: and pass: examples. A list of failures."""
     bad = []
     for r in rules:
         if not r["hit"]: bad.append(f"{r['id']}: no hit: example (a rule nobody has shown to fire)")
         for h in r["hit"]:
-            if r not in matches(h, [r]): bad.append(f"{r['id']}: does not fire on its hit: {h[:80]!r}")
+            if r not in matches(h, [r], EXAMPLES_AT): bad.append(f"{r['id']}: does not fire on its hit: {h[:80]!r}")
         for p in r["pass"]:
-            if r in matches(p, [r]): bad.append(f"{r['id']}: fires on its pass: {p[:80]!r}")
+            if r in matches(p, [r], EXAMPLES_AT): bad.append(f"{r['id']}: fires on its pass: {p[:80]!r}")
     return bad
 
 
@@ -269,8 +340,8 @@ def main(argv):
         return 1 if bad else 0
     if cmd == "nightly":   # the hive-gotchas-test timer: test, and post any failure to the thread (silent when clean)
         return nightly(rules, errs, dry="--dry-run" in argv)
-    if cmd == "check":   # hive gotchas check < post.txt: which rules a text would trip
-        hits = matches(sys.stdin.read(), rules)
+    if cmd == "check":   # hive gotchas check < post.txt: which rules a text would trip. A web page goes past the app, so its times are judged as written
+        text = sys.stdin.read(); hits = matches(text, rules, shown=not re.match(r"\s*<[!a-z]", text, re.I))
         for r in hits: print(f"{r['id']}: {r['fact']}\n  Write instead: {r['fix']}")
         return 1 if hits else 0
     print("hive gotchas list | test | nightly [--dry-run] | check < text", file=sys.stderr); return 2

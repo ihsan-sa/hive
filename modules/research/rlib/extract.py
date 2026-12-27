@@ -98,7 +98,7 @@ _UTC_STAMP = re.compile(r"\b((?:20|19)\d\d-\d\d-\d\d)[T ](\d\d):(\d\d)(?::(\d\d)
 
 
 def local_day(stamp):
-    """The run's own calendar day for a UTC timestamp ("2026-11-25T00:45:34+00:00" is the 24th in New York), else the date the stamp starts with. A page modified or read in the evening in America is stamped the next day in UTC: fnwords134's reload read Garib's page_date and Roark's read_on as 2026-11-25 on a run of the 24th."""
+    """The run's own calendar day for a UTC timestamp ("2026-11-25T00:45:34+00:00" is the 24th in New York), else the date the stamp starts with. A page modified or read in the evening in America is stamped the next day in UTC: one run's reload read workforce head A's page_date and workforce head B's read_on as 2026-11-25 on a run of the 24th."""
     s = str(stamp or "")
     m = _UTC_STAMP.match(s.strip())
     if m:
@@ -115,7 +115,7 @@ def parse_date(s):
     if m:
         try: return dt.date(*map(int, m.groups())).isoformat()
         except ValueError: pass
-    m = re.search(r"\b(20\d\d|19\d\d)(\d\d)(\d\d)T\d", s)   # ISO 8601 basic form, <time datetime="20260928T090000Z"> under Cedarville's bylines (Arminio, fnwords127-128 reviews); eight digits alone are no date
+    m = re.search(r"\b(20\d\d|19\d\d)(\d\d)(\d\d)T\d", s)   # ISO 8601 basic form, <time datetime="20260928T090000Z"> under Cedarville's bylines; eight digits alone are no date
     if m:
         try: return dt.date(*map(int, m.groups())).isoformat()
         except ValueError: pass
@@ -127,7 +127,7 @@ def parse_date(s):
 
 
 def url_date(url):
-    """A date the address itself gives: /2024/03/15/ in a news path, or the month folder of an upload (/wp-content/uploads/2011/05/Jul08_OrganizationalChart.pdf is a file put up in May 2011: fnwords51 'verified' a dean from it). A PDF has no other date, so this is what marks an old one."""
+    """A date the address itself gives: /2024/03/15/ in a news path, or the month folder of an upload (/wp-content/uploads/2011/05/Jul08_OrganizationalChart.pdf is a file put up in May 2011: one run 'verified' a dean from it). A PDF has no other date, so this is what marks an old one."""
     path = urllib.parse.urlsplit(url).path
     m = re.search(r"/(20\d\d)[/-](\d\d?)[/-](\d\d?)(?:/|-|$)", path)
     if m:
@@ -135,7 +135,7 @@ def url_date(url):
         except ValueError: pass
     m = re.search(r"/uploads/(?:sites/\d+/)?((?:19|20)\d\d)/(\d\d)/", path)
     if m and 1 <= int(m.group(2)) <= 12: return f"{m.group(1)}-{m.group(2)}-01"
-    m = re.search(r"/archives?/((?:19|20)\d\d)-(?:(?:19|20)?\d\d)/", path)  # an archived catalog's year, /archives/2013-14/directory/: its staff list ended with that year (Cincinnati State's workforce VPs, fnwords104)
+    m = re.search(r"/archives?/((?:19|20)\d\d)-(?:(?:19|20)?\d\d)/", path)  # an archived catalog's year, /archives/2013-14/directory/: its staff list ended with that year (Cincinnati State's workforce VPs)
     if m: return f"{int(m.group(1)) + 1}-06-30"
     return ""
 
@@ -149,7 +149,7 @@ def url_month(url):
 
 
 def month_date(url, text, date, today=None):
-    """(date, where it came from): a date read from a page's text, checked against its address's month. When they disagree the first date in the text from that month is the story's, else the month's first day: the Post-Journal prints today's date in its masthead, so a story of February 28, 2025 was dated 2026-12-20 (Ekanger, third held-out draw). A day either side of the month is left alone: a story filed on the 31st can run on the 1st."""
+    """(date, where it came from): a date read from a page's text, checked against its address's month. When they disagree the first date in the text from that month is the story's, else the month's first day: the Post-Journal prints today's date in its masthead, so a story of February 28, 2025 was dated 2026-12-20. A day either side of the month is left alone: a story filed on the 31st can run on the 1st."""
     month = url_month(url)
     today = (today or dt.date.today())
     if not month or month > today.isoformat()[:7]: return date, "text"
@@ -166,25 +166,25 @@ def month_date(url, text, date, today=None):
 PEOPLE_PAGE = re.compile(r"/(?:profiles?|directory|staff(?:-directory)?|people|our-team|meet-the-team|meet-our-staff|leadership)(?:/|\.html?|$|[?#])", re.I)  # a page that lists people by name
 
 
-META_DATES_SINCE = "2026-11-26T16:12:00Z"   # (moved 2026-11-26: a modified-only date is now date_from "meta-modified" and a <time> tag's "time", not "meta", fnwords148 review; before that, a WordPress REST record's became "rest") pages saved before this read their metadata dates under older rules (a template's node first, ISO basic form unread, a last edit before the first publication): Hunt.stored_dates reads a stored row's page again once. Move it forward when page_date's metadata rules change.
+META_DATES_SINCE = "2026-11-26T16:12:00Z"   # (moved 2026-11-26: a modified-only date is now date_from "meta-modified" and a <time> tag's "time", not "meta"; before that, a WordPress REST record's became "rest") pages saved before this read their metadata dates under older rules (a template's node first, ISO basic form unread, a last edit before the first publication): Hunt.stored_dates reads a stored row's page again once. Move it forward when page_date's metadata rules change.
 ARTICLE_LD = re.compile(r"Article|BlogPosting|Posting|PressRelease|Report\b|NewsItem")
 
 
 def page_date(url, meta, ld_items, text, title=""):
     """When the page says it was published, and how it knows. A copyright line is not a date."""
     if "wikipedia.org" in url: return "", ""  # the first date there is from the article's subject (an infobox's founding year)
-    # A staff list is kept up to date, not written once: its last edit says it is current. TCNJ's career staff directory was published 2011-05-26 and modified 2025-12-03 (fnwords107). A story keeps its first date: an edit doesn't make old news new.
-    # Not a story with "Staff" in its headline: Purdue Today's "Staff Excellence: Center for Career Opportunities" took its edit of 2025-10-22 over its publication on 10-23 (fnwords123 review). A story URL is a story, and an edit dated before the publication is a scheduled post's draft.
+    # A staff list is kept up to date, not written once: its last edit says it is current. TCNJ's career staff directory was published 2011-05-26 and modified 2025-12-03. A story keeps its first date: an edit doesn't make old news new.
+    # Not a story with "Staff" in its headline: Purdue Today's "Staff Excellence: Center for Career Opportunities" took its edit of 2025-10-22 over its publication on 10-23. A story URL is a story, and an edit dated before the publication is a scheduled post's draft.
     story = re.search(r"/(?:news|newsroom|stories|story|press|blog|articles?)/", url, re.I)
     pub = parse_date(meta.get("article:published_time", ""))
     if (PEOPLE_PAGE.search(url) or (not story and re.search(r"\b(?:staff|directory|our team|leadership)\b", title, re.I))) and not (story and pub):
         for d in [parse_date(meta.get(k, "")) for k in ("article:modified_time", "og:updated_time", "datemodified")] + [parse_date(str(it.get("dateModified", ""))) for it in ld_items]:
             if d: return d, "meta"
     for k in DATE_META:
-        if k == "time" and meta.get("time_many"): continue   # the first of several <time> tags is the first item of a list: uConnect's episode page took 2026-11-03 from its "Latest episodes" sidebar for an episode of 2026-02-03 (fnwords119 review)
+        if k == "time" and meta.get("time_many"): continue   # the first of several <time> tags is the first item of a list: uConnect's episode page took 2026-11-03 from its "Latest episodes" sidebar for an episode of 2026-02-03
         d = parse_date(meta.get(k, ""))
-        if d: return d, ("time" if k == "time" else "meta-modified" if k in MODIFIED_META else "meta")   # said apart: Arminio's Cedarville date came from one <time> tag, and leads.csv called it "its page's metadata" (fnwords148 review)
-    for it in sorted(ld_items, key=lambda it: not ARTICLE_LD.search(str(it.get("@type", "")))):   # the story's own node before the page's or site's: Cedarville's template WebPage (dateModified 2026-02-05) came before Arminio's NewsArticle of 2026-09-28 (fnwords127-128 reviews)
+        if d: return d, ("time" if k == "time" else "meta-modified" if k in MODIFIED_META else "meta")   # said apart: a career head's Cedarville date came from one <time> tag, and leads.csv called it "its page's metadata"
+    for it in sorted(ld_items, key=lambda it: not ARTICLE_LD.search(str(it.get("@type", "")))):   # the story's own node before the page's or site's: Cedarville's template WebPage (dateModified 2026-02-05) came before a career head's NewsArticle of 2026-09-28
         for k in ("datePublished", "dateModified"):
             d = parse_date(str(it.get(k, "")))
             if d: return d, ("meta-modified" if k == "dateModified" else "meta")
@@ -197,7 +197,7 @@ def page_date(url, meta, ld_items, text, title=""):
 
 
 def published_date(meta, ld_items):
-    """When the page says it was first put up, apart from when it was last edited: article:published_time or a datePublished, the story's own JSON-LD node first. '' if it doesn't say. A signal taken from a page is as old as its words, and an edit doesn't make them new: UF's AI in Careers page (Glover's unit signal) gives article:modified_time 2026-01-28 in its meta tags and datePublished 2022-11-17 only in its JSON-LD, and page_date took the edit (fnwords133-134 reviews). page_date keeps the edit, because a staff or contact page is current by it."""
+    """When the page says it was first put up, apart from when it was last edited: article:published_time or a datePublished, the story's own JSON-LD node first. '' if it doesn't say. A signal taken from a page is as old as its words, and an edit doesn't make them new: UF's AI in Careers page (a career head's unit signal) gives article:modified_time 2026-01-28 in its meta tags and datePublished 2022-11-17 only in its JSON-LD, and page_date took the edit. page_date keeps the edit, because a staff or contact page is current by it."""
     for k in ("article:published_time", "datepublished"):
         if (d := parse_date(meta.get(k, ""))): return d
     for it in sorted(ld_items, key=lambda it: not ARTICLE_LD.search(str(it.get("@type", "")))):
@@ -208,7 +208,7 @@ def published_date(meta, ld_items):
 _DATELINE = re.compile(r"(?m)^[ \t]*" + _TEXT_DATE.pattern + r"\s*[,\u2013\u2014-]\s*[A-Z][A-Z.'\-]+(?:\s+[A-Z][A-Z.'\-]+)*\b(?![a-z])")
 
 
-_PLACE_DATE = re.compile(r"(?m)^[ \t]*[A-Z][A-Za-z.'\- ]{1,30},[ \t]*[A-Z][A-Za-z.]{1,13}(?:,[ \t]*|[ \t]+|[ \t]*\([ \t]*)" + _TEXT_DATE.pattern + r"[ \t]*\)?[ \t]*[\u2013\u2014-]+[ \t]*(?!" + "|".join(m.capitalize() for m in MONTHS) + r")[\"\u201c]?[A-Z]")   # a dateline with the place first: "Red Wing, MN (Sept. 10, 2026) \u2013 Workforce Education at ..." (rung 6z13j). A month after the dash is an event's span
+_PLACE_DATE = re.compile(r"(?m)^[ \t]*[A-Z][A-Za-z.'\- ]{1,30},[ \t]*[A-Z][A-Za-z.]{1,13}(?:,[ \t]*|[ \t]+|[ \t]*\([ \t]*)" + _TEXT_DATE.pattern + r"[ \t]*\)?[ \t]*[\u2013\u2014-]+[ \t]*(?!" + "|".join(m.capitalize() for m in MONTHS) + r")[\"\u201c]?[A-Z]")   # a dateline with the place first: "Red Wing, MN (Sept. 10, 2026) \u2013 Workforce Education at ...". A month after the dash is an event's span
 
 
 _PUBLISHED_AT = re.compile(r"(?mi)^[ \t]*(?:published|posted)\b:?[ \t]*(?:on[ \t]+)?(?:\d{1,2}:\d\d[ \t]*[ap]\.?m\.?[ \t]+[a-z]{2,4}[ \t]+)?" + _TEXT_DATE.pattern + r"[^\n]{0,30}$")
@@ -227,13 +227,13 @@ _SITE_NAME = re.compile(r"^(?:[A-Z][\w.'&-]*\s+|(?:of|the|and|at)\s+){1,6}(?:Col
 
 
 def _heads(title):
-    """The headline inside a page title, longest guess first: "The Rise of the Lifelong Learner || St. Petersburg College", or a site name first and the headline cut short ("Mason Korea | News: Strengthening career connections:...", fnwords123 review)."""
+    """The headline inside a page title, longest guess first: "The Rise of the Lifelong Learner || St. Petersburg College", or a site name first and the headline cut short ("Mason Korea | News: Strengthening career connections:...")."""
     out = []
     for part in re.split(r"\s+\|+\s+", title or ""):
         part = re.sub(r"(?:\.\.\.|\u2026)\s*$", "", part.strip()).strip()
         for h in (part, re.sub(r"^[A-Z][\w&' ]{0,20}:\s+", "", part)):   # "News: ..." is a section label
             if len(h) >= 20 and h not in out: out.append(h)
-    named = [h for h in out if not _SITE_NAME.search(h)]   # "Ekanger Named To JCC Post | Jamestown Community College": the site's name is the longer, and its place in the menu hid the date under the headline (third held-out draw)
+    named = [h for h in out if not _SITE_NAME.search(h)]   # "Doe Named To JCC Post | Jamestown Community College": the site's name is the longer, and its place in the menu hid the date under the headline
     return sorted(named, key=len, reverse=True) + [h for h in out if h not in named]   # a site name last: tried only when no headline is in the text
 
 
@@ -241,21 +241,21 @@ NOTICE = re.compile(r"[^.\n]*\b(?:will (?:be )?(?:close|closed|closing)|(?:are|i
 
 
 def body_date(text, title="", today=None):
-    """The date a page's text gives: the first date in its opening, else text_date. Never one after the day it was read, and never a site-wide notice's: GTCC's pages opened with a closure notice ("campuses will close at noon on Wednesday, November 25, 2026") and were dated by it on 2026-11-24 (fnwords134 reload); read on the 26th, its story "Published on: March 25, 2026" was dated 2026-11-25 by it (fnwords149 review, Pitonzo)."""
+    """The date a page's text gives: the first date in its opening, else text_date. Never one after the day it was read, and never a site-wide notice's: GTCC's pages opened with a closure notice ("campuses will close at noon on Wednesday, November 25, 2026") and were dated by it on 2026-11-24; read on the 26th, its story "Published on: March 25, 2026" was dated 2026-11-25 by it."""
     today = today or dt.date.today()
     d = parse_date(NOTICE.sub(" ", (text or "")[:1500]))
     return d if d and d <= today.isoformat() else text_date(text, title, today)
 
 
 def text_date(text, title="", today=None):
-    """A date the body gives as the story's own, past the first 1500 characters a menu can fill: a press dateline ("Jan. 10, 2022, GRAND RAPIDS, Mich. –", a line opening with a date then a place in capitals), or a date on a short line of its own in the 300 characters after the headline (the title before its " | Site" tail). Not any date in the text: an event, a deadline or a © year is not when the page was written, and a future date never is (Parks' GRCC news page, fnwords74, read as undated)."""
+    """A date the body gives as the story's own, past the first 1500 characters a menu can fill: a press dateline ("Jan. 10, 2022, GRAND RAPIDS, Mich. –", a line opening with a date then a place in capitals), or a date on a short line of its own in the 300 characters after the headline (the title before its " | Site" tail). Not any date in the text: an event, a deadline or a © year is not when the page was written, and a future date never is (a workforce head's GRCC news page, one run, read as undated)."""
     if not text: return ""
     today = today or dt.date.today()
     for m in _DATELINE.finditer(text):
         if (d := _past(m, today)): return d
     for m in _PLACE_DATE.finditer(text):
         if (d := _past(m, today)): return d
-    for m in _PUBLISHED_AT.finditer(text):   # a line of its own that says when: "PUBLISHED 5:00 PM CT Sep. 06, 2026" under Spectrum News's byline, past a menu of 2,500 characters and with no headline in the text (Griffith, rung 6z12zzzzzzt)
+    for m in _PUBLISHED_AT.finditer(text):   # a line of its own that says when: "PUBLISHED 5:00 PM CT Sep. 06, 2026" under Spectrum News's byline, past a menu of 2,500 characters and with no headline in the text
         if (d := _past(m, today)): return d
     for head in _heads(title):
         i = text.find(head)
@@ -263,7 +263,7 @@ def text_date(text, title="", today=None):
             for line in text[i + len(head): i + len(head) + 300].split("\n"):   # a date line of its own ("Published on: January 27, 2015"), not a date inside a sentence ("join us on Mar. 3")
                 m = _TEXT_DATE.search(line)
                 if m and len((line[:m.start()] + line[m.end():]).split()) <= 4 and (d := _past(m, today)): return d
-                n = _NUM_DATE.search(line)   # a byline's US numeric date: "Lori Trimmier | 8/31/2026" under SPC's story (fnwords119 review)
+                n = _NUM_DATE.search(line)   # a byline's US numeric date: "Alex Doe | 8/31/2026" under SPC's story
                 if n and len((line[:n.start()] + line[n.end():]).split()) <= 4:
                     try: x = dt.date(int(n.group(3)), int(n.group(1)), int(n.group(2)))
                     except ValueError: continue
@@ -276,7 +276,7 @@ EVENT_PATH = re.compile(r"/(?:events?|calendar)/[^/?#]+", re.I)
 
 
 def event_date(url, ld_items, text, title="", today=None):
-    """The day an event page's event is on, if it has passed: a JSON-LD Event's startDate, or on an /event/ address the date on a short line of its own just under the headline ("AI in the Job Search\n\nSeptember 25, 2024\n\n@\n\n1:00 pm"). An event page's words are about the event, so they are as old as it, not as old as the day it was posted: Beth Mitchell's Forsyth Works page was dated by its datePublished 2024-07-30 for her talk of 2024-09-25 (fnwords135 review). A coming event says nothing yet about when it was held, so the posting date stays. '' if none."""
+    """The day an event page's event is on, if it has passed: a JSON-LD Event's startDate, or on an /event/ address the date on a short line of its own just under the headline ("AI in the Job Search\n\nSeptember 25, 2024\n\n@\n\n1:00 pm"). An event page's words are about the event, so they are as old as it, not as old as the day it was posted: Alex Doe's Forsyth Works page was dated by its datePublished 2024-07-30 for her talk of 2024-09-25. A coming event says nothing yet about when it was held, so the posting date stays. '' if none."""
     today = (today or dt.date.today()).isoformat()
     for it in ld_items or []:
         if re.search(r"Event\b", str(it.get("@type", ""))) and (d := parse_date(str(it.get("startDate", "")))):
@@ -329,14 +329,14 @@ def fold(s):
     return " ".join("".join(c for c in s if not unicodedata.combining(c)).casefold().replace("’", "'").split())
 
 
-INSTITUTION_DOC = re.compile(r"\b(?:strategic plan|board (?:(?:of )?(?:regents|trustees|governors|directors) )?(?:(?:regular|special) )?(?:books?|packets?|minutes|agendas?|meeting minutes|reports?)|annual reports?|master plan|fact ?book|self[ -]?study|accreditation report|president(?:s| s) reports?)\b")   # a whole college's plan, board book or report: Moraine Valley's 2025-2030 Strategic Plan (Pappageorge) and Oakton's September 2026 board book (Rodriguez), both WEAK in the deans3-1r5 review (6z12zzzzzzb); a board of regents' or trustees' minutes too (Tulsa CC's April 2024 minutes stood undated as Selden's signal, 6z12zzzzzzu1); a president's report too: Central Piedmont's September 2026 one verified Colson (workforce AVP) on its college-wide acceptable use policy for AI, a passage that names neither her nor her unit (6z12zzzzzzu1b); a president's board report too: Foothill's "Board Reports" page ran a teacher-training AI item beside a workforce item that thanks Ong (workforce VP), and the AI words of one item stood as her signal (deans3-1r70 review, 6z12zzzzzzzn)
+INSTITUTION_DOC = re.compile(r"\b(?:strategic plan|board (?:(?:of )?(?:regents|trustees|governors|directors) )?(?:(?:regular|special) )?(?:books?|packets?|minutes|agendas?|meeting minutes|reports?)|annual reports?|master plan|fact ?book|self[ -]?study|accreditation report|president(?:s| s) reports?)\b")   # a whole college's plan, board book or report: Moraine Valley's 2025-2030 Strategic Plan (workforce head A) and Oakton's September 2026 board book (an executive), both WEAK in a review; a board of regents' or trustees' minutes too (Tulsa CC's April 2024 minutes stood undated as workforce head B's signal); a president's report too: Central Piedmont's September 2026 one verified its workforce AVP on its college-wide acceptable use policy for AI, a passage that names neither her nor her unit; a president's board report too: Foothill's "Board Reports" page ran a teacher-training AI item beside a workforce item that thanks workforce head D (workforce VP), and the AI words of one item stood as her signal
 def institution_doc(url, title=""):
     """The words that make a page a whole-institution document (INSTITUTION_DOC, read in its title and its address), or ''."""
     m = INSTITUTION_DOC.search(" ".join(re.findall(r"[a-z]+", fold(f"{title} {urllib.parse.unquote(urllib.parse.urlsplit(url or '').path)}"))))
     return m.group(0) if m else ""
 PRINTED_DATE = re.compile(r"\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:(\d{1,2}),?\s+)?(20\d\d)\b", re.I)
 def printed_date(text):
-    """The first past date a document prints in its text, its cover's ("September 15, 2026", "June 2024" as its 1st), or ''. Not the latest: Oakton's September 2026 board book prints a later November date in an item. A plan or board book is dated by what it prints, not its upload folder: Moraine Valley's plan, "approved at the June 2024 board meeting", sat under wp-content/uploads/2026/03 and was taken as a signal of 2026-03-24 (deans3-1r5 review, 6z12zzzzzzb)."""
+    """The first past date a document prints in its text, its cover's ("September 15, 2026", "June 2024" as its 1st), or ''. Not the latest: Oakton's September 2026 board book prints a later November date in an item. A plan or board book is dated by what it prints, not its upload folder: Moraine Valley's plan, "approved at the June 2024 board meeting", sat under wp-content/uploads/2026/03 and was taken as a signal of 2026-03-24."""
     today = dt.date.today()
     for m in PRINTED_DATE.finditer(text or ""):
         try: x = dt.date(int(m.group(3)), MONTHS.index(m.group(1)[:3].lower()) + 1, int(m.group(2) or 1))
@@ -346,7 +346,7 @@ def printed_date(text):
 
 
 def doc_date(page, url=""):
-    """A whole-institution document's printed date (institution_doc, printed_date) when its page shows no date of its own, or '': Tulsa CC's April 2024 Board of Regents minutes, at an address with no folder date, verified Selden on an undated signal (6z12zzzzzzu1). Ahead of the address's upload folder, as signal_page_date takes it."""
+    """A whole-institution document's printed date (institution_doc, printed_date) when its page shows no date of its own, or '': Tulsa CC's April 2024 Board of Regents minutes, at an address with no folder date, verified a workforce head on an undated signal. Ahead of the address's upload folder, as signal_page_date takes it."""
     page = page or {}
     if page.get("date") or not institution_doc(url or page.get("final_url") or page.get("url") or "", page.get("title", "")): return ""
     return printed_date(page.get("text", ""))
@@ -355,7 +355,7 @@ def doc_date(page, url=""):
 
 CATALOG_YEAR = re.compile(r"(?<!\d)(20\d\d)\s*[-\u2013/]\s*(?:20)?(\d\d)\s+(?:academic\s+)?catalog\b|\bcatalog\s*[:,]?\s*(20\d\d)\s*[-\u2013/]\s*(?:20)?(\d\d)(?!\d)", re.I)
 def catalog_date(page, today=None):
-    """An undated catalog's academic year, from its header ("2026-2027 Catalog" in the title or the page's first lines), as the start of that year (August 1, or January 1 while August is still to come), or '': CCM's catalog staff page lists Bell under its 2026-2027 header and no date, so she stood on an undated page (1r18 review shape 3, rung 6z12zzzzzzu10). Only a pair of years one apart, and only when the page has no date of its own."""
+    """An undated catalog's academic year, from its header ("2026-2027 Catalog" in the title or the page's first lines), as the start of that year (August 1, or January 1 while August is still to come), or '': CCM's catalog staff page lists a workforce head under its 2026-2027 header and no date, so she stood on an undated page. Only a pair of years one apart, and only when the page has no date of its own."""
     import datetime as dt
     page = page or {}
     if page.get("date"): return ""
@@ -380,7 +380,7 @@ FILE_YEAR = re.compile(r"(?<!\d)(?:[01]\d(?:[0-3]\d)?)?(20\d\d)(?:[01]\d(?:[0-3]
 FILE_SPAN = re.compile(r"(?<!\d)(20\d\d)[-_\u2013](\d\d)(?!\d)")   # "2025-26": the later year, when it is the next one
 DOC_DAYS = 365
 def old_document(page, url="", today=None):
-    """The date or year of a document file (a PDF, a Word or slide file) written more than 12 months before `today`, or ''. A document stays as it was on the day it was made, so its list of officers is no proof that one still holds the post: Lone Star's LSCConvocation2022WEB.pdf verified Smith's title in 2026, after his successor had started (deans3-1r68 and 1r69 reviews, WRONG in both). Its own date counts first, then the last year its address names, as that year's end; an address year gives way to a full date of the last 12 months in the text, a file replaced at its old address."""
+    """The date or year of a document file (a PDF, a Word or slide file) written more than 12 months before `today`, or ''. A document stays as it was on the day it was made, so its list of officers is no proof that one still holds the post: Lone Star's LSCConvocation2022WEB.pdf verified an officer's title in 2026, after their successor had started. Its own date counts first, then the last year its address names, as that year's end; an address year gives way to a full date of the last 12 months in the text, a file replaced at its old address."""
     page = page or {}
     url = url or page.get("final_url") or page.get("url") or ""
     path = urllib.parse.unquote(urllib.parse.urlsplit(url).path)

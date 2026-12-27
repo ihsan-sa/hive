@@ -282,25 +282,29 @@ def board_posts():
     except OSError: k = (str(BOARD), 0, 0)
     if k not in _WATCH_BOARD: _WATCH_BOARD.clear(); _WATCH_BOARD[k] = jsonl(BOARD)
     return _WATCH_BOARD[k]
-_HANDED = {}   # the board_posts() list last scanned, and its _handed()
+_HANDED = {}   # the board_posts() list last scanned, and its _handed() and _by_thread()
 def _handed(board): return [(p.get("at", ""), _rkey(p["text"])) for p in board if "**Your rung:**" in (p.get("text") or "")]
+def _by_thread(board):
+    out = {}
+    for p in board: out.setdefault(p.get("thread"), []).append(p)
+    return out
 def watch_fresh(watched, rung_text, board=None):
     """An `on-post:THREAD` rung is due when the person has posted in THREAD after the last keeper brief that handed this rung
     ("**Your rung:** ..."); when no brief has handed it yet, after the newest board post its text cites, or at any person post if it cites none. The board is read again when the file changes: a copy kept from before
     a brief was posted shows that rung as never handed out, and it goes out again."""
     if board is None:
         board = board_posts()
-        if _HANDED.get("board") is not board: _HANDED.update(board=board, posts=_handed(board))
-        handed = _HANDED["posts"]
-    else: handed = _handed(board)
+        if _HANDED.get("board") is not board: _HANDED.update(board=board, posts=_handed(board), by=_by_thread(board))
+        handed, by = _HANDED["posts"], _HANDED["by"]
+    else: handed, by = _handed(board), _by_thread(board)
     key = _rkey(rung_text)[:70]
     last = max((at for at, k in handed if key in k), default="")
     if not last:   # never handed out: a rung that names the post it waits after ("the first note after 11260043152e") counts from that post, not from the thread's first person post (a9323, 11260322f386: a new watch woke a round on a person post from before the rung)
         cited = set(re.findall(r"\b[0-9a-f]{12}\b", rung_text.split("check:")[0]))
         last = max((p.get("at", "") for p in board if p.get("id") in cited), default="") if cited else ""
         if not cited:   # cites none: count from the newest keeper brief in the watched thread, since a round after it wrote the rung (a5fef, 12-02: a fresh watch in fellows-study woke a round on the person's posts from 11-17)
-            last = max((p.get("at", "") for p in board if p.get("thread") == watched and BRIEF.search(p.get("text") or "")), default="")
-    return any(p.get("thread") == watched and str(p.get("from", "")).lower() == "person" and p.get("at", "") > last for p in board)
+            last = max((p.get("at", "") for p in by.get(watched, ()) if BRIEF.search(p.get("text") or "")), default="")
+    return any(str(p.get("from", "")).lower() == "person" and p.get("at", "") > last for p in by.get(watched, ()))
 
 def rounds(board, threads, since):
     """Keeper rounds in these threads since `since` (ISO): one per brief, graded on the last post of the agent that took it. {thread: [work, wait, silent]}"""
@@ -381,6 +385,12 @@ def plan_text(f):
 def write_plan(f, text):
     import plainfile   # plan_text read it first
     plainfile.write_text(f, PROJECTS.parent, text)
+
+def changing(f):
+    """Around the read and the write of one goals.md: `with changing(f): write_plan(f, edit(plan_text(f)))`. Raises an OSError when another edit doesn't end."""
+    if (d := str(Path(__file__).resolve().parent)) not in sys.path: sys.path.append(d)
+    import plainfile
+    return plainfile.changing(f, PROJECTS.parent)
 
 def archived_done(g):
     """Ticked rungs kept in ladder-done.md beside this goals.md: they still count as done."""
@@ -488,7 +498,7 @@ def started(log=None):
 
 def thread_state(board, runs, t, ran=None):
     """Per thread: last agent post (at, from), last person post, running agents. `ran`: the names that have ever run (started(), read when not given)."""
-    st = {}; home = homes(board); ran = started() if ran is None else ran
+    st = {}; home = homes(board); ran = started() if ran is None else ran; work = {}   # work: thread -> its agent posts, read for a build word from the newest back
     for p in board:
         th = p.get("thread") or p.get("id"); s = st.setdefault(th, {"agent_at": "", "agent": "", "person_at": "", "posts": 0, "running": set()})
         s["posts"] += 1
@@ -498,7 +508,10 @@ def thread_state(board, runs, t, ran=None):
         elif f not in NOT_AGENTS and p.get("at", "") >= s["agent_at"]:
             s["agent_at"], s["agent"] = p.get("at", ""), p.get("from")
             if not BRIEF.search(p.get("text", "")) and (HASH_NAME.fullmatch(f) or (home.get(f) == th and f in ran)): s["worker"] = p.get("from")   # a brief has to reach someone: a name that never ran can't be woken
-            if BUILD.search(p.get("text", "")) and not BRIEF.search(p.get("text", "")): s["build_at"] = p.get("at", "")   # who did the thread's work, not who posted its last brief
+            work.setdefault(th, []).append(p)
+    for th, ps in work.items():   # the last post that built something (not a brief): one match a thread, where every post was searched before (1.1 s of each read, 2026-12-27)
+        p = next((p for p in reversed(ps) if BUILD.search(p.get("text", "")) and not BRIEF.search(p.get("text", ""))), None)
+        if p: st[th]["build_at"] = p.get("at", "")
     for r in runs:
         if r.get("thread"): st.setdefault(r["thread"], {"agent_at": "", "agent": "", "person_at": "", "posts": 0, "running": set()})["running"].add(r.get("name"))
     return st
@@ -567,7 +580,7 @@ def goals(t=None):
             if row.get("rung") and not row.get("parked"): row["idle"] = not row["running"] and (row["last_agent_d"] is None or row["quiet_s"] >= FOCUS_IDLE_H * 3600)
         rows.append(row)
     try:   # one focus state for every lookup; a broken focus store leaves the list empty rather than failing hive goals
-        sys.path.insert(0, str(CORE)); import focus as _F; _fst = _F.state(); _fof = lambda th: _F.focus_of(_fst, th)
+        _F, _fst = _focus_state(); _fof = lambda th: _F.focus_of(_fst, th)
     except Exception: _fof = lambda th: None
     nocont = continue_missing(projects, _fof); nopaths = {str(PROJECTS / p / "goals.md") for p, _, _ in nocont}
     for r in rows:
@@ -779,18 +792,27 @@ def _focus_id(thread):
     """The focus a thread is in, by tag first (focus.focus_of). HA-4 2026-11-19: matching only a focus's own thread or id left hive-meta's ladder
     threads (meta-load, meta-reflect ...) with no focus, so their card flags never reached a brief and card_pile_due never fired."""
     try:
-        sys.path.insert(0, str(Path(__file__).parent)); import focus
-        if _FSTATE["st"] is None or time.time() - _FSTATE["at"] > LINT_TTL_S: _FSTATE.update(at=time.time(), st=focus.state())   # 1.3 s a build, once per ladder per starter pass before (112210364131)
-        return focus.focus_of(_FSTATE["st"], thread)
+        focus, st = _focus_state(); return focus.focus_of(st, thread)
     except Exception: return None
+
+def _focus_state():
+    """(core/focus.py, its state), the state built at most once per LINT_TTL_S: 1.3 s a build, once per ladder per starter pass before (112210364131)."""
+    sys.path.insert(0, str(Path(__file__).parent)); import focus
+    if _FSTATE["st"] is None or time.time() - _FSTATE["at"] > LINT_TTL_S: _FSTATE.update(at=time.time(), st=focus.state())
+    return focus, _FSTATE["st"]
 
 _LINT = {"at": 0.0, "items": None}   # at: when lint was last tried, whether or not it answered
 LINT_TTL_S = 300
 _LINT_BUSY = threading.Lock()   # one background lint at a time
 
+def _lint_here():
+    """The card lint in this process, on the focus state and board already read: a `hive focus lint` of its own reads both again (3.6 s of each
+    `hive goals --json`, 2026-12-27). It brings the waits too: "to-do off the list" needs them."""
+    focus, st = _focus_state(); board = board_posts(); return focus.lint(st, board, waits=focus.person_waits(st, board))
+
 def _lint_run():
-    """Run lint once. A failed or timed-out run counts as tried: the last answer stands (or none) until the TTL ends, so it is not paid again per ladder."""
-    try: items = json.loads(subprocess.run(["hive", "focus", "lint", "--json"], capture_output=True, text=True, timeout=30).stdout)
+    """Run lint once: here, or in a process of its own under WHEN_BG, so the starter's loop never shares its time with it. A failed or timed-out run counts as tried: the last answer stands (or none) until the TTL ends, so it is not paid again per ladder."""
+    try: items = json.loads(subprocess.run(["hive", "focus", "lint", "--json"], capture_output=True, text=True, timeout=30).stdout) if WHEN_BG else _lint_here()
     except Exception: items = _LINT["items"]
     _LINT.update(at=time.time(), items=items)
 
@@ -1318,15 +1340,17 @@ def main():
                 if len(ps) != 1: sys.exit(f"{len(ps)} goals.md files run in thread {a.thread}: give --file")
                 f = Path(ps[0]).expanduser()
             else: sys.exit("give --file (a path or project name) or --thread")
-            txt = plan_text(f)
-            if op == "weighed":
-                if not a.section: sys.exit("--weighed needs --section WORDS")
-                new, line = set_weighed(txt, a.section, val, a.replace)
-            else:
-                if not a.rung: sys.exit(f"--{op} needs --rung WORDS")
-                new, line = (edit_rung(txt, a.rung, "redate", a.why or "", date=val) if op == "redate" else edit_rung(txt, a.rung, op, val))
+            with changing(f):
+                txt = plan_text(f)
+                if op == "weighed":
+                    if not a.section: sys.exit("--weighed needs --section WORDS")
+                    new, line = set_weighed(txt, a.section, val, a.replace)
+                else:
+                    if not a.rung: sys.exit(f"--{op} needs --rung WORDS")
+                    new, line = (edit_rung(txt, a.rung, "redate", a.why or "", date=val) if op == "redate" else edit_rung(txt, a.rung, op, val))
+                write_plan(f, new)
         except (ValueError, OSError) as e: sys.exit(str(e))
-        write_plan(f, new); print(f"{op} in {f}:\n{line.strip()}"); return
+        print(f"{op} in {f}:\n{line.strip()}"); return
     if a.tick:
         if not a.rung: sys.exit("--tick needs --rung WORDS")
         post = next((e for e in jsonl(BOARD) if e.get("id") == a.tick), None)
@@ -1338,9 +1362,11 @@ def main():
             th = str(post.get("thread") or "")
             paths = tick_paths(goals()["rows"], th)
             if not paths: sys.exit(f"no goals.md has a ladder in thread {th}: give --file")
-        try: f, new, line = tick_in(paths, a.rung, a.tick)
+        try:
+            f = tick_in(paths, a.rung, a.tick)[0]
+            with changing(f): new, line = tick(plan_text(f), a.rung, a.tick); write_plan(f, new)   # read again: another edit may have landed since
         except (ValueError, OSError) as e: sys.exit(str(e))
-        write_plan(f, new); print(f"ticked in {f}:\n{line.strip()}"); return
+        print(f"ticked in {f}:\n{line.strip()}"); return
     if a.cont:
         try: sys.path.insert(0, str(CORE)); import focus as _F; _fst = _F.state(); fof = lambda th: _F.focus_of(_fst, th)
         except Exception as e: sys.exit(f"focus store unreadable: {e}")

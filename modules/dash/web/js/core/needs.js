@@ -10,7 +10,7 @@
 // all the same. Never on it: a thread archived by hand, a faded or system one, and one the summary dropped as obsolete until the thread said something newer.
 // /api/needs-you is read once here, every five minutes, for every page that wants it (S.needsYou).
 import { S, jget, emit, post, can } from "./store.js";
-import { threadState, isSystemThread, btwParent, displayText, agentLabel, agentish, isAgent, stRead, ASK_FOR, FOR_YOU, isOver, sameAct, stepLine, stepAnswered, gaveWay, yoursIn, answersAsk, yesLine } from "./model.js";
+import { threadState, isSystemThread, btwParent, displayText, agentLabel, agentish, isAgent, stRead, ASK_FOR, FOR_YOU, isOver, sameAct, oneAsk, askOn, lineOf, stepLine, stepAnswered, gaveWay, yoursIn, answersAsk, yesLine } from "./model.js";
 import { seen, IB } from "./inbox.js";
 import { simpleOn } from "./simple.js";
 import { firstSentence, askSentence, mdPlain, short, now, DAY, MIN } from "./format.js";
@@ -321,7 +321,7 @@ function waitingOnNow() {
     for (const w of asks) {
       const posts = postsOf(w), s = bulletAt(posts) || out.find(x => w.card && x.src === "summary" && !x.took && x.focus === w.card.focus && x.text === w.card.text) || saidBySummary(w, out.filter(x => !x.took));   // w.card: the card's line the file says this row covers
       // the chat's own live row for the same ask: at the same post, or saying the same act from another one
-      const l = out.find(x => x.src === "live" && !x.took && (posts.includes(x.post) || (x.th === w.th && ["asks", "foryou"].includes(x.st.key) && sameAct(x.text.replace(/^[^:]{0,60}:\s*/, ""), w.text))));
+      const l = out.find(x => x.src === "live" && !x.took && (posts.includes(x.post) || (x.th === w.th && ["asks", "foryou"].includes(x.st.key) && oneAsk(askOn([x.post], x.text.replace(/^[^:]{0,60}:\s*/, "")), askOn(posts, w.text)))));
       if (s) { toBullet(s, w); if (l) { drops(l); absorb(s, l); } }
       else if (l && posts.includes(l.post)) { l.took = true; absorb(l, w); }
       else { if (l) { drops(l); absorb(w, l); } out.push(w); }
@@ -528,8 +528,8 @@ export function openHere(th) {
 /** Whether this post's ask is put away: by its own post, or by its words as another row of the list. One put away as the summary's row hangs on that row's post, often the message that
  *  started the work, and one put away as a card's line on the line, in its project's name: that row is among this conversation's own (waitsIn). A put-away older than the post doesn't count. */
 export function putAwayIn(th, p) {
-  const step = stepLine(p), same = (text, at) => at >= p.t && !!step && sameAct(String(text || "").replace(/^[^:]{0,60}:\s*/, ""), step);
-  return ((S.foci && S.foci.later) || []).some(e => e && (e.key === "p:" + p.id || (e.th === th && same(e.text, (e.at || 0) * 1e3)))) || waitsIn(th).some(x => x.off && (x.w.post === p.id || opensAt(x.w) === p.id || same(x.text, x.off)));
+  const step = stepLine(p), same = (text, at, ...on) => at >= p.t && !!step && oneAsk(askOn(on, String(text || "").replace(/^[^:]{0,60}:\s*/, "")), lineOf(p));
+  return ((S.foci && S.foci.later) || []).some(e => e && (e.key === "p:" + p.id || (e.th === th && same(e.text, (e.at || 0) * 1e3, String(e.key).replace(/^p:/, ""))))) || waitsIn(th).some(x => x.off && (x.w.post === p.id || opensAt(x.w) === p.id || same(x.text, x.off, x.w.post, opensAt(x.w))));
 }
 export const asksThem = st => !st || st.key === "asks" || (st.key === "foryou" && !!st.post && !!stepLine(st.post));   // a question or a For you step, or a row of the summary's or a bar's; not an unread reply, nor a run that broke
 /** A stop that asked the person (its line "Needs the person: …", post `id` of `th` at `t` ms) and whose ask they, or an agent, put away: nothing of this conversation shows on the

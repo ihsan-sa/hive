@@ -96,4 +96,6 @@ export default {
   "Once this is on, these links open for anyone on the internet who has them. Turn off any you don't want open.": "이 기능을 켜면 이 링크들은 링크를 가진 인터넷의 누구에게나 열립니다. 열어 두고 싶지 않은 것은 끄세요.",
   "Something else answers on the same address too:": "같은 주소에서 다른 것도 응답합니다:",
   "A new address can take up to 10 minutes to open for other people.": "새 주소가 다른 사람에게 열리기까지 최대 10분이 걸릴 수 있습니다.",
+  "Print this page": "이 페이지 인쇄",
+  "Couldn't print": "인쇄하지 못했습니다",
 };

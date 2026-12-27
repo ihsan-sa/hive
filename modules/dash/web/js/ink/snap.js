@@ -12,7 +12,8 @@ import { Sheet, inkBox, inkLayerSvg, liveSheet, sheetTitle, wordsRect, toUnits, 
 // The picture for the agent is built in short pieces with the page free in between, and only while the Pencil rests: built in one
 // go it held the page 0.5 to 0.7 s on a desktop, 2 s and more on the person's iPad, right after Send while they wrote on (live log
 // 22:46:29). breathe(): give the pen its turn, and wait while it is writing (at most 4 s in all).
-let RESTED = 0, FRAMED = 0;
+// Only what the pen does after Send counts: the last stroke before it made every Send that came straight after writing wait 0.6 s with nothing to do.
+let RESTED = 0, FRAMED = 0, PRESSED = 0;
 async function breathe(first = false) {
   // a timeout alone let the browser run the next piece straight after, with no frame drawn between (two pieces of 190 and 140 ms
   // made one 0.5 s freeze at 4x CPU): after 30 ms of work, wait for a frame (or 50 ms, when the tab is hidden and frames stop)
@@ -20,7 +21,7 @@ async function breathe(first = false) {
   else await new Promise(r => setTimeout(r, 0));
   const fs = focusSheet(); if (!fs) return;
   if (first) RESTED = performance.now() + 4000;
-  while (performance.now() < RESTED && (fs.penBusy() || fs.cur)) await new Promise(r => setTimeout(r, 120));
+  while (performance.now() < RESTED && (fs.cur || (fs.penBusy() && Math.max(fs.penAt || 0, fs.penNear || 0) > PRESSED))) await new Promise(r => setTimeout(r, 120));
 }
 import { bbox, isLoop } from "./draw.js";
 import { take as stallsTaken, mark, span } from "./stall.js";
@@ -33,7 +34,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
  *  Each sheet is copied before its snapshot is awaited, so ink drawn meanwhile stays pending for the next message. */
 export async function inkPack(th, sids) {
   const v = K.pend(th), files = [], lines = [], packed = {};
-  mark("send"); let stalls = stallsTaken();
+  PRESSED = Date.now(); mark("send"); let stalls = stallsTaken();
   for (const sid of sids || Object.keys(v.sheets)) {
     const q = Object.hasOwn(v.sheets, sid) && v.sheets[sid]; if (!q || (!q.strokes.length && !q.erase.length)) continue;
     const p = { ...q, strokes: q.strokes.slice(), erase: q.erase.slice() };

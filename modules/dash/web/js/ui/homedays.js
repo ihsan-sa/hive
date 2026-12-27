@@ -68,21 +68,22 @@ function words(e) {
 }
 
 /** The section, or null when nothing moved on either day. ps: [{id, name, href, rows, done, waits, loose}] (done: the summary's Lately lines; waits: the
- *  chats that wait on the person, shown above; loose: the chats in no project). */
-export function homeDaysSec(ps, { update = () => {}, parentOf } = {}) {
+ *  chats that wait on the person, shown above; loose: the chats in no project). said is filled with the chats it names, not those behind a button. */
+export function homeDaysSec(ps, { update = () => {}, parentOf, said = new Set() } = {}) {
   const days = homeDays(ps, Date.now(), parentOf);
+  said.clear();
   if (!days.length) return null;
   const line = e => h("li", { "data-key": e.kind + ":" + (e.th || e.text), "data-kind": e.kind },
     h("span", { class: "hd-x" }, ...words(e)), h("time", { class: "meta hd-t", datetime: new Date(e.at).toISOString(), title: exact(e.at) }, clock(e.at)));
   const fold = (key, words) => { const open = HD.all.has(key); return h("button", { type: "button", class: "hd-more", "data-key": "m:" + key, "aria-expanded": String(open), onclick: () => { open ? HD.all.delete(key) : HD.all.add(key); update(); } }, open ? "Show fewer" : words); };
   return h("section", { class: "hd", "data-key": "days", "aria-label": "Today and yesterday" }, days.map(d => {
-    const all = HD.all.has(d.day), top = SHOWN[d.day === "Today" ? 0 : 1], more = d.ps.length - top;
+    const all = HD.all.has(d.day), cut = SHOWN[d.day === "Today" ? 0 : 1], top = d.ps.length === cut + 1 ? cut + 1 : cut, more = d.ps.length - top;   // one project alone takes the button's place, as one chat does
     return h("div", { class: "hd-day", "data-key": "d:" + d.day },
       h("h2", { class: "hd-d" }, d.day),
       h("ul", { class: "hd-ps" }, (all ? d.ps : d.ps.slice(0, top)).map(p => h("li", { class: "hd-p", "data-key": "p:" + p.id },
         h("h3", { class: "hd-n" }, h("a", { href: p.href }, lit(p.name))),
-        h("ul", { class: "hd-ul" }, [...p.lines, ...(HD.all.has(d.day + ":" + p.id) ? p.rest : [])].map(line)),
+        h("ul", { class: "hd-ul" }, [...p.lines, ...(HD.all.has(d.day + ":" + p.id) ? p.rest : [])].map(e => { if (e.th) said.add(e.th); return line(e); })),
         p.rest.length ? fold(d.day + ":" + p.id, `${p.rest.length} more chats`) : null))),
-      more > 0 ? fold(d.day, more === 1 ? "1 more project" : `${more} more projects`) : null);
+      more > 0 ? fold(d.day, `${more} more projects`) : null);
   }));
 }

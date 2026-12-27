@@ -1,5 +1,5 @@
 // What the data means: statuses, the agent card, hive stats, usage pace. Pure reads of the store.
-import { S, OUTSIDE, SYS, getPref, setPref, pressedAnswers } from "./store.js";
+import { S, OUTSIDE, SYS, getPref, setPref, pressedAnswers, DONE_NOTE } from "./store.js";
 import { answersShown } from "../rich/choose_parse.js";
 import { simpleOn, plainName } from "./simple.js";
 import { LOC, money, now, ago, dur, stamp, median, short, mdPlain, bareLinks, firstSentence, onWords, namesNoWork, MIN, HOUR, DAY } from "./format.js";
@@ -1019,56 +1019,96 @@ export const isOver = id => !!(S.over && S.over.has(id));
 const ACT_GLUE = /^(?:the|and|for|you|your|with|from|that|this|then|than|are|was|were|not|but|have|has|had|will|can|its|our|any|all|into|onto|out|off|who|what|when|where|which|there|their|them|they|here|reply|say|whether|tell)$/;   // a pattern, not a string of words: the language check reads those as words of the app
 const actWords = t => new Set((String(t || "").toLowerCase().match(/[a-z][a-z0-9]{2,}|\d+/g) || []).filter(w => !ACT_GLUE.test(w)));
 const actNames = t => (String(t || "").match(/\b(?:[A-Z]{2,}[a-z0-9]*|\d+)\b|(?<=[a-z0-9,;] )[A-Z][A-Za-z0-9]+/g) || []).map(w => w.toLowerCase());
-export function sameAct(a, b) {
-  const A = actWords(a), B = actWords(b); let n = 0; for (const w of A) if (B.has(w)) n++;
-  if (n < 3 || n < 0.3 * Math.min(A.size, B.size)) return false;
-  return !otherNames(a, b, A, B);
+// What a line asks: without how to answer it, and without its "by DATE, else ...". `hive post` asks every line for that clause since 26 December, so two questions with one date shared six words and
+// read as one, and one question asked again with a new date named two numbers and read as two. The line itself when nothing else is left of it. As core/away.py matter and by_dates: change both.
+const MON = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b", AP = "(?:am|pm|a\\.m\\.|p\\.m\\.)(?![a-z])", ZONE = "(?:z|utc|gmt|est|edt|et|local|cet|pst|pdt|toronto|vancouver)\\b";
+const BY = /\b(?:by|before|no later than|deadline(?:\s+is)?|due(?!\s+to\b)(?:\s+(?:by|on|at))?)\b(?:\s|,|~|\b(?:about|around|roughly|approximately|approx|on|at|the|end|of|this|today|tonight|noon)\b)*(?=\d|tomorrow\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)/gi, BY_END = /[;!?\n]|\.(?=\s+[A-Z(]|\s*$)(?<!\b[ap]\.m\.)|\bor\b|\band\b|,\s+(?!\d)/;
+const A_DAY = new RegExp(`\\b20\\d\\d-\\d\\d-\\d\\d(?:[T ]\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*(?:\\+00:00|${ZONE}))?)?|\\b(?:\\d{1,2}\\s+${MON}|${MON}\\s+\\d{1,2}\\b(?!\\s*(?:h|hrs?|hours?|m|mins?|minutes?|d|days?|w|weeks?|x|%)\\b)(?![:\\d]))|(?<![\\d-])(?:1[0-2]|0?[1-9])-[0-3]\\d(?![\\d-])|\\btomorrow\\b`, "gi");
+const A_CLOCK = new RegExp(`(?<![\\d:.])\\d{1,2}(?::\\d{2}(?::\\d{2})?(?:\\s*${AP})?|\\s*${AP})(?:\\s*${ZONE})?`, "gi");
+const ELSE = /(?<!\bone)(?<!\bbody)(?<!thing)(?<!\bwhat)(?<!\bwho)[,;]?\s+(?:or\s+)?else,?\s+(.+?)(?=[.;!?](?:\s|$)|$)/i;
+const HOW = /^\W*(?:may|can|could|should|shall) (?:i|we)\b|(?:\b(?:please|pick|choose|say|press|reply|answer|with|a|your)\s+)*\byes or (?:a )?no\b/gi;
+function byDates(t) {
+  const out = [], ends = (r, bit) => [...bit.matchAll(r)].map(x => x.index + x[0].length);
+  for (const m of t.matchAll(BY)) {
+    const from = m.index + m[0].length, to = from + t.slice(from).split(BY_END, 1)[0].slice(0, 40).length, bit = t.slice(from, t[to] === "." ? to + 1 : to);   // "3:30 p.m." keeps its last dot
+    const days = ends(A_DAY, bit), clocks = ends(A_CLOCK, bit); if (days.length || clocks.length) out.push([m.index, from + (days.length ? Math.max(...days, ...clocks) : clocks[0])]);
+  }
+  return out;
 }
+const MATTER = new Map();   // line -> what it asks: the same few hundred lines are held against each other on every draw
+export function matter(line) {
+  const key = String(line || ""), had = MATTER.get(key); if (had !== undefined) return had;
+  const m = ELSE.exec(key), rest = m ? key.slice(m.index + m[0].length) : ""; let ask = m ? key.slice(0, m.index) : key;
+  const dates = byDates(ask); for (const [a, b] of dates.reverse()) ask = ask.slice(0, a) + " " + ask.slice(b);
+  const cut = (dates.length ? `${ask} ${rest}` : key).replace(HOW, " "), out = /[a-z][a-z0-9]{2,}|\d+/i.test(cut) ? cut : key;
+  if (key.length < 800) { if (MATTER.size > 4000) MATTER.clear(); MATTER.set(key, out); } return out;   // a whole post is held against a line too, seldom
+}
+/** Whether two asks are one question, so one row or one answer stands for both: three words or more shared and 30% of the shorter's, and neither names something (a part, a person, a number)
+ *  where the other names something else. a, b: {text, from: who asked, yes: its `yes:` line, line: the text is that post's own For you line}. Of two such lines two words that are half of the shorter's do too, but another
+ *  agent's has to share five, or nearly all of them: two agents asked in one chat, "May I delete the old compiler files?" and "May I delete my old network card files?", and the second left every
+ *  list with the first one's yes (12261423f683). Never two approvals of different lines. As core/away.py restates and one_ask: change both. */
+export function oneAsk(a, b) {
+  if (a.yes && b.yes && a.yes !== b.yes) return false;
+  const x = matter(a.text), y = matter(b.text), A = actWords(x), B = actWords(y), short = Math.min(A.size, B.size), both = a.line && b.line; let n = 0; for (const w of A) if (B.has(w)) n++;
+  if (!(n >= 3 && n >= 0.3 * short || both && n >= 2 && n >= 0.5 * short) || otherNames(x, y, A, B)) return false;
+  return !a.from || !b.from || a.from === b.from || n >= 5 || n > 0.6 * (A.size + B.size - n);
+}
+/** The same of two lines whose askers aren't known (a card's line, a summary's): their words alone decide. */
+export const sameAct = (a, b) => oneAsk({ text: a }, { text: b });
+/** An ask as oneAsk reads it: its words, with the agent and the `yes:` line of the post it stands on. ids: the posts it can stand on, the first by an agent counts. */
+export const askOn = (ids, text) => { const p = ids.map(id => S.byId[id]).find(p => p && isAgent(p.from)); return p ? { text, from: p.from, yes: yesLine(p), line: text === stepLine(p) } : { text }; };
+export const lineOf = p => ({ text: stepLine(p), from: p.from, yes: yesLine(p), line: true });
 /** Each names something the other doesn't (a part, a person, a number): two steps, however alike they read. */
 const otherNames = (a, b, A, B) => actNames(a).some(w => !B.has(w)) && actNames(b).some(w => !A.has(w));
 /** The `yes:` lines of a text: what an Approve card offers, and what a press on it sends. */
 const yesLines = t => [...String(t || "").matchAll(/^[ \t`>]*((?:yes, standing|withdraw standing|yes):[ \t]*.+)$/gim)].map(m => m[1].replace(/[`\s]+/g, " ").trim().toLowerCase());
 export const yesLine = p => yesLines(p && p.text)[0] || "";
-/** An agent's newer For you line b puts its older one a another way, so one stands for both: the same act, or two words and half of the shorter's (they are one agent's, one after the
- *  other). Never two approvals of different lines. */
-function restates(a, b) {
-  const x = stepLine(a), y = stepLine(b), p = yesLine(a), q = yesLine(b); if (p && q && p !== q) return false;
-  if (sameAct(x, y)) return true;
-  const A = actWords(x), B = actWords(y); let n = 0; for (const w of A) if (B.has(w)) n++;
-  return n >= 2 && n >= 0.5 * Math.min(A.size, B.size) && !otherNames(x, y, A, B);
-}
-/** The person's own messages in a thread, oldest first, with the answers they pressed. Kept until a post arrives in it: this is read for every open ask on each redraw. */
+/** The person's own messages in a thread, oldest first, with what they pressed. Kept until a post arrives in it: this is read for every open ask on each redraw. */
 const MINE = new WeakMap();
 export function yoursIn(d) {
   if (!d) return []; const n = d.posts.length, end = d.posts[n - 1], c = MINE.get(d); if (c && c.n === n && c.end === end) return c.mine;
-  const mine = d.posts.filter(p => p.from === "person" || pressedAnswers(p)); MINE.set(d, { n, end, mine }); return mine;
+  const mine = d.posts.filter(p => p.from === "person" || pressedAnswers(p) || (p.from === "dash" && p.reply_to && DONE_NOTE.test(p.text || ""))); MINE.set(d, { n, end, mine }); return mine;
 }
 /** An agent's older For you line p gave way to its newer one q: q says nothing is needed, or asks for the same step again. Otherwise both stand: an agent asked for an Approve and two
  *  minutes later for some numbers, and the Approve was gone from every list (12231311ede6). As core/away.py. */
-export const gaveWay = (p, q) => !EACH_STANDS.has(p.th) && (!stepLine(q) || restates(p, q));
+export const gaveWay = (p, q) => !EACH_STANDS.has(p.th) && (!stepLine(q) || oneAsk(lineOf(p), lineOf(q)));
 /** Threads where no line stands for another: two sign-ins' lines differ only by name and date. As core/away.py. */
 const EACH_STANDS = new Set(["sign-in-ends"]);
 // Whether a message of the person's answers an ask. Any message after it used to count, so one about something else in the same chat took a live ask off every list (12231311ede6). Read
 // narrowly: an ask left standing is folded by the look within minutes once it is settled (core/asklook.py), and nobody sees one that is hidden by mistake.
 const QUESTION = /\?["')\]]*\s*$|^(?:how|what|why|where|when|who|which|whats|hows|can|could|do i|do we|does|did(?! (?:it|that|them)(?:\W*$|[.,;!]))|is|are|was|will|would|should|shall)\b/i;
 const SAYS = /^(?:y|n|yes|yep|yeah|yup|no(?! (?:idea|clue|longer|worries))|nope|sure|sent|(?:all |already )?done|(?:i )?approved?|den(?:y|ied)|i did (?:it|that|them)|did (?:it|that|them)(?=\W*$|[.,;!])|do it|go(?=\W*$|\s+(?:ahead|for|with)\b)|(?:ok(?:ay)?|k)\W+(?:go|do|done|sent|yes|sure))\b/i, SAYS_SHORT = /^(?:ok(?:ay)?|k)\W*$|^(?:hold|stop|cancel|skip|wait|finished)\b/i;
+const GO = /^(?:ok(?:ay)?|good|great|perfect|cool|fine|alright|sounds good|lgtm)\b[\s,.!]*(?:(?:good|great|perfect|fine|cool|yes|yeah|then|just|please|pls|you can)\b[\s,.!]*)*(?:do|go|publish|send|build|land|ship|merge|post|order|buy|use|keep|start|run|delete|install|add)\b/i;   // "OK good do that", "good, publish it"
 const plainWords = t => String(t || "").toLowerCase().match(/[a-z0-9]+(?:['\u2019.][a-z0-9]+)*/g) || [];
 /** What an agent's post asks of the person, or "": its For you step, or its question to them. */
 const asksOf = p => { if (p.wants === undefined) p.wants = stepLine(p) || (p.men && p.men.includes("person") && asksQuestion(p) ? String(p.text || "") : ""); return isAgent(p.from) ? p.wants : ""; };
+/** Whether a message's first sentence is mostly the ask's own words: three or more that carry meaning, and half of its own. */
+const takesUp = (said, text) => { const A = actWords(said.split(/(?<=[.!?])\s/, 1)[0]), B = actWords(matter(text)); let n = 0; for (const w of A) if (B.has(w)) n++; return n >= 3 && 2 * n >= A.size; };
+/** A message of the person's, read once: its words as one line, whether it asks something back, its `yes:` lines, and whether it can answer an ask at all (`tells`): a question back doesn't,
+ *  nor does another card's `yes:` line. */
+function heard(p) {
+  const shown = displayText(p); if (p.heard && p.heard.shown === shown) return p.heard;
+  const raw = shown.replace(/^reply to message [0-9a-f]+:\s*/i, "").replace(/^\s*(?:@[\w-]+[\s,:]*)+/, ""), said = raw.replace(/\s+/g, " ").trim(), words = plainWords(said), few = words.length <= 4, gave = yesLines(raw);
+  const back = QUESTION.test(said) && (few || !SAYS.test(said));   // "done?" asks; "yes, and when is it ready?" answers
+  return (p.heard = { shown, said, words, few, back, gave, tells: !back && words.length > 0 && (!gave.length || few || SAYS.test(gave[0].replace(/^[^:]*:\s*/, ""))) });   // "yes: do it" and "yes: yes he should" are a plain yes
+}
 /** Whether this message of the person's answers the ask {ids: the posts it stands on, text: its words, t: since when}. It does when it replies to one of them, repeats its `yes:` line, uses
- *  only the ask's own words ("leave them paused"), or opens with a yes, a no or a done. The last two go to the newest ask before it, and a question back is no answer. */
+ *  only the ask's own words ("leave them paused"), or opens with a yes, a no or a done; and their first message since the ask also when it says to go on ("OK good do that") or takes the ask up
+ *  in its own words. All but the first two go to the newest ask before it, or to the ask of the post it replies to. A question back is no answer. As core/away.py for_yous: change both. */
 export function answersAsk(p, { ids = [], text = "", t = 0 } = {}) {
-  const its = ids.filter(Boolean), raw = displayText(p).replace(/^reply to message [0-9a-f]+:\s*/i, "").replace(/^\s*(?:@[\w-]+[\s,:]*)+/, ""), said = raw.replace(/\s+/g, " ").trim(); if (!said) return false;
-  const words = plainWords(said), few = words.length <= 4, back = QUESTION.test(said) && (few || !SAYS.test(said));   // "done?" asks; "yes, and when is it ready?" answers
+  const its = ids.filter(Boolean), { said, words, few, back, gave, tells } = heard(p); if (!said) return false;
   if (p.reply_to && its.includes(p.reply_to) && !back) return true;
-  // a press on Approve sends that card's line: the answer to its own ask and to no other ("yes: do it" and "yes: yes he should" are a plain yes)
-  const gave = yesLines(raw);
-  if (gave.length) { const whole = (its.map(id => (S.byId[id] || {}).text || "").join("\n") + "\n" + text).toLowerCase().replace(/[`\s]+/g, " "); if (gave.some(y => whole.includes(y.slice(0, 80)))) return true; if (!few && !SAYS.test(gave[0].replace(/^[^:]*:\s*/, ""))) return false; }
-  const own = few && words.length > 0 && (h => words.every(w => h.has(w)))(new Set(plainWords(text)));
-  if (back || !own && !SAYS.test(said) && !(few && SAYS_SHORT.test(said))) return false;
+  // a press on Approve sends that card's line, and a word can be pasted from a sentence or a command: the answer to its own ask and to no other. "yes: do it" is a plain yes
+  if (gave.length) { const whole = its.map(id => (S.byId[id] || {}).text || "").join("\n") + "\n" + text, own = yesLines(whole), line = whole.toLowerCase().replace(/[`\s]+/g, " ");
+    if (gave.some(y => (s => own.some(o => o.startsWith(s)) || y.split(" ").length > 4 && line.includes(s))(y.slice(0, 80).replace(/[. ]+$/, "")))) return true; }
+  if (!tells) return false;
+  const ask = askOn(its, text), same = q => its.includes(q.id) || oneAsk(askOn([q.id], asksOf(q)), ask), others = m => { const q = m.reply_to && S.byId[m.reply_to]; return !!q && !!asksOf(q) && !same(q); };
+  if (others(p)) return false;
+  const d = S.threads.get(p.th) || { posts: [] }, first = () => !yoursIn(d).some(m => m.t > t && m.t < p.t && heard(m).tells && !others(m)), own = () => (h => words.every(w => h.has(w)))(new Set(plainWords(text)));
+  if (!SAYS.test(said) && !(few && (SAYS_SHORT.test(said) || own())) && !((GO.test(said) || takesUp(said, text)) && first())) return false;
   // whose yes it is: the newest ask before it
-  const posts = (S.threads.get(p.th) || { posts: [] }).posts; let i = posts.length - 1; while (i >= 0 && posts[i] !== p) i--;
-  for (i--; i >= 0 && posts[i].t > t; i--) { const q = posts[i]; if (its.includes(q.id)) return true; const w = asksOf(q); if (w && !sameAct(w, text)) return false; }
+  let i = d.posts.length - 1; while (i >= 0 && d.posts[i] !== p) i--;
+  for (i--; i >= 0 && d.posts[i].t > t; i--) { const q = d.posts[i]; if (its.includes(q.id) || asksOf(q)) return same(q); }
   return true;
 }
 /** Whether a message of theirs since this post answers its For you step. Kept on the post: a long chat's messages are read once each, not on every draw. */
@@ -1095,6 +1135,10 @@ export function threadState(th, read) {
 const ST_RE = /^(?:(needs the person|blocked|told to stop)|(waiting|done)(?:\s*\([^)]{0,40}\))?):\s*(.*)$/i, ST_TAG = /\s*\(a[0-9a-f]{4,5}\)/g;
 // "Waiting on others", the focus overview's word for it (comms.js FO_GROUPS): a bare "Waiting" can read as waiting on the person, which is "Needs you".
 const ST_KIND = { "needs the person": ["asks", "Needs you"], blocked: ["stuck", "Blocked"], waiting: ["quiet", "Waiting on others"], done: ["done", "Done"], "told to stop": ["ended", "Stopped"] };
+// "Waiting: your answer to question 4" waits on the person, never "on others" (122302574720; a quiz said it after every question, everyday E524)
+// A quiz on a fresh Hive wrote "answer question 2 when you're ready" and "what element is Na?"; read on 17,697 real lines, nothing else changed its word.
+const YOU_FIRST = /^(?:on |for )?(?:you|your|the person)\b|^(?:answer|type|give|send|pick|choose|say) (?:me )?(?:your|question)\b/i, YOU_READY = /\bwhen(?:ever)? you(?:['’]| a)re ready\b/i;
+const onYouSaid = t => YOU_FIRST.test(t) || YOU_READY.test(t.split(/[,;.]/)[0]) || (t.endsWith("?") && !/[.;]/.test(t));
 /** How long a summary's "Needs the person:" line counts as an open ask (needs.js NEEDS_FOR is this). */
 export const ASK_FOR = 7 * DAY;
 /**
@@ -1109,8 +1153,8 @@ export function stRead(text) {
   const lines = String(text || "").split("\n").map(l => l.trim()).filter(Boolean), at = lines.length - 1;
   const last = at < 0 ? "" : lines[at].replace(ST_TAG, "").trim(), m = ST_RE.exec(last);
   if (!m) return { lines, about: lines, state: null, last };
-  const kind = (m[1] || m[2]).toLowerCase(), [key, word] = ST_KIND[kind];
-  return { lines, about: lines.slice(0, at), state: { kind, key, word, tail: m[3].trim(), line: lines[at], full: last }, last };
+  const kind = (m[1] || m[2]).toLowerCase(), [key, word] = ST_KIND[kind], tail = m[3].trim(), onYou = kind === "waiting" && onYouSaid(tail);
+  return { lines, about: lines.slice(0, at), state: { kind, key, word: onYou ? "Your turn" : word, onYou, tail, line: lines[at], full: last }, last };
 }
 /**
  * HA-28d: the newest finished result a summary's lines hold, for the head's second fact (threadStand's detail), or "". Agents write a Done line (or
@@ -1301,20 +1345,19 @@ export function threadStand(th, read, waits) {
   if (end && end.stopped && end.from === "dash" && end.t > at) return out("ended", "Stopped", `You stopped it ${ago(end.t)}`, offAlso);
   // 5. on the list but out of the count: put off, said not needed, or old enough to sit in Stuff to address
   if (off) {
-    // "Waiting: your answer on ..." waits on the person, never "on others": it says so in the list's word (122302574720)
-    const onYou = !!b && b.kind === "waiting" && /^(?:on |for )?your?\b/i.test(b.tail || "");
-    if (b && !asked && !onYou) return b.tail ? out(b.key, b.word, b.tail, offAlso, b.line) : out(b.key, b.word, only, offAlso, only);
+    // a line that waits on the person says so in the list's word (122302574720)
+    if (b && !asked && !b.onYou) return b.tail ? out(b.key, b.word, b.tail, offAlso, b.line) : out(b.key, b.word, only, offAlso, only);
     const text = wsay || (asked ? b.tail : "");
     return out("quiet", off[0], text, off[1], asked && sameWords(wtext || text, b.tail) ? b.line : undefined, off[1]);
   }
   // 6. not on the list: the summary's state line is the newest word. One that asks is no longer open: the person answered, it was dropped as obsolete,
   //    it is over a week old, or (the simple look) the list doesn't read summaries.
-  if (asked) {
+  if (asked || (b && b.onYou && you)) {
     if (you) {
       // what happened to the reply: an agent wrote back, or a run began after it and wrote nothing, or nothing at all
       const last = S.lastByThread[th], ran = !!(last && (last.start || 0) > you.t);
       const then = back ? `${Name(back.from)} wrote back ${ago(back.t)}` : ran ? `${Name(last.name)} picked it up and has written nothing back yet` : "not picked up yet";
-      return out("quiet", "You replied", then, b.tail ? `Asked: ${b.tail}` : detail);
+      return out("quiet", "You replied", then, asked && b.tail ? `Asked: ${b.tail}` : detail);
     }
     // "earlier" only when it is: a summary written within the week asks now, whatever the reason the count doesn't have it
     const word = now() - at < ASK_FOR ? "Asked" : "Asked earlier";

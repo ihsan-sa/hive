@@ -40,4 +40,7 @@ export default {
   "Upload a file from this device into this folder": "Envoyer un fichier de cet appareil dans ce dossier",
   "There is a newer version of this page. It won't have what you typed here.": "Il y a une version plus récente de cette page. Ce que tu as écrit dans celle-ci n'y sera pas.",
   "There is a newer version of this file.": "Il y a une version plus récente de ce fichier.",
+  "Older version of this file": "Version plus ancienne de ce fichier",
+  "Newer version of this file": "Version plus récente de ce fichier",
+  "Newest version of this file.": "Version la plus récente de ce fichier.",
 };

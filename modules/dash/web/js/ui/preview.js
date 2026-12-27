@@ -70,8 +70,10 @@ const pageHref = it => href("page", viewHref(it) + (hashThread() ? "#thread=" + 
 export const isPage = it => it.project != null && !it.kb && !it.id;
 // What opens in the design viewer (preview/design.js): boards, models, chips, traces, Gerbers (one file, or a zip once it is known to be a set), and a table that is a simulation's result (it.design, from a project's designs).
 const DESIGNS = new Set(["kicad", "model3d", "chip", "plot", "gerber"]);
-// It asks the server for drawings, which takes a full sign-in: a guest sees the file itself (a .gltf is drawn from the file alone).
-export const isDesign = it => (!!it.kb || !!it.id) && !it.box && (can("files") || /\.gltf$/i.test(it.name)) && (DESIGNS.has(kindOf(it.name)) || isSet(it) || it.design === "sim" && kindOf(it.name) === "table");
+// It asks the server for drawings, which takes a full sign-in: a guest sees the file itself (a .gltf is drawn from the file alone). On a live chat link
+// the link's own address draws a project's chip layouts and no other kind.
+const guestDraws = it => GUESTPV() && !!it.kb && kindOf(it.name) === "chip";
+export const isDesign = it => (!!it.kb || !!it.id) && !it.box && (can("files") || guestDraws(it) || /\.gltf$/i.test(it.name)) && (DESIGNS.has(kindOf(it.name)) || isSet(it) || it.design === "sim" && kindOf(it.name) === "table");
 /** The same, or a zip nobody has looked inside yet: its card asks (designmeta.js). */
 export const maybeDesign = it => isDesign(it) || maybeSet(it);
 export const keyOf = it => (it.tools === true ? "tools" : it.chat ? "chat:" + it.chat : it.doc ? "doc:" + it.doc : isPage(it) ? "project:" + it.project : it.kb ? "kb:" + it.kb + (it.ref ? "@" + it.ref : "") + (it.box ? "#box=" + it.box : "") + (it.mark ? "#" + it.mark : "") : it.id + "/" + it.name);   // a Python box pinned from the chat (pybox.js) is its own item
@@ -79,7 +81,9 @@ export const keyOf = it => (it.tools === true ? "tools" : it.chat ? "chat:" + it
 const KNOWN = new Map();
 export const remember = it => { KNOWN.set(keyOf(it), it); return it; };
 // What a conversation holds, read from its posts and not only the messages drawn: a folded, held or older message keeps its files here too.
-// files: every attachment (the same name and size again counts once, the newest) and library documents; links: project files and web pages posts name.
+// files: every attachment (the same name and size again, or an agent's changed copy of it, counts once, the newest) and library documents; links: project files and web pages posts name.
+/** What makes two of a conversation's files one file changed: an agent posted it again under the same name (a picture: the same agent). Null for what a person sent. */
+export const verKey = it => !it.id || it.kb || it.doc || it.chat || it.box || !agentish(it.from) ? null : "v:" + String(it.name).toLowerCase() + (kindOf(it.name) === "image" ? " " + it.from : "");
 const NAMED = new WeakMap();   // post -> what its text names, so a redraw doesn't reread every message
 export const shelfThread = () => { const m = /^#comms\/([^/?]+)/.exec(location.hash); return m ? decodeURIComponent(m[1]) : null; };
 export function threadShelf(drawn = true) {
@@ -88,7 +92,11 @@ export function threadShelf(drawn = true) {
   const put = (map, k, v) => { map.delete(k); map.set(k, v); };   // named again: it moves to the newest end
   posts.forEach((p, seq) => {
     if (p.ev) return;
-    for (const f of p.files || []) { const it = remember({ id: p.id, name: f.name, size: f.size, from: p.from, t: p.t }); it.seq = seq; attached.add(keyOf(it)); put(files, f.name + " " + f.size, it); }
+    for (const f of p.files || []) {
+      const it = remember({ id: p.id, name: f.name, size: f.size, from: p.from, t: p.t }), k = verKey(it) || f.name + " " + f.size; it.seq = seq; attached.add(keyOf(it));
+      if (verKey(it)) it.vers = ((files.get(k) || {}).vers || 0) + 1;
+      put(files, k, it);
+    }
     if (!NAMED.has(p)) NAMED.set(p, linksNamed(p.text));
     for (const l of NAMED.get(p)) {
       if (l.url) put(links, l.url.replace(/\/$/, ""), { url: l.url, name: l.title || l.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""), host: l.host, by: p.from, seq });
@@ -111,7 +119,9 @@ export function threadFiles() { return shelfOpens(threadShelf()); }
 const fsize = n => (n == null ? "" : n >= 1048576 ? fix((n / 1048576), 1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " kB" : n + " B");
 
 // ---- the panel ----
-const WMIN = 340, KEY = "pv.w", MODE = new Map();   // MODE: file key -> "src" (the source), or for a note "text" or "edit"; none is the usual view
+const WMIN = 340, KEY = "pv.w", MODE = new Map();   // MODE: file key -> "src" (the source), or for a note "text", "edit" or "" (pages); none is the usual view
+// The view a file is in. A note nobody has picked a view for opens as text on a phone: a Letter page shrunk to 390 px has letters 6 px high.
+const modeOf = it => MODE.get(keyOf(it)) ?? (SHEET.matches && kindOf(it.name) === "md" ? "text" : "");
 const maxW = () => Math.max(WMIN, innerWidth - 320);
 const clampW = w => Math.max(WMIN, Math.min(maxW(), Math.round(w)));
 // A side chat opens narrower than a file and keeps a width of its own once you drag it.
@@ -140,10 +150,10 @@ function grip() {
 }
 
 function mark() {
-  const k = previewKey();
+  const k = previewKey(), as = k && P.items[P.i].as;   // as: the short path in the post, when the file was found by it (nearby)
   // the head's Files button says whether its list is open (design pass 12-18 item 11: a screen reader heard only "Files"); comms.js draws it with the same state
   for (const b of document.querySelectorAll(".cm-files")) b.setAttribute("aria-expanded", String(!!(P.root && P.list)));
-  for (const el of document.querySelectorAll("[data-pv-key]")) el.toggleAttribute("data-pv-on", el.dataset.pvKey === k);
+  for (const el of document.querySelectorAll("[data-pv-key]")) el.toggleAttribute("data-pv-on", el.dataset.pvKey === k || !!as && el.dataset.pvKey === "kb:" + as);
   dispatchEvent(new CustomEvent("previewchange", { detail: k }));   // a pinned Python box folds or comes back in the chat (pybox.js)
   addr();
 }
@@ -217,21 +227,36 @@ function newerOf(it) {
   }
   return null;
 }
+/** Every copy of this file an agent posted in its conversation, oldest first; [] when there is one. */
+function versionsOf(it) {
+  const p0 = it && it.id && !it.kb && S.byId && S.byId[it.id], k = p0 && verKey({ ...it, from: p0.from }), out = []; if (!k) return out;
+  for (const p of (S.threads.get(p0.thread) || {}).posts || []) if (!p.ev) for (const f of p.files || []) {
+    const x = { id: p.id, name: f.name, size: f.size, from: p.from, t: p.t }; if (verKey(x) === k) out.push(remember(x));
+  }
+  return out.length > 1 ? out : [];
+}
 // It is said above the file, not swapped in: a page may hold what you typed. The line goes between the head and the body, so the page under it isn't moved or loaded again.
 function newerNote() {
   if (!P.root) return;
-  const it = P.list ? null : P.items[P.i], nw = newerOf(it), old = P.root.querySelector(":scope > .pv-newer"), k = nw && keyOf(it) + ">" + keyOf(nw);
+  const it = P.list ? null : P.items[P.i], nw = newerOf(it), old = P.root.querySelector(":scope > .pv-newer, :scope > .pv-vers");
+  const all = it ? versionsOf(it) : [], at = all.findIndex(x => keyOf(x) === keyOf(it)), k = at >= 0 ? keyOf(it) + ">" + all.length : nw && keyOf(it) + ">" + keyOf(nw);
   if (old && old._k === k) return;
-  const had = old && old.contains(document.activeElement); if (old) old.remove();
-  if (!nw) return;
+  const had = old && old.contains(document.activeElement) && document.activeElement.className; if (old) old.remove();
+  if (!nw && at < 0) return;
   const page = kindOf(it.name) === "html";
   const b = h("button", { type: "button", class: "dv-link", onclick: () => {
     const now = newerOf(P.items[P.i]) || nw, all = postItems(now.id); if (!all) return;
     openPreview(all, Math.max(0, all.findIndex(x => x.name === now.name))); if (P.root) P.root.focus({ preventScroll: true });
   } }, "Show the latest");
-  const el = h("p", { class: "dv-note pv-newer", "data-tone": "warn", role: "status" },
-    h("span", null, page ? "There is a newer version of this page. It won't have what you typed here." : "There is a newer version of this file."), b);
-  el._k = k; P.head.after(el); if (had) b.focus({ preventScroll: true });
+  // Its older copies are behind arrows, with the count the chat gives the same page (rich/artifact.js)
+  const step = (d, cls, name, mark) => h("button", { type: "button", class: "msg-ver-b " + cls, "aria-label": name, disabled: at + d < 0 || at + d >= all.length, onclick: () => {
+    if (!leaveOk()) return; P.items = P.items.with(P.i, all[at + d]); show(P.i, true); } }, mark);
+  const nav = at < 0 ? null : h("span", { class: "msg-ver-n", role: "group", "aria-label": tr(`Version ${at + 1} of ${all.length}`) },
+    step(-1, "pv-vo", page ? "Older version of this page" : "Older version of this file", "\u2039"), h("span", { class: "meta" }, `${at + 1} / ${all.length}`), step(1, "pv-vn", page ? "Newer version of this page" : "Newer version of this file", "\u203a"));
+  const el = h("p", { class: "dv-note " + (nw ? "pv-newer" : "pv-vers"), "data-tone": nw ? "warn" : "quiet", role: "status" }, nav,
+    h("span", null, !nw ? (page ? "Newest version of this page." : "Newest version of this file.") : page ? "There is a newer version of this page. It won't have what you typed here." : "There is a newer version of this file."), nw ? b : null);
+  el._k = k; P.head.after(el);
+  if (had) (["pv-vo", "pv-vn"].filter(c => had.includes(c)).map(c => el.querySelector("." + c + ":not(:disabled)"))[0] || el.querySelector("button:not(:disabled)")).focus({ preventScroll: true });
 }
 
 // The Edit tab with unsaved text: anything that would replace or close it asks first (and a reload or a closed tab, the browser's own question).
@@ -267,7 +292,7 @@ export function openBeside(it) {
 // all: on a phone, the whole list (the library and the project folders too) instead of the chat's own panel, which is that sheet there.
 export function openFiles(auto, all, stay) {   // stay: drawn again for the conversation now on screen, by no press of yours
   if (!leaveOk()) return;
-  if (auto !== true) { try { localStorage.removeItem(offKey()); } catch (e) {} }   // opened by hand: it opens by itself again
+  if (auto !== true && !GUESTPV()) { try { localStorage.removeItem(offKey()); } catch (e) {} }   // opened by hand: it opens by itself again
   if (auto !== true) P.asked = shelfThread();   // you asked for it here: it stays in this conversation, however little it has to say (autoFiles)
   document.documentElement.toggleAttribute("data-has-pvauto", !!auto);   // before the page is laid out again: the page's own watcher says it a moment later, and a column narrowed in between lost its place in the messages
   shell(stay);
@@ -430,7 +455,7 @@ const TYPE = { image: "Image", svg: "Drawing", video: "Video", audio: "Sound", p
   spice: "Circuit", code: "Code", text: "Text", kicad: "KiCad design", model3d: "3D model", gerber: "Gerber file", guide: "Assembly guide" };
 export const typeOf = name => TYPE[kindOf(name)] || "File";
 function header(it, r) {
-  const n = P.items.length, k = keyOf(it), src = MODE.get(k) === "src";
+  const n = P.items.length, k = keyOf(it), src = modeOf(it) === "src";
   const who = it.from ? (it.from === "person" ? "you" : it.from) : null;
   const when = it.t ? stamp(it.t) : null;
   const meta = [tr(it.box ? "Python box" : typeOf(it.name)), fsize(it.size), it.kb ? it.kb.replace(/\/[^/]*$/, "") : who ? "from " + who + (when ? ", " + when : "") : when].filter(Boolean).join(" · ");
@@ -442,12 +467,12 @@ function header(it, r) {
   const here = it.kb ? 0 : threadFiles().length;
   // A note (Markdown) shows as pages, as flowing text, or (a note or project file this sign-in may change) in an editor: Page · Text · Edit.
   const views = r && r.md ? [["", "Page"], ["text", "Text"], r.editable && !it.ro ? ["edit", "Edit"] : ["src", "Source"]] : r && r.source ? [["", "Preview"], ["src", "Source"]] : [["", "Preview"]];
-  const cur = views.some(v => v[0] === (MODE.get(k) || "")) ? MODE.get(k) || "" : "";
+  const cur = views.some(v => v[0] === modeOf(it)) ? modeOf(it) : "";
   const tabs = r && r.source || here > 1 ? h("div", { class: "pv-tabs", role: "group", "aria-label": "Show" },
     views.map(([m, t]) => h("button", { type: "button", class: "pv-tab", "data-v": m || "page", "aria-pressed": String(m === cur), onclick: () => {
-      if (m === (MODE.get(k) || "")) return;
+      if (m === modeOf(it)) return;
       if (!leaveOk()) return;
-      if (m) MODE.set(k, m); else MODE.delete(k); show(P.i, true);
+      MODE.set(k, m); show(P.i, true);
     } }, t)),
     here > 1 ? h("button", { type: "button", class: "pv-tab pv-here", "aria-pressed": "false", title: "This conversation's files", onclick: () => openFiles() }, `All files here · ${here}`) : null) : null;
   // The footer: where the file is, in mono, and Copy path.
@@ -463,12 +488,12 @@ function header(it, r) {
     : Object.assign(headEnd({ open: openOf(it), link: () => it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href }), { _k: k });
   P.head.replaceChildren(
     h("div", { class: "pv-t" },
-      GUESTPV() ? null : button("All files", () => openFiles(), { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
+      GUESTPV() && !(S.app.guest.kb || []).length ? null : button("All files", () => openFiles(), { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
       h("b", { class: "pv-badge", "data-kind": kindOf(it.name) }, badgeOf(it.name)),
       h("div", { class: "pv-n" }, switcher(it), meta ? h("span", { class: "meta" }, meta) : null),
       n > 1 ? h("span", { class: "pv-nav" },
         button("Previous file", () => show(P.i - 1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-prev" }),
-        h("span", { class: "meta" }, `${P.i + 1} / ${n}`),
+        versionsOf(it).length > 1 ? null : h("span", { class: "meta" }, `${P.i + 1} / ${n}`),   // its versions have the one count (E523)
         button("Next file", () => show(P.i + 1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-next" })) : null,
       end),
     h("div", { class: "pv-a" }, tabs, it.kb ? h("span", { class: "meta pv-live", title: "This panel shows the file's newest version and updates itself" }, "") : null,
@@ -490,6 +515,7 @@ function header(it, r) {
         URL.revokeObjectURL(P.blob); P.blob = a.href = URL.createObjectURL(new Blob([ed._ed.text()], { type: "text/plain" }));
       } }, "Download") : null,
       dl && it.dlno ? h("span", { class: "meta pv-dlno", role: "status" }, it.dlno) : null,
+      r?.node?._print ? button("Print", e => P.body.querySelector(".pv-page")?._print?.(e.currentTarget), { size: "s", kind: "quiet", cls: "pv-print", title: "Print this page" }) : null,
       kindOf(it.name) === "html" && can("post") && !GUESTPV() ? button("Share", () => sharePageFile(it), { size: "s", kind: "quiet", cls: "pv-share", title: "Share this page: a link that opens just this page, running" }) : null,
       kindOf(it.name) === "html" && matchMedia("(max-width:699px)").matches && !(GUESTPV() && it.kb) ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: pageHref(it), title: "Open full screen" }, "Open") : null));   // a phone: a page opens full screen inside the app, with a way back (views/page.js)
   if (was && document.activeElement !== was) {   // moved or drawn anew: the kept button, or the new head's control of the same kind
@@ -524,6 +550,31 @@ function saveAs(it, r) {
       item("PDF", m => m.savePdf(it.name, doc())), item("Word (.doc)", m => m.saveWord(it.name, doc())), item("Markdown (.md)", () => import("../preview/docexport.js").then(m => m.saveMarkdown(it.name, textNow(r))))));
 }
 
+// An agent often writes only the end of a project file's path (tools/a.py, in projects/x), and nothing is there. Then the server looks in the folders the
+// post names, and after that in all its conversation names, the newest first, and answers with the file if just one fits (dash.py kb_near).
+const TOPS = ["projects", "kb", "modules", "core", "tools", "investigations"];   // ROOTS in core/fullpath.py
+function* foldersIn(posts) {
+  const seen = new Set();
+  for (const p of posts) for (const w of String(p.text || "").split(/[^\w\/.@+~-]/)) {
+    const all = w.split("/"), i = all[0] === "~" ? 1 : w.startsWith("/home/") ? 3 : 0; if (all.length < i + 2 || !TOPS.includes(all[i])) continue;
+    const at = all.slice(i, i + 16), end = at.length - 1; at[end] = at[end].replace(/\.\.?\.?$/, "");   // a full stop, or three, after the path
+    if (/\.[a-z]/i.test(at[end].slice(at[end].lastIndexOf(".")))) at.pop();   // the file itself
+    for (let n = at.length; n > (at[0] === "core" || at[0] === "kb" ? 0 : 1); n--) { const d = at.slice(0, n).join("/"); if (at[n - 1] && !seen.has(d)) { seen.add(d); yield d; } }
+  }
+}
+async function nearby(it, signal) {
+  if (GUESTPV() || !it.kb || it.ref || it.sought) return null;
+  it.sought = true;   // once for each press: live() asks again every few seconds
+  const by = S.byId[it.post], posts = (S.threads.get(by ? by.th : shelfThread()) || {}).posts || [], own = by || posts[it.seq];
+  for (const from of [own ? [own] : [], posts.slice().reverse()]) {
+    const q = KB_API + "open?path=" + encodeURIComponent(it.kb); let ask = q;
+    for (const d of foldersIn(from)) { ask += "&in=" + encodeURIComponent(d).replaceAll("%2F", "/"); if (ask.length > 4000) break; }
+    const r = ask === q ? null : await fetch(ask, { cache: "no-store", signal }).catch(() => null);
+    if (r && r.ok) { const d = await r.json(); return d.path === it.kb ? { ...it } : { ...it, kb: d.path, as: it.kb }; }
+  }
+  return null;
+}
+
 // A project file stays live: while it is open the panel asks for it again every few seconds and redraws when it changed,
 // keeping your place. The head says when it last changed.
 const LIVE_MS = 3000;
@@ -538,6 +589,10 @@ function live(it, my, known) {
     try {
       const r = await fetch(KB_API + "open?path=" + encodeURIComponent(it.kb), { cache: "no-store" });
       if (my !== P.seq) return;
+      if (r.status === 404 && !known.t) {   // a picture, a PDF or a page: what reads as text was looked for in show()
+        const at = await nearby(it, P.ctl && P.ctl.signal); if (my !== P.seq || !P.root || P.list) return;
+        if (at) { P.items[P.i] = at; return show(P.i, true); }
+      }
       if (r.ok) {
         const d = await r.json();
         if (known.t && (d.t !== known.t || d.size !== known.size)) {
@@ -548,7 +603,7 @@ function live(it, my, known) {
             P.live = setTimeout(tick, LIVE_MS); return;
           }
           const top = P.body.scrollTop, m = await import("../preview/render.js");
-          const x = await m.render(it, { source: MODE.get(keyOf(it)) === "src", mode: MODE.get(keyOf(it)) });
+          const x = await m.render(it, { source: MODE.get(keyOf(it)) === "src", mode: modeOf(it) });
           if (my !== P.seq || !P.root || P.list) return;
           header(it, x); P.body.replaceChildren(x.node); P.body.scrollTop = top; P.mk && P.mk.refresh && P.mk.refresh();
           const w2 = P.head.querySelector(".pv-live"); if (w2) { w2.textContent = tr("changed just now"); w2.dataset.fresh = ""; setTimeout(() => w2.isConnected && delete w2.dataset.fresh, 4000); }
@@ -599,8 +654,9 @@ function openOf(it) {
 // The file name is a switcher, like the title of Claude's artifact view: it lists the files you can move between here (the
 // ones opened together, then the rest of this conversation's) and opens the one you pick.
 function switcher(it) {
-  const k = keyOf(it), seen = new Set(), list = [];
-  for (const x of [...P.items, ...threadFiles()]) { const kx = keyOf(x); if (!seen.has(kx)) { seen.add(kx); list.push(x); } }
+  const k = keyOf(it), seen = new Set(P.items.filter(x => x.as).map(x => "kb:" + x.as)), list = [];
+  const mine = new Set(P.items.map(verKey).filter(Boolean));   // an older copy open here stands for its file: the newest is a press away, not a second line
+  for (const x of [...P.items, ...threadFiles().filter(x => !mine.has(verKey(x)))]) { const kx = keyOf(x); if (!seen.has(kx)) { seen.add(kx); list.push(x); } }
   const name = h("span", { class: "pv-fn", title: it.label || it.name }, it.label || it.name);
   if (list.length < 2) return name;
   const menu = h("div", { class: "pv-menu menu", role: "menu", hidden: true }), sc = scrim(() => shut());
@@ -655,9 +711,11 @@ async function show(k, sure) {
       if (own = isDesign(it)) { P.root.dataset.kind = "design"; ownHead(it); }
     }
     const m = await import("../preview/render.js");
-    r = await m.render(it, { source: MODE.get(keyOf(it)) === "src", mode: MODE.get(keyOf(it)), signal: P.ctl.signal });
+    r = await m.render(it, { source: MODE.get(keyOf(it)) === "src", mode: modeOf(it), signal: P.ctl.signal });
   } catch (e) {
-    if (e && e.name === "AbortError") return;
+    if (e && e.name === "AbortError" || my !== P.seq) return;
+    const at = e && e.status === 404 ? await nearby(it, P.ctl && P.ctl.signal) : null; if (my !== P.seq || !P.root || P.list) return;
+    if (at) { P.items[P.i] = at; return show(P.i, true); }
     r = { node: h("div", { class: "pv-err" }, h("p", null, tr("Couldn't show this file") + ": " + tr(String(e && e.message || e))),
       it.kb && GUESTPV() ? null : it.kb ? h("a", { class: "btn", "data-size": "s", href: "#knowledge/" + encodeURIComponent(it.kb) }, "Open in Knowledge") : h("a", { class: "btn", "data-size": "s", href: fileHref(it), download: it.name }, "Download it")) };
   }
@@ -794,6 +852,7 @@ addEventListener("keydown", e => {
 }, true);
 addEventListener("hashchange", () => {
   if (P.root && P.list && !/^#comms\/./.test(location.hash)) { closePreview(); if (sideOn()) autoFor = null; return; }   // the chat's own panel is there again when you come back
+  if (P.root && location.hash.split("?")[0] === "#comms/~new") { const l = P.list; closePreview(); if (l && sideOn()) autoFor = null; return; }   // New chat is a clean page: the old chat's file took half of it (everyday E522)
   if (P.root && P.list && SHEET.matches) { closePreview(); return; }   // a phone's sheet covers the page: a chat opened from it is behind it
   const it = P.root && !P.list && P.items[P.i];
   if (it && it.doc && hashThread() !== it.thread) { closePreview(); return; }   // its notes are for the conversation it was opened from
@@ -819,7 +878,7 @@ document.addEventListener("click", e => {
   const a = e.target.closest && e.target.closest("a.ref[data-kind=kbfile]");
   if (!a || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  const kb = a.dataset.pvKb; openPreview([{ kb, name: kb.split("/").pop(), ...(a.dataset.pvMark ? { mark: a.dataset.pvMark } : {}) }], 0);   // #mark=U3&net=GND: what an agent points at in a KiCad file
+  const kb = a.dataset.pvKb, post = a.closest("article.msg")?.dataset.key; openPreview([{ kb, name: kb.split("/").pop(), post, ...(a.dataset.pvMark ? { mark: a.dataset.pvMark } : {}) }], 0);   // #mark=U3&net=GND: what an agent points at in a KiCad file
 });
 
 // A file link in a message (markdown.js draws them with data-pv-key) opens here, with the message's other file links as Prev/Next.

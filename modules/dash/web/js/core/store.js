@@ -9,13 +9,14 @@ export const OUTSIDE = new Set(["person", "hives"]);
 export const SYS = new Set(["starter", "dash", "anon", "all", "400", "mention", "name"]);
 /** The person's pressed answers to an agent's questions, which the dash posts for them (dash.py answers_line; rich/choose.js): their own words, whoever carried them. */
 export const ONE_TAP = /^Answer: ([\s\S]+?)\. The person pressed this choice /;   // a card's one-tap choice (dash.py focus_do, later.choice)
+export const DONE_NOTE = /^✓ Done\. The person pressed Done /;   // Done on a card
 export const pressedAnswers = p => p.from === "dash" && (ONE_TAP.test(p.text || "") || /^\s*My answers:\n/.test(p.text || "") && /\n\(The person pressed these answers[^\n]*Not a signed message\.\)\s*$/.test(p.text));
 
 // Which of the two apps this browser last saw (/api/app "app"): the first paint draws that shell in the moment before the server answers. A browser with nothing remembered draws the app's, with no pages in its bar (pending), since it can't know yet which pages this Hive shows.
 const lastApp = () => { try { return localStorage.getItem("appRoute"); } catch (e) { return null; } };
 export const S = {
   app: { route: "open", can: null, app: lastApp() !== "0", pending: lastApp() === null, setup: null },
-  live: null, usage: null, projects: null, agentCosts: null, helpers: null, helpersLive: null, threadNames: {}, threadMeta: {}, over: new Set(), shown: [], threadStatus: {}, waitsIn: {}, agentStatus: {},
+  live: null, usage: null, projects: null, agentCosts: null, helpers: null, helpersLive: null, threadNames: {}, threadMeta: {}, opened: {}, over: new Set(), shown: [], threadStatus: {}, waitsIn: {}, agentStatus: {},
   posts: [], byId: {}, threads: new Map(), off: 0, boardStart: null,
   sessions: [], lastByThread: {}, lastSess: {}, open: {}, byOut: {}, woke: {}, toHeir: {}, logOff: 0, logStart: null, history: false,
   agents: new Set(), killed: {}, limited: [], limitedSess: new Set(), limitedNow: new Set(), limitedUntil: {}, limitedScope: {}, diedNow: new Set(), cut: {},
@@ -135,8 +136,37 @@ export const keep = (k, v) => { try { const o = keptAll(); if (v == null) delete
 export const KEPT_NOTE = "Kept from before the page was loaded again. It isn't saved yet.";
 
 // ---- ingest ----
-const ledgerAdd = (r, words) => { r.lc = words.join(" ").toLowerCase(); S.ledger.push(r); };
-const boardRow = (r, words) => { r.b = 1; ledgerAdd(r, words); };   // a row made from a board post: dropped and remade when older posts arrive
+// S.ledger has a row for every post and event there ever was, and only the Ledger page (and its TV tile) shows them, 20 to 300 at a time. A row
+// holds what it is made from; its words (parts) and what a search looks in (lc) are made when read. Ready-made, they were 106 of the 282 MB the
+// board and the log took in every tab (2026-12-26).
+const lower = words => words.join(" ").toLowerCase();
+class LogRow {
+  constructor(r, e) { this.t = r.t; this.kind = r.kind; this.parts = r.parts; this.e = e; }   // e: the words a search finds it by, one string
+  get lc() { return this.e.toLowerCase(); }
+}
+class RunRow {   // an agent started or ended: s its session, exit the failure's number
+  constructor(t, kind, s, name, end, exit) { this.t = t; this.kind = kind; this.s = s; this.name = name; this.end = end; this.exit = exit; }
+  get parts() {
+    const s = this.s, th = s && s.thread, tail = [th ? " in " : "", th ? { th } : ""];
+    if (this.end) return [{ a: this.name }, this.kind === "trouble" ? ` failed (exit ${this.exit})` : " ended", ...tail];
+    const by = s.from, known = by && by !== "anon", re = s.resumed;
+    return [known ? { a: by } : "", known ? (re ? " woke " : " started ") : (re ? "Woke " : "Started "), { a: this.name }, ...tail];
+  }
+  get lc() { const s = this.s, th = (s && s.thread) || ""; return lower(this.end ? [this.kind === "trouble" ? "failed" : "ended", this.name, th] : ["started woke", this.name, s.from || "", th]); }
+}
+class PostRow {   // a row made from a board post: dropped and remade when older posts arrive
+  constructor(p, opens) { this.p = p; this.t = opens ? p.t : p.t + 0.5; this.opens = opens; }   // opens: the row that says this post began its thread
+  get b() { return 1; }
+  get kind() { return this.opens ? "thread" : SYS.has(this.p.from) ? "hive" : "post"; }
+  get post() { return this.opens ? undefined : this.p; }
+  get tos() { return this.p.men.filter(m => m !== "new"); }
+  get parts() {
+    const p = this.p, th = p.th; if (this.opens) return ["New thread ", { th }, " from ", { a: p.from }];
+    const tos = this.tos;
+    return [{ a: p.from }, tos.length ? " → " : " in ", ...(tos.length ? tos.flatMap((m, i) => (i ? [", ", { a: m }] : [{ a: m }])) : [{ th }]), tos.length ? " in " : "", tos.length ? { th } : ""];
+  }
+  get lc() { const p = this.p; return lower(this.opens ? ["new thread", p.th, p.from] : [p.from, p.th, ...this.tos, String(p.text).slice(0, 600)]); }
+}
 const LOGTEXT = { delivered: "had queued posts handed to it mid-run", kill_dropped: "had its queued wakes dropped after a kill", model_set: "was moved to another model from its panel", paced: "start was paced", provider_held: "waits for its provider", fallback_held: "waits: no fallback has room", unknown_mention: "was mentioned, but nobody has that name", free_spawn_ignored: "tried to start agents from a free model; ignored", reaped: "was ended by the starter after going quiet", moved: "moved to another login", login_rejected: "hit a rejected login", helper: "started as a helper: the agent asked was busy",
   // An event that isn't here or below gets no row: the rest is the starter's own bookkeeping (wakes, warm starts, tidying), and log.jsonl keeps it.
   died: "stopped unexpectedly", launch_failed: "couldn't start", wake_failed: "couldn't be woken", line_stop: "stopped: its login is near its limit", fallback_back_to_claude: "went back to Claude", stopped_by_hand: "was stopped by hand",
@@ -164,15 +194,14 @@ function logRow(e, t) {
 function ingestLog(items) {
   for (const e of items) {
     const t = Date.parse(e.at);
-    const r = logRow(e, t); if (r) ledgerAdd(r, [e.event, e.name || "", e.thread || "", e.by || ""]);
+    const r = logRow(e, t); if (r) S.ledger.push(new LogRow(r, [e.event, e.name || "", e.thread || "", e.by || ""].join(" ")));
     if (e.event === "start") {
       S.limitedNow.delete(e.session); // resumed: limitedSess keeps the history, limitedNow means still stopped
       S.diedNow.delete(e.session);
       const s = { out: e.out ? String(e.out).split("/").pop().replace(/\.jsonl$/, "") : null, name: e.name, session: e.session, start: t, end: null, exit: null,
         thread: e.thread, from: e.from, post: e.post, resumed: !!e.resumed, heirOf: e.heir_of || null, model: e.model || null, effort: e.effort || null, harness: e.harness || null, provider: e.provider || null, login: e.login || null };
       S.sessions.push(s); if (e.thread) S.lastByThread[e.thread] = s; S.lastSess[e.name] = s; S.open[e.name + e.session] = s; S.agents.add(e.name);
-      const by = e.from, re = !!e.resumed, known = by && by !== "anon";
-      ledgerAdd({ t, kind: "agent", parts: [known ? { a: by } : "", known ? (re ? " woke " : " started ") : (re ? "Woke " : "Started "), { a: e.name }, e.thread ? " in " : "", e.thread ? { th: e.thread } : ""] }, ["started woke", e.name, by || "", e.thread || ""]);
+      S.ledger.push(new RunRow(t, "agent", s, e.name));
       if (s.out) S.byOut[s.out] = s;
       if (e.post) for (const id of new Set([e.post, ...(e.joined || [])])) (S.woke[id] ||= []).push(s);   // a start can take several waiting posts at once: each of them reached it (12240244c4d5)
     } else if (e.event === "end") {
@@ -181,8 +210,7 @@ function ingestLog(items) {
       // A run the person stopped (-15, or -9 when it didn't go at once) is their own doing too, and so is any run ended by the same signal: 143, not a failure.
       const handed = e.exit === -9 && s && s.byStarter, exit = handed || e.exit === -15 || e.by === "person_killed" ? 143 : e.exit;
       if (s) { s.end = t; s.exit = exit; delete S.open[e.name + e.session]; }
-      const th = s && s.thread, bad = exit && exit !== 143;
-      ledgerAdd({ t, kind: bad ? "trouble" : "agent", parts: [{ a: e.name }, bad ? ` failed (exit ${exit})` : " ended", th ? " in " : "", th ? { th } : ""] }, [bad ? "failed" : "ended", e.name, th || ""]);
+      const bad = exit && exit !== 143; S.ledger.push(new RunRow(t, bad ? "trouble" : "agent", s, e.name, true, exit));
     } else if (e.event === "woken" || e.event === "reaped") { const s = S.open[e.name + e.session]; if (s) s.byStarter = true; }
     else if (e.event === "killed") S.killed[e.name] = t;
     // what the starter did about a Stop and send, by its post (core/starter.py): the message's receipt says no more than this
@@ -232,10 +260,8 @@ function ingestBoard(items) {
     S.posts.push(p); S.byId[p.id] = p;
     let d = S.threads.get(th);
     if (!d) { d = { name: th, posts: [], who: new Set(), first: p.t, last: p.t }; S.threads.set(th, d);
-      boardRow({ t: p.t, kind: "thread", parts: ["New thread ", { th }, " from ", { a: p.from }] }, ["new thread", th, p.from]); }
-    const tos = p.men.filter(m => m !== "new");
-    boardRow({ t: p.t + 0.5, kind: SYS.has(p.from) ? "hive" : "post", post: p, parts: [{ a: p.from }, tos.length ? " → " : " in ", ...(tos.length ? tos.flatMap((m, i) => (i ? [", ", { a: m }] : [{ a: m }])) : [{ th }]), tos.length ? " in " : "", tos.length ? { th } : ""] },
-      [p.from, th, ...tos, String(p.text).slice(0, 600)]);
+      S.ledger.push(new PostRow(p, true)); }
+    S.ledger.push(new PostRow(p));
     d.posts.push(p); d.last = p.t; if (OUTSIDE.has(p.from) || pressedAnswers(p)) d.lastYou = p.t; if (!SYS.has(p.from)) d.who.add(p.from);
   }
 }
@@ -468,10 +494,12 @@ const answered = k => { if (S.waitsIn[k]) return; S.waitsIn[k] = true; S.ver++; 
 /** The person's pins, archive and titles for threads (/api/thread-meta), kept beside the board. */
 export async function loadThreadMeta() {
   try {
-    const v = await jget("/api/thread-meta"), over = v["~over"] || []; delete v["~over"];   // the For you lines that are over (dash.py over_asks), sent along with the marks
+    const v = await jget("/api/thread-meta"), over = v["~over"] || [], opened = v["~opened"] || {}; delete v["~over"]; delete v["~opened"];   // the For you lines that are over (dash.py over_asks), sent along with the marks
     const gone = over.length !== S.over.size || over.some(id => !S.over.has(id));
     if (gone) S.over = new Set(over);
-    if (gone || JSON.stringify(v) !== JSON.stringify(S.threadMeta)) { S.threadMeta = v; S.ver++; emit({ names: true }); }
+    const looked = JSON.stringify(opened) !== JSON.stringify(S.opened);   // when each chat was last open, on any device (core/answers.js)
+    if (looked) S.opened = opened;
+    if (gone || looked || JSON.stringify(v) !== JSON.stringify(S.threadMeta)) { S.threadMeta = v; S.ver++; emit({ names: true }); }
   } catch (e) {}
   answered("meta");
 }

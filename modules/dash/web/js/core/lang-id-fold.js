@@ -31,7 +31,6 @@ const say = (n, k, x, w) => N(n, k) + (x === "between agents" ? " antar-agen" : 
 const fold = (h, n, k, x, w) => (h ? "Sembunyikan " : "") + say(n, k, x, w);
 export default {
   ...W,
-  "1 more project": "1 proyek lagi",
   "All projects": "Semua proyek",
   "Today and yesterday": "Hari ini dan kemarin",
   "What moved today and yesterday, by project. Click a project's name for the whole picture.": "Yang bergerak hari ini dan kemarin, per proyek. Klik nama proyek untuk melihat semuanya.",

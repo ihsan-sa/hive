@@ -95,10 +95,11 @@ def no_strike(text):
         parts[i] = re.sub(r"(?<![\w/~])~[^\s`&]*", _code_token, parts[i])
     return "".join(parts)
 
-# Times in the reader's zone (the person, 11281425e250: "all user facing times in their timezone"). Agents write UTC
-# ("19:45Z", "14:30 UTC", "2026-11-28T19:45Z", "19:45–20:15 UTC"); Slack's date token shows each reader their own clock,
-# with the time as written as the fallback. Same pattern as the dash's web/js/core/localtime.js: a time without a date
-# is the instance nearest the post's own time; not after a letter, digit, dot, dash or a clock's colon.
+# Times in the reader's zone (the person, 11281425e250: "all user facing times in their timezone"). Slack's date token shows each reader their own
+# clock, with the time as written as the fallback. The core's localtime.py finds the times, as the app's page does: UTC and Toronto times, ranges, the
+# day where it changes. The pattern below is for when it can't be asked (an older core) or won't say (a Hive on UTC): UTC times only ("19:45Z",
+# "14:30 UTC", "2026-11-28T19:45Z", "19:45–20:15 UTC"); a time without a date is the instance nearest the post's own time; not after a letter, digit,
+# dot, dash or a clock's colon.
 UTC_TIME = re.compile(r"(?<![\w.\-])(?<!\d:)(?:(?:(\d{4})-)?(\d{2})-(\d{2})[T ])?([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?"
                       r"(?:\s?[–-]\s?([01]?\d|2[0-3]):([0-5]\d))?(?:Z(?!\w)|\s?(?:UTC|GMT)\b)(?![+-]\d)")
 
@@ -108,8 +109,17 @@ def _slack_date(t, ref, src):
     return f"<!date^{int(t)}^{fmt}|{src}>"
 
 
+def _core_times(text, at):
+    """The core's own reading (localtime.py, beside modules/), or None."""
+    try:
+        if (core := str(Path(__file__).resolve().parents[2] / "core")) not in sys.path: sys.path.append(core)
+        import localtime
+        return localtime.slack_times(text, at)
+    except Exception: return None
+
+
 def slack_times(text, at=None):
-    """UTC times outside code and links as Slack date tokens. at is the post's ISO time; run after escaping."""
+    """The UTC and Toronto times outside code and links as Slack date tokens. at is the post's ISO time; run after escaping."""
     try: ref = dt.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() if at else time.time()
     except (AttributeError, ValueError): ref = time.time()
     day = 86400
@@ -131,7 +141,7 @@ def slack_times(text, at=None):
 
     parts = CODE.split(text)
     for i in range(0, len(parts), 2):
-        parts[i] = UTC_TIME.sub(one, parts[i])
+        told = _core_times(parts[i], at); parts[i] = UTC_TIME.sub(one, parts[i]) if told is None else told
     return "".join(parts)
 
 

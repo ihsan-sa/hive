@@ -555,6 +555,7 @@ export default {
   "At risk": "À risque",
   "On track": "Va bien",
   "Waiting on others": "Attend les autres",
+  "Your turn": "À toi",
   "Done": "Terminé",
   "No state yet": "Pas encore d'état",
   "Not in a focus": "Hors focus",

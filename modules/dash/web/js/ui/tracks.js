@@ -178,7 +178,7 @@ export function stateOf(s, waits, lr, last) {
   if (k === "ended") return "stopped";
   if (k === "nobody") return "waiting";   // the person wrote and nobody has picked it up
   // quiet, but owed: waits on others, the person's reply that no agent has answered yet, or an ask the needs list doesn't count
-  if (k === "quiet") return s.word === "Waiting on others" || s.word === "Asked" || (s.word === "You replied" && !/wrote back/.test(s.text || "")) ? "waiting" : "quiet";
+  if (k === "quiet") return s.word === "Waiting on others" || s.word === "Your turn" || s.word === "Asked" || (s.word === "You replied" && !/wrote back/.test(s.text || "")) ? "waiting" : "quiet";
   if (k === "done" && s.word === "Done") return "done";
   if (s && k !== "done" && k !== "nobody") return "quiet";
   // no stand that says, or a quiet one: the latest result, if it is the last thing in the chat

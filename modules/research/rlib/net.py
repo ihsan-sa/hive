@@ -4,15 +4,21 @@ from pathlib import Path
 
 UA = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 MAX_BYTES = 12_000_000
+MAX_PDF_BYTES = 60_000_000   # a PDF cut short has no words in it, and a yearly report with photos is often over MAX_BYTES
 MAX_HOPS = 6
 MAX_SECONDS = 90   # for one whole reply, however slowly it drips
 HOST_GAP = 1.0   # seconds between two requests to one host
-HOST_GAPS = {"news.google.com": 0.5}   # (bing.com at 0.5 s was tried twice and reverted: step 2e, deans3-1r35, no faster while lite set the pace; step 2g, deans3-1r37, 128 searches left but 7 verified against 9 and 57 failed ddg searches against 30) (lite.duckduckgo.com at 0.5 s was tried, step 2d, deans3-1r34: ddg refusals 19 -> 72 of ~600 searches, so it stays at HOST_GAP) hosts with a shorter gap than HOST_GAP (never a longer one: tests set HOST_GAP 0). 6z12zzzzzzzg: in deans3-1r31 news.google.com and lite.duckduckgo.com each ran at the 1 s gap for the whole hunt, and Google News is the one of the two that serves its search feed and its link decodes from the same host
+HOST_GAPS = {"news.google.com": 0.5}   # (bing.com at 0.5 s was tried twice and reverted: in run A, no faster while lite set the pace; in run B, 128 searches left but 7 verified against 9 and 57 failed ddg searches against 30) (lite.duckduckgo.com at 0.5 s was tried in run C: ddg refusals 19 -> 72 of ~600 searches, so it stays at HOST_GAP) hosts with a shorter gap than HOST_GAP (never a longer one: tests set HOST_GAP 0). In run D news.google.com and lite.duckduckgo.com each ran at the 1 s gap for the whole hunt, and Google News is the one of the two that serves its search feed and its link decodes from the same host
 ALLOW_PRIVATE = False   # the tests' local server turns this on; nothing else does
 
 
 class Refused(Exception):
     """The URL may not be fetched at all (a local address, a blocked org, not http)."""
+
+
+class TooBig(ValueError):
+    """A PDF over MAX_PDF_BYTES: half of one can't be read, so none of it is kept."""
+    def __init__(self): super().__init__(f"a PDF too big to read (over {MAX_PDF_BYTES // 1_000_000} MB)")
 
 
 def denied_orgs():
@@ -189,7 +195,7 @@ _opener = urllib.request.build_opener(_NoRedirect, _HTTPHandler, _HTTPSHandler)
 _gate_lock, _gate = threading.Lock(), {}
 
 
-GATE_WAIT = {}   # host -> [seconds requests spent waiting for their turn, requests]: what the per-host gap costs a run, searches and page reads alike (6z12zzzzzzzg: deans3-1r29's Google News decodes took 16.5 s a page, and how much of that was this gate was a guess)
+GATE_WAIT = {}   # host -> [seconds requests spent waiting for their turn, requests]: what the per-host gap costs a run, searches and page reads alike (one run's Google News decodes took 16.5 s a page, and how much of that was this gate was a guess)
 WAITED = threading.local()   # WAITED.secs: this thread's gate wait so far, so a fetch can say how much of its time was the gate
 
 
@@ -206,7 +212,7 @@ def _wait_turn(host):
 
 
 def gate_free_at(host):
-    """When the host's gate next lets a request through (time.monotonic(); 0 for a host not yet asked). A caller with two hosts for one ask picks the sooner (6z12zzzzzzzg step 2f)."""
+    """When the host's gate next lets a request through (time.monotonic(); 0 for a host not yet asked). A caller with two hosts for one ask picks the sooner."""
     with _gate_lock: return _gate.get(host, 0)
 
 
@@ -226,22 +232,31 @@ class Resp:
         except (LookupError, UnicodeError): return self.body.decode("utf-8", "replace")
 
 
+def is_pdf(body):
+    """By its first bytes, whatever the server calls it: some send a PDF as text/html or octet-stream."""
+    return body[:1024].lstrip(b"\xef\xbb\xbf\0 \t\r\n").startswith(b"%PDF-")
+
+
 def _read_body(r, headers, deadline):
-    """At most MAX_BYTES, within the deadline. A reply shorter than it promised is an error, not a page."""
-    chunks, size = [], 0
+    """At most MAX_BYTES, within the deadline; a PDF is read whole up to MAX_PDF_BYTES, and past that it is TooBig. A reply shorter than it promised is an error, not a page."""
+    chunks, size, want = [], 0, headers.get("content-length", "")
+    want = int(want) if want.isdigit() else 0
+    pdf, cap = "application/pdf" in headers.get("content-type", "").lower(), MAX_BYTES
     read = getattr(r, "read1", r.read)
-    while size < MAX_BYTES:
+    while True:
+        if size >= MAX_BYTES and cap == MAX_BYTES and (pdf or is_pdf(chunks[0])): pdf, cap = True, MAX_PDF_BYTES
+        if pdf and max(want, size) > MAX_PDF_BYTES: raise TooBig()
+        if size >= cap + pdf: break   # one byte past the cap tells a PDF that ends there from one that goes on
         if time.monotonic() > deadline: raise TimeoutError(f"the reply took over {MAX_SECONDS} s")
-        c = read(min(65536, MAX_BYTES - size))
+        c = read(min(65536, cap + pdf - size))
         if not c: break
         chunks.append(c); size += len(c)
-    want = headers.get("content-length", "")
-    if want.isdigit() and size < min(int(want), MAX_BYTES): raise EOFError(f"the reply stopped at {size} of {want} bytes")
+    if size < min(want, cap): raise EOFError(f"the reply stopped at {size} of {want} bytes")
     return b"".join(chunks)
 
 
 def _unpack(body, enc):
-    """Unpacks no further than MAX_BYTES: a small reply can claim to be gigabytes."""
+    """Unpacks no further than MAX_BYTES (a PDF: MAX_PDF_BYTES): a small reply can claim to be gigabytes."""
     if enc not in ("gzip", "x-gzip", "deflate"): return body
     d = zlib.decompressobj(31 if "gzip" in enc else 15)
     try: out = d.decompress(body, MAX_BYTES + 1)
@@ -249,7 +264,10 @@ def _unpack(body, enc):
         if "gzip" in enc: raise
         d = zlib.decompressobj(-15)   # "deflate" in the wild is often the raw stream, without the header the standard asks for
         out = d.decompress(body, MAX_BYTES + 1)
-    if len(out) > MAX_BYTES: raise ValueError(f"the reply unpacks to over {MAX_BYTES} bytes")
+    if len(out) > MAX_BYTES and is_pdf(out):
+        out += d.decompress(d.unconsumed_tail, MAX_PDF_BYTES + 1 - len(out))
+        if len(out) > MAX_PDF_BYTES: raise TooBig()
+    elif len(out) > MAX_BYTES: raise ValueError(f"the reply unpacks to over {MAX_BYTES} bytes")
     if not d.eof: raise EOFError("the compressed reply stops early")
     return out
 
@@ -429,7 +447,7 @@ def _run_chrome(cmd, timeout):
             if html.strip(): return html, ""
             if b"sandbox" in p.stderr.lower(): break
             if not again: return "", "Chrome returned no page"
-            time.sleep(CHROME_RETRY_PAUSE)   # an empty answer is often Chrome failing at start: 38 of fnwords145's 46 unread Google News links said so, Bentley's among them, and of three tried again, one failed in 1 s and read on the next try
+            time.sleep(CHROME_RETRY_PAUSE)   # an empty answer is often Chrome failing at start: 38 of one run's 46 unread Google News links said so, Bentley's among them, and of three tried again, one failed in 1 s and read on the next try
     return "", "Chrome's sandbox doesn't work on this machine; RESEARCH_CHROME_NO_SANDBOX=1 runs pages without it, if you accept that"
 
 

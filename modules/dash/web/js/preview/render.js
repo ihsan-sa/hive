@@ -2,7 +2,7 @@
 // { node, source, text }: node is what to show; source says a Preview/Source switch makes sense; text (when known) is what Copy copies.
 // Rules, as everywhere in the chat: a file's contents only ever become text nodes, or go to the browser through an element
 // pointed at /files/ (served sandboxed by dash.py). HTML runs only in a sandboxed frame. Nothing is fetched from elsewhere.
-import { h } from "../core/dom.js";
+import { h, tr } from "../core/dom.js";
 import { said, S, can, post } from "../core/store.js";
 import { kindOf, typeOf, fileHref, viewHref, isPage, isDesign } from "../ui/preview.js";
 import { parse } from "../core/router.js";
@@ -57,7 +57,7 @@ function pdfPages(it, signal) {
 async function textOf(it, signal) {
   if (it.kb) {   // a project's file: the Knowledge API's redacted text, cut at 512 kB by the server
     const r = await fetch(KB_API + "open?path=" + encodeURIComponent(it.kb), { cache: "no-store", signal });
-    if (!r.ok) throw new Error(r.status === 404 ? "it isn't there any more, or isn't shown" : r.status === 403 ? "this sign-in can't read project files" : said(r.status));
+    if (!r.ok) throw Object.assign(new Error(r.status === 404 ? "it isn't there any more, or isn't shown" : r.status === 403 ? "this sign-in can't read project files" : said(r.status)), { status: r.status });
     const d = await r.json();
     if (d.type !== "md" && d.type !== "text") return { bin: true, t: "", all: "" };
     return { t: d.text || "", cut: !!d.truncated, all: d.truncated ? null : d.text || "", ver: d.version, editable: !!d.editable && !d.truncated };
@@ -125,17 +125,24 @@ function page(it, signal) {
   const box = door && /^[0-9a-f]{16}$/.test(it.box || "") ? it.box : "";
   const src = () => viewHref(it) + (door ? "#door=" + key : "") + (box ? "&box=" + box + "&theme=" + theme() : "");
   // a pinned box gets the frame name pybox-pin (not in the address) so it fills the panel instead of sizing to its content
-  const make = lazy => h("iframe", { class: "pv-frame", name: box ? "pybox-pin" : null, src: src(), title: it.label || it.name, sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", referrerpolicy: "no-referrer", loading: lazy ? "lazy" : null });
+  const make = lazy => h("iframe", { class: "pv-frame", name: box ? "pybox-pin" : null, src: door ? src() : null, title: it.label || it.name, sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", referrerpolicy: "no-referrer", loading: lazy ? "lazy" : null });
   let fr = make(true);
+  // a page that saves what you tick and type gets it back here as in its message (rich/keepfile.js), and the note says so
+  const kept = h("span", { hidden: true }), load = async f => {
+    if (door) return;
+    const how = await (await import("../rich/keepfile.js")).fillFile(f, it, src()); if (f !== fr) return;
+    kept.hidden = !how; kept.textContent = how ? " " + tr(how === "kept" ? "What you tick and type is kept on this device." : "What you tick and type is gone when you close it.") : "";
+  };
+  load(fr);
   if (door) relay({ get contentWindow() { return fr.contentWindow; } }, door, key, signal);   // whichever frame is shown now
   if (box && signal) { const paint = () => { fr.src = src(); }; addEventListener("themechange", paint, { signal }); DARK.addEventListener("change", paint, { signal }); }   // only the fragment changes: the box keeps its state
   // Reload puts in a new frame: pointing the old one at about:blank and back left it blank when pressed while the page was still
   // loading (the person, 112514142c42: "reload button doesnt always work"); a new frame has nothing in flight to race.
   // The panel's header shows it as an icon by "changed … ago" (ui/preview.js; the person, 11251423d6d2).
-  const reload = () => { const n = make(false); fr.replaceWith(n); fr = n; };
+  const reload = () => { const n = make(false); fr.replaceWith(n); fr = n; load(n); };
   return Object.assign(h("div", { class: "pv-page" },
-    h("div", { class: "pv-note meta" }, h("span", null, door ? "Interactive page, sandboxed: it can't reach this dashboard, only its own practice service." : "Interactive page, sandboxed: it can't reach this dashboard or the network.")),
-    fr), { _reload: reload });
+    h("div", { class: "pv-note meta" }, h("span", null, door ? "Interactive page, sandboxed: it can't reach this dashboard, only its own practice service." : "Interactive page, sandboxed: it can't reach this dashboard or the network.", kept)),
+    fr), { _reload: reload, _print: door ? null : async b => (await import("../rich/keepfile.js")).printFrame(b, fr) });
 }
 
 // ---- notebooks ----

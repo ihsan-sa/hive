@@ -5,7 +5,7 @@ import { S, can, jget } from "../core/store.js";
 import { ago, LOC, now, DAY } from "../core/format.js";
 import { block, button, empty, needFull, pageHeader, section, statusLabel } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
-import { over, orderLink } from "../ui/orderlink.js";
+import { over, orderLink, itemLine, eachOwn } from "../ui/orderlink.js";
 import { cartBlock, cartBusy } from "../ui/ordercart.js";
 export { AD } from "../ui/orderlink.js";
 import { inChatPlace, chatLeave, chatEscape } from "./comms.js";
@@ -41,9 +41,9 @@ function card(o, ctx) {
   const done = over(o), need = o.need_by && !done && !["arrived"].includes(o.state) ? new Date(o.need_by + "T12:00:00") : null;   // integrations rung 48: the day it has to be in hand
   const meta = [needBy(need), o.tracking ? "tracking " + o.tracking : null, o.receipt ? "receipt " + o.receipt : null, lookA() ? null : o.agent, when]
     .filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x]);   // look A: the conversation link says where it came from; the agent's code says nothing more
-  const go = orderLink(o), cart = o.cart && O.v.cart && !done;
+  const go = eachOwn(o) ? null : orderLink(o), cart = o.cart && O.v.cart && !done;
   return block({ title: o.shop || "Order", sub: o.total ? (cart ? `${o.total}, the agent's estimate` : o.total) : null, state: statusLabel(done ? "ended" : TONE[o.state] || "off", lookA() && !done && o.state === "waiting" ? "blocked on you" : o.state_words), key: "order-" + o.id },
-    h("ul", { class: "order-items" }, (o.items || []).map(i => h("li", null, i))),
+    h("ul", { class: "order-items" }, (o.items || []).map(i => h("li", null, itemLine(i, o)))),
     o.why ? h("p", { class: "field-h order-note" }, o.why) : null,
     o.note ? h("p", { class: "field-h order-note" }, o.note) : null,
     cart ? cartBlock(o, O.v, go, () => reread(ctx)) : go ? h("div", { class: "frow" }, go) : null,

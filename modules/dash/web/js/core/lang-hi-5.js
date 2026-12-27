@@ -115,6 +115,7 @@ export default {
   "Likely not needed": "शायद ज़रूरी नहीं",
   "an agent is on this thread now": "अभी इस थ्रेड पर एक एजेंट है",
   "A side conversation, started from": "सहायक की बातचीत, जिसे यहाँ से शुरू किया गया:",
+  "New answer since you last opened it": "आपके पिछली बार खोलने के बाद नया जवाब आया है",
   "You left unsent text in this conversation": "आपने इस बातचीत में बिना भेजा टेक्स्ट छोड़ा है",
   "Important": "महत्वपूर्ण",
   "Pinned to the top": "सबसे ऊपर पिन किया गया",

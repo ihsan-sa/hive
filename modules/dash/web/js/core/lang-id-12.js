@@ -19,6 +19,10 @@ const msgW = (head, mine, who) => {
 };
 const SELF = {
   "This page has no room left to keep more.": "Halaman ini tidak punya ruang lagi untuk menyimpan lebih banyak.",   // rich/keep.js: a chat page that saves too much
+  "What you tick and type is kept on this device.": "Yang Anda centang dan ketik disimpan di perangkat ini.",   // preview/render.js, ui/share.js: pages that save ticks and typing
+  "What you tick and type is gone when you close it.": "Yang Anda centang dan ketik hilang saat Anda menutupnya.",
+  "What you ticked and typed on it stays with you: the page goes out empty.": "Yang Anda centang dan ketik di sana tetap pada Anda: halaman ini dikirim kosong.",
+  "What you tick and type here is gone when you close this page.": "Yang Anda centang dan ketik di sini hilang saat Anda menutup halaman ini.",
   "How to update": "Cara memperbarui",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "Tautan ini sudah dimatikan. Anda masih bisa membaca isinya di sini, tetapi tidak akan ada pesan baru yang masuk.",
   "Can't reach the conversation right now. Trying again…": "Tidak dapat menjangkau percakapan saat ini. Mencoba lagi…",

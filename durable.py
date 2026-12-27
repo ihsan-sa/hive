@@ -1,10 +1,36 @@
 """Writes that a kill, a full disk or a power cut can't turn into a lost message or job (test_faults.py breaks each one on purpose).
 
-append_line: one JSON line onto a shared log such as the board. save_json / load_json: a state file kept in two copies."""
-import concurrent.futures, fcntl, json, os, shutil, sys, time
+append_line: one JSON line onto a shared log such as the board. save_json / load_json: a state file kept in two copies.
+locked: hold a lock from the read of a file to its write, so two writers at once don't undo each other."""
+import concurrent.futures, contextlib, fcntl, json, os, shutil, sys, time
 from pathlib import Path
 
 LOCK_WAIT_S = 10
+
+
+class Busy(OSError):
+    """Another program kept the lock for the whole wait. Nothing was written."""
+
+
+def got_lock(fd, wait=LOCK_WAIT_S):
+    """Take the lock on an open file or folder, waiting WAIT seconds at most. Whether it was got."""
+    end = time.monotonic() + wait
+    while True:
+        try: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); return True
+        except OSError:
+            if time.monotonic() >= end: return False
+            time.sleep(0.02)
+
+
+@contextlib.contextmanager
+def locked(path, wait=None):
+    """Hold PATH's lock for the `with` block, or raise Busy: a stuck holder must not stop everyone after it. PATH is a lock file (made when
+    missing) or a folder. Lock before the read, not just around the write: else the write undoes what another program wrote in between."""
+    fd = os.open(path, os.O_RDONLY | (0 if os.path.isdir(path) else os.O_CREAT) | os.O_CLOEXEC, 0o666)
+    try:
+        if not got_lock(fd, LOCK_WAIT_S if wait is None else wait): raise Busy(f"another program has been writing here for {LOCK_WAIT_S if wait is None else wait:g} seconds, so nothing was changed. Try again in a minute")
+        yield
+    finally: os.close(fd)
 
 
 def append_line(path, obj, wait=LOCK_WAIT_S):
@@ -14,12 +40,7 @@ def append_line(path, obj, wait=LOCK_WAIT_S):
     data = (json.dumps(obj) + "\n").encode()
     fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
     try:
-        end = time.monotonic() + wait
-        while True:
-            try: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); break
-            except OSError:
-                if time.monotonic() >= end: break
-                time.sleep(0.02)
+        got_lock(fd, wait)   # not got: the post goes on without it
         start = os.fstat(fd).st_size
         if start and os.pread(fd, 1, start - 1) != b"\n": data = b"\n" + data
         n, err = 0, None

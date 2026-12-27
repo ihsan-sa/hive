@@ -92,6 +92,8 @@ export default {
     [/^Line (\d+)$/, "Zeile $1"],
     [/^Page (\d+)$/, "Seite $1"],
     [/^Version (\d+)$/, "Version $1"],
+    [/^Version (\d+) of (\d+)$/, "Version $1 von $2"],
+    [/^(\d+) versions$/, "$1 Versionen"],
     [/^Built (.+) from an older text\. Build PDF makes it again\.$/, (_, t) => `${AGO(t).replace(/^./, c => c.toUpperCase())} aus einem älteren Text gebaut. PDF bauen erstellt es neu.`],
     [/^The last PDF that built, (.+), from an older text\.$/, (_, t) => `Das letzte gebaute PDF, ${AGO(t)}, aus einem älteren Text.`],
     [/^(\d+) pages?, built (.+)$/, (_, n, t) => `${n} ${n === "1" ? "Seite" : "Seiten"}, gebaut ${AGO(t)}`],

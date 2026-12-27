@@ -578,6 +578,7 @@ export default {
   "At risk": "En riesgo",
   "On track": "Va bien",
   "Waiting on others": "Esperando a otros",
+  "Your turn": "Te toca",
   "Done": "Hecho",
   "No state yet": "Aún sin estado",
   "Not in a focus": "Sin enfoque",

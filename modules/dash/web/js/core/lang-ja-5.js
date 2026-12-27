@@ -113,6 +113,7 @@ export default {
   "Likely not needed": "不要の可能性が高い",
   "an agent is on this thread now": "今このスレッドにエージェントがいます",
   "A side conversation, started from": "ヘルパーのスレッド。開始元:",
+  "New answer since you last opened it": "前回開いてから新しい返信があります",
   "You left unsent text in this conversation": "このスレッドに未送信のテキストがあります",
   "Important": "重要",
   "Pinned to the top": "先頭に固定済み",

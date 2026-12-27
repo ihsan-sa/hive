@@ -24,7 +24,8 @@ export function reportLoad() {
       // box now (the frame's element, not its contents loaded), marked rootbox so a reading can tell it apart.
       const rb = !document.querySelector(".cp:not(.cp-shell) .cp-box") && !!document.querySelector(".cp-root .rb");
       const chat = BOX() ? performance.now() : null;
-      const body = { ttfb: nav.responseStart, dom: nav.domContentLoadedEventEnd, load: nav.loadEventEnd || performance.now(), boot: t0, ...(chat === null ? { nobox: true } : { chat }), ...(rb ? { rootbox: true } : {}), page: (location.hash.match(/^#[a-z~_-]{1,20}/i) || ["#"])[0], files: res.length, bytes: res.reduce((a, r) => a + (r.transferSize || 0), 0), width: innerWidth, cold: res.length > 20 && res.every(r => r.transferSize > 0), hidden: hid || window.h2LoadHidden === true || document.visibilityState === "hidden" };
+      let zone; try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}   // for the times agents write to the owner (dash.py note_zone)
+      const body = { zone, ttfb: nav.responseStart, dom: nav.domContentLoadedEventEnd, load: nav.loadEventEnd || performance.now(), boot: t0, ...(chat === null ? { nobox: true } : { chat }), ...(rb ? { rootbox: true } : {}), page: (location.hash.match(/^#[a-z~_-]{1,20}/i) || ["#"])[0], files: res.length, bytes: res.reduce((a, r) => a + (r.transferSize || 0), 0), width: innerWidth, cold: res.length > 20 && res.every(r => r.transferSize > 0), hidden: hid || window.h2LoadHidden === true || document.visibilityState === "hidden" };
       post("/api/loadtime", body).catch(() => {});
     };
     let n = 0; const tick = () => { if (BOX() || ++n > 100) send(); else setTimeout(tick, 100); };

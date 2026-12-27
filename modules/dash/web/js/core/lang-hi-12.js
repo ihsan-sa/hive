@@ -18,6 +18,10 @@ const msgW = (head, mine, who) => {
 };
 const SELF = {
   "This page has no room left to keep more.": "इस पेज में और सहेजने की जगह नहीं बची है।",   // rich/keep.js: a chat page that saves too much
+  "What you tick and type is kept on this device.": "आप जो टिक और टाइप करते हैं, वह इस डिवाइस पर सेव रहता है।",   // preview/render.js, ui/share.js: pages that save ticks and typing
+  "What you tick and type is gone when you close it.": "आप जो टिक और टाइप करते हैं, वह इसे बंद करने पर मिट जाता है।",
+  "What you ticked and typed on it stays with you: the page goes out empty.": "आपने इस पर जो टिक और टाइप किया, वह आपके पास ही रहता है: पेज खाली जाता है।",
+  "What you tick and type here is gone when you close this page.": "आप यहाँ जो टिक और टाइप करते हैं, वह यह पेज बंद करने पर मिट जाता है।",
   "How to update": "अपडेट कैसे करें",   // ui/oldapp.js, guest.js (2026-12-10)
   "This link was turned off. You can still read what's here, but no new messages will come in.": "यह लिंक बंद कर दिया गया है। आप यहाँ जो है उसे अब भी पढ़ सकते हैं, लेकिन कोई नया संदेश नहीं आएगा।",
   "Can't reach the conversation right now. Trying again…": "अभी बातचीत तक नहीं पहुँच पा रहे। फिर से कोशिश हो रही है…",

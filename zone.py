@@ -1,21 +1,24 @@
 """The person's clock: one place that says which zone the times written to them are in.
 
-~/.hive/zone holds an IANA name ("America/Vancouver"); change it when they move. The dash reads the same file. Without it, the zone is the
-machine's. Day boundaries on the machine (a goals.md after: date) stay on the machine's clock: this is only for times a person reads or types."""
+~/.hive/zone holds an IANA name ("America/Vancouver"); change it when they move. The dash reads the same file. Without it, the zone is
+the one of the browser the owner last opened the app in (~/.hive/zone.seen, which the dash writes), then the machine's: a new owner in
+Vancouver was written the machine's New York times (goal-to-board run 3b). Day boundaries on the machine (a goals.md after: date) stay
+on the machine's clock: this is only for times a person reads or types."""
 import os
 from zoneinfo import ZoneInfo
 
 FILE = os.path.join(os.path.expanduser("~"), ".hive", "zone")
+SEEN = FILE + ".seen"
 WORDS = {"pacific": "America/Vancouver", "eastern": "America/Toronto", "vancouver": "America/Vancouver", "toronto": "America/Toronto"}   # how a zone is written after a time
 
 
 def name():
-    """The zone's IANA name: HIVE_ZONE (the tests), the file, TZ, then the link /etc/localtime."""
-    def file():
-        try: return open(FILE).read()
-        except OSError: return ""
+    """The zone's IANA name: HIVE_ZONE (the tests), the file, the browser's, TZ, then the link /etc/localtime."""
+    def file(p):
+        try: return open(p).read(80)
+        except (OSError, ValueError): return ""
     def link(): return os.path.realpath("/etc/localtime").partition("/zoneinfo/")[2]
-    for get in (lambda: os.environ.get("HIVE_ZONE"), file, lambda: os.environ.get("TZ"), link):
+    for get in (lambda: os.environ.get("HIVE_ZONE"), lambda: file(FILE), lambda: file(SEEN), lambda: os.environ.get("TZ"), link):
         n = (get() or "").strip()
         if not n: continue
         try: ZoneInfo(n); return n

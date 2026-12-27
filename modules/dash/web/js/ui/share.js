@@ -151,10 +151,12 @@ export const PAGE_MAX = 1000000;
 export async function sharePageDialog({ html, title = "", thread = "", src = "" }) {
   if (typeof html !== "string" || !html.trim()) return confirm({ title: "Share this page", body: ["This page is empty."], ok: "Close", notice: true, onOk: () => {} });
   if (html.length > PAGE_MAX) return confirm({ title: "Share this page", body: ["This page is too big to share (over 1 MB)."], ok: "Close", notice: true, onOk: () => {} });
+  // E518: a page that saves what a person puts in goes out empty, and a link's page has nowhere to keep more: the box says so, and so does the link's page
+  const saves = /\blocalStorage\b/.test(html), linked = saves ? html + `<p style="margin:16px 12px;font:13px/1.4 system-ui,sans-serif">${tr("What you tick and type here is gone when you close this page.")}</p>` : html;
   let base = "", any = "";
   const here = isHere(), localOnly = kind => !base && here && (named(kind) || !any);
   const list = h("div", { class: "sh-links", "aria-label": "Links to this page", hidden: "" });
-  const env = { list, base: () => base, any: () => any, localOnly, update: () => () => ({ page: html }) };
+  const env = { list, base: () => base, any: () => any, localOnly, update: () => () => ({ page: linked }) };
   // E377: links made earlier to this page (same chat, same src, what page) are listed with Update link, which puts this page behind them
   const same = l => !!src && l.what === "page" && l.src === src.trim().slice(0, 200) && (l.thread || "") === (thread || "") && l.kind !== "chat";
   const how = h("div", { class: "sh-how", role: "radiogroup", "aria-label": "Who may open it" });
@@ -194,6 +196,7 @@ export async function sharePageDialog({ html, title = "", thread = "", src = "" 
   const dlg = confirm({
     title: "Share this page", ok: "Make the link", failText: "Not done",
     body: [h("p", { class: "sh-notice" }, tr("The link opens just this page, running as it does here, with nothing of the chat around it. Whoever opens it can see everything on the page and read its code.")),
+      saves ? h("p", { class: "sh-saves" }, tr("What you ticked and typed on it stays with you: the page goes out empty.")) : null,
       how, onlyHere, peopleRow, capRow, list],
     onOk: async () => {
       await got;
@@ -202,7 +205,7 @@ export async function sharePageDialog({ html, title = "", thread = "", src = "" 
       if (mode() === "people" && !emails.trim()) { people.focus(); throw new Error("Add at least one email"); }
       const n = asks && mode() === "people" ? Math.trunc(Number(cap.value) || 0) : 0;
       if (n < 0 || n > 200) { cap.focus(); throw new Error("Questions a day: 0 to 200"); }
-      const l = await post("/api/share-link", { thread, page: html, title, kind: mode(), emails, ...(n ? { model_cap: n } : {}), ...(src ? { src } : {}) });
+      const l = await post("/api/share-link", { thread, page: linked, title, kind: mode(), emails, ...(n ? { model_cap: n } : {}), ...(src ? { src } : {}) });
       const row = linkRowOf(l, env); list.prepend(row); list.hidden = false;
       let copied = false; try { await navigator.clipboard.writeText(linkUrl(l, base, any)); copied = true; } catch {}
       row.querySelector(".sh-url").focus();

@@ -8,8 +8,9 @@ import { figure } from "./figure.js";
 import { sigOf } from "./math.js";
 import { post as apiPost, can } from "../core/store.js";
 import { parse } from "../core/router.js";
-import { slot, adopt, keepFor, keepScript } from "./keep.js";
+import { slot, adopt, keepFrom, hold, keepScript } from "./keep.js";
 import { whoNow, whose } from "../core/offline.js";
+import { STILL, printable, printPress } from "./printpage.js";
 
 const MAX = 1000000, MAX_H = 1200, MIN_H = 80, MSG_MAX = 4000, ST = new Map();
 const stateOf = k => { let s = ST.get(k); if (!s) { ST.set(k, s = { open: false, px: 0, values: null, vb: null }); if (ST.size > 200) ST.delete(ST.keys().next().value); } return s; };
@@ -32,6 +33,8 @@ function nextHeight(st, f, px, vh) {
 }
 
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'";
+/** What goes in front of any page this app frames by hand: no network, nothing from elsewhere. */
+export const SEAL = `<meta http-equiv="Content-Security-Policy" content="${CSP}">`;
 const HELPER = `<script>(()=>{const up=m=>parent.postMessage(Object.assign({hive:1},m),"*");`
   + `const fit=()=>{const d=document.documentElement,s=d.style;s.zoom="";const w=d.scrollWidth,v=d.clientWidth;`
   + `if(v>0&&w>v+1)s.zoom=Math.max(.4,v/w).toFixed(3)};`
@@ -159,15 +162,16 @@ function kit(scheme) {
     + `const pick=()=>cs==="dark"||(cs!=="light"&&q.matches)?P.d:P.l;Object.defineProperty(hive,"color",{get:pick,enumerable:true});hive.dark=()=>pick()===P.d;})();<\/script>`
     + `<script>window.hive&&(${kitDraw})();<\/script>`;
 }
-const docOf = (code, dark, key) => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}">`
-  + `<style>html{color-scheme:${dark ? "dark" : "light"}}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>${HELPER}${keepScript(key)}${kit(dark ? "dark" : "light")}${code}`;
+const docOf = (code, dark, key) => `<!doctype html><meta charset="utf-8">${SEAL}`
+  + `<style>html{color-scheme:${dark ? "dark" : "light"}}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>${HELPER}${STILL}${keepScript(key)}${kit(dark ? "dark" : "light")}${code}`;
 
 // A page in a tab of its own: a small wrapper page from this tab (a blob: address) holding the same sandboxed frame, so the page
 // still runs with no origin and no network. It isn't told the dash's theme or asked for its height: it follows the system, like any page.
 const TABS = new Map();
 const esc = s => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+export const tabPage = (code, keep = "") => `<!doctype html><meta charset="utf-8">${SEAL}<script>window.hive={params(){}};<\/script>${keep}${kit("light dark")}${code}`;
 export function tabDoc(code, title) {
-  const inner = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><script>window.hive={params(){}};<\/script>${kit("light dark")}${code}`;
+  const inner = tabPage(code);
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title || inner.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "Interactive page")}</title>`
     + `<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style></head>`
     + `<body><iframe sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" allow="" srcdoc="${esc(inner)}"></iframe></body></html>`;
@@ -180,8 +184,10 @@ function sharePage(code, title, th) {
   const t = title || code.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "";   // a titled block is the same page across its versions (same title=); an untitled one has no src
   import("../ui/share.js").then(m => m.sharePageDialog({ html: shareDoc(code), title: t, thread: th || "", src: t.trim() ? "block:" + t.trim() : "" }));
 }
-function openTab(code, title) {
-  let url = TABS.get(code);
+// A page that saves entries opens in the app's own full page (views/page.js) instead, which keeps them and still has them after a reload.
+function openTab(code, title, at) {
+  const own = at && /\blocalStorage\b/.test(code) && placeOf(at.th, at.id, code);
+  let url = own ? location.pathname + "#page/" + encodeURIComponent(own + "#thread=" + encodeURIComponent(at.th)) : TABS.get(code);
   if (!url) {
     url = URL.createObjectURL(new Blob([tabDoc(code, title)], { type: "text/html" }));
     TABS.set(code, url);
@@ -220,7 +226,7 @@ function onMessage(e) {
 // ---- versions: an agent changing a page it posted posts the whole page again, with the same title in the same chat.
 // The newest copy is the page, with ‹ n / m › back to the older ones; an older copy says a newer one is further down.
 // The chat view builds the series from the pages it shows (artifactSeries), so a reply hidden behind Edit or Retry arrows is not a version.
-const SERIES = new Map(), COPY = new Map(), LIVE = new Set(), NAMES = new Map();   // NAMES: chat -> page -> the names its entries are kept under (keepNames)
+const SERIES = new Map(), COPY = new Map(), LIVE = new Set(), NAMES = new Map(), PAGED = new Map();   // NAMES: chat -> page -> the names its entries are kept under (keepNames)
 let CUR = null, VIEW = null, COLLECT = null;
 export const chatCtx = () => CUR;
 // A page's name: its fence title=, else its own <title> or first heading. A page with none is not part of a series.
@@ -259,7 +265,7 @@ export function artifactSeries(th, pages) {
     const l = s.codes; if (!l.length || l[l.length - 1] !== pg.code) l.push(pg.code);
     pg.key = th + "\0" + all.indexOf(s) + "\0" + s.name; pg.at = l.length - 1;
   }
-  const names = new Map(); NAMES.delete(th); NAMES.set(th, names); if (NAMES.size > 8) NAMES.delete(NAMES.keys().next().value);
+  const names = new Map(); NAMES.delete(th); NAMES.set(th, names); PAGED.set(th, pages); if (NAMES.size > 8) { const k = NAMES.keys().next().value; NAMES.delete(k); PAGED.delete(k); }
   // Every version of a page keeps its entries under one name: its title=, of which a series has one at most, else the name inside it. A page that got its
   // title= later takes over what was kept under the name inside; when two pages held that name, the first of them does.
   const first = new Map(); for (const s of all) for (const n of s.bare) if (!first.has(n)) first.set(n, s);
@@ -272,6 +278,22 @@ export function artifactSeries(th, pages) {
   for (const pg of pages) if (pg.key && SERIES.has(pg.key)) COPY.set(copyKey(pg.id, pg.code), { th, key: pg.key, at: pg.at });
   for (const f of [...LIVE]) { if (f.gone()) f.drop(); else if (f.th === th) f.paint(); }
 }
+/** Chat th's pages have been read (artifactSeries), so their names are known. */
+export const hasPages = th => NAMES.has(th);
+/** The names the entries of page `code` on post `id` are kept under in chat th, for a file as for a message: those of the page it is a copy of, else its own; null with no name. */
+export function keepNames(th, id, code) {
+  const own = NAMES.get(th)?.get(copyKey(id, code)); if (own) return own;
+  const n = inner(code), l = n ? (PAGED.get(th) || []).filter(p => inner(p.code) === n || plain(p.title || "") === n) : [];
+  const p = l.find(p => p.code.trim() === code.trim()) || l.find(p => p.id === id) || l[l.length - 1];
+  return p && NAMES.get(th)?.get(copyKey(p.id, p.code)) || (n ? ["n:" + n] : null);
+}
+/** Page `code` as an address in views/page.js: the post it is on and its number among that post's pages. */
+function placeOf(th, id, code) {
+  const l = PAGED.get(th) || [], p = l.find(p => p.id === id && p.code === code) || l.find(p => p.code === code);
+  return p ? `post/${p.id}/${pagesOn(th, p.id).indexOf(p)}` : "";
+}
+/** The pages on post `id` of chat th, in order. */
+export const pagesOn = (th, id) => (PAGED.get(th) || []).filter(p => p.id === id);
 /** Draw the chat view of th: posts drawn inside fn may carry version bars (elsewhere, such as search or an agent's page, they don't). */
 export function chatView(th, fn) { const o = VIEW; VIEW = th; try { return fn(); } finally { VIEW = o; } }
 /** Draw post id's markdown (fn) as part of chat th, so its pages know their versions. */
@@ -289,7 +311,7 @@ function drawArtifact(code, title, st, box, ver) {
   const size = kb => (kb < 1 ? "under 1" : Math.round(kb)) + " kB";
   const card = h("div", { class: "rc-artc" },
     h("button", { type: "button", class: "rc-artgo", onclick: () => open() }, "Open"),
-    h("button", { type: "button", class: "rc-artgo", "data-kind": "quiet", "data-arttab": "", onclick: () => openTab(code, title) }, "Open in new tab"),
+    h("button", { type: "button", class: "rc-artgo", "data-kind": "quiet", "data-arttab": "", onclick: () => openTab(code, title, ver) }, "Open in new tab"),
     h("span", null, `Interactive page, ${size(code.length / 1024)}. It runs sealed off from this dashboard and your login, with its network blocked.`));
   const close = h("button", { type: "button", class: "rc-t", "data-artclose": "", onclick: () => shut() }, "Close page");
 
@@ -312,18 +334,19 @@ function drawArtifact(code, title, st, box, ver) {
     const fill = to => { const l = names.map(n => slot(th, n)); key = l[0] || ""; adopt(key, l.slice(1)); to.srcdoc = docOf(code, dark, key); };
     // right after the app starts it isn't known yet who is signed in: a page that could keep something waits for that, 5 s at most
     if (!th || !names.length || whoNow()) fill(frame); else { const to = frame; whose().then(() => { if (frame === to) fill(to); }); }
-    wrap.prepend(frame);
+    wrap.prepend(frame); printable(frame);
     if (!listening) { listening = true; addEventListener("message", onMessage); }
     wrap.style.minHeight = "";
     const me = frame, f = {
       t: 0, n: 0, kt: 0, kn: 0, vh: null, k: 0,
-      keep: d => { keepFor(key, d); },
+      keep: d => { keepFrom(me, key, d); },
       height: (px, vh) => { if (frame !== me || box.hasAttribute("data-folded")) return; const v = nextHeight(st, f, px, vh); if (v == null) return; st.px = v; me.style.height = v + "px"; },
       // the reader's wheel or touch in the page: the chat can't hear it, and needs to, or it pulls a reader who scrolled up back to the end
       hand: () => { if (me.isConnected) me.dispatchEvent(new Event("rc-hand", { bubbles: true })); },
       params: v => { st.values = v; vals.textContent = valuesText(v); vals.hidden = false; },
     };
     FRAMES.set(frame.contentWindow, f);
+    hold(me, () => key, () => { if (frame === me) { destroy(); build(); } });
   }
   // A page taken down keeps its room while it's open, so the chat above or below it doesn't move.
   const destroy = () => { if (!frame) return; if (st.open && frame.offsetHeight) wrap.style.minHeight = frame.offsetHeight + "px"; frame.remove(); frame = null; };
@@ -336,18 +359,19 @@ function drawArtifact(code, title, st, box, ver) {
     seen.observe(wrap);
   }
   function open() {
-    st.open = true; card.hidden = true; close.hidden = false; tab.hidden = false;
+    st.open = true; card.hidden = true; close.hidden = false; tab.hidden = pr.hidden = false;
     const f = fsB(); if (f) f.hidden = false;
     build(); watch();
   }
   function shut() {
     st.open = false; st.px = 0; st.vb = null; destroy(); wrap.style.minHeight = ""; seen?.disconnect();
-    card.hidden = false; close.hidden = true; tab.hidden = true;
+    card.hidden = false; close.hidden = true; tab.hidden = pr.hidden = true;
     const f = fsB(); if (f) { if (box.hasAttribute("data-full")) f.click(); f.hidden = true; }
   }
-  const tab = h("button", { type: "button", class: "rc-t", "data-arttab": "", title: "Open this page in a new tab", onclick: () => openTab(code, title) }, "New tab");
-  close.hidden = true; tab.hidden = true;
-  box.querySelector(".rc-tools")?.prepend(tab, close);
+  const tab = h("button", { type: "button", class: "rc-t", "data-arttab": "", title: "Open this page in a new tab", onclick: () => openTab(code, title, ver) }, "New tab");
+  const pr = h("button", { type: "button", class: "rc-t", "data-artprint": "", title: "Print this page", onclick: () => frame && printPress(pr, frame) }, "Print");
+  close.hidden = true; tab.hidden = true; pr.hidden = true;
+  box.querySelector(".rc-tools")?.prepend(tab, pr, close);
   // Share this page (E376): a link to just this page, for the person (who can make links); the version shown is the one shared
   const shTh = ver?.th || VIEW || CUR?.th || "";   // the chat it is in, as drawn (VIEW and CUR hold it only while drawing)
   if (can("post")) box.querySelector(".rc-tools")?.append(h("button", { type: "button", class: "rc-t", "data-artshare": "", title: "Share this page: a link that opens just this page, running", onclick: () => sharePage(code, title, shTh) }, "Share"));

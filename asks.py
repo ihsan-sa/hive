@@ -22,9 +22,10 @@ direction: never done, listed by `hive asks directions`, and written to ~/kb/dir
                                           marks what they delivered (done, with the post as evidence), who owns it, or that it waits on
                                           the person. Runs hourly after extract; --all re-reads every open ask. What an agent set itself
                                           stands until somebody posts in that thread again; name the ID to have it read anyway.
-  hive asks extract [--all] [--model sonnet] [--dry]   a model reads the person's posts since the last run (or all of them)
-                                          against the register and adds new asks and directions, and marks what the
-                                          person's own words closed. Runs hourly from hive-asks.timer.
+  hive asks extract [--all] [--quick] [--model sonnet] [--dry]   a model reads the person's posts since the last run (or all of
+                                          them) against the register and adds new asks and directions, and marks what the
+                                          person's own words closed. Runs hourly from hive-asks.timer. --quick is for a timer every few
+                                          minutes: it leaves what got no usable reply to the hourly run. No new post, no model call.
 
 Entry: {id "kNNNN", at, by, post, when (the post's time), thread, ask, kind, status, owner, evidence, why, done_at}.
 Statuses: open, owned, done, held, person, dropped; directions are "standing".
@@ -93,6 +94,17 @@ def ledger():
 def next_id(items): return f"k{(max((int(i[1:]) for i in items if i[:1] == 'k' and i[1:].isdigit()), default=0) + 1):04d}"
 
 def board(): return jsonl(BOARD)
+
+def read_cursor():
+    try: return json.loads(CURSOR.read_text())
+    except (OSError, ValueError): return {}
+
+def save_cursor(**kw):
+    """Write these keys of the cursor and leave the others as they are now. Extract, leftovers and reconcile share the file and each works for
+    minutes: writing back what it read at its start, one put another's place back, and the same posts would be read twice."""
+    with open(CURSOR.with_suffix(".lock"), "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX); t = CURSOR.with_suffix(".tmp")
+        t.write_text(json.dumps({**read_cursor(), **kw})); t.replace(CURSOR)
 
 def live_names():
     names = set()
@@ -571,8 +583,7 @@ def left_after(n, p):
 def cmd_leftovers(a):
     """File what agents' posts say is left undone (kind leftover): the person's asks come from extract, these from the agents' own words."""
     posts = board()
-    try: cur = json.loads(CURSOR.read_text())
-    except (OSError, ValueError): cur = {}
+    cur = read_cursor()
     since = "" if a.all else cur.get("left_at") or (now() - dt.timedelta(hours=a.hours)).isoformat()
     todo = agent_posts(posts, since)
     if not todo:
@@ -598,7 +609,7 @@ def cmd_leftovers(a):
                    "ask": n["ask"].strip()[:300], "kind": "leftover", "status": "owned", "owner": p.get("from"), "said_by": p.get("from")}  # the agent that said it is left owns it, so it isn't an orphan the keeper must find
             if after := left_after(n, p): rec["after"] = after
             append_new(rec); items[rec["id"]] = rec; added += 1; print("+ " + fmt(rec))
-        cur = {**cur, "left_at": b[-1]["at"], "left_post": b[-1]["id"], "left_run": iso()}; CURSOR.write_text(json.dumps(cur))
+        save_cursor(left_at=b[-1]["at"], left_post=b[-1]["id"], left_run=iso())
     if not a.dry: print(f"{added} leftovers filed from {len(todo)} posts, ${cost:.2f}")
     if not a.dry and not a.no_close: close_leftovers(a)
 
@@ -747,13 +758,50 @@ def batches(posts, max_chars=24000, max_posts=60):
         b.append(p); n += len(p["clean"])
     if b: yield b
 
+SEEN_S = 3 * 3600   # how far behind the cursor a pass still looks for a post nobody has read
+def unread(posts, cur, quick=False):
+    """The person's posts no pass has read: those after the cursor, and those of the last 3 h that got no usable reply or landed in the same
+    second as the cursor. The quick pass leaves a post whose reply was no use to the hourly one, or it would ask about it every 5 min."""
+    at = cur.get("at", ""); seen = cur.get("seen"); failed = cur.get("failed") or {}
+    back = at if seen is None else min(at, iso(now() - dt.timedelta(seconds=SEEN_S)))
+    return [p for p in person_posts(posts) if (not quick if p.get("id") in failed else p["at"] > back and p.get("id") not in (seen or []))]
+
+def late_owners(posts):
+    """Asks filed before the agent the person named had answered: once it has, they are that agent's, as at filing. No model."""
+    by_id = {p["id"]: p for p in posts if p.get("id")}; since = iso(now() - dt.timedelta(days=2))
+    for e in ledger().values():
+        if e.get("by") != "extract" or e.get("status") != "open" or e.get("set_at") != e.get("at") or (e.get("at") or "") < since: continue   # set_at: somebody has said where it stands since
+        if (p := by_id.get(e.get("post"))) and (w := responder(p, posts)):
+            append(LEDGER, {"id": e["id"], "at": iso(), "by": "extract", "status": "owned", "owner": w, "why": f"@{w} was named and has answered in the thread"})
+            print(f"  {e['id']} owned by {w}: named in the post and has answered since")
+
 def cmd_extract(a):
+    """One pass at a time: two reading the same post would each file its asks."""
+    if a.dry: return extract(a)
+    with open(CURSOR.with_suffix(".pass"), "a") as f:
+        try: fcntl.flock(f, fcntl.LOCK_EX | (fcntl.LOCK_NB if a.quick else 0))
+        except BlockingIOError: print("another pass is reading"); return
+        extract(a)
+
+def extract(a):
     posts = board()
-    try: cur = json.loads(CURSOR.read_text())
-    except (OSError, ValueError): cur = {}
-    since = "" if a.all else cur.get("at", "")
-    todo = person_posts(posts, since)
+    cur = read_cursor()
+    if not a.dry: late_owners(posts)
+    todo = person_posts(posts) if a.all else unread(posts, cur, a.quick)
     if not todo: print("no new posts from the person"); return
+    seen = cur.get("seen")
+    if seen is None: seen = [p["id"] for p in person_posts(posts) if p["at"] <= cur.get("at", "")]
+    when = {p["id"]: p["at"] for p in posts if p.get("id") and p.get("at")}
+    def read(b, ok):
+        """The batch is read, or it got no usable reply: the cursor moves on either way, and `failed` holds what is still to read, for 3 h."""
+        nonlocal seen
+        c = read_cursor(); old = iso(now() - dt.timedelta(seconds=SEEN_S)); ids = [p["id"] for p in b]
+        if ok: seen = seen + [i for i in ids if i not in seen]
+        seen = [i for i in seen if when.get(i, "") > old]
+        failed = {**({} if ok else dict.fromkeys(ids, iso())), **(c.get("failed") or {})}   # the time of the first failure stays
+        failed = {i: t for i, t in failed.items() if t > old and not (ok and i in ids)}
+        last = {"at": b[-1]["at"], "post": b[-1]["id"]} if b[-1]["at"] >= c.get("at", "") else {}
+        save_cursor(**last, seen=seen, failed=failed, run=iso())
     by_id = {p["id"]: p for p in posts if p.get("id")}
     added = closed = 0; cost = 0.0; fresh = []
     for k, b in enumerate(batches(todo)):
@@ -762,13 +810,19 @@ def cmd_extract(a):
         ptxt = "\n".join(f"- {p['id']} {p['at'][:16]} thread {p.get('thread') or p['id']}: {p['clean'][:1500]}" for p in b)
         prompt = PROMPT.format(register=register_text(items), posts=ptxt)
         if a.dry: print(prompt[-3000:]); print(f"... {len(b)} posts, {len(prompt)} chars"); continue
-        out, c = ask_model(prompt, a.model); cost += c or 0
+        try: out, c = ask_model(prompt, a.model)
+        except (RuntimeError, subprocess.TimeoutExpired) as x:
+            if not a.quick or isinstance(x, Limited): raise
+            print(f"no reply, left to the hourly pass: {x}", file=sys.stderr); read(b, False); continue
+        cost += c or 0
         try: j = parse_json(out)
         except ValueError: j = None
-        if not j: print(f"unparsable reply, skipped batch ending {b[-1]['id']}: {out[:200]}", file=sys.stderr); continue
+        if not j: print(f"unparsable reply, batch ending {b[-1]['id']} is read again by the next hourly pass: {out[:200]}", file=sys.stderr); read(b, False); continue
+        filed = set() if a.all else {e.get("post") for e in items.values() if e.get("by") == "extract"} & {p["id"] for p in b}   # by a pass that was stopped before it moved the cursor
         for n in j.get("new", []):
             if not n.get("ask") or n.get("kind") not in ("ask", "direction"): continue
             p = by_id.get(n.get("post")) or b[-1]
+            if p["id"] in filed: continue
             ask = n["ask"].strip()
             if len(ask) < 8:  # the model once answered "x" for a text-plus-file post (k0905, 2026-11-05): keep the person's words and note the attachment
                 body = re.sub(r"\n?file: \S+ \(\d+ bytes\)", "", p.get("clean") or str(p.get("text", ""))).strip()
@@ -785,7 +839,7 @@ def cmd_extract(a):
                 if not e or e.get("status") in CLOSED: continue
                 rec = {"id": e["id"], "at": iso(), "by": "extract", "status": key, "evidence": d.get("evidence"), "why": (d.get("why") or "")[:300]}
                 append(LEDGER, rec); e.update(rec); closed += 1; print(f"x {e['id']} {key}: {rec['why']}")
-        CURSOR.write_text(json.dumps({**cur, "at": b[-1]["at"], "post": b[-1]["id"], "run": iso()}))  # keep left_*/reconciled
+        read(b, True)
     if not a.dry:
         cmd_directions(argparse.Namespace(write=True))
         try: cost += note_continuations(fresh, a.model)
@@ -989,8 +1043,7 @@ def recheck_person(e, by, stale):
 
 def cmd_reconcile(a):
     posts = board(); by = thread_posts(posts); items = ledger(); stale = page_stale_asks()
-    try: cur = json.loads(CURSOR.read_text())
-    except (OSError, ValueError): cur = {}
+    cur = read_cursor()
     since = "" if (a.all or a.ids) else cur.get("reconciled", "")
     started = iso()
     todo = [e for e in open_items(items) if e.get("kind") != "direction" and e.get("status") in ("open", "owned") and (not a.ids or e["id"] in a.ids) and (a.ids or not word_stands(e, by))
@@ -1061,7 +1114,7 @@ def cmd_reconcile(a):
     if not a.dry:
         # a batch that got no usable reply is read again next hour, for a day at most
         kept = cur.get("reconciled", ""); day = iso(now() - dt.timedelta(days=1))
-        if not a.ids: CURSOR.write_text(json.dumps({**cur, "reconciled": kept if skipped and kept > day else started, "reconcile_run": iso()}))
+        if not a.ids: save_cursor(reconciled=kept if skipped and kept > day else started, reconcile_run=iso())
         print(f"{changed} entries updated, ${cost:.2f}")
 
 def main(argv=None):
@@ -1082,7 +1135,7 @@ def main(argv=None):
         if name == "reopen": p.add_argument("--owner", help="the agent working it now: reopen straight to owned")
     p = sp.add_parser("due", help="held asks whose end has come: shows them; --apply brings a few back (the hourly timer runs that)"); p.add_argument("--apply", action="store_true"); p.set_defaults(f=cmd_due)
     p = sp.add_parser("directions"); p.add_argument("--write", action="store_true"); p.set_defaults(f=cmd_directions)
-    p = sp.add_parser("extract"); p.add_argument("--all", action="store_true"); p.add_argument("--model", default="sonnet"); p.add_argument("--dry", action="store_true"); p.add_argument("--limit", type=int, default=0, help="batches to run, 0 = all"); p.set_defaults(f=cmd_extract)
+    p = sp.add_parser("extract"); p.add_argument("--all", action="store_true"); p.add_argument("--quick", action="store_true", help="for a timer every few minutes: leaves at once when another pass is reading"); p.add_argument("--model", default="sonnet"); p.add_argument("--dry", action="store_true"); p.add_argument("--limit", type=int, default=0, help="batches to run, 0 = all"); p.set_defaults(f=cmd_extract)
     p = sp.add_parser("reconcile", help="a model reads each open ask's thread and marks what agents delivered (done with evidence), own, or waits on the person")
     p.add_argument("ids", nargs="*"); p.add_argument("--all", action="store_true", help="every open ask, not only threads with agent posts since the last run")
     p.add_argument("--model", default="sonnet"); p.add_argument("--dry", action="store_true"); p.add_argument("--chars", type=int, default=9000); p.set_defaults(f=cmd_reconcile)

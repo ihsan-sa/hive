@@ -1,7 +1,9 @@
 # Install
-<!-- description: Install the Hive on Linux, Windows or a Mac with one command. What each install does to your machine, how to run it without sudo, and what has been tested. -->
+<!-- description: Install the Hive on Linux, Windows or a Mac, with the app or one command. What each install does to your machine, and how to run it without sudo. -->
 
-You need a Claude account. Read [Before you install](guide.md#before-you-install) in the guide first. The commands are below.
+You need a Claude account. Read [Before you install](guide.md#before-you-install) in the guide first. Then use the app or one of the commands below.
+
+**With the app, on Windows, a Mac or Linux:** [download it](https://hivelab.ca/download/), double-click it and press **Install on this computer**. It runs the same installer as the commands, then opens the Hive in its own window. The Mac version is a test build. On Linux the app installs into your own account, not a separate user. The app isn't signed yet, so Windows or your Mac may block it the first time. The download page shows what to press.
 
 **Linux with systemd:**
 ```sh

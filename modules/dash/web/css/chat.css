@@ -15,6 +15,13 @@
 
 /* ==== 2. One width logic ==== */
 .cm-msgs{container:chat / inline-size}
+/* On a computer too, Latest ↓ stands in a strip of the page's colour, so the words end above it (1226212211d5; the phone's rule: phone.css) */
+@container app (width >= 700px){
+  .cm-jump{bottom:0;margin-top:0;height:40px;background:none;box-shadow:none}
+  .cm-jump::before,.cm-jump::after{content:"";position:absolute;z-index:-1;pointer-events:none}
+  .cm-jump::before{inset:-10px auto -16px 50%;width:100cqw;transform:translateX(-50%);background:linear-gradient(transparent,var(--bg) 10px)}   /* down over the list's own padding (16 px); the words fade out at its top, as at the top of the chat */
+  .cm-jump::after{inset:5px 0;border-radius:var(--r-pill);background:var(--ink)}
+}
 .cm-msgs .msg,
 :root[data-dev] .cm-msgs .msg{max-width:calc(var(--chat-col) + 2 * var(--chat-pad))}
 .cm-msgs .cm-day,.cm-msgs .cm-ev{max-width:var(--chat-col)}
@@ -182,6 +189,18 @@
   .rc-eq-a .rc-t{color:var(--ink-3)}
   .rc-tools{overflow-x:auto;scrollbar-width:none}
   .rc-tools::-webkit-scrollbar{display:none}
+  /* A page has more tools than a phone is wide. The ones that show at rest keep their places at the right, so the first tap lands on them; the rest come in
+     at their left, whole, and a swipe reaches them. Laid from the right, because a row that runs over at its left can only be swiped that way round. */
+  .rc-fig>.rc-bar>.rc-tools{flex-direction:row-reverse;justify-content:flex-start}
+  .rc-fig>.rc-bar>.rc-tools>*{flex:none}
+  .rc-fig[data-full]>.rc-bar:not(:has(.rc-ttl))>.rc-lang{display:none}
+  .rc-fig>.rc-bar>.rc-tools>[data-fs]{order:-9}
+  .rc-fig>.rc-bar>.rc-tools>[data-fold]{order:-8}
+  .rc-fig>.rc-bar>.rc-tools>[data-artclose]{order:-7}
+  .rc-fig>.rc-bar>.rc-tools>[data-src]{order:-6}
+  .rc-fig>.rc-bar>.rc-tools>[data-pct]+[data-zoom]{order:-5}
+  .rc-fig>.rc-bar>.rc-tools>[data-pct]{order:-4}
+  .rc-fig>.rc-bar>.rc-tools>[data-zoom]:has(+[data-pct]){order:-3}
 }
 .rc-block[tabindex]:focus,.rc-eq[tabindex]:focus{outline:none}
 /* phone: one row of tools. Zoom steps wait for full screen, where there is room and a reason for them. */

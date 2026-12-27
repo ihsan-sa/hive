@@ -80,7 +80,7 @@ hive module list [--json] | add NAME|GIT-URL | fetch NAME | remove NAME... | cap
 
 ## hive update
 
-hive update [--check]: an installed Hive goes to the newest release, and back if that fails
+hive update [--check | --selfcheck]: an installed Hive goes to the newest release, and back if that fails; --selfcheck looks over this Hive's setup and installs nothing
 
 ## hive share
 
@@ -132,7 +132,7 @@ hive step ask --why "..." --script PATH | status | list | approve ID | deny ID: 
 
 ## hive improve
 
-hive improve log --what ... --measure ... --check CMD --want up|down [--kind fix|behaviour --control CMD] (a script judges it), or --no-check WHY | attach ID --check CMD --want up|down (late: never a held) | autojudge | num FIELD | judge ID held|reverted|inconclusive --why ... | reading ID --why ... (read a number, changed nothing: not owed a verdict) | list [--due] | show ID: the ledger of changes meant to make the hive better, each judged later by someone else (core/progress.py)
+hive improve log --what ... --measure ... --check CMD --want up|down [--kind fix|behaviour --control CMD] (a script judges it), or --no-check WHY | attach ID --check CMD --want up|down (late: never a held) | autojudge | num FIELD | judge ID reverted|inconclusive --why ... | judge ID held --before N --now N --why ... (refused when the move is inside the noise) | reading ID --why ... (read a number, changed nothing: not owed a verdict) | list [--due] | show ID: the ledger of changes meant to make the hive better, each judged later by someone else (core/progress.py)
 
 ## hive fresh
 
@@ -224,7 +224,7 @@ hive tier [list|set X N|unset X|stop N PCT|levels N --pause-at PCT --stop-at PCT
 
 ## hive pause
 
-hive pause [hive|FOCUS|THREAD] [--until WHEN] [--why TEXT] | --list: hold new runs there (the hive by default) in one record, ~/.hive/holds.json; posts, the person's too, wait and start on resume. An agent pauses or lifts one only with --post ID, the person's post asking (core/holds.py)
+hive pause [hive|FOCUS|THREAD] [--until WHEN] [--why TEXT] | --list: hold new runs there (the hive by default) in one record, ~/.hive/holds.json; posts, the person's too, wait and start on resume. An agent pauses or lifts one only with --post ID, the person's post asking (core/holds.py). Everything but X: hive tier pause all --except X --until WHEN --post ID; it holds the hive's own upkeep too, apart from the timers it lists
 
 ## hive resume
 

@@ -149,7 +149,7 @@ const SELF = {
   "The sign-in worked, but your agents couldn't be moved to it, so nothing changed for them. Try again.": "साइन इन हो गया, लेकिन आपके एजेंटों को उस पर नहीं ले जाया जा सका, इसलिए उनके लिए कुछ नहीं बदला। फिर से कोशिश करें।",
   __patterns: [
     [/^Chats and other files \((\d+)\)$/, "चैट और दूसरी फ़ाइलें ($1)"],
-    [/^That account is already one of this Hive's Claude logins, so nothing changed\. To use another one, run this in a terminal, then try again: (.+)$/, "वह खाता पहले से इस Hive के Claude लॉगिन में से एक है, इसलिए कुछ नहीं बदला। दूसरा खाता इस्तेमाल करने के लिए टर्मिनल में यह चलाएँ, फिर दोबारा कोशिश करें: $1"],
+    [/^That account is already one of this Hive's Claude logins, so nothing changed\. To use another one, start again and sign in with that one\.$/, "वह खाता पहले से इस Hive के Claude लॉगिन में से एक है, इसलिए कुछ नहीं बदला। दूसरा खाता इस्तेमाल करने के लिए फिर से शुरू करें और उसी खाते से साइन इन करें।"],
     [/^It didn't start: factory sign-in is off on this Hive$/, "यह शुरू नहीं हुआ: इस Hive पर फ़ैक्टरी साइन-इन बंद है"],
     [/^It didn't start: factory sign-in needs the sandbox on$/, "यह शुरू नहीं हुआ: फ़ैक्टरी साइन-इन के लिए सैंडबॉक्स चालू होना चाहिए"],
     [/^It didn't start: you let models allow scripts, so this Hive keeps no factory sign-in$/, "यह शुरू नहीं हुआ: आपने मॉडलों को स्क्रिप्ट की अनुमति देने दी है, इसलिए यह Hive फ़ैक्टरी का साइन-इन नहीं रखता"],

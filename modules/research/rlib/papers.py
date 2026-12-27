@@ -136,7 +136,6 @@ def save(res, folder):
         p = Path(folder) / (slug(res["matched_title"] or res["doi"]) + ".pdf")
         p.write_bytes(r.body)
         res["saved"] = {"path": str(p), "bytes": len(r.body), "from": c["url"]}
-        if len(r.body) >= net.MAX_BYTES: res["saved"]["warning"] = "hit the size cap: the file may be cut short"
         if tried: res["tried"] = tried
         return p
     res["tried"] = tried

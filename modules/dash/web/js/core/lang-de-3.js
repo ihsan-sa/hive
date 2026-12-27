@@ -545,6 +545,7 @@ export default {
   "At risk": "Gefährdet",
   "On track": "Im Plan",
   "Waiting on others": "Wartet auf andere",
+  "Your turn": "Du bist dran",
   "Done": "Erledigt",
   "No state yet": "Noch kein Status",
   "Not in a focus": "Nicht in einem Fokus",

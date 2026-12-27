@@ -22,6 +22,9 @@ A completion wake (an agent's result post named this agent, asked it nothing, an
 only counted, every one of them, and marked on a ledger row that gets graded anyway: hive-meta moving.md P4, measuring before anyone suppresses them. The
 signal is in the waking post, and it fires on about a quarter of runs that did deliver, so it must not set a grade. `stats` shows both shares of agent-code wakes.
 `hive progress` shows outcome_delivered_pct and outcomes_silent; the rsi loop and the keeper read them.
+A second field beside the grade says what came after a run, and never changes the grade: `person_unhappy` lists the person's posts that tell of a fault in a
+post this run wrote (core/noticed.py names the post), and `held` false says that an ask of theirs it closed wasn't finished after all (`held_why`: core/closelook.py
+read the chat a day later, or core/againlook.py matched a new complaint to it; about one in three of those matches is wrong, so read the share, not a run).
 The same model call also picks reusable facts out of result posts: at most one draft a day per thread in ~/kb/_drafts, which the dream merges or drops (hive-meta knowledge.md P6, `kb drafts`).
 
   hive outcomes grade [--limit N] [--model sonnet] [--dry]   grade runs ended since the last run (hive-outcomes.timer, hourly)
@@ -37,6 +40,7 @@ import plainfile  # noqa: E402
 HOME = Path.home()
 CORE, STATE = HOME / "core", HOME / ".hive"
 LEDGER, LOG, BOARD = HOME / "outcomes.jsonl", HOME / "log.jsonl", HOME / "board.jsonl"
+ASKS = HOME / "asks.jsonl"
 BIG_LEDGER = HOME / "outcomes-big.jsonl"   # grades of runs over BIG_USD that the draw left out; kept apart so no rate counts them
 CURSOR = STATE / "outcomes-cursor.json"
 SAMPLE = 10                # not used by the hourly run since 2026-11-10 (chains are drawn by ROOT_PCT); before: agent-woken runs with posts graded by the model per hour, on top of every person-woken run (4 until 2026-11-10: only 15% of pulse roots had a grade, so away_ratio read low)
@@ -882,6 +886,10 @@ def cmd_grade(a):
             n = apply_rerule(rerule_found(recent(f"{RERULE_H}h"), log, posts, iso(now() - dt.timedelta(hours=RERULE_H)))) if RERULE_H else 0
             if n: print(f"outcomes: {n} earlier grades re-graded by rule")
         except Exception as e: print(f"outcomes: rerule failed: {e}", file=sys.stderr)
+        try:
+            found, lost = later_marks(jsonl(LEDGER) + jsonl(BIG_LEDGER), posts, iso(now() - dt.timedelta(hours=MARKS_H))); n = apply_marks(found) + apply_marks(found, BIG_LEDGER)
+            if n: print(f"outcomes: {n} runs marked by what came after them ({lost} of the posts are in no graded run)")
+        except Exception as e: print(f"outcomes: later marks failed: {e}", file=sys.stderr)
     print(f"{graded} runs graded ({len(chosen) + len(closers)} by the model, {len(chosen) if back else len(closers)} of them closers, {len(model_runs) - len(chosen) - len(closers)} left ungraded: chain not chosen or past ROOT_MAX), {drafts} drafts, ${cost:.2f}")
 
 def draw(batch, model, asks, rng=random):
@@ -1519,6 +1527,66 @@ def apply_rerule(found, path=None):
         tmp = path.with_name(path.name + ".rerule.tmp"); tmp.write_text("\n".join(out) + "\n"); os.replace(tmp, path)
     return len(done)
 
+MARKS_H = 72   # how far back the hourly pass reads the person's complaints and the later looks: a run is graded after them now and then
+
+def writers(rows):
+    """A function that gives the ledger row of the run that wrote a post, or None: a graded one over one whose ask another run carried on, then the latest."""
+    by = {}
+    for r in rows:
+        if r.get("started") and r.get("ended"): by.setdefault(r.get("name"), []).append(r)
+    def wrote(p):
+        def its(r):
+            end, on = r.get("parked_through") or r["ended"], r.get("parked_through")
+            tail = iso(dt.datetime.fromisoformat(end) + dt.timedelta(seconds=TAIL_S))
+            return (r.get("reap_of") or r.get("switch_of") or r["started"]) <= p.get("at", "") <= tail and (on or p.get("at", "") < (r.get("next") or "~"))
+        return max((r for r in by.get((p or {}).get("from"), []) if its(r)), key=lambda r: (r.get("grade") in GRADED, r["started"]), default=None)
+    return wrote
+
+def closings(until="~"):
+    """{ask: the post it was last closed on} of the asks finished by `until`, put back since or not."""
+    return {r["id"]: r["evidence"] for r in jsonl(ASKS) if r.get("status") == "done" and r.get("evidence") and r.get("id") and r.get("at", "") <= until}
+
+def later_marks(rows, posts, since):
+    """({run key: {"person_unhappy": [...], "held_why": [...]}}, how many of the posts are in no row) from what was found since `since`."""
+    by_id, wrote, out, lost = {p.get("id"): p for p in posts}, writers(rows), {}, 0
+    said = {r.get("post"): r for r in jsonl(STATE / "noticed.jsonl") if r.get("about")}
+    got = [(r["about"], "person_unhappy", {"post": i, "kind": r.get("kind"), "fault": r.get("fault")}) for i, r in said.items() if (by_id.get(i) or {}).get("at", "") >= since]
+    got += [(r.get("post"), "held_why", {"ask": r.get("ask"), "by": "close look"}) for r in jsonl(STATE / "close-look.jsonl") if r.get("v") == "left" and r.get("at", "") >= since]
+    got += [(closings(r["at"]).get(r["ask"]), "held_why", {"ask": r["ask"], "by": "complaint", "post": r.get("post")}) for r in jsonl(STATE / "again-note.jsonl")
+            if r.get("ask") and not r.get("reopened") and r.get("at", "") >= since]
+    for i, field, mark in got:
+        run = wrote(by_id[i]) if i in by_id else None
+        if run: out.setdefault(run["key"], {}).setdefault(field, []).append(mark)
+        else: lost += 1
+    return out, lost
+
+def apply_marks(found, path=None):
+    """Adds each run's new marks to its row and leaves the rest of the row, the grade too, as it is; the file is replaced as in apply_rerule, and only when a row changes."""
+    path = Path(path or LEDGER); done, out, n = set(), [], 0
+    if not found or not path.exists(): return 0
+    with ledger_lock(path):
+        for line in path.read_text().splitlines():
+            try: r = json.loads(line)
+            except ValueError: out.append(line); continue
+            k = r.get("key") if isinstance(r, dict) else None
+            if k in found and k not in done:
+                done.add(k); new = {f: [*r.get(f, []), *(m for m in ms if m not in r.get(f, []))] for f, ms in found[k].items()}
+                if any(new[f] != r.get(f) for f in new): n += 1; line = json.dumps({**r, **new, **({"held": False} if "held_why" in new else {})}, ensure_ascii=False)
+            out.append(line)
+        if n: tmp = path.with_name(path.name + ".marks.tmp"); tmp.write_text("\n".join(out) + "\n"); os.replace(tmp, path)
+    return n
+
+def later_stats(rows, posts):
+    """Shares over the runs that were asked something: how many the person complained about, and of those that closed an ask of the person's, how many didn't hold.
+    Both count from the first run that carries such a mark: before it nobody looked."""
+    rows = [r for r in rows if r.get("grade") in GRADED]; first = lambda f: min((r["started"] for r in rows if f in r), default="~")
+    kinds = {r.get("id"): r.get("kind") for r in reversed(jsonl(ASKS)) if r.get("kind")}; wrote, ids = writers(rows), {p.get("id"): p for p in posts}
+    done = {r["evidence"] for r in jsonl(ASKS) if r.get("status") == "done" and r.get("evidence") in ids and kinds.get(r.get("id")) == "ask"}
+    closed = {r["key"]: r for r in map(wrote, (ids[i] for i in done)) if r and r["started"] >= first("held")}.values()
+    asked, sad = [r for r in rows if r["started"] >= first("person_unhappy")], sum("person_unhappy" in r for r in rows); bad = sum("held" in r and any(kinds.get(m.get("ask")) == "ask" for m in r["held_why"]) for r in closed)
+    pct = lambda n, d: round(100.0 * n / d, 1) if d else None
+    return {"person_unhappy": sad, "person_unhappy_of": len(asked), "person_unhappy_pct": pct(sad, len(asked)), "not_held": bad, "not_held_of": len(closed), "not_held_pct": pct(bad, len(closed))}
+
 def cmd_rerule(a):
     rows, log, posts = recent(a.since), jsonl(LOG), jsonl(BOARD)
     found = rerule_found(rows, log, posts, iso(now() - span(a.since)) if a.since else "")
@@ -1617,13 +1685,15 @@ def cmd_stats(a):
         return
     s = stats(recent(a.since)); done, own, wakes = completion_share(a.since)
     share, own_share = (round(100.0 * done / wakes, 1), round(100.0 * own / wakes, 1)) if wakes else (None, None)
-    h = handoff_stats(recent(a.since))
-    if a.json: print(json.dumps({**s, **h, "completion_wakes": done, "self_wakes": own, "agent_code_wakes": wakes, "completion_wake_pct": share, "self_wake_pct": own_share})); return
+    h, later = handoff_stats(recent(a.since)), later_stats(recent(a.since), jsonl(BOARD))
+    if a.json: print(json.dumps({**s, **h, **later, "completion_wakes": done, "self_wakes": own, "agent_code_wakes": wakes, "completion_wake_pct": share, "self_wake_pct": own_share})); return
     print(f"{s['outcomes_graded']} runs graded in the last {a.since}: delivered {s['outcome_delivered_pct']}% of the {sum(s['outcomes_' + g] for g in GRADED)} that were asked something "
           f"(delivered {s['outcomes_delivered']}, partial {s['outcomes_partial']}, nothing {s['outcomes_nothing']}, silent {s['outcomes_silent']}); quiet {s['outcomes_quiet']}, not asked {s['outcomes_not_asked']}, not run (limit) {s['outcomes_not_run']}")
     print(f"waiting partials (hand-offs or waits, read again 24 h on): {h['waiting_partials']}")
     if h["handoffs_read"]: print(f"hand-offs read again 24 h on: {h['handoffs_landed']} of {h['handoffs_read'] - h['handoffs_to_person']} judged landed ({h['handoff_landed_pct']}%), {h['handoffs_to_person']} handed to the person; over runs ended 25 h+ ago delivered is {h['delivered_pct_settled']}%, {h['delivered_pct_with_landed']}% counting them (of {h['settled_n']} settled runs) (a side reading: the grades are not changed)")
     if h["handoffs_looked_48h"]: print(f"looked at once more {LATE_H} h on: {h['handoffs_landed_48h']} of {h['handoffs_looked_48h']} landed in the second day (not in any share above)")
+    if later["person_unhappy_of"]: print(f"the person complained about a post of {later['person_unhappy']} of the {later['person_unhappy_of']} runs asked something since the first such mark ({later['person_unhappy_pct']}%)")
+    if later["not_held_of"]: print(f"asks that didn't hold: {later['not_held']} of {later['not_held_of']} runs that closed an ask of the person's since the first such mark ({later['not_held_pct']}%). Read the share, not one run: about one in three matches of a complaint to an ask is wrong, and the close look comes one to three days later")
     print(f"completion wakes: {done} of {wakes} agent-code wakes ended in the span ({share}%); self-wakes: {own} ({own_share}%). Counts only, no grade follows from them")
 
 def main(argv=None):

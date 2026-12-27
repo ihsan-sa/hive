@@ -861,8 +861,11 @@ def kept_wait(name, thread, st, line, t):
     if not w or re.search(rf"\b{re.escape(name)}\b", w, re.I) or thread not in person_wait_threads(): return ""
     return w[:200]
 
+JOB_NOTICE = re.compile(r"\s*heavy: (?:`.*?finished rc \d+|the last job of this batch has ended)", re.S)  # what heavy --notify posts in the agent's name, with or without "(auto notify)"
+
 def run_end_bars(name, rec, t=None):
     """At a run's real end, the status bar of each thread it posted in, from its newest post there, when the run didn't set one itself.
+    A job notice that heavy posted in the run's name is not something the run said, so it is passed over: 47 bars read "heavy: `...` finished rc N" by 12-26, one of them over a wait on the person's orders (post 122614560b56).
     The bar stays current without a model (the lab, 2026-11-10, post 111002559ce8: the timer spent ~165 agent starts a day on it). A bar this run set by hand is left; so is one another agent set
     after the post or within STOP_HOLD_S, as in reason_from_post. Returns the threads written."""
     if os.environ.get("HIVE_DOOR") or not rec.get("at") or WARDEN.fullmatch(name) or name == "status-timer": return []
@@ -870,7 +873,7 @@ def run_end_bars(name, rec, t=None):
     except ValueError: return []
     t, newest, wrote = t or time.time(), {}, []
     for p in own_posts(name, rec["at"]) or []:
-        if p.get("thread") and p["thread"] not in BAR_SKIP: newest[p["thread"]] = p
+        if p.get("thread") and p["thread"] not in BAR_SKIP and not JOB_NOTICE.match(str(p.get("text", ""))): newest[p["thread"]] = p
     for thread, p in newest.items():
         try: pat = dt.datetime.fromisoformat(p["at"]); pat = (pat if pat.tzinfo else pat.replace(tzinfo=dt.timezone.utc)).timestamp()
         except (KeyError, ValueError): continue

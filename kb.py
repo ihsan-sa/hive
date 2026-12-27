@@ -17,7 +17,7 @@
 The index refreshes itself at each call from file times; there is no daemon. A find whose last walk is stale
 searches what's there and walks in a detached child behind its answer (KB_WALK_MAX, default an hour, caps that).
 """
-import argparse, fcntl, glob, hashlib, json, math, os, re, sqlite3, subprocess, sys, threading, time, stat
+import argparse, fcntl, glob, hashlib, json, math, os, re, sqlite3, subprocess, sys, textwrap, threading, time, stat
 sys.path.append(os.path.dirname(os.path.realpath(__file__)))
 try: import kbuse
 except ImportError: kbuse = None  # a lone copy of this file: kb-search's gate tests one
@@ -868,6 +868,8 @@ def fold_copies(top, pool, c=None):
 CUT = {}  # w: the width the reader cuts lines to, n: how many lines its `head` keeps
 SHORT = 8   # a `head` of this many lines or fewer gets its hits first (K215)
 SNIP_TOP, SNIP_N = 260, 12   # the first 12 lines (a plain find's all) get the long window: at 130 characters places 4 to 12 lost the answer in 6 of 30 unread finds (K216)
+MORE_W = 600   # the first hit also gets up to this much of the rest of its passage: in 60 unread finds graded blind, 29 answered the search instead of 23 (K231)
+REST_N, REST_W = 5, 400   # hits 2 to REST_N get up to REST_W of theirs, about 950 characters a find: graded blind, 5 full answers instead of 1 in the 31 finds K231 left without one, but 14 instead of 13 in 36 others; K232 decides if it stays (K234)
 INLINE_W = int(os.environ.get("KB_INLINE_W", "320"))  # recall --inline: characters of each passage shown under its pointer
 
 def snippet(c, h, words, width=130):
@@ -892,6 +894,26 @@ def snippet(c, h, words, width=130):
     t = re.sub(r"\s+", " ", body[bi:end]).strip()
     line = h["line"] + body[:bi].count("\n")
     return t, line
+
+def more_of(c, h, words, shown, room=MORE_W):
+    """What hit H's passage says besides SHOWN, on one line: all of it when it fits ROOM, else the ROOM characters with most of the searched words, nearest to SHOWN."""
+    r = c.execute("SELECT body FROM fts WHERE rowid=?", (h["id"],)).fetchone()
+    if not r or not shown: return ""
+    m = re.search(r"\s+".join(map(re.escape, shown.split())), r[0]); a, b = m.span() if m else (0, 0)
+    t = (r[0][:a].rstrip() + (" …\n" if r[0][:a].strip() and r[0][b:].strip() else "\n") + r[0][b:].lstrip()).strip(); i, j = 0, len(t)   # …: where the shown text was taken out
+    if len(t) > room + 90:
+        low = t.lower(); stems = [w[:max(4, len(w) - 2)] for w in words]
+        at = [x for x in {0, min(a + 1, len(t)), *(m.end() for m in re.finditer(r"\n+|(?<=[.!?|])\s+", t))} if x < len(t) - 40]   # starts of lines and sentences
+        i = max(sorted(at), key=lambda x: (sum(w in low[x:x + room] for w in stems), x >= a, -abs(x - a))); j = i + room
+        m = re.search(r"[.!?:|](?=\s|$)|\n", t[j:j + 90]); j += m.end() if m else 0
+    return re.sub(r"\s+", " ", t[i:j]).strip()
+
+def more_lines(t, spare=4):
+    """more_of()'s text as printed lines: one, or up to four that fit a `| cut`. SPARE: how many lines a cut and a `head` together
+    leave over after the hits; past that a line would cost a hit, and it answered none of 19 such finds more (K231)."""
+    w = CUT.get("w")
+    if not t: return []
+    return ["    + " + x for x in (textwrap.wrap(t, max(40, w - 6))[:max(0, min(4, spare))] if w else [t])]
 
 def reader_width(): return reader()[0]
 
@@ -1325,14 +1347,17 @@ def render(c, q, n=12, frm=None, to=None, src=None, words_s=0):
     if lines: CUT["n"] = lines
     if CUTW: out = [f"The word search was stopped after {CUTW['secs']:g} s (a slow disk), so these come from the search by meaning alone and a page can be missing. For both: the same find again in a minute, or with KB_WORDS_S=0 in front to wait for it."]
     short = (lines or 99) <= SHORT and not CUTW and not any(t.startswith("spelling") for t in tried)   # the first line stays on top when it says the search was for another spelling, or was cut
+    spare = CUT["n"] - len(top) - 1 if CUT.get("w") and CUT.get("n") else 99   # lines a `head` keeps after the counts and the hits; the closing notes are the same in every find
     for k, h in enumerate(top):
         room = SNIP_TOP if k < SNIP_N else 130
         if CUT.get("w"): room = max(40, min(room, CUT["w"] - len(fmt_path(h["path"])) - (11 if h["date"] else 0) - 7))   # 7: `:LINE` and two spaces
-        t, line = snippet(c, h, words, room); h["shown_line"] = line   # audit-unread: 35% of unread searches had the right place with a snippet too thin to answer
+        t, line = snippet(c, h, words, room); h["shown_line"] = line; more = more_lines(more_of(c, h, words, t, MORE_W if k == 0 else REST_W), spare) if k < REST_N else []; spare -= len(more)   # audit-unread: 35% of unread searches had the right place with a snippet too thin to answer
         if len(words) <= 2 and k < 3 and h["source"] != "board":   # a518b audit-unread: a one- or two-word query gives six notes that look alike; the file's title says which one
             r = c.execute("SELECT title FROM fts WHERE rowid=?", (h["id"],)).fetchone()
             if r and r[0] and r[0].lower()[:30] not in t.lower(): t = f"«{r[0][:70]}» " + t
         out.append(f"{fmt_path(h['path'])}:{line}" + (f" {h['date']}" if h['date'] else "") + f"  {t}" + (f"  [superseded by {fmt_path(h['sup'])}]" if h.get("sup") else "") + ("  [draft]" if h["source"] == "draft" else "") + (f"  (also in {', '.join(fmt_path(x) for x in h['also'][:3])}{' +%d' % (len(h['also']) - 3) if len(h['also']) > 3 else ''})" if h.get("also") else ""))
+        if more and CUT.get("n") and not CUT.get("w"): out[-1] += "  + " + more[0][6:]   # a `head` counts lines: on the hit's own line it costs no other hit
+        else: out += more
     if short and top: out.append(out.pop(0))   # K215: the hits first, the counts after them
     sent = sent_section(c, q, n if src else min(n, SENT_N), frm, to) if src in (None, "sent") else []
     if sent and not top: out = []   # `0 passages` would read as an answer
@@ -1716,6 +1741,7 @@ def cmd_recall(a):
     bad |= {h["path"] for h in hits if h["path"].startswith(("core/", "modules/"))}   # 7 days to 2026-11-18: 45 such pointers shown, 0 opened (projects/kb-search/recall-opened.md); only the injection drops them, the sweep still sees them
     ranked = hits[:a.n]; hits = recall_gate(hits, bad, person, a.midrun, a.n, quiet, agent=bool(re.fullmatch(r"a[0-9a-f]{4}", sender))); held = [h for h in ranked if h not in hits]
     if a.who: seen = recall_shown(a.who); hits = [h for h in hits if h["path"] not in seen]
+    pasted = 0
     if hits:
         print("Notes that may bear on this (matched on its words, not checked; `kb open PATH:LINE` reads one):")
         for h in hits:
@@ -1725,9 +1751,10 @@ def cmd_recall(a):
                     r = c.execute("SELECT chunk.id FROM chunk JOIN doc ON doc.id=chunk.doc WHERE doc.path=? AND chunk.line<=? ORDER BY chunk.line DESC LIMIT 1", (h["path"], h["line"])).fetchone()
                     t = snippet(c, {"id": r[0], "line": h["line"]}, h.get("words") or recall_words(text), INLINE_W)[0] if r else ""
                 except Exception: t = ""
-                if t: print("  > " + t)
+                if t: print("  > " + t); pasted += 1
     rec = {"recall": a.post or "stdin", "top": [h["path"] for h in hits], "ms": int((time.time() - t0) * 1000)}
     if sender: rec["sender"] = sender  # kbuse.stale keys on it
+    if pasted: rec["inline"] = pasted  # how many passages went into the prompt: that run has the text and rarely opens the note (rsi-lab, 12-26: 3 of 20, against 13 of 22 given only a pointer), so count its opens apart
     if held: rec.update(held=len(held), held_paths=[fmt_path(h["path"]) for h in held])
     if hits or held: rec.update(scores=[h.get("s") for h in hits], held_scores=[h.get("s") for h in held])  # what a bar would have cut: person posts have none (RECALL_BAR), calibrated from these (rsi-lab kb2, 11-18)
     if quiet: rec["quiet"] = True  # every message is still searched; what was ranked and not shown, so what the silence cost can be counted (did the run read it anyway?)

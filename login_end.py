@@ -7,7 +7,7 @@ has no refresh token and ends at its expiresAt. Until 2026-12-24 nothing said so
 Reads only the dates, never a token. A login with no date (a Mac keeps its sign-in in the keychain, an API key) is never told about.
 
 starter.py runs watch() about hourly; `hive login list` and the dash's Settings show ends_at()."""
-import datetime as dt, json, secrets, time
+import datetime as dt, json, os, re, secrets, sys, time
 from pathlib import Path
 import away, zone
 from durable import append_line, write_whole
@@ -36,6 +36,23 @@ def emptied(login):
     try: return not json.loads((d / ".claude.json").read_text()).get("primaryApiKey")
     except (OSError, ValueError, AttributeError): return True
 
+ENV_SIGN_IN = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
+def absent(login):
+    """Is there no sign-in here at all? True after signing out by hand (Claude Code deletes the file, or takes its entry out), False with any kind of sign-in,
+    None when that can't be read just now or the system keeps sign-ins elsewhere (a keychain)."""
+    if not sys.platform.startswith("linux"): return None
+    d = Path(login).expanduser()
+    if not d.is_dir(): return None
+    def load(name):
+        try: v = json.loads((d / name).read_text())
+        except FileNotFoundError: return {}
+        if not isinstance(v, dict): raise ValueError(name)
+        return v
+    try: cred, conf, own = load(".credentials.json"), load(".claude.json"), load("settings.json")
+    except (OSError, ValueError): return None
+    env = own.get("env") if isinstance(own.get("env"), dict) else {}
+    return not (cred.get("claudeAiOauth") or conf.get("primaryApiKey") or own.get("apiKeyHelper") or any(env.get(k) or os.environ.get(k) for k in ENV_SIGN_IN))
+
 def day(t):
     """The end as the person's own date: "Dec 27", with the year when it isn't this one."""
     d = dt.datetime.fromtimestamp(t, zone.tz())
@@ -53,6 +70,13 @@ def words(rows, today=False, again=False):
     said = (f"Sign in again to Claude {'today' if today else 'this week'}. {'These sign-ins end' if len(rows) > 1 else 'This sign-in ends'} soon, and agents can't use the account after that:\n\n{ends}\n\n")
     return said + ("Do it in Settings › Accounts. Your agents keep working while you sign in." if again else
                    f"For you: sign in again to {all_} in Settings › Accounts, before {when(rows[0][1])}.")
+
+def still_asked(names, board, now):
+    """Which of these accounts an open For you line still asks the person to sign in again to. An agent that closed our line and asked again in its own words replaced it:
+    One account's last day went by unsaid on 2026-12-26 because a line for three accounts had been closed for one that named two."""
+    cut = now - 14 * DAY
+    said = [r["text"].lower() for r in away.for_yous((p for p in away.lines(board) if (away.stamp(p.get("at")) or 0) >= cut), {}, {}, cut, latest_only=True)]
+    return {n for n in names if any("sign in again" in t and re.search(rf"(?<![\w-]){re.escape(n.lower())}(?![\w-])", t) for t in said)}
 
 def watch(logins, name, state, board, out=(), now=None):
     """Tells the person about each login whose sign-in ends within DAYS_AHEAD days, all of them in one post, and once more on its last day. Takes the line off
@@ -72,10 +96,13 @@ def watch(logins, name, state, board, out=(), now=None):
         pid = dt.datetime.now().strftime("%m%d%H%M") + secrets.token_hex(2)
         append_line(board, {"id": pid, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "from": "starter", "to": ["@person"], "thread": THREAD, "text": words([(name(l), t) for l, t in rows], today(rows), again)})
         return pid
-    # told at least a day ago, not told twice, and its line not closed by an agent (the person may not want that account any more)
+    # told at least a day ago, not told twice, and its line not closed by an agent (the person may not want that account any more) unless another open line asks for the same
     shut = away.closed_for_yous()
     again = sorted(((l, ends[l]) for l, r in told.items() if ends.get(l) and 0 < ends[l] - now <= TOGETHER and l not in out and not r.get("last")
-                    and now - r.get("at", 0) >= DAY and str(r.get("post")) not in shut), key=lambda x: x[1])
+                    and now - r.get("at", 0) >= DAY), key=lambda x: x[1])
+    if gone := {l for l, _ in again if str(told[l].get("post")) in shut}:
+        asked = still_asked({name(l) for l in gone}, board, now)
+        again = [x for x in again if x[0] not in gone or name(x[0]) in asked]
     said = None
     if due:
         pid, said = post(due), "today" if today(due) else "this week"

@@ -18,6 +18,10 @@ const SELF = {
   "This link was turned off. You can still read what's here, but no new messages will come in.": "Este enlace se desactivó. Aún puedes leer lo que hay aquí, pero no llegarán mensajes nuevos.",   // guest.js: the shared conversation's notes
   "Can't reach the conversation right now. Trying again…": "No se puede llegar a la conversación ahora mismo. Se vuelve a intentar…",
   "This page has no room left to keep more.": "Esta página no tiene espacio para guardar más.",   // rich/keep.js: a chat page that saves too much
+  "What you tick and type is kept on this device.": "Lo que marcas y escribes se guarda en este dispositivo.",   // preview/render.js, ui/share.js: pages that save ticks and typing
+  "What you tick and type is gone when you close it.": "Lo que marcas y escribes se pierde al cerrarla.",
+  "What you ticked and typed on it stays with you: the page goes out empty.": "Lo que marcaste y escribiste en ella se queda contigo: la página sale vacía.",
+  "What you tick and type here is gone when you close this page.": "Lo que marcas y escribes aquí se pierde al cerrar esta página.",
   "Renamed to": "Renombrado a",   // views/comms.js: the quiet line where a chat got a new name
   "Not on a project": "Sin proyecto",
   "Not on a track": "Sin pista",

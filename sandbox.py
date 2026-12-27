@@ -25,7 +25,8 @@ SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc"
 READ_ONLY = ("core", "modules", "mcp.json", "mcp-tools", "board.jsonl", "log.jsonl", "memory.md", "run", "sessions", "files", "settings.json", ".local/bin", ".local/share/claude",
              ".hive/starter.json", ".hive/usage.json", ".hive/usage_5h.json", ".hive/usage_resets.json", ".hive/paused.json",
              ".hive/login_limits.json", ".hive/login_order.json", ".hive/provider_limits.json", ".hive/providers.json", ".hive/done", ".hive/killed",
-             ".hive/thread-status.jsonl", ".hive/approvals", ".hive/focus.jsonl", ".hive/apps.json", ".hive/pause-ask")  # apps.json: the owner's switch for their connected apps (apps.py). The bars the dash reads: the stop gate checks them; they are set through the broker
+             ".hive/thread-status.jsonl", ".hive/approvals", ".hive/focus.jsonl", ".hive/apps.json", ".hive/pause-ask",
+             ".hive/zone", ".hive/zone.seen")  # zone, zone.seen: the owner's clock (zone.py), for the times agents write to them. apps.json: the owner's switch for their connected apps (apps.py). The bars the dash reads: the stop gate checks them; they are set through the broker
 # .hive/pause-ask: a folder, so what the starter puts there shows at once in a box already up; a file it replaces (tiers.json) would stay the old one
 # .hive/approvals: the cards (hive approve), set through the broker; the inbox reads them for a No's note, status for the box's own card check (G4)
 WRITABLE = ("projects", "kb", "reports/drafts")  # reports/drafts: hive-report contribute; approvals stay in reports/, out of reach

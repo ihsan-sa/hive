@@ -7,6 +7,7 @@
 // Pan: drag. Zoom: wheel or pinch, about the pointer. F fits, Esc clears. During a gesture the stage moves by a CSS transform; when
 // it stops, the drawings are laid out again at the new size (viewport-sized, so memory stays flat at any zoom).
 import { h, s, tr } from "../core/dom.js";
+import { S } from "../core/store.js";
 import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
 import { noteList, stateOf, paintTool, follow, titleOf, pinned, stillPicked } from "./notelist.js";
@@ -50,14 +51,17 @@ function kicad(F) {
   const { it, st, root, signal, ver } = F, isPcb = /\.kicad_pcb$/i.test(it.name), go = F.go;
   Object.assign(st, { pcb: null, sch: null, pcbPath: isPcb ? F.place.path : null, schPath: isPcb ? null : F.place.path, marks: parseMarks(it.mark) });
   // One version's board or schematic: { data, ver }. The other file of the two is known once the first is in.
-  const load = (kind, rev = st.rev) => { const at = F.place.path; return F.load(kind, { path: kind === "pcb" ? st.pcbPath : st.schPath }, rev).then(r => { if (at === F.place.path) { if (r.data.sch) st.schPath = r.data.sch; if (r.data.pcb) st.pcbPath = r.data.pcb; } return r; }); };
-  const loadPcb = async () => { const r = await load("pcb"); st.pcb = r.data; return r; }, loadSch = async () => { const r = await load("sch"); st.sch = r.data; return r; };
+  const load = (kind, rev = st.rev, last = false) => { const at = F.place.path; return F.load(kind, { path: kind === "pcb" ? st.pcbPath : st.schPath }, rev, last).then(r => { if (at === F.place.path) { if (r.data.sch) st.schPath = r.data.sch; if (r.data.pcb) st.pcbPath = r.data.pcb; } return r; }); };
+  const loadPcb = async last => { const r = await load("pcb", st.rev, last === true); st.pcb = r.data; return r; }, loadSch = async () => { const r = await load("sch"); st.sch = r.data; return r; };
+  // Whether the drawing from before the last save will do at first. A link to a part waits for the newest, where that part may be new.
+  const lastDoes = () => !st.rev && !st.marks && !S.app.guest && !/^\/?files\//.test(st.pcbPath);
   return {
     first: isPcb ? "board" : "sch", by: "KiCad", every: EVERY,
     tabs: () => [["board", "Board"], ["3d", "3D"], ["sch", "Schematic"], ["bom", "Parts"], ["checks", "Checks"], ["gerbers", "Gerbers"]].filter(([k]) => k === "board" || k === "3d" || k === "gerbers" ? st.pcbPath : k === "sch" ? st.schPath : true),
     // Each makes its tab. set(data) puts another version in place; without one the tab is made again (was: the tab as it stands).
     panes: {
-      board: async () => { const r = await loadPcb(); return { ...boardPane(r.data, st, { it, path: st.pcbPath, root, go }), ver: r.ver, load: loadPcb }; },
+      board: async was => { const r = await loadPcb(!was && lastDoes());
+        return { ...boardPane(r.data, st, { it, path: st.pcbPath, root, go }), ver: r.ver, load: loadPcb }; },
       sch: async () => { const r = await loadSch(); return { ...schPane(r.data, st, { it, path: st.schPath, root, go }), ver: r.ver, load: loadSch }; },
       bom: async was => {
         const r = await (st.pcbPath ? loadPcb() : loadSch()), doc = notesDoc(st), had = was && was.ticks;
@@ -65,7 +69,7 @@ function kicad(F) {
       },
       checks: async () => { const v = ver(); return { ...await checksPane(st, { signal, go }), ver: v }; },
       gerbers: async was => (await import("./gerbers.js")).gerberPane(F, was),
-      "3d": async was => { const v = ver(); return { ...await board3dPane(st, { signal, go, was }), ver: v }; },
+      "3d": async was => { const v = ver(), p = await board3dPane(st, { signal, go, was, last: !was && lastDoes() }); return { ...p, ver: p.older ? "s:older" : v }; },
     },
     wait: { board: "Opening in KiCad…", sch: "Opening in KiCad…", bom: "Opening in KiCad…", checks: "Running KiCad's checks…", "3d": "Building the board in 3D…", gerbers: "Reading the Gerbers…" },
     changed: { board: ["board", "3d", "bom", "gerbers"], schematic: ["sch", "bom"] },
@@ -1055,13 +1059,15 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
 // The board as KiCad builds it in 3D (cad.py pcb_glb: kicad-cli pcb export glb, with the parts' models, copper, mask and silk),
 // turned in the three.js viewer (model3d.js): parts tree, explode, move, section, comments. The first open of a board takes a few seconds; then it's cached by the files' hash.
 // A newer save is built off the screen and shown from where you were looking, the same part selected.
-async function board3dPane(st, { signal, go, was }) {
+// last: the model from before the last save comes first, marked older, when the newest isn't made yet. Its Real look is the one it had, and it isn't ray-traced.
+async function board3dPane(st, { signal, go, was, last = false }) {
   const m = await import("./model3d.js");
-  const which = { path: st.pcbPath, ...(st.ref ? { ref: st.ref } : {}), ...(st.rev ? { rev: st.rev } : {}) }, r = await m.boardMesh(which, signal);
+  const which = { path: st.pcbPath, ...(st.ref ? { ref: st.ref } : {}), ...(st.rev ? { rev: st.rev } : {}) }, r = await m.boardMesh(which, signal, last);
   const miss = [r.blocks ? `${r.blocks} part${r.blocks === 1 ? "" : "s"} drawn as ${r.blocks === 1 ? "a plain block" : "plain blocks"}` : "", r.missing_n ? `${r.missing_n} part model${r.missing_n === 1 ? "" : "s"} not found` : ""].filter(Boolean).map(x => tr(x)).join(" · ");
-  const v = m.viewer(m.glbUrl(r), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread, ask: st.ask, from: was && was.at ? was.at() : null, rev: st.at, onRev: st.goRev, onCompare: st.goCompare, room: st.room,
+  const v = m.viewer(m.glbUrl(r), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, bytes: r.size, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread, ask: st.ask, from: was && was.at ? was.at() : null, still: was && was.at, rev: st.at, onRev: st.goRev, onCompare: st.goCompare, room: st.room,
     realFirst: true, real: async () => {
-      const q = await m.mesh({ ...which, real: 1 }), url = f => API + "bin?" + new URLSearchParams({ key: q.key, f });
+      if (r.older && !r.look) throw Error("the last model has no Real look");   // the newest gets one
+      const q = await m.mesh({ ...which, real: 1, ...(r.older ? { last: 1, key: r.key } : {}) }), url = f => API + "bin?" + new URLSearchParams({ key: q.key, f });
       const ray = async (view, step, who, stop) => { const p = await m.mesh({ ...which, key: q.key, who, ray: view, step }, stop); return p.f ? { src: url(p.f), more: p.more } : null; };
       return { ...q, top: url(q.top), bot: url(q.bot), ray: q.ray && ray };
     },
@@ -1070,5 +1076,5 @@ async function board3dPane(st, { signal, go, was }) {
   v.node.classList.add("cad-3d");
   if (was) await v.ready;
   if (!was && st.marks && st.marks.refs.length) v.select(st.marks.refs[0], false);   // a link's #mark=U3 picks that part here too, the whole board still in view
-  return { node: v.node, tools: v.tools, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => { v.comment(!!st.aim); v.loadNotes(); } };   // a 3D comment opened from the board or schematic list
+  return { node: v.node, older: !!r.older, tools: v.tools, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => { v.comment(!!st.aim); v.loadNotes(); } };   // a 3D comment opened from the board or schematic list
 }
