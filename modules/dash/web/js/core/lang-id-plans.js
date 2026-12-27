@@ -53,6 +53,9 @@ export default {
     [/^Move (.+) down$/, "Turunkan $1"],
     [/^(.+) is now number (\d+) of (\d+)$/, "$1 sekarang nomor $2 dari $3"],
     [/^The starter can use (.+) again\. New runs go to the first account in your order that has room\.$/, "Starter bisa memakai $1 lagi. Proses baru masuk ke akun pertama dalam urutan Anda yang masih punya ruang."],
+    // where agents stop on Codex, and the person's own line (usage.js agentsLine, actions.js askProviderLine)
+    [/^Agents (?:stop at ([\d.]+)%|stopped at ([\d.]+)% and start again (.+))\. What you ask runs up to ([\d.]+)%\.$/, (_, a, b, w, s) => (w ? `Agen berhenti di ${b}% dan mulai lagi ${at(w)}.` : `Agen berhenti di ${a}%.`) + ` Yang Anda minta tetap berjalan sampai ${s}%.`],
+    [/^Agents stop at ([\d.]+)%\. This line is for what you ask\.$/, "Agen berhenti di $1%. Garis ini berlaku untuk yang Anda minta."],
     // the usage page's graph: what the work came to
     [/^(\$[\d.,\s]+) at list prices$/, "$1 dengan harga daftar"],
     [/^(\$[\d.,\s]+) at list prices, last 7 days$/, "$1 dengan harga daftar, 7 hari terakhir"],

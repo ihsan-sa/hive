@@ -122,7 +122,7 @@ const SELF = {
   "One message isn't shown here because it may have grades in it.": "Un mensaje no se muestra aquí porque puede contener notas de clase.",
   "test run": "prueba",
   "1 agent working": "1 agente trabajando",
-  "the words are taking over 30 minutes": "la transcripción tarda más de 30 minutos",
+  "it's taking over 30 minutes": "la transcripción tarda más de 30 minutos",
   "Kimi CLI": "Kimi CLI",
   // k3341: look A's Catch up on the home (views/comms.js homeCatchUp)
   "Since last visit": "Desde la última visita",
@@ -184,7 +184,7 @@ const SELF = {
     [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
     [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "No se oyó ninguna palabra en esa grabación. La grabación queda adjunta como nota de voz, así que no se pierde. Envíala o quítala."],
     [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Eso no sonó como tu voz registrada, así que no se añadió ninguna palabra. La grabación queda adjunta como nota de voz, así que no se pierde. Envíala o quítala."],
-    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "No se pudo pasar la voz a texto (@X@), así que la grabación queda adjunta como nota de voz. Envíala o quítala.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "la transcripción tarda más de 30 minutos" : x)],
+    [/^The recording couldn't be turned into text \((.+)\), so it's attached as a voice memo\. Send it, or remove it\.$/, (m, x) => "No se pudo pasar la voz a texto (@X@), así que la grabación queda adjunta como nota de voz. Envíala o quítala.".replace("@X@", () => x === "it's taking over 30 minutes" ? "la transcripción tarda más de 30 minutos" : x)],
     [/^(Settings, every page and help)?( ·|·|,) new mail$/, (_, s, p) => (s ? "Ajustes, todas las páginas y ayuda" : "") + (p === "," ? "," : s ? " ·" : "·") + " correo nuevo"],
     [/^ · also on (.+)$/, (_, x) => " · también en " + x],
     [/^(\d+) new in Mail$/, (_, n) => n === "1" ? "1 nuevo en Correo" : `${n} nuevos en Correo`],

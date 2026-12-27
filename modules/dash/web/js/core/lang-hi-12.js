@@ -242,7 +242,7 @@ const SELF = {
   "The Claude model a new agent starts on, unless you ask for another in a message by writing --model and its name, like --model sonnet.": "वह Claude मॉडल जिस पर नया एजेंट शुरू होता है, जब तक आप किसी संदेश में --model और उसका नाम लिखकर दूसरा न माँगें, जैसे --model sonnet।",
   "The Hive may:": "Hive यह कर सकता है:",
   "The buy module didn't answer:": "buy मॉड्यूल ने जवाब नहीं दिया:",
-  "The ink couldn't be packed:": "स्याही तैयार नहीं हो सकी:",
+  "The ink couldn't be sent": "स्याही नहीं भेजी जा सकी",
   "The picture the agent got": "एजेंट को मिली तस्वीर",
   "The sign-in didn't finish.": "साइन-इन पूरा नहीं हुआ।",
   "This page can't reach the sign-in any more. Open Settings › Buying again.": "यह पेज अब साइन-इन तक नहीं पहुँच पा रहा। सेटिंग › खरीदारी फिर से खोलें।",
@@ -426,7 +426,7 @@ const SELF = {
   "One message isn't shown here because it may have grades in it.": "एक संदेश यहाँ नहीं दिखता, क्योंकि उसमें परीक्षा के अंक हो सकते हैं।",
   "test run": "परीक्षण",
   "1 agent working": "1 एजेंट काम कर रहा है",
-  "the words are taking over 30 minutes": "टेक्स्ट बनने में 30 मिनट से ज़्यादा लग रहे हैं",
+  "it's taking over 30 minutes": "टेक्स्ट बनने में 30 मिनट से ज़्यादा लग रहे हैं",
   "Kimi CLI": "Kimi CLI",
   // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
   "Stuck? Ask in": "अटक गए? यहाँ पूछें:",
@@ -504,7 +504,7 @@ const SELF = {
     [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
     [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "उस रिकॉर्डिंग में कोई शब्द सुनाई नहीं दिया। रिकॉर्डिंग वॉइस मेमो के रूप में जुड़ी है, इसलिए खोएगी नहीं। इसे भेजें, या हटा दें।"],
     [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "यह आपकी पंजीकृत आवाज़ जैसी नहीं लगी, इसलिए कोई शब्द नहीं जोड़े गए। रिकॉर्डिंग वॉइस मेमो के रूप में जुड़ी है, इसलिए खोएगी नहीं। इसे भेजें, या हटा दें।"],
-    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "आवाज़ को टेक्स्ट में नहीं बदला जा सका (@X@), इसलिए रिकॉर्डिंग वॉइस मेमो के रूप में जुड़ी है। इसे भेजें, या हटा दें।".replace("@X@", () => x === "the words are taking over 30 minutes" ? "टेक्स्ट बनने में 30 मिनट से ज़्यादा लग रहे हैं" : x)],
+    [/^The recording couldn't be turned into text \((.+)\), so it's attached as a voice memo\. Send it, or remove it\.$/, (m, x) => "आवाज़ को टेक्स्ट में नहीं बदला जा सका (@X@), इसलिए रिकॉर्डिंग वॉइस मेमो के रूप में जुड़ी है। इसे भेजें, या हटा दें।".replace("@X@", () => x === "it's taking over 30 minutes" ? "टेक्स्ट बनने में 30 मिनट से ज़्यादा लग रहे हैं" : x.replace(/^error (?=\d)/, "त्रुटि "))],
     [/^Saved in (.+?)\. (It applies .+?) (If agents fail to start after a change, .+)$/s, (_, w, n, f) => `${SELF[w] || w} में सहेजा गया। ${SELF[n] || n} ${SELF[f] || f}`],   // setup.js modelPart
   ],
 };

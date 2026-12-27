@@ -42,7 +42,7 @@ const ibtn = (cls, ic, text, on) => { const b = btn(cls, null, on); b.append(ic,
 /** A Study call button (the /call/ page, the whiteboard's Write page header). thread: the board thread the call belongs to. */
 export function studyButton({ thread = null, cls = "btn", size = null } = {}) {   // size: kit.js's data-size ("s" in a header)
   const b = btn(cls, tr("Study call"), () => startStudy({ thread }));
-  b.dataset.study = "1"; if (size) b.dataset.size = size; b.title = tr("Point a camera at your board and the Hive watches it with you");
+  b.dataset.study = "1"; if (size) b.dataset.size = size; b.title = tr("Point a camera at your board to show it to the Hive");
   return b;
 }
 

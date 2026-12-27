@@ -77,7 +77,7 @@ R59_WHY = re.compile(r"goals: keeper round on (\S+) with no rung to take, on (so
 HARDWARE = re.compile(r"(?<![a-z])(?:pcb|pnr|chip|board-|hw|hifi|pll|home-fab|ha-voice|fusion|lumina|makerworld|fw|firmware|cad|mech|printer|drone|motor|rf|kicad|autoroute|route(?!r)|gds|analog|spice|bench-?top)", re.I)   # a thread's name, or its focus's (many threads are named by a post id): that work stays on the stronger model
 NAMED = re.compile(r"(?<![\w`])@([a-z][0-9a-f]{4,})\b")   # agents a post's text names outside backticks
 AGENT = re.compile(r"[a-z][0-9a-f]{4}")   # an agent's name; a timer that shares a name with a service (nightly, boxwatch) starts a chain
-NOT_AGENTS = {"person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router"}   # as goals.py
+NOT_AGENTS = {"person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router", "file-check"}   # as goals.py
 LONG_POST = 300   # chars: a waking post this long is result-shaped
 ORDERS = set("add answer apply ask build change check commit continue do find fix go implement land look make merge please post read remove rerun review run "
              "see set start stop take tell test try update use write".split())   # a waking post that opens with one of these is an order, however long

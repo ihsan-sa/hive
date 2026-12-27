@@ -117,6 +117,7 @@ export function askProviderLine(name, p) {
     title: (cx ? "Stop line for " : "Monthly limit for ") + name, ok: "Save",
     body: [cx ? `The starter sends no new runs to ${name} once any of its windows (5-hour, weekly) passes this line. Runs already on it finish.`
       : `The starter sends no new runs to ${name} once this month's cost (UTC) reaches this many dollars. It is real money: raising it lets the hive spend more.`,
+      cx && typeof p.agents_pct === "number" && p.agents_pct < cur ? `Agents stop at ${p.agents_pct}%. This line is for what you ask.` : null,
       field(cx ? "Stop at, %" : "Limit, $", i, "Empty: back to the value in config.json.")],
     onOk: async () => { await post("/api/provider-limit", { name, key: cx ? "stop_pct" : "monthly_usd", value: val(i, cx ? 100 : 1000) }); setTimeout(() => pollUsage(true), 2500); },
   });

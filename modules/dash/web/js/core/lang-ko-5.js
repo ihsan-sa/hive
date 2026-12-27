@@ -279,8 +279,8 @@ export default {
   "you're replying to it": "이 에이전트에게 답장하는 중입니다",
   "named in your message": "메시지에서 지정함",
   "you chose it": "직접 선택함",
-  "A side question: it answers in its own thread, and this one's agent never sees it.":
-    "별도 질문입니다. 자체 스레드에서 답변하며, 이 스레드의 에이전트는 이를 보지 않습니다.",
+  "A side question. A new agent answers it in another conversation, and the agent here doesn't see it.":
+    "곁가지 질문입니다. 새 에이전트가 다른 대화에서 답하고, 여기 에이전트에게는 보이지 않습니다.",
   "you've been talking to it": "이 에이전트와 대화해 왔습니다",
   "Default model": "기본 모델",
   "Its model": "해당 모델",

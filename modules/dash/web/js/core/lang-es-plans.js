@@ -54,6 +54,9 @@ export default {
     [/^Move (.+) down$/, "Bajar $1"],
     [/^(.+) is now number (\d+) of (\d+)$/, "$1 es ahora el número $2 de $3"],
     [/^The starter can use (.+) again\. New runs go to the first account in your order that has room\.$/, "El arrancador puede volver a usar $1. Las ejecuciones nuevas van a la primera cuenta de tu orden que tenga margen."],
+    // where agents stop on Codex, and the person's own line (usage.js agentsLine, actions.js askProviderLine)
+    [/^Agents (?:stop at ([\d.]+)%|stopped at ([\d.]+)% and start again (.+))\. What you ask runs up to ([\d.]+)%\.$/, (_, a, b, w, s) => (w ? `Los agentes pararon en el ${b}% y vuelven a empezar ${at(w)}.` : `Los agentes paran en el ${a}%.`) + ` Lo que pides tú sigue hasta el ${s}%.`],
+    [/^Agents stop at ([\d.]+)%\. This line is for what you ask\.$/, "Los agentes paran en el $1%. Esta línea es para lo que pides tú."],
     // the usage page's graph: what the work came to
     [/^(\$[\d.,\s]+) at list prices$/, "$1 a precios de lista"],
     [/^(\$[\d.,\s]+) at list prices, last 7 days$/, "$1 a precios de lista, últimos 7 días"],

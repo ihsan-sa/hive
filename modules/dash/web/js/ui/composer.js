@@ -216,6 +216,11 @@ export function aimReply(th, p, q, focus = true, to = null) {
   // Undo, for a panel closed with nothing written: the box goes back to the reply, quote and recipient it had, so a look at a waiting item leaves no aim behind
   return () => { const e = draft(th); if (e.text.trim() || e.files.length || e.reply !== set.reply || e.quote !== set.quote || e.to !== set.to) return; Object.assign(e, was); keep(e); refresh(); };
 }
+/** Puts text under the words already in th's box, which stay. was: what the same button put there before; still there as it was, it is swapped. */
+export function addText(th, text, was = "") {
+  const d = draft(th), old = d.text.trimEnd(); d.text = was && old.includes(was) ? old.replace(was, () => text) : old ? old + "\n\n" + text : text;
+  keep(d); fill(th); CP.focus = aim(th); refresh();
+}
 /** Put text in a thread's box (null: the home's) and the cursor after it, on the person's own click (Stuff to address's "Go through them with an agent"). Nothing is sent: they edit or send it. */
 export function prefill(th, text) { const d = draft(th); if (!d.text.trim()) { d.text = text; keep(d); fill(th); } CP.focus = aim(th); refresh(); }
 /** Address the next message in a thread to who (the To menu's choice) and put the cursor in the box. Nothing is typed for the person. */
@@ -451,7 +456,7 @@ function landNotes() {
     const p = ps.find(p => p.from === "person" && p.t >= q.at - 2000 && !LANDED.has(p.id) && String(p.text || "").includes(`[picture: ${name}]`)); if (!p) continue;
     LANDED.add(p.id);
     post("/api/focus", { attach: { th: d.th, post: p.id, who: q.who || "", where: q.where || "", text: q.text || "", kind: "notes", files: q.files } })
-      .then(r => { if (!r || !r.ok) throw new Error(r && r.error || "the dash didn't take it"); if (d.quote === q) { d.quote = null; keep(d); } d.err = ""; refresh(); },
+      .then(r => { if (!r || !r.ok) throw new Error(r && r.error || "unknown error"); if (d.quote === q) { d.quote = null; keep(d); } d.err = ""; refresh(); },
         e => { d.err = tr("The pictures of your boxes didn't attach") + ": " + tr(String(e && e.message || e)); refresh(); });
   }
 }
@@ -647,7 +652,7 @@ function packInk(th, d) {
     if (lines.length) d.text = (d.text.trim() ? d.text.replace(/\s+$/, "") + "\n\n" : "") + lines.join("\n");
     clearSent(th, packed);
     send(th); d.inking = false; refresh();
-  }).catch(e => { d.inking = false; d.err = "The ink couldn't be packed: " + (e && e.message || e); refresh(); dispatchEvent(new CustomEvent("ink:senderr", { detail: { th, msg: d.err } })); });
+  }).catch(e => { d.inking = false; d.err = tr("The ink couldn't be sent") + ": " + tr(String(e && e.message || e)); refresh(); dispatchEvent(new CustomEvent("ink:senderr", { detail: { th, msg: d.err } })); });
 }
 /** The chip over the box while ink waits: what it is on, a thumbnail, and × (gone after a 10 s undo). */
 const INKX = new Map();   // th -> {sheets, t}: discarded ink, put back by Undo within 10 s
@@ -967,10 +972,10 @@ async function dictate(th, blob) {
       const q = await fetch(`/api/phone/transcribe/${encodeURIComponent(j.pending)}`, { headers: { "X-Hive-Dash": "1" } }).catch(() => null);
       if (q && q.ok) j = await q.json().catch(() => j); else await new Promise(ok => setTimeout(ok, 5000));
     }
-    if (j.pending) throw new Error("the words are taking over 30 minutes");
+    if (j.pending) throw new Error("it's taking over 30 minutes");
     // A phone service started before E18i has no /transcribe until it restarts: keep the recording, attached and unsent.
     if (r.status === 404) { REC.busy = null; addFiles(th, [blob]); if (!d.err) d.err = "This computer's phone service needs a restart before it can turn speech into text, so the recording is attached as a voice memo instead. Send it, or remove it."; refresh(); return; }
-    if (!r.ok || j.error) throw new Error(j.error || `the phone service answered ${r.status}`);
+    if (!r.ok || j.error) throw new Error(j.error || `error ${r.status}`);
     const words = (j.text || "").trim();
     if (!words) {
       d.err = j.why === "not the enrolled voice" ? "That didn't sound like your enrolled voice, so no words were added." : "No words were heard in that recording.";
@@ -984,7 +989,7 @@ async function dictate(th, blob) {
   } catch (e) {
     // Never lose a recording: keep it attached as a voice memo the person can send, or remove.
     addFiles(th, [blob]);
-    d.err = `The words couldn't be made (${e.message || e}), so the recording is attached as a voice memo instead. Send it, or remove it.`;
+    d.err = `The recording couldn't be turned into text (${e.message || e}), so it's attached as a voice memo. Send it, or remove it.`;
   }
   REC.busy = null; refresh();
 }
@@ -1441,7 +1446,7 @@ function toChip(th, r) {
   const label = btw ? "a new agent, on the side" : f ? focusName(focusById(f.id)) + (n && n !== "new" ? ` → ${nm}` : " → a new agent") : n === "new" ? "a new agent" : nm || "…";
   const why = { reply: "you're replying to it", named: "named in your message", chosen: "you chose it" }[r.why];
   return h("button", { type: "button", class: "cp-to", "data-new": !f && !(n && n !== "new" && agentish(n)) ? "" : null, "aria-haspopup": "listbox", "aria-expanded": String(CP.menu === "to"),
-    title: btw ? "A side question: it answers in its own thread, and this one's agent never sees it." : `Who this goes to${why ? ` (${why})` : ""}. Change it here, or type @ and a name.`, onclick: toggle("to") },
+    title: btw ? "A side question. A new agent answers it in another conversation, and the agent here doesn't see it." : `Who this goes to${why ? ` (${why})` : ""}. Change it here, or type @ and a name.`, onclick: toggle("to") },
     h("span", { class: "cp-hp" }, "To"), f ? av(null, "◆") : n && n !== "new" && agentish(n) ? inConversation(th, () => av(n)) : av(null, "+"), h("b", null, label), icon("chevron"));
 }
 function toMenu(th, r) {
@@ -1639,7 +1644,7 @@ function addPop(th, d, update) {
       menuItem("Voice memo", voice ? "Transcribed on this computer" : sub(why(S.app && S.app.voice)), then(() => recStart(th, "memo")), { ic: "mic", key: "voice", off: !voice }),
       menuItem("A secret", "Saved on this computer; only its name is posted", then(() => secretClick(th)), { ic: "lock", key: "secret", off: !secretsOn() }),
       !callShown ? null : menuItem("Voice call", callWhy ? sub(callWhy) : th ? "A new agent picks up, reads this conversation and talks with you" : "Talk with the Hive", then(() => startCall(th ? { thread: th } : {})), { ic: "phone", key: "call", cls: "cp-call", off: !call }),
-      !callShown ? null : menuItem("Study call", callWhy ? sub(callWhy) : "Point a camera at your board and the Hive watches it with you", then(() => startStudy(th ? { thread: th } : {})), { ic: "eye", key: "study", cls: "cp-study", off: !call }),
+      !callShown ? null : menuItem("Study call", callWhy ? sub(callWhy) : "Point a camera at your board to show it to the Hive", then(() => startStudy(th ? { thread: th } : {})), { ic: "eye", key: "study", cls: "cp-study", off: !call }),
       once ? h("div", { class: "menu-h menu-hint", role: "presentation", "data-key": "h-off" }, tr(once)) : null,
       menuSep("sep-start"), menuHead("Start", "h-start"),
       starts(th, d).map(([key, ic, name, what, go1]) => menuItem(name, what, then(go1), { ic, key })),

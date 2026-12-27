@@ -48,9 +48,15 @@ def when(rel):
     ct = _git("log", "-1", "--format=%ct", "--", str(inner))
     if not ct or _git("status", "--porcelain", "--", str(inner)): return mtime(f)
     return float(ct)
-def release_note_time():
-    ct = _git("log", "-1", "--format=%ct", "--grep=^Release-note:")
-    return float(ct) if ct else 0
+def release_commits(since=0):
+    """(time, text) of each commit since `since` with a note to publish, newest first. `Release-note: none` says there's nothing."""
+    out = _git("log", *([f"--since={int(since)}"] if since else []), "--grep=^Release-note:", "--format=%ct%x00%h %s%n%b%x01")
+    for c in out.split("\x01"):
+        if "\x00" not in c: continue
+        ct, text = c.strip().split("\x00", 1)
+        if any(n and n.lower().rstrip(".") != "none" for n in re.findall(r"(?im)^Release-note:[ \t]*(.*?)[ \t]*$", text)):
+            yield float(ct), text
+def release_note_time(): return next((t for t, _ in release_commits()), 0)
 def shown(s):
     """A source as written in a post: `@release-notes` in backticks, so a brief carrying it mentions nobody (log.jsonl unknown_mention, 2026-11-26)."""
     return f"`{s}`" if s.startswith("@") else s
@@ -191,7 +197,7 @@ def brief(row):
                 "Keep what the line records; if it was only ever true of a past day, date it. Then re-run `hive fresh` and post the row passing in this thread.")
     s = row.get("stale_source") or (row["sources"][0] if row["sources"] else "")
     t = row.get("since") or row.get("art_t") or 0
-    body = diff_since(s, t) if s and not s.startswith("@") else ("commits with a Release-note: line:\n" + _git("log", f"--since={int(t)}", "--grep=^Release-note:", "--format=%h %s%n%b") if s else "")
+    body = diff_since(s, t) if s and not s.startswith("@") else ("commits with a Release-note: line:\n" + "\n".join(text for _, text in release_commits(t)) if s else "")
     return (f"Refresh {row['artifact']}: {row['why']}\n\nSource {shown(s)}, diff since the artifact was last changed or checked ({iso(t)}):\n\n{body}\n\n"
             f"Update the artifact to match the source change only (not a rewrite). If it needs no change, leave it alone and run "
             f"`hive fresh --checked {row['artifact']} --why \"...\"`; don't add a note to it. Then re-run `hive fresh` and post the row passing in this thread.")

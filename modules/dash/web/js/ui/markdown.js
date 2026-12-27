@@ -21,10 +21,12 @@ const MARKFR = "(?:#mark=[\\w.,=&%+/~-]+)?";
 // What a pair of marks may hold: a paragraph's lines arrive joined by a newline, and a file is written hard-wrapped, so bold, code
 // and struck-out words run over a line break. Italic takes one break only: a lone * or _ is often just a glob or a name.
 const ACROSS = "([\\s\\S]+?)", ACROSS1 = "(.+?(?:\\n.+?)?)";
+// Where [words](address) may point besides the web: a project's file or a post's file, written as 13 to 15 below read them bare.
+const OWN = "(?:~\\/|\\/home\\/[\\w.-]+\\/)?(?:files\\/[0-9a-f]{12}\\/[A-Za-z0-9_][A-Za-z0-9_.-]*[A-Za-z0-9_]|(?:projects|kb|modules|core|tools|investigations)\\/[\\w.-]+(?:\\/[\\w.-]+)*\\." + KBEXT + MARKFR + ")";
 const INLINE = new RegExp([
   "\\\\([\\\\`*_~\\[\\]()#>|!$-])",                                        // 1 escaped character
   "(`+)(?!`)" + ACROSS + "(?<!`)\\2(?!`)",                                          // 2,3 code
-  "!?\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+|#[\\w@][^\\s)]*)(?:\\s+\"[^\"]*\")?\\)",  // 4,5 link or image; [title](#docs/ID) is a library document, [words](#comms/THREAD) a conversation
+  "!?\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+|#[\\w@][^\\s)]*|" + OWN + ")(?:\\s+\"[^\"]*\")?\\)",  // 4,5 link or image; [words](projects/x/NOTES.md) is a file the preview opens; [title](#docs/ID) is a library document, [words](#comms/THREAD) a conversation
   "\\*\\*(?=\\S)" + ACROSS + "(?<=\\S)\\*\\*",                                      // 6 bold
   "(?<![A-Za-z0-9_])__(?=\\S)" + ACROSS + "(?<=\\S)__(?![A-Za-z0-9_])",             // 7 bold
   "(?<![^\\s(\\[\"'>])\\*(?=[^\\s*])" + ACROSS1 + "(?<=[^\\s*/])\\*(?![A-Za-z0-9*])", // 8 italic
@@ -193,18 +195,29 @@ function timed(s) {
     : h("time", { class: "md-utc", datetime: new Date(p.t).toISOString(), title: p.src.replace(/\s?Z$/, " UTC") + " as written" }, lit(localLabel(p.t, p.plain ? p.t : ref, p.t2))));
 }
 
+function ownLink(to, words, ms) {   // [The guide](projects/x/GUIDE.md) in a post: its words, opening the file in the preview
+  const f = FILE.exec(to), k = !f && KBREF.exec(to), was = inLink; inLink = true;
+  const kids = run(words, ms); inLink = was;
+  if (f) return fileRef(f[1], f[2], ...[kids].flat());
+  if (!k) return null;
+  const a = kbRef(k[1], ...[kids].flat()), mark = markOf(to);
+  if (mark) a.setAttribute("data-pv-mark", mark);
+  return a;
+}
+
 function run(s, ms) {
   const out = []; let at = 0;
   for (const m of s.matchAll(rx)) {
     if (m.index < at) continue;
     let end = m.index + m[0].length, node;
     if (m[1] != null) node = m[1];
-    else if (m[3] != null) { let c = raw(m[3], ms).replace(/\n/g, " "); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && FILE.exec(c), k = !said && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, lit(c))) : k ? kbRef(k[1], h("code", null, lit(c))) : namedRef(c, h("code", null, lit(c))) || HEXID.test(c) && idRef(c, "", h("code", null, lit(c))) || h("code", null, lit(c)); }
+    else if (m[3] != null) { let c = raw(m[3], ms).replace(/\n/g, " "); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && !inLink && FILE.exec(c), k = !said && !inLink && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, lit(c))) : k ? kbRef(k[1], h("code", null, lit(c))) : namedRef(c, h("code", null, lit(c))) || HEXID.test(c) && idRef(c, "", h("code", null, lit(c))) || h("code", null, lit(c)); }
     else if (m[5] != null && !m[4]) node = bare(raw(m[5], ms), base);
     else if (m[5] != null && /^#docs\/[\w.-]+$/.test(m[5])) node = h("a", { class: "ref", "data-kind": "doc", "data-pv-key": "doc:" + m[5].slice(6), href: m[5], title: "Open the document " + m[5].slice(6) }, icon("doc"), run(m[4], ms));   // the chat opens it in the side panel (ui/preview.js)
     else if (m[5] != null && m[5][0] === "#" && chatTo(m[5])) node = chatLink(chatTo(m[5]), () => run(m[4], ms));
     else if (m[5] != null && anchors && m[5][0] === "#") node = here(m[5].slice(1), run(m[4], ms));
     else if (m[5] != null && base && !/^https?:\/\//.test(m[5])) { const to = raw(m[5], ms), p = under(base, to); node = p && m[0][0] === "!" && PIC.test(p) ? picture(p, m[4], () => attach(p, false, run(m[4], ms))) : p ? attach(p, /\/$/.test(to) || !/\.[A-Za-z0-9]{1,8}$/.test(p), run(m[4], ms)) : run(m[4], ms); }
+    else if (m[5] != null && !/^(?:https?:\/\/|#)/.test(m[5])) node = ownLink(m[5], m[4], ms) || m[0];
     else if (m[5] != null && m[5][0] === "#") node = run(m[4], ms);   // an address this app doesn't have: the words alone, never the raw marks
     else if (m[5] != null) { const was = inLink; inLink = true; node = link(raw(m[5], ms), run(m[4], ms)); inLink = was; }
     else if (m[6] != null || m[7] != null) node = h("strong", null, run(m[6] ?? m[7], ms));

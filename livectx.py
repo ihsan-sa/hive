@@ -33,7 +33,7 @@ IMAGES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 TEXTS = {".txt", ".md", ".csv", ".eml", ".json", ".html", ".htm"}
 FILES = os.path.realpath(os.path.join(kb.H, "files"))
 RENAMED, LOG = os.path.join(kb.H, ".hive", "renamed.jsonl"), os.path.join(kb.H, ".hive", "livectx.jsonl")
-NOT_AGENTS = {"person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router"}
+NOT_AGENTS = {"person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router", "file-check"}
 
 def stamp(s):
     if isinstance(s, (int, float)): return float(s)

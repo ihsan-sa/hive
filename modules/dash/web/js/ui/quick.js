@@ -19,15 +19,15 @@ import { markdown } from "./markdown.js";
 import { button } from "./kit.js";
 import { icon } from "./icons.js";
 import { optRow, otherRow, approvedSay } from "./optrow.js";
-import { approvalState } from "./approvals.js";
+import { approvalState, pendingCards, onApproval, stepsOn } from "./approvals.js";
 import { when } from "./when.js";
 import { outFor, outButtons } from "./outyes.js";
 import { choicesIn } from "./pick.js";
 import { readyFor } from "./ready.js";
 import { stepAsk, stepState, openStep } from "./stepask.js";
-import { wordAsked, cardOrigin, openApproval, openPostApproval, THREAD_ID } from "./rootword.js";
-import { chooseOpen, chooseState, ROWS } from "../rich/choose.js";
-import { fencesIn, answersText, picksOf, DECIDE } from "../rich/choose_parse.js";
+import { wordAsked, linesAsked, cardOrigin, openApproval, openPostApproval, THREAD_ID } from "./rootword.js";
+import { chooseOpen, chooseState, ROWS, DOCK } from "../rich/choose.js";
+import { fencesIn, answersText, picksOf, plainOther, DECIDE, OTHER } from "../rich/choose_parse.js";
 
 const BEFORE = 4;   // messages shown above the question: enough to answer, not the whole thread
 const Q = { w: null, opener: null, sent: [], update: null, full: false, conv: null, convTh: null };
@@ -62,7 +62,7 @@ function openConv(w, g, opener, yn = "") {
   if (Q.w) closeQuick();
   const o = opener instanceof Element ? opener : document.activeElement, row = o && o.closest && o.closest("[data-key]"), k = row && row.dataset.key, me = keyOf(w);
   const refocus = () => (k && document.querySelector(`#main [data-key="${CSS.escape(k)}"] :is(.dec-say, .cm-need-a)`)) || (m => { if (m && !m.hasAttribute("tabindex")) m.tabIndex = -1; return m; })(document.querySelector("#main"));   // its row answered and gone: the page, not <body>
-  const undo = aimReply(g.th, g.reply, q, !phone(), g.to);
+  const undo = aimReply(g.th, g.reply, q, !phone() && !g.card, g.to);
   if (yn && g.reply) yesNoFor(g.th, g.reply.id, yn === "no");   // Approve or Deny: root's box shows its Yes and No under the reply; Comment doesn't
   Q.conv = me; Q.convTh = g.th;   // the thread it opened: a summary line's item has none of its own (target() finds it), so quickIs checks this one
   // closed: the opener reads as shut again and a box left empty loses the aim (no quote waiting in that conversation's draft)
@@ -137,7 +137,7 @@ const keyOf = w => (w.key || (w.post ? "p:" + w.post : w.src + ":" + w.th)) + (w
  *  (it.dec), or it offered Approve and Deny again and a second, opposite answer went after the first (drive_answer_kept.mjs). */
 const DEC = new Map();   // keyOf(w) -> {yes, it, w, put}
 export function decide(w, yes) {   // yes: true, false, "done", or one of choicesOf(w)
-  const k = keyOf(w), at = yes.at && S.byId[yes.at], g = at ? { th: at.th, reply: at, to: null, quote: null } : target(w);   // an answer to a question card goes to the post that has it, in the card's own words
+  yes = pressed(yes); const k = keyOf(w), at = yes.at && S.byId[yes.at], g = at ? { th: at.th, reply: at, to: null, quote: null } : target(w);   // an answer to a question card goes to the post that has it, in the card's own words
   const it = answer(g.th, at ? yes.say : (yes.say || WORD[yes]) + ".", { reply: g.reply, to: g.to, quote: g.quote || (g.reply ? null : { who: g.focus ? focusName(g.focus) : threadTitle(g.th), where: "Needs you", text: w.text }),
     dec: { k, yes, w: { key: w.key, src: w.src, th: w.th, post: w.post, focus: w.focus, text: w.text, t: w.t } } });
   cardSays(yes, { busy: true, it });
@@ -152,7 +152,7 @@ function follow(k, d) {
     const out = it.state !== "sent" && !OUT.includes(it);
     const now = notSent(it) ? "failed" : it.state;
     if (now !== was || out) { was = now; emit({ foci: true }); }
-    if ((out ? "out" : now) !== told) { told = out ? "out" : now; cardSays(d.yes, out ? { answers: [] } : now === "sent" ? { sent: it.id || "sent" } : now === "failed" ? { it, err: it.err || tr("Couldn't send") } : { it, busy: true }); }
+    if ((out ? "out" : now) !== told) { told = out ? "out" : now; if (out) cardBack(d.yes); else cardSays(d.yes, now === "sent" ? { sent: it.id || "sent" } : now === "failed" ? { it, err: it.err || tr("Couldn't send") } : { it, busy: true }); }
     if (was === "sent") putAway(d);
     if (was === "sent" || out) clearInterval(tick); }, 300);
   return d;
@@ -172,7 +172,8 @@ setTimeout(() => { for (const it of OUT) if (it.dec && it.dec.k && it.dec.w && !
  *  the card away and leave the agent that asked with no answer (design round, 12220226634b). */
 /** The question card (a choose fence, rich/choose.js) a row stands for while it is still to answer, or null: {p, code, d}. It is in the row's own post, or in the post the row opens at when that one asks the same.
  *  The row then has the card's own choices, and a press answers the card. A row's Yes was a message of its own: the card in the chat went on asking, and could be answered the other way (J22,
- *  1225175170b2). A post with several questions is answered in its chat. One that needs the person's word keeps its Approve, as a press here is no word. */
+ *  1225175170b2). i is the question the row asks (askedOf), or -1 when none of them is, and the row then has no card's choices (12262127db3d's row
+ *  asked the one that was still open, and sent its answer beside the card). unsure: it could be one or another, so the row has no choices at all. One that needs the person's word keeps its Approve, as a press here is no word. */
 const NEEDS_WORD = /\b(?:your|their|the person['\u2019]s) word\b/i, unsafe = t => /@|\b(?:yes|approved?|standing)\s*:/i.test(t);   // the server turns these down as an answer (dash.py answers_line)
 const about = t => new Set((String(t || "").toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || []).filter(x => !/^(?:pick|choose|options?|answer|reply|which|what|with|this|that|from|your|they|them|before|after|until|january|february|march|april|june|july|august|september|october|november|december)$/.test(x)).map(x => x.slice(0, 6)));
 function fenceOf(w, open = chooseOpen) {
@@ -180,20 +181,64 @@ function fenceOf(w, open = chooseOpen) {
   const own = w.post && S.byId[w.post], o = askPost(w);
   for (const p of new Set([own, o])) {
     if (!p || !agentish(p.from) || p.via || !/^[ \t]*(?:`{3,}|~{3,})[ \t]*choose\b/m.test(p.text || "") || NEEDS_WORD.test(p.text)) continue;
-    const fs = fencesIn(p.text), f = fs[0]; if (fs.length !== 1 || f.d.questions.length !== 1 || !open(p, f.code, f.d)) continue;
-    const x = f.d.questions[0], says = [x.q, x.note, f.d.title, ...x.options.flatMap(y => [y.label, y.then])].join(" "), words = about(`${w.text} ${rowWords(w)}`);
-    if ([x.q, ...x.options.map(y => y.label)].some(unsafe)) continue;
-    if (p === own ? [...about(says)].some(y => words.has(y)) : asksSame(w, p, x.q)) return { p, ...f };   // a post can ask for two things: the row's own words say which one it is
+    const fs = fencesIn(p.text), f = fs[0]; if (fs.length !== 1 || !open(p, f.code, f.d)) continue;
+    const qs = f.d.questions, words = about(`${w.text} ${rowWords(w)}`), n = askedOf(qs, w, words), i = Math.max(-1, n), x = qs[Math.max(0, i)];
+    if ([...qs.map(y => y.q), ...x.options.map(y => y.label)].some(unsafe)) continue;   // the answer names every question of the card
+    const says = (i < 0 ? qs : [x]).flatMap(y => [y.q, y.note, f.d.title, ...y.options.flatMap(o => [o.label, o.then])]).join(" ");
+    if (p === own ? [...about(says)].some(y => words.has(y)) : asksSame(w, p, x.q)) return { p, i, unsure: n === UNSURE, ...f };   // a post can ask for two things: the row's own words say which one it is
   }
   return null;
 }
-/** The card's choices as a row has them: plain data, since a press waits in the outbox and through a reload. at: the post with the card; picks: what the server looks up in it. */
-function cardChoices({ p, code, d }) {
-  const x = d.questions[0], one = (key, label, then, rec, badge) => ({ key, label, full: then ? `${label}: ${then}` : label, then, rec, badge, say: answersText(d, [{ key }]), at: p.id, code, picks: picksOf(d, [{ key }]) });
+/** Which of a card's questions a row asks. The one whose options are the row's own, and when the row's words have a word that only one question has, that has to be the same one: with "Glossy" and "Matt" under
+ *  both, "Pick the paper for the back cover" answered the front cover (12270438231c). -1 when no question has the row's options; UNSURE when these two don't settle on one. */
+const UNSURE = -2;
+function askedOf(qs, w, words) {
+  if (qs.length < 2) return 0;
+  const all = qs.map((_, k) => k), fit = all.filter(k => sameOptions(qs[k], w)); if (!fit.length) return -1;
+  const own = qs.map(q => about(`${q.q} ${q.note}`)), named = all.filter(k => [...own[k]].some(y => words.has(y) && !own.some((o, j) => j !== k && o.has(y))));
+  const one = named.length ? fit.filter(k => named.includes(k)) : fit;
+  return one.length === 1 ? one[0] : UNSURE;
+}
+/** Whether the options the pass gave a row are those of this question: as many, in the same order, each with a word of its own in common. */
+const sameOptions = (x, w) => { const os = (answerOf(w) || {}).options || []; return os.length === x.options.length && os.every((o, k) => { const has = about(`${x.options[k].label} ${x.options[k].then}`); return [...about(o)].some(y => has.has(y)); }); };
+/** The card's choices as a row has them: plain data, since a press waits in the outbox and through a reload. at: the post with the card; i: which of its questions. */
+function cardChoices({ p, code, d, i }) {
+  const x = d.questions[i], one = (key, label, then, rec, badge) => ({ key, label, full: then ? `${label}: ${then}` : label, then, rec, badge, at: p.id, code, i });
   return [...x.options.map(o => one(o.key, o.label, o.then, o.rec, o.key)), one(DECIDE, tr("Not sure, you decide"), "", false, String.fromCharCode(Math.max(...x.options.map(o => o.key.charCodeAt(0))) + 1))];
 }
+/** A card's choice as it is pressed. say and picks: the whole reply with this answer in it, and what the server looks up. What was answered in the chat for the card's other questions and not
+ *  sent goes along (was, which a press that fails puts back); one with no answer says so. */
+function pressed(c) {
+  const p = c && c.at && S.byId[c.at], f = p && fencesIn(p.text)[0]; if (!f) return c;
+  const had = chooseState(p, c.code).answers, was = f.d.questions.map((_, k) => (had[k] ? { ...had[k] } : null)), as = was.map((a, k) => (k === c.i ? { key: c.key } : a));
+  return { ...c, was, say: answersText(f.d, as), picks: picksOf(f.d, as) };
+}
+/** Words typed on the card for another of its questions that a press on the row can't send: still in the box under Other, or, with root's signed box on, words only the person can send
+ *  (plainOther). The press then sends nothing. It is put on the card, which opens in its chat at those words: sent from the row they were left out, and gone from the card (12270438231c). */
+function typedElsewhere(w, c, opener) {
+  const p = c.at && S.byId[c.at], f = p && fencesIn(p.text)[0]; if (!f) return false;
+  const s = chooseState(p, c.code), rest = f.d.questions.map((_, k) => k).filter(k => k !== c.i), find = fn => rest.find(fn) ?? -1;
+  const typing = !s.other.trim() || s.typing === c.i ? -1 : s.typing >= 0 ? s.typing : find(k => !s.answers[k]), at = typing >= 0 ? typing : boxOrigin() ? find(k => (s.answers[k] || {}).key === OTHER && !plainOther(s.answers[k].text)) : -1;
+  if (at < 0) return false;
+  s.answers[c.i] = { key: c.key }; Object.assign(s, { at, typing, held: true, err: "" }); emit({ dock: true });
+  if (DOCK.on(p)) DOCK.open(p, "choose", c.code); else if (lookA()) openConv(w, { ...target(w), th: p.th, reply: p, to: null, quote: null, card: true }, opener); else location.hash = postHref(p.th, p.id);
+  toCard(p.id);
+  return true;
+}
+/** The cursor goes to the words typed on post id's card, or to its picked row, once the chat has drawn it: they are what is left to send. On a phone they are only brought into view: its keyboard would cover them. */
+function toCard(id, n = 60) {
+  const q = document.querySelector(`.qp[data-key="${CSS.escape(id)}"]`), el = q && (q.querySelector(".qp-type input") || q.querySelector(".qp-o.on"));
+  if (!el) { if (n) requestAnimationFrame(() => toCard(id, n - 1)); }
+  else if (phone()) (q.querySelector(".qp-f") || el).scrollIntoView({ block: "nearest" }); else el.focus({ preventScroll: true });
+}
 /** The card in the chat shows a row's answer on its way, refused or sent, as if it was pressed there: the chat could be opened and answered the other way before the reply was read back. */
-function cardSays(c, now) { const p = c && c.at && S.byId[c.at]; if (!p) return; Object.assign(chooseState(p, c.code), { answers: [{ key: c.key }], busy: false, err: "", it: null, sent: "", edit: false, ...now }); emit({ dock: true }); }
+function cardSays(c, now) {
+  const p = c && c.at && S.byId[c.at]; if (!p) return;
+  const was = c.was || [], i = c.i || 0, answers = was.length > 1 ? was.map((a, k) => (k === i ? { key: c.key } : a)) : [{ key: c.key }];
+  Object.assign(chooseState(p, c.code), { answers, busy: false, err: "", it: null, sent: "", edit: false, held: false, ...now }); emit({ dock: true });
+}
+/** A press that didn't go: the card has the answers it had before, and asks again. */
+const cardBack = c => cardSays(c, { answers: (c && c.was) || [] });
 /** And the other way round: a card answered in its chat takes the rows that stand for it off the list at once, a project card's line too, which stayed until its agent took it off the card. */
 ROWS.settle = (p, code) => { for (const w of waitingOn().filter(w => { const f = !needsWord(w) && fenceOf(w, () => true); return f && f.p.id === p.id && f.code.trim() === String(code).trim(); })) setLater(w, "moot").catch(() => putAway({ w })); };
 /** Whether one of w's posts asks for a root word, which only that word's own card gives. */
@@ -201,7 +246,8 @@ const needsWord = w => [w.post && S.byId[w.post], askPost(w)].some(p => p && wor
 /** The choices w's card can offer, or null: none when its post asks for a root word. */
 export function choicesOf(w) {
   const p = w.post && S.byId[w.post], o = askPost(w); if (needsWord(w)) return null;
-  const f = fenceOf(w); if (f) return cardChoices(f);
+  const f = fenceOf(w); if (f && f.i >= 0) return cardChoices(f);
+  if (f && f.unsure) return null;   // no choices: the button to write opens the card
   return readChoices(w.text, p && agentish(p.from) ? p.text : "", rowWords(w), answerOf(w)) || (boxOrigin() && kindOf(w.text, rowWords(w), null, false, answerOf(w)) === "words" ? numbered(p || o) : null);
 }
 /** The choices of a post that asks with a plain "1. … 2. …" list. Where this page can send for itself they stand under the message (ui/pick.js); with
@@ -288,6 +334,8 @@ function readyOf(w) {
   const g = target(w), p = askPost(w) || g.post || null;
   return readyFor(w, rowWords(w), p, [...new Set([g.th, p && p.th, w.th].filter(Boolean))]);
 }
+/** The button that opens the box, and its tip: Answer where writing is all there is to do, Comment beside the buttons that answer. */
+const sayOf = kind => (kind === "words" ? ["Answer", "Write your own answer"] : ["Comment", "Comment: write an answer"]);
 function openBar(w, open, panel) {
   const d = decided(w);
   if (d) return h("span", { class: "dec-st", role: "status", "data-yes": refused(d.yes) ? null : "", "data-state": d.state },
@@ -305,10 +353,10 @@ function openBar(w, open, panel) {
     lead: [moveErr(w), out.length ? outButtons(out) : null,
       step ? button("Open the script", stop(() => { location.hash = postHref(step.th, step.id); }), { size: "s", cls: "dec-step", title: "Approve and Deny are under the script" }) : null,
       kind === "cards" ? cardsButton(w, stop) : null],
-    rows: kind === "choice" && !pair ? choiceRows(w, c => stop(() => decide(w, c)), { onclick: stop(open), attrs: { "data-key": "say", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Write your own answer" } }) : null,
+    rows: kind === "choice" && !pair ? choiceRows(w, c => stop(e => typedElsewhere(w, c, e && e.target) || decide(w, c)), { onclick: stop(open), attrs: { "data-key": "say", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Write your own answer" } }) : null,
     yes: given ? null : kind === "yn" ? yes : kind === "todo" ? button("Done", stop(() => decide(w, "done")), { ...btn, cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it" }) : null,
     no: given ? approvedSay(given) : kind === "yn" ? button(says ? answerNo() : "Deny", stop(() => decide(w, says ? NO : false)), { ...btn, cls: "dec-no", icon: "close", title: says ? "Answers \u201cNo\u201d" : "Deny: sends \u201cDenied.\u201d to the conversation" }) : null,
-    say: h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: "Comment: write an answer", onclick: stop(open) }, icon("chat"), h("span", null, "Comment")),
+    say: h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", "aria-haspopup": popup(), "aria-expanded": String(quickIs(w)), title: sayOf(kind)[1], onclick: stop(open) }, icon("chat"), h("span", null, sayOf(kind)[0])),
     ...(pair ? pairButtons(pair, c => stop(() => decide(w, c)), btn) : null) }, lat);
 }
 /** With root's signed box on, the page can't send for the person: Approve, Deny and Comment open the conversation with the box replying to the
@@ -336,22 +384,28 @@ function cardsButton(w, stop) {
  *  line says what the card said, and is for the agent whose message in that conversation the row opens at (dash.py finds one when there is none). It
  *  is never a reply to that message: `opens` may be the closest match, not the one that asked. */
 function doneNote(w, c) {
-  const g = target(w), p = g.reply, o = p ? null : askPost(w), at = p || (o && o.th === g.th ? o : null), k = keyOf(w);
+  c = pressed(c); const g = target(w), p = g.reply, o = p ? null : askPost(w), at = p || (o && o.th === g.th ? o : null), k = keyOf(w);
   const on = GOING.get(k), say = c ? c.say : "";
   if (on && on.say === say) return on.going;   // pressed again while the first is on its way: one press, one line in the conversation (122519346cce)
   DONE_ERR.delete(k);
   const fail = e => { DONE_ERR.set(keyOf(w), { c, err: String((e && (e.message || e)) || "no answer") }); if (c && c.at) emit({ foci: true }); else setLater(w, "back", null, true).catch(() => {}); };   // a card's row was never saved as put away
-  const going = (c && c.at ? cardNote(w, c) : setLater(w, "moot", { done: true, ...(c ? { choice: c.say } : {}), done_th: g.th, reply: p ? p.id : null, to: at ? at.from : null, ...(p ? {} : { say: rowWords(w) }) }))
+  const going = (c && c.at ? cardNote(w, c) : setLater(w, "moot", { done: true, ...(c ? { choice: c.say } : {}), done_th: g.th, reply: p ? p.id : null, to: at ? at.from : null, card: c ? null : settles(w, g.th), ...(p ? {} : { say: rowWords(w) }) }))
     .then(r => { if (r && r.err) fail(r.err); }, fail).finally(() => { if ((GOING.get(k) || {}).going === going) GOING.delete(k); });
   GOING.set(k, { say, going });
   return going;
+}
+/** The approval still waiting in the chat that Done on w settles, by its post's id, or null. Only when the row's own words ask for the approval and for nothing else, and so does its post: "Make an account at the print
+ *  shop" stands on the post that also asks to approve the upload, and its Done closed that approval (12270438231c). It is the one the row's own post asks, else the one it opens at. */
+function settles(w, th) {
+  if (![rowWords(w), w.text].some(onApproval)) return null;
+  const cs = pendingCards(th).filter(c => linesAsked(c.p) < 2 && stepsOn(c.p) !== false), c = [w.post, opensAt(w)].map(id => cs.find(x => x.p.id === id)).find(Boolean); return c ? c.p.id : null;
 }
 /** A press on a row that has its question card's choices: the row goes at once, and the answer goes the way a press on the card itself does (rich/choose.js send, dash.py answers). The row is
  *  saved as put away only once the answer is on the board: saved together, a refused answer with the page closed by then took the question off the list with nobody told. */
 function cardNote(w, c) {
   cardSays(c, { busy: true });
   const sent = post("/api/focus", { answers: { th: S.byId[c.at].th, post: c.at, picks: c.picks } }).then(r => { if (r && r.ok === false) throw Error(r.error || "no answer"); cardSays(c, { sent: (r && r.said) || "sent" }); return r; })
-    .catch(e => { cardSays(c, { answers: [] }); throw e; });
+    .catch(e => { cardBack(c); throw e; });
   setLater(w, "moot", null, false, sent).catch(() => sent.then(() => putAway({ w }), () => {}));   // answered, but not saved as put away: that is tried again
   return sent;
 }
@@ -379,12 +433,12 @@ function signedBar(w, panel) {
     lead: [moveErr(w),
       derr ? h("span", { class: "dec-st", role: "status", "data-state": "failed" }, icon("info"), h("span", null, derr.c ? `Couldn't post ${derr.c.label}: ${derr.err}` : `Couldn't post Done: ${derr.err}`)) : null,
       out.length ? outButtons(out) : null, kind === "cards" ? cardsButton(w, stop) : null],
-    rows: kind === "choice" && !pair ? choiceRows(w, c => stop(() => doneNote(w, c)), { onclick: box(""), attrs: { "data-key": "say", title: "Write your own answer" } }) : null,
+    rows: kind === "choice" && !pair ? choiceRows(w, c => stop((e, n) => typedElsewhere(w, c, n || (e && e.target)) || doneNote(w, c)), { onclick: box(""), attrs: { "data-key": "say", title: "Write your own answer" } }) : null,
     yes: on || given ? null : yn ? (rw ? button("Approve", stop(() => openApproval(rw.th, rw.a)), { ...btn, cls: "dec-yes", icon: "check", title: wordTitle(rw) })
       : button(says ? "Yes" : "Approve", whole ? stop((e, n) => { if (!openPostApproval(q)) boxReply(w, n || (e && e.target), "yes"); }) : box("yes"), { ...btn, cls: "dec-yes", icon: "check", title: whole ? wordTitle({ a: rowWords(w) }) : "Then press Yes in the message box and hold it" }))
       : kind === "todo" ? button(derr ? "Retry" : "Done", stop(() => doneNote(w)), { ...btn, cls: "dec-done", icon: "check", title: "Done: tells the conversation you've done it and clears this" }) : null,
     no: given ? approvedSay(given) : on ? h("span", { class: "qp-say", role: "status" }, on) : yn ? button(says && !rw ? answerNo() : "Deny", box("no", no), { ...btn, cls: "dec-no", icon: "close", title: "Then press No in the message box" }) : null,
-    say: h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: "Comment: write an answer", onclick: box("") }, icon("chat"), h("span", null, "Comment")),
+    say: h("button", { type: "button", class: "btn dec-say cm-need-a", "data-size": "s", title: sayOf(kind)[1], onclick: box("") }, icon("chat"), h("span", null, sayOf(kind)[0])),
     ...(pair ? pairButtons(pair, c => stop(() => doneNote(w, c)), btn) : null) }, laterButtons(w));
 }
 /** The decision sent from w's row, or null: {yes, state: "sending"|"sent"|"failed", err, retry}. Once sent it puts the item away, once. */

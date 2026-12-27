@@ -24,11 +24,11 @@ import { parseChoose, answersText, answerShort, readAnswers, isAnswers, plainOth
 export const DOCK = { on: () => false, open: () => false, reply: null };
 /** What the lists do when a card is answered here (ui/quick.js sets it): the rows that stand for it leave with it. */
 export const ROWS = { settle: () => {} };
-const ST = new Map();   // post id + fence text -> { at, answers, typing, other, busy, err, it, sent, edit }
+const ST = new Map();   // post id + fence text -> { at, answers, typing, other, busy, err, it, sent, edit, held }; held: a press on its row waits for words typed here (ui/quick.js typedElsewhere)
 /** The person's answers so far to the questions in fence code of post p. */
 export function chooseState(p, code) {
   const k = p.id + "\n" + String(code).trim(); let s = ST.get(k);
-  if (!s) ST.set(k, s = { at: 0, answers: [], typing: -1, other: "", busy: false, err: "", it: null, sent: "", edit: false });
+  if (!s) ST.set(k, s = { at: 0, answers: [], typing: -1, other: "", busy: false, err: "", it: null, sent: "", edit: false, held: false });
   return s;
 }
 /** The person's newest reply to post p that answers it, if any: a reply to it, or "My answers:" to the same questions after it and before
@@ -54,7 +54,7 @@ export const chooseOpen = (p, code, d) => { const s = chooseState(p, code); retu
 async function send(p, code, d, redraw) {
   const s = chooseState(p, code), text = answersText(d, s.answers);
   if (s.busy) return;
-  s.err = "";
+  s.err = ""; s.held = false;
   if (!boxOrigin()) {   // this page's own composer signs and sends: its outbox, its Retry
     s.it = answer(p.th, text, { reply: { id: p.id, from: p.from, text: p.text, th: p.th } }); s.busy = true; redraw();
     const tick = () => { if (!s.it) return; const bad = notSent(s.it); if (s.it.state === "sent") { s.busy = false; s.sent = s.it.id || "sent"; s.edit = false; s.it = null; ROWS.settle(p, code); return redraw(); }
@@ -108,8 +108,8 @@ export function questionPane(p, code, d, { end = null, redraw }) {
     x.note || (d.intro && !i) ? h("div", { class: "qp-note", dir: "auto", "data-key": "note" }, lit([!i && d.intro, x.note].filter(Boolean).join(" "))) : null,
     h("div", { class: "qp-os", "data-key": "os" + i }, x.options.map(o => row(o.key, o.key, o.label, o.then, o.rec)), row(DECIDE, next, tr("Not sure, you decide")),
       type || row(OTHER, "", a && a.key === OTHER ? a.text : tr("Other"))),
-    s.busy || s.err || all ? h("div", { class: "qp-f", "data-key": "f" }, h("span", { class: "qp-say", role: "status", "data-bad": s.err && !s.boxed ? "" : null }, s.busy ? tr("Sending…") : s.err ? (s.boxed ? s.err : `${tr("Couldn't send")}. ${s.err === tr("Couldn't send") ? "" : s.err}`) : ""),
-      s.busy || s.boxed ? null : button(s.err ? "Try again" : n > 1 ? "Send answers" : "Send answer", () => { if (s.it) { actions.retry(s.it); s.err = ""; s.busy = true; return redraw(); } send(p, code, d, redraw); }, { kind: "primary", size: "s", cls: "qp-go" })) : null);
+    s.busy || s.err || s.held || all ? h("div", { class: "qp-f", "data-key": "f" }, h("span", { class: "qp-say", role: "status", "data-bad": s.err && !s.boxed ? "" : null }, s.busy ? tr("Sending…") : s.err ? (s.boxed ? s.err : `${tr("Couldn't send")}. ${s.err === tr("Couldn't send") ? "" : s.err}`) : s.held ? tr("Not sent yet") : ""),
+      s.busy || s.boxed || !(s.err || all) ? null : button(s.err ? "Try again" : n > 1 ? "Send answers" : "Send answer", () => { if (s.it) { actions.retry(s.it); s.err = ""; s.busy = true; return redraw(); } send(p, code, d, redraw); }, { kind: "primary", size: "s", cls: "qp-go" })) : null);
 }
 
 /** The slim row a question or an approval keeps in its message: what it is about, how it stands, and the way back to the panel. */
@@ -129,8 +129,8 @@ export function chooseCard(code, { lang, title }) {
     const p = mine(); if (!p) return;
     const s = chooseState(p, code), was = answeredBy(p, d), ans = was ? readAnswers(d, was.text) : s.sent ? s.answers : null;
     const dock = DOCK.on(p) && !!inner.closest(".cm-msgs");
-    let kid;
-    if (ans && !s.edit) kid = [slimRow(lit(name), tr("Answered"), { open: show, onclick: () => { show = !show; paint(); } }),
+    let kid; const got = ans ? d.questions.filter((_, k) => ans[k]).length : 0;   // a row on the list answers one of the card's questions
+    if (ans && !s.edit) kid = [slimRow(lit(name), got < n ? `${tr("Answered")} · ${tr(`${got} of ${n}`)}` : tr("Answered"), { open: show, onclick: () => { show = !show; paint(); } }),
       show ? h("dl", { class: "qr-l" }, d.questions.map((x, i) => [h("dt", { dir: "auto" }, lit(x.q)), h("dd", { dir: "auto" }, answerShort(x, ans[i]) ? lit(tr(answerShort(x, ans[i]))) : tr("No answer yet"))]),
         can("post") ? button("Change", () => { Object.assign(s, { edit: true, sent: "", at: 0, answers: ans.slice(), err: "", boxed: false }); show = false; if (dock) DOCK.open(p, "choose", code); redraw(); }, { kind: "quiet", size: "s", cls: "qr-c" }) : null) : null];
     else if (dock) kid = slimRow(lit(name), n > 1 && d.title ? tr(`${n} questions`) : "", { onclick: () => DOCK.open(p, "choose", code), title: tr("Answer over the message box") });

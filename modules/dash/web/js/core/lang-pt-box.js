@@ -9,7 +9,7 @@ const W = {
   "Reply in your message box": "Responda na sua caixa de mensagem",
   "Send again": "Enviar de novo",
   "The pictures of your boxes didn't attach": "As imagens das tuas caixas não foram anexadas",
-  "the dash didn't take it": "o painel não aceitou",
+  "unknown error": "erro desconhecido",
   // Mail's mailboxes (views/mail.js) and a project's Recent documents (views/focus.js)
   "Mailboxes": "Caixas de correio",
   // the open email's Status (views/mail.js reader; the states are dash.py OUT_STATE), design-pass-1204 #11

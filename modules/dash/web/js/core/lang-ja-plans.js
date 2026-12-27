@@ -54,6 +54,9 @@ export default {
     [/^Move (.+) down$/, "$1 を下へ移動"],
     [/^(.+) is now number (\d+) of (\d+)$/, "$1 は$3件中$2番目になりました"],
     [/^The starter can use (.+) again\. New runs go to the first account in your order that has room\.$/, "起動役は $1 を再び使えます。新しい実行は、決めた順番で余裕のある最初のアカウントに割り当てられます。"],
+    // where agents stop on Codex, and the person's own line (usage.js agentsLine, actions.js askProviderLine)
+    [/^Agents (?:stop at ([\d.]+)%|stopped at ([\d.]+)% and start again (.+))\. What you ask runs up to ([\d.]+)%\.$/, (_, a, b, w, s) => (w ? `エージェントは${b}%で止まりました。${w}に再開します。` : `エージェントは${a}%で止まります。`) + `あなたの依頼は${s}%まで動きます。`],
+    [/^Agents stop at ([\d.]+)%\. This line is for what you ask\.$/, "エージェントは$1%で止まります。このラインはあなたの依頼に使われます。"],
     // the usage page's graph: what the work came to
     [/^(\$[\d.,\s]+) at list prices$/, "定価で$1"],
     [/^(\$[\d.,\s]+) at list prices, last 7 days$/, "定価で$1、過去7日間"],

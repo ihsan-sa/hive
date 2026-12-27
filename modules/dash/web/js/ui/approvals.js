@@ -4,11 +4,12 @@
 // or a rootwarden reply that names a word file and quotes the card's words. Only the newest copy of a card counts: a later "Card N" from the same agent,
 // or the same line posted again, replaces it; a later post of the agent's that withdraws it (says withdraw and names the card) hides it.
 import { h } from "../core/dom.js";
-import { S } from "../core/store.js";
-import { clock, short, now, MIN } from "../core/format.js";
+import { S, DONE_NOTE } from "../core/store.js";
+import { FOR_YOU } from "../core/model.js";
+import { clock, short, now, MIN, mdPlain } from "../core/format.js";
 import { parse, threadHref } from "../core/router.js";
 import { button } from "./kit.js";
-import { wordAsked, wordButton, goalInForce, approvalLine, justApproved, THREAD_ID } from "./rootword.js";
+import { wordAsked, linesAsked, wordButton, goalInForce, approvalLine, justApproved, THREAD_ID } from "./rootword.js";
 import { kindOf, actionOf } from "./wordkind.js";
 import { setupAct } from "./threadmeta.js";
 
@@ -44,8 +45,42 @@ export function approvalState(p) {
   const at = justApproved(p.th, line, p.id); if (!at) return "";
   return S.posts.some(q => q.th === p.th && q.from === "person" && q.t >= p.t && ((line && same(q.text) === same(line)) || (q.reply_to === p.id && q.t > at - MIN && (said(q, "yes") || said(q, "approved"))))) ? "sent" : "sending";
 }
-/** Does this later post answer or withdraw the card c? */
+// What a "For you:" step can say and still ask for nothing but its post's approval: press Approve, or put its line in the box or shell that takes it. WHY is what may follow, clause by clause.
+const LINE = String.raw`(?:the|this|that)(?: exact)?(?: (?:yes|access|approval))? (?:line|word)(?: (?:above|below))?(?: (?:from|in|on|of) (?:this (?:post|message)|the (?:latest |last )?(?:post|message|chat)))?`, SHELL = String.raw`(?:root's box|the (?:admin|approval) box|(?:the |root's )?(?:word )?shell(?: box)?(?: v\d)?)(?: at [\w.-]*\w)?`;
+const CARD = String.raw`(?:the|this|that|root's)(?: yes)? (?:post|message|line|word|card)(?: (?:above|below))?`;
+const ACT = new RegExp(`^(?:please |if yes,? )?(?:press approve(?: goal)?(?: or (?:deny|say no))?(?: (?:on|under|in) ${CARD})?|approve ${CARD}|(?:type|paste|enter|send) (?:this|it|${LINE}) in(?:to)? ${SHELL})(?=[ ,]|$)`);
+const WHY = /^(?:(?:to|so|by|else|or else|for (?:the|your)|if you(?: want|'d like| would like| agree)|if .* (?:may|should)|and (?:i'll|it'll|rootwarden)) .+|if you agree|or (?:leave|ignore) it\b.*|or say no(?:thing)?\b.*|or deny)$/;
+const MORE = /[(;?]|[.:!] |\b(?:then|once|after|when|first|before|until|already|you have|you've)\b|\band (?!(?:the|an?|your|i|i'll|it|it'll|rootwarden) )/;   // another step, or something they do before it
+const THEIRS = /[&\u2013\u2014]| - |\b(?:plus|while|also|as well as|with your|along with|by \w+ing|needs?|has to|have to|must|(?:send|tell|reply|upload|plug|pick|choos|fill|give|bring|flash)(?:e|ing)?|type(?! (?:it|this) in)|sign(?:ing)?(?!-)|go to|so you|yours|for your part|if you (?!want|would|agree))\b|\band (?:i|it|your) |\band (?:the|an?) (?:\S+ ){1,4}(?:goes|is|are|gets|has|waits|comes) /;   // in what follows the press: something else they have to do
+/** Whether this step, or a row's sentence, asks for the approval and for nothing else. No when it can't be told: an approval left waiting costs a press, one closed by mistake is lost (12270438231c). */
+export function onApproval(step) {
+  const t = same(mdPlain(String(step || "").replace(/`(?:yes, standing:|withdraw standing:|yes:)[^`\n]{3,}`|[\u0022\u201c]yes: [^\u0022\u201d\n]{3,}[\u0022\u201d]/gi, "the yes line"))).replace(/[\u0022\u201c\u201d]/g, "").replace(/\u2019/g, "'").replace(/\byes: line\b/g, "yes line").replace(/[.:]$/, "");
+  const m = ACT.exec(t); if (!m || MORE.test(t.replace(/\bor leave it and /g, "or leave it "))) return false;
+  if (THEIRS.test(t.slice(m[0].length))) return false;
+  const [next, ...rest] = t.slice(m[0].length).split(",").map(x => x.trim());
+  return (!next || WHY.test(next)) && rest.every(x => WHY.test(x) || (x.startsWith("or ") && onApproval(x.slice(3))));
+}
+const ONLY_LINE = /^\s*(?:[-*>]\s*)?`(?:yes, standing:|withdraw standing:|yes:)[^`]*`[.,]?\s*$/i;
+/** The closing line agents end a post with, when it names the approval and nothing beside it: "Needs the person: Approve on deleting the old files." */
+const CLOSER = /^\s*(?:needs the person|waiting|blocked)\s*:\s*(.+)$/i, NAMES_IT = /\b(?:approv(?:e|al)|word|yes)\b/i, onlyNames = l => { const m = CLOSER.exec(mdPlain(l)); const t = m ? m[1].replace(/\s*\(red \d+\)/gi, "") : ""; return NAMES_IT.test(t) && !/[,;?]|\band\b/i.test(t) && !MORE.test(same(t)); };
+/** Whether the approval is all post p asks for: each of its "For you:" steps is that, and has only the line itself, or a closing line about it, under it. null when it has no such step. */
+export function stepsOn(p) {
+  const ls = String(p.text || "").split("\n"); let n = 0;
+  for (let i = 0; i < ls.length; i++) {
+    const m = FOR_YOU.exec(ls[i]); if (!m) continue;
+    if (!onApproval(m[1])) return false;
+    for (n++; i + 1 < ls.length && ls[i + 1].trim() && !FOR_YOU.test(ls[i + 1]); i++) if (!ONLY_LINE.test(ls[i + 1]) && !onlyNames(ls[i + 1])) return false;
+  }
+  return n > 0 || null;
+}
+/** Done, pressed on the list's row for post p's approval (k5416): the dash's line, with the post's id in it (dash.py focus_do), or the person's own "Done." to a post that asks for nothing else.
+ *  The approval stops waiting; nothing is approved. A post that asks for two things keeps its Approve, as Done can't say which of them it means. */
+const closes = (q, p) => linesAsked(p) < 2 && (q.from === "dash" ? DONE_NOTE.test(String(q.text || "")) && q.text.split(" The card says: ")[0].includes(`asked in message ${p.id}`) : q.from === "person" && q.reply_to === p.id && said(q, "done") && stepsOn(p));
+/** The Done that closed post p's approval, or null. */
+export const doneOn = p => S.posts.find(q => q.th === p.th && q.t >= p.t && closes(q, p)) || null;
+/** Does this later post answer, close or withdraw the card c? */
 function ends(c, q) {
+  if (closes(q, c.p)) return true;
   if (q.from === "person") return same(q.text) === same(c.line) || (q.reply_to === c.p.id && (said(q, "no") || holds(q, c.p.id)));   // the box's own No, and an approval in root's record, on this post
   const t = String(q.text || "");
   if (q.from === "rootwarden" && WORD_FILE.test(t)) { const a = action(c.line), s = same(t); return s.includes(a) || s.includes(a.slice(0, 80)) || t.includes(c.p.id); }

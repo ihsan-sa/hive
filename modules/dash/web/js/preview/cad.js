@@ -405,7 +405,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
   c.ov.append(gHoles, gNet, gHov, gSel, gMark, gBox);
   keep(markBar); keep(card.node); c.el.append(R.node, markBar, card.node);
   N = notes2d({ st, view: "board", go, onAim: () => R.set(false),
-    partAt: ref => { const f = P.fps.find(f => f.ref === ref); return f ? [f.at[0], f.at[1], f.at[2] || 0, String(f.side || "").slice(0, 1)] : null; },
+    partAt: ref => { const f = P.fps.find(f => f.ref === ref); return f ? [f.at[0], f.at[1], f.at[2] || 0, String(f.side || "").slice(0, 1)] : null; }, boxOf: ref => P.fps.find(f => f.ref === ref)?.box,
     targetAt: pt => { const r = hit(pt, c); return !r ? "" : r.fp != null ? P.fps[r.fp].ref : (r.track != null || r.via != null) && P.nets[r.net] ? "net " + P.nets[r.net] : ""; },
     called: n => { const r = regionOf(n.target); return r && partsIn(r); },
     onKept: () => { if (sel.box) clear(); }, onShut: () => clear(),
@@ -505,13 +505,13 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
     const name = P.nets[net], parts = new Map(); let len = 0, n = 0;
     for (const t of P.tracks) if (t[6] === net) { len += Math.hypot(t[2] - t[0], t[3] - t[1]); n++; }
     for (const f of P.fps) for (const p of f.pads) if (p[7] === net) (parts.get(f.ref) || parts.set(f.ref, []).get(f.ref)).push(p[0]);
-    const vias = P.vias.filter(v => v[4] === net).length, planes = new Set();
+    const vias = P.vias.filter(v => v[4] === net).length, planes = new Set(), pinOf = new Map([...parts].flatMap(([r, ps]) => ps.map(p => [p ? `${r}.${p}` : r, r]))), pins = [...pinOf.keys()].filter(Boolean).sort(nat);   // "R23.2", as the schematic's card says it
     for (const z of P.zones) if (z.net === net) for (const [l] of z.fill || []) planes.add(String(lname[l] || l));
     card.show({ title: name || "No net",
       acts: [act("Comment", () => N.ask(at || onNet(net), "net " + name)), act("Zoom to net", () => { const b = netBox(net); if (b) c.flyBox(b); }), name && st.schPath && act("Show in schematic", async () => { await go("sch"); const q = st.panes.sch; q && q.net && q.net(name); }),
         askBtn(() => `net ${name} (${parts.size} parts: ${[...parts.keys()].slice(0, 12).join(", ")}${parts.size > 12 ? "…" : ""}) on ${path}`)],
-      details: [h("dl", null, h("dt", null, "Pads"), h("dd", null, String([...parts.values()].reduce((a, b) => a + b.length, 0))), h("dt", null, "Tracks"), h("dd", null, `${n}, ${len.toFixed(1)} mm`), h("dt", null, "Vias"), h("dd", null, String(vias)), planes.size ? [h("dt", null, "Planes"), h("dd", null, [...planes].join(", "))] : null),
-        parts.size ? [h("h4", null, "Parts"), names([...parts.keys()].sort(nat), showPart)] : null] });
+      details: [h("dl", null, h("dt", null, "Tracks"), h("dd", null, `${n}, ${len.toFixed(1)} mm`), h("dt", null, "Vias"), h("dd", null, String(vias)), planes.size ? [h("dt", null, "Planes"), h("dd", null, [...planes].join(", "))] : null),
+        pins.length ? [h("h4", null, `${pins.length} pad${pins.length === 1 ? "" : "s"}`), names(pins, p => showPart(pinOf.get(p)), 60)] : null] });
   }
   const showPart = ref => { const k = P.fps.findIndex(f => f.ref === ref); if (k >= 0) { pick(k); c.near(P.fps[k].box, roomFor(P.fps[k].box)); } };
   const showNet = name => { const id = P.nets.indexOf(name); if (id > 0) { netOn(id, true); const b = netBox(id); if (b) c.near(b, 12); } };
@@ -968,7 +968,7 @@ async function checksPane(st, { signal, go }) {
 // A 2D note is { view: "board" | "sch", target: the ref under it or "", at: [x, y] in mm, sheet: the sheet's path }.
 // Pins are drawn in the overlay at a fixed screen size; a click on one opens it in the list. A note made in another tab opens there.
 // A comment on a part keeps where the part stood (place), so in every revision its pin goes to where the part is now. partAt(ref, near): that part here.
-function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt = () => null, onOpen = () => {}, onShut = () => {}, onKept = () => {}, onAim = () => {}, called = () => null }) {   // called(n): the parts in a region, for its name in the list; onShut: the picked comment was ended or let go; onKept: a comment was saved; onAim: commenting begins
+function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt = () => null, boxOf = () => null, onOpen = () => {}, onShut = () => {}, onKept = () => {}, onAim = () => {}, called = () => null }) {   // called(n): the parts in a region, for its name in the list; onShut: the picked comment was ended or let go; onKept: a comment was saved; onAim: commenting begins
   const doc = notesDoc(st);
   let c = null, api = null, notes = [], sel = 0, aim = !!st.aim, asking = null, loaded = null, left = draftOf(doc + " " + view);   // asking: the open box { f, at, sheet, area }; left: one half-written when the panel closed
   const g = s("g", { class: "cad-pins" });
@@ -1034,13 +1034,13 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
         sel = notes.length ? notes[notes.length - 1].id : 0; shut(); stop(); onKept(); if (side.hidden) toggle(true); else fill(); nl.show();
       } });
     keep(f); if (asking) asking.f.remove();
-    asking = { f, at, sheet: on, area }; draw(); c.el.append(f); clear(); if (!words) f.focus();
+    asking = { f, at, sheet: on, area, target }; draw(); c.el.append(f); clear(); if (!words) f.focus();
   }
   // The open box stays clear of what it is about (placeBox), and where there is no room for both the drawing moves down under it. Again when
   // the view changes size, as a phone's keyboard makes it do.
   function clear() {
     if (!asking || !c.W) return;
-    const { f, at, area } = asking, m = area || [at[0], at[1], at[0], at[1]], pin = area ? 0 : 30, [l, t] = c.toPx(m[0], m[1]), [r, b] = c.toPx(m[2], m[3]);   // 30: the pin stands on its point
+    const { f, at, area, target } = asking, on = !area && target && boxOf(target), m = area || (on ? [Math.min(on[0], at[0]), Math.min(on[1], at[1]), Math.max(on[2], at[0]), Math.max(on[3], at[1])] : [at[0], at[1], at[0], at[1]]), pin = area ? 0 : 30, [l, t] = c.toPx(m[0], m[1]), [r, b] = c.toPx(m[2], m[3]);   // 30: the pin stands on its point
     const strip = placeBox(f, c.el, [l, t - pin, r, b]); if (strip) c.showIn(m, strip[0] + pin, strip[1]);
   }
   async function sendAll() { if (side.hidden) toggle(true); if (!api) await load(); fill(); sender.send(); }

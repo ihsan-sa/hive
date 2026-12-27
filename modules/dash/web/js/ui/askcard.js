@@ -15,6 +15,7 @@ import { when } from "./when.js";
 import { lookA } from "./looka.js";
 
 const AT = new Map();     // conversation -> key of the question shown, when there are several
+const WANT = new Map();   // conversation -> the message a link opened it at, until the question asked there is on the card
 const DOWN = new Set();   // questions folded to one line on the box
 const FULL = new Set();   // questions opened past their four lines
 // not the row's own number (w.nth): that is its place in the list, which a newer question changes
@@ -42,9 +43,13 @@ export function hushPicks(box, asks) {
   for (const el of box.querySelectorAll(".msg [data-pick]")) el.toggleAttribute("data-dup", !picked({ id: el.dataset.pick }) && asks.some(a => a.id === el.dataset.pick));
 }
 
+/** A link opened th at this message (js/app.js route): the card starts on the question asked there, as the row on the list did, once the list is read. */
+export function askAt(th, post) { WANT.set(th, post); emit({ dock: true }); }
 export function askCard(th, asks, { jump }) {
   if (!asks.length) return null;
-  const i = Math.max(0, asks.findIndex(a => a.key === AT.get(th))), n = asks.length, { key, id, x } = asks[i], w = x.w, go = d => () => { AT.set(th, asks[(i + d + n) % n].key); emit({ needs: true, dock: true }); };
+  const want = WANT.get(th), hit = want && asks.find(a => a.id === want || a.x.w.post === want || opensAt(a.x.w) === want);
+  if (hit) { AT.set(th, hit.key); WANT.delete(th); }
+  const i = Math.max(0, asks.findIndex(a => a.key === AT.get(th))), n = asks.length, { key, id, x } = asks[i], w = x.w, go = d => () => { WANT.delete(th); AT.set(th, asks[(i + d + n) % n].key); emit({ needs: true, dock: true }); };
   AT.set(th, key);
   const p = (id && S.byId[id]) || null, who = (x.st && x.st.who) || (p && agentish(p.from) ? p.from : null);
   const lift = rowLift({ text: x.text, say: x.say }).text, whole = x.src === "live" && !x.say ? lift.replace(/^[^:\n]{0,60}:\s*/, "") : lift, kind = needKind(w), text = kind === "choice" ? stem(whole) : whole, long = long4(text), full = FULL.has(key);

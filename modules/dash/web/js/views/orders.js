@@ -3,6 +3,7 @@
 import { h } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
 import { ago, LOC, now, DAY } from "../core/format.js";
+import { threadHref } from "../core/router.js";
 import { block, button, empty, needFull, pageHeader, section, statusLabel } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { over, orderLink, itemLine, eachOwn } from "../ui/orderlink.js";
@@ -47,7 +48,7 @@ function card(o, ctx) {
     o.why ? h("p", { class: "field-h order-note" }, o.why) : null,
     o.note ? h("p", { class: "field-h order-note" }, o.note) : null,
     cart ? cartBlock(o, O.v, go, () => reread(ctx)) : go ? h("div", { class: "frow" }, go) : null,
-    h("p", { class: "muted order-meta" }, meta, o.thread ? [meta.length ? " · " : "", h("a", { href: "#comms/t:" + encodeURIComponent(o.thread) }, "conversation")] : null));
+    h("p", { class: "muted order-meta" }, meta, o.thread ? [meta.length ? " · " : "", h("a", { href: threadHref(o.thread) }, "conversation")] : null));
 }
 
 // Its name, label and tab rule are in views/index.js, which loads this file when the page opens.

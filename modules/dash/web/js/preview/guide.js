@@ -2,9 +2,12 @@
 // Parts come from one GLB with a name on each part. Every step's picture follows from its number alone, so Back and a jump work like Next.
 // Positions in the file are the CAD's own: mm, Z up. The lights and three.js are lib3d.js's.
 import { h, tr, lit } from "../core/dom.js";
+import { S, can } from "../core/store.js";
+import { go as openPage } from "../core/router.js";
 import { loadLib, stand } from "./lib3d.js";
 import { cadLook } from "./reallook.js";
 import { OAK } from "./oak.js";
+import { guideKept } from "./guidekept.js";
 
 const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 // The Real look is on unless this browser has it off (the same switch as the 3D files', model3d.js).
@@ -16,20 +19,38 @@ const globs = l => { const r = [].concat(l || []).map(g => new RegExp("^" + g.re
 const cad = a => [a[0] / 1000, a[2] / 1000, -a[1] / 1000];   // CAD mm, Z up, to the scene's metres, Y up
 const safeUrl = u => /^https:\/\//.test(u || "") ? u : null;
 
-export function guideView(it, { signal, read, open, model } = {}) {
+/** What was typed for a reading r: {n: the number, ok: inside the limit, say}. ok is null while it isn't a number in r's unit: "1,000" could be one or a thousand, so it's asked for again. */
+export function readOf(raw, r) {
+  let t = String(raw).trim().replace(/[\u2212\u2013]/g, "-").replace(/\u03bc/g, "\u00b5"); if (!t) return { ok: null, say: "" };
+  const u = String(r.unit).replace(/\u03bc/g, "\u00b5"); if (t.toLowerCase().endsWith(u.toLowerCase())) t = t.slice(0, -u.length);
+  t = t.replace(/\s+/g, "");
+  if (/^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(t)) return { ok: null, say: "Type it without the comma, or with a dot for the decimals" };
+  if (!/^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(t)) return { ok: null, say: "Type just the number, in the unit beside the box" };
+  const n = +t.replace(",", "."), ok = !(r.min != null && n < r.min || r.max != null && n > r.max || r.over != null && n <= r.over || r.under != null && n >= r.under);
+  return { n, ok, say: ok ? "In range" : "Out of range" };
+}
+/** The limit in words. min and max are still in range, over and under aren't. */
+export function limitOf({ min, max, over, under, unit }) {
+  const v = n => String(n).replace("-", "\u2212") + " " + unit, lo = min != null ? `${v(min)} or more` : over != null ? `over ${v(over)}` : "", hi = max != null ? `${v(max)} or less` : under != null ? `under ${v(under)}` : "";
+  return min != null && max != null ? `${v(min).slice(0, -unit.length - 1)} to ${v(max)}` : [lo, hi].filter(Boolean).join(" and ");
+}
+
+export function guideView(it, { signal, read, open, model, sync } = {}) {
   const root = h("div", { class: "gd" }, h("p", { class: "gd-wait meta" }, tr("Opening the guide…")));
   (async () => {
-    const g = JSON.parse(await read()); if (!g.guide || !Array.isArray(g.steps)) throw new Error(tr("this file isn't a guide"));
-    if (signal?.aborted) return; root.replaceChildren(player(g, it, { signal, open, model }));
+    const mine = guideKept(it.kb || it.id + "/" + it.name, sync, signal), there = mine.pull(), g = JSON.parse(await read()); if (!g.guide || !Array.isArray(g.steps)) throw new Error(tr("this file isn't a guide"));
+    await Promise.race([there, new Promise(r => setTimeout(r, 1500))]);   // so it opens where they were on another device; a slow answer is taken in when it comes
+    if (signal?.aborted) return; root.replaceChildren(player(g, it, { signal, open, model, mine }));
   })().catch(e => { if (!signal?.aborted) root.replaceChildren(h("p", { class: "gd-wait meta" }, tr("The guide didn't open: ") + e.message)); });
   return root;
 }
 
-function player(g, it, { signal, open, model }) {
-  const KEY = "h2-guide:" + (it.kb || it.id + "/" + it.name); let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
-  kept.done ||= {}; kept.have ||= {}; const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch {} };
+function player(g, it, { signal, open, model, mine }) {
+  const { kept, set, save } = mine;
   const money = n => (g.money || "C$") + n.toFixed(2);   // the sign the file gives its prices in
-  const N = g.steps.length; let at = Math.min(kept.at ?? -1, N - 1), tab = "build", D = null;   // at -1: the finished thing
+  const N = g.steps.length, sid = i => g.steps[i].id ?? i;
+  const place = () => { let i = Math.min(kept.at ?? -1, N - 1); while (i >= 0 && i < N - 1 && kept.done[sid(i)]) i++; return i; };   // where to go on: past what is ticked
+  let at = place(), tab = "build", D = null;   // at -1: the finished thing
   const cv = h("canvas", { class: "gd-cv", tabindex: "0", "aria-label": tr("3D view of the build") }), tags = h("div", { class: "gd-tags" }), note = h("p", { class: "gd-load meta" }, tr("Loading the 3D parts…")), name = h("div", { class: "gd-name", hidden: true });
   const bBack = h("button", { type: "button", class: "btn gd-back", onclick: () => go(at - 1) }, tr("Back")), bNext = h("button", { type: "button", class: "btn gd-next", "data-kind": "primary", onclick: () => go(at + 1) }, tr("Next"));
   const bPlay = h("button", { type: "button", class: "btn gd-play", onclick: () => play(!D?.auto) }, tr("Play all")), bAgain = h("button", { type: "button", class: "btn gd-again", onclick: () => D && D.enter(at, true) }, tr("Show again"));
@@ -50,9 +71,21 @@ function player(g, it, { signal, open, model }) {
   const P = s => h("p", {}, lit(s)), list = a => [].concat(a || []);
   const itemOf = id => (g.order || []).find(o => o.id === id);
 
-  function go(i) { i = Math.max(-1, Math.min(N - 1, i)); if (tab !== "build") tab = "build"; const same = i === at; at = i; told = true; kept.at = i; keep(); words(); if (D) D.enter(i, same); }
+  function go(i) { i = Math.max(-1, Math.min(N - 1, i)); if (tab !== "build") tab = "build"; const same = i === at; at = i; told = true; set("at", i); words(); if (D) D.enter(i, same); }
   function play(on) { if (!D) return; D.auto = on; bPlay.textContent = on ? tr("Stop") : tr("Play all"); if (on) { if (at >= N - 1) go(0); else if (at < 0) go(0); else D.enter(at, true); } }
+  const marks = () => { for (const o of pick.options) if (+o.value >= 0) o.textContent = lit(`${+o.value + 1}. ${g.steps[+o.value].title}`).textContent + (kept.done[sid(+o.value)] ? " \u2713" : ""); };
+  // news from another device: the words are drawn again, and the guide goes to the step they went to there. While a number is typed it waits until that is done.
+  let typed = 0, waiting = null, later = 0; const inBox = () => document.activeElement?.classList.contains("gd-num") && side.contains(document.activeElement);
+  side.addEventListener("input", e => { if (e.target.classList.contains("gd-num")) typed = Date.now(); });
+  side.addEventListener("focusout", () => setTimeout(() => { if (waiting && !inBox()) mine.onnews([], true); }, 600));   // after the press that took the focus
+  mine.onnews = (names, busy) => {
+    if (signal?.aborted) return; if (waiting) { names = [...waiting.names, ...names]; busy ||= waiting.busy; waiting = null; }
+    if (inBox() && Date.now() - typed < 5000) { waiting = { names, busy }; clearTimeout(later); later = setTimeout(() => { if (waiting) mine.onnews([], false); }, typed + 5100 - Date.now()); return marks(); }
+    const to = !busy && (names.includes("at") || names.includes("done." + sid(at))) && !D?.auto ? place() : at, moved = to !== at, y = side.scrollTop, box = !moved && inBox() ? document.activeElement.dataset.read : null;
+    at = to; words(); if (moved) D?.enter(at, false); else side.scrollTop = y; if (box) side.querySelector(`.gd-num[data-read="${CSS.escape(box)}"]`)?.focus({ preventScroll: true });
+  };
   function words() {
+    marks();
     for (const b of nav.children) b.setAttribute("aria-selected", String(b.dataset.k === tab)); el.dataset.tab = tab; el.dataset.at = at; el.dataset.cover = !seen && at < 0 ? "1" : "";
     pick.value = String(at); bBack.disabled = at < 0; bNext.disabled = at >= N - 1; bNext.textContent = at < 0 ? tr("Start") : tr("Next"); apart.hidden = !(at < 0 || g.steps[at].whole); bAgain.hidden = at < 0;
     side.replaceChildren(...(tab === "order" ? order() : tab === "print" ? prints() : tab === "tools" ? tools() : at < 0 ? [changed(), ...first()].filter(Boolean) : [told ? null : changed(), ...step(g.steps[at], at)].filter(Boolean))); side.scrollTop = 0;
@@ -64,18 +97,57 @@ function player(g, it, { signal, open, model }) {
     return h("p", { class: "gd-moved" }, tr("The design has changed since this guide was last checked."), " ", ...(l.length ? [tr("These steps may be out of date:"), " ", ...l.flatMap(([s, i], k) => [k ? ", " : null, h("button", { type: "button", class: "gd-to", title: s.title, onclick: () => go(i) }, String(i + 1))])] : [tr("It isn't known which steps that touches.")]));
   }
   if (open && /^projects\/[^?#]+\.json$/i.test(g.moved || "")) open(g.moved).then(t => { const m = JSON.parse(t); if (signal?.aborted || !m.moved) return; moved = true; old = new Set(list(m.steps)); const y = side.scrollTop; words(); side.scrollTop = y; }).catch(() => {});
-  const first = () => [h("p", { class: "gd-about" }, lit(g.about || "")), total(), ...list(g.notes).map(P), g.order && left(), g.steps.length ? h("ol", { class: "gd-list" }, ...g.steps.map((s, i) => h("li", {}, h("button", { type: "button", class: "gd-go", "data-done": kept.done[s.id ?? i] ? "1" : null, onclick: () => go(i) }, lit(s.title)), old.has(s.id ?? i) && h("small", { class: "gd-old" }, tr("may be out of date"))))) : null].filter(Boolean);
+  const first = () => [h("p", { class: "gd-about" }, lit(g.about || "")), total(), timeRow(), ...list(g.notes).map(P), g.order && left(), given().length && h("div", { class: "gd-meas" }, sendRow()), g.steps.length ? h("ol", { class: "gd-list" }, ...g.steps.map((s, i) => h("li", {}, h("button", { type: "button", class: "gd-go", "data-done": kept.done[s.id ?? i] ? "1" : null, onclick: () => go(i) }, lit(s.title)), old.has(s.id ?? i) && h("small", { class: "gd-old" }, tr("may be out of date"))))) : null].filter(Boolean);
   // A document to have open beside a step or an order row: `read`, rows of { what, file }. It opens in the preview like any file.
   function fileLink(file, what) { return h("a", { class: "ref", "data-kind": "kbfile", "data-pv-kb": file, "data-pv-key": "kb:" + file, href: "#knowledge/" + encodeURIComponent(file) }, lit(what)); }
   function reads(o) { const l = list(o.read).filter(r => r && r.file); return l.length ? h("p", { class: "gd-read" }, ...l.map(r => fileLink(r.file, r.what || r.file))) : null; }
   function step(s, i) {
-    const id = s.id ?? i, tick = h("input", { type: "checkbox", checked: !!kept.done[id], onchange: e => { kept.done[id] = e.target.checked; keep(); } });
+    const id = s.id ?? i, tick = h("input", { type: "checkbox", checked: !!kept.done[id], onchange: e => { set("done." + id, e.target.checked); set("at", i); marks(); ends(); } }), end = h("div"), ends = () => end.replaceChildren(...[i === N - 1 && timeRow()].filter(Boolean)); ends();
     return [h("h3", {}, lit(`${i + 1}. ${s.title}`)), old.has(id) && h("div", { class: "gd-moved" }, h("b", {}, tr("This step may be out of date")), P(tr("The design has changed since somebody last checked this step."))),
       s.time?.hands && h("p", { class: "gd-time" }, takes(s.time), s.time.from && h("small", {}, lit(s.time.from))),
       s.need && h("ul", { class: "gd-need" }, ...s.need.map(n => h("li", {}, h("b", {}, lit(n.n + " × ")), lit(n.what), n.item && itemOf(n.item) && !has(itemOf(n.item)) ? h("button", { type: "button", class: "gd-toorder", onclick: () => { tab = "order"; words(); } }, tr("not bought yet")) : null))),
       s.use && h("p", { class: "gd-use" }, h("b", {}, tr("Get out: ")), lit(list(s.use).join(", "))), reads(s), ...list(s.do).map(P),
-      s.careful && h("div", { class: "gd-careful" }, h("b", {}, tr("Careful")), ...list(s.careful).map(P)), s.right && h("div", { class: "gd-right" }, h("b", {}, tr("It's right when")), ...list(s.right).map(P)),
-      s.open && h("div", { class: "gd-open" }, h("b", {}, tr("Not settled in the design")), ...list(s.open).map(P)), h("label", { class: "gd-done" }, tick, tr("Done"))].filter(Boolean);
+      s.careful && h("div", { class: "gd-careful" }, h("b", {}, tr("Careful")), ...list(s.careful).map(P)), s.right && h("div", { class: "gd-right" }, h("b", {}, tr("It's right when")), ...list(s.right).map(P)), list(s.readings).length && measures(s, id),
+      s.open && h("div", { class: "gd-open" }, h("b", {}, tr("Not settled in the design")), ...list(s.open).map(P)), h("label", { class: "gd-done" }, tick, tr("Done")), i === N - 1 && end].filter(Boolean);
+  }
+  // What the builder measures: a box for each limit a step gives (`readings`), kept with the step as it was typed. A number it can't be sure of gets no verdict.
+  const rkey = (id, r) => id + "." + r.id, all = () => g.steps.flatMap((s, i) => list(s.readings).map(r => ({ s, i, r, was: kept.read[rkey(s.id ?? i, r)] || "" }))), given = () => all().filter(x => x.was.trim() && readOf(x.was, x.r).ok != null);
+  function measures(s, id) {
+    const send = h("div", { class: "gd-sendbox" }), draw = () => send.replaceChildren(...(given().length ? [sendRow()] : []));
+    draw();
+    return h("div", { class: "gd-meas" }, h("b", {}, tr("Your readings")), ...s.readings.map(r => {
+      const k = rkey(id, r), v = h("span", { class: "gd-verdict", role: "status" }), show = () => { const x = readOf(kept.read[k] || "", r); v.textContent = x.say ? tr(x.say) : ""; v.dataset.ok = x.ok == null ? "" : x.ok ? "1" : "0"; };
+      const box = h("input", { type: "text", inputmode: [r.min, r.over, r.max, r.under].some(n => n < 0) ? "text" : "decimal", autocomplete: "off", maxlength: "60", class: "gd-num", "data-read": r.id, value: kept.read[k] || "", oninput: e => { set("read." + k, e.target.value.trim() ? e.target.value : ""); set("at", at); show(); draw(); } });
+      show(); return h("label", { class: "gd-meas-r" }, h("span", { class: "gd-what" }, lit(r.what), h("small", {}, limitOf(r))), h("span", { class: "gd-val" }, box, h("span", { class: "gd-unit" }, lit(r.unit))), v);
+    }), send);
+  }
+  function sendRow() {
+    if (S.app?.guest || !can("post")) return null;
+    const n = given().length, out = given().filter(x => !readOf(x.was, x.r).ok).length, said = h("small", { role: "status" });
+    return h("div", { class: "gd-send" }, h("button", { type: "button", class: "btn", onclick: () => put("sent", readText(), said) }, tr("Put all readings in a message")),
+      h("small", {}, `${n} ${n === 1 ? "reading" : "readings"} so far${out ? `, ${out} out of range` : ""}.`), said);
+  }
+  // Every reading in one block of the message box, for the person to send. Pressed again, the new block takes the old one's place and their own words stay.
+  const readText = () => [`My readings from the build guide "${g.title}":`, ...given().map(({ s, i, r, was }) => { const x = readOf(was, r); return `- Step ${i + 1}, ${s.title}: ${r.what}: ${x.n} ${r.unit}. ${x.say} (${limitOf(r)}).`; })].join("\n");
+  const put = (as, text, said) => toChat(as, text).then(() => { said.textContent = tr("They're in your message box. Press Send when you're ready."); }, e => { said.textContent = tr("That didn't work: ") + e.message; });
+  async function toChat(as, text) {   // as: where kept has the block that was put there last
+    const [{ addText }, { leaveSheet }, { chatOf }] = await Promise.all([import("../ui/composer.js"), import("../ui/preview.js"), import("./design.js")]), th = chatOf(it);
+    if (!th || !location.hash.startsWith("#comms/" + encodeURIComponent(th))) openPage("comms", th || "~new");
+    addText(th || null, text, kept[as] || ""); kept[as] = text; save(); leaveSheet();
+  }
+  // How long each step really took: from the tick before it to its own, in the order they were ticked. Ticks from before they had a time (1) are left out.
+  function timed() {
+    const l = g.steps.map((s, i) => ({ s, i, t: kept.when["done." + (s.id ?? i)] })).filter(x => kept.done[x.s.id ?? x.i] && x.t > 1).sort((a, b) => a.t - b.t || a.i - b.i);
+    return l.map((x, k) => ({ ...x, after: l[k - 1], min: k ? Math.round((x.t - l[k - 1].t) / 6e4) : null }));
+  }
+  function timeText() {
+    const guess = t => t?.hands ? `The guide says about ${[`${long(t.hands)} at the bench`, t.print && `${long(t.print)} of printing`, t.wait && `${long(t.wait)} of waiting`].filter(Boolean).join(", ")}.` : "The guide has no time for it.";
+    const took = ({ s, after, min }) => { const t = s.time || {}, before = after?.s.time?.wait || 0, all = (t.hands || 0) + (t.print || 0) + (t.wait || 0) + before; return !after ? "ticked first, so its start isn't known." : min < 1 ? `ticked together with step ${after.i + 1}, so its own time isn't known.` : `${min} minute${min === 1 ? "" : "s"} after step ${after.i + 1}${min >= 120 ? ` (about ${long(min)})` : ""}.${min > 240 && min > 3 * all ? " There may be a break in that." : before ? ` The wait of about ${long(before)} from step ${after.i + 1} may be in that.` : ""}`; };
+    return [`How long the steps took, from the build guide "${g.title}":`, ...timed().map(x => `- Step ${x.i + 1}, ${x.s.title}: ${took(x)} ${guess(x.s.time)}`)].join("\n");
+  }
+  function timeRow() {
+    const n = timed().filter(x => x.min >= 1).length; if (!n || S.app?.guest || !can("post")) return null; const said = h("small", { role: "status" });
+    return h("div", { class: "gd-send gd-times" }, h("button", { type: "button", class: "btn", onclick: () => put("sentTimes", timeText(), said) }, tr("Put how long each step took in a message")), h("small", {}, `${n} ${n === 1 ? "step" : "steps"} timed so far, from one tick to the next.`), said);
   }
   // How long: `time` on a step, in minutes. Whole sentences, so a language can word them. The start page adds the steps up once each one has a time.
   // The guide's own `time` can name steps to count twice (`again`, the waits overlap) and steps to add up apart (`extra`).
@@ -94,7 +166,7 @@ function player(g, it, { signal, open, model }) {
   // one sentence, so a language can word it whole
   function left() { const l = g.order.filter(o => !has(o)), n = l.length, known = l.filter(o => o.price != null), more = n - known.length; return h("p", { class: "gd-left" }, n ? `Still to buy: ${n} ${n === 1 ? "thing" : "things"}.${known.length ? ` ${more ? `The ${known.length} with a price ${known.length === 1 ? "comes" : "come"}` : n === 1 ? "It comes" : "They come"} to ${money(known.reduce((a, o) => a + o.price, 0))} before tax.` : ""}` : "Everything is bought."); }
   const order = () => [left(), g.order_note && P(g.order_note), h("ul", { class: "gd-order" }, ...g.order.map(o => { const u = safeUrl(o.url);
-    return h("li", { "data-have": has(o) ? "1" : null }, h("input", { type: "checkbox", checked: has(o), "aria-label": tr("Bought: ") + o.what, onchange: e => { kept.have[o.id] = e.target.checked; keep(); const y = side.scrollTop; words(); side.scrollTop = y; } }),
+    return h("li", { "data-have": has(o) ? "1" : null }, h("input", { type: "checkbox", checked: has(o), "aria-label": tr("Bought: ") + o.what, onchange: e => { set("have." + o.id, e.target.checked); const y = side.scrollTop; words(); side.scrollTop = y; } }),
       h("div", {}, u ? h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, lit(o.what)) : h("span", {}, lit(o.what)), h("small", {}, lit([o.uses, o.arrives && tr("Arrives ") + o.arrives, o.note].filter(Boolean).map(x => x.replace(/\.$/, "")).join(". "))), reads(o)), h("span", { class: "gd-price" }, o.price != null ? lit(money(o.price)) : lit(o.price_note || ""))); }))];
   const prints = () => [...list(g.print.about).map(P), h("ul", { class: "gd-order gd-prints" }, ...g.print.parts.map(p => h("li", {}, h("b", {}, lit(p.n + " ×")), h("div", {}, p.file ? fileLink(p.file, p.what) : lit(p.what), p.note && h("small", {}, lit(p.note))))))];
   const tools = () => [h("ul", { class: "gd-order gd-tools-l" }, ...g.tools.map(t => h("li", {}, h("div", {}, lit(t.what), h("small", {}, lit(t.why))))))];

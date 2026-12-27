@@ -2,7 +2,7 @@
 // "Look now" and "Silent" are its own words so the older tables' "Look" and "Quiet" don't reach this screen.
 export default {
   "Study call": "Panggilan belajar",
-  "Point a camera at your board and the Hive watches it with you": "Arahkan kamera ke papanmu dan Hive ikut melihatnya bersamamu",
+  "Point a camera at your board to show it to the Hive": "Arahkan kamera ke papanmu untuk memperlihatkannya kepada Hive",
   "Watching the board": "Melihat papan",
   "Not watching (Silent): press Look now": "Tidak melihat (Senyap): tekan Lihat sekarang",
   "The tutor's last remark. Open the history": "Ucapan terakhir tutor. Buka riwayat",

@@ -242,7 +242,7 @@ const SELF = {
   "The Claude model a new agent starts on, unless you ask for another in a message by writing --model and its name, like --model sonnet.": "새 에이전트가 시작할 때 쓰는 Claude 모델입니다. 메시지에 --model과 모델 이름을 적어(예: --model sonnet) 다른 모델을 요청하면 그 모델을 씁니다.",
   "The Hive may:": "Hive가 할 수 있는 일:",
   "The buy module didn't answer:": "구매 모듈이 응답하지 않았습니다:",
-  "The ink couldn't be packed:": "잉크를 준비하지 못했습니다:",
+  "The ink couldn't be sent": "잉크를 보내지 못했습니다",
   "The picture the agent got": "에이전트가 받은 이미지",
   "The sign-in didn't finish.": "로그인이 완료되지 않았습니다.",
   "This page can't reach the sign-in any more. Open Settings › Buying again.": "이 페이지에서 더 이상 로그인에 접근할 수 없습니다. 설정 › 구매를 다시 여세요.",
@@ -426,7 +426,7 @@ const SELF = {
   "One message isn't shown here because it may have grades in it.": "메시지 1개는 성적이 들어 있을 수 있어 여기에 표시되지 않습니다.",
   "test run": "테스트",
   "1 agent working": "작업 중인 에이전트 1개",
-  "the words are taking over 30 minutes": "텍스트 변환에 30분이 넘게 걸리고 있습니다",
+  "it's taking over 30 minutes": "텍스트 변환에 30분이 넘게 걸리고 있습니다",
   "Kimi CLI": "Kimi CLI",
   // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
   "Stuck? Ask in": "막히셨나요? 질문은 여기에서:",
@@ -504,7 +504,7 @@ const SELF = {
     [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
     [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "이 녹음에서는 단어가 들리지 않았습니다. 녹음은 음성 메모로 첨부되어 있어 사라지지 않습니다. 보내거나 삭제하세요."],
     [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "등록된 사용자의 음성으로 인식되지 않아 단어가 추가되지 않았습니다. 녹음은 음성 메모로 첨부되어 있어 사라지지 않습니다. 보내거나 삭제하세요."],
-    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "음성을 텍스트로 바꾸지 못해서 (@X@) 녹음을 음성 메모로 대신 첨부했습니다. 보내거나 삭제하세요.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "텍스트 변환에 30분이 넘게 걸리고 있습니다" : x)],
+    [/^The recording couldn't be turned into text \((.+)\), so it's attached as a voice memo\. Send it, or remove it\.$/, (m, x) => "음성을 텍스트로 바꾸지 못해서 (@X@) 녹음을 음성 메모로 대신 첨부했습니다. 보내거나 삭제하세요.".replace("@X@", () => x === "it's taking over 30 minutes" ? "텍스트 변환에 30분이 넘게 걸리고 있습니다" : x.replace(/^error (?=\d)/, "오류 "))],
     [/^Saved in (.+?)\. (It applies .+?) (If agents fail to start after a change, .+)$/s, (_, w, n, f) => `저장 위치: ${SELF[w] || w}. ${SELF[n] || n} ${SELF[f] || f}`],   // setup.js modelPart
   ],
 };

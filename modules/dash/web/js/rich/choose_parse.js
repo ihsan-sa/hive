@@ -57,7 +57,7 @@ export function parseChoose(code) {
   return { title, intro: intro.slice(0, 600), questions: qs };
 }
 
-export const DECIDE = "decide", OTHER = "other";
+export const DECIDE = "decide", OTHER = "other", NONE = "(no answer)";
 /** What one answer says in the reply: "B · One LiPo pouch", "Not sure, you decide", "Other: …". a: {key} | {key: DECIDE} | {key: OTHER, text}. */
 export function answerWords(question, a) {
   if (!a) return "";
@@ -68,7 +68,7 @@ export function answerWords(question, a) {
 }
 /** The reply the person's answers post as: one line per question, in order, so the agent reads them without the card. */
 export function answersText(d, answers) {
-  const lines = d.questions.map((x, i) => `${d.questions.length > 1 ? `${i + 1}. ` : ""}${x.q} → ${answerWords(x, answers[i]) || "(no answer)"}`);
+  const lines = d.questions.map((x, i) => `${d.questions.length > 1 ? `${i + 1}. ` : ""}${x.q} → ${answerWords(x, answers[i]) || NONE}`);
   return `My answers:\n${lines.join("\n")}`;
 }
 /** Read a reply made by answersText back into answers, so a card already answered shows what was chosen. [] when it isn't one. */
@@ -102,9 +102,9 @@ export function fencesIn(text) {
 /** Words the page may send as an answer by itself: one plain line, no mention, no code, nothing that reads as a word to root (dash.py ANSWER_OTHER).
  *  Anything else goes into the message box, where the person sends it. */
 export const plainOther = t => { const s = String(t || ""); return !!s.trim() && s.length <= 500 && !/[@`\u0000-\u001f\u007f\u2028\u2029]/.test(s) && !/\b(?:yes|approved?)\s*:/i.test(s) && !/\bstanding\s*:/i.test(s); };
-/** The picks as the server takes them (dash.py answers): the question's and the option's own words, which it finds again in the post. */
+/** The picks as the server takes them (dash.py answers): the question's and the option's own words, which it finds again in the post. none: a question left open. */
 export const picksOf = (d, answers) => d.questions.map((x, i) => {
-  const a = answers[i] || {}, o = x.options.find(o => o.key === a.key);
+  const a = answers[i] || {}, o = x.options.find(o => o.key === a.key); if (!o && a.key !== OTHER && a.key !== DECIDE) return { q: x.q, none: true };
   return a.key === OTHER ? { q: x.q, other: String(a.text || "").replace(/\s+/g, " ").trim() } : o ? { q: x.q, key: o.key, label: o.label } : { q: x.q };
 });
 /** An answer in a word or two, for the chat: the option's label, the person's own words, or "You decide". */
@@ -114,17 +114,19 @@ export function answerShort(question, a) {
   if (a.key === OTHER) return String(a.text || "").trim();
   const o = question.options.find(x => x.key === a.key); return o ? o.label : "";
 }
+/** The lines of a "My answers:" post that answer: a question left open has nothing to show. */
+const given = t => t.split("\n").slice(1).map(l => l.trim()).filter(l => l && !l.endsWith(" → " + NONE));
 /** The answers inside a "My answers:" post, read without its questions: ["One LiPo pouch", "USB-C"], or [] when it isn't one. */
 export function answerLines(text) {
   const t = String(text || "").replace(ANSWER_TAIL, "");
   if (!ANSWERS.test(t)) return [];
-  return t.split("\n").slice(1).map(l => l.trim()).filter(Boolean).map(l => { const i = l.lastIndexOf(" → "); return i < 0 ? "" : l.slice(i + 3).replace(/^[A-H] · /, "").replace(/^Other: /, "").replace(/^Not sure, you decide$/, "You decide"); }).filter(Boolean);
+  return given(t).map(l => { const i = l.lastIndexOf(" → "); return i < 0 ? "" : l.slice(i + 3).replace(/^[A-H] · /, "").replace(/^Other: /, "").replace(/^Not sure, you decide$/, "You decide"); }).filter(Boolean);
 }
 /** The same for a message that is only answers, in the chat's own words, one per line: "" when the person wrote anything else with them. */
 export function answersShown(text) {
   const t = String(text || "").replace(ANSWER_TAIL, "");
   if (!ANSWERS.test(t) || !/^[^\n]*My answers:\s*$/.test(t.split("\n")[0])) return "";
-  const ls = t.split("\n").slice(1).filter(l => l.trim()), got = answerLines(t);
+  const ls = given(t), got = answerLines(t);
   return ls.length && got.length === ls.length ? got.join("  \n") : "";
 }
 const ANSWERS = /^\s*(?:@\S+\s+)*(?:reply to message \S+:\s*)?(?:\([^)\n]*\)\s*)?My answers:/;

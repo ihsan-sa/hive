@@ -280,8 +280,8 @@ export default {
   "you're replying to it": "Anda sedang membalasnya",
   "named in your message": "disebut dalam pesan Anda",
   "you chose it": "Anda memilihnya",
-  "A side question: it answers in its own thread, and this one's agent never sees it.":
-    "Pertanyaan sampingan: dijawab di utasnya sendiri, dan agen utas ini tidak pernah melihatnya.",
+  "A side question. A new agent answers it in another conversation, and the agent here doesn't see it.":
+    "Pertanyaan sampingan. Agen baru menjawabnya di percakapan lain, dan agen di sini tidak melihatnya.",
   "you've been talking to it": "Anda sudah berbicara dengannya",
   "Default model": "Model bawaan",
   "Its model": "Modelnya",

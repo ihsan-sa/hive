@@ -2,7 +2,7 @@
 // "Look now" and "Silent" are its own words so the older tables' "Look" and "Quiet" don't reach this screen.
 export default {
   "Study call": "पढ़ाई कॉल",
-  "Point a camera at your board and the Hive watches it with you": "अपने बोर्ड पर कैमरा रखें, और Hive उसे आपके साथ देखता है",
+  "Point a camera at your board to show it to the Hive": "Hive को अपना बोर्ड दिखाने के लिए उसकी ओर कैमरा करें",
   "Watching the board": "बोर्ड देख रहा है",
   "Not watching (Silent): press Look now": "नहीं देख रहा (मौन): अभी देखें दबाएँ",
   "The tutor's last remark. Open the history": "ट्यूटर की आख़िरी बात। इतिहास खोलें",
