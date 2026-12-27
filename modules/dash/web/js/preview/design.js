@@ -23,7 +23,7 @@ import { CAD_API as API } from "../ui/kbapi.js";
 const said = async r => { if (r.ok) return r.json(); let m = ""; try { m = (await r.json()).error || ""; } catch {} const e = new Error(m || "the server said " + r.status); e.status = r.status; throw e; };
 export const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(said);
 export const pathOf = it => it.kb || `files/${it.id}/${it.name}`;
-export const chatOf = it => it.thread || (m => m && decodeURIComponent(m[1]))(/^#comms\/([^/?]+)/.exec(location.hash));
+export const chatOf = it => it.thread || (m => m && decodeURIComponent(m[1]))(/^#comms\/([^~/?][^/?]*)/.exec(location.hash));   // #comms/~new is the New chat page, no chat yet
 // The board shown last stays after its view is closed, since a big one is megabytes to send and read: opened again, the page says which one it has (have)
 // and the server answers with the few lines that can differ (cad.py pcb_same). One board, for ten minutes; nothing writes into it.
 let kept = null, keptT = 0;

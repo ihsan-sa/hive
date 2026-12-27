@@ -277,8 +277,8 @@ export default {
   "you're replying to it": "返信先です",
   "named in your message": "メッセージで指名されています",
   "you chose it": "あなたが選びました",
-  "A side question: it answers in its own thread, and this one's agent never sees it.":
-    "別質問: 専用のスレッドで回答され、このスレッドのエージェントには見えません。",
+  "A side question. A new agent answers it in another conversation, and the agent here doesn't see it.":
+    "別件の質問です。新しいエージェントが別の会話で答え、ここのエージェントには表示されません。",
   "you've been talking to it": "これまで話していた相手です",
   "Default model": "既定のモデル",
   "Its model": "そのモデル",

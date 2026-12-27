@@ -1687,6 +1687,45 @@ def checklist_do(d):
     m.checks_save(c)
     return c
 
+# ---------- what a person ticked, bought and typed in a build guide, and the step they are at (/api/guide; web/js/preview/guidekept.js) ----------
+# One file for each person and guide: {"guide": key, "kept": {"at" | "done.<step>" | "have.<row>" | "read.<step>.<reading>": [value, ms]}}. The newest entry wins,
+# so a laptop and a phone can each send what they have in any order. A reading that was cleared is kept as "", or the other browser would bring it back.
+GUIDE_KEPT = STATE / "guide-kept"
+GUIDE_KEY = re.compile(r"[^\x00-\x1f?#]{1,290}\.guide\.json", re.I)
+GUIDE_ENTRY = re.compile(r"at|(?:done|have|read)\.[^\x00-\x1f]{1,120}")
+GUIDE_FILES, GUIDE_MINE, GUIDE_ENTRIES, GUIDE_BYTES = 3000, 300, 2000, 2**18   # guides in all, guides of one person, entries in one, its size
+_guide_lock = threading.Lock()
+
+
+def guide_entry(name, e, now):
+    """[value, ms] as it may be kept, or None. A time ahead of this machine's counts as now, or a phone with a fast clock would win for hours."""
+    if not (isinstance(e, list) and len(e) == 2 and type(e[1]) is int and e[1] > 0 and GUIDE_ENTRY.fullmatch(name)): return None
+    v = e[0]
+    if not (type(v) is int and -1 <= v < 5000 if name == "at" else isinstance(v, str) and len(v) <= 60 if name.startswith("read.") else type(v) is bool): return None
+    return [v, min(e[1], now)]
+
+
+def guide_kept(who, key, new=None):
+    """What `who` has kept for the guide `key`, after the entries in `new` that are newer. Of two as old, a tick and the further step win."""
+    if not isinstance(key, str) or not GUIDE_KEY.fullmatch(key): raise ValueError("no such guide")
+    if new is not None and not isinstance(new, dict): raise ValueError("kept is a list of entries by name")
+    me, one = (hashlib.sha256(x.encode("utf-8", "surrogatepass")).hexdigest() for x in (f"guide-kept\n{who}", key))
+    f = GUIDE_KEPT / f"{me[:16]}-{one[:32]}.json"; now = int(time.time() * 1000)
+    with _guide_lock:
+        was = jload(f, {}); kept = was.get("kept") if isinstance(was, dict) else None; kept = kept if isinstance(kept, dict) else {}; wrote = False
+        for name, e in (new or {}).items():
+            e, old = guide_entry(name, e, now), kept.get(name)
+            if e is None or old is None and len(kept) >= GUIDE_ENTRIES: continue
+            if old is None or e[1] > old[1] or e[1] == old[1] and name.startswith(("at", "done.")) and e[0] > old[0]: kept[name] = e; wrote = True
+        if wrote:
+            GUIDE_KEPT.mkdir(parents=True, exist_ok=True)
+            if not f.exists() and (sum(1 for _ in GUIDE_KEPT.glob(me[:16] + "-*.json")) >= GUIDE_MINE or sum(1 for _ in GUIDE_KEPT.glob("*.json")) >= GUIDE_FILES): raise ValueError("too many guides are kept here")
+            text = json.dumps({"guide": key, "kept": kept})
+            if len(text) > GUIDE_BYTES: raise ValueError("too much is kept for this guide")
+            tmp = f.with_suffix(".tmp"); tmp.write_text(text); os.replace(tmp, f)
+    return {"now": now, "who": me[:16], "kept": kept}
+
+
 # ---------- which posts the chat shows in full and which as one line (GET /api/thread-shown?thread=T) ----------
 # The rule is shown_rule.decide (beside this file), picked by the reader test in projects/rsi-lab/shown (READER-TEST.md, "Step 2").
 # Answer: {"thread": T, "posts": {post id: {"show": "full" | "line" | "hidden", "line": "HH:MM who: first line" | None, "also": [lines with a "?"]}}}.
@@ -5106,9 +5145,9 @@ GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/events": "read",
            "/api/projects": "read", "/api/agent-costs": "read", "/api/subagents": "read", "/api/thread-names": "read", "/api/thread-meta": "read", "/api/shown": "read", "/api/thread-status": "read", "/api/thread-shown": "read", "/api/foci": "read", "/api/agent-status": "read", "/api/thread-find": "read", "/json": "read", "/api/target": "read", "/api/inbox": "read", "/api/delivered": "read", "/api/signed": "read",
            "/api/config": "config", "/api/export": "config", "/api/project-job": "config", "/api/project-job/file": "config", "/api/modules": "modules", "/api/connectors": "modules", "/api/shops": "logins", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/slack-door": "modules", "/api/signin": "logins", "/api/plans": "plans", "/api/secrets": "secrets",
            "/api/settings": "config", "/api/ntfy": "config", "/api/webpush": "config", "/api/phone-tailnet": "config", "/api/share-funnel": "config", "/api/update": "config", "/api/signin-codex": "logins", "/api/buy": "logins", "/api/orders": "logins", "/api/accounts": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/shop-signin/frame": "logins", "/api/own-login": "logins", "/api/brand/logo": "read",
-           "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/projects": "files", "/api/cad/designs": "files", "/api/cad/file": "files", "/api/cad/thumb": "files", "/api/cad/pcb": "files", "/api/cad/state": "files", "/api/cad/history": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files", "/api/cad/bin": "files", "/api/cad/layout": "files", "/api/cad/series": "files", "/api/cad/diff": "files", "/api/cad/gerbers": "files", "/api/cad/gercheck": "files"}
+           "/api/guide": "files", "/api/kb/home": "files", "/api/kb/open": "files", "/api/kb/search": "files", "/api/kb/raw": "files", "/api/kb/download": "files", "/api/kb/map": "files", "/api/kb/history": "files", "/api/kb/wipe": "files", "/api/kb/copies": "files", "/api/progress": "read", "/api/checklist": "read", "/api/goals": "read", "/api/box-sent": "post", "/api/share-preview": "read", "/api/approvals": "read", "/api/feedback-drafts": "read", "/api/mail": "files", "/api/docs": "files", "/api/docs/doc": "files", "/api/docs/page": "files", "/api/write": "files", "/api/write/find": "files", "/api/write/open": "files", "/api/write/version": "files", "/api/write/compare": "files", "/api/write/page": "files", "/api/write/pdf": "files", "/api/cad/projects": "files", "/api/cad/designs": "files", "/api/cad/file": "files", "/api/cad/thumb": "files", "/api/cad/pcb": "files", "/api/cad/state": "files", "/api/cad/history": "files", "/api/cad/sch": "files", "/api/cad/svg": "files", "/api/cad/checks": "files", "/api/cad/glb": "files", "/api/cad/model3d": "files", "/api/cad/bin": "files", "/api/cad/layout": "files", "/api/cad/series": "files", "/api/cad/diff": "files", "/api/cad/gerbers": "files", "/api/cad/gercheck": "files"}
 POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/share-page-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/cad/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/login-order": "limits", "/api/provider-limit": "limits",
-            "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/inklog": "post", "/api/page-error": "post", "/api/opened": "post", "/api/checklist": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
+            "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/inklog": "post", "/api/page-error": "post", "/api/opened": "post", "/api/checklist": "post", "/api/guide": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
             "/api/signin-codex": "logins", "/api/buy": "logins", "/api/account-key": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/own-login": "logins", "/api/orders/cart": "logins", "/api/brand": "config", "/api/brand/logo": "config"}
 LOCAL_ONLY = {"/api/access", "/api/settings", "/api/import", "/api/mcp-url", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/phone-tailnet", "/api/share-funnel"}  # who may do what is never changed from outside, whatever outside.can says
@@ -5898,7 +5937,7 @@ INDEX = BoardIndex()
 # anything new is refused until someone adds it. It holds a session that says it's a test (the h2_test_<port> cookie); one that drops the cookie
 # is not a test session any more, and this can't tell. On a throwaway dash (HIVE_HOME elsewhere) there's nothing to protect, so it's off.
 TEST_LOCK = os.environ.get("HIVE_TEST_LOCK") == "1" or HOME.resolve() == Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()   # the variable can only turn it on
-TEST_HOLD = {"/api/opened", "/api/inbox-read", "/api/inklog", "/api/page-error"}   # sent by the page itself as a chat is read: answered, nothing written, so nothing is marked read for the person
+TEST_HOLD = {"/api/guide", "/api/opened", "/api/inbox-read", "/api/inklog", "/api/page-error"}   # sent by the page itself as a chat is read: answered, nothing written, so nothing is marked read for the person
 TEST_POSTS = {"/api/post", "/api/thread-meta", "/api/shown", "/api/tier", "/api/kill", "/api/stop", "/api/agent-model", "/api/agent-effort", "/api/cad/notes", "/api/focus", "/api/upload", "/api/loadtime", "/api/work-tiers"} | TEST_HOLD
 TEST_NO_GET = re.compile(r"/api/(export|phone/(?!calls$|rings$)|secrets?\b|shop-signin|own-login|signin|slack-door|share-)")   # reads that do something, or show a secret
 TEST_WORD = re.compile(r"^[\s>*`(]*(?:(?:approve|deny)\s+step\b|(?:conn\s+)?pair\s+[a-z0-9-]+\s+[a-z0-9]{4,16}\s*$|yes:|(?:yes|withdraw)\b\s*(?:\S\s*){0,12}\bstanding\b)", re.I | re.M)
@@ -12494,6 +12533,12 @@ def serve(port):
             """The owner's full sign-in: outside in full mode, or the local session. The board page's bridge and the doors need it."""
             return (getattr(self, "route", None) == "outside" and getattr(self, "mode", None) == "full") or (getattr(self, "route", None) in ("local", "tailnet") and self.signed)
 
+        def guide_who(self):
+            """Whose guide ticks these are: "owner" on this machine, on the tailnet and on the owner's own names outside, in full mode or after it ran out; else the sign-in's address. "" when the app can't tell.
+            A second person with full on the owner's names shares them: full is the owner's own sign-in everywhere in this app."""
+            own = self.route == "outside" and self.mode in ("full", "expired") and getattr(self, "own_site", False)   # not a site's own full person
+            return "owner" if own or self.route in ("local", "tailnet") and self.signed else self.email if self.route == "outside" else ""
+
         def kb_wipe_may(self):
             """Who may wipe the knowledge base or put a copy back: a full sign-in with both the files and settings rights, on this
             Hive's own name (not a site's), from this user's connection (as Kill), from this page. None if allowed, else why not."""
@@ -12814,6 +12859,10 @@ def serve(port):
                 self.send(json.dumps(apps_view(th)).encode(), J)
             elif u.path == "/api/away-banner":
                 self.send(json.dumps(away_now()).encode(), J)
+            elif u.path == "/api/guide":
+                if not (who := self.guide_who()): return self.send_error(404)
+                try: self.send(json.dumps(guide_kept(who, q.get("key", [""])[0])).encode(), J)
+                except ValueError as e: return self.deny(400, str(e))
             elif u.path == "/api/checklist":
                 self.send(CHECKLIST.read_bytes() if CHECKLIST.exists() else b'{"items": []}', J)
             elif u.path == "/api/ntfy":
@@ -13098,7 +13147,7 @@ def serve(port):
                 if self.session_ended(): return self.deny(401, SIGNED_OUT)
                 try: return self.send(json.dumps(set_logo(img)).encode(), "application/json")
                 except (ValueError, OSError) as e: return self.deny(400, str(e))
-            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/write": 2**21, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**17, "/api/share-link": 2**21, "/api/share-update": 2**21, "/api/share-page-build": 2**21, "/api/share-funnel": 2**15}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
+            if not 0 < n < ({"/api/post": 2**20, "/api/feedback": 2**20, "/api/issue-link": 2**16, "/api/plan": 2**19, "/api/kb/save": 2**20, "/api/write": 2**21, "/api/secret": 2**18, "/api/door": 2**18, "/api/focus": 2**15, "/api/mcp-try": 2**17, "/api/cad/notes": 2**17, "/api/share-link": 2**21, "/api/share-update": 2**21, "/api/share-page-build": 2**21, "/api/share-funnel": 2**15, "/api/guide": 2**18}.get(u.path) or (4096 if self.route != "open" else 1024)): return self.send_error(403)
             try: d = json.loads(self.rfile.read(n))
             except ValueError: return self.send_error(400)
             if not isinstance(d, dict): return self.send_error(400)
@@ -13193,7 +13242,7 @@ def serve(port):
                 try: return self.send(json.dumps(share_link(d, self.signer or self.route)).encode(), J)
                 except KeyError: return self.send_error(404)
                 except ValueError as e: return self.deny(400, str(e))
-            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/page-error", "/api/opened", "/api/checklist", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/phone-tailnet", "/api/share-funnel", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/own-login", "/api/orders/cart", "/api/brand", "/api/slack-door"):
+            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/page-error", "/api/opened", "/api/checklist", "/api/guide", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/phone-tailnet", "/api/share-funnel", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/own-login", "/api/orders/cart", "/api/brand", "/api/slack-door"):
                 ended = {}
                 try:
                     if u.path == "/api/post" and isinstance(d.get("page"), dict): res = page_edit_post(d.get("page"), d.get("thread"), limited="config" not in self.can)
@@ -13209,6 +13258,9 @@ def serve(port):
                     elif u.path == "/api/page-error": res = record_page_error(d, self.route, self.headers.get("User-Agent") or "")
                     elif u.path == "/api/opened": res = record_opened(d, self.route)
                     elif u.path == "/api/checklist": res = checklist_do(d)
+                    elif u.path == "/api/guide":
+                        if not (who := self.guide_who()): return self.deny(403, "this app can't tell who is asking")
+                        res = guide_kept(who, d.get("key"), None if TEST_LOCK and "Headless" in (self.headers.get("User-Agent") or "") else d.get("kept") or {})   # an agent's browser on the live app writes nothing for the person
                     elif u.path == "/api/focus": res = focus_do(d, full="config" in self.can, driven="Headless" in (self.headers.get("User-Agent") or ""))
                     elif u.path == "/api/feedback": res = send_feedback(d)
                     elif u.path == "/api/feedback-draft-done": res = feedback_draft_done(d)

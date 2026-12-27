@@ -11,6 +11,7 @@ import { h, mount, delegate, selecting, copyText, tr } from "./core/dom.js";
 import { button } from "./ui/kit.js";
 import { go, parse, href } from "./core/router.js";
 import { jump } from "./ui/message.js";
+import { askAt } from "./ui/askcard.js";
 import { topBar } from "./ui/shell.js";
 import { lookA } from "./ui/looka.js";
 import { laFramed, chatLeave, chatEscape } from "./views/comms.js";
@@ -171,7 +172,7 @@ function route() {
   if (lookA() && S.app.app && RETIRED_A[r.id]) { location.replace(href("now", RETIRED_A[r.id])); return; }   // the new look shows these on the Hive page's tabs
   if (booted && r.id && !byId.get(r.id)) { location.replace("#" + home().id); return; }   // a stale or mistyped address lands on the first page and says so in the address bar, so Back and reload agree with what is on screen
   const next = (r.id && byId.get(r.id)) || home();
-  if (r.post) { history.replaceState(history.state, "", href(r.id, r.arg)); jump(r.post, r.arg); }   // a link to one message: the address is the conversation's from here on, and Chat goes to the message once it holds it
+  if (r.post) { history.replaceState(history.state, "", href(r.id, r.arg)); askAt(r.arg, r.post); jump(r.post, r.arg); }   // a link to one message: the address is the conversation's from here on, and Chat goes to the message once it holds it
   if (!entered || next !== cur || r.arg !== arg) {
     entered = true;
     // The pane stays on screen from one page to the next, so its scroll stayed too: History left at 600 opened Usage at 600 (12251258374e).

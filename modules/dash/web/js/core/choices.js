@@ -133,9 +133,9 @@ export function kindOf(line, shown, choices, word, asks = null) {
   const t = unled(line), s = unled(shown) || t;
   if (CARDS.test(t) || CARDS.test(s)) return "cards";
   if (choices) return "choice";
-  const k = oneKind(s), old = s === t ? k : oneKind(t);
-  if (asks) return asks.kind === "yes" || (word && old === "yn") ? "yn" : asks.kind === "do" ? "todo" : "words";
-  return word && old === "yn" ? "yn" : k === "todo" && old === "words" && TELLS.test(s) && !isDeed(s) ? "words" : k;
+  const k = oneKind(s), old = s === t ? k : oneKind(t), root = word && (old === "yn" || t.toLowerCase().includes("yes:"));   // the line quotes the approval its post asks for: Approve, whatever its sentence reads like
+  if (asks) return asks.kind === "yes" || root ? "yn" : asks.kind === "do" ? "todo" : "words";
+  return root ? "yn" : k === "todo" && old === "words" && TELLS.test(s) && !isDeed(s) ? "words" : k;
 }
 /** Whether a yes or no reads Yes and No, not Approve and Deny. One the pass named does unless its sentence says approve; one read from its words does when the sentence asks for a yes in so many
  *  words, also after a step: Approve beside "Flash the file onto one board, then say yes or no to publishing it" read as approving the flashing (design round, J22). */

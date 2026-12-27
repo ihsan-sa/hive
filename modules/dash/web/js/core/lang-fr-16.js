@@ -286,7 +286,7 @@ const SELF = {
   "One message isn't shown here because it may have grades in it.": "Un message n'est pas affiché ici, car il contient peut-être des notes scolaires.",
   "test run": "essai",
   "1 agent working": "1 agent au travail",
-  "the words are taking over 30 minutes": "la transcription prend plus de 30 minutes",
+  "it's taking over 30 minutes": "la transcription prend plus de 30 minutes",
   "Kimi CLI": "Kimi CLI",
   // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
   "Stuck? Ask in": "Bloqué ? Posez la question dans",
@@ -364,7 +364,7 @@ const SELF = {
     [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
     [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Aucun mot n'a été entendu dans cet enregistrement. L'enregistrement est joint comme mémo vocal, il n'est donc pas perdu. Envoie-le ou retire-le."],
     [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Cela ne ressemblait pas à ta voix enregistrée, donc aucun mot n'a été ajouté. L'enregistrement est joint comme mémo vocal, il n'est donc pas perdu. Envoie-le ou retire-le."],
-    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "La voix n'a pas pu être transformée en texte (@X@), l'enregistrement est donc joint comme mémo vocal. Envoie-le ou retire-le.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "la transcription prend plus de 30 minutes" : x)],
+    [/^The recording couldn't be turned into text \((.+)\), so it's attached as a voice memo\. Send it, or remove it\.$/, (m, x) => "La voix n'a pas pu être transformée en texte (@X@), l'enregistrement est donc joint comme mémo vocal. Envoie-le ou retire-le.".replace("@X@", () => x === "it's taking over 30 minutes" ? "la transcription prend plus de 30 minutes" : x.replace(/^error (?=\d)/, "erreur "))],
     [/^Saved in (.+?)\. (It applies .+?) (If agents fail to start after a change, .+)$/s, (_, w, n, f) => `Enregistré ${SELF[w] || "dans " + w}. ${SELF[n] || n} ${SELF[f] || f}`],   // setup.js modelPart
   ],
 };

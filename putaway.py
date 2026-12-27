@@ -452,7 +452,8 @@ def judge(asks_, ents=None, said=None, timeout=120, call=None, cache=None, save=
         return (*x[:6], {**x[6], "new": got + x[6]["new"]})
     long = [x for x in second if x[6].get("rest")]
     if long:   # asked first without its older posts: most of these show whatever those say (43 of 47 on 2026-12-25), so they are read only for an ask that would fold, before the two looks that can fold it
-        fold, parts = [], list(batches(long))
+        fold = [x for x in long if kept.get(x[0])]   # already folded, only agents posted: its older posts are read at once, and one look keeps it so (of 22 such rounds on 2026-12-26 this first look showed none)
+        parts = list(batches([x for x in long if not kept.get(x[0])]))
         with concurrent.futures.ThreadPoolExecutor(4) as p:
             for part, vs in zip(parts, p.map(lambda part: ask(part, SURE), parts)):
                 for x, v in zip(part, vs):

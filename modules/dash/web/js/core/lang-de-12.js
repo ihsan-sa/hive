@@ -197,7 +197,7 @@ const SELF = {
   "Send work": "Arbeit senden",
   "Show it where it was drawn": "Dort zeigen, wo es gezeichnet wurde",
   "Skipped:": "Übersprungen:",
-  "The ink couldn't be packed:": "Die Tinte konnte nicht vorbereitet werden:",
+  "The ink couldn't be sent": "Die Tinte konnte nicht gesendet werden",
   "The picture the agent got": "Das Bild, das der Agent bekommen hat",
   "Undo puts it back": "Rückgängig stellt es wieder her",
   "What should change here?": "Was soll sich hier ändern?",
@@ -437,7 +437,7 @@ const SELF = {
   "One message isn't shown here because it may have grades in it.": "Eine Nachricht wird hier nicht angezeigt, weil sie Noten enthalten könnte.",
   "test run": "Testlauf",
   "1 agent working": "1 Agent arbeitet",
-  "the words are taking over 30 minutes": "die Umwandlung in Text dauert über 30 Minuten",
+  "it's taking over 30 minutes": "die Umwandlung in Text dauert über 30 Minuten",
   "Kimi CLI": "Kimi CLI",
   // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
   "Stuck? Ask in": "Kommen Sie nicht weiter? Fragen Sie in",
@@ -516,7 +516,7 @@ const SELF = {
     [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
     [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "In dieser Aufnahme waren keine Wörter zu hören. Die Aufnahme hängt als Sprachnotiz an, geht also nicht verloren. Sende sie oder entferne sie."],
     [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Das klang nicht nach deiner registrierten Stimme, deshalb wurden keine Wörter hinzugefügt. Die Aufnahme hängt als Sprachnotiz an, geht also nicht verloren. Sende sie oder entferne sie."],
-    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "Die Sprache konnte nicht in Text umgewandelt werden (@X@), deshalb hängt die Aufnahme stattdessen als Sprachnotiz an. Sende sie oder entferne sie.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "die Umwandlung in Text dauert über 30 Minuten" : x)],
+    [/^The recording couldn't be turned into text \((.+)\), so it's attached as a voice memo\. Send it, or remove it\.$/, (m, x) => "Die Sprache konnte nicht in Text umgewandelt werden (@X@), deshalb hängt die Aufnahme stattdessen als Sprachnotiz an. Sende sie oder entferne sie.".replace("@X@", () => x === "it's taking over 30 minutes" ? "die Umwandlung in Text dauert über 30 Minuten" : x.replace(/^error (?=\d)/, "Fehler "))],
     [/^Saved in (.+?)\. (It applies .+?) (If agents fail to start after a change, .+)$/s, (_, w, n, f) => `Gespeichert ${SELF[w] || "in " + w}. ${SELF[n] || n} ${SELF[f] || f}`],   // setup.js modelPart
   ],
 };

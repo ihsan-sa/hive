@@ -3,7 +3,7 @@
 // Rules, as everywhere in the chat: a file's contents only ever become text nodes, or go to the browser through an element
 // pointed at /files/ (served sandboxed by dash.py). HTML runs only in a sandboxed frame. Nothing is fetched from elsewhere.
 import { h, tr } from "../core/dom.js";
-import { said, S, can, post } from "../core/store.js";
+import { said, S, can, post, jget } from "../core/store.js";
 import { kindOf, typeOf, fileHref, viewHref, isPage, isDesign } from "../ui/preview.js";
 import { parse } from "../core/router.js";
 import { markdown } from "../ui/markdown.js";
@@ -246,7 +246,8 @@ export async function render(it, { source, mode, signal } = {}) {
   if (k === "guide" && !source && can("files")) {   // a build step by step in 3D; its parts are a project's GLB, read the way the 3D tab reads one
     const { mesh, glbUrl } = await import("./model3d.js");
     const model = async path => { const r = await fetch(glbUrl(await mesh({ path }, signal)), { signal }); if (!r.ok) throw new Error(said(r.status)); return r.arrayBuffer(); };
-    return { node: (await import("./guide.js")).guideView(it, { signal, read: async () => (await textOf(it, signal)).t, open: async kb => (await textOf({ kb }, signal)).t, model }), source: true };
+    const sync = S.app?.guest ? null : { get: key => jget("/api/guide?key=" + encodeURIComponent(key), { signal }), put: (key, kept, o) => post("/api/guide", { key, kept }, o) };   // the ticks go with the person's sign-in
+    return { node: (await import("./guide.js")).guideView(it, { signal, sync, read: async () => (await textOf(it, signal)).t, open: async kb => (await textOf({ kb }, signal)).t, model }), source: true };
   }
   if ((k === "model3d" || k === "chip") && !source) return noPreview(it, S.offline ? "Drawings need a connection to your Hive." : fullOver() ? ["Full mode has ended. Sign in again to see the drawing.", " ", backBeside()] : can("files") ? "This drawing doesn't show here." : "Your sign-in can't show drawings.");
   if (k === "kicad" || k === "model3d" || k === "plot" || k === "gerber") k = "code"; else if (k === "guide") k = "json";

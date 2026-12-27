@@ -3028,7 +3028,10 @@ def slow_replies(posts, st, alive, t=None, waits=None, room_at=None):
         if run:
             try: since = (t - dt.datetime.fromisoformat(run["at"]).timestamp()) / 60
             except (KeyError, ValueError): since = age / 60
-            out.append((th, f"`{run['name']}` is on this ({run.get('model') or 'claude'}, running {since:.0f} min, no reply yet); a first reply usually follows within a few minutes."))
+            # a run that has answered here before is in the middle of a long step: "no reply yet" is false to someone it has been talking to (goal-to-board run 4)
+            if any(q.get("from") == run["name"] and (q.get("thread") or q.get("id")) == th and str(run.get("at") or "~") <= q.get("at", "") for q in (*posts, *recent_posts(2000))):
+                out.append((th, f"`{run['name']}` is in the middle of a step and reads your message when that step ends."))
+            else: out.append((th, f"`{run['name']}` is on this (running {since:.0f} min, no reply yet); a first reply usually follows within a few minutes."))
         elif queued and waits is not None:
             qn = next((n for n, ps in st.get("pending", {}).items() if any(q.get("id") == p["id"] for q in ps)), None) \
                 or next((n for n in st.get("pending", {}) if n in names), None)

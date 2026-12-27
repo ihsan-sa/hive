@@ -50,12 +50,16 @@ export function noteBox({ title = "", place = "Comment", text = "", yes = "Add",
   return f;
 }
 
-/** Puts an open comment box clear of what it is about: at its usual place, else above it, else below it. f: the box, in stage; mark: what it
- *  is about, [left, top, right, bottom] in the stage's px (a pin's own height counted in). With room for neither (a phone, a large part) the
- *  box goes to the top → [from, to], the strip below it that the drawing can be brought into; null when nothing has to move. */
+/** Puts an open comment box beside what it is about, on the side nearer the edge (it covers less of the drawing there), else on the other
+ *  side. With no room beside it (a phone, a large part): at its usual place, else above it, else below it. f: the box, in stage; mark: what it
+ *  is about, [left, top, right, bottom] in the stage's px (a pin's own height counted in). With room for none of these the box goes to the top → [from, to], the strip below it that the drawing can be brought into; null when nothing has to move. */
 export function placeBox(f, stage, mark) {
-  const gap = 10, H = stage.clientHeight, fh = f.offsetHeight, x0 = f.offsetLeft - f.offsetWidth / 2; f.style.top = "";
-  const usual = f.offsetTop, lid = usual > 40 ? usual : gap, [l, t, r, b] = mark;   // the revision bar, when up, keeps the top (lid)
+  const gap = 10, DOCK = 64, W = stage.clientWidth, H = stage.clientHeight, fw = f.offsetWidth, fh = f.offsetHeight; f.style.top = f.style.left = "";
+  const x0 = f.offsetLeft - fw / 2, usual = f.offsetTop, lid = usual > 40 ? usual : gap, [l, t, r, b] = mark;   // the revision bar, when up, keeps the top (lid)
+  const left = l - gap - fw >= gap, right = r + gap + fw <= W - gap, low = H - DOCK - fh;   // the buttons along the bottom keep their row (DOCK)
+  if ((left || right) && low >= lid && b > 0 && t < H) {
+    f.style.left = (left && (!right || l + r < W) ? l - gap - fw / 2 : r + gap + fw / 2) + "px"; f.style.top = Math.max(lid, Math.min(low, (t + b - fh) / 2)) + "px"; return null;
+  }
   if (r < x0 || l > x0 + f.offsetWidth || t >= usual + fh + gap || b <= usual - gap) return null;
   if (t - gap - fh >= lid) { f.style.top = t - gap - fh + "px"; return null; }
   if (b + gap + fh <= H - gap) { f.style.top = b + gap + "px"; return null; }

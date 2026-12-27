@@ -84,6 +84,15 @@ def app_signs_in():
     carries it with cart-fill off. Whoever sends the owner to that button asks this first."""
     return (HOME / "modules/dash/tools/shop_signin.mjs").is_file() and not may_sign_in()
 
+def card_fills():
+    """An order card's own button can take its owner to a filled cart: they are signed in, or can be from the card, which names each step still theirs (the agents'
+    own login folder, the module, Chrome, the sign-in). So an agent hands over the files without waiting for a sign-in that only starts on the card."""
+    if makers() or not (HOME / "modules/dash/tools/shop_signin.mjs").is_file(): return False
+    no = may_sign_in()
+    if not no: return True
+    import agentlogin
+    return no == agentlogin.why()
+
 # ---- the lock
 def take(alone, wait=0.0):
     """The lock, as an open file: closing it gives the lock back. ALONE: nobody else has it; otherwise steps share it. Raises Busy after WAIT seconds."""

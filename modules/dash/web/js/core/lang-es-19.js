@@ -28,7 +28,7 @@ const SELF = {
   "Send work": "Enviar el trabajo",
   "Show it where it was drawn": "Mostrarlo donde se dibujó",
   "Skipped:": "Omitido:",
-  "The ink couldn't be packed:": "No se pudo preparar la tinta:",
+  "The ink couldn't be sent": "No se pudo enviar la tinta",
   "The picture the agent got": "La imagen que recibió el agente",
   "Undo puts it back": "Deshacer la recupera",
   "What should change here?": "¿Qué debería cambiar aquí?",

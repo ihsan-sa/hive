@@ -208,7 +208,9 @@ export const waitingAside = () => waitingPutOff("aside");
  *  words. A project card's bullet with no such row says the sentence written from the bullet itself (`cards`, found by its exact words). The card's buttons go with it (answerOf); keys, matching and what is stored about a row stay on `text`. */
 /** The post a waiting row opens at: the agent's post that asks (needs_you.py `opens`). A row made from the asks register has the person's own message as its `post`, often weeks above the
  *  post with the button. "" opens the conversation at its end. `post` stays what keys, answers and what was put away hang on. */
-export const opensAt = w => (w && (w.opens != null ? w.opens : w.post)) || "";
+export const opensAt = w => (w && (w.opens != null ? w.opens : lineAbove(w) || w.post)) || "";
+/** "Press Approve on the line above" (12270310e42d), until the next pass gives the row its post (needs_you.py opens_at): the asking agent's closest post above with a line to approve, or "". */
+const lineAbove = w => { const t = String(w.text || "").toLowerCase(), p = t.includes("approve") && t.includes("above") && S.byId[w.post], q = p && !yesLine(p) && S.posts.filter(q => q.th === p.th && q.from === p.from && q.t < p.t && yesLine(q)).at(-1); return q ? q.id : ""; };
 /** The conversations a card's line names as #id that this page knows, in the order it names them. */
 export const namedIn = w => [...String((w && w.text) || "").matchAll(/#([A-Za-z0-9][\w.-]{0,63})/g)].map(m => m[1].replace(/[.-]+$/, "")).filter(id => S.threads.has(id));
 /** The conversation a waiting row opens in: the one the post it opens at is in, else the one the file says, else the last one a card's line names ("Steps in #a, then #b"), else its own.

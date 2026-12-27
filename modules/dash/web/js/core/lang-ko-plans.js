@@ -54,6 +54,9 @@ export default {
     [/^Move (.+) down$/, "$1 아래로 이동"],
     [/^(.+) is now number (\d+) of (\d+)$/, "$1: 이제 $3개 중 $2번째입니다"],
     [/^The starter can use (.+) again\. New runs go to the first account in your order that has room\.$/, "시작기가 $1을(를) 다시 사용할 수 있습니다. 새 실행은 정한 순서에서 여유가 있는 첫 번째 계정으로 갑니다."],
+    // where agents stop on Codex, and the person's own line (usage.js agentsLine, actions.js askProviderLine)
+    [/^Agents (?:stop at ([\d.]+)%|stopped at ([\d.]+)% and start again (.+))\. What you ask runs up to ([\d.]+)%\.$/, (_, a, b, w, s) => (w ? `에이전트는 ${b}%에서 멈췄고 ${w}에 다시 시작합니다.` : `에이전트는 ${a}%에서 멈춥니다.`) + ` 직접 요청한 작업은 ${s}%까지 계속됩니다.`],
+    [/^Agents stop at ([\d.]+)%\. This line is for what you ask\.$/, "에이전트는 $1%에서 멈춥니다. 이 중단선은 직접 요청한 작업에 적용됩니다."],
     // the usage page's graph: what the work came to
     [/^(\$[\d.,\s]+) at list prices$/, "정가 기준 $1"],
     [/^(\$[\d.,\s]+) at list prices, last 7 days$/, "정가 기준 $1, 최근 7일"],

@@ -24,7 +24,7 @@ import { actionOf } from "./wordkind.js";
 import { openDock, dockHas } from "./dock.js";
 import { DOCK, slimRow } from "../rich/choose.js";
 import { isAnswers, answersShown, ANSWER_TAIL } from "../rich/choose_parse.js";
-import { pendingCards, newerCard, yesOn, pressOf, approvalState } from "./approvals.js";
+import { pendingCards, newerCard, yesOn, doneOn, pressOf, approvalState } from "./approvals.js";
 import { stepAsk, stepText, stepBar, stepSig } from "./stepask.js";
 import { voiceMemo, VOICE } from "./voicememo.js";
 import { readAloud, stopReading, reading } from "./speak.js";
@@ -732,7 +732,8 @@ function wordRow(p, line) {
   const press = pressOf(p, line), no = press ? null : saidNo(p), newer = press || no ? null : newerCard(p);
   if (press || no) return slimRow(what, `${tr(press ? "Approved" : "Not approved")} · ${clock((press || no).t)}`);
   if (approvalState(p)) return slimRow(what, onWay(p));   // their post is here, root's record of it isn't yet
-  return newer ? slimRow(what, tr("Asked again below"), { onclick: () => jump(newer.p.id, newer.p.th) }) : slimRow(what, "");
+  const done = newer ? null : doneOn(p);
+  return newer ? slimRow(what, tr("Asked again below"), { onclick: () => jump(newer.p.id, newer.p.th) }) : slimRow(what, done ? `${tr("Done")} · ${clock(done.t)}` : "");
 }
 /** On a post that asks for a `yes: …` line: Approve only while the card still waits (approvals.js pendingCards); once the person's press counts,
  *  a quiet "Approved · time". Asked again further down: a link to the message that has the button now (test round J22, 121220455df6). Withdrawn or

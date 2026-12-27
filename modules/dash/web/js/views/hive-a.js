@@ -436,6 +436,7 @@ function usage(ctx) {
         h("div", { class: "hv-loginrow" }, h("span", { class: "hv-login" }, p.name), p.tag ? h("span", { class: "hv-plan" }, p.tag) : null, h("span", { class: "hv-grow" }),
           h("span", { class: "hv-reset" }, p.message || (p.gauges || []).map(g => `${g.label} ${g.value}${g.unit ? " " + g.unit : ""}`).join(" · "))),
         ...(p.gauges || []).filter(g => g.held).map(g => h("p", { class: "hv-note" }, `${g.label} ${g.lines[0] || ""}`.trim() + `; ${g.model} agents wait, other models keep working`)),
+        p.agents ? h("p", { class: "hv-note" }, p.agents) : null,
         (p.actions || []).length ? h("div", { class: "hv-urow" }, h("span", { class: "hv-grow" }), ...p.actions) : null)))) : null,
       can("config") ? h("div", { class: "hv-row", "data-key": "u:stop" }, h("span", { class: "hv-note" }, `New agents stop at ${U.stop_pct ?? 100}% of an account's week unless it has its own line.`), button("Change", () => askStopLine(U), { cls: "hv-btn" })) : null));
   }

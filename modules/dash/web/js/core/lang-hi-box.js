@@ -9,7 +9,7 @@ const W = {
   "Reply in your message box": "अपने संदेश बॉक्स में जवाब दें",
   "Send again": "फिर से भेजें",
   "The pictures of your boxes didn't attach": "आपके बॉक्स की तस्वीरें नहीं जुड़ीं",
-  "the dash didn't take it": "डैशबोर्ड ने इसे नहीं लिया",
+  "unknown error": "अज्ञात त्रुटि",
   // Mail's mailboxes (views/mail.js) and a project's Recent documents (views/focus.js)
   "Mailboxes": "मेलबॉक्स",
   // the open email's Status (views/mail.js reader; the states are dash.py OUT_STATE), design-pass-1204 #11

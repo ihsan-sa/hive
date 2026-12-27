@@ -279,8 +279,8 @@ export default {
   "you're replying to it": "आप इसे जवाब दे रहे हैं",
   "named in your message": "आपके संदेश में नाम लिया गया",
   "you chose it": "आपने इसे चुना",
-  "A side question: it answers in its own thread, and this one's agent never sees it.":
-    "एक अलग प्रश्न: इसका उत्तर इसके अपने थ्रेड में दिया जाता है, और इस थ्रेड का एजेंट इसे कभी नहीं देखता।",
+  "A side question. A new agent answers it in another conversation, and the agent here doesn't see it.":
+    "एक अलग सवाल। नया एजेंट इसका जवाब दूसरी बातचीत में देता है, और यहाँ का एजेंट इसे नहीं देखता।",
   "you've been talking to it": "आप इससे बात करते रहे हैं",
   "Default model": "डिफ़ॉल्ट मॉडल",
   "Its model": "इसका मॉडल",

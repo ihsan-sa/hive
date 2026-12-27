@@ -243,7 +243,7 @@ const SELF = {
   "The Claude model a new agent starts on, unless you ask for another in a message by writing --model and its name, like --model sonnet.": "Model Claude yang dipakai agen baru saat dimulai, kecuali Anda meminta model lain dalam pesan dengan menulis --model dan namanya, seperti --model sonnet.",
   "The Hive may:": "Hive boleh:",
   "The buy module didn't answer:": "Modul buy tidak menjawab:",
-  "The ink couldn't be packed:": "Tinta tidak dapat disiapkan:",
+  "The ink couldn't be sent": "Tinta tidak dapat dikirim",
   "The picture the agent got": "Gambar yang diterima agen",
   "The sign-in didn't finish.": "Proses masuk tidak selesai.",
   "This page can't reach the sign-in any more. Open Settings › Buying again.": "Halaman ini tidak lagi dapat menjangkau proses masuk. Buka Pengaturan › Pembelian lagi.",
@@ -427,7 +427,7 @@ const SELF = {
   "One message isn't shown here because it may have grades in it.": "Satu pesan tidak ditampilkan di sini karena mungkin berisi nilai kuliah.",
   "test run": "uji coba",
   "1 agent working": "1 agen bekerja",
-  "the words are taking over 30 minutes": "transkripsi memakan waktu lebih dari 30 menit",
+  "it's taking over 30 minutes": "transkripsi memakan waktu lebih dari 30 menit",
   "Kimi CLI": "Kimi CLI",
   // under each setup step (ui/setup.js stuckLine), before the GitHub Discussions link
   "Stuck? Ask in": "Macet? Tanyakan di",
@@ -505,7 +505,7 @@ const SELF = {
     [/^(?:(On|About|Highlighted in|Boxed in|Ink on|In the box ·|About ·|Highlighted ·) )?(?:(your message)|(.*?)'s message)$/, (m, head, mine, who) => msgW(head, !!mine, who)],
     [/^No words were heard in that recording\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Tidak ada kata yang terdengar dalam rekaman itu. Rekaman dilampirkan sebagai memo suara, jadi tidak hilang. Kirim, atau hapus."],
     [/^That didn't sound like your enrolled voice, so no words were added\. The recording is attached as a voice memo, so it isn't lost\. Send it, or remove it\.$/, "Itu tidak terdengar seperti suara Anda yang terdaftar, jadi tidak ada kata yang ditambahkan. Rekaman dilampirkan sebagai memo suara, jadi tidak hilang. Kirim, atau hapus."],
-    [/^The words couldn't be made \((.+)\), so the recording is attached as a voice memo instead\. Send it, or remove it\.$/, (m, x) => "Suara tidak dapat diubah menjadi teks (@X@), jadi rekaman dilampirkan sebagai memo suara. Kirim, atau hapus.".replace("@X@", () => x === "the words are taking over 30 minutes" ? "transkripsi memakan waktu lebih dari 30 menit" : x)],
+    [/^The recording couldn't be turned into text \((.+)\), so it's attached as a voice memo\. Send it, or remove it\.$/, (m, x) => "Suara tidak dapat diubah menjadi teks (@X@), jadi rekaman dilampirkan sebagai memo suara. Kirim, atau hapus.".replace("@X@", () => x === "it's taking over 30 minutes" ? "transkripsi memakan waktu lebih dari 30 menit" : x.replace(/^error (?=\d)/, "kesalahan "))],
     [/^Saved in (.+?)\. (It applies .+?) (If agents fail to start after a change, .+)$/s, (_, w, n, f) => `Disimpan di ${SELF[w] || w}. ${SELF[n] || n} ${SELF[f] || f}`],   // setup.js modelPart
   ],
 };

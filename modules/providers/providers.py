@@ -12,7 +12,7 @@ The starter (~/core/starter.py) loads this file when a providers entry names it 
 pc is that provider's config.json entry. Keys are read from pc["key_file"] and never logged or posted.
 status(c) -> {provider: limits} for the dashboard (no keys in it), cached in ~/.hive/providers.json.
 """
-import json, os, re, subprocess, time, urllib.request
+import importlib.util, json, os, re, subprocess, time, urllib.request
 from pathlib import Path
 
 STATUS = Path.home() / ".hive" / "providers.json"
@@ -285,6 +285,16 @@ def kimi_room(pc):
     if kimi_live_runs(pc.get("name", "kimi")) >= m: return f"Kimi is at its {m} runs"
     return None
 
+HALF = Path.home() / "core" / "codex_half.py"
+
+def agents_pct(c, pc):
+    """The percent at which agents stop on Codex, so the rest is there for what the person asks (config.json fallback.agents_pct), or None when they run
+    to stop_pct like the person. The rule is core/codex_half.py's; a core without that file holds nobody."""
+    try:
+        spec = importlib.util.spec_from_file_location("h2_codex_half", HALF); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        return m.share(c, pc)
+    except Exception: return None
+
 def carried(old, name, now):
     """The windows of the last good look that haven't reset since, for a look with no reply (a slow app-server on a busy box). Blank read as
     room: work waiting at a tier's stop point (core/tiers.py gpt_week) was let go for the minute until the next look."""
@@ -305,7 +315,7 @@ def status(c, max_age=300):
             if pc.get("harness") == "codex":
                 s = codex_limits(pc)
                 out[name] = {"kind": "codex", "logged_in": bool(s["account"]), "plan": (s["account"] or {}).get("planType"),
-                             "stop_pct": pc.get("stop_pct", 95), "windows": [{"used": u, "resets": r, "minutes": m, **({"model": n} if n else {})} for u, r, m, n in windows(s["limits"])]
+                             "stop_pct": pc.get("stop_pct", 95), "agents_pct": agents_pct(c, pc), "windows": [{"used": u, "resets": r, "minutes": m, **({"model": n} if n else {})} for u, r, m, n in windows(s["limits"])]
                                         or (carried(old, name, time.time()) if s["limits"] is None and (s["account"] or not s.get("answered", True)) else []),
                              "error": None if s["account"] else "not logged in" if s.get("answered", True) else "no reply from codex app-server"}
             elif pc.get("harness") == "kimi":

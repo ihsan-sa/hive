@@ -300,6 +300,21 @@ def _sync(db, files, every):
         if lock: lock.close()
 
 
+def _mains():
+    """(every chat's transcript, the ones with a folder beside them). One listing per project says which chats have helpers' files, so the
+    others (nearly all of some 80,000) aren't looked at three times each."""
+    mains, folders = [], set()
+    for d in (d for login in logins() for d in glob.glob(os.path.join(login, "projects", "*"))):
+        try: names = os.listdir(d)
+        except OSError: continue
+        have = set(names)
+        for n in names:
+            if not n.endswith(".jsonl") or n.startswith("."): continue
+            mains.append(os.path.join(d, n))
+            if n[:-6] in have: folders.add(mains[-1])
+    return mains, folders
+
+
 def _subfiles(main):
     d = os.path.join(main[:-6], "subagents")
     try: return sorted(os.path.join(d, n) for n in os.listdir(d) if n.endswith(".jsonl") and not n.startswith("."))
@@ -351,12 +366,12 @@ def _run_at(rs, ts):
 def _walk(since, more):
     runs, booked = load_runs(), load_booked() if more else {}
     floor = since.strftime("%Y-%m-%dT%H:%M:%S") if since else ""  # transcripts are UTC
-    mains = [m for login in logins() for m in glob.glob(os.path.join(login, "projects", "*", "*.jsonl"))]
+    mains, folders = _mains()
     copies = collections.Counter(os.path.basename(m) for m in mains)
     parts, every, want = {}, set(), {}   # transcript -> it and its subagents' files; all files; the ones this run needs, with their stat
     for main in mains:
-        extra = _morefiles(main); every.update(extra)   # calls() names them too: a row not in `every` goes, and the next spend() would read its file again
-        parts[main] = [main] + _subfiles(main) + (extra if more else []); every.update(parts[main]); sts = {}
+        extra = _morefiles(main) if main in folders else []; every.update(extra)   # calls() names them too: a row not in `every` goes, and the next spend() would read its file again
+        parts[main] = [main] + (_subfiles(main) if main in folders else []) + (extra if more else []); every.update(parts[main]); sts = {}
         for f in parts[main]:
             try: sts[f] = os.stat(f)
             except OSError: pass   # gone mid-scan (a session moved between logins or swept)

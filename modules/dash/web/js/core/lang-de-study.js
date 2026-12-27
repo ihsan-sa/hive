@@ -2,7 +2,7 @@
 // "Look now" and "Silent" are its own words so the older tables' "Look" and "Quiet" don't reach this screen.
 export default {
   "Study call": "Lernanruf",
-  "Point a camera at your board and the Hive watches it with you": "Richte eine Kamera auf deine Tafel, und Hive schaut sie mit dir an",
+  "Point a camera at your board to show it to the Hive": "Richte eine Kamera auf deine Tafel, um sie Hive zu zeigen",
   "Watching the board": "Schaut auf die Tafel",
   "Not watching (Silent): press Look now": "Schaut nicht hin (Stumm): tippe auf Jetzt ansehen",
   "The tutor's last remark. Open the history": "Die letzte Bemerkung des Tutors. Verlauf öffnen",

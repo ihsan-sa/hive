@@ -2,7 +2,7 @@
 // "Look now" and "Silent" are its own words so the older tables' "Look" and "Quiet" don't reach this screen.
 export default {
   "Study call": "学習通話",
-  "Point a camera at your board and the Hive watches it with you": "ボードにカメラを向けると、Hive が一緒に見ます",
+  "Point a camera at your board to show it to the Hive": "ボードにカメラを向けて Hive に見せます",
   "Watching the board": "ボードを見ています",
   "Not watching (Silent): press Look now": "見ていません（サイレント）：「今すぐ見る」を押してください",
   "The tutor's last remark. Open the history": "チューターの最後のひとこと。履歴を開く",

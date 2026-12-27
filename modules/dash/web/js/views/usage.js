@@ -83,6 +83,15 @@ export function loginRow(U, l, t, span = 48 * HOUR) {
   };
 }
 
+/** Where agents stop on Codex, when that comes before the person's own stop line (agents_pct in core/config.json, core/codex_half.py). Past it they start again
+ * when the last full limit resets; a model's own limit doesn't count. null: nothing stops them before that line. */
+function agentsLine(p, t) {
+  const at = p.agents_pct;
+  if (typeof at !== "number" || at >= p.stop_pct) return null;
+  const till = Math.max(0, ...(p.windows || []).filter(w => !w.model && w.used >= at && w.resets * 1e3 > t).map(w => w.resets * 1e3));
+  return (till ? `Agents stopped at ${at}% and start again ${when(till, t)}.` : `Agents stop at ${at}%.`) + ` What you ask runs up to ${p.stop_pct}%.`;
+}
+
 // Other providers: OpenRouter as dollars this month against the cap; Codex as its own windows.
 export function providerRow(name, p, checked) {
   const read = checked ? `read ${ago(checked * 1e3)}, every minute` : null;
@@ -105,11 +114,11 @@ export function providerRow(name, p, checked) {
     if (!p.logged_in) return msg((p.error || "not logged in") + ": the starter sends no runs to Codex until the ChatGPT login is set up (codex login).");
     // a window with a `model` counts for that model only: after the account's own, named, and full it holds that model's agents, not the account (E474)
     const ws = (p.windows || []).slice().sort((a, b) => (a.model ? 1 : 0) - (b.model ? 1 : 0) || String(a.model || "").localeCompare(String(b.model || "")) || (a.minutes || 0) - (b.minutes || 0)), nm = m => (m === 300 ? "5-hour" : m === 10080 ? "Weekly" : m ? dur(m * MIN) : "Limit");
-    const t = now(), over = ws.some(w => !w.model && w.used >= p.stop_pct);
+    const t = now(), over = ws.some(w => !w.model && w.used >= p.stop_pct), agents = agentsLine(p, t);
     const own = w => { const held = w.used >= p.stop_pct && !(w.resets * 1e3 < t), n = nm(w.minutes);
       return { model: w.model, held, ...limitGauge(`${w.model} ${n === "Weekly" || n === "Limit" ? n.toLowerCase() : n}`, { u: w.used / 100, r: w.resets }, p.stop_pct, t, [held ? h("b", null, `${w.model} agents wait for this reset; other models keep working.`) : null]) }; };
-    return { ...base, tag: p.plan ? `plan: ${p.plan}` : "Codex CLI", state: over ? { key: "atstop" } : { key: "inuse" }, note: [`Stops at ${p.stop_pct}% of any window.`, read].filter(Boolean).join(" "),
-      gauges: ws.length ? ws.map(w => w.model ? own(w) : limitGauge(nm(w.minutes), { u: w.used / 100, r: w.resets }, p.stop_pct, t)) : [{ label: "Limits", value: "–", lines: ["No limit windows reported."] }] };
+    return { ...base, agents, tag: p.plan ? `plan: ${p.plan}` : "Codex CLI", state: over ? { key: "atstop" } : { key: "inuse" }, note: [agents || `Stops at ${p.stop_pct}% of any window.`, read && " " + read],
+      gauges: ws.length ? ws.map(w => w.model ? own(w) : limitGauge(nm(w.minutes), { u: w.used / 100, r: w.resets }, agents ? p.agents_pct : p.stop_pct, t)) : [{ label: "Limits", value: "–", lines: ["No limit windows reported."] }] };
   }
   return msg(p.error || "No limits to show.");
 }

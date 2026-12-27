@@ -53,6 +53,9 @@ export default {
     [/^Move (.+) down$/, "$1 को नीचे ले जाएँ"],
     [/^(.+) is now number (\d+) of (\d+)$/, "$1 अब $3 में से नंबर $2 पर है"],
     [/^The starter can use (.+) again\. New runs go to the first account in your order that has room\.$/, "स्टार्टर $1 को फिर इस्तेमाल कर सकता है। नए रन आपके क्रम के उस पहले खाते को जाते हैं जिसमें गुंजाइश हो।"],
+    // where agents stop on Codex, and the person's own line (usage.js agentsLine, actions.js askProviderLine)
+    [/^Agents (?:stop at ([\d.]+)%|stopped at ([\d.]+)% and start again (.+))\. What you ask runs up to ([\d.]+)%\.$/, (_, a, b, w, s) => (w ? `एजेंट ${b}% पर रुक गए हैं और ${w} पर फिर शुरू होंगे।` : `एजेंट ${a}% पर रुक जाते हैं।`) + ` आप जो कहते हैं, वह ${s}% तक चलता है।`],
+    [/^Agents stop at ([\d.]+)%\. This line is for what you ask\.$/, "एजेंट $1% पर रुक जाते हैं। यह रेखा उसके लिए है जो आप कहते हैं।"],
     // the usage page's graph: what the work came to
     [/^(\$[\d.,\s]+) at list prices$/, "सूची दरों पर $1"],
     [/^(\$[\d.,\s]+) at list prices, last 7 days$/, "सूची दरों पर $1, पिछले 7 दिन"],

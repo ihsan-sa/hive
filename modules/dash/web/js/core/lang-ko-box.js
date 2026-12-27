@@ -9,7 +9,7 @@ const W = {
   "Reply in your message box": "메시지 상자에서 답하기",
   "Send again": "다시 보내기",
   "The pictures of your boxes didn't attach": "상자 그림을 첨부하지 못했습니다",
-  "the dash didn't take it": "대시보드가 받지 않았습니다",
+  "unknown error": "알 수 없는 오류",
   // Mail's mailboxes (views/mail.js) and a project's Recent documents (views/focus.js)
   "Mailboxes": "메일함",
   // the open email's Status (views/mail.js reader; the states are dash.py OUT_STATE), design-pass-1204 #11

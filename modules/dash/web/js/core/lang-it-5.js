@@ -280,8 +280,8 @@ export default {
   "you're replying to it": "gli stai rispondendo",
   "named in your message": "nominato nel tuo messaggio",
   "you chose it": "l'hai scelto tu",
-  "A side question: it answers in its own thread, and this one's agent never sees it.":
-    "Una domanda a parte: riceve risposta nel suo thread, e l'agente di questo non la vede mai.",
+  "A side question. A new agent answers it in another conversation, and the agent here doesn't see it.":
+    "Una domanda a parte. Un nuovo agente risponde in un'altra conversazione, e l'agente di qui non la vede.",
   "you've been talking to it": "ci hai parlato",
   "Default model": "Modello predefinito",
   "Its model": "Il suo modello",

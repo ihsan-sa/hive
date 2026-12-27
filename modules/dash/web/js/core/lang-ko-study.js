@@ -2,7 +2,7 @@
 // "Look now" and "Silent" are its own words so the older tables' "Look" and "Quiet" don't reach this screen.
 export default {
   "Study call": "학습 통화",
-  "Point a camera at your board and the Hive watches it with you": "보드에 카메라를 향하면 Hive가 함께 봅니다",
+  "Point a camera at your board to show it to the Hive": "보드에 카메라를 향해 Hive에 보여 주세요",
   "Watching the board": "보드를 보는 중",
   "Not watching (Silent): press Look now": "보지 않는 중(무음): 지금 보기를 누르세요",
   "The tutor's last remark. Open the history": "튜터의 마지막 말. 기록 열기",

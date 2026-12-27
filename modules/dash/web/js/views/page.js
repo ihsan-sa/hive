@@ -5,7 +5,7 @@
 // The panel's "Open in new tab" lands here too, with the conversation after the address (#page/<address>#thread=<id>): the page
 // gets the panel's comment mode and notes bar (preview/markup.js), the notes kept and sent to that conversation as from the panel
 // (the person, 112514142c42: "make comments, boxes, etc work also when the html page side panel is opened in other tab").
-import { h } from "../core/dom.js";
+import { h, tr } from "../core/dom.js";
 import { button } from "../ui/kit.js";
 import { closePreview, keyOf } from "../ui/preview.js";
 
@@ -15,6 +15,8 @@ let fresh = true; setTimeout(() => { fresh = false; });   // the first route() r
 let fromApp = false;
 const TITLES = new Map();   // a message's page: its title, once read
 const KEPT = new Set();     // files that got their entries here
+const LOST = new Set();     // files that save entries but can't keep them here (rich/keepfile.js): the page says so, as the file panel does
+const lost = () => h("p", { class: "pgv-lost meta", "data-key": "lost" }, tr("What you tick and type is gone when you close it."));
 const nameOf = src => {
   if (POST.test(src)) return TITLES.get(src) || "Page";
   try {
@@ -54,7 +56,9 @@ async function fill(src) {
   fr._for = src;
   const m = await import("../rich/keepfile.js"), at = POST.exec(src);
   if (!at) {
-    if (await m.fillFile(fr, itemOf(src), src) !== "kept") return;
+    const how = await m.fillFile(fr, itemOf(src), src); if (!fr.isConnected) return;
+    if (how === "lost") { LOST.add(src); if (!document.querySelector(".pgv-lost")) document.querySelector(".pgv-bar")?.after(lost()); }
+    if (how !== "kept") return;
     KEPT.add(src); document.querySelector(".pgv-bar a.btn")?.remove(); return;   // the bare address behind "New tab" has nowhere to keep entries
   }
   const t = await m.fillPost(fr, at[1], +at[2]); if (!fr.isConnected) return;
@@ -79,6 +83,7 @@ export default {
         h("h1", { class: "pgv-n", title: name }, name),
         ok ? button("Print", async e => { const b = e.currentTarget, fr = document.querySelector(".pgv-b>.pgv-frame"); if (fr) (await import("../rich/keepfile.js")).printFrame(b, fr); }, { size: "s", kind: "quiet", cls: "pgv-print", title: "Print this page" }) : null,
         ok && !post && !KEPT.has(src) ? h("a", { class: "btn", "data-size": "s", "data-kind": "quiet", href: src, target: "_blank", rel: "noopener noreferrer", title: "Open in a new tab" }, "New tab") : null),
+      LOST.has(src) ? lost() : null,
       ok ? h("div", { class: "pgv-b", "data-key": "b:" + sig, "data-own": "", "data-sig": sig },   // its own children: the notes bar and card markup.js adds stay
         h("iframe", { class: "pgv-frame", title: name, sandbox: "allow-scripts allow-forms allow-modals allow-pointer-lock", referrerpolicy: "no-referrer" }))
         : h("p", { class: "pgv-none meta", "data-key": "none" }, "This page can't be opened here."));

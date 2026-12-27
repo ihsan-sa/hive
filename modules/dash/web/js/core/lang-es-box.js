@@ -9,7 +9,7 @@ const W = {
   "Reply in your message box": "Responde en tu cuadro de mensaje",
   "Send again": "Enviar de nuevo",
   "The pictures of your boxes didn't attach": "Las imágenes de tus recuadros no se adjuntaron",
-  "the dash didn't take it": "el panel no lo aceptó",
+  "unknown error": "error desconocido",
   // the file preview's notes through the box (preview/markup.js, ab923 1201): js/preview isn't in lang_left's scan, so these are by hand
   "A draft: it goes to the chat only when you press Send.": "Un borrador: va al chat solo cuando pulsas Enviar.",
   "Drafts: they go to the chat only when you press Send.": "Borradores: van al chat solo cuando pulsas Enviar.",

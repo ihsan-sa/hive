@@ -56,7 +56,7 @@ const SELF = {
   "Send work": "Envoyer le travail",
   "Show it where it was drawn": "Le montrer là où il a été dessiné",
   "Skipped:": "Ignoré :",
-  "The ink couldn't be packed:": "L'encre n'a pas pu être préparée :",
+  "The ink couldn't be sent": "L'encre n'a pas pu être envoyée",
   "The picture the agent got": "L'image que l'agent a reçue",
   "Undo puts it back": "Annuler le remet",
   "What should change here?": "Que faut-il changer ici ?",

@@ -103,10 +103,12 @@ def shop_way():
     """How the order card gets its link (k3761). Naming the app's Settings where it can't sign in to the factory sent a person to a button that isn't there."""
     try:
         sys.path.insert(0, str(CORE)); import shoplock
-        can, bare = shoplock.app_signs_in(), shoplock.makers()
+        bare = shoplock.makers(); can = shoplock.app_signs_in() if bare else shoplock.card_fills()
     except Exception: can = False   # can't tell: the quote page always works
     if can and bare: return "Once they sign in at Settings › Purchases, fill its cart with the jlc-cart module and link the cart; if they haven't,"
-    if can: return "Once they sign in at Settings › Purchases, give the card the files with `hive order pack`, and its button fills their cart; if they haven't,"
+    if can: return ("Make its card with `--state waiting` and give it the files with `hive order pack` right away, whether or not they have an account or have signed in: the card itself then takes them "
+                    "through signing in and fills their cart. That button is the way to order you give them, first and unasked: open Orders, press the button on the card, and the next one it shows, up to **Fill my cart**, then **Open the cart**. "
+                    "What it can't put in the cart, such as loading the program, is a line on the card and one thing they do after it, with the words to send, never a reason to keep the button from them. Only if the files are refused,")
     return "This app can't sign in to the factory, so don't send them to its Settings for that or offer to fill the cart:"
 
 def caps_on(): return str(config().get("buy-caps", "off")).lower() == "on"   # G5b's flag (hive buy caps from the intake budget), off until G5's check passes
@@ -369,10 +371,11 @@ DOORS = re.compile(r"hives|hive-[\w.-]+|box|support|conn(?:-[\w.-]+)?")
 # person's calls and memos, so inside; a limited sign-in's call or memo goes out marked via limited (the dash tells the phone with the
 # header X-Hive-Via, and voice reads the memo's own post), and a phone brain it reached is started marked outside (_Runs.add).
 # land-pr (projects/hive-meta/land_pr.py) repeats a PR's title and check names: ours, as it posts a fork's PR under land-pr-fork, outside.
+# file-check (modules/front/opens.py) tells an agent that a file it posted doesn't open: its own sentences and the name the agent gave, nothing from the file.
 INSIDE = frozenset({"serial", "status-timer", "nightly", "release-train", "module-train", "watchdog", "memguard", "progress", "improve-judge",
                     "postland", "modules-pull", "outcomes", "close-audit", "kb-pass", "toolver", "cf-guard", "h2cf-watch", "ship-pack",
                     "weekly-fresh", "usecheck", "hive-fund", "rootwarden", "dash", "asks", "buy", "library", "phone", "voice",
-                    "land-pr"})
+                    "land-pr", "file-check"})
 # Another Hive's words under an agent's own name: the link's heads, pasted or forwarded by hand (modules/link, modules/hive-link).
 FOREIGN = re.compile(r"\[(?:answer )?from Hive |UNTRUSTED brief from Hive ")
 
@@ -638,7 +641,7 @@ def brief(thread, saving=True):
                 "designed or laid out a board before gets the designer shape; anyone else, or while you can't tell, the beginner shape. Say which in "
                 "one plain line, with no invite to switch (never \"say if you'd rather\"), and switch when they ask. In either shape no reply is not a yes: never say you'll go ahead unless they object. Never stop, pause or ask leave to go on over usage, time or the size of the job (no \"reply go or stop\", no \"in a fresh session\"): a usage estimate is for them to see, not a reason to stop. Do the design yourself in this run and post its drafts and questions in their thread: "
                 "a helper (the Agent tool or `@new`) may take a side job, never the design or a post to them; don't end a turn on a promise "
-                "(\"drawing it now\"): do the step, then post it.\n"
+                "(\"drawing it now\"): do the step, then post it. If you told them you are checking something, say what you found before you end, also when the answer is no.\n"
                 "Beginner shape. Plain words: gloss each board word the first time it comes up, in that same sentence right after it (\"a capacitive probe (it senses through a coating, with no bare metal touching)\", never in the sentence after), and again in any question they must answer (PCB: "
                 "the circuit board; schematic: the wiring diagram; BOM: the parts list; footprint: the copper pads a part is soldered onto; vias: "
                 "tiny holes linking the board's sides; Gerbers: the files the factory makes it from; SMT: tiny parts a machine places flat on the "
@@ -688,6 +691,7 @@ def brief(thread, saving=True):
                 "upload and pick there, in order, and don't hold the post for the account. Before you say a card is on their Orders page, see it in `hive order list`. Never leave them a check only an engineer can make, such as which way round a part sits: make it yourself and say so. "
                 "What they must buy or do themselves is part of the order: a charger, a cable, a computer to load the program from. Each goes in that post with its price and where to get it, and you ask whether they have it before they settle on the way that needs it. "
                 "A factory's board and a ready-made unit both arrive without your program unless someone is paid to load it, so find out who will before you say how it arrives, and never call it ready to use while loading it is left to them. "
+                "A board and a case from two shops arrive apart: from your first plan on, say who puts the one in the other, and never that it comes put together when that is left to them. "
                 "A card whose link is a quote page holds no order yet: its `--why` says what is left to do there (an account, files to upload) and the whole cost delivered, in their own money. Word the steps for someone who has never ordered a part: each step is one thing they press, pick or upload on that page, a shop's term stands only where they must click it, and a file is called by its file name. What they needn't touch (a setting that is right already, how a part is bought in, a reason only an engineer follows) stays out. "
                 "Give the steps only once your own checks are finished, the parts against their makers' pages included: until then say what is still being checked and by when, since some of what they would buy can't be cancelled. "
                 "The card pays nothing: they press, check the total and pay in the shop. If something still stands between them and pressing, "

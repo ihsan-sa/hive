@@ -44,7 +44,7 @@ MOVING_S = 6 * 3600       # an agent post in the ask's thread this recently mean
 OWN_GRACE_S = 3600        # a fresh `own` counts as moving even before the owner has posted
 CLOSED = ("done", "dropped", "standing")
 WAITING = ("held", "person")
-NOT_AGENTS = ("person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router")
+NOT_AGENTS = ("person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router", "file-check")
 ACK = re.compile(r"^(?:@\S+\s+)*(?:\(from [^)\n]*\)\s+)?((?:perf|perfect|excellent|great|nice|cool|good|awesome|amazing|thanks|thank you|thx|ty|ok|okay|got it|sounds good|yes|no|yep|nope)[\s.!,]*)+$", re.I)
 FROM = re.compile(r"^\s*(?:@\S+\s+)*\(from [^)\n]*\)\s*")
 
@@ -566,7 +566,7 @@ LEFT = re.compile(r"\b(left( to| over|:)|what is left|remaining|remains|not (yet
                   # 12-27, plain wording: of 40 closes whose own post named a missing part, 14 got past the words above and 34 get past with these, for 1.4 times the posts (thread 1223224133b8)
                   r"|untried|untested|unchecked|unverified|for now|partly|one (part|thing|piece) (isn.t|is not|is still)|the rest (of|is|waits)|I.m (still )?(fixing|testing|working on)|I have a fix|(is|are) (redoing|still working|working on)|keeps working"
                   r"|still (slow|untried|takes?|says?|turn\w+|gets?|feels?|shows?|can|has|have|is|are|the|a))\b", re.I)
-NOT_AGENTS = ("person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router")
+NOT_AGENTS = ("person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router", "file-check")
 
 def agent_posts(posts, since=""):
     """Agents' posts after `since` that talk of something left, one per agent and thread (the last), clipped to its start and its end (where the rungs, dates and Waiting line are): the cheap pass before the model."""

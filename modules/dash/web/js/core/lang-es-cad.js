@@ -118,7 +118,7 @@ const SELF = {
   "The board is the same in both.": "La placa es igual en las dos.", "The schematic is the same in both.": "El esquema es igual en las dos.",
   "Compare this revision with the one before it": "Comparar esta revisión con la anterior",
   // a board and its schematic (preview/cad.js)
-  "Layers": "Capas", "Usual": "Habituales", "Copper": "Cobre", "Parts": "Piezas", "Nets": "Redes", "Net": "Red", "No net": "Sin red", "Unnamed net": "Red sin nombre", "Pads": "Pads",
+  "Layers": "Capas", "Usual": "Habituales", "Copper": "Cobre", "Parts": "Piezas", "Nets": "Redes", "Net": "Red", "No net": "Sin red", "Unnamed net": "Red sin nombre",
   "Vias": "Vías", "Planes": "Planos", "Pins": "Pines", "Symbol": "Símbolo", "Footprint": "Huella", "Side": "Cara", "Top": "Superior", "Bottom": "Inferior", "Front": "Frente",
   "Datasheet": "Hoja de datos", "Fitted": "Montada", "No (DNP)": "No (DNP)", "Show in schematic": "Mostrar en el esquema", "Show on board": "Mostrar en la placa", "Zoom to net": "Acercar a la red",
   "On sheets": "En las hojas", "Region": "Región", "Mark a region": "Marcar una región", "Refs": "Refs.", "Qty": "Cant.", "Board (DRC)": "Placa (DRC)", "Schematic (ERC)": "Esquema (ERC)",
@@ -234,6 +234,8 @@ const SELF = {
   "Play all": "Ver todo seguido", "Turn it in 3D": "Girarlo en 3D", "See it as it would look once it is made": "Ver cómo quedaría una vez hecho", "Move parts": "Mover piezas", "Put it back": "Devolverla a su sitio", "Take it apart": "Desmontar", "Drag a part to move it. Drag beside the parts to turn the view.": "Arrastra una pieza para moverla. Arrastra fuera de las piezas para girar la vista.",
   "Get out:": "Ten a mano:", "Careful": "Cuidado", "It's right when": "Está bien cuando", "Not settled in the design": "Sin decidir en el diseño", "not bought yet": "sin comprar", "Bought:": "Comprado:", "Print": "Imprimir", "To order": "Por pedir", "Arrives": "Llega", "Everything is bought.": "Todo está comprado.",
   "The design has changed since this guide was last checked.": "El diseño cambió desde la última vez que se revisó esta guía.", "These steps may be out of date:": "Puede que estos pasos ya no estén al día:", "It isn't known which steps that touches.": "No se sabe a qué pasos afecta.", "may be out of date": "puede que no esté al día", "This step may be out of date": "Puede que este paso ya no esté al día", "The design has changed since somebody last checked this step.": "El diseño cambió desde la última vez que se revisó este paso.",
+  "Your readings": "Tus lecturas", "Put all readings in a message": "Poner todas las lecturas en un mensaje", "Put how long each step took in a message": "Poner en un mensaje cuánto llevó cada paso", "They're in your message box. Press Send when you're ready.": "Ya están en tu cuadro de mensaje. Pulsa Enviar cuando quieras.", "That didn't work:": "No funcionó:",
+  "In range": "Dentro del rango", "Out of range": "Fuera del rango", "Type it without the comma, or with a dot for the decimals": "Escríbelo sin la coma, o con un punto para los decimales", "Type just the number, in the unit beside the box": "Escribe solo el número, en la unidad que está junto a la casilla",
   // problems a check found on a 3D file (preview/marks.js; the words are modules/mech/mech/marks.py's)
   "Problems": "Problemas",
   "Print check": "Revisión de impresión",
@@ -247,6 +249,11 @@ const SELF = {
   "nothing under it": "nada debajo",
   "must be held from below": "tiene que estar sujeto desde abajo",
   __patterns: [
+    // preview/guide.js: how many readings are typed, and the limit of one ("0.9 V to 1.1 V", "over 2 kΩ and under 5 kΩ")
+    [/^(\d+) readings? so far(?:, (\d+) out of range)?\.$/, (_, n, o) => `${n} ${n === "1" ? "lectura" : "lecturas"} hasta ahora${o ? `, ${o} fuera del rango` : ""}.`],
+    [/^(\u2212?[\d.]+) to (\u2212?[\d.]+ \S+)$/, "de $1 a $2"],
+    [/^(?:(\u2212?[\d.]+ \S+) or more|over (\u2212?[\d.]+ \S+))(?: and (?:(\u2212?[\d.]+ \S+) or less|under (\u2212?[\d.]+ \S+)))?$/, (_, a, b, c, d) => (a ? `${a} o más` : `más de ${b}`) + (c ? ` y ${c} o menos` : d ? ` y menos de ${d}` : "")],
+    [/^(?:(\u2212?[\d.]+ \S+) or less|under (\u2212?[\d.]+ \S+))$/, (_, c, d) => c ? `${c} o menos` : `menos de ${d}`],
     [/^([\d.]+) mm or more$/, "$1 mm o más"],
     [/^([\d.]+) mm or less$/, "$1 mm o menos"],
     [/^([\d.]+) mm² of it$/, "$1 mm² de ella"],

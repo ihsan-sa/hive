@@ -273,7 +273,6 @@ html[data-look=a] .mail-held{margin:var(--s4) 0 0;font-size:var(--fs-meta);color
 html[data-look=a] .page[data-key=orders] .blk{border:0;padding:var(--s4) var(--s5);border-radius:var(--r-xl);background:var(--sunken)}
 html[data-look=a] .page[data-key=orders] .stack{gap:var(--s3)}
 html[data-look=a] .page[data-key=orders] .order-items{padding:0;list-style:none}
-html[data-look=a] .page[data-key=orders] .order-items a{display:inline-block;padding:4px 0}
 html[data-look=a] .page[data-key=orders] .order-meta{font-size:var(--fs-meta);color:var(--ink-3)}
 html[data-look=a] .page[data-key=orders] .order-meta a{color:inherit}
 html[data-look=a] .page[data-key=orders] details.fold-row{border:0;margin-top:var(--s3)}

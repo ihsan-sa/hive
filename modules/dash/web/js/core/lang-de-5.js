@@ -235,7 +235,7 @@ export default {
   "you're replying to it": "du antwortest ihm",
   "named in your message": "in deiner Nachricht genannt",
   "you chose it": "du hast ihn gewählt",
-  "A side question: it answers in its own thread, and this one's agent never sees it.": "Eine Nebenfrage: sie wird in ihrer eigenen Unterhaltung beantwortet, und der Agent dieser Unterhaltung sieht sie nie.",
+  "A side question. A new agent answers it in another conversation, and the agent here doesn't see it.": "Eine Nebenfrage. Ein neuer Agent beantwortet sie in einer anderen Unterhaltung, und der Agent hier sieht sie nicht.",
   "you've been talking to it": "du hast mit ihm gesprochen",
   "Default model": "Standardmodell",
   "Its model": "Sein Modell",

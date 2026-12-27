@@ -12,7 +12,7 @@ import kb
 # A day of board is one conversation, so kb.recall's 12% lets `token` and `plain` through: replayed on 623 starts it fired on 97% of them.
 # At 2% of posts, at most 8 threads and 3 words in one post it fires on 25%, keeps gtm-content -> gtm-site and hwde-build-784 -> hwde-hdi-route, and drops the template every keeper round shares.
 CAP, WINDOW_H, MIN_WORDS, COMMON, SPREAD, DOC_WORDS = 2, 24, 3, 0.02, 8, 400
-NOT_AGENTS = {"person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router"}  # as goals.py
+NOT_AGENTS = {"person", "hives", "box", "starter", "watchdog", "progress", "asks", "keeper-timer", "postland", "leftover-router", "file-check"}  # as goals.py
 SYSTEM_THREADS = {"keeper", "improve", "watchdog", "starter", "kb-dream"}  # as continuation.py: rounds on a timer, no one to ask
 BOARD, STATUS = kb.H + "/board.jsonl", kb.H + "/.hive/thread-status.jsonl"
 
