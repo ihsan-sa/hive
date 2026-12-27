@@ -63,7 +63,7 @@ export default {
   "This call has left the part of the log that's kept, so its text can't be shown.": "Questa chiamata è uscita dalla parte del registro che viene conservata, quindi il suo testo non può essere mostrato.",
   "nothing new": "niente di nuovo",
   "Nothing new since the call before: it all came from the carried context.": "Niente di nuovo dalla chiamata precedente: tutto viene dal contesto portato avanti.",
-  "Your sign-in sees the sizes, not the text.": "Il tuo accesso vede le dimensioni, non il testo.",
+  "With your sign-in you see only the sizes.": "Con il tuo accesso vedi solo le dimensioni.",
   "Pull requests": "Pull request",
   "opened by this agent": "aperte da questo agente",
   "Commits": "Commit",
@@ -196,7 +196,7 @@ export default {
   "waits for its provider": "attende il suo provider",
   "was mentioned, but nobody has that name": "è stato menzionato, ma nessuno ha quel nome",
   "moved to another login": "è passato a un altro account",
-  "hit a rejected login": "ha incontrato un account rifiutato",
+  "had its login rejected": "non è riuscito ad accedere: accesso rifiutato",
   "started as a helper: the agent asked was busy": "è partito come aiutante: l'agente richiesto era occupato",
   "was killed": "è stato arrestato",
   "The hive stopped starting agents: usage": "L'Hive ha smesso di avviare agenti: utilizzo",
@@ -327,7 +327,7 @@ export default {
   "Control": "Controllo",
   "Always": "Sempre",
   "What the deck sends": "Cosa invia la console",
-  "Newest first. If a control does nothing, send these lines to the thread: the map was built from Mixxx's published map, not on a real deck.": "Prima i più recenti. Se un controllo non fa nulla, invia queste righe alla discussione: la mappa è stata costruita dalla mappa pubblicata di Mixxx, non su una console vera.",
+  "Newest first. If a control does nothing, send these lines to the thread. The map was made from Mixxx's published one, without a real deck to try it on.": "Prima i più recenti. Se un controllo non fa nulla, invia queste righe alla discussione. La mappa è stata fatta a partire da quella pubblicata da Mixxx, senza una console vera su cui provarla.",
 
   // deck/tour.js
   "the oldest agent": "l'agente più vecchio",

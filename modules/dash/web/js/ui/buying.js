@@ -75,7 +75,7 @@ function signinBlock(v, update) {
   const ready = st.state === "waiting" && st.phrase && linkOk(st.url);
   return block({ title: "Stripe Link", sub: on ? "Agents can ask to buy. You approve each one in the Link app." : "Sign in once so agents can ask to buy with your Link wallet.",
     state: !v.link_cli ? statusLabel("ended", "link-cli not installed") : statusLabel(on ? "working" : busy ? "asks" : "off", on ? "signed in" : busy ? "waiting for you" : "not signed in"), key: "buy-link", actions },
-    !here ? h("p", { class: "field-h", "data-key": "buy-where" }, "Signing in and the delivery details work only from your own app opened through Cloudflare (full mode) or a Tailscale device, not from this connection. Agents on this machine can reach it, so it can't start a sign-in.") : null,
+    !here ? h("p", { class: "field-h", "data-key": "buy-where" }, "You can sign in and change the delivery details only from your own app, opened through Cloudflare (full mode) or on a Tailscale device. Agents on this machine can use this connection too, so there's no sign-in here.") : null,
     st.state === "starting" ? h("p", { class: "fmsg", role: "status" }, "Asking Link for a sign-in link…") : null,
     ready ? h("ol", { class: "steps", "data-key": "buy-steps" },
       h("li", null, h("a", { href: st.url, target: "_blank", rel: "noreferrer noopener" }, "Open Link's sign-in page"), " and sign in with your Link account. ", button("Copy link", (e, b) => copyPress(b, st.url), { kind: "quiet", size: "s", icon: "copy", title: "Copy the link, to open it in another browser" })),

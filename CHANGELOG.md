@@ -4,6 +4,15 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-27
+
+- The progress report now counts everything your agents spend, including shortening long chats, so its spend line is higher than before.
+- What it costs to shorten a long chat is now counted after the chat moves to another Claude login, too.
+- Waking an agent on another login no longer searches every project folder first, so a busy disk holds up the Hive less.
+- A web page your agents save with the research tool is now saved whole. Before, it stopped at 20,000 characters with only a short note at the end. On screen a long page is still cut, and now says so at the top.
+- When a web search finds nothing, the research tool now says so in the saved file and names the search engines that failed. A saved `dig` report now lists every page and search. Before, it stopped at 40 pages without saying so.
+- When a time limit stops a long `dig` or `crawl`, the research tool now gives the pages it had read by then and says it was stopped. Before, it gave nothing.
+
 ## The paper checker works in Claude Code without a Hive, 2026-12-27
 
 - In Claude Code, type `/plugin marketplace add https://github.com/ihsan-sa/hive`, then `/plugin install lit@hivelab`. Claude can then find papers, read them by section, and check a draft's quotes and references against the real papers. It needs Python 3.9 or newer and no API key.

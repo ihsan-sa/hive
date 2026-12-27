@@ -32,7 +32,7 @@ export default {
             on && canChange() ? button(D.armed ? "Leave full control" : "Full control", () => (D.armed ? disarm() : arm()), { kind: D.armed ? "primary" : "quiet", tone: D.armed ? null : "bad" }) : null)),
         section({ title: "What each control does" },
           table({ columns: [{ label: "Control", render: r => h("b", { "data-hot": r[0] === D.touched ? "1" : null, class: "deck-ctl" }, r[1]) }, { label: "Always", wrap: true, render: r => r[2] }, { label: "Full control", wrap: true, render: r => r[3] }], rows: MAP, key: r => r[1] })),
-        section({ title: "What the deck sends", note: "Newest first. If a control does nothing, send these lines to the thread: the map was built from Mixxx's published map, not on a real deck." },
+        section({ title: "What the deck sends", note: "Newest first. If a control does nothing, send these lines to the thread. The map was made from Mixxx's published one, without a real deck to try it on." },
           h("div", { class: "deck-page-raw mono" }, D.log.length ? D.log.map(l => h("div", { "data-miss": l.name === "not mapped" ? "1" : null }, l.hex, "  ", l.name)) : "Nothing yet.")),
       ],
     });

@@ -211,7 +211,7 @@ export default {
   "No history yet: the chart fills in as the accounts are read.": "아직 기록이 없습니다. 계정을 읽어 들이는 대로 차트가 채워집니다.",
   "How much work was done": "처리한 작업량",
   "The figures": "수치",
-  "At API list prices: what this would cost if billed per token. A measure of work, not what the plan charges.": "API 정가 기준: 토큰 단위로 청구된다면 드는 비용입니다. 작업량의 척도이며 요금제가 실제로 청구하는 금액이 아닙니다.",
+  "What this would cost at API list prices, billed per token. Your plan doesn't charge this.": "API 정가로 토큰 단위로 청구될 경우의 비용입니다. 요금제에서는 이 금액이 청구되지 않습니다.",
   "All of it": "전체",
   "Per agent-hour": "에이전트 시간당",
   "Per message": "메시지당",
@@ -466,7 +466,7 @@ export default {
   "What it holds moves to the default tier.": "이 티어에 있던 항목은 기본 티어로 이동합니다.",
   "It comes off this Hive. You can add it back from this page.": "이 Hive에서 제거됩니다. 이 페이지에서 다시 추가할 수 있습니다.",
   "This ends the run and the shells it started, right away, without letting it save its work.": "실행과 그 실행이 시작한 셸을 작업 저장 없이 즉시 종료합니다.",
-  "The starter won't resume it, and any wakes queued for it are dropped. A new post that mentions it starts it again. Jobs it detached with nohup keep running, and you'll be told their pids.": "시작기는 이 에이전트를 재개하지 않으며, 대기 중이던 깨우기 요청도 버려집니다. 이 에이전트를 언급하는 새 게시물이 올라오면 다시 시작됩니다. nohup으로 분리해 둔 작업은 계속 실행되며, 해당 pid를 알려 드립니다.",
+  "It won't start again on its own, and the posts queued for it are dropped. A new post that mentions it starts it again. Jobs it started with nohup keep running, and you'll be told their pids.": "저절로 다시 시작되지 않으며, 대기 중이던 게시물은 버려집니다. 이 에이전트를 언급하는 새 게시물이 올라오면 다시 시작됩니다. nohup으로 시작한 작업은 계속 실행되며, 해당 pid를 알려 드립니다.",
 
   // words set outside h() (through tr(): copy buttons, the feedback window, the preview panel)
   "Copy": "복사",

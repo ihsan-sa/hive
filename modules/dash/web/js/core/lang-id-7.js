@@ -63,7 +63,7 @@ export default {
   "This call has left the part of the log that's kept, so its text can't be shown.": "Panggilan ini sudah keluar dari bagian log yang disimpan, sehingga teksnya tidak dapat ditampilkan.",
   "nothing new": "tidak ada yang baru",
   "Nothing new since the call before: it all came from the carried context.": "Tidak ada yang baru sejak panggilan sebelumnya: semuanya berasal dari konteks yang dibawa.",
-  "Your sign-in sees the sizes, not the text.": "Login Anda melihat ukurannya, bukan teksnya.",
+  "With your sign-in you see only the sizes.": "Dengan login Anda, Anda hanya melihat ukurannya.",
   "Pull requests": "Pull request",
   "opened by this agent": "dibuka oleh agen ini",
   "Commits": "Commit",
@@ -196,7 +196,7 @@ export default {
   "waits for its provider": "menunggu penyedianya",
   "was mentioned, but nobody has that name": "disebut, tetapi tidak ada yang bernama itu",
   "moved to another login": "pindah ke akun lain",
-  "hit a rejected login": "mengalami akun yang ditolak",
+  "had its login rejected": "loginnya ditolak",
   "started as a helper: the agent asked was busy": "dimulai sebagai pembantu: agen yang diminta sedang sibuk",
   "was killed": "dihentikan paksa",
   "The hive stopped starting agents: usage": "Hive berhenti memulai agen: pemakaian",
@@ -327,7 +327,7 @@ export default {
   "Control": "Kontrol",
   "Always": "Selalu",
   "What the deck sends": "Yang dikirim deck",
-  "Newest first. If a control does nothing, send these lines to the thread: the map was built from Mixxx's published map, not on a real deck.": "Terbaru dulu. Jika sebuah kontrol tidak melakukan apa-apa, kirim baris ini ke utas: peta dibuat dari peta Mixxx yang dipublikasikan, bukan pada deck sungguhan.",
+  "Newest first. If a control does nothing, send these lines to the thread. The map was made from Mixxx's published one, without a real deck to try it on.": "Terbaru dulu. Jika sebuah kontrol tidak melakukan apa-apa, kirim baris ini ke utas. Petanya dibuat dari peta yang dipublikasikan Mixxx, tanpa deck sungguhan untuk mencobanya.",
 
   // deck/tour.js
   "the oldest agent": "agen terlama",

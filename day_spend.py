@@ -13,11 +13,18 @@ EVERY_S = 1700   # session files run to hundreds of MB: twice an hour, not every
 KEPT = "day-spend.json"
 
 
+def shortenings(f):
+    """{id: [time, model, usage, ...]} of a chat's record file. pricer() puts modules/cost's reader here; a module from before 12-27 has none."""
+    return {}
+
+
 def pricer():
     """modules/cost price(model, usage) in dollars, or None where the module isn't installed (then nothing is checked)."""
+    global shortenings
     d = HOME / "modules" / "cost"
     if not (d / "cost.py").exists(): return None
     sys.path.insert(0, str(d)); import cost
+    shortenings = getattr(cost, "_shortenings", shortenings)
     return cost.price
 
 
@@ -51,6 +58,7 @@ def session_files(session):
     out = []
     for p in glob.glob(str(HOME / ".claude*" / "projects" / "*")):
         out += glob.glob(f"{p}/{session}.jsonl") + glob.glob(f"{p}/{session}/subagents/**/*.jsonl", recursive=True)
+        out += glob.glob(f"{p}/{session}/subagents/model-calls/calls.jsonl.record")   # the calls that shorten a long chat: in no transcript
     seen, one = set(), []   # a session moved between logins is a hard link now (starter.link_or_copy): read each file once
     for f in out:
         try: st = os.stat(f)
@@ -71,6 +79,8 @@ def messages(session, since, price, pos=None):
             with open(path, "rb") as f:
                 st = os.fstat(f.fileno())
                 if st.st_mtime < floor: continue
+                if path.endswith(".record"):   # whole each time (4 MB at most so far): an answer's model is in the lines above it
+                    seen.update({k: [v[0], price(v[1], v[2])] for k, v in shortenings(f).items() if v[0][:19] >= since}); continue
                 key = f"{os.path.basename(path)}:{st.st_ino}"; was = (pos or {}).get(key)
                 at, calls = (was[0], {k: v for k, v in was[3].items() if v[0][:19] >= since}) if was and was[1] <= st.st_size and was[2] <= since else (0, {})
                 f.seek(at); half = {}

@@ -211,7 +211,7 @@ export default {
   "No history yet: the chart fills in as the accounts are read.": "履歴はまだありません。アカウントを読み取るにつれてグラフが埋まります。",
   "How much work was done": "作業量",
   "The figures": "数値",
-  "At API list prices: what this would cost if billed per token. A measure of work, not what the plan charges.": "API定価での金額です。トークン単位で課金された場合の費用を示す作業量の目安で、プランの請求額ではありません。",
+  "What this would cost at API list prices, billed per token. Your plan doesn't charge this.": "API 定価でトークン単位に課金された場合の費用です。プランからこの金額は請求されません。",
   "All of it": "すべて",
   "Per agent-hour": "エージェント1時間あたり",
   "Per message": "メッセージ1件あたり",
@@ -466,7 +466,7 @@ export default {
   "What it holds moves to the default tier.": "含まれているものは既定のティアに移ります。",
   "It comes off this Hive. You can add it back from this page.": "このHiveから削除されます。このページから再度追加できます。",
   "This ends the run and the shells it started, right away, without letting it save its work.": "実行と、そこで起動したシェルを、作業を保存させずにただちに終了します。",
-  "The starter won't resume it, and any wakes queued for it are dropped. A new post that mentions it starts it again. Jobs it detached with nohup keep running, and you'll be told their pids.": "起動役は再開せず、待機中の起動要求も破棄されます。そのエージェントを指名する新しい投稿があれば、再び起動します。nohupで切り離したジョブは動き続け、そのpidをお知らせします。",
+  "It won't start again on its own, and the posts queued for it are dropped. A new post that mentions it starts it again. Jobs it started with nohup keep running, and you'll be told their pids.": "自動では再開せず、待機中の投稿は破棄されます。そのエージェントを指名する新しい投稿があれば、再び起動します。nohup で始めたジョブは動き続け、その pid をお知らせします。",
 
   // words set outside h() (through tr(): copy buttons, the feedback window, the preview panel)
   "Copy": "コピー",

@@ -63,7 +63,7 @@ export default {
   "This call has left the part of the log that's kept, so its text can't be shown.": "Esta chamada saiu da parte do registro que é mantida, então o texto dela não pode ser mostrado.",
   "nothing new": "nada novo",
   "Nothing new since the call before: it all came from the carried context.": "Nada novo desde a chamada anterior: tudo veio do contexto carregado.",
-  "Your sign-in sees the sizes, not the text.": "Seu login vê os tamanhos, não o texto.",
+  "With your sign-in you see only the sizes.": "Com o seu login você vê só os tamanhos.",
   "Pull requests": "Pull requests",
   "opened by this agent": "abertas por este agente",
   "Commits": "Commits",
@@ -196,7 +196,7 @@ export default {
   "waits for its provider": "aguarda o seu provedor",
   "was mentioned, but nobody has that name": "foi mencionado, mas ninguém tem esse nome",
   "moved to another login": "passou para outra conta",
-  "hit a rejected login": "esbarrou em uma conta rejeitada",
+  "had its login rejected": "teve o login recusado",
   "started as a helper: the agent asked was busy": "iniciou como ajudante: o agente solicitado estava ocupado",
   "was killed": "foi encerrado",
   "The hive stopped starting agents: usage": "O Hive parou de iniciar agentes: uso",
@@ -327,7 +327,7 @@ export default {
   "Control": "Controle",
   "Always": "Sempre",
   "What the deck sends": "O que o controlador envia",
-  "Newest first. If a control does nothing, send these lines to the thread: the map was built from Mixxx's published map, not on a real deck.": "Mais recentes primeiro. Se um controle não fizer nada, envie estas linhas para a conversa: o mapa foi feito a partir do mapa publicado do Mixxx, não em um controlador real.",
+  "Newest first. If a control does nothing, send these lines to the thread. The map was made from Mixxx's published one, without a real deck to try it on.": "Mais recentes primeiro. Se um controle não fizer nada, envie estas linhas para a conversa. O mapa foi feito a partir do que o Mixxx publica, sem um controlador real para testar.",
 
   // deck/tour.js
   "the oldest agent": "o agente mais antigo",

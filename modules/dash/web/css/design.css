@@ -233,6 +233,10 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn .cad-bh>.cad-find{flex:0 1 260px;min-width:0;margin:0}
 .dgn .cad-sheet:has(>.cad-bh){scroll-padding-top:104px}   /* the bar and the headings under it: a row or a box Tab goes back to stops below them */
 .cad-bn{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dgn .cad-stock{margin:0 0 var(--s2);max-width:80ch;color:var(--ink-2);text-wrap:pretty}
+.dgn .cad-shop{color:var(--ink-3);font-size:var(--fs-small)}
+.dgn :is(.cad-stock,.cad-shop) :is([data-low]),.dgn .cad-shop[data-low]{color:var(--warn-ink,var(--ink))}
+.dgn .cad-bh .btn{flex:none}
 .dgn .cad-bom th{top:52px;background:var(--surface)}
 .dgn .cad-bom td{overflow-wrap:break-word}
 .dgn .cad-bom td[data-c=refs]{max-width:none}
@@ -540,9 +544,10 @@ a.ger-name:hover{background:var(--tint)}
   .dgn-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:20px 12px}
   .dgn .cad-sheets{width:auto;padding:2px}
   .dgn .cad-sheet{padding:0 12px 24px}
-  .dgn .cad-bh{height:60px}
+  .dgn .cad-bh{flex-wrap:wrap;gap:0 12px;height:auto;padding:8px 0}
   .dgn .cad-bh>.cad-find{flex:1 1 160px}
-  .dgn .cad-bn{flex:0 1 auto}
+  .dgn .cad-bn{order:1;flex:1 0 100%;padding-top:4px}
+  .dgn[data-narrow] .cad-sheet:has(>.cad-bh){scroll-padding-top:92px}
 }
 @media (prefers-reduced-motion:reduce){.dgn .dgn-room,.dgn .m3d-side,.dgn-toast,.rv-dot,.dgn-live{animation:none!important}}
 

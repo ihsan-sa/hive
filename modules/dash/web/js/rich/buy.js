@@ -107,7 +107,7 @@ export function buyCard(code, { lang, title }) {
       : waiting
       ? `Approve or decline in your Link app; nothing here can approve it. Approving lets ${d.agent} pay ${d.merchant} this amount once, with a one-time card from Link. Your real card details are never shared.`
       : `Paid, if at all, with a one-time card from Link for this amount at ${d.merchant} only. Your real card details are never shared.`),
-    d.renewedBy ? h("p", { class: "rc-buy-fine" }, "Asked again: the newer card below is the live one.") : null,
+    d.renewedBy ? h("p", { class: "rc-buy-fine" }, "This was asked again. Use the newer card below.") : null,
     d.renewable && can("post") ? renewButton(d) : null,
     d.approval ? h("div", { class: "rc-buy-act" }, openInLink(d.approval)) : null);
 }

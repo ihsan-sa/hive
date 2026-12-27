@@ -5,7 +5,8 @@ import { spawn } from "node:child_process";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // send(method, params) gives Chrome's whole reply; onEvent(d) sees everything without an id. A reply that takes over timeoutMs, or a Chrome that exits, rejects.
-export async function openChrome(args, { onEvent = () => {}, timeoutMs = 30000, cmd = ["google-chrome"], env = {} } = {}) {   // env: added to Chrome's (cdp.mjs gives TMPDIR, its profile folder)
+// downloads: the folder what a page saves goes to. Without one nothing is saved: Chrome's own choice is ~/Downloads, which fills up unseen.
+export async function openChrome(args, { onEvent = () => {}, timeoutMs = 30000, cmd = ["google-chrome"], env = {}, downloads = "" } = {}) {   // env: added to Chrome's (cdp.mjs gives TMPDIR, its profile folder)
   // Dead session bus: over it Chrome moves itself into an app-com.google.Chrome-*.scope of its own, out of heavy's or a lane's memory cap.
   const chrome = spawn(cmd[0], [...cmd.slice(1), "--remote-debugging-pipe", ...args], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], env: { ...process.env, ...env, DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent/hive-no-bus" } });
   const [, , , toChrome, fromChrome] = chrome.stdio, waits = new Map();
@@ -34,6 +35,8 @@ export async function openChrome(args, { onEvent = () => {}, timeoutMs = 30000, 
     if (!tab) await sleep(200);
   }
   if (!tab) throw Error("Chrome opened no page");
+  const set = await raw("Browser.setDownloadBehavior", downloads ? { behavior: "allow", downloadPath: downloads } : { behavior: "deny" }, undefined, Math.max(timeoutMs, 90000));
+  if (set.error) throw Error(`Chrome didn't take the download folder: ${set.error.message}`);
   const { sessionId } = (await raw("Target.attachToTarget", { targetId: tab.targetId, flatten: true })).result;
   // raw: a browser-wide command (no session), e.g. Target.createTarget and Target.activateTarget to put the page behind another tab;
   // or, given a sessionId from Target.attachToTarget, a command to another tab (its events reach onEvent only for domains enabled there)

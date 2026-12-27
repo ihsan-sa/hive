@@ -211,7 +211,7 @@ export default {
   "No history yet: the chart fills in as the accounts are read.": "Ancora nessuna cronologia: il grafico si riempie man mano che gli account vengono letti.",
   "How much work was done": "Quanto lavoro è stato fatto",
   "The figures": "I numeri",
-  "At API list prices: what this would cost if billed per token. A measure of work, not what the plan charges.": "Ai prezzi di listino dell'API: quanto costerebbe se fosse fatturato per token. Una misura del lavoro, non ciò che addebita il piano.",
+  "What this would cost at API list prices, billed per token. Your plan doesn't charge this.": "Quanto costerebbe ai prezzi di listino dell'API, fatturato per token. Il tuo piano non addebita questa cifra.",
   "All of it": "Tutto",
   "Per agent-hour": "Per ora di agente",
   "Per message": "Per messaggio",
@@ -466,7 +466,7 @@ export default {
   "What it holds moves to the default tier.": "Ciò che contiene passa al livello predefinito.",
   "It comes off this Hive. You can add it back from this page.": "Viene rimosso da questo Hive. Puoi riaggiungerlo da questa pagina.",
   "This ends the run and the shells it started, right away, without letting it save its work.": "Questo termina l'esecuzione e le shell che ha avviato, subito, senza lasciarle salvare il lavoro.",
-  "The starter won't resume it, and any wakes queued for it are dropped. A new post that mentions it starts it again. Jobs it detached with nohup keep running, and you'll be told their pids.": "Lo starter non lo riprenderà, e le sveglie in coda per lui vengono scartate. Un nuovo messaggio che lo menziona lo riavvia. I lavori che ha staccato con nohup continuano a girare, e ti verranno detti i loro pid.",
+  "It won't start again on its own, and the posts queued for it are dropped. A new post that mentions it starts it again. Jobs it started with nohup keep running, and you'll be told their pids.": "Non riparte da solo, e i messaggi in coda per lui vengono scartati. Un nuovo messaggio che lo menziona lo riavvia. I lavori che ha avviato con nohup continuano a girare, e ti verranno detti i loro pid.",
 
   // words set outside h() (through tr(): copy buttons, the feedback window, the preview panel)
   "Copy": "Copia",

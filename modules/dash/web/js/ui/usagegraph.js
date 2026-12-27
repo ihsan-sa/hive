@@ -12,7 +12,7 @@ import { button } from "./kit.js";
 const SLOTS = [["#2a78d6", "#3987e5"], ["#eb6834", "#d95926"], ["#1baf7a", "#199e70"], ["#eda100", "#c98500"], ["#e87ba4", "#d55181"], ["#008300", "#008300"], ["#6250d6", "#9085e9"], ["#e34948", "#e66767"]];
 export const slot = i => i < SLOTS.length ? `light-dark(${SLOTS[i][0]},${SLOTS[i][1]})` : "var(--ink-3)";
 const GREY = "light-dark(#8f8f94,#7d7d84)";
-export const LIST = "At API list prices: what this would cost if billed per token. A measure of work, not what the plan charges.";
+export const LIST = "What this would cost at API list prices, billed per token. Your plan doesn't charge this.";
 const LOGS = "At API list prices, from the session logs. A turn under way may not be counted yet.";   // the agent page's own words, so every language has them
 const OTHER = "";   // work no plan of the list did: a Codex or API run, a login taken out since
 const LINES = 8 * DAY;   // how far back the readings of each week go (dash.py Usage.view)

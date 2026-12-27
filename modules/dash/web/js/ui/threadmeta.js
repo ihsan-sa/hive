@@ -185,7 +185,7 @@ function approvalCard(th, update, reply, shown = null) {
 export function setupAct(a, p, answer) {
   const sent = APPROVE_SENT.get(a.id), where = String(a.place || "Settings").replace(/^Settings › /, "");
   const go = /^#settings\/[a-z0-9/-]+$/.test(a.open || "")
-    ? h("a", { class: "btn tm-setup-go", "data-size": "s", href: a.open, title: `Opens ${a.place || "Settings"}. Do the step there: this card clears once ${a.from}'s check sees it done.` }, "Open " + where)
+    ? h("a", { class: "btn tm-setup-go", "data-size": "s", href: a.open, title: `Opens ${a.place || "Settings"}. Do the step there. This card goes away once ${a.from} has checked that it's done.` }, "Open " + where)
     : h("span", { class: "meta" }, `Do it in ${a.place || "the place the request names"}.`);
   const chk = a.checked && a.checked.rc ? h("span", { class: "meta tm-note" }, " Not done yet, as of the last check.") : null;
   return h("span", { class: "tm-act" }, go, chk, sent === "no" || !p || !can("post") || !answer ? null

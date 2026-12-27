@@ -277,6 +277,14 @@ def line_stopped(run, log=()):
     return bool(run.get("line_stopped")) or any(r.get("event") == "end" and r.get("by") == "line_stopped" and r.get("session") == run.get("session")
                                                 and r.get("at") == run.get("ended") for r in log)
 
+def half_next(run, log):
+    """The start that goes on with a Codex run stopped at half of Codex (starter.stop_half_runs, `end` by line_stopped): the agent's next one, if it
+    says so (rewake codex_half), whatever post woke it. By name: a Codex agent's first run is logged under the starter's own id and its resume under
+    Codex's. None for any other run, one that went on as a new agent on Claude included: heir_start finds that."""
+    if not line_stopped(run, log): return None
+    nxt = next((r for r in log if r.get("event") == "start" and r.get("name") == run.get("name") and r.get("at", "") >= run["ended"]), None)
+    return nxt if nxt and nxt.get("rewake") == "codex_half" else None
+
 def died(run, log):
     """The starter logged this run as `died` (a lost connection, a context that refilled after every compaction): it resumes the session itself.
     A run that outlived a starter restart has no exit code, so there the `died` must come after the end (`unseen`: killed mid-turn). On 12-26 a
@@ -319,6 +327,7 @@ def limit_cut(run, log, until=None):
     if not ls and not any(r.get("event") in ("limited", "died", "login_rejected") and (r.get("session") == run.get("session") or r.get("name") == run.get("name")) and run["started"] <= r.get("at", "") <= end for r in log): return None
     nxt = next((r for r in log if r.get("event") == "start" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
                 and r.get("at", "") >= run["ended"]), None)
+    if (h := half_next(run, log)): return h["at"] if (dt.datetime.fromisoformat(h["at"]) - t1).total_seconds() <= PARK_WAIT_S else None
     if not nxt and (h := heir_start(run, log)): return h
     if not nxt and until and (dt.datetime.fromisoformat(until) - t1).total_seconds() < PARK_WAIT_S: return ""
     if not nxt or not resume_carries(nxt, run, log) or (dt.datetime.fromisoformat(nxt["at"]) - t1).total_seconds() > PARK_WAIT_S: return None
@@ -368,11 +377,12 @@ def reap_origin(run, log):
     for _ in range(10):
         prev = None
         for e in log:
-            if e.get("event") == "end" and e.get("name") == cur["name"] and e.get("session") == cur.get("session") and e.get("at", "") <= cur["started"] \
+            if e.get("event") == "end" and e.get("name") == cur["name"] and (e.get("session") == cur.get("session") or e.get("by") == "line_stopped") and e.get("at", "") <= cur["started"] \
                     and (dt.datetime.fromisoformat(cur["started"]) - dt.datetime.fromisoformat(e["at"])).total_seconds() <= PARK_WAIT_S:
                 s = _starts(log).get((e.get("session"), e.get("pid")))
-                if s and (s.get("woke") or [s.get("post")])[0] == cur["post"]:
-                    cand = {"name": cur["name"], "session": s.get("session"), "post": cur["post"], "started": s.get("at"), "ended": e["at"], "exit": e.get("exit")}
+                p = s and (s.get("woke") or [s.get("post")])[0]
+                if s and (p == cur["post"] or e.get("by") == "line_stopped" and (half_next({"name": cur["name"], "session": s.get("session"), "ended": e["at"]}, log) or {}).get("at") == cur["started"]):
+                    cand = {"name": cur["name"], "session": s.get("session"), "post": p, "started": s.get("at"), "ended": e["at"], "exit": e.get("exit")}
                     if reap_resumed(cand, log) == cur["started"] or limit_cut(cand, log) == cur["started"]: prev = cand
         if not prev: break
         first, cur = prev["started"], prev

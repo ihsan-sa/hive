@@ -16,6 +16,7 @@ import { compareView } from "./compare.js";
 import { pickCard, act, link, names, rowsOf, findRoom, findKey } from "./card.js";
 import { rulerOn } from "./ruler.js";
 import { snap } from "./snap.js";
+import { partNo, shopNo } from "./partname.js";
 import { padShape, holeShape, padOutline, holeOutline, trackOutline, roundOf } from "./pads.js";
 
 export const COL = { "F.Cu": "#C83434", "B.Cu": "#4D7FC4", "In1.Cu": "#7FC87F", "In2.Cu": "#CE7D2C", "In3.Cu": "#4FCBCB", "In4.Cu": "#DBCF56",
@@ -64,8 +65,8 @@ function kicad(F) {
         return { ...boardPane(r.data, st, { it, path: st.pcbPath, root, go }), ver: r.ver, load: loadPcb }; },
       sch: async () => { const r = await loadSch(); return { ...schPane(r.data, st, { it, path: st.schPath, root, go }), ver: r.ver, load: loadSch }; },
       bom: async was => {
-        const r = await (st.pcbPath ? loadPcb() : loadSch()), doc = notesDoc(st), had = was && was.ticks;
-        return { ...bomPane(r.data, st, { go, toast: F.toast, was: was && was.kept ? was.kept() : {}, ticks: had && had.doc === doc ? had : tickStore(doc, F.toast) }), ver: r.ver };
+        const [r, stock] = await Promise.all([st.pcbPath ? loadPcb() : loadSch(), st.rev ? null : stockOf(st.pcbPath || st.schPath, F.place.ref, signal)]), doc = notesDoc(st), had = was && was.ticks;
+        return { ...bomPane(r.data, st, { go, stock, name: it.name, toast: F.toast, was: was && was.kept ? was.kept() : {}, ticks: had && had.doc === doc ? had : tickStore(doc, F.toast) }), ver: r.ver };
       },
       checks: async () => { const v = ver(); return { ...await checksPane(st, { signal, go }), ver: v }; },
       gerbers: async was => (await import("./gerbers.js")).gerberPane(F, was),
@@ -479,13 +480,19 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
   function clear() { sel.fp = -1; sel.net = 0; sel.box = null; gSel.replaceChildren(); gNet.replaceChildren(); gBox.replaceChildren(); card.hide(); unmark(); node.removeAttribute("data-net"); flag(); }
   const flag = () => node.toggleAttribute("data-sel", sel.fp >= 0 || !!sel.net || !!sel.box || !markBar.hidden || R.on());
   const fpNets = f => { const m = new Map(); for (const p of f.pads) if (p[7] && P.nets[p[7]]) (m.get(P.nets[p[7]]) || m.set(P.nets[p[7]], []).get(P.nets[p[7]])).push(p[0]); return m; };
+  // Under the pressed net of a part: every other pin on it, "R23.2". A press goes to that part.
+  function others(b, id, f) {
+    const pins = P.fps.flatMap(x => x === f ? [] : x.pads.filter(p => p[7] === id && x.ref).map(p => `${x.ref}.${p[0]}`));
+    b.parentNode.append(h("div", { class: "cad-onnet" }, pins.length ? names([...new Set(pins)].sort(nat), p => showPart(p.slice(0, p.lastIndexOf("."))), 24) : h("span", { class: "meta" }, "Nothing else is on it")));
+  }
   function partCard(f, pad) {
     const nets = fpNets(f), rows = [["Footprint", shortFp(f.fp)], ["Side", f.side === "B" ? "Bottom" : "Top"], ...Object.entries(f.props).filter(([k]) => k !== "Datasheet"), f.dnp ? ["Fitted", "No (DNP)"] : null].filter(Boolean);
     const ds = f.props.Datasheet && /^https?:\/\//.test(f.props.Datasheet) ? f.props.Datasheet : null;
     const netRows = [...nets].map(([n, pins]) => {
-      const b = link(n, () => { const id = P.nets.indexOf(n); sel.net = id; partNets(f); node.setAttribute("data-net", ""); flag(); for (const r of netRows) { const q = r.firstChild; q.setAttribute("aria-pressed", String(q === b)); } }, { "aria-pressed": String(P.nets[sel.net] === n) });
+      const b = link(n, () => { const id = P.nets.indexOf(n); sel.net = id; partNets(f); node.setAttribute("data-net", ""); flag(); for (const r of netRows) { const q = r.firstChild; q.setAttribute("aria-pressed", String(q === b)); r.querySelector(".cad-onnet")?.remove(); } others(b, id, f); }, { "aria-pressed": String(P.nets[sel.net] === n) });
       return h("li", null, b, h("span", { class: "meta" }, " ", pins.length > 4 ? pins.length + " pads" : "pad " + pins.join(", ")));
     });
+    for (const r of netRows) if (r.firstChild.getAttribute("aria-pressed") === "true") others(r.firstChild, sel.net, f);
     card.show({ title: [f.ref, " ", h("span", { class: "cad-val" }, f.val)],
       acts: [act("Comment", () => N.ask(mid(f.box), f.ref)), st.schPath && act("Show in schematic", async () => { await go("sch"); const q = st.panes.sch; q && q.focus && q.focus([f.ref]); }),
         askBtn(() => `${f.ref} (${[f.val, shortFp(f.fp), f.side === "B" ? "bottom" : "top"].filter(Boolean).join(", ")})${pad != null ? ` pad ${f.pads[pad][0]}${P.nets[f.pads[pad][7]] ? " on " + P.nets[f.pads[pad][7]] : ""}` : ""} on ${path}`)],
@@ -807,9 +814,14 @@ function askButton(st, text, where = "board") {
 }
 
 // ---------- BOM ----------
-// A part's order number, under whichever of its usual names the design has it: the maker's, else the shop's.
-const MAKER = /^(mpn|mfr\.? ?part.*|manufacturer[ _]?part.*|part ?(number|no\.?))$/i, SHOP = /^(lcsc|jlc|jlcpcb|digi-?key|mouser)\b/i;
-const partNo = p => { const e = Object.entries(p); return (e.find(([k]) => MAKER.test(k)) || e.find(([k]) => SHOP.test(k)) || [])[1] || ""; };
+/** What JLC could sell when someone last looked (pcb-flow's stock_check.py), from the copy that is open: the folder's, or the merged branch's. Null when nobody has. */
+async function stockOf(path, ref, signal) {
+  if (S.app.guest || !String(path || "").startsWith("projects/")) return null;
+  const j = await getJ(API + "stock?" + new URLSearchParams({ path, ...(ref ? { ref } : {}) }), signal).catch(() => null);
+  return Array.isArray(j?.rows) ? { at: j.at, boards: j.boards, by: j.rows.reduce((m, x) => m.get(x.lcsc)?.status && m.get(x.lcsc).status !== "ok" ? m : m.set(x.lcsc, x), new Map()) } : null;   // a part in two rows: the one that is short
+}
+const some = n => Number(n).toLocaleString("en-US");
+const stockSay = x => x.status === "ok" ? `${some(x.available)} at JLC` : x.status === "short" ? `${some(Math.max(0, x.available))} at JLC, needs ${some(x.need)}` : { not_for_sale: "JLC doesn't sell it", not_found: "Not at JLC", mismatch: "Another part at JLC" }[x.status] || "Stock not known";
 // The boxes to tick for each line: the parts are here, and they are on the board. Kept with the design's comments (cad.py notes_do), for each ref
 // with what its part was then (is), so a ref that is another part now shows no tick. now(kind): the server's last answer, with what is still on its
 // way to it on top. One call at a time, so no answer is older than the one before it. A tab made again after a save takes the store over (ticks).
@@ -824,14 +836,14 @@ function tickStore(doc, toast) {
     tick(kind, set, lines) { const q = { kind, set, lines }; sending.push(q); T.paint(); return next(a => a.tick(q), why => { toast(tr("That didn't save:") + " " + why, "", null, { key: "tick" }); }, q); } };
   return T;
 }
-function bomPane(X, st, { go, toast, ticks, was = {} }) {   // X: a board, or a schematic when there is no board; was: the filter and the order it had before a save
+function bomPane(X, st, { go, toast, ticks, stock = null, name: file = "", was = {} }) {   // X: a board, or a schematic when there is no board; was: the filter and the order it had before a save
   let rows;
   if (X.fps) {
     const P = X, m = new Map();
     for (const f of P.fps) {
       if (!f.ref || f.ref.startsWith("#") || /^(H|MH|TP|FID|LOGO|REF\*\*)\d*$/i.test(f.ref) && !f.pads.some(p => p[7])) continue;
       const no = partNo(f.props), k = [f.val, f.fp, no, f.dnp].join("|");
-      (m.get(k) || m.set(k, { val: f.val, fp: shortFp(f.fp), part: no, dnp: f.dnp, refs: [] }).get(k)).refs.push(f.ref);
+      (m.get(k) || m.set(k, { val: f.val, fp: shortFp(f.fp), part: no, code: shopNo(f.props), dnp: f.dnp, refs: [] }).get(k)).refs.push(f.ref);
     }
     rows = [...m.values()];
   } else {
@@ -839,17 +851,20 @@ function bomPane(X, st, { go, toast, ticks, was = {} }) {   // X: a board, or a 
     for (const sh of S.sheets) for (const y of sh.syms) {
       if (y.power || !y.ref || y.ref.endsWith("?")) continue;
       const no = partNo(y.props), k = [y.val, y.fp, no, y.dnp].join("|");
-      const r = m.get(k) || m.set(k, { val: y.val, fp: shortFp(y.fp), part: no, dnp: y.dnp, refs: [] }).get(k);
+      const r = m.get(k) || m.set(k, { val: y.val, fp: shortFp(y.fp), part: no, code: shopNo(y.props), dnp: y.dnp, refs: [] }).get(k);
       if (!r.refs.includes(y.ref)) r.refs.push(y.ref);
     }
     rows = [...m.values()];
   }
   rows.forEach(r => { r.refs.sort(nat); r.is = [r.val, r.fp, r.part].join("|").slice(0, 400); });
   const cut = name => name.split(/(?<=[_-])/).flatMap((x, i) => i ? [h("wbr"), x] : [x]);   // a long name breaks after a _ or a -
-  const CELL = { refs: v => h("div", { class: "cad-brefs", title: v.length > 90 ? v : null }, v), fp: cut };
+  const held = r => stock && !r.dnp && stock.by.get(r.code) || null;
+  const shop = r => { const a = h("a", { href: "https://www.lcsc.com/product-detail/" + r.code + ".html", target: "_blank", rel: "noopener noreferrer", title: tr("Open it at LCSC") }, r.code); for (const k of ["click", "keydown"]) a.addEventListener(k, e => e.stopPropagation()); return a; };
+  const CELL = { refs: v => h("div", { class: "cad-brefs", title: v.length > 90 ? v : null }, v), fp: cut,
+    part: (v, r) => { const x = held(r); return [r.code && v === r.code ? shop(r) : v, (r.code && v !== r.code || x) && h("div", { class: "cad-shop", "data-low": x && x.status !== "ok" ? "" : null, title: x ? x.why : null }, r.code && v !== r.code && [shop(r), x && ", "], x && tr(stockSay(x)))]; } };
   const COLS = [["refs", "Refs", r => r.refs.join(", ")], ["val", "Value", r => r.val], ["fp", "Footprint", r => r.fp], ["part", "Part", r => r.part], ["qty", "Qty", r => r.refs.length]];
   let { find: wanted = "", by = "refs", dir = 1 } = was, on = [];   // on: the lines shown
-  const tbody = h("tbody"), head = h("tr"), told = h("p", { class: "meta cad-bn", role: "status" }), total = rows.reduce((a, r) => a + (r.dnp ? 0 : r.refs.length), 0);
+  const tbody = h("tbody"), head = h("tr"), told = h("p", { class: "meta cad-bn", role: "status" }), total = rows.reduce((a, r) => a + (r.dnp ? 0 : r.refs.length), 0), off1 = rows.filter(r => r.dnp).length;
   const find = h("input", { type: "search", class: "cad-find", placeholder: tr("Filter the parts"), "aria-label": tr("Filter the parts"), autocomplete: "off", spellcheck: "false" });
   find.addEventListener("input", () => draw()); find.addEventListener("keydown", e => { if (e.key === "Escape" && find.value) { e.preventDefault(); find.value = ""; draw(); } else if (e.key === "Escape") return; e.stopPropagation(); });
   // The boxes. left(kind, r): the refs of a line not ticked yet. A box of several refs, or of several lines, is half ticked while some are.
@@ -882,13 +897,13 @@ function bomPane(X, st, { go, toast, ticks, was = {} }) {   // X: a board, or a 
     const tick = TICKS.some(([k]) => k === by), f = tick ? r => r.dnp ? 2 : 1 - left(by, r).length / r.refs.length : COLS.find(c => c[0] === by)[2];
     rows.sort((a, b) => dir * (by === "qty" || tick ? f(a) - f(b) : nat(by === "refs" ? a.refs[0] : f(a), by === "refs" ? b.refs[0] : f(b))) || nat(a.refs[0], b.refs[0]));
     head.replaceChildren(...[...TICKS, ...COLS].map(([k, label]) => { const b = h("button", { type: "button", class: "cad-th" }, label); b.addEventListener("click", () => { dir = by === k ? -dir : 1; by = k; draw(); }); return h("th", { "data-c": k, "aria-sort": by === k ? (dir > 0 ? "ascending" : "descending") : null, class: k === "qty" ? "num" : null }, b); }));
-    const w = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean); on = rows.filter(r => { const t = [r.refs.join(" "), r.val, r.fp, r.part].join(" ").toLowerCase(); return w.every(x => t.includes(x)); });
-    told.textContent = w.length ? on.length ? tr(`${on.length} of ${rows.length} lines`) : tr("No part matches") : tr(`${rows.length} lines, ${total} parts fitted`);
+    const w = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean); on = rows.filter(r => { const t = [r.refs.join(" "), r.val, r.fp, r.part, r.code, held(r) ? stockSay(held(r)) : ""].join(" ").toLowerCase(); return w.every(x => t.includes(x)); });
+    told.textContent = w.length ? on.length ? tr(`${on.length} of ${rows.length} lines`) : tr("No part matches") : tr(`${rows.length} lines, ${total} parts fitted`) + (off1 ? ", " + tr(`${off1} ${off1 === 1 ? "line" : "lines"} left off`) : "");
     boxes.length = 0; const fit = on.filter(r => !r.dnp), name = w.length ? "Lines shown" : "All lines"; all.hidden = fit.length < 2;
     if (!all.hidden) all.replaceChildren(...TICKS.map(([k, label]) => box(k, label, tr(name), () => fit, h("span", { class: "cad-n" }))), h("td", { "data-c": "refs", colspan: COLS.length }, name));
     tbody.replaceChildren(...on.map(r => {
       const say = [r.refs.slice(0, 3).join(", ") + (r.refs.length > 3 ? " +" + (r.refs.length - 3) : ""), r.val].filter(Boolean).join(", ");
-      const tr = h("tr", { tabindex: "0", "data-dnp": r.dnp ? "" : null }, TICKS.map(([k, label]) => r.dnp ? h("td", { "data-c": k }) : box(k, label, say, () => [r])), COLS.map(([k, , f]) => { const v = String(f(r) ?? ""); return h("td", { class: k === "qty" ? "num" : null, "data-c": k }, CELL[k] ? CELL[k](v) : v); }));
+      const tr = h("tr", { tabindex: "0", "data-dnp": r.dnp ? "" : null }, TICKS.map(([k, label]) => r.dnp ? h("td", { "data-c": k }) : box(k, label, say, () => [r])), COLS.map(([k, , f]) => { const v = String(f(r) ?? ""); return h("td", { class: k === "qty" ? "num" : null, "data-c": k }, CELL[k] ? CELL[k](v, r) : v); }));
       const goTo = async () => { await go(st.pcbPath ? "board" : "sch"); st.panes[st.tab].focus && st.panes[st.tab].focus(r.refs); };
       tr.addEventListener("click", goTo); tr.addEventListener("keydown", e => { if (e.key === "Enter") goTo(); });
       return tr;
@@ -896,8 +911,23 @@ function bomPane(X, st, { go, toast, ticks, was = {} }) {   // X: a board, or a 
     paint();
   };
   const table = h("table", { class: "cad-bom" }, h("thead", null, head, all), tbody);
+  /** The stock in a line or two: when it was looked up and for how many boards, then each part there isn't enough of. */
+  function stockLine() {
+    const fit = rows.filter(r => !r.dnp), l = fit.filter(held), low = l.filter(r => held(r).status !== "ok"), on = new Date(stock.at), day = isNaN(on) ? "" : on.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    if (!l.length) return null;
+    const said = `${day ? `Stock looked up ${day}` : "Stock looked up"}${stock.boards ? `, for ${stock.boards} ${stock.boards === 1 ? "board" : "boards"}` : ""}: `;
+    return h("p", { class: "cad-stock" }, tr(said + (low.length ? `${low.length} of ${l.length} lines couldn't be bought at JLC as they are.` : `JLC had enough for ${l.length === fit.length ? `all ${l.length}` : l.length} lines.`)), l.length < fit.length && " " + tr(`${fit.length - l.length} weren't looked up.`),
+      low.length > 0 && h("span", { "data-low": "" }, " " + low.map(r => `${r.refs.slice(0, 3).join(", ")}${r.refs.length > 3 ? " +" + (r.refs.length - 3) : ""}: ${stockSay(held(r))}`).join(". ") + "."));
+  }
+  /** The whole list as a CSV, in the order it stands in. */
+  function download() {
+    const q = v => { const t = String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }, lines = [["Refs", "Qty", "Value", "Footprint", "Part", "LCSC", "Fitted"], ...rows.map(r => [r.refs.join(", "), r.refs.length, r.val, r.fp, r.part, r.code, r.dnp ? "No" : "Yes"])];
+    const a = h("a", { href: URL.createObjectURL(new Blob(["\ufeff" + lines.map(l => l.map(q).join(",")).join("\r\n") + "\r\n"], { type: "text/csv" })), download: file.replace(/\.[^.]+$/, "") + "-parts.csv" });
+    document.body.append(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 4000);
+  }
+  const save = h("button", { type: "button", class: "btn", "data-size": "s", title: tr("Download the list (CSV)") }, tr("Download")); save.addEventListener("click", download);
   find.value = wanted; draw(); ticks.paint = paint;
-  return { ticks, kept: () => ({ find: find.value, by, dir }), shown: () => ticks.load(), notes: { load: ticks.load }, node: h("div", { class: "cad-sheet" }, h("div", { class: "cad-bh" }, find, told), table) };
+  return { ticks, kept: () => ({ find: find.value, by, dir }), shown: () => ticks.load(), notes: { load: ticks.load }, node: h("div", { class: "cad-sheet" }, h("div", { class: "cad-bh" }, find, told, save), stock && stockLine(), table) };
 }
 
 // ---------- Checks ----------

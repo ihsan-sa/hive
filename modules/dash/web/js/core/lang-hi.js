@@ -211,7 +211,7 @@ export default {
   "No history yet: the chart fills in as the accounts are read.": "अभी कोई इतिहास नहीं: खाते पढ़े जाने पर चार्ट भरता जाएगा।",
   "How much work was done": "कितना काम हुआ",
   "The figures": "आँकड़े",
-  "At API list prices: what this would cost if billed per token. A measure of work, not what the plan charges.": "API सूची मूल्य पर: टोकन के हिसाब से बिल बनता तो इसकी लागत क्या होती। यह काम का पैमाना है, प्लान का शुल्क नहीं।",
+  "What this would cost at API list prices, billed per token. Your plan doesn't charge this.": "API सूची मूल्य पर, टोकन के हिसाब से इसकी लागत इतनी होती। आपका प्लान यह शुल्क नहीं लेता।",
   "All of it": "कुल",
   "Per agent-hour": "प्रति एजेंट-घंटा",
   "Per message": "प्रति संदेश",
@@ -466,7 +466,7 @@ export default {
   "What it holds moves to the default tier.": "इसमें जो है वह डिफ़ॉल्ट स्तर में चला जाता है।",
   "It comes off this Hive. You can add it back from this page.": "यह इस Hive से हट जाता है। आप इसे इसी पेज से फिर जोड़ सकते हैं।",
   "This ends the run and the shells it started, right away, without letting it save its work.": "यह रन और उसके शुरू किए शेल को तुरंत समाप्त कर देता है, बिना उसे अपना काम सहेजने दिए।",
-  "The starter won't resume it, and any wakes queued for it are dropped. A new post that mentions it starts it again. Jobs it detached with nohup keep running, and you'll be told their pids.": "स्टार्टर इसे फिर शुरू नहीं करेगा, और इसके लिए कतार में लगे सभी जागरण हटा दिए जाते हैं। इसका ज़िक्र करने वाली नई पोस्ट इसे फिर शुरू कर देती है। nohup से अलग किए गए कार्य चलते रहते हैं, और आपको उनके pid बताए जाएँगे।",
+  "It won't start again on its own, and the posts queued for it are dropped. A new post that mentions it starts it again. Jobs it started with nohup keep running, and you'll be told their pids.": "यह अपने आप फिर शुरू नहीं होगा, और इसके लिए कतार में लगी पोस्ट हटा दी जाती हैं। इसका ज़िक्र करने वाली नई पोस्ट इसे फिर शुरू कर देती है। nohup से शुरू किए गए कार्य चलते रहते हैं, और आपको उनके pid बताए जाएँगे।",
 
   // words set outside h() (through tr(): copy buttons, the feedback window, the preview panel)
   "Copy": "कॉपी करें",

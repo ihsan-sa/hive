@@ -93,7 +93,7 @@ export default {
   "Control": "Control",
   "Always": "Siempre",
   "What the deck sends": "Lo que envía el controlador",
-  "Newest first. If a control does nothing, send these lines to the thread: the map was built from Mixxx's published map, not on a real deck.": "Lo más nuevo primero. Si un control no hace nada, envía estas líneas al hilo: el mapa se hizo a partir del mapa publicado de Mixxx, no con un controlador real.",
+  "Newest first. If a control does nothing, send these lines to the thread. The map was made from Mixxx's published one, without a real deck to try it on.": "Lo más nuevo primero. Si un control no hace nada, envía estas líneas al hilo. El mapa se hizo a partir del que publica Mixxx, sin un controlador real para probarlo.",
 
   // deck/tour.js
   "the oldest agent": "el agente más antiguo",

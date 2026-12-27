@@ -1312,13 +1312,16 @@ def runs_in(log, t0, t1):
     line_names = {e["name"] for e in ends if e.get("by") == "line_stopped" and e.get("name")}
     line_starts = {name: [] for name in line_names}
     for start in starts:
-        if start.get("name") in line_names:
-            line_starts[start["name"]].append(start)
+        for name in {start.get("name"), start.get("heir_of")} & line_names:
+            line_starts[name].append(start)
+    # A run stopped at half of Codex: by name, since a Codex agent's first run is logged under the starter's own id and its resume under Codex's.
+    # One that goes on where its session can't be read (on Claude) does so as a new agent, its heir.
     def limited(e):
         if e.get("by") == "line_stopped":
             for start in line_starts.get(e.get("name"), []):
                 if start["at"] > e["at"]:
-                    return start["session"] == e.get("session") and start.get("rewake") in ("limit", "stop_line")
+                    return start["session"] == e.get("session") and start.get("rewake") in ("limit", "stop_line") or start.get("rewake") == "codex_half" \
+                        or start.get("heir_of") == e["name"]
             return False
         if e.get("by"): return e["by"] == "limit"
         try: te = dt.datetime.fromisoformat(e.get("at", "")).timestamp()
@@ -1485,99 +1488,16 @@ def cost_since(t0):
         return float(json.loads(out).get("total_usd", 0))
     except (OSError, ValueError, subprocess.SubprocessError, TypeError, AttributeError): return None
 
-COST_CACHE = HOME / ".cache" / "hive-progress-cost.json"
-COST_CACHE_DAYS = 15  # sessions untouched this long drop out of the cache; --since windows longer than this reparse them
-
-def _cost_file(cm, f, ent):
-    """One transcript's calls {id: [ts, usd]}, reading only the bytes past the cached offset (transcripts are append-only).
-    Same filter and last-write-wins as module cost's calls()."""
-    st = os.stat(f)
-    if not ent or ent.get("ino") != st.st_ino or st.st_size < ent.get("off", 0):
-        ent = {"ino": st.st_ino, "off": 0, "msgs": {}}
-    if st.st_size == ent["off"]: return ent
-    # Stream it: a cold read of one 400 MB transcript as one string needed ~2.5 GB and OOM-killed the dash (2026-11-19).
-    # Lines over 1 MB (pasted images) cannot be an assistant usage line worth parsing: skip them without keeping them.
-    end = 0
-    with open(f, "rb") as fh:
-        fh.seek(ent["off"])
-        while True:
-            raw = fh.readline(1 << 20)
-            if not raw: break
-            if not raw.endswith(b"\n"):
-                if len(raw) < (1 << 20): break  # a half-written last line waits for the next run
-                n = len(raw); more = b""
-                while True:
-                    more = fh.readline(1 << 20); n += len(more)
-                    if not more or more.endswith(b"\n"): break
-                if not more.endswith(b"\n"): break
-                end += n; continue
-            end += len(raw)
-            if b'"assistant"' not in raw or b'"usage"' not in raw: continue
-            line = raw.decode("utf-8", "replace")
-            try: d = json.loads(line)
-            except ValueError: continue
-            if d.get("type") != "assistant": continue
-            if d.get("requestSessionId") and d["requestSessionId"] != d.get("sessionId"): continue   # a copy from the chat this one came out of
-            m = d.get("message") or {}
-            if not m.get("usage"): continue
-            ent["msgs"][m.get("id") or d.get("uuid")] = [d.get("timestamp") or "", round(cm.price(m.get("model"), m["usage"]), 6)]
-    ent["off"] += end
-    return ent
-
-def cost_calls(cm, since):
-    """(ts, usd) per model call since `since`, as module cost's calls() yields them (deduped by message id per session,
-    and across logins for a session stored on more than one), from a per-file cache so a run reads only what was
-    appended since the last one. 2026-11-15 (R43b): the full read was 22 s at load 11 over 7 GB of transcripts."""
-    import glob, hashlib
-    key = hashlib.sha1(json.dumps(sorted(cm.PRICES.items())).encode()).hexdigest()[:12]
-    try:
-        cache = json.loads(COST_CACHE.read_text())
-        if cache.get("key") != key: cache = {}
-    except (OSError, ValueError): cache = {}
-    files_c = cache.get("files", {}); keep = {}
-    old = time.time() - COST_CACHE_DAYS * 86400
-    mains = [m for login in cm.logins() for m in glob.glob(os.path.join(login, "projects", "*", "*.jsonl"))]
-    copies = {}
-    for m in mains: copies[os.path.basename(m)] = copies.get(os.path.basename(m), 0) + 1
-    counted, cut, out = {}, since.strftime("%Y-%m-%dT%H:%M:%S") if since else None, []
-    for login in cm.logins():
-        for main in (m for m in mains if m.startswith(os.path.join(login, "projects") + os.sep)):
-            session = os.path.basename(main)[:-6]
-            sub = os.path.join(main[:-6], "subagents")   # one stat for the usual case: 45k globs over folders that mostly don't exist took 11 s at load 50 (a0a5b 12-04)
-            files = [main] + (sorted(glob.glob(os.path.join(sub, "*.jsonl"))) if os.path.isdir(sub) else [])
-            try: mt = max(os.path.getmtime(f) for f in files)
-            except OSError: continue
-            if since and mt < since.timestamp():   # outside this window, but a wider one may ask next: what was read of it stays
-                if mt >= old: keep.update((f, files_c[f]) for f in files if f in files_c)
-                continue
-            msgs = {}
-            for f in files:
-                try: ent = _cost_file(cm, f, files_c.get(f))
-                except OSError: continue
-                msgs.update(ent["msgs"])
-                if mt >= old: keep[f] = ent   # by the session's age, not the file's: a long session's old helper files were read again at every run (4 GB each, 2026-12-24)
-            if copies[os.path.basename(main)] > 1:
-                seen = counted.setdefault(session, set())
-                msgs = {k: v for k, v in msgs.items() if k not in seen}; seen.update(msgs)
-            out.extend((ts, usd) for ts, usd in msgs.values() if not (cut and ts and ts[:19] < cut))
-    try:
-        COST_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = COST_CACHE.with_name(f"{COST_CACHE.name}.{os.getpid()}")
-        tmp.write_text(json.dumps({"key": key, "files": keep}, separators=(",", ":"))); os.replace(tmp, COST_CACHE)
-    except OSError: pass
-    return out
-
-def cost_split(tp, t0, cached=True):
-    """(USD since tp, USD since t0) in one read of the transcripts, summed on each side of t0.
-    Two hive-cost runs read every transcript twice, 45 of the 64 s `hive progress` took at load 25 (2026-11-15, continuity.md R43);
-    the read is cached per file since R43b. Falls back to two cost_since runs when module cost can't be imported."""
+def cost_split(tp, t0):
+    """(USD since tp, USD since t0): what module cost's spend() yields, read once and summed on each side of t0 (it keeps what it has read, so a run
+    reads only what the transcripts grew by). Two hive-cost runs when the module can't be imported. Until 2026-12-27 this counted the calls in the chats'
+    own files only, and missed about a fifth: shortenings, workflows' helpers, what a run books beyond its calls."""
     try:
         spec = importlib.util.spec_from_file_location("h2cost", HOME / "modules" / "cost" / "cost.py"); cm = importlib.util.module_from_spec(spec); spec.loader.exec_module(cm)
         cut, both, cur = t0[:19], 0.0, 0.0
-        rows = cost_calls(cm, cm.parse_since(tp)) if cached else ((c.get("ts") or "", c["usd"]) for c in cm.calls(cm.parse_since(tp)))
-        for ts, usd in rows:
-            both += usd
-            if ts[:19] >= cut: cur += usd
+        for c in getattr(cm, "spend", cm.calls)(cm.parse_since(tp)):   # calls: an installed Hive whose module is older than its core
+            both += c["usd"]
+            if (c.get("ts") or "")[:19] >= cut: cur += c["usd"]
         return round(both, 2), round(cur, 2)
     except Exception:
         return cost_since(tp), cost_since(t0)

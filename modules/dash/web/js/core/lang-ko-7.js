@@ -54,7 +54,7 @@ export default {
   "This call has left the part of the log that's kept, so its text can't be shown.": "이 호출은 보관 중인 로그 범위를 벗어나 텍스트를 표시할 수 없습니다.",
   "nothing new": "새로운 내용 없음",
   "Nothing new since the call before: it all came from the carried context.": "이전 호출 이후 새로운 내용이 없습니다. 모두 이어받은 컨텍스트에서 온 것입니다.",
-  "Your sign-in sees the sizes, not the text.": "현재 로그인으로는 크기만 보이며 텍스트는 보이지 않습니다.",
+  "With your sign-in you see only the sizes.": "현재 로그인으로는 크기만 볼 수 있습니다.",
   "Pull requests": "풀 리퀘스트",
   "opened by this agent": "이 에이전트가 연 것",
   "Commits": "커밋",
@@ -187,7 +187,7 @@ export default {
   "waits for its provider": "제공자를 기다리는 중입니다",
   "was mentioned, but nobody has that name": "언급되었지만 해당 이름을 가진 대상이 없습니다",
   "moved to another login": "다른 계정으로 이동했습니다",
-  "hit a rejected login": "거부된 계정에 걸렸습니다",
+  "had its login rejected": "로그인이 거부되었습니다",
   "started as a helper: the agent asked was busy": "도우미로 시작됨: 요청받은 에이전트가 바빴습니다",
   "was killed": "강제 종료되었습니다",
   "The hive stopped starting agents: usage": "Hive가 에이전트 시작을 중단했습니다: 사용량",
@@ -318,7 +318,7 @@ export default {
   "Control": "컨트롤",
   "Always": "항상",
   "What the deck sends": "덱이 보내는 내용",
-  "Newest first. If a control does nothing, send these lines to the thread: the map was built from Mixxx's published map, not on a real deck.": "최신순입니다. 컨트롤이 아무 동작도 하지 않으면 이 줄들을 스레드에 보내세요. 이 매핑은 실제 덱이 아니라 Mixxx에 공개된 매핑을 바탕으로 만들었습니다.",
+  "Newest first. If a control does nothing, send these lines to the thread. The map was made from Mixxx's published one, without a real deck to try it on.": "최신순입니다. 컨트롤이 아무 동작도 하지 않으면 이 줄들을 스레드에 보내세요. 이 매핑은 Mixxx에 공개된 것을 바탕으로 만들었으며, 실제 덱에서 시험해 보지는 못했습니다.",
 
   // deck/tour.js
   "the oldest agent": "가장 오래된 에이전트",
