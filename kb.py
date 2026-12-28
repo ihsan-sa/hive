@@ -287,7 +287,7 @@ def walk():
                 if live and stale_copy(p, os.path.join(live, os.path.relpath(p, top))): continue
                 if src == "projects" and export_copy(rel): continue  # a site or release build of core (K121, K122)
                 yield src, p, rel
-    # The person's memory (core/memory.py, Settings › Everyday › Memory) is part of the KB too, so `kb find` and recall reach
+    # The person's memory (core/memory.py, Settings › Everyday › About you) is part of the KB too, so `kb find` and recall reach
     # what they told their chats (the person, thread 11250922a4e4, 2026-11-25: "anything about me should just end up in the KB").
     # It stays its own file so Settings can list and delete each line and only `hive remember` writes it.
     p = os.path.join(H, "memory.md")
@@ -679,7 +679,7 @@ def search(c, q, frm=None, to=None, src=None, pool=None, spell=True, without=())
     def go(expr, label):
         tried.append(label); return hydrate(c, rank(c, expr, pool, where, args))
     if not words and not phrases: return [], tried, words, 0
-    counts = Spread(c, ["", *words], _count, 2)   # rerank's numbers, counted while the search itself runs: it reads the same lists
+    counts = Spread(c, ["", *words, *phrases], _count, 2)   # rerank's numbers, counted while the search itself runs: it reads the same lists
     hits = go(fts_expr(words, phrases, False, "OR", al), "words")
     if len(hits) < 5:
         more = go(fts_expr(words, phrases, True, "OR", al), "prefixes")
@@ -687,7 +687,7 @@ def search(c, q, frm=None, to=None, src=None, pool=None, spell=True, without=())
     if not hits and spell:  # a typo or a fragment: match against the vocabulary by edit distance on the stem
         fixed = fuzzy(c, words)
         if fixed: hits = go(fts_expr(fixed, [], True, "OR"), "spelling: " + " ".join(fixed)); words = fixed
-    hits = rerank(c, hits, words, counts.get())
+    hits = rerank(c, hits, words, counts.get(), phrases)
     if month:
         for h in hits:
             if h["date"][:2] == month: h["score"] *= MONTHW
@@ -710,12 +710,20 @@ MONTHW = 1.3
 
 def stem(w): return w[:max(4, len(w) - 2)]
 
-def rerank(c, hits, words, counts=None):
+def phrase_re(p):
+    """A phrase in lower-case text the way FTS finds it: its words in a row, whatever stands between them (KT-0805G, kt_0805g, "KT 0805G")."""
+    ws = re.findall(r"[^\W_]+", p.lower())
+    return r"(?<![^\W_])" + r"[\W_]+".join(re.escape(w) for w in ws[:-1] + [stem(ws[-1])]) if ws else r"(?!)"
+
+def rerank(c, hits, words, counts=None, phrases=()):
     """BM25 finds the passages; this orders them. A passage that holds the rare words of the query close together
-    beats one that repeats a common word. Score: idf of the query words in the passage's best window, plus a share of BM25."""
-    counts = counts or {}; n = {w: counts[w] if w in counts else _count(c, w) for w in ["", *words]}
-    total = n[""] or 1; idf = {}
-    for w in set(words): idf[stem(w)] = math.log(1 + total / (1 + n[w]))
+    beats one that repeats a common word. Score: idf of the query words in the passage's best window, plus a share of BM25.
+    PHRASES with a digit count as one word each: without them "KT-0805G forward voltage" was ordered as "forward voltage" (K241).
+    One without (cc-mail, hive-site) doesn't: it is the name of a project or a tool, and counting it lost 7 of the gate's questions."""
+    counts = counts or {}; n = {w: counts[w] if w in counts else _count(c, w) for w in ["", *words, *phrases]}
+    total = n[""] or 1; idf = {}; find = {}
+    for w in set(words): idf[stem(w)] = math.log(1 + total / (1 + n[w])); find[stem(w)] = re.compile(re.escape(stem(w)))
+    for p in {p for p in phrases if re.search(r"\d", p)}: idf[p] = math.log(1 + total / (1 + n[p])); find[p] = re.compile(phrase_re(p))
     if not idf or not hits: return hits
     full = sum(idf.values()); top = max(h["score"] for h in hits) or 1
     texts = Spread(c, [h["id"] for h in hits], _body).get()
@@ -723,7 +731,7 @@ def rerank(c, hits, words, counts=None):
         r = texts.get(h["id"])
         if not r: h["gone"] = True; continue  # reindexed away since the search; crashed a find 2026-12-22
         low = (r[2] or "").lower(); head = ((r[0] or "") + " " + (r[1] or "")).lower()
-        pos = sorted((m.start(), st) for st in idf for m in re.finditer(re.escape(st), low))
+        pos = sorted((m.start(), st) for st in idf for m in find[st].finditer(low))
         best = cur = 0.0; count = {}; j = 0
         for i, (x, st) in enumerate(pos):  # sliding window over the word positions
             count[st] = count.get(st, 0) + 1
@@ -733,7 +741,7 @@ def rerank(c, hits, words, counts=None):
                 if not count[o]: cur -= idf[o]
                 j += 1
             best = max(best, cur)
-        inhead = sum(v for st, v in idf.items() if st in head)
+        inhead = sum(v for st, v in idf.items() if find[st].search(head))
         h["bm"] = h["score"]
         h["score"] = (best + HEADW * inhead) / full + BMW * h["score"] / top
         h["score"] *= WEIGHT.get(h["source"], 1.0)
@@ -865,6 +873,59 @@ def fold_copies(top, pool, c=None):
         if m and h["path"] not in marked: h["also"] = m; marked.add(h["path"])
     return keep
 
+POST_LIKE, POST_MIN = 0.5, 15   # K243: a board passage repeats one above it when that one holds this share of its 3-word runs (it needs POST_MIN of them)
+def fold_posts(c, top, pool, words):
+    """Two lines per repeated chore on the board (K243). "module train pcb-flow reviewed" printed 12 lines of one notice, and 1 find in 30 lost
+    3 or more of its 12 places that way. The two best-ranked posts stay, and the second says `(+N posts like it here, latest ID)`; the places freed
+    go to the next hits of the pool. Two, as the second shows what differs: with one, the notice of the job memguard killed on 5 Nov was gone (gb11).
+    A post with a searched word that the kept one lacks (another test's name, another board) stays, and so does one that quotes the kept post and
+    says more. Old and new prints graded blind: projects/hive-meta/find-follow-by-source.md, K243."""
+    runs, keep, docs = {}, [], {}
+    marks_ = marks(words)
+    def of(h):
+        if h["id"] not in runs:
+            r = _body(c, h["id"]); t = r[2].lower() if r else ""; w = re.findall(r"[a-z]{2,}", t)
+            runs[h["id"]] = {tuple(w[i:i + 3]) for i in range(len(w) - 2)}, {k for k, m in enumerate(marks_) if m.search(t)}
+        return runs[h["id"]]
+    def twin(h):
+        a, has = of(h)
+        for k in keep if len(a) >= POST_MIN else ():
+            if k["source"] != "board" or k["path"] == h["path"]: continue
+            b, had = of(k)
+            if len(b) >= POST_MIN and has <= had and len(a & b) >= POST_LIKE * len(a): return k
+    first, second = {}, {}   # a second copy's id: the first's; a first copy's id: the second
+    def put(h, count):
+        k = twin(h) if h["source"] == "board" else None; at = first.get(k["id"], k["id"]) if k else None
+        if k and count and at not in second: second[at] = h; first[h["id"]] = at; k = None
+        if k is None: keep.append(h); docs[h["path"]] = docs.get(h["path"], 0) + 1
+        elif count:
+            like = second[at].setdefault("like", [])
+            if h["path"] not in [p for _, p in like]: like.append((h["date"] or "", h["path"]))
+    for h in top: put(h, True)
+    if len(keep) == len(top): return top
+    seen = {h["id"] for h in top} | {h["hash"] for h in top}
+    for h in pool:
+        if len(keep) >= len(top): break
+        if h["id"] in seen or h["hash"] in seen or docs.get(h["path"], 0) >= PERDOC: continue
+        seen |= {h["id"], h["hash"]}; put(h, False)
+    return keep
+
+ARCH, ARCH_MIN, LIVE_MORE = "archive/knowledge/", 3, 2
+
+def more_live(c, top, pool, words):
+    """The next hits that aren't imported pages, for below a plain find's 12 when ARCH_MIN or more of those are (K247). Imported pages are opened 28 times
+    in 1,645 places, other hits of the same finds 153 in 2,242, but taking the pages out lost saved answers (K246), so the 12 stay as they are.
+    Old and new prints graded blind: projects/hive-meta/find-follow-by-source.md, K247."""
+    if len(top) < 12 or sum(h["path"].startswith(ARCH) for h in top) < ARCH_MIN: return []
+    seen, docs, got = {h["id"] for h in top} | {h["hash"] for h in top}, {}, []
+    for h in top: docs[h["path"]] = docs.get(h["path"], 0) + 1
+    for h in pool:
+        if len(got) >= LIVE_MORE + 6: break   # a few to spare: repeats and copies of what is shown fall out below
+        if h["path"].startswith("archive/") or h["id"] in seen or h["hash"] in seen or docs.get(h["path"], 0) >= PERDOC: continue
+        seen |= {h["id"], h["hash"]}; docs[h["path"]] = docs.get(h["path"], 0) + 1; got.append(h)
+    ids = {h["id"] for h in got}; bare = [{k: v for k, v in h.items() if k not in ("like", "also")} for h in top + got]
+    return [h for h in fold_copies(fold_posts(c, bare, [], words), [], c) if h["id"] in ids][:LIVE_MORE]
+
 CUT = {}  # w: the width the reader cuts lines to, n: how many lines its `head` keeps
 SHORT = 8   # a `head` of this many lines or fewer gets its hits first (K215)
 SNIP_TOP, SNIP_N = 260, 12   # the first 12 lines (a plain find's all) get the long window: at 130 characters places 4 to 12 lost the answer in 6 of 30 unread finds (K216)
@@ -878,16 +939,20 @@ def sentence_end(t):
     """Where to stop in T: at a sentence, table cell or line end; at a colon only when none of those comes, as what a search wants often follows it (K240)."""
     return re.search(r"[.!?|](?=\s|$)|(?<!:)\n", t) or re.search(r":(?=\s|$)", t)
 
+def marks(words):
+    """One pattern for each searched word, to place a window by: a word by its stem, a phrase (it has a space) as phrase_re()."""
+    return [re.compile(phrase_re(w) if " " in w else re.escape(stem(w))) for w in words]
+
 def snippet(c, h, words, width=130):
     r = c.execute("SELECT head, body FROM fts WHERE rowid=?", (h["id"],)).fetchone()
     if not r: return "", ""
     body = r[1]; low = body.lower(); best, bi = -1, 0
-    stems = [w[:max(4, len(w) - 2)] for w in words]
+    stems = marks(words)
     first = len(body) if "\n" not in body else body.index("\n")   # the chunk's first line is its title: a later window with as many stems shows more
     fm = re.search(r"(?:Filed \d{4}-\d\d-\d\d by \w+\.\s*)+", body[:400])   # K26: a kb note's 'Filed <date> by <agent>.' line says nothing; start after it
     skip = fm.end() if fm and body[fm.end():].strip() else 0   # nothing after it (a short note with the line at its end): show the note, not a blank
     for i in range(skip, max(skip + 1, len(low) - width), 40):
-        s = sum(1 for w in stems if w in low[i:i + width]) - (0.5 if i < first and first < len(body) else 0)
+        s = sum(1 for w in stems if w.search(low, i, i + width)) - (0.5 if i < first and first < len(body) else 0)
         if s > best: best, bi = s, i
     end = bi + width
     if True:   # K36: a window must not start inside a word: back up to the word's start (at most 20 chars)
@@ -910,9 +975,9 @@ def more_of(c, h, words, shown, room=MORE_W):
         e = e or (len(x) if len(x) < ON_W else x.rfind(" ")); on = x[:max(e, 0)]; b += len(on)
     t = (r[0][:a].rstrip() + (" …\n" if r[0][:a].strip() and r[0][b:].strip() else "\n") + r[0][b:].lstrip()).strip(); i, j = 0, len(t)   # …: where the shown text was taken out
     if len(t) > room + 90:
-        low = t.lower(); stems = [w[:max(4, len(w) - 2)] for w in words]
+        low = t.lower(); stems = marks(words)
         at = [x for x in {0, min(a + 1, len(t)), *(m.end() for m in re.finditer(r"\n+|(?<=[.!?|])\s+", t))} if x < len(t) - 40]   # starts of lines and sentences
-        i = max(sorted(at), key=lambda x: (sum(w in low[x:x + room] for w in stems), x >= a, -abs(x - a))); j = i + room
+        i = max(sorted(at), key=lambda x: (sum(bool(w.search(low, x, x + room)) for w in stems), x >= a, -abs(x - a))); j = i + room
         m = sentence_end(t[j:j + 90]); j += m.end() if m else 0
     return re.sub(r"\s+", " ", on + (" " if on else "") + t[i:j]).strip()
 
@@ -1052,7 +1117,7 @@ def rerank_order(c, q, live, hits, dense, n, sock, deadline):
     """The passages of a find reordered by the kb-rerank service (modules/kb-rerank). The candidates are the live order (`live`: the word and dense lists
     merged, as a find without the service prints it) followed by the word hits 31 to 80 and the further dense hits, 140 at most. A small and a big
     cross-encoder on the GPU score them; the z-scores are summed, less LAM x log(1 + place in the live order); the first KEEP of the live order stay.
-    Returns n hit dicts, or None on any trouble (no answer by the deadline, busy, a bad reply)."""
+    Returns n hit dicts and the 40 after them (fold_posts() fills its freed places from those), or None on any trouble (no answer by the deadline, busy, a bad reply)."""
     import socket, statistics
     t0 = time.time(); cand = list(live); have = {(h["path"], h["line"]) for h in cand}
     for h in diversify(hits, 100)[:RERANK_NW]:
@@ -1096,7 +1161,7 @@ def rerank_order(c, q, live, hits, dense, n, sock, deadline):
     sc = [tot[a] - RERANK_LAM * math.log(1 + a) for a in range(len(cand))]
     keep = min(RERANK_KEEP, len(cand)); order = list(range(keep)) + sorted(range(keep, len(cand)), key=lambda a: -sc[a])
     RERANK["cut"] = cut
-    return [cand[a] for a in order[:n]]
+    return [cand[a] for a in order[:n + 40]]
 
 FACTS = "memory.md"   # the person's saved facts (core/memory.py), indexed at the home's top as a kb note (files() above)
 
@@ -1333,25 +1398,28 @@ def render(c, q, n=12, frm=None, to=None, src=None, words_s=0):
     CUTW.clear(); got = words_or_cut(c, q, ask, words_s) if plain else search(c, q, frm, to, src)
     if got is None: CUTW["secs"] = words_s; ws = terms(q)[0]; got = [], ["words"], [w for w in ws if w not in NOISE] or ws, 0
     hits, tried, words, total = got
-    top = diversify(hits, n); DENSE.clear(); RERANK.clear()
+    top = diversify(hits, n); after = []; DENSE.clear(); RERANK.clear()
     if plain:
         t1 = time.time(); d = ask.get()
         dl = d[:DENSE_DEEP] if d is not None else None; live = None
         if d is not None:
             live = dense_merge(c, hits, dl, 200 if rsock else n); m = live[:n]
-            if m: top = m
+            if m: top, after = m, live[n:]
             DENSE.update(used=bool(m), ms=ask.ms, waited=int((time.time() - t1) * 1000), **dense_state())
         elif os.environ.get("KB_DENSE") != "0": DENSE.update(used=False, ms=ask.ms, waited=int((time.time() - t1) * 1000), **dense_state())
         if rsock:
             RERANK.update(used=False, cut=False)
             try: r = rerank_order(c, q, live if d is not None and live else diversify(hits, 100)[:RERANK_NW], hits, d, n, rsock, t0 + RERANK_MS / 1000)
             except Exception: r = None   # whatever goes wrong in there, the find prints the live order
-            if r: top = r; RERANK["used"] = True
+            if r: top, after = r[:n], r[n:]; RERANK["used"] = True
             RERANK["ms"] = int((time.time() - t1) * 1000)
     if any(h.get("path") == FACTS for h in hits + top) and facts_hidden():   # G1d: a tainted run's find shows no saved fact
         k = len(hits); hits = [h for h in hits if h["path"] != FACTS]; top = [h for h in top if h["path"] != FACTS]; total -= k - len(hits)
+    pool = [h for h in after if h["path"] != FACTS] + diversify(hits, 200)
+    top = fold_posts(c, top, pool, [*words, *terms(q)[1]])
     top = fold_copies(top, diversify(hits, len(top) + 40), c)
-    top = add_newer(c, top, n)
+    top = add_newer(c, top, n); own = len(top)
+    if plain and n >= 12: top = top + more_live(c, top, pool, [*words, *terms(q)[1]])
     by, files = Counter(), Counter()
     for h in hits: by[h["source"]] += 1; files[h["path"]] += 1
     cap = "+" if total >= 400 else ""
@@ -1361,16 +1429,18 @@ def render(c, q, n=12, frm=None, to=None, src=None, words_s=0):
     if lines: CUT["n"] = lines
     if CUTW: out = [f"The word search was stopped after {CUTW['secs']:g} s (a slow disk), so these come from the search by meaning alone and a page can be missing. For both: the same find again in a minute, or with KB_WORDS_S=0 in front to wait for it."]
     short = (lines or 99) <= SHORT and not CUTW and not any(t.startswith("spelling") for t in tried)   # the first line stays on top when it says the search was for another spelling, or was cut
-    spare = CUT["n"] - len(top) - 1 if CUT.get("w") and CUT.get("n") else 99   # lines a `head` keeps after the counts and the hits; the closing notes are the same in every find
+    spare = CUT["n"] - own - 1 if CUT.get("w") and CUT.get("n") else 99   # lines a `head` keeps after the counts and the hits; the closing notes are the same in every find
+    show = [*words, *terms(q)[1]]   # the line opens where the exact name or quoted phrase stands, too (K241)
     for k, h in enumerate(top):
-        room = SNIP_TOP if k < SNIP_N else 130
+        room = SNIP_TOP if k < SNIP_N or k >= own else 130
         if CUT.get("w"): room = max(40, min(room, CUT["w"] - len(fmt_path(h["path"])) - (11 if h["date"] else 0) - 7))   # 7: `:LINE` and two spaces
-        t, line = snippet(c, h, words, room); h["shown_line"] = line; name = ""   # audit-unread: 35% of unread searches had the right place with a snippet too thin to answer
+        t, line = snippet(c, h, show, room); h["shown_line"] = line; name = ""   # audit-unread: 35% of unread searches had the right place with a snippet too thin to answer
         if len(words) <= 2 and k < 3 and h["source"] != "board":   # a518b audit-unread: a one- or two-word query gives six notes that look alike; the file's title says which one
             r = c.execute("SELECT title FROM fts WHERE rowid=?", (h["id"],)).fetchone()
             if r and r[0] and r[0].lower()[:30] not in t.lower(): name = f"«{r[0][:70]}» "
-        more = more_lines((cut_off(h, line, name + t) + " " + more_of(c, h, words, t, MORE_W if k == 0 else REST_W)).strip(), spare) if k < REST_N else []; spare -= len(more); t = name + t
-        out.append(f"{fmt_path(h['path'])}:{line}" + (f" {h['date']}" if h['date'] else "") + f"  {t}" + (f"  [superseded by {fmt_path(h['sup'])}]" if h.get("sup") else "") + ("  [draft]" if h["source"] == "draft" else "") + (f"  (also in {', '.join(fmt_path(x) for x in h['also'][:3])}{' +%d' % (len(h['also']) - 3) if len(h['also']) > 3 else ''})" if h.get("also") else ""))
+        more = more_lines((cut_off(h, line, name + t) + " " + more_of(c, h, show, t, MORE_W if k == 0 else REST_W)).strip(), spare) if k < REST_N else []; spare -= len(more); t = name + t
+        out.append(f"{fmt_path(h['path'])}:{line}" + (f" {h['date']}" if h['date'] else "") + f"  {t}" + (f"  [superseded by {fmt_path(h['sup'])}]" if h.get("sup") else "") + ("  [draft]" if h["source"] == "draft" else "") + (f"  (also in {', '.join(fmt_path(x) for x in h['also'][:3])}{' +%d' % (len(h['also']) - 3) if len(h['also']) > 3 else ''})" if h.get("also") else "")
+                   + (f"  (+{len(h['like'])} post{'s' * (len(h['like']) > 1)} like it here, latest {max(h['like'])[1]})" if h.get("like") else ""))
         if more and CUT.get("n") and not CUT.get("w"): out[-1] += "  + " + more[0][6:]   # a `head` counts lines: on the hit's own line it costs no other hit
         else: out += more
     if short and top: out.append(out.pop(0))   # K215: the hits first, the counts after them

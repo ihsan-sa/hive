@@ -24,7 +24,6 @@ export default {
   "Files": "Fichiers",
 
   // Knowledge
-  "Knowledge": "Connaissances",
   "Notes": "Notes",
   "Projects": "Projets",
   "Post files": "Fichiers des messages",
@@ -36,7 +35,7 @@ export default {
   "Changed lately": "Modifié récemment",
   "Nothing yet.": "Rien pour l'instant.",
   "Search everything: notes, files, posts": "Cherche partout : notes, fichiers, messages",
-  "Search the knowledge base": "Rechercher dans la base de connaissances",
+  "Search memory": "Rechercher dans la mémoire",
   "Ask the Hive to find the notes and files on…": "Demande au Hive de trouver les notes et fichiers sur…",
   "Ask the Hive": "Demander au Hive",
   "Ask (Enter)": "Demander (Entrée)",

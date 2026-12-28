@@ -29,8 +29,8 @@ const W = {
   "What the Hive keeps: its notes, projects and modules": "Hive が保管するもの：メモ、プロジェクト、モジュール",
   "Files and links agents made for you": "エージェントがあなたのために作ったファイルとリンク",
   "Files and links agents made for you, newest first. To change one, say so in its conversation.": "エージェントがあなたのために作ったファイルとリンク（新しい順）。変更するには、その会話で伝えてください。",
-  "What you write: your Markdown and LaTeX, with every version kept, and the library's PDFs to comment on. The Hive's own notes are in Knowledge.":
-    "あなたが書くもの：全バージョンを保存した Markdown と LaTeX、コメントできるライブラリの PDF。Hive 自身のメモはナレッジにあります。",
+  "What you write: your Markdown and LaTeX, with every version kept, and the library's PDFs to comment on. The Hive's own notes are in Memory.":
+    "あなたが書くもの：全バージョンを保存した Markdown と LaTeX、コメントできるライブラリの PDF。Hive 自身のメモはメモリにあります。",
   "The library's PDFs. Open one to comment on it: select text or draw a box. An agent edits the file and files the new revision, and it shows up here.":
     "ライブラリの PDF。開いてコメントできます。テキストを選択するか枠を描いてください。エージェントがファイルを編集して新しい版を登録し、ここに表示されます。",
   "There's no such document, or it was moved.": "その文書は存在しないか、移動されました。",

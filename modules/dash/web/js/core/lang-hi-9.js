@@ -2,8 +2,8 @@
 // Exact English keys, as in lang-es.js; __patterns for a line with a number or a name. Merged in lang.js.
 const help = n => `${n} सहायक`;
 const WHY = [
-  [/^(.+): its folder in the knowledge base is read-only$/, "$1: ज्ञान-आधार में इसका फ़ोल्डर केवल-पढ़ने योग्य है"],
-  [/^(.+): the knowledge base folder is read-only$/, "$1: ज्ञान-आधार का फ़ोल्डर केवल-पढ़ने योग्य है"],
+  [/^(.+): its folder in memory is read-only$/, "$1: मेमोरी में इसका फ़ोल्डर केवल-पढ़ने योग्य है"],
+  [/^(.+): the memory folder is read-only$/, "$1: मेमोरी का फ़ोल्डर केवल-पढ़ने योग्य है"],
   [/^(.+): it is more than (\d+) folders deep$/, "$1: यह $2 से अधिक फ़ोल्डर गहराई में है"],
   [/^(.+): it is back, but its name in the copy couldn't be removed \((.+)\)$/, "$1: यह वापस आ गया है, लेकिन प्रतिलिपि में इसका नाम हटाया नहीं जा सका ($2)"],
   [/^(.+): this system can't move a file without the risk of replacing one$/, "$1: यह सिस्टम किसी दूसरी फ़ाइल के बदले जाने का जोखिम उठाए बिना फ़ाइल नहीं ले जा सकता"],
@@ -192,7 +192,7 @@ export default {
     [/^couldn't take the lock for this \((.+)\)$/, "इसके लिए लॉक नहीं लिया जा सका ($1)"],
     [/^couldn't get the copy ready: (.+)$/, "प्रतिलिपि तैयार नहीं की जा सकी: $1"],
     [/^the first note couldn't be moved \((.+)\)$/, "पहला नोट नहीं ले जाया जा सका ($1)"],
-    [/^couldn't read the copy or the knowledge base folder: (.+)$/, "प्रतिलिपि या ज्ञान-आधार का फ़ोल्डर नहीं पढ़ा जा सका: $1"],
+    [/^couldn't read the copy or the memory folder: (.+)$/, "प्रतिलिपि या मेमोरी का फ़ोल्डर नहीं पढ़ा जा सका: $1"],
     [/^no note could go back \((.+), and (\d+) more\)$/, (_, a, n) => `कोई नोट वापस नहीं जा सका (${why(a)}, और ${n} अन्य)`],
     [/^no note could go back \((.+)\)$/, (_, a) => `कोई नोट वापस नहीं जा सका (${why(a)})`],
     ...WHY,
@@ -215,17 +215,17 @@ export default {
     [/^Note (\d+), (Comment|Ask): ([\s\S]*)$/, (_, n, k, t) => `नोट ${n}, ${KIND[k]}: ${t}`],
   ],
   // kbwipe
-  "Wipe the knowledge base": "ज्ञान-आधार मिटाएँ",
-  "Wipe the knowledge base…": "ज्ञान-आधार मिटाएँ…",
-  "Moves every note in the knowledge base into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
-    "ज्ञान-आधार के सभी नोट इस मशीन पर एक निजी प्रतिलिपि में ले जाए जाते हैं, ताकि एजेंट जो सीख चुके हैं उसके बिना फिर से शुरू करें। आपकी प्राथमिकताएँ और स्थायी निर्देश बने रहते हैं। कुछ भी हटाया नहीं जाता, और प्रतिलिपि वापस रखी जा सकती है।",
+  "Wipe memory": "मेमोरी मिटाएँ",
+  "Wipe memory…": "मेमोरी मिटाएँ…",
+  "Moves every note in memory into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
+    "मेमोरी के सभी नोट इस मशीन पर एक निजी प्रतिलिपि में ले जाए जाते हैं, ताकि एजेंट जो सीख चुके हैं उसके बिना फिर से शुरू करें। आपकी प्राथमिकताएँ और स्थायी निर्देश बने रहते हैं। कुछ भी हटाया नहीं जाता, और प्रतिलिपि वापस रखी जा सकती है।",
   "Copies from earlier wipes": "पहले मिटाने से बनी प्रतिलिपियाँ",
   "Put back…": "वापस रखें…",
   "Put a copy back": "प्रतिलिपि वापस रखें",
   "Putting the notes back…": "नोट वापस रखे जा रहे हैं…",
   "Nothing was put back": "कुछ भी वापस नहीं रखा गया",
-  "Each note goes back where it was. A note of the same name that is in the knowledge base now stays as it is, and the one from the copy stays in the copy.":
-    "हर नोट अपनी पुरानी जगह वापस जाता है। ज्ञान-आधार में अभी मौजूद समान नाम का नोट जैसा है वैसा ही रहता है, और प्रतिलिपि वाला नोट प्रतिलिपि में ही रहता है।",
+  "Each note goes back where it was. A note of the same name that is in memory now stays as it is, and the one from the copy stays in the copy.":
+    "हर नोट अपनी पुरानी जगह वापस जाता है। मेमोरी में अभी मौजूद समान नाम का नोट जैसा है वैसा ही रहता है, और प्रतिलिपि वाला नोट प्रतिलिपि में ही रहता है।",
   "stayed in the copy because a note of the same name is there now": "प्रतिलिपि में ही रहे, क्योंकि अभी वहाँ समान नाम का नोट मौजूद है",
   "returned": "वापस किए गए",
   "copy": "प्रतिलिपि",
@@ -240,14 +240,15 @@ export default {
   "Step 3 of 3: type the words": "चरण 3/3: शब्द टाइप करें",
   "Moves": "ले जाया जाता है",
   "Stays": "बना रहता है",
-  "Only the knowledge base moves. The board, the projects, the core and the modules with their own notes stay as they are.": "केवल ज्ञान-आधार ले जाया जाता है। बोर्ड, प्रोजेक्ट, कोर और अपने नोट वाले मॉड्यूल जैसे हैं वैसे ही रहते हैं।",
+  "Only memory moves. The board, the projects, the core and the modules with their own notes stay as they are.": "केवल मेमोरी ले जाई जाती है। बोर्ड, प्रोजेक्ट, कोर और अपने नोट वाले मॉड्यूल जैसे हैं वैसे ही रहते हैं।",
+  "What chats know about you stays. You can delete it in Settings, under About you.": "चैट आपके बारे में जो जानती हैं, वह बना रहता है। आप उसे सेटिंग में “आपके बारे में” के नीचे हटा सकते हैं।",
   "Running now": "अभी चल रहे हैं",
   "no agents": "कोई एजेंट नहीं",
   "top-level entry": "शीर्ष-स्तर की प्रविष्टि",
   "top-level entries": "शीर्ष-स्तर की प्रविष्टियाँ",
   "nothing: neither kept file is there": "कुछ नहीं: रखी जाने वाली दोनों फ़ाइलें वहाँ नहीं हैं",
-  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in the knowledge base.":
-    "अभी चल रहे एजेंट नोट ले जाए जाने के दौरान उन्हें पढ़ या लिख रहे हो सकते हैं। मिटाने के बाद उनमें से किसी का लिखा नोट ज्ञान-आधार में ही रहता है।",
+  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in memory.":
+    "अभी चल रहे एजेंट नोट ले जाए जाने के दौरान उन्हें पढ़ या लिख रहे हो सकते हैं। मिटाने के बाद उनमें से किसी का लिखा नोट मेमोरी में ही रहता है।",
   "Everything moves into a private copy on this machine, which Settings can put back. Search stops returning the moved notes.":
     "सब कुछ इस मशीन पर एक निजी प्रतिलिपि में चला जाता है, जिसे सेटिंग्स से वापस रखा जा सकता है। खोज में ले जाए गए नोट दिखना बंद हो जाते हैं।",
   "A wipe or a put back is running now.": "अभी मिटाना या वापस रखना चल रहा है।",
@@ -273,16 +274,16 @@ export default {
   "the typed words don't match": "टाइप किए गए शब्द मेल नहीं खाते",
   "every box must be ticked": "हर बॉक्स पर निशान लगाना ज़रूरी है",
   "a wipe or a put back is already running": "मिटाना या वापस रखना पहले से चल रहा है",
-  "the knowledge base folder is a link to somewhere else, so it isn't wiped from here": "ज्ञान-आधार का फ़ोल्डर कहीं और का लिंक है, इसलिए इसे यहाँ से नहीं मिटाया जाता",
-  "there is no knowledge base folder": "ज्ञान-आधार का फ़ोल्डर मौजूद नहीं है",
+  "the memory folder is a link to somewhere else, so it isn't wiped from here": "मेमोरी का फ़ोल्डर कहीं और का लिंक है, इसलिए इसे यहाँ से नहीं मिटाया जाता",
+  "there is no memory folder": "मेमोरी का फ़ोल्डर मौजूद नहीं है",
   "the folder for copies is a link to somewhere else": "प्रतिलिपियों का फ़ोल्डर कहीं और का लिंक है",
-  "there is nothing in the knowledge base but the files that stay": "ज्ञान-आधार में रखी जाने वाली फ़ाइलों के अलावा कुछ नहीं है",
-  "the knowledge base is on another disk from the folder for copies, so it can't be moved in one step": "ज्ञान-आधार प्रतिलिपियों के फ़ोल्डर से अलग डिस्क पर है, इसलिए इसे एक ही चरण में नहीं ले जाया जा सकता",
+  "there is nothing in memory but the files that stay": "मेमोरी में रखी जाने वाली फ़ाइलों के अलावा कुछ नहीं है",
+  "memory is on another disk from the folder for copies, so it can't be moved in one step": "मेमोरी प्रतिलिपियों के फ़ोल्डर से अलग डिस्क पर है, इसलिए इसे एक ही चरण में नहीं ले जाई जा सकती",
   "couldn't make a folder for the copy": "प्रतिलिपि के लिए फ़ोल्डर नहीं बनाया जा सका",
   "no such copy": "ऐसी कोई प्रतिलिपि नहीं है",
   "a folder here is a link to somewhere else": "यहाँ का एक फ़ोल्डर कहीं और का लिंक है",
   "couldn't write the copy's record": "प्रतिलिपि का रिकॉर्ड नहीं लिखा जा सका",
-  "the knowledge base is on another disk from the copy, so it can't be put back from here": "ज्ञान-आधार प्रतिलिपि से अलग डिस्क पर है, इसलिए इसे यहाँ से वापस नहीं रखा जा सकता",
+  "memory is on another disk from the copy, so it can't be put back from here": "मेमोरी प्रतिलिपि से अलग डिस्क पर है, इसलिए इसे यहाँ से वापस नहीं रखी जा सकती",
   "there is nothing left in this copy": "इस प्रतिलिपि में कुछ नहीं बचा है",
   "Search hasn't caught up yet: for a while it may answer as if this hadn't happened.": "खोज अभी अद्यतन नहीं हुई है: कुछ समय तक वह ऐसे उत्तर दे सकती है जैसे यह हुआ ही न हो।",
   "the notes were gone before they could be moved": "नोट ले जाए जाने से पहले ही गायब हो गए",
@@ -312,8 +313,8 @@ export default {
   "What couldn't be moved": "जो नहीं ले जाया जा सका",
   "Others that couldn't be moved": "अन्य जो नहीं ले जाए जा सके",
   "The last put back of this copy couldn't move everything, and what it couldn't move is still here.": "इस प्रतिलिपि को पिछली बार वापस रखने पर सब कुछ नहीं ले जाया जा सका, और जो नहीं ले जाया जा सका वह अब भी यहीं है।",
-  "This copy was put back before. What is in it now stayed here because notes of the same names were in the knowledge base.":
-    "इस प्रतिलिपि को पहले वापस रखा जा चुका है। अब इसमें जो है वह यहीं रह गया, क्योंकि ज्ञान-आधार में समान नाम के नोट मौजूद थे।",
+  "This copy was put back before. What is in it now stayed here because notes of the same names were in memory.":
+    "इस प्रतिलिपि को पहले वापस रखा जा चुका है। अब इसमें जो है वह यहीं रह गया, क्योंकि मेमोरी में समान नाम के नोट मौजूद थे।",
   "The line on the board that tells agents about this couldn't be written.": "बोर्ड पर एजेंटों को इसकी सूचना देने वाली पंक्ति लिखी नहीं जा सकी।",
   // documents
   "Documents": "दस्तावेज़",

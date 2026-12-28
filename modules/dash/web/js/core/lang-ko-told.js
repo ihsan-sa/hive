@@ -31,7 +31,7 @@ const SELF = {
   "not bought yet": "아직 구매 안 함",
   "Bought:": "구매함:",
   "Arrives": "도착:",
-  "Everything is bought.": "모두 구매했습니다.",
+  "Everything is bought.": "모두 구매했습니다.", "Have them read again before you buy anything.": "사기 전에 다시 확인해 달라고 하세요.", "Read the prices again": "가격 다시 확인", "An agent is reading the prices again now.": "에이전트가 지금 가격을 다시 확인하고 있습니다.", "Open its chat": "해당 채팅 열기",
   "Print": "인쇄",
   "To order": "주문할 것",
   // moving the parts of a 3D file, and its real look (preview/model3d.js)
@@ -105,6 +105,10 @@ const SELF = {
     [/^([\d,]+) times?$/, (_, n) => `${N(n)}번`],
     [/^And ([\d,]+) earlier agents?$/, (_, n) => `그 외 이전 에이전트 ${N(n)}개`],
     [/^Still to buy: (\d+) things?\.(?: (?:The (\d+) with a price comes?|It comes|They come) to (\S+) before tax\.)?$/, (_, n, k, sum) => `아직 살 것: ${n}개.${sum ? ` ${k ? `가격이 나온 ${k}개의 합계는` : "합계는"} 세금 제외 ${sum}입니다.` : ""}`],
+    [/^read (today|yesterday|\d+ days ago)$/, (_, d) => `${(d => d === "today" ? "오늘" : d === "yesterday" ? "어제" : `${parseInt(d)}일 전`)(d)} 확인`],
+    [/^The prices and stock were read (today|yesterday|\d+ days ago)\.$/, (_, d) => `가격과 재고는 ${(d => d === "today" ? "오늘" : d === "yesterday" ? "어제" : `${parseInt(d)}일 전`)(d)} 확인했습니다.`],
+    [/^The oldest price here was read (today|yesterday|\d+ days ago)\.$/, (_, d) => `여기서 가장 오래된 가격은 ${(d => d === "today" ? "오늘" : d === "yesterday" ? "어제" : `${parseInt(d)}일 전`)(d)} 확인한 것입니다.`],
+    [/^(\d+) prices? here (?:is|are) more than (\d+) days old\. The oldest is from (\d+) days ago\.$/, (_, n, o, t) => `${o}일이 넘은 가격이 ${n}개 있습니다. 가장 오래된 것은 ${t}일 전 가격입니다.`],
   ],
 };
 export default SELF;

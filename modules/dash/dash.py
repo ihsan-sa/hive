@@ -2174,14 +2174,14 @@ def kb_tree_size(p):
 
 def kb_wipe_entries():
     """The top-level names a wipe moves, or raises ValueError with why there is nothing to do or it mustn't be done."""
-    if os.path.islink(KB_DIR): raise ValueError("the knowledge base folder is a link to somewhere else, so it isn't wiped from here")
-    if not KB_DIR.is_dir(): raise ValueError("there is no knowledge base folder")
+    if os.path.islink(KB_DIR): raise ValueError("the memory folder is a link to somewhere else, so it isn't wiped from here")
+    if not KB_DIR.is_dir(): raise ValueError("there is no memory folder")
     if os.path.islink(STATE) or os.path.islink(KB_COPIES): raise ValueError("the folder for copies is a link to somewhere else")
     names = sorted(e for e in os.listdir(KB_DIR) if e not in KB_KEEP)
     if not [e for e in names if not (e in KB_HOLD and os.path.isdir(KB_DIR / e) and not os.path.islink(KB_DIR / e) and not os.listdir(KB_DIR / e))]:
-        raise ValueError("there is nothing in the knowledge base but the files that stay")
+        raise ValueError("there is nothing in memory but the files that stay")
     STATE.mkdir(parents=True, exist_ok=True)
-    if os.stat(KB_DIR).st_dev != os.stat(STATE).st_dev: raise ValueError("the knowledge base is on another disk from the folder for copies, so it can't be moved in one step")
+    if os.stat(KB_DIR).st_dev != os.stat(STATE).st_dev: raise ValueError("memory is on another disk from the folder for copies, so it can't be moved in one step")
     return names
 
 
@@ -2293,7 +2293,7 @@ def kb_wipe_tell(d, info, late=False, recorded=True):
     write it again. Before the search refresh, which can take its whole wait: the line says nothing about search. True if both were written."""
     n, b, failed = info.get("moved_files") or 0, info.get("moved_bytes") or 0, info.get("error")
     of = len(info.get("entries") or []) - len(info.get("gone") or [])
-    noted = kb_note("kb_wiped", f"The person wiped the knowledge base from the dashboard: {n} file{'s' if n != 1 else ''} ({kb_size_words(b)}) "
+    noted = kb_note("kb_wiped", f"The person wiped memory from the dashboard: {n} file{'s' if n != 1 else ''} ({kb_size_words(b)}) "
             f"{'were' if n != 1 else 'was'} moved into a private copy, which Settings can put back. "
             + ("The person's priorities and standing directions stay. " if info.get("kept") else "")
             + ("It stopped part way, so some notes are still in place. " if failed else "")
@@ -2483,7 +2483,7 @@ def kb_merge(src, dst, t, depth=0):
         t["stuck_n"] += 1
         why = x.strerror or str(x)
         if x.errno in (errno.EACCES, errno.EPERM) and kb_shut(dst.parent):
-            why = "the knowledge base folder is read-only" if dst.parent == KB_DIR else "its folder in the knowledge base is read-only"
+            why = "the memory folder is read-only" if dst.parent == KB_DIR else "its folder in memory is read-only"
         if len(t["stuck"]) < 20: t["stuck"].append(f"{dst.relative_to(KB_DIR)}: {why}")
 
 
@@ -2545,8 +2545,8 @@ def kb_put_back(cid, by):
     try:
         KB_DIR.mkdir(exist_ok=True)
         names = sorted(os.listdir(k))
-        if os.stat(KB_DIR).st_dev != os.stat(k).st_dev: raise ValueError("the knowledge base is on another disk from the copy, so it can't be put back from here")
-    except OSError as x: raise ValueError(f"couldn't read the copy or the knowledge base folder: {x.strerror or x}")
+        if os.stat(KB_DIR).st_dev != os.stat(k).st_dev: raise ValueError("memory is on another disk from the copy, so it can't be put back from here")
+    except OSError as x: raise ValueError(f"couldn't read the copy or the memory folder: {x.strerror or x}")
     if not names: raise ValueError("there is nothing left in this copy")
     t = {"n": 0, "left": 0, "clash": [], "any": False, "stuck": [], "stuck_n": 0}
     for e in names: kb_merge(k / e, KB_DIR / e, t)
@@ -2557,7 +2557,7 @@ def kb_put_back(cid, by):
     w, may = kb_record_read(d)
     w["back"] = (w["back"] if isinstance(w.get("back"), list) else []) + [{"at": now_iso(), "by": by, "files": n, "left": left, "stopped": stopped, "stuck": stuck}]
     recorded = may and kb_record(d, w)
-    noted = kb_note("kb_put_back", f"The person put a wiped knowledge base back from the dashboard: {n} file{'s' if n != 1 else ''} returned"
+    noted = kb_note("kb_put_back", f"The person put wiped memory back from the dashboard: {n} file{'s' if n != 1 else ''} returned"
             + (f", and {left} stayed in the copy because a note of the same name is there now." if left else ".")
             + (f" {stuck} entr{'ies' if stuck != 1 else 'y'} couldn't be moved, so {'they are' if stuck != 1 else 'it is'} still in the copy." if stuck else ""),
             {"id": cid, "files": n, "left": left, "by": by, "stopped": stopped, "stuck": stuck, "recorded": recorded})
@@ -8435,7 +8435,7 @@ def config_view():
             "answer_style": style.strip(), "memory": memory_view(c), "default_model": default_model_view()}
 
 
-# E39b (projects/everyday MEMORY.md): Settings › Everyday › Memory. core/memory.py is the only writer of ~/memory.md; the dash reads it with
+# E39b (projects/everyday MEMORY.md): Settings › Everyday › About you. core/memory.py is the only writer of ~/memory.md; the dash reads it with
 # memory.read and deletes through `memory.py forget` run as the person (HIVE_NAME=person: memory.py refuses a run with none). Off is config.json "memory": "off", which memory.py reads.
 MEMORY_FILE = HOME / "memory.md"
 
@@ -8640,12 +8640,12 @@ def export_zip(out):
                 lines.append("")
             z.writestr(f"{base}/chat.md", "\n".join(lines))
             index.append(f"{base}/chat.md  ({len(posts)} messages)")
-        try:   # E39b: what the chats remember about the person (Settings › Everyday › Memory), as the file is
+        try:   # E39b: what the chats remember about the person (Settings › Everyday › About you), as the file is
             with MEMORY_FILE.open("rb") as f: mem = f.read(64 * 1024)
         except OSError: mem = None
         if mem is not None: z.writestr("memory.md", mem)
         z.writestr("README.txt", f"Your chats, exported {now}. One folder per chat: chat.md is the chat as plain text, oldest message first, with its files beside it."
-                   + (" memory.md holds what your chats remember about you (Settings › Everyday › Memory)." if mem is not None else "") + "\n\n" + "\n".join(index) + "\n")
+                   + (" memory.md holds what your chats remember about you (Settings › Everyday › About you)." if mem is not None else "") + "\n\n" + "\n".join(index) + "\n")
 
 
 

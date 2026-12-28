@@ -11,6 +11,8 @@ const SYM = { usd: "$", cad: "CA$", eur: "€", gbp: "£" };
 // How each compared shop takes payment (buy.py PAYS): only "link" can be paid with a Link one-time card
 const PAYS = { link: "Takes Link", invoice: "Invoice only", bank: "Bank transfer only", po: "Purchase order only",
   quote: "Quote first", "no-one-time-card": "Refuses one-time cards" };
+// buy.py writes no-one-time-card for a shop that charges when the parcel ships too: a Link card runs out before that
+const LATE = "Charges when it ships";
 const WAYS = new Set(["link", "quote", "self"]);
 const str = (v, n = 400) => typeof v === "string" ? v.slice(0, n) : "";
 const int = v => Number.isInteger(v) && v >= 0 && v < 1e9 ? v : null;
@@ -69,7 +71,7 @@ export function parseBuy(code, now = Date.now()) {
   const shops = Array.isArray(j.shops) ? j.shops.slice(0, 4).map((x, i) => x && typeof x === "object" && str(x.name, 120) ? {
     name: str(x.name, 120), url: safeUrl(x.url, true), total: int(x.total) != null ? money(int(x.total), cur) : "",
     shipping: int(x.shipping) != null ? money(int(x.shipping), cur) : "", stock: str(x.stock, 80), arrives: str(x.arrives, 80),
-    pays: PAYS[x.pays] ? x.pays : "", paysLabel: PAYS[x.pays] || "Payment unknown", link: x.pays === "link", note: str(x.note, 200),
+    pays: PAYS[x.pays] ? x.pays : "", paysLabel: x.pays === "no-one-time-card" && x.charges === "at shipping" ? LATE : PAYS[x.pays] || "Payment unknown", link: x.pays === "link", note: str(x.note, 200),
     best: i === 0, chosen: str(x.name, 120).toLowerCase() === str(j.merchant, 120).toLowerCase(),
   } : null).filter(Boolean) : [];
   const ways = st === "choose" && Array.isArray(j.ways)

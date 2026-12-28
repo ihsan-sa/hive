@@ -104,7 +104,7 @@ export default {
   "Save as": "Speichern unter",
   "Save as new version": "Als neue Version speichern",
   "Save this document": "Dieses Dokument speichern",
-  "Searching the knowledge base": "Durchsuche die Wissensbasis",
+  "Searching memory": "Durchsuche den Speicher",
   "Full mode has ended. Sign in again, then try once more.": "Der Vollmodus ist beendet. Melde dich erneut an und versuche es noch einmal.",
   "Full mode has ended, so this isn't saved. What you typed is kept: sign in again, then save it.": "Der Vollmodus ist beendet, deshalb ist das nicht gespeichert. Was du geschrieben hast, ist noch da: Melde dich erneut an und speichere es dann.",
   "Full mode has ended. Sign in again, then press the lock.": "Der Vollmodus ist beendet. Melde dich erneut an und drücke dann das Schloss.",

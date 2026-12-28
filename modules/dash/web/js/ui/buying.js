@@ -76,11 +76,11 @@ function signinBlock(v, update) {
   return block({ title: "Stripe Link", sub: on ? "Agents can ask to buy. You approve each one in the Link app." : "Sign in once so agents can ask to buy with your Link wallet.",
     state: !v.link_cli ? statusLabel("ended", "link-cli not installed") : statusLabel(on ? "working" : busy ? "asks" : "off", on ? "signed in" : busy ? "waiting for you" : "not signed in"), key: "buy-link", actions },
     !here ? h("p", { class: "field-h", "data-key": "buy-where" }, "You can sign in and change the delivery details only from your own app, opened through Cloudflare (full mode) or on a Tailscale device. Agents on this machine can use this connection too, so there's no sign-in here.") : null,
-    st.state === "starting" ? h("p", { class: "fmsg", role: "status" }, "Asking Link for a sign-in link…") : null,
+    st.state === "starting" ? h("p", { class: "fmsg", role: "status" }, "Getting a sign-in link…") : null,
     ready ? h("ol", { class: "steps", "data-key": "buy-steps" },
       h("li", null, h("a", { href: st.url, target: "_blank", rel: "noreferrer noopener" }, "Open Link's sign-in page"), " and sign in with your Link account. ", button("Copy link", (e, b) => copyPress(b, st.url), { kind: "quiet", size: "s", icon: "copy", title: "Copy the link, to open it in another browser" })),
       h("li", null, "Check the page shows this phrase: ", h("span", { class: "frow fsplit" }, h("b", { class: "mono", "data-key": "phrase" }, st.phrase), button("Copy", (e, b) => copyPress(b, st.phrase), { kind: "quiet", size: "s", icon: "copy", title: "Copy the phrase" }))),
-      h("li", null, "Approve the connection named Hive in the Link app on your phone. ", h("span", { class: "field-h" }, "This lasts 15 minutes; the page notices by itself."))) : null,
+      h("li", null, "Approve the connection named Hive in the Link app on your phone. ", h("span", { class: "field-h" }, "You have 15 minutes. This page updates by itself."))) : null,
     st.state === "waiting" && !ready && here ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "Link's sign-in link wasn't on link.com, so it isn't shown. Cancel and try again.") : null);
 }
 
@@ -93,15 +93,15 @@ function contactBlock(v, update) {
     if (B.c.country) body.country = B.c.country;
     if (B.line2) body.clear_line2 = true;
     if (!Object.keys(body).length) { say("Type at least one field to change.", "bad"); update(); return; }
-    if (await run(update, "buy-contact", "Saving the delivery details", { do: "contact", contact: body }, "Saved the delivery details")) { B.c = {}; B.line2 = false; say("Saved. Only the summary above is shown back.", "good"); update(); }
+    if (await run(update, "buy-contact", "Saving the delivery details", { do: "contact", contact: body }, "Saved the delivery details")) { B.c = {}; B.line2 = false; say("Saved. You'll only see the summary above.", "good"); update(); }
   };
   const clear = () => confirm({ title: "Clear the delivery details?", body: ["Agents can't ask to buy anything shipped until you save them again."], ok: "Clear", kind: "danger",
     onOk: () => run(update, "buy-contact-clear", "Clearing the delivery details", { do: "contact_clear" }, "Cleared the delivery details") });
-  return block({ title: "Delivery details", sub: c.saved ? c.summary : "Where things are shipped and the contact a shop asks for. US or Canada.",
+  return block({ title: "Delivery details", sub: c.saved ? c.summary : "Shipping address, email and phone for orders. US or Canada.",
     state: statusLabel(c.saved && !(c.missing || []).length ? "working" : "off", c.saved ? ((c.missing || []).length ? "incomplete" : "saved") : "not saved"), key: "buy-contact", fold: true, open: B.open ?? !c.saved, onToggle: o => { B.open = o; },
     actions: here && c.saved ? button("Clear", clear, { size: "s", kind: "quiet", busy: isBusy("buy-contact-clear") }) : null },
     !here ? h("p", { class: "field-h" }, "Open your app through Cloudflare or Tailscale to change these.") : h("form", { class: "stack", autocomplete: "on", onsubmit: save, "data-key": "buy-contact-form" },
-      h("p", { class: "field-h" }, c.saved ? "Leave a field blank to keep what's saved. What you saved is never shown back, only the summary." : "Saved only on this machine, in a file only this account can read. Agents never fill these in."),
+      h("p", { class: "field-h" }, c.saved ? "Leave a field blank to keep what's saved. You'll only see the summary above." : "Saved only on this machine, in a file only this account can read. Agents never fill these in."),
       (c.missing || []).length && c.saved ? h("p", { class: "fmsg", "data-tone": "warn", role: "status" }, "Still needed: " + c.missing.map(m => (FIELDS.find(f => f[0] === m) || [, m])[1].replace(/ \(.*\)$/, "")).join(", ")) : null,
       h("div", { class: "fgrid" }, FIELDS.map(([k, label, ac]) => field(label, input({ name: k, autocomplete: ac, value: B.c[k] || "", type: k === "email" ? "email" : k === "phone" ? "tel" : "text",
         maxlength: k === "state" ? 2 : 200, oninput: (e, n) => set(k, n.value) }))),

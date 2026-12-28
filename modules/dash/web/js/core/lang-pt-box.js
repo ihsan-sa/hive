@@ -1,5 +1,10 @@
 // pt: words of the sends that go through root's signed box (ui/writer.js Ask, ui/docviewer.js notes, ui/feedback.js, ui/message.js Edit)
 const W = {
+  // why a signed message wasn't posted (ui/rootbox.js follow)
+  "a file is empty": "um arquivo está vazio",
+  "a file is over 1 GB": "um arquivo tem mais de 1 GB",
+  "the Hive couldn't post it": "o Hive não conseguiu publicá-la",
+  "the Hive hasn't posted it after 5 minutes": "o Hive ainda não a publicou após 5 minutos",
   "Ask the old machine again for what failed, once its cause is fixed": "Peça de novo à máquina antiga o que falhou, depois de corrigida a causa",
   "Drafted for you: copy it into the box and change what you like.": "Rascunho para você: copie para a caixa e altere o que quiser.",
   "Feedback form": "Formulário de feedback",

@@ -182,7 +182,7 @@ export const yesNoOn = (th, id) => !!id && YN.get(th)?.id === id && draft(th).re
 // was left is what an approval that comes back is for: that post, unless Deny was the one pressed.
 addEventListener("pagehide", () => { const b = boxLeft(); leftBy(b.pressed, b.th, yesNoOn(b.th, b.post) && !YN.get(b.th).no ? b.post : ""); });
 /** What the panel says in place of its buttons while root's Yes and No for that post are up, and until the pressed one is on the board; else "". */
-export const yesNoSay = (th, id) => id && OUT.some(it => it.boxed && it.th === th && it.reply && it.reply.id === id && /^(?:yes|no)[.!]?$/i.test(it.text.trim())) ? tr("Sending…") : yesNoOn(th, id) ? tr(YN.get(th).no ? "Press No below." : "Press Yes below, then hold it.") : "";
+export const yesNoSay = (th, id) => id && OUT.some(it => it.boxed && it.state !== "failed" && it.th === th && it.reply && it.reply.id === id && /^(?:yes|no)[.!]?$/i.test(it.text.trim())) ? tr("Sending…") : yesNoOn(th, id) ? tr(YN.get(th).no ? "Press No below." : "Press Yes below, then hold it.") : "";
 /** Start a reply to a post from anywhere: opens its thread and puts the cursor in the composer. */
 export function replyTo(p) {
   YN.delete(p.th);
@@ -398,7 +398,7 @@ const pack = x => ({ uid: x.uid, th: x.th, shown: x.shown, text: x.text, wire: x
   quote: x.quote, about: x.about || null, ...(x.state === "sending" ? { by: TAB, at: Date.now() } : {}), to: x.to, name: x.name, model: x.model, effort: x.effort, focus: x.focus, track: x.track, t: x.t, err: x.err, net: x.net || x.state === "sending" || undefined, dec: x.dec || undefined, inks: x.inks && x.inks.length ? x.inks : undefined, refs: x.refs || null, lost: x.refs ? [] : x.files.map(f => f.name).concat(x.lost || []) });
 /** Write this tab's unsent messages, keeping the ones other tabs hold; gone: uids sent, discarded or taken back into a box here. */
 function saveUnsent(gone = []) {
-  const mine = OUT.filter(x => x.state === "failed" || (x.tried && x.state === "sending")), here = new Set(OUT.map(x => x.uid));
+  const mine = OUT.filter(x => x.state === "failed" && !x.boxed || (x.tried && x.state === "sending")), here = new Set(OUT.map(x => x.uid));
   for (const uid of gone) fdo("readwrite", s => s.delete("out:" + uid));
   writeUnsent(readUnsent().filter(x => x.uid && !here.has(x.uid) && !gone.includes(x.uid)).concat(mine.map(pack)));
 }
@@ -439,7 +439,7 @@ window.addEventListener("storage", e => { if (e.key === UNSENT || e.key === null
 let syncT = 0;
 function syncUnsent() {
   const v = readUnsent(), by = new Map(v.map(x => [x.uid, x])); let changed = false;
-  for (let i = OUT.length - 1; i >= 0; i--) { const x = OUT[i]; if (x.state !== "failed") continue; const s = by.get(x.uid); if (!s || claimedElsewhere(s)) { unpinHold(x.uid); OUT.splice(i, 1); changed = true; } }
+  for (let i = OUT.length - 1; i >= 0; i--) { const x = OUT[i]; if (x.state !== "failed" || x.boxed) continue; const s = by.get(x.uid); if (!s || claimedElsewhere(s)) { unpinHold(x.uid); OUT.splice(i, 1); changed = true; } }
   const have = new Set(OUT.map(x => x.uid));
   for (const x of v) if (x.uid && !have.has(x.uid) && !claimedElsewhere(x)) { OUT.push(restore(x)); changed = true; }
   if (changed) { refresh(); if (!netT && OUT.some(netDue)) netSoon(); }
@@ -462,7 +462,7 @@ function landNotes() {
 }
 function prune() {
   landNotes();
-  for (let i = OUT.length - 1; i >= 0; i--) if (OUT[i].id && S.byId[OUT[i].id] || OUT[i].boxed && (boxLanded(OUT[i]) || Date.now() - OUT[i].t > 120e3)) { passOn(OUT.splice(i, 1)[0]); }
+  for (let i = OUT.length - 1; i >= 0; i--) if (OUT[i].id && S.byId[OUT[i].id] || OUT[i].boxed && (boxLanded(OUT[i]) || !OUT[i].hold && Date.now() - OUT[i].t > 120e3)) { passOn(OUT.splice(i, 1)[0]); }
 }
 // The landed post draws its picture from the bytes this page still has (message.js attachment), so it doesn't go blank while the same picture loads again.
 const HAD = new Map();
@@ -480,7 +480,8 @@ function passOn(it) {
 // Root's signed box (rootbox.js) sends on its own; it tells this page "sending" the moment Send is pressed, so the bubble shows at once, as the
 // page's own box does (the person, 11291600: "it takes too long for messages to get sent when i click send. it should be instant"). Nothing here
 // posts it: the bubble is only drawn, settles when the board has the post (its id from "posted", or the same words from the person after it
-// began), and goes if the box says "not-sent" (its words stay in the box). It is never kept as unsent, so no Try again could post it unsigned.
+// began), and goes if the box says "not-sent" (its words stay in the box). If the board never gets it, it turns red and says why (rootbox.js follow;
+// it.hold keeps it up till then): a 74 MB zip was dropped while the page said Sent (12272223ae6e). It is never kept as unsent, so no Try again could post it unsigned.
 // One post settles one bubble (CLAIMED), and only a post from at most 2 s before Send was pressed: the same words said twice don't take both.
 // Root's time can be up to 4 min before the press (the box fetches it ahead), so a post already on the page at the press never counts (it.old),
 // and of two bubbles with the same words the older one settles first: a second files-only send ("A file.") took the first one's post and
@@ -501,10 +502,12 @@ export function boxSending(th, text, files = [], reply = null) {
   it.old = new Set(boxPosts(it.th).filter(p => sameWords(p, it)).map(p => p.id));
   OUT.push(it); refresh(); return it;
 }
+/** how: "gone", "sent" (id once the board has it), or "failed" with the reason in id's place. */
 export function boxSettle(it, how, id) {
   const i = OUT.indexOf(it); if (i < 0) return;
   if (how === "gone") { for (const f of OUT.splice(i, 1)[0].files) if (f.url) URL.revokeObjectURL(f.url); }
-  else { it.state = "sent"; if (id) { it.id = id; CLAIMED.add(id); } }
+  else if (how === "failed") { it.state = "failed"; it.err = id; }
+  else { it.state = "sent"; it.err = ""; if (id) { it.id = id; CLAIMED.add(id); it.hold = false; } }
   refresh();
 }
 /** Messages for one thread (or null: new work) not on the board yet. */
@@ -518,7 +521,7 @@ function onBoard(th, l) {
   return up;
 }
 // A quiet resend looks as it did: no redraw. The net mark redraws one the Hive refused on its way back: it kept "goes by itself" and never went (2026-12-13).
-export const outSig = th => outFor(th).map(x => x.lid + (x.quiet && x.state === "sending" ? "failed" : x.state) + (x.net ? "n" : "") + (x.uploading ? "u" : "") + (x.keepNote ? "k" + x.unkept : "")).join();
+export const outSig = th => outFor(th).map(x => x.lid + (x.quiet && x.state === "sending" ? "failed" : x.state) + (x.net ? "n" : "") + (x.boxed && x.err || "") + (x.uploading ? "u" : "") + (x.keepNote ? "k" + x.unkept : "")).join();
 
 // The new chat a send started opens by itself, unless you moved on meanwhile (another page, or New chat again): then the page and what you
 // type stay (12240846d7e7). Still there and typing on: those words are for the chat just started, so they go along to its box.
@@ -856,6 +859,7 @@ export const actions = {
   // A file lost in a reload can't go again by itself: posting the words alone would leave out what they're about, so Try again
   // puts the message back in its box with the file to attach (WCAG 3.3.4), and nothing is posted until Send.
   retry: async (it, quiet) => {
+    if (it.boxed) return;   // signed in root's box: this page would post it unsigned
     if (!OUT.includes(it)) return refresh();   // discarded or taken back since the button was drawn: splicing it out again took the last message in the list, another one
     if (it.state === "sending") { if (it.quiet && !quiet) { it.quiet = false; it.uploading = it.files.length > 0 && !it.refs; refresh(); } return; }   // Try again during a resend that went by itself: show it going, never post it twice
     if (it.loading) { await it.loading; if (it.state !== "failed" || !OUT.includes(it)) return; }   // its kept file was still being read back after a reload; a second press meanwhile goes no further

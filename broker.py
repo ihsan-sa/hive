@@ -404,7 +404,13 @@ def memory(name, req):
     return {"out": r.stdout.strip()[-4000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
 
 MARKS = ("show", "important", "fade", "rename", "me", "feedback-draft")
-ASKS = ("list", "check", "show", "add", "own", "done", "hold", "person", "drop", "reopen")   # not the model rounds (extract, reconcile, leftovers) or directions --write: the timers run those
+ASKS = ("list", "check", "show", "about", "add", "own", "done", "hold", "person", "drop", "reopen")   # not the model rounds (extract, reconcile, leftovers) or directions --write: the timers run those
+
+def cut(text, top=False, most=20_000):
+    """A long answer as it goes into the sandbox: whole lines, with a first line saying that some are missing and which."""
+    if len(text) <= most: return text
+    part = (text[:most].rpartition("\n")[0] or text[:most]) if top else (text[-most:].partition("\n")[2] or text[-most:])
+    return f"(cut short in the sandbox: these are the {'first' if top else 'last'} {part.count(chr(10)) + 1} of {text.count(chr(10)) + 1} lines)\n{part}"
 
 def mark(name, req):
     """The small notes an agent leaves the person (a thread shown, marked, greyed or renamed, its own `hive me` line, a feedback draft) and the asks register, from inside
@@ -419,7 +425,7 @@ def mark(name, req):
     thread = str(run_of(name).get("thread") or run_of(name).get("post") or "")
     if thread and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,100}", thread): thread = ""
     r = subprocess.run([sys.executable, "-I", str(CORE / "hive"), cmd, *args], input=text, text=True, capture_output=True, timeout=60, cwd=str(HOME), env={**post_env(name), **({"HIVE_THREAD": thread} if thread else {})})
-    return {"out": r.stdout.strip()[-20_000:], "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}
+    return {"out": cut(r.stdout.strip(), top=args[:1] == ["about"]), "err_out": r.stderr.strip()[-2000:], "rc": r.returncode}   # `about` is newest first, `list` newest last
 
 def approve(name, req):
     """`hive approve ask|status|withdraw` from inside the sandbox (goal-to-board G4): the cards live in ~/.hive/approvals out here, where the dash, the inbox and
@@ -530,8 +536,9 @@ def order_pack(name, req, blobs):
     """`hive order pack ID`: the files and choices for a factory cart, kept out here for the owner's press (cartpack.py; config.json "cart-fill", off as shipped)."""
     import cartpack
     args = req["args"]
-    if len(args) != 2 or len(blobs) != len(cartpack.FILES): return {"err": "order: pack takes the order's id, --gerber, --bom, --cpl and --options"}
-    try: p = cartpack.pack(name, args[1], req.get("options"), dict(zip(cartpack.FILES, blobs)))
+    names = (*cartpack.FILES, *(cartpack.LOAD if len(blobs) > len(cartpack.FILES) else ()))
+    if len(args) != 2 or len(blobs) != len(names): return {"err": "order: pack takes the order's id, --gerber, --bom, --cpl and --options, and with a program --program and --picture"}
+    try: p = cartpack.pack(name, args[1], req.get("options"), dict(zip(names, blobs)))
     except cartpack.Bad as x: return {"err": f"not packed: {x}"}
     f = p["facts"]; size = f"{f['size'][0]:g} x {f['size'][1]:g} mm" if f["size"] else "size not readable"
     return {"out": f"packed {p['id']}: {f['layers']} copper layers, {size}, {f['bom']} BOM lines, {f['parts']} placed parts, {p['options']['qty']} boards. It waits for the owner; pack again to change it.", "rc": 0}

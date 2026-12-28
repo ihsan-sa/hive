@@ -12,6 +12,12 @@ const PACE_HI = {
 // The composer's Effort values (composer.js EFFORTS), for its "Effort: …" aria-label.
 const EFFORT_HI = { "Default": "डिफ़ॉल्ट", "Low": "कम", "Medium": "मध्यम", "High": "उच्च", "Extra high": "अत्यधिक", "Max": "अधिकतम", "Claude only": "केवल Claude" };
 export default {
+  // Memory (the section once called Knowledge), and a message a program passed on.
+  "About you": "आपके बारे में",
+  "From another chat": "दूसरी चैट से",
+  "From another chat:": "दूसरी चैट से:",
+  "Why it was passed on:": "इसे आगे क्यों भेजा गया:",
+  "an automatic note": "एक स्वचालित नोट",
   // the list on the left
   "For you": "आपके लिए",
   "Updates": "अपडेट",
@@ -180,7 +186,6 @@ export default {
   "When your Hive gives you a file or a link, you'll find it here too.": "जब आपका Hive आपको कोई फ़ाइल या लिंक देगा, तो वह यहाँ भी मिलेगा।",
 
   // Knowledge
-  "Knowledge": "ज्ञान",
   "Notes": "नोट",
   "Projects": "प्रोजेक्ट",
   "Post files": "पोस्ट की फ़ाइलें",
@@ -192,7 +197,7 @@ export default {
   "Changed lately": "हाल में बदले",
   "Nothing yet.": "अभी कुछ नहीं।",
   "Search everything: notes, files, posts": "सब कुछ खोजें: नोट, फ़ाइलें, पोस्ट",
-  "Search the knowledge base": "ज्ञान-आधार में खोजें",
+  "Search memory": "मेमोरी में खोजें",
   "Ask the Hive to find the notes and files on…": "Hive से इस बारे में नोट और फ़ाइलें खोजने को कहें…",
   "Ask the Hive": "Hive से पूछें",
   "Ask (Enter)": "पूछें (Enter)",

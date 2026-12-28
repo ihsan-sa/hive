@@ -49,7 +49,7 @@ def clean(r, went):
     if isinstance(r.get("step"), str) and re.fullmatch(r"[A-Za-z &/:]{1,60}", r["step"]): out["step"] = r["step"]
     return {"state": "signed-out" if code == "signed-out" else "failed", "code": code, **({"maybe": True, **({"baking": True} if r.get("baking") is True else {})} if went and (r.get("maybe") is True or "code" not in r) else {}), **out}
 
-def unseen(opts): return [k for k in ("inner", "stackup", "via", "minVia", "remark") if opts.get(k)]
+def unseen(opts): return [k for k in ("inner", "stackup", "via", "minVia", "remark", "program") if opts.get(k)]
 
 def sweep():
     """Also called by the broker every hour, so that the pictures go after 7 days when no other cart run comes."""
@@ -118,6 +118,7 @@ def run(oid, sha, cmd=None, env=None):
             sweep(); why = pressed(oid, sha); got = None if why else cartpack.read(oid, sha)
             if not got: return save(no(why or "changed"))
             opts, files = got
+            if "program" in files and cmd is None and "uploadSmtPersonalFile" not in FILL.read_text(): return save(no("module"))       # a jlc-cart from before it could attach a program: never a board ordered without it
             try: facts, _ = cartpack.boxed_read(files, opts.get("dnp", ()))      # counted again: the hash names the files and the choices, not the numbers beside them
             except cartpack.Bad: return save(no("changed"))
             try: own = shopchrome.use()       # hashed now, right before it starts; None: the machine's own Chrome
@@ -138,8 +139,8 @@ def run(oid, sha, cmd=None, env=None):
                 return why
             try:
                 (base / "run").mkdir(mode=0o700, exist_ok=True); d.mkdir(mode=0o700)
-                for f, k in ((f"{name}.zip", "gerber"), ("bom.csv", "bom"), ("cpl.csv", "cpl")): made.append(d / f); (d / f).write_bytes(files[k])
-                job = {"dir": str(d), "name": name, "options": {k: v for k, v in opts.items() if k not in cartpack.SAID}, "facts": {"layers": facts["layers"], "size": facts["size"]}, **({"chrome": own} if own else {})}
+                for f, k in ((f"{name}.zip", "gerber"), ("bom.csv", "bom"), ("cpl.csv", "cpl"), *([(cartpack.PROGRAM, "program")] if "program" in files else [])): made.append(d / f); (d / f).write_bytes(files[k])
+                job = {"dir": str(d), "name": name, "options": {k: v for k, v in opts.items() if k not in cartpack.SAID}, "facts": {"layers": facts["layers"], "size": facts["size"]}, **({"program": cartpack.PROGRAM} if "program" in files else {}), **({"chrome": own} if own else {})}
                 r = clean(*drive(cmd or ["node", str(FILL)], job, ask, (shop, lock.fileno()), env, began, stopped))
                 if r["state"] == "filled": r["unseen"] = unseen(opts)
                 elif r.get("maybe") and (d / "baking.txt").is_file(): r["baking"] = True       # a run cut off after the save has no last line to say it, but its picture of the factory's question is there

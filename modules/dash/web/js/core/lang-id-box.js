@@ -1,5 +1,10 @@
 // id: words of the sends that go through root's signed box (ui/writer.js Ask, ui/docviewer.js notes, ui/feedback.js, ui/message.js Edit)
 const W = {
+  // why a signed message wasn't posted (ui/rootbox.js follow)
+  "a file is empty": "ada file yang kosong",
+  "a file is over 1 GB": "ada file lebih dari 1 GB",
+  "the Hive couldn't post it": "Hive tidak dapat mempostingnya",
+  "the Hive hasn't posted it after 5 minutes": "Hive belum mempostingnya setelah 5 menit",
   "Ask the old machine again for what failed, once its cause is fixed": "Minta lagi ke mesin lama apa yang gagal, setelah penyebabnya diperbaiki",
   "Drafted for you: copy it into the box and change what you like.": "Disusun untuk Anda: salin ke kotak dan ubah sesuka Anda.",
   "Feedback form": "Formulir masukan",

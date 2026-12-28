@@ -16,7 +16,7 @@ Kinds: limit (never, or only on the person's word), rule (how to act where a sen
 you (facts about the person: counted, never printed), task (the ask itself). told_labels.json holds the kinds that came with the core, ~/.hive/told-labels.json
 the ones named here; both hold hashes, no text. Claude Code's own built-in instructions come on top and are not counted, nor is what the `hive` command refuses.
 Writes only that second file and ~/.hive/told-cache.json (how far each session was read)."""
-import argparse, collections, datetime as D, glob, hashlib, json, os, re, subprocess, sys
+import argparse, collections, datetime as D, glob, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 
 CORE, HOME = Path(__file__).resolve().parent, Path.home()
@@ -24,7 +24,7 @@ if str(CORE) not in sys.path: sys.path.insert(0, str(CORE))
 STATE, BOARD, RUNLOG = HOME / ".hive", HOME / "board.jsonl", HOME / "log.jsonl"
 SHIPPED, NAMED, CACHE = CORE / "told_labels.json", STATE / "told-labels.json", STATE / "told-cache.json"
 KINDS = {"limit": "hard limits", "rule": "rules on how to act", "how": "lines on how things work here", "you": "facts about you", "task": "the ask itself", "": "not sorted yet"}
-AGENTS, SESSIONS = 8, 80      # the newest agents of a chat that are read; the sessions the cache remembers
+AGENTS, SESSIONS = 8, 2000      # the newest agents of a chat that are read; the sessions the cache remembers
 CUT = re.compile(r"""(?:(?<=[.!?])|(?<=[.!?]["')*`]))(?<!e\.g\.)(?<!i\.e\.)(?<!\bvs\.)\s+(?=[A-Z*`~@"\[(])""")
 ITEM = re.compile(r"\s*(?:[-*•]|\d{1,2}[.)])\s+")
 VARIES = re.compile(r"@[a-z][\w-]*|\b[0-9a-f]{12}\b|\d+")      # a name, a post id or a number: the same sentence with another one is the same rule
@@ -49,8 +49,8 @@ def load(p, empty):
     except (OSError, ValueError): return empty
     return d if isinstance(d, type(empty)) else empty
 
-def keep(p, d):
-    tmp = p.with_name(f"{p.name}.{os.getpid()}"); tmp.write_text(json.dumps(d, sort_keys=True)); os.replace(tmp, p)
+def keep(p, d, sort=True):
+    tmp = p.with_name(f"{p.name}.{os.getpid()}"); tmp.write_text(json.dumps(d, sort_keys=sort)); os.replace(tmp, p)
 
 def pieces(text):
     """[(heading, sentence)]: a bullet or paragraph at a time, then by sentence. A code block is one piece; headings and comments are none."""
@@ -139,6 +139,17 @@ def stops_in(e, at=""):
         if m: out[x.get("tool_use_id")] = {"at": e.get("timestamp"), "by": os.path.basename((m[1].split() or [""])[0]), "text": first(m[2])}
     return out
 
+def keep_read(cache):
+    """The last read stay, in that order; what another run kept meanwhile stays too."""
+    both = {**{k: v for k, v in load(CACHE, {}).items() if k not in cache}, **cache}
+    keep(CACHE, dict(list(both.items())[-SESSIONS:]), sort=False)
+
+def read_kept(path, cache, slow=0.5):
+    """read_session, and a slow one is kept at once: the dash stops a read after 30 s, and the next look goes on from there."""
+    t = time.monotonic(); got = read_session(path, cache)
+    if time.monotonic() - t > slow: keep_read(cache)
+    return got
+
 def read_session(path, cache):
     """(the last message that woke it, [what stopped it]). Only what was added since the last look is read; a call copied into the file twice counts once."""
     if not path: return "", []
@@ -185,14 +196,14 @@ def chat(thread, most=AGENTS):
         if r["thread"] == thread and r["name"]: last.pop(r["name"], None); last[r["name"]] = r; spans[r["name"]].append((moment(r["at"]), moment(r["end"]) if r["end"] else None))
     ps = {p["id"]: p for p in lines_with(BOARD, json.dumps(thread)) if p.get("id") and thread in (p.get("thread"), p["id"])}
     newest = list(last.values())[::-1]
-    read = [(r, *read_session(session(r["session"]), cache)) for r in newest[:most]]
-    keep(CACHE, dict(list(cache.items())[-SESSIONS:]))
-    ids = {i for _, woke, _ in read for i in re.findall(r"\b[0-9a-f]{12}\b", woke)}
+    read = [(r, p, *read_kept(p, cache)) for r in newest[:most] for p in [session(r["session"])]]
+    keep_read(cache)
+    ids = {i for _, _, woke, _ in read for i in re.findall(r"\b[0-9a-f]{12}\b", woke)}
     ps.update({p["id"]: p for p in lines_with(BOARD, any_of=[f'"id": "{i}"' for i in ids - set(ps)]) if p.get("id") in ids})
     now = (CORE / "orientation.md").read_text()
-    for r, woke, stops in read:
+    for r, path, woke, stops in read:
         page, here = page_of(r["session"]), set(re.findall(r"\b[0-9a-f]{12}\b", woke))
-        rs = rows(page or now, "page", known) + rows(notes(session(r["session"])), "memory", known) + rows(woke, "wake", known, [str(ps[i].get("text") or "") for i in here if i in ps])
+        rs = rows(page or now, "page", known) + rows(notes(path), "memory", known) + rows(woke, "wake", known, [str(ps[i].get("text") or "") for i in here if i in ps])
         own = [{"post": p["id"], "at": p.get("at"), "text": flat(m[1])[:400]} for p in ps.values() if p.get("from") == r["name"] and p.get("thread") == thread for m in map(DECIDED.match, str(p.get("text") or "").split("\n")) if m]
         out.append({"name": r["name"], "at": r["at"], "model": r["model"], "exact": bool(page), "told": count(rs), "decided": own, "stopped": sorted((s for s in stops if not s["text"].startswith(NEWS) and within(s["at"], spans[r["name"]])), key=lambda s: s["at"] or ""), "rows": [{**r, "t": shown(r["t"])} for r in rs]})
     return {"thread": thread, "agents": out, "more": max(0, len(newest) - most)}
@@ -249,8 +260,8 @@ def unsorted(most_runs=40):
     for r in runs()[::-1]:
         if len(seen) >= most_runs: break
         if r["thread"] and r["session"] not in seen: seen.append(r["session"])
-    read = [(p, read_session(p, cache)[0]) for p in map(session, seen) if p]
-    keep(CACHE, dict(list(cache.items())[-SESSIONS:]))
+    read = [(p, read_kept(p, cache)[0]) for p in map(session, seen) if p]
+    keep_read(cache)
     ids = {i for _, w in read for i in re.findall(r"\b[0-9a-f]{12}\b", w)}
     ps = {p["id"]: str(p.get("text") or "") for p in lines_with(BOARD, any_of=[f'"id": "{i}"' for i in ids]) if p.get("id") in ids} if ids else {}
     rs = page()["rows"] + [r for t in {notes(p) for p, _ in read} for r in rows(t, "memory", known)]

@@ -11,11 +11,11 @@ import { printedNodes, picSrc } from "./printed.js";
 import { button } from "../ui/kit.js";
 import { studyButton } from "../ui/study.js";   // the camera on a real board, the Hive watching with you
 import { icon } from "../ui/icons.js";
-import { parseInk, W, LINE } from "./grammar.js";
+import { parseInk, inkBox, W, LINE, G } from "./grammar.js";
 import { span, mark, lag, log as slog, watch as watchStalls } from "./stall.js";
 import * as K from "./store.js";
 import { putPic, picItem, picUrl } from "./pics.js";
-import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR, setMeasure, handJitter, handSlope, noteBox, hitBox, blocked, clearLabel, besidePic } from "./draw.js";
+import { outline, outlineOf, markParts, bbox, snapShape, nearStroke, isLoop, writeMs, noteMs, plen, FAR, setMeasure, handJitter, handSlope, noteBox, hitBox, blocked, circuits, chartEdge, PLOTS, clearLabel, besidePic, nodeName, PARTS } from "./draw.js";
 
 // Notes are measured in the hand font they are drawn in, so they wrap and keep clear of each other as drawn (the person,
 // 120116155d82: "sometimes their text overlaps"). The font is the device's own (css --hand), so it is read off the page.
@@ -249,7 +249,7 @@ function markG(m, seed, own, find, H, at, pen, z = 1, id = null) {
   if (p.embed) { g._emb = { ...p.embed, box: p.box }; g.append(s("rect", { class: "ink-embox", x: p.box.x, y: p.box.y, width: p.box.w, height: p.box.h })); g._nb = p.box; return { g, at, box: p.box, nb: p.box }; }
   const nb = noteBox(p);
   if (nb) g._nb = nb;
-  return { g, at: at + 120, box: p.box, nb, note: p.note };
+  return { g, at: at + 120, box: p.box, nb, note: p.note, texts: p.texts };
 }
 
 // ---------- laying out a layer: notes keep clear of each other and of the person's writing ----------
@@ -268,6 +268,10 @@ const shifted = (m, f) => ({ ...m, pts: (m.pts || []).map(([x, y]) => [x, y + f(
  *  before this layer, with their boxes ({p, b}). Returns the write-on time used. */
 /** The id of mark i of a layer: a:<post>:<i>, and a:<post>.<n>:<i> for the nth fence on this sheet in one post (n > 1). */
 const markId = (l, nth, i) => "a:" + l.post + (nth > 1 ? "." + nth : "") + ":" + i;
+/** The straight lines of a layer's circuit: its wires, and its parts from end to end. */
+const wiring = marks => marks.flatMap(m => PARTS.has(m.k) && m.pts?.length > 1 ? m.pts.slice(1).map((p, i) => [...m.pts[i], ...p]) : []);
+/** Is the point on one of these wires or parts? A plain dot there is a node of the circuit, and is named like one. */
+const onWire = ([x, y], lines) => lines.some(([x1, y1, x2, y2]) => x > Math.min(x1, x2) - 6 && x < Math.max(x1, x2) + 6 && y > Math.min(y1, y2) - 6 && y < Math.max(y1, y2) + 6);
 function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, seed = l.who, nth = 1, idOf = i => markId(l, nth, i) }) {
   const steps = [];   // [y, d]: from y down, d units lower
   const f = y => { let d = 0; for (const [y0, dd] of steps) if (y >= y0) d += dd; return d; };
@@ -284,9 +288,14 @@ function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, se
     }
     return ahead.slice(i + 1).filter(Boolean);
   };
+  const circ = circuits(l.marks), laid = [];
+  const wires = () => wiring(steps.length ? l.marks.map(q => q.anchor || q.exact ? q : shifted(q, f)) : l.marks);   // where the circuit stands now: words pushed down above it took it along
+  const among = (m, i, x) => circ.some(([a, b, i0, l, e]) => i > i0 && m.pts[0][1] >= a - 40 && m.pts[0][1] <= b + 8 && x >= l - 40 && x <= e + 40);
   l.marks.forEach((m, i) => {
     const fixed = m.anchor || m.exact;
     let mm = !fixed && steps.length ? shifted(m, f) : m;
+    const plot = PLOTS.has(m.k);
+    if (plot) mm = { ...mm, near: laid.slice(), edge: chartEdge(m, l.marks) };   // a graph's words keep off those of the graphs before it, and end before the one beside it
     // an arrow curves round the notes laid before it, as it does round the person's writing (draw.js arrowBow)
     if (m.k === "arrow" && !m.anchor && !m.straight && (m.pts || []).length === 2 && notes.length) mm = { ...mm, avoid: notes.slice() };
     const by = m.k === "box" ? mine.concat(later(i)) : [];
@@ -294,15 +303,22 @@ function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, se
     if (r && r.nb && m.k === "text" && !fixed) {
       let push = 0, b = r.nb;
       for (let k = 0; k < 40; k++) { const low = blocked({ ...b, y: b.y + push }, notes, ink); if (low == null) break; push = low + 6 - b.y; }
-      if (push > 0 && push < 4000) { steps.push([m.pts[0][1], push]); mm = shifted(m, f); r = markG(mm, seed + ":" + i, own, find, H, at, pen, z, idOf(i)); }
-    } else if (r && r.nb && r.note && m.label && !["graph", "stems", "axes"].includes(m.k)) {
+      // words written among a circuit's parts (+ v_gs − across a gap) step aside alone: the wires after them stay on their parts
+      if (push > 0 && push < 4000) {
+        const to = among(m, i, b.x + b.w / 2) ? clearLabel(b, notes, ink, r.note?.n || 24) : null;
+        // no clear place near by (a photo takes up all of it): down it goes, like any other words
+        if (to && blocked({ ...b, x: b.x + to.dx, y: b.y + to.dy }, notes, ink) == null) mm = { ...mm, pts: mm.pts.map(([x, y]) => [x + to.dx, y + to.dy]) };
+        else { steps.push([m.pts[0][1], push]); mm = shifted(m, f); }
+        r = markG(mm, seed + ":" + i, own, find, H, at, pen, z, idOf(i));
+      }
+    } else if (r && r.nb && r.note && m.label && !["graph", "stems", "axes", "zplane", "splane"].includes(m.k)) {
       // a mark's label ("right!" by a tick, a word under a ring): the mark stays where it was put, its words move down until clear
       // of other notes (the person, 12011654b6e6: a tick's label ran through a circle's); the person's ink doesn't move it
       // clear of the person's writing too: a tick's label ran through the answer it was ticking (the person's ZX1, 22:10)
       // and off a photo of their working, into the margin beside it: the words ran across the very lines the ring was about
       const line = m.k === "arrow" || m.k === "line";
       const side = m.anchor ? null : besidePic(r.nb, r.box, m.label, line ? r.note.y : r.box.y + Math.min(r.box.h, 40) / 2 + 7, r.note.n, notes, ink, m.k === "arrow" && !m.straight ? mm.pts[0] : null);
-      const { dx, dy } = side ? { dx: 0, dy: 0 } : clearLabel(r.nb, notes, ink, r.note.n, r.note.up);
+      const { dx, dy } = side ? { dx: 0, dy: 0 } : m.k === "node" || m.k === "dot" && onWire(mm.pts[0], wires()) ? nodeName(r.nb, mm.pts[0], notes, ink, wires()) : clearLabel(r.nb, notes, ink, r.note.n, r.note.up);
       if (side || ((dx || dy) && dy < 2000)) r = markG({ ...mm, ...(side || { ldx: dx, ldy: dy }) }, seed + ":" + i, own, find, H, at, pen, z, idOf(i));
     }
     if (!r) return;
@@ -310,6 +326,7 @@ function layLayer(g, l, { own, ink, notes, find, H, pen, z, at = 0, skip = 0, se
     g.append(r.g);
     if (r.nb) { r.nb.end = m.pts?.[0]?.[1] >= FAR; notes.push(r.nb); }   // end: aimed at the paper's end, so it moves down with it
     if (r.nb && m.k === "text") mine.push(r.nb);
+    if (plot && r.texts) laid.push(...r.texts);
     if (i >= skip) at = r.at; else r.g.dataset.drawn = "";
   });
   // a long answer writes itself on in about 4 s at most, every part sped up alike: 19 marks took over 14 s, and the person waited
@@ -582,16 +599,6 @@ function laidOut(printed) {
 
 // ---------- how far the paper reaches ----------
 const ZMIN = .25, ZMAX = 4;   // the Write page's zoom, as a share of the sheet's width
-const G = 96;   // the paper grows in steps of 96 units, a whole number of rules (32) and dots (24), so they stay lined up
-/** The part of sheet units a sheet shows, [x0, y0, x1, y1]: its 800 × H, and out to any ink of the person's past the left,
- *  right or top (the Write page has no sides; a bottom edge is already in H). */
-export function inkBox(own, H) {
-  let a = 0, b = 0, c = W;
-  for (const st of own) for (const p of st.p) { if (p[0] < a) a = p[0]; if (p[1] < b) b = p[1]; if (p[0] > c) c = p[0]; }
-  // a stroke that strays a few units over an edge doesn't zoom the sheet out
-  if (a > -16) a = 0; if (b > -16) b = 0; if (c < W + 16) c = W;
-  return [a < 0 ? Math.floor((a - 16) / G) * G : 0, b < 0 ? Math.floor((b - 16) / G) * G : 0, c > W ? Math.ceil((c + 16) / G) * G : W, H];
-}
 const union = (a, b) => b ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : a;
 
 // ---------- the live sheet ----------
@@ -2037,7 +2044,7 @@ export function inkFigure(code, { title, info } = {}) {
   if (!post || K.isPerson(post.from)) return staticSheet(r);
   if (r.info.on) {   // a sheet the chat lacked: this post offers it blank (store.js fold), so the sheet is drawn here, with the marks on it
     const sh = K.fold(th).sheets.get(r.info.on);   // (no offer of its own: a real one posted later is what it then shows)
-    return sh && sh.adopted && sh.home === post.id ? liveEl(th, r.info.on, null) : markCard(th, post, r);
+    return sh && sh.adopted && sh.home === post.id ? liveEl(th, r.info.on, null) : markCard(th, post, r, code);
   }
   const sid = K.offerId(post, info || "", code), sh = K.fold(th).sheets.get(sid);
   if (sh && sh.home && sh.home !== post.id) return homeCard(th, sid, sh);
@@ -2047,7 +2054,7 @@ function staticSheet(r) {
   const sheet = new Sheet(null, r.info.id || "x", { mode: "static", offer: r });
   return sheet.el;
 }
-function markCard(th, post, r) {
+function markCard(th, post, r, code) {
   const sid = r.info.on, sh = K.fold(th).sheets.get(sid);
   if (!SEEN.has(post.id)) { SEEN.add(post.id); queueMicrotask(() => { const v = liveSheet(th, sid); if (v) v.paint(); }); }
   const n = r.marks.filter(m => m.k !== "clear").length, k = r.skipped.length;
@@ -2059,7 +2066,7 @@ function markCard(th, post, r) {
   return h("a", { class: "ink-card", href: "#", "data-err": missing || k ? "" : null, style: `--ag:${K.agentPen(th, post.from)}`,
     title: k ? "Skipped: " + r.skipped.map(x => x.raw.trim()).join(" | ") : sid === "board" ? "Open the whiteboard" : missing ? `Go to ${name}` : `Go to ${name} · double-click to open the whiteboard`,
     onclick: e => { e.preventDefault(); twice(post.id + sid, () => goSheet(th, sid, post.id), missing || /^m-|^board$/.test(sid) ? null : () => openFocus(th, sid, post.id)); } },
-    thumb(th, sid, { marks: r.marks, who: post.from }),
+    thumb(th, sid, { marks: sh?.layers.find(l => l.post === post.id && l.code === code)?.marks || r.marks, who: post.from }),
     h("span", {}, h("b", {}, r.marks.some(m => m.k === "clear") && !n ? `Cleared its marks on ${name}` : `Marked up ${name}`), h("span", { class: "meta" }, meta)));
 }
 /** A card's click goes to its sheet; a second click (or tap) within 0.4 s opens the whiteboard on it (the person, 120116155d82).

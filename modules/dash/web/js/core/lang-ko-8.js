@@ -104,7 +104,7 @@ export default {
   "Save as": "다른 이름으로 저장",
   "Save as new version": "새 버전으로 저장",
   "Save this document": "이 문서 저장",
-  "Searching the knowledge base": "지식 베이스 검색 중",
+  "Searching memory": "메모리 검색 중",
   "Full mode has ended. Sign in again, then try once more.": "전체 모드가 종료되었습니다. 다시 로그인한 뒤 한 번 더 시도하세요.",
   "Full mode has ended, so this isn't saved. What you typed is kept: sign in again, then save it.": "전체 모드가 종료되어 저장되지 않았습니다. 입력한 내용은 그대로 있습니다. 다시 로그인한 뒤 저장하세요.",
   "Full mode has ended. Sign in again, then press the lock.": "전체 모드가 종료되었습니다. 다시 로그인한 뒤 자물쇠를 누르세요.",

@@ -7,15 +7,16 @@ small text files are matched against each focus's name, aim, card and recent thr
 For up to 2 foci it prints the card and the newest threads in it, with the person's latest words in each. Below that, every chat the
 person wrote in lately, one title a row: the agent sees by meaning which one is on its subject, where shared words missed it (12231156241b).
 
-  livectx.py --post ID [--for NAME] [--agents] [--files] [--at EPOCH] [--debug]   the block for the start prompt, or nothing
+  livectx.py --post ID [--for NAME] [--agents] [--files] [--asks] [--at EPOCH] [--debug]   the block for the start prompt, or nothing
 --agents takes a brief by another agent too: the chat's own focus and those of the chats the brief names, never its words (pick_named).
 --files adds the files the person already sent in those chats, so nobody asks for one twice.
+--asks puts one more part on top when the post is about to change a page they have asked about before: the `hive asks about NAME` to run first (askhint.py).
 --at replays a past start: focus records and posts after it don't exist yet, and nothing is logged.
 Stdlib only (tesseract and pdftotext are used when present). The starter runs it on a fresh start with a time limit, and a failure
 here only means no block."""
 import argparse, collections, concurrent.futures, datetime as dt, json, math, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import kb, focus, memory, zone
+import askhint, asks, kb, focus, memory, zone
 
 CAP_FILES, FILE_DAYS = 6, 21   # the person's own files named in the block: the newest, as far back as a word profile looks
 AGENT = re.compile(r"[a-z][0-9a-f]{4}")   # an agent's own name; a timer's or a script's post ("status-timer", "postland") is a fixed brief, not a subject
@@ -471,12 +472,20 @@ def withheld(a, t0, why):
         with open(LOG, "a") as f: f.write(json.dumps({"at": t0, "post": a.post, "who": a.who, "withheld": why}) + "\n")
     except OSError: pass
 
+def asked_before(mine, t):
+    """[(name, how many asks are about it)] for what these posts are about to change, from the asks there were at t. An ask one of these posts made itself is no old one."""
+    ids = {p["id"] for p in mine}; out = {}
+    items = {i: e for i, e in asks.ledger().items() if e.get("post") not in ids and stamp(e.get("when") or e.get("at") or 0) <= t}
+    for p in mine: out = {**dict(askhint.named(said_words(p), items, not memory.from_person(p))), **out}
+    return list(out.items())[:askhint.NAMES]
+
 def main():
     ap = argparse.ArgumentParser(prog="livectx")
     ap.add_argument("--post", action="append", required=True); ap.add_argument("--for", dest="who")
     ap.add_argument("--agents", action="store_true", help="a post by one of this hive's agents counts too, not only the person's")
     ap.add_argument("--files", action="store_true", help="also name the files the person already sent in the chats shown")
-    ap.add_argument("--early", action="store_true", help="print the kept chat list first, then a line with END_EARLY, then the full block (the starter's way)")
+    ap.add_argument("--asks", action="store_true", help="also name the page the post is about to change, with the hive asks about to run first")
+    ap.add_argument("--early", action="store_true", help="print each part that is ready early, with END_EARLY after it, then the full block (the starter's way)")
     ap.add_argument("--at", type=float); ap.add_argument("--debug", action="store_true"); a = ap.parse_args()
     t0 = time.time(); t = a.at or t0
     posts = board_tail(t + 1); ids = set(a.post)
@@ -487,6 +496,12 @@ def main():
     if not mine: return
     if a.who and memory.tainted([(a.who, None)], step=True): return withheld(a, t0, "agent")   # nor to one an outside post reached before, whoever wakes it now
     if a.early: print(early(t) + "\n" + END_EARLY, flush=True)   # after the checks above, never before them
+    found, broke = [], None
+    if a.asks:
+        try: found = asked_before(mine, t)
+        except Exception as e: broke = repr(e)[:200]   # the rest of the block still comes, and the log says why this part didn't
+    before = askhint.hint(found)
+    if a.early and before: print(before + "\n" + END_EARLY, flush=True)
     qtext = ["\n".join(str(p.get("text") or "") for p in mine), file_text(mine)]
     recs = focus.records()
     if a.at: recs = [r for r in recs if stamp(r.get("at") or 0) <= t]
@@ -495,10 +510,10 @@ def main():
     of, (home, briefed, walled) = focus.focus_finder(st, posts), walls(st, recs, posts, thread_of(mine[0]))
     shut = lambda x: walled(x) or of(x) in briefed   # of() looks further up than walled(): a group chat's grandchild
     out = block(hits, of, shut, posts, mine, t, a.files)
-    if out: print(out)
+    if before or out: print("\n\n".join(x for x in (before, out) if x))
     if a.at: return
     if CHATS_HEAD in out and not any(f.get("brief") and f["id"] in (home, of(thread_of(mine[0]))) for f in st["foci"]): keep(out[out.index(CHATS_HEAD):], t0)
-    rec = {"at": t0, "post": a.post, "who": a.who, "foci": [h[0]["id"] for h in hits], "score": [h[3] for h in hits], **({"agents": True} if a.agents else {}), "named": names(out), "ms": int((time.time() - t0) * 1000)}
+    rec = {"at": t0, "post": a.post, "who": a.who, "foci": [h[0]["id"] for h in hits], "score": [h[3] for h in hits], **({"agents": True} if a.agents else {}), "named": names(out), **({"asks": [n for n, _ in found]} if found else {}), **({"asks_error": broke} if broke else {}), "ms": int((time.time() - t0) * 1000)}
     try:
         with open(LOG, "a") as f: f.write(json.dumps(rec) + "\n")
     except OSError: pass

@@ -257,7 +257,7 @@ function crumbs(path) {
   const parts = path ? path.split("/") : [];
   if (!parts.length) return null;   // at the top the page's own title says where you are (the person, 2026-11-04, post 110401017e29)
   return h("nav", { class: "kb-crumbs", "aria-label": "Where you are" },
-    h("a", { href: href("knowledge"), "data-key": "home" }, "Knowledge"),
+    h("a", { href: href("knowledge"), "data-key": "home" }, "Memory"),
     parts.flatMap((p, i) => [h("span", { "aria-hidden": "true", "data-key": "s" + i }, "/"),
       i === parts.length - 1 ? h("span", { "aria-current": "page", "data-key": "c" + i }, p) : h("a", { href: open(parts.slice(0, i + 1).join("/")), "data-key": "c" + i }, p)]));
 }
@@ -416,7 +416,7 @@ function sideBody(path, ctx) {
 function fileHead(d, ctx) {
   const name = projectOf(d.path), isMd = d.type === "md", views = viewsOf(d), txt = isMd || d.type === "text", raw = "/api/kb/raw?path=" + encodeURIComponent(d.path);
   return h("header", { class: "kb-h" },
-    h("a", { class: "btn kb-back", href: open(parent(d.path)), "data-kind": "quiet", "data-size": "s" }, icon("chevron-left"), parent(d.path).split("/").pop() || "Knowledge"),
+    h("a", { class: "btn kb-back", href: open(parent(d.path)), "data-kind": "quiet", "data-size": "s" }, icon("chevron-left"), parent(d.path).split("/").pop() || "Memory"),
     h("div", { class: "kb-hcrumbs" }, crumbs(d.path)),
     h("h1", { class: "kb-t" }, d.name),
     h("p", { class: "meta" }, h("code", null, "~/" + d.path), d.size != null ? ` · ${bytes(d.size)}` : "", " · changed ", h("span", { title: stamp(d.t * 1e3) }, ago(d.t * 1e3))),
@@ -469,18 +469,18 @@ addEventListener("keydown", e => {
 });
 export default {
   title: a => { const { path } = parse(a); if (!path) return null; let p = path; try { p = decodeURIComponent(path); } catch (e) {} return p.replace(/\/+$/, "").split("/").pop(); },   // the tab's title (app.js where): the file or folder open, by its path
-  id: "knowledge", label: "Knowledge", about: "notes, modules, scripts and files", tab: () => !!S.app.app && can("files"),
+  id: "knowledge", label: "Memory", about: "notes, modules, scripts and files", tab: () => !!S.app.app && can("files"),
   enter(ctx) { if (can("files")) refresh(ctx); },
   poll: { every: 30000, run(ctx) { if (can("files")) refresh(ctx); } },
   render(ctx) {
     // Full mode ended while a plan was being written: the page keeps the editor, with what was typed and the way back beside Save (WCAG 3.3.1, 2.2.5).
-    if (!can("files")) return K.edit && K.edit.lost ? h("div", { class: "page", "data-width": "narrow", "data-key": "kb-lost" }, h("div", { class: "kb-note" }, editor(ctx))) : needFull("Knowledge");
+    if (!can("files")) return K.edit && K.edit.lost ? h("div", { class: "page", "data-width": "narrow", "data-key": "kb-lost" }, h("div", { class: "kb-note" }, editor(ctx))) : needFull("Memory");
     // A plan typed before full mode ended comes back in its editor after the sign-in, on the page it was written on (store.js keep).
     const back = kept("plan");
     if (back && !K.edit && !K.back && back.at === parse(ctx.arg).path) { K.back = true; K.edit = { at: back.at, name: String(back.name || ""), isNew: !!back.isNew, text: String(back.text || ""), version: back.version ?? null, say: KEPT_NOTE + " Press Save to keep it, or Close to drop it." };
       if (back.conflict) Object.assign(K.edit, { conflict: true, version: null, say: CONFLICT, tone: "bad" }); }
     const { path, line } = parse(ctx.arg), d = path ? K.seen.get(path) : null, isFile = !!d && d.type !== "dir", editing = K.edit && K.edit.at === path;
-    const find = (kbd = "/") => h("label", { class: "kb-q" }, icon("search"), input({ type: "search", value: K.q, placeholder: matchMedia("(max-width: 699px)").matches ? "Search the knowledge base" : "Search everything: notes, files, posts", "aria-label": "Search the knowledge base", "data-kb-all": "", autocomplete: "off", oninput: (e, n) => { K.q = n.value; K.qPath = path; search(ctx); ctx.update(); } }), kbd ? h("kbd", null, kbd) : null);   // the phone has no "/" key to show
+    const find = (kbd = "/") => h("label", { class: "kb-q" }, icon("search"), input({ type: "search", value: K.q, placeholder: matchMedia("(max-width: 699px)").matches ? "Search memory" : "Search everything: notes, files, posts", "aria-label": "Search memory", "data-kb-all": "", autocomplete: "off", oninput: (e, n) => { K.q = n.value; K.qPath = path; search(ctx); ctx.update(); } }), kbd ? h("kbd", null, kbd) : null);   // the phone has no "/" key to show
     const searching = K.q.trim().length >= 2 && K.qPath === path;
     const side = h("nav", { class: "kb-side", "aria-label": "Files" },
       h("div", { class: "kb-top" },
@@ -494,9 +494,9 @@ export default {
     const main = h("div", { class: "kb-main", "data-key": "main" }, editing ? null : box,
       editing ? h("div", { class: "kb-note" }, editor(ctx))
         : K.q.trim().length >= 2 && K.qPath === path ? resultsView()
-        : !path ? h("div", { class: "kb-note", "data-key": "home" }, h("header", { class: "kb-h kb-home-h" }, h("h1", { class: "kb-t" }, "Knowledge"), h("p", { class: "meta" }, "What the Hive has written down and built. Read-only, except project plans."), lookA() ? shelves() : null),
+        : !path ? h("div", { class: "kb-note", "data-key": "home" }, h("header", { class: "kb-h kb-home-h" }, h("h1", { class: "kb-t" }, "Memory"), h("p", { class: "meta" }, "What the Hive has written down and built. Read-only, except project plans."), lookA() ? shelves() : null),
           kbChat(ctx), homeSections(ctx))
-        : K.failed.has(path) ? h("div", { class: "kb-note", "data-key": "gone" }, h("a", { class: "btn kb-back", href: open(parent(path)), "data-kind": "quiet", "data-size": "s" }, icon("chevron-left"), parent(path).split("/").pop() || "Knowledge"), empty(K.failed.get(path) === "404" ? `~/${path} isn't here, or isn't shown here. Dotfiles and anything named like a key stay hidden.` : `Couldn't read ~/${path}.`, { kind: K.failed.get(path) === "404" ? "empty" : "error" }))
+        : K.failed.has(path) ? h("div", { class: "kb-note", "data-key": "gone" }, h("a", { class: "btn kb-back", href: open(parent(path)), "data-kind": "quiet", "data-size": "s" }, icon("chevron-left"), parent(path).split("/").pop() || "Memory"), empty(K.failed.get(path) === "404" ? `~/${path} isn't here, or isn't shown here. Dotfiles and anything named like a key stay hidden.` : `Couldn't read ~/${path}.`, { kind: K.failed.get(path) === "404" ? "empty" : "error" }))
         : !d ? h("div", { class: "kb-none", "data-key": "wait" }, empty("Reading…", { kind: "loading" }))
         : [kbChat(ctx, { compact: true, cur: path }), isFile ? fileView(d, line, ctx) : folderView(d, ctx)]);
     const want = `${path}::${line}`;

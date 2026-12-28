@@ -13,7 +13,7 @@ die() { tick_stop; line_end; DIED="$*"; echo "hive: $*" >&2; [ "$BEGUN" = 1 ] ||
 
 # What you see: one numbered line per step, a dot every few seconds while it works. What the commands print goes to fd 3, a log, and it's shown when something fails.
 # HIVE_INSIDE=1: another installer is around this one (Windows, Mac) and has its own steps and ending, so this prints plain lines, and NOTE: on what it should show.
-OPEN=0; HELD=""; TICK=""; STEP=0; STEPS=0; LOG=""; INSIDE=${HIVE_INSIDE:-}; OLD_SAID=""; NOW=""; DIED=""; TAG=""; BEGUN=0
+OPEN=0; HELD=""; TICK=""; STEP=0; STEPS=0; LOG=""; INSIDE=${HIVE_INSIDE:-}; OLD_SAID=""; NOW=""; DIED=""; TAG=""; BEGUN=0; WHY=""
 # -9: a step that fails at once stops its dots before their shell has let go of the TERM trap, and a plain kill is lost there: wait then never ends.
 tick_stop() { [ -z "$TICK" ] || { kill -9 "$TICK" 2>/dev/null; wait "$TICK" 2>/dev/null || true; TICK=""; }; }
 line_end() {
@@ -151,11 +151,26 @@ step_ping() {
   case "$1" in
     0) how='done'; [ "${UPD:-}" != 1 ] || how=updated ;;
     130) how=stopped ;;
-    *) how=failed-$(printf %s "${NOW:-before the steps}" | tr 'A-Z' 'a-z' | tr -cs 'a-z0-9' '-' | cut -c1-40 | sed 's/^-*//; s/-*$//') ;;
+    *) how=failed-${WHY:+setting-up-$WHY}; [ -n "${WHY:-}" ] || how=failed-$(printf %s "${NOW:-before the steps}" | tr 'A-Z' 'a-z' | tr -cs 'a-z0-9' '-' | cut -c1-40 | sed 's/^-*//; s/-*$//') ;;
   esac
   curl -fsS -m 5 -o /dev/null "$STEP_URL/$fam/$how" </dev/null >/dev/null 2>&1 || true
 }
 
+# Why the setup step stopped, as one of these fixed words for step_ping. Nothing of what was printed is sent.
+setup_why() {
+  [ -s "$LOG" ] || return 0
+  said=$(tail -n 15 "$LOG")
+  case "$said" in
+    *"files or ~/.ssh"*) WHY=files ;;
+    *"Claude Code didn't install"*) WHY=claude ;;
+    *"is the disk full?"* | *"No space left"*) WHY=disk ;;
+    *"already in a git repo"*) WHY=repo ;;
+    *"couldn't give "*" a port"*) WHY=port ;;
+    *"not found on PATH"*) WHY=tools ;;
+    *"no systemctl"* | *"Failed to connect to "*bus*) WHY=systemd ;;
+    *) WHY=other ;;
+  esac
+}
 # A command as the new Hive's account, in its own home.
 in_hive() {
   if [ "$OWN" = 1 ]; then env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME -u CLAUDE_CONFIG_DIR HOME="$H" PATH="$H/.local/bin:$PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" sh -c "$1"
@@ -636,7 +651,13 @@ $NOROOT"
   # install.sh refuses an account with other things in it, because the agents would have full rights to them. Looked at here, before anything is put in it. With an old Hive in it, old_preflight has.
   if [ "$OLD_A" != "$U" ] && [ -n "$UH" ]; then
     NOW="account in use"
-    if [ -n "$($ROOT sh -c "$(others_in "$UH")" 2>/dev/null </dev/null)" ] || $ROOT test -e "$UH/.ssh"; then
+    # An account an earlier run of this made (install.sh writes it down, root-only) has nobody's own files in it, whatever the system put there.
+    made=$(cat "${HIVE_MADE:-/var/lib/hive/made}/$U" 2>/dev/null || true)
+    { [ -n "$made" ] && [ "$made" = "$($ROOT stat -c '%u:%i:%W' "$UH" 2>/dev/null </dev/null)" ]; } || made=""
+    # Or it was stopped while making it: the time from just before is in USER.new, and the home was born within two minutes of it (making_here in install.sh).
+    t=$(cat "${HIVE_MADE:-/var/lib/hive/made}/$U.new" 2>/dev/null || true); b=$($ROOT stat -c %W "$UH" 2>/dev/null </dev/null || true)
+    case "$t$b" in "$t" | "$b" | *[!0-9]*) ;; *) if [ "$b" -ge "$t" ] && [ "$b" -le $((t + 120)) ]; then made=new; fi ;; esac
+    if { [ -z "$made" ] && [ -n "$($ROOT sh -c "$(others_in "$UH")" 2>/dev/null </dev/null)" ]; } || $ROOT test -e "$UH/.ssh"; then
       die "this machine already has an account called $U, with ~/.ssh or other files in it, and the Hive's agents would have full rights to them. Nothing changed. Give the Hive another name, and it makes a new account for itself:
   curl -fsSL https://hivelab.ca/install.sh | HIVE_USER=myhive sh
 $NOROOT"
@@ -651,7 +672,7 @@ $NOROOT"
   clone
   old_remove
   step "Setting up the Hive, Claude Code and Codex (a few minutes)"
-  quietly $ROOT env HIVE_PLAIN=1 HIVE_HOST="${HIVE_HOST:-}" HIVE_SETUP_CHECKIN="${HIVE_SETUP_CHECKIN:-}" HIVE_APP_KEY="$(app_key)" ${HIVE_WORD_DIR:+HIVE_WORD_DIR="$HIVE_WORD_DIR"} "$T/hive/install.sh" "$U" || die "setting up the Hive didn't finish. Run the same line again: it carries on from where it stopped"
+  quietly $ROOT env HIVE_PLAIN=1 HIVE_HOST="${HIVE_HOST:-}" HIVE_SETUP_CHECKIN="${HIVE_SETUP_CHECKIN:-}" HIVE_APP_KEY="$(app_key)" ${HIVE_WORD_DIR:+HIVE_WORD_DIR="$HIVE_WORD_DIR"} ${HIVE_MADE:+HIVE_MADE="$HIVE_MADE"} "$T/hive/install.sh" "$U" || { setup_why; die "setting up the Hive didn't finish. Run the same line again: it carries on from where it stopped"; }
   say_id
   old_import "$U" "$(getent passwd "$U" | cut -d: -f6)"
   ending "The Hive is installed." new

@@ -517,9 +517,11 @@ function copiesOf(p) {
 }
 export function relayLine(p) {
   const out = [];
-  if (p.relay_of) { const o = S.byId[p.relay_of], m = /in thread (\S+) \(/.exec(String(p.text || "")), from = (o && o.th) || (m && m[1]); out.push(h("span", { class: "msg-relay" }, icon("reply"), `Passed on${p.relay_by ? " by " + p.relay_by : ""} from `, from ? threadRef(from) : "another thread"));
-    // R36c: the relayer's why is its own line, in the relayer's name, never inside the quoted post (which is the original author's).
-    if (p.relay_why) out.push(h("span", { class: "msg-relay msg-relay-why" }, `${p.relay_by || "The relayer"} says: ${p.relay_why}`)); }
+  if (p.relay_of) { const o = S.byId[p.relay_of], m = /in thread (\S+) \(/.exec(String(p.text || "")), from = (o && o.th) || (m && m[1]); const auto = p.relay_by === "passon";   // a small program, not someone speaking
+    out.push(h("span", { class: "msg-relay" }, icon("reply"), ...(auto ? (from ? ["From another chat: ", threadRef(from)] : ["From another chat"])
+      : [`Passed on${p.relay_by ? " by " + p.relay_by : ""} from `, from ? threadRef(from) : "another thread"])));
+    // R36c: why it was passed on is its own line, never inside the quoted post (which is the original author's).
+    if (p.relay_why) out.push(h("span", { class: "msg-relay msg-relay-why" }, ...(auto ? [p.relay_why] : ["Why it was passed on: ", p.relay_why]))); }
   const cs = copiesOf(p); if (cs.length) out.push(h("span", { class: "msg-relay" }, "Passed on to ", ...cs.flatMap((c, i) => (i ? [", ", threadRef(c.th)] : [threadRef(c.th)]))));
   for (const id of p.foci || []) { const f = focusById(id); out.push(h("span", { class: "msg-relay" }, (lookA() ? "For the project " : "For the focus "), f ? focusName(f) : id)); }
   return out.length ? h("div", { class: "msg-relays" }, ...out) : null;
@@ -679,15 +681,16 @@ function relayNote(p, opts = {}) {
   const from = (o && o.th) || (m && m[2]), author = (o && o.from) || (m && m[1]);
   const whose = author === "person" ? "your message" : author ? `a message from ${who(author)}` : "a message";
   const by = p.relay_by ? capFirst(agentLabel(p.relay_by)) : p.from === "person" ? hiveName() : who(p.from);
-  const open = RELAY_OPEN.has(p.id), q = relayQuote(p);
+  const open = RELAY_OPEN.has(p.id), q = relayQuote(p), auto = p.relay_by === "passon";   // a small program, not someone speaking
   const toggle = button(open ? "Hide" : "Show", (e, b) => { if (open) RELAY_OPEN.delete(p.id); else RELAY_OPEN.add(p.id); b.closest(".msg-relayed").replaceWith(relayNote(p, opts)); },
     { kind: "quiet", size: "s", cls: "msg-relayed-t", title: open ? "Fold it back to one line" : "Show the whole post that was passed on" });
-  const line = h("p", { class: "msg-stop-l msg-relayed-l meta", title: p.relay_why ? `${by} says: ${p.relay_why}` : null },
-    icon("reply"), h("span", null, `${by} passed on ${whose}`, from ? [" from ", threadRef(from)] : null, open ? null : [": ", h("q", { dir: "auto" }, lit(short(mdPlain(q), 110)))]),
+  const line = h("p", { class: "msg-stop-l msg-relayed-l meta", title: p.relay_why ? (auto ? p.relay_why : `${tr("Why it was passed on:")} ${p.relay_why}`) : null },
+    icon("reply"), h("span", null, auto ? (from ? ["From another chat: ", threadRef(from)] : "From another chat") : [`${by} passed on ${whose}`, from ? [" from ", threadRef(from)] : null],
+      open ? null : [auto && from ? " · " : ": ", h("q", { dir: "auto" }, lit(short(mdPlain(q), 110)))]),
     h("time", { class: "num", datetime: p.at, title: stamp(p.t) }, " · " + clock(p.t)), toggle);
-  return h("article", { class: "msg msg-stopped msg-relayed", tabindex: "-1", "data-key": p.id, "data-who": "sys", "aria-label": `${by} passed on ${whose}, ${stamp(p.t)}` },
+  return h("article", { class: "msg msg-stopped msg-relayed", tabindex: "-1", "data-key": p.id, "data-who": "sys", "aria-label": `${auto ? tr("From another chat") : `${by} passed on ${whose}`}, ${stamp(p.t)}` },
     h("div", { class: "msg-c" }, line,
-      open && p.relay_why ? h("p", { class: "msg-relayed-why meta" }, `${by} says: ${p.relay_why}`) : null,
+      open && p.relay_why ? h("p", { class: "msg-relayed-why meta" }, ...(auto ? [p.relay_why] : ["Why it was passed on: ", p.relay_why])) : null,
       open ? h("div", { class: "msg-b msg-relayed-b" }, markBody(mdIn(q, p))) : null));
 }
 // The app's own note under one of the person's messages: what a Needs you comment answers, the feedback form's page and picture, the boxes drawn on a
@@ -956,7 +959,7 @@ async function ranFetch() {
     }
   }
 }
-// E179: what the reply saved to memory, as a small note under the bubble. Copy and the message text leave it out; Settings → Memory lists and deletes them.
+// E179: what the reply saved to memory, as a small note under the bubble. Copy and the message text leave it out; Settings → About you lists and deletes them.
 function savedNote(p) {
   const fs = savedFacts(p);
   return fs.length ? h("div", { class: "msg-saved", "data-key": "saved" }, fs.map(f => h("div", { class: "msg-saved-i" }, icon("archive"), h("span", { class: "msg-saved-l" }, "Saved to memory"), h("span", null, f)))) : null;
@@ -1170,7 +1173,7 @@ export function localMessage(it, { retry, edit, discard }) {
     h("div", { class: "msg-rc msg-st", role: failed ? "alert" : "status", "data-tone": failed ? "bad" : null },
       failed ? [h("span", { "data-tone": "bad" }, h("b", { "aria-hidden": "true" }, "!"), `Not sent: ${String(it.err || "the Hive gave no reason").replace(/\.+$/, "")}.`),
         it.keepNote ? h("span", { class: "msg-keep" }, it.unkept === "lost" ? "Your browser couldn't save the file. Keep this page open until this message is sent." : "Keep this page open: its file is still being saved.") : null,
-        button("Try again", () => retry(it), { size: "s", cls: "msg-retry" }),
+        it.boxed ? null : button("Try again", () => retry(it), { size: "s", cls: "msg-retry" }),
         button("Copy text", (e, b) => copyPress(b, it.text), { size: "s", kind: "quiet", cls: "msg-copytext" }),
         button("Discard", () => discard(it), { size: "s", kind: "quiet", cls: "msg-discard", title: "Drop this unsent message" })]
         : h("span", { "data-tone": "quiet" }, statusDot("sending"), it.state === "sent" ? "Sent" : files.length && it.uploading ? "Uploading…" : "Sending…"))];

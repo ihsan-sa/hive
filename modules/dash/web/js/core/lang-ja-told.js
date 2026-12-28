@@ -31,7 +31,7 @@ const SELF = {
   "not bought yet": "未購入",
   "Bought:": "購入済み:",
   "Arrives": "到着:",
-  "Everything is bought.": "すべて購入済みです。",
+  "Everything is bought.": "すべて購入済みです。", "Have them read again before you buy anything.": "購入する前に、もう一度読み直してもらってください。", "Read the prices again": "価格を読み直す", "An agent is reading the prices again now.": "エージェントが価格を読み直しています。", "Open its chat": "そのチャットを開く",
   "Print": "印刷",
   "To order": "注文するもの",
   // moving the parts of a 3D file, and its real look (preview/model3d.js)
@@ -105,6 +105,10 @@ const SELF = {
     [/^([\d,]+) times?$/, (_, n) => `${N(n)}回`],
     [/^And ([\d,]+) earlier agents?$/, (_, n) => `ほかに以前のエージェント${N(n)}件`],
     [/^Still to buy: (\d+) things?\.(?: (?:The (\d+) with a price comes?|It comes|They come) to (\S+) before tax\.)?$/, (_, n, k, sum) => `未購入: ${n}点。${sum ? `${k ? `価格がわかる${k}点の合計は` : "合計は"}税抜き${sum}です。` : ""}`],
+    [/^read (today|yesterday|\d+ days ago)$/, (_, d) => `${(d => d === "today" ? "今日" : d === "yesterday" ? "昨日" : `${parseInt(d)}日前に`)(d)}確認`],
+    [/^The prices and stock were read (today|yesterday|\d+ days ago)\.$/, (_, d) => `価格と在庫は${(d => d === "today" ? "今日" : d === "yesterday" ? "昨日" : `${parseInt(d)}日前に`)(d)}確認しました。`],
+    [/^The oldest price here was read (today|yesterday|\d+ days ago)\.$/, (_, d) => `ここで一番古い価格は${(d => d === "today" ? "今日" : d === "yesterday" ? "昨日" : `${parseInt(d)}日前に`)(d)}確認したものです。`],
+    [/^(\d+) prices? here (?:is|are) more than (\d+) days old\. The oldest is from (\d+) days ago\.$/, (_, n, o, t) => `${o}日より古い価格が${n}件あります。一番古いものは${t}日前です。`],
   ],
 };
 export default SELF;

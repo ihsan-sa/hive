@@ -194,7 +194,7 @@ const askFor = it => {
 const noPreview = (it, why) => ({ node: h("div", { class: "pv-err empty", "data-kind": "empty" },
   h("div", { class: "empty-t" }, `${typeOf(it.name)} · ${it.name}`), h("p", null, why),
   h("p", { class: "pv-err-a" },
-    it.kb ? h("a", { class: "btn", "data-size": "s", href: "#knowledge/" + encodeURIComponent(it.kb) }, "Open in Knowledge")
+    it.kb ? h("a", { class: "btn", "data-size": "s", href: "#knowledge/" + encodeURIComponent(it.kb) }, "Open in Memory")
       : h("a", { class: "btn", "data-size": "s", "data-kind": "primary", href: fileHref(it), download: it.name }, "Download"),
     it.kb ? null : askFor(it))) });
 // A CSV or TSV as the design's grid rows (.tbl > .tr, header row .tr.th, number columns right-aligned .r). Cells go in as text.

@@ -7,6 +7,8 @@ nothing to press: a quarter of the names in the person's chats on 25 and 26 Dece
      outside the shared folders ($TMPDIR), the name stays as it is, because the app can't open that copy and the live file of that name is another one.
   2. No call names it: the one file that fits, in a folder this post or its thread names or at the top of a project or module.
 
+For a document with no folder, require one explicit path in the recent calls. Never infer it from the thread or working folder.
+
 Where several files fit (each board of a project has a parts/parts.json), only the one in a folder this same post names counts. A name that still fits two
 files, or none, stays as written. So does all in a code block, and a name that shares its backticks with other words, such as a command.
 """
@@ -21,6 +23,7 @@ HOME = Path.home()
 ROOTS = ("projects", "kb", "modules", "core", "tools", "investigations")   # what the app links: KBREF and KBEXT in modules/dash/web/js/ui/markdown.js
 EXT = r"(?:md|markdown|txt|csv|json|ya?ml|py|sh|html|tsv|v|sv|vh|spice|sp|cir|tcl|sdc|toml|mk|lef|def|rst|log|c|h|cc|cpp|hpp|js|css|tex|bib|mag|cfg|ini|xml|ext|dat|inc|il|ys|smtc|smt2|ywa?|out|d|sby|sdf|spef|f|vvp|tech|drc|lvs|lib|lyrdb|rpt|gtkw|nodes|sim|info|mcy|lock|exit|pdf|png|jpe?g|gif|webp|svg|kicad_pcb|kicad_sch|(?:gds|oas)(?:\.gz)?|diff|patch|jsonl)"
 SHORT = re.compile(r"(?<!`)`((?:[\w@+-][\w.@+-]*/)+[\w.@+-]+\." + EXT + r")`(?!`)")
+DOCUMENT = re.compile(r"(?<!`)`([\w@+-][\w.@+-]*\.(?:md|markdown|pdf|csv|txt|html))`(?!`)")
 WHOLE = re.compile(r"(?<![\w/.@+-])(?:~/|/home/[\w.-]+/)?((?:" + "|".join(ROOTS) + r")/[\w.@+-]+(?:/[\w.@+-]+)*)")
 FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?(?:^[ \t]*\1[^\n]*$|\Z)", re.M | re.S)
 CD = re.compile(r"(?:^|[;&|(\n])[ \t]*cd[ \t]+(?:--[ \t]+)?[\"']?((?:~|\$HOME|/|[\w.@+-])[\w./@+-]*)")
@@ -81,12 +84,12 @@ def _written(short, text):
         at = text.find(short, end)
 
 
-def used(short, log, home=HOME):
+def used(short, log, home=HOME, explicit=False):
     """The files the author's last calls used by this name, newest first, as real paths."""
     out = []
     for cwd, text in log:
         hit = [f for w in _written(short, text) if (d := _dir(w, cwd, home)) and os.path.isfile(f := os.path.join(d, short))] \
-            or [f for d in _ran(cwd, text, home) if os.path.isfile(f := os.path.join(d, short))]
+            or [f for d in (() if explicit else _ran(cwd, text, home)) if os.path.isfile(f := os.path.join(d, short))]
         out += [r for r in dict.fromkeys(map(os.path.realpath, hit)) if r not in out]
     return out
 
@@ -110,17 +113,23 @@ def tops(home=HOME):
     return out
 
 
-def whole(text, log=(), before="", home=HOME):
+def whole(text, log=(), before="", home=HOME, *, documents=True):
     """(the text with whole paths, {short: whole}). log: calls(). before: what the thread said so far. Either may be a function: it is called only when a name needs it."""
     home, found = Path(home), {}
-    if "/" not in text or "`" not in text: return text, found
+    if "`" not in text: return text, found
     base, here, near = str(home.resolve()) + "/", folders(text), None
     shut = [m.span() for m in FENCE.finditer(text)]
-    names = [m for m in SHORT.finditer(text) if not any(a <= m.start() < b for a, b in shut) and not os.path.lexists(home / m.group(1))]
+    patterns = (SHORT, DOCUMENT) if documents else (SHORT,)
+    names = [m for pattern in patterns for m in pattern.finditer(text) if not any(a <= m.start() < b for a, b in shut) and not os.path.lexists(home / m.group(1))]
+    names.sort(key=lambda m: m.start())
     if not names: return text, found
     if callable(log): log = log()
     mine = lambda f: f.startswith(base) and f[len(base):].split("/")[0] in ROOTS
     for s in dict.fromkeys(m.group(1) for m in names):
+        if "/" not in s:
+            fit = used(s, log, home, explicit=True)
+            if len(fit) == 1 and mine(fit[0]): found[s] = fit[0][len(base):]
+            continue
         fit = used(s, log, home)
         if fit and not mine(fit[0]): continue
         if not fit:

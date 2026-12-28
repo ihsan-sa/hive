@@ -2,8 +2,8 @@
 // Exact English keys, as in lang-es.js; __patterns for a line with a number or a name. Merged in lang.js.
 const help = n => `ヘルパー${n}件`;
 const WHY = [
-  [/^(.+): its folder in the knowledge base is read-only$/, "$1: ナレッジベース内のフォルダが読み取り専用です"],
-  [/^(.+): the knowledge base folder is read-only$/, "$1: ナレッジベースのフォルダが読み取り専用です"],
+  [/^(.+): its folder in memory is read-only$/, "$1: メモリ内のフォルダが読み取り専用です"],
+  [/^(.+): the memory folder is read-only$/, "$1: メモリのフォルダが読み取り専用です"],
   [/^(.+): it is more than (\d+) folders deep$/, "$1: 階層が$2フォルダより深い場所にあります"],
   [/^(.+): it is back, but its name in the copy couldn't be removed \((.+)\)$/, "$1: 戻りましたが、コピー内の名前を削除できませんでした（$2）"],
   [/^(.+): this system can't move a file without the risk of replacing one$/, "$1: このシステムでは、別のファイルを置き換える危険なしにファイルを移動できません"],
@@ -192,7 +192,7 @@ export default {
     [/^couldn't take the lock for this \((.+)\)$/, "この操作のロックを取得できませんでした（$1）"],
     [/^couldn't get the copy ready: (.+)$/, "コピーを準備できませんでした: $1"],
     [/^the first note couldn't be moved \((.+)\)$/, "最初のノートを移動できませんでした（$1）"],
-    [/^couldn't read the copy or the knowledge base folder: (.+)$/, "コピーまたはナレッジベースのフォルダを読み取れませんでした: $1"],
+    [/^couldn't read the copy or the memory folder: (.+)$/, "コピーまたはメモリのフォルダを読み取れませんでした: $1"],
     [/^no note could go back \((.+), and (\d+) more\)$/, (_, a, n) => `戻せたノートはありません（${why(a)}、ほか${n}件）`],
     [/^no note could go back \((.+)\)$/, (_, a) => `戻せたノートはありません（${why(a)}）`],
     ...WHY,
@@ -215,17 +215,17 @@ export default {
     [/^Note (\d+), (Comment|Ask): ([\s\S]*)$/, (_, n, k, t) => `ノート${n}、${KIND[k]}: ${t}`],
   ],
   // kbwipe
-  "Wipe the knowledge base": "ナレッジベースを消去",
-  "Wipe the knowledge base…": "ナレッジベースを消去…",
-  "Moves every note in the knowledge base into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
-    "ナレッジベースのすべてのノートを、このマシン上の非公開コピーに移動します。エージェントは学んだことなしでやり直します。優先事項と常設の指示は残ります。何も削除されず、コピーは元に戻せます。",
+  "Wipe memory": "メモリを消去",
+  "Wipe memory…": "メモリを消去…",
+  "Moves every note in memory into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
+    "メモリのすべてのノートを、このマシン上の非公開コピーに移動します。エージェントは学んだことなしでやり直します。優先事項と常設の指示は残ります。何も削除されず、コピーは元に戻せます。",
   "Copies from earlier wipes": "以前の消去で作られたコピー",
   "Put back…": "戻す…",
   "Put a copy back": "コピーを戻す",
   "Putting the notes back…": "ノートを戻しています…",
   "Nothing was put back": "何も戻されませんでした",
-  "Each note goes back where it was. A note of the same name that is in the knowledge base now stays as it is, and the one from the copy stays in the copy.":
-    "各ノートは元の場所に戻ります。現在ナレッジベースにある同名のノートはそのまま残り、コピー側のノートはコピーに残ります。",
+  "Each note goes back where it was. A note of the same name that is in memory now stays as it is, and the one from the copy stays in the copy.":
+    "各ノートは元の場所に戻ります。現在メモリにある同名のノートはそのまま残り、コピー側のノートはコピーに残ります。",
   "stayed in the copy because a note of the same name is there now": "同名のノートが現在あるため、コピーに残りました",
   "returned": "戻りました",
   "copy": "コピー",
@@ -240,14 +240,15 @@ export default {
   "Step 3 of 3: type the words": "ステップ3/3: 文言を入力",
   "Moves": "移動するもの",
   "Stays": "残るもの",
-  "Only the knowledge base moves. The board, the projects, the core and the modules with their own notes stay as they are.": "移動するのはナレッジベースだけです。掲示板、プロジェクト、コア、独自のノートを持つモジュールはそのまま残ります。",
+  "Only memory moves. The board, the projects, the core and the modules with their own notes stay as they are.": "移動するのはメモリだけです。掲示板、プロジェクト、コア、独自のノートを持つモジュールはそのまま残ります。",
+  "What chats know about you stays. You can delete it in Settings, under About you.": "チャットがあなたについて知っていることは残ります。「設定」の「あなたについて」で削除できます。",
   "Running now": "実行中",
   "no agents": "エージェントなし",
   "top-level entry": "最上位の項目",
   "top-level entries": "最上位の項目",
   "nothing: neither kept file is there": "なし: 残す2つのファイルがどちらもありません",
-  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in the knowledge base.":
-    "実行中のエージェントは、移動中にノートを読み書きしている可能性があります。消去後にエージェントが書いたノートはナレッジベースに残ります。",
+  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in memory.":
+    "実行中のエージェントは、移動中にノートを読み書きしている可能性があります。消去後にエージェントが書いたノートはメモリに残ります。",
   "Everything moves into a private copy on this machine, which Settings can put back. Search stops returning the moved notes.":
     "すべてがこのマシン上の非公開コピーに移動します。設定から元に戻せます。検索では移動したノートが表示されなくなります。",
   "A wipe or a put back is running now.": "消去または復元を実行中です。",
@@ -273,16 +274,16 @@ export default {
   "the typed words don't match": "入力した文言が一致しません",
   "every box must be ticked": "すべてのボックスにチェックが必要です",
   "a wipe or a put back is already running": "消去または復元がすでに実行中です",
-  "the knowledge base folder is a link to somewhere else, so it isn't wiped from here": "ナレッジベースのフォルダは別の場所へのリンクのため、ここからは消去されません",
-  "there is no knowledge base folder": "ナレッジベースのフォルダがありません",
+  "the memory folder is a link to somewhere else, so it isn't wiped from here": "メモリのフォルダは別の場所へのリンクのため、ここからは消去されません",
+  "there is no memory folder": "メモリのフォルダがありません",
   "the folder for copies is a link to somewhere else": "コピー用のフォルダは別の場所へのリンクです",
-  "there is nothing in the knowledge base but the files that stay": "ナレッジベースには、残すファイル以外何もありません",
-  "the knowledge base is on another disk from the folder for copies, so it can't be moved in one step": "ナレッジベースがコピー用フォルダと別のディスクにあるため、一度に移動できません",
+  "there is nothing in memory but the files that stay": "メモリには、残すファイル以外何もありません",
+  "memory is on another disk from the folder for copies, so it can't be moved in one step": "メモリがコピー用フォルダと別のディスクにあるため、一度に移動できません",
   "couldn't make a folder for the copy": "コピー用のフォルダを作成できませんでした",
   "no such copy": "そのコピーはありません",
   "a folder here is a link to somewhere else": "ここのフォルダは別の場所へのリンクです",
   "couldn't write the copy's record": "コピーの記録を書き込めませんでした",
-  "the knowledge base is on another disk from the copy, so it can't be put back from here": "ナレッジベースがコピーと別のディスクにあるため、ここからは戻せません",
+  "memory is on another disk from the copy, so it can't be put back from here": "メモリがコピーと別のディスクにあるため、ここからは戻せません",
   "there is nothing left in this copy": "このコピーには何も残っていません",
   "Search hasn't caught up yet: for a while it may answer as if this hadn't happened.": "検索はまだ追いついていません。しばらくは、これが起きていないかのように答えることがあります。",
   "the notes were gone before they could be moved": "移動する前にノートがなくなっていました",
@@ -312,8 +313,8 @@ export default {
   "What couldn't be moved": "移動できなかったもの",
   "Others that couldn't be moved": "移動できなかったその他のもの",
   "The last put back of this copy couldn't move everything, and what it couldn't move is still here.": "このコピーの前回の復元ではすべてを移動できず、移動できなかったものがここに残っています。",
-  "This copy was put back before. What is in it now stayed here because notes of the same names were in the knowledge base.":
-    "このコピーは以前に戻されています。現在中にあるものは、同名のノートがナレッジベースにあったため、ここに残りました。",
+  "This copy was put back before. What is in it now stayed here because notes of the same names were in memory.":
+    "このコピーは以前に戻されています。現在中にあるものは、同名のノートがメモリにあったため、ここに残りました。",
   "The line on the board that tells agents about this couldn't be written.": "これをエージェントに知らせる掲示板の行を書き込めませんでした。",
   // documents
   "Documents": "文書",

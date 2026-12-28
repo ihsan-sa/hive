@@ -218,6 +218,7 @@ main() {
   $ROOT userdel -r "$U" 2>/dev/null || { [ -z "$K" ] || echo "Kept in $K: $(keep_words)."; false; } || die "couldn't delete $U; check for its processes and run: sudo userdel -r $U"
   PL="${HIVE_PORTS:-/var/lib/hive/ports}"   # give its port back, under the lock install.sh takes
   ! $ROOT test -f "$PL" || $ROOT flock "$PL.lock" sed -i "/^$U /d" "$PL" 2>/dev/null || true
+  $ROOT rm -f "${HIVE_MADE:-/var/lib/hive/made}/${U:?}" "${HIVE_MADE:-/var/lib/hive/made}/${U:?}.new" 2>/dev/null || true
   # The Hive's id and the devices it trusted, which install.sh pinned as root. A kept board needs them: in a new Hive of this name without them, its posts would show as signed for another Hive.
   WD="${HIVE_WORD_DIR:-/var/lib/hive-word}"; W="$WD/${U:?}"
   if ! $ROOT test -e "$W"; then :

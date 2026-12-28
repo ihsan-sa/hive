@@ -30,9 +30,11 @@ Marks, one per line:
 - clear: removes your own earlier marks on that sheet. To redo marks you already sent, even earlier in the same post, start the new fence with clear, so the old ones go; your words never mention the redo.
 
 Charts, drawn by hand like the rest (good for signals, functions and data):
-- graph x,y 320x180 "sin(x)/x" x=-3pi..3pi [y=-1..1] ["caption"]: axes with ticks and the curve. The formula uses one variable (x, t, n, r, f, ...), + - * / ^, sin cos tan exp ln log sqrt abs, u(t) step, rect, tri, sinc, pi, e; 2x and 2pi mean times. Piecewise: if(r<1, r, 1/r^2), min(a, b), max(a, b), or a comparison as 1/0: r*(r<1) + (r>=1)/r^2. The first quoted words must be the formula itself (not a name like "E(r)"); the second, the caption.
+- graph x,y 320x180 "sin(x)/x" x=-3pi..3pi [y=-1..1] ["caption"]: axes with ticks and the curve. The formula uses one variable (x, t, n, r, f, ...), + - * / ^, sin cos tan exp ln log sqrt abs, u(t) step, rect, tri, sinc, pi, e; 2x and 2pi mean times. Piecewise: if(r<1, r, 1/r^2), min(a, b), max(a, b), or a comparison as 1/0: r*(r<1) + (r>=1)/r^2. The first quoted words must be the formula itself (not a name like "E(r)"); the second, the caption. xname="t (s)" yname=dB name the axes. marks=[2, 5] puts a dot on the curve at each x, showing its two numbers. To name the dots yourself, write the caption first and then one name for each dot, in order.
+- A Bode plot is a graph with log: graph 100,500 440x190 "20*log10(20/sqrt(1+(w/50)^2))" x=1..10000 y=-20..40 log yname=dB marks=[50] "|H| in dB" "corner, ω = 50": x runs in powers of ten and the formula takes ω itself, not its log. Never put a dot or words on a graph by hand: marks puts them on the curve.
 - stems x,y [3, 1, 2] from=0 [values] [320x140]: a stem plot of a sequence starting at index from; values prints each value over its stem.
 - axes x,y 300x200 x=0..5 y=-1..1 ["caption"]: just the axes.
+- zplane x,y 260x260 zeros=[0, 1.5] poles=[-0.4±0.3j] ["caption"]: a pole-zero plot, with its axes, unit circle and the value of every pole and zero. splane is the same for s, with no circle. Don't build one from circles and crosses.
 x,y is the chart's top-left corner, WxH its size.
 
 Circuits, block diagrams, tables (drawn by hand like the rest; units as everywhere, 800 wide):

@@ -2,8 +2,8 @@
 // Exact English keys, as in lang-es.js; __patterns for a line with a number or a name. Merged in lang.js.
 const help = n => `도우미 ${n}개`;
 const WHY = [
-  [/^(.+): its folder in the knowledge base is read-only$/, "$1: 지식 베이스 안의 해당 폴더가 읽기 전용입니다"],
-  [/^(.+): the knowledge base folder is read-only$/, "$1: 지식 베이스 폴더가 읽기 전용입니다"],
+  [/^(.+): its folder in memory is read-only$/, "$1: 메모리 안의 해당 폴더가 읽기 전용입니다"],
+  [/^(.+): the memory folder is read-only$/, "$1: 메모리 폴더가 읽기 전용입니다"],
   [/^(.+): it is more than (\d+) folders deep$/, "$1: 폴더 $2개보다 깊은 곳에 있습니다"],
   [/^(.+): it is back, but its name in the copy couldn't be removed \((.+)\)$/, "$1: 복원되었지만 복사본 안의 이름을 삭제할 수 없었습니다 ($2)"],
   [/^(.+): this system can't move a file without the risk of replacing one$/, "$1: 이 시스템에서는 다른 파일을 덮어쓸 위험 없이 파일을 이동할 수 없습니다"],
@@ -192,7 +192,7 @@ export default {
     [/^couldn't take the lock for this \((.+)\)$/, "이 작업의 잠금을 확보할 수 없었습니다 ($1)"],
     [/^couldn't get the copy ready: (.+)$/, "복사본을 준비할 수 없었습니다: $1"],
     [/^the first note couldn't be moved \((.+)\)$/, "첫 번째 노트를 이동할 수 없었습니다 ($1)"],
-    [/^couldn't read the copy or the knowledge base folder: (.+)$/, "복사본 또는 지식 베이스 폴더를 읽을 수 없었습니다: $1"],
+    [/^couldn't read the copy or the memory folder: (.+)$/, "복사본 또는 메모리 폴더를 읽을 수 없었습니다: $1"],
     [/^no note could go back \((.+), and (\d+) more\)$/, (_, a, n) => `복원된 노트가 없습니다 (${why(a)}, 외 ${n}건)`],
     [/^no note could go back \((.+)\)$/, (_, a) => `복원된 노트가 없습니다 (${why(a)})`],
     ...WHY,
@@ -215,17 +215,17 @@ export default {
     [/^Note (\d+), (Comment|Ask): ([\s\S]*)$/, (_, n, k, t) => `노트 ${n}, ${KIND[k]}: ${t}`],
   ],
   // kbwipe
-  "Wipe the knowledge base": "지식 베이스 비우기",
-  "Wipe the knowledge base…": "지식 베이스 비우기…",
-  "Moves every note in the knowledge base into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
-    "지식 베이스의 모든 노트를 이 컴퓨터의 비공개 복사본으로 옮기므로, 에이전트는 배운 내용 없이 다시 시작합니다. 우선순위와 상시 지시는 그대로 유지됩니다. 삭제되는 것은 없으며 복사본은 되돌릴 수 있습니다.",
+  "Wipe memory": "메모리 비우기",
+  "Wipe memory…": "메모리 비우기…",
+  "Moves every note in memory into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
+    "메모리의 모든 노트를 이 컴퓨터의 비공개 복사본으로 옮기므로, 에이전트는 배운 내용 없이 다시 시작합니다. 우선순위와 상시 지시는 그대로 유지됩니다. 삭제되는 것은 없으며 복사본은 되돌릴 수 있습니다.",
   "Copies from earlier wipes": "이전에 비운 복사본",
   "Put back…": "되돌리기…",
   "Put a copy back": "복사본 되돌리기",
   "Putting the notes back…": "노트를 되돌리는 중…",
   "Nothing was put back": "되돌려진 것이 없습니다",
-  "Each note goes back where it was. A note of the same name that is in the knowledge base now stays as it is, and the one from the copy stays in the copy.":
-    "각 노트는 원래 위치로 돌아갑니다. 현재 지식 베이스에 있는 같은 이름의 노트는 그대로 두고, 복사본의 노트는 복사본에 남습니다.",
+  "Each note goes back where it was. A note of the same name that is in memory now stays as it is, and the one from the copy stays in the copy.":
+    "각 노트는 원래 위치로 돌아갑니다. 현재 메모리에 있는 같은 이름의 노트는 그대로 두고, 복사본의 노트는 복사본에 남습니다.",
   "stayed in the copy because a note of the same name is there now": "같은 이름의 노트가 현재 있으므로 복사본에 남았습니다",
   "returned": "복원됨",
   "copy": "복사본",
@@ -240,14 +240,15 @@ export default {
   "Step 3 of 3: type the words": "3/3단계: 문구 입력",
   "Moves": "이동하는 것",
   "Stays": "남는 것",
-  "Only the knowledge base moves. The board, the projects, the core and the modules with their own notes stay as they are.": "이동하는 것은 지식 베이스뿐입니다. 게시판, 프로젝트, 코어, 자체 노트가 있는 모듈은 그대로 유지됩니다.",
+  "Only memory moves. The board, the projects, the core and the modules with their own notes stay as they are.": "이동하는 것은 메모리뿐입니다. 게시판, 프로젝트, 코어, 자체 노트가 있는 모듈은 그대로 유지됩니다.",
+  "What chats know about you stays. You can delete it in Settings, under About you.": "채팅이 나에 대해 아는 내용은 그대로 남습니다. 설정의 '내 정보'에서 삭제할 수 있습니다.",
   "Running now": "현재 실행 중",
   "no agents": "에이전트 없음",
   "top-level entry": "최상위 항목",
   "top-level entries": "최상위 항목",
   "nothing: neither kept file is there": "없음: 유지되는 두 파일이 모두 없습니다",
-  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in the knowledge base.":
-    "현재 실행 중인 에이전트는 이동하는 동안 노트를 읽거나 쓰고 있을 수 있습니다. 비운 후에 에이전트가 쓴 노트는 지식 베이스에 남습니다.",
+  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in memory.":
+    "현재 실행 중인 에이전트는 이동하는 동안 노트를 읽거나 쓰고 있을 수 있습니다. 비운 후에 에이전트가 쓴 노트는 메모리에 남습니다.",
   "Everything moves into a private copy on this machine, which Settings can put back. Search stops returning the moved notes.":
     "모든 것이 이 컴퓨터의 비공개 복사본으로 이동하며, 설정에서 되돌릴 수 있습니다. 검색에서는 이동한 노트가 더 이상 표시되지 않습니다.",
   "A wipe or a put back is running now.": "비우기 또는 되돌리기가 현재 실행 중입니다.",
@@ -273,16 +274,16 @@ export default {
   "the typed words don't match": "입력한 문구가 일치하지 않습니다",
   "every box must be ticked": "모든 상자에 체크해야 합니다",
   "a wipe or a put back is already running": "비우기 또는 되돌리기가 이미 실행 중입니다",
-  "the knowledge base folder is a link to somewhere else, so it isn't wiped from here": "지식 베이스 폴더가 다른 곳으로의 링크이므로 여기서는 비우지 않습니다",
-  "there is no knowledge base folder": "지식 베이스 폴더가 없습니다",
+  "the memory folder is a link to somewhere else, so it isn't wiped from here": "메모리 폴더가 다른 곳으로의 링크이므로 여기서는 비우지 않습니다",
+  "there is no memory folder": "메모리 폴더가 없습니다",
   "the folder for copies is a link to somewhere else": "복사본용 폴더가 다른 곳으로의 링크입니다",
-  "there is nothing in the knowledge base but the files that stay": "지식 베이스에는 유지되는 파일 외에 아무것도 없습니다",
-  "the knowledge base is on another disk from the folder for copies, so it can't be moved in one step": "지식 베이스가 복사본용 폴더와 다른 디스크에 있으므로 한 번에 이동할 수 없습니다",
+  "there is nothing in memory but the files that stay": "메모리에는 유지되는 파일 외에 아무것도 없습니다",
+  "memory is on another disk from the folder for copies, so it can't be moved in one step": "메모리가 복사본용 폴더와 다른 디스크에 있으므로 한 번에 이동할 수 없습니다",
   "couldn't make a folder for the copy": "복사본용 폴더를 만들 수 없었습니다",
   "no such copy": "해당 복사본이 없습니다",
   "a folder here is a link to somewhere else": "여기의 폴더가 다른 곳으로의 링크입니다",
   "couldn't write the copy's record": "복사본의 기록을 쓸 수 없었습니다",
-  "the knowledge base is on another disk from the copy, so it can't be put back from here": "지식 베이스가 복사본과 다른 디스크에 있으므로 여기서는 되돌릴 수 없습니다",
+  "memory is on another disk from the copy, so it can't be put back from here": "메모리가 복사본과 다른 디스크에 있으므로 여기서는 되돌릴 수 없습니다",
   "there is nothing left in this copy": "이 복사본에는 남은 것이 없습니다",
   "Search hasn't caught up yet: for a while it may answer as if this hadn't happened.": "검색이 아직 따라오지 못했습니다. 한동안은 이 일이 없었던 것처럼 응답할 수 있습니다.",
   "the notes were gone before they could be moved": "이동하기 전에 노트가 사라졌습니다",
@@ -312,8 +313,8 @@ export default {
   "What couldn't be moved": "이동할 수 없었던 것",
   "Others that couldn't be moved": "이동할 수 없었던 그 밖의 것",
   "The last put back of this copy couldn't move everything, and what it couldn't move is still here.": "이 복사본의 마지막 되돌리기에서 모두 이동하지 못했으며, 이동하지 못한 것은 아직 여기에 있습니다.",
-  "This copy was put back before. What is in it now stayed here because notes of the same names were in the knowledge base.":
-    "이 복사본은 이전에 되돌린 적이 있습니다. 지금 안에 있는 것은 같은 이름의 노트가 지식 베이스에 있었기 때문에 여기에 남았습니다.",
+  "This copy was put back before. What is in it now stayed here because notes of the same names were in memory.":
+    "이 복사본은 이전에 되돌린 적이 있습니다. 지금 안에 있는 것은 같은 이름의 노트가 메모리에 있었기 때문에 여기에 남았습니다.",
   "The line on the board that tells agents about this couldn't be written.": "이를 에이전트에게 알리는 게시판의 줄을 쓸 수 없었습니다.",
   // documents
   "Documents": "문서",

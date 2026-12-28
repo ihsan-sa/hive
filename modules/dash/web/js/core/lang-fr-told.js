@@ -31,7 +31,7 @@ const SELF = {
   "not bought yet": "pas encore acheté",
   "Bought:": "Acheté :",
   "Arrives": "Arrive",
-  "Everything is bought.": "Tout est acheté.",
+  "Everything is bought.": "Tout est acheté.", "Have them read again before you buy anything.": "Fais-les relire avant d'acheter quoi que ce soit.", "Read the prices again": "Relire les prix", "An agent is reading the prices again now.": "Un agent relit les prix en ce moment.", "Open its chat": "Ouvrir son chat",
   "Print": "Imprimer",
   "To order": "À commander",
   // moving the parts of a 3D file, and its real look (preview/model3d.js)
@@ -105,6 +105,10 @@ const SELF = {
     [/^([\d,]+) times?$/, (_, n) => `${N(n)} fois`],
     [/^And ([\d,]+) earlier agents?$/, (_, n) => (n === "1" ? `Et ${N(n)} agent précédent` : `Et ${N(n)} agents précédents`)],
     [/^Still to buy: (\d+) things?\.(?: (?:The (\d+) with a price comes?|It comes|They come) to (\S+) before tax\.)?$/, (_, n, k, sum) => `Reste à acheter : ${n} ${n === "1" ? "article" : "articles"}.${sum ? ` ${!k ? "Total :" : k === "1" ? "Le seul avec un prix coûte" : `Les ${k} avec un prix font`} ${sum} hors taxes.` : ""}`],
+    [/^read (today|yesterday|\d+ days ago)$/, (_, d) => `lu ${(d => d === "today" ? "aujourd'hui" : d === "yesterday" ? "hier" : `il y a ${parseInt(d)} jours`)(d)}`],
+    [/^The prices and stock were read (today|yesterday|\d+ days ago)\.$/, (_, d) => `Les prix et le stock ont été lus ${(d => d === "today" ? "aujourd'hui" : d === "yesterday" ? "hier" : `il y a ${parseInt(d)} jours`)(d)}.`],
+    [/^The oldest price here was read (today|yesterday|\d+ days ago)\.$/, (_, d) => `Le prix le plus ancien ici a été lu ${(d => d === "today" ? "aujourd'hui" : d === "yesterday" ? "hier" : `il y a ${parseInt(d)} jours`)(d)}.`],
+    [/^(\d+) prices? here (?:is|are) more than (\d+) days old\. The oldest is from (\d+) days ago\.$/, (_, n, o, t) => `${n} ${n === "1" ? "prix ici date" : "prix ici datent"} de plus de ${o} jours. Le plus ancien a été lu il y a ${t} jours.`],
   ],
 };
 export default SELF;

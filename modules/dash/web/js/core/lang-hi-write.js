@@ -29,8 +29,8 @@ const W = {
   "What the Hive keeps: its notes, projects and modules": "Hive क्या रखता है: उसके नोट्स, प्रोजेक्ट और मॉड्यूल",
   "Files and links agents made for you": "एजेंटों ने आपके लिए जो फ़ाइलें और लिंक बनाए",
   "Files and links agents made for you, newest first. To change one, say so in its conversation.": "एजेंटों ने आपके लिए जो फ़ाइलें और लिंक बनाए, सबसे नए पहले। किसी को बदलने के लिए उसकी बातचीत में कहें।",
-  "What you write: your Markdown and LaTeX, with every version kept, and the library's PDFs to comment on. The Hive's own notes are in Knowledge.":
-    "आप क्या लिखते हैं: आपका Markdown और LaTeX, हर संस्करण सहेजा हुआ, और टिप्पणी के लिए लाइब्रेरी के PDF। Hive के अपने नोट्स ज्ञान में हैं।",
+  "What you write: your Markdown and LaTeX, with every version kept, and the library's PDFs to comment on. The Hive's own notes are in Memory.":
+    "आप क्या लिखते हैं: आपका Markdown और LaTeX, हर संस्करण सहेजा हुआ, और टिप्पणी के लिए लाइब्रेरी के PDF। Hive के अपने नोट्स मेमोरी में हैं।",
   "The library's PDFs. Open one to comment on it: select text or draw a box. An agent edits the file and files the new revision, and it shows up here.":
     "लाइब्रेरी के PDF। टिप्पणी के लिए एक खोलें: पाठ चुनें या एक बॉक्स बनाएँ। एक एजेंट फ़ाइल बदलकर नया संशोधन दर्ज करता है, और वह यहाँ दिखता है।",
   "There's no such document, or it was moved.": "ऐसा कोई दस्तावेज़ नहीं है, या उसे हटा दिया गया।",

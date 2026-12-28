@@ -1,15 +1,17 @@
 // An order's cart (views/orders.js; GET /api/orders gives v.cart and o.cart, POST /api/orders/cart; class CartRun in dash.py, core/cartrun.py): the person sees what
 // the broker counted in the board's files, signs in to the factory, presses Fill my cart, and opens the factory's own cart to pay. Nothing here pays.
 // Only the person's own signed-in app is given a cart (the server checks). What the agent wrote stands apart from the buttons and is marked as the agent's.
-import { h } from "../core/dom.js";
+import { h, tr, copyText } from "../core/dom.js";
 import { post } from "../core/store.js";
 import { LOC } from "../core/format.js";
+import { threadHref } from "../core/router.js";
 import { button, cmd, defs } from "./kit.js";
+import { BUY, over } from "./orderlink.js";
 import { confirm } from "./dialog.js";
 import { openView, signOutButton, signedOut } from "./shop_signin.js";
 
 const P = { oid: "", err: "", said: null };   // the last press: which card it was on and what the server refused; said: what signing out did
-const NEEDS_LOOK = { inner: "inner copper", stackup: "stackup", via: "via covering", minVia: "smallest via", remark: "note to the factory" };
+const NEEDS_LOOK = { inner: "inner copper", stackup: "stackup", via: "via covering", minVia: "smallest via", remark: "note to the factory", program: "Function test" };
 const WHY = {   // core/cartrun.py's codes
   off: "Filling the cart is switched off on this Hive.",
   module: "This Hive's JLCPCB module can't fill a cart yet.",
@@ -24,7 +26,7 @@ const WHY = {   // core/cartrun.py's codes
   option: "One of the choices couldn't be made on the factory's page.",
   country: "The country on the factory's page isn't the one on this card. Set it there, then try again.",
   step: "The factory's page wasn't what the app expected. It may have changed.",
-  dialog: "The factory's page asked something the app doesn't know, so it stopped.",
+  dialog: "An unexpected question came up on the factory's page, so the app stopped.",
   parts: "The parts on the factory's page don't match the parts list.",
   cart: "The app couldn't find this order in the cart.",
   total: "The cart's total isn't the price the factory quoted.",
@@ -67,15 +69,24 @@ function factRows(c) {
     { k: "Boards", v: o.qty }, { k: "Assembled", v: o.pcbaQty }, { k: "Layers", v: f.layers }, { k: "Size", v: size }, { k: "Parts on each board", v: f.parts },
     { k: "Assembly", v: o.type }, { k: "Parts go on", v: o.side === "Both" ? "Both sides" : o.side }, { k: "Surface finish", v: o.finish }, { k: "Inner copper", v: o.inner },
     { k: "Stackup", v: o.stackup }, { k: "Via covering", v: o.via }, { k: "Smallest via", v: o.minVia }, { k: "Parts left off", v: (o.dnp || []).join(", ") },
+    { k: "Program file", v: (o.program || {}).file }, { k: "Could arrive", v: Array.isArray(o.arrives) ? `${o.arrives[0]} to ${o.arrives[1]} days after you pay, the agent's guess` : null },
   ].filter(r => r.v != null && r.v !== "").map(r => ({ ...r, v: String(r.v) }));
+}
+// What the numbers above leave a first-time owner asking (cold reader, 27 December): why more boards than assembled ones, and if a part left off is a mistake.
+function factNotes(c) {
+  const o = c.options || {}, bare = o.qty > o.pcbaQty, off = o.dnp || [];
+  return bare || off.length ? h("div", { class: "stack", "data-key": "cart-notes" },
+    bare ? plain(o.qty === 5 ? "Only the assembled boards come with their parts on. The others are bare spares, because this order can't be for fewer than 5 boards." : "Only the assembled boards come with their parts on. The others are bare.") : null,
+    off.length ? h("p", { class: "field-h" }, h("span", null, "The agent left these parts off on purpose. Their places on the board stay empty:"), " ", h("span", null, off.join(", ")), o.off ? [". ", h("span", null, o.off)] : null) : null) : null;
 }
 function wordRows(c) {
   const s = c.said || {}, desc = Array.isArray(s.desc) ? s.desc.join(", ") : s.desc;
-  return [{ k: "Product description", v: desc }, { k: "Ships to", v: s.shipTo }, { k: "Note to the factory", v: s.remark }].filter(r => r.v);
+  return [{ k: "Product description", v: desc }, { k: "Ships to", v: s.shipTo }, { k: "What the note asks, in plain words", v: (c.options || {}).asks }, { k: "Note to the factory", v: s.remark },
+    { k: "About the program, for the factory's engineer", v: (((c.options || {}).program || {}).how || []).join(" ") }].filter(r => r.v);
 }
 function words(c) {
   const rows = wordRows(c);
-  return rows.length ? h("div", { class: "cart-said", "data-key": "cart-said" }, plain("The agent wrote these. They go to the factory with your order, so read them first."), defs(rows)) : null;
+  return rows.length ? h("div", { class: "cart-said", "data-key": "cart-said" }, plain("The agent wrote these. They go to the factory with your order, so read them first. If one is wrong, don't pay, and tell the agent."), defs(rows)) : null;
 }
 
 // The module that fills the cart, before Chrome and the sign-in: without it neither is any use. An old one comes up to date with the Hive's own update.
@@ -102,20 +113,79 @@ function chrome(o, v, reload) {
     h("div", { class: "frow" }, go(err ? "Try again" : "Get Chrome")));
 }
 
+// The cart's total is the factory's, in US dollars, and leaves things out: the agent's `rest` and `apart` (core/cartpack.py) are in the card's money, and `usd` is what a
+// dollar costs in it. So the card adds one total in the owner's money (owner test, run 4; the fourth cold reader still had to add two currencies and the case).
+const restOf = c => { const l = (c.options || {}).rest; return Array.isArray(l) ? l.filter(x => x && x.what && typeof x.cost === "number") : []; };
+const apartOf = c => { const l = (c.options || {}).apart; return Array.isArray(l) ? l.filter(x => x && x.what && typeof x.cost === "number") : []; };   // what else the finished thing needs, such as the case
+const SIGN = { US$: "USD", CA$: "CAD", A$: "AUD", "€": "EUR", "£": "GBP" }, BAKE = 8;   // US$, on a board we tried
+function sums(o) {
+  const c = o.cart, r = c.run || {}, t = String(o.total || ""), at = t.search(/[0-9]/), cur = t.slice(0, at), usd = (c.options || {}).usd, rate = SIGN[cur] === r.currency ? 1 : r.currency === "USD" ? usd : 0;
+  const all = at < 0 ? NaN : parseFloat(t.slice(at).replaceAll(",", "")), inCart = all - restOf(c).reduce((n, x) => n + x.cost, 0), about = n => cur + new Intl.NumberFormat(LOC, { maximumFractionDigits: 0 }).format(n);
+  if (!restOf(c).length || !(inCart > 0)) return null;
+  if (!(rate > 0 && r.total > 0)) return { old: true, about, all: about(all), list: [["What's in the cart", inCart, "the agent's guess before the factory gave the price above"], ...restOf(c).map(x => [x.what, x.cost, x.why])] };   // packed before there was a rate
+  const list = [["This cart", r.total * rate, rate === 1 ? null : `${money(r.total, r.currency)}, with a US dollar at ${cur}${usd}`], ...(r.baking && usd > 0 ? [["Baking", BAKE * usd, "a guess, because the cart's total leaves it out"]] : []),
+    ...restOf(c).map(x => [x.what, x.cost, x.why]), ...apartOf(c).map(x => [x.what, x.cost, "you order it separately"])].map(x => [x[0], Math.round(x[1]), x[2]]);
+  return { list, about, all: about(list.reduce((n, x) => n + x[1], 0)) };
+}
+/** What stands beside the shop's name: once the cart is full, the one total under it, not the older estimate. */
+export const priceOf = o => { const s = (o.cart.run || {}).state === "filled" ? sums(o) : null; return s && !s.old ? `about ${s.all} in all` : `${o.total}, the agent's estimate`; };
+function whole(o) {
+  const s = sums(o), row = (what, v, why) => h("li", null, h("span", null, what), ": ", h("b", null, v), why ? [", ", h("span", null, why)] : null);
+  if (!s) return plain("This isn't everything you'll pay. Shipping, tax and work this app can't order come on top.", "cart-rest");
+  return h("div", { "data-key": "cart-rest" }, plain(s.old ? "This isn't everything you'll pay. The agent's estimate of the whole cost:" : "What you'll pay in all. The cart's price is the factory's, and the others are the agent's estimates:"),
+    h("ul", { class: "order-items" }, s.list.map(x => row(x[0], s.about(x[1]), x[2])), row("All together", s.all)));
+}
+
+// The lines the owner sends the agent, ready to paste into the conversation.
+function askAgent(o, list) {
+  const text = [(o.items || []).join(", "), tr("Do these parts fit on my board? The parts list doesn't name them exactly, so the factory picked. If one doesn't fit, or you can't tell, name the exact part and pack the order again."), ...list.map(u => `${u.names.join(", ")}: ${u.match || tr("not known, and maybe missing")}`)].filter(Boolean).join("\n");
+  return h("div", { class: "frow" }, copier("Copy the question", text), talk(o));
+}
+// The button hands the program over with the order: the factory's "Function test" takes a zip (projects/goal-to-board/g10fa/program-box.md). Its total leaves the loading out
+// ("determined and paid after review"), so the card says who tells the price and what to do about a no.
+function program(o) {
+  const p = (o.cart.options || {}).program || {}, li = (...x) => h("li", null, ...x);
+  return p.file ? h("div", { class: "stack", "data-key": "cart-program" }, plain("The program. The board does nothing until a program is on it, so it goes to the factory with your order. You don't send anything."),
+    h("ol", { class: "order-steps" }, li("After you order, the factory looks at the program and tells you what loading costs. You pay that separately. The list above has the agent's guess."),
+      li(h("span", null, "If the factory says it can't load it, tell the agent. It can help you put the program on from your own computer."), " ", talk(o)),
+      li(h("span", null, "The factory may email you a video of the first board running the program. The order waits until you answer. The video should show this:"), " ", h("b", null, p.shows || ""), h("p", null, "If it shows that, answer that the board works. If it doesn't, or you can't tell, don't say yes. Give the video to the agent in the conversation. The agent writes your answer.")))) : null;
+}
+// What else the finished thing needs, such as the case: when to order it, and what to pick there, or the card on this page that says so.
+const howTo = x => [h("p", null, h("span", null, "What to order there, in the agent's words:"), " ", h("span", null, x.how)), h("p", null, h("span", null, "When:"), " ", h("span", null, x.when))];
+function besides(o, v) {
+  const said = apartOf(o.cart), near = (v.orders || []).filter(x => x.id !== o.id && o.thread && x.thread === o.thread && !over(x) && BUY.has(x.state)), of = x => near.find(y => y.id === x.order), rest = near.filter(x => !said.some(y => y.order === x.id));
+  const go = x => h("a", { href: "#orders", onclick: e => { e.preventDefault(); const c = document.querySelector(`[data-key="order-${x.id}"]`); if (c) c.scrollIntoView({ block: "center" }); } }, [(x.items || []).join(", "), x.shop, x.total].filter(Boolean).join(" · "));
+  return said.length || rest.length ? h("div", { "data-key": "cart-apart" }, said.length ? [plain("What you order separately, outside this cart:"), h("ul", { class: "order-items" }, said.map(x => h("li", null, h("b", null, x.what), howTo(x), of(x) ? h("p", null, h("span", null, "Its card is on this page:"), " ", go(of(x))) : null)))] : null,
+    rest.length ? [plain("The other orders for this are cards on this page:"), h("ul", { class: "order-items" }, rest.map(x => h("li", null, go(x))))] : null) : null;
+}
+/** On the case's own card: what to order at that shop, from the board's package that names this card. */
+export function orderedWith(o, v) {
+  for (const b of over(o) ? [] : v.orders || []) for (const x of b.cart && !over(b) ? apartOf(b.cart) : []) if (x.order === o.id)
+    return h("div", { class: "stack", "data-key": "order-how" }, howTo(x), h("p", { class: "field-h" }, h("span", null, "It goes with this order, whose total already counts it:"), " ", h("span", null, (b.items || []).join(", "))), talk(o));
+  return null;
+}
+const copier = (label, text) => button(label, (e, b) => copyText(text).then(() => { b.textContent = tr("Copied"); }, x => { b.textContent = x.message; }), { size: "s" });
+const talk = o => o.thread ? h("a", { href: threadHref(o.thread) }, "Open the conversation") : null;
+
 function filled(o, v, r, again) {
-  const list = (r.unchecked || []).filter(u => u && Array.isArray(u.names)), unseen = (r.unseen || []).map(k => NEEDS_LOOK[k]).filter(Boolean);
+  const list = (r.unchecked || []).filter(u => u && Array.isArray(u.names)), unseen = (r.unseen || []).filter(k => NEEDS_LOOK[k]), opts = o.cart.options || {}, after = Array.isArray(opts.after) ? opts.after : [];   // what is left to the owner (core/cartpack.py)
   return h("div", { class: "stack cart-step", "data-key": "cart-filled" },
     h("p", { class: "cart-total" }, h("span", null, "In your cart"), " ", h("b", null, money(r.total, r.currency))),
-    r.baking ? plain("The factory also charges for baking the parts. That isn't in this total.") : null,
-    list.length ? h("div", { "data-key": "cart-unchecked" }, plain("Check these parts before you pay. The parts list has no factory number for them, so the factory picked:"),
-      h("ul", { class: "order-items" }, list.map(u => h("li", null, u.names.join(", "), ": ", h("span", null, u.match || "nothing clear"))))) : null,
-    unseen.length ? h("div", { "data-key": "cart-unseen" }, plain("The cart doesn't show these. Look at them on the factory's page before you pay:"), h("ul", { class: "order-items" }, unseen.map(x => h("li", null, x)))) : null,
-    h("div", { class: "frow" }, pays(v.cart.url), again("Fill it again", "quiet")));
+    r.baking ? plain("Some parts soak up damp from the air, and that can break them when they're soldered. So the factory dries them in an oven first, called baking, and charges for it. That isn't in this total. It was about US$8 on a board we tried.") : null,
+    whole(o),
+    besides(o, v),
+    list.length ? h("div", { "data-key": "cart-unchecked" }, plain("The parts list doesn't say exactly which part goes here, so the factory picked. You don't have to judge that yourself. Before you pay, send these lines to the agent and ask if each part fits:"),
+      h("ul", { class: "order-items" }, list.map(u => h("li", null, u.names.join(", "), ": ", h("span", null, u.match || "the app can't tell what the factory picked. If it picked nothing, this part will be missing from your board")))), askAgent(o, list), plain("If one doesn't fit, or the agent can't say, don't pay. Take the order out of the cart, and ask the agent to name the exact part and pack it again."), plain("The agent packs it again on this same card. Read what changed, press Use the new version if you see it, then press Fill it again.")) : null,
+    unseen.length ? h("div", { "data-key": "cart-unseen" }, plain("The app made these choices on the factory's form, but the cart doesn't show them. If you see one on the factory's pages, it should say:"),
+      h("ul", { class: "order-items" }, unseen.map(k => h("li", null, h("span", null, NEEDS_LOOK[k]), ": ", h("b", null, k === "remark" ? "the one above" : k === "program" ? "Yes" : String(opts[k] || "–"))))), plain("If one says something else, don't pay, and ask the agent. If you don't see them, you can go on.")) : null,
+    program(o),
+    after.length ? h("div", { "data-key": "cart-after" }, plain("What you do after you pay, in the agent's words:"), h("ul", { class: "order-items" }, after.map(x => h("li", null, String(x)))), talk(o)) : null,
+    h("div", { class: "frow" }, pays(v.cart.url), again("Fill it again", "quiet")), plain("Fill it again puts the order in the cart a second time. Take the old one out first, so you don't pay twice."));
 }
 
 // The agent can pack its order again while the card is open. The hash covers what is sent, so the press waits until the person has seen what changed.
 const SEEN = {};   // order: the cart as it was first shown on this page
-const rows = c => [...factRows(c), ...wordRows(c)];
+const rows = c => [...factRows(c), ...wordRows(c), { k: "Not in the cart's total", v: restOf(c).map(x => `${x.what} ${x.cost}, ${x.why}`).join("; ") }, { k: "What you order separately", v: apartOf(c).map(x => `${x.what} ${x.cost}. ${x.how} ${x.when}`).join(" ") }, { k: "A US dollar costs", v: (c.options || {}).usd }, { k: "After you pay", v: ((c.options || {}).after || []).join(" ") }, { k: "What the factory's video should show", v: ((c.options || {}).program || {}).shows }, { k: "Why parts are left off", v: (c.options || {}).off }];
 function changes(was, now) {
   const a = rows(was), b = rows(now), of = (l, k) => (l.find(x => x.k === k) || {}).v;
   return [...new Set([...a, ...b].map(x => x.k))].filter(k => of(a, k) !== of(b, k)).map(k => ({ k, v: `${of(a, k) || "–"} → ${of(b, k) || "–"}` }));
@@ -137,7 +207,7 @@ export function cartBlock(o, v, shop, reload) {
   const signin = text => h("div", { class: "stack cart-step", "data-key": "cart-signin" }, text, h("div", { class: "frow" },
     button("Sign in to JLCPCB", () => openView("jlc", "JLCPCB", reload), { size: "s", kind: "primary", disabled: !!V.busy }), maybe ? pays(V.url, null) : null));
   const inCart = maybe && r.state !== "filled" ? line("This order may already be in your cart. Look there before you try again.", "warn", "cart-maybe") : null;
-  const bake = maybe && r.baking ? plain("The factory also charges for baking the parts. The cart's total may leave that out.", "cart-bake") : null;   // the filled cart says its own, under its total
+  const bake = maybe && r.baking ? plain("Some parts soak up damp from the air, and that can break them when they're soldered. So the factory dries them in an oven first, called baking, and charges for it. The cart's total may leave that out.", "cart-bake") : null;   // the filled cart says its own, under its total
   const failed = r.state === "failed" ? line(WHY[r.code] || "The cart wasn't filled. Something went wrong on this computer.", "bad", "cart-failed") : null;
   let step;
   if (V.setup) step = [plain("The Hive can put this order in your JLCPCB cart. You set that up once, in Settings.", "cart-setup"),
@@ -150,10 +220,11 @@ export function cartBlock(o, v, shop, reload) {
   else if (!(V.chrome || {}).have) step = [failed, inCart, bake, chrome(o, v, reload)];
   else if (!V.signed || r.state === "signed-out") step = [inCart, bake, signin(r.state === "signed-out" ? line("JLCPCB signed the Hive out. Sign in again, then fill the cart.", "bad") : plain("Sign in to JLCPCB once. Then this app can put the order in your cart."))];
   else step = [failed, inCart, bake, failed || inCart ? null : plain("This puts the order in your JLCPCB cart. You check it there and pay."),
+    failed || inCart || !((c.options || {}).program || {}).file ? null : plain("The program goes to the factory with the order. Loading it isn't in the cart's total. The factory tells you that price later.", "cart-then"),
     h("div", { class: "frow" }, again(failed ? "Try again" : "Fill my cart"), maybe ? pays(V.url, null) : null)];
   return h("div", { class: "order-cart", "data-key": "cart-" + o.id },
-    defs(factRows(c)), words(c),
-    h("div", { class: "cart-do", "data-key": "cart-do" }, step,
+    defs(factRows(c)), factNotes(c), words(c),
+    h("div", { class: "cart-do", "data-key": "cart-do" }, step, maybe && r.state !== "filled" ? program(o) : null,
       mine && P.err ? line(cap(P.err) + ".", "bad", "cart-err") : null,
       V.busy === "fill" && r.state !== "running" && !V.why ? plain("Another cart is being filled now.", "cart-other") : null,
       V.kept && V.busy !== "signout" ? h("div", { class: "frow cart-out" }, signOutButton(V.busy === "fill", x => { P.oid = o.id; P.err = ""; P.said = x; reload(); })) : null,

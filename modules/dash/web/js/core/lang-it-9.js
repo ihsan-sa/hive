@@ -3,8 +3,8 @@
 const pl = (n, one, many) => (String(n) === "1" ? one : many);
 const help = n => `${n} ${pl(n, "assistente", "assistenti")}`;
 const WHY = [
-  [/^(.+): its folder in the knowledge base is read-only$/, "$1: la sua cartella nella base di conoscenza è di sola lettura"],
-  [/^(.+): the knowledge base folder is read-only$/, "$1: la cartella della base di conoscenza è di sola lettura"],
+  [/^(.+): its folder in memory is read-only$/, "$1: la sua cartella nella memoria è di sola lettura"],
+  [/^(.+): the memory folder is read-only$/, "$1: la cartella della memoria è di sola lettura"],
   [/^(.+): it is more than (\d+) folders deep$/, "$1: si trova a più di $2 cartelle di profondità"],
   [/^(.+): it is back, but its name in the copy couldn't be removed \((.+)\)$/, "$1: è tornata, ma non è stato possibile rimuovere il suo nome dalla copia ($2)"],
   [/^(.+): this system can't move a file without the risk of replacing one$/, "$1: questo sistema non può spostare un file senza il rischio di sostituirne un altro"],
@@ -126,17 +126,17 @@ export default {
   "starting": "in avvio",
   "(no task given)": "(nessun compito indicato)",
   // Wipe the knowledge base
-  "Wipe the knowledge base": "Svuota la base di conoscenza",
-  "Wipe the knowledge base…": "Svuota la base di conoscenza…",
-  "Moves every note in the knowledge base into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
-    "Sposta tutte le note della base di conoscenza in una copia privata su questa macchina, così gli agenti ricominciano senza ciò che hanno imparato. Le tue priorità e le tue indicazioni permanenti restano. Non viene cancellato nulla e una copia si può rimettere a posto.",
+  "Wipe memory": "Svuota la memoria",
+  "Wipe memory…": "Svuota la memoria…",
+  "Moves every note in memory into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
+    "Sposta tutte le note della memoria in una copia privata su questa macchina, così gli agenti ricominciano senza ciò che hanno imparato. Le tue priorità e le tue indicazioni permanenti restano. Non viene cancellato nulla e una copia si può rimettere a posto.",
   "Copies from earlier wipes": "Copie di svuotamenti precedenti",
   "Put back…": "Ripristina…",
   "Put a copy back": "Ripristina una copia",
   "Putting the notes back…": "Ripristino delle note…",
   "Nothing was put back": "Non è stato ripristinato nulla",
-  "Each note goes back where it was. A note of the same name that is in the knowledge base now stays as it is, and the one from the copy stays in the copy.":
-    "Ogni nota torna dov'era. Una nota con lo stesso nome che ora è nella base di conoscenza resta com'è, e quella della copia resta nella copia.",
+  "Each note goes back where it was. A note of the same name that is in memory now stays as it is, and the one from the copy stays in the copy.":
+    "Ogni nota torna dov'era. Una nota con lo stesso nome che ora è nella memoria resta com'è, e quella della copia resta nella copia.",
   "stayed in the copy because a note of the same name is there now": "sono rimaste nella copia perché ora c'è già una nota con lo stesso nome",
   "returned": "ripristinate",
   "copy": "copia",
@@ -151,14 +151,15 @@ export default {
   "Step 3 of 3: type the words": "Passo 3 di 3: scrivi le parole",
   "Moves": "Si sposta",
   "Stays": "Resta",
-  "Only the knowledge base moves. The board, the projects, the core and the modules with their own notes stay as they are.": "Si sposta solo la base di conoscenza. La bacheca, i progetti, il core e i moduli con le loro note restano come sono.",
+  "Only memory moves. The board, the projects, the core and the modules with their own notes stay as they are.": "Si sposta solo la memoria. La bacheca, i progetti, il core e i moduli con le loro note restano come sono.",
+  "What chats know about you stays. You can delete it in Settings, under About you.": "Quello che le chat sanno di te resta. Puoi eliminarlo nelle Impostazioni, sotto «Su di te».",
   "Running now": "In corso ora",
   "no agents": "nessun agente",
   "top-level entry": "elemento di primo livello",
   "top-level entries": "elementi di primo livello",
   "nothing: neither kept file is there": "niente: nessuno dei due file che restano è presente",
-  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in the knowledge base.":
-    "Gli agenti in corso possono leggere o scrivere note mentre si spostano. Una nota scritta da uno di loro dopo lo svuotamento resta nella base di conoscenza.",
+  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in memory.":
+    "Gli agenti in corso possono leggere o scrivere note mentre si spostano. Una nota scritta da uno di loro dopo lo svuotamento resta nella memoria.",
   "Everything moves into a private copy on this machine, which Settings can put back. Search stops returning the moved notes.":
     "Tutto viene spostato in una copia privata su questa macchina, che le Impostazioni possono ripristinare. La ricerca smette di mostrare le note spostate.",
   "A wipe or a put back is running now.": "È in corso uno svuotamento o un ripristino.",
@@ -184,16 +185,16 @@ export default {
   "the typed words don't match": "le parole scritte non corrispondono",
   "every box must be ticked": "bisogna spuntare tutte le caselle",
   "a wipe or a put back is already running": "uno svuotamento o un ripristino è già in corso",
-  "the knowledge base folder is a link to somewhere else, so it isn't wiped from here": "la cartella della base di conoscenza è un collegamento a un altro posto, quindi non viene svuotata da qui",
-  "there is no knowledge base folder": "non c'è nessuna cartella della base di conoscenza",
+  "the memory folder is a link to somewhere else, so it isn't wiped from here": "la cartella della memoria è un collegamento a un altro posto, quindi non viene svuotata da qui",
+  "there is no memory folder": "non c'è nessuna cartella della memoria",
   "the folder for copies is a link to somewhere else": "la cartella delle copie è un collegamento a un altro posto",
-  "there is nothing in the knowledge base but the files that stay": "nella base di conoscenza ci sono solo i file che restano",
-  "the knowledge base is on another disk from the folder for copies, so it can't be moved in one step": "la base di conoscenza è su un disco diverso dalla cartella delle copie, quindi non si può spostare in un solo passo",
+  "there is nothing in memory but the files that stay": "nella memoria ci sono solo i file che restano",
+  "memory is on another disk from the folder for copies, so it can't be moved in one step": "la memoria è su un disco diverso dalla cartella delle copie, quindi non si può spostare in un solo passo",
   "couldn't make a folder for the copy": "non è stato possibile creare una cartella per la copia",
   "no such copy": "questa copia non esiste",
   "a folder here is a link to somewhere else": "una cartella qui è un collegamento a un altro posto",
   "couldn't write the copy's record": "non è stato possibile scrivere il registro della copia",
-  "the knowledge base is on another disk from the copy, so it can't be put back from here": "la base di conoscenza è su un disco diverso dalla copia, quindi non si può ripristinare da qui",
+  "memory is on another disk from the copy, so it can't be put back from here": "la memoria è su un disco diverso dalla copia, quindi non si può ripristinare da qui",
   "there is nothing left in this copy": "in questa copia non è rimasto nulla",
   "Search hasn't caught up yet: for a while it may answer as if this hadn't happened.": "La ricerca non si è ancora aggiornata: per un po' può rispondere come se non fosse successo nulla.",
   "the notes were gone before they could be moved": "le note non c'erano più prima di poter essere spostate",
@@ -223,8 +224,8 @@ export default {
   "What couldn't be moved": "Cosa non è stato possibile spostare",
   "Others that couldn't be moved": "Altri che non è stato possibile spostare",
   "The last put back of this copy couldn't move everything, and what it couldn't move is still here.": "L'ultimo ripristino di questa copia non ha potuto spostare tutto, e ciò che non ha spostato è ancora qui.",
-  "This copy was put back before. What is in it now stayed here because notes of the same names were in the knowledge base.":
-    "Questa copia è già stata ripristinata. Ciò che contiene ora è rimasto qui perché nella base di conoscenza c'erano note con gli stessi nomi.",
+  "This copy was put back before. What is in it now stayed here because notes of the same names were in memory.":
+    "Questa copia è già stata ripristinata. Ciò che contiene ora è rimasto qui perché nella memoria c'erano note con gli stessi nomi.",
   "The line on the board that tells agents about this couldn't be written.": "Non è stato possibile scrivere sulla bacheca la riga che avvisa gli agenti di questo.",
   // Documents
   "Documents": "Documenti",
@@ -339,7 +340,7 @@ export default {
     [/^couldn't take the lock for this \((.+)\)$/, "non è stato possibile ottenere il blocco per questo ($1)"],
     [/^couldn't get the copy ready: (.+)$/, "non è stato possibile preparare la copia: $1"],
     [/^the first note couldn't be moved \((.+)\)$/, "non è stato possibile spostare la prima nota ($1)"],
-    [/^couldn't read the copy or the knowledge base folder: (.+)$/, "non è stato possibile leggere la copia o la cartella della base di conoscenza: $1"],
+    [/^couldn't read the copy or the memory folder: (.+)$/, "non è stato possibile leggere la copia o la cartella della memoria: $1"],
     [/^no note could go back \((.+), and (\d+) more\)$/, (_, a, n) => `nessuna nota è potuta tornare (${why(a)}, e altre ${n})`],
     [/^no note could go back \((.+)\)$/, (_, a) => `nessuna nota è potuta tornare (${why(a)})`],
     ...WHY,

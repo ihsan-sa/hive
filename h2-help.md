@@ -164,7 +164,7 @@ hive buy ask --thread T --merchant M --url U --item I --amount TOTAL --shipping 
 
 ## hive order
 
-hive order new --shop S --item I --total T --url U --why W (or --from-post POSTID [--dry] to fill them from a post) | move ID STATE [--total --url --tracking --receipt --note] | list [--all] | show ID | pack ID --gerber ZIP --bom CSV --cpl CSV --options JSON (sandboxed agents, where filling the cart is on: the files and choices for a JLCPCB cart, kept for the owner to press; `hive order pack --help`): a card for any order with a button into the shop, listed on the dashboard's Orders page; the person pays at the shop, nothing here pays or sends (module buy)
+hive order new --shop S --item I --total T --url U --why W (or --from-post POSTID [--dry] to fill them from a post) | move ID STATE [--total --url --tracking --receipt --note] | list [--all] | show ID | pack ID --gerber ZIP --bom CSV --cpl CSV --options JSON [--program HEX --picture PNG] (sandboxed agents, where filling the cart is on: the files and choices for a JLCPCB cart, kept for the owner to press; `hive order pack --help`): a card for any order with a button into the shop, listed on the dashboard's Orders page; the person pays at the shop, nothing here pays or sends (module buy)
 
 ## hive continue
 
@@ -200,7 +200,7 @@ hive goals [--idle] [--json]: every goal (the person's focuses in kb/priorities.
 
 ## hive asks
 
-hive asks list | check | own ID | done ID --evidence POST | hold|person|drop ID --why | add --post ID --ask ... | directions | extract: the register of what the person asked for, so nothing is dropped (core/asks.py)
+hive asks list | check | own ID | done ID --evidence POST | hold|person|drop ID --why | add --post ID --ask ... | about WORDS | directions | extract: the register of what the person asked for, so nothing is dropped (core/asks.py)
 
 ## hive remember
 

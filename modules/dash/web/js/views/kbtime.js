@@ -130,7 +130,7 @@ function slider() {
   const D = K.D, span = D.now - D.start || 1, at = t => ((100 * (t - D.start)) / span).toFixed(2) + "%", v = K.cut == null ? 1 : (K.cut - D.start) / span, p = (v * 100).toFixed(2) + "%";
   const filed = D.notes.flatMap(n => n.filed.map(f => f.t)).filter(t => t >= D.start);
   return h("div", { class: "map-rp kbt-rp", "data-key": "rp" },
-    button(K.playing ? "Pause" : "Replay", play, { size: "s", icon: "clock", title: "Play the knowledge base from its first backup to now" }),
+    button(K.playing ? "Pause" : "Replay", play, { size: "s", icon: "clock", title: "Play memory from its first backup to now" }),
     h("div", { class: "map-rp-t", onpointerdown: (e, n) => {
       e.preventDefault(); n.setPointerCapture(e.pointerId); K.playing = false; setCut(cutAt(n, e.clientX));
       const mv = ev => setCut(cutAt(n, ev.clientX));
@@ -160,7 +160,7 @@ function overview(t) {
   const D = K.D, ls = linksAt(t), alive = D.notes.filter(n => inSpan(n.spans, t)), gaps = D.gaps.filter(([a]) => a < t);
   const recent = D.notes.map(n => [n, n.v.filter(v => v[0] <= t).pop()]).filter(([n, v]) => v && inSpan(n.spans, t)).sort((a, b) => b[1][0] - a[1][0]).slice(0, 8);
   return [
-    h("div", { class: "map-sh" }, h("div", null, h("h2", null, "Knowledge over time"), h("small", null, K.cut == null ? "now" : "as recorded at " + stamp(t)))),
+    h("div", { class: "map-sh" }, h("div", null, h("h2", null, "Memory over time"), h("small", null, K.cut == null ? "now" : "as recorded at " + stamp(t)))),
     h("div", { class: "figs" }, fig("Notes", int(alive.length)), fig("Documented links", int(ls.filter(l => l.kind === "doc").length)),
       fig("Inferred links", String(ls.filter(l => l.kind === "inf").length)), fig("Not recorded", plural(gaps.length, "stretch", "stretches"), "before this time")),
     sec("Changed last", recent.map(([n, v]) => row("r:" + n.path, n.title, stamp(v[0]), () => select({ kind: "note", id: n.path })))),
@@ -216,14 +216,14 @@ function linkSide(l, t) {
 }
 
 export default {
-  id: "kbtime", label: "Knowledge over time", about: "how the notes grew, linked and changed, from what was recorded", tab: false,
+  id: "kbtime", label: "Memory over time", about: "how the notes grew, linked and changed, from what was recorded", tab: false,
   enter(ctx) { K.update = ctx.update; K.cut = null; K.sel = ctx.arg ? { kind: "note", id: ctx.arg } : null; load(ctx); },   // a fresh visit opens at now
   leave() { K.playing = false; },
   escape() { if (K.sel) { select(null); return true; } },
   poll: { every: 60000, run(ctx) { load(ctx); } },   // the server memoizes 60 s, so this is cheap
   render(ctx) {
     K.update = ctx.update;
-    if (!can("files")) return needFull("Knowledge over time");
+    if (!can("files")) return needFull("Memory over time");
     if (!K.D) return h("div", { class: "page" }, waiting(K.failed, "Reading the backup history…", "the history"));
     const D = K.D;
     if (!D.notes.length) return empty("No backup history of ~/kb yet.", { kind: "page" });
@@ -231,7 +231,7 @@ export default {
     const t = cutT(), sn = selNote(), sl = selLink();
     return h("div", { class: "map kbt", "data-key": "kbtime" },
       h("div", { class: "map-tb" },
-        h("a", { href: href("knowledge"), class: "kbt-back" }, icon("chevron-left"), "Knowledge"),
+        h("a", { href: href("knowledge"), class: "kbt-back" }, icon("chevron-left"), "Memory"),
         seg(LINKS, K.show, v => { K.show = v; K.update(); }, { label: "Links" }),
         h("span", { class: "map-sum", role: "status" }, `${int(D.notes.length)} ${D.notes.length === 1 ? "note" : "notes"} ever · ${int(D.commits)} ${D.commits === 1 ? "backup commit" : "backup commits"} touched ~/kb`)),
       h("div", { class: "map-bd" },

@@ -219,7 +219,6 @@ export default {
   "No owner lane": "担当者レーンなし",
   "Nothing new since you last looked,": "前回の確認以降、新しい内容はありません。",
   "The Hive": "Hive",
-  "The relayer": "リレー役",
   "and self-test": "と自己テスト",
   "has written": "が書きました",
   "is open": "は開いています",

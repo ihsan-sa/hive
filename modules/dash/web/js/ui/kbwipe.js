@@ -1,4 +1,4 @@
-// Settings > Wipe the knowledge base (the person's ask k2264). Nothing is deleted: the server moves every note but the person's
+// Settings > Wipe memory (the person's ask k2264). Nothing is deleted: the server moves every note but the person's
 // priorities and standing directions into a private copy, and Put back merges a copy in again without overwriting anything.
 // The wipe window has three steps (the facts, three ticks, the typed name with a 10 s countdown) and sends nothing until its last button.
 // The server holds the real checks (dash.py kb_wipe_post); this page only makes them plain. Tests: test_kb_wipe.py, drive_kb_wipe.mjs.
@@ -66,9 +66,9 @@ export function kbWipeSection(ctx) {
   const shown = (ctx.arg || "").split("/")[0] === "wipe-the-knowledge-base";   // read the copies only while this section is the one on screen
   if (shown && (K.copies == null || Date.now() - K.t > 30000) && !K.busy) loadCopies(ctx.update);
   const cs = K.copies || [];
-  return section({ title: "Wipe the knowledge base", key: "kb-wipe" },
-    h("p", { class: "meta" }, "Moves every note in the knowledge base into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back."),
-    h("div", { class: "row" }, button("Wipe the knowledge base…", () => openWipe(ctx), { kind: "danger", busy: K.asking })),
+  return section({ title: "Wipe memory", name: "wipe-the-knowledge-base", key: "kb-wipe" },   // name keeps #settings/wipe-the-knowledge-base working
+    h("p", { class: "meta" }, "Moves every note in memory into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back."),
+    h("div", { class: "row" }, button("Wipe memory…", () => openWipe(ctx), { kind: "danger", busy: K.asking })),
     K.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, K.err) : null,
     cs.length ? [h("h3", { class: "set-sub" }, "Copies from earlier wipes"),
       blocks(cs.map(c => block({ key: "copy-" + c.id, title: c.id, sub: [files(c.files), " · ", size(c.bytes), c.at ? [" · ", ago(Date.parse(c.at))] : null,
@@ -94,7 +94,7 @@ async function openWipe(ctx) {
   catch (e) { K.open = K.asking = false; K.err = e.message; ctx.update(); return; }
   K.asking = false; ctx.update();   // the window is up from here: the button behind it must not look as if something were still running
   const got = Date.now();
-  const { dlg, body, err, acts } = dialogShell("Wipe the knowledge base");
+  const { dlg, body, err, acts } = dialogShell("Wipe memory");
   let timer = null;
   const close = button("Cancel", () => dlg.close(), {});
   dlg.addEventListener("close", () => { clearInterval(timer); dlg.remove(); K.open = false; ctx.update(); });
@@ -127,9 +127,10 @@ async function openWipe(ctx) {
         h("dt", null, "Moves"), h("dd", null, files(plan.files), " · ", size(plan.bytes), " · ", `${plan.entries} `, tr(plan.entries === 1 ? "top-level entry" : "top-level entries")),
         h("dt", null, "Stays"), h("dd", null, plan.keep.length ? plan.keep.join(", ") : tr("nothing: neither kept file is there")),
         h("dt", null, "Running now"), h("dd", null, plan.agents.length ? plan.agents.join(", ") : tr("no agents"))),
-      plan.agents.length ? p("Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in the knowledge base.") : null,
+      plan.agents.length ? p("Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in memory.") : null,
       p("Everything moves into a private copy on this machine, which Settings can put back. Search stops returning the moved notes."),
-      p("Only the knowledge base moves. The board, the projects, the core and the modules with their own notes stay as they are."),
+      p("Only memory moves. The board, the projects, the core and the modules with their own notes stay as they are."),
+      p("What chats know about you stays. You can delete it in Settings, under About you."),
       plan.busy ? h("p", { class: "fmsg", "data-tone": "warn" }, "A wipe or a put back is running now.") : null);
     acts.replaceChildren(close, button("Next", step2, { kind: "primary" }));
   };
@@ -225,7 +226,7 @@ async function openWipe(ctx) {
   document.body.append(dlg); dlg.showModal(); acts.lastChild.focus();
 }
 
-/** Put back one copy: merge it into the knowledge base without overwriting; one typed confirmation. */
+/** Put back one copy: merge it into memory without overwriting; one typed confirmation. */
 function openPutBack(ctx, c) {
   const words = c.phrase || `put back ${c.id}`;
   const last = c.back?.length ? c.back[c.back.length - 1] : null;
@@ -233,9 +234,9 @@ function openPutBack(ctx, c) {
   const whole = text => { const e = Error(text); e.whole = true; return e; };
   const dlg = confirm({ title: "Put a copy back", ok: "Put back", typed: words, failText: "Nothing was put back",
     body: [h("p", null, files(c.files), " · ", size(c.bytes), " · ", tr("copy"), " ", h("code", null, c.id)),
-      "Each note goes back where it was. A note of the same name that is in the knowledge base now stays as it is, and the one from the copy stays in the copy.",
+      "Each note goes back where it was. A note of the same name that is in memory now stays as it is, and the one from the copy stays in the copy.",
       last ? (last.stopped ? "The last put back of this copy couldn't move everything, and what it couldn't move is still here."
-        : "This copy was put back before. What is in it now stayed here because notes of the same names were in the knowledge base.") : null],
+        : "This copy was put back before. What is in it now stayed here because notes of the same names were in memory.") : null],
     busyText: "Putting the notes back…",
     onOk: async typed => {
       let r;

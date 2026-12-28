@@ -6,7 +6,7 @@
 // Until it is sent, the person's ink is pending in this browser (localStorage ink:<thread>), like a draft.
 // Sheet ids: the fence's id=, else <postid>.<n> (the nth offer in that post); m-<postid> is the ink over a message; "board" the whiteboard.
 import { S } from "../core/store.js";
-import { parseInk, fences, W, LINE } from "./grammar.js";
+import { parseInk, ruled, fences, W, LINE } from "./grammar.js";
 
 export { W, LINE };
 // pendOnly: only the person's unsent ink changed, so what the board's posts fold to stays as it is
@@ -325,7 +325,7 @@ export function fold(th) {
         const s = get(r.info.on);
         if (!agents.has(p.from)) agents.set(p.from, agents.size % 4 + 1);
         if (r.marks.some(m => m.k === "clear")) for (const l of s.layers) if (l.who === p.from && !l.own) l.cleared = true;
-        const l = { who: p.from, post: p.id, t: p.t, marks: r.marks.filter(m => m.k !== "clear"), skipped: r.skipped, code: f.code };
+        const l = { who: p.from, post: p.id, t: p.t, marks: ruled(r.marks.filter(m => m.k !== "clear"), s.layers.filter(l => l.own)), skipped: r.skipped, code: f.code };
         s.layers.push(l); (byPost.get(p.id) || byPost.set(p.id, []).get(p.id)).push({ sid: r.info.on, layer: l });
       } else {
         const id = r.info.id || p.id + "." + n; n++;

@@ -29,8 +29,8 @@ const W = {
   "What the Hive keeps: its notes, projects and modules": "Hive가 보관하는 것: 메모, 프로젝트, 모듈",
   "Files and links agents made for you": "에이전트가 나를 위해 만든 파일과 링크",
   "Files and links agents made for you, newest first. To change one, say so in its conversation.": "에이전트가 나를 위해 만든 파일과 링크, 최신순. 바꾸려면 해당 대화에서 말하세요.",
-  "What you write: your Markdown and LaTeX, with every version kept, and the library's PDFs to comment on. The Hive's own notes are in Knowledge.":
-    "내가 쓰는 것: 모든 버전이 보관된 Markdown과 LaTeX, 그리고 댓글을 달 수 있는 라이브러리의 PDF. Hive 자체의 메모는 지식에 있습니다.",
+  "What you write: your Markdown and LaTeX, with every version kept, and the library's PDFs to comment on. The Hive's own notes are in Memory.":
+    "내가 쓰는 것: 모든 버전이 보관된 Markdown과 LaTeX, 그리고 댓글을 달 수 있는 라이브러리의 PDF. Hive 자체의 메모는 메모리에 있습니다.",
   "The library's PDFs. Open one to comment on it: select text or draw a box. An agent edits the file and files the new revision, and it shows up here.":
     "라이브러리의 PDF. 하나를 열어 댓글을 다세요: 글을 선택하거나 상자를 그립니다. 에이전트가 파일을 고치고 새 개정판을 올리면 여기에 나타납니다.",
   "There's no such document, or it was moved.": "그런 문서가 없거나 옮겨졌습니다.",

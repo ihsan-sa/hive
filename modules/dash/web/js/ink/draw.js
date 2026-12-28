@@ -463,6 +463,8 @@ const FID = String.raw`(?:\\[A-Za-z]+|[A-Za-z0-9.α-ωΑ-Ω∞])+`, FPAR = Strin
 const FSCR = String.raw`(?:_[A-Za-z0-9]{2,4}(?![A-Za-z0-9])|[\^_](?:\{(?:[^{}]|\{[^{}]*\})*\}|\\[A-Za-z]+|[A-Za-z0-9α-ω]))`;
 const FSIDE = `(?:${FID})?(?:${FPAR})*(?:${FSCR})*`;
 const FRACRE = new RegExp(String.raw`(?<![A-Za-z0-9α-ωΑ-Ω∞.\\^_{}])(${FSIDE})/(${FSIDE})(?![(^_{])`, "g"), ONEPAR = new RegExp(`^${FPAR}$`);
+const TEXARG = /\\[dt]?frac(?:\{(?:[^{}]|\{[^{}]*\})*\}){2}|\\sqrt\{(?:[^{}]|\{[^{}]*\})*\}/g;   // \frac{v_out}{v_in}: its names have the same subscripts as outside it
+const NAMED = new RegExp(String.raw`(?<![A-Za-z0-9\\])((?:\\[A-Za-z]+|[A-Za-zα-ωΑ-Ω]{1,2})_(?:in|out|on|off|th|eq|oc|sc|ox|ss|cc|ee|dd|gg|cm|dm|max|min|ref|rms|avg|eff|dc|ac|sat|pd|tot|load|bias|sig|ext|int|src)|[vigrcqzy]_(?:gs|gd|ds|sb|bs|db|be|ce|cb|bc))(?![A-Za-z0-9_{])`, "gi");   // k_BT and R_1C are two things each: only known names are kept whole
 const fside = t => (ONEPAR.test(t) ? t.slice(1, -1) : t).replace(/_([A-Za-z0-9]{2,4})(?![A-Za-z0-9])/g, "_{$1}");
 export function flatTex(para) {
   return String(para ?? "").split(/(\$[^$]*\$)/).map((t, k) => {
@@ -475,7 +477,7 @@ export function flatTex(para) {
       t = t.replace(FRACRE, (m, a, b) => a && b && /[()^_]/.test(a + b) && ![a, b].some(x => /^[A-Za-z]{4,}$|[A-Za-z]{3,}_/.test(x)) ? `\\frac{${fside(a)}}{${fside(b)}}` : m);
       if (t === was) break;
     }
-    return t;
+    return t.replace(TEXARG, m => m.replace(NAMED, q => q.replace(/_(.+)$/, "_{$1}")));
   }).join("");
 }
 /** The words of a paragraph, a $…$ span or a {…} group kept whole. */
@@ -597,7 +599,7 @@ export function lineAim(aim, own, hit) {
  *  find(words): the rect of printed words in sheet units, or null. h: the sheet's height (marks may reach 400 below it, or y 4000, so they can follow the person's ink past the text). */
 /** z: notes drawn that much bigger (ink over a narrow message, snap.js zoomOf), so they are placed at that size. */
 // marks that place their own words (a chart's caption, a part's value, a block's name): the generic label beside the mark is not added
-const OWN_LABEL = new Set(["text", "graph", "stems", "axes", "resistor", "capacitor", "inductor", "diode", "vsource", "isource", "wire", "brace", "block", "table"]);
+const OWN_LABEL = new Set(["text", "graph", "stems", "axes", "zplane", "splane", "resistor", "capacitor", "inductor", "diode", "vsource", "isource", "wire", "brace", "block", "table"]);
 /** A ring round the person's ink that runs through none of their other strokes (the study bench's SB-14: padded 12 across and 10 up
  *  and down, with the hand's wobble on top, it cut the letter just before the words it was aimed at, where handwriting leaves 2 to 8
  *  between letters, and the line above's subscripts, 13 away). A stroke on its line that sits mostly inside the ink it rings is
@@ -949,7 +951,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
   // the region the mark means, before snapping
   if (!rect) {
     const [x, y] = pts[0] || [0, 0];
-    if (k === "circle") { const rx = m.w ? m.w / 2 : m.r || 36, ry = m.h ? m.h / 2 : (m.r || 36) * .8; rect = { x: x - rx, y: y - ry, w: 2 * rx, h: 2 * ry }; }
+    if (k === "circle") { const rx = m.w ? m.w / 2 : m.r || 36, ry = m.h ? m.h / 2 : (m.r || 36) * (m.exact && m.r ? 1 : .8); rect = { x: x - rx, y: y - ry, w: 2 * rx, h: 2 * ry }; }
     else if (k === "box" || k === "hl") rect = { x, y, w: m.w || 120, h: m.h || 36 };
     else if (k === "underline" || k === "strike") { const x2 = pts[1] ? pts[1][0] : x + (m.w || 120); rect = { x: Math.min(x, x2), y: k === "underline" ? y - 28 : y - 10, w: Math.abs(x2 - x), h: k === "underline" ? 28 : 20 }; }
   }
@@ -1003,7 +1005,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
         paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }
       if (hits) { const g = ringFit(hits, own, aim); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }
       if (m.anchor && rect.near && rect.near.length) { const g = ringRound([rect], rect.near); paths = circleP(g.cx, g.cy, g.rx, g.ry, r, .18, g.e, g.j, g.still); box = { x: g.cx - g.rx, y: g.cy - g.ry, w: 2 * g.rx, h: 2 * g.ry }; break; }   // round printed words: clear of the letters either side
-      const rx = rect.w / 2 + (fit ? 12 : 0), ry = rect.h / 2 + (fit ? (rect.h < 40 ? 10 : 8) : 0); const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2; paths = circleP(cx, cy, rx, ry, r); box = { x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry }; break; }
+      const rx = rect.w / 2 + (fit ? 12 : 0), ry = rect.h / 2 + (fit ? (rect.h < 40 ? 10 : 8) : 0); const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2; paths = m.exact && m.r && !m.w ? [roundP(cx, cy, rx)] : circleP(cx, cy, rx, ry, r); box = { x: cx - rx, y: cy - ry, w: 2 * rx, h: 2 * ry }; break; }
     case "box": { const p = fit ? 6 : 0; box = { x: rect.x - p, y: rect.y - p, w: rect.w + 2 * p, h: rect.h + 2 * p }; paths = boxP(box.x, box.y, box.w, box.h, r); break; }
     case "hl": { hl = Math.max(10, rect.h); paths = [`M${P(rect.x, rect.y + rect.h / 2)} L${P(rect.x + rect.w, rect.y + rect.h / 2 + r.u(-1, 1))}`]; break; }
     case "underline": { const y = rect.y + rect.h + 4; paths = underP(rect.x, y, rect.x + rect.w, r); box = { x: rect.x, y: y - 4, w: rect.w, h: 8 }; break; }
@@ -1043,6 +1045,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
       const [x, y] = pts[0]; box = { x, y, w: Math.max(80, Math.min(W, m.w || (k === "image" ? 360 : 480))), h: Math.max(60, m.h || (k === "image" ? 240 : 300)) };
       return { k, paths: [], note: null, box, hl: 0, texts: null, embed: { kind: k, ref: m.label || "" } };
     }
+    case "zplane": case "splane": { const g = polezero(m, pts[0], r, N); if (!g) return null; paths = g.paths; box = g.box; texts = g.texts; break; }
     case "axes": case "graph": case "stems": { const g = chart(m, pts[0], r, N); if (!g) return null; paths = g.paths; box = g.box; texts = g.texts; break; }
     case "text": {   // wrapped to the room right of x (notes grow on a narrow sheet); still too wide, moved left to fit
       let [x, y] = pts[0] || (rect ? [rect.x, rect.y + rect.h + N] : [0, 0]);
@@ -1113,9 +1116,9 @@ function part(k, pts, r, N, m) {
   // the label beside the middle, on the side away from the line (above a level part, right of an upright one)
   let texts = null;
   const side = k === "brace" ? 1 : F.v[1] > .2 || (Math.abs(F.v[1]) <= .2 && F.v[0] < 0) ? -1 : 1, mid = F.at(L / 2, side * lab);
-  if (m.label) { const L2 = layNote(m.label, 240, N * .85, 2), up = Math.abs(F.u[0]) > .7; texts = []; const tx = up ? mid[0] - L2.w / 2 : mid[0] + (mid[0] >= F.at(L / 2, 0)[0] ? 4 : -L2.w - 4), ty = up ? (mid[1] < F.at(L / 2, 0)[1] ? mid[1] - 4 : mid[1] + L2.top) : mid[1] + L2.top / 2; for (const l of L2.lines) texts.push({ x: tx, y: ty, lines: [l], n: N * .85 }); }
+  if (m.label) { const L2 = layNote(m.label, 240, N * .85, 2), up = Math.abs(F.u[0]) > .7; texts = []; const tx = up ? mid[0] - L2.w / 2 : mid[0] + (mid[0] >= F.at(L / 2, 0)[0] ? 4 : -L2.w - 4), low = L2.rich.at(-1).base, ty = up ? (mid[1] < F.at(L / 2, 0)[1] ? mid[1] - 4 - low : mid[1] + L2.top) : mid[1] + (L2.top - low) / 2; texts.push({ ...L2, x: tx, y: ty, n: N * .85 }); }
   const ext = [a, b, F.at(L / 2, -20), F.at(L / 2, 20)];
-  for (const t of texts || []) ext.push([t.x, t.y - t.n], [t.x + noteW(t.lines[0], t.n), t.y + t.n * .3]);   // its label too: notes keep clear of it
+  for (const t of texts || []) ext.push([t.x, t.y - t.top], [t.x + t.w, t.y - t.top + t.h]);   // its label too: notes keep clear of it
   return { paths, box: bbox(ext), texts };
 }
 /** A table: rows of cells (split at |), columns as wide as their widest cell, a line under the first row. */
@@ -1159,26 +1162,36 @@ function chart(m, at, r, N) {
   if (k === "graph") { f = compileExpr(m.expr); if (!f) return null; xr ||= [-5, 5]; }
   if (k === "stems") { vals = m.vals; const n0 = m.from || 0; xr = [n0 - .5, n0 + vals.length - .5]; }
   xr ||= [0, 10];
+  // log: the x axis in powers of ten, the formula still in the real x. x=-1..3 can only be the powers themselves
+  if (m.log && !(xr = logRange(xr))) return null;
+  const g = m.log ? Math.log10 : v => v, at01 = q => m.log ? 10 ** (g(xr[0]) + (g(xr[1]) - g(xr[0])) * q) : xr[0] + (xr[1] - xr[0]) * q;
   const w = m.w || (k === "stems" ? Math.min(640, 44 * (xr[1] - xr[0]) + 40) : 320), h = m.h || (k === "stems" ? 140 : 180);
   // sample the function, and set the y range from what it does when none was given
   let samp = null;
-  if (f) { samp = []; for (let i = 0; i <= 160; i++) { const X = xr[0] + (xr[1] - xr[0]) * i / 160, Y = f(X); samp.push([X, Number.isFinite(Y) ? Y : NaN]); } }
+  if (f) { samp = []; for (let i = 0; i <= 160; i++) { const X = at01(i / 160), Y = f(X); samp.push([X, Number.isFinite(Y) ? Y : NaN]); } }
   if (!yr) {
     const ys = (samp ? samp.map(q => q[1]).filter(Number.isFinite) : vals || [0]).concat([0]);
     let lo = Math.min(...ys), hi = Math.max(...ys); if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
     const pad = (hi - lo) * .12; yr = [lo - (lo < 0 ? pad : 0), hi + pad];
     if (samp) { const s = ys.slice().sort((a, b) => a - b), q1 = s[Math.floor(s.length * .03)], q9 = s[Math.ceil(s.length * .97) - 1]; if (hi - lo > 8 * (q9 - q1 + 1e-9)) yr = [Math.min(0, q1) - (q9 - q1) * .15, Math.max(0, q9) + (q9 - q1) * .15]; }   // a pole: keep the rest readable
   }
-  const X = v => x + (v - xr[0]) / (xr[1] - xr[0]) * w, Y = v => y + h - (v - yr[0]) / (yr[1] - yr[0]) * h;
-  const ax0 = yr[0] <= 0 && yr[1] >= 0 ? Y(0) : y + h, ay0 = xr[0] <= 0 && xr[1] >= 0 && k !== "stems" ? X(0) : x;
-  const paths = [], texts = [];
+  const X = v => x + (g(v) - g(xr[0])) / (g(xr[1]) - g(xr[0])) * w, Y = v => y + h - (v - yr[0]) / (yr[1] - yr[0]) * h;
+  const zero = !m.log && yr[0] <= 0 && yr[1] >= 0, ax0 = zero ? Y(0) : y + h, ay0 = xr[0] <= 0 && xr[1] >= 0 && k !== "stems" ? X(0) : x;
+  const paths = [], texts = [], nums = [];
   const axis = (x1, y1, x2, y2) => { paths.push(`M${P(x1 + r.u(-.6, .6), y1 + r.u(-.6, .6))} L${P(x2, y2)}`, headP(x2, y2, Math.atan2(y2 - y1, x2 - x1), 9)); };
-  axis(x - 6, ax0, x + w + 14, ax0);
+  // the axis and all words end before the next plot beside this one (m.edge), and keep off the words laid before (m.near)
+  const edge = Math.min(W - 4, m.edge ?? W), xe = Math.max(x + w + 4, Math.min(x + w + 14, edge)), all = () => texts.concat(m.near || []);
+  axis(x - 6, ax0, xe, ax0);
   if (k !== "stems") axis(ay0, y + h + 6, ay0, y - 12);
   const lab = (s, tx, ty, size = n) => texts.push({ x: tx, y: ty, lines: [s], n: size, small: true });
   // the formula's own variable names the axis (it read "t" for any t in the formula, sqrt included)
-  const xv = ((String(m.expr || "").replace(/^[^=]*=/, "").match(/(?<![A-Za-z])(t|n|r|s|f|k|θ|ω|x)(?![A-Za-z(])/) || [])[1]) || "x";
-  lab(k === "stems" ? "n" : m.xname || xv, x + w + 18, ax0 + n * .35);
+  const xv = ((String(m.expr || "").replace(/^[^=]*=/, "").match(/(?<![A-Za-z])(t|n|r|s|f|k|θ|ω|w|x)(?![A-Za-z(])/) || [])[1]) || "x";
+  const xn = m.xname || (k === "stems" ? "n" : xv === "w" ? "ω" : xv), xw = noteW(xn, n);
+  let top = 16, foot = y + h + n * 1.6;
+  if (m.yname) {
+    const yw = noteW(m.yname, n), fits = ay0 + 10 + yw <= edge, q = Math.min(1, (edge - 8) / yw);
+    lab(m.yname, fits ? ay0 + 10 : Math.max(4, edge - yw * q), fits ? y - 5 : y - 17, n * q); top = (fits ? 5 : 17) + n;
+  }
   if (k === "stems") {
     const n0 = m.from || 0;
     vals.forEach((v, i) => {
@@ -1189,25 +1202,171 @@ function chart(m, at, r, N) {
       if (m.values) lab(String(Math.round(v * 100) / 100), cx - noteW(String(Math.round(v * 100) / 100), n) / 2, cy + (v >= 0 ? -rr - 6 : rr + n + 2));
     });
   } else {
-    const tx = ticks(xr[0], xr[1]), ty = ticks(yr[0], yr[1], h < 220 ? 3 : 4);   // fewer on the y axis: its numbers sit beside the curve
-    for (const v of tx.vs) { if (Math.abs(v) < 1e-9 && ay0 !== x) continue; const px = X(v); paths.push(`M${P(px, ax0 - 4)} L${P(px, ax0 + 4)}`); const s = tickLabel(v, tx.pi); lab(s, px - noteW(s, n) / 2, ax0 + n * 1.3); }
-    for (const v of ty.vs) { if (Math.abs(v) < 1e-9) continue; const py = Y(v); paths.push(`M${P(ay0 - 4, py)} L${P(ay0 + 4, py)}`); const s = tickLabel(v, ty.pi); lab(s, ay0 - 8 - noteW(s, n), py + n * .35); }
+    const tx = m.log ? decades(xr, w, n) : ticks(xr[0], xr[1]), ty = ticks(yr[0], yr[1], h < 220 ? 3 : 4);   // fewer on the y axis: its numbers sit beside the curve
+    for (const v of tx.vs) { if (Math.abs(v) < 1e-9 && ay0 !== x) continue; const px = X(v); paths.push(`M${P(px, ax0 - 4)} L${P(px, ax0 + 4)}`); const s = tx.log ? powLabel(v) : tickLabel(v, tx.pi); lab(s, px - noteW(s, n) / 2, ax0 + n * 1.3); }
+    if (tx.small) paths.push(tx.small.map(v => `M${P(X(v), ax0 - 2)} L${P(X(v), ax0 + 2)}`).join(" "));
+    for (const v of ty.vs) { if (Math.abs(v) < 1e-9 && zero) continue; const py = Y(v); paths.push(`M${P(ay0 - 4, py)} L${P(ay0 + 4, py)}`); const s = tickLabel(v, ty.pi); lab(s, ay0 - 8 - noteW(s, n), py + n * .35); nums.push([texts.at(-1), py]); }
   }
+  const seen = [], cn = n * 1.15;   // where the curve runs, for the words that keep off it
   if (samp) {
-    // the curve, broken where it leaves the box or jumps (a pole, a step)
+    // the curve, broken where it leaves the box or runs off to a pole; a jump (a pulse's edge) is an upright line
     let run = [];
-    const flush = () => { if (run.length > 1) paths.push({ d: smooth(run), main: true }); run = []; };
+    const flush = () => { if (run.length > 1) paths.push({ d: smooth(run), main: true }); seen.push(...run); run = []; };
     for (let i = 0; i < samp.length; i++) {
       const [sx, sy] = samp[i];
       if (!Number.isFinite(sy) || sy < yr[0] - (yr[1] - yr[0]) * .02 || sy > yr[1] + (yr[1] - yr[0]) * .02) { flush(); continue; }
       const p = [X(sx), Y(sy)];
-      if (run.length && Math.abs(p[1] - run.at(-1)[1]) > h * .45) flush();
+      if (run.length && Math.abs(p[1] - run.at(-1)[1]) > h * .03) {
+        const j = jumpIn(f, samp[i - 1][0], sx, yr);
+        if (j) { const jx = X(j.x), a = [jx, Y(j.a)], b = [jx, Y(j.b)]; run.push(a); flush(); paths.push({ d: `M${P(...a)} L${P(...b)}`, main: true }); for (let q = 0; q <= 1; q += .1) seen.push([jx, a[1] + (b[1] - a[1]) * q]); run = [b]; }
+        else if (Math.abs(p[1] - run.at(-1)[1]) > h * .45) flush();
+      }
       run.push(p);
     }
     flush();
-    if (m.expr && !m.nolabel) lab(m.label || (/=/.test(m.expr) ? m.expr : "y = " + m.expr), x + w * .55, y + n * .2, n * 1.15);
-  } else if (m.label) lab(m.label, x, y - 8, n * 1.15);
-  return { paths, texts, box: { x: x - 30, y: y - 16, w: w + 50, h: h + 16 + n * 1.6 } };
+  }
+  const ways = [[x - 8, ax0, xe, ax0], [ay0, y - 12, ay0, y + h + 6]];
+  // a number on the y axis that the curve runs through steps over the line or under it, or to the axis' other side
+  for (const [t, py] of nums) {
+    const tw = noteW(t.lines[0], n), rest = all().filter(q => q !== t), cut = ([tx, ty], wy) => crosses({ x: tx, y: ty - n * .8, w: tw, h: n }, rest, seen, wy);
+    if (cut([t.x, t.y], [])) [t.x, t.y] = [t.x, ay0 + 8].flatMap(tx => [t.y, py - n * .2 - 5, py + n * .8 + 5].map(ty => [tx, ty])).reduce((a, b) => cut(b, [ways[0]]) < cut(a, [ways[0]]) ? b : a);
+  }
+  // the x axis' name: past the arrow, or where that is off the sheet or on the next plot, over or under the arrow's end
+  if (x + w + 18 + xw <= edge) lab(xn, x + w + 18, ax0 + n * .35);
+  else {
+    const q = Math.min(1, (w + 20) / xw), tx = xe - xw * q, cut = ty => crosses({ x: tx, y: ty - n * .8, w: xw * q, h: n }, all(), seen, ways);
+    const ty = [ax0 - 8, ax0 + n * 1.3, ax0 + n * 2.5].reduce((a, b) => cut(b) < cut(a) ? b : a); lab(xn, tx, ty, n * q); foot = Math.max(foot, ty + n * .3);
+  }
+  // points asked for on the curve (marks=[2, 20]): each sits on it by its value, with its own words or its numbers
+  if (f) (m.marks || []).forEach((v, i) => {
+    const fy = f(v); if (v < Math.min(...xr) || v > Math.max(...xr) || !(fy >= yr[0] - 1e-9 && fy <= yr[1] + 1e-9)) return;
+    paths.push({ d: [4, 2].map(q => roundP(X(v), Y(fy), q)).join(" "), main: true });
+    const s = (m.names || [])[i] || `(${pointNum(v, xr[1] - xr[0])}, ${pointNum(fy, yr[1] - yr[0])})`; lab(s, ...nameSpot(X(v), Y(fy), s, n, all(), seen, ways));
+  });
+  // no caption: the formula stands in for one, unless the dots carry names or the formula is written in pieces only a computer reads
+  const ax = (m.xname || "").trim().split(/[\s(]/)[0], other = /^\p{L}$/u.test(ax) && !new RegExp(`(^|\\P{L})${ax === "ω" ? "[wω]" : ax}($|\\P{L})`, "u").test(m.expr || "");   // the axis says ω, the formula x
+  const pieces = other || /[<>?]|\b(if|min|max)\s*\(/.test(m.expr || "");
+  const s = m.nolabel ? "" : m.label || (samp && !m.names?.length && !pieces ? (/=/.test(m.expr) ? m.expr : "y = " + m.expr) : "");
+  if (s) {
+    // the graph's own name: top right inside it, or on the other side of the y axis, or a row or two lower, where nothing crosses it; else under it
+    const cw = noteW(s, cn), free = ([tx, ty]) => tx >= x - 4 && tx + cw <= Math.min(edge, x + w + 40) && !crosses({ x: tx, y: ty - cn * .85, w: cw, h: cn * 1.1 }, all(), seen, ways);
+    if (samp) {
+      const at = [0, 1, 2].flatMap(q => [x + w * .55, ay0 + 12, x + w - cw, x].map(tx => [tx, y + n * (.2 + 1.2 * q)])).find(free);
+      if (at) lab(s, ...at, cn);
+      else { const q = Math.min(1, (W - 8) / cw); lab(s, Math.max(4, Math.min(W - 4 - cw * q, x + w / 2 - cw * q / 2)), foot += cn * .9, cn * q); foot += cn * .3; }
+    } else {
+      const left = Math.max(4, Math.min(x, edge - cw)), at = [[left, y - 8], [ay0 + 12, y - 8]].find(free) || [left, m.yname ? y - 8 - n * 1.3 : y - 8];
+      lab(s, ...at, cn); top = Math.max(top, y - at[1] + cn * .85);
+    }
+  }
+  return { paths, texts, box: { x: x - 30, y: y - top, w: Math.max(w + 50, m.xname && x + w + 18 + xw <= edge ? w + 48 + xw : 0), h: foot - y + top } };
+}
+const roundP = (x, y, q) => `M${P(x + q, y)} A${f1(q)},${f1(q)} 0 1,1 ${P(x - q, y)} A${f1(q)},${f1(q)} 0 1,1 ${P(x + q, y)}`;
+const num = v => String(Math.round(v * 100) / 100).replace("-", "−");
+const sup = e => String(e).replace(/[-\d]/g, c => c === "-" ? "⁻" : "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]);
+/** v to d digits, very large and very small ones with a power of ten. */
+const sig = (v, d) => {
+  if (!v) return "0";
+  const e = Math.floor(Math.log10(Math.abs(v)) + 1e-9), q = e < -4 || e > 5 ? +(v / 10 ** e).toPrecision(d) : null;
+  return (q === null ? String(+v.toPrecision(Math.max(d, e + 1))) : (q === 1 ? "" : q === -1 ? "-" : q + "·") + "10" + sup(e)).replace("-", "−");
+};
+const pointNum = (v, span) => Math.abs(v) < 1e-9 * span ? "0" : Math.abs(v) < .1 ? sig(v, 2) : Math.abs(v) >= 1e6 ? sig(v, 4) : num(v);
+/** A log axis' range. One that starts at 0 or below is the powers themselves when they are small (-1..3); any other gets three
+ *  powers of ten below its end, since a log axis has no 0. */
+const logRange = ([a, b]) => a > 0 && b > 0 ? [a, b] : a >= -15 && b > a && b <= (a < 0 ? 12 : 6) ? [10 ** a, 10 ** b] : b > 0 ? [b / 1000, b] : null;
+/** A log axis' ticks on w units with words of size n: powers of ten, as many as have room for their number, and 2 to 9 times each
+ *  as small ones. A range with fewer than two powers in it is numbered between them. */
+function decades([a, b], w, n) {
+  const lo = Math.log10(a), per = w / (Math.log10(b) - lo), e0 = Math.max(-300, Math.ceil(lo - 1e-9)), e1 = Math.min(300, Math.floor(Math.log10(b) + 1e-9));
+  const half = v => noteW(powLabel(v), n) / 2, at = v => (Math.log10(v) - lo) * per, inside = v => v >= a * .999 && v <= b * 1.001, pow = [];
+  for (let e = e0; e <= e1; e++) pow.push(10 ** e);
+  const step = Math.max(1, Math.ceil((2 * Math.max(0, ...pow.map(half)) + n * .5) / per)), vs = pow.filter((v, i) => i % step === 0);
+  const between = q => { const out = []; for (let e = e0 - 1; e <= e1; e++) if (inside(q * 10 ** e)) out.push(q * 10 ** e); return out; };
+  const small = step > 1 || pow.length > 10 ? pow : [2, 3, 4, 5, 6, 7, 8, 9].flatMap(between);
+  if (vs.length < 2) for (const v of [5, 2, 3, 7, 4, 6, 8, 9].flatMap(between)) if (vs.every(u => Math.abs(at(u) - at(v)) >= half(u) + half(v) + n * .5)) vs.push(v);
+  return vs.length < 2 ? ticks(a, b) : { vs, small, log: true };
+}
+function powLabel(v) {
+  const e = Math.floor(Math.log10(v) + 1e-9), q = +(v / 10 ** e).toPrecision(3);
+  return Math.abs(e) < 4 ? String(+v.toPrecision(3)) : (q === 1 ? "" : q + "·") + "10" + sup(e);
+}
+/** Where f jumps between x0 and x1, and its value on either side; null when it is only steep, or runs off to a pole there. */
+function jumpIn(f, x0, x1, yr) {
+  let a = x0, b = x1, fa = f(a), fb = f(b); const d0 = Math.abs(fb - fa), pad = (yr[1] - yr[0]) * .02;
+  for (let i = 0; i < 40; i++) { const c = (a + b) / 2, fc = f(c); if (!Number.isFinite(fc)) return null; if (Math.abs(fc - fa) > Math.abs(fb - fc)) { b = c; fb = fc; } else { a = c; fa = fc; } }
+  const ok = v => v >= yr[0] - pad && v <= yr[1] + pad;
+  return Math.abs(fb - fa) > d0 * .3 && Math.abs(fb - fa) < d0 * 3 && ok(fa) && ok(fb) ? { x: (a + b) / 2, a: fa, b: fb } : null;
+}
+const SIZES = { graph: [320, 180], stems: [320, 140], axes: [320, 180], zplane: [260, 260], splane: [260, 260] };
+export const PLOTS = new Set(Object.keys(SIZES));
+/** Where the plot m must end for the next one beside it among marks: undefined when none stands to its right. */
+export function chartEdge(m, marks) {
+  const box = q => { const [w, h] = SIZES[q.k], [x, y] = q.pts[0]; return { x, y, w: q.w || w, h: q.h || (w === h && q.w) || h }; };
+  if (!SIZES[m.k] || m.anchor || !m.pts?.length) return undefined;
+  const a = box(m), ends = [];
+  for (const q of marks) {
+    if (q === m || !SIZES[q.k] || q.anchor || !q.pts?.length) continue;
+    // numbers stand left of its y axis when that is its left side
+    const b = box(q), left = q.k === "axes" || q.k === "graph" ? q.log || (q.xr || (q.k === "axes" ? [0] : [-5]))[0] >= 0 : false;
+    if (b.x >= a.x + a.w * .9 && b.y < a.y + a.h && a.y < b.y + b.h) ends.push(b.x - 12 - (left ? 24 : 0));
+  }
+  return ends.length ? Math.min(...ends) : undefined;
+}
+/** How much a box of words crosses what is drawn: other words, points of a curve, straight lines [x1, y1, x2, y2] (level or upright). */
+function crosses(b, texts, pts, ways) {
+  let n = b.x < 2 || b.x + b.w > W - 2 ? 50 : 0;
+  for (const t of texts) if (hitBox(b, { x: t.x, y: t.y - t.n * .8, w: noteW(t.lines[0], t.n), h: t.n }, 2)) n += 10;
+  for (const [x, y] of pts) if (x > b.x - 3 && x < b.x + b.w + 3 && y > b.y - 3 && y < b.y + b.h + 3) n++;
+  for (const [x1, y1, x2, y2] of ways) if (hitBox(b, { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) }, 1)) n += 6;
+  return n;
+}
+/** Where the words s stand beside the point (px, py): the nearest place round it that crosses nothing, else the one that crosses least.
+ *  over: straight above it, or below, comes first (points in a row on one line, where words to the side could belong to the next one). */
+function nameSpot(px, py, s, n, texts, pts, ways, over = false) {
+  const w = noteW(s, n); let best = null, low = Infinity;
+  for (const d of [9, 16, 26, 40]) for (const [ux, uy] of [[1, -1], [-1, -1], [1, 1], [-1, 1], [1, 0], [-1, 0], [0, -1], [0, 1]]) {
+    const x = ux > 0 ? px + d : ux < 0 ? px - d - w : px - w / 2, y = uy > 0 ? py + d * .6 + n * .8 : uy < 0 ? py - d * .6 : py + n * .3;
+    const c = crosses({ x, y: y - n * .8, w, h: n }, texts, pts, ways) + d / 100 + (over && ux ? .5 : 0); if (c < low) { low = c; best = [x, y]; }
+  }
+  return best;
+}
+/** The pole-zero plot of zeros and poles ([re, im] each), in w×h with the same scale both ways: in z round the unit circle, in s
+ *  about the jω axis. Every one is placed by its value and has it written beside it. */
+function polezero(m, [x, y], r, N) {
+  const n = Math.max(12, N * .62), z = m.k === "zplane", all = [...m.zeros || [], ...m.poles || []]; if (!all.length) return null;
+  const w = m.w || 260, h = m.h || m.w || 260, re = all.map(q => q[0]).concat(z ? [-1, 1] : 0), im = Math.max(z ? 1 : 0, ...all.map(q => Math.abs(q[1])));
+  const wide = Math.max(...re) - Math.min(...re) || 1, lo = Math.min(...re) - wide * .2, hi = Math.max(...re) + wide * .2, up = Math.max(im * 1.25, wide * .35);
+  const k = Math.min(w / (hi - lo), h / (2 * up)), X = v => x + w / 2 + (v - (lo + hi) / 2) * k, Y = v => y + h / 2 - v * k;
+  const x0 = X(lo), x1 = X(hi), y0 = Y(up), y1 = Y(-up), paths = [], texts = [], seen = [], edge = Math.min(W - 4, m.edge ?? W), xe = Math.max(x1 + 4, Math.min(x1 + 12, edge)), ways = [[x0, Y(0), xe, Y(0)], [X(0), y0 - 12, X(0), y1]];
+  const lab = (s, tx, ty, size = n) => texts.push({ x: tx, y: ty, lines: [s], n: size, small: true });
+  for (const [a, b, c, d] of [[x0, Y(0), xe, Y(0)], [X(0), y1, X(0), y0 - 12]]) paths.push(`M${P(a, b)} L${P(c, d)}`, headP(c, d, Math.atan2(d - b, c - a), 9));
+  const rw = noteW("Re", n); if (x1 + 16 + rw <= edge) lab("Re", x1 + 16, Y(0) + n * .35); else lab("Re", xe - rw, Y(0) - 8);
+  lab("Im", X(0) + 9, y0 - 6);
+  if (z) {
+    let d = ""; for (let a = 0; a < 48; a++) { const p = q => P(X(Math.cos(q * Math.PI / 24)), Y(Math.sin(q * Math.PI / 24))); d += `M${p(a)} A${f1(k)},${f1(k)} 0 0,0 ${p(a + .6)} `; seen.push([X(Math.cos(a * Math.PI / 24)), Y(Math.sin(a * Math.PI / 24))]); }
+    paths.push(d.trim());
+  }
+  const scale = Math.max(...all.flat().map(Math.abs)) || 1, gap = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) / scale, spots = [];
+  for (const [kind, list] of [["o", m.zeros || []], ["x", m.poles || []]]) for (const v of list) {
+    const q = v.map(c => Math.abs(c) < 1e-9 * scale ? 0 : c), s = spots.find(s => s.kind === kind && gap(s.q, q) < 1e-6);
+    s ? s.n++ : spots.push({ kind, q, n: 1 });
+  }
+  // two decimals, or as many more digits as it takes for no two of them to read the same and none as a whole number it isn't
+  const say = (v, l) => l || Math.abs(v) >= 1e6 ? sig(v, l + 3) : num(v), value = ([a, b], l) => b ? (a ? say(a, l) + (b < 0 ? " − " : " + ") : b < 0 ? "−" : "") + (Math.abs(b) === 1 ? "" : say(Math.abs(b), l)) + "j" : say(a, l);
+  const whole = (v, l) => Math.abs(v) < 100 && Math.abs(v - Math.round(v)) > 1e-9 && /^−?\d+$/.test(say(v, l));
+  const level = [0, 1, 2, 3].find(l => spots.every((s, i) => !s.q.some(v => whole(v, l)) && spots.every((t, j) => j <= i || gap(s.q, t.q) < 1e-6 || value(s.q, l) !== value(t.q, l)))) ?? 4;
+  for (const { kind, q: [a, b] } of spots) {
+    const cx = X(a), cy = Y(b); paths.push({ d: kind === "o" ? roundP(cx, cy, 6) : `M${P(cx - 6, cy - 6)} L${P(cx + 6, cy + 6)} M${P(cx + 6, cy - 6)} L${P(cx - 6, cy + 6)}`, main: true });
+    for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) seen.push([cx + i * 6, cy + j * 6]);
+  }
+  for (const { q, n: times } of spots) {
+    const s = value(q, level) + (times > 1 ? ` (×${times})` : "");
+    lab(s, ...nameSpot(X(q[0]), Y(q[1]), s, n, texts.concat(m.near || []), seen, ways, !q[1]));
+  }
+  if (z && !all.some(q => Math.hypot(q[0] - 1, q[1]) < .15)) lab("1", ...nameSpot(X(1), Y(0), "1", n, texts, seen, ways));
+  let foot = y1 + 6; if (m.label) { const cn = n * 1.15, cw = noteW(m.label, cn), q = Math.min(1, (W - 8) / cw); lab(m.label, Math.max(4, Math.min(W - 4 - cw * q, (x0 + x1) / 2 - cw * q / 2)), foot += cn, cn * q); foot += cn * .3; }
+  const xs = texts.flatMap(t => [t.x, t.x + noteW(t.lines[0], t.n)]), left = Math.min(x0, ...xs), top = Math.min(y0 - 12, ...texts.map(t => t.y - t.n));
+  return { paths, texts, box: { x: left, y: top, w: Math.max(x1 + 12, ...xs) - left, h: foot - top } };
 }
 
 /** Write-on timing: the duration of one part in ms (900 per 600 units of path, capped at 1.6 s; a note by its letters). */
@@ -1220,6 +1379,17 @@ export const noteMs = lines => Math.min(1600, Math.max(300, lines.join("").lengt
 export const noteBox = p => p.note ? (p.note.rich ? { x: p.note.x, y: p.note.y - p.note.top, w: p.note.w, h: p.note.h } : { x: p.note.x, y: p.note.y - p.note.n * .9, w: p.note.w, h: p.note.lines.length * p.note.n * 1.15 })
   : p.texts ? p.box : null;
 export const hitBox = (a, b, gap = 3) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+export const PARTS = new Set(["resistor", "capacitor", "inductor", "diode", "vsource", "isource", "ground", "wire", "node", "opamp"]);
+/** The circuits in a layer: [top, bottom, number of its first mark, left, right] each. Parts within 40 units of each other are one circuit. */
+export function circuits(marks) {
+  const out = [];
+  marks.forEach((m, i) => {
+    if (!PARTS.has(m.k) || m.anchor || !(m.pts || []).length) return;
+    const ys = m.pts.map(p => p[1]), xs = m.pts.map(p => p[0]), a = Math.min(...ys), b = Math.max(...ys), l = Math.min(...xs), e = Math.max(...xs), c = out.find(c => a <= c[1] + 40 && b >= c[0] - 40);
+    if (c) { c[0] = Math.min(c[0], a); c[1] = Math.max(c[1], b); c[3] = Math.min(c[3], l); c[4] = Math.max(c[4], e); } else out.push([a, b, i, l, e]);
+  });
+  return out;
+}
 /** Where the first thing a note's box b runs into ends, going down: notes already placed, or the person's strokes sent before it
  *  (a point of the stroke inside the box, not just its corners), or their pictures (anywhere on one). null: nothing there.
  *  pics false: pictures don't count (a mark's label stays by its mark, which may be on a picture). */
@@ -1247,6 +1417,30 @@ export function clearLabel(b, notes, ink, n, up = 0) {
   for (const y of up ? [-up, 0] : [0]) for (let dx = 4; dx <= 260 && b.x + dx + b.w <= W - 4; dx += 4) if (low(dx, y, 8) == null) return { dx, dy: y };
   return { dx: 0, dy };
 }
+/** Where a node's name goes: right beside its dot, off the wires and parts that meet there. Only the nearest places are tried, for a
+ *  name further off reads as another point's (a drain's "D" slid down beside the ground sign, 27 Dec). b: the name's box as first
+ *  laid; at: the dot; lines: the layer's wires and parts, as [x1, y1, x2, y2]. */
+export function nodeName(b, [x, y], notes, ink, lines) {
+  const l = x - 8 - b.w, r = x + 8, up = y - 5 - b.h, dn = y + 5, mid = y - b.h / 2, c = x - b.w / 2;
+  const on = (bx, by) => lines.some(q => segHits(q, { x: bx + 1, y: by + 1, w: b.w - 2, h: b.h - 2 }));
+  let best = null;
+  for (const [bx, by] of [[b.x, b.y], [r, up], [l, up], [c, up], [l, mid], [r, dn], [l, dn], [c, dn]]) {
+    if (bx < 2 || bx + b.w > W - 4) continue;
+    const hit = blocked({ ...b, x: bx, y: by }, notes, ink, false) != null, cost = (hit ? 2 : 0) + (on(bx, by) ? 1 : 0);
+    if (!best || cost < best.cost) best = { cost, dx: bx - b.x, dy: by - b.y };
+    if (!cost) break;
+  }
+  return best ? { dx: best.dx, dy: best.dy } : { dx: 0, dy: 0 };
+}
+/** Does the straight line q go through the box? */
+const segHits = ([x1, y1, x2, y2], b) => {
+  let t0 = 0, t1 = 1;
+  for (const [p, d, lo, hi] of [[x1, x2 - x1, b.x, b.x + b.w], [y1, y2 - y1, b.y, b.y + b.h]]) {
+    if (!d) { if (p < lo || p > hi) return false; continue; }
+    const a = (lo - p) / d, c = (hi - p) / d; t0 = Math.max(t0, Math.min(a, c)); t1 = Math.min(t1, Math.max(a, c));
+  }
+  return t0 <= t1;
+};
 /** Where a mark's words go when they would lie on the person's picture (a photo of their working): in the margin beside it, level
  *  with the mark, as a tutor writes beside a page and not across its lines; the mark itself stays on the picture. The side the mark
  *  is nearer to, wrapped to the room there and moved down to the first clear place; the other side when that saves a long way down;

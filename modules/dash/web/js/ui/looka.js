@@ -169,7 +169,7 @@ export function sideFoot(ctx) {
 // Documents, Knowledge and Outputs sit under New chat (TOP), Waiting on you is the sidebar's line, Inbox is Chat's home. Outbox lives in Mail, the theme and the classic look in Settings › This device,
 // and every module's page (Mail, Phone, Orders, Boards…) on Modules (views/modules.js; the person, 11281437aa45: "hierarchical").
 const TOP = [["docs", "Documents", "doc", () => S.app.writing ? "What you write: Markdown and LaTeX with every version kept, and the library's PDFs" : "The library's PDFs: comment on one and an agent revises it", () => can("files")],
-  ["knowledge", "Knowledge", "folder", "What the Hive keeps: its notes, projects and modules"],
+  ["knowledge", "Memory", "folder", "What the Hive keeps: its notes, projects and modules"],
   ["files", "Files", "folder", "Every file the Hive keeps, to read or download: projects, notes, attachments and the system", () => can("files")],
   ["made", "Outputs", "file", "Files and links agents made for you"]];
 const setOn = () => can("config") || can("modules") || can("logins");   // as views/settings.js tab: a limited sign-in has no Settings

@@ -104,7 +104,7 @@ export default {
   "Save as": "Simpan sebagai",
   "Save as new version": "Simpan sebagai versi baru",
   "Save this document": "Simpan dokumen ini",
-  "Searching the knowledge base": "Mencari di basis pengetahuan",
+  "Searching memory": "Mencari di memori",
   "Full mode has ended. Sign in again, then try once more.": "Mode penuh sudah berakhir. Masuk lagi, lalu coba sekali lagi.",
   "Full mode has ended, so this isn't saved. What you typed is kept: sign in again, then save it.": "Mode penuh sudah berakhir, jadi ini tidak tersimpan. Yang Anda ketik masih ada: masuk lagi, lalu simpan.",
   "Full mode has ended. Sign in again, then press the lock.": "Mode penuh sudah berakhir. Masuk lagi, lalu tekan gemboknya.",

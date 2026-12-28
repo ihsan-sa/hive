@@ -115,7 +115,7 @@ export function openView(site, name, update, url) {
 
 /** Deletes the factory sign-in kept here. filling: a cart is being filled now, and stops. done(r): signed out; r.password is a saved password's file, still there. */
 export const signOutButton = (filling, done) => button("Sign out of JLCPCB", () => confirm({ title: "Sign out of JLCPCB?", ok: "Sign out", kind: "danger", busyText: "Signing out. This can take a minute…",
-  body: [filling ? "The cart being filled now stops, and the Hive forgets your factory sign-in." : "The Hive forgets your factory sign-in. What is in your cart stays there."],
+  body: [filling ? "This stops filling the cart and deletes your factory sign-in from this Hive." : "This deletes your factory sign-in from this Hive. Anything in your cart stays there."],
   onOk: async () => { done(await post("/api/orders/cart", { do: "signout" })); } }), { size: "s", kind: "quiet" });
 /** What signing out did. */
 export const signedOut = r => r.password ? note({ tone: "warn", title: "Your factory password is still saved here", key: "cart-password" }, h("p", null, "Signed out of JLCPCB. Delete this file yourself:"), cmd(r.password))
@@ -126,7 +126,7 @@ export function shopsBlock(here, update, kept = false, reload = update, own = ""
   // The factory's sign-in can be deleted here also when nobody may sign in any more, or a sign-in was never finished
   const out = kept ? h("div", { class: "frow", "data-key": "shop-out" }, signOutButton(false, r => { J.out = r; J.v = null; reload(); })) : J.out ? signedOut(J.out) : null;
   if (!here && own) return [ownLoginBlock(own, update, reload), out].filter(Boolean);   // first the agents' own Claude folder (own_login.js)
-  if (!here) return out && block({ title: "JLCPCB", key: "shop-jlc", sub: kept ? "The Hive still keeps your factory sign-in." : null }, out);
+  if (!here) return out && block({ title: "JLCPCB", key: "shop-jlc", sub: kept ? "Your factory sign-in is still saved here." : null }, out);
   if (!J.v) { if (!J.loading && !J.err) loadShops(update); return J.err ? block({ title: "Shop sign-ins", key: "shop-signin" }, h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, J.err)) : null; }
   return (J.v.sites || []).map(s => {
     const busy = OPEN.has(J.v.state) && J.v.site === s.site;

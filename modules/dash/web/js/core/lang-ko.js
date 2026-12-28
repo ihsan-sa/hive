@@ -12,6 +12,12 @@ const PACE_KO = {
 // The composer's Effort values (composer.js EFFORTS), for its "Effort: …" aria-label.
 const EFFORT_KO = { "Default": "기본", "Low": "낮음", "Medium": "보통", "High": "높음", "Extra high": "매우 높음", "Max": "최대", "Claude only": "Claude 전용" };
 export default {
+  // Memory (the section once called Knowledge), and a message a program passed on.
+  "About you": "내 정보",
+  "From another chat": "다른 채팅에서",
+  "From another chat:": "다른 채팅에서:",
+  "Why it was passed on:": "전달한 이유:",
+  "an automatic note": "자동 메모",
   // the list on the left
   "For you": "나를 위한",
   "Updates": "업데이트",
@@ -180,7 +186,6 @@ export default {
   "When your Hive gives you a file or a link, you'll find it here too.": "Hive가 파일이나 링크를 건네면 여기에서도 볼 수 있습니다.",
 
   // Knowledge
-  "Knowledge": "지식",
   "Notes": "노트",
   "Projects": "프로젝트",
   "Post files": "게시물 파일",
@@ -192,7 +197,7 @@ export default {
   "Changed lately": "최근 변경됨",
   "Nothing yet.": "아직 없습니다.",
   "Search everything: notes, files, posts": "전체 검색: 노트, 파일, 게시물",
-  "Search the knowledge base": "지식 베이스 검색",
+  "Search memory": "메모리 검색",
   "Ask the Hive to find the notes and files on…": "Hive에게 다음에 관한 노트와 파일을 찾아 달라고 요청…",
   "Ask the Hive": "Hive에게 묻기",
   "Ask (Enter)": "묻기(Enter)",

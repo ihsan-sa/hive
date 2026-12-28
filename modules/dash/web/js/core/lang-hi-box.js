@@ -1,5 +1,10 @@
 // hi: words of the sends that go through root's signed box (ui/writer.js Ask, ui/docviewer.js notes, ui/feedback.js, ui/message.js Edit)
 const W = {
+  // why a signed message wasn't posted (ui/rootbox.js follow)
+  "a file is empty": "एक फ़ाइल खाली है",
+  "a file is over 1 GB": "एक फ़ाइल 1 GB से बड़ी है",
+  "the Hive couldn't post it": "Hive इसे पोस्ट नहीं कर सका",
+  "the Hive hasn't posted it after 5 minutes": "5 मिनट बाद भी Hive ने इसे पोस्ट नहीं किया",
   "Ask the old machine again for what failed, once its cause is fixed": "कारण ठीक होने के बाद, जो विफल हुआ उसे पुरानी मशीन से फिर माँगें",
   "Drafted for you: copy it into the box and change what you like.": "आपके लिए मसौदा: इसे बॉक्स में कॉपी करें और जो चाहें बदलें।",
   "Feedback form": "फ़ीडबैक फ़ॉर्म",

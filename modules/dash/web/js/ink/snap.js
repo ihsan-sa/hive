@@ -5,9 +5,9 @@
 import { S } from "../core/store.js";
 import { agentLabel, capFirst } from "../core/model.js";
 import { wordsIn } from "../ui/sidechat.js";
-import { W, LINE } from "./grammar.js";
+import { W, LINE, inkBox, picScale, RL, TT, FT, RP, TOP } from "./grammar.js";
 import * as K from "./store.js";
-import { Sheet, inkBox, inkLayerSvg, liveSheet, sheetTitle, wordsRect, toUnits, focusSheet } from "./sheet.js";
+import { Sheet, inkLayerSvg, liveSheet, sheetTitle, wordsRect, toUnits, focusSheet } from "./sheet.js";
 
 // The picture for the agent is built in short pieces with the page free in between, and only while the Pencil rests: built in one
 // go it held the page 0.5 to 0.7 s on a desktop, 2 s and more on the person's iPad, right after Send while they wrote on (live log
@@ -27,7 +27,6 @@ import { bbox, isLoop } from "./draw.js";
 import { take as stallsTaken, mark, span } from "./stall.js";
 import { picFile } from "./pics.js";
 
-const RL = 36, TT = 28, RT = 20, FT = 40, RP = 12, TOP = TT + RT;   // the frame round the content, in units
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** Everything pending in chat th (or only sids): {files: [File], lines: [string], packed: {sid: {strokes: [id], erase: [id]}}}.
@@ -262,7 +261,7 @@ function bgOf(el) {
 /** Draw content x0..x1, y0..y1 (units) into a framed PNG. paint(ctx, base): base maps content units to canvas px.
  *  x0..x1 is 0..800 unless ink runs past the sides of what it was drawn on. */
 async function render({ x0 = 0, x1 = W, y0, y1, title, on, paint, what = "message" }) {
-  const cw = x1 - x0, CW = RL + cw + RP, ch = Math.max(LINE, y1 - y0), total = TOP + ch + FT, S = Math.min(1.5, 2400 / total, 2400 / CW);
+  const cw = x1 - x0, CW = RL + cw + RP, ch = Math.max(LINE, y1 - y0), total = TOP + ch + FT, S = picScale(cw, ch);
   const cv = document.createElement("canvas"); cv.width = Math.ceil(CW * S); cv.height = Math.ceil(total * S);
   const draw = async safe => {
     const ctx = cv.getContext("2d"); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);

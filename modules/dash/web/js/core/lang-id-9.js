@@ -3,8 +3,8 @@
 // Indonesian has no plural forms ("3 agen", "1 agen"); numbers pass through as they come, as in the Spanish tables.
 const help = n => `${n} pembantu`;
 const WHY = [
-  [/^(.+): its folder in the knowledge base is read-only$/, "$1: foldernya di basis pengetahuan hanya-baca"],
-  [/^(.+): the knowledge base folder is read-only$/, "$1: folder basis pengetahuan hanya-baca"],
+  [/^(.+): its folder in memory is read-only$/, "$1: foldernya di memori hanya-baca"],
+  [/^(.+): the memory folder is read-only$/, "$1: folder memori hanya-baca"],
   [/^(.+): it is more than (\d+) folders deep$/, "$1: letaknya lebih dari $2 folder dalamnya"],
   [/^(.+): it is back, but its name in the copy couldn't be removed \((.+)\)$/, "$1: sudah kembali, tetapi namanya di salinan tidak bisa dihapus ($2)"],
   [/^(.+): this system can't move a file without the risk of replacing one$/, "$1: sistem ini tidak bisa memindahkan berkas tanpa risiko menimpa berkas lain"],
@@ -128,17 +128,17 @@ export default {
   "starting": "memulai",
   "(no task given)": "(tidak ada tugas)",
   // Settings > Wipe the knowledge base
-  "Wipe the knowledge base": "Hapus bersih basis pengetahuan",
-  "Wipe the knowledge base…": "Hapus bersih basis pengetahuan…",
-  "Moves every note in the knowledge base into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
-    "Memindahkan semua catatan di basis pengetahuan ke salinan pribadi di mesin ini, sehingga agen mulai lagi tanpa apa yang telah mereka pelajari. Prioritas dan arahan permanen Anda tetap ada. Tidak ada yang dihapus, dan salinan bisa dikembalikan.",
+  "Wipe memory": "Hapus bersih memori",
+  "Wipe memory…": "Hapus bersih memori…",
+  "Moves every note in memory into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
+    "Memindahkan semua catatan di memori ke salinan pribadi di mesin ini, sehingga agen mulai lagi tanpa apa yang telah mereka pelajari. Prioritas dan arahan permanen Anda tetap ada. Tidak ada yang dihapus, dan salinan bisa dikembalikan.",
   "Copies from earlier wipes": "Salinan dari penghapusan sebelumnya",
   "Put back…": "Kembalikan…",
   "Put a copy back": "Kembalikan salinan",
   "Putting the notes back…": "Mengembalikan catatan…",
   "Nothing was put back": "Tidak ada yang dikembalikan",
-  "Each note goes back where it was. A note of the same name that is in the knowledge base now stays as it is, and the one from the copy stays in the copy.":
-    "Setiap catatan kembali ke tempat asalnya. Catatan bernama sama yang kini ada di basis pengetahuan tetap seperti adanya, dan yang dari salinan tetap di salinan.",
+  "Each note goes back where it was. A note of the same name that is in memory now stays as it is, and the one from the copy stays in the copy.":
+    "Setiap catatan kembali ke tempat asalnya. Catatan bernama sama yang kini ada di memori tetap seperti adanya, dan yang dari salinan tetap di salinan.",
   "stayed in the copy because a note of the same name is there now": "tetap di salinan karena sudah ada catatan bernama sama",
   "returned": "dikembalikan",
   "copy": "salinan",
@@ -153,14 +153,15 @@ export default {
   "Step 3 of 3: type the words": "Langkah 3 dari 3: ketik kata-katanya",
   "Moves": "Dipindahkan",
   "Stays": "Tetap",
-  "Only the knowledge base moves. The board, the projects, the core and the modules with their own notes stay as they are.": "Hanya basis pengetahuan yang dipindahkan. Papan, proyek, inti, dan modul dengan catatannya sendiri tetap seperti adanya.",
+  "Only memory moves. The board, the projects, the core and the modules with their own notes stay as they are.": "Hanya memori yang dipindahkan. Papan, proyek, inti, dan modul dengan catatannya sendiri tetap seperti adanya.",
+  "What chats know about you stays. You can delete it in Settings, under About you.": "Yang diketahui obrolan tentang Anda tetap ada. Anda dapat menghapusnya di Pengaturan, di bagian Tentang Anda.",
   "Running now": "Berjalan sekarang",
   "no agents": "tidak ada agen",
   "top-level entry": "entri tingkat atas",
   "top-level entries": "entri tingkat atas",
   "nothing: neither kept file is there": "tidak ada: kedua berkas yang dipertahankan tidak ada",
-  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in the knowledge base.":
-    "Agen yang berjalan sekarang mungkin sedang membaca atau menulis catatan saat dipindahkan. Catatan yang ditulis salah satunya setelah penghapusan tetap ada di basis pengetahuan.",
+  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in memory.":
+    "Agen yang berjalan sekarang mungkin sedang membaca atau menulis catatan saat dipindahkan. Catatan yang ditulis salah satunya setelah penghapusan tetap ada di memori.",
   "Everything moves into a private copy on this machine, which Settings can put back. Search stops returning the moved notes.":
     "Semuanya dipindahkan ke salinan pribadi di mesin ini, yang bisa dikembalikan lewat Pengaturan. Pencarian berhenti menampilkan catatan yang dipindahkan.",
   "A wipe or a put back is running now.": "Penghapusan atau pengembalian sedang berjalan.",
@@ -187,16 +188,16 @@ export default {
   "the typed words don't match": "kata yang diketik tidak cocok",
   "every box must be ticked": "semua kotak harus dicentang",
   "a wipe or a put back is already running": "penghapusan atau pengembalian sudah berjalan",
-  "the knowledge base folder is a link to somewhere else, so it isn't wiped from here": "folder basis pengetahuan adalah tautan ke tempat lain, jadi tidak dihapus dari sini",
-  "there is no knowledge base folder": "tidak ada folder basis pengetahuan",
+  "the memory folder is a link to somewhere else, so it isn't wiped from here": "folder memori adalah tautan ke tempat lain, jadi tidak dihapus dari sini",
+  "there is no memory folder": "tidak ada folder memori",
   "the folder for copies is a link to somewhere else": "folder salinan adalah tautan ke tempat lain",
-  "there is nothing in the knowledge base but the files that stay": "di basis pengetahuan hanya ada berkas yang dipertahankan",
-  "the knowledge base is on another disk from the folder for copies, so it can't be moved in one step": "basis pengetahuan berada di disk lain dari folder salinan, jadi tidak bisa dipindahkan sekaligus",
+  "there is nothing in memory but the files that stay": "di memori hanya ada berkas yang dipertahankan",
+  "memory is on another disk from the folder for copies, so it can't be moved in one step": "memori berada di disk lain dari folder salinan, jadi tidak bisa dipindahkan sekaligus",
   "couldn't make a folder for the copy": "tidak bisa membuat folder untuk salinan",
   "no such copy": "salinan itu tidak ada",
   "a folder here is a link to somewhere else": "sebuah folder di sini adalah tautan ke tempat lain",
   "couldn't write the copy's record": "tidak bisa menulis catatan salinan",
-  "the knowledge base is on another disk from the copy, so it can't be put back from here": "basis pengetahuan berada di disk lain dari salinan, jadi tidak bisa dikembalikan dari sini",
+  "memory is on another disk from the copy, so it can't be put back from here": "memori berada di disk lain dari salinan, jadi tidak bisa dikembalikan dari sini",
   "there is nothing left in this copy": "tidak ada lagi yang tersisa di salinan ini",
   "Search hasn't caught up yet: for a while it may answer as if this hadn't happened.": "Pencarian belum diperbarui: untuk sementara ia mungkin menjawab seolah ini tidak terjadi.",
   "the notes were gone before they could be moved": "catatan sudah tidak ada sebelum sempat dipindahkan",
@@ -226,8 +227,8 @@ export default {
   "What couldn't be moved": "Yang tidak bisa dipindahkan",
   "Others that couldn't be moved": "Lainnya yang tidak bisa dipindahkan",
   "The last put back of this copy couldn't move everything, and what it couldn't move is still here.": "Pengembalian terakhir salinan ini tidak bisa memindahkan semuanya, dan yang tidak terpindahkan masih ada di sini.",
-  "This copy was put back before. What is in it now stayed here because notes of the same names were in the knowledge base.":
-    "Salinan ini pernah dikembalikan. Isinya sekarang tetap di sini karena ada catatan bernama sama di basis pengetahuan.",
+  "This copy was put back before. What is in it now stayed here because notes of the same names were in memory.":
+    "Salinan ini pernah dikembalikan. Isinya sekarang tetap di sini karena ada catatan bernama sama di memori.",
   "The line on the board that tells agents about this couldn't be written.": "Baris di papan yang memberi tahu agen tentang ini tidak bisa ditulis.",
   // Documents
   "Documents": "Dokumen",
@@ -344,7 +345,7 @@ export default {
     [/^couldn't take the lock for this \((.+)\)$/, "tidak bisa mengambil kunci untuk ini ($1)"],
     [/^couldn't get the copy ready: (.+)$/, "tidak bisa menyiapkan salinan: $1"],
     [/^the first note couldn't be moved \((.+)\)$/, "catatan pertama tidak bisa dipindahkan ($1)"],
-    [/^couldn't read the copy or the knowledge base folder: (.+)$/, "tidak bisa membaca salinan atau folder basis pengetahuan: $1"],
+    [/^couldn't read the copy or the memory folder: (.+)$/, "tidak bisa membaca salinan atau folder memori: $1"],
     [/^no note could go back \((.+), and (\d+) more\)$/, (_, a, n) => `tidak ada catatan yang bisa dikembalikan (${why(a)}, dan ${n} lagi)`],
     [/^no note could go back \((.+)\)$/, (_, a) => `tidak ada catatan yang bisa dikembalikan (${why(a)})`],
     ...WHY,

@@ -12,6 +12,12 @@ const PACE_IT = {
 // The composer's Effort values (composer.js EFFORTS), for its "Effort: …" aria-label.
 const EFFORT_IT = { "Default": "Predefinito", "Low": "Basso", "Medium": "Medio", "High": "Alto", "Extra high": "Molto alto", "Max": "Massimo", "Claude only": "Solo Claude" };
 export default {
+  // Memory (the section once called Knowledge), and a message a program passed on.
+  "About you": "Su di te",
+  "From another chat": "Da un'altra chat",
+  "From another chat:": "Da un'altra chat:",
+  "Why it was passed on:": "Perché è stato inoltrato:",
+  "an automatic note": "una nota automatica",
   // the list on the left
   "For you": "Per te",
   "Updates": "Novità",
@@ -180,7 +186,6 @@ export default {
   "When your Hive gives you a file or a link, you'll find it here too.": "Quando il tuo Hive ti darà un file o un link, lo troverai anche qui.",
 
   // Knowledge
-  "Knowledge": "Conoscenza",
   "Notes": "Note",
   "Projects": "Progetti",
   "Post files": "File dei messaggi",
@@ -192,7 +197,7 @@ export default {
   "Changed lately": "Modificato di recente",
   "Nothing yet.": "Ancora niente.",
   "Search everything: notes, files, posts": "Cerca ovunque: note, file, messaggi",
-  "Search the knowledge base": "Cerca nella base di conoscenza",
+  "Search memory": "Cerca nella memoria",
   "Ask the Hive to find the notes and files on…": "Chiedi all'Hive di trovare le note e i file su…",
   "Ask the Hive": "Chiedi all'Hive",
   "Ask (Enter)": "Chiedi (Invio)",

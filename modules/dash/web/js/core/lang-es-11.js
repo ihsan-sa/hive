@@ -221,7 +221,6 @@ export default {
   "No owner lane": "Sin carril de dueño",
   "Nothing new since you last looked,": "Nada nuevo desde la última vez que miraste,",
   "The Hive": "El Hive",
-  "The relayer": "El retransmisor",
   "and self-test": "y autoprueba",
   "has written": "ha escrito",
   "is open": "está abierto",

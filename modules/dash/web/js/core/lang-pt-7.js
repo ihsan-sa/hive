@@ -228,7 +228,6 @@ export default {
   "No owner lane": "Sem faixa de responsável",
   "Nothing new since you last looked,": "Nada novo desde a última vez que você olhou,",
   "The Hive": "O Hive",
-  "The relayer": "O retransmissor",
   "and self-test": "e autoteste",
   "has written": "escreveu",
   "is open": "está aberto",
