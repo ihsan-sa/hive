@@ -1057,6 +1057,7 @@ class Call:
         self.said_at = 0.0       # the last line spoken aloud
         self.polled_at = time.time()   # study call: the page's last events poll; a closed tab stops polling (reaper)
         self.look_at = 0.0       # study call: the last asked look (a Look now tap), for the throttle on POST /frame
+        self.pics = set()        # study call: (picture, why) the tutor has been given; the page sends one again when its answer got lost
         self.mouth = self.ear = None   # ordinary calls (talk.py): the agent's lines go out through Mouth, the person's sound comes in through Ear
         self.hushed = False      # the person cut in: the voice waits until it's clear whether that was a turn
         self.on_hold = []        # what they said with nobody on the line yet: whoever picks up gets it
@@ -1835,6 +1836,10 @@ class H(BaseHTTPRequestHandler):
             except ValueError: n = 0
             why = (q.get("why") or ["settled"])[0]
             c.last = time.time()
+            if (q.get("b") or [""])[0] not in ("", str(len(jpeg))):   # half a picture (the Wi-Fi dropped while it was sent): the page sends the whole one again
+                return self.out({"error": "the picture was cut off on the way"}, 400)
+            if n and (n, why) in c.pics: return self.out({"ok": True, "n": n})   # it came through the first time: no second look at it
+            if n and c.brain and not c.brain.dead: c.pics.add((n, why))
             if why == "look":   # Look now: at most one asked look per LOOK_GAP_S; a quicker tap still updates the board the tutor holds
                 if c.last - c.look_at < LOOK_GAP_S: why = "keep"
                 else: c.look_at = c.last

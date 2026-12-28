@@ -9,8 +9,11 @@ So the usual copy stays the one that counts, and pick() says for each look at a 
  - "other" when nearly all of the sound was taken out and neither copy sounds like the person;
  - "raw" in every other case: the turn is handled as if this file weren't here.
 
+With a person or a TV close by, neither copy will do: the mic has the other's words in it, the cleaned copy has holes. beside() notices, and from then
+on the turn is written down word by word from both, and mine() keeps the words that were said in the person's voice (talk.Ear.among).
+
 Checked on the person's own saved recordings with other voices mixed in; the numbers are in README, "Other voices"."""
-import os, threading, time
+import os, re, threading, time
 from pathlib import Path
 
 MOD = Path(__file__).resolve().parent
@@ -24,6 +27,13 @@ WARM = 15 * SR          # a new sample first hears this much of the call: one th
 LATE = 3.0              # s behind the mic: the machine is too busy, do without for a while
 WHOLE, GONE = -5.0, -8.0            # dB of the person's sound that may be missing; dB missing of all speech when it was somebody else
 SURE, NOT_RAW, NOT_CLEAN = 0.35, 0.33, 0.30   # voice scores: them in the cleaned copy; below both of the others: not them
+TOOK, FOUR = 0.3, 0.25              # s of clear speech that isn't them and of which less than a quarter is left in the cleaned copy: somebody is close by
+WIN, GRID = SR * 6 // 5, SR // 5    # whose word is it: 1.2 s of sound around it, looked at in steps of 0.2 s
+WORD, STEEP, SWITCH, LOUDER = 0.28, 10.0, 2.0, 4.0   # the voice score from which a word counts as theirs; how fast that gets surer; what it costs to go from one voice to the other
+LEVEL, LIFT, BELOW = 0.015, 0.06, 4.0   # each dB louder or quieter than 4 dB under their usual level moves that score by this, by 0.06 at most
+MAYBE = 0.10          # a word after theirs with less than that is surely somebody else's
+KNEW = 0.33           # and the one from which it stays theirs, whatever a later look at the same sound finds
+OTHER = 0.2   # a word scored under this is surely somebody else's
 _lock, _m = threading.Lock(), {}
 
 
@@ -216,6 +226,85 @@ def pick(np, a, b, v, w, pa, pb, bar):
     if kept is not None and kept > WHOLE or kept is None and clean >= SURE and whole is not None and whole > WHOLE: return "clean", got
     if gone < GONE and raw < NOT_RAW and clean < NOT_CLEAN: return "other", got
     return "raw", got
+
+
+def beside(np, m, b, pm, score):
+    """Is somebody else talking close by? m, b: the mic and its cleaned copy; pm: how much each step of the mic is speech; score(samples): how much the mic
+    sounds like the person around each of those. The cleaning also takes the person out when they are far from the mic: that still sounds like them."""
+    n = min(len(pm), len(b) // STEP); lev = lambda x: (x[:n * STEP].reshape(n, STEP) ** 2).sum(1)
+    k = np.flatnonzero((np.asarray(pm[:n]) > 0.5) & (lev(b) < FOUR * lev(m))); need = TOOK * SR / STEP
+    return len(k) >= need and sum(x < 0.2 for x in score([(j + 0.5) * STEP for j in k])) >= need
+
+
+def mine(said):
+    """The person's own words out of [(word, start, end, voice score)], times in seconds. One word is too short to tell whose it is, so the whole row is
+    split at once, where the voice changes: that costs something, and less when there is a silence between two words."""
+    if not said: return []
+    a = b = 0.0; back = []   # the best row so far that ends with them, with somebody else; for each word: where that came from
+    for q, (_, i, j, c, *_) in enumerate(said):
+        x = max(-3.0, min(3.0, STEEP * (c - WORD))); cost = SWITCH * max(0.2, 1 - (i - said[q - 1][2])) if q else 0
+        back.append((a >= b - cost, b >= a - cost)); a, b = max(a, b - cost) + x, max(b, a - cost) - x
+    out, own = [], a >= b
+    for w, (stay, other) in zip(reversed(said), reversed(back)):
+        if own: out.append(w)
+        own = stay if own else not other
+    return out[::-1]
+
+
+def loud(np, m, said):
+    """How loud each word is in the mic m, in dB: its loudest third, so the edges of a word, which are only known roughly, don't count."""
+    out = []
+    for _, i, j, *_ in said:
+        x = m[max(0, int(i * SR) - STEP):int(j * SR) + 2 * STEP]; x = x[:len(x) // STEP * STEP].reshape(-1, STEP)
+        e = np.sort((x ** 2).mean(1)) if len(x) else np.zeros(1); out.append(10 * np.log10(float(e[-max(1, len(e) // 3):].mean()) + 1e-10))
+    return out
+
+
+def nearest(np, said, own, lev):
+    """own, or the louder words instead when those kept are clearly the quieter ones: nobody is louder at the person's mic than they are, unless that voice
+    is surely not theirs. Somebody who sounds a little like them can score higher for a moment. lev: loud() of said."""
+    k = {id(w) for w in own}; a = [l for w, l in zip(said, lev) if id(w) in k]; b = [(w, l) for w, l in zip(said, lev) if id(w) not in k]
+    if len(a) < 1 or len(b) < 3: return own
+    m = float(np.median(a)); up = [w for w, l in b if l >= m + LOUDER]
+    return up if len(up) >= max(3, len(b) / 2) and float(np.mean([w[3] for w in up])) >= 0.2 else own
+
+
+def theirs(np, said, lev):
+    """The person's own words out of said, by voice and, once two or more are surely theirs, also by how loud they usually are: in the middle of a sentence with
+    somebody else in the same second and a half the voice alone can't tell."""
+    own = nearest(np, said, mine(said), lev); k = {id(w) for w in own}; a = [l for w, l in zip(said, lev) if id(w) in k and w[3] >= SURE]
+    if len(a) < 2: return own
+    m = float(np.median(a)) - BELOW; up = [(*w[:3], w[3] + min(LIFT, max(-LIFT, LEVEL * (l - m)))) for w, l in zip(said, lev)]
+    k = {id(w) for w in nearest(np, up, mine(up), lev)}
+    return [w for w, u in zip(said, up) if id(u) in k]
+
+
+def maybe(np, said, own, lev, end):
+    """When the last word after end is over that could be theirs too: about as loud, in a voice that isn't clearly somebody else's. 0: none.
+    Sound that isn't written down yet counts as a word."""
+    k = {id(w) for w in own}; a = [l for w, l in zip(said, lev) if id(w) in k]
+    return max((w[2] for w, l in zip(said, lev) if w[1] >= end - 0.1 and w[3] >= MAYBE and l >= np.median(a) - BELOW), default=0) if a else 0
+
+
+def fuller(clean, mic):
+    """Their words in the cleaned copy, unless the mic has two or more where that has nothing: the cleaning took some out."""
+    return mic if sum(all(w[1] >= y[2] + 0.2 or y[1] - 0.2 >= w[2] for y in clean) for w in mic) >= 2 else clean
+
+
+def still(before, own, heard=()):
+    """own, and the words that an earlier look at the same sound was sure of and this one has nothing for: with more of somebody else in it, a look can
+    miss what an earlier one had. heard: all that this look wrote down. A word after their last one that it has too, in the same copy (w[4]), and that is
+    surely somebody else's by now, is gone; and with nothing of theirs left in it, so are one to three words that it has too. Times count from the same moment."""
+    bare = lambda w: re.sub(r"\W", "", w[0]).lower(); same = lambda w, l: [y for y in l if bare(y) == bare(w) and abs(y[1] + y[2] - w[1] - w[2]) < 1.2]
+    again = lambda w: same(w, heard); clear = lambda w, gap: all(w[1] >= y[2] + gap or y[1] - gap >= w[2] for y in own)
+    more = [w for w in before if any(y[3] >= KNEW and y[1] - 0.5 <= w[2] and w[1] <= y[2] + 0.5 for y in before)]
+    # Right beside one of own it is mostly that same word, its times a little off. Not when the word next to it is missing too: then it's the edge of a hole.
+    hole = [w for w in more if clear(w, 0.2)]
+    more = [w for w in more if w in hole or clear(w, -0.01) and not same(w, own) and any(w[1] - 0.2 < y[2] and y[1] < w[2] + 0.2 for y in hole)]
+    if own: more = [w for w in more if w[1] < own[-1][2] - 0.01 or not any(y[4:] == w[4:] and y[3] < OTHER for y in again(w))]
+    elif len(more) <= 3: more = [w for w in more if not again(w)]
+    all_ = sorted(own + more, key=lambda w: w[1]) if own or len(more) > 1 else []
+    return [] if len(all_) > 2 and max(w[3] for w in all_) < KNEW else all_   # several words and not one that is surely theirs: a voice a bit like theirs
 
 
 def sample(np, a, v, b=None, sure=0.40, secs=3.0):

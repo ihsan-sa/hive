@@ -387,6 +387,39 @@ def step(cur, at, why, p):
     return None if cur and (not cur["named"] or not interim(p)) else cur   # a wait with no time: any later word closes it; a named one, any word but "still on it"
 
 
+OWN_WORD = re.compile(r"[a-z][\w.-]{4,}|\d{3,}", re.I)
+COMMON = set("about after again around before being could expect first later minutes minute hours should still their there these thing think those until "
+             "vancouver waiting where which while would today tomorrow result results posts here's ready".split())   # in most promises: they tell none apart
+
+
+def own_words(text): return {w.lower().rstrip(".-") for w in OWN_WORD.findall(str(text or ""))} - COMMON
+
+
+def kept(cur, p, at):
+    """The promises in one agent's post text that are still open in one thread after its post `p` there: [{at, why, due, post, ...}], for
+    inbox.time_note only. step() keeps one wait a thread, and opens none on a post that delivers: right for a wake, which costs a run, but
+    "here is the room; the first rug picture comes by 7:15 pm" was then never noted, and a result about something else closed a time that
+    stood (23 of the 35 silent cases without a note, 2026-12-23 to 28, k5526). Here a post answers a promise only if it shares a quarter of
+    the promise's own words. A promise with fewer than three such words ("I'll post back in 10 minutes") is answered by any post but "still
+    on it"; so is any promise by a word there in the last fifth of its time, and all of them by a Done:, Blocked: or Told to stop: line."""
+    text = str(p.get("text", ""))
+    if TOOL_POST.match(text): return cur
+    lines = [str(p.get("reason") or "")] + [l.strip().lstrip("*") for l in text.splitlines() if STOP_LINE.match(l)]
+    if any(STOP_LINE.match(l) and not _waiting(l) for l in lines): return []
+    new = promise_in(text, at, revising=bool(cur)); said = own_words(text) | own_words(p.get("reason")); out = []
+    answers = bool(new) or finished(p) or not interim(p)
+    for w in cur:
+        mine = own_words(w["why"])
+        if new and abs(new[1] - w["due"]) < 120: continue   # said again: the new one stands for it
+        if answers and (len(mine) < 3 or len(mine & said) >= max(1, len(mine) / 4)): continue
+        if at >= w["due"] - (w["due"] - w["at"]) / 5: continue
+        out.append(w)
+    if new and PROMISE.search(new[0]):
+        told = any(w.get("told") and abs(new[1] - w["due"]) < 120 for w in cur)
+        out.append({"at": at, "why": new[0], "due": new[1], "named": True, "kind": "text", "post": p.get("id"), "told": told})
+    return out[-4:]
+
+
 def soon_from(said, d):
     """When a wake ahead of the named time `d` may go, for an agent whose last word there was at `said`: 6 to 10 min before it, never more than
     half the time between them, so one that has just said where it stands is left alone."""

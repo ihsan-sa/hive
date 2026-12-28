@@ -5,6 +5,9 @@
 .m3d-tools:empty{display:none}
 .m3d{position:relative;display:flex;flex-direction:column;flex:1;min-height:320px}
 .ev-solid,.m3d-stage{background:radial-gradient(ellipse at 50% 35%,light-dark(#f4f5f7,#4a4f57) 0%,light-dark(#d9dce1,#2c3036) 70%,light-dark(#c9cdd3,#24272c) 100%)}
+.m3d-stage[data-dark]{background:#000}   /* the Real look is on, or on its way: a board lies on black, any other file on the grey of reallook.js BACK */
+.m3d-stage[data-dark=file]{background:#54555a}
+.dgn .m3d:has([data-dark]) .m3d-status{color:#c3c7cf}
 .m3d-stage{position:relative;flex:1;min-height:0;border-radius:var(--r-s);overflow:hidden}
 .cm3-marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke-linecap:round}
 .cm3-marks .halo{stroke:var(--surface);stroke-width:5;opacity:.85}
@@ -27,6 +30,7 @@
 .m3d-cv:is(.m3d-aim,.m3d-rule){cursor:crosshair}
 /* the Real look ray-traced, over the canvas while the view rests (traced.js) */
 .m3d-ray{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;animation:m3d-ray var(--dur-l) var(--ease) both}
+.m3d-film{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 @keyframes m3d-ray{from{opacity:0}}
 .ev-end[data-live]{border-style:dotted}
 /* what the model doesn't show as the file has it: parts hidden, the model cut */

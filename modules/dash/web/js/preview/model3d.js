@@ -61,6 +61,19 @@ export async function boardMesh(q, signal, last = false) {
   catch (e) { if (mine) drop(); throw e; }
 }
 
+// looks: what each board's Real look is drawn with, by its model's key, while the page is open. One model's answer never changes, and its pictures lie beside it.
+const looks = new Map();
+/** What the Real look of the board R (boardMesh's answer) is drawn with (cad.py pcb_real). anew: asks the server even if it is known, for a try after one that failed. */
+export async function boardLook(q, r, anew = false) {
+  const had = !anew && looks.get(r.key); if (had) return { ...had, ray: had.ray && !r.older };
+  const a = await mesh({ ...q, real: 1, ...(r.older ? { last: 1, key: r.key } : {}) });
+  if (!r.older) { looks.set(a.key, a); if (looks.size > 50) looks.delete(looks.keys().next().value); }
+  return a;
+}
+
+// The Real look last shown, with nothing hidden or moved: { src, at, pic }. Opened again in the same size it lies over the plain model until the look is drawn anew. at: the file, the size and the view, the one a model opens in if it was seen there.
+let lastLook = null;
+
 /** Comments pinned to a design's parts, and the parts ticked in its Parts tab. doc: "path:<its path from home>", files/<post id>/<name> for a file in a post. */
 export function notesApi(doc) {
   const ask = body => fetch(API + "notes", { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ doc, ...body }) }).then(said), call = body => ask(body).then(r => r.notes || []), boxes = body => ask(body).then(r => r.ticks || {});
@@ -176,7 +189,8 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
   const addB = doc ? B("+ Comment", "Comment on the model (C)", () => call("comment"), { "aria-pressed": "false", class: "m3d-b dgn-add" }) : null;
   const probsB = B("Problems", "What the check found on this file", () => call("side", "probs"), { "aria-pressed": "false", hidden: "" });
   let wantReal = !!(real || cad) && (from ? from.real : wantsLook(realFirst)), asked = null;   // wantReal stays when the look can't be made, so the next save tries again. The button says whether it is on, or on its way
-  const askReal = () => asked ||= Promise.all([import("./reallook.js"), ...(cad ? [] : [real(), import("./traced.js")])]), realOn = on => realB.setAttribute("aria-pressed", String(on));
+  const ground = on => { if (on) stage.dataset.dark = cad ? "file" : "board"; else delete stage.dataset.dark; }; ground(wantReal);   // as dark as the look from the start, so the plain view before it is no light flash
+  const askReal = () => asked ||= Promise.all([import("./reallook.js"), ...(cad ? [] : [real(), import("./traced.js")])]), realOn = on => { realB.setAttribute("aria-pressed", String(on)); ground(on); };
   const realB = real || cad ? B("Real look", cad ? "See it as it would look once it is made" : "See the board as it would look on your desk", () => { wantReal = keepLook(realB.getAttribute("aria-pressed") !== "true"); realOn(wantReal); call("real", true); }, { "aria-pressed": String(wantReal) }) : null;
   const moveB = B("Move parts", "Grab a part and move it (M)", () => call("moveMode"), { "aria-pressed": "false" });
   const ruleB = B("Measure", "Measure an edge, a hole or a distance (R)", () => call("measure"), { "aria-pressed": "false" });
@@ -595,6 +609,13 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
     // ---- the Real look (reallook.js): made the first time it is wanted. It dresses the same parts, so picking, moving, hiding and cutting them go on working ----
     // The plain view stays until it is ready. When it comes by itself (a board opened, a newer save) nothing is said, not even that it couldn't be made; after a press both are.
     let look = null, making = null, more = false, rays = null, told = null, word = null;   // told: the line that stood under the view before this look's own, word
+    // Another viewer's Real look (its at().film), over this one until its own is drawn: a newer copy taking its place doesn't show plain in between. It goes the moment the view turns.
+    // Or lastLook's picture (bare: nothing is selected in it, so it goes once something is).
+    let film = null, start = "";
+    const standing = () => [src, canvas.width, canvas.height, ...[camera.position, controls.target].flatMap(p => p.toArray().map(v => v.toPrecision(5)))].join();
+    const keepLast = first => { const at = standing(), L = lastLook && lastLook.src === src ? lastLook : null; if (first ? L && (L.at === start || at !== start) : at !== start && !(L && L.at === at)) return; if (!seenFrom()) return; const pic = h("canvas", { width: canvas.width, height: canvas.height }); pic.getContext("2d").drawImage(canvas, 0, 0); lastLook = { src, at, pic }; };   // right after it is drawn: the browser empties the canvas then
+    const unfilm = () => { if (film) { clearTimeout(film.late); film.pic.remove(); film = null; } };
+    function filmed(pic, bare = false) { if (!pic) return; pic.className = "m3d-film"; canvas.after(pic); film = { pic, bare, eye: camera.position.clone(), late: setTimeout(unfilm, 20000) }; }
     const tell = w => { if (status.textContent !== word) told = [status.textContent, status.hasAttribute("data-how")]; say(word = w); };
     const untold = () => { if (told && status.textContent === word) say(...told); told = word = null; };
     /** The graphics card is full, so the look stays without its ray-traced picture for now (traced.js). What the line says of the board stays in front of it. */
@@ -603,11 +624,11 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
       tell([was, tr("The graphics card is busy. A sharper picture comes once it is free.")].filter(Boolean).join(" · "));
     }
     function realLook(press = false) {
-      if (look) return dress(); if (!wantReal) return untold();
+      if (!wantReal) unfilm(); if (look) return dress(); if (!wantReal) return untold();
       if (press) tell(tr("Making the real look. The first time takes a few seconds."));
       if (making) return; trying(true);
       making = makeLook().finally(untilLoose).then(() => { if (!dead) { dress(); untold(); } }).catch(e => {
-        if (dead) return; if (look) look.dispose(); look = rays = asked = null; realOn(false); repaint(); console.info("the Real look didn't come:", e);
+        if (dead) return; if (look) look.dispose(); look = rays = asked = null; unfilm(); realOn(false); repaint(); console.info("the Real look didn't come:", e);
         if (told) tell(tr("The real look didn't come:") + " " + (e.message || e));
       }).finally(() => { making = null; setTimeout(trying, 4000, false); });   // once it has been drawn a while: that takes memory too
     }
@@ -903,9 +924,11 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (controls.update()) need = true;
-      if (!need && (!more || heldStill(render, canvas))) return; const moved = need; need = false; planes();   // under open feedback it doesn't go on sharpening: it starts over once that closes
+      if (!need && (!more || heldStill(render, canvas))) return; const moved = need, going = more; need = false; planes();   // under open feedback it doesn't go on sharpening: it starts over once that closes
       if (stirred) follow();
       if (look && look.on) more = look.draw(moved, stirred); else { more = false; renderer.render(scene, camera); }   // the real look goes on sharpening for a second once the view rests
+      if (look && look.on && (moved || going && !more && look.steady)) keepLast(moved);   // the first picture, then the sharp one
+      if (film && (look && look.on || film.bare && sel || film.eye.distanceTo(camera.position) > size / 500)) unfilm();
       stirred = false;
       if (moved) { if (desk) cube.turn(camera); placePins(); if (measuring) drawRule(); if (rays) rays.drew(); }
     };
@@ -939,6 +962,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
       place: placeMark, find: name => (name ? findPart(name) : parts.length === 1 ? parts[0] : null)?.name || null,   // no name: the file's only part
       at: () => ({ arrows: taken && { off: box.setFromObject(taken).getCenter(v3).distanceTo(handle.position) / size, at: v3.copy(handle.position).project(camera).toArray(), axis: tc.axis }, eye: camera.position.toArray(), to: controls.target.toArray(), near: deep[0], far: deep[1], sel: sel ? label(sel) : "", ex: ex.value, sec: [secAxis.value, sec.value, flip],
         off: parts.filter(p => !p.o.visible).map(p => p.name), moved: parts.filter(p => p.moved.lengthSq()).map(p => [p.name, p.moved.toArray()]),
+        film: () => { if (dead || !look || !look.on || !canvas.width) return null; planes(); look.draw(true); const c = h("canvas", { width: canvas.width, height: canvas.height }); c.getContext("2d").drawImage(canvas, 0, 0); return c; },   // drawn and copied in one go: the browser empties the canvas after
         real: wantReal, moving, ruler: measuring && ruler.map(p => p.toArray()), ask: asking && { of: asking.o === model ? "" : label(asking.o), at: asking.at.toArray(), words: asking.f.words(), rev: asking.rev } }),
       put: v => {
         for (const n of v.off || []) { const p = findPart(n); if (p) p.o.visible = false; }
@@ -957,7 +981,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
     const loader = new GLTFLoader(), arrived = g => {
       if (dead) return;   // closed while it loaded
       json = g.parser.json; assoc = g.parser.associations; model = g.scene; scene.add(model);
-      collect(); moveB.hidden = parts.length < 2; size2(); frame(null, HOME); bar.hidden = true;
+      collect(); moveB.hidden = parts.length < 2; size2(); frame(null, HOME); start = standing(); bar.hidden = true;
       const n = parts.length;
       say(tr(touch() ? `${n} part${n === 1 ? "" : "s"}. Tap one to select it. Drag to turn, two fingers to move or zoom.` : `${n} part${n === 1 ? "" : "s"}. Click one to select it, double-click to zoom to it. Drag to turn, right-drag to pan.`) + (info ? " " + info : ""), true);
       api.ready = true; canvas.dataset.ready = ""; node.dataset.ready = "";
@@ -967,7 +991,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
         spread: () => { model.updateMatrixWorld(true); const bs = parts.map(p => new T.Box3().setFromObject(p.o)), mv = parts.map(p => p.o.position.distanceTo(p.p0) / size).filter(x => x > 0);
           let o = 0, n = 0; for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (parts[i].dir.lengthSq() && parts[j].dir.lengthSq()) { n++; if (bs[i].intersectsBox(bs[j])) o++; }
           return { moved: mv.length, parts: parts.length, minMove: mv.length ? Math.min(...mv) : 0, overlap: n ? o / n : 0 }; } };
-      if (found) setMarks(found); from = still && still() || from; if (from) { if (still && realB && from.real !== wantReal) realOn(wantReal = from.real); api.put(from); } realLook();
+      if (found) setMarks(found); from = still && still() || from; if (from) { if (still && realB && from.real !== wantReal) realOn(wantReal = from.real); api.put(from); if (wantReal && from.film) filmed(from.film()); } else if (wantReal && lastLook && lastLook.at === start) filmed(lastLook.pic, true); realLook();
       for (const [f, a] of later.splice(0)) api[f](...a);
       loadNotes(); loop(); drawEdges(); drawn(); resume();
     }, failed = e => { say(tr("The 3D model couldn't be drawn:") + " " + (e.message || e)); bar.hidden = true; drawn(); };

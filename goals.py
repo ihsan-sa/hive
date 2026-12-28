@@ -12,7 +12,7 @@ Ladders (2026-11-06, thread focus-ladders): a `## Ladder` section in a goals.md 
 with a thin brief re-read "nothing left" and repeated it. `hive goals --brief THREAD` hands a round its rung, and `hive goals --rounds` counts how
 many rounds did work rather than report a wait.
 """
-import argparse, datetime as dt, functools, importlib.util, json, os, re, subprocess, sys, threading, time, zlib, zoneinfo
+import argparse, datetime as dt, functools, importlib.util, json, os, re, subprocess, sys, threading, time, zlib
 from collections import Counter
 from pathlib import Path
 
@@ -105,15 +105,19 @@ def _units(text):
         if not re.search(r"\s--user\b", m.group(0)): continue
         yield from re.findall(r"\s(?:-u\s*|--unit[= ])([A-Za-z0-9][\w@:-]*(?:\.[\w@:-]+)*)", m.group(0))
 
-TORONTO = zoneinfo.ZoneInfo("America/Toronto")   # the clock agents write a login's reset on
+def toronto():
+    """The clock agents write a login's reset on. Asked for when a note names one, not as this file loads: the starter imports it."""
+    try: import zone
+    except ImportError: sys.path.append(str(Path(__file__).resolve().parent)); import zone
+    return zone.get("America/Toronto")
 RESET = re.compile(r"\b(?:paused|limit(?:ed)?|blocked|held)\b[^.;\n]{0,60}?\buntil\b[^.;\n]{0,40}?(?<![\d-])(?:(\d{4})-)?(\d{2})-(\d{2}) (\d{2}):(\d{2}) (?:ET|EST|EDT|Toronto)\b")
 def reset_at(text, t):
     """The latest reset a rung's note says a usage limit holds it to ("cc3 is paused at 70% weekly until its reset Sun 12-20 16:00 Toronto"), as a UTC minute, or None.
     Its `after:` said only the day, so it woke an agent at 02:42 for a login that came back at 16:00 (everyday E392b, 2026-12-20; hive-meta R115c)."""
-    out = []
-    for y, mo, d, h, mi in RESET.findall(text):
+    out = []; found = RESET.findall(text); tz = toronto() if found else None
+    for y, mo, d, h, mi in found:
         for yr in ([int(y)] if y else (t.year - 1, t.year, t.year + 1)):
-            try: at = dt.datetime(yr, int(mo), int(d), int(h), int(mi), tzinfo=TORONTO)
+            try: at = dt.datetime(yr, int(mo), int(d), int(h), int(mi), tzinfo=tz)
             except ValueError: continue
             if y or abs((at - t).days) <= 183: out.append(at.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M"))
     return max(out, default=None)

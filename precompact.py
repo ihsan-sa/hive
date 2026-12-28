@@ -48,16 +48,21 @@ HOLD_S = 600          # from the person's post: after that the shortening goes a
 HOLD_TOKENS = 170000  # above this it goes ahead too: the smallest model window is 200,000
 
 def context_tokens(path):
-    """The tokens in the session's last call, from the end of its transcript; None if unknown."""
-    with open(path, "rb") as f:
-        f.seek(max(0, f.seek(0, 2) - 1_000_000)); lines = f.read().splitlines()
-    for line in reversed(lines):
-        if b'"usage"' not in line or b'"assistant"' not in line: continue
-        try: m = json.loads(line)
-        except ValueError: continue
-        if m.get("type") != "assistant" or m.get("isSidechain"): continue
-        u = m["message"]["usage"]
-        return sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
+    """The tokens in the session's last call, from the end of its transcript; None if unknown. It looks further back when the last 1 MB has
+    no call (a7baf, 2026-12-27: two big tool results there, so the hold was skipped and the person waited 253 s), and past the line without a
+    count that a resume writes."""
+    for back in (1_000_000, 8_000_000, 64_000_000):
+        with open(path, "rb") as f:
+            size = f.seek(0, 2); f.seek(max(0, size - back)); lines = f.read().splitlines()
+        for line in reversed(lines):
+            if b'"usage"' not in line or b'"assistant"' not in line: continue
+            try: m = json.loads(line)
+            except ValueError: continue
+            if m.get("type") != "assistant" or m.get("isSidechain"): continue
+            u = m["message"]["usage"]
+            n = sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
+            if n: return n
+        if size <= back: return None
 
 def answer_first(h):
     """The id of a post by the person, at most HOLD_S old, that is for this agent (names it, or is in its run's thread and names nobody) and that

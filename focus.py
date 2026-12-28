@@ -293,6 +293,16 @@ def topic_near(o, k):
     a, b = w(o[0]), w(k[0])
     return bool(a and b and (a <= b or b <= a))
 
+def card_over(card, line):
+    """What to do about a card still over MAX_SUMMARY with no older Lately line left to drop. It gives the number of characters: of 26 such
+    refusals in 12-21..12-28, 16 were over by 30 or fewer, and the old "set it whole and shorter" had them rewrite the card."""
+    n = len(card) - MAX_SUMMARY
+    say = f"the card would be {len(card)} characters and keeps {MAX_SUMMARY}: "
+    if len(line) - n >= 60: return say + f"make this line {n} character{'s' * (n != 1)} shorter and send it again"
+    rows = sorted((r.strip()[2:] for r in card.splitlines() if r.startswith("- ") and r.strip()[2:] != line), key=len, reverse=True)[:2]
+    return say + f"{n} too many for this line to give up. Shorten another line first (hive focus line FOCUS \"Topic (#thread): text\")" + (". The longest: " + "; ".join(f"{r.split(':')[0][:60]} ({len(r)})" for r in rows) if rows else "")
+
+
 def card_line(text, line, dropped=None):
     """The summary `text` with one Now line put in (hive-meta L172c): the Now line whose topic (before the first colon, or the same
     #thread in it) is the new line's own is replaced, else the line is added at the end of Now. Lately's oldest lines drop off the end
@@ -327,7 +337,7 @@ def card_line(text, line, dropped=None):
     drop = set()
     out = lambda: "\n".join(r for i, r in enumerate(rows) if i not in drop).strip()
     while len(out()) > MAX_SUMMARY and lately: drop.add(lately.pop())
-    if len(out()) > MAX_SUMMARY: raise ValueError(f"the card would be {len(out())} characters and keeps {MAX_SUMMARY}: set it whole and shorter (hive focus show, then hive focus set)")
+    if len(out()) > MAX_SUMMARY: raise ValueError(card_over(out(), line))
     if dropped is not None: dropped.append(len(drop))
     return (re.sub(r"\n{3,}", "\n\n", out()) if drop else out()), how
 
@@ -358,7 +368,7 @@ def card_done(text, line):
     drop = set(hits)
     out = lambda: "\n".join(r for i, r in enumerate(rows) if i not in drop).strip()
     while len(out()) > MAX_SUMMARY and lately: drop.add(lately.pop())
-    if len(out()) > MAX_SUMMARY: raise ValueError(f"the card would be {len(out())} characters and keeps {MAX_SUMMARY}: set it whole and shorter (hive focus show, then hive focus set)")
+    if len(out()) > MAX_SUMMARY: raise ValueError(card_over(out(), line))
     return re.sub(r"\n{3,}", "\n\n", out()), how, len(drop) - len(hits)
 
 def lead_state(text):

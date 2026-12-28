@@ -14,6 +14,7 @@ import { threadState, isSystemThread, btwParent, displayText, agentLabel, agenti
 import { seen, IB } from "./inbox.js";
 import { simpleOn } from "./simple.js";
 import { firstSentence, askSentence, mdPlain, short, now, DAY, MIN } from "./format.js";
+import { fencesIn } from "../rich/choose_parse.js";
 import { faded, archived, meta as tmeta, openFor } from "../ui/threadmeta.js";
 import { fociUnread } from "./foci.js";
 import { href, postHref, threadHref } from "./router.js";
@@ -78,11 +79,13 @@ export function forYouStep(text) {
   const one = (firstSentence(masked) || "").replace(/([\uE000-\uE0FD])\uE0FE*/g, (_, ch) => code[ch.charCodeAt(0) - 0xE000] ?? "").replace(/\uE0FE/g, "").split(dot).join(".");
   return one ? one[0].toUpperCase() + one.slice(1) : "";
 }
+/** The first question of a post's question card: a post without a "For you:" line starts with news, and its row didn't say what to decide (12262336204e). */
+const cardQuestion = p => { const f = fencesIn(displayText(p))[0]; return f ? mdPlain(f.d.questions[0].q) : ""; };
 /** The words for a live entry: who asks or says what, or how the agent stopped. */
 function liveText({ st }) {
   const who = (w => w && w[0].toUpperCase() + w.slice(1))(agentLabel(st.who || ""));   // the app look says what the agent is on, not its code
   if (st.key === "asks") return `${who} asks: ${askSentence(mdPlain(displayText(st.post))).replace(/^For you:\s*/i, "")}`;
-  if (st.key === "foryou") return `${who}: ${forYouStep(displayText(st.post)) || firstSentence(mdPlain(displayText(st.post)))}`;
+  if (st.key === "foryou") return `${who}: ${forYouStep(displayText(st.post)) || cardQuestion(st.post) || firstSentence(mdPlain(displayText(st.post)))}`;
   return `${who} ${st.label}`;
 }
 /** Everything that waits on the person, one entry per thread, newest first: {th, text, t, src: "live"|"file"|"bar", st?, post?}. */

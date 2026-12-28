@@ -35,6 +35,8 @@ BESIDE = 0.3                         # s the mic goes on hearing somebody after 
 TAIL = 0.15                          # s of quiet at the end of a look: no word was cut there
 FIX = 12.0                           # s: a longer turn is written down in parts at its pauses, or the last part would take seconds
 LONG = 60.0                          # s without one pause: write down what there is
+UNSURE = 1.5                         # s that a turn stays open for a word that could be theirs too, with somebody close by
+SKIP = 1.0                           # s of somebody's speech without a word written down: the model left it out
 GONE = 3.0                           # s without any sound from the page while they talk: the page is gone or muted, take what there is
 THREADS = int(os.environ.get("PHONE_TALK_THREADS", "6"))
 ASR, ASR_REPO = "parakeet-tdt-0.6b-v2-int8", "istupakov/parakeet-tdt-0.6b-v2-onnx"
@@ -147,6 +149,38 @@ def transcribe(a):
     pk = float(np.abs(a).max()) if len(a) else 0.0
     if pk < 1e-4 or len(a) < 0.2 * SR: return ""
     return (_once("asr", _asr).recognize(a * min(20.0, 0.5 / pk), sample_rate=SR) or "").strip()
+
+
+def spelled(a):
+    """What the model writes down in one go: [(word, start, end)] in seconds."""
+    import numpy as np
+    pk = float(np.abs(a).max()) if len(a) else 0.0
+    if pk < 1e-4 or len(a) < 0.2 * SR: return []
+    asr = _once("asr", _asr); r = _once("timed", asr.with_timestamps).recognize(a * min(20.0, 0.5 / pk), sample_rate=SR); out = []
+    for t, at in zip(r.tokens or [], r.timestamps or []):
+        if t[:1] in " \u2581" or not out: out.append([t.strip(" \u2581"), at, at])
+        else: out[-1][0] += t; out[-1][2] = at
+    return [(w, i, j + 0.08) for w, i, j in out if any(x.isalnum() for x in w)]
+
+
+def skipped(said, a):
+    """Where in a somebody speaks for a second or more and no word was written down: [(from, to)] in seconds."""
+    out, at, n = [], 0.0, len(a) / SR
+    for i, j in [(i, j) for _, i, j in said] + [(n, n)]:
+        if i - at >= SKIP: out.append((at, i))
+        at = max(at, j)
+    if out: p = Vad()(a[:len(a) // HOP * HOP]); out = [(f, g) for f, g in out if (p[int(f * SR / HOP):int(g * SR / HOP)] > ON).sum() * HOP >= 0.6 * SR]
+    return out
+
+
+def timed(a):
+    """The same words, each with where it is: [(word, start, end)] in seconds. When two people talk at once the model leaves out whole seconds of
+    speech, and writes most of it down when it gets that piece alone: so it gets those again."""
+    said = spelled(a); more = []
+    for f, g in skipped(said, a) if said else []:
+        k = max(0, int((f - 0.1) * SR)); d = k / SR
+        more += [(w, i + d, j + d) for w, i, j in spelled(a[k:int((g + 0.1) * SR)]) if i + d >= f - 0.05 and j + d <= g + 0.1]
+    return sorted(said + more, key=lambda w: w[1])
 
 
 class Vad:
@@ -262,13 +296,15 @@ class Seg:
         self.head, self.begun = 0, False # a TV was on before their first word: where that word is (begin); nothing more to find there
         self.whole = None                # what the last look for good found, once a later look has gone past it: it counts again if they turn out to have ended there
         self.clean = start               # where the usual copy had speech too; None: not so far
+        self.near, self.mine, self.since = False, 0, 0  # somebody talks close by, so whose it is gets asked word by word (among); the end of their last word so far
+        self.maybe, self.scores, self.own = 0, {}, []   # the end of the last word that could be theirs too; the voice scores so far; their words, with their times in the call
 
 
 class Ear:
-    def __init__(self, call, ref=None, asr=None):
+    def __init__(self, call, ref=None, asr=None, timed=None):
         import numpy as np
         self.np, self.call, self.voice = np, call, Voice(ref)
-        self.asr = asr or transcribe
+        self.asr, self.timed = asr or transcribe, timed or (None if asr else globals()["timed"])   # timed: None: without it nothing is asked word by word
         self.vad = Vad(); self.buf = np.zeros(0, np.float32); self.base = 0   # buf[0] is sample `base` of the call
         self.iso = None                                                       # the copy with the other voices taken out; needs to know whose voice stays
         if ref is not None and isolate.load(): self.iso = isolate.Clean(Vad, isolate.saved(), say=lambda t: print(f"phone: call {call.id} {t}", flush=True))
@@ -417,7 +453,7 @@ class Ear:
             s.start = s.first = start; s.last, s.voiced = last, voiced
             s.took, s.text, s.v, s.at, s.clip, s.asked, s.asked_final, s.final = s.n, None, [], 0, None, 0, 0, 0
             s.used, s.rv, s.cl, s.kept, s.asked_end, s.ended, s.lost, s.whole = "raw", [], None, 0, 0, 0, 0, None
-            s.head, s.begun = 0, False
+            s.head, s.begun, s.near, s.mine, s.maybe, s.since, s.scores, s.own = 0, False, False, 0, 0, 0, {}, []
         if s.guess: s.guess, s.told = 0, None; self.call.unguess()
 
     def check(self):
@@ -483,13 +519,15 @@ class Ear:
     def job(self, kind, s, upto):
         with self.cv: self.busy += 1
         s.asked = upto; s.n += 1; n = s.n
+        if s.near and not s.own and not s.fixed and self.over(s): s.near = False
         if kind == "final": s.asked_final = upto
         i = s.start; a = self.clip(i, upto + (int(READY * SR) if kind == "final" else 0)); part = len(s.fixed); stop = s.stop or s.turned
         def go():
             t0 = time.time()
             try:
                 check = kind == "final" or self.agent_talks() or len(a) >= 1.5 * SR
-                b, rv, v, used, x, far = self.two(s, i, a, kind) if check else (None, None, None, "raw", a, False); every, own = v, 0
+                b, rv, v, used, x, far = self.two(s, i, a, kind) if check and not s.near else (None, None, None, "raw", a, False); every, own = v, 0
+                if s.near: return self.among(kind, s, i, a, upto, n, part, t0)
                 if used == "clean" and kind == "early": own = self.voice.turned(b, v) or 0; own = own if own <= len(b) - TAIL * SR else 0
                 elif used == "clean" and stop and upto >= stop: own = upto - i
                 if own: x, v = self.fade(x, own), [z for z in v if z[0] < own]   # a TV that the cleaned copy lets through once they're silent
@@ -508,7 +546,7 @@ class Ear:
                         text = self.asr(x); v = [z for z in v if (z[0], z[1]) not in cut]
                 with self.cv:
                     late = kind == "final" and s.turned and not stop and upto > s.turned + TAIL * SR   # asked before anyone knew that the other voice had taken over
-                    if self.seg is s and len(s.fixed) == part and n > s.took and not late:
+                    if self.seg is s and len(s.fixed) == part and n > s.took and not late and not s.near:
                         stop0 = s.stop
                         if kind == "final" or reach > s.asked_final: s.whole = None
                         elif s.whole is None and s.final and s.final == s.asked_final: s.whole = {k: getattr(s, k) for k in ("text", "v", "at", "clip", "used", "rv", "cl", "kept")}
@@ -550,8 +588,12 @@ class Ear:
         if b is None or len(b) < HOP: s.late += b is None and self.iso.on(); return none
         m = a[:len(b)] if i < self.washed else self.iso.mic(i, i + len(b)); v = self.voice.look(m)   # the sound it was cleaned from: the plain copy while there is one. Never with the agent's voice in it (wash)
         if not v: return b, v, v, "raw", a, False
-        w = self.voice.look(b); pa, pb = (Vad()(x[:len(x) // HOP * HOP]) for x in (m, b))
-        k = min(max(0, self.washed - i), len(m)) // HOP   # so many steps are the same sound in both, with the agent's voice taken out: the rest says which one to go by
+        pa = Vad()(m[:len(m) // HOP * HOP]); k = min(max(0, self.washed - i), len(m)) // HOP   # so many steps are the same sound in both, with the agent's voice taken out: the rest says which one to go by
+        z = s.final - i if s.final - i >= SR and s.used == "clean" and s.match else len(m)   # their words up to there are written down already: who talks on after them doesn't matter
+        if self.timed and not k and s.stop is None and not self.over(s) and isolate.beside(self.np, m[:z], b[:z], pa[:z // HOP], lambda ts: self.score(s, "mic", i, m, ts)):
+            with self.cv: s.near = True; s.turned = s.ended = s.asked_final = s.final = 0; s.whole = None
+            return none
+        w = self.voice.look(b); pb = Vad()(b[:len(b) // HOP * HOP])
         if k:
             tail = lambda v: [(max(0, f - k * HOP), g - k * HOP, c) for f, g, c in v if g > k * HOP]
             alone = not busy and all(c >= SURE or g - f < 0.8 * SR for f, g, c in tail(v))   # nobody but the person in the usual copy: then the cleaned one can only lose them, and end their turn in the middle
@@ -564,6 +606,54 @@ class Ear:
             cut = self.begin(m, b, v, w); s.begun = cut > 0 or len(b) - w[0][0] >= 3.5 * SR
             if cut: s.head = i + cut; x = x.copy(); x[:cut] = 0
         return b, v, {"clean": w, "other": [(j, k, 0.0) for j, k, _ in v], "raw": v}[used], used, x, far
+
+    def score(self, s, name, i, x, ts):
+        """How much the copy `name` sounds like the person around each of the samples ts of x, which starts at sample i of the call."""
+        import speaker
+        lo, hi = -(-i // isolate.GRID), (i + len(x) - isolate.WIN) // isolate.GRID; got = s.scores.setdefault(name, {})
+        if hi < lo: c = speaker.voices(x, self.voice.ref, [(0, len(x))])[0][2]; return [c] * len(ts)   # shorter than one look
+        ks = [min(hi, max(lo, round((i + t - isolate.WIN / 2) / isolate.GRID))) for t in ts]; new = sorted(set(ks) - set(got))
+        ps = [(k * isolate.GRID - i, k * isolate.GRID - i + isolate.WIN) for k in new]
+        if new: got.update(zip(new, (c for *_, c in speaker.voices(x, self.voice.ref, ps))))
+        return [got[k] for k in ks]
+
+    def over(self, s):
+        """The agent talks and s hasn't stopped it. Is it the person who wants in? Word by word (among) finds that out too slowly: with a loud TV on, one cut-in in six never got through."""
+        return self.agent_talks() and not s.cut
+
+    def among(self, kind, s, i, a, upto, n, part, t0):
+        """A look at a turn with somebody close by: which words are the person's? The turn ends where theirs do, whoever talks on. Runs in job()."""
+        final = kind == "final"; b = self.iso.get(i, i + len(a), 1.0 if final else 0.3, spare=int((0.1 if final else 1.0) * SR))
+        if b is not None and len(b) < HOP: b = None
+        if b is None:
+            s.late += 1
+            if not final and self.iso.on(): return   # in a moment, then
+        m = a if b is None else a[:len(b)] if i < self.washed else self.iso.mic(i, i + len(b)); own, rows = [], []
+        for name, x in (("clean", b), ("mic", m)):
+            said = self.timed(x) if x is not None else []; q = len(said)
+            if said and len(x) / SR - said[-1][2] >= 0.3: said.append(("", said[-1][2], len(x) / SR))   # sound at the end that isn't written down yet: they may still be talking
+            c = self.score(s, name, i, x, [(f + g) / 2 * SR for _, f, g in said]) if said else []
+            said = [(*w, k, name) for w, k in zip(said, c)]; lev = isolate.loud(self.np, m, said); own.append(isolate.theirs(self.np, said[:q], lev[:q])); rows.append((said, own[-1], lev))
+        own = isolate.fuller(*own); rv = self.voice.look(m); end = i + len(m); v = []
+        with self.cv:
+            if self.seg is s and len(s.fixed) == part: own = isolate.still([(w, f - i / SR, g - i / SR, *k) for w, f, g, *k in s.own], own, [w for r in rows for w in r[0]])
+            for _, f, g, c, *_ in own:   # their words in stretches, for the voice checks
+                f, g = max(0, int(f * SR)), min(len(m), int(g * SR))
+                if v and f - v[-1][1] < 0.6 * SR: v[-1] = (v[-1][0], g, max(c, v[-1][2]))
+                else: v.append((f, g, c))
+            if self.seg is s and len(s.fixed) == part and n > s.took:
+                s.took, s.text, s.v, s.at, s.clip, s.rv, s.cl, s.checked = n, " ".join(w for w, *_ in own), v, end, m, rv, b, True
+                s.used, s.match, s.whole = "clean" if own else "other", bool(own or s.fixed), None
+                s.mine = s.ended = min(end, i + int((own[-1][2] + 0.15) * SR)) if own else 0   # a word's end is only known roughly
+                s.maybe = i + int(max(isolate.maybe(self.np, *row, own[-1][2]) for row in rows) * SR) if own else 0
+                s.judged = max(s.judged, end); self.others = max(self.others, end); s.own = [(w, f + i / SR, g + i / SR, *k) for w, f, g, *k in own]
+                if final: s.final = max(s.final, upto); s.asked_final = max(s.asked_final, s.final)
+                if own and end - s.mine >= TAIL * SR > 0 and end > s.asked_final: s.asked_final = s.final = end   # nothing of theirs is missing: no need for another look
+                if not own: self.strangers(s, i, end, 2 * SR)
+                elif not s.fixed:   # the others' words in front needn't be written down again; but never past a word that was theirs in an earlier look
+                    s.since = min(s.since or i + v[0][0], i + v[0][0])
+                    if s.since - i >= 2.5 * SR: s.start = max(s.start, s.since - SR)
+        self.log.append((kind, round(len(a) / SR, 2), round(time.time() - t0, 2)))
 
     def begin(self, m, b, v, w):
         """Where the person's own words start in the cleaned copy b, less a moment, when a TV was on before them: what is in front, however faint, can get
@@ -604,9 +694,16 @@ class Ear:
             for f, g in own: x = b.copy() if x is b else x; x[f:g] = a[f:g]
         return x
 
+    def pause(self, s, t, now):
+        """How long it has to be quiet after t before it is their turn's end: longer while words come that could be theirs too, with somebody close by."""
+        return pause(t) + (UNSURE if s.near and s.maybe and now - s.maybe < UNSURE * SR else 0)
+
     def last(self, s, now):
         """(where the person's voice ended so far, how long it has been quiet since, in seconds). While somebody else talks on in the mic, the cleaned copy
         says it. Not where it lost the person, and not once the mic is quiet too: a turn that waits for the cleaned copy then would never end."""
+        if s.near:
+            if s.mine and s.stop is None and s.last - s.mine > BESIDE * SR: return s.mine, ((now if s.at >= s.last else s.at) - s.mine) / SR   # silent only as far as somebody looked
+            return s.last, (now - s.last) / SR
         if s.used == "clean" and s.text is not None and s.stop is None:
             end, upto = self.iso.last(s.start, ON, OFF)
             if end and s.turned: end = min(end, s.turned)
@@ -681,13 +778,17 @@ class Ear:
         if s.text is not None and s.at > s.start: self.look(s, over, said)
         if self.seg is not s: return
         if last < s.last and s.ended < last and not self.asking and quiet >= pause(s.text) - 0.15 and now - max(s.asked_end, last) >= 0.3 * SR: self.after(s, last, now)
-        if s.used == "clean" and s.text is not None and s.stop is None and not self.turning and now - s.last < READY * SR and now - s.asked_turn >= 0.3 * SR: self.turn(s, now)
+        if s.used == "clean" and not s.near and s.text is not None and s.stop is None and not self.turning and now - s.last < READY * SR and now - s.asked_turn >= 0.3 * SR: self.turn(s, now)
         if (quiet >= READY or gone) and s.asked_final < last and not (self.busy and last < s.last and s.asked >= last + 2 * TAIL * SR): return self.job("final", s, last)
-        if quiet < READY and not self.busy and now - max(s.asked, s.start + PRE) >= (0.35 if over and not s.cut else EARLY) * SR: return self.job("early", s, now)
+        more = s.near and s.mine and s.at < s.last   # somebody else talks on: is it still not them?
+        due = s.asked < s.mine + (self.pause(s, s.text, now) + READY) * SR <= now if more else False   # their turn is over if they said nothing up to here
+        said_all = more and s.asked_final == s.final >= last and quiet >= self.pause(s, " ".join(s.fixed + [s.text or ""]).strip(), now)   # their turn looks over
+        if (quiet < READY or more) and not self.busy and not said_all and (due or now - max(s.asked, s.start + PRE) >= (0.35 if over and not s.cut else 0.5 if more else EARLY) * SR): return self.job("early", s, now)
         if s.asked_final == s.final >= last:   # the words are ready for all that was said
             if s.whole: vars(s).update(s.whole); s.whole = None
             t = " ".join(s.fixed + [s.text or ""]).strip(); beside = last < s.last
-            if gone or s.stop or not words(t) or quiet >= pause(t) and (not beside or s.ended >= last): s.last = last; return self.finish(s, t)
+            if gone or s.stop or not words(t) or quiet >= self.pause(s, t, now) and (not beside or s.ended >= last) and not (said_all and self.busy):
+                s.last = last; return self.finish(s, t)   # but not while a look at newer sound is still on its way: they may have gone on in it
             if not s.guess and s.wrong < GUESSES and words(t)[-1] not in HANG and (s.cut or not self.agent_talks()) and not self.why(s, t) and c.guess(t, cut=s.cut): s.guess, s.told = last, t
             if (last - s.start) / SR >= FIX and quiet >= 0.3: self.fix(s)
         elif (now - s.start) / SR >= LONG and s.at > s.start and not self.busy: self.fix(s)
@@ -695,7 +796,7 @@ class Ear:
     def fix(self, s):
         """A long turn's first part is settled; the turn goes on."""
         if words(s.text): s.fixed.append(s.text.strip())
-        s.seen += [(j - i, x) for i, j, x in s.v]; s.start = s.at; s.text, s.v, s.whole = None, [], None
+        s.seen += [(j - i, x) for i, j, x in s.v]; s.start = s.at; s.text, s.v, s.whole, s.mine, s.maybe, s.own = None, [], None, 0, 0, []
 
     def look(self, s, over, said):
         """New words: show them, and decide whether they stop the agent."""
@@ -744,6 +845,7 @@ class Ear:
             # Both copies agree that it's somebody else: that ends the check slowly, so nobody is locked out, and not at all while a voice goes on and on. That is a TV: a person waits for an answer
             half = s.used == "other" and not self.voice.theirs(s.rv); busy = sum(self.loud) > 0.5 * self.loud.maxlen
             self.voice.learn(s.clip, s.rv, why is None, counts=0 if s.over or half and busy else 0.5 * (s.voiced * HOP >= SR) if half else len(words(text)) >= 3 or s.used == "other")
+        if why is None and s.near: self.voice.sure |= max((x for *_, x in v), default=0) >= SURE   # recognised between the others' words
         if why is None and self.iso and not s.plain and s.clip is not None and not wet: self.sample(s)
         best = max([x for *_, x in v] + [x for _, x in s.seen], default=None)
         print(f"phone: call {c.id} heard {len(words(text))} words in {(s.last - s.first) / SR:.1f}s, waited {quiet:.2f}s"
@@ -758,7 +860,7 @@ class Ear:
         finally:
             self.seg = self.pfrom = None   # last: until then the mouth waits, so the next line can't slip out ahead of this
             if s.last < s.judged < self.on - 3 * HOP:   # a voice nobody has looked at yet, since the look that ended the turn: it can be theirs again
-                n = self.seg = Seg(max(self.base, s.judged - PRE), self.on); n.voiced, n.over = (self.on - s.judged) // HOP, self.agent_talks()
+                n = self.seg = Seg(max(self.base, s.judged - PRE), self.on); n.voiced, n.over, n.near = (self.on - s.judged) // HOP, self.agent_talks(), s.near
 
     def sample(self, s):
         """Three seconds of the person from this very call, for the model that takes other voices out: with those it does far better than with old ones."""

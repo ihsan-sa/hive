@@ -5,11 +5,38 @@ the one of the browser the owner last opened the app in (~/.hive/zone.seen, whic
 Vancouver was written the machine's New York times (goal-to-board run 3b). Day boundaries on the machine (a goals.md after: date) stay
 on the machine's clock: this is only for times a person reads or types."""
 import os
+from datetime import datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
 
 FILE = os.path.join(os.path.expanduser("~"), ".hive", "zone")
 SEEN = FILE + ".seen"
 WORDS = {"pacific": "America/Vancouver", "eastern": "America/Toronto", "vancouver": "America/Vancouver", "toronto": "America/Toronto"}   # how a zone is written after a time
+
+
+class _Eastern(tzinfo):
+    """Toronto and New York by the rule since 2007 (second Sunday of March to first Sunday of November, at 2 am), for a machine with no time zone files."""
+    def _summer(self, y):
+        mar, nov = datetime(y, 3, 8, 2), datetime(y, 11, 1, 2)
+        return mar + timedelta(days=(6 - mar.weekday()) % 7), nov + timedelta(days=(6 - nov.weekday()) % 7)
+    def dst(self, d):
+        a, b = self._summer(d.year); n = d.replace(tzinfo=None, fold=0)
+        return timedelta(hours=1 if a <= n < b and not (d.fold and n >= b - timedelta(hours=1)) else 0)
+    def utcoffset(self, d): return timedelta(hours=-5) + self.dst(d)
+    def tzname(self, d): return "EDT" if self.dst(d) else "EST"
+    def fromutc(self, d):
+        a, b = self._summer(d.year); u = d.replace(tzinfo=None)   # the clock moves at 07:00 UTC in March and 06:00 UTC in November
+        end = b + timedelta(hours=4)
+        return (d + timedelta(hours=-4 if a + timedelta(hours=5) <= u < end else -5)).replace(fold=int(end <= u < end + timedelta(hours=1)))
+
+
+BARE = {"America/Toronto": _Eastern(), "America/New_York": _Eastern(), "America/Vancouver": timezone(timedelta(hours=-7), "PDT")}   # Vancouver stays on UTC-7 all year since 2026
+
+
+def get(n):
+    """The zone called n. A small Linux (Ubuntu 22.04's base image) has no time zone files, and there ZoneInfo fails for every name, "UTC" too: goals.py
+    asked for Toronto's as it loaded, so the starter died every 5 s and no agent ever started (2026-12-28). There: the ones core names itself, else UTC."""
+    try: return ZoneInfo(n)
+    except Exception: return BARE.get(n, timezone.utc)
 
 
 def name():
@@ -26,7 +53,7 @@ def name():
     return "UTC"
 
 
-def tz(): return ZoneInfo(name())
+def tz(): return get(name())
 
 
 def label():
@@ -52,4 +79,4 @@ def of(word):
     """The zone of a word written after a time ("Toronto", "Pacific", the person's own city), or None."""
     w = word.strip().lower()
     if w == label().lower(): return tz()
-    return ZoneInfo(WORDS[w]) if w in WORDS else None
+    return get(WORDS[w]) if w in WORDS else None
