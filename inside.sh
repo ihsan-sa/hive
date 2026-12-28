@@ -30,7 +30,7 @@ STUB
 chmod +x /usr/local/bin/claude
 
 [ -n "${HIVE_BRANCH:-}" ] && export HIVE_BRANCH || unset HIVE_BRANCH  # a candidate branch; empty means the released tag
-if curl -fsSL "$SITE/install.sh" | HIVE_ACCEPT=1 sh > /tmp/install.out 2>&1; then ok "install from the site"; else bad "install from the site"; fi
+if curl -fsSL --retry 5 --retry-delay 5 -o /tmp/get-hive.sh "$SITE/install.sh" 2>/tmp/install.out && HIVE_ACCEPT=1 sh </tmp/get-hive.sh >>/tmp/install.out 2>&1; then ok "install from the site"; else bad "install from the site"; fi
 tail -n 25 /tmp/install.out | sed -E 's/#[A-Za-z0-9_-]{20,}/#SECRET/'
 note "$(bwrap --version 2>&1 | head -1)"
 id hive >/dev/null 2>&1 && HH=$(getent passwd hive | cut -d: -f6) || { echo "FAIL no hive user"; exit 1; }
@@ -63,7 +63,7 @@ c2=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://127.
 ss -ltnH 2>/dev/null | grep -q "0.0.0.0:$WP" && bad "app open on all addresses" || ok "app on loopback only"
 
 # Removal, typing delete as a person would
-curl -fsSL "$SITE/uninstall.sh" > /tmp/remove.sh
+curl -fsSL --retry 5 --retry-delay 5 "$SITE/uninstall.sh" > /tmp/remove.sh
 printf 'delete\n' | script -qec 'sh /tmp/remove.sh' /dev/null > /tmp/remove.out 2>&1; tail -n 6 /tmp/remove.out | cut -c1-220
 id hive >/dev/null 2>&1 && bad "hive user gone" || ok "hive user gone"
 [ -e "$HH" ] && bad "home gone" || ok "home gone"
