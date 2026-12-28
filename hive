@@ -966,6 +966,11 @@ def cmd_post(a):
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and foryou and not getattr(a, "as_written", False) and (w := foryou.refusal(text)): sys.exit(w)
     # Every question to the person says by when, and what happens without an answer (blind panel R5-3). config.json "foryou_by_date": false turns it off.
     if c.get("foryou_by_date") and not a.as_ and not getattr(a, "as_written", False) and (w := waits_say("undated", text)): sys.exit(w)
+    # "You'll have it by about 12:20 pm", posted at 1:04 pm (1227150431a5): refused before the reader plans on it. Eight in the 6 days to 12-27, all wrong hours.
+    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and not getattr(a, "as_written", False):
+        try: sys.path.insert(0, str(CORE)); import promises as _pr; w = _pr.past_refusal(text)
+        except Exception: w = ""
+        if w: sys.exit(w)
     # A run that ends waiting on GitHub's checks for its own PR: land_pr.py merges it with nobody awake (hive-meta R117c). Before the post, because
     # with --end nothing after it is read. Quiet where the Hive has no land_pr.py; an error says nothing.
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and not getattr(a, "as_written", False):
@@ -3243,7 +3248,7 @@ p.add_argument("--side-of", dest="side_of", metavar="THREAD", help="for the word
 p.add_argument("--highlight", metavar="TEXT", help="for the word outbox: the words the person marked in the post they reply to")
 p.add_argument("--edit-of", dest="edit_of", metavar="ID", help="the person's edit of an earlier message of theirs (ID: the first version) in this thread: the chat shows it as that message's newer version (everyday E12)")
 p.add_argument("--retry-of", dest="retry_of", metavar="ID", help="the person's ask for another answer in place of a reply (ID: its first version): the chat hides this post and shows the next reply as that one's newer version (everyday E12)")
-p.add_argument("--as-written", dest="as_written", action="store_true", help="post as written: a For you line that reads as more than a plain ask, a short heads-up that names agents bare, or a last line that waits on GitHub's checks for a PR (hive post refuses each without it and says why)")
+p.add_argument("--as-written", dest="as_written", action="store_true", help="post as written: a For you line that reads as more than a plain ask, a promise of a time that has already passed, a short heads-up that names agents bare, or a last line that waits on GitHub's checks for a PR (hive post refuses each without it and says why)")
 p.add_argument("--file", action="append", help="attach a file (repeatable): copied to ~/files/<post id>/, shown in hive read, Slack and the dashboard")
 p.add_argument("--done", action="append", metavar="ASK", help="mark this ask (k0123) done with this post as its evidence (repeatable)")
 p.add_argument("--tick", action="append", metavar="RUNG", help="after posting, tick the open rung these words pick, with this post's id, as hive goals --tick POST --rung RUNG does (repeatable); the goals.md is the one whose ladder runs in the thread, or --goals")
@@ -3359,7 +3364,7 @@ sp.add_parser("order", help="hive order new --shop S --item I --total T --url U 
 if sys.argv[1:3] == ["order", "pack"]:
     sys.path.insert(0, str(CORE)); import cartpack
     pk = argparse.ArgumentParser(prog="hive order pack", description="Hand over a JLCPCB cart: the files and choices for an order card you made, still waiting. The owner sees them on the card and presses; nothing is uploaded or paid now. A new package replaces the last.",
-                                 epilog="options (a JSON object): " + "; ".join(f"{k}: {v[1]}" for k, v in cartpack.OPTIONS.items()) + ". Needed: " + ", ".join(cartpack.NEEDED) + ".")
+                                 epilog="options (a JSON object): " + "; ".join(f"{k}: {v[1]}" for k, v in cartpack.OPTIONS.items()) + ". Needed: " + ", ".join(cartpack.NEEDED) + ", rest, and asks with a remark.")
     pk.add_argument("id"); pk.add_argument("--gerber", required=True, help="the gerber and drill files, a zip"); pk.add_argument("--bom", required=True, help="CSV"); pk.add_argument("--cpl", required=True, help="CSV"); pk.add_argument("--options", required=True, help="a JSON file")
     pa = pk.parse_args(sys.argv[3:])
     if not os.environ.get("HIVE_BROKER"): sys.exit("hive order pack is for agents in a sandbox: outside one there is no broker to keep the package")

@@ -25,7 +25,7 @@ const pending = v => v && v.signin && (v.signin.state === "starting" || v.signin
 const KNOWN = "h2.buy.installed";
 export const buyKnown = () => { try { return localStorage.getItem(KNOWN) === "1"; } catch (e) { return false; } };
 const remember = v => { try { if (v && v.installed) localStorage.setItem(KNOWN, "1"); else localStorage.removeItem(KNOWN); } catch (e) { /* none */ } };
-export const buyingWaiting = () => section({ title: "Buying", note: "Stripe Link, for agents' purchases", level: 1, key: "buying" }, empty("Reading…", { kind: "loading" }));
+export const buyingWaiting = () => section({ title: "Purchases", note: "Stripe Link, for agents' purchases", level: 1, key: "buying" }, empty("Reading…", { kind: "loading" }));
 
 export async function loadBuying(update) {
   if (!can("logins") || B.loading) return;
@@ -47,12 +47,12 @@ function tick(update) {
     let v = null;
     try { v = await jget("/api/buy"); B.err = ""; } catch (e) { B.err = e.message; }
     if (gen !== B.gen) return;
-    if (!v) { if (B.v && B.v.signin) B.v.signin = { state: "failed", error: "This page can't reach the sign-in any more. Open Settings › Buying again." }; B.ticking = false; say("This page can't reach the sign-in any more. Open Settings › Buying again.", "bad"); update(); return; }
+    if (!v) { if (B.v && B.v.signin) B.v.signin = { state: "failed", error: "The connection to the sign-in was lost. Open Settings › Purchases again." }; B.ticking = false; say("The connection to the sign-in was lost. Open Settings › Purchases again.", "bad"); update(); return; }
     B.v = v; update();
     if (pending(B.v)) return setTimeout(go, 1500);
     B.ticking = false;
     const s = B.v && B.v.signin && B.v.signin.state;
-    if (s === "done") say("Signed in to Link. Agents can now ask to buy; each buy still waits for your approval in the Link app.", "good");
+    if (s === "done") say("Signed in to Link. Agents can now ask to buy. You approve each purchase in the Link app.", "good");
     else if (s === "failed") say(B.v.signin.error || "The sign-in didn't finish.", "bad");
     update();
   };
@@ -69,7 +69,7 @@ async function run(update, id, text, body, done) {
 function signinBlock(v, update) {
   const st = v.signin || { state: "idle" }, on = !!v.signed_in, busy = pending(v), here = !!v.here;
   const actions = !here || !v.link_cli ? null : busy ? button("Cancel", () => run(update, "buy-cancel", "Cancelling the Link sign-in", { do: "cancel" }, "Cancelled"), { size: "s", kind: "quiet", busy: isBusy("buy-cancel") })
-    : on ? button("Sign out", () => confirm({ title: "Sign this Hive out of Link?", body: ["Agents can't ask to buy until you sign in again. Buys already approved aren't changed."], ok: "Sign out", kind: "danger",
+    : on ? button("Sign out", () => confirm({ title: "Sign this Hive out of Link?", body: ["Agents can't ask to buy until you sign in again. Purchases already approved aren't changed."], ok: "Sign out", kind: "danger",
         onOk: () => run(update, "buy-signout", "Signing out of Link", { do: "signout" }, "Signed out of Link") }), { size: "s", kind: "quiet", busy: isBusy("buy-signout") })
     : button("Sign in to Link", () => run(update, "buy-signin", "Starting the Link sign-in", { do: "signin" }), { size: "s", kind: "primary", busy: isBusy("buy-signin") });
   const ready = st.state === "waiting" && st.phrase && linkOk(st.url);
@@ -119,25 +119,25 @@ const OPEN = new Set(["created", "pending_approval", "requires_action"]);   // L
 const ASKS = new Set([...OPEN, "check the order"]);
 function buysBlock(v) {
   const bs = v.buys || [];
-  return block({ title: "Buys", sub: `Agents may ask for up to ${v.cap || "the cap"} a buy. Each waits for you in the Link app; nothing here approves one.`, key: "buy-list", fold: true, open: B.listOpen ?? bs.some(b => ASKS.has(b.status)), onToggle: o => { B.listOpen = o; } },
+  return block({ title: "Purchase requests", sub: `Agents can ask for up to ${v.cap || "the cap"} per purchase. You approve each one in the Link app.`, key: "buy-list", fold: true, open: B.listOpen ?? bs.some(b => ASKS.has(b.status)), onToggle: o => { B.listOpen = o; } },
     bs.length ? h("ul", { class: "list" }, bs.map(b => h("li", { class: "lr", "data-key": "buy-" + b.id },
-      h("div", { class: "lr-in frow fsplit" }, h("b", null, b.item || "a buy"), h("span", { class: "muted" }, [b.merchant, b.total, b.test ? "test" : null].filter(Boolean).join(" · ")),
+      h("div", { class: "lr-in frow fsplit" }, h("b", null, b.item || "a purchase"), h("span", { class: "muted" }, [b.merchant, b.total, b.test ? "test" : null].filter(Boolean).join(" · ")),
         statusLabel(TONE[b.status] || "off", WORD[b.status] || b.status || "unknown"),
         h("span", { class: "frow-end muted" }, [b.agent, b.updated ? ago(Date.parse(b.updated)) : null].filter(Boolean).join(" · "))),
       OPEN.has(b.status) && b.approval_url && linkOk(b.approval_url) ? h("p", { class: "field-h" }, "Approve or decline it in the Link app, or ", h("a", { href: b.approval_url, target: "_blank", rel: "noreferrer noopener" }, "open it on link.com"), ".") : null)))
-      : empty("No buys yet. An agent asks with hive buy; you get a request in the Link app."));
+      : empty("No purchases yet. An agent asks with hive buy, and you get the request in the Link app."));
 }
 
 /** The section. Shown with the logins right, once the buy module is installed (hive module add buy). */
 export function buyingSection(ctx) {
   if (!can("logins")) return null;
   const v = B.v;
-  if (!v) { if (!B.err && !B.loading && !B.t) loadBuying(ctx.update); return B.err ? section({ title: "Buying", note: "Stripe Link, for agents' purchases", level: 1 }, h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, B.err)) : buyKnown() ? buyingWaiting() : null; }
+  if (!v) { if (!B.err && !B.loading && !B.t) loadBuying(ctx.update); return B.err ? section({ title: "Purchases", note: "Stripe Link, for agents' purchases", level: 1 }, h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, B.err)) : buyKnown() ? buyingWaiting() : null; }
   if (!v.installed) {   // a released Hive with the factory's cart on: its sign-in needs no Stripe Link
     const shops = shopsBlock(!!v.shop_here, ctx.update, !!v.shop_kept, () => loadBuying(ctx.update), v.shop_own || "");
-    return shops && [].concat(shops).length ? section({ title: "Buying", note: "where agents fill a cart; you check it and pay", level: 1, key: "buying" }, blocks(shops)) : null;
+    return shops && [].concat(shops).length ? section({ title: "Purchases", note: "where agents fill a cart; you check it and pay", level: 1, key: "buying" }, blocks(shops)) : null;
   }
-  return section({ title: "Buying", note: "Stripe Link, for agents' purchases; you approve each buy on your phone", level: 1, key: "buying" },
+  return section({ title: "Purchases", note: "Stripe Link, for agents' purchases; you approve each one on your phone", level: 1, key: "buying" },
     v.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "The buy module didn't answer: " + v.error) : null,
     blocks(signinBlock(v, ctx.update), shopsBlock(!!v.shop_here, ctx.update, !!v.shop_kept, () => loadBuying(ctx.update), v.shop_own || ""), contactBlock(v, ctx.update), buysBlock(v)), msg(), B.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, B.err) : null);
 }

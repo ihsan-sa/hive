@@ -267,11 +267,11 @@ export default {
   // connectors.json: what each one needs
   "Your calendar's private ICS link: paste it here.": "Tautan ICS pribadi kalender Anda: tempel di sini.",
   "A long-lived token from your Home Assistant, pasted here, then an agent or a terminal writes the list of allowed services.": "Token berumur panjang dari Home Assistant Anda, ditempel di sini; lalu agen atau terminal menulis daftar layanan yang diizinkan.",
-  "Nothing from you. Ask an agent to watch a feed or page.": "Tidak ada dari Anda. Minta agen untuk memantau sebuah feed atau halaman.",
+  "Ask an agent to watch a feed or page.": "Minta agen untuk memantau sebuah feed atau halaman.",
   "The address to send to. An agent or a terminal adds it to the approved list.": "Alamat tujuan pengiriman. Agen atau terminal menambahkannya ke daftar yang disetujui.",
   "A config file with each sender's key, written by an agent or in a terminal.": "File konfigurasi berisi kunci setiap pengirim, ditulis oleh agen atau di terminal.",
   "The ntfy app on your phone. Set it up in Phone alerts.": "Aplikasi ntfy di ponsel Anda. Siapkan di Peringatan ponsel.",
-  "Nothing else. Set it up in Push notifications.": "Tidak ada lagi. Siapkan di Notifikasi push.",
+  "Set it up in Push notifications.": "Siapkan di Notifikasi push.",
   "An app token from your Gotify server, pasted here, then an agent or a terminal sets the server's address.": "Token aplikasi dari server Gotify Anda, ditempel di sini; lalu agen atau terminal mengatur alamat servernya.",
   "A Workflows webhook address you made in Teams, pasted here, then an agent or a terminal turns it on.": "Alamat webhook Workflows yang Anda buat di Teams, ditempel di sini; lalu agen atau terminal menyalakannya.",
   "An incoming webhook address you made in the space, pasted here, then an agent or a terminal turns it on.": "Alamat webhook masuk yang Anda buat di ruang tersebut, ditempel di sini; lalu agen atau terminal menyalakannya.",

@@ -25,6 +25,7 @@ const SELF = {
   "Get out:": "준비물:",
   "Careful": "주의",
   "It's right when": "제대로 된 상태",
+  "If it isn't": "그렇지 않을 때",
   "Not settled in the design": "설계에서 아직 정하지 않음",
   "The design has changed since this guide was last checked.": "이 가이드를 마지막으로 확인한 뒤 설계가 바뀌었습니다.", "These steps may be out of date:": "오래되었을 수 있는 단계:", "It isn't known which steps that touches.": "어느 단계에 영향이 있는지는 알 수 없습니다.", "may be out of date": "오래되었을 수 있음", "This step may be out of date": "이 단계는 오래되었을 수 있습니다", "The design has changed since somebody last checked this step.": "이 단계를 마지막으로 확인한 뒤 설계가 바뀌었습니다.",
   "not bought yet": "아직 구매 안 함",

@@ -267,11 +267,11 @@ export default {
   // connectors.json: what each one needs
   "Your calendar's private ICS link: paste it here.": "カレンダーの非公開ICSリンク。ここに貼り付けてください。",
   "A long-lived token from your Home Assistant, pasted here, then an agent or a terminal writes the list of allowed services.": "Home Assistantの長期トークンをここに貼り付けると、エージェントまたはターミナルが許可するサービスの一覧を書き込みます。",
-  "Nothing from you. Ask an agent to watch a feed or page.": "あなたが用意するものはありません。フィードやページの監視をエージェントに依頼してください。",
+  "Ask an agent to watch a feed or page.": "フィードやページの監視をエージェントに依頼してください。",
   "The address to send to. An agent or a terminal adds it to the approved list.": "送信先のアドレス。エージェントまたはターミナルが承認リストに追加します。",
   "A config file with each sender's key, written by an agent or in a terminal.": "送信元ごとのキーを記した設定ファイル。エージェントまたはターミナルで作成します。",
   "The ntfy app on your phone. Set it up in Phone alerts.": "スマートフォンのntfyアプリ。「スマートフォン通知」で設定します。",
-  "Nothing else. Set it up in Push notifications.": "ほかに必要なものはありません。「プッシュ通知」で設定します。",
+  "Set it up in Push notifications.": "「プッシュ通知」で設定します。",
   "An app token from your Gotify server, pasted here, then an agent or a terminal sets the server's address.": "Gotifyサーバーのアプリトークンをここに貼り付けると、エージェントまたはターミナルがサーバーのアドレスを設定します。",
   "A Workflows webhook address you made in Teams, pasted here, then an agent or a terminal turns it on.": "Teamsで作成したWorkflowsのウェブフックアドレスをここに貼り付けると、エージェントまたはターミナルがオンにします。",
   "An incoming webhook address you made in the space, pasted here, then an agent or a terminal turns it on.": "スペースで作成した受信ウェブフックのアドレスをここに貼り付けると、エージェントまたはターミナルがオンにします。",

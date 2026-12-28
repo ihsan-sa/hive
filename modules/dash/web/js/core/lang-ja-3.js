@@ -8,6 +8,9 @@ const fwas = w => (w === "no longer needs you" ? "対応は不要になりまし
 const ag = a => a === "the agent" ? "エージェント" : a.replace(/\bAgent ([A-Z]{1,2})\b/g, "エージェント $1").replace(/ and /g, "と");
 // "5m ago" -> "5分前" (the unit letters of the app's short times)
 const agoJa = t => t.replace(/^(\d+(?:[.,]\d)?)([smhd])$/, (_, n, u) => n + { s: "秒", m: "分", h: "時間", d: "日" }[u] + "前");
+// an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
+const agS = a => a === "The agent" ? "エージェント" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "エージェント ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "「$1」のエージェント").replace(/\w$/, "$& ");
+const mdl = m => ({ "the default model": "既定のモデル", "its model": "自身のモデル" })[m] || ` ${m} `;
 export default {
   "to you": "あなた宛て",
   "Lately learned": "最近学んだこと",
@@ -702,12 +705,12 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 は $2 で実行中です。選んだものは次回の実行から使われます。"],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "選んだものは $1 の次回の実行から使われます。選んでも実行は始まりません。"],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 は実行中です。実行の推論の強度は開始後に変更できません。選んだものは次回の実行から使われます。"],
-    [/^(.+?) wakes at Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${a} は Claude の既定の推論の強度で起動します${p ? "。変更するには選択してください。" : ""}`],
-    [/^(.+?) wakes at (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} は推論の強度 ${e} で起動します${p ? "。変更するには選択してください。" : ""}`],
-    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} は今回の実行で推論の強度 ${e} です${p ? "。変更するには選択してください。" : ""}`],
-    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${a} は今回の実行で推論の強度を維持します${p ? "。変更するには選択してください。" : ""}`],
-    [/^(.+?) wakes on (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} は ${m} で起動します${p ? "。変更するには別のものを選択してください。" : ""}`],
-    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} は今回の実行で ${m} を使用します${p ? "。変更するには別のものを選択してください。" : ""}`],
+    [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)}は次回の実行で Claude の既定の推論の強度を使用します${p ? "。変更するには選択してください。" : ""}`],
+    [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)}は次回の実行で推論の強度 ${e} を使用します${p ? "。変更するには選択してください。" : ""}`],
+    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)}は今回の実行で推論の強度 ${e} です${p ? "。変更するには選択してください。" : ""}`],
+    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)}は今回の実行で推論の強度を維持します${p ? "。変更するには選択してください。" : ""}`],
+    [/^(.+?)'s next run uses (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)}は次回の実行で${mdl(m)}を使用します${p ? "。変更するには別のものを選択してください。" : ""}`],
+    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)}は今回の実行で${mdl(m)}を使用します${p ? "。変更するには別のものを選択してください。" : ""}`],
     [/^Write to (\S+): opens its thread with the message addressed to it\.$/, "$1 に書く: 宛先を指定した状態でそのスレッドを開きます。"],
     [/^Copy @(\S+)$/, "@$1 をコピー"],
     [/^Last said: ([\s\S]+)$/, "最後の発言: $1"],

@@ -6,6 +6,9 @@ const FST = { "on track": "in linea", "at risk": "a rischio", blocked: "bloccato
 const fwas = w => (w === "no longer needs you" ? "non ha più bisogno di te" : w === "was on track" ? "prima era in linea" : "prima " + (FST[w.slice(4)] || w.slice(4)));
 // an agent named in a receipt: "the agent", or the app look's label ("Agent A", "Agent A and Agent B")
 const ag = a => a === "the agent" ? "l'agente" : a.replace(/\bAgent ([A-Z]{1,2})\b/g, "Agente $1").replace(/ and /g, " e ");
+// an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
+const agS = a => a === "The agent" ? "L'agente" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agente ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "L'agente di «$1»");
+const mdl = m => ({ "the default model": "il modello predefinito", "its model": "il suo modello" })[m] || m;
 export default {
   "to you": "per te",
   "Lately learned": "Imparato di recente",
@@ -702,12 +705,12 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 sta usando $2. La tua scelta vale dalla prossima esecuzione."],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "La tua scelta vale dalla prossima esecuzione di $1. Scegliere non ne avvia nessuna."],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 è in esecuzione. L'impegno di un'esecuzione non si può cambiare dopo l'avvio. La tua scelta vale dalla prossima esecuzione."],
-    [/^(.+?) wakes at Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${a} si sveglia con l'impegno predefinito di Claude${p ? ". Scegline un altro per cambiarlo." : ""}`],
-    [/^(.+?) wakes at (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} si sveglia con impegno ${e}${p ? ". Scegline un altro per cambiarlo." : ""}`],
-    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} è con impegno ${e} in questa esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],
-    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${a} mantiene il suo impegno in questa esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],
-    [/^(.+?) wakes on (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} si sveglia con ${m}${p ? ". Scegline un altro per cambiarlo." : ""}`],
-    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} usa ${m} in questa esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],
+    [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} userà l'impegno predefinito di Claude nella prossima esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],
+    [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} userà l'impegno ${e} nella prossima esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],
+    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} è con impegno ${e} in questa esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],
+    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} mantiene il suo impegno in questa esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],
+    [/^(.+?)'s next run uses (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} userà ${mdl(m)} nella prossima esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],
+    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} usa ${mdl(m)} in questa esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],
     [/^Write to (\S+): opens its thread with the message addressed to it\.$/, "Scrivi a $1: apre il suo thread con il messaggio indirizzato a lui."],
     [/^Copy @(\S+)$/, "Copia @$1"],
     [/^Last said: ([\s\S]+)$/, "Ultima cosa detta: $1"],

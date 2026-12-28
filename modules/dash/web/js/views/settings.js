@@ -1312,7 +1312,7 @@ function readBuying(ctx) {
 function buyingPart(ctx) {
   if (Buy) return Buy.buyingSection(ctx);
   if (can("logins") && !buyLoad) readBuying(ctx);   // the right arrived while Settings was open, or an earlier load failed
-  return can("logins") && buyKnownHere() ? section({ title: "Buying", note: "Stripe Link, for agents' purchases", level: 1, key: "buying" }, waiting()) : null;   // Buying was there last time: hold its tab while the file loads
+  return can("logins") && buyKnownHere() ? section({ title: "Purchases", note: "Stripe Link, for agents' purchases", level: 1, key: "buying" }, waiting()) : null;   // Buying was there last time: hold its tab while the file loads
 }
 
 // ---- look A's Settings: six sections (frames p06a–p06i, projects/dash-rethink). The old builders above draw as before; their blocks are
@@ -1466,7 +1466,7 @@ export default {
     dots = navDots(ctx);
     // One section at a time (#settings/<slug>); #settings, or a slug nobody can see, shows the first. The nav is real links, so Back works.
     const slugOf = t => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-    const now = nav.find(t => slugOf(t) === slug) || nav[0];
+    const now = nav.find(t => slugOf(t) === (slug === "buying" ? "purchases" : slug)) || nav[0];   // buying: the old name of Purchases, still in posted links and setup cards
     if (F.navShown !== now) { F.navShown = now; requestAnimationFrame(() => { const n = document.querySelector(".set-n"), a = n && n.querySelector("a[aria-current=page]"); if (n && a && n.scrollWidth > n.clientWidth) n.scrollLeft = a.offsetLeft - (n.clientWidth - a.offsetWidth) / 2; }); }   // a phone's one-row chips: the open section's chip comes into view, once per section, so a hand scroll stays put
     const item = t => h("a", { href: href("settings", slugOf(t)), "data-key": t, "aria-current": t === now ? "page" : null, title: dots[t] ? dots[t][1] : null }, h("span", null, label.get(t) || t), dots[t] ? statusDot(dots[t][0]) : null, dots[t] ? h("span", { class: "vh" }, dots[t][1]) : null);
     // Look A: the install code sits in the content column, under the section it follows; at the page's foot it lined up with the nav, flush to the card

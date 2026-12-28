@@ -7,13 +7,21 @@ Codex has two limits, one over 5 hours and one over a week, and gives each as a 
                    the same session after the reset, or on Claude if it was on Codex only because Claude was full
 The person's own asks pass both (starter.for_person): only Codex's real limit stops them.
 A stopped run keeps its memory. A command it left running in the background gets BACKGROUND_S to end first, and is stopped with it after that.
-Not covered: an agent that runs `codex exec` itself, from a shell. And a run stopped in the second in which Codex renews its sign-in, about once in
-ten days, could leave Codex signed out; that is too rare to guard.
+A session an agent started itself from a shell (`codex exec`) is stopped the same way (sessions() finds it, starter.own_codex_runs says whose it is).
+Nothing starts that one again: its agent gets a post that says why, until when, and how to go on with it.
+Not covered:
+- a session on another CODEX_HOME than the config's, one started with --ephemeral (it has no file to read), and Codex's cloud
+- one that is no longer under its agent's run and has a terminal (tmux): that may be the person's own, so it is left alone
+- one that an earlier run of its agent left behind before the starter had seen it (it looks every few seconds), and what a script left behind like
+  that starts later: it may be the person's, so it is left alone. But if that script has ended by the starter's first look, or put it
+  in the background and let go of it (`( codex exec ... & )`), nothing tells it from one of the present run, and it is stopped
+- a loop that starts one `codex exec` after another: each is stopped, and has asked Codex once or twice by then
+- a stop in the second in which Codex renews its sign-in, about once in ten days, could leave Codex signed out: too rare to guard
 
 The figures come from ~/.hive/providers.json (the dashboard asks Codex every few minutes) and from the session file of each Codex run at work, where
 Codex writes them after every answer. They dip by a few points now and then, so the highest of the last 20 minutes counts. With no figure, or on an
 error, nobody is held."""
-import datetime as dt, json, os, time
+import datetime as dt, json, os, re, time
 from pathlib import Path
 
 STATE = Path(os.environ.get("HOME", str(Path.home()))) / ".hive"
@@ -127,12 +135,35 @@ def thread_of(out):
             except (ValueError, AttributeError): pass
     return None
 
+def sessions(homes):
+    """The Codex processes that write to a session file in one of these sign-ins' homes: {pid: (home, file)}. Codex opens it about 5 s after it
+    starts and holds it to the end. With several open (its helpers' too) the first is its own: theirs begin later. Takes about 10 ms."""
+    at = {os.path.join(os.path.realpath(h), "sessions", ""): h for h in homes}; out = {}
+    try: pids = [d for d in os.listdir("/proc") if d.isdigit()] if at else []
+    except OSError: pids = []   # no /proc on this machine
+    for pid in pids:
+        try:
+            with open(f"/proc/{pid}/comm") as f:
+                if not f.read().startswith("codex"): continue
+            fds = os.listdir(f"/proc/{pid}/fd")
+        except OSError: continue   # it has ended, or is somebody else's
+        for fd in fds:
+            try: f = os.readlink(f"/proc/{pid}/fd/{fd}"); writes = os.lstat(f"/proc/{pid}/fd/{fd}").st_mode & 0o200
+            except OSError: continue   # closed meanwhile
+            home = next((h for d, h in at.items() if f.startswith(d)), None)
+            if home and writes and is_session(f) and (int(pid) not in out or os.path.basename(f) < os.path.basename(out[int(pid)][1])): out[int(pid)] = (home, f)
+    return out
+
+SESSION = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(.+)\.jsonl")   # rollout-2026-12-27T10-00-00-<id>.jsonl
+def is_session(f): return bool(SESSION.fullmatch(os.path.basename(f)))
+def id_of(f): return SESSION.fullmatch(os.path.basename(f))[1]   # what `codex exec resume` takes
+
 def turn(name, home, out):
-    """The Turn of the Codex run that prints to `out`, read up to now, or None before Codex has made its session file."""
+    """The Turn of the Codex run that prints to `out`, read up to now, or None before Codex has made its session file. `out` may be that file itself."""
     s = files.get(out)
     if s is None:
-        sid = thread_of(out)
-        f = next(Path(home).glob(f"sessions/*/*/*/*-{sid}.jsonl"), None) if sid and home else None
+        sid = None if is_session(out) else thread_of(out)
+        f = Path(out) if is_session(out) else next(Path(home).glob(f"sessions/*/*/*/*-{sid}.jsonl"), None) if sid and home else None
         if f is None: return None
         s = files[out] = Turn(f)
     s.read(name)

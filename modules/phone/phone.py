@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import isolate as cleaner   # takes other people and TVs out of a call (isolate() further down is something else: it cleans up a dictated note)
 import study   # the study call's tutor (projects/study-call/DESIGN.md)
 import talk    # live talk: hearing the person while they speak, and stopping for them
 
@@ -157,6 +158,9 @@ def setup():
         if not (m / f).exists(): run(["curl", "-fsSL", "--retry", "3", "-o", str(m / f) + ".part", KOKORO + f]); (m / (f + ".part")).rename(m / f)
     if not (m / "speaker-campplus.onnx").exists():
         run(["curl", "-fsSL", "--retry", "3", "-o", str(m / "speaker-campplus.onnx.part"), SPK_URL]); (m / "speaker-campplus.onnx.part").rename(m / "speaker-campplus.onnx")
+    if (MOD / "speaker.py").exists() and not all((m / cleaner.DIR / f).exists() for f in cleaner.FILES):   # of no use without the voice check
+        (m / cleaner.DIR).mkdir(exist_ok=True)
+        for f, src in cleaner.FILES.items(): run(["curl", "-fsSL", "--retry", "3", "-o", str(m / cleaner.DIR / f) + ".part", f"https://huggingface.co/{cleaner.REPO}/resolve/{cleaner.REVISION}/{src}"]); (m / cleaner.DIR / (f + ".part")).rename(m / cleaner.DIR / f)
     for n in ([STT_GPU] if gpu else [STT_CPU]):
         if not (m / n).is_dir(): run([str(py), "-c", f"from huggingface_hub import snapshot_download as d; d('{STT_REPO[n]}', local_dir={str(m / (n + '.part'))!r})"]); (m / (n + ".part")).rename(m / n)
     if not (m / talk.ASR).is_dir():
@@ -174,6 +178,19 @@ def setup():
     print("The Call button shows in the dashboard once the models have loaded (under a minute; reload the page).")
 
 
+def memos():
+    """The person's own voice memos. A test browser posts as person-test, and other people and agents attach sound too: 14 of the 23 voice files here on
+    2026-12-27 were one agent's test beep. They agree with each other, so enroll would have learned the beep as the person's voice."""
+    who = {}
+    try:
+        for l in open(HOME / "board.jsonl", errors="replace"):
+            if '"voice-' not in l and "/voice-" not in l: continue
+            try: d = json.loads(l); who[d["id"]] = d.get("from") if d.get("via") != "web-test" else "test"
+            except Exception: pass
+    except OSError: pass
+    return [p for p in sorted((HOME / "files").glob("*/voice-*")) if p.suffix != ".txt" and who.get(p.parent.name, "person") == "person"]
+
+
 def enroll(paths=None):
     """Learn the person's voice from their own audio, one saved call turn or voice memo at a time; a clip that doesn't match the
     rest is left out. Writes speaker.ENROL with one voice per channel (a phone line changes how a voice scores). Stops with no
@@ -181,8 +198,8 @@ def enroll(paths=None):
     import numpy as np, speaker, telnyx
     _preload_cuda()
     if not paths:
-        paths = sorted(TURNS.glob("*.pcm")) + sorted((HOME / "files").glob("*/voice-*"))
-    raw = {"browser": [], "line": []}; names = []
+        paths = sorted(TURNS.glob("*.pcm")) + memos()
+    raw = {"browser": [], "line": []}; names = []; clips = []
     for p in map(Path, paths):
         if p.suffix == ".pcm": a = np.fromfile(p, dtype="<i2").astype("float32") / 32768
         else:
@@ -190,7 +207,7 @@ def enroll(paths=None):
             a = np.frombuffer(r.stdout, dtype="float32")
         if len(a) < 16000 * 3 or np.sqrt((a ** 2).mean()) < 0.01: continue
         a = a[:16000 * 60]
-        raw["browser"].append(speaker.embed(a)); raw["line"].append(speaker.embed(telnyx.over_line(a))); names.append(p.name)
+        raw["browser"].append(speaker.embed(a)); raw["line"].append(speaker.embed(telnyx.over_line(a))); names.append(p.name); clips.append(a)
     if len(names) < 8: raise SystemExit(f"phone: only {len(names)} usable clips of 3 s or more; talk on a few more calls, or name the files")
     out = {}
     for ch, e in raw.items():
@@ -198,6 +215,11 @@ def enroll(paths=None):
         print(f"{ch}: {len(kept)} of {len(e)} clips agree, median score {np.median(np.stack(e)[kept] @ out[ch]):.2f}; left out: {[names[i] for i in range(len(e)) if i not in kept]}")
     speaker.ENROL.parent.mkdir(parents=True, exist_ok=True)
     with open(speaker.ENROL, "wb") as f: np.savez(f, **out)
+    best = None   # and 3 s of the person for the model that takes other voices out of a call (isolate.py); each call replaces it with its own
+    for a, n in zip(clips, names):
+        v = speaker.voices(a, out["browser"]); x = cleaner.sample(np, a, v); c = max((c for i, j, c in v if j - i >= 1.2 * 16000), default=0)
+        if x is not None and (best is None or c > best[0]): best = c, x, n
+    if best: cleaner.save(best[1]); print(f"wrote {cleaner.SAMPLE} from {best[2]} ({best[0]:.2f})")
     print(f"wrote {speaker.ENROL}. To pick it up: systemctl --user restart hive-phone hive-voice, once `phone calls` shows nothing live.")
 
 
@@ -217,6 +239,7 @@ def _shrink():
     try:
         _tts.create("Ok.", voice=VOICE, speed=1.0, lang="en-us")
         if talk.ready(): talk.transcribe(np.zeros(16000, np.float32) + 1e-3)
+        if cleaner.load(): cleaner.Stream(cleaner.load(), np.zeros(48000, np.float32)).push(np.zeros(2560, np.float32))
     finally: ort.InferenceSession.run = whole
     return True
 
@@ -1836,7 +1859,7 @@ class H(BaseHTTPRequestHandler):
 
 
 def serve():
-    t0 = time.time(); models(); talk.load(); print(f"phone: models ready in {time.time() - t0:.1f}s, listening on {SOCK}", flush=True)
+    t0 = time.time(); models(); talk.load(); cleaner.load(); print(f"phone: models ready in {time.time() - t0:.1f}s, listening on {SOCK}", flush=True)
     threading.Thread(target=reaper, daemon=True).start()
     try: import telnyx   # the optional real phone line: only where telnyx.py is installed beside this file
     except ImportError: telnyx = None

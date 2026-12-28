@@ -25,6 +25,7 @@ const SELF = {
   "Get out:": "Bereitlegen:",
   "Careful": "Vorsicht",
   "It's right when": "Es stimmt, wenn",
+  "If it isn't": "Wenn nicht",
   "Not settled in the design": "Im Entwurf noch offen",
   "The design has changed since this guide was last checked.": "Der Entwurf wurde geändert, seit diese Anleitung zuletzt geprüft wurde.", "These steps may be out of date:": "Diese Schritte sind vielleicht veraltet:", "It isn't known which steps that touches.": "Welche Schritte das betrifft, ist nicht bekannt.", "may be out of date": "vielleicht veraltet", "This step may be out of date": "Dieser Schritt ist vielleicht veraltet", "The design has changed since somebody last checked this step.": "Der Entwurf wurde geändert, seit jemand diesen Schritt zuletzt geprüft hat.",
   "not bought yet": "noch nicht gekauft",

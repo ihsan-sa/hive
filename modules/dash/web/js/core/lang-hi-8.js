@@ -267,11 +267,11 @@ export default {
   // connectors.json: what each one needs
   "Your calendar's private ICS link: paste it here.": "आपके कैलेंडर का निजी ICS लिंक: इसे यहाँ चिपकाएँ।",
   "A long-lived token from your Home Assistant, pasted here, then an agent or a terminal writes the list of allowed services.": "आपके Home Assistant से एक दीर्घकालिक टोकन, जिसे यहाँ चिपकाया जाता है; फिर कोई एजेंट या टर्मिनल अनुमत सेवाओं की सूची लिखता है।",
-  "Nothing from you. Ask an agent to watch a feed or page.": "आपसे कुछ नहीं चाहिए। किसी एजेंट से किसी फ़ीड या पृष्ठ पर नज़र रखने को कहें।",
+  "Ask an agent to watch a feed or page.": "किसी एजेंट से किसी फ़ीड या पृष्ठ पर नज़र रखने को कहें।",
   "The address to send to. An agent or a terminal adds it to the approved list.": "जिस पते पर भेजना है। कोई एजेंट या टर्मिनल इसे स्वीकृत सूची में जोड़ता है।",
   "A config file with each sender's key, written by an agent or in a terminal.": "हर प्रेषक की कुंजी वाली एक कॉन्फ़िग फ़ाइल, जिसे कोई एजेंट लिखता है या टर्मिनल में लिखा जाता है।",
   "The ntfy app on your phone. Set it up in Phone alerts.": "आपके फ़ोन पर ntfy ऐप। इसे फ़ोन अलर्ट में सेट अप करें।",
-  "Nothing else. Set it up in Push notifications.": "और कुछ नहीं। इसे पुश सूचनाएँ में सेट अप करें।",
+  "Set it up in Push notifications.": "इसे पुश सूचनाएँ में सेट अप करें।",
   "An app token from your Gotify server, pasted here, then an agent or a terminal sets the server's address.": "आपके Gotify सर्वर से एक ऐप टोकन, जिसे यहाँ चिपकाया जाता है; फिर कोई एजेंट या टर्मिनल सर्वर का पता सेट करता है।",
   "A Workflows webhook address you made in Teams, pasted here, then an agent or a terminal turns it on.": "Teams में आपके बनाए Workflows वेबहुक का पता, जिसे यहाँ चिपकाया जाता है; फिर कोई एजेंट या टर्मिनल इसे चालू करता है।",
   "An incoming webhook address you made in the space, pasted here, then an agent or a terminal turns it on.": "स्पेस में आपके बनाए इनकमिंग वेबहुक का पता, जिसे यहाँ चिपकाया जाता है; फिर कोई एजेंट या टर्मिनल इसे चालू करता है।",

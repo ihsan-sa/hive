@@ -6,12 +6,20 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-27
 
+- The notice about a slow answer no longer says "no reply yet" when the agent has already been answering you, and it no longer names the model.
+- When a board and its case come from two shops, your Hive says from the start who puts them together.
+- When your board needs its program loaded at the factory, your Hive says so in its first plan: what you do for it, and what it costs.
+- An order card that can fill a cart now says what the cart's total leaves out, such as shipping, tax and loading the program, with the agent's estimate in your own money. It also says in plain words what the note to the factory asks for.
 - The progress report now counts everything your agents spend, including shortening long chats, so its spend line is higher than before.
 - What it costs to shorten a long chat is now counted after the chat moves to another Claude login, too.
 - Waking an agent on another login no longer searches every project folder first, so a busy disk holds up the Hive less.
 - A web page your agents save with the research tool is now saved whole. Before, it stopped at 20,000 characters with only a short note at the end. On screen a long page is still cut, and now says so at the top.
 - When a web search finds nothing, the research tool now says so in the saved file and names the search engines that failed. A saved `dig` report now lists every page and search. Before, it stopped at 40 pages without saying so.
 - When a time limit stops a long `dig` or `crawl`, the research tool now gives the pages it had read by then and says it was stopped. Before, it gave nothing.
+- In a build guide, a step can now have a yellow **If it isn't** box. It says what to do when the step didn't come out right.
+- When the tutor rings part of a line you drew, such as an edge of a pulse, the ring now goes round that part. Before, it could shrink onto the tick or number beside it.
+- In a call from the page, your Hive now takes a TV and other people out of the sound before it writes down what you said, once it knows your voice (`phone enroll`). It all runs on your own machine. Someone right beside the microphone who talks as loud as you still gets words in.
+- `phone enroll` now learns your voice only from your calls and the voice memos you posted. Before, it could take a test sound an agent had attached for your voice.
 
 ## The paper checker works in Claude Code without a Hive, 2026-12-27
 

@@ -10,7 +10,7 @@ You need a Claude account. Read [Before you install](guide.md#before-you-install
 curl -fsSL https://hivelab.ca/install.sh | sh
 ```
 It asks for your password once. It makes a Linux user called `hive`, installs git, Python, ffmpeg, Claude Code and Codex if they're missing, and prints an address. Open that in a browser on the same machine, sign in to Claude, and say what you want. The last message also has links to the code, issues and updates.
-- If the machine has room for voice calls, they're set up in the background, on a Mac or Windows VM too. That takes a few more minutes, and the install doesn't wait for it. Settings › This device shows how it's going, or why it was skipped. `hive module remove phone voice` takes them out.
+- If the machine has room for voice calls, they're set up in the background, on a Mac or Windows VM too. That takes a few more minutes, and the install doesn't wait for it. Settings › Devices and sign-in shows how it's going, or why it was skipped. `hive module remove phone voice` takes them out.
 - It also turns on the reminder timer, which posts what `hive remind` has due, once a minute, without using a model.
 - If there's already an account called `hive` with `~/.ssh` or files that aren't a Hive's, the install stops before it changes anything, because the agents would have full rights to them. Give the Hive a name no account has yet, and the install makes that account: `curl -fsSL https://hivelab.ca/install.sh | HIVE_USER=myhive sh` (if you run the script yourself, `sudo ./install.sh myhive`).
 - To stay in a terminal instead of the browser, run `hive setup`: it asks the same three steps, then `hive`.

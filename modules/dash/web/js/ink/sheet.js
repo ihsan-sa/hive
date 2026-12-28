@@ -394,7 +394,7 @@ const drawnAt = (id, ref) => { const v = parseInt(String(id).slice(0, 5), 36); i
 const inkBefore = (all, t) => all.filter(x => x.tm < t);
 const BB = new WeakMap(), bboxOf = p => { let b = BB.get(p); if (!b) BB.set(p, b = bbox(p)); return b; };   // a stroke's box, worked out once
 /** The box of something the person put on the sheet; a picture's says that it is one. */
-const ownBox = st => st.k === "pic" ? { ...bbox(st.p), pic: true } : bbox(st.p);
+const ownBox = st => st.k === "pic" ? { ...bbox(st.p), pic: true } : { ...bbox(st.p), p: st.p };   // p: the pen's own points, for a ring aimed at part of a long line (draw.js lineAim)
 /** The person's strokes and pictures as notes keep clear of them ({id, p, b, tm}, pic: true for a picture, whose p is its two
  *  corners), in the order drawn. tm: when drawn, from sentAt (stroke id -> when its post was sent), else now. A picture counts by
  *  its whole box: a note on a photo of the question hid the part it was about (H4 found it; D4 in the H4 audit). */

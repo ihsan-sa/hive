@@ -1474,6 +1474,7 @@ const MODELS = [["opus", "Opus", "Most capable, uses the most of your plan"], ["
 // The app look says an agent's place in this conversation in its hover words too (E10); the developer look keeps the code.
 const said = (th, n) => (S.app && S.app.app && n && agentish(n) ? inConversation(th, () => agentLabel(n)) : n);
 const Said = (th, n) => (S.app && S.app.app && n && agentish(n) ? capId(said(th, n)) : n);
+const modelWords = row => (!row ? "its model" : row.v === "login default" ? "the default model" : row.v);   // the model, inside a note's sentence
 const capId = s => (/\d/.test(s || "") ? s : capFirst(s));   // "the agent" → "The agent", but an id (cd34e) keeps its case
 function modelPick(d, r, th) {
   // An agent already running stays on its model for this run; a pick here is kept by the starter and holds from its next run.
@@ -1483,7 +1484,7 @@ function modelPick(d, r, th) {
   const known = who && who !== "new" && !MODEL_WORDS.includes(who), row = known && agentCard(who).find(x => x.k === "Model");
   const nm = row && (row.v === "login default" ? "Default model" : row.v);
   const first = live ? nm || "Its model" : row ? nm : def ? MODEL_LABELS[def] || def : "Model";
-  const note = live ? `${Said(th, who)} is on ${row ? row.v : "its model"} for this run` : row ? `${Said(th, who)} wakes on ${row.v}` : def ? `New agents start on ${MODEL_LABELS[def] || def}` : "The model a new agent starts on";
+  const note = live ? `${Said(th, who)} is on ${modelWords(row)} for this run` : row ? `${Said(th, who)}'s next run uses ${modelWords(row)}` : def ? `New agents start on ${MODEL_LABELS[def] || def}` : "The model a new agent starts on";
   const label = cur ? MODEL_LABELS[cur] || cur : first, open = CP.menu === "model";
   const pick = v => { d.model = v; keep(d); CP.menu = false; refresh(); };
   return h("div", { class: "pop cp-mpop", "data-key": "model" },
@@ -1493,7 +1494,7 @@ function modelPick(d, r, th) {
       [["", first, live || row ? "Leave it as it is" : "The default"], ...MODELS.filter(([v]) => live || row || v !== def).map(([v, l, s]) => [v, v === "astra" ? l : modelName(v), s])].map(([v, l, s]) =>
         menuItem(l, s, () => pick(v), { role: "option", key: "m:" + v, sel: cur === v, cls: "cp-mopt" })),
       menuSep("sep"),
-      h("p", { class: "cp-menu-n", "data-key": "foot" }, "It holds on that agent from its next run. Typing @opus or @sonnet in the message does the same.")) : null);
+      h("p", { class: "cp-menu-n", "data-key": "foot" }, "The agent uses your pick from its next run on. Typing @opus or @sonnet in the message does the same.")) : null);
 }
 
 // ---- effort: how hard the message's agent thinks, for Claude runs. A run's effort is fixed when it starts, so like the model it holds from the next run ----
@@ -1506,7 +1507,7 @@ function effortPick(d, r, th) {
   if (other && d.effort) d.effort = "";   // never sent for a run that can't use it
   const cur = d.effort || "", shown = cur || held, open = !other && CP.menu === "effort";
   const now = row && row.v !== "not seen yet" && row.v !== "not recorded" ? row.v : "";
-  const note = other ? "Effort applies to Claude runs only" : live ? (now ? `${Said(th, who)} is at ${now} effort for this run` : `${Said(th, who)} keeps its effort for this run`) : known ? (held ? `${Said(th, who)} wakes at ${held} effort` : `${Said(th, who)} wakes at Claude's default effort`) : "How hard a new agent thinks";
+  const note = other ? "Effort applies to Claude runs only" : live ? (now ? `${Said(th, who)} is at ${now} effort for this run` : `${Said(th, who)} keeps its effort for this run`) : known ? (held ? `${Said(th, who)}'s next run uses ${held} effort` : `${Said(th, who)}'s next run uses Claude's default effort`) : "The effort a new agent starts at";
   const pick = v => { d.effort = v; keep(d); CP.menu = false; refresh(); };
   return h("div", { class: "pop cp-mpop cp-epop", "data-key": "effort" },
     h("button", { type: "button", class: "dd cp-model cp-effort", disabled: other, "data-picked": cur ? "" : null, "data-shown": shown ? "" : null, "data-value": cur, "aria-haspopup": "listbox", "aria-expanded": String(open), "aria-label": "Effort: " + (other ? "Claude only" : shown ? (EFFORTS.find(([v]) => v === shown) || [, shown])[1] : "Default"), title: note + (other ? "" : ". Pick one to change it."), onclick: (e, b) => { const r = (b || e.target.closest(".cp-effort")).getBoundingClientRect(); CP.mdown = innerHeight - r.bottom > r.top; toggle("effort")(); } },
@@ -1517,7 +1518,7 @@ function effortPick(d, r, th) {
       [["", "As is", held ? `Leave it at ${held}` : "Claude's default"], ...EFFORTS].map(([v, l, s]) =>
         menuItem(l, s, () => pick(v), { role: "option", key: "e:" + v, sel: cur === v, cls: "cp-mopt" })),
       menuSep("sep"),
-      h("p", { class: "cp-menu-n", "data-key": "foot" }, live ? `${Said(th, who)} can't change effort mid-run. It holds from its next run. Claude runs only.` : "It holds on that agent from this run on. Claude runs only.")) : null);
+      h("p", { class: "cp-menu-n", "data-key": "foot" }, live ? "A run's effort can't change once it has started. The agent uses your pick from its next run on. Claude runs only." : "The agent uses your pick from its next run on. Claude runs only.")) : null);
 }
 
 /** The word shell's box draws its own To, Model and Effort (rootword.js tells it these): the same names, defaults and notes this box would show.
@@ -1531,11 +1532,11 @@ export function shellHints(th) {
   const known = n && n !== "new" && !MODEL_WORDS.includes(n), live = known && isRunning(n), row = known && agentCard(n).find(x => x.k === "Model");
   const def = (S.app && S.app.default_model) || "", mv = row && (row.v === "login default" ? "Default model" : row.v);
   const ml = live ? mv || "Its model" : row ? mv : def ? MODEL_LABELS[def] || def : "Default";
-  const mn = live ? `${Said(th, n)} is on ${row ? row.v : "its model"} for this run` : row ? `${Said(th, n)} wakes on ${row.v}` : def ? `New agents start on ${MODEL_LABELS[def] || def}` : "The model a new agent starts on";
+  const mn = live ? `${Said(th, n)} is on ${modelWords(row)} for this run` : row ? `${Said(th, n)}'s next run uses ${modelWords(row)}` : def ? `New agents start on ${MODEL_LABELS[def] || def}` : "The model a new agent starts on";
   const erow = known && agentCard(n).find(x => x.k === "Effort"), held = (known && S.live && S.live.efforts && S.live.efforts[n]) || "";
   const el = held ? (EFFORTS.find(([v]) => v === held) || [, held])[1] : "Default";
   const now = erow && erow.v !== "not seen yet" && erow.v !== "not recorded" ? erow.v : "";
-  const en = live ? (now ? `${Said(th, n)} is at ${now} effort for this run` : `${Said(th, n)} keeps its effort for this run`) : known ? (held ? `${Said(th, n)} wakes at ${held} effort` : `${Said(th, n)} wakes at Claude's default effort`) : "How hard a new agent thinks";
+  const en = live ? (now ? `${Said(th, n)} is at ${now} effort for this run` : `${Said(th, n)} keeps its effort for this run`) : known ? (held ? `${Said(th, n)}'s next run uses ${held} effort` : `${Said(th, n)}'s next run uses Claude's default effort`) : "The effort a new agent starts at";
   // at: the name wire() would put in front of the text (the agent you've been talking to, when the server would wake another), so the shell's send goes where its To says
   const at = th && (r.why === "partner" || r.why === "last") && n && n !== "new" && n !== r.server && agentish(n) ? n : "";
   return { to: [n === "new" || agentish(n) ? n : "", cut(nm || "…", 40), n && n !== "new" && agentish(n) ? cut(inConversation(th, () => mono(n)), 2) : "+", at], opts: th ? threadPeople(th).filter(isAgent).slice(0, 12).map(opt) : [],

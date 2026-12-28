@@ -574,6 +574,24 @@ export const handSlope = (seed, line = 0) => rnd("slope" + seed).u(-.008, .008) 
 export const FAR = 20000;   // the Write page's paper has no sides: how far from the sheet ink or a mark may be, in sheet units
 export const NOTE = 22;   // a note's size in sheet units
 
+/** A ring or box aimed at part of a long line the person drew (the falling edge of a pulse, one stretch of a Bode plot): true, and then
+ *  it stays the size it was written. The line's centre is far away, so the snap didn't see it and shrank the ring onto the nearest small
+ *  stroke instead: an axis tick, the 1 of 10^3. The line must run through the aim and pass closer to the mark's middle than any stroke the
+ *  snap would fit. A line here is a stroke over 44 both ways: a fraction bar, an axis and a letter are not. own: the stroke boxes with their points in p. */
+export function lineAim(aim, own, hit) {
+  const cx = aim.x + aim.w / 2, cy = aim.y + aim.h / 2;
+  const near = Math.min(...hit.map(b => Math.hypot(Math.max(b.x - cx, cx - b.x - b.w, 0), Math.max(b.y - cy, cy - b.y - b.h, 0))));
+  return near > 0 && own.some(b => {
+    if (!b.p || b.w <= 44 || b.h <= 44 || hit.includes(b)) return false;
+    for (let i = 1; i < b.p.length; i++) {
+      const [x0, y0] = b.p[i - 1], dx = b.p[i][0] - x0, dy = b.p[i][1] - y0, l = dx * dx + dy * dy;
+      const t = l ? Math.max(0, Math.min(1, ((cx - x0) * dx + (cy - y0) * dy) / l)) : 0, x = x0 + t * dx, y = y0 + t * dy;
+      if (x >= aim.x && x <= aim.x + aim.w && y >= aim.y && y <= aim.y + aim.h && Math.hypot(x - cx, y - cy) < near) return true;
+    }
+    return false;
+  });
+}
+
 /** An agent mark as drawable parts: {k, paths:[d], note?:{x,y,lines}, box:{x,y,w,h}, hl?: band height}.
  *  own: the person's stroke boxes on this sheet (rough aim snaps to them within 24 units unless `exact`);
  *  find(words): the rect of printed words in sheet units, or null. h: the sheet's height (marks may reach 400 below it, or y 4000, so they can follow the person's ink past the text). */
@@ -965,7 +983,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
     // grace: 24 across, 8 up and down. Ruled lines are 32 apart, so 24 each way took in the line above or below a circle aimed at
     // one line and fitted the ring round both (the study bench's SB-14)
     const g = 24, gv = 8, hit = own.filter(b => b.x + b.w / 2 > rect.x - g && b.x + b.w / 2 < rect.x + rect.w + g && b.y + b.h / 2 > rect.y - gv && b.y + b.h / 2 < rect.y + rect.h + gv);
-    if (hit.length) {
+    if (hit.length && !((k === "circle" || k === "box") && lineAim(rect, own, hit))) {
       const u = hit.reduce((a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x: Infinity, y: Infinity, x1: -Infinity, y1: -Infinity });
       const ur = { x: u.x, y: u.y, w: u.x1 - u.x, h: u.y1 - u.y };
       if (ur.w * ur.h < Math.max(rect.w * rect.h * 4, 2000)) { rect = ur; fit = true; hits = hit; }   // aimed at that ink: fit it; a mark round a lot more than it meant stays as written

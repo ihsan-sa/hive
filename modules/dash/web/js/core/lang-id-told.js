@@ -25,6 +25,7 @@ const SELF = {
   "Get out:": "Siapkan:",
   "Careful": "Hati-hati",
   "It's right when": "Sudah benar jika",
+  "If it isn't": "Jika belum benar",
   "Not settled in the design": "Belum diputuskan di desain",
   "The design has changed since this guide was last checked.": "Desain sudah berubah sejak panduan ini terakhir diperiksa.", "These steps may be out of date:": "Langkah-langkah ini mungkin sudah usang:", "It isn't known which steps that touches.": "Belum diketahui langkah mana yang terpengaruh.", "may be out of date": "mungkin sudah usang", "This step may be out of date": "Langkah ini mungkin sudah usang", "The design has changed since somebody last checked this step.": "Desain sudah berubah sejak langkah ini terakhir diperiksa.",
   "not bought yet": "belum dibeli",

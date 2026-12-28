@@ -8173,7 +8173,51 @@ def foci_bytes():
             if b: p.update(b)
     if not isinstance(out, dict) and foci_c.v: return foci_c.v  # a read that failed keeps the last good list: an empty one reads as "no such focus" on every focus page
     return json.dumps(out if isinstance(out, dict) else {"foci": [], "tags": {}, "error": "focus.py gave nothing"}).encode()
-foci_c = CachedStale(foci_bytes, 20)  # stale, not Cached: at nice 15 focus.py took 2 to 9 s on a cold read, and every page that opened then waited on it (design round 2026-11-09)
+FOCI_KEPT = STATE / "foci-page.json"
+
+class FociHeld(CachedStale):
+    """The /api/foci answer, also kept on disk: after a restart the last one goes out at once while a fresh one is read behind it (the first
+    page then waited 5 to 9 s, eight times in the night of 12-27). The file never outlives a change made here: .t = 0 and patch() remove it,
+    and the next read behind the page writes it again. It is written outside the lock, so a slow disk holds up no request."""
+    EVERY, kept_at, gen = 60, 0, 0
+
+    @property
+    def t(self): return self._t
+    @t.setter
+    def t(self, x):
+        first = "_t" not in self.__dict__; self._t = x
+        if x == 0 and not first: self.drop()   # the first is __init__'s, before anything was read
+
+    def drop(self):
+        self.gen += 1; self.kept_at = 0
+        try: FOCI_KEPT.unlink(missing_ok=True)
+        except OSError: pass
+
+    def patch(self, fn):
+        super().patch(fn); self.drop()
+
+    def refresh(self):
+        was = self.v; super().refresh()
+        gen, v, at = self.gen, self.v, self.t
+        if v is was or at <= 1 or time.time() - self.kept_at < self.EVERY: return   # the same object: the read failed and foci_bytes gave back the list it had, which may be from before a change
+        try:
+            d = json.loads(v)
+            if d.get("error") or not d.get("foci"): return
+            write_private(FOCI_KEPT, {"at": at, "v": d}); self.kept_at = time.time()
+        except (OSError, TypeError, ValueError, AttributeError): return
+        if gen != self.gen: self.drop()   # a change landed while this was written: what is on disk may predate it
+
+    def start(self):
+        """At the app's start: hold the last run's answer (under a day old) and read a fresh one behind it."""
+        try:
+            k = json.loads(FOCI_KEPT.read_text())
+            if 0 <= time.time() - k["at"] < 86400 and isinstance(k["v"]["foci"], list) and k["v"]["foci"]:
+                with self.lock:
+                    if self.v is None: self.v, self.t = json.dumps(k["v"]).encode(), 1
+        except (OSError, ValueError, TypeError, KeyError): pass
+        threading.Thread(target=self.get, daemon=True).start()
+
+foci_c = FociHeld(foci_bytes, 20)  # stale, not Cached: at nice 15 focus.py took 2 to 9 s on a cold read, and every page that opened then waited on it (design round 2026-11-09)
 
 def ladder_rows():
     """Each focus's open rung and counts, from core/goals.py (5 to 20 s on a busy machine), by row name, after the time that read began. The 30-minute
@@ -13381,6 +13425,7 @@ def serve(port):
         PROGRESS.get()
     if v := progress_kept(): PROGRESS.v, PROGRESS.t = v, 1   # shown at once after a restart, while the first read runs
     threading.Thread(target=warm_progress, daemon=True).start()
+    foci_c.start()   # the last run's list of projects, shown at once after a restart
     threading.Thread(target=proj_c.get, daemon=True).start()
     threading.Thread(target=mcp_oauth_loop, daemon=True).start()  # E129: signed-in connectors get a fresh token before theirs ends
     threading.Thread(target=SETUP.get, daemon=True).start()  # so the first page after a restart doesn't pay for it

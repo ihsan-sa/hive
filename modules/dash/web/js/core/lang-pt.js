@@ -90,9 +90,8 @@ export default {
   "Text size and formatting": "Tamanho e formatação do texto",
   "Send a secret": "Enviar um segredo",
   "Send a secret: saved on this computer, only its name is posted": "Enviar um segredo: fica salvo neste computador e só o nome dele é publicado",
-  "How hard a new agent thinks. Pick one to change it.": "O quanto um novo agente pensa. Escolha outro para mudar.",
+  "The effort a new agent starts at. Pick one to change it.": "O esforço com que um novo agente começa. Escolha outro para mudar.",
   "Who this goes to. Change it here, or type @ and a name.": "Para quem isto vai. Mude aqui, ou digite @ e um nome.",
-  "The agent wakes at Claude's default effort. Pick one to change it.": "O agente acorda com o esforço padrão do Claude. Escolha outro para mudar.",
   "Start (Enter). Shift+Enter for a new line. Edit your last message from its Edit button. ↑ past messages · Tab completes": "Começar (Enter). Shift+Enter para uma nova linha. Edite sua última mensagem pelo botão Editar. ↑ mensagens anteriores · Tab completa",
   "Start (Enter). Shift+Enter for a new line. Edit your last message from its Edit button.": "Começar (Enter). Shift+Enter para uma nova linha. Edite sua última mensagem pelo botão Editar.",
   "Send (Enter). Shift+Enter for a new line. Edit your last message from its Edit button. ↑ past messages · Tab completes": "Enviar (Enter). Shift+Enter para uma nova linha. Edite sua última mensagem pelo botão Editar. ↑ mensagens anteriores · Tab completa",
@@ -540,7 +539,6 @@ export default {
     [/^Model: (.+)$/, (_, m) => "Modelo: " + (m === "Default" ? "Padrão" : m)],
     [/^Effort: (.+)$/, (_, e) => "Esforço: " + (EFFORT_PT[e] || e)],   // E56a: the composer's aria-label read "Esforço: Default"
     [/^New agents start on (.+)\. Pick another to change it\.$/, "Os novos agentes começam com $1. Escolha outro para mudar."],
-    [/^The agent wakes on (.+)\. Pick another to change it\.$/, "O agente acorda com $1. Escolha outro para mudar."],
     [/^Show the (\d+) marked Likely not needed again$/, "Mostrar de novo as $1 marcadas como Provavelmente desnecessárias"],
     [/^(\d+) agents? here; show the list$/, "$1 agente(s) aqui; ver a lista"],
     [/^The agent: ended (.+) ago$/, "O agente: terminou há $1"],

@@ -16,6 +16,7 @@ The page streams its mic in small pieces (POST /call/ID/mic). For every call an 
  - on a desktop Chrome gets a second, plain copy of the mic, without the browser's echo remover. The remover takes the person's words away too
    when the agent has just begun to speak. The plain copy counts only while the agent's voice isn't in it (headphones): see Ear.check."""
 import os, re, threading, time
+import isolate
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -186,8 +187,9 @@ class Voice:
         if self.open or not v or max(c for *_, c in v) < 0.35: return []
         return [(i, j) for i, j, c in v if j - i >= 0.8 * SR and c < 0.5 * self.bar((j - i) / SR)]
 
-    def learn(self, a, v, took, counts=True):
-        """After a turn. Two real turns in a row that didn't match, with none before that did: the check is wrong about today's mic, so it stands aside."""
+    def learn(self, a, v, took, counts=1):
+        """After a turn. Two real turns in a row that didn't match, with none before that did: the check is wrong about today's mic, so it stands aside.
+        counts: how much of a miss this one is."""
         if self.ref is None: return
         import numpy as np, speaker
         best = max((c for i, j, c in v if j - i >= 1.2 * SR), default=0)
@@ -198,7 +200,7 @@ class Voice:
             self.open = False
         if took: self.misses = 0
         elif counts:
-            self.misses += 1
+            self.misses += counts
             if self.misses >= 2 and not self.n: self.open = True
 
 
@@ -219,6 +221,8 @@ class Seg:
         self.wrong = 0                   # how often they went on
         self.eased = False               # not their voice after all: the agent's voice is back up
         self.plain = False               # taken from the plain copy of the mic
+        self.used, self.rv, self.cl = "raw", [], None   # the last look: which copy it went by (isolate.pick); the voice check of the usual copy; the cleaned one
+        self.asked_end = 0               # the end of their voice in the cleaned copy that was already looked into
         self.clean = start               # where the usual copy had speech too; None: not so far
 
 
@@ -228,12 +232,15 @@ class Ear:
         self.np, self.call, self.voice = np, call, Voice(ref)
         self.asr = asr or transcribe
         self.vad = Vad(); self.buf = np.zeros(0, np.float32); self.base = 0   # buf[0] is sample `base` of the call
+        self.iso = None                                                       # the copy with the other voices taken out; needs to know whose voice stays
+        if ref is not None and isolate.load(): self.iso = isolate.Clean(Vad, isolate.saved(), say=lambda t: print(f"phone: call {call.id} {t}", flush=True))
         self.have = 0; self.seen = 0; self.run = 0                            # samples received; steps looked at; loud steps in a row
         self.new, self.cv = deque(), threading.Condition()
         self.seg, self.play, self.got_at, self.flush = None, 0.0, time.time(), False
         self.pool = ThreadPoolExecutor(2, thread_name_prefix=f"ear-{call.id}"); self.busy = 0
         self.closed = False; self.log = []
         self.pieces, self.peak, self.speech = 0, 0.0, 0                       # for came_in(): pieces received, the loudest sample, steps with a voice in them
+        self.loud = deque(maxlen=12 * SR // HOP)                              # the last 12 s: which steps had a voice in them
         self.plain = self.pvad = None                                         # the plain copy of the mic, always as long as buf, and its own speech finder
         self.want, self.echoes, self.checked = True, None, 0                  # is it still of use; is the agent's voice in it (None: not known yet)
         self.talked, self.talk_from, self.talk_to = 0, 0, -SR                 # samples in which the agent's voice played; the last stretch of that
@@ -262,6 +269,7 @@ class Ear:
 
     def close(self):
         with self.cv: self.closed = True; self.cv.notify_all()
+        if self.iso: self.iso.close()
         self.pool.shutdown(wait=False)
 
     def came_in(self):
@@ -302,6 +310,7 @@ class Ear:
                         if self.plain is not None: self.plain = self.buf
                     elif gap > 0: a, p = (np.concatenate([np.zeros(gap, np.float32), x]) for x in (a, p))
                     self.buf = np.concatenate([self.buf, a])
+                    if self.iso: self.iso.feed(self.base + len(self.buf) - len(a), a)
                     if self.plain is not None: self.plain = np.concatenate([self.plain, p])
                 self.check()
                 n = (self.base + len(self.buf)) // HOP
@@ -324,7 +333,7 @@ class Ear:
 
     def step(self, p, i, q=0.0):
         """One step of 32 ms. p: how much it is speech; q: the same for the plain copy."""
-        s = self.seg; self.speech += p >= ON
+        s = self.seg; self.speech += p >= ON; self.loud.append(p >= OFF)
         if s is None or s.clean is None:
             self.run = self.run + 1 if p >= ON else 0
             if self.run >= 3:
@@ -359,6 +368,7 @@ class Ear:
         with self.cv:
             s.start = s.first = start; s.last, s.voiced = last, voiced
             s.took, s.text, s.v, s.at, s.clip, s.asked, s.asked_final, s.final = s.n, None, [], 0, None, 0, 0, 0
+            s.used, s.rv, s.cl, s.asked_end = "raw", [], None, 0
         if s.guess: s.guess, s.told = 0, None; self.call.unguess()
 
     def check(self):
@@ -390,30 +400,59 @@ class Ear:
         with self.cv: self.busy += 1
         s.asked = upto; s.n += 1; n = s.n
         if kind == "final": s.asked_final = upto
-        a = self.clip(s.start, upto + (int(READY * SR) if kind == "final" else 0)); part = len(s.fixed)
+        i, plain = s.start, s.plain; a = self.clip(i, upto + (int(READY * SR) if kind == "final" else 0)); part = len(s.fixed)
         def go():
             t0 = time.time()
             try:
-                text = self.asr(a); v = []
-                if words(text) and (kind == "final" or self.agent_talks() or len(a) >= 1.5 * SR):
-                    v = self.voice.look(a)
+                check = kind == "final" or self.agent_talks() or len(a) >= 1.5 * SR; stop = None
+                b, rv, v, used = self.two(i, a, kind) if check and not plain else (None, None, None, "raw"); x = b if used == "clean" else a
+                text = self.asr(x) if used != "other" else ""
+                if used == "raw": v = []
+                if used == "clean" and kind == "early": stop = self.over_at(a, b, text)
+                if words(text) and check:
+                    if used == "raw": v = rv if rv is not None else self.voice.look(a)
                     cut = self.voice.others(v) if kind == "final" else []
                     if cut:   # someone else spoke in the same breath: write down the rest without them
-                        b = a.copy()
-                        for i, j in cut: b[i:j] = 0
-                        text = self.asr(b); v = [x for x in v if (x[0], x[1]) not in cut]
+                        x = x.copy()
+                        for k, j in cut: x[k:j] = 0
+                        text = self.asr(x); v = [z for z in v if (z[0], z[1]) not in cut]
                 with self.cv:
                     if self.seg is s and len(s.fixed) == part and n > s.took:
                         s.took, s.text, s.v, s.at, s.clip = n, text, v or s.v, upto, a
+                        s.used, s.rv, s.cl = used, rv or v, b
                         if kind == "final": s.final = upto
                         if v: s.match = self.voice.theirs(v) or any(x >= self.voice.bar(d / SR) for d, x in s.seen)
-                        if v and kind == "early": self.crowd(s, v)
+                        if stop and s.stop is None: s.stop = s.last = i + stop; s.asked_final = s.final = 0
+                        elif v and kind == "early": self.crowd(s, v)
                 self.log.append((kind, round(len(a) / SR, 2), round(time.time() - t0, 2)))
                 del self.log[:-50]
             except Exception as e: self.call.note(f"ear {kind}: {type(e).__name__}: {e}"); s.text = s.text or ""; s.final = upto if kind == "final" else s.final
             finally:
                 with self.cv: self.busy -= 1; self.cv.notify_all()
         self.pool.submit(go)
+
+    def two(self, i, a, kind):
+        """Both copies of a piece of the call that starts at sample i: (the cleaned one or None, the voice check of the usual one or None, that of the
+        copy to go by, which one that is). Not there in time: the usual one, as if there were no other."""
+        none = None, None, None, "raw"
+        if not self.iso or self.voice.open: return none
+        b = self.iso.get(i, i + len(a), 0.3 if kind == "final" else 0.15, spare=int((0.1 if kind == "final" else 0.3) * SR))
+        if b is None or len(b) < HOP: return none
+        v = self.voice.look(a)
+        if not v: return b, v, v, "raw"
+        w = self.voice.look(b); pa, pb = (Vad()(x[:len(x) // HOP * HOP]) for x in (a, b))
+        used, _ = isolate.pick(self.np, a, b, v, w, pa, pb, lambda n: self.voice.bar(n / SR))
+        return b, v, {"clean": w, "other": [(j, k, 0.0) for j, k, _ in v], "raw": v}[used], used
+
+    def over_at(self, a, b, text):
+        """Where the person stopped, when somebody else talks on after them; None when they are still at it. The cleaned copy says where; it can lose
+        the person for a second, so the usual one must agree that what comes after isn't them."""
+        end = loud = 0
+        for k, p in enumerate(Vad()(b[:len(b) // HOP * HOP])):
+            loud = p >= ON or loud and p >= OFF
+            if loud: end = (k + 1) * HOP
+        if not end or len(b) - end < pause(text) * SR: return None
+        v = self.voice.look(a[end + SR // 10:]); return end if v and not self.voice.theirs(v) else None
 
     def crowd(self, s, v):
         """Someone else talks on without a pause (a TV, a person nearby). After the person: their turn ends where their voice did. Without
@@ -436,13 +475,20 @@ class Ear:
         if s.text is not None and s.at > s.start: self.look(s, over, said)
         if self.seg is not s: return
         if (quiet >= READY or gone) and s.asked_final < s.last: return self.job("final", s, s.last)
-        if quiet < READY and not self.busy and now - max(s.asked, s.start + PRE) >= (0.35 if over and not s.cut else EARLY) * SR: return self.job("early", s, now)
+        if quiet < READY and not self.busy and (now - max(s.asked, s.start + PRE) >= (0.35 if over and not s.cut else EARLY) * SR or self.alone(s)): return self.job("early", s, now)
         if s.asked_final == s.last == s.final:   # the words are ready for all that was said
             t = " ".join(s.fixed + [s.text or ""]).strip()
             if gone or s.stop or not words(t) or quiet >= pause(t): return self.finish(s, t)
             if not s.guess and s.wrong < GUESSES and words(t)[-1] not in HANG and (s.cut or not self.agent_talks()) and not self.why(s, t) and c.guess(t, cut=s.cut): s.guess, s.told = s.last, t
             if (s.last - s.start) / SR >= FIX and quiet >= 0.3: self.fix(s)
         elif (now - s.start) / SR >= LONG and s.at > s.start and not self.busy: self.fix(s)
+
+    def alone(self, s):
+        """Their voice has just been quiet long enough in the cleaned copy, while the mic still hears somebody: time for a look."""
+        if s.used != "clean" or s.stop: return False
+        end, upto = self.iso.last(s.start, ON, OFF)
+        if not end or end == s.asked_end or upto - end < pause(s.text) * SR: return False
+        s.asked_end = end; return True
 
     def fix(self, s):
         """A long turn's first part is settled; the turn goes on."""
@@ -466,7 +512,7 @@ class Ear:
 
     def why(self, s, text):
         """Why this isn't the person's turn, or None when it is."""
-        if not words(text): return "no words"
+        if not words(text): return "another voice" if s.used == "other" else "no words"
         if s.over and self.own(s, text): return "the agent's own voice"
         if not (self.voice.theirs(s.v) or any(x >= self.voice.bar(n / SR) for n, x in s.seen)): return "another voice"
         if s.over and not s.cut and nod(text): return "a nod"
@@ -477,10 +523,14 @@ class Ear:
         quiet = (self.seen * HOP - s.last) / SR
         v, why = s.v, self.why(s, text)
         if why and s.told: text, why = s.told, None   # these words did count
-        if why in (None, "another voice") and s.clip is not None: self.voice.learn(s.clip, v, why is None, counts=not s.over and len(words(text)) >= 3)
+        if why in (None, "another voice") and s.clip is not None:
+            # Both copies agree that it's somebody else: that ends the check slowly, so nobody is locked out, and not at all while a voice goes on and on. That is a TV: a person waits for an answer
+            half = s.used == "other" and not self.voice.theirs(s.rv); busy = sum(self.loud) > 0.5 * self.loud.maxlen
+            self.voice.learn(s.clip, s.rv, why is None, counts=0 if s.over or half and busy else 0.5 * (s.voiced * HOP >= SR) if half else len(words(text)) >= 3 or s.used == "other")
+        if why is None and self.iso and not s.plain: self.sample(s)
         best = max([x for *_, x in v] + [x for _, x in s.seen], default=None)
         print(f"phone: call {c.id} heard {len(words(text))} words in {(s.last - s.first) / SR:.1f}s, waited {quiet:.2f}s"
-              + (f", voice {best:.2f}" if best is not None else "") + (f": ignored ({why})" if why else ""), flush=True)
+              + (f", voice {best:.2f}" if best is not None else "") + (", other voices taken out" if s.used == "clean" else "") + (f": ignored ({why})" if why else ""), flush=True)
         if s.clip is not None and (why == "another voice" or why == "no words" and s.voiced * HOP > 1.5 * SR):   # kept on this machine only, to tune on
             try: c.keep(s.clip)
             except Exception as e: c.note(f"keep: {e}")
@@ -488,6 +538,16 @@ class Ear:
             if why: c.emit("partial", text=""); c.carry_on(cut=s.cut, ducked=s.ducked)
             else: c.last = time.time(); c.take_turn(text, cut=s.cut, told=bool(s.guess) and words(text) == words(s.told))
         finally: self.seg = self.pfrom = None   # last: until then the mouth waits, so the next line can't slip out ahead of this
+
+    def sample(self, s):
+        """Three seconds of the person from this very call, for the model that takes other voices out: with those it does far better than with old ones."""
+        best = max((x for i, j, x in s.rv if j - i >= 1.2 * SR), default=0)
+        if best < self.iso.best + 0.05: return
+        x = isolate.sample(self.np, s.clip, s.rv, s.cl)
+        if x is None: return
+        self.iso.best = best; self.iso.take(x)
+        try: isolate.save(x)   # the next call starts with it
+        except OSError as e: self.call.note(f"voice sample: {e}")
 
 
 class Mouth:

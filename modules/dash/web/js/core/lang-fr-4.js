@@ -4,6 +4,9 @@ const pl = (n, one, many) => (n === "1" || n === "0" ? one : many);
 // A focus's state (its In short), said of a focus: "le focus" is masculine, a conversation is not, so "blocked" has a word of its own here.
 const FST = { "on track": "va bien", "at risk": "à risque", blocked: "bloqué", "needs you": "a besoin de toi", "waiting on others": "attend les autres", paused: "en pause", done: "terminé" };
 const fwas = w => (w === "no longer needs you" ? "n'a plus besoin de toi" : w === "was on track" ? "allait bien avant" : "avant : " + (FST[w.slice(4)] || w.slice(4)));
+// an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
+const agS = a => a === "The agent" ? "L'agent" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agent ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "L'agent de « $1 »");
+const mdl = m => ({ "the default model": "le modèle par défaut", "its model": "son modèle" })[m] || m;
 export default {
   // the day-2 and day-5 tips and the away line on Chat's home (hive-gtm review fixes, 2026-11-25)
   "A tip": "Un conseil",
@@ -712,12 +715,12 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 tourne avec $2. Ton choix s'applique à partir de sa prochaine exécution."],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "Ton choix s'applique à partir de la prochaine exécution de $1. Choisir ne lance rien."],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 tourne. L'effort d'une exécution ne peut plus changer une fois qu'elle a démarré. Ton choix s'applique à partir de la prochaine exécution."],
-    [/^(.+?) wakes at Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${a} se réveille avec l'effort par défaut de Claude${p ? ". Choisis-en un pour le changer." : ""}`],
-    [/^(.+?) wakes at (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} se réveille avec l'effort ${e}${p ? ". Choisis-en un pour le changer." : ""}`],
-    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${a} est à l'effort ${e} pour cette exécution${p ? ". Choisis-en un pour le changer." : ""}`],
-    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${a} garde son effort pour cette exécution${p ? ". Choisis-en un pour le changer." : ""}`],
-    [/^(.+?) wakes on (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} se réveille avec ${m}${p ? ". Choisis-en un autre pour le changer." : ""}`],
-    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${a} utilise ${m} pour cette exécution${p ? ". Choisis-en un autre pour le changer." : ""}`],
+    [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} utilisera l'effort par défaut de Claude pour sa prochaine exécution${p ? ". Choisis-en un pour le changer." : ""}`],
+    [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} utilisera l'effort ${e} pour sa prochaine exécution${p ? ". Choisis-en un pour le changer." : ""}`],
+    [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} est à l'effort ${e} pour cette exécution${p ? ". Choisis-en un pour le changer." : ""}`],
+    [/^(.+?) keeps its effort for this run(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} garde son effort pour cette exécution${p ? ". Choisis-en un pour le changer." : ""}`],
+    [/^(.+?)'s next run uses (.+?)(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} utilisera ${mdl(m)} pour sa prochaine exécution${p ? ". Choisis-en un autre pour le changer." : ""}`],
+    [/^(.+?) is on (.+?) for this run(\. Pick another to change it\.)?$/, (_, a, m, p) => `${agS(a)} utilise ${mdl(m)} pour cette exécution${p ? ". Choisis-en un autre pour le changer." : ""}`],
     [/^Write to (\S+): opens its thread with the message addressed to it\.$/, "Écrire à $1 : ouvre son fil avec le message qui lui est adressé."],
     [/^Copy @(\S+)$/, "Copier @$1"],
     [/^Last said: ([\s\S]+)$/, "Dernière parole : $1"],

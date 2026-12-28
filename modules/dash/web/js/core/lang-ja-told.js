@@ -25,6 +25,7 @@ const SELF = {
   "Get out:": "用意するもの:",
   "Careful": "注意",
   "It's right when": "正しくできた目安",
+  "If it isn't": "そうならないとき",
   "Not settled in the design": "設計で未決定",
   "The design has changed since this guide was last checked.": "このガイドを最後に確認したあとで設計が変わりました。", "These steps may be out of date:": "古くなっている可能性のある手順:", "It isn't known which steps that touches.": "どの手順に影響するかは分かっていません。", "may be out of date": "古い可能性あり", "This step may be out of date": "この手順は古くなっている可能性があります", "The design has changed since somebody last checked this step.": "この手順を最後に確認したあとで設計が変わりました。",
   "not bought yet": "未購入",

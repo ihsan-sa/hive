@@ -869,8 +869,14 @@ CUT = {}  # w: the width the reader cuts lines to, n: how many lines its `head` 
 SHORT = 8   # a `head` of this many lines or fewer gets its hits first (K215)
 SNIP_TOP, SNIP_N = 260, 12   # the first 12 lines (a plain find's all) get the long window: at 130 characters places 4 to 12 lost the answer in 6 of 30 unread finds (K216)
 MORE_W = 600   # the first hit also gets up to this much of the rest of its passage: in 60 unread finds graded blind, 29 answered the search instead of 23 (K231)
-REST_N, REST_W = 5, 400   # hits 2 to REST_N get up to REST_W of theirs, about 950 characters a find: graded blind, 5 full answers instead of 1 in the 31 finds K231 left without one, but 14 instead of 13 in 36 others; K232 decides if it stays (K234)
+REST_N, REST_W = 5, 400   # hits 2 to REST_N get up to REST_W of theirs, about 950 characters a find: graded blind, 5 full answers instead of 1 in the 31 finds K231 left without one, but 14 instead of 13 in 36 others (K234). Kept: 26 of 60 fresh finds in full, 22 without it (K235)
 INLINE_W = int(os.environ.get("KB_INLINE_W", "320"))  # recall --inline: characters of each passage shown under its pointer
+
+ON_W = 240   # how far more_of() runs on to finish what the hit's line leaves open
+
+def sentence_end(t):
+    """Where to stop in T: at a sentence, table cell or line end; at a colon only when none of those comes, as what a search wants often follows it (K240)."""
+    return re.search(r"[.!?|](?=\s|$)|(?<!:)\n", t) or re.search(r":(?=\s|$)", t)
 
 def snippet(c, h, words, width=130):
     r = c.execute("SELECT head, body FROM fts WHERE rowid=?", (h["id"],)).fetchone()
@@ -888,9 +894,8 @@ def snippet(c, h, words, width=130):
         j = bi   # the window keeps its end, so a fact it showed before is still shown
         while j > skip and j > bi - 20 and not body[j - 1].isspace(): j -= 1
         if j == bi or body[j - 1].isspace() or j == 0: bi = j
-    if width > 130:   # a518b audit-unread: 5 of 11 right-place unread finds were cut before the useful words; end a top snippet at the sentence or table row (at most 90 more characters)
-        m = re.search(r"[.!?:|](?=\s|$)|\n", body[end:end + 90])
-        if m: end += m.end()
+    m = sentence_end(body[end:end + 90]) if width > 130 else None   # a518b audit-unread: 5 of 11 right-place unread finds were cut before the useful words; end a top snippet at the sentence or table row (at most 90 more characters)
+    end += m.end() if m else re.match(r"\S{0,40}", body[end:]).end() if body[end - 1:end].strip() else 0   # no such end near: at least end the word
     t = re.sub(r"\s+", " ", body[bi:end]).strip()
     line = h["line"] + body[:bi].count("\n")
     return t, line
@@ -899,21 +904,30 @@ def more_of(c, h, words, shown, room=MORE_W):
     """What hit H's passage says besides SHOWN, on one line: all of it when it fits ROOM, else the ROOM characters with most of the searched words, nearest to SHOWN."""
     r = c.execute("SELECT body FROM fts WHERE rowid=?", (h["id"],)).fetchone()
     if not r or not shown: return ""
-    m = re.search(r"\s+".join(map(re.escape, shown.split())), r[0]); a, b = m.span() if m else (0, 0)
+    m = re.search(r"\s+".join(map(re.escape, shown.split())), r[0]); a, b = m.span() if m else (0, 0); on = ""
+    if m and not re.search(r"[.!?|]$", shown) and (shown.endswith(":") or not re.match(r"\s*(\n|$)", r[0][b:])):   # SHOWN stops in a sentence, a command or at a colon: finish that first (K240)
+        x = r[0][b:b + ON_W]; e = sentence_end(x.lstrip()); e = e and e.end() + len(x) - len(x.lstrip())
+        e = e or (len(x) if len(x) < ON_W else x.rfind(" ")); on = x[:max(e, 0)]; b += len(on)
     t = (r[0][:a].rstrip() + (" …\n" if r[0][:a].strip() and r[0][b:].strip() else "\n") + r[0][b:].lstrip()).strip(); i, j = 0, len(t)   # …: where the shown text was taken out
     if len(t) > room + 90:
         low = t.lower(); stems = [w[:max(4, len(w) - 2)] for w in words]
         at = [x for x in {0, min(a + 1, len(t)), *(m.end() for m in re.finditer(r"\n+|(?<=[.!?|])\s+", t))} if x < len(t) - 40]   # starts of lines and sentences
         i = max(sorted(at), key=lambda x: (sum(w in low[x:x + room] for w in stems), x >= a, -abs(x - a))); j = i + room
-        m = re.search(r"[.!?:|](?=\s|$)|\n", t[j:j + 90]); j += m.end() if m else 0
-    return re.sub(r"\s+", " ", t[i:j]).strip()
+        m = sentence_end(t[j:j + 90]); j += m.end() if m else 0
+    return re.sub(r"\s+", " ", on + (" " if on else "") + t[i:j]).strip()
+
+def cut_off(h, line, t):
+    """The end of T that a `| cut` takes off the hit's line, from the start of the word it breaks: snippet() runs up to 90 characters past its width to
+    end a sentence. more_of() leaves T out as shown, so without this nobody saw that end (K240)."""
+    w = CUT.get("w"); left = w - len(f"{fmt_path(h['path'])}:{line}" + (f" {h['date']}" if h["date"] else "") + "  ") if w else len(t)
+    return t[t.rfind(" ", 0, max(0, left) + 1) + 1:] if len(t) > left else ""
 
 def more_lines(t, spare=4):
     """more_of()'s text as printed lines: one, or up to four that fit a `| cut`. SPARE: how many lines a cut and a `head` together
     leave over after the hits; past that a line would cost a hit, and it answered none of 19 such finds more (K231)."""
     w = CUT.get("w")
     if not t: return []
-    return ["    + " + x for x in (textwrap.wrap(t, max(40, w - 6))[:max(0, min(4, spare))] if w else [t])]
+    return ["    + " + x for x in (textwrap.wrap(t, max(40, w - 7))[:max(0, min(4, spare))] if w else [t])]
 
 def reader_width(): return reader()[0]
 
@@ -1351,10 +1365,11 @@ def render(c, q, n=12, frm=None, to=None, src=None, words_s=0):
     for k, h in enumerate(top):
         room = SNIP_TOP if k < SNIP_N else 130
         if CUT.get("w"): room = max(40, min(room, CUT["w"] - len(fmt_path(h["path"])) - (11 if h["date"] else 0) - 7))   # 7: `:LINE` and two spaces
-        t, line = snippet(c, h, words, room); h["shown_line"] = line; more = more_lines(more_of(c, h, words, t, MORE_W if k == 0 else REST_W), spare) if k < REST_N else []; spare -= len(more)   # audit-unread: 35% of unread searches had the right place with a snippet too thin to answer
+        t, line = snippet(c, h, words, room); h["shown_line"] = line; name = ""   # audit-unread: 35% of unread searches had the right place with a snippet too thin to answer
         if len(words) <= 2 and k < 3 and h["source"] != "board":   # a518b audit-unread: a one- or two-word query gives six notes that look alike; the file's title says which one
             r = c.execute("SELECT title FROM fts WHERE rowid=?", (h["id"],)).fetchone()
-            if r and r[0] and r[0].lower()[:30] not in t.lower(): t = f"«{r[0][:70]}» " + t
+            if r and r[0] and r[0].lower()[:30] not in t.lower(): name = f"«{r[0][:70]}» "
+        more = more_lines((cut_off(h, line, name + t) + " " + more_of(c, h, words, t, MORE_W if k == 0 else REST_W)).strip(), spare) if k < REST_N else []; spare -= len(more); t = name + t
         out.append(f"{fmt_path(h['path'])}:{line}" + (f" {h['date']}" if h['date'] else "") + f"  {t}" + (f"  [superseded by {fmt_path(h['sup'])}]" if h.get("sup") else "") + ("  [draft]" if h["source"] == "draft" else "") + (f"  (also in {', '.join(fmt_path(x) for x in h['also'][:3])}{' +%d' % (len(h['also']) - 3) if len(h['also']) > 3 else ''})" if h.get("also") else ""))
         if more and CUT.get("n") and not CUT.get("w"): out[-1] += "  + " + more[0][6:]   # a `head` counts lines: on the hit's own line it costs no other hit
         else: out += more
