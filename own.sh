@@ -16,7 +16,7 @@ away() { sleep 40; R "pgrep -u person -f 'sshd' >/dev/null && echo 'still logged
 in_session() { L 'for i in $(seq 20); do [ "$(systemctl --user is-active hive-starter)" = active ] && [ "$(systemctl --user is-active hive-dash)" = active ] && break; sleep 1; done; echo "$(systemctl --user is-active hive-starter) $(systemctl --user is-active hive-dash) $(systemctl --user is-enabled hive-report.timer)"'; }
 up() { R "pgrep -u person -af 'starter\.py' >/dev/null && pgrep -u person -af 'dash\.py' >/dev/null"; }
 
-out=$(L "curl -fsSL '$SITE/install.sh' | HIVE_ACCEPT=1 HIVE_BRANCH='${HIVE_BRANCH:-}' sh -s -- --this-account 2>&1; echo \"exit \$?\"")
+out=$(L "curl -fsSL --retry 5 --retry-delay 5 -o get-hive.sh '$SITE/install.sh' && HIVE_ACCEPT=1 HIVE_BRANCH='${HIVE_BRANCH:-}' sh -s -- --this-account <get-hive.sh 2>&1; echo \"exit \$?\"")
 echo "$out" | tail -n 30 | sed -E 's/#[A-Za-z0-9_-]{20,}/#SECRET/'
 grep -q '^exit 0$' <<<"$out" && ok "own-account install, no sudo" || { bad "own-account install"; L 'tail -n 40 ~/.hive-install.log' | sed -E 's/#[A-Za-z0-9_-]{20,}/#SECRET/'; exit 1; }
 s=$(in_session); [ "$s" = "active active enabled" ] && ok "starter, app and report timer up after install" || bad "after install: $s"
