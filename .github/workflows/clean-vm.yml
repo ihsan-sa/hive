@@ -6,11 +6,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        mode: [root, own]
         image:
           - {name: ubuntu-24.04, url: "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"}
           - {name: ubuntu-26.04, url: "https://cloud-images.ubuntu.com/resolute/current/resolute-server-cloudimg-amd64.img"}
           - {name: ubuntu-22.04, url: "https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img"}
           - {name: debian-12, url: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericcloud-amd64.qcow2"}
+    name: ${{ matrix.mode }} ${{ matrix.image.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -22,5 +24,5 @@ jobs:
     - name: Install QEMU
       run: sudo apt-get update -qq; sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils
     - name: Clean machine test
-      env: {IMAGE_URL: "${{ matrix.image.url }}", HIVE_BRANCH: ""}  # set HIVE_BRANCH to test a candidate
+      env: {IMAGE_URL: "${{ matrix.image.url }}", HIVE_BRANCH: "", MODE: "${{ matrix.mode }}"}  # set HIVE_BRANCH to test a candidate
       run: bash run-vm.sh
