@@ -229,6 +229,9 @@ export default {
   "How to set it up": "इसे कैसे सेट अप करें",
   "Paste the link": "लिंक चिपकाएँ",
   "Paste the token": "टोकन चिपकाएँ",
+  "Paste the webhook address": "वेबहुक का पता चिपकाएँ",
+  "Paste the API key": "API कुंजी चिपकाएँ",
+  "https://…/basic.ics": "https://…/basic.ics",
   "Paste it first.": "पहले इसे चिपकाएँ।",
   "Saved. It can't be shown again.": "सहेजा गया। इसे दोबारा नहीं दिखाया जा सकता।",
   // connectors.json: the labels that are words, not names

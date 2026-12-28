@@ -95,12 +95,23 @@ def beside(o):
         m = foryou.FOR_YOU.search(o["terms"]); at = len(flat(o["terms"][:m.start()])) if m else 0
     return ("... " if at > 700 else "") + raw[max(0, at - 700):at + 500]
 
+def told(x, w, lead=350, more=600):
+    """An agent's post as the model reads it: its start, then the sentences further down that share the most words with the ask, each with the two after it.
+    News about an ask often stands below a report on something else (12-28: "your laptop stopped answering", 359 letters into a post on simulations)."""
+    if len(x) <= lead + 50: return x
+    parts, got, left = re.split(r"(?<=[.!?])\s+", x[lead:]), set(), more
+    for n, i in sorted(((len(w & P.words(s)), i) for i, s in enumerate(parts)), key=lambda r: (-r[0], r[1])):
+        if not n: break
+        for j in (i, i + 1, i + 2):
+            if j < len(parts) and j not in got and len(parts[j]) <= left: got.add(j); left -= len(parts[j])
+    return x[:lead] + "".join(("" if i == 0 else " " if i - 1 in got else " ... ") + parts[i] for i in sorted(got)) + ("" if len(parts) - 1 in got else " ...")
+
 def block(n, a, ctx):
     out = [f"### Ask {n} (written {day(secs(a.get('t')))}, project {flat(a.get('focus')) or '-'}, from a {({'summary': 'project card', 'bar': 'status bar', 'file': 'post', 'live': 'post'}).get(a.get('src'), 'post')})", f'"{theirs_not(flat(a.get("text"))[:P.LONG])}"']
     if ctx["post"]: out += ["The post it comes from" + (" (THE PERSON's own):" if ctx["post"]["from"] == "person" else ":"), (str if ctx["post"]["from"] == "person" else theirs_not)(P.around_ask(ctx["post"]["raw"])[0])]
     for th, b in ctx["bars"]: out.append(f"Status of #{flat(th)}, an agent's words ({day(b['t'])}): {theirs_not(b['text'][-700:])}")
     if ctx["far"]: out += ["THE PERSON in other conversations, on what may be the same thing:"] + [f"- {day(t)} THE PERSON: {x}" for t, x in ctx["far"]]
-    if ctx["posts"]: out += ["Posts there, oldest first:"] + [f"- {day(p['t'])} THE PERSON: {P.around(p['text'], ctx['words'], POST)}" if p["from"] == "person" else f"- {day(p['t'])} agent {p['from']}: {theirs_not(p['text'][:350])}" + (f" [{theirs_not(p['reason'][:160])}]" if p["reason"] else "") for p in ctx["posts"]]
+    if ctx["posts"]: out += ["Posts there, oldest first:"] + [f"- {day(p['t'])} THE PERSON: {P.around(p['text'], ctx['words'], POST)}" if p["from"] == "person" else f"- {day(p['t'])} agent {p['from']}: {theirs_not(told(p['text'], ctx['words']))}" + (f" [{theirs_not(p['reason'][:160])}]" if p["reason"] else "") for p in ctx["posts"]]
     if ctx["others"]: out += ["Other asks open now:"] + [f"A{i} (written {day(secs(o.get('t')))}): {theirs_not(flat(o.get('text'))[:260])}" + (f"\n   from a post in #{flat(o.get('th'))}: {theirs_not(beside(o))}" if o.get("terms") else "") for i, o in enumerate(ctx["others"], 1)]
     return "\n".join(out)
 

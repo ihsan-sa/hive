@@ -1,7 +1,7 @@
 """Names and roles on a page, and whether a page really backs a claim about someone. Pattern matching: it finds candidates and checks words on a page, and doesn't pretend to understand them."""
 import re
 import unicodedata
-from .extract import fold, registrable, domain_of, url_date, local_day, doc_date, catalog_date, old_document
+from .extract import fold, fold_at, registrable, domain_of, url_date, local_day, doc_date, catalog_date, old_document
 
 ROLE = r"(?:(?:Senior |Associate |Assistant |Deputy |Interim |Acting |Executive |Founding |Vice |Co-?)*(?:President|Vice President|Vice Chancellor|Chancellor|Provost|Dean|Director|Chief [A-Z][a-z]+(?: [A-Z][a-z]+)* Officer|C[EOTFI]O|Chair(?:person|woman|man)?|Professor|Head|Manager|Coordinator|Superintendent|Founder|Partner|Principal|Lead|Secretary|Commissioner|Faculty|Instructor|Lecturer|Fellow|Officer|Editor|Researcher|Scientist|Engineer|Advisor|Adviser|Chief of Staff|General Counsel|Special Assistant|Comptroller|Controller|Registrar|Treasurer|Ombuds(?:person|man)?))"
 _ROLE_RE = re.compile(r"\b" + ROLE + r"\b", re.I)
@@ -20,7 +20,7 @@ _LINE_ROLE = re.compile(rf"^(?:the\s+)?(?:(?:program|project|center|centre|depar
 
 
 # Office and abstract nouns that head a label ("Property Management", "Grants Administration"). Shape rule: a label whose every word is one of these, or ends like an abstract noun, is a heading. Nothing here is a common given name or surname.
-_COMMON = set("""property management grants grant administration accounting finance financial payroll procurement purchasing facilities operations planning compliance records admissions registrar marketing communications recruiting recruitment hiring employment benefits policy policies safety risk legal audit budget budgets assets inventory transportation parking housing dining library libraries athletics counseling advising tutoring outreach engagement partnerships partnership commercialization licensing patents patent transfer entrepreneurship ventures venture incubator accelerator sponsored programs project projects intellectual rights general main front desk senior junior full part time remote staff positions application applications requirements qualifications responsibilities description summary overview details location department division unit sector industry sciences studies arts humanities""".split())
+_COMMON = set("""administrative units recent posts property management grants grant administration accounting finance financial payroll procurement purchasing facilities operations planning compliance records admissions registrar marketing communications recruiting recruitment hiring employment benefits policy policies safety risk legal audit budget budgets assets inventory transportation parking housing dining library libraries athletics counseling advising tutoring outreach engagement partnerships partnership commercialization licensing patents patent transfer entrepreneurship ventures venture incubator accelerator sponsored programs project projects intellectual rights general main front desk senior junior full part time remote staff positions application applications requirements qualifications responsibilities description summary overview details location department division unit sector industry sciences studies arts humanities""".split())
 _LETTER_LABEL = set("""plan phase title section option part level type tier class grade unit building room lot area zone wing gate hall suite floor exhibit appendix schedule form model series vitamin team group fund funds funding services support project projects program programs office center centre lab labs street avenue road hall""".split())  # words that come before or after a lone letter in a label, not a name
 _ABSTRACT = re.compile(r"(?:ment|tion|sion|ness|ship|ance|ence|ity|ics|ings?)s?$", re.I)
 
@@ -1249,29 +1249,85 @@ STALE_DAYS = 730
 
 _LEFT = r"(?:will\s+|to\s+|has\s+|have\s+|had\s+|officially\s+|formally\s+)*(?:step(?:s|ped|ping)?\s+down|resign(?:s|ed|ing)?\b|retire[sd]?\b|retiring\b|departed\b|has\s+left\b|left\s+the\b|passed\s+the\s+torch|announc\w*\s+(?:her|his|their)\s+(?:retirement|resignation|departure)|until\s+(?:\w+\s+){0,2}(?:19|20)\d\d)"
 _LEFT_AFTER = re.compile(r"(?P<between>[^.\n]{0,90}?)\b" + _LEFT, re.I)
-_LEFT_TITLE = r"(?:(?:the|its|our)\s+)?(?:former|outgoing|departing|retiring|retired|previous|past|ex-)\s*"
+_LEFT_TITLE = r"(?:(?:the|its|our)\s+)?(?:former|outgoing|departing|retiring|retired|previous|past|ex-(?!officio))\s*"
 _ROLE_WORDS = r"(?:[\w&'’-]+\s+){0,5}?"
 _POST_IN = re.compile(r"\b(?:ceo|cto|coo|cfo|chief|president|director|chair\w*|founder|dean|head|manager|provost|chancellor|officer)\b")
 _SUCCEEDS = r"(?:succeed(?:s|ed|ing)?|replac(?:es|ed|ing)|takes?\s+over\s+from|took\s+over\s+from|taking\s+over\s+from)\s+(?:\w+\s+){0,3}?"
 
 
+_WRAP_END = re.compile(r"(?:^|\s)(?:of|the|and|at|in|for|to|a|an|by|with|from|as|&)$")
+_HONOUR = re.compile(r"(?:(?:dr|mr|mrs|ms|prof|professor)\.?)?\s*")
+
+
+_LATE = re.compile(r"\b(?:in memoriam|obituary|remembering)\b|\blate,?\s+(?:great,?\s+)?(?:(?:dr|mr|mrs|ms|prof|professor)\.?\s+)?$|\b(?:the|our|its|his|her|their)\s+late\s+(?:[a-z&'\u2019-]+\s+){0,4}(?:ceo|chief|president|director|chair\w*|founder|dean|head|manager|provost|chancellor|officer|professor)\s+$")   # "the late dean Jane Doe", not "in late 2021, Jane Doe"
+_CAPPED = r"[A-Z\u00c0-\u00de][\w'\u2019.-]*"
+_RANK = re.compile(r"(?:(?:Colonel|Col|General|Gen|Major|Maj|Captain|Capt|Lieutenant|Lt|Sergeant|Sgt|Admiral|Chief|Dr|Mr|Mrs|Ms|Prof|Professor)\.?\s+)+")
+
+
+def _someone_elses(line, words):
+    """True if the "(retired" that follows these page words is about a person named in them: 'Jane Doe, Dean, Bob Roe, Provost, Ann Poe (retired'. 'Jane Doe, Director, General Motors (retired' is Jane's own: with one person on the line, the capitals are an employer."""
+    m = re.search(rf"((?:{_CAPPED}\s+){{1,3}}{_CAPPED}?[\w'\u2019])\s*[(\u2013\u2014-]\s*$", words)
+    if not m or not plausible_name(_RANK.sub("", m.group(1), count=1)): return False
+    before = words[:m.start()]
+    if re.search(r"\b(?:with|and|by|met)\s+$", before) or re.search(r"[,;]\s*$", line): return True
+    return any(plausible_name(x.group(1)) and _POST_IN.search(x.group(2).lower()) for x in re.finditer(rf"[,;]\s+({_CAPPED}(?:\s+{_CAPPED}){{1,2}}),\s+([^,;]+)", before))
+
+
+def _in_a_list(text, start, tail):
+    """True for "Bob Roe, Immediate Past Chair Jane Doe, Vice Chair": a name and a comma stand before the words, and the next name has a post of its own after it, so the post at `start` of the folded text is Bob's."""
+    own = re.match(r"\s*,\s+([^,.;\n]*)", tail)
+    if not own or not _POST_IN.search(own.group(1)): return False
+    at = fold_at(text)
+    m = re.search(rf"({_CAPPED}(?:\s+{_CAPPED}){{1,2}})\s*,\s+(?:[Ii]mmediate\s+)?$", text[at[max(0, start - 60)]:at[start]])
+    return bool(m) and plausible_name(m.group(1))
+
+
+def _fold_lines(text):
+    """fold(text) with a line break kept as one, character for character. A sentence wrapped onto the next line stays joined: that line opens in lower case, with a bullet or with punctuation, or the line above ends on a word like 'of'."""
+    out, last = [], ""
+    for raw in (text or "").split("\n"):
+        line = fold(raw)
+        if not line: continue
+        first = raw.strip()[0]
+        if out: out.append(" " if first.islower() or first in "\u2022,;&(" or _WRAP_END.search(last) else "\n")
+        out.append(line); last = line
+    return "".join(out)
+
+
 def departed(text, name):
     """The words on this page saying this person has left or is leaving the post, or ''. 'Jane Doe, the CEO, stepped down', 'former CEO Jane Doe', 'succeeding Jane Doe'.
     A later page may say otherwise, so this holds a row back for a person to look at, nothing more."""
-    low = fold(text)
+    low = _fold_lines(text)
+    def page_words(start, end):
+        """The page's own words from there to there in the folded text, a sentence cut short ended at a whole word."""
+        at, end = fold_at(text), min(end, len(low))
+        if low[end:end + 1].isalnum() and low[end - 1].isalnum(): end = max(low.rfind(" ", start, end), start + 1)
+        return " ".join(text[at[start]:at[end]].split())[:200].rstrip(' ,;:"”')
     for m in name_regex(name).finditer(low):
         head, tail = low[max(0, m.start() - 70):m.start()], low[m.end():m.end() + 140]
+        *above, line = head.rsplit("\n", 2)[-2:] if "\n" in head else [head]   # the line above is another matter: "Past Experience" over a name in a profile
+        own = re.match(r"(?:,?\s*['\u2019]\d\d)?(?:\n|\Z)", tail)   # a class year may follow the name
+        alone = own and _HONOUR.fullmatch(line)
+        if alone and above and above[0] in ("in memoriam", "obituary"): line = above[0] + " " + line   # a heading over the name
+        if alone:   # a name alone on its line: the next line is that person's, if it opens with their post or with "Retired"
+            card = _LEFT_AFTER.match(" " + tail[own.end():])
+            if card and (not card.group("between").strip() or _POST_IN.search(card.group("between"))): tail = " " * own.end() + tail[own.end():]
         said = re.split(r"[.!?\n]", tail)[0]
-        if re.search(r"\b(?:late|in memoriam|obituary|remembering)\b", head.rsplit("\n", 1)[-1]) or (re.search(r"\b(?:died|passed away)\b", said) and not re.search(r"\b(?:said|says|her|his|their|whose|after|when)\b", said)):
-            return " ".join((head.rsplit("\n", 1)[-1] + low[m.start():m.end()] + said).split())[:200]
+        if _LATE.search(line) or (re.search(r"\b(?:died|passed away)\b", said) and not re.search(r"\b(?:said|says|her|his|their|whose|after|when)\b", said)):
+            return " ".join((line + low[m.start():m.end()] + said).split())[:200]
         after = _LEFT_AFTER.match(tail)
+        if after and re.search(r"\w\s*[(\u2013\u2014-]\s*$", after.group("between")):
+            at = fold_at(text)
+            if _someone_elses(line, text[at[m.end()]:at[m.end() + after.end("between")]]): after = None
         # "Jane Doe succeeded Bob Roe, who stepped down" is about Bob.
         if after and not re.search(r"\b(?:after|succeed\w*|replac\w*|from|following|when|said|says|became|joined|appointed|named)\b", after.group("between")):
-            return " ".join(text[m.start():m.end() + after.end()].split())[:200]
+            return page_words(m.start(), m.end() + max(after.end(), len(said)))   # to the sentence's end: from which post
         if re.match(r"\s*,\s*" + _LEFT_TITLE, tail):
-            return " ".join(text[m.start():m.end() + 60].split())[:200]
-        line = head.rsplit("\n", 1)[-1]  # the line above is another matter: "Past Experience" over a name in a profile
+            stop = low.find("\n", m.end() + 3, m.end() + 60)
+            return page_words(m.start(), stop if stop > 0 else m.end() + 60)
         before = re.search(_LEFT_TITLE + "(" + _ROLE_WORDS + ")$", line)
+        if before and re.search(r"\b(?:for|of|to|at|the|under|with)\s+(?:(?:sir|dame|lord|lady|dr|mr|mrs|ms|prof|professor)\.?\s+)?$", before.group(1)): before = None   # "former head of policy for Jane Doe"
+        if before and _in_a_list(text, m.start() - len(line) + before.start(), tail): before = None
         if (before and _POST_IN.search(before.group(1))) or re.search(_SUCCEEDS + "$", line):
             return " ".join(line.split()[-8:] + [name])[:200]
     return ""

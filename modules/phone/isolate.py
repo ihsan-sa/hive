@@ -115,8 +115,10 @@ class Clean:
     def swap(self, at, a):
         """The sound since sample `at` was another copy of the same moments: a. Nothing is cleaned until a new stream has heard that one."""
         with self.cv:
-            if self.wish is None or at + len(a) != self.have: return
-            k = at - self.base; self.raw = self.np.concatenate([self.raw[:max(0, k)], a[max(0, -k):]]); self.st, self.off_at = None, time.time(); self.take(self.wish)
+            if at + len(a) != self.have: return
+            k = at - self.base; self.raw = self.np.concatenate([self.raw[:max(0, k)], a[max(0, -k):]])
+            if self.wish is None: return
+            self.st, self.off_at = None, time.time(); self.take(self.wish)
 
     def mic(self, i, j):
         """What get(i, j) was cleaned from."""

@@ -186,9 +186,10 @@ def photos(strokes):
 
 
 def status():
-    """What the run ends with. Once told to stop, later signals are held back: Python puts the default handling back as it shuts down, and one would kill us there."""
+    """What the run ends with. Once told to stop, later signals are ignored: Python puts the default handling back as it shuts down, and one would kill us there.
+    Holding them back isn't enough: that covers this thread only, and a reader's thread that is done may not be gone yet."""
     if not ENDING: return 0
-    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+    for x in SIGNALS: signal.signal(x, signal.SIG_IGN)   # Python leaves an ignored signal ignored on its way out
     return 128 + ENDING[0]
 
 
