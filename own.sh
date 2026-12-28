@@ -1,6 +1,6 @@
 # Sourced by run-vm.sh (MODE=own) on the host: the Hive inside an ordinary account, over real SSH logins and logouts,
 # with linger on and off, and the report timer firing by itself. No sudo for that account, no logins, public log.
-fail=0
+set +e; fail=0
 ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }; note() { echo "--   $1"; }
 SITE="${HIVE_SITE:-https://hive.ihsan.cc}"
 P=("${S[@]/tester@127.0.0.1/person@127.0.0.1}")
