@@ -229,6 +229,9 @@ export default {
   "How to set it up": "Cara menyiapkannya",
   "Paste the link": "Tempel tautannya",
   "Paste the token": "Tempel tokennya",
+  "Paste the webhook address": "Tempel alamat webhook",
+  "Paste the API key": "Tempel kunci API",
+  "https://…/basic.ics": "https://…/basic.ics",
   "Paste it first.": "Tempel dulu.",
   "Saved. It can't be shown again.": "Tersimpan. Tidak dapat ditampilkan lagi.",
   // connectors.json: the labels that are words, not names

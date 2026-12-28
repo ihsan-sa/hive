@@ -2,7 +2,7 @@
 import collections, concurrent.futures as cf, csv, html, datetime as dt, functools, itertools, json, os, re, shlex, statistics as st, subprocess, threading, time, unicodedata, urllib.parse
 from pathlib import Path
 from . import engines, extract, fetcher, net, people, place
-from .extract import PEOPLE_PAGE, canonical, domain_of, fold, registrable
+from .extract import PEOPLE_PAGE, canonical, domain_of, fold, fold_at, registrable
 from .store import now, safe_row
 
 
@@ -293,8 +293,8 @@ def judge_rows(cmd, rows, results, cols, case, workers=4):
     return len(ask)
 
 
-def verify_csv(path, case, out=None, find=False, cols=None, domains=None, workers=4, llm=None, fit=None):
-    """Check every row of a CSV against its page and write it back with check_ columns. fit is the text of a brief: the llm command then also says for each row whether it fits (see fit.py)."""
+def verify_csv(path, case, out=None, find=False, cols=None, domains=None, workers=4, llm=None, fit=None, live=None):
+    """Check every row of a CSV against its page and write it back with check_ columns. fit is the text of a brief: the llm command then also says for each row whether it fits (see fit.py). live, a list, gets a function that writes and returns what is checked so far: a time limit needs it."""
     with open(path, newline="", encoding="utf-8-sig") as f:
         rd = csv.DictReader(f)
         fields, rows = list(rd.fieldnames or []), list(rd)
@@ -302,28 +302,39 @@ def verify_csv(path, case, out=None, find=False, cols=None, domains=None, worker
     c = {k: find_col(fields, k, (cols or {}).get(k)) for k in COLS}
     if not c["name"]: raise SystemExit(f"research: no name column found. Columns: {', '.join(fields)}. Name it with --name.")
     if not c["url"] and not find: raise SystemExit(f"research: no URL column found. Looked for: {', '.join(COLS['url'])}. Name it with --url, or pass --find to search for pages.")
-    with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-        results = list(ex.map(lambda r: verify_row(r, case, c, find, domains), rows))
-    new = ["check_status", "check_url", "check_quote", "check_via", "check_page_date", "check_read_on", "check_note"]
-    for b, _ in results: b["note"] = "; ".join(x for x in (b["note"], year_old_note(b)) if x)
-    for r, (b, _) in zip(rows, results):
+    dest = out or str(Path(path).with_suffix("")) + ".checked.csv"
+    results, asked, fits = [None] * len(rows), not llm, None
+    def one(i):
+        r = rows[i]; b, _ = verify_row(r, case, c, find, domains)
         page = (case.page_at(b["url"]) if b["url"] else None) or {}
-        b["note"] = "; ".join(x for x in (b["note"], place.place_note(r, r.get(c["org"] or "", ""), page.get("text"))) if x)
-    if llm: judge_rows(llm, rows, [b for b, _ in results], c, case, workers)
-    for r, (b, tries) in zip(rows, results):
-        r.update(check_status=b["status"], check_url=b["url"], check_quote=b["quote"], check_via=b["via"], check_page_date=b["page_date"], check_read_on=b["as_of"], check_note=b["note"])
+        b["note"] = "; ".join(x for x in (b["note"], year_old_note(b), place.place_note(r, r.get(c["org"] or "", ""), page.get("text"))) if x)
+        results[i] = b
+    def write(stopped=""):
+        # Called from a signal handler when stopped, so nothing here may wait for a lock: no reads from the case.
+        new = ["check_status", "check_url", "check_quote", "check_via", "check_page_date", "check_read_on", "check_note"]
+        for r, b in zip(rows, results):
+            if b is None: b = {"status": "unchecked", "note": f"{stopped} came before this row was checked"}
+            elif not asked and b["status"] in ("partial", "secondary"): b = {**b, "note": "; ".join(x for x in (b["note"], f"{stopped} came before the model had judged it") if x)}
+            r.update(check_status=b["status"], check_url=b.get("url", ""), check_quote=b.get("quote", ""), check_via=b.get("via", ""), check_page_date=b.get("page_date", ""), check_read_on=b.get("as_of", ""), check_note=b["note"])
+            if fit and fits is None: r.update(check_fit="", check_fit_note=f"{stopped} came before the model had judged the fit")
+        if fit:
+            from . import fit as fitting
+            new += fitting.COLS
+        with open(dest, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=fields + [n for n in new if n not in fields], extrasaction="ignore")
+            w.writeheader(); w.writerows(map(safe_row, rows))
+        done = {} if c["url"] else {"warning": f"no column holds the title page, so no row's own page was read. Looked for: {', '.join(COLS['url'])}. Columns: {', '.join(fields)}. Name it with --url."}
+        if stopped: done["stopped"] = stopped
+        done |= {"rows": len(rows), "counts": dict(collections.Counter(r["check_status"] for r in rows)), "out": dest, "problems": [{"name": r.get(c["name"]), "status": r["check_status"], "note": r["check_note"]} for r in rows if r["check_status"] != "verified" or r["check_note"]]}
+        if fit: done.update(fit=fits or {}, not_fits=[{"name": r.get(c["name"]), "fit": r["check_fit"], "note": r["check_fit_note"]} for r in rows if r["check_fit"] != "fits"])
+        return done
+    if live is not None: live.append(write)
+    with cf.ThreadPoolExecutor(max_workers=workers) as ex: list(ex.map(one, range(len(rows))))
+    if llm: judge_rows(llm, rows, results, c, case, workers); asked = True
     if fit:
         from . import fit as fitting
-        fits = fitting.fit_rows(llm, fit, rows, [b for b, _ in results], c, case)
-        new += fitting.COLS
-    dest = out or str(Path(path).with_suffix("")) + ".checked.csv"
-    with open(dest, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=fields + [n for n in new if n not in fields], extrasaction="ignore")
-        w.writeheader(); w.writerows(map(safe_row, rows))
-    done = {} if c["url"] else {"warning": f"no column holds the title page, so no row's own page was read. Looked for: {', '.join(COLS['url'])}. Columns: {', '.join(fields)}. Name it with --url."}
-    done |= {"rows": len(rows), "counts": dict(collections.Counter(r["check_status"] for r in rows)), "out": dest, "problems": [{"name": r.get(c["name"]), "status": r["check_status"], "note": r["check_note"]} for r in rows if r["check_status"] != "verified" or r["check_note"]]}
-    if fit: done.update(fit=fits, not_fits=[{"name": r.get(c["name"]), "fit": r["check_fit"], "note": r["check_fit_note"]} for r in rows if r["check_fit"] != "fits"])
-    return done
+        fits = fitting.fit_rows(llm, fit, rows, results, c, case)
+    return write()
 
 
 WEAK_SIGNAL_HOST = re.compile(r"^(?:careertraining|ed2go|libguides|guides|catalog|bulletin|courses?)\b|\.(?:ed2go|libguides)\.|^ed2go|(?:^|\.)ratemyprofessors?\.", re.I)   # guides.<college>.edu is LibGuides on the college's own host: one run took VPCC's library help guide ('AI slop ... Let us help you', undated) as a workforce head's org signal ahead of its dated AI-seminar story, and held him
@@ -6529,8 +6540,9 @@ class Hunt:
         text = page.get("text") or ""
         near = people.name_regex(per["name"])
         low = fold(text)
+        at = fold_at(text) if near.search(low) else []   # an accent or a blank line above the name moved the window off it
         for m in near.finditer(low):
-            win = text[m.start():m.end() + 260]
+            win = text[at[m.start()]:at[m.end()] + 260]
             for o in self.pattern.finditer(win):
                 o = strip_programme(re.sub(r"^(?:The|At|From|In|Of|By|And|For|With|How|Why)\s+", "", " ".join(o.group(0).split())))
                 if len(o.split()) >= 2 and not not_an_org(o): return next((x for x in self.orgs if people.names_org(x, o) and people.names_org(o, x)), o)
@@ -6544,7 +6556,7 @@ class Hunt:
                 if 2 <= len(seg.split()) <= 6 and (label_names(seg, reg) or label in re.findall(r"[a-z0-9]+", fold(seg).lower())): return seg
         if (m := re.match(r"((?:[A-Z][A-Za-z]*[A-Z]|[A-Z]{2,})(?:\s+[A-Z][a-z]+)?)['\u2019]s\s", per["title"])): return m.group(1)  # "SUNY Poly's assistant vice president": the college by the short name the page gives it; people_first keeps it only if that name finds a .edu site
         for m in near.finditer(low):
-            got = re.match(r"[^.;\n]{0,160}?\bat\s+(?:the\s+)?([A-Z][A-Za-z]*[A-Z])\b(?!\s+[A-Z][a-z])", text[m.end():m.end() + 200])  # "Alex Doe, director of Career Services and Workforce Development at UNLV": an acronym the college pattern can't read
+            got = re.match(r"[^.;\n]{0,160}?\bat\s+(?:the\s+)?([A-Z][A-Za-z]*[A-Z])\b(?!\s+[A-Z][a-z])", text[at[m.end()]:at[m.end()] + 200])  # "Alex Doe, director of Career Services and Workforce Development at UNLV": an acronym the college pattern can't read
             if got and 3 <= len(got.group(1)) <= 8 and acronym_org(got.group(1)): return got.group(1)
         return ""
 

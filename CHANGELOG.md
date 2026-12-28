@@ -6,7 +6,14 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-28
 
+- When an agent saves a web search to a `.json` file or pipes it into a JSON reader, it now gets JSON even if it forgot to ask for it. Before, those searches were lost. This works on Linux, also when the reader is started as `python3 -Ic`.
+- A search run from a script with a time limit now gives the results it has before the time runs out.
+- Checking a list of people with a time limit now keeps the rows it checked before the time ran out, and marks the rest as unchecked. Before, all of it was lost.
 - When an agent writes a document's name without its folder, such as `report.pdf`, you can now open it from the message, as long as the agent's recent commands point to exactly one such file. This covers Markdown, PDF, CSV, text and HTML files.
+- A web search now leaves out Bing's pages when none of them has a word of what was searched, and says how many it left out. Before, a search for a chip could come back with Gmail help pages.
+- When a check of a person says they left the job, it now quotes the right words from the page. Before, accents and blank lines higher up the page could shift the quote to something unrelated. Lead hunts had the same slip when they read a person's college from a news page.
+- When a check of a person says they left the job, it no longer takes that from the next person in a list. Before, "Bob Roe, retired" on the line below could mark Jane Doe as gone. "Ex-Officio" no longer counts as having left either.
+- The same check no longer mixes up people on one line. Before, "Ann Poe (retired)" at the end of a list could mark Jane Doe as gone, and "in late 2021" could read as a death. Page headings such as "Recent Posts" are no longer taken for names.
 
 ## Knowledge is called Memory now, 2026-12-27
 

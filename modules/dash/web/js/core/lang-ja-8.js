@@ -229,6 +229,9 @@ export default {
   "How to set it up": "設定方法",
   "Paste the link": "リンクを貼り付け",
   "Paste the token": "トークンを貼り付け",
+  "Paste the webhook address": "ウェブフックのアドレスを貼り付け",
+  "Paste the API key": "APIキーを貼り付け",
+  "https://…/basic.ics": "https://…/basic.ics",
   "Paste it first.": "先に貼り付けてください。",
   "Saved. It can't be shown again.": "保存しました。再表示はできません。",
   // connectors.json: the labels that are words, not names

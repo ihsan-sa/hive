@@ -2770,6 +2770,20 @@ dialog.rc-rail[open]{display:flex;flex-direction:column;gap:var(--s2)}
 .ph-call[hidden],.ph-rings[hidden]{display:none}
 /* an open menu or popover sits in the top bar's or bottom nav's stacking context (z 30/50), below the card's 60: step the card and rings under it while one is open (UI test round 18) */
 html[data-has-menu] body :is(.ph-call,.ph-rings){z-index:1}
+/* In a chat that corner is the message box's: the card hid all of it on a phone and Send on most desktops. Under 1640 px it sits below the chat's head, with fewer words on a
+   low screen or with the phone's keyboard up; from there to 1783 px it stays in the corner, narrow enough to fit beside the box. On a phone held sideways it is one strip at
+   the very top: who, Mute, Hang up (test/drive_call_box.mjs) */
+@media (max-width:1783px){html[data-has-thread] .ph-call{width:calc(50vw - 532px)}}
+@media (max-width:1639px){html[data-has-thread] .ph-call{top:calc(var(--bar-h,56px) + 98px);bottom:auto;width:min(360px,calc(100vw - 32px))}
+  html[data-has-thread] .ph-lines{max-height:clamp(44px,calc(100vh - 640px),180px)}}
+body[data-kb=open] .ph-call .ph-lines{max-height:44px}
+/* The chats' start page has its box at the bottom on a phone only */
+@media (max-width:699px){html[data-has-maincm] .ph-call{top:calc(var(--bar-h,56px) + 98px);bottom:auto;width:min(360px,calc(100vw - 32px))}
+  html[data-has-maincm] .ph-lines{max-height:clamp(44px,calc(100vh - 640px),180px)}}
+@media (max-height:520px){html:is([data-has-thread],[data-has-maincm]) .ph-call{top:4px;bottom:auto;width:min(360px,calc(100vw - 32px));padding:4px 12px}
+  html:is([data-has-thread],[data-has-maincm]) .ph-call:not([hidden]){display:flex;align-items:center;gap:12px}
+  html:is([data-has-thread],[data-has-maincm]) .ph-call .ph-top{flex:1;min-width:0}
+  html:is([data-has-thread],[data-has-maincm]) .ph-call :is(.ph-lines,.ph-mic,.ph-speed){display:none}}
 .ph-top,.ph-ring{display:flex;align-items:center;gap:12px}
 .ph-ring{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--e2);padding:12px 14px}
 .ph-ring>div{flex:1;min-width:0}

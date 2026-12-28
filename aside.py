@@ -20,6 +20,7 @@ from pathlib import Path
 
 STATE = Path(os.environ.get("HOME", str(Path.home()))) / ".hive"
 HOLD_S = 14400     # a holder that nobody ends goes by itself
+RENEW_S = 7200     # a run still at work gets a new holder at this age: 323 of 27,588 runs outlast HOLD_S, and from then on no command of theirs could be moved
 MIN_S = 5          # a command younger than this ends on its own about as soon
 WAIT_S = 8         # `hive wait` returns by itself when a post lands
 INTERRUPT_S = 6    # after the person's Interrupt, which ends the command: only what that could not end is moved
@@ -74,17 +75,23 @@ def alive(pid, start):
     except OSError: return False
     return f[0] != "Z" and f[19] == start
 
+def holder(name, w):
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HIVE_HOLDS": name}
+    return subprocess.Popen(["sleep", str(HOLD_S)], stdin=w, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, cwd="/", start_new_session=True)
+
+def note(name, rec):
+    folder().mkdir(parents=True, exist_ok=True)
+    f = folder() / f"{name}.json"; tmp = f.with_name(f".{name}.tmp"); tmp.write_text(json.dumps(rec)); os.replace(tmp, f)
+
 def hold(name, w, pid, out):
     """Hand the write end `w` of run `pid`'s input to a holder and note it. `w` is closed here whatever happens, so if there is no holder the
     run reads its message and then the end of its input, like any other. Never raises."""
     p = None
     try:
         end(name)   # one left from an earlier run of this name
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HIVE_HOLDS": name}
-        p = subprocess.Popen(["sleep", str(HOLD_S)], stdin=w, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, cwd="/", start_new_session=True)
+        p = holder(name, w)
         rec = {"name": name, "pid": p.pid, "start": start_of(p.pid), "ino": os.fstat(w).st_ino, "run": pid, "run_start": start_of(pid), "out": str(out), "at": time.time()}
-        folder().mkdir(parents=True, exist_ok=True)
-        f = folder() / f"{name}.json"; tmp = f.with_name(f".{name}.tmp"); tmp.write_text(json.dumps(rec)); os.replace(tmp, f)
+        note(name, rec)
         kids[p.pid] = p; seen[name] = Seen(out, 0)
         return True
     except Exception:
@@ -94,19 +101,40 @@ def hold(name, w, pid, out):
         return False
     finally: shut((w,))
 
+def renew(name, h, t):
+    """A new holder for a run that works on, before the old one goes by itself. The new one takes the pipe over first, so the input never closes
+    in between. Returns the note as it is now; when it can't be done, the old holder stays and the next pass tries again."""
+    if t - (h.get("held") or h.get("at") or t) < RENEW_S or not alive(h["pid"], h.get("start")): return h
+    fd = p = None
+    try:
+        fd = os.open(f"/proc/{h['pid']}/fd/0", os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        if os.fstat(fd).st_ino != h.get("ino"): return h
+        p = holder(name, fd); new = {**h, "pid": p.pid, "start": start_of(p.pid), "held": t}
+        note(name, new)
+    except Exception:
+        if p: p.kill(); p.wait()
+        return h
+    finally:
+        if fd is not None: os.close(fd)
+    kids[p.pid] = p; drop(h)
+    return new
+
 def end(name):
     """Close a run's input: its holder ends, and the note goes."""
     f = folder() / f"{name}.json"; seen.pop(name, None)
     try: h = json.loads(f.read_text())
     except FileNotFoundError: return
     except (OSError, ValueError): h = {}
+    drop(h); f.unlink(missing_ok=True)
+
+def drop(h):
+    """End the holder that note `h` names."""
     if h.get("pid") and alive(h["pid"], h.get("start")):
         try: os.kill(h["pid"], signal.SIGKILL)
         except OSError: pass
     if (p := kids.pop(h.get("pid"), None)):
         try: p.wait(timeout=2)
         except subprocess.TimeoutExpired: pass
-    f.unlink(missing_ok=True)
 
 def send(h, o):
     """One line on a run's input, through its holder. False if it can't be: the holder is gone, or the pipe is full."""
@@ -176,8 +204,9 @@ def epoch(at):
     return (d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)).timestamp()
 
 def step(waiting, log, t=None):
-    """Once a pass. waiting(name) -> the person's posts not yet handed to that run. Returns the names whose command was just asked for: nothing
-    else may stop that command meanwhile (starter.stop_wait_loops ends a wait loop, and what stands after it in the command is lost)."""
+    """Once a pass. waiting(name) -> the person's posts not yet handed to that run. Returns the names whose command was just asked for,
+    or was moved and whose call is still open (the hook runs for some 6 s then): nothing else may stop that command meanwhile (starter.stop_wait_loops
+    ends a wait loop, and what stands after it in the command is lost; a8217 and a9678 lost a moved command that way, 26 Dec)."""
     t, busy = time.time() if t is None else t, set()
     try: files = sorted(folder().glob("[!.]*.json"))
     except OSError: return busy
@@ -194,6 +223,8 @@ def step(waiting, log, t=None):
                 if s.asked: log(event="aside_moved", name=n, post=s.post, call=i, n=s.tries)   # not after a restart, which reads old answers again
             if s.done: end(n); continue
             if not s.calls and t - max(s.grew, h.get("at") or 0) > QUIET_S: log(event="aside_closed", name=n, why="quiet"); end(n); continue
+            h = renew(n, h, t)
+            if any(i in s.calls for i in s.moved): busy.add(n)
             cmds = front(s)
             if not cmds: continue
             ps = waiting(n)

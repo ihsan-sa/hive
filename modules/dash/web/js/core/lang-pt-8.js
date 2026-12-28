@@ -229,6 +229,9 @@ export default {
   "How to set it up": "Como configurar",
   "Paste the link": "Cole o link",
   "Paste the token": "Cole o token",
+  "Paste the webhook address": "Cole o endereço do webhook",
+  "Paste the API key": "Cole a chave de API",
+  "https://…/basic.ics": "https://…/basic.ics",
   "Paste it first.": "Cole primeiro.",
   "Saved. It can't be shown again.": "Salvo. Não pode ser mostrado de novo.",
   // connectors.json: the labels that are words, not names

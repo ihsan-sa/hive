@@ -464,6 +464,17 @@ def merge(lists, n=30, rrf=60, q=""):
     return sorted(best.values(), key=lambda e: -e["score"])[:n]
 
 
+def drop_unrelated(q, hits):
+    """(hits, note). Bing's feed sometimes answers with pages about something else entirely (mail help for a microcontroller). When not one page that only it gave has any word of the query, quoted words counted singly, they are left out and the note says so. One such page with a word keeps them all: a college's own staff page may not carry its full quoted name.
+    A site: search is left alone, since its hits are on the asked site whatever they say. With nothing else found the pages stay, and the note warns."""
+    _, words, sites = parse_query(q.replace('"', " "))
+    only = [h for h in hits if h["sources"] == ["bing"]]
+    if sites or not words or not only or any(relevance(" ".join(words), h["title"], h["snippet"], h["url"]) for h in only): return hits, ""
+    why = f"{len(only)} page{'s' * (len(only) != 1)} that only Bing gave had none of the search's words in the title, snippet or address"
+    rest = [h for h in hits if h["sources"] != ["bing"]]
+    return (rest, "left out: " + why) if rest else (hits, "likely unrelated, kept because nothing else was found: " + why)
+
+
 FULL_FIT = 0.25  # the share of the query's words a result needs before its engines' rank alone decides
 
 

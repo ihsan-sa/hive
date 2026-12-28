@@ -229,6 +229,9 @@ export default {
   "How to set it up": "설정 방법",
   "Paste the link": "링크 붙여넣기",
   "Paste the token": "토큰 붙여넣기",
+  "Paste the webhook address": "웹훅 주소 붙여넣기",
+  "Paste the API key": "API 키 붙여넣기",
+  "https://…/basic.ics": "https://…/basic.ics",
   "Paste it first.": "먼저 붙여 넣으세요.",
   "Saved. It can't be shown again.": "저장했습니다. 다시 표시할 수 없습니다.",
   // connectors.json: the labels that are words, not names

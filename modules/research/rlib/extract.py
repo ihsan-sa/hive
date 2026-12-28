@@ -329,6 +329,17 @@ def fold(s):
     return " ".join("".join(c for c in s if not unicodedata.combining(c)).casefold().replace("’", "'").split())
 
 
+def fold_at(s):
+    """Where each character of fold(s) stands in s, and len(s) last. fold drops accents and joins spaces, so a place in the folded text is another place in the page."""
+    at, gap = [], None
+    for i, c in enumerate(s or ""):
+        for d in "".join(x for x in unicodedata.normalize("NFKD", c) if not unicodedata.combining(x)).casefold():
+            if d.isspace(): gap = i if gap is None else gap; continue
+            if gap is not None and at: at.append(gap)
+            gap = None; at.append(i)
+    return at + [len(s or "")]
+
+
 INSTITUTION_DOC = re.compile(r"\b(?:strategic plan|board (?:(?:of )?(?:regents|trustees|governors|directors) )?(?:(?:regular|special) )?(?:books?|packets?|minutes|agendas?|meeting minutes|reports?)|annual reports?|master plan|fact ?book|self[ -]?study|accreditation report|president(?:s| s) reports?)\b")   # a whole college's plan, board book or report: Moraine Valley's 2025-2030 Strategic Plan (workforce head A) and Oakton's September 2026 board book (an executive), both WEAK in a review; a board of regents' or trustees' minutes too (Tulsa CC's April 2024 minutes stood undated as workforce head B's signal); a president's report too: Central Piedmont's September 2026 one verified its workforce AVP on its college-wide acceptable use policy for AI, a passage that names neither her nor her unit; a president's board report too: Foothill's "Board Reports" page ran a teacher-training AI item beside a workforce item that thanks workforce head D (workforce VP), and the AI words of one item stood as her signal
 def institution_doc(url, title=""):
     """The words that make a page a whole-institution document (INSTITUTION_DOC, read in its title and its address), or ''."""

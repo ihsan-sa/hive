@@ -93,6 +93,15 @@ html[data-look=a] .sa .conn-name{font-size:var(--fs-small)}
 html[data-look=a] .sa .conn-kind,html[data-look=a] .sa .conn-head:has(>.conn-kind)+.conn-line{display:none}   /* only a connector's blurb: a saved site's sign-in date and a shop's model stay */
 html[data-look=a] .sa .conn-needs{font-size:var(--fs-meta);color:var(--ink-3)}
 html[data-look=a] .sa .conn-needs .conn-step{font-weight:400}
+html[data-look=a] .sa .conn-head>.sw{margin-left:0}   /* the head spreads its two ends, so a state that drops to a second line starts under the name */
+/* a narrow column (a phone, or a tablet with the sidebar out): the name and the state share the first line, the links and a module's
+   text go under it. The width is the app's own, not a container on the list: that would switch on every unnamed (max-width:640px) rule inside it at desktop size. */
+@container app (width < 960px){
+  html[data-look=a] .sa .conn-in>.conn-head{grid-column:1/-1}
+  html[data-look=a] .sa .conn-in>.conn-acts{grid-column:1/-1;grid-row:auto;justify-self:start;flex-wrap:wrap;gap:2px var(--s4)}
+  html[data-look=a] .sa .mod-row{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}
+  html[data-look=a] .sa .mod-about{grid-column:1/-1;grid-row:2}
+}
 
 /* Advanced: rows that open, the chevron at the far end */
 html[data-look=a] .sa .sa-folds{display:grid;grid-template-columns:minmax(0,1fr)}

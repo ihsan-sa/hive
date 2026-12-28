@@ -287,9 +287,10 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
         later = {}
         for r in reversed(rows):
             if r["thread"] in EACH_STANDS: continue
-            w, seen = set(norm(matter(r["step"][0])).split()), later.setdefault(r["thread"], [])
-            r["repeat"] = any(len(w & o) / max(1, len(w | o)) > SAME_WORDS for o in seen)
-            seen.append(w)
+            w, yes, seen = set(norm(matter(r["step"][0])).split()), r["step"][1], later.setdefault(r["thread"], [])
+            # two approvals of different lines are two, as in restates: "press Approve on the line below by 30 December" stood under both 12281204925d and 122812045311
+            r["repeat"] = any(len(w & o) / max(1, len(w | o)) > SAME_WORDS and not (yes and y and yes[0] != y[0]) for o, y in seen)
+            seen.append((w, yes))
     out, closed, pending = [], closed_for_yous(), pending_approvals()
     for r in rows:
         if str(r["post"]) in pending: r["approval"] = True   # view_rule: a Done bar doesn't answer it

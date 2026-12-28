@@ -853,6 +853,7 @@ function connectorsSection(ctx) {
   const row = x => {
     const [key, word] = CONN_STATE[x.state] || CONN_STATE.off;
     const box = x.secret && !x.two_way && !x.link && can("secrets") && x.state !== "on" && !(x.shared && x.saved);   // a shared secret (Telnyx: the phone line's key) is never replaced from here
+    const cal = x.name === "arm-calendar", hook = x.name === "conn-teams" || x.name === "conn-googlechat", sms = x.name === "conn-sms";   // what the paste box asks for
     return h("li", { class: "lr conn-row", "data-key": x.name, "data-state": x.state },
       h("div", { class: "lr-in conn-in" },
         h("div", { class: "conn-head" },
@@ -865,7 +866,7 @@ function connectorsSection(ctx) {
           x.link ? button(x.name === "conn-ntfy" ? "Open Phone alerts" : "Open Push notifications", null, { size: "s", href: href("settings", saOn() && x.link === "this-device" ? "notifications" : x.link) }) : null,
           x.readme && h("a", { class: "conn-readme", href: x.readme, target: "_blank", rel: "noreferrer noopener" }, "How to set it up")),
         box ? h("form", { class: "frow conn-paste", onsubmit: e => { e.preventDefault(); paste(x); } },
-          h("div", { class: "frow-grow" }, field(x.can_finish_here ? "Paste the link" : "Paste the token", input({ type: "password", autocomplete: "new-password", value: F2[x.name] || "", placeholder: x.secret, oninput: (e, n) => { F2[x.name] = n.value; } }))),
+          h("div", { class: "frow-grow" }, field(x.can_finish_here ? "Paste the link" : hook ? "Paste the webhook address" : sms ? "Paste the API key" : "Paste the token", input({ type: "password", autocomplete: "new-password", value: F2[x.name] || "", placeholder: cal ? "https://…/basic.ics" : null, oninput: (e, n) => { F2[x.name] = n.value; } }))),
           button("Save", null, { type: "submit", size: "s", busy: F.busy["conn-" + x.name] })) : null,
         x.shared ? h("p", { class: "conn-shared muted" }, x.saved ? "Its key is saved. The phone line uses the same key, so it isn't changed from here: use Secrets." : "The phone line uses this key too: saving it here changes the phone line's key.") : null,
         msg("conn-" + x.name)));

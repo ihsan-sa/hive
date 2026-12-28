@@ -213,6 +213,8 @@ def unowned_items(items, t=None, after_s=UNOWNED_S):
     for e in open_items(items):
         if e.get("status") != "open" or e.get("owner") or e.get("kind") == "direction": continue
         when = e.get("when") or e.get("at")
+        # Back from a hold or an owner: ownerless only since then, not since it was asked (k3347 tripped the watchdog 13 s after its hold ended, 2026-12-28).
+        if when and e.get("status_at") and e["status_at"] != e.get("at"): when = max(when, e["status_at"], key=dt.datetime.fromisoformat)
         if when and (t - dt.datetime.fromisoformat(when)).total_seconds() >= after_s: out.append(e)
     return sorted(out, key=lambda e: e.get("when") or e.get("at") or "")
 
