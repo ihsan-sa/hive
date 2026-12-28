@@ -1726,5 +1726,6 @@ def main(argv=None):
     p = sp.add_parser("stats"); p.add_argument("--since", default="24h"); p.add_argument("--json", action="store_true"); p.add_argument("--by", choices=["provider"], help="delivery per provider, person-woken and agent-woken apart"); p.set_defaults(f=cmd_stats)
     a = ap.parse_args(argv); a.f(a)
     if a.cmd == "grade" and not a.dry: subprocess.run([sys.executable, "-I", str(Path(__file__).parent / "progress.py"), "autojudge"], capture_output=True)  # the same hour's other scoring: changes whose check is due
+    if a.cmd == "grade" and not a.dry: subprocess.run([sys.executable, "-I", str(Path(__file__).parent / "daylook.py"), "tick"])   # the person's runs, read again a day later (config.json "day_look")
 
 if __name__ == "__main__": main()

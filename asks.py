@@ -17,6 +17,8 @@ direction: never done, listed by `hive asks directions`, and written to ~/kb/dir
   hive asks hold|person|drop ID --why ...   held by kb/priorities.md | waits on the person | withdrawn or merged
   hive asks reopen ID [--owner NAME] --why  the hold or wait is over: open again, for someone to own (owned at once with --owner) (check lists set-aside asks whose reason may have lapsed)
   hive asks show ID
+  hive asks about WORDS [--all] [--json]    what the person has asked for about one thing, finished or not: read it before you make a new version of it
+                                          or a second one like it. Every word has to be in the ask; `chats` finds threads and conversations too
   hive asks directions [--write]            standing guidance; --write refreshes ~/kb/direction.md
   hive asks reconcile [IDS] [--all]         a model reads the thread of each open ask that agents have posted in since the last run and
                                           marks what they delivered (done, with the post as evidence), who owns it, or that it waits on
@@ -30,7 +32,7 @@ direction: never done, listed by `hive asks directions`, and written to ~/kb/dir
 Entry: {id "kNNNN", at, by, post, when (the post's time), thread, ask, kind, status, owner, evidence, why, done_at}.
 Statuses: open, owned, done, held, person, dropped; directions are "standing".
 """
-import argparse, datetime as dt, fcntl, importlib, json, os, re, shutil, subprocess, sys, time
+import argparse, datetime as dt, fcntl, functools, importlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # the timer runs this with -I, which leaves its own folder off the path
@@ -230,6 +232,58 @@ def cmd_list(a):
     o = open_items(items)
     print(f"-- {len(rows)} shown; {sum(1 for e in o if e.get('status') in ('open', 'owned'))} open or owned, {sum(1 for e in o if e.get('status') in WAITING)} held or waiting on the person, "
           f"{sum(1 for e in items.values() if e.get('status') == 'done')} done, {sum(1 for e in items.values() if e.get('kind') == 'direction')} directions")
+
+# --- what they asked for before, about one thing -------------------------------------------------------------------------
+# A new page or site starts without what they asked of the old one, and they have to say it again: 7 of their 44 posts that repeat an ask from 2026-12-25
+# to 12-27, and each had been asked for once and finished. `list --all` holds every ask, but nobody reads 5,000 rows, and `hive search` finds posts, not asks.
+
+ABOUT_ROWS = 60   # one read, about 3,000 tokens
+SAME = {w: "=" + g.split()[0] for g in ("chat thread conversation", "project focus foci", "memory knowledge kb", "site website webpage", "app ui interface dashboard dash gui", "phone mobile") for w in g.split()}   # one thing under several names: a page renamed since keeps what was asked of it under the old one
+SMALL = set("a an the of in on for to and or with by from at as it its is are be we our their them they this that all about new".split())
+ADDRESS = re.compile(r"\b(?:https?://)?(?:www\.)?([a-z0-9-]+)(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|ai|ca|cc)\b")
+SIGN_IN = re.compile(r"\b(?:log|sign)(?:s|ged|ed|ging|ing)?[ -]?in\b")
+
+@functools.lru_cache(None)   # the asks use the same few thousand words over and over. Never change the set it gives
+def forms(w):
+    """A word with its plain forms (`boards`, `board`; `charging`, `charg`, `charge`) and, for a thing that has several names, the name they share."""
+    out = {w}
+    if w.endswith("ies") and len(w) > 4: out.add(w[:-3] + "y")
+    elif re.search(r"(?:x|ch|sh|ss)es$", w): out.add(w[:-2])
+    elif re.search(r"[^sui]s$", w) and len(w) > 2: out.add(w[:-1])
+    for x in list(out):
+        for end in ("ing", "ed"):
+            if x.endswith(end) and len(x) - len(end) >= 3: out |= {x[:-len(end)], x[:-len(end)] + "e"}
+    return out | {SAME[x] for x in out if x in SAME}
+
+def subject(text): return re.findall(r"[a-z0-9]+", SIGN_IN.sub("login", ADDRESS.sub(r"\1 site", str(text).lower())))   # "sign in" is `login`, boards.example.com is `boards site`
+
+def about(words, items):
+    """(the asks and directions that have every one of these words, newest first; how many have each word on its own)."""
+    want = {w: forms(w) for w in subject(words) if w not in SMALL}; alone = dict.fromkeys(want, 0); rows = []
+    for e in items.values():
+        if e.get("kind") not in ("ask", "direction"): continue
+        have = set().union(*map(forms, subject(e.get("ask")))); ok = [w for w, f in want.items() if f & have]
+        for w in ok: alone[w] += 1
+        if want and len(ok) == len(want): rows.append(e)
+    return sorted(rows, key=lambda e: e.get("when") or e.get("at") or "", reverse=True), alone
+
+def cmd_about(a):
+    q = " ".join(a.words); rows, alone = about(q, ledger())
+    if a.json: print(json.dumps(rows, indent=1, ensure_ascii=False)); return
+    each = "Asks with each word alone: " + ", ".join(f"{w} {n}" for w, n in alone.items()) + "."
+    if not alone: sys.exit("Say what it's about: hive asks about chats")
+    if not rows: print(f"No ask is about {q}. " + (f"{each} Try one of them, or the word the person would use." if len(alone) > 1 else "Try the word the person would use.")); return
+    print(f"{len(rows)} ask{'s' * (len(rows) != 1)} about {q}. A new version needs what the finished ones got the old one to do, or the person has to ask again." + (f" {each}" if len(alone) > 1 else ""))
+    left = len(rows) if a.all else ABOUT_ROWS
+    for head, of in (("Always true", lambda e: e.get("kind") == "direction" and e.get("status") != "dropped"), ("Still owed", lambda e: e.get("kind") != "direction" and e.get("status") not in CLOSED),
+                     ("Finished, newest first. Where two disagree, the newest holds", lambda e: e.get("status") == "done"), ("Dropped, and why", lambda e: e.get("status") == "dropped")):
+        part = [e for e in rows if of(e)]
+        if not part: continue
+        show = part[:left]; left -= len(show)
+        print(f"\n{head} ({len(part)}):" if show else f"\n{head}: {len(part)}, not shown")
+        for e in show: print(f"  {e['id']}  {(e.get('when') or e.get('at') or '')[:10]}  {e.get('ask')}  (thread {e.get('thread') or e.get('post')})" + (f"  why: {' '.join(str(e.get('why') or 'not said').split())[:120]}" if e.get("status") == "dropped" else ""))
+        if show and len(show) < len(part): print(f"  ... {len(part) - len(show)} older ones not shown")
+    if not a.all and len(rows) > ABOUT_ROWS: print(f"\n{ABOUT_ROWS} of {len(rows)} shown. Add a word to narrow it, or `hive asks about {q} --all` for the rest.")
 
 PRIORITIES = HOME / "kb" / "priorities.md"
 
@@ -1120,6 +1174,7 @@ def main(argv=None):
     p = sp.add_parser("check"); p.add_argument("--json", action="store_true"); p.add_argument("--after", type=float, default=MOVING_S / 3600, help="hours idle")
     p.add_argument("--stale", type=float, default=STALE_S / 86400, help="days open after which an ask is listed even in a busy thread"); p.add_argument("--unowned", type=float, default=UNOWNED_S / 3600, help="hours open with no owner after which an ask is listed even in a busy thread"); p.add_argument("--limit", type=int, default=15); p.set_defaults(f=cmd_check)
     p = sp.add_parser("show"); p.add_argument("id"); p.set_defaults(f=cmd_show)
+    p = sp.add_parser("about", help="what the person has asked for about one thing, finished or not"); p.add_argument("words", nargs="+"); p.add_argument("--all", action="store_true", help=f"every row, not the first {ABOUT_ROWS}"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_about)
     p = sp.add_parser("add"); p.add_argument("--post", required=True); p.add_argument("--ask", required=True); p.add_argument("--kind", default="ask", choices=("ask", "direction")); p.add_argument("--thread"); p.set_defaults(f=cmd_add)
     p = sp.add_parser("own"); p.add_argument("id"); p.add_argument("--owner"); p.add_argument("--evidence", help="the post that shows it is agent work"); p.add_argument("--why"); p.add_argument("--after", help="the work can't start before this date (YYYY-MM-DD or YYYY-MM-DDTHH:MMZ): no check or wake until then"); p.add_argument("--thread", help="the thread the work is in, when it isn't the one the ask was made in"); p.set_defaults(f=cmd_own)
     p = sp.add_parser("done"); p.add_argument("id", nargs="+"); p.add_argument("--evidence"); p.add_argument("--why", default=""); p.add_argument("--left", help="a step still owed by the person: gets its own row"); p.set_defaults(f=cmd_closes)

@@ -153,6 +153,13 @@ def quote(m, name, v):
                       f"shipping {m.fmt(int(q['shipping']), cur)}, tax {'included' if q.get('tax_included') else m.fmt(int(q['tax']), cur)}, total {m.fmt(int(q['total']), cur)} at {shop['name']} (the titles are the shop's words)",
                       f"quote {q['id']}, good for {m.QUOTE_HOURS} h: hive buy ask --quote {q['id']} --why \"...\""])
 
+def unsaid(m, b):
+    """The post for a request that Link has and whose card never went out. One marked "over" (Link lets the shop charge more than a limit allows) is
+    ended instead, by the module's own cancel and post; else the post says how much more the shop may charge, and a yes covers that from then on."""
+    if b.get("over"): passes(m.over_limit, b["id"]); raise No("Link would let the shop charge more than the total, and that can't stand: nothing was bought, and a post says so")
+    more = f" {m.buffer_over(b, b['buffer'])}" if b.get("buffer") else ""
+    if m.post(b, f"Asking to buy {b['item']} at {b['merchant']} for {m.fmt(b['amount'], b['currency'])} (shipping and tax included).{more} Approve or decline it in your Link app. Nothing is spent unless you approve in Link.", as_="buy") is not False and more: m.told(b)
+
 def ask(m, name, v):
     qid, why = v["quote"], v["why"].strip()
     if len(why) < 20: raise No("--why: a sentence for the owner on why this is needed")
@@ -183,7 +190,7 @@ def ask(m, name, v):
     if b and b.get("status") == m.ASKING: raise No("Link gave no answer, but it may have the request: don't ask again, a post follows")
     if not b or rc != 0 and b.get("status") not in m.LIVE: raise No("Link or a rule outside refused it: nothing was asked and nothing was bought. The owner finds the reason in ~/.hive/buy-box/log")
     if b["id"] not in (m.HOME / "board.jsonl").read_text(errors="replace"):   # Link has the request, and the module stopped before its card went out
-        m.post(b, f"Asking to buy {b['item']} at {b['merchant']} for {m.fmt(b['amount'], b['currency'])} (shipping and tax included). Approve or decline it in your Link app. Nothing is spent unless you approve in Link.", as_="buy")
+        unsaid(m, b)
     return f"{b['id']}  {state(m, b)}. End your turn."
 
 def record(m, name, v):

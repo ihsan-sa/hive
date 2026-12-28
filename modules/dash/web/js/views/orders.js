@@ -7,7 +7,7 @@ import { threadHref } from "../core/router.js";
 import { block, button, empty, needFull, pageHeader, section, statusLabel } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { over, orderLink, itemLine, eachOwn } from "../ui/orderlink.js";
-import { cartBlock, cartBusy } from "../ui/ordercart.js";
+import { cartBlock, cartBusy, orderedWith, priceOf } from "../ui/ordercart.js";
 export { AD } from "../ui/orderlink.js";
 import { inChatPlace, chatLeave, chatEscape } from "./comms.js";
 
@@ -43,10 +43,11 @@ function card(o, ctx) {
   const meta = [needBy(need), o.tracking ? "tracking " + o.tracking : null, o.receipt ? "receipt " + o.receipt : null, lookA() ? null : o.agent, when]
     .filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x]);   // look A: the conversation link says where it came from; the agent's code says nothing more
   const go = eachOwn(o) ? null : orderLink(o), cart = o.cart && O.v.cart && !done;
-  return block({ title: o.shop || "Order", sub: o.total ? (cart ? `${o.total}, the agent's estimate` : o.total) : null, state: statusLabel(done ? "ended" : TONE[o.state] || "off", lookA() && !done && o.state === "waiting" ? "blocked on you" : o.state_words), key: "order-" + o.id },
+  return block({ title: o.shop || "Order", sub: o.total ? (cart ? priceOf(o) : o.total) : null, state: statusLabel(done ? "ended" : TONE[o.state] || "off", lookA() && !done && o.state === "waiting" ? "blocked on you" : o.state_words === "drafted" ? "not ordered yet" : o.state_words), key: "order-" + o.id },
     h("ul", { class: "order-items" }, (o.items || []).map(i => h("li", null, itemLine(i, o)))),
     o.why ? h("p", { class: "field-h order-note" }, o.why) : null,
     o.note ? h("p", { class: "field-h order-note" }, o.note) : null,
+    cart ? null : orderedWith(o, O.v),
     cart ? cartBlock(o, O.v, go, () => reread(ctx)) : go ? h("div", { class: "frow" }, go) : null,
     h("p", { class: "muted order-meta" }, meta, o.thread ? [meta.length ? " · " : "", h("a", { href: threadHref(o.thread) }, "conversation")] : null));
 }
@@ -68,7 +69,7 @@ function page(ctx) {
   if (!O.loading && Date.now() - O.t > (cartBusy(v) ? 2500 : 15000)) setTimeout(() => load(ctx), 0);   // re-read while the page is open
   const all = (v && v.orders) || [], open = all.filter(o => !over(o)), done = all.filter(over);
   return h("div", { class: "page", "data-width": "narrow", "data-key": "orders" },
-    pageHeader({ title: "Orders", lead: "You pay at the shop, or approve in Link. Nothing on this page pays." }),
+    pageHeader({ title: "Orders", lead: "You pay at the shop, or approve in Link, Stripe's app for paying online. Nothing on this page pays." }),
     O.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "Couldn't read the orders: " + O.err) : null,
     !v ? (O.err ? null : empty("Reading…", { kind: "loading" }))
       : !v.installed ? empty("Orders come with the buy module (hive module add buy).")

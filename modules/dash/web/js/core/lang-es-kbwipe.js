@@ -3,8 +3,8 @@
 // The server's own reasons for one note that couldn't go back, after the note's path. They come alone ("What couldn't be moved") and
 // inside "no note could go back (...)", so both read them from here.
 const WHY = [
-  [/^(.+): its folder in the knowledge base is read-only$/, "$1: su carpeta en la base de conocimiento es de solo lectura"],
-  [/^(.+): the knowledge base folder is read-only$/, "$1: la carpeta de la base de conocimiento es de solo lectura"],
+  [/^(.+): its folder in memory is read-only$/, "$1: su carpeta en la memoria es de solo lectura"],
+  [/^(.+): the memory folder is read-only$/, "$1: la carpeta de la memoria es de solo lectura"],
   [/^(.+): it is more than (\d+) folders deep$/, "$1: está a más de $2 carpetas de profundidad"],
   // a note that went back while its name in the copy couldn't be removed
   [/^(.+): it is back, but its name in the copy couldn't be removed \((.+)\)$/, "$1: ya volvió, pero no se pudo quitar su nombre de la copia ($2)"],
@@ -13,17 +13,17 @@ const WHY = [
 ];
 const why = s => { for (const [re, to] of WHY) if (re.test(s)) return s.replace(re, to); return s; };
 const SELF = {
-  "Wipe the knowledge base": "Borrar la base de conocimiento",
-  "Wipe the knowledge base…": "Borrar la base de conocimiento…",
-  "Moves every note in the knowledge base into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
-    "Mueve todas las notas de la base de conocimiento a una copia privada en esta máquina, así los agentes empiezan de nuevo sin lo que aprendieron. Tus prioridades e indicaciones permanentes se quedan. No se borra nada y una copia se puede devolver.",
+  "Wipe memory": "Borrar la memoria",
+  "Wipe memory…": "Borrar la memoria…",
+  "Moves every note in memory into a private copy on this machine, so agents start again without what they learned. Your priorities and standing directions stay. Nothing is deleted, and a copy can be put back.":
+    "Mueve todas las notas de la memoria a una copia privada en esta máquina, así los agentes empiezan de nuevo sin lo que aprendieron. Tus prioridades e indicaciones permanentes se quedan. No se borra nada y una copia se puede devolver.",
   "Copies from earlier wipes": "Copias de borrados anteriores",
   "Put back…": "Devolver…",
   "Put a copy back": "Devolver una copia",
   "Putting the notes back…": "Devolviendo las notas…",
   "Nothing was put back": "No se devolvió nada",
-  "Each note goes back where it was. A note of the same name that is in the knowledge base now stays as it is, and the one from the copy stays in the copy.":
-    "Cada nota vuelve a donde estaba. Una nota con el mismo nombre que ya está en la base de conocimiento se queda como está, y la de la copia se queda en la copia.",
+  "Each note goes back where it was. A note of the same name that is in memory now stays as it is, and the one from the copy stays in the copy.":
+    "Cada nota vuelve a donde estaba. Una nota con el mismo nombre que ya está en la memoria se queda como está, y la de la copia se queda en la copia.",
   "stayed in the copy because a note of the same name is there now": "se quedaron en la copia porque ya hay una nota con el mismo nombre",
   "returned": "devueltos",
   "copy": "copia",
@@ -38,14 +38,15 @@ const SELF = {
   "Step 3 of 3: type the words": "Paso 3 de 3: escribe las palabras",
   "Moves": "Se mueve",
   "Stays": "Se queda",
-  "Only the knowledge base moves. The board, the projects, the core and the modules with their own notes stay as they are.": "Solo se mueve la base de conocimiento. El tablero, los proyectos, el núcleo y los módulos con sus propias notas se quedan como están.",
+  "Only memory moves. The board, the projects, the core and the modules with their own notes stay as they are.": "Solo se mueve la memoria. El tablero, los proyectos, el núcleo y los módulos con sus propias notas se quedan como están.",
+  "What chats know about you stays. You can delete it in Settings, under About you.": "Lo que los chats saben de ti se queda. Puedes borrarlo en Ajustes, en «Sobre ti».",
   "Running now": "En marcha ahora",
   "no agents": "ningún agente",
   "top-level entry": "elemento de primer nivel",
   "top-level entries": "elementos de primer nivel",
   "nothing: neither kept file is there": "nada: no está ninguno de los dos archivos que se quedan",
-  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in the knowledge base.":
-    "Los agentes en marcha pueden estar leyendo o escribiendo notas mientras se mueven. Una nota que uno de ellos escriba después del borrado se queda en la base de conocimiento.",
+  "Agents running now may be reading or writing notes while they move. A note one of them writes after the wipe stays in memory.":
+    "Los agentes en marcha pueden estar leyendo o escribiendo notas mientras se mueven. Una nota que uno de ellos escriba después del borrado se queda en la memoria.",
   "Everything moves into a private copy on this machine, which Settings can put back. Search stops returning the moved notes.":
     "Todo se mueve a una copia privada en esta máquina, que Ajustes puede devolver. La búsqueda deja de mostrar las notas movidas.",
   "A wipe or a put back is running now.": "Ahora hay un borrado o una devolución en marcha.",
@@ -72,16 +73,16 @@ const SELF = {
   "the typed words don't match": "las palabras escritas no coinciden",
   "every box must be ticked": "hay que marcar todas las casillas",
   "a wipe or a put back is already running": "ya hay un borrado o una devolución en marcha",
-  "the knowledge base folder is a link to somewhere else, so it isn't wiped from here": "la carpeta de la base de conocimiento es un enlace a otro sitio, así que no se borra desde aquí",
-  "there is no knowledge base folder": "no hay carpeta de base de conocimiento",
+  "the memory folder is a link to somewhere else, so it isn't wiped from here": "la carpeta de la memoria es un enlace a otro sitio, así que no se borra desde aquí",
+  "there is no memory folder": "no hay carpeta de memoria",
   "the folder for copies is a link to somewhere else": "la carpeta de las copias es un enlace a otro sitio",
-  "there is nothing in the knowledge base but the files that stay": "en la base de conocimiento solo están los archivos que se quedan",
-  "the knowledge base is on another disk from the folder for copies, so it can't be moved in one step": "la base de conocimiento está en otro disco que la carpeta de las copias, así que no se puede mover de una vez",
+  "there is nothing in memory but the files that stay": "en la memoria solo están los archivos que se quedan",
+  "memory is on another disk from the folder for copies, so it can't be moved in one step": "la memoria está en otro disco que la carpeta de las copias, así que no se puede mover de una vez",
   "couldn't make a folder for the copy": "no se pudo crear una carpeta para la copia",
   "no such copy": "no existe esa copia",
   "a folder here is a link to somewhere else": "una carpeta de aquí es un enlace a otro sitio",
   "couldn't write the copy's record": "no se pudo escribir el registro de la copia",
-  "the knowledge base is on another disk from the copy, so it can't be put back from here": "la base de conocimiento está en otro disco que la copia, así que no se puede devolver desde aquí",
+  "memory is on another disk from the copy, so it can't be put back from here": "la memoria está en otro disco que la copia, así que no se puede devolver desde aquí",
   "there is nothing left in this copy": "no queda nada en esta copia",
   "Search hasn't caught up yet: for a while it may answer as if this hadn't happened.": "La búsqueda todavía no se ha puesto al día: durante un rato puede responder como si esto no hubiera pasado.",
   "the notes were gone before they could be moved": "las notas ya no estaban cuando se iban a mover",
@@ -112,15 +113,15 @@ const SELF = {
   "What couldn't be moved": "Lo que no se pudo mover",
   "Others that couldn't be moved": "Otros que no se pudieron mover",
   "The last put back of this copy couldn't move everything, and what it couldn't move is still here.": "La última devolución de esta copia no pudo moverlo todo, y lo que no pudo mover sigue aquí.",
-  "This copy was put back before. What is in it now stayed here because notes of the same names were in the knowledge base.":
-    "Esta copia ya se devolvió antes. Lo que tiene ahora se quedó aquí porque había notas con los mismos nombres en la base de conocimiento.",
+  "This copy was put back before. What is in it now stayed here because notes of the same names were in memory.":
+    "Esta copia ya se devolvió antes. Lo que tiene ahora se quedó aquí porque había notas con los mismos nombres en la memoria.",
   "The line on the board that tells agents about this couldn't be written.": "No se pudo escribir la línea del tablero que avisa de esto a los agentes.",
   __patterns: [
     // the server's reasons that end in the system's own words for what went wrong (a file name and the error, left as they come)
     [/^couldn't take the lock for this \((.+)\)$/, "no se pudo tomar el bloqueo para esto ($1)"],
     [/^couldn't get the copy ready: (.+)$/, "no se pudo preparar la copia: $1"],
     [/^the first note couldn't be moved \((.+)\)$/, "no se pudo mover la primera nota ($1)"],
-    [/^couldn't read the copy or the knowledge base folder: (.+)$/, "no se pudo leer la copia o la carpeta de la base de conocimiento: $1"],
+    [/^couldn't read the copy or the memory folder: (.+)$/, "no se pudo leer la copia o la carpeta de la memoria: $1"],
     [/^no note could go back \((.+), and (\d+) more\)$/, (_, a, n) => `ninguna nota pudo volver (${why(a)}, y ${n} más)`],
     [/^no note could go back \((.+)\)$/, (_, a) => `ninguna nota pudo volver (${why(a)})`],
     ...WHY,

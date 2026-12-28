@@ -104,7 +104,7 @@ export default {
   "Save as": "名前を付けて保存",
   "Save as new version": "新しいバージョンとして保存",
   "Save this document": "このドキュメントを保存",
-  "Searching the knowledge base": "ナレッジベースを検索中",
+  "Searching memory": "メモリを検索中",
   "Full mode has ended. Sign in again, then try once more.": "フルモードが終了しました。もう一度サインインしてから、やり直してください。",
   "Full mode has ended, so this isn't saved. What you typed is kept: sign in again, then save it.": "フルモードが終了したため、保存されていません。入力した内容は残っています。もう一度サインインしてから保存してください。",
   "Full mode has ended. Sign in again, then press the lock.": "フルモードが終了しました。もう一度サインインしてから、鍵のボタンを押してください。",

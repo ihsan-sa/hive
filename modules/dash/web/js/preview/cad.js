@@ -614,7 +614,11 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
     side.hidden = S.sheets.length < 2;
     sheetBtns = S.sheets.map((sh, i) => { const b = h("button", { type: "button", class: "cad-lrow", "aria-current": String(i === cur) }, shName(sh), sh.file ? null : h("small", null, "can't be shown")); b.addEventListener("click", () => open(i)); return b; });
     side.replaceChildren(h("h4", null, "Sheets"), ...sheetBtns); if (S.more) side.append(h("p", { class: "meta cad-more" }, S.more === 1 ? "1 more sheet isn't shown" : `${S.more} more sheets aren't shown`));
+    seeSheet();
   };
+  // The open sheet's name is brought into the list's own view: along the row on a phone, down the column on a wide screen. The page itself stays put.
+  const seeSheet = () => { const b = sheetBtns[cur]; if (!b || side.hidden) return; const s = side.getBoundingClientRect(), r = b.getBoundingClientRect();
+    if (r.left < s.left || r.right > s.right) side.scrollLeft += r.left - s.left - (s.width - r.width) / 2; if (r.top < s.top || r.bottom > s.bottom) side.scrollTop += r.top - s.top - (s.height - r.height) / 2; };
   const sel = { sym: -1, box: null };
   const flag = () => wrap.toggleAttribute("data-sel", sel.sym >= 0 || !!net || !!sel.box);
   // what can be pointed at on the sheet shown
@@ -672,7 +676,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
   };
   function open(i, then) {
     if (i !== cur) { cur = i; hovKey = ""; gHov.replaceChildren(); index(); layers = [paper(S, here())]; told(); c.swap(here().box, layers, false); N.again(); }
-    sheetBtns.forEach((b, k) => b.setAttribute("aria-current", String(k === i)));
+    sheetBtns.forEach((b, k) => b.setAttribute("aria-current", String(k === i))); seeSheet();
     gSel.replaceChildren(); gBox.replaceChildren(); sel.sym = -1; sel.box = null;
     if (net) drawNet(net); else { card.hide(); gNet.replaceChildren(); }
     flag(); then && then();
@@ -790,7 +794,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
         ...[...nets].sort((a, b) => nat(a[0], b[0])).map(([n, on]) => ({ name: n, note: on.size > 1 ? tr(`net on ${on.size} sheets`) : tr("net"), words: " ", go: () => showNet(n) }))]; } });
   wrap.append(find.node);
   return {
-    node: wrap, set, view: c, tools: [N.add, N.tool, findBtn, boxBtn], zoom: zoomOf(c), notes: N, room: name => name === "comments" ? N.toggle(true) : name === "find" && find.show(true), shown: () => N.shown(),
+    node: wrap, set, view: c, tools: [N.add, N.tool, findBtn, boxBtn], zoom: zoomOf(c), notes: N, room: name => name === "comments" ? N.toggle(true) : name === "find" && find.show(true), shown: () => { seeSheet(); N.shown(); },
     key: e => { if (findKey(e)) { e.preventDefault(); e.stopPropagation(); return find.show(true); } if (e.key === "Escape" && c.boxMode) { e.preventDefault(); e.stopPropagation(); return boxing(false); } if (N.key(e)) return; if (e.key === "Escape" && wrap.hasAttribute("data-sel")) { e.preventDefault(); e.stopPropagation(); clear(); c.back(); return; } c.key(e); },
     net: name => {   // from the board: open the first sheet the net is on, light it and fit to it
       const i = S.sheets.findIndex(sh => sh.gnet.includes(name)); if (i >= 0) turnTo(i, () => { netOn(name, true); const b = netBox(name); if (b) c.flyBox(b); });

@@ -525,7 +525,7 @@ export function quickPanel(update) {
         pending.length ? h("ul", { class: "qa-out", "aria-live": "polite" }, pending.map(it => h("li", { class: "qa-o", "data-key": "o" + it.lid, "data-state": it.state },
           h("p", { class: "qa-ot" }, it.text),
           h("p", { class: "meta qa-os" }, stateWord(it), it.state === "failed" && it.err ? ": " + it.err : "",
-            it.state === "failed" ? button("Retry", () => { actions.retry(it); refresh(); }, { size: "s", cls: "qa-retry" }) : null)))) : null),
+            it.state === "failed" && !it.boxed ? button("Retry", () => { actions.retry(it); refresh(); }, { size: "s", cls: "qa-retry" }) : null)))) : null),
       h("div", { class: "qa-f" },
         h("textarea", { class: "input qa-in", "data-key": "in:" + keyOf(w), rows: 3, placeholder: done ? "Add something…" : reply ? "Your reply…" : "Your answer…", "aria-label": reply ? "Your reply" : "Your answer",
           onkeydown: (e, n) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !phone()) { e.preventDefault(); send(n || e.target); } } }),

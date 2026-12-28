@@ -1015,7 +1015,7 @@ def cmd_post(a):
     p = {"id": pid, "at": now(), "from": a.as_ or os.environ.get("HIVE_NAME", "anon"),
          "to": ["@" + n for n in dict.fromkeys(to)], "thread": a.thread or pid, "text": text}
     if HASH_NAME.fullmatch(str(p["from"]).lower()) and not a.as_ and not getattr(a, "as_written", False) and not os.environ.get("HIVE_POST_VIA"):   # `docs/plan.md` opens nothing in the app: write the whole path (fullpath.py)
-        try: import fullpath; p["text"], short = fullpath.whole(text, fullpath.calls, lambda: fullpath.thread(BOARD, p["thread"]))
+        try: import fullpath; p["text"], short = fullpath.whole(text, fullpath.calls, lambda: fullpath.thread(BOARD, p["thread"]), documents=not files)
         except Exception: short = {}   # a copied hive without fullpath.py: posting still works
         if short: print("hive post: these names open nothing in the app, so the post has the whole path: " + "; ".join(f"{k} -> {v}" for k, v in short.items()), file=sys.stderr)
     if a.model: p["model"] = a.model
@@ -3360,18 +3360,21 @@ if sys.argv[1:2] == ["buy"]:
         sys.exit("hive: `hive buy` doesn't work for an agent in the sandbox: Link's sign-in and the record of buys are outside it. Nothing was asked or bought. "
                  "Use `hive order new --shop S --item I --total T --url U --why W`: it puts the thing on the Orders page, where the owner opens the shop and pays.")
     os.execv(sys.executable, [sys.executable, "-I", str(MODULES / "buy" / "buy.py")] + sys.argv[2:])
-sp.add_parser("order", help="hive order new --shop S --item I --total T --url U --why W (or --from-post POSTID [--dry] to fill them from a post) | move ID STATE [--total --url --tracking --receipt --note] | list [--all] | show ID | pack ID --gerber ZIP --bom CSV --cpl CSV --options JSON (sandboxed agents, where filling the cart is on: the files and choices for a JLCPCB cart, kept for the owner to press; `hive order pack --help`): a card for any order with a button into the shop, listed on the dashboard's Orders page; the person pays at the shop, nothing here pays or sends (module buy)")
+sp.add_parser("order", help="hive order new --shop S --item I --total T --url U --why W (or --from-post POSTID [--dry] to fill them from a post) | move ID STATE [--total --url --tracking --receipt --note] | list [--all] | show ID | pack ID --gerber ZIP --bom CSV --cpl CSV --options JSON [--program HEX --picture PNG] (sandboxed agents, where filling the cart is on: the files and choices for a JLCPCB cart, kept for the owner to press; `hive order pack --help`): a card for any order with a button into the shop, listed on the dashboard's Orders page; the person pays at the shop, nothing here pays or sends (module buy)")
 if sys.argv[1:3] == ["order", "pack"]:
     sys.path.insert(0, str(CORE)); import cartpack
     pk = argparse.ArgumentParser(prog="hive order pack", description="Hand over a JLCPCB cart: the files and choices for an order card you made, still waiting. The owner sees them on the card and presses; nothing is uploaded or paid now. A new package replaces the last.",
-                                 epilog="options (a JSON object): " + "; ".join(f"{k}: {v[1]}" for k, v in cartpack.OPTIONS.items()) + ". Needed: " + ", ".join(cartpack.NEEDED) + ", rest, and asks with a remark.")
+                                 epilog="options (a JSON object): " + "; ".join(f"{k}: {v[1]}" for k, v in cartpack.OPTIONS.items()) + ". Needed: " + ", ".join(cartpack.NEEDED) + ", rest, after, apart, program, arrives, usd, asks with a remark, and off with dnp.")
     pk.add_argument("id"); pk.add_argument("--gerber", required=True, help="the gerber and drill files, a zip"); pk.add_argument("--bom", required=True, help="CSV"); pk.add_argument("--cpl", required=True, help="CSV"); pk.add_argument("--options", required=True, help="a JSON file")
+    pk.add_argument("--program", help="the HEX or BIN the factory loads, with --picture and the option program"); pk.add_argument("--picture", help="a PNG or JPG of the board, its programming pins marked")
     pa = pk.parse_args(sys.argv[3:])
     if not os.environ.get("HIVE_BROKER"): sys.exit("hive order pack is for agents in a sandbox: outside one there is no broker to keep the package")
     try: po = json.loads(Path(pa.options).read_text())
     except (OSError, ValueError) as x: sys.exit(f"hive: --options {pa.options}: {x}")
-    if sum(os.path.getsize(f) for f in (pa.gerber, pa.bom, pa.cpl) if os.path.isfile(f)) > cartpack.MAX_FILES: sys.exit(f"hive: not packed: the files are over {cartpack.MAX_FILES >> 20} MB together")
-    forward({"verb": "order", "args": ["pack", pa.id], "options": po}, [pa.gerber, pa.bom, pa.cpl])
+    if bool(pa.program) != bool(pa.picture): sys.exit("hive: --program and --picture go together: the factory wants a picture of the board with the program")
+    pf = [pa.gerber, pa.bom, pa.cpl] + ([pa.program, pa.picture] if pa.program else [])
+    if sum(os.path.getsize(f) for f in pf if os.path.isfile(f)) > cartpack.MAX_FILES: sys.exit(f"hive: not packed: the files are over {cartpack.MAX_FILES >> 20} MB together")
+    forward({"verb": "order", "args": ["pack", pa.id], "options": po}, pf)
 if sys.argv[1:2] == ["order"]:
     if not (MODULES / "buy" / "order.py").is_file(): sys.exit("hive order comes with the buy module: hive module add buy")
     if os.environ.get("HIVE_BROKER") and sys.argv[2:3] and sys.argv[2] not in ("-h", "--help") and not {"-h", "--help"} & set(sys.argv[3:]):
@@ -3399,7 +3402,7 @@ if sys.argv[1:2] == ["apps"]:
     if os.environ.get("HIVE_BROKER") and sys.argv[2:] in ([], ["read"]): forward({"verb": "apps", "args": sys.argv[2:]})   # the switch, the login and the post log are outside the box
     os.execv(sys.executable, [sys.executable, "-I", str(CORE / "apps.py")] + sys.argv[2:])
 sp.add_parser("goals", help="hive goals [--idle] [--json]: every goal (the person's focuses in kb/priorities.md, each project's goals.md, the asks) with its thread, last agent post, who is running and open asks; idle goals named (core/goals.py)")
-sp.add_parser("asks", help="hive asks list | check | own ID | done ID --evidence POST | hold|person|drop ID --why | add --post ID --ask ... | directions | extract: the register of what the person asked for, so nothing is dropped (core/asks.py)")
+sp.add_parser("asks", help="hive asks list | check | own ID | done ID --evidence POST | hold|person|drop ID --why | add --post ID --ask ... | about WORDS | directions | extract: the register of what the person asked for, so nothing is dropped (core/asks.py)")
 if sys.argv[1:2] == ["asks"]: cmd_asks(argparse.Namespace(rest=sys.argv[2:]))
 sp.add_parser("remember", help="hive remember \"fact\" [--asked] | --replace ID \"fact\" | --list: save a lasting fact the person told you in their own web chat to ~/memory.md, which every new chat of theirs is given or told to read (`kb open memory.md`) (--asked: they said remember). End your reply with *Saved to memory: ...*. Saved after your reply went out, the note goes to the status bar by itself: post nothing for it. Refused outside the person's own chat, for secrets, at the cap, or with memory off (core/memory.py)")
 sp.add_parser("forget", help="hive forget ID: remove a line from the person's memory when they ask (`hive remember --list` shows ids)")

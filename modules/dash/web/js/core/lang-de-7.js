@@ -214,7 +214,6 @@ export default {
   "No owner lane": "Keine Besitzer-Spur",
   "Nothing new since you last looked,": "Nichts Neues seit deinem letzten Blick,",
   "The Hive": "Der Hive",
-  "The relayer": "Der Relayer",
   "and self-test": "und Selbsttest",
   "has written": "hat geschrieben",
   "is open": "ist offen",

@@ -6,7 +6,7 @@ the files and pages it names (closeproof.py).
 When those say a part is missing, off or only planned, or that it was only ever tried in tests ("untried"), and the words it quotes are really there, the ask goes back
 to whoever had it, once, with the missing part as the why; the keeper then moves it like any owned ask.
 So does work an agent said it left undone (kind leftover), once somebody marks that finished: nobody else reads those closings.
-config.json "close_look": "off" (or absent), "note" (writes down what it would do) or "on".   close_look_a_day: looks a day (80)
+config.json "close_look": "off" (or absent), "note" (writes down what it would do) or "on".   close_look_a_day: looks a day (300)
 "close_look_untried": "note" writes the "untried" ones down and puts none back (absent: they go back)
 Rows in ~/.hive/close-look.jsonl. `tick` runs after the hourly asks pass; `try kNNNN ...` prints the verdicts and changes nothing; `list` shows what it put back; `count` says what trying the untried ones found."""
 import fcntl, json, re, sys
@@ -71,14 +71,24 @@ def threads_of(board):
     for p in board: th.setdefault(p.get("thread"), []).append(p)
     return th
 
-def due(items, posts, t):
-    """The person's asks whose last closing is one to three days old, then the leftovers. Not one they closed with their own words, one put back before, or one whose closing post isn't on the board."""
+def closed(items, posts, lo, hi):
+    """The person's asks last closed from lo to hi, then the leftovers. Not one they closed with their own words, one put back before, or one whose closing post isn't on the board."""
     last = {}
     for r in A.jsonl(A.LEDGER):
         if r.get("status") == "done": last[r.get("id")] = r
     left = [e for e in items.values() if e.get("kind") == "leftover" and e.get("status") == "done"]
-    return [{**e, "note": last[e["id"]].get("why")} for e in N.done_asks(items, posts, 0, t - AFTER_S) + left if e["id"] in last and t - WITHIN_S <= N.when(last[e["id"]].get("at")) < t - AFTER_S
+    return [{**e, "note": last[e["id"]].get("why"), "last": N.when(last[e["id"]].get("at"))} for e in N.done_asks(items, posts, 0, hi) + left if e["id"] in last and lo <= N.when(last[e["id"]].get("at")) < hi
             and not e.get("put_back") and e.get("evidence") in posts and not N.theirs(posts[e["evidence"]])]
+
+def due(items, posts, t): return closed(items, posts, t - WITHIN_S, t - AFTER_S)   # one to three days old
+
+def lapsed(t=None):
+    """[(when its last chance went by, kind)] for each finished ask no look ever read, from the first look on. asksread.py puts the count in the weekly line: until 12-27 the asks used up
+    the day's looks, no leftover was ever read, and nothing said so."""
+    had = rows(); seen = {r["ask"] for r in had if "v" in r}; t = t or A.now().timestamp()
+    if not had: return []
+    posts = {p.get("id"): p for p in A.board()}
+    return [(e["last"] + WITHIN_S, e.get("kind")) for e in closed(A.ledger(), posts, N.when(had[0]["at"]) - WITHIN_S, t - WITHIN_S) if e["id"] not in seen]
 
 def why(e, got, also=(), when="a day later"):
     """The note on an ask that goes back. A finished thing nobody had used came back from the person four times in two days (mail, sending, the phone, a button; 2026-12-24, thread person-fact-recall)."""
@@ -108,7 +118,7 @@ def tick(c=None, ask=A.ask_model, t=None):
     c = N.cfg() if c is None else c; mode = c.get("close_look") or "off"; t = t or A.now().timestamp()
     if mode not in ("note", "on"): return
     had = rows(); seen = {r["ask"] for r in had if "v" in r}; tries = [r["ask"] for r in had if "failed" in r]
-    room = int(c.get("close_look_a_day", 80)) - sum(N.when(r["at"]) > t - 86400 for r in had); bad = 0   # a failed look costs too
+    room = int(c.get("close_look_a_day", 300)) - sum(N.when(r["at"]) > t - 86400 for r in had); bad = 0   # a failed look costs too
     board = A.board(); posts = {p.get("id"): p for p in board}; threads = threads_of(board)
     items = A.ledger()
     for e in due(items, posts, t):

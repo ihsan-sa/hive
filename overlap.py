@@ -29,7 +29,7 @@ landing it alone. Back-test on 11-28..30 hourly: only modules/dash, first at 11-
   overlap.py lead AREA AGENT THREAD [HOURS] name AREA's lead for HOURS (default 48); `overlap.py lead AREA --clear` ends it.
                                             A lapsed lead still editing a crowded area is renewed by the watchdog
   overlap.py leads                          the leads in force"""
-import json, os, re, shlex, sys, time
+import json, math, os, re, shlex, sys, time
 from pathlib import Path
 
 HOME = Path(os.environ.get("HIVE_HOME") or Path.home())
@@ -138,7 +138,8 @@ def record(name, thread, paths, t=None):
     if not paths: return
     t = time.time() if t is None else t
     STATE.mkdir(parents=True, exist_ok=True)
-    with LOG.open("a") as f: f.write("".join(json.dumps({"t": round(t, 1), "agent": name, "thread": thread, "path": p}) + "\n" for p in paths))
+    # down, never up: landing_check reads an edit logged after its commit's second as not committed
+    with LOG.open("a") as f: f.write("".join(json.dumps({"t": math.floor(t * 10) / 10, "agent": name, "thread": thread, "path": p}) + "\n" for p in paths))
 
 def recent(t=None):
     t = time.time() if t is None else t

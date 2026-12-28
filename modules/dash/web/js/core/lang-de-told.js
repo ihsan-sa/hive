@@ -31,7 +31,7 @@ const SELF = {
   "not bought yet": "noch nicht gekauft",
   "Bought:": "Gekauft:",
   "Arrives": "Kommt an:",
-  "Everything is bought.": "Alles ist gekauft.",
+  "Everything is bought.": "Alles ist gekauft.", "Have them read again before you buy anything.": "Lass sie neu lesen, bevor du etwas kaufst.", "Read the prices again": "Preise neu lesen", "An agent is reading the prices again now.": "Ein Agent liest die Preise gerade neu.", "Open its chat": "Seinen Chat öffnen",
   "Print": "Drucken",
   "To order": "Zu bestellen",
   // moving the parts of a 3D file, and its real look (preview/model3d.js)
@@ -104,6 +104,10 @@ const SELF = {
     [/^([\d,]+) times?$/, (_, n) => `${N(n)} Mal`],
     [/^And ([\d,]+) earlier agents?$/, (_, n) => (n === "1" ? `Und ${N(n)} früherer Agent` : `Und ${N(n)} frühere Agenten`)],
     [/^Still to buy: (\d+) things?\.(?: (?:The (\d+) with a price comes?|It comes|They come) to (\S+) before tax\.)?$/, (_, n, k, sum) => `Noch zu kaufen: ${n} Artikel.${sum ? ` ${!k ? "Zusammen" : k === "1" ? "Der eine mit Preis kostet" : `Die ${k} mit Preis kosten zusammen`} ${sum} vor Steuern.` : ""}`],
+    [/^read (today|yesterday|\d+ days ago)$/, (_, d) => `${(d => d === "today" ? "heute" : d === "yesterday" ? "gestern" : `vor ${parseInt(d)} Tagen`)(d)} gelesen`],
+    [/^The prices and stock were read (today|yesterday|\d+ days ago)\.$/, (_, d) => `Preise und Lagerbestand wurden ${(d => d === "today" ? "heute" : d === "yesterday" ? "gestern" : `vor ${parseInt(d)} Tagen`)(d)} gelesen.`],
+    [/^The oldest price here was read (today|yesterday|\d+ days ago)\.$/, (_, d) => `Der älteste Preis hier wurde ${(d => d === "today" ? "heute" : d === "yesterday" ? "gestern" : `vor ${parseInt(d)} Tagen`)(d)} gelesen.`],
+    [/^(\d+) prices? here (?:is|are) more than (\d+) days old\. The oldest is from (\d+) days ago\.$/, (_, n, o, t) => `${n} ${n === "1" ? "Preis hier ist" : "Preise hier sind"} älter als ${o} Tage. Der älteste wurde vor ${t} Tagen gelesen.`],
   ],
 };
 export default SELF;

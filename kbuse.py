@@ -362,6 +362,7 @@ def runs_observable(t0, t1):
     return pct(a, b)
 
 BULK, BULK_S = 15, 600   # this many logged searches by one agent inside ten minutes is a replay or a probe of the search, not use (2026-11-11: of 144 agents, 141 never passed 10; the other three ran 19, 29 and 206)
+TOGETHER_S = 1.5   # a find that started this soon after the one before had ended was sent with it, so it is no retry (hive-meta K245: in transcripts, 32 of 34 sent in one command started within 1.2 s, all 38 sent after reading took 1.7 s or more)
 CLUSTER_S = 60   # finds by one agent each this close to the one before are one search, reworded: hive-meta K110 found 36% of finds in such clusters, read 38% per find but 69% per cluster
 BATCH, BATCH_S = 5, 10   # this many inside ten seconds is one command looping over a list of queries (a check that notes are findable), not a search an agent reads: 2026-11-18..21 two such checks were 17 of 22 unread long note finds (projects/hive-meta/continuity.md R22h)
 def bulk(rs, observable=None):
@@ -461,7 +462,7 @@ def numbers(t0, t1, rs=None):
     for L in by.values():
         for i, r in enumerate(L):
             w = qwords(r.get("q"))   # a next search on another subject (no word in common) is a topic switch, not a retry: 35 of 48 on 2026-11-18
-            if any(0 < sec(x["at"]) - sec(r["at"]) <= 600 and w & qwords(x.get("q")) for x in L[i + 1:i + 4]): again.add(r["id"])
+            if any(0 < sec(x["at"]) - sec(r["at"]) <= 600 and sec(x["at"]) - (x.get("ms") or 0) / 1000 - sec(r["at"]) > TOGETHER_S and w & qwords(x.get("q")) for x in L[i + 1:i + 4]): again.add(r["id"])
     dead = sum(1 for r in logged if r["id"] not in followed and r["id"] in again)
     others = {r.get("find") for r in rs if "other" in r}
     oth = sum(1 for r in logged if r["id"] in others and r["id"] not in followed)   # unread, then looked up another way within 3 calls

@@ -720,7 +720,7 @@ async function show(k, sure) {
     const at = e && e.status === 404 ? await nearby(it, P.ctl && P.ctl.signal) : null; if (my !== P.seq || !P.root || P.list) return;
     if (at) { P.items[P.i] = at; return show(P.i, true); }
     r = { node: h("div", { class: "pv-err" }, h("p", null, tr("Couldn't show this file") + ": " + tr(String(e && e.message || e))),
-      it.kb && GUESTPV() ? null : it.kb ? h("a", { class: "btn", "data-size": "s", href: "#knowledge/" + encodeURIComponent(it.kb) }, "Open in Knowledge") : h("a", { class: "btn", "data-size": "s", href: fileHref(it), download: it.name }, "Download it")) };
+      it.kb && GUESTPV() ? null : it.kb ? h("a", { class: "btn", "data-size": "s", href: "#knowledge/" + encodeURIComponent(it.kb) }, "Open in Memory") : h("a", { class: "btn", "data-size": "s", href: fileHref(it), download: it.name }, "Download it")) };
   }
   if (my !== P.seq || !P.root || P.list) return;
   if (own && r.node._head) {

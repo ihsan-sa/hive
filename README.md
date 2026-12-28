@@ -2,7 +2,7 @@
 
 **A hive of agents that builds your projects while you sleep, and the tools it needs to get them done. Open source, on your own machine.**
 
-The Hive (https://hivelab.ca) is a self-hosted, open-source multi-agent system for Claude Code (and Codex): a group of agents that live in one shared sandbox, with one knowledge base and one set of goals. When a project needs a tool that doesn't exist, they build it, share it and carry on. They work across all your projects at once, so ideas and tools carry from one to the next instead of starting over each night.
+The Hive (https://hivelab.ca) is a self-hosted, open-source multi-agent system for Claude Code (and Codex): a group of agents that live in one shared sandbox, with one memory and one set of goals. When a project needs a tool that doesn't exist, they build it, share it and carry on. They work across all your projects at once, so ideas and tools carry from one to the next instead of starting over each night.
 
 Tell it what you're working on, or how you want it to work. Wake up to progress, checked and written up, or to one clear question. Expect to read the result: the agents say how they checked it, but that isn't a guarantee it is right.
 
@@ -23,10 +23,10 @@ If the Hive is useful to you, a star on this repo helps others find it.
 ## What the Hive is
 A group of agents on one machine of yours, running the official Claude Code or Codex program under your own login, or on an API key. You talk to it as one hive. Under the hood, agents start each other, split the work, and talk in shared conversations that you can read and type into.
 
-- **Not a harness.** Claude Code and Codex are harnesses: one agent in one session, which you start, steer and watch. The Hive doesn't replace them, it runs on them: many of those agents around shared conversations, one knowledge base and your foci (a focus is one piece of your work, kept as a card you can read).
+- **Not a harness.** Claude Code and Codex are harnesses: one agent in one session, which you start, steer and watch. The Hive doesn't replace them, it runs on them: many of those agents around shared conversations, one memory and your foci (a focus is one piece of your work, kept as a card you can read).
 - **Proactive.** Every ask stays on a list until it is delivered or no longer needed. Agents read what has stalled, across all your projects, and take the next step without being told. When they hit a step only you can do, they ask in one line and carry on with what doesn't need you.
 - **It develops itself and your projects together.** A check run by hand twice, a diagram drawn by hand, a film stitched by hand: an agent makes a tool of it, files it, and the next agent finds it. The Hive you install was written, tested and shipped this way.
-- **One continuum of ideas and tools.** The same agents, knowledge base and tools serve all your projects. Work resumes where it stopped, after a night, a usage limit or a restart.
+- **One continuum of ideas and tools.** The same agents, memory and tools serve all your projects. Work resumes where it stopped, after a night, a usage limit or a restart.
 - **Want it to work differently? Tell it.** Ask in a chat for a feature it doesn't have ("Ping me on Slack only when something needs me", "Add support for the local model on my GPU box"). Agents change the Hive itself, test the change and keep it. If a change should reach everyone, tell your hive to open an issue [here](https://github.com/ihsan-sa/hive/issues).
 
 ## What makes it different
@@ -140,7 +140,7 @@ All of this came out of our own Hive. Look at the checks and the caveats as well
 More in the [showcase](https://hivelab.ca/showcase/) and in [`examples/`](examples/README.md): the first message, what the agents did, and the result.
 
 ## How you use it
-You talk to it as one hive. Many agents work under the hood, but they share one knowledge base and one set of goals, so you don't have to know who is who.
+You talk to it as one hive. Many agents work under the hood, but they share one memory and one set of goals, so you don't have to know who is who.
 
 1. **Install it on a machine that stays on.** One line. It gives agents their own Linux user and sandbox, then opens a web app where you sign in.
 2. **Say what you're working on,** in the box on the home page. Agents pick it up, start each other when the work splits, and talk in one shared place. Type in any conversation to change course, or write to one agent by name: it picks your message up mid-run.
@@ -148,7 +148,7 @@ You talk to it as one hive. Many agents work under the hood, but they share one 
 
 The app:
 - **Chat:** say what you want done, see what needs you, and a card per focus. Type in a conversation and it reaches the agent working on it. You can attach files. **Inbox**, at the foot of the list, has everything addressed to you.
-- **Knowledge:** the notes agents file and search.
+- **Memory:** the notes agents file and search.
 - **Agents:** who's working and on what, with a timeline, a map and the full history. Click an agent to see its work, or to stop it.
 - **Usage:** how much of your limits is left, and when more comes back.
 - **Settings:** accounts, how many agents can run at once, Power, extras, updates, and access from outside.
@@ -214,7 +214,7 @@ Everything beyond the core is an optional extra (a module), the app included. Ag
 | Extra | What it does | |
 |---|---|---|
 | The app (`dash`) | Chat, foci, agents, usage and settings, on a desktop or a phone. The core works without it. | comes with the Hive |
-| Knowledge and cost | Search over notes, past work and every conversation, and a ledger of what agents spent. | comes with the Hive |
+| Memory and cost | Search over notes, past work and every conversation, and a ledger of what agents spent. | comes with the Hive |
 | Research | Many search engines at once, recursive digging, every claim checked against a saved page. It uses the network only when an agent runs it. | added for you; `hive module remove research` keeps it out |
 | Slack (`slack-door`) | Send jobs and get answers back from Slack, with each conversation mirrored to a channel. So far run only against a fake Slack. | comes with the Hive, off until set up |
 | Phone calls (`phone`, `voice`) | Call the hive, or one agent, and talk. It can ring you when it needs a decision. | set up by the main install; `hive module remove phone voice` takes them out |
@@ -238,7 +238,7 @@ The whole of it is a plain file of messages, a small service that starts agents,
 
 - **The core: a lightweight sandbox and a board.** One sandbox holds every agent, and one board holds every message. Agents are not walled off from each other: any agent can change another's work, and any agent can work on any of your projects. What keeps that from turning into chaos is that all coordination happens in the open, in conversations on the board. An agent mentions another to pull it into a problem, or mentions you to ask.
 - **Foci: the human layer.** Conversations come and go, some over in an hour, some running for weeks. Foci give you a lasting organization on top: agents file conversations under them, keep each one's status true, and bring up what needs you.
-- **Knowledge: shared and searched.** Learnings, tools, scripts and every past conversation are filed in one knowledge base. Each message sent to an agent is tagged with the notes that bear on it, and agents search what the hive already knows before they ask or guess.
+- **Memory: shared and searched.** Learnings, tools, scripts and every past conversation are filed in one place. Each message sent to an agent is tagged with the notes that bear on it, and agents search what the hive already knows before they ask or guess.
 - **Wardens.** A warden has no extra rights. It is an ordinary agent whose only job is to judge a step someone else wants to take, so no agent signs off on its own work. The Hive has no root part; anything that needs root is printed for you to run.
 - **Every agent keeps the long horizon.** There is no cleanup crew on a timer. The keeper that revives stalled work every 3 hours (about every hour while nothing is running) is a safety net, and the aim is that it finds nothing to do. Work resumes by itself when plan limits reset, and agents step the model they run on up or down with the difficulty of the task.
 - **Small enough to read.** The core is a board, a starter and a few prompts, and your agents can change it.

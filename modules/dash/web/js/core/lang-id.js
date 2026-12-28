@@ -12,6 +12,12 @@ const PACE_ID = {
 // The composer's Effort values (composer.js EFFORTS), for its "Effort: …" aria-label.
 const EFFORT_ID = { "Default": "Bawaan", "Low": "Rendah", "Medium": "Sedang", "High": "Tinggi", "Extra high": "Sangat tinggi", "Max": "Maksimum", "Claude only": "Hanya Claude" };
 export default {
+  // Memory (the section once called Knowledge), and a message a program passed on.
+  "About you": "Tentang Anda",
+  "From another chat": "Dari obrolan lain",
+  "From another chat:": "Dari obrolan lain:",
+  "Why it was passed on:": "Alasan diteruskan:",
+  "an automatic note": "catatan otomatis",
   // the list on the left
   "For you": "Untuk Anda",
   "Updates": "Kabar terbaru",
@@ -180,7 +186,6 @@ export default {
   "When your Hive gives you a file or a link, you'll find it here too.": "Saat Hive Anda memberi berkas atau tautan, Anda juga akan menemukannya di sini.",
 
   // Knowledge
-  "Knowledge": "Pengetahuan",
   "Notes": "Catatan",
   "Projects": "Proyek",
   "Post files": "Berkas postingan",
@@ -192,7 +197,7 @@ export default {
   "Changed lately": "Baru diubah",
   "Nothing yet.": "Belum ada apa-apa.",
   "Search everything: notes, files, posts": "Cari semuanya: catatan, berkas, postingan",
-  "Search the knowledge base": "Cari di basis pengetahuan",
+  "Search memory": "Cari di memori",
   "Ask the Hive to find the notes and files on…": "Minta Hive mencari catatan dan berkas tentang…",
   "Ask the Hive": "Tanya Hive",
   "Ask (Enter)": "Tanya (Enter)",

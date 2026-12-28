@@ -16,8 +16,9 @@ const M = { data: null, open: null, box: "" };
 const kb = n => n == null ? "" : n < 1024 ? n + " B" : Math.round(n / 1024) + " KB";
 // Mail that came in as HTML has a text copy that writes bold as *word* and a link as <https://…> (Gmail, and most senders' tools). Shown as bold and as
 // a bracketed address, itself the link, so a bad email can't hide where one goes. The nested form "*Title — *Name*" comes first; a star with no partner stays as typed.
+// A number right after the second star makes it a price or a sum, not bold, unless the bold ended in a comma and a space ("*$2, *4 layers").
 // \r is left out of the first class on purpose: a line end must match one way only, or a stray star in a long email takes minutes to give up on.
-const MARKS = /\*(?=[^\s*])([^*\n]*\s)\*(?=[^\s*])([^*\n]+)\*(?!\w)|(?<![\w*])\*(?=[^\s*])((?:[^*\r\n]|\r?\n(?![ \t]*(?:\r?\n|- )))+?)\*(?![\d*])|<(https?:\/\/[^\s<>]+)>/g;
+const MARKS = /\*(?=[^\s*])([^*\n]*\s)\*(?=[^\s*])([^*\n]+)\*(?!\w)|(?<![\w*])\*(?=[^\s*])((?:[^*\r\n]|\r?\n(?![ \t]*(?:\r?\n|- )))+?)\*(?!\*)(?:(?!\d)|(?<=[,;:] \*))|<(https?:\/\/[^\s<>]+)>/g;
 // The sender's program also breaks lines at about 76 characters; a long line that runs on is rejoined, lists, quotes and blank lines are left.
 const UNWRAP = /^(?![ \t]*>)(.{55,78})\r?\n(?=\S)(?![-*•>] |\d+[.)] )/gm;
 // Some shops put a non-breaking space between every word, and the page then cuts words in half at the line's end. Only one inside a number is kept.

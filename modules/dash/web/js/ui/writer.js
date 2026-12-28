@@ -474,10 +474,17 @@ function moreButton(w) {
       kindOf(w) === "md" ? item(w.ta === w.txt ? "Show the finished text" : "Show the Markdown text", () => {
         const plain = w.ta !== w.txt; try { if (plain) localStorage.setItem(PLAIN, "1"); else localStorage.removeItem(PLAIN); } catch (e) {}
         writeIn(w, plain); }) : null,
+      item("Download", () => download(w)),
       h("div", { class: "menu-sep" }),
       h("a", { class: "menu-i", role: "menuitem", href: threadHref(askThread(w)) }, "Open the conversation"),
       fromOf(w.path) ? h("button", { type: "button", class: "menu-i wr-ask-own", role: "menuitem", onclick: () => { dropFrom(w.path); shut(w); } }, "Ask in its own conversation instead") : null,
       h("div", { class: "menu-h wr-path", translate: "no" }, "~/" + w.path))] : null);
+}
+
+/** The document's own file, with the words typed a moment ago that aren't saved yet. */
+function download(w) {
+  const a = h("a", { href: URL.createObjectURL(new Blob([w.ta.value], { type: "text/plain;charset=utf-8" })), download: w.path.split("/").pop() });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); shut(w);
 }
 
 const pdfHref = (path, t) => "/api/write/pdf?path=" + enc(path) + "&t=" + t;

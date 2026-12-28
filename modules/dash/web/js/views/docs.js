@@ -76,7 +76,7 @@ function listPage(ctx) {
   }));
   return h("div", { class: "page", "data-width": "narrow", "data-key": "docs" },
     pageHeader({ title: "Documents", lead: D.noWrite ? "The library's PDFs. Open one to comment on it: select text or draw a box. An agent edits the file and files the new revision, and it shows up here."
-      : "What you write: your Markdown and LaTeX, with every version kept, and the library's PDFs to comment on. The Hive's own notes are in Knowledge.",
+      : "What you write: your Markdown and LaTeX, with every version kept, and the library's PDFs to comment on. The Hive's own notes are in Memory.",
       actions: D.noWrite ? null : button("New", () => { D.newOpen = !D.newOpen; D.newErr = null; ctx.update(); }, { icon: "plus", size: "s", kind: D.newOpen ? "quiet" : null }) }),
     D.newOpen ? newForm(ctx) : null,
     D.err || D.wErr ? staleNote("Couldn't refresh the documents, so this shows the list it read last. It keeps trying.") : null,

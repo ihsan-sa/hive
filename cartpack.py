@@ -12,6 +12,8 @@ HOME = Path.home()
 CORE, STATE = HOME / "core", HOME / ".hive"
 CARTS, LEDGER = STATE / "carts", STATE / "orders.jsonl"
 FILES = {"gerber": "gerber.zip", "bom": "bom.csv", "cpl": "cpl.csv"}
+LOAD = ("program", "picture")      # two more when the factory loads a program: the HEX or BIN and a picture of the board. The package keeps them as one zip, with the words for the factory beside them
+PROGRAM = "program.zip"
 MAX_FILES, MAX_OPEN, MAX_LINE, MAX_ENTRIES, MAX_PACKS, MAX_MINE, READ_S = 20 * 2 ** 20, 150 * 2 ** 20, 2 ** 20, 60, 20, 4, 25
 _lock, _readers = threading.Lock(), threading.BoundedSemaphore(2)
 
@@ -32,6 +34,8 @@ def _is(rx): return lambda v: isinstance(v, str) and bool(rx.fullmatch(v))
 def _text(n): return lambda v: isinstance(v, str) and len(v) <= n and bool(PLAIN.fullmatch(v)) and bool(v.strip())
 def _say(n): return lambda v: isinstance(v, str) and len(v) <= n and v.isprintable() and bool(v.strip())   # for the owner alone, in their language: the factory never gets it
 def _list(n, one): return lambda v: isinstance(v, list) and 1 <= len(v) <= n and all(one(x) for x in v)
+CARD = re.compile(r"ord_[0-9a-f]{4,20}")
+USD = {"US$": (1, 1), "CA$": (1.05, 2.5), "A$": (1.05, 2.5), "€": (.5, 1.2), "£": (.4, 1.1)}      # what a dollar can cost in the buy module's currencies: a rate the wrong way round is refused
 OPTIONS = {
     "qty": (_int(5, 1000, 5), "a number of boards, 5 to 1000 in fives"),
     "pcbaQty": (_int(1, 1000), "how many boards to assemble, 1 up to qty"),
@@ -43,25 +47,56 @@ OPTIONS = {
     "minVia": (_is(re.compile(r"[0-9.]{1,5}mm(/\([0-9./]{1,12}mm\))?")), "a via size as the factory's page names it, 0.3mm/(0.4/0.45mm)"),
     "stackup": (_is(re.compile(r"JLC\d{4,6}[A-Z]?-[0-9A-Z]{3,8}")), "a stackup's name, JLC04161H-7628"),
     "remark": (_text(200), "at most 200 plain characters on one line"),
-    "dnp": (lambda v: _list(50, _is(re.compile(r"[A-Za-z0-9_+.-]{1,12}(,[A-Za-z0-9_+.-]{1,12})*")))(v) and sum(map(len, v)) <= 1000, "a list of BOM rows' designators, [\"U15,U16\", \"R3\"]"),
+    "dnp": (lambda v: _list(50, _is(re.compile(r"[A-Za-z0-9_+.-]{1,12}(,[A-Za-z0-9_+.-]{1,12})*")))(v) and sum(map(len, v)) <= 1000, "parts left off the board on purpose, a list of BOM rows' designators, [\"U15,U16\", \"R3\"]. Every other row of the BOM needs the factory's own part number, C25744, in a column headed LCSC Part #"),
     "desc": (_list(2, _text(60)), "one or two product description lines"),
     "shipTo": (lambda v: _text(60)(v) and not re.search(r"\d", v), "a country, no street or postal code"),
     "asks": (_say(200), "one plain sentence for the owner on what the remark asks the factory to do, with no part numbers and no words only an engineer knows"),
     "rest": (lambda v: _list(6, lambda x: isinstance(x, dict) and set(x) == {"what", "cost", "why"} and _say(40)(x["what"]) and _say(90)(x["why"])
                              and type(x["cost"]) in (int, float) and 0 <= x["cost"] < 1e6)(v),
              "what the owner pays that the cart's total leaves out, a list of up to 6 {\"what\": \"Shipping\", \"cost\": 50, \"why\": \"the factory adds it at checkout\"}: shipping, tax and customs, "
-             "and work the button can't order such as loading the program; each cost is your estimate, a number in the card's own currency, and the card's --total is everything together in the owner's money"),
+             "and work the factory prices later such as loading the program (it lists US$15.70 an order and US$7.86 an hour, looks at the files first, and asks for the money after the order is in); each cost is your estimate, a number in the card's own currency, and the card's --total is everything together in the owner's money"),
+    "after": (lambda v: v == [] or _list(4, _say(240))(v),
+              "what the owner still does themself once they have paid, a list of up to 4 plain sentences in the order they do it, [] when there is nothing: such as putting the "
+              "board in its case when both have come. Loading the program isn't one of them: the cart button hands it to the factory"),
+    "apart": (lambda v: v == [] or _list(3, lambda x: isinstance(x, dict) and set(x) == {"what", "cost", "how", "when", "order"} and _say(40)(x["what"]) and _say(400)(x["how"]) and _say(160)(x["when"])
+                              and type(x["cost"]) in (int, float) and 0 < x["cost"] < 1e6 and (x["order"] == "" or _is(CARD)(x["order"])))(v),
+              "what else the owner needs for the finished thing that isn't in the card's total, a list of up to 3, [] when the total is everything: {\"what\": \"The printed case\", \"cost\": 20, \"how\": \"Upload case-base.stl and case-lid.stl, one of each. "
+              "Pick black PLA.\", \"when\": \"Order it the day you pay for the board. It takes about two weeks too.\", \"order\": \"ord_...\"}. cost: all of it with its shipping, in the card's own currency; the card adds it to the board's price. how: everything they choose on that shop's page, "
+              "in order: which files, how many of each, the material and the colour; give them the files in the conversation. order: the id of its own card, made first (that card then shows how and when), \"\" when it has none"),
+    "program": (lambda v: v == {} or isinstance(v, dict) and set(v) == {"file", "how", "shows"} and _is(re.compile(r"[A-Za-z0-9_][A-Za-z0-9_. -]{0,59}\.(hex|bin)", re.I | re.A))(v["file"]) and _list(8, _text(160))(v["how"]) and _say(160)(v["shows"]),
+                "needed in every order: {} when the factory loads no program, else {\"file\": \"glow.bin\", \"how\": [\"Chip: U1, STM32G031K8T6.\", \"Connect ST-Link to J2: pin 1 3V3, pin 2 SWDIO, pin 3 SWCLK, pin 4 GND.\"], \"shows\": \"The small light by the plug blinks green once a second.\"}, with the HEX or BIN itself as --program "
+                "and a picture of the board, its programming pins marked, as --picture. The cart button hands both to the factory; the owner writes to nobody. how: up to 8 lines in English for the factory's engineer, 160 characters each: the chip's exact part number, the connector or pads it is "
+                "programmed through, pin by pin, the tool, the address a BIN goes to, and how to see that it runs. shows: one plain sentence on what the owner sees in the factory's video of the first board when the program runs right. The factory loads programs only with type Standard"),
+    "arrives": (lambda v: isinstance(v, list) and len(v) == 2 and all(type(x) is int for x in v) and 1 <= v[0] < v[1] <= 180,
+                "needed in every order: how many days after paying the order is at the owner's door, your estimate from soonest to latest, [14, 25]: making, putting the parts on, loading a program and shipping"),
+    "usd": (lambda v: type(v) in (int, float) and 0.2 <= v <= 1e5,
+            "needed in every order: what one US dollar costs today in the card's own currency, looked up and not remembered, 1.38 for a card in CA$, 1 for a card in US$. The factory's cart is in US dollars, and the card turns it into the owner's money"),
+    "off": (_say(200), "one plain sentence for the owner on why the parts in dnp are left off and that the thing works without them"),
 }
 NEEDED = ("qty", "pcbaQty", "type", "side", "desc", "shipTo")    # what the factory's form would otherwise pick itself, and the owner would pay for or declare to customs
 
-SAID = ("asks", "rest")      # what the card tells the owner beside the cart's total and the note. Only a new package has to have them: one packed before they were there can still be filled
+SAID = ("asks", "rest", "after", "apart", "program", "arrives", "usd", "off")      # what the card tells the owner beside the cart's total and the note. Only a new package has to have them: one packed before they were there can still be filled
 
 def told(opts, card):
     """The two prices on the card have to add up for the owner (owner test, run 4): the cart's in the factory's money, and the agent's for everything."""
     for k in SAID:
-        if k not in opts and (k == "rest" or opts.get("remark")): raise Bad(f"option {k} is missing: {OPTIONS[k][1]}")
+        only = {"asks": "remark", "off": "dnp"}.get(k)      # these two explain another choice: without it there is nothing to say
+        if k not in opts and (not only or opts.get(only)): raise Bad(f"option {k} is missing: {OPTIONS[k][1]}")
+    if opts["program"] and opts["type"] != "Standard": raise Bad("the factory loads a program only on Standard assembly: set option type to Standard, and count its price in the card's total")
+    sign = re.match(r"[^\d\s]*", str(card.get("total") or ""))[0]; lo, hi = USD.get(sign, (0, 1e5))
+    if not lo <= opts["usd"] <= hi: raise Bad(f"option usd is {opts['usd']:g}, and the card is in {sign}: it is what one US dollar costs in that money")
     total = re.match(r"\D*([\d,]+(?:\.\d+)?)", str(card.get("total") or "")); rest = sum(x["cost"] for x in opts["rest"])
     if total and rest >= float(total[1].replace(",", "")): raise Bad(f"option rest comes to {rest:g}, and the card's total is {card['total']}: the total has to be everything together, the cart and the rest, in the owner's money")
+
+def linked(opts, name, oid):
+    """The other orders the package names: the agent's own, still to be placed, at the price it says, since its words stand on those cards too and the card adds that price up."""
+    for x in opts["apart"]:
+        if not x["order"]: continue
+        c = card_of(x["order"]) if x["order"] != oid and maker(x["order"]) == name else {}
+        if not c or c.get("over") or c.get("state") not in ("drafted", "quoted", "waiting"): raise Bad(f"option apart: {x['order']} isn't another card you made that still has to be ordered; make it first with `order new`, or give \"\"")
+        said = [re.fullmatch(r"([^\d\s]*)([\d,]+(?:\.\d+)?)", str(t or "")) for t in (c.get("total"), card_of(oid).get("total"))]
+        if not all(said) or said[0][1] != said[1][1] or abs(float(said[0][2].replace(",", "")) - x["cost"]) > 1:
+            raise Bad(f"option apart: {x['what']} costs {x['cost']:g} here, and its own card says {c.get('total') or 'nothing'}: both cards need the one price, in the same money (`order move ID STATE --total X`)")
 
 def options(o):
     if not isinstance(o, dict): raise Bad("the options are one JSON object")
@@ -228,8 +263,53 @@ def table(b, what, need):
         if len(r) <= max(at.values()) or any(c.strip() for c in r[len(rows[0]):]): raise Bad(f"a row of the {what} doesn't fit its headings: {','.join(r)[:60]!r}")
     return rows, at
 
+OURS = re.compile(r"(lcsc|jlc(pcb)?)( ?(part|#|no\.?|num(ber)?|pn|p/n|code|sku))*", re.I)      # a heading over the factory's own part numbers, one the cart filler reads the same way (jlc-cart, cart_fill.mjs)
+
+def unnamed(rows, at, dnp):
+    """The placed parts the BOM gives no factory part number for. The factory would choose those itself, and the owner would pay for a part nobody can vouch for."""
+    col = [j for j, h in enumerate(rows[0]) if OURS.fullmatch(re.sub(r"\s+", " ", re.sub(r"[(\uff08][^)\uff09]*[)\uff09]", " ", h.replace("_", " "))).strip())]
+    out = []
+    for r in rows[1:]:
+        refs = [d for d in re.split(r"[,;\s]+", r[at["Designator"]]) if d]; left = [d for d in refs if d not in dnp]
+        if refs and not left: continue
+        no = {r[j].strip().upper() for j in col if j < len(r) and r[j].strip()}
+        if len(no) != 1 or not re.fullmatch(r"C[1-9]\d*", no.pop()): out += left or [r[at["Comment or part number"]].strip() or "a row with no name"]
+    return out
+
 def plain(rows):
     o = io.StringIO(newline=""); csv.writer(o, lineterminator="\n").writerows([c.strip() for c in r] for r in rows); return o.getvalue().encode()
+
+def loads(b, name):
+    """A program the factory's tool can load: a HEX whose every line adds up, or a BIN that is neither empty nor another kind of file."""
+    if name.lower().endswith(".hex"):
+        real = last = False      # any data that is not blank flash; the ending line
+        for n, l in enumerate(b.decode("latin-1").split("\n"), 1):
+            l = l.rstrip("\r")
+            if not l: continue
+            try: r = bytes.fromhex(l[1:]) if l[0] == ":" and re.fullmatch(r"[0-9A-Fa-f]+", l[1:]) else b""
+            except ValueError: r = b""
+            if len(r) < 5 or len(r) != r[0] + 5 or sum(r) % 256 or r[3] > 5 or last: raise Bad(f"the program {name} is not a whole HEX file: line {n} is wrong")
+            last = r[3] == 1; real = real or r[3] == 0 and bool(r[4:-1].strip(b"\xff\0"))
+        if not real or not last: raise Bad(f"the program {name} is not a whole HEX file: it has no data or no last line")
+    elif not b.strip(b"\xff\0"): raise Bad(f"the program {name} is empty")
+    elif b.startswith((b"\x7fELF", b"PK\3\4", b"UF2\n", b"\x1f\x8b", b"\x89PNG", b"\xff\xd8\xff", b"%PDF")) or not re.search(rb"[^\t\n\r -~]", b.removeprefix(b"\xef\xbb\xbf")): raise Bad(f"the program {name} is not a BIN: give the raw binary, or the HEX with its own ending")
+
+def bundle(files, p, boards):
+    """The zip for the factory's form: the program, the picture and what its engineer has to know."""
+    loads(files["program"], p["file"]); pic = files["picture"]
+    kind = "png" if pic[:8] == b"\x89PNG\r\n\x1a\n" else "jpg" if pic[:3] == b"\xff\xd8\xff" else ""
+    if not kind: raise Bad("the picture of the board is not a PNG or JPG")
+    said = [f"Please load the program {p['file']} into the chip on every assembled board ({boards} in all).", f"board.{kind} is a picture of the board.", "", *p["how"], "",
+            "If you can't do this, or something is missing, please ask us before you make the boards."]
+    return zipped({p["file"]: files["program"], f"board.{kind}": pic, "how-to-load.txt": "\r\n".join(said + [""]).encode()})
+
+def zipped(got):
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+        for n in sorted(got):
+            e = zipfile.ZipInfo(n, (2000, 1, 1, 0, 0, 0)); e.compress_type = zipfile.ZIP_DEFLATED; e.external_attr = 0o100644 << 16
+            zf.writestr(e, got[n])
+    return z.getvalue()
 
 def inside():
     """The box's end: a JSON line with the sizes and the dnp rows, then the files, on stdin; a JSON line, then the files written anew, on stdout."""
@@ -244,28 +324,27 @@ def inside():
         there = {d.strip() for r in bom[1:] if len(r) > at["Designator"] for d in re.split(r"[,;\s]+", r[at["Designator"]])}
         for d in ",".join(head["dnp"]).split(",") if head["dnp"] else ():
             if d not in there: raise Bad(f"option dnp: {d} is not in the BOM")
-        z = io.BytesIO()
-        with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
-            for n in sorted(got):
-                e = zipfile.ZipInfo(n, (2000, 1, 1, 0, 0, 0)); e.compress_type = zipfile.ZIP_DEFLATED; e.external_attr = 0o100644 << 16
-                zf.writestr(e, got[n])
-        new = {"gerber": z.getvalue(), "bom": plain(bom), "cpl": plain(cpl)}
-        out = {"layers": copper, "size": extent(got[line].decode("latin-1")) if line else None, "files": len(got), "bom": len(bom) - 1, "parts": len(cpl) - 1, "sizes": [len(new[k]) for k in FILES]}
+        no = unnamed(bom, at, set(",".join(head["dnp"]).split(","))) if head["new"] else []      # one packed before this was asked for can still be filled
+        if no: raise Bad(f"the BOM has no factory part number for {', '.join(d[:12] for d in no[:12])}{f' and {len(no) - 12} more' if len(no) > 12 else ''}: put one number a row, like C25744, in a column headed LCSC Part #, or name the part in option dnp to leave it off the board")
+        new = {"gerber": zipped(got), "bom": plain(bom), "cpl": plain(cpl)}
+        if head.get("load"): new["program"] = bundle(files, *head["load"])
+        out = {"layers": copper, "size": extent(got[line].decode("latin-1")) if line else None, "files": len(got), "bom": len(bom) - 1, "parts": len(cpl) - 1, "sizes": [len(b) for b in new.values()]}
     except Bad as x: out, new = {"bad": str(x)}, {}
     o.write(json.dumps(out).encode() + b"\n" + b"".join(new.values())); o.flush()
 
 # ---- outside: the broker's end
-def boxed_read(files, dnp=()):
-    """(facts, the files written anew) from the reader in its box. What it answers is held to a shape too: it has read an agent's files."""
+def boxed_read(files, dnp=(), new=False, load=None):
+    """(facts, the files written anew) from the reader in its box. load: (the option program, how many boards) when the two files for it are there too. What it answers is held to a shape too: it has read an agent's files."""
     import sandbox
-    head = json.dumps({"sizes": [[k, len(files[k])] for k in FILES], "dnp": list(dnp)}).encode() + b"\n"
+    names, back = [*FILES, *(LOAD if load else ())], [*FILES, *(["program"] if load else [])]
+    head = json.dumps({"sizes": [[k, len(files[k])] for k in names], "dnp": list(dnp), "new": new, "load": load}).encode() + b"\n"
     try: argv, env = sandbox.check_argv(f"exec python3 -I {shlex.quote(str(CORE / 'cartpack.py'))} inside")
     except OSError: raise Bad("the files can only be checked on a Hive whose sandbox works") from None
     top = 2 * MAX_FILES
     lim = ["prlimit", f"--as={2 ** 30}", f"--cpu={READ_S}", f"--fsize={top + 2 ** 16}", "--core=0", "--"]
     with tempfile.TemporaryFile() as i, tempfile.TemporaryFile() as o:
         i.write(head)
-        for k in FILES: i.write(files[k])
+        for k in names: i.write(files[k])
         i.seek(0)
         try: r = subprocess.run([*(lim if shutil.which("prlimit") else []), *argv], stdin=i, stdout=o, stderr=subprocess.DEVNULL, env=env, cwd="/", timeout=READ_S + 5)
         except subprocess.TimeoutExpired: raise Bad("checking the files took too long") from None
@@ -276,10 +355,11 @@ def boxed_read(files, dnp=()):
     num = lambda v, n: type(v) is int and 1 <= v <= n
     ok = (r.returncode == 0 and isinstance(f, dict) and all(num(f.get(k), n) for k, n in (("layers", 32), ("files", MAX_ENTRIES), ("bom", 5000), ("parts", 5000)))
           and (f.get("size") is None or (isinstance(f["size"], list) and len(f["size"]) == 2 and all(type(v) in (int, float) and 1 <= v <= 1000 for v in f["size"])))
-          and isinstance(f.get("sizes"), list) and len(f["sizes"]) == len(FILES) and all(num(v, top) for v in f["sizes"]) and sum(f["sizes"]) == len(body) <= top and body[:4] == b"PK\3\4")
+          and isinstance(f.get("sizes"), list) and len(f["sizes"]) == len(back) and all(num(v, top) for v in f["sizes"]) and sum(f["sizes"]) == len(body) <= top and body[:4] == b"PK\3\4")
     if not ok: raise Bad("the files could not be checked")
     new, at = {}, 0
-    for k, n in zip(FILES, f["sizes"]): new[k] = body[at:at + n]; at += n
+    for k, n in zip(back, f["sizes"]): new[k] = body[at:at + n]; at += n
+    if load and new["program"][:4] != b"PK\3\4": raise Bad("the files could not be checked")
     return {k: f[k] for k in ("layers", "size", "files", "bom", "parts")}, new
 
 def maker(oid):
@@ -306,10 +386,12 @@ def packed_by(ref):
     for d in (CARTS.iterdir() if CARTS.is_dir() and len(ref) >= 4 else ()):
         if (d / "pack").is_dir() and (d.name.startswith(ref) or d.name.endswith(ref)): return maker(d.name)
 
+def kept(k): return PROGRAM if k == "program" else FILES[k]
+
 def sha_of(opts, files):
-    """One hash for the options and the three files together: what the owner's press names."""
+    """One hash for the options and the files together: what the owner's press names."""
     h = hashlib.sha256(json.dumps(opts, sort_keys=True).encode() + b"\n")
-    for k in FILES: h.update(f"{k} {len(files[k])} {hashlib.sha256(files[k]).hexdigest()}\n".encode())
+    for k in files: h.update(f"{k} {len(files[k])} {hashlib.sha256(files[k]).hexdigest()}\n".encode())
     return h.hexdigest()
 
 def hold(oid):
@@ -338,18 +420,20 @@ def tidy(keep):
 def pack(name, oid, opts, files):
     """Check and keep one package. Returns pack.json's content; Bad with the reason otherwise."""
     if not on(): raise Bad("filling the cart is off on this Hive (config.json \"cart-fill\"); link the shop's page on the card instead")
-    if not isinstance(oid, str) or not re.fullmatch(r"ord_[0-9a-f]{4,20}", oid): raise Bad("give the order's whole id, ord_...")
-    if set(files) != set(FILES): raise Bad("a package is three files: the gerber zip, the BOM and the CPL")
+    if not isinstance(oid, str) or not re.fullmatch(CARD, oid): raise Bad("give the order's whole id, ord_...")
+    if set(files) not in (set(FILES), {*FILES, *LOAD}): raise Bad("a package is three files, the gerber zip, the BOM and the CPL, and two more with a program: --program and --picture")
     if sum(map(len, files.values())) > MAX_FILES: raise Bad(f"the files are over {MAX_FILES >> 20} MB together")
-    opts = options(opts)
+    opts = options(opts); load = "program" in files
+    if load and not opts.get("program"): raise Bad(f"there is a --program, and the option program says there is none: {OPTIONS['program'][1]}")
+    if not load and opts.get("program"): raise Bad("the option program names a program: send it along, with --program FILE and --picture PNG or JPG of the board")
     def mine():
         if maker(oid) != name: raise Bad(f"{oid} isn't a card you made")
         c = card_of(oid)
         if not waits(c): raise Bad(f"{oid} isn't waiting for the owner (it is {c.get('state_words') or 'unknown'}); move it to waiting first")
         if not re.search(r"\bjlc", str(c.get("shop")), re.I): raise Bad(f"{oid} isn't a JLCPCB order")
-    mine(); told(opts, card_of(oid))
+    mine(); told(opts, card_of(oid)); linked(opts, name, oid)
     if not _readers.acquire(timeout=2 * READ_S): raise Bad("other packages are being checked; try again in a minute")
-    try: facts, files = boxed_read(files, opts.get("dnp", ()))
+    try: facts, files = boxed_read(files, opts.get("dnp", ()), new=True, load=(opts["program"], opts["pcbaQty"]) if load else None)
     finally: _readers.release()
     with _lock:
         left = tidy(oid)
@@ -362,9 +446,9 @@ def pack(name, oid, opts, files):
             for x in (new, old):
                 if x.exists(): shutil.rmtree(x)
             p = {"id": oid, "by": name, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "sha": sha_of(opts, files), "options": opts,
-                 "facts": {**facts, "bytes": {k: len(files[k]) for k in FILES}}}
+                 "facts": {**facts, "bytes": {k: len(b) for k, b in files.items()}}}
             new.mkdir(mode=0o700)                      # written whole beside the last one, so a full disk loses neither
-            for k, f in FILES.items(): (new / f).write_bytes(files[k])
+            for k, b in files.items(): (new / kept(k)).write_bytes(b)
             (new / "pack.json").write_text(json.dumps(p, indent=1, ensure_ascii=False))
             (d / "press.json").unlink(missing_ok=True)
             if now.exists(): now.rename(old)
@@ -376,7 +460,7 @@ def read(oid, sha):
     """The package as (options, {name: bytes}), read once and hashed: None unless it is the one `sha` names. The caller has the lock and uses these bytes, not the files again."""
     d = CARTS / oid / "pack"
     try:
-        opts = options(json.loads((d / "pack.json").read_text())["options"]); files = {k: (d / f).read_bytes() for k, f in FILES.items()}
+        opts = options(json.loads((d / "pack.json").read_text())["options"]); files = {k: (d / kept(k)).read_bytes() for k in (*FILES, *(["program"] if opts.get("program") else []))}
     except (OSError, ValueError, KeyError, TypeError, Bad): return None
     return (opts, files) if sha_of(opts, files) == sha else None
 

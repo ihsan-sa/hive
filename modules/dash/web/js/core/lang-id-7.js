@@ -228,7 +228,6 @@ export default {
   "No owner lane": "Tanpa jalur pemilik",
   "Nothing new since you last looked,": "Tidak ada yang baru sejak terakhir Anda melihat,",
   "The Hive": "Hive",
-  "The relayer": "Penerus",
   "and self-test": "dan uji mandiri",
   "has written": "telah menulis",
   "is open": "terbuka",

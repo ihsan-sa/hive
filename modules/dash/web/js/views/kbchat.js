@@ -83,7 +83,7 @@ export function kbChat(ctx, { compact = false, cur = "" } = {}) {
     }),
     pending ? h("div", { class: "kb-ask-wait", "data-key": "wait" },
       h("span", { class: "kb-ask-av" }, icon("hive")),
-      h("span", { class: "kb-ask-shim" }, running ? "Searching the knowledge base" : "Starting an agent"),
+      h("span", { class: "kb-ask-shim" }, running ? "Searching memory" : "Starting an agent"),
       Q.sent ? h("span", { class: "meta" }, secs(Q.sent)) : null) : null) : null;
   const acts = state === "answered" ? h("div", { class: "kb-ask-acts", "data-key": "acts" },
     button("New question", () => { Q.th = null; Q.open = false; ctx.update(); requestAnimationFrame(() => document.querySelector(".kb-ask-in")?.focus()); }, { size: "s", kind: "quiet", icon: "plus" }),

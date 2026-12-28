@@ -81,7 +81,7 @@ class Clean:
         self.st = self.sample = None; self.pos = 0                                         # the stream, and what it has taken in
         self.out, self.at = np.zeros(0, np.float32), 0                                     # the cleaned copy: out[0] is sample `at`
         self.ps, self.pat, self.finder = [], 0, None                                       # speech in it, one value per step of 512; ps[0] is step `pat`
-        self.warming = self.closed = False; self.tries = 0; self.off_at = None; self.best = 0.0
+        self.warming = self.closed = False; self.tries = 0; self.late = False; self.off_at = None; self.best = 0.0; self.wish = self.next = None   # the newest sample; one that waits its turn
         if self.vl:
             threading.Thread(target=self.loop, daemon=True).start()
             if sample is not None: self.take(sample)
@@ -106,7 +106,21 @@ class Clean:
 
     def take(self, sample):
         """Work with this voice from now on: a new stream hears the last of the call first, then takes over."""
-        if self.vl and not self.warming and not self.closed: self.warming = True; threading.Thread(target=self.warm, args=(sample,), daemon=True).start()
+        with self.cv:
+            if not self.vl or self.closed: return
+            self.wish = sample
+            if self.warming: self.next = sample; return   # after this one
+            self.warming = True; threading.Thread(target=self.warm, args=(sample,), daemon=True).start()
+
+    def swap(self, at, a):
+        """The sound since sample `at` was another copy of the same moments: a. Nothing is cleaned until a new stream has heard that one."""
+        with self.cv:
+            if self.wish is None or at + len(a) != self.have: return
+            k = at - self.base; self.raw = self.np.concatenate([self.raw[:max(0, k)], a[max(0, -k):]]); self.st, self.off_at = None, time.time(); self.take(self.wish)
+
+    def mic(self, i, j):
+        """What get(i, j) was cleaned from."""
+        with self.cv: return self.raw[i - self.base:j - self.base].copy()
 
     def warm(self, sample):
         np = self.np
@@ -127,7 +141,10 @@ class Clean:
                         self.finder = self.vad(); self.find(); self.cv.notify_all(); return
                 out.append(st.push(a)); pos += len(a)
         except Exception as e: self.say(f"cleaned copy of the mic: {type(e).__name__}: {e}")
-        finally: self.warming = False
+        finally:
+            with self.cv:
+                self.warming = False; again, self.next = self.next, None
+                if again is not None: self.take(again)
 
     def find(self):
         """Where there is speech in what is cleaned so far."""
@@ -142,7 +159,8 @@ class Clean:
                 if self.off_at and time.time() - self.off_at > 20 and self.tries < 3 and self.sample is not None: self.tries += 1; self.off_at = None; self.take(self.sample)
                 st, pos = self.st, self.pos
                 if not st or self.have <= pos: continue
-                if self.have - pos > LATE * SR: self.st, self.off_at = None, time.time(); self.say(f"cleaned copy of the mic: {(self.have - pos) / SR:.1f}s behind, going on without it"); continue
+                late, self.late = self.late, self.have - pos > LATE * SR   # one hold-up it can catch up with; still behind after that: it is too slow
+                if self.late and (late or self.have - pos > 4 * LATE * SR): self.st, self.off_at = None, time.time(); self.say(f"cleaned copy of the mic: {(self.have - pos) / SR:.1f}s behind, going on without it"); continue
                 a = self.raw[pos - self.base:]
             try: y = st.push(a)
             except Exception as e:

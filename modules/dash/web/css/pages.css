@@ -139,6 +139,7 @@
 .order-host,.order-meta{font-size:var(--fs-small);overflow-wrap:anywhere}
 .order-note{overflow-wrap:anywhere}   /* a note or reason with a long word wraps instead of widening the card (long walk, 390, 2026-11-26) */
 .order-cart{display:grid;gap:var(--s4);min-width:0}   /* the card that fills the factory's cart (ui/ordercart.js) */
+.order-steps{margin:0;padding-left:1.4em;color:var(--ink);overflow-wrap:anywhere}
 .cart-said{display:grid;gap:var(--s2);padding-left:var(--s3);border-left:2px solid var(--line-2,var(--line));overflow-wrap:anywhere}   /* the agent's own words, apart from the app's */
 .cart-do,.cart-step{display:grid;gap:var(--s3);justify-items:start;min-width:0}
 .cart-do>*,.cart-step>*{max-width:100%;margin:0}

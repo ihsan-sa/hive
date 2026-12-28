@@ -185,6 +185,13 @@ def photos(strokes):
     return got
 
 
+def status():
+    """What the run ends with. Once told to stop, later signals are held back: Python puts the default handling back as it shuts down, and one would kill us there."""
+    if not ENDING: return 0
+    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+    return 128 + ENDING[0]
+
+
 def main(argv):
     if len(argv) != 1 or argv[0].startswith("-"): print(__doc__); return 2
     def ended(n, _):   # only notes it and ends the readers; the run itself goes on to its end from there
@@ -206,10 +213,10 @@ def main(argv):
         elif read >= MOST or end - time.monotonic() < 5: tell("not read by the two readers: too many photos for one run. Read it line by line yourself.")
         else:
             read += 1; found_by = readers(data, kind, end)
-            if ENDING: return 128 + ENDING[0]
+            if ENDING: return status()
             tell(say(found_by, at))
     if not found: print("No photo on this sheet.")
-    return 128 + ENDING[0] if ENDING else 0
+    return status()
 
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

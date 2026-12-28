@@ -155,6 +155,7 @@ export function agentLabel(n) {
   if (!n || !S.app || !S.app.app) return n;
   if (simpleOn()) return plainName(n);
   if (n === "person") return "you";
+  if (n === "passon") return "an automatic note";   // passon is a small program that hands posts on
   if (n === "starter") return "the Hive";   // a scheduled wake ("Asked by starter: Hop 13") is the Hive asking, and "starter" is a builder word
   if (isWarden(n)) return "the warden";
   if (!codeName(n)) return n;

@@ -12,6 +12,12 @@ const PACE_ES = {
 // The composer's Effort values (composer.js EFFORTS), for its "Effort: …" aria-label.
 const EFFORT_ES = { "Default": "Predeterminado", "Low": "Bajo", "Medium": "Medio", "High": "Alto", "Extra high": "Muy alto", "Max": "Máximo", "Claude only": "Solo Claude" };
 export default {
+  // Memory (the section once called Knowledge), and a message a program passed on.
+  "About you": "Sobre ti",
+  "From another chat": "De otro chat",
+  "From another chat:": "De otro chat:",
+  "Why it was passed on:": "Por qué se reenvió:",
+  "an automatic note": "una nota automática",
   // the list on the left
   "For you": "Para ti",
   "Updates": "Novedades",

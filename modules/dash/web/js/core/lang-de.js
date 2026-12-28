@@ -1,6 +1,12 @@
 // German (rung E111, a12fd 2026-11-22): the strings Spanish has in lang-es.js, lang-es-2.js.
 // Exact English keys, as in lang-es.js; __patterns for a line with a number or a name. Merged in lang.js.
 export default {
+  // Memory (the section once called Knowledge), and a message a program passed on.
+  "About you": "Über dich",
+  "From another chat": "Aus einem anderen Chat",
+  "From another chat:": "Aus einem anderen Chat:",
+  "Why it was passed on:": "Warum es weitergeleitet wurde:",
+  "an automatic note": "eine automatische Notiz",
   "For you": "Für dich",
   "Updates": "Neuigkeiten",
   "Focus": "Fokus",
@@ -158,7 +164,6 @@ export default {
   "No files or links yet": "Noch keine Dateien oder Links",
   "When your Hive gives you a file or a link, you'll find it here too.": "Wenn dein Hive dir eine Datei oder einen Link gibt, findest du sie auch hier.",
   "Files": "Dateien",
-  "Knowledge": "Wissen",
   "Projects": "Projekte",
   "Post files": "Beitragsdateien",
   "What the Hive has written down and built. Read-only, except project plans.": "Was der Hive aufgeschrieben und gebaut hat. Nur lesbar, außer Projektplänen.",
@@ -169,7 +174,7 @@ export default {
   "Changed lately": "Kürzlich geändert",
   "Nothing yet.": "Noch nichts.",
   "Search everything: notes, files, posts": "Alles durchsuchen: Notizen, Dateien, Beiträge",
-  "Search the knowledge base": "Wissensbasis durchsuchen",
+  "Search memory": "Speicher durchsuchen",
   "Ask the Hive to find the notes and files on…": "Bitte den Hive, die Notizen und Dateien zu finden über…",
   "Ask the Hive": "Den Hive fragen",
   "Ask (Enter)": "Fragen (Enter)",

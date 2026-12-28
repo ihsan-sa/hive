@@ -104,7 +104,7 @@ export default {
   "Save as": "Salva come",
   "Save as new version": "Salva come nuova versione",
   "Save this document": "Salva questo documento",
-  "Searching the knowledge base": "Ricerca nella base di conoscenza",
+  "Searching memory": "Ricerca nella memoria",
   "Full mode has ended. Sign in again, then try once more.": "La modalità completa è terminata. Accedi di nuovo, poi riprova.",
   "Full mode has ended, so this isn't saved. What you typed is kept: sign in again, then save it.": "La modalità completa è terminata, quindi non è stato salvato. Quello che hai scritto è ancora qui: accedi di nuovo, poi salvalo.",
   "Full mode has ended. Sign in again, then press the lock.": "La modalità completa è terminata. Accedi di nuovo, poi premi il lucchetto.",

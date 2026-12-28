@@ -1,5 +1,10 @@
 // ko: words of the sends that go through root's signed box (ui/writer.js Ask, ui/docviewer.js notes, ui/feedback.js, ui/message.js Edit)
 const W = {
+  // why a signed message wasn't posted (ui/rootbox.js follow)
+  "a file is empty": "빈 파일이 있습니다",
+  "a file is over 1 GB": "1GB를 넘는 파일이 있습니다",
+  "the Hive couldn't post it": "Hive가 게시하지 못했습니다",
+  "the Hive hasn't posted it after 5 minutes": "5분이 지나도 Hive가 게시하지 않았습니다",
   "Ask the old machine again for what failed, once its cause is fixed": "원인을 고친 뒤, 실패한 작업을 예전 머신에 다시 요청합니다",
   "Drafted for you: copy it into the box and change what you like.": "초안을 준비했습니다. 상자에 복사해 원하는 대로 고치세요.",
   "Feedback form": "피드백 양식",

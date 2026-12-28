@@ -4076,7 +4076,8 @@ def livectx_note(c, name, posts, slept=None):
     Each part has its own switch in config.json: "live_context_on" for a fresh agent the person's own post starts; "live_context_agents"
     for one that a brief by another agent starts (k4428: they got nothing), unless it asks for an independent judgement (livectx.judging);
     "live_context_wake" for one either of them wakes after 2 hours or more asleep, whose memory of the other chats is that old;
-    "live_context_files" for the file lines. A look-up that is late or fails leaves the chat list it printed first (livectx --early) and a "livectx_late" line in the log: on a busy
+    "live_context_files" for the file lines; "live_context_asks" for the person's old asks about the page it is to change (askhint.py).
+    A look-up that is late or fails leaves the parts it printed first (livectx --early) and a "livectx_late" line in the log: on a busy
     machine an agent got nothing, unseen, and answered from an old number (12231218d42e). Never holds up or fails a start."""
     own = [p for p in posts if p.get("id") and str(p.get("from", "")).lower() == "person" and not from_outside(p)]
     agents = [p for p in posts if p.get("id") and re.fullmatch(r"[a-z][0-9a-f]{4}", str(p.get("from", "")).lower()) and not from_outside(p)]
@@ -4084,14 +4085,14 @@ def livectx_note(c, name, posts, slept=None):
     if not on or not ids or slept is not None and not (c.get("live_context_wake") and asleep_s(slept) >= 7200): return ""
     try:
         r = subprocess.run([sys.executable, "-I", str(CORE / "livectx.py"), "--early", "--for", name, *([] if own else ["--agents"]),
-                            *(["--files"] if c.get("live_context_files") else []), *(x for p in ids[:5] for x in ("--post", p["id"]))],
+                            *(["--files"] if c.get("live_context_files") else []), *(["--asks"] if c.get("live_context_asks") else []), *(x for p in ids[:5] for x in ("--post", p["id"]))],
                            capture_output=True, text=True, timeout=8)
         out, why = r.stdout, "" if r.returncode == 0 else f"exit {r.returncode}"
     except subprocess.TimeoutExpired as e: out, why = e.stdout or "", "over 8 s"
     except (OSError, subprocess.SubprocessError) as e: out, why = "", str(e)[:200]
     if isinstance(out, bytes): out = out.decode("utf-8", "replace")   # a timeout hands the text over undecoded
-    first, end, full = out.partition("\x1e")
-    out = (first if end else "").strip() if why else (full if end else out).strip()
+    first, _, full = out.rpartition("\x1e")   # each early part ends in one; with none, all of it is the full block
+    out = (first.replace("\x1e", "") if why else full).strip()
     if why: log(event="livectx_late", name=name, why=why, chats=bool(out))
     return "\n\n" + out if out else ""
 

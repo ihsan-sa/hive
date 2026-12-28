@@ -12,6 +12,12 @@ const PACE_JA = {
 // The composer's Effort values (composer.js EFFORTS), for its "Effort: …" aria-label.
 const EFFORT_JA = { "Default": "既定", "Low": "低", "Medium": "中", "High": "高", "Extra high": "最高", "Max": "最大", "Claude only": "Claudeのみ" };
 export default {
+  // Memory (the section once called Knowledge), and a message a program passed on.
+  "About you": "あなたについて",
+  "From another chat": "別のチャットから",
+  "From another chat:": "別のチャットから：",
+  "Why it was passed on:": "転送した理由：",
+  "an automatic note": "自動のメモ",
   // the list on the left
   "For you": "あなた向け",
   "Updates": "更新情報",
@@ -180,7 +186,6 @@ export default {
   "When your Hive gives you a file or a link, you'll find it here too.": "Hiveからファイルやリンクが届くと、ここにも表示されます。",
 
   // Knowledge
-  "Knowledge": "ナレッジ",
   "Notes": "ノート",
   "Projects": "プロジェクト",
   "Post files": "投稿のファイル",
@@ -192,7 +197,7 @@ export default {
   "Changed lately": "最近の変更",
   "Nothing yet.": "まだありません。",
   "Search everything: notes, files, posts": "すべてを検索: ノート、ファイル、投稿",
-  "Search the knowledge base": "ナレッジベースを検索",
+  "Search memory": "メモリを検索",
   "Ask the Hive to find the notes and files on…": "Hiveに、次に関するノートとファイルを探してもらいます…",
   "Ask the Hive": "Hiveに依頼",
   "Ask (Enter)": "依頼（Enter）",

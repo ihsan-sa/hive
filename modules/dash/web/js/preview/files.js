@@ -181,5 +181,5 @@ async function browse(box, path, open) {
   const list = h("div", { class: "pf-list" }, cap ? rows.slice(0, 6) : rows);
   if (cap) list.append(h("button", { type: "button", class: "pf-more", onclick: () => { box.dataset.all = "1"; browse(box, path, open); } }, "Show all " + rows.length + " projects"));
   box.replaceChildren(parts.length > 1 ? crumbs : "", rows.length ? list : h("p", { class: "meta pf-none" }, "This folder is empty."),
-    ...(d.more ? [h("p", { class: "meta pf-none" }, mine ? "More files are here than the list shows." : "More files are here than the list shows; Knowledge has them all.")] : []));
+    ...(d.more ? [h("p", { class: "meta pf-none" }, mine ? "More files are here than the list shows." : "More files are here than the list shows; Memory has them all.")] : []));
 }

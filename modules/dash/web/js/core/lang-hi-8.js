@@ -104,7 +104,7 @@ export default {
   "Save as": "इस रूप में सहेजें",
   "Save as new version": "नए संस्करण के रूप में सहेजें",
   "Save this document": "यह दस्तावेज़ सहेजें",
-  "Searching the knowledge base": "ज्ञान-आधार में खोज हो रही है",
+  "Searching memory": "मेमोरी में खोज हो रही है",
   "Full mode has ended. Sign in again, then try once more.": "पूर्ण मोड समाप्त हो गया है। फिर से साइन इन करें, फिर दोबारा कोशिश करें।",
   "Full mode has ended, so this isn't saved. What you typed is kept: sign in again, then save it.": "पूर्ण मोड समाप्त हो गया है, इसलिए यह सहेजा नहीं गया। आपने जो लिखा वह यहीं है: फिर से साइन इन करें, फिर इसे सहेजें।",
   "Full mode has ended. Sign in again, then press the lock.": "पूर्ण मोड समाप्त हो गया है। फिर से साइन इन करें, फिर ताला दबाएँ।",

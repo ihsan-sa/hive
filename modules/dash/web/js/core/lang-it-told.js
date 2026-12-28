@@ -31,7 +31,7 @@ const SELF = {
   "not bought yet": "non ancora comprato",
   "Bought:": "Comprato:",
   "Arrives": "Arriva",
-  "Everything is bought.": "È tutto comprato.",
+  "Everything is bought.": "È tutto comprato.", "Have them read again before you buy anything.": "Falli rileggere prima di comprare qualcosa.", "Read the prices again": "Rileggi i prezzi", "An agent is reading the prices again now.": "Un agente sta rileggendo i prezzi.", "Open its chat": "Apri la sua chat",
   "Print": "Stampa",
   "To order": "Da ordinare",
   // moving the parts of a 3D file, and its real look (preview/model3d.js)
@@ -105,6 +105,10 @@ const SELF = {
     [/^([\d,]+) times?$/, (_, n) => (n === "1" ? `${N(n)} volta` : `${N(n)} volte`)],
     [/^And ([\d,]+) earlier agents?$/, (_, n) => (n === "1" ? `E ${N(n)} agente precedente` : `E ${N(n)} agenti precedenti`)],
     [/^Still to buy: (\d+) things?\.(?: (?:The (\d+) with a price comes?|It comes|They come) to (\S+) before tax\.)?$/, (_, n, k, sum) => `Ancora da comprare: ${n} ${n === "1" ? "articolo" : "articoli"}.${sum ? ` ${!k ? "Totale:" : k === "1" ? "L'unico con un prezzo costa" : `I ${k} con un prezzo costano in tutto`} ${sum} tasse escluse.` : ""}`],
+    [/^read (today|yesterday|\d+ days ago)$/, (_, d) => `letto ${(d => d === "today" ? "oggi" : d === "yesterday" ? "ieri" : `${parseInt(d)} giorni fa`)(d)}`],
+    [/^The prices and stock were read (today|yesterday|\d+ days ago)\.$/, (_, d) => `I prezzi e le scorte sono stati letti ${(d => d === "today" ? "oggi" : d === "yesterday" ? "ieri" : `${parseInt(d)} giorni fa`)(d)}.`],
+    [/^The oldest price here was read (today|yesterday|\d+ days ago)\.$/, (_, d) => `Il prezzo più vecchio qui è stato letto ${(d => d === "today" ? "oggi" : d === "yesterday" ? "ieri" : `${parseInt(d)} giorni fa`)(d)}.`],
+    [/^(\d+) prices? here (?:is|are) more than (\d+) days old\. The oldest is from (\d+) days ago\.$/, (_, n, o, t) => `${n} ${n === "1" ? "prezzo qui ha" : "prezzi qui hanno"} più di ${o} giorni. Il più vecchio è di ${t} giorni fa.`],
   ],
 };
 export default SELF;

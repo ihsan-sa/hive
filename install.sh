@@ -194,16 +194,28 @@ pinned_key() { python3 -I -c 'import json,sys; k=json.load(open(sys.argv[1])).ge
 [ "${1:-}" != --pin-service ] || { pin_service; exit; }
 [ "${1:-}" != --pin-app ] || { pin_app "$2"; exit; }
 [ "${1:-}" != --admin-tool ] || { admin_tool; exit; }
-# Whether a home holds nothing but a Hive's own files. The same list as others_in in get.sh. core.part is a copy the root part below was stopped in.
+# An account this install made: root writes its home's identity down here, where no user can. Whatever is in that home came after (/etc/skel, a desktop's snaps), so it's nobody's own files.
+# The home's inode and birth time are in it, so an account deleted and made again under the same name doesn't count. get.sh reads it too.
+MADE="${HIVE_MADE:-/var/lib/hive/made}"
+home_id() { stat -c '%u:%i:%W' "$1" 2>/dev/null; }
+made_here() { [ -s "$MADE/$1" ] && [ "$(cat "$MADE/$1")" = "$(home_id "$2")" ]; }
+# An install stopped while it was making the account: the time is written to USER.new just before useradd, and a home born within two minutes after it is that one. The same check as in get.sh.
+making_here() {
+  local t b; t=$(cat "$MADE/$1.new" 2>/dev/null) && b=$(stat -c %W "$2" 2>/dev/null) || return 1
+  case "$t$b" in *[!0-9]*) return 1 ;; esac
+  [ "${t:-0}" -gt 0 ] && [ "$b" -ge "$t" ] && [ "$b" -le $((t + 120)) ]
+}
+# Whether a home ($1, of user $2) holds nothing but a Hive's own files. ~/.ssh counts even in an account made here: someone put a key in it. The same list as others_in in get.sh. core.part is a copy the root part below was stopped in.
 strangers() {
-  [ ! -e "$1/.ssh" ] && [ -z "$(find "$1" -mindepth 1 -maxdepth 1 ! -name '.*' ! -name core ! -name core.part ! -name kb ! -name projects \
+  [ ! -e "$1/.ssh" ] || return 1
+  made_here "$2" "$1" || making_here "$2" "$1" || [ -z "$(find "$1" -mindepth 1 -maxdepth 1 ! -name '.*' ! -name core ! -name core.part ! -name kb ! -name projects \
           ! -name run ! -name sessions ! -name board.jsonl ! -name log.jsonl ! -name reports ! -name asks.jsonl ! -name outcomes.jsonl ! -name progress.jsonl ! -name improvements.jsonl ! -name modules ! -name files ! -name settings.json ! -name memory.md ! -name 'hive-old-*' | head -3)" ]
 }
 if [ "$(id -u)" = 0 ]; then
   U="${1:-hive}"
   case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "the user must be a plain name other than root, not $U" ;; esac
   # Before anything is written: the install as that user refuses this too, but only after Claude Code, a port and the rest are in the account.
-  if id "$U" >/dev/null 2>&1 && [ ! -e "$(eval echo "~$U")/.hive-installed" ] && [ -d "$(eval echo "~$U")" ] && ! strangers "$(eval echo "~$U")"; then
+  if id "$U" >/dev/null 2>&1 && [ ! -e "$(eval echo "~$U")/.hive-installed" ] && [ -d "$(eval echo "~$U")" ] && ! strangers "$(eval echo "~$U")" "$U"; then
     die "the account $U has files or ~/.ssh, and the Hive's agents would have full rights to them. Nothing changed.
 Name an account that isn't there yet, and it's made for the Hive: sudo ./install.sh NAME"
   fi
@@ -215,15 +227,29 @@ Name an account that isn't there yet, and it's made for the Hive: sudo ./install
   pin_app "$U" || die "couldn't write the Hive's pins in /var/lib/hive-word"
   PINNER=""; pin_service && PINNER=1
   id "$U" >/dev/null 2>&1 && [ -e "$(eval echo "~$U")/.hive-installed" ] && { echo "$U already has it: sudo -iu $U, then git -C ~/core pull"; exit 0; }
-  new=""; id "$U" >/dev/null 2>&1 || { useradd -m -s "$([ -x /bin/bash ] && echo /bin/bash || command -v bash)" "$U"; new=1; }
+  new=""
+  if ! id "$U" >/dev/null 2>&1; then
+    mkdir -p "$MADE" && chmod 755 "$MADE" && date +%s > "$MADE/$U.new" || echo "NOTE: couldn't write $MADE/$U.new"
+    useradd -m -s "$([ -x /bin/bash ] && echo /bin/bash || command -v bash)" "$U" || { rm -f "$MADE/$U.new"; die "couldn't make the account $U"; }
+    new=1
+  fi
   H="$(eval echo "~$U")"
+  if [ -z "$new" ] && [ -s "$MADE/$U.new" ]; then   # an earlier run was stopped while it made this account, maybe before its home was there
+    [ -e "$H" ] || { mkdir "$H" && { [ ! -d /etc/skel ] || cp -a /etc/skel/. "$H/"; } && chown -R "$U:" "$H" && new=1; } || die "couldn't make $H"
+    ! making_here "$U" "$H" || new=1
+  fi
   # Some systems make homes readable by a group. The Hive's sign-ins are in this one.
   [ -z "$new" ] || chmod 700 "$H"
+  [ -z "$new" ] || { mkdir -p "$MADE" && home_id "$H" > "$MADE/$U" && chmod 755 "$MADE" && chmod 644 "$MADE/$U"; } || echo "NOTE: couldn't write $MADE/$U"
+  rm -f "$MADE/$U.new"
   # The Windows and Mac installers say so (HIVE_HOST), because inside their Linux this Hive can't tell. Only those two words are kept; the check-in reads it for the OS family.
   case "${HIVE_HOST:-}" in windows | mac) (umask 077; printf '%s\n' "$HIVE_HOST" > "$H/.hive-host"; chown "$U:" "$H/.hive-host" 2>/dev/null || true) ;; esac
   loginctl enable-linger "$U" 2>/dev/null || echo "NOTE: couldn't enable linger; the hive stops when $U logs out"
   # Copied beside it and then moved, so a copy cut short (a full disk, a closed window) isn't taken for a whole one on the rerun.
-  [ -e "$H/core" ] || { rm -rf "$H/core.part"; cp -a "$CORE" "$H/core.part" && chown -R "$U:" "$H/core.part" && mv "$H/core.part" "$H/core"; } || die "couldn't copy the Hive into $H (is the disk full?); rerun this"
+  # An unfinished install of an older release, in an account made here, takes this copy: what stopped it may be fixed in this one.
+  have=1; [ -e "$H/core" ] || have=""
+  if [ -n "$have" ] && made_here "$U" "$H" && v=$(git -C "$CORE" rev-parse HEAD 2>/dev/null) && [ "$(su - "$U" -c 'git -C ~/core rev-parse HEAD' 2>/dev/null)" != "$v" ]; then have=""; fi
+  [ -n "$have" ] || { rm -rf "$H/core.part"; cp -a "$CORE" "$H/core.part" && chown -R "$U:" "$H/core.part" && rm -rf "$H/core" && mv "$H/core.part" "$H/core"; } || die "couldn't copy the Hive into $H (is the disk full?); rerun this"
   # Three tries, because a dropped connection is the usual reason it fails. A failed download pipes nothing into bash, which counts as success, so it's checked by looking.
   net="--connect-timeout 20 --speed-limit 1000 --speed-time 60"   # a lost connection fails a try in about a minute
   has='command -v claude >/dev/null || [ -x ~/.local/bin/claude ]'
@@ -238,6 +264,7 @@ Name an account that isn't there yet, and it's made for the Hive: sudo ./install
   P="HIVE_PORT=$PORT "; [ -z "${HIVE_PLAIN:-}" ] || P="${P}HIVE_PLAIN=1 "
   case "${HIVE_SERVER:-}" in 0|1) P="${P}HIVE_SERVER=$HIVE_SERVER ";; esac
   [ "${HIVE_VOICE:-}" != 0 ] || P="${P}HIVE_VOICE=0 "   # su - clears the environment, and the Mac rig skips the voice build with this
+  [ -z "${HIVE_MADE:-}" ] || P="${P}HIVE_MADE=$HIVE_MADE "   # the tests' own
   case "${HIVE_SETUP_CHECKIN:-}" in 0|1) P="${P}HIVE_SETUP_CHECKIN=$HIVE_SETUP_CHECKIN ";; esac
   su - "$U" -c "$P"'PATH="$HOME/.local/bin:$PATH" XDG_RUNTIME_DIR=/run/user/$(id -u) ~/core/install.sh' \
     || die "the install as $U failed; fix the error above and rerun this"
@@ -269,7 +296,7 @@ if [ -e "$HOME/.hive-account" ]; then
   case "$ACCOUNT" in /*) ;; *) die "$HOME/.hive-account doesn't hold a home folder" ;; esac
   if [ ! -e "$HOME/.git" ]; then
     [ -z "$(git -C "$ACCOUNT" rev-parse --show-toplevel 2>/dev/null)" ] || echo "NOTE: $ACCOUNT is in a git repo. $HOME has its own, so tell that repo to ignore this folder."
-    git -C "$HOME" init -q
+    touch "$HOME/.hive-home"; git -C "$HOME" init -q
   fi
   touch "$HOME/.hive-home"
   # The service manager only reads the account's units, so that's where this folder's go too.
@@ -280,7 +307,7 @@ fi
 # Agents run with bypassed permissions and everything this account can reach, so insist on a spare account.
 # Once installed, the files here are the Hive's own work, and an update has to get past this.
 if [ ! -e "$HOME/.hive-installed" ]; then
-  strangers "$HOME" || die "this account has files or ~/.ssh, and its agents would have full rights to them.
+  strangers "$HOME" "$(id -un)" || die "this account has files or ~/.ssh, and its agents would have full rights to them.
 Use a new user (sudo ./install.sh), or install in a folder of this account with the --this-account line on the Hive's site."
 fi
 top=$(git -C "$HOME" rev-parse --show-toplevel 2>/dev/null || true)
@@ -314,8 +341,8 @@ grep -qs 'XDG_RUNTIME_DIR' "$PROFILE" || echo 'export XDG_RUNTIME_DIR="${XDG_RUN
 
 # Backup: the starter commits ~ every few minutes. Only the board, log and notes; core is its own repo.
 [ -e "$HOME/.gitignore" ] || printf '/*\n!/.gitignore\n!/board.jsonl\n!/log.jsonl\n!/kb/\n' > "$HOME/.gitignore"
-[ -e "$HOME/.git" ] || git -C "$HOME" init -q
-touch "$HOME/.hive-home"  # this home's repo is ours, so a rerun after a failure can carry on
+touch "$HOME/.hive-home"  # this home's repo is ours, so a rerun after a failure can carry on; before the repo, so a stop between the two leaves none that looks like someone else's
+[ -e "$HOME/.git" ] && [ -e "$HOME/.hive-installed" ] || git -C "$HOME" init -q   # over one that a stop left half made too; it changes nothing in a whole one
 git -C "$HOME" config user.name >/dev/null  || git -C "$HOME" config user.name hive
 git -C "$HOME" config user.email >/dev/null || git -C "$HOME" config user.email hive@localhost
 git config --global user.name >/dev/null  || git config --global user.name hive
@@ -377,13 +404,13 @@ if [ -n "${HIVE_PLAIN:-}" ]; then "$CORE/hive" web --setup >/dev/null; else "$CO
 
 # A new Hive gets the setup walkthrough and the sandbox. Only here: no file means an install from before these, which carries on as it was.
 if [ ! -e "$HOME/.hive-installed" ] && [ ! -e "$HOME/settings.json" ]; then
-  (umask 077; printf '{"power":3,"sandbox":"on","share":{"failures":true,"usage":false},"share_defaults":1,"setup_done":false}\n' > "$HOME/settings.json")
   # "Boxed since install" (core/shoplock.py): every agent of this Hive has been in the sandbox. Not where agents ran before: a Hive whose files are still
   # here, an old one (v0.x), which had this account to itself, or one removed from this account that remove.sh couldn't call always boxed. Nothing else
   # writes it, and without it there's no factory sign-in. clear-before-bare: going bare has things to delete first, whatever ran here before.
   ran=""; for x in "$HOME/.hive/starter.json" "$HOME/.config/hive/workspace" "$HOME"/hive-old-* ${ACCOUNT:+"$ACCOUNT/.config/hive/workspace" "$ACCOUNT"/hive-old-* "$ACCOUNT/.hive-ran-unboxed"}; do [ ! -e "$x" ] && [ ! -L "$x" ] || ran=1; done
   [ -z "$ACCOUNT" ] || for x in "$ACCOUNT"/hive-kept-* "$(dirname "$HOME")"/hive-kept-*; do [ ! -d "$x" ] || [ -e "$x/.always-boxed" ] || ran=1; done
   (umask 077; mkdir -p "$HOME/.hive"; date -u +%FT%TZ > "$HOME/.hive/clear-before-bare"; [ -n "$ran" ] || cp "$HOME/.hive/clear-before-bare" "$HOME/.hive/boxed-since-install")
+  (umask 077; printf '{"power":3,"sandbox":"on","share":{"failures":true,"usage":false},"share_defaults":1,"setup_done":false}\n' > "$HOME/settings.json.part" && mv "$HOME/settings.json.part" "$HOME/settings.json")   # last: with it there, a rerun skips all of this
 fi
 # The release this is, for a first install of one: `hive update` would write it 5 minutes later, and until then the app said reports go nowhere while the person chose
 # what to send. Only a commit with a release's tag on it: any other copy stays without a version, and sends nothing.
@@ -439,6 +466,7 @@ if [ "$SERVICE" = 1 ]; then
     || echo "NOTE: the Hive stops when you log out until an admin runs: sudo loginctl enable-linger $(id -un)"
   for _ in 1 2 3 4 5 6 7 8 9 10; do systemctl --user show-environment >/dev/null 2>&1 && break; sleep 1; done  # the user manager starts after linger, not with it; the bus socket alone needs dbus-user-session
   systemctl --user daemon-reload
+  [ -e "$HOME/.hive-installed" ] || systemctl --user try-restart hive-starter || true   # one a stopped install started may run an older copy
   systemctl --user enable --now hive-starter
   place "$HOME/modules/dash/hive-dash.service" hive-dash.service
   mkdir -p "$U/hive-dash.service.d"
@@ -485,7 +513,7 @@ fi
 # and with that command in place of the real setup (the everyday harness: no download, no unit).
 # 3>&-: get.sh's fd 3 is the terminal or, inside a Mac or Windows VM, the session's output, and a build holding it keeps that session open until it ends (the Mac rig's hang, 2026-11-18).
 vskip=""
-if [ -e "$HOME/.hive-installed" ] || [ -e "$HOME/.hive-voice-added" ]; then vskip=-   # not a first install: nothing to say here
+if [ -e "$HOME/.hive-installed" ] || { [ -e "$HOME/.hive-voice-added" ] && [ -e "$HOME/.hive/voice-setup.pid" ]; }; then vskip=-   # not a first install, or one stopped after its build had started: nothing to say here
 elif [ -e "$HOME/.hive-account" ]; then vskip=own-account
 elif [ "${HIVE_VOICE:-1}" = 0 ]; then vskip=off
 elif [ "$(uname -s)" != Linux ]; then vskip=not-linux

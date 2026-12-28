@@ -31,7 +31,7 @@ const SELF = {
   "not bought yet": "belum dibeli",
   "Bought:": "Sudah dibeli:",
   "Arrives": "Tiba",
-  "Everything is bought.": "Semua sudah dibeli.",
+  "Everything is bought.": "Semua sudah dibeli.", "Have them read again before you buy anything.": "Minta dibaca ulang sebelum kamu membeli apa pun.", "Read the prices again": "Baca ulang harganya", "An agent is reading the prices again now.": "Seorang agen sedang membaca ulang harganya.", "Open its chat": "Buka obrolannya",
   "Print": "Cetak",
   "To order": "Untuk dipesan",
   // moving the parts of a 3D file, and its real look (preview/model3d.js)
@@ -105,6 +105,10 @@ const SELF = {
     [/^([\d,]+) times?$/, (_, n) => `${N(n)} kali`],
     [/^And ([\d,]+) earlier agents?$/, (_, n) => `Dan ${N(n)} agen sebelumnya`],
     [/^Still to buy: (\d+) things?\.(?: (?:The (\d+) with a price comes?|It comes|They come) to (\S+) before tax\.)?$/, (_, n, k, sum) => `Masih harus dibeli: ${n} barang.${sum ? ` ${k ? `Total ${k} barang yang ada harganya:` : "Total:"} ${sum} sebelum pajak.` : ""}`],
+    [/^read (today|yesterday|\d+ days ago)$/, (_, d) => `dibaca ${(d => d === "today" ? "hari ini" : d === "yesterday" ? "kemarin" : `${parseInt(d)} hari lalu`)(d)}`],
+    [/^The prices and stock were read (today|yesterday|\d+ days ago)\.$/, (_, d) => `Harga dan stok dibaca ${(d => d === "today" ? "hari ini" : d === "yesterday" ? "kemarin" : `${parseInt(d)} hari lalu`)(d)}.`],
+    [/^The oldest price here was read (today|yesterday|\d+ days ago)\.$/, (_, d) => `Harga tertua di sini dibaca ${(d => d === "today" ? "hari ini" : d === "yesterday" ? "kemarin" : `${parseInt(d)} hari lalu`)(d)}.`],
+    [/^(\d+) prices? here (?:is|are) more than (\d+) days old\. The oldest is from (\d+) days ago\.$/, (_, n, o, t) => `${n} harga di sini berumur lebih dari ${o} hari. Yang tertua dari ${t} hari lalu.`],
   ],
 };
 export default SELF;

@@ -219,7 +219,6 @@ export default {
   "No owner lane": "स्वामी रहित लेन",
   "Nothing new since you last looked,": "आपके पिछली बार देखने के बाद कुछ नया नहीं,",
   "The Hive": "Hive",
-  "The relayer": "रिलेयर",
   "and self-test": "और स्व-परीक्षण",
   "has written": "ने लिखा है",
   "is open": "खुला है",

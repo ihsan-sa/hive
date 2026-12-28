@@ -4,12 +4,41 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-28
+
+- When an agent writes a document's name without its folder, such as `report.pdf`, you can now open it from the message, as long as the agent's recent commands point to exactly one such file. This covers Markdown, PDF, CSV, text and HTML files.
+
+## Knowledge is called Memory now, 2026-12-27
+
+- The **Knowledge** tab is now **Memory**. It's the same page, with the same notes, projects and files. Nothing moved on your disk, and old links still open it.
+- In **Settings**, the part that was called Memory is now **About you**. It holds what you've told your chats about yourself. The switch in it is now **Tell new chats about you**, and it stays the way you set it.
+- **Wipe the knowledge base** is now **Wipe memory**. It does the same as before. It has never touched what chats know about you, and the window says so now.
+- When something is passed on to you from another conversation, the line above it says "From another chat" and links there.
+- The nine other languages have the new words too.
+
 ## Smaller fixes, 2026-12-27
 
+- A file of up to 1 GB can now go with a message from the box that signs as you. The limit was 50 MB, and a bigger file was dropped while the page said "Sent". If the Hive can't post a message, it now turns red and says why.
+- On a full page of work, the tutor's ticks stand beside the lines they belong to. Now and then a whole column of them used to land between the lines or in the empty space below.
+- When you press Show me, the tutor draws a pole-zero plot with a round unit circle, a Bode plot on a real log axis, and circuits with joined wires. Every pole, zero and corner has its value beside it, and the words move off the curves.
+- On a phone, a drawing with several sheets now moves its row of sheet names along, so you can see which sheet you opened.
+- A document in Documents has Download in its "…" menu. It saves the file itself, with the words you just typed.
+- Bold words in a mail no longer show as stars when a comma and a number follow them.
+- In a build guide on a phone, labels on the 3D picture no longer run off the bottom of the view.
+- In a build guide, a part that goes in from behind or from below is now shown from that side. The picture turns there and back by itself, and you can press the part's label to go and look again.
+- The order list in a build guide now says how long ago each price was read. When one is more than 14 days old, a button at the top has an agent read the prices again.
+- A film with several shots can now be checked for shots that slow down before the cut. That looks like the film stopping between scenes, and until now you had to spot it yourself.
+- An order card for a board now adds up everything you'll pay in one currency: the factory's cart, what it leaves out, and a case ordered elsewhere. The case's own card says what to pick at that shop, and the board's card says what the factory's video of the first board has to show.
+- The first price for a circuit board now lists each part at the factory's own price, with a link to its page, and says which lines are still estimates. The part prices come from JLCPCB's public list; the total in its cart can still differ.
 - The notice about a slow answer no longer says "no reply yet" when the agent has already been answering you, and it no longer names the model.
 - When a board and its case come from two shops, your Hive says from the start who puts them together.
 - When your board needs its program loaded at the factory, your Hive says so in its first plan: what you do for it, and what it costs.
 - An order card that can fill a cart now says what the cart's total leaves out, such as shipping, tax and loading the program, with the agent's estimate in your own money. It also says in plain words what the note to the factory asks for.
+- With the cart filled, the order card says for each thing to check what to look for and what to do if it's wrong. It also lists what is left for you after you pay, such as putting the board in its case.
+- The order card has a button that copies the question for the agent. It also says why some boards come without parts, which parts are left off on purpose, and what isn't in the price, such as the case.
+- An order can't be packed any more while a part in it has no factory part number, unless that part is left off on purpose. The factory used to pick such a part itself, and you were asked to check it before you paid.
+- When your board needs a program, the button that fills your cart now gives it to the factory along with the order, with a picture of the board and how to load it. You don't have to write to the factory. The factory charges for loading it later, and the card says so.
+- The order card also says when the order could arrive, when to order the case, and why each part left off is left off.
 - The progress report now counts everything your agents spend, including shortening long chats, so its spend line is higher than before.
 - What it costs to shorten a long chat is now counted after the chat moves to another Claude login, too.
 - Waking an agent on another login no longer searches every project folder first, so a busy disk holds up the Hive less.

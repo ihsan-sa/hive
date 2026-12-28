@@ -19,7 +19,7 @@ const VERB = {
   path: "path", draw: "path", curve: "path",
   dot: "dot", point: "dot",
   graph: "graph", plot: "graph", function: "graph", fn: "graph",
-  stems: "stems", stem: "stems", sequence: "stems", samples: "stems",
+  zplane: "zplane", splane: "splane", stems: "stems", stem: "stems", sequence: "stems", samples: "stems",
   axes: "axes", axis: "axes",
   image: "image", picture: "image", img: "image", photo: "image",
   embed: "embed", demo: "embed", widget: "embed", show: "embed",
@@ -104,6 +104,62 @@ export function inkInfo(s) {
   return out;
 }
 
+/** One pole or zero, "-2", "j5", "0.6±0.8j", "(-1 ± j*sqrt(3))/2", "0.9*exp(j*pi/4)", as a list of [re, im]; null when it can't be read. */
+const CWORD = /\s*(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|sqrt|exp|cos|sin|pi|[jie]|\*\*|[-+*/^()])/gy;
+function complex(src) {
+  const s = src.replace(/−/g, "-").replace(/\+\/?-/g, "±").replace(/[·×]/g, "*").replace(/π/g, "pi").replace(/√/g, "sqrt").replace(/\{/g, "(").replace(/\}/g, ")").trim();
+  const two = s.split("±"); if (!s || s.length > 80 || two.length > 2) return null;
+  if (two.length > 1) { const o = ["+", "-"].map(c => complex(two.join(c))); return o.includes(null) ? null : o.flat(); }
+  const ts = []; CWORD.lastIndex = 0;
+  for (let end = 0; end < s.length; end = CWORD.lastIndex) { const m = CWORD.exec(s); if (!m) return null; ts.push(m[1]); }
+  let i = 0; const no = () => { throw 0; }, isNum = t => /^[\d.]/.test(t || "");
+  const mul = ([a, b], [c, d]) => [a * c - b * d, a * d + b * c], over = ([a, b], [c, d]) => { const q = c * c + d * d; return [(a * c + b * d) / q, (b * c - a * d) / q]; };
+  const exp = ([a, b]) => [Math.exp(a) * Math.cos(b), Math.exp(a) * Math.sin(b)];
+  const pow = (a, b) => (a[0] || a[1] ? exp(mul(b, [Math.log(Math.hypot(...a)), Math.atan2(a[1] || 0, a[0])])) : b[0] > 0 ? [0, 0] : no());
+  const FNS = { exp, sqrt: v => pow(v, [0.5, 0]), cos: v => (v[1] ? no() : [Math.cos(v[0]), 0]), sin: v => (v[1] ? no() : [Math.sin(v[0]), 0]) };
+  const bracket = () => { if (ts[i++] !== "(") no(); const v = sum(); if (ts[i++] !== ")") no(); return v; };
+  const one = () => {
+    const t = ts[i++];
+    if (isNum(t)) return [+t, 0];
+    if (t === "(") { i--; return bracket(); }
+    if (t === "sqrt" && isNum(ts[i])) return FNS.sqrt([+ts[i++], 0]);
+    if (t in FNS) return FNS[t](bracket());
+    return t === "pi" ? [Math.PI, 0] : t === "e" ? [Math.E, 0] : t === "j" || t === "i" ? [0, 1] : no();
+  };
+  const signed = () => {
+    if (ts[i] === "-" || ts[i] === "+") { const v = ts[i++] === "-" ? -1 : 1; return signed().map(q => q * v); }
+    const v = one(); if (ts[i] !== "^" && ts[i] !== "**") return v;
+    i++; const neg = ts[i] === "-" ? (i++, -1) : 1; if (!isNum(ts[i]) && ts[i] !== "(") no();   // e^j2 could be read two ways
+    return pow(v, one().map(q => q * neg));
+  };
+  const product = () => {   // 2j, 3/2j: an unwritten times goes from left to right, as in a graph's formula
+    let v = signed();
+    for (; i < ts.length && !/^[-+)]$/.test(ts[i]);) {
+      if (ts[i] === "*") { i++; v = mul(v, signed()); } else if (ts[i] === "/") { i++; v = over(v, signed()); }
+      else { if (isNum(ts[i]) && isNum(ts[i - 1])) no(); v = mul(v, signed()); }
+    }
+    return v;
+  };
+  const sum = () => { let v = product(); while (ts[i] === "+" || ts[i] === "-") { const q = ts[i] === "-" ? -1 : 1; i++; const u = product(); v = [v[0] + q * u[0], v[1] + q * u[1]]; } return v; };
+  let v; try { v = sum(); } catch { return null; }
+  if (i < ts.length || !v.every(Number.isFinite)) return null;
+  const dust = 1e-12 * Math.max(1e-3, Math.hypot(...v)); return [v.map(q => (Math.abs(q) < dust ? 0 : q))];
+}
+/** The values in a [list]: parted by commas, or by spaces when it has none ("1 -1" is two, "0.6 + 0.8j" one). Null when it can't be read. */
+function values(l) {
+  let parts = l.split(/[,;]/); const bare = parts.length < 2;
+  if (bare) {
+    let depth = 0, from = 0; parts = [];
+    for (const m of l.matchAll(/[()]|\s+(?=[-−+±]?[\w.(√π])/g)) {
+      if (m[0] === "(") depth++; else if (m[0] === ")") depth--;
+      else if (!depth && /[\w.)π]/.test(l[m.index - 1] || "")) { parts.push(l.slice(from, m.index)); from = m.index; }
+    }
+    parts.push(l.slice(from));
+  }
+  const vs = parts.filter(v => v.trim()).map(complex); if (vs.includes(null) || vs.length > 24) return null;
+  const im = v => v[0][1] && !v[0][0];   // "0.6 -0.8j": one value or two?
+  return bare && vs.some((v, k) => k && im(v) && !im(vs[k - 1])) ? null : vs.flat();
+}
 /** One body line: a mark, {print}, {bad}, or null (blank or a comment). */
 export function markLine(raw) {
   let s = raw.trim();
@@ -111,6 +167,9 @@ export function markLine(raw) {
   // arrows in the mark's syntax read as ->, but only outside its quoted words: an arrow in a note stays an arrow (it was turned
   // into "->" inside notes too, the person's ZX1, 5 Dec)
   s = s.replace(/[“”]/g, '"').split('"').map((part, i) => i % 2 ? part : part.replace(/→|⟶|=>/g, "->")).join('"');
+  // a graph's axis names (xname=ω, yname="gain in dB") come out first: they aren't its caption
+  const names = {};
+  if (/^[^"]*\b(graph|plot|stems|stem|axes)\b/i.test(s)) s = s.replace(/(?<=\s)([xy]name)\s*=\s*(?:"([^"]*)"|([^\s"]+))/gi, (_, a, q, v) => { names[a.toLowerCase()] = q ?? v; return " "; });
   // the first quoted words are the note, or after @ what to find; an anchored mark's second quoted words are its note
   const qs = [...s.matchAll(/"([^"]*)"/g)], label = qs.length ? qs[0][1] : null;
   const rest = qs.length ? s.replace(/"[^"]*"/g, " ").trim() : s;
@@ -123,9 +182,16 @@ export function markLine(raw) {
   const verb = VERB[word];
   if (!verb) return { print: raw };
   if (verb === "clear") return { k: "clear" };
-  const pts = [], opt = {};
+  const pts = [], opt = { ...names };
   let args = w[2], left = "";
   // a stem plot's values, [3, 1, 2]; a graph's ranges, x=-2pi..2pi y=-1.5..1.5; and the line styles
+  // points to mark on a graph's curve, marks=[2, 20]; a pole-zero plot's zeros=[1, -1] poles=[0.6±0.6j]
+  for (const q of ["marks", "zeros", "poles"]) {
+    const l = new RegExp(String.raw`\b${q}\s*=\s*\[([^\]]*)\]`, "i").exec(args); if (!l) continue;
+    const vs = values(l[1]); if (!vs || (q === "marks" && vs.some(v => v[1]))) return { bad: raw };
+    opt[q] = q === "marks" ? vs.map(v => v[0]) : vs; args = args.replace(l[0], " ");
+  }
+  const lg = /(^|[\s,])logx?(?=[\s,]|$)/i; if (verb === "graph" && lg.test(args)) { opt.log = true; args = args.replace(lg, " "); }
   const vl = /\[([^\]]*)\]/.exec(args); if (vl) { opt.vals = vl[1].split(/[\s,;]+/).filter(Boolean).map(Number).filter(Number.isFinite).slice(0, 64); args = args.replace(vl[0], " "); }
   for (const ax of ["x", "y", "n"]) { const rm = new RegExp(String.raw`\b${ax}\s*=\s*(\S+?\.\.\S+)`, "i").exec(args); if (rm) { const r = range(rm[1]); if (r) opt[ax === "n" ? "x" : ax + "r"] = ax === "n" ? r : r; if (ax === "n") { opt.xr = r; delete opt.x; } args = args.replace(rm[0], " "); } }
   const fr = /\bfrom\s*=?\s*(-?\d+)/i.exec(args); if (fr) { opt.from = +fr[1]; args = args.replace(fr[0], " "); }
@@ -162,7 +228,7 @@ export function markLine(raw) {
   // a colour says something (help/ink.md "Colours"): unasked, a tick is green and a cross red, as a tutor's pen would mark them
   if (!color) { const said = { check: "green", cross: "red" }[verb]; if (said) mk.color = said; }
   if (/[a-z]{2,}/i.test(left)) mk.loose = true;   // words after the numbers: on an offer sheet that's prose ("Box 3, 4 apples into crates")
-  const need = { circle: 1, box: 1, underline: 1, strike: 1, missing: 1, arrow: 2, line: 2, check: 1, cross: 1, text: 1, hl: 1, path: 2, dot: 1, graph: 1, stems: 1, axes: 1, image: 1, embed: 1,
+  const need = { circle: 1, box: 1, underline: 1, strike: 1, missing: 1, arrow: 2, line: 2, check: 1, cross: 1, text: 1, hl: 1, path: 2, dot: 1, graph: 1, stems: 1, axes: 1, zplane: 1, splane: 1, image: 1, embed: 1,
     resistor: 2, capacitor: 2, inductor: 2, diode: 2, vsource: 2, isource: 2, ground: 1, wire: 2, node: 1, opamp: 1, block: 1, table: 1, brace: 2 }[verb];
   if (verb === "table") { mk.rows = qs.map(q => q[1].split("|").map(c => c.trim())).slice(0, 20); mk.label = null; if (!mk.rows.length) return { bad: raw }; }
   if (verb === "image" && !mk.label) return { bad: raw };
@@ -170,7 +236,12 @@ export function markLine(raw) {
     mk.expr = mk.label; mk.label = qs[1] ? qs[1][1] : null;
     if (!compileExpr(mk.expr) && mk.label && compileExpr(mk.label)) [mk.expr, mk.label] = [mk.label, mk.expr];
     if (!compileExpr(mk.expr)) return { bad: raw };
+    // two dots and two names: the dots' names, in order; one name more, and the first is the caption. One dot and one name: a caption,
+    // and the dot shows its numbers
+    if (opt.marks?.length > 1 && mk.label && qs.length - 1 === opt.marks.length) { mk.names = [mk.label, ...qs.slice(2).map(q => q[1])]; mk.label = null; }
+    else if (opt.marks) mk.names = qs.slice(2).map(q => q[1]);
   }
+  if ((verb === "zplane" || verb === "splane") && !(opt.zeros || []).concat(opt.poles || []).length) return { bad: raw };
   if (word === "vector" || word === "phasor" || /\bstraight\b/i.test(w[2])) mk.straight = true;
   if (verb === "stems" && !(opt.vals && opt.vals.length)) return { bad: raw };
   if (!mk.anchor && pts.length < need) return { bad: raw };
@@ -178,6 +249,40 @@ export function markLine(raw) {
   return mk;
 }
 
+export const G = 96;   // the paper grows in steps of 96 units, a whole number of rules (32) and dots (24), so they stay lined up
+/** The part of sheet units a sheet shows, [x0, y0, x1, y1]: its 800 × H, and out to any ink of the person's past the left,
+ *  right or top (the Write page has no sides; a bottom edge is already in H). */
+export function inkBox(own, H) {
+  let a = 0, b = 0, c = W;
+  for (const st of own) for (const p of st.p) { if (p[0] < a) a = p[0]; if (p[1] < b) b = p[1]; if (p[0] > c) c = p[0]; }
+  // a stroke that strays a few units over an edge doesn't zoom the sheet out
+  if (a > -16) a = 0; if (b > -16) b = 0; if (c < W + 16) c = W;
+  return [a < 0 ? Math.floor((a - 16) / G) * G : 0, b < 0 ? Math.floor((b - 16) / G) * G : 0, c > W ? Math.ceil((c + 16) / G) * G : W, H];
+}
+// the picture of a sheet that goes with Send (snap.js render): the frame round the paper, in sheet units, and pixels a unit
+export const RL = 36, TT = 28, RT = 20, FT = 40, RP = 12, TOP = TT + RT;
+export const picScale = (cw, ch) => Math.min(1.5, 2400 / (TOP + ch + FT), 2400 / (RL + cw + RP));
+/** A tutor's marks, back on the rulers when it read their places off the picture's pixels. On a page of 23 lines one answer in
+ *  seven did: tick 1 was 117 too low, the last nine were under the writing (study bench, long-ode, 27 Dec). Only when six ticks or
+ *  more say so: as they are, under seven in ten are level with a written line, and once the pixels are turned into units four in
+ *  five stand by the end of one. A box or a line down the side isn't writing, and a list the tutor wrote itself has its own ticks.
+ *  sent: the person's layers from before the answer, {strokes, erase, h}: the last h is the height the picture had. */
+export function ruled(marks, sent) {
+  const ticks = marks.filter(m => (m.k === "check" || m.k === "cross") && !m.anchor && m.pts?.length === 1);
+  const h = sent.length ? sent.at(-1).h : 0;
+  if (ticks.length < 6 || !(h > 0)) return marks;
+  const gone = new Set(sent.flatMap(l => l.erase || [])), own = sent.flatMap(l => l.strokes || []).filter(st => st?.p?.length && !gone.has(st.id)), ink = own.filter(st => st.k !== "pic");
+  const [x0, y0, x1] = inkBox(own, h), S = picScale(x1 - x0, h - y0), unit = ([x, y]) => [x / S - RL + x0, y / S - TOP + y0];
+  const boxes = ink.map(st => { let a = 1 / 0, b = 1 / 0, c = -1 / 0, d = -1 / 0; for (const [x, y] of st.p) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return [a, b, c, d]; }).filter(b => b[3] - b[1] < 2.5 * LINE);
+  const said = marks.filter(m => m.k === "text" && !m.anchor && m.pts?.length).map(({ pts: [[x, y]], label }) => [x, y - LINE, x + 8 * (label || "").length, y + LINE]);
+  const share = (boxes, f, far) => ticks.filter(m => {
+    const [x, y] = f(m.pts[0]); let end = -1 / 0;
+    for (const [a, b, c, d] of boxes) if (a <= x + 20 && b - 4 <= y && d + 4 >= y && c > end) end = c;
+    return x - end > -16 && x - end < far;
+  }).length / ticks.length;
+  if (share([...boxes, ...said], p => p, 1 / 0) >= .7 || share(boxes, unit, 60) < .8) return marks;   // a column of ticks far out in the margin is level with its lines
+  return marks.map(m => m.anchor ? m : { ...m, pts: (m.pts || []).map(unit), ...Object.fromEntries(["w", "h", "r"].filter(k => m[k] > 0).map(k => [k, m[k] / S])) });
+}
 /** The whole fence: {info, marks, printed, skipped}. On an offer sheet a line that isn't a mark is the problem's text. */
 export function parseInk(infoStr, code) {
   const info = inkInfo(infoStr), marks = [], printed = [], skipped = [];

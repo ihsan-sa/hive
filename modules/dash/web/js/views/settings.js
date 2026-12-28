@@ -244,7 +244,7 @@ function langBlock() {
 function keysBlock(ctx) {
   const on = oneKeyOn(), label = "One-key shortcuts";
   return block({ title: label, key: "onekey",
-    sub: on ? "On: ? lists the shortcuts, F goes full screen, / searches Knowledge." : "Off: ?, F and / type nothing special. Shortcuts with Ctrl or ⌘ still work.",
+    sub: on ? "On: ? lists the shortcuts, F goes full screen, / searches Memory." : "Off: ?, F and / type nothing special. Shortcuts with Ctrl or ⌘ still work.",
     actions: [savedMark(label), h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": label, checked: on,
       onchange: (e, n) => { setOneKey(n.checked); flash(label, ctx.update); ctx.update(); } })] });
 }
@@ -587,23 +587,23 @@ function hiveSection(ctx) {
   // E39b (projects/everyday MEMORY.md): what new chats are told about the person. core/memory.py writes ~/memory.md; here it's read, deleted and turned off.
   const mem = F.cfg.memory || {};
   const memSet = async (fields, label) => {
-    try { const c = await act("memory", label, () => post("/api/config", fields), ctx.update); if (c && c.memory) F.cfg.memory = c.memory; say("memory", ""); if (fields.memory_on != null) flash("Use memory in new chats", ctx.update); }
+    try { const c = await act("memory", label, () => post("/api/config", fields), ctx.update); if (c && c.memory) F.cfg.memory = c.memory; say("memory", ""); if (fields.memory_on != null) flash("Tell new chats about you", ctx.update); }
     catch (e) { if (fullEnded(e)) F.lost = true; say("memory", e.message, "bad"); loadCfg(ctx); }
     ctx.update();
   };
   const memWhere = i => i.chat === "settings" ? "added in Settings" : i.gone ? "chat deleted" : h("a", { href: threadHref(i.chat) }, i.title || threadTitle(i.chat) || "the chat");
   const memDay = d => { const t = new Date(d + "T12:00:00"); return isNaN(t) ? d : t.toLocaleDateString(undefined, { day: "numeric", month: "short", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }); };
-  const DELETE_SAYS = "Removed from memory: new chats won't be given it. The chat where you said it still has it, and an agent can still find it there.";
+  const DELETE_SAYS = "Removed: new chats won't be given it. The chat where you said it still has it, and an agent can still find it there.";
   const memN = (mem.items || []).length;
-  const memory = !mem.available ? null : block({ title: "Memory", sub: mem.on ? "New chats are given what you told other chats, like \"I'm vegetarian\". A chat says \"Saved to memory\" when it keeps something." : "Off: new chats aren't given these, and nothing new is kept. Turn it on to use them again.",
-      key: "memory", actions: toggle("Use memory in new chats", !!mem.on, v => memSet({ memory_on: v }, v ? "Turning memory on" : "Turning memory off")) },
+  const memory = !mem.available ? null : block({ title: "About you", sub: mem.on ? "New chats are given what you told other chats, like \"I'm vegetarian\". A chat says \"Saved to memory\" when it keeps something." : "Off: new chats aren't given these, and nothing new is kept. Turn it on to use them again.",
+      key: "memory", actions: toggle("Tell new chats about you", !!mem.on, v => memSet({ memory_on: v }, v ? "Turning this on" : "Turning this off")) },
     memN ? h("ul", { class: "list mem-list", "aria-label": "What new chats are told about you" }, mem.items.map(i => h("li", { class: "lr", "data-key": "mem-" + i.id },
       h("div", { class: "lr-in frow fsplit" }, h("span", { class: "mem-t" }, i.text, h("span", { class: "lr-s" }, " · ", memDay(i.date), " · ", i.how === "asked" ? "you asked" : "kept by the agent", " · ", memWhere(i))),
-        h("span", { class: "frow-end" }, button("Delete", () => memSet({ memory_forget: [i.id] }, "Deleting from memory"), { size: "s", kind: "quiet", busy: isBusy("memory"), title: "Delete: " + i.text + (lookA() ? ". " + DELETE_SAYS : "") })))))) :
+        h("span", { class: "frow-end" }, button("Delete", () => memSet({ memory_forget: [i.id] }, "Deleting"), { size: "s", kind: "quiet", busy: isBusy("memory"), title: "Delete: " + i.text + (lookA() ? ". " + DELETE_SAYS : "") })))))) :
       h("p", { class: "field-h" }, mem.on ? "Nothing yet. Tell a chat \"remember that…\" and it shows here." : "Nothing kept."),
     memN && !lookA() ? h("p", { class: "field-h" }, "Delete: " + DELETE_SAYS) : null,
-    memN ? h("div", { class: "frow" }, button("Delete all…", () => confirm({ title: "Delete all of memory?", body: [`All ${plural(memN, "line")} go: new chats won't be given any of them. The chats where you said them still have them, as does the Hive's backup, and an agent can still find them there.`],
-      ok: "Delete all", kind: "danger", onOk: () => memSet({ memory_forget: "all" }, "Deleting all of memory") }), { size: "s", kind: "danger", busy: isBusy("memory"), title: "Delete all of memory" })) : null,
+    memN ? h("div", { class: "frow" }, button("Delete all…", () => confirm({ title: "Delete everything about you?", body: [`All ${plural(memN, "line")} go: new chats won't be given any of them. The chats where you said them still have them, as does the Hive's backup, and an agent can still find them there.`],
+      ok: "Delete all", kind: "danger", onOk: () => memSet({ memory_forget: "all" }, "Deleting everything about you") }), { size: "s", kind: "danger", busy: isBusy("memory"), title: "Delete everything about you" })) : null,
     msg("memory"));
   const spent = `Spent today: $${fix((+(F.cfg.spend_today || 0)), 2)} at API prices (UTC day). `;
   const starter = async () => {

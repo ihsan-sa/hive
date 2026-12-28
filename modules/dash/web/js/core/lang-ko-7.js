@@ -219,7 +219,6 @@ export default {
   "No owner lane": "담당자 레인 없음",
   "Nothing new since you last looked,": "마지막으로 확인한 이후 새로운 내용이 없습니다,",
   "The Hive": "Hive",
-  "The relayer": "중계기",
   "and self-test": "및 자체 테스트",
   "has written": "작성함",
   "is open": "열려 있습니다",
