@@ -741,6 +741,7 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
       }
       took.sort((a, b) => a - b);
       console.log(`links ${took.length}: middle ${took[took.length >> 1]} ms, longest ${took.at(-1)} ms, over 3 s: ${took.filter(x => x > 3000).length}`);
+      try { if (win) wipe(); } catch { } try { forgetHives(); } catch { }   // else the next start finds this one's Hive and opens it
       process.exit(took.at(-1) > 3000 ? 1 : 0);
     }
   }

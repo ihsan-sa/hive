@@ -67,9 +67,12 @@ echo "sandbox check: $(vm app "$check")"
 echo "== 4. a newer .rpm over the old one"
 if [ -n "${3:-}" ]; then
   b=$(vm root 'cat /proc/sys/kernel/random/boot_id')
-  scp $O -P 2222 "$3" root@127.0.0.1:/var/tmp/newer.rpm; vm root 'cd /var/tmp; echo "a plain install: $(rpm-ostree install -y ./newer.rpm 2>&1 | tail -3)"; rpm-ostree install -y --uninstall hive-app ./newer.rpm > up.log 2>&1; tail -6 up.log
-    # the rpm-ostree service can die at the end of the work (run 52509826923, Bazzite): that one answer gets one more try, said here.
-    if grep -q "Bus owner changed" up.log; then echo "rpm-ostree service died, trying once more"; journalctl -u rpm-ostreed -n 15 --no-pager; rpm-ostree install -y --uninstall hive-app ./newer.rpm 2>&1 | tail -6; fi'
+  scp $O -P 2222 "$3" root@127.0.0.1:/var/tmp/newer.rpm; vm root 'cd /var/tmp; echo "/boot unmounts itself: $(systemctl show -p ActiveState -p TimeoutIdleUSec boot.automount | tr "\n" " "); rpm-ostreed needs: $(systemctl show -p Requires -p RequiresMountsFor rpm-ostreed.service | tr "\n" " ")"
+    echo "a plain install: $(rpm-ostree install -y ./newer.rpm 2>&1 | tail -3)"; rpm-ostree install -y --uninstall hive-app ./newer.rpm > up.log 2>&1; tail -6 up.log
+    # On Bazzite systemd unmounts /boot after 120 s with nobody in it, and rpm-ostreed.service requires /boot, so a long install can be
+    # stopped at its end (runs 52509826923, 52539702842). The first try is as a person types it; the second one sits in /boot, so it stays mounted.
+    if grep -q "Bus owner changed" up.log; then echo "rpm-ostree service was stopped, trying once more from /boot"
+      journalctl -b -n 60 --no-pager | grep -E "boot\.|/boot|rpm-ostreed.service"; (cd /boot && rpm-ostree install -y --uninstall hive-app /var/tmp/newer.rpm 2>&1 | tail -6); fi'
   vm root 'systemctl reboot'; up "$b"; v=$(vm root 'rpm -q hive-app'); want=$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}' "$3" 2>/dev/null)
   if [ "$v" = "$want" ]; then echo "ok $name update: $v after the restart"; else echo "FAILED $name update: $v, not $want"; bad=1; fi
 fi
