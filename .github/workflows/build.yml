@@ -650,6 +650,20 @@ jobs:
         with:
           name: winbrowser-${{ matrix.os }}
           path: test/shots/winbrowser-*.png
+  # Only the public download link on an Apple silicon Mac (a few minutes): for a commit with [arm mac only] in its message,
+  # when GitHub had no machine for the macos-15 job of a full run. test/downloads.sh counts the step's fetches by its name.
+  armmac:
+    if: ${{ contains(github.event.head_commit.message, '[arm mac only]') }}
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - name: the public download link, as an Apple silicon Mac person clicks it
+        timeout-minutes: 15
+        run: bash test/livemac.sh
   # Only the Windows files, as the build job makes them (about 5 min): for a commit with [winzip only] in its message.
   winzip:
     if: ${{ contains(github.event.head_commit.message, '[winzip only]') }}
