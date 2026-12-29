@@ -7,14 +7,24 @@ const fs = require('fs');
 
 const SITE = process.env.HIVE_SITE || 'https://hivelab.ca';
 
+// WSL stops a system about 15 s after the last wsl.exe on it ends, so the app leaves one running, which outlives the app.
+// Not through `conhost --headless`: started from the app, which has no console to give it, that ends at once (run 52534237009).
+// The lock in the Linux home makes a second one end by itself, so app starts don't pile up. cwd is Windows' own folder: a
+// process sitting in the app's folder would block its update and removal.
+const WSL_STAY = 'command -v flock >/dev/null || exec sleep infinity; exec flock -n ~/.hive-app-keep sleep infinity';
+function wslKeep(env, at) {
+  const cwd = path.win32.join(env.windir || env.SystemRoot || 'C:\\Windows', 'System32');
+  return { file: path.win32.join(cwd, 'wsl.exe'), args: [...at, '--exec', 'sh', '-c', WSL_STAY], cwd };
+}
+
 // The command that starts the Hive if it's stopped and prints its sign-in address. null: no Hive found on this machine.
 function openCommand(platform, env, exists = fs.existsSync, read = p => fs.readFileSync(p, 'utf8')) {
   if (platform === 'win32') {
     // The installer leaves hive.cmd here once the Hive system exists.
     const cmd = path.win32.join(env.LOCALAPPDATA || '', 'Hive', 'bin', 'hive.cmd');
     if (!env.LOCALAPPDATA || !exists(cmd)) return null;
-    // WSL stops a system with nothing attached, so the installer's own icon starts a hidden process that keeps it up; so does the app.
-    const keep = { file: path.win32.join(env.windir || env.SystemRoot || 'C:\\Windows', 'System32', 'conhost.exe'), args: ['--headless', 'wsl.exe', '-d', 'Hive', '-u', 'hive', '--exec', 'sleep', 'infinity'] };
+    // The installer's own icon starts a hidden process that keeps the system up; so does the app.
+    const keep = wslKeep(env, ['-d', 'Hive', '-u', 'hive']);
     return { file: 'wsl.exe', args: ['-d', 'Hive', '-u', 'hive', '--cd', '~', '--', 'bash', '-lc', 'hive open --print'], env: { WSL_UTF8: '1' }, keep };
   }
   const home = env.HOME || '';
@@ -67,7 +77,7 @@ function wslHiveCommand(env, w) {
   if (!validWslHive(w)) return null;
   const at = ['-d', w.distro, ...(w.user ? ['-u', w.user] : [])];
   return { file: 'wsl.exe', args: [...at, ...(w.user ? ['--cd', '~', '--exec', 'bash', '-lc', 'hive open --print'] : ['--exec', 'sh', '-c', WSL_OPEN_OWN])], env: { WSL_UTF8: '1' }, distro: w.distro,
-    keep: { file: path.win32.join(env.windir || env.SystemRoot || 'C:\\Windows', 'System32', 'conhost.exe'), args: ['--headless', 'wsl.exe', ...at, '--exec', 'sleep', 'infinity'] } };
+    keep: wslKeep(env, at) };
 }
 
 // The installer for this system: the same script the site's one line runs. accept: the person pressed "Accept and install".

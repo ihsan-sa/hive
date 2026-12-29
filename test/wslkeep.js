@@ -1,6 +1,7 @@
 // HIVE_APP_REAL=1 node test/wslkeep.js : on a throwaway Windows machine, after `test/wslfound.js save` and test/remove.js. Does the
 // hidden process the app starts (lib.wslHiveCommand's keep) hold a Linux system up by itself? The installer starts one of its
-// own for the app's Hive, so there the app's is never alone. Each way of starting it gets a stopped system and 40 s.
+// own for the app's Hive, so there the app's is never alone. Each way gets a stopped system and 28 s
+// (WSL stops an idle one after about 15). `conhost --headless wsl.exe` ended at once here, so it held nothing (run 52534237009).
 const os = require('os'), path = require('path'), { spawn, spawnSync } = require('child_process');
 if (process.env.HIVE_APP_REAL !== '1' || process.platform !== 'win32') { console.error('usage: HIVE_APP_REAL=1 node test/wslkeep.js (on a throwaway Windows machine)'); process.exit(2); }
 const lib = require('../lib'), NAME = 'Keep-Test', env = { ...process.env, WSL_UTF8: '1' };
@@ -10,13 +11,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
   const i = wsl('--import', NAME, path.join(os.tmpdir(), 'keep-test'), path.join(os.tmpdir(), 'hive-wslfound.tar'));
   if (i.status !== 0) throw new Error('import: ' + i.stdout + i.stderr);
-  const k = lib.wslHiveCommand(process.env, { distro: NAME, user: 'hive' }).keep, direct = k.args.slice(k.args.indexOf('wsl.exe') + 1);
+  const k = lib.wslHiveCommand(process.env, { distro: NAME, user: 'hive' }).keep;
   const ways = {
     'nothing': null,
-    'app: conhost, detached, no pipes': () => spawn(k.file, k.args, { detached: true, windowsHide: true, stdio: 'ignore' }),
-    'conhost, not detached': () => spawn(k.file, k.args, { windowsHide: true, stdio: 'ignore' }),
-    'wsl.exe, detached, no pipes': () => spawn('wsl.exe', direct, { detached: true, windowsHide: true, stdio: 'ignore' }),
-    'wsl.exe, not detached': () => spawn('wsl.exe', direct, { windowsHide: true, stdio: 'ignore' }),
+    'app': () => spawn(k.file, k.args, { cwd: k.cwd, detached: true, windowsHide: true, stdio: 'ignore' }),
   };
   for (const [name, start] of Object.entries(ways)) {
     wsl('--terminate', NAME); await wait(1000);
@@ -25,7 +23,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await wait(1500);
     wsl('-d', NAME, '--exec', 'true');   // the app's own question, which wakes the system and ends
     const seen = [];
-    for (const t0 = Date.now(); Date.now() - t0 < 40000; await wait(4000)) seen.push(up() ? 'up' : 'down');
+    for (const t0 = Date.now(); Date.now() - t0 < 28000; await wait(4000)) seen.push(up() ? 'up' : 'down');
     console.log(`keep [${name}]:${ended} ${seen.join(' ')}`);
   }
 })().catch(e => { console.error('FAILED', e.message || e); process.exitCode = 1; }).finally(() => { wsl('--unregister', NAME); process.exit(); });

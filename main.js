@@ -456,7 +456,8 @@ async function open(installed = false) {
   let url = cmd.url || null, said = '';
   if (cmd.keep && kept !== cmd.keep.args.join(' ')) {
     kept = cmd.keep.args.join(' ');
-    try { spawn(cmd.keep.file, cmd.keep.args, { detached: true, windowsHide: true, stdio: 'ignore' }).on('error', () => { }).unref(); } catch { }
+    try { spawn(cmd.keep.file, cmd.keep.args, { cwd: cmd.keep.cwd, detached: true, windowsHide: true, stdio: 'ignore' })
+      .on('error', () => { kept = ''; }).on('exit', () => { kept = ''; }).unref(); } catch { kept = ''; }   // ended (`wsl --shutdown`): the next open starts one
   }
   if (!url) {
     // A Mac's or Windows' Linux system can take a couple of minutes to wake after a boot.

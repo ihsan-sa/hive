@@ -146,8 +146,8 @@ t('the app uses only the address the Hive listens on, never the other "localhost
 });
 t('windows: the Hive system is kept awake', () => {
   const c = lib.openCommand('win32', { LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local', windir: 'C:\\Windows' }, () => true);
-  assert.strictEqual(c.keep.file, 'C:\\Windows\\System32\\conhost.exe');
-  assert.deepStrictEqual(c.keep.args.slice(-3), ['--exec', 'sleep', 'infinity']);
+  assert.strictEqual(c.keep.file, 'C:\\Windows\\System32\\wsl.exe'); assert.strictEqual(c.keep.cwd, 'C:\\Windows\\System32');
+  assert.deepStrictEqual(c.keep.args.slice(0, 7), ['-d', 'Hive', '-u', 'hive', '--exec', 'sh', '-c']);
 });
 t('linux: a missing curl or git is named, not called a bad connection', () => {
   if (process.platform === 'win32') return;   // runs the Linux line itself, which needs sh
@@ -355,7 +355,17 @@ t('right-click menu: link, box, selection', () => {
   for (const w of [null, {}, 'Ubuntu', { distro: 'Hive', user: '' }, { distro: '-u', user: '' }, { distro: 'Ubuntu', user: 'root' }, { distro: 'Ubuntu' }]) assert.strictEqual(lib.wslHiveCommand(env, w), null, JSON.stringify(w));
   const c = lib.wslHiveCommand(env, { distro: 'Ubuntu', user: 'hive' });
   assert.deepStrictEqual(c.args.slice(0, 4), ['-d', 'Ubuntu', '-u', 'hive']); assert.strictEqual(c.distro, 'Ubuntu');
-  assert.deepStrictEqual(c.keep.args, ['--headless', 'wsl.exe', '-d', 'Ubuntu', '-u', 'hive', '--exec', 'sleep', 'infinity']);
+  assert.deepStrictEqual(c.keep.args.slice(0, 7), ['-d', 'Ubuntu', '-u', 'hive', '--exec', 'sh', '-c']);
+  assert.ok(!/["\\]/.test(c.keep.args.join(' ')), 'no quotes for wsl.exe to split');
+  if (process.platform === 'linux') {   // two app starts, one process keeping the system up: the second ends at once
+    const h = fs.mkdtempSync(path.join(require('os').tmpdir(), 'hive-keep-')), o = { env: { PATH: process.env.PATH, HOME: h }, stdio: 'ignore' }, a = c.keep.args.slice(6);
+    const one = require('child_process').spawn('sh', a, { ...o, detached: true });
+    sp('sh', ['-c', 'for i in 1 2 3 4 5 6 7 8 9; do [ -e ~/.hive-app-keep ] && ! flock -n ~/.hive-app-keep true && exit 0; sleep 0.2; done; exit 1'], o);
+    const two = sp('sh', a, { ...o, timeout: 5000 });
+    process.kill(-one.pid); fs.rmSync(h, { recursive: true, force: true });
+    assert.ok(two.status === 1 && !two.signal, 'a second keeper ends by itself');
+    console.log('ok one keeper');
+  }
   if (process.platform !== 'win32') {   // the scripts themselves, by a real sh, in an account with no Hive, half of one, and a whole one
     const h = fs.mkdtempSync(path.join(require('os').tmpdir(), 'hive-wsl-')), sh = a => sp('sh', a.args.slice(a.args.indexOf('-c')), { env: { PATH: process.env.PATH, HOME: h }, encoding: 'utf8' });
     const ask = () => lib.wslSaid(sh(lib.wslAsk('Ubuntu')).stdout, 'hive-own');
