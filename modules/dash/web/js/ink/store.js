@@ -295,6 +295,12 @@ function inkJson(th, p, f) {
   });
   return null;
 }
+/** Does an offer print a figure: marks of its own, a picture, or a fence of another kind in its text? */
+export const figure = r => r.marks.length > 0 || ["![", "```", "~~~"].some(x => r.printed.includes(x));
+/** An answer's marks where the tutor meant them on sheet s (grammar.js ruled). first: the answer's first fence for s. Ink that
+ *  hasn't loaded (wait) may be what a mark stands on. */
+export const meant = (s, marks, first = true) => ruled(marks, s.layers.filter(l => l.own),
+  first && !/^([fm]-|board$)/.test(s.sid) && s.layers.every(l => l.own && !l.wait) && !s.offers.some(o => figure(o.parsed)));
 export const isPerson = who => who === "person";
 const FOLD = new Map();   // th -> {n, sheets}
 /** Every sheet in chat th: Map sid -> {sid, offers:[{post, n, parsed}], home, title, paper, h, layers:[...]}.
@@ -325,7 +331,7 @@ export function fold(th) {
         const s = get(r.info.on);
         if (!agents.has(p.from)) agents.set(p.from, agents.size % 4 + 1);
         if (r.marks.some(m => m.k === "clear")) for (const l of s.layers) if (l.who === p.from && !l.own) l.cleared = true;
-        const l = { who: p.from, post: p.id, t: p.t, marks: ruled(r.marks.filter(m => m.k !== "clear"), s.layers.filter(l => l.own)), skipped: r.skipped, code: f.code };
+        const l = { who: p.from, post: p.id, t: p.t, marks: meant(s, r.marks.filter(m => m.k !== "clear")), skipped: r.skipped, code: f.code };
         s.layers.push(l); (byPost.get(p.id) || byPost.set(p.id, []).get(p.id)).push({ sid: r.info.on, layer: l });
       } else {
         const id = r.info.id || p.id + "." + n; n++;

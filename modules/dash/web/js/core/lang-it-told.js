@@ -27,7 +27,10 @@ const SELF = {
   "It's right when": "È giusto quando",
   "If it isn't": "Se non è così",
   "Not settled in the design": "Non ancora deciso nel progetto",
+  "No connection. This is the guide as you last opened it on this device:": "Nessuna connessione. Questa è la guida com'era l'ultima volta che l'hai aperta su questo dispositivo:",
   "The design has changed since this guide was last checked.": "Il progetto è cambiato dall'ultimo controllo di questa guida.", "These steps may be out of date:": "Questi passaggi potrebbero non essere aggiornati:", "It isn't known which steps that touches.": "Non si sa quali passaggi siano interessati.", "may be out of date": "forse non aggiornato", "This step may be out of date": "Questo passaggio potrebbe non essere aggiornato", "The design has changed since somebody last checked this step.": "Il progetto è cambiato dall'ultimo controllo di questo passaggio.",
+  // a build guide's order list, shop by shop
+  "not here yet": "non ancora arrivato", "on the way": "in viaggio", "It has arrived": "È arrivato", "Arrived:": "Arrivato:", "Everything the steps need has arrived.": "È arrivato tutto quello che serve per i passaggi.", "No shop chosen yet": "Nessun negozio ancora scelto", "What you pay at each shop": "Quanto paghi in ogni negozio", "Free delivery.": "Consegna gratuita.", "No page gave the shipping price. It comes on top.": "Nessuna pagina indicava il prezzo della spedizione. Si aggiunge al totale.", "no price": "senza prezzo",
   "not bought yet": "non ancora comprato",
   "Bought:": "Comprato:",
   "Arrives": "Arriva",

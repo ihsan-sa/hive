@@ -163,6 +163,15 @@ def _scoped(cmd):
 SHM = Path("/dev/shm")
 
 
+class _Ram39(tempfile.TemporaryDirectory):   # Rocky 9's Python 3.9 has no ignore_cleanup_errors
+    def cleanup(self):
+        try: super().cleanup()
+        except OSError: shutil.rmtree(self.name, ignore_errors=True)
+
+def _ram(prefix):
+    """A work folder in memory, gone when it is closed. One that can't be emptied doesn't break the drawing."""
+    return tempfile.TemporaryDirectory(prefix=prefix, dir=SHM, ignore_cleanup_errors=True) if sys.version_info >= (3, 10) else _Ram39(prefix=prefix, dir=SHM)
+
 def _settings(ram):
     """KiCad's settings for one job, a copy in memory: {its variable: the folder}. As it ends, kicad-cli saves six settings files and waits for the disk
     twice for each: 20 s and more when others are writing, for a drawing of 2 s. {} where there is no such memory: it uses its own folder, as ever."""
@@ -175,7 +184,7 @@ def _settings(ram):
 
 def _job(cmd, timeout, out):
     """_job_in, with KiCad's settings in memory while it runs."""
-    try: ram = tempfile.TemporaryDirectory(prefix="hive-kicad-", dir=SHM, ignore_cleanup_errors=True)
+    try: ram = _ram("hive-kicad-")
     except OSError: return _job_in(cmd, timeout, out, {})
     with ram: return _job_in(cmd, timeout, out, _settings(ram.name))
 
@@ -534,7 +543,7 @@ def _in_memory(f, words, tmp):
     pro = _siblings(f, ".kicad_pro"); said = re.sub(r'\(model\s+"[^"]*"', "", words) + (S.text(pro) if pro else ""); ram = None
     try:
         if not _NEAR.search(said) and shutil.disk_usage(SHM).free > 1 << 30:
-            ram = tempfile.TemporaryDirectory(prefix="hive-flat-", dir=SHM, ignore_cleanup_errors=True); g = Path(ram.name) / f.name
+            ram = _ram("hive-flat-"); g = Path(ram.name) / f.name
             for x in (f, pro, _siblings(f, ".kicad_prl")):
                 if x: (g.parent / x.name).write_bytes(S.data(x))
     except OSError:
@@ -695,6 +704,32 @@ def _on_seg(p, a, b):
     return min(ax, bx) <= px <= max(ax, bx) and min(ay, by) <= py <= max(ay, by)
 
 
+def _sch_ink(root):
+    """The box round everything written or drawn on a sheet by itself (parts' shown fields, notes, lines), [x0, y0, x1, y1] in mm, or None. Parts, wires and
+    labels have boxes of their own. A text's length is worked out from its letters, a bit long rather than short."""
+    pts = []
+    def off(n): e = kid(n, "effects") or []; return "hide" in n or _value(n, "hide") == "yes" or "hide" in e or _value(e, "hide") == "yes"
+    def words(n, text, turn=0, flip=False):
+        e = kid(n, "effects") or []; size = num((kid(kid(e, "font") or [], "size") or [0, 0, 1.27])[2], 1.27); just = kid(e, "justify") or []
+        lines = text.replace("\\n", "\n").split("\n"); w, tall = max(map(len, lines)) * size * .95, len(lines) * size * 1.6; x, y, r = xy(n)
+        a, b = (0, w) if "left" in just else (-w, 0) if "right" in just else (-w / 2, w / 2)
+        if flip: a, b = min(a, -b), max(b, -a)   # on a turned or mirrored part KiCad may write it the other way
+        q = round((r + turn) / 90) % 4
+        if q in (2, 3) and not turn: a, b = -b, -a
+        pts.extend([(x - tall, y - b), (x + tall, y - a)] if q % 2 else [(x + a, y - tall), (x + b, y + tall)])
+    for s in kids(root, "symbol"):
+        turn = xy(s)[2]
+        for p in kids(s, "property"):
+            if len(p) > 2 and isinstance(p[2], str) and p[2].strip() not in ("", "~") and not off(p): words(p, p[2], turn, bool(turn or kid(s, "mirror")))
+    for t in kids(root, "text"):
+        if len(t) > 1 and isinstance(t[1], str) and not off(t): words(t, t[1])
+    for b in kids(root, "text_box") + kids(root, "image"):
+        x, y, _ = xy(b); z = kid(b, "size") or [0, 0, 0]; pts += [(x, y), (x + num(z[1]), y + num(z[2]))]
+    for k in ("polyline", "rectangle", "circle", "arc"):
+        for g in kids(root, k): pts += _shape_pts(g)
+    return [r4(v) for v in _bbox(pts)] if pts else None
+
+
 def sch_sheet_index(root, path_uuid, libs_cache):
     """One sheet's parts, pins, wires and labels in sheet mm; wires grouped by what touches them (KiCad's connectivity on one sheet)."""
     libs = {s[1]: s for s in kids(kid(root, "lib_symbols") or [], "symbol") if len(s) > 1}
@@ -811,7 +846,15 @@ def _sch(f):
     sha = _sha(_sch_files(f))
     d = CACHE / sha; ix = d / "sch2.json"
     with _lock(sha):
-        if ix.is_file(): os.utime(d); return json.loads(S.text(ix))
+        if ix.is_file():
+            os.utime(d); idx = json.loads(S.text(ix))
+            if any("ink" not in s for s in idx["sheets"]):   # drawn before 2026-12-28: the drawings stay, only the box of the writing is added
+                at = {o["path"]: o for o in _sheet_tree(f, sexpr(S.text(f)))[0]}; read = {}
+                for s in idx["sheets"]:
+                    if s["file"] and s["path"] in at and s["src"] not in read: read[s["src"]] = _sch_ink(sexpr(S.text(f.parent / s["src"])))
+                    s["ink"] = read.get(s["src"]) if s["file"] else None
+                _new(ix, json.dumps(idx, separators=(",", ":")))
+            return idx
         root = sexpr(S.text(f))
         if not root or root[0] != "kicad_sch": raise ValueError("this isn't a KiCad schematic")
         _look(f)
@@ -834,7 +877,7 @@ def _sch(f):
         for i, o in enumerate(order[:SHEETS]):
             src = of.get(o["path"]); why = o["why"] or ("" if src and src.is_file() else "KiCad didn't draw this sheet.") or ("" if last[src] == o["path"] else f"Two sheets here are called {o['name']}. KiCad draws only one of them.")
             head = {"name": o["name"], "title": o.get("title", ""), "hier": o.get("hier", ""), "src": o["file"], "path": o["path"]}
-            if why: sheets.append({**head, "file": "", "why": why, "box": [0, 0, 297, 210], **blank}); continue
+            if why: sheets.append({**head, "file": "", "why": why, "box": [0, 0, 297, 210], "ink": None, **blank}); continue
             t = S.text(src, root=tmp); m = re.search(r'viewBox="([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)"', t)
             box = [float(v) for v in m.groups()] if m else [0, 0, 297, 210]
             key = f"sheet{i + 1}.svg"; _boxed_svg(src, tmp / key, box)
@@ -848,7 +891,7 @@ def _sch(f):
             si["gnet"] = [gname.get(g, "") for g in range(si["groups"])]
             for L in si["labels"]:
                 if not si["gnet"][L["g"]]: si["gnet"][L["g"]] = L["name"]
-            sheets.append({**head, "file": key, "box": box, **si})
+            sheets.append({**head, "file": key, "box": box, "ink": _sch_ink(parsed[o["file"]]), **si})
         for x in tmp.glob("*.svg"):
             if x.name not in {s["file"] for s in sheets}: x.unlink()
         if _sha(_sch_files(f)) != sha: shutil.rmtree(tmp, ignore_errors=True); raise Changed()
@@ -898,7 +941,7 @@ def _quick():
 def _kelvin(g, tmp):
     """The board G drawn into TMP by kelvin_glb.py: what it says of it, or None when it can't do this one, and KiCad is to draw it.
     Its work files are in memory where there is some: Kelvin and KiCad wait for the disk with each file they save, though these are thrown away."""
-    try: ram = tempfile.TemporaryDirectory(prefix="hive-kelvin-", dir=SHM, ignore_cleanup_errors=True)
+    try: ram = _ram("hive-kelvin-")
     except OSError: return _kelvin_in(g, tmp, tmp.parent)
     with ram: return _kelvin_in(g, tmp, ram.name)
 

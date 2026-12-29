@@ -50,7 +50,9 @@ SKIP_DIR = {".git", "node_modules", "__pycache__", "dist", "boards-site-pdfs", "
 # Agent worktrees are copies of the main checkouts: 25,000 files that repeat the same few. Keep the main ones.
 SKIP_PROJECT = re.compile(r"^projects/(rsi-loop/arms|hive-meta/interp/goals-history|rsi-lab/bench/replay|_wt|[^/]*-a[0-9a-f]{4,5}(-[^/]*)?|[^/]*-zc-[^/]*|[^/]*-wt|[^/]*-land)(/|$)|/(tests/fixtures|pinned|skills|reference/remediations)/|^projects/[^/]*/laptop-design/all/[^/]*/kb/|^projects/kb-search/audit-unread/|^projects/(epstein-files/data|ui-redesign/human/asked/replay)/"
     # plain copies of a repo that is indexed itself: a snapshot named by its commit, a site's copy of its source, a review's copy of a board (K204)
-    r"|^projects/.*/pcb-?flow-[0-9a-f]{7,40}(/|$)|^projects/(pll-site/public/src|zeus-test/eval/hifi/lite/hardware)(/|$)")
+    r"|^projects/.*/pcb-?flow-[0-9a-f]{7,40}(/|$)|^projects/(pll-site/public/src|zeus-test/eval/hifi/lite/hardware)(/|$)"
+    # a grader's copies of the hand-ins in a benchmark's runs/, which SKIP_DIR leaves out: 16 of 16 read the same (K256)
+    r"|^projects/bench-plain/.*/workings/.*/run_D\d+[xy](/|$)")
 # A module's own docs, read live from ~/modules (prose only; not its tests, fixtures, design data or the _notes above).
 # Agents' clones of a module under projects/ mostly hold older copies of those same files, so a clone's file that the live module
 # also has is left out when it has the same text or isn't newer; a newer, different one stays (a doc fixed on a branch not merged

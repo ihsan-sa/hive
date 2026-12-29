@@ -168,11 +168,26 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn-kv dt{color:var(--ink-3)}
 .dgn-kv dd{margin:0;overflow-wrap:anywhere}
 .dgn-kv code{font-family:var(--mono);font-size:var(--fs-meta)}
-.dgn-fl{display:grid}
+.dgn-fl{display:grid;grid-template-columns:minmax(0,1fr)}
 .dgn-mrow{appearance:none;display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 8px;border:0;border-radius:var(--r-m);background:none;color:var(--ink);font:inherit;font-size:var(--fs-small);text-align:left;cursor:pointer}
 .dgn-mrow:hover{background:var(--tint)}
 .dgn-mrow svg{flex:none;width:16px;height:16px;color:var(--ink-3)}
 .dgn-mrow>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dgn-docs{margin-top:16px}
+.dgn-docs .dgn-mrow>span:first-of-type{flex:0 1 auto}
+.dgn-docs .dgn-mrow>.dgn-dir{flex:1 5 0}
+.dgn-docs .dgn-mrow>time{flex:none;color:var(--ink-3)}
+.dgn-docs summary{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 8px;border-radius:var(--r-m);font-size:var(--fs-small);cursor:pointer}
+.dgn-docs summary::before{content:"\203A";flex:none;width:16px;text-align:center;color:var(--ink-3)}
+.dgn-docs [open]>summary::before{transform:rotate(90deg)}
+.dgn-docs summary:hover{background:var(--tint)}
+.dgn-docs summary>span:first-of-type{min-width:0;overflow-wrap:anywhere}
+.dgn-docs summary>.meta{flex:none;margin-left:auto}
+.dgn-docs details>.dgn-fl{padding-left:24px}
+.pv-res>div{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.pv-res h3{margin:0;flex:1}
+.pv-res{margin-bottom:16px}
+.dgn-docs .dgn-mrow[disabled]{color:var(--ink-3);cursor:default;background:none}
 
 /* layers */
 .dgn .cad-layers .dgn-acts{margin:0 0 6px}
@@ -516,7 +531,7 @@ a.ger-name:hover{background:var(--tint)}
   .dgn .rv-pop,.dgn .dgn-info{height:min(78%,620px)}
   .dgn[data-room] .ev-graph>.ev-view{bottom:var(--sheet)}
   .cmp-stage.ev-graph:has(>.cmp-strip:not([hidden]))>.ev-view{bottom:68px}   /* its tabs are as tall as a thumb there */
-  .rv-row,.dgn-mrow,.dgn-drow,.dgn .cad-layers .cad-lrow,.dgn-room .cad-lrow,.dgn .m3d-tree .m3d-row{min-height:44px}
+  .rv-row,.dgn-mrow,.dgn-docs summary,.dgn-drow,.dgn .cad-layers .cad-lrow,.dgn-room .cad-lrow,.dgn .m3d-tree .m3d-row{min-height:44px}
   .dgn .m3d-eye{width:22px;height:22px;margin:0 6px}
   .dgn-room .btn,.cad-card .btn,.dgn-crumb,.dgn-find{height:44px}
   .ger-pill{height:44px}

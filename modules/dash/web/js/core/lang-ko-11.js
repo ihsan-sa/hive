@@ -22,6 +22,7 @@ export default {
   "Receipt": "영수증",
   "Recording": "녹화",
   "Shipping": "배송",
+  "Coupon": "쿠폰",
   "Should have lapsed": "만료되었어야 함",
   "Still open from rev": "미해결, 시작 버전: rev",
   "Tax": "세금",

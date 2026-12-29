@@ -53,6 +53,7 @@ export function compile(text, names, deg = true) {
       }
       if (names.has(t.id)) { const k = t.id; return e => e[k]; }
       if (t.id === "pi") return () => Math.PI;
+      if (t.id === "e") return () => Math.E;
       throw new Error(`Nothing here is called ${t.id}`);
     }
     throw new Error(`"${text}": unexpected ${t.op}`);

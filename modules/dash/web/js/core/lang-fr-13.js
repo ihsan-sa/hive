@@ -19,6 +19,7 @@ export default {
   "Receipt": "Reçu",
   "Recording": "Enregistrement",
   "Shipping": "Livraison",
+  "Coupon": "Coupon",
   "Should have lapsed": "Aurait dû expirer",
   "Still open from rev": "Toujours ouvert depuis la rév.",
   "Tax": "Taxe",

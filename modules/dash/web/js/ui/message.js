@@ -9,7 +9,7 @@ import { simpleOn, hiveName } from "../core/simple.js";
 import { jobNotice, isScript, isAgent, isWarden, isRunning, summing, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName } from "../core/foci.js";
 import { clock, stamp, now, short, mdPlain, fenceWords, ago, DAY, MIN, fix, int } from "../core/format.js";
-import { markdown, mdCut, filesNamed, mdStream } from "./markdown.js";
+import { markdown, mdCut, filesNamed, mdStream, mdRules, cutNotes } from "./markdown.js";
 import { artifactSeries, collectPages, inChat } from "../rich/artifact.js";
 import { agentRef, threadRef, agentAvatar } from "./refs.js";
 import { agentHref, threadHref, postHref } from "../core/router.js";
@@ -900,28 +900,57 @@ function askActions(p) {
   return pickBar({ ...p, disp: displayText(p) }, { cls: "msg-acts" });
 }
 
-// "What it did": a closing section of steps, commands or checks folds under the words (the hand-off: technical detail, folded by default).
-// A section whose heading names it ("What I did", "Steps", "Checks", "Commands", "Technical detail", "How I checked") and runs to the end, or
-// to a last status line (Done:, Blocked: …), which stays in the open.
+// "What it did": a section of steps, commands or checks folds under the words (the hand-off: technical detail, folded by default).
+// Its title names it ("What I did", "Steps taken", "Checks", "Commands", "Technical detail", "How I checked") and goes along, as written. Only that section folds
+// (2026-12-29: everything after the title went in too, questions to the person among it). Under a # heading it runs to the next heading as high. A bold or plain
+// title takes one paragraph and the lists, tables and code after it. A line to the reader ends any of them: a label from PART, an @name, a rule, a choice.
+// A section that asks something stays open: one hid a question to the person (post 11010612a4ae).
 const DID_HEAD = /^(?:#{1,6}\s*|\*\*)?(what (?:i|it|we) did|steps(?: taken)?|commands(?: run)?|checks(?: run)?|how i checked( it)?|technical(?: detail[s]?| notes)?|details|tool calls)\b[^\n]*$/im;
-const STATUS_LAST = /^(Done|Blocked|Waiting|Needs the person|Told to stop):/;
+// "Steps" alone is how to do something, often the person's own ("Open the link and click Apply"): all 27 on the board were, so it stays open.
+const didTitle = l => { const m = DID_HEAD.exec(l); return m && m[1].toLowerCase() !== "steps" ? m[1] : ""; };
+const PART = ("for you|decided|next|rung|rungs|measure|measures|done|blocked|waiting|needs the person|told to stop|still open|not done|not covered|not fixed|"
+  + "not tested|not checked|left|limit|limits|also|question|one question|source|sources").split("|");
+function toReader(l) {
+  if (l[0] === "@" || mdRules.HR.test(l)) return true;
+  const c = l.indexOf(":"), w = (c < 0 ? l : l.slice(0, c)).replaceAll("*", "").trim().toLowerCase();
+  return w.length < 45 && PART.some(x => w === x || (c > 0 && w.startsWith(x + " ")));
+}
 const DIDS = new Map();
 function didSplit(p) {
   const t = chatText(p), hit = DIDS.get(p.id);
   if (hit && hit.src === t) return hit.v;
-  let v = null;
-  const m = t.length > 200 && !/^\s*(```|~~~)/m.test(t.slice(0, m0(t))) ? DID_HEAD.exec(t) : null;
-  if (m && m.index > 40) {
-    let rest = t.slice(m.index + m[0].length), tail = "";
-    const lines = rest.replace(/\s+$/, "").split("\n"), last = lines[lines.length - 1] || "";
-    if (STATUS_LAST.test(last.trim())) { tail = last.trim(); lines.pop(); }
-    const steps = lines.filter(l => /^\s*(?:[-*+]|\d+[.)])\s+/.test(l)).length || lines.filter(l => l.trim() && !/^\s*(```|~~~)/.test(l)).length;
-    if (steps >= 1) v = { text: (t.slice(0, m.index).replace(/\s+$/, "") + (tail ? "\n\n" + tail : "")), title: m[1], fold: lines.join("\n").replace(/^\s+|\s+$/g, ""), steps };
-  }
+  const v = splitDid(t);
   DIDS.set(p.id, { src: t, v });
   return v;
 }
-const m0 = t => { const i = t.search(DID_HEAD); return i < 0 ? 0 : i; };   // a fence open where the heading sits means it is inside code: not a section
+/** A message's words, and its sections of steps and checks: {text, fold, steps}, or null when none folds. Every line lands in one of the two. */
+export function splitDid(said) {
+  if (said.length <= 200 || !DID_HEAD.test(said)) return null;
+  const { t, notes } = said.includes("[^") ? cutNotes(said) : { t: said, notes: [] };
+  let at = { ls: [], lvl: 0, more: 0 }, fence = "", drawn = false, was = "", pos = 0;   // was: the line before, "p" a paragraph's, "li" a list's, a table's or code, "" blank
+  const parts = [at], part = (lvl, full) => { at = { ls: [], lvl, full, more: 0 }; parts.push(at); };   // lvl: a section's heading level, 7 a bold or plain title, 0 words; full: it has its paragraph
+  for (const l of t.split("\n")) {
+    const f = l.match(mdRules.FENCE);
+    if (fence) { if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) fence = ""; }
+    else {
+      const h = l.match(mdRules.HEAD), lvl = h ? h[1].length : 7, title = didTitle(l), words = !!l.trim() && !f && !mdRules.ITEM.test(l) && !" \t|>".includes(l[0]);
+      if (title && parts.length === 1 && (pos <= 40 || drawn)) return null;   // it opens with one, or shows code or a drawing first: drawn whole
+      if (title && (!at.lvl || lvl <= at.lvl)) { const w = l.replaceAll("*", "").trim(); part(lvl, !w.endsWith(":") && w !== title && !l.trimEnd().endsWith("**")); }
+      else if (at.lvl && (f ? f[2].trim().startsWith("choose") : h ? lvl <= at.lvl : words && (toReader(l) || (at.lvl === 7 && at.full && (was !== "p" || l.startsWith("**")))))) part(0);
+      else if (l.trim()) { at.more++; at.full = true; }
+      if (/\?[*_)"]?$/.test(l.trimEnd())) at.asks = true;
+      if (f) { fence = f[1]; drawn = true; }
+      was = words ? "p" : l.trim() ? "li" : "";
+    }
+    at.ls.push(l); pos += l.length + 1;
+  }
+  const did = parts.filter(x => x.lvl && x.more && !x.asks); if (!did.length) return null;   // a section of one line stays where it is
+  const text = parts.map(x => did.includes(x) ? "" : x.ls.join("\n")).join("\n").trimEnd(), fold = did.map(x => x.ls.join("\n").trim()).join("\n\n");
+  const rest = did.flatMap(x => x.ls.slice(1)), steps = rest.filter(l => mdRules.ITEM.test(l)).length || rest.filter(l => l.trim() && !mdRules.FENCE.test(l)).length;
+  // Each part is drawn on its own, so it gets the footnotes it uses; one that nothing uses goes along with the steps.
+  const uses = (x, n) => x.includes(`[^${n.id}]`), add = (x, ns) => ns.length ? x + "\n\n" + ns.map(n => n.src).join("\n") : x;
+  return { text: add(text, notes.filter(n => uses(text, n))), fold: add(fold, notes.filter(n => uses(fold, n) || !uses(text, n))), steps };
+}
 const DID_OPEN = new Set();
 function didFold(p, s) {
   return h("details", { class: "msg-fold", open: DID_OPEN.has(p.id) || null, ontoggle: (e, d) => { if (e.target !== d) return; if (d.open) DID_OPEN.add(p.id); else DID_OPEN.delete(p.id); } },

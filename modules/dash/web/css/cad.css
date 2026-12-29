@@ -171,7 +171,7 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
 .cmp-fold:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent)}
 .cmp-c{color:var(--ink-3);font-weight:500;font-variant-numeric:tabular-nums}
 .cmp-row{appearance:none;display:grid;gap:1px;width:100%;padding:5px var(--s2) 5px 9px;border:0;border-left:3px solid var(--line);border-radius:0 var(--r-s) var(--r-s) 0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
-.cmp-row+.cmp-row{margin-top:2px}
+.cmp-row+.cmp-row,.cmp-runs+.cmp-row{margin-top:2px}
 .cmp-row[data-t=add]{border-left-color:var(--add)}
 .cmp-row[data-t=del]{border-left-color:var(--del)}
 .cmp-row[data-t=chg]{border-left-color:#FFB000}
@@ -179,6 +179,14 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
 .cmp-row[aria-current=true]{background:var(--sunken);box-shadow:inset 0 0 0 1px var(--accent)}
 .cmp-row:focus-visible,.cmp-p:focus-visible,.cmp-rev:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent)}
 .cmp-row b{font-weight:600;overflow-wrap:anywhere}
+.cmp-runs{display:grid;gap:1px;margin:1px 0 0 9px}
+.cmp-run{appearance:none;width:100%;padding:3px var(--s2) 3px 9px;border:0;border-left:3px solid var(--line);border-radius:0 var(--r-s) var(--r-s) 0;background:none;color:var(--ink-2);font:inherit;font-size:var(--fs-meta,12px);line-height:1.45;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.cmp-run[data-t=add]{border-left-color:var(--add)}
+.cmp-run[data-t=del]{border-left-color:var(--del)}
+.cmp-run:hover{background:var(--sunken)}
+.cmp-run[aria-current=true]{background:var(--sunken);box-shadow:inset 0 0 0 1px var(--accent);color:var(--ink)}
+.cmp-run:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent)}
+.cmp-runs:not([data-on]) .cmp-over,.cmp-runs[data-on] .cmp-more{display:none}
 .cmp-w{color:var(--ink-2);font-size:var(--fs-meta,12px);line-height:1.45;overflow-wrap:anywhere}
 .cmp-w del{color:var(--ink-3)}
 .cmp-w ins{color:var(--ink);text-decoration:none;font-weight:500}
@@ -234,6 +242,7 @@ a.cad-link{display:inline-block;margin-top:var(--s2)}
   .cmp-head{flex-wrap:wrap}
   .cmp-rev,.cmp-done,.cmp-p,.cmp-seg button{height:44px}
   .cmp-tags{top:66px}
+  .cmp-run{min-height:44px}
   .cmp-row{min-height:44px;align-content:center}
   .cmp-fold{min-height:44px}
 }

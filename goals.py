@@ -62,6 +62,16 @@ ASK_EVERY_H = 24   # one ask a day for a ladder: a round that weighed it and fou
 
 def now(): return dt.datetime.now(dt.timezone.utc)
 
+def post_order(pid, at=None):
+    """A board post id (MMDDHHMM + 4 hex, on this machine's clock) with its year in front, so ids compare across New Year: this year, or the last
+    one when that would lie over a day ahead (front.posted reads it the same way). The bare id for one that is no date."""
+    at = at or dt.datetime.now()
+    for y in (at.year, at.year - 1):
+        try: t = dt.datetime.strptime(f"{y}{pid[:8]}", "%Y%m%d%H%M")
+        except ValueError: continue
+        if t < at + dt.timedelta(days=1): return f"{y}{pid}"
+    return pid
+
 def ladder(txt, t=None, live=True):
     """The `## Ladder` section of a goals.md, or None. Rungs are `- [ ] what. check: how to tell`; `[x]` done, `[!]` blocked, `after:YYYY-MM-DD` not before that day on the machine's clock, Toronto (`after:YYYY-MM-DDTHH:MMZ`, not before that UTC minute); `on-post:THREAD` not before the person posts in THREAD after the last brief that handed it (watch_fresh); `` when:`CHECK` `` not before CHECK exits 0 (when_ok)."""
     m = LADDER.search(txt)
@@ -105,11 +115,14 @@ def _units(text):
         if not re.search(r"\s--user\b", m.group(0)): continue
         yield from re.findall(r"\s(?:-u\s*|--unit[= ])([A-Za-z0-9][\w@:-]*(?:\.[\w@:-]+)*)", m.group(0))
 
-def toronto():
-    """The clock agents write a login's reset on. Asked for when a note names one, not as this file loads: the starter imports it."""
+def zones():
+    """zone.py, found when it is asked for, not as this file loads: the starter imports it."""
     try: import zone
     except ImportError: sys.path.append(str(Path(__file__).resolve().parent)); import zone
-    return zone.get("America/Toronto")
+    return zone
+def toronto():
+    """The clock agents write a login's reset on."""
+    return zones().get("America/Toronto")
 RESET = re.compile(r"\b(?:paused|limit(?:ed)?|blocked|held)\b[^.;\n]{0,60}?\buntil\b[^.;\n]{0,40}?(?<![\d-])(?:(\d{4})-)?(\d{2})-(\d{2}) (\d{2}):(\d{2}) (?:ET|EST|EDT|Toronto)\b")
 def reset_at(text, t):
     """The latest reset a rung's note says a usage limit holds it to ("cc3 is paused at 70% weekly until its reset Sun 12-20 16:00 Toronto"), as a UTC minute, or None.
@@ -958,8 +971,8 @@ def quiet_held(text, t):
     else:
         m = re.search(r"after\s+([A-Z][a-z]{2})[a-z]*\.?\s+(\d{1,2})\b", e)
         if not m or m[1].lower() not in MON: return None
-        when = dt.datetime(t.year, MON[m[1].lower()], int(m[2]), tzinfo=dt.timezone.utc)
-        if when < t - dt.timedelta(days=180): when = when.replace(year=t.year + 1)
+        try: when = dt.datetime.combine(zones().near_day(MON[m[1].lower()], int(m[2]), t.date()), dt.time(), dt.timezone.utc)
+        except ValueError: return None
     return "dated" if when > t else None
 
 def focus_quiet_free(t=None, hours=4.0):

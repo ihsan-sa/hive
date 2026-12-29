@@ -364,7 +364,7 @@ const sendPcm = (kind, pcm, q = "", signal = undefined) => fetch(callUrl(kind, q
 // the person starting again, not recognised yet, so such a text says nothing about whether they have finished (C.cropped).
 async function sendPartial(frames, rate, frameS, loud) {  // cut=1: the mic is still loud, so if the person has stopped, others are talking: write down only the person's stretch
   const seg = frames, at = C.from * frameS, end = seg.length * frameS; C.inflight = true;
-  try { const j = await sendPcm("partial", toPcm(frames.slice(C.from), rate), loud ? "own=1&cut=1" : "own=1"); if (C.seg === seg) { if (j.text) { C.partial = j.text; C.wordsAt = end; C.cropped = loud && Array.isArray(j.own) && j.own.length > 0 && end - at - j.own[1] >= 1; } ownVoice(j.own, j.text, at, end, frameS); if (j.text) draw(); } }
+  try { const j = await sendPcm("partial", toPcm(frames.slice(C.from), rate), loud ? "own=1&cut=1" : "own=1", AbortSignal.timeout(20000)); if (C.seg === seg) { if (j.text) { C.partial = j.text; C.wordsAt = end; C.cropped = loud && Array.isArray(j.own) && j.own.length > 0 && end - at - j.own[1] >= 1; } ownVoice(j.own, j.text, at, end, frameS); if (j.text) draw(); } }
   finally { C.inflight = false; }
 }
 // On a busy machine the words of a look take seconds, and with other people talking the turn can't end before it knows where the person's
@@ -375,14 +375,39 @@ async function sendWhere(seg, rate, frameS) {
   try { const j = await sendPcm("partial", toPcm(seg.slice(C.from), rate), "where=1", AbortSignal.timeout(8000)); if ("text" in j) C.whereOff = true; else if (C.seg === seg && Array.isArray(j.own) && j.own.length) ownVoice(j.own, "", at, end, frameS); }
   finally { C.finding = false; }
 }
+// The person's words are not to be lost when the network drops or the Hive restarts. A turn that gets no answer is sent again, with its number and how
+// long ago it ended, until the service has it: the service hears a number once (phone.py /turn). Later turns wait for it, so they arrive in order.
+// After SEND_FOR_MS without an answer the call's screen says that it didn't get through. A service that can't count (no `again`) gets it once.
+const UNSENT = "That question didn't get through. Please ask it again.", SEND_FOR_MS = 60000, TURN_MS = 10000, AGAIN_MS = 1500;
+async function carry(pcm, q, id, end) {   // resolves to the service's answer, or { lost: true }
+  const me = { no: ++C.sent, bad: false }, off = () => C.ended || C.id !== id, rest = ms => new Promise(f => setTimeout(f, ms)); let since = 0, tries = 0;
+  C.unsent.push(me); const all = C.unsent;
+  try {
+    for (;;) {
+      while (all.some(t => t.bad && t.no < me.no) && !off()) await rest(200);
+      if (off()) return {};
+      const late = tries++ || Date.now() - end > 1000 ? `&late=${((Date.now() - end) / 1000).toFixed(2)}` : "", stop = new AbortController(), slow = C.again ? setTimeout(() => stop.abort(), TURN_MS + pcm.byteLength / 25) : 0;
+      try {
+        const r = await fetch(callUrl("turn", C.again ? `${q}${q ? "&" : ""}id=${me.no}&b=${pcm.byteLength}${late}` : q), { method: "POST", signal: stop.signal, headers: { "Content-Type": "application/octet-stream", "X-Hive-Dash": "1" }, body: pcm.buffer });
+        if (r.ok) { const j = await r.json(); if (!j.busy) return j; since = 0; me.bad = false; await rest(500); continue; }   // busy: the service has it and is still writing it down
+        if (r.status < 500) return { lost: true };
+      } catch { if (stop.signal.aborted && C.poll) C.poll.abort(); }   // no answer at all: the events poll is likely on the same dead connection
+      finally { clearTimeout(slow); }
+      if (off()) return {};
+      since ||= Date.now(); me.bad = true;
+      if (!C.again || Date.now() - since >= SEND_FOR_MS) return { lost: true };
+      await rest(AGAIN_MS);
+    }
+  } finally { all.splice(all.indexOf(me), 1); }
+}
 function sendTurn(frames, rate, own = false, tap = "") {   // resolves to true when words were heard in it
   const pcm = toPcm(frames, rate), id = C.id, end = Date.now(), over = C.over;
   C.thinking = true; draw();
   const p = (async () => {
-    let j = {};
-    try { j = await sendPcm("turn", pcm, tap ? "own=1" + tap : own ? "own=1" : ""); } catch {}
+    const j = await carry(pcm, tap ? "own=1" + tap : own ? "own=1" : "", id, end);
     if (j.text) { if (C.id === id) { C.kept = null; C.heardAt = Date.now(); } return true; }
     if (C.id !== id) return false;
+    if (j.lost && !C.ended) { C.thinking = false; C.partial = ""; C.lines.push({ who: "", text: tr(UNSENT) }); draw(); fire({ kind: "unsent", text: UNSENT }); return false; }
     C.thinking = false; C.partial = ""; draw();   // nothing heard (noise, a cough): back to listening
     if (C.study && !tap && !over && j.why !== "echo" && C.heardAt <= end) { const f = frames.slice(-Math.ceil(KEEP_S * rate / 2048)); C.kept = { frames: f, rate, at: Date.now(), from: end - secs(f, rate) * 1000 }; }   // begun over the tutor's voice, it may be that voice; with words heard since, it is an old question
     return false;
@@ -442,24 +467,25 @@ export async function startCall({ to = null, ring = null, quiet = false, thread 
     if (gone()) {   // hung up while the service was starting it: end the call it made, so no tutor runs for nobody
       if (C.no === me) micStop(); if (r.id) post(`${API}/call/${r.id}/end?${r.key ? `k=${encodeURIComponent(r.key)}` : ""}`, {}).catch(() => {}); return;
     }
-    C.id = r.id; C.agent = r.agent; C.key = r.key || null; C.live = !!r.live; C.seg = null; W.idAt = Date.now();
+    C.id = r.id; C.agent = r.agent; C.key = r.key || null; C.live = !!r.live; C.again = !!r.again; C.sent = 0; C.unsent = []; C.seg = null; W.idAt = Date.now();
     events(r.id);
   } catch (e) { if (gone()) return; if (!study) tell(`couldn't start: ${e.name} ${e.message}, ${micState()}`); C.err = e.name === "NotAllowedError" ? "The browser didn't allow the microphone." : e.name === "NotFoundError" ? "No microphone found on this device." : String(e.message || e); end(false); }
   draw(); fire({ kind: C.ended ? "failed" : "started", id: C.id, err: C.err });
 }
-const LOST_MS = 4000;
+const LOST_MS = 4000, POLL_MS = 40000;   // the service answers a poll within 25 s; one that takes longer is on a dead connection
 async function events(id) {
   let since = 0;   // when the Hive stopped answering (no network, the dash restarting, a 5xx): after LOST_MS the call's screen says so, and clears it when an answer comes
   while (!C.ended && C.id === id) {
     let r;
-    try { r = await jget(callUrl("events", `after=${C.n}`)); }
+    const poll = C.poll = new AbortController(), slow = setTimeout(() => poll.abort(), POLL_MS);
+    try { r = await jget(callUrl("events", `after=${C.n}`), { signal: poll.signal }); }
     catch (e) {
       if (C.ended || C.id !== id) return;
       if (e.status === 404 || e.status === 410) { C.err = "The call ended on our side."; end(false); return; }   // the service restarted or reaped it: say so, don't poll for good
       if (!since) since = Date.now();
       if (!C.lost && Date.now() - since >= LOST_MS) { C.lost = true; draw(); fire({ kind: "unreachable" }); }
       await new Promise(f => setTimeout(f, 1500)); continue;
-    }
+    } finally { clearTimeout(slow); }
     if (C.id !== id) return;   // a late answer of the last call: its lines and its end are not the new call's
     since = 0;
     if (C.lost) { C.lost = false; draw(); fire({ kind: "reachable" }); }

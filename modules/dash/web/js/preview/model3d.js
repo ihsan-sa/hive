@@ -22,7 +22,7 @@ import { shapeOf } from "./edges.js";
 import { viewCube } from "./viewcube.js";
 
 const API = "/api/cad/";
-const said = async r => { if (r.ok) return r.json(); let m = ""; try { m = (await r.json()).error || ""; } catch {} throw new Error(m || "the server said " + r.status); };
+const said = async r => { if (r.ok) return r.json(); let m = ""; try { m = (await r.json()).error || ""; } catch {} throw Object.assign(new Error(m || "the server said " + r.status), { status: r.status }); };
 // A GLB stands Y up, and the files it is made from Z up (step2glb.mjs, mesh2glb.py): the file's own axis → the GLB's, and its direction.
 const AXES = { x: [0, 1], y: [2, -1], z: [1, 1] };
 const long = v => (v * 1000).toFixed(v >= 0.1 ? 1 : 2);   // metres → mm
@@ -314,7 +314,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
       parts = top.children.map(o => { const name = nameOf(o, seen); o.userData.m3dName = name; return { o, p0: o.position.clone(), moved: new T.Vector3(), dir: new T.Vector3(), name }; });
       if (parts.length === 1 && parts[0].name === "Part" && title) parts[0].name = parts[0].o.userData.m3dName = title;   // a file with one part and no name for it: the file's own
       model.updateMatrixWorld(true); for (const p of parts) p.rest = p.o.matrixWorld.clone().invert();   // from the file's coordinates to the part's own, as it stands in the file
-      box.setFromObject(model); box.getCenter(center); const s = box.getSize(new T.Vector3()); whole.textContent = tr(`${mm(s.x * 1000)} × ${mm(s.z * 1000)} × ${mm(s.y * 1000)} mm`); size = Math.max(s.x, s.y, s.z) || 1; ball = s.length() / 2 || size / 2;
+      box.setFromObject(model); box.getCenter(center); const s = box.getSize(new T.Vector3()); whole.textContent = tr(`${mm(s.x * 1000)} × ${mm(s.z * 1000)} × ${mm(s.y * 1000)} mm`); node.dataset.size = [s.x, s.z, s.y].map(v => +(v * 1000).toFixed(1)).join(" × ") + " mm"; size = Math.max(s.x, s.y, s.z) || 1; ball = s.length() / 2 || size / 2;
       thin = s.x <= s.y && s.x <= s.z ? 0 : s.y <= s.z ? 1 : 2;
       const flat = [s.x, s.y, s.z][thin] < 0.25 * size;
       // Each part's full-explode offset, scaled to the model: it spreads out SPREAD times its distance from the middle,

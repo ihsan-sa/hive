@@ -22,6 +22,7 @@ export default {
   "Receipt": "領収書",
   "Recording": "録画",
   "Shipping": "配送",
+  "Coupon": "クーポン",
   "Should have lapsed": "失効しているはずです",
   "Still open from rev": "未解決(この版から: rev)",
   "Tax": "税",

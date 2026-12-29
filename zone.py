@@ -5,7 +5,7 @@ the one of the browser the owner last opened the app in (~/.hive/zone.seen, whic
 Vancouver was written the machine's New York times (goal-to-board run 3b). Day boundaries on the machine (a goals.md after: date) stay
 on the machine's clock: this is only for times a person reads or types."""
 import os
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
 
 FILE = os.path.join(os.path.expanduser("~"), ".hive", "zone")
@@ -51,6 +51,17 @@ def name():
         try: ZoneInfo(n); return n
         except Exception: continue
     return "UTC"
+
+
+def near_day(month, day, ref):
+    """The date a month and day with no year mean in words written on ref (a date): the first that is not over 180 days before it. So "Jan 5" written
+    in December is next year's and "Dec 22" written in January last year's: read as this year's, `hive waits` hid that wait for eleven months.
+    ValueError for a day that is in no calendar near ref."""
+    for y in (ref.year - 1, ref.year, ref.year + 1):
+        try: d = date(y, month, day)
+        except ValueError: continue   # 02-29
+        if d >= ref - timedelta(days=180): return d
+    raise ValueError(f"no such day: {month}-{day}")
 
 
 def tz(): return get(name())

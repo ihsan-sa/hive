@@ -113,11 +113,11 @@ def enabled(thread):
         if on and not hit and th in {t.lower() for t in G.THREAD.findall(txt)}: hit = g.parent.name, g, txt
     return max(own_hits, key=lambda h: h[0])[1] if own_hits else hit
 
-POST_ID = re.compile(r"\b(1[0-2][0-3]\d[0-2]\d[0-5]\d[0-9a-f]{4})\b")
+POST_ID = re.compile(r"\b((?:0[1-9]|1[0-2])[0-3]\d[0-2]\d[0-5]\d[0-9a-f]{4})\b")
 
-def newest_id(text):
-    """The latest board post id (MMDDHHMM + 4 hex) cited in text, "" when none: ids sort by time within a year."""
-    return max(POST_ID.findall(text), default="")
+def newest_id(text, now=None):
+    """The latest board post id (MMDDHHMM + 4 hex) cited in text, as an order key (G.post_order: the year, then the id), "" when none."""
+    return max((G.post_order(p, now) for p in POST_ID.findall(text)), default="")
 
 def set_off(thread):
     """Whether the project whose own ladder runs in this thread says `Continue: off` on purpose. The judge leaves such a thread alone: its shadow
@@ -227,11 +227,13 @@ def wait_date(line, base):
         try: t = dt.datetime(int(m[1]), int(m[2]), int(m[3]), int(m[4] or 0), int(m[5] or 0), tzinfo=dt.timezone.utc).timestamp()
         except ValueError: continue
         if t > base and (best is None or t < best): best = t
-    yr = dt.datetime.fromtimestamp(base, dt.timezone.utc).year
+    import zone
+    day = dt.datetime.fromtimestamp(base, dt.timezone.utc).date()
     for m in WAIT_MD.finditer(WAIT_DATE.sub(" ", line)):
         mo, d = (int(m[1]), int(m[2])) if m[1] else (MD_MONTHS.index(m[3]) + 1, int(m[4]))
-        try: t = dt.datetime(yr, mo, d, int(m[5] or 0), int(m[6] or 0), tzinfo=dt.timezone.utc).timestamp()
+        try: w = zone.near_day(mo, d, day); t = dt.datetime(w.year, mo, d, int(m[5] or 0), int(m[6] or 0), tzinfo=dt.timezone.utc).timestamp()
         except ValueError: continue
+        if m[1] and len(m[1]) < 2 and w.year > day.year: continue   # "2-10 minutes" is no February; the board writes 02-10
         if t > base and (best is None or t < best): best = t
     return best
 
@@ -1424,9 +1426,9 @@ def cmd_stats(a):
             if line.startswith("- [!]"): bang += 1
             elif line.startswith("- [x]"):
                 m = TICK_ID.search(line)
-                if m: days[f"{m.group(1)}-{m.group(2)}"] += 1
+                if m: days[G.post_order(m.group(0))[:8]] += 1
                 else: undated += 1
-    print("rungs ticked per day:", ", ".join(f"{d} {n}" for d, n in sorted(days.items())[-7:]) or "none", f"| {undated} undated | {bang} [!]")
+    print("rungs ticked per day:", ", ".join(f"{d[4:6]}-{d[6:]} {n}" for d, n in sorted(days.items())[-7:]) or "none", f"| {undated} undated | {bang} [!]")
     pairs, threads = 0, set()
     for th, ps in by.items():
         marked = [p for p in ps if is_ag(p) and MARK.search(str(p.get("text", ""))[:200])]

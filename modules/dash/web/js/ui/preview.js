@@ -63,7 +63,8 @@ const VIEW = new Set(["svg", "video", "audio", "pdf", "html"]);
 const kbRaw = it => KB_API + "raw?path=" + encodeURIComponent(it.kb) + (/\.(?:html?|svg)$/i.test(it.name) ? "&view=1" : "");   // a page or a drawing shows in the preview, redacted by the server (R111)
 export const kbRawOk = it => /\.(png|jpe?g|gif|webp|pdf)$/i.test(it.name);
 export const fileHref = it => (it.kb && it.ref ? "/api/cad/file?" + new URLSearchParams({ path: it.kb, ref: it.ref }) : it.kb ? kbRaw(it) : `/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`);   // id groups/<focus>: a group's file
-export const viewHref = it => (it.kb ? kbRaw(it) + (/\.pdf$/i.test(it.name) ? "&view=1" : "") : fileHref(it) + (VIEW.has(kindOf(it.name)) ? "?view=1" : ""));
+const mergedPdf = it => !!(it.kb && it.ref) && /\.pdf$/i.test(it.name);   // read from its branch: the folder here may not have it, nor Knowledge
+export const viewHref = it => (mergedPdf(it) ? fileHref(it) : it.kb ? kbRaw(it) + (/\.pdf$/i.test(it.name) ? "&view=1" : "") : fileHref(it) + (VIEW.has(kindOf(it.name)) ? "?view=1" : ""));
 // A page full screen in the app (views/page.js), with the conversation it was opened from so its notes go there.
 const pageHref = it => href("page", viewHref(it) + (hashThread() ? "#thread=" + encodeURIComponent(hashThread()) : ""));
 // The page of a project's designs, or with no name in it the list of projects (preview/project.js). A design opened from one carries its name too, beside its own path.
@@ -488,7 +489,7 @@ function header(it, r) {
   // falling to the page (design pass 12-11, keyboard 8).
   const was = P.head.contains(document.activeElement) ? document.activeElement : null;
   const old = P.head.querySelector(".pv-end"), end = old && old._k === k ? old
-    : Object.assign(headEnd({ open: openOf(it), link: () => it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href }), { _k: k });
+    : Object.assign(headEnd({ open: openOf(it), link: () => mergedPdf(it) ? panelLink(panelParam(it))() : it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href }), { _k: k });
   P.head.replaceChildren(
     h("div", { class: "pv-t" },
       GUESTPV() && !(S.app.guest.kb || []).length ? null : button("All files", () => openFiles(), { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
@@ -651,7 +652,7 @@ function openOf(it) {
   const page = kindOf(it.name) === "html";
   if (GUESTPV() && it.kb) return null;
   if (page) return matchMedia("(max-width:699px)").matches ? null : newTab(location.pathname + pageHref(it), { words: true });
-  return it.kb ? newTab(location.pathname + "#knowledge/" + encodeURIComponent(it.kb)) : newTab(viewHref(it), { rel: "noopener noreferrer" });
+  return it.kb && !mergedPdf(it) ? newTab(location.pathname + "#knowledge/" + encodeURIComponent(it.kb)) : newTab(viewHref(it), { rel: "noopener noreferrer" });
 }
 
 // The file name is a switcher, like the title of Claude's artifact view: it lists the files you can move between here (the

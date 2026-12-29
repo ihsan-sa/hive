@@ -297,6 +297,12 @@ function takeNotes(ls) {
   }
   return out;
 }
+/** A text without its footnotes, and each footnote as it has to be written: message.js draws a message in two parts and gives each part the ones it uses. */
+export function cutNotes(said) {
+  const was = notes; notes = new Map();
+  try { const t = takeNotes(said.split("\n")).join("\n"); return { t, notes: [...notes].map(([id, n]) => ({ id, src: `[^${id}]: ` + n.body.join("\n  ") })) }; }
+  finally { notes = was; }
+}
 
 // A reply that ends with a "Sources:" line (or a "Sources" line over a list) of links only, with no footnotes, gets the same Sources list.
 const SRCHEAD = /^ {0,3}(?:#{1,6}[ \t]+)?(?:\*\*|__)?(?:Sources?|References?)(?:\*\*|__)?[ \t]*:?[ \t]*(?:\*\*|__)?[ \t]*(.*)$/i;

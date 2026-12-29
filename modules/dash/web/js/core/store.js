@@ -196,8 +196,7 @@ function ingestLog(items) {
     const t = Date.parse(e.at);
     const r = logRow(e, t); if (r) S.ledger.push(new LogRow(r, [e.event, e.name || "", e.thread || "", e.by || ""].join(" ")));
     if (e.event === "start") {
-      S.limitedNow.delete(e.session); // resumed: limitedSess keeps the history, limitedNow means still stopped
-      S.diedNow.delete(e.session);
+      for (const id of [e.session, e.split_from]) { S.limitedNow.delete(id); S.diedNow.delete(id); } // resumed: limitedSess keeps the history, limitedNow means still stopped. split_from: the same chat, moved to a new file under a new session id (core/chat_split.py)
       const s = { out: e.out ? String(e.out).split("/").pop().replace(/\.jsonl$/, "") : null, name: e.name, session: e.session, start: t, end: null, exit: null,
         thread: e.thread, from: e.from, post: e.post, resumed: !!e.resumed, heirOf: e.heir_of || null, model: e.model || null, effort: e.effort || null, harness: e.harness || null, provider: e.provider || null, login: e.login || null };
       S.sessions.push(s); if (e.thread) S.lastByThread[e.thread] = s; S.lastSess[e.name] = s; S.open[e.name + e.session] = s; S.agents.add(e.name);
@@ -302,7 +301,7 @@ const READ_WORDS = { agents: "The agents at work", activity: "The activity", con
 const failWords = e => e && e.what ? `${READ_WORDS[e.what] || "Part of the page"} didn't load: ${e.unreached ? "no answer" : e.message || "no reason given"}.` : (e && e.message) || null;
 // Behind Cloudflare Access, a lapsed sign-in turns every read into a redirect to the Access sign-in, which fetch can't follow across sites, so it looks like no answer.
 // A read with redirect: "manual" tells the two apart; reloading the page then goes through the sign-in.
-async function signInLapsed() {
+export async function signInLapsed() {
   try { return (await fetch("/api/app", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout?.(8000) })).type === "opaqueredirect"; } catch (e) { return false; }
 }
 export async function poll() {

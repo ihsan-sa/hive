@@ -13,7 +13,7 @@ faster-whisper: on the GPU when there is one with CUDA, else on the CPU with a s
   phone transfer AGENT [--why W]   from inside a call: hold music, then AGENT is summoned
   phone ring [--why W]             from any agent: ring the person; when they answer, you're summoned to pick up
                                    (with the sandbox on, an agent can use answer, talk, listen, hangup and transfer, each only on its own call)
-  phone calls                      what's live
+  phone calls                      what's live ("study": how many study calls are on; the list leaves those out)
   phone enroll [FILE...]           learn the person's voice from saved call turns and memos, so a nearby talker gets muted
   phone say TEXT [-o FILE]         speak TEXT to a wav file, as a test of the voice
 
@@ -191,23 +191,68 @@ def memos():
     return [p for p in sorted((HOME / "files").glob("*/voice-*")) if p.suffix != ".txt" and who.get(p.parent.name, "person") == "person"]
 
 
+def _clip(p):
+    """A saved call turn or a voice memo as sound, its first minute; None when it is too short or too quiet to know a voice by."""
+    import numpy as np
+    if p.suffix == ".pcm": a = np.fromfile(p, dtype="<i2").astype("float32") / 32768
+    else:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(p), "-f", "f32le", "-ac", "1", "-ar", "16000", "-"], capture_output=True)
+        a = np.frombuffer(r.stdout, dtype="float32")
+    return None if len(a) < 16000 * 3 or np.sqrt((a ** 2).mean()) < 0.01 else a[:16000 * 60]
+
+
+def _clearest(clips, ref):
+    """3 s of the person for the model that takes other voices out of a call (isolate.py), the cut most like them over all their clips: (score,
+    sound, name), or None. The cut itself is scored: the loudest 3 s of the clip most like them can be a poor one (0.55 where another clip gave
+    0.73). clips: (name, sound). ref: their voice."""
+    import numpy as np, speaker
+    best = None
+    for n, a in clips:
+        x = cleaner.sample(np, a, speaker.voices(a, ref))
+        c = 0 if x is None else min((c for i, j, c in speaker.voices(x, ref)), default=0)
+        if c > (best[0] if best else 0): best = c, x, n
+    return best
+
+
+def first_sample():
+    """Make the 3 s a call starts with, when the person's voice was learned but that file isn't there: they enrolled before isolate.py, or it got
+    lost. Without it a call can't take anybody out until it has found 3 clean seconds itself: with somebody right beside the person, 170 of 334
+    words came through, against 260 with it (20 made-up calls, 2026-12-28). Never during a call, and never over one a call has left."""
+    global _used
+    import speaker
+    try:
+        ref = speaker.refs().get("browser")
+        if ref is None or cleaner.load() is None or cleaner.saved() is not None: return False
+        def clips():
+            for p in sorted(TURNS.glob("*.pcm")) + memos():
+                while any(not c.ended for c in list(CALLS.values())): time.sleep(0.2)
+                a = _clip(p)
+                if a is not None: yield p.name, a
+        best = _clearest(clips(), ref); _used = time.time()   # so that _trim gives the memory back
+        if best is None: print("phone: no 3 s of the person clear enough to start a call with; the first call finds its own", flush=True); return False
+        if cleaner.saved() is not None: return False
+        cleaner.save(best[1]); print(f"phone: wrote {cleaner.SAMPLE} from {best[2]} ({best[0]:.2f})", flush=True); return True
+    except Exception as e: print(f"phone: no voice sample made ({type(e).__name__}: {e})", flush=True); return False
+
+
 def enroll(paths=None):
     """Learn the person's voice from their own audio, one saved call turn or voice memo at a time; a clip that doesn't match the
     rest is left out. Writes speaker.ENROL with one voice per channel (a phone line changes how a voice scores). Stops with no
-    file written if there's too little to go on."""
+    file written if there's too little to go on. With no paths and a voice already learned, saved clips that aren't that voice are left out first:
+    a turn is saved when it came out empty, so also when it was a TV or an agent's test call, and 16 of those once outnumbered the person's 13."""
     import numpy as np, speaker, telnyx
     _preload_cuda()
+    old = None if paths else speaker.refs().get("browser")   # files named by hand are taken as they are: the way to replace a voice learned wrong
     if not paths:
         paths = sorted(TURNS.glob("*.pcm")) + memos()
-    raw = {"browser": [], "line": []}; names = []; clips = []
+    raw = {"browser": [], "line": []}; names = []; clips = []; other = []
     for p in map(Path, paths):
-        if p.suffix == ".pcm": a = np.fromfile(p, dtype="<i2").astype("float32") / 32768
-        else:
-            r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(p), "-f", "f32le", "-ac", "1", "-ar", "16000", "-"], capture_output=True)
-            a = np.frombuffer(r.stdout, dtype="float32")
-        if len(a) < 16000 * 3 or np.sqrt((a ** 2).mean()) < 0.01: continue
-        a = a[:16000 * 60]
-        raw["browser"].append(speaker.embed(a)); raw["line"].append(speaker.embed(telnyx.over_line(a))); names.append(p.name); clips.append(a)
+        a = _clip(p)
+        if a is None: continue
+        e = speaker.embed(a)
+        if old is not None and float(e @ old) < speaker.THR: other.append(p.name); continue
+        raw["browser"].append(e); raw["line"].append(speaker.embed(telnyx.over_line(a))); names.append(p.name); clips.append(a)
+    if other: print(f"left out {len(other)} saved clips that aren't the voice learned before: {other}. If that voice is the wrong one, name the files to learn from.")
     if len(names) < 8: raise SystemExit(f"phone: only {len(names)} usable clips of 3 s or more; talk on a few more calls, or name the files")
     out = {}
     for ch, e in raw.items():
@@ -215,10 +260,7 @@ def enroll(paths=None):
         print(f"{ch}: {len(kept)} of {len(e)} clips agree, median score {np.median(np.stack(e)[kept] @ out[ch]):.2f}; left out: {[names[i] for i in range(len(e)) if i not in kept]}")
     speaker.ENROL.parent.mkdir(parents=True, exist_ok=True)
     with open(speaker.ENROL, "wb") as f: np.savez(f, **out)
-    best = None   # and 3 s of the person for the model that takes other voices out of a call (isolate.py); each call replaces it with its own
-    for a, n in zip(clips, names):
-        v = speaker.voices(a, out["browser"]); x = cleaner.sample(np, a, v); c = max((c for i, j, c in v if j - i >= 1.2 * 16000), default=0)
-        if x is not None and (best is None or c > best[0]): best = c, x, n
+    best = _clearest(zip(names, clips), out["browser"])   # each call replaces it with its own
     if best: cleaner.save(best[1]); print(f"wrote {cleaner.SAMPLE} from {best[2]} ({best[0]:.2f})")
     print(f"wrote {speaker.ENROL}. To pick it up: systemctl --user restart hive-phone hive-voice, once `phone calls` shows nothing live.")
 
@@ -228,7 +270,7 @@ TRIM_AFTER = 60   # seconds without speech work before the freed memory goes bac
 
 
 def _shrink():
-    """Have the ONNX models (Kokoro, Parakeet) give back the working memory they grew in a call: one tiny run each, with ONNX Runtime's own option for it.
+    """Have the ONNX models (Kokoro, Parakeet, the voice check) give back the working memory they grew in a call: one tiny run each, with ONNX Runtime's own option for it.
     Without this the service crept from 1,982 MB to 2,316 after one long turn and 2,730 after five; with it, back to 1,955 (CPU, 2026-12-27, k5449)."""
     if not _loaded: return False
     import numpy as np, onnxruntime as ort
@@ -240,6 +282,8 @@ def _shrink():
         _tts.create("Ok.", voice=VOICE, speed=1.0, lang="en-us")
         if talk.ready(): talk.transcribe(np.zeros(16000, np.float32) + 1e-3)
         if cleaner.load(): cleaner.Stream(cleaner.load(), np.zeros(48000, np.float32)).push(np.zeros(2560, np.float32))
+        import speaker
+        if speaker._sess is not None: speaker._run(np.zeros((1, 100, 80), np.float32))   # loaded by the first voice check; live looks of every length left 58 MB in it (2026-12-28)
     finally: ort.InferenceSession.run = whole
     return True
 
@@ -516,6 +560,8 @@ def to16k(wav_b64):
 
 
 LOOK_KEEP = 30   # s a look's sound is kept
+DROP_HEAR = 10   # s: a turn without the person's voice is written down for the log only up to this long, and in one try. Whisper goes over a room of
+                 # talk up to six times: 64 s of it kept the next question waiting 36 to 44 s (2026-12-28, study-call/slowtap-1228)
 _forget = None   # the timer that throws them away; None when no look is kept
 _looks = []   # the last two live looks that heard words: (call, its sound, the sound Whisper got laid out on it, what Whisper gave, when), newest last. Two, because the page
               # may look at the next stretch while a final still waits for its turn; a final drops its own call's
@@ -568,6 +614,11 @@ def _words(segs, n):
     if re.fullmatch(r"(?i)\W*(thank you|thanks for watching|thanks for listening|please subscribe|subtitles by.*|you|bye|bye-bye|okay|ok|yeah|oh|uh|um|hmm|mm|\.+)\W*", text) and n < 16000 * 1.5: return None  # whisper's usual noise words
     return text
 
+TURN_LOCK, TURN_WAIT_S = threading.Lock(), 5
+def late_by(ask):
+    """seconds between the end of a turn's sound and its arrival, when the page had to send it again (late=): 0 to 120"""
+    try: return min(120.0, max(0.0, float(ask["late"][0])))   # nan: max() gives 0.0
+    except (KeyError, ValueError): return 0.0
 def kept_part(ask, n):
     """A tapped turn of n s can start with sound the page had kept from an earlier turn, and that can be older than what follows it
     (`kept=12.5:4.0`: it began 12.5 s ago and is 4 s long) -> (12.5, 4.0), or (0.0, 0.0) without one."""
@@ -619,6 +670,8 @@ def stt(pcm16k, partial=False, channel="browser", info=None, call=None, seen=Non
         if hit: i = int(hit[0] * 16000); a = a[i:int(hit[1] * 16000)]; clean = clean[i:i + len(a)]; info["tap"] = True; info["at"] = hit
         else: g = voice_gain(a, channel, info, call=call, clean=clean)
         if tap and info.get("not_person"): print(f"phone: {channel} tap, {len(a) / 16000:.1f}s with nobody we know in it", flush=True); return ""
+    if info.get("not_person") and len(a) > 16000 * DROP_HEAR:   # its words go nowhere but the log, and the next question would wait for them
+        print(f"phone: {channel} turn {len(a) / 16000:.1f}s is not the enrolled voice, dropped unheard", flush=True); return ""
     a = clean if g is None else clean * g
     full = np.zeros(len(pcm16k) // 2, dtype="float32"); full[i:i + len(a)] = a   # what Whisper gets, laid out on the whole sound
     if not _mlock.acquire(blocking=not partial): return None
@@ -627,7 +680,7 @@ def stt(pcm16k, partial=False, channel="browser", info=None, call=None, seen=Non
         # (the "long turns come back empty" bug); without it, 0 of 136, clean or choppy. Finals get beam search.
         had = None if partial or _beam != 1 or call is None or info.get("tap") else next((k for k in reversed(_looks) if all(map(_ok, k[3])) and _words(k[3], len(a)) and _in_look(k, call, pcm16k, full)), None)
         if had: segs = had[3]; info["look"] = True
-        else: segs = list(st.transcribe(a, language="en", beam_size=1 if partial else _beam, vad_filter=True, condition_on_previous_text=False, hotwords=_hint)[0])
+        else: segs = list(st.transcribe(a, language="en", beam_size=1 if partial else _beam, vad_filter=True, condition_on_previous_text=False, hotwords=_hint, **({"temperature": 0.0} if info.get("not_person") else {}))[0])
         if call is not None and _beam == 1:
             if not partial: _looks = [k for k in _looks if k[0] != call or not pcm16k.startswith(k[1][:-64])]   # said and done; a look at the next stretch stays
             elif segs:
@@ -1053,10 +1106,12 @@ class Call:
         self.parts = False       # the page can play a line's sound in two parts (say); one that hasn't reloaded can't
         self.study = False       # a study call (study.py): the brain watches the board; no summon, transfer or keep_turn
         self.mode = "voice"      # study call: voice / card / quiet (DESIGN 4)
+        self.chat = ""           # study call: the last posts of the chat it was started from, for the tutor (study.CHAT_NOTE)
         self.key = None          # study call: the per-call key every route of it needs (?k=)
         self.said_at = 0.0       # the last line spoken aloud
         self.polled_at = time.time()   # study call: the page's last events poll; a closed tab stops polling (reaper)
         self.look_at = 0.0       # study call: the last asked look (a Look now tap), for the throttle on POST /frame
+        self.turns = {}          # the turns the page numbered: number -> {done, out}; it sends one again when no answer came, and it is heard once
         self.pics = set()        # study call: (picture, why) the tutor has been given; the page sends one again when its answer got lost
         self.mouth = self.ear = None   # ordinary calls (talk.py): the agent's lines go out through Mouth, the person's sound comes in through Ear
         self.hushed = False      # the person cut in: the voice waits until it's clear whether that was a turn
@@ -1597,6 +1652,7 @@ def start_study(quiet=False, thread=None):
         older = [o for o in CALLS.values() if o.study and not o.ended]
         CALLS[c.id] = c
     for o in older: o.end("a new study call started")   # one live tutor at a time: a second tab or a lost page doesn't keep one running
+    if thread: threading.Thread(target=lambda: setattr(c, "chat", study.chat_posts(recent_posts(thread))), daemon=True).start()   # read beside the call: the tutor gets it with its next look
     c.state = "talking"
     c.emit("connected", agent=c.agent, study=True)
     print(f"phone: study call {c.id} on {Path(c.brain.login).name}", flush=True)
@@ -1669,6 +1725,38 @@ class H(BaseHTTPRequestHandler):
         try: return json.loads(self.body() or b"{}")
         except ValueError: return {}
 
+    def turn(self, c, pcm, ask):
+        """The words of one whole turn: they go to the agent, and the page gets them back. A turn that comes late (the network was gone) says by how much."""
+        now, n = time.time() - late_by(ask), len(pcm) / 32000; cut = "own" in ask; tap = cut and c.study and "tap" in ask   # tap: the person sent it with Look now, in a study call
+        ago, kept = kept_part(ask, n) if tap else (0.0, 0.0)
+        began = now - (n - kept) if not kept or n - kept > 0.1 else float("inf")   # when the sound that ends now started (inf: there is only a kept part)
+        try: es = None if kept else c.echo_sound(pcm, began)
+        except Exception as e: es = None; c.note(f"echo_sound: {e}")
+        if es is not None:
+            print(f"phone: call {c.id} turn {len(pcm) / 32000:.1f}s sounds like the tutor {es:.2f}", flush=True)
+            if es >= ECHO_SOUND:   # the tutor's own line through the mic, known by its sound (words of it are often misheard)
+                c.lines.append(("system", "the tutor's voice came back through the mic")); c.partial = ""
+                threading.Thread(target=c.resume_cut, args=(began,), daemon=True).start()
+                return {"text": "", "why": "echo"}
+        info = {}; text = stt(pcm, info=info, call=c.id, seen=c.windows if cut else None, cut=cut, tap=tap)
+        if info.get("not_person"): c.partial = ""   # what was on screen was not the person's either
+        if not text and not info.get("not_person") and len(pcm) > 32000 * 1.5 and len((c.partial or "").split()) >= 2: text = c.partial  # shown live, so don't lose it
+        print(f"phone: call {c.id} turn {len(pcm) / 32000:.1f}s heard {text!r}", flush=True)
+        if not c.study and (os.environ.get("PHONE_DEBUG") or (not text and len(pcm) > 32000 * 1.5) or len(pcm) > 32000 * 20 or info.get("kept", 1) < 1): keep_turn(c.id, pcm)
+        a, b = info.get("at") or info.get("own") or (0.0, n)   # the words are from here to there in the sound; at, on the clock:
+        at = [(now - s + x, now - s + y) for s, x, y in ((ago, a, min(b, kept)), (n, max(a, kept), b)) if x < y] if tap else None
+        if text and c.study and study.echo(text, c, began, at):   # the tutor's own voice through the mic: answering it makes it repeat itself
+            print(f"phone: call {c.id} turn was the tutor's own voice (echo), dropped {text!r}", flush=True)
+            c.lines.append(("system", "the tutor's voice came back through the mic")); c.partial = ""
+            threading.Thread(target=c.resume_cut, args=(began,), daemon=True).start()   # it also cut the voice off: finish the line
+            return {"text": "", "why": "echo"}
+        if text and "tap" in info:   # the page leaves the voice on at a tap: words were found, so it stops now
+            if c.cut_off(tell=True): c.lines.append(("system", "the person cut in"))
+        if text: threading.Thread(target=c.heard, args=(text,), daemon=True).start()
+        elif c.study and began < float("inf"): threading.Thread(target=c.resume_cut, args=(began,), daemon=True).start()   # muted as not the person's voice (the
+        # tutor's echo, most often: projects/study-call/tools/echo_test.py) or heard as nothing, yet it cut the voice off: finish the line
+        return {"text": text}
+
     def call(self, cid, lim=False):
         """The call CID, or None after answering 404. A study call also needs its key (?k=) and refuses a limited sign-in (DESIGN 6)."""
         c = CALLS.get(cid)
@@ -1694,7 +1782,10 @@ class H(BaseHTTPRequestHandler):
             try: rows = [json.loads(l) for l in (Path.home() / ".hive" / "phone-calls.jsonl").read_text().splitlines()[-40:]]
             except (OSError, ValueError): rows = []
             return self.out({"calls": [{**r, "lines": r["lines"][-60:]} for r in reversed(rows)][:20]})
-        if p == "/calls": return self.out({"calls": [c.view() for c in CALLS.values() if not c.ended and not c.study and (not c.quiet or q.get("all"))]})
+        if p == "/calls":
+            live = [c for c in list(CALLS.values()) if not c.ended]; out = {"calls": [c.view() for c in live if not c.study and (not c.quiet or q.get("all"))]}
+            if self.headers.get("X-Hive-Via") != "limited": out["study"] = sum(c.study for c in live)   # how many study calls are on, never which: a restart cuts them too
+            return self.out(out)
         m = re.fullmatch(r"/call/(\w+)/listen", p)
         if m and (c := self.call(m[1])):
             return self.out(line_listen(c, q.get("name", [""])[0], float(q.get("timeout", ["90"])[0] or 90)))
@@ -1717,12 +1808,12 @@ class H(BaseHTTPRequestHandler):
                 try: c = start_study(b.get("quiet"), th)
                 except study.NoLogin as e: return self.out({"error": str(e)}, 503)
                 c.parts = bool(b.get("parts"))
-                return self.out({"id": c.id, "agent": c.agent, "key": c.key, "study": True})
+                return self.out({"id": c.id, "agent": c.agent, "key": c.key, "study": True, "again": True})   # again: a turn sent twice counts once, so the page may send one again
             if (b.get("v") if isinstance(b.get("v"), int) else 0) < PAGE_V:
                 print("phone: a call from an old copy of the page: told to reload", flush=True)
                 return self.out({"error": "This page is an old copy and calls don't work on it any more. Reload it, then call again.", "old": True})
             c = start_call(b.get("ring"), (b.get("to") or "").strip() or None, b.get("quiet"), th, limited=lim)
-            return self.out({"id": c.id, "agent": c.agent, "live": bool(c.ear)})
+            return self.out({"id": c.id, "agent": c.agent, "live": bool(c.ear), "again": True})
         if p == "/trouble":   # the page on its microphone, for the log: also when no call came of it, or after the call
             b = self.jbody(); why, cid = (re.sub(r"\s+", " ", str(b.get(k) or ""))[:n] for k, n in (("why", 400), ("call", 12)))
             print(f"phone: call {cid or '(none)'} page says: {why}", flush=True)
@@ -1773,36 +1864,17 @@ class H(BaseHTTPRequestHandler):
             pcm, plain = (pcm[:len(pcm) // 2], pcm[len(pcm) // 2:]) if "plain" in q else (pcm, None)
             return self.out({"ok": True, "have": c.ear.feed(at, pcm, play, "end" in q, plain), "plain": c.ear.want})
         if m[2] == "turn":
-            pcm = self.body(); ask = parse_qs(u.query)
-            now, n = time.time(), len(pcm) / 32000; cut = "own" in ask; tap = cut and c.study and "tap" in ask   # tap: the person sent it with Look now, in a study call
-            ago, kept = kept_part(ask, n) if tap else (0.0, 0.0)
-            began = now - (n - kept) if not kept or n - kept > 0.1 else float("inf")   # when the sound that ends now started (inf: there is only a kept part)
-            try: es = None if kept else c.echo_sound(pcm, began)
-            except Exception as e: es = None; c.note(f"echo_sound: {e}")
-            if es is not None:
-                print(f"phone: call {c.id} turn {len(pcm) / 32000:.1f}s sounds like the tutor {es:.2f}", flush=True)
-                if es >= ECHO_SOUND:   # the tutor's own line through the mic, known by its sound (words of it are often misheard)
-                    c.lines.append(("system", "the tutor's voice came back through the mic")); c.partial = ""
-                    threading.Thread(target=c.resume_cut, args=(began,), daemon=True).start()
-                    return self.out({"text": "", "why": "echo"})
-            info = {}; text = stt(pcm, info=info, call=c.id, seen=c.windows if cut else None, cut=cut, tap=tap)
-            if info.get("not_person"): c.partial = ""   # what was on screen was not the person's either
-            if not text and not info.get("not_person") and len(pcm) > 32000 * 1.5 and len((c.partial or "").split()) >= 2: text = c.partial  # shown live, so don't lose it
-            print(f"phone: call {c.id} turn {len(pcm) / 32000:.1f}s heard {text!r}", flush=True)
-            if not c.study and (os.environ.get("PHONE_DEBUG") or (not text and len(pcm) > 32000 * 1.5) or len(pcm) > 32000 * 20 or info.get("kept", 1) < 1): keep_turn(c.id, pcm)
-            a, b = info.get("at") or info.get("own") or (0.0, n)   # the words are from here to there in the sound; at, on the clock:
-            at = [(now - s + x, now - s + y) for s, x, y in ((ago, a, min(b, kept)), (n, max(a, kept), b)) if x < y] if tap else None
-            if text and c.study and study.echo(text, c, began, at):   # the tutor's own voice through the mic: answering it makes it repeat itself
-                print(f"phone: call {c.id} turn was the tutor's own voice (echo), dropped {text!r}", flush=True)
-                c.lines.append(("system", "the tutor's voice came back through the mic")); c.partial = ""
-                threading.Thread(target=c.resume_cut, args=(began,), daemon=True).start()   # it also cut the voice off: finish the line
-                return self.out({"text": "", "why": "echo"})
-            if text and "tap" in info:   # the page leaves the voice on at a tap: words were found, so it stops now
-                if c.cut_off(tell=True): c.lines.append(("system", "the person cut in"))
-            if text: threading.Thread(target=c.heard, args=(text,), daemon=True).start()
-            elif c.study and began < float("inf"): threading.Thread(target=c.resume_cut, args=(began,), daemon=True).start()   # muted as not the person's voice (the
-            # tutor's echo, most often: projects/study-call/tools/echo_test.py) or heard as nothing, yet it cut the voice off: finish the line
-            return self.out({"text": text})
+            pcm = self.body(); ask = parse_qs(u.query); tid = (ask.get("id") or [""])[0]
+            if (ask.get("b") or [""])[0] not in ("", str(len(pcm))): return self.out({"error": "the sound was cut off on the way"}, 503)   # the page sends it again
+            if tid:
+                with TURN_LOCK: had = c.turns.get(tid); mine = c.turns.setdefault(tid, {"done": threading.Event(), "out": None})
+                if had:   # it came through the first time and the answer got lost: the same answer, and no second question
+                    had["done"].wait(TURN_WAIT_S); return self.out(had["out"] or {"busy": True})
+                try: r = self.turn(c, pcm, ask); mine["out"] = r
+                except BaseException: c.turns.pop(tid, None); raise   # it was not taken: the next try starts afresh
+                finally: mine["done"].set()
+                return self.out(r)
+            return self.out(self.turn(c, pcm, ask))
         if m[2] == "partial":
             c.voice_at = time.time()
             info = {}; ask = parse_qs(u.query)
@@ -1866,6 +1938,7 @@ class H(BaseHTTPRequestHandler):
 def serve():
     t0 = time.time(); models(); talk.load(); cleaner.load(); print(f"phone: models ready in {time.time() - t0:.1f}s, listening on {SOCK}", flush=True)
     threading.Thread(target=reaper, daemon=True).start()
+    threading.Thread(target=first_sample, daemon=True).start()
     try: import telnyx   # the optional real phone line: only where telnyx.py is installed beside this file
     except ImportError: telnyx = None
     try: telnyx and telnyx.serve_public(sys.modules[__name__])

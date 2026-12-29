@@ -18,7 +18,7 @@ import "../rich/math.js";   // registers the "tex" kind of rc-lazy (KaTeX, loade
 // Tuning (DESIGN 3; thresholds from the synthesised test clips, test/drive_study.mjs). Tests may change these through __st.T.
 export const T = {
   tick: 400, motion: 18, motionShare: 0.02, change: 14, changeShare: 0.0015, hold: 3, settle: 2000, minGap: 8000, keepGap: 1500, perHour: 240,
-  never: 20000, stuck: 90000, moved: 0.15, long: 1280, q: 0.8, keep: 12, rail: 6, frame: 500, lookGap: 4000, tapWait: 6000, sendMs: 15000,
+  never: 20000, stuck: 90000, moved: 0.15, long: 1280, q: 0.8, keep: 12, rail: 6, frame: 500, lookGap: 4000, tapWait: 6000, sendMs: 15000, again: 2000, sendMax: 20000,
   dark: 60, glare: 250, glareShare: 0.08, blur: 0.03, flat: 150, shake: 0.25, shakeFor: 2000,
 };
 const MODES = ["voice", "card", "quiet"];
@@ -113,7 +113,7 @@ function build(thread) {
     cv, cx: cv.getContext("2d", { willReadFrequently: true }), fc, fx: fc.getContext("2d", { willReadFrequently: true }),
     mode: MODES.includes(mem.get("h2.study.mode")) ? mem.get("h2.study.mode") : "voice",
     stream: null, camId: null, phase: "framing", frames: new Map(), order: [], railed: [], n: 0, sent: null, prev: null,
-    lastMotion: 0, changeTicks: 0, changeSince: 0, lastAuto: 0, autos: [], lastSent: 0, lastLook: 0, asking: false, camSeq: 0, stuckArmed: false, shakeSince: 0,
+    lastMotion: 0, changeTicks: 0, changeSince: 0, lastAuto: 0, autos: [], lastSent: 0, lastLook: 0, asking: false, newest: null, got: [0, 0, 0], owed: null, again: 0, camSeq: 0, stuckArmed: false, shakeSince: 0,
     lines: [], timers: [], off: null, audio: null, overflow: document.documentElement.style.overflow, ro: null };
   document.documentElement.style.overflow = "hidden";   // the page behind the call stays put (css :has() too; this is for browsers without it)
   // The mode menu hangs from the card's bottom edge, wherever the card's height (the remark's lines, the text size) puts it.
@@ -290,6 +290,7 @@ function onEvent(e) {
   else if (k === "mode") { if (MODES.includes(e.mode)) { V.mode = e.mode; drawMode(); } }
   else if (k === "error") setText(e.text, "st-err");
   else if (k === "unreachable") { V.was = [V.text.dataset.src ?? V.text.textContent, V.text.className.replace(/^st-text ?/, "")]; setText(tr("Can't reach the Hive. Trying again…"), "st-err"); }   // phone.js: no answer for 4 s; the call stays up and keeps trying
+  else if (k === "unsent") { setText(tr(e.text), "st-err"); if (V.was) V.was = [tr(e.text), "st-err"]; }   // a question asked out loud didn't get through (phone.js, carry): it stays on the card when the Hive is back
   else if (k === "reachable") { if (V.was) setText(...V.was); V.was = null; }
 }
 function remark(t, quietly) {
@@ -393,7 +394,19 @@ async function sendFrame(why) {
   postFrame(n, why, blob);
   return { n, blob };
 }
-const postFrame = (n, why, blob) => fetch(callUrl("frame", `n=${n}&why=${why}`), { method: "POST", headers: { "Content-Type": "image/jpeg", "X-Hive-Dash": "1" }, body: blob }).catch(() => {});
+/** Send a picture. One that doesn't get through (the Wi-Fi dropped, the Hive restarting) is sent again until it does: the board counts as sent
+ *  from the moment the picture is taken, so nothing else would send it. What goes again is the newest picture, with the strongest reason still owed. */
+const RANK = { keep: 0, settled: 1, stuck: 1, look: 2 };
+async function postFrame(n, why, blob) {
+  const v = V, r = RANK[why]; if (!v) return;
+  if (!v.newest || n >= v.newest.n) v.newest = { n, blob };
+  let st = 0; const stop = new AbortController(), slow = setTimeout(() => stop.abort(), T.sendMax);   // a dead Wi-Fi can leave a request hanging
+  try { st = (await fetch(callUrl("frame", `n=${n}&why=${why}&b=${blob.size}`), { method: "POST", signal: stop.signal, headers: { "Content-Type": "image/jpeg", "X-Hive-Dash": "1" }, body: blob })).status; } catch {} finally { clearTimeout(slow); }
+  if (V !== v || v.phase !== "live") return;
+  if (st && st < 500) { for (let i = 0; i <= r; i++) v.got[i] = Math.max(v.got[i], n); return; }   // a 4xx is an answer: the same picture would get it again
+  if (!v.owed || r > RANK[v.owed.why]) v.owed = { why, n }; else if (r === RANK[v.owed.why]) v.owed.n = Math.max(v.owed.n, n);
+  v.again ||= setTimeout(() => { v.again = 0; const o = v.owed; v.owed = null; if (V === v && v.phase === "live" && o && v.got[RANK[o.why]] < o.n) postFrame(v.newest.n, o.why, v.newest.blob); }, T.again);
+}
 
 /** Look now: the picture is taken at the tap. If the person was saying something, or just had, their words go with it and the tutor answers those.
  *  With no words, or none within T.tapWait, it looks at the same picture unasked. Words that come after that still go in, as an ordinary question. */
@@ -576,13 +589,13 @@ function close() {
 function finish(err) {
   if (!V || V.phase === "closed") return;
   const was = V.phase; V.phase = "closed"; V.root.dataset.phase = "ended";
-  stopTracks(); for (const t of V.timers) clearInterval(t); V.timers = [];
+  stopTracks(); for (const t of V.timers) clearInterval(t); V.timers = []; clearTimeout(V.again);
   for (const f of V.frames.values()) URL.revokeObjectURL(f.url);
   V.frames.clear(); V.order = []; V.railed = []; V.rail.replaceChildren(); shut();
   // the framing row hides the bar (study.css :has): a call that fails while starting must take it down, or its Close is never seen
   if (err) { V.frame.hidden = true; setText(tr(err), "st-err"); V.bar.replaceChildren(btn("st-b", tr("Close"), () => teardown())); V.bar.firstChild.focus(); return; }
   setText(tr("Call ended."));
-  if (was !== "framing") setTimeout(teardown, 1200); else teardown();
+  const v = V; if (was !== "framing") setTimeout(() => { if (V === v) teardown(); }, 1200); else teardown();   // a new call may be open by then: its screen stays
 }
 function teardown() {
   if (!V) return;

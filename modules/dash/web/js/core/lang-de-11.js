@@ -22,6 +22,7 @@ export default {
   "Receipt": "Beleg",
   "Recording": "Aufzeichnung",
   "Shipping": "Versand",
+  "Coupon": "Gutschein",
   "Should have lapsed": "Hätte ablaufen sollen",
   "Still open from rev": "Noch offen seit Rev.",
   "Tax": "Steuer",

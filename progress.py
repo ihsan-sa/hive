@@ -1260,17 +1260,27 @@ def runs_in(log, t0, t1):
     # retry has no moved event: require an explicit login retry of this session
     # within that grace, and its own successful end observed by t1. Merely starting
     # unrelated work (or another rejected retry) is not evidence of recovery.
+    # A very long chat moves to a new file, with a new session id, at a start that names the old one in `split_from`
+    # (chat_split.py): that start is the old session's too.
+    sessions = lambda start: {start.get("session"), start.get("split_from") or start.get("session")}
+    # Such a start that failed is a run of its own above, and lost, but it isn't the old chat's next start: the one after it is.
+    went_on = attempts
+    try:
+        if (d := str(Path(__file__).resolve().parent)) not in sys.path: sys.path.append(d)
+        from chat_split import without_failed_moves
+        if (rest := without_failed_moves(log)) is not log: went_on = run_attempts(rest, t1)
+    except ImportError: pass   # a copy without that file: no chat moves there
     successful_retries = {}
-    for start, end in attempts:
+    for start, end in went_on:
         if start.get("rewake") == "login" and end is not None and end.get("exit") == 0:
-            successful_retries.setdefault((start.get("name"), start.get("session")), []).append(start.get("at", ""))
+            for sid in sessions(start): successful_retries.setdefault((start.get("name"), sid), []).append(start.get("at", ""))
     # The starter holds every run on a rejected login until the login answers again (starter AUTH_HOLD_S, up to an hour),
     # so its retry comes when the hold lifts, not within 3 minutes: 12-13 04:32Z five runs were rejected, held, and
     # retried on the same login at 04:40 (377-443 s); a75c0's and aabe2's retries finished 0 yet read as 2 lost runs.
     # A same-login retry counts when it is the session's very next start (nothing else ran in between) within that hour.
     session_starts = {}
-    for start, end in attempts:
-        session_starts.setdefault((start.get("name"), start.get("session")), []).append(start.get("at", ""))
+    for start, end in went_on:
+        for sid in sessions(start): session_starts.setdefault((start.get("name"), sid), []).append(start.get("at", ""))
     moved_at = {}
     for r in log:
         if r.get("event") == "moved" and r.get("name") and r.get("at", "") <= t1: moved_at.setdefault(r["name"], []).append(r.get("at", ""))
@@ -1320,7 +1330,7 @@ def runs_in(log, t0, t1):
         if e.get("by") == "line_stopped":
             for start in line_starts.get(e.get("name"), []):
                 if start["at"] > e["at"]:
-                    return start["session"] == e.get("session") and start.get("rewake") in ("limit", "stop_line") or start.get("rewake") == "codex_half" \
+                    return e.get("session") in sessions(start) and start.get("rewake") in ("limit", "stop_line") or start.get("rewake") == "codex_half" \
                         or start.get("heir_of") == e["name"]
             return False
         if e.get("by"): return e["by"] == "limit"

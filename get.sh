@@ -255,6 +255,19 @@ sandbox_dep() {
   fi || note "Couldn't install bubblewrap, so the sandbox won't work until it's there. The app will say so."
 }
 
+# Updates and modules are only taken when ssh-keygen says they're signed, and a small Linux comes without it. Not fatal: the update says what's missing.
+sign_dep() {
+  command -v ssh-keygen >/dev/null 2>&1 && return 0
+  echo "Installing ssh-keygen (it checks that an update is the Hive's own)" >&3
+  if command -v apt-get >/dev/null 2>&1; then
+    $ROOT env DEBIAN_FRONTEND=noninteractive apt-get ${APT_NET:-} -o DPkg::Lock::Timeout=120 update -qq </dev/null >&3 2>&3 && $ROOT env DEBIAN_FRONTEND=noninteractive apt-get ${APT_NET:-} -o DPkg::Lock::Timeout=120 install -y -qq openssh-client </dev/null >&3 2>&3
+  elif command -v dnf >/dev/null 2>&1; then $ROOT dnf install -y -q openssh </dev/null >&3 2>&3
+  elif command -v pacman >/dev/null 2>&1; then $ROOT pacman -S --noconfirm --needed openssh </dev/null >&3 2>&3
+  elif command -v zypper >/dev/null 2>&1; then $ROOT zypper -n install openssh-common </dev/null >&3 2>&3
+  else false
+  fi || note "Couldn't install ssh-keygen (part of OpenSSH), so the Hive can't update itself or add modules until it's there."
+}
+
 # Voice calls and memos are built after the install, as the Hive's user: they need ffmpeg and a Python that can make a venv (Debian and Ubuntu split that into python3-venv), and root is only here once. Not fatal: the Hive works without voice. WSL doesn't get voice, so nothing to fetch.
 voice_dep() {
   grep -qi microsoft /proc/version 2>/dev/null && return 0
@@ -668,7 +681,7 @@ $NOROOT"
   begin 1 1 "$OLD_A" 1 "$OLD_ROOT"
   step "Getting what it needs"
   deps
-  sandbox_dep; bwrap_profile; voice_dep
+  sandbox_dep; bwrap_profile; sign_dep; voice_dep
   clone
   old_remove
   step "Setting up the Hive, Claude Code and Codex (a few minutes)"

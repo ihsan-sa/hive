@@ -83,7 +83,7 @@ export function buyCard(code, { lang, title }) {
   const items = d.lines.length > 1 || (d.lines[0] && d.lines[0].name !== d.item)
     ? h("ul", { class: "rc-buy-lines" }, ...d.lines.map(l => h("li", null, lit(`${l.qty} × ${l.name}`), l.unit != null ? `, ${fmt(l.unit, d.cur)} each` : null)))
     : null;
-  const money = d.parts.length ? h("div", { class: "rc-buy-sum" }, ...d.parts.map(([k, v]) => h("span", null, `${k} ${v}`)), h("b", null, `Total ${d.total}`)) : null;
+  const money = d.parts.length ? h("div", { class: "rc-buy-sum" }, ...d.parts.map(([k, v]) => k === "Coupon" ? h("span", null, k, ` ${v}`) : h("span", null, `${k} ${v}`)), h("b", null, `Total ${d.total}`)) : null;
   const after = [];
   if (d.charged) after.push(row("Charged", d.charged));
   if (d.receipt) after.push(row("Receipt", d.receipt));

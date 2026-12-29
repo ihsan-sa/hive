@@ -118,8 +118,8 @@ shared_gone() {
   ! grep -qs '^"""hive-admin list ' "$S/hive-admin" || mine="$mine $S/hive-admin"
   for f in $mine "$PL" "$PL.lock"; do $ROOT rm -f "$f" 2>/dev/null || left="$left $f"; done
   case "$mine" in *"$N/"*) $ROOT systemctl daemon-reload 2>/dev/null || true ;; esac
-  # Only when empty: a pin folder kept with a board is in the second one.
-  $ROOT rmdir "$(dirname "$PL")" "$WD" 2>/dev/null || true
+  # Only when empty: install.sh's notes on other accounts are in the first one, a pin folder kept with a board is in the last.
+  $ROOT rmdir "${HIVE_MADE:-/var/lib/hive/made}" "$(dirname "$PL")" "$WD" 2>/dev/null || true
   if [ -n "$left" ]; then echo "This was the last Hive here, but these couldn't be deleted. To delete them: sudo rm$left"
   elif [ -n "$mine" ]; then echo "This was the last Hive here, so the files all Hives shared are gone too: hive-pin, its socket and hive-admin."; fi
   [ -z "$on" ] || echo "Couldn't stop hive-pin's socket, so it may listen on 127.0.0.1:857 until you restart this machine. To stop it now: sudo systemctl stop hive-pin.socket"
@@ -218,7 +218,7 @@ main() {
   $ROOT userdel -r "$U" 2>/dev/null || { [ -z "$K" ] || echo "Kept in $K: $(keep_words)."; false; } || die "couldn't delete $U; check for its processes and run: sudo userdel -r $U"
   PL="${HIVE_PORTS:-/var/lib/hive/ports}"   # give its port back, under the lock install.sh takes
   ! $ROOT test -f "$PL" || $ROOT flock "$PL.lock" sed -i "/^$U /d" "$PL" 2>/dev/null || true
-  $ROOT rm -f "${HIVE_MADE:-/var/lib/hive/made}/${U:?}" "${HIVE_MADE:-/var/lib/hive/made}/${U:?}.new" 2>/dev/null || true
+  $ROOT rm -f "${HIVE_MADE:-/var/lib/hive/made}/${U:?}" "${HIVE_MADE:-/var/lib/hive/made}/${U:?}.new" "${HIVE_MADE:-/var/lib/hive/made}/${U:?}.lock" 2>/dev/null || true
   # The Hive's id and the devices it trusted, which install.sh pinned as root. A kept board needs them: in a new Hive of this name without them, its posts would show as signed for another Hive.
   WD="${HIVE_WORD_DIR:-/var/lib/hive-word}"; W="$WD/${U:?}"
   if ! $ROOT test -e "$W"; then :

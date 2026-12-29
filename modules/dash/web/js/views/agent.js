@@ -7,6 +7,7 @@ import { agentCard, agentSpend, agentState, costsPending, agentStatus, agentLabe
 import { helperList, took } from "../ui/helpers.js";
 import { DAY, HOUR, MIN, ago, dur, firstSentence, mdPlain, money, now, pct, plural, short, stamp, toks, int } from "../core/format.js";
 import { hereTimes } from "../core/localtime.js";
+import { exact } from "../ui/when.js";
 import { threadHref } from "../core/router.js";
 import { metrics, cols } from "../templates.js";
 import { button, defs, empty, legend, list, note, pageHeader, rank, section, share, staleNote, statusDot, statusLabel, stats, wardenBadge, figPending } from "../ui/kit.js";
@@ -321,7 +322,7 @@ export function agentPage(n, host = "page") {
       lead: say ? (say.before ? "Was on: " : "") + say.text : asked ? asked : isWarden(n) ? WARDEN_HINT : last ? `Last said: ${short(mdPlain(displayText(last)), 220)}` : L ? "Starting" : null,
       tone: L && agentState(L).key === "stuck" ? "bad" : null,
       actions: [L ? button("Open conversation", null, { href: threadHref(L.thread), size: "s", title: "Open " + L.thread }) : null, ...agentActions(n), button("All their posts", null, { href: threadHref("@" + n), size: "s" }), L ? killButton(n) : null],
-      meta: [st.key === "outside" ? null : statusLabel(st.key, st.label || null, { live: isRunning(n) }), me ? h("span", { class: "ag-onset", title: new Date(me.at).toISOString() }, `said what it is on ${ago(me.at)}${me.before ? ", before this run" : ""}`) : null, ...line],
+      meta: [st.key === "outside" ? null : statusLabel(st.key, st.label || null, { live: isRunning(n) }), me ? h("span", { class: "ag-onset", title: exact(me.at) }, `said what it is on ${ago(me.at)}${me.before ? ", before this run" : ""}`) : null, ...line],
       after: [(F.failed || W.failed || IN.failed) && F.name === n ? staleNote("Couldn't refresh this agent's steps, so this shows what it read last. It keeps trying.") : null, nowBlock(n, L), defs(agentCard(n).map(r => !(isAgent(n) && !isWarden(n) && can("post")) ? r : r.k === "Model" ? { ...r, v: modelPicker(n, r, L) } : r.k === "Effort" ? { ...r, v: effortPicker(n, r, L) } : r))],
     }),
     sections: [
@@ -402,7 +403,7 @@ function agentPageA(n) {
         ...agentActions(n), L ? killButton(n) : null)),
     lead ? h("p", { class: "agh-lead", "data-tone": stuck ? "bad" : null }, lead) : null,
     h("p", { class: "agh-meta" }, [st.key === "outside" ? null : st.label || statusLabel(st.key).textContent,
-      me ? h("span", { class: "ag-onset", title: new Date(me.at).toISOString() }, `said what it is on ${ago(me.at)}${me.before ? ", before this run" : ""}`) : null,
+      me ? h("span", { class: "ag-onset", title: exact(me.at) }, `said what it is on ${ago(me.at)}${me.before ? ", before this run" : ""}`) : null,
       D.chain.length ? `started by ${D.chain.join(" → ")}` : null, D.first ? `first seen ${stamp(D.first.start)}` : null].filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x])),
     (F.failed || W.failed || IN.failed) && F.name === n ? staleNote("Couldn't refresh this agent's steps, so this shows what it read last. It keeps trying.") : null,
     nowBlock(n, L));

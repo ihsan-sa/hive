@@ -4,12 +4,27 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Studying: one exam sheet, 2026-12-28
+
+- The study tool can now make one exam sheet for the whole course, sized to the paper you may bring, with the page for each formula. When it is too long to fit, it tells you which lines to cut.
+
+## Studying: short questions, 2026-12-28
+
+- The study tool can now answer a short question about one idea or symbol from your course notes, with the page for each sentence. When your notes don't cover it, it says so.
+
+## Studying: homework named by number, 2026-12-28
+
+- The study tool now also refuses homework named by number, like "help me with question 2 of homework 5". Asking for practice like it still works, and a plain question like "is anything due tonight?" is no longer refused.
+
 ## Checking the TPS54424 regulator, 2026-12-28
 
 - The circuit simulator no longer clears the TPS54424 on a phase margin estimate alone. It can still flag a low margin. Measure the loop on your board before relying on it.
 
 ## Smaller fixes, 2026-12-28
 
+- Charts in chat draw in more cases: a line chart over months, a title on its own first line, rows split by spaces, and formulas that use e. Maths right before a word or a bracket is drawn too.
+- The order list in a build guide now shows what you pay at each shop, with its shipping, and says so when no page gave the shipping price. Tick "It has arrived" on a parcel and the list names the first step that still has to wait, and what it waits for.
+- The totals on **Agents** and **Hive** now fill in as soon as the usage figures arrive. Before, a slow connection could leave them far too low until something new happened.
 - When an agent saves a web search to a `.json` file or pipes it into a JSON reader, it now gets JSON even if it forgot to ask for it. Before, those searches were lost. This works on Linux, also when the reader is started as `python3 -Ic`.
 - A search run from a script with a time limit now gives the results it has before the time runs out.
 - Checking a list of people with a time limit now keeps the rows it checked before the time ran out, and marks the rest as unchecked. Before, all of it was lost.
@@ -19,8 +34,29 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - When a check of a person says they left the job, it no longer takes that from the next person in a list. Before, "Bob Roe, retired" on the line below could mark Jane Doe as gone. "Ex-Officio" no longer counts as having left either.
 - The same check no longer mixes up people on one line. Before, "Ann Poe (retired)" at the end of a list could mark Jane Doe as gone, and "in late 2021" could read as a death. Page headings such as "Recent Posts" are no longer taken for names.
 - In a call from the page, someone talking right beside you seldom costs you a whole sentence now. Some of their words can still get in.
+- If a Hive learned your voice before calls could leave other people out, that now works from the start of the next call. The call service makes the 3 seconds of your voice it needs when it starts. Before, it first had to find them during a call.
+- When you run `phone enroll` again to teach your Hive your voice, it no longer picks up a TV or somebody else from your saved calls. To replace a voice it learned wrong, name the recordings to learn from.
 - In a study call, a picture that was cut off by a lost connection is sent again. Before, the tutor could answer without having seen it.
 - In a study call, your first question no longer waits half a minute when other people were talking as your last call ended.
+- In a study call, a question you ask while the connection is down is kept and sent when it is back. If that takes more than a minute, the page says the question didn't get through. Before, the question was lost.
+- A study call you start right after ending another one keeps its screen. Before, the screen could close about a second later while the call was still on.
+- During a call, the call card no longer covers the message box on a phone or a laptop. You can type and send while you talk.
+- A chart with sliders now draws when the agent leaves out a colon. Before, you saw its source text.
+- A row on **Blocked on you** now shows the question itself when an agent sent you a question card.
+- A step in a build guide that has you turn screws again now has a button for each group of them. Press it and the picture shows the hex key or spanner on every one.
+- On a phone, a build guide's step picker shows more of the step's name. **Play all** is a small button beside it.
+- A board's 3D view you open again shows its finished picture right away, and no longer flashes light grey.
+- A schematic sheet now opens with all its writing in view. Before, words past the edge of the sheet's frame were cut off.
+- A project's page now lists its reports, reviews and papers too, newest first. Datasheets have a group of their own.
+- On a phone, a mail with long attachment names no longer runs off the side of the screen.
+- When you search Memory for a mockup, the message that gives its address comes first.
+- Flow shows what the work cost even when the usage figures come in late.
+- On a computer, **Blocked on you** is one short list: a line for each ask, with its date. Click a line to open it and answer there.
+- A chat you open says it's loading until its messages arrive. Before, it could say "No messages yet." for a few seconds.
+- When the tutor's first answer on a sheet has two to five marks and they missed your lines, they now move beside them, also while the tutor is still writing. Before, a tick could stand on empty paper. A single misplaced tick still stays where it is.
+- Pressing Ctrl-C while the installer sets up the new account now stops all of it. Before, part of it ran on unseen, and running the line again could collide with it. Run the same line again and it carries on.
+- The installer now fetches `ssh-keygen` on a computer that has none, such as a fresh openSUSE. Without it, updates and modules couldn't be checked, so neither could be added.
+- The card of a filled cart now says that a separate case's price has its shipping and tax in it, that it isn't known yet when the factory charges for baking parts, and when to press **Fill it again**.
 
 ## Knowledge is called Memory now, 2026-12-27
 

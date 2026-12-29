@@ -38,6 +38,7 @@ export default {
   "The call didn't start.": "कॉल शुरू नहीं हुई।",
   "The call ended on our side.": "कॉल हमारी ओर से समाप्त हो गई।",
   "Can't reach the Hive. Trying again…": "Hive तक नहीं पहुँच पा रहे। फिर से कोशिश कर रहे हैं…",
+  "That question didn't get through. Please ask it again.": "यह सवाल नहीं पहुँचा। कृपया इसे फिर से पूछें।",
   "The call isn't on yet": "कॉल अभी शुरू नहीं हुई",
   "Type to the tutor": "ट्यूटर को लिखें",
   "What you and the tutor said": "आपने और ट्यूटर ने क्या कहा",

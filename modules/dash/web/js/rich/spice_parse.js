@@ -6,7 +6,8 @@ const TYPES = { R: "Resistor", C: "Capacitor", L: "Inductor", V: "Voltage source
 const NODES = { R: 2, C: 2, L: 2, V: 2, I: 2, D: 2, E: 4, F: 2, G: 4, H: 2, S: 4, W: 2, T: 4, K: 0 };
 const MAX_LINES = 20000;
 
-export function parseSpice(src) {
+/** file: it is a whole .cir file, whose first line is its title whatever it says; a netlist in a post may begin with an element. */
+export function parseSpice(src, file = false) {
   // A first line is the title in SPICE; a continuation line starts with +.
   const raw = src.split("\n"); if (raw.length > MAX_LINES) throw new Error("It's too long.");
   const lines = [];
@@ -17,7 +18,7 @@ export function parseSpice(src) {
     lines.push(t.trim());
   });
   let title = ""; const startsCard = l => /^[A-Za-z.]/.test(l) && /^(\.|[RCLVIDQMJEFGHKSWTXBOU])/i.test(l);
-  if (raw.length && raw[0].trim() && raw[0].trim()[0] !== "*" && !raw[0].trim().startsWith(".") && !/^\S+\s+\S+\s+\S+/.test(raw[0].trim())) { title = raw[0].trim(); lines.shift(); }
+  if (raw.length && raw[0].trim() && raw[0].trim()[0] !== "*" && !raw[0].trim().startsWith(".") && (file || raw[0].trim().split(/\s/).filter(Boolean).length < 3)) { title = raw[0].trim(); lines.shift(); }
   const els = [], dots = [], nodes = new Set(); let sub = "";
   for (const l of lines) {
     if (l[0] === ".") {

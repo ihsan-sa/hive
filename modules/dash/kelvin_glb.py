@@ -297,7 +297,7 @@ def kinds(where, a, files):
         was = stamp(f)
         if f not in sums:
             if f.stat().st_size > BIG: raise Failed(f"the 3D model {f.name} is too big")
-            with open(f, "rb") as h: sums[f] = hashlib.file_digest(h, "sha256").hexdigest()
+            sums[f] = hashlib.sha256(f.read_bytes()).hexdigest()
         key = hashlib.sha256(repr((who, f.suffix, p.scale, sums[f])).encode()).hexdigest()[:32]; out[k] = Kind(str(f), p.scale, "", a.keep / f"{key}.glb", was)
     return out
 

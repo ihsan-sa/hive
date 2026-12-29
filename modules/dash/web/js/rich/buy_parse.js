@@ -64,8 +64,11 @@ export function parseBuy(code, now = Date.now()) {
     name: str(l && l.name, 200), qty: int(l && (l.quantity ?? l.qty)) ?? 1, unit: int(l && (l.unit_amount ?? l.unit)),
   })).filter(l => l.name) : [];
   const shipping = int(j.shipping), tax = int(j.tax);
-  const parts = shipping != null || tax != null ? [
+  // a free coupon the shop takes off after the order is sent: with it, the parts add up to the total
+  const coupon = j.coupon && typeof j.coupon === "object" ? int(j.coupon.amount) : null;
+  const parts = shipping != null || tax != null || coupon ? [
     ...(shipping != null ? [["Shipping", money(shipping, cur)]] : []), ...(tax != null ? [["Tax", money(tax, cur)]] : []),
+    ...(coupon ? [["Coupon", `-${money(coupon, cur)}`]] : []),
   ] : [];
   // shop before payment (we406's 11262030fe53): the shops compared, best first, and on a choose card the three ways on
   const shops = Array.isArray(j.shops) ? j.shops.slice(0, 4).map((x, i) => x && typeof x === "object" && str(x.name, 120) ? {

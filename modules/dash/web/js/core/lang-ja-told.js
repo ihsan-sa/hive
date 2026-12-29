@@ -27,7 +27,10 @@ const SELF = {
   "It's right when": "正しくできた目安",
   "If it isn't": "そうならないとき",
   "Not settled in the design": "設計で未決定",
+  "No connection. This is the guide as you last opened it on this device:": "接続がありません。これはこの端末で最後に開いたときのガイドです:",
   "The design has changed since this guide was last checked.": "このガイドを最後に確認したあとで設計が変わりました。", "These steps may be out of date:": "古くなっている可能性のある手順:", "It isn't known which steps that touches.": "どの手順に影響するかは分かっていません。", "may be out of date": "古い可能性あり", "This step may be out of date": "この手順は古くなっている可能性があります", "The design has changed since somebody last checked this step.": "この手順を最後に確認したあとで設計が変わりました。",
+  // a build guide's order list, shop by shop
+  "not here yet": "まだ届いていません", "on the way": "配送中", "It has arrived": "届きました", "Arrived:": "到着:", "Everything the steps need has arrived.": "手順に必要なものはすべて届きました。", "No shop chosen yet": "店はまだ決まっていません", "What you pay at each shop": "店ごとの支払額", "Free delivery.": "送料無料。", "No page gave the shipping price. It comes on top.": "送料が書かれたページはありませんでした。送料は別にかかります。", "no price": "価格なし",
   "not bought yet": "未購入",
   "Bought:": "購入済み:",
   "Arrives": "到着:",

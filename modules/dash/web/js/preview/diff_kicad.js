@@ -143,18 +143,36 @@ export function diffBoards(A, B) {
   for (const [m, o] of [[ta, tb], [va, vb]]) for (const [k, x] of m) { const y = o.get(k); if (y && now(x.net) !== y.net && !(auto(x.net) && auto(y.net))) of(y.net).renet.push([x, y]); }   // the same copper on another net
   const total = (P, as) => { const m = new Map(), g = n => m.get(n) || m.set(n, { mm: 0, vias: 0 }).get(n); for (const t of P.tracks) g(as(P.nets[t[6]] || "")).mm += Math.hypot(t[2] - t[0], t[3] - t[1]); for (const v of P.vias) g(as(P.nets[v[4]] || "")).vias++; return m; };
   const LA = total(A, now), LB = total(B, n => n), none = { mm: 0, vias: 0 }, pairs = l => [...new Map(l.filter(([a, b]) => a !== b).map(p => [p.join("|"), p])).values()];
+  /** New tracks, or tracks that are gone, as a person counts them: what is joined end to end, through a via too, is one. Each has its box, layers (the longest part's first) and length, and the pads of its net it ends on. */
+  const joined = (P, l, name, gone) => {
+    if (!l.length || l.length > 400) return []; const up = l.map((_, i) => i), top = i => up[i] === i ? i : up[i] = top(up[i]), touch = (t, o) => t.l === o.l && (on(...t.p, o) || on(...t.q, o) || on(...o.p, t) || on(...o.q, t));
+    for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) if (top(i) !== top(j) && touch(l[i], l[j])) up[top(i)] = top(j);
+    const ends = new Map(); l.forEach((t, i) => { for (const p of [t.p, t.q]) push(ends, um(p[0]) + "," + um(p[1]), i); });
+    for (const v of P.vias) { const e = ends.get(um(v[0] + (gone ? sx : 0)) + "," + um(v[1] + (gone ? sy : 0))); if (e) for (const i of e) if (top(i) !== top(e[0])) up[top(i)] = top(e[0]); }
+    const pads = []; for (const f of P.fps) for (const p of f.pads) if (p[0] !== "" && (P.nets[p[7]] || "") === name) pads.push({ ref: f.ref, pin: p[0], x: p[1] + (gone ? sx : 0), y: p[2] + (gone ? sy : 0), r: Math.max(.01, Math.min(p[3], p[4]) / 2), on: (p[9] || []).map(i => id(P, i)) });
+    const sets = new Map(); l.forEach((t, i) => push(sets, top(i), t));
+    return [...sets.values()].map(ts => {
+      const at = []; for (const t of ts) for (const [x, y] of [t.p, t.q]) { let best = null, d = Infinity; for (const p of pads) { const e = Math.hypot(p.x - x, p.y - y); if (e <= p.r && e < d && p.on.includes(t.l)) { best = p; d = e; } } if (best && !at.some(p => p.ref === best.ref && p.pin === best.pin)) at.push({ ref: best.ref, pin: best.pin }); }
+      let b = null, mm = 0; const on = new Map(); for (const t of ts) { const n = Math.hypot(t.q[0] - t.p[0], t.q[1] - t.p[1]); b = grow(b, t.p[0], t.p[1], t.q[0], t.q[1]); mm += n; on.set(t.l, (on.get(t.l) || 0) + n); }
+      return { gone, box: b, layers: [...on].sort((a, b) => b[1] - a[1]).map(([l]) => l), mm, at: at.sort((a, b) => (a.ref + " " + a.pin).localeCompare(b.ref + " " + b.pin, "en", { numeric: true })) };
+    }).sort((a, b) => !a.at.length - !b.at.length || (a.at[0] ? a.at[0].ref + " " + a.at[0].pin : a.layers[0]).localeCompare(b.at[0] ? b.at[0].ref + " " + b.at[0].pin : b.layers[0], "en", { numeric: true }) || a.box[0] - b.box[0] || a.box[1] - b.box[1]);
+  };
   for (const [name, c] of net) {
-    let path = true, width = [], open = [];
+    let path = true, width = [], open = [], runs = [];
     if (c.cut.length * c.laid.length < 4e6) {
       path = c.cut.some(t => !lies(t, c.laid, anyWidth)) || c.laid.some(t => !lies(t, c.cut, anyWidth));   // or it lies where it lay, wider or with the mask open over it
       const cut = c.cut.filter(t => !lies(t, c.laid)), laid = c.laid.filter(t => !lies(t, c.cut)); 
       if (!path) for (const t of cut) for (const u of ALONG) { const [x, y] = step1(t, u), o = laid.find(o => o.l === t.l && on(x, y, o) && !like(t, o)); if (o && u > 0 && u < 1) { width.push([t.w, o.w]); open.push([t.open, o.open]); } }
+      if (path) { const fresh = laid.filter(t => !lies(t, c.cut, anyWidth)), lost = cut.filter(t => !lies(t, c.laid, anyWidth)); runs = [...joined(B, fresh, name, false), ...joined(A, lost, [...N.to].find(([, n]) => n === name)?.[0] ?? name, true)]; }
       c.cut = cut; c.laid = laid;
     }
     if (!c.cut.length && !c.laid.length && !c.out.length && !c.in.length && !c.refit.length && !c.renet.length) continue;
     const bx = (ts, vs, k) => { let b = null; for (const t of ts) b = grow(b, t.p[0], t.p[1], t.q[0], t.q[1]); for (const v of vs) b = grow(b, v.p[0] - v.d / 2, v.p[1] - v.d / 2, v.p[0] + v.d / 2, v.p[1] + v.d / 2); for (const x of c.renet) if (x[k].q) b = grow(b, ...x[k].p, ...x[k].q); else b = grow(b, ...x[k].p); for (const x of c.refit) { const v = x[k]; b = grow(b, v.p[0] - v.d / 2, v.p[1] - v.d / 2, v.p[0] + v.d / 2, v.p[1] + v.d / 2); } return b; };
     const a = LA.get(name) || none, b = LB.get(name) || none, from = [...new Set(c.renet.map(([x]) => x.net))], fit = k => pairs(c.refit.map(([x, y]) => [x[k], y[k]]));
-    add({ k: "copper", net: name, how: c.renet.length || c.refit.length ? "" : !a.mm && !a.vias ? "new" : !b.mm && !b.vias ? "gone" : "", mm: [a.mm, b.mm], vias: [a.vias, b.vias], cut: c.cut.length + c.out.length, laid: c.laid.length + c.in.length,
+    // Only tracks drawn, or only tracks taken away, and their lengths are the whole difference: then the row says so. Otherwise it gives the net's length before and after.
+    const how = c.renet.length || c.refit.length ? "" : !a.mm && !a.vias ? "new" : !b.mm && !b.vias ? "gone" : ""; if (how) runs = [];   // a net with nothing before, or nothing left, is one change
+    const sum = runs.reduce((n, r) => n + (r.gone ? -r.mm : r.mm), 0), pure = !!runs.length && (!c.cut.length || !c.laid.length) && near(sum, b.mm - a.mm, .01);
+    add({ k: "copper", net: name, runs, pure, how, mm: [a.mm, b.mm], vias: [a.vias, b.vias], cut: c.cut.length + c.out.length, laid: c.laid.length + c.in.length,
       path: path && !!(c.cut.length || c.laid.length) || !!(c.out.length || c.in.length), from, width: pairs(width), open: pairs(open), via: { size: fit("d"), hole: fit("drill"), layers: fit("on"), more: c.refit.some(([x, y]) => x.more !== y.more) },
       layers: [...new Set([...c.cut, ...c.laid, ...c.renet.map(([, y]) => y)].map(t => t.l).filter(Boolean))], was: bx(c.cut, c.out, 0), is: bx(c.laid, c.in, 1) });
   }
@@ -164,9 +182,9 @@ export function diffBoards(A, B) {
   const bz = z => { let b = null; for (const [x, y] of z.pts) b = grow(b, x, y); return b; }, mz = z => { const b = bz(z); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; }, dz = (a, b) => Math.hypot(mz(a)[0] - mz(b)[0], mz(a)[1] - mz(b)[1]);
   const keep = z => !!z.rules && z.rules.keepout != null, area = (a, b, how) => { const z = b || a, rules = a && b ? [...(a.title !== b.title ? [["name", a.title, b.title]] : []), ...settings(a.rules, b.rules, exact)] : [], moved = !!(a && b && a.sig !== b.sig), from = a && b && a.name !== b.name ? a.was : null;
     const named = !how && !moved && from == null && rules.length === 1 && rules[0][0] === "name";   // nothing but its name: a script that lays areas numbers them anew each time
-    if (how || moved || rules.length || from != null) add({ k: named ? "named" : "pour", how, net: z.name, on: z.on, keep: keep(z), title: z.title, outline: moved, rules, from, was: a ? bz(a) : null, is: b ? bz(b) : null }); };
+    if (how || moved || rules.length || from != null) add({ k: named ? "named" : keep(z) ? "keep" : "pour", how, net: z.name, on: z.on, keep: keep(z), title: z.title, outline: moved, rules, from, was: a ? bz(a) : null, is: b ? bz(b) : null }); };
   let left = { gone: zone(A, sx, sy, now), come: zone(B, 0, 0, n => n) };
-  for (const key of [z => [z.name, z.on, z.sig, keep(z)].join("|"), z => [z.on, z.sig, keep(z)].join("|"), z => [z.name, z.on, keep(z)].join("|")]) { const Z = pair(left.gone, left.come, key, dz); for (const [a, b] of Z.both) area(a, b, ""); left = Z; }
+  for (const key of [z => [z.name, z.on, z.sig, keep(z), z.title].join("|"), z => [z.name, z.on, z.sig, keep(z)].join("|"), z => [z.on, z.sig, keep(z)].join("|"), z => [z.name, z.on, keep(z)].join("|")]) { const Z = pair(left.gone, left.come, key, dz); for (const [a, b] of Z.both) area(a, b, ""); left = Z; }
   for (const a of left.gone) area(a, null, "gone"); for (const b of left.come) area(null, b, "new");
   for (const r of drawnRows(A, B, shift, exact && !sx && !sy)) add(r);
   for (const [a, b] of N.renamed) add({ k: "net", net: b, from: a, was: null, is: null });
@@ -214,7 +232,7 @@ export function diffSheets(A, B) {
   return done(rows, [0, 0]);
 }
 
-const ORDER = ["board", "sheet", "added", "removed", "changed", "renamed", "net", "copper", "pour", "print", "moved", "named"];
+const ORDER = ["board", "sheet", "added", "removed", "changed", "renamed", "net", "copper", "pour", "keep", "print", "moved", "named"];
 function done(rows, shift) {
   const name = r => (r.k === "named" && r.title) || r.ref || r.net || r.name || "";
   rows.sort((a, b) => ORDER.indexOf(a.k) - ORDER.indexOf(b.k) || name(a).localeCompare(name(b), "en", { numeric: true }));

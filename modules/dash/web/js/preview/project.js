@@ -50,7 +50,7 @@ function firsts(xs, n, make, cur = -1) {
 }
 /** Draws a list again under the hands: the button that had the focus has it afterwards, found by what it stands for (data-k), else by its place. */
 function keep(box, draw) {
-  const at = document.activeElement, all = () => [...box.querySelectorAll("button")], i = box.contains(at) ? all().indexOf(at) : -1, k = i >= 0 && at.dataset.k; draw();
+  const at = document.activeElement, all = () => [...box.querySelectorAll("button,summary")], i = box.contains(at) ? all().indexOf(at) : -1, k = i >= 0 && at.dataset.k; draw();
   if (i >= 0 && !box.contains(at)) (k && all().find(b => b.dataset.k === k) || all()[i])?.focus({ preventScroll: true });
 }
 const keyOf = d => [d.kind, d.home, d.name, d.in].join("/");
@@ -201,6 +201,21 @@ function page(it, signal, load, draw, ms) {
 const crumb = (text, fn) => { const b = h("button", { type: "button", class: "dgn-crumb" }, text); b.addEventListener("click", fn); return b; };
 const card = (d, project) => { const st = stand(d), b = h("button", { type: "button", class: "dgn-card", "data-k": keyOf(d), title: d.title || d.name }, pic(d.look || d, "dgn-big"), h("span", { class: "dgn-db" }, called(d), what(d), partOf(d) || (d.title && !st ? h("span", { class: "dgn-dt" }, d.title) : null), st, meta(d))); b.addEventListener("click", () => openDesign(d, project)); return d.next ? h("div", { class: "dgn-with" }, b, ahead(d, project)) : b; };
 
+const PAPERS = [["doc", "Documents"], ["datasheet", "Datasheets"], ["deck", "Simulation inputs"]];
+/** A project can have a hundred simulation inputs, so each folder of them is folded; a search opens those it finds. open: the folders that were opened. */
+function decks(ds, open, find) {
+  const by = new Map(); for (const d of ds) { const at = d.main.split("/").slice(0, -1).join("/"); by.set(at, [...(by.get(at) || []), d]); }
+  return [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([at, xs]) => {
+    const n = xs.filter(d => d.result).length, e = h("details", { open: find || open.has(at) || null }, h("summary", { "data-k": "decks " + at }, h("span", null, at || "/"), h("span", { class: "meta" }, xs.length + (n ? ", " + tr(n === 1 ? "1 with a result" : `${n} with results`) : ""))), h("div", { class: "dgn-fl" }, xs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map(paper)));
+    e.addEventListener("toggle", () => { if (!find) open[e.open ? "add" : "delete"](at); }); return e;
+  });
+}
+/** One report or paper: its name, the folder it is in (many are called REPORT.md) and its age. A text that is merged and in no copy here can't be opened, and says so. */
+function paper(d) {
+  const b = h("button", { type: "button", class: "dgn-mrow", "data-k": "doc " + d.main, title: d.main, disabled: !d.path || null }, icon("file"), h("span", null, d.name), h("span", { class: "meta dgn-dir" }, d.path ? d.kind === "deck" ? d.result ? tr("with its result") : "" : d.main.split("/").slice(0, -1).join("/") : tr("merged, and in no copy on this machine")), when(d.t));
+  if (d.path) b.addEventListener("click", () => import("../ui/preview.js").then(m => m.openPreview([{ kb: d.path, ref: d.ref || "", name: d.name }], 0))); return b;
+}
+
 /** Everything being designed in one project, or, with no project, the projects themselves. */
 export function projectView(it, { signal } = {}) {
   let kind = "", find = "", last = null;
@@ -214,22 +229,37 @@ export function projectView(it, { signal } = {}) {
   // The row on top (the kinds, the search) stays while the designs under it are drawn again, so what is being typed or pressed isn't taken away.
   const inp = h("input", { type: "search", class: "dgn-find", placeholder: "Find a design", "aria-label": "Find a design" }), row1 = h("div", { class: "dgn-ptop" }); let has = null, named = "";
   inp.addEventListener("input", () => { find = inp.value.trim().toLowerCase(); draw(...last); });
+  // Its reports and papers, in a box that stays too, so a list that was opened to its end isn't folded again. They are asked for apart: the first read of a big repo takes seconds, and the designs don't wait for it.
+  const box = h("div", { class: "dgn-docs" }); const open = new Set(); let papers = [], said = "", shown = "", asked = 0;
+  const hits = () => papers.filter(d => !find || d.main.toLowerCase().includes(find));
+  const sheets = () => {
+    const xs = kind && kind !== "doc" ? [] : hits(), k = JSON.stringify([xs, said]); if (k === shown) return ages(box); shown = k;
+    keep(box, () => box.replaceChildren(...PAPERS.map(([k, name]) => [name, xs.filter(d => d.kind === k), k]).filter(([, ds]) => ds.length).map(([name, ds, k]) => h("section", null, h("h3", null, name, h("span", { class: "meta" }, " " + ds.length)), h("div", { class: "dgn-fl" }, k === "deck" ? decks(ds, open, find) : firsts(ds, 12, paper)))), said ? h("p", { class: "meta cad-load" }, said) : ""));
+  };
+  const askPapers = async () => {
+    if (Date.now() - asked < 30000) return; asked = Date.now();
+    try { const r = await getJ(API + "designs?" + new URLSearchParams({ project: it.project, docs: 1 }), signal); papers = r.docs; said = ""; }
+    catch (e) { if (e.name === "AbortError") return; if (!papers.length) said = tr("The documents can't be read now:") + " " + tr(String(e.message || e)); }
+    if (last) keep(last[0], () => draw(...last));
+  };
   const draw = (inn, head, r) => {
     last = [inn, head, r]; if (named !== (named = r.title || r.project)) head.replaceChildren(h("div", { class: "dgn-ttl" }, crumb(tr("Projects"), () => openProject("")), icon("chevron-right"), h("b", { class: "dgn-nm" }, r.title || r.project)));
-    const all = r.designs.flatMap(d => withGuide(d)), kinds = Object.keys(KIND).filter(k => all.some(d => d.kind === k)), search = all.length > 8 || !!find, now = kinds.join() + search; if (!kinds.includes(kind)) kind = "";
+    const all = r.designs.flatMap(d => withGuide(d)), kinds = Object.keys(KIND).filter(k => all.some(d => d.kind === k)), tabs = [...kinds, ...(papers.length ? ["doc"] : [])], search = all.length > 8 || papers.length > 8 || !!find, now = tabs.join() + search; if (!tabs.includes(kind)) kind = "";
+    inp.placeholder = tr(papers.length ? "Find a design or a document" : "Find a design"); inp.setAttribute("aria-label", inp.placeholder);
     if (now !== has) {
       const typing = document.activeElement === inp; has = now;
-      row1.replaceChildren(...[kinds.length > 1 ? h("div", { class: "cad-tabs", role: "group", "aria-label": "Kind" }, [["", "All"], ...kinds.map(k => [k, KIND[k][0]])].map(([k, t]) => { const b = h("button", { type: "button", class: "cad-tab", "data-k": "kind " + k }, t); b.addEventListener("click", () => { kind = k; draw(...last); }); return b; })) : null, search ? inp : null].filter(Boolean));
+      row1.replaceChildren(...[tabs.length > 1 ? h("div", { class: "cad-tabs", role: "group", "aria-label": "Kind" }, [["", "All"], ...tabs.map(k => [k, k === "doc" ? "Documents" : KIND[k][0]])].map(([k, t]) => { const b = h("button", { type: "button", class: "cad-tab", "data-k": "kind " + k }, t); b.addEventListener("click", () => { kind = k; draw(...last); }); return b; })) : null, search ? inp : null].filter(Boolean));
       if (typing) inp.focus({ preventScroll: true });
     }
     for (const b of row1.querySelectorAll(".cad-tab")) for (const a of ["aria-selected", "aria-pressed"]) b.setAttribute(a, String(b.dataset.k === "kind " + kind));
     const show = all.filter(d => (!kind || d.kind === kind) && (!find || (d.name + " " + d.title + " " + d.home + " " + tr(WHAT[d.kind] || "")).toLowerCase().includes(find)));
     const secs = kinds.filter(k => show.some(d => d.kind === k)).map(k => { const ds = show.filter(d => d.kind === k); return h("section", null, h("h3", null, KIND[k][0], h("span", { class: "meta" }, " " + ds.length)), h("div", { class: "dgn-grid" }, ds.map(d => card(d, r.project)))); });
-    for (const e of [...inn.childNodes]) if (e !== row1) e.remove(); if (row1.parentNode !== inn) inn.append(row1);
-    inn.append(...(secs.length ? secs : [h("p", { class: "meta cad-load" }, r.designs.length ? tr("Nothing by that name.") : tr("No designs in this project yet."))]));
+    for (const e of [...inn.childNodes]) if (e !== row1 && e !== box) e.remove(); if (row1.parentNode !== inn) inn.append(row1, box);
+    sheets(); const none = !secs.length && kind !== "doc" && !(find && hits().length) || kind === "doc" && !hits().length;
+    box.before(...secs, ...(none ? [h("p", { class: "meta cad-load" }, r.designs.length || find ? tr("Nothing by that name.") : tr("No designs in this project yet."))] : []));
     if ((r.left || []).length) inn.append(h("p", { class: "meta cad-load" }, tr("These copies can't be read now, so a newer version may be missing:") + " " + r.left.join(", ")));
   };
-  return page(it, signal, () => getJ(API + "designs?" + new URLSearchParams({ project: it.project }), signal), draw, 10000);
+  return page(it, signal, () => { askPapers(); return getJ(API + "designs?" + new URLSearchParams({ project: it.project }), signal); }, draw, 10000);
 }
 /** A chat's designs, for its panel: [{ project, title, n, designs }]. paths: the project files its posts link to. */
 const chatDesigns = (thread, paths) => getJ(API + "designs?" + new URLSearchParams({ thread, ...(paths.length ? { paths: paths.slice(0, 12).join("\n") } : {}) })).then(r => r.projects || []);

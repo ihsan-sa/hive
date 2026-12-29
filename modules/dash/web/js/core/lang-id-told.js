@@ -27,7 +27,10 @@ const SELF = {
   "It's right when": "Sudah benar jika",
   "If it isn't": "Jika belum benar",
   "Not settled in the design": "Belum diputuskan di desain",
+  "No connection. This is the guide as you last opened it on this device:": "Tidak ada koneksi. Ini panduan seperti saat terakhir Anda buka di perangkat ini:",
   "The design has changed since this guide was last checked.": "Desain sudah berubah sejak panduan ini terakhir diperiksa.", "These steps may be out of date:": "Langkah-langkah ini mungkin sudah usang:", "It isn't known which steps that touches.": "Belum diketahui langkah mana yang terpengaruh.", "may be out of date": "mungkin sudah usang", "This step may be out of date": "Langkah ini mungkin sudah usang", "The design has changed since somebody last checked this step.": "Desain sudah berubah sejak langkah ini terakhir diperiksa.",
+  // a build guide's order list, shop by shop
+  "not here yet": "belum tiba", "on the way": "dalam perjalanan", "It has arrived": "Sudah tiba", "Arrived:": "Tiba:", "Everything the steps need has arrived.": "Semua yang dibutuhkan langkah-langkahnya sudah tiba.", "No shop chosen yet": "Belum ada toko yang dipilih", "What you pay at each shop": "Yang kamu bayar di tiap toko", "Free delivery.": "Gratis ongkir.", "No page gave the shipping price. It comes on top.": "Tidak ada halaman yang menyebut ongkos kirim. Biayanya ditambahkan nanti.", "no price": "tanpa harga",
   "not bought yet": "belum dibeli",
   "Bought:": "Sudah dibeli:",
   "Arrives": "Tiba",

@@ -7,8 +7,10 @@ function closes(s, a, b) {
   const body = s.slice(a + 1, b);
   if (!body || b - a > 300 || /^\s/.test(body) || /\s$/.test(body) || body.includes("\n")) return false;
   const nx = s.slice(b + 1, b + 5);
-  if (/^[0-9({]/.test(nx)) return false;
-  if (/^[A-Za-z]/.test(nx) && !/^(th|st|nd|rd|s)(?![A-Za-z])/.test(nx)) return false;
+  // a TeX command inside is maths whatever follows: "$100\\ \\mu$A", "$10\\log_{10}$(width". A body that opens like a shell name or "(" isn't trusted.
+  const tex = /\\[A-Za-z][A-Za-z]/.test(body) && !/^(\(|[A-Za-z][A-Za-z])/.test(body);
+  if (/^[0-9{]/.test(nx) || (nx[0] === "(" && !tex)) return false;
+  if (!tex && /^[A-Za-z]/.test(nx) && !/^(th|st|nd|rd|s)(?![A-Za-z])/.test(nx)) return false;
   // a plain number ($1$, $0.5$) is maths: a post about money never closes its dollar right after one; $2.5k$ and $1,000$ stay text
   if (/^[A-Z]{3,}$/.test(body) || /^\d[\d.]*[kKmMbB%]$/.test(body) || /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(body) || /,$/.test(body)) return false;
   if (/(?:^|[\s,])[a-z]{3,}[\s,]+[a-z]{3,}(?:[\s,]|$)/.test(body.replace(/\\[A-Za-z]+(\{[^}]*\})?/g, " "))) return false;

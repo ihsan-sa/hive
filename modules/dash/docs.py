@@ -22,6 +22,7 @@ The agent that edits the document uses the command line (projects/doc-review-vie
     docs.py looked 006-0002 21 30 [--why W]    mark addressed notes as seen by eye (spacing, an answered question): verify skips them
 """
 import bisect, hashlib, importlib.util, json, os, re, subprocess, sys, threading, time
+from datetime import datetime
 from pathlib import Path
 
 
@@ -280,7 +281,7 @@ def doc(base, rev=None):
     title = next((revs[x]["title"] for x in reversed(sorted(revs, key=_revkey)) if revs[x]["title"]), "") or Path(r["path"]).stem.replace("_", " ")
     return {"id": base, "title": title, "thread": f"doc-{base}", "rev": rev,
             "revs": [{k: allr[x][k] for k in ("rev", "doc", "path", "at", "status")} for x in order],
-            "path": r["path"], "sha": _key(r), "pages": _cached_words(r), "notes": _resolve_next(notes["notes"], revs, pend), "next": notes["next"],
+            "path": r["path"], "sha": _key(r), "pages": _cached_words(r), "notes": _for_page(_resolve_next(notes["notes"], revs, pend)), "next": notes["next"],
             "source": source_of(base, revs)}
 
 
@@ -369,6 +370,14 @@ def _clean_note(n):
     return out
 
 
+def _for_page(ns):
+    """The notes with sentAt given this machine's offset: the page counts "sent 5m ago" from it, and may be read in another time zone."""
+    def one(n):
+        try: return {**n, "sentAt": datetime.fromisoformat(n["sentAt"]).astimezone().isoformat()}
+        except (KeyError, TypeError, ValueError, OverflowError): return n
+    return [one(n) for n in ns]
+
+
 def notes_do(d):
     """The page's changes to a document's notes: add, edit, delete, sent, done, reopen."""
     base = d.get("id") or ""
@@ -420,7 +429,7 @@ def notes_do(d):
         else:
             raise ValueError("unknown action")
         _save_notes(base, nd)
-    return {"ok": True, "note": res, "notes": nd["notes"], "next": nd["next"]}
+    return {"ok": True, "note": res, "notes": _for_page(nd["notes"]), "next": nd["next"]}
 
 
 # The agent's side.

@@ -263,24 +263,38 @@ export function inkBox(own, H) {
 export const RL = 36, TT = 28, RT = 20, FT = 40, RP = 12, TOP = TT + RT;
 export const picScale = (cw, ch) => Math.min(1.5, 2400 / (TOP + ch + FT), 2400 / (RL + cw + RP));
 /** A tutor's marks, back on the rulers when it read their places off the picture's pixels. On a page of 23 lines one answer in
- *  seven did: tick 1 was 117 too low, the last nine were under the writing (study bench, long-ode, 27 Dec). Only when six ticks or
- *  more say so: as they are, under seven in ten are level with a written line, and once the pixels are turned into units four in
- *  five stand by the end of one. A box or a line down the side isn't writing, and a list the tutor wrote itself has its own ticks.
+ *  seven did: tick 1 was 117 too low, the last nine were under the writing (study bench, long-ode, 27 Dec). Six ticks or more say so
+ *  when, as they are, under seven in ten are level with a written line, and once the pixels are turned into units four in five
+ *  stand by the end of one. A box or a line down the side isn't writing, and a list the tutor wrote itself has its own ticks.
+ *  A short answer did it once in 78 (24 Dec: a tick and a caret on bare paper): two marks or more say so when, as they are, each is
+ *  40 or more from any ink and no tick is level with any, and turned into units every one is on the writing or just past the end of a
+ *  line. That little can fool: only on a sheet with nothing but the person's ink (bare), and never when the answer draws more than
+ *  such marks and words.
  *  sent: the person's layers from before the answer, {strokes, erase, h}: the last h is the height the picture had. */
-export function ruled(marks, sent) {
-  const ticks = marks.filter(m => (m.k === "check" || m.k === "cross") && !m.anchor && m.pts?.length === 1);
-  const h = sent.length ? sent.at(-1).h : 0;
-  if (ticks.length < 6 || !(h > 0)) return marks;
-  const gone = new Set(sent.flatMap(l => l.erase || [])), own = sent.flatMap(l => l.strokes || []).filter(st => st?.p?.length && !gone.has(st.id)), ink = own.filter(st => st.k !== "pic");
-  const [x0, y0, x1] = inkBox(own, h), S = picScale(x1 - x0, h - y0), unit = ([x, y]) => [x / S - RL + x0, y / S - TOP + y0];
-  const boxes = ink.map(st => { let a = 1 / 0, b = 1 / 0, c = -1 / 0, d = -1 / 0; for (const [x, y] of st.p) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return [a, b, c, d]; }).filter(b => b[3] - b[1] < 2.5 * LINE);
+const POINTS = new Set(["check", "cross", "missing", "circle", "box", "underline", "strike"]);   // marks that always stand on or by something
+export function ruled(marks, sent, bare) {
+  const free = marks.filter(m => !m.anchor && m.pts?.length), tick = m => (m.k === "check" || m.k === "cross") && m.pts.length === 1;
+  const ticks = free.filter(tick), points = free.filter(m => POINTS.has(m.k)), h = sent.length ? sent.at(-1).h : 0;
+  if ((ticks.length < 6 && !(bare && points.length > 1)) || !(h > 0)) return marks;
+  const gone = new Set(sent.flatMap(l => l.erase || [])), own = sent.flatMap(l => l.strokes || []).filter(st => st?.p?.length && !gone.has(st.id));
+  const [x0, y0, x1] = inkBox(own, h), S = picScale(x1 - x0, h - y0), given = p => p, unit = ([x, y]) => [x / S - RL + x0, y / S - TOP + y0];
+  const box = st => { let a = 1 / 0, b = 1 / 0, c = -1 / 0, d = -1 / 0; for (const [x, y] of st.p) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return [a, b, c, d]; };
+  const lines = own.filter(st => st.k !== "pic").map(box).filter(b => b[3] - b[1] < 2.5 * LINE);
   const said = marks.filter(m => m.k === "text" && !m.anchor && m.pts?.length).map(({ pts: [[x, y]], label }) => [x, y - LINE, x + 8 * (label || "").length, y + LINE]);
-  const share = (boxes, f, far) => ticks.filter(m => {
+  const level = (m, f, boxes, far) => {   // past the end of a line, by less than far
     const [x, y] = f(m.pts[0]); let end = -1 / 0;
     for (const [a, b, c, d] of boxes) if (a <= x + 20 && b - 4 <= y && d + 4 >= y && c > end) end = c;
     return x - end > -16 && x - end < far;
-  }).length / ticks.length;
-  if (share([...boxes, ...said], p => p, 1 / 0) >= .7 || share(boxes, unit, 60) < .8) return marks;   // a column of ticks far out in the margin is level with its lines
+  };
+  const on = (m, f, boxes, r) => m.pts.some(p => { const [x, y] = f(p); return boxes.some(([a, b, c, d]) => x > a - r && x < c + r && y > b - r && y < d + r); });
+  const share = (...by) => ticks.filter(m => level(m, ...by)).length / ticks.length;
+  const many = () => ticks.length >= 6 && share(given, [...lines, ...said], 1 / 0) < .7 && share(unit, lines, 60) >= .8;   // a column of ticks far out in the margin is level with its lines
+  const few = () => {
+    const all = [...own.map(box), ...said];
+    return bare && points.length > 1 && free.every(m => POINTS.has(m.k) || m.k === "text") && !points.some(m => on(m, given, all, 40) || (tick(m) && level(m, given, all, 1 / 0)))
+      && points.every(m => ((tick(m) || m.k === "missing") && level(m, unit, lines, 60)) || (!tick(m) && on(m, unit, lines, 8)));
+  };
+  if (!many() && !few()) return marks;
   return marks.map(m => m.anchor ? m : { ...m, pts: (m.pts || []).map(unit), ...Object.fromEntries(["w", "h", "r"].filter(k => m[k] > 0).map(k => [k, m[k] / S])) });
 }
 /** The whole fence: {info, marks, printed, skipped}. On an offer sheet a line that isn't a mark is the problem's text. */

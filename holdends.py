@@ -53,9 +53,10 @@ def guess(why, me=None, now=None, tier=None):
     return ""
 
 def _day(y, m, d, today):
-    try: x = dt.date(int(y) if y else today.year, m, d)
+    if (here := str(Path(__file__).resolve().parent)) not in sys.path: sys.path.append(here)   # python3 -I leaves it out
+    import zone
+    try: x = dt.date(int(y), m, d) if y else zone.near_day(m, d, today)   # "after 01-05" said in December, "until 12-30" read in January
     except ValueError: return None
-    if not y and (today - x).days > 180: x = x.replace(year=today.year + 1)   # "after 01-05", said in December
     return x if x > today else None
 
 _down = []

@@ -232,7 +232,8 @@ export function agentMono(n) {
  * unnamed: a Map the caller keeps for one piece of text of several lines (a summary). Two agents with no name of their own both read "an agent",
  * which says they are one: with the map the second is "another agent", the third "a third agent", in the order the lines name them.
  */
-const CODE_IN = /(^|[^\w@/\\=-])@?([a-z][0-9a-f]{4})\b(?![-_.]\w|[/\\])/g, CODE_SKIP = /`([^`\n]+)`|\bhttps?:\/\/[^\s<>"'`]+/g, CODE_ONLY = /^\s*@?([a-z][0-9a-f]{4})\s*$/;
+const CODE_IN = /(^|[^\w@/\\=-])((?:[Tt]he|[Aa]n)\s+agent\s+|[Aa]gent\s+)?@?([a-z][0-9a-f]{4})\b(?![-_.]\w|[/\\])/g, CODE_SKIP = /`([^`\n]+)`|\bhttps?:\/\/[^\s<>"'`]+/g, CODE_ONLY = /^\s*@?([a-z][0-9a-f]{4})\s*$/, CODE_TWICE = /(?<![\w@/\\=`-])(`?)@?([a-z][0-9a-f]{4})\1[ \t]+(?=(`?)@?\2\b(?![-_.]\w|[/\\]))/g;
+const ONE_OF = /\b(?:another|other|new|this|that|each|one|same|second)\s+$/i;   // "another agent a7baf" keeps its words
 const NTH = ["an agent", "another agent", "a third agent", "a fourth agent", "a fifth agent", "a sixth agent"];
 export function labelCodes(text, unnamed) {
   if (!text || !S.app || !S.app.app) return text;
@@ -246,12 +247,16 @@ export function labelCodes(text, unnamed) {
   };
   // lead: the code opens the text or a sentence of it, so its label takes a capital
   const lead = i => /(?:^\s*|[.!?]\s+|\n\s*)["'(\[*_“‘]*$/.test(text.slice(0, i));
-  const plain = (s, off) => s.replace(CODE_IN, (m, a, n, i) => { const l = say(n, lead(off + i + a.length)); return l == null ? m : a + l; });
+  // "the agent a7baf's parts" says who twice once the code is a label ("the agent the agent's parts"): the words in front go, their capital stays
+  const plain = (s, off) => s.replace(CODE_IN, (m, a, w, n, i) => { const l = say(n, lead(off + i + a.length)); return l == null ? m : a + (w && /^agent/.test(w) && ONE_OF.test(s.slice(0, i) + a) ? w + l : w && /^[TA]/.test(w) ? capFirst(l) : l); });
+  text = text.replace(CODE_TWICE, (m, q, n) => (isAgent(n) || (n[0] === "a" && /\d/.test(n)) ? "" : m));   // "a1cbb a1cbb's parts" named one agent twice
   let out = "", at = 0;
   for (const m of text.matchAll(CODE_SKIP)) {
-    out += plain(text.slice(at, m.index), at);
-    const only = m[1] != null && CODE_ONLY.exec(m[1]), l = only ? say(only[1], lead(m.index)) : null;
-    out += l == null ? m[0] : l; at = m.index + m[0].length;
+    const src = text.slice(at, m.index); out += plain(src, at);   // the word "agent" in front is looked for in the text itself: a label just written can end in it too
+    const said = m[1] != null && !/\b(?:another|other|new|this|that|each|one|same|second)\s+agent\s+$/i.test(src) && /(?:\b(?:[Tt]he|[Aa]n)\s+)?\b[Aa]gent\s+$/.exec(src);
+    const only = m[1] != null && CODE_ONLY.exec(m[1]), l = only ? say(only[1], lead(said ? m.index - said[0].length : m.index)) : null;
+    if (l != null && said) out = out.slice(0, out.length - said[0].length);
+    out += l == null ? m[0] : said && /^[TA]/.test(said[0]) ? capFirst(l) : l; at = m.index + m[0].length;
   }
   return out + plain(text.slice(at), at);
 }
@@ -884,7 +889,7 @@ export function postKind(p) {
   if (p.lv !== undefined) return p.lv;
   if (p.th === SIDE_THREAD) return p.lv = 0;
   if (p.from === "person" || p.men.includes("person") || p.stopped || pressedAnswers(p)) return p.lv = SHOW.you;   // E203c: the line saying the person stopped a run is theirs to see
-  if (SYS.has(p.from) || OPS.has(p.from) || HOUSE.has(p.th)) return p.lv = SHOW.comms;
+  if (SYS.has(p.from) || OPS.has(p.from) || HOUSE.has(p.th) || jobNotice(p)) return p.lv = SHOW.comms;   // heavy's notice that a job ended, whoever it names (122820468aca named nobody and showed as a message)
   if (p.men.some(m => m !== p.from && !OUTSIDE.has(m))) return p.lv = SHOW.comms;
   // A note an agent leaves itself (heavy's "finished rc 0 (auto notify) @a1831", a remind) wakes that agent, not the person: behind the scenes, though
   // it lands in their chat (the person, 2026-12-16, post 121600562ca7: "these kinds of updates aka the scripts dont need to be sent to the user").
@@ -1028,6 +1033,20 @@ const A_DAY = new RegExp(`\\b20\\d\\d-\\d\\d-\\d\\d(?:[T ]\\d{1,2}:\\d{2}(?::\\d
 const A_CLOCK = new RegExp(`(?<![\\d:.])\\d{1,2}(?::\\d{2}(?::\\d{2})?(?:\\s*${AP})?|\\s*${AP})(?:\\s*${ZONE})?`, "gi");
 const ELSE = /(?<!\bone)(?<!\bbody)(?<!thing)(?<!\bwhat)(?<!\bwho)[,;]?\s+(?:or\s+)?else,?\s+(.+?)(?=[.;!?](?:\s|$)|$)/i;
 const HOW = /^\W*(?:may|can|could|should|shall) (?:i|we)\b|(?:\b(?:please|pick|choose|say|press|reply|answer|with|a|your)\s+)*\byes or (?:a )?no\b/gi;
+/** The day an ask is wanted by, from its own words ("by December 30", "by 2026-12-30 17:00 UTC", "by tomorrow"): midnight at its start here, or null. at: when it was asked. */
+export function dueDay(text, at = Date.now()) {
+  const t = String(text || ""), from = new Date(at), y = from.getFullYear(), day = (Y, m, d) => new Date(Y, m, d).getTime();
+  for (const [a, b] of byDates(t)) {
+    const bit = t.slice(a, b), iso = /\b(20\d\d)-(\d\d)-(\d\d)/.exec(bit), md = /(\d{1,2})\s+([a-z]{3})[a-z]*|\b([a-z]{3})[a-z]*\s+(\d{1,2})\b(?!:)/gi, num = /(?<![\d-])(\d{1,2})-(\d\d)(?![\d-])/.exec(bit);
+    if (iso) return day(+iso[1], iso[2] - 1, +iso[3]);
+    let m = -1, d = 0; for (const x of bit.matchAll(md)) { m = MONTHS.indexOf((x[2] || x[3]).toLowerCase()); d = +(x[1] || x[4]); if (m >= 0) break; }
+    if (m < 0 && num) { m = num[1] - 1; d = +num[2]; }
+    if (m >= 0 && m < 12 && d >= 1 && d <= 31) return [y - 1, y, y + 1].map(Y => day(Y, m, d)).find(v => v >= at - 182 * 864e5);   // asked in December for January, or in January about December 30
+    if (/\btomorrow\b/i.test(bit)) return day(y, from.getMonth(), from.getDate() + 1);
+  }
+  return null;
+}
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 function byDates(t) {
   const out = [], ends = (r, bit) => [...bit.matchAll(r)].map(x => x.index + x[0].length);
   for (const m of t.matchAll(BY)) {

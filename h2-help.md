@@ -56,7 +56,7 @@ hive read [--thread T] [--since 2h|ISO] [--from X] [--to X] [--id ID] [-n 30, 0 
 
 ## hive search
 
-hive search [--brief] [--since 2d|ISO] [--thread T] [--from X] [--to X] words... (all words, case-insensitive; tag:focus:site matches the post's tags, tag:site that id under any kind; --brief: one line per post) Flags: `--brief`: one line per post: id, time, from, thread, start of the text; `--since`: only posts after this: 30m, 8h, 2d or an ISO time (as hive read).
+hive search [--brief] [--since 2d|ISO] [--thread T] [--from X] [--to X] words... (all words, case-insensitive; a quoted phrase must match as written, and when no post has it the posts with all its words are listed; tag:focus:site matches the post's tags, tag:site that id under any kind; --brief: one line per post) Flags: `--brief`: one line per post: id, time, from, thread, start of the text; `--since`: only posts after this: 30m, 8h, 2d or an ISO time (as hive read).
 
 ## hive done
 

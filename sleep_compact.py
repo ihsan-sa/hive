@@ -271,11 +271,15 @@ def usage_diff(before, after):
         if any(d.values()): out[m] = d
     return out
 
-def ask_text(name, sid):
-    """The summary-length trial's PreCompact ask for this agent (precompact.py), since hooks are off for the compaction."""
+def effort_of(cmd):
+    """The --effort a run was started with, or "" when it had none."""
+    return cmd[cmd.index("--effort") + 1] if "--effort" in cmd[:-1] else ""
+
+def ask_text(name, sid, effort=""):
+    """What precompact.py asks for this agent at this effort, since hooks are off for the compaction."""
     try:
         r = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("precompact.py"))], input=json.dumps({"session_id": sid, "trigger": "sleep"}),
-                           capture_output=True, text=True, timeout=10, env={**os.environ, "HIVE_NAME": name})
+                           capture_output=True, text=True, timeout=10, env={**os.environ, "HIVE_NAME": name, "CLAUDE_EFFORT": effort})
         return r.stdout.strip()
     except Exception: return ""
 
@@ -348,7 +352,7 @@ def compact(row, t):
         # L175e: the first /compact of a resumed run reads the live run's cache up to its next-to-last message (measured 0.95 warm on an agent-shaped
         # session), so the warm-up turn is off unless the flag sets "warm_up": true; the gate still stops a trial whose compactions read cold
         wrc, wmu, wsecs, _ = step(spec, row, sid, WARM, env, turns=1) if t.get("warm_up") else (None, None, None, None)
-        ask = ask_text(n, sid)
+        ask = ask_text(n, sid, effort_of(spec["cmd"]))
         rc, mu, secs, said = step(spec, row, sid, "/compact" + ((" " + ask) if ask else ""), env)
         ts = tail_state(Path(row["path"]))
         tot = units(wmu) + units(mu) if (wmu is not None or mu is not None) else None
