@@ -19,7 +19,7 @@ import cartpack, shopchrome, shoplock
 FILL = cartpack.HOME / "modules" / "jlc-cart" / "cart_fill.mjs"
 KEEP_S, RUN_S = 7 * 86400, 21 * 60      # the browser ends itself after 20 minutes
 LINE = 65536      # its last line; cart_fill.mjs stops before the save when the list of parts alone is over 40000
-CODES = {"off", "module", "moved", "changed", "busy", "options", "list", "signed-out", "already", "upload", "board", "option", "country", "step", "dialog", "parts", "cart", "total",
+CODES = {"off", "module", "moved", "changed", "design", "busy", "options", "list", "signed-out", "already", "upload", "board", "option", "country", "step", "dialog", "parts", "cart", "total",
          "refused", "stopped", "window", "socket", "chrome", "closed", "timeout", "error"}
 
 def pressed(oid, sha):
@@ -28,6 +28,7 @@ def pressed(oid, sha):
     try: p = json.loads((cartpack.CARTS / oid / "pack" / "pack.json").read_text())
     except (OSError, ValueError): return "changed"
     if not isinstance(p, dict) or p.get("sha") != sha: return "changed"
+    if cartpack.older(p): return "design"       # the board was changed after its files were packed
     c = cartpack.card_of(oid)
     return "" if cartpack.waits(c) and p.get("by") and cartpack.maker(oid) == p["by"] and re.search(r"\bjlc", str(c.get("shop")), re.I) else "moved"
 

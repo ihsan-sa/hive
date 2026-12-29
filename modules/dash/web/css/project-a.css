@@ -55,7 +55,8 @@ html[data-look=a] .pj-mark[data-mark=ended]{height:2px;border-radius:1px;backgro
 html[data-look=a] .pj-made a{display:flex;align-items:center;gap:10px;min-height:34px;color:var(--ink);text-decoration:none;border-radius:var(--r-s)}
 html[data-look=a] .pj-made a:hover{background:var(--tint);box-shadow:0 0 0 6px var(--tint)}
 html[data-look=a] .pj-made .ic{flex:none;width:16px;height:16px;color:var(--ink-3)}
-html[data-look=a] .pj-made-t{flex:1}
+html[data-look=a] .pj-made-t{flex:1;padding:4px 0}
+html[data-look=a] .pj-made-t>.meta{display:block;overflow:hidden;text-overflow:ellipsis}
 /* to-dos: the classic list's parts (todoList), drawn as p04a's: an 18px box, 12px between rows */
 html[data-look=a] .pj .fp-todo{gap:var(--s3);margin:0;padding:0;list-style:none}
 html[data-look=a] .pj .fp-todo li{grid-template-columns:18px minmax(0,1fr);gap:10px;align-items:start;min-height:36px;padding:0;border:0;font-size:14px}

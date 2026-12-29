@@ -16,6 +16,7 @@ const SELF = {
   "Some sites, like Etsy and Mouser, block agents. Sign in here once so agents can read them. Agents never buy, post or change anything there. No banks or payment sites.": "Etsy や Mouser など、エージェントをブロックするサイトがあります。ここで一度サインインすると、エージェントが読めるようになります。エージェントがそこで購入、投稿、変更をすることは一切ありません。銀行や決済サイトは対象外です。",
   "Sign in for a year": "1年間サインインする",
   "If you keep getting signed out, use the sign-in that lasts a year. With that one your Hive can't always read how much of the account is used, and then it won't stop at your limit.": "何度もサインアウトされる場合は、1年間有効なサインインを使ってください。その場合、アカウントの使用量をHiveが読み取れないことがあり、そのときは上限で止まりません。",
+  "You can also use the sign-in that lasts a year. With that one your Hive can't always read how much of the account is used, and then it won't stop at your limit.": "1年間有効なサインインも使えます。その場合、アカウントの使用量をHiveが読み取れないことがあり、そのときは上限で止まりません。",
   "Claude didn't take that code. Open the sign-in page again and paste the new code.": "Claudeはそのコードを受け付けませんでした。サインインページをもう一度開いて、新しいコードを貼り付けてください。",
   "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claudeがコードを受け付けました。短い実行でサインインを確認しています。最長3分かかることがあります。",
   "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claudeはサインインを作成しましたが、テスト実行に失敗したため、何も変わっていません。数分後にもう一度お試しください。",

@@ -11,6 +11,7 @@ import { pageHeader, empty, needFull, waiting, button } from "../ui/kit.js";
 import { confirm } from "../ui/dialog.js";
 import { uploadFile } from "../core/upload.js";
 import { icon } from "../ui/icons.js";
+import { fileKind, kindIcon, FOLDER } from "../ui/filekind.js";
 import { fsize } from "../ui/message.js";
 import { openPreview } from "../ui/preview.js";
 import { chatPlace } from "./comms.js";
@@ -66,10 +67,10 @@ function folder() {
   const items = files.map(r => ({ kb: r.path, name: r.name, size: r.size, t: r.mtime * 1000, dl: "/api/files/get?path=" + encodeURIComponent(r.path), ro: true }));   // part 1 is read only: no Edit tab, even in Projects (r.writable is for part 2)
   if (!rows.length) return empty("This folder is empty.");
   return h("div", { class: "fl-list", role: "list", "data-key": "list:" + v.path },
-    h("div", { class: "fl-row fl-head", role: "presentation", "aria-hidden": "true" }, h("span", null, "Name"), h("span", { class: "fl-when" }, "Changed"), h("span", { class: "fl-size" }, "Size")),
+    h("div", { class: "fl-row fl-head", role: "presentation", "aria-hidden": "true" }, h("span", null, "Name"), h("span", { class: "fl-kind" }, "Kind"), h("span", { class: "fl-when" }, "Changed"), h("span", { class: "fl-size" }, "Size")),
     rows.map(r => {
-      const inner = [h("span", { class: "fl-name" }, h("span", { class: "fl-ic", "aria-hidden": "true" }, icon(r.dir ? "folder" : "file")), h("span", { class: "fl-nt" }, r.name)),
-        h("span", { class: "fl-when" }, ago(r.mtime * 1000)), h("span", { class: "fl-size" }, r.dir ? "" : fsize(r.size))];
+      const k = r.dir ? FOLDER : fileKind(r.name), inner = [h("span", { class: "fl-name" }, h("span", { class: "fl-ic", "aria-hidden": "true" }, kindIcon(k)), h("span", { class: "fl-nt" }, r.name)),
+        h("span", { class: "fl-kind" }, k.word), h("span", { class: "fl-when" }, ago(r.mtime * 1000)), h("span", { class: "fl-size" }, r.dir ? "" : fsize(r.size))];
       return h("div", { role: "listitem", "data-key": "r:" + r.path }, r.dir
         ? h("a", { class: "fl-row", href: href("files", r.path), "data-dir": "" }, inner)
         : h("button", { type: "button", class: "fl-row", "data-file": r.path, onclick: (e, b) => openPreview(items.map(x => ({ ...x, back: b })), items.findIndex(x => x.kb === r.path)) }, inner));

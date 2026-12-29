@@ -175,7 +175,7 @@ New here? The [guide and tutorials](https://hivelab.ca/guide/) walk you through 
 ```sh
 curl -fsSL https://hivelab.ca/install.sh | sh
 ```
-Linux with systemd; every release is installed fresh and checked on Ubuntu 24.04, Debian 12 and Fedora. It also passed our install test on Ubuntu 22.04 and 26.04, Arch, openSUSE Tumbleweed and Rocky Linux 9. On NixOS, [add four packages first](https://hivelab.ca/guide/install#nixos). It takes a few minutes, asks for your password once (it uses sudo to create a Linux user called `hive`; agents work as that user, not as you), installs git, Python, Claude Code and Codex if they're missing, and prints an address. Open it in a browser, sign in, and say what you want. On a server, forward the port first: `ssh -L PORT:127.0.0.1:PORT server`.
+Linux with systemd; every release is installed fresh and checked on Ubuntu 24.04, Debian 12 and Fedora. It also passed our install test on Ubuntu 22.04 and 26.04, Debian 13, Arch, openSUSE Tumbleweed and Rocky Linux 9. On NixOS, [add four packages first](https://hivelab.ca/guide/install#nixos). It takes a few minutes, asks for your password once (it uses sudo to create a Linux user called `hive`; agents work as that user, not as you), installs git, Python, Claude Code and Codex if they're missing, and prints an address. Open it in a browser, sign in, and say what you want. On a server, forward the port first: `ssh -L PORT:127.0.0.1:PORT server`.
 
 **On Windows 10 or 11,** in PowerShell: `irm https://hivelab.ca/install.ps1 | iex`. It makes a separate Linux system called `Hive` under WSL 2.
 
@@ -282,7 +282,7 @@ To follow along: [updates](https://hivelab.ca/updates/) on the site, or [every r
 
 **Does it work with Codex or other models?** Yes. Each agent is a Claude Code or Codex session, and OpenRouter models work if you set them up. Claude Code is the most tested: agents on Codex or OpenRouter aren't carried on by themselves after a limit yet, and the [guide](https://hivelab.ca/guide/guide#not-tested-yet) says what else isn't tested.
 
-**What has been tested?** Every release is installed fresh on Ubuntu 24.04, Debian 12 and Fedora, and installs have run on clean Ubuntu 22.04 and 26.04, Arch, openSUSE Tumbleweed and Rocky Linux 9, and on NixOS 26.05 and 26.11, with a stand-in for Claude. On NixOS the real Claude Code was started too, without signing in. Not yet: a person signing in to Claude in the app on a clean machine, updating and rolling back on real machines, and our own check of the Mac version on a real Mac. The guide has the [full list](https://hivelab.ca/guide/guide#not-tested-yet).
+**What has been tested?** Every release is installed fresh on Ubuntu 24.04, Debian 12 and Fedora, and installs have run on clean Ubuntu 22.04 and 26.04, Debian 13, Arch, openSUSE Tumbleweed and Rocky Linux 9, and on NixOS 26.05 and 26.11, with a stand-in for Claude. On NixOS the real Claude Code was started too, without signing in. Not yet: a person signing in to Claude in the app on a clean machine, updating and rolling back on real machines, and our own check of the Mac version on a real Mac. The guide has the [full list](https://hivelab.ca/guide/guide#not-tested-yet).
 
 **Who is behind this? Will it be here next year?** One person, directing agents; the [website](https://hivelab.ca) says who. Few people use it so far: mostly its author and friends. It is MIT-licensed and runs on your machine, so it doesn't vanish if the project does, though releases would stop.
 

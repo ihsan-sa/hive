@@ -104,6 +104,13 @@ def progress_text(posts, now):
         return best["text"], f" (live run gave nothing in {LIVE_PROGRESS_S} s; from the timer's post {best.get('id')}, {age:.1f} h old, so stale)"
     return live, ""
 
+def due_lines(text):
+    """What `hive improve list --due` asks for, without its table's heading. A line above the table (read worse, read in a pause) is work too: until
+    2026-12-29 the first line was dropped whatever it was, so a round with either of those was not shown it."""
+    due = [l for l in text.splitlines() if l.strip() and not re.match(r"id\s+at\s+by\b", l)]
+    if len(due) == 1: return ["due: " + clip(due[0], 220)]
+    return [f"due: {len(due)} lines from `hive improve list --due`: judge each you didn't log"] + [f"  {clip(l, 150)}" for l in due[:8]]
+
 LIVE_PROGRESS_S = 70  # with the other checks run beside it, the whole call stays under the agent's 120 s tool limit
 
 def run(cmd, timeout=90):
@@ -129,9 +136,7 @@ def main(argv):
         out = []
         ptext, pfrom = f_prog.result()
         pl = progress_lines(ptext); pl[0] += pfrom; out += pl
-        due = [l for l in f_due.result().splitlines() if l.strip()]
-        out.append("due: " + (due[0] if len(due) == 1 else f"{len(due)} lines from `hive improve list --due`: judge each you didn't log") )
-        out += [f"  {clip(l, 150)}" for l in due[1:9]] if len(due) > 1 else []
+        out += due_lines(f_due.result())
         out += tidy_lines(f_tidy.result())
     print("\n".join(out))
 

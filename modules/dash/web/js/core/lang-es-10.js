@@ -71,7 +71,6 @@ export default {
   "No agent has started on this": "Ningún agente ha empezado con esto",
   "Seen": "Visto",
   "Picture": "Imagen",
-  "Audio": "Audio",
   "Changes": "Cambios",
   "beside the conversation": "junto a la conversación",
   "What is on the board, as written.": "Lo que hay en el tablero, tal como se escribió.",

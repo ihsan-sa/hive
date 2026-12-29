@@ -78,8 +78,10 @@ let lastLook = null;
  *  A view-only sign-in is refused both lists (dash.py VIEW_REFUSED), so neither is asked for: no comments, and null for ticks nobody knows. */
 export function notesApi(doc) {
   const ask = body => fetch(API + "notes", { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ doc, ...body }) }).then(said), call = body => ask(body).then(r => r.notes || []), boxes = body => ask(body).then(r => r.ticks || {});
-  return { list: async () => viewOnly() ? [] : call({ do: "list" }), add: n => call({ do: "add", ...n }), act: (id, what, text, reply, v) => call({ do: what, id, text, reply, v }), sent: (ids, to) => call({ do: "sent", ids, to }),
+  const api = { chat: "",   // chat: the one whose agent last changed the design, once the list is in
+    list: async () => viewOnly() ? [] : ask({ do: "list" }).then(r => { api.chat = r.chat || api.chat; return r.notes || []; }), add: n => call({ do: "add", ...n }), act: (id, what, text, reply, v) => call({ do: what, id, text, reply, v }), sent: (ids, to) => call({ do: "sent", ids, to }),
     ticks: async () => viewOnly() ? null : boxes({ do: "list" }), tick: ({ kind, set, lines }) => boxes({ do: "tick", kind, set, lines }) };
+  return api;
 }
 
 /** The conversation a design was opened from: the item's own, else the chat the page shows. */
@@ -88,12 +90,14 @@ export const threadOf = it => (it && it.thread) || ((m => m && decodeURIComponen
 /** Send, under a design's comments list: the open comments not sent yet go to this conversation's agent as one post, under the hood,
  *  as the file preview's notes do (markup.js). Pinning alone only keeps a comment on the design; the person, 121719546fd2:
  *  "how am i supposed to send the comment". The server marks what went (do: "sent"); an edit or a reopen makes it due again.
- *  With no chat open the person picks one here (chats.js). called(n): the parts in a region, for the agent's words.
+ *  With no chat open the person picks one here (chats.js); where there is none to pick, they go to the chat that last changed the design. called(n): the parts in a region, for the agent's words.
  *  → { node, paint(notes), send() }; onSent(notes) gets the list back. send() is the button's own act, for Ctrl+Enter in a comment box. */
 export function sendRow({ api, name, path, thread, onSent, called = () => null }) {
   const node = h("div", { class: "m3d-send" });
   let C = null; import("./chats.js").then(m => { C = m; if (notes.length) paint(); }).catch(() => {});   // the chats, and whether this sign-in may post
-  const to = () => thread() || (C && C.chosen(path || name)) || "";
+  // own: the chat it was opened from. none: the home page says "new" when it knows no chat, and has no list to pick one from.
+  const none = () => thread() === "new", own = () => none() ? "" : thread();
+  const to = () => own() || (C && C.chosen(path || name)) || (none() ? api.chat || "new" : "");
   // held: posted to the chat here but the server didn't mark them sent; they stay off due() so Send can't post them twice (design pass 1218 #4)
   let notes = [], busy = false, said = "", bad = false, backs = 0; const held = new Set();   // backs: how many answers were in when the last send went
   const due = () => notes.filter(n => n.status !== "done" && !n.sent && !held.has(n.id));
@@ -111,8 +115,9 @@ export function sendRow({ api, name, path, thread, onSent, called = () => null }
       const msg = (who ? "@" + who + " " : "") + `Comments on ${name}${path ? " (" + path + ")" : ""}, pinned in the design viewer:\n\n` +
         ns.map(n => { const t = titleOf(n, called); return `${n.id}. ${t ? t + (t !== n.target ? " (" + n.target + ")" : "") + ", " : ""}${place(n)}${n.on ? ", on " + revOf(n.on) : ""}: ${n.text}${again(n)}`; }).join("\n\n") +
         (path ? `\n\nAnswer each one under its pin, the words on standard input. Add --fixed once the fix is saved.\n\n\`\`\`\npython3 ~/modules/dash/designs.py answer ${/\s/.test(path) ? `"${path}"` : path} NUMBER\n\`\`\`` : "");   // in a fence: the chat's Links leave it out
-      const r = await post("/api/post", { text: msg, thread: fresh ? null : th });
-      if (fresh && r && r.thread) C.choose(path || name, r.thread);   // what is said later goes to the same chat
+      const say = ns.map(n => { const t = titleOf(n, called); return (t ? t + ": " : "") + n.text; }).join("\n");   // the person's words alone, for a page that shows what they said
+      const r = await post("/api/post", { text: msg, thread: fresh ? null : th }, { say });
+      if (fresh && r && r.thread) { C.choose(path || name, r.thread); api.chat = r.thread; }   // what is said later goes to the same chat
       let x; try { x = await api.sent(ns.map(n => n.id), who || ""); }
       catch (e) { for (const n of ns) held.add(n.id); said = tr("Sent to the chat; couldn't mark them sent") + ": " + tr(e.message || String(e)); bad = true; busy = false; paint(); return; }
       said = tr(ns.length === 1 ? "Comment sent" : ns.length + " comments sent") + (who ? " " + tr("to") + " " + who : "");
@@ -132,16 +137,16 @@ export function sendRow({ api, name, path, thread, onSent, called = () => null }
   function paint(ns) {
     // Something waits to go, or an answer came in, since the last send: the old "Comment sent" goes.
     if (ns) { const was = new Set(notes.map(n => n.id)); notes = ns; if (!busy && (due().some(n => !was.has(n.id)) || said && !bad && (due().length || answers(ns) !== backs))) { said = ""; bad = false; } }
-    const k = due().length, own = thread(), th = to(), may = !C || C.maySend();
-    const b = h("button", { type: "button", class: "m3d-b m3d-go m3d-sendb", title: own ? "Sends them to the agent in this chat" : "Sends them to the chat you chose" },
-      busy ? tr("Sending…") : own ? tr(k === 1 ? "Send comment to the chat" : "Send " + k + " comments to the chat") : tr(k === 1 ? "Send comment" : "Send " + k + " comments"));
+    const k = due().length, in_ = own(), th = to(), may = !C || C.maySend(), its = !in_ && none() && th && th !== "new";   // its: the chat that last changed it
+    const b = h("button", { type: "button", class: "m3d-b m3d-go m3d-sendb", title: in_ ? "Sends them to the agent in this chat" : its ? "Sends them to the agent who last changed this" : none() ? "No chat is known for this yet" : "Sends them to the chat you chose" },
+      busy ? tr("Sending…") : in_ ? tr(k === 1 ? "Send comment to the chat" : "Send " + k + " comments to the chat") : tr(k === 1 ? "Send comment" : "Send " + k + " comments"));
     b.disabled = busy || !k || !th; b.addEventListener("click", send);
     const line = said ? h("p", { class: "meta m3d-sent" + (bad ? " bad" : ""), role: bad ? "alert" : "status" }, said)
       : k && !may ? h("p", { class: "meta m3d-sent" }, "This sign-in can comment here but can't send to a chat.")
-      : k ? h("p", { class: "meta m3d-sent m3d-due" }, tr(k === 1 ? "Pinned, not sent yet: the agent sees it when you press Send." : "Pinned, not sent yet: the agent sees them when you press Send."))
+      : k ? h("p", { class: "meta m3d-sent m3d-due" }, its ? tr("Pinned, not sent yet. The agent who last changed this sees it when you press Send.") : tr(k === 1 ? "Pinned, not sent yet: the agent sees it when you press Send." : "Pinned, not sent yet: the agent sees them when you press Send."))
       : notes.some(n => n.sent) && !countOf(notes).back ? h("p", { class: "meta m3d-sent" }, tr("Every open comment has been sent.")) : null;
     if (node.contains(document.activeElement) && document.activeElement.tagName === "SELECT" && ns && k && may) { b.replaceWith(); node.querySelector(".m3d-sendb")?.replaceWith(b); return; }   // the list is open under a finger: it stays as it is
-    node.replaceChildren(...[(k || busy) && may && !own && C ? pick(th) : null, (k || busy) && may ? b : null, line].filter(Boolean));
+    node.replaceChildren(...[(k || busy) && may && !in_ && C && !none() ? pick(th) : null, (k || busy) && may ? b : null, line].filter(Boolean));
     node.hidden = !node.childNodes.length;
   }
   return { node, paint, send };
@@ -193,7 +198,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
   const ground = on => { if (on) stage.dataset.dark = cad ? "file" : "board"; else delete stage.dataset.dark; }; ground(wantReal);   // as dark as the look from the start, so the plain view before it is no light flash
   const askReal = () => asked ||= Promise.all([import("./reallook.js"), ...(cad ? [] : [real(), import("./traced.js")])]), realOn = on => { realB.setAttribute("aria-pressed", String(on)); ground(on); };
   const realB = real || cad ? B("Real look", cad ? "See it as it would look once it is made" : "See the board as it would look on your desk", () => { wantReal = keepLook(realB.getAttribute("aria-pressed") !== "true"); realOn(wantReal); call("real", true); }, { "aria-pressed": String(wantReal) }) : null;
-  const moveB = B("Move parts", "Grab a part and move it (M)", () => call("moveMode"), { "aria-pressed": "false" });
+  const moveBs = (cad ? ["m3d-b m3d-lift", "m3d-b"] : ["m3d-b"]).map(c => B("Move parts", "Grab a part and move it (M)", () => call("moveMode"), { "aria-pressed": "false", class: c })), [moveB, moveM] = moveBs;   // moveM: a file's in More, for a row with no room for the first
   const ruleB = B("Measure", "Measure an edge, a hole or a distance (R)", () => call("measure"), { "aria-pressed": "false" });
   const resetB = B("Reset parts", "Put every part back and show them all", () => call("resetParts"));
   const ex = h("input", { type: "range", min: "0", max: "100", value: "0", class: "m3d-range", "aria-label": "Explode" });
@@ -208,7 +213,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
   // labelled lines (the parts tools, Explode, Section), so no pill row wraps to three at 1280 or four at 390.
   // Comments stays out, as in every other view. In a narrow panel the four views go in More instead (model3d.css).
   const menu = h("div", { class: "m3d-menu", role: "group", "aria-label": "More 3D tools", hidden: "" },
-    h("div", { class: "m3d-mrow m3d-vrow" }, ...looks().slice(1)),
+    h("div", { class: "m3d-mrow m3d-vrow" }, ...looks().slice(1)), moveM ? h("div", { class: "m3d-mrow m3d-mvrow" }, moveM) : null,
     h("div", { class: "m3d-mrow" }, partsB, ruleB, cad ? null : moveB, resetB),
     h("label", { class: "m3d-mrow m3d-lab" }, h("span", {}, "Explode"), ex),
     h("div", { class: "m3d-mrow m3d-lab" }, h("span", {}, "Section"), secAxis, sec, secFlip));
@@ -235,7 +240,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
   }
   const setMenu = on => { menu.hidden = !on; moreB.setAttribute("aria-expanded", String(on)); };
   // A tool that opens something closes the menu; the sliders, the plane and Flip leave it open to be used again.
-  for (const b of [partsB, ruleB, moveB, resetB]) b.addEventListener("click", () => setMenu(false));
+  for (const b of [partsB, ruleB, ...moveBs, resetB]) b.addEventListener("click", () => setMenu(false));
   const away = e => { if (!menu.hidden && !moreW.contains(e.target)) setMenu(false); };
   const moreW = h("span", { class: "m3d-morew" }, moreB, menu);
   moreW.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { e.stopPropagation(); setMenu(false); moreB.focus(); } });
@@ -574,7 +579,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
     function follow() { if (!taken || tc.dragging) return; taken.updateWorldMatrix(true, false); handle.position.setFromMatrixPosition(taken.matrixWorld).add(gap); handle.updateMatrixWorld(); }
     function moveMode(on = !moving) {
       if (on) { if (measuring) measure(false); if (commenting) comment(false); } else letGo();
-      moving = on; moveB.setAttribute("aria-pressed", String(on)); arrows(); if (!on) canvas.classList.remove("m3d-grab");
+      moving = on; for (const b of moveBs) b.setAttribute("aria-pressed", String(on)); arrows(); if (!on) canvas.classList.remove("m3d-grab");
       if (on || !commenting) { hint.textContent = on ? tr(touch() ? "Drag a part to move it. Drag beside it to turn the view." : "Drag a part to move it. Drag beside it to turn the view. Esc stops.") : ""; hint.hidden = !on; }
       held(); repaint(); showCard();
     }
@@ -983,7 +988,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
     const loader = new GLTFLoader(), arrived = g => {
       if (dead) return;   // closed while it loaded
       json = g.parser.json; assoc = g.parser.associations; model = g.scene; scene.add(model);
-      collect(); moveB.hidden = parts.length < 2; size2(); frame(null, HOME); start = standing(); bar.hidden = true;
+      collect(); for (const b of moveBs) b.hidden = parts.length < 2; size2(); frame(null, HOME); start = standing(); bar.hidden = true;
       const n = parts.length;
       say(tr(touch() ? `${n} part${n === 1 ? "" : "s"}. Tap one to select it. Drag to turn, two fingers to move or zoom.` : `${n} part${n === 1 ? "" : "s"}. Click one to select it, double-click to zoom to it. Drag to turn, right-drag to pan.`) + (info ? " " + info : ""), true);
       api.ready = true; canvas.dataset.ready = ""; node.dataset.ready = "";

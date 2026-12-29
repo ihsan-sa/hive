@@ -1,12 +1,14 @@
 // ja: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("ja-JP");
 const SELF = {
+  // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
+  "Circuit board": "回路基板", "Your experience": "あなたの経験", "Who decides": "決める人", "Where it ships": "お届け先", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "次は難しい部分なので、時間をかけて慎重に考えるAIに切り替えます。", "The next part is simpler, so I'm switching to a faster AI for it.": "次は簡単な部分なので、より速いAIに切り替えます。", "I'm switching to another AI for the next part.": "次の部分は別のAIに切り替えます。",
   // a build guide (preview/guide.js)
   "Guide": "ガイド",
   "Top": "上", "Front": "正面", "Below": "下", "Left": "左", "Right": "右", "Rear": "背面",
   "Flat side": "平らな面", "Round side": "丸い面", "Straight edge": "まっすぐな縁", "Round edge": "丸い縁", "Curved edge": "曲がった縁", "Press a point, an edge or a hole": "点、縁、穴のどれかを押してください", "Tap a point, an edge or a hole": "点、縁、穴のどれかをタップしてください", "Measure an edge, a hole or a distance (R)": "縁、穴、距離を測る (R)", "length": "長さ",
   "Studio": "スタジオ", "Close Studio": "スタジオを閉じる", "Fill the window, with the parts and the tools open": "部品とツールを開いたまま、ウィンドウいっぱいに表示", "Whole model": "モデル全体", "Picked part": "選んだ部品", "Press a part to see its size.": "部品を押すと大きさが出ます。", "Sizes and tools": "大きさとツール",
-  "CAD model": "CADモデル", "Assembly guide": "組み立てガイド", "Assembly guides": "組み立てガイド",
+  "Assembly guide": "組み立てガイド", "Assembly guides": "組み立てガイド",
   "Opening the guide…": "ガイドを開いています…",
   "this file isn't a guide": "このファイルはガイドではありません",
   "The guide didn't open:": "ガイドを開けませんでした:",

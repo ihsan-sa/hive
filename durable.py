@@ -34,23 +34,40 @@ def locked(path, wait=None):
 
 
 def append_line(path, obj, wait=LOCK_WAIT_S):
-    """Append obj as a line of its own, or raise having added nothing. A writer that was cut off leaves half a line with no newline; the next
+    """Append obj as a line of its own, or raise. A writer that was cut off leaves half a line with no newline; the next
     line used to join it, so neither could be read and its sender was told it was posted. Here the half line is closed first. When the
-    disk fills mid-write, what was written is taken back. The lock is waited for only so long: a stuck holder can't stop the starter."""
-    data = (json.dumps(obj) + "\n").encode()
+    disk fills mid-write, what was written is taken back. The lock is waited for only so long: a stuck holder can't stop the starter.
+    So a writer without the lock can land inside a line the disk takes in two parts, and either sender lost its post without a word
+    (blind-panel-1226 R16-2). Each line is read back, and written again when it doesn't stand whole."""
+    line = (json.dumps(obj) + "\n").encode()
     fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
     try:
         got_lock(fd, wait)   # not got: the post goes on without it
-        start = os.fstat(fd).st_size
-        if start and os.pread(fd, 1, start - 1) != b"\n": data = b"\n" + data
-        n, err = 0, None
-        try:
-            while n < len(data): n += os.write(fd, data[n:])
-        except OSError as e: err = e
-        if err:
-            if n and os.fstat(fd).st_size == start + n: os.ftruncate(fd, start)   # only if nobody without the lock wrote after us
-            raise err
+        for _ in range(3):
+            start = os.fstat(fd).st_size
+            _add(fd, start, line)
+            if _whole(fd, start, line): return
+        raise OSError(f"{path}: the line was broken up by another writer three times")
     finally: os.close(fd)
+
+
+def _add(fd, start, line):
+    """Write the line at the end of the file, which is `start` bytes long, or raise having added nothing."""
+    data = b"\n" + line if start and os.pread(fd, 1, start - 1) != b"\n" else line
+    n = 0
+    try:
+        while n < len(data): n += os.write(fd, data[n:])
+    except OSError:
+        if n and os.fstat(fd).st_size == start + n: os.ftruncate(fd, start)   # only if nobody without the lock wrote after us
+        raise
+
+
+def _whole(fd, start, line):
+    """Whether the line stands on its own in what was added to the file since it was `start` bytes long."""
+    at = max(start - 1, 0)
+    try: new = os.pread(fd, os.fstat(fd).st_size - at, at)
+    except OSError: return True   # it is written; writing it again because it can't be read back would only double it
+    return b"\n" + line in (new if start else b"\n" + new)
 
 
 def is_post(v):

@@ -16,6 +16,7 @@ const SELF = {
   "Some sites, like Etsy and Mouser, block agents. Sign in here once so agents can read them. Agents never buy, post or change anything there. No banks or payment sites.": "Etsy나 Mouser처럼 에이전트를 차단하는 사이트가 있습니다. 여기서 한 번 로그인하면 에이전트가 읽을 수 있습니다. 에이전트는 그곳에서 구매, 게시, 변경을 절대 하지 않습니다. 은행이나 결제 사이트는 제외합니다.",
   "Sign in for a year": "1년 동안 로그인",
   "If you keep getting signed out, use the sign-in that lasts a year. With that one your Hive can't always read how much of the account is used, and then it won't stop at your limit.": "계속 로그아웃된다면 1년 동안 유지되는 로그인을 사용하세요. 이 경우 Hive가 계정 사용량을 읽지 못할 때가 있고, 그러면 한도에서 멈추지 않습니다.",
+  "You can also use the sign-in that lasts a year. With that one your Hive can't always read how much of the account is used, and then it won't stop at your limit.": "1년 동안 유지되는 로그인을 사용할 수도 있습니다. 이 경우 Hive가 계정 사용량을 읽지 못할 때가 있고, 그러면 한도에서 멈추지 않습니다.",
   "Claude didn't take that code. Open the sign-in page again and paste the new code.": "Claude가 그 코드를 받지 않았습니다. 로그인 페이지를 다시 열고 새 코드를 붙여넣으세요.",
   "Claude took the code. Now trying the sign-in with one short run; this can take up to three minutes.": "Claude가 코드를 받았습니다. 이제 짧은 실행으로 로그인을 확인합니다. 최대 3분이 걸릴 수 있습니다.",
   "Claude made the sign-in, but a test run on it failed, so nothing changed. Try again in a few minutes.": "Claude가 로그인을 만들었지만 테스트 실행이 실패해서 바뀐 것은 없습니다. 몇 분 뒤에 다시 시도하세요.",

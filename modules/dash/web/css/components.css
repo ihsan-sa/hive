@@ -853,7 +853,7 @@ a.rc-cite{text-decoration:none;font-weight:600}
 .md-pic>img{display:block;max-width:100%;height:auto;background:#fff}
 /* md-att: a file a note links to ([T1 files](T1/), ui/markdown.js attach): its name opens it, the arrow downloads it (a folder or .zip as a zip) */
 .md-att{display:inline-flex;align-items:center;gap:var(--s1);max-width:100%;vertical-align:middle;padding:1px 2px 1px var(--s2);border:1px solid var(--line-2);border-radius:var(--r-pill);background:var(--sunken);font-size:.94em;line-height:var(--lh-tight)}
-.md-att>a.ref,.md-att-n{display:inline-flex;align-items:center;gap:var(--s1);min-width:0;color:inherit;text-decoration:none}
+.md-att>a.ref[data-kind],.md-att-n{display:inline-flex;align-items:center;gap:var(--s1);min-width:0;color:inherit;text-decoration:none}
 .md-att>a.ref:hover{text-decoration:underline}
 .md-att>a.ref>span,.md-att-n>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .md-att svg{flex:none;width:1em;height:1em}
@@ -1101,12 +1101,21 @@ rc-lazy[data-mode=inline]{display:inline}
 :root[data-dev] .msg:hover{background:var(--hover)}
 :root[data-dev] .msg-more{gap:4px;padding-left:0;align-items:center;margin:2px 0 4px;text-decoration:none;color:var(--ink-2)}
 :root[data-dev] .msg-more[aria-expanded=true] .ic{transform:rotate(180deg)}
-.msg-tools{position:absolute;top:2px;right:6px;z-index:2;display:flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e1);opacity:0;pointer-events:none}
-.msg:hover>.msg-tools,.msg:focus-within>.msg-tools,.msg-tools:has([aria-expanded=true]){opacity:1;pointer-events:auto}
-.msg-tools>.rc-more{display:flex}
+/* .msg-tools is a strip down the message's side that takes no press; .msg-bar holds the buttons and moves along it, so on a message taller than
+   the chat they stay in the part that shows (k3630: More opened its menu off the screen). No transform, filter or container on either: the phone's
+   menu is a sheet fixed to the screen from inside them. */
+.msg-tools{position:absolute;top:2px;right:6px;bottom:2px;z-index:2;display:flex;flex-direction:column;align-items:flex-end;opacity:0;pointer-events:none}
+.msg-bar{position:sticky;top:0;display:flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e1)}
+.msg:hover>.msg-tools,.msg:focus-within>.msg-tools,.msg-tools:has([aria-expanded=true]){opacity:1}
+.msg:is(:hover,:focus-within,[data-held])>.msg-tools>.msg-bar,.msg-tools:has([aria-expanded=true])>.msg-bar{pointer-events:auto}
+.msg-bar>.rc-more{display:flex}
 
 .msg-tools .btn[data-ok]{color:var(--good)}
 @media (hover:none) and (pointer:coarse){.msg:not([data-held])>.msg-tools{display:none}}   /* touch: no hover, so the tools wait for press-and-hold (phone.css .msg[data-held], set by mobilenav.js); one rule, nothing to out-rank (R7b, L4) */
+/* touch: a tap counts as hover, so the bar comes up under the finger. It takes no press for its first quarter second: that tap was for the words, the next one is for the buttons.
+   !important: nothing moves here, so it also holds on a device set to less motion (tokens.css ends every animation there) */
+@keyframes msg-bar-on{from,to{pointer-events:none}}
+@media (hover:none) and (pointer:coarse){.msg-bar{animation:msg-bar-on .25s!important}}
 .msg>.md[data-cut]{max-height:none;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 1.6em),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 1.6em),transparent)}
 .msg-chip{padding:0 6px;border-radius:999px;background:var(--sunken);font-size:var(--fs-meta)}
 .msg-raw{margin:4px 0;padding:8px 10px;border-radius:var(--r-m);background:var(--sunken);font:var(--fs-small)/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -1161,16 +1170,16 @@ span.msg-thumb,span.msg-file{cursor:default}
 .md :is(pre,code,.rc-block){direction:ltr;unicode-bidi:isolate}
 .md[data-rich] :is(td,th):not(.rc-tbl *){text-align:start;unicode-bidi:plaintext}
 .cp-tw :is(.cp-t,.cp-bd){unicode-bidi:plaintext;text-align:start}
-/* a file card: a small page with the type on it, the name and what it is, and Open (the way Claude shows a file it made) */
+/* The tile in front of a file's name, wherever a file is listed: the drawing of its kind, or a small picture of the file (ui/filekind.js, kit.js fileTile) */
+.fk-t{flex:none;display:grid;place-items:center;width:40px;height:32px;overflow:hidden;border-radius:var(--r-s);background:var(--sunken);color:var(--ink-2)}
+.fk-t>.ic{width:18px;height:18px}
+.fk-t>img{display:block;width:100%;height:100%;object-fit:cover}
+/* a file card: its tile, the name and what it is, and Open (the way Claude shows a file it made) */
 .msg-file{display:inline-flex;align-items:center;align-self:flex-start;gap:12px;width:min(100%,330px);padding:8px 10px 8px 8px;min-width:0;border-radius:var(--r-l);transition:border-color .12s,box-shadow .12s}
 .msg-file:hover{box-shadow:var(--e1)}
-.msg-file>b{flex:none;position:relative;display:flex;align-items:flex-end;justify-content:center;width:38px;height:46px;padding:0 0 6px;border:1px solid var(--line-2);border-radius:4px 10px 4px 4px;background:var(--bg);font-size:var(--fs-micro);font-weight:var(--w-bold);letter-spacing:.03em;color:var(--ink-2);line-height:1;transform:rotate(-3deg)}
-.msg-file>b::before{content:"";position:absolute;top:9px;left:7px;right:7px;height:12px;background:repeating-linear-gradient(var(--line-2) 0 1.5px,transparent 1.5px 4.5px)}
-.msg-file:hover>b{transform:rotate(0)}
-.msg-file>b[data-pic]{width:58px;padding:0;overflow:hidden;border-radius:var(--r-s);transform:none}   /* a board or a part: a picture of it (ui/designmeta.js) */
-.msg-file>b[data-pic]::before{content:none}
-.msg-file>b[data-pic]>img{display:block;width:100%;height:100%;object-fit:cover}
-@media (prefers-reduced-motion:no-preference){.msg-file>b{transition:transform .15s}}
+.msg-file>.fk-t{height:40px;border-radius:var(--r-m)}
+.msg-file>.fk-t>.ic{width:22px;height:22px}
+.msg-file>.fk-t[data-pic]{width:58px;height:46px}   /* a board or a part: a picture of it (ui/designmeta.js) */
 .msg-file>span:not(.msg-open){flex:1;display:flex;flex-direction:column;gap:1px;min-width:0}
 .msg-file .msg-fn{font-size:var(--fs-body,14px);font-weight:500}
 .msg-file .meta{font-size:var(--fs-micro)}
@@ -1213,6 +1222,7 @@ body[data-pv-drag] .pv-frame{pointer-events:none}
 .pv-grab{display:none}
 .pv-h{flex:none;display:flex;flex-direction:column;gap:6px;padding:10px 10px 8px 14px;background:color-mix(in oklch,var(--surface) 88%,transparent);border-bottom:1px solid var(--line)}
 .pv-t{display:flex;align-items:center;gap:8px;min-width:0}
+.pv-t>.fk-t{width:32px}
 .pv-badge{flex:none;padding:0 6px;border-radius:var(--r-s);background:var(--sunken);font-size:var(--fs-micro);font-weight:var(--w-bold);color:var(--ink-2);line-height:20px;text-transform:uppercase;letter-spacing:.02em}
 .pv-n{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
 .pv-fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
@@ -1233,7 +1243,7 @@ body[data-pv-full] :is(#top,#main){margin-right:0}
   .pv .pv-h :is(.btn,.pv-tab,summary,select),.pv .pv-f .btn{min-height:44px}
   .pv .pv-h .btn[data-kind=icon],.pv .pv-end>.btn,.pv .pv-h .pv-tab{min-width:44px}
   .pv .pv-sw{min-height:44px;margin-block:-8px}
-  .pv-t .pv-badge{display:none}
+  .pv-t>:is(.pv-badge,.fk-t){display:none}
 }
 @media (max-width:520px){.pv-t>.pv-nav{display:none}.pv-h:has(.pv-here) .pv-t>.pv-files{display:none}}
 /* The file name is a switcher between this conversation's files, like the title menu in Claude's artifact view. */
@@ -1248,7 +1258,7 @@ body[data-pv-full] :is(#top,#main){margin-right:0}
 .pv-mi.menu-i{min-width:0;cursor:pointer}
 .pv-mi>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pv-mi:not(.menu-i):hover,.pv-mi:not(.menu-i):focus-visible{background:var(--sunken)}
-.pv-mi .pv-badge{transform:scale(.85)}
+.pv-mi>.menu-i-r{flex:none;padding-left:var(--s3)}
 .pv-n>.meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-micro)}
 .pv-nav{flex:none;display:flex;align-items:center;gap:2px;font-size:var(--fs-micro);color:var(--ink-3);font-variant-numeric:tabular-nums}
 .pv-prev svg{transform:rotate(90deg)}
@@ -1272,9 +1282,7 @@ body[data-pv-full] :is(#top,#main){margin-right:0}
 .pf-none{margin:4px 6px}
 .pf-row{display:flex;align-items:center;gap:8px;width:100%;padding:6px;border:0;border-radius:var(--r-m);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 .pf-row:hover,.pf-row:focus-visible{background:var(--sunken)}
-.pf-row .pv-badge{box-sizing:border-box;min-width:40px;padding:0 2px;text-align:center}   /* as wide as a picture, so the names stand in one line */
-.pf-row .pv-badge[data-pic]{width:40px;height:30px;padding:0;overflow:hidden}   /* a board or a part: a picture of it (ui/designmeta.js) */
-.pv-badge[data-pic]>img{display:block;width:100%;height:100%;object-fit:cover}
+.pf-row:is(:hover,:focus-visible)>.fk-t{background:var(--surface)}
 @media (pointer:coarse),(max-width:640px){.pf-row{min-height:44px}}
 a.pf-row{box-sizing:border-box;text-decoration:none}
 .pf-n{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
@@ -1534,7 +1542,8 @@ a.ref:is([data-kind=file],[data-kind=kbfile])[data-pv-on]{background:color-mix(i
 .cp-hold{flex-basis:100%;margin:0;font-size:var(--fs-small);color:var(--ink-2)}
 .cp-file{display:inline-flex;align-items:center;gap:8px;max-width:240px;padding:4px 2px 4px 4px;border:1px solid var(--line-2);border-radius:var(--r-m);background:var(--bg);font-size:var(--fs-meta)}
 .cp-file img{width:40px;height:40px;object-fit:cover;border-radius:var(--r-s);flex:none}
-.cp-file>b{flex:none;width:40px;line-height:40px;text-align:center;border-radius:var(--r-s);background:var(--sunken);font-size:var(--fs-micro);color:var(--ink-2)}
+.cp-file>.fk-t{height:40px;background:var(--surface)}
+.cp-file>.fk-t>.ic{width:22px;height:22px}
 .cp-fn{display:grid;min-width:0}
 .cp-fn>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cp-name-row{padding:8px 8px 0}
@@ -3398,15 +3407,15 @@ input.fp-box:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .fp ul,.fp ol{margin:0;padding:0;list-style:none}
 .fp-hd-t>p:empty{display:none}
 .fp-ask-m .pill,.fp-by .pill{vertical-align:baseline}
-/* Files and links (views/made.js), in Chat's layout: a row per file or link, as in the design's Files: the type badge, the name, when, and "Type · size · from the conversation" */
+/* Files and links (views/made.js), in Chat's layout: a row per file or link, as in the design's Files: the drawing of its kind, the name, when, and "What it is · size · from the conversation" */
 .cm-place[aria-current=page]{background:var(--sunken);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}   /* stronger than hover: "you are here" (review 11081948fc71) */
 .mf-list{border-bottom:0;margin:var(--s3) -12px 0}
 .mf-row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:12px;row-gap:1px;align-items:center;width:100%;padding:8px 12px;border:0;border-top:1px solid var(--line);border-radius:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none;cursor:pointer}
 .mf-row:first-child{border-top:0}
 .mf-row:hover,.mf-row:focus-visible{background:var(--hover)}
 .mf-row[data-pv-on]{background:var(--hover);box-shadow:inset 2px 0 0 var(--accent)}
-.mf-row>.mf-i{grid-row:1/3;display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:var(--r-s);background:var(--sunken);color:var(--ink-2);font-size:var(--fs-micro);font-weight:var(--w-bold);letter-spacing:.02em}
-.mf-row>.mf-i .ic{width:16px;height:16px}
+.mf-row>.mf-i{grid-row:1/3;display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:var(--r-s);overflow:hidden;background:var(--sunken);color:var(--ink-2)}
+.mf-row>.mf-i .ic{width:18px;height:18px}
 .mf-row>.mf-i>img{display:block;width:100%;height:100%;border-radius:inherit;object-fit:cover}
 .mf-row>.lr-t{grid-column:2;font-size:var(--fs-small);font-weight:var(--w-med)}
 .mf-row>.lr-t>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -4302,7 +4311,6 @@ a.ref[data-kind=doc]:hover{text-decoration-color:var(--ink)}
 a.ref[data-kind=doc]>.ic{width:1em;height:1em;margin-right:2px;vertical-align:-.14em;color:var(--ink-3)}
 a.ref[data-kind=doc][data-pv-on]{background:color-mix(in oklab,var(--accent) 16%,transparent);border-radius:var(--r-s)}
 /* and under the message, a card like a file attachment (.msg-file), with what it is and where its notes stand */
-.msg-file[data-kind=doc]>b{color:var(--ink-2)}
 .msg-file[data-kind=doc] .msg-st{font-size:var(--fs-micro);color:var(--ink-3)}
 .msg-file[data-kind=doc] .msg-st[data-tone=info]{color:var(--accent-ink);font-weight:var(--w-med)}
 
@@ -4862,12 +4870,15 @@ html[data-has-tophid]:not([data-has-lost]) body .ink-tb[data-dock=float]{top:cal
 .ink-eye:not([data-off]) .ic+.ic,.ink-eye[data-off] .ic:first-child{display:none}
 .ink-eye[data-off]{background:var(--tint);color:var(--ink)}
 body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
-/* the pen-on strip over the top of the messages: the tool row, then what the pointer does now */
-.ink-on{position:absolute;left:0;right:0;top:0;z-index:4;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 12px;padding:6px 10px;background:color-mix(in oklab,var(--accent-bg) 92%,transparent);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);color:var(--accent-ink);font-size:var(--fs-meta);border-bottom:1px solid color-mix(in oklab,var(--accent) 25%,transparent)}
+/* the pen-on strip above the messages: the tool row, then what the pointer does now. It takes its own room: laid over the list it hid the first message,
+   and on a touch screen its rows wrap to 80-200 px (comms.js holds what is being read still as it comes and goes) */
+.cm-mw:has(>.ink-on){flex-direction:column}
+.ink-on{position:relative;order:-1;flex:none;z-index:4;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 12px;padding:6px 10px;background:color-mix(in oklab,var(--accent-bg) 92%,transparent);color:var(--accent-ink);font-size:var(--fs-meta);border-bottom:1px solid color-mix(in oklab,var(--accent) 25%,transparent)}
 .ink-on .ink-tb{background:var(--surface)}
+/* a chat too narrow for the whole row wraps it, and the strip grows with it: at one row's height the colours stood out over the head (k5609) */
+.ink-on .ink-tb[data-dock=head]{flex-wrap:wrap;justify-content:center;height:auto}
 /* touch (R-1125-s): every pen control is a 44 px target; a phone can't fit nine in a row, so Undo and Redo wrap to a second row */
 @media (pointer:coarse){
-  .ink-on .ink-tb[data-dock=head]{flex-wrap:wrap;justify-content:center;height:auto}
   .ink-on .ink-tb[data-dock=head] .ink-t,.ink-on .ink-tb[data-dock=head] .ink-sw{width:44px;height:44px}
   .ink-on .ink-tb[data-dock=head] .ink-sw::before{width:20px;height:20px}
 }

@@ -15,6 +15,7 @@ FILES = {"gerber": "gerber.zip", "bom": "bom.csv", "cpl": "cpl.csv"}
 LOAD = ("program", "picture")      # two more when the factory loads a program: the HEX or BIN and a picture of the board. The package keeps them as one zip, with the words for the factory beside them
 PROGRAM = "program.zip"
 MAX_FILES, MAX_OPEN, MAX_LINE, MAX_ENTRIES, MAX_PACKS, MAX_MINE, READ_S = 20 * 2 ** 20, 150 * 2 ** 20, 2 ** 20, 60, 20, 4, 25
+DESIGNS, MAX_DESIGN = ("projects", "kb", "reports/drafts", "files"), 100 * 2 ** 20     # where a board file may be (broker.ORDER_FILES), and how much of one is read
 _lock, _readers = threading.Lock(), threading.BoundedSemaphore(2)
 
 def on():
@@ -62,7 +63,7 @@ OPTIONS = {
                               and type(x["cost"]) in (int, float) and 0 < x["cost"] < 1e6 and (x["order"] == "" or _is(CARD)(x["order"])))(v),
               "what else the owner needs for the finished thing that isn't in the card's total, a list of up to 3, [] when the total is everything: {\"what\": \"The printed case\", \"cost\": 20, \"how\": \"Upload case-base.stl and case-lid.stl, one of each. "
               "Pick black PLA.\", \"when\": \"Order it the day you pay for the board. It takes about two weeks too.\", \"order\": \"ord_...\"}. cost: all of it with its shipping and tax, in the card's own currency; the card adds it to the board's price. how: everything they choose on that shop's page, "
-              "in order: which files, how many of each, the material and the colour; give them the files in the conversation. order: the id of its own card, made first (that card then shows how and when), \"\" when it has none"),
+              "in the order the page asks for it: the files by their exact names, the material, the colour, how many of each, and what to write if it asks what the product is. Attach the files themselves to a post in the conversation, STL or STEP with one part in each, not only in a zip: that card then shows a Save button for each file named here. order: the id of its own card, made first (that card then shows how and when), \"\" when it has none"),
     "program": (lambda v: v == {} or isinstance(v, dict) and set(v) == {"file", "how", "shows"} and _is(re.compile(r"[A-Za-z0-9_][A-Za-z0-9_. -]{0,59}\.(hex|bin)", re.I | re.A))(v["file"]) and _list(8, _text(160))(v["how"]) and _say(160)(v["shows"]),
                 "needed in every order: {} when the factory loads no program, else {\"file\": \"glow.bin\", \"how\": [\"Chip: U1, STM32G031K8T6.\", \"Connect ST-Link to J2: pin 1 3V3, pin 2 SWDIO, pin 3 SWCLK, pin 4 GND.\"], \"shows\": \"The small light by the plug blinks green once a second.\"}, with the HEX or BIN itself as --program "
                 "and a picture of the board, its programming pins marked, as --picture. The cart button hands both to the factory; the owner writes to nobody. how: up to 8 lines in English for the factory's engineer, 160 characters each: the chip's exact part number, the connector or pads it is "
@@ -417,13 +418,36 @@ def tidy(keep):
         with f: clear(d.name)
     return left
 
-def pack(name, oid, opts, files):
+def design(path):
+    """One hash for the design an order's files were made from: the board file, and for a KiCad board the schematics beside it, where a part is swapped too. "" when it can't
+    be read. An agent can write there, so: only in the folders every box shares, wherever its links lead, only plain files, and nothing but the hash comes back."""
+    h, room = hashlib.sha256(), MAX_DESIGN
+    try:
+        p = (HOME / path).resolve(strict=True)
+        if not any(p.is_relative_to((HOME / d).resolve()) for d in DESIGNS): return ""
+        for f in [p, *(sorted(p.parent.glob("*.kicad_sch"))[:100] if p.suffix == ".kicad_pcb" else ())]:
+            with open(os.open(f, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC), "rb") as o:
+                if not stat.S_ISREG(os.fstat(o.fileno()).st_mode): return ""
+                b = o.read(room + 1); room -= len(b)
+            if room < 0: return ""
+            h.update(f"{f.name!r} {hashlib.sha256(b).hexdigest()}\n".encode())
+    except (OSError, ValueError, TypeError, RuntimeError): return ""
+    return h.hexdigest()
+
+def older(p):
+    """Is this package (pack.json) from before the design was last changed? "changed", "gone" when there is no design to compare it with, or ""."""
+    b = p.get("board"); b = b if isinstance(b, dict) else {}; now = design(b["path"]) if isinstance(b.get("path"), str) else ""
+    return "" if now and now == b.get("sha") else "changed" if now else "gone"
+
+def pack(name, oid, opts, files, board=None):
     """Check and keep one package. Returns pack.json's content; Bad with the reason otherwise."""
     if not on(): raise Bad("filling the cart is off on this Hive (config.json \"cart-fill\"); link the shop's page on the card instead")
     if not isinstance(oid, str) or not re.fullmatch(CARD, oid): raise Bad("give the order's whole id, ord_...")
     if set(files) not in (set(FILES), {*FILES, *LOAD}): raise Bad("a package is three files, the gerber zip, the BOM and the CPL, and two more with a program: --program and --picture")
     if sum(map(len, files.values())) > MAX_FILES: raise Bad(f"the files are over {MAX_FILES >> 20} MB together")
     opts = options(opts); load = "program" in files
+    made = design(board) if isinstance(board, str) and board else ""
+    if not made: raise Bad(f"--board has to be the board file these were made from (the .kicad_pcb), in {', '.join(DESIGNS)}. With no such file, give the gerber zip there")
     if load and not opts.get("program"): raise Bad(f"there is a --program, and the option program says there is none: {OPTIONS['program'][1]}")
     if not load and opts.get("program"): raise Bad("the option program names a program: send it along, with --program FILE and --picture PNG or JPG of the board")
     def mine():
@@ -442,10 +466,11 @@ def pack(name, oid, opts, files):
         if not lock: raise Bad("its cart is being filled now; pack it again when that ends")
         with lock:
             mine()                                     # the check took a while
+            if design(board) != made: raise Bad("the board changed while its files were being checked: export them again, then pack")
             d = CARTS / oid; new, now, old = d / "pack.new", d / "pack", d / "pack.old"
             for x in (new, old):
                 if x.exists(): shutil.rmtree(x)
-            p = {"id": oid, "by": name, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "sha": sha_of(opts, files), "options": opts,
+            p = {"id": oid, "by": name, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "sha": sha_of(opts, files), "options": opts, "board": {"path": board, "sha": made},
                  "facts": {**facts, "bytes": {k: len(b) for k, b in files.items()}}}
             new.mkdir(mode=0o700)                      # written whole beside the last one, so a full disk loses neither
             for k, b in files.items(): (new / kept(k)).write_bytes(b)

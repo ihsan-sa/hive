@@ -519,6 +519,7 @@ html[data-look=a] .cvp-bar{margin:0;padding:0;border:0;background:none}
    "New" kept for screen readers), the conversation (500), the agent (ink-3), time at the right; two lines of the message under them. ---- */
 html[data-look=a] .page #inbox-list .lr-in{grid-template-columns:minmax(0,1fr)}
 html[data-look=a] .page .lr-t{display:flex;align-items:baseline;gap:var(--s2);min-width:0}
+html[data-look=a] .page .lr-t>.ic{align-self:center}
 html[data-look=a] .page .lr-t>.muted{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta);color:var(--ink-3)}
 html[data-look=a] .page .lr-t>.meta{margin-left:auto;flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-look=a] .page .lr-in>.lr-x{font-size:var(--fs-small);color:var(--ink-2)}
@@ -608,11 +609,10 @@ html[data-look=a] .page .fold-row[open]>summary .ic{transform:rotate(90deg)}
 html[data-look=a] .page .fold-row>summary small{font-size:var(--fs-meta);font-weight:400;color:var(--ink-3)}
 html[data-look=a] .page .fold-in{margin-top:var(--s2)}
 
-/* ---- Outputs: reading width. A file is a row: a 32 px --tint square with its kind (FILE, LINK…, --fs-micro 600 ink-2), its name (500),
+/* ---- Outputs: reading width. A file is a row: a 32 px --tint square with the drawing of its kind (ink-2), its name (500),
    time at the right, what and where from under the name. ---- */
 html[data-look=a] .page .mf-row{grid-template-columns:var(--ctl) minmax(0,1fr) auto;grid-template-areas:"i t x" "i s x";align-items:center;row-gap:0}
-html[data-look=a] .page .mf-i{grid-area:i;display:grid;place-items:center;width:var(--ctl);height:var(--ctl);border-radius:var(--r-s);background:var(--tint);
-  font-size:var(--fs-micro);font-weight:var(--w-bold);letter-spacing:.04em;color:var(--ink-2)}
+html[data-look=a] .page .mf-i{grid-area:i;display:grid;place-items:center;width:var(--ctl);height:var(--ctl);border-radius:var(--r-s);background:var(--tint);color:var(--ink-2)}
 html[data-look=a] .page .mf-row .lr-t{grid-area:t}
 html[data-look=a] .page .mf-row>.lr-x{grid-area:x;align-self:start;padding-top:2px}
 html[data-look=a] .page .mf-row>.lr-s{grid-area:s}
@@ -901,6 +901,9 @@ html[data-look=a] .cm-home .cm-hline:has(.cm-hline-all)+.cm-needs>.cm-need-all{d
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>:is(.cm-need-m,.cm-need-pk,.cm-need-dec){display:none}
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>:is(.cm-need-pjl,.cm-need-q){padding-right:0}
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-q{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown]):has(>.cm-need-due:not([data-asked])){grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s3)}   /* its day at the right here too: the closed sentence leaves it out (k5615) */
+  html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-due:not([data-asked]){display:block;grid-area:1/2;align-self:start;line-height:var(--lh);white-space:nowrap}
+  html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-pjl+.cm-need-q{grid-column:1/-1}
   html[data-look=a] .cm-home .cm-need[data-shown]>:is(.cm-need-pk,.cm-need-dec,.cm-need-m,.cm-need-pjl){z-index:2}
   html[data-look=a] .cm-home .cm-need[data-shown]>:is(.cm-need-pk,.cm-need-m,.cm-need-pjl){position:relative}
   /* A project's name is hit at 44 px, the gap above it included, and drawn at the line's height. The hit area is placed in the heading, not in the

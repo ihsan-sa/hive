@@ -24,13 +24,19 @@ const some = (n, one, many) => n.toLocaleString("en-US") + " " + (n === 1 ? one 
 const nOf = (a, k) => ((a.told || {})[k] || {}).n || 0;
 const late = (x, y) => (Date.parse(y.at) || 0) - (Date.parse(x.at) || 0);
 
-/** The counts for a chat: asked for when it is first drawn and again when it has a new message, once a minute at most. A read that fails leaves what was there. */
+/** The counts for a chat: asked for when it is first drawn and again when it has a new message, once a minute at most.
+ *  A read that fails leaves what was there, says so (`failed`) and is tried again after a minute, for as long as the panel shows this chat. */
 function counts(th, redraw) {
   const n = ((S.threads.get(th) || {}).posts || []).length, was = HELD.get(th);
-  if (was && (was.busy || Date.now() - was.at < AGAIN || (was.data && was.n === n))) return was.data;
-  const now = { data: was ? was.data : null, n, at: Date.now(), busy: true }; HELD.set(th, now);
-  jget("/api/told?thread=" + encodeURIComponent(th)).then(d => { if (d && d.agents && d.agents.length) now.data = d; if (d && d.old) now.n = -1; }, () => {}).then(() => { now.busy = false; if (now.data) redraw(); });
-  return now.data;
+  if (was && (was.busy || Date.now() - was.at < AGAIN || (was.data && was.n === n))) return was;
+  const now = { data: was ? was.data : null, failed: !!(was && was.failed), n, at: Date.now(), busy: true }; HELD.set(th, now);
+  // When the server's own read fails it hands out its last copy, marked `failed`, with the time that copy was read (`at`, 0 when it has none). n = -1: what came isn't new, so a later draw asks again.
+  const got = d => { now.failed = !d || !!d.failed; if (!now.failed || (d && d.at)) now.data = d; if (now.failed || d.old) now.n = -1; };
+  const not = e => { if (e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) { now.data = null; now.failed = false; } else { now.failed = true; now.n = -1; } };   // refused (the open dash answers 404): this page has nothing to show
+  // Only a failed read sets a timer. `old` must not: the server calls every copy over a minute old that, so each open chat would be read once a minute for good.
+  const again = () => { if (document.hidden) document.addEventListener("visibilitychange", again, { once: true }); else { now.at = 0; redraw(); } };
+  jget("/api/told?thread=" + encodeURIComponent(th)).then(got).catch(not).then(() => { now.busy = false; if (now.failed) setTimeout(again, AGAIN); if (now.data || now.failed || was) redraw(); });
+  return now;
 }
 /** The lines one agent was given. */
 function linesOf(th, name, redraw) {
@@ -42,7 +48,8 @@ function linesOf(th, name, redraw) {
 
 /** The body of the "How the agent worked" section, or null while there is nothing to say. time, jump: chatside.js's; redraw draws the panel again. */
 export function toldList(th, { time, jump, redraw }) {
-  const d = can("config") ? counts(th, redraw) : null; if (!d) return null;
+  const c = can("config") ? counts(th, redraw) : null, d = (c && c.data) || {}, as = d.agents || []; if (!c || (!as.length && !c.failed)) return null;
+  if (!as.length) return h("div", { class: "cs-told" }, h("p", { class: "cs-from", "data-key": "failed" }, h("span", null, "Couldn't load these."), " ", button("Try again", () => { c.at = 0; redraw(); }, { kind: "quiet", size: "s", busy: c.busy })));
   // A fold is remembered here: the panel is drawn again with every new message. The click is remembered at once, the toggle event comes a task later (kit.js section).
   const fold = (key, sum, body) => { const k = th + "|" + key, on = OPEN.has(k);
     return h("details", { class: "cs-fold", "data-key": "f:" + key, open: on ? "" : null, ontoggle: (e, n) => { if (e.target !== n) return; if (n.open) OPEN.add(k); else OPEN.delete(k); if (n.open && n.childElementCount < 2) redraw(); } },
@@ -64,7 +71,7 @@ export function toldList(th, { time, jump, redraw }) {
   const given = a => [h("p", { class: "cs-from", "data-key": "all" }, some(a.told.words || 0, "word", "words") + " in all" + (nOf(a, "you") ? ", with " + some(nOf(a, "you"), "fact", "facts") + " about you" : "")),
     ...KINDS.filter(([k]) => nOf(a, k)).map(([k, one, many]) => fold(a.name + ":" + (k || "other"), h("span", null, some(nOf(a, k), one, many)), () => lines(a, k)))];
 
-  const as = d.agents, many = as.length > 1, top = k => Math.max(...as.map(a => nOf(a, k))), out = [], inner = [];
+  const many = as.length > 1, top = k => Math.max(...as.map(a => nOf(a, k))), out = [], inner = [];
   if (top("rule") || top("limit")) inner.push(fold("told", topic("Told at the start", (many ? "up to " : "") + gave(top("rule"), top("limit"))), () => many
     ? [...as.map(a => fold("a:" + a.name, [h("span", null, agentLabel(a.name)), " ", h("span", { class: "cs-n" }, gave(nOf(a, "rule"), nOf(a, "limit")))], () => given(a))),
       d.more ? h("p", { class: "cs-from", "data-key": "more" }, "And " + some(d.more, "earlier agent", "earlier agents")) : null]
@@ -77,5 +84,7 @@ export function toldList(th, { time, jump, redraw }) {
     h("span", { class: "cs-t" }, h("b", null, BY[x.by] || "A check"), " ", stopText(x)), " ", time(Date.parse(x.at)))))));
   // The rules and the checks are one closed row: beside a dinner recipe, "33 rules, 3 hard limits" told a newcomer nothing (E487).
   if (inner.length) out.push(fold("guide", h("b", null, "Rules and checks"), () => inner));
+  // The newest read failed: what is above still shows, with when it was read. No button: the server waits 30 s after a failed read, so a press would change nothing.
+  if (out.length && c.failed) out.push(h("p", { class: "cs-from", "data-key": "failed" }, h("span", null, "Couldn't refresh, so this shows what it read last. It keeps trying."), d.at ? [" ", h("span", null, "Last checked"), " ", time(d.at * 1000)] : null));
   return out.length ? h("div", { class: "cs-told" }, out) : null;
 }

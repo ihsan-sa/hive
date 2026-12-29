@@ -9,7 +9,7 @@
 // A thread an agent is working in now is not waiting on them by its live state or its bar (the home lists it under Working now); an ask of the file's, or one written since, stands
 // all the same. Never on it: a thread archived by hand, a faded or system one, and one the summary dropped as obsolete until the thread said something newer.
 // /api/needs-you is read once here, every five minutes, for every page that wants it (S.needsYou).
-import { S, jget, emit, post, can } from "./store.js";
+import { S, jget, emit, post, can, allPosts } from "./store.js";
 import { threadState, isSystemThread, btwParent, displayText, agentLabel, agentish, isAgent, stRead, ASK_FOR, FOR_YOU, isOver, sameAct, oneAsk, askOn, lineOf, stepLine, stepAnswered, gaveWay, yoursIn, answersAsk, yesLine } from "./model.js";
 import { seen, IB } from "./inbox.js";
 import { simpleOn } from "./simple.js";
@@ -235,7 +235,7 @@ export function happenedAt(text, at, th = null) {
     else unread = true;
   }
   if (best) return Math.min(best, at);
-  return unread && !S.history ? null : at;
+  return unread && !allPosts() ? null : at;
 }
 /** When a row's question was asked, in ms: what every place shows as its time. It is the time of the agent's message the row opens at, so the row and the message behind it say one age. The
  *  row's own `t` is another time: when a card's line was last written, or when somebody last noted an ask in the register (twelve of 44 rows on 2026-12-26). The list said "2h ago" and the chat

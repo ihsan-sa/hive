@@ -436,6 +436,10 @@ def cmd_set(a, d):
         if getattr(a, "mode", None) in MODES: d.setdefault("off_mode", {})[k] = a.mode   # how the pause reaches work at it (inbox._offs reads it)
         else: d.get("off_mode", {}).pop(k, None)
     else: d.get("was", {}).pop(k, None); d.get("off_mode", {}).pop(k, None)
+    # into a tier with a stop, remember the one without it came from, so a project's page can take the limit off again; a pause in between keeps it
+    if str(t["id"]) != OFF:
+        if t.get("stop") is None: d.get("before", {}).pop(k, None)
+        elif was != OFF and (tier(d, was) or {}).get("stop") is None: d.setdefault("before", {})[k] = was
     if t.get("agent_made") and was != str(t["id"]): t.setdefault("came_from", {})[k] = was   # for tidy(), when the tier turns out to be a pause's
     d["place"][k] = str(t["id"]); save(d, by, f"set {k} {was} -> {t['id']}", a.post)
     print(f"{k.replace(':', ' ', 1)}: now in tier {t['id']} {t['name']} (was {was or 'not placed / default'}); it is {state_text(d, t)}")
@@ -447,7 +451,7 @@ def cmd_unset(a, d):
     by = who(a)
     k = placement_key(a.what)
     if k not in d["place"]: print(f"{k}: not placed; nothing changed"); return
-    was = d["place"].pop(k); d.get("was", {}).pop(k, None); d.get("off_mode", {}).pop(k, None); save(d, by, f"unset {k} (was {was})", a.post)
+    was = d["place"].pop(k); d.get("was", {}).pop(k, None); d.get("off_mode", {}).pop(k, None); d.get("before", {}).pop(k, None); save(d, by, f"unset {k} (was {was})", a.post)
     print(f"{k.replace(':', ' ', 1)}: no longer placed (was tier {was}); " + ("a job not placed always runs" if k.startswith("job:") else "it follows its focus or the default"))
 
 

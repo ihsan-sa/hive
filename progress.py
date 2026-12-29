@@ -386,6 +386,14 @@ def waited_open(items):
         if r.get("judge"): last[r["judge"]] = r
     return [items[i] for i, r in last.items() if r.get("waited") and i in items and items[i].get("status") == "inconclusive"]
 
+WORSE_RULE_H = 24  # an agent that didn't build the change has this long to rule on a worse number; from then on list --due names it, which every keeper round reads
+
+def worse_open(items, t=None):
+    """Rows whose last word is a worse number, WORSE_RULE_H or longer ago: the change is still in, and being judged took the row off due_groups, so
+    no list named it (blind-panel-1226 R13-6: since 12-16 seven of eight were ruled on within half an hour; i0716 stood 29 h, six older ones a month)."""
+    by = iso((t or now()) - dt.timedelta(hours=WORSE_RULE_H))
+    return [e for e in items.values() if e.get("status") == "reverted-candidate" and str(e.get("judged_at") or "") <= by]
+
 def overdue(items, t=None):
     return [e for g in due_groups(items, t) for e in g]
 
@@ -596,9 +604,10 @@ def autojudge(post=True, t=None):
     out = [(e, "inconclusive" if v == "waited-worse" else v, why) for e, v, why in out]
     if bad and post:
         owner = lambda e: "@" + e["by"] if re.fullmatch(r"[a-z][0-9a-f]{4}", str(e.get("by"))) else str(e.get("by"))
-        body = ("A check says these changes made their number worse. Nothing was reverted. An agent that didn't build the change reads each one and records it with `hive improve judge ID reverted --why ...` or `held --before N --now N --why ...`; "
-                "the owner may record reverted, but not held.\n" if worse_needs_other() else
-                "A check says these changes made their number worse. Nothing was reverted; each owner decides, then records it with `hive improve judge ID reverted --why ...` or `held --before N --now N --why ...`.\n") + "\n".join(f"- {e['id']} {owner(e)}: {why}. {e.get('what', '')[:100]}" for e, why in bad)
+        by = iso((t or now()) + dt.timedelta(hours=WORSE_RULE_H))[:16] + "Z"
+        body = (f"A check says these changes made their number worse. Nothing was reverted. By {by} an agent that didn't build the change runs its check again (one reading can be noise) and records `hive improve judge ID reverted --why ...` or `held --before N --now N --why ...`; "
+                "the owner may record reverted, but not held. " if worse_needs_other() else
+                f"A check says these changes made their number worse. Nothing was reverted; by {by} each owner runs the check again (one reading can be noise), decides, and records `hive improve judge ID reverted --why ...` or `held --before N --now N --why ...`. ") + "One nobody has ruled on by then is on every keeper round's list.\n" + "\n".join(f"- {e['id']} {owner(e)}: {why}. {e.get('what', '')[:100]}" for e, why in bad)
         subprocess.run([sys.executable, "-I", str(Hive), "post", "--thread", "improve"], input=body, text=True, capture_output=True, env={**os.environ, "HIVE_NAME": "improve-judge"})
     return out
 
@@ -1189,6 +1198,9 @@ def cmd_list(a):
     if a.json and not a.due: print(json.dumps(rows, indent=1)); return
     w = waited_open(items) if a.due and not a.json else []
     if w: print("read during a long pause, waiting on a hand verdict (hive improve judge ID ...): " + ", ".join(e["id"] for e in w) + ("\n" if rows else ""))
+    b = worse_open(items) if a.due and not a.json else []
+    if b: print("read worse, no ruling in a day (hive improve show ID, then judge ID): " + ", ".join(e["id"] for e in b) + ("\n" if rows else ""))
+    if not rows and (w or b): return   # those lines are the list: "no overdue revisits" under them reads as nothing to do
     if not rows: print("no overdue revisits" if a.due else "no improvements logged yet: hive improve log --what ... --measure ... --revisit 7d"); return
     if a.due:  # one row per item: landings judged together show as one, with both changes
         groups = due_groups(items)
@@ -1378,12 +1390,15 @@ def reaped_signalled(log, posts, t0, t1):
         if bars and (str(max(bars, key=lambda b: b["at"]).get("text", "")).strip().splitlines() or [""])[-1].lower().startswith("waiting:"): n += 1
     return n
 
-# Words inside quotes are a page or a post the person is pointing at, not their report: 'a box around "... catch a broken circuit"' (11-25) was the only match 11-25..26.
-QUOTED = re.compile(r'"[^"\n]{1,300}"|\u201c[^\u201d\n]{1,300}\u201d')
+def noticed_in(posts, t0, t1, kinds=("works",)):
+    """How many of the person's posts tell of a fault of these kinds that they ran into before the hive did (core/noticed.py reads them every hour); None while too few are read."""
+    try: f = core_mod("noticed"); got = f.found(f.theirs(posts, t0, t1), kinds)
+    except Exception: return None
+    return None if got is None else len(got)
 
-def noticed_in(posts, t0, t1):
-    """How many of the person's posts tell of something not working that they ran into before the hive did (core/noticed.py reads them every hour); None while too few are read."""
-    try: f = core_mod("noticed"); got = f.found(f.theirs(posts, t0, t1))
+def chases_in(posts, t0, t1):
+    """How many of their posts ask after work they wait for, from the same reading. Until 2026-12-29 a list of words counted them: it found 9 of the 44 the model finds in 12-15 to 12-29."""
+    try: f = core_mod("noticed"); got = f.chases(f.theirs(posts, t0, t1))
     except Exception: return None
     return None if got is None else len(got)
 
@@ -1392,27 +1407,15 @@ def board_in(posts, t0, t1):
     person = [p for p in ps if p.get("from") == "person"]
     return len(ps), len(person), noticed_in(posts, t0, t1)
 
-# The Measure's "chase posts a day": a short person post asking after work it waits for ("hello??", "Done yet?", "is our switch done?").
-# Hand-read 12-10..12-17 (projects/hive-meta/person.md "Chase posts"): 10 matches, 7 real; bare "anyone" was 1 of 1 noise (a new topic), so only "anyone there".
-CHASE = re.compile(r"^\s*(?:hello|hi|hey|yo|ping)?\s*\?+\s*$|\bhello\?|\?\?|\banyone there\b|\bany (?:update|news|progress)\b|\bstatus\?|nothing (?:happen|is happen|changed)|\bstill (?:not|no|waiting|nothing|broken|missing|isn|doesn)\b|\bare you (?:there|working|on it|alive)\b|what.s (?:going on|happening)\b|\bwhere (?:are we|is it)\b|\bstill there\b|\bdone yet\b|\byet\?|\bwhere (?:we|are we) at\b|\bis (?:the|our|it|this) [\w ,-]{0,40}\bdone\b|why (?:are|is) (?:these|this|it|they) (?:waiting|not)|^\s*ugh\b", re.I)
-
-def is_chase(p):
-    """A post of the person's that chases: under 200 characters once quotes are removed, not a relay."""
-    if p.get("from") != "person" or p.get("relay_of"): return False
-    t = QUOTED.sub(" ", str(p.get("text", ""))).strip()
-    return len(t) < 200 and bool(CHASE.search(t))
-
-def chases_in(posts, t0, t1): return sum(is_chase(p) for p in posts if t0 <= p.get("at", "") <= t1)
-
 UNHAPPY_D = 14   # days: a week holds too few of the person's posts to show a fall by a third
 def unhappy_pct(posts, t1):
     """Of the person's posts in the two weeks before t1, whatever span the report has: the share that tells of a fault of any kind, their own words "it's still wrong"
-    included, or chases. It reads the whole system. Never judge one change by it. None while too few of the posts are read."""
+    included, or asks after work they wait for. It reads the whole system. Never judge one change by it. None while too few of the posts are read."""
     t0, t1 = iso(t1 - dt.timedelta(days=UNHAPPY_D)), iso(t1)
-    try: f = core_mod("noticed"); ps = f.theirs(posts, t0, t1); got = f.found(ps, f.KINDS)
+    try: f = core_mod("noticed"); ps = f.theirs(posts, t0, t1); got, asks = f.found(ps, f.KINDS), f.chases(ps)
     except Exception: return None
-    if got is None or not ps: return None
-    return round(100.0 * len({p["id"] for p, _ in got} | {p["id"] for p in ps if is_chase(p)}) / len(ps), 1)
+    if got is None or asks is None or not ps: return None
+    return round(100.0 * len({p["id"] for p, _ in got + asks}) / len(ps), 1)
 
 AGENT = re.compile(r"[a-z][0-9a-f]{4}")
 
@@ -1445,7 +1448,19 @@ def reply_s(posts, t0, t1):
             break
     return sorted(out.values())
 
-def pct(xs, f): return round(xs[min(len(xs) - 1, int(len(xs) * f))]) if xs else None
+def done_min(posts, t0, t1):
+    """Minutes from each post of the person's to the end of the run that did what it asked, over the runs graded in the window, shortest first.
+    Their first reply can be "taking this"; this is the wait for the work. A run graded twice counts once, by its last grade."""
+    rows = {r["key"]: r for r in jsonl(HOME / "outcomes.jsonl") if r.get("key")}
+    done = [r for r in rows.values() if r.get("from") == "person" and r.get("grade") == "delivered" and t0 <= r.get("at", "") <= t1]
+    ids, out = {r.get("post") for r in done}, []
+    sent = {p["id"]: p for p in posts if p.get("from") == "person" and p.get("id") in ids}
+    for r in done:
+        try: out.append((dt.datetime.fromisoformat(r["ended"]).timestamp() - dt.datetime.fromisoformat(sent[r["post"]]["at"]).timestamp()) / 60)
+        except (KeyError, TypeError, ValueError): continue
+    return sorted(out)
+
+def pct(xs, f, digits=None): return round(xs[min(len(xs) - 1, int(len(xs) * f))], digits) if xs else None
 
 def watchdog_trips(t_from):
     """(key, t) per watchdog trip since t_from. From ~/.hive/watchdog-trips.jsonl (one row per trip, since 12-12) when it reaches back that far,
@@ -1606,14 +1621,14 @@ def indep_review(e):
 def window(t0, t1, log, posts, items):
     runs, failed, reaped, limited = runs_in(log, t0, t1)
     nposts, nperson, noticed = board_in(posts, t0, t1)
-    rs = reply_s(posts, t0, t1)
+    rs, ds = reply_s(posts, t0, t1), done_min(posts, t0, t1)
     landed = [e for e in items.values() if t0 <= e.get("at", "") <= t1]
     judged = [e for e in items.values() if t0 <= e.get("judged_at", "") <= t1 and e.get("judged_by") != "late-check" and e.get("status") not in CLOSING]
     rsi = [r for r in jsonl(RSI_LEDGER) if t0 <= r.get("at", "") <= t1]
     w = {"from": t0, "to": t1, "runs": runs, "runs_failed": failed, "runs_reaped": reaped, "runs_reaped_signalled": reaped_signalled(log, posts, t0, t1), "runs_reaped_repeat": reaped_repeat(log, t0, t1), "runs_moved": events_in(log, t0, t1, "reaped") - reaped, "runs_limited": limited, "runs_login_rejected": events_in(log, t0, t1, "login_rejected"), "runs_woken": events_in(log, t0, t1, "woken"),
          "fail_pct": round(100.0 * failed / runs, 1) if runs else 0.0,
-         "posts": nposts, "person_posts": nperson, "person_noticed_first": noticed, "person_chases": chases_in(posts, t0, t1), "watchdog_trips": watchdog_in(t0, t1), "watchdog_repeat": watchdog_repeat_in(t0, t1),
-         "person_reply_p50_s": pct(rs, 0.5), "person_reply_p90_s": pct(rs, 0.9), "person_replies": len(rs),
+         "posts": nposts, "person_posts": nperson, "person_noticed_first": noticed, "person_looks": noticed_in(posts, t0, t1, ("looks",)), "person_way": noticed_in(posts, t0, t1, ("way",)), "person_chases": chases_in(posts, t0, t1), "watchdog_trips": watchdog_in(t0, t1), "watchdog_repeat": watchdog_repeat_in(t0, t1),
+         "person_reply_p50_s": pct(rs, 0.5), "person_reply_p90_s": pct(rs, 0.9), "person_replies": len(rs), "person_done_p50_min": pct(ds, 0.5, 1), "person_done_p90_min": pct(ds, 0.9, 1), "person_done_runs": len(ds),
          "keeper_rounds": events_in(log, t0, t1, "keeper"), "improve_rounds": events_in(log, t0, t1, "improve"),
          "improvements_landed": len(landed), "improvements_judged": len(judged), "improvements_sized": sum(1 for e in landed if e.get("check") and e.get("gain") is not None and not e.get("unsized")), "reviews_independent": sum(1 for e in landed if indep_review(e)), **for_you_numbers(posts, t0, t1),
          "held": sum(1 for e in judged if e.get("status") == "held"), "reverted": sum(1 for e in judged if e.get("status") == "reverted"),
@@ -1643,9 +1658,9 @@ def kb_numbers(t0, t1):
     # kb_finds counts every search, tests and bursts too (2026-11-15: 407, of which 342 were one tester's replay); kb_finds_counted is what kb_find_read_pct divides by (63).
     return {"kb_finds": x["finds"], "kb_finds_counted": x["finds_logged"], "kb_find_read_pct": x["find_read_pct"], "kb_dead_find_pct": x["find_dead_pct"], "kb_recall_injections": x["recalls"], "kb_recall_opened_pct": x["recall_opened_pct"], "kb_misses_explicit": x["misses"], "kb_miss_candidates": x["candidates"]}
 
-LOWER_IS_BETTER = {"fail_pct", "person_unhappy_pct_14d", "runs_reaped", "runs_reaped_repeat", "person_noticed_first", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_overdue", "projects_unmeasured", "asks_orphaned", "leftovers_orphaned", "asks_stale", "asks_unowned", "leftovers_unowned", "asks_oldest_open_d", "artifacts_stale", "outcomes_silent", "outcomes_nothing", "outcomes_intent_only", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "person_asks", "summary_flagged", "needs_gap"}
-NEUTRAL = {"decided_lines", "reversals_per_100", "kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "model_steps_up", "model_steps_down", "runs", "runs_woken", "person_replies", "keeper_rounds", "improve_rounds", "core_commits", "rsi_rounds", "reverted", "spend_usd", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "outcomes_graded", "followup_misses"}  # activity and cost: context, not a score (the person: don't ration work for pace)
-HEADLINE = ["person_unhappy_pct_14d", "kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "runs", "model_steps_up", "model_steps_down", "fail_pct", "runs_reaped", "runs_reaped_signalled", "runs_reaped_repeat", "runs_woken", "person_noticed_first", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_landed", "improvements_judged", "improvements_sized", "reviews_independent", "held", "reverted",
+LOWER_IS_BETTER = {"fail_pct", "person_unhappy_pct_14d", "runs_reaped", "runs_reaped_repeat", "person_noticed_first", "person_looks", "person_way", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "person_done_p50_min", "person_done_p90_min", "runs_limited", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_overdue", "projects_unmeasured", "asks_orphaned", "leftovers_orphaned", "asks_stale", "asks_unowned", "leftovers_unowned", "asks_oldest_open_d", "artifacts_stale", "outcomes_silent", "outcomes_nothing", "outcomes_intent_only", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "person_asks", "summary_flagged", "needs_gap"}
+NEUTRAL = {"decided_lines", "reversals_per_100", "kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "model_steps_up", "model_steps_down", "runs", "runs_woken", "person_replies", "person_done_runs", "keeper_rounds", "improve_rounds", "core_commits", "rsi_rounds", "reverted", "spend_usd", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "outcomes_graded", "followup_misses"}  # activity and cost: context, not a score (the person: don't ration work for pace)
+HEADLINE = ["person_unhappy_pct_14d", "kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "runs", "model_steps_up", "model_steps_down", "fail_pct", "runs_limited", "runs_reaped", "runs_reaped_signalled", "runs_reaped_repeat", "runs_woken", "person_noticed_first", "person_looks", "person_way", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "person_done_p50_min", "person_done_p90_min", "person_done_runs", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_landed", "improvements_judged", "improvements_sized", "reviews_independent", "held", "reverted",
             "improvements_overdue", "reviews_independent", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "decided_lines", "reversals_per_100", "person_asks", "summary_flagged", "needs_gap", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "asks_orphaned", "leftovers_orphaned", "asks_stale", "outcomes_intent_only", "asks_unowned", "leftovers_unowned", "asks_done", "asks_oldest_open_d", "outcome_delivered_pct", "followup_closed_pct", "followup_misses", "outcomes_silent", "outcomes_nothing", "outcomes_graded", "rsi_rounds", "rsi_wins", "keeper_rounds", "improve_rounds", "core_commits", "projects_unmeasured", "artifacts_stale", "spend_usd"]
 
 def scoreboard(since):
@@ -1716,7 +1731,7 @@ def asks_done_in(t0, t1):
 
 # A percentile over a handful of samples moves on one slow reply (person_reply_p90_s 80 -> 111 on 4 replies, 12-18):
 # under MIN_SAMPLE in either window it is shown but neither better nor worse, and the keeper doesn't pick it.
-SAMPLE = {"person_reply_p50_s": "person_replies", "person_reply_p90_s": "person_replies"}
+SAMPLE = {"person_reply_p50_s": "person_replies", "person_reply_p90_s": "person_replies", "person_done_p50_min": "person_done_runs", "person_done_p90_min": "person_done_runs"}
 MIN_SAMPLE = 10
 
 def thin(k, cur, prev):

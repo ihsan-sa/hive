@@ -473,7 +473,7 @@ export default {
   "in the last week": "nell'ultima settimana",
   "the focuses": "i focus",
   // ui/preview.js: what kind of file is open, and the page's name
-  "3D model": "Modello 3D", "Designs": "Progetti tecnici", "Schematic": "Schema elettrico", "Gerbers": "Gerber", "Gerber file": "File Gerber", "Gerber job": "File di lavoro Gerber", "Chip layout": "Layout del chip", "KiCad design": "Progetto KiCad", "Traces": "Tracce",
+  "3D model": "Modello 3D", "Designs": "Progetti tecnici", "Schematic": "Schema elettrico", "Gerbers": "Gerber", "Gerber file": "File Gerber", "Gerber job": "File di lavoro Gerber", "Chip layout": "Layout del chip", "Traces": "Tracce",
 
   __patterns: [
 

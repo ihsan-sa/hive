@@ -4,6 +4,7 @@
 // A plain post costs what it always did: maths, footnotes and fences build only light placeholders; js/rich/ draws them near the screen.
 import { h, morph, copyText, tr, lit } from "../core/dom.js";
 import { icon } from "./icons.js";
+import { FOLDER, kindIcon } from "./filekind.js";
 import { S } from "../core/store.js";
 import { threadHref, postHref, chatAddress } from "../core/router.js";
 import { threadTitle, labelCodes, agentLabel, isAgent } from "../core/model.js";
@@ -72,10 +73,10 @@ function bare(to, base) {
   return !p ? "" : PIC.test(p) ? picture(p, "", () => attach(p, false, [name])) : attach(p, false, [name]);
 }
 function attach(path, folder, kids) {
-  const name = path.split("/").pop(), zip = folder || /\.zip$/i.test(name), k = !folder && KBREF.exec(path);
+  const name = path.split("/").pop(), zip = folder || /\.zip$/i.test(name), k = !folder && KBREF.exec(path), pic = () => kindIcon(folder ? FOLDER : name);
   const dl = "/api/kb/download?path=" + encodeURIComponent(path), as = zip ? name.replace(/\.zip$/i, "") + ".zip" : name;
   return h("span", { class: "md-att", "data-kind": folder ? "folder" : zip ? "zip" : "file" },
-    k ? kbRef(path, icon("file"), h("span", null, ...kids)) : h("span", { class: "md-att-n", title: path }, icon(folder ? "folder" : zip ? "archive" : "file"), h("span", null, ...kids)),
+    k ? kbRef(path, pic(), h("span", null, ...kids)) : h("span", { class: "md-att-n", title: path }, pic(), h("span", null, ...kids)),
     h("a", { class: "md-att-dl", href: dl, download: as, title: "Download " + as + (zip ? " (text with secrets hidden)" : ""), "aria-label": "Download " + as }, icon("download")));
 }
 // A quote in a note (a prompt to paste, PROMPTS.md): a Copy button copies its text as written, without the "> ".
@@ -215,6 +216,7 @@ function run(s, ms) {
     else if (m[5] != null && !m[4]) node = bare(raw(m[5], ms), base);
     else if (m[5] != null && /^#docs\/[\w.-]+$/.test(m[5])) node = h("a", { class: "ref", "data-kind": "doc", "data-pv-key": "doc:" + m[5].slice(6), href: m[5], title: "Open the document " + m[5].slice(6) }, icon("doc"), run(m[4], ms));   // the chat opens it in the side panel (ui/preview.js)
     else if (m[5] != null && m[5][0] === "#" && chatTo(m[5])) node = chatLink(chatTo(m[5]), () => run(m[4], ms));
+    else if (m[5] != null && !anchors && !inLink && m[5][0] === "#" && pageRefs.has(m[5].slice(1)) && pageRefs.get(m[5].slice(1))("")) { inLink = true; try { node = h("a", { class: "ref", "data-kind": "page", href: m[5], title: pageRefs.get(m[5].slice(1))("") }, run(m[4], ms)); } finally { inLink = false; } }   // [Orders](#orders)
     else if (m[5] != null && anchors && m[5][0] === "#") node = here(m[5].slice(1), run(m[4], ms));
     else if (m[5] != null && base && !/^https?:\/\//.test(m[5])) { const to = raw(m[5], ms), p = under(base, to); node = p && m[0][0] === "!" && PIC.test(p) ? picture(p, m[4], () => attach(p, false, run(m[4], ms))) : p ? attach(p, /\/$/.test(to) || !/\.[A-Za-z0-9]{1,8}$/.test(p), run(m[4], ms)) : run(m[4], ms); }
     else if (m[5] != null && !/^(?:https?:\/\/|#)/.test(m[5])) node = ownLink(m[5], m[4], ms) || m[0];

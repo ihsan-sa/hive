@@ -59,6 +59,10 @@ const SELF = {
   "Your signed No was sent.": "Il tuo No firmato è stato inviato.",
   "Your signed Yes was sent. The request closes once it's read.": "Il tuo Sì firmato è stato inviato. La richiesta si chiude appena viene letto.",
   __patterns: [
+    [/^(\d+) match(?:es)? in (\d+) (conversation|thread)s?(, older messages missing|, still loading older messages)?$/, (_, n, m, w, x) => `${n} ${n === "1" ? "risultato" : "risultati"} in ${m} ${w === "thread" ? "thread" : m === "1" ? "conversazione" : "conversazioni"}` + (!x ? "" : x === ", older messages missing" ? ", mancano i messaggi più vecchi" : ", sto ancora caricando i messaggi più vecchi")],   // the search list's first row (views/comms.js)
+    [/^Older messages didn't load, so anything from before (.+) may be missing here\.$/, "I messaggi più vecchi non si sono caricati, quindi qui può mancare ciò che precede $1."],
+    [/^Couldn't refresh the (projects|focuses)\. What you see is from (.+)\.$/, (_, w, t) => `${w === "projects" ? "Impossibile aggiornare i progetti." : "Impossibile aggiornare i focus."} Quello che vedi risale a ${t}.`],
+    [/^Showing the ones since (.+)\. Trying again every few minutes\.$/, "Ecco quelli da $1 in poi. Riprovo ogni pochi minuti."],
     [/^(1) job running$/, "$1 lavoro in corso"],
     [/^(\d+) jobs running$/, "$1 lavori in corso"],
     [/^(1) job running: show them$/, "$1 lavoro in corso: mostralo"],
@@ -80,5 +84,13 @@ const SELF = {
   "Your requests on hold": "Le tue richieste in sospeso",
   "Nothing new is blocked on you": "Niente di nuovo è bloccato da te",
   "1 wants your thoughts": "1 vuole il tuo parere",
+  // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7
+  "Nothing in the messages that loaded. The older ones are missing.": "Niente nei messaggi caricati. Mancano quelli più vecchi.",
+  "Older messages are missing": "Mancano i messaggi più vecchi",
+  "Older messages didn't load.": "I messaggi più vecchi non si sono caricati.",
+  "Older activity didn't load.": "L'attività più vecchia non si è caricata.",
+  "Trying again every few minutes.": "Riprovo ogni pochi minuti.",
+  "Couldn't refresh the projects.": "Impossibile aggiornare i progetti.",
+  "Couldn't refresh the focuses.": "Impossibile aggiornare i focus.",
 };
 export default SELF;

@@ -8,11 +8,12 @@ import { can, jget, post } from "../core/store.js";
 import { href, go } from "../core/router.js";
 import { ago } from "../core/format.js";
 import { button, empty, list, pageHeader, needFull, staleNote, seg } from "../ui/kit.js";
-import { icon } from "../ui/icons.js";
+import { fileKind, kindIcon } from "../ui/filekind.js";
 import { chatPlace } from "./comms.js";
 import { viewer, poll as pollDoc, leave as leaveDoc } from "../ui/docviewer.js";
 import { writer, writerLeave } from "../ui/writer.js";
 
+const PDF = fileKind("a.pdf");   // what the library holds
 const D = { list: null, err: null, asked: false, q: "", write: null, wErr: null, noWrite: false, found: null, foundQ: "", newOpen: false, newKind: "md", newErr: null, busy: false };
 const loadList = async ctx => {
   const [a, b] = await Promise.allSettled([jget("/api/docs"), D.noWrite ? Promise.resolve(null) : jget("/api/write")]);
@@ -64,14 +65,14 @@ function listPage(ctx) {
   const known = new Set(D.write ? D.write.docs.map(d => d.path) : []);
   const found = D.found && D.foundQ === D.q.trim() ? D.found.files.filter(f => !known.has(f.path)) : [];
   const wrows = mine.map(d => ({
-    key: "w:" + d.path, lead: icon("doc"), title: d.title || d.path.split("/").pop(),
-    sub: [d.kind === "tex" ? "LaTeX" : "Markdown", d.path, d.versions ? d.versions + (d.versions === 1 ? " version" : " versions") : null].filter(Boolean).join(" · "),
+    key: "w:" + d.path, lead: kindIcon(d.path), title: d.title || d.path.split("/").pop(),
+    sub: [fileKind(d.path).word, ` · ${d.path}`, d.versions ? [" · ", d.versions + (d.versions === 1 ? " version" : " versions")] : null],
     meta: d.changed ? ago(d.changed * 1000) : "", href: href("docs", "w/" + d.path),
   }));
   const docs = D.list ? D.list.docs.filter(d => has(d.title + " " + d.id)) : [];
   const rows = docs.map(d => ({
-    key: d.id, lead: icon("doc"), title: d.title,
-    sub: `${d.id} · revision ${d.rev === "next" ? "new, being filed" : d.rev}` + (d.drafts ? ` · ${d.drafts} not sent` : "") + (d.open ? ` · ${d.open} with the agent` : ""),
+    key: d.id, lead: kindIcon(PDF), title: d.title,
+    sub: [PDF.word, " · ", `${d.id} · revision ${d.rev === "next" ? "new, being filed" : d.rev}` + (d.drafts ? ` · ${d.drafts} not sent` : "") + (d.open ? ` · ${d.open} with the agent` : "")],
     meta: ago(d.at * 1000), href: href("docs", d.id),
   }));
   return h("div", { class: "page", "data-width": "narrow", "data-key": "docs" },
@@ -87,7 +88,7 @@ function listPage(ctx) {
       list(wrows, { empty: q ? "Nothing in Writing matches." : "Nothing here yet. New starts a document; Find opens a Markdown or LaTeX file you already have." }),
       found.length ? h("div", { class: "dl-found", "data-key": "found" },
         h("p", { class: "meta" }, "Other files under home that match"),
-        list(found.slice(0, 12).map(f => ({ key: "f:" + f.path, lead: icon("doc"), title: f.path.split("/").pop(), sub: f.path,
+        list(found.slice(0, 12).map(f => ({ key: "f:" + f.path, lead: kindIcon(f.path), title: f.path.split("/").pop(), sub: [fileKind(f.path).word, ` · ${f.path}`],
           meta: button("Open", () => addFile(ctx, f.path), { size: "s", kind: "quiet", title: "Add it to Writing and open it" }) })))) : null),
     D.list ? h("section", { class: "dl-sec", "data-key": "sec-l" },
       D.noWrite ? null : h("h2", { class: "dl-h" }, "Library"),

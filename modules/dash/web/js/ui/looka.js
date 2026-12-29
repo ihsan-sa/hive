@@ -102,6 +102,17 @@ function tuck() {
   d.setAttribute("data-la-tuck", ""); clearTimeout(tucked);
   tucked = setTimeout(() => { for (const t of ["pointermove", "pointerdown"]) addEventListener(t, off, true); }, 300);
 }
+/** A press on something that lay over the list's own button (the whiteboard's Done) leaves the pointer resting on that button, and the list
+ *  would slide out over the page. Held in until the pointer has left that corner, or the button itself is clicked. */
+const inCorner = e => e.clientX < 64 && e.clientY < 64;   // .la-peekb with room round it (css/look-a.css)
+if (typeof window !== "undefined") addEventListener("click", e => {
+  if (!e.detail || !inCorner(e) || !lookA() || laPhone() || !e.target.closest || e.target.closest(".cm")) return;   // detail 0: a key or a script, not a pointer. In .cm: the page itself, nothing lay over it
+  const d = document.documentElement, on = ["pointermove", "pointerdown", "keydown", "click"];
+  const off = m => {   // not on the button's pointerdown: the list would slide in under the pointer and take the click
+    if (m.type === "keydown" ? m.key !== "Tab" : m.type === "click" ? !m.target.closest?.(".la-peekb") : inCorner(m)) return;
+    d.removeAttribute("data-la-tuck"); for (const t of on) removeEventListener(t, off, true); };
+  d.setAttribute("data-la-tuck", ""); for (const t of on) addEventListener(t, off, true);
+}, true);
 
 /** The sidebar's top: its toggle and the wordmark, New chat, and the one line on what waits on the person. */
 export function sideTop(ctx, sideBtn) {

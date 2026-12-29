@@ -421,7 +421,7 @@ sudo apt install unattended-upgrades && sudo dpkg-reconfigure -plow unattended-u
 
 An independent review tried to break out of the sandbox and found no way out, but it was one model, one pass of about 15 minutes. The checks against script injection and cross-site requests were read in the code, not attacked in a live browser. The web app, installer and update path have had one security read, by the agents that build the Hive and not by anyone outside. It read the code and ran none of it.
 
-Our own test installs have run on clean Ubuntu 22.04, 24.04 and 26.04, Debian 12, Fedora, Arch, openSUSE Tumbleweed and Rocky Linux 9, and over a real old Hive on Linux and Windows Server 2025. They used a stand-in for Claude, with no real sign-in and no browser on the pages. Other people also run the Hive on Linux, Windows and Mac. The Hives that send reports tell us only a little, like their version and whether an agent has started. These we haven't run or seen:
+Our own test installs have run on clean Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, Fedora, Arch, openSUSE Tumbleweed and Rocky Linux 9, and over a real old Hive on Linux and Windows Server 2025. They used a stand-in for Claude, with no real sign-in and no browser on the pages. Other people also run the Hive on Linux, Windows and Mac. The Hives that send reports tell us only a little, like their version and whether an agent has started. These we haven't run or seen:
 
 - A person signing in to Claude in the app, watched from start to finish on a clean machine. Agents have started on other people's Hives on Linux, Windows and Mac, but the reports don't say how the sign-in went.
 - Real Claude Code in the sandbox on Ubuntu 22.04.

@@ -1,10 +1,11 @@
 // Mail: the Hive's mail, read-only. Owner-only (`files` right). Bodies are untrusted: plain text nodes, nothing is linked or loaded.
 // the other role addresses. An outward email that waits has the Outbox's own Approve and Reject under it; approving still ends on root's card. Owner-only (`files` right). Bodies are untrusted: plain text nodes, nothing is loaded; a web address is a link that shows the address itself (ui/weblink.js).
-import { h } from "../core/dom.js";
+import { h, lit } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
 import { ago, LOC } from "../core/format.js";
 import { empty, list, pageHeader, needFull } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
+import { fileKind, kindIcon } from "../ui/filekind.js";
 import { linked, plainUrl, shortUrl, webLink } from "../ui/weblink.js";
 import { markMailSeen } from "../core/mailnew.js";
 import { chatPlace } from "./comms.js";
@@ -54,7 +55,7 @@ export default chatPlace("mail", {
     if (lookA()) return reader(ctx, d);
     // Look A: no lead sentence (it is the title's hover), no chevrons, held mail in one quiet line under the list, attachments as plain names.
     const a = lookA(), items = d.items || [], held = a ? items.filter(m => m.held).length : 0;
-    const att = fs => (fs || []).length ? (a ? h("ul", { class: "mail-att" }, fs.map(f => h("li", null, f.name, f.size != null ? h("span", null, kb(f.size)) : null)))
+    const att = fs => (fs || []).length ? (a ? h("ul", { class: "mail-att" }, fs.map(f => h("li", null, lit(f.name), h("span", null, fileKind(f.name).word, f.size != null ? [" · ", kb(f.size)] : null))))
       : h("p", { class: "meta" }, "Attachments (names only): ", fs.map(f => f.name + (f.size != null ? ` (${kb(f.size)})` : "")).join(", "))) : null;
     const when = t => t ? ago(Date.parse(t)) : "";
     const rows = items.filter(m => !(a && m.held)).map(m => {
@@ -130,7 +131,7 @@ function reader(ctx, d) {
       field("Date", x.at ? h("span", null, full(x.at), " · ", ago(Date.parse(x.at))) : m.date || ""),   // "just now" its own text, so the language table finds it
       field("Status", unsent(x) ? h("span", null, x.state, " · ", h("a", { href: "#outbox" }, "Open in Outbox")) : status(x))),
     h("pre", { class: "mail-body mr-body" }, bodyOf(x)),
-    (x.attachments || []).length ? h("ul", { class: "mr-att", "aria-label": "Attachments" }, x.attachments.map(f => h("li", null, icon("attach"), h("span", null, f.name), f.size != null ? h("span", { class: "mr-kb" }, kb(f.size)) : null))) : null,
+    (x.attachments || []).length ? h("ul", { class: "mr-att", "aria-label": "Attachments" }, x.attachments.map(f => h("li", null, kindIcon(f.name), h("span", null, lit(f.name)), h("span", { class: "mr-kb" }, fileKind(f.name).word, f.size != null ? [" · ", kb(f.size)] : null)))) : null,
     actsFor(x, m, ctx));
   const readPane = shown ? h("section", { class: "mr-read", "aria-label": "Email", "data-key": "mr:" + shown.id },
     h("a", { class: "mr-back", href: boxHref(cur.key) }, icon("chevron-left"), cur.key ? cur.name : "Mail"),

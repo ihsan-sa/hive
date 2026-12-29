@@ -30,6 +30,7 @@ PROJECTS = D.HOME / "projects"
 KEEP = D.CACHE / "designs"      # what was read of each repo's history
 MODEL = (".step", ".stp", ".glb", ".3mf", ".stl", ".obj")   # best first, for the one to open
 CHIP = (*chipfile.SUFFIX, ".oas")
+OBJECT = re.compile(r"\.(?:c|cc|cpp|cxx|c\+\+|s|asm|ino|rs)\.obj$|(^|/)CMakeFiles/", re.I)   # what a compiler leaves in a build folder: main.c.obj ends like a 3D model and is none
 PLOT = (".png", ".svg", ".jpg", ".jpeg", ".webp", ".csv", ".vcd", ".raw")
 SPAR = re.compile(r"\.s\d+p$", re.I)
 EXTS = (*D.KICAD, *MODEL, *CHIP, *PLOT, ".pdf")
@@ -78,7 +79,7 @@ def group(paths, names=lambda ps: {}):
     """[{kind, name, home, main, files, more, fold}] for a repo's paths. files: what makes a version of it; more: {drawings, pictures, results}
     found beside it; home: the folder it has to itself. fold: a trial, test or scratch copy, listed under `of`, the design around it.
     names(paths) gives {path: the sheet files that schematic names} (_names)."""
-    paths = [p for p in paths if not re.search(r"(^|/)(_autosave-|~\$|\.)[^/]*$", p)]
+    paths = [p for p in paths if not re.search(r"(^|/)(_autosave-|~\$|\.)[^/]*$", p) and not OBJECT.search(p)]
     at = {}
     for p in paths:
         d, _, n = p.rpartition("/"); at.setdefault(d, []).append(n)
@@ -289,7 +290,7 @@ def families(fresh=False):
     here = {p for f in v.values() for p in f["trees"].values()}
     with _L:
         _FAM.update(t=time.monotonic(), v=v)
-        for kept, by_ in ((_IDX, here), (_NEW, here), (_HIST, by), (PAPERS.idx, here), (PAPERS.new, here), (PAPERS.hist, by), (_DOCS, v), (_PACK, by), (_OUT, v), (_READS, v), (_BEHIND, v)):   # nothing is kept for what is gone
+        for kept, by_ in ((_IDX, here), (_NEW, here), (_HIST, by), (PAPERS.idx, here), (PAPERS.new, here), (PAPERS.hist, by), (_DOCS, v), (_PACK, by), (_OUT, v), (_READS, v), (_BEHIND, v), (_LEFT, v)):   # nothing is kept for what is gone
             for k in [k for k in kept if k not in by_]: del kept[k]
         for k in [k for k, l in _LOCKS.items() if k not in v and not l.locked()]: del _LOCKS[k]
     return v
@@ -350,6 +351,16 @@ def docs_of(rel):
     if str(rel).startswith("files/"): return ["file:" + str(rel)[6:]]
     c = canon(rel)
     return [f"path:projects/{n}/{p}" for p in dict.fromkeys((_beside_latest(*c), c[1])) for n in c[0]["trees"]] if c else []
+
+
+HOUSE = {"thread-status", "keeper", "improve", "watchdog", "side", "tidy", "starter"}   # nobody answers a comment there
+def chat_of(rel):
+    """The chat of the agent who last changed a design's folder, in any of its copies, else the folder above it. "" when no edit says."""
+    at = list(dict.fromkeys(x[5:].rsplit("/", 1)[0] for x in docs_of(rel) if x.startswith("path:projects/")))
+    for fs in (at, [u for u in (a.rsplit("/", 1)[0] for a in at) if u.count("/") >= 2]):
+        near = [x for a in fs for x in D._touched(a) if x[2] and x[2] not in HOUSE]
+        if near: return max(near)[2]
+    return ""
 
 
 def newest(rel):
@@ -519,17 +530,73 @@ def _untracked(name, tree, repo=True, kind=FILES):
         out = _walk(tree, kind=kind)
         with _L: kind.new[tree] = (time.monotonic(), out)
         return out
-    rec = D._touched("projects/" + name)
-    try: busy = max(rec[-1][0] if rec else 0, tree.stat().st_mtime) > time.time() - RECENT
-    except OSError: busy = False
     out = {}
-    if busy:
-        try: out = {p: None for p in D._git(tree, "ls-files", "-o", "--exclude-standard", "-z", "--", *kind.spec, timeout=20, walk=True).decode("utf-8", "surrogateescape").split("\0") if p}
+    if _worked(name, tree) > time.time() - RECENT:
+        try: out = dict.fromkeys(_unknown(tree, kind))
         except TROUBLE: pass
-        if len(out) > 4000: out = {}
     out = {**out, **(_sheets(tree) if kind is PAPERS else {**_runs(tree), **_built(tree, {**_index(tree), **out})})}
     with _L: kind.new[tree] = (time.monotonic(), out)
     return out
+
+
+def _worked(name, tree):
+    """When somebody last worked in a copy: its last touch, or when its folder last changed."""
+    rec = D._touched("projects/" + name)
+    try: return max(rec[-1][0] if rec else 0, tree.stat().st_mtime)
+    except OSError: return 0
+
+
+def _unknown(tree, kind=FILES):
+    """The files in a copy that git doesn't know and wasn't told to ignore; none of them when there are over 4000: nobody made those by hand."""
+    out = [p for p in D._git(tree, "ls-files", "-o", "--exclude-standard", "-z", "--", *kind.spec, timeout=20, walk=True).decode("utf-8", "surrogateescape").split("\0") if p and not OBJECT.search(p)]
+    return out if len(out) <= 4000 else []
+
+
+# A board can be drawn, left and never committed. Git is asked for such files in every copy, but in one nobody has worked in for RECENT only once a day and
+# behind the page: over the 60 copies of a big project it takes half a minute. What it said is on disk, so a restart asks nothing again.
+LEFT, _LEFT, _ASKING, _ASK = KEEP / "left", {}, set(), threading.Lock()
+
+
+def _part_of(p):
+    """(The folder of the design a file is part of, its kind), near enough, from its path alone."""
+    *ps, n = p.lower().split("/")
+    while len(ps) > 1 and ps[-1] in PLAIN: ps.pop()
+    return "/".join(ps), next((i for i, e in enumerate((D.KICAD, MODEL, CHIP)) if n.endswith(e)), 3)
+
+
+def _left(name, fam, copies):
+    """{copy: [files git doesn't know]} of the copies nobody has worked in lately, as last asked. What is due is asked again behind the page (_ask_left)."""
+    with _L: kept = _LEFT.get(name)
+    if kept is None:
+        try: kept = {n: v for n, v in json.loads(_list(name, LEFT).read_text()).items() if isinstance(v["t"], (int, float)) and isinstance(v["at"], str) and isinstance(v["files"], list) and all(isinstance(p, str) for p in v["files"])}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError): kept = {}
+        with _L: _LEFT[name] = kept
+    now = time.time(); at = {n: w for n in copies if (w := _worked(n, fam["trees"][n])) <= now - RECENT}
+    due = [n for n, w in at.items() if n not in kept or kept[n]["at"] != str(fam["trees"][n]) or not max(w, now - DAY) < kept[n]["t"] <= now]
+    with _L: go = bool(due) and name not in _ASKING; go and _ASKING.add(name)
+    if go:
+        try: threading.Thread(target=_ask_left, args=(name, fam, due), daemon=True).start()
+        except RuntimeError:   # the machine has no thread to give: the next read asks
+            with _L: _ASKING.discard(name)
+    return {n: kept[n]["files"] for n in at if n in kept and kept[n]["at"] == str(fam["trees"][n])}
+
+
+def _ask_left(name, fam, due):
+    """Asks git in these copies, one at a time for the whole app, and writes down what it said."""
+    try:
+        with _ASK:
+            got, bad = {}, 0
+            for n in due:
+                t, at = time.time(), str(fam["trees"][n])
+                try: got[n] = {"t": t, "at": at, "files": _unknown(fam["trees"][n])}
+                except TROUBLE:   # what it said before stands, and it is asked again in an hour. After three the other projects get their turn: the next read asks the rest.
+                    was = _LEFT.get(name, {}).get(n, {}); got[n] = {"t": t - DAY + 3600, "at": at, "files": was["files"] if was.get("at") == at else []}; bad += 1
+                    if bad == 3: break
+            with _L: kept = _LEFT[name] = {n: v for n, v in {**_LEFT.get(name, {}), **got}.items() if n in fam["trees"]}
+            try: LEFT.mkdir(parents=True, exist_ok=True); f = _list(name, LEFT); tmp = f.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp"); tmp.write_text(json.dumps(kept)); tmp.replace(f)
+            except OSError: pass
+    finally:
+        with _L: _ASKING.discard(name)
 
 
 def _runs(tree):
@@ -772,7 +839,7 @@ def _next(name, d, xs, src, merged, idx, blobs, mg, fam):
 
 def _gather(fam, kind=FILES):
     """What is read of all of a project's copies: (copies with their commits, the merged branch, {copy: (files git knows, new files)}, _history(), the merged
-    branch with its files, the names of what couldn't be read, every path)."""
+    branch with its files, the names of what couldn't be read, every path, the layouts left uncommitted whose schematic git has: each is a design beside that schematic)."""
     repo = bool(fam["repos"]); src, mg = _sources(fam); trees = fam["trees"]; why = None
     # A damaged copy or repo is left out, and the others are shown. Only when nothing can be read does it say why.
     def one(s):
@@ -794,7 +861,16 @@ def _gather(fam, kind=FILES):
     if why and not src and not merged: raise RuntimeError("this project can't be read: " + str(why)[:200])
     paths = set(merged[3]) if merged else set()
     for ix, new in idx.values(): paths.update(ix); paths.update(new)
-    return src, mg, idx, blobs, merged, lost, paths
+    alone = set()
+    if repo and kind is FILES:
+        # What was left uncommitted long ago is shown only where git has and had nothing of its kind in that design's folder, in any copy: so it never stands in for the
+        # work that went on, and never changes what a committed design is made of. Only a layout beside a schematic git has is a design too: one beside that schematic.
+        had = {*(merged[3] if merged else ()), *blobs, *(p for ix, _ in idx.values() for p in ix)}; at = {_part_of(p) for p in had}; pcbs = {_part_of(p)[0] for p in had if p.endswith("_pcb")}
+        for n, ps in _left(fam["name"], fam, list(idx)).items():
+            new = {p: None for p in ps if (w := _part_of(p)) not in at or p.endswith("_pcb") and w[0] not in pcbs}
+            alone.update(p for p in new if p not in paths); idx[n] = idx[n][0], {**idx[n][1], **new}
+        for _, new in idx.values(): paths.update(new)
+    return src, mg, idx, blobs, merged, lost, paths - alone, alone
 
 
 def read(name):
@@ -812,9 +888,12 @@ def read(name):
         if not all(p.is_dir() for p in fam["trees"].values()):   # a copy was deleted since the folders were looked through
             fam = families(fresh=True).get(name)
             if not fam: raise D.Gone("no such project")
-        repo = bool(fam["repos"]); trees = fam["trees"]; src, mg, idx, blobs, merged, lost, paths = _gather(fam)
+        repo = bool(fam["repos"]); trees = fam["trees"]; src, mg, idx, blobs, merged, lost, paths, alone = _gather(fam)
         paths = {p for p in paths if D.ALLOWED(("projects", *p.split("/")))}   # before they are grouped: a design's own files aren't named after a hidden one
         out, tries, way, folds, whole = [], {}, {}, {}, {}; found = group(sorted(paths), _names(fam, src, merged, idx)); later = {x["of"]: x for x in found if x["fold"] and x.get("latest")}
+        alone = {p for p in alone if D.ALLOWED(("projects", *p.split("/")))}; mixed = group(sorted(paths | alone)) if alone else []; called = {x["main"]: x["name"] for x in mixed}; again = {x["main"] for x in mixed if x["fold"] and (not x["main"].endswith("_pcb") or str(x.get("of")).endswith("_pcb"))}   # a try at a committed design (route_finish/) is no design of its own; the first layout of one is
+        for x in group(sorted(alone)):
+            if not x["fold"] and x["main"] not in again: found.append({**x, "name": called.get(x["main"], x["name"]) + " layout" * (x["main"].endswith(".kicad_pcb") and x["main"][:-10] + ".kicad_sch" in paths), "in": "never committed"})
         for x in found:
             if x["fold"] and x.get("of"): tries[x["of"]] = tries.get(x["of"], 0) + 1; folds.update(dict.fromkeys(x["files"], x["of"])); x["kind"] == "board" and x["main"].endswith("_pcb") and whole.setdefault(x["of"], []).append(x); continue
             if x["fold"] and not x.get("way"): tries[None] = tries.get(None, 0) + 1; continue
@@ -823,7 +902,7 @@ def read(name):
             if x["fold"]: way.setdefault(x["way"], []).append((vs[0]["t"], x, vs))   # nothing but trials so far: the newest stands for the design
             elif (y := later.get(x["main"])) and (ys := _versions(y, fam, src, merged, idx, blobs)): out.append(_pair(name, x, vs, y, ys, mg, fam, blobs))
             else: out.append(_design(name, x, vs, mg, fam))
-        made = tuple(d["home"] + "/" for d in out if d.get("guide", {}).get("only")); out = [d for d in out if not (made and d["kind"] == "cad" and d["home"].startswith(made))]   # what a guide's model is put together from
+        made = tuple(d["home"] + "/" for d in out if d.get("guide", {}).get("only") and d["main"] not in alone); out = [d for d in out if not (made and d["kind"] == "cad" and d["home"].startswith(made))]   # what a guide's model is put together from
         for w, xs in way.items():
             t, x, vs = max(xs, key=lambda r: r[0]); tries[x["main"]] = len(xs) - 1
             ps = w.split("/"); n = len(ps) > 1 and ps[-1].lower() in SIDE and ps[-2] + " " or ""   # pll digital
@@ -883,7 +962,7 @@ def docs(name):
     try:
         with _L: c = _DOCS.get(name)
         if c and time.monotonic() - c[0] < 30: return c[1]
-        src, mg, idx, blobs, merged, lost, paths = _gather(fam, PAPERS)
+        src, mg, idx, blobs, merged, lost, paths, _ = _gather(fam, PAPERS)
         mine = {f for d in read(name)["designs"] for f in (*d["files"], *(p for ps in d["more"].values() for p in ps))}; out = []   # a design's own drawing is listed with the design
         for p in sorted(paths):
             if p in mine or not (kind := _paper(p)) or not D.ALLOWED(("projects", *p.split("/"))): continue
@@ -912,7 +991,7 @@ _CODE, _BY = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16], {}   
 
 
 def _of(name, fam): repo = {n: str(c) for c, ns in fam["repos"].items() for n in ns}; return {"code": _CODE, "name": name, "copies": {n: [str(p), repo.get(n, "")] for n, p in sorted(fam["trees"].items())}}
-def _list(name): return LISTS / (hashlib.sha256(name.encode()).hexdigest()[:24] + ".json")
+def _list(name, at=None): return (at or LISTS) / (hashlib.sha256(name.encode()).hexdigest()[:24] + ".json")
 
 
 def _put_by(name, fam, r):

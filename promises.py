@@ -512,6 +512,10 @@ NEXT = re.compile(r"\b(?:next (?:is|up|comes|I)|then I|after that,? I)\b", re.I)
 BARE_SPAN = re.compile(r"\W*(?:about\s+|around\s+|roughly\s+|~\s*)?(?:\d+(?:\.\d+)?|" + "|".join(sorted(map(re.escape, WORDS), key=len, reverse=True))
                        + r")\s*(?:mins?|minutes?|h|hrs?|hours?)\W*", re.I)   # a sentence that is only a span ("...I'll cover both in the answer. Two minutes.")
 REPLY_DONE = re.compile(r"^\s*\**(?:Done|Told to stop|Needs the person|Blocked):", re.I)
+# One time for a long job is mostly a guess: of 35 promised times 12 came over 10 minutes late, half of those on jobs of 30 to 60 minutes
+# (blind-panel-1226 R2-4). A near checkpoint and a range hold better, and the person still knows when to look.
+HOW_TO_SAY_WHEN = ("Under half an hour, name the time (\"by 14:30Z\"). Longer, name when your next post comes and a rough range for the end "
+                   "(\"A first picture by 14:30Z, the whole thing in 1 to 2 hours.\").")
 
 
 def _ahead_no_time(reply):
@@ -540,8 +544,8 @@ def first_reply_warning(reply, ask):
     one that passes the work on, and a reply with a time anywhere in it or its reason line."""
     if not _real_ask(ask) or not AGENT.fullmatch(str(reply.get("from", ""))) or not _ahead_no_time(reply): return None
     return ("This is your first reply to the person's ask and it names no time for the result. They chase when a reply says work is "
-            "ahead but not when (\"??\", \"eta?\"). Post one line with when to expect it (\"by 14:30Z\", \"in about 20 min\"), "
-            "or what it waits on and when you will next say. Your post is on the board (its id is below): don't post it again.")
+            "ahead but not when (\"??\", \"eta?\"). Post one line with when to expect it, or what it waits on and when you will next say. "
+            + HOW_TO_SAY_WHEN + " Your post is on the board (its id is below): don't post it again.")
 
 
 def first_ask(thread, pid, posts):
@@ -561,8 +565,8 @@ def progress_warning(post, ask):
     now, next post is the film" at 21:36 was chased at 22:22)."""
     if not _real_ask(ask) or not AGENT.fullmatch(str(post.get("from", ""))) or not _ahead_no_time(post): return None
     return ("The person's ask in this thread is still open and this post says more work is coming but not when. They chase when an "
-            "update says work is ahead but not when (\"??\", \"eta?\"). Post one line with when to expect the result "
-            "(\"by 14:30Z\", \"in about 20 min\"), or what it waits on and when you will next say.")
+            "update says work is ahead but not when (\"??\", \"eta?\"). Post one line with when to expect the result, or what it waits on "
+            "and when you will next say. " + HOW_TO_SAY_WHEN)
 
 
 def _closes(p, ask=None):

@@ -20,7 +20,7 @@ import { tiersSection, loadTiers, pausedTiers } from "../ui/worktiers.js";
 import { planChoice } from "../ui/plans.js";
 import { CHANGED, LINK, changedLine, startSignin, signinBox, clearSignin } from "../ui/signin.js";
 import { ago, dur, now, plural, fix, LOC } from "../core/format.js";
-import { accountUse, endingLogin, endsSoon, threadTitle } from "../core/model.js";
+import { accountUse, endingLogin, endsSoon, threadTitle, plainFact } from "../core/model.js";
 import { href, threadHref } from "../core/router.js";
 import { copyButton } from "../ui/refs.js";
 import { MODELS, POWER, accountsData, codexPart, forget, keysPart, loadPage, modelPart, pageData, powerPart, reading, rootNote, sandboxPart, sharePart } from "../ui/setup.js";
@@ -598,8 +598,8 @@ function hiveSection(ctx) {
   const memory = !mem.available ? null : block({ title: "About you", sub: mem.on ? "New chats are given what you told other chats, like \"I'm vegetarian\". A chat says \"Saved to memory\" when it keeps something." : "Off: new chats aren't given these, and nothing new is kept. Turn it on to use them again.",
       key: "memory", actions: toggle("Tell new chats about you", !!mem.on, v => memSet({ memory_on: v }, v ? "Turning this on" : "Turning this off")) },
     memN ? h("ul", { class: "list mem-list", "aria-label": "What new chats are told about you" }, mem.items.map(i => h("li", { class: "lr", "data-key": "mem-" + i.id },
-      h("div", { class: "lr-in frow fsplit" }, h("span", { class: "mem-t" }, i.text, h("span", { class: "lr-s" }, " · ", memDay(i.date), " · ", i.how === "asked" ? "you asked" : "kept by the agent", " · ", memWhere(i))),
-        h("span", { class: "frow-end" }, button("Delete", () => memSet({ memory_forget: [i.id] }, "Deleting"), { size: "s", kind: "quiet", busy: isBusy("memory"), title: "Delete: " + i.text + (lookA() ? ". " + DELETE_SAYS : "") })))))) :
+      h("div", { class: "lr-in frow fsplit" }, h("span", { class: "mem-t" }, plainFact(i.text), h("span", { class: "lr-s" }, " · ", memDay(i.date), " · ", i.how === "asked" ? "you asked" : "kept by the agent", " · ", memWhere(i))),
+        h("span", { class: "frow-end" }, button("Delete", () => memSet({ memory_forget: [i.id] }, "Deleting"), { size: "s", kind: "quiet", busy: isBusy("memory"), title: "Delete: " + plainFact(i.text) + (lookA() ? ". " + DELETE_SAYS : "") })))))) :
       h("p", { class: "field-h" }, mem.on ? "Nothing yet. Tell a chat \"remember that…\" and it shows here." : "Nothing kept."),
     memN && !lookA() ? h("p", { class: "field-h" }, "Delete: " + DELETE_SAYS) : null,
     memN ? h("div", { class: "frow" }, button("Delete all…", () => confirm({ title: "Delete everything about you?", body: [`All ${plural(memN, "line")} go: new chats won't be given any of them. The chats where you said them still have them, as does the Hive's backup, and an agent can still find them there.`],
@@ -679,15 +679,16 @@ function useSection() {
     blocks(row("This week", use.week, "Refills"), row("These 5 hours", use.five, "Refills")));
 }
 
-// Beside Sign in for a Pro or Max login Claude has turned down: Claude's sign-in that lasts a year (setup_state's year).
-const yearButton = (l, key, ctx) => l && l.year ? button("Sign in for a year", () => startSignin(key, l.name, false, ctx.update, null, true), { size: "s", kind: "quiet" }) : null;
-const yearHint = l => l && l.year ? h("p", { class: "field-h", "data-key": "year-hint" }, "If you keep getting signed out, use the sign-in that lasts a year. With that one your Hive can't always read how much of the account is used, and then it won't stop at your limit.") : null;
+// Beside Sign in for a Pro or Max login that Claude has turned down, or whose sign-in ends within the week: Claude's sign-in that lasts a year (setup_state's year).
+const yearOffer = l => !!(l && l.year) && (!l.signed_in || ((S.live && S.live.logins) || []).some(x => x.name === l.name && endsSoon(x)));
+const yearButton = (l, key, ctx) => yearOffer(l) ? button("Sign in for a year", () => startSignin(key, l.name, false, ctx.update, null, true), { size: "s", kind: "quiet" }) : null;
+const yearHint = l => yearOffer(l) ? h("p", { class: "field-h", "data-key": "year-hint" }, l.signed_in ? "You can also use the sign-in that lasts a year. With that one your Hive can't always read how much of the account is used, and then it won't stop at your limit." : "If you keep getting signed out, use the sign-in that lasts a year. With that one your Hive can't always read how much of the account is used, and then it won't stop at your limit.") : null;
 function loginsSection(ctx) {
   if (!can("logins")) return null;
   const logins = (S.app.setup && S.app.setup.logins) || [], yes = logins.filter(l => l.signed_in).length, out = logins.length - yes;
   const state = !logins.length ? statusLabel("off", "none yet") : out ? statusLabel("out", `${out} not signed in`) : statusLabel("working", "signed in");
   if (simpleOn()) {  // one account, no names for it, and nothing about the machinery
-    const on = yes > 0, bad = !on && logins.some(l => l.changed), end = on ? endingLogin() : null, first = logins.find(l => !l.signed_in) || logins[0] || {}, name = (end || first).name || null, yr = on ? null : first;
+    const on = yes > 0, bad = !on && logins.some(l => l.changed), end = on ? endingLogin() : null, first = logins.find(l => !l.signed_in) || logins[0] || {}, name = (end || first).name || null, yr = end ? logins.find(l => l.name === end.name) : on ? null : first;
     return section({ title: "Accounts", note: "what your agents sign in with", level: 1 }, blocks(block({ title: "Claude", sub: end ? `Sign-in ends ${endDay(end.ends)}` : on ? "Your Hive works through this account." : bad ? CHANGED : "Your Hive works through a paid Claude account. Sign in to yours, and it can start.",
       state: statusLabel(on ? "working" : "out", on ? "signed in" : "not signed in"), key: "claude",
       actions: [yearButton(yr, "login-first", ctx), button(on || bad ? "Sign in again" : "Sign in to Claude Code", () => startSignin("login-first", name, false, ctx.update), { size: "s", kind: on && !end ? "quiet" : "primary" })] },

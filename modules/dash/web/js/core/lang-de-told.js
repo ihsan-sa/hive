@@ -1,12 +1,14 @@
 // de: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("de-DE");
 const SELF = {
+  // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
+  "Circuit board": "Leiterplatte", "Your experience": "Deine Erfahrung", "Who decides": "Wer entscheidet", "Where it ships": "Wohin geliefert wird", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "Jetzt kommt ein schwierigerer Teil, dafür wechsle ich zu einer langsameren, sorgfältigeren KI.", "The next part is simpler, so I'm switching to a faster AI for it.": "Der nächste Teil ist einfacher, dafür wechsle ich zu einer schnelleren KI.", "I'm switching to another AI for the next part.": "Für den nächsten Teil wechsle ich zu einer anderen KI.",
   // a build guide (preview/guide.js)
   "Guide": "Anleitung",
   "Top": "Oben", "Front": "Vorne", "Below": "Unten", "Left": "Links", "Right": "Rechts", "Rear": "Hinten",
   "Flat side": "Ebene Seite", "Round side": "Runde Seite", "Straight edge": "Gerade Kante", "Round edge": "Runde Kante", "Curved edge": "Gebogene Kante", "Press a point, an edge or a hole": "Klicke auf einen Punkt, eine Kante oder ein Loch", "Tap a point, an edge or a hole": "Tippe auf einen Punkt, eine Kante oder ein Loch", "Measure an edge, a hole or a distance (R)": "Eine Kante, ein Loch oder einen Abstand messen (R)", "length": "Länge",
   "Studio": "Studio", "Close Studio": "Studio schließen", "Fill the window, with the parts and the tools open": "Das Fenster füllen, mit offenen Teilen und Werkzeugen", "Whole model": "Ganzes Modell", "Picked part": "Gewähltes Teil", "Press a part to see its size.": "Drücke auf ein Teil, um seine Größe zu sehen.", "Sizes and tools": "Maße und Werkzeuge",
-  "CAD model": "CAD-Modell", "Assembly guide": "Bauanleitung", "Assembly guides": "Bauanleitungen",
+  "Assembly guide": "Bauanleitung", "Assembly guides": "Bauanleitungen",
   "Opening the guide…": "Anleitung wird geöffnet…",
   "this file isn't a guide": "diese Datei ist keine Anleitung",
   "The guide didn't open:": "Die Anleitung ließ sich nicht öffnen:",

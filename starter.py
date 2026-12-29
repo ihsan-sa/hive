@@ -1036,16 +1036,27 @@ def clear_old_locks(c):
             if _old_locks.get(lock, (0, 0))[1] != float("inf"): log(event="old_login_lock", login=f.parent.name, problem=str(e)[:200])
             _old_locks[lock] = (t, float("inf"))   # said once
 
+def gone_soon(pids, s=2):
+    """Wait until these processes are gone, `s` seconds at most; False: some still run. Our own child stays a zombie until the caller waits
+    for it, so that counts as gone; anyone else's is cleared by its parent in a moment."""
+    def gone(q):
+        try: st = proc_stat(q); return st[0] in "ZX" and int(st[1]) == os.getpid()
+        except (OSError, IndexError, ValueError): return True
+    end = time.monotonic() + s
+    while pids := [q for q in pids if not gone(q)]:
+        if time.monotonic() >= end: return False
+        time.sleep(.02)
+    return True
+
 def kill_tree(pid):
-    """SIGKILL claude, SIGTERM the rest of pid's tree (they may sit in their own sessions/groups), then SIGKILL survivors."""
+    """SIGKILL claude, SIGTERM the rest of pid's tree (they may sit in their own sessions/groups), then SIGKILL what is still there after 2 s.
+    Back as soon as all of it is gone: the starter's loop waits here (it slept a fixed 4 s, 21 stops in 14 days, 2026-12-29)."""
     let_login_save(pid)
     tree = tree_of(pid)
     signal_all(filter(is_claude, tree), signal.SIGKILL)   # while held: on SIGTERM it lives on for 2 s and can start a login renewal in them
     signal_all(reversed(tree), signal.SIGTERM)
     signal_all(tree, signal.SIGCONT)   # parents first: a sandbox's outer process dies and takes claude with it, still held
-    time.sleep(2)
-    signal_all(reversed(tree), signal.SIGKILL)
-    time.sleep(2)
+    if not gone_soon(tree): signal_all(reversed(tree), signal.SIGKILL); gone_soon(tree)
 
 _steps = {}   # stream file -> [inode, bytes read, the last bytes read, its open calls]: open_steps carries on from there
 STEPS_KEPT = 64
@@ -2159,6 +2170,25 @@ def stop_notes(st, held_for):
             if not again: seen[n] = [now_, pid, r.get("login") if r.get("why") == "login" else None]
             r["noted"] = seen[n][1] or "bar"
             log(event="stop_noted", name=n, thread=th, post=None if again else pid, again=again, why=r.get("why") or ("reaped" if r.get("reaped") else "limit"))
+    bar_reasons(st, held_for)
+
+def bar_reasons(st, held_for):
+    """A parked run's line in its thread's bar follows the reason that holds it now, at most once in NOTE_AGAIN_S per thread. Five bars said "as soon
+    as the machine has memory to spare" for 11 to 19 days while the runs' work was paused (blind panel, 2026-12-26). What stands in brackets is
+    a figure that moves all the time and doesn't count; a bar someone else wrote since is theirs."""
+    plain, t = lambda s: re.sub(r" \([^()]*\)", "", s), time.time()
+    for th, sb in list((st.get("stop_bars") or {}).items()):
+        if t - max(sb.get("at") or 0, sb.get("looked") or 0) < NOTE_AGAIN_S: continue
+        sb["looked"], new = t, {}
+        for n, line in sb["names"].items():
+            r = (st.get("resume") or {}).get(n)
+            if not r or not r.get("noted"): continue
+            what, when = stop_words(r, held_for(n, r))
+            if when != "now" and plain(what + when) != plain(line.removeprefix(f"@{n} ").replace(", carries on by itself ", "", 1)): new[n] = f"@{n} {what}, carries on by itself {when}"
+        if not new: continue
+        cur = last_bar(th)
+        if cur and cur.get("from") == "starter" and cur.get("at") == sb.get("at"):
+            bar_stop(st, th, new); log(event="stop_bar_changed", thread=th, names=sorted(new))
 
 def held_words(c, st, n, r, hold, login, alive, room=None):
     """Why a parked run that is due now still waits, as the end of "carries on as soon as ...", or None. Reads what the resume loop
@@ -2172,8 +2202,8 @@ def held_words(c, st, n, r, hold, login, alive, room=None):
     if n in alive: return "its earlier run ends"
     if len(alive) >= (c.get("max_sessions") or float("inf")): return "one of the running agents finishes (the session limit is reached)"
     if not gate.admit(c, [{"from": r.get("from")}], len(alive)): return "a slot frees (" + gate.reason(c, len(alive)) + ")"
-    if (why := st.get("paced", {}).get(n)): return f"the machine has memory to spare ({why} now)"
     if resume_held(c, r): return "its kind of work is unpaused"
+    if (why := st.get("paced", {}).get(n)): return f"the machine has memory to spare ({why} now)"
     if pv:
         if (w := st.get("provider_held", {}).get(n)):
             if codex_half and codex_half.KEPT in w:   # a time, and nothing to repair

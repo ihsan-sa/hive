@@ -7,7 +7,7 @@ import { threadHref } from "../core/router.js";
 import { block, button, empty, needFull, pageHeader, section, statusLabel } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { over, orderLink, itemLine, eachOwn } from "../ui/orderlink.js";
-import { cartBlock, cartBusy, orderedWith, priceOf } from "../ui/ordercart.js";
+import { cartBlock, cartBusy, orderedWith, priceOf, takeFiles } from "../ui/ordercart.js";
 export { AD } from "../ui/orderlink.js";
 import { inChatPlace, chatLeave, chatEscape } from "./comms.js";
 
@@ -47,6 +47,7 @@ function card(o, ctx) {
     h("ul", { class: "order-items" }, (o.items || []).map(i => h("li", null, itemLine(i, o)))),
     o.why ? h("p", { class: "field-h order-note" }, o.why) : null,
     o.note ? h("p", { class: "field-h order-note" }, o.note) : null,
+    cart ? null : takeFiles(o),
     cart ? null : orderedWith(o, O.v),
     cart ? cartBlock(o, O.v, go, () => reread(ctx)) : go ? h("div", { class: "frow" }, go) : null,
     h("p", { class: "muted order-meta" }, meta, o.thread ? [meta.length ? " · " : "", h("a", { href: threadHref(o.thread) }, "conversation")] : null));
@@ -69,7 +70,8 @@ function page(ctx) {
   if (!O.loading && Date.now() - O.t > (cartBusy(v) ? 2500 : 15000)) setTimeout(() => load(ctx), 0);   // re-read while the page is open
   const all = (v && v.orders) || [], open = all.filter(o => !over(o)), done = all.filter(over);
   return h("div", { class: "page", "data-width": "narrow", "data-key": "orders" },
-    pageHeader({ title: "Orders", lead: "You pay at the shop, or approve in Link, Stripe's app for paying online. Nothing on this page pays." }),
+    pageHeader({ title: "Orders", lead: all.some(o => o.source === "buy") ? "You pay at the shop, or approve in Link, Stripe's app for paying online. Nothing on this page pays."
+      : "You pay at the shop. Nothing on this page pays." }),
     O.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, "Couldn't read the orders: " + O.err) : null,
     !v ? (O.err ? null : empty("Reading…", { kind: "loading" }))
       : !v.installed ? empty("Orders come with the buy module (hive module add buy).")

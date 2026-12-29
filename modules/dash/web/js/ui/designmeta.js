@@ -43,7 +43,9 @@ async function look() {
   const draw = async k => {
     const m = M.get(k), it = itemOf(k); if (m.pic || isZip(it) && !isSet(it)) return; if (m.next > now) { if (m.n) open = true; return; }
     const r = await fetch(API + "thumb?" + new URLSearchParams({ path: "files/" + k }));
-    if (r.status === 202) { m.next = Date.now() + Math.min(1200 * 1.6 ** m.n++, 15000); open = true; } else if (r.ok) { m.pic = URL.createObjectURL(await r.blob()); changed = true; } else if (r.status === 404 || r.status === 400) { m.next = Date.now() + REST; m.n = 0; }
+    if (r.status === 202) { m.next = Date.now() + Math.min(1200 * 1.6 ** m.n++, 15000); open = true; } else if (r.ok || r.status === 404 || r.status === 400) {
+      const b = r.ok ? await r.blob() : null; if (b && !/^(text|application)\//.test(b.type)) { m.pic = URL.createObjectURL(b); changed = true; } else { m.next = Date.now() + REST; m.n = 0; }   // a sign-in page is an answer too, and no picture
+    }
   };
   const jobs = []; for (const [th, ks] of by) for (let i = 0; i < ks.length; i += 30) jobs.push(ask(th, ks.slice(i, i + 30)));
   await Promise.allSettled([...jobs, ...[...seen].map(draw)]); busy = false; trim();

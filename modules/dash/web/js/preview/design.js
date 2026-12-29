@@ -96,6 +96,7 @@ export function designView(it, { signal, domain }) {
   root._head = head;
 
   // On a phone the tabs and the tools share the foot, where a thumb is.
+  const each = new ResizeObserver(() => tight());   // a button that comes, goes or changes its words
   const mq = matchMedia(PHONE), put = () => { if (mq.matches) foot.append(tabs, tools); else { head.insertBefore(tabs, steps); body.insertBefore(tools, toasts); } };
   mq.addEventListener("change", put, { signal }); put();
 
@@ -202,7 +203,7 @@ export function designView(it, { signal, domain }) {
   }
   // The open tab's own tools in the dock, and its zoom at the corner.
   function dress(p) {
-    tools.replaceChildren(...(p && p.tools || []).filter(Boolean)); fits(); const z = p && p.zoom; zoom.hidden = !z; if (!z) return zoom.replaceChildren();
+    tools.replaceChildren(...(p && p.tools || []).filter(Boolean)); fits(); each.disconnect(); for (const e of tools.children) each.observe(e); const z = p && p.zoom; zoom.hidden = !z; if (!z) return zoom.replaceChildren();
     const b = (label, body, on, cls) => { const e = h("button", { type: "button", class: cls, title: label, "aria-label": label }, body); e.addEventListener("click", on); return e; };
     zoom.replaceChildren(...[z.out && b("Zoom out (-)", icon("minus"), z.out, "cad-ib"), z.fit && b("Fit (F)", tr("Fit"), z.fit, "m3d-b dgn-fit"), z.in && b("Zoom in (+)", icon("plus"), z.in, "cad-ib")].filter(Boolean));
   }
@@ -305,10 +306,12 @@ export function designView(it, { signal, domain }) {
   }
   const roomy = () => { tight(); st.panes[st.tab]?.moved?.(); };
   // Where the buttons are wider than the panel they stand closer; if that is not enough, the 3D view's directions go under More.
+  // In the foot of a narrow panel the directions go first, then Move parts: More stays in sight there and would lie over them.
   function fits() {
     const over = () => Math.max(0, ...[...tools.children].map(e => e.getBoundingClientRect().right)) > tools.getBoundingClientRect().right - 2;
-    for (const k of ["data-close", "data-few"]) tools.removeAttribute(k);
-    if (tools.isConnected && !mq.matches) for (const k of ["data-close", "data-few"]) if (over()) tools.setAttribute(k, "");
+    for (const k of ["data-close", "data-few", "data-least"]) tools.removeAttribute(k);
+    if (mq.matches) { if (tools.querySelector(".m3d-more")) for (const k of ["data-few", "data-least"]) if (tools.scrollWidth > tools.clientWidth + 1) tools.setAttribute(k, ""); }
+    else if (tools.isConnected) for (const k of ["data-close", "data-few"]) if (over()) tools.setAttribute(k, "");
   }
   // The tools stand in the middle of the foot. Where they would reach the corners, what stands there (the zoom, a scale, a note) goes above them.
   function tight() {
@@ -404,7 +407,7 @@ export function designView(it, { signal, domain }) {
   addEventListener("keydown", onKey);
   // The panel went on to something else, or closed: nothing here goes on asking, listening or holding a drawing.
   function end() {
-    if (dead) return; dead = true; clearTimeout(timer); clearTimeout(ear); clearTimeout(late); removeEventListener("keydown", onKey); eye.disconnect(); size.disconnect(); beside.disconnect(); if (studio) fill(false); if (bar) bar.end(); menu.end();
+    if (dead) return; dead = true; clearTimeout(timer); clearTimeout(ear); clearTimeout(late); removeEventListener("keydown", onKey); eye.disconnect(); each.disconnect(); size.disconnect(); beside.disconnect(); if (studio) fill(false); if (bar) bar.end(); menu.end();
     for (const p of Object.values(st.panes)) drop(p.V); drop(cmp);
   }
   signal?.aborted ? end() : signal?.addEventListener("abort", end, { once: true });

@@ -78,16 +78,27 @@ def missed(posts, recs, log, now=None):
     done = {r.get("thread") for r in recs if isinstance(r, dict) and (r.get("at") or 0) > at}
     return last.get("id"), [t for t in listed if t not in done]
 
+def rows(path, want=lambda l: l.strip()):
+    """The JSON objects on a log's lines that pass `want`. A damaged line is skipped: one that a power cut left in the bar log on 12-21 made
+    carry() give up on the whole file, so no missed thread was sent again for a week (hive-meta R115a6)."""
+    out = []
+    for l in open(path, errors="replace"):
+        if not want(l): continue
+        try: r = json.loads(l)
+        except ValueError: continue
+        if isinstance(r, dict): out.append(r)
+    return out
+
 def carry(ts_, log=None):
     """Log the last sweep's missed threads (~/.hive/thread-status-missed.jsonl) and put each in front of this sweep's list once: a thread
     already carried from an earlier brief is only logged, so a thread the run keeps skipping costs one retry, not one an hour."""
     log = log or f"{HOME}/.hive/thread-status-missed.jsonl"
     try:
-        posts = [json.loads(l) for l in open(f"{HOME}/board.jsonl", errors="replace") if '"thread-status"' in l]
-        recs = [json.loads(l) for l in open(f"{HOME}/.hive/thread-status.jsonl", errors="replace") if l.strip()]
+        posts = rows(f"{HOME}/board.jsonl", lambda l: '"thread-status"' in l)
+        recs = rows(f"{HOME}/.hive/thread-status.jsonl")
         bid = next((p.get("id") for p in reversed(posts) if p.get("from") == "status-timer" and p.get("thread") == "thread-status"), None)
-        runs = [json.loads(l) for l in open(f"{HOME}/log.jsonl", errors="replace") if bid in l or '"end"' in l] if bid else []
-    except (OSError, ValueError): return ts_
+        runs = rows(f"{HOME}/log.jsonl", lambda l: bid in l or '"end"' in l) if bid else []
+    except OSError: return ts_
     bid, miss = missed(posts, recs, runs)
     if not bid or not miss: return ts_
     seen, carried = set(), set()

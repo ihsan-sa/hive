@@ -5,9 +5,10 @@
 // an <img>/<video>/<audio>/<iframe> pointed at /files/, which dash.py serves sandboxed: HTML runs in an iframe with an opaque
 // origin (sandbox="allow-scripts allow-forms", plus the server's sandbox CSP), so it never touches this page, its cookie or the API.
 // openPreview(items, i): items are { id, name, size, from, t }; id is the post's 12-hex id, name the file name.
-import { h, tr, mount, lit } from "../core/dom.js";
+import { h, tr, mount, lit, join } from "../core/dom.js";
 import { stamp, ago, fix } from "../core/format.js";
-import { button, icon, copyPress, scrim } from "./kit.js";
+import { button, icon, copyPress, scrim, fileTile } from "./kit.js";
+import { fileKind, kindIcon, DOCUMENT, FACTORY } from "./filekind.js";
 import { href } from "../core/router.js";
 import { sideViewer, sideLeave } from "./docviewer.js";
 import { KB_API } from "./kbapi.js";
@@ -19,7 +20,7 @@ import { isZip, isSet, maybeSet, askSet } from "./gerbersets.js";
 // A live chat link's guest page (guest.js) opens the same panel; what leads into the app (Knowledge, the Files list, a link to the app) isn't drawn there.
 const GUESTPV = () => !!(S.app && S.app.guest);
 
-/** A file's kind, from its name: picks the renderer and the badge. */
+/** A file's kind, from its name: picks the renderer. What the file is in words, with its drawing: whatIs(). */
 const CAD_ON = (() => { try { return localStorage.getItem("h2-cad") !== "0"; } catch { return true; } })();   // the KiCad viewer (preview/cad.js); localStorage h2-cad=0 turns it off
 export const KINDS = [
   ["guide", /\.guide\.json$/i, "GUIDE"],   // a build shown step by step in 3D (preview/guide.js)
@@ -51,11 +52,8 @@ export const KINDS = [
   ["text", /\.(txt|log|out|err|text|rst|adoc|org|bib|srt|vtt|license)$|^(readme|license|copying|changelog|notice|authors)$/i, null],
 ];
 export function kindOf(name) { for (const [k, re] of KINDS) if (re.test(name)) return k; return "other"; }
-export function badgeOf(name) {
-  if (/\.gbrjob$/i.test(name)) return "JOB";
-  for (const [, re, b] of KINDS) if (re.test(name)) return b || (name.split(".").pop() || "FILE").slice(0, 5).toUpperCase();
-  return (name.includes(".") ? name.split(".").pop() : "FILE").slice(0, 5).toUpperCase();
-}
+/** What a file is, in words with its drawing. Its name says it (filekind.js), but for a zip found to hold a board's Gerbers, a document of the library, which has a title, and a Python box. */
+export const whatIs = it => (it.box ? { word: "Python box", icon: "shell" } : it.doc ? DOCUMENT : isSet(it) ? FACTORY : fileKind(it.name));
 /** Kinds that need the server's ?view=1 (a page, a frame, or a player with seeking). */
 const VIEW = new Set(["svg", "video", "audio", "pdf", "html"]);
 // A project's file (it.kb, a home-relative path) comes through the Knowledge API instead, with its rules: text redacted,
@@ -453,16 +451,11 @@ export function closePreview() {
   if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });
 }
 
-// The word for a file's kind, first in the header's meta line (R7: "Type · size · from agent, when").
-const TYPE = { image: "Image", svg: "Drawing", video: "Video", audio: "Sound", pdf: "PDF", html: "Web page", md: "Note", table: "Table", notebook: "Notebook",
-  json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Change", mermaid: "Diagram", latex: "LaTeX", plot: "Traces", chip: "Chip layout",
-  spice: "Circuit", code: "Code", text: "Text", kicad: "KiCad design", model3d: "3D model", gerber: "Gerber file", guide: "Assembly guide" };
-export const typeOf = name => TYPE[kindOf(name)] || "File";
 function header(it, r) {
-  const n = P.items.length, k = keyOf(it), src = modeOf(it) === "src";
+  const n = P.items.length, k = keyOf(it), src = modeOf(it) === "src", what = whatIs(it);
   const who = it.from ? (attached(it) ? S.app.guest.name(it.from) : it.from === "person" ? "you" : it.from) : null;
   const when = it.t ? stamp(it.t) : null;
-  const meta = [tr(it.box ? "Python box" : typeOf(it.name)), fsize(it.size), it.kb && !attached(it) ? it.kb.replace(/\/[^/]*$/, "") : who ? "from " + who + (when ? ", " + when : "") : when].filter(Boolean).join(" · ");
+  const meta = join([what.word, fsize(it.size), it.kb && !attached(it) ? lit(it.kb.split("/").slice(0, -1).join("/")) : who ? ["from " + who, when ? [", ", when] : null] : when].filter(Boolean), " · ");   // what it is, its size, where it is or who sent it and when
   // A project file downloads as its raw bytes only if it's an image or PDF; otherwise as the text shown, and Open goes to Knowledge.
   // it.dl: the file's own bytes from a route that checks it (views/files.js: /api/files/get, which refuses a file holding a key).
   const dl = it.dl || (!it.kb || kbRawOk(it) ? fileHref(it) : r && r.text != null ? URL.createObjectURL(new Blob([r.text], { type: "text/plain" })) : null);
@@ -490,11 +483,12 @@ function header(it, r) {
   const was = P.head.contains(document.activeElement) ? document.activeElement : null;
   const old = P.head.querySelector(".pv-end"), end = old && old._k === k ? old
     : Object.assign(headEnd({ open: openOf(it), link: () => mergedPdf(it) ? panelLink(panelParam(it))() : it.kb ? location.origin + location.pathname + "#knowledge/" + encodeURIComponent(it.kb) : new URL(viewHref(it), location.href).href }), { _k: k });
+  const sw = P.head.querySelector(".pv-swb"), name = sw && sw._k === k && sw.querySelector(".pv-menu:not([hidden])") ? sw : Object.assign(switcher(it), { _k: k });   // the menu under the name is kept too while it's open
   P.head.replaceChildren(
     h("div", { class: "pv-t" },
       GUESTPV() && !(S.app.guest.kb || []).length ? null : button("All files", () => openFiles(), { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
-      h("b", { class: "pv-badge", "data-kind": kindOf(it.name) }, badgeOf(it.name)),
-      h("div", { class: "pv-n" }, switcher(it), meta ? h("span", { class: "meta" }, meta) : null),
+      fileTile(what),
+      h("div", { class: "pv-n" }, name, h("span", { class: "meta" }, meta)),
       n > 1 ? h("span", { class: "pv-nav" },
         button("Previous file", () => show(P.i - 1), { kind: "icon", icon: "chevron", size: "s", cls: "pv-prev" }),
         versionsOf(it).length > 1 ? null : h("span", { class: "meta" }, `${P.i + 1} / ${n}`),   // its versions have the one count (E523)
@@ -670,10 +664,10 @@ function switcher(it) {
   const away = e => { if (!b.parentNode.contains(e.target)) shut(); };
   const b = h("button", { type: "button", class: "pv-sw", "aria-haspopup": "menu", "aria-expanded": "false", title: "Switch file", onclick: () => {
     if (!menu.hidden) return shut();
-    menu.replaceChildren(...list.map(x => h("button", { type: "button", role: "menuitemradio", class: "pv-mi menu-i", "aria-checked": String(keyOf(x) === k), onclick: () => {
+    menu.replaceChildren(...list.map(x => { const what = whatIs(x); return h("button", { type: "button", role: "menuitemradio", class: "pv-mi menu-i", "aria-checked": String(keyOf(x) === k), onclick: () => {
       shut(); const j = P.items.findIndex(y => keyOf(y) === keyOf(x));
       if (j >= 0) show(j); else openPreview(list, list.indexOf(x));
-    } }, h("b", { class: "pv-badge", "data-kind": kindOf(x.name) }, badgeOf(x.name)), h("span", null, lit(x.name)))));
+    } }, kindIcon(what), h("span", null, lit(x.name)), h("span", { class: "menu-i-r" }, what.word)); }));
     menu.hidden = false; sc.hidden = false; b.setAttribute("aria-expanded", "true"); addEventListener("pointerdown", away, true);
     (menu.querySelector("[aria-checked=true]") || menu.firstChild).focus();
   } }, name, icon("chevron-down"));
@@ -781,7 +775,7 @@ function unmark() { if (P.mk) { P.mk.stop(); if (P.mk.ink) P.mk.ink(); P.mk = nu
 function showDoc(it) {
   P.root.setAttribute("aria-label", tr("Mark up " + it.name)); P.root.dataset.kind = "doc";
   P.foot.hidden = true;
-  // The head every panel has (header()): all files, the badge, the title, then open on the Documents page (a new tab, so the chat stays),
+  // The head every panel has (header()): all files, what it is, the title, then open on the Documents page (a new tab, so the chat stays),
   // Copy link, Expand, Close; the second row holds the revision picker, zoom and download. The viewer fills the title, mounts the picker
   // and the download in their slots and wires the zoom button (ui/docviewer.js sideViewer).
   const title = h("span", { class: "pv-fn", title: it.name }, it.name), rev = h("span", { class: "pv-revslot" });
@@ -789,7 +783,7 @@ function showDoc(it) {
   P.head.replaceChildren(
     h("div", { class: "pv-t" },
       button("All files", () => openFiles(), { kind: "icon", icon: "folder", size: "s", cls: "pv-files" }),
-      h("b", { class: "pv-badge", "data-kind": "pdf" }, "DOC"),
+      fileTile(DOCUMENT),
       h("div", { class: "pv-n" }, title),
       headEnd({ open: newTab(location.pathname + href("docs", it.doc)), link: panelLink(panelParam(it)) })),
     h("div", { class: "pv-a" }, rev, h("span", { class: "pv-sp" }), zoom, dl));
@@ -806,7 +800,7 @@ function showTools(it) {
   const my = P.seq;
   P.head.replaceChildren(
     h("div", { class: "pv-t" },
-      h("b", { class: "pv-badge", "data-kind": "tools" }, "MCP"),
+      fileTile(icon("plug")),
       h("div", { class: "pv-n" }, h("span", { class: "pv-fn" }, tr("Your tools")), h("span", { class: "meta pv-tools-sv" }, it.server || tr("Tools your agents connected"))),
       headEnd({ link: panelLink(panelParam(it)) })));
   const draw = () => {

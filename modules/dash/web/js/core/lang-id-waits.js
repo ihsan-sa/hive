@@ -59,6 +59,10 @@ const SELF = {
   "Your signed No was sent.": "Tidak bertanda tangan Anda sudah terkirim.",
   "Your signed Yes was sent. The request closes once it's read.": "Ya bertanda tangan Anda sudah terkirim. Permintaan ditutup setelah dibaca.",
   __patterns: [
+    [/^(\d+) match(?:es)? in (\d+) (conversation|thread)s?(, older messages missing|, still loading older messages)?$/, (_, n, m, w, x) => `${n} kecocokan dalam ${m} ${w === "thread" ? "utas" : "percakapan"}` + (!x ? "" : x === ", older messages missing" ? ", pesan lama tidak termuat" : ", pesan lama masih dimuat")],   // the search list's first row (views/comms.js)
+    [/^Older messages didn't load, so anything from before (.+) may be missing here\.$/, "Pesan lama tidak termuat, jadi apa pun dari sebelum $1 mungkin tidak ada di sini."],
+    [/^Couldn't refresh the (projects|focuses)\. What you see is from (.+)\.$/, (_, w, t) => `${w === "projects" ? "Tidak dapat menyegarkan proyek." : "Tidak dapat menyegarkan fokus."} Yang Anda lihat berasal dari ${t}.`],
+    [/^Showing the ones since (.+)\. Trying again every few minutes\.$/, "Menampilkan yang sejak $1. Mencoba lagi setiap beberapa menit."],
     [/^(1) job running$/, "$1 pekerjaan berjalan"],
     [/^(\d+) jobs running$/, "$1 pekerjaan berjalan"],
     [/^(1) job running: show them$/, "$1 pekerjaan berjalan: tampilkan"],
@@ -80,5 +84,13 @@ const SELF = {
   "Your requests on hold": "Permintaan Anda yang ditahan",
   "Nothing new is blocked on you": "Tidak ada yang baru terhambat oleh Anda",
   "1 wants your thoughts": "1 ingin pendapat Anda",
+  // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7
+  "Nothing in the messages that loaded. The older ones are missing.": "Tidak ada di antara pesan yang termuat. Pesan lama tidak termuat.",
+  "Older messages are missing": "Pesan lama tidak termuat",
+  "Older messages didn't load.": "Pesan lama tidak termuat.",
+  "Older activity didn't load.": "Aktivitas lama tidak termuat.",
+  "Trying again every few minutes.": "Mencoba lagi setiap beberapa menit.",
+  "Couldn't refresh the projects.": "Tidak dapat menyegarkan proyek.",
+  "Couldn't refresh the focuses.": "Tidak dapat menyegarkan fokus.",
 };
 export default SELF;

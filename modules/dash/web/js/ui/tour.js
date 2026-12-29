@@ -1,7 +1,7 @@
 // The app's guided tour: a floating window that says what to click, rings it and waits. Offered once after sign-in, restarted from More.
 // It only watches the page. It sends nothing, presses nothing and never asks for a click that changes the hive, except sending a first job, which the user types and can skip.
 // A view's tree is morphed, so the window and the ring live on <body>. The deck's own tour is js/deck/tour.js.
-import { S, can, subscribe } from "../core/store.js";
+import { S, can, subscribe, allPosts } from "../core/store.js";
 import { simpleOn } from "../core/simple.js";
 import { tr } from "../core/dom.js";
 import { go, parse } from "../core/router.js";
@@ -246,14 +246,14 @@ const newHive = () => {
   oldHive = 0;
   const day = Date.now() - 864e5; let n = 0, old = false;
   for (const p of S.posts) if (p.from === "person") { n++; if (p.t < day) { old = true; break; } }
-  const isNew = n < 5 && !old; if (!isNew && S.history) oldHive = Math.max(S.posts.length, 1); return isNew;
+  const isNew = n < 5 && !old; if (!isNew && allPosts()) oldHive = Math.max(S.posts.length, 1); return isNew;
 };
 const asked = () => { try { return !!new URLSearchParams(location.search).get("tour"); } catch (e) { return false; } };
 /** Offer it once in this browser, on a Hive new to its person, once someone is signed in and setup is finished: not over the walkthrough. */
 export function offerTour() {
   const look = () => {
     if (win || !S.app || !S.app.app || !can("post") || document.querySelector("dialog[open]")) return;
-    if (!asked() && (!S.history || !newHive())) return;   // wait for the whole board before judging the Hive's age, unless ?tour=1 asks
+    if (!asked() && (!allPosts() || !newHive())) return;   // wait for the whole board before judging the Hive's age, unless ?tour=1 asks
     const s = S.app.setup || {}; if (!(s.signed_in || s.api_key)) return;
     if (S.app.settings && S.app.settings.setup_done === false) return;
     let seen = "1"; try { seen = localStorage.getItem(simpleOn() ? SEEN_SIMPLE : SEEN); } catch (e) { /* no storage: don't nag */ }

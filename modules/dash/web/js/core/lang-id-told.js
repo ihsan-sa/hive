@@ -1,12 +1,14 @@
 // id: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("id-ID");
 const SELF = {
+  // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
+  "Circuit board": "Papan sirkuit", "Your experience": "Pengalaman Anda", "Who decides": "Siapa yang memutuskan", "Where it ships": "Tujuan pengiriman", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "Bagian berikutnya lebih sulit, jadi saya beralih ke AI yang lebih lambat dan lebih teliti.", "The next part is simpler, so I'm switching to a faster AI for it.": "Bagian berikutnya lebih mudah, jadi saya beralih ke AI yang lebih cepat.", "I'm switching to another AI for the next part.": "Saya beralih ke AI lain untuk bagian berikutnya.",
   // a build guide (preview/guide.js)
   "Guide": "Panduan",
   "Top": "Atas", "Front": "Depan", "Below": "Bawah", "Left": "Kiri", "Right": "Kanan", "Rear": "Belakang",
   "Flat side": "Sisi datar", "Round side": "Sisi bulat", "Straight edge": "Tepi lurus", "Round edge": "Tepi bulat", "Curved edge": "Tepi lengkung", "Press a point, an edge or a hole": "Klik satu titik, tepi, atau lubang", "Tap a point, an edge or a hole": "Ketuk satu titik, tepi, atau lubang", "Measure an edge, a hole or a distance (R)": "Ukur tepi, lubang, atau jarak (R)", "length": "panjang",
   "Studio": "Studio", "Close Studio": "Tutup Studio", "Fill the window, with the parts and the tools open": "Penuhi jendela, dengan komponen dan alat terbuka", "Whole model": "Seluruh model", "Picked part": "Komponen terpilih", "Press a part to see its size.": "Tekan komponen untuk melihat ukurannya.", "Sizes and tools": "Ukuran dan alat",
-  "CAD model": "Model CAD", "Assembly guide": "Panduan perakitan", "Assembly guides": "Panduan perakitan",
+  "Assembly guide": "Panduan perakitan", "Assembly guides": "Panduan perakitan",
   "Opening the guide…": "Membuka panduan…",
   "this file isn't a guide": "berkas ini bukan panduan",
   "The guide didn't open:": "Panduan tidak terbuka:",

@@ -8,6 +8,7 @@ import { S, post, can } from "../core/store.js";
 import { displayText } from "../core/model.js";
 import { markdown } from "../ui/markdown.js";
 import { button, icon } from "../ui/kit.js";
+import { FOLDER, fileKind, kindIcon } from "../ui/filekind.js";
 import { href, threadHref } from "../core/router.js";
 import { clock } from "../core/format.js";
 
@@ -23,7 +24,7 @@ function chip(path, line, cur) {
   const p = path.replace(/\/$/, ""), dir = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "", isDir = path.endsWith("/") || !/\.[A-Za-z0-9]{1,8}$/.test(p);
   const to = line ? `${p}::${line}` : p;
   return h("a", { class: "kb-ask-link", onclick: () => { Q.open = false; }, href: href("knowledge", to), title: "~/" + p + (line ? ":" + line : ""), "aria-current": cur === p ? "true" : null },
-    icon(isDir ? "folder" : "file"),
+    kindIcon(isDir ? FOLDER : p),
     h("span", { class: "kb-ask-n" }, p.split("/").pop() + (line ? ":" + line : "")),
     dir ? h("span", { class: "kb-ask-d" }, "‎" + dir) : null);   // LRM keeps the rtl ellipsis from flipping slashes
 }
@@ -43,7 +44,7 @@ function filesList(found) {
   return h("nav", { class: "kb-ask-files", "aria-label": "Files in this answer" },
     h("h3", null, `${found.size} files in this answer`),
     [...found].map(([p, line]) => h("a", { class: "kb-ask-file", onclick: () => { Q.open = false; }, href: href("knowledge", line ? `${p}::${line}` : p), "data-key": "f:" + p },
-      icon(/\.[A-Za-z0-9]{1,8}$/.test(p) ? "file" : "folder"),
+      kindIcon(fileKind(p).word === "File" ? FOLDER : p),   // a path with no ending is a folder; Makefile is not
       h("b", null, p.split("/").pop(), h("small", null, p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "")),
       h("span", null, "Open"))));
 }

@@ -8,11 +8,15 @@ import { jget, post } from "../core/store.js";
 import { block, button, statusLabel, field, input, note, cmd } from "./kit.js";
 import { confirm } from "./dialog.js";
 import { ago } from "../core/format.js";
+import { HELP } from "./tour.js";
 import { ownLoginBlock, ownSaid, forgetOwn } from "./own_login.js";
 
 const J = { v: null, err: "", loading: false, gen: 0, dlg: null, url: "", say: null, busy: "" };
 const SPECIAL = new Set(["Enter", "Backspace", "Tab", "Delete", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End"]);
 const OPEN = new Set(["starting", "open", "checking", "signed"]);
+
+/** The guide's page on a second Hive, under the reason that names one (core/shoplock.py may_sign_in); null under any other reason. */
+export const newHive = why => /install a second Hive/.test(why || "") ? h("a", { class: "textlink", href: HELP + "install", target: "_blank", rel: "noopener", "data-key": "shop-new" }, "How to install a second Hive") : null;
 
 /** Reads /api/shop-signin once (Buying's load calls it when the server says this app is the person's own). */
 export async function loadShops(update) {
@@ -134,7 +138,7 @@ export function shopsBlock(here, update, kept = false, reload = update, own = ""
       sub: s.signed_at ? `Signed in here ${ago(s.signed_at * 1000)}. Agents fill the cart and check out in that browser; you pay.` : "Sign the Hive's browser in once, so agents can fill the cart without pasted cookies.",
       state: statusLabel(s.signed_at ? "working" : "off", s.signed_at ? "signed in" : "not signed in"),
       actions: s.no ? null : button(s.signed_at ? "Sign in again" : `Sign in to ${s.name}`, () => openView(s.site, s.name, update), { size: "s", kind: s.signed_at ? "quiet" : "primary", busy: !!J.dlg && busy }) },
-      s.site === "jlc" ? ownSaid() : null, s.no ? h("p", { class: "field-h", "data-key": "shop-no" }, s.no[0].toUpperCase() + s.no.slice(1) + ".") : null, s.site === "jlc" ? out : null);   // why it can't be signed in to now (core/shoplock.py may_sign_in)
+      s.site === "jlc" ? ownSaid() : null, s.no ? h("p", { class: "field-h", "data-key": "shop-no" }, s.no[0].toUpperCase() + s.no.slice(1) + ".") : null, newHive(s.no), s.site === "jlc" ? out : null);   // why it can't be signed in to now (core/shoplock.py may_sign_in)
   });
 }
 

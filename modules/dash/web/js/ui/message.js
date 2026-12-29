@@ -3,17 +3,17 @@
 // message(post, opts) returns the whole article. Its head (.msg-h) and receipt (.msg-rc) can be redrawn on their own with
 // messageHead() and messageReceipt(), so a long list refreshes names and read marks without touching the bodies.
 // localMessage(item) draws a message that hasn't reached the board yet: sending, or failed with Retry.
-import { h, copyText, tr, morph, lit } from "../core/dom.js";
+import { h, copyText, tr, morph, lit, join } from "../core/dom.js";
 import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp, ONE_TAP, DONE_NOTE } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
-import { jobNotice, isScript, isAgent, isWarden, isRunning, summing, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
+import { jobNotice, isScript, isAgent, isWarden, isRunning, summing, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, plainFact, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName } from "../core/foci.js";
 import { clock, stamp, now, short, mdPlain, fenceWords, ago, DAY, MIN, fix, int } from "../core/format.js";
 import { markdown, mdCut, filesNamed, mdStream, mdRules, cutNotes } from "./markdown.js";
 import { artifactSeries, collectPages, inChat } from "../rich/artifact.js";
 import { agentRef, threadRef, agentAvatar } from "./refs.js";
 import { agentHref, threadHref, postHref } from "../core/router.js";
-import { button, icon, statusDot, copyPress, scrim } from "./kit.js";
+import { button, icon, statusDot, copyPress, scrim, fileName, fileTile } from "./kit.js";
 import { replyTo, quoteRef, hadUrl } from "./composer.js";
 import { placeName } from "../ink/sheet.js";
 import { boxOrigin } from "./rootbox.js";
@@ -28,7 +28,8 @@ import { pendingCards, newerCard, yesOn, doneOn, pressOf, approvalState } from "
 import { stepAsk, stepText, stepBar, stepSig } from "./stepask.js";
 import { voiceMemo, VOICE } from "./voicememo.js";
 import { readAloud, stopReading, reading } from "./speak.js";
-import { openPreview, openDoc, previewKey, kindOf, badgeOf, remember, isDesign, maybeDesign, keyOf, fileHref } from "./preview.js";
+import { openPreview, openDoc, previewKey, kindOf, remember, isDesign, maybeDesign, keyOf, fileHref } from "./preview.js";
+import { fileKind, FACTORY, DOCUMENT } from "./filekind.js";
 import { designMeta } from "./designmeta.js";
 import { docMeta } from "./docmeta.js";
 import { boxIds, boxEmbed, boxesOn, dropBoxLines } from "./pybox.js";
@@ -198,10 +199,9 @@ export const VID = /\.(mp4|webm|mov|m4v)$/i;
 export const PAGE = /\.html?$/i;
 export const pageUrl = (p, f) => fileUrl(p, f) + "?view=1";
 export const fsize = n => (n == null ? "" : n >= 1048576 ? fix((n / 1048576), 1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " kB" : n + " B");
-export const TYPE = { svg: "Picture", video: "Video", audio: "Audio", pdf: "PDF", html: "Web page", md: "Document", table: "Table", notebook: "Notebook", json: "Data", xlsx: "Spreadsheet", docx: "Document", pptx: "Slides", diff: "Changes", mermaid: "Diagram", code: "Code", text: "Text",
-  model3d: "3D model", guide: "Assembly guide", chip: "Chip layout", plot: "Traces", spice: "Circuit", gerber: "Gerber file", gerbers: "Gerbers" };
-/** The word for a file's type on its card and in the Files list. */
-export const typeWord = (name, k = kindOf(name)) => k === "image" ? "Picture" : /\.kicad_pcb$/i.test(name) ? "Board" : /\.kicad_sch$/i.test(name) ? "Schematic" : /\.gbrjob$/i.test(name) ? "Gerber job" : TYPE[k] || (name.includes(".") ? badgeOf(name) + " file" : "File");
+/** What a file's card says, in the chat and in a message being sent: its tile (a small picture, or the drawing of its kind), its name, what it is and more about it, and a line of its own. */
+const face = (kind, name, more, pic, note) => [fileTile(kind, pic),
+  h("span", null, h("span", { class: "msg-fn" }, name), h("span", { class: "meta" }, join([kind.word, ...more].filter(Boolean), " · ")), note || null)];
 const OPEN_VERB = { video: "Play", audio: "Play" };
 
 // An image that won't load (gone, or not copied here) shows as a tile that says so, not the browser's broken icon. error doesn't bubble.
@@ -217,19 +217,17 @@ function attachment(p, f) {
   const key = keyOf(itemOf(p, f)), on = previewKey() === key ? "" : null;
   // a guest link that may not open files: the same card, saying what the file is, with nothing to click
   if (GUEST() && !f.kb) return h("span", { class: "msg-file", "data-kind": kindOf(f.name), "data-shut": "", title: f.name + (GUEST().attached ? " (this file doesn't open from this link)" : " (files don't open from this link)") },
-    h("b", { "aria-hidden": "true" }, badgeOf(f.name)),
-    h("span", null, h("span", { class: "msg-fn" }, lit(f.name)), h("span", { class: "meta" }, [typeWord(f.name), fsize(f.size)].filter(Boolean).join(" · "))));   // a name with no extension says File, not "FILE file", as made.js does (design pass 12-13 #17)
+    ...face(fileKind(f.name), fileName(f.name), [fsize(f.size)]));
   if (IMG.test(f.name)) return h("button", { type: "button", class: "msg-thumb", "data-keep": "data-broken", title: f.name + ", click to view", "data-pv-key": key, "data-pv-on": on, onclick: () => viewFile(p, f) },
     h("img", { src: hadUrl(p.id, f) || fileUrl(p, f), alt: f.name, loading: "lazy", "data-keep": "style data-ink-held" }), h("span", null, lit(f.name)));
   let k = kindOf(f.name);
   // A voice memo or audio file plays in place: a waveform card, with the file's own panel one click away on its name.
   if (VOICE.test(f.name)) return voiceMemo(fileUrl(p, f) + "?view=1", f.name, fsize(f.size), f.size, { key, on, open: () => viewFile(p, f) });
-  // A card, the way Claude shows a file it made: a page with the type on it, the name, type and size, and Open.
+  // A card, the way Claude shows a file it made: what it is as a drawing, the name, what it is in words, its size, and Open.
   // A file the panel can't show (a zip, a binary) downloads straight away instead (the person, 2026-11-07).
   const file = { id: p.id, name: f.name }, dsg = !GUEST() && maybeDesign(file); if (k === "other" && dsg && isDesign(file)) k = "gerbers";   // a zip found to be a set of Gerbers opens; until then it downloads
   const m = dsg ? designMeta(key, p.th) : null;   // a board, a part, a chip or a trace: a picture of it, and which revision it is
-  const body = [h("b", { "aria-hidden": "true", "data-pic": m && m.pic ? "" : null }, m && m.pic ? h("img", { src: m.pic, alt: "", draggable: "false" }) : badgeOf(f.name)),
-    h("span", null, h("span", { class: "msg-fn" }, lit(f.name)), h("span", { class: "meta" }, [m && m.line || typeWord(f.name, k), fsize(f.size)].filter(Boolean).join(" · ")))];
+  const body = face(k === "gerbers" ? FACTORY : fileKind(f.name), fileName(f.name), [fsize(f.size)], m && m.pic, m && m.line ? h("span", { class: "meta" }, m.line) : null);
   if (k === "other" && !f.kb) return h("a", { class: "msg-file", href: fileUrl(p, f), download: f.name, title: "Download " + f.name, "data-kind": k, "data-pv-key": dsg ? key : null, "data-dsg": dsg ? "" : null },
     ...body, h("span", { class: "msg-open" }, icon("download"), "Download"));
   return h("button", { type: "button", class: "msg-file", title: "Open " + f.name + " beside the conversation", "data-pv-key": key, "data-pv-on": on, "data-kind": k, "data-dsg": dsg ? "" : null, onclick: () => viewFile(p, f) },
@@ -278,10 +276,7 @@ function docCards(p) {
     const st = m && (m.drafts ? [`${m.drafts} note${m.drafts > 1 ? "s" : ""} to send`, "info"] : m.open ? [`${m.open} note${m.open > 1 ? "s" : ""} with the agent`, null] : null);
     out.push(h("button", { type: "button", class: "msg-file", "data-kind": "doc", "data-key": key, "data-pv-key": key, "data-pv-on": previewKey() === key ? "" : null,
         title: `Open ${title} beside the conversation, to mark it up`, onclick: () => openDoc(id, title) },
-      h("b", { "aria-hidden": "true" }, "DOC"),
-      h("span", null, h("span", { class: "msg-fn" }, lit(title)),
-        h("span", { class: "meta" }, ["Document", m && m.rev && "rev " + m.rev, m && m.pages && m.pages + (m.pages > 1 ? " pages" : " page")].filter(Boolean).join(" · ")),
-        st ? h("span", { class: "msg-st", "data-tone": st[1] }, st[0]) : null),
+      ...face(DOCUMENT, lit(title), [m && m.rev && "rev " + m.rev, m && m.pages && m.pages + (m.pages > 1 ? " pages" : " page")], null, st ? h("span", { class: "msg-st", "data-tone": st[1] }, st[0]) : null),
       h("span", { class: "msg-open" }, "Open")));
   }
   return out;
@@ -665,7 +660,7 @@ function stoppedMark(p, opts = {}) {
         h("time", { class: "meta num msg-time", datetime: p.at, title: stamp(p.t) }, clock(p.t))),
       h("div", { class: "msg-b msg-stop-said" }, markBody(mdIn(said, p))),
       line, ranFold(p), acts),
-    simpleOn() || opts.canRetry ? null : h("div", { class: "msg-tools", role: "toolbar", "aria-label": "Message actions" }, copyBtn(kept)));   // the last reply's Copy is in the row under it
+    simpleOn() || opts.canRetry ? null : h("div", { class: "msg-tools", role: "toolbar", "aria-label": "Message actions" }, h("div", { class: "msg-bar" }, copyBtn(kept))));   // the last reply's Copy is in the row under it
 }
 // A post the Hive passed on from another conversation (a relay, or a copy for a thread the text named) is the system's doing, not a new
 // message: one quiet line saying who passed what on from where, the quoted words cut short; Show opens the whole post in place
@@ -991,7 +986,7 @@ async function ranFetch() {
 // E179: what the reply saved to memory, as a small note under the bubble. Copy and the message text leave it out; Settings → About you lists and deletes them.
 function savedNote(p) {
   const fs = savedFacts(p);
-  return fs.length ? h("div", { class: "msg-saved", "data-key": "saved" }, fs.map(f => h("div", { class: "msg-saved-i" }, icon("archive"), h("span", { class: "msg-saved-l" }, "Saved to memory"), h("span", null, f)))) : null;
+  return fs.length ? h("div", { class: "msg-saved", "data-key": "saved" }, fs.map(f => h("div", { class: "msg-saved-i" }, icon("archive"), h("span", { class: "msg-saved-l" }, "Saved to memory"), h("span", null, plainFact(f))))) : null;
 }
 // The person, 2026-12-16 (feedback, post 121600562ca7): the agent's scripts aren't sent to the person, so the "Code it ran" folds
 // stay out of the chat. localStorage "h2.chat.ran" = "1" brings them back on one browser; /api/ran and the fold code are kept.
@@ -1038,7 +1033,8 @@ function ranStep(p, s, i) {
     long ? button(`Show all ${s.out.split("\n").length} lines`, (ev, b) => { RAN_STEP_OPEN.add(k); b.closest(".ran-s").replaceWith(ranStep(p, s, i)); }, { size: "s", kind: "quiet", cls: "ran-all" }) : null);
 }
 
-// The hover toolbar (.msg-tools): Reply, Copy text, and … for Quote, Copy link, Open in Yours and Details. Nothing edits or takes back a sent message.
+// The hover toolbar: Reply, Copy text, and … for Quote, Copy link, Open in Yours and Details. Nothing edits or takes back a sent message.
+// .msg-tools is the strip it may move in, .msg-bar the buttons: on a message taller than the chat they stay in the part that shows (chat.css, k3630).
 const linkOf = p => `${location.origin}${location.pathname}${location.search}${postHref(p.th, p.id)}`;
 const DETAILS = { id: null };
 function toolsMenu(p, ws) {
@@ -1080,7 +1076,7 @@ function quoteText(p) {
 }
 function msgTools(p, ws, opts = {}) {
   const mine = p.from === "person", tos = p.men.filter(m => m !== "new" && m !== p.from), open = menuFor === p.id;
-  return h("div", { class: "msg-tools", role: "toolbar", "aria-label": "Message actions" },
+  return h("div", { class: "msg-tools", role: "toolbar", "aria-label": "Message actions" }, h("div", { class: "msg-bar" },
     can("post") ? button("Reply", () => replyWith(p), { kind: "icon", size: "s", icon: "reply", cls: "msg-reply", title: mine && tos.length ? `Reply · this went to ${tos.map(agentLabel).join(", ")}` : "Reply to this message; it goes to its author" }) : null,
     opts.canRetry ? null : copyBtn(p),   // the last reply's Copy shows in the row under it (versionBar)
     mine ? editButton(p, opts, "icon") : null,
@@ -1089,7 +1085,7 @@ function msgTools(p, ws, opts = {}) {
         const was = menuFor === p.id; closeMenu();
         if (!was) { menuFor = p.id; b.setAttribute("aria-expanded", "true"); openMenu(b, toolsMenu(p, ws)); }
       } }, icon("more")),
-      open ? [scrim(closeMenu), toolsMenu(p, ws)] : null));
+      open ? [scrim(closeMenu), toolsMenu(p, ws)] : null)));
 }
 
 // ---- the developer route: a dense log, as it was. Arrows and marks in the head, long posts cut short. ----
@@ -1123,7 +1119,7 @@ function devTools(p, ws) {
     } }, RAW.has(p.id) ? "Back to the post" : "Raw post"),
     h("button", { type: "button", class: "menu-i", role: "menuitem", onclick: () => { copyText(p.id); closeMenu(); } }, `Copy post id · ${p.id}`),
     SYS.has(p.from) || OUTSIDE.has(p.from) ? null : h("a", { class: "menu-i", role: "menuitem", href: agentHref(p.from), onclick: closeMenu }, `${p.from}'s page`));
-  return h("div", { class: "msg-tools" },
+  return h("div", { class: "msg-tools" }, h("div", { class: "msg-bar" },
     can("post") ? button("Reply", () => replyWith(p), { kind: "icon", size: "s", icon: "reply", title: "Reply" }) : null,
     button("Copy text", (e, b) => copyPress(b, devBody(p)), { kind: "icon", size: "s", icon: "copy", title: "Copy text" }),
     button("Copy link", (e, b) => copyPress(b, `${location.origin}${location.pathname}${location.search}${postHref(p.th, p.id)}`), { kind: "icon", size: "s", icon: "link", title: "Copy link" }),
@@ -1131,7 +1127,7 @@ function devTools(p, ws) {
       h("button", { type: "button", class: "btn msg-moreb", "data-kind": "icon", "data-size": "s", "aria-haspopup": "menu", "aria-expanded": String(open), "aria-label": "More for this post", title: "More", onclick: (e, b) => {
         const was = menuFor === p.id; closeMenu();
         if (!was) { menuFor = p.id; b.setAttribute("aria-expanded", "true"); openMenu(b, menu()); }
-      } }, icon("more")), open ? [scrim(closeMenu), menu()] : null));
+      } }, icon("more")), open ? [scrim(closeMenu), menu()] : null)));
 }
 function devReceipt(p, m) {
   const d = delivery(p, m); if (!d || m === "new") return null;
@@ -1198,7 +1194,7 @@ export function localMessage(it, { retry, edit, discard }) {
     text.trim() ? h("div", { class: "msg-b" }, lookA() ? about : null, markdown(text)) : null,
     ink.size || files.length ? h("div", { class: "msg-files" }, ink.size ? inkLine({ th: it.th, id: null, from: "person" }, ink, true) : null, files.map(f => f.url
       ? h("span", { class: "msg-thumb" }, h("img", { src: f.url, alt: f.name }), h("span", null, f.name))
-      : h("span", { class: "msg-file" }, h("b", null, badgeOf(f.name)), h("span", null, h("span", { class: "msg-fn" }, lit(f.name)), h("span", { class: "meta" }, fsize(f.size)))))) : null,
+      : h("span", { class: "msg-file" }, ...face(fileKind(f.name), fileName(f.name), [fsize(f.size)])))) : null,
     h("div", { class: "msg-rc msg-st", role: failed ? "alert" : "status", "data-tone": failed ? "bad" : null },
       failed ? [h("span", { "data-tone": "bad" }, h("b", { "aria-hidden": "true" }, "!"), `Not sent: ${String(it.err || "the Hive gave no reason").replace(/\.+$/, "")}.`),
         it.keepNote ? h("span", { class: "msg-keep" }, it.unkept === "lost" ? "Your browser couldn't save the file. Keep this page open until this message is sent." : "Keep this page open: its file is still being saved.") : null,

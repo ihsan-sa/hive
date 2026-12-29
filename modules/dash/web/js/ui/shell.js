@@ -5,7 +5,7 @@ import { HELP, startTour } from "./tour.js";
 import { openShortcuts } from "./switcher.js";
 import { canFeedback, openFeedback, FEEDBACK_KEY } from "./feedback.js";
 import { h, s, tr } from "../core/dom.js";
-import { S, can, needsAccount, poll } from "../core/store.js";
+import { S, can, needsAccount, poll, olderMissing, olderTry, olderBusy } from "../core/store.js";
 import { simpleOn, setSimple } from "../core/simple.js";
 import { accountUse, activeUse, endingLogin, fresh7, inUse, ready, runOut, runway, totalUse, limitStop, liveHelpers } from "../core/model.js";
 import { helperCount } from "./helpers.js";
@@ -166,7 +166,7 @@ function loginMarks() {
     `${full} of ${all.length} full`);
 }
 /** A state band: what is true right now, with a × that puts it away until its words change (banner.js). */
-const BANDS = ["band.signin", "band.account", "band.stopped", "band.ending"];
+const BANDS = ["band.signin", "band.account", "band.stopped", "band.older", "band.ending"];
 let bandOn = null;   // the state band's key drawn last time
 // A phone shows the first sentence (css/look-a.css, .band-more): put into the person's language whole, then cut, since the language files know the whole line
 // (a line given as [first, rest] is cut there: a date in it can hold a full stop of its own, "30. Dez.")
@@ -196,6 +196,14 @@ function endingBand(update) {
     one ? "Sign in again before then to keep your Hive running." : "Sign in again before then to keep using that account."],
     signInButton("Sign in again", update));
 }
+/** The older part of the board, or of the log, hasn't come (core/store.js keeps trying): what the pages show begins at a time, so say from when (R9-7). */
+function olderBand() {
+  if (!olderMissing()) return null;
+  const from = S.boardStart && S.posts.length ? S.posts[0].t : 0;
+  return stateBand("band.older", "warn", statusDot("limited"), [S.boardStart ? "Older messages didn't load." : "Older activity didn't load.",
+    from ? `Showing the ones since ${stamp(from)}. Trying again every few minutes.` : "Trying again every few minutes."],
+    button("Try now", olderTry, { size: "s", kind: "quiet", busy: olderBusy() }));
+}
 /** The band under the bar when the hive has stopped: says why in words, and where to look. */
 function band(current, update) {
   if (S.failed && S.signedOut) return banner({ tone: "bad", cls: "lost", dismiss: false, text: [h("b", null, "Your sign-in has run out."), " Sign in again to see your Hive; your typing is kept."],
@@ -213,7 +221,7 @@ function band(current, update) {
   if (simpleOn() && needsAccount() && current !== "start" && current !== "settings") return stateBand("band.account", "warn", statusDot("limited"),
     can("logins") ? "Your Hive can't start until you add your Claude account." : "Your Hive isn't ready yet. The person setting it up still has a step to finish.",
     can("logins") ? button("Add it", null, { href: href("settings", "accounts"), size: "s", kind: "quiet" }) : null);
-  const st = hiveStopped(); if (!st) return endingBand(update);
+  const st = hiveStopped(); if (!st) return olderBand() || endingBand(update);
   if (st.why === "off" && current === "start" && S.app.setup && S.app.setup.starter === false) { bandOn = "band.stopped"; return null; }   // Start says this itself, with the button that fixes it
   if (simpleOn()) return stateBand("band.stopped", "bad", statusDot(st.why === "off" ? "failed" : "limited"),
     (st.why === "off" ? "Your Hive isn't running right now, so it won't answer yet." : "Your Hive has used up its allowance for now and is taking a break." + (st.own ? " What you send still gets an answer." : "") + (st.until ? ` It comes back ${stamp(st.until)}. Nothing is lost.` : " Nothing is lost.")));

@@ -59,6 +59,10 @@ const SELF = {
   "Your signed No was sent.": "Dein signiertes Nein wurde gesendet.",
   "Your signed Yes was sent. The request closes once it's read.": "Dein signiertes Ja wurde gesendet. Die Anfrage schließt sich, sobald es gelesen wurde.",
   __patterns: [
+    [/^(\d+) match(?:es)? in (\d+) (conversation|thread)s?(, older messages missing|, still loading older messages)?$/, (_, n, m, w, x) => `${n} Treffer in ${m} ${m === "1" ? "Unterhaltung" : "Unterhaltungen"}` + (!x ? "" : x === ", older messages missing" ? ", ältere Nachrichten fehlen" : ", ältere Nachrichten werden noch geladen")],   // the search list's first row (views/comms.js)
+    [/^Older messages didn't load, so anything from before (.+) may be missing here\.$/, "Ältere Nachrichten wurden nicht geladen, daher kann hier alles vor $1 fehlen."],
+    [/^Couldn't refresh the (projects|focuses)\. What you see is from (.+)\.$/, (_, w, t) => `${w === "projects" ? "Die Projekte konnten nicht aktualisiert werden." : "Die Fokusse konnten nicht aktualisiert werden."} Was du siehst, stammt von ${t}.`],
+    [/^Showing the ones since (.+)\. Trying again every few minutes\.$/, "Gezeigt werden die seit $1. Neuer Versuch alle paar Minuten."],
     [/^(1) job running$/, "$1 Auftrag läuft"],
     [/^(\d+) jobs running$/, "$1 Aufträge laufen"],
     [/^(1) job running: show them$/, "$1 Auftrag läuft: anzeigen"],
@@ -80,5 +84,13 @@ const SELF = {
   "Your requests on hold": "Deine zurückgestellten Anfragen",
   "Nothing new is blocked on you": "Nichts Neues hängt an dir",
   "1 wants your thoughts": "1 möchte deine Meinung",
+  // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7
+  "Nothing in the messages that loaded. The older ones are missing.": "Nichts in den geladenen Nachrichten. Die älteren fehlen.",
+  "Older messages are missing": "Ältere Nachrichten fehlen",
+  "Older messages didn't load.": "Ältere Nachrichten wurden nicht geladen.",
+  "Older activity didn't load.": "Ältere Aktivität wurde nicht geladen.",
+  "Trying again every few minutes.": "Neuer Versuch alle paar Minuten.",
+  "Couldn't refresh the projects.": "Die Projekte konnten nicht aktualisiert werden.",
+  "Couldn't refresh the focuses.": "Die Fokusse konnten nicht aktualisiert werden.",
 };
 export default SELF;

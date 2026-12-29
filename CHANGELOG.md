@@ -6,7 +6,17 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-29
 
-- When an agent changes something it told you about your product, it now says what changed and why. It turns US prices into your money before it adds them up, and tells you with the price what the checkout adds and at what amount to stop.
+- Searching inside your files is faster, because the app no longer opens pictures, PDFs and zips to look for lines of text. On a Hive with many of them it often gave up before it was done. Search also finds a file by its name again when your Hive holds more than 40,000 project files.
+- In the list of what waits on you, a closed row starts with what happens. The date is at the right of the row, and the whole sentence is there when you open it.
+- When you hide the drawings in a chat and show them again, a note under a message now stays inside its bubble.
+- On an iPad, the whiteboard no longer moves a pixel sideways when you close it and open it again.
+- The whiteboard stays where it was when you turn your iPad or change the size of the window. Near the end of the paper it could jump.
+- When your product needs a second order, such as a printed case, the agent now attaches each file by itself and lists the choices in the order the shop's page asks for them. When it tells you to open Orders, the word is a link.
+- The order card for a case now has a Save button for each file the shop asks for, so you don't have to look for them in the chat.
+- A board order with a program file no longer fills a cart when your Hive's JLCPCB module is too old to send the program. The card offers the update first.
+- The Orders page only mentions Link if you have paid for something through it.
+- In the simple view, the panel beside a chat now uses plain names, such as "Circuit board" and "Where it ships". In every view, files a compiler left behind are no longer listed as 3D models.
+- When an agent changes something it told you about your product, it now says what changed and why. It turns US prices into your money before it adds them up, and tells you with the price what the checkout adds and at what amount to stop. The order card shows that amount too, and the chat writes dollars the way the card does.
 - The meals tool now knows the Latin names of common fish and shellfish, so a label that lists one of them is flagged for a fish or shellfish allergy.
 - When you pick a shop for a purchase, a reply like "-1" no longer counts as option 1. You get asked again.
 - With one Claude account, Usage now says so when agents wait for its 5-hour limit. It used to blame the week's limit.
@@ -14,6 +24,21 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - An agent now hears it when a chart or diagram in its reply won't draw, so it can fix it before you see it.
 - Some pages made in a chat couldn't be read in dark mode. They can now.
 - A shared page that saves what you type no longer stops working when someone opens the link.
+- Every file in a chat, its side panel and Outputs now says what it is in plain words, such as "Circuit board", "Parts list" or "Factory files". Each kind has its own small drawing, and boards, schematics and 3D parts show a picture of themselves.
+- Files, Knowledge, Documents, project pages, mail and the message box now say what each file is too, with the same words and drawings. Files has a new column for it, called Kind.
+- The menu under a file's name no longer closes by itself when the file finishes loading.
+- On a message taller than the screen, Reply, Copy and the three dots now stay where you can see them, and so does the menu they open.
+- You can fold a long message again after you open it. The app no longer hides a few lines in the middle of a message behind a button.
+- Notices about background jobs no longer show up as messages in a chat.
+- Kelvin, the optional program that draws your boards faster, now also starts on Rocky Linux 9. Your Hive still doesn't install it for you: ask an agent to fetch it.
+- The "while you were away" note counts each job once, by how its last run ended. A run that was cut off and goes on later, or that you stopped, no longer counts as finished.
+- When a chat's side panel can't read what its agents were told, it keeps the last numbers and says when it read them. It tries again by itself.
+- A simulation that redraws while you have it open keeps the numbers beside your cursors.
+- On the new page, a comment on a design goes to the agent who last changed that design.
+- When you tap Pen in a chat on an iPad held upright, the row of pens and buttons no longer covers the first message or the top of the chat.
+- In a narrow window, the pen's colours no longer stick out over the top of the chat.
+- A board that was saved but never committed to git now has its own row on its project's page. It says "not committed" when you open it.
+- After you click Done on the whiteboard with a mouse, the chat list no longer slides out over the page.
 
 ## Studying: one exam sheet, 2026-12-28
 

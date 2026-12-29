@@ -8,7 +8,7 @@
 // - OUT, messages on their way: they show at once as "Sending…", settle when the board has them, and a failed one keeps
 //   its text and offers Retry, Edit and Discard. The board is append-only, so nothing here suggests unsending a posted one.
 import { uploadFile } from "../core/upload.js";
-import { h, tr } from "../core/dom.js";
+import { h, lit, tr } from "../core/dom.js";
 import { stopNow } from "../actions.js";
 import { S, OUTSIDE, can, emit, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, KEPT_NOTE } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
@@ -16,7 +16,8 @@ import { foci, focusById, focusOf, focusName, listed, threadLine } from "../core
 import { go, moves } from "../core/router.js";
 import { isAgent, agentish, isRunning, agentCard, agentMono, agentLabel, labelCodes, capFirst, ownStep, plainStep, summing, inConversation, agentStatus, threadPeople, partner, displayText, chatText, typedText, threadTitle, threadState, modelName } from "../core/model.js";
 import { short, mdPlain, now, fix, excerpt } from "../core/format.js";
-import { backBeside, button, fieldErr, icon, input, invalid, statusDot } from "./kit.js";
+import { backBeside, button, fieldErr, fileTile, icon, input, invalid, statusDot } from "./kit.js";
+import { fileKind } from "./filekind.js";
 import { sixSeven } from "../core/sixseven.js";
 import { startCall, phoneReady, inCall } from "./phone.js";
 import { startStudy } from "./study.js";
@@ -1735,8 +1736,8 @@ function quoteChip(d) {
 }
 function filesRow(th, d) {
   return h("div", { class: "cp-files", "data-key": "files" }, d.files.map((f, i) => h("span", { class: "cp-file", "data-key": i + f.name, "data-img": f.url ? "" : null },
-    f.url ? h("img", { src: f.url, alt: "" }) : h("b", null, (f.name.split(".").pop() || "file").slice(0, 4).toUpperCase()),
-    h("span", { class: "cp-fn" }, h("span", null, f.name), h("span", { class: "meta" }, size(f.size))),
+    f.url ? h("img", { src: f.url, alt: "" }) : fileTile(fileKind(f.name)),
+    h("span", { class: "cp-fn" }, h("span", null, lit(f.name)), h("span", { class: "meta" }, fileKind(f.name).word, " · ", size(f.size))),
     h("button", { type: "button", class: "cp-x", title: "Remove " + f.name, "aria-label": "Remove " + f.name, onclick: () => { const [x] = d.files.splice(i, 1); if (x.url) URL.revokeObjectURL(x.url); keepFiles(d); refresh(); } }, "×"))),
     d.holdSay ? h("p", { class: "cp-hold", role: "status", "data-key": "hold" }, d.hold === "lost" ? "Your browser couldn't save these files. Send them before you close or reload this page." : "Keep this page open: its file is still being saved.") : null);
 }

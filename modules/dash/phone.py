@@ -6,7 +6,7 @@ alert carries the first line of the newest reply, so it shows on the phone's loc
 Anyone who learns the topic can read what is sent to it.
 No imports from dash.py: the page reads and writes the state through the functions here, and tests run it with a fake send."""
 from datetime import datetime, timezone
-import json, os, secrets, tempfile, time, urllib.request
+import json, os, secrets, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 SERVER = "https://ntfy.sh"
@@ -27,6 +27,15 @@ def _epoch(at):
         d = datetime.fromisoformat(str(at))
         return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
     except ValueError: return 0.0
+
+
+def on_their_clock(text, at):
+    """The text with its UTC times on the person's clock, as the page shows them (core/localtime.py); as written if that can't be read."""
+    try:
+        if (core := str(Path(__file__).resolve().parents[2] / "core")) not in sys.path: sys.path.append(core)
+        import localtime
+        return localtime.here_times(str(text or ""), at)
+    except Exception: return text
 
 
 def first_line(text):
@@ -158,6 +167,7 @@ class PhoneAlert:
         line = LINE
         if v.get("preview") is True:
             newest = max(due, key=lambda p: str(p.get("at") or ""))
+            newest = {**newest, "text": on_their_clock(newest.get("text"), newest.get("at"))}
             first = script_line(newest) or first_line(newest.get("text"))
             if first: line = first + (f" (and {len(due) - 1} more)" if len(due) > 1 else "")
         try: self._push(v, "Hive", line); v.pop("error", None)

@@ -1,7 +1,8 @@
 // What the data means: statuses, the agent card, hive stats, usage pace. Pure reads of the store.
-import { S, OUTSIDE, SYS, getPref, setPref, pressedAnswers, DONE_NOTE } from "./store.js";
+import { S, OUTSIDE, SYS, getPref, setPref, pressedAnswers, DONE_NOTE, allPosts } from "./store.js";
 import { answersShown } from "../rich/choose_parse.js";
 import { simpleOn, plainName } from "./simple.js";
+import { tr } from "./dom.js";
 import { LOC, money, now, ago, dur, stamp, median, short, mdPlain, bareLinks, firstSentence, onWords, namesNoWork, MIN, HOUR, DAY } from "./format.js";
 
 export const isAgent = n => S.agents.has(n);
@@ -237,7 +238,7 @@ const ONE_OF = /\b(?:another|other|new|this|that|each|one|same|second)\s+$/i;   
 const NTH = ["an agent", "another agent", "a third agent", "a fourth agent", "a fifth agent", "a sixth agent"];
 export function labelCodes(text, unnamed) {
   if (!text || !S.app || !S.app.app) return text;
-  text = String(text);
+  text = plainFact(String(text));
   const say = (n, lead) => {
     if (!isAgent(n) && !(n[0] === "a" && /\d/.test(n))) return null;   // an agent the board knows, whatever letter its code starts with (older ones: w299e); else only a + 4 hex with a digit
     let l = agentLabel(n);
@@ -709,10 +710,19 @@ export const EDIT_NOTE = /^(?:\(edited message [0-9a-f]+: [^\n]*\)\n)+/i;
 // The note an edit carries for the agent; must match EDIT_NOTE in dash.py byte for byte, since the page signs it with the words.
 export const editNote = v => `(edited message ${v}: this version replaces it. Answer it instead, as if that message and your answer to it were never sent; anything already done for it stays done, so don't redo it.)\n`;
 const SAVED_LINE = /^[ \t]*(?:\*{1,2}|_)Saved to memory:\s*(.+?)\s*(?:\*{1,2}|_)[ \t.]*$\n?/gm;
+// A saved answer's key (core/memory.py FIELD: "intake.ship-to: BC, Canada") is for agents. The app says what it is about.
+const FACT_KEY = /\bintake\.(?:(experience|autonomy|ship-to)|product\.[a-z0-9][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?):[ \t]*/gi;
+const FACT_SAYS = { experience: "Your experience", autonomy: "Who decides", "ship-to": "Where it ships" };
+export const plainFact = t => (S.app && S.app.app && /\bintake\./i.test(t || "") ? String(t).replace(FACT_KEY, (m, k) => tr(k ? FACT_SAYS[k.toLowerCase()] : "What you asked for") + ": ") : t);
+// The line a model switch posts ("Switching to opus (up from sonnet): why"). In simple view the names say nothing, so it says what happens.
+const SWITCHED = /^\s*(?:@[\w.-]+\s+)?(?:Switching to|Next wake on) [\w.:-]+ \((up |down )?from [^)\n]+\):/;
+const SWITCH_SAYS = { up: "A harder part comes next, so I'm switching to a slower, more careful AI for it.", down: "The next part is simpler, so I'm switching to a faster AI for it.", "": "I'm switching to another AI for the next part." };
+const switchSaid = p => { const m = simpleOn() && p.from !== "person" && SWITCHED.exec(p.text || ""); return m ? tr(SWITCH_SAYS[(m[1] || "").trim()]) : null; };
 /** The facts a reply saved to memory (E179): p.memory from `hive post`, else the lines displayText took out of an older post. */
 export const savedFacts = p => (p.memory && p.memory.length ? p.memory : (displayText(p), p.saved || []));
 export function displayText(p) {
   if (!S.app.app) return String(p.text || "");
+  const moved = switchSaid(p); if (moved) return moved;   // not kept in p.disp: simple view can be turned off
   if (p.disp != null) return p.disp;
   // E203c: the dashboard's kill notice (dash.py kill_run) is for agents; the person pressed Stop, so the chat and its row say that in their words
   if (p.stopped && p.from === "dash") return (p.disp = "You stopped it. Send a message to carry on.");
@@ -933,7 +943,7 @@ function ranForPerson(s, p) {
 export function closingPosts() {
   const at = S.ver + ":" + S.sessions.length + ":" + S.agents.size + ":" + S.threads.size;
   if (closeSet && closeAt === at) return closeSet;
-  const out = new Set(), key = (S.history ? "h" : "") + S.agents.size;
+  const out = new Set(), key = (allPosts() ? "h" : "") + S.agents.size;
   for (const s of S.sessions) {
     const d = s.end && s.thread ? S.threads.get(s.thread) : null;
     if (!d || !(threadKinds(d) & SHOW.you)) continue;
@@ -1054,6 +1064,15 @@ function byDates(t) {
     const days = ends(A_DAY, bit), clocks = ends(A_CLOCK, bit); if (days.length || clocks.length) out.push([m.index, from + (days.length ? Math.max(...days, ...clocks) : clocks[0])]);
   }
   return out;
+}
+/** A closed row's ask, starting at what happens (k5615): "Press Approve by December 30 to turn on comments" is "Turn on comments". The date goes only when the row says it at its right (dated).
+ *  Any other line, "Press Approve if you want the copy" too, comes back as it is. */
+export function askShort(text, dated = false) {
+  const t = String(text || ""), p = /^\W*(?:please\s+)?press\s+\**approve\**\s+(?:(?:on|under) this (?:post|message)\s+)?/i.exec(t); if (!p) return t;
+  const rest = t.slice(p[0].length), d = byDates(rest)[0], cut = d ? (rest.slice(0, d[0]).trimEnd() + rest.slice(d[1])).trimStart() : rest;
+  const to = /^to\s+(?=[a-z])/i.exec(cut); if (!to) return t;
+  if (d && !dated && !/^to\s/i.test(rest)) return t;   // "by December 30 to turn on ...", and no date at the right: the sentence keeps it
+  const s = (dated ? cut : rest).slice(to[0].length); return s[0].toUpperCase() + s.slice(1);
 }
 const MATTER = new Map();   // line -> what it asks: the same few hundred lines are held against each other on every draw
 export function matter(line) {
