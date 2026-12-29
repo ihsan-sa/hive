@@ -10,7 +10,7 @@
 //   - comment on a part: a numbered pin on the model, kept on the server (/api/cad/notes, ~/kb/cad-notes) for everyone.
 // No network beyond this app; three.js loads the first time a 3D file opens.
 import { h, tr } from "../core/dom.js";
-import { heldStill, untilLoose } from "../core/store.js";
+import { heldStill, untilLoose, viewOnly } from "../core/store.js";
 import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
 import { noteList, stateOf, paintTool, countOf, titleOf, revOf, pinned as pinShown, stillPicked } from "./notelist.js";
@@ -74,11 +74,12 @@ export async function boardLook(q, r, anew = false) {
 // The Real look last shown, with nothing hidden or moved: { src, at, pic }. Opened again in the same size it lies over the plain model until the look is drawn anew. at: the file, the size and the view, the one a model opens in if it was seen there.
 let lastLook = null;
 
-/** Comments pinned to a design's parts, and the parts ticked in its Parts tab. doc: "path:<its path from home>", files/<post id>/<name> for a file in a post. */
+/** Comments pinned to a design's parts, and the parts ticked in its Parts tab. doc: "path:<its path from home>", files/<post id>/<name> for a file in a post.
+ *  A view-only sign-in is refused both lists (dash.py VIEW_REFUSED), so neither is asked for: no comments, and null for ticks nobody knows. */
 export function notesApi(doc) {
   const ask = body => fetch(API + "notes", { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ doc, ...body }) }).then(said), call = body => ask(body).then(r => r.notes || []), boxes = body => ask(body).then(r => r.ticks || {});
-  return { list: () => call({ do: "list" }), add: n => call({ do: "add", ...n }), act: (id, what, text, reply) => call({ do: what, id, text, reply }), sent: (ids, to) => call({ do: "sent", ids, to }),
-    ticks: () => boxes({ do: "list" }), tick: ({ kind, set, lines }) => boxes({ do: "tick", kind, set, lines }) };
+  return { list: async () => viewOnly() ? [] : call({ do: "list" }), add: n => call({ do: "add", ...n }), act: (id, what, text, reply, v) => call({ do: what, id, text, reply, v }), sent: (ids, to) => call({ do: "sent", ids, to }),
+    ticks: async () => viewOnly() ? null : boxes({ do: "list" }), tick: ({ kind, set, lines }) => boxes({ do: "tick", kind, set, lines }) };
 }
 
 /** The conversation a design was opened from: the item's own, else the chat the page shows. */
@@ -186,7 +187,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
   tools.push(...looks());
   const partsB = B("Parts", "The parts tree", () => call("side", "tree"), { "aria-pressed": "false" });
   const notesB = doc ? B("Comments", "Comments pinned to parts", () => call("side", "notes"), { "aria-pressed": "false" }) : null;
-  const addB = doc ? B("+ Comment", "Comment on the model (C)", () => call("comment"), { "aria-pressed": "false", class: "m3d-b dgn-add" }) : null;
+  const addB = doc ? B("+ Comment", "Comment on the model (C)", () => call("comment"), { "aria-pressed": "false", class: "m3d-b dgn-add", hidden: viewOnly() }) : null;
   const probsB = B("Problems", "What the check found on this file", () => call("side", "probs"), { "aria-pressed": "false", hidden: "" });
   let wantReal = !!(real || cad) && (from ? from.real : wantsLook(realFirst)), asked = null;   // wantReal stays when the look can't be made, so the next save tries again. The button says whether it is on, or on its way
   const ground = on => { if (on) stage.dataset.dark = cad ? "file" : "board"; else delete stage.dataset.dark; }; ground(wantReal);   // as dark as the look from the start, so the plain view before it is no light flash
@@ -463,7 +464,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
         ...(byKey || moving || moveB.hidden || touch() ? [] : [h("span", { class: "meta m3d-key" }, tr(HOLD))]),
         h("span", { class: "m3d-card-b" },
           B("Fit", "Zoom to this part", () => frame(sel)), B("Hide", "Hide this part (H)", () => hide(sel)), B("Isolate", "Show only this part (I)", () => isolate(sel)), ...(away1 ? [B("Put back", "Put this part back where it belongs", () => putBack([away1]))] : []),
-          ...(doc ? [B(nn ? `Comment (${nn})` : "Comment", "Pin a comment on this part", () => startNote(sel))] : []),
+          ...(doc && !viewOnly() ? [B(nn ? `Comment (${nn})` : "Comment", "Pin a comment on this part", () => startNote(sel))] : []),
           ...(ask && ask() ? [B("Ask about this", "", () => ask()?.(aboutPart(sel)))] : [])));
       card.hidden = false;
     }
@@ -768,10 +769,10 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
     const nl = noteList({ here: "3d", api: () => nApi, notes: () => notes, set: took, sel: id => { if (id !== undefined) pickNote(id); return noteSel; }, open: n => openNote(n.id), send: () => sendAll(),
       fail: e => { say(tr("That didn't save:") + " " + (e.message || e)); }, gone: n => (n.view || "3d") === "3d" && !!n.target && !findPart(n.target), rev: onRev, compare: onCompare,
       empty: finger => finger ? "No comments yet. Tap a part and press Comment, or + Comment and tap a part." : "No comments yet. Select a part and press Comment, or + Comment and click a part.", doc });
-    const nHead = h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), B("+ Comment", "Click a part to pin a comment on it", () => startNote(sel)), X(() => side("notes")));
+    const nHead = h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), viewOnly() ? null : B("+ Comment", "Click a part to pin a comment on it", () => startNote(sel)), X(() => side("notes")));
     const nSend = nApi ? sendRow({ api: nApi, name, path: doc.startsWith("path:") ? doc.slice(5) : "", thread, onSent: took }) : null;
     notesEl.append(nHead, nl.node, ...(nSend ? [nSend.node] : []));
-    let left = doc && draftOf(doc + " 3d");   // a comment half-written when the panel closed: its box again, on its part
+    let left = doc && !viewOnly() && draftOf(doc + " 3d");   // a comment half-written when the panel closed: its box again, on its part
     function resume() { const d = left, o = d && (d.target ? (findPart(d.target) || {}).o : model); left = null; if (o && !asking) askAt(o, new T.Vector3(...d.at), d.words, false, d.rev); }
     const loadNotes = () => nApi && nApi.list().then(took).catch(e => { say(tr("Comments couldn't be read:") + " " + (e.message || e)); });
     function startNote(o) {
@@ -786,6 +787,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
     }
     function comment(on = !commenting) {
       if (!doc || on === commenting) return;
+      if (viewOnly()) { if (notesEl.hidden) side("notes"); return; }   // C: the list says why not
       if (on && measuring) measure(false); if (on && moving) moveMode(false);
       commenting = on; hint.textContent = tr(touch() ? "Tap a part to comment. Press + Comment again to stop." : "Click a part to comment. Esc stops."); hint.hidden = !on; canvas.classList.toggle("m3d-aim", on); pins.classList.toggle("m3d-thru", on);   // a click meant for the part goes through a pin on it
       addB.setAttribute("aria-pressed", String(on)); if (on) canvas.focus({ preventScroll: true }); if (onAim) onAim(on);

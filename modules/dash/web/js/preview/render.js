@@ -11,7 +11,7 @@ import { fenceBlock } from "../rich/blocks.js";
 import { parseCsv, numOf } from "../rich/table.js";
 import { codeBlock } from "../rich/code.js";
 import { jsonTree } from "./json.js";
-import { KB_API } from "../ui/kbapi.js";
+import { KB_API, mayEdit } from "../ui/kbapi.js";
 import { icon } from "../ui/icons.js";
 import { backBeside, fullOver } from "../ui/kit.js";
 import { isSet } from "../ui/gerbersets.js";
@@ -60,7 +60,7 @@ async function textOf(it, signal) {
     if (!r.ok) throw Object.assign(new Error(r.status === 404 ? "it isn't there any more, or isn't shown" : r.status === 403 ? "this sign-in can't read project files" : said(r.status)), { status: r.status });
     const d = await r.json();
     if (d.type !== "md" && d.type !== "text") return { bin: true, t: "", all: "" };
-    return { t: d.text || "", cut: !!d.truncated, all: d.truncated ? null : d.text || "", ver: d.version, editable: !!d.editable && !d.truncated };
+    return { t: d.text || "", cut: !!d.truncated, all: d.truncated ? null : d.text || "", ver: d.version, editable: !!d.editable && !d.truncated && mayEdit(S.app) };
   }
   const t = await (await fetchOk(it, signal)).text();
   return t.length > SHOW_MAX ? { t: t.slice(0, SHOW_MAX), cut: true, all: t } : { t, cut: false, all: t };

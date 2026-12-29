@@ -1,7 +1,7 @@
 // Usage: are we about to run out, then where the work went. Template: metrics.
 import { h } from "../core/dom.js";
 import { S, SYS, can, getPref, setPref } from "../core/store.js";
-import { spendSince, totalUse, activeUse, weekNow, planWeight, fresh5, fresh7, sessionNewer, inUse, ready, realReadings, signedOut, signInFirst, runway, forecast, nextBack, weeklyStop, fileInfo, threadTitle, tierOf, agentStatus, sEnd, hasTiers, agentLabel } from "../core/model.js";
+import { spendSince, totalUse, activeUse, weekNow, planWeight, fresh5, fiveBack, fresh7, sessionNewer, inUse, ready, realReadings, signedOut, signInFirst, runway, forecast, nextBack, weeklyStop, fileInfo, threadTitle, tierOf, agentStatus, sEnd, hasTiers, agentLabel } from "../core/model.js";
 import { now, ago, dur, clock, dayName, untilText, money, money$, toks, pct, plural, HOUR, DAY, MIN, fix } from "../core/format.js";
 import { TIERS, tier, status } from "../core/status.js";
 import { threadHref, agentHref, href } from "../core/router.js";
@@ -176,7 +176,7 @@ export function leftAnswer(U, t = now()) {
   const su = (S.app && S.app.setup) || {};   // a Codex login, a key or a fallback chain: runs still start, so this never says the Hive stopped (core/model.js limitStop)
   if (signInFirst(U)) { lead = "Sign in again to Claude. New agents wait until you do."; lines = [lead]; tone = "bad"; }
   else if (!live.length && !su.other && !su.fallback) {
-    lead = `The Hive has stopped starting agents: ${!awake.length ? (several ? "every account is paused" : "your account is paused") : several ? "every account is paused or past its line" : `your account is past its ${r.stop}% line`}.` + (back ? ` ${whose || "It"} comes back ${dayName(back)} ${clock(back)}, in ${dur(next.in)}.` : "");
+    lead = `The Hive has stopped starting agents: ${!awake.length ? (several ? "every account is paused" : "your account is paused") : several ? "every account is paused or past its line" : fiveBack(l, U, t) ? `your account is past its ${l.stop.five_hour}% line for these 5 hours` : `your account is past its ${r.stop}% line`}.` + (back ? ` ${whose || "It"} comes back ${dayName(back)} ${clock(back)}, in ${dur(next.in)}.` : "");
     lines = [lead]; tone = "bad";
   } else {
     // One answer: when it runs out, then who comes back first. "Left now" below has the percent; a reset before the run-out is already counted in it.

@@ -1345,9 +1345,15 @@ def _fab(arg, ok, real):
     return got["sig"] if got else ""
 
 
+def _maker(r):
+    """Who makes a line's part, as JLC or else LCSC names them; "" when the part there is another one than the board's."""
+    if r.get("status") == "mismatch": return ""
+    return next((b.strip()[:80] for x in (r.get("jlc"), r.get("lcsc_record")) if isinstance(x, dict) and isinstance(b := x.get("brand"), str) and b.strip()), "")
+
+
 STOCK, STOCK_MAX = "reports/stock_check.json", 4 << 20
 def _stock(rel, f, ref, ok, real):
-    """What JLC could sell of a board's parts when pcb-flow's stock_check.py last asked: {at, boards, rows: [{lcsc, status, available, need, why}]}, {} when
+    """What JLC could sell of a board's parts when pcb-flow's stock_check.py last asked: {at, boards, rows: [{lcsc, status, available, need, why, maker}]}, {} when
     nobody has. Its file is in the folder over the board's or beside it, and is read where the board is: on disk, or with ref from the merged branch,
     which the folder needn't have checked out."""
     here = rel.rpartition("/")[0]; repo, folder, tip = D._at(f, ref) if ref else (None, "", None)
@@ -1368,7 +1374,7 @@ def _stock(rel, f, ref, ok, real):
                 with D.S.src(x) as s: text = s.read(STOCK_MAX)
             j = json.loads(text); rows = j.get("rows") if isinstance(j, dict) else None
         except (D.Busy, OSError, ValueError, RuntimeError): continue
-        if isinstance(rows, list): return {"at": j.get("checked_at"), "boards": j.get("boards"), "rows": [{k: r.get(k) for k in ("lcsc", "status", "available", "need", "why")} for r in rows if isinstance(r, dict)]}
+        if isinstance(rows, list): return {"at": j.get("checked_at"), "boards": j.get("boards"), "rows": [{**{k: r.get(k) for k in ("lcsc", "status", "available", "need", "why")}, "maker": _maker(r)} for r in rows if isinstance(r, dict)]}
     return {}
 
 

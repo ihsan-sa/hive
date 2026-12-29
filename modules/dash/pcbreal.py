@@ -4,13 +4,24 @@ the board's colours, and where its solder sits: how far each part's leads stop s
 
     python3 -I pcbreal.py KICAD_CLI BOARD DIR NAME     (DIR holds model.glb; the pictures go beside it as NAME-top.webp and NAME-bot.webp, the rest to stdout as JSON)
 """
-import importlib.util, json, math, re, struct, subprocess, sys, tempfile
+import importlib.util, json, math, re, shutil, struct, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-try:
-    import numpy as np
-    from PIL import Image, ImageChops, ImageDraw
-except ImportError as e: sys.exit(f"the real look needs python3-numpy and python3-pil on this machine ({e})")
+
+def lacking(here=lambda m: importlib.util.find_spec(m) is not None, which=shutil.which):
+    """What this machine lacks for the real look, all at once and by its own packages' names, or ""."""
+    gone = [i for i, ok in enumerate((here("numpy"), here("PIL"), which("pdftoppm"))) if not ok]
+    if not gone: return ""
+    def these(names): return " ".join(names[i] for i in gone)
+    if which("apt-get"): how = "sudo apt install " + these(("python3-numpy", "python3-pil", "poppler-utils"))
+    elif which("dnf"): how = "sudo dnf install " + these(("python3-numpy", "python3-pillow", "poppler-utils")) + (" (on Rocky, Alma and Red Hat, install epel-release first)" if 1 in gone else "")
+    else: how = "install " + " and ".join(("NumPy", "Pillow", "Poppler")[i] for i in gone)
+    return "the real look needs more programs on this machine: " + how
+
+
+if (_l := lacking()): sys.exit(_l)
+import numpy as np
+from PIL import Image, ImageChops, ImageDraw
 
 Image.MAX_IMAGE_PIXELS = None
 LAYERS = ("F.Cu", "F.Mask", "F.SilkS", "B.Cu", "B.Mask", "B.SilkS")

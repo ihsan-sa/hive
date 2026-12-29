@@ -7,7 +7,7 @@ import { sigOf } from "./math.js";
 import { compile, constant, usesTrig } from "./formula.js";
 import { parseCsv, numOf } from "./table.js";
 
-const SAMPLES = 400, MAX_SRC = 500000, MAX_ROWS = 20000, MAX_SERIES = 12, MAX_PARAMS = 8, MAX_DEFS = 24, PER_PANEL = 3, MAX_STACK = 8;
+const SAMPLES = 400, MAX_SRC = 500000, MAX_ROWS = 20000, MAX_SERIES = 12, MAX_PARAMS = 8, MAX_DEFS = 24, PER_PANEL = 4, MAX_STACK = 8;
 const VALS = new Map();
 const valsOf = k => { let v = VALS.get(k); if (!v) { VALS.set(k, v = {}); if (VALS.size > 200) VALS.delete(VALS.keys().next().value); } return v; };
 
@@ -114,25 +114,37 @@ export function samplePlot(P, vals) {
   return { xs, ys: out };
 }
 
-export function splitPanels(series) {
+export function splitPanels(series, per = 3) {
   const panels = [];
   for (const sr of series) {
-    let p = panels.find(q => q.unit === sr.unit && q.series.length < PER_PANEL);
+    let p = panels.find(q => q.unit === sr.unit && q.series.length < per);
     if (!p) panels.push(p = { unit: sr.unit, series: [], range: null });
     p.series.push(sr);
   }
   return panels;
 }
 
+// Panels of one unit read on one scale, so a bar in the second is not taller only for standing there. A panel that would shrink to under a fifth keeps its own.
+export function sameScale(panels) {
+  for (const unit of new Set(panels.map(q => q.unit))) {
+    const P = panels.filter(q => q.unit === unit && q.range), all = [Math.min(...P.map(q => q.range[0])), Math.max(...P.map(q => q.range[1]))];
+    if (P.length > 1 && P.every(q => q.range[1] - q.range[0] >= (all[1] - all[0]) / 5)) for (const q of P) q.range = all;
+  }
+}
+// The fourth in a panel is drawn in ink: no fourth hue stays apart from the three for every reader.
+const tone = (k, type) => (k === 3 && type !== "stack" ? "i" : k);
+
 // ---- drawing: one svg, the panels stacked on one x ----
 const axisLabel = a => a.name + (a.unit ? ` (${a.unit})` : "");
 // A money or percent unit goes on the tick itself ($15k, 40%), so the axis reads without the legend.
 const PRE = new Set(["$", "£", "€", "¥", "₹", "US$", "C$", "A$"]);
-export const tickOf = (unit, f = fmt) => PRE.has(unit) ? v => (v < 0 ? "-" + unit + f(-v) : unit + f(v)) : unit === "%" ? v => f(v) + "%" : f;
+// 0.3 of a dollar, a percent or a bare number is written 0.3: "$300m" reads as millions. A physical unit keeps its 300m.
+const plain = f => v => { const a = Math.abs(v); return a >= 0.001 && a < 1 ? String(+v.toPrecision(3)) : f(v); };
+export const tickOf = (unit, g = fmt, f = unit && unit !== "%" && !PRE.has(unit) ? g : plain(g)) => PRE.has(unit) ? v => (v < 0 ? "-" + unit + f(-v) : unit + f(v)) : unit === "%" ? v => f(v) + "%" : f;
 // an end value is read as an answer, so it keeps more digits than a tick: 14,974 rather than 15k
 export const fmtEnd = v => { const a = Math.abs(v); return a >= 1000 && a < 1e7 ? Math.round(v).toLocaleString("en-US") : a >= 1 && a < 1000 ? String(+v.toPrecision(4)) : fmt(v); };
 // the hover readout: money and percent read as on the axis ($1,150, 40%), other units follow the number
-const readOf = unit => PRE.has(unit) || unit === "%" ? tickOf(unit, fmtEnd) : v => fmt(v) + (unit ? " " + unit : "");
+const readOf = unit => !unit || PRE.has(unit) || unit === "%" ? tickOf(unit, fmtEnd) : v => fmt(v) + (unit ? " " + unit : "");
 /** Where each line's end value goes: by its last point, nudged apart so two close ends don't overprint. */
 export function endLabels(ends, gap = 13, top = -Infinity, bottom = Infinity) {
   const o = ends.map((e, i) => ({ ...e, i, ty: e.y })).sort((a, b) => a.ty - b.ty);
@@ -214,7 +226,7 @@ function drawChart(box, c) {
     const lg = legs[pi], ly = y0 - (lg.rows - 1) * 16;
     lg.at.forEach(({ label, x: lx, row, sw }, k) => {
       const y = ly + row * 16;
-      if (sw) root.append(c.type === "bar" || c.type === "stack" ? s("rect", { class: `g-f${k}`, x: lx, y: y - 14, width: 10, height: 10, rx: 2 }) : s("path", { class: `g-s${k}`, d: `M${lx} ${y - 9}h18` }));
+      if (sw) root.append(c.type === "bar" || c.type === "stack" ? s("rect", { class: `g-f${tone(k, c.type)}`, x: lx, y: y - 14, width: 10, height: 10, rx: 2 }) : s("path", { class: `g-s${tone(k, c.type)}`, d: `M${lx} ${y - 9}h18` }));
       root.append(s("text", { class: "g-lab", x: lx + sw, y: y - 5 }, lit(label)));
     });
     const clip = s("svg", { x: L, y: y0, width: pw, height: panelH, viewBox: `${L} ${y0} ${pw} ${panelH}` });
@@ -228,7 +240,7 @@ function drawChart(box, c) {
       P.series.forEach((sr, k) => sr.vals.forEach((v, i) => {
         if (!isFinite(v)) return;
         const bx = L + step * i + (step - n * (bw + 2) + 2) / 2 + k * (bw + 2), by = sy(v);
-        clip.append(s("rect", { class: `g-f${k}`, x: bx.toFixed(1), y: Math.min(by, base).toFixed(1), width: bw.toFixed(1), height: Math.max(1, Math.abs(by - base)).toFixed(1), rx: Math.min(3, bw / 2) }));
+        clip.append(s("rect", { class: `g-f${tone(k, c.type)}`, x: bx.toFixed(1), y: Math.min(by, base).toFixed(1), width: bw.toFixed(1), height: Math.max(1, Math.abs(by - base)).toFixed(1), rx: Math.min(3, bw / 2) }));
       }));
     } else if (c.type === "stack") {
       // one bar per x, each series a slice of it in its own colour, the bar's total over it
@@ -243,11 +255,11 @@ function drawChart(box, c) {
       }));
       if (fits) tot.forEach((v, i) => { if (isFinite(v)) root.append(s("text", { class: "g-end g-tot", x: (L + step * (i + 0.5)).toFixed(1), y: (sy(pos[i]) - 5).toFixed(1), "text-anchor": "middle" }, totOf(v))); });
     } else P.series.forEach((sr, k) => {
-      if (c.type === "scatter") sr.vals.forEach((v, i) => { if (isFinite(v)) clip.append(s("circle", { class: `g-f${k}`, cx: sx(c.xs[i]).toFixed(1), cy: sy(v).toFixed(1), r: 4 })); });
+      if (c.type === "scatter") sr.vals.forEach((v, i) => { if (isFinite(v)) clip.append(s("circle", { class: `g-f${tone(k, c.type)}`, cx: sx(c.xs[i]).toFixed(1), cy: sy(v).toFixed(1), r: 4 })); });
       else {
         let d = "", pen = false;
         sr.vals.forEach((v, i) => { if (!isFinite(v)) { pen = false; return; } d += (pen ? "L" : "M") + sx(c.xs[i]).toFixed(1) + " " + sy(v).toFixed(1); pen = true; });
-        clip.append(s("path", { class: `g-s${k}`, d }));
+        clip.append(s("path", { class: `g-s${tone(k, c.type)}`, d }));
       }
     });
     root.append(clip);
@@ -257,7 +269,7 @@ function drawChart(box, c) {
       P.series.forEach((sr, k) => { for (let i = sr.vals.length - 1; i >= 0; i--) { const v = sr.vals[i]; if (isFinite(v)) { if (v >= r[0] && v <= r[1] && i >= (sr.vals.length - 1) * 0.9) ends.push({ k, v, x: sx(c.xs[i]), y: sy(v) }); break; } } });
       // an end the layout had to push away from its point would read as another line's, so it is left to the hover readout
       for (const e of endLabels(ends, 13, y0 + 10, y0 + panelH - 4).filter(e => Math.abs(e.ty - e.y) <= 7)) {
-        root.append(s("circle", { class: `g-f${e.k}`, cx: e.x.toFixed(1), cy: e.y.toFixed(1), r: 3 }));
+        root.append(s("circle", { class: `g-f${tone(e.k, c.type)}`, cx: e.x.toFixed(1), cy: e.y.toFixed(1), r: 3 }));
         root.append(s("text", { class: "g-end", x: (e.x - 6).toFixed(1), y: (e.ty - 6).toFixed(1), "text-anchor": "end" }, tickOf(P.unit, fmtEnd)(e.v)));
       }
     }
@@ -265,7 +277,7 @@ function drawChart(box, c) {
       if (x.labels) {
         names.forEach((g, i) => { const at = L + (pw / names.length) * (i + 0.5);
           if (g) root.append(s("text", { class: "g-tick", x: at, y: y0 + panelH + 16, "text-anchor": "middle" }, g.map((t, k) => s("tspan", { x: at, dy: k ? 13 : 0 }, lit(t))))); });
-      } else for (const v of xt) root.append(s("text", { class: "g-tick", x: sx(v), y: y0 + panelH + 16, "text-anchor": "middle" }, fmt(v)));
+      } else for (const v of xt) root.append(s("text", { class: "g-tick", x: sx(v), y: y0 + panelH + 16, "text-anchor": "middle" }, (x.log || x.unit ? fmt : tickOf(""))(v)));
       if (x.name) root.append(s("text", { class: "g-lab", x: L + pw / 2, y: y0 + panelH + 34 + more, "text-anchor": "middle" }, lit(axisLabel(x))));
     }
   });
@@ -289,13 +301,13 @@ function hoverable(host, c, read) {
     const rect = svg.getBoundingClientRect(), px = e.clientX - rect.left;
     if (px < c.L || px > c.L + c.pw) return clear();
     const i = nearest(c, px), X = c.type === "bar" || c.type === "stack" ? c.L + (c.pw / c.xs.length) * (i + 0.5) : c.sx(c.xs[i]), bits = [];
-    bits.push(`${c.x.name || "x"} = ${c.x.labels ? c.x.labels[i] : fmt(c.xs[i])}${c.x.unit ? " " + c.x.unit : ""}`);
+    bits.push(`${c.x.name || "x"} = ${c.x.labels ? c.x.labels[i] : (c.x.log || c.x.unit ? fmt : tickOf(""))(c.xs[i])}${c.x.unit ? " " + c.x.unit : ""}`);
     const kids = [];
     for (const g of c.geom) {
       kids.push(s("path", { class: "g-cross", d: `M${X.toFixed(1)} ${g.y0}V${g.y0 + g.panelH}` }));
       g.P.series.forEach((sr, k) => {
         const v = sr.vals[i]; bits.push(`${sr.name} = ${readOf(sr.unit)(v)}`);
-        if (isFinite(v) && v >= g.P.range[0] && v <= g.P.range[1] && c.type !== "bar" && c.type !== "stack") kids.push(s("circle", { class: `g-f${k} g-ring`, cx: X.toFixed(1), cy: g.sy(v).toFixed(1), r: 4.5 }));
+        if (isFinite(v) && v >= g.P.range[0] && v <= g.P.range[1] && c.type !== "bar" && c.type !== "stack") kids.push(s("circle", { class: `g-f${tone(k, c.type)} g-ring`, cx: X.toFixed(1), cy: g.sy(v).toFixed(1), r: 4.5 }));
       });
       if (c.type === "stack") { const t = stackSums(g.P.series, c.xs.length).tot[i]; bits.push(`total = ${readOf(g.P.unit)(t)}`); }
     }
@@ -345,9 +357,9 @@ export function plotFigure(code, { title }) {
       const all = () => samplePlot(P, vals), first = all();
       if (!first.ys.some(y => y.some(isFinite))) throw new Error("Its formulas give no numbers over this range.");
       const series = P.ys.map((y, k) => ({ name: y.name, unit: y.unit, vals: first.ys[k] }));
-      const c = { type: "line", x: P.x, xs: first.xs, sorted: true, marks: P.marks, panels: splitPanels(series), hint: "Move over the plot to read values.",
+      const c = { type: "line", x: P.x, xs: first.xs, sorted: true, marks: P.marks, panels: splitPanels(series, PER_PANEL), hint: "Move over the plot to read values.",
         alt: `Plot of ${P.ys.map(y => y.name).join(", ")} against ${P.x.name}` };
-      const fit = () => { for (const q of c.panels) q.range = grow(q.range, yRange(q.series.flatMap(x => x.vals))) || [-1, 1]; };
+      const fit = () => { for (const q of c.panels) q.range = grow(q.range, yRange(q.series.flatMap(x => x.vals))) || [-1, 1]; sameScale(c.panels); };
       // Slider moves only widen the axes, so a curve visibly moves instead of the axes following it. Reset starts them again.
       const grow = (a, b) => (!a ? b : !b ? a : [Math.min(a[0], b[0]), Math.max(a[1], b[1])]);
       fit();
@@ -376,15 +388,41 @@ const MONEY = /(US\$|C\$|A\$|[$£€¥₹])\s?\d/;
 export const titleUnit = (series, title) => { const m = !series.some(q => q.unit) && MONEY.exec(title || ""); return m ? series.map(q => ({ ...q, unit: m[1] })) : series; };
 // Agents also write the title as a bare first line, and rows split by spaces under a comma heading. Both are read as meant.
 const HEADS = ["title", "x", "y", "type", "mark"];
+// A title may hold a comma of its own, "Compound vs simple, $1,000 at 5%": then the line under it is the heading, as wide as every row after it.
+function overHeading(a, src) {
+  const r = parseCsv(src.slice(src.indexOf(a) + a.length)), n = r[1]?.length;
+  return r.length > 2 && (r[0].length === n || quoted(r[0]).length === n) && r.slice(1).every(w => w.length === n && w.slice(1).some(t => isFinite(numOf(t)))) && (parseCsv(a)[0].length !== n || (a.includes(", ") && !quoted(r[0]).some(t => t[0] === " ")));
+}
 function bareTitle(src) {
   const [a, b] = src.split("\n").map(l => l.trim()).filter(l => l && !(l.includes(":") && HEADS.includes(l.split(":")[0].trim())));
-  return a && b && !/[,\t]/.test(a) && b.includes(",") && b.split(",").every(t => !isFinite(numOf(t))) ? a : null;
+  if (!a || !b || a.includes("\t") || !b.includes(",") || !b.split(",").every(t => !isFinite(numOf(t)))) return null;
+  return !a.includes(",") || overHeading(a, src) ? a : null;
 }
 function spacedRows(rows) {
-  const n = rows[0].length;
-  if (n < 2 || !rows.slice(1).every(r => r.length === 1)) return rows;
+  const n = rows[0]?.length;
+  if (!(n >= 2) || !rows.slice(1).every(r => r.length === 1)) return rows;
   const cut = rows.slice(1).map(r => { const w = r[0].split(" ").filter(Boolean); return [w.slice(0, w.length - n + 1).join(" "), ...w.slice(w.length - n + 1)]; });
   return cut.every(r => r[0] && r.length === n && r.slice(1).every(t => isFinite(numOf(t)))) ? [rows[0], ...cut] : rows;
+}
+
+// A comma inside a name or a number makes a row one cell too wide. Read as meant where that is the only way to read it, refused with the row where it isn't:
+// a value would else sit silently under the wrong heading.
+const three = t => /^\d\d\d$/.test(t), thousands = t => { const [a, ...r] = t.trim().split("."), g = a.split(","); return r.length < 2 && g.length > 1 && /^-?\d\d?\d?$/.test(g[0]) && g.slice(1).every(three); };
+const heal = w => w.reduce((o, t) => { const j = o[o.length - 1] + "," + t.trim(); if (o.length && thousands(j)) o[o.length - 1] = j; else o.push(t); return o; }, []);
+const bare = w => w.map(t => (thousands(t) ? t.replaceAll(",", "") : t));
+const quoted = w => w.reduce((o, t) => { const l = o[o.length - 1]; if (o.length && (l.split('"').length & 1) === 0) o[o.length - 1] = l + "," + t; else o.push(t); return o; }, []);
+function wholeRows(rows) {
+  let [head, ...data] = rows; if (!data.length) return rows;
+  const n = data[0].length;
+  if (n < head.length && data.every(w => w.length === n)) {
+    const h = quoted(head); if (h.length !== n) throw new Error(`Its heading has ${head.length} names and every row has ${n} cells. A name with a comma in it goes in "quotes".`);
+    head = h;
+  }
+  return [head, ...data.map((w, i) => {
+    if (w.length <= head.length || w.slice(head.length).every(t => !t.trim())) return bare(w);
+    const g = heal(w); if (g.length !== head.length) throw new Error(`Row ${i + 1} has ${w.length} cells and the heading has ${head.length}. Write 1,000 as 1000, and put a name with a comma in "quotes".`);
+    return bare(g);
+  })];
 }
 
 export function parseChart(src) {
@@ -400,7 +438,7 @@ export function parseChart(src) {
   }
   const bare = H.title ? null : bareTitle(src);
   if (bare) i = lines.findIndex(l => l.trim() === bare) + 1;
-  const body = lines.slice(i).join("\n").trimStart(), rows = spacedRows(parseCsv(body, body.split("\n", 1)[0].includes("\t") ? "\t" : ","));
+  const body = lines.slice(i).join("\n").trimStart(), rows = wholeRows(spacedRows(parseCsv(body, body.split("\n", 1)[0].includes("\t") ? "\t" : ",")));
   if (rows.length < 2) throw new Error("It needs a heading row and some data.");
   if (rows.length > MAX_ROWS) throw new Error(`It's over ${MAX_ROWS} rows.`);
   const head = rows[0].map(t => t.trim()), data = rows.slice(1), at = n => { const k = head.indexOf(n); if (k < 0) throw new Error(`There's no column called ${n}`); return k; };
@@ -411,6 +449,8 @@ export function parseChart(src) {
   const rawx = data.map(r => (r[xi] ?? "").trim()), xn = rawx.map(numOf), numeric = xn.every(isFinite);
   const series = ycols.map(y => { const k = y.k ?? at(y.name); return { name: y.name, unit: y.unit || "", vals: data.map(r => numOf(r[k] ?? "")) }; });
   if (!series.some(q => q.vals.some(isFinite))) throw new Error("Its columns have no numbers in them.");
+  // "$120" or "5%" in a cell would leave a gap nobody is told of
+  ycols.forEach((y, j) => { const k = y.k ?? at(y.name), i = data.findIndex((r, i) => /\d/.test(r[k] ?? "") && !isFinite(series[j].vals[i])); if (i >= 0) throw new Error(`"${data[i][k].trim().slice(0, 24)}" under ${y.name} isn't a plain number. Put the unit in the heading, like "price ($)".`); });
   return { H, xi, head, rawx, xn, numeric, series };
 }
 
@@ -443,7 +483,7 @@ export function chartFigure(code, { title }) {
         if (series.length > MAX_STACK) throw new Error(`A stack holds at most ${MAX_STACK} columns. Add the small ones into one "Other" column.`);
         if (new Set(series.map(q => q.unit)).size > 1) throw new Error("A stack adds its columns up, so they need the same unit.");
       }
-      const panels = type === "stack" ? [{ unit: series[0].unit, series, range: null }] : splitPanels(series);
+      const panels = type === "stack" ? [{ unit: series[0].unit, series, range: null }] : splitPanels(series, PER_PANEL);
       for (const q of panels) {
         if (type === "stack") {
           const { pos, neg } = stackSums(q.series, xs.length), hi = Math.max(0, ...pos), lo = Math.min(0, ...neg), m = (hi - lo) * 0.08 || 1;
@@ -454,6 +494,7 @@ export function chartFigure(code, { title }) {
         else r = toZero(r, q.series.flatMap(sr => sr.vals));
         q.range = r;
       }
+      sameScale(panels);
       const c = { type, x, xs, sorted, marks: d.H.marks, panels, hint: "Move over the chart to read values.", alt: `${type === "stack" ? "stacked bar" : type} chart of ${series.map(q => q.name).join(", ")} against ${name}` };
       return { own: mount(c).wrap };
     },

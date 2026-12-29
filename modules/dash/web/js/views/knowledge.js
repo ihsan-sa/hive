@@ -8,6 +8,7 @@ import { href, postHref } from "../core/router.js";
 import { labelCodes, threadTitle } from "../core/model.js";
 import { backBeside, button, empty, skeleton, waiting, field, fieldErr, input, invalid, list, needFull, copyPress, seg } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
+import { mayEdit } from "../ui/kbapi.js";
 import { markdown } from "../ui/markdown.js";
 import { markWords } from "../ui/message.js";
 import { kbChat } from "./kbchat.js";
@@ -126,8 +127,8 @@ const mdBody = (text, from) => linkPaths(markdown(text, null, null, { anchors: t
 // and in the editor (preview/edit.js) when the server says it may be edited; a text file as itself, and editable the same way.
 // A build guide opens in its player, as it does from a chat (preview/guide.js).
 const isGuide = d => d.type === "text" && !d.truncated && /\.guide\.json$/i.test(d.path) && can("files");
-const viewsOf = d => isGuide(d) ? [["", "Guide"], ["src", "Text"], ...(d.editable ? [["edit", "Edit"]] : [])] : d.type === "md" ? [["", "Page"], ["text", "Text"], ["src", "Source"], ...(d.editable ? [["edit", "Edit"]] : [])]
-  : d.type === "text" ? [["", "Text"], ...(d.editable ? [["edit", "Edit"]] : [])] : [];
+const viewsOf = d => isGuide(d) ? [["", "Guide"], ["src", "Text"], ...(d.editable && mayEdit(S.app) ? [["edit", "Edit"]] : [])] : d.type === "md" ? [["", "Page"], ["text", "Text"], ["src", "Source"], ...(d.editable && mayEdit(S.app) ? [["edit", "Edit"]] : [])]
+  : d.type === "text" ? [["", "Text"], ...(d.editable && mayEdit(S.app) ? [["edit", "Edit"]] : [])] : [];
 const viewOf = d => { const v = K.view.path === d.path ? K.view.v : ""; return viewsOf(d).some(([k]) => k === v) ? v : ""; };
 const edOf = () => { const n = K.memo.node; return n && n._kbed ? n._kbed._ed : null; };
 const leaveEd = () => { const ed = edOf(); return !ed || !ed.dirty() || confirm("Your edits aren't saved. Leave them?"); };

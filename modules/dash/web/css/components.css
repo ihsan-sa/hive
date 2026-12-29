@@ -1001,6 +1001,7 @@ rc-lazy[data-mode=inline]{display:inline}
 .g-s0,.g-s1,.g-s2{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .g-s0{stroke:var(--g0)}.g-s1{stroke:var(--g1);stroke-dasharray:7 4}.g-s2{stroke:var(--g2);stroke-dasharray:2 4}
 .g-f0{fill:var(--g0)}.g-f1{fill:var(--g1)}.g-f2{fill:var(--g2)}
+.g-si{fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:12 4 2 4}.g-fi{fill:var(--ink)}
 /* a stack's slices past three: the next five steps of the checked eight-colour set, ordered so neighbours stay apart under colour blindness; a thin surface gap between slices is the second cue */
 .rc-plotb{--g3:light-dark(#eb6834,#d95926);--g4:light-dark(#6250d6,#9085e9);--g5:light-dark(#e87ba4,#d55181);--g6:light-dark(#008300,#3a9a3a);--g7:light-dark(#e34948,#e66767)}
 .g-f3{fill:var(--g3)}.g-f4{fill:var(--g4)}.g-f5{fill:var(--g5)}.g-f6{fill:var(--g6)}.g-f7{fill:var(--g7)}

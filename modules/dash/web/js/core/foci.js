@@ -5,12 +5,12 @@
 import { h, tr, lit } from "./dom.js";
 import { S, jget, emit, post, can } from "./store.js";
 import { threadParent, isSystemThread, btwParent, isAgent, isRunning, threadTitle, agentLabel, inScope } from "./model.js";
-import { mdPlain, now, DAY, short, fix, fenceWords } from "./format.js";
+import { mdPlain, now, DAY, short, fix, fenceWords, monthDay } from "./format.js";
 import { faded, archived } from "../ui/threadmeta.js";
 import { agentRef, threadRef } from "../ui/refs.js";
 import { waitingNow, laterOf, judgePutAway, opensIn, rowForLine, askId } from "./needs.js";
 import { plainName } from "./simple.js";
-import { hereTimes } from "./localtime.js";
+import { hereTimes, localLabel } from "./localtime.js";
 import { postHref } from "./router.js";
 import { lookA } from "../ui/looka.js";
 
@@ -268,10 +268,16 @@ export const noAskIds = text => String(text || "")
 const STEP = String.raw`(?:R-?\d+(?:[a-z]|-[a-z0-9]+)*|[A-Z]{2}-\d+[a-z]?)`;
 const STEP_LEAD = new RegExp(String.raw`^\s*(?:rung\s+)?${STEP}(?:\s*(?:,|and|\+|&|\/)\s*${STEP})*\s*[:.–-]\s+(\S)`, "i");
 const STEP_BRACKET = new RegExp(String.raw`\s*\(\s*(?:rung\s+)?${STEP}(?:\s*(?:,|;|and|\+|&|\/)\s*${STEP})*\s*\)`, "g");
+/** A ladder step's own start mark ("after:2026-12-30T08:30Z") as the day or the time on the reader's clock: "from Dec 30, " in front of what is to be done,
+ *  "(from Wed 1:30 AM)" behind it. `code` stays as written. */
+const startMarks = text => text.split("`").map((s, i) => (i % 2 ? s : s.replace(/(^|[\s(])after:(20\d\d-\d\d-\d\d)(?:T(\d\d:\d\d)Z?)?(?![\w-]|:\d)(,? (?=[\w"'#@]|$))?/g, (m, a, day, at, more) => {
+  const t = Date.parse(day + "T" + (at || "12:00") + "Z"), say = t && "from " + (at ? localLabel(t, now()) : monthDay(t));
+  return !say ? m : a + (more ? say + ", " : a === "(" ? say : `(${say})`);
+}))).join("`");
 /** The text with post ids, ask ids and a leading or bracketed step id taken out, and the punctuation they leave tidied; a UTC or Eastern time in it reads on
  *  the reader's clock, as in a message (localtime.js). ref: when it was written, if known. */
 export function scrub(text, ref = null) {
-  return hereTimes(noAskIds(String(text || "")
+  return hereTimes(noAskIds(startMarks(String(text || ""))
     .replace(STEP_LEAD, (m, c) => c.toUpperCase()).replace(STEP_BRACKET, "")
     .replace(/\s*\((?:post\s+)?[0-9a-f]{12}\)/g, "")
     .replace(/(?:\b(?:in|from|see|at)\s+)?\bpost\s+[0-9a-f]{12}\b/gi, "")

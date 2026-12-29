@@ -1211,10 +1211,15 @@ def _tick(nd, d):
     if not nd["ticks"]: del nd["ticks"]
 
 
+class EditedMeanwhile(ValueError):
+    """An edit of a text somebody else has changed since it was opened."""
+
+
 def notes_do(d):
     """Comments pinned to parts of a design (the 3D, board and schematic views): list, add, edit, delete, done, reopen, sent (ids), reply;
     and tick, the boxes in its Parts tab (_tick).
     d = {doc: "path:<path from home>", do, ...}. Stored in ~/kb/cad-notes/<hash>.json, never beside the design.
+    An edit names in "v" how often the text had been edited when the page opened it: EditedMeanwhile if that isn't so any more, so nobody's words go unseen.
     A comment keeps where its part stood (place: x, y, turn, side), so its pin goes with the part, and "on", the revision it was made on.
     The caller says who replies (by: "" is the person, else an agent's name), "on" and whether it is fixed: dash.py never takes them from a page."""
     import time
@@ -1270,7 +1275,10 @@ def notes_do(d):
                 rs.append({"id": max([x.get("id") or 0 for x in rs], default=0) + 1, "by": who, "text": words, **now, **({"fixed": True} if who and d.get("fixed") else {})})
                 n["replies"] = rs
                 if not who: n.pop("sent", None); n["status"] = "open"   # the person answered back: due to be sent, and open again
-            elif do == "edit": (r or n)["text"] = words; n.pop("sent", None)
+            elif do == "edit":
+                x = r or n
+                if isinstance(d.get("v"), int) and d["v"] != x.get("v", 0): raise EditedMeanwhile("it was changed while you wrote")
+                x["text"] = words; x["v"] = x.get("v", 0) + 1; n.pop("sent", None)
             elif do == "delete" and r:
                 rs.remove(r)
                 if not rs: n.pop("replies", None)

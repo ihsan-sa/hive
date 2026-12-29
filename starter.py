@@ -3953,14 +3953,17 @@ def tool_trial(name, sid="", path=None, quiet=False):
     """A trial of dropping tools almost nobody uses (hive-meta L18/L21, i-number in the log): ~/.hive/tool_drop.json holds
     {"name", "until", "share", "tools": [...]}, half the agents by a stable hash of their name run without those tools (each costs input on every model
     call). Returns the tools to drop, [] for the other arm, None with no trial; every run start under a live trial adds a line to tool_drop.log with its
-    arm, which is what carried.py --trial reads. Never fails a start."""
+    arm, which is what carried.py --trial reads. An agent keeps a tool it asked for with `hive tool keep` (tool-keep/NAME.json beside the config; its log
+    line says which). Never fails a start."""
     try:
         p = Path(path or STATE / "tool_drop.json"); t = json.loads(p.read_text())
         if t.get("until") and now() > t["until"]: return None
         on = int(__import__("hashlib").sha1(f"{t['name']}:{name}".encode()).hexdigest()[:8], 16) / 2**32 < t.get("share", .5)
+        try: kept = set(json.loads((p.parent / "tool-keep" / f"{name}.json").read_text())["tools"])
+        except Exception: kept = set()  # no file, or a broken one: the drop stands
         if not quiet:
-            with p.with_name("tool_drop.log").open("a") as f: f.write(json.dumps({"ts": now(), "trial": t["name"], "name": name, "session": sid, "on": on}) + "\n")
-        return list(t.get("tools") or []) if on else []
+            with p.with_name("tool_drop.log").open("a") as f: f.write(json.dumps({"ts": now(), "trial": t["name"], "name": name, "session": sid, "on": on, **({"kept": sorted(map(str, kept))} if kept else {})}) + "\n")
+        return [x for x in t.get("tools") or [] if x not in kept] if on else []
     except Exception: return None
 
 def keep_launch(sid, cmd, prompt, env):
@@ -5805,7 +5808,7 @@ def own_settings(c):
 def hook_inbox(c):
     """Make sure each login's settings.json runs inbox.py after every tool call (one that fails too: a command stopped for the
     person's Interrupt ends that way) and on stop (see inbox.py).
-    Later logins share the first login's skills and the agents' memory, so an agent is the same on any of them."""
+    Later logins share the first login's skills, helper types (agents/) and the agents' memory, so an agent is the same on any of them."""
     h = {"hooks": [{"type": "command", "command": str(CORE / "inbox.py"), "timeout": 10}]}
     # a Stop hook killed at its timeout asks nothing (the card, the reason line, open asks): 322 kills in 2 days at 10 s, load 76
     stop = {"hooks": [{"type": "command", "command": str(CORE / "inbox.py"), "timeout": 60}]}
@@ -5813,7 +5816,7 @@ def hook_inbox(c):
     slug = re.sub(r"[^A-Za-z0-9]", "-", str(HOME))   # Claude Code's own name for this home's folder, as sandbox.SLUG
     for f in own_settings(c):
         f.parent.mkdir(parents=True, exist_ok=True)  # a fresh install may not have logged in yet
-        for rel in ("skills", f"projects/{slug}/memory"):
+        for rel in ("skills", "agents", f"projects/{slug}/memory"):
             to, src = f.parent / rel, first / rel
             if f.parent != first and src.exists() and not to.exists() and not to.is_symlink():
                 to.parent.mkdir(parents=True, exist_ok=True); to.symlink_to(src)

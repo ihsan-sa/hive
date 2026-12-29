@@ -739,7 +739,12 @@ export function caretAt(x, y, own) {
   const low = mid(by.map(b => b.y + b.h), cy + H / 2), top = mid(by.map(b => b.y), cy - H / 2);
   const hit = (y0, y1) => own.filter(b => b.x < best.at + 6 * u && b.x + b.w > best.at - 6 * u && b.y < y1 && b.y + b.h > y0).reduce((n, b) => n + Math.min(y1, b.y + b.h) - Math.max(y0, b.y) + (b.h < 4 && b.w > 12 ? 4 : 1), 0);
   const under = hit(low + 3, low + 3 + 13 * u), over = hit(top - 3 - 13 * u, top - 3);
-  return under > 3 && over < under ? { x: best.at, y: top - 3, u, up: true } : { x: best.at, y: low + 3, u, up: false };
+  // its feet stop 8 short of the next line of writing, so it plainly belongs to this one; at least half a caret, at most a whole one.
+  // It goes above only where half a caret fits there, and a frame round the lines counts for neither side
+  const reach = b => b.x < best.at + 7 * u && b.x + b.w > best.at - 7 * u && !(b.y < top - 3 && b.y + b.h > low + 3), most = 13 * u;
+  const down = Math.min(most, ...own.filter(b => reach(b) && b.y + b.h / 2 > low + 3).map(b => b.y - low - 11)), rise = Math.min(most, ...own.filter(b => reach(b) && b.y + b.h / 2 < top - 3).map(b => top - 11 - b.y - b.h));
+  const up = (under > 3 && over < under) || (down < most / 2 && rise >= most / 2), t = Math.max(most / 2, up ? rise : down);
+  return { x: best.at, y: up ? top - 3 : low + 3, u, up, t };
 }
 export function pickRun(aim, own) {
   const cx = aim.x + aim.w / 2, cy = aim.y + aim.h / 2, mx = b => b.x + b.w / 2, my = b => b.y + b.h / 2, over = (v, n) => Math.max(0, v - n);
@@ -994,7 +999,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
   const run = k === "circle" && hits ? pickRun(aim, own) : null;
   let paths = [], box = rect, hl = 0, note = null, texts = null, bow = .12;
   if (caret) {
-    const { x, y, u, up } = caret, s = up ? -1 : 1, a = 6 * u, t = 13 * u;
+    const { x, y, u, up } = caret, s = up ? -1 : 1, t = caret.t ?? 13 * u, a = 6 * u * Math.max(.75, t / (13 * u));
     paths = [`M${P(x - a + r.u(-.6, .6), y + s * (t + r.u(-.8, .8)))} Q${P(x - a * .4, y + s * t * .5)} ${P(x, y)} Q${P(x + a * .5, y + s * t * .55)} ${P(x + a + r.u(-.6, .6), y + s * (t + r.u(-.8, .8)))}`];
     box = { x: x - a, y: up ? y - t : y, w: 2 * a, h: t };
   } else  switch (k) {

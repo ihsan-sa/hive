@@ -502,12 +502,13 @@ def gap_say(p):
     except Exception: return None
 
 def land_say(p):
-    """For a running agent that hands the dash's lead a patch the gates would let it put live itself: the command (landhint.py, hive-meta R119e)."""
-    if not HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")): return None
+    """For a running agent that hands the dash's lead a patch a gate would let it put live: (hold, words). Hold: nothing is posted, as the patch needs
+    nobody; else the words are a note under the post (landhint.py, hive-meta R119e, R119f)."""
+    if not HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")): return False, None
     try:
         import landhint
         return landhint.on_post(p)
-    except Exception: return None
+    except Exception: return False, None
 def pasteback_say(p):
     """For a running agent: a post that has the person run something and paste or send back what it prints gets a warning to run it
     itself (pasteback.on_post; friction-chase D17: six such rounds in 112008283ab6 on 11-26). Only a warning: the post is on the board already."""
@@ -1003,11 +1004,19 @@ def cmd_post(a):
             sys.exit(f"hive post: nothing posted. It holds the person's saved answer line{'s' if len(pl) > 1 else ''} {', '.join(pl)}: those stay off "
                      "the board. A helper you start on the board in this job gets them in its own brief, so leave them out of the brief; "
                      "if a post needs a fact, say it in plain words, without the intake. key.")
+    # A chart, plot or mermaid block the chat page can't draw (core/drawcheck.py, everyday E535), named while the agent can still fix it: after
+    # the post, with --end, nothing is read. Late in the list, as it is the slow one (0.2 s, and only with such a block). config.json "draw_check".
+    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and not getattr(a, "as_written", False) and c.get("draw_check") == "refuse":
+        try: sys.path.insert(0, str(CORE)); import drawcheck as _dc; w = _dc.refusal(text)
+        except Exception: w = ""   # a copied hive with no drawcheck.py: posting still works
+        if w: sys.exit(w)
     if a.reply_to and not any(p.get("id") == a.reply_to for p in posts()): sys.exit(f"hive post: --reply-to {a.reply_to}: no such post")
     if a.as_ and a.as_.lower() in RESERVED_NAMES: sys.exit(f"hive post: nothing posted. `{a.as_}` is a reserved name (rootwarden's own posts are marked in its ledger); post as your own name.")   # a courtesy check: a user can still forge by editing this file, which the ledger shows
     if a.as_ and a.as_.lower() in ("person", "phone", "voice") and re.fullmatch(r"[a-z][0-9a-f]{4,}(?:-[a-z0-9-]+)?", os.environ.get("HIVE_NAME", "").lower()):   # G1d: a person's post (their chat, call or memo) wakes runs with their saved facts and passes the memory wall; an agent's can't pass as one
         sys.exit(f"hive post: nothing posted. An agent can't post as `{a.as_}`: those posts are the person's own (their web chat, phone, voice memos or Slack door) and wake runs as theirs, saved facts and all. Post as your own name.")   # a courtesy check, like the one above: any process of this user can still append to the board
     pid = new_id()
+    hold, land_note = (False, None) if a.as_ or getattr(a, "as_written", False) else land_say({"from": os.environ.get("HIVE_NAME", ""), "to": to, "thread": a.thread or pid, "text": text})
+    if hold: sys.exit("hive post: nothing posted. " + land_note)
     srcs = [attachable(f, a.as_ == "person") for f in a.file or []]
     renamed = own_names(srcs, a.thread) if not a.as_ and HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "").lower()) else {}
     files = attach(srcs, pid, renamed)
@@ -1081,7 +1090,7 @@ def cmd_post(a):
             with open(STATE / "done-needs-notes.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "post": pid, "from": me, "thread": p["thread"]}) + "\n")
         except Exception: pass
     if not a.as_ and (w := pasteback_say(p)): print(w, file=sys.stderr, flush=True)
-    if not a.as_ and (w := land_say(p)): print(w, file=sys.stderr, flush=True)
+    if land_note: print("hive post: " + land_note, file=sys.stderr, flush=True)
     if HASH_NAME.fullmatch(me or "") and not a.as_ and (w := order_hint(p)): print(w, file=sys.stderr, flush=True)
     if HASH_NAME.fullmatch(me or "") and not a.as_:  # "I couldn't open X" with nothing filed: name the saved key or `hive wall`, once a thread (walls.py)
         try:
@@ -1140,6 +1149,34 @@ def cmd_model(a):
         return
     print(f"Now end your turn: you resume on {a.to_model} in this same conversation. Say what's left in the thread first if it isn't obvious. If no login has room, you wait until one does.", file=sys.stderr)
     cmd_post(argparse.Namespace(thread=rec.get("thread"), to=me, model=a.to_model, reply_to=None, file=None, as_=None, routed=False, text=[f"Switching to {a.to_model} ({way}): " + " ".join(a.why)]))
+
+def cmd_tool(a):
+    """Get back a tool most agents start without, or let it go again (hive-meta L229a). One small file per agent, which starter.tool_trial reads at each start."""
+    try: left_out = list(json.loads((STATE / "tool_drop.json").read_text()).get("tools") or [])
+    except (OSError, ValueError, AttributeError): left_out = []
+    d = STATE / "tool-keep"
+    if not a.do:
+        print("Left out of every agent's start: " + (", ".join(left_out) or "nothing"))
+        for f in sorted(d.glob("*.json")):
+            try: r = json.loads(f.read_text()); print(f"{f.stem} keeps {', '.join(r['tools'])}: {r.get('why', '')}")
+            except (OSError, ValueError, KeyError, TypeError): pass
+        return
+    me = os.environ.get("HIVE_NAME", "").lower()
+    if not HASH_NAME.fullmatch(me): sys.exit("hive tool: only a running agent can change its own tools")
+    if a.tool not in left_out: sys.exit(f"hive tool: {a.tool or 'no tool named'}: the tools agents start without are {', '.join(left_out) or 'none'}")
+    if a.do == "keep" and not a.why: sys.exit(f"hive tool: say why: hive tool keep {a.tool} \"what you need it for\"")
+    f = d / f"{me}.json"
+    try: rec = json.loads(f.read_text()); had = set(rec["tools"])
+    except (OSError, ValueError, KeyError, TypeError): rec, had = {}, set()
+    want = had | {a.tool} if a.do == "keep" else had - {a.tool}
+    try:
+        if want:
+            d.mkdir(parents=True, exist_ok=True); tmp = d / f".{me}.{os.getpid()}"
+            tmp.write_text(json.dumps({"tools": sorted(want), "why": " ".join(a.why) or rec.get("why", ""), "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")})); os.replace(tmp, f)
+        else: f.unlink(missing_ok=True)
+    except OSError as x: sys.exit(f"hive tool: can't from here ({x.strerror})")
+    if a.do == "drop": print(f"{a.tool} is left out again from your next wake."); return
+    print(f"You have {a.tool} from your next wake on. To go on with it now: hive post --thread T --model YOURS \"@{me} carry on with {a.tool}\" and end your turn.")
 
 def cmd_read(a):
     sel = [p for p in posts() if (not a.thread or p.get("thread") == a.thread or p.get("id") == a.thread)
@@ -1647,7 +1684,10 @@ def signin_note():
             days = int((time.time() - a.get("since", time.time())) / 86400)
             import sandbox_inner as si
             year = " " + si.year_words(l, login_name(read_cfg(), l), here=True) if si.year_ok(STATE, l, sb) else ""
-            return (f"Sign in again to Claude: it has rejected this login{f' for {days} day' + ('s' if days != 1 else '') if days else ''}, so agents can't run on it. "
+            long = f" for {days} day{'s' if days != 1 else ''}" if days else ""
+            why = f"it has rejected this login{long}, so agents can't run on it"
+            if a.get("gone"): why = "this login is signed out, " + (f"and agents haven't been able to use it{long}" if days else "so agents can't run on it")   # no sign-in left to reject (auth_watch)
+            return (f"Sign in again to Claude: {why}. "
                     f"Here in the terminal: {signin_cmd(l)}.{year} In a browser: Settings > Accounts, at the address from hive web.")
     except Exception: return None  # a note never stops the command
     return None
@@ -3283,7 +3323,7 @@ p.add_argument("--side-of", dest="side_of", metavar="THREAD", help="for the word
 p.add_argument("--highlight", metavar="TEXT", help="for the word outbox: the words the person marked in the post they reply to")
 p.add_argument("--edit-of", dest="edit_of", metavar="ID", help="the person's edit of an earlier message of theirs (ID: the first version) in this thread: the chat shows it as that message's newer version (everyday E12)")
 p.add_argument("--retry-of", dest="retry_of", metavar="ID", help="the person's ask for another answer in place of a reply (ID: its first version): the chat hides this post and shows the next reply as that one's newer version (everyday E12)")
-p.add_argument("--as-written", dest="as_written", action="store_true", help="post as written: a For you line that reads as more than a plain ask, a promise of a time that has already passed, a short heads-up that names agents bare, or a last line that waits on GitHub's checks for a PR (hive post refuses each without it and says why)")
+p.add_argument("--as-written", dest="as_written", action="store_true", help="post as written: a For you line that reads as more than a plain ask, a promise of a time that has already passed, a short heads-up that names agents bare, a chart, plot or mermaid block that won't draw, or a last line that waits on GitHub's checks for a PR (hive post refuses each without it and says why)")
 p.add_argument("--file", action="append", help="attach a file (repeatable): copied to ~/files/<post id>/, shown in hive read, Slack and the dashboard")
 p.add_argument("--done", action="append", metavar="ASK", help="mark this ask (k0123) done with this post as its evidence (repeatable)")
 p.add_argument("--tick", action="append", metavar="RUNG", help="after posting, tick the open rung these words pick, with this post's id, as hive goals --tick POST --rung RUNG does (repeatable); the goals.md is the one whose ladder runs in the thread, or --goals")
@@ -3318,6 +3358,8 @@ p = sp.add_parser("status", help="hive status THREAD <<'X' ...: set the thread's
 p.add_argument("thread", nargs="?", help="left out: the thread you were woken in"); p.add_argument("words", nargs="*", help=argparse.SUPPRESS); p.add_argument("--thread", dest="in_thread", help=argparse.SUPPRESS); p.add_argument("--read", action="store_true"); p.add_argument("--via", help=argparse.SUPPRESS); p.set_defaults(f=cmd_status)
 p = sp.add_parser("me", help="hive me \"what you are on\": one dated line per agent on what you are broadly on now (the direction, not the step; like a thread status but per agent). Update it when your focus shifts; hive me alone prints yours. The dashboard's Agents page and agent pages show it, so the person or an agent can find who is on a similar thing and write to them. --about \"...\": a standing line on who you are and what you do; the composer's @ menu shows it when your thread has no status line")
 p.add_argument("text", nargs="*"); p.add_argument("--about", action="store_true"); p.set_defaults(f=cmd_me)
+p = sp.add_parser("tool", help="hive tool keep Workflow WHY...: get back a tool agents start without (Workflow runs a scripted swarm of helpers), from your next wake on; hive tool drop Workflow lets it go again; hive tool alone lists what is left out and who keeps what")
+p.add_argument("do", nargs="?", choices=["keep", "drop"]); p.add_argument("tool", nargs="?"); p.add_argument("why", nargs="*"); p.set_defaults(f=cmd_tool)
 p = sp.add_parser("model", help="hive model haiku|sonnet|opus|fable WHY...: carry on with this conversation on another model. It posts WHY in your thread; end your turn and you resume on that model with your memory. --next: no resume, your next wake starts on it")
 p.add_argument("to_model", choices=CLAUDE_MODELS, metavar="MODEL"); p.add_argument("--next", action="store_true"); p.add_argument("why", nargs="+"); p.set_defaults(f=cmd_model)
 p = sp.add_parser("budget", help="hive budget [USD|off]: show or set the most one run may spend (dollars); applies from each run's next start")

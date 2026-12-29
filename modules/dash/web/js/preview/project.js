@@ -193,7 +193,7 @@ function page(it, signal, load, draw, ms) {
   const go = async () => {
     if (signal?.aborted) return; if (root.isConnected) seen = true; else if (seen) return;
     if (!document.hidden) try { const r = await load(), k = JSON.stringify({ ...r, at: 0 }) + standing(r.designs); if (k !== sig) { sig = k; const top = root.scrollTop; keep(root, () => draw(inn, head, r)); root.scrollTop = top; } else ages(inn); }
-      catch (e) { if (e.name === "AbortError") return; if (!sig) inn.replaceChildren(h("p", { class: "meta cad-load" }, String(e.message || e))); }
+      catch (e) { if (e.name === "AbortError") return; if (!sig) inn.replaceChildren(h("p", { class: "meta cad-load" }, e.status === 403 ? tr("This sign-in can't read project files.") : String(e.message || e))); }
     if (!signal?.aborted) timer = setTimeout(go, ms);
   };
   signal?.addEventListener("abort", () => clearTimeout(timer), { once: true }); go(); return root;

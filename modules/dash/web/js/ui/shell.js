@@ -72,6 +72,14 @@ export function hiveStopped() {
   if (S.app.app && S.app.setup && S.app.setup.starter === false && S.posts.length) return { why: "off" };
   return null;
 }
+/** The banner when every account in use is at its limit: whose, until when, and what the reader can do. [first sentence, the rest]. A new owner with one account
+ *  didn't know "usage line" or "every Claude account" (owner test, run 5). */
+function limitWords(st) {
+  const on = logins().filter(l => !l.paused), when = st.until ? stamp(st.until) : "there is room again";
+  return [on.length === 1 ? `Your Claude account ${on[0].name} has reached its usage limit.` : !on.length ? "Your Claude accounts have reached their usage limit." : `All ${on.length} Claude accounts in use have reached their usage limit.`,
+    st.own ? `Agents start nothing new on their own until ${when}. You can still write: your messages get an answer.`
+      : `No agent starts until ${when}. What you send is kept and answered then. Agents already working finish what they're doing.${can("logins") ? " To go on sooner, add another Claude account." : ""}`];
+}
 function simpleBits() {
   const stop = hiveStopped(), use = needsAccount() ? null : accountUse();
   return [
@@ -138,7 +146,7 @@ function appBits() {
   const n = S.running.size, stop = hiveStopped(), u = usageLeft();
   return [
     callBtn(),
-    stop ? goPill(stop.why === "off" ? "settings" : "usage", stop.why === "off" ? "Settings" : "Usage", { "data-tone": "bad", title: stop.why === "off" ? "The Hive isn't running" : stop.own ? "Every account is past its usage line: agents wait, your own messages still start one" : "Every account is past its usage line" }, statusDot("limited"), stop.why === "off" ? "Not running" : "Stopped")
+    stop ? goPill(stop.why === "off" ? "settings" : "usage", stop.why === "off" ? "Settings" : "Usage", { "data-tone": "bad", title: stop.why === "off" ? "The Hive isn't running" : stop.why === "paused" ? "Every account is paused" : stop.own ? "Claude's usage limit is reached: agents wait, your own messages still start one" : "Claude's usage limit is reached" }, statusDot("limited"), stop.why === "off" ? "Not running" : "Stopped")
       : S.failed && !S.fresh ? goPill("now", "Agents: what each is doing", { title: "Can't reach the Hive, so this can't say what agents are doing: open Agents" }, statusDot("quiet"), "Not connected")
       : (hn => goPill("now", "Agents: what each is doing", { title: "agents running now" + (hn ? ", and the helpers they started inside their runs" : "") + ": open Agents", "data-tone": n ? "good" : null }, statusDot("working", { live: n > 0 }),
         h("span", null, n ? [h("b", null, String(n)), n === 1 ? " agent" : " agents", h("span", { class: "sa-wk" }, " working")] : "No agents working", helperCount(hn))))(liveHelpers().filter(r => r.agent).length),
@@ -211,9 +219,9 @@ function band(current, update) {
     (st.why === "off" ? "Your Hive isn't running right now, so it won't answer yet." : "Your Hive has used up its allowance for now and is taking a break." + (st.own ? " What you send still gets an answer." : "") + (st.until ? ` It comes back ${stamp(st.until)}. Nothing is lost.` : " Nothing is lost.")));
   const text = st.why === "off" ? "The Hive isn't running, so nothing you send starts an agent."
     : st.why === "paused" ? "Every Claude account is paused, so no new agents start. Running ones finish their turn."
-    : (st.own ? "Agents have stopped starting on their own: every Claude account is past its usage line. Your own messages still start one, and running ones finish their turn." : "The Hive has stopped starting agents: every Claude account is past its usage line. Running ones finish their turn.") + (st.until ? ` Agents start again ${stamp(st.until)}.` : "");
+    : limitWords(st);
   return stateBand("band.stopped", "bad", statusDot(st.why === "off" ? "failed" : "limited"), text,
-    (to => current === to ? null : button(to === "settings" ? "Settings" : "Usage", null, { href: to === "usage" && document.documentElement.dataset.look === "a" ? href("now", "usage") : href(to), size: "s", kind: "quiet" }))(st.why === "off" ? "settings" : "usage"));   // no link to the page you're on
+    st.why === "limit" && !st.own && can("logins") ? button("Add an account", null, { href: href("settings", "accounts"), size: "s", kind: "quiet" }) : (to => current === to ? null : button(to === "settings" ? "Settings" : "Usage", null, { href: to === "usage" && document.documentElement.dataset.look === "a" ? href("now", "usage") : href(to), size: "s", kind: "quiet" }))(st.why === "off" ? "settings" : "usage"));   // no link to the page you're on
 }
 
 // ---- tabs: on the developer route every view in registry order; in the app core/nav.js says where each one sits ----

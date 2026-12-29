@@ -313,8 +313,8 @@ function fold(t) {
   while (i < j && a < HEAD) a += readLen(b[i++]);
   while (j > i && z + readLen(b[j - 1]) < TAIL) z += readLen(b[--j]);
   if (j - i < 1 || j >= b.length) return cut(t);   // nothing to fold by blocks, or the last block alone is too long to keep: cut inside it
-  const mid = b.slice(i, j).join("\n\n");
-  return { head: b.slice(0, i).join("\n\n"), tail: b.slice(j).join("\n\n"), lines: mid.split("\n").filter(l => l.trim()).length, chars: mid.length };
+  const mid = b.slice(i, j).join("\n\n"); if (readLen(mid) < LONG / 4) return null;   // a few lines show, as in cut() below
+  return { head: b.slice(0, i).join("\n\n"), tail: b.slice(j).join("\n\n"), lines: mid.split("\n").filter(l => l.trim()).length, words: mid.replaceAll("\n", " ").split(" ").filter(Boolean).length, chars: mid.length };
 }
 
 // One block too long to keep whole (a wall of text, or hundreds of lines with no blank one between): cut it at a line end near

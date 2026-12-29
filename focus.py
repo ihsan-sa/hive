@@ -174,10 +174,12 @@ NO_RUSH = re.compile(r"^\W*(?:if|only if|when(?:ever)?|once|after|next time|some
                      r"|\bif you(?:'d| would)? (?:want|wish|like|prefer|ever)\b|\b(?:say|tell (?:me|us)|let (?:me|us) know) if\b"
                      r"|\bno (?:rush|hurry)\b|\boptional\b|\bwhen(?:ever)? you (?:want|like|can|have|get)\b|\b(?:not|don'?t \w+) yet\b", re.I)
 # An offer nobody took up ends by itself after OFFER_DAYS (2026-12-22: 59 open to-dos were the person's, many of them old offers).
+# "Tell me if you heard the chime" asks for a report of what they heard or saw: a real step, no offer.
 # Narrower than NO_RUSH: a step held for an event ("once the fab replies", "don't press yet") is real, however long the event takes.
 OFFER_DAYS, ENDED = 21, "ends by itself"
+ASK_OLD_DAYS = 7   # a Needs you line first asked this long ago is flagged to the agent that writes the card (lint, "old ask")
 OFFER_TODO = re.compile(r"^\W*(?:only )?if you\b|^\W*when(?:ever)? (?:you|a spare)\b|\bif you(?:'d| would)? (?:want|wish|like|prefer|ever)\b"
-                        r"|\b(?:say|tell (?:me|us)|let (?:me|us) know) if you\b|\bno (?:rush|hurry)\b|\boptional(?:ly)?\b|\bwhen(?:ever)? you (?:want|like|can|have|get)\b", re.I)
+                        r"|\b(?:say|tell (?:me|us)|let (?:me|us) know) if you\b(?! (?:can |could |still )?(?:hear|heard|see|saw|feel|felt|notice)\b)|\bno (?:rush|hurry)\b|\boptional(?:ly)?\b|\bwhen(?:ever)? you (?:want|like|can|have|get)\b", re.I)
 HELD_TODO = re.compile(r"^\W*(?:once|after|wait)\b|\b(?:not|don'?t \w+) yet\b", re.I)
 POST_ID = re.compile(r"\b[0-9a-f]{12}\b")   # a post a line names ("post 11160104f457")
 TWIN_GONE = ("offer", "ends by itself")   # a line that came off the person's list this way never waited: its to-do is theirs to take up or leave
@@ -397,6 +399,19 @@ def near_key(a, b, least=2, share=0.4):
     for app signing" against a line that sets out both costs)."""
     n = len(a[1] & b[1])
     return same_key(a, b) or (n >= least and n >= share * min(len(a[1]), len(b[1])))
+def first_asked(prev, needs, at):
+    """needs_first[i]: when the ask in the i-th Needs you bullet was first on the card, kept over a rewording too. needs_at starts again
+    at every rewording, and Home, the put-aways and the answers are matched on it, so it stays as it is; this one is only for how long the
+    person has been asked (hive-meta, 2026-12-29: 229 of the 313 looks at a card line over a week old were at one dated this week, and Lite 1's
+    pairing test, first asked 40 days before, read 6). A bullet inherits from the one bullet that left the card in the same write and says the
+    same ask (same_key; all 64 pairs it joined in three weeks of cards were read: each goes on with the ask before it)."""
+    was = {norm(t): a for t, a in zip(prev.get("needs") or [], prev.get("needs_first") or [])}
+    out = [was.get(norm(t)) for t in needs]; have = {norm(t) for t in needs}
+    gone, new = [(ask_key(t), a) for t, a in was.items() if t not in have], [i for i, a in enumerate(out) if a is None]
+    pairs = [(len(k[1] & g[1]), -i, j) for i in new for k in [ask_key(needs[i])] for j, (g, _) in enumerate(gone) if same_key(g, k)]
+    for _, i, j in sorted(pairs, reverse=True):   # the closest pair first, each line once
+        if out[-i] is None and gone[j]: out[-i], gone[j] = gone[j][1], None
+    return [at if a is None else a for a in out]
 def same_ask(a, b):
     """Whether two lines say the same ask in other words: they share three or more telling words, and those are most of the shorter
     line's. A Needs you line and a reworded Now line then count once (2026-11-16 review: the card said 3 wait where the agents listed 2)."""
@@ -730,6 +745,7 @@ def state(recs=None, pri=None, posts=None, at=None):
             # ask look new (the person, 110813526b10: a needs-you that sits a day on fast work is likely obsolete).
             was = {norm(t): a for t, a in zip(prev.get("needs") or [], prev.get("needs_at") or [])}
             parts["needs_at"] = [was.get(norm(t), r.get("at")) for t in parts["needs"]]
+            parts["needs_first"] = first_asked(prev, parts["needs"], r.get("at"))
             # now_at, lately_at: the same for the Now and Lately lines (one map, so a line moved from Now to Lately keeps its time): the
             # page marks what is new since the person last looked.
             was = {norm(t): a for k in ("now", "lately") for t, a in zip(prev.get(k) or [], prev.get(k + "_at") or [])}
@@ -1301,6 +1317,14 @@ def lint(st, posts=None, only=None, waits=None, at=None):
             m = DAY_WORD.search(b)
             if m and at - float(wrote) > DAY_WORD_OLD:
                 out.append({"focus": f["id"], "kind": "says today", "part": part, "what": f"\"{m.group(0)}\" in a line written {days(wrote, at)} ago", "in": b[:80], "fix": (f"write {day_meant(m.group(0), wrote)} in its place" if day_meant(m.group(0), wrote) else "name the day") + ", so it reads right on any day" + (f": tick it and add it again (hive focus check done {cid})" if cid else "")})
+        # An ask that has stood too long, by the day it was first asked: a rewording no longer makes it look new to the agent that writes the
+        # card. A flag and no more: a live ask stays up however old it is, so nothing here takes a line down or counts it as cleared.
+        for b, a in zip((s or {}).get("needs") or [], (s or {}).get("needs_first") or []):
+            offer = bool(OFFER_TODO.search(b)) and not HELD_TODO.search(b)
+            if a and at - float(a) >= (OFFER_DAYS if offer else ASK_OLD_DAYS) * 86400:
+                out.append({"focus": f["id"], "kind": "old offer" if offer else "old ask", "part": "needs", "what": f"first asked {days(a, at)} ago", "in": b[:80],
+                            "fix": "nobody took it up: take the line off the card, and say so in its thread" if offer else
+                                   "look in its thread and at the thing itself: done, answered or overtaken, take the line off; work goes on without it, write it as an offer (\"If you want: ...\"); still theirs, leave it, a new wording doesn't make it new"})
         if not s and f["threads"]: out.append({"focus": f["id"], "kind": "missing", "what": "no summary yet", "fix": f"hive focus set {f['id']} <<'X' with ## Now and ## Lately bullets"})
         if not s and not lead: continue
         s = s or {"now": [], "lately": [], "needs": []}

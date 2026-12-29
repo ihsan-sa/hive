@@ -3,6 +3,7 @@
 // gerberdraw.js draws it in the chip viewer's canvas. Comments are the board's own, at the same places as on the Board tab.
 // A set by itself (gerberset.js: a zip, or one file) is drawn here too: it has no board to be checked against, and its places are the files' own.
 import { h, tr, copyText } from "../core/dom.js";
+import { viewOnly } from "../core/store.js";
 import { ago } from "../core/format.js";
 import { icon } from "../ui/icons.js";
 import { mount } from "./chipview.js";
@@ -112,7 +113,7 @@ async function layout(F, data, args, was, ger, own) {
       details: [h("dl", null, part && net ? [h("dt", null, "Net"), h("dd", null, link(net, () => look({ net })))] : null, dl("Size", p && p.shape === "flash" && p.form ? p.form : p && p.box && what !== "Copper area" ? size(p.box) : ""),
         nets.length ? [h("dt", null, "Nets"), h("dd", null, ...nets.slice(0, 12).flatMap((n, i) => [i ? ", " : "", link(n, () => look({ net: n }))]), nets.length > 12 ? " " + tr(`and ${nets.length - 12} more`) : "")] : null,
         p ? dl("Here", board(p.at).map(v => +v.toFixed(2)).join(", ") + " mm") : null, dl("Under it", p && p.of > 1 ? tr(`${p.i + 1} of ${p.of}, press again for the next`) : ""))],
-      acts: [p ? act("Comment", () => { const a = about(p); letGo(); notes.ask(a); }) : null, want && !own ? toBoard(want) : null, p && net ? act("Zoom to net", () => look({ net })) : null,
+      acts: [p && !viewOnly() ? act("Comment", () => { const a = about(p); letGo(); notes.ask(a); }) : null, want && !own ? toBoard(want) : null, p && net ? act("Zoom to net", () => look({ net })) : null,
         l && ger.mode === "layers" ? act("Only this layer", () => { only(x => x.id === l.id); L.show(true); }) : null, want ? act("Copy name", () => copyText(part || net)) : null] });
   }
 

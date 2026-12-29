@@ -187,6 +187,7 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .pv-res>div{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .pv-res h3{margin:0;flex:1}
 .pv-res{margin-bottom:16px}
+.pv-res pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .dgn-docs .dgn-mrow[disabled]{color:var(--ink-3);cursor:default;background:none}
 
 /* layers */

@@ -2700,25 +2700,37 @@ def person_stopped(r, stem):
     k = jload(STATE / "killed" / f"{r.get('name', stem)}.json", {}) or {}
     return bool(k) and k.get("pid") == r.get("pid")
 
+GONE_S = 45   # the starter takes an ended run's record away at its next pass, mostly within 3 s (watched 2026-12-29); a busy pass has taken 28
+_gone = {}   # (name, pid) -> when live() first found that process gone
+
+def gone_at(r, stem):
+    """When live() first found this run's process gone, None while it is there."""
+    k = (r.get("name", stem), r.get("pid"))
+    if alive(k[1]): _gone.pop(k, None); return None
+    return _gone.setdefault(k, time.time())
+
 def live():
-    """The cheap part, polled by the web page: who is running and what the starter holds. No board parse."""
+    """The cheap part, polled by the web page: who is running and what the starter holds. No board parse.
+    A run that ended less than GONE_S ago is still at work, its end its last step: a chat that had just been answered read "Stuck, process gone"
+    until the starter had posted the run's last words, put it down to carry on, or let it go."""
     agents, jobs = [], heavy_jobs()
     runs = []
     for f in sorted(RUN.glob("*.json")):
         r = jload(f, {}) or {}; runs.append({**r, "name": r.get("name", f.stem)})
         if person_stopped(r, f.stem): continue   # E203g: stopped by the person and gone; until the starter reaps its record it read "Stuck, process gone" with a Stop that did nothing
-        a, up = activity(r.get("out")), alive(r.get("pid"))
+        a, end = activity(r.get("out")), gone_at(r, f.stem); up = not end or time.time() - end < GONE_S
         summ = summing(r.get("out")) if up else None
         agents.append({
             "name": r.get("name", f.stem), "pid": r.get("pid"), "alive": up,
             "since": ts(r.get("at")), "thread": r.get("thread"), "from": r.get("from"), "post": r.get("post"),
-            "last": a["last"], "doing": "Writing itself a summary" if summ else a["doing"], "summing": summ, "said": a["said"], "out": r.get("out"),
+            "last": end if end and up else a["last"], "doing": "Writing itself a summary" if summ else a["doing"], "summing": summ, "said": a["said"], "out": r.get("out"),
             "draft": a["draft"], "effort": run_effort(r.get("pid")), "model": r.get("model") if isinstance(r.get("model"), str) else None,
             "steps": run_steps(r.get("out")) if up else None,
             "jobs": jobs.get(r.get("name", f.stem)), "shells": bg_shells(r.get("pid")),
         })
     keep = {str(a["out"]) for a in agents}
     for k in [k for k in _activity if k not in keep]: del _activity[k]
+    for k in set(_gone) - {(a["name"], a["pid"]) for a in agents}: _gone.pop(k, None)
     with _steps_lock:
         for k in [k for k in _steps if k not in keep]: del _steps[k]; _whats.pop(k, None); _summing.pop(k, None)
     st = jload(STATE / "starter.json", {}) or {}
@@ -2986,7 +2998,7 @@ def text(s, width=None):
     L.append(f"AGENTS RUNNING ({len(s['agents'])})")
     if not s["agents"]: L.append("  none")
     for a in s["agents"]:
-        st = "" if a["alive"] else "  [pid gone]"
+        st = "" if alive(a["pid"]) else "  [pid gone]"
         L.append(f"  @{a['name']:<8} {ago(a['since']):>5} up, active {ago(a['last'])} ago   thread {a['thread']}  (from {a['from']}){st}")
         L.append(f"      task:  {short(a['task'], w - 13)}")
         if a["doing"]: L.append(f"      doing: {short(a['doing'], w - 13)}")
@@ -6888,7 +6900,8 @@ KB_SHELVES = (("kb", "Notes", "What agents learned and wrote down"), ("modules",
               ("projects", "Projects", "Plans and code, one folder each"), ("files", "Post files", "What was attached to posts"),
               ("investigations", "Investigations", "Longer digs and their evidence"), ("tools", "Tools", "Installed toolchains"), ("archive", "Archive", "Kept from older Hives"))
 KB_SKIP = {"node_modules", "__pycache__", "venv", "site-packages"}
-KB_WALK_SKIP = {"archive/transcripts"}  # raw session logs, tens of thousands of folders of ids: still open from the shelf and found by a text search, but not walked for names
+KB_WALK_SKIP = {"archive/transcripts"}  # raw session logs, tens of thousands of folders of ids: still open from the shelf, but not walked for names
+KB_LINES_SKIP = ("archive/transcripts/raw",)  # those logs are packed (.gz), so a line search never matched one; it still opened all 58,000, read up to 4.5 GB and was cut off at its limit (2026-12-29)
 KB_DENY = re.compile(r"^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|p12|pfx|keystore|jks|gpg|asc|kdbx|env)$|^(web|auth|logins?)\.json$|^hosts\.ya?ml$|^(authorized_keys|known_hosts|htpasswd)$|credential", re.I)
 KB_WORDS = re.compile(r"secret|token|passw(or)?d|api[_-]?key", re.I)
 KB_CODE = {".py", ".go", ".js", ".mjs", ".ts", ".tsx", ".css", ".md", ".html", ".c", ".h", ".rs"}  # a name like tokens.css is code, not a token
@@ -7696,8 +7709,8 @@ def kb_lines(q):
     try:
         dirs = [d for d in ("kb", "core", "modules", "investigations", "archive", "files") if (HOME / d).is_dir() and not (HOME / d).is_symlink()]
         skip = sorted(KB_SKIP)
-        cmd = (["rg", "--no-config", "--no-ignore-parent", "-FinH", "--no-heading", "--color=never", "--max-count=3", "--max-filesize=1M", "--max-columns=400", *[f"--glob=!{d}" for d in skip], "-e", q, "--", *dirs]
-               if shutil.which("rg") else ["grep", "-rFinIH", "-m3", *[f"--exclude-dir={d}" for d in skip], "--exclude-dir=.*", "-e", q, "--", *dirs])
+        cmd = (["rg", "--no-config", "--no-ignore-parent", "-FinH", "--no-heading", "--color=never", "--max-count=3", "--max-filesize=1M", "--max-columns=400", *[f"--glob=!{d}" for d in skip], *[f"--glob=!/{d}" for d in KB_LINES_SKIP], "-e", q, "--", *dirs]
+               if shutil.which("rg") else ["grep", "-rFinIH", "-m3", *[f"--exclude-dir={d}" for d in skip], "--exclude-dir=.*", "--exclude=*.gz", "-e", q, "--", *dirs])   # grep takes no path here, so it only leaves the packed files closed
         if not dirs: return {"hits": [], "more": False}
         pr = subprocess.Popen(cmd, cwd=HOME, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
         timer = threading.Timer(6, pr.kill); timer.start()
@@ -13266,8 +13279,10 @@ def serve(port):
                 except TypeError as e: return self.deny(400, str(e))
                 except (OSError, subprocess.SubprocessError) as e: return self.deny(502, str(e))
             if u.path == "/api/cad/notes":   # comments pinned to parts in the CAD viewer (cad.notes_do): ~/kb/cad-notes
+                if d.get("do", "list") != "list" and not self.full_signin(): return self.deny(403, "comments are for a full sign-in to write")   # they are kept as the person's own words, which agents act on
                 try: return self.send(redact(json.dumps(cad_notes(d))).encode(), J)
                 except KeyError as e: return self.deny(404, str(e))
+                except cad_mod().EditedMeanwhile as e: return self.deny(409, str(e))
                 except (ValueError, TypeError) as e: return self.deny(400, str(e))
                 except OSError as e: return self.deny(502, str(e))
             if u.path == "/api/docs/notes":
