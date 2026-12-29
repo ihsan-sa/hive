@@ -22,7 +22,7 @@ function lex(t) {
 const fns = deg => {
   const k = deg ? Math.PI / 180 : 1;
   return Object.assign(Object.create(null), {
-    abs: Math.abs, sqrt: Math.sqrt, exp: Math.exp, log: Math.log, log10: Math.log10,
+    abs: Math.abs, sqrt: Math.sqrt, exp: Math.exp, log: Math.log, ln: Math.log, log10: Math.log10,
     sin: x => Math.sin(x * k), cos: x => Math.cos(x * k), tan: x => Math.tan(x * k), atan: x => Math.atan(x) / k,
     min: Math.min, max: Math.max,
   });

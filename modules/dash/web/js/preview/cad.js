@@ -1098,10 +1098,11 @@ async function board3dPane(st, { signal, go, was, last = false }) {
   const m = await import("./model3d.js");
   const which = { path: st.pcbPath, ...(st.ref ? { ref: st.ref } : {}), ...(st.rev ? { rev: st.rev } : {}) }, r = await m.boardMesh(which, signal, last);
   const miss = [r.blocks ? `${r.blocks} part${r.blocks === 1 ? "" : "s"} drawn as ${r.blocks === 1 ? "a plain block" : "plain blocks"}` : "", r.missing_n ? `${r.missing_n} part model${r.missing_n === 1 ? "" : "s"} not found` : ""].filter(Boolean).map(x => tr(x)).join(" · ");
+  let tried = false;
   const v = m.viewer(m.glbUrl(r), { name: st.pcbPath.split("/").pop(), info: miss, big: r.size > 8e6, bytes: r.size, doc: "path:" + st.pcbPath.replace(/^\/+/, ""), thread: st.thread, ask: st.ask, from: was && was.at ? was.at() : null, still: was && was.at, rev: st.at, onRev: st.goRev, onCompare: st.goCompare, room: st.room,
     realFirst: true, real: async () => {
       if (r.older && !r.look) throw Error("the last model has no Real look");   // the newest gets one
-      const q = await m.mesh({ ...which, real: 1, ...(r.older ? { last: 1, key: r.key } : {}) }), url = f => API + "bin?" + new URLSearchParams({ key: q.key, f });
+      const q = await m.boardLook(which, r, tried), url = f => API + "bin?" + new URLSearchParams({ key: q.key, f }); tried = true;
       const ray = async (view, step, who, stop) => { const p = await m.mesh({ ...which, key: q.key, who, ray: view, step }, stop); return p.f ? { src: url(p.f), more: p.more } : p.busy ? p : null; };
       return { ...q, top: url(q.top), bot: url(q.bot), ray: q.ray && ray };
     },

@@ -8,7 +8,9 @@ two together. test_localtime.py holds both to the same cases and compares them p
 The reader's zone is zone.py's (~/.hive/zone) unless `zone` names another. Times are epoch ms, as in the app."""
 import re, time
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+try: import zone as Z
+except ImportError:   # run with python3 -I, or loaded from another folder
+    import os, sys; sys.path.append(os.path.dirname(os.path.abspath(__file__))); import zone as Z
 
 DAY, MIN, HOUR = 86_400_000, 60_000, 3_600_000
 EPOCH, F = datetime(1970, 1, 1, tzinfo=timezone.utc), re.I | re.A
@@ -69,7 +71,7 @@ def _offs(zone):
         if q not in seen: seen[q] = int((EPOCH + timedelta(minutes=15 * q)).astimezone(zone).utcoffset().total_seconds() // 60)
         return seen[q]
     return off
-_east = _offs(ZoneInfo("America/Toronto"))
+_east = _offs(Z.get("America/Toronto"))
 def _day(t, off): return int((t + off * MIN) // DAY)
 def _near(ts, ref): return min(ts, key=lambda t: abs(t - ref))   # the first of the nearest
 def _utc(y, mo, d): return (datetime(y, mo + 1, 1, tzinfo=timezone.utc) - EPOCH) // timedelta(milliseconds=1) + (d - 1) * DAY
@@ -367,11 +369,7 @@ def utc_times(text, ref, known=True, digits=False, zone=None):
     return out
 
 
-def _zone():
-    try: import zone
-    except ImportError:
-        import sys, os; sys.path.append(os.path.dirname(os.path.abspath(__file__))); import zone
-    return zone.tz()
+def _zone(): return Z.tz()
 
 
 def _at(t, here): return EPOCH + timedelta(milliseconds=t, minutes=here(t))

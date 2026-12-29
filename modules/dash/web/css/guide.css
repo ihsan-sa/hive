@@ -47,7 +47,12 @@
 .gd-stale{margin:var(--s3) 0;padding:var(--s3);border:1px solid var(--line-2);border-radius:var(--r-m)}.gd-stale p{margin:0}.gd-stale a{color:var(--ink);text-decoration:underline;text-underline-offset:2px}
 .gd-bar{display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s4);border-top:1px solid var(--line)}
 .gd-mid{flex:1;min-width:0}.gd-pick{width:100%;max-width:360px;height:var(--ctl-l);border:1px solid var(--line-2);border-radius:var(--r-m);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-body);padding:0 8px;text-overflow:ellipsis}
-.gd-bar .btn{height:var(--ctl-l)}
+.gd-bar .btn{height:var(--ctl-l)}.gd-play .ic{display:none}
+/* On a phone Play is its picture: with the words "Reproduzir tudo" the step's name had 76 px left. */
+@container gd (max-width:480px){
+  .gd-bar .gd-play{width:var(--ctl-l);padding:0;flex:none;position:relative;justify-content:center}.gd-play .gd-w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .gd-play:not([data-on]) .ic:first-child,.gd-play[data-on] .ic:nth-child(2){display:block}
+}
 .gd-in:not([data-tab=build]) .gd-stage{display:none}.gd-in:not([data-tab=build]) .gd-body{grid-template-columns:minmax(0,1fr)}.gd-in:not([data-tab=build]) .gd-side{border:0;padding-inline:max(var(--s4),calc(50% - 360px))}.gd-in:not([data-tab=build]) .gd-bar{display:none}
 @container gd (max-width:720px){
   .gd-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(220px,52%) minmax(0,1fr)}.gd-in:not([data-tab=build]) .gd-body{grid-template-rows:minmax(0,1fr)}

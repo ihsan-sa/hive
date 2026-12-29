@@ -8,6 +8,7 @@ import { loadLib, stand } from "./lib3d.js";
 import { cadLook } from "./reallook.js";
 import { OAK } from "./oak.js";
 import { guideKept } from "./guidekept.js";
+import { icon } from "../ui/icons.js";
 
 const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 // The Real look is on unless this browser has it off (the same switch as the 3D files', model3d.js).
@@ -68,7 +69,7 @@ function player(g, it, { signal, open, model, mine }) {
   let at = place(), tab = "build", D = null;   // at -1: the finished thing
   const cv = h("canvas", { class: "gd-cv", tabindex: "0", "aria-label": tr("3D view of the build") }), tags = h("div", { class: "gd-tags" }), note = h("p", { class: "gd-load meta" }, tr("Loading the 3D parts…")), name = h("div", { class: "gd-name", hidden: true });
   const bBack = h("button", { type: "button", class: "btn gd-back", onclick: () => go(at - 1) }, tr("Back")), bNext = h("button", { type: "button", class: "btn gd-next", "data-kind": "primary", onclick: () => go(at + 1) }, tr("Next"));
-  const bPlay = h("button", { type: "button", class: "btn gd-play", onclick: () => play(!D?.auto) }, tr("Play all")), bAgain = h("button", { type: "button", class: "btn gd-again", onclick: () => D && D.enter(at, true) }, tr("Show again"));
+  const wPlay = h("span", { class: "gd-w" }, tr("Play all")), bPlay = h("button", { type: "button", class: "btn gd-play", title: tr("Play all"), onclick: () => play(!D?.auto) }, icon("play"), icon("stop"), wPlay), bAgain = h("button", { type: "button", class: "btn gd-again", onclick: () => D && D.enter(at, true) }, tr("Show again"));
   const bMove = h("button", { type: "button", class: "btn gd-move", "aria-pressed": "false", title: tr("Drag a part to move it. Drag beside the parts to turn the view."), onclick: () => D && D.grab(!D.grabbing()) }, tr("Move parts")), bPut = h("button", { type: "button", class: "btn gd-put", hidden: true, onclick: () => D && D.put() }, tr("Put it back")), bReal = h("button", { type: "button", class: "btn gd-real", "aria-pressed": "false", title: tr("See it as it would look once it is made"), onclick: () => D && D.real(!D.isReal(), true) }, tr("Real look"));
   const slide = h("input", { type: "range", min: "0", max: "100", value: "0", class: "gd-apart", "aria-label": tr("Take it apart"), oninput: e => D && D.apart(e.target.value / 100) }), apart = h("label", { class: "gd-apartbox" }, tr("Take it apart"), slide);
   // the studio picture of the finished thing, on the first page until somebody reaches for it
@@ -87,7 +88,7 @@ function player(g, it, { signal, open, model, mine }) {
   const itemOf = id => (g.order || []).find(o => o.id === id);
 
   function go(i) { i = Math.max(-1, Math.min(N - 1, i)); if (tab !== "build") tab = "build"; const same = i === at; at = i; told = true; set("at", i); words(); if (D) D.enter(i, same); }
-  function play(on) { if (!D) return; D.auto = on; bPlay.textContent = on ? tr("Stop") : tr("Play all"); if (on) { if (at >= N - 1) go(0); else if (at < 0) go(0); else D.enter(at, true); } }
+  function play(on) { if (!D) return; D.auto = on; bPlay.title = wPlay.textContent = on ? tr("Stop") : tr("Play all"); bPlay.toggleAttribute("data-on", on); if (on) { if (at >= N - 1) go(0); else if (at < 0) go(0); else D.enter(at, true); } }
   const marks = () => { for (const o of pick.options) if (+o.value >= 0) o.textContent = lit(`${+o.value + 1}. ${g.steps[+o.value].title}`).textContent + (kept.done[sid(+o.value)] ? " \u2713" : ""); };
   // news from another device: the words are drawn again, and the guide goes to the step they went to there. While a number is typed it waits until that is done.
   let typed = 0, waiting = null, later = 0; const inBox = () => document.activeElement?.classList.contains("gd-num") && side.contains(document.activeElement);

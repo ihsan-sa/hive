@@ -34,8 +34,8 @@ Statuses: open, owned, done, held, person, dropped; directions are "standing".
 """
 import argparse, datetime as dt, fcntl, functools, importlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
-from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # the timer runs this with -I, which leaves its own folder off the path
+import zone
 
 HOME = Path.home()
 CORE, STATE = HOME / "core", HOME / ".hive"
@@ -162,7 +162,7 @@ def after_date(s):
     """`YYYY-MM-DD` (midnight Toronto, as goals.md's after: tags read) or `YYYY-MM-DDTHH:MMZ` as an aware datetime, or None."""
     try:
         d = dt.datetime.fromisoformat(str(s or "").replace("Z", "+00:00"))
-        return d if d.tzinfo else d.replace(tzinfo=ZoneInfo("America/Toronto"))
+        return d if d.tzinfo else d.replace(tzinfo=zone.get("America/Toronto"))
     except ValueError: return None
 
 def not_due(e, t=None):

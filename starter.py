@@ -362,18 +362,33 @@ def free_spawns(p, called):
     return ok, [n for n in words if n not in ok]
 
 _impls = {}
-_root = (0, False)  # (checked at, answer)
+_root = (0, "")  # (checked at, answer)
 
 def has_root():
     """Can this account use sudo without a password? Agents all share one uid, so an outside model could read whatever a
-    root agent saw. `-l` asks without running anything, so it doesn't log a sudo attempt on an account that has none. Cached 60 s."""
+    root agent saw. `-l` asks without running anything, so it doesn't log a sudo attempt on an account that has none. Cached 60 s.
+    Why an outside model may not run, or "". A sudo that doesn't answer holds it too, in words of its own: on a busy machine
+    (2026-12-28) eleven notices told the person that this account had root, and it hadn't."""
     global _root
     if time.time() - _root[0] < 60: return _root[1]
-    try: yes = os.geteuid() == 0 or subprocess.run(["sudo", "-n", "-l", "true"], capture_output=True, timeout=10).returncode == 0
-    except FileNotFoundError: yes = False
-    except Exception: yes = True  # couldn't tell: hold the outside model
-    _root = (time.time(), yes)
-    return yes
+    try: why = "this account has passwordless sudo, and an outside model must not share an account with root" if os.geteuid() == 0 or subprocess.run(["sudo", "-n", "-l", "true"], capture_output=True, timeout=10).returncode == 0 else ""
+    except FileNotFoundError: why = ""
+    except Exception as e: why = f"the sudo check failed ({type(e).__name__}), and an outside model waits until it answers"  # couldn't tell: hold it
+    _root = (time.time(), why)
+    return why
+
+def only_fell_back(c, posts):
+    """Whether these posts wait for a provider only because Claude was full: nobody asked for that provider. A post that came later and
+    is for Claude doesn't count against it. It did until 2026-12-28: each new post kept eleven agents on a full Codex, with Claude free."""
+    away = [p for p in posts if provider_of(c, p.get("model"))]
+    return bool(away) and all(p.get("fallback") == "fallback" for p in away)
+
+def claude_start(c, st, posts, room, login):
+    """The Claude login these posts would start on now, or None. A tier's own stop line counts, except for the person's posts."""
+    limits = st.get("limits")
+    if (troom := tier_room(c, posts[0].get("thread"), room)) is not room and not any(p.get("from") == "person" for p in posts):
+        return login_for(c, troom, limits, posts, pick_login(c, troom, limits))
+    return login_for(c, room, limits, posts, login)
 
 def for_person(c, st, n, posts=(), r=None):
     """Whether this work is the person's own, so it may use the half of Codex agents leave alone (codex_half): a post of theirs (config
@@ -407,7 +422,7 @@ def provider_room(c, name, pc, cache, person=False):
     ~/modules/providers): it reads the key and runs the spend guard. A missing or broken module holds only provider runs.
     Every non-Claude run comes through here, so this is also where root holds them, and where agents stop at half of Codex
     (person: this run is the person's own, for_person: only Codex's real limit holds it)."""
-    if has_root(): return "this account has passwordless sudo, and an outside model must not share an account with root"
+    if (why := has_root()): return why
     if pc.get("paused"): return f"paused: {pc['paused']}"  # config.json providers.<name>.paused; remove the key to unpause
     try:
         f = str(Path(pc["impl"]).expanduser())
@@ -1589,12 +1604,15 @@ def yields_compaction(c, r, ps):
     190 s at max effort, 96 at xhigh, 36 at high (24..26 Dec). Until 26 Dec it was stopped only at xhigh and max and in its first 150 s. Replayed
     on 339 of their posts (20..26 Dec, projects/replyq), stopping it whenever they write takes the slowest tenth of replies from 93 to 78 s.
     Never with a tool call or a helper agent still open: stopping the run would lose it. precompact.py then holds the next shortening off until
-    the agent has answered."""
+    the agent has answered. Nor for a post it has answered in its thread already (it read it there itself): the resume drops that one
+    (answered_since), so the stop only threw the shortening away, 2 of the first 18 times (12-25..12-27)."""
     limit = c.get("compact_yield_s", COMPACT_YIELD_S)
     if not limit or r.get("harness", "claude-code") != "claude-code" or is_warden(r["name"]): return False
     if not any(p.get("from") == "person" for p in ps): return False
     began = compacting_since(r)
-    return began is not None and time.time() - began <= limit and not open_steps(r.get("out") or "") and not helpers_open(r.get("out") or "")
+    if began is None or time.time() - began > limit or open_steps(r.get("out") or "") or helpers_open(r.get("out") or ""): return False
+    done = answered_ids(r["name"], ps)
+    return any(p.get("from") == "person" and p["id"] not in done for p in ps)
 
 def helpers_open(out):
     """Whether a helper agent the run started in the background has not reported yet."""
@@ -1677,18 +1695,23 @@ def unanswered_asks(name, ps):
             answered |= {i for i, a in seen.items() if a.get("thread") == q.get("thread")}
     return {i for i, a in seen.items() if i not in answered and len(a.get("to") or []) <= 3 and asks_of(a.get("text"), name)}
 
-def answered_since(name, ps):
-    """The posts in `ps` that `name` has not posted in the thread of since they were posted; a continuation, a re-wake for an
-    unanswered ask and a left post stay. For a reap or move resume: there the session goes on with its own memory, and a post it
-    already answered only made the resume look like a fresh ask (hive-meta R78b)."""
-    keep = lambda p: p.get("continue") or p.get("rewake") or p.get("left")
-    want = {p["id"]: p for p in ps if not keep(p)}
-    if not want: return ps
+def answered_ids(name, ps):
+    """The ids of the posts in `ps` that `name` has posted in the thread of since they were posted; never a continuation, a re-wake for an
+    unanswered ask or a left post."""
+    want = {p["id"]: p for p in ps if not (p.get("continue") or p.get("rewake") or p.get("left"))}
+    if not want: return set()
     seen, answered, me = set(), set(), name.lower()
     for q in recent_posts(4000):
         if q.get("id") in want: seen.add(q["id"])
         elif str(q.get("from", "")).lower() == me:
             answered |= {i for i in seen if want[i].get("thread") == q.get("thread")}
+    return answered
+
+def answered_since(name, ps):
+    """The posts in `ps` that `name` has not posted in the thread of since they were posted; a continuation, a re-wake for an
+    unanswered ask and a left post stay. For a reap or move resume: there the session goes on with its own memory, and a post it
+    already answered only made the resume look like a fresh ask (hive-meta R78b)."""
+    answered = answered_ids(name, ps)
     if answered: log(event="resume_dropped_answered", name=name, posts=sorted(answered))
     return [p for p in ps if p["id"] not in answered]
 
@@ -4684,7 +4707,7 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     if prov:  # main loop's provider_hold just loaded its module and found room
         impl = prov[1]["_impl"]; keep = {**impl.env(prov[1], prov[2]), "HIVE_RUN_SESSION": sid}; env.update(keep); env["_BOX_KEEP"] = " ".join(keep)  # the id: what Kimi's hook files its own session under (session_of)
         if prov[1].get("config_dir"): env["CLAUDE_CONFIG_DIR"] = str(Path(prov[1]["config_dir"]).expanduser())
-        login = env.get("CODEX_HOME") or env.get("KIMI_CODE_HOME") or env["CLAUDE_CONFIG_DIR"]
+        login = keep.get("CODEX_HOME") or keep.get("KIMI_CODE_HOME") or env["CLAUDE_CONFIG_DIR"]
         if hasattr(impl, "command") and (argv := provider_command(impl, prov, prompt, system, sid, resume, effort)):  # another harness (codex)
             env.pop("CLAUDE_CONFIG_DIR", None)
     if not prov and (h := holder_of()):  # a demo Hive: the holder, outside, has the real login; the run gets its address and the Hive's dummy
@@ -5897,7 +5920,7 @@ def provider_hold(c, st, n, pv, cache, thread, person=False, quiet=False):
         if codex_half and codex_half.KEPT in why:   # nothing is broken and nobody has to act: one line in its own thread
             if not quiet: thread_note(thread, f"`{n}` waits: {why}. It starts by itself then. A Claude agent can take it now: send it again with --model sonnet or opus.")
             return True
-        post(f"`{n}` waits for provider `{pv[0]}`: {why}. It starts once that's fixed; the key and its credit are the person's.", [] if pv[1].get("paused") or "limit at" in why else ["person"], thread)  # a usage limit lifts by itself: no inbox ping
+        post(f"`{n}` waits for provider `{pv[0]}`: {why}. It starts once that's fixed; the key and its credit are the person's.", [] if pv[1].get("paused") or "limit at" in why or "check failed" in why else ["person"], thread)  # a usage limit lifts by itself, and a check that got no answer is asked again: no inbox ping
     return True
 
 FALLBACK_NOTE = {
@@ -6675,15 +6698,16 @@ def main():
             own_ask = for_person(c, st, n, st["pending"][n])
             if pv and (alt := with_room(c, pv, pcache, own_ask))[0] != pv[0]:  # its login is at its limit: another login of the same kind
                 retarget(c, st["pending"][n], pv[0], alt[0]); log(event="provider_moved", name=n, src=pv[0], dst=alt[0]); pv = alt
-            if pv and login and all(p.get("fallback") == "fallback" for p in st["pending"][n]) and provider_room(c, pv[0], pv[1], pcache, own_ask):
-                # it went to Codex only because Claude was full; Claude has room now and Codex doesn't: don't wait for Codex's reset
-                for p in st["pending"][n]: p.pop("model", None); p.pop("fallback", None)
+            if pv and login and only_fell_back(c, st["pending"][n]) and (provider_room(c, pv[0], pv[1], pcache, own_ask)
+                    or claude_start(c, st, st["pending"][n], room, login) and burst_held(c, st, n, st["pending"][n])):
+                # it went to Codex only because Claude was full; Claude has room now and Codex doesn't: don't wait for Codex's reset,
+                # nor for a turn on it (fallback.burst). It keeps its own chat on Claude; on Codex a new agent takes over without it
+                for p in st["pending"][n]:
+                    if p.get("fallback"): p.pop("model", None); p.pop("fallback")
                 log(event="fallback_back_to_claude", name=n); pv = None
             if pv: to = None if provider_hold(c, st, n, pv, pcache, st["pending"][n][0].get("thread"), own_ask, any(p.get("fallback") for p in st["pending"][n])) else "provider"
             else:
-                if (troom := tier_room(c, st["pending"][n][0].get("thread"), room)) is not room and not any(p.get("from") == "person" for p in st["pending"][n]):
-                    to = login_for(c, troom, st.get("limits"), st["pending"][n], pick_login(c, troom, st.get("limits")))
-                else: to = login_for(c, room, st.get("limits"), st["pending"][n], login)
+                to = claude_start(c, st, st["pending"][n], room, login)
                 if not to and not any(p.get("claude") for p in st["pending"][n]) and fallback(c, st, n, st["pending"][n], False, pcache):
                     to = None if provider_hold(c, st, n, provider_of(c, st["pending"][n][0]["model"]), pcache, st["pending"][n][0].get("thread"), own_ask, True) else "provider"
             if not to: waits[n] = "login"

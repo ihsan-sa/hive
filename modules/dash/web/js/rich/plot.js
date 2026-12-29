@@ -56,7 +56,10 @@ const range = t => { const m = /^(\S+?)\.\.(\S+)$/.exec(t); if (!m) throw new Er
 export function parsePlot(src) {
   const P = { title: null, x: null, params: [], defs: [], ys: [], marks: [], deg: true };
   for (const raw of src.split("\n")) {
-    const l = raw.trim(); if (!l || l[0] === "#") continue;
+    let l = raw.trim(); if (!l || l[0] === "#") continue;
+    // "param r 1..10 = 5 %" and "def g = ..." are read as if the colon were there: agents leave it out.
+    const sp = l.indexOf(" "), word = l.slice(0, sp);
+    if ((word === "param" || word === "def") && l.slice(sp).trim()[0] !== ":") l = word + ": " + l.slice(sp + 1);
     const m = /^(title|x|param|def|y|mark|angle)\s*:\s*(.*)$/.exec(l);
     if (!m) throw new Error(`"${l.slice(0, 40)}" isn't a line a plot can use`);
     const [, key, v] = m;

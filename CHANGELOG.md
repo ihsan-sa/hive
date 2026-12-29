@@ -4,6 +4,10 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Checking the TPS54424 regulator, 2026-12-28
+
+- The circuit simulator no longer clears the TPS54424 on a phase margin estimate alone. It can still flag a low margin. Measure the loop on your board before relying on it.
+
 ## Smaller fixes, 2026-12-28
 
 - When an agent saves a web search to a `.json` file or pipes it into a JSON reader, it now gets JSON even if it forgot to ask for it. Before, those searches were lost. This works on Linux, also when the reader is started as `python3 -Ic`.
@@ -14,6 +18,9 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - When a check of a person says they left the job, it now quotes the right words from the page. Before, accents and blank lines higher up the page could shift the quote to something unrelated. Lead hunts had the same slip when they read a person's college from a news page.
 - When a check of a person says they left the job, it no longer takes that from the next person in a list. Before, "Bob Roe, retired" on the line below could mark Jane Doe as gone. "Ex-Officio" no longer counts as having left either.
 - The same check no longer mixes up people on one line. Before, "Ann Poe (retired)" at the end of a list could mark Jane Doe as gone, and "in late 2021" could read as a death. Page headings such as "Recent Posts" are no longer taken for names.
+- In a call from the page, someone talking right beside you seldom costs you a whole sentence now. Some of their words can still get in.
+- In a study call, a picture that was cut off by a lost connection is sent again. Before, the tutor could answer without having seen it.
+- In a study call, your first question no longer waits half a minute when other people were talking as your last call ended.
 
 ## Knowledge is called Memory now, 2026-12-27
 
