@@ -8,7 +8,7 @@ const fs = require('fs');
 const lib = require('./lib');
 const gate = require('./gate');
 
-let hiveUrl = null, child = null, kept = false, fails = 0, newer = null, shown = null;   // shown: the update notification, kept so its click still arrives
+let hiveUrl = null, child = null, kept = '', fails = 0, newer = null, shown = null;   // shown: the update notification, kept so its click still arrives
 // The Hives the app can show (DESIGN-many-hives.md). The local one is found as before; its rules read its address as it is
 // at the moment of asking. A remote one is one the person connected to by its address, kept in hives.json (step 3).
 const local = { id: 'local', kind: 'local', first: true, name: 'This computer', url: () => hiveUrl, same: u => !!hiveUrl && lib.sameApp(u, hiveUrl), popups: new Set() };
@@ -25,7 +25,7 @@ const alive = W => !!W && !!W.bw && !W.bw.isDestroyed();
 const all = () => [...wins].filter(alive);
 // The local Hive is in the list unless the person connected to a Hive somewhere else instead of setting one up here
 // (DESIGN-many-hives.md, step 5), and none is installed: then the app is only for the Hives they connected to.
-const hasLocal = () => !store.extra.noLocal || !!hiveUrl || !!child || !!lib.openCommand(process.platform, process.env);
+const hasLocal = () => !store.extra.noLocal || !!hiveUrl || !!child || !!localCommand();
 const hives = () => hasLocal() ? [local, ...others, ...remotes] : [...others, ...remotes];
 const home = () => hives()[0] || local;   // where a new window goes when nothing else says
 const many = () => hives().length > 1;   // the rail shows once a second Hive exists
@@ -102,6 +102,35 @@ async function proves(url) {
 }
 
 // The local Hive's own screen (setup, starting, didn't start). It shows in every window that is on the local Hive.
+// The command for this computer's Hive: the one the app's installer makes, or else (Windows) the one the person opened from the
+// first screen, in a Linux system of their own (hives.json, wslHive).
+const localCommand = () => lib.openCommand(process.platform, process.env) || (wslHere() ? lib.wslHiveCommand(process.env, store.extra.wslHive) : null);
+const wslHere = () => process.platform === 'win32' || (process.env.HIVE_APP_TEST === '1' && !!process.env.HIVE_APP_LXSS);   // the tests give the registry's answer as a file
+const inWsl = () => (localCommand() || {}).distro || '';
+// With the first screen up on Windows: is there a Hive in one of the person's own Linux systems? The screen doesn't wait for it;
+// a found one is offered there, and opened only when they press Open. Asking starts that Linux system for a moment.
+let wslFound = null, wslLooking = false;
+async function lookInWsl() {
+  if (wslLooking || wslFound || !wslHere()) return;
+  wslLooking = true;
+  try {
+    const f = process.env.HIVE_APP_TEST === '1' && process.env.HIVE_APP_LXSS;
+    const names = lib.wslDistros(f ? fs.readFileSync(f, 'utf8') : (await run(lib.wslListCommand(process.env), null, 10000)).text);
+    for (const distro of names) {
+      if (localCommand() || busy) return;   // an install started meanwhile
+      const a = await run(lib.wslAsk(distro), null, 60000);
+      let user = null;
+      if (lib.wslSaid(a.text, 'hive-own')) user = '';
+      else if (lib.wslSaid(a.text, 'hive-user') && lib.wslSaid((await run(lib.wslAsk(distro, true), null, 60000)).text, 'hive-installed')) user = 'hive';
+      if (user === null) continue;
+      wslFound = { distro, user };
+      log('a Hive is already in ' + distro + (user ? ', with its own user' : ', in the account there'));
+      sendLocal('found', distro);
+      return;
+    }
+    if (names.length) log('no Hive in the ' + names.length + ' Linux systems here');
+  } catch (e) { log('looking for a Hive in WSL: ' + e.message); } finally { wslLooking = false; }
+}
 async function showSetup(state, note) {
   log('screen ' + state + (note ? ': ' + note : ''));
   if (state === 'nostart') openEnded('nostart');
@@ -135,7 +164,7 @@ function display(W) {
   }
   bw.setTitle('Hive');
   if (W.aside) return;
-  if (h === local) render(W, localState[0], { note: localState[1] });
+  if (h === local) render(W, localState[0], { note: localState[1], found: inWsl() || wslFound && wslFound.distro || '' });
   else if (h.signin) render(W, 'signin', { name: h.name, host: hostOf(h.saved.url), waiting: !!h.gateRun, again: !h.fresh, why: h.why || '' });
   else if (h.kind === 'other' && !h.down) render(W, 'starting', { name: h.name, mac: process.platform === 'darwin' });
   else render(W, 'cantreach', { name: h.name, host: placeOf(h), why: h.why || '' });
@@ -362,19 +391,35 @@ function checkNewer(running = false) {
 }
 
 // How the first screen ended, counted (Windows opens that never reached an install, 2026-11-28: nobody could tell Not now from
-// a closed window). A launch that shows the first screen asks the site once more when it ends: lib.firstScreenUrl, one of four
+// a closed window). A launch that shows the first screen asks the site once more when it ends: lib.firstScreenUrl, one of five
 // words in the path and nothing else, through the same fetch as the version check. Once a launch; the answer is ignored.
+// The word waits in hives.json (firstScreen) until it is sent: 'left' from the moment the screen shows, then how it ended. A
+// computer shut down on the first screen (Windows ends the app without a before-quit) leaves it there, and the next launch says it.
 let firstScreen = '', firstSent = null;   // '' not shown, 'shown' showing, 'ended' told
 function firstShown() {
-  if (!firstScreen && all().some(W => W.chosen === local && !W.aside)) firstScreen = 'shown';
+  if (firstScreen || !all().some(W => W.chosen === local && !W.aside)) return;
+  firstScreen = 'shown';
+  store.extra.firstScreen = 'left'; saveHives();
+}
+function firstAsk(how) {
+  const { net } = require('electron');
+  return net.fetch(lib.firstScreenUrl(how), { redirect: 'error', signal: AbortSignal.timeout(3000), cache: 'no-store' }).then(r => r.arrayBuffer());
+}
+// At launch, before this launch's own first screen: what the last one couldn't say. Tried once, then forgotten.
+function firstLeft() {
+  const how = store.extra.firstScreen;
+  if (how === undefined) return;
+  delete store.extra.firstScreen; saveHives();
+  if (!lib.firstScreenUrl(how)) return;
+  log('first screen last time: ' + how);
+  firstAsk(how).catch(() => { });
 }
 function firstEnded(how) {
   if (firstScreen !== 'shown') return;
   firstScreen = 'ended';
   log('first screen ' + how);
-  const { net } = require('electron');
-  firstSent = net.fetch(lib.firstScreenUrl(how), { redirect: 'error', signal: AbortSignal.timeout(3000), cache: 'no-store' })
-    .then(r => r.arrayBuffer(), () => { }).catch(() => { }).finally(() => { firstSent = null; });
+  store.extra.firstScreen = how; saveHives();
+  firstSent = firstAsk(how).then(() => { delete store.extra.firstScreen; saveHives(); }).catch(() => { }).finally(() => { firstSent = null; });
 }
 
 // How each install the app ran ended, counted (2026-12-04: an outside Mac's Hive ran but never checked in, and nothing said
@@ -405,12 +450,12 @@ let setupCheckin = null;
 // Finds the Hive and shows it (in every window on it); the setup screen if there's none or it won't start.
 let sorry = '';
 async function open(installed = false) {
-  const cmd = lib.openCommand(process.platform, process.env);
-  if (!cmd) { await showSetup('welcome'); return firstShown(); }
+  const cmd = localCommand();
+  if (!cmd) { await showSetup('welcome'); firstShown(); return void lookInWsl(); }
   await showSetup('starting');
   let url = cmd.url || null, said = '';
-  if (cmd.keep && !kept) {
-    kept = true;
+  if (cmd.keep && kept !== cmd.keep.args.join(' ')) {
+    kept = cmd.keep.args.join(' ');
     try { spawn(cmd.keep.file, cmd.keep.args, { detached: true, windowsHide: true, stdio: 'ignore' }).on('error', () => { }).unref(); } catch { }
   }
   if (!url) {
@@ -438,7 +483,7 @@ async function open(installed = false) {
   sorry = "The Hive's app didn't answer. " + (cmd.url ? 'It runs in another account of this machine: start it there (sudo -iu hive hive open --print), then try again.' : '');
   if (!await answers(url, cmd.url ? 4000 : Number(process.env.HIVE_APP_ANSWER_MS) || 90000)) return showSetup('nostart', sorry);
   // The address is the key. It goes only to a server that shows it already has it; anything else on that port gets nothing.
-  if (!await proves(url)) return showSetup('nostart', "What answers on the Hive's address didn't show that it is the Hive, so the app didn't sign in to it. If the Hive on this computer is an older one, Repair brings it up to date. If not, another program may be using the Hive's port.");
+  if (!await proves(url)) return showSetup('nostart', "What answers on the Hive's address didn't show that it is the Hive, so the app didn't sign in to it. If the Hive on this computer is an older one, " + (cmd.distro ? 'the install line, run in ' + cmd.distro + ',' : 'Repair') + " brings it up to date. If not, another program may be using the Hive's port.");
   hiveUrl = url;
   log('opened the Hive');
   watch(); inboxSoon();
@@ -829,7 +874,7 @@ function showAside(W, state) {
   if (!alive(W)) return;
   W.aside = true; W.asideState = state;
   display(W);
-  render(W, state, state === 'hives' ? { list: asideList(W), noLocal: !hasLocal(), ...(loginCan() ? { login: loginOn() } : {}) } : {});
+  render(W, state, state === 'hives' ? { list: asideList(W), noLocal: !hasLocal(), found: inWsl(), ...(loginCan() ? { login: loginOn() } : {}) } : {});
   menu();
 }
 
@@ -1039,7 +1084,7 @@ function keep(W, h, note) {
   remotes.push(h);
   // Connected with no Hive on this computer (the welcome's "somewhere else"): nothing is installed, and the windows that
   // were offering to set one up go to this Hive. Setting one up later is on the Hives screen.
-  const none = !hasLocal() || (!hiveUrl && !child && !lib.openCommand(process.platform, process.env));
+  const none = !hasLocal() || (!hiveUrl && !child && !localCommand());
   if (none) store.extra.noLocal = true;
   saveHives();
   log('connected ' + hostOf(h.saved.url) + note + (none ? ' (no Hive on this computer)' : ''));
@@ -1549,6 +1594,16 @@ app.on('select-client-certificate', (e, _wc, _url, _list, cb) => { e.preventDefa
 // A message from a window's own app page: that window, or nothing for any other sender.
 const fromSetup = e => (e.senderFrame && isSetupUrl(e.senderFrame.url) && all().find(W => e.sender === W.bw.webContents)) || null;
 ipcMain.on('install', (e, accept, checkin) => { if (fromSetup(e)) { if (typeof checkin === 'boolean') setupCheckin = checkin; firstEnded('install'); install(accept); } });
+// The first screen's Open on a Hive found in the person's own WSL, and the way back from it: the choice is dropped, that Hive isn't touched.
+ipcMain.on('open-found', e => { if (!fromSetup(e) || !wslFound || busy || child) return; store.extra.wslHive = wslFound; delete store.extra.noLocal; saveHives(); firstEnded('found'); open(); });
+ipcMain.on('forget-found', e => {
+  const W = fromSetup(e); if (!W || !inWsl() || busy || child) return;
+  delete store.extra.wslHive; delete store.extra.localHive; saveHives();
+  log('the Hive in WSL is no longer the one here');
+  hiveUrl = null; wslFound = null; clearInterval(watcher);
+  if (W.chosen !== local || W.aside) choose(W, local);
+  open();
+});
 ipcMain.on('retry', e => { if (fromSetup(e)) open(); });
 // A path from the Hives screen: just the text, no log.
 ipcMain.on('copy-text', (e, text) => { if (fromSetup(e)) clipboard.writeText(String(text).slice(0, 4096)); });
@@ -2171,7 +2226,7 @@ else {
     for (const s of savedWindows()) create(s.hive ? hiveById(s.hive) : lastRemote || home(), s.rect);
     started = true; saveAll();
     quickStart(); trayStart(); loginStart();
-    open(); checkNewer(); checkNewerDaily(); inboxSoon(true);
+    firstLeft(); open(); checkNewer(); checkNewerDaily(); inboxSoon(true);
     if (linkWaiting) { const l = linkWaiting; linkWaiting = ''; openLink(l); }
     app.on('activate', () => { if (!all().length) showApp(); });
   });

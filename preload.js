@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 if (location.protocol === 'file:') contextBridge.exposeInMainWorld('hive', {
   // checkin: the first screen's box, true or false; left out on the later buttons, which reuse what it said.
   install: (accept, checkin) => ipcRenderer.send('install', !!accept, typeof checkin === 'boolean' ? checkin : null),
+  openFound: () => ipcRenderer.send('open-found'),
+  forgetFound: () => ipcRenderer.send('forget-found'),
   retry: () => ipcRenderer.send('retry'),
   copy: text => ipcRenderer.send('copy', String(text)),
   copyText: text => ipcRenderer.send('copy-text', String(text)),

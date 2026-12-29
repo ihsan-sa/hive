@@ -333,13 +333,43 @@ t('right-click menu: link, box, selection', () => {
   console.log('ok site name');
 }
 
-// How the first screen ended: one of four words in the path, nothing else (main.js firstEnded; installs.py counts them)
+// How the first screen ended: one of six words in the path, nothing else (main.js firstEnded; installs.py counts them)
 {
   const { firstScreenUrl, FIRST_ENDS, SITE } = require('../lib');
-  assert.deepStrictEqual(FIRST_ENDS, ['install', 'connect', 'notnow', 'closed']);
+  assert.deepStrictEqual(FIRST_ENDS, ['install', 'connect', 'notnow', 'closed', 'left', 'found']);
   for (const w of FIRST_ENDS) assert.strictEqual(firstScreenUrl(w), SITE + '/app-first/' + w);
   for (const w of ['', 'Install', 'install?x=1', '../app-version.json', undefined]) assert.strictEqual(firstScreenUrl(w), null, String(w));
   console.log('ok first screen url');
+}
+
+// Windows: a Hive already in a Linux system of the person's own (main.js lookInWsl)
+{
+  const fs = require('fs'), path = require('path'), env = { windir: 'C:\\Windows' }, sp = require('child_process').spawnSync;
+  assert.strictEqual(lib.wslListCommand(env).file, 'C:\\Windows\\System32\\reg.exe');
+  const reg = ['', 'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss\\{1}', ...['Ubuntu', 'Hive', 'docker-desktop', 'docker-desktop-data', 'Ubuntu-24.04', 'Ubuntu', 'my distro', '-u', 'a&calc'].map(n => '    DistributionName    REG_SZ    ' + n), '', 'End of search: 9 match(es) found.'].join('\r\n');
+  assert.deepStrictEqual(lib.wslDistros(reg), ['Ubuntu', 'Ubuntu-24.04'], "the app's own Hive system, Docker's and odd names are left out");
+  assert.deepStrictEqual(lib.wslDistros('ERROR: The system was unable to find the specified registry key or value.\r\n'), []);
+  for (const a of [lib.wslAsk('Ubuntu'), lib.wslAsk('Ubuntu', true), lib.wslHiveCommand(env, { distro: 'Ubuntu', user: '' }), lib.wslHiveCommand(env, { distro: 'Ubuntu', user: 'hive' })])
+    assert.ok(a.file === 'wsl.exe' && a.args[1] === 'Ubuntu' && !/["'\\]/.test(a.args.join(' ')), 'no quotes for wsl.exe to split: ' + a.args.join(' '));
+  assert.ok(lib.wslSaid('Welcome\r\nhive-own\r\n', 'hive-own') && !lib.wslSaid('no hive-own here', 'hive-own'));
+  for (const w of [null, {}, 'Ubuntu', { distro: 'Hive', user: '' }, { distro: '-u', user: '' }, { distro: 'Ubuntu', user: 'root' }, { distro: 'Ubuntu' }]) assert.strictEqual(lib.wslHiveCommand(env, w), null, JSON.stringify(w));
+  const c = lib.wslHiveCommand(env, { distro: 'Ubuntu', user: 'hive' });
+  assert.deepStrictEqual(c.args.slice(0, 4), ['-d', 'Ubuntu', '-u', 'hive']); assert.strictEqual(c.distro, 'Ubuntu');
+  assert.deepStrictEqual(c.keep.args, ['--headless', 'wsl.exe', '-d', 'Ubuntu', '-u', 'hive', '--exec', 'sleep', 'infinity']);
+  if (process.platform !== 'win32') {   // the scripts themselves, by a real sh, in an account with no Hive, half of one, and a whole one
+    const h = fs.mkdtempSync(path.join(require('os').tmpdir(), 'hive-wsl-')), sh = a => sp('sh', a.args.slice(a.args.indexOf('-c')), { env: { PATH: process.env.PATH, HOME: h }, encoding: 'utf8' });
+    const ask = () => lib.wslSaid(sh(lib.wslAsk('Ubuntu')).stdout, 'hive-own');
+    assert.strictEqual(ask(), false);
+    fs.mkdirSync(path.join(h, 'hive', '.local', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(h, 'hive', '.local', 'bin', 'hive'), '#!/bin/sh\necho "$HOME $PWD $*"\n', { mode: 0o755 });
+    assert.strictEqual(ask(), false, 'half an install is no Hive');
+    fs.writeFileSync(path.join(h, 'hive', '.hive-installed'), '');
+    assert.strictEqual(ask(), true);
+    const r = sh(lib.wslHiveCommand(env, { distro: 'Ubuntu', user: '' }));
+    assert.strictEqual(r.stdout.trim(), `${h}/hive ${h}/hive open --print`, r.stderr);
+    fs.rmSync(h, { recursive: true });
+  }
+  console.log('ok a Hive in the own WSL');
 }
 
 // How an install the app ran ended: installResult's four words in the path, nothing else (main.js installEnded; installs.py counts them)

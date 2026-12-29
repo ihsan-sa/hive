@@ -30,9 +30,10 @@ The older shortcut (right-click, Open) no longer works on macOS 15. For someone 
 ## What the app asks hivelab.ca
 The app asks the site four things, each a fixed address with no id, no name and no log in it:
 - `/app-version.json` at each start, and once a day while the app runs, to tell you when a newer app is out. The daily ask's user agent ends in `HiveAppRunning/1`, so the site's counts don't take it for a start.
-- `/app-first/<how>` once, when its first screen ends: `install`, `connect`, `notnow` or `closed`.
+- `/app-first/<how>` once, when its first screen ends: `install`, `connect`, `notnow`, `closed`, or `found` (Windows: the Hive already in the person's own Linux system was opened). If the computer shut down with that screen open, the next launch asks it instead, with `left`.
 - `/app-install/<how>` once per install it runs, when the installer ends: `done`, `failed`, `accept` (the warning before an install) or `restart` (Windows must restart first).
 - `/app-open/<how>` once after an install it ran, when it opens the Hive: `shown` (the Hive's page loaded) or `nostart` (the "didn't start" screen).
+On Windows, while the first screen is up with no Hive installed, the app looks for one in your own Linux systems (WSL). It starts each for a moment and checks whether the Hive's files are there; nothing about them is sent.
 The site counts these per day and per system (from the app's User-Agent), so its makers can see where installs stop.
 The installers it runs are given `HIVE_REPORT=0`, so they send no stop report of their own.
 The first screen's box "Tell Hive's makers how far setup gets" (ticked unless you untick it) is handed to the installer as `HIVE_SETUP_CHECKIN=1` or `0`. With it on, the Hive tells hivelab.ca only which setup step it reached, its version, the system and a random id (no account, names or files); step 1 of the Hive's setup has a switch to turn it off.
@@ -60,6 +61,7 @@ Before removing the app, switch off `Start Hive when you log in` on its Hives sc
 - Setup reminder: once an hour the app asks this computer's Hive for its `/api/app`. If that says the setup was left before Finish, the app keeps the time it first saw that (`setupFalseSince` in hives.json). A day later it shows one notice, "Your Hive is waiting for you", unless a focused window already shows that Hive. A click opens the Hive. It is marked shown (`remindedSetup`) and never comes again. Nothing goes to hivelab.ca for it (SETUP-REMIND.md).
 - `test/e2e.js`: the real app in a hidden window against a stand-in site and Hive (`xvfb-run -a node test/e2e.js`).
 - `test/compat.js`: old and new together (Linux): a packaged app against a Hive release's own web app, run from a throwaway home (`HIVE_APP_BIN=APP HIVE_REL=RELEASE-DIR xvfb-run -a node test/compat.js`).
+- `test/wslfound.js`: on a throwaway Windows machine, a Hive already in a Linux system of the person's own is found, offered and opened by the packaged app, with the real wsl.exe.
 - `test/smoke.js`: a packaged app starts and shows the setup screen; the workflow runs it on all three systems.
 - `e2e-gate.sh`: the release (`app-release.sh`) refuses a run unless every Mac and Windows build job, and the Linux one, logged `ok e2e` twice (`sh e2e-gate.test.sh`).
 - `.github/workflows/build.yml`: builds on real Windows, Mac and Linux machines. `build-all.sh`: all of them from here.

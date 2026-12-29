@@ -44,6 +44,32 @@ function openCommand(platform, env, exists = fs.existsSync, read = p => fs.readF
   return null;
 }
 
+// Windows: a Hive the person installed earlier with the one line inside a Linux system of their own (Ubuntu in WSL). hive.cmd
+// isn't there for it, so the app looks: which Linux systems this account has (from the registry, which starts none of them and
+// needs no WSL), then two short questions in each. Nothing runs as root. The scripts hold no quotes: wsl.exe splits its own line.
+const wslListCommand = env => ({ file: path.win32.join(env.windir || env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe'),
+  args: ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss', '/s', '/v', 'DistributionName'] });
+const WSL_DISTRO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+function wslDistros(text) {
+  const names = [...String(text).matchAll(/^\s*DistributionName\s+REG_SZ\s+(.*?)\s*$/gm)].map(m => m[1]);
+  return [...new Set(names)].filter(n => WSL_DISTRO.test(n) && !/^(hive$|docker-desktop|rancher-desktop|podman-)/i.test(n)).slice(0, 8);
+}
+const WSL_ASK = '[ -e $HOME/hive/.hive-installed ] && [ -x $HOME/hive/.local/bin/hive ] && echo hive-own; id hive >/dev/null 2>&1 && echo hive-user; exit 0';
+const WSL_ASK_USER = '[ -e $HOME/.hive-installed ] && echo hive-installed; exit 0';
+const wslAsk = (distro, user) => ({ file: 'wsl.exe', args: ['-d', distro, ...(user ? ['-u', 'hive'] : []), '--exec', 'sh', '-c', user ? WSL_ASK_USER : WSL_ASK], env: { WSL_UTF8: '1' } });
+// What a question's answer says, by whole lines: a login message or a warning around them says nothing.
+const wslSaid = (text, word) => String(text).split(/\r?\n/).some(l => l.trim() === word);
+// user '': the Hive in the person's own account there (~/hive); 'hive': one with a user of its own.
+const validWslHive = w => !!w && typeof w === 'object' && typeof w.distro === 'string' && WSL_DISTRO.test(w.distro) && !/^hive$/i.test(w.distro) && (w.user === '' || w.user === 'hive');
+// The same surroundings the installer gives that Hive's commands (its in_hive), as for a Linux account's own Hive above.
+const WSL_OPEN_OWN = 'H=$HOME/hive; PATH=$H/.local/bin:$PATH; HOME=$H; : ${XDG_RUNTIME_DIR:=/run/user/$(id -u)}; export HOME PATH XDG_RUNTIME_DIR; unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME CLAUDE_CONFIG_DIR; cd; exec hive open --print';
+function wslHiveCommand(env, w) {
+  if (!validWslHive(w)) return null;
+  const at = ['-d', w.distro, ...(w.user ? ['-u', w.user] : [])];
+  return { file: 'wsl.exe', args: [...at, ...(w.user ? ['--cd', '~', '--exec', 'bash', '-lc', 'hive open --print'] : ['--exec', 'sh', '-c', WSL_OPEN_OWN])], env: { WSL_UTF8: '1' }, distro: w.distro,
+    keep: { file: path.win32.join(env.windir || env.SystemRoot || 'C:\\Windows', 'System32', 'conhost.exe'), args: ['--headless', 'wsl.exe', ...at, '--exec', 'sleep', 'infinity'] } };
+}
+
 // The installer for this system: the same script the site's one line runs. accept: the person pressed "Accept and install".
 // user (step 8.2): another Hive on this computer, with a user of its own, to set up or repair (HIVE_USER); the caller has
 // checked the name (hiveUserName). Windows and the Mac pass it to their installer, which runs as root in the Hive system;
@@ -304,8 +330,9 @@ function setupRemind(st, setup, now, looking, after = REMIND_AFTER) {
 const REMIND_TITLE = 'Your Hive is waiting for you';
 const REMIND_BODY = "Your Hive's setup isn't finished yet. Click to pick up where you left off. This note won't come again.";
 // The page's #update part says how to update on each system; the update notice opens there.
-// How the app's first screen ended, as the address the app asks once (main.js firstEnded): one of four words, nothing else.
-const FIRST_ENDS = ['install', 'connect', 'notnow', 'closed'];
+// How the app's first screen ended, as the address the app asks once (main.js firstEnded): one of six words, nothing else.
+// found: the Hive already in the person's own WSL was opened. left: the app was gone with the screen still up (a shutdown), said by the next launch.
+const FIRST_ENDS = ['install', 'connect', 'notnow', 'closed', 'left', 'found'];
 const firstScreenUrl = how => FIRST_ENDS.includes(how) ? SITE + '/app-first/' + how : null;
 // How an install the app ran ended, as the address the app asks once per run (main.js installRun): installResult's four
 // words and nothing else. The app runs installers with HIVE_REPORT=0, so without this a stop after the first screen is silent.
@@ -767,4 +794,4 @@ function keptRead(list) {
     .map(k => ({ id: k.id, to: k.to, hive: k.hive, thread: k.thread, text: k.text, held: k.held }));
 }
 
-module.exports = { REMIND_AFTER, setupState, setupRemind, REMIND_TITLE, REMIND_BODY, notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, noticeUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { REMIND_AFTER, setupState, setupRemind, REMIND_TITLE, REMIND_BODY, notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, noticeUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, wslListCommand, wslDistros, wslAsk, wslSaid, validWslHive, wslHiveCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

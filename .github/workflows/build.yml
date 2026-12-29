@@ -184,6 +184,13 @@ jobs:
         timeout-minutes: 15
         env: { HIVE_LIVE_EXPECT: hive }
         run: bash test/livemac.sh Hive-mac-x64.zip
+      # A Hive the person already has in a Linux system of their own: the installed one is copied here, and put back under another
+      # name once "Remove it" has run, for the app to find and open (test/wslfound.js). Read, not a red build, like the real install.
+      - if: matrix.os == 'windows-latest'
+        continue-on-error: true
+        timeout-minutes: 10
+        env: { HIVE_APP_REAL: "1" }
+        run: node test/wslfound.js save
       # The README's "Remove it" steps, run after the real install: nothing of the Hive may be left.
       - if: runner.os == 'Linux'
         run: HIVE_APP_REAL=1 node test/remove.js
@@ -193,6 +200,11 @@ jobs:
         timeout-minutes: 30
         env: { HIVE_APP_REAL: "1" }
         run: node test/remove.js
+      - if: matrix.os == 'windows-latest'
+        continue-on-error: true
+        timeout-minutes: 20
+        env: { HIVE_APP_REAL: "1" }
+        run: node test/wslfound.js "${{ matrix.app }}"
       # What opening the download looks like on a Mac: the zip unpacked with the browser's download mark, then double-clicked.
       - if: runner.os == 'macOS'
         continue-on-error: true

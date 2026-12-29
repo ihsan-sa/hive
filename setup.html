@@ -120,7 +120,7 @@ const screens = {
   signin: p => p.waiting
     ? ({ title: `Sign in to ${p.name || 'this Hive'}`, spin: true, text: ["Sign in on the page that opened in your browser. This window opens the Hive once you have."], buttons: [["Open the sign-in page again", "main", () => hive.signIn()], ["Cancel", "", () => hive.cancelSignIn()], ["Hives…", "", () => hive.hives()]] })
     : ({ title: `Sign in to ${p.name || 'this Hive'}`, text: [p.again ? `Your sign-in to ${p.host || 'it'} has run out.` : `${p.host || 'It'} asks you to sign in before it opens.`, "You sign in in your own browser, the way you would there, and the app opens it here.", ...(p.why ? [p.why] : [])], buttons: [[p.again ? "Sign in again in your browser" : "Sign in in your browser", "main", () => hive.signIn()], ["Hives…", "", () => hive.hives()]] }),
-  nostart: p => ({ title: "The Hive didn't start", text: ["It's installed, but it didn't answer."], note: p.note, buttons: [["Try again", "main", () => hive.retry()], ["Repair (run the installer again)", "", () => hive.install(false)], ["Copy what it said", "", () => { hive.copy($('title').textContent + '\n\n' + $('log').textContent + '\n\nHive app ' + hive.version); }], ["Close", "", () => hive.quit()]] }),
+  nostart: p => ({ title: "The Hive didn't start", text: p.found ? [`It's installed in ${p.found}, but it didn't answer.`, `To repair it, run the install line again in ${p.found}.`] : ["It's installed, but it didn't answer."], note: p.note, buttons: [["Try again", "main", () => hive.retry()], p.found ? ["Back to the first screen", "", () => hive.forgetFound()] : ["Repair (run the installer again)", "", () => hive.install(false)], ["Copy what it said", "", () => { hive.copy($('title').textContent + '\n\n' + $('log').textContent + '\n\nHive app ' + hive.version); }], ["Close", "", () => hive.quit()]] }),
 };
 function card(id, heading, tag, texts, label, cls, fn) {
   const sec = document.createElement('section'); sec.className = 'opt' + (tag ? ' def' : ''); sec.setAttribute('aria-labelledby', id);
@@ -147,7 +147,21 @@ function choice(p) {
     card('here', "Set up a Hive on this computer", "Most people", ["The Hive isn't on this computer yet. This installs it, which takes a few minutes and needs the internet.", how[p.platform] || how.linux, ...(p.platform === 'linux' ? ["Before anything is changed, it shows you what the agents will be able to reach and asks you to accept."] : [])], "Install on this computer", "main", () => hive.install(false, checkinOn)),
     card('elsewhere', "Connect to a Hive somewhere else", "", ["One that runs on another computer or a server. You need its address, like https://h2.example.cc. Nothing is installed here."], "Connect to a Hive…", "", () => hive.connectScreen()));
   const here = d.querySelector('section'); here.insertBefore(checkinBox(), here.querySelector('button'));
+  const top = document.createElement('div'); top.id = 'found'; top.setAttribute('aria-live', 'polite'); d.prepend(top);
+  if (p.found) addFound(p.found, d);
   return d;
+}
+// Windows: a Hive is already in a Linux system of the person's own (main.js lookInWsl). It can be found a while after the
+// screen shows, so its card goes on top of the other two without redrawing them (the ticked box and the focus stay).
+function addFound(distro, d = document) {
+  const top = d.querySelector('#found');
+  if (!top || top.firstChild) return;
+  const here = d.querySelector('section.opt.def');
+  here.classList.remove('def'); here.querySelector('.tag').remove(); here.querySelector('button').className = '';
+  here.querySelector('h2').textContent = 'Set up another Hive on this computer';
+  here.querySelector('p').textContent = `This one would be separate from the one in ${distro}. The install takes a few minutes and needs the internet.`;
+  const c = card('already', 'You already have a Hive here', '', [`It's in ${distro}, on this computer. Nothing needs installing.`], 'Open it', 'main', () => hive.openFound());
+  c.classList.add('def'); top.append(c);
 }
 // Step 8.1: the manager's group "On this computer", filled in once the Hive system answers: each Hive's user, state,
 // version and where its files are (with Copy). Everything shown is text.
@@ -156,6 +170,14 @@ function hivesBody(p) {
   d.append(hiveList(p.list || []));
   if ('login' in p) d.append(loginSwitch(p.login));
   if (p.noLocal) return d;
+  if (p.found) {   // the Hive in the person's own WSL: this app opens it, and it is looked after there
+    const g = document.createElement('h2'), t = document.createElement('p'), b = document.createElement('button');
+    g.className = 'group'; g.textContent = 'On this computer';
+    t.id = 'in-wsl'; t.textContent = `Your Hive is in ${p.found}. To update, repair or remove it, use its own commands there.`;
+    b.textContent = 'Stop opening this one'; b.onclick = () => hive.forgetFound();
+    d.append(g, t, b);
+    return d;
+  }
   const h = document.createElement('h2'); h.className = 'group'; h.textContent = 'On this computer';
   const ul = document.createElement('ul'); ul.className = 'hives'; ul.id = 'local-hives'; ul.setAttribute('aria-live', 'polite');
   const row = t => { const li = document.createElement('li'); li.textContent = t; return li; };
@@ -353,6 +375,7 @@ if (hive.rosetta) {   // the Intel app on an Apple chip Mac
   $('ver').append(' · ', b);
 }
 hive.on('state', show);
+hive.on('found', distro => addFound(String(distro)));
 // The rail: tiles built as elements, the names set as text (a server's name is never markup).
 const BARS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
 const FOLD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>', UNFOLD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';

@@ -27,3 +27,9 @@ Run 51301886650, windows-latest (x64), same test, then Setup run from inside the
 Presses in Edge, counted from the end of the download to Hive Setup:
   .exe  5: More actions, Keep, Open menu, Keep anyway, Open file
   .zip  4: Open file, double-click Hive-Setup, More info, Run anyway
+
+2026-12-24, live page with the .zip for Edge (site since 14:14 UTC, core d45db42b), app 0.3.6, x64 and arm64:
+run 51604411749, both green: Edge 159 finished Hive-Setup.zip on both, by the button and by ?get=; Setup opened from inside it after
+double-click Hive-Setup > More info > Run anyway. Chrome finished Hive-Setup.exe.
+Runs 51602798752 and 51603621329 also finished every .zip, but the test's click missed: a SmartScreen box left by the .exe (first run),
+and Windows' first sign-in privacy page on the ARM runner (both runs). The test now opens the .zip first and closes that page.

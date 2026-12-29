@@ -324,6 +324,12 @@ function buildWsl() {
   fs.writeFileSync(path.join(wslDir, 'wsl.cs'), `using System; using System.Diagnostics; using System.IO;
 class P { static int Main(string[] a) {
   if (string.Join(" ", a).Contains("sleep")) { System.Threading.Thread.Sleep(60000); return 0; }
+  if (a.Length > 1 && a[0] == "-d" && a[1].StartsWith("Ubuntu")) {   // a Linux system of the person's own: the Hive in it is ~/ubuntu, its address in ~/ubuntu/url
+    string own = Path.Combine(Environment.GetEnvironmentVariable("HOME"), "ubuntu"), said = string.Join(" ", a);
+    File.AppendAllText(Path.Combine(Environment.GetEnvironmentVariable("HOME"), "wsl.log"), said + "\\n");
+    if (a[1] != "Ubuntu" || !File.Exists(Path.Combine(own, "url"))) return 0;
+    if (said.Contains("hive-own")) Console.WriteLine("hive-own"); else if (said.Contains("open --print")) Console.Write(File.ReadAllText(Path.Combine(own, "url")));
+    return 0; }
   int u8 = Array.IndexOf(a, "-u");
   if (string.Join(" ", a).Contains("find projects") && u8 >= 0) {   // step 8.5: the copy of a Hive's projects, as tar on stdout, from its stand-in home
     var t = new ProcessStartInfo(Path.Combine(Environment.GetEnvironmentVariable("SystemRoot"), "System32", "tar.exe"), "-cf - projects") { UseShellExecute = false, WorkingDirectory = Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN")), "homes", a[u8 + 1]) };
@@ -401,6 +407,13 @@ if [ "$1" = /usr/local/sbin/h2-admin ]; then
   exit 2
 fi
 export PKEXEC_UID=stand-in
+exec "$@"
+`, { mode: 0o755 });
+    // A stand-in wsl.exe for a Linux system of the person's own: Ubuntu's account is ~/ubuntu, and what is asked runs there for real.
+    fs.writeFileSync(path.join(pkDir, 'wsl.exe'), `#!/bin/sh
+echo "$*" >> "$HOME/wsl.log"
+HOME="$HOME/$(echo "$2" | tr A-Z a-z)"; export HOME
+while [ $# -gt 0 ] && [ "$1" != --exec ]; do shift; done; shift
 exec "$@"
 `, { mode: 0o755 });
   }
@@ -1798,7 +1811,90 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
     await app.close();
     assert.deepStrictEqual(firstAsked.slice(f0), [], 'a launch that opens a Hive says nothing');
   }
+  {
+    // Killed with the first screen up, as a shutdown does: nothing is said then; the next launch says left, once, and its own end after.
+    wipe(); const f0 = firstAsked.length;
+    ({ app, page } = await start());
+    await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
+    const gone = new Promise(r => app.process().once('exit', r));
+    app.process().kill('SIGKILL'); await gone;
+    assert.deepStrictEqual(firstAsked.slice(f0), [], 'a killed app says nothing itself');
+    ({ app, page } = await start());
+    await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
+    await firstWait(f0);
+    assert.deepStrictEqual(firstAsked.slice(f0), ['/app-first/left'], 'the next launch says the last first screen was left open');
+    const quit = new Promise(r => app.process().once('exit', r));
+    await page.getByRole('button', { name: 'Not now' }).click(); await quit;
+    assert.deepStrictEqual(firstAsked.slice(f0), ['/app-first/left', '/app-first/notnow'], 'then its own end');
+    ({ app, page } = await start());
+    await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
+    await new Promise(r => setTimeout(r, 1500));
+    assert.deepStrictEqual(firstAsked.slice(f0), ['/app-first/left', '/app-first/notnow'], 'an end already said is not said again');
+    await app.close();
+    console.log('ok first screen left open at shutdown');
+  }
   console.log('ok first screen counted');
+
+  if (!mac) {
+    // Windows: the person has a Hive already, in a Linux system of their own (lookInWsl). The first screen offers it; nothing of it
+    // is opened before they press Open, later starts go straight to it, and there is a way back that leaves it alone.
+    wipe();
+    const lxss = path.join(home, 'lxss.txt'), wslLog = path.join(home, 'wsl.log'), own = path.join(home, 'ubuntu');
+    const asked = () => fs.existsSync(wslLog) ? fs.readFileSync(wslLog, 'utf8') : '';
+    const welcome = () => page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
+    const logged = async (from, text) => { for (let i = 0; i < 200 && !fs.readFileSync(path.join(userData, 'app.log'), 'utf8').slice(from).includes(text); i++) await new Promise(r => setTimeout(r, 100));
+      assert.ok(fs.readFileSync(path.join(userData, 'app.log'), 'utf8').slice(from).includes(text), 'the log says: ' + text); };
+    fs.writeFileSync(lxss, '\r\nHKEY_CURRENT_USER\\Software\\x\r\n    DistributionName    REG_SZ    Ubuntu-22.04\r\n    DistributionName    REG_SZ    Hive\r\n    DistributionName    REG_SZ    Ubuntu\r\n');
+    fs.mkdirSync(path.join(home, 'ubuntu-22.04'), { recursive: true }); fs.mkdirSync(own, { recursive: true });
+    const f0 = firstAsked.length, i0 = installAsked.length; let l0 = fs.readFileSync(path.join(userData, 'app.log'), 'utf8').length;
+    ({ app, page } = await start({ HIVE_APP_LXSS: lxss }));
+    await welcome(); await logged(l0, 'no Hive in the 2 Linux systems here');
+    assert.strictEqual(await page.locator('#already').count(), 0, 'none found: the screen stays as it was');
+    assert.ok((await page.locator('section.opt.def h2').textContent()).startsWith('Set up a Hive on this computer'));
+    await app.close();   // the first screen went by being closed
+    await firstWait(f0);
+    // Now Ubuntu has one.
+    fs.mkdirSync(path.join(own, 'hive', '.local', 'bin'), { recursive: true }); fs.writeFileSync(path.join(own, 'hive', '.hive-installed'), '');
+    fs.writeFileSync(path.join(own, 'url'), `http://localhost:${port}/login#SECRETKEY\n`);
+    fs.writeFileSync(path.join(own, 'hive', '.local', 'bin', 'hive'), '#!/bin/sh\n[ "$*" = "open --print" ] && cat "$HOME/../url"\n', { mode: 0o755 });
+    fs.rmSync(wslLog, { force: true });
+    const f1 = firstAsked.length;
+    ({ app, page } = await start({ HIVE_APP_LXSS: lxss }));
+    await welcome(); await page.locator('#already').waitFor();
+    assert.ok((await page.locator('#found').textContent()).includes("It's in Ubuntu, on this computer"), 'names the Linux system');
+    assert.strictEqual(await page.locator('section.opt.def h2').textContent(), 'You already have a Hive here', 'and it is the first choice');
+    assert.strictEqual(await page.locator('#checkin').isChecked(), true, 'the box is still there');
+    assert.ok(!/open --print|sleep/.test(asked()), 'nothing opened before the press: ' + asked());
+    assert.ok(!/-d Hive /.test(asked()), "the app's own Hive system isn't asked");
+    await page.screenshot({ path: path.join(shots, '1b-found.png') });
+    await page.getByRole('button', { name: 'Open it' }).click();
+    await hive(app, undefined, WAIT);
+    await firstWait(f1);
+    assert.deepStrictEqual(firstAsked.slice(f1), ['/app-first/found'], 'said once');
+    assert.deepStrictEqual(installAsked.slice(i0), [], 'and nothing was installed');
+    await app.close();
+    // Without the registry's answer too: the choice is kept.
+    ({ app, page } = await start({ HIVE_APP_LXSS: lxss }));
+    await hive(app, undefined, WAIT);
+    await menuClick(app, 'hives-manager');
+    assert.ok((await page.locator('#in-wsl').textContent()).includes('Your Hive is in Ubuntu'), 'the Hives screen says where it is');
+    await page.screenshot({ path: path.join(shots, '1c-found-hives.png') });
+    await page.getByRole('button', { name: 'Stop opening this one' }).click();
+    await welcome(); await page.locator('#already').waitFor();
+    assert.ok(fs.existsSync(path.join(own, 'hive', '.hive-installed')), 'that Hive is untouched');
+    assert.strictEqual('wslHive' in JSON.parse(hivesJson()), false, 'the choice is dropped: ' + hivesJson());
+    // It stops answering: no Repair, which would install a second Hive, but a way back.
+    fs.writeFileSync(path.join(own, 'url'), 'not running\n');
+    await page.getByRole('button', { name: 'Open it' }).click();
+    await page.waitForFunction(() => document.querySelector('#title')?.textContent === "The Hive didn't start");
+    assert.strictEqual(await page.getByRole('button', { name: /Repair/ }).count(), 0, 'no Repair on it');
+    await page.getByRole('button', { name: 'Back to the first screen' }).click();
+    await welcome();
+    await app.close();
+    assert.deepStrictEqual(installAsked.slice(i0), [], 'still nothing installed');
+    fs.rmSync(own, { recursive: true, force: true });
+    console.log('ok a Hive in the own WSL');
+  }
 
   // Only a Hive somewhere else (step 5): on the first screen, Connect instead of Install. Nothing is installed, no rail shows
   // (there is one Hive), the next start opens that Hive, and the Hives screen still offers a Hive on this computer.
