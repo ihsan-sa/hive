@@ -24,12 +24,21 @@ let dir = '';
     for (const end = Date.now() + 60000; !page && Date.now() < end; await new Promise(r => setTimeout(r, 200))) page = app.windows().find(w => w.url().includes('setup.html'));
     return { app, page };
   };
+  // What the machine shows each second while a Hive opens, printed only if it didn't: is the Linux system up, does the port answer.
+  const sample = async (app, t0) => {
+    const run = String(spawnSync('wsl.exe', ['-l', '--running', '-q'], { env: { ...process.env, WSL_UTF8: '1' }, encoding: 'utf8', timeout: 20000 }).stdout).includes(NAME) ? 'up' : 'down';
+    const port = await fetch('http://localhost:8077/', { redirect: 'manual', signal: AbortSignal.timeout(3000) }).then(r => r.status, e => (e.cause && e.cause.code) || e.name);
+    const pages = await Promise.all(app.windows().map(async w => w.url().split('#')[0].slice(-60) + ' [' + await Promise.race([w.evaluate(() => document.readyState + ', ' + document.title + ', ' + document.body.innerText.length + ' letters, #app ' + !!document.querySelector('#app')), new Promise(r => setTimeout(r, 2000, 'no answer'))]).catch(e => String(e.message).split('\n')[0]) + ']'));
+    return `+${((Date.now() - t0) / 1000).toFixed(0)}s system ${run}, port ${port}, ${pages.join(' ')}`;
+  };
   const opened = async (app, page) => {
+    const t0 = Date.now(), seen = [];
     for (const end = Date.now() + 4 * 60000; Date.now() < end; await new Promise(r => setTimeout(r, 1000))) {
       const p = app.windows().find(w => /^http:\/\/(localhost|127\.0\.0\.1):\d+\//.test(w.url()));
       if (p && await p.$('#app').catch(() => null)) return p.url().split('#')[0];
       const t = await page.locator('#title').textContent().catch(() => '');
-      if (t === "The Hive didn't start") throw new Error(t + ': ' + await page.locator('#log').textContent());
+      if (seen.length < 60) seen.push(await sample(app, t0));
+      if (t === "The Hive didn't start") throw new Error(seen.join('\n') + '\n' + t + ': ' + await page.locator('#log').textContent());
     }
     throw new Error("the Hive didn't open");
   };

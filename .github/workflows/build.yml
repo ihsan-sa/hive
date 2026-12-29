@@ -697,6 +697,24 @@ jobs:
             dist/*.exe
             dist/*.zip
           retention-days: 7
+  # Only the Windows app finding a Hive in the person's own Linux system (about 12 min): for a commit with [wsl only] in its message.
+  wslfound:
+    if: ${{ contains(github.event.head_commit.message, '[wsl only]') }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env: { HIVE_APP_REAL: "1", HIVE_REAL_MINUTES: "15" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - run: npx electron-builder --win dir --publish never
+      - run: node test/real.js dist/win-unpacked/Hive.exe
+      - run: node test/wslfound.js save
+      - run: node test/remove.js
+      - run: node test/wslkeep.js
+      - if: ${{ !cancelled() }}
+        run: node test/wslfound.js dist/win-unpacked/Hive.exe
   # The same installer as .exe, .zip and .msi in Edge and Chrome, for a commit with [browser only] [kinds] in its message.
   winkinds:
     if: ${{ contains(github.event.head_commit.message, '[browser only]') && contains(github.event.head_commit.message, '[kinds]') }}
