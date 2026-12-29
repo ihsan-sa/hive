@@ -7,7 +7,7 @@
 // Pan: drag. Zoom: wheel or pinch, about the pointer. F fits, Esc clears. During a gesture the stage moves by a CSS transform; when
 // it stops, the drawings are laid out again at the new size (viewport-sized, so memory stays flat at any zoom).
 import { h, s, tr } from "../core/dom.js";
-import { S } from "../core/store.js";
+import { S, viewOnly } from "../core/store.js";
 import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
 import { noteList, stateOf, paintTool, follow, titleOf, pinned, stillPicked } from "./notelist.js";
@@ -494,7 +494,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
     });
     for (const r of netRows) if (r.firstChild.getAttribute("aria-pressed") === "true") others(r.firstChild, sel.net, f);
     card.show({ title: [f.ref, " ", h("span", { class: "cad-val" }, f.val)],
-      acts: [act("Comment", () => N.ask(mid(f.box), f.ref)), st.schPath && act("Show in schematic", async () => { await go("sch"); const q = st.panes.sch; q && q.focus && q.focus([f.ref]); }),
+      acts: [!viewOnly() && act("Comment", () => N.ask(mid(f.box), f.ref)), st.schPath && act("Show in schematic", async () => { await go("sch"); const q = st.panes.sch; q && q.focus && q.focus([f.ref]); }),
         askBtn(() => `${f.ref} (${[f.val, shortFp(f.fp), f.side === "B" ? "bottom" : "top"].filter(Boolean).join(", ")})${pad != null ? ` pad ${f.pads[pad][0]}${P.nets[f.pads[pad][7]] ? " on " + P.nets[f.pads[pad][7]] : ""}` : ""} on ${path}`)],
       details: [h("dl", null, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])),
         ds ? h("a", { class: "cad-link", href: ds, target: "_blank", rel: "noopener noreferrer" }, "Datasheet") : null,
@@ -508,7 +508,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
     const vias = P.vias.filter(v => v[4] === net).length, planes = new Set(), pinOf = new Map([...parts].flatMap(([r, ps]) => ps.map(p => [p ? `${r}.${p}` : r, r]))), pins = [...pinOf.keys()].filter(Boolean).sort(nat);   // "R23.2", as the schematic's card says it
     for (const z of P.zones) if (z.net === net) for (const [l] of z.fill || []) planes.add(String(lname[l] || l));
     card.show({ title: name || "No net",
-      acts: [act("Comment", () => N.ask(at || onNet(net), "net " + name)), act("Zoom to net", () => { const b = netBox(net); if (b) c.flyBox(b); }), name && st.schPath && act("Show in schematic", async () => { await go("sch"); const q = st.panes.sch; q && q.net && q.net(name); }),
+      acts: [!viewOnly() && act("Comment", () => N.ask(at || onNet(net), "net " + name)), act("Zoom to net", () => { const b = netBox(net); if (b) c.flyBox(b); }), name && st.schPath && act("Show in schematic", async () => { await go("sch"); const q = st.panes.sch; q && q.net && q.net(name); }),
         askBtn(() => `net ${name} (${parts.size} parts: ${[...parts.keys()].slice(0, 12).join(", ")}${parts.size > 12 ? "…" : ""}) on ${path}`)],
       details: [h("dl", null, h("dt", null, "Tracks"), h("dd", null, `${n}, ${len.toFixed(1)} mm`), h("dt", null, "Vias"), h("dd", null, String(vias)), planes.size ? [h("dt", null, "Planes"), h("dd", null, [...planes].join(", "))] : null),
         pins.length ? [h("h4", null, `${pins.length} pad${pins.length === 1 ? "" : "s"}`), names(pins, p => showPart(pinOf.get(p)), 60)] : null] });
@@ -524,7 +524,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
     const inside = partsIn(b), nets = new Set(); for (const t of P.tracks) if (cuVis(t[5]) && ((t[0] >= b[0] && t[0] <= b[2] && t[1] >= b[1] && t[1] <= b[3]) || (t[2] >= b[0] && t[2] <= b[2] && t[3] >= b[1] && t[3] <= b[3])) && P.nets[t[6]]) nets.add(P.nets[t[6]]);
     const where = `${b[0].toFixed(1)}, ${b[1].toFixed(1)} to ${b[2].toFixed(1)}, ${b[3].toFixed(1)} mm`;
     card.show({ title: "Region", meta: `${(b[2] - b[0]).toFixed(1)} × ${(b[3] - b[1]).toFixed(1)} mm`,
-      acts: [act("Comment", () => N.ask(mid(b), regionName(b), b)), askBtn(() => `the region ${where} on ${path}${inside.length ? " (" + inside.slice(0, 20).join(", ") + (inside.length > 20 ? "…" : "") + ")" : ""}`)],
+      acts: [!viewOnly() && act("Comment", () => N.ask(mid(b), regionName(b), b)), askBtn(() => `the region ${where} on ${path}${inside.length ? " (" + inside.slice(0, 20).join(", ") + (inside.length > 20 ? "…" : "") + ")" : ""}`)],
       details: [inside.length ? [h("h4", null, `${inside.length} part${inside.length === 1 ? "" : "s"}`), names(inside.sort(nat), showPart)] : null,
         nets.size ? [h("h4", null, "Nets"), names([...nets].sort(nat), showNet, 20)] : null] });
     if (!calm) c.clear(b);
@@ -735,7 +735,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
     const where = S.sheets.map((sh, i) => [i, sh.gnet.filter(n => n === name).length, sh]).filter(([, n]) => n && name);
     const pins = []; for (const sh of S.sheets) for (const y of sh.syms) if (!y.power) for (const p of y.pins) if (p[7] === name || (name && sh.gnet[p[6]] === name)) pins.push(y.ref + "." + p[0]);
     card.show({ title: name || "Unnamed net",
-      acts: name ? [at && act("Comment", () => N.ask(at, "net " + name)), onBoard(q => q.net && q.net(name)), askBtn(() => `net ${name} (${[...new Set(pins)].slice(0, 12).join(", ")}${pins.length > 12 ? "…" : ""}) in ${path}`)] : [],
+      acts: name ? [at && !viewOnly() && act("Comment", () => N.ask(at, "net " + name)), onBoard(q => q.net && q.net(name)), askBtn(() => `net ${name} (${[...new Set(pins)].slice(0, 12).join(", ")}${pins.length > 12 ? "…" : ""}) in ${path}`)] : [],
       details: [pins.length ? [h("h4", null, `${pins.length} pin${pins.length === 1 ? "" : "s"}`), names([...new Set(pins)].sort(nat), p => showPart(p.slice(0, p.lastIndexOf("."))), 60)] : null,
         where.length > 1 ? [h("h4", null, "On sheets"), h("p", { class: "cad-refs" }, where.map(([i, , sh], k) => [k ? ", " : "", link(shName(sh), () => open(i))]))] : null] });
   }
@@ -758,7 +758,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
     const ds = y.props.Datasheet && /^https?:\/\//.test(y.props.Datasheet) ? y.props.Datasheet : null;
     const pinRows = pins.map(p => { const n = p[7] || sh.gnet[p[6]]; return h("li", null, h("span", { class: "meta" }, `${p[0]}${p[1] && p[1] !== "~" && p[1] !== p[0] ? " " + p[1] : ""} `), link(n, () => { net = n; drawNet(n); flag(); })); });
     card.show({ title: [y.ref, " ", h("span", { class: "cad-val" }, y.val)],
-      acts: [act("Comment", () => N.ask(mid(y.box), y.ref)), onBoard(q => q.focus && q.focus([y.ref])), askBtn(() => `${y.ref} (${[y.val, y.lib].filter(Boolean).join(", ")}) on sheet ${shName(sh)} of ${path}`)],
+      acts: [!viewOnly() && act("Comment", () => N.ask(mid(y.box), y.ref)), onBoard(q => q.focus && q.focus([y.ref])), askBtn(() => `${y.ref} (${[y.val, y.lib].filter(Boolean).join(", ")}) on sheet ${shName(sh)} of ${path}`)],
       details: [h("dl", null, [["Symbol", y.lib], ["Footprint", shortFp(y.fp)], ...Object.entries(y.props).filter(([k2]) => k2 !== "Datasheet"), y.dnp ? ["Fitted", "No (DNP)"] : null].filter(r => r && r[1]).map(([a, b]) => [h("dt", null, a), h("dd", null, b)])),
         ds ? h("a", { class: "cad-link", href: ds, target: "_blank", rel: "noopener noreferrer" }, "Datasheet") : null,
         pins.length ? [h("h4", null, "Pins"), rowsOf(h("ul", { class: "cad-nets" }), pinRows, 30)] : null] });
@@ -770,7 +770,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
     flag(); if (!withCard) return card.hide();
     const inside = partsIn(b);
     card.show({ title: "Region", meta: ["Sheet ", name],
-      acts: [act("Comment", () => N.ask(mid(b), regionName(b), b)), askBtn(() => `the region ${b.map(v => v.toFixed(0)).join(", ")} mm on sheet ${name} of ${path}${inside.length ? " (" + inside.slice(0, 20).join(", ") + ")" : ""}`)],
+      acts: [!viewOnly() && act("Comment", () => N.ask(mid(b), regionName(b), b)), askBtn(() => `the region ${b.map(v => v.toFixed(0)).join(", ")} mm on sheet ${name} of ${path}${inside.length ? " (" + inside.slice(0, 20).join(", ") + ")" : ""}`)],
       details: [inside.length ? [h("h4", null, `${inside.length} part${inside.length === 1 ? "" : "s"}`), names(inside.sort(nat), showPart)] : null] });
     if (!calm) c.clear(b);
   }
@@ -865,7 +865,7 @@ function bomPane(X, st, { go, toast, ticks, stock = null, name: file = "", was =
   const held = r => stock && !r.dnp && stock.by.get(r.code) || null;
   const shop = r => { const a = h("a", { href: "https://www.lcsc.com/product-detail/" + r.code + ".html", target: "_blank", rel: "noopener noreferrer", title: tr("Open it at LCSC") }, r.code); for (const k of ["click", "keydown"]) a.addEventListener(k, e => e.stopPropagation()); return a; };
   const CELL = { refs: v => h("div", { class: "cad-brefs", title: v.length > 90 ? v : null }, v), fp: cut,
-    part: (v, r) => { const x = held(r); return [r.code && v === r.code ? shop(r) : v, (r.code && v !== r.code || x) && h("div", { class: "cad-shop", "data-low": x && x.status !== "ok" ? "" : null, title: x ? x.why : null }, r.code && v !== r.code && [shop(r), x && ", "], x && tr(stockSay(x)))]; } };
+    part: (v, r) => { const x = held(r); return [r.code && v === r.code ? shop(r) : v, (r.code && v !== r.code || x) && h("div", { class: "cad-shop", "data-low": x && x.status !== "ok" ? "" : null, title: x ? x.why : null }, x && x.maker && x.maker + ", ", r.code && v !== r.code && [shop(r), x && ", "], x && tr(stockSay(x)))]; } };
   const COLS = [["refs", "Refs", r => r.refs.join(", ")], ["val", "Value", r => r.val], ["fp", "Footprint", r => r.fp], ["part", "Part", r => r.part], ["qty", "Qty", r => r.refs.length]];
   let { find: wanted = "", by = "refs", dir = 1 } = was, on = [];   // on: the lines shown
   const tbody = h("tbody"), head = h("tr"), told = h("p", { class: "meta cad-bn", role: "status" }), total = rows.reduce((a, r) => a + (r.dnp ? 0 : r.refs.length), 0), off1 = rows.filter(r => r.dnp).length;
@@ -974,7 +974,7 @@ async function checksPane(st, { signal, go }) {
 // A comment on a part keeps where the part stood (place), so in every revision its pin goes to where the part is now. partAt(ref, near): that part here.
 function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt = () => null, boxOf = () => null, onOpen = () => {}, onShut = () => {}, onKept = () => {}, onAim = () => {}, called = () => null }) {   // called(n): the parts in a region, for its name in the list; onShut: the picked comment was ended or let go; onKept: a comment was saved; onAim: commenting begins
   const doc = notesDoc(st);
-  let c = null, api = null, notes = [], sel = 0, aim = !!st.aim, asking = null, loaded = null, left = draftOf(doc + " " + view);   // asking: the open box { f, at, sheet, area }; left: one half-written when the panel closed
+  let c = null, api = null, notes = [], sel = 0, aim = !!st.aim, asking = null, loaded = null, left = viewOnly() ? null : draftOf(doc + " " + view);   // asking: the open box { f, at, sheet, area }; left: one half-written when the panel closed
   const g = s("g", { class: "cad-pins" });
   const B = (label, title, fn, extra = {}) => { const b = h("button", { type: "button", class: "m3d-b", title: title || label, ...extra }, label); b.addEventListener("click", fn); return b; };
   const nl = noteList({ here: view, api: () => api, notes: () => notes, set: x => { took(x); draw(); fill(); }, sel: id => { if (id !== undefined) { if (!id && sel) onShut(); sel = id; } return sel; }, open: n => open(n.id), send: () => sendAll(),
@@ -982,11 +982,11 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
     empty: finger => finger ? "No comments yet. Press + Comment, then tap a part or drag a box." : "No comments yet. Press + Comment (or C), then click a part or drag a box. Holding Shift does the same." });
   let sender = null; const sendBox = h("div");   // Send to the chat (model3d.js sendRow), made with the notes api
   const side = h("div", { class: "m3d-side cad-notes", hidden: "" },
-    h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), B("+ Comment", "Comment on the drawing (C)", () => start()), btn("Close", "close", () => toggle(false))),
+    h("div", { class: "m3d-side-h" }, h("b", {}, "Comments"), viewOnly() ? null : B("+ Comment", "Comment on the drawing (C)", () => start()), btn("Close", "close", () => toggle(false))),
     nl.node, sendBox);
   const hint = h("div", { class: "m3d-hint", hidden: "" });
   const tool = B("Comments", "Comments pinned to the design", () => { if (aim) { stop(); toggle(true); } else toggle(side.hidden); }, { "aria-pressed": "false" });
-  const add = B("+ Comment", "Comment on the drawing (C)", () => aim ? stop() : start(), { "aria-pressed": "false", class: "m3d-b dgn-add" });
+  const add = B("+ Comment", "Comment on the drawing (C)", () => aim ? stop() : start(), { "aria-pressed": "false", class: "m3d-b dgn-add", hidden: viewOnly() });
   keep(side);
   const shown = n => n.view === view && n.at && pinned(n, sel) && (view !== "sch" || (n.sheet || "") === sheet());
   const load = () => loaded = (api ? Promise.resolve(api) : import("./model3d.js").then(m => {
@@ -1024,11 +1024,12 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
   // Commenting (aim) is on until a comment is kept, or C, the button or Escape. The list and the card step aside (cad.css
   // .cad-aim), so any spot can be clicked. st.aim carries it from tab to tab.
   const aimOn = () => { st.aim = aim; add.setAttribute("aria-pressed", String(aim)); hint.hidden = !aim; if (c) { c.el.classList.toggle("cad-aim", aim); c.aim = aim; } };
-  function start() { onAim(); aim = true; hint.textContent = tr(touch() ? "Tap a part or drag a box. Press + Comment again to stop." : "Click a part or drag a box. Esc stops."); aimOn(); if (c) c.el.focus({ preventScroll: true }); }
+  function start() { if (viewOnly()) return toggle(true); onAim(); aim = true; hint.textContent = tr(touch() ? "Tap a part or drag a box. Press + Comment again to stop." : "Click a part or drag a box. Esc stops."); aimOn(); if (c) c.el.focus({ preventScroll: true }); }
   function stop() { aim = false; aimOn(); }
   const back = () => asking ? asking.f._shut() : stop();   // Escape: the open box first (its own cancel: the words are let go too), then commenting itself
   hint._shut = back;   // the panel's Escape (ui/preview.js) comes here, wherever the focus is
   function ask(at, target, area = null, words = "", rev = st.at()) {   // area: the box dragged for it, drawn while the words are written; words: what was typed before the panel closed; rev: what it is about, whatever is shown by the time it is added
+    if (viewOnly()) return toggle(true);
     const on = view === "sch" ? sheet() : "", text = asking ? asking.f.words() : words, stood = target ? partAt(target, at) : null;   // aimed again with words in the box: they come along
     const shut = () => { f.remove(); asking = null; draw(); c.el.focus({ preventScroll: true }); };
     const name = titleOf({ target, sheet: on }, called), f = noteBox({ title: name || (view === "sch" ? "Schematic" : "Board"), place: name && name !== tr("Region") ? "Comment on " + name : "Comment", text, cancel: shut, send: sendAll, kept: { key: doc + " " + view, at: { at, target, area, sheet: on, place: stood, rev } },

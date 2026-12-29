@@ -309,7 +309,8 @@
 .msg[data-asks]{background:var(--accent-bg)}
 .msg-acts{display:flex;flex-wrap:wrap;gap:var(--s2,8px);margin-top:var(--s2,8px)}
 /* hover tools: a small floating bar at the top right */
-.msg:has(>.msg-c)>.msg-tools{position:absolute;top:-14px;right:8px;display:none;gap:1px;padding:2px;border:0;border-radius:var(--r-m);background:var(--surface);box-shadow:var(--e2,0 2px 8px rgb(0 0 0/.12));z-index:2;opacity:1;pointer-events:auto}
+.msg:has(>.msg-c)>.msg-tools{top:-14px;right:8px;bottom:0;display:none;opacity:1}
+.msg:has(>.msg-c)>.msg-tools>.msg-bar{gap:1px;border:0;box-shadow:var(--e2,0 2px 8px rgb(0 0 0/.12))}
 .msg:has(>.msg-c):hover>.msg-tools,.msg:has(>.msg-c):focus-within>.msg-tools,.msg:has(>.msg-c)>.msg-tools:has([aria-expanded=true]){display:flex}
 .msg:has(>.msg-c)>.msg-tools:has([aria-expanded=true]){z-index:5}   /* its open menu lies over everything in the chat, the head too */
 .msg-tools .btn{--h:28px}
@@ -317,15 +318,21 @@
 .msg[data-who=me]+.msg:not([data-who=me]):has(>.msg-c)>.msg-tools{top:0}
 /* E203k (the E203j reader): your own message's actions are one row of small icons under it, Edit among them, never over its words. The row
    hangs in the gap before the reply, so no blank line is held for it; only before another message of yours does the message keep room. */
-.msg[data-who=me]:has(>.msg-c)>.msg-tools{top:calc(100% - 2px);bottom:auto;box-shadow:none;background:none;padding:0}
+.msg[data-who=me]:has(>.msg-c)>.msg-tools{--bar-h:32px;top:min(120px,100% - 2px);bottom:auto;min-height:max(0px,100% - 122px + var(--bar-h));justify-content:flex-end}
+.msg[data-who=me]:has(>.msg-c)>.msg-tools>.msg-bar{top:auto;bottom:0;padding:0;background:var(--bg);box-shadow:none}
+@media (hover:none) and (pointer:coarse){.msg[data-who=me]:has(>.msg-c)>.msg-tools{--bar-h:44px}}
+/* a long one of yours whose end is off the screen: the row waits at the foot of what shows, above the Latest strip, and never over its first lines */
+.cm-msgs:has(>.cm-jump:not([hidden]))>.msg[data-who=me]>.msg-tools>.msg-bar{bottom:44px}
 /* with another message of yours or the app's line right under it there is no such gap: the row stands beside the bubble, and on a narrow chat it
    floats over what follows, on a card of its own. No room is held for it (it left a hole between two messages; the person, 122519219a7b). */
-.msg[data-who=me]:has(>.msg-c):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>.msg-tools{background:var(--surface);box-shadow:var(--e2,0 2px 8px rgb(0 0 0/.12));padding:2px;z-index:5}
+.msg[data-who=me]:has(>.msg-c):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>.msg-tools{z-index:5}
+.msg[data-who=me]:has(>.msg-c):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>.msg-tools>.msg-bar{padding:2px;background:var(--surface);box-shadow:var(--e2,0 2px 8px rgb(0 0 0/.12))}
 @container chat (min-width:641px){
 .msg[data-who=me]:has(>.msg-tools):has(+:is(.msg[data-who=me],.msg-note,.cm-ev)){grid-template-columns:minmax(0,1fr) auto}
 .msg[data-who=me]:has(>.msg-tools):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>:not(.msg-c,.msg-tools){grid-column:1/-1}
 .msg[data-who=me]:has(>.msg-tools):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>.msg-c{grid-column:2;grid-row:2;max-width:min(560px,85cqw)}
-.msg[data-who=me]:has(>.msg-c):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>.msg-tools{position:static;grid-column:1;grid-row:2;justify-self:end;align-self:center;margin-right:6px;background:none;box-shadow:none;padding:0}
+.msg[data-who=me]:has(>.msg-c):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>.msg-tools{position:static;grid-column:1;grid-row:2;justify-self:end;align-self:stretch;min-height:0;justify-content:center;margin-right:6px}
+.msg[data-who=me]:has(>.msg-c):has(+:is(.msg[data-who=me],.msg-note,.cm-ev))>.msg-tools>.msg-bar{top:0;padding:0;background:none;box-shadow:none}
 }
 /* the app's own line under your message: what it answers, or the picture sent with it */
 .msg.msg-note:has(>.msg-c){display:grid;grid-template-columns:minmax(0,1fr);justify-items:end;padding:0 var(--s2,8px)}
@@ -341,8 +348,8 @@ button.msg-note-l{cursor:pointer}button.msg-note-l:hover{color:var(--ink)}
 .msg[data-who=me]>.msg-tools .btn{--h:26px}
 /* with a mouse or keyboard the hidden row is only faded, so Tab still reaches Edit and copy (focus-within then shows it); a finger keeps press-and-hold */
 @media not all and (hover:none) and (pointer:coarse){
-.msg[data-who=me]:has(>.msg-c)>.msg-tools{display:flex;opacity:0;pointer-events:none}
-.msg[data-who=me]:has(>.msg-c):hover>.msg-tools,.msg[data-who=me]:has(>.msg-c):focus-within>.msg-tools,.msg[data-who=me][data-held]:has(>.msg-c)>.msg-tools,.msg[data-who=me]:has(>.msg-c)>.msg-tools:has([aria-expanded=true]){opacity:1;pointer-events:auto}
+.msg[data-who=me]:has(>.msg-c)>.msg-tools{display:flex;opacity:0}
+.msg[data-who=me]:has(>.msg-c):hover>.msg-tools,.msg[data-who=me]:has(>.msg-c):focus-within>.msg-tools,.msg[data-who=me][data-held]:has(>.msg-c)>.msg-tools,.msg[data-who=me]:has(>.msg-c)>.msg-tools:has([aria-expanded=true]){opacity:1}
 }
 .msg-det{min-width:240px}
 .msg-det dl.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;padding:8px 12px;font-size:var(--fs-meta)}

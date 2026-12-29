@@ -5,7 +5,7 @@
 (() => {
   const at = new Map(), list = window.h2Errors || []; let sent = 0;
   const FRAME = /((?:https?:\/\/|\/)[^\s()]*?):(\d+):(\d+)\)?\s*$/;
-  const own = u => { try { const x = new URL(u, location.href); return x.origin === location.origin ? x.pathname : ""; } catch (e) { return ""; } };   // the path alone: an address can hold a search
+  const own = u => { try { const x = new URL(u, document.baseURI); return x.origin === self.origin ? x.pathname : ""; } catch (e) { return ""; } };   // the path alone: an address can hold a search. A frame made from text has no address of its own (location.origin is "null"), so its page's stands in
   const frames = s => String(s || "").split("\n").map(l => FRAME.exec(l)).filter(Boolean).map(m => ({ file: own(m[1]), line: +m[2], col: +m[3] })).filter(f => f.file).slice(0, 4);
   function read(e) {
     const el = e.target;
@@ -29,7 +29,7 @@
       const f = r.frames[0], key = [r.name, f ? f.file + f.line + ":" + f.col : r.missing || r.message.slice(0, 80)].join(" "), now = Date.now();
       if (now - (at.get(key) || -1e9) < 60000 || sent >= 100) return;   // 100: a page that never stops says no more
       at.set(key, now); sent++;
-      fetch("/api/page-error", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ ...r, page: location.pathname, view: location.hash.slice(1).split("/")[0] }) }).catch(() => {});
+      fetch("/api/page-error", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ ...r, page: own(document.baseURI), view: location.hash.slice(1).split("/")[0] }) }).catch(() => {});
     } catch (x) { /* telling must never be an error of its own */ }
   }
   for (const e of list.splice(0)) tell(e);

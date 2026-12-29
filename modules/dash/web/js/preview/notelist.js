@@ -5,6 +5,7 @@
 import { h, tr } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
 import { ago, stamp } from "../core/format.js";
+import { viewOnly } from "../core/store.js";
 import { noteBox, draftOf, deleteButton, button, touch } from "./notebox.js";
 
 const PLACE = { "3d": "3D", board: "board", sch: "schematic", chip: "layout", plot: "plot" };
@@ -61,9 +62,13 @@ export function noteList({ here, api, notes, set, fail, sel, open, send, gone = 
   const quiet = p => p.catch(fail);
   const shut = () => { box = null; paint(); };
   function write(n, rid, text) {
-    const save = words => (rid === 0 ? act(n, "reply", words) : act(n, "edit", words, rid)).then(shut);
+    const textOf = ns => { const c = ns.find(x => x.id === n.id); return c && (rid ? (c.replies || []).find(r => r.id === rid) : c); };
     const key = `${doc}#${n.id}.${rid ?? ""}`, was = doc && draftOf(key); if (was) text = was.words;
-    box = { id: n.id, rid, f: noteBox({ text, kept: doc ? { key } : null, place: rid === 0 ? "Reply" : "Comment", yes: rid === 0 ? "Reply" : "Save", edit: rid === 0 ? "new" : true, cancel: shut, send, save }) };
+    const from = { v: was?.v ?? (textOf([n]) || {}).v ?? 0 };   // v: how often it had been edited when these words were begun, kept with them: a save since then is shown, not written over
+    /** Somebody else saved it meanwhile: theirs is shown, and a second Save puts this one in its place. */
+    const theirs = async e => { const c = e.status === 409 && textOf(await api().list()); if (!c) throw e; from.v = c.v || 0; throw new Error(tr("someone changed it while you wrote, to:") + ` “${c.text}” ` + tr("Save again to put yours in its place.")); };
+    const save = words => (rid === 0 ? act(n, "reply", words) : act(n, "edit", words, rid, from.v).catch(theirs)).then(shut);
+    box = { id: n.id, rid, f: noteBox({ text, kept: doc ? { key, at: from } : null, place: rid === 0 ? "Reply" : "Comment", yes: rid === 0 ? "Reply" : "Save", edit: rid === 0 ? "new" : true, cancel: shut, send, save }) };
     paint(); box.f.focus();
   }
   const boxOf = (n, rid) => box && box.id === n.id && box.rid === rid ? box.f : null;
@@ -101,13 +106,13 @@ export function noteList({ here, api, notes, set, fail, sel, open, send, gone = 
     if (box && !ns.some(n => n.id === box.id)) box = null;
     // The server's list comes in again after every change, mostly the same: made again under a finger, a button would miss its press,
     // and Delete would forget that it asked.
-    const now = JSON.stringify([ns, sel(), old, ns.map(gone)]);
+    const now = JSON.stringify([ns, sel(), old, ns.map(gone), viewOnly()]);
     if (now === drawn && (box && box.f) === held && node.firstChild) { for (const e of node.querySelectorAll("time[data-t]")) { const t = ago(+e.dataset.t); if (e.textContent !== t) e.textContent = t; } return; }
     drawn = now; held = box && box.f;
     const open = ns.filter(n => n.status !== "done"), done = ns.filter(n => n.status === "done"), all = old || done.some(n => n.id === sel() || box && box.id === n.id);
     const more = done.length ? h("li", { class: "m3d-old" }, h("button", { type: "button", class: "m3d-link", "aria-expanded": String(all), onclick: () => { old = !all; if (all) sel(0); paint(); } }, tr("Done") + " (" + done.length + ")")) : null;
     node.replaceChildren(...open.map(item), ...(more ? [more] : []), ...(all ? done.map(item) : []));
-    if (!ns.length) node.append(h("li", { class: "meta m3d-n0" }, tr(empty(touch()))));
+    if (!ns.length) node.append(h("li", { class: "meta m3d-n0" }, tr(viewOnly() ? "This sign-in can look at designs but can't read their comments." : empty(touch()))));
     node.scrollTop = top; if (mine && box) was.focus({ preventScroll: true });
   }
   /** The picked one in view: when it is picked, not each time an answer comes in. */

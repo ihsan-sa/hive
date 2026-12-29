@@ -1,12 +1,14 @@
 // pt: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("pt-BR");
 const SELF = {
+  // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
+  "Circuit board": "Placa de circuito", "Your experience": "Sua experiência", "Who decides": "Quem decide", "Where it ships": "Para onde vai", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "Agora vem uma parte mais difícil, então vou mudar para uma IA mais lenta e cuidadosa.", "The next part is simpler, so I'm switching to a faster AI for it.": "A próxima parte é mais simples, então vou mudar para uma IA mais rápida.", "I'm switching to another AI for the next part.": "Vou mudar para outra IA na próxima parte.",
   // a build guide (preview/guide.js)
   "Guide": "Guia",
   "Top": "Topo", "Front": "Frente", "Below": "Embaixo", "Left": "Esquerda", "Right": "Direita", "Rear": "Trás",
   "Flat side": "Face plana", "Round side": "Face redonda", "Straight edge": "Aresta reta", "Round edge": "Aresta redonda", "Curved edge": "Aresta curva", "Press a point, an edge or a hole": "Clique em um ponto, uma aresta ou um furo", "Tap a point, an edge or a hole": "Toque em um ponto, uma aresta ou um furo", "Measure an edge, a hole or a distance (R)": "Medir uma aresta, um furo ou uma distância (R)", "length": "comprimento",
   "Studio": "Studio", "Close Studio": "Fechar Studio", "Fill the window, with the parts and the tools open": "Preencher a janela, com as peças e as ferramentas abertas", "Whole model": "Modelo inteiro", "Picked part": "Peça escolhida", "Press a part to see its size.": "Pressione uma peça para ver o tamanho.", "Sizes and tools": "Tamanhos e ferramentas",
-  "CAD model": "Modelo CAD", "Assembly guide": "Guia de montagem", "Assembly guides": "Guias de montagem",
+  "Assembly guide": "Guia de montagem", "Assembly guides": "Guias de montagem",
   "Opening the guide…": "Abrindo o guia…",
   "this file isn't a guide": "este arquivo não é um guia",
   "The guide didn't open:": "O guia não abriu:",

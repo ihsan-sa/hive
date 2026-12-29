@@ -2,16 +2,17 @@
 // { node, source, text }: node is what to show; source says a Preview/Source switch makes sense; text (when known) is what Copy copies.
 // Rules, as everywhere in the chat: a file's contents only ever become text nodes, or go to the browser through an element
 // pointed at /files/ (served sandboxed by dash.py). HTML runs only in a sandboxed frame. Nothing is fetched from elsewhere.
-import { h, tr } from "../core/dom.js";
+import { h, tr, lit } from "../core/dom.js";
 import { said, S, can, post, jget, signInLapsed } from "../core/store.js";
-import { kindOf, typeOf, fileHref, viewHref, isPage, isDesign, openPreview } from "../ui/preview.js";
+import { kindOf, fileHref, viewHref, isPage, isDesign, openPreview } from "../ui/preview.js";
+import { fileKind, kindIcon } from "../ui/filekind.js";
 import { parse } from "../core/router.js";
 import { markdown } from "../ui/markdown.js";
 import { fenceBlock } from "../rich/blocks.js";
 import { parseCsv, numOf } from "../rich/table.js";
 import { codeBlock } from "../rich/code.js";
 import { jsonTree } from "./json.js";
-import { KB_API } from "../ui/kbapi.js";
+import { KB_API, mayEdit } from "../ui/kbapi.js";
 import { icon } from "../ui/icons.js";
 import { backBeside, fullOver } from "../ui/kit.js";
 import { isSet } from "../ui/gerbersets.js";
@@ -60,7 +61,7 @@ async function textOf(it, signal) {
     if (!r.ok) throw Object.assign(new Error(r.status === 404 ? "it isn't there any more, or isn't shown" : r.status === 403 ? "this sign-in can't read project files" : said(r.status)), { status: r.status });
     const d = await r.json();
     if (d.type !== "md" && d.type !== "text") return { bin: true, t: "", all: "" };
-    return { t: d.text || "", cut: !!d.truncated, all: d.truncated ? null : d.text || "", ver: d.version, editable: !!d.editable && !d.truncated };
+    return { t: d.text || "", cut: !!d.truncated, all: d.truncated ? null : d.text || "", ver: d.version, editable: !!d.editable && !d.truncated && mayEdit(S.app) };
   }
   const t = await (await fetchOk(it, signal)).text();
   return t.length > SHOW_MAX ? { t: t.slice(0, SHOW_MAX), cut: true, all: t } : { t, cut: false, all: t };
@@ -71,7 +72,7 @@ async function deckResult(it, signal) {
   const say = t => h("p", { class: "pv-cut meta" }, t); let r;
   try { r = await jget("/api/cad/designs?deck=" + encodeURIComponent(it.kb), { signal }); } catch (e) { if (e.name === "AbortError") throw e; return say("Its result can't be read now."); }
   if (!r.text) return say("No result is kept beside this input. A report in this project may tell it.");
-  const b = h("button", { type: "button", class: "btn sm" }, icon("file"), r.file); b.addEventListener("click", () => openPreview([{ kb: r.path, name: r.file }], 0));
+  const b = h("button", { type: "button", class: "btn sm" }, kindIcon(r.file), r.file); b.addEventListener("click", () => openPreview([{ kb: r.path, name: r.file }], 0));
   return h("section", { class: "pv-res" }, h("div", null, h("h3", null, "Result"), b), r.older ? say("The input was changed after this result was saved.") : null, h("pre", { class: "rc-fig-src" }, r.text));
 }
 const wrap = (...kids) => h("div", { class: "pv-doc" }, ...kids);
@@ -200,7 +201,7 @@ const askFor = it => {
   }) }, "Ask the agent");
 };
 const noPreview = (it, why) => ({ node: h("div", { class: "pv-err empty", "data-kind": "empty" },
-  h("div", { class: "empty-t" }, `${typeOf(it.name)} · ${it.name}`), h("p", null, why),
+  h("div", { class: "empty-t" }, fileKind(it.name).word, " · ", lit(it.name)), h("p", null, why),
   h("p", { class: "pv-err-a" },
     it.kb ? h("a", { class: "btn", "data-size": "s", href: "#knowledge/" + encodeURIComponent(it.kb) }, "Open in Memory")
       : h("a", { class: "btn", "data-size": "s", "data-kind": "primary", href: fileHref(it), download: it.name }, "Download"),

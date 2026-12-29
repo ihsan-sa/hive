@@ -1,7 +1,7 @@
 // A chip's layout in the side panel: the frame every engineering view has (design.js) round the drawing (chipview.js). Layers and cells
 // each open in the drawer, a press says what is there, and Measure lays a ruler, as in KLayout. The shapes come from chipfile.py.
 import { h, tr, copyText } from "../core/dom.js";
-import { S } from "../core/store.js";
+import { S, viewOnly } from "../core/store.js";
 import { designView, API } from "./design.js";
 import { mount, shortCell } from "./chipview.js";
 import { notesOn, roomsOn } from "./placed.js";
@@ -74,7 +74,7 @@ async function layout(F, data, off, was) {
     const c = cells.get(p.cell), dl = (k, v) => v ? [h("dt", null, k), h("dd", null, v)] : [], nets = (p.labels || []).slice(0, 4).join(", ");
     card.show({ title: [p.layer ? h("i", { class: "ev-dot", style: `background:${p.layer.color}` }) : null, p.layer ? nameOf(p.layer) : shortCell(p.cell)], meta: nets || null,
       details: [h("dl", null, dl("Size", p.box ? size(p.box) : c && c.bbox ? size(c.bbox) : ""), dl("Cell", p.cell ? shortCell(p.cell) : ""), dl("Inside", (p.cells || []).slice(0, -1).map(c => shortCell(c.name)).join(" › ")), dl("Here", `${num(p.at[0])}, ${num(p.at[1])} µm`), dl("Under it", p.of > 1 ? tr(`${p.i + 1} of ${p.of}, press again for the next`) : ""))],
-      acts: [!F.compares ? null : act("Comment", () => { const x = hit; letGo(); notes.ask({ target: target(x), title: target(x) || tr("This place"), at: x.at.map(v => +v.toFixed(3)), area: x.layer && x.box ? x.box.map(v => +v.toFixed(3)) : null }); }),
+      acts: [!F.compares || viewOnly() ? null : act("Comment", () => { const x = hit; letGo(); notes.ask({ target: target(x), title: target(x) || tr("This place"), at: x.at.map(v => +v.toFixed(3)), area: x.layer && x.box ? x.box.map(v => +v.toFixed(3)) : null }); }),
         p.layer ? act("Only this layer", () => { for (const l of V.layers()) set(l.id, l.id === p.layer.id); paintLayers(); L.show(true); }) : null, p.cell && p.cell !== data.top ? act("Show each of this cell", () => showCell(p.cell)) : null, p.cell ? act("Copy name", () => copyText(p.cell)) : null] });
   }
   const letGo = () => { hit = null; V.clear(); paintCard(); };

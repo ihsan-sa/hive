@@ -457,7 +457,7 @@ def focus(name, req):
 
 ORDER_VERBS = ("new", "move", "list", "show", "fit", "shop", "pack")
 PACK_BLOB = 20 * 2 ** 20   # cartpack.MAX_FILES, refused here before the files are read
-ORDER_FILES = ("projects", "kb", "reports/drafts", "files")
+ORDER_FILES = ("projects", "kb", "reports/drafts", "files")   # cartpack.DESIGNS too
 
 def order(name, req, blobs=()):
     """`hive order ...` from inside the sandbox (goal-to-board, k3761): the cards are in ~/.hive/orders.jsonl out here, where the dash's Orders page reads them; the
@@ -538,10 +538,10 @@ def order_pack(name, req, blobs):
     args = req["args"]
     names = (*cartpack.FILES, *(cartpack.LOAD if len(blobs) > len(cartpack.FILES) else ()))
     if len(args) != 2 or len(blobs) != len(names): return {"err": "order: pack takes the order's id, --gerber, --bom, --cpl and --options, and with a program --program and --picture"}
-    try: p = cartpack.pack(name, args[1], req.get("options"), dict(zip(names, blobs)))
+    try: p = cartpack.pack(name, args[1], req.get("options"), dict(zip(names, blobs)), req.get("board"))
     except cartpack.Bad as x: return {"err": f"not packed: {x}"}
     f = p["facts"]; size = f"{f['size'][0]:g} x {f['size'][1]:g} mm" if f["size"] else "size not readable"
-    return {"out": f"packed {p['id']}: {f['layers']} copper layers, {size}, {f['bom']} BOM lines, {f['parts']} placed parts, {p['options']['qty']} boards. It waits for the owner; pack again to change it.", "rc": 0}
+    return {"out": f"packed {p['id']}: {f['layers']} copper layers, {size}, {f['bom']} BOM lines, {f['parts']} placed parts, {p['options']['qty']} boards. It waits for the owner. Pack again to change it, and after any change to the board or its schematic: the card stops until you do.", "rc": 0}
 
 module_lock = threading.Lock()
 

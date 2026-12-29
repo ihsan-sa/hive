@@ -72,10 +72,12 @@ def may_sign_in(web=False):
     if makers(): return ""
     if web: return "sign in to the factory with its own button, not as a website"
     if not cartpack.on(): return "factory sign-in is off on this Hive"
-    if sandbox.bare(): return "factory sign-in needs the sandbox on"
+    if sandbox.bare() and recorded(): return "factory sign-in needs the sandbox on"      # once RECORD is gone, turning it back on doesn't help: the last reason says so
     if models_allow(): return "you let models allow scripts, so this Hive keeps no factory sign-in"
-    if not recorded(): return ("factory sign-in needs a Hive whose agents have been in the sandbox since it was installed, with every script allowed by you. "
-                               "This one ran without that at some point, or is older than this rule: only a new install can sign in")
+    if not recorded(): return ("this Hive can't fill the factory's cart for you. That only works on a Hive whose agents have always run in the sandbox, and where you approved every script yourself. "
+                               "This one hasn't always worked that way, or it's too old to know, and that can't be changed here. You can still order by hand: ask the agent for the board's files, "
+                               "open the shop and upload them there. To get carts filled, install a second Hive next to this one. This one stays as it is. "    # the page links the guide under "install a second Hive" (dash ui/shop_signin.js newHive)
+                               "The new one starts without your projects and chats, and you sign in to Claude there again")
     import agentlogin
     return agentlogin.why()   # a Claude the owner starts must not run what an agent left in its folder
 

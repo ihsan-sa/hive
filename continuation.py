@@ -862,7 +862,12 @@ def helper_file(r, line):
 JOB_ETA = re.compile(r"\b(?:about|around|near|by|before|ends? (?:at|near|about|by|before))\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)
 # The same estimate in the person's clock, as agents now write it to the person: "likely before 1 am Toronto time", "around 6:30 pm Toronto"
 # (a12a5 12-04 02:57Z, hive-meta moving.md 11: the only job-class early hop of 11-29..12-05 had its end that way).
-JOB_ETA_TO = re.compile(r"\b(?:about|around|near|by|before|ends? (?:at|near|about|by|before))\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s+(Toronto|Vancouver|Eastern|Pacific)\b", re.I)
+JOB_ETA_TO = re.compile(r"\b(?:about|around|near|by|before|ends? (?:at|near|about|by|before))\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\s+(Toronto|Vancouver|Eastern|Pacific|your\s+time)\b", re.I)
+def zone_said(word):
+    """The zone a time in a step is written in. "your time" is the person's: agents write to them in their clock (zone.clock_line), and a1b4c's
+    "when it ends, about 9:30 pm your time tonight" (12282201f40f) named no zone this file knew, so it was carried on at once with nothing to read."""
+    import zone
+    return zone.tz() if word.lower().startswith("your") else zone.of(word)
 JOB_ETA_MAX = 12 * 3600   # an estimate further off than this is not read as the next one (it may be a time already past today)
 def job_eta(line, t=None):
     """The time a job named by no path should end, when the step gives it: "palace_via.py report once the four vias finish, about 01:00Z". job_marker
@@ -876,9 +881,7 @@ def job_eta(line, t=None):
         h, mi = int(m.group(1)), int(m.group(2) or 0)
         if not 1 <= h <= 12: return None
         h = h % 12 + (12 if m.group(3).lower() == "p" else 0)
-        try:
-            import zone
-            tz = zone.of(m.group(4))
+        try: tz = zone_said(m.group(4))
         except Exception: return None
     else: return None
     if h > 23 or mi > 59: return None
@@ -994,12 +997,12 @@ def ci_pending(ci, t=None):
 MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
 WEEKDAY = r"(?:the\s+)?(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?,?\s+)?(?:the\s+)?"   # "on Thursday 24 December", "on the Dec 22 nightly"
 SHORT_DATE = re.compile(r"\b(?:after:?|on or after|not before|until|on)\s*" + WEEKDAY + r"(?:(\d{4}-\d{2}-\d{2})|(\d{2})-(\d{2})(?![\d-])|([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?!\d)|(\d{1,2})\s+([a-z]{3})[a-z]*\b)", re.I)
-CLOCK_ON = re.compile(r"\b(?:vancouver|toronto|pacific|eastern)(?:\s+time)?\)?,?\s*$", re.I)   # the clock stands right before the day it is for
+CLOCK_ON = re.compile(r"\b(?:vancouver|toronto|pacific|eastern|your)(?:\s+time)?\)?,?\s*$", re.I)   # the clock stands right before the day it is for
 def short_date(step, t):
     """not_before's second reading, for the step's words only: "until 2026-11-23", "on 11-24", "after Nov 28", "after 24 Nov" (a yearless date counts only if it falls
     within 30 days back to 60 days ahead of t, so "after 3-5 rungs" is no date). 5 launches on 11-14..11-21 named a later day in these forms and woke early: a4698 "on 11-16",
     a12a7 "on 11-24", a51fe "after 11-21" and "after 11-27", a5fef "after Nov 28" (ad388, time-invariance.md 2026-11-22 table). A weekday or "the" may stand before the day, and a zoned clock right before it sets the time:
-    ae868 12221339aec3 "due after 5:10 pm Vancouver time on Thursday 24 December" woke two days early, aabe2 122107290adf "on the Dec 22 nightly" 17 h (a8302)."""
+    ae868 12221339aec3 "due after 5:10 pm Vancouver time on Thursday 24 December" woke two days early, aabe2 122107290adf "on the Dec 22 nightly" 17 h (a8302). So does one right after the day: "after 28 Dec 4:30 am your time" (a73fd) was held to midnight here, 6.5 h short."""
     for m in SHORT_DATE.finditer(step):
         try:
             if m.group(1): when = dt.datetime.fromisoformat(m.group(1) + "T00:00").astimezone()
@@ -1011,20 +1014,26 @@ def short_date(step, t):
                 if not near: continue   # "after 3-5 rungs" is not a March date: a yearless date counts only within 30 days back to 60 ahead
                 when = near[0]
         except ValueError: continue
-        when = (clock(step[:m.start()], when.date(), t) if CLOCK_ON.search(step[:m.start()]) else None) or when.timestamp()
+        said = clock(step[:m.start()], when.date(), t) if CLOCK_ON.search(step[:m.start()]) else clock_at(CLOCK_NEXT.match(step, m.end()), when.date(), t)
+        when = said or when.timestamp()
         return min(when, t + DEFER_MAX_D * 86400) if when > t else None
     return None
 
-CLOCK = re.compile(r"\b(?:after:?|on or after|not before|from)\s*(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?(?:m\b\.?)?\s*\(?(vancouver|toronto|pacific|eastern)(?:\s+time)?\b", re.I)
+HOUR = r"(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?(?:m\b\.?)?\s*\(?(vancouver|toronto|pacific|eastern|your(?=\s+time\b))(?:\s+time)?\b"
+CLOCK = re.compile(r"\b(?:after:?|on or after|not before|from)\s*" + HOUR, re.I)
+CLOCK_NEXT = re.compile(r"(?:,?\s*20\d\d)?,?\s*(?:at\s+|about\s+|around\s+)?" + HOUR, re.I)   # the clock right after the day: "after Tue 8 Dec 1 pm Toronto"
 def clock(step, day, t):
     """The time of a step's zoned local clock ("after 5:10 pm Vancouver time") on `day` (a date; None is today in that zone), or None."""
-    if not (m := CLOCK.search(step)): return None
+    return clock_at(CLOCK.search(step), day, t)
+
+def clock_at(m, day, t):
+    """The time a match of HOUR says, on `day`, or None."""
+    if not m: return None
     h, mi, half = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
     if not half and not m.group(2) or half and not 1 <= h <= 12: return None   # "after 3 Vancouver ..." is a count, not a time
     if half: h = h % 12 + (12 if half == "p" else 0)
     if h > 23 or mi > 59: return None
-    import zone
-    tz = zone.of(m.group(4))
+    tz = zone_said(m.group(4))
     return dt.datetime.combine(day or dt.datetime.fromtimestamp(t, tz).date(), dt.time(h, mi), tzinfo=tz).timestamp()
 
 TIME_ONLY = re.compile(r"\b(?:after:?|on or after|not before)\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)

@@ -34,5 +34,19 @@ const SELF = {
   "Your requests on hold": "Tus peticiones en espera",
   "Nothing new is blocked on you": "Nada nuevo está bloqueado por ti",
   "1 wants your thoughts": "1 quiere tu opinión",
+  // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7
+  "Nothing in the messages that loaded. The older ones are missing.": "Nada en los mensajes que se cargaron. Faltan los anteriores.",
+  "Older messages are missing": "Faltan mensajes anteriores",
+  "Older messages didn't load.": "Los mensajes anteriores no se cargaron.",
+  "Older activity didn't load.": "La actividad anterior no se cargó.",
+  "Trying again every few minutes.": "Se vuelve a intentar cada pocos minutos.",
+  "Couldn't refresh the projects.": "No se pudieron actualizar los proyectos.",
+  "Couldn't refresh the focuses.": "No se pudieron actualizar los enfoques.",
+  __patterns: [
+    [/^(\d+) match(?:es)? in (\d+) (conversation|thread)s?(, older messages missing|, still loading older messages)?$/, (_, n, m, w, x) => `${n} ${n === "1" ? "coincidencia" : "coincidencias"} en ${m} ${w === "thread" ? (m === "1" ? "hilo" : "hilos") : m === "1" ? "conversación" : "conversaciones"}` + (!x ? "" : x === ", older messages missing" ? ", faltan mensajes anteriores" : ", aún se cargan mensajes anteriores")],   // the search list's first row (views/comms.js)
+    [/^Older messages didn't load, so anything from before (.+) may be missing here\.$/, "Los mensajes anteriores no se cargaron, así que aquí puede faltar lo de antes del $1."],
+    [/^Couldn't refresh the (projects|focuses)\. What you see is from (.+)\.$/, (_, w, t) => `${w === "projects" ? "No se pudieron actualizar los proyectos." : "No se pudieron actualizar los enfoques."} Lo que ves es del ${t}.`],
+    [/^Showing the ones since (.+)\. Trying again every few minutes\.$/, "Se muestran los que hay desde el $1. Se vuelve a intentar cada pocos minutos."],
+  ],
 };
 export default SELF;

@@ -1,6 +1,8 @@
 // es: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("es-ES");
 const SELF = {
+  // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
+  "Circuit board": "Placa de circuito", "Your experience": "Tu experiencia", "Who decides": "Quién decide", "Where it ships": "Adónde se envía", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "Ahora viene una parte más difícil, así que cambio a una IA más lenta y cuidadosa.", "The next part is simpler, so I'm switching to a faster AI for it.": "La siguiente parte es más sencilla, así que cambio a una IA más rápida.", "I'm switching to another AI for the next part.": "Cambio a otra IA para la siguiente parte.",
   // a build guide's order list, shop by shop
   "not here yet": "aún no ha llegado", "on the way": "en camino", "It has arrived": "Ha llegado", "Arrived:": "Llegó:", "Everything the steps need has arrived.": "Ha llegado todo lo que piden los pasos.", "No shop chosen yet": "Aún sin tienda elegida", "What you pay at each shop": "Lo que pagas en cada tienda", "Free delivery.": "Envío gratis.", "No page gave the shipping price. It comes on top.": "Ninguna página daba el precio del envío. Se paga aparte.", "no price": "sin precio",
   "Told at the start": "Dicho al empezar",

@@ -8,7 +8,7 @@ import { figure } from "./figure.js";
 import { sigOf } from "./math.js";
 import { post as apiPost, can } from "../core/store.js";
 import { parse } from "../core/router.js";
-import { slot, adopt, keepFrom, hold, keepScript } from "./keep.js";
+import { slot, adopt, keepFrom, hold, keepScript, looseScript } from "./keep.js";
 import { whoNow, whose } from "../core/offline.js";
 import { STILL, printable, printPress } from "./printpage.js";
 
@@ -79,6 +79,30 @@ function palette() {   // both themes' tones as #rrggbb or rgba(), read once: a 
 //   hive.chart(where, {x, y, type, unit, focus, zero, height})  a plain chart in the house look, appended to where (an element or a
 //     selector) and returned. y is an array or {name: values}; type "line" (the default) or "bar"; focus names the one series in the
 //     accent with the rest in grey. Lines are labelled at their ends, so no legend. It is a starting point: restyle or redraw it freely.
+// Runs in the page, once it has loaded. A page that paints only half of itself (its own pale card, the theme's pale words on it) can't be read in one of the two
+// themes (E536: 10 of 124 saved pages in Dark). When words are too faint to read and the other theme leaves less than half as many, the page takes the other one.
+// Not for a page that picked its own color-scheme, or that already took colours from hive.color for a canvas.
+function fitTheme(given, dark, used) {
+  const E = document.documentElement, x = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true }), SEEN = new Map();
+  const rgb = c => { let v = SEEN.get(c); if (!v) { x.clearRect(0, 0, 1, 1); x.fillStyle = c; x.fillRect(0, 0, 1, 1); SEEN.set(c, v = [...x.getImageData(0, 0, 1, 1).data]); } return v; };
+  const lum = c => { const [r, g, b] = c.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+  const over = (c, on) => on.map((v, i) => c[i] * c[3] / 255 + v * (1 - c[3] / 255));
+  const ground = (e, base) => { if (!e) return base; const s = getComputedStyle(e), b = rgb(s.backgroundColor); if (s.backgroundImage !== "none") return null; if (b[3] === 255) return b.slice(0, 3); const g = ground(e.parentElement, base); return g && over(b, g); };
+  const faint = d => {
+    let n = 0, left = 600; const base = d ? [24, 25, 27] : [255, 255, 255];
+    const look = (e, l) => { const g = e.checkVisibility() && ground(e, base); if (!g) return; const a = lum(over(rgb(getComputedStyle(e).color), g)), b = lum(g); if ((Math.max(a, b) + .05) / (Math.min(a, b) + .05) < 2) n += l; };
+    for (const e of document.querySelectorAll(`input:not([type=range],[type=checkbox],[type=radio],[type=color]),textarea,select`)) if (left-- > 0) look(e, 5);
+    const T = document.createTreeWalker(document.body, 4);
+    for (let t; (t = T.nextNode()) && left > 0;) { const e = t.parentElement, l = t.data.trim().length; if (l && !e.closest(`svg,script,style,select,textarea,:disabled`)) { left--; look(e, l); } }
+    return n;
+  };
+  addEventListener("DOMContentLoaded", () => {
+    if (used() || getComputedStyle(E).colorScheme !== given) return;
+    const d = dark(), n = faint(d); if (!n) return;
+    E.style.colorScheme = d ? "light" : "dark"; if (faint(!d) * 2 >= n) { E.style.colorScheme = ""; return; }
+    if (![E, document.body].some(e => { const c = getComputedStyle(e); return c.backgroundImage !== "none" || rgb(c.backgroundColor)[3]; })) E.style.backgroundColor = "canvas";   // the frame lets the chat through: give the page a ground to match
+  });
+}
 function kitDraw() {
   const NS = "http://www.w3.org/2000/svg";
   const svg = (tag, a, ...kids) => {
@@ -159,17 +183,18 @@ function kit(scheme) {
     + `table{border-collapse:collapse}th{text-align:left;font-weight:600;border-bottom:1px solid var(--line-2)}td,th{padding:6px 10px}`
     + `hr{border:0;border-top:1px solid var(--line)}}</style>`
     + `<script>(()=>{const P=${js};if(!P||!window.hive)return;const q=matchMedia("(prefers-color-scheme: dark)"),cs=${JSON.stringify(scheme)};`
-    + `const pick=()=>cs==="dark"||(cs!=="light"&&q.matches)?P.d:P.l;Object.defineProperty(hive,"color",{get:pick,enumerable:true});hive.dark=()=>pick()===P.d;})();<\/script>`
+    + `let used=0;const pick=()=>{used=1;return cs==="dark"||(cs!=="light"&&q.matches)?P.d:P.l};Object.defineProperty(hive,"color",{get:pick,enumerable:true});hive.dark=()=>pick()===P.d;`
+    + `(${fitTheme})(cs,()=>cs==="dark"||(cs!=="light"&&q.matches),()=>used);})();<\/script>`
     + `<script>window.hive&&(${kitDraw})();<\/script>`;
 }
 const docOf = (code, dark, key) => `<!doctype html><meta charset="utf-8">${SEAL}`
-  + `<style>html{color-scheme:${dark ? "dark" : "light"}}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>${HELPER}${STILL}${keepScript(key)}${kit(dark ? "dark" : "light")}${code}`;
+  + `<style>html{color-scheme:${dark ? "dark" : "light"}}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>${HELPER}${STILL}${keepScript(key) || looseScript(code)}${kit(dark ? "dark" : "light")}${code}`;
 
 // A page in a tab of its own: a small wrapper page from this tab (a blob: address) holding the same sandboxed frame, so the page
 // still runs with no origin and no network. It isn't told the dash's theme or asked for its height: it follows the system, like any page.
 const TABS = new Map();
 const esc = s => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-export const tabPage = (code, keep = "") => `<!doctype html><meta charset="utf-8">${SEAL}<script>window.hive={params(){}};<\/script>${keep}${kit("light dark")}${code}`;
+export const tabPage = (code, keep = "") => `<!doctype html><meta charset="utf-8">${SEAL}<script>window.hive={params(){}};<\/script>${keep || looseScript(code)}${kit("light dark")}${code}`;
 export function tabDoc(code, title) {
   const inner = tabPage(code);
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title || inner.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "Interactive page")}</title>`
@@ -179,7 +204,7 @@ export function tabDoc(code, title) {
 // E376: the page as it goes behind a share link of its own (ui/share.js sharePageDialog): as in a tab of its own, minus the seal, which
 // the dash puts on (share.page) along with the link page's own CSP. It follows the reader's system theme.
 export const shareDoc = code => `<!doctype html><meta charset="utf-8"><style>html{color-scheme:light dark}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>`
-  + `<script>window.hive={params(){}};<\/script>${kit("light dark")}${code}`;
+  + `<script>window.hive={params(){}};<\/script>${looseScript(code)}${kit("light dark")}${code}`;
 function sharePage(code, title, th) {
   const t = title || code.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "";   // a titled block is the same page across its versions (same title=); an untitled one has no src
   import("../ui/share.js").then(m => m.sharePageDialog({ html: shareDoc(code), title: t, thread: th || "", src: t.trim() ? "block:" + t.trim() : "" }));

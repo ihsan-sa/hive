@@ -5,7 +5,7 @@ import { HELP, startTour } from "./tour.js";
 import { openShortcuts } from "./switcher.js";
 import { canFeedback, openFeedback, FEEDBACK_KEY } from "./feedback.js";
 import { h, s, tr } from "../core/dom.js";
-import { S, can, needsAccount, poll } from "../core/store.js";
+import { S, can, needsAccount, poll, olderMissing, olderTry, olderBusy } from "../core/store.js";
 import { simpleOn, setSimple } from "../core/simple.js";
 import { accountUse, activeUse, endingLogin, fresh7, inUse, ready, runOut, runway, totalUse, limitStop, liveHelpers } from "../core/model.js";
 import { helperCount } from "./helpers.js";
@@ -71,6 +71,14 @@ export function hiveStopped() {
   const lim = limitStop(); if (lim) return lim;
   if (S.app.app && S.app.setup && S.app.setup.starter === false && S.posts.length) return { why: "off" };
   return null;
+}
+/** The banner when every account in use is at its limit: whose, until when, and what the reader can do. [first sentence, the rest]. A new owner with one account
+ *  didn't know "usage line" or "every Claude account" (owner test, run 5). */
+function limitWords(st) {
+  const on = logins().filter(l => !l.paused), when = st.until ? stamp(st.until) : "there is room again";
+  return [on.length === 1 ? `Your Claude account ${on[0].name} has reached its usage limit.` : !on.length ? "Your Claude accounts have reached their usage limit." : `All ${on.length} Claude accounts in use have reached their usage limit.`,
+    st.own ? `Agents start nothing new on their own until ${when}. You can still write: your messages get an answer.`
+      : `No agent starts until ${when}. What you send is kept and answered then. Agents already working finish what they're doing.${can("logins") ? " To go on sooner, add another Claude account." : ""}`];
 }
 function simpleBits() {
   const stop = hiveStopped(), use = needsAccount() ? null : accountUse();
@@ -138,7 +146,7 @@ function appBits() {
   const n = S.running.size, stop = hiveStopped(), u = usageLeft();
   return [
     callBtn(),
-    stop ? goPill(stop.why === "off" ? "settings" : "usage", stop.why === "off" ? "Settings" : "Usage", { "data-tone": "bad", title: stop.why === "off" ? "The Hive isn't running" : stop.own ? "Every account is past its usage line: agents wait, your own messages still start one" : "Every account is past its usage line" }, statusDot("limited"), stop.why === "off" ? "Not running" : "Stopped")
+    stop ? goPill(stop.why === "off" ? "settings" : "usage", stop.why === "off" ? "Settings" : "Usage", { "data-tone": "bad", title: stop.why === "off" ? "The Hive isn't running" : stop.why === "paused" ? "Every account is paused" : stop.own ? "Claude's usage limit is reached: agents wait, your own messages still start one" : "Claude's usage limit is reached" }, statusDot("limited"), stop.why === "off" ? "Not running" : "Stopped")
       : S.failed && !S.fresh ? goPill("now", "Agents: what each is doing", { title: "Can't reach the Hive, so this can't say what agents are doing: open Agents" }, statusDot("quiet"), "Not connected")
       : (hn => goPill("now", "Agents: what each is doing", { title: "agents running now" + (hn ? ", and the helpers they started inside their runs" : "") + ": open Agents", "data-tone": n ? "good" : null }, statusDot("working", { live: n > 0 }),
         h("span", null, n ? [h("b", null, String(n)), n === 1 ? " agent" : " agents", h("span", { class: "sa-wk" }, " working")] : "No agents working", helperCount(hn))))(liveHelpers().filter(r => r.agent).length),
@@ -158,7 +166,7 @@ function loginMarks() {
     `${full} of ${all.length} full`);
 }
 /** A state band: what is true right now, with a × that puts it away until its words change (banner.js). */
-const BANDS = ["band.signin", "band.account", "band.stopped", "band.ending"];
+const BANDS = ["band.signin", "band.account", "band.stopped", "band.older", "band.ending"];
 let bandOn = null;   // the state band's key drawn last time
 // A phone shows the first sentence (css/look-a.css, .band-more): put into the person's language whole, then cut, since the language files know the whole line
 // (a line given as [first, rest] is cut there: a date in it can hold a full stop of its own, "30. Dez.")
@@ -188,6 +196,14 @@ function endingBand(update) {
     one ? "Sign in again before then to keep your Hive running." : "Sign in again before then to keep using that account."],
     signInButton("Sign in again", update));
 }
+/** The older part of the board, or of the log, hasn't come (core/store.js keeps trying): what the pages show begins at a time, so say from when (R9-7). */
+function olderBand() {
+  if (!olderMissing()) return null;
+  const from = S.boardStart && S.posts.length ? S.posts[0].t : 0;
+  return stateBand("band.older", "warn", statusDot("limited"), [S.boardStart ? "Older messages didn't load." : "Older activity didn't load.",
+    from ? `Showing the ones since ${stamp(from)}. Trying again every few minutes.` : "Trying again every few minutes."],
+    button("Try now", olderTry, { size: "s", kind: "quiet", busy: olderBusy() }));
+}
 /** The band under the bar when the hive has stopped: says why in words, and where to look. */
 function band(current, update) {
   if (S.failed && S.signedOut) return banner({ tone: "bad", cls: "lost", dismiss: false, text: [h("b", null, "Your sign-in has run out."), " Sign in again to see your Hive; your typing is kept."],
@@ -205,15 +221,15 @@ function band(current, update) {
   if (simpleOn() && needsAccount() && current !== "start" && current !== "settings") return stateBand("band.account", "warn", statusDot("limited"),
     can("logins") ? "Your Hive can't start until you add your Claude account." : "Your Hive isn't ready yet. The person setting it up still has a step to finish.",
     can("logins") ? button("Add it", null, { href: href("settings", "accounts"), size: "s", kind: "quiet" }) : null);
-  const st = hiveStopped(); if (!st) return endingBand(update);
+  const st = hiveStopped(); if (!st) return olderBand() || endingBand(update);
   if (st.why === "off" && current === "start" && S.app.setup && S.app.setup.starter === false) { bandOn = "band.stopped"; return null; }   // Start says this itself, with the button that fixes it
   if (simpleOn()) return stateBand("band.stopped", "bad", statusDot(st.why === "off" ? "failed" : "limited"),
     (st.why === "off" ? "Your Hive isn't running right now, so it won't answer yet." : "Your Hive has used up its allowance for now and is taking a break." + (st.own ? " What you send still gets an answer." : "") + (st.until ? ` It comes back ${stamp(st.until)}. Nothing is lost.` : " Nothing is lost.")));
   const text = st.why === "off" ? "The Hive isn't running, so nothing you send starts an agent."
     : st.why === "paused" ? "Every Claude account is paused, so no new agents start. Running ones finish their turn."
-    : (st.own ? "Agents have stopped starting on their own: every Claude account is past its usage line. Your own messages still start one, and running ones finish their turn." : "The Hive has stopped starting agents: every Claude account is past its usage line. Running ones finish their turn.") + (st.until ? ` Agents start again ${stamp(st.until)}.` : "");
+    : limitWords(st);
   return stateBand("band.stopped", "bad", statusDot(st.why === "off" ? "failed" : "limited"), text,
-    (to => current === to ? null : button(to === "settings" ? "Settings" : "Usage", null, { href: to === "usage" && document.documentElement.dataset.look === "a" ? href("now", "usage") : href(to), size: "s", kind: "quiet" }))(st.why === "off" ? "settings" : "usage"));   // no link to the page you're on
+    st.why === "limit" && !st.own && can("logins") ? button("Add an account", null, { href: href("settings", "accounts"), size: "s", kind: "quiet" }) : (to => current === to ? null : button(to === "settings" ? "Settings" : "Usage", null, { href: to === "usage" && document.documentElement.dataset.look === "a" ? href("now", "usage") : href(to), size: "s", kind: "quiet" }))(st.why === "off" ? "settings" : "usage"));   // no link to the page you're on
 }
 
 // ---- tabs: on the developer route every view in registry order; in the app core/nav.js says where each one sits ----

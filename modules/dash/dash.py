@@ -62,8 +62,9 @@ def away_now(now=None):
     except (OSError, ValueError): return {}
     days = int((now - since) // 86400)
     if not fresh or days < 3: return {}
-    # a job is one of the person's own conversations (person_threads); it counts once if a run on it ended meanwhile, and went fine if its last such run did
-    run, last = {}, {}   # pid -> thread of the run that started with it; thread -> went fine, for the last run on it that ended since
+    # a job is one of the person's own conversations (person_threads). It counts once, by the last run on it that ended meanwhile. It isn't finished while an
+    # agent is still on it, nor when that run was cut to go on later (a new message, a usage limit) or stopped by the person. It went fine if that run finished
+    run, last = {}, {}   # pid -> thread of a run that hasn't ended; thread -> (by, exit) of the last run on it that ended since
     try:
         with open(LOG, "rb") as fh:
             for line in fh:
@@ -76,10 +77,13 @@ def away_now(now=None):
                 th = run.pop(e.get("pid"), None)
                 try: at = datetime.fromisoformat(e["at"]).timestamp()
                 except (ValueError, KeyError, TypeError): continue
-                if th and at > since: last[str(th)] = e.get("exit") in (0, None) or e.get("by") == "person_killed"   # None: the starter lost track of a run (a restart), not a failure (outcomes.py reads it the same); nor is a Stop the person pressed
+                if th and at > since: last[str(th)] = e.get("by"), e.get("exit")
     except OSError: pass
+    going = {str(t) for t in run.values()}
+    last = {t: v for t, v in last.items() if t not in going and v[0] not in ("woken", "moved", "reaped", "limit", "line_stopped", "pause_stopped", "person_killed")}
     if last: mine = person_threads(); last = {t: v for t, v in last.items() if t in mine}
-    return {"days": days, "jobs": len(last), "ok": sum(last.values())} if last else {}
+    # `by` is why it ended ("finished", "login_rejected", "other"). Without one: an older log, where no exit code is a run the starter lost track of, not a failure
+    return {"days": days, "jobs": len(last), "ok": sum(by == "finished" or not by and x in (0, None) for by, x in last.values())} if last else {}
 
 def jload(p, d=None):
     try: return json.loads(Path(p).read_text())
@@ -792,48 +796,62 @@ def last_per_id(path, limit=None):
 # Each of these children reads the whole board: 200-480 MB apiece (58 MB board, 2026-11-30), charged to the dash's 2 GB cap. Unbounded,
 # a cold start ran progress, focus, goals and asks together on top of the dash's own 300-500 MB and the unit was OOM-killed (3 in 5 min).
 CORE_JSON_SLOTS = threading.BoundedSemaphore(2)
+# These three read little (23 to 42 MB each, 2026-12-29) and a page waits on them, so they don't stand in line behind the big ones.
+CORE_LIGHT, CORE_LIGHT_SLOTS = {"told.py", "front.py", "asklook.py"}, threading.BoundedSemaphore(3)
 
 
-def core_json(script, *args, timeout=90):
-    """One core script's --json output, at low priority so the dash never slows an agent. None when it can't answer.
-    At most two run at once; a third waits its turn (the wait isn't counted against its timeout)."""
+def core_json(script, *args, timeout=90, within=None):
+    """One core script's --json output, at low priority so the dash never slows an agent. None when it can't answer, and why goes to this service's log.
+    At most two run at once, and three of CORE_LIGHT beside them; the next waits its turn. That wait isn't counted against `timeout`.
+    `within`: the seconds the wait and the script may take together."""
     f = HOME / "core" / script
     if not f.exists(): return None
-    try:
-        with CORE_JSON_SLOTS: r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(f), *args], capture_output=True, text=True, timeout=timeout, cwd=str(HOME), env={**os.environ, "HOME": str(HOME)})
-        return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
-    except (OSError, ValueError, subprocess.TimeoutExpired): return None
+    t0, slots = time.time(), CORE_LIGHT_SLOTS if script in CORE_LIGHT else CORE_JSON_SLOTS
+    if slots.acquire(timeout=within):
+        try:
+            left = timeout if within is None else max(1, min(timeout, within - (time.time() - t0)))
+            r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(f), *args], capture_output=True, text=True, timeout=left, cwd=str(HOME), env={**os.environ, "HOME": str(HOME)})
+            if r.returncode == 0 and r.stdout.strip(): return json.loads(r.stdout)
+            err = re.match(r"[\w.]*(?:Error|Exception|Interrupt)\b", (r.stderr.strip().splitlines() or [""])[-1])   # the error's name alone: its words can hold a chat's name
+            why = f"exit {r.returncode}, {err[0] if err else 'no output' if not r.stdout.strip() else 'no error named'}"
+        except (OSError, ValueError, subprocess.TimeoutExpired) as e: why = type(e).__name__
+        finally: slots.release()
+    else: why = "no free slot"
+    print(f"dash: core/{script} gave no answer after {time.time() - t0:.0f} s: {why}", file=sys.stderr, flush=True)
 
-TOLD, TOLD_LOCK, TOLD_BUSY = {}, threading.Lock(), set()   # chat -> (read at, core/told.py's answer), and the chats being read again
+TOLD_S = 30   # seconds one read of core/told.py may take, its wait for a slot included
+TOLD, TOLD_MISS, TOLD_BUSY, TOLD_LOCK = {}, {}, {}, threading.Lock()   # chat -> (read at, told.py's answer); -> when its newest read failed; -> the Event that ends the read going on
 def told_read(thread):
-    """Read core/told.py for one chat and keep the answer. A read that fails leaves the copy there was."""
-    now = time.time()
-    try:
-        d = core_json("told.py", "chat", thread, "--json", timeout=30)
-        with TOLD_LOCK:
-            for k in [k for k, (t, _) in TOLD.items() if now - t > 3600]: del TOLD[k]
-            d = d or TOLD.get(thread, (0, {}))[1]
-            TOLD[thread] = (now, d)
-        return d
+    """Read core/told.py for one chat. An answer, an empty one too, is kept with its time. A read that fails leaves the copy there was, and that copy's time."""
+    now, d = time.time(), None
+    try: d = core_json("told.py", "chat", thread, "--json", timeout=TOLD_S, within=TOLD_S) if (HOME / "core/told.py").exists() else {}
     finally:
-        with TOLD_LOCK: TOLD_BUSY.discard(thread)
+        with TOLD_LOCK:
+            if isinstance(d, dict): TOLD[thread] = now, d; TOLD_MISS.pop(thread, None)
+            else: TOLD_MISS[thread] = time.time()
+            for k in [k for k in {*TOLD, *TOLD_MISS} if now - max(TOLD.get(k, (0,))[0], TOLD_MISS.get(k, 0)) > 3600]: TOLD.pop(k, None); TOLD_MISS.pop(k, None)
+            TOLD_BUSY.pop(thread).set()
 
 def told_now(thread, who=""):
     """What one chat's agents were told at the start, decided without asking and were stopped on (core/told.py).
     Without `who`: the counts, the decisions and the stops, for the side panel's closed rows. With an agent's name: the lines it was
     given, minus the facts about the person and the ask itself, which the panel only counts.
-    Only a chat's first read is waited for (5 s on a calm machine, 30 s on a loaded one). After that the kept copy goes out at once,
-    and one over a minute old is read again behind it and marked `old`, so the page asks once more."""
+    Only a chat's first read is waited for (5 s on a calm machine, 30 s on a loaded one), by everyone who asks meanwhile. After that the kept
+    copy goes out at once with the time it was read (`at`), and one over a minute old is read again behind it and marked `old`, so the page
+    asks once more. `failed`: the newest read gave no answer; with a copy to show, the next one waits 30 s. None: no lines to give, that read failed."""
     with TOLD_LOCK:
-        at, d = TOLD.get(thread, (0, None))
-        old = d is not None and not who and time.time() - at > 60
-        again = old and thread not in TOLD_BUSY
-        if again: TOLD_BUSY.add(thread)
-    if d is None: d = told_read(thread)
-    elif again: threading.Thread(target=told_read, args=(thread,), daemon=True).start()
-    agents = d.get("agents") or []
+        now = time.time(); at, d = TOLD.get(thread, (0, None))
+        old = d is not None and not who and now - at > 60
+        if (d is None or old and now - TOLD_MISS.get(thread, 0) > 30) and thread not in TOLD_BUSY:   # told_read ends with this lock, so it can't be over before its Event stands here
+            threading.Thread(target=told_read, args=(thread,), daemon=True).start(); TOLD_BUSY[thread] = threading.Event()
+        busy = TOLD_BUSY.get(thread)
+    if d is None:
+        busy.wait(TOLD_S + 2)
+        with TOLD_LOCK: at, d = TOLD.get(thread, (0, None))
+        if d is None and who: return None
+    failed = d is None or thread in TOLD_MISS; d = d or {}; agents = d.get("agents") or []
     if who: return {"rows": [{k: r.get(k, "") for k in ("k", "t", "src")} for a in agents if a.get("name") == who for r in a.get("rows") or [] if r.get("k") not in ("you", "task")]}
-    return {"thread": thread, "old": old, "more": d.get("more") or 0, "agents": [{k: v for k, v in a.items() if k != "rows"} for a in agents]}
+    return {"thread": thread, "at": at, "old": old, "failed": failed, "more": d.get("more") or 0, "agents": [{k: v for k, v in a.items() if k != "rows"} for a in agents]}
 
 def asks_ledger():
     """~/asks.jsonl merged per id the way core/asks.py ledger() merges it: the first record keeps who asked and when, later ones add
@@ -2591,33 +2609,42 @@ def kb_put_back(cid, by):
     return {"ok": not stuck, "id": cid, "files": n, "left": left, "clash": t["clash"][:20], "stopped": stopped, "stuck": stuck, "search": search, "noted": noted}
 
 
-def peer_uid(addr):
-    """Which user owns the other end of a loopback connection, from /proc/net/tcp; None if it can't be told. cloudflared runs
-    as this account. Other users on this machine can reach this port but must not be able to kill anything through it."""
-    want = "%s:%04X" % ("".join(f"{int(b):02X}" for b in reversed(addr[0].split("."))), addr[1])
+def peer_row(addr, conn=None):
+    """The caller's end of a loopback connection, as /proc/net/tcp lists it: (user, inode), or None if it can't be told. The line has to name both
+    ends, and a process has to hold it. The port alone isn't enough: whatever it was connected to a moment before stays listed for a minute
+    after it closed, as root's and with no process, and about half the time it comes first. An end whose process is gone reads as root's on older kernels."""
+    end = lambda a: "%s:%04X" % ("".join(f"{int(b):02X}" for b in reversed(a[0].split("."))), a[1])
     try:
+        theirs, ours = end(addr), end(conn.getsockname()) if conn else None
         for ln in Path("/proc/net/tcp").read_text().splitlines()[1:]:
             f = ln.split()
-            if f[1] == want: return int(f[7])
-    except (OSError, IndexError, ValueError): pass
+            if f[1] == theirs and ours in (None, f[2]) and f[9] != "0": return int(f[7]), f[9]
+    except (OSError, IndexError, ValueError, AttributeError): pass
     return None
+
+
+def peer_uid(addr, conn=None):
+    """Which user owns the other end of a loopback connection (peer_row); None if it can't be told. cloudflared runs
+    as this account. Other users on this machine can reach this port but must not be able to kill anything through it."""
+    row = peer_row(addr, conn)
+    return row and row[0]
 
 
 def peer_agent(addr, conn=None):
     """The agent whose process is at the other end of a local connection, or None. An agent runs as the owner's own user and can read what
     the local cookie is made from, so a request that must be the owner's own press asks this too. It looks at the process that holds the
     socket and at every parent, so unsetting HIVE_NAME for one command changes nothing; a process that cut itself loose from its parents
-    isn't seen. A process that can't be looked into (root's, sshd's) isn't an agent's."""
-    pids = []
+    isn't seen. A process that can't be looked into (root's, sshd's) isn't an agent's. A caller that has hung up can't be told apart, so it counts as one: "?"."""
+    pids, row = [], None
     try:
         if addr[0] == "unix": pids = [struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]]
         else:
-            want = "%s:%04X" % ("".join(f"{int(b):02X}" for b in reversed(addr[0].split("."))), addr[1])
-            node = next((f[9] for f in (ln.split() for ln in Path("/proc/net/tcp").read_text().splitlines()[1:]) if f[1] == want), None)
-            for d in Path("/proc").iterdir() if node else ():
+            row = peer_row(addr, conn)
+            if not row: return "?"
+            for d in Path("/proc").iterdir():
                 if not d.name.isdigit(): continue
                 try:
-                    if any(os.readlink(fd.path) == f"socket:[{node}]" for fd in os.scandir(d / "fd")): pids.append(int(d.name))
+                    if any(os.readlink(fd.path) == f"socket:[{row[1]}]" for fd in os.scandir(d / "fd")): pids.append(int(d.name))
                 except OSError: pass   # another user's, or gone since
     except (OSError, IndexError, ValueError, AttributeError): return None
     for pid in pids:
@@ -2630,7 +2657,7 @@ def peer_agent(addr, conn=None):
             except OSError: pass
             try: pid = int(re.search(r"^PPid:\s*(\d+)", Path(f"/proc/{pid}/status").read_text(), re.M)[1])
             except (OSError, TypeError): break
-    return None
+    return "?" if row and peer_row(addr, conn) != row else None   # it may have hung up while we looked
 
 
 def may_kill(uid, me=None):
@@ -2700,25 +2727,37 @@ def person_stopped(r, stem):
     k = jload(STATE / "killed" / f"{r.get('name', stem)}.json", {}) or {}
     return bool(k) and k.get("pid") == r.get("pid")
 
+GONE_S = 45   # the starter takes an ended run's record away at its next pass, mostly within 3 s (watched 2026-12-29); a busy pass has taken 28
+_gone = {}   # (name, pid) -> when live() first found that process gone
+
+def gone_at(r, stem):
+    """When live() first found this run's process gone, None while it is there."""
+    k = (r.get("name", stem), r.get("pid"))
+    if alive(k[1]): _gone.pop(k, None); return None
+    return _gone.setdefault(k, time.time())
+
 def live():
-    """The cheap part, polled by the web page: who is running and what the starter holds. No board parse."""
+    """The cheap part, polled by the web page: who is running and what the starter holds. No board parse.
+    A run that ended less than GONE_S ago is still at work, its end its last step: a chat that had just been answered read "Stuck, process gone"
+    until the starter had posted the run's last words, put it down to carry on, or let it go."""
     agents, jobs = [], heavy_jobs()
     runs = []
     for f in sorted(RUN.glob("*.json")):
         r = jload(f, {}) or {}; runs.append({**r, "name": r.get("name", f.stem)})
         if person_stopped(r, f.stem): continue   # E203g: stopped by the person and gone; until the starter reaps its record it read "Stuck, process gone" with a Stop that did nothing
-        a, up = activity(r.get("out")), alive(r.get("pid"))
+        a, end = activity(r.get("out")), gone_at(r, f.stem); up = not end or time.time() - end < GONE_S
         summ = summing(r.get("out")) if up else None
         agents.append({
             "name": r.get("name", f.stem), "pid": r.get("pid"), "alive": up,
             "since": ts(r.get("at")), "thread": r.get("thread"), "from": r.get("from"), "post": r.get("post"),
-            "last": a["last"], "doing": "Writing itself a summary" if summ else a["doing"], "summing": summ, "said": a["said"], "out": r.get("out"),
+            "last": end if end and up else a["last"], "doing": "Writing itself a summary" if summ else a["doing"], "summing": summ, "said": a["said"], "out": r.get("out"),
             "draft": a["draft"], "effort": run_effort(r.get("pid")), "model": r.get("model") if isinstance(r.get("model"), str) else None,
             "steps": run_steps(r.get("out")) if up else None,
             "jobs": jobs.get(r.get("name", f.stem)), "shells": bg_shells(r.get("pid")),
         })
     keep = {str(a["out"]) for a in agents}
     for k in [k for k in _activity if k not in keep]: del _activity[k]
+    for k in set(_gone) - {(a["name"], a["pid"]) for a in agents}: _gone.pop(k, None)
     with _steps_lock:
         for k in [k for k in _steps if k not in keep]: del _steps[k]; _whats.pop(k, None); _summing.pop(k, None)
     st = jload(STATE / "starter.json", {}) or {}
@@ -2986,7 +3025,7 @@ def text(s, width=None):
     L.append(f"AGENTS RUNNING ({len(s['agents'])})")
     if not s["agents"]: L.append("  none")
     for a in s["agents"]:
-        st = "" if a["alive"] else "  [pid gone]"
+        st = "" if alive(a["pid"]) else "  [pid gone]"
         L.append(f"  @{a['name']:<8} {ago(a['since']):>5} up, active {ago(a['last'])} ago   thread {a['thread']}  (from {a['from']}){st}")
         L.append(f"      task:  {short(a['task'], w - 13)}")
         if a["doing"]: L.append(f"      doing: {short(a['doing'], w - 13)}")
@@ -5257,6 +5296,9 @@ def cad_notes(d):
     if f:
         try: r = {**r, "notes": designs_mod().named(f, r["notes"], ref)}
         except Exception: pass
+        if d.get("do") == "list":
+            try: r = {**r, "chat": designlist_mod().chat_of(doc[5:])}   # where they go from a page that knows no chat
+            except Exception: pass
     return r
 
 
@@ -5901,6 +5943,9 @@ def agents_reminder(p):
     return bool(re.search(r"^--|(?<!\w)@?a[0-9a-f]{4}\b", t)) or not re.search(r"\byou(?:rs?)?\b", t, re.I)
 
 
+MODEL_FILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:stl|step|stp|3mf|obj)", re.I)   # what a shop that prints or mills a case takes
+
+
 class BoardIndex:
     """What chat needs from the board, read only as far as it has grown: the last agent on each thread, each post's author, posts
     for the person. inbox.py decides what's addressed to whom, so this page and the door agree."""
@@ -5910,6 +5955,7 @@ class BoardIndex:
         self.stopped = {}   # stop notices: post id -> the agent whose run the person stopped, for a retry of that reply (everyday E203k)
         self.turns = {}   # thread -> [post ids since the person's last message, the agent the person stopped in them or None] (everyday E203l)
         self.threads, self.names = set(), None
+        self.models = {}   # thread -> {name: folder} of the 3D files an agent attached there, the newest of each name (order_files)
         self.where, self.tests, self.wrote = {}, set(), {}   # for the test lock: post id -> thread, the chats a test session began, agent -> threads it wrote in
         self.pfiles = {}   # the person's posts with files: id -> (thread, first version's id, [paths]), so an edit keeps them (everyday E12d)
 
@@ -5940,6 +5986,9 @@ class BoardIndex:
                     turn = self.turns.setdefault(th, [set(), None]); turn[0].add(p.get("id"))
                     if who == "dash" and isinstance(p.get("stopped"), str): turn[1] = p["stopped"]
                 if AGENT_CODE.fullmatch(who.lower()):
+                    for f in p.get("files") or []:
+                        x = Path(str(f.get("path", ""))) if isinstance(f, dict) else None
+                        if x and MODEL_FILE.fullmatch(x.name): self.models.setdefault(th, {})[x.name] = x.parent.name
                     self.last[th] = who.lower()
                     if not REVIEWER.fullmatch(who.lower()): self.worker[th] = who.lower()
                 if who == PERSON:
@@ -6888,7 +6937,10 @@ KB_SHELVES = (("kb", "Notes", "What agents learned and wrote down"), ("modules",
               ("projects", "Projects", "Plans and code, one folder each"), ("files", "Post files", "What was attached to posts"),
               ("investigations", "Investigations", "Longer digs and their evidence"), ("tools", "Tools", "Installed toolchains"), ("archive", "Archive", "Kept from older Hives"))
 KB_SKIP = {"node_modules", "__pycache__", "venv", "site-packages"}
-KB_WALK_SKIP = {"archive/transcripts"}  # raw session logs, tens of thousands of folders of ids: still open from the shelf and found by a text search, but not walked for names
+KB_WALK_SKIP = {"archive/transcripts"}  # raw session logs, tens of thousands of folders of ids: still open from the shelf, but not walked for names
+KB_LINES_SKIP = ("archive/transcripts/raw",)  # those logs are packed (.gz), so a line search never matched one; it still opened all 58,000, read up to 4.5 GB and was cut off at its limit (2026-12-29)
+KB_PACKED = ("png jpg jpeg gif webp ico bmp tif tiff heic avif pdf docx xlsx xls pptx odt zip gz tgz bz2 xz zst 7z mp3 m4a wav ogg opus flac mp4 webm mov npz npy parquet onnx db sqlite "
+             "3mf glb gds mxl class so pyc wasm woff woff2 ttf otf").split()   # no plain lines in these, yet a line search read 1 GB of them each time, more than the app's memory limit lets it keep. Not step or stl: some are text
 KB_DENY = re.compile(r"^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|p12|pfx|keystore|jks|gpg|asc|kdbx|env)$|^(web|auth|logins?)\.json$|^hosts\.ya?ml$|^(authorized_keys|known_hosts|htpasswd)$|credential", re.I)
 KB_WORDS = re.compile(r"secret|token|passw(or)?d|api[_-]?key", re.I)
 KB_CODE = {".py", ".go", ".js", ".mjs", ".ts", ".tsx", ".css", ".md", ".html", ".c", ".h", ".rs"}  # a name like tokens.css is code, not a token
@@ -6931,7 +6983,7 @@ def pdf_page_png(f, p, src=None):
         _pdf_run(["pdftoppm", "-r", "144", "-f", str(p), "-l", str(p), "-png", "-singlefile"], f, src, str(tmp), timeout=60, check=True)
         os.replace(str(tmp) + ".png", out)
     return out.read_bytes()
-KB_TEXT_MAX, KB_LIST_MAX, KB_INDEX_MAX, KB_HITS_MAX = 512 * 1024, 2000, 40000, 200
+KB_TEXT_MAX, KB_LIST_MAX, KB_INDEX_MAX, KB_HITS_MAX = 512 * 1024, 2000, 200000, 200   # the index was full at 40,000: 88,000 of the 98,000 project files weren't in it (2026-12-29)
 KB_SEARCH = threading.Semaphore(2)
 kb_index_memo = {"t": 0, "items": [], "more": False}
 kb_index_lock = threading.Lock()
@@ -7573,8 +7625,9 @@ def kb_walk(rel, depth, room):
 def kb_index_read():
     """Walk the shelves into kb_index_memo. The caller holds kb_index_lock."""
     items = []
-    for rel, depth in (("kb", 12), ("core", 12), ("modules", 12), ("files", 2), ("investigations", 8), ("archive", 6), ("projects", 3), ("tools", 2)):
+    for rel, depth in (("kb", 12), ("core", 12), ("modules", 12), ("files", 2), ("investigations", 8), ("archive", 6), ("tools", 2), ("projects", 3)):   # projects last and nearest first: a full index loses only their deepest files
         items += kb_walk(rel, depth, KB_INDEX_MAX - len(items))
+    items.sort(key=lambda x: (not x[0].startswith("kb/"), x[0].count("/"), -x[1]))   # the order a search shows, so the first 60 it meets are the best of them all
     kb_index_memo.update(t=time.time(), items=items, more=len(items) >= KB_INDEX_MAX)
 
 
@@ -7680,7 +7733,6 @@ def kb_search(q, part=None):
         low = path.lower()  # the index only holds names kb_walk let through, and no links
         if all(w in low for w in ws) and (HOME / path).exists(): names.append({"path": path, "t": int(t)})   # the index may be a walk old: drop what has gone since
         if len(names) >= 60: break
-    names.sort(key=lambda x: (not x["path"].startswith("kb/"), x["path"].count("/"), -x["t"]))
     if part == "fast": return {"q": q, "names": names, "hits": [], "more": False, "ranked": ranked, "lines": "later"}
     return {"q": q, "names": names, "ranked": ranked, **kb_lines(q)}
 
@@ -7696,8 +7748,9 @@ def kb_lines(q):
     try:
         dirs = [d for d in ("kb", "core", "modules", "investigations", "archive", "files") if (HOME / d).is_dir() and not (HOME / d).is_symlink()]
         skip = sorted(KB_SKIP)
-        cmd = (["rg", "--no-config", "--no-ignore-parent", "-FinH", "--no-heading", "--color=never", "--max-count=3", "--max-filesize=1M", "--max-columns=400", *[f"--glob=!{d}" for d in skip], "-e", q, "--", *dirs]
-               if shutil.which("rg") else ["grep", "-rFinIH", "-m3", *[f"--exclude-dir={d}" for d in skip], "--exclude-dir=.*", "-e", q, "--", *dirs])
+        cmd = (["rg", "--no-config", "--no-ignore-parent", "-FinH", "--no-heading", "--color=never", "--max-count=3", "--max-filesize=1M", "--max-columns=400", *[f"--glob=!{d}" for d in skip], *[f"--glob=!/{d}" for d in KB_LINES_SKIP],
+                "--type-add", f"packed:*.{{{','.join(KB_PACKED + [x.upper() for x in KB_PACKED])}}}", "--type-not", "packed", "-j16", "-e", q, "--", *dirs]   # a type leaves files out and never a folder; 16 at once because it waits on the disk (from cold 4.2 s, now 0.9 s; the next search 0.1 s)
+               if shutil.which("rg") else ["grep", "-rFinIH", "-m3", *[f"--exclude-dir={d}" for d in skip], "--exclude-dir=.*", *[f"--exclude=*.{x}" for x in KB_PACKED], "-e", q, "--", *dirs])   # grep takes no path here, so it only leaves the packed files closed
         if not dirs: return {"hits": [], "more": False}
         pr = subprocess.Popen(cmd, cwd=HOME, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
         timer = threading.Timer(6, pr.kill); timer.start()
@@ -10469,11 +10522,13 @@ class CartRun:
         return ["systemd-run", "--user", "--quiet", "--collect", "--pipe", f"--unit=hive-cart-{int(time.time())}-{secrets.token_hex(3)}", "-p", "MemoryMax=1500M", "-p", f"RuntimeMaxSec={life}",
                 f"--setenv=HOME={HOME}", f"--setenv=PATH={os.environ.get('PATH', '/usr/bin:/bin')}", *run]
 
-    def module(self):
-        """What the card says of the module that fills the cart, or None when it can: `is` missing or old (from before it could), `busy` while the Hive's update runs,
+    def module(self, program=False):
+        """What the card says of the module that fills the cart, or None when it can: `is` missing or old (from before it could; program: from before it could send a board's program), `busy` while the Hive's update runs,
         `err` when adding it or the update didn't help. The update restarts this app, so the press is remembered on disk."""
         d, asked = HOME / "modules/jlc-cart", STATE / "cart-module-asked"
-        if (d / "cart_fill.mjs").is_file(): return None
+        try:
+            if "uploadSmtPersonalFile" in (d / "cart_fill.mjs").read_text() or not program: return None       # the word core/cartrun.py goes by
+        except OSError: pass
         if not d.is_dir(): return {"is": "missing", "busy": False, "err": self.no_module}
         try: ago = time.time() - asked.stat().st_mtime
         except OSError: ago = None
@@ -10481,7 +10536,7 @@ class CartRun:
         return {"is": "old", "busy": busy, "err": "still" if ago is not None and ago < 86400 and not busy else ""}
 
     def get_module(self):
-        what = self.module()
+        what = self.module(True)
         if not what: raise ValueError("the JLCPCB module is already here: read the page again")
         if what["busy"]: raise ValueError("the Hive is being updated now: wait for it to end")
         if what["is"] == "missing": return self.begin("module", None, self.adding)
@@ -10509,6 +10564,10 @@ class CartRun:
         except (OSError, ValueError): return None
         return p if isinstance(p, dict) and isinstance(p.get("options"), dict) and isinstance(p.get("facts"), dict) and re.fullmatch(r"[0-9a-f]{64}", str(p.get("sha"))) else None
 
+    def older(self, m, p):
+        """Whether the design has changed since its files were packed ("changed"), or can't be found to compare ("gone"); "" when they still match (cartpack.older)."""
+        return m.cartpack.older(p) if hasattr(m.cartpack, "older") else ""
+
     def ran(self, m, oid):
         """How the last run went. A run.json that says running while nobody holds the order's lock was cut off. The lock is only tried when no run of ours is on, so
         looking never stands in the way of one."""
@@ -10524,18 +10583,38 @@ class CartRun:
             r = {**last, **({"maybe": True, **({"baking": True} if r.get("baking") is True else {})} if kept else {})}
         return {k: r[k] for k in self.SAID if k in r}
 
+    def cards(self, m, orders, run=True):
+        """The orders, each packed one with what the broker wrote down about it, and with RUN how its fill went. None when no order is packed."""
+        out = []
+        for o in orders:
+            p = self.pack(m, o.get("id")) if isinstance(o, dict) and o.get("state") == "waiting" and not o.get("over") else None
+            if p:
+                opts = p["options"]; said = {k: opts[k] for k in ("remark", "desc", "shipTo") if opts.get(k)}
+                o = {**o, "cart": {"pack": p["sha"], "old": self.older(m, p), "facts": {k: p["facts"][k] for k in self.FACTS if k in p["facts"]}, "options": {k: x for k, x in opts.items() if k not in said}, "said": said, **({"run": self.ran(m, o["id"]), "module": self.module(True) if opts.get("program") else None} if run else {})}}
+            out.append(o)
+        return out if any("cart" in o for o in out if isinstance(o, dict)) else None
+
+    def shut(self, m):
+        """Why no cart can be filled while this Hive's agents aren't in a working sandbox, or "". First what mending the sandbox wouldn't change."""
+        if m.sandbox.bare() or m.models_allow() or not m.recorded(): return m.may_sign_in()
+        state = SANDBOX.get().get("state")
+        if state == "works": return ""
+        return "the sandbox doesn't work on this machine, so this Hive can't fill the cart. Settings says what to do, under Power and sandbox" if state == "broken" else "this app couldn't find out whether the sandbox works here"
+
+    def told(self, v):
+        """orders_view() for the owner in the app on the machine itself while the sandbox is off or doesn't work (the handler's shop_told()): the card says why it can't
+        fill the cart. An agent may be able to read this too, so it has only what an agent packed and that reason: no run, no sign-in, no button that does anything."""
+        m = self.core()
+        if not m or not m.cartpack.on() or m.makers() or not isinstance(v.get("orders"), list): return v
+        orders = self.cards(m, v["orders"], run=False); why = self.shut(m) if orders else ""
+        return {**v, "orders": orders, "cart": {"why": why}} if why else v
+
     def view(self, v, setup=""):
         """orders_view() for the owner's own app, with what each packed order can do. setup: the owner still has a step to do in Settings (own_login)."""
         m = self.core()
         if not m or not m.cartpack.on() or not isinstance(v.get("orders"), list): return v
-        orders = []
-        for o in v["orders"]:
-            p = self.pack(m, o.get("id")) if isinstance(o, dict) and o.get("state") == "waiting" and not o.get("over") else None
-            if p:
-                opts = p["options"]; said = {k: opts[k] for k in ("remark", "desc", "shipTo") if opts.get(k)}
-                o = {**o, "cart": {"pack": p["sha"], "facts": {k: p["facts"][k] for k in self.FACTS if k in p["facts"]}, "options": {k: x for k, x in opts.items() if k not in said}, "said": said, "run": self.ran(m, o["id"])}}
-            orders.append(o)
-        if not any("cart" in o for o in orders if isinstance(o, dict)): return v
+        orders = self.cards(m, v["orders"])
+        if not orders: return v
         if setup: return {**v, "orders": orders, "cart": {"setup": setup}}
         try: chrome = json.loads(subprocess.run([sys.executable, "-I", str(HOME / "core/shopchrome.py"), "state"], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL).stdout)
         except (OSError, subprocess.SubprocessError, ValueError): chrome = {}
@@ -10556,6 +10635,8 @@ class CartRun:
         if do == "chrome": self.begin("chrome", None, self.fetching); return {"ok": True}
         oid, sha = d.get("id"), d.get("pack"); p = self.pack(m, oid)
         if not p or p["sha"] != sha: raise ValueError("this order's files or choices changed since you opened the page: read the card again")
+        if self.older(m, p): raise ValueError("the board changed after this order was prepared: ask the agent to prepare it again")
+        if p["options"].get("program") and self.module(True): raise ValueError("this Hive needs the newest JLCPCB module first: read the page again")       # never a board ordered without its program
         if not (shutil.which("node") or os.path.exists("/usr/bin/node")): raise ValueError("this machine needs Node.js first: run sudo apt install nodejs in a terminal")
         self.begin("fill", oid, lambda: self.filling(oid, sha)); return {"ok": True}
 
@@ -10664,7 +10745,7 @@ def setup_state():
     told = (jload(STATE / "starter.json", {}) or {}).get("auth_told") or {}
     ls = [{"name": l["name"], "signed_in": login_ok(l["path"]) and not login_rejected(l["path"], told), **({"changed": True} if login_changed(l["path"]) else {})} for l in logins()]
     for l, x in zip(logins(), ls):
-        if not x["signed_in"] and not x.get("changed") and year_ok(l["path"]): x["year"] = True   # Settings > Accounts offers the sign-in for a year too
+        if not x.get("changed") and year_ok(l["path"]): x["year"] = True   # Settings > Accounts offers the sign-in for a year too, once Claude turns the login down or in its sign-in's last week
     return {"logins": ls, "signed_in": any(l["signed_in"] for l in ls), "api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
             "has_posts": BOARD.exists() and BOARD.stat().st_size > 0, "starter": starter_up(),
             "claude": bool(shutil.which("claude")), "boxed": bool(login_box()), "other": other_account(), "host": hive_host(),
@@ -11561,6 +11642,24 @@ def orders_view():
     return {**v, "installed": True}
 
 
+def order_files(v):
+    """The 3D files a card's words name, such as the case's base.stl, as the newest attachment of that name in the order's own conversation: the
+    card then hands them over beside the shop's button (goal-to-board G10fn). The words are the card's own and those of a packed board order in
+    the same conversation that names this card. Only a file an agent attached, still there, under the address /files/ already serves. A packed order gets them
+    only where its owner orders by hand (the cart can't be filled or isn't set up) and its board is as it was: else the cart takes the files (G10fy)."""
+    hand = bool({"why", "setup"} & {k for k, x in (v.get("cart") or {}).items() if x}); INDEX.refresh(); every = [o for o in v.get("orders") or [] if isinstance(o, dict)]
+    for o in every:
+        have = {} if o.get("over") or (o.get("cart") and (not hand or o["cart"].get("old"))) else INDEX.models.get(o.get("thread")) or {}
+        if not have: continue
+        apart = [x for b in every if b.get("thread") == o["thread"] and not b.get("over") for x in ((b.get("cart") or {}).get("options") or {}).get("apart") or [] if isinstance(x, dict) and x.get("order") == o.get("id")]
+        words = "\n".join(map(str, [*(o.get("items") or []), o.get("why") or "", o.get("note") or "", *(x.get("how") or "" for x in apart)])); got = []
+        for name, folder in list(have.items()):
+            at = re.search(r"(?<![\w.-])" + re.escape(name) + r"(?![\w-])", words, re.I); f = HOME_FILES / folder / name
+            if at and re.fullmatch(r"[0-9a-f]{12}", folder) and f.is_file() and not f.is_symlink(): got.append((at.start(), {"name": name, "url": f"/files/{folder}/{name}"}))
+        if got: o["files"] = [x for _, x in sorted(got, key=lambda x: x[0])][:10]
+    return v
+
+
 def link_host_ok(url):
     """A sign-in link is only passed on if it is https on link.com or one of its subdomains."""
     try: p = urllib.parse.urlsplit(str(url))
@@ -12371,7 +12470,7 @@ def serve(port):
                     if self.command not in ("GET", "HEAD") or need in ("post", "stop") or path.startswith("/api/phone"):
                         self.deny(403, VIEW_REFUSED); return False
             elif route == "tailnet":   # tailscale serve on :8446: one of the person's pinned devices (tailnet_person); no cookie is set or read here
-                login = tailnet_person(list(self.headers.items()), peer_uid(self.client_address) if self.client_address[0] in ("127.0.0.1",) else None, web)
+                login = tailnet_person(list(self.headers.items()), peer_uid(self.client_address, self.connection) if self.client_address[0] in ("127.0.0.1",) else None, web)
                 if not login: self.deny(403, "this device isn't one of this app's tailnet devices"); return False
                 self.can, self.signed, self.email = CAPS, True, login; self.let0 = web.get("tailnet")
                 self.signer = f"{signer_of({'email': login}, web.get('tailnet'))} at tailnet"[:80]
@@ -12410,7 +12509,7 @@ def serve(port):
                 self.send_response(302); self.send_header("Location", f"/si/{sid}/"); self.send_header("Content-Length", "0"); self.send_header("Cache-Control", "no-store"); self.end_headers(); return
             owner, email = route in ("open", "local", "tailnet"), ""
             if route == "local" and web is not None: owner = has_session(hd.get("cookie"), web, port)
-            if route == "tailnet": owner = bool(tailnet_person(list(self.headers.items()), peer_uid(self.client_address) if self.client_address[0] == "127.0.0.1" else None, web))
+            if route == "tailnet": owner = bool(tailnet_person(list(self.headers.items()), peer_uid(self.client_address, self.connection) if self.client_address[0] == "127.0.0.1" else None, web))
             if route == "outside":
                 out = profile_for(web.get("outside") or {}, hd.get("host"))
                 acc = dict(out.get("access") or {}); acc.pop("emails", None)   # the signature, not the app's list: the link has its own
@@ -12601,6 +12700,11 @@ def serve(port):
             return bool(getattr(self, "route", None) == "local" and self.signed and "logins" in self.can and WEB.exists() and m and hasattr(m, "cartpack") and not m.makers()
                         and (out or m.may_sign_in() == "") and may_be_boxed() and SANDBOX.get().get("state") == "works" and not peer_agent(self.client_address, self.connection))
 
+        def shop_told(self):
+            """Who an order card tells why this Hive can't fill the cart while its sandbox is off or doesn't work (CartRun.told): the owner in the app on the machine
+            itself. It opens nothing: every press still asks shop_person()."""
+            return bool(getattr(self, "route", None) == "local" and self.signed and "logins" in self.can and WEB.exists() and not peer_agent(self.client_address, self.connection))
+
         def full_signin(self):
             """The owner's full sign-in: outside in full mode, or the local session. The board page's bridge and the doors need it."""
             return (getattr(self, "route", None) == "outside" and getattr(self, "mode", None) == "full") or (getattr(self, "route", None) in ("local", "tailnet") and self.signed)
@@ -12616,7 +12720,7 @@ def serve(port):
             Hive's own name (not a site's), from this user's connection (as Kill), from this page. None if allowed, else why not."""
             if not self.full_signin() or not {"files", "config"} <= set(self.can): return "this needs a full sign-in with the files and settings rights"
             if self.route == "outside" and not getattr(self, "own_site", False): return "this isn't offered on a site's own name"
-            if not may_kill(os.getuid() if self.client_address[0] == "unix" else peer_uid(self.client_address)): return "this connection belongs to another user on the machine"
+            if not may_kill(os.getuid() if self.client_address[0] == "unix" else peer_uid(self.client_address, self.connection)): return "this connection belongs to another user on the machine"
             if self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin": return "request from another site"
             return None
 
@@ -12781,7 +12885,9 @@ def serve(port):
                 self.send(json.dumps(call_chat()).encode(), J)
             elif u.path == "/api/away":
                 since = q.get("since", ["12h"])[0]
-                self.send(json.dumps(core_json("away.py", "--json", "--since", since if re.fullmatch(r"\d{1,4}[hd]", since) else "12h") or {}).encode(), J)
+                v = core_json("away.py", "--json", "--since", since if re.fullmatch(r"\d{1,4}[hd]", since) else "12h", within=90)
+                if v is None: return self.send_error(503)   # not "nothing happened": it couldn't be read
+                self.send(json.dumps(v).encode(), J)
             elif u.path == "/api/progress":
                 self.send(json.dumps(PROGRESS.get(), default=str).encode(), J)
             elif u.path == "/api/kb/search":
@@ -12856,10 +12962,13 @@ def serve(port):
                 if self.route == "open": return self.send_error(404)
                 arg = lambda k: q.get(k, [""])[0]
                 try:
-                    if u.path == "/api/cad/model3d" and arg("file"):   # a 3D file from a post as one cached GLB: ?file=<post id>/<name>
+                    if u.path in ("/api/cad/model3d", "/api/cad/thumb") and arg("file"):   # a file from a post, ?file=<post id>/<name>: a 3D one as one cached GLB, or the small picture of any
                         m = re.fullmatch(r"([0-9a-f]{12}|groups/[A-Za-z0-9_][A-Za-z0-9_-]*)/([A-Za-z0-9_][A-Za-z0-9_.-]*)", arg("file"))
                         f = HOME_FILES / m[1] / m[2] if m else None
                         if not f or f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(HOME_FILES.resolve()): return self.deny(404, "no such file")
+                        if u.path == "/api/cad/thumb":
+                            r = designlist_mod().thumb.get("", f, "", designlist_mod().D, cad_mod())   # KeyError when there is none to be had
+                            return self.send(b"{}", J, 202) if r is None else self.send_kb_raw("", view=True, f=r, root=cad_mod().CACHE)
                         r = cad_mod().pcb_glb(f) if f.name.endswith(".kicad_pcb") else {**cad_mod().model3d(f), "marks": cad_mod().marks3d(f)}
                         return self.send(redact(json.dumps(r, separators=(",", ":"))).encode(), J)
                     if u.path in ("/api/cad/svg", "/api/cad/glb", "/api/cad/bin"):
@@ -12923,7 +13032,9 @@ def serve(port):
                 if self.route == "open": return self.send_error(404)   # the open dash has no sign-in to ask for the right
                 th = q.get("thread", [""])[0]
                 if not re.fullmatch(r"[A-Za-z0-9][\w.-]{0,120}", th): return self.deny(400, "Which chat? Give ?thread=")
-                self.send(json.dumps(told_now(th, q.get("rows", [""])[0][:80])).encode(), J)
+                v = told_now(th, q.get("rows", [""])[0][:80])
+                if v is None: return self.send_error(503)
+                self.send(json.dumps(v).encode(), J)
             elif u.path == "/api/apps":
                 if self.apps_may(): return self.send(json.dumps({"have": False}).encode(), J)   # not theirs to see: said plainly, not as an error in every panel they open
                 th = q.get("thread", [""])[0]
@@ -13015,9 +13126,9 @@ def serve(port):
             elif u.path == "/api/signin-codex":
                 self.send(json.dumps(CODEX.view()).encode(), J)
             elif u.path == "/api/orders":
-                v, may = orders_view(), self.shop_person()
-                setup = own_login()["step"] if not may and self.shop_person(out=True) else ""   # a new Hive: the card points to the steps in Settings
-                self.send(json.dumps(CART.view(v, setup) if may or setup else v).encode(), J)
+                v, may = orders_view(), self.shop_person(); own = may or self.shop_person(out=True)   # own: also where nobody may sign in, so the card says why (an old Hive: install a second one)
+                setup = own_login()["step"] if own and not may else ""   # a new Hive: the card points to the steps in Settings
+                self.send(json.dumps(order_files(CART.view(v, setup) if own else CART.told(v) if self.shop_told() else v)).encode(), J)
             elif u.path == "/api/buy":   # Settings > Buying; the phrase and link only to the person's own signed-in app (warden 112409231096)
                 self.send(json.dumps({**LINKIN.view(show=self.buy_person()), "shop_here": self.shop_person(), "shop_kept": self.shop_person(out=True) and CART.kept(),
                                       "shop_own": own_login()["step"] if self.shop_person(out=True) else ""}).encode(), J)
@@ -13266,8 +13377,10 @@ def serve(port):
                 except TypeError as e: return self.deny(400, str(e))
                 except (OSError, subprocess.SubprocessError) as e: return self.deny(502, str(e))
             if u.path == "/api/cad/notes":   # comments pinned to parts in the CAD viewer (cad.notes_do): ~/kb/cad-notes
+                if d.get("do", "list") != "list" and not self.full_signin(): return self.deny(403, "comments are for a full sign-in to write")   # they are kept as the person's own words, which agents act on
                 try: return self.send(redact(json.dumps(cad_notes(d))).encode(), J)
                 except KeyError as e: return self.deny(404, str(e))
+                except cad_mod().EditedMeanwhile as e: return self.deny(409, str(e))
                 except (ValueError, TypeError) as e: return self.deny(400, str(e))
                 except OSError as e: return self.deny(502, str(e))
             if u.path == "/api/docs/notes":
@@ -13396,14 +13509,14 @@ def serve(port):
                 fresh = ended.get("now") and ended.get("was") and self.route == "local" and has_session(self.headers.get("cookie"), {"secret": ended["was"]}, port)
                 return self.send(json.dumps(res).encode(), J, cookie=f"{cookie_name(port)}={session_value({'secret': ended['now']})}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000" if fresh else None)
             if u.path == "/api/approval":  # like kill: this user's own connection, same origin
-                if not may_kill(os.getuid() if self.client_address[0] == "unix" else peer_uid(self.client_address)) or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+                if not may_kill(os.getuid() if self.client_address[0] == "unix" else peer_uid(self.client_address, self.connection)) or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
                     return self.send_error(403)
                 try: res = approval_answer(d)
                 except ValueError as e: return self.deny(400, str(e))
                 return self.send(json.dumps(res).encode(), "application/json")
             if u.path in ("/api/kb/wipe", "/api/kb/putback"): return self.kb_wipe_post(u.path, d)
             if u.path == "/api/kill":  # the one switch that can't be undone: more checks than the others
-                if not may_kill(os.getuid() if self.client_address[0] == "unix" else peer_uid(self.client_address)) or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+                if not may_kill(os.getuid() if self.client_address[0] == "unix" else peer_uid(self.client_address, self.connection)) or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
                     return self.send_error(403)
                 if d.get("confirm") != d.get("name"): return self.send_error(400)  # the code the person typed
                 with KILL_LOCK:

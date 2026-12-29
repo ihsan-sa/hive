@@ -311,11 +311,13 @@ def note(name, rec, payload, seen_file, t=None):
     if not new and not close: return ""
     Path(seen_file).parent.mkdir(parents=True, exist_ok=True)
     with open(seen_file, "a") as f: f.write("".join(a + "\n" for a in [*new, *("near:" + a for a in close)]))
-    lines = []
+    lines, live = [], running() if new else {}
     for a, e in sorted(new.items(), key=lambda x: -x[1]["t"]):
         st, th = status_of(a), e.get("thread") or "?"
+        # bare only when it runs now: `hive post` refuses a bare name that would start a sleeping agent just to read one line (hive headsup_wake_note)
+        how = f"ending with @{a}" if a in live else f"with `{a}` in backticks (it is asleep, and reads it when it next wakes)"
         lines.append(f"- {a} edited {e['path']} {ago(t - e['t'])} ago, in thread {th}" + (f" (it says it is on: {st})" if st else "")
-                     + f".\n  Before your next edit to {e['path']}: post one line in thread {th} saying what you are changing in it, ending with @{a}"
+                     + f".\n  Before your next edit to {e['path']}: post one line in thread {th} saying what you are changing in it, {how}"
                      + f" (read it first: hive read --thread {th} --since 24h).")
     # One action per agent, file and thread named (the old "If your changes meet, post there..." was followed by a post 9% of the time: person.md, 12-01)
     same = "Another agent changed the same file as you in the last day:\n" + "\n".join(lines) if lines else ""
@@ -339,7 +341,7 @@ def near(name, thread, since=None, t=None, log=None, most=3):
                      + (f"; it says it is on: {st}" if st else ""))
     more = len(hits) - len(lines)
     return ("\n\nOthers working near you: in the last day these agents changed files you changed too" + (f" ({more} more: `overlap.py who FILE`)" if more else "") + ":\n"
-            + "\n".join(lines) + "\nBefore you change those files again, read their threads; if your work meets theirs, say so there and end with its @name.")
+            + "\n".join(lines) + "\nBefore you change those files again, read their threads; if your work meets theirs, say so there: its bare @name if it must do something, its name in backticks if not.")
 
 def main(argv):
     if argv[:1] == ["who"] and argv[1:]:

@@ -8,6 +8,8 @@ import { href, postHref } from "../core/router.js";
 import { labelCodes, threadTitle } from "../core/model.js";
 import { backBeside, button, empty, skeleton, waiting, field, fieldErr, input, invalid, list, needFull, copyPress, seg } from "../ui/kit.js";
 import { icon } from "../ui/icons.js";
+import { fileKind, kindIcon } from "../ui/filekind.js";
+import { mayEdit } from "../ui/kbapi.js";
 import { markdown } from "../ui/markdown.js";
 import { markWords } from "../ui/message.js";
 import { kbChat } from "./kbchat.js";
@@ -126,8 +128,8 @@ const mdBody = (text, from) => linkPaths(markdown(text, null, null, { anchors: t
 // and in the editor (preview/edit.js) when the server says it may be edited; a text file as itself, and editable the same way.
 // A build guide opens in its player, as it does from a chat (preview/guide.js).
 const isGuide = d => d.type === "text" && !d.truncated && /\.guide\.json$/i.test(d.path) && can("files");
-const viewsOf = d => isGuide(d) ? [["", "Guide"], ["src", "Text"], ...(d.editable ? [["edit", "Edit"]] : [])] : d.type === "md" ? [["", "Page"], ["text", "Text"], ["src", "Source"], ...(d.editable ? [["edit", "Edit"]] : [])]
-  : d.type === "text" ? [["", "Text"], ...(d.editable ? [["edit", "Edit"]] : [])] : [];
+const viewsOf = d => isGuide(d) ? [["", "Guide"], ["src", "Text"], ...(d.editable && mayEdit(S.app) ? [["edit", "Edit"]] : [])] : d.type === "md" ? [["", "Page"], ["text", "Text"], ["src", "Source"], ...(d.editable && mayEdit(S.app) ? [["edit", "Edit"]] : [])]
+  : d.type === "text" ? [["", "Text"], ...(d.editable && mayEdit(S.app) ? [["edit", "Edit"]] : [])] : [];
 const viewOf = d => { const v = K.view.path === d.path ? K.view.v : ""; return viewsOf(d).some(([k]) => k === v) ? v : ""; };
 const edOf = () => { const n = K.memo.node; return n && n._kbed ? n._kbed._ed : null; };
 const leaveEd = () => { const ed = edOf(); return !ed || !ed.dirty() || confirm("Your edits aren't saved. Leave them?"); };
@@ -285,7 +287,7 @@ function resultsView() {
     !best.length && !r.names.length && !r.hits.length && !r.failed && r.lines !== "later" ? empty("Nothing found. Fewer or other words often help.") : null);
 }
 function plainRows(r, ws) {
-  const names = list(r.names.map(n => ({ key: "n:" + n.path, href: open(n.path), title: markWords(n.path.split("/").pop(), ws), text: parent(n.path), meta: ago(n.t * 1e3).replace(" ago", "") })), { dense: true, limit: 30 });
+  const names = list(r.names.map(n => ({ key: "n:" + n.path, href: open(n.path), ...what(n.path), title: markWords(n.path.split("/").pop(), ws), text: parent(n.path), meta: ago(n.t * 1e3).replace(" ago", "") })), { dense: true, limit: 30 });
   const hits = list(r.hits.map(x => ({ key: `h:${x.path}:${x.line}`, href: open(x.path, x.line), title: x.path, text: markWords(x.text.trim(), ws), meta: String(x.line) })), { dense: true, limit: 100 });
   return [r.names.length ? h("h2", { class: "kb-sub", "data-key": "nh" }, "File names") : null, r.names.length ? names : null,
     r.hits.length ? h("h2", { class: "kb-sub", "data-key": "hh" }, r.more ? "Inside files, first matches" : "Inside files") : null, r.hits.length ? hits : null,
@@ -309,7 +311,7 @@ function folderRows(dir, cur, ctx) {
   const rows = [];
   const walk = (d, depth) => (d.entries || []).filter(e => K.worktrees || !e.worktree).forEach(e => {
     const onPath = e.dir && (cur === e.path || cur.startsWith(e.path + "/")) || e.dir && here === e.path;
-    rows.push({ key: e.path, href: open(e.path), current: cur === e.path, depth, lead: icon(e.dir ? "folder" : "file"), title: e.name + (e.dir ? "/" : ""), text: e.title || (e.worktree ? "worktree" : ""), meta: e.dir ? age(e.t) : bytes(e.size) });
+    rows.push({ key: e.path, href: open(e.path), current: cur === e.path, depth, ...(e.dir ? { lead: icon("folder"), meta: age(e.t) } : what(e.name, bytes(e.size))), title: e.name + (e.dir ? "/" : ""), text: e.title || (e.worktree ? "worktree" : "") });
     const kids = onPath && K.seen.get(e.path);
     if (kids && kids.type === "dir" && kids.path === e.path) walk(kids, depth + 1);   // only a listing of that folder: one that answers for another path (the preview's one fixture) looped until the stack ran out
   });
@@ -323,9 +325,10 @@ function folderRows(dir, cur, ctx) {
   ];
 }
 const age = t => ago(t * 1e3).replace(" ago", "");
+const what = (name, more) => ({ lead: kindIcon(name), sub: more ? [fileKind(name).word, ` · ${more}`] : fileKind(name).word });   // a file's row: its drawing, and what it is
 function recentRows() {
   const rows = getPref(RECENT, []);
-  return rows.length ? list(rows.map(r => ({ key: "o:" + r.path, href: open(r.path), lead: icon("file"), title: r.title, text: parent(r.path), meta: ago(r.at).replace(" ago", "") })), { dense: true }) : null;
+  return rows.length ? list(rows.map(r => ({ key: "o:" + r.path, href: open(r.path), ...what(r.path), title: r.title, text: parent(r.path), meta: ago(r.at).replace(" ago", "") })), { dense: true }) : null;
 }
 const TOPIC = { general: "Other notes", history: "History of the hives", _drafts: "Drafts, not checked", _dropped: "Dropped" };
 const topicName = (t, folder) => TOPIC[t] || (folder ? t + "/" : (t[0].toUpperCase() + t.slice(1)).replace(/-+$/, "") + " notes");
@@ -419,7 +422,7 @@ function fileHead(d, ctx) {
     h("a", { class: "btn kb-back", href: open(parent(d.path)), "data-kind": "quiet", "data-size": "s" }, icon("chevron-left"), parent(d.path).split("/").pop() || "Memory"),
     h("div", { class: "kb-hcrumbs" }, crumbs(d.path)),
     h("h1", { class: "kb-t" }, d.name),
-    h("p", { class: "meta" }, h("code", null, "~/" + d.path), d.size != null ? ` · ${bytes(d.size)}` : "", " · changed ", h("span", { title: stamp(d.t * 1e3) }, ago(d.t * 1e3))),
+    h("p", { class: "meta" }, fileKind(d.name).word, " · ", h("code", null, "~/" + d.path), d.size != null ? ` · ${bytes(d.size)}` : "", " · changed ", h("span", { title: stamp(d.t * 1e3) }, ago(d.t * 1e3))),
     h("div", { class: "frow" },
       button("All notes", null, { kind: "quiet", size: "s", icon: "chevron-left", href: href("knowledge"), cls: "kb-all" }),
       button("Copy path", (e, b) => copyPress(b, "~/" + d.path), { kind: "quiet", size: "s" }),

@@ -71,22 +71,24 @@ const ask = (u, o) => fetch(u, o).catch(e => { throw Object.assign(Error(e && e.
 const STORE_READS = /^\/api\/(live|log|board|old-parts|approvals|feedback-drafts)$/;
 // A link that is connected but dead never answers, and then the app sat there saying nothing. The reads the page can't do without end when no
 // answer has begun by `limit`, or when an answer that began stops coming for that long. A slow Hive gets twice as long each time, up to 80 s,
-// until one answers. Other reads have no limit: some take minutes by design (a 3D model, a search of the notes).
+// until one answers. Other reads have no limit: some take minutes by design (a 3D model, a search of the notes). The list of the older parts has its
+// own: the Hive may read the whole board to make it, and on a dead link the older messages never came and nothing said so (R9-7).
+const OWN_LIMIT = { "/api/old-parts": 60e3 };
 const LIMITED = /^\/api\/(live|log|board|approvals|feedback-drafts|app|thread-names|thread-meta|thread-status|agent-status)$/, LIMIT = 20e3;
 let limit = LIMIT;
-export async function timed(u, o) {
-  const ac = new AbortController(), ms = limit; let t = 0, late = false;
+export async function timed(u, o, own) {
+  const ac = new AbortController(), ms = own || limit; let t = 0, late = false;
   const arm = () => { clearTimeout(t); t = setTimeout(() => { late = true; ac.abort(); }, ms); };
   const s = o.signal, stop = () => ac.abort(s.reason);
   if (s) { if (s.aborted) stop(); else s.addEventListener("abort", stop, { once: true }); }
-  const gone = e => { if (!late) throw e; limit = Math.min(Math.max(limit, ms * 2), 80e3); throw Object.assign(Error(said(408)), { unreached: true }); };
+  const gone = e => { if (!late) throw e; if (!own) limit = Math.min(Math.max(limit, ms * 2), 80e3); throw Object.assign(Error(said(408)), { unreached: true }); };
   arm();
   try {
     const r = await ask(u, { ...o, signal: ac.signal }).catch(gone);
     if (!r.ok || !r.body || !r.body.getReader) return r;
     const rd = r.body.getReader(), got = [];
     for (;;) { arm(); const { done, value } = await rd.read().catch(gone); if (done) break; got.push(value); }
-    limit = LIMIT;
+    if (!own) limit = LIMIT;
     return new Response(new Blob(got), { status: r.status, headers: r.headers });
   } finally { clearTimeout(t); if (s) s.removeEventListener("abort", stop); }
 }
@@ -97,7 +99,7 @@ const passing = n => !n || n === 408 || n === 429 || n >= 500;
 export async function jget(u, o) {
   const at = new URL(u, location.href).pathname, own = !STORE_READS.test(at);
   let r;
-  try { r = await (LIMITED.test(at) ? timed : ask)(u, { cache: "no-store", headers: activeNow() ? { "X-Hive-Active": "1" } : {}, signal: (o && o.signal) || undefined }); } catch (e) { if (own) ownFail(); throw e; }
+  try { r = await (LIMITED.test(at) || OWN_LIMIT[at] ? timed : ask)(u, { cache: "no-store", headers: activeNow() ? { "X-Hive-Active": "1" } : {}, signal: (o && o.signal) || undefined }, OWN_LIMIT[at]); } catch (e) { if (own) ownFail(); throw e; }
   if (r.status === 401) location.replace("/");
   if (!r.ok) { if (own && passing(r.status)) ownFail(); const e = Error(said(r.status)); e.status = r.status; throw e; }
   return r.json();
@@ -267,6 +269,8 @@ function ingestBoard(items) {
 
 // The first read takes only the last FIRST_BYTES of the board and LOG_FIRST_BYTES of the log (each about a day), so the pages draw in about a second;
 // the older parts are fetched right after and the state is rebuilt in order with them. S.boardStart and S.logStart are where what's held begins (0: all of it); S.history turns true once it is all in, and what counts across old threads (the waits) waits for it.
+// When it doesn't come in OLD_SOON tries S.history turns true all the same, so the pages stop waiting; olderMissing() then says a part is missing, the
+// band under the bar says it (ui/shell.js), and the tries go on at longer waits until it is in (R9-7: after five it was given up for good, unsaid).
 const FIRST_BYTES = 2_000_000, LOG_FIRST_BYTES = 600_000;
 let logHeld = [];   // the log items read so far, kept until the older part has arrived: ingestLog keeps no raw events to rebuild from
 let filling = false;   // the older part is on its way: a poll that lands meanwhile has nothing older of its own, and must not call the history complete (R73)
@@ -274,22 +278,40 @@ function resetLog() {
   Object.assign(S, { sessions: [], lastByThread: {}, lastSess: {}, open: {}, byOut: {}, woke: {}, toHeir: {}, agents: new Set(), killed: {}, limited: [], limitedSess: new Set(), limitedNow: new Set(), limitedUntil: {}, limitedScope: {}, diedNow: new Set(), cut: {} });
   S.ledger = S.ledger.filter(r => r.b);
 }
-async function backfill(boardUpto, logUpto) {
-  for (let i = 0; i < 5; i++) {
-    try {
-      const [b, lg] = await oldParts(jget, boardUpto, logUpto, () => !!S.app.can && S.app.can.includes("files"));
-      if (lg) { const recent = logHeld; logHeld = null; resetLog(); ingestLog(lg.items); ingestLog(recent); S.logStart = 0; }
-      if (b) {
-        const recent = S.posts;
-        S.posts = []; S.byId = {}; S.threads = new Map(); S.ledger = S.ledger.filter(r => !r.b);
-        ingestBoard(b.items); ingestBoard(recent);
-        S.boardStart = 0;
-      }
-      S.history = true; S.ver++; emit({ live: true, older: true });
-      return;
-    } catch (e) { await new Promise(r => setTimeout(r, 3000 * (i + 1))); }
-  }
-  logHeld = null; S.history = true; S.ver++; emit({ live: true, older: true });   // gave up: what's held is all there will be, and the pages stop waiting for the rest
+const OLD_WAITS = [3, 6, 9, 12, 15, 60, 120, 240, 480, 600], OLD_SOON = 5;   // seconds after each try that failed; the last one again and again
+const old = { n: 0, at: 0, timer: 0, busy: false, asked: false };
+/** Older messages, or the older log, aren't here though the pages no longer wait for them: what's held begins at boardStart and logStart. */
+export const olderMissing = () => S.history && !S.offline && !!(S.boardStart || S.logStart);
+/** Older messages aren't here and the pages no longer wait for them: what a list or a search doesn't find may be among those. */
+export const postsMissing = () => S.history && !S.offline && !!S.boardStart;
+/** Every message of the board is held: a chat's first message, or how old the Hive is, can be told. */
+export const allPosts = () => S.history && !S.boardStart;
+/** The band's "Try now": a try at once, or the one under way. olderBusy(): that try is still going. */
+export const olderTry = () => { if (!olderMissing()) return; old.asked = true; backfill(); emit({ older: true }); };
+export const olderBusy = () => old.busy && old.asked;
+const olderIn = s => { clearTimeout(old.timer); old.timer = setTimeout(backfill, s * 1000); };
+/** All of it or none: a row it can't take leaves the state as it was, and the try counts as failed. */
+function rebuild(fn) { const was = { ...S }; try { fn(); } catch (e) { Object.assign(S, was); throw e; } }
+async function backfill() {
+  if (old.busy || !(S.boardStart || S.logStart)) return;
+  const late = old.n >= OLD_SOON; if (late && !old.asked && document.hidden) return olderIn(60);   // nobody is looking at this page
+  clearTimeout(old.timer); old.busy = true; old.at = Date.now(); let ok = false;
+  try {
+    const [b, lg] = await oldParts(jget, S.boardStart || 0, S.logStart || 0, mayKeep);
+    if (lg) { rebuild(() => { resetLog(); ingestLog(lg.items); ingestLog(logHeld); S.logStart = 0; }); logHeld = []; }
+    if (b) rebuild(() => {
+      const recent = S.posts;
+      S.posts = []; S.byId = {}; S.threads = new Map(); S.ledger = S.ledger.filter(r => !r.b);
+      ingestBoard(b.items); ingestBoard(recent);
+      S.boardStart = 0;
+    });
+    ok = true;
+  } catch (e) { console.warn("the older messages didn't load", e); }
+  old.busy = old.asked = false; old.n = ok ? 0 : old.n + 1;
+  if (!ok) olderIn(OLD_WAITS[Math.min(old.n, OLD_WAITS.length) - 1]);
+  if (!ok && old.n < OLD_SOON) return;
+  if (ok || !S.history) S.ver++;
+  S.history = true; emit({ live: ok, older: true });
 }
 
 // ---- polling: live + appended log and board every 1.5 s, usage every 3 s, only while the tab is visible ----
@@ -334,11 +356,12 @@ function applyRead(l, lg, b, a, d) {
   if (S.offline) leaveOffline();   // a read worked: the kept copy goes, and this first read (from=0) fills the board as on any first load
   S.logOff = lg.offset; S.off = b.offset;
   const older = S.boardStart == null && b.start > 0, olderLog = S.logStart == null && lg.start > 0; if (S.boardStart == null) S.boardStart = b.start || 0; if (S.logStart == null) S.logStart = lg.start || 0;
-  if (S.logStart && logHeld) logHeld.push(...lg.items);
+  if (S.logStart) logHeld.push(...lg.items);
   ingestLog(lg.items); ingestBoard(b.items);
   filling ||= older || olderLog;
   S.history ||= !filling;
-  if (older || olderLog) setTimeout(() => backfill(older ? b.start : 0, olderLog ? lg.start : 0), 50);
+  if (older || olderLog) olderIn(.05);
+  else if (S.failed && old.n >= OLD_SOON) olderIn(Math.max(1, 30 - (Date.now() - old.at) / 1000));   // the Hive answers again: the older part soon too
   if (changed) S.ver++;
   // A read with nothing new skips the redraw (k3946): every 1.5 s redrew the whole page, which froze a phone or tablet. The clock-only fields
   // (now, a job's waited seconds) don't count, and a redraw still comes every 15 s so times on the page move.

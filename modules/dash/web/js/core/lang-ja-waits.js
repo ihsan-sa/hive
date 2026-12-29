@@ -59,6 +59,10 @@ const SELF = {
   "Your signed No was sent.": "署名付きの「いいえ」を送信しました。",
   "Your signed Yes was sent. The request closes once it's read.": "署名付きの「はい」を送信しました。リクエストは読まれると閉じます。",
   __patterns: [
+    [/^(\d+) match(?:es)? in (\d+) (conversation|thread)s?(, older messages missing|, still loading older messages)?$/, (_, n, m, w, x) => `${m} 件のスレッドで ${n} 件一致` + (!x ? "" : x === ", older messages missing" ? "、古いメッセージは読み込めていません" : "、古いメッセージを読み込み中です")],   // the search list's first row (views/comms.js)
+    [/^Older messages didn't load, so anything from before (.+) may be missing here\.$/, "古いメッセージを読み込めなかったため、$1 より前のものはここにない可能性があります。"],
+    [/^Couldn't refresh the (projects|focuses)\. What you see is from (.+)\.$/, (_, w, t) => `${w === "projects" ? "プロジェクトを更新できませんでした。" : "フォーカスを更新できませんでした。"}表示中の内容は ${t} 時点のものです。`],
+    [/^Showing the ones since (.+)\. Trying again every few minutes\.$/, "$1 以降のものを表示しています。数分ごとに再試行しています。"],
     [/^(1) job running$/, "実行中のジョブ $1 件"],
     [/^(\d+) jobs running$/, "実行中のジョブ $1 件"],
     [/^(1) job running: show them$/, "実行中のジョブ $1 件：表示"],
@@ -80,5 +84,13 @@ const SELF = {
   "Your requests on hold": "保留中のあなたの依頼",
   "Nothing new is blocked on you": "新たにあなた待ちで止まっているものはありません",
   "1 wants your thoughts": "1件が意見を求めています",
+  // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7
+  "Nothing in the messages that loaded. The older ones are missing.": "読み込めたメッセージにはありません。古いメッセージは読み込めていません。",
+  "Older messages are missing": "古いメッセージは読み込めていません",
+  "Older messages didn't load.": "古いメッセージを読み込めませんでした。",
+  "Older activity didn't load.": "古いアクティビティを読み込めませんでした。",
+  "Trying again every few minutes.": "数分ごとに再試行しています。",
+  "Couldn't refresh the projects.": "プロジェクトを更新できませんでした。",
+  "Couldn't refresh the focuses.": "フォーカスを更新できませんでした。",
 };
 export default SELF;

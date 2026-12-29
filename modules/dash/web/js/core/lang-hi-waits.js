@@ -59,6 +59,10 @@ const SELF = {
   "Your signed No was sent.": "आपका हस्ताक्षरित ‘नहीं’ भेज दिया गया।",
   "Your signed Yes was sent. The request closes once it's read.": "आपका हस्ताक्षरित ‘हाँ’ भेज दिया गया। पढ़े जाते ही अनुरोध बंद हो जाता है।",
   __patterns: [
+    [/^(\d+) match(?:es)? in (\d+) (conversation|thread)s?(, older messages missing|, still loading older messages)?$/, (_, n, m, w, x) => `${m} ${w === "thread" ? "थ्रेड" : m === "1" ? "बातचीत" : "बातचीतों"} में ${n} मिलान` + (!x ? "" : x === ", older messages missing" ? ", पुराने संदेश लोड नहीं हुए" : ", पुराने संदेश अब भी लोड हो रहे हैं")],   // the search list's first row (views/comms.js)
+    [/^Older messages didn't load, so anything from before (.+) may be missing here\.$/, "पुराने संदेश लोड नहीं हुए, इसलिए $1 से पहले की चीज़ें यहाँ छूट सकती हैं।"],
+    [/^Couldn't refresh the (projects|focuses)\. What you see is from (.+)\.$/, (_, w, t) => `${w === "projects" ? "प्रोजेक्ट ताज़ा नहीं हो सके।" : "फ़ोकस ताज़ा नहीं हो सके।"} आप जो देख रहे हैं वह ${t} का है।`],
+    [/^Showing the ones since (.+)\. Trying again every few minutes\.$/, "$1 से आगे के संदेश दिख रहे हैं। हर कुछ मिनट में दोबारा कोशिश की जा रही है।"],
     [/^(1) job running$/, "$1 काम चल रहा है"],
     [/^(\d+) jobs running$/, "$1 काम चल रहे हैं"],
     [/^(1) job running: show them$/, "$1 काम चल रहा है: दिखाएँ"],
@@ -80,5 +84,13 @@ const SELF = {
   "Your requests on hold": "आपके रोके गए अनुरोध",
   "Nothing new is blocked on you": "आप पर कुछ नया नहीं रुका है",
   "1 wants your thoughts": "1 को आपकी राय चाहिए",
+  // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7
+  "Nothing in the messages that loaded. The older ones are missing.": "जो संदेश लोड हुए उनमें कुछ नहीं है। पुराने संदेश लोड नहीं हुए।",
+  "Older messages are missing": "पुराने संदेश लोड नहीं हुए",
+  "Older messages didn't load.": "पुराने संदेश लोड नहीं हुए।",
+  "Older activity didn't load.": "पुरानी गतिविधि लोड नहीं हुई।",
+  "Trying again every few minutes.": "हर कुछ मिनट में दोबारा कोशिश की जा रही है।",
+  "Couldn't refresh the projects.": "प्रोजेक्ट ताज़ा नहीं हो सके।",
+  "Couldn't refresh the focuses.": "फ़ोकस ताज़ा नहीं हो सके।",
 };
 export default SELF;

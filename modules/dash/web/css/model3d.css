@@ -48,6 +48,7 @@
 .m3d-menu[hidden]{display:none}
 .m3d-vrow{display:none}   /* the views, here while the row has no room for them (design.css) */
 .m3d-mrow:not(.m3d-vrow){display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1)}
+.m3d-mrow.m3d-mvrow{display:none}   /* Move parts, here while the row has no room for it (design.css) */
 .m3d-mrow.m3d-lab>span:first-child{min-width:56px}
 .m3d-mrow .m3d-range{flex:1;min-width:80px}
 .m3d-b[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}

@@ -9,15 +9,15 @@
 import { lookA, laPinned, laPin, laView, sideTop, sideFoot, laPhone, laDrawer, laDrawerOpen } from "../ui/looka.js";
 import { h, morph, tr, morphInto, lit, titled } from "../core/dom.js";
 import { sideOn } from "../ui/chatlook.js";
-import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, streamDrafts } from "../core/store.js";
+import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, streamDrafts, allPosts, olderMissing, postsMissing } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
 import { loadNeedsYou, needsKnown, needsN, needsSplit, needsKinds, needsHref, waitsOn, waitOf, headWait, waitingOn, waitingNow, waitingOlder, queueOn, whatWaits, rowWords, waitHref, opensIn, askedAt, standsIn, putAwayIn, rowForLine } from "../core/needs.js";
 import { workBar, workBarHeld } from "../ui/workbar.js";
-import { loadFoci, fociFailed, fociUnread, fociOrder, agedThreads, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
+import { loadFoci, fociFailed, fociOld, fociAt, fociUnread, fociOrder, agedThreads, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
 import { tracksOn, projectBlocks, personTimes } from "../ui/tracks.js";
 import { homeDaysSec } from "../ui/homedays.js";
-import { machineLine, SIDE_THREAD, SPAWN_WORDS, agentCard, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, keepNames, chatText, inkSaid, agentState, summing, agentStatus, btwParent, threadParent, threadChildren, isAgent, agentish, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo, stepAnswered, dueDay } from "../core/model.js";
+import { machineLine, SIDE_THREAD, SPAWN_WORDS, agentCard, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, keepNames, chatText, inkSaid, agentState, summing, agentStatus, btwParent, threadParent, threadChildren, isAgent, agentish, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo, stepAnswered, askShort, dueDay, plainFact } from "../core/model.js";
 import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money, weekday, monthDay } from "../core/format.js";
 import { href, threadHref, postHref, chatAddress, go, parse } from "../core/router.js";
 import { yoursSearch, yoursText, personLastAt } from "../core/yours.js";
@@ -61,6 +61,8 @@ import { composer, interruptButton, cancelReply, replyTo, yesNoFor, say, outFor,
 import { boxOrigin } from "../ui/rootbox.js";
 const sideChat = () => document.querySelector("aside.pv")?.dataset.chat;   // the conversation open in the side panel (ui/preview.js), if any
 
+/** What a search, an empty chat or an empty list says while the older messages didn't load (core/store.js postsMissing). */
+export const PART = "Nothing in the messages that loaded. The older ones are missing.";
 const STEP = 500, FIRST = 250, NEAR = 60, GROUP = 10 * MIN;
 const NONE = [];
 const app = () => S.app.app;
@@ -81,6 +83,7 @@ const setSide = (box, w) => { sideW = Math.round(Math.min(SIDE_MAX, sideRoom(box
 let headTight = false, headSeen = null;
 // Look A floats the head over the messages, which run up under it (k3342, as in the Claude app): --cm-head-h pads their top and flash() clears it.
 let headH = 0;
+const headOver = () => lookA() && !(INK.pen && can("post")) ? headH : 0;   // with the pen on, its strip stands between the two
 const headRO = typeof ResizeObserver === "function" ? new ResizeObserver(es => { for (const e of es) { headTight = e.contentRect.width < 600; e.target.toggleAttribute("data-tight", headTight); headH = e.target.offsetHeight; document.documentElement.style.setProperty("--cm-head-h", headH + "px"); } }) : null;
 const watchHead = () => { const n = document.querySelector(".cm-head"); if (headRO && n && n !== headSeen) { if (headSeen) headRO.unobserve(headSeen); headRO.observe(headSeen = n); } };
 // Hide the whole list so the conversation and the side panel get the full width (the person, 111412344c7d). Kept on this device; desktop only
@@ -362,7 +365,7 @@ function heldOpen(box) {
 // 11292359e65f: "scrolling sometimes skips too especially when there are other media"). The mark is the innermost thing at the top
 // of the view and where it sat; when the list changes size it goes back there.
 function markAt(b) {
-  const line = b.getBoundingClientRect().top + (lookA() ? headH : 0) + 1;
+  const line = b.getBoundingClientRect().top + headOver() + 1;
   const cs = b.children; let lo = 0, hi = cs.length;   // the rows run top to bottom: the first whose bottom is under the line, without measuring all of them
   while (lo < hi) { const mid = (lo + hi) >> 1; if (cs[mid].getBoundingClientRect().bottom > line) hi = mid; else lo = mid + 1; }
   let el = null, top = 0;
@@ -612,7 +615,7 @@ function paint(box, ctx) {
       button("Clear search", () => { C.q = ""; C.find = false; ctx.update(); }, { size: "s", kind: "quiet", icon: "close" }))] : []),
     ...(older ? [h("div", { class: "cm-older" }, button(`Show older (${older} more)`, () => { C.limit += STEP; L.rebuild = true; L.keep = true; ctx.update(); }, { size: "s" }))] : []),
     ...(shown.length && shownHeld(shown) ? [h("div", { class: "empty cm-held", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…")]
-      : shown.length ? [...pageRows(shown), ...(L.opts.showThread ? [] : [...helperFolds(shown.at(-1).th, Infinity, L.helpers, L.opts), ...helperResults(shown.at(-1).th, Infinity, L.helperRes)])] : [!S.history && !S.offline && !C.q ? h("div", { class: "empty", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…") : empty(C.q ? "No messages match." : L.src.length && !simpleOn() ? (app() ? "Nothing here for you yet. The rest is agents talking among themselves: Show hidden, in the title's menu, shows it." : "Nothing here with what Show has on. Turn on Agent comms to see all the messages.") : "No messages yet.")]),
+      : shown.length ? [...pageRows(shown), ...(L.opts.showThread ? [] : [...helperFolds(shown.at(-1).th, Infinity, L.helpers, L.opts), ...helperResults(shown.at(-1).th, Infinity, L.helperRes)])] : [!S.history && !S.offline && !C.q ? h("div", { class: "empty", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…") : empty(postsMissing() && (C.q || !L.src.length || simpleOn()) ? PART : C.q ? (S.history || S.offline ? "No messages match." : "Nothing yet, still loading older messages") : L.src.length && !simpleOn() ? (app() ? "Nothing here for you yet. The rest is agents talking among themselves: Show hidden, in the title's menu, shows it." : "Nothing here with what Show has on. Turn on Agent comms to see all the messages.") : "No messages yet.")]),
     out, drafts, L.jump]);
   const at = k => box.querySelector(`:scope > [data-key="${k}"]`);
   L.out = at("out"); L.drafts = at("drafts"); L.jump = at("jump");
@@ -644,7 +647,7 @@ function splitOpen(box) {
     if (!isAgent(p.from) || !FOR_YOU.test(displayText(p) || "")) continue;
     const up = rows[i - 1], q = S.byId[up.dataset.key];
     if (q.from !== p.from || p.t - q.t > SPLIT_MS || p.t < q.t || rows[i].offsetTop + rows[i].offsetHeight - up.offsetTop <= box.clientHeight) return false;
-    box.scrollTop = Math.max(0, up.offsetTop - 24 - (lookA() ? headH : 0));
+    box.scrollTop = Math.max(0, up.offsetTop - 24 - headOver());
     L.stuck = atEnd(box); return true;
   }
   return false;
@@ -652,7 +655,7 @@ function splitOpen(box) {
 function flash(box, el) {
   unpin();
   // a short message sits a third down; a tall one starts near the top so it reads from its first line
-  box.scrollTop = Math.max(0, el.offsetTop - (el.offsetHeight > box.clientHeight * 0.6 ? 24 + (lookA() ? headH : 0) : box.clientHeight / 3));
+  box.scrollTop = Math.max(0, el.offsetTop - (el.offsetHeight > box.clientHeight * 0.6 ? 24 + headOver() : box.clientHeight / 3));
   L.stuck = atEnd(box);
   el.setAttribute("data-flash", ""); el.setAttribute("data-hl", ""); setTimeout(() => el.removeAttribute("data-flash"), 1800); setTimeout(() => el.removeAttribute("data-hl"), 2400);
 }
@@ -661,7 +664,7 @@ const jumpTo = (id, link) => {
   // from a link to one message (app.js route(), which opens the conversation itself): paint() goes to it, once the older messages are in if it is one of those
   L.wantTh = link || null; L.wantAt = performance.now();
   if (link && (!p || !box || !box.isConnected || L.th !== link || p.th !== link)) {
-    if (!p && S.history) return;   // no such message: the conversation opens as it always does
+    if (!p && S.history && !postsMissing()) return;   // no such message: the conversation opens as it always does
     L.jumpTo = id; if (L.th === link) { L.rebuild = true; L.keep = true; }
     if (L.ctx) queueMicrotask(L.ctx.update);
     return;
@@ -801,11 +804,14 @@ function sync(c, ctx) {
     if (isNew) {
       if (L.ro) { L.ro.disconnect(); L.io.disconnect(); }
       L.box = box; L.rebuild = true; L.stuck = true; L.splitWant = true;   // R-1205-g4: the first draw with its messages in may open at a split update
+      const penOn = () => document.body.hasAttribute("data-ink-pen"); L.away = null;
       box.addEventListener("scroll", () => {
         if (L.box !== box) return;
         if (swiping()) L.swipe = performance.now();   // a scroll under the finger, or the glide after it
         const end = atEnd(box); if (end) L.endTop = box.scrollTop;
         L.stuck = end || (L.stuck && !(performance.now() - L.hand < 1000) && !swiping());   // only the reader unsticks it: a scroll the browser makes when a message reflows late (a chart, code) keeps the end; a swipe off it does, however long the finger rested first
+        // Counts as at its end and isn't: Find in the browser scrolled it, with no hand on it. Where it stands is kept for the pen coming on (the resize below)
+        if (!penOn() && box.offsetTop === L.boxTop) L.away = L.stuck && !end && !L.pin ? markAt(box) : null;
         if (L.stuck && L.unseen) L.unseen = 0;
         setJump();
         cardSeen(box);
@@ -816,7 +822,7 @@ function sync(c, ctx) {
         // number in WebKit) and where the message sits (half pixels) differ by 0.5, which the hold took for a shift and wrote scrollTop in the
         // middle of the reader's swipe: iOS stops the swipe and throws the list back (the person, 12130021fe1e: "still randomly jumps", H4)
         if (!L.stuck && !L.pin && L.mark && !swiping() && getComputedStyle(box).overflowAnchor !== "auto" && box.scrollHeight !== L.mark.sh) holdMark(box, true);
-        else L.mark = L.stuck || L.pin ? null : markAt(box);
+        else if (L.stuck || L.pin || !L.mark || box.offsetTop === L.boxTop) L.mark = L.stuck || L.pin ? null : markAt(box);   // else the pen strip came or went in this frame: the resize below puts the list back by the mark from before it
       }, { passive: true });
       for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, () => { L.hand = performance.now(); L.glide?.finish(); }, { passive: true });
       // A swipe on an iPad (the person, 12121943ae1e, H4: "chats in h4 keep jimping"): iOS stops a swipe and throws the list back when the
@@ -845,7 +851,16 @@ function sync(c, ctx) {
       const owe = () => { clearTimeout(L.owed); L.owed = setTimeout(() => { if (L.box !== box) return; if (swiping()) return owe(); if (L.stuck && !heldOpen(box)) box.scrollTop = box.scrollHeight; }, 250); };
       L.owe = owe;
       const swiped = () => !!L.mark && L.mark.el.isConnected && box.scrollTop !== L.mark.st && performance.now() - L.hand < 1000 && getComputedStyle(box).overflowAnchor !== "auto";
-      L.ro = new ResizeObserver(() => { if (heldOpen(box)) return; if (!L.stuck) { if (swiping()) L.mark = L.pin ? null : markAt(box); else holdMark(box, swiped()); } else if (swiping()) owe(); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; });
+      L.boxTop = box.offsetTop;
+      L.ro = new ResizeObserver(() => {
+        // the pen's strip came, went or wrapped above the list: at its end it stays at its end, at its very top the first message moves down with it, and between the two holdMark keeps the place
+        const by = box.offsetTop - L.boxTop; L.boxTop += by;
+        // The pen came on over a list somebody's Find had moved off its end: what is on the screen stays. The pen going off doesn't ask: with
+        // it on, a list that grew or got narrower has left its end too, and goes back to it
+        if (by && L.away && L.stuck && penOn() && !heldOpen(box)) { L.stuck = false; L.mark = L.away; }
+        if (penOn()) L.away = null;
+        if (by && !heldOpen(box)) { if (L.stuck) { if (!swiping()) box.scrollTop = box.scrollHeight; } else if (box.scrollTop <= 0) L.mark = L.pin ? null : markAt(box); }
+        if (heldOpen(box)) return; if (!L.stuck) { if (swiping()) L.mark = L.pin ? null : markAt(box); else holdMark(box, swiped()); } else if (swiping()) owe(); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; });
       L.ro.observe(box);
       box.addEventListener("load", () => { if (L.box === box && !heldOpen(box) && L.stuck) { if (swiping()) owe(); else box.scrollTop = box.scrollHeight; } }, true);   // a picture arriving grows the list
       L.near = new Set();
@@ -853,7 +868,8 @@ function sync(c, ctx) {
         for (const e of es) { if (e.isIntersecting) { L.near.add(e.target); refreshHead(e.target); } else L.near.delete(e.target); }
       }, { root: box, rootMargin: "800px 0px" });
     }
-    if (!S.history) L.early0 = true; else if (L.early0) { L.early0 = false; if (L.all && !L.all.length) L.rebuild = true; }   // an empty chat said it was loading: now it can say it is empty
+    const part = !S.history && !S.offline ? "loading" : postsMissing() ? "part" : "all";   // an empty chat says which it is: still loading, a part that didn't load, or no messages
+    if (part !== L.part) { if (L.part && L.all && !L.all.length) L.rebuild = true; L.part = part; }
     const fsig = S.foci ? (S.foci.foci || []).map(f => f.id + ":" + f.name).join() : "";   // a focus chip names its focus: redraw once the foci arrive
     if (fsig !== L.fociSig) { if (L.fociSig !== undefined && L.all && L.all.some(p => p.tags && p.tags.length)) { L.rebuild = true; L.keep = true; } L.fociSig = fsig; }
     const wsig = L.th + ":" + workingIn(L.th);   // Retry shows once the run here ends, which brings no post of its own
@@ -891,7 +907,7 @@ function sync(c, ctx) {
           else if (i < 0 && showMask() !== SHOW.ALL && L.src.includes(p)) { setShow(SHOW.ALL, ctx); return; }
         }
         const held = !el && SH.get(L.th) && SH.get(L.th).wait;   // the messages wait for the one-line rule on a first visit: keep the jump until they are drawn
-        const unread = !p && L.wantTh && !S.history && !(L.hand > L.wantAt);   // a linked message older than the part of the board read first: it lands with the rest, unless the reader has started reading
+        const unread = !p && L.wantTh && (!S.history || postsMissing()) && !(L.hand > L.wantAt);   // a linked message older than the part of the board read first: it lands with the rest, unless the reader has started reading
         if (!held && !unread) { L.jumpTo = null; if (el) flash(box, el); }
       }
       L.mark = L.stuck || L.pin ? null : markAt(box);
@@ -996,7 +1012,7 @@ function searchRows(c, ctx, ws) {
   found.sort((a, b) => a.rest.length - b.rest.length || b.hits.at(-1).t - a.hits.at(-1).t);   // a title or id that holds every search word before a thread that matched only in its posts (ae868, sidebar-sim)
   const all = C.tq.trim();
   return [
-    simpleOn() ? (S.history ? null : { key: "(loading)", dim: true, title: found.length ? "Still loading older messages" : "Nothing yet, still loading older messages" }) : { key: "(everything)", href: href("comms", "~all"), title: "All messages", text: (found.length ? `${plural(total, "match", "matches")} in ${plural(found.length, app() ? "conversation" : "thread")}` : S.history ? "Nothing matches" : "Nothing yet") + (S.history ? "" : ", still loading older messages"), current: c.all, onClick: () => { if (c.all) C.q = all; else C.next = all; ctx.update(); } },
+    simpleOn() ? (postsMissing() ? { key: "(loading)", dim: true, title: found.length ? "Older messages are missing" : PART } : S.history ? null : { key: "(loading)", dim: true, title: found.length ? "Still loading older messages" : "Nothing yet, still loading older messages" }) : { key: "(everything)", href: href("comms", "~all"), title: "All messages", text: (found.length ? `${plural(total, "match", "matches")} in ${plural(found.length, app() ? "conversation" : "thread")}` : postsMissing() ? PART : S.history ? "Nothing matches" : "Nothing yet") + (postsMissing() ? (found.length ? ", older messages missing" : "") : S.history ? "" : ", still loading older messages"), current: c.all, onClick: () => { if (c.all) C.q = all; else C.next = all; ctx.update(); } },
     ...found.map(({ d, hits, rest }) => ({ key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), own: true, meta: ago(hits.at(-1).t).replace(" ago", ""),
       lead: tierLead(d.name), onClick: open(d.name, rest.join(" ")),
       text: rest.length ? [`${hits.length > 1 ? hits.length + " · " : ""}${whoSaid(d.name, hits.at(-1).from)}: `, snippet(hits.at(-1), rest)] : `${d.posts.length} · name matches` })),
@@ -1590,7 +1606,7 @@ export function sideParts(th) {
   const rows = [...mine.slice(0, 5).map(k => { const ks = stand(k); return h("li", { class: "cs-lane", "data-key": "chat:" + k }, standMark(ks), h("button", { type: "button", class: "cs-go", title: "Open this side chat here", onclick: () => openSideChat(k, { main: th }) }, titled(threadTitle(k))), standWord(ks)); }),
     ...cut.map(k => { const ks = stand(k); return h("li", { class: "cs-lane", "data-key": "kid:" + k }, standMark(ks), h("a", { href: threadHref(k), title: standLine(ks) }, titled(threadTitle(k))), standWord(ks)); })];
   const over = n - rows.length, p0 = ((S.threads.get(th) || {}).posts || [])[0];
-  const par = S.history || (p0 && p0.parent) || btwParent(th) ? threadParent(th) : null;   // before the older board is in, the first message held may not be the chat's first, and a parent guessed from it named one of its own side chats
+  const par = allPosts() || (p0 && p0.parent) || btwParent(th) ? threadParent(th) : null;   // before the older board is in, the first message held may not be the chat's first, and a parent guessed from it named one of its own side chats
   const chats = n ? [h("ul", { class: "cs-lanes", "data-key": "lanes" }, rows),
     over > 0 || (kids.length && post) ? h("div", { class: "cs-foot" }, over > 0 ? h("span", { class: "meta" }, `and ${over} more`) : null,
       kids.length && post ? kidsButton(th, { kind: "quiet", title: "Its side conversations, under its row in the list of chats" }) : null) : null] : null;
@@ -2147,7 +2163,7 @@ function mdRuns(xs) {
 }
 /** A line in running text: agents as the app's agent pill (V3 rule: no agent code outside a pill), a #thread as a quiet link (no square), so a sentence doesn't fill with chips. */
 export function lineText(text, { pill = true, topic = true } = {}) {   // pill: false draws an agent code as bold mono in the sentence (the Nov 8 handoff §1.5)
-  if (topic) text = scrub(text);   // ids out first: a step id ("IM-3: …") or a post id is not what the line is about
+  if (topic) text = scrub(plainFact(text));   // ids out first: a step id ("IM-3: …") or a post id is not what the line is about
   const tp = topic ? topicOf(text) : null;
   if (tp) return [h("b", { class: "ln-k" }, tp.key), ...(/^\s/.test(tp.rest) ? [" "] : []), ...lineText(tp.rest.trimStart(), { pill, topic: false })];   // the rest's own space was lost: "Ultra(Jlc quote hifi lite)" (a0ad9)
   if (simpleOn()) return mdRuns([].concat(plainPills(text)));
@@ -2303,6 +2319,10 @@ function homeDaysHere() {
   const sec = homeDaysSec(ps, { update: () => L.ctx && L.ctx.update(), parentOf: threadParent, said: DAYS_SAID }); if (!sec) DAYS_SAID.clear(); return sec;
 }
 /** The projects' blocks, folded under Today and Yesterday, which say what moved; open by itself when neither day has anything. */
+/** The project list couldn't be read again, so the cards are from the last good read: say from when (R9-7). */
+const oldCards = ctx => !fociOld() ? null : h("p", { class: "fmsg", "data-key": "foci-old", "data-tone": "warn", role: "status" },
+  (fociAt() ? (lookA() ? `Couldn't refresh the projects. What you see is from ${stamp(fociAt())}.` : `Couldn't refresh the focuses. What you see is from ${stamp(fociAt())}.`) : lookA() ? "Couldn't refresh the projects." : "Couldn't refresh the focuses."), " ",
+  button("Try now", () => loadFoci(true).then(() => ctx.update()), { kind: "quiet", size: "s" }));
 function homeProjects(days) {
   const cu = homeCatchUp(); if (!cu || !tracksOn()) return cu;
   return h("details", { class: "cm-older-d cm-pjs", "data-key": "projects", open: (C.pjsOpen === undefined ? !days : C.pjsOpen) ? "" : null, ontoggle: (e, d) => { if (e.target === d && d.open !== (C.pjsOpen === undefined ? !days : C.pjsOpen)) C.pjsOpen = d.open; } },
@@ -2556,7 +2576,7 @@ function homeNeeds(ws) {
       onclick: open ? (e, n) => { const from = n._from; n._from = null; if (!e.target.closest("a,button") && !(from && from.closest && from.closest("a,button"))) open(e, n); } : null },
       // A trailing ", in #thread" goes to the meta line, as on the card (V3 handoff point 9), so no pill sits mid-sentence.
       ptag ? h("p", { class: "cm-need-pjl" }, ptag) : null,
-      h("p", { class: "cm-need-q" }, lineText(lf.text, { pill: false })),
+      h("p", { class: "cm-need-q" }, lineText(folds && !shown ? askShort(lf.text, !!due) : lf.text, { pill: false })),   // closed, it starts at what happens (k5615)
       folds ? h("span", { class: "cm-need-due meta", "data-key": "due", "data-asked": due ? null : "" }, due || (asked ? when(asked) : null)) : null,
       // (a line from the project's own summary says its name once, on the tag)
       h("p", { class: "cm-need-m meta" }, dup ? null : h("a", { href: to }, needSource(w)),
@@ -2741,7 +2761,7 @@ function fociGrid(ctx, settled) {
   const hs = S.foci.home_seen, canNew = !!(hs && hs.since), onlyNew = canNew && NEWONLY.on, shown = onlyNew ? fs.filter(f => !f.misc && cardNews(f)) : fs;
   if (!fs.length) return h("p", { class: "meta cm-foci-msg" }, "No focus yet. Agents make one when work has a goal; every conversation is in the list on the left.");
   if (FV.drawn !== view) { FV.drawn = view; store(FOCI_DRAWN_KEY, view); }   // so the next visit's grey stand-in has the same shape
-  return [workBar(S.foci.activity), h("div", { class: "sec-h cm-foci-h", "data-key": "foci-h" }, h("h2", { class: "sec-t" }, "Focuses"), h("span", { class: "sec-n" }, String(fs.filter(f => !f.misc).length)), fociNews(fs), canNew ? newOnlyPick(ctx) : null, fociPick(view, ctx)),
+  return [workBar(S.foci.activity), oldCards(ctx), h("div", { class: "sec-h cm-foci-h", "data-key": "foci-h" }, h("h2", { class: "sec-t" }, "Focuses"), h("span", { class: "sec-n" }, String(fs.filter(f => !f.misc).length)), fociNews(fs), canNew ? newOnlyPick(ctx) : null, fociPick(view, ctx)),
     onlyNew && !shown.length && !looseShown(true).length ? h("p", { class: "cm-foci-none", "data-key": "foci-none", role: "status" }, "Nothing new since you last looked, ", when(hs.since * 1e3, "t"), ".")
     : list ? h("div", { class: "cm-foci", "data-key": "foci", "data-view": "list", "data-new-only": onlyNew ? "" : null, style: room }, fociTold(ctx), fociList(shown, onlyNew))
       : h("div", { class: "cm-foci", "data-key": "foci", "data-new-only": onlyNew ? "" : null, style: room }, shown.map(f => focusCard(f, ctx, onlyNew)))];
@@ -2792,14 +2812,14 @@ function homePane(ctx) {
   const kn = lookA() ? needsKinds() : null;
   const heads = kn && (n ? [kn.blocked ? h("a", { href: "#yours/waits" }, `${kn.blocked} blocked on you`) : null, kn.blocked && kn.thoughts ? h("span", { "aria-hidden": "true" }, "\u00b7") : null,
     kn.thoughts ? h("a", { href: "#yours/thoughts" }, kn.thoughts === 1 ? "1 wants your thoughts" : `${kn.thoughts} want your thoughts`) : null] : h("span", null, "Nothing new is blocked on you"));
-  const line = n || sp.older ? [heads || h("span", null, waits), all] : simpleOn() || S.live.signin?.length ? null : IB.unread ? "No agent is waiting on you" : "Nothing needs you";
+  const line = n || sp.older ? [heads || h("span", null, waits), all] : simpleOn() || S.live.signin?.length || postsMissing() ? null : IB.unread ? "No agent is waiting on you" : "Nothing needs you";   // with a part of the messages missing it can't tell
   const la = digest && lookA(), days = la && settled && S.foci !== undefined ? homeDaysHere() : null;
   return h("div", { class: "cm-home", "data-key": "home" },
     w ? h("div", { class: "cm-new", "data-key": "new" },
       h("h1", { class: "cm-home-t" }, "What do you want done?"),
       !room && !hiveStopped() ? h("p", { class: "cm-home-warn", "data-tone": "limited", role: "status" }, statusDot("limited"), simpleOn() ? "Your Hive has used up its allowance for now, so new work waits until it comes back." : (((S.app && S.app.setup && S.app.setup.logins) || []).some(l => l.signed_in) ? "Every Claude account is past its usage line, so new work waits until there's room. See Usage." : "No Claude account is signed in yet. Sign in under Settings > Accounts so new work can start.")) : null,
       composer({ thread: null, update: ctx.update, place: "home", autofocus: arrived && (cv.open || (cv.list ? false : arrived)) }),   // true takes the focus whatever holds it (New chat); arrived only from a page nobody has touched since (composer.js arriveIn)
-      !n && !local.length && ![...S.threads.values()].some(d => d.posts.some(p => p.from === "person")) ? firstJobs() : null,
+      !n && !local.length && allPosts() && ![...S.threads.values()].some(d => d.posts.some(p => p.from === "person")) ? firstJobs() : null,
       local.some(it => it.state !== "failed") ? closeLine() : null,
       local.length ? h("div", { class: "cm-out", "data-key": "out" }, local.map(it => localMessage(it, outActions))) : null) : null,
     settled ? null : waitsHeld(waitsPx),
@@ -2812,7 +2832,7 @@ function homePane(ctx) {
     settled ? homeTip() : null,
     digest && settled ? awayLine() : null,
     digest && settled && !lookA() ? homeFinished() : null,
-    digest && lookA() ? [settled && S.foci && !S.foci.failed ? workBar(S.foci.activity) : null, settled && S.foci !== undefined ? homeProjects(days) : catchUpHeld()] : fociGrid(ctx, settled),
+    digest && lookA() ? [settled && S.foci && !S.foci.failed ? workBar(S.foci.activity) : null, settled ? oldCards(ctx) : null, settled && S.foci !== undefined ? homeProjects(days) : catchUpHeld()] : fociGrid(ctx, settled),
     digest && settled ? homeMoved() : null,   // with the rest: drawn before them, the catch-up pushed it (and the phone list) down when it landed
     settled ? phoneList(days ? DAYS_SAID : new Set()) : null);   // the phone's first load drew the list at once, then moved it a screen down under what waits and the catch-up (2026-11-30)
 }

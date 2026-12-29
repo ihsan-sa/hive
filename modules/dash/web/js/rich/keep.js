@@ -135,5 +135,9 @@ function standIn(start, CAP, KEYS, KEY_MAX, BURST) {
   });
   Object.defineProperty(window, "localStorage", { value: s, configurable: true });
 }
+const script = from => `<script>(${standIn})(${JSON.stringify(from).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")},${CAP},${KEYS},${KEY_MAX},${BURST})<\/script>`;
 /** The script that gives a frame its localStorage, holding what `key` kept. No key, no stand-in: the page sees that nothing is kept. */
-export const keepScript = key => key ? `<script>(${standIn})(${JSON.stringify(kept(key)).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")},${CAP},${KEYS},${KEY_MAX},${BURST})<\/script>` : "";
+export const keepScript = key => key ? script(kept(key)) : "";
+/** For a page kept nowhere (a share link, a tab of its own, every message): one that first reads localStorage with no `try` around it would stop dead there, so it gets
+    one that lasts while the page is open. One with a `try` still sees that nothing is kept, and says so. */
+export const looseScript = code => { const i = code.search(/\blocalStorage\b/); return i >= 0 && !/\btry\b/.test(code.slice(Math.max(0, i - 120), i)) ? script({}) : ""; };

@@ -59,6 +59,10 @@ const SELF = {
   "Your signed No was sent.": "Votre Non signé a été envoyé.",
   "Your signed Yes was sent. The request closes once it's read.": "Votre Oui signé a été envoyé. La demande se ferme dès qu'il est lu.",
   __patterns: [
+    [/^(\d+) match(?:es)? in (\d+) (conversation|thread)s?(, older messages missing|, still loading older messages)?$/, (_, n, m, w, x) => `${n} ${n === "1" ? "résultat" : "résultats"} dans ${m} ${w === "thread" ? (m === "1" ? "fil" : "fils") : m === "1" ? "conversation" : "conversations"}` + (!x ? "" : x === ", older messages missing" ? ", il manque des messages plus anciens" : ", les anciens messages se chargent encore")],   // the search list's first row (views/comms.js)
+    [/^Older messages didn't load, so anything from before (.+) may be missing here\.$/, "Les anciens messages ne se sont pas chargés : ce qui date d'avant $1 peut manquer ici."],
+    [/^Couldn't refresh the (projects|focuses)\. What you see is from (.+)\.$/, (_, w, t) => `${w === "projects" ? "Impossible d'actualiser les projets." : "Impossible d'actualiser les priorités."} Ce qui s'affiche date de ${t}.`],
+    [/^Showing the ones since (.+)\. Trying again every few minutes\.$/, "Affichage de ceux reçus depuis $1. Nouvel essai toutes les quelques minutes."],
     [/^(1) job running$/, "$1 tâche en cours"],
     [/^(\d+) jobs running$/, "$1 tâches en cours"],
     [/^(1) job running: show them$/, "$1 tâche en cours: l'afficher"],
@@ -80,5 +84,13 @@ const SELF = {
   "Your requests on hold": "Vos demandes en attente",
   "Nothing new is blocked on you": "Rien de nouveau n'est bloqué par vous",
   "1 wants your thoughts": "1 veut votre avis",
+  // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7
+  "Nothing in the messages that loaded. The older ones are missing.": "Rien dans les messages chargés. Les plus anciens manquent.",
+  "Older messages are missing": "Il manque des messages plus anciens",
+  "Older messages didn't load.": "Les anciens messages ne se sont pas chargés.",
+  "Older activity didn't load.": "L'activité plus ancienne ne s'est pas chargée.",
+  "Trying again every few minutes.": "Nouvel essai toutes les quelques minutes.",
+  "Couldn't refresh the projects.": "Impossible d'actualiser les projets.",
+  "Couldn't refresh the focuses.": "Impossible d'actualiser les priorités.",
 };
 export default SELF;

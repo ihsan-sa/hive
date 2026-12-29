@@ -4,6 +4,42 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-29
+
+- Searching inside your files is faster, because the app no longer opens pictures, PDFs and zips to look for lines of text. On a Hive with many of them it often gave up before it was done. Search also finds a file by its name again when your Hive holds more than 40,000 project files.
+- In the list of what waits on you, a closed row starts with what happens. The date is at the right of the row, and the whole sentence is there when you open it.
+- When you hide the drawings in a chat and show them again, a note under a message now stays inside its bubble.
+- On an iPad, the whiteboard no longer moves a pixel sideways when you close it and open it again.
+- The whiteboard stays where it was when you turn your iPad or change the size of the window. Near the end of the paper it could jump.
+- When your product needs a second order, such as a printed case, the agent now attaches each file by itself and lists the choices in the order the shop's page asks for them. When it tells you to open Orders, the word is a link.
+- The order card for a case now has a Save button for each file the shop asks for, so you don't have to look for them in the chat.
+- A board order with a program file no longer fills a cart when your Hive's JLCPCB module is too old to send the program. The card offers the update first.
+- The Orders page only mentions Link if you have paid for something through it.
+- In the simple view, the panel beside a chat now uses plain names, such as "Circuit board" and "Where it ships". In every view, files a compiler left behind are no longer listed as 3D models.
+- When an agent changes something it told you about your product, it now says what changed and why. It turns US prices into your money before it adds them up, and tells you with the price what the checkout adds and at what amount to stop. The order card shows that amount too, and the chat writes dollars the way the card does.
+- The meals tool now knows the Latin names of common fish and shellfish, so a label that lists one of them is flagged for a fish or shellfish allergy.
+- When you pick a shop for a purchase, a reply like "-1" no longer counts as option 1. You get asked again.
+- With one Claude account, Usage now says so when agents wait for its 5-hour limit. It used to blame the week's limit.
+- A chart with four lines now shows them all in one panel, and lines with the same unit share one scale. Small amounts read $0.30 instead of $300m.
+- An agent now hears it when a chart or diagram in its reply won't draw, so it can fix it before you see it.
+- Some pages made in a chat couldn't be read in dark mode. They can now.
+- A shared page that saves what you type no longer stops working when someone opens the link.
+- Every file in a chat, its side panel and Outputs now says what it is in plain words, such as "Circuit board", "Parts list" or "Factory files". Each kind has its own small drawing, and boards, schematics and 3D parts show a picture of themselves.
+- Files, Knowledge, Documents, project pages, mail and the message box now say what each file is too, with the same words and drawings. Files has a new column for it, called Kind.
+- The menu under a file's name no longer closes by itself when the file finishes loading.
+- On a message taller than the screen, Reply, Copy and the three dots now stay where you can see them, and so does the menu they open.
+- You can fold a long message again after you open it. The app no longer hides a few lines in the middle of a message behind a button.
+- Notices about background jobs no longer show up as messages in a chat.
+- Kelvin, the optional program that draws your boards faster, now also starts on Rocky Linux 9. Your Hive still doesn't install it for you: ask an agent to fetch it.
+- The "while you were away" note counts each job once, by how its last run ended. A run that was cut off and goes on later, or that you stopped, no longer counts as finished.
+- When a chat's side panel can't read what its agents were told, it keeps the last numbers and says when it read them. It tries again by itself.
+- A simulation that redraws while you have it open keeps the numbers beside your cursors.
+- On the new page, a comment on a design goes to the agent who last changed that design.
+- When you tap Pen in a chat on an iPad held upright, the row of pens and buttons no longer covers the first message or the top of the chat.
+- In a narrow window, the pen's colours no longer stick out over the top of the chat.
+- A board that was saved but never committed to git now has its own row on its project's page. It says "not committed" when you open it.
+- After you click Done on the whiteboard with a mouse, the chat list no longer slides out over the page.
+
 ## Studying: one exam sheet, 2026-12-28
 
 - The study tool can now make one exam sheet for the whole course, sized to the paper you may bring, with the page for each formula. When it is too long to fit, it tells you which lines to cut.
@@ -27,6 +63,9 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - The totals on **Agents** and **Hive** now fill in as soon as the usage figures arrive. Before, a slow connection could leave them far too low until something new happened.
 - When an agent saves a web search to a `.json` file or pipes it into a JSON reader, it now gets JSON even if it forgot to ask for it. Before, those searches were lost. This works on Linux, also when the reader is started as `python3 -Ic`.
 - A search run from a script with a time limit now gives the results it has before the time runs out.
+- Design comments: when two people edit the same comment, the later Save no longer wipes out the other text without a word. You see their text and choose. That also holds for a half-written edit you come back to.
+- A limited sign-in can read design comments but no longer write them, and a view-only sign-in sees a plain sentence there instead of an error.
+- When a simulation breaks a limit, its result now names the limit and the value, and the line wraps on a phone. Before, it only said "violations".
 - Checking a list of people with a time limit now keeps the rows it checked before the time ran out, and marks the rest as unchecked. Before, all of it was lost.
 - When an agent writes a document's name without its folder, such as `report.pdf`, you can now open it from the message, as long as the agent's recent commands point to exactly one such file. This covers Markdown, PDF, CSV, text and HTML files.
 - A web search now leaves out Bing's pages when none of them has a word of what was searched, and says how many it left out. Before, a search for a chip could come back with Gmail help pages.
@@ -53,10 +92,13 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - Flow shows what the work cost even when the usage figures come in late.
 - On a computer, **Blocked on you** is one short list: a line for each ask, with its date. Click a line to open it and answer there.
 - A chat you open says it's loading until its messages arrive. Before, it could say "No messages yet." for a few seconds.
+- The tutor's small red "something is missing here" mark now ends clear of the next line you wrote. Before, on closely written lines, it nearly touched that line and looked as if it belonged to it.
 - When the tutor's first answer on a sheet has two to five marks and they missed your lines, they now move beside them, also while the tutor is still writing. Before, a tick could stand on empty paper. A single misplaced tick still stays where it is.
 - Pressing Ctrl-C while the installer sets up the new account now stops all of it. Before, part of it ran on unseen, and running the line again could collide with it. Run the same line again and it carries on.
 - The installer now fetches `ssh-keygen` on a computer that has none, such as a fresh openSUSE. Without it, updates and modules couldn't be checked, so neither could be added.
 - The card of a filled cart now says that a separate case's price has its shipping and tax in it, that it isn't known yet when the factory charges for baking parts, and when to press **Fill it again**.
+- When your Claude account is used up, the banner now names the account, says when agents start again and what happens to a message you send meanwhile, and has a button to add another account.
+- The card of a board order now keeps the terms written for the factory in a closed list. The card also says how the factory bills loading the program and drying the parts, and the case's card only says that its price is in the board's total when it is.
 
 ## Knowledge is called Memory now, 2026-12-27
 

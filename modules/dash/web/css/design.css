@@ -114,6 +114,8 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn-dock[data-few]:not(:has(.m3d-morew))>.dgn-add:is(:hover,[aria-pressed=true]){background:linear-gradient(var(--hover),var(--hover)),var(--surface)}
 .dgn[data-narrow] .dgn-dock>.m3d-v,.dgn-dock[data-few]>.m3d-v{display:none}
 .dgn[data-narrow] .m3d-vrow,.dgn-dock[data-few] .m3d-vrow{display:flex;flex-wrap:wrap;gap:var(--s1)}
+.dgn-dock[data-least]>.m3d-lift{display:none}
+.dgn-dock[data-least] .m3d-mvrow{display:flex}
 .dgn .m3d-state{top:var(--gap);left:var(--gap)}
 .cad-body:has(>.rv:not([hidden])) .m3d-state{top:64px}
 .dgn .m3d-card,.dgn .m3d-tree:not([hidden])~.m3d-card{left:var(--gap);bottom:64px;max-width:calc(100% - 24px);gap:4px;padding:10px 12px;border:0;border-radius:var(--r-l);box-shadow:var(--card);font-size:var(--fs-small)}
@@ -173,9 +175,13 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .dgn-mrow:hover{background:var(--tint)}
 .dgn-mrow svg{flex:none;width:16px;height:16px;color:var(--ink-3)}
 .dgn-mrow>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dgn-mrow>.dgn-w{flex:none;margin-left:auto}
 .dgn-docs{margin-top:16px}
 .dgn-docs .dgn-mrow>span:first-of-type{flex:0 1 auto}
 .dgn-docs .dgn-mrow>.dgn-dir{flex:1 5 0}
+.dgn-docs .dgn-mrow>.dgn-w{margin-left:0}
+.dgn-w+.dgn-dir{margin-left:-4px}
+.dgn-w+.dgn-dir:not(:empty)::before{content:"\B7\20"}
 .dgn-docs .dgn-mrow>time{flex:none;color:var(--ink-3)}
 .dgn-docs summary{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 8px;border-radius:var(--r-m);font-size:var(--fs-small);cursor:pointer}
 .dgn-docs summary::before{content:"\203A";flex:none;width:16px;text-align:center;color:var(--ink-3)}
@@ -187,6 +193,7 @@ b.dgn-nm{padding:0 8px;font-size:var(--fs-title);font-weight:var(--w-bold)}
 .pv-res>div{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .pv-res h3{margin:0;flex:1}
 .pv-res{margin-bottom:16px}
+.pv-res pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .dgn-docs .dgn-mrow[disabled]{color:var(--ink-3);cursor:default;background:none}
 
 /* layers */

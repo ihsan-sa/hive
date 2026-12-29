@@ -12,9 +12,11 @@ agents to read instead, and warns when a brief names a stale checkout.
   srcfresh.py refresh [--dry]               fetch each registered repo; reset its fresh worktree (only with refresh_on)
 
 Registry and switch: ~/.config/hive/srcfresh.json {"refresh_on": false, "worktrees": [{"repo", "path", "remote", "branch"}],
-"canonical": {"projects/X": "remote/branch"}}. Paths are from home. refresh resets only worktrees this tool made (it leaves
+"canonical": {"projects/X": "remote/branch"}, "fetch_origins": false}. Paths are from home. With fetch_origins on, refresh also
+fetches every other GitHub repo that is the origin of a project, so what was merged there is known here; it moves no files. refresh resets only worktrees this tool made (it leaves
 a srcfresh-owned mark in the worktree's git dir), and only while refresh_on is true: core's timers run the working tree."""
-import json, os, re, sys, time
+import json, os, re, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent))   # the timer runs this with -I, which leaves the script's folder out
@@ -279,18 +281,63 @@ def ensure(repo, path, remote=None, branch=None):
     print(f"{path}: read-only worktree of {rel(top)} at {ref} ({git(wt, 'rev-parse', '--short', 'HEAD')})")
 
 
+EVERY = 25 * 60   # the timer comes by every 15 minutes, so each origin is fetched on every second round
+
+
+def origins():
+    """{GitHub repo: the clone under ~/projects to fetch it in}. Their settings are read as text: ~/projects holds hundreds of worktrees, and those
+    share the .git of a clone that is listed too. Of several clones, the one named like the repo, else the shortest name."""
+    out = {}
+    for d in sorted((H / "projects").glob("*/.git/config"), key=lambda p: (len(p.parts[-3]), p.parts[-3])):
+        try: m = re.search(r'^\[remote "origin"\]\n(?:[ \t].*\n)*?[ \t]+url *= *(\S+)', d.read_text(errors="replace"), re.M)
+        except OSError: continue
+        u = norm_url(m[1]) if m else ""
+        if u.startswith("github.com/") and (u not in out or d.parts[-3].lower() == u.rsplit("/", 1)[-1]): out[u] = d.parent.parent
+    return out
+
+
+def refused(url):
+    """Is it on a list of GitHub orgs this computer may not touch? A list that can't be read, or a check that fails, counts as yes."""
+    import cloud
+    for f in cloud.DENY:
+        try: f.open().close()
+        except (FileNotFoundError, NotADirectoryError): continue
+        except OSError: return True
+        try: r = subprocess.run([str(Path(__file__).resolve().parent / "bin/cc-github-deny"), "check", "https://" + url], env={**os.environ, "CC_GITHUB_DENY": str(f)}, capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError): return True
+        if r.returncode: return True
+    return False
+
+
+def fetch_origins(was, done=(), dry=False):
+    """Fetch the origins that are due: {repo: {in, checked, fetch_ok}}. Only what git knows of the remote changes, no branch and no file. DONE: fetched
+    in this round already. One that fails is said, and tried again at its next turn."""
+    now = int(time.time()); all_ = origins(); st = {u: v for u, v in was.items() if u in all_}
+    for u in done:
+        if u in all_: st[u] = {"in": rel(all_[u]), "checked": now, "fetch_ok": True}
+    due = [u for u in all_ if now - st.get(u, {}).get("checked", 0) >= EVERY and not refused(u)]
+    if dry: print("\n".join(f"would fetch {u} in {rel(all_[u])}" for u in due)); return was
+    def one(u): return u, git(all_[u], "-c", "gc.auto=0", "fetch", "--quiet", "--no-recurse-submodules", "origin", timeout=120) is not None
+    with ThreadPoolExecutor(4) as ex:
+        for u, ok in ex.map(one, due):
+            st[u] = {"in": rel(all_[u]), "checked": now, "fetch_ok": ok}
+            if not ok: print(f"{u}: could not be fetched in {rel(all_[u])}", file=sys.stderr)
+    return st
+
+
 def refresh(dry=False):
     """Fetch each registered repo, then move its fresh worktree to the remote branch tip. The reset and clean run only on a
     worktree this tool made, and only while refresh_on is true (otherwise it says what it would do)."""
     c = conf(); on = bool(c.get("refresh_on")) and not dry
-    if c.get("worktrees") and boxed(): print("srcfresh: the sandbox is on, and with it git only reads the projects: nothing refreshed", file=sys.stderr); return 0   # a setting, not a failure: the timer's next step still runs
+    if (c.get("worktrees") or c.get("fetch_origins")) and boxed(): print("srcfresh: the sandbox is on, and with it git only reads the projects: nothing refreshed", file=sys.stderr); return 0   # a setting, not a failure: the timer's next step still runs
     st = {}
     try: st = json.loads(STATE.read_text())
     except (OSError, ValueError): pass
-    bad = 0
+    bad, done = 0, set()
     for w in c.get("worktrees") or []:
         top, wt, ref = H / w["repo"], H / w["path"], f"{w['remote']}/{w['branch']}"
         ok = fetch(top, w["remote"])
+        if ok: done.add(norm_url(git(top, "remote", "get-url", w["remote"]) or ""))
         tip = git(top, "rev-parse", "--short", f"refs/remotes/{ref}")   # refs/remotes: a local branch or tag named like it cannot shadow it
         cur = git(wt, "rev-parse", "--short", "HEAD") if wt.exists() else None
         row = {"ref": ref, "tip": tip, "fetch_ok": ok, "checked": int(time.time()), "head": cur}
@@ -311,6 +358,7 @@ def refresh(dry=False):
             if row["head"] != tip: print(f"{w['path']}: refresh failed (at {row['head']}, want {tip})", file=sys.stderr); bad += 1
             else: print(f"{w['path']}: {cur} -> {tip}"); row["moved"] = int(time.time())
         st[w["path"]] = {**st.get(w["path"], {}), **row}
+    if c.get("fetch_origins"): st["origins"] = fetch_origins(st.get("origins") or {}, done, dry)
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(st, indent=1) + "\n")
     return bad

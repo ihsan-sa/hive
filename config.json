@@ -44,5 +44,6 @@
   "shapes": "on",
   "usage-estimate": "on",
   "profile-quiet": "on",
-  "order-ending": "on"
+  "order-ending": "on",
+  "draw_check": "refuse"
 }

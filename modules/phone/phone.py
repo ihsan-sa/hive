@@ -626,11 +626,11 @@ def kept_part(ask, n):
     except (KeyError, ValueError): return 0.0, 0.0
     return (min(120.0, ago), min(n, long)) if 0 < long <= ago and long < 60 else (0.0, 0.0)
 
-def tapped(a, channel, seen):
-    """Where in a the question is that somebody sent with a tap, (from, to) in s, or None (see speaker.near)."""
+def tapped(a, channel, seen, last=False):
+    """Where in a the question is that somebody sent with a tap, (from, to) in s, or None (see speaker.near). last: the last place speaker.span finds them."""
     try:
         import speaker
-        return speaker.near(a, speaker.refs().get(channel), seen)
+        ref = speaker.refs().get(channel); return speaker.span(a, ref, seen, last=True) if last else speaker.near(a, ref, seen)
     except Exception as e:
         print(f"phone: could not look for the tapped question: {e}", flush=True); return None
 
@@ -651,6 +651,7 @@ def stt(pcm16k, partial=False, channel="browser", info=None, call=None, seen=Non
     st, _ = models()
     if partial and _mlock.locked(): return None   # before the work below, not after it
     clean = isolate(a, PRE) if PRE != "base" else a   # before the mask: isolate learns the room from the quietest frames, and muted ones would fool it
+    whole = a, clean
     if seen is not None:
         own = own_span(a, channel, call, seen); info["own"] = own
         # people talking: the page ended the turn on the asker's voice, or it is still open a second after they were done. Keep only their
@@ -667,8 +668,13 @@ def stt(pcm16k, partial=False, channel="browser", info=None, call=None, seen=Non
         g = None
         if tap: info["tap"] = False
         hit = tapped(a, channel, seen) if tap and info.get("own") == () else None
+        if not hit:
+            g = voice_gain(a, channel, info, call=call, clean=clean)
+            # After a tap the search above has the last word: it found them in a second of sound. The mask takes the mean over pieces of up to 3 s, where a short
+            # question is mostly the room, and lost 4 of 40. Only the last place they were found: from the first to the last can be half a minute of
+            # other people (projects/study-call/tapdrop-1229, tapdrop-review-1229)
+            if tap and info.get("own") and info.get("not_person") and (hit := tapped(whole[0], channel, seen, last=True)): a, clean = whole; del info["not_person"]; info.pop("kept", None)
         if hit: i = int(hit[0] * 16000); a = a[i:int(hit[1] * 16000)]; clean = clean[i:i + len(a)]; info["tap"] = True; info["at"] = hit
-        else: g = voice_gain(a, channel, info, call=call, clean=clean)
         if tap and info.get("not_person"): print(f"phone: {channel} tap, {len(a) / 16000:.1f}s with nobody we know in it", flush=True); return ""
     if info.get("not_person") and len(a) > 16000 * DROP_HEAR:   # its words go nowhere but the log, and the next question would wait for them
         print(f"phone: {channel} turn {len(a) / 16000:.1f}s is not the enrolled voice, dropped unheard", flush=True); return ""
@@ -1106,7 +1112,7 @@ class Call:
         self.parts = False       # the page can play a line's sound in two parts (say); one that hasn't reloaded can't
         self.study = False       # a study call (study.py): the brain watches the board; no summon, transfer or keep_turn
         self.mode = "voice"      # study call: voice / card / quiet (DESIGN 4)
-        self.chat = ""           # study call: the last posts of the chat it was started from, for the tutor (study.CHAT_NOTE)
+        self.chat = ""           # study call: the chat it was started from as `hive read` prints it now (chat_watch), for the tutor (study.CHAT_NOTE)
         self.key = None          # study call: the per-call key every route of it needs (?k=)
         self.said_at = 0.0       # the last line spoken aloud
         self.polled_at = time.time()   # study call: the page's last events poll; a closed tab stops polling (reaper)
@@ -1600,11 +1606,11 @@ class Call:
                 "partial": self.partial, "lines": self.lines[-50:]}
 
 
-def recent_posts(thread, n=10):
+def recent_posts(thread, n=10, room=6000):
     """The thread's last posts for an agent that has just picked up, so it needn't look them up while the person waits."""
     try: r = subprocess.run(["hive", "read", "--thread", thread], text=True, timeout=10, capture_output=True)
     except (OSError, subprocess.SubprocessError): return "(couldn't be read)"
-    return r.stdout.strip()[-6000:] or "(empty)"
+    return r.stdout.strip()[-room:] or "(empty)"
 
 
 def brain_for(call, name, first):
@@ -1642,6 +1648,28 @@ def start_call(ring_id=None, to=None, quiet=False, thread=None, limited=False, e
     return c
 
 
+CHAT_EVERY_S = 2   # how often a study call looks whether its chat has a new post
+
+
+def chat_watch(c, thread):
+    """Keeps Call.chat, the chat a study call was started from, as it stands now (what `hive read` prints): a question set during the call is the one they are
+    on (projects/study-call/eval.md, 2026-12-29). Only what was added to the board file is looked at, and `hive read` runs when a post of this chat is in it."""
+    board, mine, at = HOME / "board.jsonl", re.compile(rb'"thread":\s*' + re.escape(json.dumps(thread).encode())), -1
+    while not c.ended:
+        try:
+            size = board.stat().st_size; new = b""
+            if 0 <= at < size:
+                with open(board, "rb") as f: f.seek(at); new = f.read()
+                new = new[:new.rfind(b"\n") + 1]; size = at + len(new)   # half a line is looked at next time
+            if at < 0 or size < at or mine.search(new):
+                raw = recent_posts(thread, room=60000)   # a drawing in a post is left out after this cut (study.chat_posts)
+                if raw != "(couldn't be read)": c.chat, at = raw, size
+            else: at = size
+        except OSError:   # no board file here: read once
+            if at < 0: c.chat, at = recent_posts(thread, room=60000), 0
+        time.sleep(CHAT_EVERY_S)
+
+
 def start_study(quiet=False, thread=None):
     """A study call (projects/study-call/DESIGN.md): the brain is a StudyBrain on the login with the most room, nobody is summoned.
     Raises study.NoLogin when no login has room."""
@@ -1652,7 +1680,7 @@ def start_study(quiet=False, thread=None):
         older = [o for o in CALLS.values() if o.study and not o.ended]
         CALLS[c.id] = c
     for o in older: o.end("a new study call started")   # one live tutor at a time: a second tab or a lost page doesn't keep one running
-    if thread: threading.Thread(target=lambda: setattr(c, "chat", study.chat_posts(recent_posts(thread))), daemon=True).start()   # read beside the call: the tutor gets it with its next look
+    if thread: threading.Thread(target=chat_watch, args=(c, thread), daemon=True).start()   # read beside the call: the tutor gets it with its next look
     c.state = "talking"
     c.emit("connected", agent=c.agent, study=True)
     print(f"phone: study call {c.id} on {Path(c.brain.login).name}", flush=True)

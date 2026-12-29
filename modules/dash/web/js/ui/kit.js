@@ -4,6 +4,7 @@ import { href } from "../core/router.js";
 import { status as st } from "../core/status.js";
 import { labelCodes } from "../core/model.js";
 import { icon } from "./icons.js";
+import { kindIcon } from "./filekind.js";
 import { showTip, hideTip } from "./tip.js";
 import { forget as forgetKept } from "../core/offline.js";
 import { S } from "../core/store.js";
@@ -300,6 +301,18 @@ export const blocks = (...kids) => h("div", { class: "blks" }, kids);
 export function cmd(text) {
   return h("div", { class: "cmd" }, h("code", null, text),
     button("Copy", (e, b) => { navigator.clipboard?.writeText(text).then(() => { b.textContent = tr("Copied"); setTimeout(() => (b.textContent = tr("Copy")), 1200); }); }, { size: "s" }));
+}
+
+/** The tile in front of a file's name: a small picture of the file, or the drawing of its kind (filekind.js). of: a kind, or an icon for what is no file. */
+export const fileTile = (of, pic) => h("b", { class: "fk-t", "aria-hidden": "true", "data-pic": pic ? "" : null }, pic ? h("img", { src: pic, alt: "", draggable: "false" }) : of.nodeType ? of : kindIcon(of));
+/** A file's name that is cut in its middle and keeps its ending: "wombat-no….md", not "wombat-notes.…" (.pf-st, .pf-ext in components.css). Inline, not flex:
+ *  flex items would put a line break in the name's text. --e is the room its ending needs, letter by letter as the app's font draws them (drive_file_kinds measures it). */
+const AZ = "58 63 59 63 60 39 63 62 27 27 57 30 91 62 61 63 63 40 55 36 62 59 84 57 59 57".split(" ");   // a to z in Inter at weight 600, hundredths of an em
+const wide = c => (AZ[c.charCodeAt(0) - 97] || (c === "." ? 27 : c === "_" ? 47 : /[MW]/.test(c) ? 104 : /[A-Z]/.test(c) ? 78 : c < "\x7f" ? 65 : 100)) / 100;
+export function fileName(name) {
+  const n = String(name || ""), at = n.lastIndexOf("."), end = n.slice(at);
+  if (at < 1 || end.length < 2 || end.length > 11 || end.includes(" ")) return [h("span", { class: "pf-st" }, lit(n))];
+  return [h("span", { class: "pf-st", style: `--e:${[...end].reduce((w, c) => w + wide(c), 0).toFixed(2)}em` }, lit(n.slice(0, at))), h("span", { class: "pf-ext" }, lit(end))];
 }
 
 /** Toolbar: a row of filters and controls above a list or a canvas. */

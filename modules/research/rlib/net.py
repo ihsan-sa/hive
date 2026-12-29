@@ -1,5 +1,5 @@
 """Getting bytes: refuses local addresses and blocked GitHub orgs, is polite per host, and never hides a block."""
-import contextlib, http.client, ipaddress, os, re, select, shutil, socket, socketserver, subprocess, tempfile, threading, time, unicodedata, posixpath, urllib.error, urllib.parse, urllib.request, zlib
+import contextlib, http.client, ipaddress, json, os, re, select, shutil, socket, socketserver, subprocess, tempfile, threading, time, unicodedata, posixpath, urllib.error, urllib.parse, urllib.request, zlib
 from pathlib import Path
 
 UA = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
@@ -415,6 +415,9 @@ def _throwaway_profile():
     """A temporary profile folder. Chrome's helpers can still be writing as it exits, so removal retries and a leftover never ends a run."""
     prof = tempfile.mkdtemp(prefix="research-chrome-")
     try:
+        # A link that answers with a file was saved in the person's own Downloads. Chrome saves nothing now; should a later one ignore that, the file lands in here and goes with the folder.
+        os.mkdir(os.path.join(prof, "Default"))
+        with open(os.path.join(prof, "Default", "Preferences"), "w") as f: json.dump({"download_restrictions": 3, "download": {"default_directory": os.path.join(prof, "saved")}}, f)
         yield prof
     finally:
         for _ in range(4):

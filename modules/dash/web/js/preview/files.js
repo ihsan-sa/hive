@@ -2,11 +2,12 @@
 // first, from the posts, so folded and older messages count), then a project's folder you browse. A click opens the file in the same preview; All files in its header comes back here, to the
 // folder you were in. Folders come from the Knowledge API (/api/kb/open, under the "files" right), so a project file is read
 // the way Knowledge reads it: redacted text, images as images, nothing run.
-import { h, tr } from "../core/dom.js";
+import { h, tr, lit, join } from "../core/dom.js";
 import { S, can, said, jget, subscribe } from "../core/store.js";
 import { KB_API } from "../ui/kbapi.js";
-import { button, icon } from "../ui/kit.js";
-import { threadShelf, shelfOpens, shelfThread, kindOf, badgeOf, keyOf, isDesign, maybeDesign, filesClosedByHand, openFiles, headEnd, panelLink } from "../ui/preview.js";
+import { button, icon, fileTile, fileName } from "../ui/kit.js";
+import { FOLDER, DOCUMENT } from "../ui/filekind.js";
+import { threadShelf, shelfOpens, shelfThread, whatIs, keyOf, isDesign, maybeDesign, filesClosedByHand, openFiles, headEnd, panelLink } from "../ui/preview.js";
 import { designMeta } from "../ui/designmeta.js";
 import { fix } from "../core/format.js";
 import { agentLabel, inConversation } from "../core/model.js";
@@ -25,13 +26,12 @@ const fsize = n => (n == null ? "" : n < 1024 ? n + " B" : n < 1048576 ? (n / 10
 // The sender as the messages name them: "the agent", "Agent B", never a code like a1b2c.
 const who = f => (f.from ? (f.from === "person" ? "you" : inConversation(shelfThread(), () => agentLabel(f.from))) : "");
 
-// A long name is cut in its stem and keeps its ending: "wombat-no….md", not "wombat-notes.…" (design re-check 12-10, 8).
-const nameParts = n => { const m = /^(.+?)(\.[A-Za-z0-9]{1,6})$/.exec(n); return m ? [h("span", { class: "pf-st", style: `--e:${m[2].length + 1}ch` }, m[1]), h("span", { class: "pf-ext" }, m[2])] : [h("span", { class: "pf-st" }, n)]; };   // inline, not flex: flex items would put a line break in the name's text
-function row(name, sub, badge, kind, onclick, cls) {
-  name = name || "Untitled file";
+// A row: its tile, the name (cut in its middle when it's long, kit.js fileName), and what it is with more about it.
+const says = parts => h("span", { class: "meta" }, join(parts.filter(Boolean), " · "));
+function row(name, what, more, onclick, cls) {
+  name = name || tr("Untitled file");
   return h("button", { type: "button", class: "pf-row" + (cls ? " " + cls : ""), title: name, onclick },
-    h("b", { class: "pv-badge", "data-kind": kind }, badge),
-    h("span", { class: "pf-n" }, h("span", { class: "pf-fn" }, ...nameParts(name)), sub ? h("span", { class: "meta" }, sub) : null));
+    fileTile(what), h("span", { class: "pf-n" }, h("span", { class: "pf-fn" }, ...fileName(name)), says([what.word, ...more])));
 }
 
 // A board, a 3D part, a chip or a trace among an agent's files has a small picture of it and says which revision it is, as its card in the
@@ -39,12 +39,12 @@ function row(name, sub, badge, kind, onclick, cls) {
 const DRESS = new WeakMap(); let dressing = false;
 function dress(r) {
   const d = DRESS.get(r), m = d && designMeta(d.key, d.th); if (!m) return;
-  const b = r.firstElementChild, s = r.querySelector(".pf-n>.meta"), line = [m.line || d.size, d.by].filter(Boolean).join(" · ");
-  if (s && s.textContent !== line) s.textContent = line;
-  if (m.pic && !b.querySelector("img")) { b.replaceChildren(h("img", { src: m.pic, alt: "", draggable: "false" })); b.dataset.pic = ""; }
+  const what = whatIs(d.f), line = m.line || d.size, now = what.word + line;   // a zip is known to be a board's factory files only once the server has looked inside
+  if (d.now !== now) { d.now = now; r.querySelector(".pf-n>.meta").replaceWith(says([what.word, line, d.by])); }
+  if (d.pic !== m.pic || d.what !== what) { d.pic = m.pic; d.what = what; r.firstElementChild.replaceWith(fileTile(what, m.pic)); }
 }
 function designRow(r, f, size, by) {
-  DRESS.set(r, { key: keyOf(f), th: shelfThread() || "", size, by }); r.dataset.dsg = ""; r.dataset.pvKey = keyOf(f); dress(r);
+  DRESS.set(r, { key: keyOf(f), th: shelfThread() || "", f, size, by }); r.dataset.dsg = ""; r.dataset.pvKey = keyOf(f); dress(r);
   if (!dressing) { dressing = true; subscribe(() => { for (const x of document.querySelectorAll(".pf-row[data-dsg]")) dress(x); }); }
   return r;
 }
@@ -64,16 +64,15 @@ function conversation(open) {
   const by = w => (w ? "from " + w : "");
   const show = x => () => open(walk, walk.indexOf(x));
   const one = f => {
-    const size = fsize(f.size), from = by(who(f)), r = row(f.name, [size, f.vers > 1 ? tr(`${f.vers} versions`) : "", from].filter(Boolean).join(" · "), f.doc ? "DOC" : badgeOf(f.name), f.doc ? "pdf" : kindOf(f.name), show(f));
+    const size = fsize(f.size), from = by(who(f)), r = row(f.name, whatIs(f), [size, f.vers > 1 && `${f.vers} versions`, from], show(f));
     return !f.doc && maybeDesign(f) ? designRow(r, f, size, from) : r;
   };
   const link = l => {
     const sub = who({ from: l.by });
     if (l.url) return h("a", { class: "pf-row pf-web", href: l.url, target: "_blank", rel: "noopener noreferrer", title: l.url },
-      h("b", { class: "pv-badge", "data-kind": "web" }, "WEB"),
-      h("span", { class: "pf-n" }, h("span", { class: "pf-fn" }, h("span", { class: "pf-st" }, l.name)), h("span", { class: "meta" }, [l.host, by(sub)].filter(Boolean).join(" · "))));
+      fileTile(icon("link")), h("span", { class: "pf-n" }, h("span", { class: "pf-fn" }, h("span", { class: "pf-st" }, lit(l.name))), says(["Link", l.host && lit(l.host), by(sub)])));
     const dir = l.kb ? l.kb.split("/").slice(0, -1).join("/") : "";
-    return row(l.name, [dir, by(sub)].filter(Boolean).join(" · "), badgeOf(l.name), kindOf(l.name), show(l));
+    return row(l.name, whatIs(l), [dir && lit(dir), by(sub)], show(l));
   };
   const files = [...shelf.files].reverse(), links = [...shelf.links].reverse();
   const out = [], src = [];
@@ -114,7 +113,7 @@ export function drawFiles(head, body, { open, close, side }) {
   // The newest designs of the projects this chat works on, or whose files its posts link to; it keeps up by itself (project.js).
   const dsg = can("files") && shelfThread() ? h("section", { class: "dgn-chat", "aria-label": "Designs", hidden: true }) : null;
   // Beside a chat the panel is that chat's: the project folders and the library are behind its "All files" (abad5, 12-21).
-  const proj = guest || !own && can("files") ? h("section", { class: "pf-sec", "aria-label": "Project files" }, h("h3", { class: "pf-h", "aria-level": "2" }, "Project files"), guest ? null : row("All designs", "Boards, models, chips and simulations", icon("cube"), "cad", () => openProject("")), h("div", { class: "pf-dir" })) : null;
+  const proj = guest || !own && can("files") ? h("section", { class: "pf-sec", "aria-label": "Project files" }, h("h3", { class: "pf-h", "aria-level": "2" }, "Project files"), guest ? null : row(tr("All designs"), { word: "Boards, models, chips and simulations", icon: "cube" }, [], () => openProject("")), h("div", { class: "pf-dir" })) : null;
   // The library's documents, newest first: one opens beside this chat to mark up, its notes coming here (ui/docviewer.js sideViewer).
   const docs = !own && can("files") && thread() ? h("section", { class: "pf-sec", "aria-label": "Documents", hidden: true }) : null;
   body.replaceChildren(h("div", { class: "pf" }, own, dsg, here, own ? h("div", { class: "cs cs-end" }) : null, docs, proj));
@@ -136,7 +135,7 @@ async function library(box, open) {
   const draw = () => {
     const shown = docsAll ? list : list.slice(0, N);
     box.replaceChildren(...[h("h3", { class: "pf-h", "aria-level": "2" }, "Documents", h("span", { class: "pf-c" }, String(list.length))),
-      ...shown.map(d => row(d.title, ["rev " + d.rev, d.drafts ? d.drafts + " unsent" : "", d.open ? d.open + " open notes" : ""].filter(Boolean).join(" · "), "DOC", "pdf",
+      ...shown.map(d => row(d.title, DOCUMENT, ["rev " + d.rev, d.drafts && d.drafts + " unsent", d.open && d.open + " open notes"],
         () => open([{ doc: d.id, name: d.title, thread: th }], 0))),
       list.length > N ? h("button", { type: "button", class: "pf-row pf-docmore", onclick: () => { docsAll = !docsAll; draw(); } },
         h("span", { class: "pf-n" }, h("span", { class: "meta" }, docsAll ? "Fewer" : "All " + list.length + " documents"))) : null].filter(Boolean));
@@ -174,8 +173,8 @@ async function browse(box, path, open) {
   const ents = (d.entries || []).filter(e => !e.worktree);
   const files = ents.filter(e => !e.dir).map(e => ({ kb: e.path, name: e.name, size: e.size, t: e.t }));
   const rows = ents.map(e => e.dir
-    ? row(e.name, e.title || "", "dir", "dir", go(e.path), "pf-d")
-    : row(e.name, [fsize(e.size), e.title].filter(Boolean).join(" · "), badgeOf(e.name), kindOf(e.name), () => open(files, files.findIndex(f => f.kb === e.path))));
+    ? row(e.name, FOLDER, [e.title && lit(e.title)], go(e.path), "pf-d")
+    : row(e.name, whatIs({ kb: e.path, name: e.name }), [fsize(e.size), e.title && lit(e.title)], () => open(files, files.findIndex(f => f.kb === e.path))));
   // At the top there can be dozens of projects: show a few, the rest on request.
   const cap = path === ROOT && rows.length > 6 && !box.dataset.all;
   const list = h("div", { class: "pf-list" }, cap ? rows.slice(0, 6) : rows);

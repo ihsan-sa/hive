@@ -7,11 +7,12 @@ import { canFeedback, openFeedback } from "../ui/feedback.js";
 import { ago, stamp } from "../core/format.js";
 import { S } from "../core/store.js";
 import { stRead, labelCodes } from "../core/model.js";
+import { fileKind, kindIcon } from "../ui/filekind.js";
 import { savedOf, versionOf } from "./sent.js";
 
 const API = "/api/cad/", base = p => String(p || "").split("/").pop();
 const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || "the server said " + r.status), { status: r.status }); return j; });
-export const KIND = { guide: ["Assembly guides", "cube", "Assembly guide"], board: ["Boards", "board", "Board"], cad: ["Mechanical", "cube", "Model"], chip: ["Chips", "chip", "Chip"], sim: ["Simulations", "wave", "Simulation"] };
+const KIND = { guide: ["Assembly guides", "Assembly guide"], board: ["Boards", "Board"], cad: ["Mechanical", "Model"], chip: ["Chips", "Chip"], sim: ["Simulations", "Simulation"] };   // many, one
 const when = t => h("time", { title: stamp(t * 1000), "data-t": t }, ago(t * 1000));
 const by = d => d.who ? " " + tr("by") + " " + d.who : "";
 const LIVE = 30 * 60;   // saved this lately (s) and not committed: somebody is on it now
@@ -24,9 +25,9 @@ export const openProject = (project, title) => import("../ui/preview.js").then(m
 
 // ---- small pictures: asked for once they come into view; the server answers 202 while it is still drawing one
 const pics = new Map(), none = new Map(), eye = typeof IntersectionObserver === "function" ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { eye.unobserve(e.target); e.target._go && e.target._go(); } }, { rootMargin: "200px" }) : null;
-/** The picture of a design's main file, or its kind's icon while there is none. */
+/** The picture of a design's main file, or that file's drawing while there is none. */
 export function pic(d, cls = "") {
-  const box = h("span", { class: "dgn-th " + cls, "data-kind": d.kind || "" }, icon((KIND[d.kind] || [, "file"])[1])), key = (d.ref || "") + ":" + d.path + "@" + (d.draft || !d.rev ? Math.round(d.t) : d.rev);
+  const box = h("span", { class: "dgn-th " + cls, "data-kind": d.kind || "" }, kindIcon(d.kind === "sim" ? { icon: "wave" } : d.path)), key = (d.ref || "") + ":" + d.path + "@" + (d.draft || !d.rev ? Math.round(d.t) : d.rev);
   const put = u => { const i = h("img", { alt: "", src: u, draggable: "false" }); i.addEventListener("load", () => { box.replaceChildren(i); box.setAttribute("data-on", ""); }, { once: true }); };
   if (pics.get(key)) { put(pics.get(key)); return box; }
   if (Date.now() - (none.get(key) || 0) < 120000) return box;   // there is none to be had, for now: a big 3D file has one once it has been opened
@@ -57,8 +58,11 @@ const keyOf = d => [d.kind, d.home, d.name, d.in].join("/");
 const ages = box => { for (const e of box.querySelectorAll("time[data-t]")) e.textContent = ago(+e.dataset.t * 1000); };
 
 const called = d => h("b", null, d.name, d.in ? h("span", { class: "dgn-in" }, " " + d.in) : null);   // two of one name: the folder says which
-const WHAT = { board: "KiCad design", cad: "CAD model", chip: "Chip layout", sim: "Simulation", guide: "Assembly guide" };
-const what = d => WHAT[d.kind] ? h("span", { class: "dgn-dk", "data-kind": d.kind }, tr(WHAT[d.kind])) : null;   // what it is, under its name
+const WHAT = { board: "Circuit board", cad: "3D model", chip: "Chip layout", sim: "Simulation", guide: "Assembly guide" }, FINDS = { board: " kicad pcb", cad: " cad" };   // FINDS: what else a search knows it by
+const whatSaid = d => tr(d.kind === "board" && fileKind(d.main).word === "Schematic" ? "Schematic" : WHAT[d.kind] || "");   // a board nobody has laid out yet is its schematic
+const what = d => WHAT[d.kind] ? h("span", { class: "dgn-dk", "data-kind": d.kind }, whatSaid(d)) : null;   // what it is, under its name
+/** A file as a row: its drawing, its name, and at the end what it is. */
+const word = f => h("span", { class: "meta dgn-w" }, fileKind(f).word);
 const meta = d => h("span", { class: "meta dgn-dm" }, tr("Changed") + " ", when(d.t), by(d));
 /** A model's assembly steps as a design of their own, listed before it. A folder that is there for the guide alone has just that one, unless its bare model is what's open (on). */
 const withGuide = (d, on = false) => d.guide ? [{ kind: "guide", name: d.guide.name, home: d.home, path: d.guide.path, look: d, t: d.guide.t, title: "" }, ...(d.guide.only && !on ? [] : [d])] : [d];
@@ -102,7 +106,7 @@ export const nameOf = (d, place) => SOLID.test(place.path) ? base(place.path) : 
 function sibs(d, project, place) {
   const xs = d ? filesOf(d) : []; if (!xs.length) return null; const at = d.base || "";
   const on = f => d.kind === "sim" ? at + f === place.path : stem(f) === stem(place.path);
-  return h("div", { class: "dgn-sib" }, firsts(xs, 40, f => { const n = d.kind === "sim" ? base(f) : stem(f), b = h("button", { type: "button", class: "dgn-mrow", title: f, "data-k": at + f, "aria-current": String(on(f)) }, icon(/\.(png|jpe?g|webp|svg)$/i.test(f) ? "image" : KIND[d.kind][1]), h("span", null, n));
+  return h("div", { class: "dgn-sib" }, firsts(xs, 40, f => { const n = d.kind === "sim" ? base(f) : stem(f), b = h("button", { type: "button", class: "dgn-mrow", title: f, "data-k": at + f, "aria-current": String(on(f)) }, kindIcon(f), h("span", null, n), d.kind === "sim" ? word(f) : null);
     b.addEventListener("click", () => openDesign({ ...d, path: at + f, name: n }, project, { pin: true })); return b; }, xs.findIndex(on)));
 }
 const same = (d, place) => d && (d.path === place.path && (d.ref || "") === (place.ref || ""));
@@ -170,7 +174,7 @@ export async function detailsOf(el, { it, place, now, info, sent = null, close, 
   const tell = matchMedia("(max-width:700px)").matches && canFeedback() ? h("button", { type: "button", class: "btn dgn-tell", "data-size": "s" }, "Send feedback") : null;
   if (tell) tell.addEventListener("click", () => { close(); openFeedback(); });
   const draw = r => {
-    const d = r && r.open, at = d && d.base || "", files = (name, xs) => xs && xs.length ? [h("h3", null, name), h("div", { class: "dgn-fl" }, firsts(xs, 40, f => { const b = h("button", { type: "button", class: "dgn-mrow", title: f, "data-k": at + f }, icon(/\.(png|jpe?g|webp|svg)$/i.test(f) ? "image" : "file"), h("span", null, base(f)));
+    const d = r && r.open, at = d && d.base || "", files = (name, xs, bare) => xs && xs.length ? [h("h3", null, name), h("div", { class: "dgn-fl" }, firsts(xs, 40, f => { const b = h("button", { type: "button", class: "dgn-mrow", title: f, "data-k": at + f }, kindIcon(f), h("span", null, base(f)), bare ? null : word(f));
       b.addEventListener("click", () => import("../ui/preview.js").then(m => m.openPreview([{ kb: at + f, ref: d.ref || "", name: base(f) }], 0))); return b; }))] : [];
     const more = d && d.more || {}, others = d ? (d.files || []).filter(f => at + f !== place.path) : [];
     const copies = d && d.copies || [];
@@ -178,7 +182,7 @@ export async function detailsOf(el, { it, place, now, info, sent = null, close, 
     keep(el, () => el.replaceChildren(head, h("div", { class: "dgn-scr" }, h("dl", { class: "dgn-kv" }, dl("Project", v ? v.title : r && (r.title || r.project)), dl("Design", v && v.design), dl("Revision", v ? versionOf(v) : rev ? revName : s && (s.draft ? tr("in progress") : s.n ? tr(`revision ${s.n}`) : "")), dl("Saved", saved ? [when(saved), v ? "" : by(s)] : ""),
       dl("Sent", !it.kb && it.t ? [when(it.t / 1000), it.from ? " " + tr("by") + " " + (it.from === "person" ? tr("you") : it.from) : ""] : ""),
       dl("Merged", place.ref ? tr("into main") : same(d, place) && !d.merged && r.merged ? tr("not yet") : ""), dl("Path", h("code", null, place.path))), h("div", { class: "dgn-acts" }, copy, get, text || null, tell),
-      ...files(tr("Files"), others), ...files(tr("Drawings"), more.drawings), ...files(tr("Pictures"), more.pictures), ...files(tr("Results"), more.results),
+      ...files(tr("Files"), others), ...files(tr("Drawings"), more.drawings), ...files(tr("Pictures"), more.pictures, true), ...files(tr("Results"), more.results),
       ...(copies.length ? [h("h3", null, "Other copies"), h("div", { class: "dgn-fl" }, copies.map(c => { const b = h("button", { type: "button", class: "dgn-mrow", title: c.title || "" }, icon("copy"), h("span", null, c.merged ? tr("Merged into main") : c.copy || c.path.split("/")[1], h("span", { class: "meta" }, ", ", c.dir ? c.dir + "/, " : "", when(c.t)))); b.addEventListener("click", () => openDesign({ ...c, name: d.name }, r.project, { pin: true })); return b; }))] : []))));
     if (top) el.querySelector(".dgn-scr").scrollTop = top;
   };
@@ -193,7 +197,7 @@ function page(it, signal, load, draw, ms) {
   const go = async () => {
     if (signal?.aborted) return; if (root.isConnected) seen = true; else if (seen) return;
     if (!document.hidden) try { const r = await load(), k = JSON.stringify({ ...r, at: 0 }) + standing(r.designs); if (k !== sig) { sig = k; const top = root.scrollTop; keep(root, () => draw(inn, head, r)); root.scrollTop = top; } else ages(inn); }
-      catch (e) { if (e.name === "AbortError") return; if (!sig) inn.replaceChildren(h("p", { class: "meta cad-load" }, String(e.message || e))); }
+      catch (e) { if (e.name === "AbortError") return; if (!sig) inn.replaceChildren(h("p", { class: "meta cad-load" }, e.status === 403 ? tr("This sign-in can't read project files.") : String(e.message || e))); }
     if (!signal?.aborted) timer = setTimeout(go, ms);
   };
   signal?.addEventListener("abort", () => clearTimeout(timer), { once: true }); go(); return root;
@@ -210,9 +214,9 @@ function decks(ds, open, find) {
     e.addEventListener("toggle", () => { if (!find) open[e.open ? "add" : "delete"](at); }); return e;
   });
 }
-/** One report or paper: its name, the folder it is in (many are called REPORT.md) and its age. A text that is merged and in no copy here can't be opened, and says so. */
+/** One report or paper: its name, what it is, the folder it is in (many are called REPORT.md) and its age. A text that is merged and in no copy here can't be opened, and says so. */
 function paper(d) {
-  const b = h("button", { type: "button", class: "dgn-mrow", "data-k": "doc " + d.main, title: d.main, disabled: !d.path || null }, icon("file"), h("span", null, d.name), h("span", { class: "meta dgn-dir" }, d.path ? d.kind === "deck" ? d.result ? tr("with its result") : "" : d.main.split("/").slice(0, -1).join("/") : tr("merged, and in no copy on this machine")), when(d.t));
+  const b = h("button", { type: "button", class: "dgn-mrow", "data-k": "doc " + d.main, title: d.main, disabled: !d.path || null }, kindIcon(d.main), h("span", null, d.name), d.kind === "deck" ? null : word(d.main), h("span", { class: "meta dgn-dir" }, d.path ? d.kind === "deck" ? d.result ? tr("with its result") : "" : d.main.split("/").slice(0, -1).join("/") : tr("merged, and in no copy on this machine")), when(d.t));
   if (d.path) b.addEventListener("click", () => import("../ui/preview.js").then(m => m.openPreview([{ kb: d.path, ref: d.ref || "", name: d.name }], 0))); return b;
 }
 
@@ -222,7 +226,7 @@ export function projectView(it, { signal } = {}) {
   if (!it.project) return page(it, signal, () => getJ(API + "projects", signal), (inn, head, r) => {
     head.replaceChildren(h("div", { class: "dgn-ttl" }, h("b", { class: "dgn-nm" }, "Projects")));
     inn.replaceChildren(r.projects.length ? h("div", { class: "dgn-grid" }, r.projects.map(p => {
-      const n = Object.entries(p.n).map(([k, c]) => `${c} ${tr((c === 1 ? KIND[k][2] : KIND[k][0]).toLowerCase())}`).join(", ");
+      const n = Object.entries(p.n).map(([k, c]) => `${c} ${tr(KIND[k][c === 1 ? 1 : 0].toLowerCase())}`).join(", ");
       const b = h("button", { type: "button", class: "dgn-card", "data-k": p.project }, pic(p.newest, "dgn-big"), h("span", { class: "dgn-db" }, h("b", null, p.title), h("span", { class: "dgn-dt" }, n), h("span", { class: "meta" }, p.newest.name + ", ", when(p.t)))); b.addEventListener("click", () => openProject(p.project, p.title)); return b;
     })) : h("p", { class: "meta cad-load" }, "No project has a design in it yet."));
   }, 20000);
@@ -252,7 +256,7 @@ export function projectView(it, { signal } = {}) {
       if (typing) inp.focus({ preventScroll: true });
     }
     for (const b of row1.querySelectorAll(".cad-tab")) for (const a of ["aria-selected", "aria-pressed"]) b.setAttribute(a, String(b.dataset.k === "kind " + kind));
-    const show = all.filter(d => (!kind || d.kind === kind) && (!find || (d.name + " " + d.title + " " + d.home + " " + tr(WHAT[d.kind] || "")).toLowerCase().includes(find)));
+    const show = all.filter(d => (!kind || d.kind === kind) && (!find || (d.name + " " + d.title + " " + d.home + " " + whatSaid(d) + (FINDS[d.kind] || "")).toLowerCase().includes(find)));
     const secs = kinds.filter(k => show.some(d => d.kind === k)).map(k => { const ds = show.filter(d => d.kind === k); return h("section", null, h("h3", null, KIND[k][0], h("span", { class: "meta" }, " " + ds.length)), h("div", { class: "dgn-grid" }, ds.map(d => card(d, r.project)))); });
     for (const e of [...inn.childNodes]) if (e !== row1 && e !== box) e.remove(); if (row1.parentNode !== inn) inn.append(row1, box);
     sheets(); const none = !secs.length && kind !== "doc" && !(find && hits().length) || kind === "doc" && !hits().length;

@@ -796,8 +796,7 @@ export class Sheet {
     const s = this.base / W, sc = this.sc, at = [sc.scrollLeft, sc.scrollTop];
     Object.assign(sc.firstChild.style, { width: w * s + "px", height: hh * s + "px" });
     Object.assign(this.el.style, { width: this.base + "px", left: -x0 * s + "px", top: -y0 * s + "px" });
-    if (was && x0 !== was[0]) sc.scrollLeft = at[0] + (was[0] - x0) * s;
-    if (was && y0 !== was[1]) sc.scrollTop = at[1] + (was[1] - y0) * s;
+    if (was) this.put(x0 !== was[0] ? at[0] + (was[0] - x0) * s : null, y0 !== was[1] ? at[1] + (was[1] - y0) * s : null);
   }
   /** The Write page opens in scroller sc: the sheet at its width, a screen of paper on every side of it. */
   open(sc) {
@@ -807,7 +806,8 @@ export class Sheet {
     // the sheet's top 16 px under the header, as All your work in view leaves it: flush, the tutor's ring round the first line was cut by the header
     sc.scrollLeft = -this.view[0] * s - (sc.clientWidth - this.base) / 2; sc.scrollTop = -this.view[1] * s - 16;
     this.size = [sc.clientWidth, sc.clientHeight];   // with its scrollbars, which the paper laid above brings
-    sc.addEventListener("scroll", () => { this.rc = null; this.roam(); }, { passive: true, signal: this.ac.signal });
+    this.keep();
+    sc.addEventListener("scroll", () => { this.rc = null; if (this.keep()) this.roam(); else this.turn(); }, { passive: true, signal: this.ac.signal });
     // a hand on the board (a finger, the Pencil, the wheel, a pinch) stops a glide where it is: glideBy()
     for (const t of ["pointerdown", "wheel", "gesturestart"]) sc.addEventListener(t, () => this.halt(), { capture: true, passive: true, signal: this.ac.signal });
     sc.addEventListener("pointermove", e => { if (e.pointerType === "pen") this.halt(); }, { capture: true, passive: true, signal: this.ac.signal });   // a Pencil held above the glass is about to write
@@ -817,6 +817,17 @@ export class Sheet {
     const ro = new ResizeObserver(() => this.turn()); ro.observe(sc); this.ac.signal.addEventListener("abort", () => ro.disconnect());
   }
   fit() { this.lkey = null; this.base = Math.max(280, Math.min(1000, this.sc.clientWidth - 24)) * (this.zoom || 1); this.el.style.width = this.base + "px"; this.size = [this.sc.clientWidth, this.sc.clientHeight]; }
+  /** Scroll to (l, t), null leaving one alone. Safari scrolls by whole pixels and drops the rest, so a sheet closed and opened again,
+   *  or turned, slid a pixel each time: the nearest one there. */
+  put(l, t) { const sc = this.sc; for (const [k, n] of [["scrollLeft", l], ["scrollTop", t]]) if (n !== null) { sc[k] = n; if (n - sc[k] > .5) sc[k] = Math.round(n); } }
+  /** The paper point at the view's top left corner, for turn(): by the time it runs, a taller view may have cut the scroll short at
+   *  the paper's end. So a scroll event that comes with a new size goes to turn() instead: false. */
+  keep(now) {
+    const sc = this.sc, v = this.view, s = this.base / W;
+    if (!now && (sc.clientWidth !== this.size[0] || sc.clientHeight !== this.size[1])) return false;
+    if (now || !this.zl) this.spot = [v[0] + sc.scrollLeft / s, v[1] + sc.scrollTop / s];
+    return true;
+  }
   /** A turned iPad or a resized window: what was in the middle of the view stays there. */
   turn() {
     this.lkey = null;   // lay() writes the page again
@@ -830,15 +841,23 @@ export class Sheet {
     // a turn (a new width) keeps the middle of what showed; a new height alone keeps its top line. The tutor's row lands in the header
     // after open(), and on a phone it wraps the header to two lines: keeping the middle slid the problem's first line under it
     const tall = sc.clientWidth === w, oy = tall ? 0 : h / 2;
-    const x = v[0] + (sc.scrollLeft + w / 2) / s, y = v[1] + (sc.scrollTop + oy) / s;
+    // the kept place only where the paper's end cut the scroll short; a glide or a finger may have moved on in this same frame
+    const at = (i, n, max) => { const k = (this.spot[i] - v[i]) * s; return v[i] + (k > max && n >= max - 1 ? k : n) / s; };
+    const l = at(0, sc.scrollLeft, sc.scrollWidth - sc.clientWidth), t = at(1, sc.scrollTop, sc.scrollHeight - sc.clientHeight);
+    let x = l + w / 2 / s, y = t + oy / s;
+    // not moved by hand since the last turn: the same point as then, so the rounding of each turn doesn't add up
+    const m = this.mid; if (m && !tall && Math.max(Math.abs(m.at[0] - l), Math.abs(m.at[1] - t)) * s < 1) [x, y] = m.p;
     this.fit(); this.lay();
     // more paper can bring in a scrollbar, which narrows the view: centre again until the size holds
     for (let i = 0; i < 3; i++) {
       const s2 = this.base / W, cw = sc.clientWidth, ch = sc.clientHeight, v2 = this.view; this.size = [cw, ch];
-      sc.scrollLeft = (x - v2[0]) * s2 - cw / 2; sc.scrollTop = (y - v2[1]) * s2 - (tall ? 0 : ch / 2);
+      this.put((x - v2[0]) * s2 - cw / 2, (y - v2[1]) * s2 - (tall ? 0 : ch / 2));
       this.roam();
       if (sc.clientWidth === cw && sc.clientHeight === ch && this.view === v2) break;
     }
+    // (where the paper's end stopped it, what shows now is the new middle)
+    this.keep(true); const c = this.paperAt(sc.clientWidth / 2, sc.clientHeight / 2);
+    this.mid = tall || Math.max(Math.abs(c[0] - x), Math.abs(c[1] - y)) * this.base / W > 1 ? null : { p: [x, y], at: this.spot };
   }
   /** Zoom the Write page by f about the point (cx, cy) of the scroller, which stays under the fingers (person, thread
    *  11281131e5a7: "make it possible to zoom in and out on the infinite pages"). From a quarter to four times the sheet's width. */
@@ -859,7 +878,8 @@ export class Sheet {
     // paper for a screen past every side of what will show, before the scroll is set, so the point can stay under the fingers
     const s2 = this.base / W, cw = sc.clientWidth, ch = sc.clientHeight, R = this.reach(), cl = (n, i) => Math.max(R[i & 1], Math.min(R[2 + (i & 1)], n));
     this.lay([cl(x - (cx + cw) / s2, 0), cl(y - (cy + ch) / s2, 1), cl(x + (2 * cw - cx) / s2, 0), cl(y + (2 * ch - cy) / s2, 1)]);
-    const v2 = this.view; sc.scrollLeft = (x - v2[0]) * s2 - cx; sc.scrollTop = (y - v2[1]) * s2 - cy;
+    const v2 = this.view;
+    this.put((x - v2[0]) * s2 - cx, (y - v2[1]) * s2 - cy); this.keep(true); this.mid = null;
     this.roam();
     if (this.onzoom) this.onzoom(z);
   }

@@ -119,7 +119,7 @@
   .cm-head .btn[data-kind=icon]{min-width:40px;min-height:40px}
   .cm-strip{padding:4px var(--s4) 6px}
   /* press and hold a message: its tools (mobilenav.js sets data-held) */
-  .msg[data-held]>.msg-tools{display:flex;opacity:1;pointer-events:auto}
+  .msg[data-held]>.msg-tools{display:flex;opacity:1}
   .msg[data-held][data-who=me]>.msg-tools .btn{min-width:36px;--h:28px}
   .msg[data-held]{background:var(--tint)}
   .msg{-webkit-touch-callout:none}

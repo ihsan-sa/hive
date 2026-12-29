@@ -5,25 +5,43 @@
 import { h, tr, lit } from "./dom.js";
 import { S, jget, emit, post, can } from "./store.js";
 import { threadParent, isSystemThread, btwParent, isAgent, isRunning, threadTitle, agentLabel, inScope } from "./model.js";
-import { mdPlain, now, DAY, short, fix, fenceWords } from "./format.js";
+import { mdPlain, now, DAY, short, fix, fenceWords, monthDay } from "./format.js";
 import { faded, archived } from "../ui/threadmeta.js";
 import { agentRef, threadRef } from "../ui/refs.js";
 import { waitingNow, laterOf, judgePutAway, opensIn, rowForLine, askId } from "./needs.js";
 import { plainName } from "./simple.js";
-import { hereTimes } from "./localtime.js";
+import { hereTimes, localLabel } from "./localtime.js";
 import { postHref } from "./router.js";
 import { lookA } from "../ui/looka.js";
 
 export const FOCI_EVERY = 20e3, ACTIVE_FOR = 7 * DAY;
 export const MISC = { id: null, get name() { return lookA() ? "Chats" : "Other"; }, misc: true, summary: null, checks: [], threads: [], links: [] };
-const L = { at: 0, p: null, next: null, n: 0, failed: false, fails: 0 };
+const L = { at: 0, p: null, next: null, n: 0, failed: false, fails: 0, stale: false, seen: { at: 0, n: 0, t: 0 }, again: 0, say: "" };
 /** Cards put away or brought back whose save a read may not have seen: key -> {put, saved}. put is the entry, or null when brought back; saved is the
  *  number of the last read that had left when the save was confirmed, null until then. A read that left before that is older than the press: it brought
  *  a card back just after Done, and a second press posted Done twice (122519346cce). */
 const MOVES = new Map();
 export function holdMove(key, put) { const m = { put, saved: null }; MOVES.set(key, m); return { saved() { m.saved = L.n; }, drop() { if (MOVES.get(key) === m) MOVES.delete(key); } }; }
 const keepMoves = (v, n) => { for (const [key, m] of MOVES) { if (m.saved !== null && n > m.saved) { MOVES.delete(key); continue; } const rest = (v.later || []).filter(e => e.key !== key); v.later = m.put ? [m.put, ...rest] : rest; } };
-export const fociFailed = () => L.failed;
+/** The list on the page isn't the current one: the read failed, or the server keeps sending the same old one (staleNow). fociAt(): when that list was read, 0 if unknown.
+ *  fociOld(): it is over 5 minutes old too, so what the cards say may be wrong; a restart of the server, a few seconds long, isn't that. */
+export const fociFailed = () => L.failed || L.stale;
+export const fociAt = () => L.seen.at * 1e3;
+export const fociOld = () => fociFailed() && !!S.foci && !S.foci.failed && now() - fociAt() > OLD_AFTER;
+const OLD_AFTER = 5 * 60e3;
+/** When its own read fails the server sends the last good list and no error; only the list's `at` (seconds, when it was read) stays the same (R9-7).
+ *  Reads close together share one too, and so do the first ones after a restart: so it takes the same `at` in three reads over 40 s, and a list over 5 minutes old. */
+function staleNow(v) {
+  const at = Number(v.at) || 0, t = now();
+  if (!at || at !== L.seen.at) { L.seen = { at, n: 1, t }; return false; }
+  return ++L.seen.n >= 3 && t - L.seen.t >= 40e3 && t - at * 1e3 > OLD_AFTER;
+}
+/** After every read. One that failed, or brought the list the page already had, is made again by itself: on a quiet page nothing else would. Redraws when what the pages say of it changes. */
+function readTold(v, force) {
+  L.failed = !v; if (v) L.stale = staleNow(v);
+  clearTimeout(L.again); if ((!v || L.seen.n > 1) && !document.hidden) L.again = setTimeout(() => loadFoci(), force && L.stale ? 5e3 : FOCI_EVERY + 500);
+  queueMicrotask(() => { const say = `${fociFailed()} ${fociOld()}`; if (say === L.say) return; const first = !L.say; L.say = say; if (!first) emit({ foci: true }); });   // after S.foci has the new list
+}
 /** True until the first read lands, its three quick tries included: a conversation's project, so what holds it, isn't known yet. */
 export const fociUnread = () => S.foci === undefined || (!!S.foci.failed && L.fails <= 3);
 /** Read /api/foci into S.foci (at most every 20 s unless forced); resolves when it is there. Emits on change. */
@@ -34,7 +52,7 @@ export function loadFoci(force) {
   if (!force && S.foci !== undefined && now() - L.at < (L.failed ? 5e3 : FOCI_EVERY)) return Promise.resolve(S.foci);   // a failed read (a dash restart) retries soon
   L.at = now(); const n = ++L.n;
   L.p = jget("/api/foci").then(v => (v && v.error ? null : v && Array.isArray(v.foci) ? v : { foci: [], tags: {}, lint: [] }), () => null).then(v => {
-    L.p = null; L.failed = !v;
+    L.p = null; readTold(v, force);
     // a first read that failed is tried again after 2 s, 4 s and 8 s: nothing else would redraw the page (J18, 122321194ec0)
     L.fails = v ? 0 : L.fails + 1; if (!v && (S.foci === undefined || S.foci.failed)) { if (L.fails <= 3) setTimeout(() => loadFoci(true), 1e3 * 2 ** L.fails); else if (L.fails === 4 && S.foci) emit({ foci: true }); }
     if (!v) { if (S.foci === undefined) { S.foci = { foci: [], tags: {}, lint: [], failed: true }; emit({ foci: true }); } return S.foci; }
@@ -268,10 +286,16 @@ export const noAskIds = text => String(text || "")
 const STEP = String.raw`(?:R-?\d+(?:[a-z]|-[a-z0-9]+)*|[A-Z]{2}-\d+[a-z]?)`;
 const STEP_LEAD = new RegExp(String.raw`^\s*(?:rung\s+)?${STEP}(?:\s*(?:,|and|\+|&|\/)\s*${STEP})*\s*[:.–-]\s+(\S)`, "i");
 const STEP_BRACKET = new RegExp(String.raw`\s*\(\s*(?:rung\s+)?${STEP}(?:\s*(?:,|;|and|\+|&|\/)\s*${STEP})*\s*\)`, "g");
+/** A ladder step's own start mark ("after:2026-12-30T08:30Z") as the day or the time on the reader's clock: "from Dec 30, " in front of what is to be done,
+ *  "(from Wed 1:30 AM)" behind it. `code` stays as written. */
+const startMarks = text => text.split("`").map((s, i) => (i % 2 ? s : s.replace(/(^|[\s(])after:(20\d\d-\d\d-\d\d)(?:T(\d\d:\d\d)Z?)?(?![\w-]|:\d)(,? (?=[\w"'#@]|$))?/g, (m, a, day, at, more) => {
+  const t = Date.parse(day + "T" + (at || "12:00") + "Z"), say = t && "from " + (at ? localLabel(t, now()) : monthDay(t));
+  return !say ? m : a + (more ? say + ", " : a === "(" ? say : `(${say})`);
+}))).join("`");
 /** The text with post ids, ask ids and a leading or bracketed step id taken out, and the punctuation they leave tidied; a UTC or Eastern time in it reads on
  *  the reader's clock, as in a message (localtime.js). ref: when it was written, if known. */
 export function scrub(text, ref = null) {
-  return hereTimes(noAskIds(String(text || "")
+  return hereTimes(noAskIds(startMarks(String(text || ""))
     .replace(STEP_LEAD, (m, c) => c.toUpperCase()).replace(STEP_BRACKET, "")
     .replace(/\s*\((?:post\s+)?[0-9a-f]{12}\)/g, "")
     .replace(/(?:\b(?:in|from|see|at)\s+)?\bpost\s+[0-9a-f]{12}\b/gi, "")

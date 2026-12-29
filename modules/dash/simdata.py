@@ -682,8 +682,10 @@ def results(folder, clean):
         try:
             t = Path(e.path).read_text(errors="replace"); got = {}
             if e.name.endswith(".json"):
-                for b in json.loads(t)["testbenches"]:
-                    n = str(b.get("cir") or b["name"]).removesuffix(".cir"); got[n] = [str(b.get("status", "")), *(row(k, v) for k, v in (b.get("measures") or {}).items())]
+                rep = json.loads(t); broken = [v for v in (rep.get("violations") or []) if isinstance(v, dict) and v.get("msg")]
+                for b in rep["testbenches"]:
+                    n = str(b.get("cir") or b["name"]).removesuffix(".cir"); mine = [str(v["msg"]).removeprefix(f"{n}.cir: ") for v in broken if str(v.get("testbench") or "").removesuffix(".cir") == n]
+                    got[n] = [str(b.get("status", "")), *mine, *(row(k, v) for k, v in (b.get("measures") or {}).items())]   # which limit it broke, before the numbers
             else:
                 on = None
                 for l in clean(t).splitlines():

@@ -59,6 +59,10 @@ const SELF = {
   "Your signed No was sent.": "서명된 ‘아니요’를 보냈습니다.",
   "Your signed Yes was sent. The request closes once it's read.": "서명된 ‘예’를 보냈습니다. 요청은 읽히면 닫힙니다.",
   __patterns: [
+    [/^(\d+) match(?:es)? in (\d+) (conversation|thread)s?(, older messages missing|, still loading older messages)?$/, (_, n, m, w, x) => `${w === "thread" ? "스레드" : "대화"} ${m}개에서 ${n}건 일치` + (!x ? "" : x === ", older messages missing" ? ", 이전 메시지를 불러오지 못했습니다" : ", 이전 메시지를 불러오는 중입니다")],   // the search list's first row (views/comms.js)
+    [/^Older messages didn't load, so anything from before (.+) may be missing here\.$/, "이전 메시지를 불러오지 못해 $1 이전 내용은 여기에 없을 수 있습니다."],
+    [/^Couldn't refresh the (projects|focuses)\. What you see is from (.+)\.$/, (_, w, t) => `${w === "projects" ? "프로젝트를 새로 고치지 못했습니다." : "포커스를 새로 고치지 못했습니다."} 표시된 내용은 ${t} 기준입니다.`],
+    [/^Showing the ones since (.+)\. Trying again every few minutes\.$/, "$1 이후 메시지를 표시합니다. 몇 분마다 다시 시도합니다."],
     [/^(1) job running$/, "실행 중인 작업 $1개"],
     [/^(\d+) jobs running$/, "실행 중인 작업 $1개"],
     [/^(1) job running: show them$/, "실행 중인 작업 $1개: 표시"],
@@ -80,5 +84,13 @@ const SELF = {
   "Your requests on hold": "보류 중인 내 요청",
   "Nothing new is blocked on you": "나 때문에 새로 멈춘 항목이 없습니다",
   "1 wants your thoughts": "의견을 구하는 항목 1건",
+  // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7
+  "Nothing in the messages that loaded. The older ones are missing.": "불러온 메시지에는 없습니다. 이전 메시지는 불러오지 못했습니다.",
+  "Older messages are missing": "이전 메시지를 불러오지 못했습니다",
+  "Older messages didn't load.": "이전 메시지를 불러오지 못했습니다.",
+  "Older activity didn't load.": "이전 활동을 불러오지 못했습니다.",
+  "Trying again every few minutes.": "몇 분마다 다시 시도합니다.",
+  "Couldn't refresh the projects.": "프로젝트를 새로 고치지 못했습니다.",
+  "Couldn't refresh the focuses.": "포커스를 새로 고치지 못했습니다.",
 };
 export default SELF;

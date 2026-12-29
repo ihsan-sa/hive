@@ -2,12 +2,12 @@
 // track stuff", so nobody scrolls a chat to find a file): the files given in its conversations, with the project folder's own files, newest
 // first. Each opens in the preview beside the page, the list as its Prev/Next. Read from the board and the focus: no endpoint of its own.
 // Pure part first (docsIn) so node can test it.
-import { h } from "../core/dom.js";
+import { h, lit } from "../core/dom.js";
 import { S, SYS, OUTSIDE } from "../core/store.js";
 import { threadTitle } from "../core/model.js";
 import { openPreview, remember, previewKey } from "./preview.js";
 import { when } from "./when.js";
-import { icon } from "./icons.js";
+import { fileKind, kindIcon } from "./filekind.js";
 
 const base = p => String(p).split("/").pop();
 
@@ -57,5 +57,5 @@ export function docLink(x, list, cls = "pj-made") {
   const href = x.kb ? "#knowledge/" + encodeURIComponent(x.kb) : `/files/${x.id}/${encodeURIComponent(x.name)}`;
   return h("a", { href, "data-pv-key": x.key, "data-pv-on": previewKey() === x.key ? "" : null, title: x.kb ? x.kb : `${x.name}, in ${threadTitle(x.th)}`,
     onclick: e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); openPreview(list.map(item), list.indexOf(x)); } },
-    icon("file"), h("span", { class: cls + "-t" }, x.name, where ? h("span", { class: "meta" }, " · " + where) : null), x.t ? when(x.t, "pj-time") : null);
+    kindIcon(x.name), h("span", { class: cls + "-t" }, lit(x.name), h("span", { class: "meta" }, fileKind(x.name).word, where ? lit(" · " + where) : null)), x.t ? when(x.t, "pj-time") : null);
 }

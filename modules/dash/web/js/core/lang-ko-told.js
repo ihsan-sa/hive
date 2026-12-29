@@ -1,12 +1,14 @@
 // ko: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("ko-KR");
 const SELF = {
+  // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
+  "Circuit board": "회로 기판", "Your experience": "사용자의 경험", "Who decides": "결정하는 사람", "Where it ships": "배송지", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "다음은 더 어려운 부분이라, 더 느리지만 꼼꼼한 AI로 바꿉니다.", "The next part is simpler, so I'm switching to a faster AI for it.": "다음은 더 쉬운 부분이라, 더 빠른 AI로 바꿉니다.", "I'm switching to another AI for the next part.": "다음 부분은 다른 AI로 바꿔 진행합니다.",
   // a build guide (preview/guide.js)
   "Guide": "가이드",
   "Top": "위", "Front": "앞", "Below": "아래", "Left": "왼쪽", "Right": "오른쪽", "Rear": "뒤",
   "Flat side": "평평한 면", "Round side": "둥근 면", "Straight edge": "곧은 모서리", "Round edge": "둥근 모서리", "Curved edge": "휘어진 모서리", "Press a point, an edge or a hole": "점, 모서리, 구멍 중 하나를 누르세요", "Tap a point, an edge or a hole": "점, 모서리, 구멍 중 하나를 탭하세요", "Measure an edge, a hole or a distance (R)": "모서리, 구멍, 거리 재기 (R)", "length": "길이",
   "Studio": "스튜디오", "Close Studio": "스튜디오 닫기", "Fill the window, with the parts and the tools open": "부품과 도구를 연 채로 창을 가득 채우기", "Whole model": "전체 모델", "Picked part": "고른 부품", "Press a part to see its size.": "부품을 누르면 크기가 보입니다.", "Sizes and tools": "크기와 도구",
-  "CAD model": "CAD 모델", "Assembly guide": "조립 가이드", "Assembly guides": "조립 가이드",
+  "Assembly guide": "조립 가이드", "Assembly guides": "조립 가이드",
   "Opening the guide…": "가이드를 여는 중…",
   "this file isn't a guide": "이 파일은 가이드가 아닙니다",
   "The guide didn't open:": "가이드를 열지 못했습니다:",

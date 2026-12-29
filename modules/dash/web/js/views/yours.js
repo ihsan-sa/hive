@@ -2,16 +2,16 @@
 // rule with the conversation's name at each change of thread. An entry opens that post in its conversation, highlighted. The search box
 // above it looks only over these exchanges. Built from the board (core/yours.js): the same in every build. The waiting list (#yours/waits) is the one list: the home's All, the menu and the old #needs address all open it.
 import { h, lit, titled } from "../core/dom.js";
-import { S, can } from "../core/store.js";
+import { S, can, postsMissing } from "../core/store.js";
 import { yoursPosts, yoursSearch, yoursItems, yoursText } from "../core/yours.js";
 import { waitingOn, rowWords, opensAt, opensIn, askedAt, waitHref, laterSays, waitingLater, waitingMoot, waitingAside, olderWhy, needsN, needsSplit, waitKind, needsKinds, needsKnown, loadNeedsYou, queueOn, whatWaits } from "../core/needs.js";
 import { lookA } from "../ui/looka.js";
 import { quickPanel, closeQuick, laterButtons, moveTo, moveErr, quickIs, decideBar, decided, doneErr, popup } from "../ui/quick.js";
-import { answerer, flat, chatPlace, lineText, rowLift } from "./comms.js";
+import { answerer, flat, chatPlace, lineText, rowLift, PART } from "./comms.js";
 import { when } from "../ui/when.js";
 import { agentRef } from "../ui/refs.js";
 import { focusOf, focusName, focusById, railSay, loadFoci } from "../core/foci.js";
-import { clock, plural, short, ago, mdPlain } from "../core/format.js";
+import { clock, plural, short, ago, mdPlain, stamp } from "../core/format.js";
 import { threadTitle } from "../core/model.js";
 import { threadHref, href, go } from "../core/router.js";
 import { simpleOn, hiveName } from "../core/simple.js";
@@ -180,11 +180,11 @@ function page(ctx) {
       h("button", { type: "button", class: "seg-b", "aria-pressed": String(Y.by === k), onclick: () => { Y.by = k; ctx.update(); } }, l))) : null), Y.kind ? null : order);
   const more = waits && !held && !Y.q && Y.kind !== "thoughts" ? aside => waitsMore(ctx, aside) : null;   // the summary's folds, under Blocked on you
   const body = !S.live && !S.posts.length ? waiting(S.failed, "Reading…", "your exchanges")
-    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length || waitingAside().length || (more && (waitsMore(ctx) || waitsStaleRows(ctx).n)))) ? empty(Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
+    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length || waitingAside().length || (more && (waitsMore(ctx) || waitsStaleRows(ctx).n)))) ? empty(postsMissing() ? PART : Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
     : waits ? waitParts(rows, ctx, more) : stream(yoursItems(rows), ctx);
   const px = waits ? heldRoom("yours-" + (Y.kind || "waits"), '[data-key="wparts"]', { settled: !held && !!needsKnown(), usual: !Y.q })
     : heldRoom("yours", ".yr-stream", { settled: !held && !!S.history, usual: !Y.q && Y.limit === 40 });
-  const pg = metrics({ header: pageHeader({ title, hint: lead, actions: Y.kind ? h("span", { class: "yr-acts" }, actions, find, order) : actions, after: search }), sections: [waits && !held ? waitsStale() : null, held && !Y.kind ? h("p", { class: "meta yr-meta", "data-key": "meta" }, "\u00a0") : meta ? h("p", { class: "meta yr-meta", "data-key": "meta" }, meta) : null, held ? heldStream(px) : body, waits && !(S.live && S.app.app) ? quickPanel(ctx.update) : null].filter(Boolean) });
+  const pg = metrics({ header: pageHeader({ title, hint: lead, actions: Y.kind ? h("span", { class: "yr-acts" }, actions, find, order) : actions, after: search }), sections: [postsMissing() && S.posts.length ? h("p", { class: "meta", role: "status", "data-tone": "warn", "data-key": "older-note" }, `Older messages didn't load, so anything from before ${stamp(S.posts[0].t)} may be missing here.`) : null, waits && !held ? waitsStale() : null, held && !Y.kind ? h("p", { class: "meta yr-meta", "data-key": "meta" }, "\u00a0") : meta ? h("p", { class: "meta yr-meta", "data-key": "meta" }, meta) : null, held ? heldStream(px) : body, waits && !(S.live && S.app.app) ? quickPanel(ctx.update) : null].filter(Boolean) });
   pg.setAttribute("data-view", "yours");   // centred at the reading width (the Nov 8 handoff §4.1)
   return pg;
 }

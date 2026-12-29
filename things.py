@@ -16,14 +16,20 @@ A thing owns chats. Everything else is worked out from what agents already do, s
   hive thing say THING "line"     what the person reads: the state of the thing in one sentence, under 90 characters
   hive thing pic THING PATH       hive thing tie A B       hive thing find WORDS
 
-A chat in no thing is a thing of its own, so nothing can be lost by not being filed. Store: ~/things.json."""
+A chat in no thing is a thing of its own, so nothing can be lost by not being filed. Store: ~/things.json.
+
+A topic (`hive focus`) is a thing too. Its chats are the ones filed under it, less any put in another thing by hand, and its line, aim and "Now" parts are its own card's. An entry in the store with
+"topic": ID gives that topic a shorter name or joins it to a thing; a topic no entry names is there under its own name, so a new one can't go missing (HW Lab and hwde did until 12-29)."""
 import argparse, fcntl, json, math, os, re, sqlite3, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import focus
+
 HOME = Path(os.environ.get("HIVE_HOME") or Path.home())
 STATE = HOME / ".hive"
 STORE, BOARD, STATUS, NEEDS, RUN, TOUCHES = HOME / "things.json", HOME / "board.jsonl", STATE / "thread-status.jsonl", HOME / "needs-you.json", HOME / "run", STATE / "touches.jsonl"
+FOCUS, ORDER = STATE / "focus.jsonl", HOME / "kb/priorities.md"
 ASKS, OPENED, SEEN = HOME / "asks.jsonl", STATE / "thread-opened.jsonl", STATE / "things-seen.json"
 TITLES = Path(os.environ.get("HIVE_MIRROR_STATE", HOME / ".local/state/hive-slack-mirror")) / "threads.db"
 TAIL = 48_000_000            # about three weeks of posts; a thing older than that keeps its pinned picture and its line
@@ -47,14 +53,82 @@ def load(p, d):
     except (OSError, ValueError): return d
 
 
-def things(): return load(STORE, {})
+class Topics:
+    """What `hive focus` keeps, read once and then only where the file grew: {id: {name, chats: {chat: when filed}, aim, arc, lead, now: [line], at}}. focus.state() says more and takes a second.
+    The person's own topics are the numbered lines of kb/priorities.md, so those stand even with no record in the file."""
+    KINDS = re.compile(rb'"kind": "(?:focus|tag|aim|arc|lead|summary)"')
+
+    def __init__(self): self.lock, self.src, self.t, self.of_chat, self.own = threading.Lock(), None, {}, {}, (None, {})
+
+    def all(self):
+        with self.lock:
+            try: st = os.stat(FOCUS)
+            except OSError: return {}
+            if not self.src or self.src[0] != st.st_ino or self.src[1] > st.st_size: self.src, self.t, self.of_chat = (st.st_ino, 0), {}, {}
+            if self.src[1] < st.st_size:
+                off = self.src[1]
+                with open(FOCUS, "rb") as f:
+                    f.seek(off)
+                    for ln in f:
+                        if not ln.endswith(b"\n"): break
+                        off += len(ln)
+                        if self.KINDS.search(ln):
+                            try: self.take(json.loads(ln))
+                            except (ValueError, AttributeError): pass
+                self.src = (st.st_ino, off)
+            try: m = os.stat(ORDER).st_mtime_ns
+            except OSError: m = 0
+            if m != self.own[0]: self.own = (m, {f["id"]: f for f in focus.priorities(ORDER.read_text() if m else "")})
+            out = {}
+            for i in [*self.own[1], *(i for i in self.t if i not in self.own[1])]:
+                x, o = self.t.get(i) or self.new(), self.own[1].get(i)
+                if not o and not x["on"]: continue
+                if x["now"] is None: x["now"] = focus.parse_summary(focus.split_lead(x["text"])[1])["now"]
+                out[i] = {"name": x["name"] or (o or {}).get("name") or i, "aim": x["aim"] or (o or {}).get("aim") or "", **{k: x[k] for k in ("arc", "lead", "now", "at")}, "chats": {}}
+            for c, (i, at) in self.of_chat.items():
+                if i in out: out[i]["chats"][c] = at
+            return out
+
+    @staticmethod
+    def new(): return {"name": "", "on": False, "aim": "", "arc": "", "lead": "", "text": "", "now": None, "at": 0}
+
+    def take(self, r):
+        k, off, text = r["kind"], bool(r.get("off")), str(r.get("text") or "").strip(); i = r.get("id") if k == "focus" else r.get("focus")
+        if k == "tag":
+            if off: self.of_chat.pop(r.get("thread"), None)
+            elif r.get("thread"): self.of_chat[r["thread"]] = (i, ts(r.get("at")))
+            return
+        if not i: return
+        x = self.t.setdefault(i, self.new())
+        if k == "focus": x["name"], x["on"] = r.get("name") or x["name"], not off
+        elif k == "summary": x["text"], x["now"] = text, None
+        else: x[k] = "" if off else text
+        if k in ("lead", "summary"): x["at"] = ts(r.get("at"))
+
+
+TOPICS = Topics()
+GROUP = "More"                                   # where a topic nobody has given a place yet stands
+
+
+def stored(): return load(STORE, {})
+
+
+def things():
+    """The store, with every topic's chats laid in. A chat put somewhere by hand stays there."""
+    d, topics = stored(), TOPICS.all(); own = owner(d); named = {t["topic"]: i for i, t in d.items() if t.get("topic")}
+    for k, x in topics.items():
+        i = named.get(k) or k
+        if i in d and i not in named.values(): i = f"{k}-topic"                                     # a thing of that name that isn't this topic
+        t = d.setdefault(i, {"name": x["name"], "chats": [], "group": GROUP, "topic": k}); t["chats"] = [*t.get("chats", ()), *(c for c in x["chats"] if c not in own)]
+        t["card"] = {**{n: x[n] for n in ("aim", "arc", "lead", "now", "at")}, "filed": x["chats"]}
+    return d
 
 
 def change(fn):
     """Read, change and write the store under a lock, whole or not at all."""
     with open(str(STORE) + ".lock", "w") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
-        d = things(); out = fn(d); tmp = STORE.with_suffix(".tmp")
+        d = stored(); out = fn(d); tmp = STORE.with_suffix(".tmp")
         tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1)); tmp.replace(STORE)
         return out
 

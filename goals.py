@@ -876,6 +876,10 @@ def card_flags(thread, run=None):
     return (f"\n\n**The focus card's own lint flags {len(mine)} line{'s' if len(mine) != 1 else ''} on your focus** (`hive focus lint {fid}`); you own this ladder, so clear them in this run "
             f"(tick a to-do that happened, re-date one still ahead, say what happened on a passed day), before or after your rung:\n" + lines + more)
 
+# 12-26 panel (abf25): 9 of 10 rounds that reported "already done" had been handed a rung whose work stood, about $3.50 and 1 to 7 minutes each
+RUNG_FIRST = ("Run its check first. If it passes and what the rung asks for is there, tick it with the check's output and take the next rung; a check that passes with the work missing is a bad check, so fix the check and do the rung. "
+              "Otherwise land real work, then run the check again.")
+
 def brief(row):
     """The brief a keeper round posts for one focus. Every clause is here because a thin hand-written brief produced the 'nothing changed' rounds."""
     big = capped(row.get("thread"), row.get("last_worker")) if row.get("last_worker") else 0
@@ -883,7 +887,7 @@ def brief(row):
     prev = to if to != "new" and stuck(to, row.get("thread")) else None
     if prev: to = "new"
     head = f"@{to} Keeper round on {row['name']}. The ladder is the `## {row.get('section') or 'Ladder'}` section of {row.get('goals_path') or 'this focus project goals.md (create it, one line a rung)'}: read that whole file, and obey any notes in the section.\n\n"
-    rung = f"**Your rung:** {row['rung']}\n\nDo this rung. Land real work, then run its check." if row.get("rung") else "**The ladder has no rung you can take.** Your work this round is to write the next 3 to 5 rungs from the measure in that file, then do the first one. Each rung is a line `- [ ] what. check: how to tell`; a numbered list is not read, so convert one that is there. First read the thread: if the person has said this project is finished or told the keeper to stop on it, write no rungs; add the line `Finished: <their post id>: their reason` under the section heading (the keeper then skips it for good; delete the line if they ask for more) and end with `Done:`."
+    rung = f"**Your rung:** {row['rung']}\n\nDo this rung. {RUNG_FIRST}" if row.get("rung") else "**The ladder has no rung you can take.** Your work this round is to write the next 3 to 5 rungs from the measure in that file, then do the first one. Each rung is a line `- [ ] what. check: how to tell`; a numbered list is not read, so convert one that is there. First read the thread: if the person has said this project is finished or told the keeper to stop on it, write no rungs; add the line `Finished: <their post id>: their reason` under the section heading (the keeper then skips it for good; delete the line if they ask for more) and end with `Done:`."
     if row.get("ask_more") and not row.get("rung"):
         rung = (f"**The ladder has no rung you can take.** {ASK}; the first opens {row['gated_until'].replace('T', ' ') + (' UTC' if 'T' in row['gated_until'] else '')}. A date is when a reading can be taken, not a reason for the goal to stand still until then. "
                 "Your work this round is to ask what else would move the Measure in that file before then (a cause nobody has tried, a check that can run on what exists now, a part of the goal the dated rungs leave out), "

@@ -4,7 +4,7 @@
 // and #now/agents still open, but no link uses them.
 // Drawn by views/now.js in the app look only; the classic look and the developer route keep their pages. CSS: css/hive-a.css.
 import { h, lit, titled, tr } from "../core/dom.js";
-import { S, SYS, OUTSIDE, can, getPref, setPref, jget, post, loadApp, loadAgentCosts, loadHelpers } from "../core/store.js";
+import { S, SYS, OUTSIDE, can, getPref, setPref, jget, post, loadApp, loadAgentCosts, loadHelpers, olderMissing } from "../core/store.js";
 import { threadTitle, agentCard, displayText, labelCodes, whoWord, whoName, plainStep, liveHelpersBy, liveHelpers, liveLoose, helpersOf, costsPending, modelName, sEnd, spendSince, toksSince, fileInfo } from "../core/model.js";
 import { helperFold, helperKey, alsoRunning, inLine, runsOn } from "../ui/helpers.js";
 import { now, ago, dur, clock, dayName, firstSentence, plural, fix, money, toks, int, LOC, DAY, MIN } from "../core/format.js";
@@ -233,7 +233,7 @@ function fresh() {   // the transcripts' figures: once, then again only while th
 // The rows and what's summed from them, rebuilt at most every 30 s (the board changes every few seconds), or at once when history, costs or usage figures arrive.
 const C = { at: 0, key: "", rows: [], d: null };
 function rows() {
-  const t = Date.now(), key = [!!S.history, !!S.usage, S.agentCosts && S.agentCosts.at, costsPending()].join("|");
+  const t = Date.now(), key = [!!S.history, olderMissing(), !!S.usage, S.agentCosts && S.agentCosts.at, costsPending()].join("|");
   if (key !== C.key || t - C.at > 30000) { C.key = key; C.at = t; C.rows = agentRows(); C.d = null; }
   return C.rows;
 }
@@ -253,7 +253,7 @@ const fig = (key, label, value, note) => h("div", { class: "hv-fig", "data-key":
 
 function totals(ctx, done) {
   fresh();
-  const all = rows(), t = now(), day = dayStart(t), wk = weekStart(t), pend = costsPending(), old = !S.history;
+  const all = rows(), t = now(), day = dayStart(t), wk = weekStart(t), pend = costsPending(), old = !S.history || olderMissing();   // the total since the start needs the older part too
   const sum = f => all.reduce((a, x) => a + f(x), 0);
   const usd = sum(a => a.usd), tok = sum(a => a.tok), today = all.filter(a => a.when >= day);
   return h("section", { class: "hv-stats", "aria-label": "Totals", "data-key": "stats" },
@@ -266,7 +266,7 @@ function totals(ctx, done) {
 
 function more(ctx, done) {
   if (!M.open) return null;
-  const all = rows(), t = now(), old = !S.history, pend = costsPending() || old, wait = "…";
+  const all = rows(), t = now(), old = !S.history || olderMissing(), pend = costsPending() || old, wait = "…";
   const cost = a => (pend ? wait : a.usd || a.tok ? money(a.usd) : "–");
   // By when: agents and runs started, time spent working in it. Tokens and cost of Today and This week are the work finished in them, as the line above says it;
   // All time is the agents' own sums.

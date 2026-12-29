@@ -47,13 +47,14 @@ export function boxEmbed(pid, id) {
   import("../preview/render.js").then(m => {   // the listener is on before the page can ask anything
     m.relay(fr, DOOR, key, ac.signal, px => { fr.style.height = px + "px"; });
     const at = viewHref({ kb: page, name: page.split("/").pop() }) + "#door=" + key + "&box=" + id + "&theme=";
-    const paint = () => { if (!el.hasAttribute("data-pinned")) fr.src = at + theme(); };   // only the fragment changes, so the page keeps its state and just recolours
+    // Only the fragment changes, so the page keeps its state and just recolours. In the page the address is replaced: a new src would add a step to Back.
+    const paint = () => { if (el.hasAttribute("data-pinned")) return; if (fr.isConnected && fr.src) fr.contentWindow.location.replace(at + theme()); else fr.src = at + theme(); };
     const sync = () => {
       const on = previewKey() === pk;
       if (on === el.hasAttribute("data-pinned")) return;
-      el.toggleAttribute("data-pinned", on); fold.hidden = !on; pin.parentNode.hidden = on; fr.hidden = on;
-      if (on) fr.src = "about:blank";   // unloaded, not just hidden: two live copies would each keep their own unsaved code
-      else paint();   // a fresh load, from what the pinned copy saved
+      el.toggleAttribute("data-pinned", on); fold.hidden = !on; pin.parentNode.hidden = on;
+      if (on) fr.remove();   // unloaded, not just hidden: two live copies would each keep their own unsaved code. Taken out, not sent to about:blank, which Back would undo first
+      else { fr.src = at + theme(); fold.before(fr); }   // a fresh load, from what the pinned copy saved
     };
     paint(); sync();
     addEventListener("themechange", paint, { signal: ac.signal }); DARK.addEventListener("change", paint, { signal: ac.signal });

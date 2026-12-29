@@ -105,6 +105,7 @@ def web_fetch(cmd, own=None):
     for m in list(VARSET.finditer(cmd)) + list(FORIN.finditer(cmd)): vals.setdefault(m.group(1), []).append(m.group(2))
     for f in FETCH.finditer(cmd):
         args = f.group(2)
+        if "--unix-socket" in args: continue  # a program on this machine: the host in the URL is made up (`http://x/health`)
         for _ in range(2): args += "".join(" " + v for n in VARREF.findall(args) for v in vals.get(n, []))  # $u from "${urls[@]}"
         for m in HOST.finditer(args):
             h = m.group(1).lower().rstrip(".")

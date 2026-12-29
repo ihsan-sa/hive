@@ -236,7 +236,7 @@ function draw() {
       // (it was a layer over the list, moved on each scroll event, and on an iPad it lagged; person, thread 112515205dbf)
       if (m && m.svg.parentNode === art) m.svg.replaceWith(svg); else { if (m) m.svg.remove(); art.append(svg); }
       m = { svg, sig }; MARKS.set(sid, m); built.push({ m, art, r, key });
-    }
+    } else if (m.due && !K.inkOff()) built.push({ m, art, r, key });
     Object.assign(m.svg.style, r.css);
     keep.add(sid);
   }
@@ -255,7 +255,10 @@ function draw() {
  *  or the chat would shift under the pen. Reads, then writes; a mark sits in width units, so a taller frame doesn't move it, and
  *  the layer's height is set to match here, so the next frame doesn't lay it out again (and cut short its write-on). */
 function room(built) {
-  if (!built.length || K.inkOff()) return;   // hidden ink keeps the room it had; CSS lets the message shrink meanwhile
+  // hidden ink keeps the room it had, and CSS lets the message shrink meanwhile. Marks drawn while hidden (the page was opened with
+  // the drawings off) can't be measured yet: they get their room when they're first shown
+  const off = K.inkOff(); for (const { m } of built) m.due = off;
+  if (!built.length || off) return;
   const low = built.map(({ m, r }) => {
     let b = null; try { b = m.svg.querySelector(".ink-layers").getBBox(); } catch (e) { /* not laid out */ }
     return b && b.height > 0 ? Math.ceil((b.y + b.height) * r.k + 8) : 0;

@@ -4,7 +4,7 @@
 // a chat started (its first message), a chat that finished or got stuck or asks the person (its summary's state line, at the time the summary was
 // written), and the project's own moves (splits, merges, renames: pjmoves.js). Nothing new is asked of the agents.
 import { h } from "../core/dom.js";
-import { S } from "../core/store.js";
+import { S, allPosts } from "../core/store.js";
 import { LOC, clock } from "../core/format.js";
 import { threadTitle, stRead } from "../core/model.js";
 import { threadHref } from "../core/router.js";
@@ -52,7 +52,7 @@ export function storyEvents(id, rows, now = Date.now(), more = {}) {
   for (const r of rows) {
     const d = S.threads.get(r.th);
     // a start only once the whole board is in (S.history): before that, a chat's first message held may not be its first
-    if (d && S.history && d.first >= from) out.push({ at: d.first, th: r.th, kind: "started" });
+    if (d && allPosts() && d.first >= from) out.push({ at: d.first, th: r.th, kind: "started" });
     const st = S.threadStatus && S.threadStatus[r.th], at = st && st.at ? st.at * 1e3 : 0;
     if (at < from) continue;
     const s = stRead(st.text).state;

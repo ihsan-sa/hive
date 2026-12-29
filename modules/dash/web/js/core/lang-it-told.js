@@ -1,12 +1,14 @@
 // it: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("it-IT");
 const SELF = {
+  // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
+  "Circuit board": "Circuito stampato", "Your experience": "La tua esperienza", "Who decides": "Chi decide", "Where it ships": "Dove va spedito", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "Ora arriva una parte più difficile, quindi passo a un'IA più lenta e accurata.", "The next part is simpler, so I'm switching to a faster AI for it.": "La prossima parte è più semplice, quindi passo a un'IA più veloce.", "I'm switching to another AI for the next part.": "Passo a un'altra IA per la prossima parte.",
   // a build guide (preview/guide.js)
   "Guide": "Guida",
   "Top": "Sopra", "Front": "Fronte", "Below": "Sotto", "Left": "Sinistra", "Right": "Destra", "Rear": "Retro",
   "Flat side": "Faccia piana", "Round side": "Faccia tonda", "Straight edge": "Bordo dritto", "Round edge": "Bordo tondo", "Curved edge": "Bordo curvo", "Press a point, an edge or a hole": "Premi un punto, un bordo o un foro", "Tap a point, an edge or a hole": "Tocca un punto, un bordo o un foro", "Measure an edge, a hole or a distance (R)": "Misura un bordo, un foro o una distanza (R)", "length": "lunghezza",
   "Studio": "Studio", "Close Studio": "Chiudi Studio", "Fill the window, with the parts and the tools open": "Riempi la finestra, con pezzi e strumenti aperti", "Whole model": "Modello intero", "Picked part": "Pezzo scelto", "Press a part to see its size.": "Premi un pezzo per vederne le dimensioni.", "Sizes and tools": "Dimensioni e strumenti",
-  "CAD model": "Modello CAD", "Assembly guide": "Guida al montaggio", "Assembly guides": "Guide al montaggio",
+  "Assembly guide": "Guida al montaggio", "Assembly guides": "Guide al montaggio",
   "Opening the guide…": "Apertura della guida…",
   "this file isn't a guide": "questo file non è una guida",
   "The guide didn't open:": "La guida non si è aperta:",

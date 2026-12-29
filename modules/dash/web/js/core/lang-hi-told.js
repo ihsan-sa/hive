@@ -1,12 +1,14 @@
 // hi: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("en-IN");
 const SELF = {
+  // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
+  "Circuit board": "सर्किट बोर्ड", "Your experience": "आपका अनुभव", "Who decides": "फ़ैसला कौन करता है", "Where it ships": "कहाँ भेजना है", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "अगला हिस्सा ज़्यादा कठिन है, इसलिए मैं उसके लिए एक धीमे लेकिन ज़्यादा सावधान AI पर जा रहा हूँ।", "The next part is simpler, so I'm switching to a faster AI for it.": "अगला हिस्सा आसान है, इसलिए मैं उसके लिए एक तेज़ AI पर जा रहा हूँ।", "I'm switching to another AI for the next part.": "अगले हिस्से के लिए मैं दूसरे AI पर जा रहा हूँ।",
   // a build guide (preview/guide.js)
   "Guide": "गाइड",
   "Top": "ऊपर", "Front": "सामने", "Below": "नीचे", "Left": "बाएँ", "Right": "दाएँ", "Rear": "पीछे",
   "Flat side": "समतल सतह", "Round side": "गोल सतह", "Straight edge": "सीधा किनारा", "Round edge": "गोल किनारा", "Curved edge": "मुड़ा हुआ किनारा", "Press a point, an edge or a hole": "कोई बिंदु, किनारा या छेद दबाएँ", "Tap a point, an edge or a hole": "किसी बिंदु, किनारे या छेद पर टैप करें", "Measure an edge, a hole or a distance (R)": "किनारा, छेद या दूरी नापें (R)", "length": "लंबाई",
   "Studio": "स्टूडियो", "Close Studio": "स्टूडियो बंद करें", "Fill the window, with the parts and the tools open": "पूरी विंडो में खोलें, पुर्ज़े और टूल खुले रहें", "Whole model": "पूरा मॉडल", "Picked part": "चुना हुआ पुर्ज़ा", "Press a part to see its size.": "किसी पुर्ज़े का आकार देखने के लिए उसे दबाएँ।", "Sizes and tools": "आकार और टूल",
-  "CAD model": "CAD मॉडल", "Assembly guide": "असेंबली गाइड", "Assembly guides": "असेंबली गाइड",
+  "Assembly guide": "असेंबली गाइड", "Assembly guides": "असेंबली गाइड",
   "Opening the guide…": "गाइड खुल रही है…",
   "this file isn't a guide": "यह फ़ाइल गाइड नहीं है",
   "The guide didn't open:": "गाइड नहीं खुली:",
