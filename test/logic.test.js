@@ -146,8 +146,9 @@ t('the app uses only the address the Hive listens on, never the other "localhost
 });
 t('windows: the Hive system is kept awake', () => {
   const c = lib.openCommand('win32', { LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local', windir: 'C:\\Windows' }, () => true);
-  assert.strictEqual(c.keep.file, 'C:\\Windows\\System32\\wsl.exe'); assert.strictEqual(c.keep.cwd, 'C:\\Windows\\System32');
+  assert.strictEqual(c.keep.file, 'C:\\Windows\\System32\\cmd.exe'); assert.strictEqual(c.keep.cwd, 'C:\\Windows\\System32');
   assert.deepStrictEqual(c.keep.args.slice(0, 7), ['-d', 'Hive', '-u', 'hive', '--exec', 'sh', '-c']);
+  assert.deepStrictEqual(c.keep.line, ['/d', '/s', '/c', `"start "" /b "C:\\Windows\\System32\\wsl.exe" -d Hive -u hive --exec sh -c "${c.keep.args[7]}""`]);
 });
 t('linux: a missing curl or git is named, not called a bad connection', () => {
   if (process.platform === 'win32') return;   // runs the Linux line itself, which needs sh

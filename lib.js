@@ -8,13 +8,17 @@ const fs = require('fs');
 const SITE = process.env.HIVE_SITE || 'https://hivelab.ca';
 
 // WSL stops a system about 15 s after the last wsl.exe on it ends, so the app leaves one running, which outlives the app.
-// Not through `conhost --headless`: started from the app, which has no console to give it, that ends at once (run 52534237009).
+// `start /b` in a hidden cmd.exe is the way that holds the system up and shows nothing: `conhost --headless` ends at once when an
+// app with no console starts it (run 52534237009), and wsl.exe started detached puts a black window on the screen (52537977002).
+// args are what wsl.exe gets; line is the whole command line, to be passed as it is (a distro's name is WSL_DISTRO, so no % or quote).
 // The lock in the Linux home makes a second one end by itself, so app starts don't pile up. cwd is Windows' own folder: a
 // process sitting in the app's folder would block its update and removal.
 const WSL_STAY = 'command -v flock >/dev/null || exec sleep infinity; exec flock -n ~/.hive-app-keep sleep infinity';
 function wslKeep(env, at) {
   const cwd = path.win32.join(env.windir || env.SystemRoot || 'C:\\Windows', 'System32');
-  return { file: path.win32.join(cwd, 'wsl.exe'), args: [...at, '--exec', 'sh', '-c', WSL_STAY], cwd };
+  const args = [...at, '--exec', 'sh', '-c', WSL_STAY];
+  const line = `"start "" /b "${path.win32.join(cwd, 'wsl.exe')}" ${args.map(a => /^[\w.~-]+$/.test(a) ? a : `"${a}"`).join(' ')}"`;
+  return { file: path.win32.join(cwd, 'cmd.exe'), args, line: ['/d', '/s', '/c', line], cwd };
 }
 
 // The command that starts the Hive if it's stopped and prints its sign-in address. null: no Hive found on this machine.

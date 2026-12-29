@@ -2,7 +2,7 @@
 // hidden process the app starts (lib.wslHiveCommand's keep) hold a Linux system up by itself? The installer starts one of its
 // own for the app's Hive, so there the app's is never alone. Each way gets a stopped system and 28 s
 // (WSL stops an idle one after about 15). `conhost --headless wsl.exe` ended at once here, so it held nothing (run 52534237009). It also
-// lists the console windows each way puts on the screen; `cmd start /b` is the other way to start it without one.
+// lists the console windows each way puts on the screen: wsl.exe started detached put one there (run 52537977002).
 const os = require('os'), path = require('path'), { spawn, spawnSync } = require('child_process');
 if (process.env.HIVE_APP_REAL !== '1' || process.platform !== 'win32') { console.error('usage: HIVE_APP_REAL=1 node test/wslkeep.js (on a throwaway Windows machine)'); process.exit(2); }
 const { consoles, since, control } = require('./consoles');
@@ -16,8 +16,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const k = lib.wslHiveCommand(process.env, { distro: NAME, user: 'hive' }).keep;
   const ways = {
     'nothing': null,
-    'app': () => spawn(k.file, k.args, { cwd: k.cwd, detached: true, windowsHide: true, stdio: 'ignore' }),
-    'cmd start /b': () => spawn('cmd.exe', ['/d', '/s', '/c', `"start "" /b "${k.file}" ${k.args.map(a => /[ ;>|&]/.test(a) ? `"${a}"` : a).join(' ')}"`], { cwd: k.cwd, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore' }),
+    'app': () => spawn(k.file, k.line, { cwd: k.cwd, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore' }),
   };
   await control();
   for (const [name, start] of Object.entries(ways)) {
