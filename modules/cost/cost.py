@@ -200,13 +200,14 @@ def _slim(u):
     return out
 
 
-def _call(raw):
-    """(message id, [time, model, usage, cwd, branch]) of one transcript line, None when it isn't a model call."""
+def _call(raw, chat=None):
+    """(message id, [time, model, usage, cwd, branch]) of one transcript line, None when it isn't a model call. chat: the one this helper's file lies under."""
     if b'"assistant"' not in raw or b'"usage"' not in raw: return None
     try: d = json.loads(raw.decode("utf-8", "replace"))
     except ValueError: return None
     if not isinstance(d, dict) or d.get("type") != "assistant": return None
     if d.get("requestSessionId") and d["requestSessionId"] != d.get("sessionId"): return None   # a copy from the chat this one came out of: it counts there
+    if chat and d.get("sessionId") not in (None, "", chat): return None   # the chat has moved to a new file and the helper's file lies under both: it counts under the other
     m = d.get("message") or {}
     if not m.get("usage"): return None
     return m.get("id") or d.get("uuid"), [d.get("timestamp") or "", m.get("model"), _slim(m["usage"]), d.get("cwd"), d.get("gitBranch")]
@@ -263,13 +264,13 @@ def _mark(fh, off):
 
 def _read_new(f, st, row):
     """The row for one transcript, reading only past the place kept in `row` (transcripts only grow; one that was replaced or cut is read again)."""
-    off, msgs = 0, {}
+    off, msgs = 0, {}; chat = os.path.basename(f.split("/subagents/")[0]) if "/subagents/" in f else None   # a helper's file: core/chat_split.py, helpers()
     with open(f, "rb") as fh:
         if f.endswith(RECORD): return (st.st_ino, st.st_size, st.st_mtime_ns, 0, b"", _pack(_shortenings(fh)))   # at most 4 MB: whole, an answer needs the lines above it
         if row and row[0] == st.st_ino and row[3] <= st.st_size and _mark(fh, row[3]) == row[4]: off, msgs = row[3], _unpack(row[5])
         fh.seek(off)
         for raw in fh:
-            c = _call(raw)
+            c = _call(raw, chat)
             if c: msgs[c[0]] = c[1]
             if not raw.endswith(b"\n"): break   # a last line still being written: counted if whole, and read again next time
             off += len(raw)

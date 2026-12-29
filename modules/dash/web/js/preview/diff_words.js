@@ -5,7 +5,8 @@ import { tr } from "../core/dom.js";
 const n1 = x => String(+(+x).toFixed(Math.abs(x) < 1 ? 2 : 1)), n3 = x => String(+(+x).toFixed(3)), mm = x => n1(x) + " mm", fine = x => n3(x) + " mm", some = v => v === "" || v == null ? tr("none") : String(v);
 const plain = n => String(n || "").replace(/^\/(?=[^/]+$)/, "") || tr("no net");   // KiCad writes a top-sheet net as /NAME
 const clip = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s, quote = s => "“" + clip(String(s).replace(/\\n|\s+/g, " ").trim(), 60) + "”";
-export const GROUPS = [["board", "Board"], ["sheet", "Sheets"], ["added", "Added"], ["removed", "Removed"], ["changed", "Changed"], ["renamed", "Renamed"], ["net", "Net names"], ["copper", "Tracks and vias"], ["pour", "Copper areas"], ["print", "Print and mask"], ["moved", "Moved"], ["named", "New area names"]];
+export const GROUPS = [["board", "Board"], ["sheet", "Sheets"], ["added", "Added"], ["removed", "Removed"], ["changed", "Changed"], ["renamed", "Renamed"], ["net", "Net names"], ["copper", "Tracks and vias"], ["pour", "Copper areas"], ["keep", "Keep-out areas"], ["print", "Print and mask"], ["moved", "Moved"], ["named", "New area names"]];
+const n2 = x => String(+(+x).toFixed(2));
 const TONE = { added: "add", removed: "del", new: "add", gone: "del" };
 
 // ---------- One part ----------
@@ -74,10 +75,14 @@ function boardWords(r) {
 }
 
 // ---------- Copper and print ----------
+const place = x => x.at.length ? x.at.slice(0, 2).map(p => `${p.ref} ${tr(`pad ${p.pin}`)}`).join(" – ") : x.layers.join(", ");
+/** The new tracks of a net, or those gone, a line each: { text, tone }. None for a net with one, whose row says it. Lengths only where they are the whole difference. */
+export const runsOf = r => r.k !== "copper" || !r.runs || r.pure && r.runs.length < 2 ? [] : r.runs.map(x => ({ tone: x.gone ? "del" : "add", text: `${r.pure ? "" : tr(x.gone ? "track gone" : "new track") + ", "}${place(x)}${r.pure ? ", " + n2(x.mm) + " mm" : ""}` }));
 function copperLines(r) {
   const [a, b] = r.mm, [v, w] = r.vias, V = r.via || {}, off = r.how === "new" ? 1 : 0;
   if (r.how) return [`${tr(r.how === "new" ? "newly routed" : "no longer routed")}, ${r.mm[off] || !r.vias[off] ? mm(r.mm[off]) : tr(r.vias[off] === 1 ? "1 via" : `${r.vias[off]} vias`)}`];
-  const out = [...((r.from || []).length ? [tr(`was on ${r.from.map(plain).join(", ")}`)] : []), ...(mm(a) !== mm(b) ? [[tr("length"), mm(a), mm(b)]] : []), ...(v !== w ? [[tr("vias"), String(v), String(w)]] : []),
+  const runs = r.runs || [], drawn = r.pure ? [`${tr(runs[0].gone ? runs.length === 1 ? "1 track gone" : `${runs.length} tracks gone` : runs.length === 1 ? "1 new track" : `${runs.length} new tracks`)}, ${b < a ? "−" : "+"}${mm(Math.abs(b - a))}`, ...(runs.length === 1 && runs[0].at.length ? [place(runs[0])] : [])] : null;
+  const out = [...((r.from || []).length ? [tr(`was on ${r.from.map(plain).join(", ")}`)] : []), ...(drawn || (mm(a) !== mm(b) ? [[tr("length"), mm(a), mm(b)]] : [])), ...(v !== w ? [[tr("vias"), String(v), String(w)]] : []),
     ...(r.width || []).map(([p, q]) => [tr("track width"), fine(p), fine(q)]), ...(r.open || []).map(([p, q]) => p != null && q != null ? [tr("mask opening past the track"), fine(p), fine(q)] : [tr("mask over the track"), tr(p == null ? "yes" : "no"), tr(q == null ? "yes" : "no")]),
     ...(V.size || []).map(([p, q]) => [tr("via size"), fine(p), fine(q)]), ...(V.hole || []).map(([p, q]) => [tr("via hole"), fine(p), fine(q)]), ...(V.layers || []).map(([p, q]) => [tr("via from and to"), p, q]), ...(V.more ? [tr("other via settings")] : [])];
   return out.length ? out : [tr("takes another path")];
@@ -100,7 +105,7 @@ export function tell(r) {
   if (r.k === "changed") return { head: r.ref, tone, lines: [...r.diffs.flatMap(partLines), ...nets(r.nets), ...(r.move ? [move(r.move)] : []), ...(r.over ? [[tr("sheet"), some(r.over[0]), some(r.over[1])]] : [])] };
   if (r.k === "net") return { head: plain(r.net), lines: [tr(`was ${plain(r.from)}`)], tone };
   if (r.k === "copper") return { head: plain(r.net), lines: copperLines(r), tone };
-  if (r.k === "pour") {
+  if (r.k === "pour" || r.k === "keep") {
     const how = r.how ? tr(r.keep ? r.how === "new" ? "new keep-out" : "keep-out gone" : r.how === "new" ? "new area" : "area gone") : r.outline ? tr("new outline") : "", more = [...(r.from != null ? [tr(`was on ${plain(r.from)}`)] : []), ...(r.rules || []).map(rule)];
     return { head: r.keep ? r.title || tr("Keep-out") : plain(r.net), lines: how ? [how + ", " + r.on, ...more] : [...more, r.on], tone };
   }

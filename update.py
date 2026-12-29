@@ -137,7 +137,7 @@ def verify(tag, signers, repo=CORE, principal="hive-release"):
     payload, sig = body[:i], body[i:]
     if f"\ntag {tag}\n" not in payload: return f"{tag}'s signature is for another tag"  # an old signed tag pushed under a new name
     keygen = shutil.which("ssh-keygen", path=os.pathsep.join(p for p in os.environ.get("PATH", os.defpath).split(os.pathsep) if Path(p) != HOME / ".local/bin"))  # never one a module linked: this is what checks the modules
-    if not keygen: raise Stuck("can't check the release's signature: ssh-keygen (package openssh-client) isn't installed")
+    if not keygen: raise Stuck("can't check the release's signature: ssh-keygen isn't installed (it comes with OpenSSH: the package is openssh-client on Ubuntu and Debian, openssh elsewhere)")
     with tempfile.TemporaryDirectory() as d:
         sf, kf = Path(d) / "sig", Path(d) / "signers"; sf.write_text(sig); kf.write_text(signers)
         v = subprocess.run([keygen, "-Y", "verify", "-f", str(kf), "-I", principal, "-n", "git", "-s", str(sf)],

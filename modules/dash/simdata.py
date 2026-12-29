@@ -10,7 +10,7 @@ series(f, x0, x1, points, cad=, table=, pick=) -> {
   axes: [[x ...] ...], traces: [{id, name, unit, group, step, bits, dots, x: which of axes, y: [number or null ...]}],
   all: [{id, name, unit, group, min, max, last, settle}] every trace the table has (traces holds those in pick, or the first few),
   tables: [{name, n}], table: which of them this is, values: [[name, value, unit]] for a table of a single point, notes: [text]}"""
-import array, csv, gzip, json, math, mmap, os, re, struct, sys, zlib
+import array, csv, gzip, json, math, mmap, os, re, struct, sys, textwrap, zlib
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from datetime import datetime
@@ -667,6 +667,36 @@ def diff(fa, fb, cad=None):
             rows += [{"kind": "del", "what": n, "id": None, "table": j, "where": None, "lines": [], "note": "gone", "_": 9} for n in old]
     rows.sort(key=lambda r: -r.pop("_"))
     return {"v": VERSION, "kind": "seriesdiff", "changes": rows[:200], "count": len(rows), "more": max(0, len(rows) - 200), "same": same, "notes": notes}
+
+
+def results(folder, clean):
+    """What simulations left as text beside their inputs: {the input's name without .cir: {file, text}}. Read are <name>.report.json, and the part about that
+    input in an out*.txt or result*.txt: what stands under "== <name>", or the lines that begin with its name or tell of <name>.cir.
+    clean hides keys, as in the file itself: before a line is taken apart, since the words that give a key away may not stand beside it after that."""
+    out = {}; row = lambda k, v: "  {0:<16} {2}".format(*clean(f"{k}: {v}").partition(": "))
+    try:
+        fs = sorted((e for e in os.scandir(folder) if e.is_file(follow_symlinks=False)), key=lambda e: e.name); names = {e.name[:-4] for e in fs if e.name.endswith(".cir")}
+        logs = [e for e in fs if e.stat().st_size < 1 << 20 and re.fullmatch(r"(out|results?)\b.*\.txt|out_.*\.txt|.*\.report\.json", e.name, re.I)][:200] if names else []
+    except OSError: return out
+    for e in logs:
+        try:
+            t = Path(e.path).read_text(errors="replace"); got = {}
+            if e.name.endswith(".json"):
+                for b in json.loads(t)["testbenches"]:
+                    n = str(b.get("cir") or b["name"]).removesuffix(".cir"); got[n] = [str(b.get("status", "")), *(row(k, v) for k, v in (b.get("measures") or {}).items())]
+            else:
+                on = None
+                for l in clean(t).splitlines():
+                    if m := re.match(r"==+\s*(\S+)", l): on = m[1].removesuffix(".cir"); continue
+                    if on in names: got.setdefault(on, []).append(l); continue
+                    w = l.split(); n = next((x for x in (w[:1] + [y.rstrip(":").removesuffix(".cir") for y in w if y.rstrip(":").endswith(".cir")]) if x in names), None)
+                    if not n: continue
+                    a, mid, b = l.strip().removeprefix(n).partition("{") if w[0] == n and w[-1].endswith("}") else ("", "", "")   # name  words {'t90': 0.2, ...}
+                    got.setdefault(n, []).extend([a.strip(), *(row(k, v) for k, v in re.findall(r"'([^']+)': ([^,}]+)", b))] if mid else [l.strip()])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError): continue
+        for n, ls in got.items():
+            if n in names and n not in out and any(ls): out[n] = {"file": e.name, "text": clean(textwrap.dedent("\n".join(ls)))[:20000]}
+    return out
 
 
 def main(argv):

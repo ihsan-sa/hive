@@ -1,6 +1,8 @@
 // es: How the agent worked, the part of a chat's side panel that shows what its agents were told, decided and were stopped on (js/preview/told.js). Exact English keys.
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("es-ES");
 const SELF = {
+  // a build guide's order list, shop by shop
+  "not here yet": "aún no ha llegado", "on the way": "en camino", "It has arrived": "Ha llegado", "Arrived:": "Llegó:", "Everything the steps need has arrived.": "Ha llegado todo lo que piden los pasos.", "No shop chosen yet": "Aún sin tienda elegida", "What you pay at each shop": "Lo que pagas en cada tienda", "Free delivery.": "Envío gratis.", "No page gave the shipping price. It comes on top.": "Ninguna página daba el precio del envío. Se paga aparte.", "no price": "sin precio",
   "Told at the start": "Dicho al empezar",
   "Decided without asking": "Decidido sin preguntar",
   "Stopped by a check": "Frenado por un control",

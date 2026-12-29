@@ -3,8 +3,8 @@
 // Rules, as everywhere in the chat: a file's contents only ever become text nodes, or go to the browser through an element
 // pointed at /files/ (served sandboxed by dash.py). HTML runs only in a sandboxed frame. Nothing is fetched from elsewhere.
 import { h, tr } from "../core/dom.js";
-import { said, S, can, post, jget } from "../core/store.js";
-import { kindOf, typeOf, fileHref, viewHref, isPage, isDesign } from "../ui/preview.js";
+import { said, S, can, post, jget, signInLapsed } from "../core/store.js";
+import { kindOf, typeOf, fileHref, viewHref, isPage, isDesign, openPreview } from "../ui/preview.js";
 import { parse } from "../core/router.js";
 import { markdown } from "../ui/markdown.js";
 import { fenceBlock } from "../rich/blocks.js";
@@ -66,6 +66,14 @@ async function textOf(it, signal) {
   return t.length > SHOW_MAX ? { t: t.slice(0, SHOW_MAX), cut: true, all: t } : { t, cut: false, all: t };
 }
 const cutNote = () => h("p", { class: "pv-cut meta" }, "Cut here: the file is longer. Download it for the rest.");
+/** What a simulation left beside its input, over the input itself: the part about this one, and the file it is in. */
+async function deckResult(it, signal) {
+  const say = t => h("p", { class: "pv-cut meta" }, t); let r;
+  try { r = await jget("/api/cad/designs?deck=" + encodeURIComponent(it.kb), { signal }); } catch (e) { if (e.name === "AbortError") throw e; return say("Its result can't be read now."); }
+  if (!r.text) return say("No result is kept beside this input. A report in this project may tell it.");
+  const b = h("button", { type: "button", class: "btn sm" }, icon("file"), r.file); b.addEventListener("click", () => openPreview([{ kb: r.path, name: r.file }], 0));
+  return h("section", { class: "pv-res" }, h("div", null, h("h3", null, "Result"), b), r.older ? say("The input was changed after this result was saved.") : null, h("pre", { class: "rc-fig-src" }, r.text));
+}
 const wrap = (...kids) => h("div", { class: "pv-doc" }, ...kids);
 const asCode = (lang, name, tx) => wrap(codeBlock(lang, name, tx.t), tx.cut ? cutNote() : null);
 
@@ -243,11 +251,15 @@ export async function render(it, { source, mode, signal } = {}) {
     if (k === "gerber" || isSet(it)) return { node: (await import("./gerberset.js")).gerberSetView(it, { signal }), source: k === "gerber" };
     return { node: (await import("./traces.js")).tracesView(it, { signal }), source: true };
   }
-  if (k === "guide" && !source && can("files")) {   // a build step by step in 3D; its parts are a project's GLB, read the way the 3D tab reads one
+  const ofGuide = it.kb || it.id + "/" + it.name;
+  if (k === "guide" && !source && (can("files") || S.offline && await (await import("./guidecopy.js")).guideKeptHere(ofGuide))) {   // a build step by step in 3D; its parts are a project's GLB, read the way the 3D tab reads one
     const { mesh, glbUrl } = await import("./model3d.js");
-    const model = async path => { const r = await fetch(glbUrl(await mesh({ path }, signal)), { signal }); if (!r.ok) throw new Error(said(r.status)); return r.arrayBuffer(); };
+    const bytes = async src => { const r = await fetch(src, { signal }); if (!r.ok) throw Object.assign(new Error(said(r.status)), { status: r.status }); return r.arrayBuffer(); };
+    // each file is kept as it is read, so the guide opens again with no connection
+    const copy = (await import("./guidecopy.js")).guideCopy(ofGuide, { may: () => !S.app.guest && can("files"), lapsed: signInLapsed, signal }), words = (name, f) => copy.file(name, async () => new TextEncoder().encode((await textOf(f, signal)).t).buffer).then(b => new TextDecoder().decode(b));
+    const model = path => copy.file(path, async () => bytes(glbUrl(await mesh({ path }, signal)))), picture = path => copy.file(path, () => bytes("/api/kb/raw?path=" + encodeURIComponent(path)));
     const sync = S.app?.guest ? null : { get: key => jget("/api/guide?key=" + encodeURIComponent(key), { signal }), put: (key, kept, o) => post("/api/guide", { key, kept }, o) };   // the ticks go with the person's sign-in
-    return { node: (await import("./guide.js")).guideView(it, { signal, sync, read: async () => (await textOf(it, signal)).t, open: async kb => (await textOf({ kb }, signal)).t, model }), source: true };
+    return { node: (await import("./guide.js")).guideView(it, { signal, sync, read: () => words("words", it), open: kb => words(kb, { kb }), model, picture, kept: () => copy.at }), source: true };
   }
   if ((k === "model3d" || k === "chip") && !source) return noPreview(it, S.offline ? "Drawings need a connection to your Hive." : fullOver() ? ["Full mode has ended. Sign in again to see the drawing.", " ", backBeside()] : can("files") ? "This drawing doesn't show here." : "Your sign-in can't show drawings.");
   if (k === "kicad" || k === "model3d" || k === "plot" || k === "gerber") k = "code"; else if (k === "guide") k = "json";
@@ -287,7 +299,7 @@ export async function render(it, { source, mode, signal } = {}) {
       const sibling = n => (!it.kb && it.id && /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(n) ? fileHref({ id: it.id, name: n }) : null);
       return rich(wrap((await import("./latex.js")).latex(tx.t, { sibling }), tx.cut ? cutNote() : null));
     }
-    case "spice": return rich(wrap(fenceBlock("spice title=" + it.name.replace(/\s/g, "_"), tx.t)));
+    case "spice": return rich(wrap((it.kb || "").startsWith("projects/") && it.kb.toLowerCase().endsWith(".cir") && !it.ref ? await deckResult(it, signal) : null, fenceBlock("spice title=" + it.name.replace(/\s/g, "_"), tx.t)));
     case "json": {
       if (tx.cut) return { node: asCode("json", it.name, tx), text };
       let v; try { v = JSON.parse(tx.t); } catch (e) { return { node: wrap(h("p", { class: "pv-cut meta" }, "Not valid JSON (" + e.message + "), so here it is as text."), codeBlock("json", it.name, tx.t)), text }; }

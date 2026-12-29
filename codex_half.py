@@ -9,8 +9,11 @@ The person's own asks pass both (starter.for_person): only Codex's real limit st
 A stopped run keeps its memory. A command it left running in the background gets BACKGROUND_S to end first, and is stopped with it after that.
 A session an agent started itself from a shell (`codex exec`) is stopped the same way (sessions() finds it, starter.own_codex_runs says whose it is).
 Nothing starts that one again: its agent gets a post that says why, until when, and how to go on with it.
+One started with --ephemeral keeps no file, so nothing says where it is in its turn. It is stopped once no command of it is at work, or after
+BACKGROUND_S with one. That can be in the middle of an answer, and none of it is saved: its agent has to start it anew.
 Not covered:
-- a session on another CODEX_HOME than the config's, one started with --ephemeral (it has no file to read), and Codex's cloud
+- a session on another CODEX_HOME than the config's, and Codex's cloud
+- a session that uses nothing of the account: with a key of its own (CODEX_API_KEY), a local model (--oss) or another model_provider
 - one that is no longer under its agent's run and has a terminal (tmux): that may be the person's own, so it is left alone
 - one that an earlier run of its agent left behind before the starter had seen it (it looks every few seconds), and what a script left behind like
   that starts later: it may be the person's, so it is left alone. But if that script has ended by the starter's first look, or put it
@@ -35,6 +38,7 @@ MARKS = (b'"token_count"', b'_call"', b'_output"', b'"task_started"', b'"task_co
 
 wins = {}        # (provider, minutes) -> {"reset": epoch, "seen": [(when, percent), ...]}, the percents falling: older ones that a newer one beat are gone
 files = {}       # a run's output file -> Turn
+begun_as = {}    # a Codex process -> ((when it started, where its environment sits), what begun() read then)
 stamp = [None]   # providers.json's mtime when it was last read
 
 def share(c, pc):
@@ -126,6 +130,10 @@ class Turn:
             elif kind.endswith("_output"): self.open.discard(p.get("call_id"))
             elif p.get("phase") == "final_answer": self.said = True   # its turn is over within seconds: let it end by itself
 
+class Blind:
+    """The Turn of a session without a file: always between two steps, as far as anyone can tell. What it has at work, the starter sees (left_running)."""
+    whole, on, open, said, waits = True, True, (), False, None
+
 def thread_of(out):
     """The id Codex gave this run's session: it prints it first."""
     with open(out, "rb") as f: head = f.read(1 << 16)
@@ -137,29 +145,58 @@ def thread_of(out):
 
 def sessions(homes):
     """The Codex processes that write to a session file in one of these sign-ins' homes: {pid: (home, file)}. Codex opens it about 5 s after it
-    starts and holds it to the end. With several open (its helpers' too) the first is its own: theirs begin later. Takes about 10 ms."""
-    at = {os.path.join(os.path.realpath(h), "sessions", ""): h for h in homes}; out = {}
+    starts and holds it to the end. With several open (its helpers' too) the first is its own: theirs begin later. One without a file
+    (--ephemeral) has its place in /proc instead (unsaved). One that doesn't use the sign-in's account isn't here. Takes about 10 ms."""
+    at = {os.path.join(os.path.realpath(h), "sessions", ""): h for h in homes}; out = {}; bare = {}
     try: pids = [d for d in os.listdir("/proc") if d.isdigit()] if at else []
     except OSError: pids = []   # no /proc on this machine
+    for pid in begun_as.keys() - set(pids): begun_as.pop(pid)
     for pid in pids:
         try:
-            with open(f"/proc/{pid}/comm") as f:
-                if not f.read().startswith("codex"): continue
-            fds = os.listdir(f"/proc/{pid}/fd")
+            with open(f"/proc/{pid}/comm", errors="replace") as f: name = f.read().strip()   # a long name is cut at 15 bytes, maybe inside a letter
+            if not name.startswith("codex"): continue
+            fds = os.listdir(f"/proc/{pid}/fd"); apart, home = begun(pid)
+            if apart: continue
+            if name == "codex" and home: bare[int(pid)] = (at.get(os.path.join(home, "sessions", "")), f"/proc/{pid}")
         except OSError: continue   # it has ended, or is somebody else's
         for fd in fds:
             try: f = os.readlink(f"/proc/{pid}/fd/{fd}"); writes = os.lstat(f"/proc/{pid}/fd/{fd}").st_mode & 0o200
             except OSError: continue   # closed meanwhile
             home = next((h for d, h in at.items() if f.startswith(d)), None)
             if home and writes and is_session(f) and (int(pid) not in out or os.path.basename(f) < os.path.basename(out[int(pid)][1])): out[int(pid)] = (home, f)
-    return out
+    return {p: v for p, v in bare.items() if v[0] and parent(p) not in bare} | out   # just before it starts a program, Codex's fork looks like Codex itself
+
+ELSEWHERE = re.compile(rb"(-c=?|--config=)?\s*model_provider\s*=")   # `-c model_provider=x`, in one word or two
+def begun(pid):
+    """How a Codex process was started: (apart, home). apart: with a key of its own, a local model or another provider, so it uses nothing of the
+    sign-in's account. home: the sign-in's, if this is a `codex exec --ephemeral`, else None: not for a script with Codex's name, nor for
+    `codex sandbox`, whose words are another program's. Read once per process, as starter.h2_names does and for its reason."""
+    with open(f"/proc/{pid}/stat", errors="replace") as f: st = f.read().rsplit(")", 1)[1].split()
+    at = (st[19], st[47])
+    if (k := begun_as.get(pid)) and k[0] == at: return k[1]
+    with open(f"/proc/{pid}/cmdline", "rb") as f: words = f.read().split(b"\0")
+    with open(f"/proc/{pid}/environ", "rb") as f: raw = f.read()
+    env = dict(x.split(b"=", 1) for x in raw.split(b"\0") if b"=" in x); home = None
+    if b"--ephemeral" in words and (b"exec" in words or b"e" in words) and os.path.basename(os.readlink(f"/proc/{pid}/exe")).startswith("codex"):
+        home = env.get(b"CODEX_HOME") or os.path.join(env.get(b"HOME") or os.fsencode(Path.home()), b".codex")
+        home = os.path.realpath(os.path.join(f"/proc/{pid}/cwd", os.fsdecode(home)))   # one that isn't a whole path starts where Codex does
+    got = bool(env.get(b"CODEX_API_KEY", b"").strip()) or b"--oss" in words or any(map(ELSEWHERE.match, words)), home
+    if raw: begun_as[pid] = (at, got)
+    return got
+
+def parent(pid):
+    try:
+        with open(f"/proc/{pid}/stat", errors="replace") as f: return int(f.read().rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError): return None   # it has just ended
 
 SESSION = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(.+)\.jsonl")   # rollout-2026-12-27T10-00-00-<id>.jsonl
 def is_session(f): return bool(SESSION.fullmatch(os.path.basename(f)))
-def id_of(f): return SESSION.fullmatch(os.path.basename(f))[1]   # what `codex exec resume` takes
+def unsaved(f): return str(f).startswith("/proc/")   # a session that has no file (--ephemeral)
+def id_of(f): return None if unsaved(f) else SESSION.fullmatch(os.path.basename(f))[1]   # what `codex exec resume` takes
 
 def turn(name, home, out):
     """The Turn of the Codex run that prints to `out`, read up to now, or None before Codex has made its session file. `out` may be that file itself."""
+    if unsaved(out): return files.setdefault(out, Blind())
     s = files.get(out)
     if s is None:
         sid = None if is_session(out) else thread_of(out)

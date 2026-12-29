@@ -409,9 +409,8 @@ def section_ticks(row):
     if not row.get("section"):
         try: lines += [l[5:] for l in G.plan_text(Path(row["goals_path"]).parent / "ladder-done.md").splitlines() if l.startswith("- [x]")]
         except OSError: pass
-    year = now().year
     for l in lines:
-        if (m := C.TICK_ID.search(l)): out[f"{year}-{m.group(1)}-{m.group(2)}"] += 1
+        if (m := C.TICK_ID.search(l)): p = G.post_order(m.group(0)); out[f"{p[:-12]}-{m.group(1)}-{m.group(2)}"] += 1   # December's ticks stay in December when read in January
     return out
 
 def unit_ticks(rows):

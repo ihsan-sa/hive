@@ -38,6 +38,7 @@ export default {
   "The call didn't start.": "La chiamata non è partita.",
   "The call ended on our side.": "La chiamata è terminata da parte nostra.",
   "Can't reach the Hive. Trying again…": "Impossibile raggiungere Hive. Nuovo tentativo…",
+  "That question didn't get through. Please ask it again.": "Questa domanda non è arrivata. Falla di nuovo, per favore.",
   "The call isn't on yet": "La chiamata non è ancora attiva",
   "Type to the tutor": "Scrivi al tutor",
   "What you and the tutor said": "Cosa avete detto tu e il tutor",

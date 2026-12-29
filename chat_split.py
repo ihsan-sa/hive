@@ -1,4 +1,4 @@
-"""An agent with a very long chat wakes in half a second, not eight: the next time it wakes, its chat goes on in a small new file.
+"""An agent with a very long chat starts in half a second, not eight: the next time it wakes or carries on, its chat goes on in a small new file.
 
 Claude Code reads a chat's whole file at each start, though it sends only what follows the last summary. Over 23..26 Dec 2026, 255 of 2,494 wakes
 took 15 s or more, nearly all of them in the 84 chats of 80 MB and up. `--resume OLD --fork-session --session-id NEW` writes what follows the last
@@ -8,7 +8,7 @@ it reads OLD once more; the ones after it take 0.2 to 0.5 s.
 starter.start asks begin() for the new id, and only that run's record says `split_from`: OLD. The next start opens NEW if chat_of() finds the whole copy
 there and a message after it. Every way this can fail ends with OLD, which nothing here writes to, and that chat is then left where it is for good.
 The run that opens OLD again is told which run isn't in it and which posts that one was handed (unkept). A file that can't be read right now settles
-nothing: went_on() raises, and the start is tried again later.
+nothing: went_on() raises, and the start is tried again later. The files of OLD's helpers get a second name in NEW's folder (helpers).
 In ~/.hive/chat_split, for each move:
   NEW.json    {"from": OLD, "file": its path, "name", "at": when its newest message was written} and what the log has counted of its cost (own_cost)
   OLD.to      NEW's id, there before the start: if the log loses that start (a full disk), went_on() still finds the chat
@@ -19,7 +19,11 @@ run in such a chat say that total, `cost_from`: from it the dash (Usage.carry) a
 
 On only while ~/.hive/chat_split.json is there: {"name", "until", "share": 0..1 of the agents by a stable hash of their name, "agents": [names always in],
 "mb": the size from which a chat moves (80), "tell": the agent that hears of a failure}. A start that ends in an error renames it to
-chat_split.json.failed, so every agent wakes as before. Not for a provider's run, the sandbox, a reviewer, or a run that carries on."""
+chat_split.json.failed, so every agent starts as before. Not for a provider's run, the sandbox or a reviewer.
+
+A run that carries on (after a limit, a restart, or a wait for its own command) moves too since 28 Dec 2026: agents that never slept, with chats of 1.4
+to 2 GB, took up to 42 s at each of those starts. Its record holds `again`, the entry and the posts it was started from, and starter.running puts
+them back if it ends before its first word."""
 import datetime as dt, hashlib, json, os, re, shutil, time, uuid
 from pathlib import Path
 
@@ -113,6 +117,14 @@ def saved(f):
                                                             for m, u in (e.get("modelUsage") or {}).items()}}
     return {"c": 0, "mu": {}}
 
+def helpers(f, new):
+    """The files of the chat's helpers get a second name (a hard link) in the new chat's folder, where Claude Code looks for them: without them the chat
+    isn't told of a helper that was cut off, and can't write to one it had (SendMessage). What a helper goes on to write is in both folders, each line
+    with the id of the chat it ran in, by which the cost (modules/cost) and `hive subagents` count it once. Claude Code writes the record of the calls
+    beside them (model-calls) as a new file each time, so that stays with the old chat, whose calls it has."""
+    if (h := f.with_suffix("") / "subagents").is_dir():
+        shutil.copytree(h, f.with_name(new) / "subagents", copy_function=os.link, ignore=lambda _, names: {"model-calls"} & set(names))
+
 def begin(name, old, login):
     """(new id, the old chat's file, its saved cost total) if this start should move the chat, with its notes written; else None, and it opens the old one as
     always. Not a chat that was to move before, and not if the clock was set back: the copied messages must be older than the run's own."""
@@ -123,7 +135,8 @@ def begin(name, old, login):
         if not f or (size := f.stat().st_size) < float(t.get("mb", MB)) * 1e6 or not (at := newest(f, size / 2)) or at >= stamp(): return None
         new, cost = str(uuid.uuid4()), saved(f); d.mkdir(parents=True, exist_ok=True)
         if (w := STATE / "wide" / old).exists(): shutil.copy(w, w.with_name(new))   # starter.wide_mark: it keeps its wider window
-        keep(new, {"from": old, "file": str(f), "name": name, "at": at}); put(d / f"{old}.to", new)
+        try: helpers(f, new); keep(new, {"from": old, "file": str(f), "name": name, "at": at}); put(d / f"{old}.to", new)
+        except Exception: shutil.rmtree(f.with_name(new), ignore_errors=True); raise   # only the second names, made just now
         return new, f, cost
     except Exception: return None
 
@@ -173,7 +186,7 @@ def unkept(r, sid):
     the posts it was handed, at its start and while it ran}; None if there is none. The start says so in the prompt (unkept_note) and in its own
     record, as that run may end before its first word too: then the next one is told."""
     if not r.get("split_from") or r["split_from"] != sid: return None if not r.get("unkept") or spoke(r.get("out")) else r["unkept"]
-    ps = [{k: p[k] for k in ("id", "thread") if p.get(k)} for p in r.get("slept") or []]; batch = []
+    ps = [{k: p[k] for k in ("id", "thread") if p.get(k)} for p in r.get("slept") or []] + [{"id": i} for i in r.get("woke") or []]; batch = []
     try:
         since = int(dt.datetime.fromisoformat(r["at"]).timestamp())
         for x in (STATE / "delivered" / r["name"]).read_text().split():   # the inbox hook's list: the ids of a batch, then @ and its time
@@ -189,7 +202,8 @@ def unkept_note(u, name, prompt):
     return (f" The chat of {'your' if mine else '@' + u['name'] + chr(39) + 's'} run that began {str(u['at'])[:16].replace('T', ' ')} UTC could not be kept"
             + (", so you don't remember that run" if mine else "") + f": what it did is in {u['out']} (search it, don't read it whole)."
             + (f" It was handed {'this post' if len(ids) == 1 else 'these posts'}: {', '.join(f'`hive read --id {i}`' for i in ids)}. "
-               "Read each, see in that log and in its thread what came of it, and do what is still open." if ids else ""))
+               "Read each, see in that log and in its thread what came of it, and do what is still open." if ids else "")
+            + (" Shells, helpers and commands you remember starting may have ended since: check before you wait for one or run it again." if mine else ""))
 
 def give_up(old):
     """The move of this chat, if there was one, came to nothing. A rename, as that needs no room on a full disk."""
@@ -248,3 +262,20 @@ def own_cost(r, cost, log):
 def copied(d):
     """Is this line of a chat file a copy from the chat it came out of? Its usage counts there. Claude Code leaves the old id on a copied answer."""
     return bool(d.get("requestSessionId")) and d["requestSessionId"] != d.get("sessionId")
+
+def without_failed_moves(log):
+    """The log as if no start that was to move a chat had failed, for what follows a chat from one run to the next (outcomes, progress). Such a start names the
+    old chat, but the one after it opens that chat again and names nothing, or the new one after a kill. So the failed start is out, with its end, and the next
+    one in the new chat says where that came from. The same list if no move failed."""
+    old = {r.get("session"): r.get("split_from") for r in log if r.get("event") == "split_failed"}
+    if not old: return log
+    out, gone = [], set()
+    for r in log:
+        what, sid = r.get("event"), r.get("session")
+        if what == "split_failed": continue
+        if what == "start" and sid in old:
+            if r.get("split_from"): gone.add((sid, r.get("pid"))); continue
+            r = {**r, "split_from": old.pop(sid)}
+        elif what == "end" and (sid, r.get("pid")) in gone: continue
+        out.append(r)
+    return out

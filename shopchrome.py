@@ -219,7 +219,8 @@ def trial(chrome):
     try: gone = re.findall(r"^\s*(lib[\w.+-]{1,60}) => not found", subprocess.run(["ldd", chrome], capture_output=True, text=True, timeout=START_S, env=env).stdout, re.M)
     except (OSError, subprocess.SubprocessError): gone = []
     if gone: raise Bad("libraries", names=sorted(set(gone)))
-    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".try-", ignore_cleanup_errors=True) as d:
+    d = tempfile.mkdtemp(dir=ROOT, prefix=".try-")
+    try:
         p = subprocess.Popen([chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND",
                               f"--user-data-dir={d}", "--dump-dom", "data:text/html,<p>it-starts</p>"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env, start_new_session=True)
         try: out = p.communicate(timeout=START_S)[0]
@@ -228,6 +229,7 @@ def trial(chrome):
             try: os.killpg(p.pid, 9)
             except (ProcessLookupError, PermissionError): pass
             p.wait()
+    finally: shutil.rmtree(d, ignore_errors=True)   # TemporaryDirectory can only let a failed clean-up go since Python 3.10
     if "<p>it-starts</p>" in out and not p.returncode: return
     raise Bad("sandbox", fix=fix(), placed=placed(), switched_off=switched_off()) if "No usable sandbox" in out else Bad("start")
 

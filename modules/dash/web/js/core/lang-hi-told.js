@@ -27,7 +27,10 @@ const SELF = {
   "It's right when": "सही तब है जब",
   "If it isn't": "अगर ऐसा नहीं है",
   "Not settled in the design": "डिज़ाइन में अभी तय नहीं",
+  "No connection. This is the guide as you last opened it on this device:": "कनेक्शन नहीं है। यह गाइड वैसी है जैसी आपने इसे इस डिवाइस पर पिछली बार खोला था:",
   "The design has changed since this guide was last checked.": "इस गाइड की पिछली जाँच के बाद डिज़ाइन बदल गया है।", "These steps may be out of date:": "ये चरण पुराने हो सकते हैं:", "It isn't known which steps that touches.": "यह पता नहीं कि किन चरणों पर असर पड़ता है।", "may be out of date": "पुराना हो सकता है", "This step may be out of date": "यह चरण पुराना हो सकता है", "The design has changed since somebody last checked this step.": "इस चरण की पिछली जाँच के बाद डिज़ाइन बदल गया है।",
+  // a build guide's order list, shop by shop
+  "not here yet": "अभी नहीं पहुँचा", "on the way": "रास्ते में", "It has arrived": "यह पहुँच गया है", "Arrived:": "पहुँच गया:", "Everything the steps need has arrived.": "चरणों के लिए ज़रूरी सब कुछ पहुँच गया है।", "No shop chosen yet": "अभी कोई दुकान नहीं चुनी", "What you pay at each shop": "हर दुकान पर आप कितना देंगे", "Free delivery.": "मुफ़्त डिलीवरी।", "No page gave the shipping price. It comes on top.": "किसी पेज पर शिपिंग की कीमत नहीं थी। वह अलग से लगेगी।", "no price": "कीमत नहीं",
   "not bought yet": "अभी नहीं खरीदा",
   "Bought:": "खरीदा:",
   "Arrives": "पहुँचेगा:",

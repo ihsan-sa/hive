@@ -11,7 +11,7 @@ export function spiceFigure(code, { title }) {
     kind: "spice", label: "spice", title, src: code, reserve: 160,
     draw: () => {
       if (code.length > 1000000) throw new Error("It's over 1 MB.");
-      const d = parseSpice(code);
+      const d = parseSpice(code, /\.cir$/i.test(title || ""));
       if (!d.els.length) throw new Error("It has no circuit elements.");
       const rows = [["Element", "Type", "Nodes", "Value"], ...d.els.map(e => [e.sub ? `${e.sub}/${e.name}` : e.name, e.type, e.nodes, e.value])];
       const st = { ...ST }, line = `${d.els.length} elements, ${d.nodes} nodes` + (d.title ? `: ${d.title}` : "");

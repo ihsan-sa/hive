@@ -22,6 +22,7 @@ export default {
   "Receipt": "रसीद",
   "Recording": "रिकॉर्डिंग",
   "Shipping": "शिपिंग",
+  "Coupon": "कूपन",
   "Should have lapsed": "इसे समाप्त हो जाना चाहिए था",
   "Still open from rev": "अब भी खुला, इस संशोधन से: rev",
   "Tax": "कर",

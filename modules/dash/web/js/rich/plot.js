@@ -374,6 +374,19 @@ const headUnit = n => { const m = /^(.*\S)\s*\(\s*(\S+?)\s*\)$/.exec(n); return 
 // With no unit on any column, a title that names an amount of money ("$1000 growing at 5%") says the lines are money.
 const MONEY = /(US\$|C\$|A\$|[$£€¥₹])\s?\d/;
 export const titleUnit = (series, title) => { const m = !series.some(q => q.unit) && MONEY.exec(title || ""); return m ? series.map(q => ({ ...q, unit: m[1] })) : series; };
+// Agents also write the title as a bare first line, and rows split by spaces under a comma heading. Both are read as meant.
+const HEADS = ["title", "x", "y", "type", "mark"];
+function bareTitle(src) {
+  const [a, b] = src.split("\n").map(l => l.trim()).filter(l => l && !(l.includes(":") && HEADS.includes(l.split(":")[0].trim())));
+  return a && b && !/[,\t]/.test(a) && b.includes(",") && b.split(",").every(t => !isFinite(numOf(t))) ? a : null;
+}
+function spacedRows(rows) {
+  const n = rows[0].length;
+  if (n < 2 || !rows.slice(1).every(r => r.length === 1)) return rows;
+  const cut = rows.slice(1).map(r => { const w = r[0].split(" ").filter(Boolean); return [w.slice(0, w.length - n + 1).join(" "), ...w.slice(w.length - n + 1)]; });
+  return cut.every(r => r[0] && r.length === n && r.slice(1).every(t => isFinite(numOf(t)))) ? [rows[0], ...cut] : rows;
+}
+
 export function parseChart(src) {
   const lines = src.split("\n"), H = { title: null, x: null, ys: [], type: null, marks: [] }; let i = 0;
   for (; i < lines.length; i++) {
@@ -385,7 +398,9 @@ export function parseChart(src) {
     else if (key === "mark") for (const part of v.split(",")) { const mm = /^\s*([xy])\s*=\s*(\S+)\s*$/.exec(part); if (!mm) throw new Error("mark: looks like: y=0, x=100k"); H.marks.push({ axis: mm[1], at: constant(mm[2]) }); }
     else { const w = v.split(/\s+/), log = w[w.length - 1] === "log"; if (log) w.pop(); const col = { name: w[0], unit: w.slice(1).join(" "), log }; if (key === "x") H.x = col; else H.ys.push(col); }
   }
-  const body = lines.slice(i).join("\n"), rows = parseCsv(body, body.split("\n", 1)[0].includes("\t") ? "\t" : ",");
+  const bare = H.title ? null : bareTitle(src);
+  if (bare) i = lines.findIndex(l => l.trim() === bare) + 1;
+  const body = lines.slice(i).join("\n").trimStart(), rows = spacedRows(parseCsv(body, body.split("\n", 1)[0].includes("\t") ? "\t" : ","));
   if (rows.length < 2) throw new Error("It needs a heading row and some data.");
   if (rows.length > MAX_ROWS) throw new Error(`It's over ${MAX_ROWS} rows.`);
   const head = rows[0].map(t => t.trim()), data = rows.slice(1), at = n => { const k = head.indexOf(n); if (k < 0) throw new Error(`There's no column called ${n}`); return k; };
@@ -400,17 +415,20 @@ export function parseChart(src) {
 }
 
 export function chartFigure(code, { title }) {
+  const named = titleOf(code, title) || (code.length > MAX_SRC ? null : bareTitle(code));
   return figure({
-    kind: "chart", label: "chart", title: titleOf(code, title), src: code, reserve: 300,
+    kind: "chart", label: "chart", title: named, src: code, reserve: 300,
     draw: () => {
       if (code.length > MAX_SRC) throw new Error("It's too long.");
       const d = parseChart(code), log = !!d.H.x?.log, name = d.H.x?.name || d.head[d.xi], unit = d.H.x?.unit || "";
       const type = d.H.type || (d.numeric ? "line" : "bar");
       const bars = type === "bar" || type === "stack";
-      if (!d.numeric && !bars) throw new Error("Its x column has words in it, so it can only be a bar chart.");
+      const words = !bars && !d.xn.some(isFinite);   // a line over months: evenly spaced, in the order written
+      if (!d.numeric && !bars && !words) throw new Error("Its x column has words in it, so it can only be a bar chart.");
       if (bars && d.rawx.length > 200) throw new Error("That's too many bars. Use a line.");
-      let x, xs, sorted = true, series = titleUnit(d.series, titleOf(code, title));
+      let x, xs, sorted = true, series = titleUnit(d.series, named);
       if (bars) { xs = d.rawx.map((_, i) => i); x = { name, unit, labels: d.rawx, lo: 0, hi: xs.length, log: false }; }
+      else if (words) { xs = d.rawx.map((_, i) => i + 0.5); x = { name, unit, labels: d.rawx, lo: 0, hi: xs.length, log: false }; }
       else {
         const ord = d.xn.map((_, i) => i);
         if (type === "line") ord.sort((a, b) => d.xn[a] - d.xn[b]); else sorted = false;

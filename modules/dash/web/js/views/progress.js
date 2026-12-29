@@ -4,6 +4,7 @@
 import { h } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
 import { ago, pct, plural, short, fix } from "../core/format.js";
+import { exact } from "../ui/when.js";
 import { labelCodes } from "../core/model.js";
 import { metrics } from "../templates.js";
 import { heldRoom } from "../core/room.js";
@@ -32,7 +33,7 @@ const LINES = [
 const APP_LINE = { person_noticed_first: "Problems you saw first", person_reply_p50_s: "Reply to you, median s", person_reply_p90_s: "Reply to you, p90 s", watchdog_trips: "Stuck-work alarms", keeper_rounds: "Upkeep rounds", improve_rounds: "Self-improvement rounds", core_commits: "Changes to the Hive itself" };
 
 const tone = (t, text, title) => statusWord(t, text, title, "pg-t");
-const when = iso => { const t = Date.parse(iso || ""); return Number.isFinite(t) ? h("span", { title: iso }, ago(t)) : "?"; };
+const when = iso => { const t = Date.parse(iso || ""); return Number.isFinite(t) ? h("span", { title: exact(t) }, ago(t)) : "?"; };
 const num = v => (v == null ? "–" : typeof v === "number" && !Number.isInteger(v) ? fix(v, 1) : String(v));
 
 function lead(V) {

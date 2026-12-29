@@ -17,8 +17,8 @@ import { loadFoci, fociFailed, fociUnread, fociOrder, agedThreads, focusOf, focu
 import { newIn } from "./focus.js";
 import { tracksOn, projectBlocks, personTimes } from "../ui/tracks.js";
 import { homeDaysSec } from "../ui/homedays.js";
-import { machineLine, SIDE_THREAD, SPAWN_WORDS, agentCard, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, keepNames, chatText, inkSaid, agentState, summing, agentStatus, btwParent, threadParent, threadChildren, isAgent, agentish, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo, stepAnswered } from "../core/model.js";
-import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money } from "../core/format.js";
+import { machineLine, SIDE_THREAD, SPAWN_WORDS, agentCard, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, keepNames, chatText, inkSaid, agentState, summing, agentStatus, btwParent, threadParent, threadChildren, isAgent, agentish, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo, stepAnswered, dueDay } from "../core/model.js";
+import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money, weekday, monthDay } from "../core/format.js";
 import { href, threadHref, postHref, chatAddress, go, parse } from "../core/router.js";
 import { yoursSearch, yoursText, personLastAt } from "../core/yours.js";
 import { tier, status } from "../core/status.js";
@@ -612,7 +612,7 @@ function paint(box, ctx) {
       button("Clear search", () => { C.q = ""; C.find = false; ctx.update(); }, { size: "s", kind: "quiet", icon: "close" }))] : []),
     ...(older ? [h("div", { class: "cm-older" }, button(`Show older (${older} more)`, () => { C.limit += STEP; L.rebuild = true; L.keep = true; ctx.update(); }, { size: "s" }))] : []),
     ...(shown.length && shownHeld(shown) ? [h("div", { class: "empty cm-held", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…")]
-      : shown.length ? [...pageRows(shown), ...(L.opts.showThread ? [] : [...helperFolds(shown.at(-1).th, Infinity, L.helpers, L.opts), ...helperResults(shown.at(-1).th, Infinity, L.helperRes)])] : [L.jumpTo && L.wantTh && !S.history ? h("div", { class: "empty", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…") : empty(C.q ? "No messages match." : L.src.length && !simpleOn() ? (app() ? "Nothing here for you yet. The rest is agents talking among themselves: Show hidden, in the title's menu, shows it." : "Nothing here with what Show has on. Turn on Agent comms to see all the messages.") : "No messages yet.")]),
+      : shown.length ? [...pageRows(shown), ...(L.opts.showThread ? [] : [...helperFolds(shown.at(-1).th, Infinity, L.helpers, L.opts), ...helperResults(shown.at(-1).th, Infinity, L.helperRes)])] : [!S.history && !S.offline && !C.q ? h("div", { class: "empty", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…") : empty(C.q ? "No messages match." : L.src.length && !simpleOn() ? (app() ? "Nothing here for you yet. The rest is agents talking among themselves: Show hidden, in the title's menu, shows it." : "Nothing here with what Show has on. Turn on Agent comms to see all the messages.") : "No messages yet.")]),
     out, drafts, L.jump]);
   const at = k => box.querySelector(`:scope > [data-key="${k}"]`);
   L.out = at("out"); L.drafts = at("drafts"); L.jump = at("jump");
@@ -853,6 +853,7 @@ function sync(c, ctx) {
         for (const e of es) { if (e.isIntersecting) { L.near.add(e.target); refreshHead(e.target); } else L.near.delete(e.target); }
       }, { root: box, rootMargin: "800px 0px" });
     }
+    if (!S.history) L.early0 = true; else if (L.early0) { L.early0 = false; if (L.all && !L.all.length) L.rebuild = true; }   // an empty chat said it was loading: now it can say it is empty
     const fsig = S.foci ? (S.foci.foci || []).map(f => f.id + ":" + f.name).join() : "";   // a focus chip names its focus: redraw once the foci arrive
     if (fsig !== L.fociSig) { if (L.fociSig !== undefined && L.all && L.all.some(p => p.tags && p.tags.length)) { L.rebuild = true; L.keep = true; } L.fociSig = fsig; }
     const wsig = L.th + ":" + workingIn(L.th);   // Retry shows once the run here ends, which brings no post of its own
@@ -2524,6 +2525,12 @@ function homeGoals() {
       h("p", { class: "cm-goal-say meta" }, GOALS.err ? "Your goals can't be read right now. They still count; this list will be back shortly." : "Work inside these goes ahead without asking you again. Anything else still asks."),
       gs.length ? h("ul", { class: "cm-old-l" }, gs.map(row)) : null));
 }
+/** The day an ask is wanted by, as the end of its line says it: "by today", "by Wed", "by Jan 6". */
+function dueWord(t) {
+  if (t == null) return "";
+  const n = Math.round((t - new Date(now()).setHours(0, 0, 0, 0)) / DAY);
+  return n === 0 ? "by today" : n === 1 ? "by tomorrow" : "by " + (n > 1 && n < 7 ? weekday(t) : monthDay(t));
+}
 function homeNeeds(ws) {
   if (!ws.length) return null;
   const flip = k => () => { C.needOpen = C.needOpen === k ? null : k; L.ctx && L.ctx.update(); };
@@ -2542,6 +2549,7 @@ function homeNeeds(ws) {
     // The dot is inside, so a line with no room for these words loses the dot with them.
     const whatBit = lead => wh ? h("span", { class: "cm-need-what" }, lead ? wh : " \u00b7 " + wh) : null, bare = dup && !inTh;
     const key = (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || ""), folds = la && open, shown = C.needOpen === key;
+    const due = folds ? dueWord(dueDay(lf.text, asked || now()) ?? dueDay(p0 && (/For you:[^]*$/.exec(p0.text || "") || [""])[0], asked || now())) : "";
     return h("li", { class: "cm-need", "data-hover-acts": open && !la ? "" : null, "data-key": key, "data-shown": folds && shown ? "" : null, "data-open": open ? "" : null, "data-dec": la && open ? "" : null,
       // A press that began on its link or a button and was let go on the row is called off, not an Answer (WCAG 2.5.2: the click lands on the row they share; drive_app_cancel, 2026-11-26).
       onpointerdown: open ? (e, n) => { n._from = e.target; } : null,
@@ -2549,6 +2557,7 @@ function homeNeeds(ws) {
       // A trailing ", in #thread" goes to the meta line, as on the card (V3 handoff point 9), so no pill sits mid-sentence.
       ptag ? h("p", { class: "cm-need-pjl" }, ptag) : null,
       h("p", { class: "cm-need-q" }, lineText(lf.text, { pill: false })),
+      folds ? h("span", { class: "cm-need-due meta", "data-key": "due", "data-asked": due ? null : "" }, due || (asked ? when(asked) : null)) : null,
       // (a line from the project's own summary says its name once, on the tag)
       h("p", { class: "cm-need-m meta" }, dup ? null : h("a", { href: to }, needSource(w)),
         inTh ? [dup ? null : h("span", { class: "cm-need-in" }, " \u00b7 in "), h("a", { class: "th", href: waitHref(w, inTh) }, titled(threadTitle(inTh)))] : null,
@@ -2560,7 +2569,7 @@ function homeNeeds(ws) {
         h("span", { class: "row-acts" }, laterButtons(w), h("button", { type: "button", class: "btn cm-need-a", "data-size": "s", onclick: open }, "Answer")), needMore(w))
         : h("div", { class: "cm-need-b" }, h("a", { class: "btn cm-need-a", "data-size": "s", href: to }, "Answer")),
       // On a phone a row is two lines until it is tapped, then the whole question with its buttons (the person, 12241112204d: "too much information
-      // shown and everything's just too big"). This button lies over the row there; a wide window never shows it (frame-a.css).
+      // shown and everything's just too big"). This button lies over the row. A wide window has the same rows at one line each (12281226fd61, frame-a.css).
       folds ? h("button", { type: "button", class: "cm-need-tap", "data-key": "tap", "aria-expanded": String(shown), "aria-label": mdPlain(lf.text), onclick: e => { e.stopPropagation(); flip(key)(); } }) : null,
       open && !la ? moveErr(w) : null);
   };
@@ -2776,7 +2785,7 @@ function homePane(ctx) {
   const waitsPx = heldRoom("home-waits", waitsRoom, { settled, usual: !C.olderOpen });
   // The waits head (the Nov 8 handoff §1.2): the count as plain words, and All to the full list on the right when there is more than the rows show.
   const waits = n ? `${n} ${n === 1 ? "waits" : "wait"} on you` : "Nothing new waits on you";
-  const all = (n > HOME_WAITS || sp.older) && needsHref() ? h("a", { class: "cm-hline-all", href: needsHref(), title: queueOn() ? "What waits on you, what holds up the most first, each in its conversation" : sp.older ? `${plural(sp.older, "older one")} in Stuff to address` : "What waits on you, newest first, each in its conversation" }, "All") : null;
+  const all = (n > HOME_WAITS || sp.older) && needsHref() ? h("a", { class: "cm-hline-all", href: needsHref(), title: queueOn() ? "What waits on you, what holds up the most first, each in its conversation" : sp.older ? `${plural(sp.older, "older one")} in Stuff to address` : "What waits on you, newest first, each in its conversation" }, lookA() && n > HOME_WAITS ? `All ${n}` : "All") : null;
   // One count on the line (friction-dash 5): "19 wait on you · 42 older ones below · Inbox: 29 unread" put three numbers where the person wanted one.
   // The older ones have their own count on Stuff to address just below, and the Inbox count is unread messages, said where it shows (the rail's "N unread").
   // Look A gives the line the two lists' own names, each a link to its list, so the same asks have one name everywhere (the menu's rows, the lists, a project's page).

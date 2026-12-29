@@ -7,6 +7,10 @@ each claim the conversation did not check, so the run that continues from the su
 scan pass 2, from Hermes; measure: projects/improve-survey/unverified_read.py). If ~/.hive/compact_limit.json exists and has not passed its
 "until", half the agents, by a fixed hash of trial name and agent name, are also asked for a shorter summary. No file, no HIVE_NAME or any
 error in the trial leaves only MARK and exits 0. Delete the file to end the trial; new compactions see it at once.
+An agent at max effort is also asked to write straight out (STRAIGHT). It drafted the summary in its thinking first, for a median of about
+200 s, and spent more than half its working time that way. On copies of five such chats the line took the median from 193 s to 52 (four much
+faster, one the same) and the summaries kept as many ids, paths and quotes; one at high effort stayed at 32 s (a1315, 2026-12-29).
+Effort is $CLAUDE_EFFORT, which the starter sets on a run.
 Config: {"name": "...", "until": ISO, "share": 0.5, "limit": 10000, "base_limit": 8000}; agents outside share get base_limit
 (L94b, a5234, 2026-11-15), or no ask when it is missing. Every compaction under a live trial adds a line to ~/.hive/compact_limit.log,
 treated or not, with the session id: that is the map from a transcript to its arm.
@@ -30,6 +34,12 @@ MARK = ("Write UNVERIFIED after each claim in this summary that nothing in this 
         "run), such as a guess, a plan, or what someone else reported; keep the mark on such claims carried from an earlier summary unless this "
         "conversation checked them. The run that continues from this summary will check those before it relies on them.")
 
+STRAIGHT = "Write the summary straight out. Do not draft it in your thinking first."
+
+def straight():
+    """The line for an agent at max effort, else ""."""
+    return STRAIGHT if os.environ.get("CLAUDE_EFFORT") == "max" else ""
+
 def trial_ask(h):
     """The length trial's ask for this agent, or "" with no live trial; logs the compaction to the trial's log."""
     name = os.environ.get("HIVE_NAME")
@@ -40,7 +50,7 @@ def trial_ask(h):
     lim = c["limit"] if on else c.get("base_limit")
     if h.get("trigger") != "sleep":  # sleep_compact.py asks for the text before it knows the compaction will run; it logs its own (L175c)
         try:
-            with LOG.open("a") as f: f.write(json.dumps({"ts": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "trial": c["name"], "name": name, "on": on, "session": h.get("session_id"), "trigger": h.get("trigger"), "limit": lim}) + "\n")
+            with LOG.open("a") as f: f.write(json.dumps({"ts": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "trial": c["name"], "name": name, "on": on, "session": h.get("session_id"), "trigger": h.get("trigger"), "limit": lim, **({"straight": True} if straight() else {})}) + "\n")
         except OSError: pass
     return ASK.format(limit=lim) if lim else ""
 
@@ -96,7 +106,7 @@ def main():
     if wait: print(f"held off: post {wait} from the person is answered first", file=sys.stderr); sys.exit(2)
     try: ask = trial_ask(h)
     except Exception: ask = ""
-    print(" ".join(x for x in (ask, MARK) if x))
+    print(" ".join(x for x in (ask, straight(), MARK) if x))
 
 if __name__ == "__main__":
     try: main()

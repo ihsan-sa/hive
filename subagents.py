@@ -92,7 +92,7 @@ def claude_helpers(since, cm, memo=None):
                 r = hit[1]; yield {**r, "state": "done" if r["state"] == "done" else "running" if time.time() - mt < LIVE else "stopped", "moved": mt}; continue
             try: meta = json.loads(Path(f[:-6] + ".meta.json").read_text())
             except (OSError, ValueError): meta = {}
-            first = last = cwd = None; msgs = {}; tools = 0
+            first = last = cwd = sess = None; msgs = {}; tools = 0
             try:
                 with open(f, errors="replace") as fh:
                     for line in fh:
@@ -100,7 +100,7 @@ def claude_helpers(since, cm, memo=None):
                         except ValueError: continue
                         ts = e.get("timestamp")
                         if ts: first = first or ts; last = ts
-                        cwd = e.get("cwd") or cwd
+                        cwd = e.get("cwd") or cwd; sess = e.get("sessionId") or sess
                         m = e.get("message") or {}
                         if e.get("type") == "assistant" and m.get("usage"):
                             msgs[m.get("id") or len(msgs)] = (m.get("model"), m["usage"])
@@ -111,11 +111,12 @@ def claude_helpers(since, cm, memo=None):
             out_tok = sum((u.get("output_tokens") or 0) for _, u in msgs.values())
             fin = meta.get("finished")
             state = "done" if fin else "running" if time.time() - mt < LIVE else "stopped"
-            r = {"harness": "claude-code", "kind": "subagent", "session": Path(f).parent.parent.name, "id": Path(f).stem[6:],
+            r = {"harness": "claude-code", "kind": "subagent", "id": Path(f).stem[6:],
+                 "session": sess or Path(f).parent.parent.name,   # the chat it ran in last: once that has moved, the file is in both chats' folders (chat_split.helpers)
                  "parent": meta.get("parentAgentId"), "type": meta.get("agentType"), "desc": meta.get("description", ""),
                  "model": meta.get("pickedEffortModel") or meta.get("model"), "mode": meta.get("requestShape"),
                  "depth": meta.get("spawnDepth"), "start": first, "end": last, "state": state, "calls": len(msgs),
-                 "tools": tools, "out_tokens": out_tok, "usd": usd, "file": f, "moved": mt}
+                 "tools": tools, "out_tokens": out_tok, "usd": usd, "file": f, "moved": mt, "meta_at": key[2]}
             r["cwd"] = tilde(cwd)   # the folder it worked in last: the dashboard tells its project from it
             if memo is not None: memo[f] = (key, r)
             yield r
@@ -540,9 +541,9 @@ def collect(since, memo=None):
     out, seen = [], {}
     for h in claude_helpers(since, cm, memo):
         # a run that moves to another login takes its session folder along, so one helper can sit under several logins: keep the
-        # copy that went furthest (most calls, then latest), once
-        k = (h["session"], h["id"]); o = seen.get(k)
-        if o is not None and (o["calls"], o["end"] or "") >= (h["calls"], h["end"] or ""): continue
+        # copy that went furthest (most calls, then latest, then the one whose .meta.json was written last), once
+        k = (h["session"], h["id"]); o = seen.get(k); far = lambda x: (x["calls"], x["end"] or "", x["meta_at"])
+        if o is not None and far(o) >= far(h): continue
         e = st.get(h["session"]) or {}
         seen[k] = settle({**h, "agent": e.get("name"), "agent_thread": e.get("thread")}, h["session"] in up)
     out.extend(seen.values())

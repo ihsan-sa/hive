@@ -36,6 +36,8 @@ import argparse, bisect, datetime as dt, hashlib, importlib.util, json, os, rand
 from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent))
 import plainfile  # noqa: E402
+try: from chat_split import without_failed_moves  # noqa: E402
+except ImportError: without_failed_moves = lambda log: log   # a copy without that file: no chat moves there
 
 HOME = Path.home()
 CORE, STATE = HOME / "core", HOME / ".hive"
@@ -137,7 +139,7 @@ def runs(log, since="", until=""):
         s = starts.get((r.get("session"), r.get("pid")))
         if not s or not s.get("post"): continue
         # a parked run restarted for new posts keeps the post it was first started on; "woke" lists the ones that actually woke it
-        out.append({"key": f"{s.get('session', '')[:8]}-{s.get('pid')}", "name": s.get("name"), "session": s.get("session"), "post": (s.get("woke") or [s.get("post")])[0],
+        out.append({"key": f"{s.get('session', '')[:8]}-{s.get('pid')}", "name": s.get("name"), "session": s.get("session"), **({"split_from": s["split_from"]} if s.get("split_from") else {}), "post": (s.get("woke") or [s.get("post")])[0],
                     "also": (s.get("woke") or [])[1:], **({"heir_of": s["heir_of"]} if s.get("heir_of") else {}), **({"rewake": s["rewake"]} if s.get("rewake") and not s.get("woke") else {}),
                     "thread": s.get("thread"), "from": s.get("from"), "model": s.get("model"), "started": s.get("at"), "ended": r.get("at"), "exit": r.get("exit"), **({"killed": True} if r.get("by") == "person_killed" else {}), **({"line_stopped": True} if r.get("by") == "line_stopped" else {}), **({"run_usd": round(max(0, r["cost"] - spent.get(id(r), 0)), 2)} if isinstance(r.get("cost"), (int, float)) else {}),
                     **({"next": v[i]} if (i := bisect.bisect_right(v := by_name.get(s.get("name"), []), s.get("at", ""))) < len(v) else {})})
@@ -234,6 +236,11 @@ PARK_END_S = 30   # an exit-less end this soon after its `woken` event is that s
 RESUME_S = 120   # the starter restarts a reaped agent on the same post within seconds (ab5b4 01:55:30 -> 01:55:32, 2026-11-22)
 PARK_WAIT_S = 6 * 3600   # a parked run whose resume is still going after this is graded with the posts so far
 
+def goes_on(start, run):
+    """Whether this start goes on in the run's chat: under the same session id or, where the starter moved a very long chat to a new file
+    (chat_split.py), under the new one's, whose first start names the old in `split_from`."""
+    return start.get("session") == run.get("session") or bool(run.get("session")) and start.get("split_from") == run["session"]
+
 def parked_through(run, log, until):
     """A parked run's work goes on in the same session's resumed run, which the starter grades against the new post that woke it, not this one's ask.
     Graded alone, the parked part read as short: ac009's 5i rerun "nothing ... only posted a plan" though its resume delivered the step (2026-11-24),
@@ -242,13 +249,13 @@ def parked_through(run, log, until):
     cur, last = run, None
     for _ in range(10):
         t1 = dt.datetime.fromisoformat(cur["ended"])
-        s = next((r for r in log if r.get("event") == "start" and r.get("name") == run["name"] and r.get("session") == run.get("session")
+        s = next((r for r in log if r.get("event") == "start" and r.get("name") == run["name"] and goes_on(r, cur)
                   and r.get("at", "") >= cur["ended"] and (dt.datetime.fromisoformat(r["at"]) - t1).total_seconds() <= RESUME_S), None)
         if not s: break
         e = next((r for r in log if r.get("event") == "end" and (r.get("session"), r.get("pid")) == (s.get("session"), s.get("pid"))), None)
         if not e or e.get("at", "") > until:
             return ("", None) if (dt.datetime.fromisoformat(until) - dt.datetime.fromisoformat(run["ended"])).total_seconds() < PARK_WAIT_S else (until, None)
-        cur = {**run, "started": s["at"], "ended": e["at"]}; last = cur
+        cur = {**run, "session": s.get("session"), "started": s["at"], "ended": e["at"]}; last = cur
         if not parked(cur, log): break
     if not last: return None
     nx = sorted(r.get("at", "") for r in log if r.get("event") == "start" and r.get("name") == run["name"] and r.get("at", "") > last["started"])
@@ -325,7 +332,7 @@ def limit_cut(run, log, until=None):
     # an expired login (`login_rejected`, no session on the event) is the same cut: ad97d lost its login at 11-30 17:30, resumed on the same post
     # at 17:53 once it was renewed, and its cut run read nothing ("only announced taking the rung"), as did aabe2's (hive-meta moving.md 9b)
     if not ls and not any(r.get("event") in ("limited", "died", "login_rejected") and (r.get("session") == run.get("session") or r.get("name") == run.get("name")) and run["started"] <= r.get("at", "") <= end for r in log): return None
-    nxt = next((r for r in log if r.get("event") == "start" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
+    nxt = next((r for r in log if r.get("event") == "start" and goes_on(r, run) and r.get("name") == run.get("name")
                 and r.get("at", "") >= run["ended"]), None)
     if (h := half_next(run, log)): return h["at"] if (dt.datetime.fromisoformat(h["at"]) - t1).total_seconds() <= PARK_WAIT_S else None
     if not nxt and (h := heir_start(run, log)): return h
@@ -377,12 +384,12 @@ def reap_origin(run, log):
     for _ in range(10):
         prev = None
         for e in log:
-            if e.get("event") == "end" and e.get("name") == cur["name"] and (e.get("session") == cur.get("session") or e.get("by") == "line_stopped") and e.get("at", "") <= cur["started"] \
+            if e.get("event") == "end" and e.get("name") == cur["name"] and (goes_on(cur, e) or e.get("by") == "line_stopped") and e.get("at", "") <= cur["started"] \
                     and (dt.datetime.fromisoformat(cur["started"]) - dt.datetime.fromisoformat(e["at"])).total_seconds() <= PARK_WAIT_S:
                 s = _starts(log).get((e.get("session"), e.get("pid")))
                 p = s and (s.get("woke") or [s.get("post")])[0]
                 if s and (p == cur["post"] or e.get("by") == "line_stopped" and (half_next({"name": cur["name"], "session": s.get("session"), "ended": e["at"]}, log) or {}).get("at") == cur["started"]):
-                    cand = {"name": cur["name"], "session": s.get("session"), "post": p, "started": s.get("at"), "ended": e["at"], "exit": e.get("exit")}
+                    cand = {"name": cur["name"], "session": s.get("session"), "split_from": s.get("split_from"), "post": p, "started": s.get("at"), "ended": e["at"], "exit": e.get("exit")}
                     if reap_resumed(cand, log) == cur["started"] or limit_cut(cand, log) == cur["started"]: prev = cand
         if not prev: break
         first, cur = prev["started"], prev
@@ -578,7 +585,7 @@ def not_run(run, mine, limits, log=()):
 
 def limit_resumed(run, log):
     """The session's next start after this run is on the same post: the starter resumed it, so that run carries this run's ask."""
-    nxt = next((r for r in log if r.get("event") == "start" and r.get("session") == run.get("session") and r.get("name") == run.get("name")
+    nxt = next((r for r in log if r.get("event") == "start" and goes_on(r, run) and r.get("name") == run.get("name")
                 and r.get("at", "") >= run["ended"]), None)
     return bool(nxt) and resume_carries(nxt, run, log) or not nxt and bool(heir_start(run, log))
 
@@ -802,7 +809,7 @@ def cmd_grade(a):
     other = getattr(a, "other_since", "")  # older callers build the Namespace without it
     back = getattr(a, "closers_since", "")   # backfill: only the ungraded runs since DATE that could close a follow-up miss; the cursor doesn't move
     since = other or back or cur.get("at", iso(now() - dt.timedelta(hours=6))); until = iso(now() - dt.timedelta(seconds=SETTLE_S))
-    log, posts = jsonl(LOG), jsonl(BOARD); by_id = {p.get("id"): p for p in posts}
+    log, posts = without_failed_moves(jsonl(LOG)), jsonl(BOARD); by_id = {p.get("id"): p for p in posts}
     led = jsonl(LEDGER); done = {r.get("key") for r in led}
     todo = [r for r in runs(log, since, until) if r["key"] not in done and (not other or provider(r) != "claude")]
     if back: todo = could_close(led, todo, posted_in(posts))
@@ -1604,7 +1611,7 @@ def later_stats(rows, posts):
     return {"person_unhappy": sad, "person_unhappy_of": len(asked), "person_unhappy_pct": pct(sad, len(asked)), "not_held": bad, "not_held_of": len(closed), "not_held_pct": pct(bad, len(closed))}
 
 def cmd_rerule(a):
-    rows, log, posts = recent(a.since), jsonl(LOG), jsonl(BOARD)
+    rows, log, posts = recent(a.since), without_failed_moves(jsonl(LOG)), jsonl(BOARD)
     found = rerule_found(rows, log, posts, iso(now() - span(a.since)) if a.since else "")
     by = {r["key"]: r for r in rows}
     for k, (flag, why) in found.items(): print(f"{by[k].get('ended', '')[:16]}  {by[k].get('name')}  {by[k].get('grade')} -> not_asked ({flag})")

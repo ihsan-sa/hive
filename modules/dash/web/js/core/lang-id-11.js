@@ -22,6 +22,7 @@ export default {
   "Receipt": "Struk",
   "Recording": "Rekaman",
   "Shipping": "Pengiriman",
+  "Coupon": "Kupon",
   "Should have lapsed": "Seharusnya sudah kedaluwarsa",
   "Still open from rev": "Masih terbuka sejak rev.",
   "Tax": "Pajak",

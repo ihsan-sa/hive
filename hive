@@ -1175,6 +1175,29 @@ def tag_hit(want, tags):
     tags = [str(t).lower() for t in tags or []]
     return want in tags if ":" in want else any(t.split(":", 1)[-1] == want for t in tags)
 
+NEAR_MAX = 8
+FILLER = set("a an and are as at be by can for from has have i in is it its of on or that the this to was were will with".split())
+def near_posts(words, ok):
+    """Posts whose text (or thread, id, writer) has every word, as (span, post, the passage they stand in), closest together first, then newest."""
+    words = list(dict.fromkeys(words)); words = [w for w in words if w not in FILLER] or words; out = []
+    at_start = {w: re.compile((r"(?<![a-z0-9])" if w[:1].isalnum() else "") + re.escape(w)) for w in words}   # "test" finds tests, not latest
+    for p in posts():
+        text = " ".join(f"{p.get('text') or ''} {p.get('reason') or ''}".split()); low = text.lower(); about = f"{p.get('thread')} {p.get('id')} {p.get('from')}".lower()
+        if not all(w in low or w in about for w in words) or not ok(p): continue
+        inside = [w for w in words if w in low and at_start[w].search(low)]
+        if not all(w in inside or at_start[w].search(about) for w in words): continue
+        at = sorted((m.start(), w) for w in inside for m in at_start[w].finditer(low)); last, best = {}, (0, 0)
+        for i, w in at:
+            last[w] = i
+            if len(last) == len(inside) and (best == (0, 0) or i - min(last.values()) < best[1] - best[0]): best = (min(last.values()), i)
+        lo = max(0, best[0] - 40); said = text[lo:max(best[1] + 60, lo + 200)][:320]
+        out.append((best[1] - best[0] + 400 * (len(words) - len(inside)), p, ("..." if lo else "") + said))
+    rows, seen = [], set()
+    for r in sorted(sorted(out, key=lambda r: str(r[1].get("at")), reverse=True), key=lambda r: r[0]):
+        said = str(r[1].get("text"))[:400]   # one notice posted in three threads is one line
+        if said not in seen: seen.add(said); rows.append(r)
+    return rows
+
 def cmd_search(a):
     words = [w.lower() for w in a.words]
     want = [w[4:] for w in words if w.startswith("tag:") and len(w) > 4]
@@ -1189,7 +1212,19 @@ def cmd_search(a):
             n += 1
             if a.brief: print(brief_line(p))
             else: show(p)
-    if not n: print("Nothing matches. (Searches the whole board; try fewer or shorter words.)", file=sys.stderr)
+    if n: return
+    # K250: a quoted argument is one exact phrase, and 444 of 860 quoted searches in three days found nothing; 385 of them had a post with all the words
+    loose = [w for x in words for w in x.split()]
+    if len(loose) > len(words) and (rows := near_posts(loose, lambda p: all(tag_hit(t, p.get("tags")) for t in want) and since_ok(p, a.since)
+            and not (a.thread and a.thread not in (p.get("thread"), p.get("id"))) and not (a.from_ and p.get("from") != a.from_.lstrip("@").lower())
+            and not (a.to and a.to.lstrip("@").lower() not in names(p.get("to"))))):
+        print(f"No post has that exact phrase. {len(rows)} ha{'s' if len(rows) == 1 else 've'} all its words" + (f"; the {NEAR_MAX} where they stand closest together:" if len(rows) > NEAR_MAX else ":"))
+        for _, p, said in rows[:NEAR_MAX]: print(f"[{p.get('id')}] {p.get('at','')[:19]} {p.get('from')} (thread {p.get('thread')})  {said}")
+        try:   # K251 reads whether agents open what this list shows (projects/hive-meta/k250/k251-read.py)
+            with open(STATE / "search-near.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "sid": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "ids": [p.get("id") for _, p, _ in rows[:NEAR_MAX]]}) + "\n")
+        except OSError: pass
+        return
+    print("Nothing matches. (Searches the whole board; try fewer or shorter words.)", file=sys.stderr)
 
 YES_NO = re.compile(r"\s*(yes|no|approve[d]?|den(?:y|ied))\s*[.!]?\s*", re.I)
 def approval_settle(f, r):
@@ -3290,7 +3325,7 @@ p.add_argument("usd", nargs="?"); p.set_defaults(f=cmd_budget)
 p = sp.add_parser("read", help="hive read [--thread T] [--since 2h|ISO] [--from X] [--to X] [--id ID] [-n 30, 0 for all] [--short|--brief: one line per post]")
 p.add_argument("--thread"); p.add_argument("--since"); p.add_argument("--from", dest="from_"); p.add_argument("--to")
 p.add_argument("--id", "--post", dest="id"); p.add_argument("-n", type=int, default=30); p.add_argument("--short", "--brief", dest="short", action="store_true"); p.set_defaults(f=cmd_read)   # --brief as in hive search: ~60 agent calls a day tried it (af3f2, 2026-11-20)
-p = sp.add_parser("search", help="hive search [--brief] [--since 2d|ISO] [--thread T] [--from X] [--to X] words...  (all words, case-insensitive; tag:focus:site matches the post's tags, tag:site that id under any kind; --brief: one line per post)")
+p = sp.add_parser("search", help="hive search [--brief] [--since 2d|ISO] [--thread T] [--from X] [--to X] words...  (all words, case-insensitive; a quoted phrase must match as written, and when no post has it the posts with all its words are listed; tag:focus:site matches the post's tags, tag:site that id under any kind; --brief: one line per post)")
 p.add_argument("--brief", action="store_true", help="one line per post: id, time, from, thread, start of the text")
 p.add_argument("--since", help="only posts after this: 30m, 8h, 2d or an ISO time (as hive read)"); p.add_argument("--thread"); p.add_argument("--from", dest="from_"); p.add_argument("--to")
 p.add_argument("words", nargs="+"); p.set_defaults(f=cmd_search)

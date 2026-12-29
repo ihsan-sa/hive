@@ -2,9 +2,10 @@
 // none of it changes. The Hive names it in parts of about 8 MB by their content (/api/old-parts, dash.py old_parts); a part once read is kept
 // on this device, so a load fetches only the parts it lacks and the piece after the last one. A part whose words were edited has a new name, so
 // a stale one is never used, and one that is no longer named is deleted. Sign-out and another sign-in delete them all (offline.js forget).
-import { PARTS, whose } from "./offline.js";
+import { PARTS, whose, whoNow } from "./offline.js";
 
 const AT_ONCE = 3;
+export const GUIDES = "old-parts/guide/";   // the build guides opened here (preview/guidecopy.js), which stay when the parts below are tidied
 /** The kept parts, or null: no Cache API on a plain http page, or this sign-in isn't one that may keep them. Another owner's parts go first. */
 export async function openParts(may) {
   try {
@@ -14,6 +15,10 @@ export async function openParts(may) {
     if (!had || await had.text() !== who) { await caches.delete(PARTS); c = await caches.open(PARTS); await c.put("old-parts/who", new Response(who)); }
     return c;
   } catch (e) { return null; }
+}
+/** The same cache to read from when the Hive can't be asked: only while it belongs to whoever the page is shown for (the kept chats' owner after a load with no connection). */
+export async function keptParts() {
+  try { const w = whoNow(); if (!w || typeof caches === "undefined" || !await caches.has(PARTS)) return null; const c = await caches.open(PARTS), had = await c.match("old-parts/who"); return had && await had.text() === w ? c : null; } catch (e) { return null; }
 }
 async function one(jget, c, path, [from, upto, tag]) {
   const key = "old-parts/" + tag, plain = `${path}?from=${from}&upto=${upto}`;
@@ -38,6 +43,6 @@ export async function oldParts(jget, boardUpto, logUpto, may) {
   });
   await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let j; (j = jobs.shift());) await j(); }));
   const named = new Set(["who", "usage", ...lists.flat().map(r => r[2])]);
-  c.keys().then(ks => Promise.all(ks.filter(k => !named.has(k.url.split("/").pop())).map(k => c.delete(k)))).catch(() => {});
+  c.keys().then(ks => Promise.all(ks.filter(k => !k.url.includes("/" + GUIDES) && !named.has(k.url.split("/").pop())).map(k => c.delete(k)))).catch(() => {});
   return all.map(([, n], i) => n ? { items: out[i].flat() } : null);
 }

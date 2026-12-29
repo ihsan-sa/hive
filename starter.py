@@ -350,6 +350,15 @@ def stays_on(st, c, n, q):
     elif FREE_AGENT.fullmatch(n): q["free"] = True
     elif CODEX_AGENT.fullmatch(n): q["model"] = c.get("codex_model") or CODEX_DEFAULT
 
+def off_fallback(st, n, posts):
+    """Take the fallback off posts that go back to Claude, and put n's own model back on them: fallback() wrote its model over it. Until
+    2026-12-29 it was only taken off, so 24 agents came back on the login's default, Opus: two of them were on Haiku and one on Sonnet."""
+    own = (st.get("chosen", {}).get(n) or {}).get("model")
+    for p in posts:
+        if p.get("fallback") != "fallback": continue
+        p.pop("model", None); p.pop("fallback")
+        if own in MODELS: p["model"] = own
+
 
 def free_spawns(p, called):
     """Which fresh-agent words in a free agent's post count. It may hand work it can't do to a stronger agent (the person,
@@ -785,7 +794,8 @@ def box_holds():
 
 names_of = {}  # pid -> ((its start time, where its environment sits), the HIVE_NAME= entries read there)
 
-def proc_stat(pid): return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+# A process's name is cut at 15 bytes, which can be inside a letter: hence errors="replace" in every read of `stat` and `comm` here
+def proc_stat(pid): return Path(f"/proc/{pid}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()
 
 def h2_names(pid, st):
     """The HIVE_NAME= entries in a process's environment; `st` is its proc_stat. Read once per process: every sample of cpu_of in the slow passes
@@ -936,7 +946,7 @@ def tree_of(pid):
     """pid and every descendant, parents first."""
     kids = {}
     for d in Path("/proc").iterdir():
-        try: kids.setdefault(int((d / "stat").read_text().rsplit(")", 1)[1].split()[1]), []).append(int(d.name))
+        try: kids.setdefault(int((d / "stat").read_text(errors="replace").rsplit(")", 1)[1].split()[1]), []).append(int(d.name))
         except (ValueError, OSError, IndexError): pass
     tree, todo = [], [pid]
     while todo:
@@ -950,7 +960,7 @@ def only_waiters(pid):
     setsid have left the tree and survive; a job that is still a child of the run shows here, so the run stays where it is."""
     for q in tree_of(pid)[BOX_SHAPE if box() else 1:]:
         try:
-            if Path(f"/proc/{q}/comm").read_text().strip() not in WAITERS: return False
+            if Path(f"/proc/{q}/comm").read_text(errors="replace").strip() not in WAITERS: return False
         except OSError: pass
     return True
 
@@ -982,12 +992,12 @@ def signal_all(pids, sig):
         except OSError: pass
 
 def is_held(q, states="TtZX"):
-    try: return Path(f"/proc/{q}/stat").read_text().rsplit(")", 1)[1].split()[0] in states
+    try: return Path(f"/proc/{q}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()[0] in states
     except (OSError, IndexError): return True
 
 CLAUDE_COMM = ("claude", ".claude-wrapped")   # the second is Claude Code from nixpkgs, which starts through a wrapper (seen on NixOS 26.05 and 26.11, 2026-12-24)
 def is_claude(q):
-    try: return Path(f"/proc/{q}/comm").read_text().strip() in CLAUDE_COMM
+    try: return Path(f"/proc/{q}/comm").read_text(errors="replace").strip() in CLAUDE_COMM
     except OSError: return False
 
 def let_login_save(pid, only=False):
@@ -1102,11 +1112,11 @@ def only_sleeping(pid):
     tree = tree_of(pid)
     par = {}
     for q in tree:
-        try: par[q] = int(Path(f"/proc/{q}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        try: par[q] = int(Path(f"/proc/{q}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()[1])
         except (OSError, ValueError, IndexError): return False
     leaves = [q for q in tree if q not in par.values()]
     def idle(q):   # `sleep`, or `tail -f /dev/null`, which never prints (the stand-in for a refused foreground sleep)
-        c = Path(f"/proc/{q}/comm").read_text().strip()
+        c = Path(f"/proc/{q}/comm").read_text(errors="replace").strip()
         return c == "sleep" or c == "tail" and Path(f"/proc/{q}/cmdline").read_bytes().split(b"\0")[1:4] == [b"-f", b"/dev/null", b""]
     try: return bool(leaves) and all(idle(q) for q in leaves)
     except OSError: return False
@@ -1123,7 +1133,7 @@ def in_quick_line(shell):
     running, a build, a script that calls heavy itself) may be work, and the command is left."""
     tree = set(tree_of(shell))
     def comm(q):
-        try: return Path(f"/proc/{q}/comm").read_text().strip()
+        try: return Path(f"/proc/{q}/comm").read_text(errors="replace").strip()
         except OSError: return "sleep"   # gone since the walk (heavy's own short looks at memory and load): no work
     held = {q for f in (STATE / "heavy").glob("[kr].*") if (e := f.name.rsplit(".", 1)[-1]).isdigit() and (q := int(e)) in tree and comm(q) == "heavy"}
     return bool(held) and all(comm(q) in QUICK_BESIDE for q in tree - {k for h in held for k in tree_of(h)})
@@ -1168,7 +1178,7 @@ def interrupt_step(name, post_id=None, waits=False, min_s=None, then=None):
     shells = []
     for q in tree_of(rec["pid"])[1:]:
         try:
-            st_ = Path(f"/proc/{q}/stat").read_text().rsplit(")", 1)[1].split()
+            st_ = Path(f"/proc/{q}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()
             if not is_claude(st_[1]): continue   # a direct child of the claude process
             cmd = Path(f"/proc/{q}/cmdline").read_bytes().split(b"\0")
             out = os.readlink(f"/proc/{q}/fd/1")
@@ -1207,7 +1217,7 @@ def started_during(shell, tree, t0, t1):
     command's own tidying up, is left alone."""
     got = []
     for d in Path("/proc").iterdir():
-        try: pid = int(d.name); f = (d / "stat").read_text().rsplit(")", 1)[1].split()
+        try: pid = int(d.name); f = (d / "stat").read_text(errors="replace").rsplit(")", 1)[1].split()
         except (ValueError, OSError, IndexError): continue
         if pid not in tree and t0 - 1 <= int(f[19]) <= t1 + 1 and (int(f[1]) in tree or int(f[3]) == shell): got.append(pid)
     return got
@@ -1215,7 +1225,7 @@ def started_during(shell, tree, t0, t1):
 def await_end(shell, tree, t0, t1):
     """Up to INTERRUPT_END_S for everything signalled to exit, signalling what started as the signal went out."""
     def runs(k):
-        try: return Path(f"/proc/{k}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+        try: return Path(f"/proc/{k}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()[0] != "Z"
         except (OSError, IndexError): return False
     tree, end = list(tree), time.monotonic() + INTERRUPT_END_S
     while True:
@@ -1722,7 +1732,7 @@ def release_shells(pid):
     shells, rest = [], []
     for q in tree_of(pid)[1:]:
         try:
-            if int(Path(f"/proc/{q}/stat").read_text().rsplit(")", 1)[1].split()[1]) != pid: continue
+            if int(Path(f"/proc/{q}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()[1]) != pid: continue
             out = os.readlink(f"/proc/{q}/fd/1")
             (shells.append({"pid": q, "output": out}) if "/tasks/" in out else rest.append(q))
         except (OSError, ValueError, IndexError): pass
@@ -1779,7 +1789,7 @@ def boot_id():
 
 def proc_start(pid):
     """When a process started (/proc/PID/stat field 22), so a reused pid isn't taken for our run. The command name can hold spaces, hence the rsplit."""
-    try: return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    try: return Path(f"/proc/{pid}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()[19]
     except (OSError, IndexError): return None
 
 def run_gone(r):
@@ -1833,6 +1843,15 @@ def no_session(out):
     """The CLI couldn't find the session it was asked to resume."""
     try: return "No conversation found" in Path(out).read_text(errors="replace")[-4000:]
     except (OSError, TypeError): return False
+
+def put_back(st, r, again, by_hand=False):
+    """Run r failed before its first word: things go back to how they were before that start. Its posts come before those queued since. A run that was
+    carrying on (again: its entry in the resume loop, and the posts it was given along) carries on again for the same reason, on the login that has its
+    chat now. Not after a stop by hand, nor if the agent is done or was killed. Returns False if that leaves nothing to start."""
+    n = r["name"]; ps = again["posts"] if again else r.get("slept") or [rerun_post(r, **({"model": r["model"]} if r.get("model") else {}))]
+    if (ps := ps + [p for p in st["pending"].get(n, []) if p["id"] not in {q["id"] for q in ps}]): st["pending"][n] = ps
+    if not again or by_hand or (STATE / "done" / n).exists() or (STATE / "killed" / f"{n}.json").exists(): return bool(ps)
+    st.setdefault("resume", {}).setdefault(n, {**again["entry"], "login": r["login"], "reset": 0}); return True
 
 def carries_on(r):
     """Runs the starter brings back by itself: on a Claude login, not on a fallback or provider, whose sessions don't move and which the person is told about already."""
@@ -2232,6 +2251,7 @@ def _running(st, by_hand, ended_files):
         except (OSError, ValueError) as e:
             if run_file_bad(f, e): alive[f.stem] = {"name": f.stem}
             continue
+        again = r.pop("again", None)   # only for put_back: an entry made from r below must not hold the one before it
         if r.get("by") == "phone":   # a call's front-desk agent (modules/phone, IM-2): the phone service starts and ends it; only a leftover is cleared here
             if run_gone(r):
                 f.unlink(missing_ok=True); log(event="end", name=r["name"], session=r["session"], pid=r["pid"], exit=None, why="phone run gone")
@@ -2304,8 +2324,8 @@ def _running(st, by_hand, ended_files):
                     auth_back(st, r["login"])  # no credentials file to watch (a Mac's keychain): a run that got through shows it's signed in
             if not hit and not authed and not ended and not (died and st is not None and carries_on(r)): relay_final(r, c.returncode if c else None)
             if st is not None and st.get("launch_hold") and r.get("harness", "claude-code") == "claude-code" and wrote_json(r.get("out")):
-                told = st.pop("launch_hold").get("told", True); log(event="launch_ok", name=r["name"])
-                if told: post("Agents start again, and the posts that waited are being handled.", ["person"])
+                say = st.pop("launch_hold").get("told", True); log(event="launch_ok", name=r["name"])   # not `told`: that is the dict of who stopped, read below
+                if say: post("Agents start again, and the posts that waited are being handled.", ["person"])
             if c and c.returncode and not hit and r.get("from") == "person" and r.get("fallback") and not posted_since(r["name"], r.get("at", "")):
                 # a0f70 died on an API 503 at 15:52 on 2026-11-02 and the person's request just vanished
                 post(f"`{r['name']}` on the fallback model died (exit {c.returncode}) without posting, so post {r.get('post')} wasn't done. Post again, or wait for a Claude login.", ["person"], r.get("thread"))
@@ -2349,18 +2369,16 @@ def _running(st, by_hand, ended_files):
                     and not (STATE / "killed" / f"{r['name']}.json").exists() and resume_failed(r.get("out"), c.returncode if c else None):
                 # it was to move its long chat to a new file and ended before its first word. The old chat is as it was: the posts go back, and the
                 # next start opens that one, so it keeps its memory (the branches below would hold every start, or hand the posts to an heir)
-                ps = r.get("slept") or [rerun_post(r, **({"model": r["model"]} if r.get("model") else {}))]
-                st["pending"][r["name"]] = ps + [p for p in st["pending"].get(r["name"], []) if p["id"] not in {q["id"] for q in ps}]
+                if not put_back(st, r, again, by_hand) and by_hand: stopped.append(r["name"]); log(event="stopped_by_hand", name=r["name"], session=r["session"])
                 tell = chat_split.failed(r, c.returncode if c else None)
                 log(event="split_failed", name=r["name"], session=r["session"], split_from=r["split_from"], exit=rc, by=by)
                 if tell:
-                    post(f"`{r['name']}` was to wake in a new, small chat file and ended with an error (exit {rc}), so that is off for every agent now: each wakes with its old "
-                         f"file, as before. Nothing is lost, and its posts are handed over again. Its output: {r.get('out')}. `core/chat_split.py` says how to turn it on again.", [tell])
+                    post(f"`{r['name']}` was to start in a new, small chat file and ended with an error (exit {rc}), so that is off for every agent now: each goes on in the chat "
+                         f"file it has. Nothing is lost, and its posts are handed over again. Its output: {r.get('out')}. `core/chat_split.py` says how to turn it on again.", [tell])
             elif st is not None and r.get("harness", "claude-code") == "claude-code" and (why := launch_failed(r.get("out"), c.returncode if c else None)):
                 # claude refused to start at all (a flag an update dropped, a broken install): not this agent's fault, so it keeps
                 # its session and its posts, and nothing starts until it's tried again (tested 2026-11-04: a rejected flag made every woken agent dead)
-                ps = r.get("slept") or [rerun_post(r, **({"model": r["model"]} if r.get("model") else {}))]
-                st["pending"][r["name"]] = ps + [p for p in st["pending"].get(r["name"], []) if p["id"] not in {q["id"] for q in ps}]
+                put_back(st, r, again)
                 tell = hold_launches(st, why)
                 log(event="launch_failed", name=r["name"], session=r["session"], why=why)
                 if tell:
@@ -2373,7 +2391,7 @@ def _running(st, by_hand, ended_files):
                 log(event="wake_failed", name=r["name"], session=r["session"])
             elif st is not None and r.get("resumed") and no_session(r.get("out")):  # its session is gone: an heir reads the thread
                 mark_done(r["name"], "its session could not be resumed")
-                st["pending"][r["name"]] = [rerun_post(r, no_revive=True)] + st["pending"].get(r["name"], [])
+                st["pending"][r["name"]] = [rerun_post(r, no_revive=True)] + [{**p, "no_revive": True} for p in (again or {}).get("posts", []) if p["id"] != r["post"]] + st["pending"].get(r["name"], [])
                 log(event="wake_failed", name=r["name"], session=r["session"])
             elif st is not None and died and carries_on(r) and r["name"] not in st.get("resume", {}):
                 if by_hand and died != "stalled": stopped.append(r["name"]); log(event="stopped_by_hand", name=r["name"], session=r["session"])
@@ -3396,22 +3414,25 @@ def stop_line_runs(c, st, alive, t=None):
     return did
 
 def left_running(r):
-    """What a Codex run has running besides itself: the commands it left in the background. Codex's own helper (codex-code-mode) isn't one."""
-    out = []
+    """What a Codex run has running besides itself: the commands it left in the background. Codex's own helper (codex-code-mode) isn't one. A session
+    without a file (codex_half.unsaved) doesn't say when it is at a step, so there Codex's other helpers count too: one edits files."""
+    out, own = [], "codex-code-mode" if codex_half.unsaved(r["out"]) else "codex"
     for q in tree_of(r["pid"])[BOX_SHAPE if box() and not r.get("cli") else 1:]:   # cli: a session an agent started itself, already inside its box
-        try: name = Path(f"/proc/{q}/comm").read_text().strip()
+        try: name = Path(f"/proc/{q}/comm").read_text(errors="replace").strip()
         except OSError: continue   # it ended meanwhile
-        if not name.startswith("codex"): out.append(name)
+        if not name.startswith(own): out.append(name)
     return out
 
 def hold_between(name, r, jobs):
     """Hold a Codex run still and look at it once more: a step can begin between the look that chose it and the kill. True: it is still between two
-    steps, with nothing at work but `jobs` (left_running), and it stays held for kill_tree. False: it goes on, and the next pass looks again."""
+    steps, with nothing at work but `jobs` (left_running), and it stays held for kill_tree. False: it goes on, and the next pass looks again.
+    One without a file has been given its time for whatever it runs (codex_half.BACKGROUND_S), so there it may be something else by now."""
     tree, still = tree_of(r["pid"]), False
     try:
         signal_all(tree, signal.SIGSTOP); end = time.time() + .5
         while time.time() < end and not all(map(is_held, tree)): time.sleep(.005)
-        still = codex_half.between_steps(codex_half.turn(name, r.get("login"), r["out"])) and left_running(r) == jobs
+        still = (not is_held(r["pid"], "ZX") and codex_half.between_steps(codex_half.turn(name, r.get("login"), r["out"]))   # "ZX": it has ended by itself
+                 and (left_running(r) == jobs or bool(jobs) and codex_half.unsaved(r["out"])))
     except Exception as e: half_error(e)
     finally:
         if not still: signal_all(tree, signal.SIGCONT)
@@ -3482,11 +3503,14 @@ def tell_own(st, own, did, t):
         mine = {k: r for k, r in own.items() if (r["name"], r["provider"]) == (n, name) and not r["theirs"]}
         (_, o, words), r = next((did[k], mine[k]) for k in mine if k in did)
         if abs(told.get(limit := f"{n} {name} {o[1]}", 0) - o[2]) < codex_half.SAME_S: continue
-        ids, rest = ([codex_half.id_of(r["out"]) for k, r in mine.items() if (k in did) == x] for x in (True, False))
+        ids, rest = ([codex_half.id_of(r["out"]) or f"process {r['pid']} (`--ephemeral`)" for k, r in mine.items() if (k in did) == x] for x in (True, False))
+        saved = [i for k in sorted(mine, key=lambda k: k not in did) if (i := codex_half.id_of(mine[k]["out"]))]   # those stopped by now first
         env = "" if r["login"] == str(Path("~/.codex").expanduser()) else f"CODEX_HOME={r['login']} "
-        text = (f"`{n}`: {words}. So I stopped the Codex session{'s' if ids[1:] else ''} you started yourself, between two steps: {', '.join(ids)}. "
+        text = (f"`{n}`: {words}. So I stopped the Codex session{'s' if ids[1:] else ''} you started yourself{', between two steps' if len(saved) == len(mine) else ''}: {', '.join(ids)}. "
                 + (f"{', '.join(rest)} stop{'' if rest[1:] else 's'} after the step {'they are' if rest[1:] else 'it is'} in. " if rest else "")
-                + f"Nothing starts {'them' if ids[1:] or rest else 'it'} again by itself. After the reset, go on with `{env}codex exec resume {ids[0]} \"go on\"`. "
+                + f"Nothing starts {'them' if ids[1:] or rest else 'it'} again by itself. "
+                + (f"After the reset, go on with `{env}codex exec resume {saved[0]} \"go on\"`. " if saved else "")
+                + ("" if len(saved) == len(mine) else "With `--ephemeral` nothing is saved, so start that work anew after the reset. ")
                 + "If you start another one before that, I stop it too. If the work can't wait, give it to a Claude agent.")
         if thread_note(r.get("thread"), text, to=[f"@{n}"]) is None: post(text, [n], r.get("thread"))
         keep_told(st, told, limit, o[2])
@@ -3545,7 +3569,7 @@ def stop_half_run(c, st, key, r, t):
         if held: signal_all(tree_of(r["pid"]), signal.SIGCONT); mark.unlink(missing_ok=True)   # in this order: with the mark still there the next pass tries again
         return None
     try: log(event="half_stop_own" if r.get("cli") else "half_stop", name=n, provider=name, login=r.get("login"), thread=r.get("thread"), minutes=o[1],
-             **({"session": codex_half.id_of(r["out"])} if r.get("cli") else {}), **({"again": True} if again else {}))
+             **({"session": codex_half.id_of(r["out"]) or f"process {r['pid']}"} if r.get("cli") else {}), **({"again": True} if again else {}))
     except Exception as e: half_error(e)
     return did
 
@@ -4754,7 +4778,7 @@ def reaped_text(c, name, reaped, thread, extra=(), moved=False, quiet=None):
             f"Check `hive read --thread {thread}` for anything new first. If you were done, just stop."
             + (f" Posts for you that came in meanwhile: {', '.join(extra)} (`hive read` them)." if extra else ""))
 
-def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None, person_ask=None, unkept=None, theirs=None):
+def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False, lost=False, woken=None, all_since=None, slept=None, heir_of=None, why=None, quiet=None, nxt=None, stopped=False, rewake=None, person_ask=None, unkept=None, theirs=None, again=None):
     kind = "warden" if is_warden(name) else "agent"
     if person_ask is None: person_ask = person_asked((woken or {}).get("posts")) if rewake else person_asked(posts)   # run_asked reads it
     if theirs is None: theirs = for_person(c, {}, name, posts)
@@ -4785,7 +4809,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     prov = provider_of(c, model)
     system, trial, cut = (None, w["trial"], w["cut"]) if w else system_for(name, kind, ahead["modules"].result() if kind != "warden" else "")
     sb = run_box()
-    split = chat_split.begin(name, resume, login) if chat_split and resume and slept and kind != "warden" and not w and not prov and not sb else None
+    split = chat_split.begin(name, resume, login) if chat_split and resume and kind != "warden" and not w and not prov and not sb else None
     if split: sid = split[0]   # its chat has grown very long: from this start on it is in a new file, and `resume` is the old one (chat_split.py)
     cost_from = split[2] if split else chat_split.opened(resume, login) if chat_split and resume else None   # read before the run adds to the file
     prompt = (f"You are @{name}. You were woken by board post {', '.join(p['id'] for p in posts)} "
@@ -4903,7 +4927,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     def record():
         try:
             rec = {"name": name, "pid": proc.pid, "session": sid, "at": now(), "post": first["id"], **({"joined": [p.get("id") for p in posts]} if len(posts) > 1 else {}), "login": login,
-                   "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"split_from": resume} if split else {}), **({"unkept": unkept} if unkept else {}), **({"cost_from": cost_from} if cost_from else {}), **({"woke": list(extra)} if extra else {}), **({"own": own_marks(own)} if own else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"rewake": rewake} if rewake else {}), "person_ask": bool(person_ask), **({"theirs": True} if theirs else {}), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
+                   "thread": first.get("thread"), "from": first.get("from"), "out": str(path), "proc": proc_start(proc.pid), "boot": boot_id(), **({"resumed": True} if resume else {}), **({"split_from": resume} if split else {}), **({"again": again} if again else {}), **({"unkept": unkept} if unkept else {}), **({"cost_from": cost_from} if cost_from else {}), **({"woke": list(extra)} if extra else {}), **({"own": own_marks(own)} if own else {}), **({"slept": posts} if slept else {}), **({"heir_of": heir_of["name"]} if heir_of else {}), **({"rewake": rewake} if rewake else {}), "person_ask": bool(person_ask), **({"theirs": True} if theirs else {}), **({"all_since": all_since} if all_since else {}), **({"model": model} if model else {}), **({"fallback": fb} if fb else {}), **({"trial": trial} if trial else {}), **({"cut": cut} if cut is not None else {}),
                    "harness": prov[1].get("harness", "claude-code") if prov else "claude-code", **({"provider": prov[0]} if prov else {}), **({"effort": ran} if (ran := provider_effort(cmd) if prov else env.get("CLAUDE_EFFORT")) else {}), **({"effort_trial": arm or "off"} if arm is not None else {}), **({"warm": True} if w else {}), **({"aside": keep} if keep is not None else {}), "memory": held}
             tmp = RUN / f".{name}.json.tmp"  # on disk before it has its name: a cut left a new one empty (111816060ea8)
             with tmp.open("w") as f: f.write(json.dumps(rec)); f.flush(); os.fsync(f.fileno())
@@ -4939,7 +4963,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     children[name] = proc
     (STATE / "late" / name).unlink(missing_ok=True)  # what is still queued for it was handed over by this start
     if not resume and not sb: (STATE / "delivered" / name).unlink(missing_ok=True)  # the inbox hook starts fresh with this run; a resumed one keeps its list so an @all isn't handed over twice
-    log(event="start", **rec)
+    log(event="start", **{k: v for k, v in rec.items() if k != "again"})   # that one is only for running(), and can hold a command's text
     track_join(c, name, posts)
 
 def queued_tags(p):
@@ -5199,8 +5223,9 @@ def collapse_held(c, st, key="held"):
     for n, ps in st.get(key, {}).items():
         if ps and len({p.get("from") for p in ps}) == 1 and ps[0].get("from") in froms and all(p.get("spawn") for p in ps):   # fresh starts only, never a wake of a running agent
             groups.setdefault((ps[0].get("thread"), ps[0].get("from")), []).append(n)
+    if groups: from goals import post_order
     for (th, src), ns in groups.items():
-        ns.sort(key=lambda n: max(str(p.get("id", "")) for p in st[key][n]))   # ids start with the post's minute: the newest last
+        ns.sort(key=lambda n: max(post_order(str(p.get("id", ""))) for p in st[key][n]))   # ids start with the post's minute, post_order adds the year: the newest last
         for n in ns[:-1]:
             ps = st[key].pop(n); st.get("chosen", {}).pop(n, None)
             for k in ("fallback_held", "fallback_paced", "paced", "paced_at"): (st.get(k) or {}).pop(n, None)
@@ -6397,6 +6422,7 @@ def main():
     st = first_state()
     try: step_left(st)
     except Exception as e: log(event="step_left_error", why=f"{type(e).__name__}: {e}"[:300])   # an odd record may not keep the starter down
+    for r in (st.get("resume") or {}).values(): r.pop("chat_known", None)   # the last starter may have moved that chat and died before it saved this
     if BOARD.exists():   # an odd line the last starter had read past: it still stops readers of the whole board
         with BOARD.open("rb") as f: at = max(0, st["offset"] - 8_000_000); f.seek(at); old = f.read(st["offset"] - at)
         if at: cut = old.find(b"\n") + 1; at += cut; old = old[cut:]
@@ -6578,8 +6604,7 @@ def main():
             if n in alive or not pv or r.get("fallback") != "fallback" or "shells" in r or r.get("reaped") or not provider_room(c, pv[0], pv[1], pcache, for_person(c, st, n, r=r)): continue
             q = {"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "rerun": True, "left": {"model": r["model"], "out": r.get("out"), **({"why": r["why"]} if r.get("why") else {})}, **({"theirs": True} if for_person(c, st, n, r=r) else {})}
             ps = st["pending"].setdefault(n, [])
-            for p in ps:
-                if p.get("fallback") == "fallback": p.pop("model", None); p.pop("fallback")
+            off_fallback(st, n, ps)
             if not any(p["id"] == q["id"] and not p.get("continue") for p in ps): ps.insert(0, q)
             else: next(p for p in ps if p["id"] == q["id"] and not p.get("continue")).update({k: q[k] for k in ("left", "rerun", "theirs") if k in q})
             stays_on(st, c, n, q)
@@ -6599,7 +6624,7 @@ def main():
             if not r.get("chat_known"):   # once per entry: it may wait for hours, and passes here every second or two
                 try: sid, was, gone = chat_now(chat_of(r, r["session"]), r)   # end_unread took the id as it was, and chat_of may not have been able to read it
                 except Exception as e: start_failed(st, n, e, r.get("thread")); save("starter.json", st); continue
-                r.update(session=sid, login=was.get("login"), unkept=gone, chat_known=True)
+                r.update(session=sid, login=was.get("login"), unkept=gone, chat_known=True, **({"memory": True} if was.get("memory") else {}))
             own, limits = r.get("login"), st.get("limits")
             if not provider_of(c, r.get("model")) and time.time() < r.get("reset", 0) and scope_held(limits, own, r.get("model")) \
                     and (ask := next((p["model"] for p in reversed(st["pending"].get(n, [])) if p.get("model") in MODELS
@@ -6660,10 +6685,11 @@ def main():
             try: start(c, n, [{"id": r["post"], "thread": r.get("thread"), "from": r.get("from"), "model": model, **({"fallback": r["fallback"]} if pv and r.get("fallback") else {})}], to,
                   resume=r["session"], reaped=r.get("reaped"), extra=[p["id"] for p in waiting], moved=r.get("move", False), lost=r.get("lost", False), quiet=r.get("quiet"),
                   woken={"shells": r["shells"], "posts": waiting, "step": r.get("step"), "yielded": r.get("yielded")} if "shells" in r else None, all_since=r.get("all_since") or r.get("at"), why=r.get("why"), nxt=r.get("next"), stopped=bool(r.get("stopped")), unkept=r.get("unkept"),
-                  rewake=rewake_of(r), person_ask=bool(r.get("asked") or pa or person_asked(waiting) or run_asked(r)), theirs=theirs)   # let through for the person: not stopped as a leak
+                  rewake=rewake_of(r), person_ask=bool(r.get("asked") or pa or person_asked(waiting) or run_asked(r)), theirs=theirs,   # let through for the person: not stopped as a leak
+                  again={"entry": {**{k: v for k, v in r.items() if k not in ("again", "chat_known", "noted", "stopped_at")}, **({"asked": True} if pa else {})}, "posts": waiting})   # for put_back, if this start fails (then its thread is told anew that it waits)
             except Exception as e:   # it waits as before, and the others start
                 if not runs_now(n):
-                    st["resume"][n] = r
+                    r.pop("chat_known", None); st["resume"][n] = r   # that start may have moved its chat
                     if queued: st["pending"][n] = queued
                     start_failed(st, n, e, r.get("thread")); save("starter.json", st); continue
                 start_failed(st, n, e, r.get("thread"))
@@ -6702,8 +6728,7 @@ def main():
                     or claude_start(c, st, st["pending"][n], room, login) and burst_held(c, st, n, st["pending"][n])):
                 # it went to Codex only because Claude was full; Claude has room now and Codex doesn't: don't wait for Codex's reset,
                 # nor for a turn on it (fallback.burst). It keeps its own chat on Claude; on Codex a new agent takes over without it
-                for p in st["pending"][n]:
-                    if p.get("fallback"): p.pop("model", None); p.pop("fallback")
+                off_fallback(st, n, st["pending"][n])
                 log(event="fallback_back_to_claude", name=n); pv = None
             if pv: to = None if provider_hold(c, st, n, pv, pcache, st["pending"][n][0].get("thread"), own_ask, any(p.get("fallback") for p in st["pending"][n])) else "provider"
             else:

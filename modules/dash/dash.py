@@ -1219,12 +1219,22 @@ A_WORD = re.compile(r"\b(?:yes|approved?|standing)\s*:", re.I)   # reads as a wo
 ANSWER_OTHER = re.compile(r"(?!\s*$)[^\x00-\x1f\x7f\u2028\u2029@`]{1,500}")
 ANSWERS_TAIL = "(The person pressed these answers on the questions' card in the dash. They answer the questions; buying anything or an approval still needs its own word. Not a signed message.)"
 ANSWERS_LOCK = threading.Lock()
+PRESS_TAIL = "(The person pressed a button for this in the dash, so the words above are the button's and nobody typed them. Buying anything or an approval still needs its own word. Not a signed message.)"
 DONE_SAID = {}   # (thread, card key, line) -> (when, what hive post said): a Done or a choice pressed in two tabs posts once
 
 def press_to(th, to=""):
     """The agent told of a press on a card with no agent's post to answer: the one the page names, else the one a message in this conversation reaches, else the last to write
     in it. Never a reviewer: it read one step and is gone. "" for nobody."""
     return next((a for a in (to, thread_agent(th), INDEX.worker.get(th)) if a and AGENT_CODE.fullmatch(a) and not REVIEWER.fullmatch(a)), "")
+
+def press_words(text):
+    """What a button asks an agent to do, for the line the dash posts about the press, or ValueError. Its lines and its `commands` stay as they are; a name in it wakes
+    nobody, and nothing in it reads to root as a word."""
+    t = "\n".join(re.sub(r"[\x00-\x1f\x7f\u2028\u2029]+", " ", ln).rstrip() for ln in str(text or "").replace("\r", "").split("\n")).strip()
+    if not isinstance(text, str) or not t or len(t) > 3000: raise ValueError("this button has no words to send")
+    t = "".join(x if i % 2 else x.replace("@", "").replace("`", "") for i, x in enumerate(re.split(r"(`[^`\n]+`)", t)))   # core/hive CODE: a name in backticks calls nobody
+    while A_WORD.search(t): t = A_WORD.sub(lambda m: m[0][:-1], t)
+    return t
 
 def card_words(text):
     """What a pressed card said, for the end of the line the dash posts about it: one line, with no name that wakes someone and nothing root reads as a word."""
@@ -1485,6 +1495,22 @@ def focus_do(d, full=True, driven=False):
         if p.returncode: return {"ok": False, "error": short(p.stderr, 200) or "the answers didn't post"}   # not refused: the page keeps them and offers Try again
         got = re.search(r"\b[0-9a-f]{12}\b", p.stdout)
         return {"ok": True, "answers": pid, "said": got[0] if got else ""}
+    if "press" in d:   # {press: {th, text}}: a button that has an agent do something ("Have it run", "Start it now", the order of a plan's steps)
+        # The words are the button's, so they don't go as the person's own message: "dash" posts them to the conversation's agent and says a button was pressed. They
+        # ask for work and approve nothing. Pressed again within ten minutes (a second tab, a lost reply), they post once.
+        x = d.get("press") if isinstance(d.get("press"), dict) else {}
+        th = str(x.get("th") or "")
+        if not THREAD_NAME.fullmatch(th): raise ValueError("this button names no conversation")
+        line, to = press_words(x.get("text")) + "\n\n" + PRESS_TAIL, press_to(th)
+        if not to: raise ValueError("no agent has written in this conversation yet, so nobody would read it. Write it there as a message")
+        with ANSWERS_LOCK:
+            for k in [k for k, (at, _) in DONE_SAID.items() if time.time() - at > 600]: del DONE_SAID[k]
+            if (was := DONE_SAID.get((th, "press", line))): return {"ok": True, "press": th, "said": was[1], "already": True}
+            p = subprocess.run([str(HIVE_BIN), "post", "--as", "dash", "--thread", th, "--to", to], input=line, text=True, capture_output=True, env={**child_env(), **({"HIVE_POST_VIA": "limited"} if not full else {})}, cwd=str(HOME), timeout=60)
+            if p.returncode: return {"ok": False, "error": short(p.stderr, 200) or "it didn't post"}
+            got = re.search(r"\b[0-9a-f]{12}\b", p.stdout); said = got[0] if got else ""
+            DONE_SAID[(th, "press", line)] = (time.time(), said)
+        return {"ok": True, "press": th, "said": said}
     if "ask_show" in d:   # an ask core/asklook.py folded, put back by the person: neither it nor the same ask in near words is folded again
         x = d.get("ask_show") if isinstance(d.get("ask_show"), dict) else {}
         i, t = str(x.get("id") or ""), str(x.get("text") or "")[:2100]
@@ -4011,7 +4037,7 @@ class Steps:
                 if time.time() - self.trimmed > 3600:   # hourly, sorted first so the old rows are one slice
                     self.trimmed = time.time()
                     if not self.sorted: self.rows.sort(key=lambda r: r[0]); self.sorted = True
-                    self.rows = self.rows[bisect.bisect_left(self.rows, cut, key=lambda r: r[0]):]
+                    self.rows = self.rows[bisect.bisect_left([r[0] for r in self.rows], cut):]   # no key= here: Python 3.9 (Rocky 9) has none
                 self.at, self.ready = time.time(), True
             if new and time.time() - self.kept_at > self.KEEP_S: self.keep(); self.kept_at = time.time()
             if new: trim_heap()
@@ -7737,6 +7763,7 @@ def kb_searchable(path):
 
 
 KB_LINK_ASK = {"url", "urls", "link", "links", "address"}   # words that say what the reader wants back; a post that gives the address rarely holds them
+KB_LINK_THING = {"mockup", "mockups", "prototype", "prototypes"}   # a page someone made: the search is for its address, and the post that gives it uses the word too
 KB_LINK_DAYS = 14
 
 
@@ -7745,7 +7772,8 @@ def kb_link_posts(mod, c, q, n=3):
     the rest: an old project note often holds the word "url" and an address that has gone (aeadf, 12250826ca37)."""
     ws = q.split(); rest = [w for w in ws if w.lower().strip("?.,:;!'\"") not in KB_LINK_ASK]
     want = {w.lower().strip("?.,:;!'\"") for w in rest} - {""}
-    if len(rest) == len(ws) or not want: return []
+    asked = len(rest) < len(ws); thing = bool(want & KB_LINK_THING and want - KB_LINK_THING)   # "hivelab mockup" (a8cb8, 12281433b2ec): four notes about the mockup stood above the post with its address
+    if not want or not (asked or thing): return []
     hits = mod.search(c, " ".join(rest), src="board", spell=False)[0]
     days = {time.strftime("%m-%d", time.localtime(time.time() - 86400 * d)) for d in range(-1, KB_LINK_DAYS + 1)}   # a post's date has no year; -1: it may be on UTC's day
     out = []
@@ -7754,7 +7782,7 @@ def kb_link_posts(mod, c, q, n=3):
         if x["date"] not in days or x["path"] in {o["path"] for o in out}: continue
         r = c.execute("SELECT body FROM fts WHERE rowid=?", (x["id"],)).fetchone()   # None: indexed away since the search
         body = (r and r[0] or "").lower()
-        if "://" in body and 2 * sum(w in body for w in want) >= len(want): out.append(x)   # half its words: "link budget" for an antenna is no ask for an address
+        if "://" in body and (2 if asked else 1) * sum(w in body for w in want) >= len(want): out.append(x)   # half its words: "link budget" for an antenna is no ask for an address
     return out
 
 
@@ -12840,7 +12868,7 @@ def serve(port):
                         read = lambda p: kb_bytes(p, root=cad_mod().CACHE)
                         if "gzip" in self.headers.get("Accept-Encoding", "") and (z := cad_mod().packed_model(f, read)): self.send_drawing(z[0], "model/gltf-binary", packed=True); return z[1]()
                         return self.send_drawing(read(f), {".glb": "model/gltf-binary", ".bin": "application/octet-stream", ".webp": "image/webp"}.get(f.suffix, "image/svg+xml"))   # the key is the files' hash: a changed file gets a new one
-                    r = designlist_mod().serve(u.path[9:], arg, kb_parts_ok, kb_path, cad_mod())   # a project's designs, or one design at any version
+                    r = designlist_mod().serve(u.path[9:], arg, kb_parts_ok, kb_path, cad_mod(), redact)   # a project's designs, or one design at any version
                     if r is None: return self.send(b"{}", J, 202)   # a small picture still being drawn: the page asks again
                     if isinstance(r, dict) and "save" in r: c = cad_mod().CACHE; return self.send_saved(kb_saved(r["save"], r["name"], c if r["save"].is_relative_to(c) else None, design=True))
                     if isinstance(r, dict) and "order" in r:
@@ -12851,7 +12879,7 @@ def serve(port):
                         c = cad_mod().CACHE; b = kb_bytes(r, CAD_SVG_MAX + 1, c if r.is_relative_to(c) else None)
                         if len(b) > CAD_SVG_MAX: raise ValueError("this drawing is over 8 MB, more than the page shows")
                         return self.send_drawing(redact(b.decode(errors="replace")).encode(), "image/svg+xml", "no-store")
-                    if isinstance(r, Path): c = cad_mod().CACHE; return self.send_kb_raw("", view=True, f=r, root=c if r.is_relative_to(c) else None)   # an older version and a small picture are made there
+                    if isinstance(r, Path): c = cad_mod().CACHE; return self.send_kb_raw("", view=True, pdfp=arg("pdf") or None, f=r, root=c if r.is_relative_to(c) else None)   # an older version and a small picture are made there
                     self.send(redact(json.dumps(r, separators=(",", ":"))).encode(), J)
                 except KeyError as e: return self.deny(404, str(e.args[0]) if e.args else "no such revision")   # designs.Gone
                 except FileNotFoundError as e: return self.deny(503, str(e))

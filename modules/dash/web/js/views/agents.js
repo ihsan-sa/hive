@@ -5,6 +5,7 @@ import { S, OUTSIDE, getPref, loadAgentCosts, loadHelpers, setPref } from "../co
 import { HOUSE_THREADS, agentOn, agentSpend, agentStatus, costsPending, isRunning, labelCodes, loginName, modelName, sEnd, sEndAt, threadTitle } from "../core/model.js";
 import { hereTimes } from "../core/localtime.js";
 import { ago, dur, money, now, plural, short, stamp, toks, int } from "../core/format.js";
+import { exact } from "../ui/when.js";
 import { metrics } from "../templates.js";
 import { button, empty, waiting, input, pageHeader, seg, stats, toolbar, pageNav, infoButton, figPending } from "../ui/kit.js";
 import { heldRoom } from "../core/room.js";
@@ -73,7 +74,7 @@ const phoneName = a => { const av = agentAvatar(a.name, { size: "s" }); av.tabIn
 const COLS = [
   { k: "name", label: "Agent", cls: "ag-n", get: a => a.name, render: a => phoneName(a) },
   { k: "status", label: "Status", cls: "ag-st", get: a => a.status, render: a => h("span", { title: agentStatus(a.name).label }, (STATUS.find(x => x[0] === a.status) || [0, a.status])[1]) },
-  { k: "spawned", get label() { return S.app.app ? "Started" : "Spawned"; }, get: a => a.when, render: a => h("span", { title: new Date(a.when).toISOString() }, stamp(a.when).replace(/^\w+, /, "")) },
+  { k: "spawned", get label() { return S.app.app ? "Started" : "Spawned"; }, get: a => a.when, render: a => h("span", { title: exact(a.when) }, stamp(a.when).replace(/^\w+, /, "")) },
   { k: "thread", get label() { return S.app.app ? "Conversation" : "Thread"; }, cls: "clip ag-tm", get: a => threadTitle(a.thread) || "", render: a => threadRef(a.thread) },
   // its own words (hive me) with their age; muted when it has said nothing and this is what its last run was asked; "was on" when the words predate the run
   { k: "on", label: "On", cls: "clip ag-on", title: "What it says it is on (hive me), and when it said so; muted: what it was asked, when it has said nothing", get: a => (a.on && a.on.text) || "",
@@ -191,7 +192,7 @@ export default {
     if (!document.querySelector(".hv-embed")) whole(!!S.history);   // drawn inside the Hive page, #main holds that page: its height isn't this page's
     L.update = ctx.update;
     const all = gather(), s = sort(), set = (k, v) => { L[k] = v; L.limit = PAGE; ctx.update(); };
-    const sig = [matchMedia("(max-width: 640px)").matches, matchMedia(stackQ()).matches, [...colsOn()].join(), L.dataKey.split("|")[0], S.agentCosts && S.agentCosts.at, costsPending(), L.q, L.status, L.by, L.since, L.model, L.account, L.limit, L.house, s.k, s.d, showMode(), S.helpers && S.helpers.at, hsort().k, hsort().d, [...L.hOpen].join()].join("|"), changed = sig !== L.sig; L.sig = sig;
+    const sig = [matchMedia("(max-width: 640px)").matches, matchMedia(stackQ()).matches, [...colsOn()].join(), L.dataKey, S.agentCosts && S.agentCosts.at, costsPending(), L.q, L.status, L.by, L.since, L.model, L.account, L.limit, L.house, s.k, s.d, showMode(), S.helpers && S.helpers.at, hsort().k, hsort().d, [...L.hOpen].join()].join("|"), changed = sig !== L.sig; L.sig = sig;
     if (changed || !L.found) { L.found = select(L.house); L.nHouse = L.house ? 0 : select(true).length - L.found.length; }   // nHouse: the housekeeping runs the fold hides now
     const nHouse = L.nHouse;
     if (!S.helpers && !L.hAsked) { L.hAsked = true; loadHelpers(false); }   // the poll's first round is 30 s away

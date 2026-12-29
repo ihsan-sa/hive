@@ -102,13 +102,12 @@ def named_due(why, at):
     for m in DAYMON.finditer(text):
         if not free(m): continue
         day, mon = int(m[1] or m[4]), MONTHS.index((m[2] or m[3]).lower()[:3]) + 1
-        try: d = dt.date(t0.year, mon, day)
+        try: d = zone.near_day(mon, day, t0.date())
         except ValueError: continue
-        if d < t0.date() - dt.timedelta(days=180): d = d.replace(year=t0.year + 1)
         on(d, *m.span())
     for m in MD.finditer(text):   # "11-19 15:30Z", "on 11-19 at 15:30 UTC", "11-19": only a month-day within 10 days of the stop
         if not free(m) or any(cs <= m.start() < ce for cs, ce, *_ in clocks): continue
-        try: d = dt.date(t0.year, int(m[1]), int(m[2]))
+        try: d = zone.near_day(int(m[1]), int(m[2]), t0.date())
         except ValueError: continue
         if abs((d - t0.date()).days) > 10: continue
         on(d, *m.span())

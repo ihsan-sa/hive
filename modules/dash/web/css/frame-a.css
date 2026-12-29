@@ -472,7 +472,7 @@ html[data-look=a] .la-hive .hv-uword[data-tone]{color:var(--ci)}
 html[data-look=a] .la-hive .hv-uword[data-tone]::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--c)}
 html[data-look=a] .la-hive .hv-uword[data-tone=bad]::before{width:0;height:0;border-radius:0;background:none;border-left:4.5px solid transparent;border-right:4.5px solid transparent;border-bottom:8px solid var(--c)}
 html[data-look=a] .la-hive .hv-uword[data-tone=warn]::before{box-sizing:border-box;background:none;border:1.5px solid var(--c);box-shadow:inset 3px 0 0 var(--c)}
-html[data-look=a] .la-hive .hv-urow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;column-gap:var(--s2);align-items:center}
+html[data-look=a] .la-hive .hv-urow{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-flow:column;grid-auto-columns:auto;column-gap:var(--s2);align-items:center}
 html[data-look=a] .la-hive .hv-urow>.hv-grow{display:none}
 html[data-look=a] .la-hive .hv-urow .btn{min-height:var(--ctl)}
 html[data-look=a] .la-hive .hv-note{font-size:var(--fs-meta);color:var(--ink-3)}
@@ -483,6 +483,8 @@ html[data-look=a] .la-hive .hv-sec.hv-stats .hv-note{font-size:var(--fs-small);c
   html[data-look=a] .la-hive .hv-answer{font-size:var(--fs-title)}
   html[data-look=a] .la-hive .hv-figs{grid-template-columns:repeat(2,minmax(0,1fr))}
   html[data-look=a] .la-hive .hv-urow .btn{min-height:var(--ask-pick-h)}
+  html[data-look=a] .la-hive .hv-urow:has(.btn~.btn~.btn){display:flex;flex-wrap:wrap;gap:var(--s2)}   /* Sign in, Stop line and Pause: the words above, the three buttons under them */
+  html[data-look=a] .la-hive .hv-urow:has(.btn~.btn~.btn)>div:first-child{flex:1 0 100%}
   html[data-look=a] .la-hive .hv-sec.hv-stats{flex-direction:row;align-items:center}
 }
 
@@ -548,17 +550,17 @@ html[data-look=a] .mr-sub{grid-area:sub;min-width:0;overflow:hidden;text-overflo
 html[data-look=a] .mr-snip{grid-area:snip;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-look=a] .mr-row[data-wait] .mr-snip{display:flex;align-items:center;gap:var(--s2);color:var(--accent-ink)}
 html[data-look=a] .mr-row[data-wait] .mr-snip::before{content:"";flex:none;width:6px;height:6px;margin:0 1px;border-radius:1px;transform:rotate(45deg);background:var(--accent)}
-html[data-look=a] .mr-read{display:grid;gap:var(--s3);padding-top:var(--s3)}
+html[data-look=a] .mr-read{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);padding-top:var(--s3)}
 html[data-look=a] .mr-back{display:none}
 html[data-look=a] .mr-subj{display:flex;align-items:center;min-height:var(--tap);margin:0;font-size:var(--fs-lead);font-weight:var(--w-bold);letter-spacing:var(--track-tight);color:var(--ink)}
 html[data-look=a] .mr-box{margin:calc(-1 * var(--s3)) 0 0;font-size:var(--fs-meta);color:var(--ink-3)}
-html[data-look=a] .mr-msg{display:grid;gap:var(--s3);padding:var(--s4);border-radius:var(--r-l);background:var(--sunken)}
+html[data-look=a] .mr-msg{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);padding:var(--s4);border-radius:var(--r-l);background:var(--sunken)}
 html[data-look=a] .mr-hd{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px var(--s3);margin:0;font-size:var(--fs-meta)}
 html[data-look=a] .mr-hd dt{color:var(--ink-3)}
 html[data-look=a] .mr-hd dd{margin:0;color:var(--ink-2)}
 html[data-look=a] .mr-body{margin:0;font-family:var(--font);font-size:var(--fs-body);line-height:var(--lh-read);white-space:pre-wrap;color:var(--ink)}
-html[data-look=a] .mr-att{display:flex;gap:var(--s2);margin:0;padding:0;list-style:none;font-size:var(--fs-meta);color:var(--ink-2)}
-html[data-look=a] .mr-att li{display:inline-flex;align-items:center;gap:var(--s1)}
+html[data-look=a] .mr-att{display:flex;flex-wrap:wrap;gap:var(--s2);margin:0;padding:0;list-style:none;font-size:var(--fs-meta);color:var(--ink-2)}
+html[data-look=a] .mr-att li{display:inline-flex;align-items:center;gap:var(--s1);min-width:0;max-width:100%}
 html[data-look=a] .mr-att .ic{width:14px;height:14px}
 html[data-look=a] .mr-kb{color:var(--ink-3)}
 @container app (width < 701px){
@@ -866,7 +868,29 @@ html[data-look=a] .hd-t{font-size:var(--fs-meta);white-space:nowrap}
 html[data-look=a] .hd-more{min-height:var(--ctl);margin-top:var(--s1);padding:0;border:0;background:none;font:inherit;font-size:var(--fs-small);color:var(--ink-2);cursor:pointer}
 html[data-look=a] .hd-more:hover{color:var(--ink);text-decoration:underline}
 html[data-look=a] .cm-pjs>summary{font-size:var(--fs-small)}
-html[data-look=a] .cm-need-tap{display:none}
+html[data-look=a] .cm-need-tap{display:block;position:absolute;inset:0;z-index:1;border:0;border-radius:inherit;background:none;cursor:pointer}
+html[data-look=a] .cm-need-tap:focus-visible{outline:none;box-shadow:var(--ring)}
+html[data-look=a] .cm-need-due{display:none}
+html[data-look=a] .cm-home .cm-hline:has(.cm-hline-all)+.cm-needs>.cm-need-all{display:none}   /* the head already links to all of them */
+
+/* ---- A wide window: what waits is one white sheet, a line per ask with its day; the pressed one opens in place (12281226fd61) ---- */
+@container app (width >= 701px){
+  html[data-look=a] .cm-home .cm-needs{gap:0;border-radius:var(--r-l);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);overflow:clip}
+  html[data-look=a] .cm-home .cm-needs>.cm-need{padding:var(--s3) var(--s4);border-radius:0;background:none;box-shadow:none}
+  html[data-look=a] .cm-home .cm-needs>.cm-need+li{border-top:1px solid var(--line)}
+  html[data-look=a] .cm-home .cm-need[data-dec]{grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s4);align-items:baseline;min-height:0}
+  html[data-look=a] .cm-home .cm-need[data-dec]>:not(.cm-need-q,.cm-need-due,.cm-need-tap){grid-column:1/-1}
+  html[data-look=a] .cm-home .cm-need[data-dec]>.cm-need-q{grid-column:1;font-size:var(--fs-body)}
+  html[data-look=a] .cm-home .cm-need[data-dec]>.cm-need-due{display:block;grid-column:2;white-space:nowrap}
+  html[data-look=a] .cm-home .cm-need[data-shown]>.cm-need-due[data-asked]{display:none}   /* its line underneath says when it was asked */
+  html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>:is(.cm-need-pjl,.cm-need-m,.cm-need-pk,.cm-need-dec){display:none}
+  html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-q{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  html[data-look=a] .cm-home .cm-need[data-shown]>.cm-need-q{display:block;overflow:visible}
+  html[data-look=a] .cm-home .cm-need[data-shown]>:is(.cm-need-pk,.cm-need-dec,.cm-need-m,.cm-need-pjl){position:relative;z-index:2}
+  html[data-look=a] .cm-home .cm-need[data-shown] .cm-need-q :is(a,code){position:relative;z-index:2}
+  html[data-look=a] .cm-home .cm-need-tap:focus-visible{box-shadow:inset 0 0 0 2px var(--focus,var(--ink))}
+}
+@media (hover:hover){@container app (width >= 701px){html[data-look=a] .cm-home .cm-needs>.cm-need[data-dec]:not([data-shown]):hover{background:var(--tint)}}}
 
 /* ---- Phone: what waits is two lines until it is tapped ---- */
 @container app (width < 701px){
@@ -874,8 +898,6 @@ html[data-look=a] .cm-need-tap{display:none}
   html[data-look=a] .cm-home .cm-needs{gap:6px}
   html[data-look=a] .cm-home .cm-need[data-dec]{padding:10px var(--s3)}
   html[data-look=a] .cm-home .cm-need .cm-need-q{font-size:var(--fs-body);font-weight:400}
-  html[data-look=a] .cm-need-tap{display:block;position:absolute;inset:0;z-index:1;border:0;border-radius:inherit;background:none;cursor:pointer}
-  html[data-look=a] .cm-need-tap:focus-visible{outline:none;box-shadow:var(--ring)}
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>:is(.cm-need-m,.cm-need-pk,.cm-need-dec){display:none}
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>:is(.cm-need-pjl,.cm-need-q){padding-right:0}
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-q{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
@@ -890,8 +912,6 @@ html[data-look=a] .cm-need-tap{display:none}
 }
 html[data-look=a] .pj-cut-b{display:none}
 @container app (width < 701px){
-  /* the head already links to all of them */
-  html[data-look=a] .cm-home .cm-hline:has(.cm-hline-all)+.cm-needs>.cm-need-all{display:none}
   html[data-look=a] .cm-home .cm-hline+.cm-needs{margin-top:calc(var(--s1) - var(--s4))}
   /* the folded lists under the days are rows, not boxes */
   html[data-look=a] .cm-home>.cm-older{padding:0;border:0;gap:0;margin:0}

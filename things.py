@@ -30,7 +30,9 @@ TAIL = 48_000_000            # about three weeks of posts; a thing older than th
 PICTURE = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 WAITS = re.compile(r"^(waiting|blocked|needs the person|told to stop)\b", re.I)
 MONTHS = {m: n for n, m in enumerate("january february march april may june july august september october november december".split(), 1)}
-DAY = re.compile(r"\b(" + "|".join(MONTHS) + r") (\d{1,2})\b", re.I)
+MON = "(" + "|".join(rf"{m[:3]}(?:{m[3:]})?" if m[3:] else m for m in MONTHS) + ")"
+UNTIL = r"\b(?:by|before|(?<!closed )(?<!away )until|till|no later than|due|deadline|closes|ends|expires)\b"      # what makes a date the last day to answer: "the link from 2 December" isn't one
+DAY = re.compile(UNTIL + r":?\s+(?:(?:is|on|the|end|of)\s+)*(?:\d{1,2}(?::\d\d)?\s?[ap]m\s+(?:on\s+)?)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s+)?(?:" + MON + r" (\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th)? " + MON + r")\b", re.I)
 HEAD = re.compile(r"^(done|waiting|blocked|needs the person|told to stop)\s*[:.]\s*", re.I)
 
 
@@ -156,9 +158,11 @@ class Reader:
                 if i in v and (q := question(w)): v[i]["asks_you"].append(q)
             for e in self.asks.values():
                 i = own.get(e.get("in") or e.get("thread")) or own.get(e.get("thread"))
-                if i not in v or e.get("kind") in ("direction", "leftover") or e.get("status") == "dropped": continue
+                if i not in v or e.get("kind") in ("direction", "leftover"): continue
                 when = ts(e.get("when") or e.get("at")); back = ts(max(e.get("put_back") or "", e.get("back_at_close") or "") or 0)   # when a check last sent it back after it was marked finished (the day-after look, the check at closing); 0: never
-                if e.get("status") == "done":
+                if e.get("status") == "dropped":
+                    if at - ts(e.get("done_at")) < 30 * 86400: v[i]["dropped"].append({"id": e["id"], "ask": e.get("ask"), "at": when, "done_at": ts(e.get("done_at")), "post": e.get("post"), "chat": e.get("thread"), "why": e.get("why") or ""})
+                elif e.get("status") == "done":
                     if at - ts(e.get("done_at")) < 14 * 86400: v[i]["done"].append({"id": e["id"], "ask": e.get("ask"), "at": when, "done_at": ts(e.get("done_at")), "post": e.get("evidence"), "chat": e.get("thread"), "back": back})
                 else: v[i]["open"].append({"id": e["id"], "ask": e.get("ask"), "at": when, "post": e.get("post"), "chat": e.get("thread"), "state": "you" if e.get("status") == "person" else "held" if e.get("status") == "held" else "working" if e.get("owner") in live else "open", "why": e.get("why") or e.get("ends") or "", "owner": e.get("owner"), "back": back})
             for a, c in live.items():
@@ -168,7 +172,7 @@ class Reader:
                 if i in v and at - ts(r.get("t")) < 3600 and r.get("path") not in (p := v[i]["who"][r["agent"]]["files"]): p.append(r["path"])
             for x in v.values():
                 x["asks_you"] = dated(once(x["asks_you"]), at)
-                x["open"].sort(key=lambda q: -q["at"]); x["done"].sort(key=lambda q: -q["done_at"])
+                x["open"].sort(key=lambda q: -q["at"]); x["done"].sort(key=lambda q: -q["done_at"]); x["dropped"].sort(key=lambda q: -q["done_at"])
                 x["state"] = "needs you" if any(q["now"] for q in x["asks_you"]) else "working" if x["who"] else "waiting" if x["waits"] or x["asks_you"] else "done"
                 del x["waits"]
             rank = {"needs you": 0, "working": 2, "waiting": 3, "done": 4}
@@ -195,7 +199,7 @@ class Reader:
         if not line and bars: line, line_at = short(HEAD.sub("", last)), bars[0][0]["since"][last]
         fresh = [n for n in notes if n["at"] > seen]
         return {"id": i, "name": t["name"], "pic": t.get("pic") or next((f["path"] for f in files if f["name"].lower().endswith(PICTURE)), None), "cut": bool(t.get("cut")), "with": [w for w in t.get("with", ()) if w in d], "line": line, "line_at": line_at,
-                "notes": notes, "new": len(fresh) + sum(f["at"] > seen for f in files), "seen": seen, "files": files, "who": {}, "asks_you": [], "open": [], "done": [], "waits": bool(WAITS.match(last)),
+                "notes": notes, "new": len(fresh) + sum(f["at"] > seen for f in files), "seen": seen, "files": files, "who": {}, "asks_you": [], "open": [], "done": [], "dropped": [], "waits": bool(WAITS.match(last)),
                 "chats": sorted(({"id": c, "name": names.get(c) or c, "at": x.get("at", 0), "seen": x.get("seen", 0)} for c, x in cs), key=lambda c: -c["at"]), "at": max([x.get("at", 0) for _, x in cs] + [0])}
 
     def strays(self, d=None, at=None):
@@ -219,18 +223,26 @@ def question(w):
 
 def dated(qs, at):
     """The same questions with the day each names, and whether it calls now: asked in the last two days, or due in three."""
-    for q in qs: q["due"] = due(q["say"], q["at"]); q["now"] = at - q["at"] < 2 * 86400 or 0 < q["due"] - at < 3 * 86400
+    for q in qs: q["due"] = due(q["say"], q["at"]) or q.get("by") or 0; q["now"] = at - q["at"] < 2 * 86400 or 0 < q["due"] - at < 3 * 86400
     return qs
 
 
 def due(say, at):
-    """The first date a question names, as a time (the end of that day), or 0. A month already well past is next year's."""
+    """The first day a question gives to answer by, as a time (the end of that day), or 0. A date it only mentions isn't one, and neither is a day over before it was asked.
+    A month already well past is next year's."""
     m = DAY.search(say or "")
     if not m: return 0
-    y, (mo, day) = time.gmtime(at).tm_year, (MONTHS[m[1].lower()], int(m[2]))
+    y, mo, day = time.gmtime(at).tm_year, [k[:3] for k in MONTHS].index((m[1] or m[4])[:3].lower()) + 1, int(m[2] or m[3])
     if mo < time.gmtime(at).tm_mon - 6: y += 1
-    try: return datetime(y, mo, day, tzinfo=timezone.utc).timestamp() + 86400 + 7 * 3600
+    try: t = datetime(y, mo, day, tzinfo=timezone.utc).timestamp() + 86400 + 7 * 3600
     except ValueError: return 0
+    return t if t > at else 0
+
+
+def last_day(text, by):
+    """Whether these words give the day of `by` (a datetime) as one to answer by, in any spelling: a reader that took a date from "it costs more after 31 December" is not believed."""
+    m, d = f"{by:%b}(?:{by:%B})?".replace(f"(?:{by:%b}", "(?:") if by.month != 5 else "May", by.day
+    return bool(re.search(UNTIL + rf"[^.\n]{{0,40}}?(?:\b{m} {d}(?:st|nd|rd|th)?\b|\b{d}(?:st|nd|rd|th)? {m}\b|\b{by:%Y-%m-%d}\b|\b{by:%A}\b)", text or "", re.I))
 
 
 def matter(q):

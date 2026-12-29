@@ -230,10 +230,10 @@ function fresh() {   // the transcripts' figures: once, then again only while th
   if (t - M.costAt > gap) { M.costAt = t; loadAgentCosts(); }
   if (M.open && t - M.helpAt > 60000) { M.helpAt = t; loadHelpers(false); }
 }
-// The rows and what's summed from them, rebuilt at most every 30 s (the board changes every few seconds), or at once when history or costs arrive.
+// The rows and what's summed from them, rebuilt at most every 30 s (the board changes every few seconds), or at once when history, costs or usage figures arrive.
 const C = { at: 0, key: "", rows: [], d: null };
 function rows() {
-  const t = Date.now(), key = [!!S.history, S.agentCosts && S.agentCosts.at, costsPending()].join("|");
+  const t = Date.now(), key = [!!S.history, !!S.usage, S.agentCosts && S.agentCosts.at, costsPending()].join("|");
   if (key !== C.key || t - C.at > 30000) { C.key = key; C.at = t; C.rows = agentRows(); C.d = null; }
   return C.rows;
 }

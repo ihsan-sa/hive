@@ -220,6 +220,31 @@ if [ "$(id -u)" = 0 ]; then
 Name an account that isn't there yet, and it's made for the Hive: sudo ./install.sh NAME"
   fi
   command -v git >/dev/null && command -v python3 >/dev/null && command -v curl >/dev/null || die "install git, python3 and curl first"
+  # One install of an account at a time. What su started outlives a killed run and still holds fd 9, so a rerun waits for that too, then carries on from what it left.
+  mkdir -p "$MADE" && chmod 755 "$MADE" || die "couldn't write $MADE"
+  exec 9>"$MADE/$U.lock"
+  if command -v flock >/dev/null; then
+    # The words "Trying again in" are what makes get.sh show this line while it waits.
+    flock -n 9 || { echo "An earlier run is still setting up $U. This one goes on when that ends. Trying again in a moment, for up to 15 minutes."
+      flock -w "${HIVE_LOCK_WAIT:-900}" 9 || die "an earlier run of this install is still setting up $U after 15 minutes. Restart this computer, then rerun this"; }
+  fi
+  # A command as that user. su gives it a session of its own, where Ctrl-C or a closed window doesn't reach it. So a stopped run ends every process group but its own that holds fd 9:
+  # those are what su started, also when su itself is already gone.
+  SU=""
+  as_user() { local r=0; su - "$U" -c "$1" <&0 & SU=$!; wait "$SU" || r=$?; SU=""; return $r; }
+  group() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f3; }
+  stopped() {
+    trap '' INT TERM HUP
+    local f g me; me=$(group $$)
+    for f in /proc/[0-9]*/fd/9; do
+      [ "$f" -ef "$MADE/$U.lock" ] || continue
+      f=${f#/proc/}; g=$(group "${f%%/*}") || g=""
+      [ -z "$g" ] || [ "$g" = "$me" ] || kill -TERM -- "-$g" 2>/dev/null || true
+    done
+    [ -z "$SU" ] || { kill -TERM "$SU" 2>/dev/null || true; wait "$SU" 2>/dev/null || true; }
+    echo "Stopped. Run the same line again to carry on."; exit 130
+  }
+  trap stopped INT TERM HUP
   # hive-admin lists the Hives here for the app's manager: root-owned, rewritten on every run so a rerun updates it.
   mkdir -p /usr/local/sbin   # NixOS has no /usr/local
   admin_tool > /usr/local/sbin/hive-admin.$$ && chmod 755 /usr/local/sbin/hive-admin.$$ && mv -f /usr/local/sbin/hive-admin.$$ /usr/local/sbin/hive-admin || die "couldn't write /usr/local/sbin/hive-admin"
@@ -254,8 +279,8 @@ Name an account that isn't there yet, and it's made for the Hive: sudo ./install
   net="--connect-timeout 20 --speed-limit 1000 --speed-time 60"   # a lost connection fails a try in about a minute
   has='command -v claude >/dev/null || [ -x ~/.local/bin/claude ]'
   for i in 1 2 3; do
-    su - "$U" -c "$has || curl -fsSL $net https://claude.ai/install.sh | bash" || true
-    su - "$U" -c "$has" && break
+    as_user "$has || curl -fsSL $net https://claude.ai/install.sh | bash" || true
+    as_user "$has" && break
     [ "$i" != 3 ] || die "Claude Code didn't install for $U, after three tries. Check this machine's internet connection, then rerun this"
     echo "Claude Code didn't install (try $i of 3). Trying again in $((i * i * 10))s."; sleep "${HIVE_RETRY_WAIT:-$((i * i * 10))}"
   done
@@ -266,7 +291,7 @@ Name an account that isn't there yet, and it's made for the Hive: sudo ./install
   [ "${HIVE_VOICE:-}" != 0 ] || P="${P}HIVE_VOICE=0 "   # su - clears the environment, and the Mac rig skips the voice build with this
   [ -z "${HIVE_MADE:-}" ] || P="${P}HIVE_MADE=$HIVE_MADE "   # the tests' own
   case "${HIVE_SETUP_CHECKIN:-}" in 0|1) P="${P}HIVE_SETUP_CHECKIN=$HIVE_SETUP_CHECKIN ";; esac
-  su - "$U" -c "$P"'PATH="$HOME/.local/bin:$PATH" XDG_RUNTIME_DIR=/run/user/$(id -u) ~/core/install.sh' \
+  as_user "$P"'PATH="$HOME/.local/bin:$PATH" XDG_RUNTIME_DIR=/run/user/$(id -u) ~/core/install.sh' \
     || die "the install as $U failed; fix the error above and rerun this"
   [ -n "${HIVE_PLAIN:-}" ] || { echo; echo "To print that address again:  sudo -iu $U hive web"; }
   # No app handed a key (a Hive on a server): root prints the app's one-time link itself, so its token never passes the Hive's user.
@@ -530,7 +555,7 @@ if [ -z "$vskip" ]; then
     touch "$HOME/.hive-voice-added"; mkdir -p "$HOME/.hive"; rm -f "$HOME/.hive/voice-skipped" "$HOME/.hive/voice-setup.rc"
     vcmd='phone setup; p=$?; voice setup; v=$?; [ $p = 0 ] && exit $v; exit $p'
     [ "${HIVE_VOICE:-1}" = test ] && [ -n "${HIVE_VOICE_CMD:-}" ] && vcmd=$HIVE_VOICE_CMD
-    ( export PATH="$HOME/.local/bin:$PATH" VCMD="$vcmd"; nohup setsid sh -c 'echo $$ >"$HOME/.hive/voice-setup.pid"; sh -c "$VCMD"; echo $? >"$HOME/.hive/voice-setup.rc"' >"$HOME/.hive/voice-setup.log" 2>&1 </dev/null 3>&- & )
+    ( export PATH="$HOME/.local/bin:$PATH" VCMD="$vcmd"; nohup setsid sh -c 'echo $$ >"$HOME/.hive/voice-setup.pid"; sh -c "$VCMD"; echo $? >"$HOME/.hive/voice-setup.rc"' >"$HOME/.hive/voice-setup.log" 2>&1 </dev/null 3>&- 9>&- & )
     echo "NOTE: voice calls are installing in the background (a few minutes; log: ~/.hive/voice-setup.log). Remove: hive module remove phone voice."
     command -v ffmpeg >/dev/null || echo "NOTE: voice memos need ffmpeg, which isn't here: install it, then run: voice setup."
   else vskip=failed-add; echo "NOTE: the voice modules didn't install. Try again with: hive module add phone && phone setup."; fi

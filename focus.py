@@ -925,6 +925,8 @@ def late_dates(text, written, at=None):
     text = str(text or "")
     try: day0, today = dt.date.fromtimestamp(float(written)), dt.date.fromtimestamp(float(at or now()))
     except (TypeError, ValueError, OverflowError, OSError): return []
+    if (here := str(Path(__file__).resolve().parent)) not in sys.path: sys.path.append(here)   # python3 -I leaves it out
+    import zone
     found = []
     for m in DATE_RX.finditer(text):
         g = m.groupdict()
@@ -933,8 +935,7 @@ def late_dates(text, written, at=None):
             else:
                 mon = int(g["m4"]) if g["m4"] else _MONTHS.index((g["mon2"] or g["mon3"])[:3].lower()) + 1
                 day = int(g["d4"] or g["d3"] or (g["e2"] if g["e2"] and int(g["e2"]) > int(g["d2"]) else g["d2"]))
-                d = dt.date(day0.year, mon, day)
-                if (day0 - d).days > 180: d = d.replace(year=d.year + 1)
+                d = zone.near_day(mon, day, day0)
         except ValueError: continue
         found.append((m, d))
     out = []

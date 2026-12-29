@@ -36,12 +36,12 @@ export function limitOf({ min, max, over, under, unit }) {
   return min != null && max != null ? `${v(min).slice(0, -unit.length - 1)} to ${v(max)}` : [lo, hi].filter(Boolean).join(" and ");
 }
 
-export function guideView(it, { signal, read, open, model, sync } = {}) {
+export function guideView(it, { signal, read, open, model, picture, kept, sync } = {}) {
   const root = h("div", { class: "gd" }, h("p", { class: "gd-wait meta" }, tr("Opening the guide…")));
   (async () => {
     const mine = guideKept(it.kb || it.id + "/" + it.name, sync, signal), there = mine.pull(), g = JSON.parse(await read()); if (!g.guide || !Array.isArray(g.steps)) throw new Error(tr("this file isn't a guide"));
     await Promise.race([there, new Promise(r => setTimeout(r, 1500))]);   // so it opens where they were on another device; a slow answer is taken in when it comes
-    if (signal?.aborted) return; root.replaceChildren(player(g, it, { signal, open, model, mine }));
+    if (signal?.aborted) return; root.replaceChildren(player(g, it, { signal, open, model, picture, copyAt: kept?.() || 0, mine }));
   })().catch(e => { if (!signal?.aborted) root.replaceChildren(h("p", { class: "gd-wait meta" }, tr("The guide didn't open: ") + e.message)); });
   awake(root, signal); return root;
 }
@@ -61,7 +61,7 @@ function awake(root, signal) {
   signal?.addEventListener("abort", () => { clearTimeout(rest); ro.disconnect(); see(); }); touch();
 }
 
-function player(g, it, { signal, open, model, mine }) {
+function player(g, it, { signal, open, model, picture, copyAt, mine }) {
   const { kept, set, save } = mine;
   const money = n => (g.money || "C$") + n.toFixed(2);   // the sign the file gives its prices in
   const N = g.steps.length, sid = i => g.steps[i].id ?? i;
@@ -75,8 +75,9 @@ function player(g, it, { signal, open, model, mine }) {
   // the studio picture of the finished thing, on the first page until somebody reaches for it
   const src = /^projects\/[^?#]+\.(jpe?g|png|webp)$/i.test(g.picture || "") ? "/api/kb/raw?path=" + encodeURIComponent(g.picture) : null;
   let seen = !src; const uncover = () => { if (!seen) { seen = true; el.dataset.cover = ""; } };
-  const cover = src && h("div", { class: "gd-cover", onpointerdown: uncover }, h("img", { src, alt: "" }), h("button", { type: "button", class: "btn", onclick: uncover }, tr("Turn it in 3D")));
+  const cover = src && h("div", { class: "gd-cover", onpointerdown: uncover }, h("img", { ...(picture ? {} : { src }), alt: "" }), h("button", { type: "button", class: "btn", onclick: uncover }, tr("Turn it in 3D")));
   if (cover) cover.firstChild.addEventListener("error", uncover);   // not h()'s onerror: an image's error never reaches the root
+  if (cover && picture) picture(g.picture).then(b => { if (signal?.aborted) return; const u = URL.createObjectURL(new Blob([b])); cover.firstChild.src = u; signal?.addEventListener("abort", () => URL.revokeObjectURL(u)); }).catch(uncover);
   const stage = h("div", { class: "gd-stage" }, cv, tags, note, cover, name, h("div", { class: "gd-tools" }, bMove, bPut, bAgain, bReal), apart);
   const side = h("div", { class: "gd-side" }), count = h("span", { class: "gd-count" }), pick = h("select", { class: "gd-pick", "aria-label": tr("Go to a step"), onchange: e => go(+e.target.value) });
   pick.append(h("option", { value: "-1" }, tr("The finished build")), ...g.steps.map((s, i) => h("option", { value: String(i) }, lit(`${i + 1}. ${s.title}`))));
@@ -104,8 +105,10 @@ function player(g, it, { signal, open, model, mine }) {
     marks();
     for (const b of nav.children) b.setAttribute("aria-selected", String(b.dataset.k === tab)); el.dataset.tab = tab; el.dataset.at = at; el.dataset.cover = !seen && at < 0 ? "1" : "";
     pick.value = String(at); bBack.disabled = at < 0; bNext.disabled = at >= N - 1; bNext.textContent = at < 0 ? tr("Start") : tr("Next"); apart.hidden = !(at < 0 || g.steps[at].whole); bAgain.hidden = at < 0;
-    side.replaceChildren(...(tab === "order" ? order() : tab === "print" ? prints() : tab === "tools" ? tools() : at < 0 ? [changed(), ...first()].filter(Boolean) : [told ? null : changed(), ...step(g.steps[at], at)].filter(Boolean))); side.scrollTop = 0;
+    side.replaceChildren(...(tab === "order" ? order() : tab === "print" ? prints() : tab === "tools" ? tools() : at < 0 ? [copied(), changed(), ...first()].filter(Boolean) : [told ? null : copied(), told ? null : changed(), ...step(g.steps[at], at)].filter(Boolean))); side.scrollTop = 0;
   }
+  // with no connection it is the copy from the last time it was opened here
+  const copied = () => copyAt ? h("p", { class: "gd-moved" }, tr("No connection. This is the guide as you last opened it on this device:"), " ", new Date(copyAt).toLocaleDateString(document.documentElement.lang || undefined, { day: "numeric", month: "long" }), ".") : null;
   // `moved`: a file that lib/stale.py keeps, with the steps that lean on a design file that changed since somebody last read the guide against it. Nothing shows while nothing changed or the file can't be read.
   let old = new Set(), moved = false, told = false;   // told: the line stands on the first page, and on the step the guide opened at until the person moves on
   function changed() {
@@ -117,12 +120,15 @@ function player(g, it, { signal, open, model, mine }) {
   // A document to have open beside a step or an order row: `read`, rows of { what, file }. It opens in the preview like any file.
   function fileLink(file, what) { return h("a", { class: "ref", "data-kind": "kbfile", "data-pv-kb": file, "data-pv-key": "kb:" + file, href: "#knowledge/" + encodeURIComponent(file) }, lit(what)); }
   function reads(o) { const l = list(o.read).filter(r => r && r.file); return l.length ? h("p", { class: "gd-read" }, ...l.map(r => fileLink(r.file, r.what || r.file))) : null; }
+  // screws from an earlier step that get turned again (`turn`): a press puts the tool on them in the picture, a second press takes it off
+  const keys = (s, i) => { const l = list(s.turn).map((a, k) => [a, k]).filter(([a]) => a.label); return l.length ? h("p", { class: "gd-keys" }, h("b", {}, tr("Show the tool on: ")), ...l.flatMap(([a, k], n) => [n ? ", " : null, h("button", { type: "button", class: "gd-to", "data-k": k, "aria-pressed": String(D?.turned() === k), onclick: () => { if (!D) return; if (D.auto) play(false); D.turn(D.turned() === k ? null : k); stage.scrollIntoView({ block: "nearest" }); } }, lit(a.label))])) : null; };
+  const pressed = k => { for (const b of side.querySelectorAll(".gd-keys button")) b.setAttribute("aria-pressed", String(+b.dataset.k === k)); };
   function step(s, i) {
     const id = s.id ?? i, tick = h("input", { type: "checkbox", checked: !!kept.done[id], onchange: e => { set("done." + id, e.target.checked); set("at", i); marks(); ends(); } }), end = h("div"), ends = () => end.replaceChildren(...[i === N - 1 && timeRow()].filter(Boolean)); ends();
     return [h("h3", {}, lit(`${i + 1}. ${s.title}`)), old.has(id) && h("div", { class: "gd-moved" }, h("b", {}, tr("This step may be out of date")), P(tr("The design has changed since somebody last checked this step."))),
       s.time?.hands && h("p", { class: "gd-time" }, takes(s.time), s.time.from && h("small", {}, lit(s.time.from))),
-      s.need && h("ul", { class: "gd-need" }, ...s.need.map(n => h("li", {}, h("b", {}, lit(n.n + " × ")), lit(n.what), n.item && itemOf(n.item) && !has(itemOf(n.item)) ? h("button", { type: "button", class: "gd-toorder", onclick: () => { tab = "order"; words(); } }, tr("not bought yet")) : null))),
-      s.use && h("p", { class: "gd-use" }, h("b", {}, tr("Get out: ")), lit(list(s.use).join(", "))), reads(s), ...list(s.do).map(P),
+      s.need && h("ul", { class: "gd-need" }, ...s.need.map(n => h("li", {}, h("b", {}, lit(n.n + " × ")), lit(n.what), n.item && itemOf(n.item) && !has(itemOf(n.item)) ? h("button", { type: "button", class: "gd-toorder", onclick: () => { tab = "order"; words(); } }, tr("not bought yet")) : n.item && itemOf(n.item) && !came(itemOf(n.item)) && !kept.done[id] ? h("button", { type: "button", class: "gd-toorder", onclick: () => { tab = "order"; words(); } }, tr("not here yet")) : null))),
+      s.use && h("p", { class: "gd-use" }, h("b", {}, tr("Get out: ")), lit(list(s.use).join(", "))), keys(s, i), reads(s), ...list(s.do).map(P),
       s.careful && h("div", { class: "gd-careful" }, h("b", {}, tr("Careful")), ...list(s.careful).map(P)), s.right && h("div", { class: "gd-right" }, h("b", {}, tr("It's right when")), ...list(s.right).map(P)), s.wrong && h("div", { class: "gd-wrong" }, h("b", {}, tr("If it isn't")), ...list(s.wrong).map(P)), list(s.readings).length && measures(s, id),
       s.open && h("div", { class: "gd-open" }, h("b", {}, tr("Not settled in the design")), ...list(s.open).map(P)), h("label", { class: "gd-done" }, tick, tr("Done")), i === N - 1 && end].filter(Boolean);
   }
@@ -178,9 +184,28 @@ function player(g, it, { signal, open, model, mine }) {
     return h("p", { class: "gd-total" }, h("b", {}, `About ${days(add("hands", false))} at the bench, at ${DAY} hours a day.`), " ", more(add("wait", false), add("print", false)),
       again && ` That counts the work in steps ${span(again)} twice, because ${again.why}.`, extra && ` Steps ${span(extra)} ${extra.why}. They add about ${days(add("hands", true))} at the bench. ${more(add("wait", true), add("print", true))}`);
   }
-  const has = o => kept.have[o.id] ?? !!o.have;
+  const has = o => kept.have[o.id] ?? !!o.have, came = o => has(o) && (kept.have[o.id + ".here"] ?? !!o.have);   // bought; and its parcel is here
   // one sentence, so a language can word it whole
   function left() { const l = g.order.filter(o => !has(o)), n = l.length, known = l.filter(o => o.price != null), more = n - known.length; return h("p", { class: "gd-left" }, n ? `Still to buy: ${n} ${n === 1 ? "thing" : "things"}.${known.length ? ` ${more ? `The ${known.length} with a price ${known.length === 1 ? "comes" : "come"}` : n === 1 ? "It comes" : "They come"} to ${money(known.reduce((a, o) => a + o.price, 0))} before tax.` : ""}` : "Everything is bought."); }
+  // What is still to buy, shop by shop, with the shipping its page gave (`shops`). A shop whose page gave none says so: a total without it would look complete.
+  function shops() {
+    const left = g.order.filter(o => !has(o)), sum = l => l.reduce((a, o) => a + (o.price || 0), 0), names = l => l.map(o => o.what.split(/[,:(]/)[0].trim()).join(", "); if (!g.shops || !left.length) return null;
+    let all = 0; const unsaid = [], row = (what, l, ship, ...say) => { const goods = sum(l), blank = l.filter(o => o.price == null); all += goods + ship;
+      return h("li", {}, h("div", {}, h("b", {}, lit(what)), h("small", {}, lit([...say, blank.length && `Not in the total, because the list has no price for it: ${names(blank)}.`].filter(Boolean).join(" ")))), h("span", { class: "gd-price" }, blank.length < l.length ? money(goods + ship) : tr("no price"))); };
+    const rows = Object.entries(g.shops).map(([k, s]) => { const l = left.filter(o => o.shop === k), things = l.filter(o => !o.service), paid = sum(l.filter(o => o.service)); if (!l.length) return null;
+      const free = s.free_from != null && sum(things) >= s.free_from, ship = paid || !things.length || free ? 0 : s.ship || 0; if (s.ship == null && !paid) unsaid.push(s.name);
+      return row(s.name, l, ship, paid ? `${money(paid)} of that is shipping.` : s.ship == null ? tr("No page gave the shipping price. It comes on top.") : ship ? `${money(ship)} of that is shipping.${s.free_from != null ? ` It's free from ${money(s.free_from)}.` : ""}` : tr("Free delivery.")); });
+    const none = left.filter(o => !g.shops[o.shop]); if (none.length) rows.push(row(tr("No shop chosen yet"), none, 0, names(none.filter(o => o.price != null))));
+    return h("section", { class: "gd-shops" }, h("h4", {}, tr("What you pay at each shop")), h("ul", { class: "gd-order" }, ...rows.filter(Boolean)), h("p", {}, `In all ${money(all)} before tax.${unsaid.length ? ` The shipping of ${unsaid.join(", ")} comes on top.` : ""}`));
+  }
+  // How far what has arrived takes you: the first step that isn't done and needs something that isn't here
+  function reach() {
+    const at = o => { const l = [g.steps.findIndex(s => o.first != null && s.id === o.first), g.steps.findIndex(s => list(s.need).some(n => n.item === o.id))].filter(i => i >= 0); return l.length ? Math.min(...l) : -1; }, done = i => kept.done[g.steps[i].id ?? i];
+    const wait = g.order.filter(o => !o.service && !came(o)).map(o => [at(o), o]).filter(([i]) => i >= 0 && !done(i)); if (!wait.length) return h("p", { class: "gd-reach" }, tr("Everything the steps need has arrived."));
+    const i = Math.min(...wait.map(w => w[0])), open = g.steps.map((_, k) => k).filter(k => k < i && !done(k));
+    return h("section", { class: "gd-reach" }, h("p", {}, open.length ? `With what has arrived you can do ${open.length === 1 ? `step ${open[0] + 1}` : `the steps up to ${i}`}. ` : "", h("button", { type: "button", class: "gd-toorder gd-goto", onclick: () => go(i) }, `Step ${i + 1} has to wait for ${wait.filter(w => w[0] === i).length === 1 ? "this" : "these"}:`)),
+      h("ul", {}, ...wait.filter(w => w[0] === i).map(([, o]) => h("li", {}, lit(o.what), " ", h("small", {}, has(o) ? tr("on the way") : tr("not bought yet"))))));
+  }
   // How old each price is, from the day its row says it was read (`priced`). Over OLD days nobody should buy from it: a press starts an agent that reads the list again.
   const OLD = 14, age = o => { const [y, m, day] = String(o.priced || "").split("-").map(Number), d = new Date(), n = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(y, m - 1, day)) / 864e5); return Number.isFinite(n) ? Math.max(0, n) : null; }, ago = n => n === 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`;
   function readAgo() {
@@ -196,9 +221,9 @@ function player(g, it, { signal, open, model, mine }) {
     return h("div", { class: "gd-stale" }, h("p", {}, h("b", {}, `${old} ${old === 1 ? "price here is" : "prices here are"} more than ${OLD} days old. The oldest is from ${top} days ago.`), " ", tr("Have them read again before you buy anything.")), box);
   }
   const againText = top => `@new Read the prices and stock in the order list of the build guide "${g.title}" again. The oldest was read ${top} days ago. The guide is ${it.kb || `the one with that title under projects (this one was opened from a chat, as ${it.name})`}. How to do it: projects/build-guides/README.md, "Read the prices again". Buy nothing, and sign in nowhere. End with a post here that says which prices, stock and delivery dates changed, and what the list costs now.`;
-  const order = () => [left(), readAgo(), g.order_note && P(g.order_note), h("ul", { class: "gd-order" }, ...g.order.map(o => { const u = safeUrl(o.url);
+  const order = () => [left(), reach(), readAgo(), shops(), g.order_note && P(g.order_note), h("ul", { class: "gd-order" }, ...g.order.map(o => { const u = safeUrl(o.url);
     return h("li", { "data-have": has(o) ? "1" : null }, h("input", { type: "checkbox", checked: has(o), "aria-label": tr("Bought: ") + o.what, onchange: e => { set("have." + o.id, e.target.checked); const y = side.scrollTop; words(); side.scrollTop = y; } }),
-      h("div", {}, u ? h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, lit(o.what)) : h("span", {}, lit(o.what)), h("small", {}, lit([o.uses, o.arrives && tr("Arrives ") + o.arrives, o.note].filter(Boolean).map(x => x.replace(/\.$/, "")).join(". "))), reads(o)), h("span", { class: "gd-price" }, o.price != null ? lit(money(o.price)) : lit(o.price_note || ""), !has(o) && age(o) != null && h("small", { "data-old": age(o) > OLD ? "1" : null }, `read ${ago(age(o))}`))); }))];
+      h("div", {}, u ? h("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, lit(o.what)) : h("span", {}, lit(o.what)), h("small", {}, lit([o.uses, o.arrives && tr("Arrives ") + o.arrives, o.note].filter(Boolean).map(x => x.replace(/\.$/, "")).join(". "))), has(o) && !o.service && h("label", { class: "gd-done" }, h("input", { type: "checkbox", checked: came(o), "aria-label": tr("Arrived: ") + o.what, onchange: e => { set("have." + o.id + ".here", e.target.checked); const y = side.scrollTop; words(); side.scrollTop = y; } }), tr("It has arrived")), reads(o)), h("span", { class: "gd-price" }, o.price != null ? lit(money(o.price)) : lit(o.price_note || ""), !has(o) && age(o) != null && h("small", { "data-old": age(o) > OLD ? "1" : null }, `read ${ago(age(o))}`))); }))];
   // a plate is a whole bed of parts with the settings in the file; the parts one by one stay below it for another slicer
   const plates = () => g.print.plates && [h("ul", { class: "gd-order gd-prints gd-plates" }, ...g.print.plates.map(p => h("li", {}, h("b", {}, lit((p.n || 1) + " ×")), h("div", {}, fileLink(p.file, p.what), h("small", {}, lit([p.g && `${Math.round(p.g)} g`, p.min && [p.min >= 60 && `${Math.floor(p.min / 60)} h`, p.min % 60 && `${p.min % 60} min`].filter(Boolean).join(" ")].filter(Boolean).join(", "))), p.note && h("small", {}, lit(p.note))),
     h("a", { class: "gd-get", href: "/api/cad/file?save=1&path=" + encodeURIComponent(p.file), download: p.file.split("/").pop(), "aria-label": tr("Download") + " " + p.what }, tr("Download"))))), h("h4", {}, tr("The same parts, one file each"))];
@@ -209,13 +234,13 @@ function player(g, it, { signal, open, model, mine }) {
   (async () => {
     const [lib, buf] = await Promise.all([loadLib(), model(g.model)]); if (signal?.aborted) return;
     const gltf = await new lib.GLTFLoader().parseAsync(buf, ""); if (signal?.aborted) return;
-    D = scene3d(lib, gltf.scene, g, { cv, stage, tags, name, bMove, bPut, bReal, slide, signal, ended: () => { if (D.auto) { if (at >= N - 1) play(false); else go(at + 1); } }, stop: () => D.auto && play(false) });
+    D = scene3d(lib, gltf.scene, g, { cv, stage, tags, name, bMove, bPut, bReal, slide, signal, ended: () => { if (D.auto) { if (at >= N - 1) play(false); else go(at + 1); } }, stop: () => D.auto && play(false), pressed });
     el._guide = D; note.remove(); D.enter(at, false, true);
   })().catch(e => { if (!signal?.aborted) note.textContent = tr("The 3D parts didn't load: ") + e.message; });
   return el;
 }
 
-function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, slide, signal, ended, stop }) {
+function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, slide, signal, ended, stop, pressed }) {
   const { T } = lib, S = stand(lib, cv), { renderer, scene } = S, cam = new T.PerspectiveCamera(32, 1, .002, 20), orbit = new lib.OrbitControls(cam, cv), ray = new T.Raycaster(), v = new T.Vector3();
   orbit.enableDamping = true; orbit.dampingFactor = .12; orbit.zoomToCursor = true;
   scene.add(model); model.updateMatrixWorld(true);
@@ -229,9 +254,14 @@ function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, sli
   const born = new Map(), way = new Map(); adds.forEach((l, i) => l.forEach(a => a.n.forEach(n => { if (!born.has(n)) { born.set(n, i); way.set(n, a.dir); } })));
   for (const x of g.apart || []) for (const n of find(x.parts)) way.set(n, new T.Vector3(...cad(x.by)));
   const mates = new Map(); for (const l of g.together || []) { const n = find(l); n.forEach(x => mates.set(x, n)); }
-  const shift = (n, i) => { const r = new T.Vector3(); for (const s of i >= 0 && g.steps[i].place || []) if (globs(s.parts)(n)) r.add(v.set(...cad(s.by))); return r; };
+  // the `turn` rows: which screws, from which side, and what is off the table meanwhile. With `only` the parts lie where the model has them.
+  const sideOf = (n, i) => { for (let k = i; k >= 0; k--) for (const a of adds[k]) if (a.tool && a.n.includes(n)) return a.dir; return way.get(n) || new T.Vector3(0, 1, 0); };
+  const base = (n, i, only) => (only ? globs(only)(n) : true) && (born.get(n) ?? -1) <= i, off = (n, l) => !!l && globs(l)(n);
+  const turns = g.steps.map((s, i) => (s.turn || []).map(a => ({ ...a, whole: !!a.only, there: n => base(n, i, a.only || s.only) && !(!a.only && off(n, s.hide)) && !off(n, a.without) })).map(a => ({ ...a, n: find(a.parts).filter(a.there) })));
+  const shift = (n, i) => { const r = new T.Vector3(); if (job?.whole) return r; for (const s of i >= 0 && g.steps[i].place || []) if (globs(s.parts)(n)) r.add(v.set(...cad(s.by))); return r; };
+  let job = null, jobK = null;   // the `turn` row in the picture
   const out = n => { const r = shift(n, i); return open && way.has(n) ? r.addScaledVector(way.get(n), open) : r; };   // where a part rests now, the slider counted in
-  const shown = (n, i) => i < 0 ? !g.start_hidden || !globs(g.start_hidden)(n) : (g.steps[i].only ? globs(g.steps[i].only)(n) : true) && (born.get(n) ?? -1) <= i && !(g.steps[i].hide && globs(g.steps[i].hide)(n));
+  const shown = (n, i) => job ? job.there(n) : i < 0 ? !g.start_hidden || !globs(g.start_hidden)(n) : (g.steps[i].only ? globs(g.steps[i].only)(n) : true) && (born.get(n) ?? -1) <= i && !(g.steps[i].hide && globs(g.steps[i].hide)(n));
   // the table it stands on, for a shadow
   const all = new T.Box3(); for (const p of parts.values()) all.union(p.box); const R = all.getSize(v).length() / 2, mid = all.getCenter(new T.Vector3());
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
@@ -265,6 +295,25 @@ function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, sli
     if (go && last && now - last < 1500) { slow = now - last > 140 ? slow + (now - last > 350 ? 3 : 1) : 0; if (slow > 8 && !own) { setReal(false); return false; } } last = go ? now : 0;
     return more;
   }
+  // The tool on every screw of a `turn` row, as big as the real one: a hex key 1.5 mm deep in the socket, or a ring spanner round the nut. `arm`: where its free end points. `short`: the screws whose hole only has room for the short end.
+  const HEX = { 1.5: [46.5, 15.5], 2: [52, 18], 2.5: [58.5, 20.5], 3: [66, 23], 4: [74, 29], 5: [85, 33] }, tools = new T.Group(), toolMat = new T.MeshStandardMaterial({ color: 0xd6331f, roughness: .42, metalness: 0 }); scene.add(tools);
+  function toolOn(n, job) {
+    const size = parseFloat(job.tool) || 2.5, b = parts.get(n).box, c = b.getCenter(new T.Vector3()).add(shift(n, i)), z = b.getSize(new T.Vector3()), d = (job.from ? new T.Vector3(...cad(job.from)) : sideOf(n, i).clone()).normalize(); let geo;
+    const mid = new T.Box3(); for (const x of job.n) mid.union(parts.get(x).box); mid.getCenter(v).add(shift(n, i));
+    const nut = /spanner/.test(job.tool), k = ["x", "y", "z"].reduce((a, b) => z[b] < z[a] ? b : a), ax = nut ? new T.Vector3() : d, flat = w => w.addScaledVector(ax, -w.dot(ax)); if (nut) ax[k] = 1;
+    let w = flat(job.arm ? new T.Vector3(...cad(job.arm)) : c.clone().sub(v)); if (w.length() < .001) w = flat(Math.abs(ax.y) < .9 ? new T.Vector3(0, 1, 0) : new T.Vector3(1, 0, 0)); w.normalize();
+    if (nut) {
+      const R = .0075, s = new T.Shape(), hole = new T.Path(), th = Math.min(.004, z[k]), a = Math.asin(.4);
+      s.absarc(0, 0, R, a, 2 * Math.PI - a, false); s.lineTo(.12, -.0025); s.lineTo(.12, .0025); s.closePath(); for (let j = 0; j < 6; j++) { const t = (j + .5) * Math.PI / 3, r = (size + .15) / 2000 / Math.cos(Math.PI / 6); hole[j ? "lineTo" : "moveTo"](r * Math.cos(t), r * Math.sin(t)); } hole.closePath(); s.holes.push(hole);
+      geo = new T.ExtrudeGeometry(s, { depth: th, bevelEnabled: false, curveSegments: 24 }).translate(0, 0, -th / 2).applyMatrix4(new T.Matrix4().makeBasis(w, ax.clone().cross(w), ax).setPosition(c));
+    } else {
+      const l = HEX[size] || HEX[2.5], few = job.short && globs(job.short)(n), [inn, arm] = (few ? [l[1], l[0]] : l).map(x => x / 1000), r = size / 2000 / Math.cos(Math.PI / 6), foot = c.clone().addScaledVector(d, (Math.abs(d.x) * z.x + Math.abs(d.y) * z.y + Math.abs(d.z) * z.z) / 2 - .0015), e = foot.clone().addScaledVector(d, inn - r), B = r * 3, p = new T.CurvePath();
+      const one = e.clone().addScaledVector(d, -B), two = e.clone().addScaledVector(w, B); p.add(new T.LineCurve3(foot, one)); p.add(new T.QuadraticBezierCurve3(one, e, two)); p.add(new T.LineCurve3(two, e.clone().addScaledVector(w, arm - r)));
+      const six = new T.Shape(); for (let j = 0; j < 6; j++) six[j ? "lineTo" : "moveTo"](r * Math.cos(j * Math.PI / 3), r * Math.sin(j * Math.PI / 3)); geo = new T.ExtrudeGeometry(six, { steps: 80, bevelEnabled: false, extrudePath: p });
+    }
+    const m = new T.Mesh(geo, toolMat); m.castShadow = m.receiveShadow = true; m.name = n; geo.computeBoundingBox(); tools.add(m);
+  }
+  function setJob(k) { const was = job; for (const m of [...tools.children]) { tools.remove(m); m.geometry.dispose(); } job = k == null || i < 0 ? null : turns[i][k] || null; jobK = job ? k : null; if (job) for (const n of job.n) toolOn(n, job); if (job || was) pressed(jobK); }
   // the table comes to whatever is lowest now
   const settle = () => { let low = Infinity; for (const p of parts.values()) if (shown(p.name, i)) low = Math.min(low, p.box.min.y + out(p.name).y); if (low < Infinity) floor.position.y = low - .0002; };
   const draw = () => { if (!raf && !signal?.aborted) raf = requestAnimationFrame(frame); };
@@ -279,7 +328,7 @@ function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, sli
       if (p.moved) p.o.position.add(p.moved);
     }
     if (run && el >= dur) { run = false; hold = now; }
-    if (!api.touched && !open) { let w = view; if (run) { w = null; for (const x of list) if (el >= x.t0 - (x.view ? TURN : TURN / 2)) w = x.view; } else if (hold === now) w = null; if (w !== view) see(w); }
+    if (!api.touched && !open && !job) { let w = view; if (run) { w = null; for (const x of list) if (el >= x.t0 - (x.view ? TURN : TURN / 2)) w = x.view; } else if (hold === now) w = null; if (w !== view) see(w); }
   }
   function frame(now) {
     raf = 0; if (signal?.aborted) return bye(); if (!cv.isConnected && W) return;
@@ -290,11 +339,12 @@ function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, sli
   }
   // turned: from where the person looks now, not from the file's side. Taken apart, the parts are where the slider has put them.
   const see = (w, now) => { view = w; fly(i, !!now); for (const m of marks) if (m.a.look) m.e.setAttribute("aria-pressed", String(m.a.view === w)); draw(); };
+  const corners = (b, s, c) => [0, 1, 2, 3, 4, 5, 6, 7].map(k => new T.Vector3(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z).add(s).sub(c));
   function fly(to, now, turned) {
-    const s = i >= 0 ? g.steps[i] : g, l = (!open && view) || s.look || g.look || {}, box = new T.Box3(), pts = open ? names.filter(n => shown(n, i)) : l.at && typeof l.at[0] === "number" ? null : find(l.at || (i >= 0 && adds[i].length ? adds[i].flatMap(a => a.n) : names)).filter(n => shown(n, i));
+    const s = i >= 0 ? g.steps[i] : g, l = job ? { at: job.parts, ...job.look } : (!open && view) || s.look || g.look || {}, box = new T.Box3(), pts = open ? names.filter(n => shown(n, i)) : l.at && typeof l.at[0] === "number" ? null : find(l.at || (i >= 0 && adds[i].length ? adds[i].flatMap(a => a.n) : names)).filter(n => shown(n, i));
     if (pts) for (const n of pts.length ? pts : names) box.union(parts.get(n).box.clone().translate(out(n))); const c = pts ? box.getCenter(new T.Vector3()) : new T.Vector3(...cad(l.at)), dir = turned ? cam.position.clone().sub(orbit.target).normalize() : new T.Vector3(...cad(l.from || [-55, -95, 75])).normalize(), half = Math.tan(cam.fov * Math.PI / 360), tight = half * .84;
     // as close as the parts' own corners allow, seen from there; a size in the file is a ball that must fit
-    const side = new T.Vector3(0, 1, 0).cross(dir).normalize(), top = dir.clone().cross(side), fit = pts && (!l.size || open) ? (pts.length ? pts : names).flatMap(n => { const b = parts.get(n).box, s = out(n); return [0, 1, 2, 3, 4, 5, 6, 7].map(k => new T.Vector3(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : b.min.y, k & 4 ? b.max.z : b.min.z).add(s).sub(c)); }) : null;
+    const side = new T.Vector3(0, 1, 0).cross(dir).normalize(), top = dir.clone().cross(side), fit = pts && (!l.size || open) ? (pts.length ? pts : names).flatMap(n => { return corners(parts.get(n).box, out(n), c); }) : null; if (fit && job) for (const m of tools.children) fit.push(...corners(m.geometry.boundingBox, new T.Vector3(), c));
     let d = l.size && !open ? l.size / 2000 / Math.sin(Math.atan(half * Math.min(1, cam.aspect))) : .06;
     if (fit) { const mid = a => { const l = fit.map(p => p.dot(a)); return (Math.max(...l) + Math.min(...l)) / 2; }, mx = mid(side), my = mid(top); c.addScaledVector(side, mx).addScaledVector(top, my); for (const p of fit) d = Math.max(d, p.dot(dir) + Math.abs(p.dot(side) - mx) / (tight * cam.aspect), p.dot(dir) + Math.abs(p.dot(top) - my) / (tight * .92)); }
     if (i < 0 && H) { const bar = Math.min(.3, 64 / H); d /= 1 - bar; c.addScaledVector(top, -bar * d * Math.tan(half)); }   // room for the slider under it
@@ -310,7 +360,7 @@ function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, sli
   function label() {
     const el = run ? (performance.now() - t0) / SEC : 1e9, put = []; for (const m of marks) if (m.p) m.y = v.copy(m.c).applyQuaternion(m.p.o.quaternion).add(m.p.o.position).project(cam).y;
     for (const m of [...marks].sort((a, b) => b.y - a.y)) {   // highest first, so the lines don't cross
-      const on = !!m.p && m.p.o.visible && el > m.a.t0 + .4 && !open; m.e.hidden = m.l.hidden = !on; if (!on) continue;
+      const on = !!m.p && m.p.o.visible && el > m.a.t0 + .4 && !open && !job; m.e.hidden = m.l.hidden = !on; if (!on) continue;
       v.copy(m.c).applyQuaternion(m.p.o.quaternion).add(m.p.o.position).project(cam); const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H; if (v.z > 1 || x < 0 || y < 0 || x > W || y > H) { m.e.hidden = m.l.hidden = true; continue; }
       const w = (m.w ||= m.e.offsetWidth) || 90, right = x < W / 2; let tx = right ? Math.max(8, x - 46 - w) : Math.min(W - w - 8, x + 46), ty = Math.max(TOP, Math.min(H - 30, y - 40));
       for (let n = 0; n < 12 && put.some(q => hits(q, tx, ty, w)); n++) ty += 27; put.push({ m, x: tx, y: ty, w, px: x, py: y, right });
@@ -350,13 +400,15 @@ function scene3d(lib, model, g, { cv, stage, tags, name, bMove, bPut, bReal, sli
     auto: false, touched: false, parts, cam, orbit, grabbing: () => grabbing, real: setReal, isReal: () => real, steady: () => !!(real && look && look.look.steady), busy: () => run || !!flight, step: () => i, see: k => see(k == null ? null : adds[i][k].view, true),
     where: n => { const p = parts.get(n); v.copy(p.c).add(p.o.position).project(cam); const r = cv.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, on: p.o.visible, off: p.o.position.toArray() }; },
     hitAt: (x, y) => hit({ clientX: x, clientY: y })?.object.userData.part.name,
+    turned: () => jobK, tools: () => tools.children,
+    turn(k) { run = false; over = false; view = null; api.touched = false; api.put(true); open = 0; slide.value = 0; setJob(k); moved = true; settle(); say(null); fly(i); draw(); },
     enter(n, again, now) {
-      i = n; over = false; view = null; api.touched = false; api.put(true); open = 0; slide.value = 0; run = n >= 0 && adds[n].length > 0 && !still; dur = n >= 0 && adds[n].length ? adds[n].at(-1).t0 + (adds[n].at(-1).view ? 2 : 1) : 0; t0 = performance.now() + (now || again ? 100 : 500);
+      setJob(null); i = n; over = false; view = null; api.touched = false; api.put(true); open = 0; slide.value = 0; run = n >= 0 && adds[n].length > 0 && !still; dur = n >= 0 && adds[n].length ? adds[n].at(-1).t0 + (adds[n].at(-1).view ? 2 : 1) : 0; t0 = performance.now() + (now || again ? 100 : 500);
       const gh = n >= 0 && g.steps[n].ghost ? globs(g.steps[n].ghost) : () => false; for (const p of parts.values()) p.ghost = gh(p.name); wear(); moved = true;
       settle();
       say(null); setMarks(); size(); fly(n, !!now); draw();
     },
-    apart(x) { open = x; moved = true; settle(); fly(i, true, api.touched); draw(); }, grab(on) { grabbing = on; bMove.setAttribute("aria-pressed", String(on)); },
+    apart(x) { if (job) setJob(null); open = x; moved = true; settle(); fly(i, true, api.touched); draw(); }, grab(on) { grabbing = on; bMove.setAttribute("aria-pressed", String(on)); },
     put(quiet) { bPut.hidden = true; if (quiet || still) { for (const p of parts.values()) p.moved = null; moved = true; draw(); return; } const l = [...parts.values()].filter(p => p.moved), was = l.map(p => p.moved.clone()), t = performance.now(), at = i;
       const back = () => { if (i !== at) return; const k = 1 - ease(Math.min(1, (performance.now() - t) / 500)); l.forEach((p, j) => { p.moved = k ? was[j].clone().multiplyScalar(k) : null; }); moved = true; draw(); if (k && !signal?.aborted) requestAnimationFrame(back); }; back(); },
   };

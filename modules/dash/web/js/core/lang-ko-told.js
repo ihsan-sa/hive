@@ -27,7 +27,10 @@ const SELF = {
   "It's right when": "제대로 된 상태",
   "If it isn't": "그렇지 않을 때",
   "Not settled in the design": "설계에서 아직 정하지 않음",
+  "No connection. This is the guide as you last opened it on this device:": "연결되지 않았습니다. 이 기기에서 마지막으로 열었을 때의 가이드입니다:",
   "The design has changed since this guide was last checked.": "이 가이드를 마지막으로 확인한 뒤 설계가 바뀌었습니다.", "These steps may be out of date:": "오래되었을 수 있는 단계:", "It isn't known which steps that touches.": "어느 단계에 영향이 있는지는 알 수 없습니다.", "may be out of date": "오래되었을 수 있음", "This step may be out of date": "이 단계는 오래되었을 수 있습니다", "The design has changed since somebody last checked this step.": "이 단계를 마지막으로 확인한 뒤 설계가 바뀌었습니다.",
+  // a build guide's order list, shop by shop
+  "not here yet": "아직 도착 안 함", "on the way": "배송 중", "It has arrived": "도착했어요", "Arrived:": "도착:", "Everything the steps need has arrived.": "단계에 필요한 것이 모두 도착했어요.", "No shop chosen yet": "아직 고른 가게 없음", "What you pay at each shop": "가게마다 내는 금액", "Free delivery.": "무료 배송.", "No page gave the shipping price. It comes on top.": "배송비가 나온 페이지가 없었어요. 배송비는 따로 붙어요.", "no price": "가격 없음",
   "not bought yet": "아직 구매 안 함",
   "Bought:": "구매함:",
   "Arrives": "도착:",

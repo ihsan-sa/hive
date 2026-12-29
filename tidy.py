@@ -52,7 +52,7 @@ def runlog(name):
         hits = glob.glob(os.path.expanduser(r.get("login") or "~/.claude") + f"/projects/*/{r.get('session')}.jsonl")
         if hits: out["transcript"] = hits[0].replace(str(HOME) + "/", "~/")
     except (OSError, ValueError): pass
-    s = sorted(glob.glob(str(HOME / "sessions" / f"{name}-*.jsonl")))
+    s = sorted(glob.glob(str(HOME / "sessions" / f"{name}-*.jsonl")), key=lambda p: (os.path.getmtime(p) if os.path.exists(p) else 0, p))   # by time: the name holds no year
     if s: out["session"] = s[-1].replace(str(HOME) + "/", "~/")
     return out
 

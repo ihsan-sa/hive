@@ -38,6 +38,7 @@ const winName = () => (M.win ? "Last " + WIN_NAME[M.win] : "All time");
 /** Session logs have no figure for a run still going: a dash, not a made-up $0.00. */
 const spent = v => v > 0 ? money(v) : "–";
 function fileModel(s) { const f = s.out && S.usage && S.usage.files[s.out], id = (f && f.init && f.init.model) || s.model; if (!id) return ""; const m = modelName(id.includes(":") ? id.split(":").pop() : id); return String(m).split(/[\s-]/)[0].replace(/^./, c => c.toUpperCase()); }
+const ver = () => `${S.ver}|${S.uver}`;   // the board's and the usage figures': what each run cost can land after the last post, and the map draws it
 function costs(t0, t1) {
   // a session's cost in [t0, t1], from the usage files' hourly buckets; it counts toward its own thread only
   const byTh = new Map(), byAg = new Map(), files = (S.usage && S.usage.files) || {}; let total = 0;
@@ -720,8 +721,8 @@ export default {
     // before the live feed has answered, "nobody is running" would be a guess: say it's loading, and build nothing yet
     if (!S.live) return h("div", { class: "map", "data-key": "mesh", "aria-label": "Lineage: loading" }, navBox(), waiting(S.failed, "Reading…", "the graph"));
     if (now() - (M.hAt || 0) > 30e3) { M.hAt = now(); loadHelpers(false); }   // helpers of the last 7 days (dots under their owners); the server reads them at most every 45 s
-    if (!M.D || (M.cut == null && M.seenVer !== S.ver && now() - M.lastBuild >= 2000) || (M.cut == null && now() - M.lastBuild > 30000)) { M.seenVer = S.ver; build(); }
-    else if (M.cut == null && M.seenVer !== S.ver) { clearTimeout(M.timer); M.timer = setTimeout(() => M.update(), 2000 - (now() - M.lastBuild)); }
+    if (!M.D || (M.cut == null && M.seenVer !== ver() && now() - M.lastBuild >= 2000) || (M.cut == null && now() - M.lastBuild > 30000)) { M.seenVer = ver(); build(); }
+    else if (M.cut == null && M.seenVer !== ver()) { clearTimeout(M.timer); M.timer = setTimeout(() => M.update(), 2000 - (now() - M.lastBuild)); }
     const D = M.D;
     if (M.sel && !(M.sel.kind === "agent" ? D.homes.has(M.sel.id) || D.allRuns.some(t => t.a === M.sel.id) : M.lanes.some(l => l.th === M.sel.id) || M.more.some(l => l.th === M.sel.id))) M.sel = null;
     syncReplay();

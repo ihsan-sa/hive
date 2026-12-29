@@ -23,6 +23,7 @@ export default {
   "Receipt": "Recibo",
   "Recording": "Gravação",
   "Shipping": "Frete",
+  "Coupon": "Cupom",
   "Should have lapsed": "Deveria ter expirado",
   "Still open from rev": "Ainda aberto desde a rev.",
   "Tax": "Imposto",

@@ -50,6 +50,7 @@ CUT, CUT_STOP = 0.30, 0.20           # how much like them a voice must sound to 
 LEFT = -9.0                          # dB. Loudspeakers: the agent's voice is taken out of the plain copy, and what is left can sound a little like the person (0.22) and have words in it. It is 10 dB or
                                      # more below that copy; of 48 short phrases the person said over the agent, 44 were less than 8 dB below. Anything quieter than this must score CUT
 FLOOR = (0.20, 0.25)               # with a TV or other people around: the least the cleaned copy must score to be the person. What a TV leaves in it scores up to about 0.24; 9 in 10 of the person's turns are over 0.23
+FRONT = (0.65, 4)                   # somebody beside the person before their first word: scores under this part of theirs, and is this many dB quieter
 SURE = 0.40                          # a match this good teaches the call how the person sounds today
 HANG = set("a an the and or but so because if to of from with by as my your their our i i'm than um uh er plus into".split())   # nobody ends on these
 SOFT = set("when that which who for in on at is are was were am be it's his her this these those then like hmm well maybe also about can could would should will do does did not".split())   # some do
@@ -558,7 +559,7 @@ class Ear:
                         elif used == "clean": self.voice.best = max([self.voice.best] + [c for j, k, c in v or [] if k - j >= 0.8 * SR])
                         if v: s.kept = self.kept(i, upto, v); s.match = self.match(s, v, used)
                         if kind == "early" and (used == "other" or far and not s.fixed): self.strangers(s, i, upto, SR if used == "other" else int(1.5 * SR))
-                        elif v and kind == "early": self.crowd(s, every if own else v, used == "clean", i); used == "clean" and self.trim(s, i, v)
+                        elif v and kind == "early": self.crowd(s, every if own else v, used == "clean", i); used != "other" and self.trim(s, i, v, a, used == "clean")
                         if s.head and len(s.fixed) == 0: s.start = max(s.start, s.head)
                         if s.stop != stop0 or own: s.judged = max(s.judged, upto)
                         if own and s.stop is None:
@@ -743,11 +744,14 @@ class Ear:
                     if end and s.asked_final > s.turned + TAIL * SR: s.asked_final = s.final   # and so would a look that is under way
         self.side.submit(go)
 
-    def trim(self, s, i, v):
-        """A TV that was on before the person's first word. Later looks leave it out: they stay quick, and its words don't slip in."""
-        best = max(c for *_, c in v)
+    def trim(self, s, i, v, a, clean):
+        """Somebody else before the person's first word: a TV, or a person beside them. Later looks leave it out: they stay quick, and its words don't slip in.
+        a: the usual copy. Somebody close by can score over half of what the person does; then they must be quieter too."""
+        j0, k0, best = max(v, key=lambda z: z[2])
         if s.fixed or s.stop is not None or best < 2 * HI: return
-        first = next(j for j, k, c in v if c >= max(self.voice.bar((k - j) / SR), 0.5 * best))
+        lev = lambda j, k: 10 * math.log10(float((a[j:k] ** 2).mean()) + 1e-9)
+        beside = lambda j, k, c: c < FRONT[0] * best and k - j >= SR and lev(j, k) < lev(j0, k0) - FRONT[1]
+        first = next(j for j, k, c in v if (not clean or c >= max(self.voice.bar((k - j) / SR), 0.5 * best)) and not beside(j, k, c))
         if first >= 2.5 * SR: s.start = max(s.start, i + first - SR)
 
     def crowd(self, s, v, clean=False, i=None):

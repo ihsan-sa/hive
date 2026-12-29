@@ -632,7 +632,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
   // what is drawn on the sheet, without the empty paper round it: what a sheet opens on
   function content() {
     const sh = here(), b = [Infinity, Infinity, -Infinity, -Infinity], add = (x0, y0, x1, y1) => { b[0] = Math.min(b[0], x0, x1); b[1] = Math.min(b[1], y0, y1); b[2] = Math.max(b[2], x0, x1); b[3] = Math.max(b[3], y0, y1); };
-    for (const y of sh.syms) add(...y.box); for (const x of sh.sheets) add(...x.box); for (const w of sh.wires) add(w[0], w[1], w[2], w[3]); 
+    for (const y of sh.syms) add(...y.box); for (const x of sh.sheets) add(...x.box); for (const w of sh.wires) add(w[0], w[1], w[2], w[3]); if (sh.ink) add(...sh.ink);   // ink: parts' names and values, notes and lines
     for (const l of sh.labels) { const n = 2 + l.name.length * 1.2, [dx, dy] = [[n, 0], [0, -n], [-n, 0], [0, n]][Math.round((l.at[2] || 0) / 90) & 3]; add(l.at[0], l.at[1], l.at[0] + dx, l.at[1] + dy); }   // a label's name reaches out from where it holds the wire
     const [x, y, w, k] = sh.box; return b[0] < Infinity ? [Math.max(x, b[0] - 6), Math.max(y, b[1] - 6), Math.min(x + w, b[2] + 6), Math.min(y + k, b[3] + 6)] : null;
   }

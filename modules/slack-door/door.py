@@ -128,7 +128,12 @@ def slack_times(text, at=None):
         y, mo, d, h, mi, hive, mi2 = m.groups()
         base = dt.datetime.fromtimestamp(ref, dt.timezone.utc)
         try:
-            if mo: t = dt.datetime(int(y) if y else base.year, int(mo), int(d), int(h), int(mi), tzinfo=dt.timezone.utc).timestamp()
+            if mo:   # no year: the one nearest the post, so "12-30 18:00Z" in January is last month's
+                ts = []
+                for yr in [int(y)] if y else (base.year - 1, base.year, base.year + 1):
+                    try: ts.append(dt.datetime(yr, int(mo), int(d), int(h), int(mi), tzinfo=dt.timezone.utc).timestamp())
+                    except ValueError: pass   # 02-29
+                t = min(ts, key=lambda x: abs(x - ref))
             else:
                 t0 = base.replace(hour=int(h), minute=int(mi), second=0, microsecond=0).timestamp()
                 t = min((t0 - day, t0, t0 + day), key=lambda x: abs(x - ref))

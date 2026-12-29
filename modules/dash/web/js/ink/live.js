@@ -25,12 +25,15 @@ const FENCE = /(^|\n) {0,3}(`{3,}|~{3,})[ \t]*ink(?=\s)[^\n]*(?:\n[\s\S]*?(?:\n 
 /** A post's words with its ink fences taken out (they are on the board already). */
 export const prose = text => String(text || "").replace(FENCE, "$1").replace(/\n{3,}/g, "\n\n").trim();
 
-/** The marks a reply still being written puts on sheet sid: only finished lines count (the last one may be half a number). */
-export function draftMarks(text, sid) {
+/** The marks a reply still being written puts on sheet sid: only finished lines count (the last one may be half a number). s: the
+ *  sheet as the chat has it, so each fence's marks stand where its post will put them (store.js fold). */
+export function draftMarks(text, sid, s) {
   let t = String(text || "");
   if (!t.endsWith("\n")) t = t.slice(0, t.lastIndexOf("\n") + 1);
-  const out = [];
-  for (const f of fences(t)) { const r = parseInk(f.info, f.code); if (r.info.on === sid) out.push(...r.marks.filter(m => m.k !== "clear")); }
+  const out = []; let n = 0;
+  for (const f of fences(t)) { const r = parseInk(f.info, f.code), ms = r.marks.filter(m => m.k !== "clear");
+    if (!r.info.on && r.info.id === sid && K.figure(r)) n++;   // the answer prints a figure on this sheet first
+    if (r.info.on === sid) out.push(...(s ? K.meant(s, ms, !n++) : ms)); }
   return out;
 }
 
@@ -280,7 +283,7 @@ export function liveBoard(sheet, page, th, sid) {
       if (mine) { shown = mine; cardShut = null; asked = false; showCard(mine.from, mine.text, false); for (const d of sheet.drafts ? [...sheet.drafts.keys()] : []) if (d === mine.from) sheet.setDraft(d, null); }
       sheet.reveal();
     }
-    for (const d of drafts) if (d.draft && !isPosted(d)) { sheet.setDraft(d.name, draftMarks(d.draft.text, sid)); showCard(d.name, d.draft.text, true); }
+    for (const d of drafts) if (d.draft && !isPosted(d)) { sheet.setDraft(d.name, draftMarks(d.draft.text, sid, K.fold(th).sheets.get(sid))); showCard(d.name, d.draft.text, true); }
     // a run that stopped writing without posting (yet): its draft stays until its post lands, 20 s at most
     if (sheet.drafts) for (const [who, d] of sheet.drafts) if (!drafts.some(x => x.name === who && x.draft && !isPosted(x)) && Date.now() - d.at > 20000) sheet.setDraft(who, null);
     setDot(); poll();
