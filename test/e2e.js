@@ -1817,7 +1817,7 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
     ({ app, page } = await start());
     await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
     const gone = new Promise(r => app.process().once('exit', r));
-    app.process().kill('SIGKILL'); await gone;
+    process.kill(await app.evaluate(() => process.pid), 'SIGKILL'); await gone;   // the app's own pid: on Windows app.process() is the shell Playwright starts it through
     assert.deepStrictEqual(firstAsked.slice(f0), [], 'a killed app says nothing itself');
     ({ app, page } = await start());
     await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'Set up the Hive');
