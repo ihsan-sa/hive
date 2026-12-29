@@ -710,8 +710,15 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     assert.ok((await connectTo(link())).includes("didn't come from the server's root pinner"), 'an ok with no proof is not a pin');
     assert.ok(!JSON.parse(hivesJson()).hives.find(h => h.id === rid).hive, 'and no Hive id is kept for it');
     rpin = 'root';
+    const asked = pinAsked.length, t0 = Date.now(), pinned = () => JSON.parse(hivesJson()).hives.find(h => h.id === rid).hive;
     await setup.fill('#address', link()); await setup.click('#go');
-    for (let i = 0; i < 100 && !JSON.parse(hivesJson()).hives.find(h => h.id === rid).hive; i++) await new Promise(r => setTimeout(r, 100));
+    // The app itself gives up after 8 s for the key and 10 s for the pinner, and says so; a wait shorter than that hides its words.
+    while (!pinned() && Date.now() - t0 < WAIT) {
+      await new Promise(r => setTimeout(r, 100));
+      const said = Date.now() - t0 > 3000 && await setup.evaluate(() => (document.querySelector('#err') || {}).textContent || '');
+      if (said) throw new Error(`the one-time link: "${said}" after ${Date.now() - t0} ms; the pinner was asked ${pinAsked.length - asked} times`);
+    }
+    if (Date.now() - t0 > 3000) console.log(`slow link: ${Date.now() - t0} ms, the pinner was asked ${pinAsked.length - asked} times`);
     assert.strictEqual(JSON.parse(hivesJson()).hives.find(h => h.id === rid).hive, PIN_HIVE, 'root\'s pin keeps the Hive id: ' + hivesJson());
     assert.ok((await showing(app))[0].startsWith(rorigin + '/'), 'and the window shows that Hive');
     const links = pinAsked.filter(a => !JSON.parse(a.body).op), last = JSON.parse(links.at(-1).body), keyFile = path.join(userData, 'device-key.json');
@@ -720,7 +727,7 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     const logged = fs.readFileSync(path.join(userData, 'app.log'), 'utf8');
     assert.ok(!logged.includes(PIN) && !hivesJson().includes(PIN) && logged.includes('pinned this device'), 'the token is in no log or file');
     console.log('ok link pins once (app)');
-    // HIVE_PIN_LOOPS=200: only this step, over and over, for a machine where it once took over 10 s (run 52539702842, windows-11-arm).
+    // HIVE_PIN_LOOPS=20: stop after this step, done that many times, for a machine where it once took over 10 s (run 52539702842, windows-11-arm).
     if (process.env.HIVE_PIN_LOOPS) {
       const appLog = () => fs.readFileSync(path.join(userData, 'app.log'), 'utf8'), pins = () => appLog().split('pinned this device').length, took = [];
       for (let n = 1; n <= +process.env.HIVE_PIN_LOOPS; n++) {

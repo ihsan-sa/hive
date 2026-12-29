@@ -756,7 +756,7 @@ jobs:
       - name: the install line and Hive-Setup.exe with Smart App Control on
         shell: powershell
         run: ./test/winsac.ps1
-  # Only the one-time link step of test/e2e.js, 200 times on each machine: for a commit with [pin only] in its message.
+  # Only test/e2e.js up to the one-time link step, 15 fresh starts on each machine with the link 20 times in each: for a commit with [pin only] in its message.
   pinloop:
     if: ${{ contains(github.event.head_commit.message, '[pin only]') }}
     strategy:
@@ -771,5 +771,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci --no-audit --no-fund
-      - run: node test/e2e.js
-        env: { HIVE_TEST_SLOW: "1", HIVE_PIN_LOOPS: "200" }
+      - shell: bash
+        env: { HIVE_TEST_SLOW: "1", HIVE_PIN_LOOPS: "20" }
+        run: bad=0; for n in $(seq 15); do echo "start $n"; node test/e2e.js || bad=1; done; exit $bad
