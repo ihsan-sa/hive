@@ -8,7 +8,7 @@ if (process.env.HIVE_APP_REAL !== '1' || process.platform !== 'win32' || !proces
 const lib = require('../lib'), NAME = 'Ubuntu-Mine', tar = path.join(os.tmpdir(), 'hive-wslfound.tar');
 const wsl = (args, ms = 10 * 60000) => { const r = spawnSync('wsl.exe', args, { env: { ...process.env, WSL_UTF8: '1' }, encoding: 'utf8', timeout: ms }); if (r.status !== 0) throw new Error(`wsl ${args.join(' ')}: ${r.status} ${r.stdout} ${r.stderr}`); return r.stdout; };
 if (process.argv[2] === 'save') { wsl(['--export', 'Hive', tar]); console.log('saved', fs.statSync(tar).size); process.exit(0); }
-const { _electron } = require('playwright-core'), quit = require('./quit'), bin = process.argv[2];
+const { _electron } = require('playwright-core'), quit = require('./quit'), { consoles, since, control } = require('./consoles'), bin = process.argv[2];
 const answer = c => { const r = spawnSync(c.file, c.args, { env: { ...process.env, ...c.env }, encoding: 'utf8', timeout: 120000 }); return `${r.stdout}${r.stderr}`; };
 let dir = '';
 (async () => {
@@ -41,8 +41,6 @@ let dir = '';
     }
     return p.url().split('#')[0];
   };
-  // Windows on the screen that belong to a console or to wsl.
-  const consoles = () => String(spawnSync('powershell.exe', ['-NoProfile', '-Command', "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -match '^(wsl|wslhost|conhost|OpenConsole|WindowsTerminal|cmd)$' } | ForEach-Object { $_.ProcessName + ' ' + $_.Id }"], { encoding: 'utf8' }).stdout).trim().split(/\r?\n/).filter(Boolean);
   const keepers = () => Number(String(spawnSync('wsl.exe', ['-d', NAME, '--exec', 'sh', '-c', "pgrep -fxc 'sleep infinity'"], { encoding: 'utf8' }).stdout).trim());
   const opened = async (app, page) => {
     const t0 = Date.now(), seen = [];
@@ -60,11 +58,13 @@ let dir = '';
   fs.mkdirSync('test/shots', { recursive: true });
   await page.screenshot({ path: 'test/shots/real-win32-found.png' });
   if (!(await page.locator('#already').locator('..').textContent()).includes(NAME)) throw new Error('the card names another system');
-  await page.getByRole('button', { name: 'Open it' }).click();
+  await control();
   const before = consoles();
+  await page.getByRole('button', { name: 'Open it' }).click();
   console.log('opened', await opened(app, page));
-  const extra = consoles().filter(c => !before.includes(c));
+  const extra = since(before);
   if (extra.length) throw new Error('a console window is on the screen: ' + extra.join(', '));
+  console.log('no console window');
   await quit(app);
   await new Promise(r => setTimeout(r, 25000));
   if (!up()) throw new Error('the Hive stopped when the app quit');
@@ -82,10 +82,6 @@ let dir = '';
   const said = answer(lib.wslHiveCommand(process.env, { distro: NAME, user: '' }));
   if (!/^called open --print home \S+\/hive\s*$/m.test(said)) throw new Error('own account: ' + said);
   console.log('own account:', said.trim());
-  // The window list above can see one: a console opened on purpose shows in it.
-  const had = consoles(); spawnSync('cmd.exe', ['/c', 'start', 'cmd.exe', '/k', 'title seen'], { timeout: 20000 });
-  await new Promise(r => setTimeout(r, 3000));
-  console.log('window list control:', consoles().filter(c => !had.includes(c)).join(', ') || 'BLIND, so the console window check says nothing');
   console.log('ok wsl found win32');
 })().catch(e => {
   console.error('FAILED', e.message || e);
