@@ -300,7 +300,7 @@ let setupAnswer = null;   // this computer's Hive's /api/app answer (the setup r
 let holdLogin = 0;   // that many sign-in page loads the stand-in Hive takes and never answers (a first load that hangs, k3461)
 const asked = [], seen = [], siteAsked = [], firstAsked = [], installAsked = [], openAsked = [];   // the proof questions, and the page loads, the stand-in server got
 
-let cur = null, ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (both said on a failure)
+let cur = null, appLogAt = '', ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (said on a failure, with the end of the app's log)
 async function start(extra = {}) {
   const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', HIVE_APP_INBOX_MS: '1500', HIVE_APP_REMIND_MS: '3000', HIVE_APP_REMIND_EVERY_MS: '1000', HIVE_APP_TRAY: '0', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), HIVE_APP_CGROUP: path.join(home, 'cgroup'), ...extra };
   delete env.HIVE_DIR;
@@ -655,7 +655,7 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   }, certAt);
   tls.close();
   assert.ok(/CERT/.test(certGot), 'a self-signed https page is refused: ' + certGot);
-  const userData = await app.evaluate(({ app }) => app.getPath('userData'));
+  const userData = await app.evaluate(({ app }) => app.getPath('userData')); appLogAt = path.join(userData, 'app.log');
   const certLog = fs.readFileSync(path.join(userData, 'app.log'), 'utf8');
   assert.ok(certLog.includes('certificate refused ' + certAt), 'the refusal is in the log');
   console.log('ok cert refused');
@@ -720,6 +720,22 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     const logged = fs.readFileSync(path.join(userData, 'app.log'), 'utf8');
     assert.ok(!logged.includes(PIN) && !hivesJson().includes(PIN) && logged.includes('pinned this device'), 'the token is in no log or file');
     console.log('ok link pins once (app)');
+    // HIVE_PIN_LOOPS=200: only this step, over and over, for a machine where it once took over 10 s (run 52539702842, windows-11-arm).
+    if (process.env.HIVE_PIN_LOOPS) {
+      const appLog = () => fs.readFileSync(path.join(userData, 'app.log'), 'utf8'), pins = () => appLog().split('pinned this device').length, took = [];
+      for (let n = 1; n <= +process.env.HIVE_PIN_LOOPS; n++) {
+        await menuClick(app, 'hives-connect'); await setup.waitForSelector('#address');
+        rpin = 'off'; await connectTo(link()); rpin = 'fake'; await connectTo(link()); rpin = 'root';
+        const was = pins(), asked = pinAsked.length, t = Date.now();
+        await setup.fill('#address', link()); await setup.click('#go');
+        while (pins() === was && Date.now() - t < 30000) await new Promise(r => setTimeout(r, 20));
+        const ms = Date.now() - t; took.push(ms);
+        if (ms > 3000) console.log(`SLOW link ${n}: ${ms} ms, the pinner was asked ${pinAsked.length - asked} times; app.log ends:\n` + appLog().split('\n').slice(-12).join('\n'));
+      }
+      took.sort((a, b) => a - b);
+      console.log(`links ${took.length}: middle ${took[took.length >> 1]} ms, longest ${took.at(-1)} ms, over 3 s: ${took.filter(x => x > 3000).length}`);
+      process.exit(took.at(-1) > 3000 ? 1 : 0);
+    }
   }
   // Approve a device (SIGNED-FROM-START.md, step 4). A new device B asks with a commitment to n; this app, pinned by root's link,
   // opens the ask with r; B reveals n; both screens show the same six digits, and Approve here sends a signature the pinner checks.
@@ -1997,6 +2013,7 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   server.close(); fs.rmSync(home, { recursive: true, force: true });
   console.log('ok e2e');
 })().catch(async e => { console.error('FAILED', e);
+  try { console.error('app.log ends:\n' + fs.readFileSync(appLogAt, 'utf8').split('\n').slice(-25).join('\n')); } catch { }
   // What the window showed when it stopped, so a runner's failure can be read from its log and artifacts.
   try { console.error('screen:', await cur.locator('#title').textContent({ timeout: 2000 }), '| log:', await cur.locator('#log').textContent({ timeout: 2000 }), '| install.ps1 served:', ps1Asked);
     await cur.screenshot({ path: path.join(shots, 'e2e-failed.png') }); } catch { } try { if (win) wipe(); } catch { } try { forgetHives(); } catch { } process.exit(1); });
