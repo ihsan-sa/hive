@@ -1,7 +1,7 @@
 // Progress: is the hive getting better, and is anything owed? The scoreboard (core/progress.py), the asks register
 // (~/asks.jsonl), runs' outcomes (~/outcomes.jsonl) and the improvements ledger (~/improvements.jsonl), from /api/progress.
 // The server caches the scoreboard for a few minutes and answers stale while it re-reads, so this page never waits on it.
-import { h } from "../core/dom.js";
+import { h, tr } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
 import { ago, pct, plural, short, fix } from "../core/format.js";
 import { exact } from "../ui/when.js";
@@ -46,7 +46,7 @@ function lead(V) {
   if (due) bits.push(`${plural(due, "improvement")} due for judgement.`);
   else if (B) { const worse = V.scoreboard.worse ? V.scoreboard.worse.length : 0; bits.push(worse ? `${plural(worse, "line")} of the scoreboard got worse.` : "Nothing on the scoreboard got worse."); }
   else bits.push("The scoreboard hasn't been read yet.");
-  return { title, text: bits.slice(0, 2).join(" "), state: needs ? { tone: "warn", text: "Needs a look" } : { tone: "good", text: "All fine" }, tone: needs ? "warn" : null };
+  return { title, text: bits.slice(0, 2).map(tr).join(" "), state: needs ? { tone: "warn", text: "Needs a look" } : { tone: "good", text: "All fine" }, tone: needs ? "warn" : null };
 }
 
 function tiles(V) {
@@ -69,12 +69,12 @@ const PHONE_FOLD = id => (matchMedia("(max-width: 640px)").matches ? { n: 5, id:
 function asksSection(V, update) {
   const rows = V.asks.filter(a => P.asks === "all" || (P.asks === "owed" ? OWED.has(a.status) : a.status === "done"))
     .sort((a, b) => (a.orphaned !== b.orphaned ? (a.orphaned ? -1 : 1) : (a.when || "") < (b.when || "") ? -1 : 1));
-  return section({ title: "Asks", key: "asks", info: "Everything the person asked for, read from the board every hour. An ask stays open until an agent marks it done with evidence or the person says it's done.",
+  return section({ title: "Asks", key: "asks", info: "Everything you asked for, read from the board every hour. An ask stays open until an agent marks it done with evidence or you say it's done.",
     actions: seg([["owed", "Not done yet", null, V.asks.filter(a => OWED.has(a.status)).length], ["done", "Done lately", null, V.asks.filter(a => a.status === "done").length], ["all", "All", null, V.asks.length]], P.asks, k => { P.asks = k; update(); }, { label: "Which asks" }) },
     table({ key: r => r.id, empty: P.asks === "owed" ? "Every ask is done." : "No asks here.", caption: "Asks", fold: PHONE_FOLD("asks"),
       columns: [
         { label: "Asked", render: r => when(r.when) },
-        { label: "Ask", clip: true, render: r => (app() || !r.evidence ? h("span", { title: r.ask || "" }, labelCodes(r.ask || ""))
+        { label: "What you asked for", clip: true, render: r => (app() || !r.evidence ? h("span", { title: r.ask || "" }, labelCodes(r.ask || ""))
           : h("span", { title: r.ask || "" }, r.ask || "", h("div", { class: "meta", title: r.evidence }, "Evidence: " + short(r.evidence, 80)))) },
         { label: "Status", render: r => tone(r.orphaned ? "bad" : ASK_TONE[r.status], ASK_TEXT[r.orphaned ? "orphaned" : r.status] || r.status, r.why || null) },
         { label: "Agent", render: r => (r.owner ? agentRef(r.owner) : "–") },
@@ -85,8 +85,8 @@ function asksSection(V, update) {
 function outcomesSection(V, update) {
   const c = V.outcomes.counts, order = ["delivered", "partial", "nothing", "silent", "quiet", "not_asked", "not_run"];
   const rows = V.outcomes.recent.filter(r => P.outs === "all" || r.grade === P.outs);
-  return section({ title: "How each run ended", key: "outcomes", info: "Each run the person woke is graded an hour after it ends: did it deliver what the post asked?",
-    actions: seg([["all", "All"], ...order.filter(g => c[g]).map(g => [g, `${GRADE_TEXT[g]} ${c[g]}`])], P.outs, k => { P.outs = k; update(); }, { label: "Result" }) },
+  return section({ title: "How each run ended", key: "outcomes", info: "Each run you started is graded an hour after it ends: did it deliver what the post asked?",
+    actions: seg([["all", "All"], ...order.filter(g => c[g]).map(g => [g, GRADE_TEXT[g], null, c[g]])], P.outs, k => { P.outs = k; update(); }, { label: "Result" }) },
     table({ key: r => r.key, empty: "No run graded in the last day.", caption: "Runs' outcomes in the last day", fold: PHONE_FOLD("outcomes"),
       columns: [
         { label: "Ended", render: r => when(r.ended) },

@@ -1,10 +1,11 @@
 [Unit]
-Description=Hive reports to its developer, every 6 hours (Settings, Data sharing)
+Description=Hive reports to its developer, at most every 6 hours (Settings, Data sharing)
 
+# By the clock, not OnUnitActiveSec: that count stops while a machine sleeps, so a laptop skipped whole days. report.py keeps the 6 hours.
 [Timer]
-OnBootSec=30min
-OnUnitActiveSec=6h
-RandomizedDelaySec=10min
+OnStartupSec=2min
+OnCalendar=*:0/15
+RandomizedDelaySec=3min
 
 [Install]
 WantedBy=timers.target

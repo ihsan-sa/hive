@@ -231,7 +231,7 @@ function toolbar() {
     toolsButton(T.tools, () => { T.tools = !T.tools; T.update(); }, (T.active ? 1 : 0) + (T.house ? 1 : 0)),
     h("span", { class: "row-a-in tools-more" },
       small("−", "Zoom out", () => zoom(1.6, centre())), small("+", "Zoom in", () => zoom(1 / 1.6, centre())),
-      small("←", "Earlier", () => pan(-T.win / 4)), small("→", "Later", () => pan(T.win / 4))),
+      small("←", "Back in time", () => pan(-T.win / 4)), small("→", "Forward in time", () => pan(T.win / 4))),
     !T.fit && T.end != null ? button("Now", () => set(T.win, null), { size: "s", title: "Back to the latest, following now" }) : null,
     h("label", { class: "map-sw tools-more", title: "Show only the agents running now, and the rows they're on" }, h("input", { type: "checkbox", role: "switch", class: "switch", checked: T.active, "aria-label": "Active only", onchange: (e, n) => { T.active = n.checked; setPref("tlActive", T.active ? 1 : 0); T.ver = -1; draw(); T.update(); } }), "Active only"),
     h("label", { class: "map-sw tools-more", title: "Upkeep rows (status notes, the keeper, the watchdog) are one line each; this shows every run on them" }, h("input", { type: "checkbox", role: "switch", class: "switch", checked: T.house, "aria-label": "All upkeep", onchange: (e, n) => { T.house = n.checked; setPref("tlHouse", T.house ? 1 : 0); T.ver = -1; draw(); T.update(); } }), "All upkeep"),

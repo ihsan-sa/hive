@@ -100,6 +100,7 @@ export default {
   "tick at least one track or chat": "トラックかチャットを1つ以上選んでください",
   "· waiting for you": "· あなたの対応待ち",
   "API prices, not billed": "API 料金換算、請求なし",
+  "· process gone": "· プロセスが消えました",
   "Agents counts the agents started in the span. Tokens and cost count all the work finished in it, also by agents that started earlier, at API list prices; nobody is billed this. Time adds up every run, so two agents at once count twice.": "「エージェント」はその期間に始まったエージェントの数です。トークンとコストは、その期間に終わったすべての作業の分で、それより前に始まったエージェントの作業も含みます。APIの定価で計算し、誰にも請求されません。時間はすべての実行の合計なので、2つのエージェントが同時に動くと2倍に数えます。",
   __patterns: [[/^(\$[\d.,\s]+) today$/, "今日 $1"]],
 };

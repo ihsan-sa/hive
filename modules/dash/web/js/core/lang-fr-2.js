@@ -2,6 +2,7 @@
 // the keyboard shortcuts and the confirm windows. Merged into lang-fr.js; same rules (exact English keys, __patterns for a number or name).
 // Left as written on purpose: product and model names (Claude, Codex, Opus, Sonnet…), tier names (Core, Normal, Extra: the person can
 // rename them), module names and their one-line descriptions (they come from each module, like a file name).
+const rsAt = w => (/^\d+:/.test(w) ? "à " + w : "le " + w.replace(/ (\d+:\d+)$/, " à $1"));   // when a limit resets: "16:10" today, "Tue 16:10" another day
 export default {
 
   // Flow
@@ -373,9 +374,9 @@ export default {
     [/^Comes back in full (.+)$/, "Tout revient le $1"],
     [/^(\S+) comes back (?!first, |in full )(.+)$/, "$1 revient le $2"],
     [/^Refills (.+)$/, "Se recharge à $1"],
-    [/^5 hours resets (.+)$/, "5 heures : réinitialisation à $1"],
-    [/^resets (.+), in (\S+)$/, "réinitialisation le $1, dans $2"],
-    [/^resets (.+)$/, "réinitialisation le $1"],
+    [/^5 hours resets (.+)$/, (_, w) => `5 heures : réinitialisation ${rsAt(w)}`],
+    [/^resets (.+), in (\S+)$/, (_, w, d) => `réinitialisation ${rsAt(w)}, dans ${d}`],
+    [/^resets (.+)$/, (_, w) => `réinitialisation ${rsAt(w)}`],
     [/^reset at (.+), no new reading yet$/, "réinitialisé à $1, pas encore de nouvelle lecture"],
     [/^(\S+) left, resets at (.+)$/, "il reste $1, réinitialisation à $2"],
     [/^dashed: stop line (\d+)%$/, "en pointillés : ligne d'arrêt $1 %"],
@@ -410,6 +411,31 @@ export default {
     [/^Tier for (.+)$/, "Niveau de $1"],
     [/^Removing (.+)$/, "Suppression de $1"],
     [/^(\S+) runs on this account too, and pausing here doesn't stop \1\.$/, "$1 tourne aussi sur ce compte, et le mettre en pause ici n'arrête pas $1."],
+    [/^Let agents start on (.+) again$/, "Laisser les agents reprendre sur $1"],
+    [/^Pause (.+): nothing new starts in it until you resume it$/, "Mettre $1 en pause : rien de nouveau n'y démarre tant que tu ne l'as pas repris"],
+    [/^(.+): waits on you$/, "$1 : t'attend"],
+    [/^(.+): agents are on it now$/, "$1 : des agents sont dessus maintenant"],
+    [/^New agents wait for the usage limit until (.+)$/, "Les nouveaux agents attendent la limite d'utilisation jusqu'à $1"],
+    [/^· also on (.+)$/, "· aussi sur $1"],
+    [/^([\d.,\s]+) today · ([\d.,\s]+) this week$/, "$1 aujourd'hui · $2 cette semaine"],
+    [/^All ([\d.,\s]+) in All agents$/, "Les $1 dans Tous les agents"],
+    [/^([\d.,\s]+) housekeeping runs? left out here$/, (_, n) => n === "1" ? "1 tâche d'entretien n'est pas affichée ici" : `${n} tâches d'entretien ne sont pas affichées ici`],
+    [/^Week of (.+)$/, "Semaine du $1"],
+    [/^([A-Z][\w.-]*(?: [\d.]+)?) resets (.+?)(?:, in (\S+?))?(; .+ agents wait, other models keep working)?$/, (_, m, w, d, x) => `${m} : réinitialisation ${rsAt(w)}` + (d ? `, dans ${d}` : "") + (x ? ` ; les agents ${m} attendent, les autres modèles continuent` : "")],
+    [/^(.+) weekly use$/, "Utilisation hebdomadaire de $1"],
+    [/^(\d+)% of the week used, new agents stop at (\d+)%$/, "$1 % de la semaine utilisé, les nouveaux agents s'arrêtent à $2 %"],
+    [/^New agents stop at (\d+)% of an account's week unless it has its own line\.$/, "Les nouveaux agents s'arrêtent à $1 % de la semaine d'un compte, sauf si ce compte a sa propre ligne d'arrêt."],
+    [/^(\d+)% in use$/, "$1 % en cours d'utilisation"],
+    [/^(\d+)% in use of (\d+) cores$/, "$1 % utilisés sur $2 cœurs"],
+    [/^([\d.,\s]+ [GTM]B) of ([\d.,\s]+ [GTM]B) in use$/, "$1 utilisés sur $2"],
+    [/^Disk (?!space$|full$|usage$)(\S+)$/, "Disque $1"],
+    [/^(\d+)% busy, (.+?) of (.+?) memory(?: \((.+)\))?$/, (_, p, a, b, n) => `occupée à ${p} %, ${a} de mémoire sur ${b}` + (n ? ` (${n})` : "")],
+    [/^([\d.,\s]+) cores · (.+)$/, "$1 cœurs · $2"],
+    [/^(running|waiting) for (\d\S*(?: \d\S*)?)$/, (_, w, d) => (w === "running" ? "en cours" : "en attente") + ` depuis ${d}`],
+    [/^([\d.,\s]+) changes?, (\d+) due$/, (_, n, d) => n + (n === "1" ? " modification" : " modifications") + `, ${d} à juger`],
+    [/^revisit day (\S+) has passed$/, "la date de contrôle $1 est passée"],
+    [/^([\d.,\s]+) measures?, from the last snapshot$/, "$1 mesures, du dernier relevé"],
+    [/^Every measure from `hive progress`, the last (?:1d|day) against the (?:1d|day) before(, from the last snapshot \(the live read failed\))?\. Lower is better where it says so\.$/, (_, s) => "Toutes les mesures de `hive progress`, les dernières 24 heures face aux 24 heures précédentes" + (s ? ", d'après le dernier relevé (la lecture en direct a échoué)" : "") + ". Là où c'est indiqué, plus bas vaut mieux."],
     [/^Pause (.+): nothing new in it starts; what is running is asked to stop$/, "Mettre $1 en pause : rien de nouveau n'y démarre ; ce qui tourne est invité à s'arrêter"],
     [/^Pause (.+)$/, "Mettre $1 en pause"],
     [/^Stop point for (.+)$/, "Point d'arrêt de $1"],

@@ -400,6 +400,8 @@ const SELF = {
   "Fold it back to one line": "Lipat jadi satu baris",
   "Hide the sidebar": "Sembunyikan bilah samping",
   "Keep the sidebar open": "Biarkan bilah samping terbuka",
+  "Hide the sidebar (Ctrl+\\)": "Sembunyikan bilah samping (Ctrl+\\)",
+  "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge.": "Biarkan bilah samping terbuka (Ctrl+\\). Bilah ini juga terbuka saat penunjuk mencapai tepi kiri.",
   "Model calls": "Panggilan model",
   "New chat": "Obrolan baru",
   "No module brings a page yet.": "Belum ada modul yang membawa halaman.",

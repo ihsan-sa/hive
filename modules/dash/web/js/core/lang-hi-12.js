@@ -399,6 +399,8 @@ const SELF = {
   "Fold it back to one line": "एक पंक्ति में समेटें",
   "Hide the sidebar": "साइडबार छिपाएँ",
   "Keep the sidebar open": "साइडबार खुला रखें",
+  "Hide the sidebar (Ctrl+\\)": "साइडबार छिपाएँ (Ctrl+\\)",
+  "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge.": "साइडबार खुला रखें (Ctrl+\\)। पॉइंटर बाएँ किनारे तक पहुँचने पर भी यह खुल जाता है।",
   "Model calls": "मॉडल कॉल",
   "New chat": "नई चैट",
   "No module brings a page yet.": "अभी कोई मॉड्यूल पेज नहीं लाता।",

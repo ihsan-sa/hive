@@ -100,6 +100,7 @@ export default {
   "tick at least one track or chat": "wähle mindestens eine Spur oder einen Chat",
   "· waiting for you": "· wartet auf dich",
   "API prices, not billed": "zu API-Preisen, nicht berechnet",
+  "· process gone": "· Prozess weg",
   "Agents counts the agents started in the span. Tokens and cost count all the work finished in it, also by agents that started earlier, at API list prices; nobody is billed this. Time adds up every run, so two agents at once count twice.": "Agenten zählt die im Zeitraum gestarteten Agenten. Tokens und Kosten zählen alle darin abgeschlossene Arbeit, auch die von früher gestarteten Agenten, zu API-Listenpreisen; niemandem wird das berechnet. Die Zeit summiert alle Läufe, zwei Agenten gleichzeitig zählen also doppelt.",
   __patterns: [[/^(\$[\d.,\s]+) today$/, "$1 heute"]],
 };

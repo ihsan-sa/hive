@@ -158,6 +158,7 @@ export default {
   "its conversation": "そのスレッド",
   "its name": "その名前",
   "its work moved on": "作業が先に進みました",
+  "quiet work": "止まっている作業",
   "job failed": "ジョブが失敗しました",
   "last job ended": "直近のジョブが終了しました",
   "no voice:": "音声なし:",

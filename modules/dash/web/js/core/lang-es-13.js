@@ -154,6 +154,7 @@ export default {
   "its conversation": "su conversación",
   "its name": "su nombre",
   "its work moved on": "su trabajo avanzó",
+  "quiet work": "trabajo sin movimiento",
   "job failed": "el trabajo falló",
   "last job ended": "el último trabajo terminó",
   "no voice:": "sin voz:",

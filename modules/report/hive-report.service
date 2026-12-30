@@ -3,7 +3,7 @@ Description=Hive reports to its developer: failures and a daily check-in, unless
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 %h/modules/report/report.py send
+ExecStart=/usr/bin/python3 %h/modules/report/report.py send --timer
 WorkingDirectory=%h
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 TimeoutStartSec=300

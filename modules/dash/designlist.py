@@ -67,7 +67,9 @@ FILES = _Kind("", EXTS, SPEC, _IDX, _TREE, _NEW, _HIST); PAPERS = _Kind("docs2",
 # ---------- which files make a design, from their names ----------
 
 def _fold(parts): return any(p.lower() in FOLD or p.startswith((".", "_")) or re.search(r"[-_.](bak|old|backup|orig)$", p.lower()) for p in parts)
-def _skip(parts): return any(p.lower() in SKIP or p.lower().endswith((".3dshapes", ".pretty", "-backups")) for p in parts)
+def _drawings(parts):   # a kept copy of cad.py's drawing cache: drawings of designs, no designs. A folder "cache" alone can be one (a chip's)
+    return any(a.lower() == "cache" and (b == "parts" or len(b) == 24 and not b.strip("0123456789abcdef")) for a, b in zip(parts, parts[1:]))
+def _skip(parts): return any(p.lower() in SKIP or p.lower().endswith((".3dshapes", ".pretty", "-backups")) for p in parts) or _drawings(parts)
 def _nice(s): return re.sub(r"[_\s]+", " ", s).strip()
 
 
@@ -325,15 +327,16 @@ def _beside_latest(fam, p):
     return p
 
 
-def _twin(f, repo):
+def _twin(f, repo, was=None):
     """designs.py's BESIDE: the folder in the repo with the other file of the pair that f's board makes with the one of its name in latest/, or None.
-    Looked for each time, for a few stats: an answer from before latest/ was there would leave its revisions out of the list."""
+    Looked for each time, for a few stats: an answer from before latest/ was there would leave its revisions out of the list.
+    was: asked about a latest/ that is in no copy now, for a commit that had one."""
     out = None; home = next((h for h in (D.HOME, D.HOME.resolve()) if f.is_relative_to(h)), None); c = canon(f.relative_to(home).as_posix()) if home else None
     if c:
         fam, p = c; root = f.as_posix()[:-len(p) - 1]; d, _, n = p.rpartition("/"); up, _, last = d.rpartition("/")
         for n in dict.fromkeys((f.stem + ".kicad_pcb", n)):   # a sheet of the board's name goes with the board
             q = _beside_latest(fam, f"{d}/{n}")
-            if q == f"{d}/{n}": q = next((x for u in (d, up if last.lower() in PLAIN else "") if u for x in (f"{u}/latest/{n}",) if _beside_latest(fam, x) == f"{d}/{n}" and any((t / x).is_file() for t in fam["trees"].values())), q)
+            if q == f"{d}/{n}": q = next((x for u in (d, up if last.lower() in PLAIN else "") if u for x in (f"{u}/latest/{n}",) if _beside_latest(fam, x) == f"{d}/{n}" and (any((t / x).is_file() for t in fam["trees"].values()) or was and was(Path(root, x)))), q)
             if q != f"{d}/{n}":
                 g = Path(root, q).parent; g = g if g.is_relative_to(repo) else g.resolve()
                 if g.is_relative_to(repo) and D.ALLOWED(("projects", *q.split("/"))): out = g.relative_to(repo).as_posix(); break

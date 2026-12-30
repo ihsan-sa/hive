@@ -519,7 +519,7 @@ export default {
   "this account": "이 계정",
   "Session": "세션",
   "Claude is working": "Claude가 작업 중입니다",
-  "Waiting for you": "사용자를 기다리는 중",
+  "Waiting for you": "나를 기다리는 중",
   "The session's screen": "세션 화면",
   "Type to Claude": "Claude에게 입력",
   "Type something first": "먼저 무언가를 입력하세요",

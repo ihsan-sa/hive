@@ -158,6 +158,7 @@ export default {
   "its conversation": "percakapannya",
   "its name": "namanya",
   "its work moved on": "pekerjaannya sudah maju",
+  "quiet work": "pekerjaan yang diam",
   "job failed": "pekerjaan gagal",
   "last job ended": "pekerjaan terakhir selesai",
   "no voice:": "tanpa suara:",

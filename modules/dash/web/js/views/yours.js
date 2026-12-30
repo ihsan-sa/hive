@@ -52,7 +52,7 @@ function waitParts(rows, ctx, more) {
   const later = putOff(waitingLater, Y.q), moot = putOff(waitingMoot, Y.q), aside = putOff(waitingAside, Y.q);
   const part = (k, title, lead, list, kind) => !list.length ? [] : !Y.q ? [section({ title, key: "yr-" + k, fold: true, summary: String(list.length) },
     lead ? h("p", { class: "meta", "data-key": k + "-l" }, lead) : null, grouped(list, kind || k, ctx))] : [
-    h("h2", { class: "sec-t yr-older", "data-key": k + "-h" }, `${title} \u00b7 ${list.length}`),
+    h("h2", { class: "sec-t yr-older", "data-key": k + "-h" }, title, ` \u00b7 ${list.length}`),
     lead ? h("p", { class: "meta", "data-key": k + "-l" }, lead) : null, grouped(list, kind || k, ctx)];
   const off = [["later", "Later", queueOn() ? "Put off for later, and out of the count. What you put here stays until you bring it back; what an agent put here comes back when it is its turn." : "You put these off. They stay out of the count until you bring one back.", later],
     ["aside", "Probably not yours now", "Not in the count. Each says why; Show again keeps it on your list.", aside],

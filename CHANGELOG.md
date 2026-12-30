@@ -6,6 +6,10 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-30
 
+- **research**: `research fetch` no longer says it read a page when the site sent its own "Page not found" page. It looks for an archived copy instead.
+- A link to a message in an older chat now opens the chat at that message. Since yesterday it opened at the newest message instead.
+- **slack-door**: Slack messages no longer go missing when the connection is slow. Before, a message that arrived in pieces could be lost, along with the one after it.
+- When you give the agents their own Claude sign-in and paste only part of the code, the app now asks for it again. Before, it stayed on "checking". If Claude turns the code down, the app now says so.
 - Before an agent shows you a parts list, it now checks how many of each part JLC can really sell, and whether each part fits its pads. For a part JLC is out of, it first offers to leave it off for you to solder by hand.
 - Before an agent shows you a schematic, it now checks each protection part on a terminal against the supply voltage. It flags one that would conduct if you wired the supply to that terminal by mistake.
 - Before you say yes to a schematic or a board, the agent now lists the checks that are switched off and the parts with no name printed on the board.
@@ -39,6 +43,10 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - On a phone, the tools over a circuit board have words: Region, Measure and Layers. Before, they were bare icons.
 - The buttons over tables, boards, chips and 3D models now look alike and come in the same order. 3D models have the same minus, Fit and plus corner as boards. In dark mode, you can see which tool is switched on.
 - When a design switches to a newer copy by itself, the notice says so, and "Back to the old copy" takes you back. On a phone, the line over an old copy says which design it is a copy of and when that design was last saved.
+- When the agent writes on your whiteboard, the board stays with your own work. A "New ink" button takes you to marks further away. Before, one tick far to the side could slide the board over and push your work and the note beside it off the screen.
+- When the agent rings the spot where two lines of your drawing meet, the ring stays there. Before, the page could move it to the end of a line nearby.
+- On the whiteboard, the tutor's ticks and notes keep off the lines of your drawing. Before, a tick could run across a wire or across the tutor's own note, and a note could be glued to a label.
+- When an answer lands while you move the whiteboard with your finger, the board stays under your hand, and the "New ink" button shows once you lift it. Before, you got no button, so you could miss a mark off the screen. A line you draw with the mouse or a finger no longer slides away under you either.
 
 ## Smaller fixes, 2026-12-29
 

@@ -72,7 +72,7 @@ def post_texts(cmd, cwd):
     return texts if found else [cmd]
 
 
-FETCH = re.compile(r"\b(curl|wget)\b([^|;&]*)", re.S)
+FETCH = re.compile(r"\b(curl|wget|research\s+(?:--case\s+\S+\s+)?fetch|web\s+fetch)\b([^|;&]*)", re.S)
 HOST = re.compile(r"https?://(?:[^/\s'\"@]*@)?(\[[^\]]*\]|[^/\s'\"?#:@]+(?=[/\s'\"?#:]|$))")
 # Not the outside web: this machine, the LAN, the tailnet, and API hosts that return data rather than pages to cite.
 # 549 refusals in 36 h on 11-26/27, 376 of them sent again unchanged; most were curls to the hive's own sites
@@ -99,7 +99,7 @@ VARREF = re.compile(r"\$\{?([A-Za-z_]\w*)")
 
 
 def web_fetch(cmd, own=None):
-    """True when a curl/wget in cmd reaches a host on the outside web."""
+    """True when a curl, wget, `research fetch` or `web fetch` in cmd reaches a host on the outside web."""
     own = own_hosts() if own is None else own
     vals = {}
     for m in list(VARSET.finditer(cmd)) + list(FORIN.finditer(cmd)): vals.setdefault(m.group(1), []).append(m.group(2))

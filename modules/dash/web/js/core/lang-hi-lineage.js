@@ -4,7 +4,7 @@ export default {
   "Find an agent or conversation": "एजेंट या बातचीत खोजें",
   "Nothing happened": "कुछ नहीं हुआ",
   "last 3 days": "पिछले 3 दिन",
-  "all time": "पूरा समय",
+  "all time": "शुरू से अब तक",
   "As it was at {}": "{} की स्थिति",
   "At {}": "{} पर",
   "until {}": "{} तक",

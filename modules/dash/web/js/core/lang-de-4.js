@@ -138,7 +138,7 @@ export default {
   "Before this run": "Vor diesem Lauf",
   "before this run": "vor diesem Lauf",
   "Its own words": "In eigenen Worten",
-  "The conversation's status": "Stand des Gesprächs",
+  "The conversation's status": "Stand der Unterhaltung",
   "what is this about": "worum es geht",
   "worse than the day before": "schlechter als am Vortag",
   "you asked": "du hast gefragt",

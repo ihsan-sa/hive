@@ -825,6 +825,18 @@ def not_begun(check, t=None):
         if d > t[:len(d)]: return d
     return None
 
+def false_zero(check, baseline="", rate=False, t=None):
+    """Why a 0 read at landing, on a number wanted up, is likely "nothing counted yet" and not where the number stood; None when nothing says so.
+    From 0 any later reading passes as held (R129f, 2026-12-30: 43 of 451 rows wanted up from 0; i0557 read held on 0 -> 11 when it had stood at 10)."""
+    m = re.match(r"\s*[~<>]?\s*(\d+(?:\.\d+)?)", str(baseline or ""))
+    if m: return f"--baseline says it stood at {m.group(1)}" if float(m.group(1)) else None  # a stated 0 is taken at its word
+    t = dt.datetime.fromisoformat(iso(t)); day = t.date()
+    for m in re.finditer(r"(?<!\d)(\d{4}-\d\d-\d\d)(?!\d)", check or ""):
+        try: d = dt.date.fromisoformat(m.group(1))
+        except ValueError: continue
+        if d >= day - dt.timedelta(days=1): return f"it counts from {m.group(1)}, so nothing from before the change is in it"
+    return "a share reads 0 when it has no cases yet" if rate else None
+
 def partner_number(items, ids, check, before):
     """(id, why) for the first linked row whose check is this command (comments and spacing aside) or prints the same number now, else None.
     The same test --split refuses on (review a97fa); a 0 reading matches too often to tell anything."""
@@ -845,6 +857,7 @@ def cmd_log(a):
         a.measure, a.no_check = a.measure or "judged: " + a.expect, a.no_check or "a gain read by eye, not by a number"
     if not a.measure: sys.exit("hive improve log: say how anyone will know it worked. --measure with --check CMD when a command can print the number; when the gain is one a reader sees and no number reads, --expect 'what will be visibly better, who could see it, and what would count as not better', and someone who didn't build it judges that at the revisit.")
     if a.control and not a.check: sys.exit("hive improve log: --control needs --check.")
+    if (a.before_check or a.from_zero) and not a.check: sys.exit("hive improve log: --before-check and --from-zero need --check.")
     if a.ran and not a.check: sys.exit("hive improve log: --ran needs --check.")
     if not a.check and not a.no_check: sys.exit("hive improve log: give --check CMD --want up|down, a command that prints the number now, so a script judges the change at its revisit and nobody grades their own. Written later it can't be a verdict. If no command can read this number, say why with --no-check WHY; if the gain is not a number at all, use --expect instead of forcing one.")
     if a.kind == "behaviour" and a.check and not a.control: sys.exit("hive improve log: a change meant to shift behaviour is compared against something it didn't touch: add --control CMD, printing the same number for that.")
@@ -855,7 +868,17 @@ def cmd_log(a):
         fields = {**check_fields(a), **({"kind": a.kind} if a.kind else {})}; fields["before"], err = run_check(a.check)
         if err: sys.exit(f"hive improve log: the check doesn't work yet ({err}). It must print one number, now, in ~.")
         d = not_begun(a.check) if fields["before"] == 0 and fields.get("want") == "down" else None
-        if d: sys.exit(f"hive improve log: the check reads 0 now and you want it down, so it can never read held: it counts from {d}, which hasn't come, and the revisit is compared with this 0, not with --baseline (i0450 read 0 -> 51 as worse against a baseline of 100). Not logged. Count a rolling window that ends now (the last 24 h, the last 7 days), so it reads the baseline today and the change at the revisit.")
+        if a.before_check and a.from_zero: sys.exit("hive improve log: --before-check gives the number from before the change and --from-zero says that number is 0; give one.")
+        if (a.before_check or a.from_zero) and fields["before"] != 0: sys.exit(f"hive improve log: the check already reads {fields['before']:g} now, and that is the number the revisit is compared with; --before-check and --from-zero are only for a check that reads 0 at landing.")
+        if a.before_check:
+            fields["before_check"] = a.before_check; fields["before"], err = run_check(a.before_check)
+            if err: sys.exit(f"hive improve log: the --before-check doesn't work yet ({err}). It must print one number, now, in ~.")
+            d = None
+        elif a.from_zero: fields["from_zero"] = a.from_zero
+        elif fields["before"] == 0 and a.want == "up" and (z := false_zero(a.check, a.baseline, a.rate)):
+            sys.exit(f"hive improve log: not logged yet. The check reads 0 now and you want it up, so any later reading would pass as held, but {z}. The revisit is compared with what the check reads now, not with --baseline."
+                     " Log again with --before-check CMD, the same count over a stretch of the same length that ended at the landing; or, if the number really stood at 0, with --from-zero 'WHY'.")
+        if d: sys.exit(f"hive improve log: the check reads 0 now and you want it down, so it can never read held: it counts from {d}, which hasn't come, and the revisit is compared with this 0, not with --baseline (i0450 read 0 -> 51 as worse against a baseline of 100). Not logged. Count a rolling window that ends now (the last 24 h, the last 7 days), so it reads the baseline today and the change at the revisit; or give --before-check CMD, the same count over a stretch of the same length that ended at the landing.")
         if a.ran:
             if a.want != "down": sys.exit("hive improve log: --ran goes with --want down (a count of failures that reads 0 when nothing ran).")
             n, err = run_check(a.ran)
@@ -892,15 +915,16 @@ def cmd_log(a):
     if ov: rec["shares"] = sorted(ov)  # linked, never refused (meta-reflect, reflect-p0.md; rsi-loop rung 133): judged together
     same = sorted(same_check({**items, rec["id"]: rec}, rec["id"]))
     if a.split and same: sys.exit(f"hive improve log: --split, but {', '.join(same)} read the very same check command over the same days, so it cannot count only this change's cases. Not logged; give it a check of its own.")
+    reads_now = 0 if a.before_check else fields.get("before")  # what the check itself prints now; with --before-check, "before" is another stretch's number
     if a.split:  # review a97fa: a cosmetic edit (a #comment, a space) must not pass as a check of its own
         norm = lambda c: " ".join(re.sub(r"\s#.*$", "", c or "").split())
         for i in sorted(ov):
             o = items[i]
             if o.get("check") and norm(o["check"]) == norm(a.check): sys.exit(f"hive improve log: --split, but {i} reads the same command ({o['check']!r}). Not logged; give it a check of its own.")
-            if o.get("check") and fields["before"] != 0 and run_check(o["check"])[0] == fields["before"]:
+            if o.get("check") and reads_now != 0 and run_check(o["check"])[0] == reads_now:
                 sys.exit(f"hive improve log: --split, but {i}'s check prints the same number now ({fields['before']:g}), so this check reads their shared total, not only this change's cases. Not logged.")
     if a.check and not a.split and not a.shared:  # rsi-lab rung "Ask before logging, not after": 3 of 4 eligible week-2 rows (12-02..12-09) took a partner's number
-        hit = partner_number(items, set(ov) | {i for i in also if i in items} | set(same), a.check, fields["before"])
+        hit = partner_number(items, set(ov) | {i for i in also if i in items} | set(same), a.check, reads_now)
         if hit:
             i, how = hit
             sys.exit(f"hive improve log: not logged yet. {how}, so this check reads their shared number and a held here will read inconclusive, judged together with {i}."
@@ -917,7 +941,7 @@ def cmd_log(a):
               "note: this reads the journal but names no unit with -u, so nothing checks that the job ran; a dead job would read as fixed. Give --ran CMD, printing how many runs the window holds.")
     if a.check and a.want == "down" and a.band is None and not a.fixed and noise(fields["before"], 0, not_count(rec)) >= fields["before"] >= 0:  # 30 rows had read held on 0 -> 0
         print(f"note: the check reads {fields['before']:g} before the change. That is too few to fall by more than chance, so this row can't read held, even at 0. "
-              "Count over a longer window, count the cases as a share with --rate, or state with --band the move that is real.")
+              "Count over a longer window, give --before-check when it reads 0 only because it counts from the landing, count the cases as a share with --rate, or state with --band the move that is real.")
     if a.check:
         after = None if a.gain is None else fields["before"] + (a.gain if a.want == "up" else -a.gain)
         within = None if after is None else a.band if a.band is not None else noise(fields["before"], after, not_count(rec))
@@ -1919,6 +1943,8 @@ def main(argv=None):
     p.add_argument("--band", type=float, help="the move that counts as noise (default 5%% of the baseline, and for a count at least 2 x sqrt(before + after))")
     p.add_argument("--rate", action="store_true", help="the check prints a rate or a paired comparison, not a count: its noise is 5%% of the baseline, and a hive pause over its window is noted, not made inconclusive")
     p.add_argument("--fixed", action="store_true", help="the check reads a fixed result (a score file, a bench grade), not the hive's recent activity: autojudge reads it through a hive pause and notes the pause")
+    p.add_argument("--before-check", dest="before_check", metavar="CMD", help="for a --check that reads 0 only because it counts from the landing: prints the same number for a stretch of the same length that ended at the landing. The revisit is compared with it, and the row can still read held")
+    p.add_argument("--from-zero", dest="from_zero", metavar="WHY", help="the number really stood at 0 before the change (nothing could do this yet), when log takes the 0 for a window that has only begun")
     p.add_argument("--ran", metavar="CMD", help="with --want down: prints how many runs the check's window holds; at 0 a low count reads inconclusive, not held. Without it a journalctl -u check needs a finished run of that unit")
     p.add_argument("--gain", type=float, help="the size: the move you expect in the check's number by the cut-off (--revisit), in its own units and above 0 (--want gives the direction). The check reads at landing and once more at the cut-off, not between, and the verdict prints this beside what came. A --check row without --gain, --needs and --beats is logged all the same and marked unsized")
     p.add_argument("--needs", metavar="TEXT", help="what the number will rest on by the cut-off, e.g. '40 graded runs' or '12 days of readings'")

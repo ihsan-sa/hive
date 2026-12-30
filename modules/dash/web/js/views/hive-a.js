@@ -136,7 +136,7 @@ function agentLi(a, { waits, t }, helpers, ctx, also) {
       wasLine(d, a),
       h("div", { class: "hv-sub" }, h("span", { class: "hv-who" }, a.name),
         a.thread && !d.chat ? [" · in ", talk(a.thread)] : null,
-        model ? h("span", { class: "meta now-model" }, " · " + model) : null,   // the person asked for the model in the list (11062230cb09)
+        model ? h("span", { class: "meta now-model" }, " · ", model) : null,   // the person asked for the model in the list (11062230cb09)
         also && also.length ? " · also on " + also.join(", ") : null,
         asks ? h("span", { class: "hv-asks" }, waits.get(a.thread) < (a.since || 0) * 1e3 ? " · an older question here is still open" : " · waiting for you") : null,   // it runs, so an ask from before this run isn't what it is stopped on
         tone === "gone" ? " · process gone" : null)),
@@ -156,7 +156,7 @@ function runKids(a, live) {
 function stopWord(name) {
   const b = killButton(name, name); if (!b) return null;
   b.classList.add("hv-btn", "hv-stop"); b.removeAttribute("data-size"); b.setAttribute("data-kind", "word");
-  b.replaceChildren("Stop");
+  b.replaceChildren(tr("Stop"));
   return b;
 }
 

@@ -1,6 +1,6 @@
 // es: asks folded as probably not theirs now, or taken as one already put away (core/needs.js laterSays, views/yours.js, model.js OFF_COUNT). Exact English keys.
 const SELF = {
-  "Probably not yours now": "Probablemente ya no es cosa tuya",
+  "Probably not yours now": "Probablemente ahora no te toca",
   "Not in the count. Each says why; Show again keeps it on your list.": "Fuera de la cuenta. Cada una dice por qué; Mostrar de nuevo la deja en tu lista.",
   "Show again": "Mostrar de nuevo",
   "Looks done or past": "Parece hecho o pasado",
@@ -9,13 +9,13 @@ const SELF = {
   "Same as another one here": "Igual que otra de aquí",
   "Folded": "Plegado",
   "Your requests": "Tus peticiones",
-  "Put aside": "Apartado",
-  "Decided for you (open the thread and reply to reverse one)": "Decidido por ti (abre la conversación y responde para revertirlo)",
+  "Put aside": "Apartadas",
+  "Decided for you (open the thread and reply to reverse one)": "Decidido en tu lugar (abre la conversación y responde para revertirlo)",
   "· an older question here is still open": "· una pregunta anterior sigue abierta aquí",
   "It looked like it isn't yours to do now": "Parecía que ahora no te toca a ti",
   // the front as a queue (core/needs.js queueOn)
   "Work that can't go on until you act, what holds up the most first. Each one opens in its conversation, at that message.": "Trabajo que no puede seguir hasta que actúes, primero lo que más detiene. Cada uno se abre en su conversación, en ese mensaje.",
-  "Agents would like your view, and the work goes on meanwhile. What holds up the most first; each one opens at its message.": "Los agentes quieren tu opinión y el trabajo sigue mientras tanto. Primero lo que más detiene; cada uno se abre en su mensaje.",
+  "Agents would like your view, and the work goes on meanwhile. What holds up the most first; each one opens at its message.": "Los agentes quieren tu opinión y el trabajo sigue mientras tanto. Primero lo que más detiene; cada una se abre en su mensaje.",
   "Not in the count: what comes next, in the same order. Answer one above and the next moves up.": "Fuera de la cuenta: lo que viene después, en el mismo orden. Responde a una de arriba y sube la siguiente.",
   "Put off for later, and out of the count. What you put here stays until you bring it back; what an agent put here comes back when it is its turn.": "Aplazado y fuera de la cuenta. Lo que pusiste aquí se queda hasta que lo recuperes; lo que puso un agente vuelve cuando le toca.",
   "What waits on you, what holds up the most first: each one opens in its conversation, at that message.": "Lo que te espera, primero lo que más detiene: cada cosa se abre en su conversación, en ese mensaje.",
@@ -24,7 +24,7 @@ const SELF = {
   "What waits on it": "Lo que depende de ello",
   "Order: by what waits on it, or by focus": "Orden: según lo que depende de ello, o por enfoque",
   __patterns: [
-    [/^(\d+) blocked on you$/, (_, n) => `${n} ${n === "1" ? "bloqueado por ti" : "bloqueados por ti"}`],
+    [/^(\d+) blocked on you$/, (_, n) => `${n} ${n === "1" ? "depende de ti" : "dependen de ti"}`],
     [/^(\d+) want your thoughts$/, (_, n) => `${n} quieren tu opinión`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `${a} al frente, ${b} después, en ${c} ${c === "1" ? "conversación" : "conversaciones"}`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`${n} más, en el mismo orden`}`],

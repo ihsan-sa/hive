@@ -16,7 +16,7 @@ const SELF = {
   // the front as a queue (core/needs.js queueOn)
   "Work that can't go on until you act, what holds up the most first. Each one opens in its conversation, at that message.": "내가 처리해야 진행되는 작업을 영향이 큰 순으로 표시합니다. 각각 해당 대화의 그 메시지에서 열립니다.",
   "Agents would like your view, and the work goes on meanwhile. What holds up the most first; each one opens at its message.": "에이전트가 의견을 구하고 있으며, 그동안에도 작업은 계속됩니다. 영향이 큰 순으로 표시하며, 각각 해당 메시지에서 열립니다.",
-  "Not in the count: what comes next, in the same order. Answer one above and the next moves up.": "개수에서 제외됨: 다음 차례 항목을 같은 순서로 표시합니다. 위에서 하나를 답하면 다음 항목이 올라옵니다.",
+  "Not in the count: what comes next, in the same order. Answer one above and the next moves up.": "개수에서 제외됨: 다음 차례 항목을 같은 순서로 표시합니다. 위 항목 하나에 답하면 다음 항목이 올라옵니다.",
   "Put off for later, and out of the count. What you put here stays until you bring it back; what an agent put here comes back when it is its turn.": "나중으로 미룬 항목이며 개수에서 제외됩니다. 직접 넣은 것은 다시 꺼낼 때까지 남아 있고, 에이전트가 넣은 것은 차례가 되면 돌아옵니다.",
   "What waits on you, what holds up the most first: each one opens in its conversation, at that message.": "확인을 기다리는 항목을 영향이 큰 순으로 표시합니다. 각 항목은 해당 대화의 그 메시지 위치에서 열립니다.",
   "What waits on you, what holds up the most first; every exchange you had is under it": "확인 대기 항목을 영향이 큰 순으로 표시하며, 나눈 모든 대화는 그 아래에 있습니다",
@@ -24,7 +24,7 @@ const SELF = {
   "What waits on it": "기다리는 작업순",
   "Order: by what waits on it, or by focus": "정렬: 기다리는 작업순 또는 포커스별",
   __patterns: [
-    [/^(\d+) blocked on you$/, (_, n) => `나 때문에 멈춘 항목 ${n}건`],
+    [/^(\d+) blocked on you$/, (_, n) => `나를 기다리며 멈춘 항목 ${n}건`],
     [/^(\d+) want your thoughts$/, (_, n) => `의견을 구하는 항목 ${n}건`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `대화 ${c}개에서 앞쪽 ${a}건, 다음 ${b}건`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`${n}건 더, 같은 순서`}`],

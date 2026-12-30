@@ -35,7 +35,7 @@ export default {
   "It is cancelled now and never sent. The agent that asked is told in its thread.": "यह अभी रद्द हो गया है और कभी नहीं भेजा जाएगा। जिस एजेंट ने माँगा था, उसे उसके थ्रेड में बताया जाता है।",
   "Its process is gone": "इसकी प्रक्रिया खत्म हो गई",
   "Last steps": "आखिरी कदम",
-  "What the latest runs got done": "हाल के रन ने क्या पूरा किया",
+  "What the latest runs got done": "हाल के रनों ने क्या पूरा किया",
   "Latest steps": "हाल के कदम",
   "Machine": "मशीन",
   "Merge": "मिलाएँ",
@@ -100,6 +100,7 @@ export default {
   "tick at least one track or chat": "कम से कम एक ट्रैक या चैट चुनें",
   "· waiting for you": "· आपकी प्रतीक्षा में",
   "API prices, not billed": "API की कीमतों पर, बिल नहीं किया जाता",
+  "· process gone": "· प्रोसेस समाप्त हो गया",
   "Agents counts the agents started in the span. Tokens and cost count all the work finished in it, also by agents that started earlier, at API list prices; nobody is billed this. Time adds up every run, so two agents at once count twice.": "एजेंट में उस अवधि में शुरू हुए एजेंट गिने जाते हैं। टोकन और लागत में उस अवधि में पूरा हुआ सारा काम गिना जाता है, पहले शुरू हुए एजेंटों का भी, API की सूची दरों पर; किसी से यह शुल्क नहीं लिया जाता। समय में हर रन जुड़ता है, इसलिए एक साथ चले दो एजेंट दो बार गिने जाते हैं।",
   __patterns: [[/^(\$[\d.,\s]+) today$/, "आज $1"]],
 };

@@ -28,7 +28,7 @@ async function keepLoaded(c) {
 }
 self.addEventListener("activate", e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== SHARED && k !== PARTS).map(k => caches.delete(k)))).then(() => self.clients.claim())));
-const SLOW_MS = 3000, isApp = u => ["./", "index.html", "home/"].some(p => new URL(p, self.location.href).pathname === u.pathname);   // not a shared page or a TV page
+const SLOW_MS = 3000, isApp = u => ["./", "index.html", "home/", "home/page/"].some(p => new URL(p, self.location.href).pathname === u.pathname);   // not a shared page or a TV page
 const atHome = u => u.pathname.startsWith(new URL("home/", self.location.href).pathname);   // the home page (modules/front): only its own copy stands in for it, the app's page would look for its files under /home/
 const cacheable = u => u.origin === self.location.origin && !/\/(api|login|logout|events|stream|files|share|home\/img)(\/|$)/.test(u.pathname);   // home/img: those never change, so the browser keeps them itself
 self.addEventListener("fetch", e => {

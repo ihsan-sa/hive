@@ -398,6 +398,8 @@ const SELF = {
   "Fold it back to one line": "1 行に折りたたむ",
   "Hide the sidebar": "サイドバーを隠す",
   "Keep the sidebar open": "サイドバーを開いたままにする",
+  "Hide the sidebar (Ctrl+\\)": "サイドバーを隠す (Ctrl+\\)",
+  "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge.": "サイドバーを開いたままにする (Ctrl+\\)。ポインターが左端に届いたときにも開きます。",
   "Model calls": "モデル呼び出し",
   "New chat": "新しいチャット",
   "No module brings a page yet.": "ページを提供するモジュールはまだありません。",

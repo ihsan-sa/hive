@@ -5,7 +5,8 @@ The day-after look's question (closelook.py), with the chat cut at the close. Th
 for a close by an agent or by the hourly reader (`by` reconcile), never for one by the person. A process of its own does the look, two at a time.
 config.json "close_moment": "note" only writes down what it found. "on" also puts the ask back, once, with whoever had it, when the look finds a part missing
 or never tried: `hive asks done` waits up to 20 s to say so (heard()), and so does the agent's next stop (inbox.owns_open). It wakes nobody, and a look that
-fails leaves the ask closed. Anything else in config.json, or nothing, and no look runs.
+fails leaves the ask closed. A later close of that ask stands; when the look still finds a part missing then, the part becomes an item of its own (kind leftover, `of` the ask)
+with whoever closed (filed()). Anything else in config.json, or nothing, and no look runs.
 Rows in ~/.hive/close-moment.jsonl, one a close: `v` is the look's verdict, or "limited", "timeout" or "error" when it had none. One try, no second.
 `count` prints the rows by verdict, the agents' closes and the reader's apart; `list` prints ask ids and verdicts, and who an ask went back to;
 `try kNNNN ...` reads each close of those asks again and changes nothing."""
@@ -67,6 +68,16 @@ def read(rec, ask=None, late=False):
     who = next((w for w in (e.get("owner"), posts[ev].get("from")) if C.agent(w)), None)
     return e, who, C.verdict(e, posts, C.threads_of(board), ask or A.ask_model)
 
+def filed(rec, e, who, got):
+    """The number of a new item (kind leftover, with whoever closed) for the part a later close still leaves out; None when one was already filed from that post. An ask goes back
+    once, so this part was only written down: by 30 December 8 of the 32 asks sent back were closed again with a part missing, and 7 of those parts were held nowhere (thread 1223224133b8)."""
+    import closelook as C
+    A, items = C.A, C.A.ledger()
+    if not str(got.get("missing") or "").strip() or any(h.get("kind") == "leftover" and h.get("post") == e["evidence"] for h in items.values()): return None
+    new = {"id": A.next_id(items), "at": A.iso(), "by": "close-moment", "post": e["evidence"], "when": rec["at"], "thread": e.get("thread"), "of": rec["id"],
+           "ask": f"Left out when {rec['id']} was closed: {got['missing']}"[:300], "kind": "leftover", "status": "owned", "owner": who, "said_by": who}
+    A.append_new(new); return new["id"]
+
 def look(rec, ask=None, late=False):
     """One row for this close, none where read() has nothing to look at. With "on", an ask with a part missing or never tried is open again."""
     import closelook as C
@@ -78,8 +89,10 @@ def look(rec, ask=None, late=False):
     except (subprocess.TimeoutExpired, TimeoutError): got = {"v": "timeout", "missing": "no turn in time" if late else "no answer in time"}   # never str(x): it holds the whole prompt
     except Exception as x: got = {"v": "error", "missing": N.cut(f"{type(x).__name__}: {x}", 300)}
     m, now = mode(), A.ledger().get(rec["id"]) or {}   # both read now, the model took a while: only an ask that still ends on this close goes back
-    back = m == "on" and got["v"] in C.BACK and bool(who) and not now.get("back_at_close") and [now.get(k) for k in ("status", "set_at", "set_by")] == ["done", rec["at"], rec["by"]]
+    short = m == "on" and got["v"] in C.BACK and bool(who) and [now.get(k) for k in ("status", "set_at", "set_by")] == ["done", rec["at"], rec["by"]]
+    back = short and not now.get("back_at_close")
     sent = {"owner": who, "sent": C.why(e, got, when="at closing")} if back else {}
+    if short and not back and (part := filed(rec, e, who, got)): sent = {"owner": who, "part": part}
     add({"ask": rec["id"], "at": rec["at"], "by": rec["by"], "evidence": rec["evidence"], "v": "", "quote": "", "missing": "", **got, "secs": round(time.monotonic() - t, 1), "mode": m or "off", "back": back, **sent})
     if back: A.append(A.LEDGER, {"id": rec["id"], "at": A.iso(), "by": "close-moment", "status": "owned", "owner": who, "back_at_close": A.iso(), "why": sent["sent"]})   # after the row, so a crash here can't put it back twice
 
@@ -94,6 +107,7 @@ def heard(wait=HEARD_S):
     for k, (p, at) in RUNNING.items():
         r = found.get((k, at))
         if r and r.get("back"): out.append(f"{k} is open again, with {r['owner']}. {r['sent']}")
+        elif r and r.get("part"): out.append(f"{k} stays closed, but a model reading the chat at closing still finds a part missing: {r['missing']} That part is now {r['part']}, with {r['owner']}: do it, or close {r['part']} on the post that shows where it is held.")
         elif not r and p and p.poll() is None: out.append(f"{k}: a model is still reading the closing post. If it finds a part missing, {k} opens again and your next stop says so.")
     return "\n".join(out)
 
@@ -114,7 +128,7 @@ def main(a):
             c = collections.Counter(r["v"] for r in rows() if (r["by"] == READER) == reader)
             print(f"{who}: {sum(c.values())} closes" + "".join(f", {v} {n}" for v, n in c.most_common()))
     elif a == ["list"]:
-        for r in rows(): print(r["ask"], r["v"], *(["back to", r["owner"]] if r.get("back") else []))
+        for r in rows(): print(r["ask"], r["v"], *(["back to", r["owner"]] if r.get("back") else ["part", r["part"]] if r.get("part") else []))
     else: sys.exit("closemoment.py count | list | try kNNNN ...")
 
 if __name__ == "__main__": main(sys.argv[1:])

@@ -81,7 +81,7 @@ const SELF = {
   "This chat": "यह बातचीत",
   "This chat: where it stands, what is new and its files": "यह बातचीत: अभी कहाँ है, क्या नया है और इसकी फ़ाइलें",
   "Laying out the pages…": "पन्ने तैयार हो रहे हैं…",
-  "Your requests on hold": "आपके रोके गए अनुरोध",
+  "Your requests on hold": "होल्ड पर रखे आपके अनुरोध",
   "Nothing new is blocked on you": "आप पर कुछ नया नहीं रुका है",
   "1 wants your thoughts": "1 को आपकी राय चाहिए",
   // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7

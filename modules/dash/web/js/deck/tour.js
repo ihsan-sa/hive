@@ -4,7 +4,7 @@ import { go, parse } from "../core/router.js";
 import { can } from "../core/store.js";
 import { tr } from "../core/dom.js";
 import { closePanel, panelOpen } from "../ui/panel.js";
-import { canChange, D, disarm, runningAgents, setTour, tabs, watch } from "./control.js";
+import { canChange, D, disarm, pageSize, runningAgents, setTour, tabs, watch } from "./control.js";
 import { LED } from "./flx4.js";
 
 const SEEN = "h2.deck.toured";
@@ -49,30 +49,30 @@ const count = n => { let k = 0; return { reset() { k = 0; }, hit: () => ++k >= n
 const viewPad = (id, title, text) => ({ title, text: () => tr(`Press left pad ${padIndex(id) + 1}.`) + " " + tr(text), show: () => [`padL${padIndex(id)}`], wantFn: () => leftPad(padIndex(id)), skip: () => padIndex(id) < 0 || padIndex(id) > 7 });
 const STEPS = [
   { title: "A tour of the deck", text: "It tells you what to press and waits for you. Only the control it asks for works while it runs, so nothing can go wrong. Press PLAY on the left deck to start, or CUE to skip it.", show: ["playL", "cueL"], want: e => e.on && (e.c === "play" || e.c === "cue"), own: e => { if (e.c === "cue") end(); else next(); } },
-  { at: "now", ...viewPad("now", "The left pads are your views", "That's Now: every agent running and what it's doing. The lit pad is the view you're on.") },
+  { at: "now", ...viewPad("now", "The left pads are your views", "That's Hive: every agent running and what it's doing. The lit pad is the view you're on.") },
   { title: "Next view", text: "Press ▶ (CUE/LOOP CALL) at the top of the left deck. It steps to the next view.", show: ["callNextL"], want: press("callNext", 1) },
   { title: "Previous view", text: "Press ◀ next to it to step back.", show: ["callPrevL"], want: press("callPrev", 1) },
-  viewPad("comms", "Comms", "That's the board: every thread and post."),
+  viewPad("comms", "Chat", "That's the board: every thread and post."),
   { title: "Scroll", text: "Spin the left jog wheel. Jogs scroll: the left one the page or left pane. The top of the wheel goes slower than its side ring.", show: ["jogL"], want: jog(1), n: 6 },
-  { at: "now", title: "The cursor", text: "Back on Now. Turn BROWSE, the knob at the top of the mixer. A frame walks over what you can open.", show: ["browse"], want: e => e.c === "browse", n: 3 },
+  { at: "now", title: "The cursor", text: "Back on Hive. Turn BROWSE, the knob at the top of the mixer. A frame walks over what you can open.", show: ["browse"], want: e => e.c === "browse", n: 3 },
   { title: "Open it", text: "Press BROWSE down. It opens what the frame is on. An agent opens in the side panel.", show: ["browse"], want: press("browsePress") },
   { title: "Back", text: "Press CUE. It's always Back: closes the panel, then drops the frame, then goes to the previous page.", show: ["cueL", "cueR"], want: press("cue") },
   { at: "now", title: "The right pads are running agents", text: () => `Press right pad 1: ${(runningAgents()[0] || {}).name || "the oldest agent"}, the oldest running. A pad is lit while its agent runs and blinks when it's stuck.`, show: ["padR0"], want: e => e.c === "pad" && e.deck === 2 && !e.shift && e.i === 0 && e.mode === "hotcue", skip: () => !runningAgents().length },
   { title: "Read along", text: "Spin the right jog wheel. It scrolls the side panel when one is open.", show: ["jogR"], want: jog(2), n: 6, skip: () => !panelOpen() && !runningAgents().length },
   { title: "Close it", text: "Press CUE to close the panel.", show: ["cueL", "cueR"], want: press("cue"), skip: () => !panelOpen() },
   { at: "now", title: "Top of the page", text: "Spin the left jog down a bit, then press PLAY: it jumps back to the top.", show: ["playL", "jogL"], want: e => jog(1)(e) || press("play")(e), done: e => e.c === "play" },
-  viewPad("mesh", "Mesh", "Who works with whom. On this view the jogs and crossfader do more."),
-  { title: "Replay", text: "Slide the crossfader. On Mesh it scrubs back through the day.", show: ["crossfader"], want: e => e.c === "crossfader", n: 6 },
+  viewPad("mesh", "Lineage", "Who works with whom. On this view the jogs and crossfader do more."),
+  { title: "Replay", text: "Slide the crossfader. On Lineage it scrubs back through the day.", show: ["crossfader"], want: e => e.c === "crossfader", n: 6 },
   { title: "Back to live", text: "Slide the crossfader all the way right. Far right is live.", show: ["crossfader"], want: e => e.c === "crossfader", done: e => e.v > .97 },
   viewPad("timeline", "Timeline", "Who ran when."),
   { title: "Pan the timeline", text: "Spin the left jog. Here it pans through time, and the right jog zooms.", show: ["jogL"], want: jog(1), n: 6 },
   { title: "Follow now", text: "Press PLAY: the timeline follows the present again.", show: ["playL", "playR"], want: press("play") },
-  { at: "now", title: "Page size", text: "Move the right TEMPO slider. It sizes the whole page, with the middle at 100%. The tour puts the size back after this step.", show: ["tempoR"], want: e => e.c === "tempo" && e.deck === 2, n: 8, leave: () => { document.documentElement.style.zoom = ""; } },
+  { at: "now", title: "Page size", text: "Move the right TEMPO slider. It sizes the whole page, with the middle at 100%. The tour puts the size back after this step.", show: ["tempoR"], want: e => e.c === "tempo" && e.deck === 2, n: 8, leave: () => pageSize("") },
   { title: "Full control", text: "So far nothing could change. To unlock changes, hold SHIFT and press BEAT FX ON/OFF, and keep holding for 1.5 seconds. It turns itself off after 10 minutes untouched.", show: ["shiftL", "shiftR", "fxOn"], want: e => e.c === "fxOn", ready: () => D.armed, skip: () => !canChange() },
   { title: "Practice: a Kill window", text: () => `Hold SHIFT and press right pad 1. It opens the Kill window for ${(runningAgents()[0] || {}).name || "that agent"}. Nothing gets killed: the tour lets you do nothing here but cancel.`, show: ["shiftL", "shiftR", "padR0"], want: e => e.c === "pad" && e.deck === 2 && e.shift && e.i === 0 && e.mode === "hotcue", skip: () => !D.armed || !can("stop") || !runningAgents().length },
   { title: "Cancel it", text: "Press CUE to cancel. Outside the tour, holding PLAY for 1.2 s is what confirms a change from the deck. Everything goes through a window like this one.", show: ["cueL", "cueR"], want: press("cue"), skip: () => !document.querySelector("dialog[open]") },
   { title: "Leave full control", text: "Tap BEAT FX ON/OFF. Back to look-only.", show: ["fxOn"], want: e => e.c === "fxOn" && e.on, ready: () => !D.armed, skip: () => !D.armed },
-  { title: "That's the deck", text: "The Deck page, the link at the top right, lists every control, including LOOP IN (kill the picked agent) and LOOP OUT (set its tier). Press PLAY to finish.", show: ["playL"], want: e => e.on && e.c === "play", own: () => end() },
+  { title: "That's the deck", text: "The Deck page, under Modules, lists every control, including LOOP IN (kill the picked agent) and LOOP OUT (set its tier). Press PLAY to finish.", show: ["playL"], want: e => e.on && e.c === "play", own: () => end() },
 ];
 
 // ---- what a touch was, on the drawing ----

@@ -10,7 +10,7 @@ const SELF = {
   "Folded": "Recolhido",
   "Your requests": "Seus pedidos",
   "Put aside": "Deixado de lado",
-  "Decided for you (open the thread and reply to reverse one)": "Decidido por você (abra a conversa e responda para reverter)",
+  "Decided for you (open the thread and reply to reverse one)": "Decidido no seu lugar (abra a conversa e responda para reverter)",
   "· an older question here is still open": "· uma pergunta mais antiga ainda está aberta aqui",
   "It looked like it isn't yours to do now": "Parecia que isso não cabe a você agora",
   // the front as a queue (core/needs.js queueOn)
@@ -24,7 +24,7 @@ const SELF = {
   "What waits on it": "O que depende disso",
   "Order: by what waits on it, or by focus": "Ordem: pelo que depende disso, ou por foco",
   __patterns: [
-    [/^(\d+) blocked on you$/, (_, n) => `${n} ${n === "1" ? "bloqueado por você" : "bloqueados por você"}`],
+    [/^(\d+) blocked on you$/, (_, n) => `${n} ${n === "1" ? "depende de você" : "dependem de você"}`],
     [/^(\d+) want your thoughts$/, (_, n) => `${n} querem a sua opinião`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `${a} na frente, ${b} depois, em ${c} ${c === "1" ? "conversa" : "conversas"}`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`Mais ${n}, na mesma ordem`}`],

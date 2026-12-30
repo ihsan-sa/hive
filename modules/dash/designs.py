@@ -279,7 +279,7 @@ def _what(names, stem):
     return w
 
 
-BESIDE = lambda f, repo: None   # designlist.py: the other folder in the repo that holds this board too (latest/ beside kicad/)
+BESIDE = lambda f, repo, was=None: None   # designlist.py: the other folder in the repo that holds this board too (latest/ beside kicad/). was: says of a file that is in no folder now whether it counts
 
 
 def commits(f, ref=""):
@@ -552,12 +552,14 @@ def _trim(new):
 # ---------- comments: which revision each was made on ----------
 
 def _lost(f, rev, ref):
-    """The mark of a commit that was taken out of the history while a page still showed it: git has it for some weeks more. It has no number any more."""
+    """The mark of a commit that was taken out of the history while a page still showed it: git has it for some weeks more. It has no number any more.
+    A board kept in two folders (BESIDE) may be in the other one alone there, and that folder may have gone with the commit."""
     repo, folder, _ = _at(f, ref)
     if not repo or not re.fullmatch("[0-9a-f]{7,40}", rev): raise Gone("no such revision")
     try:
         full, short, t = _git(repo, "log", "-1", "--format=%H %h %ct", "--end-of-options", rev + "^{commit}").decode().split()
-        if full.startswith(rev) and set(_tree_kept(repo, full, folder, f)) - set(TABLES): return {"rev": short, "n": None, "t": int(t)}
+        held = lambda d: set(_tree_kept(repo, full, d, f)) - set(TABLES); was = lambda p: p.is_relative_to(repo) and p.name in held(p.parent.relative_to(repo).as_posix())
+        if full.startswith(rev) and (held(folder) or f.name.endswith(KICAD) and (two := BESIDE(f, repo, was)) is not None and held(two)): return {"rev": short, "n": None, "t": int(t)}
     except (RuntimeError, ValueError): pass
     raise Gone("no such revision")
 

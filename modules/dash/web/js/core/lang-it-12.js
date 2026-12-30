@@ -407,6 +407,8 @@ const SELF = {
   "Fold it back to one line": "Richiudi su una riga",
   "Hide the sidebar": "Nascondi la barra laterale",
   "Keep the sidebar open": "Tieni aperta la barra laterale",
+  "Hide the sidebar (Ctrl+\\)": "Nascondi la barra laterale (Ctrl+\\)",
+  "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge.": "Tieni aperta la barra laterale (Ctrl+\\). Si apre anche quando il puntatore arriva al bordo sinistro.",
   "Model calls": "Chiamate al modello",
   "New chat": "Nuova chat",
   "No module brings a page yet.": "Nessun modulo porta ancora una pagina.",

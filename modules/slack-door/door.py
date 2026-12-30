@@ -37,6 +37,7 @@ START_GRACE = 90       # a post can take this long to show as a run
 TICK = 15              # seconds between checks of the Socket Mode connection
 TICK_JOBS = 30
 DOWN_LIMIT = 90        # then exit and let systemd restart; the SDK has been seen to stay down without saying so
+REST_LIMIT = 10  # the rest of a message Slack began must come within this many seconds, or the session is dropped
 BREAKS, BREAK_SPAN = 4, 40   # this many "Broken pipe" sessions in this many seconds: exit now. A backstop since forget_ssl_error
 STALE = 120
 CATCHUP_MAX = 2 * 86400
@@ -973,6 +974,38 @@ def forget_ssl_error():
     except ssl.SSLError: pass
 
 
+class WholeReads:
+    """The SDK's socket for one round of reading. The first read may time out, that's an idle line. Every later one is for the rest of a message
+    the SDK has begun, so it waits here, and a line that ends or stalls there is an error."""
+    def __init__(self, sock): self.sock, self.begun = sock, False
+
+    def recv(self, size):
+        if not self.begun:
+            data = self.sock.recv(size); self.begun = True
+            return data
+        end = time.monotonic() + REST_LIMIT
+        while True:
+            try: data = self.sock.recv(size)
+            except TimeoutError:
+                if time.monotonic() < end: continue
+                raise ConnectionResetError(f"the rest of a message didn't come in {REST_LIMIT}s") from None
+            except OSError as e: raise ConnectionResetError(f"the socket failed partway through a message: {e}") from e
+            if not data: raise ConnectionResetError("the socket ended partway through a message")
+            return data
+
+
+def whole_messages():
+    """Make the SDK (3.46.0) keep a message whose bytes come in slowly. Its reader drops what it has of a message when a read times out (3 s), then
+    takes the rest for new messages: that one and those after it are lost, mostly with nothing in the log. It also hands on half a message
+    when the line ends partway. Call once, before connecting."""
+    from slack_sdk.socket_mode.builtin import connection
+    read = getattr(connection, "_receive_messages", None)
+    if read is None or getattr(read, "whole", False): return read is not None
+    def reads(*a, sock, **kw): return read(*a, sock=WholeReads(sock), **kw)
+    reads.whole = True; connection._receive_messages = reads
+    return True
+
+
 def where_broke(e):
     """The call that failed (a read or a pong?) and the state of its TCP socket. No message text."""
     frames, conn, tb = [], None, e.__traceback__
@@ -1015,6 +1048,7 @@ def main():
     from slack_sdk.socket_mode.response import SocketModeResponse
     log = lambda m: print(m, flush=True)
     faulthandler.register(signal.SIGUSR1, all_threads=True)
+    if not whole_messages(): log("this slack_sdk reads another way: whole_messages does nothing, check that a slow message still arrives")
     logging.basicConfig(format="%(name)s %(levelname)s %(message)s")
     cfg = json.loads(CONFIG.read_text())
     if not cfg.get("owners"): raise SystemExit(f"no owners in {CONFIG}")

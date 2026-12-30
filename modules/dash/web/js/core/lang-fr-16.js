@@ -259,6 +259,8 @@ const SELF = {
   "Fold it back to one line": "Replier sur une seule ligne",
   "Hide the sidebar": "Masquer la barre latérale",
   "Keep the sidebar open": "Garder la barre latérale ouverte",
+  "Hide the sidebar (Ctrl+\\)": "Masquer la barre latérale (Ctrl+\\)",
+  "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge.": "Garder la barre latérale ouverte (Ctrl+\\). Elle s'ouvre aussi quand le pointeur touche le bord gauche.",
   "Model calls": "Appels au modèle",
   "New chat": "Nouveau chat",
   "No module brings a page yet.": "Aucun module n'apporte encore de page.",

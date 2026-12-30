@@ -54,7 +54,7 @@ export default {
   "It reads your message then.": "तब यह आपका संदेश पढ़ेगा।",
   "ran into a problem; a message makes it try again": "समस्या आ गई; संदेश भेजने पर यह फिर कोशिश करेगा",
   "You put this off": "आपने इसे बाद के लिए टाल दिया",
-  "In Stuff to address": "“निपटाने योग्य बातें” में है",
+  "In Stuff to address": "“ध्यान देने योग्य बातें” में है",
   "You said it isn't needed": "आपने कहा कि यह ज़रूरी नहीं है",
   "Show all of it": "पूरा दिखाएँ",
   "Hide the summary": "सारांश छिपाएँ",

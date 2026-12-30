@@ -6,8 +6,10 @@ from .extract import domain_of, parse_date, parse_html
 from .store import now
 
 CHALLENGE = re.compile(r"just a moment\.\.\.|attention required|verify you are (a )?human|checking your browser|enable javascript and cookies|access denied|request unsuccessful|are you a robot|captcha|pardon our interruption|you have been blocked|unusual traffic|prove your humanity|complete the challenge below", re.I)
-GONE = ("HTTP 404", "HTTP 410")   # the site answered: a browser would only render its error page as if it were the page
+GONE = ("HTTP 404", "HTTP 410", "the page says it isn't there")   # the site answered: a browser would only render its error page as if it were the page
 # Wordings not in CHALLENGE: a short page whose title is a verification step, or that says several of these things, is a gate and not a page.
+MISSING = "the page says it isn't there"
+MISSING_TITLE = re.compile(r"\b(?:sub)?page\b[^.|]{0,25}\b(?:not|n['\u2019]t|cannot) (?:be |been )?found\b|\b(?:sub)?page (?:does not|doesn['\u2019]t|no longer) exists?\b|^\W*(?:error )?404\b(?! \w+ \w+ \w+)|\b(?:error 404|404 error|404 not found)\b|^\W*not found\W*$", re.I)
 GATE_TITLE = re.compile(r"verif|security check|human|robot|bot\b|one more step|just a (moment|second)|please wait|checking|are you|access (denied|check)|blocked|challenge|confirm you|not a (robot|bot)", re.I)
 GATE_SOFT = [re.compile(p, re.I) for p in (r"\bbots?\b|\brobots?\b|automated (traffic|access|requests?)", r"\bhuman\b|real person", r"\bbrowser\b", r"\bverif(y|ication|ying)\b|\bconfirm\b", r"security (check|service|measure)|ray id|cloudflare|incident id|reference (id|number)", r"\bjavascript\b|\bcookies\b", r"suspicious|unusual|\bblocked\b|denied|not allowed", r"\bcomplete the\b|\bsolve\b|\bclick (the )?(box|button)\b|\bwait while\b|\bredirect")]
 THIN = 200
@@ -26,6 +28,11 @@ def _looks_blocked(parsed):
     if CHALLENGE.search(title + " " + text): return True
     if len(text) < 600 and GATE_TITLE.search(title): return True
     return len(text) < 800 and sum(1 for g in GATE_SOFT if g.search(text)) >= 3
+
+
+def _says_missing(parsed):
+    """A "page not found" page sent as if it were the page. It is short and its title says so; an article about 404 errors is long."""
+    return len(parsed["text"]) < 2500 and bool(MISSING_TITLE.search(parsed["title"]))
 
 
 def _pdf_text(body):
@@ -89,6 +96,7 @@ def _direct(url):
     if r.ctype and not (r.ctype.startswith("text/") or "html" in r.ctype or "xml" in r.ctype or "json" in r.ctype): return None, f"not a page ({r.ctype})"
     parsed = parse_html(r.text, r.url)
     if _looks_blocked(parsed): return None, "challenge page"
+    if _says_missing(parsed): return None, MISSING
     if len(parsed["text"]) < THIN: return None, "almost no text (a JavaScript page?)"
     return _ok(url, r.url, "direct", 200, _wp_date(parsed, r.url)), ""
 
@@ -101,6 +109,7 @@ def _browser(url):
     if err: return None, err
     parsed = parse_html(html, url)
     if _looks_blocked(parsed): return None, "challenge page in a browser"
+    if _says_missing(parsed): return None, MISSING
     if len(parsed["text"]) < THIN: return None, "almost no text in a browser"
     # The browser route can't see a status or a redirect, so a page's own word for where it lives is the best there is. http stays 0: nobody saw one. Only within the site asked for: a page can't talk its way onto someone's official domain.
     m = re.search(r"""<link[^>]+rel=["']canonical["'][^>]+href=["'](https?://[^"']+)|<meta[^>]+property=["']og:url["'][^>]+content=["'](https?://[^"']+)""", html[:200000], re.I)

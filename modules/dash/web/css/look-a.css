@@ -16,9 +16,9 @@ html[data-look=a] .cm-convo>.cm-err{border-radius:var(--r-l);box-shadow:var(--la
 /* the stopped line shows here too while the sidebar is hidden, since then its "Paused" pill can't be seen (a16c1, 113020414710) */
 @media (min-width:701px){
   html[data-look=a][data-has-maincm]:not([data-has-bandns]):not([data-has-float][data-has-stopped]) body #top{display:none}
-  html[data-look=a][data-has-maincm]:not([data-has-bandns]):not([data-has-float][data-has-stopped]) body:not([data-kb=open]) #main{min-height:100dvh}
-  html[data-look=a]:not([data-has-bandns]):not([data-has-float][data-has-stopped]) body:not([data-kb=open]) #main .cm{height:100dvh}
-  html[data-look=a]:not([data-has-bandns]):not([data-has-float][data-has-stopped]) body[data-kb=open] #main .cm{height:var(--vvh,100dvh)}   /* the keyboard is up: the room it leaves */
+  html[data-look=a][data-has-maincm]:not([data-has-bandns]):not([data-has-float][data-has-stopped]) body:not([data-kb=open]) #main{min-height:calc(100dvh / var(--page-zoom,1))}
+  html[data-look=a]:not([data-has-bandns]):not([data-has-float][data-has-stopped]) body:not([data-kb=open]) #main .cm{height:calc(100dvh / var(--page-zoom,1))}   /* --page-zoom: the DJ deck's TEMPO slider (deck/control.js) */
+  html[data-look=a]:not([data-has-bandns]):not([data-has-float][data-has-stopped]) body[data-kb=open] #main .cm{height:calc(var(--vvh,100dvh) / var(--page-zoom,1))}   /* the keyboard is up: the room it leaves */
   html[data-look=a][data-has-maincm][data-has-note]:not([data-has-float]) body #top .band[data-key="band.stopped"]{display:none}   /* a demo Hive's note keeps the bar; Paused is in the open sidebar already */
   html[data-look=a] .cm{background:var(--bg)}
 
@@ -142,7 +142,7 @@ html[data-look=a] .la-pill>.la-pill-t:has(>.la-pill-h){line-height:18px}
 html[data-look=a] .la-pill-b{margin-left:auto;padding:4px 10px;border:0;border-radius:var(--r-m,8px);background:none;color:var(--ink);font:inherit;font-size:var(--fs-meta);cursor:pointer;text-decoration:none}
 html[data-look=a] .la-pill-b:hover{background:var(--tint)}
 html[data-look=a] .la-foot-r{display:flex;gap:2px;flex:none}
-html[data-look=a] .la-menu{position:absolute;z-index:45;left:var(--s2);right:var(--s2);bottom:calc(100% + 4px);display:grid;max-height:calc(100dvh - 96px);overflow-y:auto;overscroll-behavior:contain;padding:6px;border-radius:var(--r-l);background:var(--surface);box-shadow:var(--la-float)}
+html[data-look=a] .la-menu{position:absolute;z-index:45;left:var(--s2);right:var(--s2);bottom:calc(100% + 4px);display:grid;max-height:calc(100dvh / var(--page-zoom,1) - 96px);overflow-y:auto;overscroll-behavior:contain;padding:6px;border-radius:var(--r-l);background:var(--surface);box-shadow:var(--la-float)}
 html[data-look=a] .la-mi{display:flex;align-items:center;min-height:34px;padding:0 10px;border:0;border-radius:var(--r-m,8px);background:none;color:var(--ink);font:inherit;text-align:left;text-decoration:none;cursor:pointer}
 html[data-look=a] .la-mi:hover,html[data-look=a] .la-mi:focus-visible{background:var(--tint)}
 html[data-look=a] .la-mi .la-kbd{margin-left:auto;padding-left:var(--s2,8px);color:var(--ink-3);font:inherit;font-size:var(--fs-meta,12px)}

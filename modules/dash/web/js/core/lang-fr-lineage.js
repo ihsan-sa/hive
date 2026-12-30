@@ -20,7 +20,7 @@ export default {
   "+{} with posts only": "+{} avec seulement des messages",
   "{} just posted in {}": "{} : nouveau message dans {}",
   "queued": "en file",
-  "limited": "à la limite",
+  "limited": "limite atteinte",
   "killed": "arrêté",
   "warden": "gardien",
   "The warden": "Le gardien",
