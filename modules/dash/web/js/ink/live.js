@@ -72,7 +72,7 @@ export function liveBoard(sheet, page, th, sid) {
   const tutorB = () => page.querySelector(".ink-tutor-b");
   const open = () => { if (!last) return false; cardShut = null; asked = true; showCard(last.who, last.text, last.live); return !card.hidden; };
   const shut = (quiet = false) => { if (card.hidden) return; cardShut = cardFor; card.hidden = true; delete card.dataset.at; if (last) seen = last.text; sync(quiet); };
-  sheet.reply = { has: () => !!last, shown: () => !card.hidden, open, shut, toggle: () => { if (card.hidden) { if (open()) card.querySelector(".ink-reply-x")?.focus({ preventScroll: true }); } else { shut(); tutorB()?.focus({ preventScroll: true }); } } };
+  sheet.reply = { has: () => !!last, shown: () => !card.hidden, open, shut, lift: () => lift(), toggle: () => { if (card.hidden) { if (open()) card.querySelector(".ink-reply-x")?.focus({ preventScroll: true }); } else { shut(); tutorB()?.focus({ preventScroll: true }); } } };
   // ---- where the card sits: never on the printed problem or on the answer's own marks, and off the person's own writing where it
   // can. On a new sheet it covered the problem's first words, and the person had to close it to read what to do (the study bench's
   // SB-2); with the problem across the top and the tutor's notes at the paper's foot it dropped to the foot, onto the notes, and the
@@ -190,10 +190,17 @@ export function liveBoard(sheet, page, th, sid) {
   // the iPad's keyboard and pinch zoom change the visual viewport, not the window: the card is placed again then too
   if (window.visualViewport) visualViewport.addEventListener("resize", placeSoon, { signal: sig });
   if (ro) { ro.observe(card); if (sheet.p) ro.observe(sheet.p); sig.addEventListener("abort", () => ro.disconnect()); }
+  /** The "New ink" button (sheet.js newInk) has its place at the foot, as the card has: where they would meet, it goes just above the card. */
+  const lift = () => {
+    const b = page.querySelector(".ink-newink"); if (!b) return;
+    b.style.bottom = ""; if (card.hidden) return;
+    const c = card.getBoundingClientRect(), r = b.getBoundingClientRect(), pg = page.getBoundingClientRect();
+    if (overlap(r, c) && c.top - r.height - 8 > pg.top) b.style.bottom = Math.round(pg.bottom - c.top + 8) + "px";
+  };
   /** The Tutor button says whether the card is open, and has a dot for an answer not yet seen. quiet: closing it was the
    *  person's own doing, so what it showed counts as read. */
   const sync = () => {
-    const b = tutorB(), up = !!last && !card.hidden;
+    const b = tutorB(), up = !!last && !card.hidden; lift();
     if (up) seen = last.text;
     if (!b) return;
     if (page.querySelector(".ink-tutor-m[hidden]") || !page.querySelector(".ink-tutor-m")) b.setAttribute("aria-expanded", String(up));

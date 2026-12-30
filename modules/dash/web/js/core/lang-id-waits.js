@@ -1,14 +1,14 @@
 // id: what waits on you, split into Blocked on you and Your thoughts wanted (views/yours.js, ui/looka.js, k3403), and a chat moved
 // from Other into a focus (views/comms.js noteMoves, k3404). Exact English keys.
 const SELF = {
-  "Blocked on you": "Terhambat oleh Anda",
-  "blocked on you": "terhambat oleh Anda",
-  "Search what is blocked on you": "Cari yang terhambat oleh Anda",
+  "Blocked on you": "Terhambat menunggu Anda",
+  "blocked on you": "terhambat menunggu Anda",
+  "Search what is blocked on you": "Cari yang terhambat menunggu Anda",
   "Search this list": "Cari di daftar ini",
   "Your thoughts wanted": "Pendapat Anda diminta",
   "Thoughts": "Pendapat",
   "Moved here": "Dipindah ke sini",
-  "Nothing is blocked on you.": "Tidak ada yang terhambat oleh Anda.",
+  "Nothing is blocked on you.": "Tidak ada yang terhambat menunggu Anda.",
   "No agent is asking for your thoughts.": "Tidak ada agen yang meminta pendapat Anda.",
   "Pin, move, archive": "Sematkan, pindahkan, arsipkan",
   "Work that can't go on until you act": "Pekerjaan yang tidak bisa lanjut sampai Anda bertindak",
@@ -82,7 +82,7 @@ const SELF = {
   "This chat: where it stands, what is new and its files": "Obrolan ini: sampai di mana, apa yang baru, dan filenya",
   "Laying out the pages…": "Menata halaman…",
   "Your requests on hold": "Permintaan Anda yang ditahan",
-  "Nothing new is blocked on you": "Tidak ada yang baru terhambat oleh Anda",
+  "Nothing new is blocked on you": "Tidak ada yang baru terhambat menunggu Anda",
   "1 wants your thoughts": "1 ingin pendapat Anda",
   // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7
   "Nothing in the messages that loaded. The older ones are missing.": "Tidak ada di antara pesan yang termuat. Pesan lama tidak termuat.",

@@ -1,14 +1,14 @@
 // ko: what waits on you, split into Blocked on you and Your thoughts wanted (views/yours.js, ui/looka.js, k3403), and a chat moved
 // from Other into a focus (views/comms.js noteMoves, k3404). Exact English keys.
 const SELF = {
-  "Blocked on you": "나 때문에 멈춤",
-  "blocked on you": "나 때문에 멈춤",
-  "Search what is blocked on you": "나 때문에 멈춘 항목 검색",
+  "Blocked on you": "나를 기다리며 멈춤",
+  "blocked on you": "나를 기다리며 멈춤",
+  "Search what is blocked on you": "나를 기다리며 멈춘 항목 검색",
   "Search this list": "이 목록에서 검색",
   "Your thoughts wanted": "의견 요청",
   "Thoughts": "의견",
   "Moved here": "여기로 옮겨짐",
-  "Nothing is blocked on you.": "나 때문에 멈춘 일이 없습니다.",
+  "Nothing is blocked on you.": "나를 기다리며 멈춘 일이 없습니다.",
   "No agent is asking for your thoughts.": "의견을 요청하는 에이전트가 없습니다.",
   "Pin, move, archive": "고정, 이동, 보관",
   "Work that can't go on until you act": "내가 처리해야 진행되는 작업",
@@ -82,7 +82,7 @@ const SELF = {
   "This chat: where it stands, what is new and its files": "이 대화: 현재 상황, 새로운 내용, 파일",
   "Laying out the pages…": "페이지를 배치하는 중…",
   "Your requests on hold": "보류 중인 내 요청",
-  "Nothing new is blocked on you": "나 때문에 새로 멈춘 항목이 없습니다",
+  "Nothing new is blocked on you": "나를 기다리며 새로 멈춘 항목이 없습니다",
   "1 wants your thoughts": "의견을 구하는 항목 1건",
   // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7
   "Nothing in the messages that loaded. The older ones are missing.": "불러온 메시지에는 없습니다. 이전 메시지는 불러오지 못했습니다.",

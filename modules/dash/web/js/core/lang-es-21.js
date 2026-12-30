@@ -89,6 +89,8 @@ const SELF = {
   "Answers": "Responde a", "Your boxes": "Tus recuadros", "From the feedback form": "Del formulario de comentarios",
   "Hide the sidebar": "Ocultar la barra lateral",
   "Keep the sidebar open": "Mantener abierta la barra lateral",
+  "Hide the sidebar (Ctrl+\\)": "Ocultar la barra lateral (Ctrl+\\)",
+  "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge.": "Mantener abierta la barra lateral (Ctrl+\\). También se abre cuando el puntero llega al borde izquierdo.",
   "Model calls": "Llamadas al modelo",
   "New chat": "Nuevo chat",
   "No module brings a page yet.": "Ningún módulo aporta una página todavía.",

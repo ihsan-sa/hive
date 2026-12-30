@@ -158,6 +158,7 @@ export default {
   "its conversation": "해당 대화",
   "its name": "해당 이름",
   "its work moved on": "작업이 다음 단계로 넘어갔습니다",
+  "quiet work": "멈춰 있는 작업",
   "job failed": "작업 실패",
   "last job ended": "마지막 작업 종료",
   "no voice:": "음성 없음:",

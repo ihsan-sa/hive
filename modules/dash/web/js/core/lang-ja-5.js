@@ -52,7 +52,7 @@ export default {
   "It reads your message then.": "その後あなたのメッセージを読みます。",
   "ran into a problem; a message makes it try again": "問題が発生しました。メッセージを送ると再試行します",
   "You put this off": "後回しにしました",
-  "In Stuff to address": "「対応が必要なこと」にあります",
+  "In Stuff to address": "「対応が必要なもの」にあります",
   "You said it isn't needed": "不要と指定しました",
   "Show all of it": "すべて表示",
   "Hide the summary": "要約を非表示",

@@ -410,6 +410,8 @@ const SELF = {
   "Answers": "Antwort auf", "Your boxes": "Deine Kästen", "From the feedback form": "Aus dem Feedback-Formular",
   "Hide the sidebar": "Seitenleiste ausblenden",
   "Keep the sidebar open": "Seitenleiste offen halten",
+  "Hide the sidebar (Ctrl+\\)": "Seitenleiste ausblenden (Ctrl+\\)",
+  "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge.": "Seitenleiste offen halten (Ctrl+\\). Sie öffnet sich auch, wenn der Mauszeiger den linken Rand erreicht.",
   "Model calls": "Modellaufrufe",
   "New chat": "Neuer Chat",
   "No module brings a page yet.": "Noch kein Modul bringt eine Seite mit.",

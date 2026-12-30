@@ -121,7 +121,7 @@ export default {
   "posted nothing": "कुछ पोस्ट नहीं किया",
   "no reply needed": "जवाब की ज़रूरत नहीं",
   "hit a usage limit": "उपयोग सीमा पर रुका",
-  "on hold": "रुका हुआ",
+  "on hold": "होल्ड पर",
   "in queue": "कतार में",
   "job ok": "काम ठीक",
   "kept by the agent": "एजेंट द्वारा रखा गया",

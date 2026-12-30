@@ -11,6 +11,8 @@ const PACE_IT = {
 };
 // The composer's Effort values (composer.js EFFORTS), for its "Effort: …" aria-label.
 const EFFORT_IT = { "Default": "Predefinito", "Low": "Basso", "Medium": "Medio", "High": "Alto", "Extra high": "Molto alto", "Max": "Massimo", "Claude only": "Solo Claude" };
+const alPc = n => (/^(8|11$)/.test(n) ? "all'" : "al ") + n + "%";   // all'85%, al 90%
+const rsAt = w => w.replace(/(\d+:\d+)$/, (_, c) => (/^1:/.test(c) ? "all'" : "alle ") + c);   // when a limit resets: "16:10" today, "Tue 16:10" another day
 export default {
   // Memory (the section once called Knowledge), and a message a program passed on.
   "About you": "Su di te",
@@ -560,9 +562,9 @@ export default {
     [/^Comes back in full (.+)$/, "Torna intero il $1"],
     [/^(\S+) comes back (?!first, |in full )(.+)$/, "$1 torna il $2"],
     [/^Refills (.+)$/, "Si ricarica alle $1"],
-    [/^5 hours resets (.+)$/, "5 ore: si azzera alle $1"],
-    [/^resets (.+), in (\S+)$/, "si azzera il $1, tra $2"],
-    [/^resets (.+)$/, "si azzera il $1"],
+    [/^5 hours resets (.+)$/, (_, w) => `5 ore: si azzera ${rsAt(w)}`],
+    [/^resets (.+), in (\S+)$/, (_, w, d) => `si azzera ${rsAt(w)}, tra ${d}`],
+    [/^resets (.+)$/, (_, w) => `si azzera ${rsAt(w)}`],
     [/^reset at (.+), no new reading yet$/, "azzerato alle $1, ancora nessuna nuova lettura"],
     [/^(\S+) left, resets at (.+)$/, "restano $1, si azzera alle $2"],
     [/^dashed: stop line (\d+)%$/, "tratteggiata: linea di arresto $1%"],
@@ -579,7 +581,7 @@ export default {
     [/^output, all of it; (\S+) plain input$/, "output, tutto; $1 di input semplice"],
     [/^(\d+)% of this week used; stop line at (\d+)%(: stop line at \d+%)?$/, "$1% di questa settimana usato; linea di arresto al $2%"],
     [/^(\d+)% of this 5 hours used$/, "$1% di queste 5 ore usato"],
-    [/^(\S+): (\d+)% of the week used(: stop line at (\d+)%)?$/, (_, n, p, s, l) => `${n}: ${p}% della settimana usato` + (s ? `: linea di arresto al ${l}%` : "")],
+    [/^(\S+): (\d+)% of the week used(: stop line at (\d+)%)?$/, (_, n, p, s, l) => `${n}: ${p}% della settimana usato` + (s ? `: linea di arresto ${alPc(l)}` : "")],
     [/^The stop line is (\d+)%((?:, \d+% for [^,]+)*)\.$/, (_, n, a) => `La linea di arresto è al ${n}%${a.replace(/ for /g, " per ").replace(/ and /g, " e ")}.`],
     [/^since (.+)$/, "da $1"],
     // Settings › Accounts
@@ -597,6 +599,31 @@ export default {
     [/^Tier for (.+)$/, "Livello di $1"],
     [/^Removing (.+)$/, "Rimozione di $1"],
     [/^(\S+) runs on this account too, and pausing here doesn't stop \1\.$/, "$1 gira anche con questo account, e metterlo in pausa qui non ferma $1."],
+    [/^Let agents start on (.+) again$/, "Lascia che gli agenti ricomincino su $1"],
+    [/^Pause (.+): nothing new starts in it until you resume it$/, "Metti in pausa $1: niente di nuovo parte al suo interno finché non lo riprendi"],
+    [/^(.+): waits on you$/, "$1: ti aspetta"],
+    [/^(.+): agents are on it now$/, "$1: ci sono agenti al lavoro ora"],
+    [/^New agents wait for the usage limit until (.+)$/, "I nuovi agenti aspettano il limite di utilizzo fino alle $1"],
+    [/^· also on (.+)$/, "· anche su $1"],
+    [/^([\d.,\s]+) today · ([\d.,\s]+) this week$/, "$1 oggi · $2 questa settimana"],
+    [/^All ([\d.,\s]+) in All agents$/, "Tutti i $1 in Tutti gli agenti"],
+    [/^([\d.,\s]+) housekeeping runs? left out here$/, (_, n) => n === "1" ? "1 attività di manutenzione non mostrata qui" : `${n} attività di manutenzione non mostrate qui`],
+    [/^Week of (.+)$/, "Settimana del $1"],
+    [/^([A-Z][\w.-]*(?: [\d.]+)?) resets (.+?)(?:, in (\S+?))?(; .+ agents wait, other models keep working)?$/, (_, m, w, d, x) => `${m}: si azzera ${rsAt(w)}` + (d ? `, tra ${d}` : "") + (x ? `; gli agenti ${m} aspettano, gli altri modelli continuano a lavorare` : "")],
+    [/^(.+) weekly use$/, "Uso settimanale di $1"],
+    [/^(\d+)% of the week used, new agents stop at (\d+)%$/, (_, a, b) => `${a}% della settimana usato, i nuovi agenti si fermano ${alPc(b)}`],
+    [/^New agents stop at (\d+)% of an account's week unless it has its own line\.$/, (_, a) => `I nuovi agenti si fermano ${alPc(a)} della settimana di un account, a meno che l'account non abbia una propria linea di arresto.`],
+    [/^(\d+)% in use$/, "$1% in uso"],
+    [/^(\d+)% in use of (\d+) cores$/, "$1% in uso di $2 core"],
+    [/^([\d.,\s]+ [GTM]B) of ([\d.,\s]+ [GTM]B) in use$/, "$1 di $2 in uso"],
+    [/^Disk (?!space$|full$|usage$)(\S+)$/, "Disco $1"],
+    [/^(\d+)% busy, (.+?) of (.+?) memory(?: \((.+)\))?$/, (_, p, a, b, n) => `occupata ${alPc(p)}, ${a} di ${b} di memoria` + (n ? ` (${n})` : "")],
+    [/^([\d.,\s]+) cores · (.+)$/, "$1 core · $2"],
+    [/^(running|waiting) for (\d\S*(?: \d\S*)?)$/, (_, w, d) => (w === "running" ? "in corso" : "in attesa") + ` da ${d}`],
+    [/^([\d.,\s]+) changes?, (\d+) due$/, (_, n, d) => n + (n === "1" ? " modifica" : " modifiche") + `, ${d} da giudicare`],
+    [/^revisit day (\S+) has passed$/, "il giorno di verifica $1 è passato"],
+    [/^([\d.,\s]+) measures?, from the last snapshot$/, "$1 misure, dall'ultima istantanea"],
+    [/^Every measure from `hive progress`, the last (?:1d|day) against the (?:1d|day) before(, from the last snapshot \(the live read failed\))?\. Lower is better where it says so\.$/, (_, s) => "Tutte le misure di `hive progress`, l'ultimo giorno rispetto a quello prima" + (s ? ", dall'ultima istantanea (la lettura dal vivo non è riuscita)" : "") + ". Dove è indicato, meno è meglio."],
     [/^Pause (.+): nothing new in it starts; what is running is asked to stop$/, "Metti in pausa $1: niente di nuovo parte al suo interno; a ciò che è in corso viene chiesto di fermarsi"],
     [/^Pause (.+)$/, "Metti in pausa $1"],
     [/^Stop point for (.+)$/, "Punto di arresto di $1"],

@@ -12,7 +12,7 @@ const AGO = "(just now|\\d+(?:[.,]\\d)?[smhd] ago)";
 const RETRY = { "no connection to Claude": "Claude에 연결할 수 없음", "the machine restarted": "머신이 다시 시작됨", "went silent with nothing running": "실행 중인 것 없이 응답이 끊김",
   "ended before it finished": "완료 전에 종료됨", "reached its budget or turn limit": "예산 또는 턴 한도에 도달함", "the machine ran out of memory and killed it": "컴퓨터의 메모리가 부족해 강제 종료되었습니다", "killed by a signal the starter didn't send": "스타터가 보내지 않은 신호로 종료됨", "ended mid-turn, most likely killed": "턴 도중에 종료됨, 강제 종료된 것으로 보임", "its login needs signing in again": "로그인을 다시 해야 함" };
 const THEN = ", 그 후 사용자의 메시지를 읽습니다";
-const LABEL = { "Asked": "요청", "Asked earlier": "이전 요청", "Earlier": "이전", "Later": "나중", "Not needed": "불필요" };
+const LABEL = { "Asked": "요청", "Asked earlier": "이전 요청", "Earlier": "이전", "Later": "나중에", "Not needed": "불필요" };
 const LIMIT = { "Weekly": "주간", "5-hour": "5시간" };
 const WHAT = { data: "데이터를", timeline: "타임라인을", map: "지도를" };
 // the words a part of a line can be, found in the table below or here
@@ -54,7 +54,7 @@ export default {
   "It reads your message then.": "그 후 사용자의 메시지를 읽습니다.",
   "ran into a problem; a message makes it try again": "문제가 발생했습니다. 메시지를 보내면 다시 시도합니다",
   "You put this off": "나중으로 미뤘습니다",
-  "In Stuff to address": "「처리할 일」에 있습니다",
+  "In Stuff to address": "「처리할 항목」에 있습니다",
   "You said it isn't needed": "불필요하다고 지정했습니다",
   "Show all of it": "전체 표시",
   "Hide the summary": "요약 숨기기",
@@ -437,7 +437,7 @@ export default {
   "another board": "다른 보드",
   "a board": "보드",
   "Turn on the switch to let it run. It runs every step itself; the switch stays on for the agents' next runs on this board until you turn it off.": "스위치를 켜서 실행하게 하세요. 모든 단계를 스스로 수행하며, 끄기 전까지 이 보드에서 에이전트의 다음 실행에도 스위치가 켜진 상태로 유지됩니다.",
-  "waiting for you": "사용자를 기다리는 중",
+  "waiting for you": "나를 기다리는 중",
   "may need you": "사용자가 필요할 수 있음",
   "Off: turn on to let it run": "꺼짐: 켜면 실행할 수 있습니다",
   "Remote boards": "원격 보드",

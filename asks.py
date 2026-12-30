@@ -491,8 +491,15 @@ def cmd_own(a):
     # was handed on three times in a day and each time went back to the agent posting in the old thread (12-22..23, thread 11100224b64b).
     if (th := getattr(a, "thread", None)) and not any(th in (p.get("thread"), p.get("id")) for p in board()): sys.exit(f"no thread {th} on the board: nothing changed")
     if not after and ledger().get(a.id, {}).get("after"): after = "none"   # owned again with no date: the old date no longer holds
-    r = set_status(a.id, "owned", owner=a.owner or me(), evidence=a.evidence, why=a.why, after=after, thread=th)
+    r = set_status(a.id, "owned", owner=a.owner or me(), evidence=a.evidence, why=a.why, after=after, thread=th, ends=None)   # what a hold waited for goes with the hold: four asks in work still said they waited for a file sent three days before
     print(f"{a.id}: owned by {r['owner']}" + (f", now in thread {th}" if th else "") + (f", not before {after}" if after and after != "none" else ""))
+def cmd_ladder(a):
+    """Name the ladder that carries an ask: the watchdog wakes no owner for it while that ladder moves (watchdog.ladder_moves). Its state stays as it is."""
+    if a.id not in ledger(): sys.exit(f"no entry {a.id}")
+    if a.project != "none" and not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", a.project): sys.exit(f"give the project's folder name under ~/projects, or none, not {a.project}")
+    if a.project != "none" and not (HOME / "projects" / a.project / "goals.md").is_file(): sys.exit(f"no ladder: ~/projects/{a.project}/goals.md isn't there. Nothing changed")
+    append(LEDGER, {"id": a.id, "at": iso(), "by": me(), "ladder": a.project})
+    print(f"{a.id}: no ladder carries it" if a.project == "none" else f"{a.id}: carried by ~/projects/{a.project}/goals.md. While a rung there is ticked every 48 h, nobody is woken for it")
 def by_post(items, pid):
     """The open asks a board post made, for `done` given the post's id instead of the ask's (bench k1-close-ask)."""
     return [k for k, e in items.items() if e.get("post") == pid and e.get("status") not in CLOSED]
@@ -678,6 +685,25 @@ def left_hands(n):
     h = n.get("hands"); h = " ".join(h.split()).strip(" .") if isinstance(h, str) else ""
     return f"other:{h[:190].rstrip()}" if len(h) > 7 and h.lower() not in ("null", "none", "n/a") else None
 
+ONE_JOB = re.compile(r"w[0-9a-f]{4}")   # a reviewer or warden: a fresh agent for each job
+ASKED_REVIEW = re.compile(r"@(?:reviewer|warden)\b", re.I)
+CODE_BY = re.compile(r"\bby `(a[0-9a-f]{4})`")
+
+def left_owner(p, posts):
+    """Who a leftover belongs to: the agent that said it. A reviewer's goes to the last agent that asked for the review in that thread, or the one
+    author its post names, or None (open): it does one job, and the watchdog wakes no reviewer, so work under its name lay still. Of its 12
+    leftovers from 11-06 to 12-30 it finished none; others finished 5, and in 4 of those it was the agent that had asked."""
+    me = str(p.get("from") or "")
+    if not ONE_JOB.fullmatch(me): return p.get("from")
+    th = p.get("thread") or p["id"]; asker = None
+    for q in posts:
+        if q.get("id") == p["id"]: break
+        if (q.get("thread") or q.get("id")) != th or not re.fullmatch(r"a[0-9a-f]{4}", str(q.get("from") or "")): continue
+        words = re.sub(r"```.*?```|`[^`]*`", "", str(q.get("text") or ""), flags=re.S)
+        if ASKED_REVIEW.search(words) or re.search(rf"@{me}\b", words): asker = q["from"]
+    by = set(CODE_BY.findall(str(p.get("text") or "")))
+    return asker or (by.pop() if len(by) == 1 else None)
+
 def cmd_leftovers(a):
     """File what agents' posts say is left undone (kind leftover): the person's asks come from extract, these from the agents' own words."""
     posts = board()
@@ -703,10 +729,11 @@ def cmd_leftovers(a):
             if not n.get("ask"): continue
             p = by_id.get(n.get("post")) or b[-1]
             rec = {"id": next_id(items), "at": iso(), "by": "leftovers", "post": p["id"], "when": p.get("at"), "thread": p.get("thread") or p["id"],
-                   "ask": n["ask"].strip()[:300], "kind": "leftover", "status": "owned", "owner": p.get("from"), "said_by": p.get("from")}  # the agent that said it is left owns it, so it isn't an orphan the keeper must find
+                   "ask": n["ask"].strip()[:300], "kind": "leftover", "status": "owned", "owner": left_owner(p, posts), "said_by": p.get("from")}  # the agent that said it is left owns it, so it isn't an orphan the keeper must find; a reviewer's: left_owner
+            if not rec["owner"]: rec["status"] = "open"; rec.pop("owner")
             if after := left_after(n, p): rec["after"] = after
             if hands := left_hands(n):   # no agent can do it: waking its owner every day only got it held or dropped by hand (about 15 of 445 in the two weeks to 12-27)
-                rec.update(status="held", ends=hands, why="needs somebody's hands on the real thing, or their own sign-in or payment; no agent can do it"); rec.pop("owner")
+                rec.update(status="held", ends=hands, why="needs somebody's hands on the real thing, or their own sign-in or payment; no agent can do it"); rec.pop("owner", None)
             append_new(rec); items[rec["id"]] = rec; added += 1; print("+ " + fmt(rec))
         save_cursor(left_at=b[-1]["at"], left_post=b[-1]["id"], left_run=iso())
     if not a.dry: print(f"{added} leftovers filed from {len(todo)} posts, ${cost:.2f}")
@@ -1217,6 +1244,7 @@ def main(argv=None):
     p = sp.add_parser("about", help="what the person has asked for about one thing, finished or not"); p.add_argument("words", nargs="+"); p.add_argument("--all", action="store_true", help=f"every row, not the first {ABOUT_ROWS}"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_about)
     p = sp.add_parser("add"); p.add_argument("--post", required=True); p.add_argument("--ask", required=True); p.add_argument("--kind", default="ask", choices=("ask", "direction")); p.add_argument("--thread"); p.set_defaults(f=cmd_add)
     p = sp.add_parser("own"); p.add_argument("id"); p.add_argument("--owner"); p.add_argument("--evidence", help="the post that shows it is agent work"); p.add_argument("--why"); p.add_argument("--after", help="the work can't start before this date (YYYY-MM-DD or YYYY-MM-DDTHH:MMZ): no check or wake until then"); p.add_argument("--thread", help="the thread the work is in, when it isn't the one the ask was made in"); p.set_defaults(f=cmd_own)
+    p = sp.add_parser("ladder", help="which project's ladder carries this ask (none: no ladder)"); p.add_argument("id"); p.add_argument("project"); p.set_defaults(f=cmd_ladder)
     p = sp.add_parser("done"); p.add_argument("id", nargs="+"); p.add_argument("--evidence"); p.add_argument("--why", default=""); p.add_argument("--left", help="a step still owed by the person: gets its own row"); p.set_defaults(f=cmd_closes)
     for name, f in (("hold", cmd_hold), ("person", cmd_person), ("drop", cmd_drop), ("reopen", cmd_reopen)):
         p = sp.add_parser(name); p.add_argument("id"); p.add_argument("--why", default=""); p.set_defaults(f=f)

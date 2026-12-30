@@ -9944,7 +9944,8 @@ class SignIn:
                 if self.proc is not proc or self.st["state"] == "cancelled": continue
                 if url and self.st["state"] == "starting": self.st.update(url=url[0], state="waiting")
                 if not self.sent: since = len(seen)
-                elif (new := self.plain(seen[since:])) and "test run on" not in new and re.search(r"(?i)invalid|error|expired", new):   # it takes another code
+                elif len(re.findall(r"Paste ?code ?here", self.plain(seen))) > self.st["refused"] + 1 or (
+                        (new := self.plain(seen[since:])) and "test run on" not in new and "Couldn't log in" not in new and re.search(r"(?i)invalid|error|expired", new)):   # it asks again, whatever words it says no in
                     self.sent, since = False, len(seen); self.st.update(state="waiting", refused=self.st["refused"] + 1)
         try: proc.wait(10 if time.time() < end else 0)
         except subprocess.TimeoutExpired:
@@ -9957,6 +9958,7 @@ class SignIn:
             res = {"state": "failed", "why": "That account is already one of this Hive's Claude logins, so nothing changed. To use another one, start again and sign in with that one." if "is already login" in out
                    else "Claude signed in, but a test run on it failed, so nothing changed. Try again in a few minutes." if "test run on" in out
                    else "The sign-in worked, but your agents couldn't be moved to it, so nothing changed for them. Try again." if "Nothing changed for your agents" in out
+                   else "Claude didn't take that code, so nothing changed. Start again to get a new one." if "code wasn't accepted" in out
                    else "The sign-in ran out of time, so nothing changed. Try again." if time.time() >= end
                    else "The sign-in didn't finish, so nothing changed. Try again."}
         try: os.close(fd)

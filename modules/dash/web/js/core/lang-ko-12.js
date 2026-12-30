@@ -399,6 +399,8 @@ const SELF = {
   "Fold it back to one line": "한 줄로 접기",
   "Hide the sidebar": "사이드바 숨기기",
   "Keep the sidebar open": "사이드바 열어 두기",
+  "Hide the sidebar (Ctrl+\\)": "사이드바 숨기기 (Ctrl+\\)",
+  "Keep the sidebar open (Ctrl+\\). It also opens when the pointer reaches the left edge.": "사이드바 열어 두기 (Ctrl+\\). 포인터가 왼쪽 가장자리에 닿아도 열립니다.",
   "Model calls": "모델 호출",
   "New chat": "새 채팅",
   "No module brings a page yet.": "아직 페이지를 제공하는 모듈이 없습니다.",

@@ -1,14 +1,14 @@
 // pt: what waits on you, split into Blocked on you and Your thoughts wanted (views/yours.js, ui/looka.js, k3403), and a chat moved
 // from Other into a focus (views/comms.js noteMoves, k3404). Exact English keys.
 const SELF = {
-  "Blocked on you": "Bloqueado por você",
-  "blocked on you": "bloqueado por você",
-  "Search what is blocked on you": "Buscar no que está bloqueado por você",
+  "Blocked on you": "Depende de você",
+  "blocked on you": "depende de você",
+  "Search what is blocked on you": "Buscar no que depende de você",
   "Search this list": "Buscar nesta lista",
   "Your thoughts wanted": "Querem sua opinião",
   "Thoughts": "Opiniões",
   "Moved here": "Movido para cá",
-  "Nothing is blocked on you.": "Nada está bloqueado por você.",
+  "Nothing is blocked on you.": "Nada depende de você agora.",
   "No agent is asking for your thoughts.": "Nenhum agente está pedindo sua opinião.",
   "Pin, move, archive": "Fixar, mover, arquivar",
   "Work that can't go on until you act": "Trabalho que não pode seguir até você agir",
@@ -82,7 +82,7 @@ const SELF = {
   "This chat: where it stands, what is new and its files": "Esta conversa: em que pé está, o que há de novo e seus arquivos",
   "Laying out the pages…": "A montar as páginas…",
   "Your requests on hold": "Seus pedidos em espera",
-  "Nothing new is blocked on you": "Nada novo está bloqueado por você",
+  "Nothing new is blocked on you": "Nada novo depende de você",
   "1 wants your thoughts": "1 quer a sua opinião",
   // a part of the board, or the project list, that didn't load (views/comms.js PART, oldCards; views/yours.js; ui/shell.js olderBand), R9-7
   "Nothing in the messages that loaded. The older ones are missing.": "Nada nas mensagens carregadas. Faltam as mais antigas.",

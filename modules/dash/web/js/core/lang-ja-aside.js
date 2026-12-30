@@ -1,6 +1,6 @@
 // ja: asks folded as probably not theirs now, or taken as one already put away (core/needs.js laterSays, views/yours.js, model.js OFF_COUNT). Exact English keys.
 const SELF = {
-  "Probably not yours now": "今はあなたの対応が不要と思われるもの",
+  "Probably not yours now": "今はあなたの番ではなさそうなもの",
   "Not in the count. Each says why; Show again keeps it on your list.": "件数に含まれません。それぞれに理由があります。「再表示」でリストに残せます。",
   "Show again": "再表示",
   "Looks done or past": "完了または期限切れのようです",
@@ -9,7 +9,7 @@ const SELF = {
   "Same as another one here": "ここにある別の依頼と同じです",
   "Folded": "折りたたみ",
   "Your requests": "あなたの依頼",
-  "Put aside": "保留にしたもの",
+  "Put aside": "脇に置いたもの",
   "Decided for you (open the thread and reply to reverse one)": "代わりに決定したこと(取り消すには会話を開いて返信)",
   "· an older question here is still open": "· 以前の質問がまだ残っています",
   "It looked like it isn't yours to do now": "今はあなたの対応が不要に見えました",

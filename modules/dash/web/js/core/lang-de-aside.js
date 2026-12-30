@@ -8,7 +8,7 @@ const SELF = {
   "Nothing waits on it": "Nichts hängt davon ab",
   "Same as another one here": "Gleich wie eine andere hier",
   "Folded": "Eingeklappt",
-  "Your requests": "Deine Aufträge",
+  "Your requests": "Deine Anfragen",
   "Put aside": "Beiseitegelegt",
   "Decided for you (open the thread and reply to reverse one)": "Für dich entschieden (öffne die Unterhaltung und antworte, um etwas zu ändern)",
   "· an older question here is still open": "· eine ältere Frage hier ist noch offen",

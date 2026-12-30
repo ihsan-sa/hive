@@ -120,7 +120,7 @@ export default {
   "not done": "non fatto",
   "posted nothing": "non ha pubblicato nulla",
   "no reply needed": "nessuna risposta necessaria",
-  "hit a usage limit": "fermato a un limite d'uso",
+  "hit a usage limit": "limite di utilizzo raggiunto",
   "on hold": "in sospeso",
   "in queue": "in coda",
   "job ok": "lavoro ok",

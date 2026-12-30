@@ -2,10 +2,11 @@
 // Two levels. Normal: look around; a press can only follow a link, choose a view option or close something, so nothing in the hive can change.
 // Full control: armed on purpose (hold SHIFT + BEAT FX ON/OFF), drops by itself. Adds kill, tier, pause and every button on the page.
 // What the server allows (can()) still decides: full control unlocks the deck, not the server. Each change goes through the same confirm window as the mouse.
-import { h } from "../core/dom.js";
+import { h, tr } from "../core/dom.js";
 import { S, can, subscribe } from "../core/store.js";
 import { agentStatus, agentThread, fresh7 as weekly, threadTitle } from "../core/model.js";
 import { go, parse } from "../core/router.js";
+import { cycleTheme, getTheme, THEMES } from "../core/theme.js";
 import { askKill, askPause, askTier } from "../actions.js";
 import { closePanel, openPanel, panelOpen } from "../ui/panel.js";
 import { singleOpen, toggleSingle, leaveSingle, sendSingle } from "./single.js";
@@ -18,10 +19,11 @@ export const D = {
   armed: false, armedAt: 0, last: 0, log: [], touched: null, pageOf: { 1: "hotcue", 2: "hotcue" }, tourLeds: null,
 };
 const decode = decoder(), lit = new Map(), watchers = new Set(), logWatchers = new Set();
-let views = [], sel = null, selKey = null, keepTimer = 0, ledTimer = 0, blink = false, blinkTimer = 0, holdTimer = 0, idleTimer = 0, jogs = { 1: 0, 2: 0 }, raf = 0, hudTimer = 0, unsub = null;
+let views = [], moved = () => null, sel = null, selKey = null, keepTimer = 0, ledTimer = 0, blink = false, blinkTimer = 0, holdTimer = 0, idleTimer = 0, jogs = { 1: 0, 2: 0 }, raf = 0, hudTimer = 0, unsub = null;
 
 export const supported = () => !!navigator.requestMIDIAccess;
-export const setViews = v => { views = v; };
+/** moved(id): in the app's new look some pages open inside the Hive page. It gives the part of the Hive page that shows page `id`, or nothing. */
+export const setViews = (v, m) => { views = v; if (m) moved = m; };
 export const tabs = () => shownViews();
 /** The tour sees each message first and can keep it from the page: { before(e) -> false to drop, after(e) }. */
 let tour = null;
@@ -30,7 +32,26 @@ export const setTour = t => { tour = t; lights(); };
 export const watch = fn => (watchers.add(fn), () => watchers.delete(fn));
 export const watchLog = fn => (logWatchers.add(fn), () => logWatchers.delete(fn));
 const changed = () => { for (const f of watchers) f(); };
-const shownViews = () => views.filter(v => (typeof v.tab === "function" ? v.tab() : v.tab));
+/** The pages the pads and ◀ ▶ go through. Two that open the same part of the Hive page count once. */
+function shownViews() {
+  const parts = new Set();
+  return views.filter(v => {
+    const part = moved(v.id);
+    if (!(typeof v.tab === "function" ? v.tab() : v.tab) || parts.has(part)) return false;
+    if (part) parts.add(part);
+    return true;
+  });
+}
+/** Which of them is open, or -1. */
+function openAt(tabs) {
+  const { id, arg } = parse(), i = id === "now" && arg ? tabs.findIndex(t => moved(t.id) === arg) : -1;
+  return i < 0 ? tabs.findIndex(t => t.id === id) : i;
+}
+/** A page's name, as the page itself shows it. */
+function nameOf(t) {
+  const part = moved(t.id), hive = views.find(v => v.id === "now"), name = (part && hive.title(part)) || t.label;
+  return typeof name === "function" ? name() : name;
+}
 /** Single screen, for the deck's EXIT button. display: where its messages go while it's open; leaving: what EXIT does on a TV page opened by its address. */
 let display = null, leaving = null;
 export const setDisplay = (fn, out) => { display = fn; leaving = out; };
@@ -40,7 +61,7 @@ const dialog = () => document.querySelector("dialog[open]");
 // ---- the small text that says what a control just did ----
 const hud = h("div", { class: "deck-hud", role: "status" }), cursor = h("div", { class: "deck-cursor", "aria-hidden": "true" });
 function say(text, { tone, keep } = {}) {
-  hud.textContent = text; tone ? hud.setAttribute("data-tone", tone) : hud.removeAttribute("data-tone");
+  hud.textContent = tr(text); tone ? hud.setAttribute("data-tone", tone) : hud.removeAttribute("data-tone");
   (dialog() || document.body).append(hud); hud.hidden = false;
   clearTimeout(hudTimer); if (!keep) hudTimer = setTimeout(() => { hud.hidden = true; }, 2200);
 }
@@ -109,10 +130,12 @@ export function disarm(why) { D.armed = false; clearInterval(idleTimer); dropSel
 const LOOK = 'a[href^="#"], .seg button, summary, [role="tab"]';
 const FULL = LOOK + ', button, a.btn, input[type="checkbox"], input[type="radio"]';
 const notHere = e => e.closest(".copy, .deck-page-raw");
+/** The new look keeps a hidden sidebar on the page. It has a size, but nothing in it can be seen, so the cursor and the jogs pass it by. */
+const shown = e => getComputedStyle(e).visibility !== "hidden";
 function targets() {
   const root = panelOpen() ? document.querySelector(".panel") : document.getElementById("main");
   if (!root) return [];
-  return [...root.querySelectorAll(D.armed ? FULL : LOOK)].filter(e => { if (notHere(e) || e.disabled) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+  return [...root.querySelectorAll(D.armed ? FULL : LOOK)].filter(e => { if (notHere(e) || e.disabled) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && shown(e); });
 }
 const keyOf = e => e.getAttribute("href") || e.getAttribute("data-key") || e.getAttribute("aria-label") || e.textContent.trim().slice(0, 40);
 function resolve(list) {
@@ -134,7 +157,7 @@ function follow() {
   requestAnimationFrame(follow);
   const v = jogs[1], w = jogs[2]; jogs = { 1: 0, 2: 0 };
   if (v) scrollBy_(1, v); if (w) scrollBy_(2, w);
-  const on = sel && sel.isConnected && sel.offsetParent !== null && !dialog() ? sel.getBoundingClientRect() : null;
+  const on = sel && sel.isConnected && sel.offsetParent !== null && shown(sel) && !dialog() ? sel.getBoundingClientRect() : null;
   cursor.hidden = !on;
   if (on) { const z = parseFloat(document.documentElement.style.zoom) || 1, st = cursor.style, p = 3; // TEMPO zooms the root, which scales the frame's own numbers too
     st.left = on.left / z - p + "px"; st.top = on.top / z - p + "px"; st.width = on.width / z + 2 * p + "px"; st.height = on.height / z + 2 * p + "px"; }
@@ -156,7 +179,7 @@ function picked() {
 function scrollers() {
   const main = document.getElementById("main"); if (!main) return [];
   const out = [];
-  for (const e of main.querySelectorAll("*")) { if (e.clientHeight < 80 || e.scrollHeight <= e.clientHeight + 4) continue; const o = getComputedStyle(e).overflowY; if (o === "auto" || o === "scroll") out.push(e); if (out.length > 12) break; }
+  for (const e of main.querySelectorAll("*")) { if (e.clientHeight < 80 || e.scrollHeight <= e.clientHeight + 4) continue; const o = getComputedStyle(e).overflowY; if ((o === "auto" || o === "scroll") && shown(e)) out.push(e); if (out.length > 12) break; }
   return out.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
 }
 function scrollBy_(deck, px) {
@@ -228,7 +251,7 @@ function act(e) {
     case "cue": if (e.on) back(); return;
     case "callPrev": case "callNext": {
       if (!e.on) return;
-      const tabs = shownViews(), i = tabs.findIndex(t => t.id === parse().id), n = tabs[(i + (e.c === "callNext" ? 1 : -1) + tabs.length) % tabs.length];
+      const tabs = shownViews(), i = openAt(tabs), n = tabs[(e.c === "callNext" ? i + 1 : (i < 0 ? 0 : i) - 1 + tabs.length) % tabs.length];
       if (panelOpen()) closePanel();
       return go(n.id);
     }
@@ -238,7 +261,7 @@ function act(e) {
       if (PAGES.includes(e.mode)) D.pageOf[e.deck] = e.mode;
       const page = Math.max(0, PAGES.indexOf(e.mode)), at = page * 8 + e.i;
       if (e.deck === 1) {
-        if (!e.shift) { const t = shownViews()[at]; if (!t) return say(`No view on pad ${e.i + 1}`); if (panelOpen()) closePanel(); go(t.id); return say(t.label); }
+        if (!e.shift) { const t = shownViews()[at]; if (!t) return say(`No view on pad ${e.i + 1}`); if (panelOpen()) closePanel(); go(t.id); return say(nameOf(t)); }
         const l = ((S.usage && S.usage.logins) || [])[at];
         if (!l) return say(`No account on pad ${e.i + 1}`);
         if (need("limits", (l.paused ? "Resuming " : "Pausing ") + l.name)) askPause(S.usage, l);
@@ -268,13 +291,15 @@ function act(e) {
     case "play": if (e.on && !(deck.play && deck.play())) { scrollTo(0, 0); for (const s of scrollers()) s.scrollTop = 0; } return;
     case "sync": if (e.on && deck.fit) deck.fit(); return;
     case "headCue": if (e.on && deck.toggle) deck.toggle(); return;
-    case "fxSelect": if (e.on) document.querySelector(".theme")?.click(); return;
+    case "fxSelect": if (e.on) { cycleTheme(); changed(); say(`Colour theme: ${THEMES.find(t => t[0] === getTheme())[1]}`); } return;
     case "tempo":
       if (e.deck === 1) { if (deck.window) deck.window(e.v); return; }
-      document.documentElement.style.zoom = String(Math.round(Math.pow(2, (e.v - .5) * 1.4) * 100) / 100); return;
+      pageSize(String(Math.round(Math.pow(2, (e.v - .5) * 1.4) * 100) / 100)); return;
     case "crossfader": if (deck.scrub) deck.scrub(e.v); return;
   }
 }
+/** The size of the whole page: "" puts it back. Zoom scales a height of 100dvh too, so look-a.css divides by --page-zoom to fill the window and no more. */
+export function pageSize(z) { const s = document.documentElement.style; s.zoom = z; s.setProperty("--page-zoom", z); }
 function back() {
   if (panelOpen()) return closePanel();
   if (sel) { sel = null; selKey = null; return; }
@@ -305,10 +330,10 @@ function led(status, note, on) { const k = status << 8 | note; if (D.tourLeds &&
 function lights() {
   if (D.state !== "on" || !D.output || document.hidden) return;
   const page = d => Math.max(0, PAGES.indexOf(D.pageOf[d]));
-  const tabs = shownViews(), ids = parse().id, agents = runningAgents();
+  const tabs = shownViews(), open = tabs[openAt(tabs)], agents = runningAgents();
   for (let i = 0; i < 8; i++) {
     const t = tabs[page(1) * 8 + i], a = agents[page(2) * 8 + i];
-    led(...LED.pad(1, D.pageOf[1], i), t && t.id === ids);
+    led(...LED.pad(1, D.pageOf[1], i), t && t === open);
     const st = a && agentStatus(a.name).key;
     led(...LED.pad(2, D.pageOf[2], i), a && (st === "stuck" ? blink : true));
   }
@@ -323,18 +348,18 @@ function lights() {
 export const MAP = [
   ["browse", "BROWSE, turn", "Move the cursor over links and view options. With SHIFT: 5 at a time.", "Also lands on every button on the page"],
   ["browsePress", "BROWSE, press", "Open what the cursor is on. An agent opens in the side panel. With SHIFT: back.", "Presses the button under the cursor; anything that changes the hive opens its confirm window"],
-  ["load", "LOAD 1 / LOAD 2", "Open the picked agent or thread as a full page / open its thread in Comms", ""],
-  ["pad", "Left pads", "Views, in tab order. Other pad-mode buttons are more pages.", "SHIFT + pad: pause or resume that account"],
+  ["load", "LOAD 1 / LOAD 2", "Open the picked agent or thread as a full page / open its thread in Chat", ""],
+  ["pad", "Left pads", "Views. Other pad-mode buttons are more pages.", "SHIFT + pad: pause or resume that account"],
   ["pad", "Right pads", "Running agents, oldest first: opens the side panel. Lit: running. Blinking: stuck. Other pad-mode buttons: agents 9 to 32.", "SHIFT + pad: kill that agent"],
-  ["jog", "Jog wheels", "Scroll. Left: the page, or the left pane where the page itself doesn't scroll. Right: the side panel, else the right pane, else the page. Side ring and SHIFT go faster. Mesh: left scrubs replay, right zooms. Timeline: left pans, right zooms.", ""],
+  ["jog", "Jog wheels", "Scroll. Left: the page, or the left pane where the page itself doesn't scroll. Right: the side panel, else the right pane, else the page. Side ring and SHIFT go faster. Lineage: left scrubs replay, right zooms. Timeline: left pans, right zooms.", ""],
   ["reloop", "RELOOP/EXIT", "Single screen in full screen, and back. The browser wants one click for full screen unless it already fills the screen (F11). There: TEMPO right sizes, BROWSE walks the links, jogs and crossfader work the Timeline and Mesh tiles, pads and ◀ ▶ come back to the dashboard.", ""],
   ["cue", "CUE", "Back: closes the panel, drops the cursor, then the browser's Back. In a window: Cancel.", ""],
   ["callPrev", "CUE/LOOP CALL ◀ ▶", "Previous / next view", ""],
-  ["play", "PLAY", "Top of the page. Mesh: replay on and off. Timeline: follow now.", "In a window: hold 1.2 s to confirm, code filled in for you"],
-  ["sync", "BEAT SYNC", "Mesh and Timeline: fit", ""],
-  ["headCue", "Headphone CUE", "Mesh and Timeline: active only, on and off", ""],
-  ["tempo", "TEMPO sliders", "Left: time window on Mesh and Timeline. Right: page size, middle is 100%.", ""],
-  ["crossfader", "Crossfader", "Mesh: replay position. Far right is live.", ""],
+  ["play", "PLAY", "Top of the page. Lineage: replay on and off. Timeline: follow now.", "In a window: hold 1.2 s to confirm, code filled in for you"],
+  ["sync", "BEAT SYNC", "Lineage and Timeline: fit", ""],
+  ["headCue", "Headphone CUE", "Lineage and Timeline: active only, on and off", ""],
+  ["tempo", "TEMPO sliders", "Left: time window on Lineage and Timeline. Right: page size, middle is 100%.", ""],
+  ["crossfader", "Crossfader", "Lineage: replay position. Far right is live.", ""],
   ["fxSelect", "BEAT FX SELECT", "Colour theme", ""],
   ["loopIn", "LOOP IN", "", "Kill the picked agent (confirm window)"],
   ["loopOut", "LOOP OUT", "", "Change the picked thread's tier (confirm window)"],

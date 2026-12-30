@@ -98,8 +98,9 @@ export default {
   "pick the project to move them to": "옮길 프로젝트를 고르세요",
   "the machine": "머신",
   "tick at least one track or chat": "트랙이나 채팅을 하나 이상 선택하세요",
-  "· waiting for you": "· 사용자를 기다리는 중",
+  "· waiting for you": "· 나를 기다리는 중",
   "API prices, not billed": "API 요금 기준, 청구되지 않음",
+  "· process gone": "· 프로세스가 사라짐",
   "Agents counts the agents started in the span. Tokens and cost count all the work finished in it, also by agents that started earlier, at API list prices; nobody is billed this. Time adds up every run, so two agents at once count twice.": "‘에이전트’는 그 기간에 시작한 에이전트 수입니다. 토큰과 비용은 그 기간에 끝난 모든 작업을 세며, 더 일찍 시작한 에이전트의 작업도 포함합니다. API 정가 기준이며 아무에게도 청구되지 않습니다. 시간은 모든 실행을 더한 값이라 두 에이전트가 동시에 일하면 두 번 셉니다.",
   __patterns: [[/^(\$[\d.,\s]+) today$/, "오늘 $1"]],
 };

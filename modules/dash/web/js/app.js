@@ -197,7 +197,7 @@ import { agentHoverInit } from "./ui/agentHover.js"; agentHoverInit();
 import { popupKeys } from "./ui/popup.js"; popupKeys();
 import { backCloses } from "./ui/backclose.js"; backCloses();
 delegate(document); dropFiles(document);
-setViews(views); initSwitcher(views); watch(() => schedule(false)); offerDeckTour(); resume();
+setViews(views, id => (lookA() && S.app.app ? RETIRED_A[id] : null)); initSwitcher(views); watch(() => schedule(false)); offerDeckTour(); resume();
 // The classic scrollbar's width on this browser and zoom, for the top bar on pages with no window scrollbar (base.css).
 const measureBar = () => { const d = document.createElement("div"); d.style.cssText = "position:absolute;top:-200px;width:100px;height:100px;overflow:scroll;visibility:hidden"; document.body.append(d); document.documentElement.style.setProperty("--sbw", d.offsetWidth - d.clientWidth + "px"); d.remove(); };
 measureBar(); addEventListener("resize", measureBar);

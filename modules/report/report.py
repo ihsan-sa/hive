@@ -4,7 +4,7 @@
 Reads `share` ({"failures": bool, "usage": bool}) from settings.json. failures, which also carries the check-in, is on by
 default and can be turned off. Both false (or no settings.json) means nothing is read, queued or sent. Every report that
 leaves is first written byte-for-byte to reports/sent/, and `hive-report show`
-prints it. Commands: status | send [--dry-run] | send-setup [--dry-run] | show [N] | question | bundle [--yes] | pack [--yes] | issue TITLE [--submit] <body on stdin> | feedback <JSON on stdin>
+prints it. Commands: status | send [--dry-run] [--timer] | send-setup [--dry-run] | show [N] | question | bundle [--yes] | pack [--yes] | issue TITLE [--submit] <body on stdin> | feedback <JSON on stdin>
 | upstream draft --repo OWNER/NAME TITLE <gap on stdin> | contribute TITLE [--commit SHA | --diff FILE] <what and why on stdin> | drafts | github | approve ID | discard ID
 
 `share.github` (off unless the person ticks it, at setup or in Settings) lets this Hive use the person's own logged-in `gh`:
@@ -57,7 +57,17 @@ def want_github():
     try: return (json.load(open(settings_path())).get("share") or {}).get("github") is True
     except (OSError, ValueError, AttributeError): return False
 
-DEFAULTS_VERSION, BEAT_EVERY = 1, 23 * 3600   # 23h on a 6h timer comes out at one check-in a day
+DEFAULTS_VERSION, SEND_EVERY = 1, 6 * 3600   # the timer looks every 15 min and `send --timer` keeps to this, so a laptop on for an hour a day is heard from too
+
+def timer_due(st):
+    """Whether a run the timer started has anything to do: 6 h since the last one by the wall clock, which goes on while a machine sleeps (a timer's
+    own count of hours stops then, so a laptop used part of the day skipped whole days), or a report still waiting because the network wasn't up yet."""
+    return not 0 <= time.time() - st.get("ran", 0) < SEND_EVERY or bool(url() and pending())
+
+def beat_due(st):
+    """One check-in a UTC day. A clock that was once set ahead doesn't hold it back."""
+    day = lambda t: time.strftime("%Y-%m-%d", time.gmtime(t))
+    return day(st.get("beat", 0)) != day(time.time())
 
 def apply_defaults():
     """Once only: a Hive from before failures and the check-in were on by default gets them on (the person's call, post 11031858ae74).
@@ -562,16 +572,17 @@ def send_setup(dry=False):
     if code not in (400, 411, 413, 415): os.remove(name)  # not reached: no copy of what didn't leave
     return "setup step %s not sent (%s); tried again next run" % (step, code or "no answer")
 
-def send(dry=False):
+def send(dry=False, timer=False):
     su = send_setup(dry)                                  # before the setup and sharing gates: its own consent
-    return (su + "\n" if su else "") + send_reports(dry)
+    return (su + "\n" if su else "") + send_reports(dry, timer)
 
-def send_reports(dry=False):
+def send_reports(dry=False, timer=False):
     if not dry: apply_defaults()
     if setup_pending(): return "setup isn't finished; nothing read or sent"
     wf, wu = load_share(); wg = want_github()
     if not (wf or wu or wg): return "sharing is off; nothing read or sent"
     st = installed_state()
+    if timer and not timer_due(st): return "nothing due yet"
     new, off = build(st, wf or wg, wu)
     if wf or wg: new += unit_failures(st)
     own = [r for r in new if side(r) == "hive"] if wf else []   # the check's answer only travels with shared failures
@@ -585,12 +596,12 @@ def send_reports(dry=False):
     if wu and not st.get("hello"):                    # the first send after opting in says so, with counts of nothing, so a quiet Hive can be told from a broken route
         r = base(st, "usage"); r.update(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), message="sharing is on", usage={"runs": 0}); new.insert(0, r); st["hello"] = True
     q = [r for r in pending() if r["type"] in ("failure", "heartbeat") and wf or (r["type"] == "usage" and wu)] + new
-    if wf and time.time() - st.get("beat", 0) >= BEAT_EVERY:
+    if wf and beat_due(st):
         r = base(st, "heartbeat"); r["agent_started"] = agent_started(st); r["at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         q = [x for x in q if x["type"] != "heartbeat"] + [r]; st["beat"] = time.time()   # a check-in that waited offline is replaced, and goes last so the cap can't drop it
     if len(q) > MAX_PER_RUN: q = q[-MAX_PER_RUN:]
     if dry: return "would send %d report(s):\n" % len(q) + "\n".join(json.dumps(r) for r in q) + ("\n" + github(st, fails, dry=True) if wg else "")
-    st["offset"] = off; save_state(st); keep(q)
+    st["offset"] = off; st["ran"] = time.time(); save_state(st); keep(q)
     sent = refused = 0; run = time.strftime("%y%m%d-%H%M%S"); os.makedirs(os.path.join(rdir(), "sent"), exist_ok=True)
     for i, r in enumerate(q):
         body = json.dumps(r, sort_keys=True).encode()
@@ -1122,7 +1133,7 @@ def send_draft(repo, p, st):
 def main(a):
     cmd = a[0] if a else "status"
     if cmd == "question": print(question())
-    elif cmd == "send": print(send("--dry-run" in a))
+    elif cmd == "send": print(send("--dry-run" in a, "--timer" in a))
     elif cmd == "send-setup": print(send_setup("--dry-run" in a) or "no setup step to tell")
     elif cmd == "bundle": print(bundle("--yes" in a))
     elif cmd == "pack": print(pack("--yes" in a))

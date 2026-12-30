@@ -1024,6 +1024,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
       }
       if (Number.isFinite(end) && x - end > 60) pts[0] = [end + 20, y];
     }
+    pts[0] = tickSpot(...pts[0], own, m.avoid);
   }
   let fit = !!m.anchor, hits = null, aim = rect;   // fitted round something found (words or the person's ink): pad it; else draw as written
   const gap = rect && !m.exact && !m.anchor && (k === "circle" || k === "box") ? blankAim(rect, own) : null;
@@ -1440,6 +1441,35 @@ export function circuits(marks) {
   });
   return out;
 }
+/** The points of a tick drawn at (x, y), under 3 units apart along the two bends of checkP: no line crosses it unseen. */
+const tickPts = (x, y, s = 1.25) => [[[-9, -2], [-5, 2], [-2, 8], 7], [[-2, 8], [5, -8], [16, -16], 17]].flatMap(([a, b, c, n]) => Array.from({ length: n }, (_, i) => i / (n - 1)).map(t => [0, 1].map(i => (i ? y : x) + s * ((1 - t) ** 2 * a[i] + 2 * t * (1 - t) * b[i] + t * t * c[i]))));
+/** Is the point within g of the line a, b to c, d? */
+const nearSeg = (x, y, [a, b, c, d], g) => { const u = c - a, v = d - b, L = u * u + v * v, t = L ? Math.max(0, Math.min(1, ((x - a) * u + (y - b) * v) / L)) : 0; return (x - a - t * u) ** 2 + (y - b - t * v) ** 2 < g * g; };
+/** Is this stroke a line of a drawing (a wire, an axis, a fraction's bar)? Long, and not wound about like a joined-up word. */
+const isLine = b => Math.max(b.w, b.h) > 45 && b.p.reduce((s, q, i) => s + (i ? Math.hypot(q[0] - b.p[i - 1][0], q[1] - b.p[i - 1][1]) : 0), 0) < 1.5 * Math.hypot(b.w, b.h);
+/** Where a tick aimed at (x, y) is drawn: there, unless it would lie on a line of the person's ink (a highlighter doesn't count) or on
+ *  a note (notes: their boxes). Then the nearest clear place within 40 units, right before left. On writing (short strokes, and
+ *  joined-up words) it stays in its row, for by the row above or below it would be about that one; off a long line of a drawing or a note
+ *  alone it may go up or down too, 20 at most. None clear: where it was aimed. On 30 Dec a tick on R_E ran across the resistor's lead, one by H(s) across the wire into it, one across the tutor's own note. */
+export function tickSpot(x, y, own, notes = []) {
+  const R = 40, V = 20, G = 5, x0 = x - 12 - R - G, x1 = x + 20 + R + G, y0 = y - 20 - V - G, y1 = y + 10 + V + G;
+  const by = notes.filter(b => b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0), near = [];
+  for (const b of own) if (b.p && !b.hl && b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0) { const line = isLine(b); for (let i = 0; i < b.p.length; i++) {
+    const [a, c] = b.p[i ? i - 1 : 0], [d, e] = b.p[i];
+    if (Math.min(a, d) < x1 && Math.max(a, d) > x0 && Math.min(c, e) < y1 && Math.max(c, e) > y0) near.push([a, c, d, e, line]);
+  } }
+  if (!near.length && !by.length) return [x, y];
+  const T = tickPts(x, y);
+  const hits = (dx, dy, g) => { const l = x + dx - 12 - g, r = x + dx + 20 + g, t = y + dy - 20 - g, u = y + dy + 10 + g;
+    return n => (n[0] < r || n[2] < r) && (n[0] > l || n[2] > l) && (n[1] < u || n[3] < u) && (n[1] > t || n[3] > t) && T.some(q => nearSeg(q[0] + dx, q[1] + dy, n, g)); };
+  const noted = (dx, dy, g) => by.some(b => T.some(q => q[0] + dx > b.x - g && q[0] + dx < b.x + b.w + g && q[1] + dy > b.y - g && q[1] + dy < b.y + b.h + g));
+  const clear = (dx, dy, g) => !noted(dx, dy, g) && !near.some(hits(dx, dy, g));
+  if (clear(0, 0, 2.4)) return [x, y];
+  const v = near.filter(hits(0, 0, 2.4)).every(n => n[4]) ? V : 0;
+  const to = []; for (let dx = -R; dx <= R; dx += 4) for (let dy = -v; dy <= v; dy += 4) if ((dx || dy) && Math.hypot(dx, dy) <= R && y + dy > 21 && x + dx > 12 && x + dx < W - 21) to.push([Math.hypot(dx < 0 ? dx * 1.4 : dx, dy * 2), dx, dy]);
+  const c = to.sort((a, b) => a[0] - b[0]).find(([, dx, dy]) => clear(dx, dy, G));
+  return c ? [x + c[1], y + c[2]] : [x, y];
+}
 /** Where the first thing a note's box b runs into ends, going down: notes already placed, or the person's strokes sent before it
  *  (a point of the stroke inside the box, not just its corners), or their pictures (anywhere on one). null: nothing there.
  *  pics false: pictures don't count (a mark's label stays by its mark, which may be on a picture). */
@@ -1463,7 +1493,10 @@ export function clearLabel(b, notes, ink, n, up = 0) {
   if (low(0, 0) == null) { for (let dx = 0; dx <= 10 && b.x + dx + b.w <= W - 4; dx += 2) if (low(dx, 0, 8) == null) return { dx, dy: 0 }; return { dx: 0, dy: 0 }; }
   let dy = 0;
   for (let k = 0, l; k < 40 && (l = low(0, dy)) != null; k++) dy = l + 6 - b.y;
-  if (dy <= n * (up ? .5 : 2)) return { dx: 0, dy };
+  if (dy <= n * (up ? .5 : 2)) {   // lower down it can be glued to a word there ("R_Ewrong terminal", 30 Dec): a little to the right again
+    if (dy) for (let dx = 0; dx <= 10 && b.x + dx + b.w <= W - 4; dx += 2) if (low(dx, dy, 8) == null) return { dx, dy };
+    return { dx: 0, dy };
+  }
   for (const y of up ? [-up, 0] : [0]) for (let dx = 4; dx <= 260 && b.x + dx + b.w <= W - 4; dx += 4) if (low(dx, y, 8) == null) return { dx, dy: y };
   return { dx: 0, dy };
 }

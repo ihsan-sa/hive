@@ -206,10 +206,23 @@ def matter(line):
     out = HOW.sub(" ", f"{ask} {rest}" if dates else line)
     return out if STEP_WORD.search(out.lower()) else line
 
+CHOOSE = re.compile(r"^[ \t]*(`{3,})[ \t]*choose\b[^\n]*\n(.*?)^[ \t]*\1", re.S | re.M)
+
+def card_words(text):
+    """The words of the questions a post's question cards ask ("? Build the practice copy?"), empty with no card."""
+    asked = " ".join(ln.strip() for m in CHOOSE.finditer(text) for ln in m[2].split("\n") if ln.strip().startswith("?"))
+    return frozenset(w for w in STEP_WORD.findall(asked.lower()) if w not in GLUE)
+
+def two_cards(a, b):
+    """Whether two posts' cards ask different questions. "pick one by 6 January, else ..." stood for "pick one by 30 December, else ..." though one asked about old pages and the
+    other about a practice copy, so the older question left the list unanswered (12281427a323)."""
+    return bool(a and b) and len(a & b) < 0.5 * min(len(a), len(b))
+
 def restates(old, new):
     """Whether one line stands for both: they share enough words, and neither names something (a part, a person, a number) where the other names something else. old and new are
-    (line, its post's yes lines). Never two approvals of different lines."""
-    (a, yes_a), (b, yes_b) = old, new
+    (line, its post's yes lines, the words its cards ask). Never two approvals of different lines, nor two cards with different questions."""
+    (a, yes_a, card_a), (b, yes_b, card_b) = old, new
+    if two_cards(card_a, card_b): return False
     if yes_a and yes_b and yes_a[0] != yes_b[0]: return False
     a, b = matter(a), matter(b)
     A, B = ({w for w in STEP_WORD.findall(t.lower()) if w not in GLUE} for t in (a, b))
@@ -270,27 +283,27 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
                 if premise_covers(pg, who, r["from"], {str(items[k].get("owner") or "").lower() for k in r["asks"]}, set(r["asks"]) | {str(r["post"])}): r.setdefault("gone", p.get("id"))
         found, new = list(FOR_YOU.finditer(body)), []
         ends_asking = not found and "@person" in (p.get("to") or ()) and ASKS.search(body)
-        yes = yes_lines(body) if found or ends_asking else []
+        yes, card = (yes_lines(body), card_words(body)) if found or ends_asking else ([], frozenset())
         for m in found:
             line = " ".join(m[1].split()); nothing = NOTHING.match(line)
-            same = [] if nothing or th in EACH_STANDS else [r for r in before if restates(r["step"], (line, yes))]
+            same = [] if nothing or th in EACH_STANDS else [r for r in before if restates(r["step"], (line, yes, card))]
             for r in before if nothing else same:
                 if r["from"] == who: r["again"] = True
             if nothing: continue
             asks = {k for k in ASK_ID.findall(line) if k in items} | {k for k in links.get(str(p.get("id")), ()) if k in items}
-            r = {"kind": "for_you", "thread": th, "from": who, "at": t, "post": p.get("id"), "text": clip(line, 220), "asks": sorted(asks), "step": (line, yes), "body": " ".join(body.replace("`", " ").split()).lower()}
+            r = {"kind": "for_you", "thread": th, "from": who, "at": t, "post": p.get("id"), "text": clip(line, 220), "asks": sorted(asks), "step": (line, yes, card), "body": " ".join(body.replace("`", " ").split()).lower()}
             if r["text"] != line: r["whole"] = line   # its "by DATE, else ..." stands at the end, past the clip
             rows.append(r); new.append(r); by_post.setdefault(r["post"], []).append(r); asked[th] = (asked[th] if len(new) > 1 else []) + [r, *(o for o in same if one_ask(o, r))]
-        if not new and "@person" in (p.get("to") or ()) and ASKS.search(body): asked[th] = [r for r in before if restates(r["step"], (body, yes))]
+        if not new and "@person" in (p.get("to") or ()) and ASKS.search(body): asked[th] = [r for r in before if restates(r["step"], (body, yes, card))]
         before += new
     if latest_only:
         later = {}
         for r in reversed(rows):
             if r["thread"] in EACH_STANDS: continue
-            w, yes, seen = set(norm(matter(r["step"][0])).split()), r["step"][1], later.setdefault(r["thread"], [])
+            w, yes, card, seen = set(norm(matter(r["step"][0])).split()), *r["step"][1:], later.setdefault(r["thread"], [])
             # two approvals of different lines are two, as in restates: "press Approve on the line below by 30 December" stood under both 12281204925d and 122812045311
-            r["repeat"] = any(len(w & o) / max(1, len(w | o)) > SAME_WORDS and not (yes and y and yes[0] != y[0]) for o, y in seen)
-            seen.append((w, yes))
+            r["repeat"] = any(len(w & o) / max(1, len(w | o)) > SAME_WORDS and not (yes and y and yes[0] != y[0]) and not two_cards(card, c) for o, y, c in seen)
+            seen.append((w, yes, card))
     out, closed, pending = [], closed_for_yous(), pending_approvals()
     for r in rows:
         if str(r["post"]) in pending: r["approval"] = True   # view_rule: a Done bar doesn't answer it

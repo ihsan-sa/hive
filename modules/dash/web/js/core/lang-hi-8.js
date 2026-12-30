@@ -158,6 +158,7 @@ export default {
   "its conversation": "इसकी बातचीत",
   "its name": "इसका नाम",
   "its work moved on": "इसका काम आगे बढ़ गया",
+  "quiet work": "रुका हुआ काम",
   "job failed": "कार्य विफल रहा",
   "last job ended": "पिछला कार्य समाप्त हुआ",
   "no voice:": "आवाज़ नहीं:",

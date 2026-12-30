@@ -947,7 +947,7 @@ function sync(c, ctx) {
           if (!el && i >= 0 && L.all.length - i > C.limit) { C.limit = L.all.length - i + 20; paint(box, ctx); el = box.querySelector(sel); }
           else if (i < 0 && showMask() !== SHOW.ALL && L.src.includes(p)) { setShow(SHOW.ALL, ctx); return; }
         }
-        const held = !el && SH.get(L.th) && SH.get(L.th).wait;   // the messages wait for the one-line rule on a first visit: keep the jump until they are drawn
+        const held = !el && (SH.get(L.th) && SH.get(L.th).wait || box.querySelector(":scope > .cm-held"));   // the messages wait for the one-line rule on a first visit, or for the rest of an old chat's words: keep the jump until they are drawn
         const unread = !p && L.wantTh && (!S.history || postsMissing()) && !(L.hand > L.wantAt);   // a linked message older than the part of the board read first: it lands with the rest, unless the reader has started reading
         if (!held && !unread) { const at = L.placeAt; L.jumpTo = L.placeAt = null; if (el) at && at[1] === id ? settle(box, at) : flash(box, el); }
       }

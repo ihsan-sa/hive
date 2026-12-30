@@ -189,5 +189,4 @@ export default ["% of the week",
 "withdraw standing:",
 "yes yep yeah yup ok okay k sure approve approved approving confirm confirmed agree agreed lgtm proceed go fine good granted",
 "yes, standing:",
-"· also on",
-"· process gone"];
+"· also on"];
