@@ -1,6 +1,6 @@
 # The Windows line's checks before it downloads (core/dist/get.ps1, copied here as precheck-get.ps1 with the site filled in):
 # what Windows really says about virtualization, a stop on a short disk, a stop with virtualization off (the two answers made up,
-# everything else real), then a real install with its disk use, and a rerun the checks must not stop. On an ARM runner WSL 2
+# everything else real), the Ubuntu download with the window closed on it and the line cut, a real install with its disk use, and a rerun the checks must not stop. On an ARM runner WSL 2
 # can't start, so there it reads the words for that. Windows PowerShell on a throwaway machine only.
 $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
 $env:HIVE_REPORT = '0'; $env:HIVE_STEP_URL = 'off'
@@ -30,8 +30,28 @@ if (-not $arm) {
   $t = Run 'virt-off' 'function global:Get-CimInstance { param($ClassName, $ErrorAction) [pscustomobject]@{ HypervisorPresent = $false; VirtualizationFirmwareEnabled = $false } }' 60000
   Check 'virtualization off stops, nothing downloaded' ($t -match 'Virtualization is turned off on this PC' -and -not (Test-Path $image) -and $t -notmatch 'Getting Ubuntu')
 }
+# The Ubuntu file over a bad line: the window closed while it comes, then a rerun whose line is cut (cut-server.py, the real file).
+$chip = if ($arm) { 'arm64' } else { 'amd64' }
+$srv = Start-Process python -ArgumentList '-I', "`"$PSScriptRoot\cut-server.py`"", "`"$w`"", "ubuntu-noble-wsl-$chip-wsl.rootfs.tar.gz" -PassThru -NoNewWindow
+for ($i = 0; $i -lt 240 -and -not (Test-Path "$w\ready"); $i++) { Start-Sleep 1 }
+Check 'the bad line is up' (Test-Path "$w\ready")
+$real = $get; $get = "$w\cut-get.ps1"
+[IO.File]::WriteAllText($get, [IO.File]::ReadAllText($real).Replace('https://cloud-images.ubuntu.com/wsl/releases/24.04/current', 'http://127.0.0.1:8931'), (New-Object Text.UTF8Encoding $true))
+Say "curl: $((& curl.exe --version)[0])"
 $free0 = Free
+$t = Run 'window-closed' '' 25000
+# On a machine without WSL the first run only puts WSL in.
+if ($t -match 'WSL is installed\. Restart') { $t = Run 'window-closed-again' '' 25000 }
+$part = @(Get-ChildItem $image)
+$kept = if ($part.Count) { $part[0].Length } else { 0 }
+Say "kept: $($part.Name) $kept bytes"
+Check 'a closed window leaves the part' ($part.Count -eq 1 -and $part[0].Name -like '*.part' -and $kept -gt 10MB)
 $t = Run 'install' '' 420000
+Get-Content "$w\served.txt" | ForEach-Object { Say "  $_" }
+$served = (Get-Content "$w\served.txt") -join "`n"
+Check 'the rerun carries on from the part' ($t -match 'Carrying on from the last run' -and $served -match "request 2: from $kept,")
+Check 'a cut is said, and the rest is fetched from there' ($t -match 'The connection dropped at \d+ MB' -and $served -match 'request 3: from (\d+),' -and [long]$Matches[1] -gt $kept)
+Check 'the checksum is right and nothing is left over' ($t -notmatch 'checksum|damaged' -and -not (Test-Path $image))
 # The first run may only put WSL in and ask for a restart.
 if ($t -match 'WSL is installed\. Restart') { $free0 = Free; $t = Run 'install-again' '' 420000 }
 Say "disk: used at the most $([math]::Round(($free0 - $script:low) / 1GB, 2)) GB, at the end $([math]::Round(($free0 - (Free)) / 1GB, 2)) GB"

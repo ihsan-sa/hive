@@ -23,6 +23,38 @@ function Install-Hive {
   $log = Join-Path $base $(if ($cmdName -eq 'hive') { 'install.log' } else { "install-$cmdName.log" })
   [IO.File]::WriteAllText($log, '')
 
+  # Downloads $From to $To, going on from what is already there. curl's own --retry starts over, and the curl in Windows 10 doesn't retry a cut
+  # download at all, so the tries are here: it gives up after 6 in a row that brought nothing, about 2 minutes. A line that sends nothing for 30 s counts as cut.
+  function Get-Part([string]$To, [string]$From, [string]$Sum) {
+    $size = { if (Test-Path $To) { (Get-Item $To).Length } else { 0 } }
+    $waits = 2, 5, 15, 30, 60; $dry = 0
+    $had = & $size
+    if ($had -gt 0) {
+      if ((Get-FileHash -Algorithm SHA256 $To).Hash.ToLower() -eq $Sum) { return $true }
+      Say "  Carrying on from the last run, at $([math]::Floor($had / 1MB)) MB"
+    }
+    while ($true) {
+      $http = "$(& curl.exe -fL --progress-bar --connect-timeout 20 --speed-limit 1 --speed-time 30 -C - -w '%{http_code}' -o $To $From)"
+      $code = $LASTEXITCODE
+      if ($code -eq 0) { return $true }
+      $now = & $size
+      # 33: the server can't send the rest of a file. 416: there is no rest, and the sum was wrong (a newer curl calls that done). Both start over.
+      if ($now -gt 0 -and ($code -eq 33 -or $http -eq '416')) { Remove-Item $To; $now = 0; $dry++ }
+      elseif ($now -gt $had) { $dry = 0 } else { $dry++ }
+      $had = $now
+      # 23: it can't write the file. 401 to 404: asking again won't change the answer.
+      if ($code -eq 23 -or $http -match '^40[1-4]$' -or $dry -gt $waits.Count) { break }
+      $wait = $waits[[math]::Max($dry - 1, 0)]
+      Say "  The connection dropped at $([math]::Floor($had / 1MB)) MB. Carrying on in $wait s."
+      Start-Sleep -Seconds $wait
+    }
+    $ui.code = $code
+    if ($code -eq 23) { Say "The download couldn't be saved in $base. Check that the disk isn't full and run this again." }
+    elseif ($had -gt 0) { Say "The download stopped at $([math]::Floor($had / 1MB)) MB. Check your connection and run this again: it carries on from there." }
+    else { Say 'The download failed. Check your connection and run this again.' }
+    return $false
+  }
+
   # Runs a script as root in the Hive system. Base64, so neither Windows nor wsl.exe can mangle its quotes or line ends.
   function Invoke-InHive([string]$Script, [string]$User = 'root') {
     $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Script.Replace("`r", '')))
@@ -55,7 +87,7 @@ function Install-Hive {
       Say "If it's already on (Task Manager, Performance, CPU shows it), run this first: `$env:HIVE_SKIP_VIRT_CHECK = '1'"
       return
     }
-    $needGB = if ("$env:HIVE_MIN_FREE_GB" -match '^\d{1,5}$') { [int]$env:HIVE_MIN_FREE_GB } else { 10 }
+    $needGB = if ("$env:HIVE_MIN_FREE_GB" -match '^\d{1,5}$') { [int]$env:HIVE_MIN_FREE_GB } else { 5 }  # a fresh install took 2.4 GB on Windows Server 2025 (2026-12-30); the rest is room for the first work
     $free = $null; $drive = [IO.Path]::GetPathRoot($base)
     try { $free = (New-Object IO.DriveInfo $drive).AvailableFreeSpace } catch { }
     if ($null -ne $free -and $free -lt $needGB * 1GB) {
@@ -127,12 +159,29 @@ function Install-Hive {
     $image = Join-Path $base $name
     Step 'Getting Ubuntu (about 350 MB)' -NoTick  # curl draws its own bar
     Stage 'ubuntu-download' 'the Ubuntu download failed'
-    & curl.exe -fL --progress-bar -o $image "$url/$name"
-    if ($LASTEXITCODE -ne 0) { $ui.code = $LASTEXITCODE; Say "The download failed. Check your connection and run this again."; return }
-    $sums = @(& curl.exe -fsSL "$url/SHA256SUMS")
-    $want = ($sums | Where-Object { $_ -match [regex]::Escape($name) + '$' } | Select-Object -First 1) -replace '\s.*', ''
-    $got = (Get-FileHash -Algorithm SHA256 $image).Hash.ToLower()
-    if (-not $want -or $want.ToLower() -ne $got) { Stage 'ubuntu-checksum' 'the Ubuntu checksum did not match'; Remove-Item $image; Say "The download doesn't match Ubuntu's checksum, so it was deleted. Run this again."; return }
+    # The sums come first: the unfinished file is named after the one it must have, so a rerun carries on with it, and never with an older image's.
+    $want = ''
+    foreach ($wait in 2, 5, 15, 0) {
+      $sums = @(& curl.exe -fsSL --connect-timeout 20 -m 60 "$url/SHA256SUMS"); $ui.code = $LASTEXITCODE
+      if ($ui.code -eq 0) { break }
+      Start-Sleep -Seconds $wait
+    }
+    if ($ui.code -ne 0) { Say "The download failed. Check your connection and run this again."; return }
+    $want = "$(($sums | Where-Object { $_ -match ('^[0-9a-f]{64}\s.*' + [regex]::Escape($name) + '$') } | Select-Object -First 1) -replace '\s.*', '')".ToLower()
+    if (-not $want) { Stage 'ubuntu-checksum' 'the Ubuntu checksum did not match'; Say "Ubuntu's list of checksums didn't come through, so nothing was downloaded. If this network has a sign-in page, sign in, then run this again."; return }
+    $part = Join-Path $base "$name.$($want.Substring(0, 12)).part"
+    Get-ChildItem $base -Filter 'ubuntu-noble-wsl-*' | Where-Object { $_.FullName -ne $part } | Remove-Item -Force -ErrorAction SilentlyContinue
+    # A part kept from an earlier run may be damaged: then it goes, and the file is fetched whole, once.
+    foreach ($kept in (Test-Path $part), $false) {
+      if (-not (Get-Part $part "$url/$name" $want)) { return }
+      $right = (Get-FileHash -Algorithm SHA256 $part).Hash.ToLower() -eq $want
+      if ($right) { break }
+      Remove-Item $part
+      if (-not $kept) { break }
+      Say "  What the last run left was damaged. Getting it all again."
+    }
+    if (-not $right) { Stage 'ubuntu-checksum' 'the Ubuntu checksum did not match'; Say "The download doesn't match Ubuntu's checksum, so it was deleted. Run this again."; return }
+    Move-Item -Force $part $image
     Show-Line '  Unpacking it'
     Stage 'wsl-import' 'WSL could not create the system'
     $code = Quietly { & wsl.exe --import $distro (Join-Path $base 'system') $image --version 2 }
