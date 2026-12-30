@@ -52,7 +52,10 @@ user --name=person --groups=wheel --plaintext --password=person
 systemctl enable sshd.service
 %end
 KS
-cat /root/ks.cfg | tail -20'
+grep -q "^user --name=person" /root/ks.cfg && echo "answers added"
+# On a live system Anaconda skips a file named with --kickstart (find_kickstart in startup_utils.py). Drop that one condition, here only.
+f=$(python3 -c "import pyanaconda.startup_utils as s; print(s.__file__)"); sed -i "s/if options.ksfile and not options.liveinst:/if options.ksfile:/" "$f"; rm -f "${f%/*}"/__pycache__/startup_utils.*
+grep -n "if options.ksfile:" "$f"'
 timeout 2700 ssh $O -p 2222 root@127.0.0.1 'anaconda --liveinst --cmdline --kickstart=/root/ks.cfg 2>&1; echo "installer ended with $?"' </dev/null > "$W/inst.log"; tail -40 "$W/inst.log"
 if ! grep -q "^installer ended with 0" "$W/inst.log"; then echo "FAILED iso installer"; vm 'tail -60 /tmp/anaconda.log; echo "-- program"; tail -40 /tmp/program.log; echo "-- storage"; tail -20 /tmp/storage.log; ls /tmp; cat /tmp/anaconda-tb-* 2>/dev/null | head -60; df -h; free -m'; exit 1; fi
 echo "-- the partitions it chose:"; vm 'lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTTYPENAME /dev/vda; grep -iE "default_scheme|autopart|/boot" /tmp/storage.log | head -15'

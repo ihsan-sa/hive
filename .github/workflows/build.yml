@@ -374,7 +374,7 @@ jobs:
       - run: for v in 0.3.6 0.3.7; do curl -fsSL --retry 3 -o "$RUNNER_TEMP/$v.rpm" "https://github.com/ihsan-sa/hive/releases/download/app-v$v/Hive-linux-x86_64.rpm"; done
       - name: Bazzite's installer, then the app and an update
         run: sudo HIVE_APP_REAL=1 bash test/isoboot.sh "$RUNNER_TEMP/0.3.6.rpm" "$RUNNER_TEMP/0.3.7.rpm"
-      - run: mkdir -p "$RUNNER_TEMP/o"; sudo cp /var/tmp/isoboot/*.log /var/tmp/isoboot/*.ppm "$RUNNER_TEMP/o/" 2>/dev/null; sudo chmod -R a+rX "$RUNNER_TEMP/o"; ls -l "$RUNNER_TEMP/o"
+      - run: mkdir -p "$RUNNER_TEMP/o"; sudo cp /var/tmp/isoboot/*.log /var/tmp/isoboot/*.ppm "$RUNNER_TEMP/o/" 2>/dev/null || true; sudo chmod -R a+rX "$RUNNER_TEMP/o"; ls -l "$RUNNER_TEMP/o"
         if: always()
       - uses: actions/upload-artifact@v4
         if: always()
