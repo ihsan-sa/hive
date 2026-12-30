@@ -794,8 +794,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [zoe, lukasz]
-        how: [line, app]
+        # [x6] too: the app under the Polish name six times over (run 52835414087 lost its machine there)
+        name: ${{ fromJSON(contains(github.event.head_commit.message, '[x6]') && '["lukasz"]' || '["zoe", "lukasz"]') }}
+        how: ${{ fromJSON(contains(github.event.head_commit.message, '[x6]') && '["app"]' || '["line", "app"]') }}
+        rep: ${{ fromJSON(contains(github.event.head_commit.message, '[x6]') && '[1, 2, 3, 4, 5, 6]' || '[1]') }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -808,7 +810,7 @@ jobs:
         run: ./test/winname.ps1 -Name ${{ matrix.name }} -How ${{ matrix.how }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "winname-${{ matrix.name }}-${{ matrix.how }}", path: test/shots, retention-days: 7, if-no-files-found: ignore }
+        with: { name: "winname-${{ matrix.name }}-${{ matrix.how }}-${{ matrix.rep }}", path: test/shots, retention-days: 7, if-no-files-found: ignore }
   # Only test/e2e.js up to the one-time link step, 15 fresh starts on each machine with the link 20 times in each: for a commit with [pin only] in its message.
   pinloop:
     if: ${{ contains(github.event.head_commit.message, '[pin only]') }}
