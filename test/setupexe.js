@@ -28,7 +28,7 @@ if ((newer && (!fs.existsSync(newer) || !newVersion)) || (newest && (!newer || !
 // failure here, so errors are silenced and the exit is 0; anything PowerShell itself cannot run still shows its stderr.
 const ps = cmd => {
   try {
-    return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'SilentlyContinue'; ${cmd}; exit 0`], { encoding: 'utf8', timeout: 180000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'SilentlyContinue'; [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; ${cmd}; exit 0`], { encoding: 'utf8', timeout: 180000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   } catch (err) { throw new Error(`PowerShell failed (${err.status}): ${(err.stderr || '').toString().trim().slice(0, 800) || err.message.slice(0, 300)}`); }
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -77,8 +77,9 @@ const entry = () => {
   const e = JSON.parse(out);
   return Array.isArray(e) ? e : [e];
 };
+// Read from a copy in TEMP: WScript.Shell reads nothing from a path with letters outside the PC's code page (a Polish user name).
 const links = () => {
-  const out = ps(`$s = New-Object -ComObject WScript.Shell; @(foreach ($p in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Hive.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Hive.lnk'))) { if (Test-Path -LiteralPath $p) { $l = $s.CreateShortcut($p); [pscustomobject]@{ Path = $p; Target = $l.TargetPath; Args = $l.Arguments } } }) | ConvertTo-Json -Compress`);
+  const out = ps(`$s = New-Object -ComObject WScript.Shell; @(foreach ($p in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Hive.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Hive.lnk'))) { if (Test-Path -LiteralPath $p) { $c = Join-Path $env:TEMP 'hive-read.lnk'; Copy-Item -LiteralPath $p $c -Force; $l = $s.CreateShortcut($c); [pscustomobject]@{ Path = $p; Target = $l.TargetPath; Args = $l.Arguments } } }) | ConvertTo-Json -Compress`);
   if (!out) return [];
   const l = JSON.parse(out);
   return Array.isArray(l) ? l : [l];
