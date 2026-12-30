@@ -85,11 +85,34 @@ function wordRows(c) {
   return [{ k: "Product description", v: desc }, { k: "Ships to", v: s.shipTo, open: 1 }, { k: "The agent's note to the factory, in plain words", v: (c.options || {}).asks, open: 1 }, { k: "Note to the factory", v: s.remark },
     { k: "About the program, for the factory's engineer", v: (((c.options || {}).program || {}).how || []).join(" ") }].filter(r => r.v);
 }
+// Where the owner orders by hand: each file and choice in the order the shop's pages ask for them, in the shop's own words (jlc-cart's cart_fill.mjs uploads and presses the same ones). The shop's page is in English, so its words stay as they are.
+function handRows(c) {
+  const o = c.options || {}, s = c.said || {}, both = o.side === "Both", desc = Array.isArray(s.desc) ? s.desc.join(" / ") : s.desc, row = (k, name, v, before, after) => {
+    if (!v) return null;
+    const said = h("span", { translate: "no" }, name ? [name, ": ", h("b", null, String(v))] : v);
+    return { k, v: before || after ? h("span", null, before ? [before, h("br")] : null, said, after ? [h("br"), after] : null) : said };
+  };
+  return [
+    { k: "The board's files", v: "Upload gerber.zip at the top of the page, and wait until the page shows the board's size." },
+    row("Boards", "PCB Qty", o.qty), row("Surface finish", "Surface Finish", o.finish), row("Inner copper", "Inner Copper Weight", o.inner),
+    row("Stackup", "Layer Stackup", o.stackup, h("span", { translate: "no" }, "Specify Stackup", ": ", h("b", null, "Yes")), "If a window opens, pick it there and press Confirm."),   // the shop shows its layups only after that Yes
+    row("Via covering", "Via Covering", o.via), row("Smallest via", "Min via hole size/diameter", o.minVia), row("Note to the factory", "PCB Remark", s.remark, null, "If you don't see it, open Advanced Options."),
+    { k: "Assembly", v: "Turn on PCB Assembly. More choices open below it." }, row("Kind of assembly", "PCBA Type", o.type), row("Parts go on", "Assembly Side", both ? "Both Sides" : o.type === "Economic" ? `${o.side} Side` : o.side), row("Assembled", "PCBA Qty", o.pcbaQty),
+    row("Program file", "Function test", (o.program || {}).file && "Yes", null, "Then upload program.zip in that same row. The program, a picture of the board and how to load it are all in there. If you don't see the row, open the Advanced Options under PCB Assembly."),
+    { k: "The parts' files", v: "Press NEXT until the page asks for two files. Put bom.csv in the first box and cpl.csv in the second. Then press Process BOM & CPL." },
+    row("Parts to leave unticked", "", (o.dnp || []).join(", "), null, "The page lists the parts next. Take the tick off these. If it asks about them, press Do not place."), row("Product description", "", desc, null, "The last page before the cart asks for this."),
+  ].filter(Boolean);
+}
+/** The packed order's own files, one press each: /api/orders/file in dash.py hands over only the package this card shows. */
+const packFiles = o => ["gerber.zip", "bom.csv", "cpl.csv", ...(((o.cart.options || {}).program || {}).file ? ["program.zip"] : [])].map(f => h("a", { class: "btn", "data-size": "s", href: "/api/orders/file?" + new URLSearchParams({ id: o.id, pack: o.cart.pack, file: f }), download: f }, h("span", null, "Save"), " ", h("span", { translate: "no" }, f)));
+const byHand = o => section({ title: "How to order it at the shop", key: "cart-hand", level: "3" }, h("div", { class: "cart-said" },
+  plain("You order this one by hand. Save these files first. The list below says where each one goes."), h("div", { class: "frow", "data-key": "cart-files" }, packFiles(o)),
+  plain("Then open the shop and do this from top to bottom. Leave everything else there as it is. The agent picked this for your board. If you're not sure about something, ask the agent before you pay."), defs(handRows(o.cart))));
 /** Open: what the owner can judge. Closed: the factory's own words, which filled the card with terms a first owner didn't know (owner test, run 5). */
-function words(o) {
+function words(o, hand) {
   const c = o.cart, all = wordRows(c), asks = all.filter(r => r.open), rows = all.filter(r => !asks.includes(r)), deep = factRows(c).filter(r => r.deep);
   return [asks.length ? h("div", { class: "cart-said", "data-key": "cart-asks" }, defs(asks)) : null,
-    rows.length || deep.length ? section({ fold: true, key: "cart-said-" + o.id, title: "What the factory gets, in its own terms" }, h("div", { class: "cart-said" },
+    hand ? byHand(o) : rows.length || deep.length ? section({ fold: true, key: "cart-said-" + o.id, title: "What the factory gets, in its own terms" }, h("div", { class: "cart-said" },
       rows.length ? plain("The agent wrote the notes and picked the choices. They go to the factory with your order. If you know one is wrong, don't pay, and tell the agent. If you can't tell, ask the agent.") : null, defs([...rows, ...deep]))) : null];
 }
 
@@ -220,6 +243,7 @@ export function cartBlock(o, v, shop, reload) {
   const bake = maybe && r.baking ? plain("Some parts soak up damp from the air, and that can break them when they're soldered. So the factory dries them in an oven first, called baking, and charges for it. The cart's total may leave that out.", "cart-bake") : null, billed = bake ? plain(BILLED, "cart-billed") : null;   // the filled cart says its own, under its total
   const failed = r.state === "failed" ? line(WHY[r.code] || "The cart wasn't filled. Something went wrong on this computer.", "bad", "cart-failed") : null;
   const files = takeFiles(o);   // the 3D files its words name: only where the owner orders by hand
+  const hand = !!(V.why && shop && !(c.old && r.state !== "running"));
   let step;
   if (c.old && r.state !== "running") step = [line(c.old === "gone" ? "The app can't find the board this order was made from, so it can't tell if the files are still right. Ask the agent to prepare the order again." : WHY.design, "warn", "cart-old"), maybe ? line("The older board may already be in your cart. Take it out there before you pay.", "warn", "cart-old-in") : null,
     h("div", { class: "frow" }, talk(o), maybe ? pays(V.url, null) : null)];
@@ -236,7 +260,7 @@ export function cartBlock(o, v, shop, reload) {
     failed || inCart || !((c.options || {}).program || {}).file ? null : plain("The program file tells the board what to do. It goes to the factory with the order. The cart's total doesn't include putting it on the boards. The factory tells you that price later.", "cart-then"),
     h("div", { class: "frow" }, again(failed ? "Try again" : "Fill my cart"), maybe ? pays(V.url, null) : null)];
   return h("div", { class: "order-cart", "data-key": "cart-" + o.id },
-    defs(factRows(c).filter(r => !r.deep)), factNotes(c), words(o),
+    defs(factRows(c).filter(r => !r.deep || hand && r.k === "Layers")), factNotes(c), words(o, hand),
     h("div", { class: "cart-do", "data-key": "cart-do" }, step, maybe && r.state !== "filled" && !c.old ? program(o) : null,
       mine && P.err && !c.old ? line(cap(P.err) + ".", "bad", "cart-err") : null,
       V.busy === "fill" && r.state !== "running" && !V.why ? plain("Another cart is being filled now.", "cart-other") : null,

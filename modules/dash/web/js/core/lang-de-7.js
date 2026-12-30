@@ -152,6 +152,8 @@ export default {
   "Run this page from a DDJ-FLX4": "Bediene diese Seite mit einem DDJ-FLX4",
   "not counted": "nicht gezählt",
   "Problems the person saw first": "Probleme, die die Person zuerst sah",
+  "Posts asking how work is going": "Nachrichten, die nach dem Stand fragen",
+  "From post to finished work, median min": "Von der Nachricht bis zur fertigen Arbeit, Median min",
   "Reply to the person, median s": "Antwort an die Person, Median s",
   "Reply to the person, p90 s": "Antwort an die Person, p90 s",
   "Watchdog trips": "Watchdog-Auslösungen",

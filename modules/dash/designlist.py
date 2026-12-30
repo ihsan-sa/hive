@@ -203,7 +203,8 @@ def group(paths, names=lambda ps: {}):
         for x, ps in zip(xs, w):
             q = min((p for p in reversed(ps) if n[p] < len(xs)), key=lambda p: n[p], default=None)
             if not q:
-                if x["home"]: x["in"] = _nice(x["home"].rsplit("/", 1)[-1])   # none of its own: the folder it is in
+                if x["home"]:   # none that names a design: the folder it is in, or if that one is a gds/ or so, one the others aren't in (release/gds beside gds)
+                    fs = x["home"].split("/"); x["in"] = _nice(fs[-1] if fs[-1].lower() not in PLAIN else next((p for p in reversed(fs) if _nice(p).lower() != x["name"].lower() and not any(p in y["home"].split("/") for y in xs if y is not x)), fs[-1]))
                 continue
             full = x["home"].split("/"); i = full.index(q)
             if SHORT.fullmatch(q) and i: q = f"{full[i - 1]}/{q}"   # release/tt, not tt
@@ -768,7 +769,7 @@ def _versions(x, fam, src, merged, idx, blobs):
         if have: put(have, t, name, draft, last, saved, back)
     for v in vs.values():   # every file of that version, to say which drawings and results it has
         w = v["where"][0] if v["where"] else None; v["has"] = merged[3] if w is None else {**idx[w][0], **idx[w][1]}
-    out = sorted((v for v in vs.values() if v["main"]), key=lambda v: (v["t"], v["merged"], not v["draft"]), reverse=True)
+    out = sorted((v for v in vs.values() if v["main"]), key=lambda v: (v["t"], v["saved"], v["merged"], not v["draft"]), reverse=True)   # saved: a sheet that both have can be the newest file of each, and the board under it later in one
     m = next((v for v in out if v["merged"]), None)
     if m and out[0] is not m and out[0]["t"] < time.time() - STALE: out.remove(m); out.insert(0, m)
     return out
@@ -890,23 +891,25 @@ def read(name):
             if not fam: raise D.Gone("no such project")
         repo = bool(fam["repos"]); trees = fam["trees"]; src, mg, idx, blobs, merged, lost, paths, alone = _gather(fam)
         paths = {p for p in paths if D.ALLOWED(("projects", *p.split("/")))}   # before they are grouped: a design's own files aren't named after a hidden one
-        out, tries, way, folds, whole = [], {}, {}, {}, {}; found = group(sorted(paths), _names(fam, src, merged, idx)); later = {x["of"]: x for x in found if x["fold"] and x.get("latest")}
-        alone = {p for p in alone if D.ALLOWED(("projects", *p.split("/")))}; mixed = group(sorted(paths | alone)) if alone else []; called = {x["main"]: x["name"] for x in mixed}; again = {x["main"] for x in mixed if x["fold"] and (not x["main"].endswith("_pcb") or str(x.get("of")).endswith("_pcb"))}   # a try at a committed design (route_finish/) is no design of its own; the first layout of one is
+        out, tries, way, folds, whole, chips = [], {}, {}, {}, {}, {}; found = group(sorted(paths), _names(fam, src, merged, idx)); later = {x["of"]: x for x in found if x["fold"] and x.get("latest")}
+        alone = {p for p in alone if D.ALLOWED(("projects", *p.split("/")))}; mixed = group(sorted(paths | alone)) if alone else []; called = {x["main"]: x for x in mixed}; again = {x["main"] for x in mixed if x["fold"] and (not x["main"].endswith("_pcb") or str(x.get("of")).endswith("_pcb"))}   # a try at a committed design (route_finish/) is no design of its own; the first layout of one is
         for x in group(sorted(alone)):
-            if not x["fold"] and x["main"] not in again: found.append({**x, "name": called.get(x["main"], x["name"]) + " layout" * (x["main"].endswith(".kicad_pcb") and x["main"][:-10] + ".kicad_sch" in paths), "in": "never committed"})
+            if not x["fold"] and x["main"] not in again: found.append({**x, "name": (y := called.get(x["main"], x))["name"] + " layout" * (x["main"].endswith(".kicad_pcb") and x["main"][:-10] + ".kicad_sch" in paths), "in": f"{y['in']}, never committed" if y.get("in") else "never committed"})
         for x in found:
             if x["fold"] and x.get("of"): tries[x["of"]] = tries.get(x["of"], 0) + 1; folds.update(dict.fromkeys(x["files"], x["of"])); x["kind"] == "board" and x["main"].endswith("_pcb") and whole.setdefault(x["of"], []).append(x); continue
             if x["fold"] and not x.get("way"): tries[None] = tries.get(None, 0) + 1; continue
             vs = _versions(x, fam, src, merged, idx, blobs)
             if not vs: continue
+            if x["kind"] == "chip" and not x["fold"]: chips[x["main"]] = vs[0]["files"][x["main"]]
             if x["fold"]: way.setdefault(x["way"], []).append((vs[0]["t"], x, vs))   # nothing but trials so far: the newest stands for the design
             elif (y := later.get(x["main"])) and (ys := _versions(y, fam, src, merged, idx, blobs)): out.append(_pair(name, x, vs, y, ys, mg, fam, blobs))
             else: out.append(_design(name, x, vs, mg, fam))
         made = tuple(d["home"] + "/" for d in out if d.get("guide", {}).get("only") and d["main"] not in alone); out = [d for d in out if not (made and d["kind"] == "cad" and d["home"].startswith(made))]   # what a guide's model is put together from
         for w, xs in way.items():
-            t, x, vs = max(xs, key=lambda r: r[0]); tries[x["main"]] = len(xs) - 1
+            t, x, vs = max(xs, key=lambda r: r[0]); tries[x["main"]] = len(xs) - 1; chips[x["main"]] = vs[0]["files"][x["main"]]
             ps = w.split("/"); n = len(ps) > 1 and ps[-1].lower() in SIDE and ps[-2] + " " or ""   # pll digital
             out.append(_design(name, {**x, "name": _nice(n + ps[-1])}, vs, mg, fam))
+        known = {b for p, b in chips.items() if p not in alone}; out = [d for d in out if d["main"] not in alone or chips.get(d["main"]) not in known]   # a chip put out for release and never committed, byte for byte the run it came from: that one has its row
         for d in out: of = folds.get(d["main"]); d["trials"] = tries[of] - 1 if of else tries.get(d["main"], 0)   # of: the one in latest/ is the design now, and no trial
         for d in out:
             own = {d["main"], *d.get("beside", ())}; xs = [x for x in whole.get(folds.get(d["main"], d["main"]), ()) if x["main"] not in own] if d["main"].endswith("_pcb") else []

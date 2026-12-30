@@ -40,6 +40,7 @@ export default {
   "Can't reach the Hive. Trying again…": "Hive तक नहीं पहुँच पा रहे। फिर से कोशिश कर रहे हैं…",
   "That question didn't get through. Please ask it again.": "यह सवाल नहीं पहुँचा। कृपया इसे फिर से पूछें।",
   "The call isn't on yet": "कॉल अभी शुरू नहीं हुई",
+  "Asked something? Tap Look now to send it.": "कुछ पूछा? भेजने के लिए अभी देखें दबाएँ।",
   "Type to the tutor": "ट्यूटर को लिखें",
   "What you and the tutor said": "आपने और ट्यूटर ने क्या कहा",
 };

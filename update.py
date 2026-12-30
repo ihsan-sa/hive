@@ -205,13 +205,21 @@ def healthy():
 TIMERS = ("hive-update.timer", "hive-progress.timer", "hive-asks.timer", "hive-outcomes.timer", "hive-remind.timer", "hive-rollup.timer")
 PROBES = (["focus", "json"], ["asks", "list"], ["waits"], ["stalled"])
 
+def left_off(u):
+    """Whether someone switched this timer off after install.sh turned it on (hive-timers-on lists those): install.sh leaves it off, so it's no fault here.
+    `disable` takes a linked timer's file away too (not-found) until the next update puts it back (linked, or disabled where it's a copy). No answer at all isn't a yes: the bus may be down."""
+    try:
+        if u not in (HOME / ".config/systemd/user/hive-timers-on").read_text().split(): return False
+        return subprocess.run(["systemctl", "--user", "is-enabled", u], capture_output=True, text=True, timeout=60, env=run_dir()).stdout.strip() in ("linked", "disabled", "not-found")
+    except (OSError, subprocess.TimeoutExpired): return False
+
 def selfcheck():
     """After an update, a check that costs no model use (the person, 2026-11-08, post 1108182587f3: an agent checking every update
-    would be too expensive): the timers are on, config.json and settings.json read and have what the Hive promises (work kept moving,
+    would be too expensive): the timers are on but for any someone switched off, config.json and settings.json read and have what the Hive promises (work kept moving,
     stray work sorted into foci, an autonomy level), and the commands the keeper and the sorting pass rely on run. [] when all is well;
     otherwise the problems, and the caller starts an agent on them."""
     bad, tidy = [], (CORE / "tidy.py").exists()
-    if SYSTEMD: bad += [f"{u} isn't active" for u in TIMERS if (CORE / u).exists() and systemctl("is-active", "--quiet", u)]
+    if SYSTEMD: bad += [f"{u} isn't active" for u in TIMERS if (CORE / u).exists() and systemctl("is-active", "--quiet", u) and not left_off(u)]
     try:
         c = json.loads((CORE / "config.json").read_text())
         if tidy and not c.get("tidy_every_s"): bad.append("tidy_every_s is off in ~/core/config.json, so stray conversations never get sorted into foci")

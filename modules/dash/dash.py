@@ -5033,7 +5033,13 @@ def call_chat(limit=60, window=3_000_000):
     return {"posts": out[-limit:]}
 
 def usage_since(v, q):
-    """/api/usage, whole or, with ?since=V&epoch=E from this run of the dash, only the files that changed after V (delta: true)."""
+    """/api/usage, whole or, with ?since=V&epoch=E from this run of the dash, only the files that changed after V (delta: true).
+    ?brief=1: only what js/core/runout.js reads to say when the plans run out, for a page that shows just that. No files, and each plan's readings
+    of the last 9 hours: the pace is the last 6 hours', counted back from a reading up to half an hour old, and a wrong reading shows as one within 2."""
+    if (q.get("brief") or [""])[0] == "1":
+        t = time.time() - 9 * 3600; keep = ("name", "plan", "paused", "stop", "weekly", "resets", "read_at", "limits")
+        return {"stop_pct": v.get("stop_pct"), "login_order": v.get("login_order"),
+                "logins": [{**{k: l.get(k) for k in keep}, "series": [r for r in l.get("series") or [] if r[0] > t]} for l in v.get("logins") or []]}
     since, ep = (q.get("since") or [""])[0], (q.get("epoch") or [""])[0]
     if not since.isdigit() or ep != v.get("epoch"): return v
     n = int(since)
@@ -5218,6 +5224,7 @@ POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/share-pa
 LOCAL_ONLY = {"/api/access", "/api/settings", "/api/import", "/api/mcp-url", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/phone-tailnet", "/api/share-funnel"}  # who may do what is never changed from outside, whatever outside.can says
 
 GET_CAP["/api/tip"] = "read"
+GET_CAP["/api/orders/file"] = "logins"   # a packed order's own files (CartRun.file), checked again in do_GET
 GET_CAP["/api/old-parts"] = "read"
 GET_CAP["/api/sheets"] = "read"   # SheetIndex: the whiteboards here, for the Hive Board iPad app
 POST_CAP["/api/tip-dismiss"] = "post"
@@ -5281,7 +5288,7 @@ def designlist_mod():
 def cad_notes(d):
     """The comments on a design, for the viewer. A page's own word for who writes, for "fixed" and for the revision isn't taken:
     it is the person here, and designs.py says which revision "rev" (or what is newest) is. A design git can't answer for still takes comments."""
-    d = {k: v for k, v in d.items() if k not in ("by", "fixed", "on")}; doc = str(d.get("doc") or ""); f = None
+    d = {k: v for k, v in d.items() if k not in ("by", "fixed", "on")}; doc = str(d.get("doc") or ""); f = None; late = False
     if doc.startswith("file:"): doc = "path:files/" + doc[5:]   # a file in a post, as a page opened before now names it
     ref = str(d.get("ref") or "")
     if doc.startswith("path:"):   # one name for all copies of a design (designlist.doc_of), so a comment made on one is there on each
@@ -5291,8 +5298,12 @@ def cad_notes(d):
         except (KeyError, ValueError): pass
     if f and d.get("do") in ("add", "reply"):
         try: d["on"] = designs_mod().mark(f, str(d.get("rev") or ""), ref)
+        except designs_mod().Busy: late = True   # git is slow just now: the words are kept at once, and the revision when it answers
         except Exception: pass
     r = cad_mod().notes_do(d)
+    if late:
+        n = r["notes"][-1] if d["do"] == "add" else next(n for n in r["notes"] if n["id"] == d["id"]); x = n if d["do"] == "add" else n["replies"][-1]
+        threading.Thread(target=designs_mod().mark_late, args=(f, cad_mod(), {"doc": d["doc"], "id": n["id"], **({} if x is n else {"reply": x["id"]})}, x["t"], str(d.get("rev") or ""), ref), daemon=True).start()
     if f:
         try: r = {**r, "notes": designs_mod().named(f, r["notes"], ref)}
         except Exception: pass
@@ -10623,6 +10634,21 @@ class CartRun:
         return {**v, "orders": orders, "cart": {"why": self.why(m), "module": mod, "url": self.CART, "signed": any(m.there(p) for p in m.PROFILES + m.COOKIES) and bool(SHOP.signed_log().get("jlc")), "kept": self.kept(m), "busy": busy,
                                                 "chrome": {"have": str(chrome.get("have") or ""), "bytes": chrome.get("bytes") or 0, "fetch": fetch}}}
 
+    FILES = {"gerber.zip": "gerber", "bom.csv": "bom", "cpl.csv": "cpl", "program.zip": "program"}
+
+    def file(self, oid, sha, name, own):
+        """One file of the package a card shows, for an owner who orders by hand (G10ge): (bytes, ""), or (None, why not). Only the package the page named by its hash,
+        read and hashed again here, of an order that still waits and whose board is as it was. own: the owner's own app, else one that is only told why (told())."""
+        m = self.core(); gone = "this order's files changed since you opened the page: read the card again"
+        if not m or not m.cartpack.on() or (m.makers() and not own): return None, "this Hive has no packed orders to hand over"
+        p, key = self.pack(m, oid), self.FILES.get(name)
+        if not p or not key or p["sha"] != sha or not any(o.get("id") == oid and o.get("state") == "waiting" and not o.get("over") for o in orders_view().get("orders") or [] if isinstance(o, dict)): return None, gone
+        if self.older(m, p): return None, "the board changed after this order was prepared: ask the agent to prepare it again"
+        held = m.cartpack.hold(oid)
+        if not held: return None, "this order is being packed or its cart filled now: try again in a moment"
+        with held: got = m.cartpack.read(oid, sha)
+        return (got[1][key], "") if got and key in got[1] else (None, gone)
+
     def act(self, d):
         m, do = self.core(), d.get("do") or "fill"
         if not m: raise ValueError("this Hive's core is older than its app: update it first")
@@ -13129,6 +13155,14 @@ def serve(port):
                 v, may = orders_view(), self.shop_person(); own = may or self.shop_person(out=True)   # own: also where nobody may sign in, so the card says why (an old Hive: install a second one)
                 setup = own_login()["step"] if own and not may else ""   # a new Hive: the card points to the steps in Settings
                 self.send(json.dumps(order_files(CART.view(v, setup) if own else CART.told(v) if self.shop_told() else v)).encode(), J)
+            elif u.path == "/api/orders/file":   # a file of a packed order, to order by hand: for whoever the card shows the order's files to, never an agent's own process
+                own = self.shop_person(out=True)
+                if not own and not self.shop_told(): return self.deny(403, "an order's files are only for your own app, signed in")
+                name = q.get("file", [""])[0]; b, why = CART.file(q.get("id", [""])[0], q.get("pack", [""])[0], name, own)
+                if b is None: return self.deny(409, why)
+                self.send_response(200); self.send_header("Content-Type", "application/zip" if name.endswith(".zip") else "text/csv; charset=utf-8"); self.send_header("Content-Length", str(len(b)))
+                self.send_header("Content-Disposition", f'attachment; filename="{name}"'); self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+                self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(b)
             elif u.path == "/api/buy":   # Settings > Buying; the phrase and link only to the person's own signed-in app (warden 112409231096)
                 self.send(json.dumps({**LINKIN.view(show=self.buy_person()), "shop_here": self.shop_person(), "shop_kept": self.shop_person(out=True) and CART.kept(),
                                       "shop_own": own_login()["step"] if self.shop_person(out=True) else ""}).encode(), J)

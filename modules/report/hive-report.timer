@@ -1,5 +1,5 @@
 [Unit]
-Description=Hive opt-in reports, every 6 hours
+Description=Hive reports to its developer, every 6 hours (Settings, Data sharing)
 
 [Timer]
 OnBootSec=30min

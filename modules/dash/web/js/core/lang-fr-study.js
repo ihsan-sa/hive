@@ -40,6 +40,7 @@ export default {
   "Can't reach the Hive. Trying again…": "Impossible de joindre Hive. Nouvel essai…",
   "That question didn't get through. Please ask it again.": "Cette question n'est pas arrivée. Posez-la de nouveau, s'il vous plaît.",
   "The call isn't on yet": "L'appel n'a pas encore commencé",
+  "Asked something? Tap Look now to send it.": "Tu as posé une question ? Appuie sur Regarder maintenant pour l'envoyer.",
   "Type to the tutor": "Écrire au tuteur",
   "What you and the tutor said": "Ce que vous et le tuteur avez dit",
 };

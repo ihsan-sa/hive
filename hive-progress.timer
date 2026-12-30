@@ -1,5 +1,5 @@
 [Unit]
-Description=Hive progress snapshot: the hive's numbers, every 6 h, no model use
+Description=Hive progress snapshot: the hive's numbers, every 6 h (told.py's labels after it use Sonnet when there are new sentences)
 
 [Timer]
 OnBootSec=20min

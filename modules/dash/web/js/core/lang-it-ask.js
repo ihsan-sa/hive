@@ -9,6 +9,7 @@ export default {
   "Approval": "Approvazione",
   "Approve over the message box": "Approva sopra la casella dei messaggi",
   "Asked again below": "Chiesto di nuovo più sotto",
+  "Asked again in another chat": "Chiesto di nuovo in un'altra chat",
   "Choices": "Scelte",
   "Copied. Paste your answers into the message box and press Send.": "Copiato. Incolla le tue risposte nella casella dei messaggi e premi Invia.",
   "Done: tells the conversation you've done it and clears this": "Fatto: dice nella conversazione che l'hai fatto e toglie questo",

@@ -6,6 +6,9 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-29
 
+- In a study call, when people are talking and the tutor can't pick out your voice, a line now says "Asked something? Tap Look now to send it." It comes once in a call. If the tutor is speaking at that moment, or takes someone else's voice for yours, it may not come.
+- If you scroll a chat and tap Pen at the same moment, the chat stays where you scrolled to. It used to jump back.
+- On a phone, the row of pens over a chat is one row. It was four. The colours and sizes are behind the colour button, and a second tap on Select swaps between drawing round something and dragging a box.
 - Searching inside your files is faster, because the app no longer opens pictures, PDFs and zips to look for lines of text. On a Hive with many of them it often gave up before it was done. Search also finds a file by its name again when your Hive holds more than 40,000 project files.
 - In the list of what waits on you, a closed row starts with what happens. The date is at the right of the row, and the whole sentence is there when you open it.
 - When you hide the drawings in a chat and show them again, a note under a message now stays inside its bubble.
@@ -20,6 +23,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - The meals tool now knows the Latin names of common fish and shellfish, so a label that lists one of them is flagged for a fish or shellfish allergy.
 - When you pick a shop for a purchase, a reply like "-1" no longer counts as option 1. You get asked again.
 - With one Claude account, Usage now says so when agents wait for its 5-hour limit. It used to blame the week's limit.
+- On Usage and under the chat list, the time your plans run out now changes only when there's a new reading. It used to move a little later every minute.
 - A chart with four lines now shows them all in one panel, and lines with the same unit share one scale. Small amounts read $0.30 instead of $300m.
 - An agent now hears it when a chart or diagram in its reply won't draw, so it can fix it before you see it.
 - Some pages made in a chat couldn't be read in dark mode. They can now.
@@ -39,6 +43,9 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - In a narrow window, the pen's colours no longer stick out over the top of the chat.
 - A board that was saved but never committed to git now has its own row on its project's page. It says "not committed" when you open it.
 - After you click Done on the whiteboard with a mouse, the chat list no longer slides out over the page.
+- The progress report now counts the times you had to ask how something was going. A model reads your messages for this, where it used to look for a few words.
+- When a board was saved after the last merge but its schematic wasn't, the project page opened the older, merged board. It now opens the board you saved last.
+- The improvement list now shows which reviews must wait for automatic checks and how many need a manual decision.
 
 ## Studying: one exam sheet, 2026-12-28
 

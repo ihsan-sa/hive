@@ -162,7 +162,7 @@ this_account() {
   systemctl --user disable hive-report.timer hive-update.timer hive-asks.timer hive-outcomes.timer hive-progress.timer hive-remind.timer hive-dash.service hive-starter.service 2>/dev/null || true
   U="$HOME/.config/systemd/user"
   for n in hive-report.service hive-starter.service hive-dash.service hive-update.service hive-asks.service hive-outcomes.service hive-progress.service hive-remind.service; do rm -rf "${U:?}/$n" "${U:?}/$n.d"; done
-  rm -f "$U/hive-update.timer" "$U/hive-report.timer" "$U/hive-asks.timer" "$U/hive-outcomes.timer" "$U/hive-progress.timer" "$U/hive-remind.timer"
+  rm -f "$U/hive-update.timer" "$U/hive-report.timer" "$U/hive-asks.timer" "$U/hive-outcomes.timer" "$U/hive-progress.timer" "$U/hive-remind.timer" "$U/hive-timers-on"
   systemctl --user daemon-reload 2>/dev/null || true
   W="$HOME/.local/bin/hive"
   if grep -qs '^# made by the Hive install' "$W"; then rm -f "$W"; fi

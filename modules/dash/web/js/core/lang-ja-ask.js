@@ -9,6 +9,7 @@ export default {
   "Approval": "承認",
   "Approve over the message box": "メッセージ欄の上で承認する",
   "Asked again below": "下でもう一度聞かれています",
+  "Asked again in another chat": "別のチャットでもう一度聞かれています",
   "Choices": "選択肢",
   "Copied. Paste your answers into the message box and press Send.": "コピーしました。回答をメッセージ欄に貼り付けて「送信」を押してください。",
   "Done: tells the conversation you've done it and clears this": "完了: 済んだことを会話に伝えて、これを消します",

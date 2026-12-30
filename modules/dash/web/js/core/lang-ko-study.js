@@ -40,6 +40,7 @@ export default {
   "Can't reach the Hive. Trying again…": "Hive에 연결할 수 없습니다. 다시 시도하는 중…",
   "That question didn't get through. Please ask it again.": "그 질문이 전달되지 않았습니다. 다시 질문해 주세요.",
   "The call isn't on yet": "통화가 아직 시작되지 않았습니다",
+  "Asked something? Tap Look now to send it.": "질문하셨나요? 지금 보기를 누르면 전송됩니다.",
   "Type to the tutor": "튜터에게 입력하기",
   "What you and the tutor said": "나와 튜터가 한 말",
 };

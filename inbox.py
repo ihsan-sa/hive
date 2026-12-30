@@ -407,7 +407,7 @@ def stop_log(name, rec, event, **kw):
     except OSError: pass
 
 def person_waits(name, rec):
-    """Once per run, at Stop only: what waits on the person in the threads this run touched, which owns_open skips: about 25 rows on the person's list had stopped waiting and nobody went back (projects/rsi-lab/simuse/foryou-pass.md).
+    """Once per run, at Stop only: what waits on the person in a thread this run touched and they have written in since (waits.at_stop), which owns_open skips: about 25 rows on the person's list had stopped waiting and nobody went back (projects/rsi-lab/simuse/foryou-pass.md).
     Not in end_decision: this reminder warns and must not hold a `hive post --end`, so it keeps its own mark and a held --end leaves it for the real Stop. Whatever goes wrong here, the stop goes on."""
     if os.environ.get("HIVE_DOOR") or not rec.get("at") or name.startswith("f"): return None   # free agents are kept light
     mark = STATE / "nudged-person" / name

@@ -4,7 +4,7 @@ Sharing. `share` in `settings.json` is `{"failures": bool, "usage": bool}`. `fai
 `hive-report status | send [--dry-run] | show [N] | question`
 
 - `question` prints the text the setup screen shows before the person says yes; it lists everything a report holds.
-- Reports are built from `log.jsonl` events after the opt-in (kinds and counts only: never chat, files, thread names or agent output), scrubbed locally (keys, tokens, emails, home folder, user and host name), at most 25 per run.
+- Reports are built from `log.jsonl` events after the first send (kinds and counts only: never chat, files, thread names or agent output), scrubbed locally (keys, tokens, emails, home folder, user and host name), at most 25 per run.
 - Each report is copied to `reports/sent/` before it leaves; `show` prints the latest. A 400/411/413/415 answer drops a report for good; anything else keeps it for the next run.
 - Endpoint: `share_url` in settings.json, else `HIVE_SHARE_URL`. The default is the project's own receiver (set at export; a plain source tree has none, so sends wait in the queue and `status` says so). One report per POST, JSON, `type` failure or usage, fields as in `show`; 2xx is sent.
 - Run it on a schedule (for example every 6h) with the job runner.

@@ -964,7 +964,8 @@ def cmd_judge(a):
             r.get("judge") == a.id and (r.get("verdict") == "reverted-candidate" or (r.get("waited") and r.get("reading") == "reverted-candidate")) for r in jsonl(LEDGER))):
         sys.exit(f"hive improve judge: {a.id}'s check read worse, and a {a.verdict} on a worse reading counts only from an agent that didn't build it "
                  f"or a change judged with it ({', '.join(owners)}; {WORSE_FLAG} in core/config.json). Record reverted yourself, or ask another agent to read it.")
-    if e.get("check") and e.get("status") == "landed": sys.exit(f"hive improve judge: {a.id} has a check, and its script reads it once, at {e.get('due_at', 'its revisit')} (hive improve autojudge, hourly). No verdict by hand before that; afterwards the owner's call on what the script found goes here.")
+    if e.get("check") and e.get("status") == "landed": sys.exit(f"hive improve judge: {a.id} has a check, and its script reads it once, at {e.get('due_at', 'its revisit')} (hive improve autojudge, hourly). No verdict by hand before that; afterwards the owner's call on what the script found goes here."
+                                                                   + (" It is late because the last day was mostly a usage pause: hive improve list --due says when it reads it." if a.id in {x["id"] for x in pause_waits(items)[0]} else ""))
     today = iso()[:10]
     if str(e.get("revisit") or "") > today: sys.exit(f"hive improve judge: {a.id}'s revisit is {e['revisit']}. No verdict before it.")
     w = [i for i in w if str(items[i].get("revisit") or "") <= today]
@@ -1191,6 +1192,16 @@ def cmd_defer(a):
     append(LEDGER, {"id": a.id, "revisit": to.isoformat(), "revisit_from": e.get("revisit", ""), "revisit_by": me, "revisit_at": iso(), "revisit_why": a.why})
     print(f"{a.id}: revisit {e.get('revisit')} -> {to.isoformat()} (defer {n + 1} of {DEFER_MAX}). Judge it then.")
 
+def pause_waits(items, t=None, *, forecast=True):
+    """(rows, when): the overdue rows whose check the script holds back because the last day was mostly paused, and the first
+    hour it reads them if no new pause comes (None: over three days off). ad379 12-29: a round read 11 such rows by hand for hours,
+    then every verdict was refused, because list --due showed them like any other."""
+    t = t or now()
+    if recent_paused(t) <= PAUSED_MAX: return [], None
+    rows = [e for e in overdue(items, t) if e.get("check") and not e.get("fixed") and not waited_out(e, t)]
+    hour = t.replace(minute=0, second=0, microsecond=0)
+    return rows, next((h for h in (hour + dt.timedelta(hours=n) for n in range(1, 73)) if recent_paused(h) <= PAUSED_MAX), None) if rows and forecast else None
+
 def cmd_list(a):
     if a.due and not autojudge_fresh(): autojudge()  # the hourly run already tried every due check: don't make the reader wait minutes again
     items = ledger()
@@ -1205,6 +1216,9 @@ def cmd_list(a):
     if a.due:  # one row per item: landings judged together show as one, with both changes
         groups = due_groups(items)
         if a.json: print(json.dumps(groups, indent=1)); return
+        held, when = pause_waits(items)
+        if held: print(f"nothing to do by hand yet for {len(held)} of these: the last day was mostly a usage pause, so the script reads them itself "
+                       + (f"from {when:%m-%d %H:%M} UTC" if when else "on the first calm day") + " (a verdict by hand is refused until then): " + ", ".join(e["id"] for e in held) + "\n")
         rows = [{"id": "+".join(x["id"] for x in g), "at": g[0].get("at", "")[:10], "by": ",".join(dict.fromkeys(str(x.get("by")) for x in g)),
                  "status": "landed", "revisit": min(x.get("revisit") or "9999" for x in g),
                  "what": " | ".join(x.get("what", "")[:70 // len(g) + 10] for x in g), "measure": g[0].get("measure", "")[:50], "with": ""} for g in groups]
@@ -1215,7 +1229,15 @@ def cmd_list(a):
     table(rows, ["id", "at", "by", "status", "revisit", "what", "measure"] + (["with"] if any(r["with"] for r in rows) else []))
     if not a.due:
         d = due_groups(items)
-        if d: print(f"\n{len(d)} overdue for judgement: hive improve list --due")
+        manual = len(waited_open(items)) + len(worse_open(items))
+        if d or manual:
+            held = {e["id"] for e in pause_waits(items, forecast=False)[0]} if d else set()
+            waiting = sum(all(e["id"] in held for e in g) for g in d)
+            parts = []
+            if manual: parts.append(f"{manual} awaiting a hand verdict")
+            if len(d) > waiting: parts.append(f"{len(d) - waiting} overdue for judgement")
+            if waiting: parts.append(f"{waiting} waiting for automatic checks after a usage pause")
+            print("\n" + ", ".join(parts) + ": hive improve list --due")
 
 def cmd_show(a):
     e = ledger().get(a.id)

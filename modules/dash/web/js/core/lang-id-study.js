@@ -40,6 +40,7 @@ export default {
   "Can't reach the Hive. Trying again…": "Hive tidak bisa dihubungi. Mencoba lagi…",
   "That question didn't get through. Please ask it again.": "Pertanyaan itu tidak terkirim. Silakan tanyakan lagi.",
   "The call isn't on yet": "Panggilan belum dimulai",
+  "Asked something? Tap Look now to send it.": "Tadi bertanya? Tekan Lihat sekarang untuk mengirimnya.",
   "Type to the tutor": "Ketik untuk tutor",
   "What you and the tutor said": "Yang kamu dan tutor katakan",
 };

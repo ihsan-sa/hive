@@ -2,10 +2,11 @@
 // waiting for the person, with the same Approve (or Approve goal) button its post has. A card is an agent's post with a `yes: …` line (wordAsked).
 // It leaves the list once it's answered: the person's post with the same line (what root's card posts on Confirm), root listing it as a goal in force,
 // or a rootwarden reply that names a word file and quotes the card's words. Only the newest copy of a card counts: a later "Card N" from the same agent,
-// or the same line posted again, replaces it; a later post of the agent's that withdraws it (says withdraw and names the card) hides it.
+// or the same line posted again, replaces it; a later post of the agent's that withdraws it (says withdraw and names the card, in one sentence) hides it.
+// A line agents put only to each other never waits for the person (toThem), nor does one that was closed (with foryou close, or core's judge: isOver).
 import { h } from "../core/dom.js";
 import { S, DONE_NOTE } from "../core/store.js";
-import { FOR_YOU } from "../core/model.js";
+import { FOR_YOU, btwParent, isOver, stepLine } from "../core/model.js";
 import { clock, short, now, MIN, mdPlain } from "../core/format.js";
 import { parse, threadHref } from "../core/router.js";
 import { button } from "./kit.js";
@@ -18,6 +19,7 @@ const CARD_N = /^[\s*_#>]*card\s+(\d{1,3})\b/i;                       // "Card 4
 const WORD_FILE = /\d{8}T\d{6}Z-[A-Za-z0-9-]{1,60}\.txt/;              // root's writer.py names each filed word so
 const WITHDRAW = /\bwithdr[ae]w(?:n|s|ing)?\b/i;
 const QUOTED = /`[^`\n]*`/g;
+const SENTENCE = /[.!?;][ \n]|\n/, NOT_WORD = /[^a-z0-9]/;
 /** The card's own words, after yes:, yes, standing: or withdraw standing:, as same() compares them. */
 const action = line => same(String(line).slice(kindOf(line)[1].length));
 const said = (q, w) => String(q.text || "").trim().replace(/[.!]$/, "").toLowerCase() === w;
@@ -34,10 +36,24 @@ export function yesOn(p, posts = S.posts) {
   if (q || !ys.length) return q ? { q, state: "held" } : null;
   return { q: ys.at(-1), state: !S.heldYes || now() - ys.at(-1).t < YES_WAITS ? "checking" : "none" };
 }
+const LONG = 40;   // a line this long is about one job wherever it's posted; "yes: merge it" can be said of two
+let READ = { posts: null, from: 0, to: 0, at: new Map() };
+/** Every post since p with this long line, in any conversation but a side question, where nothing counts as the person's word: the ones that ask with it and the person's own. The board is read back only as far as p, and each post once. */
+function copies(line, p, posts) {
+  const k = same(line); if (k.length < LONG) return [];
+  if (READ.posts !== posts || READ.to > posts.length) READ = { posts, from: posts.length, to: posts.length, at: new Map() };
+  const take = q => { const l = q.from === "person" ? (kindOf(q.text)[0] ? q.text : "") : wordAsked(q), x = l ? same(l) : ""; if (x.length >= LONG) READ.at.set(x, [...(READ.at.get(x) || []), q]); };
+  for (; READ.to < posts.length; READ.to++) take(posts[READ.to]);
+  for (; READ.from > 0 && posts[READ.from - 1].t >= p.t; READ.from--) take(posts[READ.from - 1]);
+  return (READ.at.get(k) || []).filter(q => q.t >= p.t && q.id !== p.id && !btwParent(q.th)).sort((a, b) => a.t - b.t);
+}
+const good = q => approvalLine(q)?.dataset.tone === "good";
+/** The person's approval of post p's line in another conversation: the same job, so it counts here too (12270307056c, approved in 122703078031). */
+const pressElsewhere = (p, line, posts) => copies(line, p, posts).find(q => q.from === "person" && q.th !== p.th && good(q)) || null;
 /** The person's own post that approved this line: the same words, or their approval of this very post, once root's record has it. */
 export function pressOf(p, line) {
   const y = yesOn(p); if (y && y.state === "held") return y.q;
-  return (line && S.posts.filter(q => q.th === p.th && q.from === "person" && q.t >= p.t && same(q.text) === same(line)).find(q => approvalLine(q)?.dataset.tone === "good")) || null;
+  return (line && (S.posts.filter(q => q.th === p.th && q.from === "person" && q.t >= p.t && same(q.text) === same(line)).find(good) || pressElsewhere(p, line, S.posts))) || null;
 }
 /** What stands in place of post p's Approve and Deny: "sent" (the approval is on the board), "sending" (just given on root's page), or "" (nothing given). */
 export function approvalState(p) {
@@ -84,14 +100,22 @@ function ends(c, q) {
   if (q.from === "person") return same(q.text) === same(c.line) || (q.reply_to === c.p.id && (said(q, "no") || holds(q, c.p.id)));   // the box's own No, and an approval in root's record, on this post
   const t = String(q.text || "");
   if (q.from === "rootwarden" && WORD_FILE.test(t)) { const a = action(c.line), s = same(t); return s.includes(a) || s.includes(a.slice(0, 80)) || t.includes(c.p.id); }
-  if (q.from !== c.p.from) return false;
-  const plain = t.replace(QUOTED, " ");   // a `withdraw standing: …` line is a card of its own, not a withdrawal of this one
-  if (!WITHDRAW.test(plain)) return false;
-  return (c.n != null && new RegExp(`\\bcard\\s+${c.n}\\b`, "i").test(plain)) || t.includes(c.p.id) || same(t).includes(same(c.line));
+  if (q.from !== c.p.from || !WITHDRAW.test(t)) return false;
+  // One sentence has to say both: a post that withdrew other steps, then named this card as the one to press, took its Approve away (122622293de4). A quoted line is a card of its own.
+  const id = c.p.id, numbered = x => c.n != null && same(x).split(NOT_WORD).filter(Boolean).some((w, i, ws) => w === "card" && +ws[i + 1] === c.n);
+  return t.replace(QUOTED, x => x.includes(id) ? id : " ").split(SENTENCE).some(x => WITHDRAW.test(x) && (x.includes(id) || numbered(x)));
 }
+const NEEDS = /^needs the person:/im, BLANK = /<[a-z]|\bNAME\b/;   // BLANK: a form with a name still to fill in ("make E read-only in the demo Hive NAME")
+/** Whether post p puts its line to the person: it names them or nobody, or has a step for them. A line agents put only to each other is one they are still wording: of 27 such lines in December the person approved none. */
+const toThem = p => !(p.men && p.men.length) || p.men.includes("person") || !!stepLine(p) || NEEDS.test(p.text || "") || NEEDS.test(p.reason || "");
+/** The newest copy of post p's line in another conversation that asks the person for it, or null: one that still waits there, or that they answered. One the agent took back there says nothing about p. */
+const copyElsewhere = (p, line, posts) => copies(line, p, posts).findLast(q => q.from !== "person" && q.th !== p.th && q.t > p.t && toThem(q) && (openIn(q.th, posts).some(c => c.p.id === q.id)
+  || pressOf(q, line) || doneOn(q) || posts.some(r => r.from === "person" && r.reply_to === q.id && said(r, "no")))) || null;
 
 /** The cards in thread th still waiting for the person, oldest first: [{p, line, n}]. posts: the board in time order (S.posts). */
-export function pendingCards(th, posts = S.posts) {
+export const pendingCards = (th, posts = S.posts) => openIn(th, posts).filter(c => !copyElsewhere(c.p, c.line, posts));
+/** The same, without the look at whether another conversation has a newer copy. */
+function openIn(th, posts) {
   if (!th || !THREAD_ID.test(th)) return [];
   let open = [];
   for (const q of posts) {
@@ -99,17 +123,20 @@ export function pendingCards(th, posts = S.posts) {
     if (open.length) open = open.filter(c => !ends(c, q));
     const line = wordAsked(q);
     if (!line) continue;
+    const asks = toThem(q);   // rootwarden's line to an agent waits too, until that agent asks with a line of its own; not a form, nor one that waits already
+    if (!asks && (q.from !== "rootwarden" || BLANK.test(line) || open.some(c => same(c.line) === same(line)))) continue;
     const m = CARD_N.exec(String(q.text || "")), n = m ? +m[1] : null;
-    open = open.filter(c => !(c.p.from === q.from && n != null && c.n === n) && same(c.line) !== same(line));   // the newest copy only
-    open.push({ p: q, line, n });
+    open = open.filter(c => !(c.p.from === q.from && n != null && c.n === n) && same(c.line) !== same(line) && !(asks && !c.asks && c.p.men.includes(q.from)));   // the newest copy only
+    open.push({ p: q, line, n, asks });
   }
-  return open.filter(c => !(kindOf(c.line)[0] === "standing" && goalInForce(c.line)));
+  return open.filter(c => !isOver(c.p.id) && !(kindOf(c.line)[0] === "standing" && goalInForce(c.line)) && !pressElsewhere(c.p, c.line, posts));
 }
-/** The waiting card that took over from post p's own `yes: …` line (the same line posted again, or the same agent's newer card with that number), or null. */
+/** The waiting card that took over from post p's own `yes: …` line (the same line posted again, here or in another conversation, or the same agent's newer card with that number), or null. */
 export function newerCard(p, posts = S.posts) {
   const line = wordAsked(p), m = CARD_N.exec(String(p.text || "")), n = m ? +m[1] : null;
   if (!line) return null;
-  return pendingCards(p.th, posts).find(c => c.p.id !== p.id && c.p.t >= p.t && (same(c.line) === same(line) || (n != null && c.n === n && c.p.from === p.from))) || null;
+  const later = c => c.p.id !== p.id && c.p.t >= p.t && (same(c.line) === same(line) || (n != null && c.n === n && c.p.from === p.from)), far = copyElsewhere(p, line, posts);
+  return pendingCards(p.th, posts).find(later) || (far && pendingCards(far.th, posts).find(c => c.p.id === far.id)) || null;
 }
 /** Setup cards in thread th still waiting (`hive approve ask --setup`, goal-to-board G4b): steps only the person can take. They leave once the asking
  * agent's check settles them done, or the person's signed No denies them. */

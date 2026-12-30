@@ -175,13 +175,14 @@ def decidable_lines(text):
         out.append(decidable(l) and not THEIRS.search(block))
     return out
 
-# The dashboard's Approve button reads only this shape (modules/dash/web/js/ui/rootword.js ASKED): one backticked line, up to 300 characters.
-ASKED = re.compile(r"`((?:yes, standing:|withdraw standing:|yes:)\s*[^`\n]{3,300})`", re.I)
+# The dashboard's Approve button reads only this shape (modules/dash/web/js/ui/rootword.js ASKED): one backticked line, up to the 1500 characters root's card takes.
+# It was 300 until 12-29, and the person got no button for a longer one, though the card behind the button would have taken it (blind panel R17-4).
+ASKED = re.compile(r"`((?:yes, standing:|withdraw standing:|yes:)\s*[^`\s][^`\n]{1,1499})`", re.I)
 # A word written out some other way: in quotes, a code block, bare on its line, or too long for the button.
 WORD_OUT = re.compile(r"(?:^|[\s\"“'(])(?:yes, standing:|withdraw standing:|yes:)[ \t]*(?!line|word|lines|words)[A-Za-z][^\s`]*[ \t]+[A-Za-z]", re.I | re.M)
 WORD_FOR_YOU = re.compile(r"\b(?:th(?:at|is|e) (?:standing )?word|(?:standing|machine|root'?s?) word|yes: line)\b", re.I)
 WORD_HOW = ("The word in this post has no Approve button: the dashboard shows one only under a single backticked line that starts `yes:`, "
-            "`yes, standing:` (a standing goal, not \"yes: standing:\") or `withdraw standing:`, of 300 characters or fewer. Repost the word that way, so the person presses Approve instead of copying it. Keep a sudo line only where the card itself is being set up.")
+            "`yes, standing:` (a standing goal, not \"yes: standing:\") or `withdraw standing:`, of 1500 characters or fewer. Repost the word that way, so the person presses Approve instead of copying it. Keep a sudo line only where the card itself is being set up.")
 
 def word_gap(text):
     """WORD_HOW when a post with a For you line carries or asks for a root word that the dashboard's Approve button can't read; else None."""
@@ -191,7 +192,7 @@ def word_gap(text):
     good = [m.group(1) for m in ASKED.finditer(text) if not re.match(r"yes:\s*standing:", m.group(1), re.I)]
     if good: return None
     bad = [m.group(1) for m in ASKED.finditer(text)]   # only malformed backticked ones
-    bad += re.findall(r"`(?:yes, standing:|withdraw standing:|yes:)\s*[^`\n]{301,}`", text, re.I)   # too long for the button
+    bad += re.findall(r"`(?:yes, standing:|withdraw standing:|yes:)\s*[^`\n]{1501,}`", text, re.I)   # too long for the button
     asks = bad or WORD_OUT.search(re.sub(r"`[^`\n]*`", " ", text)) or any(WORD_FOR_YOU.search(l) for l in ls)
     return WORD_HOW if asks else None
 

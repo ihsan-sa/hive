@@ -163,6 +163,8 @@ export default {
   // views/progress.js
   "not counted": "non contata",
   "Problems the person saw first": "Problemi visti prima dalla persona",
+  "Posts asking how work is going": "Messaggi che chiedono a che punto è il lavoro",
+  "From post to finished work, median min": "Dal messaggio al lavoro finito, mediana in min",
   "Reply to the person, median s": "Risposta alla persona, mediana in s",
   "Reply to the person, p90 s": "Risposta alla persona, p90 in s",
   "Watchdog trips": "Interventi del watchdog",

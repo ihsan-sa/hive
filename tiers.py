@@ -331,6 +331,25 @@ def timers():
     return ts
 
 
+def purposes(ts):
+    """{unit: what the timer is for}: its service's own Description, or the command it runs when it has none of its own."""
+    try:
+        out = subprocess.run(["systemctl", "--user", "show", "-p", "Id,Description,ExecStart", "--", *[t["service"] for t in ts]],
+                             capture_output=True, text=True, timeout=30).stdout if ts else ""
+    except Exception:
+        out = ""
+    said = {}
+    for blk in out.strip().split("\n\n"):
+        kv = {}
+        for l in blk.splitlines():
+            k, eq, v = l.partition("=")
+            if eq: kv.setdefault(k, v)          # the first ExecStart, when a service has several
+        d, cmd = kv.get("Description", ""), re.search(r"argv\[\]=(.*?) ; ignore_errors=", kv.get("ExecStart", ""))
+        if d in ("", kv.get("Id")) or d.startswith("[systemd-run]"): d = f"runs {cmd[1]}" if cmd else ""
+        said[kv.get("Id")] = d
+    return {t["unit"]: said.get(t["service"]) or "nothing says what it is for" for t in ts}
+
+
 def when_arg(s, now=None):
     """--until: 3h, 2d, 45m, an epoch, or anything `date -d` reads ("mon 09:00", "2026-11-16 09:00"), on the person's clock as
     `hive pause --until` reads it. A bare weekday is its next one, 09:00."""
@@ -676,7 +695,7 @@ TIER0 = {"hive-offsite", "hive-offsite-b2", "hive-tmp-sweep", "hive-watchdog", "
 
 def cmd_jobs(a, d):
     ts = timers()
-    rows = []
+    rows, what = [], purposes(ts) if a.what else {}
     for t in sorted(ts, key=lambda t: t["unit"]):
         job = t["unit"].removesuffix(".timer")
         tid = tier_of_job(d, job)
@@ -689,10 +708,11 @@ def cmd_jobs(a, d):
             if not gated: st += " (NOT GATED: run `hive tier install`)"
         ts_ = t.get("state")
         nxt = when(t["next"]) if t["next"] else {"running": "running now", "done": "done (one-off)", "stopped": "stopped by hand"}.get(ts_, "no next fire")
-        rows.append({"job": job, "tier": tid, "state": st, "next": nxt, "timer": ts_, "gated": gated})
+        rows.append({"job": job, "tier": tid, "state": st, "next": nxt, "timer": ts_, "gated": gated, **({"what": what[t["unit"]]} if a.what else {})})
     if a.json: print(json.dumps(rows, indent=1)); return
     w = max((len(r["job"]) for r in rows), default=10)
-    for r in rows: print(f"{r['job']:<{w}}  {r['next']:<17}  {r['state']}")
+    for r in rows: print(f"{r['job']:<{w}}  {r['next']:<17}  {r['what' if a.what else 'state']}")
+    if a.what: return
     placed = {k[4:] for k in d["place"] if k.startswith("job:")}
     missing = sorted(placed - {r["job"] for r in rows})
     if missing: print(f"placed but no such timer: {', '.join(missing)}")
@@ -767,6 +787,7 @@ def main(argv=None):
     p = chg(sp.add_parser("drop", help="hive tier drop N: its work moves to the default tier")); p.add_argument("tier")
     p = chg(sp.add_parser("default", help="hive tier default N: where unplaced work goes")); p.add_argument("tier")
     p = sp.add_parser("jobs", help="every timer: its tier, held or not, next firing"); p.add_argument("--json", action="store_true")
+    p.add_argument("--what", action="store_true", help="what each timer is for, in place of its tier")
     p = sp.add_parser("why", help="hive tier why THREAD|FOCUS|JOB: which tier and whether it is held"); p.add_argument("what")
     p = sp.add_parser("install", help="put the tier gate in front of every placed job (idempotent)"); p.add_argument("--start", action="store_true")
     a = ap.parse_args(argv)

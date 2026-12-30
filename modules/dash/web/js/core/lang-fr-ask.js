@@ -9,6 +9,7 @@ export default {
   "Approval": "Approbation",
   "Approve over the message box": "Approuver au-dessus de la zone de message",
   "Asked again below": "Redemandé plus bas",
+  "Asked again in another chat": "Redemandé dans une autre conversation",
   "Choices": "Choix",
   "Copied. Paste your answers into the message box and press Send.": "Copié. Colle tes réponses dans la zone de message et appuie sur Envoyer.",
   "Done: tells the conversation you've done it and clears this": "Fait : dit dans la conversation que c'est fait et enlève ceci",

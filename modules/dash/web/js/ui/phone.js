@@ -22,7 +22,7 @@ const fire = e => { for (const f of LISTEN) { try { f(e); } catch (x) { console.
 /** Listen to the call's events; returns the unsubscribe. */
 export function onCallEvent(f) { LISTEN.add(f); return () => LISTEN.delete(f); }
 const C = { id: null, n: 0, line: null, ctx: null, mic: null, proc: null, src: null, playing: [], cur: null, hold: null, muted: false,
-  seg: null, partial: "", segAt: 0, inflight: false, known: false, kept: null, turn: null, heardAt: 0, over: false, noisy: false, still: 0, from: 0, ownEnd: null, ownAt: 0, wordsAt: 0, whereAt: 0, finding: false, whereOff: false, cropped: false, holdT: null, pre: [], voiced: 0, quiet: 0, floor: 0.004, agent: "", state: "", lines: [], el: null, ended: true, thinking: false,
+  seg: null, partial: "", segAt: 0, inflight: false, known: false, kept: null, turn: null, heardAt: 0, over: false, noisy: false, still: 0, from: 0, ownEnd: null, ownAt: 0, wordsAt: 0, whereAt: 0, finding: false, whereOff: false, cropped: false, saidAt: -9, unmet: 0, holdT: null, pre: [], voiced: 0, quiet: 0, floor: 0.004, agent: "", state: "", lines: [], el: null, ended: true, thinking: false,
   live: false, up: null, soft: false, hearing: false, plain: null };
 const V = 2;   // how this page calls; the machine refuses an older copy of it, whose sound it can't use (phone.py PAGE_V)
 
@@ -293,6 +293,7 @@ async function micStart(first = false) {
     if (!C.seg) C.floor = rms < C.floor ? C.floor * 0.9 + rms * 0.1 : C.floor * 0.995 + rms * 0.005;
     const gate = Math.max(0.012, C.floor * 3.2) * (isPlaying() ? 2.6 : 1);  // the voice's own echo needs a higher bar
     const loud = rms > gate;
+    if (isPlaying()) C.saidAt = a.currentTime;
     C.still = loud ? 0 : C.still + frameS; if (!C.seg && C.still >= 1.5) C.noisy = false;  // the others have stopped
     if (!C.seg) {
       C.pre.push(x); if (C.pre.length > Math.ceil(0.45 / frameS)) C.pre.shift();
@@ -300,7 +301,7 @@ async function micStart(first = false) {
       // On a study call, while the voice plays, a cut-in needs 0.35 s of voice, not 0.12: a short burst of the tutor's own echo used to stop it mid-line,
       // so it said the line again (person, 2026-12-17: "keeps repeating"). The 0.45 s lead-in keeps the person's first word.
       if (C.voiced >= Math.ceil((C.study && (isPlaying() || C.line) ? 0.35 : 0.12) / frameS)) {
-        C.seg = [...C.pre]; C.quiet = 0; C.pre = []; C.partial = ""; C.segAt = a.currentTime; C.from = 0; C.cropped = false; C.ownEnd = null; C.ownAt = C.wordsAt = C.whereAt = 0; C.over = isPlaying() || !!C.line;
+        C.seg = [...C.pre]; C.quiet = 0; C.pre = []; C.partial = ""; C.segAt = a.currentTime; C.from = 0; C.cropped = false; C.ownEnd = null; C.ownAt = C.wordsAt = C.whereAt = C.unmet = 0; C.over = isPlaying() || !!C.line;
         if (!C.noisy) cutIn();  // with other people talking nearby, wait until it is known to be the person (ownVoice)
         draw();
       }
@@ -363,9 +364,17 @@ const sendPcm = (kind, pcm, q = "", signal = undefined) => fetch(callUrl(kind, q
 // The service writes down only the person's own stretch when 1 s or more of other sound follows it (phone.py, `cut`). That sound may be
 // the person starting again, not recognised yet, so such a text says nothing about whether they have finished (C.cropped).
 async function sendPartial(frames, rate, frameS, loud) {  // cut=1: the mic is still loud, so if the person has stopped, others are talking: write down only the person's stretch
-  const seg = frames, at = C.from * frameS, end = seg.length * frameS; C.inflight = true;
-  try { const j = await sendPcm("partial", toPcm(frames.slice(C.from), rate), loud ? "own=1&cut=1" : "own=1", AbortSignal.timeout(20000)); if (C.seg === seg) { if (j.text) { C.partial = j.text; C.wordsAt = end; C.cropped = loud && Array.isArray(j.own) && j.own.length > 0 && end - at - j.own[1] >= 1; } ownVoice(j.own, j.text, at, end, frameS); if (j.text) draw(); } }
+  const seg = frames, at = C.from * frameS, end = seg.length * frameS, clear = C.ctx.currentTime - C.saidAt >= Math.min(3, end - at + 0.3); C.inflight = true;
+  try { const j = await sendPcm("partial", toPcm(frames.slice(C.from), rate), loud ? "own=1&cut=1" : "own=1", AbortSignal.timeout(20000)); if (C.seg === seg) { unmet(j, loud, clear); if (j.text) { C.partial = j.text; C.wordsAt = end; C.cropped = loud && Array.isArray(j.own) && j.own.length > 0 && end - at - j.own[1] >= 1; } ownVoice(j.own, j.text, at, end, frameS); if (j.text) draw(); } }
   finally { C.inflight = false; }
+}
+// Someone talks and the voice lock doesn't find the person: that is other people, or a short question of theirs it missed (about half of the one-second
+// ones over other talk). Only they know which, so the study screen says once in a call that a tap on Look now sends it (study.js, `nobody`). A look
+// counts only with the tutor's own voice out of its sound (`clear`), and it takes two in a row, or one and a turn that came back empty (sendTurn).
+function unmet(j, loud, clear) {
+  if (!C.study || j.text == null) return;   // no answer: the service was busy, or the network was
+  C.unmet = Array.isArray(j.own) && !j.own.length && clear ? C.unmet + 1 : 0;
+  if (C.unmet >= 2 && loud) fire({ kind: "nobody" });
 }
 // On a busy machine the words of a look take seconds, and with other people talking the turn can't end before it knows where the person's
 // voice stops. That alone takes a fraction of a second, so while the words are still out, ask for it by itself. Every such look sends the
@@ -401,7 +410,7 @@ async function carry(pcm, q, id, end) {   // resolves to the service's answer, o
   } finally { all.splice(all.indexOf(me), 1); }
 }
 function sendTurn(frames, rate, own = false, tap = "") {   // resolves to true when words were heard in it
-  const pcm = toPcm(frames, rate), id = C.id, end = Date.now(), over = C.over;
+  const pcm = toPcm(frames, rate), id = C.id, end = Date.now(), over = C.over, missed = C.unmet > 0; C.unmet = 0;
   C.thinking = true; draw();
   const p = (async () => {
     const j = await carry(pcm, tap ? "own=1" + tap : own ? "own=1" : "", id, end);
@@ -409,7 +418,7 @@ function sendTurn(frames, rate, own = false, tap = "") {   // resolves to true w
     if (C.id !== id) return false;
     if (j.lost && !C.ended) { C.thinking = false; C.partial = ""; C.lines.push({ who: "", text: tr(UNSENT) }); draw(); fire({ kind: "unsent", text: UNSENT }); return false; }
     C.thinking = false; C.partial = ""; draw();   // nothing heard (noise, a cough): back to listening
-    if (C.study && !tap && !over && j.why !== "echo" && C.heardAt <= end) { const f = frames.slice(-Math.ceil(KEEP_S * rate / 2048)); C.kept = { frames: f, rate, at: Date.now(), from: end - secs(f, rate) * 1000 }; }   // begun over the tutor's voice, it may be that voice; with words heard since, it is an old question
+    if (C.study && !tap && !over && j.why !== "echo" && C.heardAt <= end) { const f = frames.slice(-Math.ceil(KEEP_S * rate / 2048)); C.kept = { frames: f, rate, at: Date.now(), from: end - secs(f, rate) * 1000 }; if (missed) fire({ kind: "nobody" }); }   // begun over the tutor's voice, it may be that voice; with words heard since, it is an old question
     return false;
   })();
   C.turn = p; p.then(() => { if (C.turn === p) C.turn = null; });
@@ -425,7 +434,7 @@ const secs = (frames, rate) => frames.length * 2048 / rate;
 const fresh = () => C.kept && Date.now() - C.kept.at < KEPT_MS;
 const openTurn = () => C.seg && (C.seg.length * 2048 / C.ctx.sampleRate) - C.quiet > 0.25;
 function tapTurn(frames, rate, k) {   // k: the kept part the sound starts with. The service is told how long ago that began and how long it is.
-  C.kept = null;   // the tutor's voice stays on until the service has found words (phone.py /turn)
+  C.kept = null; C.unmet = 0; fire({ kind: "tapped" });   // the tutor's voice stays on until the service has found words (phone.py /turn)
   return sendTurn(frames, rate, true, "&tap=1" + (k ? "&kept=" + ((Date.now() - k.from) / 1000).toFixed(2) + ":" + secs(k.frames, rate).toFixed(2) : ""));
 }
 /** null = there is nothing to send; otherwise a promise: true when the tutor has the person's words. Nothing new is sent once `within` ms have gone by. */
@@ -454,7 +463,7 @@ async function tapGo(id, within) {
 // ---- the call ----
 export async function startCall({ to = null, ring = null, quiet = false, thread = null, study = false } = {}) {
   if (!C.ended) return;
-  Object.assign(C, { seg: null, line: null, partial: "", inflight: false, finding: false, whereOff: false, ended: false, known: false, kept: null, turn: null, heardAt: 0, over: false, noisy: false, still: 0, n: 0, lines: [], state: "connecting", agent: study ? "Tutor" : to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", lost: false, playbackSaid: false, study, key: null, id: null, live: false, up: null, soft: false, hearing: false, old: false });
+  Object.assign(C, { seg: null, line: null, partial: "", inflight: false, finding: false, whereOff: false, ended: false, known: false, kept: null, turn: null, heardAt: 0, over: false, noisy: false, still: 0, saidAt: -9, unmet: 0, n: 0, lines: [], state: "connecting", agent: study ? "Tutor" : to || (thread ? "a new agent" : "the Hive"), muted: false, err: "", lost: false, playbackSaid: false, study, key: null, id: null, live: false, up: null, soft: false, hearing: false, old: false });
   const me = C.no = (C.no || 0) + 1, gone = () => C.ended || C.no !== me;   // a second call placed while the first still waits for the mic is the one that counts
   plainStop();
   if (!study) watch();

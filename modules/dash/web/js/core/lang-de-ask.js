@@ -9,6 +9,7 @@ export default {
   "Approval": "Genehmigung",
   "Approve over the message box": "Über dem Nachrichtenfeld genehmigen",
   "Asked again below": "Weiter unten erneut gefragt",
+  "Asked again in another chat": "In einem anderen Chat erneut gefragt",
   "Choices": "Auswahl",
   "Copied. Paste your answers into the message box and press Send.": "Kopiert. Füge deine Antworten in das Nachrichtenfeld ein und drücke Senden.",
   "Done: tells the conversation you've done it and clears this": "Erledigt: sagt der Unterhaltung, dass du es getan hast, und räumt das hier weg",
