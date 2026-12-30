@@ -77,9 +77,10 @@ const entry = () => {
   const e = JSON.parse(out);
   return Array.isArray(e) ? e : [e];
 };
-// Read from a copy in TEMP: WScript.Shell reads nothing from a path with letters outside the PC's code page (a Polish user name).
+// Read as Explorer does: WScript.Shell can't open a path with letters outside the PC's code page (a Polish user name), and
+// swaps such letters in what it reads.
 const links = () => {
-  const out = ps(`$s = New-Object -ComObject WScript.Shell; @(foreach ($p in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Hive.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Hive.lnk'))) { if (Test-Path -LiteralPath $p) { $c = Join-Path $env:TEMP 'hive-read.lnk'; Copy-Item -LiteralPath $p $c -Force; $l = $s.CreateShortcut($c); [pscustomobject]@{ Path = $p; Target = $l.TargetPath; Args = $l.Arguments } } }) | ConvertTo-Json -Compress`);
+  const out = ps(`$s = New-Object -ComObject Shell.Application; @(foreach ($p in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Hive.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Hive.lnk'))) { if (Test-Path -LiteralPath $p) { $l = $s.NameSpace((Split-Path $p)).ParseName('Hive.lnk').GetLink; [pscustomobject]@{ Path = $p; Target = $l.Path; Args = $l.Arguments } } }) | ConvertTo-Json -Compress`);
   if (!out) return [];
   const l = JSON.parse(out);
   return Array.isArray(l) ? l : [l];
