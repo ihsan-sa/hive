@@ -29,7 +29,7 @@ vm() { ssh $O -p 2222 "$1@127.0.0.1" "$2" </dev/null; }
 # up OLD: wait for a boot other than OLD that has lasted 2 minutes, since Bazzite may restart itself on its first start.
 up() { local id=
   for _ in $(seq 200); do id=$(vm root 'read -r t _ < /proc/uptime; [ "${t%.*}" -ge 120 ] && cat /proc/sys/kernel/random/boot_id' 2>/dev/null) && [ -n "$id" ] && [ "$id" != "${1:-}" ] && return 0; sleep 4; done
-  echo "FAILED the VM never stayed up"; tail -c 4000 "$W/serial.log"; exit 1; }
+  echo "FAILED the VM never stayed up"; vm root 'uptime; rpm-ostree status; findmnt /boot; systemctl --no-pager --failed; journalctl -b -p warning --no-pager | head -60'; tail -c 4000 "$W/serial.log"; exit 1; }
 hide() { sed 's/\(http:[^ #?]*\)[#?][^ ]*/\1#(key)/g'; }
 up
 echo "starts of the VM so far: $(grep -ac 'Linux version' "$W/serial.log")"
@@ -37,13 +37,15 @@ vm root '. /etc/os-release; echo "$PRETTY_NAME, booted: $(rpm-ostree status --bo
 for u in line app; do useradd -m -G wheel $u; install -d -m 700 -o $u -g $u /home/$u/.ssh; install -m 600 -o $u -g $u /dev/stdin /home/$u/.ssh/authorized_keys <<< "'"$(cat "$W/key.pub")"'"; restorecon -R /home/$u/.ssh; loginctl enable-linger $u; done'
 scp $O -P 2222 "$rpm" root@127.0.0.1:/var/tmp/Hive-linux-x86_64.rpm && vm root 'chmod 644 /var/tmp/*.rpm' || { echo "FAILED copying the .rpm"; tail -c 4000 "$W/serial.log"; exit 1; }
 
-# The systems' own installer writes /boot into /etc/fstab, and then it stays mounted. bootc's to-disk writes no fstab, so systemd mounts /boot itself and
-# unmounts it after 2 minutes with nobody in it, and rpm-ostreed.service requires boot.mount: it was stopped at the end of an install in runs 52509826923
-# and 52539702842. Write the installer's line, so the VM is like a PC.
-vm root 'ls /boot >/dev/null; findmnt -o TARGET,SOURCE,FSTYPE /boot; echo "/boot in fstab at first: $(grep -c "[[:space:]]/boot[[:space:]]" /etc/fstab 2>/dev/null)"; read -r u t < <(findmnt -t noautofs -no UUID,FSTYPE /boot | tail -1)
-[ -n "$u" ] && echo "UUID=$u /boot $t defaults 1 2" >> /etc/fstab; systemctl daemon-reload; systemctl stop boot.automount; systemctl start boot.mount; tail -1 /etc/fstab
-sleep 150; echo "after 150 s idle: boot.automount $(systemctl is-active boot.automount), boot.mount $(systemctl is-active boot.mount)"
-[ "$(systemctl is-active boot.mount)" = active ] && [ "$(systemctl is-active boot.automount)" != active ]' && echo "ok $name /boot stays mounted" || { echo "FAILED $name /boot still unmounts itself"; bad=1; }
+# An installer's PC has /boot in /etc/fstab, and then it stays mounted. bootc's to-disk writes no fstab, so systemd mounts /boot itself and unmounts it
+# after 2 minutes with nobody in it, and rpm-ostreed.service requires boot.mount: it was stopped at the end of an install in runs 52509826923 and
+# 52539702842. Here /boot is a folder of the one root partition, so an fstab line with that partition's UUID puts the whole disk at /boot (run 52677222629:
+# Bazzite didn't come back from a restart). Turn off only the unmounting.
+vm root 'echo "/boot in fstab: $(grep -cs "[[:space:]]/boot[[:space:]]" /etc/fstab)"; systemctl cat boot.automount boot.mount
+mkdir -p /etc/systemd/system/boot.automount.d; printf "[Automount]\nTimeoutIdleSec=0\n" > /etc/systemd/system/boot.automount.d/stay.conf; restorecon -R /etc/systemd/system/boot.automount.d
+systemctl daemon-reload; systemctl stop boot.automount boot.mount; systemctl start boot.automount; ls /boot; findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS /boot
+sleep 150; echo "after 150 s idle: boot.mount $(systemctl is-active boot.mount), $(systemctl show -p TimeoutIdleUSec boot.automount)"
+[ "$(systemctl is-active boot.mount)" = active ] && [ -e /boot/loader ] && [ ! -e /boot/ostree/repo ]' && echo "ok $name /boot stays mounted" || { echo "FAILED $name /boot still unmounts itself, or is the wrong folder"; bad=1; }
 
 echo "== 1. dnf install, as the page says for Fedora"
 vm root 'cd /var/tmp; dnf install -y ./Hive-linux-x86_64.rpm 2>&1 | tail -15; echo "dnf ended with ${PIPESTATUS[0]}; hive-app: $(rpm -q hive-app)"'
