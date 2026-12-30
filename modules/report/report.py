@@ -9,7 +9,7 @@ prints it. Commands: status | send [--dry-run] | send-setup [--dry-run] | show [
 
 `share.github` (off unless the person ticks it, at setup or in Settings) lets this Hive use the person's own logged-in `gh`:
 failures that fit the public templates below become issues on the Hive's repo (one per kind, found again by a marker,
-at most GH_PER_DAY actions a day), and `contribute` drafts a fix an agent made in ~/core. A draft goes only after the person presses Send on it in
+with at most GH_COMMENTS comments from all Hives together, and at most GH_PER_DAY actions a day from this one), and `contribute` drafts a fix an agent made in ~/core. A draft goes only after the person presses Send on it in
 Settings (warden's ruling, post 11040224d273), as a pull request from their fork or, failing that, an issue with the patch. Without it, or with no gh login, failures go to the receiver only.
 
 `feedback` is apart from all of that: it runs only when a person presses Send in the app's feedback dialog, which
@@ -811,6 +811,7 @@ def issue(title, text, submit=False):
 
 # ---- GitHub from the person's own login: only with share.github ticked and gh logged in; run by the timer, never by an agent ----
 GH_PER_DAY, GH_QUEUE, MAX_DIFF, DRAFT_DAYS = 3, 20, 50000, 30
+GH_COMMENTS, SEEN_AGAIN = 10, "Seen again by a Hive"   # comments all Hives together leave on one issue, and how each one opens
 
 def gh_run(*a, cwd=None, timeout=60):
     import subprocess
@@ -831,32 +832,38 @@ def gh_left(st):
     return GH_PER_DAY - st["gh_n"]
 
 def find_issue(repo, sig, title):
-    """The open issue with this signature's marker: its number, 0 for none, None if GitHub couldn't be asked.
-    Found by its fixed title, then checked by the marker; labels aren't relied on, since only collaborators can set them."""
-    r = gh_run("issue", "list", "-R", repo, "--state", "open", "--search", '"%s" in:title' % title, "--json", "number,body", "-L", "30")
-    if r.returncode: return None
-    try: found = json.loads(r.stdout or "[]")
-    except ValueError: return None
-    for i in found:
-        m = MARK.search(i.get("body") or "")
-        if m and m.group(1) == sig: return i["number"]
-    return 0
+    """The open issue with this signature's marker: (its number, how many Hives have commented on it), (0, 0) for none, None if GitHub couldn't be asked.
+    Found by its fixed title, then checked by the marker; labels aren't relied on, since only collaborators can set them.
+    GitHub's search can miss an issue opened a moment ago, so the newest open issues are read as well."""
+    for how in (["--search", '"%s" in:title' % title, "-L", "30"], ["-L", "50"]):
+        r = gh_run("issue", "list", "-R", repo, "--state", "open", *how, "--json", "number,body,comments")
+        if r.returncode: return None
+        try: found = json.loads(r.stdout or "[]")
+        except ValueError: return None
+        for i in found:
+            m = MARK.search(i.get("body") or "")
+            if m and m.group(1) == sig: return i["number"], sum((c.get("body") or "").startswith(SEEN_AGAIN) for c in i.get("comments") or [])
+    return 0, 0
 
 def issue_number(out):
     m = re.search(r"/(?:issues|pull)/(\d+)", out or ""); return int(m.group(1)) if m else 0
 
 def file_one(repo, it):
-    """One failure, one GitHub action: a comment on its open issue, or a new issue from the template. Its URL or number, or None."""
+    """One failure, at most one GitHub action: a comment on its open issue (none once GH_COMMENTS Hives have commented), or a new issue
+    from the template. (The issue's number, whether anything was posted), or None if GitHub didn't take it."""
     sig, f, v, o, at = it["sig"], it["fields"], it["version"], it["os"], it["at"]
     title, body = issue_text(sig, f, 1, 1, [v], [o], at, at)
-    n = find_issue(repo, sig, title)
-    if n is None: return None
+    found = find_issue(repo, sig, title)
+    if found is None: return None
+    n, said = found
+    if n and said >= GH_COMMENTS: return n, False
     if n:
-        r = gh_run("issue", "comment", str(n), "-R", repo, "-b", "Seen again by a Hive: version %s, %s, %s." % (v, osname(o), at[:10]))
-        return n if r.returncode == 0 else None
+        last = " No more Hives will comment here, so the real count can be higher." if said == GH_COMMENTS - 1 else ""
+        r = gh_run("issue", "comment", str(n), "-R", repo, "-b", SEEN_AGAIN + ": version %s, %s, %s.%s" % (v, osname(o), at[:10], last))
+        return (n, True) if r.returncode == 0 else None
     r = gh_run("issue", "create", "-R", repo, "-t", title, "-b", body, "-l", "auto-report")
     if r.returncode: r = gh_run("issue", "create", "-R", repo, "-t", title, "-b", body)   # the label is only for those who may set it
-    return (issue_number(r.stdout) or "new") if r.returncode == 0 else None
+    return (issue_number(r.stdout) or "new", True) if r.returncode == 0 else None
 
 def github(st, fails, dry=False):
     """Failures that fit a public template, plus fixes queued by `contribute`, sent with the person's gh, GH_PER_DAY at most."""
@@ -878,11 +885,11 @@ def github(st, fails, dry=False):
     if not gh_ready(): return "gh isn't logged in; %d waiting" % (len(q) + len(ready))
     done = []
     while q and gh_left(st) > 0:
-        it = q[0]; n = file_one(repo, it)
-        if n is None: break                       # GitHub didn't answer: try again next run
-        st["gh_n"] += 1; q.pop(0)
+        it = q[0]; r = file_one(repo, it)
+        if r is None: break                       # GitHub didn't answer: try again next run
+        n, posted = r; q.pop(0)
         e = seen.setdefault(it["sig"], {"v": []}); e["n"] = n; e["v"] = (e["v"] + [it["version"]])[-20:]
-        done.append("#%s" % n)
+        if posted: st["gh_n"] += 1; done.append("#%s" % n)
     st["gh_queue"] = q
     for p in outbox():
         if gh_left(st) <= 0: break

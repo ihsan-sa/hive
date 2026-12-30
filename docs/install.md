@@ -31,7 +31,7 @@ It asks for your password once. It makes a Linux user called `hive`, installs gi
 ```powershell
 irm https://hivelab.ca/install.ps1 | iex
 ```
-It sets up WSL 2 if needed (restart, then run the line again) and makes a separate Linux system called `Hive`, with your Windows drives and programs switched off for its users. Agents aren't root there, but a flaw that gave one root could turn them back on. `hive web` shows the address.
+It sets up WSL 2 if needed (restart, then run the line again) and makes a separate Linux system called `Hive`, with your Windows drives and programs switched off for its users. It needs 5 GB of free disk and virtualization turned on. It checks both first, and if virtualization is off it says how to turn it on. Agents aren't root there, but a flaw that gave one root could turn them back on. `hive web` shows the address.
 
 **In your own account, without sudo:**
 ```sh

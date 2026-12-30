@@ -177,7 +177,7 @@ curl -fsSL https://hivelab.ca/install.sh | sh
 ```
 Linux with systemd; every release is installed fresh and checked on Ubuntu 24.04, Debian 12 and Fedora. It also passed our install test on Ubuntu 22.04 and 26.04, Debian 13, Arch, openSUSE Tumbleweed and Rocky Linux 9. On NixOS, [add four packages first](https://hivelab.ca/guide/install#nixos). It takes a few minutes, asks for your password once (it uses sudo to create a Linux user called `hive`; agents work as that user, not as you), installs git, Python, Claude Code and Codex if they're missing, and prints an address. Open it in a browser, sign in, and say what you want. On a server, forward the port first: `ssh -L PORT:127.0.0.1:PORT server`.
 
-**On Windows 10 or 11,** in PowerShell: `irm https://hivelab.ca/install.ps1 | iex`. It makes a separate Linux system called `Hive` under WSL 2.
+**On Windows 10 or 11,** in PowerShell: `irm https://hivelab.ca/install.ps1 | iex`. It makes a separate Linux system called `Hive` under WSL 2. It needs 5 GB of free disk and virtualization turned on; it checks both before it downloads anything. If the Ubuntu download is cut off, it carries on from where it stopped, also when you run the line again.
 
 **No admin rights?** Add `-s -- --this-account` after `sh`. It installs into `~/hive` in your own account. It needs git and Python already there. Agents still run in a sandbox, and no agent starts until the sandbox works or you choose to run without it (the install asks you to type `yes` to that). Without the sandbox, agents can reach everything in your account.
 

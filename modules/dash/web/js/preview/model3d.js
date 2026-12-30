@@ -164,7 +164,7 @@ const VIEWS = [["Fit", null, "Fit the whole model (F)"], ["Top", [0, 1, 0.0001]]
  *  real() asks for what a board's Real look is drawn with (cad.py pcb_real); realFirst: it comes on by itself, unless the person turned it off before.
  *  marks: what a check found wrong on the file (cad.py marks3d), pinned on its parts and listed under Problems; setMarks() shows newer ones.
  *  cad: the file is no board: the same look, made from the parts' names and colours alone (reallook.js), and Move parts stands on the bar. */
-export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, still = null, rev = () => "", onRev = null, onCompare = null, room = null, real = null, realFirst = false, cad = false, marks: found = null, ask = null } = {}) {
+export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc = "", thread = () => threadOf(null), onPick = null, onNote = null, onAim = null, from = null, still = null, rev = () => "", onRev = null, onCompare = null, room = null, real = null, realFirst = false, cad = false, bare = false, marks: found = null, ask = null } = {}) {
   const canvas = h("canvas", { class: "m3d-cv", tabindex: "0", "aria-label": "3D model of " + name });
   const pins = h("div", { class: "m3d-pins" }), marks = h("div", { class: "m3d-pins" });
   const bar = h("div", { class: "m3d-prog" }, h("i"));
@@ -188,7 +188,8 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
   const tools = [];
   const later = [];   // calls made before three.js is in
   const call = (f, ...a) => api.ready ? api[f](...a) : later.push([f, a]);
-  const looks = () => VIEWS.map(([label, dir, title]) => B(label, title || "Look from " + label.toLowerCase(), () => call("look", dir), { class: "m3d-b" + (dir ? " m3d-v" : "") }));
+  const zoom = { out: () => call("zoom", 1 / 1.5), fit: () => call("look", null), in: () => call("zoom", 1.5) };   // the corner every view has; the bare .gltf page has no corner and keeps Fit in its row
+  const looks = () => VIEWS.filter(v => v[1] || bare).map(([label, dir, title]) => B(label, title || "Look from " + label.toLowerCase(), () => call("look", dir), { class: "m3d-b" + (dir ? " m3d-v" : "") }));
   tools.push(...looks());
   const partsB = B("Parts", "The parts tree", () => call("side", "tree"), { "aria-pressed": "false" });
   const notesB = doc ? B("Comments", "Comments pinned to parts", () => call("side", "notes"), { "aria-pressed": "false" }) : null;
@@ -962,7 +963,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
     canvas.addEventListener("keydown", keyFn);
 
     Object.assign(api, {
-      look: d => frame(null, d || HOME), side, real: realLook, moveMode, resetParts, explode, fitOut, section, comment, measure, undo: () => undo(), redo: () => undo(ahead, past),
+      look: d => frame(null, d || HOME), zoom: k => { camera.position.sub(controls.target).multiplyScalar(1 / k).add(controls.target); controls.update(); render(); }, side, real: realLook, moveMode, resetParts, explode, fitOut, section, comment, measure, undo: () => undo(), redo: () => undo(ahead, past),
       key: keyFn, openNote: id => openNote(id), loadNotes: () => loadNotes(), room: name => { const w = Object.keys(SIDES).find(k => SIDES[k][2] === name); if (w && SIDES[w][0].hidden && !SIDES[w][1]?.hidden) side(w); }, setMarks, select: (name, zoom = true) => { const p = findPart(name); if (p) { choose(p.o); if (zoom) frame(p.o); } return !!p; },   // zoom false: keep the whole view, just pick it
       reset: () => frame(null, HOME),
       studio: on => { if (on) fillTree(); requestAnimationFrame(() => { if (!dead) { size2(); frame(null); } }); },   // the stage has another shape now: the whole model in it, from the same side
@@ -1009,7 +1010,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
   }
 
   const key = e => api.ready && api.key(e);
-  return { node, tools, key, ready, at: () => api.ready ? api.at() : from, reset: () => call("reset"), select: (name, zoom) => call("select", name, zoom), openNote: id => call("openNote", id), loadNotes: () => call("loadNotes"), room: name => call("room", name), studio, comment: on => call("comment", on), setMarks: m => { found = m; if (api.ready) api.setMarks(m); }, destroy, mv: canvas };
+  return { node, tools, zoom, key, ready, at: () => api.ready ? api.at() : from, reset: () => call("reset"), select: (name, zoom) => call("select", name, zoom), openNote: id => call("openNote", id), loadNotes: () => call("loadNotes"), room: name => call("room", name), studio, comment: on => call("comment", on), setMarks: m => { found = m; if (api.ready) api.setMarks(m); }, destroy, mv: canvas };
 }
 
 /** The panel's view of a 3D file (preview/render.js): the frame every engineering view has (design.js), with one tab. */
@@ -1017,7 +1018,7 @@ export function modelView(it, opts = {}) {
   if (!/\.gltf$/i.test(it.name)) return designView(it, { ...opts, domain: model });
   const root = h("div", { class: "m3d-wrap" }, h("p", { class: "m3d-status meta" }, tr("A project's .gltf doesn't show here yet; attach it, or export a .glb.")));
   if (it.kb) return root;
-  const v = viewer(`/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`, { name: it.name, cad: true, realFirst: true, doc: `path:files/${it.id}/${it.name}`, thread: () => threadOf(it) });   // its .bin and textures sit beside it
+  const v = viewer(`/files/${String(it.id).split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(it.name)}`, { name: it.name, cad: true, bare: true, realFirst: true, doc: `path:files/${it.id}/${it.name}`, thread: () => threadOf(it) });   // its .bin and textures sit beside it
   root.replaceChildren(h("div", { class: "m3d-tools" }, ...v.tools), v.node); return root;
 }
 function model(F) {
@@ -1039,7 +1040,7 @@ function model(F) {
       const v = viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: it.name, big: r.size > 8e6, cad: true, marks: r.marks, realFirst: r.size < 8e6, room: st.room,
         doc: "path:" + F.place.path, thread: st.thread, ask: st.ask, from: was && was.at ? was.at() : null, rev: st.at, onRev: st.goRev, onAim: on => { st.aim = on; } });
       if (was) await v.ready;
-      last = { mesh, made: { node: v.node, tools: v.tools, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => v.loadNotes() } };
+      last = { mesh, made: { node: v.node, tools: v.tools, zoom: v.zoom, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => v.loadNotes() } };
       return { ...last.made, ver };
     } },
     changed: { model: ["3d"] }, doc: () => "path:" + F.place.path,   // what its comments are kept under

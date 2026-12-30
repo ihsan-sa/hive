@@ -85,7 +85,7 @@ export function designView(it, { signal, domain }) {
   steps.addEventListener("click", () => { const g = now && now.guide; if (g) import("../ui/preview.js").then(m => m.openBeside({ kb: g, name: g.split("/").pop(), thread: st.thread() })); });
   const studioB = h("button", { type: "button", class: "btn dgn-studio", "data-size": "s", "aria-pressed": "false", hidden: true, title: "Fill the window, with the parts and the tools open", "aria-label": tr("Studio") }, icon("expand"), h("span", {}, tr("Studio")));
   studioB.addEventListener("click", () => setStudio(!studio));
-  const head = h("div", { class: "cad-top dgn-head" }, h("div", { class: "dgn-ttl" }, guest ? nm : name, strip && strip.row), tabs, steps, studioB, guest ? null : about);
+  const head = h("div", { class: "cad-top dgn-head" }, h("div", { class: "dgn-ttl" }, guest ? nm : name, strip && strip.row), tabs, steps, guest ? null : about, studioB);
   const menu = guest ? { paint() {}, close: () => false, end() {} } : designMenu({ button: name, info: () => info, asked: () => !!asked, place, load: () => getInfo() });
   const det = h("div", { class: "dgn-room dgn-info", hidden: true, role: "group", "aria-label": "Details" });
   const showDet = on => { const had = det.contains(document.activeElement); det.hidden = !on; about.setAttribute("aria-expanded", String(on)); if (on) { rooms.open("details", () => showDet(false)); redet(); } else { rooms.close("details"); if (had) about.focus({ preventScroll: true }); } };
@@ -281,7 +281,7 @@ export function designView(it, { signal, domain }) {
     }
     if (it.pin || Date.now() / 1000 - ((!now.draft && now.saved) || now.t || 0) < OWN) { stay.add(idOf(c)); const node = toast(tr("A newer copy of this design exists"), whose, [tr("Show it"), () => { stay.delete(idOf(c)); move(c); }], { key: "copy", ms: 0 }); offer = { id: idOf(c), node }; return; }
     const from = { ...place };   // not put in stay: when the work goes on there, it is offered (or shown) again
-    move(c); toast(tr("This is the newest copy now"), whose, [tr("Go back"), () => { stay.add(idOf(c)); it.pin = true; move(from); }], { key: "copy", ms: 15000 });
+    move(c); toast(tr("Switched to a newer copy of this design"), whose, [tr("Back to the old copy"), () => { stay.add(idOf(c)); it.pin = true; move(from); }], { key: "copy", ms: 15000 });
   }
   /** Over to another copy of the same design, in place: the view, the tab and the layers stay. */
   function move(c) {
@@ -310,13 +310,13 @@ export function designView(it, { signal, domain }) {
   function fits() {
     const over = () => Math.max(0, ...[...tools.children].map(e => e.getBoundingClientRect().right)) > tools.getBoundingClientRect().right - 2;
     for (const k of ["data-close", "data-few", "data-least"]) tools.removeAttribute(k);
-    if (mq.matches) { if (tools.querySelector(".m3d-more")) for (const k of ["data-few", "data-least"]) if (tools.scrollWidth > tools.clientWidth + 1) tools.setAttribute(k, ""); }
+    if (mq.matches) { if (!tools.querySelector(".m3d-more")) tools.toggleAttribute("data-close", tools.scrollWidth > tools.clientWidth + 1); else for (const k of ["data-few", "data-least"]) if (tools.scrollWidth > tools.clientWidth + 1) tools.setAttribute(k, ""); }
     else if (tools.isConnected) for (const k of ["data-close", "data-few"]) if (over()) tools.setAttribute(k, "");
   }
   // The tools stand in the middle of the foot. Where they would reach the corners, what stands there (the zoom, a scale, a note) goes above them.
   function tight() {
     fits();
-    const d = tools.isConnected && !mq.matches ? tools.offsetWidth : 0, w = body.clientWidth - (wide && room ? 352 : 0), on = !!d && (w - d) / 2 < Math.max(zoom.offsetWidth, 140) + 24;
+    const d = tools.isConnected && !mq.matches ? tools.offsetWidth : 0, w = body.clientWidth - (wide && room ? 352 : 0) - (root.matches('[data-studio][data-tab="3d"]') ? room ? 288 : 576 : 0), on = !!d && (w - d) / 2 < Math.max(zoom.offsetWidth, 140) + 24;
     if (on === root.hasAttribute("data-tight")) return; root.toggleAttribute("data-tight", on); st.panes[st.tab]?.moved?.();
   }
   const eye = new ResizeObserver(() => { tight(); rows(); more(); }); for (const e of [tools, tabs, head, head.querySelector(".dgn-ttl")]) if (e) eye.observe(e);

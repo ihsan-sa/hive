@@ -1,7 +1,6 @@
 // The ruler every flat drawing has: a board (cad.js), its Gerbers (gerbers.js) and a chip's layout (chip.js). What a press takes hold of is
 // the drawing's own to say (snap.js).
 import { h } from "../core/dom.js";
-import { icon } from "../ui/icons.js";
 import { touch } from "./notebox.js";
 import { middle } from "./snap.js";
 
@@ -10,10 +9,9 @@ export const tool = (label, title, fn, extra = {}) => { const b = h("button", { 
 
 /** A ruler laid over a view: press two points and it says how far apart they are. A press takes the corner, the centre or the edge close by where
  *  the view knows its shapes (its snap), and under a mouse the point shows before it is pressed; with Shift it is put exactly where it is
- *  pressed. len(v): a distance in the reader's units, num(v): one along an axis. turned(on): it was taken up or put away. pic: its button is
- *  this picture and not the word. */
-export function rulerOn({ V, len, num, turned = () => {}, pic = "" }) {
-  const node = h("div", { class: "ev-ruler", hidden: true }), button = tool("Measure", "Measure between two points (M). Hold Shift to place a point freely.", () => set(!on), { "aria-pressed": "false" }); let on = false, ends = null, live = null; if (pic) { button.className = "cad-ib"; button.replaceChildren(icon(pic)); }   // ends: [a, b], b null until the second press; live: the point under the mouse
+ *  pressed. len(v): a distance in the reader's units, num(v): one along an axis. turned(on): it was taken up or put away. */
+export function rulerOn({ V, len, num, turned = () => {} }) {
+  const node = h("div", { class: "ev-ruler", hidden: true }), button = tool("Measure", "Measure between two points (M). Hold Shift to place a point freely.", () => set(!on), { "aria-pressed": "false" }); let on = false, ends = null, live = null;   // ends: [a, b], b null until the second press; live: the point under the mouse
   const put = at => { const s = V().snap?.(at, ends && !ends[1] ? ends[0] : null); return { at: s ? s.at : at, on: s ? s.kind : "" }; };   // on: what it landed on
   function set(is) { on = is; live = null; if (!is) ends = null; button.setAttribute("aria-pressed", String(is)); turned(is); draw(); }
   function draw() {

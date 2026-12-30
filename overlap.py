@@ -45,7 +45,8 @@ COORD = ("WORKLIST.md", "goals.md", "person.md", "CHANGELOG.md")   # lists many 
 CONTRACTS = ("INTERFACES.md",)   # many write a split's contract: not the file that makes a crowd (projects/fusion 12-14); still co-edit noted
 TESTFILE = re.compile(r"(^|/)(tests?/|test_[^/]*$|\.github/workflows/)|\.test\.[mc]?[jt]s$")   # each new check adds its own case, or its line in CI: nor is a test or CI file (modules/pcb-flow 12-24, platforms.yml 12-25)
 MODDOC = re.compile(r"^modules/[^/]+/(docs/.*|README)\.md$")   # a module's manual, where each change adds its own note: nor is that (pcb-flow playbook 12-24)
-JOURNALS = ("projects/hive-meta/load.md",   # a measurement log each run appends its own section to: nor is that (12-26, 3 threads, its one shared file); still co-edit noted
+JOURNALS = ("projects/hive-meta/continuity.md",   # the research log, one section per study: nor is that (12-30, 3 threads, its one shared file)
+            "projects/hive-meta/load.md",   # a measurement log each run appends its own section to: nor is that (12-26, 3 threads, its one shared file); still co-edit noted
             "projects/schem-readable/redraw/boards.csv")   # a table where each helper updates its own board's row (its BRIEF.md): nor is that (12-26, 6 threads, its one shared file)
 def shared(paths): return [p for p in paths if os.path.basename(str(p)) not in COORD]
 WINDOW_H, TAIL = 24, 2_000_000   # hours an edit counts; bytes of the log read back (a day is ~1-2k edits of ~150 bytes)

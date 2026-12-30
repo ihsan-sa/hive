@@ -8,7 +8,7 @@ or under the message it replies to. One bot name, no agent names, only what's me
 
 In: Socket Mode, listed people only. Out: tail board.jsonl, send only posts addressed to person or owner.
 """
-import datetime as dt, faulthandler, html, json, logging, os, re, signal, socket, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request
+import datetime as dt, faulthandler, html, json, logging, os, re, signal, socket, sqlite3, ssl, subprocess, sys, tempfile, threading, time, urllib.request
 from pathlib import Path
 
 HOME = Path.home()
@@ -37,7 +37,7 @@ START_GRACE = 90       # a post can take this long to show as a run
 TICK = 15              # seconds between checks of the Socket Mode connection
 TICK_JOBS = 30
 DOWN_LIMIT = 90        # then exit and let systemd restart; the SDK has been seen to stay down without saying so
-BREAKS, BREAK_SPAN = 4, 40   # this many "Broken pipe" sessions in this many seconds: exit now. All 8 bursts of 27-30 Dec ran on to 17 or more
+BREAKS, BREAK_SPAN = 4, 40   # this many "Broken pipe" sessions in this many seconds: exit now. A backstop since forget_ssl_error
 STALE = 120
 CATCHUP_MAX = 2 * 86400
 CATCHUP_MARGIN = 60
@@ -825,7 +825,9 @@ class Door:
         return True
 
     def broke(self, e, now):
-        """A session ended in an error. False means give up: once "Broken pipe" repeats, only a fresh process has been seen to connect for good."""
+        """A session ended in an error. The SDK calls this in the thread that reads, so forget_ssl_error clears the right queue.
+        False means give up: "Broken pipe" repeats even so, and a fresh process has always connected."""
+        forget_ssl_error()
         self.log(f"Slack session broke: {where_broke(e)}")
         if not isinstance(e, BrokenPipeError): return True
         if self.kv("catchup_from") is None: self.kv("catchup_from", self.kv("connected_at") or now)
@@ -957,14 +959,22 @@ def note_connect(error=None, state=None):
 
 
 def note_socket(log, msg):
-    """Why Slack ends a connection, and how many it holds for this app. Several times a week every new session breaks with "Broken pipe"
-    until DOWN_LIMIT, and the SDK keeps both facts to itself."""
+    """Why Slack ends a connection, and how many it holds for this app. The SDK keeps both facts to itself."""
     if msg.get("type") == "disconnect": log(f"Slack ends this connection: {msg.get('reason') or 'no reason given'}")
     elif msg.get("type") == "hello": log(f"Slack says hello, {msg.get('num_connections')} connection(s) open")
 
 
+def forget_ssl_error():
+    """Empty this thread's OpenSSL error queue. When a socket dies with a system error (Broken pipe), Python's ssl raises it but leaves it
+    in the queue (PySSL_SetError returns before ERR_clear_error, seen in 3.12.16). Every later read in the same thread that has to wait then raises
+    it again, on new and healthy sockets too. The SDK reads all its sessions in one thread, so one dead socket broke them all until a restart.
+    Python has no call to clear the queue; refusing a bad certificate does it."""
+    try: ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_verify_locations(cadata=b"\x30\x00")
+    except ssl.SSLError: pass
+
+
 def where_broke(e):
-    """The call that failed (a read or a pong?) and the state of its TCP socket, for the cause nobody has found yet. No message text."""
+    """The call that failed (a read or a pong?) and the state of its TCP socket. No message text."""
     frames, conn, tb = [], None, e.__traceback__
     while tb:
         f = tb.tb_frame

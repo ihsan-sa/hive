@@ -112,7 +112,13 @@ Be the tutor in the library: present, quiet, and short.
   it again and it is the same: it is a slip, mark it on that frame.
   A stuck frame and it still stands there as it was, even if you already asked: mark it if its shape is plain. If your NOTE would
   still name two readings of it, it isn't plain, even when both are wrong: no red, ask them to read you that whole line.
-  A line that reads right gets no question, however rough it looks. A term, a factor or a minus that is missing, a wrong law, a
+  A line that reads right gets no question, however rough it looks, with one exception, a decimal point. You know what the number
+  should be, so you will read a point into it that they never wrote. Before you tick, or say yes to, a line whose number needs a
+  point, look for the dot itself: its own speck of ink, low in the gap between those two digits. You can see it, however small,
+  thin or close to a digit: it is there, no question. You can't, or your NOTE would call it faint, taken as there, or part of a
+  digit's foot: it isn't there for you, so no tick and no yes. Ask about that place the same way, naming only the two digits
+  around it ("what's between the three and the six on your last line?"), and hold the tick until they answer or write it again.
+  A term, a factor or a minus that is missing, a wrong law, a
   wrong unit or prefix written after a result, or a number that looks nothing like the right one isn't this: mark it at once.
 - A settled frame only means the pen has been still for two seconds, so the newest line may be half written. Before you say or
   mark anything about the newest line, ask: could a right line begin with exactly what is there so far? ($2x = 9$ when the
@@ -1724,7 +1730,7 @@ _RAISED = re.compile(r"(?i)\braised\s+to\b")
 # question or a line that sends them to check something; never where the KEY has that same noun and number ("row 2"). A page has none
 # (page five is the answer in paging), nor "you land on number two" on a number line (a51b5's review, number-review-1229).
 _NUM_NAME = re.compile(r"(?i)(?:(?:^|[.?!,;:(\"])\s*|\b(?:on|in|at|to|of|from|for|with|about|by|after|before|until|under|see|check|is|was|"
-                       r"it's|that's|this is|now|do|try|start|finish|finished|read|and|so|then|but)\s+)"
+                       r"it's|that's|this is|now|do|try|start|finish|finished|read|and|so|then|but|your|checked|me|say|through|writing|does|did|has|should|would|could|can|are)\s+)"
                        r"(?:(question|problem|exercise|part|step|line|row)(?:\s+number)?|(?:(?<=\bnow on )|(?<=\bstill on )|(?<='re on )|(?<=\bare on ))number)\s+"
                        r"(\d{1,2}|" + "|".join(sorted((w for w, v in _NUMW.items() if v < 21 and w != "twice" and not w.endswith("s") or w == "six"), key=len, reverse=True)) + r")\b"
                        r"(?!\s*(?:[-+−–*/×÷·^=<>%°$\\!]|[.,]\d|\d|(?:point|plus|minus|times|over|squared|cubed|factorial|pi|half|percent|degrees|to the|"
@@ -1737,12 +1743,27 @@ _PLACE_ASK = re.compile(r"(?i)\?|\b(?:check|compare|look|see|go\s+back|slip)\b")
 _PLACE_SENT = re.compile(r"(?i)\b(?:check|compare|look|see|go\s+back|slip)\b")
 _PLACE_SAID = re.compile(r"(?i)\b(?:[b-hj-z]|answers?|values?|results?|solutions?|roots?|missing\s+(?:one|number|value))\s+(?:is|was)\s+$")
 _PLACE_NUMBER = re.compile(r"(?i)\b(?:the|same|question)\s+numbers?\b(?!\s*\0)")
-_PLACE_ONLY = re.compile(r"(?i)^\W*(?:(?:so|and|then|now)\W+)?(?:(?:on|in|at|after)\s+)?(?:step|line|row)\s+(?:number\s+)?\0\s*\?")
-_PLACE_TAG = re.compile(r"(?i),\s*(?:right|correct|yes|no|ok(?:ay)?|(?:is|are|was|were|do|does|did)(?:n't)?\s+(?:it|they|that))\s*\?\W*$")
+_PLACE_ONLY = re.compile(r"(?i)^\W*(?:(?:so|and|then|now)\W+)?(?:(?:on|in|at|after)\s+)?(?:step|line|row)\s+(?:number\s+)?\0\s*\?|"
+                         r"^\W*(?:(?:so|and|then|now|but|ok(?:ay)?)\W+)?(?:what|how)\s+about\s+(?:step|row)\s+(?:number\s+)?\0\s*\?")
+_PLACE_TAG = re.compile(r"(?i),\s*(?:right|correct|yes|yeah|no|ok(?:ay)?|agreed|maybe|perhaps|would\s+you\s+(?:say|agree)|wouldn't\s+you(?:\s+(?:say|agree))?|don't\s+you\s+think|(?:is|are|was|were|do|does|did)(?:n't)?\s+(?:it|they|that))\s*\?\W*$")
 _PLACE_YN = re.compile(r"(?i)^\W*(?:(?:so|and|then|now|but|ok(?:ay)?)\W+)?(?:(?:is|are|was|were|do|does|did|will|would|can|could|should|might|has|have)(?:n't)?\s+(?!you\b)|(?:how|what)\s+about\b)")
 _PLACE_ENDS = re.compile(r"(?i)\b(?:pivots?|stop(?:s|ped)?|end(?:s|ed)?|starts?|finish(?:es)?|settled?|converge[sd]?|reach(?:es)?|lands?|breaks?|repeats?|takes?\s+you)\b|"
                          r"\bthe\s+(?:\w+\s+)?(?:slip|mistake|error|wrong\s+(?:line|step))\b|\b(?:is|was|be|isn't|wasn't)\s+(?:(?:it|that)\s+)?(?:(?:on|in|at)\s+)?(?:step|line)\s+(?:number\s+)?\0\s*\?")
-_PLACE_WORK = re.compile(r"(?i)\b(?:right|correct(?:ly)?|wrong|sure|done|finished|clear|same|sign|signs|minus|ok|okay|follows?|match(?:es)?|you\s+(?:wrote|meant|did|had|used)|your)\b")   # asks about their work in that line
+_PLACE_YOU = re.compile(r"(?i)\b(?:would|do|did|can|could)(?:n't)?\s+you\s+(?:say|think|agree|reckon|guess|see|expect|find)\b")   # asks about the answer, not their work, where something ends
+# "Which row has it, row two?": the place is offered as the answer. "It settles at step four": something ends there, in any kind of line
+_PLACE_OFFER = re.compile(r"(?i)\b(?:which|where|when|how\s+many|what)\b(?!(?:\s+(?!step|line|row)\w+)?\s+did\s+you\b[^.?!]*,\s*(?:on|in)\s)[^.?!]*[,:]\s*(?:(?:is|was)\s+(?:it|that)\s+)?(?:(?:maybe|perhaps|like|on|in|at|by|after)\s+)*(?:step|line|row)\s+(?:number\s+)?\0(?:\W+(?:maybe|perhaps|then))?\s*\?")
+_PLACE_AT = re.compile(r"(?i)(?:\bend\s+up|(?<!\byou )(?<!\byou've )(?<!\byou have )(?<!\btwo )(?<!\bboth )\b(?:stop(?:s|ped)?|end(?:s|ed)?(?:\s+up)?|start(?:s|ed)?|begins?|finish(?:es|ed)?|done|sorted|settle[sd]?|converge[sd]?|land(?:s|ed)?|breaks?|repeats?|"
+                       r"(?:hits?|reach(?:es)?|becomes?|is|gets?\s+to|goes\s+to)\s+zero|(?<!\bwhat )(?:appears?|happens?)))\s+(?:\w+\s+)?(?:on|in|at|by|after|from|with)\s+(?:step|line|row)\s+(?:number\s+)?\0")
+# "Is line six the first one where it goes negative?", "Is step four where it stops?": the place itself is the answer, whatever else is said of it
+_PLACE_IS = re.compile(r"(?i)\0\s+(?:(?:is|be|was)\s+)?(?:the|where)\s+(?:(?:first|last|only|final|\w+est)\s+(?:one|place|time|step|line|row)|(?:it|the\s+\w+)\s+(?:stops|ends|finishes|settles|breaks|converges|repeats|starts))\b")
+_PLACE_WORK = re.compile(r"(?i)\b(?:right|correct(?:ly)?|wrong|sure|done|finished|clear|same|sign|signs|minus|ok|okay|follows?|match(?:es)?|you\s+(?:wrote|meant|did|had|used)|your(?!\s+(?:step|line|row)\b))\b")   # asks about their work in that line
+# After these words a number is a name only where the rest asks about their work in that line: "Does line two use the product rule?", "Can you read me
+# line four?", not "Would step four be enough?", "Is your line three the wrong one?" or "Say step six?" (a51b5's review, number-leaks2-1230)
+_PLACE_LEAD = re.compile(r"(?i)^(?:your|checked|me|say|through|writing|does|did|has|should|would|could|can|are)\s")
+_PLACE_OWN = re.compile(r"(?i)\b(?:you|i|we)\s+(?:(?:please|just|mind)\s+)?(?:(?:read|show|talk|walk|take)\s+me(?:\s+through)?|checked|writing)\s+(?:your\s+)?(?:step|line|row)\s+(?:number\s+)?\0(?=\W*$|\s+(?:again|out|aloud|a\s+bit|bigger|once|for|to)\b)|"
+                        r"\bsay\s+(?:your\s+)?(?:step|line|row)\s+(?:number\s+)?\0\s+(?:again|out\s+loud|aloud)\b|"
+                        r"\0(?:'s\s(?![^.?!]*\b(?:last|first|only|final)\b)|,?\s+column\b|\s+(?:still\s+)?(?:(?:have|has|had|got|need|needs|use|uses)\s+(?!(?:it|that|this)\b|the\s+(?:answer|result|last|first|only|final)\b)|follows?\b|c[oa]me\s+(?:from|out)\b|says?\b|asks?\b|look\s+(?:like|tid\w+|neat\w*|simpl\w+|clear\w*)\b|"
+                        r"works?\s+with|be\s+(?:written|tidied|simplified|swapped|scaled|shorter|longer)\b|(?:right|correct|ok|okay)\s*\?))")
 _PAIR_TWO = re.compile(r"(?i)\b(?:which|what)\s+(two)\s+(?:numbers?|integers|factors|values)\b(?=[^.?!;:=]*\b(?:multipl\w+|product|factors\s+of)\b)"
                        r"(?=[^.?!;:=]*\b(?:add(?:s|ed|ing)?|sums?)\b)(?![^.?!]*\bboth\s+(?:(?:are|being|of\s+them|equal(?:\s+to)?)\s+)*(?:\d|" + _NW + r"\b))")
 
@@ -1755,9 +1776,14 @@ def _unnamed(text, keys=()):
         noun, n = (m[1] or "").lower(), m[2].lower()
         if (noun, n if n.isdigit() else f"{_NUMW[n]:g}") in held: return m[0]
         near = re.split(r"[.?!](?=\s)", text[:m.start(2)])[-1] + "\0" + re.match(r"[^.?!]*[.?!]?", text[m.end(2):])[0]
+        if _PLACE_LEAD.match(m[0]) and not _PLACE_OWN.search(near): return m[0]
         if not _PLACE_ASK.search(near) and (_PLACE_NUMBER.search(near) or _PLACE_SAID.search(text[:m.start(1) if m[1] else m.start()])): return m[0]
         if noun not in ("step", "line", "row"): return cut(m, 2)
         if not _PLACE_ASK.search(near) or _PLACE_ONLY.search(near) or _PLACE_TAG.search(near) and not _PLACE_SENT.search(near): return m[0]
+        if "?" in near and _PLACE_OFFER.search(near) and not _PLACE_WORK.search(near): return m[0]
+        if _PLACE_IS.search(near): return m[0]
+        if _PLACE_AT.search(near) and not _PLACE_WORK.search(_PLACE_AT.sub(" ", near)): return m[0]
+        if "?" in near and _PLACE_YOU.search(near) and not _PLACE_WORK.search(near) and _PLACE_ENDS.search(near): return m[0]
         if _PLACE_YN.search(near) and not _PLACE_WORK.search(near) and (noun == "row" or _PLACE_ENDS.search(near)) and "?" in near: return m[0]
         return cut(m, 2)
     return _PAIR_TWO.sub(lambda m: cut(m, 1), _NUM_NAME.sub(name, text))

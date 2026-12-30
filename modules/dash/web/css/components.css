@@ -414,6 +414,9 @@ a.rank-in:hover{background:var(--hover);color:inherit}
 
 /* ---------- tables (.tbl) ---------- */
 .tblw{overflow-x:auto;margin:0 calc(-1 * var(--s2))}
+.tblw-f[data-more]{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}   /* a file's table with more columns to the right */
+.tblw-f>.tbl{grid-template-columns:var(--cols);column-gap:var(--s3)}
+.tblw-f>.tbl>.tr{grid-column:1/-1;grid-template-columns:subgrid}   /* one set of columns for all rows: the head's letters are another size */
 /* rows are grids, not <table>: templates repeat rows, and a loop inside <tbody> is moved out by the HTML parser */
 .tbl{display:grid;font-size:var(--fs-small);min-width:min-content}
 .tbl .tr{display:grid;grid-template-columns:var(--cols);column-gap:var(--s3);padding:10px 8px;border-bottom:1px solid var(--line);align-items:start}
@@ -4137,6 +4140,7 @@ html:lang(de){--tier-act-w:166px}html:lang(es){--tier-stop-w:160px}html:lang(fr)
 .pv-mk-row{display:flex;align-items:center;gap:var(--s2);min-width:0}
 .pv-mk-card .pv-mk-row .meta{flex:1;font-size:.8em}
 .pv-mk{flex:none;display:flex;flex-direction:column;gap:var(--s2);padding:8px 10px 8px 14px;border-top:1px solid var(--line);background:var(--surface);max-height:45%;overflow:auto}
+@media (max-width:700px){.pv-mk-idle,aside.pv .pv-f:has(>.pv-path){display:none}}   /* the file gets the room; the head names it */
 .pv-mk-n{background:none;border:0;padding:4px 2px;font:inherit;font-weight:600;color:inherit;cursor:pointer;min-height:28px}
 .pv-mk-list{margin:0;padding:0 0 0 1.4em;display:flex;flex-direction:column;gap:6px}
 .pv-mk-list li{display:grid;grid-template-columns:1fr auto;column-gap:6px;align-items:start}

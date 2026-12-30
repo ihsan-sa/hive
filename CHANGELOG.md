@@ -6,13 +6,18 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-30
 
+- Before an agent shows you a parts list, it now checks how many of each part JLC can really sell, and whether each part fits its pads. For a part JLC is out of, it first offers to leave it off for you to solder by hand.
+- Before an agent shows you a schematic, it now checks each protection part on a terminal against the supply voltage. It flags one that would conduct if you wired the supply to that terminal by mistake.
+- Before you say yes to a schematic or a board, the agent now lists the checks that are switched off and the parts with no name printed on the board.
 - A new request on a project no longer shows "Approved · Sent" from the answer you gave to the request before it.
 - On the History page, "Waiting for you" now shows the same number as the home page. Each ask opens its conversation, and "Show all" lists the rest. Before, it counted asks that were settled long ago, and on a computer you could see only six.
 - On the Agents page, the list of where the money went now adds up to the total at the top. An "Everything else" line holds what the five biggest conversations leave over.
 - On a circuit board with inner layers, the part names are easier to read. The inner copper is drawn fainter, so it no longer covers the board in bright green.
 - An older copy of a design no longer has the green dot of the newest one. Its dot is hollow, and pointing at it says a newer copy exists.
 - In a study call, ask "Is it right now?" when your line is right but not worked out yet, like x = 3 + 7, and the tutor now says "That's right so far" before it asks for the next step. Before, it mostly asked for the next step and never said the line was right.
-- In a study call, the tutor now sees it when you change a single symbol on the board, like a minus you turn into a plus. Before, it kept the old picture until you wrote another line, tapped Look now or 90 seconds passed. A decimal point you add is still often missed.
+- In a study call, the tutor now sees it when you change a single symbol on the board, like a minus you turn into a plus. Before, it kept the old picture until you wrote another line, tapped Look now or 90 seconds passed. It also sees a decimal point you add or rub out. If the page was already open, reload it.
+- In a study call, the tutor no longer ticks an answer when it cannot see the decimal point the number needs. It asks what is between the two digits first. Before, it could tick 35 where you meant 3.5.
+- In a study call, the tutor is less likely to give the answer away when it is the same number as a line, step or row. If the answer is 2, it can no longer ask "Which row has it, row two?" It can still ask "Is your line two right?"
 - On the Orders page, a card that is not ordered yet has a "Take this order off" button. Press it and confirm, and the card moves to Finished, marked cancelled, and its cart button goes away. It cancels nothing at the shop.
 - On a phone, a question that waits on you on the home page now shows up to four lines, and the project's name above it keeps to one line. Before, it was cut after two lines, sometimes right where it said what happens.
 - Short previews of a message no longer show formulas, code or pictures as they were typed. A formula reads "E = 1/2CV²", a picture shows its words, and a question shows its options. This covers the side panel, the home page, project pages and search.
@@ -25,6 +30,15 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - With the pen on, Escape closes the open file, menu or search and leaves the pen on. Press it again to put the pen away. Before, one press often did both. It also works with the cursor in the message box.
 - In a study call, the line about Look now also asks you to ask again when other people have talked on for over 12 seconds without a break. Before, it still said that a tap sends your question, and the tutor no longer heard it.
 - On a Hive with a long history, the page reads about a quarter less when it opens. The full text of messages older than three weeks loads when you open their chat, and search still finds every word in them.
+- On the Now page, each agent's row says what it is working on. Before, you had to point at the row to find out.
+- On the Usage page, the first figure is now when it runs out, and each account's row says "used". The button that changes an account's stop line is called "Change stop line".
+- On a phone, the map no longer cuts agents' names off before the letter that tells them apart. A failed agent has a cross and a stuck one a triangle. Before, both were the same triangle.
+- On the History page, the list of how each run ended has space between its rows and no stray marks such as ** in it.
+- On a computer, every page's scrollbar is at the edge of the window. Before, it stood a little way in.
+- In an opened table, long columns get more room, and the right edge fades when there are more columns to the side. On a phone, the table fills more of the screen.
+- On a phone, the tools over a circuit board have words: Region, Measure and Layers. Before, they were bare icons.
+- The buttons over tables, boards, chips and 3D models now look alike and come in the same order. 3D models have the same minus, Fit and plus corner as boards. In dark mode, you can see which tool is switched on.
+- When a design switches to a newer copy by itself, the notice says so, and "Back to the old copy" takes you back. On a phone, the line over an old copy says which design it is a copy of and when that design was last saved.
 
 ## Smaller fixes, 2026-12-29
 

@@ -14,7 +14,7 @@ import { noteList, stateOf, paintTool, follow, titleOf, pinned, stillPicked } fr
 import { designView, API, getJ } from "./design.js";
 import { compareView } from "./compare.js";
 import { pickCard, act, link, names, rowsOf, findRoom, findKey } from "./card.js";
-import { rulerOn } from "./ruler.js";
+import { rulerOn, tool } from "./ruler.js";
 import { snap } from "./snap.js";
 import { partNo, shopNo } from "./partname.js";
 import { padShape, holeShape, padOutline, holeOutline, trackOutline, roundOf } from "./pads.js";
@@ -379,7 +379,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
   }
   // Is the via's copper on this layer: from its first layer to its last, or on all of them.
   const through = (ls, l) => { const k = ls.map(i => rank(lname[i])).filter(k => k <= 50), r = rank(lname[l]); return k.length < 2 || r >= Math.min(...k) && r <= Math.max(...k); };
-  const R = rulerOn({ V: () => ({ snap: snapped, project: p => c.toPx(...p), clear() {} }), len: mm, num: v => String(+v.toFixed(3)), pic: "ruler",
+  const R = rulerOn({ V: () => ({ snap: snapped, project: p => c.toPx(...p), clear() {} }), len: mm, num: v => String(+v.toFixed(3)),
     turned: on => { if (on) { N.stop(); boxing(false); hover(null); c.hud.textContent = ""; clear(); c.el.style.cursor = ""; } c.rule = on; c.el.classList.toggle("cad-ruling", on); flag(); } });
   // overlay groups, bottom to top
   const gHoles = s("g", { class: "cad-holes" }), gNet = s("g", { class: "cad-net" }), gHov = s("g", { class: "cad-hov" }), gSel = s("g", { class: "cad-sel" }), gMark = s("g", { class: "cad-mark" }), gBox = s("g", { class: "cad-box" });
@@ -561,10 +561,10 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
   }));
   rowsL();
   const showLayers = on => { list.hidden = !on; layersBtn.setAttribute("aria-pressed", String(on)); on ? st.room.open("layers", () => showLayers(false)) : st.room.close("layers"); };
-  const layersBtn = btn("Layers", "layers", () => showLayers(list.hidden), { "aria-pressed": "false" });
+  const layersBtn = tool("Layers", "Layers", () => showLayers(list.hidden), { "aria-pressed": "false" });
   // The region tool is for one region: marking it, Escape, commenting or another tab puts it down.
   const boxing = on => { if (on) R.set(false); c.boxMode = on; boxBtn.setAttribute("aria-pressed", String(on)); c.el.classList.toggle("cad-boxmode", on); };
-  const boxBtn = btn("Mark a region", "marquee", () => { N.stop(); boxing(!c.boxMode); }, { "aria-pressed": "false" });
+  const boxBtn = tool("Region", "Mark a region", () => { N.stop(); boxing(!c.boxMode); }, { "aria-pressed": "false" });
   const findBtn = btn("Find a part or a net (/)", "search", () => {}, { "aria-pressed": "false" });
   const find = findRoom({ st, button: findBtn, what: "Part, value or net", none: "No part or net by that name", after: () => { if (!root.hasAttribute("data-wide")) c.el.focus({ preventScroll: true }); },
     items: () => [...P.fps.filter(f => f.ref).sort((a, b) => nat(a.ref, b.ref)).map(f => ({ name: f.ref, note: f.val, words: f.val + " " + shortFp(f.fp), go: () => showPart(f.ref) })), ...P.nets.filter(Boolean).sort(nat).map(n => ({ name: n, note: tr("net"), go: () => showNet(n) }))] });
@@ -587,7 +587,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
     calm = false; if (st.marks) marks(false); N.again();
   }
   return {
-    node, set, view: c, tools: [N.add, N.tool, findBtn, boxBtn, R.button, layersBtn], zoom: zoomOf(c), notes: N, ruler: R, room: name => name === "comments" ? N.toggle(true) : name === "find" ? find.show(true) : name === "layers" && showLayers(true), shown: () => N.shown(),
+    node, set, view: c, tools: [N.tool, N.add, findBtn, boxBtn, R.button, layersBtn], zoom: zoomOf(c), notes: N, ruler: R, room: name => name === "comments" ? N.toggle(true) : name === "find" ? find.show(true) : name === "layers" && showLayers(true), shown: () => N.shown(),
     key: e => { if (findKey(e)) { e.preventDefault(); e.stopPropagation(); return find.show(true); } if (e.key === "Escape" && c.boxMode) { e.preventDefault(); e.stopPropagation(); return boxing(false); } if (N.key(e)) return; if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); return R.set(!R.on()); } if (e.key === "Escape" && R.on()) { e.preventDefault(); e.stopPropagation(); return R.back(); } if (e.key === "Escape" && node.hasAttribute("data-sel")) { e.preventDefault(); e.stopPropagation(); if (sel.fp >= 0 || sel.net || sel.box || card.open) { clear(); c.back(); } else if (!markBar.hidden) { st.marks = null; marks(); } return; } c.key(e); },
     net: name => { const id = P.nets.indexOf(name); if (id > 0) { netOn(id, true); const b = netBox(id); if (b) requestAnimationFrame(() => requestAnimationFrame(() => c.flyBox(b))); } },
     focus: (refs, at) => {   // from Parts or Checks
@@ -787,7 +787,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
       c.near(k >= 0 ? here().syms[k].box : [...n.at, ...n.at], 90); }); } });
   N.attach(c);
   const boxing = on => { c.boxMode = on; boxBtn.setAttribute("aria-pressed", String(on)); c.el.classList.toggle("cad-boxmode", on); };
-  const boxBtn = btn("Mark a region", "marquee", () => { N.stop(); boxing(!c.boxMode); }, { "aria-pressed": "false" });
+  const boxBtn = tool("Region", "Mark a region", () => { N.stop(); boxing(!c.boxMode); }, { "aria-pressed": "false" });
   const findBtn = btn("Find a part or a net (/)", "search", () => {}, { "aria-pressed": "false" });
   const find = findRoom({ st, button: findBtn, what: "Part, value or net", none: "No part or net by that name", after: () => { if (!root.hasAttribute("data-wide")) c.el.focus({ preventScroll: true }); },
     items: () => { const parts = new Map(), nets = new Map(), many = S.sheets.length > 1;
@@ -796,7 +796,7 @@ function schPane(S, st, { it, path, root, go }) {   // S: the version shown; set
         ...[...nets].sort((a, b) => nat(a[0], b[0])).map(([n, on]) => ({ name: n, note: on.size > 1 ? tr(`net on ${on.size} sheets`) : tr("net"), words: " ", go: () => showNet(n) }))]; } });
   wrap.append(find.node);
   return {
-    node: wrap, set, view: c, tools: [N.add, N.tool, findBtn, boxBtn], zoom: zoomOf(c), notes: N, room: name => name === "comments" ? N.toggle(true) : name === "find" && find.show(true), shown: () => { seeSheet(); N.shown(); },
+    node: wrap, set, view: c, tools: [N.tool, N.add, findBtn, boxBtn], zoom: zoomOf(c), notes: N, room: name => name === "comments" ? N.toggle(true) : name === "find" && find.show(true), shown: () => { seeSheet(); N.shown(); },
     key: e => { if (findKey(e)) { e.preventDefault(); e.stopPropagation(); return find.show(true); } if (e.key === "Escape" && c.boxMode) { e.preventDefault(); e.stopPropagation(); return boxing(false); } if (N.key(e)) return; if (e.key === "Escape" && wrap.hasAttribute("data-sel")) { e.preventDefault(); e.stopPropagation(); clear(); c.back(); return; } c.key(e); },
     net: name => {   // from the board: open the first sheet the net is on, light it and fit to it
       const i = S.sheets.findIndex(sh => sh.gnet.includes(name)); if (i >= 0) turnTo(i, () => { netOn(name, true); const b = netBox(name); if (b) c.flyBox(b); });
@@ -1114,5 +1114,5 @@ async function board3dPane(st, { signal, go, was, last = false }) {
   v.node.classList.add("cad-3d");
   if (was) await v.ready;
   if (!was && st.marks && st.marks.refs.length) v.select(st.marks.refs[0], false);   // a link's #mark=U3 picks that part here too, the whole board still in view
-  return { node: v.node, older: !!r.older, tools: v.tools, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => { v.comment(!!st.aim); v.loadNotes(); } };   // a 3D comment opened from the board or schematic list
+  return { node: v.node, older: !!r.older, tools: v.tools, zoom: v.zoom, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => { v.comment(!!st.aim); v.loadNotes(); } };   // a 3D comment opened from the board or schematic list
 }

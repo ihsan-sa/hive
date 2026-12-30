@@ -56,11 +56,22 @@ def jsonl(path, need=None):
     except OSError: pass
     return out
 
+def end_of(f, size, t):
+    """About where the posts after t begin: the board is appended in time order. A step of slack, for posts a little out of order."""
+    lo, hi = 0, size
+    while hi - lo > 1 << 20:
+        mid = (lo + hi) // 2; f.seek(mid); f.readline()
+        try: late = stamp(json.loads(f.readline())["at"]) > t
+        except (ValueError, KeyError, TypeError): late = True
+        lo, hi = (lo, mid) if late else (mid, hi)
+    return min(size, hi + (1 << 20))
+
 def board_tail(t):
-    """Board posts of the last TAIL bytes, up to time t, in board order."""
+    """Board posts of the TAIL bytes up to time t, in board order: a replay (--at) gets the window that start had, however much was posted since."""
     try:
         with open(focus.BOARD, "rb") as f:
-            f.seek(max(0, f.seek(0, 2) - TAIL)); lines = f.read().decode("utf-8", "replace").splitlines()[1:]
+            end = end_of(f, f.seek(0, 2), t); start = max(0, end - TAIL)
+            f.seek(start); lines = f.read(end - start).decode("utf-8", "replace").splitlines()[1:]
     except OSError: return []
     out = []
     for l in lines:

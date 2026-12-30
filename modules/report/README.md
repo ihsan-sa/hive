@@ -25,6 +25,9 @@ Only Send a copy now in Settings or `hive-report bundle --yes` sends it, never t
 
 Turning failures or usage on in Settings sends at once rather than at the next 6-hour timer. With usage on, the first send carries one report with the message `sharing is on` and zero counts, so the makers can tell an idle Hive from a broken route.
 
+## Issues the Hive opens itself
+Only with `share.github` on (off by default) and `gh` logged in. A failure that fits one of the fixed templates becomes one public issue on the project's repo, found again by a marker in its text. Another Hive with the same failure comments on that issue instead of opening a second one. After 10 such comments no Hive adds more, and the tenth says so. A Hive posts at most 3 times a day.
+
 ## Opening a GitHub issue yourself
 `hive-report issue TITLE < TEXT` writes a scrubbed draft to `reports/issue-draft.md` and prints a prefilled new-issue link on the project's repo (`issues_repo` in settings.json, set at export), filled into the bug form. The person reviews it and posts it from their own GitHub account: no token is used or shipped. `--submit` posts it with an already-logged-in `gh`, only on that explicit command. In the app, Send feedback has "Open as a GitHub issue", which makes the same link from the comment (the picture isn't included) and sends nothing to the makers.
 

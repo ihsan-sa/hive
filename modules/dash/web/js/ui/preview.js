@@ -628,13 +628,13 @@ export function fullBtn() {
   return b;
 }
 
-// The end of every panel's head, in one order (design pass 12-11, findings 8-10; re-check 12-10, 1): open it elsewhere, Copy link,
-// Expand, Close. open: a link (newTab() for a new tab) or null; link: () => the address Copy link copies, or null for none.
+// The end of every panel's head, in one order (design pass 12-11, findings 8-10; 12-30, B11): Expand, open it elsewhere,
+// Copy link, Close. open: a link (newTab() for a new tab) or null; link: () => the address Copy link copies, or null for none.
 export function headEnd({ open = null, link = null, close = closePreview, esc = true } = {}) {   // esc: false on the chat's own panel, which Escape leaves alone
   return h("span", { class: "pv-end" },
+    fullBtn(),
     open,
     link && !GUESTPV() ? button("Copy link", (e, b) => copyPress(b, link()), { kind: "icon", icon: "link", size: "s", cls: "pv-link" }) : null,
-    fullBtn(),
     button(esc ? "Close (Esc)" : "Close", close, { kind: "icon", icon: "close", size: "s", cls: "pv-x" }));
 }
 /** A new-tab link for a panel's head: one quiet icon everywhere; a web page adds the words beside it (the person, 112514142c42: "an obvious

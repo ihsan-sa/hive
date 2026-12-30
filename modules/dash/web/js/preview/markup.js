@@ -336,10 +336,10 @@ export function markup(it, thread, { root, body, key, where }) {
         : n && !open ? h("div", { class: "meta pv-mk-hint" }, tr(n === 1 ? "A draft: it goes to the chat only when you press Send." : "Drafts: they go to the chat only when you press Send.")) : null,
       h("div", { class: "pv-mk-row" },
         pages ? h("button", { type: "button", class: "pv-mk-box btn", "data-size": "s", "data-kind": "quiet", "aria-pressed": String(boxing), title: tr("Comment mode: click a spot or drag a box") + " (" + BOXKEY + ")", onclick: () => setBox(!boxing) },
-          icon("chat"), h("span", null, tr(boxing ? "Commenting · Esc" : "Comment"))) : null,
+          icon("plus"), h("span", null, tr(boxing ? "Commenting · Esc" : "Comment"))) : null,
         n ? h("button", { type: "button", class: "pv-mk-n", "aria-expanded": String(open), onclick: () => { open = !open; paint(); } },
           tr(n === 1 ? "1 note" : n + " notes"), h("span", { class: "meta" }, " · " + tr(open ? "hide" : "show")))
-          : h("span", { class: "meta pv-mk-hint" }, tr(boxing ? "Click a spot or drag a box" : web ? "Press Comment, then click a spot or drag a box" : "Select words to add a note, or press Comment")),
+          : h("span", { class: "meta pv-mk-hint" + (boxing ? "" : " pv-mk-idle") }, tr(boxing ? "Click a spot or drag a box" : web ? "Press Comment, then click a spot or drag a box" : "Select words to add a note, or press Comment")),
         h("span", { class: "pv-sp" }),
         n ? button(sending ? "Sending…" : (n === 1 ? "Send comment" : "Send " + n + " comments"), send,
           { size: "s", kind: "primary", cls: "pv-mk-send", title: tr("Sends them to the agent now") + (who ? " (" + who + ")" : "") + " · " + (isMac ? "⌘Enter" : "Ctrl+Enter") }) : null)].filter(Boolean));
