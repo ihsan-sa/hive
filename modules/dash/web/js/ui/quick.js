@@ -127,7 +127,10 @@ export const laterButtons = (w, fail, moot = "close") => [
   laterBtn("Later", "clock", "nd-later", "Later: not now, move it out of the count", () => moveTo(w, "later", fail)),
   laterBtn("Not needed", moot, "nd-moot", "Not needed: it's obsolete or done, drop it", () => moveTo(w, "moot", fail)),
 ];
-const keyOf = w => (w.key || (w.post ? "p:" + w.post : w.src + ":" + w.th)) + (w.nth || "");
+// A project's waiting line (always: its key is its place in the list, with or without a post taken from the needs file) and a row with no post of its own (a status line, an ask) are known by their words too, a live row aside (its words are the agent's state): the line an agent writes next in the same place
+// is a new request, and took the answer sent to the one before ("Approved \u00b7 Sent" under a request nobody had answered: goal-to-board run 7, drive_need_next.mjs)
+const wordsKey = w => (w.src !== "summary" && (w.post || w.src === "live") ? "" : "=" + String(w.text || "").replace(/\s+/g, " ").slice(0, 120));
+const keyOf = w => (w.key || (w.post ? "p:" + w.post : w.src + ":" + w.th)) + (w.nth || "") + wordsKey(w);
 
 /** Approve or Deny in one click (the person, 112915202c52: "i see What needs me like questions and i can approve deny or add comments. Those just
  *  get sent to the relevant thread"). It sends "Approved." or "Denied." through the chat's own path, as a reply to the question (a summary line

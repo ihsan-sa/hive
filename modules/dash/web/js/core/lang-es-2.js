@@ -56,7 +56,6 @@ export default {
   "This 5 hours": "Estas 5 horas",
   "Change stop line": "Cambiar la línea de parada",
   "in use": "en uso",
-  "Stop line": "Línea de parada",
   "Pause": "Pausar",
   "No history yet: the chart fills in as the accounts are read.": "Aún no hay historial: el gráfico se llena a medida que se leen las cuentas.",
   "How much work was done": "Cuánto trabajo se hizo",

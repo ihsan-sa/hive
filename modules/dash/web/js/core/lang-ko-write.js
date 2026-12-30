@@ -82,7 +82,7 @@ const W = {
   "Couldn't open it:": "열지 못했습니다:", "Couldn't read the documents:": "문서를 읽지 못했습니다:", "Couldn't restore:": "복원하지 못했습니다:",
   "Not restored: the document isn't saved yet": "복원하지 않았습니다. 문서가 아직 저장되지 않았습니다",
   "The last text typed here wasn't saved. It's still on this device:": "여기에 마지막으로 입력한 글은 저장되지 않았습니다. 아직 이 기기에 있습니다:",
-  "a chart": "차트", "a table": "표", "a drawing": "그림", "a diagram": "다이어그램", "a page": "페이지", "a waveform": "파형",
+  "a formula": "수식", "a chart": "차트", "a table": "표", "a drawing": "그림", "a diagram": "다이어그램", "a page": "페이지", "a waveform": "파형",
   "a circuit": "회로", "an S-parameter plot": "S-파라미터 그래프", "a purchase": "구매", "an email": "이메일", "code": "코드", "ink": "손글씨",
 };
 export default {

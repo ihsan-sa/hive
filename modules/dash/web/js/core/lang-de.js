@@ -185,7 +185,6 @@ export default {
   "This 5 hours": "Diese 5 Stunden",
   "Change stop line": "Stopp-Linie ändern",
   "in use": "in Benutzung",
-  "Stop line": "Stopp-Linie",
   "No history yet: the chart fills in as the accounts are read.": "Noch kein Verlauf: Das Diagramm füllt sich, sobald die Konten gelesen werden.",
   "How much work was done": "Wie viel Arbeit erledigt wurde",
   "The figures": "Die Zahlen",

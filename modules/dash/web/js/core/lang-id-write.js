@@ -82,7 +82,7 @@ const W = {
   "Couldn't open it:": "Tidak dapat membukanya:", "Couldn't read the documents:": "Tidak dapat membaca dokumen:", "Couldn't restore:": "Tidak dapat memulihkan:",
   "Not restored: the document isn't saved yet": "Tidak dipulihkan: dokumen belum disimpan",
   "The last text typed here wasn't saved. It's still on this device:": "Teks terakhir yang diketik di sini tidak tersimpan. Teks itu masih ada di perangkat ini:",
-  "a chart": "grafik", "a table": "tabel", "a drawing": "gambar", "a diagram": "diagram", "a page": "halaman", "a waveform": "bentuk gelombang",
+  "a formula": "rumus", "a chart": "grafik", "a table": "tabel", "a drawing": "gambar", "a diagram": "diagram", "a page": "halaman", "a waveform": "bentuk gelombang",
   "a circuit": "rangkaian", "an S-parameter plot": "plot parameter S", "a purchase": "pembelian", "an email": "email", "code": "kode", "ink": "tulisan tangan",
 };
 export default {

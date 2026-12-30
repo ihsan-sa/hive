@@ -4,7 +4,7 @@
 // The window picks who appears; replay shows the graph as it was at the cut.
 import { h, tr, join, lit, titled } from "../core/dom.js";
 import { S, OUTSIDE, SYS, subscribe, getPref, setPref, loadHelpers } from "../core/store.js";
-import { agentMono, agentStatus, capFirst, displayText, isAgent, isRunning, isWarden, labelCodes, modelName, plainStep, sEnd, threadTitle, tierOf, fileInfo, spendSince, helpersOf, whoName, whoWord } from "../core/model.js";
+import { agentMono, agentStatus, capFirst, displayText, isAgent, isRunning, isWarden, labelCodes, modelName, plainStep, sEnd, threadTitle, tierOf, fileInfo, spendSince, helpersOf, nameAt, whoName, whoWord } from "../core/model.js";
 import { getLang } from "../core/lang.js";
 import { hereTimes } from "../core/localtime.js";
 import { helperList, showHelpers } from "../ui/helpers.js";
@@ -101,7 +101,7 @@ function build() {
   M.D = { t0, t1, replay, homes, main, runs, aposts, spawns: spawns.sort((x, y) => y.t - x.t), pairs, posts, C, withWork, allRuns, byId: new Map(posts.map(p => [p.id, p])) };
   M.lanes = lanes; M.more = more;
   const live = replay ? allRuns.filter(t => t.live).length : S.running.size;   // the top bar's count, not the drawn runs
-  M.count = M.active && !live ? (replay ? "Nobody was running then" : "Nobody is running right now") : `${live} running · ${plural(lanes.length, word())}${C.total > 0 ? " · " + money(C.total) : ""}`;
+  M.count = M.active && !live ? (replay ? "Nobody was running then" : "Nobody is running right now") : `${live} running · ${plural(withWork, word())}${C.total > 0 ? " · " + money(C.total) : ""}`;
   M.lastBuild = now();
 }
 
@@ -380,7 +380,7 @@ function syncGraph(D) {
     put(seen, "n:" + n.id, "button", "map-ag", x, y,
       { "data-kind": "agent", "data-id": a.id, "data-node": n.id, "data-body": n.id, "data-ended": !a.running || null, "data-sel": sel || null, "data-lit": lit("n:" + n.id),
         style: `width:${wd}px;--lx:${n.labelX - x}px`, "aria-label": [whoName(a.id), status(a.status).label, app() ? `Conversation “${threadTitle(a.main)}”` : `Thread ${a.main}`, a.helpers.length && plural(a.helpers.length, "helper")], "aria-pressed": sel ? "true" : "false" },
-      [glyph(n, sel), a.helpers.length && !L.tile ? hpDots(a.helpers) : null, h("span", { class: "map-l1" }, h("b", { class: "map-aid", title: a.id }, whoName(a.id)), h("span", { class: "map-am" }, meta.length ? [" ", meta] : null))]);
+      [glyph(n, sel), a.helpers.length && !L.tile ? hpDots(a.helpers) : null, h("span", { class: "map-l1" }, h("b", { class: "map-aid", title: whoName(a.id) }, L.tile ? whoName(a.id) : nameAt(a.id, n.thread)), h("span", { class: "map-am" }, meta.length ? [" ", meta] : null))]);
   }
   // the column heads: words, so they are translated and end with "…" short of the next one
   const heads = L.heads || [];
@@ -580,10 +580,11 @@ function lookRows(list) {
     h("small", null, x.q ? fill("No output for {}", dur(x.q)) : status(x.st).hint)), h("span", { class: "r" }, button("Open", () => select("agent", x.t.a), { size: "s", kind: "quiet" }))));
 }
 function overviewPane(D) {
-  const run = D.allRuns.filter(t => t.live), by = k => run.filter(t => t.st === k).length;
+  const run = D.replay ? D.allRuns.filter(t => t.live) : [...S.running.keys()].map(a => ({ a, st: agentStatus(a).key })), by = k => run.filter(t => t.st === k).length;
   const split = ["working", "quiet", "stuck", "queue"].map(k => [by(k), k]).filter(([n]) => n).map(([n, k]) => `${n} ${status(k).label}`);
   const hour = D.posts.filter(p => p.t > D.t1 - HOUR).length, look = needsLook(D);
-  const money5 = M.lanes.concat(M.more).filter(l => l.cost > 0.005).sort((a, b) => b.cost - a.cost), top = money5.slice(0, 5), others = money5.slice(5), maxC = top[0] ? top[0].cost : 1;
+  // every conversation's cost, not only the ones drawn: the rows and "Everything else" add up to Spent with "Running only" on too
+  const top = [...D.C.byTh].map(([th, cost]) => ({ th, cost })).filter(l => l.cost > 0.005).sort((a, b) => b.cost - a.cost).slice(0, 5), rest = D.C.total - top.reduce((s, l) => s + l.cost, 0), maxC = top[0] ? top[0].cost : 1;
   const hand = M.allHand ? D.spawns : D.spawns.slice(0, 6);
   const pairs = new Map(); for (const [k, n] of D.pairs) { const [a, b] = k.split("\n"), key = a < b ? a + "\n" + b : b + "\n" + a; const p = pairs.get(key) || { a: a < b ? a : b, b: a < b ? b : a, n: 0, ab: 0, ba: 0 }; p.n += n; if (a === p.a) p.ab += n; else p.ba += n; pairs.set(key, p); }
   const talk = [...pairs.values()].sort((x, y) => y.n - x.n).slice(0, 3);
@@ -599,7 +600,7 @@ function overviewPane(D) {
       : look.length ? sec("Needs a look", lookRows(look)) : null,
     h("button", { type: "button", class: "btn map-more-btn", "data-size": "s", "aria-expanded": String(M.showMore), onclick: () => { M.showMore = !M.showMore; M.update(); } }, M.showMore ? "Hide spend, hand-offs and links" : "Spend, hand-offs and links"),
     top.length ? sec("Where the money went", [...top.map(l => h("div", { class: "map-bar", "data-key": l.th }, thLink(l.th), h("em", null, h("i", { style: `width:${(l.cost / maxC * 100).toFixed(1)}%` })), h("span", null, money(l.cost)))),
-      others.length ? h("div", { class: "map-bar", "data-key": "others" }, h("span", { class: "map-dim" }, "Everything else"), h("em"), h("span", null, money(others.reduce((s, l) => s + l.cost, 0)))) : null], true) : null,
+      rest > 0.005 ? h("div", { class: "map-bar", "data-key": "others" }, h("span", { class: "map-dim" }, "Everything else"), h("em"), h("span", null, money(rest))) : null], true) : null,
     hand.length ? sec("Hand-offs", [...hand.map(s => row(s.to + s.t, h("div", { class: "map-rt" }, h("div", null, idLink(s.from), " → ", idLink(s.to)), h("small", null, app() ? titled(threadTitle(s.th)) : s.th)), h("span", { class: "r" }, clock(s.t)))),
       D.spawns.length > 6 && !M.allHand ? button(`Show all ${D.spawns.length}`, () => { M.allHand = true; M.update(); }, { size: "s", kind: "quiet" }) : null], true) : null,
     talk.length ? sec("Talk most", talk.map(p => row(p.a + p.b, h("div", { class: "map-rt" }, h("div", null, ...(p.ab && p.ba ? [idLink(p.a), " ↔ ", idLink(p.b)] : p.ab ? [idLink(p.a), " → ", idLink(p.b)] : [idLink(p.b), " → ", idLink(p.a)]))), h("span", { class: "r" }, plural(p.n, "message")))), true) : null,

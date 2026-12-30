@@ -438,6 +438,7 @@ export default {
   "a board": "보드",
   "Turn on the switch to let it run. It runs every step itself; the switch stays on for the agents' next runs on this board until you turn it off.": "스위치를 켜서 실행하게 하세요. 모든 단계를 스스로 수행하며, 끄기 전까지 이 보드에서 에이전트의 다음 실행에도 스위치가 켜진 상태로 유지됩니다.",
   "waiting for you": "사용자를 기다리는 중",
+  "may need you": "사용자가 필요할 수 있음",
   "Off: turn on to let it run": "꺼짐: 켜면 실행할 수 있습니다",
   "Remote boards": "원격 보드",
   "and run its self-test": "그리고 자체 테스트를 실행합니다",

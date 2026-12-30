@@ -210,7 +210,6 @@ export default {
   "This 5 hours": "ये 5 घंटे",
   "Change stop line": "रोक-रेखा बदलें",
   "in use": "उपयोग में",
-  "Stop line": "रोक-रेखा",
   "Pause": "रोकें",
   "No history yet: the chart fills in as the accounts are read.": "अभी कोई इतिहास नहीं: खाते पढ़े जाने पर चार्ट भरता जाएगा।",
   "How much work was done": "कितना काम हुआ",

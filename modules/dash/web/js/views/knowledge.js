@@ -458,7 +458,7 @@ function folderView(d, ctx) {
     h("header", { class: "kb-h" }, h("h1", { class: "kb-t" }, d.name), h("p", { class: "meta" }, h("code", null, "~/" + d.path), ` · ${plural((d.entries || []).length, "item")}`),
       folderActs(d, ctx)),
     d.doc ? h("section", { class: "kb-doc", "data-key": "doc:" + d.doc.path }, h("a", { class: "meta", href: open(d.doc.path) }, d.doc.name), docBody(d.doc, 0))
-      : empty("This folder has no README. Pick a file from the list."));
+      : empty(d.path === "projects" ? "Pick a project from the list." : "This folder has no README. Pick a file from the list."));
 }
 
 // "/" or ⌘K / Ctrl+K goes to the search box. Only while the Knowledge page is up and nothing is being typed into.

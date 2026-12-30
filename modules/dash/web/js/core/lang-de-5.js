@@ -391,6 +391,7 @@ export default {
   "a board": "eine Platine",
   "Turn on the switch to let it run. It runs every step itself; the switch stays on for the agents' next runs on this board until you turn it off.": "Schalte den Schalter ein, damit er arbeiten kann. Er führt jeden Schritt selbst aus; der Schalter bleibt für die nächsten Läufe der Agenten auf dieser Platine an, bis du ihn ausschaltest.",
   "waiting for you": "wartet auf dich",
+  "may need you": "braucht dich vielleicht",
   "Off: turn on to let it run": "Aus: einschalten, damit er arbeiten kann",
   "Remote boards": "Entfernte Platinen",
   "and run its self-test": "und ihren Selbsttest ausführen",

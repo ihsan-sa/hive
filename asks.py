@@ -218,9 +218,13 @@ def unowned_items(items, t=None, after_s=UNOWNED_S):
         if when and (t - dt.datetime.fromisoformat(when)).total_seconds() >= after_s: out.append(e)
     return sorted(out, key=lambda e: e.get("when") or e.get("at") or "")
 
+def at_z(t):
+    """A stored time (UTC) as it is printed, 2026-12-23T19:07Z: with its Z, or agents copy it as the person's own hour (hourcheck.py)."""
+    return s + "Z" if (s := str(t or "")[:16]) else ""
+
 def fmt(e, idle=None):
     tag = e.get("status", "open") + (f" by {e['owner']}" if e.get("owner") else "") + (f", not before {e['after']}" if not_due(e) else "")
-    s = f"{e['id']}  {e.get('when', e.get('at', ''))[:16]}  [{tag}]  {e.get('ask', '')}  (thread {e.get('thread') or e.get('post')})"
+    s = f"{e['id']}  {at_z(e.get('when', e.get('at', '')))}  [{tag}]  {e.get('ask', '')}  (thread {e.get('thread') or e.get('post')})"
     if e.get("continues"): s += f"  (continues {e['continues']}" + (f", worked by {e['continues_worker']}" if e.get("continues_worker") else "") + ")"
     if idle is not None: s += f"  idle {idle/3600:.1f} h"
     return s
@@ -376,7 +380,7 @@ def waiting_items(items, posts=None, t=None, priorities=None):
         th = e.get("thread") or e.get("post")
         # it comes back by itself (holdends.py), so only words about it bring it up here
         if ends and person.get(th, "") > since and not any(speaks_of(e, p) for p in said.get(th, []) if p.get("at", "") > since): pass
-        elif person.get(th, "") > since: out.append((e, f"the person posted in its thread at {person[th][:16]}, after it was set aside"))
+        elif person.get(th, "") > since: out.append((e, f"the person posted in its thread at {at_z(person[th])}, after it was set aside"))
         elif e.get("status") == "held" and re.search(r"priorit|pause|hold|held", str(e.get("why") or ""), re.I) and pri > since:
             if since[:16] not in change:  # what the edits since the hold changed; None when the backup can't say or a pause was lifted
                 if cur is None:
@@ -429,7 +433,7 @@ def cmd_show(a):
     if not e: sys.exit(f"no entry {a.id}")
     print(json.dumps(e, indent=1, ensure_ascii=False))
     for r in jsonl(LEDGER):
-        if r.get("id") == a.id and r.get("status"): print(f"  {r.get('at', '')[:16]} {r.get('by', '')}: {r.get('status')} {r.get('why', '') or ''}")
+        if r.get("id") == a.id and r.get("status"): print(f"  {at_z(r.get('at'))} {r.get('by', '')}: {r.get('status')} {r.get('why', '') or ''}")
 
 def append_new(rec):
     """Write a new ask under a number nobody else has: the reader numbers it from a reading made minutes earlier, and of two asks with one
@@ -446,13 +450,16 @@ def cmd_add(a):
            "thread": a.thread or (p.get("thread") or p.get("id") if p else a.post), "ask": a.ask.strip(), "kind": a.kind,
            "status": "standing" if a.kind == "direction" else "open"}
     append_new(rec); print(fmt(rec))
+    if a.kind == "direction": cmd_directions(argparse.Namespace(write=True))   # else no agent reads it until the person writes again and a pass runs (k5685, 12-30)
 
 def set_status(id_, status, **kw):
     items = ledger()
     if id_ not in items: sys.exit(f"no entry {id_}")
     if items[id_].get("kind") == "direction" and status != "dropped": sys.exit(f"{id_} is a direction: it is never done; `drop` it if the person withdrew it")
     rec = {"id": id_, "at": iso(), "by": me(), "status": status, **{k: v for k, v in kw.items() if v or k == "ends"}}   # ends=None clears the old one
-    append(LEDGER, rec); return rec
+    append(LEDGER, rec)
+    if items[id_].get("kind") == "direction": cmd_directions(argparse.Namespace(write=True))
+    return rec
 
 def remind(fn, *args):
     """A reminder from waits.py: for a running agent only, and whatever goes wrong there, the command has done its work."""
@@ -1010,7 +1017,7 @@ def thread_posts(posts):
     return by
 
 def post_line(p):
-    return f"  {p['id']} {p['at'][:16]} {p.get('from')}{' (person)' if str(p.get('from','')).lower()=='person' else ''}: {post_view(p)}"
+    return f"  {p['id']} {at_z(p['at'])} {p.get('from')}{' (person)' if str(p.get('from','')).lower()=='person' else ''}: {post_view(p)}"
 
 def ask_windows(es, posts, chars, per=6, head=10, tail=6):
     """The posts reconcile shows for a thread's open asks, as (asks, posts) pairs. One window per thread, read from its oldest open ask,
@@ -1103,7 +1110,7 @@ def word_stands(e, by):
     and put an ask back on the person's list that was no longer theirs (k4339, thread meta-person)."""
     who = str(e.get("set_by") or "").lower()
     if who != "person" and not AGENT_RE.match(who): return False
-    return not any(p.get("at", "") > (e.get("set_at") or "") and ((f := str(p.get("from", "")).lower()) == "person" or f not in NOT_AGENTS)
+    return not any(p.get("at", "") > (e.get("set_at") or "") and ((f := str(p.get("from", "")).lower()) == "person" or f not in NOT_AGENTS + ("remind",))   # a reminder firing is not news (k5224, 2026-12-27)
                    for p in by.get(e.get("thread") or e.get("post"), []))
 
 def recheck_person(e, by, stale):
@@ -1129,7 +1136,7 @@ def cmd_reconcile(a):
                  or (e.get("by") in ("extract", "leftovers") and (e.get("at") or "") > since and any(p.get("at", "") > (e.get("when") or "") and str(p.get("from", "")).lower() not in NOT_AGENTS for p in by.get(e.get("thread") or e.get("post"), []))))]
     todo += [e for e in open_items(items) if (not a.ids or e["id"] in a.ids) and recheck_person(e, by, stale)]
     todo.sort(key=lambda e: e.get("when", ""))
-    if not todo: print("nothing open to reconcile" + ("" if since == "" else f" (no agent posts since {since[:16]} in a thread with an open ask; --all looks at every open ask)")); return
+    if not todo: print("nothing open to reconcile" + ("" if since == "" else f" (no agent posts since {at_z(since)} in a thread with an open ask; --all looks at every open ask)")); return
     groups = {}
     for e in todo: groups.setdefault(e.get("thread") or e.get("post"), []).append(e)
     blocks = []

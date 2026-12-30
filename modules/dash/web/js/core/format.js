@@ -1,4 +1,5 @@
 // Formatting. Plain words, short units, tabular numbers.
+import { sayMaths } from "../rich/oneline.js";
 import { tr } from "./dom.js";   // fenceWords says what a block draws in the reader's language
 export const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
 export const now = () => Date.now();
@@ -57,19 +58,23 @@ export function median(a) { if (!a.length) return null; a = [...a].sort((x, y) =
 /** A bare link in a one-line title reads as its site: "https://www.x.org/a/b?c" becomes "x.org". */
 export const bareLinks = s => String(s || "").replace(/https?:\/\/(?:www\.)?([^\s/?#)]+)\S*/g, "$1");
 // Markdown to plain text, for one-line previews. A footnote's mark and its note go: the preview has no foot to put them at.
-export const mdPlain = s => String(s || "").replace(/\[([^\]\n]+)\]\((?:https?:|#)[^\s)]+\)/g, "$1").replace(/^ {0,3}\[\^[\w-]+\]:.*$/gm, "").replace(/\[\^\d{1,3}\]/g, "").replace(/\*\*|~~|`/g, "").replace(/^ {0,3}#{1,6}[ \t]+/gm, "").replace(/^\s*\|(.*)\|\s*$/gm, (m, c) => (/^[\s|:-]+$/.test(c) ? "" : c.split("|").map(x => x.trim()).join(", ")));
+// A formula is said in ordinary characters first, while the backticks still show what is code; a picture reads as its words.
+export const mdPlain = s => sayMaths(String(s || "")).replace(/!\[([^[\]\n]*)\]\([^\s)]+\)/g, "$1").replace(/\[([^\]\n]+)\]\((?:https?:|#)[^\s)]+\)/g, "$1").replace(/^ {0,3}\[\^[\w-]+\]:.*$/gm, "").replace(/\[\^\d{1,3}\]/g, "").replace(/\*\*|~~|`/g, "").replace(/^ {0,3}#{1,6}[ \t]+/gm, "").replace(/^\s*\|(.*)\|\s*$/gm, (m, c) => (/^[\s|:-]+$/.test(c) ? "" : c.split("|").map(x => x.trim()).join(", ")));
 // A fenced block in a one-line preview reads as what it draws ("a chart", "a table, \"Costs\""), not its raw CSV or code (History showed chart data)
 const FENCE_WORD = { chart: "a chart", plot: "a chart", csv: "a table", tsv: "a table", svg: "a drawing", mermaid: "a diagram", html: "a page", wavedrom: "a waveform",
   spice: "a circuit", cir: "a circuit", sp: "a circuit", touchstone: "an S-parameter plot", s1p: "an S-parameter plot", s2p: "an S-parameter plot", s3p: "an S-parameter plot",
   s4p: "an S-parameter plot", buy: "a purchase", outward: "an email", ink: "ink" };
-const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([\w-]*)([^\n]*)\n[\s\S]*?(?:^ {0,3}\1[ \t]*$|(?![\s\S]))/gm;
-const fenceSay = (k, rest) => {
+const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([\w-]*)([^\n]*)\n([\s\S]*?)(?:^ {0,3}\1[ \t]*$|(?![\s\S]))/gm;
+/** A set of choices as its question and what can be picked: "Which battery? Two 18650 cells, One LiPo pouch". */
+const choiceSay = body => body.split("\n").map(l => l.trim()).filter(Boolean).reduce((s, l) => { const o = /^[A-Z]\*?:\s*([^|]*)/.exec(l); return o ? s + (/[?.:]$/.test(s) ? " " : ", ") + o[1].trim() : (s ? s + ". " : "") + l.replace(/^\?\s*/, ""); }, "");
+const fenceSay = (k, rest, body) => {
+  if (k.toLowerCase() === "choose") return choiceSay(body) + "\n";
   const t = /title=(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(rest), name = t ? t[1] || t[2] || t[3] : "";
   return "(" + tr(FENCE_WORD[k.toLowerCase()] || "code") + (name ? `, "${name}"` : "") + ")";
 };
-export const fenceWords = s => String(s || "").replace(FENCE, (m, f, k, rest) => fenceSay(k, rest));
-/** The same for drawn blocks only: code and questions keep their own words. */
-export const drawnWords = s => String(s || "").replace(FENCE, (m, f, k, rest) => (Object.hasOwn(FENCE_WORD, k.toLowerCase()) ? fenceSay(k, rest) : m));
+export const fenceWords = s => String(s || "").replace(FENCE, (m, f, k, rest, body) => fenceSay(k, rest, body));
+/** The same for drawn blocks and choices; code keeps its own words, without the line that names its language. */
+export const drawnWords = s => String(s || "").replace(FENCE, (m, f, k, rest, body) => (Object.hasOwn(FENCE_WORD, k.toLowerCase()) || k.toLowerCase() === "choose" ? fenceSay(k, rest, body) : f + "\n" + body + f + "\n"));
 export function firstSentence(s) {
   s = mdPlain(s).replace(/^(@\S+\s+)+/, "").replace(/\s+/g, " ").trim();
   const m = s.match(/^.{20,240}?[.!?](\s|$)/);

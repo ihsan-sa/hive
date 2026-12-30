@@ -210,7 +210,6 @@ export default {
   "This 5 hours": "5 jam ini",
   "Change stop line": "Ubah garis henti",
   "in use": "sedang dipakai",
-  "Stop line": "Garis henti",
   "Pause": "Jeda",
   "No history yet: the chart fills in as the accounts are read.": "Belum ada riwayat: bagan terisi seiring akun dibaca.",
   "How much work was done": "Seberapa banyak pekerjaan yang dilakukan",

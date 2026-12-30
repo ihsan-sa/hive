@@ -243,6 +243,7 @@ export default {
 [/^oldest (\S+) days?; (\d+) with nobody on them$/, "älteste $1 Tage; $2 ohne Bearbeiter"],
 [/^of ([\d.,]+) runs? in the last day$/, "Läufe am letzten Tag: $1"],
 [/^([\d.,]+) with an agent, ([\d.,]+) on hold$/, "$1 bei einem Agenten, $2 zurückgestellt"],
+[/^([\d.,]+) below may need you$/, "$1 unten brauchen dich vielleicht"],
 [/^(\d+) judged, (\d+) overdue$/, "$1 beurteilt, $2 überfällig"],
 [/^of (\d+) runs?; (\d+) stalled conversations?$/, "von $1 Läufen; $2 stockende Unterhaltungen"],
 [/^(\d+) changes?$/, (_, n) => `${n} ${n === "1" ? "Änderung" : "Änderungen"}`],

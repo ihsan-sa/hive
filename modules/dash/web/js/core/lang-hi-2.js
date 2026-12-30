@@ -254,6 +254,7 @@ export default {
     [/^oldest (\S+) days?; (\d+) with nobody on them$/, "सबसे पुराना $1 दिन का; $2 पर कोई नहीं है"],
     [/^of ([\d.,]+) runs? in the last day$/, "पिछले दिन के $1 रन में से"],
     [/^([\d.,]+) with an agent, ([\d.,]+) on hold$/, "$1 एजेंट के पास, $2 रुके हुए"],
+    [/^([\d.,]+) below may need you$/, "नीचे $1 को शायद आपकी ज़रूरत है"],
     [/^(\d+) judged, (\d+) overdue$/, "$1 परखे गए, $2 विलंबित"],
     [/^of (\d+) runs?; (\d+) stalled conversations?$/, "$1 रन में से; $2 रुकी हुई बातचीत"],
     [/^(\d+) changes?$/, "$1 परिवर्तन"],

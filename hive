@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """hive: the board CLI. Board = ~/board.jsonl, one JSON post per line: {id, at, from, to, thread, text}; a thread opened by an agent working in another one has parent: that thread."""
-import argparse, contextlib, datetime as dt, errno, fcntl, json, os, pwd, re, secrets, shlex, signal, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid
+import argparse, contextlib, datetime as dt, errno, fcntl, json, mmap, os, pwd, re, secrets, shlex, signal, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid
 from pathlib import Path
 
 HOME = Path.home()
@@ -29,6 +29,13 @@ def posts():
         try: p = json.loads(line)
         except ValueError: continue
         if isinstance(p, dict): yield p   # `null` or a number on a line of its own: the starter takes it off the board, and this reads on until it has
+
+def on_board(thread):
+    """Whether a thread has a post yet. A look for its name in the board's bytes (45 ms for 112 MB), not a parse of every line; a quote inside a
+    post's text is escaped there, so words that look like the field aren't taken for it."""
+    try:
+        with BOARD.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m: return m.find(b'"thread": ' + json.dumps(str(thread)).encode()) >= 0
+    except (OSError, ValueError): return False   # no board yet, or an empty one
 
 def new_id():
     """A new post's id: the minute, then 4 hex, never one the board's last 1 MB already names. Two posts of one minute could draw the same 4
@@ -76,9 +83,13 @@ def no_record(p):
     if m in _told: return m.split(". ")[0] + "."
     _told.add(m); return m
 
+def at_z(at, n=19):
+    """A board time as it is printed, 2026-12-23T19:07:15Z: always with its Z. Without one, agents copied it into status lines as the person's own hour, seven off (50 of the 155 wrong ones traced, 23 to 30 December)."""
+    return s + "Z" if (s := str(at or "")[:n]) else ""
+
 def show(p):
     to = " ".join("@" + n for n in names(p.get("to")))
-    print(f"[{p.get('id')}] {p.get('at','')[:19]} {p.get('from')}{' -> ' + to if to else ''} (thread {p.get('thread')})"
+    print(f"[{p.get('id')}] {at_z(p.get('at'))} {p.get('from')}{' -> ' + to if to else ''} (thread {p.get('thread')})"
           + (f" replying to {p['reply_to']}" if p.get("reply_to") else "")
           + (f" (passed on by {p.get('relay_by')}" + (f", who says: {p['relay_why']}" if p.get("relay_why") else "") + ")" if p.get("relay_of") else "") + "\n  "
           + str(p.get("text", "")).replace("\n", "\n  "))
@@ -765,6 +776,28 @@ def order_hint(p):
 UPKEEP = ("tick", "focus_done", "focus_add", "card_line", "card_done", "status", "track")
 def upkeep_given(a): return any(getattr(a, k, None) for k in UPKEEP)
 
+def bar_lines(a, p):
+    """The lines a post puts on its thread's status: --status, then the post's own stop line as the last, split off in a person's chat (`reason`), still in the text in a work thread."""
+    import inbox
+    lines = [l.strip() for l in (getattr(a, "status", None) or "").replace("\\n", "\n").splitlines() if l.strip()]; stop = p.get("reason")
+    if not stop:
+        tl = [l.strip().strip("*_ ").strip() for l in str(p.get("text", "")).strip().splitlines() if l.strip()]
+        while len(tl) > 1 and re.fullmatch(r"(?:@[\w.-]+[\s,.]*)+", tl[-1]): tl.pop()
+        if tl and inbox.has_stop_line(tl[-1]): stop = tl[-1]
+    return lines + [stop] if stop and (not lines or lines[-1] != stop) else lines
+
+def hour_say(a, thread, text="", lines=None, had=None, cmd="hive post"):
+    """What to say instead of going on when a clock time in `text`, or in the lines that are new on the thread's status, is on the wrong hour, or one of
+    those lines has a time that names no clock (hourcheck.py), else "". lines: what goes on the status, else what a post of `text` puts there. had: the bar
+    it has now, when the caller has read it."""
+    try:
+        sys.path.insert(0, str(CORE)); import hourcheck, inbox
+        if lines is None: lines = bar_lines(a, {"text": text})
+        if had is None: had = inbox.last_status(thread).get("text") if thread else ""
+        old = set(str(had or "").splitlines())
+        return hourcheck.refusal(text, os.environ["HIVE_NAME"].lower(), thread=thread, kept=bool(getattr(a, "as_written", False)), bar="\n".join(l for l in lines if l not in old), cmd=cmd)
+    except Exception: return ""   # a check: it never costs the post or the bar
+
 def post_upkeep(a, p, pid):
     """The hop's board upkeep in the post's own call (hive-meta L172): a keeper round spent 17 calls a round on it against 4.7,
     each its own call at about 58 k context (L171). Each step runs the command an agent would have run, with this post's id
@@ -785,16 +818,8 @@ def post_upkeep(a, p, pid):
     if (tr := getattr(a, "track", None)):   # R-1205-f: the post reads on the track, its chat stays where it is
         foc, _, tid = tr.partition("/")
         steps.append((f"--track {tr}", py + [str(CORE / "focus.py"), "track", foc, tid, "--post", pid], None, {**os.environ, "HIVE_NAME": str(p.get("from") or "")}))
-    if (st := getattr(a, "status", None)):
-        lines = [l.strip() for l in st.replace("\\n", "\n").splitlines() if l.strip()]
-        stop = p.get("reason")   # the post's stop line stays the bar's last: split off in a person's chat, still in the text in a work thread
-        if not stop:
-            import inbox
-            tl = [l.strip().strip("*_ ").strip() for l in str(p.get("text", "")).strip().splitlines() if l.strip()]
-            while len(tl) > 1 and re.fullmatch(r"(?:@[\w.-]+[\s,.]*)+", tl[-1]): tl.pop()
-            if tl and inbox.has_stop_line(tl[-1]): stop = tl[-1]
-        if stop and (not lines or lines[-1] != stop): lines.append(stop)
-        steps.append(("--status", py + [str(CORE / "hive"), "status", p["thread"]], "\n".join(lines) + "\n"))
+    if getattr(a, "status", None):   # --checked: its times were read before the post went out
+        steps.append(("--status", py + [str(CORE / "hive"), "status", p["thread"], "--checked"], "\n".join(bar_lines(a, p)) + "\n"))
     bad = 0
     for what, cmd, inp, *env in steps:
         r = subprocess.run(cmd, input=inp, text=True, stdin=None if inp is not None else subprocess.DEVNULL, env=env[0] if env else None)
@@ -871,7 +896,8 @@ def cmd_post(a):
         if os.environ.get("HIVE_BROKER"):   # the box's own bar, which the stop gate in here reads; the broker's hive post comes this way too and writes the real one
             STATE.mkdir(parents=True, exist_ok=True)
             with open(STATE / "thread-status.jsonl", "a") as f: f.write(json.dumps({"thread": a.thread, "from": me0, "text": line, "at": time.time(), "via": "post-reason " + prev["id"]}) + "\n")
-            forward({"verb": "post", "thread": a.thread, "to": a.to, "text": text})
+            forward({"verb": "post", "thread": a.thread, "to": a.to, "text": text, "as_written": bool(getattr(a, "as_written", False))})
+        if w := hour_say(a, a.thread, text, [line]): sys.exit(w)
         reason_bar({**prev, "reason": line})
         print(prev["id"], flush=True)
         print(f"hive post: no new message. A post that is only a reason line goes to the status bar as the reason of your reply {prev['id']}, "
@@ -972,6 +998,10 @@ def cmd_post(a):
         try: sys.path.insert(0, str(CORE)); import promises as _pr; w = _pr.past_refusal(text)
         except Exception: w = ""
         if w: sys.exit(w)
+    # A clock time an hour or two off, by what the run itself was shown: UTC less the old winter gap, or this machine's clock copied (hourcheck.py). The
+    # clock note was in view for nearly all of the wrong hours in its first week, so the post is stopped instead. --as-written posts it, and is counted.
+    # What goes on the thread's status (--status, and the last line) is stopped for a time that names no clock as well: 165 of 359 were UTC or this machine's.
+    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and (w := hour_say(a, a.thread, text)): sys.exit(w)
     # A run that ends waiting on GitHub's checks for its own PR: land_pr.py merges it with nobody awake (hive-meta R117c). Before the post, because
     # with --end nothing after it is read. Quiet where the Hive has no land_pr.py; an error says nothing.
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and not getattr(a, "as_written", False):
@@ -1055,7 +1085,8 @@ def cmd_post(a):
             p[k] = v
     # A thread an agent opens while working in another one (its helper's brief, a side thread) remembers where it came from,
     # so the dash can fold it under that conversation (110601450d55). The starter sets HIVE_THREAD to the thread that woke the agent.
-    if (par := woke_thread()) and p["thread"] == pid and par != pid: p["parent"] = par
+    # A thread opened under a name of its own (`--thread dash-mem`) too: from 12-24 to 12-30 agents opened over 120 of those and none said where from.
+    if (par := woke_thread()) and par != p["thread"] and (p["thread"] == pid or not on_board(p["thread"])): p["parent"] = par
     if os.environ.get("HIVE_POST_VIA"): p["via"] = os.environ["HIVE_POST_VIA"]
     if p["from"] == "person" and re.fullmatch(r"[0-9a-f]{32}", sid := os.environ.get("HIVE_POST_SEND", "")): p["send"] = sid   # the app's own id for this message: it looks for it here before it sends one again
     if (tags := post_tags(given, p, where, [n for n in asked + said if n not in where and n not in ignored], foci_hit)): p["tags"] = tags
@@ -1194,7 +1225,7 @@ def cmd_read(a):
     if a.thread == "thread-status" and a.n and not (a.id or a.since or a.from_ or a.to): sel = own_list(sel)
     if a.n and len(sel) > a.n: print(f"({len(sel) - a.n} older posts not shown; -n 0 for all)", file=sys.stderr)
     for p in sel[-a.n:]:
-        if a.short: print(f"[{p.get('id')}] {p.get('at', '')[5:16]} {p.get('from')}: " + (" ".join(str(p.get("text", "")).split())[:100] or "(files: " + ", ".join(str(f.get("name")) for f in p.get("files") or []) + ")"))
+        if a.short: print(f"[{p.get('id')}] {at_z(p.get('at'), 16)[5:]} {p.get('from')}: " + (" ".join(str(p.get("text", "")).split())[:100] or "(files: " + ", ".join(str(f.get("name")) for f in p.get("files") or []) + ")"))
         else: show(p)
 
 def cmd_verify(a):
@@ -1215,7 +1246,7 @@ def cmd_verify(a):
 def brief_line(p):
     """One line for hive search --brief: id, time, from, thread, the start of the text's first line with anything in it."""
     first = next((l.strip() for l in str(p.get("text", "")).splitlines() if l.strip()), "")
-    return f"[{p.get('id')}] {p.get('at','')[:19]} {p.get('from')} (thread {p.get('thread')})  {first[:120]}"
+    return f"[{p.get('id')}] {at_z(p.get('at'))} {p.get('from')} (thread {p.get('thread')})  {first[:120]}"
 
 def tag_hit(want, tags):
     """`want` is what follows tag: in a search: kind:id matches that tag, a bare id matches it under any kind (tag:site)."""
@@ -1265,8 +1296,9 @@ def cmd_search(a):
     if len(loose) > len(words) and (rows := near_posts(loose, lambda p: all(tag_hit(t, p.get("tags")) for t in want) and since_ok(p, a.since)
             and not (a.thread and a.thread not in (p.get("thread"), p.get("id"))) and not (a.from_ and p.get("from") != a.from_.lstrip("@").lower())
             and not (a.to and a.to.lstrip("@").lower() not in names(p.get("to"))))):
-        print(f"No post has that exact phrase. {len(rows)} ha{'s' if len(rows) == 1 else 've'} all its words" + (f"; the {NEAR_MAX} where they stand closest together:" if len(rows) > NEAR_MAX else ":"))
-        for _, p, said in rows[:NEAR_MAX]: print(f"[{p.get('id')}] {p.get('at','')[:19]} {p.get('from')} (thread {p.get('thread')})  {said}")
+        print(f"No post has that exact phrase. {len(rows)} ha{'s' if len(rows) == 1 else 've'} all its words" + (f"; the {NEAR_MAX} where they stand closest together" if len(rows) > NEAR_MAX else "") + (", the closest first and again last:" if len(rows) > 2 else ":"))
+        for _, p, said in rows[:NEAR_MAX] + (rows[:1] if len(rows) > 2 else []):   # K258: the closest one prints again at the end, since `tail -3` and `tail -4` cut it off in 5 of 59 lists and `head -3` needs it on top
+            print(f"[{p.get('id')}] {at_z(p.get('at'))} {p.get('from')} (thread {p.get('thread')})  {said}")
         try:   # K251 reads whether agents open what this list shows (projects/hive-meta/k250/k251-read.py)
             with open(STATE / "search-near.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "sid": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "ids": [p.get("id") for _, p, _ in rows[:NEAR_MAX]]}) + "\n")
         except OSError: pass
@@ -1534,7 +1566,7 @@ def cmd_who(a):
         if not (r := got.get(f)): print(f"{f.name}: a run file that won't read (the starter moves it aside within a minute)"); continue
         try: os.kill(r["pid"], 0); alive = "running"
         except OSError: alive = "gone"
-        print(f"@{r['name']:<16} {alive:<8} since {r['at'][:19]}  woken by {r['post']}{'  in ' + r['thread'] if r.get('thread') else ''}  login {login_name(c, r['login'])}  model {r.get('model', 'default')}{ends.get(r['name'], '')}")
+        print(f"@{r['name']:<16} {alive:<8} since {at_z(r['at'])}  woken by {r['post']}{'  in ' + r['thread'] if r.get('thread') else ''}  login {login_name(c, r['login'])}  model {r.get('model', 'default')}{ends.get(r['name'], '')}")
     # Usage is the starter's and the person's business, not an agent's: the person said on a call (2026-11-07, thread
     # 1106213333ad) that agents worrying about usage stop work, so the lines show only on request.
     if not getattr(a, "usage", False): return
@@ -2476,7 +2508,7 @@ def cmd_stalled(a):
         if not why and not a.all: continue
         jobs = {w: jobs_of(w) for w in who}
         shown += 1
-        print(f"{t}  last {last.get('at','')[:16]} by {last.get('from')}  agents {' '.join(who[-4:])}" + (f"  open: {why}" if why else "  resting")
+        print(f"{t}  last {at_z(last.get('at'), 16)} by {last.get('from')}  agents {' '.join(who[-4:])}" + (f"  open: {why}" if why else "  resting")
               + (f"  jobs alive: {', '.join(f'{w}:{n}' for w, n in jobs.items() if n)}" if any(jobs.values()) else "")
               + "\n  " + str(last.get("text", ""))[:240].replace("\n", " "))
     if not shown: print("No quiet thread is waiting on anyone.", file=sys.stderr)
@@ -3077,7 +3109,8 @@ def cmd_status(a):
             except ValueError: continue
             if r.get("thread") == th: prev = r
     except OSError: pass
-    if os.environ.get("HIVE_BROKER"): forward({"verb": "bar", "thread": th, "text": text})  # in the sandbox ~/.hive is the box's own: the dash would never see this bar (projects/everyday E30)
+    if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.via and not a.checked and not os.environ.get("HIVE_BROKER") and (w := hour_say(a, th, lines=text.splitlines(), had=(prev or {}).get("text") or "", cmd="hive status")): sys.exit(w)
+    if os.environ.get("HIVE_BROKER"): forward({"verb": "bar", "thread": th, "text": text, "as_written": bool(a.as_written)})  # in the sandbox ~/.hive is the box's own: the dash would never see this bar (projects/everyday E30)
     lost = [l for l in lines if l not in set(text.splitlines())] if text != "\n".join(lines) else []
     rec = {"thread": th, "from": os.environ.get("HIVE_NAME", "anon"), "text": text, "at": time.time(), **({"via": a.via} if getattr(a, "via", None) else {}), **noted,
            **({"cut": [l[:160] for l in lost]} if lost else {})}   # what the limit took: inbox.bar_cut_owed holds an --end on it once
@@ -3341,7 +3374,7 @@ p.add_argument("--side-of", dest="side_of", metavar="THREAD", help="for the word
 p.add_argument("--highlight", metavar="TEXT", help="for the word outbox: the words the person marked in the post they reply to")
 p.add_argument("--edit-of", dest="edit_of", metavar="ID", help="the person's edit of an earlier message of theirs (ID: the first version) in this thread: the chat shows it as that message's newer version (everyday E12)")
 p.add_argument("--retry-of", dest="retry_of", metavar="ID", help="the person's ask for another answer in place of a reply (ID: its first version): the chat hides this post and shows the next reply as that one's newer version (everyday E12)")
-p.add_argument("--as-written", dest="as_written", action="store_true", help="post as written: a For you line that reads as more than a plain ask, a promise of a time that has already passed, a short heads-up that names agents bare, a chart, plot or mermaid block that won't draw, or a last line that waits on GitHub's checks for a PR (hive post refuses each without it and says why)")
+p.add_argument("--as-written", dest="as_written", action="store_true", help="post as written: a For you line that reads as more than a plain ask, a promise of a time that has already passed, a clock time the run's own record puts an hour or two off or one on the status that names no clock, a short heads-up that names agents bare, a chart, plot or mermaid block that won't draw, or a last line that waits on GitHub's checks for a PR (hive post refuses each without it and says why)")
 p.add_argument("--file", action="append", help="attach a file (repeatable): copied to ~/files/<post id>/, shown in hive read, Slack and the dashboard")
 p.add_argument("--done", action="append", metavar="ASK", help="mark this ask (k0123) done with this post as its evidence (repeatable)")
 p.add_argument("--tick", action="append", metavar="RUNG", help="after posting, tick the open rung these words pick, with this post's id, as hive goals --tick POST --rung RUNG does (repeatable); the goals.md is the one whose ladder runs in the thread, or --goals")
@@ -3373,7 +3406,7 @@ p.add_argument("thread"); p.add_argument("--why", default=""); p.add_argument("-
 p = sp.add_parser("foryou", help="hive foryou list [--thread T] | close POST... --why WHY | close --thread T --why WHY | reopen POST... --why WHY: what's open on the person from For you lines, and the way to retract one that is obsolete, already decided or not a real wait. Dropping a thread from the summary closes nothing; this does")
 p.add_argument("do", nargs="?", default="list", choices=["list", "close", "reopen"]); p.add_argument("posts", nargs="*"); p.add_argument("--thread"); p.add_argument("--why", default=""); p.set_defaults(f=cmd_foryou)  # bare `hive foryou` lists (af3f2 2026-11-20)
 p = sp.add_parser("status", help="hive status THREAD <<'X' ...: set the thread's status, which the dashboard draws as bullets beside the chat. Line 1: what it is about. Then up to eight lines, one per topic, written to the person as you: `Topic: a sentence or two`. Last line: the state, starting Done:, Blocked:, Needs the person:, Waiting: or Told to stop:. It replaces the whole text, and an unchanged line keeps its own time, so copy the lines that still hold word for word. --read prints it. Set it when something moves, and before you stop")
-p.add_argument("thread", nargs="?", help="left out: the thread you were woken in"); p.add_argument("words", nargs="*", help=argparse.SUPPRESS); p.add_argument("--thread", dest="in_thread", help=argparse.SUPPRESS); p.add_argument("--read", action="store_true"); p.add_argument("--via", help=argparse.SUPPRESS); p.set_defaults(f=cmd_status)
+p.add_argument("thread", nargs="?", help="left out: the thread you were woken in"); p.add_argument("words", nargs="*", help=argparse.SUPPRESS); p.add_argument("--thread", dest="in_thread", help=argparse.SUPPRESS); p.add_argument("--read", action="store_true"); p.add_argument("--via", help=argparse.SUPPRESS); p.add_argument("--checked", action="store_true", help=argparse.SUPPRESS); p.add_argument("--as-written", dest="as_written", action="store_true", help="set it as written: a clock time that names no clock, or one the run's own record puts an hour or two off"); p.set_defaults(f=cmd_status)
 p = sp.add_parser("me", help="hive me \"what you are on\": one dated line per agent on what you are broadly on now (the direction, not the step; like a thread status but per agent). Update it when your focus shifts; hive me alone prints yours. The dashboard's Agents page and agent pages show it, so the person or an agent can find who is on a similar thing and write to them. --about \"...\": a standing line on who you are and what you do; the composer's @ menu shows it when your thread has no status line")
 p.add_argument("text", nargs="*"); p.add_argument("--about", action="store_true"); p.set_defaults(f=cmd_me)
 p = sp.add_parser("tool", help="hive tool keep Workflow WHY...: get back a tool agents start without (Workflow runs a scripted swarm of helpers), from your next wake on; hive tool drop Workflow lets it go again; hive tool alone lists what is left out and who keeps what")

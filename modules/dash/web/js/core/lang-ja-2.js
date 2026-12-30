@@ -254,6 +254,7 @@ export default {
     [/^oldest (\S+) days?; (\d+) with nobody on them$/, "最古は$1日、担当者なしが$2件"],
     [/^of ([\d.,]+) runs? in the last day$/, "過去1日の実行$1件中"],
     [/^([\d.,]+) with an agent, ([\d.,]+) on hold$/, "エージェントが対応中$1件、保留中$2件"],
+    [/^([\d.,]+) below may need you$/, "下の$1件はあなたの対応が必要かもしれません"],
     [/^(\d+) judged, (\d+) overdue$/, "判定済み$1件、遅れ$2件"],
     [/^of (\d+) runs?; (\d+) stalled conversations?$/, "実行$1件のうち、停滞中のスレッド$2件"],
     [/^(\d+) changes?$/, "$1件の変更"],

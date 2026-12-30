@@ -439,6 +439,7 @@ export default {
   "a board": "uma placa",
   "Turn on the switch to let it run. It runs every step itself; the switch stays on for the agents' next runs on this board until you turn it off.": "Ligue a chave para deixá-lo trabalhar. Ele executa cada passo sozinho; a chave continua ligada para as próximas execuções dos agentes nesta placa até você desligar.",
   "waiting for you": "esperando por você",
+  "may need you": "talvez precise de você",
   "Off: turn on to let it run": "Desligado: ligue para deixá-lo trabalhar",
   "Remote boards": "Placas remotas",
   "and run its self-test": "e executar o autoteste dela",

@@ -368,7 +368,7 @@ def bar(name, req):
     """`hive status` from inside the sandbox, and the stop hook's own bar writes: set outside, where the dash reads it (projects/everyday E30)."""
     th, via = str(req.get("thread") or ""), req.get("via")
     if via is not None and not re.fullmatch(r"(?:run-end|post|post-reason) [0-9a-f]{0,16}", str(via)): return {"err": "bad via"}
-    cmd = [sys.executable, "-I", str(CORE / "hive"), "status", th] + ([f"--via={via}"] if via else [])
+    cmd = [sys.executable, "-I", str(CORE / "hive"), "status", th] + ([f"--via={via}"] if via else []) + (["--as-written"] if req.get("as_written") is True else [])
     r = subprocess.run(cmd, input=str(req.get("text", ""))[:2000], text=True, capture_output=True, timeout=60, env=post_env(name))
     return {"out": r.stdout.strip(), "err_out": r.stderr.strip(), "rc": r.returncode}
 

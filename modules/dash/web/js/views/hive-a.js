@@ -7,8 +7,9 @@ import { h, lit, titled, tr } from "../core/dom.js";
 import { S, SYS, OUTSIDE, can, getPref, setPref, jget, post, loadApp, loadAgentCosts, loadHelpers, olderMissing } from "../core/store.js";
 import { threadTitle, agentCard, displayText, labelCodes, whoWord, whoName, plainStep, liveHelpersBy, liveHelpers, liveLoose, helpersOf, costsPending, modelName, sEnd, spendSince, toksSince, fileInfo } from "../core/model.js";
 import { helperFold, helperKey, alsoRunning, inLine, runsOn } from "../ui/helpers.js";
-import { now, ago, dur, clock, dayName, firstSentence, plural, fix, money, toks, int, LOC, DAY, MIN } from "../core/format.js";
+import { now, ago, dur, clock, dayName, firstSentence, mdPlain, plural, fix, money, toks, int, LOC, DAY, MIN } from "../core/format.js";
 import { hereTimes } from "../core/localtime.js";
+import { needsKinds, needsKnown, needsHref } from "../core/needs.js";
 import { href, agentHref, threadHref } from "../core/router.js";
 import { railSay, focusOf, focusName, focusById, trackOf } from "../core/foci.js";
 import { button, waiting, figPending, icon, staleNote, seg } from "../ui/kit.js";
@@ -87,6 +88,12 @@ function doingOf(a) {
   const by = askedLine(task, a.from);
   return { lead: "", text: by || (a.thread ? threadTitle(a.thread) : "Working"), say: null, chat: !by && !!a.thread };   // chat: the line is the conversation's name, so the small line under it doesn't say it again
 }
+/** Under a conversation's name: what the agent said before this run, marked as that, else its last step. The hover had both, and a phone has no hover (design check 12-30, A4). */
+function wasLine(d, a) {
+  if (!d.chat) return null;
+  const own = d.was && d.was.own, text = own ? labelCodes(d.was.text) : a.doing ? plainStep(a.doing) : "";
+  return text ? h("div", { class: "hv-sub hv-was" }, own ? [h("span", null, "Before this run"), ": "] : null, h("span", { "data-content": "" }, text)) : null;
+}
 const modelOf = a => { const m = (agentCard(a.name)[0] || {}).short; return m || null; };
 
 function runList() {
@@ -126,6 +133,7 @@ function agentLi(a, { waits, t }, helpers, ctx, also) {
           d.say && d.say.own ? [tr("Its own words"), tr(ago(d.say.at)), d.say.before ? tr("before this run") : null].filter(Boolean).join(", ") : null,
           asked && (d.say || d.was) ? tr(asked) : null, a.doing ? tr("Last step: " + a.doing) : null].filter(Boolean).join("\n") || null, onclick: open },
         d.lead ? h("span", { class: "hv-lead" }, d.lead) : null, ...(d.say ? [].concat(railSay(d.text, 200)) : [d.text])),
+      wasLine(d, a),
       h("div", { class: "hv-sub" }, h("span", { class: "hv-who" }, a.name),
         a.thread && !d.chat ? [" · in ", talk(a.thread)] : null,
         model ? h("span", { class: "meta now-model" }, " · " + model) : null,   // the person asked for the model in the list (11062230cb09)
@@ -344,7 +352,7 @@ function history(ctx) {
   const line = p => { const s = hereTimes(String(p.reason || "").replace(/^done:\s*/i, "") || firstSentence(displayText(p)), p.t); return s.charAt(0).toUpperCase() + s.slice(1); };
   const pick = (v, label) => h("button", { type: "button", "aria-pressed": String(V.span === v), onclick: () => { V.span = v; V.earlier = false; V.more = 0; ctx.update(); } }, label);
   const day = (g, key, titled) => h("section", { class: "hv-day", "data-key": key + g.k }, titled ? h("h3", null, g.k) : null, h("ul", null, g.rows.map(p => {
-    const text = labelCodes(line(p));
+    const text = labelCodes(mdPlain(line(p)));
     return h("li", { "data-key": p.id || p.t + p.from },
       h("time", { title: dayName(p.t) + " " + clock(p.t) }, week ? new Date(p.t).toLocaleDateString(LOC, { weekday: "short" }) : clock(p.t)),
       h("span", { class: "hv-line" }, h("a", { class: "hv-result", href: threadHref(p.th) }, text), " · ", talk(p.th)),
@@ -360,7 +368,7 @@ function history(ctx) {
 
 const size = gib => (gib >= 1024 ? fix(gib / 1024, 1) + " TB" : Math.round(gib) + " GB");
 // ---- Usage: what's left of the week, each account, and what the work cost ----
-const F = { usage: false, machine: false, jobs: false, history: false, helpAt: 0 };   // each tab's own Show more
+const F = { usage: false, machine: false, jobs: false, history: false, owed: false, helpAt: 0 };   // each tab's own Show more
 const fold = (key, ctx) => toggle(F[key] ? "Show less" : "Show more", F[key], () => { F[key] = !F[key]; ctx.update(); }, "hv-morebtn");
 /** One account's state word, read from the same figures its bar draws (as on the classic Usage page). */
 function acctWord(r) {
@@ -374,6 +382,8 @@ function acctWord(r) {
   return ["good", "in use"];
 }
 const GAUGE = { Weekly: "Week", "5-hour": "5 hours" };
+/** "Week 28% · 5 hours 10% used": the figures over it say what is left, so the row says these are used (design check 12-30, A7). */
+const gaugeText = gs => { const s = gs.map(g => `${GAUGE[g.label] || g.label} ${g.value}`).join(" · "); return s.endsWith("%") ? [s.slice(0, -1), "% used"] : s; };   // in two parts: both have their words in the language files
 function loginLi(U, l, t) {
   const r = loginRow(U, l, t), [tone, word] = acctWord(r), w = r.gauges.find(g => g.label === "Weekly") || {};
   const pc = w.pct == null ? null : Math.max(0, Math.min(100, w.pct)), stop = w.stop != null && w.stop < 100 ? w.stop : null;
@@ -384,7 +394,7 @@ function loginLi(U, l, t) {
   return h("li", { "data-key": "l:" + l.name, "data-dim": r.dim ? "" : null },
     h("div", { class: "hv-loginrow" }, h("span", { class: "hv-login" }, l.name || "Claude"), r.tag ? h("span", { class: "hv-plan" }, r.tag) : null,
       h("span", { class: "hv-uword", "data-tone": tone }, word), h("span", { class: "hv-grow" }),
-      h("span", { class: "hv-reset" }, r.gauges.map(g => `${GAUGE[g.label] || g.label} ${g.value}`).join(" · "))),
+      h("span", { class: "hv-reset" }, gaugeText(r.gauges))),
     h("div", { class: "hv-bar", ...(pc == null ? {} : { role: "meter", "aria-label": (l.name || "Claude") + " weekly use", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(pc)) }),   // no figure (signed out, or not read yet): an empty bar, not a meter with no value; the words beside it say why
       title: pc == null ? null : Math.round(pc) + "% of the week used" + (stop != null ? `, new agents stop at ${stop}%` : "") },
       h("i", { style: `width:${pc || 0}%` }), stop != null ? h("u", { style: `left:${stop}%` }) : null),
@@ -572,7 +582,7 @@ const STALE = "Couldn't refresh, so this shows what it read last. It keeps tryin
 /** A refresh that failed after a good read: said above what the tab read last, as the classic pages say it (rootwarden.js, ledger.js). */
 const stale = (key, ...rs) => (rs.some(r => r && r.failed && r.data) ? h("div", { "data-key": key }, staleNote(STALE)) : null);
 // ---- History: who started whom, what's still owed, how runs ended ----
-const ASK = { open: "no agent yet", owned: "with an agent", held: "on hold", person: "waiting for you" };
+const ASK = { open: "no agent yet", owned: "with an agent", held: "on hold", person: "may need you" };
 const GRADE = { delivered: "done", partial: "partly done", nothing: "not done", silent: "posted nothing", quiet: "no reply needed", not_asked: "not counted", not_run: "hit a usage limit" };
 const isoAt = s => { const x = Date.parse(s || ""); return Number.isFinite(x) ? x : null; };
 function owed(ctx) {
@@ -580,14 +590,17 @@ function owed(ctx) {
   if (!V) return P.failed ? null : h("p", { class: "hv-none", "data-key": "h:owed" }, "Reading the asks…");
   const asks = (V.asks || []).filter(a => ASK[a.status]), n = k => asks.filter(a => a.status === k).length;
   const c = (V.outcomes && V.outcomes.counts) || {}, graded = (c.delivered || 0) + (c.partial || 0) + (c.nothing || 0) + (c.silent || 0);
-  const list = asks.slice().sort((a, b) => (b.status === "person") - (a.status === "person") || (b.status === "open") - (a.status === "open") || (isoAt(b.when) || 0) - (isoAt(a.when) || 0)).slice(0, 6);
+  const list = asks.slice().sort((a, b) => (b.status === "person") - (a.status === "person") || (b.status === "open") - (a.status === "open") || (isoAt(b.when) || 0) - (isoAt(a.when) || 0)), some = F.owed ? list : list.slice(0, 6);
+  // "Waiting for you" is the count Home shows, with the same list behind it; an ask only marked for the person here may be long settled
+  const mine = needsKnown() ? h("a", { href: needsHref() }, int(needsKinds().blocked)) : "\u2013";
   return h("section", { class: "hv-sec", "data-key": "h:owed" }, h("h3", null, "What you asked for"),
     h("div", { class: "hv-figs" }, fig("h1", "Not done yet", int(asks.length), `${int(n("owned"))} with an agent, ${int(n("held"))} on hold`),
-      fig("h2", "Waiting for you", int(n("person"))), fig("h3", "No agent yet", int(n("open"))),
+      fig("h2", "Waiting for you", mine, n("person") ? `${int(n("person"))} below may need you` : null), fig("h3", "No agent yet", int(n("open"))),
       graded ? fig("h4", "Did what was asked", Math.round(100 * (c.delivered || 0) / graded) + "%", `of ${plural(graded, "run")} in the last day`) : null),
-    list.length ? h("ul", { class: "hv-owed" }, list.map(a => h("li", { "data-key": "a:" + a.id },
-      h("span", { class: "hv-line" }, h("span", { class: "hv-askt", title: a.ask || null }, labelCodes(hereTimes(firstSentence(a.ask || "")) || "An ask")), a.thread ? [" · ", talk(a.thread)] : null),
-      h("span", { class: "hv-uword", "data-tone": a.status === "person" ? "warn" : a.status === "open" ? "bad" : null }, ASK[a.status])))) : null);
+    list.length ? h("ul", { class: "hv-owed" }, some.map(a => h("li", { "data-key": "a:" + a.id },
+      h("span", { class: "hv-line" }, h(a.thread ? "a" : "span", { class: "hv-askt", href: a.thread ? threadHref(a.thread) : null, title: a.ask || null }, labelCodes(hereTimes(firstSentence(a.ask || "")) || "An ask")), a.thread ? [" · ", talk(a.thread)] : null),
+      h("span", { class: "hv-uword", "data-tone": a.status === "person" ? "warn" : a.status === "open" ? "bad" : null }, ASK[a.status])))) : null,
+    list.length > 6 ? toggle(F.owed ? "Show less" : `Show all ${int(list.length)}`, F.owed, () => { F.owed = !F.owed; ctx.update(); }, "hv-morebtn hv-owedall") : null);
 }
 function historyTab(ctx) {
   fresh();

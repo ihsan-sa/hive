@@ -256,6 +256,7 @@ export default {
     [/^oldest (\S+) days?; (\d+) with nobody on them$/, "tertua $1 hari; $2 tanpa penanggung jawab"],
     [/^of ([\d.,]+) runs? in the last day$/, "dari $1 proses dalam sehari terakhir"],
     [/^([\d.,]+) with an agent, ([\d.,]+) on hold$/, "$1 ditangani agen, $2 ditunda"],
+    [/^([\d.,]+) below may need you$/, "$1 di bawah mungkin memerlukan Anda"],
     [/^(\d+) judged, (\d+) overdue$/, "$1 dinilai, $2 terlambat"],
     [/^of (\d+) runs?; (\d+) stalled conversations?$/, "dari $1 proses; $2 percakapan macet"],
     [/^(\d+) changes?$/, "$1 perubahan"],

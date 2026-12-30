@@ -195,8 +195,9 @@ STOCK = set("approve approved press button pick else".split())
 BY = re.compile(r"[,;]?\s*\bby\s+[^.,;:!?]{1,40}$", re.I)
 
 def subject(line):
-    """words() of a line without its "by DATE, else it stays undone" and without the button words: what is left is the thing asked. Against another thread's line only this counts.
-    a797a, 2026-12-27: 14 of the 22 warnings in the week to 12-27 matched nothing but "press Approve by DATE, else it stays undone" with an unrelated ask. What follows "else" stays in when it names something."""
+    """words() of a line without its "by DATE, else it stays undone" and without the button words: what is left is the thing asked. repeats() compares only this.
+    a797a, 2026-12-27: 14 of the 22 warnings in the week to 12-27 matched nothing but "press Approve by DATE, else it stays undone" with an unrelated ask. What follows "else" stays in when it names something.
+    abf25, 2026-12-30: that left the same thread out, on the idea that a second "press Approve" there is the same button asked again. All 5 warnings in the three days after were for a new thing, 4 of them on these words alone. Over the last 28 days the change drops 12 warnings, one of them a real repeat (12270025b313)."""
     line = " ".join(str(line or "").split())
     if m := away.ELSE.search(line):
         line = BY.sub("", line[:m.start()]) + ("" if away.UNDONE.match(m[1].strip()) else " " + m[1]) + line[m.end():]
@@ -207,7 +208,7 @@ def repeats(text, thread, pid, posts, open_ids, now=None, open_asks=()):
     now = now or time.time()
     new = [l for l in foryou.lines(text) if not foryou.NOTHING.match(l)]
     if not new: return []
-    here, bare = [words(l) for l in new], [subject(l) for l in new]   # in its own thread a line's whole wording counts: a second "press Approve" there is the same button asked again
+    mine = [subject(l) for l in new]
     posts = list(posts)
     out, said = [], {}
     for p in posts:
@@ -217,14 +218,13 @@ def repeats(text, thread, pid, posts, open_ids, now=None, open_asks=()):
         at = away.stamp(p.get("at"))
         if not at or at < now - WINDOW or not foryou.FOR_YOU.search(str(p.get("text") or "")): continue
         t, i = p.get("thread"), str(p.get("id"))
-        of, mine = (words, here) if t == thread else (subject, bare)
-        if not any(alike(n, of(l)) for l in foryou.lines(p.get("text")) for n in mine): continue
+        if not any(alike(n, subject(l)) for l in foryou.lines(p.get("text")) for n in mine): continue
         if i in open_ids:
             if t != thread: out.append(("open", i, t, None))
         elif after := [x for x in said.get(t, []) if x[0] > at and answers(x[2], i, str(p.get("from", "")).lower())]:
             out.append(("answered", i, t, after[0][1]))
     for a in open_asks:   # a3973, 12-01: boxwatch's For you 12010006f4d7 restated ask k3122 (the same four pool sign-ins), open since 11-26 in another thread; asks live in asks.jsonl, not in For you lines, so nothing compared them. Words only: an ask is a long title, and the Claude + sign-in topic matched two demo-hive asks (k3749, k3754) that only mention a login
-        if a.get("thread") != thread and any(alike(n, subject(a.get("ask", "")), topics=False) for n in bare): out.append(("ask", str(a.get("id")), a.get("thread"), None))
+        if a.get("thread") != thread and any(alike(n, subject(a.get("ask", "")), topics=False) for n in mine): out.append(("ask", str(a.get("id")), a.get("thread"), None))
     return out
 
 def on_repeat(text, thread, pid):

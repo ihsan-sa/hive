@@ -1026,8 +1026,9 @@ function refreshHead(a) {
 // ---- the thread list ----
 /** The part of a post around the first word found, so the word is still in view when the row cuts it off. */
 function snippet(p, ws) {
-  const text = mdPlain(displayText(p)).replace(/\s+/g, " ").trim(), lc = text.toLowerCase();
-  const at = Math.min(...ws.map(w => lc.indexOf(w)).filter(i => i >= 0));
+  const line = s => mdPlain(s).replace(/^\s*[-*•]\s+/gm, "").replace(/\s+/g, " ").trim(), spot = t => { const lc = t.toLowerCase(); return Math.min(...ws.map(w => lc.indexOf(w)).filter(i => i >= 0)); };
+  const raw = displayText(p); let text = line(fenceWords(raw)), at = spot(text);
+  if (at === Infinity) { const t = line(raw), i = spot(t); if (i !== Infinity) { text = t; at = i; } }   // the word stands inside a block: its own text, so the match shows
   if (at === Infinity) return short(text, 70);
   // one short word before the match, not 16 letters: the rail cuts the row at about 30 letters, name included, so "…it costs about $3,70…" hid the match (E202 outside read, E201d drive)
   let from = Math.max(0, at - 8); const sp = text.indexOf(" ", from);
@@ -1562,7 +1563,7 @@ function toYouLine(th, s) {
     const p = d.posts[i]; if (p.from === "person") { spoke = true; continue; } if (!isAgent(p.from)) continue;
     const tos = (p.men || []).filter(m => m !== "new" && m !== p.from), prev = d.posts[i - 1];
     if (!(tos.length === 1 && tos[0] === "person") && !(prev && prev.from === "person")) continue;
-    const raw = displayText(p) || ""; let t = mdPlain(raw).replace(/\s+/g, " ").trim(); if (app()) t = scrub(t);
+    const raw = displayText(p) || ""; let t = mdPlain(fenceWords(raw)).replace(/\s+/g, " ").trim(); if (app()) t = scrub(t);
     if (!t) continue;
     const ask = /^\s*(\*\*)?For you:/im.test(raw);
     if (!pick) pick = { p, t };

@@ -11,7 +11,7 @@ import { button, empty, waiting, input, pageHeader, seg, stats, toolbar, pageNav
 import { heldRoom } from "../core/room.js";
 import { lookA } from "../ui/looka.js";
 import { agentAvatar, agentRef, threadRef } from "../ui/refs.js";
-import { helperFold, callsText, costText, costWhy, fromLine, helperCount, helperKey, helperState, helperWho, hModel, kindWord, openHelper, ownerOf, runsWord, took, tookText } from "../ui/helpers.js";
+import { helperFold, callsText, costText, costWhy, fromLine, helperCount, helperKey, helperState, helperWho, hModel, kindWord, openHelper, ownerOf, runsWord, taskOf, took, tookText } from "../ui/helpers.js";
 
 const STATUS = [["all", "Any status"], ["running", "Running"], ["queued", "Waiting to start"], ["ended", "Ended"], ["killed", "Killed"], ["limited", "Stopped at a limit"], ["failed", "Failed"]];
 const BY = [["all", "Started by anyone"], ["person", "Started by a person"], ["agent", "Started by an agent"], ["system", "Started by the Hive"]];
@@ -105,7 +105,7 @@ function helperRows(search = true) {
   return rows.filter(r => (L.status === "all" || (L.status === "running" ? r.state === "running" : L.status === "ended" ? hEnded(r) : false)) && (r.state === "running" || hT(r.start) >= from)
     && (!words.length || (x => words.every(w => x.includes(w)))([r.agent, r.by, r.via, kindWord(r), r.type, r.desc, hModel(r), r.harness, r.state, r.agent_thread ? threadTitle(r.agent_thread) : ""].join(" ").toLowerCase())));
 }
-const hTask = r => h("a", { href: "#", class: "sa-desc", title: r.desc || null, onclick: e => { e.preventDefault(); openHelper(r); } }, r.desc || "(no task given)");
+const hTask = r => h("a", { href: "#", class: "sa-desc", title: r.desc || null, onclick: e => { e.preventDefault(); openHelper(r); } }, taskOf(r) || "(no task given)");
 const hCost = r => h("span", { title: r.usd == null ? costWhy(r) : "At API list prices; counted inside its owner's cost" }, costText(r));
 const hStart = r => (r.start ? h("span", { title: r.start }, stamp(hT(r.start)).replace(/^\w+, /, "")) : "–");
 /** How long it took, and under it how many runs of its script that is, when it is more than one. */

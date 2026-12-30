@@ -254,6 +254,7 @@ export default {
     [/^oldest (\S+) days?; (\d+) with nobody on them$/, "가장 오래된 것은 $1일, 담당자 없는 것 $2건"],
     [/^of ([\d.,]+) runs? in the last day$/, "최근 하루 실행 $1건 중"],
     [/^([\d.,]+) with an agent, ([\d.,]+) on hold$/, "에이전트가 처리 중 $1건, 보류 중 $2건"],
+    [/^([\d.,]+) below may need you$/, "아래 $1건은 사용자가 필요할 수 있음"],
     [/^(\d+) judged, (\d+) overdue$/, "판정 완료 $1건, 지연 $2건"],
     [/^of (\d+) runs?; (\d+) stalled conversations?$/, "실행 $1건 중, 정체된 대화 $2건"],
     [/^(\d+) changes?$/, "변경 $1건"],

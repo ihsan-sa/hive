@@ -210,7 +210,6 @@ export default {
   "This 5 hours": "この5時間",
   "Change stop line": "停止ラインを変更",
   "in use": "使用中",
-  "Stop line": "停止ライン",
   "Pause": "一時停止",
   "No history yet: the chart fills in as the accounts are read.": "履歴はまだありません。アカウントを読み取るにつれてグラフが埋まります。",
   "How much work was done": "作業量",

@@ -672,7 +672,7 @@ html[data-look=a] .cm:has(.la-peekb) .cm-convo>.cm-head .cm-sidebtn:not(.la-peek
 html[data-look=a] .cm-convo>.cm-head .cm-tt{flex:1 1 auto;min-width:0;padding-left:0}
 /* a row under the title (Paused, the running jobs) lets the head wrap: the title gives way, so Search and … stay beside it (122421268222) */
 html[data-look=a] .cm-convo>.cm-head:has(>:is(.cm-paused,.cm-jobs,.cm-status)):not([data-more],[data-find])>.cm-tt{flex:1 1 0}
-html[data-look=a] .cm-convo>.cm-head .cm-title-sub{display:block}
+html[data-look=a] .cm-convo>.cm-head .cm-title-sub{display:block;padding-left:2px;margin-left:-2px}   /* room for the "Needs you" diamond's left point, which this line cut off (design check 12-30, A13) */
 
 /* ---- Focus: the page frame's width and title, the ⋯ in the title row, not pinned to the window ---- */
 html[data-look=a] .cm-fpane>.page.fp.pj{max-width:calc(var(--page-narrow) + 2 * var(--s8))}
@@ -900,7 +900,8 @@ html[data-look=a] .cm-home .cm-hline:has(.cm-hline-all)+.cm-needs>.cm-need-all{d
   html[data-look=a] .cm-home .cm-need .cm-need-q{font-size:var(--fs-body);font-weight:400}
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>:is(.cm-need-m,.cm-need-pk,.cm-need-dec){display:none}
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>:is(.cm-need-pjl,.cm-need-q){padding-right:0}
-  html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-q{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-q{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}   /* four lines, so the ask is not cut where it says what happens (a2beb 12300224721a, a7baf's yes 123004440920) */
+  html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-pjl{white-space:nowrap}   /* the project's name keeps to one line; its link cuts itself with an ellipsis, and the box stays overflow:visible for the tap area (project-a.css) */
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown]):has(>.cm-need-due:not([data-asked])){grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s3)}   /* its day at the right here too: the closed sentence leaves it out (k5615) */
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-due:not([data-asked]){display:block;grid-area:1/2;align-self:start;line-height:var(--lh);white-space:nowrap}
   html[data-look=a] .cm-home .cm-need[data-dec]:not([data-shown])>.cm-need-pjl+.cm-need-q{grid-column:1/-1}

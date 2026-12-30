@@ -124,8 +124,10 @@ const byType = rows => { const m = new Map(); for (const r of rows) { const k = 
 const chev = () => s("svg", { viewBox: "0 0 12 12", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "aria-hidden": "true" }, s("path", { d: "M3 4.5l3 3 3-3" }));
 // Its task is what it was told (an agent's prompt, "Read ~/BUILD.md and do it."): content, so it skips the language table, where a
 // pattern ("Read X") would turn half of it (E111b). The starter's warm agent's line is the app's own words (core subagents.py), so it goes through.
-const said = r => !!r.desc && r.type !== "warm agent";
-const task = r => (said(r) ? document.createTextNode(r.desc) : r.desc || "(no task given)");
+/** A helper started by a pipe has no task line; the records say "task on stdin, in <folder>", which tells a reader nothing (design check 12-30, A11). The hover keeps it. */
+export const taskOf = r => (/^task on stdin\b/.test(r.desc || "") ? "" : r.desc || "");
+const said = r => !!taskOf(r) && r.type !== "warm agent";
+const task = r => (said(r) ? document.createTextNode(r.desc) : taskOf(r) || "(no task given)");
 /** The task link: its title set after h(), which would look a title up in the table. */
 const taskLink = r => { const a = h("a", { class: "sa-desc", href: "#", title: said(r) ? null : r.desc || null, onclick: e => { e.preventDefault(); openHelper(r); } }, task(r)); if (said(r)) a.setAttribute("title", r.desc); return a; };
 const what = r => h("span", { class: "sa-what" }, hx(r), helperTag(r), typeOf(r), taskLink(r), fromLine(r));

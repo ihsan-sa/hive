@@ -265,7 +265,7 @@ function footRef(id) {
   // A note that is only a link is a source: the number opens it, as the chat apps' citations do, and names it on hover.
   if (n.src) return h("sup", null, h("a", { class: "rc-fn rc-cite", href: n.src.url, target: "_blank", rel: "noopener noreferrer", title: n.src.host + ": " + n.src.title, "aria-label": `Source ${n.at}: ${n.src.title}, ${n.src.host}` }, String(n.at)));
   return h("sup", null, h("button", { type: "button", class: "rc-fn", "aria-label": "Footnote " + n.at, onclick: (e, b) => {
-    b.closest(".md")?.querySelector(`[data-fn="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    b.closest(".md, .pv-pg")?.querySelector(`[data-fn="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   } }, String(n.at)));
 }
 // `[Title](https://…)` or a bare https link, alone in the note (a short tail such as a date is kept as the card's second line).

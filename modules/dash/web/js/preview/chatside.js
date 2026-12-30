@@ -5,7 +5,7 @@
 // head's ⋯ had those). Its files and links follow (preview/files.js), then the messages that came after the status. A part with nothing in it is not drawn, so the panel takes the shape of the work.
 import { h, mount, selecting } from "../core/dom.js";
 import { S, heldStill } from "../core/store.js";
-import { firstSentence, mdPlain } from "../core/format.js";
+import { firstSentence, mdPlain, fenceWords } from "../core/format.js";
 import { displayText, inConversation, isAgent, oneAsk, askOn } from "../core/model.js";
 import { lookA } from "../ui/looka.js";
 import { waitsIn, waitOf, openHere, opensAt, waitKind } from "../core/needs.js";
@@ -49,7 +49,7 @@ export function bulletsOf(r) {
 
 // What a message says, in a line or two: its first sentence, and the next where that one is only a lead-in ("Here's the shops list.").
 function gist(text) {
-  let t = mdPlain(String(text || "").replace(/^[ \t`]*yes:.*$/gmi, "").replace(/\[([^\]\n]+)\]\([^\s)]+\)/g, "$1")).replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "").replace(/\s+/g, " ").trim(), out = "";
+  let t = mdPlain(fenceWords(String(text || "").replace(/^[ \t`]*yes:.*$/gmi, "")).replace(/!?\[([^\]\n]+)\]\([^\s)]+\)/g, "$1")).replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "").replace(/\s+/g, " ").trim(), out = "";
   while (t && out.length < SHORT) { const s = firstSentence(t); if (!s || (out && out.length + s.length > 200)) break; out += (out ? " " : "") + s; const i = t.indexOf(s); if (i < 0) break; t = t.slice(i + s.length).trim(); }
   return out;
 }

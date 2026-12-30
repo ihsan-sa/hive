@@ -309,7 +309,7 @@ class Ear:
         self.asr, self.timed = asr or transcribe, timed or (None if asr else globals()["timed"])   # timed: None: without it nothing is asked word by word
         self.vad = Vad(); self.buf = np.zeros(0, np.float32); self.base = 0   # buf[0] is sample `base` of the call
         self.iso = None                                                       # the copy with the other voices taken out; needs to know whose voice stays
-        if ref is not None and isolate.load(): self.iso = isolate.Clean(Vad, isolate.saved(), say=lambda t: print(f"phone: call {call.id} {t}", flush=True))
+        if ref is not None and isolate.load(): self.iso = isolate.Clean(Vad, isolate.saved(), say=lambda t: print(f"phone: call {call.id} {t}", flush=True), busy=lambda: call.stopped is not None)
         self.have = 0; self.seen = 0; self.run = 0                            # samples received; steps looked at; loud steps in a row
         self.new, self.cv = deque(), threading.Condition()
         self.seg, self.play, self.got_at, self.flush = None, 0.0, time.time(), False
@@ -851,7 +851,6 @@ class Ear:
             half = s.used == "other" and not self.voice.theirs(s.rv); busy = sum(self.loud) > 0.5 * self.loud.maxlen
             self.voice.learn(s.clip, s.rv, why is None, counts=0 if s.over or half and busy else 0.5 * (s.voiced * HOP >= SR) if half else len(words(text)) >= 3 or s.used == "other")
         if why is None and s.near: self.voice.sure |= max((x for *_, x in v), default=0) >= SURE   # recognised between the others' words
-        if why is None and self.iso and not s.plain and s.clip is not None and not wet: self.sample(s)
         best = max([x for *_, x in v] + [x for _, x in s.seen], default=None)
         print(f"phone: call {c.id} heard {len(words(text))} words in {(s.last - s.first) / SR:.1f}s, waited {quiet:.2f}s"
               + (f", voice {best:.2f}" if best is not None else "") + (", the agent's voice taken out" if wet else ", other voices taken out" if s.used == "clean" else "")
@@ -866,6 +865,7 @@ class Ear:
             self.seg = self.pfrom = None   # last: until then the mouth waits, so the next line can't slip out ahead of this
             if s.last < s.judged < self.on - 3 * HOP:   # a voice nobody has looked at yet, since the look that ended the turn: it can be theirs again
                 n = self.seg = Seg(max(self.base, s.judged - PRE), self.on); n.voiced, n.over, n.near = (self.on - s.judged) // HOP, self.agent_talks(), s.near
+        if why is None and self.iso and not s.plain and s.clip is not None and not wet: self.sample(s)   # after the turn is passed on: the answer comes first
 
     def sample(self, s):
         """Three seconds of the person from this very call, for the model that takes other voices out: with those it does far better than with old ones."""

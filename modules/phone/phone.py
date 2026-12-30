@@ -26,6 +26,7 @@ thread starts a new agent on it the same way. The transcript goes on the board w
 """
 import base64, io, json, os, re, secrets, shutil, signal, subprocess, sys, threading, time, uuid, wave
 import http.client, socket, socketserver
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -59,8 +60,9 @@ text-to-speech voice, sentence by sentence, as you write it. So:
 - No markdown, lists, code, file paths, ids, URLs or symbols. Say numbers and names the way you'd say them aloud.
 - Never read out command output. Sum it up in a sentence.
 - Don't announce tool use or add filler ("let me check", "one sec", "sure thing"): run the tool silently, then say what you found.
-- Start with a first sentence of two to six words that is already part of the answer: "It's yellow.", "Quarter past ten.", "The stepper, I'd say."
-  They hear it while you write the rest, and a long first sentence is silence to them. No filler, and don't say their question back.
+- Start with a whole sentence of two to four words that is already part of the answer: "It's yellow.", "Quarter past ten.", "The stepper, I'd say."
+  Do it for a long answer or a story too: "The wings do it.", "It started in a garage." Then go on as usual. They hear it while you write the rest,
+  and a long first sentence is silence to them. No filler, and don't say their question back.
 - The person can cut you off. Then their words come with a note, in [brackets], of how far they heard you. Answer what they said now; pick
   your old point up again only if it still matters. The same goes for a turn that carries on from their last one: answer the two as one.
 - What you hear comes from speech recognition and may have small errors. Read a word that sounds alike by what fits the
@@ -106,7 +108,8 @@ _beam = 5   # finals get beam search on a GPU; on the CPU greedy decoding, three
 LOOK_END = 0.05   # s of quiet a look must end with before its words stand for the final's (_in_look)
 LOOK_OFF = 0.20   # how far a look's cleaned sound may be from the final's, as a part of its energy, and still count as the same (_in_look)
 _mlock = threading.Lock()
-_tlock = threading.Lock()   # the voice has its own: a reply mustn't wait until a recognition is done
+_voice = ThreadPoolExecutor(1, thread_name_prefix="voice")   # makes every sentence, one after the other. Always the same thread: the part of Kokoro that turns
+                                                             # letters into sounds (espeak) is set up again in each new thread, 0.04 s on a free machine and 0.5 s on a busy one
 _loaded = False
 
 
@@ -291,7 +294,7 @@ def _shrink():
         if talk.ready(): talk.transcribe(np.zeros(16000, np.float32) + 1e-3)
         if cleaner.load(): cleaner.Stream(cleaner.load(), np.zeros(48000, np.float32)).push(np.zeros(2560, np.float32))
         import speaker
-        if speaker._sess is not None: speaker._run(np.zeros((1, 100, 80), np.float32))   # loaded by the first voice check; live looks of every length left 58 MB in it (2026-12-28)
+        if speaker._sess is not None: speaker._run(np.zeros((1, 100, 80), np.float32))   # nobody enrolled: never loaded; live looks of every length left 58 MB in it (2026-12-28)
     finally: ort.InferenceSession.run = whole
     return True
 
@@ -329,7 +332,7 @@ def models():
             gpu = cuda(); _beam = 5 if gpu else 1
             d = stt_dir(gpu); _hint = None if "distil" in d.name else STT_HINT
             _stt = WhisperModel(str(d), device="cuda" if gpu else "cpu", compute_type="float16" if gpu else "int8")
-            _tts.create("Ready.", voice=VOICE, speed=1.0, lang="en-us")  # the first run on the GPU is slow; do it now, not on the call
+            _voice.submit(_tts.create, "Ready.", voice=VOICE, speed=1.0, lang="en-us").result()  # the first run on the GPU is slow; do it now, not on the call
             _loaded = True
     return _stt, _tts
 
@@ -367,8 +370,7 @@ def tts_wav(text, voice=None, speed=None):
     """Text to 24 kHz mono 16-bit wav bytes."""
     import numpy as np
     _, tts = models()
-    with _tlock:
-        samples, sr = tts.create(text, voice=voice or VOICE, speed=speed or get_speed(), lang="en-us")
+    samples, sr = _voice.submit(tts.create, text, voice=voice or VOICE, speed=speed or get_speed(), lang="en-us").result()
     pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
     b = io.BytesIO()
     with wave.open(b, "wb") as w:
@@ -917,35 +919,69 @@ def end_boxed(p):
             time.sleep(0.05)
 
 
+def start_claude(name, prompt, login, call_id, limited=False, resume=None, sb=None):
+    """The process of an agent that takes a call. It reads its first message from stdin and says nothing before that.
+    Without the look at git (the state of the home folder's repo, put in its first message): on 2026-12-30 it sat 11 s waiting for the disk there."""
+    argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+            "--include-partial-messages", "--model", BRAIN_MODEL, "--dangerously-skip-permissions", "--append-system-prompt", prompt]
+    if BRAIN_EFFORT: argv += ["--effort", BRAIN_EFFORT]
+    if resume: argv += ["--resume", resume, "--fork-session"]
+    env = {**os.environ, "CLAUDE_CONFIG_DIR": login, "PHONE_CALL": call_id, "HIVE_NAME": name, "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1",
+           "TMPDIR": os.environ.get("TMPDIR", str(HOME / ".cache/hive-tmp")),
+           **({"HIVE_POST_VIA": "limited"} if limited else {})}   # G1d: a limited sign-in's call; kb then leaves the facts out too
+    if sb: argv, env = sb.wrap(argv, {**env, "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "_BOX_KEEP": "PHONE_CALL HIVE_POST_VIA"}, name)
+    return subprocess.Popen(argv, cwd=str(HOME), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, bufsize=1)
+
+
+class Spare:
+    """An agent started before anybody calls. The next ordinary call takes it (take_spare), with its name, its login and its id: the id is in its env as PHONE_CALL.
+    It has been told nothing about the call: pick_up puts that at the start of its first message."""
+
+    def __init__(self):
+        self.id, self.name, self.login, self.born = uuid.uuid4().hex[:10], fresh_name(), best_login(), time.time()
+        try: self.seen = LOG.stat().st_size
+        except OSError: self.seen = 0
+        self.p = start_claude(self.name, SPEAK_RULES + NEW_AGENT.format(name=self.name, about="Your first message says what is known about the call."), self.login, self.id)
+
+    def good(self):
+        """It can still take a call: it runs, isn't old (it read the person's rules and the date when it started), its login is open, and nobody else got its name."""
+        if self.p.poll() is not None or time.time() - self.born > SPARE_S or time.strftime("%F") != time.strftime("%F", time.localtime(self.born)): return False
+        if study.core_sandbox().on() or login_shut(self.login) or (RUN / f"{self.name}.json").exists(): return False
+        try:
+            with open(LOG, "rb") as f: f.seek(self.seen); return f'"name": "{self.name}"'.encode() not in f.read()   # the log since it started
+        except OSError: return True
+
+    def stop(self):
+        for do in (self.p.stdin.close, self.p.terminate):
+            try: do()
+            except OSError: pass
+        try: self.p.wait(5)
+        except subprocess.TimeoutExpired: self.p.kill(); self.p.wait(5)
+        for f in (self.p.stdout, self.p.stderr): f.close()
+
+
 class Brain:
     """One claude -p process in stream-json mode. Speaks via call.say(); calls call.turn_done() at each result."""
 
     LATE = 4   # s an open turn gets to stop before new words go in behind it
 
-    def __init__(self, call, name, prompt, resume=None, login=None, first=None, register=None, unheard=False):
+    def __init__(self, call, name, prompt, resume=None, login=None, first=None, register=None, unheard=False, spare=None):
         """register: {thread, post} makes this brain an agent of its own (IM-2): a start record in log.jsonl and ~/run/NAME.json once
         claude says its session, an end record when it stops, so `hive who`, the Agents page and a later post to NAME (which resumes
         this session) all see it. Only for a brain under a fresh name: a copy of an existing agent must not touch that agent's records.
-        unheard: nothing of its answer to FIRST is spoken (GREETED), and what the person says meanwhile waits for that answer to end."""
+        unheard: nothing of its answer to FIRST is spoken (GREETED), and what the person says meanwhile waits for that answer to end.
+        spare: the agent that was waiting (Spare) takes the call. It has its prompt and its login already."""
         self.call, self.name, self.dead = call, name, False
         self.register, self.reg, self._rlock, self._elock = register, None, threading.Lock(), threading.Lock()
         self.unheard, self.born = unheard, time.time()
         self.open, self.drop, self.next, self._slock = 0, False, [], threading.Lock()   # turns it hasn't finished; the open one was cut off; what to send once it has stopped: [words, they had finished]
-        login = login or best_login()
-        self.login = login
-        if getattr(call, "limited", False): prompt += "\n" + LIMITED_CALL
-        self.box = sb = in_box(name); self.boxed = bool(sb)
+        self.spare, self.login = spare, spare.login if spare else login or best_login()
+        limited = bool(getattr(call, "limited", False))
+        if limited: prompt += "\n" + LIMITED_CALL
+        self.box = sb = None if spare else in_box(name); self.boxed = bool(sb)
         if sb: prompt += sb.NOTE + BOXED_CALL
-        argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                "--include-partial-messages", "--model", BRAIN_MODEL, "--dangerously-skip-permissions", "--append-system-prompt", prompt]
-        if BRAIN_EFFORT: argv += ["--effort", BRAIN_EFFORT]
-        if resume: argv += ["--resume", resume, "--fork-session"]
-        env = {**os.environ, "CLAUDE_CONFIG_DIR": login, "PHONE_CALL": call.id, "HIVE_NAME": name,
-               "TMPDIR": os.environ.get("TMPDIR", str(HOME / ".cache/hive-tmp")),
-               **({"HIVE_POST_VIA": "limited"} if getattr(call, "limited", False) else {})}   # G1d: a limited sign-in's call; kb then leaves the facts out too
-        if sb: argv, env = sb.wrap(argv, {**env, "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "_BOX_KEEP": "PHONE_CALL HIVE_POST_VIA"}, name)
-        self.p = subprocess.Popen(argv, cwd=str(HOME), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True, bufsize=1)
+        self.p = spare.p if spare else start_claude(name, prompt, self.login, call.id, limited, resume, sb)
         self.out = None
         if register:
             SESSIONS.mkdir(exist_ok=True); self.out = SESSIONS / f"{name}-{time.strftime('%m%d-%H%M%S')}.jsonl"
@@ -1044,7 +1080,9 @@ class Brain:
             elif t == "result":
                 spoke = self.speak(buf) or spoke
                 failed = m.get("is_error") and not self.drop and not spoke
-                if self.unheard and not failed: print(f"phone: call {self.call.id}: the agent was ready {time.time() - self.born:.2f}s after it was started", flush=True)
+                if self.unheard and not failed:
+                    print(f"phone: call {self.call.id}: the agent was ready {time.time() - self.born:.2f}s after {f'the call came, started {self.born - self.spare.born:.0f}s before it' if self.spare else 'it was started'}", flush=True)
+                    threading.Thread(target=self.hold, daemon=True).start()
                 with self._slock:
                     self.open = max(0, self.open - 1); self.drop = self.unheard = False
                     if t := self._waiting(): self.send(t)
@@ -1060,6 +1098,10 @@ class Brain:
         self._end_box()   # the run record goes last: core/broker.py reads there that a limited sign-in's call made this agent
         self._ended()
         self.call.brain_exit(self)
+
+    def hold(self):
+        """Its program code stays in memory for the rest of the call (warm.py). Not in the sandbox: the process we started isn't claude itself there."""
+        if not self.dead and not self.boxed: warm.hold_other(self.p.pid)
 
     def _registered(self, session):
         if self.register.get("thread_soon"): self.register["thread_soon"].wait(30)
@@ -1158,10 +1200,11 @@ KEEP_AUDIO = 30   # events that still carry their TTS audio; older ones keep onl
 
 
 class Call:
-    mouth = ear = None; limited = False
+    mouth = ear = spare = None; limited = False
 
-    def __init__(self, who="person", ring=None):
-        self.id = uuid.uuid4().hex[:10]
+    def __init__(self, who="person", ring=None, spare=None):
+        self.id = spare.id if spare else uuid.uuid4().hex[:10]
+        self.spare = spare       # the waiting agent that takes it (pick_up)
         self.events, self.cv = [], threading.Condition()
         self.lines = []          # transcript: (speaker, text)
         self.brain = None
@@ -1525,7 +1568,8 @@ class Call:
         """A new agent of the call's own answers, at once: on the call's thread, or on a thread opened for it. It is an agent like any other
         (Brain's register): it shows in `hive who`, and a post to it after the call wakes it with this call in its memory.
         The hello doesn't wait for it (HELLO), unless there is something to answer already: words said on hold, or a call taken over (first)."""
-        self.agent = name = fresh_name(); self.summoned = None; soon = None
+        sp, self.spare = self.spare, None
+        self.agent = name = sp.name if sp else fresh_name(); self.summoned = None; soon = None
         reg = None if self.quiet and not self.limited else {"post": f"phone call {self.id}"}
         about = so_far + (f"They called thread {self.thread}. " if self.thread else "They called without naming a thread or an agent. ")
         if self.thread and not self.limited: about += "Its last posts, newest last (hive read has the rest):\n" + recent_posts(self.thread) + "\n"
@@ -1540,7 +1584,8 @@ class Call:
         if reg is not None: reg.setdefault("thread", self.thread)
         hello = not first and not self.on_hold
         first = GREETED if hello else first or "[phone] The person is on the line. Say hi in a few words and answer what they said."
-        b = self.start_brain(lambda: Brain(self, name, SPEAK_RULES + NEW_AGENT.format(name=name, about=about), first=first, register=reg, unheard=hello))
+        if sp: first = f"[about this call] {about.strip()}\n{first}"   # it was started before the call: its rules couldn't say this
+        b = self.start_brain(lambda: Brain(self, name, SPEAK_RULES + NEW_AGENT.format(name=name, about=about), first=first, register=reg, unheard=hello, spare=sp))
         if b and hello and not self.greeted(): self.mouth.put(HELLO, b) if self.mouth else self.say(HELLO, b)
         self.pass_on(b)
         return b
@@ -1741,15 +1786,53 @@ def brain_for(call, name, first):
     return Brain(call, name, prompt + f"\nAgent {name} has no session to copy, so you stand in for it: `hive read` its thread first (one quick look) to know what it was doing.", first=first)
 
 
+SPARE = os.environ.get("PHONE_SPARE", "0") != "0"   # an agent waits for the next call (Spare). Off unless set: it costs about 200 MB of memory all day
+SPARE_S = 3600      # s: then another takes its place
+SPARE_BOOT_S = 3    # s it gets to start, before its program code is held
+SPARE_REST = 600    # s without one after one died by itself within a minute
+_spare, _spare_not = None, 0.0
+
+
+def take_spare():
+    """The waiting agent if it can take a call, else None."""
+    global _spare
+    with _glock: s, _spare = _spare, None
+    if s and not s.good(): threading.Thread(target=s.stop, daemon=True).start(); s = None
+    return s
+
+
+def keep_spare():
+    """Between calls: an agent waits for the next one, with its program code held in memory. An agent takes 1 s to start, and on 2026-12-30, with the machine
+    short of memory, up to 23 s: the caller's first two questions got no answer. Starting it early isn't enough: Linux drops its code while it waits, and it
+    was as slow as one started then. During a call none is started, and every live agent's code is held."""
+    global _spare, _spare_not
+    live = [c for c in list(CALLS.values()) if not c.ended]
+    for c in live:
+        if isinstance(c.brain, Brain) and not c.brain.unheard: c.brain.hold()
+    s, now = _spare, time.time()
+    if s:
+        if s.good(): warm.hold_other(s.p.pid); return
+        if s.p.poll() is not None and now - s.born < 60:
+            _spare_not = now + SPARE_REST; print(f"phone: the waiting agent ended by itself ({s.p.returncode}): none for {SPARE_REST // 60} minutes", flush=True)
+        with _glock:
+            mine = _spare is s
+            if mine: _spare = None
+        if mine: s.stop()   # else a call took it just now
+    if live or not SPARE or now < _spare_not or study.core_sandbox().on(): return
+    s = Spare(); time.sleep(SPARE_BOOT_S); n = warm.hold_other(s.p.pid)
+    with _glock: _spare = s
+    print(f"phone: {s.name} waits for the next call on {Path(s.login).name}, {n * warm.PAGE >> 20} MB of its program code held in memory", flush=True)
+
+
 def start_call(ring_id=None, to=None, quiet=False, thread=None, limited=False, ear=True):
     """A call to agent TO itself, or answering a ring (that agent itself): they're on hold until it picks up. Any other call, to Hive or to
     THREAD, gets a new agent of its own that answers at once.
     limited: a limited sign-in's call (G1d), set before the first summon so that post goes out via limited."""
     ring = RINGS.pop(ring_id, None) if ring_id else None
-    c = Call(ring=ring); c.quiet = bool(quiet); c.limited = bool(limited)
+    if to and to.lower() in RECEPTION_NAMES: to = None
+    c = Call(ring=ring, spare=None if ring or to or limited else take_spare()); c.quiet = bool(quiet); c.limited = bool(limited)
     with _glock: CALLS[c.id] = c
     aside(); warm.now()
-    if to and to.lower() in RECEPTION_NAMES: to = None
     c.state = "talking"; c.listen_live(ear)
     c.emit("connected", agent=(ring or {}).get("from") or to or ("a new agent" if thread else "Hive"))
     if ring: c.summon(ring["from"], f"you rang them ({ring['why'] or 'no reason given'}) and they picked up", ring.get("thread") or thread_of(ring["from"]), wait=False)
@@ -1806,6 +1889,8 @@ STUDY_UNPOLLED_S = 90   # a study page polls events every 25 s at most; past thi
 
 def reaper():
     while True:
+        try: keep_spare()
+        except Exception as e: print(f"phone: no agent waits for the next call: {type(e).__name__}: {e}", flush=True)
         time.sleep(15)
         reap(time.time()); aside()   # tried again here if systemd was busy
         _trim(time.time())
@@ -2076,8 +2161,14 @@ class H(BaseHTTPRequestHandler):
             return self.out(*(line_answer(c, name) if m[2] == "answer" else line_say(c, name, str(b.get("text") or ""), m[2] == "hangup")))
 
 
+def voice_check():
+    """Ready before the first call. Any trouble (or no speaker.py: a release has none) leaves it to the first look, as before."""
+    try: import speaker; return speaker.load()
+    except Exception as e: print(f"phone: the voice check isn't ready yet: {type(e).__name__}: {e}", flush=True); return False
+
+
 def serve():
-    t0 = time.time(); models(); talk.load(); cleaner.load(); fixed_sound(HELLO); print(f"phone: models ready in {time.time() - t0:.1f}s, listening on {SOCK}", flush=True)
+    t0 = time.time(); models(); talk.load(); cleaner.load(); voice_check(); fixed_sound(HELLO); print(f"phone: models ready in {time.time() - t0:.1f}s, listening on {SOCK}", flush=True)
     aside(); threading.Thread(target=reaper, daemon=True).start()
     warm.start(lambda: any(not c.ended for c in list(CALLS.values())))
     threading.Thread(target=first_sample, daemon=True).start()

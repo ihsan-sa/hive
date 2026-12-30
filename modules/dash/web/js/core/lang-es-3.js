@@ -259,6 +259,7 @@ export default {
     [/^oldest (\S+) days?; (\d+) with nobody on them$/, "el más viejo $1 días; $2 sin nadie"],
     [/^of ([\d.,]+) runs? in the last day$/, "ejecuciones en el último día: $1"],
     [/^([\d.,]+) with an agent, ([\d.,]+) on hold$/, "$1 con un agente, $2 en pausa"],
+    [/^([\d.,]+) below may need you$/, "$1 de abajo quizá te necesitan"],
     [/^(\d+) judged, (\d+) overdue$/, "$1 juzgadas, $2 atrasadas"],
     [/^of (\d+) runs?; (\d+) stalled conversations?$/, "de $1 ejecuciones; $2 conversaciones paradas"],
     [/^(\d+) changes?$/, (_, n) => `${n} ${pl(n, "cambio", "cambios")}`],

@@ -438,6 +438,7 @@ export default {
   "a board": "एक बोर्ड",
   "Turn on the switch to let it run. It runs every step itself; the switch stays on for the agents' next runs on this board until you turn it off.": "इसे चलने देने के लिए स्विच चालू करें। यह हर चरण खुद चलाता है; जब तक आप इसे बंद नहीं करते, इस बोर्ड पर एजेंटों के अगले रन के लिए स्विच चालू रहता है।",
   "waiting for you": "आपकी प्रतीक्षा में",
+  "may need you": "शायद आपकी ज़रूरत है",
   "Off: turn on to let it run": "बंद: इसे चलने देने के लिए चालू करें",
   "Remote boards": "दूरस्थ बोर्ड",
   "and run its self-test": "और इसका स्व-परीक्षण चलाएँ",

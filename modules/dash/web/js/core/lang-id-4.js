@@ -87,6 +87,8 @@ export default {
   "Voice call and Voice memo are in any chat's + menu. Speech becomes text on this machine and never leaves it.": "Panggilan suara dan Memo suara ada di menu + setiap obrolan. Suara diubah jadi teks di mesin ini dan tak pernah keluar.",
   "These names can reach this Hive from the internet, through Cloudflare, once their tunnel is up:":
     "Nama-nama ini dapat menjangkau Hive ini dari internet, melalui Cloudflare, setelah terowongannya aktif:",
+  "across all accounts": "dari semua akun",
+  "Pick a project from the list.": "Pilih proyek dari daftar.",
   "This folder has no README. Pick a file from the list.": "Folder ini tidak punya README. Pilih berkas dari daftar.",
   "To use it, install it in a terminal as this account:": "Untuk memakainya, instal di terminal dengan akun ini:",
   "Tools": "Alat",

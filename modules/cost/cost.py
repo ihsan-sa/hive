@@ -19,7 +19,7 @@ Prices are a table below (per MTok), checked against the CLI's own costUSD.
 What each transcript holds is kept in ~/.cache/hive-cost/calls.db, so a run reads only what was written since
 the last one. Safe to delete: the next run reads everything again.
 """
-import argparse, collections, datetime as dt, fcntl, glob, hashlib, importlib.util, json, os, re, sqlite3, stat, sys, time, zlib
+import argparse, bisect, collections, datetime as dt, fcntl, functools, glob, hashlib, importlib.util, json, os, re, sqlite3, stat, sys, time, zlib
 
 HOME = os.path.expanduser("~")
 PROJ = os.path.join(HOME, "projects")
@@ -35,6 +35,7 @@ PRICES = {
     "claude-haiku-5-5": (0.10, 0.50, 0.01), "claude-haiku-4-5": (1, 5, 0.10),
 }
 WEB_SEARCH = 10 / 1000  # $ per request
+NOT_H2, NO_CHAT = "(not started by hive)", "(no chat)"   # rows of `--by ask` that aren't a chat
 UNSEEN = "(not split by model)"   # the model of money a run booked that is in no file: the app shows these words beside the models' names
 unknown_models = collections.Counter()
 
@@ -159,6 +160,45 @@ def load_runs():
     for v in runs.values():
         v.sort()
     return runs
+
+
+def asks():
+    """For `--by ask`: (thread -> the chat its work came from, thread -> its title). The chat is the nearest thread up that a person wrote in: the
+    thread itself, else the one its first post names as `parent`, else the one its first writer was running in at that moment. None: no such chat."""
+    def lines(*path):
+        try:
+            with open(os.path.join(HOME, *path), encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    try: yield json.loads(line)
+                    except ValueError: continue
+        except FileNotFoundError: return
+    first, asked, ran = {}, set(), collections.defaultdict(list)
+    for p in lines("board.jsonl"):
+        th = p.get("thread") or p.get("id")
+        first.setdefault(th, p)
+        if str(p.get("from")).lower() == "person": asked.add(th)
+    for rs in load_runs().values():
+        for at, name, th in rs: ran[name].append((at, th))
+    for rs in ran.values(): rs.sort()
+    names = {r.get("thread"): r.get("title") for r in lines(".hive", "renamed.jsonl")}
+
+    def up(th):
+        p = first.get(th, {}); rs = ran.get(p.get("from"), [])
+        i = bisect.bisect(rs, (str(p.get("at"))[:19], "\uffff"))
+        return p.get("parent") or (rs[i - 1][1] if i else None)
+
+    @functools.cache
+    def chat(th):
+        seen = set()
+        while th and th not in seen:
+            if th in asked: return th
+            seen.add(th); th = up(th)
+
+    def title(th):
+        """What it was renamed to, else its name, else the first line of its first post without who sent it from where."""
+        if names.get(th) or not re.fullmatch(r"[0-9a-f]{12}", th): return names.get(th) or th
+        return re.sub(r"^(@[\w-]+[\s,:]*)*(\(from [^)]*\)\s*)?", "", str(first[th].get("text")).strip()).split("\n")[0] or th
+    return chat, title
 
 
 def load_booked():
@@ -355,7 +395,7 @@ def spend(since=None):
 
 
 def _run_at(rs, ts):
-    name, thread = "(not started by hive)", "-"
+    name, thread = NOT_H2, "-"
     for at, n, t in rs:
         if at <= ts[:19]:
             name, thread = n, t
@@ -451,7 +491,8 @@ def parse_since(s):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--since", help="24h, 7d, 2w or an ISO date/time (local, like the board)")
-    ap.add_argument("--by", default="board", choices=["board", "project", "thread", "agent", "day", "model"])
+    ap.add_argument("--by", default="board", choices=["board", "project", "ask", "thread", "agent", "day", "model"],
+                    help="ask: per chat a person wrote in, with the threads agents opened for it")
     ap.add_argument("--project", help="only this project")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
@@ -462,12 +503,15 @@ def main():
     models = collections.defaultdict(collections.Counter)  # key -> model -> usd
     sub_usd = collections.Counter()
     grand = unseen = 0.0
+    chat, title = asks() if a.by == "ask" else (None, None)
+    inside = collections.defaultdict(collections.Counter)   # --by ask: the chat -> each of its threads -> usd
     for c in spend(since):
         if a.project and c["project"] != a.project:
             continue
         key = {"board": (c["project"], c["board"] or "(project-wide)"), "project": (c["project"],),
                "thread": (c["thread"],), "agent": (c["agent"],), "day": (local_day(c["ts"]),),
-               "model": (c["model"] or "?",)}[a.by]
+               "model": (c["model"] or "?",), "ask": (chat and (NOT_H2 if c["agent"] == NOT_H2 else chat(c["thread"]) or NO_CHAT),)}[a.by]
+        if chat: inside[key][c["thread"]] += c["usd"]
         t = tot[key]
         t[0] += c["usd"]; t[1] += c["model"] != UNSEEN
         sess[key].add(c["session"])
@@ -487,7 +531,8 @@ def main():
     if a.json:
         print(json.dumps({"since": a.since, "by": a.by, "total_usd": round(grand, 2), "unrecorded_usd": round(unseen, 2),
                           "rows": [{"key": list(k), "usd": round(v[0], 4), "calls": v[1], "sessions": len(sess[k]),
-                                   "tokens": toks[k], "models": {m: round(u, 4) for m, u in models[k].items()}, "sub_usd": round(sub_usd[k], 4)} for k, v in rows],
+                                   "tokens": toks[k], "models": {m: round(u, 4) for m, u in models[k].items()}, "sub_usd": round(sub_usd[k], 4),
+                                   **({"title": title(k[0]), "threads": {th: round(u, 4) for th, u in inside[k].most_common()}} if chat else {})} for k, v in rows],
                           "unknown_models": dict(unknown_models)}, indent=1))
         return
     print(f"API-list-price cost of Hive model use{' since ' + a.since if a.since else ''} (by {a.by}); Hive is on a plan, nobody is billed this.")
@@ -498,6 +543,9 @@ def main():
                 lastp = k[0]
                 print(f"\n{k[0]:<38} ${ptot[k[0]]:>9.2f}")
             print(f"  {k[1]:<36} ${v[0]:>9.2f}  {v[1]:>6} calls  {len(sess[k]):>3} sessions")
+        elif chat:
+            n = 0 if k[0] == NOT_H2 else len(inside[k])
+            print(f"{title(k[0])[:38]:<40} ${v[0]:>9.2f}  {100 * v[0] / (grand or 1):>5.1f}%  {f'{n} thread' + 's' * (n > 1) if n else '':>11}  {'' if k[0] in (NOT_H2, NO_CHAT) else k[0]}".rstrip())
         else:
             print(f"{' / '.join(k):<40} ${v[0]:>9.2f}  {v[1]:>6} calls  {len(sess[k]):>3} sessions")
     print(f"\n{'total':<40} ${grand:>9.2f}")

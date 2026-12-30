@@ -24,6 +24,7 @@ THREADS = int(os.environ.get("PHONE_ISO_THREADS", "2"))
 SR, STEP, HOP, NFFT, PAD, GAIN = 16000, 512, 128, 512, 256, -0.5
 KEEP = 75 * SR          # of the call that stays at hand: more than the longest turn
 WARM = 15 * SR          # a new sample first hears this much of the call: one that starts in the middle of a sentence can take the person for the background
+PATIENT = 4.0           # s at most that this waits for the answer they are owed (busy)
 LATE = 3.0              # s behind the mic: the machine is too busy, do without for a while
 WHOLE, GONE = -5.0, -8.0            # dB of the person's sound that may be missing; dB missing of all speech when it was somebody else
 SURE, NOT_RAW, NOT_CLEAN = 0.35, 0.33, 0.30   # voice scores: them in the cleaned copy; below both of the others: not them
@@ -83,10 +84,11 @@ class Stream:
 
 class Clean:
     """The cleaned copy of one call. Places are samples of the call, as in talk.Ear."""
-    def __init__(self, vad, sample=None, say=print):
-        """vad() makes a speech finder (talk.Vad). Without a sample there is nothing until the call itself gives one: take()."""
+    def __init__(self, vad, sample=None, say=print, busy=lambda: False):
+        """vad() makes a speech finder (talk.Vad). Without a sample there is nothing until the call itself gives one: take().
+        busy(): is the person waiting for the first words of an answer? A new stream hears the last of the call after that, so the two don't share the processor."""
         import numpy as np
-        self.np, self.vad, self.say, self.vl, self.cv = np, vad, say, load(), threading.Condition()
+        self.np, self.vad, self.say, self.busy, self.vl, self.cv = np, vad, say, busy, load(), threading.Condition()
         self.raw = np.zeros(0, np.float32); self.base = self.have = 0                      # the mic: raw[0] is sample `base`, have: up to here
         self.st = self.sample = None; self.pos = 0                                         # the stream, and what it has taken in
         self.out, self.at = np.zeros(0, np.float32), 0                                     # the cleaned copy: out[0] is sample `at`
@@ -135,9 +137,11 @@ class Clean:
         with self.cv: return self.raw[i - self.base:j - self.base].copy()
 
     def warm(self, sample):
-        np = self.np
+        np = self.np; end = time.time() + PATIENT
+        def wait():
+            while self.busy() and time.time() < end and not self.closed: time.sleep(0.02)
         try:
-            st = Stream(self.vl, sample)
+            wait(); st = Stream(self.vl, sample)
             with self.cv: pos = start = max(self.base, self.have - WARM)
             out = []
             while not self.closed:
@@ -151,7 +155,7 @@ class Clean:
                         if old is None: self.out, self.at = y[cut:], start + cut; self.ps, self.pat = [], self.at // STEP
                         else: self.out = np.concatenate([old, y]); self.ps = self.ps[:max(0, start // STEP - self.pat)]
                         self.finder = self.vad(); self.find(); self.cv.notify_all(); return
-                out.append(st.push(a)); pos += len(a)
+                wait(); a = a[:SR]; out.append(st.push(a)); pos += len(a)
         except Exception as e: self.say(f"cleaned copy of the mic: {type(e).__name__}: {e}")
         finally:
             with self.cv:

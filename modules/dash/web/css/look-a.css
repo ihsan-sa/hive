@@ -40,11 +40,12 @@ html[data-look=a] .cm-convo>.cm-err{border-radius:var(--r-l);box-shadow:var(--la
   html[data-look=a] .la-edge{position:fixed;z-index:39;left:0;top:0;bottom:0;width:12px}
   html[data-look=a] .la-peekb{position:fixed;z-index:39;left:12px;top:12px}
   html[data-look=a] .cm[data-side=float] .cm-convo{padding-inline:44px}   /* both sides, so a centred column sits in the middle of the window (the person, 1129140217fa: "it's not centered") */
+  html[data-look=a] .cm[data-side=float] .cm-convo>.cm-mw>.cm-msgs{margin-right:-44px;padding-right:calc(var(--s5) + 44px)}   /* that room is inside the scrolling pane, so its scrollbar sits at the window's edge as on every other page (design check 12-30, A12) */
   html[data-look=a] .cm[data-side=float] .cm-convo>.cm-head{left:44px}   /* the floating head keeps clear of the sidebar button, like the padded column */
   html[data-look=a] .cm-head .cm-sidebtn{display:none}
 }
 /* a file open beside the chat: the right padding only made an empty strip between the text and the file (the person, 122117385cb5) */
-@media (min-width:1000px){html[data-look=a]:not([data-has-pvauto]) body[data-pv]:not([data-pv-full]) .cm[data-side=float] .cm-convo{padding-right:0}}
+@media (min-width:1000px){html[data-look=a]:not([data-has-pvauto]) body[data-pv]:not([data-pv-full]) .cm[data-side=float] .cm-convo{padding-right:0}html[data-look=a]:not([data-has-pvauto]) body[data-pv]:not([data-pv-full]) .cm[data-side=float] .cm-convo>.cm-mw>.cm-msgs{margin-right:0;padding-right:var(--s5)}}
 
 /* ---- every other page sits in Chat's frame (app.js, comms.js laFramed), so the sidebar is the same everywhere; its pane keeps the page's own width ---- */
 @media (max-width:700px){html[data-look=a] .la-viewb{min-height:40px}}   /* a phone tap target, not 26 px */
@@ -90,7 +91,7 @@ html[data-look=a] .la-li-x{position:absolute;top:50%;right:4px;translate:0 -50%;
 html[data-look=a] .la-li-x svg{width:14px;height:14px}
 html[data-look=a] .la-li-x:hover{color:var(--ink)}
 html[data-look=a] .la-sec li:hover>.la-li-x,html[data-look=a] .la-li-x:focus-visible{opacity:1;pointer-events:auto}
-html[data-look=a] .la-sec li:hover>.la-li:has(~.la-li-x) .la-li-w{visibility:hidden}
+@media (hover:hover){html[data-look=a] .la-sec li:hover>.la-li:has(~.la-li-x) .la-li-w{visibility:hidden}}   /* the X takes the age's place; on a touch screen it has its own, so a tapped row keeps its age */
 @media (hover:none){html[data-look=a] .la-li-x{opacity:1;pointer-events:auto;background:none;width:36px;height:36px}html[data-look=a] .la-sec li>.la-li:has(~.la-li-x){padding-right:40px}}
 html[data-look=a] .la-li-ago{color:var(--ink-3,var(--ink-2));font-variant-numeric:tabular-nums}
 html[data-look=a] .la-sec ul{display:grid;gap:1px;margin:0;padding:0;list-style:none}
