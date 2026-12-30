@@ -804,7 +804,7 @@ def post_upkeep(a, p, pid):
     where one is wanted, and a failed step costs only itself: the post is on the board already. Returns how many failed."""
     py = [sys.executable, "-I"]; steps = []
     for r in getattr(a, "tick", None) or []:
-        steps.append((f"--tick {r!r}", py + [str(CORE / "goals.py"), "--tick", pid, "--rung", r] + (["--file", a.goals] if getattr(a, "goals", None) else []), None))
+        steps.append((f"--tick {r!r}", py + [str(CORE / "goals.py"), "--tick", pid, "--rung", r] + (["--file", a.goals] if getattr(a, "goals", None) else []), None, {**os.environ, "HIVE_CLOSING": " ".join(getattr(a, "focus_done", None) or [])}))   # its hint leaves out the to-dos this post closes
     for c in getattr(a, "focus_done", None) or []:
         steps.append((f"--focus-done {c}", py + [str(CORE / "focus.py"), "check", "done", c], None))
     for fa in getattr(a, "focus_add", None) or []:

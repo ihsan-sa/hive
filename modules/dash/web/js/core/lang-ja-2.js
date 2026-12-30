@@ -278,6 +278,8 @@ export default {
     [/^The last agent, (.+), ended (.+) ago on (.+)\. (\d+) agents? ran in the last (\d+) hours\.$/, (_, a, t, th, n, h) => `最後のエージェント ${a} は、${th}で${t}前に終了しました。直近${h}時間に${n}件のエージェントが動きました。`],
     // This machine
     [/^The computer has room: (\S+) CPU in use, (\S+ \S+) of memory free\.$/, "コンピューターに余裕があります。CPU使用率$1、空きメモリ$2。"],
+    [/^Updated (\d+(?:\.\d+)?)([smhd]) ago$/, (_, n, u) => n + { s: "秒", m: "分", h: "時間", d: "日" }[u] + "前に更新"],
+    [/^Updated just now$/, "たった今更新"],
     [/^Updated (.+)$/, "更新:$1"],
     [/^(\d+)% programs, (\d+)% system$/, "プログラム$1%、システム$2%"],
     [/^of (\S+ [KMGT]?B)$/, "全体$1"],

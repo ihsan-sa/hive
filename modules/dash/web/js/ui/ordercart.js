@@ -63,11 +63,13 @@ async function press(oid, body, reload) {
   await reload();
 }
 
+// The cart is filled with the factory's standard colour: an order has no choice for it, and cart_fill.mjs leaves the page's own pick alone. The card says so (a board designer asked, goal-to-board run 7).
+const COLOUR = "Green";
 // The board as the broker counted it in the files themselves, and the choices the cart is filled with.
 function factRows(c) {
   const f = c.facts || {}, o = c.options || {}, size = Array.isArray(f.size) && f.size.length === 2 ? f.size.map(x => Math.round(x * 10) / 10).join(" × ") + " mm" : null;
   return [
-    { k: "Boards", v: o.qty }, { k: "Assembled", v: o.pcbaQty }, { k: "Layers", v: f.layers, deep: 1 }, { k: "Size", v: size }, { k: "Parts on each board", v: f.parts },
+    { k: "Boards", v: o.qty }, { k: "Assembled", v: o.pcbaQty }, { k: "Layers", v: f.layers, deep: 1 }, { k: "Size", v: size }, { k: "Board colour", v: o.qty ? COLOUR : null }, { k: "Parts on each board", v: f.parts },
     { k: "Assembly", v: o.type, deep: 1 }, { k: "Parts go on", v: o.side === "Both" ? "Both sides" : o.side, deep: 1 }, { k: "Surface finish", v: o.finish, deep: 1 }, { k: "Inner copper", v: o.inner, deep: 1 },
     { k: "Stackup", v: o.stackup, deep: 1 }, { k: "Via covering", v: o.via, deep: 1 }, { k: "Smallest via", v: o.minVia, deep: 1 }, { k: "Parts left off", v: (o.dnp || []).join(", ") },
     { k: "Program file", v: (o.program || {}).file }, { k: "Could arrive", v: Array.isArray(o.arrives) ? `${o.arrives[0]} to ${o.arrives[1]} days after you pay, the agent's guess` : null },

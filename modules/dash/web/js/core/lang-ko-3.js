@@ -10,6 +10,7 @@ const ag = a => a === "the agent" ? "에이전트" : a.replace(/\bAgent ([A-Z]{1
 const agoKo = t => t.replace(/^(\d+(?:[.,]\d)?)([smhd])$/, (_, n, u) => n + { s: "초", m: "분", h: "시간", d: "일" }[u] + " 전");
 // an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
 const agS = a => a === "The agent" ? "에이전트는" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "에이전트 ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "'$1'의 에이전트") + (a.endsWith(" agent") ? "는" : "은(는)");
+const stS = a => ({ "An agent": "어떤 에이전트가", "The Hive": "Hive가", "The warden": "감시자가" })[a] || agS(a);
 const mdl = m => ({ "the default model": "기본 모델을", "its model": "해당 모델을" })[m] || `${m}을(를)`;
 export default {
   "to you": "나에게",
@@ -712,6 +713,10 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1은(는) $2(으)로 실행 중입니다. 고른 값은 다음 실행부터 적용됩니다."],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "고른 값은 $1의 다음 실행부터 적용됩니다. 골라도 실행이 시작되지는 않습니다."],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1은(는) 실행 중입니다. 실행이 시작된 뒤에는 추론 강도를 바꿀 수 없습니다. 고른 값은 다음 실행부터 적용됩니다."],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stopped with an error$/, (_, a) => `${stS(a)} 오류로 중단되었습니다`],
+    [/^(.+) asked it$/, (_, a) => `${stS(a).replace(/(?:은\(는\)|는|가)$/, "")}의 요청`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: process gone$/, (_, a) => `${stS(a)} 멈췄습니다: 프로세스가 사라짐`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: quiet (\S+), hasn't seen (\d+) new posts? for it$/, (_, a, q, n) => `${stS(a)} 멈췄습니다: ${q} 동안 조용함, 자신에게 온 새 게시물 ${n}건을 보지 못함`],
     [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} 다음 실행에서 Claude 기본 추론 강도를 사용합니다${p ? ". 바꾸려면 하나를 고르세요." : ""}`],
     [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} 다음 실행에서 추론 강도 ${e}을(를) 사용합니다${p ? ". 바꾸려면 하나를 고르세요." : ""}`],
     [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} 이번 실행에서 추론 강도 ${e}입니다${p ? ". 바꾸려면 하나를 고르세요." : ""}`],

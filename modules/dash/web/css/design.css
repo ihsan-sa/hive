@@ -444,6 +444,7 @@ a.ger-name:hover{background:var(--tint)}
 .dgn-drow:hover{background:var(--tint)}
 .dgn-drow[aria-current=true]{background:var(--sel)}
 .dgn-in{font-weight:400;color:var(--ink-3)}
+.dgn-rrow .dgn-in{display:block;white-space:normal;overflow-wrap:anywhere}   /* the rail is narrow: beside a long name it was cut off, and three chips read the same */
 .dgn-sib{display:grid;margin:2px 0 6px 28px;padding-left:8px;border-left:1px solid var(--line)}
 .dgn-next{padding-left:28px;color:var(--ink-2);font-size:var(--fs-meta)}
 .dgn-next[aria-current=true]{background:var(--sel)}

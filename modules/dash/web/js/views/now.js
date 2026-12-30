@@ -1,5 +1,5 @@
 // Now: what each agent is doing. Template: overview.
-import { h, lit, tr } from "../core/dom.js";
+import { h, lit } from "../core/dom.js";
 import { S, SYS } from "../core/store.js";
 import { threadTitle, agentLabel, capFirst, labelCodes, agentOn, agentSay, agentState, isRunning, hiveStats, tierHours, agentThread, spendSince, sEnd, hasTiers, activeUse, limitStop, liveHelpersBy, liveLoose } from "../core/model.js";
 import { needsKnown, needsN } from "../core/needs.js";
@@ -57,7 +57,7 @@ export const plainPaths = s => String(s || "").replace(/(\b[a-z]+:\/\/\S+)|(?<![
 export function askedLine(task, from) {
   if (!task) return null;
   const who = from || task.from;
-  if (who && who !== "person") return `${capFirst(agentLabel(who))} ${tr("asked it")}`;
+  if (who && who !== "person") return `${capFirst(agentLabel(who))} asked it`;   // whole, so the language tables put the name into the reader's language too
   const words = plainPaths(labelCodes(hereTimes(firstSentence(displayText(task)), task.t))).trim();
   return words && !/^[\w.@+-]+\.\w+$/.test(words) ? `You asked: ${words}` : null;
 }

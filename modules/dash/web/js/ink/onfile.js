@@ -5,6 +5,7 @@
 // goes with the next send as ink-<sheet>.json and .png, as ink on a message does (snap.js fileShot).
 import { h, s, tr } from "../core/dom.js";
 import { W } from "./grammar.js";
+import { subscribe } from "../core/store.js";
 import * as K from "./store.js";
 import { inkLayerSvg, agHit } from "./sheet.js";
 import { outline, nearStroke } from "./draw.js";
@@ -30,7 +31,7 @@ export function inkOnFile(it, th, { body, key }) {
     const r = sh.getBoundingClientRect(); if (!r.width) return;
     const p = pageOf(sh), sid = base + p, H = Math.round(r.height * W / r.width);
     let g = sh.querySelector(":scope > .ink-pg");
-    const own = K.ownStrokes(th, sid), sent = K.fold(th).sheets.get(sid);
+    const own = K.ownStrokes(th, sid), sent = K.fold(th).sheets.get(sid); HAD.set(sh, had(sent, sid));
     if (!own.length && !sent) { if (g) g.remove(); sh.removeAttribute("data-ink-sid"); return; }
     if (!g) { g = h("div", { class: "ink-pg", "aria-hidden": "true" }); sh.append(g); }
     sh.dataset.inkSid = sid;
@@ -47,6 +48,13 @@ export function inkOnFile(it, th, { body, key }) {
   const paintAll = force => {
     raf = 0; const f = K.fold(th); if (f !== F) { F = f; force = true; }   // a new post (sent ink, an agent's marks): every page
     for (const sh of sheets()) { const v = K.pendVer(th, base + pageOf(sh)) + "/" + sh.clientWidth + "x" + sh.clientHeight; if (!force && VER.get(sh) === v) continue; VER.set(sh, v); paintOne(sh); }
+  };
+  // a post that lands: only the pages whose ink it changed, and none under a hand that writes or rubs (end() asks again)
+  const HAD = new WeakMap(), had = (x, sid) => x ? [[...K.hidden(th, sid)].join(), ...x.layers.map(l => [l.post, l.wait ? 1 : 0, l.cleared ? 1 : 0, (l.strokes || []).length, (l.erase || []).length, JSON.stringify(l.marks || [])].join())].join("|") : ""; let due = false;
+  const news = () => {
+    if (ac.signal.aborted) return; if (cur) { due = true; return; }
+    const f = K.fold(th); due = false; if (f === F) return; F = f;
+    for (const sh of sheets()) { const sid = base + pageOf(sh); if (HAD.get(sh) === had(f.sheets.get(sid), sid)) continue; VER.delete(sh); paintOne(sh); }
   };
   const paint = () => { if (!raf) raf = requestAnimationFrame(() => paintAll(false)); };
 
@@ -95,7 +103,7 @@ export function inkOnFile(it, th, { body, key }) {
   function end() {
     removeEventListener("pointermove", move, true); removeEventListener("pointerup", up, true); removeEventListener("pointercancel", cancel, true);
     if (LIVE) LIVE.remove(); LIVE = null;
-    const c = cur; cur = null; return c;
+    const c = cur; cur = null; if (due) requestAnimationFrame(news); return c;
   }
   function cancel(e) {
     if (!cur || e.pointerId !== cur.pid) return;
@@ -133,10 +141,11 @@ export function inkOnFile(it, th, { body, key }) {
   body.addEventListener("touchstart", claim, { passive: false, capture: true, signal: ac.signal });
   body.addEventListener("touchmove", claim, { passive: false, capture: true, signal: ac.signal });
   addEventListener("ink:change", e => { if (!e.detail || !e.detail.th || e.detail.th === th) paint(); }, sig);
+  const unsub = subscribe(w => { if (w && w.posts) news(); });   // an answer that lands is drawn at once, not at the next stroke
   body.addEventListener("pg-laid", paint, sig);
   addEventListener("resize", paint, sig);
   paintAll(true); paint();
-  return () => { ac.abort(); cancelAnimationFrame(raf); end(); body.removeAttribute("data-ink-pen"); for (const g of body.querySelectorAll(".ink-pg")) g.remove(); };
+  return () => { ac.abort(); unsub(); cancelAnimationFrame(raf); end(); body.removeAttribute("data-ink-pen"); for (const g of body.querySelectorAll(".ink-pg")) g.remove(); };
 }
 function eatClick() {
   const eat = e => { e.stopPropagation(); e.preventDefault(); };

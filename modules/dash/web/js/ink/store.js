@@ -7,6 +7,7 @@
 // Sheet ids: the fence's id=, else <postid>.<n> (the nth offer in that post); m-<postid> is the ink over a message; "board" the whiteboard.
 import { S } from "../core/store.js";
 import { parseInk, ruled, fences, W, LINE } from "./grammar.js";
+import { bbox } from "./draw.js";
 
 export { W, LINE };
 // pendOnly: only the person's unsent ink changed, so what the board's posts fold to stays as it is
@@ -297,10 +298,18 @@ function inkJson(th, p, f) {
 }
 /** Does an offer print a figure: marks of its own, a picture, or a fence of another kind in its text? */
 export const figure = r => r.marks.length > 0 || ["![", "```", "~~~"].some(x => r.printed.includes(x));
-/** An answer's marks where the tutor meant them on sheet s (grammar.js ruled). first: the answer's first fence for s. Ink that
- *  hasn't loaded (wait) may be what a mark stands on. */
-export const meant = (s, marks, first = true) => ruled(marks, s.layers.filter(l => l.own),
-  first && !/^([fm]-|board$)/.test(s.sid) && s.layers.every(l => l.own && !l.wait) && !s.offers.some(o => figure(o.parsed)));
+/** An answer's marks where the tutor meant them on sheet s (grammar.js ruled). first: the answer's first fence for s. A few marks
+ *  can only be judged when all they may be about is known: not on a message, by a printed figure, or while ink hasn't loaded (wait). */
+export function meant(s, marks, first = true) {
+  const sent = s.layers.filter(l => l.own), msg = /^m-/.test(s.sid);
+  const seen = first && !msg && !sent.some(l => l.wait) && !s.offers.some(o => figure(o.parsed)) ? s.layers.filter(l => !l.own).flatMap(l => l.marks).map(reach) : null;
+  return ruled(marks, sent, { of: s.sid === "board" ? "board" : /^f-/.test(s.sid) ? "page" : "", seen });
+}
+const DRAWN = new Set(["graph", "stems", "axes", "zplane", "splane", "image", "embed", "table", "block", "opamp", "path"]);
+// about where a mark the tutor drew stands: a point small, words one line, a figure as large as they come. One tied to a word could be anywhere
+const reach = m => { if (!m.pts?.length) return [-1 / 0, -1 / 0, 1 / 0, 1 / 0]; const b = bbox(m.pts), w = m.w || m.r * 2 || 0, h = m.h || m.r * 2 || 0;
+  if (m.k === "text") return [b.x, b.y - LINE, b.x + 8 * (m.label || "").length, b.y + LINE];
+  const [p, q] = DRAWN.has(m.k) ? [w || 480, h || 300] : [w / 2, h / 2]; return [b.x - p, b.y - q, b.x + b.w + p, b.y + b.h + q]; };
 export const isPerson = who => who === "person";
 const FOLD = new Map();   // th -> {n, sheets}
 /** Every sheet in chat th: Map sid -> {sid, offers:[{post, n, parsed}], home, title, paper, h, layers:[...]}.
@@ -331,7 +340,7 @@ export function fold(th) {
         const s = get(r.info.on);
         if (!agents.has(p.from)) agents.set(p.from, agents.size % 4 + 1);
         if (r.marks.some(m => m.k === "clear")) for (const l of s.layers) if (l.who === p.from && !l.own) l.cleared = true;
-        const l = { who: p.from, post: p.id, t: p.t, marks: meant(s, r.marks.filter(m => m.k !== "clear")), skipped: r.skipped, code: f.code };
+        const l = { who: p.from, post: p.id, t: p.t, marks: meant(s, r.marks.filter(m => m.k !== "clear"), !(byPost.get(p.id) || []).some(x => x.sid === r.info.on)), skipped: r.skipped, code: f.code };
         s.layers.push(l); (byPost.get(p.id) || byPost.set(p.id, []).get(p.id)).push({ sid: r.info.on, layer: l });
       } else {
         const id = r.info.id || p.id + "." + n; n++;

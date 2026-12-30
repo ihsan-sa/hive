@@ -69,6 +69,7 @@ const SELF = {
   "Via covering": "ビア処理",
   "Smallest via": "最小ビア",
   "Parts left off": "実装しない部品",
+  "Board colour": "基板の色",
   "Product description": "製品の説明",
   "Ships to": "配送先",
   "Note to the factory": "工場へのメモ",

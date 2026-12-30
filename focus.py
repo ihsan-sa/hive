@@ -82,7 +82,7 @@ The duty (time-invariant, no cleanup pulses): the agent that posts a result in a
 summary in the same run. The inbox hook says so once when it sees the result post and an older summary.
 Records go to ~/.hive/focus.jsonl, append-only: {kind: focus|tag|link|relation|summary|lead|arc|aim|check|check_done|check_untick|file|order|brief|seen, ..., from, at}.
 """
-import argparse, datetime as dt, functools, json, os, re, shlex, sys, time
+import argparse, collections, datetime as dt, functools, json, math, os, re, shlex, sys, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -156,10 +156,10 @@ _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 _MONTH = r"(?:(?i:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|May)"
 _NTH = r"(?:st|nd|rd|th)?"
 _UNIT = r"(?!\s*(?:%|°|(?i:percent|of|hours?|hrs?|h|min(?:ute)?s?|days?|weeks?|months?|years?|times|agents?|posts?|threads?|runs?|items?|lines?|steps?|tests?|checks?|points?|pages?|rows?|files?|words?|px|ms|mm|cm|kg|gb|mb|k?hz|mhz)\b))"
-DATE_RX = re.compile(rf"\b(?P<y>20\d\d)-(?P<m1>\d\d)-(?P<d1>\d\d)\b"
+DATE_RX = re.compile(rf"\b(?P<y>20\d\d)-(?P<m1>\d\d)-(?P<d1>\d\d)(?:\b|(?=T\d\d:?\d\d))"
                      rf"|\b(?P<mon2>{_MONTH})\.?\s+(?P<d2>\d{{1,2}}){_NTH}(?:\s*(?:to|-|–)\s*(?P<e2>\d{{1,2}}){_NTH})?\b"
                      rf"|\b(?P<d3>\d{{1,2}}){_NTH}\s+(?P<mon3>{_MONTH})\b"
-                     rf"|(?<![\w/.:-])(?P<m4>\d\d)-(?P<d4>\d\d)(?![\w/:-]|\.\d){_UNIT}")
+                     rf"|(?<![\w/.:-])(?P<m4>\d\d)-(?P<d4>\d\d)(?:(?=T\d\d:?\d\d)|(?![\w/-]|:\d|\.\d){_UNIT})")   # a colon may follow ("11-29: read the count" is how agents date a to-do), a clock may not ("11-14:30")
 DATE_TO = re.compile(r"^\s*(?:to|until|through|and|-|–|—)\s*$", re.I)   # between two dates of one span ("11-14 to 11-18"): only its end can be late
 DAY_WORD = re.compile(r"\b(?:today|tonight|tomorrow|yesterday|this (?:morning|afternoon|evening)|last night)\b", re.I)
 DAY_WORD_OLD = 36 * 3600            # a day word is wrong once the line is this old
@@ -422,6 +422,27 @@ def near_key(a, b, least=2, share=0.4):
     for app signing" against a line that sets out both costs)."""
     n = len(a[1] & b[1])
     return same_key(a, b) or (n >= least and n >= share * min(len(a[1]), len(b[1])))
+RUNG_ID = re.compile(r"(?<![\w-])[A-Z]{1,2}-?\d+[a-z0-9]*(?![\w-])")
+def step_text(t):
+    """The words of a rung or a to-do that say what the step is: no box, post id, gate or check."""
+    t = re.split(r"\bcheck:", re.sub(r"\bwhen:`[^`]*`|\b(?:after|when|ends):\S+|\(post \w+\)", " ", str(t)), maxsplit=1, flags=re.I)[0]
+    return re.sub(r"^\s*(?:-\s+\[.\]\s+)?", "", t).strip()
+def twin_todo(checks, rung, skip=()):
+    """The open agents' to-do in `checks` (one focus's) that says the same step as `rung`, or None: a rung was ticked and its to-do stayed on the list
+    for hours or for good (hive-meta, 2026-12-30: 16 overdue ones, most of them done). Shared words weigh by how rare they are among the focus's own
+    to-dos: they must be five or more and 0.6 of the lighter line. A rung id both name (G10q) settles it, and two different ids rule it out."""
+    keys = [(c, ask_words(step_text(c.get("text") or ""))) for c in checks]
+    df = collections.Counter(w for _, k in keys for w in k)
+    heavy = lambda ws: sum(math.log((len(keys) + 1) / (df[w] + 0.5)) for w in ws)
+    text = step_text(rung); r, ids, best = ask_words(text), RUNG_ID.findall(text[:60])[:1], ((False, 0), None)
+    for c, k in keys:
+        if c.get("done") or c["id"] in skip or todo_body(c) is not None: continue
+        both, theirs = r & k, set(RUNG_ID.findall(step_text(c["text"])))
+        if not both or (ids and theirs and ids[0] not in theirs): continue
+        score = heavy(both) / (min(heavy(r), heavy(k)) or 1)
+        named = bool(ids and theirs)
+        if (named and len(both) >= 3 or len(both) >= 5 and score >= 0.6) and (named, score) > best[0]: best = ((named, score), c)
+    return best[1]
 def first_asked(prev, needs, at):
     """needs_first[i]: when the ask in the i-th Needs you bullet was first on the card, kept over a rewording too. needs_at starts again
     at every rewording, and Home, the put-aways and the answers are matched on it, so it stays as it is; this one is only for how long the
@@ -794,10 +815,10 @@ def state(recs=None, pri=None, posts=None, at=None):
         # own done, or its confirm of the person's tick, sets ok: the step is finished and leaves the open list.
         if r["kind"] == "check" and r.get("focus") in foci and r.get("id"): checks[r["id"]] = {"id": r["id"], "focus": r["focus"], "text": r.get("text") or "", "from": r.get("from"), "at": r.get("at"), "done": None, "done_by": None, "ok": None}
         elif r["kind"] == "check_done" and r.get("id") in checks:
-            c = checks[r["id"]]; c["done"] = r.get("at"); c["done_by"] = r.get("from"); c["ok"] = None if r.get("from") == "person" else {"from": r.get("from"), "at": r.get("at")}
+            c = checks[r["id"]]; c["done"] = r.get("at"); c["done_by"] = r.get("from"); c["ok"] = None if r.get("from") == "person" else {"from": r.get("from"), "at": r.get("at")}; c["closed_why"] = r.get("why") or None   # not `why`, which says what is still missing after an untick
         elif r["kind"] == "check_ok" and r.get("id") in checks and checks[r["id"]]["done"]: checks[r["id"]]["ok"] = {"from": r.get("from"), "at": r.get("at")}
         elif r["kind"] == "check_untick" and r.get("id") in checks:
-            checks[r["id"]].update(done=None, done_by=None, ok=None, why=r.get("why") or None); again[r["id"]] = r.get("at")
+            checks[r["id"]].update(done=None, done_by=None, ok=None, closed_why=None, why=r.get("why") or None); again[r["id"]] = r.get("at")
     at = now() if at is None else at
     for c in checks.values():   # worked out, never written: an untick, or a longer OFFER_DAYS, brings it back
         end = float(again.get(c["id"]) or c["at"] or at) + OFFER_DAYS * 86400
@@ -1842,7 +1863,7 @@ def main(argv=None):
                 if f and g is not f: continue
                 for c in g["checks"]:
                     if a.what == "ticked" and not (c["done"] and not c.get("ok")): continue
-                    print(f"[{'x' if c.get('ok') else '?' if c['done'] else ' '}] {c['id']} {g['id']}: {c['text']}" + (" (ticked by the person: check it, then confirm or untick --why)" if c["done"] and not c.get("ok") else f" (an offer nobody took up in {OFFER_DAYS} days: ended by itself)" if c["done_by"] == ENDED else ""))
+                    print(f"[{'x' if c.get('ok') else '?' if c['done'] else ' '}] {c['id']} {g['id']}: {c['text']}" + (" (ticked by the person: check it, then confirm or untick --why)" if c["done"] and not c.get("ok") else f" (an offer nobody took up in {OFFER_DAYS} days: ended by itself)" if c["done_by"] == ENDED else f" (closed: {c['closed_why']})" if c.get("closed_why") else ""))
             return
         known = {c["id"]: c for g in st["foci"] for c in g["checks"]}
         if a.args and not all(x in known for x in a.args):
@@ -1852,7 +1873,7 @@ def main(argv=None):
             if cid not in known: sys.exit(f"hive focus check: no item {cid}")
             if a.what == "confirm" and not known[cid]["done"]: sys.exit(f"hive focus check: {cid} isn't ticked; use done")
             kind = {"done": "check_done", "untick": "check_untick", "confirm": "check_ok"}[a.what]
-            append({"kind": kind, "id": cid, **({"why": " ".join(a.why.split())[:200]} if a.what == "untick" and a.why else {})})
+            append({"kind": kind, "id": cid, **({"why": " ".join(a.why.split())[:200]} if a.what in ("done", "untick") and a.why.strip() else {})})
         print(f"{a.what}: " + "; ".join(f"{cid} \"{known[cid]['text'][:160]}\"" for cid in a.args), flush=True)   # L172i: the to-do's own words, so no list is needed to check
         if a.what != "untick" and who() != "person":   # a hint for the agent: never costs the tick that was just written
             try:

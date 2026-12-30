@@ -69,6 +69,7 @@ const SELF = {
   "Via covering": "Penutup via",
   "Smallest via": "Via terkecil",
   "Parts left off": "Komponen tidak dipasang",
+  "Board colour": "Warna papan",
   "Product description": "Deskripsi produk",
   "Ships to": "Dikirim ke",
   "Note to the factory": "Catatan untuk pabrik",

@@ -442,6 +442,12 @@ const SELF = {
   "The line under a conversation's title says where it stands: working, waiting, done, or needing you. This chat, the panel beside it, has the whole summary.": "대화 제목 아래 줄에는 작업 중, 대기 중, 완료, 사용자 확인 필요 등 현재 상태가 표시됩니다. 옆에 있는 '이 대화' 패널에 전체 요약이 있습니다.",
   "This chat, the panel this button opens, lists your side chats.": "이 버튼으로 여는 '이 대화' 패널에 사이드 채팅 목록이 있습니다.",
   __patterns: [
+    [/^Reading (\S+\.\w{1,10})$/, "$1 읽는 중"],
+    [/^Editing (\S+\.\w{1,10})$/, "$1 편집 중"],
+    [/^Writing (\S+\.\w{1,10})$/, "$1 작성 중"],
+    [/^Running (\S+\.\w{1,10})$/, "$1 실행 중"],
+    [/^Using the ([\w:.-]+) skill$/, "$1 스킬 사용 중"],
+    [/^Delegating: ([\s\S]+)$/, "위임: $1"],
 [/^Its own words ended (.+)\. It stays on this list until (.+), or until you withdraw it$/, "목표에 적힌 기한은 $1에 끝났습니다. $2까지 또는 철회할 때까지 이 목록에 남습니다"],
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `여기에 로그인됨 · ${ago(w)}`],
     [/^Agents can ask for up to (.+) per purchase\. You approve each one in the Link app\.$/, (_, c) => `에이전트는 구매 1건당 최대 ${c === "the cap" ? "상한" : c}까지 요청할 수 있습니다. 각 건은 Link 앱에서 직접 승인합니다.`],

@@ -7,7 +7,8 @@ const fwas = w => (w === "no longer needs you" ? "non ha più bisogno di te" : w
 // an agent named in a receipt: "the agent", or the app look's label ("Agent A", "Agent A and Agent B")
 const ag = a => a === "the agent" ? "l'agente" : a.replace(/\bAgent ([A-Z]{1,2})\b/g, "Agente $1").replace(/ and /g, " e ");
 // an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
-const agS = a => a === "The agent" ? "L'agente" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agente ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "L'agente di «$1»");
+const agS = a => a === "The agent" ? "L'agente" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agente ").replace(/^(.+?)(?:'s|') agent( [A-Z]{1,2})?(?=$| )/, "L'agente$2 di «$1»");
+const stS = a => ({ "An agent": "Un agente", "The Hive": "L'Hive", "The warden": "Il guardiano" })[a] || agS(a);
 const mdl = m => ({ "the default model": "il modello predefinito", "its model": "il suo modello" })[m] || m;
 export default {
   "to you": "per te",
@@ -709,6 +710,10 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 sta usando $2. La tua scelta vale dalla prossima esecuzione."],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "La tua scelta vale dalla prossima esecuzione di $1. Scegliere non ne avvia nessuna."],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 è in esecuzione. L'impegno di un'esecuzione non si può cambiare dopo l'avvio. La tua scelta vale dalla prossima esecuzione."],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stopped with an error$/, (_, a) => `${stS(a)} si è fermato con un errore`],
+    [/^(.+) asked it$/, (_, a) => `${stS(a)} glielo ha chiesto`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: process gone$/, (_, a) => `${stS(a)} è bloccato: processo scomparso`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: quiet (\S+), hasn't seen (\d+) new posts? for it$/, (_, a, q, n) => `${stS(a)} è bloccato: in silenzio ${q}, non ha visto ${n} ${pl(n, "nuovo messaggio", "nuovi messaggi")} per lui`],
     [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} userà l'impegno predefinito di Claude nella prossima esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],
     [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} userà l'impegno ${e} nella prossima esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],
     [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} è con impegno ${e} in questa esecuzione${p ? ". Scegline un altro per cambiarlo." : ""}`],

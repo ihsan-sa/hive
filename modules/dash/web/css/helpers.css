@@ -171,7 +171,7 @@ tr.sa-tr[data-flat]>td:first-child::before,tr.sa-tr[data-flat]>td:first-child::a
 .sa-lb[data-s=stopped]{background:none;opacity:1;box-shadow:inset 0 0 0 1px var(--ink-3)}
 
 /* ---------- 6. One helper: drawer (wide) or sheet (phone) ---------- */
-dialog.sa-drawer{position:fixed;inset:0 0 0 auto;margin:0;padding:0;width:min(460px,100%);height:100dvh;max-height:100dvh;max-width:100%;overflow:auto;background:var(--bg);color:var(--ink);border:0;border-left:1px solid var(--line-2);box-shadow:var(--e3)}
+dialog.sa-drawer{position:fixed;inset:0 0 0 auto;margin:0;padding:0 0 env(safe-area-inset-bottom,0px);width:min(460px,100%);height:100dvh;max-height:100dvh;max-width:100%;overflow:auto;background:var(--bg);color:var(--ink);border:0;border-left:1px solid var(--line-2);box-shadow:var(--e3)}
 dialog.sa-drawer::backdrop{background:var(--scrim)}
 .sa-drawer-b{position:sticky;top:0;display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s3) var(--s2) var(--s5);background:color-mix(in oklch,var(--bg) 92%,transparent);border-bottom:1px solid var(--line);font-size:var(--fs-meta);color:var(--ink-3)}
 .sa-drawer-b .btn{margin-left:auto}
@@ -228,7 +228,7 @@ dialog.sa-drawer::backdrop{background:var(--scrim)}
   .sa-li>.sa-l-on{grid-column:1/-1}
 }
 @media (max-width:640px){
-  dialog.sa-drawer{inset:40px 0 0 0;width:100%;height:auto;max-height:none;border-left:0;border-radius:var(--r-l) var(--r-l) 0 0}
+  dialog.sa-drawer{inset:max(40px,env(safe-area-inset-top,0px) + 8px) 0 0 0;width:100%;height:auto;max-height:none;border-left:0;border-radius:var(--r-l) var(--r-l) 0 0}
   .sa-drawer-in{padding:var(--s4)}
   .sa-dl{grid-template-columns:96px minmax(0,1fr)}
 }

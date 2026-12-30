@@ -88,11 +88,16 @@ function doingOf(a) {
   const by = askedLine(task, a.from);
   return { lead: "", text: by || (a.thread ? threadTitle(a.thread) : "Working"), say: null, chat: !by && !!a.thread };   // chat: the line is the conversation's name, so the small line under it doesn't say it again
 }
+/** A step's words: the app's own ("Reading files", "Editing notes.md") are looked up in the reader's language; a line the agent wrote is drawn as written. */
+const APP_STEP = /^(?:(?:Reading|Editing|Writing) \S+\.\w{1,10}$|Using the \S+ skill$|Delegating: )/;
+const stepWords = (x, say = s => s) => { const s = plainStep(x); return s === x && !APP_STEP.test(x) ? lit(say(s)) : say(s); };
+/** The first sentence of what was asked, as it was written. */
+const askWords = a => { const t = hereTimes(firstSentence(a.ask || "")); return t ? lit(labelCodes(t)) : "An ask"; };
 /** Under a conversation's name: what the agent said before this run, marked as that, else its last step. The hover had both, and a phone has no hover (design check 12-30, A4). */
 function wasLine(d, a) {
   if (!d.chat) return null;
   const own = d.was && d.was.own, text = own ? labelCodes(d.was.text) : a.doing ? plainStep(a.doing) : "";
-  return text ? h("div", { class: "hv-sub hv-was" }, own ? [h("span", null, "Before this run"), ": "] : null, h("span", { "data-content": "" }, text)) : null;
+  return text ? h("div", { class: "hv-sub hv-was" }, own ? [h("span", null, "Before this run"), ": "] : null, h("span", { "data-content": "" }, own ? lit(text) : stepWords(a.doing))) : null;
 }
 const modelOf = a => { const m = (agentCard(a.name)[0] || {}).short; return m || null; };
 
@@ -132,7 +137,7 @@ function agentLi(a, { waits, t }, helpers, ctx, also) {
         title: [d.was ? `${d.was.own ? `${tr("Before this run")}, ${tr(ago(d.was.at))}` : tr("The conversation's status")}: ${labelCodes(d.was.text)}` : null,
           d.say && d.say.own ? [tr("Its own words"), tr(ago(d.say.at)), d.say.before ? tr("before this run") : null].filter(Boolean).join(", ") : null,
           asked && (d.say || d.was) ? tr(asked) : null, a.doing ? tr("Last step: " + a.doing) : null].filter(Boolean).join("\n") || null, onclick: open },
-        d.lead ? h("span", { class: "hv-lead" }, d.lead) : null, ...(d.say ? [].concat(railSay(d.text, 200)) : [d.text])),
+        d.lead ? h("span", { class: "hv-lead" }, d.lead) : null, d.say ? lit(railSay(d.text, 200)) : d.chat ? titled(d.text) : d.text),
       wasLine(d, a),
       h("div", { class: "hv-sub" }, h("span", { class: "hv-who" }, a.name),
         a.thread && !d.chat ? [" · in ", talk(a.thread)] : null,
@@ -316,7 +321,7 @@ const byLink = n => h("a", { class: "hv-by", href: agentHref(n), title: codeTip(
 function card(ctx) {
   const a = V.open && S.live.agents.find(x => x.name === V.open);
   if (!a) { V.open = null; return null; }
-  const d = doingOf(a), rows = [["Conversation", talk(a.thread) || "None"], ["Doing", d.chat ? null : d.lead + d.text], ["Model", modelOf(a)], ["Running for", dur(now() - a.since * 1e3)]].filter(r => r[1]);
+  const d = doingOf(a), rows = [["Conversation", talk(a.thread) || "None"], ["Doing", d.chat ? null : d.say ? [d.lead, lit(d.text)] : d.text], ["Model", modelOf(a)], ["Running for", dur(now() - a.since * 1e3)]].filter(r => r[1]);
   const r = read("/api/agent?name=" + encodeURIComponent(a.name), 5000, ctx);
   const steps = (Array.isArray(r.data) ? r.data : []).filter(x => x.k === "tool" && x.x).slice(-6);
   return h("aside", { class: "hv-card", "data-key": "card:" + a.name, "aria-label": "Agent " + a.name },
@@ -327,7 +332,7 @@ function card(ctx) {
     h("div", { class: "hv-cardbody" },
       h("dl", null, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])),
       h("section", null, h("h3", null, "Last steps"),
-        steps.length ? h("ol", null, steps.map(x => h("li", null, h("time", null, x.t ? clock(x.t * 1e3) : ""), h("span", { title: x.x }, labelCodes(plainStep(x.x))))))
+        steps.length ? h("ol", null, steps.map(x => h("li", null, h("time", null, x.t ? clock(x.t * 1e3) : ""), h("span", { title: x.x }, stepWords(x.x, labelCodes)))))
           : h("p", { class: "hv-none" }, r.failed ? "Couldn't read its steps. It keeps trying." : r.data ? "No steps yet." : "Reading…")),
       a.alive && can("stop") ? h("div", null, stopWord(a.name)) : null));
 }
@@ -355,7 +360,7 @@ function history(ctx) {
     const text = labelCodes(mdPlain(line(p)));
     return h("li", { "data-key": p.id || p.t + p.from },
       h("time", { title: dayName(p.t) + " " + clock(p.t) }, week ? new Date(p.t).toLocaleDateString(LOC, { weekday: "short" }) : clock(p.t)),
-      h("span", { class: "hv-line" }, h("a", { class: "hv-result", href: threadHref(p.th) }, text), " · ", talk(p.th)),
+      h("span", { class: "hv-line" }, h("a", { class: "hv-result", href: threadHref(p.th) }, lit(text)), " · ", talk(p.th)),
       phone ? h("span", { class: "hv-by" }, whoName(p.from)) : byLink(p.from));   // on a phone the row is one target, its chat: two under each other left a short one 34 px (drive_phone_targets)
   })));
   return [h("div", { class: "hv-span", role: "group", "aria-label": "Group by", "data-key": "span" }, pick("day", "Day"), pick("week", "Week")),
@@ -598,7 +603,7 @@ function owed(ctx) {
       fig("h2", "Waiting for you", mine, n("person") ? `${int(n("person"))} below may need you` : null), fig("h3", "No agent yet", int(n("open"))),
       graded ? fig("h4", "Did what was asked", Math.round(100 * (c.delivered || 0) / graded) + "%", `of ${plural(graded, "run")} in the last day`) : null),
     list.length ? h("ul", { class: "hv-owed" }, some.map(a => h("li", { "data-key": "a:" + a.id },
-      h("span", { class: "hv-line" }, h(a.thread ? "a" : "span", { class: "hv-askt", href: a.thread ? threadHref(a.thread) : null, title: a.ask || null }, labelCodes(hereTimes(firstSentence(a.ask || "")) || "An ask")), a.thread ? [" · ", talk(a.thread)] : null),
+      h("span", { class: "hv-line" }, h(a.thread ? "a" : "span", { class: "hv-askt", href: a.thread ? threadHref(a.thread) : null, title: a.ask || null }, askWords(a)), a.thread ? [" · ", talk(a.thread)] : null),
       h("span", { class: "hv-uword", "data-tone": a.status === "person" ? "warn" : a.status === "open" ? "bad" : null }, ASK[a.status])))) : null,
     list.length > 6 ? toggle(F.owed ? "Show less" : `Show all ${int(list.length)}`, F.owed, () => { F.owed = !F.owed; ctx.update(); }, "hv-morebtn hv-owedall") : null);
 }
@@ -617,7 +622,7 @@ function historyTab(ctx) {
           h("span", { class: "hv-line" }, h("a", { href: agentHref(r.name), title: codeTip(r.name) }, whoName(r.name)), r.why ? " · " + labelCodes(hereTimes(firstSentence(r.why))) : null)); }))) : null,
       h("section", { class: "hv-sec", "data-key": "h:ledger" }, h("h3", null, "Latest steps"),
         L.data && (L.data.rows || []).length ? h("ul", { class: "hv-reqs" }, L.data.rows.slice().sort((a, b) => b[0] - a[0]).map(([ts, a, th, , , x, d], i) => h("li", { "data-key": "s:" + ts + a + i },
-          h("time", null, clock(ts * 1e3)), byLink(a), h("span", { class: "hv-line", title: d || null }, labelCodes(plainStep(x || d || "")))))) : h("p", { class: "hv-none" }, L.failed ? "Couldn't read the steps." : L.data ? "No steps yet." : "Reading…"))));
+          h("time", null, clock(ts * 1e3)), byLink(a), h("span", { class: "hv-line", title: d || null }, stepWords(x || d || "", labelCodes))))) : h("p", { class: "hv-none" }, L.failed ? "Couldn't read the steps." : L.data ? "No steps yet." : "Reading…"))));
   }
   return out;
 }

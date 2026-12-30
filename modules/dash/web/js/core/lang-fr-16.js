@@ -302,6 +302,12 @@ const SELF = {
   "The line under a conversation's title says where it stands: working, waiting, done, or needing you. This chat, the panel beside it, has the whole summary.": "La ligne sous le titre d'une conversation indique où elle en est : au travail, en attente, terminée ou a besoin de toi. Cette conversation, le panneau à côté, contient le résumé complet.",
   "This chat, the panel this button opens, lists your side chats.": "Cette conversation, le panneau qu'ouvre ce bouton, liste tes discussions annexes.",
   __patterns: [
+    [/^Reading (\S+\.\w{1,10})$/, "Lecture de $1"],
+    [/^Editing (\S+\.\w{1,10})$/, "Modification de $1"],
+    [/^Writing (\S+\.\w{1,10})$/, "Écriture de $1"],
+    [/^Running (\S+\.\w{1,10})$/, "Exécution de $1"],
+    [/^Using the ([\w:.-]+) skill$/, "Utilisation de la compétence $1"],
+    [/^Delegating: ([\s\S]+)$/, "Délégation : $1"],
 [/^Its own words ended (.+)\. It stays on this list until (.+), or until you withdraw it$/, "D'après ses propres mots, il a pris fin le $1. Il reste dans cette liste jusqu'au $2, ou jusqu'à ce que vous le retiriez"],
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `Connecté ici ${w === "just now" ? "à l'instant" : "il y a " + w.replace(/ ago$/, "")}`],
     [/^Agents can ask for up to (.+) per purchase\. You approve each one in the Link app\.$/, (_, c) => `Les agents peuvent demander jusqu'à ${c === "the cap" ? "le plafond" : c} par achat. Vous approuvez chacun dans l'app Link.`],

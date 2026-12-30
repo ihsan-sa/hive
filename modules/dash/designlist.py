@@ -896,6 +896,8 @@ def read(name):
         paths = {p for p in paths if D.ALLOWED(("projects", *p.split("/")))}   # before they are grouped: a design's own files aren't named after a hidden one
         out, tries, way, folds, whole, chips = [], {}, {}, {}, {}, {}; found = group(sorted(paths), _names(fam, src, merged, idx)); later = {x["of"]: x for x in found if x["fold"] and x.get("latest")}
         alone = {p for p in alone if D.ALLOWED(("projects", *p.split("/")))}; mixed = group(sorted(paths | alone)) if alone else []; called = {x["main"]: x for x in mixed}; again = {x["main"] for x in mixed if x["fold"] and (not x["main"].endswith("_pcb") or str(x.get("of")).endswith("_pcb"))}   # a try at a committed design (route_finish/) is no design of its own; the first layout of one is
+        for x in found:   # a left one beside it can take the folder that told it apart: digital, not a second release/tt
+            if x.get("in") and (y := called.get(x["main"], x)).get("in"): x["in"] = y["in"]
         for x in group(sorted(alone)):
             if not x["fold"] and x["main"] not in again: found.append({**x, "name": (y := called.get(x["main"], x))["name"] + " layout" * (x["main"].endswith(".kicad_pcb") and x["main"][:-10] + ".kicad_sch" in paths), "in": f"{y['in']}, never committed" if y.get("in") else "never committed"})
         for x in found:

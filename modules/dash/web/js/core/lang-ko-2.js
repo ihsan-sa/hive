@@ -278,6 +278,8 @@ export default {
     [/^The last agent, (.+), ended (.+) ago on (.+)\. (\d+) agents? ran in the last (\d+) hours\.$/, (_, a, t, th, n, h) => `마지막 에이전트 ${a}은(는) ${t} 전에 ${th}에서 종료되었습니다. 최근 ${h}시간 동안 에이전트 ${n}개가 실행되었습니다.`],
     // This machine
     [/^The computer has room: (\S+) CPU in use, (\S+ \S+) of memory free\.$/, "컴퓨터에 여유가 있습니다. CPU 사용률 $1, 여유 메모리 $2."],
+    [/^Updated (\S+) ago$/, "$1 전에 업데이트됨"],
+    [/^Updated just now$/, "방금 업데이트됨"],
     [/^Updated (.+)$/, "업데이트: $1"],
     [/^(\d+)% programs, (\d+)% system$/, "프로그램 $1%, 시스템 $2%"],
     [/^of (\S+ [KMGT]?B)$/, "전체 $1"],

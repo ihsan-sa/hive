@@ -1343,6 +1343,16 @@ def tick_in(paths, words, post):
     if hits: raise ValueError(f"{words!r} picks an open rung in {len(hits)} goals.md files in this thread: give --file (or --goals)\n  " + "\n  ".join(f"{f}: {l.strip()[:100]}" for f, _, l in hits))
     raise ValueError("\n".join(why) or f"no goals.md to tick {words!r} in")
 
+def twin_say(line, th, skip=None):
+    """What a tick says about the open to-do of the thread's focus that says the same step (focus.twin_todo), or "". It closes nothing: a to-do can
+    ask for more than the rung did. skip: to-dos the same post is closing, which hive post hands over in HIVE_CLOSING."""
+    try:
+        if skip is None: skip = os.environ.get("HIVE_CLOSING", "").split()
+        focus, st = _focus_state(); fid = _focus_id(th)
+        c = focus.twin_todo((focus.find(st, fid) or {}).get("checks") or [], line, skip) if fid else None
+        return f"This to-do on {fid} looks like the same step and is still open: {c['id']} {c['text'][:160]}\n  If it is done too: hive focus check done {c['id']}" if c else ""
+    except Exception: return ""   # a hint: it never costs the tick
+
 def pick_row(rows, th):
     """The row a round on `th` is briefed from. Two ladders can share a thread (hive-buy and ultra-board): the first unparked one with
     a due rung wins, then any unparked one, so a parked ladder never hides the other's rung (ad275, 2026-11-29)."""
@@ -1438,7 +1448,9 @@ def main():
             f = tick_in(paths, a.rung, a.tick)[0]
             with changing(f): new, line = tick(plan_text(f), a.rung, a.tick); write_plan(f, new)   # read again: another edit may have landed since
         except (ValueError, OSError) as e: sys.exit(str(e))
-        print(f"ticked in {f}:\n{line.strip()}"); return
+        print(f"ticked in {f}:\n{line.strip()}")
+        if say := twin_say(line, str(post.get("thread") or "")): print(say)
+        return
     if a.cont:
         try: sys.path.insert(0, str(CORE)); import focus as _F; _fst = _F.state(); fof = lambda th: _F.focus_of(_fst, th)
         except Exception as e: sys.exit(f"focus store unreadable: {e}")

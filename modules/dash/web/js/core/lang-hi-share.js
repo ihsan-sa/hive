@@ -98,4 +98,6 @@ export default {
   "A new address can take up to 10 minutes to open for other people.": "नए पते को दूसरे लोगों के लिए खुलने में 10 मिनट तक लग सकते हैं।",
   "Print this page": "यह पेज प्रिंट करें",
   "Couldn't print": "प्रिंट नहीं हो सका",
+  "Share the page": "पेज साझा करें",
+  "The page is ready to share.": "पेज साझा करने के लिए तैयार है।",
 };

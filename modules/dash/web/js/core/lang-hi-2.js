@@ -278,6 +278,8 @@ export default {
     [/^The last agent, (.+), ended (.+) ago on (.+)\. (\d+) agents? ran in the last (\d+) hours\.$/, "अंतिम एजेंट, $1, $3 पर $2 पहले समाप्त हुआ। पिछले $5 घंटों में $4 एजेंट चले।"],
     // This machine
     [/^The computer has room: (\S+) CPU in use, (\S+ \S+) of memory free\.$/, "कंप्यूटर में गुंजाइश है: $1 CPU उपयोग में, $2 मेमोरी खाली।"],
+    [/^Updated (\d+(?:\.\d+)?)([smhd]) ago$/, (_, n, u) => `${n} ${{ s: "सेकंड", m: "मिनट", h: "घंटे", d: "दिन" }[u]} पहले अपडेट हुआ`],
+    [/^Updated just now$/, "अभी-अभी अपडेट हुआ"],
     [/^Updated (.+)$/, "अद्यतन: $1"],
     [/^(\d+)% programs, (\d+)% system$/, "$1% प्रोग्राम, $2% सिस्टम"],
     [/^of (\S+ [KMGT]?B)$/, "$1 में से"],

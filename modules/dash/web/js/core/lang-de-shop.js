@@ -69,6 +69,7 @@ const SELF = {
   "Via covering": "Via-Abdeckung",
   "Smallest via": "Kleinstes Via",
   "Parts left off": "Nicht bestückte Teile",
+  "Board colour": "Platinenfarbe",
   "Product description": "Produktbeschreibung",
   "Ships to": "Versand nach",
   "Note to the factory": "Hinweis an die Fabrik",

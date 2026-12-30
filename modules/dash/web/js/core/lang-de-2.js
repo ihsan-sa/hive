@@ -221,7 +221,7 @@ export default {
   __patterns: [
     // from lang-es-3.js
 // Agent names the app builds
-[/^(.+?)(?:'s|') agent((?: \([^)]*\))?)((?: [A-Z]{1,2}| on .+)?)(, ended|, .+)?$/, (_, x, q, m, e) => `Agent von «${x}»${q}${m.startsWith(" on ") ? " in" + m.slice(3) : m}${e === ", ended" ? ", beendet" : e || ""}`],
+[/^(.+?)(?:'s|') agent((?: \([^)]*\))?)((?: [A-Z]{1,2}| on .+)?)(, ended|, .+)?$/, (_, x, q, m, e) => `Agent${m.startsWith(" on ") ? "" : m} von „${x}“${q}${m.startsWith(" on ") ? " in" + m.slice(3) : ""}${e === ", ended" ? ", beendet" : e || ""}`],
 [/^Agent ([A-Z]{1,2})$/, "Agent $1"],
 [/^Agent on (.+)$/, "Agent in $1"],
 // Now
@@ -267,6 +267,8 @@ export default {
 [/^The last agent, (.+), ended (.+) ago on (.+)\. (\d+) agents? ran in the last (\d+) hours\.$/, (_, a, t, th, n, h) => `Der letzte Agent, ${a}, endete vor ${t} in ${th}. ${n} ${n === "1" ? "Agent lief" : "Agenten liefen"} in den letzten ${h} Stunden.`],
 // This machine
 [/^The computer has room: (\S+) CPU in use, (\S+ \S+) of memory free\.$/, "Der Computer hat Luft: $1 CPU in Benutzung, $2 Speicher frei."],
+[/^Updated (\S+) ago$/, "Vor $1 aktualisiert"],
+[/^Updated just now$/, "Gerade eben aktualisiert"],
 [/^Updated (.+)$/, "Aktualisiert $1"],
 [/^(\d+)% programs, (\d+)% system$/, "$1 % Programme, $2 % System"],
 [/^of (\S+ [KMGT]?B)$/, "von $1"],
