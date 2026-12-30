@@ -47,7 +47,9 @@ for c in ("qmp_capabilities", sys.argv[2]):
 print(r.get("return", r).get("status", "ok") if isinstance(r.get("return", r), dict) else r)
 P
 }
-until_() { local n=$1; shift; for _ in $(seq "$n"); do "$@" && return 0; sleep 1; done; return 1; }
+# until_ SECONDS CMD: by the uptime, since this machine's clock is moved on purpose
+up_() { cut -d. -f1 /proc/uptime; }
+until_() { local end=$(($(up_) + $1)); shift; while :; do "$@" && return 0; [ "$(up_)" -lt "$end" ] || return 1; sleep 1; done; }
 until_ 240 vm true </dev/null 2>/dev/null || fail "the VM never answered"
 vm 'cloud-init status --wait >/dev/null; systemctl disable -q --now systemd-timesyncd unattended-upgrades apt-daily.timer apt-daily-upgrade.timer 2>/dev/null; true' </dev/null
 tar -C "$W/in" -c . | vm 'mkdir -p /root/in && tar -x -C /root/in' || fail "copy"
@@ -66,7 +68,7 @@ a=u${old##*.} b=u${new##*.}
 timers() { for u in $a $b; do vm "systemctl --user -M $u@ show hive-report.timer -p ActiveState -p NextElapseUSecRealtime -p NextElapseUSecMonotonic | tr '\n' ' '; systemctl --user -M $u@ show hive-report.service -p Result -p ExecMainStartTimestamp | tr '\n' ' '" </dev/null; echo "($u)"; done; }
 [ -z "$quick" ] || for u in $a $b; do vm "systemctl --user -M $u@ start hive-report.service" </dev/null; done
 both() { vm "grep -q '$a heartbeat' /root/got.log && grep -q '$b heartbeat' /root/got.log" </dev/null 2>/dev/null; }
-until_ $((first / 2)) both || { timers; vm 'cat /root/got.log' </dev/null; fail "not both checked in before the sleep"; }
+until_ $first both || { timers; vm 'cat /root/got.log' </dev/null; fail "not both checked in before the sleep"; }
 echo "awake $(vm 'cut -d. -f1 /proc/uptime' </dev/null) s since boot; both have checked in:"; vm 'cat /root/got.log' </dev/null; timers
 [ -n "$quick" ] || sleep 60
 t0=$(vm 'date +%s' </dev/null); n0=$(vm 'wc -l < /root/got.log' </dev/null)
