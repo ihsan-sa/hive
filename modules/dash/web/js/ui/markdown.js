@@ -269,7 +269,7 @@ function footRef(id) {
   } }, String(n.at)));
 }
 // `[Title](https://…)` or a bare https link, alone in the note (a short tail such as a date is kept as the card's second line).
-const SRC = /^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)[ \t]*[.,;:\u2014-]?[ \t]*(.{0,80})$|^<?(https?:\/\/[^\s<>]+?)>?[.,;]?$/;
+const SRC = /^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)[ \t]*(?:[.,;:\u2014-][ \t]*)?(.{0,80})$|^<?(https?:\/\/[^\s<>]+?)>?[.,;]?$/;
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
 function sourceOf(body) {
   if (body.length !== 1) return null;
@@ -307,7 +307,7 @@ export function cutNotes(said) {
 }
 
 // A reply that ends with a "Sources:" line (or a "Sources" line over a list) of links only, with no footnotes, gets the same Sources list.
-const SRCHEAD = /^ {0,3}(?:#{1,6}[ \t]+)?(?:\*\*|__)?(?:Sources?|References?)(?:\*\*|__)?[ \t]*:?[ \t]*(?:\*\*|__)?[ \t]*(.*)$/i;
+const SRCHEAD = /^ {0,3}(?:#{1,6}[ \t]+)?(?:\*\*|__)?(?:Sources?|References?)(?:\*\*|__)?[ \t]*(?::[ \t]*)?(?:(?:\*\*|__)[ \t]*)?(.*)$/i;
 function takeSourcesLine(ls) {
   let e = ls.length; while (e && !ls[e - 1].trim()) e--;
   for (let k = e - 1; k >= 0 && k >= e - 12; k--) {
@@ -323,8 +323,8 @@ function takeSourcesLine(ls) {
   return ls;
 }
 
-const FENCE = /^ *(`{3,}(?=[^`]*$)|~{3,})(.*)$/, TASK = /^\[( |x|X)\][ \t]+/, HEAD = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/, HR = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/, QUOTE = /^ {0,3}> ?/,
-  ITEM = /^( *)([-*+]|\d{1,9}[.)])([ \t]+)(.*)$/, TSEP = /^ *\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+const FENCE = /^ *(`{3,}(?=[^`]*$)|~{3,})(.*)$/, TASK = /^\[( |x|X)\][ \t]+/, HEAD = /^ {0,3}(#{1,6})[ \t]+(?![ \t])(.*?)(?:(?<![ \t])[ \t]+#+)?(?:(?<![ \t])[ \t]+)?$/, HR = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/, QUOTE = /^ {0,3}> ?/,
+  ITEM = /^( *)([-*+]|\d{1,9}[.)])([ \t]+)(.*)$/, TSEP = /^(?: *\|)?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \t]*)?$/;
 const indent = l => l.match(/^ */)[0].length;
 
 // Where a table's line is cut into cells: a and z are the ends of what stands between two |. One after a \ doesn't cut, nor one inside code or a formula.
@@ -345,10 +345,16 @@ function cellsAt(l) {
 }
 const cells = l => cellsAt(l).map(c => l.slice(c.a, c.z).trim().replace(/`[^`]+`/g, code => code.replaceAll("\\|", "|")));   // in code the \ of a \| is only there for the table
 const isTable = (l, n) => l.includes("|") && n != null && n.includes("-") && n.includes("|") && TSEP.test(n);
-const startsBlock = (ls, i) => { const l = ls[i]; return FENCE.test(l) || HEAD.test(l) || HR.test(l) || QUOTE.test(l) || ITEM.test(l) || isTable(l, ls[i + 1]) || (opensDisplay(l) && displayMath(ls, i)); };
+/** A line that is only \vspace{2cm} is that much empty space, as in LaTeX: its height in pixels, a page's at most. null for any other line. */
+const UNIT = { mm: 3.78, cm: 37.8, in: 96, pt: 1.33, px: 1, em: 16, ex: 8 };
+const spaceOf = l => {
+  const s = l.trim(), a = s.startsWith("\\vspace{") ? 8 : s.startsWith("\\vspace*{") ? 9 : 0; if (!a || !s.endsWith("}")) return null;
+  const v = s.slice(a, -1).trim(), n = Number(v.slice(0, -2).trim() || NaN), u = UNIT[v.slice(-2)]; return u && Number.isFinite(n) ? Math.min(Math.max(n * u, 0), 1100) : null;
+};
+const startsBlock = (ls, i) => { const l = ls[i]; return FENCE.test(l) || spaceOf(l) != null || HEAD.test(l) || HR.test(l) || QUOTE.test(l) || ITEM.test(l) || isTable(l, ls[i + 1]) || (opensDisplay(l) && displayMath(ls, i)); };
 /** The line and word rules above, for the document page's live text (ui/livemd.js): it dresses the Markdown where it is typed and has to read it
  *  as this file does. Read only: nothing here is changed from there. */
-export const mdRules = { FENCE, TASK, HEAD, HR, QUOTE, ITEM, FOOT, INLINE, indent, isTable, startsBlock, cellsAt };
+export const mdRules = { FENCE, TASK, HEAD, HR, QUOTE, ITEM, FOOT, INLINE, spaceOf, indent, isTable, startsBlock, cellsAt };
 
 function blocks(ls) {
   const out = []; let i = 0;
@@ -373,6 +379,7 @@ function blocks(ls) {
     }
     if ((m = l.match(HEAD))) { const hd = h("h" + Math.min(m[1].length + 1, 6), { class: "md-h" + m[1].length }, inline(m[2])); if (slugs) { const b = slugOf(m[2]), n = slugs.get(b) || 0; slugs.set(b, n + 1); hd.dataset.anchor = n ? b + "-" + n : b; } out.push(hd); i++; continue; }   // one level down: the page or file around it owns the h1 (WCAG 1.3.1); md-hN keeps the look of the level written
     if (HR.test(l)) { out.push(h("hr")); i++; continue; }
+    if ((m = spaceOf(l)) != null) { out.push(h("div", { class: "md-space", style: `height:${m}px` })); i++; continue; }
     if (QUOTE.test(l)) { const q = []; for (; i < ls.length && QUOTE.test(ls[i]); i++) q.push(ls[i].replace(QUOTE, "")); out.push(base ? quoteCopy(q) : quoteCard(q) || h("blockquote", null, blocks(q))); continue; }
     if ((m = l.match(ITEM))) {
       const ord = /\d/.test(m[2]), pad = m[1].length, items = [];

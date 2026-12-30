@@ -58,6 +58,6 @@ then stop. Do coordinating and small fixes yourself; hand anything bigger to an 
      A line `read worse, no ruling in a day` names changes still in that made their number worse. For each you didn't build, run its check again (`hive improve show ID`), then rule this round:
      take the change out and record `reverted` if it is at fault, else `held` with both numbers, or `inconclusive`.
      If it says no overdue revisits, say that and move on. One whose number can't exist yet, with the date it comes written down (an
-     extended A/B, data that lands on a date): `hive improve defer ID --to DATE --why "<what it waits on, post id or path>"`, not "left for the improver".
+     extended A/B, data that lands on a date), or whose case hasn't come up once yet: `hive improve defer ID --to DATE --why "<what it waits on, post id or path>"`, not "left for the improver".
    - `hive summary lint`: fix each stale, duplicate or wrong-owner item it lists, or say why one stays. A stale thread whose bar says Done but still holds an open person ask: set its bar (`hive status THREAD`) to what it waits on, last line `Waiting: ...`; don't leave it for the next round.
    - `hive progress`: name the worst numbers in your report. A project whose goals.md names no measure (the scoreboard lists them) gets one line saying which number its work moves.

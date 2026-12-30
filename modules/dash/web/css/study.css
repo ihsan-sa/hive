@@ -54,6 +54,7 @@ html:has(> body > .st-view){overflow:hidden;scrollbar-gutter:auto}   /* the call
 .st-b{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;min-width:var(--tap);padding:0 18px;border:1px solid var(--st-edge);
   border-radius:var(--r-pill);background:var(--st-raise);color:var(--st-ink);font:inherit;font-size:var(--fs-body);font-weight:var(--w-med);cursor:pointer}
 .st-b .ic{width:20px;height:20px}
+.st-bar-g{display:contents}   /* the bar's two halves; they matter only on a phone, below */
 .st-b:disabled{opacity:.45;cursor:default}
 .st-b[aria-pressed=true]{background:var(--st-ink);color:#0b0b0d}
 .st-end{background:#b91c1c;border-color:#b91c1c;color:#fff}
@@ -143,9 +144,15 @@ g.st-draw{stroke-dasharray:none;opacity:0;animation:st-tag .3s ease-out forwards
 @media (max-width:699px){
   .st-card{padding:8px 12px 10px}
   .st-text{font-size:var(--fs-read)}
-  .st-bar{gap:6px;padding:10px 8px;flex-wrap:nowrap}
+  .st-bar{gap:6px;padding:10px 8px}
   .st-b{flex:1;min-width:0;padding:0 8px;font-size:var(--fs-small)}
   .st-b .ic{display:none}
+  /* one row where the words fit it (English, at 320 px too), else two: Look now and Mute, then the other three. */
+  .st-bar-g{display:flex;flex-wrap:wrap;flex:3 1 auto;gap:6px}
+  .st-bar-g:first-child{flex-grow:2}
+  .st-bar .st-b{flex:1 1 auto}
+  .st-hold{display:inline-grid;justify-items:center}
+  .st-hold::after{content:attr(data-w);height:0;overflow:hidden;visibility:hidden}
   .st-type .st-b{flex:none;padding:0 14px}
   .st-frame{flex-wrap:wrap;padding:12px}
   .st-advice{flex:1 1 100%}

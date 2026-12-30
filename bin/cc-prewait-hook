@@ -3,6 +3,8 @@
 with a note pointing at run_in_background (inbox.prewait has the rule). Once per person post: after one refusal every call goes
 through until the person posts again, so this never blocks an agent for good. Off unless config.json "prewait_note" is "on"; anything it can't read lets the call through.
 Before that, a kb note with a `Stops when:` pattern this call matches refuses it once a run, with the lesson (shownotes.py, on by config.json "shownotes").
+Next to it, a `patch` or `git apply` that would change a guarded part of the live core is refused once for each change (patchguard.py).
+Then any other command the crossed-limits number would count (a printed token, an open port, a force push to main...) is refused once (limitguard.py).
 First of all, for every session: a kill that names systemd's pid, or can turn out to hit it, is refused each time (killguard.py)."""
 import hashlib, json, os, sys
 from pathlib import Path
@@ -25,6 +27,14 @@ def main():
         try:
             import shownotes
             if (told := shownotes.before(name, rec.get("at", ""), d)): print(told, file=sys.stderr); return 2
+        except Exception: pass
+        try:
+            import patchguard
+            if (told := patchguard.before(name, rec.get("at", ""), d)): print(told, file=sys.stderr); return 2
+        except Exception: pass
+        try:
+            import limitguard
+            if (told := limitguard.before(name, rec.get("at", ""), d)): print(told, file=sys.stderr); return 2
         except Exception: pass
         if not inbox.prewait_on(): return 0
         note, pid = inbox.prewait(name, rec, d)

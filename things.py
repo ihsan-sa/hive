@@ -171,6 +171,8 @@ def runs():
 
 class Reader:
     """The files behind the list, read once and then only where they grew. The dash keeps one for good, so a page never waits for the whole board."""
+    touched = ()                                     # who changed which file in the last hour: (when, agent, path)
+
     def __init__(self):
         self.lock, self.at, self.chat, self.bars, self.asks = threading.RLock(), {}, {}, {}, {}
 
@@ -241,9 +243,10 @@ class Reader:
                 else: v[i]["open"].append({"id": e["id"], "ask": e.get("ask"), "at": when, "post": e.get("post"), "chat": e.get("thread"), "state": "you" if e.get("status") == "person" else "held" if e.get("status") == "held" else "working" if e.get("owner") in live else "open", "why": e.get("why") or e.get("ends") or "", "owner": e.get("owner"), "back": back})
             for a, c in live.items():
                 if own.get(c) in v: v[own[c]]["who"][a] = {"chat": c, "files": []}
-            for r in rows(TOUCHES, 1_500_000):
-                i = own.get(live.get(r.get("agent")))
-                if i in v and at - ts(r.get("t")) < 3600 and r.get("path") not in (p := v[i]["who"][r["agent"]]["files"]): p.append(r["path"])
+            self.touched = [e for e in (*self.touched, *((ts(r.get("t")), r.get("agent"), r["path"]) for r in self.grown(TOUCHES, 1_500_000) if r.get("path"))) if at - e[0] < 3600]
+            for _, a, path in self.touched:
+                i = own.get(live.get(a))
+                if i in v and path not in (p := v[i]["who"][a]["files"]): p.append(path)
             for x in v.values():
                 x["asks_you"] = dated(once(x["asks_you"]), at)
                 x["open"].sort(key=lambda q: -q["at"]); x["done"].sort(key=lambda q: -q["done_at"]); x["dropped"].sort(key=lambda q: -q["done_at"])

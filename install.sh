@@ -547,8 +547,10 @@ fi
 # and the build leaves voice-setup.pid while it runs and voice-setup.rc (its exit code) when it ends. HIVE_VOICE=test with HIVE_VOICE_CMD runs the block without a service
 # and with that command in place of the real setup (the everyday harness: no download, no unit).
 # 3>&-: get.sh's fd 3 is the terminal or, inside a Mac or Windows VM, the session's output, and a build holding it keeps that session open until it ends (the Mac rig's hang, 2026-11-18).
+# A build cut off partway (a pid, no exit code, nothing running) starts again: here in an install that never finished, and in a finished one when the app starts (dash.py voice_resume).
 vskip=""
-if [ -e "$HOME/.hive-installed" ] || { [ -e "$HOME/.hive-voice-added" ] && [ -e "$HOME/.hive/voice-setup.pid" ]; }; then vskip=-   # not a first install, or one stopped after its build had started: nothing to say here
+voice_runs() { local p; p=$(cat "$HOME/.hive/voice-setup.pid" 2>/dev/null) && [ -n "$p" ] && grep -qs voice-setup "/proc/$p/cmdline"; }   # the name too: after a restart another program can have the number
+if [ -e "$HOME/.hive-installed" ] || { [ -e "$HOME/.hive-voice-added" ] && { [ -e "$HOME/.hive/voice-setup.rc" ] || [ ! -d "$HOME/modules/phone" ] || voice_runs; }; }; then vskip=-   # not a first install, or one stopped after its build ended, or while it still runs: nothing to say here
 elif [ -e "$HOME/.hive-account" ]; then vskip=own-account
 elif [ "${HIVE_VOICE:-1}" = 0 ]; then vskip=off
 elif [ "$(uname -s)" != Linux ]; then vskip=not-linux

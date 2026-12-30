@@ -34,7 +34,7 @@ const inkTh = () => focusTh() || thNow();
 export function toolRow(th, { dock = "head" } = {}) {
   const lm0 = LMS.find(x => x[0] === K.TOOL.lasso) || LMS[0];   // Select's button wears its mode from the start, as mark() keeps it: a redraw put the plain one back
   const t = ([k, label, ic, key]) => h("button", { type: "button", class: "ink-t", "data-t": k, "aria-label": label, title: key ? `${label} (${key})` : label, "aria-pressed": String(shownT() === k),
-    style: `--c:${toolCss()}`, "data-lm": k === "lasso" && dock !== "float" ? lm0[0] : null, onclick: () => pick(k) }, icon(k === "lasso" && dock !== "float" ? lm0[2] : ic));
+    style: `--c:${toolCss()}`, "data-lm": k === "lasso" ? lm0[0] : null, onclick: () => pick(k) }, icon(k === "lasso" ? lm0[2] : ic));
   const hl = K.TOOL.t === "hl";
   const c = ([k, label], i) => h("button", { type: "button", class: "ink-sw", "data-c": k, "aria-label": label, title: `${label} (${i + 1})`, "aria-pressed": String(K.TOOL.c === k), hidden: hl ? "" : null, style: `--c:${K.PENS[k]}`, onclick: () => colour(k) });
   const hc = ([k, label], i) => h("button", { type: "button", class: "ink-sw", "data-hc": k, "aria-label": label, title: `${label} (${i + 1})`, "aria-pressed": String(K.TOOL.hc === k), hidden: hl ? null : "", style: `--c:${K.HLS[k]}`, onclick: () => colour(k) });
@@ -46,9 +46,9 @@ export function toolRow(th, { dock = "head" } = {}) {
   const sws = q => { const g = h("span", { class: "ink-sws", role: "group", "aria-label": "Colour", "data-quick": q ? "" : null }, ...COLS.map(c), ...HLC.map(hc));
     if (q) for (const b of g.querySelectorAll(".ink-sw[data-c]")) b.hidden = hl || !RECENT.includes(b.dataset.c);   // the quick four from the start, as mark() keeps them
     return g; };
-  // the Write page: four quick colours, then the colour button with all eight and the sizes behind it. The strip in a chat has the whole
-  // row and the colour button: its width shows one or the other (.ink-on in components.css)
-  const colours = dock === "focus" ? [sws(true), cmore(sws, szs)] : dock === "head" ? [sws(false), szs(), cmore(sws, szs)] : [sws(false), szs()];
+  // the Write page: four quick colours, then the colour button with all eight and the sizes behind it. The strip in a chat and the
+  // floating row have the whole row and the colour button: the width shows one or the other (.ink-on and data-dock=float in components.css)
+  const colours = dock === "focus" ? [sws(true), cmore(sws, szs)] : [sws(false), szs(), cmore(sws, szs)];
   return [...TOOLS.filter(x => x[0] !== "text" || K.TOOL.pencil).map(t),   // Write text needs a Pencil (ink/type.js)
     h("span", { class: "ink-lms", role: "group", "aria-label": "Select", hidden: t0 === "lasso" ? null : "" }, ...LMS.map(lm)),
     h("hr"), ...colours, h("hr"),
@@ -80,9 +80,9 @@ function cmore(sws, szs) {
 function pick(k) {
   // on the Write page tapping Select again swaps freeform and boxed (its button wears the mode), so the pen bar keeps one width
   // whatever is in hand: two mode buttons coming and going moved every tool under the finger and could wrap the dock
-  // (so does a narrow chat's strip, which has no room for them either)
-  const lms = document.querySelector(".ink-on .ink-lms");
-  if (k === "lasso" && K.TOOL.t === "lasso" && (document.querySelector(".ink-focus-tb .ink-t[data-t=lasso]") || lms && !lms.getClientRects().length)) { K.setTool("lasso", K.TOOL.lasso === "box" ? "free" : "box"); return; }
+  // (so do a narrow chat's strip and floating row, which have no room for them either)
+  const lms = [...document.querySelectorAll(".ink-on .ink-lms, .ink-tb[data-dock=float] .ink-lms")];
+  if (k === "lasso" && K.TOOL.t === "lasso" && (document.querySelector(".ink-focus-tb .ink-t[data-t=lasso]") || document.body.hasAttribute("data-ink-over") || lms.length && !lms.some(e => e.getClientRects().length))) { K.setTool("lasso", K.TOOL.lasso === "box" ? "free" : "box"); return; }
   // the eraser and select are one-shot from the colour's point of view; picking a tool turns the pen on (a mouse needs it to draw)
   K.setTool("t", k);
   if (k !== "text" && !K.TOOL.pen && !K.TOOL.pencil && !focusTh()) pen(true);
@@ -152,7 +152,7 @@ function mark() {
   const cur = hl ? K.HLS[K.TOOL.hc] : K.PENS[K.TOOL.c], off = hl || !RECENT.includes(K.TOOL.c);
   for (const b of document.querySelectorAll(".ink-csw")) { b.style.setProperty("--c", cur); b.toggleAttribute("data-cur", off && !hl); }
   // with Select in hand, its button shows the mode it is in (on the Write page and in a narrow chat, a second tap swaps them)
-  for (const b of document.querySelectorAll(".ink-focus-tb .ink-t[data-t=lasso], .ink-on .ink-t[data-t=lasso]")) { const m = LMS.find(x => x[0] === K.TOOL.lasso) || LMS[0]; if (b.dataset.lm !== m[0]) { b.dataset.lm = m[0]; b.replaceChildren(icon(m[2])); } }
+  for (const b of document.querySelectorAll(".ink-focus-tb .ink-t[data-t=lasso], .ink-on .ink-t[data-t=lasso], .ink-tb[data-dock=float] .ink-t[data-t=lasso]")) { const m = LMS.find(x => x[0] === K.TOOL.lasso) || LMS[0]; if (b.dataset.lm !== m[0]) { b.dataset.lm = m[0]; b.replaceChildren(icon(m[2])); } }
   for (const b of document.querySelectorAll(".ink-sw[data-hc]")) { b.setAttribute("aria-pressed", String(K.TOOL.hc === b.dataset.hc)); b.hidden = !hl; }
   for (const g of document.querySelectorAll(".ink-szs")) g.hidden = shownT() !== "pen" && shownT() !== "hl";
   for (const b of document.querySelectorAll(".ink-sz")) { b.setAttribute("aria-pressed", String(szOf() === +b.dataset.sz)); b.style.setProperty("--c", toolCss()); }
@@ -164,6 +164,8 @@ function mark() {
   document.body.toggleAttribute("data-ink-off", K.inkOff());
   if (K.TOOL.pen) document.body.setAttribute("data-ink-pen", ""); else document.body.removeAttribute("data-ink-pen");
   document.body.dataset.inkTool = K.TOOL.t;
+  // a chat's strip drawn before the Pencil's first touch gets its Write text now, not at the chat's next redraw
+  if (K.TOOL.pencil) for (const r of document.querySelectorAll(".ink-on .ink-tb")) if (!r.querySelector(":scope>[data-t=text]")) r.prepend(toolRow(th)[0]);
   float();
 }
 addEventListener("ink:tool", mark);
@@ -175,22 +177,56 @@ if (typeof document !== "undefined" && document.body) document.body.toggleAttrib
 // ---------- iPad: the floating row ----------
 let FL = null, foldT = 0;
 function float() {
-  const want = K.TOOL.pencil && thNow() && !focusTh();
-  if (!want) { if (FL) { FL.remove(); FL = null; } return; }
+  const want = K.TOOL.pencil && thNow() && !focusTh();   // out of sight while the chat's own strip is in reach (components.css)
+  if (!want) { if (FL) { FL.remove(); FL = null; over(); } return; }
   if (FL && FL.isConnected) return;
   FL = h("div", { class: "ink-tb", "data-dock": "float", role: "toolbar", "aria-label": "Pen" }, ...toolRow(thNow(), { dock: "float" }));
   FL.addEventListener("click", e => { if (FL && FL.hasAttribute("data-collapsed")) { e.stopPropagation(); e.preventDefault(); wake(); } }, true);
   document.body.append(FL);
-  wake();
+  wake(); over();
+}
+/** Does a file, an agent's page, a sheet or the files card lie over the chat's own strip? Then the floating row is the one to use (body[data-ink-over]). */
+let SEEN = [], SIZES = null;
+function over() {
+  if (typeof ResizeObserver === "undefined") return;
+  const s = FL && document.querySelector(".ink-on .ink-tb"), ps = s ? [...document.querySelectorAll(".pv, body>.panel")] : [], rs = ps.map(p => p.getBoundingClientRect());
+  const on = rs.length > 0 && [...s.querySelectorAll("button")].some(b => { const q = b.getBoundingClientRect(); return q.width > 0 && rs.some(r => Math.min(q.right, r.right) - Math.max(q.left, r.left) > 2 && Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) > 2); });
+  if (on !== document.body.hasAttribute("data-ink-over")) { document.body.toggleAttribute("data-ink-over", on); if (on) wake(); }
+  if (!SIZES) {   // asked again when the strip or a panel comes, goes, is dragged wider or has slid in, and when the chat gets another width (the sidebar pinned)
+    SIZES = new ResizeObserver(over);
+    const m = new MutationObserver(over);
+    m.observe(document.body, { attributeFilter: ["data-pv", "data-pv-full", "data-panel"] });
+    m.observe(document.documentElement, { attributeFilter: ["data-has-inkon", "data-has-pvauto", "data-has-tophid"] });
+    addEventListener("resize", over);
+    document.addEventListener("animationend", e => { if (FL && e.target.matches(".pv, .panel")) over(); });
+  }
+  const now = s ? [s, s.closest(".ink-on"), ...ps] : [];
+  if (now.length !== SEEN.length || now.some((e, i) => e !== SEEN[i])) { SIZES.disconnect(); SEEN = now; now.forEach(e => SIZES.observe(e)); }
 }
 /** Open the floating row and fold it again 3 s later. */
 function wake() {
   if (!FL) return;
   FL.removeAttribute("data-collapsed"); clearTimeout(foldT);
-  foldT = setTimeout(() => { if (FL && !FL.matches(":hover,:focus-within")) FL.setAttribute("data-collapsed", ""); }, 3000);
+  foldT = setTimeout(() => { if (!FL) return; if (FL.querySelector(".ink-cpop:not([hidden])")) wake(); else if (!FL.matches(":hover,:focus-within")) FL.setAttribute("data-collapsed", ""); }, 3000);   // not while its colours are open
 }
 
 // ---------- keys ----------
+// Escape does one thing: it turns the pen off only when it did nothing else. What closes on Escape sits all over the app and seldom marks the key as
+// used, so the page itself is asked: from the key's way down (keys, below) to its last listener on the way back up, did anything on it change?
+let escEnd = null;
+function escWatch(e) {
+  const real = r => r.type === "childList" || r.target.getAttribute(r.attributeName) !== r.oldValue;   // the same value set again is no change
+  let did = false;
+  const m = new MutationObserver(l => { did = did || l.some(real); });
+  m.observe(document.body, { subtree: true, childList: true, attributes: true, attributeOldValue: true });
+  if (escEnd) removeEventListener("keydown", escEnd);
+  addEventListener("keydown", escEnd = x => {   // added now, so it runs after every listener that was there
+    removeEventListener("keydown", escEnd); escEnd = null;
+    did = did || m.takeRecords().some(real); m.disconnect();
+    if (x === e && !did && !e.defaultPrevented && K.TOOL.pen) { e.preventDefault(); pen(false); }
+  });
+  setTimeout(() => m.disconnect());   // a key somebody stopped never gets there
+}
 addEventListener("keydown", e => {
   if (e.defaultPrevented || e.altKey || document.querySelector("dialog[open]")) return;
   const focus = !!focusTh(), th = inkTh();
@@ -199,8 +235,8 @@ addEventListener("keydown", e => {
   if (mod && !typing && (K.TOOL.pen || focus) && e.key.toLowerCase() === "z") {
     e.preventDefault(); e.shiftKey ? K.redo(th) : K.undo(th); return;
   }
-  if (mod || e.key.length !== 1 && e.key !== "Escape") return;
-  if (e.key === "Escape") { if (K.TOOL.pen && !focus && !typing && !document.querySelector(".ink-bubble, .ink-on .ink-cpop:not([hidden])")) { e.preventDefault(); e.stopPropagation(); pen(false); } return; }
+  if (e.key === "Escape") { if (K.TOOL.pen && !focus && (!typing || e.target.closest(".cp-t")) && !mod && !e.repeat && !e.isComposing && !document.querySelector(".ink-bubble")) escWatch(e); return; }
+  if (mod || e.key.length !== 1) return;
   if (!oneKey(e)) return;
   const k = e.key.toLowerCase();
   if (k === "d" && !focus) { e.preventDefault(); pen(); return; }

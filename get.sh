@@ -378,6 +378,39 @@ old_scan() {
   done
 }
 
+# Whether account $1, whose home is $2, holds somebody's own files, so install.sh would refuse it: the agents would have full rights to them.
+in_use() {
+  # An account an earlier run of this made (install.sh writes it down, root-only) has nobody's own files in it, whatever the system put there.
+  made=$(cat "${HIVE_MADE:-/var/lib/hive/made}/$1" 2>/dev/null || true)
+  { [ -n "$made" ] && [ "$made" = "$($ROOT stat -c '%u:%i:%W' "$2" 2>/dev/null </dev/null)" ]; } || made=""
+  # Or it was stopped while making it: the time from just before is in USER.new, and the home was born within two minutes of it (making_here in install.sh).
+  t=$(cat "${HIVE_MADE:-/var/lib/hive/made}/$1.new" 2>/dev/null || true); b=$($ROOT stat -c %W "$2" 2>/dev/null </dev/null || true)
+  case "$t$b" in "$t" | "$b" | *[!0-9]*) ;; *) if [ "$b" -ge "$t" ] && [ "$b" -le $((t + 120)) ]; then made=new; fi ;; esac
+  { [ -z "$made" ] && [ -n "$($ROOT sh -c "$(others_in "$2")" 2>/dev/null </dev/null)" ]; } || $ROOT test -e "$2/.ssh"
+}
+
+# The account hive is somebody's: at a terminal, offer another name, and on a yes U and UH are that one. Typing the line again with HIVE_USER in the right place took people several runs.
+# Not when they chose the name, and not with nobody there to ask (HIVE_ACCEPT=1 says yes to the old Hive's removal, not to this).
+other_account() {
+  [ -z "${HIVE_USER:-}$INSIDE" ] && [ "${HIVE_ACCEPT:-}" != 1 ] && ( : </dev/tty ) 2>/dev/null && ! $ROOT test -e "$UH/.hive-installed" || return 1
+  for n in myhive myhive-b myhive-c; do
+    if id "$n" >/dev/null 2>&1; then
+      # Only one this installer put there: a Hive that's in, or an install that stopped. Any other account of that name may be a person's.
+      h=$(getent passwd "$n" | cut -d: -f6 || true); [ -n "$h" ] || continue
+      if $ROOT test -e "$h/.hive-installed"; then what="There's already a Hive in the account $n, and this can update that one."; ask="update the Hive in $n"
+      elif { [ -e "${HIVE_MADE:-/var/lib/hive/made}/$n" ] || [ -e "${HIVE_MADE:-/var/lib/hive/made}/$n.new" ]; } && ! in_use "$n" "$h"; then what="An install in the account $n stopped halfway, and this can carry on there."; ask="carry on in $n"
+      else continue; fi
+    else
+      # A folder or group left from an older account of that name would be in useradd's way.
+      h=/home/$n; ! $ROOT test -e "$h" && ! getent group "$n" >/dev/null 2>&1 || continue
+      what="The Hive can go in a new account called $n instead."; ask="put the Hive in $n"
+    fi
+    echo "This machine already has an account called $U, with ~/.ssh or other files in it, and the Hive's agents would have full rights to them. $what"
+    ask_yes "$ask"; U=$n; UH=$h; return 0
+  done
+  return 1
+}
+
 # Everything that can stop this is checked before anything changes. $1 is the account the new Hive goes in, $2 its folder.
 old_preflight() {
   [ -n "$OLD_A" ] || return 0
@@ -398,20 +431,21 @@ old_preflight() {
     skip=""; [ -z "$OLD_RENAME" ] || skip=${OLD_ROOT##*/}
     other=$(as_old "$OLD_A" "$(others_in "$OLD_HM" "$skip")")
     if [ -n "$other" ] || as_old "$OLD_A" "test -e $(q "$OLD_HM/.ssh")"; then
-      die "the old Hive is in the account $OLD_A, which also has ~/.ssh or other files, and the new Hive's agents would have full rights to them. Nothing changed. Put the new Hive in its own user and bring the old one's things across:
-  HIVE_USER=newhive HIVE_OLD_USER=$OLD_A  in front of the sh of the same line"
+      if other_account; then old_preflight "$U" "$UH"; return 0; fi
+      NOW="old hive has files"; die "the old Hive is in the account $OLD_A, which also has ~/.ssh or other files, and the new Hive's agents would have full rights to them. Nothing changed. This puts the new Hive in an account of its own and brings the old one's things across:
+  curl -fsSL https://hivelab.ca/install.sh | HIVE_USER=myhive HIVE_OLD_USER=$OLD_A sh"
     fi
   fi
   [ -n "$OLD_ROOT" ] || return 0
   # What only root could read (made by a container, say) would stop the copy after the old Hive is off, so it's found now.
   unread=$(as_old "$OLD_A" "cd $(q "$OLD_ROOT") && find projects .hive/kb .hive/chats .hive/config.json -path 'projects/*/.checkouts' -prune -o ! -type l \\( ! -readable -o -type d ! -executable \\) -print 2>/dev/null | head -n 3" | tr -cd '[:print:]\n')
-  [ -z "$unread" ] || die "the account $OLD_A can't read some of the old Hive's files, so they can't be brought across. Nothing changed. Give them to that account, then run this again. In $OLD_ROOT:
-$unread"
+  [ -z "$unread" ] || { NOW="old hive unreadable"; die "the account $OLD_A can't read some of the old Hive's files, so they can't be brought across. Nothing changed. Give them to that account, then run this again. In $OLD_ROOT:
+$unread"; }
   OLD_KB=$(as_old "$OLD_A" "cd $(q "$OLD_ROOT") && du -sk --exclude=.checkouts projects .hive/kb .hive/chats 2>/dev/null" | awk '{n+=$1} END {print n+0}')
   OLD_N=$(as_old "$OLD_A" "cd $(q "$OLD_ROOT/projects") 2>/dev/null && ls -1 | wc -l || echo 0")
   d=$2; while [ ! -d "$d" ]; do d=${d%/*}; [ -n "$d" ] || d=/; done
   free=$(df -Pk "$d" | awk 'NR==2 {print $4}')
-  [ "$((OLD_KB + OLD_KB / 10 + 1048576))" -lt "$free" ] || die "the old Hive's things take $((OLD_KB / 1024)) MB, and they're copied, so the old folder stays as the backup. $d has $((free / 1024)) MB free, and that's too tight. Nothing changed."
+  [ "$((OLD_KB + OLD_KB / 10 + 1048576))" -lt "$free" ] || { NOW="old hive no room"; die "the old Hive's things take $((OLD_KB / 1024)) MB, and they're copied, so the old folder stays as the backup. $d has $((free / 1024)) MB free, and that's too tight. Nothing changed."; }
 }
 
 old_report() {
@@ -493,6 +527,11 @@ old_import() {
 
 old_exit_note() { [ "$OLD_HALF" != 1 ] || echo "The old Hive is stopped${OLD_ROOT:+, and its folder is whole at $OLD_ROOT}. Run the same line again to carry on." >&2; }
 
+# No root to be had: at a terminal, whether to offer the Hive in this account instead of printing another line to type. this_account shows what that changes and asks.
+# Not when they named an account, when the app passes a key only root can pin, or when the account is already there: that may be their Hive, and a mistyped password mustn't start a second one.
+offer_own() { [ -z "${HIVE_USER:-}${HIVE_OLD_USER:-}${HIVE_APP_KEY:-}$INSIDE" ] && [ "${HIVE_ACCEPT:-}" != 1 ] && ( : </dev/tty ) 2>/dev/null && ! id "$U" >/dev/null 2>&1; }
+OWN_SAID="The Hive can go in a folder of your own account instead, without sudo."
+
 # The Hive in a folder of this account, as this user. No sudo. It's the same user, so the warning has to be plain.
 this_account() {
   NOW="this account"
@@ -550,12 +589,13 @@ Without the sandbox, which happens only if you choose it in the app, that folder
   - ~/.ssh and any keys it holds, so any machine those keys open
   - your logins and tokens, in your browser's files, ~/.config and anywhere else
 WARN
+  wall="use the line without --this-account"; [ -z "${OFFERED:-}" ] || wall="run this line from an account that can use sudo"
   if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null </dev/null; then
     echo "  - this whole machine, because this account can use sudo without a password"
   fi
   cat <<WARN
 They can also use the network, so anything they can read they can send. They stop when the machine sleeps, and when you log out unless linger is on.
-For a wall that doesn't rest on the sandbox alone, stop here and use the line without --this-account: it makes a separate user, which takes sudo once.
+For a wall that doesn't rest on the sandbox alone, stop here and $wall: it makes a separate user, which takes sudo once.
 
 WARN
   if [ -n "$OLD_A" ] && [ "$OLD_STATE" != pending ]; then ask_yes "remove the old Hive and install this one in this account"
@@ -609,6 +649,20 @@ update_it() {
   [ "$rc" = 0 ] || { UPDATED="The Hive was already here."; note "Couldn't update it just now, so it stays on the version it has. What it said is in ${LOG:-the lines above}."; }
 }
 
+# The Linux line on a Mac. At a terminal it gets the Mac line's script and runs that, which says the Mac version is a test build and asks before
+# it changes anything; so there is one question, asked in one place. The Mac script reports its own stops.
+on_mac() {
+  NOW=macos; mac_site="${HIVE_SITE:-https://hivelab.ca}"
+  line="  curl -fsSL $mac_site/install-mac.sh | HIVE_MAC_TEST=1 sh"
+  { [ "$OWN" = 0 ] && ( : </dev/tty ) 2>/dev/null; } || die "this line is for Linux. The Mac version is a test build. People have run it on their own Macs, but we haven't tested it on one ourselves, so it may not work. To install it:
+$line"
+  echo "This is a Mac, and this line is for Linux. Getting the Mac install instead."
+  f=$(mktemp); trap 'rm -f "$f"' EXIT; trap 'exit 130' INT TERM HUP
+  curl -fsSL -o "$f" "$mac_site/install-mac.sh" || die "couldn't get the Mac install. Check your connection and run this again"
+  rc=0; sh "$f" </dev/null || rc=$?
+  exit "$rc"
+}
+
 main() {
   OWN=0; NOW="options"
   for a in "$@"; do case "$a" in --this-account) OWN=1 ;; *) die "unknown option $a" ;; esac; done
@@ -617,8 +671,7 @@ main() {
 
   case "$(uname -s)" in
     Linux) ;;
-    Darwin) NOW=macos; die "this line is for Linux. The Mac version is a test build. People have run it on their own Macs, but we haven't tested it on one ourselves, so it may not work. To install it:
-  curl -fsSL https://hivelab.ca/install-mac.sh | HIVE_MAC_TEST=1 sh" ;;
+    Darwin) on_mac ;;
     *) NOW="not linux"; die "this is the Linux installer. On Windows, in PowerShell: irm https://hivelab.ca/install.ps1 | iex" ;;
   esac
   # A hive user under plain WSL can read the Windows drives through /mnt/c, so its own account would protect nothing.
@@ -634,6 +687,9 @@ It makes a separate Linux system with the Windows drives switched off. To instal
 
   if [ "$(id -u)" = 0 ]; then ROOT=""
   elif command -v sudo >/dev/null 2>&1; then ROOT="sudo"; echo "The Hive gets its own Linux user, which takes sudo once."
+  elif offer_own; then
+    echo "A separate user for the Hive takes sudo, and there's no sudo here. $OWN_SAID"
+    OWN=1; OFFERED=1; this_account; return 0
   else
     die "this needs root to make a user called $U, and there's no sudo here.
 $NOROOT
@@ -641,13 +697,25 @@ Or in a spare account: git clone -b $BRANCH $REPO ~/core, install Claude Code, a
   fi
 
   # Asked here, and not halfway through a step. An old Hive can't be looked for without it.
-  NOW="sudo refused"; $ROOT true </dev/null || die "couldn't get root through sudo. Nothing changed.
+  NOW="sudo refused"
+  if ! $ROOT true </dev/null; then
+    offer_own || die "couldn't get root through sudo. Nothing changed.
 $NOROOT"
+    echo "Couldn't get root through sudo. $OWN_SAID"
+    OWN=1; OFFERED=1; this_account; return 0
+  fi
   # The account the old Hive may be in: named, this one, or the one you run this from.
   NOW="old hive"; old_scan "${HIVE_OLD_USER:-}" "$U" "${SUDO_USER:-$(id -un)}"
-  [ -z "${HIVE_OLD_USER:-}" ] || [ "$OLD_A" = "$HIVE_OLD_USER" ] || die "found no old Hive in the account $HIVE_OLD_USER. Nothing changed"
+  [ -z "${HIVE_OLD_USER:-}" ] || [ "$OLD_A" = "$HIVE_OLD_USER" ] || { NOW="old hive not found"; die "found no old Hive in the account $HIVE_OLD_USER. Nothing changed"; }
   UH=$(getent passwd "$U" | cut -d: -f6 || true)
-  old_preflight "$U" "${UH:-/home/$U}"
+  # install.sh refuses an account with other things in it. Looked at here, before anything is put in it. With an old Hive in it, old_preflight looks.
+  if [ "$OLD_A" != "$U" ] && [ -n "$UH" ] && ! $ROOT test -e "$UH/.hive-installed" && in_use "$U" "$UH"; then
+    NOW="account in use"
+    other_account || die "this machine already has an account called $U, with ~/.ssh or other files in it, and the Hive's agents would have full rights to them. Nothing changed. Give the Hive another name, and it makes a new account for itself:
+  curl -fsSL https://hivelab.ca/install.sh | HIVE_USER=myhive sh
+$NOROOT"
+  fi
+  NOW="old hive"; old_preflight "$U" "${UH:-/home/$U}"
   old_report
   if [ -n "$OLD_A" ] && [ "$OLD_STATE" != pending ]; then ask_yes "remove the old Hive and install the new one"; fi
 
@@ -659,22 +727,6 @@ $NOROOT"
     old_import "$U" "$UH"
     ending "$UPDATED"
     return 0
-  fi
-
-  # install.sh refuses an account with other things in it, because the agents would have full rights to them. Looked at here, before anything is put in it. With an old Hive in it, old_preflight has.
-  if [ "$OLD_A" != "$U" ] && [ -n "$UH" ]; then
-    NOW="account in use"
-    # An account an earlier run of this made (install.sh writes it down, root-only) has nobody's own files in it, whatever the system put there.
-    made=$(cat "${HIVE_MADE:-/var/lib/hive/made}/$U" 2>/dev/null || true)
-    { [ -n "$made" ] && [ "$made" = "$($ROOT stat -c '%u:%i:%W' "$UH" 2>/dev/null </dev/null)" ]; } || made=""
-    # Or it was stopped while making it: the time from just before is in USER.new, and the home was born within two minutes of it (making_here in install.sh).
-    t=$(cat "${HIVE_MADE:-/var/lib/hive/made}/$U.new" 2>/dev/null || true); b=$($ROOT stat -c %W "$UH" 2>/dev/null </dev/null || true)
-    case "$t$b" in "$t" | "$b" | *[!0-9]*) ;; *) if [ "$b" -ge "$t" ] && [ "$b" -le $((t + 120)) ]; then made=new; fi ;; esac
-    if { [ -z "$made" ] && [ -n "$($ROOT sh -c "$(others_in "$UH")" 2>/dev/null </dev/null)" ]; } || $ROOT test -e "$UH/.ssh"; then
-      die "this machine already has an account called $U, with ~/.ssh or other files in it, and the Hive's agents would have full rights to them. Nothing changed. Give the Hive another name, and it makes a new account for itself:
-  curl -fsSL https://hivelab.ca/install.sh | HIVE_USER=myhive sh
-$NOROOT"
-    fi
   fi
 
   room "${UH:-/home/$U}"

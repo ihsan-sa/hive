@@ -3,6 +3,7 @@
 // Newest first. The Yours page (views/yours.js) draws it with a day heading and a thin rule at each change of conversation; Chat's @ question
 // looks here before it asks an agent. Pure: no fetch, no DOM.
 import { S } from "./store.js";
+import { inRest, wordsBusy } from "./oldtext.js";
 import { SHOW, SIDE_THREAD, postKind, closingPosts, displayText, chatText, threadTitle, isSystemThread, isOver } from "./model.js";
 import { dayName, mdPlain, drawnWords } from "./format.js";
 
@@ -48,7 +49,7 @@ export const yoursText = p => { const c = drawnWords(chatText(p) || ""), t = mdP
 export function yoursSearch(q, rows = yoursPosts()) {
   const ws = String(q || "").toLowerCase().split(/\s+/).filter(Boolean);
   if (!ws.length) return rows;
-  return rows.filter(p => { const t = (mdPlain(displayText(p) || "") + " " + p.from + " " + threadTitle(p.th)).toLowerCase(); return ws.every(w => t.includes(w)); });
+  wordsBusy(ws); return rows.filter(p => { const t = (mdPlain(displayText(p) || "") + " " + p.from + " " + threadTitle(p.th)).toLowerCase(); return ws.every(w => t.includes(w) || inRest(p, w)); });
 }
 
 /** The stream as items to draw: {day} at each new day, {thread, name} at each change of conversation within it, {post} for each exchange. */

@@ -93,7 +93,7 @@ def linked(opts, name, oid):
     """The other orders the package names: the agent's own, still to be placed, at the price it says, since its words stand on those cards too and the card adds that price up."""
     for x in opts["apart"]:
         if not x["order"]: continue
-        c = card_of(x["order"]) if x["order"] != oid and maker(x["order"]) == name else {}
+        c = card_of(x["order"]) if x["order"] != oid and stands_for(name, maker(x["order"])) else {}
         if not c or c.get("over") or c.get("state") not in ("drafted", "quoted", "waiting"): raise Bad(f"option apart: {x['order']} isn't another card you made that still has to be ordered; make it first with `order new`, or give \"\"")
         said = [re.fullmatch(r"([^\d\s]*)([\d,]+(?:\.\d+)?)", str(t or "")) for t in (c.get("total"), card_of(oid).get("total"))]
         if not all(said) or said[0][1] != said[1][1] or abs(float(said[0][2].replace(",", "")) - x["cost"]) > 1:
@@ -372,6 +372,19 @@ def maker(oid):
         except ValueError: continue
         if isinstance(e, dict) and e.get("id") == oid: return str(e.get("by") or "")
 
+def stands_for(name, who):
+    """Whether name is `who`, or the agent that took its place when its chat got too long (the starter's "heirs", which no box can write). A successor that
+    couldn't take the old card down made a second one, and the owner had two orders for the same boards (goal-to-board, run 7)."""
+    if not name or not who: return False
+    if name == who: return True
+    try: heirs = json.loads((STATE / "starter.json").read_text()).get("heirs")
+    except (OSError, ValueError, AttributeError): return False
+    seen = set()
+    while isinstance(heirs, dict) and isinstance(who, str) and who in heirs and who not in seen:
+        seen.add(who); who = heirs[who]
+        if who == name: return True
+    return False
+
 def card_of(oid):
     """The card as the Orders page has it (state, shop, over: it also ends by itself after some days), or {}: the buy module's own rules, not a copy of them."""
     try: r = subprocess.run([sys.executable, "-I", str(HOME / "modules" / "buy" / "order.py"), "show", oid], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, cwd=str(HOME))
@@ -383,7 +396,7 @@ def card_of(oid):
 def waits(c): return c.get("state") == "waiting" and not c.get("over")
 
 def packed_by(ref):
-    """The maker of a packed order that `ref` can mean (`hive order` takes a part of an id too), or None. Nobody else moves a card with a package on it."""
+    """The maker of a packed order that `ref` can mean (`hive order` takes a part of an id too), or None. Nobody but them, or their successor, moves a card with a package on it."""
     for d in (CARTS.iterdir() if CARTS.is_dir() and len(ref) >= 4 else ()):
         if (d / "pack").is_dir() and (d.name.startswith(ref) or d.name.endswith(ref)): return maker(d.name)
 
@@ -451,7 +464,7 @@ def pack(name, oid, opts, files, board=None):
     if load and not opts.get("program"): raise Bad(f"there is a --program, and the option program says there is none: {OPTIONS['program'][1]}")
     if not load and opts.get("program"): raise Bad("the option program names a program: send it along, with --program FILE and --picture PNG or JPG of the board")
     def mine():
-        if maker(oid) != name: raise Bad(f"{oid} isn't a card you made")
+        if not stands_for(name, maker(oid)): raise Bad(f"{oid} isn't a card you made")
         c = card_of(oid)
         if not waits(c): raise Bad(f"{oid} isn't waiting for the owner (it is {c.get('state_words') or 'unknown'}); move it to waiting first")
         if not re.search(r"\bjlc", str(c.get("shop")), re.I): raise Bad(f"{oid} isn't a JLCPCB order")
@@ -461,7 +474,7 @@ def pack(name, oid, opts, files, board=None):
     finally: _readers.release()
     with _lock:
         left = tidy(oid)
-        if left.count(name) >= MAX_MINE or len(left) >= MAX_PACKS: raise Bad(f"{len(left)} packages already wait for the owner; close an order first")
+        if sum(stands_for(name, m) for m in left) >= MAX_MINE or len(left) >= MAX_PACKS: raise Bad(f"{len(left)} packages already wait for the owner; close an order first")
         lock = hold(oid)
         if not lock: raise Bad("its cart is being filled now; pack it again when that ends")
         with lock:
@@ -470,7 +483,7 @@ def pack(name, oid, opts, files, board=None):
             d = CARTS / oid; new, now, old = d / "pack.new", d / "pack", d / "pack.old"
             for x in (new, old):
                 if x.exists(): shutil.rmtree(x)
-            p = {"id": oid, "by": name, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "sha": sha_of(opts, files), "options": opts, "board": {"path": board, "sha": made},
+            p = {"id": oid, "by": maker(oid), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "sha": sha_of(opts, files), "options": opts, "board": {"path": board, "sha": made},
                  "facts": {**facts, "bytes": {k: len(b) for k, b in files.items()}}}
             new.mkdir(mode=0o700)                      # written whole beside the last one, so a full disk loses neither
             for k, b in files.items(): (new / kept(k)).write_bytes(b)

@@ -789,6 +789,17 @@ def step_days(step, t):
             out |= {w.date().isoformat() for w in (dt.datetime(y + k, mo, d, tzinfo=dt.timezone.utc) for k in (-1, 0, 1)) if t - 30 * 86400 < w.timestamp() < t + 60 * 86400}
         except ValueError: continue
     return out
+def own_rungs(thread):
+    """The open rungs of the ladders this thread works: those that name it (or whose folder is its name), and the unnamed ladder of the project it is
+    carried on for (enabled). 37 of 80 ladders name no thread in their heading on 2026-12-29. Text only: no `when:` gate is run here."""
+    if not thread: return
+    th, on = str(thread).lower(), enabled(thread)
+    for f in sorted(PROJECTS.glob("*/goals.md")):
+        try: txt = G.plan_text(f)
+        except OSError: continue
+        for lad in [G.ladder(txt, live=False)] + G.ladders(txt, live=False):   # live=False: running every project's when: gates here held the starter 28 s (2026-12-23)
+            if lad and ((lad.get("thread") or f.parent.name.lower()) == th or (on and not lad.get("thread") and f == on[1])): yield from (r for r in lad["rungs"] if r["state"] == " ")
+
 def rung_gate(thread, line, t=None):
     """not_before's third reading: the step names, in words not_before doesn't read as a wait ("the 11-30 follow-ups"), the very day an open rung of its
     thread's ladder is gated to (after:), and shares RUNG_MATCH of its words (past small words and bare numbers) with that rung: that rung's gate holds it,
@@ -800,15 +811,10 @@ def rung_gate(thread, line, t=None):
     a, days = rung_tokens(step), step_days(step, t)
     if len(a) < 4 or not days or not thread: return None
     best, gate = 0.0, None
-    for f in sorted(PROJECTS.glob("*/goals.md")):
-        try: txt = G.plan_text(f)
-        except OSError: continue
-        for lad in [G.ladder(txt, live=False)] + G.ladders(txt, live=False):   # dates only: running every project's when: gates here held the starter 28 s (2026-12-23)
-            if not lad or (lad.get("thread") or f.parent.name) != str(thread).lower(): continue
-            for r in lad["rungs"]:
-                if r["state"] != " " or not r["after"] or r["after"][:10] not in days: continue
-                share = len(a & rung_tokens(r["text"])) / len(a)
-                if share > best: best, gate = share, r["after"]
+    for r in own_rungs(thread):
+        if not r["after"] or r["after"][:10] not in days: continue
+        share = len(a & rung_tokens(r["text"])) / len(a)
+        if share > best: best, gate = share, r["after"]
     if best < RUNG_MATCH or not gate: return None
     try: when = dt.datetime.fromisoformat(f"{gate}+00:00" if "T" in gate else f"{gate}T00:00").timestamp()   # a day alone: Toronto midnight, as goals reads it
     except ValueError: return None
@@ -922,6 +928,27 @@ CI_RUN = re.compile(r"(?:actions/runs/|\brun (?:view |watch )?(?:id )?#?)(\d{10,
 CI_REPO = re.compile(r"(?:github\.com/|(?:-R|--repo) )([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?=/|[\s`)\"'.,;]|$)")
 CI_TAIL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/actions/runs/|gh run \w+ \d+ (?:-R|--repo) ([\w.-]+/[\w.-]+)")
 CI_CAP = 6 * 3600   # a run that never ends (or a status we cannot read) holds the step this long after the post, then it launches anyway
+RUNG_TAGS = re.compile(r"^(?:\s*(?:after:\S+|when:`[^`]+`))+")
+IT_WAITS = re.compile(r"\b(?:once|when|as soon as)\s+(?:it|it['’]s|its|they|they['’]re|there|the)\b", re.I)
+def named_gate(thread, line):
+    """The `when:` CHECK of the open rung a Next names, or None: the rung whose id the step opens with ("K229, once there are 100 searches"), or, for a step
+    that says it waits ("reads the Dec 29 nightly when it's in"), the only gated rung naming its day. The keeper held both rungs until their check passed, and
+    the hop launched at once with nothing to read (a7584 12-26, affc2 12-29, graded nothing). Only the text is read here; enqueue runs the one gate.
+    A rung's `after:` is left out: 4 of the 7 steps launched before their rung's day since 12-01 were delivered."""
+    step = re.sub(r"^\W*next:\s*", "", re.split(r"check:", line or "", maxsplit=1, flags=re.I)[0], flags=re.I)
+    m = RUNG_ID.match(step) or NUM_STEP.match(step)
+    t = now().timestamp()
+    days = step_days(step, t) if IT_WAITS.search(step) else set()
+    if not (m or days): return None
+    by_day = set()
+    for r in own_rungs(thread):
+        if not (w := G.WHEN.search(r["text"])): continue
+        own = RUNG_TAGS.sub("", r["text"]).split("check:")[0]
+        g = RUNG_ID.match(own) or NUM_STEP.match(own)
+        if m and g and g.group(1) == m.group(1): return w.group(1)
+        if days & step_days(G.WHEN.sub("", own), t): by_day.add(w.group(1))
+    return by_day.pop() if len(by_day) == 1 and not m else None
+
 WHEN_CAP = 3 * 86400   # a Next line's own `when:`CHECK`` holds the step until CHECK exits 0, this long at most (af547 12-01: adfef 120103177cca was launched 4 s after a Next gated on `systemctl cat h2out-send.timer` and could only re-gate it, graded nothing)
 def when_gate(line):
     """The CHECK of a `when:` gate in the step's own words, or None. Run as goals.when_ok runs a rung's."""
@@ -996,16 +1023,17 @@ def ci_pending(ci, t=None):
 
 MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
 WEEKDAY = r"(?:the\s+)?(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?,?\s+)?(?:the\s+)?"   # "on Thursday 24 December", "on the Dec 22 nightly"
-SHORT_DATE = re.compile(r"\b(?:after:?|on or after|not before|until|on)\s*" + WEEKDAY + r"(?:(\d{4}-\d{2}-\d{2})|(\d{2})-(\d{2})(?![\d-])|([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?!\d)|(\d{1,2})\s+([a-z]{3})[a-z]*\b)", re.I)
+SHORT_DATE = re.compile(r"\b(?:after:?|on or after|not before|until|on|from)\s*" + WEEKDAY + r"(?:(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?=\s*(?:Z|UTC)\b))?)|(\d{2})-(\d{2})(?![\d-])|([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?!\d)|(\d{1,2})\s+([a-z]{3})[a-z]*\b)", re.I)
 CLOCK_ON = re.compile(r"\b(?:vancouver|toronto|pacific|eastern|your)(?:\s+time)?\)?,?\s*$", re.I)   # the clock stands right before the day it is for
 def short_date(step, t):
     """not_before's second reading, for the step's words only: "until 2026-11-23", "on 11-24", "after Nov 28", "after 24 Nov" (a yearless date counts only if it falls
     within 30 days back to 60 days ahead of t, so "after 3-5 rungs" is no date). 5 launches on 11-14..11-21 named a later day in these forms and woke early: a4698 "on 11-16",
     a12a7 "on 11-24", a51fe "after 11-21" and "after 11-27", a5fef "after Nov 28" (ad388, time-invariance.md 2026-11-22 table). A weekday or "the" may stand before the day, and a zoned clock right before it sets the time:
-    ae868 12221339aec3 "due after 5:10 pm Vancouver time on Thursday 24 December" woke two days early, aabe2 122107290adf "on the Dec 22 nightly" 17 h (a8302). So does one right after the day: "after 28 Dec 4:30 am your time" (a73fd) was held to midnight here, 6.5 h short."""
+    ae868 12221339aec3 "due after 5:10 pm Vancouver time on Thursday 24 December" woke two days early, aabe2 122107290adf "on the Dec 22 nightly" 17 h (a8302). So does one right after the day: "after 28 Dec 4:30 am your time" (a73fd) was held to midnight here, 6.5 h short.
+    "from" opens a step like "after" does: "What use buys in the wild (from December 26)" (aa075 122502539f83) started 21 h early, "R122 from 12:00Z today" (a1b4c 122904362a12) 2.4 h."""
     for m in SHORT_DATE.finditer(step):
         try:
-            if m.group(1): when = dt.datetime.fromisoformat(m.group(1) + "T00:00").astimezone()
+            if m.group(1): when = dt.datetime.fromisoformat(m.group(1) + ("T00:00" if len(m.group(1)) == 10 else "+00:00")).astimezone()
             else:
                 mo, d = (int(m.group(2)), int(m.group(3))) if m.group(2) else (MONTHS.get(m.group(4).lower()), int(m.group(5))) if m.group(4) else (MONTHS.get(m.group(7).lower()), int(m.group(6)))
                 if not mo: continue
@@ -1016,12 +1044,13 @@ def short_date(step, t):
         except ValueError: continue
         said = clock(step[:m.start()], when.date(), t) if CLOCK_ON.search(step[:m.start()]) else clock_at(CLOCK_NEXT.match(step, m.end()), when.date(), t)
         when = said or when.timestamp()
+        if when <= t and m.group(0)[:4].lower() == "from": continue   # "whole days from 22 December, due after ... 24 December": a day gone by only opens a span
         return min(when, t + DEFER_MAX_D * 86400) if when > t else None
     return None
 
 HOUR = r"(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?(?:m\b\.?)?\s*\(?(vancouver|toronto|pacific|eastern|your(?=\s+time\b))(?:\s+time)?\b"
 CLOCK = re.compile(r"\b(?:after:?|on or after|not before|from)\s*" + HOUR, re.I)
-CLOCK_NEXT = re.compile(r"(?:,?\s*20\d\d)?,?\s*(?:at\s+|about\s+|around\s+)?" + HOUR, re.I)   # the clock right after the day: "after Tue 8 Dec 1 pm Toronto"
+CLOCK_NEXT = re.compile(r"(?:,?\s*20\d\d)?,?\s*(?:at\s+|about\s+|around\s+)?(?:" + HOUR + r"|(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b)", re.I)   # the clock right after the day: "after Tue 8 Dec 1 pm Toronto"
 def clock(step, day, t):
     """The time of a step's zoned local clock ("after 5:10 pm Vancouver time") on `day` (a date; None is today in that zone), or None."""
     return clock_at(CLOCK.search(step), day, t)
@@ -1029,21 +1058,24 @@ def clock(step, day, t):
 def clock_at(m, day, t):
     """The time a match of HOUR says, on `day`, or None."""
     if not m: return None
-    h, mi, half = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
-    if not half and not m.group(2) or half and not 1 <= h <= 12: return None   # "after 3 Vancouver ..." is a count, not a time
+    g = m.groups()
+    if g[0] is None: g = g[4:7] + ("your",)   # "on December 30 at 8:20 AM" (accf7 122709586b22) names no zone: the person's clock, as promises.py reads one
+    h, mi, half = int(g[0]), int(g[1] or 0), (g[2] or "").lower()
+    if not half and not g[1] or half and not 1 <= h <= 12: return None   # "after 3 Vancouver ..." is a count, not a time
     if half: h = h % 12 + (12 if half == "p" else 0)
     if h > 23 or mi > 59: return None
-    tz = zone_said(m.group(4))
+    tz = zone_said(g[3])
     return dt.datetime.combine(day or dt.datetime.fromtimestamp(t, tz).date(), dt.time(h, mi), tzinfo=tz).timestamp()
 
-TIME_ONLY = re.compile(r"\b(?:after:?|on or after|not before)\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)
+TIME_ONLY = re.compile(r"\b(?:after:?|on or after|not before|from)\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)
 def time_only(step, t):
     """not_before's last reading: a step dated by a UTC time and no day ("after 18:00Z", "after 09:50 UTC today") waits for that time today; one
     already past today launches now (it may mean tomorrow, but holding it a day on a guess costs more than one early hop). Only a time with Z, UTC or a
     zone's name (clock) counts: a bare "after 18:00" could be anyone's. 4 of 6 launches on 11-08..11-29 whose Next named only a time woke before it: ad59f 11-08 08:18 and 11-18
     08:10, nightly 11-10 09:20, a3536 11-29 05:21 on "after 18:00Z" (hive-meta keeper round 2026-11-29)."""
     if step_days(step, t): return None
-    if not (m := TIME_ONLY.search(step)):
+    ms = sorted(TIME_ONLY.finditer(step), key=lambda m: m.group(0)[:4].lower() == "from")   # "after 18:00Z" before "from 09:00Z", which may open a span
+    if not (m := ms[0] if ms else None):
         when = clock(step, None, t); return when if when and when > t else None
     h, mi = int(m.group(1)), int(m.group(2))
     if h > 23 or mi > 59: return None
@@ -1112,7 +1144,7 @@ def _on_run_end(r, c, st, alive):
     if jl and hold_job_len(c) and jl > (intent.get("not_before") or 0): intent["not_before"] = jl   # a carried-on hop waits for the job its post left running (R111c)
     if (wf := job_marker(got["line"]) or helper_file(r, got["line"])): intent["wait_file"] = wf   # a step on a running job waits for its finished marker (JOB_CAP at most)
     if (ci := ci_run(got["line"]) or pr_ci(got["line"], next((str(p.get("text", "")) for p in tail_posts(got["post"]) if p.get("id") == got["post"]), ""))): intent["wait_ci"] = ci   # a step on a GitHub Actions run, or on a PR's CI or merge, waits until it completes (CI_CAP at most)
-    if (wg := when_gate(got["line"]) or G.unit_gate(got["line"])): intent["wait_when"] = wg   # a step gated on its own `when:` check waits until it exits 0 (WHEN_CAP at most)
+    if (wg := when_gate(got["line"]) or G.unit_gate(got["line"]) or named_gate(r.get("thread"), got["line"])): intent["wait_when"] = wg   # a step gated on its own `when:` check, or on its rung's, waits until it exits 0 (WHEN_CAP at most)
     why = check(intent, st, c, alive)
     if not why and queued(st, r.get("name")): intent["after_queued"] = True   # held until that wake has run, then checked again (L183c)
     if why:

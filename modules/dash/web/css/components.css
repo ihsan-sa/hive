@@ -4809,6 +4809,30 @@ html[data-has-bubble] body .msg-tools{visibility:hidden}
 .ink-tb[data-dock=float]{top:calc(var(--bar-h) + 56px);right:16px;bottom:auto}
 .ink-wb-pal{z-index:70;height:auto;padding:6px 8px;border-radius:var(--r-l)}   /* the Hive Board app: the Pencil's squeeze opens the tools where the Pencil is (ink/sheet.js palOpen) */
 :root[data-ink-focus] .ink-tb[data-dock=float]{display:none}
+/* a chat's own strip has the same tools, so the floating row goes; it is back while a panel lies over the strip (data-ink-over, ink/toolbar.js) */
+html[data-has-inkon] body:not([data-ink-over])>.ink-tb[data-dock=float]{display:none}
+body[data-ink-over]:is([data-pv],[data-panel]) .ink-on .ink-tb{visibility:hidden}   /* :is(): gone with the panel, so the focus finds its way back to a tool */
+@media (min-width:701px){html[data-has-pvauto] body[data-ink-over]>.ink-tb[data-dock=float],html[data-has-pvauto] body>.ink-tb[data-dock=float][data-collapsed]{right:68px}}   /* off the files card's Close */
+/* the whole floating row is about 700px: in a window it doesn't fit, the colours and sizes sit behind the colour button, as in the strip (.ink-on) */
+.ink-tb[data-dock=float]>.ink-cw{display:none}
+.ink-tb[data-dock=float] .ink-csw{width:var(--tap);height:var(--tap)}
+.ink-tb[data-dock=float] .ink-csw::before{width:20px;height:20px;background:var(--c);box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--c)}
+.ink-tb[data-dock=float] .ink-cpop{bottom:auto;top:calc(100% + 8px)}
+@media (max-width:740px){
+  .ink-tb[data-dock=float]>:is(.ink-sws,.ink-szs,.ink-lms){display:none}
+  .ink-tb[data-dock=float]:not([data-collapsed])>.ink-cw{display:inline-flex}
+}
+/* over a panel: the short row */
+body[data-ink-over]>.ink-tb[data-dock=float]>:is(.ink-sws,.ink-szs,.ink-lms){display:none}
+body[data-ink-over]>.ink-tb[data-dock=float]:not([data-collapsed])>.ink-cw{display:inline-flex}
+/* a phone, or an iPad's narrowest split window: no rules between the tools, and they share the width */
+@media (max-width:430px){
+  .ink-tb[data-dock=float]{right:8px;max-width:calc(100vw - 16px);gap:0;padding-inline:2px}
+  .ink-tb[data-dock=float]>hr{display:none}
+  .ink-tb[data-dock=float]:not([data-collapsed])>.ink-t{flex:0 1 44px;min-width:0}
+  .ink-tb[data-dock=float]>.ink-cw{position:static;flex:0 1 44px;min-width:0}
+  .ink-tb[data-dock=float]>.ink-cw>.ink-csw{width:100%}
+}
 /* The top area put away (the person, 112720497dfd): no app bar, no conversation header or status line; one small button at the top brings them back.
    A lost connection keeps the bar, which says so. :has() ties it to an open conversation, so leaving it brings the bar back. */
 html[data-has-tophid]:not([data-has-lost]) body #top,.cm[data-top=hidden] .cm-head{display:none}
@@ -4985,7 +5009,8 @@ button.ink-mi:active{background:var(--tint)}
 .ink-focus-tb[data-edge=left] .ink-cpop{left:calc(100% + 8px)}
 .ink-focus-tb[data-edge=right] .ink-cpop{left:auto;right:calc(100% + 8px)}
 /* the strip in a chat: the whole row where it fits, and in a narrow chat (a phone, a split window) one row, the colours and sizes behind the
-   colour button, which shows the colour in hand. The whole row there wrapped to three rows of buttons */
+   colour button, which shows the colour in hand. The whole row there wrapped to three rows of buttons. With Write text and Select's modes in it
+   it is 504px with a mouse and 770px with a finger or a Pencil */
 .ink-on{container:ink-on/inline-size}
 .ink-on .ink-cw{display:none}
 .ink-on .ink-csw{width:var(--ctl);height:var(--ctl);border-radius:var(--r-s)}
@@ -4993,22 +5018,24 @@ button.ink-mi:active{background:var(--tint)}
 .ink-on .ink-cpop{bottom:auto;top:calc(100% + 8px)}
 .ink-on .ink-tb[data-dock=head] .ink-cpop .ink-sw,.ink-on .ink-tb[data-dock=head] .ink-cpop .ink-sz{width:var(--tap);height:var(--tap)}
 .ink-on .ink-tb[data-dock=head] .ink-cpop .ink-sw::before{width:26px;height:26px}
-@container ink-on (max-width:480px){
+@container ink-on (max-width:510px){
   .ink-on .ink-tb[data-dock=head]>:is(.ink-sws,.ink-szs,.ink-lms),.ink-on-k{display:none}
   .ink-on .ink-cw{display:inline-flex}
 }
 @media (pointer:coarse){
   .ink-on .ink-csw{width:var(--tap);height:var(--tap)}
-  @container ink-on (max-width:700px){
+  @container ink-on (max-width:780px){
     .ink-on .ink-tb[data-dock=head]>:is(.ink-sws,.ink-szs,.ink-lms),.ink-on-k{display:none}
     .ink-on .ink-cw{display:inline-flex}
   }
 }
 /* 320 px, an iPad's narrow split window: no rules between the tools, and the popover in the middle of the row, or it ran off the edge */
 @container ink-on (max-width:374px){
-  .ink-on .ink-tb[data-dock=head]{position:relative;gap:0;padding-inline:0}
+  .ink-on .ink-tb[data-dock=head]{position:relative;flex-wrap:nowrap;max-width:100%;gap:0;padding-inline:0}
   .ink-on .ink-tb[data-dock=head]>hr{display:none}
-  .ink-on .ink-cw{position:static}
+  .ink-on .ink-tb[data-dock=head]>.ink-t{flex:0 1 44px;min-width:0}   /* they share the width: eight of 44px are wider than 320 */
+  .ink-on .ink-tb[data-dock=head]>.ink-cw{position:static;flex:0 1 44px;min-width:0}
+  .ink-on .ink-tb[data-dock=head]>.ink-cw>.ink-csw{width:100%}
 }
 .ink-grip:focus-visible{outline:none;box-shadow:var(--ring)}
 .ink-focus-tb .ink-send{flex:none;height:var(--tap);min-width:72px;margin-left:4px;padding:0 18px;border:0;border-radius:12px;background:var(--ink);color:var(--on-ink);font:inherit;font-size:var(--fs-body);font-weight:var(--w-bold)}

@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import isolate as cleaner   # takes other people and TVs out of a call (isolate() further down is something else: it cleans up a dictated note)
 import study   # the study call's tutor (projects/study-call/DESIGN.md)
 import talk    # live talk: hearing the person while they speak, and stopping for them
+import warm    # keeps the program code in memory between calls
 
 HOME = Path.home()
 MOD = Path(__file__).resolve().parent
@@ -44,6 +45,7 @@ RUN, SESSIONS = HOME / "run", HOME / "sessions"
 SOCK = Path(os.environ.get("PHONE_SOCK") or STATE / "phone.sock")
 VOICE = os.environ.get("PHONE_VOICE", "af_heart")
 BRAIN_MODEL = os.environ.get("PHONE_MODEL", "sonnet")
+BRAIN_EFFORT = os.environ.get("PHONE_EFFORT", "low")   # above low it often thinks before it speaks, and they hear nothing meanwhile; empty: claude's own default
 # A sentence, not a word list: a bare list of terms as the prompt makes Whisper cut speech short ("Hi, there.").
 RING_TTL = 600
 SUMMON_S = int(os.environ.get("PHONE_SUMMON_S", "20"))   # then the person hears "still here"; no copy ever answers a named agent's call
@@ -57,7 +59,8 @@ text-to-speech voice, sentence by sentence, as you write it. So:
 - No markdown, lists, code, file paths, ids, URLs or symbols. Say numbers and names the way you'd say them aloud.
 - Never read out command output. Sum it up in a sentence.
 - Don't announce tool use or add filler ("let me check", "one sec", "sure thing"): run the tool silently, then say what you found.
-- Start with a short first sentence: the person hears it while you think of the rest.
+- Start with a first sentence of two to six words that is already part of the answer: "It's yellow.", "Quarter past ten.", "The stepper, I'd say."
+  They hear it while you write the rest, and a long first sentence is silence to them. No filler, and don't say their question back.
 - The person can cut you off. Then their words come with a note, in [brackets], of how far they heard you. Answer what they said now; pick
   your old point up again only if it still matters. The same goes for a turn that carries on from their last one: answer the two as one.
 - What you hear comes from speech recognition and may have small errors. Read a word that sounds alike by what fits the
@@ -78,6 +81,11 @@ NEW_AGENT = """
 You are agent {name}, a new agent of the Hive, and this call is your first contact with the person. {about}
 Do what they ask, as on any task. When the call ends you get its transcript on the board and can carry on there, so on the call say what
 you'll do and do only the quick part."""
+
+# Said the moment a call opens, in the agent's voice, from sound made when the service started: claude itself takes 1 s to start, and now and
+# then 5 (README, "Saying hello"). The agent gets GREETED as its first message, so it starts and reads its rules while the hello plays.
+HELLO = "Hi, what can I do for you?"
+GREETED = f'''[phone] The person is on the line. You picked up and they are hearing you say: "{HELLO}" Answer this message with only "ok": they don't hear it. What they say comes next.'''
 
 RECEPTION = SPEAK_RULES + """
 You are Hive itself answering the phone: the front desk of the Hive. You can answer questions about what's going on
@@ -366,6 +374,16 @@ def tts_wav(text, voice=None, speed=None):
     with wave.open(b, "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(pcm)
     return b.getvalue()
+
+
+_fixed = {}   # (a line that is always the same, its speed) -> its sound
+
+
+def fixed_sound(text):
+    """(the line as base64 wav, its speed), as Call.sound: made once for each speed."""
+    k = text, get_speed()
+    if k not in _fixed: _fixed[k] = base64.b64encode(tts_wav(text, speed=k[1])).decode()
+    return _fixed[k], k[1]
 
 
 PRE = os.environ.get("PHONE_PRE", "gate+norm")   # which clean-up stt() runs first; eval/eval.py scores the choices
@@ -736,18 +754,15 @@ def fresh_name():
 
 
 def best_login():
-    """The login with the most weekly room (as the starter reads it)."""
-    try: u = json.loads((STATE / "usage.json").read_text())
-    except (OSError, ValueError): u = {}
-    ok = [(v if isinstance(v, (int, float)) else 0, k) for k, v in u.items() if k != "_checked" and (v is None or v < 95)]
-    return str(Path(min(ok)[1]).expanduser()) if ok else os.environ.get("CLAUDE_CONFIG_DIR", str(HOME / ".claude"))
+    """The login with the most weekly room among those a call can use (study.open_logins). Until 2026-12-30 an ordinary call read the
+    weekly number alone, picked a login whose sign-in had ended, and the line dropped after two seconds."""
+    try: return study.study_login()
+    except study.NoLogin: return os.environ.get("CLAUDE_CONFIG_DIR", str(HOME / ".claude"))
 
 
-def login_usage(login):
-    try: u = json.loads((STATE / "usage.json").read_text())
-    except (OSError, ValueError): return 0
-    v = u.get(login) or u.get(login.replace(str(HOME), "~"))
-    return v if isinstance(v, (int, float)) else 0
+def login_shut(login):
+    """A login the starter keeps a number for, and that a call can't use now."""
+    return any(str(Path(k).expanduser()) == login for k in study._state("usage.json") if k != "_checked") and login not in study.open_logins()
 
 
 def copy_session(sid, src, dst):
@@ -767,8 +782,47 @@ def thread_of(name):
 
 CALLS, RINGS = {}, {}
 _glock = threading.Lock()
+ASIDE = os.environ.get("PHONE_ASIDE", "")   # what steps aside during a call. Only where the phone itself and the caller's browser run outside it; a drop-in for hive-phone.service sets it
+_stepped, _stepped_lock = None, threading.Lock()   # None: not known yet, a service that died in a call may have left it aside
+
+
+def aside():
+    """While anybody is on a call, the agents and their jobs (ASIDE) get the processor only when nothing else wants it. This service has ten times
+    their weight already, but with a hundred of them waiting for 20 cores each piece of a sentence still queues behind them. Undone when the last
+    call ends, and at the start. In a thread of its own: systemd takes a moment, and nobody waits for it."""
+    if ASIDE: threading.Thread(target=_aside, daemon=True).start()
+
+
+def _aside():
+    global _stepped
+    with _stepped_lock:
+        want = any(not c.ended for c in list(CALLS.values()))
+        if want == _stepped: return
+        ctl = lambda *a: subprocess.run(["systemctl", "--user", *a], check=True, capture_output=True, timeout=30)
+        try:
+            if want: ctl("set-property", "--runtime", ASIDE, "CPUWeight=idle")
+            else:   # its own file goes, so whatever weight others set for the slice holds again ("CPUWeight=" would pin it at the usual one)
+                f = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / f"systemd/user.control/{ASIDE}.d/50-CPUWeight.conf"
+                if f.exists(): f.unlink(); ctl("daemon-reload")
+            _stepped = want
+        except (OSError, subprocess.SubprocessError) as e: print(f"phone: {ASIDE} {'does not step aside' if want else 'is still aside'}: {type(e).__name__}: {e}", flush=True)
 FIRST_BIT = re.compile(r"(\S.{23,}?(?:[,;:\u2013\u2014]| -))\s+(?=\S)", re.S)   # a turn's first piece may end at a comma: the voice starts that much sooner
 SENT_END = re.compile(r"(?<=[.!?])[\"')\]]?\s+|\n+")
+
+JOIN = "and|but|or|so|because|which|that|who|when|where|while|if|unless|until|although|though"   # a new part of the sentence starts here
+JOIN2 = "with|without|from|for|to|into|onto|by|at|on|in|about|after|before|through|between|under|over|across|around|during|against|than"   # or, second best, here
+LOOSE = re.compile(rf"(?:{JOIN}|{JOIN2}|of|as|the|an?|is|are|was|were|be|been|am|it'?s|i|you|we|they|he|she|it|not|no|very|more|most|less|just|only|my|your|our|their|his|her|its|this|these|those|will|would|can|could|should|may|might|must|do|does|did|have|has|had|need|needs|want|wants|going|able|used|out|up|down|back|such|even|both|either|how|what|why)", re.I)   # a voice never stops after one of these
+LONG, PART = 9, (5, 8)   # words: a first sentence this long is split, after so many of them
+
+def phrase(buf):
+    """Where the first piece of a long sentence without a comma may end, so the voice starts before the sentence is written and made: in front of a
+    word that starts a new part of it. (the piece, the rest) or None. Five words last about as long as the next piece takes to make."""
+    w = list(re.finditer(r"\S+", buf))
+    if len(w) < LONG or "`" in buf or "[" in buf: return None
+    for joins in (JOIN, JOIN2):
+        for k in range(PART[0], min(PART[1], len(w) - 3) + 1):   # the last word may still be growing, and a word or two alone make no piece
+            if re.fullmatch(joins, w[k][0], re.I) and w[k - 1][0].isalpha() and not LOOSE.fullmatch(w[k - 1][0]): return buf[:w[k - 1].end()], buf[w[k].start():]
+    return None
 
 def first_part(text):
     """[its first sentence (or, when it's one sentence, its first part up to a comma), the rest], or [text] when it can't be split."""
@@ -866,13 +920,17 @@ def end_boxed(p):
 class Brain:
     """One claude -p process in stream-json mode. Speaks via call.say(); calls call.turn_done() at each result."""
 
-    def __init__(self, call, name, prompt, resume=None, login=None, first=None, register=None):
+    LATE = 4   # s an open turn gets to stop before new words go in behind it
+
+    def __init__(self, call, name, prompt, resume=None, login=None, first=None, register=None, unheard=False):
         """register: {thread, post} makes this brain an agent of its own (IM-2): a start record in log.jsonl and ~/run/NAME.json once
         claude says its session, an end record when it stops, so `hive who`, the Agents page and a later post to NAME (which resumes
-        this session) all see it. Only for a brain under a fresh name: a copy of an existing agent must not touch that agent's records."""
+        this session) all see it. Only for a brain under a fresh name: a copy of an existing agent must not touch that agent's records.
+        unheard: nothing of its answer to FIRST is spoken (GREETED), and what the person says meanwhile waits for that answer to end."""
         self.call, self.name, self.dead = call, name, False
         self.register, self.reg, self._rlock, self._elock = register, None, threading.Lock(), threading.Lock()
-        self.open, self.drop, self.next, self._slock = 0, False, None, threading.Lock()   # turns it hasn't finished; the open one was cut off; what to send once it has stopped
+        self.unheard, self.born = unheard, time.time()
+        self.open, self.drop, self.next, self._slock = 0, False, [], threading.Lock()   # turns it hasn't finished; the open one was cut off; what to send once it has stopped: [words, they had finished]
         login = login or best_login()
         self.login = login
         if getattr(call, "limited", False): prompt += "\n" + LIMITED_CALL
@@ -880,6 +938,7 @@ class Brain:
         if sb: prompt += sb.NOTE + BOXED_CALL
         argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--model", BRAIN_MODEL, "--dangerously-skip-permissions", "--append-system-prompt", prompt]
+        if BRAIN_EFFORT: argv += ["--effort", BRAIN_EFFORT]
         if resume: argv += ["--resume", resume, "--fork-session"]
         env = {**os.environ, "CLAUDE_CONFIG_DIR": login, "PHONE_CALL": call.id, "HIVE_NAME": name,
                "TMPDIR": os.environ.get("TMPDIR", str(HOME / ".cache/hive-tmp")),
@@ -903,21 +962,33 @@ class Brain:
         self.open += 1
         self._write({"type": "user", "message": {"role": "user", "content": text}})
 
-    def instead(self, text):
-        """Stop the turn it is on, if any, and take TEXT. It is still the same session: it knows what it had said and was doing."""
+    def instead(self, text, sure=True):
+        """Stop the turn it is on, if any, and take TEXT. It is still the same session: it knows what it had said and was doing.
+        sure: they had finished, so hush() doesn't take these words back."""
         with self._slock:
             if self.dead or not self.open: return self.send(text)
-            self.next = f"{self.next}\n{text}" if self.next else text
-            self._cut_turn()
+            self.next.append([text, sure])
+            if not self.unheard: self._cut_turn()   # the unheard turn is over in a moment, and a claude still starting takes no interrupt
         def late(want=self.open):   # it answers in well under a second; if it doesn't, the words go in behind the old turn
             with self._slock:
-                if self.next and self.open == want and not self.dead: t, self.next = self.next, None; self.send(t)
-        threading.Timer(4, late).start()
+                if not self.next or self.open != want or self.dead: return
+                if self.unheard: return self._cut_turn()   # two messages in at once can become one turn, and this one isn't spoken
+                self.send(self._waiting())
+        threading.Timer(self.LATE, late).start()
+
+    def _waiting(self):
+        t, self.next = "\n".join(t for t, _ in self.next), []; return t
+
+    def sure(self):
+        """They had finished after all."""
+        with self._slock: self.next = [[t, True] for t, _ in self.next]
 
     def hush(self):
         """Stop the turn it is on: the person hadn't finished. The rest of their words follow (instead)."""
         with self._slock:
-            if self.open and not self.dead: self.next = None; self._cut_turn()
+            if self.open and not self.dead:
+                self.next = [x for x in self.next if x[1]]
+                if not self.unheard: self._cut_turn()
 
     def _cut_turn(self):
         if self.drop: return   # already stopping
@@ -925,7 +996,8 @@ class Brain:
 
     def speak(self, s):
         s = speakable(s)
-        if not s or self.drop: return False
+        if not s or self.drop or self.unheard: return False
+        self.call.at("first words")
         if self.call.mouth: self.call.mouth.put(s, self)   # ordinary calls: made into sound beside this thread, so the next words keep coming
         else: self.call.say(s, self)
         return True
@@ -950,26 +1022,38 @@ class Brain:
                 ev = m.get("event") or {}
                 if ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
                     buf += ev["delta"].get("text", "")
+                    if not self.drop: self.call.at("agent began")
                     parts = SENT_END.split(buf)
-                    if len(parts) == 1 and not spoke and self.call.mouth and (c := FIRST_BIT.match(buf)): parts = [c[1], buf[c.end():]]
+                    if len(parts) == 1 and not spoke and self.call.mouth:
+                        if c := FIRST_BIT.match(buf): parts = [c[1], buf[c.end():]]
+                        elif c := phrase(buf): parts = list(c)
                     for s in parts[:-1]: spoke = self.speak(s) or spoke
                     buf = parts[-1]
                 elif ev.get("type") == "content_block_start" and (ev.get("content_block") or {}).get("type") == "tool_use":
                     spoke = self.speak(buf) or spoke
                     buf = ""
                     if not spoke: self.call.filler(self)
-                    self.call.thinking(True)
+                    if not self.unheard: self.call.thinking(True)
+                elif ev.get("type") == "content_block_stop" and buf and self.call.mouth:   # this text is complete: a short answer doesn't wait for the turn to close
+                    spoke = self.speak(buf) or spoke
+                    buf = ""
                 elif ev.get("type") == "message_start":
+                    if not self.drop: self.call.at("agent took it")
                     self.call.thinking(False)
+                elif ev.get("type") == "content_block_start" and (ev.get("content_block") or {}).get("type") == "thinking" and not self.drop: self.call.at("thought")
             elif t == "result":
                 spoke = self.speak(buf) or spoke
                 failed = m.get("is_error") and not self.drop and not spoke
+                if self.unheard and not failed: print(f"phone: call {self.call.id}: the agent was ready {time.time() - self.born:.2f}s after it was started", flush=True)
                 with self._slock:
-                    self.open = max(0, self.open - 1); self.drop = False
-                    t, self.next = self.next, None
-                    if t: self.send(t)
+                    self.open = max(0, self.open - 1); self.drop = self.unheard = False
+                    if t := self._waiting(): self.send(t)
                 buf, spoke = "", False
-                if failed and self.call.mouth: self.call.note(f"brain error: {str(m.get('result') or m.get('subtype'))[:200]}"); break   # a login out of room, say: another agent takes the call over
+                if failed and self.call.mouth:   # a login out of room or signed out, say: another agent takes the call over, on another login
+                    why = str(m.get("result") or m.get("subtype"))[:200]
+                    if study._REFUSED.search(why): study.REFUSED[self.login] = time.time() + study.REFUSED_S
+                    self.call.note(f"brain error: {why}")
+                    print(f"phone: call {self.call.id}: the agent on {Path(self.login).name} failed: {why}", flush=True); break
                 if self.call.mouth and not t: self.call.mouth.mark(lambda: self.call.turn_done(self))   # a transfer waits for the last line
                 elif not t: self.call.turn_done(self)
         self.dead = True
@@ -1122,6 +1206,9 @@ class Call:
         self.mouth = self.ear = None   # ordinary calls (talk.py): the agent's lines go out through Mouth, the person's sound comes in through Ear
         self.hushed = False      # the person cut in: the voice waits until it's clear whether that was a turn
         self.on_hold = []        # what they said with nobody on the line yet: whoever picks up gets it
+        self.stopped = None      # when the person stopped talking, in a turn nobody has answered yet (Ear.finish)
+        self.step = {}           # that turn's steps, each at the first time it happened (at): the log says where the wait went
+        self.waits = []          # s from there until the answer's first sound was on its way, for each turn: the call list keeps them
         self.guessed = None      # (brain, note): it has the words of a turn that isn't over yet (guess)
         self.lost = 0            # agents lost during the call (brain_lost)
         self.known = set()       # the agents this call was ever for: a sandboxed one hears nothing of any other call (DoorH)
@@ -1145,6 +1232,9 @@ class Call:
             return [dict(e) for e in self.events[after:]]   # copies: emit() strips old audio while a reply may be encoding
 
     # speech --------------------------------------------------------------
+    def at(self, step):
+        self.step.setdefault(step, time.time())
+
     def study_line(self, text, brain, spoken):
         """A study tutor's line: spoken (TTS, as say) or for the card only."""
         if brain is not self.brain or self.ended: return
@@ -1154,6 +1244,7 @@ class Call:
 
     def sound(self, text):
         """(the line as base64 wav, its speed)"""
+        if text == HELLO: return fixed_sound(text)
         spd = get_speed(); return base64.b64encode(tts_wav(text, speed=spd)).decode(), spd
 
     def say(self, text, brain, again=False, live=None, made=None):
@@ -1185,6 +1276,11 @@ class Call:
                 if audio and (self.study or self.ear and self.ear.want):
                     a = to16k(audio)
                     if a is not None: self.voiced_audio = {k: v for k, v in self.voiced_audio.items() if any(k == s for _, s, _ in self.voiced)} | {starts: a}
+                if self.stopped and audio and not again:
+                    self.waits.append(round(time.time() - self.stopped, 2))
+                    steps = ", ".join(f"{k} {t - self.stopped:.2f}" for k, t in sorted(self.step.items(), key=lambda x: x[1]))
+                    print(f"phone: call {self.id} answered {self.waits[-1]:.2f}s after they stopped, with {len(text.split())} words ({steps})", flush=True)
+                    self.stopped = None
                 self.emit("say", text=text, agent=self.agent, audio=audio, speed=spd, **({"line": starts} if len(bits) > 1 else {}))
                 self.open = starts if len(bits) > 1 else None
                 stops = self.stops   # counted as the first sentence goes out: a cut before that isn't a cut of this line
@@ -1310,7 +1406,8 @@ class Call:
         note = self.guessed[1] if self.guessed else self.quiet_agent(cut)   # a second guess in one turn: the note still stands
         more = "[They hadn't finished, and nobody heard an answer. All they said:]\n" if self.guessed else ""
         self.mouth.clear(); self.guessed = (b, note); self.busy_since = time.time()
-        b.instead(note + more + text); return True
+        self.step = {"words sent": self.busy_since}
+        b.instead(note + more + text, sure=False); return True
 
     def unguess(self):
         """They went on after all."""
@@ -1320,12 +1417,12 @@ class Call:
         """The person's turn, from Ear. The agent stops what it was saying and doing and takes this in. told: it has these words already (guess)."""
         g, self.guessed = self.guessed, None
         if g and told and g[0] is self.brain and not g[0].dead:
-            self.cut, self.hushed = None, False
+            self.cut, self.hushed = None, False; g[0].sure()
             self.lines.append(("person", text)); self.last = time.time(); self.partial = ""; self.emit("heard", text=text)
             if g[0].open or self.mouth.busy(): self.busy_since = time.time()
             return
         note = g[1] + "[They hadn't finished, and nobody heard an answer. All they said:]\n" if g else self.quiet_agent(cut)
-        if g: self.mouth.clear()
+        if g: g[0].hush(); self.mouth.clear()
         self.cut, self.hushed = None, False
         self.heard(text, note=note)
 
@@ -1344,6 +1441,7 @@ class Call:
         if self.lost > 2 or self.ended: return False
         said = "\n".join(f"{'person' if s == 'person' else 'you'}: {t}" for s, t in self.lines[-30:] if s != "system")
         self.busy_since = None
+        if not self.lines or self.greeted(): self.pick_up(); return True   # nothing was said yet: the call just starts again
         self.pick_up(so_far=f"The line to the agent on this call just dropped and you take it over. The call so far:\n{said}\n",
                      first="[phone] You're on the line now. If the person's last words weren't answered, answer them; else say in a few words that you're back.")
         return True
@@ -1364,6 +1462,7 @@ class Call:
                 if not b or b.dead or b is self.leaving: self.on_hold.append(text); return
             if not note: self.mouth.clear()   # typed, or a whole turn from a phone line or an older page
             if not isinstance(b, AgentLine): self.busy_since = time.time()
+            self.step = {"words sent": time.time()}
             return b.instead(note + text)
         if self.brain and not self.brain.dead and self.state != "hold":
             if not isinstance(self.brain, AgentLine): self.busy_since = time.time()  # the agent's own turn isn't ours to wait on
@@ -1418,9 +1517,14 @@ class Call:
         elif to.lower() in RECEPTION_NAMES: self.brain = self.start_brain(lambda: brain_for(self, "Hive", "[phone] The person was put back through to you, the front desk. Pick up in a few words."))
         else: self.summon(to, f"put through by {old.name if old and old.name != 'phone' else 'the front desk'}: {why or 'no reason given'}")
 
+    def greeted(self):
+        """The hello was the last thing said."""
+        return [t for s, t in self.lines if s != "system"][-1:] == [HELLO]
+
     def pick_up(self, so_far="", first=None):
         """A new agent of the call's own answers, at once: on the call's thread, or on a thread opened for it. It is an agent like any other
-        (Brain's register): it shows in `hive who`, and a post to it after the call wakes it with this call in its memory."""
+        (Brain's register): it shows in `hive who`, and a post to it after the call wakes it with this call in its memory.
+        The hello doesn't wait for it (HELLO), unless there is something to answer already: words said on hold, or a call taken over (first)."""
         self.agent = name = fresh_name(); self.summoned = None; soon = None
         reg = None if self.quiet and not self.limited else {"post": f"phone call {self.id}"}
         about = so_far + (f"They called thread {self.thread}. " if self.thread else "They called without naming a thread or an agent. ")
@@ -1434,15 +1538,22 @@ class Call:
             if self.limited: opened()   # its record says whose words it carries: complete before it starts
             else: reg["thread_soon"] = soon; threading.Thread(target=opened, daemon=True).start()
         if reg is not None: reg.setdefault("thread", self.thread)
-        first = first or "[phone] The person is on the line. Say hi in a few words and ask what they need."
-        b = self.start_brain(lambda: Brain(self, name, SPEAK_RULES + NEW_AGENT.format(name=name, about=about), first=first, register=reg))
+        hello = not first and not self.on_hold
+        first = GREETED if hello else first or "[phone] The person is on the line. Say hi in a few words and answer what they said."
+        b = self.start_brain(lambda: Brain(self, name, SPEAK_RULES + NEW_AGENT.format(name=name, about=about), first=first, register=reg, unheard=hello))
+        if b and hello and not self.greeted(): self.mouth.put(HELLO, b) if self.mouth else self.say(HELLO, b)
         self.pass_on(b)
         return b
 
     def pass_on(self, b):
         """What the person said while nobody was there."""
         with self.cv: said, self.on_hold = self.on_hold, []
-        if b and said: b.instead(" ".join(said)) if isinstance(b, AgentLine) else b.send("[said before you picked up] " + " ".join(said))
+        if not b or not said: return
+        if isinstance(b, AgentLine): return b.instead(" ".join(said))
+        if getattr(b, "unheard", False):   # they spoke as it was being started: that is answered, not greeted
+            if self.mouth: self.mouth.clear()
+            return b.instead("[said before you picked up] " + " ".join(said))
+        b.send("[said before you picked up] " + " ".join(said))
 
     def open_thread(self, name):
         try: r = subprocess.run(["hive", "post", "--as", "phone"], input=f"A phone call. `{name}` picked up; the transcript follows when it ends.", text=True, timeout=30, capture_output=True, env=self.post_env())
@@ -1566,7 +1677,7 @@ class Call:
 
     def end(self, why="hung up"):
         if self.ended: return
-        self.ended, self.state = True, "ended"
+        self.ended, self.state = True, "ended"; aside()
         self.emit("end", why=why)
         if self.ear: self.ear.close(); print(f"phone: call {self.id} ended ({why}): {self.ear.came_in()}", flush=True)
         if self.brain: threading.Thread(target=self.brain.stop, daemon=True).start()
@@ -1577,7 +1688,7 @@ class Call:
         study calls: what a student says to the tutor goes to its thread only, never a list any sign-in can open (DESIGN 6)."""
         if self.quiet or self.study: return
         ls = [[s, t] for s, t in self.lines if s != "system"][-200:]
-        rec = {"id": self.id, "agent": self.agent, "thread": self.thread, "started": self.started, "ended": time.time(), "lines": ls}
+        rec = {"id": self.id, "agent": self.agent, "thread": self.thread, "started": self.started, "ended": time.time(), "lines": ls, "waits": self.waits}
         try:
             f = Path.home() / ".hive" / "phone-calls.jsonl"
             with open(f, "a") as fh: fh.write(json.dumps(rec) + "\n")
@@ -1623,7 +1734,7 @@ def brain_for(call, name, first):
     prompt = SPEAK_RULES + f"\nYou are agent {name}, on the phone with the person. This is a copy of your session; the original you keeps running. Things you agree to do, do now during the call or post to your thread before it ends."
     if st and st.get("harness", "claude-code") == "claude-code":
         login = str(Path(st.get("login") or best_login()).expanduser())
-        if login_usage(login) >= 95:
+        if login_shut(login):
             to = best_login()
             if copy_session(st["session"], login, to): login = to
         return Brain(call, name, prompt, resume=st["session"], login=login, first=first)
@@ -1637,6 +1748,7 @@ def start_call(ring_id=None, to=None, quiet=False, thread=None, limited=False, e
     ring = RINGS.pop(ring_id, None) if ring_id else None
     c = Call(ring=ring); c.quiet = bool(quiet); c.limited = bool(limited)
     with _glock: CALLS[c.id] = c
+    aside(); warm.now()
     if to and to.lower() in RECEPTION_NAMES: to = None
     c.state = "talking"; c.listen_live(ear)
     c.emit("connected", agent=(ring or {}).get("from") or to or ("a new agent" if thread else "Hive"))
@@ -1679,6 +1791,7 @@ def start_study(quiet=False, thread=None):
     with _glock:
         older = [o for o in CALLS.values() if o.study and not o.ended]
         CALLS[c.id] = c
+    aside(); warm.now()
     for o in older: o.end("a new study call started")   # one live tutor at a time: a second tab or a lost page doesn't keep one running
     if thread: threading.Thread(target=chat_watch, args=(c, thread), daemon=True).start()   # read beside the call: the tutor gets it with its next look
     c.state = "talking"
@@ -1694,7 +1807,7 @@ STUDY_UNPOLLED_S = 90   # a study page polls events every 25 s at most; past thi
 def reaper():
     while True:
         time.sleep(15)
-        reap(time.time())
+        reap(time.time()); aside()   # tried again here if systemd was busy
         _trim(time.time())
 
 
@@ -1964,8 +2077,9 @@ class H(BaseHTTPRequestHandler):
 
 
 def serve():
-    t0 = time.time(); models(); talk.load(); cleaner.load(); print(f"phone: models ready in {time.time() - t0:.1f}s, listening on {SOCK}", flush=True)
-    threading.Thread(target=reaper, daemon=True).start()
+    t0 = time.time(); models(); talk.load(); cleaner.load(); fixed_sound(HELLO); print(f"phone: models ready in {time.time() - t0:.1f}s, listening on {SOCK}", flush=True)
+    aside(); threading.Thread(target=reaper, daemon=True).start()
+    warm.start(lambda: any(not c.ended for c in list(CALLS.values())))
     threading.Thread(target=first_sample, daemon=True).start()
     try: import telnyx   # the optional real phone line: only where telnyx.py is installed beside this file
     except ImportError: telnyx = None

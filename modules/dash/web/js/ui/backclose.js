@@ -131,7 +131,7 @@ function panelBack() {
       });
       return;
     }
-    if (open && !pvParam() && !(e.state && e.state[PV])) {
+    if (open && !pvParam() && !(e.state && (e.state[PV] || e.state.h2at))) {   // h2at: back at the link of a jump in the chat (views/comms.js), which is no Back out of the panel
       byBack = true;
       import("./preview.js").then(m => { m.closePreview(); if (document.body.hasAttribute("data-pv")) byBack = false; });   // unsaved text it asked about and kept
     } else if (!open && pvParam() && e.state && e.state[PV]) import("./preview.js").then(m => m.fromAddress());   // Forward, or Back onto a page whose panel a later page closed: the address and the screen agree

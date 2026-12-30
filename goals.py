@@ -880,6 +880,11 @@ def card_flags(thread, run=None):
 RUNG_FIRST = ("Run its check first. If it passes and what the rung asks for is there, tick it with the check's output and take the next rung; a check that passes with the work missing is a bad check, so fix the check and do the rung. "
               "Otherwise land real work, then run the check again.")
 
+def went_live(row):
+    """What last went live from this goal and when (shipped.py, which imports this file): a fact for a round that has to write its own rungs. "" if it can't be looked up."""
+    try: sys.path.insert(0, str(Path(__file__).parent)); import shipped; return shipped.line(row)
+    except Exception: return ""
+
 def brief(row):
     """The brief a keeper round posts for one focus. Every clause is here because a thin hand-written brief produced the 'nothing changed' rounds."""
     big = capped(row.get("thread"), row.get("last_worker")) if row.get("last_worker") else 0
@@ -921,7 +926,8 @@ def brief(row):
     pd = row.get("person_d")
     reader = (f"\n\n**The person posts in this thread** (last {pd:.0f} d ago), so they read your result post. Open it with one plain sentence on where the whole work stands and what is left, by when if a day is known, before any rung words; "
               "write the rest for them too: no bare rung ids, reminder ids or `Measure now` without saying what it means.") if isinstance(pd, (int, float)) and pd <= READER_D else ""
-    return head + rung + fresh + last_nothing(to, row.get("thread")) + card_flags(row.get("thread")) + nocont + reader + """
+    went = "" if row.get("rung") else went_live(row)   # 12-26 panel, R7-2 (abf25): the round picks what to do next, and nothing told it what last reached anyone
+    return head + rung + went + fresh + last_nothing(to, row.get("thread")) + card_flags(row.get("thread")) + nocont + reader + """
 
 Rules for the round:
 - Read the last 5 posts of this thread for context, not for a conclusion. Earlier posts here may say nothing is left: that was a check-in, not a finding. "Nothing changed" is not a result, and you are not here to re-check the state.

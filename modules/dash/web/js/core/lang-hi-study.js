@@ -41,6 +41,7 @@ export default {
   "That question didn't get through. Please ask it again.": "यह सवाल नहीं पहुँचा। कृपया इसे फिर से पूछें।",
   "The call isn't on yet": "कॉल अभी शुरू नहीं हुई",
   "Asked something? Tap Look now to send it.": "कुछ पूछा? भेजने के लिए अभी देखें दबाएँ।",
+  "Asked something? Ask again, then tap Look now.": "कुछ पूछा? फिर से पूछें, फिर अभी देखें दबाएँ।",
   "Type to the tutor": "ट्यूटर को लिखें",
   "What you and the tutor said": "आपने और ट्यूटर ने क्या कहा",
 };

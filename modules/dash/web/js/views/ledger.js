@@ -4,6 +4,7 @@
 // and they're merged with the events here. The newest N of both together are within the newest N of each, so asking for N is enough.
 import { h, tr } from "../core/dom.js";
 import { S, jget } from "../core/store.js";
+import { inRest, wordsBusy } from "../core/oldtext.js";
 import { clock, dayName, fenceWords, mdPlain, plural, short } from "../core/format.js";
 import { exact } from "../ui/when.js";
 import { metrics } from "../templates.js";
@@ -66,8 +67,8 @@ export function row(r, i, fresh) {
 }
 
 function rows() {
-  const words = L.q.toLowerCase().split(/\s+/).filter(Boolean), found = [];
-  S.ledger.forEach((r, i) => { if ((L.kind === "all" || r.kind === L.kind) && words.every(w => r.lc.includes(w))) found.push([r, i]); });
+  const words = L.q.toLowerCase().split(/\s+/).filter(Boolean), found = []; wordsBusy(words);
+  S.ledger.forEach((r, i) => { if ((L.kind === "all" || r.kind === L.kind) && words.every(w => r.lc.includes(w) || r.post && inRest(r.post, w))) found.push([r, i]); });
   if (wantSteps()) for (const r of ST.rows) found.push([r, -1]);
   found.sort((a, b) => b[0].t - a[0].t);
   L.count = found.length - (wantSteps() ? ST.rows.length - ST.total : 0);

@@ -11,7 +11,7 @@
 import { tr } from "../core/dom.js";
 import { icon } from "./icons.js";
 import { ago } from "../core/format.js";
-import { startCall, end, onCallEvent, callInfo, callUrl, setMuted, hush, tapSend, phoneReady, inCall } from "./phone.js";
+import { startCall, end, onCallEvent, callInfo, callUrl, setMuted, hush, tapSend, lineCame, phoneReady, inCall } from "./phone.js";
 import { mathScan } from "../rich/mathscan.js";
 import "../rich/math.js";   // registers the "tex" kind of rc-lazy (KaTeX, loaded the first time a formula shows)
 
@@ -73,19 +73,20 @@ function build(thread) {
   card.append(head, text, tip);
   const rail = el("div", "st-rail"); rail.setAttribute("aria-label", tr("Frames the tutor marked"));
   const bar = el("div", "st-bar");
-  const look = ibtn("st-b", icon("eye"), tr("Look now"), () => { if (V.asking || Date.now() - V.lastLook < T.lookGap) return; V.lastLook = Date.now(); lookNow(); });   // a double tap is one look
+  const look = ibtn("st-b", icon("eye"), tr("Look now"), () => { if (V.asking || Date.now() - V.lastLook < (V.bare && V.sends ? 1000 : T.lookGap)) return; V.lastLook = Date.now(); lookNow(); });   // a double tap is one look. After a tap that had only the picture to send, they may ask again and tap at once
   // five buttons at 390: "Look now" wrapped onto two lines, so the bar's words sat at different heights; a phone says "Look" (design pass 1218 #9)
   look.setAttribute("aria-label", tr("Look now"));
-  const thin = matchMedia("(max-width:420px)"), lookWord = () => { look.lastChild.textContent = thin.matches && tr("Look now") === "Look now" ? tr("Look") : tr("Look now"); const said = tr("Asked something? Tap Look now to send it."), shown = said.replace("Look now", look.lastChild.textContent); tip.textContent = shown; };   // "Look" is a noun in the languages' lists (a page's look), so only English shortens
+  const thin = matchMedia("(max-width:420px)"), lookWord = () => { look.lastChild.textContent = thin.matches && tr("Look now") === "Look now" ? tr("Look") : tr("Look now"); const said = tip.dataset.late ? tr("Asked something? Ask again, then tap Look now.") : tr("Asked something? Tap Look now to send it."), shown = said.replace("Look now", look.lastChild.textContent); tip.textContent = shown; };   // "Look" is a noun in the languages' lists (a page's look), so only English shortens
   lookWord(); thin.addEventListener("change", lookWord);
   const mute = ibtn("st-b", icon("mic"), tr("Mute"), () => { const on = !callInfo().muted; setMuted(on); root.toggleAttribute("data-muted", on); mute.setAttribute("aria-pressed", String(on)); mute.lastChild.textContent = on ? tr("Unmute") : tr("Mute"); });
-  mute.setAttribute("aria-pressed", "false");
+  mute.setAttribute("aria-pressed", "false"); mute.lastChild.classList.add("st-hold"); mute.lastChild.dataset.w = tr("Unmute");   // a phone keeps room for the longer word, so muting moves nothing
   const cam = ibtn("st-b", camIcon(), tr("Camera"), () => (V.menu.hidden || V.menu.dataset.for !== "cam") ? camMenu() : closeMenu());
   cam.setAttribute("aria-haspopup", "menu"); cam.setAttribute("aria-expanded", "false");
   const chat = ibtn("st-b", icon("chat"), tr("Chat"), () => chatOpen(V.hist.hidden, true));   // person, 2026-12-17: bring up the chat to type to the tutor
   chat.setAttribute("aria-pressed", "false");
   const stop = btn("st-b st-end", tr("End"), () => close());
-  bar.append(look, mute, cam, chat, stop);
+  const pair = el("div", "st-bar-g"), rest = el("div", "st-bar-g"); pair.append(look, mute); rest.append(cam, chat, stop);   // on a phone the bar breaks here, and only here, when a language's words don't fit one row
+  bar.append(pair, rest);
   const frame = el("div", "st-frame");   // the framing step: the advice and Cancel / Start, in the bar's row (the board is never covered)
   const advice = el("p", "st-advice"); advice.setAttribute("role", "status");
   const adviceT = el("span", "st-adv-t", tr("Starting the camera…"));
@@ -286,7 +287,8 @@ function onEvent(e) {
   else if (k === "say" && e.more) {}   // the second sound of a line that is on the card already
   else if (k === "say" || k === "card") remark(e.text, k === "card");
   else if (k === "heard") { if (!e.typed) tipGone(); heard(e); }
-  else if (k === "nobody") { if (V.phase === "live" && !V.tipUsed) { V.tipUsed = true; V.tip.hidden = false; } }   // phone.js, unmet: someone talked and it didn't find the person
+  else if (k === "nobody") { if (V.phase === "live" && !V.tipUsed) { V.tipUsed = true; V.tip.hidden = false; lineCame(); } }   // phone.js, unmet: someone talked and it didn't find the person
+  else if (k === "sends") { V.sends = e.on; if (e.on && !e.stale) delete V.tip.dataset.late; else V.tip.dataset.late = "1"; V.lookWord(); }   // phone.js, canSend: 10 s after a question its sound is gone, and a tap sends only the picture. stale: others have talked on for so long that a tap doesn't reach the question any more
   else if (k === "tapped") { V.tipUsed = true; tipGone(); }   // they sent their words with a tap: they know
   else if (k === "mark") mark(e);
   else if (k === "show") show(e);
@@ -416,7 +418,7 @@ async function postFrame(n, why, blob) {
  *  With no words, or none within T.tapWait, it looks at the same picture unasked. Words that come after that still go in, as an ordinary question. */
 async function lookNow() {
   const said = tapSend(T.tapWait);   // null: nothing was said, or the mic is off
-  if (!said) return sendFrame("look");
+  V.bare = !said; if (!said) return sendFrame("look");
   const v = V, pic = sendFrame("keep"); v.asking = true;
   const heard = await Promise.race([said, new Promise(f => setTimeout(f, T.tapWait, false))]);
   v.asking = false; if (heard) return;

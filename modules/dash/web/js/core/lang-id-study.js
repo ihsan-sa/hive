@@ -41,6 +41,7 @@ export default {
   "That question didn't get through. Please ask it again.": "Pertanyaan itu tidak terkirim. Silakan tanyakan lagi.",
   "The call isn't on yet": "Panggilan belum dimulai",
   "Asked something? Tap Look now to send it.": "Tadi bertanya? Tekan Lihat sekarang untuk mengirimnya.",
+  "Asked something? Ask again, then tap Look now.": "Tadi bertanya? Tanyakan lagi, lalu tekan Lihat sekarang.",
   "Type to the tutor": "Ketik untuk tutor",
   "What you and the tutor said": "Yang kamu dan tutor katakan",
 };

@@ -21,6 +21,7 @@ import { machineLine, SIDE_THREAD, SPAWN_WORDS, agentCard, modelName, liveHelper
 import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money, weekday, monthDay } from "../core/format.js";
 import { href, threadHref, postHref, chatAddress, go, parse } from "../core/router.js";
 import { yoursSearch, yoursText, personLastAt } from "../core/yours.js";
+import { fillThread, threadFilling, fillIds, inRest, wordsBusy, wordsBad, wordsAgain, textVer } from "../core/oldtext.js";
 import { tier, status } from "../core/status.js";
 import { askTier, askStop, stopNow, stopButton } from "../actions.js";
 import { seen, unreadIn, markRead, onInbox, IB } from "../core/inbox.js";
@@ -133,10 +134,12 @@ const C = { laN: null, laP: null, view: (() => { try { const v = localStorage.ge
 /** A change to a conversation (pin, star, archive) is shown at once; when the server refuses it the list goes back, and this says why for a few seconds. */
 // a failed action's line, in the reader's words: h() only swaps whole strings, so the lead and the reason are swapped one by one
 const oops = (lead, e) => tr(lead) + " " + tr(String((e && e.message) || e || "the server didn't answer")) + ".";
+// An export holds every message in full, or says why it didn't start.
+const allText = (th, ctx, go) => fillThread(th).then(ok => { if (ok) go(); else { C.pdf = ""; C.err = "Older messages didn't load."; ctx.update(); } });
 const errLine = ctx => C.err ? h("p", { class: "fmsg cm-err", "data-tone": "bad", role: "alert", "data-key": "err" }, C.err, " ", button("Close", () => { C.err = ""; ctx.update(); }, { size: "s", kind: "quiet" })) : null;
 // Export as PDF ends in the browser's own print window. Some browsers never open one, so the page says what to do and offers a file.
 const pdfLine = (th, ctx) => { const shut = () => { C.pdf = ""; ctx.update(); };
-  return th && C.pdf === th && !C.err ? h("p", { class: "fmsg cm-err", role: "status", "data-key": "pdf" }, h("span", null, "Save it as a PDF from the print window. No window?"), button("Download as text", () => { downloadMarkdown(th); shut(); }, { size: "s" }), button("Close", shut, { size: "s", kind: "quiet" })) : null; };
+  return th && C.pdf === th && !C.err ? h("p", { class: "fmsg cm-err", role: "status", "data-key": "pdf" }, h("span", null, "Save it as a PDF from the print window. No window?"), button("Download as text", () => { shut(); allText(th, L.ctx, () => downloadMarkdown(th)); }, { size: "s" }), button("Close", shut, { size: "s", kind: "quiet" })) : null; };
 // Where it shows: over the chat when one is open, where it is seen (a phone and a narrow window show the chat alone, and look A's list slides away), else under the list.
 const errOver = c => lookA() || !!c.thread;
 const tryMeta = (th, patch, ctx) => setMeta(th, patch).catch(e => { C.err = oops("Couldn't save that:", e); ctx.update(); });   // the error stays until its Close: no clock (WCAG 2.2.1)
@@ -174,7 +177,7 @@ function typed(v, ctx) {
 /** What a search looks through in a post: its text, author and attachment names. */
 const hay = p => (p.lc ??= [p.text, p.from, ...(p.files || []).map(f => f.name)].join(" ").toLowerCase());
 /** A word of a search found in a post: tag:x matches its tags (tag:focus:site that tag, tag:site that id under any kind, as the board search command does); any other word its hay. */
-const hit = (p, w) => (w.startsWith("tag:") && w.length > 4 ? (p.tags || []).some(t => (w.includes(":", 4) ? t.toLowerCase() === w.slice(4) : t.toLowerCase().split(":").slice(1).join(":") === w.slice(4))) : hay(p).includes(w));
+const hit = (p, w) => (w.startsWith("tag:") && w.length > 4 ? (p.tags || []).some(t => (w.includes(":", 4) ? t.toLowerCase() === w.slice(4) : t.toLowerCase().split(":").slice(1).join(":") === w.slice(4))) : hay(p).includes(w) || inRest(p, w));
 
 // What to show: any of For you, Updates and Agent comms, as a mask of SHOW bits. Kept in this browser. Searching ignores it, so a hidden message can still be found.
 // The stored number also carries COMMS_NEW while Agent comms has never been on in this browser (C.commsNew): it once hid the chip (E10); since
@@ -286,9 +289,10 @@ function refresh(c) {
   const src = c.thread ? (S.threads.get(c.thread) || { posts: NONE }).posts : c.home || c.focus != null || c.place ? NONE : S.posts;
   // With For you on, a run ending can promote a post already in the list, so the list is redone then. That must not move someone who has scrolled up.
   L.th = c.thread || null; if (c.thread && L.ctx) loadShown(c.thread, L.ctx);
+  if (c.thread) fillThread(c.thread);
   const mask = maskFor(c), ended = mask & SHOW.you ? endedRuns() : 0, every = !!c.thread && showAll(c.thread), q = words(C.q).length ? C.q : "", base = [c.arg, q, mask, every].join("\0"), match = matcher(c, mask);
   const evAll = c.thread && !q ? threadEvents(c.thread) : [], evs = evAll.filter(e => !e.said);
-  const key = base + "\0" + ended + "\0" + evAll.filter(e => e.said).map(e => e.key).join(" ");   // a run that carries on brings its row in at its own time: the list is built again
+  const key = base + "\0" + ended + "\0" + evAll.filter(e => e.said).map(e => e.key).join(" ") + "\0" + textVer();   // a run that carries on brings its row in at its own time: the list is built again
   // In one conversation, what the Show setting hides is kept in its place, to draw as one line per run (foldRow), not left out
   // (a machine's line to an agent is left out until Show every message: machineLine)
   const inAll = c.thread && c.thread !== SIDE_THREAD && mask !== SHOW.ALL && !words(C.q).length ? matcher(c, SHOW.ALL) : null, fold = inAll && (p => inAll(p) && (every || !machineLine(p)));
@@ -506,6 +510,11 @@ const verOpts = p => ({ ver: V.info.get(p.id) || null, canEdit: V.edit === p.id,
 const pagesOn = () => L.th && app() && !C.q.trim();
 function pagesOf(all) { if (pagesOn()) chatPages(L.th, all); }
 const pageRows = items => (pagesOn() ? chatView(L.th, () => rows(items)) : rows(items));
+// The message an app's note is about, when something else was said between them; null when the note stands right under it.
+function noteOf(items, i) {
+  const id = items[i].reply_to, k = items.slice(0, i).findLastIndex(q => !q.ev && !(isAppNote(q) && q.reply_to === id));
+  return !id || k < 0 || items[k].id === id ? null : items.slice(0, k).findLast(q => q.id === id) || null;
+}
 function rows(items) {
   const out = [];
   let openTo = -1, openRun = null;   // the end of a run of hidden messages opened in place: drawn one by one, then a Show less under it
@@ -521,7 +530,7 @@ function rows(items) {
     if (p.ev) { out.push(evRow(p)); L.prev = null; continue; }
     const sh = shownOf(p);
     if (sh && sh.show === "hidden") continue;
-    if (S.app.app && !L.opts.showThread && isAppNote(p)) { out.push(message(p, L.opts)); continue; }   // a line of the message above it: your next message still joins that one
+    if (S.app.app && !L.opts.showThread && isAppNote(p)) { out.push(message(p, { ...L.opts, noteOf: noteOf(items, i) })); continue; }   // a line of the message above it: your next message still joins that one
     if (i > openTo && L.fold.has(p.id) && !showAll(L.th)) {
       const run = foldRun(items, i, d), open = FOLD_OPEN.has(p.id) || run.some(q => FOLD_WANT.has(q.id));
       out.push(foldRow(run, open)); L.prev = null;
@@ -614,7 +623,7 @@ function paint(box, ctx) {
     ...(q ? [h("div", { class: "cm-qbar", role: "status" }, h("span", null, `${plural(L.all.length, "match", "matches")} for “${short(q, 40)}”`),
       button("Clear search", () => { C.q = ""; C.find = false; ctx.update(); }, { size: "s", kind: "quiet", icon: "close" }))] : []),
     ...(older ? [h("div", { class: "cm-older" }, button(`Show older (${older} more)`, () => { C.limit += STEP; L.rebuild = true; L.keep = true; ctx.update(); }, { size: "s" }))] : []),
-    ...(shown.length && shownHeld(shown) ? [h("div", { class: "empty cm-held", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…")]
+    ...(shown.length && (shownHeld(shown) || L.th && threadFilling(L.th) && shown.some(p => p.cut)) ? [h("div", { class: "empty cm-held", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…")]
       : shown.length ? [...pageRows(shown), ...(L.opts.showThread ? [] : [...helperFolds(shown.at(-1).th, Infinity, L.helpers, L.opts), ...helperResults(shown.at(-1).th, Infinity, L.helperRes)])] : [!S.history && !S.offline && !C.q ? h("div", { class: "empty", "data-kind": "loading", role: "status", "aria-busy": "true" }, "Loading the conversation…") : empty(postsMissing() && (C.q || !L.src.length || simpleOn()) ? PART : C.q ? (S.history || S.offline ? "No messages match." : "Nothing yet, still loading older messages") : L.src.length && !simpleOn() ? (app() ? "Nothing here for you yet. The rest is agents talking among themselves: Show hidden, in the title's menu, shows it." : "Nothing here with what Show has on. Turn on Agent comms to see all the messages.") : "No messages yet.")]),
     out, drafts, L.jump]);
   const at = k => box.querySelector(`:scope > [data-key="${k}"]`);
@@ -659,8 +668,26 @@ function flash(box, el) {
   L.stuck = atEnd(box);
   el.setAttribute("data-flash", ""); el.setAttribute("data-hl", ""); setTimeout(() => el.removeAttribute("data-flash"), 1800); setTimeout(() => el.removeAttribute("data-hl"), 2400);
 }
+/** Back after a jump lands where the link was pressed (R-1230-back). A jump pressed in the chat writes the reader's place, the first row in view and
+ * how far down it is, into the browser's entry for this page; the popstate below reads it when Back comes to that entry. It is read once: the chat
+ * left again from that entry, without a jump, opens at its end as ever. Another page's jump, or one from a menu (its entry is
+ * ui/backclose.js's, which Back skips), writes nothing. */
+const keepPlace = () => {
+  const b = L.box, st = history.state, at = b && b.isConnected && L.th && parse().id === "comms" && !(st && st.h2back) ? readAt(b) : null;
+  if (at) history.replaceState({ ...st, h2at: [L.th, at[0], Math.round(at[1] - b.getBoundingClientRect().top)] }, "");
+  return !!at;
+};
+addEventListener("popstate", e => {
+  const at = e.state && e.state.h2at; if (!at || parse().id !== "comms") return;
+  const { h2at, ...rest } = e.state; history.replaceState(Object.keys(rest).length ? rest : null, "");
+  const el = L.box && L.box.isConnected && L.th === at[0] && L.box.querySelector(`:scope > [data-key="${CSS.escape(at[1])}"]`);
+  if (el) return settle(L.box, at);
+  L.jumpTo = at[1]; L.placeAt = at; L.wantTh = at[0]; L.wantAt = performance.now();   // the chat isn't up yet, or is drawn less far back: paint() goes there
+  if (L.th === at[0] && L.ctx) { L.rebuild = true; queueMicrotask(L.ctx.update); }
+});
+const settle = (box, at) => { unpin(); putBack(box, [at[1], box.getBoundingClientRect().top + at[2]]); L.stuck = atEnd(box); };
 const jumpTo = (id, link) => {
-  const p = S.byId[id], box = L.box;
+  const p = S.byId[id], box = L.box; L.placeAt = null;
   // from a link to one message (app.js route(), which opens the conversation itself): paint() goes to it, once the older messages are in if it is one of those
   L.wantTh = link || null; L.wantAt = performance.now();
   if (link && (!p || !box || !box.isConnected || L.th !== link || p.th !== link)) {
@@ -674,10 +701,13 @@ const jumpTo = (id, link) => {
   const there = btwParent(p.th) && document.querySelector(`.sc-log [data-key="${CSS.escape(id)}"]`);
   if (there) { there.scrollIntoView({ block: "center" }); there.setAttribute("data-flash", ""); there.setAttribute("data-hl", ""); setTimeout(() => { there.removeAttribute("data-flash"); there.removeAttribute("data-hl"); }, 1800); return; }
   // from another page (Yours), or another conversation: open the post's conversation first; paint() finishes the jump
-  if (!box || parse().id !== "comms" || !box.isConnected || (L.opts && conversation(L.ctx && L.ctx.arg).thread !== p.th)) { L.jumpTo = id; return go("comms", p.th); }
-  const el = box.querySelector(`[data-key="${CSS.escape(id)}"]`);
+  if (!box || parse().id !== "comms" || !box.isConnected || (L.opts && conversation(L.ctx && L.ctx.arg).thread !== p.th)) { keepPlace(); L.jumpTo = id; return go("comms", p.th); }
+  const el = box.querySelector(`[data-key="${CSS.escape(id)}"]`), i = L.all.indexOf(p);
+  // a jump inside the chat that leaves the screen is a step of its own, so Back returns to the link and not to the chat before
+  const r = el && el.getBoundingClientRect(), b = box.getBoundingClientRect();
+  // (with a file open beside it, the step on top is the file's: Back closes the file, as ever)
+  if (!link && !(history.state && history.state.h2pv) && (r ? r.bottom < b.top || r.top > b.bottom : i >= 0) && keepPlace()) history.pushState(null, "", location.href);
   if (el) return flash(box, el);
-  const i = L.all.indexOf(p);
   if (L.fold.has(id)) FOLD_WANT.add(id);   // folded into a line: its run opens
   if (i < 0) { if (showMask() === SHOW.ALL || !L.src.includes(p)) return; L.jumpTo = id; return setShow(SHOW.ALL, L.ctx); }   // a reply quoting a message this setting hides
   C.limit = L.all.length - i + 20; L.rebuild = true; L.jumpTo = id; L.ctx.update();
@@ -808,8 +838,8 @@ function sync(c, ctx) {
       // was: whether the pen was on, when frame() asks before it draws the pen strip
       const onScroll = L.onScroll = was => {
         if (L.box !== box) return;
-        seen();
-        if (swiping()) L.swipe = performance.now();   // a scroll under the finger, or the glide after it
+        const on = gliding(); seen();
+        if (on) L.swipe = performance.now();   // a scroll under the finger, or the glide after it
         const end = atEnd(box); if (end) L.endTop = box.scrollTop;
         L.stuck = end || (L.stuck && !(performance.now() - L.hand < 1000) && !swiping());   // only the reader unsticks it: a scroll the browser makes when a message reflows late (a chart, code) keeps the end; a swipe off it does, however long the finger rested first
         // Counts as at its end and isn't: Find in the browser scrolled it, with no hand on it. Where it stands is kept for the pen coming on (the resize below)
@@ -828,6 +858,8 @@ function sync(c, ctx) {
       };
       const seen = () => { L.st = box.scrollTop; L.sh = box.scrollHeight; };   // where the list stood at the last scroll event or change of size
       seen();
+      // One slow frame (a busy iPad) is not the end of a glide: the list stands where nothing here put it, within a second of the last scroll
+      const gliding = () => swiping() || (box.scrollTop !== L.st && performance.now() - L.swipe < 1000);
       box.addEventListener("scroll", () => onScroll(), { passive: true });
       for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, () => { L.hand = performance.now(); L.glide?.finish(); }, { passive: true });
       // A swipe on an iPad (the person, 12121943ae1e, H4: "chats in h4 keep jimping"): iOS stops a swipe and throws the list back when the
@@ -865,7 +897,7 @@ function sync(c, ctx) {
         if (by && L.away && L.stuck && penOn() && !heldOpen(box)) { L.stuck = false; L.mark = L.away; }
         if (penOn()) L.away = null;
         if (by && !heldOpen(box)) { if (L.stuck) { if (!swiping()) box.scrollTop = box.scrollHeight; } else if (box.scrollTop <= 0) L.mark = L.pin ? null : markAt(box); }
-        if (heldOpen(box)) return; if (!L.stuck) { if (swiping()) L.mark = L.pin ? null : markAt(box); else holdMark(box, swiped()); } else if (swiping()) owe(); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; };
+        if (heldOpen(box)) return; if (!L.stuck) { if (gliding()) L.mark = L.pin ? null : markAt(box); else holdMark(box, swiped()); } else if (swiping()) owe(); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; };
       L.resized = () => { resized(); seen(); };
       // The list was scrolled in this same frame and its event is still to come: the place is taken from there, not put back to before it.
       // Not when its height changed: then the browser may have moved it, or a message landed at the end the reader is at
@@ -917,7 +949,7 @@ function sync(c, ctx) {
         }
         const held = !el && SH.get(L.th) && SH.get(L.th).wait;   // the messages wait for the one-line rule on a first visit: keep the jump until they are drawn
         const unread = !p && L.wantTh && (!S.history || postsMissing()) && !(L.hand > L.wantAt);   // a linked message older than the part of the board read first: it lands with the rest, unless the reader has started reading
-        if (!held && !unread) { L.jumpTo = null; if (el) flash(box, el); }
+        if (!held && !unread) { const at = L.placeAt; L.jumpTo = L.placeAt = null; if (el) at && at[1] === id ? settle(box, at) : flash(box, el); }
       }
       L.mark = L.stuck || L.pin ? null : markAt(box);
       // Not the jump button: it shows partway through a jump up the chat (an ink card's), and its new size read as growth sent the list back to the end (drive_ink).
@@ -1010,7 +1042,7 @@ const tierLead = th => (app() ? null : h("span", { class: "ref-sw", "data-tone":
 /** Threads with a post holding every word (a word in the thread's own name counts for all its posts). Looks through all of them. */
 function searchRows(c, ctx, ws) {
   const open = (name, q) => () => { if (name === (c.thread ?? null)) C.q = q; else C.next = q; ctx.update(); };
-  let total = 0; const found = [];
+  let total = 0; const found = [], busy = wordsBusy(ws);
   for (const d of S.threads.values()) {
     if (!theirs(d) || d.name === SIDE_THREAD) continue;
     const lc = (d.name + " " + threadTitle(d.name)).toLowerCase(), rest = ws.filter(w => !lc.includes(w));
@@ -1019,8 +1051,9 @@ function searchRows(c, ctx, ws) {
     if (hits.length) { total += hits.length; found.push({ d, hits, rest }); }
   }
   found.sort((a, b) => a.rest.length - b.rest.length || b.hits.at(-1).t - a.hits.at(-1).t);   // a title or id that holds every search word before a thread that matched only in its posts (ae868, sidebar-sim)
-  const all = C.tq.trim();
+  const all = C.tq.trim(); fillIds(found.slice(0, 60).filter(f => f.rest.length).map(f => f.hits.at(-1).id));   // so each row shows the words found
   return [
+    busy && S.history ? { key: "(looking)", dim: true, title: "Still loading older messages" } : wordsBad(ws) ? { key: "(older)", dim: true, title: "Older messages didn't load.", onClick: wordsAgain } : null,
     simpleOn() ? (postsMissing() ? { key: "(loading)", dim: true, title: found.length ? "Older messages are missing" : PART } : S.history ? null : { key: "(loading)", dim: true, title: found.length ? "Still loading older messages" : "Nothing yet, still loading older messages" }) : { key: "(everything)", href: href("comms", "~all"), title: "All messages", text: (found.length ? `${plural(total, "match", "matches")} in ${plural(found.length, app() ? "conversation" : "thread")}` : postsMissing() ? PART : S.history ? "Nothing matches" : "Nothing yet") + (postsMissing() ? (found.length ? ", older messages missing" : "") : S.history ? "" : ", still loading older messages"), current: c.all, onClick: () => { if (c.all) C.q = all; else C.next = all; ctx.update(); } },
     ...found.map(({ d, hits, rest }) => ({ key: d.name, href: threadHref(d.name), current: c.thread === d.name, title: railTitle(d.name), own: true, meta: ago(hits.at(-1).t).replace(" ago", ""),
       lead: tierLead(d.name), onClick: open(d.name, rest.join(" ")),
@@ -1085,7 +1118,7 @@ const focusSec = th => { let x = th; for (let i = 0; i < 8 && x; i++) { const f 
 function threadRows(c, ctx) {
   if (C.tq.trim().startsWith("@")) return aiRows(c);
   const ws = words(C.tq);
-  if (ws.length) return searchRows(c, ctx, ws);
+  if (ws.length) return searchRows(c, ctx, ws).filter(Boolean);
   const t = now(), mask = showMask(), ran = new Set(S.live ? S.live.agents.map(a => a.thread) : []);
   // Pinned ones are always listed; archived ones go to their own fold at the end, unless something new is for the person (threads: a3100).
   let ds = [...S.threads.values()].filter(d => pinned(d.name) || important(d.name) || ((threadKinds(d) & mask) && theirs(d)) || d.name === c.thread);
@@ -1970,8 +2003,8 @@ function titleMenu(c, n, d, off, ctx) {
     link("All messages", "chat", href("comms", "~all")),
     full ? link("On the timeline", "clock", href("timeline")) : null);
   const out = full ? part(
-    act("Export as Markdown", "copy", () => downloadMarkdown(th), "Download the conversation as a .md file, with simple formatting"),
-    act("Export as PDF", "board", () => { C.err = ""; C.pdf = th; printScript(th, () => { C.pdf = ""; ctx.update(); }); }, "Lay it out like a script and save it as a PDF from the print dialog")) : [];
+    act("Export as Markdown", "copy", () => allText(th, ctx, () => downloadMarkdown(th)), "Download the conversation as a .md file, with simple formatting"),
+    act("Export as PDF", "board", () => { C.err = ""; C.pdf = th; allText(th, ctx, () => printScript(th, () => { C.pdf = ""; ctx.update(); })); }, "Lay it out like a script and save it as a PDF from the print dialog")) : [];
   const tb = document.querySelector(".cm-head .cm-title-b");   // R7b S6: under the title it opens from, not at the far right
   // A name the head cuts ("Dashboard overnight che…" on a phone) is read in full at the top of the menu that opens from it (design pass 12-15 #11)
   const tt = tb?.querySelector(".cm-title"), cut = !!tt && tt.scrollWidth > tt.clientWidth + 1;
@@ -2045,7 +2078,7 @@ function viewBar(ctx) {
 // reads "Stage 2 of 4 · Schematic + ERC". Kept by the conversation's last post, so a poll that brings nothing new doesn't scan it again.
 const planMemo = new Map();
 function planHead(th) {
-  const t = S.threads.get(th), last = t && t.posts.length ? t.posts[t.posts.length - 1].id : "";
+  const t = S.threads.get(th), last = t && t.posts.length ? t.posts[t.posts.length - 1].id + textVer() : "";
   let m = planMemo.get(th);
   if (!m || m.last !== last) { const L = t ? currentPlan(t.posts.map(p => p.text)) : null; m = { last, a: L ? planAt(L.d) : null }; planMemo.set(th, m); }
   const a = m.a; if (!a || a.finished) return null;
@@ -2877,7 +2910,7 @@ export default {
   tab: true,
   badge: () => { if (!app() || !S.live) return null; if (!simpleOn()) { loadFoci(); loadNeedsYou(); } if (!needsKnown()) return null; const n = needsN(); return n ? String(n) : null; },
   poll: { every: 3000, run: async ctx => { const [a, b] = await Promise.all([pollDelivered(), pollCard()]); if (a || b) ctx.update(); } },
-  escape: () => { if (closeQuick()) return; if (C.menu || C.find) { C.menu = null; if (!C.q.trim()) C.find = false; L.ctx && L.ctx.update(); return; } if (C.more) { C.more = null; L.ctx && L.ctx.update(); return; } cancelReply(); },
+  escape: () => { if (closeQuick()) return; const bare = C.find && !C.q.trim(); if (C.menu || bare) { C.menu = null; if (bare) C.find = false; L.ctx && L.ctx.update(); return; } if (C.more) { C.more = null; L.ctx && L.ctx.update(); return; } cancelReply(); },
   // The home is where the focus cards are: arriving on it is the person's look at them (core/foci.js markSeen; never from a driven browser).
   enter: ctx => { C.arrived = { from: document.activeElement }; const c = conversation(ctx && ctx.arg); if (app() && c.home && !c.list && !c.archived) lookAt(null, true); },
   leave: () => { clearTimeout(qTimer); C.menu = null; C.more = null; C.find = false; L.newTh = undefined; opened = ""; seenLeave(); },

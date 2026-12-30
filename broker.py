@@ -472,7 +472,7 @@ def order(name, req, blobs=()):
     if args[0] == "move":   # a move can end a card, and its package goes with it
         import cartpack
         refs = [x for was, x in zip(args, args[1:]) if "--" in args or not was.startswith("--") or "=" in was]   # each option of move takes a value: not a card's id
-        if any(cartpack.packed_by(x) not in (None, name) for x in refs): return {"err": "that card has a package its maker handed over: ask them to move it"}
+        if any(who is not None and not cartpack.stands_for(name, who) for who in map(cartpack.packed_by, refs)): return {"err": "that card has a package its maker handed over: ask them to move it"}
     out = [args[0]]; rest = list(args[1:]); tmp = None
     try:
         while rest:

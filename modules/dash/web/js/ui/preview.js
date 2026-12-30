@@ -14,6 +14,7 @@ import { sideViewer, sideLeave } from "./docviewer.js";
 import { KB_API } from "./kbapi.js";
 import { S, can, heldStill } from "../core/store.js";
 import { agentish } from "../core/model.js";
+import { fillThread } from "../core/oldtext.js";
 import { linksNamed } from "./markdown.js";
 import { sideOn, onBack } from "./chatlook.js";
 import { isZip, isSet, maybeSet, askSet } from "./gerbersets.js";
@@ -97,8 +98,8 @@ export function threadShelf(drawn = true) {
       if (verKey(it)) it.vers = ((files.get(k) || {}).vers || 0) + 1;
       put(files, k, it);
     }
-    if (!NAMED.has(p)) NAMED.set(p, linksNamed(p.text));
-    for (const l of NAMED.get(p)) {
+    let nm = NAMED.get(p); if (!nm || nm.text !== p.text) NAMED.set(p, nm = { text: p.text, links: linksNamed(p.text) });   // an old post's words can come later
+    for (const l of nm.links) {
       if (l.url) put(links, l.url.replace(/\/$/, ""), { url: l.url, name: l.title || l.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""), host: l.host, by: p.from, seq });
       else if (l.kb) put(links, "kb:" + l.kb, { kb: l.kb, name: l.kb.split("/").pop(), by: p.from, seq });
       else put(links, l.id + "/" + l.name, { id: l.id, name: l.name, by: p.from, seq });
@@ -563,7 +564,8 @@ function* foldersIn(posts) {
 async function nearby(it, signal) {
   if (GUESTPV() || !it.kb || it.ref || it.sought) return null;
   it.sought = true;   // once for each press: live() asks again every few seconds
-  const by = S.byId[it.post], posts = (S.threads.get(by ? by.th : shelfThread()) || {}).posts || [], own = by || posts[it.seq];
+  const by = S.byId[it.post], th = by ? by.th : shelfThread(); if (th) await fillThread(th);   // an old post may name the folder past its start
+  const posts = (S.threads.get(th) || {}).posts || [], own = by || posts[it.seq];
   for (const from of [own ? [own] : [], posts.slice().reverse()]) {
     const q = KB_API + "open?path=" + encodeURIComponent(it.kb); let ask = q;
     for (const d of foldersIn(from)) { ask += "&in=" + encodeURIComponent(d).replaceAll("%2F", "/"); if (ask.length > 4000) break; }

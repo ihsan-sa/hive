@@ -13,11 +13,19 @@ NOTE = ("That helper was started with no `model`, so it runs on yours ({m}). Nam
         "lookups, log reading and summaries, `sonnet` for ordinary edits and checks, `opus` for hard or risky judgment. "
         "Leave this one running; no need to reply.")
 
+def running(payload):
+    """The model of the last reply in this chat's file: a run started with no model picked has none on record (33 of 1,422 runs, 12-27 to 12-30)."""
+    try:
+        with open(payload.get("transcript_path") or "", "rb") as f:
+            f.seek(max(0, f.seek(0, 2) - 400_000)); found = re.findall(rb'"model": ?"(claude-[a-z0-9.-]+)"', f.read())
+        return found[-1].decode() if found else ""
+    except OSError: return ""
+
 def note(name, rec, payload):
     if payload.get("tool_name") not in ("Agent", "Task") or payload.get("agent_id") or not name: return ""
     i = payload.get("tool_input") or {}
     if i.get("model") or str(i.get("subagent_type") or "").lower() not in INHERITS: return ""
-    m = str(rec.get("model") or "").lower()
+    m = str(rec.get("model") or running(payload)).lower()
     if not re.search("opus|fable", m): return ""
     mark = SEEN / f"{name}-{re.sub(r'[^0-9A-Za-z]', '', str(rec.get('at', '')))}"
     if mark.exists(): return ""

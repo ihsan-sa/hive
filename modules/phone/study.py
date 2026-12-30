@@ -412,7 +412,7 @@ def _state(name, kind=dict):
     return v if isinstance(v, kind) else kind()
 
 
-REFUSED = {}   # login -> until when it is skipped: it refused a look of ours (switch_login)
+REFUSED = {}   # login -> until when it is skipped: it refused a look of ours (switch_login), or an ordinary call (phone.py's Brain)
 REFUSED_S = 900   # by then the starter's own files say it too
 # What the CLI writes when a login is at its limit or its sign-in is refused (as LIMIT_TEXT and AUTH_TEXT in the starter)
 _REFUSED = re.compile(r"(?:usage|rate) limit|hit your (?:\S+ )?limit|limit reached|out of (?:extra )?usage|not logged in|login expired|please run /login"
@@ -420,31 +420,41 @@ _REFUSED = re.compile(r"(?:usage|rate) limit|hit your (?:\S+ )?limit|limit reach
                       r"|sign-in was (?:refused|not accepted)", re.I)
 
 
-def study_login(now=None):
-    """The subscription login with the most weekly room under its stop line, from ~/.hive/usage.json only: never an env fallback or a
-    pay-per-use login (DESIGN 3), so a study call never bills anything new. The lines are the ones set in Settings
+def open_logins(now=None):
+    """Each subscription login a call can use now, with the share of its week that is used, from ~/.hive/usage.json only: never an env
+    fallback or a pay-per-use login (DESIGN 3), so a study call never bills anything new. The lines are the ones set in Settings
     (login_limits.json, weekly and 5-hour), 95 % where none is set. Skipped as the starter skips them for a run: a login paused in
     Settings (paused.json), one past its 5-hour line until that resets (usage_5h.json, usage_resets.json), one held on a limit
-    or a refused sign-in (starter.json's limits), and one that refused this service a look (REFUSED). Before 2026-12-20 only
-    the weekly number was read, and a call got a tutor that never said a word. Raises NoLogin when none has room."""
+    or a refused sign-in (starter.json's limits), one whose sign-in was refused and that nobody has signed in again since
+    (starter.json's auth_told: a new sign-in changes the time of its credentials file), and one that refused this service (REFUSED).
+    Before 2026-12-20 only the weekly number was read, and a call got a tutor that never said a word."""
     now, num = now or time.time(), lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
-    five, resets, off, ok = _state("usage_5h.json"), _state("usage_resets.json"), _state("paused.json", list), []
-    held = _state("starter.json").get("limits")
-    held, lines = held if isinstance(held, dict) else {}, _state("login_limits.json")
+    five, resets, off, ok = _state("usage_5h.json"), _state("usage_resets.json"), _state("paused.json", list), {}
+    held, out = (v if isinstance(v := _state("starter.json").get(n), dict) else {} for n in ("limits", "auth_told"))
+    lines = _state("login_limits.json")
+    def signed_out(k):
+        try: return isinstance(out.get(k), dict) and out[k].get("creds") == (Path(k).expanduser() / ".credentials.json").stat().st_mtime
+        except OSError: return True   # refused, and its credentials are gone too
     def line(k, what):
         v = lines[k].get(what) if isinstance(lines.get(k), dict) else None
         return min(max(v, 0), 100) if num(v) else 95
     for k, v in _state("usage.json").items():
         if not isinstance(k, str) or not k.startswith(("/", "~")) or "openrouter" in k.lower(): continue
         if v is not None and not (num(v) and v < line(k, "weekly")): continue
-        if k in off or any(num(u) and u > now for u in (held.get(k), REFUSED.get(str(Path(k).expanduser())))): continue
+        if k in off or signed_out(k) or any(num(u) and u > now for u in (held.get(k), REFUSED.get(str(Path(k).expanduser())))): continue
         if num(f := five.get(k)) and f >= line(k, "five_hour"):
             back = (resets.get(k) or {}).get("five_hour") if isinstance(resets.get(k), dict) else None
             if not (num(back) and back <= now): continue
         d = Path(k).expanduser()
-        if d.is_dir(): ok.append((v or 0, str(d)))
+        if d.is_dir(): ok[str(d)] = v or 0
+    return ok
+
+
+def study_login(now=None):
+    """The open login with the most weekly room. Raises NoLogin when none has room."""
+    ok = open_logins(now)
     if not ok: raise NoLogin("no login has room")
-    return min(ok)[1]
+    return min(ok, key=lambda d: (ok[d], d))
 
 
 def core_sandbox():

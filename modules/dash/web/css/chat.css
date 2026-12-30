@@ -45,6 +45,7 @@
   .msg{--chat-pad:6px;padding-inline:var(--chat-pad)}
   .msg[data-who=me]>.msg-b,.msg[data-who=me]>.msg-q,.msg[data-who=me]>.msg-files{max-width:88%}
   .msg:not([data-who=me]) .md>.rc-fig:not([data-full]) .rc-stage{margin-inline:calc(-8px - var(--chat-pad))}
+  .msg:not([data-who=me]) .md>.rc-fig:not([data-full]):has(.rc-stage){overflow:visible}   /* .rc-block hides what reaches past it: a drawing made with the phone on its side lost 14 px a side once it was upright (everyday E538); the stage scrolls for itself */
   /* E75 (everyday E71): no avatar gutter on a phone (the head line names the sender), so text gets ~340 of 390 px; equations a size down */
   .msg:not([data-who=me]):has(>.msg-c){grid-template-columns:minmax(0,1fr);padding-inline:4px}
   .msg:not([data-who=me]):has(>.msg-c)>.av{display:none}

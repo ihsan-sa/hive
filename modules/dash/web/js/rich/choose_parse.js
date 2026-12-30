@@ -15,7 +15,7 @@
 // "(recommended)" anywhere marks the recommended option. Other lines under a question are its note. The card adds "Not sure, you decide"
 // and "Other…" to every question by itself, so they are never written. Words before the first question are the card's lead-in.
 
-const OPT = /^\s*(?:[-*]\s+)?(?:\*\*)?\(?([A-H])(\*?)\s*(?:\*\*)?\s*(?:[:)]|\.(?=\s))\s*(?:\*\*)?\s*(\S.*)$/;
+const OPT = /^\s*(?:[-*]\s+)?(?:\*\*)?\(?([A-H])(\*?)\s*(?:\*\*\s*)?(?:[:)]|\.(?=\s))\s*(?:\*\*\s*)?(\S.*)$/;
 const REC = /\s*[([]\s*recommended\s*[)\]]\s*/i;
 export const MAX_Q = 12, MAX_OPT = 8;
 
@@ -30,7 +30,7 @@ export function parseChoose(code) {
     if (om) {
       let rest = om[3].replace(/\*\*/g, "").trim(), rec = om[2] === "*";
       if (REC.test(rest)) { rec = true; rest = rest.replace(REC, " ").trim(); }
-      const cut = rest.match(/^(.*?)\s+(?:\||—|–|--)\s+(.*)$/);
+      const cut = rest.match(/^(.*?)(?<!\s)\s+(?:\||—|–|--)\s+(\S.*|)$/);
       const label = (cut ? cut[1] : rest).trim(), then = cut ? cut[2].trim() : "";
       const key = om[1].toUpperCase();
       if (!label) continue;

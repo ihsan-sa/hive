@@ -1,7 +1,7 @@
 // The older part of the board and the log (everything before the last day). Every page load used to fetch all of it again, 28 MB each, though
 // none of it changes. The Hive names it in parts of about 8 MB by their content (/api/old-parts, dash.py old_parts); a part once read is kept
 // on this device, so a load fetches only the parts it lacks and the piece after the last one. A part whose words were edited has a new name, so
-// a stale one is never used, and one that is no longer named is deleted. Sign-out and another sign-in delete them all (offline.js forget).
+// a stale one is never used (short=1: posts older than three weeks come with only the start of their text, core/oldtext.js), and one that is no longer named is deleted. Sign-out and another sign-in delete them all (offline.js forget).
 import { PARTS, whose, whoNow } from "./offline.js";
 
 const AT_ONCE = 3;
@@ -22,17 +22,17 @@ export async function keptParts() {
 }
 async function one(jget, c, path, [from, upto, tag]) {
   const key = "old-parts/" + tag, plain = `${path}?from=${from}&upto=${upto}`;
-  try { const had = await c.match(key); if (had) return await had.json(); } catch (e) {}   // unreadable: read it again
+  if (c) try { const had = await c.match(key); if (had) return await had.json(); } catch (e) {}   // unreadable: read it again
   let v;
   try { v = await jget(plain + "&part=" + tag); } catch (e) { if (e.status !== 409) throw e; return jget(plain); }   // 409: edited since the list was made
-  if (v.start === from && v.offset === upto) c.put(key, new Response(JSON.stringify(v), { headers: { "content-type": "application/json" } })).catch(() => {});   // a full device: it is read again next time
+  if (c && v.start === from && v.offset === upto) c.put(key, new Response(JSON.stringify(v), { headers: { "content-type": "application/json" } })).catch(() => {});   // a full device: it is read again next time
   return v;
 }
 /** The board's and the log's items before those bytes, as [{items}, {items}], null for one whose upto is 0. may(): whether this sign-in may keep them. */
 export async function oldParts(jget, boardUpto, logUpto, may) {
   const all = [["/api/board", boardUpto], ["/api/log", logUpto]], whole = () => Promise.all(all.map(([p, n]) => n ? jget(`${p}?from=0&upto=${n}`) : null));
-  const c = await openParts(may); if (!c) return whole();
-  let v; try { v = await jget(`/api/old-parts?board=${boardUpto}&log=${logUpto}`); } catch (e) { return whole(); }
+  const c = await openParts(may);   // null: the same parts, none kept
+  let v; try { v = await jget(`/api/old-parts?board=${boardUpto}&log=${logUpto}&short=1`); } catch (e) { return whole(); }
   const lists = [v.board, v.log]; if (!lists.every(Array.isArray)) return whole();
   const jobs = [], out = all.map(() => []);
   all.forEach(([p, n], i) => {
@@ -42,6 +42,7 @@ export async function oldParts(jget, boardUpto, logUpto, may) {
     if (end < n) jobs.push(async () => { out[i][k] = (await jget(`${p}?from=${end}&upto=${n}`)).items; });
   });
   await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let j; (j = jobs.shift());) await j(); }));
+  if (!c) return all.map(([, n], i) => n ? { items: out[i].flat() } : null);
   const named = new Set(["who", "usage", ...lists.flat().map(r => r[2])]);
   c.keys().then(ks => Promise.all(ks.filter(k => !k.url.includes("/" + GUIDES) && !named.has(k.url.split("/").pop())).map(k => c.delete(k)))).catch(() => {});
   return all.map(([, n], i) => n ? { items: out[i].flat() } : null);

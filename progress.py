@@ -941,6 +941,24 @@ def run_name(me):
         except (OSError, ValueError, IndexError): return {}
     return {}
 
+# --why words that say the changed case never came up: nothing was read, so more time may still give a number. Of 12 past
+# hand "inconclusive" verdicts worded so on rows with no check, 10 were closed without being put off once (R114f, 2026-12-29). A good
+# zero ("0 of 246 lack a row") can match too: the refusal comes once, and the same command run again is recorded.
+NO_CASE = re.compile(r"\bnever (?:came|come|ran|run|showed|shown|happened|fired|arose|got a chance)\b|\bno chance to\b|\bnot (?:yet )?come up\b"
+                     r"|\bcases?\W{1,3}0\b|\b0 (?:such |real )?cases?\b|^\W*0 (?=[a-z])|\b0 real\b|\bcan(?:not|'t) have moved\b"
+                     r"|\bno [^.;,]{0,60}\b(?:entry|entries|events?|cases?)\b[^.;,]{0,60}\b(?:since|in the last)\b", re.I)
+
+def no_case_hold(e, why, me):
+    """The refusal for a hand inconclusive on a row whose case never came up, or None. Once per revisit date, and only while the row
+    can still be put off: no check of its own (its script reads it), still landed, deferred under DEFER_MAX times."""
+    if e.get("check") or e.get("status") != "landed" or not re.fullmatch(r"i\d+", e["id"]) or not NO_CASE.search(why): return None
+    n = sum(1 for r in jsonl(LEDGER) if r.get("id") == e["id"] and r.get("revisit_by"))
+    if n >= DEFER_MAX or ("no_case_by" in e and e.get("no_case_revisit") == e.get("revisit")): return None
+    append(LEDGER, {"id": e["id"], "no_case_by": me, "no_case_at": iso(), "no_case_revisit": e.get("revisit"), "no_case_why": why})
+    return (f"hive improve judge: not recorded. Your --why reads as if {e['id']}'s case never came up, so there is no number to judge yet. Put it off instead: "
+            f"hive improve defer {e['id']} --to YYYY-MM-DD --why '<what it waits on, with a post id or a file path>' (at most {DEFER_MAX_DAYS} days ahead; put off {n} of {DEFER_MAX} times so far"
+            + ("; ask an agent that didn't log it" if e.get("by") == me else "") + "). If its case did come up, or more time won't help, run the same judge command again and it is recorded.")
+
 def cmd_judge(a):
     items = ledger()
     e = items.get(a.id)
@@ -1046,6 +1064,7 @@ def cmd_judge(a):
         w = []  # the case not coming up for this row says nothing about the rows it shares a number with
     if a.verdict != "level" and (a.band is not None or a.pre is not None): sys.exit("hive improve judge: --band and --pre are a level closing's reading; a held is read with the band the row was logged with.")
     if a.verdict not in ("level", "held") and any(x is not None for x in (a.now, a.before, a.want)) or a.verdict != "held" and (a.rate or a.want): sys.exit("hive improve judge: --before/--now go with held or level, --want/--rate with held.")
+    if a.verdict == "inconclusive" and (hold := no_case_hold(e, a.why, me)): sys.exit(hold)
     if a.verdict == "held":  # R13-2 (blind-panel-1226): 289 rows an agent had marked held carried no before and after; a held by hand passes the script's own score()
         if a.now is None or a.before is None or not (math.isfinite(a.now) and math.isfinite(a.before)):
             sys.exit(f"hive improve judge: held needs --before N and --now N, the number before the change and the number now. With no such number {a.id} can't read held: judge it inconclusive, or reverted.")
