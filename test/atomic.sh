@@ -37,6 +37,14 @@ vm root '. /etc/os-release; echo "$PRETTY_NAME, booted: $(rpm-ostree status --bo
 for u in line app; do useradd -m -G wheel $u; install -d -m 700 -o $u -g $u /home/$u/.ssh; install -m 600 -o $u -g $u /dev/stdin /home/$u/.ssh/authorized_keys <<< "'"$(cat "$W/key.pub")"'"; restorecon -R /home/$u/.ssh; loginctl enable-linger $u; done'
 scp $O -P 2222 "$rpm" root@127.0.0.1:/var/tmp/Hive-linux-x86_64.rpm && vm root 'chmod 644 /var/tmp/*.rpm' || { echo "FAILED copying the .rpm"; tail -c 4000 "$W/serial.log"; exit 1; }
 
+# The systems' own installer writes /boot into /etc/fstab, and then it stays mounted. bootc's to-disk writes no fstab, so systemd mounts /boot itself and
+# unmounts it after 2 minutes with nobody in it, and rpm-ostreed.service requires boot.mount: it was stopped at the end of an install in runs 52509826923
+# and 52539702842. Write the installer's line, so the VM is like a PC.
+vm root 'ls /boot >/dev/null; findmnt -o TARGET,SOURCE,FSTYPE /boot; echo "/boot in fstab at first: $(grep -c "[[:space:]]/boot[[:space:]]" /etc/fstab 2>/dev/null)"; read -r u t < <(findmnt -t noautofs -no UUID,FSTYPE /boot | tail -1)
+[ -n "$u" ] && echo "UUID=$u /boot $t defaults 1 2" >> /etc/fstab; systemctl daemon-reload; systemctl stop boot.automount; systemctl start boot.mount; tail -1 /etc/fstab
+sleep 150; echo "after 150 s idle: boot.automount $(systemctl is-active boot.automount), boot.mount $(systemctl is-active boot.mount)"
+[ "$(systemctl is-active boot.mount)" = active ] && [ "$(systemctl is-active boot.automount)" != active ]' && echo "ok $name /boot stays mounted" || { echo "FAILED $name /boot still unmounts itself"; bad=1; }
+
 echo "== 1. dnf install, as the page says for Fedora"
 vm root 'cd /var/tmp; dnf install -y ./Hive-linux-x86_64.rpm 2>&1 | tail -15; echo "dnf ended with ${PIPESTATUS[0]}; hive-app: $(rpm -q hive-app)"'
 
@@ -69,10 +77,7 @@ if [ -n "${3:-}" ]; then
   b=$(vm root 'cat /proc/sys/kernel/random/boot_id')
   scp $O -P 2222 "$3" root@127.0.0.1:/var/tmp/newer.rpm; vm root 'cd /var/tmp; echo "/boot unmounts itself: $(systemctl show -p ActiveState -p TimeoutIdleUSec boot.automount | tr "\n" " "); rpm-ostreed needs: $(systemctl show -p Requires -p RequiresMountsFor rpm-ostreed.service | tr "\n" " ")"
     echo "a plain install: $(rpm-ostree install -y ./newer.rpm 2>&1 | tail -3)"; rpm-ostree install -y --uninstall hive-app ./newer.rpm > up.log 2>&1; tail -6 up.log
-    # On Bazzite systemd unmounts /boot after 120 s with nobody in it, and rpm-ostreed.service requires /boot, so a long install can be
-    # stopped at its end (runs 52509826923, 52539702842). The first try is as a person types it; the second one sits in /boot, so it stays mounted.
-    if grep -q "Bus owner changed" up.log; then echo "rpm-ostree service was stopped, trying once more from /boot"
-      journalctl -b -n 60 --no-pager | grep -E "boot\.|/boot|rpm-ostreed.service"; (cd /boot && rpm-ostree install -y --uninstall hive-app /var/tmp/newer.rpm 2>&1 | tail -6); fi'
+    if grep -q "Bus owner changed" up.log; then journalctl -b -n 60 --no-pager | grep -E "boot\.|/boot|rpm-ostreed.service"; fi'
   vm root 'systemctl reboot'; up "$b"; v=$(vm root 'rpm -q hive-app'); want=$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}' "$3" 2>/dev/null)
   if [ "$v" = "$want" ]; then echo "ok $name update: $v after the restart"; else echo "FAILED $name update: $v, not $want"; bad=1; fi
 fi
