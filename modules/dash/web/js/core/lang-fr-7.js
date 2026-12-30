@@ -391,6 +391,7 @@ export default {
   "a board": "une carte",
   "Turn on the switch to let it run. It runs every step itself; the switch stays on for the agents' next runs on this board until you turn it off.": "Active l'interrupteur pour la laisser tourner. Elle fait chaque étape elle-même ; l'interrupteur reste activé pour les prochaines exécutions des agents sur cette carte jusqu'à ce que tu le coupes.",
   "waiting for you": "t'attend",
+  "may need you": "a peut-être besoin de toi",
   "Off: turn on to let it run": "Coupé : active-le pour la laisser tourner",
   "Remote boards": "Cartes distantes",
   "and run its self-test": "et lancer son autotest",

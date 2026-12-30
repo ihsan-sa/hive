@@ -79,7 +79,7 @@ export function loginRow(U, l, t, span = 48 * HOUR) {
     gauges: [weekly, five, ...models].filter(Boolean),
     history: any(a7) || any(a5) ? chart({ series, kind: "step", start, step, max: 100, mark: wStop, compact: true, height: 44, area: false, names: ["weekly", "5-hour"], fmt: v => Math.round(v) + "%" }) : h("span", { class: "meta" }, "no history yet"),
     actions: [out && can("logins") ? button(out.changed ? "Sign in again" : "Sign in", null, { size: "s", href: href("settings", "accounts") }) : null,
-      ...(can("limits") ? [button(S.app.app ? "Stop line" : "Stop lines", () => askLimits(U, l), { size: "s" }), button(l.paused ? "Resume" : "Pause", () => askPause(U, l), { size: "s", kind: "quiet" })] : [])],
+      ...(can("limits") ? [button(S.app.app ? "Change stop line" : "Stop lines", () => askLimits(U, l), { size: "s" }), button(l.paused ? "Resume" : "Pause", () => askPause(U, l), { size: "s", kind: "quiet" })] : [])],
   };
 }
 
@@ -95,7 +95,7 @@ function agentsLine(p, t) {
 // Other providers: OpenRouter as dollars this month against the cap; Codex as its own windows.
 export function providerRow(name, p, checked) {
   const read = checked ? `read ${ago(checked * 1e3)}, every minute` : null;
-  const btn = can("limits") && (p.kind === "codex" || p.kind === "key") ? [button(p.kind === "codex" ? "Stop line" : "Monthly limit", () => askProviderLine(name, p), { size: "s" })] : null;
+  const btn = can("limits") && (p.kind === "codex" || p.kind === "key") ? [button(p.kind === "codex" ? "Change stop line" : "Monthly limit", () => askProviderLine(name, p), { size: "s" })] : null;
   const base = { key: name, name, actions: btn };
   const msg = text => ({ ...base, tag: p.kind === "codex" ? "Codex CLI" : p.kind === "kimi" ? "Kimi CLI" : "API", state: { key: "off", text: "not running here" }, note: read, message: text });
   if (p.kind === "key") {
@@ -188,6 +188,8 @@ export function leftAnswer(U, t = now()) {
   // Short labels, one fact each (the person, 2026-11-04). "Left now" is the accounts the hive can run on now, weighted by plan.
   const tot = totalUse(us, t);
   const lasts = F.all.is === "left";
+  // The plan in use can run out and all of them still last, because another resets before that. Say so, or its row below ("Runs out Sun") reads as the opposite (a1223, 12300050aea6).
+  const dry = lasts ? live.map(x => F.per.get(x.name)).filter(x => x && x.is === "out") : [], saved = dry.length > 0 && whose && back < Math.min(...dry.map(x => x.at));
   const figures = [
     // An account in use but not read yet has no figure ("–", as Now shows) until Claude says, not a made-up 100% (nightly, 11302003b04e)
     { label: "Left now", value: (act ? !act.parts.length : gone.has(l.name)) ? "–" : (act || left == null ? nowLeft : left) + "%", meter: act && act.parts.length ? { value: nowLeft, tone: tUsed(act.pct), stop: live.length === 1 ? 100 - r.stop : null, label: "weekly left, accounts in use" } : null,
@@ -195,9 +197,10 @@ export function leftAnswer(U, t = now()) {
     { label: "Next to come back", value: back ? `${dayName(back).split(",")[0]} ${clock(back)}` : "?", note: back ? "in " + dur(next.in) + (whose ? `, when ${whose} resets` : back === whole ? ", all of it" : "") : !awake.length ? "every account is paused" : null },
     w5 ? { label: one5 ? [w5.name + ": ", "5-hour left"] : "5-hour left", value: Math.max(0, 100 - Math.round(w5.pct)) + "%", meter: { value: 100 - w5.pct, tone: one5 ? "warn" : tUsed(w5.pct), label: "5-hour left" }, note: `refills ${clock(w5.r)}`, tone: !one5 && w5.pct >= 90 ? "bad" : null } : null,
     live.length ? { label: "Projected run out", value: out != null ? (out ? "in " + dur(out) : "now") : lasts ? "Not this week" : "?",
-      note: out != null ? (out ? `${dayName(t + out).split(",")[0]} ${clock(t + out)}, ` : "") + (F.how === "week" ? "at this week's average pace" : "at the last 6 hours' pace") : lasts ? "lasts until it resets" : "no recent pace", tone: out != null ? "warn" : null } : null,
-    tot ? { label: "Left overall", value: Math.max(0, 100 - Math.round(tot.pct)) + "%", meter: { value: 100 - tot.pct, tone: tUsed(tot.pct), label: "weekly left, all accounts" }, note: `of ${tot.cap} Pro-weeks, all accounts` } : null,
+      note: out != null ? (out ? `${dayName(t + out).split(",")[0]} ${clock(t + out)}, ` : "") + (F.how === "week" ? "at this week's average pace" : "at the last 6 hours' pace") : saved ? `${whose} comes back first, ${when(back, t)}.` : lasts ? "lasts until it resets" : "no recent pace", tone: out != null ? "warn" : null } : null,
+    tot ? { label: "Left overall", value: Math.max(0, 100 - Math.round(tot.pct)) + "%", meter: { value: 100 - tot.pct, tone: tUsed(tot.pct), label: "weekly left, all accounts" }, note: "across all accounts" } : null,
   ].filter(Boolean);
+  const ro = figures.findIndex(f => f.label === "Projected run out"); if (ro > 0) figures.unshift(...figures.splice(ro, 1));   // the question people open this page with comes first (design check 12-30, A7)
   return { lead, lines, tone, told, figures, account: us.length > 1 ? l.name : null };
 }
 

@@ -175,8 +175,9 @@ export function panelParam(it) {
   if (it.kb) return it.box || it.mark ? null : "file:" + it.kb;
   return it.id && POSTID.test(it.id + "/") ? "file:" + it.id + "/" + it.name : null;
 }
+let named = false;   // fromAddress has read the address. Until then the chat's own panel, which opens by itself, leaves ?panel= alone: on a slow load it opened first and the link was lost
 function addr() {
-  if (GUESTPV()) return;
+  if (GUESTPV() || !named && (!P.root || P.list && P.auto)) return;
   const v = !P.root ? null : P.list ? (P.auto ? null : "files") : panelParam(P.items[P.i]);
   let u; try { u = new URL(location.href); } catch (e) { return; }
   if (v) u.searchParams.set("panel", v); else u.searchParams.delete("panel");
@@ -185,8 +186,9 @@ function addr() {
 /** On load: open what ?panel= names, beside the view the #hash drew (app.js, after the first route). */
 export function fromAddress() {
   if (GUESTPV()) return;
+  named = true;
   let v; try { v = new URL(location.href).searchParams.get("panel"); } catch (e) { return; }
-  if (!v || P.root) return;
+  if (!v || P.root && !(P.list && P.auto)) return;   // the panel that opened by itself gives way to what the link names
   const i = v.indexOf(":"), kind = i < 0 ? v : v.slice(0, i), arg = i < 0 ? "" : v.slice(i + 1);
   const base = s => s.split("/").pop();
   if (kind === "files") return openFiles();

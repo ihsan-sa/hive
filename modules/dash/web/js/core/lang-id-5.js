@@ -439,6 +439,7 @@ export default {
   "a board": "sebuah papan",
   "Turn on the switch to let it run. It runs every step itself; the switch stays on for the agents' next runs on this board until you turn it off.": "Nyalakan sakelar agar ia berjalan. Ia menjalankan setiap langkah sendiri; sakelar tetap menyala untuk proses agen berikutnya di papan ini sampai Anda mematikannya.",
   "waiting for you": "menunggu Anda",
+  "may need you": "mungkin memerlukan Anda",
   "Off: turn on to let it run": "Mati: nyalakan agar berjalan",
   "Remote boards": "Papan jarak jauh",
   "and run its self-test": "dan jalankan uji mandirinya",

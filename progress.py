@@ -394,6 +394,26 @@ def worse_open(items, t=None):
     by = iso((t or now()) - dt.timedelta(hours=WORSE_RULE_H))
     return [e for e in items.values() if e.get("status") == "reverted-candidate" and str(e.get("judged_at") or "") <= by]
 
+TWICE, SAME_READING_H = 2, 1  # readings that couldn't show an effect: from the second on, someone who didn't log the change takes it out or writes why it stays
+
+def twice_open(items):
+    """Rows whose last word is inconclusive, read so TWICE or more, with no reason to stay written since: a change that couldn't be shown to do
+    anything and is still on. Nothing took one out before (blind-panel-1226 R14-1, 2026-12-30: 22 such rows, and 14 of 1,172 core commits in 14
+    days removed more than they added). It is named until judge ID reverted, or keep ID --why; a reading after a keep asks again. A verdict by
+    hand within SAME_READING_H of the last one is a second look at the same number (a8302 wrote two on 12-20, 90 s after the script)."""
+    n, last = {}, {}
+    for r in jsonl(LEDGER):
+        i, at = r.get("judge"), str(r.get("at") or "")
+        if not i or r.get("verdict") != "inconclusive" or (i in last and hours_between(last[i], at) < SAME_READING_H): continue
+        n[i], last[i] = n.get(i, 0) + 1, at
+    return [items[i] for i, k in n.items() if k >= TWICE and i in items and items[i].get("status") == "inconclusive"
+            and items[i].get("kind") not in (READING, "baseline") and str(items[i].get("kept_at") or "") < last[i]]
+
+def hours_between(a, b):
+    """Hours from ISO time a to b; without two readable times, too long to be one moment."""
+    try: return (dt.datetime.fromisoformat(str(b)[:19]) - dt.datetime.fromisoformat(str(a)[:19])).total_seconds() / 3600
+    except ValueError: return float("inf")
+
 def overdue(items, t=None):
     return [e for g in due_groups(items, t) for e in g]
 
@@ -1127,7 +1147,9 @@ def cmd_judge(a):
                         **({"apart": a.apart, **({"base": a.base} if a.base else {})} if a.apart and i == a.id else {})})
     if w: print(f"judged with {', '.join(w)}: they share a number, so this verdict is recorded for each of them.")
     if early: print(f"not recorded for {', '.join(early)}: they share the number, but their own reading is still ahead.")
+    again = [e["id"] for e in twice_open(ledger()) if e["id"] in [a.id] + w] if a.verdict == "inconclusive" else []
     print(f"{a.id}: {a.verdict}. " + ("Now revert it (or confirm it was) and say so in its thread." if a.verdict == "reverted" else
+                                       f"Not its first reading like that ({', '.join(again)}): take the change out and judge it reverted, or have an agent that didn't log it write what goes wrong without it (hive improve keep ID --why ...)." if again else
                                        "Set a later revisit with hive improve log if the number needs more time." if a.verdict == "inconclusive" else
                                        "Closed level: never credited, counted as not-held beside reverted, and apart from what is owed." if a.verdict == "level" else
                                        "Closed with no verdict: the lab's index counts it apart from held and reverted." if a.verdict in CLOSING else "Kept."))
@@ -1185,6 +1207,20 @@ def cmd_reading(a):
     append(LEDGER, {"id": a.id, "kind": READING, "reading_by": me, "reading_at": iso(), "reading_why": a.why})
     print(f"{a.id}: a reading, no longer owed a verdict. The lab's index counts it apart, with the closings.")
 
+def cmd_keep(a):
+    """Write down why a change that read inconclusive twice stays on. Never by its owner: who built it is the last to say it isn't needed."""
+    items = ledger()
+    e = items.get(a.id)
+    if not e: sys.exit(f"hive improve keep: no improvement {a.id}")
+    me = os.environ.get("HIVE_NAME", os.environ.get("USER", "?"))
+    if e.get("by") == me: sys.exit(f"hive improve keep: {a.id} was logged by you, so ask an agent that didn't log it to say why it stays.")
+    if a.id not in {x["id"] for x in twice_open(items)}:
+        sys.exit(f"hive improve keep: nothing asks for a reason on {a.id}: it reads {e.get('status')}" + (f", and {e['kept_by']} wrote one on {str(e.get('kept_at'))[:10]}" if e.get("kept_by") else "") + ".")
+    why = (a.why or "").strip()
+    if len(why) < 40: sys.exit("hive improve keep: --why must say what goes wrong without the change, or what it still does that you saw. \"It does no harm\" is a reason to take it out.")
+    append(LEDGER, {"id": a.id, "kept_by": me, "kept_at": iso(), "kept_why": why})
+    print(f"{a.id}: stays on, reason written. Another inconclusive reading asks again.")
+
 DEFER_MAX_DAYS, DEFER_MAX = 21, 2
 
 def cmd_defer(a):
@@ -1230,7 +1266,9 @@ def cmd_list(a):
     if w: print("read during a long pause, waiting on a hand verdict (hive improve judge ID ...): " + ", ".join(e["id"] for e in w) + ("\n" if rows else ""))
     b = worse_open(items) if a.due and not a.json else []
     if b: print("read worse, no ruling in a day (hive improve show ID, then judge ID): " + ", ".join(e["id"] for e in b) + ("\n" if rows else ""))
-    if not rows and (w or b): return   # those lines are the list: "no overdue revisits" under them reads as nothing to do
+    k = twice_open(items) if a.due and not a.json else []
+    if k: print("inconclusive twice, still on (hive improve show ID, then judge ID or keep ID): " + ", ".join(e["id"] for e in k) + ("\n" if rows else ""))
+    if not rows and (w or b or k): return   # those lines are the list: "no overdue revisits" under them reads as nothing to do
     if not rows: print("no overdue revisits" if a.due else "no improvements logged yet: hive improve log --what ... --measure ... --revisit 7d"); return
     if a.due:  # one row per item: landings judged together show as one, with both changes
         groups = due_groups(items)
@@ -1248,7 +1286,7 @@ def cmd_list(a):
     table(rows, ["id", "at", "by", "status", "revisit", "what", "measure"] + (["with"] if any(r["with"] for r in rows) else []))
     if not a.due:
         d = due_groups(items)
-        manual = len(waited_open(items)) + len(worse_open(items))
+        manual = len({e["id"] for e in waited_open(items) + worse_open(items) + twice_open(items)})
         if d or manual:
             held = {e["id"] for e in pause_waits(items, forecast=False)[0]} if d else set()
             waiting = sum(all(e["id"] in held for e in g) for g in d)
@@ -1568,11 +1606,22 @@ def cost_split(tp, t0):
     except Exception:
         return cost_since(tp), cost_since(t0)
 
-def commits_in(t0, t1):
-    try:
-        out = subprocess.run(["git", "log", f"--since={t0}", f"--until={t1}", "--oneline"], cwd=CORE, capture_output=True, text=True, timeout=120).stdout
-        return len(out.splitlines())
+def core_log(t0, t1, *args):
+    """`git log` of core over the window, None where core isn't a git repo of its own: git would read the one above it, such as home's backup."""
+    try: r = subprocess.run(["git", "log", f"--since={t0}", f"--until={t1}", *args], cwd=CORE, capture_output=True, text=True, timeout=120, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(Path(CORE).parent)})
     except (OSError, subprocess.TimeoutExpired): return None
+    return None if r.returncode else r.stdout
+
+def commits_in(t0, t1):
+    out = core_log(t0, t1, "--oneline")
+    return None if out is None else len(out.splitlines())
+
+def lines_in(t0, t1):
+    """Core's lines over the window, the built files in dist/ left out: (added less taken out, taken out). Core only grew, and no number said so
+    (blind-panel-1226 R14-1). None where core isn't a git repo."""
+    if (out := core_log(t0, t1, "--numstat", "--format=", "--", ".", ":!dist")) is None: return None, None
+    n = [[int(x) for x in l.split("\t")[:2]] for l in out.splitlines() if re.match(r"\d+\t\d+\t", l)]   # a picture or other binary reads "-"
+    return sum(a - b for a, b in n), sum(b for _, b in n)
 
 def projects_unmeasured():
     bad = []
@@ -1666,6 +1715,7 @@ def window(t0, t1, log, posts, items):
     landed = [e for e in items.values() if t0 <= e.get("at", "") <= t1]
     judged = [e for e in items.values() if t0 <= e.get("judged_at", "") <= t1 and e.get("judged_by") != "late-check" and e.get("status") not in CLOSING]
     rsi = [r for r in jsonl(RSI_LEDGER) if t0 <= r.get("at", "") <= t1]
+    net, out = lines_in(t0, t1)
     w = {"from": t0, "to": t1, "runs": runs, "runs_failed": failed, "runs_reaped": reaped, "runs_reaped_signalled": reaped_signalled(log, posts, t0, t1), "runs_reaped_repeat": reaped_repeat(log, t0, t1), "runs_moved": events_in(log, t0, t1, "reaped") - reaped, "runs_limited": limited, "runs_login_rejected": events_in(log, t0, t1, "login_rejected"), "runs_woken": events_in(log, t0, t1, "woken"),
          "fail_pct": round(100.0 * failed / runs, 1) if runs else 0.0,
          "posts": nposts, "person_posts": nperson, "person_noticed_first": noticed, "person_looks": noticed_in(posts, t0, t1, ("looks",)), "person_way": noticed_in(posts, t0, t1, ("way",)), "person_chases": chases_in(posts, t0, t1), "watchdog_trips": watchdog_in(t0, t1), "watchdog_repeat": watchdog_repeat_in(t0, t1),
@@ -1674,7 +1724,7 @@ def window(t0, t1, log, posts, items):
          "improvements_landed": len(landed), "improvements_judged": len(judged), "improvements_sized": sum(1 for e in landed if e.get("check") and e.get("gain") is not None and not e.get("unsized")), "reviews_independent": sum(1 for e in landed if indep_review(e)), **for_you_numbers(posts, t0, t1),
          "held": sum(1 for e in judged if e.get("status") == "held"), "reverted": sum(1 for e in judged if e.get("status") == "reverted"),
          "asks_done": asks_done_in(t0, t1), **leftovers_flow(items, t0, t1), "rsi_rounds": len(rsi), "rsi_wins": sum(1 for r in rsi if r.get("verdict") == "win"),
-         "core_commits": commits_in(t0, t1), **outcomes_in(t0, t1, posts), **kb_numbers(t0, t1),
+         "core_commits": commits_in(t0, t1), "core_lines_net": net, "core_lines_removed": out, **outcomes_in(t0, t1, posts), **kb_numbers(t0, t1),
          "model_steps_up": model_steps(posts, t0, t1, "up"), "model_steps_down": model_steps(posts, t0, t1, "down")}
     return w
 
@@ -1699,10 +1749,10 @@ def kb_numbers(t0, t1):
     # kb_finds counts every search, tests and bursts too (2026-11-15: 407, of which 342 were one tester's replay); kb_finds_counted is what kb_find_read_pct divides by (63).
     return {"kb_finds": x["finds"], "kb_finds_counted": x["finds_logged"], "kb_find_read_pct": x["find_read_pct"], "kb_dead_find_pct": x["find_dead_pct"], "kb_recall_injections": x["recalls"], "kb_recall_opened_pct": x["recall_opened_pct"], "kb_misses_explicit": x["misses"], "kb_miss_candidates": x["candidates"]}
 
-LOWER_IS_BETTER = {"fail_pct", "person_unhappy_pct_14d", "runs_reaped", "runs_reaped_repeat", "person_noticed_first", "person_looks", "person_way", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "person_done_p50_min", "person_done_p90_min", "runs_limited", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_overdue", "projects_unmeasured", "asks_orphaned", "leftovers_orphaned", "asks_stale", "asks_unowned", "leftovers_unowned", "asks_oldest_open_d", "artifacts_stale", "outcomes_silent", "outcomes_nothing", "outcomes_intent_only", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "person_asks", "summary_flagged", "needs_gap"}
-NEUTRAL = {"decided_lines", "reversals_per_100", "kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "model_steps_up", "model_steps_down", "runs", "runs_woken", "person_replies", "person_done_runs", "keeper_rounds", "improve_rounds", "core_commits", "rsi_rounds", "reverted", "spend_usd", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "outcomes_graded", "followup_misses"}  # activity and cost: context, not a score (the person: don't ration work for pace)
+LOWER_IS_BETTER = {"fail_pct", "person_unhappy_pct_14d", "runs_reaped", "runs_reaped_repeat", "person_noticed_first", "person_looks", "person_way", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "person_done_p50_min", "person_done_p90_min", "runs_limited", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_overdue", "improvements_unproven", "projects_unmeasured", "asks_orphaned", "leftovers_orphaned", "asks_stale", "asks_unowned", "leftovers_unowned", "asks_oldest_open_d", "artifacts_stale", "outcomes_silent", "outcomes_nothing", "outcomes_intent_only", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "person_asks", "summary_flagged", "needs_gap"}
+NEUTRAL = {"decided_lines", "reversals_per_100", "kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "model_steps_up", "model_steps_down", "runs", "runs_woken", "person_replies", "person_done_runs", "keeper_rounds", "improve_rounds", "core_commits", "core_lines_net", "core_lines_removed", "rsi_rounds", "reverted", "spend_usd", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "outcomes_graded", "followup_misses"}  # activity and cost: context, not a score (the person: don't ration work for pace)
 HEADLINE = ["person_unhappy_pct_14d", "kb_finds", "kb_finds_counted", "kb_find_read_pct", "kb_dead_find_pct", "kb_recall_injections", "kb_recall_opened_pct", "kb_misses_explicit", "kb_miss_candidates", "runs", "model_steps_up", "model_steps_down", "fail_pct", "runs_limited", "runs_reaped", "runs_reaped_signalled", "runs_reaped_repeat", "runs_woken", "person_noticed_first", "person_looks", "person_way", "person_chases", "person_reply_p50_s", "person_reply_p90_s", "person_done_p50_min", "person_done_p90_min", "person_done_runs", "watchdog_trips", "watchdog_repeat", "stalled_threads", "improvements_landed", "improvements_judged", "improvements_sized", "reviews_independent", "held", "reverted",
-            "improvements_overdue", "reviews_independent", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "decided_lines", "reversals_per_100", "person_asks", "summary_flagged", "needs_gap", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "asks_orphaned", "leftovers_orphaned", "asks_stale", "outcomes_intent_only", "asks_unowned", "leftovers_unowned", "asks_done", "asks_oldest_open_d", "outcome_delivered_pct", "followup_closed_pct", "followup_misses", "outcomes_silent", "outcomes_nothing", "outcomes_graded", "rsi_rounds", "rsi_wins", "keeper_rounds", "improve_rounds", "core_commits", "projects_unmeasured", "artifacts_stale", "spend_usd"]
+            "improvements_overdue", "improvements_unproven", "core_lines_net", "core_lines_removed", "reviews_independent", "focus_quiet", "focus_quiet_free", "for_you_lines", "for_you_flagged", "for_you_flagged_pct", "for_you_command", "for_you_many", "for_you_long", "for_you_chain", "for_you_ours", "for_you_decidable", "decided_lines", "reversals_per_100", "person_asks", "summary_flagged", "needs_gap", "asks_open", "leftovers_open", "leftovers_filed", "leftovers_closed", "asks_orphaned", "leftovers_orphaned", "asks_stale", "outcomes_intent_only", "asks_unowned", "leftovers_unowned", "asks_done", "asks_oldest_open_d", "outcome_delivered_pct", "followup_closed_pct", "followup_misses", "outcomes_silent", "outcomes_nothing", "outcomes_graded", "rsi_rounds", "rsi_wins", "keeper_rounds", "improve_rounds", "core_commits", "projects_unmeasured", "artifacts_stale", "spend_usd"]
 
 def scoreboard(since):
     global _ONCE
@@ -1724,12 +1774,12 @@ def _scoreboard(since):
     od = due_groups(items)
     fq = focus_quiet(); fqf = focus_quiet_free(fq); unmeasured = projects_unmeasured()
     cur["artifacts_stale"] = fresh_count()  # core/fresh.py: downstream artifacts older than their source
-    cur.update(stalled_threads=stalled, improvements_overdue=len(od), overdue_ids=[e["id"] for g in od for e in g],
+    cur.update(stalled_threads=stalled, improvements_overdue=len(od), improvements_unproven=len(twice_open(items)), overdue_ids=[e["id"] for g in od for e in g],
                focus_quiet=None if fq is None else len(fq), focus_quiet_threads=fq or [], focus_quiet_free=None if fqf is None else len(fqf),
                projects_unmeasured=len(unmeasured), projects_unmeasured_names=unmeasured, at=iso(t1), since=since, **summary_numbers(), **asks_numbers(iso(t1)))
     snaps = jsonl(SNAPS)
     older = next((s for s in reversed(snaps) if s.get("since") == since and s.get("at", "") < iso(t0)), None)
-    for k in ("stalled_threads", "improvements_overdue", "focus_quiet", "focus_quiet_free", "projects_unmeasured", "person_asks", "summary_flagged", "needs_gap", "asks_open", "leftovers_open", "asks_orphaned", "leftovers_orphaned", "asks_stale", "asks_unowned", "leftovers_unowned", "asks_oldest_open_d"):
+    for k in ("stalled_threads", "improvements_overdue", "improvements_unproven", "focus_quiet", "focus_quiet_free", "projects_unmeasured", "person_asks", "summary_flagged", "needs_gap", "asks_open", "leftovers_open", "asks_orphaned", "leftovers_orphaned", "asks_stale", "asks_unowned", "leftovers_unowned", "asks_oldest_open_d"):
         if older and k in older: prev[k] = older[k]
     return cur, prev
 
@@ -1896,6 +1946,8 @@ def main(argv=None):
     p.add_argument("id"); p.add_argument("--why", required=True); p.set_defaults(f=cmd_reading)
     p = sp.add_parser("defer", help="move a due hand-judged row's revisit when what it rests on comes later; never by its owner, at most 21 days ahead and twice a row: ID --to YYYY-MM-DD --why 'what it waits on, with a post id or path'")
     p.add_argument("id"); p.add_argument("--to", required=True); p.add_argument("--why", required=True); p.set_defaults(f=cmd_defer)
+    p = sp.add_parser("keep", help="write why a change that read inconclusive twice stays on; never by its owner: ID --why 'what goes wrong without it, or what it still does that you saw'")
+    p.add_argument("id"); p.add_argument("--why", required=True); p.set_defaults(f=cmd_keep)
     p = sp.add_parser("list", help="the ledger; --due for revisits past their date"); p.add_argument("--due", action="store_true"); p.add_argument("--json", action="store_true"); p.set_defaults(f=cmd_list)
     p = sp.add_parser("attach", help="give a logged change a check after the fact, on or after its revisit date; the number is kept but never counts as held (late-check): ID --check CMD --want up|down [--band N] [--before N: the number from before the change; without it, measured now and read in 48 h]")
     p.add_argument("id"); p.add_argument("--check", required=True); p.add_argument("--want"); p.add_argument("--band", type=float); p.add_argument("--before", type=float); p.set_defaults(f=cmd_attach)

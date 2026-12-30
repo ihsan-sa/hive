@@ -2957,7 +2957,7 @@ details.fold-row>.fold-in{padding:4px 0 24px}
 
 /* ===== 3. "Show 4 hidden" in the thread head becomes an icon (see HANDOFF.md §5): the filter icon with a dot while anything is hidden. ===== */
 .cm-hid,.cm-title-b{position:relative}
-.cm-hid::after,.cm-title-b[data-hid]::after{content:"";position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.cm-hid::after{content:"";position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 
 /* ===== 4. the For-you bar on agent messages: kept as is. If you agree to the open question in HANDOFF.md §8, replace the rule
    at components.css ~1708 with this: a small amber dot before the author, no full-height bar (the brief rules out left-border marks). =====
@@ -4361,7 +4361,7 @@ a.ref[data-kind=doc][data-pv-on]{background:color-mix(in oklab,var(--accent) 16%
 .pg-c :is(th,td){border:0;border-bottom:1px solid #dcdce0;padding:4px 8px;text-align:left;vertical-align:top;background:none;color:inherit}
 .pg-c th{border-bottom:1.5px solid #999;font-weight:700}
 .pg-c img{max-width:100%}
-.pg-c :is(button,.rc-copy){display:none}
+.pg-c :is(button:not(.rc-fn),.rc-copy){display:none}
 /* a PDF as its pages (render.js pdfPages): page pictures the panel's width, boxes drawn on them as on a note's pages */
 .pdf-sheets{width:100%;max-width:980px;padding:0 10px;box-sizing:border-box}
 .pg-sheet.pdf-pg{width:100%;height:auto;min-height:0;padding:0;background:#fff}
@@ -4496,6 +4496,8 @@ button.qr:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .qr-l{display:grid;gap:2px;margin:0;padding:0 var(--s4) var(--s1);font-size:var(--fs-body);line-height:1.45}
 .qr-l dt{color:var(--ink-3);font-size:var(--fs-small)}
 .qr-l dd{margin:0 0 var(--s2);overflow-wrap:anywhere}
+.qr-ro dt{color:inherit;font-size:inherit;font-weight:var(--w-med)}
+.qr-ro .qp-then{display:block}
 .qr-c{margin:0 0 var(--s2) var(--s1)}
 .msg-wordslot .msg-word{margin:0}
 @container app (width < 701px){

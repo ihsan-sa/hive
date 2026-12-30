@@ -8,7 +8,7 @@ or under the message it replies to. One bot name, no agent names, only what's me
 
 In: Socket Mode, listed people only. Out: tail board.jsonl, send only posts addressed to person or owner.
 """
-import datetime as dt, faulthandler, html, json, logging, os, re, signal, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request
+import datetime as dt, faulthandler, html, json, logging, os, re, signal, socket, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request
 from pathlib import Path
 
 HOME = Path.home()
@@ -37,6 +37,7 @@ START_GRACE = 90       # a post can take this long to show as a run
 TICK = 15              # seconds between checks of the Socket Mode connection
 TICK_JOBS = 30
 DOWN_LIMIT = 90        # then exit and let systemd restart; the SDK has been seen to stay down without saying so
+BREAKS, BREAK_SPAN = 4, 40   # this many "Broken pipe" sessions in this many seconds: exit now. All 8 bursts of 27-30 Dec ran on to 17 or more
 STALE = 120
 CATCHUP_MAX = 2 * 86400
 CATCHUP_MARGIN = 60
@@ -262,6 +263,7 @@ class Door:
         self.token = None
         self.named = {}
         self.down_since = None
+        self.breaks = []
 
     # state
     def kv(self, k, v=None):
@@ -822,6 +824,14 @@ class Door:
         self.kv("connected_at", now)
         return True
 
+    def broke(self, e, now):
+        """A session ended in an error. False means give up: once "Broken pipe" repeats, only a fresh process has been seen to connect for good."""
+        self.log(f"Slack session broke: {where_broke(e)}")
+        if not isinstance(e, BrokenPipeError): return True
+        if self.kv("catchup_from") is None: self.kv("catchup_from", self.kv("connected_at") or now)
+        self.breaks = [t for t in self.breaks if now - t < BREAK_SPAN] + [now]
+        return len(self.breaks) < BREAKS
+
     def setup(self):
         if self.kv("catchup_from") is None and self.kv("connected_at") is not None:
             self.kv("catchup_from", self.kv("connected_at"))  # whatever was sent while we were stopped
@@ -837,10 +847,30 @@ def at_epoch(at):
     except (ValueError, TypeError): return 0
 
 
+class Rows(list):
+    def fetchone(self): return self[0] if self else None
+    def fetchall(self): return self
+
+
+class Db:
+    """One connection for the main, socket and watch threads, one statement at a time. sqlite3 caches a prepared statement per
+    SQL text, so two threads running the same query at once share it and one gets InterfaceError "bad parameter or other API misuse".
+    Rows are read inside the lock, so a caller never holds a live cursor. The same class is in slack-mirror/bridge.py."""
+    def __init__(self, path):
+        self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None, timeout=30)
+        self.conn.row_factory = sqlite3.Row
+        self.lock = threading.Lock()
+
+    def execute(self, sql, args=()):
+        with self.lock: return Rows(self.conn.execute(sql, args).fetchall())
+
+    def executescript(self, sql):
+        with self.lock: self.conn.executescript(sql)
+
+
 def open_db(state):
     state = Path(state); state.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(state / "door.db", check_same_thread=False, isolation_level=None, timeout=30)
-    db.row_factory = sqlite3.Row
+    db = Db(state / "door.db")
     db.executescript(
         "create table if not exists kv(k text primary key, v text);"
         "create table if not exists channel(id text primary key, thread text, agent text, folder text, last_user text, last_root text,"
@@ -926,6 +956,29 @@ def note_connect(error=None, state=None):
     f.write_text(json.dumps({"at": time.time(), "said": f"Slack refused the app token (xapp-): {why}"}) + "\n")
 
 
+def note_socket(log, msg):
+    """Why Slack ends a connection, and how many it holds for this app. Several times a week every new session breaks with "Broken pipe"
+    until DOWN_LIMIT, and the SDK keeps both facts to itself."""
+    if msg.get("type") == "disconnect": log(f"Slack ends this connection: {msg.get('reason') or 'no reason given'}")
+    elif msg.get("type") == "hello": log(f"Slack says hello, {msg.get('num_connections')} connection(s) open")
+
+
+def where_broke(e):
+    """The call that failed (a read or a pong?) and the state of its TCP socket, for the cause nobody has found yet. No message text."""
+    frames, conn, tb = [], None, e.__traceback__
+    while tb:
+        f = tb.tb_frame
+        frames.append(f"{Path(f.f_code.co_filename).name}:{tb.tb_lineno} {f.f_code.co_name}")
+        if f.f_code.co_name == "run_until_completion": conn = f.f_locals.get("self")
+        tb = tb.tb_next
+    out = f"{type(e).__name__} in {threading.current_thread().name}, {' > '.join(frames[-4:])}"
+    try:
+        s = conn.sock
+        out += f"; fd {s.fileno()}, local port {s.getsockname()[1]}, tcp state {s.getsockopt(socket.IPPROTO_TCP, socket.TCP_INFO, 1)[0]}"
+    except Exception as x: out += f"; no socket to look at ({type(x).__name__})"
+    return out
+
+
 def socket_healthy(sock, now):
     s = sock.current_session
     if s is None or not s.is_active(): return False
@@ -971,6 +1024,13 @@ def main():
 
     sock = SocketModeClient(app_token=APP_TOKEN.read_text().strip(), web_client=web)
     sock.socket_mode_request_listeners.append(on_request)
+    sock.message_listeners.append(lambda client, msg, raw: note_socket(log, msg))
+    sock.on_close_listeners.append(lambda code, reason=None: log(f"Slack closed the socket: {code} {reason or ''}".rstrip()))
+    def on_error(e):
+        if not d.broke(e, time.time()):
+            log(f"{BREAKS} Slack sessions broke within {BREAK_SPAN}s; exit for systemd to restart")
+            os._exit(1)
+    sock.on_error_listeners.append(on_error)
     from slack_sdk.errors import SlackApiError
     try: sock.connect()
     except SlackApiError as e:   # Slack answered and said no: say so in Settings, then exit for systemd to try again

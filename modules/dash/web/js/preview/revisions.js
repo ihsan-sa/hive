@@ -100,13 +100,13 @@ export function revBar({ key, state, load, pick, compare, can = () => true, room
   let was = "", lined = "";
   function paint(rev, text = "", k = "", why = "", cmp = false) {
     const moved = shown !== rev; shown = rev; const s = state(); chip.hidden = !s; if (!s) { bar.hidden = true; return; }
-    const old = !!shown, e = old && list ? list.revs.find(r => r.rev === shown) : null, one = !s.total, of = !old && design && s.newest && s.newest.of ? s.newest : null, next = !old && !of && design && s.newest && s.newest.next || null, draft = !old && !!s.draft && !(of && one);
-    chip.toggleAttribute("data-old", old); chip.toggleAttribute("data-draft", draft); chip.toggleAttribute("data-copy", !!of); chip.dataset.kind = k; chip.disabled = one;
+    const old = !!shown, e = old && list ? list.revs.find(r => r.rev === shown) : null, one = !s.total, of = !old && design && s.newest && s.newest.of ? s.newest : null, next = !old && !of && design && s.newest && s.newest.next || null, past = !old && !of && !next && !!(s.newest && s.newest.path), draft = !old && !!s.draft && !(of && one);
+    chip.toggleAttribute("data-old", old); chip.toggleAttribute("data-draft", draft); chip.toggleAttribute("data-copy", !!of); chip.toggleAttribute("data-past", past); chip.dataset.kind = k; chip.disabled = one;
     const t = old ? e && e.t : s.draft ? s.t : s.saved, by = old ? e && e.who : s.who;
-    name.textContent = old ? tr(e && e.n && s.n ? `rev ${e.n} of ${s.n}` : "older revision") : draft ? draftName(s.t) : of && one ? tr("copy") : s.n ? tr(`rev ${s.n}`) : tr("newest");
+    name.textContent = old ? tr(e && e.n && s.n ? `rev ${e.n} of ${s.n}` : "older revision") : draft ? draftName(s.t) : (of || past) && one ? tr("copy") : s.n ? tr(`rev ${s.n}`) : tr("newest");
     meta.replaceChildren(...(t ? [when(t)] : []));
     const about = old ? e && (e.title || whatOf(e.what)) : s.draft ? (s.n ? tr(`after revision ${s.n}`) : "") : s.title || whatOf(s.what);
-    chip.title = [one ? "" : tr("History ([ and ] step)"), old ? "" : of ? tr(of.ahead ? `Newer draft of ${of.of}` : `Separate copy of ${of.of}`) : tr(next ? "A newer draft exists" : draft ? (Date.now() / 1000 - s.t < 1800 ? "Being worked on now" : "Not in a revision yet") : "This is the newest"), about, by ? tr("by") + " " + by : "", t ? stamp(t * 1000) : ""].filter(Boolean).join("\n");
+    chip.title = [one ? "" : tr("History ([ and ] step)"), old ? "" : of ? tr(of.ahead ? `Newer draft of ${of.of}` : `Separate copy of ${of.of}`) : tr(next ? "A newer draft exists" : past ? "A newer copy of this design exists" : draft ? (Date.now() / 1000 - s.t < 1800 ? "Being worked on now" : "Not in a revision yet") : "This is the newest"), about, by ? tr("by") + " " + by : "", t ? stamp(t * 1000) : ""].filter(Boolean).join("\n");
     bar.hidden = cmp || !(old || of || next || draft && !one && !matchMedia("(max-width:700px)").matches || text);   // on a phone the head says it, and the drawing gets the room
     bar.toggleAttribute("data-copy", !!of); bar.toggleAttribute("data-old", old); bar.toggleAttribute("data-draft", draft); bar.dataset.kind = k; bar.title = why;
     older.hidden = newer.hidden = !old; newer.disabled = !old; older.disabled = old && list ? idx(list) === list.revs.length - 1 : false;

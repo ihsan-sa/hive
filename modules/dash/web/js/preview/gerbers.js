@@ -14,7 +14,7 @@ import { fabOn } from "./fabget.js";
 import { pickCard, act, link, findRoom, findKey } from "./card.js";
 import { follow } from "./notelist.js";
 import { pack } from "./chip.js";
-import { COL, ALPHA, rank, BOARD_BG } from "./cad.js";
+import { COL, alphaOf, rank, BOARD_BG } from "./cad.js";
 
 const num = v => String(+(v / 1000).toFixed(3)), mm = v => num(v) + " mm", size = b => `${num(b[2] - b[0])} × ${num(b[3] - b[1])} mm`;
 const short = id => id.replace("Silkscreen", "SilkS").replace("Adhesive", "Adhes").replace("Courtyard", "CrtYd"), nat = (a, b) => a.localeCompare(b, undefined, { numeric: true });
@@ -47,7 +47,7 @@ async function layout(F, data, args, was, ger, own) {
   let from = data.from || {}, sum = null, bad = "", P = null, hit = null, light = null, run = 0, late = false;   // sum: what the check answered; P: the board file's parts; light: the net or the part that stands out; late: the files changed, and a comment is being written over the old ones
   const old = was && was.at && was.at(), mark = d => [d.key, !!d.from.stored, d.from.where || "", d.from.in || ""].join(" "), drawn = data.layers.filter(l => l.role !== "board");
   if (ger.of !== mark(data) || !from.stored) { ger.shift = [0, 0]; ger.of = mark(data); }
-  for (const l of data.layers) { l.color = COL[short(l.id)] || (l.role === "drill" ? "#C2C200" : "#99AAAA"); l.alpha = ALPHA[short(l.id)] || .8; }
+  for (const l of data.layers) { l.color = COL[short(l.id)] || (l.role === "drill" ? "#C2C200" : "#99AAAA"); l.alpha = alphaOf(short(l.id), data.layers.map(x => short(x.id)), .8); }
   const MODES = [["top", "Top", "The finished board from above"], ["bottom", "Bottom", "The finished board from below"], ["layers", "Layers", "The files over each other"]].filter(([k]) => !own || k === "layers" || drawn.some(l => l.side === k && ["copper", "silk", "mask"].includes(l.role)));   // a zip may hold one side, or only the drill
   if (own && from.file && !ger.begun) { ger.mode = "layers"; for (const l of drawn) ger.layers.set(l.id, l.file === from.file || l.role === "edge"); }   // one file: itself, within the board's edge
   ger.begun = true; if (!MODES.some(([k]) => k === ger.mode)) ger.mode = MODES[0][0];

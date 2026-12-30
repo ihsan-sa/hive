@@ -182,6 +182,8 @@ export function whoWord(n) {
   if (!agentish(n) && !isWarden(n)) return "the Hive";
   const l = agentLabel(n); return l === n && /^[a-z][0-9a-f]{4,}$/.test(n) ? "an agent" : l;   // agentLabel names a + 4 hex only: an older agent (c716e) came back as its code
 }
+/** Its name on a card of its own conversation: the card says whose agent it is, so "Agent P" is enough, and a narrow map cut the name before the P (design check 12-30, A5). */
+export const nameAt = (n, th) => { const w = whoName(n), m = agentThread(n) === th && typeof w === "string" && /['’]s agent(?: \([^)]*\))?(?: ([A-Z]+))?$/.exec(w); return m ? (m[1] ? "Agent " + m[1] : "Agent") : w; };
 export const whoName = n => { const w = whoWord(n); return typeof w === "string" ? capFirst(w) : w; };
 /** Outside its conversation an agent is "X's agent", and when X has had several agents, with the mark it has inside X ("UI design loop's agent B"),
  *  so two agents of one conversation never share a name on Now, Map hand-offs or a focus's agent list (round 1111a), and the name matches what the conversation calls it. */

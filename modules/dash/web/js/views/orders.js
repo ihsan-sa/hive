@@ -1,13 +1,14 @@
 // Orders (GET /api/orders, `hive order` in modules/buy; `hive buy` records come as cards too): one card per order, whoever pays for it. The button opens the shop's
 // own page in a new window, where the person checks it and pays; nothing here pays. A packed board order can also fill the factory's cart (ui/ordercart.js).
 import { h } from "../core/dom.js";
-import { S, can, jget } from "../core/store.js";
+import { S, can, jget, post } from "../core/store.js";
 import { ago, LOC, now, DAY } from "../core/format.js";
 import { threadHref } from "../core/router.js";
 import { block, button, empty, needFull, pageHeader, section, statusLabel } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { over, orderLink, itemLine, eachOwn } from "../ui/orderlink.js";
 import { cartBlock, cartBusy, orderedWith, priceOf, takeFiles } from "../ui/ordercart.js";
+import { confirm } from "../ui/dialog.js";
 export { AD } from "../ui/orderlink.js";
 import { inChatPlace, chatLeave, chatEscape } from "./comms.js";
 
@@ -37,6 +38,14 @@ function needBy(need) {
   return h("span", { class: "order-soon" }, txt + ", " + (n < 0 ? "already past" : n === 0 ? "today" : n === 1 ? "tomorrow" : "in 2 days"));
 }
 
+// The owner takes a card off themselves (POST /api/orders/off, CartRun.off in dash.py; goal-to-board G10ha): the server marks o.off on a card that isn't ordered
+// yet, for a reader who may. The card moves to Finished as cancelled, so its cart button and its line in "The other orders for this" go with it.
+function takeOff(o, ctx) {
+  return button("Take this order off", () => confirm({ title: "Take this order off?", ok: "Take it off",
+    body: ["The card moves to Finished, marked cancelled, and its cart button goes away. This doesn't cancel anything at the shop. If you already paid there, press Cancel and tell the agent instead."],
+    onOk: async () => { await post("/api/orders/off", { id: o.id }); await reread(ctx); } }), { kind: "quiet", size: "s" });
+}
+
 function card(o, ctx) {
   const when = o.updated ? ago(Date.parse(o.updated)) : null;
   const done = over(o), need = o.need_by && !done && !["arrived"].includes(o.state) ? new Date(o.need_by + "T12:00:00") : null;   // integrations rung 48: the day it has to be in hand
@@ -50,6 +59,7 @@ function card(o, ctx) {
     cart ? null : takeFiles(o),
     cart ? null : orderedWith(o, O.v),
     cart ? cartBlock(o, O.v, go, () => reread(ctx)) : go ? h("div", { class: "frow" }, go) : null,
+    o.off && !done ? h("div", { class: "frow", "data-key": "order-off-" + o.id }, takeOff(o, ctx)) : null,
     h("p", { class: "muted order-meta" }, meta, o.thread ? [meta.length ? " · " : "", h("a", { href: threadHref(o.thread) }, "conversation")] : null));
 }
 

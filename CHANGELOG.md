@@ -6,6 +6,19 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-30
 
+- A new request on a project no longer shows "Approved · Sent" from the answer you gave to the request before it.
+- On the History page, "Waiting for you" now shows the same number as the home page. Each ask opens its conversation, and "Show all" lists the rest. Before, it counted asks that were settled long ago, and on a computer you could see only six.
+- On the Agents page, the list of where the money went now adds up to the total at the top. An "Everything else" line holds what the five biggest conversations leave over.
+- On a circuit board with inner layers, the part names are easier to read. The inner copper is drawn fainter, so it no longer covers the board in bright green.
+- An older copy of a design no longer has the green dot of the newest one. Its dot is hollow, and pointing at it says a newer copy exists.
+- In a study call, ask "Is it right now?" when your line is right but not worked out yet, like x = 3 + 7, and the tutor now says "That's right so far" before it asks for the next step. Before, it mostly asked for the next step and never said the line was right.
+- In a study call, the tutor now sees it when you change a single symbol on the board, like a minus you turn into a plus. Before, it kept the old picture until you wrote another line, tapped Look now or 90 seconds passed. A decimal point you add is still often missed.
+- On the Orders page, a card that is not ordered yet has a "Take this order off" button. Press it and confirm, and the card moves to Finished, marked cancelled, and its cart button goes away. It cancels nothing at the shop.
+- On a phone, a question that waits on you on the home page now shows up to four lines, and the project's name above it keeps to one line. Before, it was cut after two lines, sometimes right where it said what happens.
+- Short previews of a message no longer show formulas, code or pictures as they were typed. A formula reads "E = 1/2CV²", a picture shows its words, and a question shows its options. This covers the side panel, the home page, project pages and search.
+- A question with options now shows its options in an opened file, on a page you shared with a guest and in the Write page's corner card. Before, you saw only the question.
+- On a computer, pressing a footnote's number in an opened document takes you to the note. Before, nothing happened.
+- The Usage page could say "Not this week" at the top and "Runs out Sun" further down. When another account comes back before that, the top now names it and says when.
 - On a phone, the buttons in a study call now fit their words in all ten languages. Where one row is too narrow, the bar makes two. Before, long words such as the German "Stummschalten" ran over the edge of the button.
 - One odd message can no longer freeze the page for seconds. Some long runs of spaces, signs or brackets in a message took up to 7 seconds to read.
 - An email ready to send now shows its whole subject when it isn't in English letters. Before, the card could show only the end of it.

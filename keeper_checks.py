@@ -10,7 +10,7 @@ Prints, since the last keeper result post (or 3 h back):
   noticed: the person's posts that tell of something not working that they ran into first (noticed.py reads them every hour), each with id, thread and what is wrong
   runs: runs graded silent or nothing, each with name, thread and why
   lint: the `hive summary lint` count line
-  progress: the steer line and the numbers `hive progress` marks worse (the brief's "name the worst numbers")
+  progress: the steer line, each number with who has it and when it is looked at next, and the numbers `hive progress` marks worse (the brief's "name the worst numbers")
   due: `hive improve list --due` (the overdue revisits to judge)
   tidy: `tidy.py report --hours 24`'s first line and each miss under it
 The last three were added 11-20 (ae65e): Sonnet keeper rounds on 11-18..20 still wrote "Not done: no progress read",
@@ -60,10 +60,21 @@ def report(posts, outcomes, watchdog, since, now, lint_line=""):
     if lint_line: out.append(lint_line)
     return out
 
-def progress_lines(text):
-    """From `hive progress` output: the steer targets and the rows marked worse, as two short lines."""
+STEERED = re.compile(r"\b(\w+) \S+ \(target [^()]*(?=\))")   # "away_ratio 0.46 (target >= 0.8" in the steer line, up to its closing bracket
+OWNERS = HOME / "projects" / "hive-meta" / "proactive.py"   # reads who has a short number; a Hive without it keeps the plain line
+
+def owners(text):
+    """{number: "i0737 by a1315, next look 2027-01-02"} for the numbers in the steer line. Until 2026-12-30 a round was told a number was
+    short but not that someone had it, so it could only repeat the number or start a second fix."""
+    names = STEERED.findall(next((l for l in text.splitlines() if l.startswith("Steer by these")), ""))
+    said = run(["python3", "-I", str(OWNERS), "--next", *names], 20)
+    return {n: w for n, _, w in (l.partition(": ") for l in said.splitlines()) if n in names}
+
+def progress_lines(text, who=None):
+    """From `hive progress` output: the steer targets (with `who` has each, from owners()) and the rows marked worse, as two short lines."""
     steer = next((l for l in text.splitlines() if l.startswith("Steer by these")), "")
     steer = steer.split(":", 1)[1].split(". Paused")[0].strip() if ":" in steer else ""
+    steer = STEERED.sub(lambda m: m[0] + (f"; {who[m[1]]}" if m[1] in (who or {}) else ""), steer)
     worse = []
     for l in text.splitlines():
         c = [x.strip() for x in l.strip().strip("|").split("|")]
@@ -135,7 +146,7 @@ def main(argv):
         print("\n".join(out), flush=True)  # the quick lines first, so a call cut off later still shows them
         out = []
         ptext, pfrom = f_prog.result()
-        pl = progress_lines(ptext); pl[0] += pfrom; out += pl
+        pl = progress_lines(ptext, owners(ptext)); pl[0] += pfrom; out += pl
         out += due_lines(f_due.result())
         out += tidy_lines(f_tidy.result())
     print("\n".join(out))

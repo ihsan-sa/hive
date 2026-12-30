@@ -22,7 +22,9 @@ import { padShape, holeShape, padOutline, holeOutline, trackOutline, roundOf } f
 export const COL = { "F.Cu": "#C83434", "B.Cu": "#4D7FC4", "In1.Cu": "#7FC87F", "In2.Cu": "#CE7D2C", "In3.Cu": "#4FCBCB", "In4.Cu": "#DBCF56",
   "F.SilkS": "#F2EDA1", "B.SilkS": "#E8B2A7", "F.Mask": "#D864FF", "B.Mask": "#02FFEE", "Edge.Cuts": "#D0D2CD", "F.CrtYd": "#FF26E2",
   "B.CrtYd": "#26E9FF", "F.Fab": "#AFAFAF", "B.Fab": "#585D84", "Cmts.User": "#5994DC", "Dwgs.User": "#C2C2C2", "F.Paste": "#B4A0A0", "B.Paste": "#00C2C2" };
-export const ALPHA = { "F.Mask": .4, "B.Mask": .4, "F.Paste": .5, "B.Paste": .5 };
+const ALPHA = { "F.Mask": .4, "B.Mask": .4, "F.Paste": .5, "B.Paste": .5 };
+/** How solid a layer is drawn. An inner copper plane covers the whole board, so it is thin, and thinner with many of them: the part names over it stay readable. ids: every layer of the board. */
+export const alphaOf = (id, ids, other = 1) => /^In\d+\.Cu$/.test(id) ? (ids.filter(i => /^In\d+\.Cu$/.test(i)).length > 2 ? .2 : .35) : ALPHA[id] || other;
 export const rank = id => id === "Edge.Cuts" ? 90 : id === "F.Cu" ? 50 : id === "B.Cu" ? 10 : /^In(\d+)\.Cu$/.test(id) ? 40 - +id.slice(2, -3) / 2
   : id.startsWith("B.") ? { "B.Fab": 1, "B.CrtYd": 2, "B.SilkS": 3, "B.Mask": 4, "B.Paste": 5 }[id] ?? 6
   : id.startsWith("F.") ? { "F.Mask": 55, "F.Paste": 56, "F.SilkS": 60, "F.CrtYd": 62, "F.Fab": 63 }[id] ?? 64 : 70;
@@ -318,7 +320,7 @@ function boardPane(P, st, { it, path, root, go }) {   // P: the version shown; s
   const eye = new Map();   // layer id -> shown or not, as chosen here; it holds from one version to the next
   const drawLayers = X => [...X.layers_drawn].sort((a, b) => rank(a.id) - rank(b.id)).map(L => {
     const src = `${API}svg?key=${encodeURIComponent(X.sha)}&f=${encodeURIComponent(L.file)}`, url = `url("${src}")`;
-    const el = h("div", { class: "cad-l", "data-id": L.id, style: `background:${COL[L.id] || "#9AA"};opacity:${ALPHA[L.id] || 1};mask-image:${url};-webkit-mask-image:${url}` });
+    const el = h("div", { class: "cad-l", "data-id": L.id, style: `background:${COL[L.id] || "#9AA"};opacity:${alphaOf(L.id, X.layers_drawn.map(l => l.id))};mask-image:${url};-webkit-mask-image:${url}` });
     el.hidden = !(eye.has(L.id) ? eye.get(L.id) : L.on); return { ...L, el, src, mask: true };
   });
   let layers = drawLayers(P), lname, G, pours;   // pours: each piece of poured copper with the box it lies in

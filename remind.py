@@ -590,7 +590,7 @@ def post_as_remind(item, late=False, run=subprocess.run):
     check_names(item["to"], *MENTION.findall(item["text"]))
     text = (f"@{item['to']} " + item["text"] + (" (this was due earlier; the machine was off or busy)" if late else "")
             + (f" (the check `{item['if']}` still fails; posted because its wait ran out)" if item.get("gave_up") else f" (its check `{item['if']}` now passes)" if item.get("if") else "")
-            + ("" if not item.get("failed") else f" (none could be posted since the one due {item['failed'].replace('T', ' ')})" if item["cron"] else f" (it was due {item['failed'].replace('T', ' ')}; posting it failed until now)")
+            + ("" if not item.get("failed") else f" (none could be posted since the one due {z(item['failed']).replace('T', ' ')})" if item["cron"] else f" (it was due {z(item['failed']).replace('T', ' ')}; posting it failed until now)")
             + job_end(item) + (f"\n\nWhile this waited, these jobs of yours finished with no error:\n{held_text(item['held'])}" if item.get("held") else ""))
     env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")}
     r = once([sys.executable, "-I", str(CORE / "hive"), "post", "--as", "remind", "--to", item["to"], "--thread=" + item["thread"]], text, env, run)
@@ -920,6 +920,12 @@ def quiet_hint(d=None):
             "if that part starts again. Don't promise it: say in plain words that it is saved but may not come, and that they should set one on their phone too.")
 
 
+def z(t):
+    """A stored time (this machine's clock, no zone) as it is printed: 2026-12-25T07:02Z. Printed bare, agents copied it into status lines as the person's own hour, two off here (9 in the week to 2026-12-30)."""
+    try: return dt.datetime.fromisoformat(t).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+    except (TypeError, ValueError): return str(t)
+
+
 def main(argv):
     a, opts = options(list(argv)); to, thread = opts.get("--to", "person"), opts.get("--thread")
     cond, wait = opts.get("--if"), opts.get("--wait")
@@ -935,7 +941,7 @@ def main(argv):
             except SystemExit: m0 = None  # add() says what is wrong with the time
             if why := land_refusal(cond, " ".join(rest), to.lstrip("@").lower(), by.lower(), thread or woke_thread()): fail(why)
             if why := if_job_refusal(cond, to.lstrip("@").lower(), by.lower(), m0): fail(why)
-        it = add(a[0], when, " ".join(rest), to, thread, by=by, cond=cond, wait=wait, log=opts.get("--log")); print(it["id"], "next", it["due"], "in", it["thread"], (f"once `{cond}` passes" + (f", or at {it['until']} anyway " if it.get("until") else " ")) if cond else "", "(stop it: hive remind rm " + it["id"] + ")")
+        it = add(a[0], when, " ".join(rest), to, thread, by=by, cond=cond, wait=wait, log=opts.get("--log")); print(it["id"], "next", z(it["due"]), "in", it["thread"], (f"once `{cond}` passes" + (f", or at {z(it['until'])} anyway " if it.get("until") else " ")) if cond else "", "(stop it: hive remind rm " + it["id"] + ")")
         if (h := quiet_hint()): print(h, flush=True)
         try: mins = (dt.datetime.fromisoformat(it["due"]) - dt.datetime.now(dt.datetime.fromisoformat(it["due"]).tzinfo)).total_seconds() / 60 if a[0] == "at" else None
         except (ValueError, TypeError): mins = None
@@ -951,7 +957,7 @@ def main(argv):
     elif a[:1] == ["list"]:
         here = woke_thread() if by != "person" else None
         items = [it for it in load(STATE / "reminders.json") if mine(it, by, here) and (not thread or it["thread"] == thread)]
-        for it in items: print(it["id"], it["due"], it["cron"] or "once", "@" + it["to"], it["thread"], it["text"][:60] + (f"  [if {it['if'][:50]}]" if it.get("if") else "") + (f"  [failed: could not be posted since {it['failed']}, still trying]" if it.get("failed") else ""))
+        for it in items: print(it["id"], z(it["due"]), it["cron"] or "once", "@" + it["to"], it["thread"], it["text"][:60] + (f"  [if {it['if'][:50]}]" if it.get("if") else "") + (f"  [failed: could not be posted since {z(it['failed'])}, still trying]" if it.get("failed") else ""))
         if not items: print("no reminders" + (f" in {thread}" if thread else ""))
         elif (h := quiet_hint()): print(h)
     elif a[:1] == ["rm"] and len(a) == 2:

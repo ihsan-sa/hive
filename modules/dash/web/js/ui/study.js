@@ -19,6 +19,7 @@ import "../rich/math.js";   // registers the "tex" kind of rc-lazy (KaTeX, loade
 export const T = {
   tick: 400, motion: 18, motionShare: 0.02, change: 14, changeShare: 0.0015, hold: 3, settle: 2000, minGap: 8000, keepGap: 1500, perHour: 240,
   never: 20000, stuck: 90000, moved: 0.15, long: 1280, q: 0.8, keep: 12, rail: 6, frame: 500, lookGap: 4000, tapWait: 6000, sendMs: 15000, again: 2000, sendMax: 20000,
+  one: 12, oneN: 3, oneWin: 16, oneShare: 0.8,   // one changed symbol: see oneSpot
   dark: 60, glare: 250, glareShare: 0.08, blur: 0.03, flat: 150, shake: 0.25, shakeFor: 2000,
 };
 const MODES = ["voice", "card", "quiet"];
@@ -26,6 +27,7 @@ const MODES = ["voice", "card", "quiet"];
 const MODE_MENU = { voice: ["Voice", "The tutor talks and the card shows it"], card: ["Card only", "Words on the card, no voice"], quiet: ["Silent", "It stops watching until you press Look now"] };
 const COL = { green: "#22c55e", red: "#ef4444", blue: "#3b82f6", orange: "#f59e0b" };
 const SW = 64, SH = 48;   // the detector's grey copy
+const FL = 320;            // the long side of the finer copy that shows one changed symbol
 const FW = 320, FH = 240; // the framing check's copy (the blur measure needs this many pixels)
 const mem = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 
@@ -112,9 +114,9 @@ function build(thread) {
   document.body.append(root);
   const cv = Object.assign(document.createElement("canvas"), { width: SW, height: SH }), fc = Object.assign(document.createElement("canvas"), { width: FW, height: FH });
   V = { thin, lookWord, root, video, stage, guide, card, dot, text, tip, tipUsed: false, pill, rail, bar, look, mute, cam, chat, frame, advice, adviceT, go, hist, log, input, send, big, menu, menuFrom: null, thread,
-    cv, cx: cv.getContext("2d", { willReadFrequently: true }), fc, fx: fc.getContext("2d", { willReadFrequently: true }),
+    cv, cx: cv.getContext("2d", { willReadFrequently: true }), fc, fx: fc.getContext("2d", { willReadFrequently: true }), ox: document.createElement("canvas").getContext("2d", { willReadFrequently: true }),
     mode: MODES.includes(mem.get("h2.study.mode")) ? mem.get("h2.study.mode") : "voice",
-    stream: null, camId: null, phase: "framing", frames: new Map(), order: [], railed: [], n: 0, sent: null, prev: null,
+    stream: null, camId: null, phase: "framing", frames: new Map(), order: [], railed: [], n: 0, sent: null, fine: null, one: null, prev: null,
     lastMotion: 0, changeTicks: 0, changeSince: 0, lastAuto: 0, autos: [], lastSent: 0, lastLook: 0, asking: false, newest: null, got: [0, 0, 0], owed: null, again: 0, camSeq: 0, stuckArmed: false, shakeSince: 0,
     lines: [], timers: [], off: null, audio: null, overflow: document.documentElement.style.overflow, ro: null };
   document.documentElement.style.overflow = "hidden";   // the page behind the call stays put (css :has() too; this is for browsers without it)
@@ -280,7 +282,7 @@ function onEvent(e) {
   if (k === "started") { if (V.phase === "starting") live(); }
   else if (k === "failed") fail(tr(e.err || "The call didn't start."));   // phone.js hands over English: the screen translates
   else if (k === "ended" || k === "end") { if (V.phase !== "closed") finish(e.err); }
-  else if (k === "speech") { if (V.phase === "live" && V.sent && Date.now() - V.lastSent >= T.keepGap && diff(thumb(), V.sent, T.change) > T.changeShare) sendFrame("keep"); }
+  else if (k === "speech") { if (V.phase === "live" && V.sent && Date.now() - V.lastSent >= T.keepGap && isNew(thumb())) sendFrame("keep"); }
   else if (k === "look") { V.dot.classList.add("st-looking"); }
   else if (k === "thinking") { V.card.classList.toggle("st-thinking", !!e.on); }
   else if (k === "turn_done" || k === "quiet") { V.dot.classList.remove("st-looking"); V.card.classList.remove("st-thinking"); }
@@ -368,18 +370,52 @@ function thumb() {
 }
 /** The share of cells that moved by more than lim between two grey copies (1 when either is missing). */
 export const diff = (a, b, lim) => { if (!a || !b) return 1; let c = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > lim) c++; return c / a.length; };
+/** The finer grey copy, its long side FL cells: { g, w, h }. */
+function fine() {
+  if (!V || V.video.readyState < 2) return null;
+  const vw = V.video.videoWidth, vh = V.video.videoHeight, s = FL / Math.max(vw, vh), w = Math.round(vw * s), h = Math.round(vh * s), c = V.ox.canvas;
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  V.ox.drawImage(V.video, 0, 0, w, h);
+  const d = V.ox.getImageData(0, 0, w, h).data, g = new Float32Array(w * h); for (let i = 0; i < g.length; i++) g[i] = 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2];
+  return { g, w, h };
+}
+/** One symbol rubbed out, added or written over: too small for the coarse copy (a minus made a plus moves none of its cells). True when the cells that
+ *  changed against their own neighbourhood (so light and shadow drop out) sit together in one place. A nudged camera changes ink all over: not this. */
+export function oneSpot(a, b) {
+  if (!a || !b || a.w !== b.w || a.h !== b.h) return false;
+  const { w, h } = a, W = w + 1, R = 3, A = new Float64Array(W * (h + 1)), B = new Float64Array(W * (h + 1)), M = new Int32Array(W * (h + 1)); let all = 0, most = 0;
+  for (let y = 0; y < h; y++) for (let x = 0, r = 0, q = 0; x < w; x++) { r += a.g[y * w + x]; q += b.g[y * w + x]; A[(y + 1) * W + x + 1] = A[y * W + x + 1] + r; B[(y + 1) * W + x + 1] = B[y * W + x + 1] + q; }
+  const box = (S, x0, y0, x1, y1) => S[y1 * W + x1] - S[y0 * W + x1] - S[y1 * W + x0] + S[y0 * W + x0];
+  for (let y = 0; y < h; y++) for (let x = 0, r = 0; x < w; x++) {
+    const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
+    const lit = box(B, x0, y0, x1, y1) / Math.max(1, box(A, x0, y0, x1, y1)), i = y * w + x;   // how much brighter it is around here than it was
+    if (Math.abs(b.g[i] - a.g[i] * lit) > T.one) { r++; all++; }
+    M[(y + 1) * W + x + 1] = M[y * W + x + 1] + r;
+  }
+  if (all < T.oneN) return false;
+  for (let y = T.oneWin; y <= h; y++) for (let x = T.oneWin; x <= w; x++) most = Math.max(most, M[y * W + x] - M[(y - T.oneWin) * W + x] - M[y * W + x - T.oneWin] + M[(y - T.oneWin) * W + x - T.oneWin]);
+  return most >= T.oneN && most >= T.oneShare * all;
+}
+/** Is the board different from the last picture sent? g is the coarse copy. */
+const isNew = g => diff(g, V.sent, T.change) > T.changeShare || oneSpot(V.fine, fine());
+/** One changed symbol that has stayed as it is for T.settle: a pen still writing, or a hand moving in one place, starts the wait again. */
+function oneStill(now) {
+  const f = fine(); if (!oneSpot(V.fine, f)) { V.one = null; return false; }
+  if (!V.one || oneSpot(V.one.f, f)) V.one = { f, at: now };
+  return now - V.one.at >= T.settle;
+}
 function detect() {
   if (!V || V.phase !== "live" || document.hidden) return;
   const now = Date.now(), g = thumb(); if (!g) return;
   const moving = diff(g, V.prev, T.motion) > T.motionShare; V.prev = g;
   if (moving) V.lastMotion = now;
-  const changed = diff(g, V.sent, T.change) > T.changeShare;
-  V.changeTicks = changed ? V.changeTicks + 1 : 0;
+  const much = diff(g, V.sent, T.change) > T.changeShare, one = !much && !moving && oneStill(now) && now - V.lastMotion >= T.settle, changed = much || one;
+  V.changeTicks = much ? V.changeTicks + 1 : 0;
   if (V.changeTicks === 1) V.changeSince = now;
   for (const n of V.railed) { const f = V.frames.get(n), mv = diff(g, f.thumb, T.change) > T.moved; if (mv !== f.moved) { f.moved = mv; f.fig.classList.toggle("st-moved", mv); ages(); } }
   V.autos = V.autos.filter(t => now - t < 3600000);
   const room = V.mode !== "quiet" && now - V.lastAuto >= T.minGap && V.autos.length < T.perHour;
-  if (V.changeTicks >= T.hold && room && (now - V.lastMotion >= T.settle || now - V.changeSince >= T.never)) return sendFrame("settled");
+  if (room && (one || V.changeTicks >= T.hold && (now - V.lastMotion >= T.settle || now - V.changeSince >= T.never))) return sendFrame("settled");
   if (V.stuckArmed && room && !changed && now - V.lastSent >= T.stuck) { V.stuckArmed = false; return sendFrame("stuck"); }
 }
 
@@ -390,7 +426,7 @@ async function sendFrame(why) {
   const c = Object.assign(document.createElement("canvas"), { width: w, height: h });
   c.getContext("2d").drawImage(V.video, 0, 0, w, h);
   const g = thumb(), now = Date.now(), n = ++V.n;
-  V.sent = g; V.changeTicks = 0; V.lastSent = now; V.stuckArmed = why !== "stuck";
+  V.sent = g; V.fine = fine(); V.one = null; V.changeTicks = 0; V.lastSent = now; V.stuckArmed = why !== "stuck";
   if (why === "settled" || why === "stuck") { V.lastAuto = now; V.autos.push(now); }
   const blob = await new Promise(f => c.toBlob(f, "image/jpeg", T.q));
   if (!V || V.phase !== "live" || !blob) return;   // the call ended while encoding: keep nothing, send nothing
@@ -618,4 +654,4 @@ function teardown() {
 }
 
 /** For test/drive_study.mjs: the screen's state, the tuning, and a hand on the clock. */
-export const __st = { T, open: () => !!V, state: () => V && { phase: V.phase, mode: V.mode, sent: V.n, frames: V.frames.size, railed: [...V.railed], marks: V.railed.map(n => V.frames.get(n).marks.length), lines: V.lines.length, text: V.text.dataset.src ?? V.text.textContent, advice: V.adviceT.textContent, blobs: [...V.frames.values()].map(f => f.url) }, judge, diff, pathFor, sendFrame: w => sendFrame(w) };
+export const __st = { T, open: () => !!V, state: () => V && { phase: V.phase, mode: V.mode, sent: V.n, frames: V.frames.size, railed: [...V.railed], marks: V.railed.map(n => V.frames.get(n).marks.length), lines: V.lines.length, text: V.text.dataset.src ?? V.text.textContent, advice: V.adviceT.textContent, blobs: [...V.frames.values()].map(f => f.url) }, judge, diff, oneSpot, pathFor, sendFrame: w => sendFrame(w) };

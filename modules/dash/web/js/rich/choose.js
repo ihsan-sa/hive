@@ -116,6 +116,9 @@ export function questionPane(p, code, d, { end = null, redraw }) {
 export const slimRow = (what, state, { onclick = null, open = null, title = null } = {}) => h(onclick ? "button" : "div", { ...(onclick ? { type: "button", onclick } : {}), class: "qr", "aria-expanded": open == null ? null : String(open), title },
   h("span", { class: "qr-t", dir: "auto" }, what), state ? h("span", { class: "qr-s" }, state) : null, onclick ? icon("chevron-right") : null);
 
+/** The questions with their choices as plain lines, where they can't be answered. */
+const readOnly = (d, name) => [d.title ? slimRow(lit(name), "") : null, h("dl", { class: "qr-l qr-ro" }, d.questions.map(x => [h("dt", { dir: "auto" }, lit(x.q)),
+  x.options.map(o => h("dd", { dir: "auto" }, h("b", null, o.key), " ", lit(o.label), o.rec ? h("span", { class: "qp-rec" }, tr("Recommended")) : null, o.then ? h("span", { class: "qp-then" }, lit(o.then)) : null))]))];
 export function chooseCard(code, { lang, title }) {
   let d;
   try { d = parseChoose(code); } catch (e) { return codeBlock(lang, title, code); }
@@ -126,7 +129,8 @@ export function chooseCard(code, { lang, title }) {
   const root = h("div", { class: "rc-chw", "data-block": "choose", "data-own": "", "data-sig": sigOf(code) }, inner);
   const mine = () => { const m = inner.closest("article.msg"); return m ? S.byId[m.dataset.key] : null; };
   function paint() {
-    const p = mine(); if (!p) return;
+    const p = mine();
+    if (!p) return void (inner.isConnected && (inner = morph(inner, h("div", { class: "rc-ch" }, readOnly(d, name)))));   // a file, a guest's page, the Write page's card: nothing to press, but what the choices were still shows
     const s = chooseState(p, code), was = answeredBy(p, d), ans = was ? readAnswers(d, was.text) : s.sent ? s.answers : null;
     const dock = DOCK.on(p) && !!inner.closest(".cm-msgs");
     let kid; const got = ans ? d.questions.filter((_, k) => ans[k]).length : 0;   // a row on the list answers one of the card's questions
@@ -139,7 +143,10 @@ export function chooseCard(code, { lang, title }) {
     inner = morph(inner, h("div", { class: "rc-ch" }, kid));
   }
   const redraw = () => { paint(); emit({ dock: true }); };
-  requestAnimationFrame(paint);   // once in its message, it can see whether the person already answered
+  // Once in its message, it can see whether the person already answered. A file or a guest's page can put the card in later than the next frame
+  // (a busy machine, Dec 30), so it looks again a few times, further apart, and then lets go.
+  const first = (wait = 50) => { if (inner.isConnected) paint(); else if (wait < 5000) setTimeout(first, wait, wait * 2); };
+  requestAnimationFrame(() => first());
   // Answered in the panel, or from another device while this one is open: drawn again only when that changes, so typing in "Other" isn't
   // disturbed; a card that has left the page (or never reached it) lets go.
   let seen = 0; const off = subscribe(w => {

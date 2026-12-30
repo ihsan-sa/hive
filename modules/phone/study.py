@@ -2126,8 +2126,9 @@ HELD_NEXT = {
 HEARD_STEP = (" They may be asking part way through the newest line. If what stands there is a value the right way passes through and only a later step is"
               " missing (something to add or take away, a factor, a division, a sign turn), it is no slip, even with the asked name in front of it: no"
               " mark, don't say it is wrong, off or done, and ask one short question about which step takes them on from there. If that line has the asked"
-              " name in front of the value, don't say it is right either. If it hasn't and it is true as it stands, they get their answer before that"
-              " question: \"That's right so far\".")
+              " name in front of a value that isn't the asked one yet, don't say it is right either. If it is true as it stands, they get their answer"
+              " before that question: \"That's right so far\". A line with the asked name in front is true as it stands when what is left is written out in it"
+              " and only has to be worked out (a sum, a product or a division of the right numbers). Never say what it comes to.")
 # The chat a call was started from (chat_posts), in front of the first look: which question they are on. On 2026-12-13 the board still showed a question
 # they had finished, the chat had set the next one, and "What do I do here?" was answered about the old one. Since 2026-12-29 also which mistakes on the
 # board the chat has already put right, and what comes into the chat during the call (CHAT_MORE; projects/study-call/eval.md).

@@ -82,7 +82,7 @@ const W = {
   "Couldn't open it:": "Não foi possível abrir:", "Couldn't read the documents:": "Não foi possível ler os documentos:", "Couldn't restore:": "Não foi possível restaurar:",
   "Not restored: the document isn't saved yet": "Não restaurado: o documento ainda não foi salvo",
   "The last text typed here wasn't saved. It's still on this device:": "O último texto digitado aqui não foi salvo. Ele ainda está neste dispositivo:",
-  "a chart": "um gráfico", "a table": "uma tabela", "a drawing": "um desenho", "a diagram": "um diagrama", "a page": "uma página", "a waveform": "uma forma de onda",
+  "a formula": "uma fórmula", "a chart": "um gráfico", "a table": "uma tabela", "a drawing": "um desenho", "a diagram": "um diagrama", "a page": "uma página", "a waveform": "uma forma de onda",
   "a circuit": "um circuito", "an S-parameter plot": "um gráfico de parâmetros S", "a purchase": "uma compra", "an email": "um e-mail", "code": "código", "ink": "tinta",
 };
 export default {

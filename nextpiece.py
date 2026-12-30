@@ -86,7 +86,7 @@ def wake(e, note):
     said = cut(e["ask"], 300).replace("@", "").replace("`", "'")   # an @name in the quoted ask would wake that agent, or reach the person
     text = (f"@new {e['id']} is done: \"{said}\" (asked in {e['post']}, thread {e['thread']}; reported done in {e['evidence']}). "
             f"Read ~/core/nextpiece.md and follow it for this ask." + (f" {note}" if note else ""))
-    env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")}; th = f"next-piece-{e['id']}"
+    env = {k: v for k, v in os.environ.items() if k != "HIVE_NAME"} | {"HIVE_THREAD": e["thread"]}; th = f"next-piece-{e['id']}"   # hive post: the chat asked in is the new thread's parent
     hive = lambda *a, **k: subprocess.run([sys.executable, "-I", str(CORE / "hive"), *a], text=True, capture_output=True, env=env, timeout=120, **k)
     r = hive("post", "--as", "next-piece", "--thread", th, "--model", "opus", input=text)
     if r.returncode: raise RuntimeError((r.stderr or r.stdout)[-300:])

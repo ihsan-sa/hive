@@ -83,7 +83,7 @@ const W = {
   "Not restored: the document isn't saved yet": "No restaurado: el documento aún no está guardado",
   "The last text typed here wasn't saved. It's still on this device:": "El último texto escrito aquí no se guardó. Sigue en este dispositivo:",
   // fenceWords
-  "a chart": "un gráfico", "a table": "una tabla", "a drawing": "un dibujo", "a diagram": "un diagrama", "a page": "una página", "a waveform": "una forma de onda",
+  "a formula": "una fórmula", "a chart": "un gráfico", "a table": "una tabla", "a drawing": "un dibujo", "a diagram": "un diagrama", "a page": "una página", "a waveform": "una forma de onda",
   "a circuit": "un circuito", "an S-parameter plot": "un gráfico de parámetros S", "a purchase": "una compra", "an email": "un correo", "code": "código", "ink": "tinta",
 };
 export default {

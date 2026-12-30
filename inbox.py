@@ -123,6 +123,7 @@ def _claude_models():
     return tuple(m) if isinstance(m, list) and m and all(isinstance(x, str) and re.fullmatch(r"[a-z][a-z0-9.-]*", x) for x in m) else ("haiku", "sonnet", "opus", "fable")
 CLAUDE_MODELS = _claude_models()
 STRENGTH = CLAUDE_MODELS  # weakest first
+FRESH = {"new", "claude", "codex", "free", "astra", "reviewer", "warden", *CLAUDE_MODELS}   # words that start a fresh agent (SPAWN in starter.py)
 
 def model_note(name, rec, ps):
     """A post naming this running agent that picks a stronger model (the menu, or --model): it should be answered on that model, so say how. A weaker one just holds from the next run."""
@@ -174,7 +175,7 @@ def setup_brief(p):
 def fmt(p):
     to = " ".join("@" + n for n in sorted(names(p)))
     tags = (f" for focus {', '.join(map(str, p['foci']))}" if p.get("foci") else "") + (f" (passed on by {p['relay_by']}" + (f", who says: {p['relay_why']}" if p.get("relay_why") else "") + ")" if p.get("relay_of") else "")
-    return (f"[{p.get('id')}] {str(p.get('at', ''))[:19]} {p.get('from')}{' -> ' + to if to else ''} "
+    return (f"[{p.get('id')}] {str(p.get('at', ''))[:19]}{'Z' if p.get('at') else ''} {p.get('from')}{' -> ' + to if to else ''} "
             f"(thread {p.get('thread')})" + tags + (f" replying to {p['reply_to']}" if p.get("reply_to") else "") + "\n  " + str(p.get("text", "")).replace("\n", "\n  ")
             + "".join(f"\n  file: {f.get('path')}" for f in p.get("files") or []) + record_brief(p) + side_brief(p) + setup_brief(p)
             + ("\n  (Files attached to the person's ask: read them and answer from them, not from another thread's totals; if they differ from earlier numbers, say so. Never show a raw 12-hex thread or post id in the reply.)" if p.get("files") and p.get("from") == "person" else "")
@@ -221,14 +222,37 @@ def quiet(note, *a):
     try: return note(*a) or ""
     except Exception as e: print(f"{getattr(note, '__name__', 'note')}: {type(e).__name__}: {e}", file=sys.stderr); return ""
 
-def person_note(ps):
+def theirs(p, name):
+    """Who answers a post of the person's when `name` doesn't: the agents it names (the app writes in the one its box is set to), "new" for a
+    fresh one. [] when it names this agent, everyone, or nobody it could reach: then whoever is handed it answers. Every agent running in a
+    chat is handed each post in it, and until 2026-12-30 each was told to answer: 60 of the person's 598 posts in 14 days had words to them
+    from two or more agents within the hour, 58 of the 60 named one agent or a new one, and in about 25 both answered (R2-5)."""
+    to = names({**p, "text": ""} if p.get("relay_of") else p)   # a passed-on copy is for who it was passed to, not for who its words name
+    if not name or name.lower() in to or "all" in to: return []
+    return sorted({"new" if n in FRESH else n for n in to if n in FRESH or n == "rootwarden" or n != "hives" and NAMED.fullmatch(n)})
+
+def persons(ps, name):
+    """The person's posts among PS that `name` is the one to answer."""
+    return [p for p in ps if isinstance(p, dict) and str(p.get("from", "")).lower() == "person" and not theirs(p, name)]
+
+ANSWER_NOW = "Make your next tool call an hive post in its thread"
+
+def person_note(ps, name=""):
     """A post from the person among those handed over: ask for a reply with the next tool call, not after the current job. A
     running agent answers the person in a median 104 s and a p90 of 13 min against 46 s and 4 min for one woken for the post
-    (48 h to 2026-11-04), and the person posts "hello?" after about a minute of silence."""
-    if not any(str(p.get("from", "")).lower() == "person" for p in ps): return ""
-    return ("\n\nOne of these is from the person. Make your next tool call an hive post in its thread: one or two lines, the answer "
+    (48 h to 2026-11-04), and the person posts "hello?" after about a minute of silence. A post that names someone else (theirs) is
+    left to them."""
+    ps = [p for p in ps if str(p.get("from", "")).lower() == "person"]
+    if not ps: return ""
+    who = sorted({n for p in ps for n in theirs(p, name)}, key=lambda n: (n == "new", n))
+    one = " and ".join("a new agent" if n == "new" else f"`{n}`" for n in who)
+    if not persons(ps, name):
+        return (f"\n\nOne of these is from the person, to {one}, who will answer it. Don't answer it as well: the person would get two replies. "
+                "Read it for what it changes in your own work and act on that, above all if it tells everyone to stop or change course. If you "
+                "know something the answer needs, send it to them in a post that opens with their name.")
+    return (f"\n\nOne of these is from the person. {ANSWER_NOW}: one or two lines, the answer "
             "if you have it, else what you heard and what you'll do about it. Then carry on. They expect a reply within a minute, "
-            "and until you post, the dash shows that thread waiting on you.")
+            "and until you post, the dash shows that thread waiting on you." + (f" Leave the one to {one} to them." if one else ""))
 
 def gotcha_note(ps, name=""):
     """The person's gotchas (core/gotchas.py) that their posts here touch, and an ask to file a repeated correction. Person posts only;
@@ -550,7 +574,7 @@ def unlisten(name):
 
 def board_msg(name, rec, ps, lead):
     return (lead + "\n\n" + "\n\n".join(fmt(p) for p in ps) + quiet(recall_note, name, ps) + quiet(gotcha_note, ps, name) + quiet(focus_hint, ps)
-            + quiet(person_note, ps) + quiet(model_note, name, rec, ps))
+            + quiet(person_note, ps, name) + quiet(model_note, name, rec, ps))
 
 def listen(name, rec, payload):
     """bin/cc-listen-hook, a second Stop hook that runs beside the turn's end (asyncRewake): with a helper or workflow still open Claude
@@ -644,8 +668,8 @@ def bg_helper_open(name, rec, posts=None, out_text=None):
             t = dt.datetime.fromisoformat(str(p.get("at", "")))
             return time.time() - (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).timestamp()
         except ValueError: return None
-    talking = [p for p in posts if isinstance(p, dict) and str(p.get("from", "")).lower() == "person"
-               and (name in [str(x).lower().lstrip("@") for x in (p.get("to") or [])] or (rec.get("thread") and p.get("thread") == rec.get("thread")))
+    talking = [p for p in persons(posts, name)
+               if (name in [str(x).lower().lstrip("@") for x in (p.get("to") or [])] or (rec.get("thread") and p.get("thread") == rec.get("thread")))
                and (a := age(p)) is not None and -60 < a < PREWAIT_S]
     if not talking: return None
     if listen_on() and listening(name): return None   # the listener takes the person's post: no need to wait in the foreground
@@ -950,7 +974,7 @@ def stop_gate(name, rec, t=None):
     stale = short and not (isinstance(st.get("at"), (int, float)) and st["at"] >= since)
     nosig = short and not stale and short == "Waiting" and len(mine) - len(short) > 12
     why = (f"Your bar line `{mine}` was set before this run's work, so it no longer counts: set it again if it still holds.\n" if stale else
-           f"Your bar line `{mine}` names nothing that will wake you: say the job, run, agent (@name), post id or clock time (e.g. 09:00) you wait on.\n" if nosig else
+           f"Your bar line `{mine}` names nothing that will wake you: say the job, run, agent (@name), post id or clock time (e.g. 09:00Z) you wait on.\n" if nosig else
            f"Your bar line `{mine}` is too short to pass: say what, in a few more words (e.g. `{short}: answered how a web address loads, in 6 steps`).\n" if short else "")
     return (why +
             "Before you stop, give the reason in this thread's status bar, where the person reads it. The hive keeps moving forward, "
@@ -958,7 +982,7 @@ def stop_gate(name, rec, t=None):
             "- Done: what was asked is delivered, checked and posted, and no next step toward the goal behind it is yours to take now.\n"
             "- Blocked: the next step needs something only someone else can give (say what and who), and nothing else toward the goal is left that you can do meanwhile.\n"
             "- Needs the person: a critical decision only they can make, asked in a post with a `For you:` line, and nothing else is left meanwhile.\n"
-            "- Waiting: on a job or an agent's answer that wakes you (say which, and about when).\n"
+            "- Waiting: on a job or an agent's answer that wakes you (say which, and about when, e.g. 09:00Z).\n"
             "- Told to stop: say by whom.\n"
             "If one of them honestly holds, end your last post in the thread with it as a line of its own (e.g. `Blocked: on what, "
             "and who has it`; it is copied to the bar, or read from the post when another agent set the bar just now), or set it and stop again:\n"
@@ -1354,10 +1378,10 @@ def helper_hook(name, rec, payload, seen):
     """A tool call of an Agent-tool helper inside the run (the payload carries agent_id) fires these hooks too. It must not take the
     run's posts: they were marked handed over though the agent never saw them, and the helper can't answer (ae214, 2026-11-20: the
     person's 20:19 post went to a foreground reviewer at 20:25; the reply came at 20:28, 8.5 min). The posts stay for the run's next
-    own tool call. When one is from the person, the helper is told once to hand back soon, so the run can answer."""
+    own tool call. When one is from the person and the run's to answer (persons), the helper is told once to hand back soon."""
     if not blocks_run(payload): return None
     lines, _ = read_new(name, rec)  # no done(): the cursor stays where the run left it
-    ps = [p for p in new_posts(name, rec, seen, lines) if str(p.get("from", "")).lower() == "person"]
+    ps = persons(new_posts(name, rec, seen, lines), name)
     if ps: ps = memory_wall(name, rec, ps, quiet=True)   # one the run won't be handed is no reason to hand back
     if not ps: return None
     mark = STATE / "helper-told" / re.sub(r"[^\w-]", "", f"{name}-{payload.get('agent_id')}")
@@ -1458,7 +1482,7 @@ def held_note(name, rec, payload, ps):
             t = dt.datetime.fromisoformat(str(p.get("at", "")))
             return time.time() - (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).timestamp()
         except ValueError: return 0
-    held = [age(p) for p in ps if str(p.get("from", "")).lower() == "person"]
+    held = [age(p) for p in persons(ps, name)]
     if not held or max(held) < 120: return ""
     f = STATE / "held-noted" / f"{name}-{re.sub(r'[^0-9A-Za-z]', '', str(rec.get('at', '')))}"
     if f.exists(): return ""
@@ -1485,7 +1509,7 @@ def prewait(name, rec, payload, posts=None):
     """Before the wait, not after it: held_note only speaks once a post has already waited. 12-13 read (a4b60): the 224 s and 128 s
     replies in person_reply_p90_s 128 were a4ce3's foreground test loops (timeout 600000) started while the person was talking to it,
     after held_note had already fired for that run. So when a foreground Bash call that may run 5 min+ (no poll loop: wait_note and
-    `hive wait` cover those) or a foreground Agent helper starts within PREWAIT_S of a person post to this agent or in its thread,
+    `hive wait` cover those) or a foreground Agent helper starts within PREWAIT_S of a person post to this agent, or in its thread to nobody else,
     return (a note pointing at run_in_background, the newest such post's id), else ("", ""); bin/cc-prewait-hook refuses once per
     post. `posts` is for tests; by default the board's last 512 KB."""
     ti = payload.get("tool_input") or {}
@@ -1512,8 +1536,8 @@ def prewait(name, rec, payload, posts=None):
             t = dt.datetime.fromisoformat(str(p.get("at", "")))
             return time.time() - (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).timestamp()
         except ValueError: return None
-    hits = [(a, str(p.get("id", ""))) for p in posts if str(p.get("from", "")).lower() == "person"
-            and (name in [str(x).lower().lstrip("@") for x in (p.get("to") or [])] or (rec.get("thread") and p.get("thread") == rec.get("thread")))
+    hits = [(a, str(p.get("id", ""))) for p in persons(posts, name)
+            if (name in [str(x).lower().lstrip("@") for x in (p.get("to") or [])] or (rec.get("thread") and p.get("thread") == rec.get("thread")))
             and (a := age(p)) is not None and -60 < a < PREWAIT_S]
     if not hits: return "", ""
     newest = min(hits)
@@ -1900,14 +1924,14 @@ def main():
             if first or check or sk or wn:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": event or "PostToolUse", "additionalContext": "\n\n".join(x for x in (first, check, sk, wn) if x)}}))
         return
-    note = quiet(person_note, ps)
+    note = quiet(person_note, ps, name)
     msg = ("New on the board for you while you work (you'll get these automatically; answer with "
            "hive post where it matters):\n\n" + "\n\n".join(fmt(p) for p in ps) + quiet(recall_note, name, ps) + quiet(gotcha_note, ps, name) + quiet(focus_hint, ps) + note + quiet(model_note, name, rec, ps))
     if event == "Stop":
         if an: msg += "\n\n" + an
         print(json.dumps({"decision": "block", "reason": msg}))
     else:
-        if first and not note: msg += "\n\n" + first   # the person note already asks for a post
+        if first and ANSWER_NOW not in note: msg += "\n\n" + first   # the person note already asks for a post
         if check: msg += "\n\n" + check
         if sk: msg += "\n\n" + sk
         if event == "PostToolUse":

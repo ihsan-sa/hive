@@ -210,7 +210,6 @@ export default {
   "This 5 hours": "이번 5시간",
   "Change stop line": "중단선 변경",
   "in use": "사용 중",
-  "Stop line": "중단선",
   "Pause": "일시 중지",
   "No history yet: the chart fills in as the accounts are read.": "아직 기록이 없습니다. 계정을 읽어 들이는 대로 차트가 채워집니다.",
   "How much work was done": "처리한 작업량",

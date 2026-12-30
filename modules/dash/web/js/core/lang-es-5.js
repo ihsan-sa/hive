@@ -82,6 +82,8 @@ export default {
   "Voice call and Voice memo are in any chat's + menu. Speech becomes text on this machine and never leaves it.": "Llamada de voz y Nota de voz están en el menú + de cualquier chat. La voz se convierte en texto en esta máquina y nunca sale de ella.",
   "These names can reach this Hive from the internet, through Cloudflare, once their tunnel is up:":
     "Estos nombres pueden llegar a este Hive desde internet, a través de Cloudflare, cuando su túnel esté activo:",
+  "across all accounts": "entre todas las cuentas",
+  "Pick a project from the list.": "Elige un proyecto de la lista.",
   "This folder has no README. Pick a file from the list.": "Esta carpeta no tiene README. Elige un archivo de la lista.",
   "To use it, install it in a terminal as this account:": "Para usarlo, instálalo en una terminal con esta cuenta:",
   "Tools": "Herramientas",

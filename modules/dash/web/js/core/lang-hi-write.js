@@ -82,7 +82,7 @@ const W = {
   "Couldn't open it:": "खोला नहीं जा सका:", "Couldn't read the documents:": "दस्तावेज़ पढ़े नहीं जा सके:", "Couldn't restore:": "वापस नहीं लाया जा सका:",
   "Not restored: the document isn't saved yet": "वापस नहीं लाया गया: दस्तावेज़ अभी सहेजा नहीं गया है",
   "The last text typed here wasn't saved. It's still on this device:": "यहाँ लिखा गया आख़िरी टेक्स्ट सेव नहीं हुआ। वह अब भी इस डिवाइस पर है:",
-  "a chart": "एक चार्ट", "a table": "एक तालिका", "a drawing": "एक चित्र", "a diagram": "एक आरेख", "a page": "एक पेज", "a waveform": "एक तरंग-रूप",
+  "a formula": "एक सूत्र", "a chart": "एक चार्ट", "a table": "एक तालिका", "a drawing": "एक चित्र", "a diagram": "एक आरेख", "a page": "एक पेज", "a waveform": "एक तरंग-रूप",
   "a circuit": "एक सर्किट", "an S-parameter plot": "एक S-पैरामीटर प्लॉट", "a purchase": "एक ख़रीद", "an email": "एक ईमेल", "code": "कोड", "ink": "हस्तलेख",
 };
 export default {

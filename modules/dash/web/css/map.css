@@ -184,7 +184,7 @@ html[data-has-maprp]{scroll-padding-bottom:calc(var(--nav-h,0px) + var(--s3) + 6
 .map-g[data-st=limited]{border-color:var(--warn)}
 .map-g[data-st=queued]{border-color:var(--accent)}
 .map-g[data-st=stuck]{width:calc(var(--r)*2.67);height:calc(var(--r)*2.33);margin:calc(var(--r)*-1.33) 0 0 calc(var(--r)*-1.33);border-radius:0;background:var(--bad);clip-path:polygon(50% 0,100% 100%,0 100%)}
-.map-g[data-st=failed]{width:calc(var(--r)*2.67);height:calc(var(--r)*2.33);margin:calc(var(--r)*-1.33) 0 0 calc(var(--r)*-1.33);border-radius:0;background:var(--bad);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.map-g[data-st=failed]{width:calc(var(--r)*2.33);height:calc(var(--r)*2.33);margin:calc(var(--r)*-1.17) 0 0 calc(var(--r)*-1.17);border-radius:0;background:var(--bad);clip-path:polygon(22% 0,50% 28%,78% 0,100% 22%,72% 50%,100% 78%,78% 100%,50% 72%,22% 100%,0 78%,28% 50%,0 22%)}   /* a cross: stuck has the triangle (design check 12-30, A9) */
 .map-g[data-st=killed]{width:calc(var(--r)*2);height:calc(var(--r)*2);margin:calc(var(--r)*-1) 0 0 calc(var(--r)*-1);clip-path:none;border-radius:50%;border:2px solid var(--quiet);background:var(--surface)}
 .map-g:is([data-st=ended],[data-st=none]){width:calc(var(--r)*1.33);height:calc(var(--r)*1.33);margin:calc(var(--r)*-.67) 0 0 calc(var(--r)*-.67);background:var(--ended)}
 .map-g[data-w]{box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--warden)}

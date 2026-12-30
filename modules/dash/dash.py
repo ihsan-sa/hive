@@ -5367,7 +5367,7 @@ GET_CAP = {"/api/call-chat": "post", "/api/live": "read", "/api/events": "read",
 POST_CAP = {"/api/webpush": "config", "/api/share-build": "read", "/api/share-page-build": "read", "/api/kill": "stop", "/api/kb/wipe": "files", "/api/kb/putback": "files", "/api/docs/notes": "files", "/api/cad/notes": "files", "/api/write": "files", "/api/approval": "stop", "/api/tier": "tier", "/api/work-tiers": "tier", "/api/agent-model": "post", "/api/agent-effort": "post", "/api/login-pause": "limits", "/api/login-limit": "limits", "/api/login-order": "limits", "/api/provider-limit": "limits",
             "/api/post": "post", "/api/side-ask": "post", "/api/door": "post", "/api/thread-meta": "post", "/api/shown": "post", "/api/loadtime": "post", "/api/inklog": "post", "/api/page-error": "post", "/api/opened": "post", "/api/checklist": "post", "/api/guide": "post", "/api/focus": "post", "/api/feedback": "post", "/api/feedback-draft-done": "post", "/api/issue-link": "post", "/api/update": "config", "/api/share-copy": "config", "/api/share-pack": "config", "/api/draft": "config", "/api/import": "config", "/api/project-job": "config", "/api/upload": "post", "/api/inbox-read": "post", "/api/ntfy": "config", "/api/config": "config", "/api/default-model": "config", "/api/starter": "config",
             "/api/module": "modules", "/api/mcp-url": "modules", "/api/mcp-try": "modules", "/api/voice": "modules", "/api/signin": "logins", "/api/signin/code": "logins", "/api/signin/cancel": "logins", "/api/plan": "plans", "/api/kb/save": "plans", "/api/secret": "secrets", "/api/slack-door": "modules",
-            "/api/signin-codex": "logins", "/api/buy": "logins", "/api/account-key": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/own-login": "logins", "/api/orders/cart": "logins", "/api/brand": "config", "/api/brand/logo": "config"}
+            "/api/signin-codex": "logins", "/api/buy": "logins", "/api/account-key": "logins", "/api/design": "logins", "/api/shop-signin": "logins", "/api/own-login": "logins", "/api/orders/cart": "logins", "/api/orders/off": "logins", "/api/brand": "config", "/api/brand/logo": "config"}
 LOCAL_ONLY = {"/api/access", "/api/settings", "/api/import", "/api/mcp-url", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/phone-tailnet", "/api/share-funnel"}  # who may do what is never changed from outside, whatever outside.can says
 
 GET_CAP["/api/tip"] = "read"
@@ -10826,6 +10826,40 @@ class CartRun:
         if not (shutil.which("node") or os.path.exists("/usr/bin/node")): raise ValueError("this machine needs Node.js first: run sudo apt install nodejs in a terminal")
         self.begin("fill", oid, lambda: self.filling(oid, sha)); return {"ok": True}
 
+    @staticmethod
+    def can_off(o):
+        """A card not marked ordered yet, and not a Link payment's record, whose state follows the payment. An ordered card stays: it says what was paid. A waiting card can
+        still have been paid at the shop (an agent marks it ordered afterwards), so nothing here says that nothing was ordered."""
+        return o.get("source") != "buy" and o.get("state") in ("drafted", "quoted", "waiting") and not o.get("over")
+
+    def off(self, d):
+        """The owner takes an order card off the page (goal-to-board G10ha): the ledger marks it cancelled, by the person, and its package goes with the order's own
+        lock held, so no press fills a cart from it afterwards (cartrun.py reads the card under the same lock). Nothing is told to a shop: a cart that was
+        already filled there, or an order paid there, stays as it is."""
+        oid = d.get("id")
+        if not isinstance(oid, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", oid): raise ValueError("which order?")
+        gone = "this order changed since you opened the page: read the card again"
+        card = lambda: next((o for o in orders_view().get("orders") or [] if isinstance(o, dict) and o.get("id") == oid), None)
+        if not (c := card()) or not self.can_off(c): raise ValueError(gone)
+        m, busy, held = self.core(), "this order's cart is being filled or its files packed now: try again when that ends", None
+        with self.lock:
+            if self.busy == "fill" and self.oid == oid: raise ValueError(busy)
+        if m and (m.cartpack.CARTS / oid).is_dir():
+            held = m.cartpack.hold(oid)
+            if not held: raise ValueError(busy)
+        try:
+            if not (c := card()) or not self.can_off(c): raise ValueError(gone)   # read again with the lock held
+            r = subprocess.run([sys.executable, "-I", str(ORDER_PY), "move", oid, "cancelled", "--note", "You took this order off the Orders page."], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL, env=buy_env())
+            if r.returncode: raise ValueError("the order couldn't be taken off: " + ((r.stderr or r.stdout).strip()[-200:] or "the buy module didn't answer"))
+            if held:
+                try: m.cartpack.clear(oid)
+                except OSError: pass   # the card is cancelled already; a package left behind fills no cart, since a press also needs the card waiting
+        finally:
+            if held: held.close()
+        with self.lock: self.last.pop(oid, None)
+        if c.get("thread"): dash_note(f"The owner took the order card {oid} ({c.get('shop') or 'order'}) off the Orders page. It is marked cancelled. The app can't tell whether anything was paid at the shop.", c["thread"])
+        return {"ok": True}
+
     def begin(self, what, oid, job):
         with self.lock:
             if self.busy: raise ValueError({"fill": "a cart is being filled now: wait for it to end", "chrome": "the browser is being fetched now: wait for it to end", "module": "the JLCPCB module is being added now: wait for it to end", "signout": "this Hive is signing out now: try again in a moment"}[self.busy])
@@ -12888,6 +12922,18 @@ def serve(port):
             return bool(getattr(self, "route", None) == "local" and self.signed and "logins" in self.can and WEB.exists() and m and hasattr(m, "cartpack") and not m.makers()
                         and (out or m.may_sign_in() == "") and may_be_boxed() and SANDBOX.get().get("state") == "works" and not peer_agent(self.client_address, self.connection))
 
+        def order_person(self):
+            """Who may take an order card off the page (CartRun.off, goal-to-board G10ha): the owner in their own app, outside or on the machine itself. Never an
+            agent's own process: an agent closes its own cards with the order command, where the ledger says who did it."""
+            return bool(self.buy_person() or self.shop_told())
+
+        def may_off(self, v):
+            """The orders as read, with "off" on each card this reader may take off the page."""
+            if isinstance(v, dict) and self.order_person():
+                for o in v.get("orders") or []:
+                    if isinstance(o, dict) and CartRun.can_off(o): o["off"] = True
+            return v
+
         def shop_told(self):
             """Who an order card tells why this Hive can't fill the cart while its sandbox is off or doesn't work (CartRun.told): the owner in the app on the machine
             itself. It opens nothing: every press still asks shop_person()."""
@@ -13316,7 +13362,7 @@ def serve(port):
             elif u.path == "/api/orders":
                 v, may = orders_view(), self.shop_person(); own = may or self.shop_person(out=True)   # own: also where nobody may sign in, so the card says why (an old Hive: install a second one)
                 setup = own_login()["step"] if own and not may else ""   # a new Hive: the card points to the steps in Settings
-                self.send(json.dumps(order_files(CART.view(v, setup) if own else CART.told(v) if self.shop_told() else v)).encode(), J)
+                self.send(json.dumps(self.may_off(order_files(CART.view(v, setup) if own else CART.told(v) if self.shop_told() else v))).encode(), J)
             elif u.path == "/api/orders/file":   # a file of a packed order, to order by hand: for whoever the card shows the order's files to, never an agent's own process
                 own = self.shop_person(out=True)
                 if not own and not self.shop_told(): return self.deny(403, "an order's files are only for your own app, signed in")
@@ -13629,7 +13675,7 @@ def serve(port):
                 try: return self.send(json.dumps(share_link(d, self.signer or self.route)).encode(), J)
                 except KeyError: return self.send_error(404)
                 except ValueError as e: return self.deny(400, str(e))
-            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/page-error", "/api/opened", "/api/checklist", "/api/guide", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/phone-tailnet", "/api/share-funnel", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/own-login", "/api/orders/cart", "/api/brand", "/api/slack-door"):
+            if u.path in ("/api/post", "/api/side-ask", "/api/thread-meta", "/api/shown", "/api/loadtime", "/api/inklog", "/api/page-error", "/api/opened", "/api/checklist", "/api/guide", "/api/focus", "/api/feedback", "/api/feedback-draft-done", "/api/issue-link", "/api/update", "/api/inbox-read", "/api/ntfy", "/api/webpush", "/api/agent-model", "/api/agent-effort", "/api/config", "/api/default-model", "/api/starter", "/api/module", "/api/voice", "/api/signin", "/api/signin/code", "/api/signin/cancel", "/api/access", "/api/phone-tailnet", "/api/share-funnel", "/api/plan", "/api/secret", "/api/settings", "/api/share-copy", "/api/share-pack", "/api/draft", "/api/import", "/api/mcp-url", "/api/mcp-try", "/api/signin-codex", "/api/account-key", "/api/design", "/api/shop-signin", "/api/own-login", "/api/orders/cart", "/api/orders/off", "/api/brand", "/api/slack-door"):
                 ended = {}
                 try:
                     if u.path == "/api/post" and isinstance(d.get("page"), dict): res = page_edit_post(d.get("page"), d.get("thread"), limited="config" not in self.can)
@@ -13693,6 +13739,9 @@ def serve(port):
                     elif u.path == "/api/orders/cart":
                         if not self.shop_person(out=d.get("do") == "signout"): return self.deny(403, "filling the cart is only from your own app, signed in")
                         res = CART.act(d)
+                    elif u.path == "/api/orders/off":
+                        if not self.order_person(): return self.deny(403, "taking an order off is only from your own app, signed in")
+                        res = CART.off(d)
                     elif u.path == "/api/signin-codex":
                         if d.get("cancel"): res = CODEX.cancel()
                         elif isinstance(d.get("remove"), str): res = CODEX.remove(d["remove"])

@@ -87,6 +87,8 @@ export default {
   "Voice call and Voice memo are in any chat's + menu. Speech becomes text on this machine and never leaves it.": "音声通話と音声メモはどのチャットの + メニューにもあります。音声はこのマシンで文字になり、外に出ません。",
   "These names can reach this Hive from the internet, through Cloudflare, once their tunnel is up:":
     "トンネルが起動すると、次の名前でインターネットから Cloudflare 経由でこの Hive に接続できます。",
+  "across all accounts": "全アカウントの合計",
+  "Pick a project from the list.": "一覧からプロジェクトを選んでください。",
   "This folder has no README. Pick a file from the list.": "このフォルダーには README がありません。一覧からファイルを選んでください。",
   "To use it, install it in a terminal as this account:": "使うには、このアカウントでターミナルからインストールしてください。",
   "Tools": "ツール",

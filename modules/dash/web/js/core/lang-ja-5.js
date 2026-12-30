@@ -436,6 +436,7 @@ export default {
   "a board": "ボード",
   "Turn on the switch to let it run. It runs every step itself; the switch stays on for the agents' next runs on this board until you turn it off.": "スイッチをオンにして実行させます。すべてのステップを自動で行い、オフにするまで、このボードでのエージェントの次回以降の実行でもスイッチはオンのままです。",
   "waiting for you": "あなたの対応待ち",
+  "may need you": "あなたの対応が必要かもしれません",
   "Off: turn on to let it run": "オフ: オンにすると実行できます",
   "Remote boards": "リモートボード",
   "and run its self-test": "、セルフテストを実行します",
