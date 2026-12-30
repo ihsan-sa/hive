@@ -39,9 +39,10 @@ $real = $get; $get = "$w\cut-get.ps1"
 [IO.File]::WriteAllText($get, [IO.File]::ReadAllText($real).Replace('https://cloud-images.ubuntu.com/wsl/releases/24.04/current', 'http://127.0.0.1:8931'), (New-Object Text.UTF8Encoding $true))
 Say "curl: $((& curl.exe --version)[0])"
 $free0 = Free
-$t = Run 'window-closed' '' 25000
 # On a machine without WSL the first run only puts WSL in.
-if ($t -match 'WSL is installed\. Restart') { $t = Run 'window-closed-again' '' 25000 }
+& wsl.exe --status *> $null
+if ($LASTEXITCODE -ne 0) { $t = Run 'wsl' '' 240000; Check 'WSL goes in first' ($t -match 'WSL is installed\. Restart') }
+$t = Run 'window-closed' '' 25000
 $part = @(Get-ChildItem $image)
 $kept = if ($part.Count) { $part[0].Length } else { 0 }
 Say "kept: $($part.Name) $kept bytes"
@@ -52,8 +53,6 @@ $served = (Get-Content "$w\served.txt") -join "`n"
 Check 'the rerun carries on from the part' ($t -match 'Carrying on from the last run' -and $served -match "request 2: from $kept,")
 Check 'a cut is said, and the rest is fetched from there' ($t -match 'The connection dropped at \d+ MB' -and $served -match 'request 3: from (\d+),' -and [long]$Matches[1] -gt $kept)
 Check 'the checksum is right and nothing is left over' ($t -notmatch 'checksum|damaged' -and -not (Test-Path $image))
-# The first run may only put WSL in and ask for a restart.
-if ($t -match 'WSL is installed\. Restart') { $free0 = Free; $t = Run 'install-again' '' 420000 }
 Say "disk: used at the most $([math]::Round(($free0 - $script:low) / 1GB, 2)) GB, at the end $([math]::Round(($free0 - (Free)) / 1GB, 2)) GB"
 Get-ChildItem $base -Recurse -Filter '*.vhdx' -ErrorAction SilentlyContinue | ForEach-Object { Say "  $($_.Name) $([math]::Round($_.Length / 1GB, 2)) GB" }
 if ($arm) {
