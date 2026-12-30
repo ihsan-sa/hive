@@ -15,6 +15,8 @@ try: import holds
 except ImportError: holds = None  # no hold record: only the tiers hold work
 try: import aside
 except ImportError: aside = None  # a post from the person waits for the command an agent is in, as it did before
+try: import inksaid
+except ImportError: inksaid = None  # the person's drawing is read with `hive read` first, as before
 try: import codex_half
 except ImportError: codex_half = None  # agents may use all of Codex, as before
 try: import chat_split
@@ -4266,6 +4268,11 @@ def gotcha_note(posts):
     try: import gotchas; return gotchas.note(texts)
     except Exception: return ""
 
+def ink_said(posts, name=None, slept=None):
+    """inksaid.said on the board, or None: a fault there must not cost the wake."""
+    try: return inksaid.said(BOARD, posts, epoch, name, slept) if inksaid else None
+    except Exception as e: log(event="ink_said_error", why=f"{type(e).__name__}: {e}"[:200]); return None
+
 def thread_alone(tid, tail=262144, most=4000):
     """The text of post tid if it is still the only post in its thread (read from the board's tail), else None.
     Its attachments follow as `file:` lines, as `hive read` shows them: a person's "Meeting with her in 2 minutes" came with her
@@ -4650,7 +4657,7 @@ def warm_key(c, login, model):
     files = [CORE / "orientation.md", CORE / "warden-step.md", HOME / "user-instructions.md", HOME / "answer-style.md", CORE / "config.json", HOME / "mcp.json", HOME / "settings.json",
              *(STATE / f for f in ("tool_drop.json", "cache_split.json", "cut.json", "holdout.json", "trial.json", "effort_trial.json", "bash_cap.json", "compact_window.json")), Path(login or "/").expanduser() / "settings.json"]
     return (login, model, *map(mt, files), mt(Path(shutil.which("claude") or "/")), modules_seen[1], json.dumps(c.get("model_ids") or {}, sort_keys=True),
-            json.dumps(c.get("claude_args")), c.get("auto_compact_window"), c.get("max_budget_usd"))
+            json.dumps(c.get("claude_args")), c.get("auto_compact_window"), json.dumps(c.get("auto_compact_windows") or {}, sort_keys=True), c.get("max_budget_usd"))
 
 def warm_on(c):
     return bool(c.get("warm_agent", True) and not c.get("only_model") and "stream-json" in c["claude_args"])
@@ -4755,7 +4762,9 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     env, argv = {**os.environ, "HIVE_NAME": name, **({"HIVE_THREAD": first.get("thread", first["id"])} if first else {}), "CLAUDE_CONFIG_DIR": login, "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}, None
     # Opus defaults to a 1M window, so a run grows to 400k+ and pays for all of it on every turn; 36% of spend was above 200k (kb/model-cost.md).
     # Compacting near resume_max_context also keeps a run resumable instead of leaving an heir. 0 or absent: Claude Code's default.
-    if c.get("auto_compact_window"): env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(c["auto_compact_window"])
+    # "auto_compact_windows": {"opus": 163000} sets it for one model: a later point cost Opus less (trial cw-1223, projects/hive-meta/load.md L213b).
+    win = (c.get("auto_compact_windows") or {}).get(model) if kind != "warden" and not prov else None
+    if win or c.get("auto_compact_window"): env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(win or c["auto_compact_window"])
     env.update(bg_ceiling_env(c)); env.update(auto_memory_env(c))
     env.update(git_ceiling(tmp))  # `git add -A` in a scratch folder with no repo of its own: refused, not done to all of ~
     env = {**math_threads_env(c), **env}  # a limit already in the starter's own environment stays
@@ -4855,6 +4864,9 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
         if str(first.get("from", "")).lower() == "person":   # R46: "He said yes to $150" in a new thread got a question back (aadf9, 11-13)
             prompt += ("If it reads as the next step of an earlier chat, find that chat (`hive search`, `hive read --since 2d`) and act on the best match, "
                        "saying which one; ask only when nothing matches. ")
+    elif not resume and (said := ink_said(posts)):   # their drawing, in a chat with earlier posts: the picture can be opened in the first turn
+        prompt = (f"You are @{name}. You were woken by board post {first['id']} (thread {first.get('thread', first['id'])}, from {first.get('from')}). It says:\n\n{said}\n\n"
+                  f"Open the picture first. The thread has earlier posts: `hive read --thread {first.get('thread', first['id'])}` shows them, if the answer needs them.")
     if late: prompt += f" Posts for you that came in meanwhile: {', '.join(late)} (`hive read` them)."
     if not resume: prompt += first_line_note(posts) + person_choice_note(posts) + short_ask_note(posts)
     if not resume: prompt += side_note(posts)
@@ -4874,10 +4886,12 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
         prompt = (f"You are still @{name}: this is your own session, resumed on {model} because you asked for it with `hive model`. "
                   f"Carry on with the work. Check `hive read --thread {first.get('thread', first['id'])}` for anything new first.")
     elif resume and slept:
+        said = ink_said(posts, name, slept)
         prompt = (f"You are still @{name}: this is your own session, resumed after {ago(slept.get('ended'))} asleep. New board post for you: "
                   + "; ".join(f"{p['id']} (thread {p.get('thread', p['id'])}, from {p.get('from')})" for p in posts)
-                  + f". Start with `hive read --thread {first.get('thread', first['id'])}`. Files and threads may have changed while you slept: "
-                  "check the current state before relying on what you remember. "
+                  + (f". It says:\n\n{said}\n\nNothing else is new in its thread, so open the picture first. Files and other threads may have changed while you slept: "
+                     if said else f". Start with `hive read --thread {first.get('thread', first['id'])}`. Files and threads may have changed while you slept: ")
+                  + "check the current state before relying on what you remember. "
                   # R46 (2026-11-15): 4 of 8 non-keeper "nothing" runs of 11-12 to 11-15 were sleepers woken with an ask that worked their own rung,
                   # posted a wait, or answered a different question (a732a, a81d2, a87dc), or said done without checking (a38af).
                   "Do what that post asks first, in its thread, before your own rung or wait: answer its question, or do its work, "

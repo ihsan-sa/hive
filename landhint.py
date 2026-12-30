@@ -5,7 +5,7 @@ is told the command, and nothing is posted: as a note under the post it moved no
 lead, woken by the post, had put the patch in within 19 minutes; R119f). A post that names the gate and says why it needs the lead goes through.
 
 A patch the dash gate takes once another agent has approved it is told that too, under the post, since a reader is needed anyway: of 18 dash Python patches handed over on 12-26 and 12-27, 8 needed only that,
-and most of their posts named no gate (hive-meta R124).
+and most of their posts named no gate (hive-meta R124). So is one with page files alone that changes a shared test runner (R123e).
 
 Quiet where the Hive has no gate (projects/hive-meta/land_page.py, land_dash.py), for the lead's own posts, for a post that names a gate, and
 when the gate's rules turn the patch down."""
@@ -16,6 +16,7 @@ PATCH = re.compile(r"(?<![\w./-])(?:~/)?(projects/[\w./+-]+\.(?:diff|patch))\b")
 FILES = re.compile(r"^(?:---|\+\+\+) (?!/dev/null)(\S+)", re.M)
 
 DASH = "heavy timeout 1800 python3 -I projects/hive-meta/land_dash.py {n} --test test_app --go --by {me} --author {me} --thread {t}"
+PAGE = "python3 -I projects/hive-meta/land_page.py {n} --drive drive_THE_TEST_THAT_COVERS_IT --go --by {me} --author {me}"
 
 
 def on_post(p, home=None):
@@ -35,17 +36,16 @@ def on_post(p, home=None):
         r = subprocess.run([sys.executable, "-I", str(gate), str(f), "--rules", "--home", str(home)],
                            capture_output=True, text=True, timeout=max(.1, end - time.monotonic()))
         if r.returncode == 0: fits.append((n, py))
-        elif py and r.stdout.startswith("It needs an approval first") and (line := re.search(r"^approved [0-9a-f]{64}$", r.stdout, re.M)): read.append((n, line[0], m[0] + "\n" if (m := re.search(r"^The post also has to name .+$", r.stdout, re.M)) else ""))   # a changed test runner: the approval has to speak about it
+        elif r.stdout.startswith("It needs an approval first") and (line := re.search(r"^approved [0-9a-f]{64}$", r.stdout, re.M)): read.append((n, py, line[0], m[0] + "\n" if (m := re.search(r"^The post also has to name .+$", r.stdout, re.M)) else ""))   # a changed test runner: the approval has to speak about it
     if not fits and not read: return False, None
     me = p.get("from") or "YOU"
     if not fits:
-        n, line, more = read[0]
+        n, py, line, more = read[0]
         return False, (f"`{n}` doesn't have to wait for {lead[1]}. Once an agent on Opus or stronger who didn't write it has read it and approved it, you can put it live yourself. "
-                f"Their post has to start with this line:\n  {line}\n{more}Then, from ~:\n  {DASH.format(n=n, me=me, t=p.get('thread'))}\n"
-                f"If {lead[1]} is reading it already, that approval counts too. (More: `kb find land_dash`)")
+                f"Their post has to start with this line:\n  {line}\n{more}Then, from ~:\n  {(DASH if py else PAGE).format(n=n, me=me, t=p.get('thread'))}\n"
+                f"If {lead[1]} is reading it already, that approval counts too. (More: `kb find {'land_dash' if py else 'land_page'}`)")
     n, py = fits[0]
-    cmd = (DASH.format(n=n, me=me, t=p.get("thread")) if py else
-           f"python3 -I projects/hive-meta/land_page.py {n} --drive drive_THE_TEST_THAT_COVERS_IT --go --by {me}")
+    cmd = (DASH if py else PAGE).format(n=n, me=me, t=p.get("thread"))
     hold = len(fits) == len(names)   # with a patch in it that is the lead's, the post has to go up
     return hold, (f"You can put `{n}` live yourself, without waiting for {lead[1]}: its rules let it through. From ~:\n  {cmd}\n"
             f"It tests the patch on a copy first. Then tell {lead[1]} in backticks that it is in. (More: `kb find {'land_dash' if py else 'land_page'}`)"

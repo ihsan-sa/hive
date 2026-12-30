@@ -20,7 +20,7 @@
 The thread defaults to the one that woke you (the asking chat). --to is an agent's own name, or person. An agent must say which (without
 it the reminder used to ping the person by mistake); typed by the person, it defaults to person.
 The post is made as `remind` into that thread, `@NAME TEXT`, addressed to NAME. Moved here from the arm-remind module so it works on a fresh install."""
-import datetime as dt, fcntl, json, os, re, secrets, subprocess, sys
+import datetime as dt, fcntl, json, os, re, secrets, shutil, subprocess, sys
 from pathlib import Path
 
 HOME = Path.home()
@@ -253,6 +253,7 @@ THREAD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,100}")
 MAX_FAILS = 30
 CHECK_EVERY_MIN = 15      # an unmet --if is looked at again this often
 CHECK_TIMEOUT_S = 20
+CHECK_MEMORY = "1G"   # one check's own limit
 WAIT_DEFAULT_H, WAIT_MAX_H = 24, 7 * 24
 # i0423 (a3810, 2026-11-22): 15 of the 21 reminder wakes graded nothing or partial in the 7 days to 11-22 were polls of an outside
 # condition that had not changed (printer off line, key not pinned, lease held, replay not finished): a whole model run to say "not yet".  # a post that fails this many ticks in a row (a thread hive refuses) is dropped, not retried forever
@@ -345,8 +346,19 @@ def check(cmd, run=subprocess.run):
     """True when the --if shell check exits 0. A check that hangs or can't start counts as not met."""
     env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "HIVE_THREAD")}
     env["HIVE_IF"] = cmd   # the text rides in env, not argv: with `bash -c CMD` a `! pgrep -f X` check matched its own shell and never passed (a8f00, 12-02)
-    try: return run(["bash", "-c", 'eval "$HIVE_IF"'], cwd=str(HOME), env=env, capture_output=True, timeout=CHECK_TIMEOUT_S, stdin=subprocess.DEVNULL).returncode == 0
+    try: code = run([*own_scope(), "bash", "-c", 'eval "$HIVE_IF"'], cwd=str(HOME), env=env, capture_output=True, timeout=CHECK_TIMEOUT_S, stdin=subprocess.DEVNULL).returncode
     except (subprocess.TimeoutExpired, OSError): return False
+    if code in (137, -9): print(f"remind: this check was killed, likely over its {CHECK_MEMORY} of memory: {cmd[:200]}", file=sys.stderr)
+    return code == 0
+
+
+def own_scope(limit=CHECK_TIMEOUT_S + 10):
+    """The words that run a check or a post in a cgroup of its own, so its memory isn't the tick's: one that read the whole board (351 MB) got
+    hive-remind.service (200 MB) killed with every due reminder unposted (12-30), and one `hive post` can need 217 MB. limit: seconds, or None. Empty where there is no systemd user manager."""
+    run = os.environ.get("XDG_RUNTIME_DIR")   # no guessing /run/user/UID: systemd-run can't reach the bus without the variable, and the post was lost
+    if not (run and os.path.exists(f"{run}/systemd/private") and shutil.which("systemd-run")): return []
+    return ["systemd-run", "--user", "--scope", "--collect", "--quiet", "-p", f"MemoryMax={CHECK_MEMORY}", "-p", "MemorySwapMax=0",
+            *(["-p", f"RuntimeMaxSec={limit}"] if limit else []), "--"]   # RuntimeMaxSec: what a timed-out check started ends too
 
 
 def person_facts(text, thread, by):
@@ -853,7 +865,7 @@ def posted(offset, text, thread="", who=""):
 def once(cmd, text, env, run=subprocess.run):
     """Run an `hive post`; one that fails after its post reached the board counts as sent, so it isn't sent again."""
     at = BOARD.stat().st_size if BOARD.exists() else 0
-    try: return run(cmd, input=text, text=True, capture_output=True, check=True, env=env, timeout=120)
+    try: return run([*own_scope(None), *cmd], input=text, text=True, capture_output=True, check=True, env=env, timeout=120)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         thread = next((x[9:] for x in cmd if x.startswith("--thread=")), "")
         if not posted(at, text, thread, cmd[cmd.index("--as") + 1] if "--as" in cmd else env.get("HIVE_NAME", "")): raise

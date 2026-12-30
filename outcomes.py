@@ -235,6 +235,8 @@ PARK_END_S = 30   # an exit-less end this soon after its `woken` event is that s
 
 RESUME_S = 120   # the starter restarts a reaped agent on the same post within seconds (ab5b4 01:55:30 -> 01:55:32, 2026-11-22)
 PARK_WAIT_S = 6 * 3600   # a parked run whose resume is still going after this is graded with the posts so far
+CUT_WAIT_S = 48 * 3600   # a cut run is held for PARK_WAIT_S, then graded; if its session comes back on the same post later than that, within this, `rerule_found` takes
+# the row out of the score. With every login at its line the wait was 10.7 to 12.6 h on 12-28 and 12-29, and up to 36 h at a weekly limit (12-11, 12-16)
 
 def goes_on(start, run):
     """Whether this start goes on in the run's chat: under the same session id or, where the starter moved a very long chat to a new file
@@ -317,7 +319,7 @@ def cut_exit(run, log):
 
 def limit_cut(run, log, until=None):
     """A usage limit stopped this run (exit non-zero, a `limited` event for its session within LIMIT_S of its end) after it had posted, and the
-    same session's next start is on the same post, within PARK_WAIT_S (moved to another login, or at the reset). The ask runs on in that run,
+    same session's next start is on the same post, within CUT_WAIT_S (moved to another login, or at the reset; PARK_WAIT_S after a death). The ask runs on in that run,
     which is graded with this run's posts too (`reap_origin`), so this one is outside the score: graded alone, ad2a5's cut run read as nothing
     ("only posted that it took the job") and its resume 2 s later as delivered (1123104240c2, 2026-11-23); ae214 and a4b0e read partial on
     11-18 with resumes 32 and 13 min later. A lost connection (the starter's `died` event) counts the same: a33b1 and adadc died after a
@@ -331,13 +333,15 @@ def limit_cut(run, log, until=None):
     # by name too, as in limit_times: a Codex run's `limited` event carries Codex's own thread id, not the run's session (5 cut runs read nothing on 11-27 21:07)
     # an expired login (`login_rejected`, no session on the event) is the same cut: ad97d lost its login at 11-30 17:30, resumed on the same post
     # at 17:53 once it was renewed, and its cut run read nothing ("only announced taking the rung"), as did aabe2's (hive-meta moving.md 9b)
-    if not ls and not any(r.get("event") in ("limited", "died", "login_rejected") and (r.get("session") == run.get("session") or r.get("name") == run.get("name")) and run["started"] <= r.get("at", "") <= end for r in log): return None
+    stops = {r.get("event") for r in log if r.get("event") in ("limited", "died", "login_rejected") and (r.get("session") == run.get("session") or r.get("name") == run.get("name")) and run["started"] <= r.get("at", "") <= end}
+    if not ls and not stops: return None
+    wait = CUT_WAIT_S if ls or stops - {"died"} else PARK_WAIT_S   # a login's reset can be a day off; a dead run is started again within minutes
     nxt = next((r for r in log if r.get("event") == "start" and goes_on(r, run) and r.get("name") == run.get("name")
                 and r.get("at", "") >= run["ended"]), None)
     if (h := half_next(run, log)): return h["at"] if (dt.datetime.fromisoformat(h["at"]) - t1).total_seconds() <= PARK_WAIT_S else None
     if not nxt and (h := heir_start(run, log)): return h
     if not nxt and until and (dt.datetime.fromisoformat(until) - t1).total_seconds() < PARK_WAIT_S: return ""
-    if not nxt or not resume_carries(nxt, run, log) or (dt.datetime.fromisoformat(nxt["at"]) - t1).total_seconds() > PARK_WAIT_S: return None
+    if not nxt or not resume_carries(nxt, run, log) or (dt.datetime.fromisoformat(nxt["at"]) - t1).total_seconds() > wait: return None
     return nxt["at"]
 
 def resume_carries(nxt, run, log):
@@ -378,20 +382,24 @@ def _starts(log):
         _STARTS[:] = [log, d]
     return _STARTS[1]
 
-def reap_origin(run, log):
-    """The start of the earliest run in a reap-and-resume or limit-and-resume chain ending in this one, or None if this run resumed neither."""
+def reap_origin(run, log, asks=None):
+    """The start of the earliest run in a reap-and-resume or limit-and-resume chain ending in this one, or None if this run resumed neither.
+    `asks` (a list) collects the posts of the cut runs that another post resumed: those runs are out of the score, so this one answers for their
+    asks too. abad5, a8d11, a51b5 and abf25, cut at 12-28 04:25 and resumed by newer posts, had left the score with their asks judged nowhere."""
     first, cur = None, run
     for _ in range(10):
         prev = None
         for e in log:
             if e.get("event") == "end" and e.get("name") == cur["name"] and (goes_on(cur, e) or e.get("by") == "line_stopped") and e.get("at", "") <= cur["started"] \
-                    and (dt.datetime.fromisoformat(cur["started"]) - dt.datetime.fromisoformat(e["at"])).total_seconds() <= PARK_WAIT_S:
+                    and (dt.datetime.fromisoformat(cur["started"]) - dt.datetime.fromisoformat(e["at"])).total_seconds() <= CUT_WAIT_S:
                 s = _starts(log).get((e.get("session"), e.get("pid")))
                 p = s and (s.get("woke") or [s.get("post")])[0]
-                if s and (p == cur["post"] or e.get("by") == "line_stopped" and (half_next({"name": cur["name"], "session": s.get("session"), "ended": e["at"]}, log) or {}).get("at") == cur["started"]):
+                newer = s and p != cur["post"] and s.get("session") == cur["session"] and e.get("by") != "line_stopped"   # woken by another post: limit_cut says if it goes on
+                if s and (p == cur["post"] or newer or e.get("by") == "line_stopped" and (half_next({"name": cur["name"], "session": s.get("session"), "ended": e["at"]}, log) or {}).get("at") == cur["started"]):
                     cand = {"name": cur["name"], "session": s.get("session"), "split_from": s.get("split_from"), "post": p, "started": s.get("at"), "ended": e["at"], "exit": e.get("exit")}
-                    if reap_resumed(cand, log) == cur["started"] or limit_cut(cand, log) == cur["started"]: prev = cand
+                    if not newer and reap_resumed(cand, log) == cur["started"] or limit_cut(cand, log) == cur["started"]: prev = cand
         if not prev: break
+        if asks is not None and prev["post"] and prev["post"] != cur["post"] and prev["post"] not in asks: asks.append(prev["post"])
         first, cur = prev["started"], prev
     return first
 
@@ -820,12 +828,14 @@ def cmd_grade(a):
     pauses = person_pauses(posts)
     held = []   # ends of parked or limit-cut runs whose resume is still going or not yet started: the cursor stays before them
     for r in todo:
+        ro = reap_origin(r, log, cut := [])
+        if (cut := [i for i in cut if i != r["post"] and i not in (r.get("also") or [])]): r = {**r, "also": (r.get("also") or []) + cut, "cut_asks": cut}
         post, mine, after = posts_of(r, posts, by_id)
         ask = origin(r, post, log, by_id) if post and carried(post, r["name"]) else post   # resumed after a switch or woken by its own job notice: graded on the ask carried over
         if (cont := continued(r, ask, by_id, nexts)): ask = cont; r = {**r, "continued": True}
         elif (ra := resumed_ask(r, ask)): ask = ra
         r = {**r, **({"root": root[r["key"]]} if root.get(r["key"], r["key"]) != r["key"] else {}), **({"completion_wake": True} if completion_wake(r, by_id, mine, ticks) else {}), **({"self_wake": True} if post and self_wake(r, post) else {}), **({"round": True} if ask and ROUND.search(str((post if ask is not post and job_notice(post, r["name"]) else ask).get("text", ""))[:80]) else {})}   # marks for the spot-check and the step-up; the grade doesn't look at them
-        if (ro := reap_origin(r, log)):   # resumed after a reap: the reaped run's posts are this run's too, the ask counted once
+        if ro:   # resumed after a reap: the reaped run's posts are this run's too, the ask counted once
             r = {**r, "reap_of": ro}; post, mine, after = posts_of({**r, "started": ro}, posts, by_id)
         elif post and (so := switch_origin(r, post, log)):   # resumed on its own switch post: the switching run's posts are this run's too
             src = next((e for e in log if e.get("event") == "start" and e.get("name") == r["name"] and e.get("at") == so), {})
@@ -1518,7 +1528,11 @@ def rerule_found(rows, log, posts, since):
     by_id = {p.get("id"): p for p in posts}; pauses = person_pauses(posts); until = iso(now() - dt.timedelta(seconds=SETTLE_S)); found = {}
     lims = limit_times(log)
     for r in rows:
-        if (r.get("by") == "rule" and not (r.get("grade") == "silent" and (line_stopped(r, log) or not_run(r, [], lims, log) or died(r, log)))) or r.get("grade") in ("not_asked", "not_run", "delivered") or r.get("ended", "") < since or r["key"] in found: continue
+        if (r.get("by") == "rule" and not (r.get("grade") == "silent" and (line_stopped(r, log) or not_run(r, [], lims, log) or died(r, log)))) or r.get("grade") in ("not_asked", "not_run") or r.get("ended", "") < since or r["key"] in found: continue
+        if r.get("grade") == "delivered":   # a cut run graded while it waited longer than PARK_WAIT_S goes out whatever its grade was: taking only the misses out would raise the share
+            if (lc := limit_cut(r, log, until)) and (dt.datetime.fromisoformat(lc) - dt.datetime.fromisoformat(r["ended"])).total_seconds() > PARK_WAIT_S:
+                found[r["key"]] = ("limit_resumed", "cut by a usage limit after posting and resumed on the same post; that run carries the ask")
+            continue
         mine = posts_of({**r, "started": r.get("reap_of") or r.get("switch_of") or r["started"]}, posts, by_id)[1]
         if superseded(r, log, by_id): found[r["key"]] = ("superseded", "stopped for the person's edit or retry; the run it resumed as carries the ask")
         elif person_paused(r, mine, pauses): found[r["key"]] = ("person_pause", "the person paused it mid-run and it stopped; the run that resumes carries the ask")

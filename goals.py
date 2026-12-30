@@ -39,6 +39,33 @@ WHEN_S = 20
 PERSON_WAIT = re.compile(r"\bFor you [0-9a-f]{12}\b(?![^)\n]*(?<!not )(?<!not yet )\b(?:answered|given|done)\b)"
                          r"|(?<!while )(?<!not )(?<!no longer )(?<!was )(?<!were )(?<!still )(?<!n't )\b(?:wait(?:s|ing)?|held|blocked) (?:only )?(?:on|for|until) the person(?:'s)?\b"
                          r"|(?<!that )(?<!who )\bneeds the person\b", re.I)   # waiting words, not the person's X as an agent's object, a negation or a past wait (a87af's reviews, 112908149c8f, 112908188aac)
+NOTE_TAIL = 90   # person_wait(): how much text may follow the waiting words in a rung's closing note
+def person_wait(text):
+    """Does an open rung say it waits on the person? Before `check:` the words count anywhere. After it they count only as the rung's last sentence, where rounds
+    add their notes ("check: ... (code approved; the deploy waits for the person's Approve on 12271455c238)"): the keeper read only the first part and woke
+    adfef on 2026-12-27 for a deploy it could not do (hive-meta R128d). Waiting words in the middle of a check or an older note hold nothing."""
+    head, _, tail = text.partition("check:")
+    if PERSON_WAIT.search(head): return True
+    m = None
+    for m in PERSON_WAIT.finditer(tail): pass
+    rest = tail[m.end():] if m else ""
+    return bool(m) and len(rest) <= NOTE_TAIL and not re.search(r"[.!?)]\s+\S| \u2014 ", rest)
+def person_answered(thread, text):
+    """Has the person (or rootwarden, acting on their Approve) answered since the rung was last handed out? In the ladder's own thread only the person counts; elsewhere, the person
+    in the thread of a post the rung cites, or a post by either that names that post's id: an Approve is pressed on the ask, not in the ladder's thread."""
+    if watch_fresh(thread, text): return True
+    ids = set(POST_ID.findall(text))
+    if not ids: return False
+    board = board_posts(); at = {p["id"]: (p.get("at", ""), p.get("thread")) for p in board if p.get("id") in ids}
+    if not at: return False
+    handed = _HANDED["posts"] if _HANDED.get("board") is board else _handed(board)   # watch_fresh has just read them
+    key = _rkey(text)[:70]; last = max([a for a, k in handed if key in k] + [max(a for a, _ in at.values())])
+    threads = {th for _, th in at.values()}
+    for p in board:
+        who = str(p.get("from", "")).lower()
+        if p.get("at", "") <= last or who not in ("person", "rootwarden"): continue
+        if (who == "person" and p.get("thread") in threads) or any(i in (p.get("text") or "") or p.get("re") == i for i in at): return True
+    return False
 PERSON_WAIT_FLAG = HOME / ".hive" / "keeper_person_wait.json"   # off unless this file exists (rsi-lab, abea9 2026-11-29): an untagged rung that says it waits on the person
 # is held like an `on-post:` watch on the ladder's own thread; 6 keeper rounds in 7 days to 11-29 could only re-read such a wait (REPORT.md "Keeper rounds that could only re-read a wait")
 PARKED = re.compile(r"^Parked until (\d{4}-\d{2}-\d{2}):\s*(.+)$", re.M)
@@ -154,8 +181,8 @@ def section(txt, m, heading, t=None, live=True):
     for r in rungs if live else ():
         w = ON_POST.search(r["text"])
         if w and r["state"] == " ": r["watch"] = w.group(1); r["waiting"] = not watch_fresh(w.group(1), r["text"])
-        if (r["state"] == " " and pw_th and not w and not r["after"] and not WHEN.search(r["text"]) and PERSON_WAIT.search(r["text"].split("check:")[0])
-                and PERSON_WAIT_FLAG.exists() and not watch_fresh(pw_th, r["text"])): r["watch"] = "person"; r["waiting"] = True
+        if (r["state"] == " " and pw_th and not w and not r["after"] and not WHEN.search(r["text"]) and person_wait(r["text"])
+                and PERSON_WAIT_FLAG.exists() and not person_answered(pw_th, r["text"])): r["watch"] = "person"; r["waiting"] = True
         c = WHEN.search(r["text"])
         if c and r["state"] == " " and (why_ := gate_lint(c.group(1)) or gate_missing(c.group(1))): r["gate_bad"] = why_
         ahead = r["after"] and r["after"] > (day if len(r["after"]) == 10 else t.strftime("%Y-%m-%dT%H:%M"))

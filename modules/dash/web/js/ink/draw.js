@@ -594,6 +594,50 @@ export function lineAim(aim, own, hit) {
   });
 }
 
+/** A small ring or box aimed where wires or axes of a drawing meet: true, and then it stays as written. It means that place, not the
+ *  strokes: the snap took in whichever of them it reached and carried the ring off the joint, onto the resistor or the arrow beside it.
+ *  They meet when two straight strokes come within 4 of each other, 8 or less from the aim's middle, and one of them ends there or both
+ *  are long: the line through crossed-out work runs over the middle of short strokes. It is a drawing when the strokes that touch, one
+ *  after the other from there, reach over 100 both ways: letters, a fraction and a root don't. own: stroke boxes with their points in p. */
+export function jointAim(aim, own) {
+  if (aim.w > 64 || aim.h > 64) return false;
+  const cx = aim.x + aim.w / 2, cy = aim.y + aim.h / 2, ink = own.filter(b => b.p && b.p.length > 1);
+  const off = (x, y, b, d) => x < b.x - d || x > b.x + b.w + d || y < b.y - d || y > b.y + b.h + d;
+  // the point of b nearest x, y
+  const on = (x, y, b) => {
+    let best = null;
+    for (let i = 1; i < b.p.length; i++) {
+      const [x0, y0] = b.p[i - 1], dx = b.p[i][0] - x0, dy = b.p[i][1] - y0, l = dx * dx + dy * dy;
+      const t = l ? Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / l)) : 0, d = Math.hypot(x0 + t * dx - x, y0 + t * dy - y);
+      if (!best || d < best.d) best = { d, x: x0 + t * dx, y: y0 + t * dy };
+    }
+    return best;
+  };
+  const near = (x, y, b) => !off(x, y, b, 4) && on(x, y, b).d <= 4;
+  // step along a, so two ruler-straight lines of two points each are seen to cross
+  const touch = (a, b) => !(a.x > b.x + b.w + 4 || b.x > a.x + a.w + 4 || a.y > b.y + b.h + 4 || b.y > a.y + a.h + 4) && a.p.some(([x, y], i) => {
+    const [x0, y0] = a.p[Math.max(0, i - 1)], n = Math.max(1, Math.ceil(Math.hypot(x - x0, y - y0) / 4));
+    for (let k = 1; k <= n; k++) if (near(x0 + (x - x0) * k / n, y0 + (y - y0) * k / n, b)) return true;
+    return false;
+  });
+  const span = b => Math.hypot(b.p.at(-1)[0] - b.p[0][0], b.p.at(-1)[1] - b.p[0][1]);
+  const straight = b => span(b) >= 12 && b.p.reduce((l, q, i) => l + (i ? Math.hypot(q[0] - b.p[i - 1][0], q[1] - b.p[i - 1][1]) : 0), 0) < 1.1 * span(b);
+  const ends = (a, b) => [a.p[0], a.p.at(-1)].some(([x, y]) => Math.hypot(x - cx, y - cy) <= 14 && near(x, y, b));
+  // the dot on a joint is left out; the stroke nearest the middle has to be one of the two, so a label beside a wire is still ringed as a label
+  const at = ink.filter(b => (b.w > 6 || b.h > 6) && !off(cx, cy, b, 8)).map(b => ({ b, q: on(cx, cy, b) })).filter(o => o.q.d <= 8).sort((a, b) => a.q.d - b.q.d);
+  const joint = at[0];
+  if (!joint || !straight(joint.b) || !at.some(({ b, q }) => b !== joint.b && straight(b) && (near(joint.q.x, joint.q.y, b) || near(q.x, q.y, joint.b))
+    && (ends(joint.b, b) || ends(b, joint.b) || (span(b) > 44 && span(joint.b) > 44)))) return false;
+  const seen = new Set([joint.b]);
+  let x = Infinity, y = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const a of seen) {   // a Set hands out what is added while it is walked
+    x = Math.min(x, a.x); y = Math.min(y, a.y); x1 = Math.max(x1, a.x + a.w); y1 = Math.max(y1, a.y + a.h);
+    if (x1 - x > 100 && y1 - y > 100) return true;
+    for (const b of ink) if (!seen.has(b) && touch(a, b)) seen.add(b);
+  }
+  return false;
+}
+
 /** An agent mark as drawable parts: {k, paths:[d], note?:{x,y,lines}, box:{x,y,w,h}, hl?: band height}.
  *  own: the person's stroke boxes on this sheet (rough aim snaps to them within 24 units unless `exact`);
  *  find(words): the rect of printed words in sheet units, or null. h: the sheet's height (marks may reach 400 below it, or y 4000, so they can follow the person's ink past the text). */
@@ -844,6 +888,7 @@ export function pickRun(aim, own) {
     if (dot && ch[i - 1]?.op === 2 && ch[j + 1]?.op === 2 || a.dot && !one) c += 6;   // "1, B" or ", B" of A=1, B=1
     if (!best || c < best.c) best = { c, i, j, h: y1 - y };
   }
+  if (!best) return null;   // every run is wider than 420: a long line drawn under the writing
   // half a pair of brackets: its other half too, if that stands next to the run
   if (ch.slice(best.i, best.j + 1).filter(c => c.br).length % 2) {
     const k = [1, 2].find(k => ch[best.j + k]?.br && (k < 2 || !ch[best.j + 1].op)), l = [1, 2].find(k => ch[best.i - k]?.br && (k < 2 || !ch[best.i - 1].op));
@@ -990,7 +1035,7 @@ export function markParts(m, seed, own = [], find = null, h = 4000, z = 1) {
     // grace: 24 across, 8 up and down. Ruled lines are 32 apart, so 24 each way took in the line above or below a circle aimed at
     // one line and fitted the ring round both (the study bench's SB-14)
     const g = 24, gv = 8, hit = own.filter(b => b.x + b.w / 2 > rect.x - g && b.x + b.w / 2 < rect.x + rect.w + g && b.y + b.h / 2 > rect.y - gv && b.y + b.h / 2 < rect.y + rect.h + gv);
-    if (hit.length && !((k === "circle" || k === "box") && lineAim(rect, own, hit))) {
+    if (hit.length && !((k === "circle" || k === "box") && (lineAim(rect, own, hit) || jointAim(rect, own)))) {
       const u = hit.reduce((a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), x1: Math.max(a.x1, b.x + b.w), y1: Math.max(a.y1, b.y + b.h) }), { x: Infinity, y: Infinity, x1: -Infinity, y1: -Infinity });
       const ur = { x: u.x, y: u.y, w: u.x1 - u.x, h: u.y1 - u.y };
       if (ur.w * ur.h < Math.max(rect.w * rect.h * 4, 2000)) { rect = ur; fit = true; hits = hit; }   // aimed at that ink: fit it; a mark round a lot more than it meant stays as written

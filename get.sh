@@ -301,12 +301,18 @@ bwrap_profile() {
 }
 
 # Under 1 kB/s for a minute is a lost connection. A connect that gets no answer isn't covered: the kernel gives up on it after about 2 minutes.
-fetch() { rm -rf "$T/hive"; GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60 git clone -q --single-branch -b "$BRANCH" "$REPO" "$T/hive" </dev/null >&3 2>&3; }
+fetch() {
+  rm -rf "$T/hive"; got=0
+  GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60 git clone -q --single-branch -b "$BRANCH" "$REPO" "$T/hive" </dev/null >&3 2>"$T/said" || got=$?
+  cat "$T/said" >&3; return "$got"
+}
+# GitHub answers 429 when it has had too many downloads from one address. The connection is fine then, so checking it is the wrong advice.
+CROWDED="is refusing downloads for now, because too many came at once. Wait a few minutes, then run the same line again"
 clone() {
   [ -z "${T:-}" ] || return 0
   T=$(mktemp -d)
   step "Getting the Hive"
-  retry fetch || die "couldn't download the Hive from $REPO. Check this machine's internet connection, then run the same line again"
+  retry fetch || { ! grep -q 'error: 429' "$T/said" || die "GitHub $CROWDED"; false; } || die "couldn't download the Hive from $REPO. Check this machine's internet connection, then run the same line again"
   # A release is a tag, and only a tag has been through the tests. HIVE_BRANCH asks for that branch as it stands.
   # HIVE_TAG names one release to install instead of the newest: the Mac line sets it while the newest failed its Mac test (get-mac.sh, mac-pin).
   if [ -z "${HIVE_BRANCH:-}" ]; then
@@ -658,7 +664,7 @@ on_mac() {
 $line"
   echo "This is a Mac, and this line is for Linux. Getting the Mac install instead."
   f=$(mktemp); trap 'rm -f "$f"' EXIT; trap 'exit 130' INT TERM HUP
-  curl -fsSL -o "$f" "$mac_site/install-mac.sh" || die "couldn't get the Mac install. Check your connection and run this again"
+  code=$(curl -fsSL -w '%{http_code}' -o "$f" "$mac_site/install-mac.sh") || { [ "$code" != 429 ] || die "the download site $CROWDED"; false; } || die "couldn't get the Mac install. Check your connection and run this again"
   rc=0; sh "$f" </dev/null || rc=$?
   exit "$rc"
 }

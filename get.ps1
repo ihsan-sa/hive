@@ -23,6 +23,38 @@ function Install-Hive {
   $log = Join-Path $base $(if ($cmdName -eq 'hive') { 'install.log' } else { "install-$cmdName.log" })
   [IO.File]::WriteAllText($log, '')
 
+  # Downloads $From to $To, going on from what is already there. curl's own --retry starts over, and the curl in Windows 10 doesn't retry a cut
+  # download at all, so the tries are here: it gives up after 6 in a row that brought nothing, about 2 minutes. A line that sends nothing for 30 s counts as cut.
+  function Get-Part([string]$To, [string]$From, [string]$Sum) {
+    $size = { if (Test-Path $To) { (Get-Item $To).Length } else { 0 } }
+    $waits = 2, 5, 15, 30, 60; $dry = 0
+    $had = & $size
+    if ($had -gt 0) {
+      if ((Get-FileHash -Algorithm SHA256 $To).Hash.ToLower() -eq $Sum) { return $true }
+      Say "  Carrying on from the last run, at $([math]::Floor($had / 1MB)) MB"
+    }
+    while ($true) {
+      $http = "$(& curl.exe -fL --progress-bar --connect-timeout 20 --speed-limit 1 --speed-time 30 -C - -w '%{http_code}' -o $To $From)"
+      $code = $LASTEXITCODE
+      if ($code -eq 0) { return $true }
+      $now = & $size
+      # 33: the server can't send the rest of a file. 416: there is no rest, and the sum was wrong (a newer curl calls that done). Both start over.
+      if ($now -gt 0 -and ($code -eq 33 -or $http -eq '416')) { Remove-Item $To; $now = 0; $dry++ }
+      elseif ($now -gt $had) { $dry = 0 } else { $dry++ }
+      $had = $now
+      # 23: it can't write the file. 401 to 404: asking again won't change the answer.
+      if ($code -eq 23 -or $http -match '^40[1-4]$' -or $dry -gt $waits.Count) { break }
+      $wait = $waits[[math]::Max($dry - 1, 0)]
+      Say "  The connection dropped at $([math]::Floor($had / 1MB)) MB. Carrying on in $wait s."
+      Start-Sleep -Seconds $wait
+    }
+    $ui.code = $code
+    if ($code -eq 23) { Say "The download couldn't be saved in $base. Check that the disk isn't full and run this again." }
+    elseif ($had -gt 0) { Say "The download stopped at $([math]::Floor($had / 1MB)) MB. Check your connection and run this again: it carries on from there." }
+    else { Say 'The download failed. Check your connection and run this again.' }
+    return $false
+  }
+
   # Runs a script as root in the Hive system. Base64, so neither Windows nor wsl.exe can mangle its quotes or line ends.
   function Invoke-InHive([string]$Script, [string]$User = 'root') {
     $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Script.Replace("`r", '')))
@@ -35,6 +67,35 @@ function Install-Hive {
   # Windows PowerShell turns a program's redirected stderr into an error under 'Stop', and old Windows has no wsl.exe at all.
   $wsl = $false
   try { $ErrorActionPreference = 'Continue'; & wsl.exe --status *> $null; $wsl = ($LASTEXITCODE -eq 0) } catch { } finally { $ErrorActionPreference = 'Stop' }
+  # Can this PC hold the Hive's system? Asked before anything is downloaded or changed, and only when the system isn't there yet.
+  # A check that can't run, or a value Windows doesn't give, stops nothing.
+  $have = if ($wsl) { @(& wsl.exe -l -q) | ForEach-Object { ($_ -replace "`0", '').Trim() } } else { @() }
+  $needUbuntu = $have -notcontains $distro
+  if ($needUbuntu) {
+    # With a hypervisor running, Windows says the firmware switch is off even when it's on, so both have to say no. Not on ARM.
+    $off = $false
+    if ($arch -eq 'amd64' -and $env:HIVE_SKIP_VIRT_CHECK -ne '1') {
+      try {
+        $fw = @(Get-CimInstance Win32_Processor -ErrorAction Stop | ForEach-Object { $_.VirtualizationFirmwareEnabled })
+        $off = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).HypervisorPresent -eq $false -and $fw.Count -and -not @($fw | Where-Object { $_ -ne $false }).Count
+      } catch { }
+    }
+    if ($off) {
+      Stage 'virtualization' 'virtualization is turned off'
+      Say 'Virtualization is turned off on this PC, and the Hive needs it. Nothing was downloaded or changed.'
+      Show-VirtHelp
+      Say "If it's already on (Task Manager, Performance, CPU shows it), run this first: `$env:HIVE_SKIP_VIRT_CHECK = '1'"
+      return
+    }
+    $needGB = if ("$env:HIVE_MIN_FREE_GB" -match '^\d{1,5}$') { [int]$env:HIVE_MIN_FREE_GB } else { 5 }  # a fresh install took 2.4 GB on Windows Server 2025 (2026-12-30); the rest is room for the first work
+    $free = $null; $drive = [IO.Path]::GetPathRoot($base)
+    try { $free = (New-Object IO.DriveInfo $drive).AvailableFreeSpace } catch { }
+    if ($null -ne $free -and $free -lt $needGB * 1GB) {
+      Stage 'disk' 'not enough free disk'
+      Say "The Hive needs $needGB GB free on $drive and this PC has $([Math]::Floor($free / 1GB)) GB. Nothing was downloaded or changed. Free some space, then run this again."
+      return
+    }
+  }
   if (-not $wsl) {
     Stage 'wsl-install' 'WSL did not install'
     Write-Host 'The Hive needs WSL 2, which Windows is about to install. Say yes to the prompt.'
@@ -91,8 +152,6 @@ function Install-Hive {
   }
 
   # 2. Our own Linux system, from Ubuntu's published image, checked against Ubuntu's published sums.
-  $have = @(& wsl.exe -l -q) | ForEach-Object { ($_ -replace "`0", '').Trim() }
-  $needUbuntu = $have -notcontains $distro
   $ui.total = 4 + [int][bool]$needUbuntu + [int][bool]$oldDirs.Count + [int][bool]$oldRoot
   if ($needUbuntu) {
     $name = "ubuntu-noble-wsl-$arch-wsl.rootfs.tar.gz"
@@ -100,17 +159,46 @@ function Install-Hive {
     $image = Join-Path $base $name
     Step 'Getting Ubuntu (about 350 MB)' -NoTick  # curl draws its own bar
     Stage 'ubuntu-download' 'the Ubuntu download failed'
-    & curl.exe -fL --progress-bar -o $image "$url/$name"
-    if ($LASTEXITCODE -ne 0) { $ui.code = $LASTEXITCODE; Say "The download failed. Check your connection and run this again."; return }
-    $sums = @(& curl.exe -fsSL "$url/SHA256SUMS")
-    $want = ($sums | Where-Object { $_ -match [regex]::Escape($name) + '$' } | Select-Object -First 1) -replace '\s.*', ''
-    $got = (Get-FileHash -Algorithm SHA256 $image).Hash.ToLower()
-    if (-not $want -or $want.ToLower() -ne $got) { Stage 'ubuntu-checksum' 'the Ubuntu checksum did not match'; Remove-Item $image; Say "The download doesn't match Ubuntu's checksum, so it was deleted. Run this again."; return }
+    # The sums come first: the unfinished file is named after the one it must have, so a rerun carries on with it, and never with an older image's.
+    $want = ''
+    foreach ($wait in 2, 5, 15, 0) {
+      $sums = @(& curl.exe -fsSL --connect-timeout 20 -m 60 "$url/SHA256SUMS"); $ui.code = $LASTEXITCODE
+      if ($ui.code -eq 0) { break }
+      Start-Sleep -Seconds $wait
+    }
+    if ($ui.code -ne 0) { Say "The download failed. Check your connection and run this again."; return }
+    $want = "$(($sums | Where-Object { $_ -match ('^[0-9a-f]{64}\s.*' + [regex]::Escape($name) + '$') } | Select-Object -First 1) -replace '\s.*', '')".ToLower()
+    if (-not $want) { Stage 'ubuntu-checksum' 'the Ubuntu checksum did not match'; Say "Ubuntu's list of checksums didn't come through, so nothing was downloaded. If this network has a sign-in page, sign in, then run this again."; return }
+    $part = Join-Path $base "$name.$($want.Substring(0, 12)).part"
+    Get-ChildItem $base -Filter 'ubuntu-noble-wsl-*' | Where-Object { $_.FullName -ne $part } | Remove-Item -Force -ErrorAction SilentlyContinue
+    # A part kept from an earlier run may be damaged: then it goes, and the file is fetched whole, once.
+    foreach ($kept in (Test-Path $part), $false) {
+      if (-not (Get-Part $part "$url/$name" $want)) { return }
+      $right = (Get-FileHash -Algorithm SHA256 $part).Hash.ToLower() -eq $want
+      if ($right) { break }
+      Remove-Item $part
+      if (-not $kept) { break }
+      Say "  What the last run left was damaged. Getting it all again."
+    }
+    if (-not $right) { Stage 'ubuntu-checksum' 'the Ubuntu checksum did not match'; Say "The download doesn't match Ubuntu's checksum, so it was deleted. Run this again."; return }
+    Move-Item -Force $part $image
     Show-Line '  Unpacking it'
     Stage 'wsl-import' 'WSL could not create the system'
     $code = Quietly { & wsl.exe --import $distro (Join-Path $base 'system') $image --version 2 }
     Remove-Item -ErrorAction SilentlyContinue $image
-    if ($code -ne 0) { $ui.code = $code; Fail "WSL couldn't create the system (code $code). If you've just installed WSL, restart Windows and run this again. If the message below mentions virtualization, turn it on in your PC's BIOS or UEFI settings. Otherwise try: wsl --update"; return }
+    if ($code -ne 0) {
+      $ui.code = $code
+      # 0x80370102 (HCS_E_HYPERV_NOT_INSTALLED): Windows can't start any virtual machine.
+      if ((Get-Content -Raw -ErrorAction SilentlyContinue $log) -match '0x80370102|HYPERV_NOT_INSTALLED') {
+        Stage 'virtualization' 'WSL could not start a virtual machine'; $ui.code = $code
+        Say "Windows can't start the Hive's system, because virtualization is off or a Windows feature it needs is."
+        Show-VirtHelp
+        Say 'If it is on already: press Start, type Windows features, open "Turn Windows features on or off", tick Virtual Machine Platform, press OK and restart.'
+        Say "What Windows printed is in $log"
+        return
+      }
+      Fail "WSL couldn't create the system (code $code). If you've just installed WSL, restart Windows and run this again. Otherwise try: wsl --update"; return
+    }
   }
 
   # 3. Cut it off from Windows and turn systemd on. wsl.conf is read when the system starts, so restart it.
@@ -203,7 +291,8 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # HIVE_SETUP_CHECKIN=1 (or 0): the app's first-screen box "Tell Hive's makers how far setup gets" (projects/hive-app/SETUP-STARTED.md).
   $checkin = if ($env:HIVE_SETUP_CHECKIN -in '0', '1') { "HIVE_SETUP_CHECKIN=$($env:HIVE_SETUP_CHECKIN) " } else { '' }
   $appKey = if ("$env:HIVE_APP_KEY" -cmatch '\A[A-Za-z0-9_-]{87}\z') { "HIVE_APP_KEY=$($env:HIVE_APP_KEY) " } else { '' }
-  $getIt = 'f=$(mktemp) && curl -fsSL --retry 4 --retry-delay 10 ' + $site + '/install.sh -o "$f" && ' + $report + $checkin + $appKey + 'HIVE_USER=' + $hu + ' HIVE_HOST=windows HIVE_INSIDE=1 sh "$f"; c=$?; rm -f "$f"; exit $c'
+  # GitHub answers 429 when it has had too many downloads from one address. The connection is fine then, so the last line says to wait. --retry-max-time: a server that says "come back in an hour" is not waited for. curl then stops with exit code 0 and no file (seen with 8.18), so -s looks for the file.
+  $getIt = 'f=$(mktemp) && { code=$(curl -fsSL --retry 4 --retry-delay 10 --retry-max-time 300 -w "%{http_code}" ' + $site + '/install.sh -o "$f") && [ -s "$f" ] || { c=$?; [ "$code" != 429 ] || echo "hive: the download site is refusing downloads for now, because too many came at once. Wait a few minutes, then run the same line again"; rm -f "$f"; exit $c; }; } && ' + $report + $checkin + $appKey + 'HIVE_USER=' + $hu + ' HIVE_HOST=windows HIVE_INSIDE=1 sh "$f"; c=$?; rm -f "$f"; exit $c'
   $c = Invoke-InHive $getIt
   if ($c -eq 0) { Stage $null }
   if ($c -ne 0) { $ui.code = $c; Fail "The install inside the Hive system failed; the lines below say why. Fix that and run this again.$halfway"; return }
@@ -281,22 +370,35 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # As root, not as a Hive's user: one keep-alive serves every Hive in the system, and still works once any one Hive is removed.
   $keep = '--headless wsl.exe -d ' + $distro + ' -u root --exec sleep infinity'
   $conhost = Join-Path $env:windir 'System32\conhost.exe'
-  try {
-    $link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Hive.lnk'
-    $shell = New-Object -ComObject WScript.Shell
-    $s = $shell.CreateShortcut($link); $s.TargetPath = $conhost; $s.Arguments = $keep; $s.Save()
-    Start-Process $conhost -ArgumentList $keep
-  } catch { Note "Couldn't set the Hive to start when you sign in: $_. It runs while a hive window is open." }
+  # A shortcut is saved under a plain path and then copied into place: Windows' shortcut maker can't write to a path with
+  # letters outside the PC's own code page, such as a user named Lukasz in Polish letters on an English Windows.
+  function Save-Link([string]$Folder, [string]$Target, [string]$Arguments, [string]$Icon) {
+    $to = [Environment]::GetFolderPath($Folder, 'Create')
+    if (-not $to) { throw "Windows names no $Folder folder for this account" }
+    $tmp = Join-Path $env:ProgramData ('hive-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $tmp | Out-Null
+    try {
+      $s = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $tmp 'Hive.lnk'))
+      $s.TargetPath = $Target; $s.Arguments = $Arguments
+      if ($Folder -ne 'Startup') { $s.WindowStyle = 7; $s.Description = 'Open the Hive' }
+      if ($Icon) { $s.IconLocation = $Icon }
+      $s.Save()
+      Copy-Item -LiteralPath (Join-Path $tmp 'Hive.lnk') -Destination (Join-Path $to 'Hive.lnk') -Force
+    } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+  try { Start-Process $conhost -ArgumentList $keep } catch { Note "Couldn't keep the Hive running in the background: $_. It runs while a hive window is open." }
+  try { Save-Link 'Startup' $conhost $keep } catch { Note "Couldn't set the Hive to start when you sign in: $_. After a restart, run hive open in a window." }
 
   # 6b. A Hive icon in the Start menu and on the Desktop: it wakes the Hive if stopped, waits, then opens the app.
   # The desktop app (HIVE_FROM_APP=1) has its own icons with the same name, so it skips these. They open the first Hive; another opens from the desktop app or its command.
   if ($env:HIVE_FROM_APP -ne '1' -and $hu -eq 'hive') { try {
     $ico = Join-Path $bin 'Hive.ico'
-    try { & wsl.exe -d $distro -u $hu --cd ~ -- bash -lc 'cp ~/modules/dash/web/icons/hive.ico "$(wslpath "$0")"' $ico 2>$null | Out-Null } catch { }
+    # As text over the pipe: the Hive's system has no way to Windows' drives.
+    try { [IO.File]::WriteAllBytes($ico, [Convert]::FromBase64String((& wsl.exe -d $distro -u $hu --cd ~ -- bash -lc 'base64 -w0 ~/modules/dash/web/icons/hive.ico' 2>$null | Select-Object -Last 1))) } catch { }
     $launch = Join-Path $bin 'hive-open.ps1'
     $body = @(
       "`$ErrorActionPreference = 'SilentlyContinue'",
-      "`$app = Join-Path `$env:LOCALAPPDATA 'Programs\Hive\Hive.exe'",
+      "`$app = Join-Path `$env:LOCALAPPDATA 'Programs\hive-app\Hive.exe'",
       "if (Test-Path `$app) { Start-Process `$app; exit }",
       "Start-Process '$conhost' -ArgumentList '$keep' -WindowStyle Hidden",
       "`$u = (& wsl.exe -d $distro -u $hu --cd ~ -- bash -lc 'hive open --print' | Select-Object -First 1)",
@@ -304,16 +406,10 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
     )
     Set-Content -Encoding ASCII $launch $body
     $ps = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $shell = New-Object -ComObject WScript.Shell
-    foreach ($dir in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('DesktopDirectory'))) {
-      $s = $shell.CreateShortcut((Join-Path $dir 'Hive.lnk'))
-      $s.TargetPath = $ps
-      $s.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$launch`""
-      $s.WindowStyle = 7
-      if (Test-Path $ico) { $s.IconLocation = $ico }
-      $s.Description = 'Open the Hive'
-      $s.Save()
-    }
+    # The shortcut names the folder through LOCALAPPDATA, never spelled out: it would lose the same letters.
+    $open = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command "& (Join-Path $env:LOCALAPPDATA ''Hive\bin\hive-open.ps1'')"'
+    $icon = if (Test-Path -LiteralPath $ico) { '%LOCALAPPDATA%\Hive\bin\Hive.ico' } else { '' }
+    foreach ($folder in 'Programs', 'DesktopDirectory') { Save-Link $folder $ps $open $icon }
   } catch { Note "Couldn't add the Hive icon: $_. Run hive open in a window instead." } }
 
   # 7. Open the app.
@@ -330,7 +426,7 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   else { Write-Host "To open it again, add it in the Hive desktop app, or see its address with: $cmdName web" }
   Write-Host 'Code, issues and updates: https://github.com/ihsan-sa/hive (a star there helps others find it).'
   # Inside the Hive, Windows is switched off, so the Hive can't put a notice on this screen itself; the desktop app can (a sign-in that stopped working, a question).
-  if ($env:HIVE_FROM_APP -ne '1' -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\Hive\Hive.exe'))) { Write-Host 'To hear when the Hive needs you (a question, a sign-in that stopped working), get the Hive desktop app: https://hivelab.ca/download/' }
+  if ($env:HIVE_FROM_APP -ne '1' -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\hive-app\Hive.exe'))) { Write-Host 'To hear when the Hive needs you (a question, a sign-in that stopped working), get the Hive desktop app: https://hivelab.ca/download/' }
   # The desktop app (HIVE_FROM_APP=1) shows the Hive in its own window, so no browser tab beside it.
   if ($env:HIVE_FROM_APP -ne '1' -and ($address -like 'http://localhost*' -or $address -like 'http://127.0.0.1*')) { try { Start-Process $address } catch { } }
 }
@@ -393,6 +489,14 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
     & curl.exe -fsS -m 5 -o NUL "$url/windows/$how" *> $null
   }
   function Say([string]$Text) { End-Line; Write-Host $Text }
+  # Microsoft's own way into the firmware menu (support.microsoft.com, "Enable virtualization on Windows").
+  function Show-VirtHelp {
+    Say 'To turn it on:'
+    Say '  1. In Settings, open System > Recovery (Windows 10: Update & Security > Recovery) and press Restart now under Advanced startup.'
+    Say '  2. Choose Troubleshoot > Advanced options > UEFI Firmware Settings > Restart.'
+    Say '  3. In the menu that opens, turn on Intel Virtualization Technology (VT-x), or SVM Mode on an AMD PC. Save and exit.'
+    Say '  4. Back in Windows, run this again.'
+  }
   # Something to read in the middle of a step waits under that step's line, so the dots stay on one line.
   function Note([string]$Text) { if ($ui.open) { $ui.held += $Text } else { Write-Host $Text } }
   function Fail([string]$Text) {

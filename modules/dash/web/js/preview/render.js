@@ -214,13 +214,19 @@ function grid(t, ext, name) {
   if (!rows.length) return h("p", { class: "meta" }, "This table has no rows.");
   const head = rows[0], body = rows.slice(1, ROWS + 1);
   const num = head.map((_, c) => body.some(r => r[c]) && body.every(r => !r[c] || !isNaN(numOf(r[c]))));
-  const cols = head.map((_, c) => num[c] ? "minmax(4rem,max-content)" : "minmax(6rem,1fr)").join(" ");
+  // A column gets room by its longest cell, and a short one keeps to its words.
+  const long = c => Math.min(48, Math.max(6, ...[head, ...body].map(r => (r[c] || "").length)));
+  const cols = head.map((_, c) => num[c] ? `${long(c) + 1}ch` : `minmax(${Math.min(18, long(c)) + 1}ch,${long(c)}fr)`).join(" ");
   const cell = (v, c, role) => h("span", { role, class: num[c] ? "r num" : null }, v ?? "");
-  return h("div", { class: "tblw", style: "margin:0" },
+  const w = h("div", { class: "tblw tblw-f", style: "margin:0" },
     h("div", { class: "tbl", role: "table", "aria-label": name, style: `--cols:${cols}` },
       h("div", { class: "tr th", role: "row" }, head.map((v, c) => cell(v, c, "columnheader"))),
       body.map(r => h("div", { class: "tr", role: "row" }, head.map((_, c) => cell(r[c], c, "cell"))))),
     rows.length - 1 > ROWS ? h("p", { class: "meta pv-dim" }, `The first ${ROWS} rows; open it as text or download it for the rest.`) : null);
+  // More columns to the right: the edge fades until the last one is in view.
+  const more = () => w.toggleAttribute("data-more", w.scrollWidth - w.clientWidth - w.scrollLeft > 4);
+  w.addEventListener("scroll", more, { passive: true }); new ResizeObserver(more).observe(w);
+  return w;
 }
 // "N rows · M columns" under a CSV or TSV: counted from the text (a quoted field with the separator in it counts once).
 function tableSize(t, ext, cut) {

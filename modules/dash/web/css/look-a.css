@@ -40,12 +40,16 @@ html[data-look=a] .cm-convo>.cm-err{border-radius:var(--r-l);box-shadow:var(--la
   html[data-look=a] .la-edge{position:fixed;z-index:39;left:0;top:0;bottom:0;width:12px}
   html[data-look=a] .la-peekb{position:fixed;z-index:39;left:12px;top:12px}
   html[data-look=a] .cm[data-side=float] .cm-convo{padding-inline:44px}   /* both sides, so a centred column sits in the middle of the window (the person, 1129140217fa: "it's not centered") */
-  html[data-look=a] .cm[data-side=float] .cm-convo>.cm-mw>.cm-msgs{margin-right:-44px;padding-right:calc(var(--s5) + 44px)}   /* that room is inside the scrolling pane, so its scrollbar sits at the window's edge as on every other page (design check 12-30, A12) */
+  html[data-look=a] .cm[data-side=float] .cm-convo>.cm-mw>.cm-msgs{margin-right:-44px;padding-right:calc(var(--s5) + 44px)}   /* that room is inside the scrolling pane, so its scrollbar sits at the window's edge (design check 12-30, A12); the same for every other page's pane below, and for Knowledge's own scroller inside it */
+  html[data-look=a] .cm[data-side=float] .cm-convo>.cm-fpane:not(:has(>.wrp)){margin-right:-44px;padding-right:44px!important}
+  html[data-look=a] .cm[data-side=float] .cm-convo>.cm-fpane:has(>.kb){padding-right:0!important}
+  html[data-look=a] .cm[data-side=float] .cm-fpane>.kb>.kb-main{padding-right:44px}
+  html[data-look=a] .cm[data-side=float] .cm-convo .cm-home{width:calc(100% + 44px);margin-right:-44px;padding-right:calc(var(--s5) + 44px)}
   html[data-look=a] .cm[data-side=float] .cm-convo>.cm-head{left:44px}   /* the floating head keeps clear of the sidebar button, like the padded column */
   html[data-look=a] .cm-head .cm-sidebtn{display:none}
 }
 /* a file open beside the chat: the right padding only made an empty strip between the text and the file (the person, 122117385cb5) */
-@media (min-width:1000px){html[data-look=a]:not([data-has-pvauto]) body[data-pv]:not([data-pv-full]) .cm[data-side=float] .cm-convo{padding-right:0}html[data-look=a]:not([data-has-pvauto]) body[data-pv]:not([data-pv-full]) .cm[data-side=float] .cm-convo>.cm-mw>.cm-msgs{margin-right:0;padding-right:var(--s5)}}
+@media (min-width:1000px){html[data-look=a]:not([data-has-pvauto]) body[data-pv]:not([data-pv-full]) .cm[data-side=float] .cm-convo{padding-right:0}html[data-look=a]:not([data-has-pvauto]) body[data-pv]:not([data-pv-full]) .cm[data-side=float] .cm-convo>.cm-mw>.cm-msgs{margin-right:0;padding-right:var(--s5)}html[data-look=a]:not([data-has-pvauto]) body[data-pv]:not([data-pv-full]) .cm[data-side=float] .cm-convo>.cm-fpane:not(:has(>.wrp)){margin-right:0;padding-right:0!important}html[data-look=a]:not([data-has-pvauto]) body[data-pv]:not([data-pv-full]) .cm[data-side=float] .cm-fpane>.kb>.kb-main{padding-right:0}html[data-look=a]:not([data-has-pvauto]) body[data-pv]:not([data-pv-full]) .cm[data-side=float] .cm-convo .cm-home{width:100%;margin-right:0;padding-right:var(--s5)}}
 
 /* ---- every other page sits in Chat's frame (app.js, comms.js laFramed), so the sidebar is the same everywhere; its pane keeps the page's own width ---- */
 @media (max-width:700px){html[data-look=a] .la-viewb{min-height:40px}}   /* a phone tap target, not 26 px */
@@ -641,6 +645,7 @@ html[data-look=a] #main>.page:has(>.skel[data-kind=loading]){padding-top:clamp(4
     [role=tab],.cm-scope-b,.cm-foldall,.tm-sec-ch,.tm-sec-add){min-width:44px!important}   /* the chat list's scope, fold and section buttons (12-02 nightly, #comms/~list) */
   html[data-look=a] :is(.kb-ask-send,nav[aria-label=Hive] a,.mod-name>a){min-width:44px!important;justify-content:center}
   html[data-look=a] :is(.ref,.kb-time,.conn-readme,.ob-th,.cm-need-pj,.kb-topic-h>a,nav[aria-label=Hive] a,.mod-name>a){display:inline-flex;align-items:center}
+  html[data-look=a] .cm-need-pjl>.cm-need-pj.cm-need-pj{display:block;align-content:center}   /* a flex box draws no ellipsis: a long project name ran under the day beside it and off the card (12-30) */
   html[data-look=a] :is(.cm-need-q,.pj-wait-t) :is(.ref,.th){display:inline;min-height:0!important}   /* a name inside a waiting row's sentence reads on: 44 px tall, it broke the sentence into pieces */
   html[data-look=a] :is(.pg-c,.pv-md>.md) :is(p,li,td,th,blockquote) .ref{min-height:0!important}
   html[data-look=a] :is(.pg-c,.pv-md>.md) :is(p,li,td,th,blockquote) .ref:not(.md-att>.ref){display:inline}   /* so does a name or file inside a document's text: as a 44 px box it opened a gap above and below its line (12-23) */

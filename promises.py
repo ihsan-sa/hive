@@ -317,7 +317,7 @@ def overdue(now, stops=None, posts=None, reminders=None, lookback=LOOKBACK_S, so
     person wrote in within ASKED_S before it was named, or since. The wake above comes 10 min to 1 h after the time, so an agent that had stopped was always late:
     58 of the 239 late or missed answers in the 14 days to 2026-12-23, 10 of the 51 where the person was waiting
     (projects/hive-meta/promised_times.py). A reminder there covers one of these only if it fires by the time; one its `if` check has held back
-    (`first_due`) may not."""
+    (`first_due`) may not. Another agent's run ending in the thread holds one of these back only if the wait names that agent or its `Done:` is about the same thing."""
     stops = list(jsonl(STATE / "stop-gate.jsonl")) if stops is None else stops
     posts = list(jsonl(HOME / "board.jsonl")) if posts is None else posts
     if reminders is None:
@@ -394,6 +394,12 @@ COMMON = set("about after again around before being could expect first later min
 def own_words(text): return {w.lower().rstrip(".-") for w in OWN_WORD.findall(str(text or ""))} - COMMON
 
 
+def _took(why, said):
+    """Whether another agent's stop lines `said` end on a `Done:` about the promise `why`: it has a quarter of the promise's own words (as in kept())."""
+    mine = own_words(why); done = " ".join(l for l in said.splitlines() if re.match(r"\W*done:", l, re.I))
+    return bool(mine) and len(mine & own_words(done)) >= max(1, len(mine) / 4)
+
+
 def kept(cur, p, at):
     """The promises in one agent's post text that are still open in one thread after its post `p` there: [{at, why, due, post, ...}], for
     inbox.time_note only. step() keeps one wait a thread, and opens none on a post that delivers: right for a wake, which costs a run, but
@@ -459,7 +465,9 @@ def _pair(name, thread, es, now, lookback, pt, by_thread, remind, fires=None):
     elif now < d + late or now - d > lookback: return None
     spoke = max((a for a, who, _ in after if who in ("person", "hives")), default=0)
     if (ON_PERSON if cur["kind"] == "stop" else ON_PERSON_TEXT).search(why) and not spoke: return None
-    if any(a > max(at, spoke, ans[0] if ans else 0) and who != name and who not in NOT_AGENT and name not in w for a, who, w in rows): return None
+    # `soon`: only a run of an agent the wait names, or a `Done:` about the same thing, holds it back. In a thread several agents share, anyone's stop did: in the 14 days to 2026-12-30
+    # that took out 16 early wakes, and 13 of those agents had written nothing by their time (projects/hive-meta/person.md, 12-30)
+    if any(a > max(at, spoke, ans[0] if ans else 0) and who != name and who not in NOT_AGENT and name not in w and (not soon or who in NAMES.findall(why) or _took(why, w)) for a, who, w in rows): return None
     if not soon and (name, thread) in remind: return None
     post_of = lambda n, t: next((p.get("id") for a, who, p in reversed(pt.get(thread, ())) if who == n and a <= t + 5), None)
     pid = cur["post"] or post_of(name, at)

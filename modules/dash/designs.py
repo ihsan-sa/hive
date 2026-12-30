@@ -551,11 +551,22 @@ def _trim(new):
 
 # ---------- comments: which revision each was made on ----------
 
+def _lost(f, rev, ref):
+    """The mark of a commit that was taken out of the history while a page still showed it: git has it for some weeks more. It has no number any more."""
+    repo, folder, _ = _at(f, ref)
+    if not repo or not re.fullmatch("[0-9a-f]{7,40}", rev): raise Gone("no such revision")
+    try:
+        full, short, t = _git(repo, "log", "-1", "--format=%H %h %ct", "--end-of-options", rev + "^{commit}").decode().split()
+        if full.startswith(rev) and set(_tree_kept(repo, full, folder, f)) - set(TABLES): return {"rev": short, "n": None, "t": int(t)}
+    except (RuntimeError, ValueError): pass
+    raise Gone("no such revision")
+
+
 def mark(f, rev="", ref=""):
     """The revision a comment or an answer is about, kept with it: {rev, n, t} for a commit, {rev, n: None, t, draft} for files saved since rev."""
     if rev:
         c = next((r for r in commits(f, ref) if _is(r, rev)), None)
-        if not c: raise Gone("no such revision")
+        if not c: return _lost(Path(f), rev, ref)
         return {"rev": c["rev"], "n": c["n"], "t": c["t"]}
     s = state(f, ref)
     return {"rev": s["rev"], "n": None, "t": int(s["t"]), "draft": True} if s["draft"] else {"rev": s["rev"], "n": s["n"], "t": s["saved"]}

@@ -22,7 +22,7 @@ direction: never done, listed by `hive asks directions`, and written to ~/kb/dir
   hive asks directions [--write]            standing guidance; --write refreshes ~/kb/direction.md
   hive asks reconcile [IDS] [--all]         a model reads the thread of each open ask that agents have posted in since the last run and
                                           marks what they delivered (done, with the post as evidence), who owns it, or that it waits on
-                                          the person. Runs hourly after extract; --all re-reads every open ask. What an agent set itself
+                                          the person. Runs every 2 h after extract; --all re-reads every open ask. What an agent set itself
                                           stands until somebody posts in that thread again; name the ID to have it read anyway.
   hive asks extract [--all] [--quick] [--model sonnet] [--dry]   a model reads the person's posts since the last run (or all of
                                           them) against the register and adds new asks and directions, and marks what the
@@ -643,7 +643,7 @@ The person's posts:
 
 LEFT_PROMPT = """You keep the register of work this hive owes, so that nothing an agent leaves undone is dropped. Below are the register's open entries, then agents' posts in order (id, time, thread, agent, text). Find work an agent reports as left undone with nobody taking it: a step it did not get to, a problem it found and did not fix, a follow-up it says someone should do, a thing it says is still broken or missing. Reply with JSON only, no prose, no code fence:
 {{"new": [{{"post": "<post id>", "ask": "<one line, imperative, concrete, at most 160 characters>", "after": "<YYYY-MM-DD, only when the post says this work waits for that date; else null>", "hands": "<the real thing and what to do with it, only when nobody can do any of this item from a computer; else null>"}}]}}
-Rules. Skip what the agent says it is doing itself next (its run goes on), what it handed to a named agent, what waits on the person, what is already in the register (same words or others), optional ideas and suggestions, and anything a watchdog, keeper or review merely lists about other threads. "after" is about when the item can start: check the whole post for a line that ties it to a date (an `after:DATE` step, "parked until", "re-read on DATE, and if it still ... then do it") and give that date, even when the item is worded elsewhere in the post with no date; a date on some other item, or the date something happened, is not it. "hands" is for an item that is wholly a try on a physical thing the agents can't reach: a real phone, tablet, Mac or watch in somebody's hand, a meter on a board, a look at a printed part ("open the new menu on a real phone"). Agents have this machine with its browsers (phone-size pages and Safari's engine too), its network, the live sites and accounts, boards on its USB and printers on its network, so give null when any part can be done that way, when the item also asks for a fix, a build or an answer, and when you are not sure. Keep each entry self-contained: name the thing and the project, not "it". At most three per post; most posts give nothing. One open entry per thread and topic: if the register already has an open entry for the same project or thread whose scope covers or overlaps the new item (a later step of the same build, a rerun of the same check), skip it; the existing entry's owner will see it in the thread. Write nothing private (keys, tokens, addresses, phone numbers).
+Rules. Skip what the agent says it is doing itself next (its run goes on), what it handed to a named agent, what waits on the person, what is already in the register (same words or others), optional ideas and suggestions, and anything a watchdog, keeper or review merely lists about other threads. "after" is about when the item can start: check the whole post for a line that ties it to a date (an `after:DATE` step, "parked until", "re-read on DATE, and if it still ... then do it") and give that date, even when the item is worded elsewhere in the post with no date; a date on some other item, or the date something happened, is not it. "hands" is for an item that is wholly a try on a physical thing the agents can't reach: a real phone, tablet, Mac or watch in somebody's hand, a meter on a board, a look at a printed part ("open the new menu on a real phone"). It is also for an item that is wholly a try only one particular human can make: signing in as the owner or a guest with their own Google or Claude account, approving a new login, paying for a real order ("open the page signed in as a real guest"). Agents have this machine with its browsers (phone-size pages and Safari's engine too), its network, the live sites and accounts, boards on its USB and printers on its network, so give null when any part can be done that way, when the item also asks for a fix, a build or an answer, and when you are not sure. Keep each entry self-contained: name the thing and the project, not "it". At most three per post; most posts give nothing. One open entry per thread and topic: if the register already has an open entry for the same project or thread whose scope covers or overlaps the new item (a later step of the same build, a rerun of the same check), skip it; the existing entry's owner will see it in the thread. Write nothing private (keys, tokens, addresses, phone numbers).
 
 Register:
 {register}
@@ -706,7 +706,7 @@ def cmd_leftovers(a):
                    "ask": n["ask"].strip()[:300], "kind": "leftover", "status": "owned", "owner": p.get("from"), "said_by": p.get("from")}  # the agent that said it is left owns it, so it isn't an orphan the keeper must find
             if after := left_after(n, p): rec["after"] = after
             if hands := left_hands(n):   # no agent can do it: waking its owner every day only got it held or dropped by hand (about 15 of 445 in the two weeks to 12-27)
-                rec.update(status="held", ends=hands, why="needs somebody's hands on the real thing; no agent can do it"); rec.pop("owner")
+                rec.update(status="held", ends=hands, why="needs somebody's hands on the real thing, or their own sign-in or payment; no agent can do it"); rec.pop("owner")
             append_new(rec); items[rec["id"]] = rec; added += 1; print("+ " + fmt(rec))
         save_cursor(left_at=b[-1]["at"], left_post=b[-1]["id"], left_run=iso())
     if not a.dry: print(f"{added} leftovers filed from {len(todo)} posts, ${cost:.2f}")
@@ -1126,6 +1126,10 @@ def recheck_person(e, by, stale):
     return e["id"] in stale and (not e.get("rechecked") or e["rechecked"] < (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)).isoformat(timespec="seconds"))
 
 def cmd_reconcile(a):
+    if getattr(a, "every", 0) and not (a.ids or a.all or a.dry):
+        # the timer is hourly for extract's sake; this read can be rarer. 15 min of slack: the last run's stamp is from its end
+        last = read_cursor().get("reconcile_run", "")
+        if last > iso(now() - dt.timedelta(seconds=a.every * 3600 - 900)): print(f"reconcile: read at {at_z(last)}, next one {a.every:g} h after it"); return
     posts = board(); by = thread_posts(posts); items = ledger(); stale = page_stale_asks()
     cur = read_cursor()
     since = "" if (a.all or a.ids) else cur.get("reconciled", "")
@@ -1223,7 +1227,8 @@ def main(argv=None):
     p = sp.add_parser("extract"); p.add_argument("--all", action="store_true"); p.add_argument("--quick", action="store_true", help="for a timer every few minutes: leaves at once when another pass is reading"); p.add_argument("--model", default="sonnet"); p.add_argument("--dry", action="store_true"); p.add_argument("--limit", type=int, default=0, help="batches to run, 0 = all"); p.set_defaults(f=cmd_extract)
     p = sp.add_parser("reconcile", help="a model reads each open ask's thread and marks what agents delivered (done with evidence), own, or waits on the person")
     p.add_argument("ids", nargs="*"); p.add_argument("--all", action="store_true", help="every open ask, not only threads with agent posts since the last run")
-    p.add_argument("--model", default="sonnet"); p.add_argument("--dry", action="store_true"); p.add_argument("--chars", type=int, default=9000); p.set_defaults(f=cmd_reconcile)
+    p.add_argument("--model", default="sonnet"); p.add_argument("--dry", action="store_true"); p.add_argument("--chars", type=int, default=9000)
+    p.add_argument("--every", type=float, default=0, help="hours: do nothing if the last read was more recent than this (the timer's --every 2)"); p.set_defaults(f=cmd_reconcile)
     a = ap.parse_args(argv)
     try: a.f(a)
     except Limited as e: print(f"login at its limit, missing or rejected, nothing changed; the next run retries: {e}")   # exit 0: a wait, not a failed unit

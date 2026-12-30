@@ -19,7 +19,7 @@ import "../rich/math.js";   // registers the "tex" kind of rc-lazy (KaTeX, loade
 export const T = {
   tick: 400, motion: 18, motionShare: 0.02, change: 14, changeShare: 0.0015, hold: 3, settle: 2000, minGap: 8000, keepGap: 1500, perHour: 240,
   never: 20000, stuck: 90000, moved: 0.15, long: 1280, q: 0.8, keep: 12, rail: 6, frame: 500, lookGap: 4000, tapWait: 6000, sendMs: 15000, again: 2000, sendMax: 20000,
-  one: 12, oneN: 3, oneWin: 16, oneShare: 0.8,   // one changed symbol: see oneSpot
+  one: 12, oneN: 3, oneWin: 16, oneShare: 0.8, dot: 28, dotOver: 1.7, dotOff: 8, dotNew: 0.1,   // one changed symbol: see oneSpot
   dark: 60, glare: 250, glareShare: 0.08, blur: 0.03, flat: 150, shake: 0.25, shakeFor: 2000,
 };
 const MODES = ["voice", "card", "quiet"];
@@ -374,27 +374,44 @@ export const diff = (a, b, lim) => { if (!a || !b) return 1; let c = 0; for (let
 function fine() {
   if (!V || V.video.readyState < 2) return null;
   const vw = V.video.videoWidth, vh = V.video.videoHeight, s = FL / Math.max(vw, vh), w = Math.round(vw * s), h = Math.round(vh * s), c = V.ox.canvas;
-  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-  V.ox.drawImage(V.video, 0, 0, w, h);
-  const d = V.ox.getImageData(0, 0, w, h).data, g = new Float32Array(w * h); for (let i = 0; i < g.length; i++) g[i] = 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2];
+  // drawn k times bigger, then averaged here: shrunk in one go the browser skips pixels, Safari's most, and a small decimal point with them
+  let k = 1; while (w * k * 2 < vw) k *= 2;
+  const W = w * k, H = h * k; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  V.ox.drawImage(V.video, 0, 0, W, H);
+  const d = V.ox.getImageData(0, 0, W, H).data, g = new Float32Array(w * h), n = 1 / (k * k);
+  for (let y = 0, i = 0; y < H; y++) { const r = Math.floor(y / k) * w; for (let x = 0; x < W; x++, i += 4) g[r + Math.floor(x / k)] += (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) * n; }
   return { g, w, h };
 }
 /** One symbol rubbed out, added or written over: too small for the coarse copy (a minus made a plus moves none of its cells). True when the cells that
  *  changed against their own neighbourhood (so light and shadow drop out) sit together in one place. A nudged camera changes ink all over: not this. */
 export function oneSpot(a, b) {
   if (!a || !b || a.w !== b.w || a.h !== b.h) return false;
-  const { w, h } = a, W = w + 1, R = 3, A = new Float64Array(W * (h + 1)), B = new Float64Array(W * (h + 1)), M = new Int32Array(W * (h + 1)); let all = 0, most = 0;
+  const { w, h } = a, W = w + 1, R = 3, A = new Float64Array(W * (h + 1)), B = new Float64Array(W * (h + 1)), M = new Int32Array(W * (h + 1)), D = new Float64Array(W * (h + 1)); let all = 0, most = 0;
   for (let y = 0; y < h; y++) for (let x = 0, r = 0, q = 0; x < w; x++) { r += a.g[y * w + x]; q += b.g[y * w + x]; A[(y + 1) * W + x + 1] = A[y * W + x + 1] + r; B[(y + 1) * W + x + 1] = B[y * W + x + 1] + q; }
   const box = (S, x0, y0, x1, y1) => S[y1 * W + x1] - S[y0 * W + x1] - S[y1 * W + x0] + S[y0 * W + x0];
-  for (let y = 0; y < h; y++) for (let x = 0, r = 0; x < w; x++) {
+  for (let y = 0; y < h; y++) for (let x = 0, r = 0, q = 0; x < w; x++) {
     const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
     const lit = box(B, x0, y0, x1, y1) / Math.max(1, box(A, x0, y0, x1, y1)), i = y * w + x;   // how much brighter it is around here than it was
-    if (Math.abs(b.g[i] - a.g[i] * lit) > T.one) { r++; all++; }
-    M[(y + 1) * W + x + 1] = M[y * W + x + 1] + r;
+    const by = b.g[i] - a.g[i] * lit; q += by;
+    if (Math.abs(by) > T.one) { r++; all++; }
+    M[(y + 1) * W + x + 1] = M[y * W + x + 1] + r; D[(y + 1) * W + x + 1] = D[y * W + x + 1] + q;
   }
-  if (all < T.oneN) return false;
+  if (all < T.oneN) return oneDot(D, a, b);
   for (let y = T.oneWin; y <= h; y++) for (let x = T.oneWin; x <= w; x++) most = Math.max(most, M[y * W + x] - M[(y - T.oneWin) * W + x] - M[y * W + x - T.oneWin] + M[(y - T.oneWin) * W + x - T.oneWin]);
-  return most >= T.oneN && most >= T.oneShare * all;
+  return most >= T.oneN && most >= T.oneShare * all || oneDot(D, a, b);
+}
+/** A decimal point fills one cell or less, too few for the count above. Its change adds up over 3x3 cells, and nothing else on the board changed nearly as much:
+ *  grain cancels out, and a nudged camera or a new focus changes many places alike. A lamp that moves can change one stroke most: there the ink is in both
+ *  pictures, so a tenth of the ink at the spot has to be new or gone. D: the running sum of every cell's change. */
+function oneDot(D, a, b) {
+  const { w, h } = a, W = w + 1, sum = (x, y) => Math.abs(D[(y + 2) * W + x + 2] - D[(y - 1) * W + x + 2] - D[(y + 2) * W + x - 1] + D[(y - 1) * W + x - 1]); let top = 0, tx = 0, ty = 0, next = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const s = sum(x, y); if (s > top) { top = s; tx = x; ty = y; } }
+  if (top < T.dot) return false;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (Math.abs(x - tx) > T.dotOff || Math.abs(y - ty) > T.dotOff) next = Math.max(next, sum(x, y));
+  if (top < T.dotOver * next) return false;
+  const ink = g => { const v = []; for (let y = Math.max(0, ty - 4); y <= Math.min(h - 1, ty + 4); y++) for (let x = Math.max(0, tx - 4); x <= Math.min(w - 1, tx + 4); x++) v.push(g[y * w + x]);
+    const paper = v.sort((p, q) => p - q)[Math.floor(v.length * 0.75)]; let s = 0; for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 1; x <= tx + 1; x++) s += Math.max(0, paper - g[y * w + x]); return s; };
+  const p = ink(a.g), q = ink(b.g); return Math.abs(p - q) >= T.dotNew * Math.max(p, q);
 }
 /** Is the board different from the last picture sent? g is the coarse copy. */
 const isNew = g => diff(g, V.sent, T.change) > T.changeShare || oneSpot(V.fine, fine());

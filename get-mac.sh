@@ -293,14 +293,17 @@ add_to_path() {
   done
 }
 
+# GitHub answers 429 when it has had too many downloads from one address. The connection is fine then, so checking it is the wrong advice.
+CROWDED="is refusing downloads for now, because too many came at once. Wait a few minutes, then run the same line again"
 get_lima() {
   # Not uname -m: under Rosetta an Apple silicon Mac says x86_64.
   if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ]; then arch=arm64 sha=$LIMA_SHA_ARM64; else arch=x86_64 sha=$LIMA_SHA_X86_64; fi
   [ "$(cat "$D/lima-dist/.version" 2>/dev/null || true)" != "$LIMA_VERSION-$arch" ] || return 0
   echo "Getting Lima $LIMA_VERSION, which runs the VM..."
   t=$(mktemp -d "$D/get.XXXXXX")
-  curl -fsSL --retry 4 --retry-delay 10 -o "$t/lima.tgz" "https://github.com/lima-vm/lima/releases/download/v$LIMA_VERSION/lima-$LIMA_VERSION-Darwin-$arch.tar.gz" \
-    || { rm -rf "$t"; stage lima-download "Lima download failed"; die "couldn't download Lima. Check your connection and run this again"; }
+  # --retry-max-time: a server that says "come back in an hour" is not waited for. curl then stops with exit code 0 and no file (seen with 8.18), so -s looks for the file.
+  code=$(curl -fsSL --retry 4 --retry-delay 10 --retry-max-time 600 -w '%{http_code}' -o "$t/lima.tgz" "https://github.com/lima-vm/lima/releases/download/v$LIMA_VERSION/lima-$LIMA_VERSION-Darwin-$arch.tar.gz") && [ -s "$t/lima.tgz" ] \
+    || { rm -rf "$t"; stage lima-download "Lima download failed"; [ "$code" != 429 ] || die "GitHub $CROWDED"; die "couldn't download Lima. Check your connection and run this again"; }
   [ "$(shasum -a 256 "$t/lima.tgz" | cut -d' ' -f1)" = "$sha" ] || { rm -rf "$t"; stage lima-checksum "Lima checksum mismatch"; die "the Lima download doesn't match its checksum, so I won't use it"; }
   mkdir "$t/x"; tar -xzf "$t/lima.tgz" -C "$t/x"
   echo "$LIMA_VERSION-$arch" > "$t/x/.version"
@@ -371,8 +374,8 @@ main() {
   [ -z "$PIN" ] || echo "The newest release hasn't passed its Mac test yet, so this installs $PIN, the last one that did. Its auto-update moves it to the newest, and steps back if that fails to install."
   # The desktop app's public key (signed from the start, step 2), for root in the VM to pin; anything but a 65-byte key in base64url is dropped.
   KEY=${HIVE_APP_KEY:-}; [ ${#KEY} = 87 ] || KEY=""; case $KEY in *[!A-Za-z0-9_-]*) KEY="" ;; esac
-  "$L" shell --workdir / "$VM" sudo env HIVE_USER="$U" HIVE_INSIDE=1 HIVE_HOST=mac HIVE_REPORT="${HIVE_REPORT:-}" HIVE_SETUP_CHECKIN="${HIVE_SETUP_CHECKIN:-}" HIVE_BRANCH="${HIVE_BRANCH:-}" HIVE_TAG="$PIN" HIVE_VOICE="${HIVE_VOICE:-}" HIVE_APP_KEY="$KEY" SITE="$SITE" sh -c \
-    '[ -n "$HIVE_BRANCH" ] || unset HIVE_BRANCH; f=$(mktemp); curl -fsSL --retry 4 --retry-delay 10 -o "$f" "$SITE/install.sh" && sh "$f"' </dev/null \
+  "$L" shell --workdir / "$VM" sudo env HIVE_USER="$U" HIVE_INSIDE=1 HIVE_HOST=mac HIVE_REPORT="${HIVE_REPORT:-}" HIVE_SETUP_CHECKIN="${HIVE_SETUP_CHECKIN:-}" HIVE_BRANCH="${HIVE_BRANCH:-}" HIVE_TAG="$PIN" HIVE_VOICE="${HIVE_VOICE:-}" HIVE_APP_KEY="$KEY" SITE="$SITE" CROWDED="$CROWDED" sh -c \
+    '[ -n "$HIVE_BRANCH" ] || unset HIVE_BRANCH; f=$(mktemp); code=$(curl -fsSL --retry 4 --retry-delay 10 --retry-max-time 300 -w "%{http_code}" -o "$f" "$SITE/install.sh") && [ -s "$f" ] || { c=$?; rm -f "$f"; [ "$code" != 429 ] || echo "hive: the download site $CROWDED" >&2; exit "$c"; }; sh "$f"' </dev/null \
     || die "the install in the VM failed. Run this line again to retry"
   # The Hive id root keeps in the VM's pins file, as its own line for the app to keep.
   HID=$("$L" shell --workdir / "$VM" cat "/var/lib/hive-word/$U/pins.json" </dev/null 2>/dev/null | grep -oE '"hive": "[a-f0-9]{32}"' | head -n 1 | cut -d'"' -f4 || true)
