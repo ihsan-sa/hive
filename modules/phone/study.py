@@ -1718,10 +1718,23 @@ _NUM_NAME = re.compile(r"(?i)(?:(?:^|[.?!,;:(\"])\s*|\b(?:on|in|at|to|of|from|fo
                        r"(?:(question|problem|exercise|part|step|line|row)(?:\s+number)?|(?:(?<=\bnow on )|(?<=\bstill on )|(?<='re on )|(?<=\bare on ))number)\s+"
                        r"(\d{1,2}|" + "|".join(sorted((w for w, v in _NUMW.items() if v < 21 and w != "twice" and not w.endswith("s") or w == "six"), key=len, reverse=True)) + r")\b"
                        r"(?!\s*(?:[-+−–*/×÷·^=<>%°$\\!]|[.,]\d|\d|(?:point|plus|minus|times|over|squared|cubed|factorial|pi|half|percent|degrees|to the|"
-                       + "|".join(u for u, _ in _UNITW) + r")\b|(?-i:[kmµun]?(?:V|A|W|Hz|s|F|Ω)(?!\w))|(?:(?:and|or|to|by)\s+)?(?:the\s+)?(?:\d|" + _NW + r"\b)))")
+                       + "|".join(u for u, _ in _UNITW) + r")\b|(?-i:[kmµun]?(?:V|A|W|Hz|s|F|Ω|C|H|T|J|K|N)(?!\w))|(?:(?:and|or|to|by)\s+)?(?:the\s+)?(?:\d|" + _NW + r"\b)))")
 _PLACE_ASK = re.compile(r"(?i)\?|\b(?:check|compare|look|see|go\s+back|slip)\b")   # in the sentence: they are asked something, or sent to that line
+# Where the place, or its number, is what they are after (k5622, number-leaks-1229): "x is part two", "the number in question two", "On line two?",
+# "Is the last pivot in row two?" under KEY 2. \0 stands where the place's number was. A yes-or-no question counts for any row, but for a line or a
+# step only where it asks what ends or lands there: the tutor writes "2" for a row it hides, "line 2" and "step 4" for those, which are held, and
+# "Is there a bracket missing in line two?" is how it asks about their work (a51b5's review, number-leaks-review-1229).
+_PLACE_SENT = re.compile(r"(?i)\b(?:check|compare|look|see|go\s+back|slip)\b")
+_PLACE_SAID = re.compile(r"(?i)\b(?:[b-hj-z]|answers?|values?|results?|solutions?|roots?|missing\s+(?:one|number|value))\s+(?:is|was)\s+$")
+_PLACE_NUMBER = re.compile(r"(?i)\b(?:the|same|question)\s+numbers?\b(?!\s*\0)")
+_PLACE_ONLY = re.compile(r"(?i)^\W*(?:(?:so|and|then|now)\W+)?(?:(?:on|in|at|after)\s+)?(?:step|line|row)\s+(?:number\s+)?\0\s*\?")
+_PLACE_TAG = re.compile(r"(?i),\s*(?:right|correct|yes|no|ok(?:ay)?|(?:is|are|was|were|do|does|did)(?:n't)?\s+(?:it|they|that))\s*\?\W*$")
+_PLACE_YN = re.compile(r"(?i)^\W*(?:(?:so|and|then|now|but|ok(?:ay)?)\W+)?(?:(?:is|are|was|were|do|does|did|will|would|can|could|should|might|has|have)(?:n't)?\s+(?!you\b)|(?:how|what)\s+about\b)")
+_PLACE_ENDS = re.compile(r"(?i)\b(?:pivots?|stop(?:s|ped)?|end(?:s|ed)?|starts?|finish(?:es)?|settled?|converge[sd]?|reach(?:es)?|lands?|breaks?|repeats?|takes?\s+you)\b|"
+                         r"\bthe\s+(?:\w+\s+)?(?:slip|mistake|error|wrong\s+(?:line|step))\b|\b(?:is|was|be|isn't|wasn't)\s+(?:(?:it|that)\s+)?(?:(?:on|in|at)\s+)?(?:step|line)\s+(?:number\s+)?\0\s*\?")
+_PLACE_WORK = re.compile(r"(?i)\b(?:right|correct(?:ly)?|wrong|sure|done|finished|clear|same|sign|signs|minus|ok|okay|follows?|match(?:es)?|you\s+(?:wrote|meant|did|had|used)|your)\b")   # asks about their work in that line
 _PAIR_TWO = re.compile(r"(?i)\b(?:which|what)\s+(two)\s+(?:numbers?|integers|factors|values)\b(?=[^.?!;:=]*\b(?:multipl\w+|product|factors\s+of)\b)"
-                       r"(?=[^.?!;:=]*\b(?:add(?:s|ed|ing)?|sums?)\b)")
+                       r"(?=[^.?!;:=]*\b(?:add(?:s|ed|ing)?|sums?)\b)(?![^.?!]*\bboth\s+(?:(?:are|being|of\s+them|equal(?:\s+to)?)\s+)*(?:\d|" + _NW + r"\b))")
 
 
 def _unnamed(text, keys=()):
@@ -1731,8 +1744,12 @@ def _unnamed(text, keys=()):
     def name(m):
         noun, n = (m[1] or "").lower(), m[2].lower()
         if (noun, n if n.isdigit() else f"{_NUMW[n]:g}") in held: return m[0]
-        near = re.split(r"[.?!](?=\s)", text[:m.start(2)])[-1] + re.match(r"[^.?!]*[.?!]?", text[m.end(2):])[0]
-        return m[0] if noun in ("step", "line", "row") and not _PLACE_ASK.search(near) else cut(m, 2)
+        near = re.split(r"[.?!](?=\s)", text[:m.start(2)])[-1] + "\0" + re.match(r"[^.?!]*[.?!]?", text[m.end(2):])[0]
+        if not _PLACE_ASK.search(near) and (_PLACE_NUMBER.search(near) or _PLACE_SAID.search(text[:m.start(1) if m[1] else m.start()])): return m[0]
+        if noun not in ("step", "line", "row"): return cut(m, 2)
+        if not _PLACE_ASK.search(near) or _PLACE_ONLY.search(near) or _PLACE_TAG.search(near) and not _PLACE_SENT.search(near): return m[0]
+        if _PLACE_YN.search(near) and not _PLACE_WORK.search(near) and (noun == "row" or _PLACE_ENDS.search(near)) and "?" in near: return m[0]
+        return cut(m, 2)
     return _PAIR_TWO.sub(lambda m: cut(m, 1), _NUM_NAME.sub(name, text))
 
 

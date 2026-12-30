@@ -32,8 +32,9 @@ const inkTh = () => focusTh() || thNow();
 /** The tool row: Write text (once a Pencil has been used), Pen, Highlighter, Eraser, Select | eight colours (the highlighter's four
  *  while it is in hand) | Undo, Redo. dock: "head", "float" or "focus". */
 export function toolRow(th, { dock = "head" } = {}) {
+  const lm0 = LMS.find(x => x[0] === K.TOOL.lasso) || LMS[0];   // Select's button wears its mode from the start, as mark() keeps it: a redraw put the plain one back
   const t = ([k, label, ic, key]) => h("button", { type: "button", class: "ink-t", "data-t": k, "aria-label": label, title: key ? `${label} (${key})` : label, "aria-pressed": String(shownT() === k),
-    style: `--c:${toolCss()}`, onclick: () => pick(k) }, icon(ic));
+    style: `--c:${toolCss()}`, "data-lm": k === "lasso" && dock !== "float" ? lm0[0] : null, onclick: () => pick(k) }, icon(k === "lasso" && dock !== "float" ? lm0[2] : ic));
   const hl = K.TOOL.t === "hl";
   const c = ([k, label], i) => h("button", { type: "button", class: "ink-sw", "data-c": k, "aria-label": label, title: `${label} (${i + 1})`, "aria-pressed": String(K.TOOL.c === k), hidden: hl ? "" : null, style: `--c:${K.PENS[k]}`, onclick: () => colour(k) });
   const hc = ([k, label], i) => h("button", { type: "button", class: "ink-sw", "data-hc": k, "aria-label": label, title: `${label} (${i + 1})`, "aria-pressed": String(K.TOOL.hc === k), hidden: hl ? null : "", style: `--c:${K.HLS[k]}`, onclick: () => colour(k) });
@@ -45,8 +46,9 @@ export function toolRow(th, { dock = "head" } = {}) {
   const sws = q => { const g = h("span", { class: "ink-sws", role: "group", "aria-label": "Colour", "data-quick": q ? "" : null }, ...COLS.map(c), ...HLC.map(hc));
     if (q) for (const b of g.querySelectorAll(".ink-sw[data-c]")) b.hidden = hl || !RECENT.includes(b.dataset.c);   // the quick four from the start, as mark() keeps them
     return g; };
-  // the Write page: four quick colours, then the colour button with all eight and the sizes behind it
-  const colours = dock === "focus" ? [sws(true), cmore(sws, szs)] : [sws(false), szs()];
+  // the Write page: four quick colours, then the colour button with all eight and the sizes behind it. The strip in a chat has the whole
+  // row and the colour button: its width shows one or the other (.ink-on in components.css)
+  const colours = dock === "focus" ? [sws(true), cmore(sws, szs)] : dock === "head" ? [sws(false), szs(), cmore(sws, szs)] : [sws(false), szs()];
   return [...TOOLS.filter(x => x[0] !== "text" || K.TOOL.pencil).map(t),   // Write text needs a Pencil (ink/type.js)
     h("span", { class: "ink-lms", role: "group", "aria-label": "Select", hidden: t0 === "lasso" ? null : "" }, ...LMS.map(lm)),
     h("hr"), ...colours, h("hr"),
@@ -61,23 +63,26 @@ function cmore(sws, szs) {
   const pop = h("div", { class: "ink-cpop", role: "dialog", "aria-label": "Colours and sizes", hidden: "" }, sws(false), szs());
   const b = h("button", { type: "button", class: "ink-csw", "aria-label": "More colours and sizes", title: "More colours and sizes", "aria-haspopup": "dialog", "aria-expanded": "false" });
   { const hl = K.TOOL.t === "hl"; b.style.setProperty("--c", hl ? K.HLS[K.TOOL.hc] : K.PENS[K.TOOL.c]); b.toggleAttribute("data-cur", !hl && !RECENT.includes(K.TOOL.c)); }   // as mark() keeps it
-  const w = h("span", { class: "ink-cw" }, b, pop);
+  const w = h("span", { class: "ink-cw", "data-key": "cw", "data-own": "", "data-sig": "cw" }, b, pop);   // its own: a chat that redraws would shut it under the finger; mark() keeps it right
   let ac = null;
   const shut = (back = false) => { if (pop.hidden) return; pop.hidden = true; b.setAttribute("aria-expanded", "false"); ac?.abort(); ac = null; if (back) b.focus({ preventScroll: true }); };
   const open = () => {
     pop.hidden = false; b.setAttribute("aria-expanded", "true"); ac = new AbortController();
     addEventListener("pointerdown", e => { if (!w.contains(e.target)) shut(); }, { capture: true, signal: ac.signal });
-    addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(true); } }, { capture: true, signal: ac.signal });
+    addEventListener("keydown", e => { if (!w.isConnected) shut(); else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(true); } }, { capture: true, signal: ac.signal });
+    addEventListener("resize", () => { if (!b.getClientRects().length) shut(); }, { signal: ac.signal });   // turned or widened: the whole row is back
     (pop.querySelector(".ink-sw[aria-pressed=true]:not([hidden])") || pop.querySelector(".ink-sw:not([hidden])"))?.focus({ preventScroll: true });
   };
   b.onclick = () => pop.hidden ? open() : shut();
-  pop.addEventListener("click", e => { if (e.target.closest(".ink-sw,.ink-sz")) setTimeout(() => shut(), 0); });
+  pop.addEventListener("click", e => { if (e.target.closest(".ink-sw,.ink-sz")) { const byKey = e.detail === 0; setTimeout(() => shut(byKey), 0); } });
   return w;
 }
 function pick(k) {
   // on the Write page tapping Select again swaps freeform and boxed (its button wears the mode), so the pen bar keeps one width
   // whatever is in hand: two mode buttons coming and going moved every tool under the finger and could wrap the dock
-  if (k === "lasso" && K.TOOL.t === "lasso" && document.querySelector(".ink-focus-tb .ink-t[data-t=lasso]")) { K.setTool("lasso", K.TOOL.lasso === "box" ? "free" : "box"); return; }
+  // (so does a narrow chat's strip, which has no room for them either)
+  const lms = document.querySelector(".ink-on .ink-lms");
+  if (k === "lasso" && K.TOOL.t === "lasso" && (document.querySelector(".ink-focus-tb .ink-t[data-t=lasso]") || lms && !lms.getClientRects().length)) { K.setTool("lasso", K.TOOL.lasso === "box" ? "free" : "box"); return; }
   // the eraser and select are one-shot from the colour's point of view; picking a tool turns the pen on (a mouse needs it to draw)
   K.setTool("t", k);
   if (k !== "text" && !K.TOOL.pen && !K.TOOL.pencil && !focusTh()) pen(true);
@@ -146,8 +151,8 @@ function mark() {
   // the colour button shows the colour in hand, ringed, when it isn't one of the quick four in sight (a phone shows none of them)
   const cur = hl ? K.HLS[K.TOOL.hc] : K.PENS[K.TOOL.c], off = hl || !RECENT.includes(K.TOOL.c);
   for (const b of document.querySelectorAll(".ink-csw")) { b.style.setProperty("--c", cur); b.toggleAttribute("data-cur", off && !hl); }
-  // with Select in hand, its button shows the mode it is in (on the Write page, a second tap swaps them)
-  for (const b of document.querySelectorAll(".ink-focus-tb .ink-t[data-t=lasso]")) { const m = LMS.find(x => x[0] === K.TOOL.lasso) || LMS[0]; if (b.dataset.lm !== m[0]) { b.dataset.lm = m[0]; b.replaceChildren(icon(m[2])); } }
+  // with Select in hand, its button shows the mode it is in (on the Write page and in a narrow chat, a second tap swaps them)
+  for (const b of document.querySelectorAll(".ink-focus-tb .ink-t[data-t=lasso], .ink-on .ink-t[data-t=lasso]")) { const m = LMS.find(x => x[0] === K.TOOL.lasso) || LMS[0]; if (b.dataset.lm !== m[0]) { b.dataset.lm = m[0]; b.replaceChildren(icon(m[2])); } }
   for (const b of document.querySelectorAll(".ink-sw[data-hc]")) { b.setAttribute("aria-pressed", String(K.TOOL.hc === b.dataset.hc)); b.hidden = !hl; }
   for (const g of document.querySelectorAll(".ink-szs")) g.hidden = shownT() !== "pen" && shownT() !== "hl";
   for (const b of document.querySelectorAll(".ink-sz")) { b.setAttribute("aria-pressed", String(szOf() === +b.dataset.sz)); b.style.setProperty("--c", toolCss()); }
@@ -195,7 +200,7 @@ addEventListener("keydown", e => {
     e.preventDefault(); e.shiftKey ? K.redo(th) : K.undo(th); return;
   }
   if (mod || e.key.length !== 1 && e.key !== "Escape") return;
-  if (e.key === "Escape") { if (K.TOOL.pen && !focus && !typing && !document.querySelector(".ink-bubble")) { e.preventDefault(); e.stopPropagation(); pen(false); } return; }
+  if (e.key === "Escape") { if (K.TOOL.pen && !focus && !typing && !document.querySelector(".ink-bubble, .ink-on .ink-cpop:not([hidden])")) { e.preventDefault(); e.stopPropagation(); pen(false); } return; }
   if (!oneKey(e)) return;
   const k = e.key.toLowerCase();
   if (k === "d" && !focus) { e.preventDefault(); pen(); return; }

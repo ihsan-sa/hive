@@ -24,7 +24,7 @@ const IMP_TONE = { landed: "info", held: "good", reverted: "bad", "reverted-cand
 const LINES = [
   ["asks_open", "Asks open", true], ["asks_oldest_open_d", "Oldest open ask, days", true], ["asks_orphaned", "Asks nobody is on", true], ["asks_done", "Asks done"],
   ["outcome_delivered_pct", "Runs that delivered, %"], ["outcomes_silent", "Runs that went silent", true], ["outcomes_nothing", "Runs that did nothing", true], ["outcomes_graded", "Runs graded"],
-  ["person_noticed_first", "Problems the person saw first", true], ["person_reply_p50_s", "Reply to the person, median s", true], ["person_reply_p90_s", "Reply to the person, p90 s", true], ["watchdog_trips", "Watchdog trips", true], ["stalled_threads", "Stalled threads", true],
+  ["person_noticed_first", "Problems the person saw first", true], ["person_reply_p50_s", "Reply to the person, median s", true], ["person_reply_p90_s", "Reply to the person, p90 s", true], ["person_done_p50_min", "From post to finished work, median min", true], ["person_chases", "Posts asking how work is going", true], ["watchdog_trips", "Watchdog trips", true], ["stalled_threads", "Stalled threads", true],
   ["improvements_landed", "Improvements landed"], ["improvements_judged", "Improvements judged"], ["improvements_overdue", "Judgements overdue", true], ["held", "Held after judgement"], ["reverted", "Reverted", true],
   ["runs", "Runs"], ["fail_pct", "Runs that failed, %", true], ["keeper_rounds", "Keeper rounds"], ["improve_rounds", "Improver rounds"], ["core_commits", "Core commits"], ["spend_usd", "Spent, $", true],
 ];

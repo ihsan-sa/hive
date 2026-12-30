@@ -154,6 +154,8 @@ export default {
   // views/progress.js
   "not counted": "집계 제외",
   "Problems the person saw first": "사용자가 먼저 발견한 문제",
+  "Posts asking how work is going": "작업 상황을 묻는 글",
+  "From post to finished work, median min": "글을 올린 뒤 작업이 끝날 때까지, 중앙값(분)",
   "Reply to the person, median s": "사용자에게 응답, 중앙값(초)",
   "Reply to the person, p90 s": "사용자에게 응답, p90(초)",
   "Watchdog trips": "워치독 작동",

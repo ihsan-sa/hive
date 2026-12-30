@@ -561,6 +561,20 @@ def mark(f, rev="", ref=""):
     return {"rev": s["rev"], "n": None, "t": int(s["t"]), "draft": True} if s["draft"] else {"rev": s["rev"], "n": s["n"], "t": s["saved"]}
 
 
+def mark_late(f, cad, at, t, rev="", ref="", tries=20, wait=15):
+    """The mark of a comment made while git was too slow to say (Busy): asked again for five minutes and put on it then. at: {doc, id} and, for a reply, its
+    number; t: when it was written. Files saved since then are not what it was about, so it stays without one."""
+    for _ in range(tries):
+        time.sleep(wait)
+        try: m = mark(f, rev, ref)
+        except Busy: continue
+        except Exception: return None
+        if not rev and (m["t"] or 0) > t: return None
+        try: cad.notes_do({**at, "do": "on", "on": m})
+        except Exception: return None   # deleted meanwhile
+        return m
+
+
 def named(f, notes, ref=""):
     """The notes with each "on" as it stands now: a draft that has been committed since goes by its revision's number."""
     cs = commits(f, ref); by = {c["rev"]: i for i, c in enumerate(cs)}

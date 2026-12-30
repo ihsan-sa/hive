@@ -40,6 +40,7 @@ export default {
   "Can't reach the Hive. Trying again…": "Hive に接続できません。再試行しています…",
   "That question didn't get through. Please ask it again.": "その質問は届きませんでした。もう一度質問してください。",
   "The call isn't on yet": "通話はまだ始まっていません",
+  "Asked something? Tap Look now to send it.": "質問しましたか？「今すぐ見る」を押すと送信されます。",
   "Type to the tutor": "チューターに入力",
   "What you and the tutor said": "あなたとチューターの会話",
 };

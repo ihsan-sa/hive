@@ -805,13 +805,15 @@ function sync(c, ctx) {
       if (L.ro) { L.ro.disconnect(); L.io.disconnect(); }
       L.box = box; L.rebuild = true; L.stuck = true; L.splitWant = true;   // R-1205-g4: the first draw with its messages in may open at a split update
       const penOn = () => document.body.hasAttribute("data-ink-pen"); L.away = null;
-      box.addEventListener("scroll", () => {
+      // was: whether the pen was on, when frame() asks before it draws the pen strip
+      const onScroll = L.onScroll = was => {
         if (L.box !== box) return;
+        seen();
         if (swiping()) L.swipe = performance.now();   // a scroll under the finger, or the glide after it
         const end = atEnd(box); if (end) L.endTop = box.scrollTop;
         L.stuck = end || (L.stuck && !(performance.now() - L.hand < 1000) && !swiping());   // only the reader unsticks it: a scroll the browser makes when a message reflows late (a chart, code) keeps the end; a swipe off it does, however long the finger rested first
         // Counts as at its end and isn't: Find in the browser scrolled it, with no hand on it. Where it stands is kept for the pen coming on (the resize below)
-        if (!penOn() && box.offsetTop === L.boxTop) L.away = L.stuck && !end && !L.pin ? markAt(box) : null;
+        if (!(was ?? penOn()) && box.offsetTop === L.boxTop) L.away = L.stuck && !end && !L.pin ? markAt(box) : null;
         if (L.stuck && L.unseen) L.unseen = 0;
         setJump();
         cardSeen(box);
@@ -823,7 +825,10 @@ function sync(c, ctx) {
         // middle of the reader's swipe: iOS stops the swipe and throws the list back (the person, 12130021fe1e: "still randomly jumps", H4)
         if (!L.stuck && !L.pin && L.mark && !swiping() && getComputedStyle(box).overflowAnchor !== "auto" && box.scrollHeight !== L.mark.sh) holdMark(box, true);
         else if (L.stuck || L.pin || !L.mark || box.offsetTop === L.boxTop) L.mark = L.stuck || L.pin ? null : markAt(box);   // else the pen strip came or went in this frame: the resize below puts the list back by the mark from before it
-      }, { passive: true });
+      };
+      const seen = () => { L.st = box.scrollTop; L.sh = box.scrollHeight; };   // where the list stood at the last scroll event or change of size
+      seen();
+      box.addEventListener("scroll", () => onScroll(), { passive: true });
       for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, () => { L.hand = performance.now(); L.glide?.finish(); }, { passive: true });
       // A swipe on an iPad (the person, 12121943ae1e, H4: "chats in h4 keep jimping"): iOS stops a swipe and throws the list back when the
       // page writes scrollTop in it, and the hold above only knew a touch in the last second, so a finger that rested first, or the glide
@@ -852,7 +857,7 @@ function sync(c, ctx) {
       L.owe = owe;
       const swiped = () => !!L.mark && L.mark.el.isConnected && box.scrollTop !== L.mark.st && performance.now() - L.hand < 1000 && getComputedStyle(box).overflowAnchor !== "auto";
       L.boxTop = box.offsetTop;
-      L.ro = new ResizeObserver(() => {
+      const resized = () => {
         // the pen's strip came, went or wrapped above the list: at its end it stays at its end, at its very top the first message moves down with it, and between the two holdMark keeps the place
         const by = box.offsetTop - L.boxTop; L.boxTop += by;
         // The pen came on over a list somebody's Find had moved off its end: what is on the screen stays. The pen going off doesn't ask: with
@@ -860,7 +865,11 @@ function sync(c, ctx) {
         if (by && L.away && L.stuck && penOn() && !heldOpen(box)) { L.stuck = false; L.mark = L.away; }
         if (penOn()) L.away = null;
         if (by && !heldOpen(box)) { if (L.stuck) { if (!swiping()) box.scrollTop = box.scrollHeight; } else if (box.scrollTop <= 0) L.mark = L.pin ? null : markAt(box); }
-        if (heldOpen(box)) return; if (!L.stuck) { if (swiping()) L.mark = L.pin ? null : markAt(box); else holdMark(box, swiped()); } else if (swiping()) owe(); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; });
+        if (heldOpen(box)) return; if (!L.stuck) { if (swiping()) L.mark = L.pin ? null : markAt(box); else holdMark(box, swiped()); } else if (swiping()) owe(); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; };
+      L.resized = () => { resized(); seen(); };
+      // The list was scrolled in this same frame and its event is still to come: the place is taken from there, not put back to before it.
+      // Not when its height changed: then the browser may have moved it, or a message landed at the end the reader is at
+      L.ro = new ResizeObserver(() => { const st = box.scrollTop; if (box.scrollHeight === L.sh && (L.stuck ? st < L.st - 4 : st !== L.st)) onScroll(); L.resized(); });
       L.ro.observe(box);
       box.addEventListener("load", () => { if (L.box === box && !heldOpen(box) && L.stuck) { if (swiping()) owe(); else box.scrollTop = box.scrollHeight; } }, true);   // a picture arriving grows the list
       L.near = new Set();
@@ -2928,9 +2937,14 @@ function frame(ctx, c, pane) {
     L.here = here; L.place = c.place || null;
     L.opts = { showThread: !c.thread, mark: words(C.q) };
     searchPlace(c);
+    // The pen went on or off: its strip moves the list. A scroll made in the same instant has sent no event yet, and the list was put back to
+    // before it. So the place is taken here, before refresh() asks whether the reader is at the end, and put
+    // right as soon as the strip is drawn: a scroll that lands after that counts too
+    const pen = L.penWas !== INK.pen, on = !!L.penWas; L.penWas = INK.pen;
+    if (pen && L.box && L.box.isConnected && L.box.scrollTop !== L.st) L.onScroll(on);
     refresh(c);
     const was = c.thread && app() ? glideFrom() : null;
-    queueMicrotask(() => { sync(c, ctx); glide(was); scSync(); inkSync(); cvSync(); });
+    queueMicrotask(() => { const box = L.box; sync(c, ctx); glide(was); scSync(); inkSync(); cvSync(); if (pen && box && box === L.box && box.isConnected) L.resized(); });
     if (c.thread && app()) { const un = unreadIn(c.thread), sig = c.thread + un.map(x => x.id).join(); if (un.length && sig !== L.marked && !document.hidden) { L.marked = sig; markRead({ ids: un.map(x => x.id) }); } }
     const post = S.app.app && can("post"), waits = c.thread && app() ? chatAsks(c.thread) : [], dk = c.thread && app() ? docked(c.thread, new Set(waits.flatMap(a => [a.id, a.x.w.post]))) : null;
     // a post whose own question or approval is on the panel gets no second card; folded, the panel makes way for another post's question

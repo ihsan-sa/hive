@@ -927,7 +927,7 @@ Rules for the round:
 - Read the last 5 posts of this thread for context, not for a conclusion. Earlier posts here may say nothing is left: that was a check-in, not a finding. "Nothing changed" is not a result, and you are not here to re-check the state.
 - A rung is work that needs nobody's sign-off and moves the measure in goals.md, with a `check:` someone else could run. Hard limits hold (no money, no acting in the person's name, no credentials handed out). Drafting, building, simulating and testing are all open while an account or a go waits.
 - Check passes: post your result with `hive post --tick "words from the rung"`, which writes `[x]` and the post's id in the same call (`hive goals --tick POST_ID --rung "..."` does it for a post already on the board). Too big for one run: split it into rungs, land the first, tick that.
-- Edit goals.md with `hive goals --file PROJECT --rung "words"` and `--note TEXT`, `--redate DATE --why TEXT`, `--block WHY`, `--reopen WHY`, `--strike WHY` or `--add-after 'TEXT. check: ...'`; `hive goals --file PROJECT --section "words" --weighed TEXT` writes a section's Weighed line; `hive goals --file PROJECT --show "words"` prints one rung with its notes and heading. `hive goals --file PROJECT --outline` (with `--section "words"` for one section) prints the Measure lines and each section's counts, Weighed line and open rungs. They need no reading of the file to find the line, and no sed or python on it.
+- Edit goals.md with `hive goals --file PROJECT --rung "words"` and `--note TEXT`, `--redate DATE --why TEXT`, `--block WHY`, `--reopen WHY`, `--strike WHY` or `--add-after 'TEXT. check: ...'`; `hive goals --file PROJECT --section "words" --weighed TEXT` writes a section's Weighed line; `hive goals --file PROJECT --measure "new words" --replace "old words"` changes a reading in the Measure lines; `hive goals --file PROJECT --show "words"` prints one rung with its notes and heading. `hive goals --file PROJECT --outline` (with `--section "words"` for one section) prints the Measure lines and each section's counts, Weighed line and open rungs. They need no reading of the file to find the line, and no sed or python on it.
 - Rung truly needs the person or is blocked: change it to `- [!]` with why (add a `For you:` line in your post if they must act), then take the next rung in this same run. A `[!]` costs you nothing and is not your result.
 - Keep the focus's to-do list, which the person sees and ticks on its page: the next two or three steps in plain words (`hive focus check add FOCUS "text"`), ticked as each lands (`hive focus check done ID`; `hive focus check list FOCUS` shows them). On your result post, `--focus-done ID`, `--focus-add FOCUS:"text"` and `--status 'line 1'` do these and the thread's bar in that one call, and `--card-line FOCUS:"Topic (#thread): text"` replaces your topic's Now line on the card (or adds it) with no `hive focus show` or `set` (repeat it for two lines), and `--card-done FOCUS:"Topic (#thread): what landed"` moves that topic's Now line to the top of Lately.
 - A rung that cannot pass before a date or time (a full day's reading, a window that ends later) carries `after:YYYY-MM-DD` (from midnight Toronto) or `after:YYYY-MM-DDTHH:MMZ` (a UTC minute) in its text: the keeper skips it until then. Without the tag it wakes an agent every hour to find nothing to do. A standing watch (log each new send the person confirms in a thread) is not re-dated by hand: it carries `on-post:THREAD`, and the keeper hands it out only after the person posts there. A rung waiting on a file row or another agent's post carries `` when:`CHECK` `` (a shell line run from ~, 20 s): the keeper hands it out only when CHECK exits 0, so no date is guessed. A gate tests that the thing the rung reads exists (the first nightly's output after the patch, the result file itself, the day the tool takes the reading), not that what comes before it has happened: a gate that passes on the patch landing, on any new file in the folder, or on a date before the tool accepts it wakes a round with nothing to read. Run the gate once yourself and say what it printed.
@@ -1138,6 +1138,22 @@ def set_weighed(txt, section, text, replace=None):
         lines.insert(k, text)
     return "\n".join(lines), text
 
+def set_measure(txt, old, text):
+    """Swap the words `old` for `text` in one Measure line: a `**Measure` line, or a line under a `## Measure` heading (no rung). `old` has to
+    stand there once, as written, so a reading is changed with no sed on goals.md (k5595). Returns (new text, line)."""
+    if not (old or "").strip(): raise ValueError("--measure needs --replace WORDS: the words to change, as they stand in the Measure line")
+    text = re.sub(r"(?<![`\w@])@([A-Za-z][\w-]*)", r"`@\1`", " ".join(text.split()))   # as in edit_rung: a bare @name here would wake that agent
+    if not text: raise ValueError("--measure needs the new words")
+    lines = txt.split("\n"); inside = False; hits = []; seen = 0
+    for i, l in enumerate(lines):
+        if l.startswith("## "): inside = bool(re.match(r"##\s+\W*measure\b", l, re.I)); continue
+        if RUNG_LINE.match(l) or not (inside or re.match(r"\s*\**Measure\b", l)): continue
+        seen += 1; hits += [i] * l.count(old)
+    if not seen: raise ValueError("no Measure line in this file")
+    if len(hits) != 1: raise ValueError(f"{old!r} stands {len(hits)} times in the Measure lines; give words that stand there once")
+    lines[hits[0]] = lines[hits[0]].replace(old, text)
+    return "\n".join(lines), lines[hits[0]]
+
 def goals_file(arg):
     """--file: a path, or a project's name (hive-meta means ~/projects/hive-meta/goals.md)."""
     f = Path(arg).expanduser()
@@ -1322,12 +1338,13 @@ def main():
     ed.add_argument("--strike", metavar="WHY", help="mark the rung [-] STRUCK with why")
     ed.add_argument("--add-after", metavar="TEXT", help="insert a new open rung (with a check:) after the rung --rung names; - reads it from stdin")
     ed.add_argument("--weighed", metavar="TEXT", help="write the Weighed line of the --section; replaces its old one (--replace WORDS when there are several)")
+    ed.add_argument("--measure", metavar="TEXT", help="put TEXT in place of the --replace words in a Measure line (a `**Measure` line or one under `## Measure`)")
     ed.add_argument("--why", metavar="TEXT", help="with --redate: the reason, appended as a note")
     ed.add_argument("--section", metavar="WORDS", help="with --weighed: words from the `## ` heading")
-    ed.add_argument("--replace", metavar="WORDS", help="with --weighed: words from the Weighed line to replace")
+    ed.add_argument("--replace", metavar="WORDS", help="with --weighed: words from the Weighed line to replace; with --measure: the exact words to change")
     ed.add_argument("--thread", metavar="THREAD", help="with an edit and no --file: the ladder's thread")
     a = ap.parse_args()
-    edits = [(k, v) for k, v in (("note", a.note), ("redate", a.redate), ("block", a.block), ("reopen", a.reopen), ("strike", a.strike), ("add", a.add_after), ("weighed", a.weighed)) if v is not None]
+    edits = [(k, v) for k, v in (("note", a.note), ("redate", a.redate), ("block", a.block), ("reopen", a.reopen), ("strike", a.strike), ("add", a.add_after), ("weighed", a.weighed), ("measure", a.measure)) if v is not None]
     if a.outline and not edits and not a.tick:
         if a.file:
             try: fs = [goals_file(a.file)]
@@ -1366,6 +1383,7 @@ def main():
                 if op == "weighed":
                     if not a.section: sys.exit("--weighed needs --section WORDS")
                     new, line = set_weighed(txt, a.section, val, a.replace)
+                elif op == "measure": new, line = set_measure(txt, a.replace, val)
                 else:
                     if not a.rung: sys.exit(f"--{op} needs --rung WORDS")
                     new, line = (edit_rung(txt, a.rung, "redate", a.why or "", date=val) if op == "redate" else edit_rung(txt, a.rung, op, val))

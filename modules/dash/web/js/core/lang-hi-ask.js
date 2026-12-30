@@ -9,6 +9,7 @@ export default {
   "Approval": "स्वीकृति",
   "Approve over the message box": "संदेश बॉक्स के ऊपर स्वीकृत करें",
   "Asked again below": "नीचे फिर से पूछा गया",
+  "Asked again in another chat": "दूसरी चैट में फिर से पूछा गया",
   "Choices": "विकल्प",
   "Copied. Paste your answers into the message box and press Send.": "कॉपी हो गया। अपने उत्तर संदेश बॉक्स में पेस्ट करें और भेजें दबाएँ।",
   "Done: tells the conversation you've done it and clears this": "हो गया: बातचीत को बताता है कि आपने यह कर दिया और इसे हटा देता है",

@@ -1286,6 +1286,11 @@ def notes_do(d):
             else:
                 n["status"] = "done" if do == "done" else "open"
                 if do == "reopen": n.pop("sent", None)
+        elif do == "on":   # the revision of a comment or reply that was kept before git could say (designs.mark_late). A page has no say in it: dash.py drops its "on"
+            n = by.get(d.get("id")); x = n if n and d.get("reply") is None else next((r for r in (n or {}).get("replies") or [] if r.get("id") == d["reply"]), None)
+            if not x: raise KeyError("no such note")
+            if not isinstance(d.get("on"), dict): raise ValueError("no revision given")
+            x.setdefault("on", d["on"])
         elif do == "tick": _tick(nd, d)
         else: raise ValueError("unknown action")
         S.write(f, json.dumps(nd, indent=1, ensure_ascii=False) + "\n", linked=True)

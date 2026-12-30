@@ -239,9 +239,13 @@ def cmd_list(a):
 # A new page or site starts without what they asked of the old one, and they have to say it again: 7 of their 44 posts that repeat an ask from 2026-12-25
 # to 12-27, and each had been asked for once and finished. `list --all` holds every ask, but nobody reads 5,000 rows, and `hive search` finds posts, not asks.
 
-ABOUT_ROWS = 60   # one read, about 3,000 tokens
+ABOUT_ROWS, ABOUT_WORDS = 100, 20   # one read, about 4,000 tokens; words offered to cut a longer list. Of 164 asks that came back by 12-29, the first 60 rows had the older one of 103, 100 rows and these words have it of 145
 SAME = {w: "=" + g.split()[0] for g in ("chat thread conversation", "project focus foci", "memory knowledge kb", "site website webpage", "app ui interface dashboard dash gui", "phone mobile") for w in g.split()}   # one thing under several names: a page renamed since keeps what was asked of it under the old one
 SMALL = set("a an the of in on for to and or with by from at as it its is are be we our their them they this that all about new".split())
+DULL = SMALL | set("""add advise after agent always another answer any ask back before big build but can change check compare could did do does doing don done down each etc every everything explain find first fix full get give go good has have he her here his hive how if
+    instead into just keep last less let like long look make many me more most move much must need never next no not now off old once one only other out over own part people per person possible put read real really remove right run same say see send sent
+    set she short should show shown since small so some start still stop such take tell than then there thing thoroughly through time today too turn two under up update use used user using very via was way were what when where whether which while who
+    whole why will without work would write yet you your""".split())   # words that are in many asks and name no thing
 ADDRESS = re.compile(r"\b(?:https?://)?(?:www\.)?([a-z0-9-]+)(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|ai|ca|cc)\b")
 SIGN_IN = re.compile(r"\b(?:log|sign)(?:s|ged|ed|ging|ing)?[ -]?in\b")
 
@@ -269,6 +273,19 @@ def about(words, items):
         if want and len(ok) == len(want): rows.append(e)
     return sorted(rows, key=lambda e: e.get("when") or e.get("at") or "", reverse=True), alone
 
+def narrower(rows, words):
+    """[(word, how many of these asks have it)]: words to add when the list is long. Each next one is in the most asks that no word before it is in."""
+    has, said = {}, DULL.union(*map(forms, subject(words)))
+    for e in rows:
+        for f in set().union(*map(forms, subject(e.get("ask")))): has.setdefault(f, set()).add(e["id"])
+    asks = {w: set().union(*(has[f] for f in forms(w))) for w in {w for e in rows for w in subject(e.get("ask"))} if len(w) > 1 and not w.isdigit() and not forms(w) & said}
+    asks = {w: ids for w, ids in asks.items() if 4 <= len(ids) <= len(rows) / 2}; left = {e["id"] for e in rows}; out = []
+    while asks and len(out) < ABOUT_WORDS:
+        w = max(asks, key=lambda w: (len(asks[w] & left), -len(w), w))
+        if not asks[w] & left: break
+        out.append((w, len(asks[w]))); left -= asks.pop(w)
+    return out
+
 def cmd_about(a):
     q = " ".join(a.words); rows, alone = about(q, ledger())
     if a.json: print(json.dumps(rows, indent=1, ensure_ascii=False)); return
@@ -277,15 +294,20 @@ def cmd_about(a):
     if not rows: print(f"No ask is about {q}. " + (f"{each} Try one of them, or the word the person would use." if len(alone) > 1 else "Try the word the person would use.")); return
     print(f"{len(rows)} ask{'s' * (len(rows) != 1)} about {q}. A new version needs what the finished ones got the old one to do, or the person has to ask again." + (f" {each}" if len(alone) > 1 else ""))
     left = len(rows) if a.all else ABOUT_ROWS
-    for head, of in (("Always true", lambda e: e.get("kind") == "direction" and e.get("status") != "dropped"), ("Still owed", lambda e: e.get("kind") != "direction" and e.get("status") not in CLOSED),
-                     ("Finished, newest first. Where two disagree, the newest holds", lambda e: e.get("status") == "done"), ("Dropped, and why", lambda e: e.get("status") == "dropped")):
-        part = [e for e in rows if of(e)]
+    if left < len(rows):
+        more = ", ".join(f"{w} {n}" for w, n in narrower(rows, q))
+        print(f"The first {left} are below (--all lists every one)." + (f" For the older ones about the part you change, add its name. Words in many of them, with how many: {more}." if more else ""))
+    parts = {h: [] for h in ("Always true", "Still owed", "Finished, newest first. Where two disagree, the newest holds", "Finished, and wanted only an answer", "Dropped, and why")}; heads = list(parts)
+    for e in rows:
+        parts[heads[4 if e.get("status") == "dropped" else 0 if e.get("kind") == "direction" else 1 if e.get("status") != "done" else 3 if wants_answer(e.get("ask")) else 2]].append(e)
+    for head, part in parts.items():
         if not part: continue
         show = part[:left]; left -= len(show)
         print(f"\n{head} ({len(part)}):" if show else f"\n{head}: {len(part)}, not shown")
-        for e in show: print(f"  {e['id']}  {(e.get('when') or e.get('at') or '')[:10]}  {e.get('ask')}  (thread {e.get('thread') or e.get('post')})" + (f"  why: {' '.join(str(e.get('why') or 'not said').split())[:120]}" if e.get("status") == "dropped" else ""))
+        for e in show:
+            chat = str(e.get("thread") or "")   # a chat with no name says nothing: `hive asks show ID` has it
+            print(f"  {e['id']} {(e.get('when') or e.get('at') or '')[:10]} {e.get('ask')}" + (f" ({chat})" if chat and not re.fullmatch(r"[0-9a-f]{12}", chat) else "") + (f"  why: {' '.join(str(e.get('why') or 'not said').split())[:120]}" if e.get("status") == "dropped" else ""))
         if show and len(show) < len(part): print(f"  ... {len(part) - len(show)} older ones not shown")
-    if not a.all and len(rows) > ABOUT_ROWS: print(f"\n{ABOUT_ROWS} of {len(rows)} shown. Add a word to narrow it, or `hive asks about {q} --all` for the rest.")
 
 PRIORITIES = HOME / "kb" / "priorities.md"
 
@@ -333,7 +355,8 @@ SPEAK_STOP = set("person their there which should would could about after before
 
 def waiting_items(items, posts=None, t=None, priorities=None):
     """Held or person-waiting entries whose reason may have lapsed, oldest first, with why: the person posted in the ask's
-    thread after it was set aside, or it is held under priorities (its why says so) and kb/priorities.md changed since.
+    thread after it was set aside, it is held under priorities (its why says so) and kb/priorities.md changed since, or
+    elsewhere.py found a post in another chat that may have settled it.
     On 2026-11-04, 29 of 38 held asks said "reopen when the pause lifts" and nothing looked at them again when it did."""
     posts = board() if posts is None else posts; t = t or now(); priorities = PRIORITIES if priorities is None else priorities
     try: pri = dt.datetime.fromtimestamp(Path(priorities).stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds")
@@ -363,6 +386,10 @@ def waiting_items(items, posts=None, t=None, priorities=None):
             ch = change[since[:16]]
             if (ch is None and not ends) or (ch and hold_touched(e, ch)):
                 out.append((e, f"held under priorities, and kb/priorities.md changed at {pri[11:16]} UTC, after the hold" + (", on a line naming its thread" if ch else "")))
+    try:
+        import elsewhere; other = {k: elsewhere.says(k, r) for k, r in elsewhere.found(items).items()}   # here, not at the top: elsewhere.py imports this file
+    except Exception as x: other = {}; print(f"asks: what other chats settled can't be read: {x}", file=sys.stderr)
+    out = [(e, "; ".join(w for w in (w, other.pop(e["id"], "")) if w)) for e, w in out] + [(items[k], w) for k, w in other.items()]   # an ask is listed once, with both reasons
     return sorted(out, key=lambda x: x[0].get("updated") or x[0].get("at") or "")
 
 def cmd_check(a):

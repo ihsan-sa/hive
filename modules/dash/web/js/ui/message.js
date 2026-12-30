@@ -731,7 +731,7 @@ function wordRow(p, line) {
   if (press || no) return slimRow(what, `${tr(press ? "Approved" : "Not approved")} · ${clock((press || no).t)}`);
   if (approvalState(p)) return slimRow(what, onWay(p));   // their post is here, root's record of it isn't yet
   const done = newer ? null : doneOn(p);
-  return newer ? slimRow(what, tr("Asked again below"), { onclick: () => jump(newer.p.id, newer.p.th) }) : slimRow(what, done ? `${tr("Done")} · ${clock(done.t)}` : "");
+  return newer ? slimRow(what, tr(newer.p.th === p.th ? "Asked again below" : "Asked again in another chat"), { onclick: () => jump(newer.p.id, newer.p.th) }) : slimRow(what, done ? `${tr("Done")} · ${clock(done.t)}` : "");
 }
 /** On a post that asks for a `yes: …` line: Approve only while the card still waits (approvals.js pendingCards); once the person's press counts,
  *  a quiet "Approved · time". Asked again further down: a link to the message that has the button now (test round J22, 121220455df6). Withdrawn or

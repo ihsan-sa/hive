@@ -9,6 +9,7 @@ export default {
   "Approval": "승인",
   "Approve over the message box": "메시지 상자 위에서 승인하기",
   "Asked again below": "아래에서 다시 물었어요",
+  "Asked again in another chat": "다른 채팅에서 다시 물었어요",
   "Choices": "선택지",
   "Copied. Paste your answers into the message box and press Send.": "복사했습니다. 답변을 메시지 상자에 붙여 넣고 보내기를 누르세요.",
   "Done: tells the conversation you've done it and clears this": "완료: 대화에 끝냈다고 알리고 이 항목을 지웁니다",

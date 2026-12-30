@@ -154,6 +154,8 @@ export default {
   // views/progress.js
   "not counted": "集計対象外",
   "Problems the person saw first": "あなたが最初に気づいた問題",
+  "Posts asking how work is going": "作業の状況を尋ねる投稿",
+  "From post to finished work, median min": "投稿から作業完了まで、中央値(分)",
   "Reply to the person, median s": "あなたへの返信、中央値(秒)",
   "Reply to the person, p90 s": "あなたへの返信、p90(秒)",
   "Watchdog trips": "ウォッチドッグの作動",

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What still waits on the person, put to an agent at the moment it can answer: at Stop in a thread it touched (inbox.owns_open), on writing a second wait in a thread (`hive post`, `hive asks person`), and on closing a thread's last one under a bar that still says it waits.
+"""What still waits on the person, put to an agent at the moment it can answer: at Stop where the person has just written (inbox.person_waits), on writing a second wait in a thread (`hive post`, `hive asks person`), and on closing a thread's last one under a bar that still says it waits.
 Warns and shows, never refuses; each reminder at most once per run, one line per item. The causes and counts are in projects/rsi-lab/simuse/foryou-pass.md.
 
 `waits.py answered | threads-pct | decidable | repeats` prints the numbers `hive improve log --check` reads."""
@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))   # asks.py runs with -
 import away, asks, foryou
 
 MAX_ROWS = 8
+JUST = 120      # seconds: the post that wakes a run comes a moment before the run's start
 MAX_SHOWS = 2   # to one agent: at first, and once more after the person next writes there; in a thread they use daily, more would block every run over an old line
 
 def agent():
@@ -114,28 +115,30 @@ def person_posts(posts):
     return heard
 
 def at_stop(name, at, thread, posts, items, seen, now=None):
-    """Items to put to a run as it stops: older than the run, and in a thread it posted in, or in the thread it woke in if the person has written there since the item opened. An item comes once per agent, and one time more if the person writes in its thread after that: replaying 500 stops, showing every time blocked 32 and once-unless-they-wrote 21. Updates seen, {item: [time of the person's latest post in its thread when shown, times shown]}."""
+    """Items to put to a run as it stops, where the person may have answered in words no rule reads: older than the run, in a thread it woke in or posted in, and the person has written there since. For a For you line that is any time since it opened; an ask is read against their posts by the register, so there it is only what they wrote while this run was going. One they have said nothing about clears without this: a For you line names a date, and its agent is woken then.
+    Until 12-29 a post of the run's own in the thread was enough: over the two weeks before, 358 held stops showed 684 items and 18 of them were closed there. This rule would have held 56 of the 358, and kept 8 of the 18 (blind panel R17-7).
+    An item comes once per agent, and one time more if the person writes in its thread after that. Updates seen, {item: [time of the person's latest post in its thread when shown, times shown]}."""
     t0, now = away.stamp(at), now or time.time()
-    posted = {p.get("thread") for p in posts if p.get("from") == name and (away.stamp(p.get("at")) or 0) >= t0}
+    touched = {thread} | {p.get("thread") for p in posts if p.get("from") == name and (away.stamp(p.get("at")) or 0) >= t0}
     heard, out = person_posts(posts), []
-    if not posted and thread not in heard: return out
+    if not touched & set(heard): return out
     live = rows(away.open_on_person(now=now, posts=posts, items=items))
     for gone in set(seen) - {r["id"] for r in live}: del seen[gone]
     for r in live:
-        if r["at"] is None or r["at"] >= t0: continue
+        if r["at"] is None or r["at"] >= t0 or r["thread"] not in touched: continue
         said = heard.get(r["thread"], [])
-        after = [x for x in said if x[0] > r["at"]]
-        if r["thread"] not in posted and not (r["thread"] == thread and after): continue
+        after = [x for x in said if x[0] > (r["at"] if r["kind"] == "for_you" else max(r["at"], t0 - JUST))]
+        if not after: continue
         last, shows = seen.get(r["id"], (0, 0))
         if shows >= MAX_SHOWS or (shows and not any(x[0] > last for x in said)): continue
         seen[r["id"]] = [max((x[0] for x in said), default=0), shows + 1]
-        out.append({**r, "heard": after[-1][1] if after else None})
+        out.append({**r, "heard": after[-1][1]})
     return out
 
 def stop_text(items):
-    said = "\n".join(f"{label(r)} in {r['thread']}: {short(r['text'])}" + (f" (the person posted {r['heard']} after it)" if r["heard"] else "") for r in items[:MAX_ROWS])
-    return ("These wait on the person in threads this run touched. Each one: if it still waits, leave it. If a post settled it, close it with that post: "
-            '`hive foryou close POST --why "settled by POSTID"` or `hive asks done ID --evidence POSTID`:\n' + said)
+    said = "\n".join(f"{label(r)} in {r['thread']}: {short(r['text'])} (the person posted {r['heard']} after it)" for r in items[:MAX_ROWS])
+    return ("These wait on the person, and they have written in the thread since. If that settled one, close it with that post: "
+            '`hive foryou close POST --why "settled by POSTID"` or `hive asks done ID --evidence POSTID`. If it still waits, leave it:\n' + said)
 
 def answered(posts=None, items=None):
     """Open items whose thread got a person post and then an agent post, with the item still open: the week check for the wait that ended."""

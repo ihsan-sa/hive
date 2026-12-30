@@ -42,6 +42,8 @@ html:has(> body > .st-view){overflow:hidden;scrollbar-gutter:auto}   /* the call
 .st-text .katex .mfrac .vlist-t{padding:2px 0}
 .st-text.st-err{color:#fca5a5}
 .st-card.st-thinking .st-text{opacity:.7}
+.st-tip{grid-column:1/-1;margin:0;font-size:var(--fs-body);line-height:1.4;color:#fcd34d}   /* once in a call: a tap on Look now sends what they asked (phone.js, unmet) */
+.st-tip[hidden],.st-view[data-muted] .st-tip{display:none}   /* muted: a tap sends no sound */
 .st-card.st-new{animation:st-new .5s ease-out}
 @keyframes st-new{from{box-shadow:inset 0 0 0 3px color-mix(in oklch,var(--accent) 70%,transparent)}}
 

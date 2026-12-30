@@ -69,15 +69,16 @@ function build(thread) {
   const pill = btn("st-pill", "", () => (V.menu.hidden || V.menu.dataset.for !== "mode") ? modeMenu() : closeMenu());
   pill.setAttribute("aria-haspopup", "menu"); pill.setAttribute("aria-expanded", "false");
   const head = el("div", "st-card-h"); head.append(dot, el("b", "st-who", tr("Tutor")), pill);
-  card.append(head, text);
+  const tip = el("p", "st-tip"); tip.hidden = true;   // "a tap sends your question": once in a call (nobody)
+  card.append(head, text, tip);
   const rail = el("div", "st-rail"); rail.setAttribute("aria-label", tr("Frames the tutor marked"));
   const bar = el("div", "st-bar");
   const look = ibtn("st-b", icon("eye"), tr("Look now"), () => { if (V.asking || Date.now() - V.lastLook < T.lookGap) return; V.lastLook = Date.now(); lookNow(); });   // a double tap is one look
   // five buttons at 390: "Look now" wrapped onto two lines, so the bar's words sat at different heights; a phone says "Look" (design pass 1218 #9)
   look.setAttribute("aria-label", tr("Look now"));
-  const thin = matchMedia("(max-width:420px)"), lookWord = () => { look.lastChild.textContent = thin.matches && tr("Look now") === "Look now" ? tr("Look") : tr("Look now"); };   // "Look" is a noun in the languages' lists (a page's look), so only English shortens
+  const thin = matchMedia("(max-width:420px)"), lookWord = () => { look.lastChild.textContent = thin.matches && tr("Look now") === "Look now" ? tr("Look") : tr("Look now"); const said = tr("Asked something? Tap Look now to send it."), shown = said.replace("Look now", look.lastChild.textContent); tip.textContent = shown; };   // "Look" is a noun in the languages' lists (a page's look), so only English shortens
   lookWord(); thin.addEventListener("change", lookWord);
-  const mute = ibtn("st-b", icon("mic"), tr("Mute"), () => { const on = !callInfo().muted; setMuted(on); mute.setAttribute("aria-pressed", String(on)); mute.lastChild.textContent = on ? tr("Unmute") : tr("Mute"); });
+  const mute = ibtn("st-b", icon("mic"), tr("Mute"), () => { const on = !callInfo().muted; setMuted(on); root.toggleAttribute("data-muted", on); mute.setAttribute("aria-pressed", String(on)); mute.lastChild.textContent = on ? tr("Unmute") : tr("Mute"); });
   mute.setAttribute("aria-pressed", "false");
   const cam = ibtn("st-b", camIcon(), tr("Camera"), () => (V.menu.hidden || V.menu.dataset.for !== "cam") ? camMenu() : closeMenu());
   cam.setAttribute("aria-haspopup", "menu"); cam.setAttribute("aria-expanded", "false");
@@ -109,7 +110,7 @@ function build(thread) {
   root.append(stage, rail, card, bar, frame, hist, big, menu);
   document.body.append(root);
   const cv = Object.assign(document.createElement("canvas"), { width: SW, height: SH }), fc = Object.assign(document.createElement("canvas"), { width: FW, height: FH });
-  V = { thin, lookWord, root, video, stage, guide, card, dot, text, pill, rail, bar, look, mute, cam, chat, frame, advice, adviceT, go, hist, log, input, send, big, menu, menuFrom: null, thread,
+  V = { thin, lookWord, root, video, stage, guide, card, dot, text, tip, tipUsed: false, pill, rail, bar, look, mute, cam, chat, frame, advice, adviceT, go, hist, log, input, send, big, menu, menuFrom: null, thread,
     cv, cx: cv.getContext("2d", { willReadFrequently: true }), fc, fx: fc.getContext("2d", { willReadFrequently: true }),
     mode: MODES.includes(mem.get("h2.study.mode")) ? mem.get("h2.study.mode") : "voice",
     stream: null, camId: null, phase: "framing", frames: new Map(), order: [], railed: [], n: 0, sent: null, prev: null,
@@ -284,7 +285,9 @@ function onEvent(e) {
   else if (k === "turn_done" || k === "quiet") { V.dot.classList.remove("st-looking"); V.card.classList.remove("st-thinking"); }
   else if (k === "say" && e.more) {}   // the second sound of a line that is on the card already
   else if (k === "say" || k === "card") remark(e.text, k === "card");
-  else if (k === "heard") heard(e);
+  else if (k === "heard") { if (!e.typed) tipGone(); heard(e); }
+  else if (k === "nobody") { if (V.phase === "live" && !V.tipUsed) { V.tipUsed = true; V.tip.hidden = false; } }   // phone.js, unmet: someone talked and it didn't find the person
+  else if (k === "tapped") { V.tipUsed = true; tipGone(); }   // they sent their words with a tap: they know
   else if (k === "mark") mark(e);
   else if (k === "show") show(e);
   else if (k === "mode") { if (MODES.includes(e.mode)) { V.mode = e.mode; drawMode(); } }
@@ -293,6 +296,7 @@ function onEvent(e) {
   else if (k === "unsent") { setText(tr(e.text), "st-err"); if (V.was) V.was = [tr(e.text), "st-err"]; }   // a question asked out loud didn't get through (phone.js, carry): it stays on the card when the Hive is back
   else if (k === "reachable") { if (V.was) setText(...V.was); V.was = null; }
 }
+const tipGone = () => { V.tip.hidden = true; };
 function remark(t, quietly) {
   V.lines.push({ who: "tutor", text: t }); setText(t); V.card.classList.remove("st-thinking");
   V.card.classList.remove("st-new"); void V.card.offsetWidth; V.card.classList.add("st-new");

@@ -9,6 +9,7 @@ export default {
   "Approval": "Persetujuan",
   "Approve over the message box": "Setujui di atas kotak pesan",
   "Asked again below": "Ditanyakan lagi di bawah",
+  "Asked again in another chat": "Ditanyakan lagi di obrolan lain",
   "Choices": "Pilihan",
   "Copied. Paste your answers into the message box and press Send.": "Tersalin. Tempel jawaban Anda di kotak pesan lalu tekan Kirim.",
   "Done: tells the conversation you've done it and clears this": "Selesai: memberi tahu percakapan bahwa Anda sudah melakukannya dan menghapus ini",

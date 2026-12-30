@@ -4877,14 +4877,13 @@ body[data-ink-off] svg.ink-mark:not(.ink-live){display:none}
 .ink-on .ink-tb{background:var(--surface)}
 /* a chat too narrow for the whole row wraps it, and the strip grows with it: at one row's height the colours stood out over the head (k5609) */
 .ink-on .ink-tb[data-dock=head]{flex-wrap:wrap;justify-content:center;height:auto}
-/* touch (R-1125-s): every pen control is a 44 px target; a phone can't fit nine in a row, so Undo and Redo wrap to a second row */
+/* touch (R-1125-s): every pen control is a 44 px target */
 @media (pointer:coarse){
   .ink-on .ink-tb[data-dock=head] .ink-t,.ink-on .ink-tb[data-dock=head] .ink-sw{width:44px;height:44px}
   .ink-on .ink-tb[data-dock=head] .ink-sw::before{width:20px;height:20px}
 }
 @media (pointer:coarse) and (max-width:640px){
   .ink-on{padding:4px 6px;gap:4px 12px}
-  .ink-on .ink-tb[data-dock=head] hr:last-of-type{flex:0 0 100%;width:auto;height:1px;margin:0}
 }
 .ink-on kbd{padding:0 5px;border:1px solid color-mix(in oklab,var(--accent) 45%,transparent);border-radius:4px;font:10px/16px var(--font)}
 
@@ -4985,6 +4984,32 @@ button.ink-mi:active{background:var(--tint)}
 .ink-focus-tb[data-edge=left] .ink-cpop,.ink-focus-tb[data-edge=right] .ink-cpop{bottom:auto;top:50%;translate:0 -50%}
 .ink-focus-tb[data-edge=left] .ink-cpop{left:calc(100% + 8px)}
 .ink-focus-tb[data-edge=right] .ink-cpop{left:auto;right:calc(100% + 8px)}
+/* the strip in a chat: the whole row where it fits, and in a narrow chat (a phone, a split window) one row, the colours and sizes behind the
+   colour button, which shows the colour in hand. The whole row there wrapped to three rows of buttons */
+.ink-on{container:ink-on/inline-size}
+.ink-on .ink-cw{display:none}
+.ink-on .ink-csw{width:var(--ctl);height:var(--ctl);border-radius:var(--r-s)}
+.ink-on .ink-csw::before{width:18px;height:18px;background:var(--c);box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--c)}
+.ink-on .ink-cpop{bottom:auto;top:calc(100% + 8px)}
+.ink-on .ink-tb[data-dock=head] .ink-cpop .ink-sw,.ink-on .ink-tb[data-dock=head] .ink-cpop .ink-sz{width:var(--tap);height:var(--tap)}
+.ink-on .ink-tb[data-dock=head] .ink-cpop .ink-sw::before{width:26px;height:26px}
+@container ink-on (max-width:480px){
+  .ink-on .ink-tb[data-dock=head]>:is(.ink-sws,.ink-szs,.ink-lms),.ink-on-k{display:none}
+  .ink-on .ink-cw{display:inline-flex}
+}
+@media (pointer:coarse){
+  .ink-on .ink-csw{width:var(--tap);height:var(--tap)}
+  @container ink-on (max-width:700px){
+    .ink-on .ink-tb[data-dock=head]>:is(.ink-sws,.ink-szs,.ink-lms),.ink-on-k{display:none}
+    .ink-on .ink-cw{display:inline-flex}
+  }
+}
+/* 320 px, an iPad's narrow split window: no rules between the tools, and the popover in the middle of the row, or it ran off the edge */
+@container ink-on (max-width:374px){
+  .ink-on .ink-tb[data-dock=head]{position:relative;gap:0;padding-inline:0}
+  .ink-on .ink-tb[data-dock=head]>hr{display:none}
+  .ink-on .ink-cw{position:static}
+}
 .ink-grip:focus-visible{outline:none;box-shadow:var(--ring)}
 .ink-focus-tb .ink-send{flex:none;height:var(--tap);min-width:72px;margin-left:4px;padding:0 18px;border:0;border-radius:12px;background:var(--ink);color:var(--on-ink);font:inherit;font-size:var(--fs-body);font-weight:var(--w-bold)}
 .ink-focus-tb .ink-send:disabled{background:var(--hover);color:var(--ink-3)}

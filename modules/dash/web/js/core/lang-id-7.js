@@ -163,6 +163,8 @@ export default {
   // views/progress.js
   "not counted": "tidak dihitung",
   "Problems the person saw first": "Masalah yang dilihat orangnya lebih dulu",
+  "Posts asking how work is going": "Pesan yang bertanya sampai di mana pekerjaannya",
+  "From post to finished work, median min": "Dari pesan sampai pekerjaan selesai, median dalam menit",
   "Reply to the person, median s": "Balasan ke orangnya, median dtk",
   "Reply to the person, p90 s": "Balasan ke orangnya, p90 dtk",
   "Watchdog trips": "Pemicuan pengawas",

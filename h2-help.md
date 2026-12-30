@@ -238,6 +238,10 @@ hive resume [hive|FOCUS|THREAD|all]: lift a hold `hive pause` made; the held pos
 
 hive away [--since 12h] [--full] [--json]: while you were away: a 15-line brief of what was made, decided, needs you and broke; --full for all of it
 
+## hive thing
+
+hive thing: the person's work as a list of real things (a board, a site, a trip), each with its line, picture, files, question and who is on it | show THING|CHAT | say THING "line" | pic THING PATH | tie A B | find WORDS | new ID "Name" --chat C (core/things.py)
+
 ## hive gotchas
 
 hive gotchas list | test | check < TEXT: the person's gotchas, instructions the hive already learned fail for them (their laptop, accounts, past corrections), in ~/kb/person-gotchas.md. hive post checks an agent's post in the person's thread against them (config.json person_gotchas off|warn|refuse; --as-written passes). When the person corrects the hive about their own devices, accounts or preferences, add a rule there and run `hive gotchas test` (core/gotchas.py)

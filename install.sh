@@ -484,6 +484,16 @@ if [ "$SERVICE" = 1 ]; then
       printf '[Service]\nEnvironment=PATH=%s:%%h/.local/bin:%s\nEnvironmentFile=-%%h/.config/hive/env\n' "$(dirname "$(command -v claude)")" "$UPATH"
     fi
   }
+  # Turns on a timer, but not one someone switched off since we did (systemctl --user disable --now NAME): every update runs this file, and each one used to bring it back.
+  # hive-timers-on lists the ones we turned on. It sits beside the links that keep them on, so a home copied without those links doesn't come up with every timer off.
+  [ -e "$HOME/.hive-installed" ] || rm -f "$U/hive-timers-on"
+  timer_on() {
+    if grep -qxF "$1" "$U/hive-timers-on" 2>/dev/null; then
+      case "$(systemctl --user is-enabled "$1" 2>/dev/null || true)" in linked|disabled) return 0 ;; esac   # `place` just put its file back, so it's never not-found here
+    fi
+    systemctl --user enable --now "$1"
+    grep -qxF "$1" "$U/hive-timers-on" 2>/dev/null || echo "$1" >> "$U/hive-timers-on"
+  }
   place "$CORE/hive-starter.service" hive-starter.service
   mkdir -p "$U/hive-starter.service.d"
   local_conf > "$U/hive-starter.service.d/local.conf"
@@ -504,32 +514,32 @@ if [ "$SERVICE" = 1 ]; then
   mkdir -p "$U/hive-update.service.d"; cp "$U/hive-dash.service.d/local.conf" "$U/hive-update.service.d/local.conf"
   place "$CORE/hive-update.service" hive-update.service; place "$CORE/hive-update.timer" hive-update.timer
   systemctl --user daemon-reload
-  systemctl --user enable --now hive-update.timer
-  # The scoreboard: every 6 h, the hive's numbers against the day before, no model use (hive progress).
+  timer_on hive-update.timer
+  # The scoreboard: every 6 h, the hive's numbers against the day before (hive progress, no model), then told.py's labels for new sentences in what agents are told (Sonnet).
   mkdir -p "$U/hive-progress.service.d"; cp "$U/hive-dash.service.d/local.conf" "$U/hive-progress.service.d/local.conf"
   place "$CORE/hive-progress.service" hive-progress.service; place "$CORE/hive-progress.timer" hive-progress.timer
   systemctl --user daemon-reload
-  systemctl --user enable --now hive-progress.timer
+  timer_on hive-progress.timer
   # The asks register: hourly, the person's new posts become asks in ~/asks.jsonl and delivered ones get marked (hive asks; one or two Sonnet calls), and each new post is read for a fault they ran into (noticed.py; one call a post).
   mkdir -p "$U/hive-asks.service.d"; cp "$U/hive-dash.service.d/local.conf" "$U/hive-asks.service.d/local.conf"
   place "$CORE/hive-asks.service" hive-asks.service; place "$CORE/hive-asks.timer" hive-asks.timer
   systemctl --user daemon-reload
-  systemctl --user enable --now hive-asks.timer
+  timer_on hive-asks.timer
   # Outcomes: hourly, each run that ended gets a grade on whether it did what its waking post asked (hive outcomes; a Sonnet call or three).
   mkdir -p "$U/hive-outcomes.service.d"; cp "$U/hive-dash.service.d/local.conf" "$U/hive-outcomes.service.d/local.conf"
   place "$CORE/hive-outcomes.service" hive-outcomes.service; place "$CORE/hive-outcomes.timer" hive-outcomes.timer
   systemctl --user daemon-reload
-  systemctl --user enable --now hive-outcomes.timer
+  timer_on hive-outcomes.timer
   # Reminders: once a minute, posts what is due from `hive remind` (no model, no port). The one ticker agents use instead of writing their own timers.
   mkdir -p "$U/hive-remind.service.d"; cp "$U/hive-dash.service.d/local.conf" "$U/hive-remind.service.d/local.conf"
   place "$CORE/hive-remind.service" hive-remind.service; place "$CORE/hive-remind.timer" hive-remind.timer
   systemctl --user daemon-reload
-  systemctl --user enable --now hive-remind.timer
+  timer_on hive-remind.timer
   # Reports and the daily check-in: every 6h; a no-op until setup is done, while "share" in settings.json is off, or with no endpoint.
   mkdir -p "$U/hive-report.service.d"; cp "$U/hive-dash.service.d/local.conf" "$U/hive-report.service.d/local.conf"
   place "$HOME/modules/report/hive-report.service" hive-report.service; place "$HOME/modules/report/hive-report.timer" hive-report.timer
   systemctl --user daemon-reload
-  systemctl --user enable --now hive-report.timer
+  timer_on hive-report.timer
 fi
 # Voice calls and memos come with a new Hive (Linux, first install only), built in the background once the app is up: CPU by default, the NVIDIA GPU where there is one.
 # Never fatal and never waited on. Too little disk or memory, HIVE_VOICE=0, or a Hive in a folder of someone's account (the multi-GB build is theirs to ask for), skips it; ~/.hive-voice-added makes a later removal stick. The Call button shows once it is built.

@@ -1,5 +1,5 @@
 [Unit]
-Description=Hive opt-in reports (does nothing unless sharing is on)
+Description=Hive reports to its developer: failures and a daily check-in, unless turned off in Settings, Data sharing; usage only if turned on
 
 [Service]
 Type=oneshot

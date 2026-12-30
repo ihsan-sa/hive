@@ -154,6 +154,8 @@ export default {
   // views/progress.js
   "not counted": "गिना नहीं गया",
   "Problems the person saw first": "वे समस्याएँ जो व्यक्ति ने पहले देखीं",
+  "Posts asking how work is going": "काम कहाँ तक पहुँचा, यह पूछने वाले पोस्ट",
+  "From post to finished work, median min": "पोस्ट से काम पूरा होने तक, माध्यिका (मि.)",
   "Reply to the person, median s": "व्यक्ति को उत्तर, माध्यिका (से.)",
   "Reply to the person, p90 s": "व्यक्ति को उत्तर, p90 (से.)",
   "Watchdog trips": "वॉचडॉग ट्रिप",

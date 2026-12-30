@@ -3176,8 +3176,8 @@ def cmd_foryou(a):
         if not a.posts or (bad := [i for i in a.posts if str(i) not in was]): sys.exit(f"hive foryou reopen: not closed by an agent: {', '.join(a.posts and bad or ['(no post given)'])}")
         away.reopen_for_yous(list(a.posts), os.environ.get("HIVE_NAME", "anon"), a.why.strip()); print(f"reopened {len(a.posts)}"); return
     ids = list(dict.fromkeys(list(a.posts) + [r["post"] for r in rows if a.thread and r["thread"] == a.thread]))
-    known = {str(p.get("id")) for p in posts() if foryou and foryou.lines(p.get("text"))} | {str(r["post"]) for r in rows}  # a listed one is closable even when its For you: heading stands alone above numbered steps
-    if bad := [i for i in ids if str(i) not in known]: sys.exit(f"hive foryou close: no For you line in: {', '.join(bad)}")
+    known = {str(p.get("id")) for p in posts() if foryou and (foryou.lines(p.get("text")) or foryou.ASKED.search(str(p.get("text") or "")))} | {str(r["post"]) for r in rows}  # a listed one is closable even when its For you: heading stands alone above numbered steps; so is a `yes:` line, which waits in the person's approvals list with no For you line at all (R17-4)
+    if bad := [i for i in ids if str(i) not in known]: sys.exit(f"hive foryou close: no For you line and no `yes:` line in: {', '.join(bad)}")
     if not ids: sys.exit("hive foryou close: give post ids or a --thread with an open For you")
     if foryou and (gap := foryou.close_gap(a.why, ids, [str(r["post"]) for r in rows], [i for i, e in away.asks.ledger().items() if e.get("status") not in away.asks.CLOSED and e.get("kind") != "direction"], {str(p.get("from", "")).lower() for p in posts()})):
         sys.exit(f"hive foryou close: nothing closed. {gap}.")
@@ -3516,6 +3516,8 @@ if sys.argv[1:2] == ["judge"]: cmd_judge(argparse.Namespace(rest=sys.argv[2:]))
 if sys.argv[1:2] == ["goals"]: cmd_goals(argparse.Namespace(rest=sys.argv[2:]))
 if sys.argv[1:2] == ["improve"]: cmd_progress(argparse.Namespace(rest=sys.argv[2:] or ["list"]))  # their own flags: handed over whole; bare lists (af3f2 2026-11-20)
 if sys.argv[1:2] == ["mcp"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "mcptool.py")] + sys.argv[2:])
+sp.add_parser("thing", help="hive thing: the person's work as a list of real things (a board, a site, a trip), each with its line, picture, files, question and who is on it | show THING|CHAT | say THING \"line\" | pic THING PATH | tie A B | find WORDS | new ID \"Name\" --chat C (core/things.py)")
+if sys.argv[1:2] == ["thing"]: os.execv(sys.executable, [sys.executable, str(CORE / "things.py")] + sys.argv[2:])
 sp.add_parser("gotchas", help="hive gotchas list | test | check < TEXT: the person's gotchas, instructions the hive already learned fail for them (their laptop, accounts, past corrections), in ~/kb/person-gotchas.md. hive post checks an agent's post in the person's thread against them (config.json person_gotchas off|warn|refuse; --as-written passes). When the person corrects the hive about their own devices, accounts or preferences, add a rule there and run `hive gotchas test` (core/gotchas.py)")
 if sys.argv[1:2] == ["gotchas"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "gotchas.py")] + sys.argv[2:])
 sp.add_parser("picture", help="hive picture [--edit FILE] <<'X': a real picture (photo, painting, cartoon) or an edit of one, made on the person's ChatGPT sign-in in about a minute; it prints the file, which you post. With no sign-in it says to draw an SVG and why. --check only says which (core/pictures.py)")

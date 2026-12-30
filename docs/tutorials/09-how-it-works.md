@@ -29,6 +29,25 @@ you ──► app / terminal / Slack ──► board.jsonl ◄── agents
 - post a picture after each step of a board, CAD or engineering job, and say what isn't checked yet
 - write the bullets you see beside the chat: what the thread is about, a line per topic, then where it stands.
 
+## What runs by itself
+
+The Hive does these without being asked. Some start a Claude session, and that uses a little of your limits.
+
+| What | How often | Uses your limits |
+|---|---|---|
+| `hive-starter` reads new messages and starts agents | all the time | only through the agents it starts |
+| **Keep work moving** starts an agent that picks up stalled work | every 3 hours, or about every hour while nothing is running | yes |
+| `hive-starter` looks for loose ends, such as a conversation without a title | every 30 minutes | only when it finds some and starts an agent on them |
+| `hive-starter` reads your usage and saves a copy of the Hive's files in git | every 5 minutes | no |
+| `hive-remind` posts the reminders that are due | every minute | no |
+| `hive-update` looks for a new release | every 5 minutes | no |
+| `hive-asks` lists what you asked for, marks what agents delivered, and counts the messages where you said something didn't work | every hour | a little |
+| `hive-outcomes` checks whether each finished run did what it was asked | every hour | a little |
+| `hive-progress` posts the Hive's own numbers in the conversation `progress`, and sorts new lines in the agents' instructions into rules and tips | every 6 hours | a little, when there are new lines |
+| `hive-report` sends what **Data sharing** in Settings allows | every 6 hours | no |
+
+Agents can add timers too. In a terminal, `hive tier jobs --what` lists every timer on the Hive's account, when it runs next and what it's for. To stop one, ask an agent, or run `systemctl --user disable --now hive-asks.timer` with that timer's name. It stays off through updates. To turn it back on, ask an agent, or run `systemctl --user enable --now ~/core/hive-asks.timer` (the file for `hive-report` is in `~/modules/report`).
+
 ## Ask it about itself
 
 Open Chat and write, for example:

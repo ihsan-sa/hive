@@ -191,12 +191,13 @@ export async function detailsOf(el, { it, place, now, info, sent = null, close, 
 }
 
 // ---- pages
+// A list counts as drawn (sig) once it is: a drawing that failed says so and is tried again, where it used to stay on "Looking for designs…" for good.
 function page(it, signal, load, draw, ms) {
   const inn = h("div", { class: "dgn-pin" }, h("p", { class: "meta cad-load" }, "Looking for designs…")), root = h("div", { class: "cad dgn dgn-page" }, inn), head = h("div", { class: "cad-top dgn-head" });
   root._head = head; root.prepend(head); let sig = "", seen = false, timer = 0;
   const go = async () => {
     if (signal?.aborted) return; if (root.isConnected) seen = true; else if (seen) return;
-    if (!document.hidden) try { const r = await load(), k = JSON.stringify({ ...r, at: 0 }) + standing(r.designs); if (k !== sig) { sig = k; const top = root.scrollTop; keep(root, () => draw(inn, head, r)); root.scrollTop = top; } else ages(inn); }
+    if (!document.hidden) try { const r = await load(), k = JSON.stringify({ ...r, at: 0 }) + standing(r.designs); if (k !== sig) { const top = root.scrollTop; keep(root, () => draw(inn, head, r)); sig = k; root.scrollTop = top; } else ages(inn); }
       catch (e) { if (e.name === "AbortError") return; if (!sig) inn.replaceChildren(h("p", { class: "meta cad-load" }, e.status === 403 ? tr("This sign-in can't read project files.") : String(e.message || e))); }
     if (!signal?.aborted) timer = setTimeout(go, ms);
   };
@@ -242,7 +243,7 @@ export function projectView(it, { signal } = {}) {
   };
   const askPapers = async () => {
     if (Date.now() - asked < 30000) return; asked = Date.now();
-    try { const r = await getJ(API + "designs?" + new URLSearchParams({ project: it.project, docs: 1 }), signal); papers = r.docs; said = ""; }
+    try { const r = await getJ(API + "designs?" + new URLSearchParams({ project: it.project, docs: 1 }), signal); papers = r.docs || []; said = ""; }
     catch (e) { if (e.name === "AbortError") return; if (!papers.length) said = tr("The documents can't be read now:") + " " + tr(String(e.message || e)); }
     if (last) keep(last[0], () => draw(...last));
   };
