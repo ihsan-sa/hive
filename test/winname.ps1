@@ -53,16 +53,22 @@ if ($How -eq 'line') {
   Get-ChildItem $bin | ForEach-Object { Say "  $($_.Name) $($_.Length)" }
   $sh = New-Object -ComObject WScript.Shell
   foreach ($k in 'Startup', 'Programs', 'DesktopDirectory') {
-    $f = Join-Path ([Environment]::GetFolderPath($k)) 'Hive.lnk'
-    if (-not (Test-Path $f)) { Check "$k has its icon" $false; continue }
+    $d = [Environment]::GetFolderPath($k); $f = "$d\Hive.lnk"
+    Check "$k has its icon" ($d -and (Test-Path $f)); if (-not $d -or -not (Test-Path $f)) { continue }
+    # read from a plain path: WScript.Shell can't open one with these letters
+    Copy-Item $f "$w\read.lnk" -Force; $f = "$w\read.lnk"
     $s = $sh.CreateShortcut($f); Say "$k icon: $(Codes $s.TargetPath) $(Codes $s.Arguments) | icon file $(Codes $s.IconLocation)"
-    if ($k -ne 'Startup') { Check "$k icon names a script that is there" ($s.Arguments -match '-File "([^"]+)"' -and (Test-Path $Matches[1])) }
+    if ($k -ne 'Startup') { Check "$k icon has its picture" ((Get-Item ([Environment]::ExpandEnvironmentVariables(($s.IconLocation -replace ',\d+$', '')))).Length -gt 1000) }
   }
   # The icon itself, as a double click runs it: the address must reach the browser. A stand-in Start-Process takes the http one down.
   $body = [IO.File]::ReadAllText("$bin\hive-open.ps1")
   $o = & $ps -NoProfile -ExecutionPolicy Bypass -Command "function Start-Process { if (`"`$args`" -like 'http*') { 'OPENED ' + `$args[0] } else { Microsoft.PowerShell.Management\Start-Process @args } }; . '$($bin.Replace("'", "''"))\hive-open.ps1'" 2>&1 | Out-String
   Check 'the icon script opens the address' ($o -match 'OPENED http'); if ($o -notmatch 'OPENED http') { Write-Host $o }
-  Start-Process ([IO.Path]::Combine([Environment]::GetFolderPath('DesktopDirectory'), 'Hive.lnk')) -ErrorVariable e; Check 'the Desktop icon starts' (-not $e)
+  # And the Desktop shortcut's own words, with a stand-in script at the place they name.
+  Copy-Item "$bin\hive-open.ps1" "$w\keep.ps1"; [IO.File]::WriteAllText("$bin\hive-open.ps1", "Set-Content '$w\clicked.txt' yes")
+  Start-Process ([IO.Path]::Combine([Environment]::GetFolderPath('DesktopDirectory'), 'Hive.lnk'))
+  for ($n = 0; $n -lt 60 -and -not (Test-Path "$w\clicked.txt"); $n++) { Start-Sleep -Milliseconds 500 }
+  Check 'a click on the Desktop icon runs its script' (Test-Path "$w\clicked.txt"); Copy-Item "$w\keep.ps1" "$bin\hive-open.ps1" -Force
   $env:Path = "$node;$env:Path"
   & $bash test/livewin.sh 2>&1 | Tee-Object -Variable t | Out-Host
   Check 'the live app installs, opens and uninstalls' ("$t" -match 'ok live download win32')
@@ -70,7 +76,7 @@ if ($How -eq 'line') {
   & curl.exe -fsSL -o "$w\Hive-Setup.exe" 'https://hivelab.ca/downloads/Hive-Setup.exe'
   Start-Process "$w\Hive-Setup.exe" -ArgumentList '/S' -Wait
   Start-Sleep 5; Get-Process Hive -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-  $exe = "$env:LOCALAPPDATA\Programs\Hive\Hive.exe"
+  $exe = "$env:LOCALAPPDATA\Programs\hive-app\Hive.exe"
   Check 'the app installs in this account' (Test-Path $exe)
   $env:HIVE_APP_REAL = '1'; $env:HIVE_REAL_MINUTES = '15'
   & node test/real.js $exe 2>&1 | Tee-Object -Variable t | Out-Host

@@ -369,22 +369,35 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # As root, not as a Hive's user: one keep-alive serves every Hive in the system, and still works once any one Hive is removed.
   $keep = '--headless wsl.exe -d ' + $distro + ' -u root --exec sleep infinity'
   $conhost = Join-Path $env:windir 'System32\conhost.exe'
-  try {
-    $link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Hive.lnk'
-    $shell = New-Object -ComObject WScript.Shell
-    $s = $shell.CreateShortcut($link); $s.TargetPath = $conhost; $s.Arguments = $keep; $s.Save()
-    Start-Process $conhost -ArgumentList $keep
-  } catch { Note "Couldn't set the Hive to start when you sign in: $_. It runs while a hive window is open." }
+  # A shortcut is saved under a plain path and then copied into place: Windows' shortcut maker can't write to a path with
+  # letters outside the PC's own code page, such as a user named Lukasz in Polish letters on an English Windows.
+  function Save-Link([string]$Folder, [string]$Target, [string]$Arguments, [string]$Icon) {
+    $to = [Environment]::GetFolderPath($Folder, 'Create')
+    if (-not $to) { throw "Windows names no $Folder folder for this account" }
+    $tmp = Join-Path $env:ProgramData ('hive-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $tmp | Out-Null
+    try {
+      $s = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $tmp 'Hive.lnk'))
+      $s.TargetPath = $Target; $s.Arguments = $Arguments
+      if ($Folder -ne 'Startup') { $s.WindowStyle = 7; $s.Description = 'Open the Hive' }
+      if ($Icon) { $s.IconLocation = $Icon }
+      $s.Save()
+      Copy-Item -LiteralPath (Join-Path $tmp 'Hive.lnk') -Destination (Join-Path $to 'Hive.lnk') -Force
+    } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+  try { Start-Process $conhost -ArgumentList $keep } catch { Note "Couldn't keep the Hive running in the background: $_. It runs while a hive window is open." }
+  try { Save-Link 'Startup' $conhost $keep } catch { Note "Couldn't set the Hive to start when you sign in: $_. After a restart, run hive open in a window." }
 
   # 6b. A Hive icon in the Start menu and on the Desktop: it wakes the Hive if stopped, waits, then opens the app.
   # The desktop app (HIVE_FROM_APP=1) has its own icons with the same name, so it skips these. They open the first Hive; another opens from the desktop app or its command.
   if ($env:HIVE_FROM_APP -ne '1' -and $hu -eq 'hive') { try {
     $ico = Join-Path $bin 'Hive.ico'
-    try { & wsl.exe -d $distro -u $hu --cd ~ -- bash -lc 'cp ~/modules/dash/web/icons/hive.ico "$(wslpath "$0")"' $ico 2>$null | Out-Null } catch { }
+    # As text over the pipe: the Hive's system has no way to Windows' drives.
+    try { [IO.File]::WriteAllBytes($ico, [Convert]::FromBase64String((& wsl.exe -d $distro -u $hu --cd ~ -- bash -lc 'base64 -w0 ~/modules/dash/web/icons/hive.ico' 2>$null | Select-Object -Last 1))) } catch { }
     $launch = Join-Path $bin 'hive-open.ps1'
     $body = @(
       "`$ErrorActionPreference = 'SilentlyContinue'",
-      "`$app = Join-Path `$env:LOCALAPPDATA 'Programs\Hive\Hive.exe'",
+      "`$app = Join-Path `$env:LOCALAPPDATA 'Programs\hive-app\Hive.exe'",
       "if (Test-Path `$app) { Start-Process `$app; exit }",
       "Start-Process '$conhost' -ArgumentList '$keep' -WindowStyle Hidden",
       "`$u = (& wsl.exe -d $distro -u $hu --cd ~ -- bash -lc 'hive open --print' | Select-Object -First 1)",
@@ -392,16 +405,10 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
     )
     Set-Content -Encoding ASCII $launch $body
     $ps = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $shell = New-Object -ComObject WScript.Shell
-    foreach ($dir in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('DesktopDirectory'))) {
-      $s = $shell.CreateShortcut((Join-Path $dir 'Hive.lnk'))
-      $s.TargetPath = $ps
-      $s.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$launch`""
-      $s.WindowStyle = 7
-      if (Test-Path $ico) { $s.IconLocation = $ico }
-      $s.Description = 'Open the Hive'
-      $s.Save()
-    }
+    # The shortcut names the folder through LOCALAPPDATA, never spelled out: it would lose the same letters.
+    $open = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command "& (Join-Path $env:LOCALAPPDATA ''Hive\bin\hive-open.ps1'')"'
+    $icon = if (Test-Path -LiteralPath $ico) { '%LOCALAPPDATA%\Hive\bin\Hive.ico' } else { '' }
+    foreach ($folder in 'Programs', 'DesktopDirectory') { Save-Link $folder $ps $open $icon }
   } catch { Note "Couldn't add the Hive icon: $_. Run hive open in a window instead." } }
 
   # 7. Open the app.
@@ -418,7 +425,7 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   else { Write-Host "To open it again, add it in the Hive desktop app, or see its address with: $cmdName web" }
   Write-Host 'Code, issues and updates: https://github.com/ihsan-sa/hive (a star there helps others find it).'
   # Inside the Hive, Windows is switched off, so the Hive can't put a notice on this screen itself; the desktop app can (a sign-in that stopped working, a question).
-  if ($env:HIVE_FROM_APP -ne '1' -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\Hive\Hive.exe'))) { Write-Host 'To hear when the Hive needs you (a question, a sign-in that stopped working), get the Hive desktop app: https://hivelab.ca/download/' }
+  if ($env:HIVE_FROM_APP -ne '1' -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\hive-app\Hive.exe'))) { Write-Host 'To hear when the Hive needs you (a question, a sign-in that stopped working), get the Hive desktop app: https://hivelab.ca/download/' }
   # The desktop app (HIVE_FROM_APP=1) shows the Hive in its own window, so no browser tab beside it.
   if ($env:HIVE_FROM_APP -ne '1' -and ($address -like 'http://localhost*' -or $address -like 'http://127.0.0.1*')) { try { Start-Process $address } catch { } }
 }

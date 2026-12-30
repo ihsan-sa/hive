@@ -13,7 +13,8 @@ D="${USERPROFILE:-$HOME}/Downloads"; mkdir -p "$D"; W=$(mktemp -d)
 V=$(curl -fsS "$SITE/app-version.json" | sed -n 's/.*"version" *: *"\([0-9.]*\)".*/\1/p')
 [ -n "$V" ] || { echo "FAILED live download win32: no version in $SITE/app-version.json"; exit 1; }
 curl -fsSL -A "$UA" "$SITE/download" | grep -q 'href="/downloads/Hive-Setup.exe"' || { echo "FAILED live download win32: $SITE/download has no Hive-Setup.exe link"; exit 1; }
-curl -fsSL -A "$UA" -o "$D/Hive-Setup.exe" "$SITE/downloads/Hive-Setup.exe" || { echo "FAILED live download win32: the download failed"; exit 1; }
+# from inside the folder: Git's curl can't open a path with letters outside the PC's code page (a user name in Polish letters)
+(cd "$D" && curl -fsSL -A "$UA" -o Hive-Setup.exe "$SITE/downloads/Hive-Setup.exe") || { echo "FAILED live download win32: the download failed"; exit 1; }
 curl -fsSL -A "$UA" -o "$W/SHA256SUMS" "$SITE/downloads/SHA256SUMS" || { echo "FAILED live download win32: no SHA256SUMS"; exit 1; }
 want=$(awk '$2=="Hive-Setup.exe" || $2=="*Hive-Setup.exe" {print $1}' "$W/SHA256SUMS")
 got=$(sha256sum < "$D/Hive-Setup.exe" | cut -d' ' -f1)
