@@ -770,6 +770,27 @@ jobs:
       - name: the install line's checks before it downloads
         shell: powershell
         run: ./test/winpre.ps1
+  # Only the Windows line and the live app under a user name with a space and an accent: for a commit with [name only] in its message.
+  winname:
+    if: ${{ contains(github.event.head_commit.message, '[name only]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [zoe, lukasz]
+        how: [line, app]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - name: the install line and the app under that name
+        shell: powershell
+        run: ./test/winname.ps1 -Name ${{ matrix.name }} -How ${{ matrix.how }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "winname-${{ matrix.name }}-${{ matrix.how }}", path: test/shots, retention-days: 7, if-no-files-found: ignore }
   # Only test/e2e.js up to the one-time link step, 15 fresh starts on each machine with the link 20 times in each: for a commit with [pin only] in its message.
   pinloop:
     if: ${{ contains(github.event.head_commit.message, '[pin only]') }}
