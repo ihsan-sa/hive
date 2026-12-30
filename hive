@@ -1625,7 +1625,15 @@ def cmd_wait(a):
             except subprocess.TimeoutExpired: pass
         if time.time() >= end: break
         time.sleep(max(0.2, min(a.every if a.until else 3, end - time.time())))
-    print(f"{'condition not met' if a.until else 'no post'} before the timeout"); sys.exit(1)
+    # On the same line: the agent that waited again most read only `| tail -n 1` (a1315 2026-12-30: 25 of 39 ten-minute waits that ran out
+    # were followed at once by another).
+    print(f"{'condition not met' if a.until else 'no post'} before the timeout" + (wait_over(me, mine) if a.until and me not in ("", "person") and a.timeout >= 300 else "")); sys.exit(1)
+
+def wait_over(me, thread):
+    """What an agent does in place of the same long wait again: other work, or a reminder that wakes it when the condition holds."""
+    return (". Don't wait again: do other work. None left? Under 15 min to go: run `timeout 900 sh -c 'until CMD; do sleep 30; done'` with run_in_background and end the turn; "
+            "it wakes you. Longer: `hive remind at +60m \"read RESULT\" --to " + me + (f" --thread {thread}" if thread else "") + " --if 'CMD'` (full paths; checked again every 15 min "
+            "for 24 h), and end the turn on `Waiting:`. Send one wait at a time: calls in one message run one after another, so their limits add up.")
 
 def starter_proc():
     """A process is running this install's starter.py. starter.json is saved only after each loop, so a door

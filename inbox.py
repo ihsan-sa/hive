@@ -1393,13 +1393,25 @@ STOPPED_LOOP = re.compile(r"\b(until|while)\b[\s\S]*?\bsleep\b|\bfor\s+(?:\w+\s+
                           r"|\A\s*(?:cd\s+[^\s;&|]+\s*(?:;|&&|\n)\s*)?sleep\s+\d")  # = starter.WAIT_LOOP
 QUICK_JOB = re.compile(r"\bheavy\s+--quick\b")  # = starter.QUICK_JOB
 
+BLIND_S = 45
+def blind_sleep(cmd):
+    """The longest fixed `sleep N` outside a loop and outside a heredoc's text, in seconds."""
+    if "sleep" not in cmd or "hive wait" in cmd: return 0
+    cmd = re.sub(r"<<-?\s*(['\"]?)(\w+)\1.*?\n\s*\2\b", "", cmd, flags=re.S)
+    cmd = re.sub(r"\b(?:until|while|for)\b.*?\bdone\b", "", cmd, flags=re.S)
+    return max((float(n) * (60 if m else 1) for n, m in re.findall(r"(?:^|[;&|(\n])\s*sleep\s+(\d+(?:\.\d+)?)(m?)\b", cmd)), default=0)
+
 def wait_note(name, rec, payload, ps):
     """The posts sat behind a foreground poll loop (`until ...; sleep`, `while ...sleep`, `--wait`): the hook can hand posts over only
     when a tool call ends, and such loops held person posts 5-9 min (813 s of the ten slowest replies of Nov 19-21). Once a run,
     when a post waited 2 min or more, point at `hive wait --until`, which returns as soon as a post arrives (a1b7b, 2026-11-21)."""
     if payload.get("tool_name") != "Bash": return ""
     ti = payload.get("tool_input") or {}
-    if ti.get("run_in_background") or not POLL.search(str(ti.get("command", ""))): return ""
+    if ti.get("run_in_background"): return ""
+    # 12-30 (a1315): in 4 h, 118 fixed sleeps of 45 s or more held 37 chats 3.0 h, and over half were followed at once by another sleep or wait.
+    # In the 23 chats that got the note below for a loop, fixed sleeps went from 86 to 10; a chat that only ever slept never got it.
+    blind = blind_sleep(str(ti.get("command", ""))) >= BLIND_S
+    if not blind and not POLL.search(str(ti.get("command", ""))): return ""
     def age(p):
         try:
             t = dt.datetime.fromisoformat(str(p.get("at", "")))
@@ -1410,11 +1422,14 @@ def wait_note(name, rec, payload, ps):
     # loops ran 300 s+ in 34 runs. A loop given a timeout of 5 min or more is the same risk before any post lands: point then too.
     try: long_timeout = float(ti.get("timeout") or 0) >= 300000
     except (TypeError, ValueError): long_timeout = False
-    if not (held or long_timeout): return ""
+    if not (held or long_timeout or blind): return ""
     f = STATE / "wait-noted" / f"{name}-{re.sub(r'[^0-9A-Za-z]', '', str(rec.get('at', '')))}"
     if f.exists(): return ""
     try: f.parent.mkdir(parents=True, exist_ok=True); f.touch()
     except OSError: pass
+    if blind and not held:
+        return ("\n\nA fixed sleep looks too early or too late, and holds any post for you until it ends. Wait for the thing itself with "
+                "`hive wait --until 'CMD' --timeout 590` (CMD: a check that passes when it is done): it returns as soon as CMD succeeds or a post for you arrives (exit 2).")
     if not held:
         return ("\n\nA foreground wait loop holds any post for you until it ends: posts reach you only when a tool call ends. Wait with "
                 "`hive wait --until 'CMD' --timeout 590` instead: it returns as soon as CMD succeeds or a post for you arrives (exit 2).")

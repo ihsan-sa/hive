@@ -28,6 +28,7 @@ let lastSig = "";
 /** Keep thread th as it reads now. d: the store's thread entry (S.threads.get(th)); meta: its name, the person's title and its status bar. */
 export function remember(th, d, meta) {
   if (!owner || !th || !d || !d.posts || !d.posts.length) return;   // nothing is kept until /api/app has said who is signed in
+  if (d.posts.slice(-POSTS).some(p => p.cut)) return;   // only its start is here yet (oldtext.js): kept once the rest is
   const last = d.posts[d.posts.length - 1], sig = th + "\n" + last.id + "\n" + d.posts.length + "\n" + JSON.stringify(meta || {});
   if (sig === lastSig) return; lastSig = sig;
   const was = readAll(), all = was && was.who === owner ? was : { threads: [] };

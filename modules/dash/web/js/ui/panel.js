@@ -86,6 +86,7 @@ export function redrawSheet(name) { if (sheetOpen(name)) render(false); }
 export function closePanel() {
   if (!P.root) return;
   clearInterval(P.timer); P.unsub && P.unsub(); P.root.remove(); P.grip && P.grip.remove(); document.body.removeAttribute("data-panel");
+  document.body.removeAttribute("data-ink-over");   // the pens this page lay over can take the focus again (ink/toolbar.js looks once more if a file still covers them)
   const back = P.back;
   Object.assign(P, { name: null, kind: null, draw: null, href: null, root: null, body: null, bar: null, unsub: null, timer: 0, back: null });
   if (back && back.isConnected && back.focus) back.focus({ preventScroll: true });

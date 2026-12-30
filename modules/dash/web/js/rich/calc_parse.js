@@ -22,7 +22,7 @@ export function parseCalc(code) {
   const lines = String(code || "").split("\n").map(l => l.trim()).filter(Boolean);
   if (lines.length > MAX) throw new Error(`Too many lines (${MAX} at most)`);
   for (const l of lines) {
-    const m = /^([a-z ]+?)\s*:\s*(.*)$/i.exec(l), k = m && Object.hasOwn(KEYS, m[1].toLowerCase()) ? KEYS[m[1].toLowerCase()] : null;
+    const m = /^([a-z ]*[a-z])\s*:\s*(\S.*|)$/i.exec(l), k = m && Object.hasOwn(KEYS, m[1].toLowerCase()) ? KEYS[m[1].toLowerCase()] : null;
     if (!k) throw new Error(`Each line starts with title, result, in, formula or checked: ${l.slice(0, 60)}`);
     const v = m[2].trim();
     if (!v) { if (k === "checked") continue; throw new Error(`Nothing after "${m[1]}:"`); }

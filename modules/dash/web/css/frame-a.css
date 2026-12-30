@@ -1058,6 +1058,7 @@ html[data-look=a] .dec-all>.dec{flex:none}
 html[data-look=a] .rdy{box-sizing:border-box;min-width:0;max-width:var(--chat-col);padding:var(--s2) var(--s3) var(--s3);border-radius:var(--r-m);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);cursor:auto;-webkit-user-select:text;user-select:text}
 html[data-look=a] .rdy-l{display:flex;align-items:center;gap:var(--s2);min-height:var(--ctl)}
 html[data-look=a] .rdy-v{flex:1;min-width:0;color:var(--ink);overflow-wrap:anywhere}
+html[data-look=a] .rdy-l>a.rdy-v{justify-content:flex-start;text-align:start;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}   /* drafts in files: the phone centres a.ref in its tap target */
 html[data-look=a] .rdy-t{margin:var(--s1) 0 0;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 html[data-look=a] .rdy-t[data-long]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 html[data-look=a] .rdy-b{margin-top:var(--s2);display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}

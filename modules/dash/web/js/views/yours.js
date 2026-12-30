@@ -3,6 +3,7 @@
 // above it looks only over these exchanges. Built from the board (core/yours.js): the same in every build. The waiting list (#yours/waits) is the one list: the home's All, the menu and the old #needs address all open it.
 import { h, lit, titled } from "../core/dom.js";
 import { S, can, postsMissing } from "../core/store.js";
+import { fillIds, wordsBad } from "../core/oldtext.js";
 import { yoursPosts, yoursSearch, yoursItems, yoursText } from "../core/yours.js";
 import { waitingOn, rowWords, opensAt, opensIn, askedAt, waitHref, laterSays, waitingLater, waitingMoot, waitingAside, olderWhy, needsN, needsSplit, waitKind, needsKinds, needsKnown, loadNeedsYou, queueOn, whatWaits } from "../core/needs.js";
 import { lookA } from "../ui/looka.js";
@@ -123,6 +124,7 @@ function rowA(w, key, ctx, post) {
 }
 
 function entry(p) {
+  if (p.cut) fillIds([p.id]);
   const open = e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(p.id); };
   return h("a", { class: "yr-e", "data-key": "y:" + p.id, "data-who": p.from === "person" ? "me" : "agent", href: threadHref(p.th), onclick: open, title: "Open it in the conversation" },
     h("span", { class: "yr-h" }, h("b", null, who(p)), h("time", { class: "meta", datetime: new Date(p.t).toISOString() }, clock(p.t))),
@@ -180,7 +182,7 @@ function page(ctx) {
       h("button", { type: "button", class: "seg-b", "aria-pressed": String(Y.by === k), onclick: () => { Y.by = k; ctx.update(); } }, l))) : null), Y.kind ? null : order);
   const more = waits && !held && !Y.q && Y.kind !== "thoughts" ? aside => waitsMore(ctx, aside) : null;   // the summary's folds, under Blocked on you
   const body = !S.live && !S.posts.length ? waiting(S.failed, "Reading…", "your exchanges")
-    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length || waitingAside().length || (more && (waitsMore(ctx) || waitsStaleRows(ctx).n)))) ? empty(postsMissing() ? PART : Y.q ? "Nothing of yours has those words." : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
+    : !rows.length && !(waits && (waitingLater().length || waitingMoot().length || waitingAside().length || (more && (waitsMore(ctx) || waitsStaleRows(ctx).n)))) ? empty(postsMissing() ? PART : Y.q ? (wordsBad(Y.q.split(/\s+/)) ? "Older messages didn't load." : "Nothing of yours has those words.") : Y.kind ? KIND[Y.kind][1] : waits ? "Nothing waits on you." : "No exchanges yet. What you say in Chat, and what is said to you, shows up here.")
     : waits ? waitParts(rows, ctx, more) : stream(yoursItems(rows), ctx);
   const px = waits ? heldRoom("yours-" + (Y.kind || "waits"), '[data-key="wparts"]', { settled: !held && !!needsKnown(), usual: !Y.q })
     : heldRoom("yours", ".yr-stream", { settled: !held && !!S.history, usual: !Y.q && Y.limit === 40 });

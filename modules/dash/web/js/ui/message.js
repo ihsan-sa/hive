@@ -5,6 +5,7 @@
 // localMessage(item) draws a message that hasn't reached the board yet: sending, or failed with Retry.
 import { h, copyText, tr, morph, lit, join } from "../core/dom.js";
 import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp, ONE_TAP, DONE_NOTE } from "../core/store.js";
+import { fillIds, restMissing, again } from "../core/oldtext.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { jobNotice, isScript, isAgent, isWarden, isRunning, summing, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, plainFact, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName } from "../core/foci.js";
@@ -704,11 +705,12 @@ function noteWords(p) {   // [the app's words, what they are about]
   return ["", t];
 }
 function appNote(p, opts = {}) {
+  const of = opts.noteOf;   // the message it is about, when another one came between them (comms.js noteOf)
   const [lead, about] = noteWords(p), open = NOTE_OPEN.has(p.id), plain = mdPlain(displayText({ ...p, text: about, disp: null }));
   const words = [icon(lead === "Done" ? "check" : "reply"), h("span", null, lead ? h("b", null, lead) : null, lead && plain ? " " : null, plain ? h("span", { dir: "auto" }, lit(open ? plain : short(plain, 160))) : null)];
   const line = plain ? h("button", { type: "button", class: "msg-note-l", "aria-expanded": String(open), title: open ? "Fold it back to one line" : "Show all of it",
     onclick: (e, b) => { if (open) NOTE_OPEN.delete(p.id); else NOTE_OPEN.add(p.id); const n = appNote(p, opts); b.closest(".msg-note").replaceWith(n); n.querySelector(".msg-note-l")?.focus({ preventScroll: true }); } }, words) : h("p", { class: "msg-note-l" }, words);
-  return h("article", { class: "msg msg-note", tabindex: "-1", "data-key": p.id, "data-who": "sys", "aria-label": lead || "Note" }, h("div", { class: "msg-c" }, line, messageFiles(p)));
+  return h("article", { class: "msg msg-note", tabindex: "-1", "data-key": p.id, "data-who": "sys", "aria-label": lead || "Note" }, h("div", { class: "msg-c" }, of ? h("button", { type: "button", class: "msg-note-l", "data-of": of.id, onclick: () => jump(of.id, of.th) }, h("span", { dir: "auto" }, lit("“" + short(mdPlain(displayText(of)), 60) + "”"))) : null, line, messageFiles(p)));
 }
 const STOP_OPTS = new Map();   // how each stop was last drawn (Retry, versions), for the redraw when its kept reply arrives
 // E203g: what it had started writing when you stopped it (kill_run keeps it with the steps, /api/ran returns it as said).
@@ -761,7 +763,7 @@ export function message(p, opts = {}) {
   return opts.showThread === false ? inConversation(p.th, () => appMessage(p, opts)) : appMessage(p, opts);   // read in its own conversation, it names agents by their place there
 }
 function appMessage(p, opts) {
-  p = shownAs(p);
+  p = shownAs(p); if (p.cut) fillIds([p.id]);
   const files = p.files || [], ws = opts.mark, docs = docCards(p);
   if (ws && ws.length && !OPEN.has(p.id) && readLen(displayText(p)) > LONG) {
     const lc = displayText(p).toLowerCase(), f = fold(displayText(p));
@@ -796,6 +798,7 @@ function appMessage(p, opts) {
       boxes.length ? h("div", { class: "msg-boxes", "data-key": "boxes" }, boxes.map(id => boxEmbed(p.id, id))) : null,
       messageFiles(p, docs),
       kind === "agent" ? savedNote(p) : null,
+      restNote(p),
       tagChips(p),
       split ? didFold(p, split) : null,
       kind === "agent" || p.stopped ? ranFold(p) : null,   // E203c: a stopped run's steps stay under its stopped line
@@ -1088,6 +1091,11 @@ function msgTools(p, ws, opts = {}) {
       open ? [scrim(closeMenu), toolsMenu(p, ws)] : null)));
 }
 
+/** Under an old message whose rest didn't come (core/oldtext.js). */
+function restNote(p) {
+  return restMissing(p) ? h("p", { class: "meta", "data-key": "rest" }, "The rest of this message was cut off.", " ", button("Try again", () => again(p), { size: "s", kind: "quiet" })) : null;
+}
+
 // ---- the developer route: a dense log, as it was. Arrows and marks in the head, long posts cut short. ----
 const DEV_LONG = 700, DEV_CUT = 600, RAW = new Set();
 // The leading run of @names, when every one is a recipient the head already shows, and the "reply to message <id>:" line when the post answers one. Mentions inside the sentence stay; ⋯ › Raw post shows it all.
@@ -1147,6 +1155,7 @@ function devHead(p, showThread) {
 // Open or not from the start, so a report drawn already open (left open, or opened by a search) closes as a close: the chat holds the control pressed, not the message top.
 const expanded = (on, b) => { b.setAttribute("aria-expanded", String(on)); return b; };
 function devMessage(p, opts) {
+  if (p.cut) fillIds([p.id]);
   const long = devBody(p).length > DEV_LONG, ws = opts.mark;
   // A word found past the cut would look like a false match: open the post so it shows.
   if (long && ws && ws.length && !OPEN.has(p.id)) {
@@ -1159,6 +1168,7 @@ function devMessage(p, opts) {
     devTools(p, ws),
     rootApproval(p),
     cut(devBodyEl(p, ws)),
+    restNote(p),
     messageFiles(p),
     tagChips(p),
     long ? expanded(OPEN.has(p.id), button(moreLabel(p), (e, b) => {

@@ -71,7 +71,7 @@ export function parsePlot(src) {
       const [lo, hi] = range(w[1]); if (log && lo <= 0) throw new Error("A log axis has to start above 0");
       P.x = { name: w[0], lo, hi, unit: w[2] || "", log };
     } else if (key === "param") {
-      const pm = /^([A-Za-z_]\w*)\s+(\S+)\s*=\s*(\S+)(?:\s+(.*))?$/.exec(v); if (!pm) throw new Error("param: looks like: fc 60k..300k = 120k Hz");
+      const pm = /^(?=.*$)([A-Za-z_]\w*)\s+(\S+)\s*=\s*(\S+)(?:\s+(.*))?$/.exec(v); if (!pm) throw new Error("param: looks like: fc 60k..300k = 120k Hz");
       const [lo, hi] = range(pm[2]), w = (pm[4] || "").split(/\s+/).filter(Boolean), log = w[w.length - 1] === "log"; if (log) w.pop();
       if (log && lo <= 0) throw new Error("A log slider has to start above 0");
       P.params.push({ name: pm[1], lo, hi, def: Math.min(hi, Math.max(lo, constant(pm[3]))), unit: w.join(" "), log });

@@ -4,9 +4,32 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-30
+
+- On a phone, the buttons in a study call now fit their words in all ten languages. Where one row is too narrow, the bar makes two. Before, long words such as the German "Stummschalten" ran over the edge of the button.
+- One odd message can no longer freeze the page for seconds. Some long runs of spaces, signs or brackets in a message took up to 7 seconds to read.
+- An email ready to send now shows its whole subject when it isn't in English letters. Before, the card could show only the end of it.
+- With the pen on, Escape closes the open file, menu or search and leaves the pen on. Press it again to put the pen away. Before, one press often did both. It also works with the cursor in the message box.
+- In a study call, the line about Look now also asks you to ask again when other people have talked on for over 12 seconds without a break. Before, it still said that a tap sends your question, and the tutor no longer heard it.
+- On a Hive with a long history, the page reads about a quarter less when it opens. The full text of messages older than three weeks loads when you open their chat, and search still finds every word in them.
+
 ## Smaller fixes, 2026-12-29
 
+- When you call the Hive, it says hello as soon as the call opens. It used to wait for the agent to start, which took a second and sometimes five.
+- On a call, an answer that opens with a long sentence starts sooner. The voice begins after the first few words instead of waiting for the whole sentence.
+- The agent on a call now opens with a few short words, and spends less time thinking before it talks.
+- On a Mac, the install line now says the Mac version is a test build and asks if you want to go on. Type yes and it installs. It used to stop there and give you a second line to run.
+- If you run the Linux install line on a Mac, it now gets the Mac install and asks if you want to go on. It used to stop there too.
+- A voice call no longer drops after two seconds when one of your Claude accounts is signed out or paused. The call uses an account that works, and moves to another one if an account refuses.
+- With an Apple Pencil and the pen on, a chat shows one row of pens. It used to show two, one over the other, and in a narrow window one of them ran off the edge.
+- When an agent asks you to send emails it has drafted in files, the card now links to those drafts, up to four files. A press opens one beside the chat.
+- In a chat, a note under a message now quotes the message it belongs to when another message has come in between. Press the quote to go to that message.
+- In a document, a line with only `\vspace{2cm}` on it is now that much empty space, while you write and after Done. Put the cursor on the line to change it.
+- When you freeze a page to draw on it, its scrollbars stay and the picture no longer shifts sideways.
+- Installing on Linux without `sudo`, or with an account that isn't allowed to use it, no longer ends with another line to type. The install says what changes when the Hive runs in your own account and asks: type `yes` and it carries on there.
+- Installing on Linux when the computer already has an account called `hive` with somebody's files in it no longer ends there. The install offers to put the Hive in a new account called `myhive`: type `yes` and it carries on. The other account stays as it is. If your Hive is in `myhive`, the same line updates it.
 - In a study call, when people are talking and the tutor can't pick out your voice, a line now says "Asked something? Tap Look now to send it." It comes once in a call. If the tutor is speaking at that moment, or takes someone else's voice for yours, it may not come.
+- In a study call, the line about Look now also tells you when your question is too old to send. About 10 seconds after you stop talking it says "Asked something? Ask again, then tap Look now." Ask again and tap, and the question goes. Before, a late tap sent only the picture and the line didn't say so.
 - If you scroll a chat and tap Pen at the same moment, the chat stays where you scrolled to. It used to jump back.
 - On a phone, the row of pens over a chat is one row. It was four. The colours and sizes are behind the colour button, and a second tap on Select swaps between drawing round something and dragging a box.
 - Searching inside your files is faster, because the app no longer opens pictures, PDFs and zips to look for lines of text. On a Hive with many of them it often gave up before it was done. Search also finds a file by its name again when your Hive holds more than 40,000 project files.
@@ -46,6 +69,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - The progress report now counts the times you had to ask how something was going. A model reads your messages for this, where it used to look for a few words.
 - When a board was saved after the last merge but its schematic wasn't, the project page opened the older, merged board. It now opens the board you saved last.
 - The improvement list now shows which reviews must wait for automatic checks and how many need a manual decision.
+- If your computer restarts while voice calls are still being set up, your Hive starts that setup again by itself when it's back on. Before, you had to press **Try again** in Settings. It does this once. If the setup is cut off again, the button is there.
 
 ## Studying: one exam sheet, 2026-12-28
 

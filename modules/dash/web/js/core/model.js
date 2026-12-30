@@ -632,7 +632,7 @@ const GUEST_NOTE = /^\(outside guest via a shared live chat link\.[^)]*\)\s*/;
 export const EDIT_NOTE = /^(?:\(edited message [0-9a-f]+: [^\n]*\)\n)+/i;
 // The note an edit carries for the agent; must match EDIT_NOTE in dash.py byte for byte, since the page signs it with the words.
 export const editNote = v => `(edited message ${v}: this version replaces it. Answer it instead, as if that message and your answer to it were never sent; anything already done for it stays done, so don't redo it.)\n`;
-const SAVED_LINE = /^[ \t]*(?:\*{1,2}|_)Saved to memory:\s*(.+?)\s*(?:\*{1,2}|_)[ \t.]*$\n?/gm;
+const SAVED_LINE = /^[ \t]*(?:\*{1,2}|_)Saved to memory:\s*(\S(?:.*?\S)??)\s*(?:\*{1,2}|_)[ \t.]*$\n?/gm;
 // A saved answer's key (core/memory.py FIELD: "intake.ship-to: BC, Canada") is for agents. The app says what it is about.
 const FACT_KEY = /\bintake\.(?:(experience|autonomy|ship-to)|product\.[a-z0-9][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?):[ \t]*/gi;
 const FACT_SAYS = { experience: "Your experience", autonomy: "Who decides", "ship-to": "Where it ships" };
@@ -681,8 +681,9 @@ export function displayText(p) {
 // An agent's closing "Done: …" line is its reason for stopping, for the status bar and the log, not for the chat (the person, 110814274633).
 // Hidden from the message, the side list's preview and Yours when other words remain; "View source" and the thread's status bar still have it.
 // Blocked/Waiting/Needs the person stay. A line of @names after it (the "end your result post with @name" hand-back) goes with it (R25).
-const DONE_LAST = /\n[ \t]*(?:\*\*)?Done:[^\n]*(?:\s*\n[ \t]*(?:@[\w.-]+[ \t,.]*)+)?(?=\s*$|\s*\n+[ \t]*(?:\*\*)?(?:Next|Measure):[^\n]*(?:\n[ \t]*(?:\*\*)?(?:Next|Measure):[^\n]*)*\s*$)/;
-export const chatText = p => { const t = displayText(p); if (p.from === "person" || !DONE_LAST.test(t)) return t; const r = t.replace(DONE_LAST, "").replace(/\s+$/, ""); return r.trim() && !/^(?:[ \t]*@[\w.-]+[ \t,.]*)+$/.test(r) ? r : t; };
+// Each run of names, dots or spaces can be read one way only. 26 names with full stops after the Done line used to hold the page for 5 s, and twice as long with each name more.
+const DONE_LAST = /\n[ \t]*(?:\*\*)?Done:[^\n]*(?![^\n])(?:\s*\n[ \t]*(?:@[\w.-]+(?:[ \t,][ \t,.]*)?)+(?![\w \t,.-]))?(?=\s*$|\s*\n[ \t]*(?:\*\*)?(?:Next|Measure):[^\n]*(?:\n[ \t]*(?:\*\*)?(?:Next|Measure):[^\n]*)*(?![^\n])\s*$)/;
+export const chatText = p => { const t = displayText(p); if (p.from === "person" || !DONE_LAST.test(t)) return t; const r = t.replace(DONE_LAST, "").replace(/\s+$/, ""); return r.trim() && !/^[ \t]*(?:@[\w.-]+(?:[ \t,][ \t,.]*)?)+$/.test(r) ? r : t; };
 /** A person's send with ink (ink/snap.js: ink-<sheet>.json/.png and a "✎ …" line per sheet for the agent) in one short line for
  *  a list of conversations: what they typed, else "✎ Ink on a message" or "✎ Ink in 3 places". Null for any other post. */
 const INK_FILE = /^ink-(.+)\.(?:json|png)$/;
@@ -791,7 +792,7 @@ export const isSystemThread = d => !!d && (d.name === SIDE_THREAD || d.posts.eve
 export const SHOW = { you: 1, updates: 2, comms: 4, ALL: 7 };   // bits: any of them can be on
 const OPS = new Set(["watchdog", "memguard"]), HOUSE = new Set(["keeper", "improve", "watchdog"]);   // the hive looking after itself
 /** A line starting "For you:" marks what an agent wants the person to know, do or answer (110401502e1a). */
-export const FOR_YOU = /^\s*(?:[-*>]\s*)?(?:\*\*|__)?for you(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.+)$/im;
+export const FOR_YOU = /^[^\S\r\n]*(?:[-*>][^\S\r\n]*)?(?:\*\*|__)?for you(?:\*\*|__)?\s*:\s*(?:(?:\*\*|__)\s*)?(.+)$/im;
 /** The step a "For you:" line asks for, or "": one that says nothing is needed ("For you: nothing needed.") asks for none. As core/foryou.py NOTHING. */
 const NO_STEP = /^\W*(?:nothing (?:is )?needed\b|no action\b|nothing to do\b|nothing\s*(?:[;:,.]|$))/i;
 export const stepLine = p => { if (!p) return ""; if (p.step === undefined) { const m = FOR_YOU.exec(p.text || ""); p.step = m && !NO_STEP.test(m[1]) ? m[1].trim() : ""; } return p.step; };
@@ -964,7 +965,7 @@ const MON = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?
 const BY = /\b(?:by|before|no later than|deadline(?:\s+is)?|due(?!\s+to\b)(?:\s+(?:by|on|at))?)\b(?:\s|,|~|\b(?:about|around|roughly|approximately|approx|on|at|the|end|of|this|today|tonight|noon)\b)*(?=\d|tomorrow\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)/gi, BY_END = /[;!?\n]|\.(?=\s+[A-Z(]|\s*$)(?<!\b[ap]\.m\.)|\bor\b|\band\b|,\s+(?!\d)/;
 const A_DAY = new RegExp(`\\b20\\d\\d-\\d\\d-\\d\\d(?:[T ]\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*(?:\\+00:00|${ZONE}))?)?|\\b(?:\\d{1,2}\\s+${MON}|${MON}\\s+\\d{1,2}\\b(?!\\s*(?:h|hrs?|hours?|m|mins?|minutes?|d|days?|w|weeks?|x|%)\\b)(?![:\\d]))|(?<![\\d-])(?:1[0-2]|0?[1-9])-[0-3]\\d(?![\\d-])|\\btomorrow\\b`, "gi");
 const A_CLOCK = new RegExp(`(?<![\\d:.])\\d{1,2}(?::\\d{2}(?::\\d{2})?(?:\\s*${AP})?|\\s*${AP})(?:\\s*${ZONE})?`, "gi");
-const ELSE = /(?<!\bone)(?<!\bbody)(?<!thing)(?<!\bwhat)(?<!\bwho)[,;]?\s+(?:or\s+)?else,?\s+(.+?)(?=[.;!?](?:\s|$)|$)/i;
+const ELSE = /(?<!\bone)(?<!\bbody)(?<!thing)(?<!\bwhat)(?<!\bwho)(?:[,;]|(?<!\s))\s+(?:or\s+)?else,?\s+(\S.*?)(?=[.;!?](?:\s|$)|$)/i;
 const HOW = /^\W*(?:may|can|could|should|shall) (?:i|we)\b|(?:\b(?:please|pick|choose|say|press|reply|answer|with|a|your)\s+)*\byes or (?:a )?no\b/gi;
 /** The day an ask is wanted by, from its own words ("by December 30", "by 2026-12-30 17:00 UTC", "by tomorrow"): midnight at its start here, or null. at: when it was asked. */
 export function dueDay(text, at = Date.now()) {

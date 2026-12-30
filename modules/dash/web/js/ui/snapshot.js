@@ -222,6 +222,8 @@ const esc = s => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, 
 /** A canvas of the window as it looks now, in device pixels (at most 2x). Throws if this browser can't. */
 export async function snapshot() {
   const root = document.documentElement, W = root.clientWidth, H = root.clientHeight, scale = Math.min(devicePixelRatio || 1, 2);
+  // A page that keeps room for a scrollbar it doesn't show lays itself out that much narrower than clientWidth says.
+  const probe = document.createElement("div"); probe.style.cssText = "position:fixed;inset:0;visibility:hidden;pointer-events:none"; root.append(probe); const L = Math.min(W, probe.offsetWidth || W); probe.remove();
   const sheets = [...document.styleSheets], fonts = await fontsIn(sheets), css = sheets.map(s => cssOf(s, fonts)).join("\n");
   const pics = await stylePics(), body = new XMLSerializer().serializeToString(copyPage(scale, pics));
   // Root rules (:root, its data-theme and so on) land on the svg, which is the root in there, so it gets the page root's attributes and the resolved colour scheme.
@@ -233,8 +235,8 @@ export async function snapshot() {
   const own = getComputedStyle(root).colorScheme, scheme = /^(light|dark)$/.test(own) ? own : dark ? "dark" : "light";
   const bg = getComputedStyle(document.body).backgroundColor;
   const still = "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}";   // an image shows an animation's first frame: often invisible
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"${attrs} style="color-scheme:${scheme}"><foreignObject x="0" y="0" width="${W}" height="${H}">`
-    + `<html xmlns="http://www.w3.org/1999/xhtml"${attrs} style="${vars}display:block;width:${W}px;height:${H}px;overflow:hidden;background:${bg}"><style>${esc(css + still)}</style>${body}</html></foreignObject></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"${attrs} style="color-scheme:${scheme};background:${bg}"><foreignObject x="0" y="0" width="${L}" height="${H}">`
+    + `<html xmlns="http://www.w3.org/1999/xhtml"${attrs} style="${vars}display:block;width:${L}px;height:${H}px;overflow:hidden;scrollbar-gutter:auto;background:${bg}"><style>${esc(css + still)}</style>${body}</html></foreignObject></svg>`;
   const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   await Promise.race([img.decode(), new Promise((_, no) => setTimeout(() => no(Error("it took too long")), LIMIT_MS))]);
   const c = document.createElement("canvas"); c.width = Math.round(W * scale); c.height = Math.round(H * scale);

@@ -1,6 +1,7 @@
 // Which chat a design's comments go to when it wasn't opened from one: the chats that wrote about the design, then those about its
 // project, then the latest others. The person picks; the choice is kept for the design while the page is open.
 import { S, can } from "../core/store.js";
+import { inRest } from "../core/oldtext.js";
 import { threadTitle, isSystemThread, btwParent, HOUSE_THREADS } from "../core/model.js";
 import { archived } from "../ui/threadmeta.js";
 
@@ -19,7 +20,7 @@ export function chatsFor(path) {
   const own = folder(path), pj = project(path), near = new Set(), far = new Set();
   for (let i = S.posts.length - 1, n = 0; i >= 0 && n < LOOK && near.size < 5; i--, n++) {
     const p = S.posts[i]; if (!p.th || near.has(p.th) || !p.text) continue;
-    if (own && p.text.includes(own)) near.add(p.th); else if (pj && !far.has(p.th) && p.text.includes(pj)) far.add(p.th);
+    if (own && (p.text.includes(own) || inRest(p, own))) near.add(p.th); else if (pj && !far.has(p.th) && (p.text.includes(pj) || inRest(p, pj))) far.add(p.th);
   }
   const about = [...new Set([...near, ...far])].filter(listed).slice(0, 6), mine = new Set(about);
   const rest = [...S.threads.values()].filter(d => d.posts.length && !mine.has(d.name)).sort((a, b) => b.last - a.last).slice(0, 40).map(d => d.name).filter(listed).slice(0, 12);

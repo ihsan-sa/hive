@@ -3,6 +3,7 @@
 // redacts all text; this view only reads, except a project's goals.md, saved through /api/plan with the plans right. On a phone the list and a file take turns.
 import { h, titled } from "../core/dom.js";
 import { S, can, fullEnded, FULL_KEPT, unreached, getPref, jget, post, setPref, kept, keep, KEPT_NOTE } from "../core/store.js";
+import { inRest, textVer } from "../core/oldtext.js";
 import { ago, plural, stamp, fix, int } from "../core/format.js";
 import { href, postHref } from "../core/router.js";
 import { labelCodes, threadTitle } from "../core/model.js";
@@ -169,10 +170,10 @@ function docBody(d, line, src) {
 }
 
 function mentions(path) {
-  const key = path + "|" + S.posts.length;
+  const key = path + "|" + S.posts.length + "|" + textVer();
   if (K.mentions.key !== key) {
     const found = [];
-    for (let i = S.posts.length - 1; i >= 0 && found.length < 6; i--) if ((S.posts[i].text || "").includes(path)) found.push(S.posts[i]);
+    for (let i = S.posts.length - 1; i >= 0 && found.length < 6; i--) if ((S.posts[i].text || "").includes(path) || inRest(S.posts[i], path)) found.push(S.posts[i]);
     K.mentions = { key, v: found };
   }
   return K.mentions.v;

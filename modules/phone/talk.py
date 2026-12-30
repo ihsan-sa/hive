@@ -31,6 +31,7 @@ PRE = int(0.35 * SR)                 # kept from before the first loud step, or 
 GUESSES = 3       # wrong early starts in one turn; after that the agent waits for the end
 READY = 0.2                          # s of quiet after which the words are written down for good
 EARLY = 0.8                          # s between looks at the words while they talk
+HOLD = 0.07                          # s of quiet after which none is started: the one for good is due, and it would have to share the processor. Not while the agent talks: those can stop it
 BESIDE = 0.3                         # s the mic goes on hearing somebody after their voice ended in the cleaned copy: someone else, not the tail of a word
 TAIL = 0.15                          # s of quiet at the end of a look: no word was cut there
 FIX = 12.0                           # s: a longer turn is written down in parts at its pauses, or the last part would take seconds
@@ -787,7 +788,7 @@ class Ear:
         more = s.near and s.mine and s.at < s.last   # somebody else talks on: is it still not them?
         due = s.asked < s.mine + (self.pause(s, s.text, now) + READY) * SR <= now if more else False   # their turn is over if they said nothing up to here
         said_all = more and s.asked_final == s.final >= last and quiet >= self.pause(s, " ".join(s.fixed + [s.text or ""]).strip(), now)   # their turn looks over
-        if (quiet < READY or more) and not self.busy and not said_all and (due or now - max(s.asked, s.start + PRE) >= (0.35 if over and not s.cut else 0.5 if more else EARLY) * SR): return self.job("early", s, now)
+        if (quiet < (READY if over else HOLD) or more) and not self.busy and not said_all and (due or now - max(s.asked, s.start + PRE) >= (0.35 if over and not s.cut else 0.5 if more else EARLY) * SR): return self.job("early", s, now)
         if s.asked_final == s.final >= last:   # the words are ready for all that was said
             if s.whole: vars(s).update(s.whole); s.whole = None
             t = " ".join(s.fixed + [s.text or ""]).strip(); beside = last < s.last
@@ -860,7 +861,7 @@ class Ear:
             except Exception as e: c.note(f"keep: {e}")
         try:
             if why: c.emit("partial", text=""); c.carry_on(cut=s.cut, ducked=s.ducked)
-            else: c.last = time.time(); c.take_turn(text, cut=s.cut, told=bool(s.guess) and words(text) == words(s.told))
+            else: c.last = time.time(); c.at("turn over"); c.stopped = self.got_at - (self.have - s.last) / SR; c.take_turn(text, cut=s.cut, told=bool(s.guess) and words(text) == words(s.told))
         finally:
             self.seg = self.pfrom = None   # last: until then the mouth waits, so the next line can't slip out ahead of this
             if s.last < s.judged < self.on - 3 * HOP:   # a voice nobody has looked at yet, since the look that ended the turn: it can be theirs again
@@ -926,7 +927,7 @@ class Mouth:
                 line = x, brain, again = self.q[0]; ready = self.ready(); make = not ready and brain is self.call.brain and not callable(x)
                 if not make: self.q.popleft(); ep, self.now, made = self.epoch, not callable(x), self.made[1] if ready else None
             if make:
-                try: self.made = (x, self.call.sound(x))
+                try: self.made = (x, self.call.sound(x)); self.call.at("sound made")
                 except Exception as e: self.made = (x, None); self.call.note(f"tts: {e}")
                 continue
             try:

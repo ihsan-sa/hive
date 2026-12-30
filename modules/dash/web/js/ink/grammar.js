@@ -77,7 +77,7 @@ export function compileExpr(src) {
   const cmp = () => { const a = sum(); const o = peek(); if (o === "<" || o === ">" || o === "<=" || o === ">=") { take(); const b = sum(); return o === "<" ? x => +(a(x) < b(x)) : o === ">" ? x => +(a(x) > b(x)) : o === "<=" ? x => +(a(x) <= b(x)) : x => +(a(x) >= b(x)); } return a; };
   try { const f = cmp(); if (i !== out.length) return null; f(1); return f; } catch (e) { return null; }
 }
-const range = s => { const m = /^\s*(.+?)\s*\.\.\s*(.+?)\s*$/.exec(s || ""); if (!m) return null; const a = compileExpr(m[1]), b = compileExpr(m[2]); if (!a || !b) return null; const r = [a(0), b(0)]; return r.every(Number.isFinite) && r[0] < r[1] ? r : null; };
+const range = s => { const m = /^\s*(\S(?:.*?\S)??)\s*\.\.\s*(\S(?:.*?\S)??)\s*$/.exec(s || ""); if (!m) return null; const a = compileExpr(m[1]), b = compileExpr(m[2]); if (!a || !b) return null; const r = [a(0), b(0)]; return r.every(Number.isFinite) && r[0] < r[1] ? r : null; };
 const PAPER = new Set(["ruled", "grid", "dot", "blank"]);
 const NUM = String.raw`-?\d+(?:\.\d+)?`;
 const PT = new RegExp(String.raw`^\(?\s*(${NUM})(?:\s*,\s*|\s+)(${NUM})\s*\)?`);
@@ -216,7 +216,7 @@ export function markLine(raw) {
       pts.push([+m[1], +m[2]]); t = t.slice(m[0].length).trim();
       // r=60x24 (or rx=60 ry=24) is half the width by half the height, as r is half of both. Read as r=60 alone, a ring meant for one
       // line came out twice as tall and took in the line above
-      const rr = /^r(?:x\s*=?\s*(\d+(?:\.\d+)?)[\s,]*ry\s*=?\s*|\s*=?\s*(\d+(?:\.\d+)?)\s*[x×]\s*)(\d+(?:\.\d+)?)/i.exec(t);
+      const rr = /^r(?:x\s*(?:=\s*)?(\d+(?:\.\d+)?)[\s,]*ry\s*(?:=\s*)?|\s*(?:=\s*)?(\d+(?:\.\d+)?)\s*[x×]\s*)(\d+(?:\.\d+)?)/i.exec(t);
       if (rr) { opt.w = 2 * (rr[1] || rr[2]); opt.h = 2 * rr[3]; t = t.slice(rr[0].length).trim(); }
       const r = /^r\s*=?\s*(\d+(?:\.\d+)?)/i.exec(t); if (r) { opt.r = +r[1]; t = t.slice(r[0].length).trim(); }
       const wh = /^(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/i.exec(t); if (wh) { opt.w = +wh[1]; opt.h = +wh[2]; t = t.slice(wh[0].length).trim(); }

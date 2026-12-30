@@ -74,6 +74,7 @@ export function scan(src) {
         i++; continue;
       }
       if (HR.test(l)) { set(x, "hr", c); i++; continue; }
+      if ((m = mdRules.spaceOf(l)) != null) { set(x, "space", c).tall = m; i++; continue; }
       if (QUOTE.test(l)) {
         const q = [];
         for (; i < ls.length && QUOTE.test(T[i]); i++) {
@@ -217,6 +218,10 @@ function tick(view, el, k) {
   if (t) view.dispatch({ changes: { from: t.at, to: t.at + 1, insert: t.done ? " " : "x" }, userEvent: "input" });
 }
 class Rule extends WidgetType { eq() { return true; } toDOM() { return h("span", { class: "lmd-rule" }); } ignoreEvent() { return false; } }
+class Space extends WidgetType {   // \vspace{2cm}: the room itself, until they are on its line
+  constructor(n) { super(); this.n = n; } eq(o) { return o.n === this.n; }
+  toDOM() { return h("span", { style: `display:inline-block;vertical-align:top;height:${this.n}px` }); } ignoreEvent() { return false; }
+}
 class Word extends WidgetType {   // a code block's language
   constructor(t) { super(); this.t = t; } eq(o) { return o.t === this.t; }
   toDOM() { const e = h("span", { class: "lmd-lang" }); e.textContent = this.t; return e; } ignoreEvent() { return false; }
@@ -389,6 +394,7 @@ function build(sc, near, raw, own) {
     }
     if (r.tail && r.tail[1] > r.tail[0]) out.push((inside(r.tail[0], r.tail[1]) ? DIM : HIDE).range(r.tail[0], r.tail[1]));
     if (r.kind === "hr" && r.to > r.start && !inside(r.start, r.to)) out.push(Decoration.replace({ widget: new Rule() }).range(r.start, r.to));
+    if (r.kind === "space" && r.to > r.start && !inside(r.start, r.to)) out.push(Decoration.replace({ widget: new Space(r.tall) }).range(r.start, r.to));
     if ((r.kind === "open" || r.kind === "shut") && r.to > r.start) out.push((openC.has(r.code) ? DIM : r.kind === "open" && r.code.info ? Decoration.replace({ widget: new Word(r.code.info.split(/\s/)[0]) }) : HIDE).range(r.start, r.to));
   }
   for (const b of openB) out.push(Decoration.widget({ widget: new Drawn(b, true), block: true, side: 1 }).range(b.to));
@@ -569,7 +575,7 @@ const wrap = (mark, k) => view => {
   if (from === to) return put(view, { from, insert: mark + mark }, from + mark.length);
   const ch = [], one = [];
   for (let r = rowAt(sc, from); r && r.from <= to; r = sc.rows[r.n + 1]) {
-    if (["open", "code", "shut", "src", "hr"].includes(r.kind)) continue;
+    if (["open", "code", "shut", "src", "hr", "space"].includes(r.kind)) continue;
     let a = Math.max(from, r.start), b = Math.min(to, r.to);
     while (a < b && /\s/.test(sc.src[a])) a++; while (b > a && /\s/.test(sc.src[b - 1])) b--;
     if (b > a) { ch.push({ from: a, insert: mark }, { from: b, insert: mark }); one.push(a, b); }

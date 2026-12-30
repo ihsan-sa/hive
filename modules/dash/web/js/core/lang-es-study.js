@@ -41,6 +41,7 @@ export default {
   "That question didn't get through. Please ask it again.": "Esa pregunta no llegó. Vuelve a hacerla, por favor.",
   "The call isn't on yet": "La llamada aún no está activa",
   "Asked something? Tap Look now to send it.": "¿Has preguntado algo? Pulsa Mirar ahora para enviarlo.",
+  "Asked something? Ask again, then tap Look now.": "¿Has preguntado algo? Pregunta otra vez y pulsa Mirar ahora.",
   "Type to the tutor": "Escribe al tutor",
   "What you and the tutor said": "Lo que tú y el tutor dijeron",
 };

@@ -73,7 +73,7 @@ const STORE_READS = /^\/api\/(live|log|board|old-parts|approvals|feedback-drafts
 // answer has begun by `limit`, or when an answer that began stops coming for that long. A slow Hive gets twice as long each time, up to 80 s,
 // until one answers. Other reads have no limit: some take minutes by design (a 3D model, a search of the notes). The list of the older parts has its
 // own: the Hive may read the whole board to make it, and on a dead link the older messages never came and nothing said so (R9-7).
-const OWN_LIMIT = { "/api/old-parts": 60e3 };
+const OWN_LIMIT = { "/api/old-parts": 60e3, "/api/old-text": 60e3, "/api/old-words": 60e3 };
 const LIMITED = /^\/api\/(live|log|board|approvals|feedback-drafts|app|thread-names|thread-meta|thread-status|agent-status)$/, LIMIT = 20e3;
 let limit = LIMIT;
 export async function timed(u, o, own) {

@@ -14,7 +14,7 @@ LIMA_SHA_X86_64=6b776e4bc41f358e6ee01fefcc78e2eb26f11635a0fcff632234af77a566c6c4
 VM=hive
 AGENT=hive.vm
 MARK='# added by the Hive installer'
-# Until a real Mac has passed mac-check.sh. Then this goes to yes, and get.sh hands over directly.
+# Until a real Mac has passed mac-check.sh. Then this goes to yes, and nobody is asked, here or from get.sh, which runs this script on a Mac.
 TESTED=no
 
 die() { echo "hive: $*" >&2; exit 1; }
@@ -308,16 +308,26 @@ get_lima() {
   rm -rf "$D/lima-dist"; mv "$t/x" "$D/lima-dist"; rm -rf "$t"
 }
 
+# The Mac version isn't tested on a Mac of ours yet, so its owner says yes to that first: here at a terminal, or with HIVE_MAC_TEST=1.
+test_build() {
+  why="the Mac version is a test build. People have run it on their own Macs, but we haven't tested it on one ourselves, so it may not work."
+  ( : </dev/tty ) 2>/dev/null || die "$why There's no terminal to ask you on, and nothing changed. To install it anyway:
+  curl -fsSL https://hivelab.ca/install-mac.sh | HIVE_MAC_TEST=1 sh"
+  printf 'hive: %s\nIt goes in a Linux VM of its own, in ~/.hive, and the VM cannot see your files.\nType yes to install it: ' "$why" >/dev/tty
+  read -r a </dev/tty || a=""
+  case "$a" in y | Y | yes | Yes | YES) ;; *) die "nothing changed" ;; esac
+}
+
 main() {
   [ "${1:-}" != --print-yaml ] || { vm_yaml 4 4; exit 0; }
   [ $# = 0 ] || die "unknown option $1"
   [ "$(uname -s)" = Darwin ] || die "this is the Mac installer. On Linux: curl -fsSL https://hivelab.ca/install.sh | sh"
-  [ "$TESTED" = yes ] || [ -n "${HIVE_MAC_TEST:-}" ] || die "the Mac version is a test build. People have run it on their own Macs, but we haven't tested it on one ourselves, so it may not work. To install it:
-  curl -fsSL https://hivelab.ca/install-mac.sh | HIVE_MAC_TEST=1 sh"
   [ "$(id -u)" != 0 ] || die "run this as yourself, not with sudo. It doesn't need sudo"
   major=$(sw_vers -productVersion | cut -d. -f1)
   case "$major" in "" | *[!0-9]*) die "couldn't read this Mac's macOS version" ;; esac
   [ "$major" -ge 13 ] || { stage macos-old "macOS older than 13"; die "this needs macOS 13 (Ventura) or newer, for Apple's Virtualization framework. This Mac has $(sw_vers -productVersion)"; }
+  # Asked last of the refusals, so nobody says yes and is then turned away. HIVE_MAC_TEST=1 is a yes given beforehand (the desktop app, scripts).
+  [ "$TESTED" = yes ] || [ -n "${HIVE_MAC_TEST:-}" ] || test_build
 
   # Which Hive in the VM: its Linux user. hive, or HIVE_USER=name for another one beside it (each has its own home, port and sign-in).
   U="${HIVE_USER:-hive}"

@@ -96,13 +96,12 @@ def jlines(p, tail_bytes=None):
             if tail_bytes:
                 f.seek(0, 2); n = f.tell(); f.seek(max(0, n - tail_bytes))
                 if n > tail_bytes: f.readline()  # drop partial line
-            data = f.read()
+            out = []
+            for ln in f:   # line by line: reading the whole board first held it twice over
+                try: out.append(json.loads(ln))
+                except Exception: pass
     except OSError:
         return []
-    out = []
-    for ln in data.splitlines():
-        try: out.append(json.loads(ln))
-        except Exception: pass
     return out
 
 
@@ -378,17 +377,18 @@ def partial_str(raw, key="command"):
     """The value of KEY in a JSON object cut off part way (a streamed tool input), decoded as far as it goes."""
     m = re.search(r'"%s"\s*:\s*"' % re.escape(key), raw or "")
     if not m: return None
-    s, i, out = raw[m.end():], 0, []
+    s, i, out, q, b = raw[m.end():], 0, [], -1, -1
     while i < len(s):
-        c = s[i]
-        if c == '"': break
-        if c == "\\":
+        if q < i: q = (s.find('"', i) + 1 or len(s) + 1) - 1   # the next quote and the next backslash: what lies before both is taken in one
+        if b < i: b = (s.find("\\", i) + 1 or len(s) + 1) - 1   # piece, as a long answer is decoded again at every read
+        if i < min(q, b): out.append(s[i:min(q, b)]); i = min(q, b); continue
+        if i == q: break
+        if i == b:
             esc = s[i:i + 6] if s[i + 1:i + 2] == "u" else s[i:i + 2]
             if len(esc) < (6 if s[i + 1:i + 2] == "u" else 2): break   # an escape cut in half: stop before it
             try: out.append(json.loads('"' + esc + '"'))
             except ValueError: pass
-            i += len(esc); continue
-        out.append(c); i += 1
+            i += len(esc)
     return "".join(out)
 
 
@@ -482,6 +482,47 @@ def summing(out):
     return first if time.time() - newest < SUM_QUIET else None
 
 
+DRAFT_MAX = 100000   # characters of a draft: past it the first ones go, and the page would redraw it all at every read
+CALL_BACK = 4 * 1024 * 1024   # how far back the first read of a run's log looks for the start of the call it is writing
+_calls = {}  # out path -> [bytes read, the Bash call being streamed or None], read on from where it stopped
+_calls_lock = threading.Lock()
+
+
+def open_call(p):
+    """The Bash call the run is writing right now ({"i", "raw"}), or None. Streamed text takes about 27 bytes of log a character, so
+    the last 256 KB no longer held the start of an answer past some 10,000 characters: it went off the screen while it was being
+    written, and came back only as the finished message (J46)."""
+    try: n = p.stat().st_size
+    except OSError: return None
+    with _calls_lock:
+        at, cur = _calls.get(str(p)) or (None, None)
+        first = at is None or n < at   # not read yet, or a new file under the same name
+        if first: at, cur = max(0, n - CALL_BACK), None
+        try:
+            with open(p, "rb") as f: f.seek(at); data = f.read(n - at)
+        except OSError: return cur
+        end = data.rfind(b"\n") + 1   # a line still being written is read next time
+        lines = data[:end].split(b"\n")
+        if first and at and end: lines = lines[1:]   # the tail of a line
+        for line in lines:
+            try: e = json.loads(line)
+            except ValueError: continue
+            t = e.get("type") if isinstance(e, dict) else None
+            if t in ("user", "result"): cur = None   # the tool ran: the post is on the board now
+            if t != "stream_event": continue
+            ev = e.get("event") or {}; et = ev.get("type")
+            if et == "content_block_start":
+                b = ev.get("content_block") or {}
+                if b.get("type") == "tool_use" and b.get("name") == "Bash": cur = {"i": ev.get("index"), "raw": []}
+            elif et == "content_block_delta" and cur and ev.get("index") == cur["i"]:
+                d = ev.get("delta") or {}
+                if d.get("type") == "input_json_delta": cur["raw"].append(d.get("partial_json") or "")
+            elif et == "message_start" and cur and not cur.get("done"): cur = None
+            elif et == "content_block_stop" and cur and ev.get("index") == cur["i"]: cur["done"] = True
+        _calls[str(p)] = [at + end, cur]
+        return {**cur, "raw": list(cur["raw"])} if cur else None
+
+
 def activity(out):
     """Last thing the session did, from the tail of its stream-json output."""
     p = Path(out or "")
@@ -492,21 +533,8 @@ def activity(out):
     if hit and hit[0] == m: return hit[1]
     res["last"] = m
     last = None  # the call "doing" names: once it fails (a Stop and send cuts it) it is not what the session is doing
-    cur = None   # E11: the Bash call being streamed (--include-partial-messages); a post it writes shows as a draft until it runs
     for e in jlines(p, 256 * 1024):
         t = e.get("type")
-        if t == "stream_event":
-            ev = e.get("event") or {}; et = ev.get("type")
-            if et == "content_block_start":
-                b = ev.get("content_block") or {}
-                if b.get("type") == "tool_use" and b.get("name") == "Bash": cur = {"i": ev.get("index"), "raw": []}
-            elif et == "content_block_delta" and cur and ev.get("index") == cur["i"]:
-                d = ev.get("delta") or {}
-                if d.get("type") == "input_json_delta": cur["raw"].append(d.get("partial_json") or "")
-            elif et == "message_start" and cur and not cur.get("done"): cur = None
-            elif et == "content_block_stop" and cur and ev.get("index") == cur["i"]: cur["done"] = True
-            continue
-        if t in ("user", "result"): cur = None   # the tool ran: the post is on the board now
         if t == "user":
             body = (e.get("message") or {}).get("content")
             if isinstance(body, list) and any(isinstance(c, dict) and c.get("type") == "tool_result" and c.get("is_error") and c.get("tool_use_id") == last for c in body) and last: res["doing"] = ""
@@ -520,16 +548,25 @@ def activity(out):
         elif t == "result":
             res["turns"] += 1
             if e.get("total_cost_usd") is not None: res["cost"] = e["total_cost_usd"]
+    cur = open_call(p)   # E11: a post it writes shows as a draft until it runs
     if cur:
         d = post_draft(partial_str("".join(cur["raw"])))
-        if d and d[0].strip(): res["draft"] = {"text": d[0][-20000:], "thread": d[1], "at": m}
+        if d and d[0].strip(): res["draft"] = {"text": d[0][-DRAFT_MAX:], "thread": d[1], "at": m}
     res["said"] = short(res["said"], 600); res["doing"] = short(res["doing"], 300)
     _activity[str(p)] = (m, res)
     return res
 
 
 def board():
-    return jlines(BOARD)
+    """The board's posts one at a time. Parsed all at once they are about 500 MB, and two page requests together took the dash past its limit."""
+    try:
+        with open(BOARD, "rb") as f:
+            for ln in f:
+                try: p = json.loads(ln)
+                except Exception: continue
+                if isinstance(p, dict): yield p
+    except OSError:
+        return
 
 
 def sign_in_ends(p):
@@ -798,19 +835,32 @@ def last_per_id(path, limit=None):
 CORE_JSON_SLOTS = threading.BoundedSemaphore(2)
 # These three read little (23 to 42 MB each, 2026-12-29) and a page waits on them, so they don't stand in line behind the big ones.
 CORE_LIGHT, CORE_LIGHT_SLOTS = {"told.py", "front.py", "asklook.py"}, threading.BoundedSemaphore(3)
+# progress.py takes minutes and 780 MB on a loaded machine (2026-12-30): a cgroup of its own, outside the dash's 2 GB, and then a slot of its own
+PROGRESS_SCOPE = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=1500M"]
+PROGRESS_SLOT, PROGRESS_SCOPED = threading.BoundedSemaphore(1), {}
+
+def core_how(script):
+    """(what goes before python, the slots) for one core script. progress.py without a user systemd to scope it: the shared slots, as the others."""
+    if script == "progress.py":
+        if "ok" not in PROGRESS_SCOPED:
+            try: PROGRESS_SCOPED["ok"] = subprocess.run(PROGRESS_SCOPE + ["true"], capture_output=True, timeout=20).returncode == 0
+            except (OSError, subprocess.SubprocessError): PROGRESS_SCOPED["ok"] = False
+        if PROGRESS_SCOPED["ok"]: return PROGRESS_SCOPE, PROGRESS_SLOT
+    return [], CORE_LIGHT_SLOTS if script in CORE_LIGHT else CORE_JSON_SLOTS
 
 
 def core_json(script, *args, timeout=90, within=None):
     """One core script's --json output, at low priority so the dash never slows an agent. None when it can't answer, and why goes to this service's log.
-    At most two run at once, and three of CORE_LIGHT beside them; the next waits its turn. That wait isn't counted against `timeout`.
+    At most two run at once, and three of CORE_LIGHT and a scoped progress.py beside them; the next waits its turn. That wait isn't counted against `timeout`.
     `within`: the seconds the wait and the script may take together."""
     f = HOME / "core" / script
     if not f.exists(): return None
-    t0, slots = time.time(), CORE_LIGHT_SLOTS if script in CORE_LIGHT else CORE_JSON_SLOTS
+    before, slots = core_how(script)
+    t0 = time.time()
     if slots.acquire(timeout=within):
         try:
             left = timeout if within is None else max(1, min(timeout, within - (time.time() - t0)))
-            r = subprocess.run(["nice", "-n", "15", sys.executable, "-I", str(f), *args], capture_output=True, text=True, timeout=left, cwd=str(HOME), env={**os.environ, "HOME": str(HOME)})
+            r = subprocess.run(["nice", "-n", "15", *before, sys.executable, "-I", str(f), *args], capture_output=True, text=True, timeout=left, cwd=str(HOME), env={**os.environ, "HOME": str(HOME)})
             if r.returncode == 0 and r.stdout.strip(): return json.loads(r.stdout)
             err = re.match(r"[\w.]*(?:Error|Exception|Interrupt)\b", (r.stderr.strip().splitlines() or [""])[-1])   # the error's name alone: its words can hold a chat's name
             why = f"exit {r.returncode}, {err[0] if err else 'no output' if not r.stdout.strip() else 'no error named'}"
@@ -896,7 +946,7 @@ def progress_state():
     """What /api/progress serves. The scoreboard comes from core/progress.py (a minute or more on a busy machine: cached stale, and
     kept on disk over a restart, so a page doesn't wait), with the last snapshots in ~/progress.jsonl as its trend; the rest is read straight from the ledgers."""
     now = time.time(); day = datetime.now(timezone.utc).date().isoformat()
-    board = core_json("progress.py", "progress", "--json")
+    board = core_json("progress.py", "progress", "--json", timeout=300)   # 27 s on a calm machine, 113 s at load 93 (2026-12-30); the page shows the kept copy meanwhile
     snaps = []
     try: snaps = [json.loads(l) for l in (HOME / "progress.jsonl").read_text(errors="replace").splitlines()[-48:] if l.strip()]
     except (OSError, ValueError): snaps = []
@@ -2720,6 +2770,12 @@ def drafts_in(thread, steps=False):
         if d or ran["steps"]: got.append({"name": r.get("name", f.stem), "draft": d, **({"steps": ran["steps"], "more": ran.get("more", 0)} if steps else {})})
     return [g for g in got if g["draft"] or g.get("steps")] if steps else [g for g in got if g["draft"]]
 
+def draft_gap(v):
+    """Seconds between two sends of a thread's drafts: 0.1 up to 5,000 characters, 0.6 at 30,000. None being written: at once."""
+    n = sum(len(g["draft"]["text"]) for g in v if g["draft"])
+    return max(0.1, n / 50000) if n else 0
+
+
 def person_stopped(r, stem):
     """A run record whose process is gone because the person stopped it (kill_run's record names the same pid)."""
     i = proc_info(r.get("pid"))
@@ -2757,6 +2813,8 @@ def live():
         })
     keep = {str(a["out"]) for a in agents}
     for k in [k for k in _activity if k not in keep]: del _activity[k]
+    with _calls_lock:
+        for k in [k for k in _calls if k not in keep]: del _calls[k]
     for k in set(_gone) - {(a["name"], a["pid"]) for a in agents}: _gone.pop(k, None)
     with _steps_lock:
         for k in [k for k in _steps if k not in keep]: del _steps[k]; _whats.pop(k, None); _summing.pop(k, None)
@@ -2983,16 +3041,15 @@ def projects():
 
 def snapshot():
     s = live()
-    posts = board()
-    by_id = {p.get("id"): p for p in posts}
     agents = s["agents"]
-    for a in agents: a["task"] = by_id.get(a["post"], {}).get("text", "")
+    wanted, tasks = {a["post"] for a in agents}, {}
     pending, usage, limit_until = s["pending"], s["usage"], s["limit_until"]
     logs = s["logins"]
 
     cut = time.time() - THREAD_HOURS * 3600
     threads = {}
-    for p in posts:
+    for p in board():
+        if p.get("id") in wanted: tasks[p.get("id")] = p.get("text", "")
         t = ts(p.get("at"))
         th = p.get("thread") or "(none)"
         d = threads.setdefault(th, {"thread": th, "n": 0, "recent": 0, "last": None, "who": set()})
@@ -3001,6 +3058,7 @@ def snapshot():
         d["who"].add(p.get("from") or "?")
         if t and (d["last"] is None or t >= d["last"]["t"]):
             d["last"] = {"t": t, "from": p.get("from"), "text": p.get("text", "")}
+    for a in agents: a["task"] = tasks.get(a["post"], "")
     running_threads = {a["thread"] for a in agents}
     active = [dict(d, who=sorted(d["who"])) for d in threads.values()
               if d["recent"] or d["thread"] in running_threads]
@@ -5080,11 +5138,12 @@ def _json_line(ln):
     except ValueError: return False
 
 
-def tail_json(path, offset, last=0, upto=None, gz=False, step=1 << 20):
+def tail_json(path, offset, last=0, upto=None, gz=False, step=1 << 20, line=None):
     """/api/board and /api/log's answer, '{"offset":..,"start":..,"items":[..]}', yielded a megabyte at a time (gzipped as it
     goes with gz=True); joined, the same bytes tail_lines gives. The whole board is 27 MB and every page load asks for all of
     it: built as one str, then its join, encoding and gzip, a request held ~5 copies at once, and concurrent loads left the
-    dash at its 2 GB cap swapping and the machine out of memory (2026-11-15). Streamed, a request holds about one step."""
+    dash at its 2 GB cap swapping and the machine out of memory (2026-11-15). Streamed, a request holds about one step.
+    line: what each line is sent as (short_line)."""
     z = zlib.compressobj(5, zlib.DEFLATED, 31) if gz else None
     pack = (lambda b: z.compress(b)) if z else (lambda b: b)
     try:
@@ -5116,6 +5175,7 @@ def tail_json(path, offset, last=0, upto=None, gz=False, step=1 << 20):
             try: blk.decode("utf-8")
             except UnicodeDecodeError: blk = blk.decode("utf-8", "replace").encode()
             lines = [ln for ln in blk.splitlines() if ln.strip() and _json_line(ln)]   # one torn line (a write cut off by a full disk, h4 2026-11-24) must not break the whole answer
+            if line: lines = [line(ln) for ln in lines]
             if lines:
                 yield pack((b"" if first else b",") + b",".join(lines)); first = False
         yield pack(b"]}")
@@ -5137,26 +5197,112 @@ def _part_tag(f, a, b):
         h.update(blk); a += len(blk)
     return h.hexdigest()
 
-def old_parts(path, upto):
+SHORT_DAYS = 21   # posts older than this go to the page with only the start of their text; core/oldtext.js reads the rest when it is needed
+SHORT_RULE = b"short 2 "   # another number when short_text changes: a browser keeps a part by its tag
+SHORT_HEAD, SHORT_LINE = 300, 600   # its start, and the most of its last line
+SHORT_WHOLE = {"person", "box", "hives", "h0", "h1", "autobox", "dash"}   # the person's own words, and the few that rules read across all chats
+SHORT_ASK = re.compile(r"for you\W*:|needs the person:|`(?:yes(?:, standing)?|withdraw standing):|@person|approve|withdr[ae]w|\d{8}T\d{6}Z-|heavy: `|^\W*(?:decided|changed|yes|done):", re.I)   # lines the page looks for in every chat: what waits on the person, what was decided
+
+def short_text(p):
+    """What the page first gets of an old post's text: its start, the lines that say what the person is asked or was told, and its last line. None: all of it."""
+    t = p.get("text")
+    if not isinstance(t, str) or len(t) <= SHORT_HEAD + 60 or p.get("from") in SHORT_WHOLE or p.get("via") or p.get("relay_of") or p.get("relay_by"): return None
+    if "```choose" in t or "My answers:" in t or "\u2713 Done" in t: return None
+    cut = SHORT_HEAD; i, e = t.rfind("\n", 0, cut) + 1, t.find("\n", cut); e = len(t) if e < 0 else e
+    if SHORT_ASK.search(t[i:e]): cut = e   # such a line is kept whole, the one the start ends in too
+    rest = [ln for ln in t[cut:].split("\n") if ln.strip()]
+    out = "\n".join([t[:cut], *(ln if SHORT_ASK.search(ln) else ln[:SHORT_LINE] for i, ln in enumerate(rest) if i == len(rest) - 1 or SHORT_ASK.search(ln))])
+    return out if len(out) < len(t) - 60 else None
+
+def short_line(ln):
+    p = json.loads(ln); t = short_text(p) if isinstance(p, dict) else None
+    return ln if t is None else json.dumps({**p, "text": t, "cut": 1}, ensure_ascii=False).encode("utf-8", "replace")
+
+def _short_tag(tag): return hashlib.blake2b(SHORT_RULE + tag.encode(), digest_size=20).hexdigest()
+
+def _part_old(f, a, b):
+    """Whether the part's last post is older than SHORT_DAYS. False when it can't be read."""
+    f.seek(max(a, b - (1 << 20))); ln = f.read(b - f.tell()).rstrip(b"\n").rpartition(b"\n")[2]
+    try: return datetime.fromisoformat(json.loads(ln)["at"]).timestamp() < time.time() - SHORT_DAYS * 86400
+    except (ValueError, KeyError, TypeError): return False
+
+OLD_WORDS, OLD_WORDS_ONE = {}, threading.Lock()   # (the file, where its old parts end, word) -> ids, the last 60; one look through the file at a time
+
+def old_words(path, words=(), thread=None, ids=()):
+    """The old posts a page may hold only the start of. words: {word: the ids of those with it in the part left out}. thread, ids: {id: whole text} of a chat's,
+    or of those. Reads the file through (60 MB: about 0.2 s) and keeps only the ids of words. Raises OSError when it can't be read."""
+    if not os.path.exists(path): return {w.lower(): [] for w in words}   # a new Hive has no board yet
+    with OLD_WORDS_ONE, open(path, "rb") as f:
+        parts = [(a, b) for a, b, _ in _part_edges(f, f.seek(0, 2)) if _part_old(f, a, b)]
+        if not words: return _old_find(f, parts, (), thread, set(ids))
+        at = (str(path), os.fstat(f.fileno()).st_ino, parts[-1][1] if parts else 0); words = [w.lower() for w in words]
+        if new := [w for w in words if (*at, w) not in OLD_WORDS]:
+            got = _old_find(f, parts, new, None, set())
+            for w in new: OLD_WORDS[(*at, w)] = got[w]
+        out = {w: OLD_WORDS[(*at, w)] for w in words}
+        for w in out: OLD_WORDS[(*at, w)] = OLD_WORDS.pop((*at, w))   # the newest last
+        while len(OLD_WORDS) > 60: del OLD_WORDS[next(iter(OLD_WORDS))]
+        return out
+
+def _old_find(f, parts, words, thread, ids):
+    found = {w: [] for w in words}
+    esc = lambda s: {json.dumps(s, ensure_ascii=a).encode("utf-8", "replace")[1:-1].lower() for a in (True, False)}   # both ways a line may hold it
+    keys = {b'"' + k + b'"' for k in esc(thread)} if thread is not None else set().union(*map(esc, words))
+    if thread == "(none)" or any(ord(c) > 127 for w in words for c in w): keys = set()   # what the page calls a post with no thread; "\u00c9" and "\u00e9" are one letter to a search, but not here: every line is parsed
+    for a, b in parts:
+        f.seek(a); blk = f.read(b - a); low = blk.lower() if keys else b""
+        if keys:
+            at = set()
+            for k in keys:
+                i = low.find(k)
+                while i >= 0:
+                    s = blk.rfind(b"\n", 0, i) + 1; at.add(s); e = blk.find(b"\n", i); i = low.find(k, e) if e >= 0 else -1
+            lines = (blk[s:blk.find(b"\n", s)] for s in sorted(at))
+        elif ids: lines = (ln for ln in blk.split(b"\n") if ln[8:20].decode("ascii", "replace") in ids)   # {"id": "<12>", as every line begins
+        else: lines = blk.split(b"\n")
+        for ln in lines:
+            try: p = json.loads(ln)
+            except ValueError: continue
+            if not isinstance(p, dict) or thread is not None and (p.get("thread") or "(none)") != thread or ids and p.get("id") not in ids: continue
+            t = short_text(p)
+            if t is None: continue
+            if not words: found[p.get("id")] = p["text"]; continue
+            whole, had = p["text"].lower(), t.lower()
+            for w in words:
+                if w in whole and w not in had: found[w].append(p.get("id"))
+    return found
+
+def _part_edges(f, end):
+    """[start, end, None] of each whole part of the open file f (old_parts)."""
+    out, a, k = [], 0, 1
+    while k * OLD_PART < end:
+        f.seek(k * OLD_PART - 1); b = f.tell(); k += 1   # from the byte before, so a line that starts right here begins the next part
+        while blk := f.read(65536):
+            nl = blk.find(b"\n")
+            if nl >= 0: b += nl + 1; break
+            b += len(blk)
+        else: break   # no newline after it yet
+        if b > end: break
+        if b > a: out.append([a, b, None]); a = b
+    return out
+
+def old_parts(path, upto, short=False):
     """[[from, upto, tag], ...]: the whole 8 MB parts of an append-only file before byte `upto`. Each starts and ends at a line's start, at places
     that don't move as the file grows, so a browser that kept a part by its tag never asks for it again. The rest, from the last part's end, is
     read as ever (/api/board?from=). Every page load sent the whole board, 28 MB gzipped, until 2026-12-24. Read afresh each time (95 MB: about
-    0.2 s, outside Python's lock); the packed copies of parts that are no longer in the file are deleted here."""
-    out, a, k = [], 0, 1
+    0.2 s, outside Python's lock); the packed copies of parts that are no longer in the file are deleted here.
+    short: a part of posts all older than SHORT_DAYS is named for its short form (old_part gives that one)."""
+    names = {}
     try:
         with open(path, "rb") as f:
-            end = f.seek(0, 2)
-            while k * OLD_PART < end:
-                f.seek(k * OLD_PART - 1); b = f.tell(); k += 1   # from the byte before, so a line that starts right here begins the next part
-                while blk := f.read(65536):
-                    nl = blk.find(b"\n")
-                    if nl >= 0: b += nl + 1; break
-                    b += len(blk)
-                else: break   # no newline after it yet
-                if b > end: break
-                if b > a: out.append([a, b, _part_tag(f, a, b)]); a = b
+            out = _part_edges(f, f.seek(0, 2))
+            for p in out:
+                p[2] = _part_tag(f, *p[:2]); names[p[2]] = 1
+                if (s := _short_tag(p[2])) and _part_old(f, *p[:2]):
+                    names[s] = 1   # a page opened before this was built still asks for the whole form: both packed copies stay
+                    if short: p[2] = s
     except OSError: return []
-    keep = {f"{Path(path).stem}-{t}.gz" for _, _, t in out}
+    keep = {f"{Path(path).stem}-{t}.gz" for t in names}
     for g in old_dir().glob(f"{Path(path).stem}-*.gz"):
         if g.name not in keep: g.unlink(missing_ok=True)
     return [p for p in out if p[1] <= upto]
@@ -5172,9 +5318,10 @@ def old_part(path, a, b, tag):
         except OSError: pass
         try:
             with open(path, "rb") as f:
-                if _part_tag(f, a, b) != tag: return None
+                is_ = _part_tag(f, a, b); short = tag == _short_tag(is_)
+                if is_ != tag and not short: return None
         except OSError: return None
-        body = b"".join(tail_json(path, a, upto=b, gz=True))
+        body = b"".join(tail_json(path, a, upto=b, gz=True, line=short_line if short else None))
         try:
             g.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             t = g.with_suffix(".tmp"); fd = os.open(t, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -5226,6 +5373,7 @@ LOCAL_ONLY = {"/api/access", "/api/settings", "/api/import", "/api/mcp-url", "/a
 GET_CAP["/api/tip"] = "read"
 GET_CAP["/api/orders/file"] = "logins"   # a packed order's own files (CartRun.file), checked again in do_GET
 GET_CAP["/api/old-parts"] = "read"
+GET_CAP["/api/old-text"] = GET_CAP["/api/old-words"] = "read"   # the board's own words, as /api/board
 GET_CAP["/api/sheets"] = "read"   # SheetIndex: the whiteboards here, for the Hive Board iPad app
 POST_CAP["/api/tip-dismiss"] = "post"
 POST_CAP["/api/away-dismiss"] = "post"
@@ -6431,8 +6579,8 @@ VOICE_WRAP = 'exec >"$HOME/.hive/voice-setup.log" 2>&1 </dev/null\necho $$ >"$HO
 VOICE_NO_RETRY = ("own-account", "wsl", "not-linux", "no-service")  # their own install's choice, or a place the build can't run: said, not offered
 
 def _voice_alive(pid):
-    """The build's shell is still running (not a zombie)."""
-    try: return pid > 0 and Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    """The build's shell is still running (not a zombie, and not another program that got its number after a restart)."""
+    try: return pid > 0 and b"voice-setup" in Path(f"/proc/{pid}/cmdline").read_bytes() and Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
     except (OSError, IndexError): return False
 
 def voice_view():
@@ -6473,7 +6621,18 @@ def voice_view():
     else: why = "older"
     return {**base, "state": "skipped", "why": why, "can_retry": why not in VOICE_NO_RETRY}
 
-def voice_retry():
+def voice_resume():
+    """At the app's start: run a voice build again that the machine went down on (a pid, no exit code, nothing running). Once: a build that takes
+    the machine down would do it at every start. A removed module stays removed, and before .hive-installed the install line does this itself."""
+    once = VOICE_DIR / "voice-resumed"
+    if once.exists() or not all((HOME / n).exists() for n in (".hive-installed", ".hive-voice-added", "modules/phone", "modules/voice")): return False
+    if not (VOICE_DIR / "voice-setup.pid").exists() or (VOICE_DIR / "voice-setup.rc").exists() or voice_view()["state"] != "failed": return False
+    once.touch()
+    try: voice_retry(auto=True)
+    except Exception as e: print(f"voice: couldn't start the cut-off build again: {e}", file=sys.stderr, flush=True); return False
+    return True
+
+def voice_retry(auto=False):
     """Try again / Set up voice: add the two modules if they are missing and run the build in the background. Never waits on it."""
     v = voice_view()
     if v["state"] == "ready": raise ValueError("voice calls already work")
@@ -6482,6 +6641,7 @@ def voice_retry():
         if not (HOME / "modules" / m).is_dir(): module_do("add", m)
     VOICE_DIR.mkdir(parents=True, exist_ok=True)
     for n in ("voice-setup.rc", "voice-setup.pid", "voice-skipped"): (VOICE_DIR / n).unlink(missing_ok=True)
+    if not auto: (VOICE_DIR / "voice-resumed").unlink(missing_ok=True)   # a build the person starts may be picked up once too
     (HOME / ".hive-voice-added").touch()
     _PHONE[0] = 0.0
     test = os.environ.get("HIVE_VOICE_CMD")
@@ -12308,8 +12468,10 @@ def serve(port):
                     at["inbox"] = t
                 if ths and t - at["drafts"] >= 0.1:
                     for th in ths:
-                        v = drafts_in(th, True) if full else []; sig = json.dumps(v, default=str, sort_keys=True)
-                        if sig != sent.get("d:" + th): out.setdefault("drafts", {})[th], sent["d:" + th] = v, sig
+                        v = drafts_in(th, True) if full else []
+                        if t - at.get("d:" + th, 0) < draft_gap(v): continue   # sent whole each time: a long one less often
+                        sig = json.dumps(v, default=str, sort_keys=True)
+                        if sig != sent.get("d:" + th): out.setdefault("drafts", {})[th], sent["d:" + th], at["d:" + th] = v, sig, t
                     at["drafts"] = t
                 if out:
                     yield b"data: " + json.dumps(out, default=str).encode() + b"\n\n"; at["ping"] = t
@@ -13193,7 +13355,13 @@ def serve(port):
                 v = machines_c.get(); self.send(json.dumps(v if self.route != "outside" or self.mode == "full" else MACHINES.limited(v)).encode(), J)
             elif u.path == "/api/old-parts":   # what of the board and the log a browser may keep (old_parts); it asks for the ones it lacks by ?part=<tag>
                 num = lambda k: int(v) if (v := (q.get(k) or [""])[0]).isdigit() else 0
-                self.send(json.dumps({"board": old_parts(BOARD, num("board")), "log": old_parts(LOG, num("log"))}).encode(), J)
+                self.send(json.dumps({"board": old_parts(BOARD, num("board"), q.get("short") == ["1"]), "log": old_parts(LOG, num("log"))}).encode(), J)
+            elif u.path in ("/api/old-text", "/api/old-words"):   # core/oldtext.js. old-text: the whole text of a chat's old posts, or of up to 200 by id: the page has only their start
+                ids = [i for i in (q.get("ids") or [""])[0].split(",") if re.fullmatch(r"[0-9a-f]{12}", i)][:200]; th = (q.get("thread") or [None])[0]
+                ws = [w[:200] for w in q.get("w") or [] if len(w.strip()) > 1][:40]   # old-words: words of a search: the ids of old posts with each in the text the page doesn't have
+                try: got = (old_words(BOARD, ws) if ws else {}) if u.path == "/api/old-words" else old_words(BOARD, thread=th, ids=ids) if th or ids else {}
+                except OSError: return self.send_error(503)
+                self.send(json.dumps(got, ensure_ascii=False).encode("utf-8", "replace"), J)
             elif u.path in ("/api/board", "/api/log"):
                 num = lambda k: int(v) if (v := (q.get(k) or [""])[0]).isdigit() else None
                 gz = "gzip" in self.headers.get("Accept-Encoding", "")
@@ -13613,6 +13781,7 @@ def serve(port):
     srv = quiet_hangups(TcpSrv(("127.0.0.1", port), H))  # loopback only: never opens the machine
     srv.daemon_threads = True
     cfg = web_cfg() or {}; sock = (cfg.get("outside") or {}).get("socket")
+    if port == int(cfg.get("port") or 8077): threading.Thread(target=voice_resume, daemon=True).start()  # a voice build the machine went down on
     if port == int(cfg.get("port") or 8077): threading.Thread(target=subagents_c.watch, daemon=True, name="helper-watch").start()   # a test copy on another port reads what this one notes
     # Only on this install's own port. A test copy on another port shares the home and so the config: it would take the tunnel's socket and leave it dead when it stopped (2026-11-03).
     if sock and port == int(cfg.get("port") or 8077): threading.Thread(target=serve_socket(Path(sock).expanduser(), H).serve_forever, daemon=True).start()
