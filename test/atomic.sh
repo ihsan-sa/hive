@@ -30,6 +30,9 @@ vm() { ssh $O -p 2222 "$1@127.0.0.1" "$2" </dev/null; }
 up() { local id=
   for _ in $(seq 200); do id=$(vm root 'read -r t _ < /proc/uptime; [ "${t%.*}" -ge 120 ] && cat /proc/sys/kernel/random/boot_id' 2>/dev/null) && [ -n "$id" ] && [ "$id" != "${1:-}" ] && return 0; sleep 4; done
   echo "FAILED the VM never stayed up"; vm root 'uptime; rpm-ostree status; findmnt /boot; systemctl --no-pager --failed; journalctl -b -p warning --no-pager | head -60'; tail -c 4000 "$W/serial.log"; exit 1; }
+# staged: is the unit that writes a staged install to disk at shutdown running; finalized: what it said in the boot before this one.
+staged() { vm root 'echo "before the restart: $(systemctl show -p Id -p ActiveState -p SubState ostree-finalize-staged.path ostree-finalize-staged.service boot.mount | tr "\n" " "); $(ls /run/ostree/staged-deployment 2>&1)"'; }
+finalized() { vm root 'rpm-ostree status | head -30; echo "-- the shutdown before this start:"; journalctl -b -1 --no-pager -u ostree-finalize-staged.service -u ostree-finalize-staged.path -u boot.mount -u boot.automount | tail -30; journalctl --list-boots --no-pager | tail -6'; }
 hide() { sed 's/\(http:[^ #?]*\)[#?][^ ]*/\1#(key)/g'; }
 up
 echo "starts of the VM so far: $(grep -ac 'Linux version' "$W/serial.log")"
@@ -40,10 +43,13 @@ scp $O -P 2222 "$rpm" root@127.0.0.1:/var/tmp/Hive-linux-x86_64.rpm && vm root '
 # An installer's PC has /boot in /etc/fstab, and then it stays mounted. bootc's to-disk writes no fstab, so systemd mounts /boot itself and unmounts it
 # after 2 minutes with nobody in it, and rpm-ostreed.service requires boot.mount: it was stopped at the end of an install in runs 52509826923 and
 # 52539702842. Here /boot is a folder of the one root partition, so an fstab line with that partition's UUID puts the whole disk at /boot (run 52677222629:
-# Bazzite didn't come back from a restart). Turn off only the unmounting.
+# Bazzite didn't come back from a restart). Turn off only the unmounting, and
+# restart to take it up: stopping boot.mount by hand in the running system came before a lost install on Bazzite (run 52685375557).
+b=$(vm root 'cat /proc/sys/kernel/random/boot_id')
 vm root 'echo "/boot in fstab: $(grep -cs "[[:space:]]/boot[[:space:]]" /etc/fstab)"; systemctl cat boot.automount boot.mount
 mkdir -p /etc/systemd/system/boot.automount.d; printf "[Automount]\nTimeoutIdleSec=0\n" > /etc/systemd/system/boot.automount.d/stay.conf; restorecon -R /etc/systemd/system/boot.automount.d
-systemctl daemon-reload; systemctl stop boot.automount boot.mount; systemctl start boot.automount; ls /boot; findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS /boot
+systemctl reboot'; up "$b"
+vm root 'ls /boot; findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS /boot
 sleep 150; echo "after 150 s idle: boot.mount $(systemctl is-active boot.mount), $(systemctl show -p TimeoutIdleUSec boot.automount)"
 [ "$(systemctl is-active boot.mount)" = active ] && [ -e /boot/loader ] && [ ! -e /boot/ostree/repo ]' && echo "ok $name /boot stays mounted" || { echo "FAILED $name /boot still unmounts itself, or is the wrong folder"; bad=1; }
 
@@ -62,8 +68,9 @@ vm root 'loginctl disable-linger line'
 echo "== 3. rpm-ostree install, a restart, and the app"
 b=$(vm root 'cat /proc/sys/kernel/random/boot_id')
 vm root 'cd /var/tmp; rpm-ostree install -y ./Hive-linux-x86_64.rpm 2>&1 | tail -15; exit ${PIPESTATUS[0]}' || { echo "FAILED $name rpm-ostree install"; exit 1; }
-vm root 'systemctl reboot'; up "$b"
+staged; vm root 'systemctl reboot'; up "$b"
 vm root 'echo "after the restart: $(rpm -q hive-app); $(ls -ld /opt/Hive); $(command -v hive-app)"'
+vm root 'rpm -q hive-app >/dev/null' || { echo "FAILED $name rpm-ostree: the install was gone after the restart, so nothing after this can be tested"; finalized; exit 1; }
 tar -C "$src" --exclude=./dist --exclude=./newer --exclude=./.git -cf - . | ssh $O -p 2222 root@127.0.0.1 'mkdir -p /var/src && tar -xf - -C /var/src && chmod -R a+rX /var/src
 mkdir -p /var/testnode && curl -fsSL https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz | tar -xJ -C /var/testnode --strip-components=1
 podman run -d --name x --network=host registry.fedoraproject.org/fedora:45 sh -c "dnf install -y -q xorg-x11-server-Xvfb >/dev/null 2>&1; exec Xvfb :99 -screen 0 1280x1024x24 -ac -listen tcp" >/dev/null
@@ -80,8 +87,8 @@ if [ -n "${3:-}" ]; then
   scp $O -P 2222 "$3" root@127.0.0.1:/var/tmp/newer.rpm; vm root 'cd /var/tmp; echo "/boot unmounts itself: $(systemctl show -p ActiveState -p TimeoutIdleUSec boot.automount | tr "\n" " "); rpm-ostreed needs: $(systemctl show -p Requires -p RequiresMountsFor rpm-ostreed.service | tr "\n" " ")"
     echo "a plain install: $(rpm-ostree install -y ./newer.rpm 2>&1 | tail -3)"; rpm-ostree install -y --uninstall hive-app ./newer.rpm > up.log 2>&1; tail -6 up.log
     if grep -q "Bus owner changed" up.log; then journalctl -b -n 60 --no-pager | grep -E "boot\.|/boot|rpm-ostreed.service"; fi'
-  vm root 'systemctl reboot'; up "$b"; v=$(vm root 'rpm -q hive-app'); want=$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}' "$3" 2>/dev/null)
-  if [ "$v" = "$want" ]; then echo "ok $name update: $v after the restart"; else echo "FAILED $name update: $v, not $want"; bad=1; fi
+  staged; vm root 'systemctl reboot'; up "$b"; v=$(vm root 'rpm -q hive-app'); want=$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}' "$3" 2>/dev/null)
+  if [ "$v" = "$want" ]; then echo "ok $name update: $v after the restart"; else echo "FAILED $name update: $v, not $want"; finalized; bad=1; fi
 fi
 
 echo "== 5. the install line without --this-account: a separate user, through sudo"
