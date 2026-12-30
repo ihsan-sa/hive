@@ -291,7 +291,8 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # HIVE_SETUP_CHECKIN=1 (or 0): the app's first-screen box "Tell Hive's makers how far setup gets" (projects/hive-app/SETUP-STARTED.md).
   $checkin = if ($env:HIVE_SETUP_CHECKIN -in '0', '1') { "HIVE_SETUP_CHECKIN=$($env:HIVE_SETUP_CHECKIN) " } else { '' }
   $appKey = if ("$env:HIVE_APP_KEY" -cmatch '\A[A-Za-z0-9_-]{87}\z') { "HIVE_APP_KEY=$($env:HIVE_APP_KEY) " } else { '' }
-  $getIt = 'f=$(mktemp) && curl -fsSL --retry 4 --retry-delay 10 ' + $site + '/install.sh -o "$f" && ' + $report + $checkin + $appKey + 'HIVE_USER=' + $hu + ' HIVE_HOST=windows HIVE_INSIDE=1 sh "$f"; c=$?; rm -f "$f"; exit $c'
+  # GitHub answers 429 when it has had too many downloads from one address. The connection is fine then, so the last line says to wait. --retry-max-time: a server that says "come back in an hour" is not waited for. curl then stops with exit code 0 and no file (seen with 8.18), so -s looks for the file.
+  $getIt = 'f=$(mktemp) && { code=$(curl -fsSL --retry 4 --retry-delay 10 --retry-max-time 300 -w "%{http_code}" ' + $site + '/install.sh -o "$f") && [ -s "$f" ] || { c=$?; [ "$code" != 429 ] || echo "hive: the download site is refusing downloads for now, because too many came at once. Wait a few minutes, then run the same line again"; rm -f "$f"; exit $c; }; } && ' + $report + $checkin + $appKey + 'HIVE_USER=' + $hu + ' HIVE_HOST=windows HIVE_INSIDE=1 sh "$f"; c=$?; rm -f "$f"; exit $c'
   $c = Invoke-InHive $getIt
   if ($c -eq 0) { Stage $null }
   if ($c -ne 0) { $ui.code = $c; Fail "The install inside the Hive system failed; the lines below say why. Fix that and run this again.$halfway"; return }
@@ -461,7 +462,7 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   function Stage([string]$Name, [string]$Why) { $ui.stage = $Name; $ui.why = $Why; $ui.code = 1 }
   function Send-Stop {
     if (-not $ui.stage) { return }
-    $url = if ($env:HIVE_SHARE_URL) { $env:HIVE_SHARE_URL } else { '<THIS-REPORTS>' }
+    $url = if ($env:HIVE_SHARE_URL) { $env:HIVE_SHARE_URL } else { 'https://hive-reports.ihsan.cc/v1/report' }
     if ($url -notlike 'http*') { return }
     if ($env:HIVE_REPORT -eq '0') { return }
     if ($ui.stage -eq 'vm-install' -and $env:HIVE_REPORT -eq '1') { return }
