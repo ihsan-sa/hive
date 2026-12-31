@@ -198,7 +198,7 @@ export default {
   "Each bar is its share of the total by tokens used then, so it's an estimate.": "各バーは、その時点のトークン使用量で合計を按分した値です。そのため推定値です。",
   "Cost: per 5m, split by tokens": "コスト:5分ごと、トークンで按分",
   "Sessions: grey ended, green running, red failed, amber at a limit": "セッション:灰色は終了、緑は実行中、赤は失敗、琥珀色は上限到達",
-  "Ticks: dark: it wrote, light: it was named": "目盛り:濃い色は本人の投稿、薄い色は名前を呼ばれた回",
+  "Ticks: tall: it wrote, short: it was named": "目盛り:長い線は本人の投稿、短い線は名前を呼ばれた回",
   "Recent steps": "最近のステップ",
   "tool calls and what it said, newest first": "ツール呼び出しと発言。新しい順",
   "Threads": "スレッド",

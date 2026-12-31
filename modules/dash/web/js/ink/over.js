@@ -10,7 +10,7 @@ import { button } from "../ui/kit.js";
 import { here, boxSideChat } from "../ui/sidechat.js";
 import { W } from "./grammar.js";
 import * as K from "./store.js";
-import { inkLayerSvg, agHit } from "./sheet.js";
+import { inkLayerSvg, agHit, keepGone } from "./sheet.js";
 import { outline, isLoop, bbox, snapShape, nearStroke } from "./draw.js";
 import { findIn, frameOf, zoomOf } from "./snap.js";
 import "./toolbar.js";   // the keys and the iPad row
@@ -124,7 +124,7 @@ function stop() {
   document.body.removeAttribute("data-ink-drawing");
   if (cur) clearTimeout(cur.holdT);
   const c = cur; cur = null; if (LIVE) LIVE.remove(); LIVE = null;
-  if (c && c.erase) unring();   // a lift takes it away; a pen hovering (or a mouse) brings it back on its next move
+  if (c && c.erase) { unring(); paint(); }   // a lift takes it away; a pen hovering (or a mouse) brings it back on its next move
   return c;
 }
 // The capture can go while the pen is still down (a redraw moved or replaced the chat; a5515 traced it 0-10 ms after the press, R-1202-a):
@@ -232,6 +232,7 @@ function draw() {
     if (!m || m.sig !== sig || m.svg.parentNode !== art) {
       const svg = inkLayerSvg(th, sid, r.H, { find: w => findIn(art, w, W / r.ar.width), play: true, z: r.z });
       svg.classList.add("ink-mark"); svg.dataset.sid = sid; svg.setAttribute("data-ext", "");
+      if (cur && cur.sid === sid && cur.th === th) keepGone(svg, cur);
       // inside its message, placed against the message: it scrolls with the page itself, so it can't trail behind a fast scroll
       // (it was a layer over the list, moved on each scroll event, and on an iPad it lagged; person, thread 112515205dbf)
       if (m && m.svg.parentNode === art) m.svg.replaceWith(svg); else { if (m) m.svg.remove(); art.append(svg); }
@@ -240,7 +241,13 @@ function draw() {
     Object.assign(m.svg.style, r.css);
     keep.add(sid);
   }
-  room(built);
+  // the message under the eraser keeps its room until the lift: a rubbed note counts for none, and the message shrank under the pen
+  const held = cur && cur.erase ? built.find(x => x.m === MARKS.get(cur.sid)) : null;
+  // so it is measured with the rubbed notes in (it still grows for a new one, and gets its room back when the list is rebuilt), and again at the lift
+  const back = held && cur.gone ? [...held.m.svg.querySelectorAll("g.ink-ag[data-erased]")].filter(g => cur.gone.has(g.dataset.id)) : [];
+  for (const g of back) g.removeAttribute("data-erased");
+  room(built); if (held) held.m.due = true;
+  for (const g of back) g.setAttribute("data-erased", "");
   for (const [sid, m] of MARKS) if (!keep.has(sid)) { m.svg.remove(); MARKS.delete(sid); }
   // under the pen, the pictures near the view load now, not when they scroll in: a stroke drawn beside one stays beside it
   if (K.TOOL.pen || K.TOOL.pencil) for (const img of b.querySelectorAll(".msg-thumb img[loading=lazy]")) {

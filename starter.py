@@ -2623,6 +2623,11 @@ def auth_find(c, st):
         st.setdefault("auth_told", {})[login] = {"since": time.time(), "creds": at, "told": False, "found": True}
         log(event="login_emptied", login=login)
 
+def login_waits(st, login):
+    """The runs a new sign-in on this account lets go on, as auth_back picks them. A run held by a pause or a limit has the account on it too, and a sign-in starts none of those
+    (the Inbox said "6 agents are waiting" for six paused runs, 2026-12-30)."""
+    return sum(r.get("login") == login and r.get("why") == "login" for r in st.get("resume", {}).values())
+
 def auth_watch(c, st):
     """The person's view of a rejected login: one plain post a few seconds after the first rejection, so its count takes in every agent
     stopped by it; and the moment its credentials change (signed in again), everything waiting on it goes, not at the next hourly try.
@@ -2637,12 +2642,13 @@ def auth_watch(c, st):
         if gone: a["creds"], a["gone"] = now, True   # signed out by hand is a changed file too, but not "Signed in again"
         elif now != a.get("creds") or a.get("gone") and signed_in(login):   # a Console sign-in leaves no credentials file
             auth_back(st, login); continue
+        if login in st.get("paused_logins", []): continue   # switched off by the person: nothing to sign in for until they switch it on
         if a.get("told"):  # still rejected: say it again once a day, or a Hive goes quiet unnoticed (2 outside Hives did, Nov 2026)
             every = c.get("auth_retell_s", AUTH_RETELL_S)
             if gone and a.get("found") and others(login, busy=True): continue   # signed out by hand with another account in use: said once is enough
             if every and time.time() - a.get("told_at", a.get("since", 0)) >= every:
                 a["told_at"] = time.time()
-                n = sum(r.get("login") == login for r in st.get("resume", {}).values())
+                n = login_waits(st, login)
                 days = max(1, round((time.time() - a.get("since", time.time())) / 86400))
                 post(f"Still signed out of Claude: account {account_name(login)} has been rejected for {days} day{'s' if days != 1 else ''}"
                      f"{f' and {n} agent' + (' is' if n == 1 else 's are') + ' waiting' if n else ''}. Settings > Accounts."
@@ -2657,7 +2663,7 @@ def auth_watch(c, st):
         if others(login):
             post(f"Sign in again to Claude: account {account_name(login)} {'is signed out' if gone else 'has expired'}. {'Agents use' if a.get('found') else 'Its agents moved to'} your other account. Settings > Accounts." + again + app_pointer(), ["person"])
         else:
-            n = sum(r.get("login") == login for r in st.get("resume", {}).values()) + len(st.get("pending", {}))
+            n = login_waits(st, login) + len(st.get("pending", {}))
             what = f": {n} agent{' is' if n == 1 else 's are'} waiting" if n or not a.get("found") else ". New agents wait until you do"   # as the app's own line has it
             post(f"Sign in again to Claude{what}. Settings > Accounts." + again + app_pointer(), ["person"])
 

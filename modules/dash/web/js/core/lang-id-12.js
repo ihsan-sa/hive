@@ -59,7 +59,7 @@ const SELF = {
   "Open the order": "Buka pesanan",
   "Open the shop": "Buka toko",
   "Open the ad": "Buka iklan",
-  "Open the app": "Buka aplikasi",
+  "Open the site": "Buka situs",
   "Orders come with the buy module (hive module add buy).": "Pesanan tersedia lewat modul buy (hive module add buy).",
   "1. Ask where, when and the budget.\n2. …": "1. Tanyakan ke mana, kapan, dan anggarannya.\n2. …",
   "800 units wide": "lebar 800 unit",

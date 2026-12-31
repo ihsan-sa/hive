@@ -3,7 +3,7 @@
 // folder you were in. Folders come from the Knowledge API (/api/kb/open, under the "files" right), so a project file is read
 // the way Knowledge reads it: redacted text, images as images, nothing run.
 import { h, tr, lit, join } from "../core/dom.js";
-import { S, can, said, jget, subscribe } from "../core/store.js";
+import { S, can, said, jget, subscribe, answered200 } from "../core/store.js";
 import { KB_API } from "../ui/kbapi.js";
 import { button, icon, fileTile, fileName } from "../ui/kit.js";
 import { FOLDER, DOCUMENT } from "../ui/filekind.js";
@@ -156,7 +156,7 @@ async function browse(box, path, open) {
     if (r.status === 404 && path !== top) return browse(box, top, open);   // the remembered folder went away
     if (r.status === 403) return box.replaceChildren(h("p", { class: "meta pf-none" }, "This sign-in can't read project files."));
     if (!r.ok) throw new Error(said(r.status));
-    d = await r.json();
+    d = await answered200(r);
   } catch (e) {
     return box.replaceChildren(h("p", { class: "meta pf-none" }, "Couldn't list this folder: " + (e && e.message || e)));
   }

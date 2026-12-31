@@ -3003,7 +3003,7 @@ function frame(ctx, c, pane) {
     return h("div", { class: "cm", "data-key": "comms", "data-top": noTop ? "hidden" : null, "data-in": c.arg ? "" : null, "data-home": c.home && !c.list ? "" : null, "data-list": c.list ? "" : null, "data-side": lookA() ? (laPinned() ? null : "float") : sideHid && c.arg ? "hidden" : null, style: `--cm-w:${sideW}px` },
       lookA() && !laPinned() ? h("div", { class: "la-edge", "data-key": "la-edge", "aria-hidden": "true", onclick: () => laDrawerOpen() && laDrawer(false) }) : null,   // on the phone, the dim behind the open drawer   // look A: the pointer at the left edge brings the sidebar out
       lookA() && !laPinned() ? sideBtn(" la-peekb") : null,
-      lookA() && laPhone() && c.home && !c.list && post ? h("a", { class: "btn la-newb", href: href("comms", "~new"), "data-kind": "icon", "data-key": "la-newb", "aria-label": "New chat", title: "New chat" }, icon("new")) : null,   // the phone's home: New chat at the top right (design p01f)
+      lookA() && laPhone() && c.home && c.arg !== "~new" && !c.list && post ? h("a", { class: "btn la-newb", href: href("comms", "~new"), "data-kind": "icon", "data-key": "la-newb", "aria-label": "New chat", title: "New chat" }, icon("new")) : null,   // the phone's home: New chat at the top right (design p01f); not on the new chat itself, where it led nowhere
       h("nav", { class: "cm-side", "aria-label": app() ? "Conversations" : "Threads" },
         h("div", { class: "cm-filters" },
           lookA() ? sideTop(ctx, sideBtn(" la-pinb")) : null,

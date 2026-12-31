@@ -3,7 +3,7 @@
 // Rules, as everywhere in the chat: a file's contents only ever become text nodes, or go to the browser through an element
 // pointed at /files/ (served sandboxed by dash.py). HTML runs only in a sandboxed frame. Nothing is fetched from elsewhere.
 import { h, tr, lit } from "../core/dom.js";
-import { said, S, can, post, jget, signInLapsed } from "../core/store.js";
+import { said, S, can, post, jget, signInLapsed, answered200 } from "../core/store.js";
 import { kindOf, fileHref, viewHref, isPage, isDesign, openPreview } from "../ui/preview.js";
 import { fileKind, kindIcon } from "../ui/filekind.js";
 import { parse } from "../core/router.js";
@@ -42,7 +42,7 @@ function pdfPages(it, signal) {
   const root = h("div", { class: "pv-pg pv-pdf", "data-paging": "" },
     h("p", { class: "pv-cut meta pdf-native" }, h("a", { href: src, target: "_blank", rel: "noopener" }, "Open in the browser's PDF viewer")), wrap);
   // Tried three times before the fallback: a PDF being written again (an agent updating it) can't be read for a moment (12011955).
-  const info = (n = 0) => fetch(src + q + "pdf=info", { cache: "no-store", signal }).then(r => r.ok ? r.json() : Promise.reject(new Error(said(r.status))))
+  const info = (n = 0) => fetch(src + q + "pdf=info", { cache: "no-store", signal }).then(r => r.ok ? answered200(r) : Promise.reject(new Error(said(r.status))))
     .catch(e => e && e.name === "AbortError" || n >= 2 ? Promise.reject(e) : new Promise(ok => setTimeout(ok, 1500 * (n + 1))).then(() => info(n + 1)));
   info().then(d => {
     const ps = (d && d.pages || []).filter(p => p[0] > 0 && p[1] > 0), v = d && typeof d.v === "string" ? "&v=" + encodeURIComponent(d.v) : "";
@@ -59,7 +59,7 @@ async function textOf(it, signal) {
   if (it.kb) {   // a project's file: the Knowledge API's redacted text, cut at 512 kB by the server
     const r = await fetch(KB_API + "open?path=" + encodeURIComponent(it.kb), { cache: "no-store", signal });
     if (!r.ok) throw Object.assign(new Error(r.status === 404 ? "it isn't there any more, or isn't shown" : r.status === 403 ? "this sign-in can't read project files" : said(r.status)), { status: r.status });
-    const d = await r.json();
+    const d = await answered200(r);
     if (d.type !== "md" && d.type !== "text") return { bin: true, t: "", all: "" };
     return { t: d.text || "", cut: !!d.truncated, all: d.truncated ? null : d.text || "", ver: d.version, editable: !!d.editable && !d.truncated && mayEdit(S.app) };
   }

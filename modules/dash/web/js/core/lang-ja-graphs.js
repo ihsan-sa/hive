@@ -22,7 +22,12 @@ export default {
   "Nothing is running on it.": "何も実行されていません。",
   "Couldn't check its jobs just now.": "いまジョブを確認できませんでした。",
   "No big jobs running": "大きなジョブは実行されていません",
+  "The computer is busy: programs wait for the disk. Agents may be slow.": "コンピューターがビジー状態です。プログラムがディスクを待っています。エージェントの動作が遅くなる可能性があります。",
+  "The computer is busy: more is running than it has cores for. Agents may be slow.": "コンピューターがビジー状態です。コアの数より多くのプログラムが動いています。エージェントの動作が遅くなる可能性があります。",
+  "The rest of the computer has room.": "コンピューターのほかの部分には余裕があります。",
+  "The GPU is busy.": "GPUがビジー状態です。",
   __patterns: [
+    [/^(\d+) jobs? waits? for (the GPU|the CPU|memory)\.$/, (_, n, w) => `${n} 件のジョブが${{ "the GPU": "GPU", "the CPU": "CPU", memory: "空きメモリ" }[w]}を待っています。`],
     [/^card (\d+)$/, "カード $1"],
     [/^answered (.+ ago|just now)$/, (_, a) => `${ago(a)}に応答`],
     [/^last answered (.+ ago|just now)$/, (_, a) => `最後の応答は${ago(a)}`],

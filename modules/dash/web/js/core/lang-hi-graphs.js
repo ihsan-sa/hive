@@ -22,7 +22,12 @@ export default {
   "Nothing is running on it.": "इस पर कुछ नहीं चल रहा है।",
   "Couldn't check its jobs just now.": "अभी इसके काम जाँचे नहीं जा सके।",
   "No big jobs running": "कोई बड़ा काम नहीं चल रहा",
+  "The computer is busy: programs wait for the disk. Agents may be slow.": "कंप्यूटर व्यस्त है: प्रोग्राम डिस्क का इंतज़ार कर रहे हैं। एजेंट धीमे हो सकते हैं।",
+  "The computer is busy: more is running than it has cores for. Agents may be slow.": "कंप्यूटर व्यस्त है: जितने कोर हैं, उससे ज़्यादा प्रोग्राम चल रहे हैं। एजेंट धीमे हो सकते हैं।",
+  "The rest of the computer has room.": "बाकी कंप्यूटर में गुंजाइश है।",
+  "The GPU is busy.": "GPU व्यस्त है।",
   __patterns: [
+    [/^(\d+) jobs? waits? for (the GPU|the CPU|memory)\.$/, (_, n, w) => `${n} काम ${{ "the GPU": "GPU", "the CPU": "CPU", memory: "खाली मेमोरी" }[w]} का इंतज़ार कर ${n === "1" ? "रहा है" : "रहे हैं"}।`],
     [/^card (\d+)$/, "कार्ड $1"],
     [/^answered (.+ ago|just now)$/, (_, a) => `${ago(a)} जवाब दिया`],
     [/^last answered (.+ ago|just now)$/, (_, a) => `पिछला जवाब ${ago(a)}`],

@@ -22,7 +22,12 @@ export default {
   "Nothing is running on it.": "Tidak ada yang berjalan di sini.",
   "Couldn't check its jobs just now.": "Pekerjaannya tidak bisa diperiksa saat ini.",
   "No big jobs running": "Tidak ada pekerjaan besar yang berjalan",
+  "The computer is busy: programs wait for the disk. Agents may be slow.": "Komputer sibuk: ada program yang menunggu disk. Agen mungkin lambat.",
+  "The computer is busy: more is running than it has cores for. Agents may be slow.": "Komputer sibuk: program yang berjalan lebih banyak daripada jumlah intinya. Agen mungkin lambat.",
+  "The rest of the computer has room.": "Bagian lain komputer masih lega.",
+  "The GPU is busy.": "GPU sibuk.",
   __patterns: [
+    [/^(\d+) jobs? waits? for (the GPU|the CPU|memory)\.$/, (_, n, w) => `${n} pekerjaan menunggu ${{ "the GPU": "GPU", "the CPU": "CPU", memory: "memori bebas" }[w]}.`],
     [/^card (\d+)$/, "kartu $1"],
     [/^answered (.+ ago|just now)$/, (_, a) => `menjawab ${ago(a)}`],
     [/^last answered (.+ ago|just now)$/, (_, a) => `terakhir menjawab ${ago(a)}`],

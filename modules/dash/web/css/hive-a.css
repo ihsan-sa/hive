@@ -163,7 +163,7 @@ html[data-look=a] .la-hive .hv-more{font-size:13px;color:var(--ink-2)}
 html[data-look=a] .la-hive[data-tab=machine] .hv-body{gap:40px}
 html[data-look=a] .la-hive .hv-facts{display:grid;grid-template-columns:fit-content(50%) minmax(0,1fr);column-gap:16px;margin:0;font-size:15px}
 html[data-look=a] .la-hive .hv-facts dt{min-width:104px;overflow-wrap:anywhere;min-height:32px;line-height:32px;color:var(--ink-3)}
-html[data-look=a] .la-hive .hv-facts dd{margin:0;line-height:32px;color:var(--ink)}
+html[data-look=a] .la-hive .hv-facts dd{margin:0;line-height:32px;color:var(--ink);text-wrap:balance}   /* a value that needs two lines never leaves one word alone */
 html[data-look=a] .la-hive .hv-root{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 html[data-look=a] .la-hive .hv-root li{display:grid;grid-template-columns:12px minmax(0,1fr) 160px 140px;column-gap:16px;align-items:center;min-height:36px;font-size:14px}
 html[data-look=a] .la-hive .hv-umark{width:8px;height:8px;justify-self:center;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--quiet)}
@@ -273,6 +273,8 @@ html[data-look=a] .la-hive .hv-owed .hv-line{min-width:0;overflow:hidden;text-ov
 html[data-look=a] .la-hive .hv-askt{color:var(--ink);text-decoration:none}
 html[data-look=a] .la-hive a.hv-askt:hover{text-decoration:underline}
 html[data-look=a] .la-hive .hv-fig b a{color:inherit}
+html[data-look=a] .la-hive .hv-fig:has(>b>a){position:relative}   /* a figure that is a link: the whole figure takes the tap, or a finger has only the digit */
+html[data-look=a] .la-hive .hv-fig>b>a::after{content:"";position:absolute;inset:0}
 html[data-look=a] .la-hive[data-tab=history] .hv-sec > .hv-figs{margin-bottom:6px}
 @media (max-width:700px){
   html[data-look=a] .la-hive .hv-answer{font-size:16px}

@@ -2736,23 +2736,26 @@ def heavy_jobs(t=None):
 
 
 def signin_waiting(st):
-    """Claude accounts whose login has expired, with what waits on each (the starter's own count, auth_watch)."""
-    c, out = jload(HOME / "core" / "config.json", {}) or {}, []
-    held = st.get("limits") or {}
+    """Claude accounts whose login has expired, with what waits on each, counted as the starter's own notices do (auth_watch): the runs that sign-in lets go on, and the queued ones when
+    no other account can take them. One the person switched off isn't asked for."""
+    c, out, off = jload(HOME / "core" / "config.json", {}) or {}, [], paused_logins()
+    held, told, queued = st.get("limits") or {}, st.get("auth_told") or {}, len(st.get("pending") or {})
     every = [str(Path(l).expanduser()) for l in c.get("logins") or []]
     names = {str(Path(k).expanduser()): v for k, v in (c.get("login_names") or {}).items()}
-    for login, a in (st.get("auth_told") or {}).items():
+    for login, a in told.items():
         try: creds = (Path(login) / ".credentials.json").stat().st_mtime   # as the starter's creds_stamp
         except OSError: creds = None
-        if login not in every or creds != a.get("creds", creds): continue   # an account taken away, or signed in again since (the starter drops that one at its next beat)
-        other = any(l != login and time.time() >= held.get(l, 0) for l in every)
-        n = sum(r.get("login") == login for r in (st.get("resume") or {}).values()) + (0 if other else len(st.get("pending") or {}))
+        if login not in every or login in off or creds != a.get("creds", creds): continue   # an account taken away, or signed in again since (the starter drops that one at its next beat)
+        other = any(l != login and l not in told and l not in off and time.time() >= held.get(l, 0) for l in every)
+        n = sum(r.get("login") == login and r.get("why") == "login" for r in (st.get("resume") or {}).values()) + (0 if other else queued)
+        if not other: queued = 0   # the same runs wait for either account: once, since the page adds the rows up
         out.append({"name": names.get(login) or Path(login).name.removeprefix(".claude-").lstrip("."), "agents": n, "other": other})
     return out
 
 def limit_hold(st):
-    """When the starter's holds end, with every Claude account held by a limit a run hit (an expired login is told apart: signin_waiting)."""
-    every = [str(Path(l).expanduser()) for l in (jload(HOME / "core" / "config.json", {}) or {}).get("logins") or []]
+    """When the starter's holds end, with every Claude account held by a limit a run hit (an expired login is told apart: signin_waiting). One the person switched off takes no runs, so it doesn't count here."""
+    off = paused_logins()
+    every = [p for p in (str(Path(l).expanduser()) for l in (jload(HOME / "core" / "config.json", {}) or {}).get("logins") or []) if p not in off]
     held = [(st.get("limits") or {}).get(l, 0) for l in every]
     return min(held) if held and min(held) > time.time() and not any(l in every for l in st.get("auth_told") or {}) else None
 

@@ -131,7 +131,9 @@ const mdBody = (text, from) => linkPaths(markdown(text, null, null, { anchors: t
 const isGuide = d => d.type === "text" && !d.truncated && /\.guide\.json$/i.test(d.path) && can("files");
 const viewsOf = d => isGuide(d) ? [["", "Guide"], ["src", "Text"], ...(d.editable && mayEdit(S.app) ? [["edit", "Edit"]] : [])] : d.type === "md" ? [["", "Page"], ["text", "Text"], ["src", "Source"], ...(d.editable && mayEdit(S.app) ? [["edit", "Edit"]] : [])]
   : d.type === "text" ? [["", "Text"], ...(d.editable && mayEdit(S.app) ? [["edit", "Edit"]] : [])] : [];
-const viewOf = d => { const v = K.view.path === d.path ? K.view.v : ""; return viewsOf(d).some(([k]) => k === v) ? v : ""; };
+// A note nobody has picked a view for opens as text on a phone, as in the side panel (ui/preview.js modeOf): a Letter page at 390 px has letters 6 px high.
+const PHONE = matchMedia("(max-width:700px)");
+const viewOf = d => { const v = K.view.path === d.path ? K.view.v : null; return viewsOf(d).some(([k]) => k === v) ? v : PHONE.matches && d.type === "md" ? "text" : ""; };
 const edOf = () => { const n = K.memo.node; return n && n._kbed ? n._kbed._ed : null; };
 const leaveEd = () => { const ed = edOf(); return !ed || !ed.dirty() || confirm("Your edits aren't saved. Leave them?"); };
 // Built later (a module to load): an empty holder now, filled when it's ready.
@@ -498,7 +500,7 @@ export default {
     const main = h("div", { class: "kb-main", "data-key": "main" }, editing ? null : box,
       editing ? h("div", { class: "kb-note" }, editor(ctx))
         : K.q.trim().length >= 2 && K.qPath === path ? resultsView()
-        : !path ? h("div", { class: "kb-note", "data-key": "home" }, h("header", { class: "kb-h kb-home-h" }, h("h1", { class: "kb-t" }, "Memory"), h("p", { class: "meta" }, "What the Hive has written down and built. Read-only, except project plans."), lookA() ? shelves() : null),
+        : !path ? h("div", { class: "kb-note", "data-key": "home" }, h("header", { class: "kb-h kb-home-h" }, h("h1", { class: "kb-t" }, "Memory"), h("p", { class: "meta" }, "What the Hive has written down and built."), lookA() ? shelves() : null),
           kbChat(ctx), homeSections(ctx))
         : K.failed.has(path) ? h("div", { class: "kb-note", "data-key": "gone" }, h("a", { class: "btn kb-back", href: open(parent(path)), "data-kind": "quiet", "data-size": "s" }, icon("chevron-left"), parent(path).split("/").pop() || "Memory"), empty(K.failed.get(path) === "404" ? `~/${path} isn't here, or isn't shown here. Dotfiles and anything named like a key stay hidden.` : `Couldn't read ~/${path}.`, { kind: K.failed.get(path) === "404" ? "empty" : "error" }))
         : !d ? h("div", { class: "kb-none", "data-key": "wait" }, empty("Reading…", { kind: "loading" }))

@@ -380,11 +380,11 @@ def projects():
     left: folders not looked into yet. They are read one at a time in the background while someone keeps asking."""
     fams = families(); known = _summary(); out = []; stale = []
     for n, f in fams.items():
-        t = max(((D._touched("projects/" + c) or [(0,)])[-1][0] for c in f["trees"]), default=0); k = known.get(n)
+        t = max((max((D._touched("projects/" + c) or [(0,)])[-1][0], _STIR["at"].get(c, 0)) for c in f["trees"]), default=0); t = max(t, _STIR["new"].get(n, 0)); k = known.get(n)
         if not k: stale.append((-t, n)); continue
         if (t > k["read"] or k["read"] > time.time() + 60) and abs(time.time() - k["read"]) > 120: stale.append((-t, n))   # edited since: read again, and shown as it was meanwhile
         if k["n"]: out.append({"project": n, "title": title(n), "copies": len(f["trees"]), **{x: k[x] for x in ("n", "t", "newest")}})
-    _WANT.update(t=time.monotonic(), names=[n for _, n in sorted(stale)])
+    _stir(); _WANT.update(t=time.monotonic(), names=[n for _, n in sorted(stale)])
     if stale and not _WANT["on"]:
         _WANT["on"] = True; threading.Thread(target=_reader, daemon=True).start()
     return {"projects": sorted(out, key=lambda p: -p["t"]), "left": sum(n not in known for _, n in stale)}
@@ -398,10 +398,10 @@ def _reader():
         while time.monotonic() - _WANT["t"] < 60:
             n = next((n for n in _WANT["names"] if n not in done), None)
             if n is None: break
-            done.add(n)
+            done.add(n); began = time.time()
             try: read(n)
             except chipfile.Busy: pass   # somebody's page is having it read
-            except Exception: _sum_up(n, [])   # a folder that can't be read has no design to show; it is tried again after its next edit
+            except Exception: _sum_up(n, [], began)   # a folder that can't be read has no design to show; it is tried again after its next edit
     finally: _WANT["on"] = False
 
 
@@ -413,11 +413,11 @@ def _summary():
         return dict(_SUM)
 
 
-def _sum_up(name, ds):
-    """Keeps what the list of projects says about one."""
+def _sum_up(name, ds, began):
+    """Keeps what the list of projects says about one. began: when that read started, since what changed while it ran may not be in it."""
     _summary(); n = {}
     for d in ds: n[d["kind"]] = n.get(d["kind"], 0) + 1
-    v = {"n": n, "t": ds[0]["t"] if ds else 0, "newest": {k: ds[0][k] for k in ("kind", "name", "path", "ref", "merged", "t", "main") if k in ds[0]} if ds else None, "read": time.time()}
+    v = {"n": n, "t": ds[0]["t"] if ds else 0, "newest": {k: ds[0][k] for k in ("kind", "name", "path", "ref", "merged", "t", "main") if k in ds[0]} if ds else None, "read": began}
     with _L:
         same = {k: x for k, x in (_SUM.get(name) or {}).items() if k != "read"} == {k: x for k, x in v.items() if k != "read"}; _SUM[name] = v
         if same and time.monotonic() - _WANT["saved"] < 600: return
@@ -568,15 +568,21 @@ def _part_of(p):
     return "/".join(ps), next((i for i, e in enumerate((D.KICAD, MODEL, CHIP)) if n.endswith(e)), 3)
 
 
-def _left(name, fam, copies):
-    """{copy: [files git doesn't know]} of the copies nobody has worked in lately, as last asked. What is due is asked again behind the page (_ask_left)."""
+def _kept(name):
+    """What git said last about each copy nobody works in, from memory or else from disk."""
     with _L: kept = _LEFT.get(name)
     if kept is None:
         try: kept = {n: v for n, v in json.loads(_list(name, LEFT).read_text()).items() if isinstance(v["t"], (int, float)) and isinstance(v["at"], str) and isinstance(v["files"], list) and all(isinstance(p, str) for p in v["files"])}
         except (OSError, ValueError, KeyError, TypeError, AttributeError): kept = {}
         with _L: _LEFT[name] = kept
+    return kept
+
+
+def _left(name, fam, copies):
+    """{copy: [files git doesn't know]} of the copies nobody has worked in lately, as last asked. What is due is asked again behind the page (_ask_left)."""
+    kept = _kept(name)
     now = time.time(); at = {n: w for n in copies if (w := _worked(n, fam["trees"][n])) <= now - RECENT}
-    due = [n for n, w in at.items() if n not in kept or kept[n]["at"] != str(fam["trees"][n]) or not max(w, now - DAY) < kept[n]["t"] <= now]
+    due = [n for n, w in at.items() if n not in kept or kept[n]["at"] != str(fam["trees"][n]) or not max(w, now - DAY, 0 if kept[n].get("no") else _STIR["at"].get(n, 0)) < kept[n]["t"] <= now]
     with _L: go = bool(due) and name not in _ASKING; go and _ASKING.add(name)
     if go:
         try: threading.Thread(target=_ask_left, args=(name, fam, due), daemon=True).start()
@@ -594,13 +600,58 @@ def _ask_left(name, fam, due):
                 t, at = time.time(), str(fam["trees"][n])
                 try: got[n] = {"t": t, "at": at, "files": _unknown(fam["trees"][n])}
                 except TROUBLE:   # what it said before stands, and it is asked again in an hour. After three the other projects get their turn: the next read asks the rest.
-                    was = _LEFT.get(name, {}).get(n, {}); got[n] = {"t": t - DAY + 3600, "at": at, "files": was["files"] if was.get("at") == at else []}; bad += 1
+                    was = _LEFT.get(name, {}).get(n, {}); got[n] = {"t": t - DAY + 3600, "at": at, "files": was["files"] if was.get("at") == at else [], "no": 1}; bad += 1
                     if bad == 3: break
-            with _L: kept = _LEFT[name] = {n: v for n, v in {**_LEFT.get(name, {}), **got}.items() if n in fam["trees"]}
+            with _L:
+                if any(v["files"] != _LEFT.get(name, {}).get(n, {}).get("files", []) for n, v in got.items()): _STIR["new"][name] = time.time()   # the list of projects has it read again
+                kept = _LEFT[name] = {n: v for n, v in {**_LEFT.get(name, {}), **got}.items() if n in fam["trees"]}
             try: LEFT.mkdir(parents=True, exist_ok=True); f = _list(name, LEFT); tmp = f.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp"); tmp.write_text(json.dumps(kept)); tmp.replace(f)
             except OSError: pass
     finally:
         with _L: _ASKING.discard(name)
+
+
+# A board drawn by a script is in no log of edits, so its copy still counts as one nobody works in, and the board would show a day later. The folders say it sooner:
+# one changes when a file is put in it. Git is asked again after such a change. The folders are looked at every five minutes, so one that keeps changing has git asked no more often than that.
+# Not found this way: a board put in an old folder that never held a design. The daily question to git finds it.
+_STIR = {"t": LONG, "on": False, "at": {}, "new": {}}   # at: {copy: when a folder that holds one of its designs, or one above it, or a new one in those, last changed}; new: {project: when it has to be read again: _ask_left found other files, or git failed there an hour ago}
+def _stir():
+    """Has those folders looked at behind the page, at most every five minutes."""
+    with _L:
+        if _STIR["on"] or time.monotonic() - _STIR["t"] < 300: return
+        _STIR["on"] = True
+    try: threading.Thread(target=_stirred, daemon=True).start()
+    except RuntimeError: _STIR["on"] = False
+
+
+def _stirred():
+    try:
+        at = {}
+        for name, fam in families().items():
+            try: _stirred_in(name, fam, at)
+            except Exception: pass   # never read (its first read asks), or its list can't be used: the others still get their turn
+        _STIR["at"] = at
+    finally: _STIR.update(on=False, t=time.monotonic())
+
+
+def _stirred_in(name, fam, at):
+    c = _OUT.get(name); r = c[1] if c else json.loads(_list(name).read_text())["list"]; ds = set(); kept = None
+    for p in {*r["folds"], *(p for d in r["designs"] for p in (d["main"], *d["files"]))}:
+        while (p := p.rpartition("/")[0]) and p not in ds: ds.add(p)
+    for n, tree in fam["trees"].items():
+        if _worked(n, tree) > time.time() - RECENT: continue
+        todo = [(tree / d, 0) for d in ds]; more = 300; day = time.time() - DAY
+        while todo:
+            d, deep = todo.pop()
+            try:
+                t = os.stat(d).st_mtime; at[n] = max(at.get(n, 0), min(t, time.time()))
+                if t < day or deep == 3 or more <= 0: continue   # git has been asked since
+                new = [Path(e.path) for e in os.scandir(d) if e.is_dir(follow_symlinks=False) and not e.name.startswith(".") and e.name != "node_modules" and str(Path(e.path).relative_to(tree)) not in ds]   # a design may be on its way in one of these
+                todo += [(e, deep + 1) for e in new[:more]]; more -= len(new)
+            except OSError: pass   # this copy hasn't got that folder
+        if at.get(n, 0) > day:   # git failed after that change, and the hour is over
+            if kept is None: kept = _kept(name)
+            if n in kept and kept[n].get("no") and kept[n]["t"] <= day: _STIR["new"][name] = time.time()
 
 
 def _runs(tree):
@@ -892,7 +943,7 @@ def read(name):
         if not all(p.is_dir() for p in fam["trees"].values()):   # a copy was deleted since the folders were looked through
             fam = families(fresh=True).get(name)
             if not fam: raise D.Gone("no such project")
-        repo = bool(fam["repos"]); trees = fam["trees"]; src, mg, idx, blobs, merged, lost, paths, alone = _gather(fam)
+        began = time.time(); repo = bool(fam["repos"]); trees = fam["trees"]; src, mg, idx, blobs, merged, lost, paths, alone = _gather(fam)
         paths = {p for p in paths if D.ALLOWED(("projects", *p.split("/")))}   # before they are grouped: a design's own files aren't named after a hidden one
         out, tries, way, folds, whole, chips = [], {}, {}, {}, {}, {}; found = group(sorted(paths), _names(fam, src, merged, idx)); later = {x["of"]: x for x in found if x["fold"] and x.get("latest")}
         alone = {p for p in alone if D.ALLOWED(("projects", *p.split("/")))}; mixed = group(sorted(paths | alone)) if alone else []; called = {x["main"]: x for x in mixed}; again = {x["main"] for x in mixed if x["fold"] and (not x["main"].endswith("_pcb") or str(x.get("of")).endswith("_pcb"))}   # a try at a committed design (route_finish/) is no design of its own; the first layout of one is
@@ -921,7 +972,7 @@ def read(name):
             if xs and (n := _next(name, d, xs, src, merged, idx, blobs, mg, fam)): d["next"] = n
         r = {"project": name, "title": title(name), "designs": sorted(out, key=lambda d: -d["t"]), "loose": tries.get(None, 0), "copies": len(src), "merged": mg[0] if mg else None, "repo": repo, "at": time.time(), "folds": folds, "left": sorted(lost)}   # left: what couldn't be read, so may hold a newer version
         with _L: _OUT[name] = (time.monotonic(), r)
-        _sum_up(name, r["designs"]); _put_by(name, fam, r); return r
+        _sum_up(name, r["designs"], began); _put_by(name, fam, r); return r
     finally: lk.release()
 
 

@@ -2,7 +2,7 @@
 """Walls: what an agent could not open, read or do for want of a tool, a key, a login or a page. Three parts:
 
   note()      the inbox hook calls it after each command. When the output shows a wall somebody has already found the way through, the
-              agent is told that way at once, one time per run and wall. The walls are rules in RULES (~/kb/walls.md), outside core.
+              agent is told that way at once, one time per run and wall. A page its web-fetch helper couldn't read is told to the agent itself. The walls are rules in RULES (~/kb/walls.md), outside core.
   hive keys     the saved keys by NAME, with what each opens and how to use it (~/kb/saved-keys.md). It never opens a key file.
   hive wall     files a wall nobody has the way through yet as an open ask with no owner (asks.jsonl, kind leftover), so `hive asks check`
               puts it in front of the keeper. The same missing thing filed again is added to the open entry.
@@ -81,21 +81,59 @@ def text_of(payload):
     return "\n".join(out)
 
 
+READER = "web-fetch"   # the helper that reads a page for an agent. It has no shell, so a way through is no use to it
+
+
+def owed_file(name, run):
+    return STATE / "walls-owed" / f"{name}-{re.sub(r'[^0-9A-Za-z]', '', str(run))}"
+
+
+def owe(name, run, url, hits):
+    """The page helper hit these walls: keep them for the agent that started it, which can run the way through."""
+    f = owed_file(name, run); f.parent.mkdir(parents=True, exist_ok=True)
+    with f.open("a") as fh: fh.write("".join(json.dumps({"url": url, "rule": r["id"], "say": way}) + "\n" for r, way in hits))
+
+
+def take_owed(name, run):
+    """{(rule, way): [pages]} the page helper couldn't read, each page told once a run."""
+    f = owed_file(name, run)
+    if not f.exists(): return {}
+    mine = f.with_name(f"{f.name}.{os.getpid()}")
+    try: f.rename(mine)   # two calls ending together: one takes it
+    except OSError: return {}
+    rows = [json.loads(l) for l in mine.read_text().splitlines()]; mine.unlink()
+    told = f.with_name(f.name + ".told"); old = set(told.read_text().split("\n")) if told.exists() else set()
+    out = {}
+    for d in rows:
+        if d["url"] in old: continue
+        old.add(d["url"]); out.setdefault((d["rule"], d["say"]), []).append(d["url"])
+    told.write_text("\n".join(old))
+    return out
+
+
 def note(name, run, payload):
-    """The way through a known wall this command just hit, once per run and rule. "" otherwise."""
+    """The way through a known wall this command just hit, once per run and rule. "" otherwise. A page the web-fetch helper couldn't
+    read is told to the agent that started the helper, at its next tool call, by address."""
     try:
-        if not name or payload.get("tool_name") not in ("Bash", "WebFetch"): return ""
+        if not name: return ""
+        tool, helper = payload.get("tool_name"), payload.get("agent_id")
         ti = payload.get("tool_input") or {}
-        cmd = str(ti.get("command") or ("WebFetch " + str(ti.get("url") or "")))
+        cmd = str(ti.get("command") or "") if tool == "Bash" else "WebFetch " + str(ti.get("url") or "") if tool == "WebFetch" else ""
         if re.search(r"\bh2 (?:post|wall)\b", cmd): return ""   # never ride on a post: its own notes matter more
-        say = []
-        for r, way in find(cmd, text_of(payload)):
+        hits = find(cmd, text_of(payload)) if cmd else []
+        if helper and payload.get("agent_type") == READER:
+            if hits: owe(name, run, str(ti.get("url") or ""), hits)
+            return ""
+        say, told = [], []
+        for r, way in hits:
             mark = STATE / "walls-seen" / f"{name}-{re.sub(r'[^0-9A-Za-z]', '', str(run))}-{re.sub(r'[^0-9A-Za-z-]', '', r['id'])}"
             if mark.exists(): continue
             mark.parent.mkdir(parents=True, exist_ok=True); mark.touch()
-            with (STATE / "walls.jsonl").open("a") as f: f.write(json.dumps({"at": time.time(), "name": name, "rule": r["id"]}) + "\n")
-            say.append(way)
+            told.append(r["id"]); say.append(way)
+        for (rule, way), urls in ({} if helper else take_owed(name, run)).items():
+            told.append(rule); say.append("your page helper couldn't read " + ", ".join(urls[:5]) + (f" and {len(urls) - 5} more" if len(urls) > 5 else "") + ". " + way)
         if not say: return ""
+        with (STATE / "walls.jsonl").open("a") as f: f.write("".join(json.dumps({"at": time.time(), "name": name, "rule": i}) + "\n" for i in told))
         return "Others hit this wall before you, and there is a way through: " + "\n".join(say) + "\nIf it doesn't work, file it: hive wall \"THING\" \"what you needed it for\". Don't leave it out silently."
     except Exception: return ""
 

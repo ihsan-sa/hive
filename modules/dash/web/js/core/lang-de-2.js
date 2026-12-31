@@ -188,7 +188,7 @@ export default {
   "Each bar is its share of the total by tokens used then, so it's an estimate.": "Jeder Balken ist sein Anteil am Gesamten nach den damals verbrauchten Tokens, also eine Schätzung.",
   "Cost: per 5m, split by tokens": "Kosten: je 5 Min., nach Tokens aufgeteilt",
   "Sessions: grey ended, green running, red failed, amber at a limit": "Sitzungen: grau beendet, grün laufend, rot fehlgeschlagen, bernsteinfarben an einem Limit",
-  "Ticks: dark: it wrote, light: it was named": "Markierungen: dunkel: hat geschrieben, hell: wurde genannt",
+  "Ticks: tall: it wrote, short: it was named": "Markierungen: lang: hat geschrieben, kurz: wurde genannt",
   "Recent steps": "Letzte Schritte",
   "tool calls and what it said, newest first": "Tool-Aufrufe und was er gesagt hat, das Neueste zuerst",
   "Threads": "Unterhaltungen",

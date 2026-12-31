@@ -68,7 +68,7 @@ export default chatPlace("modules", {
 });
 
 // A module's about is a paragraph; the row shows its first sentence, without code marks.
-const firstLine = t => { const s = String(t || "").replace(/`/g, ""); const m = s.match(/^.*?[.!?](?=\s|$)/); return (m ? m[0] : s).slice(0, 110); };
+const firstLine = t => { const s = String(t || "").replace(/`/g, ""); const m = s.match(/^.*?[.!?](?=\s|$)/); return m ? m[0] : s; };
 
 // ---- #modules/tools: the catalog ----
 // A row's state: [statusLabel key, words, hover]. Rows that work sort first in their group, then the ones that need a look, then the rest.

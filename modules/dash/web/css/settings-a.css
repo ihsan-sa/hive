@@ -73,6 +73,7 @@ html[data-look=a] .sa [data-key=memory] li .btn:focus-visible{box-shadow:var(--r
 /* the logins and their week */
 html[data-look=a] .sa .sa-acct{display:grid;gap:6px;padding:10px 0}
 html[data-look=a] .sa .sa-acct-h{display:flex;align-items:center;justify-content:space-between;gap:var(--s2) var(--s4);flex-wrap:wrap}
+@container app (width >= 700px){html[data-look=a] .sa .sa-acct-h{display:grid;grid-template-columns:minmax(0,1fr) auto auto}html[data-look=a] .sa .sa-acct-h>.sa-sw{grid-column:3}}   /* only the words wrap, so every row's button and switch stand in the same place, on a row with no button too */
 html[data-look=a] .sa .sa-acct-n{display:flex;align-items:baseline;gap:var(--s1) var(--s3);flex-wrap:wrap;min-width:0;overflow-wrap:anywhere;font-size:var(--fs-small)}
 html[data-look=a] .sa .sa-dim{font-size:var(--fs-meta);color:var(--ink-3)}
 html[data-look=a] .sa .sa-sw{display:flex;align-items:center;gap:var(--s3);font-size:var(--fs-meta);color:var(--ink-2)}
@@ -90,8 +91,8 @@ html[data-look=a] .sa .conn-in>.conn-acts{grid-column:2;grid-row:1;justify-self:
 html[data-look=a] .sa .conn-acts:empty{display:none}
 html[data-look=a] .sa .conn-in:has(>.conn-acts:empty)>.conn-head{grid-column:1/-1}
 html[data-look=a] .sa .conn-name{font-size:var(--fs-small)}
-html[data-look=a] .sa .conn-kind,html[data-look=a] .sa .conn-head:has(>.conn-kind)+.conn-line{display:none}   /* only a connector's blurb: a saved site's sign-in date and a shop's model stay */
-html[data-look=a] .sa .conn-needs{font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .sa .conn-kind,html[data-look=a] .sa .conn-row:not([data-state=on]) .conn-head:has(>.conn-kind)+.conn-line{display:none}   /* only a connector's blurb: a saved site's sign-in date and a shop's model stay, and so does what a running one does */
+html[data-look=a] .sa :is(.conn-needs,.conn-shared),html[data-look=a] .sa .conn-row[data-state=on] .conn-line{font-size:var(--fs-meta);color:var(--ink-3)}
 html[data-look=a] .sa .conn-needs .conn-step{font-weight:400}
 html[data-look=a] .sa .conn-head>.sw{margin-left:0}   /* the head spreads its two ends, so a state that drops to a second line starts under the name */
 /* a narrow column (a phone, or a tablet with the sidebar out): the name and the state share the first line, the links and a module's
@@ -107,7 +108,7 @@ html[data-look=a] .sa .conn-head>.sw{margin-left:0}   /* the head spreads its tw
 html[data-look=a] .sa .sa-folds{display:grid;grid-template-columns:minmax(0,1fr)}
 html[data-look=a] .sa .sa-fold{border-bottom:1px solid var(--line)}
 html[data-look=a] .sa .sa-fold:last-child{border-bottom:0}
-html[data-look=a] .sa .sa-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:70px;cursor:pointer;list-style:none;font-size:var(--fs-small);font-weight:var(--w-semi,600)}
+html[data-look=a] .sa .sa-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:70px;cursor:pointer;list-style:none;font-size:var(--fs-small);font-weight:var(--w-semi,600);color:var(--ink)}
 html[data-look=a] .sa .sa-fold>summary::-webkit-details-marker{display:none}
 html[data-look=a] .sa .sa-fold>summary::after{content:none}
 html[data-look=a] .sa .sa-fold>summary>.ic{order:2;width:16px;height:16px;margin-right:var(--s1);color:var(--ink-2);transition:transform .15s}
@@ -160,7 +161,7 @@ html[data-look=a] .sa .sa-acct .meter:not([data-tone=bad])>i{background:var(--in
 @container app (width < 700px){
   html[data-look=a] .sa .sa-back span{color:var(--ink);font-weight:var(--w-med);font-size:var(--fs-body)}
   html[data-look=a] .sa[data-picked=yes] .sa-sec>.sec-h{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  html[data-look=a] .sa[data-picked=no] .sa-navl[aria-current]{font-weight:inherit;color:var(--ink)}
+  html[data-look=a] .sa[data-picked=no] a.sa-navl[aria-current]{font-weight:inherit;color:var(--ink)}
 }
 html[data-look=a] .tier-pick:not(:focus-visible){outline:1px solid var(--edge);outline-offset:0}
 /* E454: Open on your phone, the Tailscale steps: one column under the text, the two ways side by side */

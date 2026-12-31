@@ -12,7 +12,7 @@
 //   compare   { tabs, make(onClose) } when two revisions can be shown as one drawing (compare.js)
 //   doc()     what its comments are kept under; moved(place): the frame went over to another copy; changed: kind of file → its tabs
 import { h, tr } from "../core/dom.js";
-import { S } from "../core/store.js";
+import { S, answered200 } from "../core/store.js";
 import { icon } from "../ui/icons.js";
 import { revBar } from "./revisions.js";
 import { sentBar } from "./sent.js";
@@ -20,7 +20,7 @@ import { designMenu, designRail, detailsOf, infoOf, nameOf } from "./project.js"
 
 export { CAD_API as API } from "../ui/kbapi.js";
 import { CAD_API as API } from "../ui/kbapi.js";
-const said = async r => { if (r.ok) return r.json(); let m = ""; try { m = (await r.json()).error || ""; } catch {} const e = new Error(m || "the server said " + r.status); e.status = r.status; throw e; };
+const said = async r => { if (r.ok) return answered200(r); let m = ""; try { m = (await r.json()).error || ""; } catch {} const e = new Error(m || "the server said " + r.status); e.status = r.status; throw e; };
 export const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(said);
 export const pathOf = it => it.kb || `files/${it.id}/${it.name}`;
 export const chatOf = it => it.thread || (m => m && decodeURIComponent(m[1]))(/^#comms\/([^~/?][^/?]*)/.exec(location.hash));   // #comms/~new is the New chat page, no chat yet

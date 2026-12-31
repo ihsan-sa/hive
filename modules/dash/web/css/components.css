@@ -779,7 +779,7 @@ button.lr-in{width:calc(100% + 16px);border:0;background:none;text-align:left;fo
 .tl-tick{fill:var(--ink);opacity:.6}
 .tl-tickhit{fill:transparent}
 .tl-sw{display:inline-block;width:22px;height:9px;border-radius:2px;vertical-align:-1px;margin-right:5px;background:color-mix(in oklab,var(--good) 30%,transparent);border:1px solid var(--good)}
-.tl-sw[data-ended]{background:color-mix(in oklch,var(--quiet) 14%,transparent);border-style:dashed}
+.tl-sw[data-ended]{background:color-mix(in oklch,var(--quiet) 14%,transparent);border-style:dashed;border-color:var(--quiet)}
 .tl-sw[data-tone]{background:color-mix(in oklab,var(--c) 14%,transparent);border:1px dashed var(--c)}
 
 

@@ -406,7 +406,7 @@
 /* Knowledge file page: its view tabs (Page, Text, Source, Edit) and what they show (views/knowledge.js viewBody) */
 .kb-h>.kb-views{grid-column:1/-1;grid-row:auto;flex-wrap:wrap;align-items:center;margin-top:var(--s2)}
 .kb-views .pv-save{position:relative}
-.kb-pages{margin-top:var(--s3);border-radius:var(--r-m,8px);overflow:hidden}
+.kb-pages{margin-top:var(--s3);border-radius:var(--r-m,8px);overflow-x:auto;overflow-y:hidden}   /* sideways: a zoomed page is wider than the column */
 .kb-edwrap{margin-top:var(--s3);height:min(78vh,900px);display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--r-m,8px);overflow:hidden}
 .kb-file:has(>.kb-guide){--kb-col:1320px}
 .kb-guide{margin-top:var(--s3);height:min(80vh,900px);min-height:480px;border:1px solid var(--line);border-radius:var(--r-m,8px);overflow:hidden}

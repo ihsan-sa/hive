@@ -6,9 +6,10 @@ import { IB, pollInbox, markRead, onInbox } from "../core/inbox.js";
 import { agentLabel, displayText, threadTitle } from "../core/model.js";
 import { ago, firstSentence, plural } from "../core/format.js";
 import { hereTimes } from "../core/localtime.js";
+import { asksThem, isOlder, needsKnown, opensAt, queueOn, waitingOn } from "../core/needs.js";
 import { threadHref } from "../core/router.js";
 import { form } from "../templates.js";
-import { button, empty, list, pageHeader, section } from "../ui/kit.js";
+import { button, empty, list, pageHeader, section, waiting } from "../ui/kit.js";
 import { chatPlace } from "./comms.js";
 
 let update = null;
@@ -37,8 +38,9 @@ export default chatPlace("inbox", {
   render() {
     if (!S.live) return h("div", { class: "page", "data-width": "narrow" }, S.failed ? empty("Couldn't read your messages. It keeps trying.", { kind: "error" }) : empty("Reading…", { kind: "loading" }));
     if (!S.app.app || !can("read")) return h("div", { class: "page", "data-width": "narrow" }, empty("The inbox isn't available on this connection.", { kind: "page", title: "Inbox" }));
-    if (!IB.items) { pollInbox(); return h("div", { class: "page", "data-width": "narrow" }, empty("Reading…", { kind: "loading" })); }
-    const w = can("post");
+    if (!IB.items) { if (!IB.failed) pollInbox(); return h("div", { class: "page", "data-width": "narrow" }, waiting(IB.failed, "Reading…", "your messages")); }
+    // Only a row that's still yours to act on has the amber mark (css/tokens.css); any other unread one is ink. An ask past the first seven is only next in line, not answered: as in headWait (core/needs.js)
+    const w = can("post"), asks = new Set(needsKnown() ? waitingOn().filter(x => !isOlder(x) || (queueOn() && asksThem(x.st))).map(opensAt) : []);
     return form({
       header: pageHeader({ title: "Inbox", hint: "Every message an agent sent you, newest first. Chat's home shows the ones that need you now.",
         actions: w && IB.unread ? button("Mark all read", () => mark({ all: true }), { size: "s" }) : null,
@@ -46,7 +48,7 @@ export default chatPlace("inbox", {
       sections: [section({ id: "inbox-list" }, list(folded(IB.items).map(({ p, all }) => { const unread = all.filter(x => !x.read).map(x => x.id); return {
         key: p.id, href: threadHref(p.thread),
         onClick: w && unread.length ? () => mark({ ids: unread }) : null,
-        lead: unread.length ? h("span", { class: "inb-new", "data-tone": "info" }, "New") : null,
+        lead: unread.length ? h("span", { class: "inb-new", "data-tone": "info", "data-asks": all.some(x => asks.has(x.id)) ? "" : null }, "New") : null,
         title: threadTitle(p.thread), sub: agentLabel(p.from),
         meta: [ago(Date.parse(p.at)), all.length > 1 ? `${all.length} like this` : null, p.closed ? "no longer needs you" : p.answered ? "you've replied since" : null, p.files ? plural(p.files, "file") : null].filter(Boolean).join(" · "),
         text: hereTimes(firstSentence(displayText({ text: body(p) })), Date.parse(p.at)),

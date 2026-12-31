@@ -10,7 +10,7 @@
 //   - comment on a part: a numbered pin on the model, kept on the server (/api/cad/notes, ~/kb/cad-notes) for everyone.
 // No network beyond this app; three.js loads the first time a 3D file opens.
 import { h, tr } from "../core/dom.js";
-import { heldStill, untilLoose, viewOnly } from "../core/store.js";
+import { heldStill, untilLoose, viewOnly, answered200 } from "../core/store.js";
 import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
 import { noteList, stateOf, paintTool, countOf, titleOf, revOf, pinned as pinShown, stillPicked } from "./notelist.js";
@@ -22,7 +22,7 @@ import { shapeOf } from "./edges.js";
 import { viewCube } from "./viewcube.js";
 
 const API = "/api/cad/";
-const said = async r => { if (r.ok) return r.json(); let m = ""; try { m = (await r.json()).error || ""; } catch {} throw Object.assign(new Error(m || "the server said " + r.status), { status: r.status }); };
+const said = async r => { if (r.ok) return answered200(r); let m = ""; try { m = (await r.json()).error || ""; } catch {} throw Object.assign(new Error(m || "the server said " + r.status), { status: r.status }); };
 // A GLB stands Y up, and the files it is made from Z up (step2glb.mjs, mesh2glb.py): the file's own axis → the GLB's, and its direction.
 const AXES = { x: [0, 1], y: [2, -1], z: [1, 1] };
 const long = v => (v * 1000).toFixed(v >= 0.1 ? 1 : 2);   // metres → mm

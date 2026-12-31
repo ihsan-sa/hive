@@ -373,6 +373,13 @@ function agBox(g) {
 }
 const strokeP = (st, pend) => s("path", { class: "ink-s", d: outlineOf(st), "data-tool": st.t === "hl" ? "hl" : null, "data-pending": pend ? "" : null, "data-id": st.id, style: K.inkStyle(st) });
 
+/** After a repaint in the middle of a rub: what this rub (cur.gone) took out stays out of view, and it goes on over the marks as they
+ *  are drawn now. An answer landing, or the send being confirmed, brought rubbed ink back under the eraser until it lifted. */
+export function keepGone(root, cur) {
+  if (!cur || !cur.gone) return; cur.ag = null;
+  for (const e of root.querySelectorAll("[data-id]")) if (cur.gone.has(e.dataset.id)) e.matches("g.ink-ag") ? e.setAttribute("data-erased", "") : e.style.display = "none";
+}
+
 /** The ink on a sheet with no paper of its own (a message, the whiteboard): the agents' layers and the person's strokes, in an
  *  <svg class=ink-svg> 800 units wide and H high. find(words) places @"words" anchors; play starts fresh layers' write-on. */
 export function inkLayerSvg(th, sid, H, { find = null, play = false, z = 1 } = {}) {
@@ -1080,6 +1087,7 @@ export class Sheet {
       c.g.toggleAttribute("data-hidden", hid.has(l.who));
       for (const e of c.g.children) { e.toggleAttribute("data-erased", erased.has(e.dataset.id)); placeAg(e, adj.get(e.dataset.id)); }
     }
+    keepGone(this.gLayers, this.cur);
     for (const [k, c] of this.lg) if (!keep.has(k)) { c.g.remove(); this.lg.delete(k); }
     this.laid = { notes, ink, own: sentBefore };
     // words that went under a photo can end below the paper, and a sheet in the chat cuts off what does: paper under them too
@@ -1183,6 +1191,7 @@ export class Sheet {
    *  bottom right corner, and its menu above it. */
   selShow() {
     const sel = this.sel; if (!sel) return;
+    const d = this.drag; if (d) this.agLive(null);   // measured where it was picked up, put back under the hand at the end
     const items = this.selItems();
     if (!items.length) { this.unselect(); return; }
     const b = bbox(items.flatMap(st => st.p));
@@ -1223,6 +1232,8 @@ export class Sheet {
     const [mw, mh] = this.selMW, x = Math.max(0, Math.min(sel.box.x, W - mw)), up = sel.box.y - mh - 8;
     const y = this.rect().top + up / k < 0 ? hy + 20 * k : up;
     Object.assign(this.selM.style, { left: pc(x / W), top: pc(Math.max(y, -2000) / H), translate: "", visibility: "" });
+    // something arrived while it is carried or resized: it stays under the hand, not back where it was picked up until the next move
+    if (d) d.resize ? this.selScale(d.o, d.f) : this.selShift(d.dx, d.dy);
   }
   /** A Pencil tap on a button of menu M is clicked here on the lift: on the iPad its own click did not come, four taps on 13 Dec
    *  01:59 left the selection up (freezewatch "dead pen"). The browser's click that may still follow is eaten, so it acts once. */
@@ -1983,6 +1994,7 @@ export class Sheet {
     for (const id of cur.gone) {
       if (id.startsWith("a:")) for (const g of this.gLayers.querySelectorAll(`g.ink-ag[data-id="${CSS.escape(id)}"]`)) g.removeAttribute("data-erased");
     }
+    this.paintEmbeds();   // a picture or a live block a repaint took away meanwhile
   }
   cancel() { clearTimeout(this.holdT); this.unerase(this.cur); this.cur = null; this.clearLive(); this.el.removeAttribute("data-writing"); }
   up(e, cancelled) {

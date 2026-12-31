@@ -189,7 +189,7 @@ export default {
   "Notes": "노트",
   "Projects": "프로젝트",
   "Post files": "게시물 파일",
-  "What the Hive has written down and built. Read-only, except project plans.": "Hive가 기록하고 만든 내용입니다. 프로젝트 계획을 제외하고는 읽기 전용입니다.",
+  "What the Hive has written down and built.": "Hive가 기록하고 만든 내용입니다.",
   "An agent searches the notes and links the files it finds": "에이전트가 노트를 검색하고 찾은 파일을 연결합니다",
   "Notes by topic": "주제별 노트",
   "Over time": "시간순",

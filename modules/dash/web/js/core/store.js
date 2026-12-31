@@ -102,8 +102,20 @@ export async function jget(u, o) {
   try { r = await (LIMITED.test(at) || OWN_LIMIT[at] ? timed : ask)(u, { cache: "no-store", headers: activeNow() ? { "X-Hive-Active": "1" } : {}, signal: (o && o.signal) || undefined }, OWN_LIMIT[at]); } catch (e) { if (own) ownFail(); throw e; }
   if (r.status === 401) location.replace("/");
   if (!r.ok) { if (own && passing(r.status)) ownFail(); const e = Error(said(r.status)); e.status = r.status; throw e; }
-  return r.json();
+  try {
+    const v = await answered200(r), lost = (NEEDS[at] || []).some(k => !v || v[k] == null) || at === "/api/settings" && (!v || v.settings && !v.accounts);   // a Hive with no settings file sends no accounts
+    if (lost) throw garbled();
+    return v;
+  } catch (e) { if (own && e.garbled) ownFail(); throw e; }
 }
+// What the pages use of an answer without looking whether it is there. The Hive always sends these, so an answer without one is broken, and
+// the page says so as for any failed read, where it used to crash half drawn.
+const NEEDS = { "/api/live": ["agents", "pending"], "/api/log": ["items"], "/api/board": ["items"], "/api/docs": ["docs"], "/api/write": ["docs"], "/api/write/find": ["files"],
+  "/api/jobs": ["machine", "split"], "/api/update": ["failed"], "/api/accounts": ["codex"], "/api/inbox": ["items"],
+  "/api/progress": ["asks", "improvements", "outcomes"], "/api/share-funnel": ["links", "others"], "/api/mcp-url": ["servers", "max"] };
+const garbled = () => Object.assign(Error("the Hive's answer came back broken"), { garbled: true });
+/** The data in an answer that came back fine. One that is cut off, or a web page a proxy sent in its place, fails in plain words, not the browser's ("Unexpected token '<'"). */
+export const answered200 = r => r.json().catch(e => { throw e && e.name === "AbortError" ? e : garbled(); });
 /** POST with the header the server requires; throws an Error with a plain reason. o.signal: an AbortSignal for a caller with a time limit (board.js bridgePost).
  *  o.keepalive: the request goes on when the page is closed. A browser takes 64 KB of those at once, so a bigger body goes the usual way. */
 export async function post(path, body, o) {
@@ -472,7 +484,7 @@ async function readUsage() {
 }
 function applyUsage(v, was = S.usage) {
   if (v && v.ask) { ES.ask = true; pollUsage(true); return; }   // the stream has no version to go on from: read the whole, packed
-  if (!v || typeof v !== "object" || !v.files) return;
+  if (!v || typeof v !== "object" || !v.files || !v.logins) { if (!S.usage && !S.usageFailed) { S.usageFailed = true; emit({ usage: true }); } return; }
   const fresh = S.usageFailed || !S.usage;
   if (v.delta && was) {
     if (v.epoch !== was.epoch) return;   // a delta from another run of the dash: the next full read puts it right

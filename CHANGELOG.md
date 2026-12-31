@@ -5,10 +5,22 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
 ## Smaller fixes, 2026-12-30
+- In the Inbox, only a question that is still open has the amber mark. Before, every unread message had it.
+- On a phone, a note now opens as text you can read. The page view is one tap away, and you can drag it sideways. Before, a note opened as a tiny white sheet.
+- The Machine page now says how many jobs wait and for what. Before, it could say "The computer has room" while jobs waited for the graphics card.
+- In Settings, an account that is signed out now says "not signed in". Before, it only gave the time its limit resets, as if it would come back by itself.
+- In Settings, a connector that runs now says what it does. Before, it said it still had to be set up.
+- A notice about a signed-out account now counts only the agents that wait for it, and leaves out an account you switched off.
+- On a phone, the sentence beside a section's title now shows whole. Before, it was cut and the rest could not be read.
+- A board that a script draws in a project nobody has opened for days now shows up on the project's page within minutes. Before, it could take a day.
+- The microphone in the dashboard no longer gives up when you let go of the button before it has opened. It keeps going, and a second press sends the recording.
+- Pages your agents make that you will use more than once (a log, a chart, a schedule) now come with one or two things you would reach for next, such as Print, another day, or words said aloud for a child who can't read yet.
+- When part of some leftover work needs a real phone or someone's own sign-in, your agents now do the rest and leave only that part waiting.
 - Sharing a page in Safari: if it turns the first tap down, a "Share the page" button appears, and the next tap shares the page. Before, the file was downloaded instead.
 - File panel: when a later revision of the open file arrives under a new name (board-rev1.pdf open, board-rev2-a3.pdf sent), the panel says there is a newer version and offers it. The order card says the board colour.
 
 - In the list beside an open chip or board, two designs with the same name now show which folder each is in. Before, a long name pushed that off the edge.
+- When a web page won't open, the agent is now told to try the research tools' reader (`research fetch`). It opens more pages and looks for an archived copy.
 - **research**: `research fetch` no longer says it read a page when the site sent its own "Page not found" page. It looks for an archived copy instead.
 - A link to a message in an older chat now opens the chat at that message. Since yesterday it opened at the newest message instead.
 - **slack-door**: Slack messages no longer go missing when the connection is slow. Before, a message that arrived in pieces could be lost, along with the one after it.
@@ -51,6 +63,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - On the whiteboard, the tutor's ticks and notes keep off the lines of your drawing. Before, a tick could run across a wire or across the tutor's own note, and a note could be glued to a label.
 - When an answer lands while you move the whiteboard with your finger, the board stays under your hand, and the "New ink" button shows once you lift it. Before, you got no button, so you could miss a mark off the screen. A line you draw with the mouse or a finger no longer slides away under you either.
 - When the tutor gives a short answer to your second or a later send, its ticks now stand beside the lines they are about, on a sheet, on the whiteboard and on a file's page. The tutor's marks on a file's page now show as soon as the answer lands.
+- Drawing: when an answer lands while you rub something out, carry it or resize it, the page no longer undoes that under your hand. Rubbed ink stays gone, and what you hold stays where you hold it. On the board, in files and on messages.
 
 ## Smaller fixes, 2026-12-29
 

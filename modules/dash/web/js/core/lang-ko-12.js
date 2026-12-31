@@ -58,7 +58,7 @@ const SELF = {
   "Open the order": "주문 열기",
   "Open the shop": "상점 열기",
   "Open the ad": "광고 열기",
-  "Open the app": "앱 열기",
+  "Open the site": "사이트 열기",
   "Orders come with the buy module (hive module add buy).": "주문 기능은 buy 모듈에 들어 있습니다 (hive module add buy).",
   "1. Ask where, when and the budget.\n2. …": "1. 어디로, 언제, 예산이 얼마인지 물어보세요.\n2. …",
   "800 units wide": "너비 800단위",

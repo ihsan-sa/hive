@@ -189,7 +189,7 @@ export default {
   "Notes": "नोट",
   "Projects": "प्रोजेक्ट",
   "Post files": "पोस्ट की फ़ाइलें",
-  "What the Hive has written down and built. Read-only, except project plans.": "Hive ने जो लिखा और बनाया है। प्रोजेक्ट योजनाओं को छोड़कर केवल पढ़ने के लिए।",
+  "What the Hive has written down and built.": "Hive ने जो लिखा और बनाया है।",
   "An agent searches the notes and links the files it finds": "एक एजेंट नोट खोजता है और मिली फ़ाइलों को जोड़ता है",
   "Notes by topic": "विषय के अनुसार नोट",
   "Over time": "समय के साथ",
