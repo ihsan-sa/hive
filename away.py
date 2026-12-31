@@ -198,6 +198,12 @@ def yes_lines(body): return [" ".join(x.replace("`", " ").split()).lower() for x
 # Threads where no line stands for another: login_end.py's lines differ only by a login's name and a date, so the likeness rules read two sign-ins as one (test_login_end went red
 # when the dates fell that way). It closes its own lines. The app has the same set (EACH_STANDS in modules/dash/web/js/core/model.js): change both.
 EACH_STANDS = {"sign-in-ends"}
+# Words that look like an answer to a line and aren't. Found reading the 49 lines code took off 12-17 to 12-30 (projects/friction/dropped-questions.md); on the whole board each hides nothing that was answered. The app has the first four (same file): change both.
+DONE_ONLY = re.compile(r"^\W*(?:ok(?:ay)?\W+)?(?:it'?s |its )?(?:all |already )?(?:done|sent|finished)\W*$", re.I)
+PRESS_LINE = re.compile(r"\bpress(?:ing)? approve\b", re.I)   # its answer is the press: a "done" in the chat was about two Cloudflare steps (122620470207), another about a different card (122619003a7f)
+HEAR_BACK = re.compile(r"\b(?:write|say|reply|respond|tell me|type|post|answer|send)\b[^.\n\"\u201c`]{0,25}[\"\u201c`]((?:[a-z']+ ){1,3}(?:made|saved|done|set|ready|in|added|placed))[\"\u201d`.]", re.I)   # an agent waits to hear about another step: 'tell me "account made"', then "done", took off the line about paying (12231900b8f6)
+REMARK = re.compile(r"^\W*(?:nice|cool|sick|wow|love (?:it|this)|also|(?:(?:ok(?:ay)?|please|pls|can you)\W+)*remind me)\b", re.I)   # "Nice first draft" under "sign in and send the link" (122518418a11), "remind me tmr" (122313037be9)
+ABOUT_THIS = re.compile(r"\b(?:need to do anything|nothing [^.!?\n]{0,40}\byou)(?: here)? (?:for|about) (?:this|that)\b", re.I)   # says it of the post's own news, not of an earlier line (12262017a8e8)
 
 # What the app posts as "dash" when the person presses a button on a question (dash.py: Done, a choice, the answers of a choose block). It names the question in reply_to.
 PRESSED = re.compile(r"✓ Done\. The person pressed Done |Answer: .+?\. The person pressed this choice |My answers:\n.+\n\(The person pressed these answers ", re.S)
@@ -256,6 +262,7 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
     latest_only also drops a line when the same agent has a later For you in the thread that asks for the same step again (restates), even an answered one, or says nothing is needed. Two different steps both
     stand: an agent asked for an Approve, two minutes later for some numbers, and the Approve was on no list (12231311ede6). So does a later line in the thread with nearly the same words from anyone: a new agent restating a wait is one wait."""
     by_post = {}   # post id -> its rows, for a reply to it
+    hear = {}   # thread -> the words an agent asked to hear back about a step that is no For you line, until the next line there
     rows, in_thread, asked = [], {}, {}   # asked: thread -> the lines its newest ask stands for, none when that was a plain question to the person
     for p in posts:
         th, who, t, body = p.get("thread"), str(p.get("from", "")).lower(), stamp(p.get("at")), p.get("text") or ""
@@ -271,14 +278,18 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
             yes = yes_lines(said)
             to = by_post.get(p.get("reply_to"), ())   # the lines of the post they replied to: that ask's answer, and no other's
             if not back:
-                for r in to: r["answered"] = True
+                for r in to:
+                    if "?" in r["step"][0] or SAYS.match(plain) or not REMARK.match(plain): r["answered"] = True
             for r in rows if yes else ():   # a press on Approve sends that card's line: the answer to its own ask, in every thread that offers it, and to no other ("yes: do it" is a plain yes)
                 if any(o.startswith(y[:80].rstrip(". ")) for y in yes for o in r["step"][1]): r["answered"] = True
                 # its own thread's question may give the line inside a sentence or a command (typed in quotes after it: "yes: ..."): six questions answered that way stood open (abad5, 12-26)
                 elif r["thread"] == th and any(len(y.split()) > 4 and y[:80].rstrip(". ") in r["body"] for y in yes): r["answered"] = True
             if back or not words or yes and not few and not SAYS.match(yes[0].split(":", 1)[1].strip()): continue
             ours = lambda r: not to or any(r is o or one_ask(o, r) for o in to)   # two agents asked in one chat, and a yes in reply to the first took the second off the list too
+            done = not to and DONE_ONLY.match(plain)
+            if done and hear.pop(th, None): continue   # it answers the step the agent last asked to hear about
             for r in filter(ours, asked.get(th, [])):   # a yes goes to the newest ask before it, or to the one it replies to
+                if done and PRESS_LINE.search(r["step"][0]): continue
                 first = not r.get("said")   # their first post there since the line, questions aside
                 if first and (GO.match(plain) or takes_up(plain, r["step"][0])): r["answered"] = True
                 if SAYS.match(plain) or few and (SAYS_SHORT.match(plain) or set(words) <= set(WORDS.findall(r["step"][0].lower()))): r["answered"] = True
@@ -286,7 +297,7 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
             continue
         if not (AGENT.match(who) or who in WATCHERS) or t < cut: continue   # in any chat, the Hive's own too: what an agent asks there waits on the person all the same (12261423f683)
         before = in_thread.setdefault(th, [])   # stood_down and premise_line read every line of a post, and only matter where a line stands: most posts are in a thread with none
-        if before and foryou.stood_down(body, p.get("to")):   # "nothing waits on you" (ad5b1, 2026-11-25) overtakes that agent's own earlier lines, or ones whose ask it owns:
+        if before and foryou.stood_down(ABOUT_THIS.sub(" ", body), p.get("to")):   # "nothing waits on you" (ad5b1, 2026-11-25) overtakes that agent's own earlier lines, or ones whose ask it owns:
             for r in before:                        # not another agent's (aa008's review: a86e6 on its own fix had cleared ae6a2's E17 decision)
                 if r["from"] == who or any(str(items[k].get("owner") or "").lower() == who for k in r["asks"]): r.setdefault("stood", p.get("id"))
         if before and (pg := premise_line(body)):   # "Premise gone: why" (ad748, 2026-11-25: a printer unplugged, a project paused): the speaker's own earlier lines, and any it names by ask or post id
@@ -304,7 +315,9 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
             asks = {k for k in ASK_ID.findall(line) if k in items} | {k for k in links.get(str(p.get("id")), ()) if k in items}
             r = {"kind": "for_you", "thread": th, "from": who, "at": t, "post": p.get("id"), "text": clip(line, 220), "asks": sorted(asks), "step": (line, yes, card), "body": " ".join(body.replace("`", " ").split()).lower()}
             if r["text"] != line: r["whole"] = line   # its "by DATE, else ..." stands at the end, past the clip
+            hear.pop(th, None)
             rows.append(r); new.append(r); by_post.setdefault(r["post"], []).append(r); asked[th] = (asked[th] if len(new) > 1 else []) + [r, *(o for o in same if one_ask(o, r))]
+        if before and not new and (m := HEAR_BACK.search(body)) and not any(m[1].lower() in r["body"] for r in asked.get(th, ())): hear[th] = m[1]
         if not new and "@person" in (p.get("to") or ()) and ASKS.search(body): asked[th] = [r for r in before if restates(r["step"], (body, yes, card))]
         before += new
     if latest_only:

@@ -2,7 +2,7 @@
 // (a bottom sheet on a phone), with the question, the last few messages above it, and a box that sends through the
 // chat's own path (composer.answer: same signing, outbox, sending/sent/failed and Retry). The page under it stays put.
 import { h, tr, answerNo } from "../core/dom.js";
-import { S, post, emit } from "../core/store.js";
+import { S, post, emit, sendFail } from "../core/store.js";
 import { postHref, go } from "../core/router.js";
 import { displayText, agentish, threadTitle } from "../core/model.js";
 import { focusById, focusName, holdMove, loadFoci, pills } from "../core/foci.js";
@@ -343,7 +343,7 @@ function openBar(w, open, panel) {
   const d = decided(w);
   if (d) return h("span", { class: "dec-st", role: "status", "data-yes": refused(d.yes) ? null : "", "data-state": d.state },
     icon(d.state === "failed" ? "info" : refused(d.yes) ? "close" : "check"),
-    h("span", null, d.state === "failed" ? `Couldn't send ${saidOf(d.yes)}${d.err ? ": " + d.err : ""}` : `${saidOf(d.yes)} · ${d.state === "sent" ? "Sent" : "Sending…"}`),
+    h("span", null, d.state === "failed" ? sendFail(`Couldn't send ${saidOf(d.yes)}`, d.err) : `${saidOf(d.yes)} · ${d.state === "sent" ? "Sent" : "Sending…"}`),
     d.state === "failed" ? button("Retry", e => { e && e.stopPropagation(); d.retry(); }, { size: "s", cls: "dec-retry" }) : null,
     d.state === "failed" ? button("Undo", e => { e && e.stopPropagation(); d.undo(); }, { size: "s", kind: "quiet", cls: "dec-back", title: tr("Take it back and choose again") }) : null);
   const stop = fn => e => { if (e) { e.stopPropagation(); e.preventDefault(); } fn(e); };

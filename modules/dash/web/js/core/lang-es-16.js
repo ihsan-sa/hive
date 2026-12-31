@@ -116,8 +116,8 @@ export default {
     [/^(\S+) \(latest\)$/, (_, r) => `${r} (la última)`],
     [/^Send all \((\d+)\)$/, (_, n) => `Enviar todas (${n})`],
     [/^(Not sent yet|With the agent|Done) \((\d+)\)$/, (_, t, n) => `${{ "Not sent yet": "Sin enviar", "With the agent": "Con el agente", Done: "Hechas" }[t]} (${n})`],
-    [/^(\S+) · revision (.+?)(?: · (\d+) not sent)?(?: · (\d+) with the agent)?$/, (_, id, r, d, o) => `${id} · revisión ${r === "new, being filed" ? "nueva, archivándose" : r}`
-      + (d ? ` · ${d} sin enviar` : "") + (o ? ` · ${o} con el agente` : "")],
+    [/^(\S+) · revision (.+?)(?: · (\d+) comments? not sent)?(?: · (\d+) comments? with the agent)?$/, (_, id, r, d, o) => `${id} · revisión ${r === "new, being filed" ? "nueva, archivándose" : r}`
+      + (d ? ` · ${d} comentario${+d > 1 ? "s" : ""} sin enviar` : "") + (o ? ` · ${o} comentario${+o > 1 ? "s" : ""} con el agente` : "")],
     [/^This passage changed in this revision\. (Comment|Ask): ([\s\S]*)$/, (_, k, t) => `Este pasaje cambió en esta revisión. ${KIND[k]}: ${t}`],
     [/^Note (\d+), (Comment|Ask): ([\s\S]*)$/, (_, n, k, t) => `Nota ${n}, ${KIND[k]}: ${t}`],
   ],

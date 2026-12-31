@@ -1019,8 +1019,10 @@ def record_loadtime(d, route):
     if d.get("rootbox") is True: keep["rootbox"] = True   # R-1205-a: the box was root's framed one (outside, k3014), drawn but its contents maybe not loaded
     if isinstance(d.get("page"), str) and re.fullmatch(r"#[A-Za-z~_-]{0,20}", d["page"]): keep["page"] = d["page"]
     LOADTIMES.parent.mkdir(parents=True, exist_ok=True)
-    try: lines = LOADTIMES.read_text().splitlines()[-199:]
+    try: lines = LOADTIMES.read_text().splitlines()
     except OSError: lines = []
+    # the last 200 of each way in: test browsers on this machine start about 140 times a day, and in two days none of the owner's own starts was left
+    same = [i for i, l in enumerate(lines) if f'"route": {json.dumps(route)}' in l]; gone = set(same[:-199]); lines = [l for i, l in enumerate(lines) if i not in gone]
     LOADTIMES.write_text("\n".join(lines + [json.dumps(keep)]) + "\n")
     return {"ok": True}
 

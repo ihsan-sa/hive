@@ -136,6 +136,8 @@
 /* Orders (views/orders.js) */
 .order-items{margin:0;padding-left:1.2em;color:var(--ink);overflow-wrap:anywhere}
 .order-items a{display:inline-block;padding:4px 0}
+.order-steps{margin:0;padding-left:1.6em;color:var(--ink);overflow-wrap:anywhere}
+.order-steps li{padding:2px 0}
 .order-host,.order-meta{font-size:var(--fs-small);overflow-wrap:anywhere}
 .order-note{overflow-wrap:anywhere}   /* a note or reason with a long word wraps instead of widening the card (long walk, 390, 2026-11-26) */
 .order-cart{display:grid;gap:var(--s4);min-width:0}   /* the card that fills the factory's cart (ui/ordercart.js) */

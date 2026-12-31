@@ -154,7 +154,7 @@ export default {
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `掲示板のエージェントが起動したものではないため、これについて連絡できる相手はいません。実行元は${w === "Something outside the board" ? "掲示板の外のもの" : w === "the Hive" ? "Hive" : w}です。`],
     [/^No agent on the board started this, so there is nobody to write to about it\.$/, () => "掲示板のエージェントが起動したものではないため、これについて連絡できる相手はいません。"],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `過去24時間にエージェント${a}件とヘルパー${n}件が終了しました。`],
-    [/^started by (\S+)$/, (_, w) => `${w} が起動`],
+    [/^started by (\S+(?: → \S+)*)$/, (_, w) => `${w.replace(/^you\b/, "あなた")} が起動`],
     [/^started by (\S+) at (.+)$/, (_, w, t) => `${w} が ${t} に起動`],
     [/^not started by an agent (is|are) also running\.$/, () => `エージェント以外が起動したものも実行中です。`],
     [/^(is|are) running in Claude's cloud\.$/, () => `Claude のクラウドで実行中です。`],
@@ -209,8 +209,8 @@ export default {
     [/^(\S+) \(latest\)$/, (_, r) => `${r}（最新）`],
     [/^Send all \((\d+)\)$/, (_, n) => `すべて送信（${n}）`],
     [/^(Not sent yet|With the agent|Done) \((\d+)\)$/, (_, t, n) => `${{ "Not sent yet": "未送信", "With the agent": "エージェント対応中", Done: "完了" }[t]}（${n}）`],
-    [/^(\S+) · revision (.+?)(?: · (\d+) not sent)?(?: · (\d+) with the agent)?$/, (_, id, r, d, o) => `${id} · 改訂${r === "new, being filed" ? "（新規、登録中）" : r}`
-      + (d ? ` · 未送信${d}件` : "") + (o ? ` · エージェント対応中${o}件` : "")],
+    [/^(\S+) · revision (.+?)(?: · (\d+) comments? not sent)?(?: · (\d+) comments? with the agent)?$/, (_, id, r, d, o) => `${id} · 改訂${r === "new, being filed" ? "（新規、登録中）" : r}`
+      + (d ? ` · 未送信のコメント${d}件` : "") + (o ? ` · エージェント対応中のコメント${o}件` : "")],
     [/^This passage changed in this revision\. (Comment|Ask): ([\s\S]*)$/, (_, k, t) => `この箇所はこの改訂で変更されました。${KIND[k]}: ${t}`],
     [/^Note (\d+), (Comment|Ask): ([\s\S]*)$/, (_, n, k, t) => `ノート${n}、${KIND[k]}: ${t}`],
   ],

@@ -182,7 +182,7 @@ export function sideFoot(ctx) {
 const TOP = [["docs", "Documents", "doc", () => S.app.writing ? "What you write: Markdown and LaTeX with every version kept, and the library's PDFs" : "The library's PDFs: comment on one and an agent revises it", () => can("files")],
   ["knowledge", "Memory", "folder", "What the Hive keeps: its notes, projects and modules"],
   ["files", "Files", "folder", "Every file the Hive keeps, to read or download: projects, notes, attachments and the system", () => can("files")],
-  ["made", "Outputs", "file", "Files and links agents made for you"]];
+  ["made", "Outputs", "file", "Files agents made and links they gave you"]];
 const setOn = () => can("config") || can("modules") || can("logins");   // as views/settings.js tab: a limited sign-in has no Settings
 const PAGES = [["now", "Agents"], ["now/usage", "Usage"], null, ["modules", "Modules"], ["settings", "Settings", setOn]];
 // Help as the old look's More has it (shell.js): the guide, the tour, the shortcuts and feedback; look A has no top bar to hold them.

@@ -1975,7 +1975,7 @@ WHY_WORDS["oom"] = "the machine ran out of memory and killed it"
 # a kill signal the starter didn't send: its own kills are labelled (reaped, moved, woken, stalled), the dashboard's is person_killed and a placed
 # OOM kill is oom. What's left is an agent's own kill or pkill, a test's pkill -f, or an OOM kill oom_picks couldn't place, so the words name no
 # culprit (a0ad9's re-check, 1125021150a6). "unseen": a run that outlived a starter restart (rc None) and ended mid-turn: its exit can't be read.
-WHY_WORDS["killed"] = "killed by a signal the starter didn't send, from another agent, a test or the system"
+WHY_WORDS["killed"] = "another program on this computer ended it: an agent, a test or the system"   # G10if: no "signal", no "starter" in what an owner reads
 WHY_WORDS["pause"] = "a pause on this work"
 WHY_WORDS["stop_line"] = "its account passed its stop line"
 WHY_WORDS["codex_half"] = "half of Codex is used, and the rest is kept for the person"
@@ -3070,7 +3070,7 @@ NOT_REPLY = {"person", "hives", "box", "starter", "watchdog"}
 ACK = re.compile(r"(?:@\S+\s+)*((?:perf|perfect|excellent|great|nice|cool|good|awesome|amazing|thanks|thank you|thx|ty|ok|okay|got it|sounds good)[\s.!,]*)+", re.I)
 
 QUEUED_WHY = {  # D46 (flag queued_reason): what actually holds a queued post, named in its 45 s line
-    "login": "every login is paused or at its stop line; it starts as soon as one has room.",
+    "login": "every Claude account here is paused or at its stop line (the usage limit set for it); it starts as soon as one has room.",
     "memory": "the machine is short of memory for one more run; it starts as soon as there is room.",
     "running": "{name} is still in its current step; this goes to it when that step ends.",
     "compacting": "{name} is compacting its context; this goes to it right after.",
@@ -3081,7 +3081,7 @@ QUEUED_WHY = {  # D46 (flag queued_reason): what actually holds a queued post, n
     "failed": "its last start failed; the starter tries it again within 10 minutes.",
     "cap": "the agent cap is reached or the machine is under load; it starts when a slot frees.",
 }
-QUEUED_LOGIN_AT = "every login is paused or at its stop line; the first has room again at {at}, and it starts then."
+QUEUED_LOGIN_AT = "every Claude account here is paused or at its stop line (the usage limit set for it); the first has room again at {at}, and it starts then."
 
 def slow_replies(posts, st, alive, t=None, waits=None, room_at=None):
     """One notice per person post that named an agent and has had no reply in its thread after SLOW_S: who is on it (a live run,
@@ -3118,7 +3118,7 @@ def slow_replies(posts, st, alive, t=None, waits=None, room_at=None):
             if waits.get(qn) == "login" and room_at: why = QUEUED_LOGIN_AT.format(at=_clock(room_at.timestamp()))
             out.append((th, f"This is queued: no agent has started on it yet. {why[0].upper()}{why[1:]}"))
         elif queued:
-            out.append((th, "This is queued: no agent has started on it yet (every login is paused or at its stop line, or the start is waiting its turn). It starts as soon as there is room."))
+            out.append((th, "This is queued: no agent has started on it yet (every Claude account here is paused or at its stop line, the usage limit set for it, or the start is waiting its turn). It starts as soon as there is room."))
         else:
             out.append((th, "No agent is running on this post yet; the watchdog looks again at 10 min."))
     st["slow_noted"] = sorted(noted)[-300:]

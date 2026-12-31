@@ -216,7 +216,7 @@ function band(current, update) {
     actions: button("Try now", () => poll(), { size: "s", kind: "quiet" }) });
   if (S.failed) return banner({ tone: "bad", cls: "lost", dismiss: false, text: [h("b", null, "Can't reach your Hive."), S.fresh ? ` What you see is from ${clock(S.fresh)}.` : "", S.failWhy ? " " + S.failWhy : "", " Trying again every few seconds; your typing is kept."],
     actions: button("Try now", () => poll(), { size: "s", kind: "quiet" }) });
-  const sign = signInWords(); if (sign) return stateBand("band.signin", "bad", statusDot("limited"), sign,
+  const sign = signInWords(); if (sign) return stateBand("band.signin", "bad", statusDot("stuck"), sign,
     can("logins") ? signInButton("Sign in", update) : null);
   if (simpleOn() && needsAccount() && current !== "start" && current !== "settings") return stateBand("band.account", "warn", statusDot("limited"),
     can("logins") ? "Your Hive can't start until you add your Claude account." : "Your Hive isn't ready yet. The person setting it up still has a step to finish.",

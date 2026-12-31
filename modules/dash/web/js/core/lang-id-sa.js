@@ -5,7 +5,13 @@ const SELF = {
   "Devices and sign-in": "Perangkat dan proses masuk",
   "Advanced": "Lanjutan",
   "Don't use this account": "Jangan pakai akun ini",
-  "Weekly line": "Batas mingguan",
+
+  "used up": "habis",
+  "Full instructions": "Petunjuk lengkap",
+  "Can't be turned on here": "Tidak bisa diaktifkan di sini",
+  "start a session on any that has room; it ends by itself after 6 hours": "mulai sesi di akun mana pun yang masih punya sisa; sesi berakhir sendiri setelah 6 jam",
+  "none of them has room for a session right now": "saat ini tidak ada yang punya sisa untuk sesi",
+
   "Projects export and import": "Ekspor dan impor proyek",
   "Models and power": "Model dan wewenang",
   "Data and secrets": "Data dan rahasia",
@@ -25,6 +31,7 @@ const SELF = {
   "Sign in again before then to keep your Hive running.": "Masuk lagi sebelum itu agar Hive Anda tetap berjalan.",
   "Sign in again before then to keep using that account.": "Masuk lagi sebelum itu agar akun itu tetap bisa dipakai.",
   __patterns: [
+    [/^at (\d+)% of the week$/, "di $1% dari minggu ini"],
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "Sudah masuk ke akun $1. Berlaku sampai $2. Hive mungkin tidak bisa melihat berapa banyak akun ini terpakai, dan karena itu batasnya tidak bisa menahan proses.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("id", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "Jangan pakai $1"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "$1 minggu ini terpakai"],

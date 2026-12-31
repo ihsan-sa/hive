@@ -624,6 +624,7 @@ table.tbl .clip{width:100%;max-width:0;overflow:hidden;text-overflow:ellipsis}
 /* ---- forms: rows, grids, checks, sign-in (Settings, Start) ---- */
 .frow{display:flex;flex-wrap:wrap;gap:var(--s3);align-items:end;margin-top:var(--s3)}
 .frow.fsplit{align-items:center;margin-top:0}
+.frow.order-go{align-items:center}
 .frow.fsplit>.fsplit-end{margin-left:auto}
 .frow>.frow-grow{flex:1;min-width:12rem}   /* the field that takes the row; data-size=s stops it at a name's width */
 .frow>.frow-grow[data-size=s]{max-width:20rem}
@@ -727,6 +728,7 @@ button.lr-in{width:calc(100% + 16px);border:0;background:none;text-align:left;fo
   .cvp-bar .seg button{height:40px;min-width:40px}
   .cvp-bar .btn{height:44px;min-width:44px}
   .cvp-note{display:none}
+  .cvp:has(.tools-btn[aria-expanded=true])>.cvp-note{display:grid}   /* the colours, with the options they explain */
   .cvp-body:has(.cvp-side){flex-direction:column}
   .cvp-body:has(.cvp-side) .cvp-stage{flex:none;height:62dvh;border-bottom:1px solid var(--line)}
   .cvp-grip{display:none}
@@ -3422,6 +3424,9 @@ input.fp-box:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .mf-row>.mf-i>img{display:block;width:100%;height:100%;border-radius:inherit;object-fit:cover}
 .mf-row>.lr-t{grid-column:2;font-size:var(--fs-small);font-weight:var(--w-med)}
 .mf-row>.lr-t>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mf-row>.lr-t>.mf-u{display:flex;min-width:0}
+.mf-u>span{flex:none;white-space:pre}
+.mf-u>span:first-child{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .mf-row>.lr-x{grid-column:3;grid-row:1;margin:0;font-size:var(--fs-meta);color:var(--ink-3);white-space:nowrap}
 .mf-row>.lr-s{grid-column:2/4;grid-row:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The preview's action row on a phone: one line, so Open no longer wraps onto a line of its own (review of step 5, the head at 390) */

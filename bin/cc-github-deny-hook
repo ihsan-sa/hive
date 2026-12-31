@@ -3,12 +3,14 @@
 It refuses a Bash line that runs git or gh or reaches GitHub and names a listed org as an owner, and a WebFetch of such a URL.
 It's the only layer that sees a raw API call (curl, python, /usr/bin/gh). A repo of that name under another owner, the word
 in prose on a line with no such command, and a longer name all pass. No list, or a hook input it can't read: nothing is refused.
+A list that is there but can't be read: a line that runs gh or names a GitHub address is refused, and git keeps the rules it has.
   cc-github-deny-hook plain TEXT...   prints plain() of the texts, for cc-github-deny's own check"""
 import json, os, re, sys
 
 LIST = os.environ.get("CC_GITHUB_DENY") or os.path.expanduser("~/.cc/github-deny")
 RUNS = re.compile(r"(^|[^A-Za-z0-9_.-])(gh|git)([^A-Za-z0-9_.-]|$)|github", re.I)
 HOST = r"github(?:usercontent)?\.com\.?(?::[0-9]+)?"
+REACHES = re.compile(HOST + r"|(^|[^A-Za-z0-9_.-])gh([^A-Za-z0-9_.-]|$)", re.I)
 BRACKETS = re.compile(r"\[((?:[^][\s/@]*@)?[A-Za-z0-9.-]*" + HOST + r")\]", re.I)
 PATH = re.compile(r"(" + HOST + r"[/:]|(?<![A-Za-z0-9_.-])(?:orgs|users|repos)/)((?:(?!" + HOST + r"[/:])[^\s\"'`])*)", re.I)
 
@@ -24,13 +26,21 @@ def plain(text):
     return PATH.sub(path, BRACKETS.sub(r"\1", text))
 
 def main():
+    orgs = why = None
     try:
         with open(LIST) as f: orgs = [o for o in (re.sub(r"\s", "", l.split("#")[0]) for l in f) if re.fullmatch(r"[A-Za-z0-9-]+", o)]
+    except (FileNotFoundError, NotADirectoryError): return 0
+    except (OSError, ValueError) as x: why = getattr(x, "strerror", None) or type(x).__name__
+    try:
         e = json.load(sys.stdin); tool = e.get("tool_name"); ti = e.get("tool_input") or {}
-    except (OSError, ValueError, AttributeError): return 0
+    except (ValueError, AttributeError): return 0
     text = ti.get("command") if tool == "Bash" else ti.get("url") if tool == "WebFetch" else None
     if not isinstance(text, str): return 0
     texts = dict.fromkeys((text, plain(text)))
+    if why:
+        if not any(REACHES.search(t) for t in texts): return 0
+        print(f"cc-github-deny: blocked: can't read the list of GitHub orgs this machine may not touch ({LIST}: {why}). Nothing goes to GitHub until it can be read. Do the rest, and say what was left out.", file=sys.stderr)
+        return 2
     if not any(RUNS.search(t) for t in texts): return 0
     for o in orgs:
         if any(re.search(r"(^|[^A-Za-z0-9_./-]|(^|[^A-Za-z0-9_.-])(orgs|users|repos)/|github(usercontent)?\.com\.?(:[0-9]+)?[/:]/*)" + o + r"(/|[^A-Za-z0-9_.-]|$)", t, re.I | re.M) for t in texts):

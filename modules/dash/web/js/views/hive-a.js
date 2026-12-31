@@ -498,14 +498,14 @@ function usageGraphs(ctx) {
   if (!D && !got.failed) return h("section", { class: "hv-sec", "data-key": "m:usage" }, h("h3", null, "Usage over time"), waiting(false, "Reading…", "the graphs", "machine"));
   const note = (m, k) => { const r = m.now || {}, of = (a, b, f = sizeMb) => (r[a] != null && r[b] ? `${f(r[a])} of ${f(r[b])}` : "");
     return k === "cpu" ? (r.cpu == null ? "" : pc(r.cpu)) : k === "mem" ? of("mem", "mem_total") : k === "disk" ? of("disk", "disk_total", mb => size(mb / 1024))
-      : [r.gpu == null ? "" : pc(r.gpu), of("gmem", "gmem_total")].filter(Boolean).join(", "); };
+      : [r.gpu == null ? "" : pc(r.gpu), of("gmem", "gmem_total")].filter(Boolean).join(", "); };   // not over this computer's own graphs: the list at the top has its live figures
   const late = m => m.at && now() - m.at * 1e3 > 5 * MIN;
   return h("section", { class: "hv-sec", "data-key": "m:usage" },
     h("div", { class: "hv-sechead" }, h("h3", null, "Usage over time"), seg(MU_SPANS, MU.span, v => { MU.span = v; ctx.update(); }, { label: "How far back" })),
     ms.length ? ms.map(m => h("div", { class: "hv-mu", "data-key": "mu:" + m.name },
       ms.length > 1 || late(m) ? h("p", { class: "hv-mun" }, h("b", null, m.name), m.here ? h("span", null, "this computer") : null, late(m) ? h("span", { "data-tone": "warn" }, "last reading " + ago(m.at * 1e3)) : null) : null,
       h("div", { class: "hv-mug" }, [["cpu", "CPU"], ["mem", "Memory"], ["gpu", "GPU"], ["disk", "Disk"]].filter(([k]) => m.series[k]).map(([k, label]) =>
-        h("div", { "data-key": k }, chart({ title: label, note: late(m) ? "" : note(m, k), series: [m.series[k]], kind: "step", start: m.start * 1e3, step: D.step * 1e3, max: 100, top: "100%", height: 72, fmt: pc }))))))
+        h("div", { "data-key": k }, chart({ title: label, note: late(m) || m.here ? "" : note(m, k), series: [m.series[k]], kind: "step", start: m.start * 1e3, step: D.step * 1e3, max: 100, top: "100%", height: 72, fmt: pc }))))))
       : h("p", { class: "hv-none" }, got.failed ? "Couldn't read the graphs. It keeps trying." : "No readings yet. The graphs start within a couple of minutes."));
 }
 // Which computers are up and what runs on them (machines.py). A page about one computer doesn't need the list.
@@ -572,11 +572,11 @@ function machine(ctx) {
     jobs.data ? h("section", { class: "hv-sec", "data-key": "m:jobs" }, h("h3", null, "Big jobs"),
       allJobs ? [h("ul", { class: "hv-jobs hv-bigjobs" }, jobGroup("jg:run", "Running", run, runFew, false), jobGroup("jg:wait", "Waiting", queued, waitFew, true)), moreJobs]
         : h("p", { class: "hv-none" }, "No big jobs are running or waiting.")) : null,
-    root.data ? h("section", { class: "hv-sec", "data-key": "m:root" }, h("h3", null, "What root was asked"),
-      live.length || done.length ? h("ul", { class: "hv-reqs" }, live.map(j => reqLi(j, true)), done.slice(0, 8).map(j => reqLi(j, false)))
-        : h("p", { class: "hv-none" }, "Nobody has asked root for anything yet.")) : null,
     h("div", { class: "hv-row", "data-key": "m:fold" }, fold("machine", ctx)),
     F.machine ? h("div", { class: "hv-more-body", "data-key": "m:more" },
+      root.data ? h("section", { class: "hv-sec", "data-key": "m:root" }, h("h3", null, "What root was asked"),
+        live.length || done.length ? h("ul", { class: "hv-reqs" }, live.map(j => reqLi(j, true)), done.slice(0, 8).map(j => reqLi(j, false)))
+          : h("p", { class: "hv-none" }, "Nobody has asked root for anything yet.")) : null,
       units.length ? h("section", { class: "hv-root" }, h("h3", null, "Root's services"), h("ul", null, units.map(u => {
         const m = mark(u), at = since(u.since);
         return h("li", { "data-key": u.name, "data-mark": m },

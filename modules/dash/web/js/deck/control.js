@@ -352,7 +352,7 @@ export const MAP = [
   ["pad", "Left pads", "Views. Other pad-mode buttons are more pages.", "SHIFT + pad: pause or resume that account"],
   ["pad", "Right pads", "Running agents, oldest first: opens the side panel. Lit: running. Blinking: stuck. Other pad-mode buttons: agents 9 to 32.", "SHIFT + pad: kill that agent"],
   ["jog", "Jog wheels", "Scroll. Left: the page, or the left pane where the page itself doesn't scroll. Right: the side panel, else the right pane, else the page. Side ring and SHIFT go faster. Lineage: left scrubs replay, right zooms. Timeline: left pans, right zooms.", ""],
-  ["reloop", "RELOOP/EXIT", "Single screen in full screen, and back. The browser wants one click for full screen unless it already fills the screen (F11). There: TEMPO right sizes, BROWSE walks the links, jogs and crossfader work the Timeline and Mesh tiles, pads and ◀ ▶ come back to the dashboard.", ""],
+  ["reloop", "RELOOP/EXIT", "Single screen in full screen, and back. The browser wants one click for full screen unless it already fills the screen (F11). There: TEMPO right sizes, BROWSE walks the links, jogs and crossfader work the Timeline and Lineage tiles, pads and ◀ ▶ come back to the dashboard.", ""],
   ["cue", "CUE", "Back: closes the panel, drops the cursor, then the browser's Back. In a window: Cancel.", ""],
   ["callPrev", "CUE/LOOP CALL ◀ ▶", "Previous / next view", ""],
   ["play", "PLAY", "Top of the page. Lineage: replay on and off. Timeline: follow now.", "In a window: hold 1.2 s to confirm, code filled in for you"],

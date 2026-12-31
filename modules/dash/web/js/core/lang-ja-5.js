@@ -419,7 +419,7 @@ export default {
   "Console": "コンソール",
   "Console command": "コンソールコマンド",
   "Agents may flash, test and send commands to this board until you turn this off": "オフにするまで、エージェントはこのボードへの書き込み、テスト、コマンド送信を行えます",
-  "Agents can't flash it or send commands (off)": "エージェントは書き込みもコマンド送信もできません(オフ)",
+  "Let agents flash it and send commands": "エージェントに書き込みとコマンド送信を許可",
   "Check it answers": "応答を確認",
   "Join Wi-Fi": "Wi-Fiに参加",
   "Reach the Hive over Wi-Fi": "Wi-FiでHiveに接続",

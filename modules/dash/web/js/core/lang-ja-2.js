@@ -252,7 +252,7 @@ export default {
     [/^(\d+) agents?$/, "$1エージェント"],
     [/^(\d+) running$/, "$1件実行中"],
     [/^(\S+) per agent$/, "エージェントあたり$1"],
-    [/^added up over (\d+) runs?, in (.+)$/, "$1件の実行の合計、$2"],
+    [/^added up over ([\d,]+) runs?, in (.+)$/, "$1件の実行の合計、$2"],
     [/^(\d+)% re-read from cache; (\S+) written$/, "$1%をキャッシュから再読み込み、$2書き込み"],
     // Timeline
     [/^(\d+) running, (\d+) ended in this range$/, "この範囲で実行中$1件、終了$2件"],
@@ -300,7 +300,7 @@ export default {
     // An agent's page
     [/^→ (.+) next run$/, "→ 次回の実行で$1"],
     [/^first seen (.+)$/, "初回確認:$1"],
-    [/^Started by (.+)$/, "$1が起動"],
+    [/^Started by (.+)$/, (_, w) => `${w.replace(/^you\b/, "あなた")}が起動`],
     [/^ended (.+) ago$/, "$1前に終了"],
     [/^ended (\d.*)$/, "$1に終了"],
     [/^(\S+) tokens, (\S+) of reads from cache$/, "$1トークン、うちキャッシュからの読み込み$2"],

@@ -10,7 +10,7 @@
 import { uploadFile } from "../core/upload.js";
 import { h, lit, tr } from "../core/dom.js";
 import { stopNow } from "../actions.js";
-import { S, OUTSIDE, can, emit, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, KEPT_NOTE } from "../core/store.js";
+import { S, OUTSIDE, can, emit, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, KEPT_NOTE, UNSURE, unread } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { foci, focusById, focusOf, focusName, listed, threadLine } from "../core/foci.js";
 import { go, moves } from "../core/router.js";
@@ -557,7 +557,7 @@ async function deliver(it, quiet) {
     it.keepNote = it.unkept === "lost" && onlyHere(it);
     if (it.unkept === "saving") setTimeout(() => { if (it.unkept === "saving" && it.state === "failed" && onlyHere(it)) { it.keepNote = true; refresh(); } }, 800);
     it.state = "failed"; it.quiet = false; it.tried = true; it.net = unreachedErr(e); it.uploading = false;
-    it.err = it.net ? NET_ERR : simpleOn() && !/sign in|read-only/.test(e.message) ? "Check your connection, then try again." : e.message;
+    it.err = unread(e) ? UNSURE : it.net ? NET_ERR : simpleOn() && !/sign in|read-only/.test(e.message) ? "Check your connection, then try again." : e.message;
     if (inkSids(it).length) dispatchEvent(new CustomEvent("ink:senderr", { detail: { th: it.th, sids: inkSids(it), msg: it.err, net: it.net, uid: it.uid } }));
     if (it.net) netSoon(); }
   clearInterval(claim); if (it.state === "sent") fdo("readwrite", s => s.delete("out:" + it.uid));

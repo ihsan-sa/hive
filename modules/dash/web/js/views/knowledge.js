@@ -334,7 +334,7 @@ function recentRows() {
   return rows.length ? list(rows.map(r => ({ key: "o:" + r.path, href: open(r.path), ...what(r.path), title: r.title, text: parent(r.path), meta: ago(r.at).replace(" ago", "") })), { dense: true }) : null;
 }
 const TOPIC = { general: "Other notes", history: "History of the hives", _drafts: "Drafts, not checked", _dropped: "Dropped" };
-const topicName = (t, folder) => TOPIC[t] || (folder ? t + "/" : (t[0].toUpperCase() + t.slice(1)).replace(/-+$/, "") + " notes");
+export const topicName = (t, folder) => TOPIC[t] || (folder ? t + "/" : (t[0].toUpperCase() + t.slice(1)).replace(/-+$/, "") + " notes");
 // Notes grouped by topic (their folder, or a name prefix two or more share). Each row: a bar for its size, shaded for how recent it is.
 function mapView(ctx) {
   const m = K.map;
@@ -362,9 +362,10 @@ function mapView(ctx) {
       ns.length > few ? button(all ? "Show fewer" : `Show all ${ns.length}`, () => { all ? K.topics.delete(t) : K.topics.add(t); ctx.update(); }, { kind: "quiet", size: "s", cls: "kb-more" }) : null);
   })), phone ? button(cut ? `Show all ${order.length} topics` : "Show fewer", () => { K.allTopics = !K.allTopics; ctx.update(); }, { kind: "quiet", size: "s", cls: "kb-more kb-topics-more" }) : null];
 }
+const linkHere = n => (n === 1 ? "1 note links here" : `${n} notes link here`);
 function hubRows() {
   const hubs = (K.map ? K.map.notes : []).filter(n => n.back.length + n.links.length >= 2).sort((a, b) => b.back.length - a.back.length || b.links.length - a.links.length).slice(0, 8);
-  return hubs.length ? list(hubs.map(n => ({ key: "hub:" + n.path, href: open(n.path), title: n.title || n.path, text: parent(n.path), meta: `${plural(n.back.length, "note")} link here · links to ${n.links.length}` })), { dense: true }) : null;
+  return hubs.length ? list(hubs.map(n => ({ key: "hub:" + n.path, href: open(n.path), title: n.title || n.path, text: parent(n.path), meta: `${linkHere(n.back.length)} · links to ${n.links.length}` })), { dense: true }) : null;
 }
 const SOURCE = { kb: "Your notes", board: "Board posts", projects: "Projects", modules: "Module notes", core: "Core", docs: "Old docs", dispatch: "Dispatch", slack: "Slack", journals: "Journals", boards: "Old boards", mail: "Mail", box: "Box" };
 function sourcesView() {
@@ -376,9 +377,10 @@ function sourcesView() {
 const placeName = p => { const d = parent(p), t = d.split("/").pop(); if (!d || d === "kb") return "Your notes"; return TOPIC[t] || (t[0].toUpperCase() + t.slice(1)).replace(/[-_]+/g, " "); };
 // R7: before anything is picked, the notes changed last as cards: folder · when, the title, and how it sits among the others.
 // TODO(server): /api/kb/map has no author or first line yet; "who" and the first line join the card once it sends them (n.by, n.first).
+const newest = () => (K.map && !K.map.failed ? [...K.map.notes].sort((a, b) => b.t - a.t).slice(0, 6) : []);
 function latelyCards() {
   if (!K.map) return h("section", { class: "sec kb-lately", "data-key": "lately" }, skeleton("cards"));
-  const ns = K.map && !K.map.failed ? [...K.map.notes].sort((a, b) => b.t - a.t).slice(0, 6) : [];
+  const ns = newest();
   if (!ns.length) return null;
   const week = K.map.notes.filter(n => Date.now() / 1e3 - n.t < 7 * 86400).length;
   return h("section", { class: "sec kb-lately", "data-key": "lately" },
@@ -386,7 +388,7 @@ function latelyCards() {
     h("div", { class: "kb-cards" }, ns.map(n => h("a", { class: "card kb-card", href: open(n.path), "data-key": n.path, title: "~/" + n.path },
       h("span", { class: "meta" }, [placeName(n.path), age(n.t) + " ago", n.by].filter(Boolean).join(" · ")),
       h("b", { class: "kb-card-t" }, labelCodes(n.title) || n.path.split("/").pop()),
-      h("span", { class: "kb-card-x" }, n.first || (n.back.length ? `${plural(n.back.length, "note")} link here` : "No other note links here yet"))))));
+      h("span", { class: "kb-card-x" }, n.first || (n.back.length ? linkHere(n.back.length) : "No other note links here yet"))))));
 }
 // The home page below its title: what you opened, the map, the hubs, what changed, what search covers. On a phone it sits under the shelves.
 const homeSections = ctx => [
@@ -400,17 +402,18 @@ const homeSections = ctx => [
 const hiveCode = p => !!S.app.app && /^(core|modules)(\/|$)/.test(p);
 function changedRows() {
   if (K.home.failed) return empty("Couldn't read what changed lately. It keeps trying.", { kind: "error" });
-  return list((K.home.recent || []).filter(f => !hiveCode(f.path)).map(f => ({ key: f.path, href: open(f.path), title: f.title || f.name, text: parent(f.path), meta: ago(f.t * 1e3).replace(" ago", "") })), { empty: "Nothing yet." });
+  const up = new Set(newest().map(n => n.path));   // already on a card under "Lately learned"
+  return list((K.home.recent || []).filter(f => !hiveCode(f.path) && !up.has(f.path)).map(f => ({ key: f.path, href: open(f.path), title: f.title || f.name, text: parent(f.path), meta: ago(f.t * 1e3).replace(" ago", "") })), { empty: "Nothing yet." });
 }
 // Look A, the home: the shelves sit under the title, so the page needs no file column beside the pages' own sidebar.
 function shelves() {
   const ss = K.home && !K.home.failed ? (K.home.shelves || []).filter(s => !hiveCode(s.path)) : [];
-  return ss.length ? h("nav", { class: "kb-shelves", "aria-label": "Shelves", "data-key": "shelves" }, ss.map(s => h("a", { href: open(s.path), "data-key": s.path, title: s.about || null }, icon("folder"), h("span", null, s.label), h("span", { class: "kb-shelf-n" }, String(s.n))))) : null;
+  return ss.length ? h("nav", { class: "kb-shelves", "aria-label": "Shelves", "data-key": "shelves" }, ss.map(s => h("a", { href: open(s.path), "data-key": s.path, title: s.about || null }, icon("folder"), h("span", null, s.label), h("span", { class: "kb-shelf-n" }, int(s.n))))) : null;
 }
 function sideBody(path, ctx) {
   if (!path) {
     if (!K.home || K.home.failed) return waiting(K.home && K.home.failed, "Reading…", "your notes", "side");
-    return [list((K.home.shelves || []).filter(s => !hiveCode(s.path)).map(s => ({ key: s.path, href: open(s.path), lead: icon("folder"), title: s.label, text: s.about, meta: String(s.n) })), { empty: "Nothing here yet." }),
+    return [list((K.home.shelves || []).filter(s => !hiveCode(s.path)).map(s => ({ key: s.path, href: open(s.path), lead: icon("folder"), title: s.label, text: s.about, meta: int(s.n) })), { empty: "Nothing here yet." }),
       h("div", { class: "kb-phone kb-home", "data-key": "recent" }, homeSections(ctx))];
   }
   const cur = K.seen.get(path), dir = cur && cur.type === "dir" ? cur : K.seen.get(parent(path));
@@ -427,7 +430,7 @@ function fileHead(d, ctx) {
     h("h1", { class: "kb-t" }, d.name),
     h("p", { class: "meta" }, fileKind(d.name).word, " · ", h("code", null, "~/" + d.path), d.size != null ? ` · ${bytes(d.size)}` : "", " · changed ", h("span", { title: stamp(d.t * 1e3) }, ago(d.t * 1e3))),
     h("div", { class: "frow" },
-      button("All notes", null, { kind: "quiet", size: "s", icon: "chevron-left", href: href("knowledge"), cls: "kb-all" }),
+      button("All notes", null, { kind: "quiet", size: "s", icon: "chevron-left", href: open("kb"), cls: "kb-all" }),
       button("Copy path", (e, b) => copyPress(b, "~/" + d.path), { kind: "quiet", size: "s" }),
       d.path.startsWith("kb/") && isMd ? button("History", null, { kind: "quiet", size: "s", href: href("kbtime", d.path), title: "How this note changed, from the backup history" }) : null,
       name && can("plans") ? button("Edit plan", () => startEdit(name, ctx), { size: "s" }) : null),

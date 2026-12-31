@@ -124,7 +124,6 @@ export default {
   "on hold": "em espera",
   "in queue": "na fila",
   "job ok": "tarefa ok",
-  "kept by the agent": "guardado pelo agente",
   "no agent yet": "ainda sem agente",
   "not installed": "não instalado",
   "not running here": "não está rodando aqui",

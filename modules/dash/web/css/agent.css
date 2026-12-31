@@ -3,10 +3,10 @@
 /* life chart: cost bars, a lane of sessions, a row of post ticks, a time axis */
 .lc{margin:0;min-width:0}
 .lc-draw{cursor:crosshair;touch-action:pan-y}
-.lc-plot{position:relative;height:92px;border-bottom:1px solid var(--line-2)}
+.lc-plot{position:relative;height:92px;margin-top:14px;border-bottom:1px solid var(--line-2)}
 .lc-plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .lc-bar{fill:var(--data);rx:5px;ry:3px}   /* soft top corners; the svg stretches x, hence rx>ry */
-.lc-y{position:absolute;top:-2px;left:0;font-size:var(--fs-micro);color:var(--ink-3);font-variant-numeric:tabular-nums;background:var(--surface);padding-right:4px;line-height:1}
+.lc-y{position:absolute;top:-14px;left:0;font-size:var(--fs-micro);color:var(--ink-3);font-variant-numeric:tabular-nums;background:var(--surface);padding-right:4px;line-height:1}
 .lc-cross{position:absolute;top:0;bottom:-26px;width:1px;background:var(--ink-3);display:none;pointer-events:none}
 .lc-lane{position:relative;height:8px;margin-top:4px}
 .lc-lane i{position:absolute;top:0;height:100%;border-radius:2px;background:var(--c,var(--ended));opacity:.85}

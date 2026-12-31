@@ -5,6 +5,11 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
 ## Smaller fixes, 2026-12-30
+- When you read a long answer while it is still being written, it now stays open and on your line when it finishes. Before, on a phone, it folded and the lines you were reading disappeared. **Show less** at its foot folds it.
+- While an agent writes a list, there is one blinking mark, after the newest words. Before, each line of a spaced list had one.
+- On the Orders page, what to order at a second shop, such as a printed case, is now a numbered list, one sentence a step. Before, it was one paragraph. The agent is now told to cut those steps from the card's own note when both hold them, so you read them once. The agent's words stay as written in every language.
+- When something outside the Hive ends an agent, the note now says "another program on this computer ended it: an agent, a test or the system". A note about a message that waits now says "every Claude account here is paused or at its stop line (the usage limit set for it)". Before, the notes spoke of a signal, the starter and logins.
+- For a product that plugs into the wall or charges a battery, the agent now names the safety mark on the bought adapter or charger before it says the design is ready, and the order card says which mark to look for when it arrives. Before, you only got this if you asked.
 - In the Inbox, only a question that is still open has the amber mark. Before, every unread message had it.
 - On a phone, a note now opens as text you can read. The page view is one tap away, and you can drag it sideways. Before, a note opened as a tiny white sheet.
 - The Machine page now says how many jobs wait and for what. Before, it could say "The computer has room" while jobs waited for the graphics card.

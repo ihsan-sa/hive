@@ -58,7 +58,7 @@ function card(o, ctx) {
     o.note ? h("p", { class: "field-h order-note" }, o.note) : null,
     cart ? null : takeFiles(o),
     cart ? null : orderedWith(o, O.v),
-    cart ? cartBlock(o, O.v, go, () => reread(ctx)) : go ? h("div", { class: "frow" }, go) : null,
+    cart ? cartBlock(o, O.v, go, () => reread(ctx)) : go ? h("div", { class: "frow order-go" }, go) : null,
     o.off && !done ? h("div", { class: "frow", "data-key": "order-off-" + o.id }, takeOff(o, ctx)) : null,
     h("p", { class: "muted order-meta" }, meta, o.thread ? [meta.length ? " · " : "", h("a", { href: threadHref(o.thread) }, "conversation")] : null));
 }

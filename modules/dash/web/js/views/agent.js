@@ -309,7 +309,7 @@ export function agentPage(n, host = "page") {
   const { ss, mine, toMe, spend, contactRows, started, threads, toolList } = D;
   if (!D.life) D.life = life(n, D) || {};
   const tk = spend.t, read = tk[0] + tk[2] + tk[3], byModel = Object.entries(spend.m || {}).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
-  const line = [D.chain.length ? `Started by ${D.chain.join(" → ")}` : null, D.first ? `first seen ${stamp(D.first.start)}` : null];
+  const line = [D.chain.length ? `Started by ${chainText(D.chain)}` : null, D.first ? `first seen ${stamp(D.first.start)}` : null];
   const w = W.name === n ? W.data : null;
   const hp = helpersOf(n), hMs = hp.reduce((a, r) => a + (took(r) || 0), 0), hRun = hp.filter(r => r.state === "running").length;   // its helpers, last 7 days: none, and the page is as it was
   const last = mine[mine.length - 1], on = agentOn(n), me = on && on.said ? on : null;   // what it says it is on (`hive me`), its own words and date
@@ -404,7 +404,7 @@ function agentPageA(n) {
     lead ? h("p", { class: "agh-lead", "data-tone": stuck ? "bad" : null }, lead) : null,
     h("p", { class: "agh-meta" }, [st.key === "outside" ? null : st.label || statusLabel(st.key).textContent,
       me ? h("span", { class: "ag-onset", title: exact(me.at) }, `said what it is on ${ago(me.at)}${me.before ? ", before this run" : ""}`) : null,
-      D.chain.length ? `started by ${D.chain.join(" → ")}` : null, D.first ? `first seen ${stamp(D.first.start)}` : null].filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x])),
+      D.chain.length ? `started by ${chainText(D.chain)}` : null, D.first ? `first seen ${stamp(D.first.start)}` : null].filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x])),
     (F.failed || W.failed || IN.failed) && F.name === n ? staleNote("Couldn't refresh this agent's steps, so this shows what it read last. It keeps trying.") : null,
     nowBlock(n, L));
   const costNote = costsPending() || !(tk[0] + tk[1] + tk[2] + tk[3]) ? null : `${toks(tk[0] + tk[1] + tk[2] + tk[3])} tokens, ${pct(tk[2], read)} from cache` + (spend.sub ? `; ${money(spend.sub)} helpers` : "");
@@ -454,6 +454,7 @@ function agentPageA(n) {
     h("div", { class: "agt-body", role: "tabpanel", "data-key": "tb-" + TB.tab, "aria-label": (TABS.find(t => t[0] === TB.tab) || [])[1] }, body[TB.tab]()));
 }
 
+const chainText = c => c.map(x => (x === "person" ? "you" : x)).join(" → ");
 export default {
   id: "agent", label: "Agent", tab: false,
   enter(ctx) { if (!ctx.arg) { location.hash = "#now"; return; } loadFeed(ctx.arg, ctx.update); },

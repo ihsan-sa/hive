@@ -253,7 +253,7 @@ export default {
     [/^(\d+) agents?$/, (_, n) => `${n} ${pl(n, "agente", "agentes")}`],
     [/^(\d+) running$/, "$1 rodando"],
     [/^(\S+) per agent$/, "$1 por agente"],
-    [/^added up over (\d+) runs?, in (.+)$/, (_, n, t) => `somado em ${n} ${pl(n, "execução", "execuções")}, em ${t}`],
+    [/^added up over ([\d,]+) runs?, in (.+)$/, (_, n, t) => `somado em ${n} ${pl(n, "execução", "execuções")}, em ${t}`],
     [/^(\d+)% re-read from cache; (\S+) written$/, "$1% relido do cache; $2 gravados"],
     // Timeline
     [/^(\d+) running, (\d+) ended in this range$/, "$1 rodando, $2 encerrados neste intervalo"],
@@ -301,7 +301,7 @@ export default {
     // An agent's page
     [/^→ (.+) next run$/, "→ $1 na próxima execução"],
     [/^first seen (.+)$/, "visto pela primeira vez $1"],
-    [/^Started by (.+)$/, "Iniciado por $1"],
+    [/^Started by (.+)$/, (_, w) => `Iniciado por ${w.replace(/^you\b/, "você")}`],
     [/^ended (.+) ago$/, "encerrou há $1"],
     [/^ended (\d.*)$/, "encerrou às $1"],
     [/^(\S+) tokens, (\S+) of reads from cache$/, "$1 tokens, $2 de leituras do cache"],

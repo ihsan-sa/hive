@@ -308,7 +308,7 @@ html[data-look=a] .la-hive .hv-subs a:hover{color:var(--ink)}
 html[data-look=a] .la-hive .hv-subs a[aria-current=page]{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:2px}
 html[data-look=a] .la-hive .hv-embed{margin-top:-8px;min-width:0}
 html[data-look=a] .la-hive .hv-embed > :is(.cvp,.map){border:1px solid var(--line);border-radius:10px;overflow:clip}   /* clip, not hidden: the map's side pane stays sticky on a phone */
-html[data-look=a] .la-hive .hv-embed > .cvp{height:max(480px,calc(100dvh - 230px))}
+html[data-look=a] .la-hive .hv-embed > .cvp{height:max(480px,var(--tl-h,calc(100dvh - 230px)))}
 html[data-look=a] .la-hive .hv-embed > .page{width:auto;max-width:none;margin:0;padding:0}
 html[data-look=a] .la-hive .hv-embed :is(.cvp-nav,.subnav){display:none}
 html[data-look=a] .la-hive .hv-embed .ph :is(.ph-t,.subnav){display:none}

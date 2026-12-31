@@ -41,18 +41,22 @@ export default chatPlace("inbox", {
     if (!IB.items) { if (!IB.failed) pollInbox(); return h("div", { class: "page", "data-width": "narrow" }, waiting(IB.failed, "Reading…", "your messages")); }
     // Only a row that's still yours to act on has the amber mark (css/tokens.css); any other unread one is ink. An ask past the first seven is only next in line, not answered: as in headWait (core/needs.js)
     const w = can("post"), asks = new Set(needsKnown() ? waitingOn().filter(x => !isOlder(x) || (queueOn() && asksThem(x.st))).map(opensAt) : []);
+    const rows = folded(IB.items), said = rows.filter(r => r.key);   // the starter's own notices ("Usage has room again") are half the list and ask nothing: closed, under the agents' messages
     return form({
       header: pageHeader({ title: "Inbox", hint: "Every message an agent sent you, newest first. Chat's home shows the ones that need you now.",
         actions: w && IB.unread ? button("Mark all read", () => mark({ all: true }), { size: "s" }) : null,
         after: IB.err ? h("p", { class: "fmsg", role: "alert", "data-tone": "bad" }, IB.err) : null }),
-      sections: [section({ id: "inbox-list" }, list(folded(IB.items).map(({ p, all }) => { const unread = all.filter(x => !x.read).map(x => x.id); return {
+      sections: [section({ id: "inbox-list" }, list(rows.filter(r => !r.key).map(asRow), { limit: innerWidth < 640 ? IB.shown || 12 : undefined, onMore: () => { IB.shown = (IB.shown || 12) + 20; update && update(); }, empty: "Nothing yet. When an agent needs you or finishes something you asked for, it shows here." })),
+        said.length ? section({ title: "Machine notices", summary: String(said.length), fold: true, key: "inbox-notices" }, list(said.map(asRow))) : null],
+    });
+    function asRow({ p, all }) { const unread = all.filter(x => !x.read).map(x => x.id); return {
         key: p.id, href: threadHref(p.thread),
         onClick: w && unread.length ? () => mark({ ids: unread }) : null,
         lead: unread.length ? h("span", { class: "inb-new", "data-tone": "info", "data-asks": all.some(x => asks.has(x.id)) ? "" : null }, "New") : null,
         title: threadTitle(p.thread), sub: agentLabel(p.from),
         meta: [ago(Date.parse(p.at)), all.length > 1 ? `${all.length} like this` : null, p.closed ? "no longer needs you" : p.answered ? "you've replied since" : null, p.files ? plural(p.files, "file") : null].filter(Boolean).join(" · "),
         text: hereTimes(firstSentence(displayText({ text: body(p) })), Date.parse(p.at)),
-      }; }), { limit: innerWidth < 640 ? IB.shown || 12 : undefined, onMore: () => { IB.shown = (IB.shown || 12) + 20; update && update(); }, empty: "Nothing yet. When an agent needs you or finishes something you asked for, it shows here." }))],
-    });
+      };
+    }
   },
 });

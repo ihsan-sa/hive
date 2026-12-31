@@ -38,6 +38,7 @@ export default {
     [/^(\d+) more tracks$/, "트랙 $1개 더 보기"],   // a project's fold of tracks at phone width (tracks.js trackBlocks, design pass 1220 #6); n is always 2 or more
     [/^(\d+) more projects$/, "프로젝트 $1개 더 보기"],   // the home's days past the first few projects (ui/homedays.js); 2 or more
     [/^(\d+) more chats$/, "채팅 $1개 더 보기"],   // a project's other chats that day (ui/homedays.js); 2 or more
+    [/^1 more chat$/, "채팅 1개 더"], [/^(\d+) chats had new messages$/, "채팅 $1개에 새 메시지"], [/^had new messages\.$/, "에 새 메시지가 있었습니다."], [/^Machine notices$/, "시스템 알림"],
     // the title's orange dot (comms.js titleBtn, design pass #15): its count, on hover and to a screen reader
     [/^(\d+) hidden: open for the way to show them$/, (_, n) => `숨긴 메시지 ${n}개: 열면 표시하는 방법이 나옵니다`],
     [/^(Hide )?(\d+) (?:(message|update)s?)(?: (between agents|behind the scenes)| (between|from) (.+))?$/, (_, h, n, k, a, b, w) => fold(!!h, +n, k === "update" ? "u" : "m", a || b, w)],

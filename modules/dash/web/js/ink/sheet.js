@@ -4,7 +4,7 @@
 // sheet, and on the sheet it is a layer in that agent's pen that writes itself on once.
 // The sheet is a live element (the pybox.js pattern): one per chat and sheet id, kept across the chat's redraws.
 import { h, s, tr } from "../core/dom.js";
-import { S } from "../core/store.js";
+import { S, UNSURE, unsure } from "../core/store.js";
 import { agentLabel, capFirst } from "../core/model.js";
 import { chatCtx, chatView, inChat } from "../rich/artifact.js";
 import { printedNodes, picSrc } from "./printed.js";
@@ -2304,7 +2304,7 @@ export function openFocus(th, sid, post = null) {
     const d = e.detail; if (!ours(d)) return;
     clearTimeout(sheet.sendT); clearTimeout(note._t); sheet.sending = false; send.title = tr(String(d.msg || "").replace(/\.+$/, "")) || "";
     sendSay("Not sent", "err", 0); sheet.paint();
-    noteSay.textContent = tr(d.net ? "No connection. What you wrote is kept and goes by itself when you're back online." : "Not sent. What you wrote is kept; Try again sends it.");
+    noteSay.textContent = tr(unsure(d.msg) ? UNSURE : d.net ? "No connection. What you wrote is kept and goes by itself when you're back online." : "Not sent. What you wrote is kept; Try again sends it.");
     note.dataset.net = d.net ? "1" : ""; retry.disabled = false;
     note.style.top = (page.firstChild.offsetHeight + 8) + "px"; note.hidden = false;
   }, { signal: sheet.ac.signal });

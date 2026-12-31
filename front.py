@@ -76,6 +76,7 @@ def place(v, a, now):
     elif v.get("them") == "no": step = 6
     elif v.get("open") == "unsure" and step < 5: step += 1
     elif left is not None and step < 5: step = -1 if left <= SOON else max(0, step - 1) if left <= NEAR else step
+    if step == -1: worth += 3 * left   # due within days: today's before tomorrow's, whatever each is worth
     return step, worth, -L.secs(a.get("t"))
 
 def order(asks_, kept, now=None):
@@ -136,7 +137,7 @@ def ranks(now=None):
     now, out = now or time.time(), {}
     for i, v in load().items():
         step, worth, _ = place(v, {}, now)
-        out[i] = {"at": [step, worth], "what": v.get("what", "") if step < 5 and v.get("holds") in HOLDS[:3] else ""}
+        out[i] = {"at": [step, worth], "what": v.get("what", "") if step < 5 and v.get("holds") in HOLDS[:3] else "", **({"by": v["by"]} if v.get("by") else {})}
     return out
 
 def returns(i, e):

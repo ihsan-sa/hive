@@ -3,7 +3,7 @@
 # THE LIST is ~/.cc/github-deny (CC_GITHUB_DENY overrides the path): one org per line, # comments, matched
 # case-insensitively. The names are the box's identity, so they live in ~/.cc and never in this tree. No list
 # denies nothing. A list that is there but can't be read is no empty list: `check` fails with the file's name, so gh, curl
-# and wget send nothing to GitHub, and `install` keeps the rules git has. Layers 2 and 4 below pass then.
+# and wget send nothing to GitHub, and `install` keeps the rules git has. Layer 4 refuses the same then, and layer 2 passes.
 #   cc-github-deny list               the orgs, one per line, comments and blanks gone
 #   cc-github-deny check <text>...    rc 77 and one line naming the org and the list when any argument names a listed
 #                                     org AS AN OWNER — `<org>/…`, `orgs/<org>`, `github.com/<org>/…` — rc 0 otherwise.

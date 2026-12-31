@@ -4,6 +4,8 @@ const pl = (n, one, many) => (n === "1" || n === "0" ? one : many);
 const OWNER = { "Big jobs in the queue": "Gros travaux dans la file", "What the agents are running": "Ce que font tourner les agents", "The agents themselves": "Les agents eux-mêmes",
   "Everything else on the computer": "Tout le reste sur l'ordinateur", "Queue jobs": "Travaux de la file", "Agents' work outside the queue": "Travail des agents hors de la file", "Everything else": "Tout le reste" };
 export default {
+  "Notes, without dropped ones": "Notes, sans les écartées",
+  "Used up for this week": "Épuisé pour cette semaine",
   // Now
   "No agents are working right now.": "Aucun agent ne travaille en ce moment.",
   "Today": "Aujourd'hui",
@@ -256,7 +258,7 @@ export default {
     [/^(\d+) agents?$/, (_, n) => `${n} ${pl(n, "agent", "agents")}`],
     [/^(\d+) running$/, "$1 en cours"],
     [/^(\S+) per agent$/, "$1 par agent"],
-    [/^added up over (\d+) runs?, in (.+)$/, (_, n, t) => `cumulé sur ${n} ${pl(n, "exécution", "exécutions")}, en ${t}`],
+    [/^added up over ([\d,]+) runs?, in (.+)$/, (_, n, t) => `cumulé sur ${n} ${pl(n, "exécution", "exécutions")}, en ${t}`],
     [/^(\d+)% re-read from cache; (\S+) written$/, "$1 % relu depuis le cache ; $2 écrits"],
     // Timeline
     [/^(\d+) running, (\d+) ended in this range$/, "$1 en cours, $2 terminés dans cette plage"],
@@ -304,7 +306,7 @@ export default {
     // An agent's page
     [/^→ (.+) next run$/, "→ $1 à la prochaine exécution"],
     [/^first seen (.+)$/, "vu pour la première fois $1"],
-    [/^Started by (.+)$/, "Lancé par $1"],
+    [/^Started by (.+)$/, (_, w) => `Lancé par ${w.replace(/^you\b/, "toi")}`],
     [/^ended (.+) ago$/, "terminé il y a $1"],
     [/^ended (\d.*)$/, "terminé à $1"],
     [/^(\S+) tokens, (\S+) of reads from cache$/, "$1 tokens, $2 de lectures depuis le cache"],

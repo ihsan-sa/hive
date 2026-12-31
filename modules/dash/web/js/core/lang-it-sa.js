@@ -5,7 +5,13 @@ const SELF = {
   "Devices and sign-in": "Dispositivi e accesso",
   "Advanced": "Avanzate",
   "Don't use this account": "Non usare questo account",
-  "Weekly line": "Soglia settimanale",
+
+  "used up": "esaurito",
+  "Full instructions": "Istruzioni complete",
+  "Can't be turned on here": "Non si possono attivare qui",
+  "start a session on any that has room; it ends by itself after 6 hours": "avvia una sessione su un account che ha margine; finisce da sola dopo 6 ore",
+  "none of them has room for a session right now": "nessuno ha margine per una sessione adesso",
+
   "Projects export and import": "Esporta e importa progetti",
   "Models and power": "Modelli e permessi",
   "Data and secrets": "Dati e segreti",
@@ -25,6 +31,7 @@ const SELF = {
   "Sign in again before then to keep your Hive running.": "Accedi di nuovo prima di allora per tenere attivo il tuo Hive.",
   "Sign in again before then to keep using that account.": "Accedi di nuovo prima di allora per continuare a usare quell'account.",
   __patterns: [
+    [/^at (\d+)% of the week$/, "al $1% della settimana"],
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "Accesso effettuato all'account $1. Dura fino al $2. L'Hive potrebbe non vedere quanto di questo account è usato, e allora il suo limite non può fermare le esecuzioni.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("it", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "Non usare $1"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "$1 della settimana usato"],

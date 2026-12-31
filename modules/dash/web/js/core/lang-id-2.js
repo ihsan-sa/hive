@@ -254,7 +254,7 @@ export default {
     [/^(\d+) agents?$/, "$1 agen"],
     [/^(\d+) running$/, "$1 berjalan"],
     [/^(\S+) per agent$/, "$1 per agen"],
-    [/^added up over (\d+) runs?, in (.+)$/, "dijumlahkan dari $1 proses, dalam $2"],
+    [/^added up over ([\d,]+) runs?, in (.+)$/, "dijumlahkan dari $1 proses, dalam $2"],
     [/^(\d+)% re-read from cache; (\S+) written$/, "$1% dibaca ulang dari cache; $2 ditulis"],
     // Timeline
     [/^(\d+) running, (\d+) ended in this range$/, "$1 berjalan, $2 berakhir dalam rentang ini"],
@@ -302,7 +302,7 @@ export default {
     // An agent's page
     [/^→ (.+) next run$/, "→ $1 pada proses berikutnya"],
     [/^first seen (.+)$/, "pertama terlihat $1"],
-    [/^Started by (.+)$/, "Dimulai oleh $1"],
+    [/^Started by (.+)$/, (_, w) => `Dimulai oleh ${w.replace(/^you\b/, "Anda")}`],
     [/^ended (.+) ago$/, "berakhir $1 lalu"],
     [/^ended (\d.*)$/, "berakhir pada $1"],
     [/^(\S+) tokens, (\S+) of reads from cache$/, "$1 token, $2 dari pembacaan cache"],

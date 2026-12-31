@@ -274,7 +274,7 @@ export default {
 [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `Kein Agent auf dem Board hat das gestartet, also gibt es niemanden, dem du dazu schreiben kannst. Es läuft über ${w === "Something outside the board" ? "etwas außerhalb des Boards" : w === "the Hive" ? "den Hive" : w}.`],
 [/^No agent on the board started this, so there is nobody to write to about it\.$/, () => "Kein Agent auf dem Board hat das gestartet, also gibt es niemanden, dem du dazu schreiben kannst."],
 [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `${a} ${a === "1" ? "Agent" : "Agenten"} und ${n} Helfer ${a === "1" && n === "1" ? "ist" : "sind"} in den letzten 24 Stunden fertig geworden.`],
-[/^started by (\S+)$/, (_, w) => `gestartet von ${w}`],
+[/^started by (\S+(?: → \S+)*)$/, (_, w) => `gestartet von ${w.replace(/^you\b/, "dir")}`],
 [/^started by (\S+) at (.+)$/, (_, w, t) => `gestartet von ${w} um ${t}`],
 [/^not started by an agent (is|are) also running\.$/, (_, v) => `ohne Start durch einen Agent ${v === "is" ? "läuft auch" : "laufen auch"}.`],
 [/^(is|are) running in Claude's cloud\.$/, (_, v) => `${v === "is" ? "läuft" : "laufen"} in Claudes Cloud.`],
@@ -319,8 +319,8 @@ export default {
 [/^(\S+) \(latest\)$/, (_, r) => `${r} (neueste)`],
 [/^Send all \((\d+)\)$/, (_, n) => `Alle senden (${n})`],
 [/^(Not sent yet|With the agent|Done) \((\d+)\)$/, (_, t, n) => `${{ "Not sent yet": "Noch nicht gesendet", "With the agent": "Beim Agent", Done: "Erledigt" }[t]} (${n})`],
-[/^(\S+) · revision (.+?)(?: · (\d+) not sent)?(?: · (\d+) with the agent)?$/, (_, id, r, d, o) => `${id} · Revision ${r === "new, being filed" ? "neu, wird abgelegt" : r}`
-  + (d ? ` · ${d} nicht gesendet` : "") + (o ? ` · ${o} beim Agent` : "")],
+[/^(\S+) · revision (.+?)(?: · (\d+) comments? not sent)?(?: · (\d+) comments? with the agent)?$/, (_, id, r, d, o) => `${id} · Revision ${r === "new, being filed" ? "neu, wird abgelegt" : r}`
+  + (d ? ` · ${d} Kommentar${+d > 1 ? "e" : ""} nicht gesendet` : "") + (o ? ` · ${o} Kommentar${+o > 1 ? "e" : ""} beim Agent` : "")],
 [/^This passage changed in this revision\. (Comment|Ask): ([\s\S]*)$/, (_, k, t) => `Diese Passage hat sich in dieser Revision geändert. ${{ Comment: "Kommentar", Ask: "Anfrage" }[k]}: ${t}`],
 [/^Note (\d+), (Comment|Ask): ([\s\S]*)$/, (_, n, k, t) => `Notiz ${n}, ${{ Comment: "Kommentar", Ask: "Anfrage" }[k]}: ${t}`],
   // E111b: Now's panel of outside processes, a helper's calls, and Usage's range buttons ("Last 24h")

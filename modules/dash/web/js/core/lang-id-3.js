@@ -11,6 +11,8 @@ const agS = a => a === "The agent" ? "Agen" : a.replace(/^Agent (?=[A-Z]{1,2}$)/
 const stS = a => ({ "An agent": "Sebuah agen", "The Hive": "Hive", "The warden": "Penjaga" })[a] || agS(a);
 const mdl = m => ({ "the default model": "model bawaan", "its model": "modelnya" })[m] || m;
 export default {
+  "Notes, without dropped ones": "Catatan, tanpa yang dibuang",
+  "Used up for this week": "Habis untuk minggu ini",
   "to you": "untuk Anda",
   "Lately learned": "Baru dipelajari",
   "No other note links here yet": "Belum ada catatan lain yang menaut ke sini",
@@ -164,7 +166,6 @@ export default {
   "The note writes the other note's path": "Catatan menulis path catatan lainnya",
   "The note only names the other note; the name was matched": "Catatan hanya menyebut nama catatan lainnya; namanya dicocokkan",
   "No links": "Tanpa tautan",
-  "Not recorded": "Tidak tercatat",
   "Changed last": "Terakhir diubah",
   "Seen again in the backup": "Terlihat lagi di cadangan",
   "Existed before records began": "Sudah ada sebelum pencatatan dimulai",
@@ -347,7 +348,6 @@ export default {
   "In the note again": "Di catatan lagi",
   "First in the note": "Pertama di catatan",
   "Not there at the chosen time.": "Belum ada pada waktu yang dipilih.",
-  "before this time": "sebelum waktu ini",
   "now": "sekarang",
   "recorded": "tercatat",
   "exact": "tepat",
@@ -664,7 +664,6 @@ export default {
     [/^(\d[\d.,]*) notes? ever · (\d[\d.,]*) backup commits? touched ~\/kb$/, (_, n, c) => `${n} catatan sepanjang waktu · ${c} commit cadangan menyentuh ~/kb`],
     [/^(\d+) out · (\d+) in$/, "$1 keluar · $2 masuk"],
     [/^As recorded at (.+)$/, "Menurut catatan pada $1"],
-    [/^(\d+) stretch(?:es)?$/, (_, n) => `${n} rentang`],
     [/^as recorded at (.+)$/, "menurut catatan pada $1"],
     [/^Times on the slider are recorded times: backup commits, a few minutes apart, from (.+)\. Notes that were already there then show as existing before records began\.$/, "Waktu pada penggeser adalah waktu yang tercatat: commit cadangan, berjarak beberapa menit, mulai $1. Catatan yang sudah ada saat itu tampil sebagai sudah ada sebelum pencatatan dimulai."],
     [/^Hatched stretches had no backup commit for over (\d+) minutes\. What happened in them is not known, and nothing is drawn for them\.$/, "Rentang yang diarsir tidak punya commit cadangan selama lebih dari $1 menit. Apa yang terjadi di dalamnya tidak diketahui, dan tidak ada yang digambar."],
@@ -688,8 +687,8 @@ export default {
     [/^(.+), side question, (.+)$/, "$1, pertanyaan sampingan, $2"],
     [/^Phone call, (.+)$/, "Panggilan telepon, $1"],
     [/^(\d+) notes? changed this week$/, (_, n) => `${n} catatan berubah minggu ini`],
-    [/^(\d+) notes? link here$/, (_, n) => `${n} catatan menaut ke sini`],
-    [/^(\d+) notes? link here · links to (\d+)$/, (_, n, m) => `${n} catatan menaut ke sini · menaut ke ${m}`],
+    [/^(\d+) notes? links? here$/, (_, n) => `${n} catatan menaut ke sini`],
+    [/^(\d+) notes? links? here · links to (\d+)$/, (_, n, m) => `${n} catatan menaut ke sini · menaut ke ${m}`],
     [/^Show all (\d+)$/, "Tampilkan semua $1"],
     [/^(.+) · (\d+(?:[.,]\d)?[smhd]) ago$/, "$1 · $2 lalu"],
     [/^(~\/\S+) · (\S+ \S+) · changed (\S+) ago( · linked from (\d+))?$/, (_, p, b, t, l, n) => `${p} · ${b} · diubah ${t} lalu` + (l ? ` · ditaut dari ${n}` : "")],

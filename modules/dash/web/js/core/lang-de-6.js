@@ -480,7 +480,6 @@ export default {
   "Sign in & approve": "Anmelden und genehmigen",
   "Signs in to Claude Design if it needs to, then approves agents' access": "Meldet bei Claude Design an, falls nötig, und genehmigt dann den Zugriff der Agenten",
   "Your Claude accounts": "Deine Claude-Konten",
-  "You can make new designs without approving anything.": "Du kannst neue Designs machen, ohne etwas zu genehmigen.",
   "Which plans include it": "Welche Pläne es enthalten",
   "this account": "dieses Konto",
   "Session": "Sitzung",

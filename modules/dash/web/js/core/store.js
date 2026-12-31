@@ -125,7 +125,9 @@ export async function post(path, body, o) {
   const text = JSON.stringify(body), keepalive = !!(o && o.keepalive) && new Blob([text]).size < 60000;
   const r = await ask(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: text, keepalive, signal: (o && o.signal) || undefined });
   if (r.redirected) throw Error("sign in again and reload the page");
-  const j = await r.json().catch(() => ({}));
+  // A fine answer that can't be read says nothing about whether the Hive took it: it counted as a yes until 2026-12-30. Callers treat it as unreached
+  // (what was typed stays, the next try carries the same id), and those that can say "not sure" look at e.garbled.
+  const j = r.ok && r.status !== 204 ? await answered200(r).catch(e => { throw e.garbled ? Object.assign(e, { unreached: true }) : e; }) : await r.json().catch(() => ({}));
   if (!r.ok) {
     // A bare 403 on a write that was allowed a moment ago: full mode from outside may have ended (dash.py FULL_IDLE_S). Ask /api/app once; if
     // it says "expired", the error says so in words with the way back, and the forms keep what was typed (WCAG 3.3.1, 2.2.5).
@@ -140,6 +142,12 @@ export const FULL_KEPT = "Full mode has ended, so this isn't saved. What you typ
 export const fullEnded = e => !!(e && e.fullEnded);
 // The request never reached the Hive (offline, or the dashboard down): a form keeps what was typed and the next save tries again.
 export const unreached = e => !!(e && e.unreached);
+export const unread = e => !!(e && e.garbled);
+/** A message whose answer couldn't be read: it may be on the board. */
+export const UNSURE = "Not sure this was sent: the Hive's answer came back broken. It checks again by itself.";
+export const unsure = s => String(s || "").startsWith(UNSURE);
+/** "Couldn't send" with its reason, or the line above alone. */
+export const sendFail = (head, err) => unsure(err) ? UNSURE : head + (err ? ": " + err : "");
 // What a form held when full mode ended, kept in this tab's sessionStorage so it survives the sign-in reload (WCAG 2.2.5). Names and numbers
 // only: a caller never passes a secret value. Each form clears its own entry after a save that works, or when it's closed.
 const KEPT = "hive.kept";

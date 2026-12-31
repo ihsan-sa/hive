@@ -472,13 +472,17 @@ def check_env():
 
 GREP_COUNT_END = re.compile(r"""(?:^|[|;&])\s*[ef]?grep\s(?:'[^']*'|"[^"]*"|[^|;&'"])*$""")
 
+JOURNAL_GREP = re.compile(r"""^\s*journalctl\s(?:'[^']*'|"[^"]*"|[^|;&'"])*?\s(?:-g|--grep)[\s=](?:'[^']*'|"[^"]*"|[^|;&'"])*\|""")   # journalctl -g also exits 1 when nothing matches
+
 def clean_zero(cmd, r):
     """grep -c prints 0 and exits 1 when nothing matches: a number, not a failure (i0510 and i0594 could never read held on it).
-    Only when everything before that grep succeeded, so a reader that died still fails the check."""
+    Only when everything before that grep succeeded, so a reader that died still fails the check. journalctl -g may exit 1 too: it does when
+    it finds nothing, and a real failure of it says so on stderr, which fails the check above (not if the check hides stderr)."""
     if r.returncode != 1 or r.stdout.strip() != "0" or r.stderr.strip() or not GREP_COUNT_END.search(cmd): return False
     try: r = subprocess.run(["bash", "-c", cmd + "\necho \"pipe ${PIPESTATUS[*]}\""], cwd=HOME, env=check_env(), capture_output=True, text=True, timeout=CHECK_TIMEOUT_S)
     except (OSError, subprocess.SubprocessError): return False
-    return re.fullmatch(r"0\npipe (?:0 )*1", r.stdout.strip()) is not None
+    first = "[01] " if JOURNAL_GREP.match(cmd) and "2>" not in cmd and "|&" not in cmd else "0 "
+    return re.fullmatch(rf"0\npipe (?:{first}(?:0 )*)?1", r.stdout.strip()) is not None
 
 def run_check(cmd):
     """(number, None), or (None, why not). The check must print exactly one number; it runs in ~ with nothing but HOME and PATH."""
@@ -591,10 +595,14 @@ def autojudge(post=True, t=None):
             if after is not None and base is not None and e.get("control") and e.get("control_before"): base = base * after[1] / e["control_before"]  # what the untouched thing says would have happened anyway
             control = after[1] if after is not None else None; after = after[0] if after is not None else None
             reading = "inconclusive" if after is None or base is None else score(base, after, e.get("want"), e.get("band"), not_count(e), e.get("before"))
+            stood = began_at_zero(e) if reading == "reverted-candidate" else None
+            if stood is not None and after < stood: reading = "inconclusive"
+            else: stood = None
             idle = never_ran(e) if reading == "held" and e.get("want") == "down" else None
             if idle and not retries_over: continue  # its next run may still come: a day of hourly retries, as for a failed check
             if idle: reading = "inconclusive"
-            why = (f"check failed: {err}" if after is None else "no baseline" if base is None else f"{e.get('want')}: {e.get('before'):g} -> {after:g}" + (f" (expected {base:g} from control {e['control_before']:g} -> {control:g})" if e.get("control") else "") + (f" (noise band {e['band']:g})" if e.get("band") is not None else f" (a move of up to {noise(base, after, not_count(e), e.get('before')):.3g} is noise)" if reading == "inconclusive" and not idle else ""))
+            why = (f"check failed: {err}" if after is None else "no baseline" if base is None else f"{e.get('want')}: {e.get('before'):g} -> {after:g}" + (f" (expected {base:g} from control {e['control_before']:g} -> {control:g})" if e.get("control") else "") + (f" (noise band {e['band']:g})" if e.get("band") is not None else f" (a move of up to {noise(base, after, not_count(e), e.get('before')):.3g} is noise)" if reading == "inconclusive" and not idle and stood is None else ""))
+            if stood is not None: why += f"; the 0 at landing was a count that had just begun: the row's baseline says it stood at {stood:g}, so {after:g} is not worse. Not a pass either, the two may count different stretches: someone who didn't build it reads both and records held or reverted by hand"
             seen = None if after is None or base is None else (after - base if e.get("want") == "up" else base - after)
             sized = seen is not None and isinstance(e.get("gain"), (int, float)) and not e.get("late")  # a check attached later is not the number the size was written for
             if sized: why += f"; sized at {e['gain']:g} before landing, came to {seen:g}" + (" net of the control" if e.get("control") else "")
@@ -837,6 +845,14 @@ def false_zero(check, baseline="", rate=False, t=None):
         if d >= day - dt.timedelta(days=1): return f"it counts from {m.group(1)}, so nothing from before the change is in it"
     return "a share reads 0 when it has no cases yet" if rate else None
 
+def began_at_zero(e):
+    """The number a row's baseline says it stood at, when its check read 0 at landing on a number wanted down; None when the 0 may be real.
+    From 0 a count wanted down can only read worse (12-31: i0702, 28 to 15, and i0699, 100 to 67.8, were both posted as worse; seven earlier
+    rows like them went the same way and none was reverted by hand). A --fixed check that reads 0 is a repair that has to stay at 0."""
+    if e.get("want") != "down" or e.get("before") != 0 or e.get("fixed") or e.get("before_check") or e.get("from_zero") or e.get("late"): return None
+    m = re.match(r"\s*[~<>]?\s*(\d+(?:\.\d+)?)", str(e.get("baseline") or ""))
+    return float(m.group(1)) or None if m else None
+
 def partner_number(items, ids, check, before):
     """(id, why) for the first linked row whose check is this command (comments and spacing aside) or prints the same number now, else None.
     The same test --split refuses on (review a97fa); a 0 reading matches too often to tell anything."""
@@ -879,6 +895,8 @@ def cmd_log(a):
             sys.exit(f"hive improve log: not logged yet. The check reads 0 now and you want it up, so any later reading would pass as held, but {z}. The revisit is compared with what the check reads now, not with --baseline."
                      " Log again with --before-check CMD, the same count over a stretch of the same length that ended at the landing; or, if the number really stood at 0, with --from-zero 'WHY'.")
         if d: sys.exit(f"hive improve log: the check reads 0 now and you want it down, so it can never read held: it counts from {d}, which hasn't come, and the revisit is compared with this 0, not with --baseline (i0450 read 0 -> 51 as worse against a baseline of 100). Not logged. Count a rolling window that ends now (the last 24 h, the last 7 days), so it reads the baseline today and the change at the revisit; or give --before-check CMD, the same count over a stretch of the same length that ended at the landing.")
+        elif not a.before_check and (z := began_at_zero({**fields, "baseline": a.baseline})):
+            print(f"note: the check reads 0 now and --baseline says it stood at {z:g}. The revisit is compared with the 0, so it can't read held, and a number under {z:g} gets no verdict from the script. If the 0 is a count that has just begun, log it with --before-check CMD, the same count over a stretch of the same length that ended at the landing; if it is a repair that has to stay at 0, with --fixed.")
         if a.ran:
             if a.want != "down": sys.exit("hive improve log: --ran goes with --want down (a count of failures that reads 0 when nothing ran).")
             n, err = run_check(a.ran)

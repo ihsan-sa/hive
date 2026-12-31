@@ -151,6 +151,8 @@ function standings() {
   for (const w of all()) { const a = lookOf(w); if (!a || a.fold !== "copy" || !a.of) continue; const i = askId(w), x = m.get(i), y = m.get(a.of), b = !x || !y ? x || y : rank(x, y) <= 0 ? x : y; if (b) { m.set(i, b); m.set(a.of, b); } }
   return m;
 }
+/** The day core/front.py read an ask's soonest date as, the one its place goes by: a question with parts due today and Monday stands with today's. */
+export const soonestDay = w => { const f = (S.foci && S.foci.front) || {}, x = [askId(w), ...(w.alt || []).map(askId)].map(i => f[i]).find(x => x && x.by); return x ? new Date(x.by + "T00:00").getTime() : null; };
 const rank = (x, y) => { const a = (x || {}).at || PLAIN, b = (y || {}).at || PLAIN; return a[0] - b[0] || a[1] - b[1]; };
 let line = null, lineAt = null;
 function queue() {

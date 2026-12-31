@@ -514,7 +514,6 @@ export default {
   "Sign in & approve": "サインインして承認",
   "Signs in to Claude Design if it needs to, then approves agents' access": "必要なら Claude Design にサインインし、エージェントのアクセスを承認します",
   "Your Claude accounts": "あなたの Claude アカウント",
-  "You can make new designs without approving anything.": "何も承認しなくても、新しいデザインは作れます。",
   "Which plans include it": "含まれるプラン",
   "this account": "このアカウント",
   "Session": "セッション",

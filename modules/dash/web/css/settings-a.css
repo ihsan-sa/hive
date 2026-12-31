@@ -80,8 +80,8 @@ html[data-look=a] .sa .sa-sw{display:flex;align-items:center;gap:var(--s3);font-
 html[data-look=a] .sa .set-s p.sa-pct{margin:0;font-size:var(--fs-meta);color:var(--ink-3)}
 html[data-look=a] .sa .sa-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s4);min-height:34px;font-size:var(--fs-small)}
 
-/* connectors: plain rows, name on the left, state and the way in on the right. The kind word and the stock sentence go; what the
-   Hive may do with a shop, and what a connector still needs, stay as one quiet line. */
+/* connectors: plain rows, name on the left, state and the way in on the right. The kind word goes; what a
+   connector does and what the Hive may do with a shop stay as one quiet line. What it needs is behind "How to set it up". */
 html[data-look=a] .sa .conn-list{display:grid;grid-template-columns:minmax(0,1fr);border:0;border-radius:0;background:none;margin:0;padding:0}
 html[data-look=a] .sa .conn-row{padding:0;border:0;background:none}
 html[data-look=a] .sa .conn-row>.conn-in{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px var(--s4);margin:0;padding:10px 0}
@@ -91,8 +91,8 @@ html[data-look=a] .sa .conn-in>.conn-acts{grid-column:2;grid-row:1;justify-self:
 html[data-look=a] .sa .conn-acts:empty{display:none}
 html[data-look=a] .sa .conn-in:has(>.conn-acts:empty)>.conn-head{grid-column:1/-1}
 html[data-look=a] .sa .conn-name{font-size:var(--fs-small)}
-html[data-look=a] .sa .conn-kind,html[data-look=a] .sa .conn-row:not([data-state=on]) .conn-head:has(>.conn-kind)+.conn-line{display:none}   /* only a connector's blurb: a saved site's sign-in date and a shop's model stay, and so does what a running one does */
-html[data-look=a] .sa :is(.conn-needs,.conn-shared),html[data-look=a] .sa .conn-row[data-state=on] .conn-line{font-size:var(--fs-meta);color:var(--ink-3)}
+html[data-look=a] .sa .conn-kind{display:none}
+html[data-look=a] .sa :is(.conn-needs,.conn-shared),html[data-look=a] .sa .conn-row[data-state=on] .conn-line,html[data-look=a] .sa .conn-head:has(>.conn-kind)+.conn-line{font-size:var(--fs-meta);color:var(--ink-3)}
 html[data-look=a] .sa .conn-needs .conn-step{font-weight:400}
 html[data-look=a] .sa .conn-head>.sw{margin-left:0}   /* the head spreads its two ends, so a state that drops to a second line starts under the name */
 /* a narrow column (a phone, or a tablet with the sidebar out): the name and the state share the first line, the links and a module's

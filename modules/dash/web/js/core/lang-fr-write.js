@@ -27,8 +27,8 @@ const W = {
   "Outputs": "Résultats",
   "What you write: Markdown and LaTeX with every version kept, and the library's PDFs": "Ce que tu écris : Markdown et LaTeX avec chaque version gardée, et les PDF de la bibliothèque",
   "What the Hive keeps: its notes, projects and modules": "Ce que la Hive garde : ses notes, projets et modules",
-  "Files and links agents made for you": "Fichiers et liens que les agents ont faits pour toi",
-  "Files and links agents made for you, newest first. To change one, say so in its conversation.": "Fichiers et liens que les agents ont faits pour toi, les plus récents d'abord. Pour en changer un, dis-le dans sa conversation.",
+  "Files agents made and links they gave you": "Fichiers faits par les agents et liens qu'ils t'ont donnés",
+  "Files agents made and links they gave you, newest first. To change one, say so in its conversation.": "Fichiers faits par les agents et liens qu'ils t'ont donnés, les plus récents d'abord. Pour en changer un, dis-le dans sa conversation.",
   "What you write: your Markdown and LaTeX, with every version kept, and the library's PDFs to comment on. The Hive's own notes are in Memory.":
     "Ce que tu écris : ton Markdown et ton LaTeX, avec chaque version gardée, et les PDF de la bibliothèque à commenter. Les notes de la Hive sont dans Mémoire.",
   "The library's PDFs. Open one to comment on it: select text or draw a box. An agent edits the file and files the new revision, and it shows up here.":

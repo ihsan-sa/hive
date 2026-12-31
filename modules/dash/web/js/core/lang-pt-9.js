@@ -307,7 +307,7 @@ export default {
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `Nenhum agente do quadro iniciou isto, então não há ninguém a quem escrever sobre isso. Quem executa é ${w === "Something outside the board" ? "algo de fora do quadro" : w === "the Hive" ? "o Hive" : w}.`],
     [/^No agent on the board started this, so there is nobody to write to about it\.$/, () => "Nenhum agente do quadro iniciou isto, então não há ninguém a quem escrever sobre isso."],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `${a} ${pl(a, "agente", "agentes")} e ${help(n)} terminaram nas últimas 24 horas.`],
-    [/^started by (\S+)$/, (_, w) => `iniciado por ${w}`],
+    [/^started by (\S+(?: → \S+)*)$/, (_, w) => `iniciado por ${w.replace(/^you\b/, "você")}`],
     [/^started by (\S+) at (.+)$/, (_, w, t) => `iniciado por ${w} às ${t}`],
     [/^not started by an agent (is|are) also running\.$/, (_, v) => `sem ter sido iniciado por um agente ${v === "is" ? "também está em andamento" : "também estão em andamento"}.`],
     [/^(is|are) running in Claude's cloud\.$/, (_, v) => `${v === "is" ? "está" : "estão"} em andamento na nuvem do Claude.`],
@@ -362,8 +362,8 @@ export default {
     [/^(\S+) \(latest\)$/, (_, r) => `${r} (a mais recente)`],
     [/^Send all \((\d+)\)$/, (_, n) => `Enviar todas (${n})`],
     [/^(Not sent yet|With the agent|Done) \((\d+)\)$/, (_, t, n) => `${{ "Not sent yet": "Ainda não enviadas", "With the agent": "Com o agente", Done: "Feitas" }[t]} (${n})`],
-    [/^(\S+) · revision (.+?)(?: · (\d+) not sent)?(?: · (\d+) with the agent)?$/, (_, id, r, d, o) => `${id} · revisão ${r === "new, being filed" ? "nova, sendo arquivada" : r}`
-      + (d ? ` · ${d} não enviadas` : "") + (o ? ` · ${o} com o agente` : "")],
+    [/^(\S+) · revision (.+?)(?: · (\d+) comments? not sent)?(?: · (\d+) comments? with the agent)?$/, (_, id, r, d, o) => `${id} · revisão ${r === "new, being filed" ? "nova, sendo arquivada" : r}`
+      + (d ? ` · ${d} comentário${+d > 1 ? "s" : ""} não enviado${+d > 1 ? "s" : ""}` : "") + (o ? ` · ${o} comentário${+o > 1 ? "s" : ""} com o agente` : "")],
     [/^This passage changed in this revision\. (Comment|Ask): ([\s\S]*)$/, (_, k, t) => `Este trecho mudou nesta revisão. ${KIND[k]}: ${t}`],
     [/^Note (\d+), (Comment|Ask): ([\s\S]*)$/, (_, n, k, t) => `Nota ${n}, ${KIND[k]}: ${t}`],
   ],

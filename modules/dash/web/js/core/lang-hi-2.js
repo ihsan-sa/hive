@@ -252,7 +252,7 @@ export default {
     [/^(\d+) agents?$/, "$1 एजेंट"],
     [/^(\d+) running$/, "$1 चालू"],
     [/^(\S+) per agent$/, "प्रति एजेंट $1"],
-    [/^added up over (\d+) runs?, in (.+)$/, "$1 रन में जोड़ा गया, $2 में"],
+    [/^added up over ([\d,]+) runs?, in (.+)$/, "$1 रन में जोड़ा गया, $2 में"],
     [/^(\d+)% re-read from cache; (\S+) written$/, "$1% कैश से दोबारा पढ़ा गया; $2 लिखा गया"],
     // Timeline
     [/^(\d+) running, (\d+) ended in this range$/, "इस अवधि में $1 चालू, $2 समाप्त"],
@@ -300,7 +300,7 @@ export default {
     // An agent's page
     [/^→ (.+) next run$/, "→ अगले रन में $1"],
     [/^first seen (.+)$/, "पहली बार देखा गया: $1"],
-    [/^Started by (.+)$/, "$1 द्वारा शुरू किया गया"],
+    [/^Started by (.+)$/, (_, w) => `${w.replace(/^you\b/, "आप")} द्वारा शुरू किया गया`],
     [/^ended (.+) ago$/, "$1 पहले समाप्त हुआ"],
     [/^ended (\d.*)$/, "$1 पर समाप्त हुआ"],
     [/^(\S+) tokens, (\S+) of reads from cache$/, "$1 टोकन, जिनमें कैश से पढ़े गए $2"],

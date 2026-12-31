@@ -153,7 +153,7 @@ export default {
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `Ningún agente del tablero inició esto, así que no hay nadie a quien escribir sobre ello. Lo ejecuta ${w === "Something outside the board" ? "algo fuera del tablero" : w === "the Hive" ? "el Hive" : w}.`],
     [/^No agent on the board started this, so there is nobody to write to about it\.$/, () => "Ningún agente del tablero inició esto, así que no hay nadie a quien escribir sobre ello."],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `${a} ${pl(a, "agente", "agentes")} y ${help(n)} terminaron en las últimas 24 horas.`],
-    [/^started by (\S+)$/, (_, w) => `iniciado por ${w}`],
+    [/^started by (\S+(?: → \S+)*)$/, (_, w) => `iniciado por ${w.replace(/^you\b/, "ti")}`],
     [/^started by (\S+) at (.+)$/, (_, w, t) => `iniciado por ${w} a las ${t}`],
     [/^not started by an agent (is|are) also running\.$/, (_, v) => `sin que los iniciara un agente ${v === "is" ? "también está en marcha" : "también están en marcha"}.`],
     [/^(is|are) running in Claude's cloud\.$/, (_, v) => `${v === "is" ? "está" : "están"} en marcha en la nube de Claude.`],

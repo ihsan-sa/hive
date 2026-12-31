@@ -422,7 +422,7 @@ export default {
   "Console": "Konsol",
   "Console command": "Perintah konsol",
   "Agents may flash, test and send commands to this board until you turn this off": "Agen boleh menulis firmware, menguji, dan mengirim perintah ke papan ini sampai Anda mematikan ini",
-  "Agents can't flash it or send commands (off)": "Agen tidak bisa menulis firmware atau mengirim perintah ke papan ini (mati)",
+  "Let agents flash it and send commands": "Izinkan agen menulis firmware dan mengirim perintah ke papan ini",
   "Check it answers": "Periksa apakah menjawab",
   "Join Wi-Fi": "Gabung ke Wi-Fi",
   "Reach the Hive over Wi-Fi": "Jangkau Hive lewat Wi-Fi",

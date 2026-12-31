@@ -241,7 +241,7 @@ export default {
 [/^(\d+) agents?$/, (_, n) => `${n} ${n === "1" ? "Agent" : "Agenten"}`],
 [/^(\d+) running$/, (_, n) => n === "1" ? "1 läuft" : `${n} laufen`],
 [/^(\S+) per agent$/, "$1 pro Agent"],
-[/^added up over (\d+) runs?, in (.+)$/, (_, n, t) => `summiert über ${n} ${n === "1" ? "Lauf" : "Läufe"}, in ${t}`],
+[/^added up over ([\d,]+) runs?, in (.+)$/, (_, n, t) => `summiert über ${n} ${n === "1" ? "Lauf" : "Läufe"}, in ${t}`],
 [/^(\d+)% re-read from cache; (\S+) written$/, "$1 % aus dem Cache neu gelesen; $2 geschrieben"],
 // Timeline
 [/^(\d+) running, (\d+) ended in this range$/, "$1 laufen, $2 in diesem Bereich beendet"],
@@ -293,7 +293,7 @@ export default {
 // An agent's page
 [/^→ (.+) next run$/, "→ $1 im nächsten Lauf"],
 [/^first seen (.+)$/, "zuerst gesehen $1"],
-[/^Started by (.+)$/, "Gestartet von $1"],
+[/^Started by (.+)$/, (_, w) => `Gestartet von ${w.replace(/^you\b/, "dir")}`],
 [/^ended (.+) ago$/, "vor $1 beendet"],
 [/^ended (\d.*)$/, "beendet um $1"],
 [/^(\S+) tokens, (\S+) of reads from cache$/, "$1 Tokens, $2 der Lesevorgänge aus dem Cache"],
