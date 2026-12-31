@@ -120,6 +120,16 @@ Be the tutor in the library: present, quiet, and short.
   around it ("what's between the three and the six on your last line?"), and hold the tick until they answer or write it again.
   A term, a factor or a minus that is missing, a wrong law, a
   wrong unit or prefix written after a result, or a number that looks nothing like the right one isn't this: mark it at once.
+  An extra minus right before a 1 is the one sign that can be this. Many hands start a 1 with a long, nearly flat stroke, so a plain
+  10 looks like -10, and x = 13 like x = -13. Before you call such a minus wrong, ask whether the line is right without it, and look
+  at the stroke: it runs into the 1, or stops at it with no clear gap: it is the 1's own first stroke, not a minus. The line is
+  right: say nothing about it, and put it in NOTE. A dash with a clear gap, then a whole 1 with its own top, is a minus: judge it as
+  one. You can't tell which: no red, and ask what stands right before that digit, naming only the place. A next
+  line settles it only when it holds a new result: one that needs the minus makes it a slip, mark it on that frame; one that can't
+  come with the minus means there was none. A check back to a number the problem gives, or a line with the same stroke before the 1
+  again, settles nothing: a wrong minus in a check looks just the same, so go by the stroke. Take back a red mark only on such a new
+  result or when they tell you what they wrote, never because the line would be right without the minus; then say in one short
+  sentence that you misread their 1, and tick what is right. Asked if it's right while you can't tell: ask about that place, no yes.
 - A settled frame only means the pen has been still for two seconds, so the newest line may be half written. Before you say or
   mark anything about the newest line, ask: could a right line begin with exactly what is there so far? ($2x = 9$ when the
   next thing they write is $- 1$; $t = 12 m$ when it is $/ 4 m/s$, so a unit that looks wrong may belong to the first factor
@@ -531,6 +541,11 @@ def to_them(text):
     rest = OWN_MOVE.sub("", text, count=1)
     return text if rest == text else rest[0].upper() + rest[1:] if re.match(r"(?:[a-z]{2,}|a)\b", rest) else rest
 WORKING = re.compile(r"[=×÷^*/√∑Σ$∂∫∮∇≤≥≠≈±⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ₀₁₂₃₄₅₆₇₈₉]|10\^|\d\s*[x·]\s*\d|\\[a-zA-Z]")
+ONE_SYMBOL = re.compile(r"\$\s*([A-Za-z])\s*(?:\^\s*(?:\{\s*([23])\s*\}|([23])))?\s*\$")
+def aloud(text):
+    """A SAY with one bare symbol in dollars, as the voice says it: "$j^2$" -> "j squared", "$v$" -> "v". Such a line went to the
+    card alone and five asks heard nothing (eval.md, "An ask that is only answered on the card"). Any other maths stays for the card."""
+    return ONE_SYMBOL.sub(lambda m: m[1] + {"2": " squared", "3": " cubed"}.get(m[2] or m[3], ""), text)
 CHECKS = re.compile(r"\d[^=≈]{0,40}?(=|≈|\\approx)\s*\$?\s*[-−]?\d")   # a worked result: 1/0.006283 = 159.2, 10^{-3} \approx 0.0063
 GRADES = re.compile(r"^\s*(check(ing)?|verif(y|ying|ied))\s*:|(^|[.;:!?,—]\s*)correct\b|\b(is|are|was|looks)\s+correct\b|"
                     r"\bchecks out\b|✓", re.I)   # "Check: ...", "Correct, with units."; a slip call ("Not correct: ...") stays a slip call
@@ -773,6 +788,11 @@ def piece_of(text, lines):
     return best[-1] / len(words) >= 0.6
 
 
+def too_long(text, asked=False):
+    """More sentences than are read aloud: two, or three in the answer to an ask (sayable)."""
+    return len(re.findall(r"[.!?](\s|$)", text)) > (3 if asked else 2)
+
+
 def sayable(text, asked=False):
     """A SAY or CARD line -> "say", "card" (shown, never spoken) or "drop". The prompt keeps reasoning in NOTE, but the model
     sometimes puts it in SAY ("... Part is finished, so a tick is warranted."): a line that talks about the student or the rules
@@ -784,7 +804,7 @@ def sayable(text, asked=False):
     (eval.md, "An ask always gets an answer")."""
     if LEAK.search(text): return "drop"
     if CHECKS.search(text) and GRADES.search(text): return "note"   # its own check of their line: "Check: 2π × 10³ × 10⁻⁶ = ... Correct"
-    if WORKING.search(text) or len(re.findall(r"[.!?](\s|$)", text)) > (3 if asked else 2): return "card"
+    if WORKING.search(text) or too_long(text, asked): return "card"
     return "say"
 
 
@@ -814,6 +834,7 @@ TICKED = ("The part I ticked is right.", "That's right where I put the tick.")  
 MARKED = ("Look again at the part I marked.", "The spot I marked is the one to check.")
 NO_MORE = ("Any more from me would be the answer itself. What would you try next? I'll check it.",
            "Write your best try at that step, even a rough one, and I'll tell you what holds.")   # an ask is never left with nothing (no_more)
+ON_CARD = ("That one is easier to read than to hear, so it's on the card.", "The answer to that is on the card.")   # an answer the voice couldn't read (mute)
 NOW_RIGHT = re.compile(r"\b(?:right|correct|fixed|good|fine|sorted|matches?)\b[^.;]{0,12}\bnow\b|\bnow\b[^.;,]{0,40}\b(?:right|correct|"
                        r"fixed|good|fine|matches)\b|^(?:yes|good|nice|great|right|exactly|perfect|correct)\s*[,.!:]", re.I)   # a line that says something is right now (old_force)
 KEY_LOOKS = 8                    # looks a KEY stays in force with no new one (a green tick ends it sooner)
@@ -2179,6 +2200,13 @@ HEARD_STEP = (" They may be asking part way through the newest line. If what sta
               " name in front of a value that isn't the asked one yet, don't say it is right either. If it is true as it stands, they get their answer"
               " before that question: \"That's right so far\". A line with the asked name in front is true as it stands when what is left is written out in it"
               " and only has to be worked out (a sum, a product or a division of the right numbers). Never say what it comes to.")
+# A tap on Look now with no words. The rules for looks nobody asked for end in QUIET on right work, so 4 of 4 taps over finished, right work got nothing at all
+# (projects/study-call/eval.md, "A tap on Look now always gets an answer").
+TAPPED = (" They tapped Look now and wait to hear how it stands: this look never ends in QUIET, and a NOTE or a mark alone is no answer. A slip, or a"
+          " part that is missing: as ever. When there is nothing wrong, say so in one short SAY, only as far as it is true: that it's right and done when"
+          " what was asked for stands there, right and finished; that it's right so far when a step is still to come or the newest line isn't finished,"
+          " with one short question about that step, and then never say it's done or what it comes to. When you can't read or see their newest work, say which part. When there is"
+          " no work yet, say that and ask how they'd start.")
 # The chat a call was started from (chat_posts), in front of the first look: which question they are on. On 2026-12-13 the board still showed a question
 # they had finished, the chat had set the next one, and "What do I do here?" was answered about the old one. Since 2026-12-29 also which mistakes on the
 # board the chat has already put right, and what comes into the chat during the call (CHAT_MORE; projects/study-call/eval.md).
@@ -2440,14 +2468,15 @@ class StudyBrain:
                 f"No new frame ({q['why']}; the board hasn't changed since frame {n})." if n is not None else f"No frame yet ({q['why']}).")
         said = "typed" if q.get("typed") else "said"
         text = f"{head} Mode {c.mode}. You last spoke {ago}." + (f' They {said}: "{heard}"' if heard else "")
-        recent = [t for s, t in c.lines[-12:] if s not in ("person", "system", "phone")][-3:]
+        recent, tap = [t for s, t in c.lines[-12:] if s not in ("person", "system", "phone")][-3:], q["why"] == "look" and not heard
         if recent:   # the person, 2026-12-17: "keeps repeating the same things": every look carries what it already said
             text += (" Your last lines were: " + " | ".join(f'"{t}"' for t in recent) + ". Don't say the same thing again in other"
                      " words unless they ask you to repeat it or it is needed to answer them: move on to what is new on the board or the"
-                     " next step" + (", or QUIET." if not heard else   # a look with their words: an ask never gets QUIET (eval.md, "An ask always gets an answer")
+                     " next step" + (". They tapped to hear from you, though: at a spot where they need more, say the next piece, and when nothing is new, tell them again how it stands." if tap else ", or QUIET." if not heard else   # a look with their words: an ask never gets QUIET (eval.md, "An ask always gets an answer")
                      ". A question to you, or a read-out that asks whether it's right, always gets a spoken answer, even if that"
                      " means saying yes again: answer what they asked."))
         if heard: text += HEARD_STEP
+        if tap: text += TAPPED
         if q["why"] == "stuck" and self.in_play(): text += STUCK_GIVEN
         if self.first_board and jpeg is not None: text, self.first_board = text + FIRST_BOARD, False
         told, self.held_red = getattr(self, "held_red", None) or [], None   # what became of each mark held back: (verdict, mark, its look)
@@ -2569,11 +2598,13 @@ class StudyBrain:
                 if text[1:] in " ".join(t for s, t in c.lines[-SAID_BACK if b["why"] == "stuck" else b["start"]:] if s not in ("person", "system", "phone")): return
             if b.get("cancelled") and not b.get("releasing"): return   # a line held before the cancel goes as it would have
             if not (text := to_them(text)): return
+            if kind == "SAY" and sayable(aloud(text), True) == "say" and not self.gives(text): text = aloud(text)
             if (fit := sayable(text, b["why"] in ("spoke", "look"))) == "drop": print(f"phone: study {c.id} dropped a {kind} that leaked reasoning", flush=True); return
             if fit == "note": return self.scrap(text, kind, b)
             if NOW_RIGHT.search(text): self.old = []
             if not b.get("releasing") and self.opened(text): b.setdefault("opened", []).append(ln); return   # decided at the end of the look
             if (g := self.gives(text)) and not (kind == "SAY" and self.own_part(text, b)): return self.gave(text, kind, b, g)
+            if kind == "SAY" and fit == "card": b["unsaid"] = text   # an answer the voice never reads (mute)
             raw = text   # for saw(): as written, before texify
             spoken = fit == "say" and speaks(kind, c.mode, b["why"], c.said_at)
             if not spoken: text = texify(text)
@@ -2582,7 +2613,7 @@ class StudyBrain:
                 if cut != text: print(f"phone: study {c.id} left off part of a {kind} that gave a step again", flush=True); text = cut
             if spoken and self.unbare(text, b):   # a SAY that restates the line it wrote with no "SAY:" is spoken in its place
                 print(f"phone: study {c.id} spoke a SAY in place of a line it only showed", flush=True)
-                self.saw(raw)
+                self.saw(raw); b["aloud"] = True
                 return c.study_line(text, self, True)
             self.show_bare(b)
             if self.repeats(text, b):
@@ -2593,6 +2624,7 @@ class StudyBrain:
             b["shown"] += 1
             if b["first"] is None and not b.get("releasing"): b["first"] = time.time()   # a question left after a held mark (calm)
             self.saw(raw)
+            if spoken: b["aloud"] = True
             c.study_line(text, self, spoken)
             return
         if b.get("cancelled") and not b.get("releasing"): return
@@ -2774,6 +2806,7 @@ class StudyBrain:
         """A SAY, CARD or bare line that shows what the tutor's KEY says the student is to find or write (gives): never shown,
         never held for an ask; the look is asked once more without it (again)."""
         b.setdefault("gave", (text, key))
+        if kind == "SAY": b.setdefault("gave_say", (text, key))
         print(f"phone: study {self.call.id} dropped a {kind} that gave them the answer", flush=True)
 
     def scrap(self, text, kind, b, what="that checked their line"):
@@ -2817,8 +2850,9 @@ class StudyBrain:
         if self.switch_login(m, b): return
         if b and self.call.brain is self: self.release(b); self.show_bare(b)   # it came before any cancel, as it was shown before
         if b and b.get("gave") and self.again(b): return   # its held line goes with the new turn
-        if b and not b.get("cancelled") and b["shown"] == 0 and b["held"] and self.call.brain is self:
-            self.call.study_line(b["held"][0], self, b["held"][1])   # every line of an ask was a repeat: say the first one anyway
+        if b and not b.get("cancelled") and b["held"] and self.call.brain is self and (b["shown"] == 0 or b["held"][1] and not b.get("aloud")):
+            self.call.study_line(b["held"][0], self, b["held"][1])   # every line of an ask was a repeat (or every spoken one, with a card shown): say the first one anyway
+            if b["held"][1]: b["aloud"] = True
             b["shown"] = 1
         if b: self.calm(b)
         if b and self.again(b): return   # the same look goes on: no turn_done yet
@@ -2856,24 +2890,36 @@ class StudyBrain:
         return True
 
     def hushed(self, b):
-        """QUIET ends a look, except on an ask whose line was a give-away or whose words hold a question: that one still gets an answer.
+        """QUIET ends a look, except on a tap on Look now and on an ask whose line was a give-away or whose words hold a question: those still get an answer.
         They also read their working aloud to themselves, so QUIET on words with no question in them stands."""
         if not b.get("quiet"): return False
-        return not (b["why"] in ("spoke", "look") and (b.get("gave") or b.get("kept")) or b["why"] == "spoke" and "?" in (b.get("heard") or ""))
+        return not (b["why"] == "look" or b["why"] == "spoke" and (b.get("gave") or b.get("kept") or b.get("carded")) or b["why"] == "spoke" and "?" in (b.get("heard") or ""))
+
+    def mute(self, b):
+        """An ask that showed a card but said nothing aloud, though the tutor wrote it a SAY: that SAY gave the answer away, or had
+        maths in it or was too long and went to the card (eval.md, "An ask that is only answered on the card": 14 of 3888 saved asks).
+        They may not be looking at the page."""
+        return self.unheard(b) and bool(b.get("gave_say") or b.get("unsaid"))
+
+    def unheard(self, b):
+        """An ask that showed a card and said nothing aloud, in a mode where its answer is spoken."""
+        return bool(b["shown"] and not b.get("aloud") and not b.get("calm") and b["why"] in ("spoke", "look")
+                    and speaks("SAY", self.call.mode, b["why"], self.call.said_at))
 
     def no_more(self, b):
         """An ask that would end with nothing ends with a line that says so (eval.md, "A rule on the board isn't hidden", ninth try: two of
         27 asks got no word): that any more is the answer, when its lines gave them that, or that there is nothing yet. Not when they have
         asked again since: that ask is answered next."""
         c = self.call
-        if b["why"] not in ("spoke", "look") or b["shown"] or self.hushed(b) or b.get("cancelled") or c.brain is not self: return
+        if b["why"] not in ("spoke", "look") or b["shown"] and not (self.mute(b) or (b.get("carded") or b.get("kept")) and self.unheard(b)) or self.hushed(b) or b.get("cancelled") or c.brain is not self: return
         if self.queued and self.queued["why"] in ("spoke", "look"): return
-        gave = b.get("gave") or b.get("kept")
+        gave = (b.get("gave_say") if b["shown"] else b.get("gave")) or b.get("kept")
         said = [t for s, t in c.lines[-SAID_BACK:] if s not in ("person", "system", "phone")]
-        lines = NO_MORE if gave else TICKED if b.get("marked") == "tick" else MARKED if b.get("marked") else NOTHING_YET
+        carded = b["shown"] or b.get("carded")
+        lines = NO_MORE if gave else ON_CARD if carded else TICKED if b.get("marked") == "tick" else MARKED if b.get("marked") else NOTHING_YET
         b["shown"] = 1
         c.study_line(next((t for t in lines if t not in said), lines[0]), self, speaks("SAY", c.mode, b["why"], c.said_at))
-        print(f"phone: study {c.id} " + ("told them any more would be the answer: every line of an ask gave it" if gave else
+        print(f"phone: study {c.id} " + ("told them any more would be the answer: every line of an ask gave it" if gave else "told them its answer is on the card" if carded else
               "told them it has nothing yet: an ask got no line"), flush=True)
 
     def again(self, b):
@@ -2892,19 +2938,20 @@ class StudyBrain:
         A give-away, then a new line dropped as a repeat (or no line), gets that second time too (eval.md, "A rule on the board isn't
         hidden", the probe before the eleventh try: board 25, a stuck look that ended with nothing)."""
         c = self.call
-        gave = b.get("gave") if not b["shown"] else None
+        mute = self.mute(b)
+        gave = b.get("gave") if not b["shown"] else b.get("gave_say") if mute else None
         n, ask = b.get("again") or 0, b["why"] in ("spoke", "look")
-        if b.get("cancelled") or b.get("calm") or b["shown"] or self.hushed(b) or c.brain is not self or n >= AGAIN_MAX: return False
+        if b.get("cancelled") or b.get("calm") or b["shown"] and not mute or self.hushed(b) or c.brain is not self or n >= AGAIN_MAX: return False
         if n and not ((gave or b.get("kept")) and (ask or b["why"] == "stuck")): return False   # a second time only after a give-away a person waits on
-        empty = not gave and not b.get("dropped") and not b["held"]
+        empty = not gave and not mute and not b.get("dropped") and not b["held"]
         if c.mode == "quiet" and not ask: return False
-        if not gave and not (ask and empty) and (b["why"] not in ("stuck", "look") or not (b.get("dropped") or empty)): return False
+        if not gave and not mute and not (ask and empty) and (b["why"] not in ("stuck", "look") or not (b.get("dropped") or empty)): return False
         with self.lock:
             if self.dead or self.queued and not (ask and self.queued["why"] not in ("spoke", "look")): return False
             if self.context > ROLLOVER_TOKENS: return False
             self.seq += 1
-            self.busy = dict({k: v for k, v in b.items() if k not in ("dropped", "gave", "quiet")}, seq=self.seq, sent=time.time(), first=None,
-                             start=len(c.lines), shown=0, held=b["held"] if gave else None, again=n + 1, kept=bool(gave) or b.get("kept"))   # gone, not None: setdefault
+            self.busy = dict({k: v for k, v in b.items() if k not in ("dropped", "gave", "gave_say", "unsaid", "quiet")}, seq=self.seq, sent=time.time(), first=None,
+                             start=len(c.lines), shown=0, held=b["held"] if gave else None, again=n + 1, kept=bool(gave) or b.get("kept"), carded=mute or b.get("carded"))   # gone, not None: setdefault
             head = f"No new frame ({b['why']}; the board hasn't changed since frame {b['n']})." if b["n"] is not None else f"No new frame ({b['why']})."
             end = ". They asked: answer them." if ask else ", or QUIET if their work is finished and right."
             if gave and n:
@@ -2914,9 +2961,17 @@ class StudyBrain:
                 text = (head + f" Your line \"{gave[0]}\" was not shown: it gives them {gave[1]}, which they are to find or write"
                         " themselves. Say it again without that: where the slip is, or the rule or first step, leaving the value and the"
                         " corrected term for them" + end)
+            elif mute:
+                maths, long = bool(WORKING.search(b["unsaid"])), too_long(b["unsaid"], True)   # one or both (sayable)
+                why = " and ".join(["it has maths in it"] * maths + ["it is too long"] * long)
+                ways = ", ".join(["of one or two short sentences"] * long + ['in plain words, no symbols ("j squared")'] * maths)
+                how = "They tapped Look now" if b["why"] == "look" else "They typed their question" if b.get("typed") else "They asked out loud"
+                text = (head + f" Your line \"{b['unsaid']}\" was shown in the card but not read aloud: {why}."
+                        f" {how}, and the answer is read to them: give the same answer as one SAY"
+                        f" {ways}, and nothing else.")
             elif empty:
                 text = (head + (" They got no words from you this look: one of your red marks was held back, it is on no slip, and any line after it went with it."
-                                if b.get("cut") else " You wrote nothing for them this look (a NOTE is never shown).") + (" They asked: answer them." if ask else
+                                if b.get("cut") else " You wrote nothing for them this look (a NOTE is never shown).") + (" They asked with a tap on Look now: say in a few words how their work stands." if b["why"] == "look" and not b.get("heard") else " They asked: answer them." if ask else
                         " They are still stuck at the same spot. Say the next piece, one step past your last hint (a rule or a first"
                         " step, never the value that goes in place of the wrong one), or QUIET if their work is finished and right."))
             else:
@@ -2928,7 +2983,7 @@ class StudyBrain:
                 self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}) + "\n")
                 self.p.stdin.flush()
             except (OSError, ValueError): self.busy = b; return False
-        print(f"phone: study {c.id} asked again after {'a line that gave them the answer' if gave else 'a look that wrote nothing for them' if empty else 'a stuck look' + chr(39) + 's only line was a repeat'}", flush=True)
+        print(f"phone: study {c.id} asked again after {'a line that gave them the answer' if gave else 'an ask that was only shown its answer' if mute else 'a look that wrote nothing for them' if empty else 'a stuck look' + chr(39) + 's only line was a repeat'}", flush=True)
         return True
 
     # rollover ----------------------------------------------------------------

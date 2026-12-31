@@ -137,8 +137,10 @@ def c_fetch(a):
     def stop(sig):
         note = "; ".join([*getattr(fetcher.LAST, "notes", []), f"{getattr(fetcher.LAST, 'trying', '') or 'direct'}: {STOPPED}"])
         said = json.dumps({"url": a.url, "status": "stopped", "note": note}, indent=1, ensure_ascii=False) if _json(a) else f"status: stopped\nurl: {a.url}\nnote: {note}"
+        store.note_read(a.url, "stopped", note)
         os.write(1, (said + "\n").encode()); _end_stopped(sig, 3)   # os.write: print can't be re-entered from a signal handler
     with _on_stop(stop): p = fetcher.fetch(a.url, _case(a), refresh=a.refresh, allow_archive=not a.no_archive, allow_browser=not a.no_browser)
+    store.note_read(a.url, p["status"], p.get("note"))
     if _json(a): return _out({k: v for k, v in p.items() if a.links or k != "links"})
     try:
         _print_page(a, p); sys.stdout.flush()

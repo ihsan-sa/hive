@@ -19,6 +19,7 @@ export default {
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "送信されたか確認できません。Hiveからの応答が壊れていました。もう一度お試しください。",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "Hiveからの応答が壊れていたため、保存されていない可能性があります。入力した内容は残っています。もう一度保存するには、ボックスをクリックしてから離れてください。",
   "The Hive's answer came back broken, so this may not be saved. Try it again.": "Hiveからの応答が壊れていたため、保存されていない可能性があります。もう一度お試しください。",
+  "Nothing was saved: the file couldn't be read again, because the Hive's answer came back broken. Your text is still here.": "何も保存されていません。Hiveからの応答が壊れていたため、ファイルを読み直せませんでした。入力したテキストはここに残っています。",
   "Not sent: no connection. It goes by itself when you're back online.": "未送信：接続がありません。オンラインに戻ると自動で送信されます。",
   "Your browser can't save what you type here. Send it before you close or reload this page.": "ブラウザがここに入力した内容を保存できません。このページを閉じたり再読み込みしたりする前に送信してください。",
   "Your browser couldn't save these files. Send them before you close or reload this page.": "ブラウザがこれらのファイルを保存できませんでした。このページを閉じたり再読み込みしたりする前に送信してください。",

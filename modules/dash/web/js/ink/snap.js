@@ -7,7 +7,7 @@ import { agentLabel, capFirst } from "../core/model.js";
 import { wordsIn } from "../ui/sidechat.js";
 import { W, LINE, inkBox, boardCut, pageCut, picScale, RL, TT, FT, RP, TOP } from "./grammar.js";
 import * as K from "./store.js";
-import { Sheet, inkLayerSvg, liveSheet, sheetTitle, wordsRect, toUnits, focusSheet } from "./sheet.js";
+import { Sheet, inkLayerSvg, liveSheet, sheetTitle, wordsRect, toUnits, focusSheet, dockPad } from "./sheet.js";
 
 // The picture for the agent is built in short pieces with the page free in between, and only while the Pencil rests: built in one
 // go it held the page 0.5 to 0.7 s on a desktop, 2 s and more on the person's iPad, right after Send while they wrote on (live log
@@ -38,9 +38,10 @@ export async function inkPack(th, sids) {
     const q = Object.hasOwn(v.sheets, sid) && v.sheets[sid]; if (!q || (!q.strokes.length && !q.erase.length)) continue;
     const p = { ...q, strokes: q.strokes.slice(), erase: q.erase.slice() };
     packed[sid] = { strokes: p.strokes.map(x => x.id), erase: p.erase.slice() };
-    let shot = null;
+    const at = onScreen(th, sid); let shot = null;
     try { shot = /^m-/.test(sid) ? await msgShot(th, sid, p) : /^f-/.test(sid) ? await fileShot(th, sid, p) : sid === "board" ? await boardShot(th, sid, p) : await sheetShot(th, sid, p); }
     catch (e) { console.warn("ink snapshot", sid, e); }
+    if (shot && shot.line && at) shot.line += at;
     // pictures the person put in: one not sent before goes as its own file (ink-pic-<key>.jpg), named in the strokes (f); one sent
     // before (moved, resized, duplicated) keeps its file and the post it went with (fp); url is this page's only
     const picFiles = [];
@@ -194,6 +195,15 @@ async function fileShot(th, sid, p) {
     if (svg) { const wr = svg.getBoundingClientRect(); paintSvg(ctx, svg, base.multiply(new DOMMatrix([W / wr.width, 0, 0, W / wr.width, -wr.left * W / wr.width, -wr.top * W / wr.width]))); }
   } });
   return { png, h: H, title: "Ink on a file", line: `${line0} (ink ${sid})` + (quote ? `: "${quote}"` : ` (${plural(p.strokes.length, "stroke")}).`) };
+}
+
+/** The part of the open whiteboard on the person's screen, for the agent: its first mark goes there. 31 Dec: in ten sends the first
+ *  mark was drawn after 17 s in the middle case and on the screen after 22, for it was often out of view. */
+function onScreen(th, sid) {
+  const fs = focusSheet(); if (!fs || fs.th !== th || fs.sid !== sid || !fs.sc) return "";
+  const c = fs.c.getBoundingClientRect(), v = fs.sc.getBoundingClientRect(), k = c.width / W; if (!(k > 0)) return "";
+  const n = q => Math.round(q / k);   // the foot: what the pen's tools cover
+  return ` On their screen now: x ${n(v.left - c.left)} to ${n(v.right - c.left)}, y ${n(v.top - c.top)} to ${n(v.bottom - dockPad(v) - c.top)}.`;
 }
 
 async function boardShot(th, sid, p) {

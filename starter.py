@@ -3943,8 +3943,8 @@ RESUME_WHY = {"codex_half": "Your run was stopped between two of its steps becau
               "restart": "Your run stopped because the machine restarted. Jobs you had running may have stopped too.",
               "connection": "Your run stopped because the connection to Claude was lost. It may be back now.",
               "stalled": "Your run went silent mid-turn with nothing running, so the starter ended it and resumed it.",
-              "killed": "Your run was killed by a signal the starter didn't send (another agent, a test, or the system), and the starter resumed it. A job you had running may have been killed too.",
-              "unseen": "Your run ended mid-turn, most likely killed by a signal. It began before the starter's last restart, so the starter couldn't see how it ended. The starter resumed it. A job you had running may have been killed too.",
+              "killed": "Another program on this computer ended your run: an agent, a test or the system. The starter resumed it. A job you had running may have been killed too.",
+              "unseen": "Your run ended mid-turn, most likely because another program on this computer ended it. It began before the starter's last restart, so the starter couldn't see how it ended. The starter resumed it. A job you had running may have been killed too.",
               "other": "Your run ended before it finished, and the starter resumed it.",
               "refill": "Claude Code ended your run because your context filled up again within 3 turns of a compaction, three times running. You have more room now. "
                         "Most of what filled it is your own carried-over summary: keep the next one short (drop finished work and anything a file or the board holds), and read files and output in small pieces.",

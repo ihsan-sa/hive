@@ -28,6 +28,21 @@ def default_root():
     return Path(os.environ.get("RESEARCH_CASE") or Path.home() / ".cache" / "research" / "default")
 
 
+READS_MOST = 4_000_000   # bytes: about 20,000 reads
+
+
+def note_read(url, status, note=""):
+    """One line for each page an agent asked `research fetch` for: who, what, and whether it came back. An agent often saves the page to a file, so nothing else shows that a read was refused. Kept on this machine, only where the agent has a name ($HIVE_NAME); trouble writing it never costs the read."""
+    who = os.environ.get("HIVE_NAME")
+    if not who: return
+    path = Path(os.environ.get("RESEARCH_READS") or Path.home() / ".cache" / "research" / "reads.jsonl")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > READS_MOST: os.replace(path, path.with_suffix(".old.jsonl"))
+        with open(path, "a") as f: f.write(json.dumps({"at": now(), "agent": who, "url": url[:2000], "status": status, "note": (note or "")[:300]}) + "\n")
+    except OSError: pass
+
+
 class Case:
     def __init__(self, root=None):
         self.root = Path(root or default_root())

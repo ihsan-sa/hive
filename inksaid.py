@@ -5,7 +5,7 @@ import json, os, re
 import memory
 
 INK_PIC = re.compile(r"ink-[\w.-]+\.png")
-MOST = 4000     # a longer post is read with `hive read`
+MOST = 5600     # a longer post is read with `hive read`; the note about the drawing takes 2,000 of it
 SLACK_S = 600   # lines on the board can be this far out of time order
 
 def body(p):

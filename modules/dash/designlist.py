@@ -11,7 +11,7 @@ one exception: it is the design's newest version when it was saved later and the
 Nothing here writes outside the drawing cache, and nothing runs until a page asks. The first look at a big repo reads its history
 once (some seconds); after that only new commits are read. designs.py has the revisions of one design.
 """
-import collections, hashlib, importlib.util, itertools, json, os, re, shutil, subprocess, sys, threading, time
+import ast, collections, hashlib, importlib.util, itertools, json, os, re, shutil, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -240,15 +240,23 @@ def _first(fs): return min(fs, key=lambda p: (not p.lower().endswith((".png", ".
 
 # ---------- a project's copies ----------
 
+def _made(c):
+    """Tells a repo from another made later in the same folder: git writes these files when it makes one, and leaves them alone after."""
+    for n in ("description", "info/exclude"):
+        try: s = os.stat(c / n); return f"{s.st_ino} {s.st_mtime_ns}"
+        except OSError: pass
+    return ""
 def _root(c):
     """What tells that two clones hold one project, whatever each was named or fetched from: their first commits. Asked once a day for each
-    clone. When git can't say, its remote's name stands in for ten minutes, or what git said before."""
+    clone, and again when another repo is in its folder (_made). When git can't say, its remote's name stands in for ten minutes, or what git said before."""
     f = KEEP / "roots.json"; k = str(c); sure = lambda v: re.fullmatch(r"[0-9a-f]{40,64}( [0-9a-f]{40,64})*", v) is not None; now = time.time()
     with _L:
         if not _ROOT:
-            try: _ROOT.update({n: (v, float(t)) for n, (v, t) in json.loads(f.read_text()).items() if sure(v)})
+            try: _ROOT.update({n: (v, float(t), *made) for n, (v, t, *made) in json.loads(f.read_text()).items() if sure(v)})
             except (OSError, ValueError, AttributeError, TypeError): pass
         was = _ROOT.get(k)
+    made = _made(c)
+    if was and was[2:] and was[2] != made: was = None   # one kept before this was written down has no third part, and holds for its day
     if was and abs(now - was[1]) < (86400 if sure(was[0]) else 600): return was[0]
     try: v = "" if (c / "shallow").exists() else " ".join(sorted(D._git(c.parent if c.name == ".git" else c, "rev-list", "--max-parents=0", "HEAD", timeout=20, walk=True).decode().split()))
     except TROUBLE: v = ""
@@ -258,7 +266,7 @@ def _root(c):
         except (OSError, ValueError): pass
     v = v or k
     with _L:
-        _ROOT[k] = v, now
+        _ROOT[k] = v, now, made
         try: KEEP.mkdir(parents=True, exist_ok=True); tmp = f.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps({n: x for n, x in _ROOT.items() if sure(x[0])})); tmp.replace(f)
         except OSError: pass
     return v
@@ -532,16 +540,19 @@ def _commit(tree, sha, kind=FILES):
 # What git said of each copy's files and commits, and the ids worked out for files saved since, are on disk too: without them the first read after a restart asked
 # git 270 times in a project with 138 copies (18 s on a busy machine). An index and a file count only with the size and times they had, and a commit never changes.
 SEEN, _SEEN = KEEP / "seen", {}
-MAKES = (Path(__file__), ("SPAR", "_ours", "_index", "_commit", "_seen_of", "_recall")), (Path(D.__file__), ("_blob_id",))   # all that decides what is in them. Name here what you add
+MAKES = (Path(__file__), ("SPAR", "_ours", "_index", "_commit", "_seen_of", "_recall")), (Path(D.__file__), ("_blob_id",))   # what decides what is in them. Name here what you add
+# Not counted: git's flags (D._git), where a copy's index is (D.own_dir) and D.MAX_ALL. After a change there that makes these files wrong, delete the folder.
 
 
 def _text(f, names):
     """What these functions and constants of a Python file say; the whole file when one isn't found."""
-    s = f.read_text(encoding="utf-8"); found = [re.search(rf"^(?:def {n}\(|{n} = ).*\n(?:[ \t].*\n|\n(?=[ \t\n]*[ \t]))*", s, re.M) for n in names]
-    return "".join(m[0] for m in found) if all(found) else s
+    s = f.read_text(encoding="utf-8"); at, ls = {}, s.split("\n")   # as Python counts lines
+    for x in ast.parse(s).body:
+        for n in [x.name] if isinstance(x, ast.FunctionDef) else [t.id for t in x.targets if isinstance(t, ast.Name)] if isinstance(x, ast.Assign) else (): at[n] = "\n".join(ls[min([x.lineno, *(d.lineno for d in getattr(x, "decorator_list", ()))]) - 1:x.end_lineno]) + "\n"
+    return "".join(at[n] for n in names) if at.keys() >= set(names) else s
 
 
-# Not the hash of the whole file, as for the lists (_CODE): any update of it then made the first read of each project start from nothing, and the biggest page failed after 20 s.
+# Not the hash of the whole file, as the lists once had: any update of it then made the first read of each project start from nothing, and the biggest page failed after 20 s.
 _FACTS = hashlib.sha256("".join(_text(*m) for m in MAKES).encode()).hexdigest()[:16]
 
 
@@ -597,7 +608,8 @@ def _untracked(name, tree, repo=True, kind=FILES):
     if _worked(name, tree) > time.time() - RECENT:
         try: out = dict.fromkeys(_unknown(tree, kind))
         except TROUBLE: pass
-    out = {**out, **(_sheets(tree) if kind is PAPERS else {**_runs(tree), **_built(tree, {**_index(tree), **out})})}
+    if kind is PAPERS: out.update(_sheets(tree))
+    else: near = _near(tree); out = {**out, **_runs(tree, near), **_built(tree, near, {**_index(tree), **out})}
     with _L: kind.new[tree] = (time.monotonic(), out)
     return out
 
@@ -740,12 +752,31 @@ def _stirred_in(name, fam, at):
             _STIR["new"][name] = _STIR["tried"][name] = now   # it stays due until git was asked, for whatever reason a read didn't get to it, and is tried once an hour
 
 
-def _runs(tree):
+def _dirs(d):
+    """The folders in one, without git's own and without links to folders."""
+    try:
+        with os.scandir(d) as es: return [e.name for e in es if e.name != ".git" and e.is_dir(follow_symlinks=False)]
+    except OSError: return []
+
+
+def _near(tree):
+    """(The runs/ folders near the top of a copy, its out/ folders and what is in those, whether it has blocks/), each as its parts. One pass, for each folder is a wait on
+    a busy disk and a project can have 138 copies: a pattern for each place looked in the same ones up to nine times."""
+    one = _dirs(tree); runs = [("runs",)] if "runs" in one else []; outs = [("out",)] if "out" in one else []
+    for a in one:
+        for b in _dirs(tree / a):
+            if b == "runs": runs.append((a, b))
+            if b == "out": outs += [(a, b), *((a, b, c) for c in _dirs(tree / a / b) if c != "out")]
+            if os.path.isdir(tree / a / b / "out"): outs += [(a, b, "out"), *((a, b, "out", c) for c in _dirs(tree / a / b / "out"))]
+    return runs, outs, "blocks" in one
+
+
+def _runs(tree, near):
     """The layout from each chip block's newest hardening run. The flow (LibreLane, as chip-flow runs it) keeps its runs out of git, so nothing else finds a chip before its release."""
-    out, top = {}, tree.resolve()
-    for at in ("runs", "*/runs", "blocks/*/harden/runs", "blocks/*/*/harden/runs"):
+    out, top = {}, tree.resolve(); gds = "*/final/gds/*.gds"
+    for fs in (*(tree.joinpath(*ps).glob(gds) for ps in near[0]), *(tree.glob(f"blocks/{at}/harden/runs/{gds}") for at in ("*", "*/*") if near[2])):
         new = {}
-        for f in itertools.islice(tree.glob(at + "/*/final/gds/*.gds"), 200):
+        for f in itertools.islice(fs, 200):
             try: rel = str(f.relative_to(tree)); s = f.lstat(); own = f.resolve() == top / rel and (s.st_mode & 0o170000) == 0o100000   # nothing through a link
             except (OSError, ValueError, RuntimeError): continue
             k = rel.rsplit("/", 4)[0], f.name
@@ -754,12 +785,12 @@ def _runs(tree):
     return out
 
 
-def _built(tree, known):
+def _built(tree, near, known):
     """The models a script wrote to an out/ folder that git is told to ignore, as mech's own .gitignore does. Where git knows one of a folder's models, the others were left out on purpose."""
     out, top = {}, tree.resolve()
-    for d in itertools.islice(itertools.chain.from_iterable(tree.glob(at) for at in ("out", "*/out", "*/*/out", "*/out/*", "*/*/out/*")), 400):
+    for ps in near[1][:400]:
         try:
-            ps = d.relative_to(tree).parts
+            d = tree.joinpath(*ps)
             if _skip(ps) or _fold(ps) or not d.is_dir() or d.resolve() != top.joinpath(*ps): continue   # nothing through a link
             with os.scandir(d) as es: fs = ["/".join((*ps, e.name)) for e in itertools.islice(es, 1000) if e.name.lower().endswith(MODEL) and e.is_file(follow_symlinks=False)]
         except (OSError, ValueError, RuntimeError): continue
@@ -1138,10 +1169,10 @@ def docs(name):
 
 # The last list of each project is on disk too: the app is restarted several times a day, and the first read after that can take ten seconds on a busy machine.
 LISTS, DAY = KEEP / "lists", 86400
-_CODE, _BY = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16], {}   # a list made by another version of this file isn't used
+FORM, _BY = 1, {}   # add one when what a list has in it changes: one of another form isn't used. test_designlist.py says when. Add one too when an update is meant to hide something: the old list shows it until the first read ends, and no test notices. Not a hash of this file: after each update the biggest page then waited 20 s for a new list, and failed
 
 
-def _of(name, fam): repo = {n: str(c) for c, ns in fam["repos"].items() for n in ns}; return {"code": _CODE, "name": name, "copies": {n: [str(p), repo.get(n, "")] for n, p in sorted(fam["trees"].items())}}
+def _of(name, fam): repo = {n: str(c) for c, ns in fam["repos"].items() for n in ns}; return {"form": FORM, "name": name, "copies": {n: [str(p), repo.get(n, "")] for n, p in sorted(fam["trees"].items())}}
 def _list(name, at=None): return (at or LISTS) / (hashlib.sha256(name.encode()).hexdigest()[:24] + ".json")
 
 
@@ -1155,11 +1186,11 @@ def _put_by(name, fam, r):
 
 def _last(name):
     """The list a project had before the app was started, or None: when it is over a day old, when one of the project's copies is gone or belongs to
-    another repo now, or when it names a file that may not be shown any more. A copy made since is no reason: the read that runs finds it. Only kept() uses it, while the first read runs."""
+    another repo now, when it is of another FORM, or when it names a file that may not be shown any more. A copy made since is no reason: the read that runs finds it. Only kept() uses it, while the first read runs."""
     try:
         fam = families().get(name); d = json.loads(_list(name).read_text()) if fam else None
         if not d: return None
-        now, was = _of(name, fam), d["of"]
+        now, was = _of(name, fam), {"form": 1, **d["of"]}; was.pop("code", None)   # one from before there was a FORM is of the first
         if {**was, "copies": 0} != {**now, "copies": 0} or not was["copies"].items() <= now["copies"].items() or not 0 <= time.time() - d["list"]["at"] < DAY: return None
         r = d["list"]; return r if all(D.ALLOWED(("projects", *p.split("/"))) for p in _all_of(r)) else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError): return None

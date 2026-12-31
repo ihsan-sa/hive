@@ -19,6 +19,7 @@ export default {
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "Non è sicuro che sia stato inviato: la risposta dell'Hive è arrivata danneggiata. Riprova.",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "La risposta dell'Hive è arrivata danneggiata, quindi forse non è stato salvato. Quello che hai scritto è conservato: fai clic nel campo e poi esci dal campo per salvarlo di nuovo.",
   "The Hive's answer came back broken, so this may not be saved. Try it again.": "La risposta dell'Hive è arrivata danneggiata, quindi forse non è stato salvato. Riprova.",
+  "Nothing was saved: the file couldn't be read again, because the Hive's answer came back broken. Your text is still here.": "Non è stato salvato nulla: non è stato possibile rileggere il file perché la risposta dell'Hive è arrivata danneggiata. Il tuo testo è ancora qui.",
   "Not sent: no connection. It goes by itself when you're back online.": "Non inviato: nessuna connessione. Parte da solo quando torni online.",
   "Your browser can't save what you type here. Send it before you close or reload this page.": "Il browser non può salvare quello che scrivi qui. Invialo prima di chiudere o ricaricare questa pagina.",
   "Your browser couldn't save these files. Send them before you close or reload this page.": "Il browser non è riuscito a salvare questi file. Inviali prima di chiudere o ricaricare questa pagina.",
