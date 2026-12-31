@@ -171,6 +171,14 @@ t('install commands', () => {
   const l = lib.installCommand('linux', {}, true); assert.ok(l.args[1].includes('--this-account')); assert.strictEqual(l.env.HIVE_NO_LAUNCHER, '1'); assert.strictEqual(l.env.HIVE_REPORT, '0');
 });
 t('install results', () => {
+  // The step an install is on: named as it starts, on a line not ended yet.
+  const at = t => { const s = lib.installStep(t); return s && `${s.n}/${s.of} ${s.name}`; };
+  assert.strictEqual(at('[1/6] Getting Ubuntu (about 350 MB) ....\r\n[2/6] Preparing the Hive system '), '2/6 Preparing the Hive system');
+  assert.strictEqual(at('[2/6] Preparing the Hive system .....'), '2/6 Preparing the Hive system');
+  assert.strictEqual(at('[1/3] Getting the Hive  Trying again in 10 s. '), '1/3 Getting the Hive');
+  assert.strictEqual(at('[2/3] Installing Claude Code in /home/a.b/hive ..'), '2/3 Installing Claude Code in /home/a.b/hive');
+  assert.strictEqual(at('Making the Linux VM: 4 CPUs, up to 8 GB of memory. The first time downloads about 600 MB...\ntime="x"'), '0/0 Making the Linux VM');
+  for (const t of ['', 'Setting up the Hive\n', '[7/6] Past the end ', 'see [1/2] in the log', '[1/2'] ) assert.strictEqual(at(t), null, t);
   assert.strictEqual(lib.installResult(1, "there's no terminal to ask you on, and nothing changed. If you accept the above, set HIVE_ACCEPT=1"), 'accept');
   assert.strictEqual(lib.installResult(0, 'Nothing changed. To accept with no question, set HIVE_ACCEPT=1'), 'accept');
   assert.strictEqual(lib.installResult(0, 'WSL is installed. Restart Windows, then run the same line again.'), 'restart');

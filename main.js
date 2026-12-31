@@ -12,7 +12,7 @@ let hiveUrl = null, child = null, kept = '', fails = 0, newer = null, shown = nu
 // The Hives the app can show (DESIGN-many-hives.md). The local one is found as before; its rules read its address as it is
 // at the moment of asking. A remote one is one the person connected to by its address, kept in hives.json (step 3).
 const local = { id: 'local', kind: 'local', first: true, name: 'This computer', url: () => hiveUrl, same: u => !!hiveUrl && lib.sameApp(u, hiveUrl), popups: new Set() };
-let remotes = [], hivesFile = null, localState = ['starting', ''];
+let remotes = [], hivesFile = null, localState = ['starting', ''], stepNow = null;
 // Another Hive on this computer (step 8.6): one the person opened from its row in the manager, kept in hives.json as
 // {kind: 'local', user}. Its address (with its key) is asked of root's tool (`h2-admin open USER`) when a window opens it,
 // and held in memory only, as this computer's own Hive's is.
@@ -110,6 +110,17 @@ const inWsl = () => (localCommand() || {}).distro || '';
 // With the first screen up on Windows: is there a Hive in one of the person's own Linux systems? The screen doesn't wait for it;
 // a found one is offered there, and opened only when they press Open. Asking starts that Linux system for a moment.
 let wslFound = null, wslLooking = false;
+// ... and is an old Hive (v0.x) on this PC, which Install would replace? Its line goes in the Install card when the answer is in.
+let oldFound = null;
+async function lookForOld() {
+  const t = process.env.HIVE_APP_TEST === '1' && process.env.HIVE_APP_OLD;   // the tests give a folder that stands in for the three
+  if (process.platform !== 'win32' && !t) return;
+  try {
+    oldFound = await lib.oldHive(t ? { LOCALAPPDATA: path.join(t, 'Local'), APPDATA: path.join(t, 'Roaming'), USERPROFILE: path.join(t, 'Home') } : process.env);
+    log(oldFound ? 'an old Hive (v0.x) is here' + (oldFound.pending ? ', half moved' : '') : 'no old Hive (v0.x) here');
+    if (oldFound) sendLocal('old', oldFound);
+  } catch (e) { log('looking for an old Hive: ' + e.message); }
+}
 async function lookInWsl() {
   if (wslLooking || wslFound || !wslHere()) return;
   wslLooking = true;
@@ -164,7 +175,7 @@ function display(W) {
   }
   bw.setTitle('Hive');
   if (W.aside) return;
-  if (h === local) render(W, localState[0], { note: localState[1], found: inWsl() || wslFound && wslFound.distro || '' });
+  if (h === local) render(W, localState[0], { note: localState[1], step: stepNow, found: inWsl() || wslFound && wslFound.distro || '', old: oldFound });
   else if (h.signin) render(W, 'signin', { name: h.name, host: hostOf(h.saved.url), waiting: !!h.gateRun, again: !h.fresh, why: h.why || '' });
   else if (h.kind === 'other' && !h.down) render(W, 'starting', { name: h.name, mac: process.platform === 'darwin' });
   else render(W, 'cantreach', { name: h.name, host: placeOf(h), why: h.why || '' });
@@ -451,7 +462,7 @@ let setupCheckin = null;
 let sorry = '';
 async function open(installed = false) {
   const cmd = localCommand();
-  if (!cmd) { await showSetup('welcome'); firstShown(); return void lookInWsl(); }
+  if (!cmd) { await showSetup('welcome'); firstShown(); lookForOld(); return void lookInWsl(); }
   await showSetup('starting');
   let url = cmd.url || null, said = '';
   if (cmd.keep && kept !== cmd.keep.args.join(' ')) {
@@ -540,11 +551,15 @@ async function install(accept) {
   try { await installRun(accept); } finally { busy = null; }
 }
 async function installRun(accept) {
+  stepNow = null;
   await showSetup('installing');
   // Redact whole lines: a key split across two chunks would slip past the pattern.
   let pend = '';
   const r = await run(lib.installCommand(process.platform, process.env, accept, publicKey(), null, setupCheckin), s => {
-    pend += s; const i = Math.max(pend.lastIndexOf('\n'), pend.lastIndexOf('\r'));
+    pend += s;
+    const at = lib.installStep(pend);
+    if (at && (!stepNow || at.name !== stepNow.name || at.n !== stepNow.n)) { stepNow = at; sendLocal('step', at); }
+    const i = Math.max(pend.lastIndexOf('\n'), pend.lastIndexOf('\r'));
     if (i >= 0) { sendLocal('log', lib.redact(lib.plain(pend.slice(0, i + 1)))); pend = pend.slice(i + 1); }
   });
   if (pend) sendLocal('log', lib.redact(lib.plain(pend)));

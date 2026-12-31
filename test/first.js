@@ -39,8 +39,24 @@ const CONSENT = "Tell Hive's makers how far setup gets. Only which setup step th
     assert.ok((await p.locator('section.opt').nth(1).textContent()).startsWith('Set up another Hive on this computerThis one would be separate from the one in Ubuntu.'));
     if (out) await p.screenshot({ path: path.join(out, 'first-found.png') });
     await p.evaluate(() => cbs.state('installing', {})); assert.ok(!await p.locator('#look').isVisible(), 'the picture is on the first screen only');
+    await p.evaluate(() => { cbs.log('[1/6] Getting Ubuntu (about 350 MB) ......\n'); cbs.step({ n: 2, of: 6, name: 'Preparing the <b>Hive</b> system' }); });
+    assert.strictEqual(await p.locator('#step').textContent(), 'Step 2 of 6: Preparing the <b>Hive</b> system', 'set as text');
+    await p.evaluate(() => cbs.step({ n: 2, of: 6, name: 'Preparing the Hive system' }));
     if (out) await p.screenshot({ path: path.join(out, 'installing.png') });
     const d = await open('win32', 1280, 860, null, 'dark'); if (out) await d.screenshot({ path: path.join(out, 'first-dark.png') });
+  });
+  jobs.push(async () => {   // an old Hive (v0.x) on the PC: its line sits in the Install card, and Install is still in view
+    for (const [w, h] of [[1280, 860], [1000, 700], [390, 844]]) {
+      const p = await open('win32', w, h);
+      assert.strictEqual(await p.locator('#old').count(), 0, 'none without one');
+      await p.evaluate(() => { cbs.old({ program: true, folder: 'C:\\Users\\alexandra\\Documents\\hive', pending: false }); cbs.old({ program: true, folder: '', pending: false }); });
+      assert.strictEqual(await p.locator('section.opt.def #old').count(), 1, 'said once');
+      const r = await p.evaluate(() => ({ foot: document.querySelector('section.opt.def button').getBoundingClientRect().bottom, wide: document.querySelector('#page').scrollWidth - document.querySelector('#page').clientWidth }));
+      if (out) await p.screenshot({ path: path.join(out, `first-old-${w}x${h}.png`) });
+      if (w >= 940) assert.ok(r.foot <= h, `${w}x${h} with an old Hive: Install is in view (its foot is at ${r.foot})`);
+      assert.ok(r.wide <= 0, 'nothing wider than the window');
+      await p.close();
+    }
   });
   for (let i = 0; i < jobs.length; i += 4) await Promise.all(jobs.slice(i, i + 4).map(j => j()));
   await b.close();

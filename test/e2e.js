@@ -55,7 +55,7 @@ if ($env:HIVE_USER) {
   if (-not $j.Contains('"' + $env:HIVE_USER + '"')) { [IO.File]::WriteAllText($f, $j.Substring(0, $j.Length - 2) + ',{"user":"' + $env:HIVE_USER + '","home":"/home/' + $env:HIVE_USER + '","version":"v2.5.1","state":"running"}]}') }
   Write-Host "Setting up the Hive for $($env:HIVE_USER)"; Write-Host 'The Hive is installed.'; return
 }
-Write-Host 'Setting up the Hive'
+$n = 0; foreach ($s in 'Getting Ubuntu (about 350 MB)', 'Preparing the Hive system', 'Setting up the Hive, Claude Code and Codex') { $n++; Write-Host "[$n/3] $s " -NoNewline; Start-Sleep -Milliseconds 400; [Console]::Write('..'); Write-Host '' }
 if ($env:HIVE_STUB_RESTART -eq '1') { Write-Host 'WSL is installed. Restart Windows, then run the same line again.'; return }
 $b = Join-Path $env:LOCALAPPDATA 'Hive\\bin'
 New-Item -ItemType Directory -Force -Path $b | Out-Null
@@ -81,10 +81,10 @@ const server = http.createServer((req, res) => {
   if (req.url === '/install.ps1') {
     ps1Asked++;
     res.setHeader('content-type', 'text/plain; charset=utf-8');
-    return res.end(failInstall ? "Write-Host 'Downloading the Hive'\nWrite-Host 'could not reach github.com (stub failure)'\nreturn\n" : ps1());
+    return res.end(failInstall ? "Write-Host '[1/3] Downloading the Hive ' -NoNewline\nStart-Sleep -Milliseconds 300\nWrite-Host '..'\nWrite-Host 'could not reach github.com (stub failure)'\nreturn\n" : ps1());
   }
   if ((req.url === '/install.sh' || req.url === '/install-mac.sh') && failInstall) {
-    res.end('#!/bin/sh\necho "Downloading the Hive"\necho "could not reach github.com (stub failure)"\nexit 5\n');
+    res.end('#!/bin/sh\nprintf "[1/3] Downloading the Hive "\nsleep 0.3\necho ..\necho "could not reach github.com (stub failure)"\nexit 5\n');
   } else if (req.url === '/install.sh' || req.url === '/install-mac.sh') {
     // Stands in for get.sh --this-account: warns, wants HIVE_ACCEPT=1 with no terminal, then makes ~/hive with a hive command.
     // Given HIVE_USER (step 8.2) it stands in for the root install of another Hive: it notes the user in ~/jobs and adds it to
@@ -111,7 +111,12 @@ if [ "$HIVE_ACCEPT" != 1 ] && [ "$HIVE_MAC_TEST" != 1 ]; then
   echo "there's no terminal to ask you on, and nothing changed. If you accept the above, set HIVE_ACCEPT=1"; exit 1
 fi
 [ "$HIVE_NO_LAUNCHER" = 1 ] || [ "$HIVE_MAC_TEST" = 1 ] || { echo "launcher not skipped"; exit 4; }
-printf 'Installing Claude Code\\rSetting up the Hive\\n'
+# The steps as get.sh and get-mac.sh print them: on Linux the name first, dots after it, and the line ended only when the step is.
+if [ "$HIVE_MAC_TEST" = 1 ]; then
+  for s in 'Getting Lima 2.0.0, which runs the VM...' 'Making the Linux VM: 4 CPUs, up to 8 GB of memory. The first time downloads about 600 MB...' 'Installing the Hive in the VM. This can sit quiet for several minutes, so please leave it running...'; do echo "$s"; sleep 0.4; done
+else
+  n=0; for s in 'Getting the Hive' 'Installing Claude Code' 'Setting up the Hive and Codex'; do n=$((n + 1)); printf '[%s/3] %s ' "$n" "$s"; sleep 0.4; printf '..'; echo; done
+fi
 ${slowInstall ? 'echo $$ > "$HOME/installer.pid"; sleep 60' : ''}
 [ "$HIVE_STUB_RESTART" != 1 ] || { echo "WSL is installed. Restart Windows, then run the same line again."; exit 0; }
 if [ "$HIVE_MAC_TEST" = 1 ]; then B="$HOME/.hive/bin"; else B="$HOME/hive/.local/bin"; fi
@@ -480,6 +485,10 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   assert.ok(startupMs < budget, `the window shows its first screen within ${budget / 1000} s (took ${startupMs} ms)`);
   console.log(`ok startup time (${startupMs} ms)`);
   await page.screenshot({ path: path.join(shots, '1-welcome.png') });
+  await page.evaluate(() => {   // every step name the Installing screen shows, in order
+    window.steps = [];
+    new MutationObserver(() => { const t = document.querySelector('#step')?.textContent; if (t && t !== window.steps.at(-1)) window.steps.push(t); }).observe(document.querySelector('#text'), { childList: true, subtree: true, characterData: true });
+  });
   await page.getByRole('button', { name: 'Install' }).click();
 
   if (!mac) {   // the first PowerShell start on a cold runner can be slow: up to 90 s there
@@ -496,6 +505,10 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
   const setup = page; page = await hive(app, undefined, WAIT);
   { const c = checkins(); assert.ok(c.length && c.every(v => v === '1'), 'the ticked box (the default) reaches every installer run as 1: ' + c); }
   console.log('ok setup check-in on install');
+  assert.deepStrictEqual(await setup.evaluate(() => window.steps), mac ? ['Now: Getting Lima, which runs the Linux VM', 'Now: Making the Linux VM', 'Now: Installing the Hive in the VM']
+    : win ? ['Step 1 of 3: Getting Ubuntu (about 350 MB)', 'Step 2 of 3: Preparing the Hive system', 'Step 3 of 3: Setting up the Hive, Claude Code and Codex']
+      : ['Step 1 of 3: Getting the Hive', 'Step 2 of 3: Installing Claude Code', 'Step 3 of 3: Setting up the Hive and Codex'], 'the Installing screen names each step, in order');
+  console.log('ok install steps named');
   assert.strictEqual(new URL(page.url()).port, String(port));
   assert.strictEqual(new URL(page.url()).hostname, '127.0.0.1', 'the window uses the one address the Hive listens on, not "localhost" (which is also ::1)');
   assert.ok(asked.length && asked.every(u => !u.includes('SECRETKEY')));
@@ -1587,6 +1600,8 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
     // Linux asks for the accept first; the stub script ignores that, so accept if it is showing.
     if (await page.getByRole('button', { name: 'Accept and install' }).count()) { await page.getByRole('button', { name: 'Accept and install' }).click(); await page.waitForFunction(() => document.querySelector('#title')?.textContent === 'The install stopped', null, { timeout: WAIT }); } else throw e;
   });
+  { const l = await page.locator('#log').textContent(); assert.ok(l.includes('[1/3] Downloading the Hive ..') && l.includes('could not reach github.com (stub failure)'), 'the full output, the step line too: ' + l); }
+  assert.strictEqual(await page.locator('#step').count(), 0, 'no step on the stopped screen');
   assert.ok((await page.locator('#log').textContent()).includes('stub failure'), 'what the installer said stays on the screen');
   // The stop is counted: /app-install/failed, once, after a warning where there is one, and never done.
   for (let i = 0; i < 50 && installAsked.at(-1) !== '/app-install/failed'; i++) await new Promise(r => setTimeout(r, 100));
@@ -1918,6 +1933,34 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
     assert.deepStrictEqual(installAsked.slice(i0), [], 'still nothing installed');
     fs.rmSync(own, { recursive: true, force: true });
     console.log('ok a Hive in the own WSL');
+
+    // An old Hive (v0.x) on the PC, by the installer's own test (get.ps1): the Install card names it and says what Install does to it.
+    const old = path.join(home, 'old'), exe = path.join(old, 'Local', 'Programs', 'hive', 'hive.exe'), work = path.join(old, 'Home', 'hive');
+    const oldLine = async (says, shot) => {
+      wipe(); const from = fs.readFileSync(path.join(userData, 'app.log'), 'utf8').length;
+      ({ app, page } = await start({ HIVE_APP_OLD: old }));
+      await welcome(); await logged(from, says ? 'an old Hive (v0.x) is here' : 'no old Hive (v0.x) here');
+      if (says) await page.locator('#old').waitFor();
+      const t = says ? await page.locator('section.opt #old').textContent() : '';
+      if (!says) assert.strictEqual(await page.locator('#old').count(), 0, 'no line without one');
+      if (shot) await page.screenshot({ path: path.join(shots, shot) });
+      await app.close();
+      return t;
+    };
+    fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.mkdirSync(path.join(work, '.hive'), { recursive: true });
+    fs.writeFileSync(exe, 'MZ some other program called hive');
+    await oldLine(false);
+    fs.writeFileSync(exe, Buffer.concat([Buffer.alloc((1 << 20) - 9), Buffer.from('hive-standalone-build'), Buffer.alloc(99)]));   // the mark lies across two reads
+    fs.writeFileSync(path.join(work, '.hive', 'config.json'), '{}');
+    const said = await oldLine(true, '1d-old.png');
+    assert.ok(said.startsWith('An old Hive (v0.x) is on this computer. Install asks you first, then removes the old program and copies') && said.includes(work), said);
+    fs.writeFileSync(path.join(work, '.hive', 'v2-import'), 'pending');
+    assert.ok((await oldLine(true)).startsWith('Your old Hive (v0.x) is half moved.'));
+    fs.writeFileSync(path.join(work, '.hive', 'v2-import'), 'done'); fs.rmSync(exe);
+    await oldLine(false);
+    fs.rmSync(old, { recursive: true, force: true });
+    assert.deepStrictEqual(installAsked.slice(i0), [], 'looking installs nothing');
+    console.log('ok an old Hive named');
   }
 
   // Only a Hive somewhere else (step 5): on the first screen, Connect instead of Install. Nothing is installed, no rail shows

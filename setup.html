@@ -119,7 +119,7 @@ const how = {
 const screens = {
   // The first choice (step 5): install here, or connect to a Hive somewhere else, which installs nothing.
   welcome: p => ({ title: "Set up the Hive", text: ["You write what you want done in a chat. Agents work on it in the background and post what they made there."], body: choice(p), buttons: [["Not now", "", () => hive.quit()]], foot: "You can do the other one later from the Hives menu." }),
-  installing: () => ({ title: "Installing the Hive", spin: true, text: ["This takes a few minutes. You can leave this window open and do something else."], buttons: [] }),
+  installing: p => ({ step: p.step || null, title: "Installing the Hive", spin: true, text: ["This takes a few minutes. You can leave this window open and do something else."], buttons: [] }),
   accept: () => ({ title: "Before it installs", text: ["Read what it says below. Nothing has been changed so far."], buttons: [["Accept and install", "main", () => { $('log').textContent = ''; hive.install(true); }], ["Don't install", "", () => hive.quit()]], keep: true }),
   restart: () => ({ title: "Restart Windows", text: ["Windows installed the part the Hive needs (WSL 2), and has to restart before it works. Restart, then open Hive again and press Install: it carries on from there."], buttons: [["Close", "main", () => hive.quit()]], keep: true }),
   failed: () => ({ title: "The install stopped", text: ["What it said is below. Trying again carries on from where it stopped."], buttons: [["Try again", "main", () => { $('log').textContent = ''; hive.install(false); }], ["Copy what it said", "", () => { hive.copy($('title').textContent + '\n\n' + $('log').textContent + '\n\nHive app ' + hive.version); }], ["Close", "", () => hive.quit()]], keep: true }),
@@ -161,6 +161,7 @@ function choice(p) {
   const here = d.querySelector('section'); here.insertBefore(checkinBox(), here.querySelector('button'));
   const top = document.createElement('div'); top.id = 'found'; top.setAttribute('aria-live', 'polite'); d.prepend(top);
   if (p.found) addFound(p.found, d);
+  if (p.old) addOld(p.old, d);
   return d;
 }
 // Windows: a Hive is already in a Linux system of the person's own (main.js lookInWsl). It can be found a while after the
@@ -174,6 +175,18 @@ function addFound(distro, d = document) {
   here.querySelector('p').before(Object.assign(document.createElement('p'), { textContent: `This one would be separate from the one in ${distro}.` }));
   const c = card('already', 'You already have a Hive here', true, [`It's in ${distro}, on this computer. Nothing needs installing.`], 'Open it', 'main', () => hive.openFound());
   top.append(c);
+}
+// Windows: an old Hive (v0.x) is on this PC (main.js lookForOld). What Install does to it, as the installer itself says before it asks.
+function addOld(o, d = document) {
+  const box = d.querySelector('label.checkin');
+  if (!box || d.querySelector('#old')) return;
+  const e = document.createElement('p'), b = document.createElement('b'); e.id = 'old';
+  const kept = 'The old folder stays as it is, as your backup.';
+  b.textContent = o.pending ? 'Your old Hive (v0.x) is half moved.' : 'An old Hive (v0.x) is on this computer.';
+  e.append(b, o.pending ? ` Install carries on copying it from ${o.folder}. ${kept}`
+    : o.folder ? ` Install asks you first, then ${o.program ? 'removes the old program and ' : ''}copies your projects, notes, goals and chats from ${o.folder}. Sign-ins and keys don't come. ${kept}`
+    : ' Install asks you first, then removes it.');
+  box.before(e);
 }
 // Step 8.1: the manager's group "On this computer", filled in once the Hive system answers: each Hive's user, state,
 // version and where its files are (with Copy). Everything shown is text.
@@ -378,9 +391,12 @@ function show(state, p) {
   $('title').textContent = s.title;
   $('text').replaceChildren(...s.text.map((t, i) => { const e = document.createElement('p'); if (i === 0 && s.spin) { const sp = document.createElement('span'); sp.className = 'spin'; e.append(sp); } e.append(t); return e; }), ...(s.body ? [s.body] : []));
   $('buttons').replaceChildren(...(s.foot ? [Object.assign(document.createElement('span'), { className: 'foot', textContent: s.foot })] : []), ...s.buttons.map(([label, cls, fn]) => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = fn; return b; }));
+  if (state === 'installing') { $('text').append(Object.assign(document.createElement('p'), { id: 'step' })); $('step').setAttribute('role', 'status'); showStep(s.step); }
   if (!s.keep && state !== 'installing') $('log').textContent = s.note || '';
   (s.focus ? $(s.focus) : $('title')).focus();   // a screen change moves the reader to the new heading; Tab then reaches the buttons
 }
+// The step the installer is on (main.js installRun), set as text; empty until it names one.
+function showStep(s) { const e = $('step'); if (e) e.textContent = !s ? '' : (s.of ? `Step ${s.n} of ${s.of}: ` : 'Now: ') + s.name; }
 $('ver').textContent = 'Hive app ' + hive.version;
 if (hive.rosetta) {   // the Intel app on an Apple chip Mac
   const b = document.createElement('button'); b.id = 'rosetta'; b.className = 'link';
@@ -389,6 +405,7 @@ if (hive.rosetta) {   // the Intel app on an Apple chip Mac
 }
 hive.on('state', show);
 hive.on('found', distro => addFound(String(distro)));
+hive.on('old', o => { if (o) addOld(o); });
 // The rail: tiles built as elements, the names set as text (a server's name is never markup).
 const BARS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
 const FOLD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>', UNFOLD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
@@ -442,6 +459,7 @@ hive.on('newer', v => {
 });
 hive.askNewer();
 hive.on('connect-error', m => { const err = $('err'), go = $('go'); if (!err) return; err.textContent = m; go.disabled = false; go.textContent = 'Connect'; $('address').focus(); });
+hive.on('step', showStep);
 hive.on('log', t => { const l = $('log'); l.textContent += t; l.scrollTop = l.scrollHeight; });
 hive.on('login', on => { const c = $('login'); if (c) c.checked = !!on; });
 hive.on('hive-list', list => { const u = document.querySelector('ul.hives:not(#local-hives)'); if (u) u.replaceWith(hiveList(list)); });

@@ -84,6 +84,37 @@ function wslHiveCommand(env, w) {
     keep: wslKeep(env, at) };
 }
 
+// Windows: the old Hive (v0.x), a program of its own under Programs, and the folder it worked in. The same test as the installer's
+// (core dist/get.ps1, $oldDirs and $oldRoot), so the first screen can say what Install will do to it. Only reads. null: none here.
+// pending: an earlier install stopped while moving it, and the next one carries on without asking again.
+const OLD_MARK = 'hive-standalone-build';
+async function fileHas(file, word) {   // in pieces: the program is tens of MB
+  let h; try { h = await fs.promises.open(file, 'r'); } catch { return false; }
+  try {
+    const b = Buffer.alloc(1 << 20), keep = word.length - 1; let had = 0;
+    for (;;) {
+      const { bytesRead } = await h.read(b, had, b.length - had, null);
+      if (!bytesRead) return false;
+      const n = had + bytesRead;
+      if (b.subarray(0, n).includes(word, 0, 'latin1')) return true;
+      had = Math.min(keep, n); b.copy(b, 0, n - had, n);
+    }
+  } catch { return false; } finally { await h.close().catch(() => { }); }
+}
+async function oldHive(env) {
+  const local = env.LOCALAPPDATA, home = env.USERPROFILE;
+  if (!local || !home) return null;
+  const read = f => { try { return fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '').trim(); } catch { return ''; } };
+  let program = false;
+  for (const n of ['hive', 'hive-v0']) program = program || await fileHas(path.join(local, 'Programs', n, n + '.exe'), OLD_MARK);
+  for (const r of [read(path.join(local, 'Hive', 'old-hive-root')), env.APPDATA ? read(path.join(env.APPDATA, 'hive', 'workspace')) : '', path.join(home, 'hive')]) {
+    if (!r || !['events.jsonl', 'config.json'].some(n => fs.existsSync(path.join(r, '.hive', n)))) continue;
+    const st = read(path.join(r, '.hive', 'v2-import'));
+    if (st !== 'done') return { program, folder: r, pending: st === 'pending' };
+  }
+  return program ? { program, folder: '', pending: false } : null;
+}
+
 // The installer for this system: the same script the site's one line runs. accept: the person pressed "Accept and install".
 // user (step 8.2): another Hive on this computer, with a user of its own, to set up or repair (HIVE_USER); the caller has
 // checked the name (hiveUserName). Windows and the Mac pass it to their installer, which runs as root in the Hive system;
@@ -243,6 +274,19 @@ function redact(text) {
 }
 // Installers draw progress with carriage returns and colour codes; the screen wants plain lines.
 // A line redrawn in place (a download's progress bar) keeps only its last drawing.
+// The step an installer is on, from what it printed last: { n, of, name }, or null when this text names none.
+// Windows and Linux (get.ps1 Step, get.sh step) print "[2/5] Name " when a step starts, then dots on the same line, and end the line
+// only when the step does; so the last, unfinished line counts too. The Mac's script has no numbers: its three long parts are known by their first words.
+const MAC_STEPS = [[/^Getting Lima\b/, 'Getting Lima, which runs the Linux VM'], [/^Making the Linux VM\b/, 'Making the Linux VM'], [/^Installing the Hive in the VM\b/, 'Installing the Hive in the VM']];
+function installStep(text) {
+  for (const l of plain(text).split(/[\r\n]+/).reverse()) {
+    const m = /^\[(\d{1,2})\/(\d{1,2})\] (\S.*?)(?= \.| {2}|\s*$)/.exec(l);
+    if (m && +m[1] >= 1 && +m[1] <= +m[2]) return { n: +m[1], of: +m[2], name: redact(m[3]).slice(0, 100) };
+    const k = MAC_STEPS.find(s => s[0].test(l));
+    if (k) return { n: 0, of: 0, name: k[1] };
+  }
+  return null;
+}
 function plain(text) { return String(text).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/[^\n\r]*\r(?!\n)/g, ''); }
 function uid() { try { return require('os').userInfo().uid; } catch { return 1000; } }
 
@@ -808,4 +852,4 @@ function keptRead(list) {
     .map(k => ({ id: k.id, to: k.to, hive: k.hive, thread: k.thread, text: k.text, held: k.held }));
 }
 
-module.exports = { REMIND_AFTER, setupState, setupRemind, REMIND_TITLE, REMIND_BODY, notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, noticeUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, wslListCommand, wslDistros, wslAsk, wslSaid, validWslHive, wslHiveCommand, vmSshDown, installCommand, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { REMIND_AFTER, setupState, setupRemind, REMIND_TITLE, REMIND_BODY, notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, noticeUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, wslListCommand, wslDistros, wslAsk, wslSaid, validWslHive, wslHiveCommand, oldHive, vmSshDown, installCommand, installStep, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
