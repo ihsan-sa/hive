@@ -1001,10 +1001,12 @@ async function dictate(th, blob) {
 // Press on the mic: start at once. Held past 450 ms and let go: that was push-to-talk, so send.
 // The hold is timed by the two events' own times (when the finger went down and came up), not by when the page got to them: on a busy
 // phone or machine the first draw of the bar took over 450 ms, so a quick tap counted as a hold and the recording was dropped (2026-12-10).
+// Let go while the mic is still opening: nothing is recorded yet, so it goes on as after a tap and a second press sends (it used to stop
+// there with no recording and no word, 2026-12-30).
 function micDown(th, e) {
   if (e.button !== 0 || REC.state) return;
   REC.down = Date.now(); const t0 = e.timeStamp; recStart(th, micMode());
-  window.addEventListener("pointerup", u => { REC.upAt = Date.now(); if (REC.down && u.timeStamp - t0 > 450 && REC.th === th) recStop(true); }, { once: true });
+  window.addEventListener("pointerup", u => { REC.upAt = Date.now(); if (REC.down && u.timeStamp - t0 > 450 && REC.th === th && REC.state === "rec") recStop(true); }, { once: true });
 }
 // Live waveform, drawn every frame: the mic level (fast attack, slower fall) adds a bar every 45 ms and the bars glide left between.
 function startWave() {

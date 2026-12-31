@@ -58,7 +58,7 @@ const SELF = {
   "Open the order": "ऑर्डर खोलें",
   "Open the shop": "दुकान खोलें",
   "Open the ad": "विज्ञापन खोलें",
-  "Open the app": "ऐप खोलें",
+  "Open the site": "साइट खोलें",
   "Orders come with the buy module (hive module add buy).": "ऑर्डर buy मॉड्यूल के साथ आते हैं (hive module add buy)।",
   "1. Ask where, when and the budget.\n2. …": "1. पूछें कि कहाँ, कब और बजट कितना है।\n2. …",
   "800 units wide": "800 इकाई चौड़ा",

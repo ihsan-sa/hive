@@ -7,7 +7,7 @@ import { h, s, tr } from "../core/dom.js";
 import { W } from "./grammar.js";
 import { subscribe } from "../core/store.js";
 import * as K from "./store.js";
-import { inkLayerSvg, agHit } from "./sheet.js";
+import { inkLayerSvg, agHit, keepGone } from "./sheet.js";
 import { outline, nearStroke } from "./draw.js";
 
 /** 8 hex digits of a file's key (FNV-1a): the sheet id stays short and has no slashes. */
@@ -37,6 +37,7 @@ export function inkOnFile(it, th, { body, key }) {
     sh.dataset.inkSid = sid;
     const svg = inkLayerSvg(th, sid, H);
     svg.setAttribute("preserveAspectRatio", "none");
+    if (cur && cur.sh === sh) keepGone(svg, cur);
     g.replaceChildren(svg);
     // older version: some of this page's ink, sent or not, was drawn on a version of the file that has since changed
     const meta = K.pend(th).sheets[sid], old = !!rev && [meta && meta.rev, sent && sent.rev].some(r => r && r !== rev);

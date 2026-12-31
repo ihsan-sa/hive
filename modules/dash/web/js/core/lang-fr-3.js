@@ -202,7 +202,7 @@ export default {
   "Each bar is its share of the total by tokens used then, so it's an estimate.": "Chaque barre est sa part du total selon les tokens utilisés alors, donc c'est une estimation.",
   "Cost: per 5m, split by tokens": "Coût : par 5 min, réparti par tokens",
   "Sessions: grey ended, green running, red failed, amber at a limit": "Sessions : gris terminée, vert en cours, rouge échouée, ambre à une limite",
-  "Ticks: dark: it wrote, light: it was named": "Traits : foncé : il a écrit, clair : il a été nommé",
+  "Ticks: tall: it wrote, short: it was named": "Traits : long : il a écrit, court : il a été nommé",
   "Recent steps": "Étapes récentes",
   "tool calls and what it said, newest first": "appels d'outils et ce qu'il a dit, le plus récent d'abord",
   "Threads": "Fils",

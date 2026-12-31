@@ -87,16 +87,27 @@ def bar_done(text):
     return False
 
 def status_done():
-    """{thread: when its bar went Done} for threads whose status bar says Done now. It says the agent called it finished, not that it shipped.
-    The time is the first of the bars in a row that say Done, so view_rule keeps a For you written after it (ab3be 121523308d08: a result ending Done:, then the ask)."""
-    since = {}
+    """{thread: {who: when that agent said Done}} for threads whose status bar says Done now. It says an agent called it finished, not that it shipped.
+    Each agent's own Done, because it answers only that agent's questions (view_rule): one agent's Done hid two open questions another had asked there (12260226aadf, 12-30). It holds until
+    that agent sets another bar, whatever others set in between. The time is its first Done since the bar last said something else, so a For you it wrote after that stays
+    (ab3be 121523308d08: a result ending Done:, then the ask)."""
+    said, run = {}, {}   # run: who has said Done since the thread's bar last said something else
     for e in lines(STATE / "thread-status.jsonl"):
-        if not e.get("thread"): continue
-        if not bar_done(str(e.get("text") or "")): since.pop(e["thread"], None)
-        elif e["thread"] not in since:
-            a = e.get("at")
-            since[e["thread"]] = float(a) if isinstance(a, (int, float)) else (stamp(a) or 0.0) if a else 0.0
-    return since
+        th = e.get("thread"); who = str(e.get("from") or "").lower()
+        if not th: continue
+        if not bar_done(str(e.get("text") or "")): run.pop(th, None); said.get(th, {}).pop(who, None)
+        elif who not in run.setdefault(th, set()):
+            a = e.get("at"); run[th].add(who)
+            said.setdefault(th, {})[who] = float(a) if isinstance(a, (int, float)) else (stamp(a) or 0.0) if a else 0.0
+    return {th: said[th] for th in run}
+
+def bar_shuts(r, done):
+    """Whether the thread's Done bar takes this For you off: the agent who asked it said Done after asking. A bar with no name on it counts for everyone. Never a pending approval: the
+    agent's part is done, the press isn't (k4784: one sat unseen for 3 weeks). done is status_done()'s, or a plain set of threads: every line in them."""
+    if r["thread"] not in done or r.get("approval"): return False
+    if not isinstance(done, dict): return True
+    by = done[r["thread"]]
+    return any(who in by and (r["at"] is None or r["at"] <= by[who]) for who in (r["from"], ""))
 
 def needs_order():
     """The summary's order and its links from a For you post to its ask, from needs-you.json. Only an order and a link: the facts are read here."""
@@ -159,7 +170,7 @@ def bar_put_away(th, text):
     return None
 
 def done_but_open(th, text):
-    """What `hive status` warns about when a bar says Done and something in the thread still waits on the person: `Done:` hides a For you, and an ask stays on their list under a finished bar. None when it's consistent."""
+    """What `hive status` warns about when a bar says Done and something in the thread still waits on the person: `Done:` hides the For you lines of the agent who sets it, and another agent's line or an ask stays on their list under a finished bar. None when it's consistent."""
     if not bar_done(text): return bar_put_away(th, text)
     t = open_on_person(done=set())["threads"].get(th)
     if not t: return None
@@ -555,13 +566,13 @@ def premise_of(e, gone):
 
 def view_rule(r, done, now=None):
     """Why open_on_person leaves out a For you that for_yous kept, or None. With now, a line whose stated deadline passed (past_deadline) goes too, even one tied to an open ask."""
-    if r["thread"] in done and not r.get("approval") and not (isinstance(done, dict) and r["at"] is not None and r["at"] > done[r["thread"]]): return "done bar"   # a set: every line in the thread. Never a pending approval: the agent's part is done, the press isn't (k4784: one sat unseen for 3 weeks)
+    if bar_shuts(r, done): return "done bar"
     if now is not None and past_deadline(r.get("whole") or r["text"], r["at"], now): return "deadline passed"
     if r["asks"]: return None
     return "ends by itself" if BY_THEMSELVES.search(r["text"]) else "offer" if foryou.OFFER.match(r["text"]) else None
 
 RULE_WHY = {"repeat": "a later line in the thread says nearly the same", "stood down": "a later agent post in the thread says nothing waits on the person", "answered": "the person replied to it, sent its yes line, or answered yes, no or done in the thread", "ask moved": "the ask it belongs to left the person",
-            "newer line": "the same agent asked for it again in a newer For you in the thread, or said there that nothing is needed", "done bar": "the thread's status bar says Done", "ends by itself": "a wait that ends with no one's help", "offer": "an offer: nothing stops until it is answered",
+            "newer line": "the same agent asked for it again in a newer For you in the thread, or said there that nothing is needed", "done bar": "the agent who asked it has since set the thread's status to Done", "ends by itself": "a wait that ends with no one's help", "offer": "an offer: nothing stops until it is answered",
             "deadline passed": "the deadline it stated has passed", "premise gone": "an agent said in the thread that what it asked no longer applies",
             AGED: f"no answer in {FOR_YOU_DAYS} days and no ask in the register holds it",
             "shop signed in": "it waited on a shop sign-in, and the shop check since says signed in"}
@@ -577,6 +588,18 @@ def rule_closes(now=None, posts=None, items=None, links=None, done=None):
     for r in for_yous(posts, items, links, now - FOR_YOU_DAYS * 86400, latest_only=True, dropped=out):
         if rule := view_rule(r, done, now): out.append({**r, "rule": rule})
     return out
+
+def conf():
+    try: c = json.loads((HERE / "config.json").read_text())
+    except (OSError, ValueError): return {}
+    return c if isinstance(c, dict) else {}
+
+def sign_ins(st, logins):
+    """How many runs wait for the sign-in of each rejected Claude account (the starter's auth_told), counted as the starter's own notices do (auth_watch): the runs that sign-in lets go on,
+    and the queued ones only when no other account can take them. Nothing for an account the person switched off."""
+    told, off, held = st.get("auth_told") or {}, st.get("paused_logins") or [], st.get("limits") or {}
+    free = any(l not in told and l not in off and time.time() >= held.get(l, 0) for l in (str(Path(x).expanduser()) for x in logins))
+    return [sum(r.get("login") == l and r.get("why") == "login" for r in (st.get("resume") or {}).values()) + (0 if free else len(st.get("pending") or {})) for l in told if l not in off]
 
 def age_out_on():
     """Whether the sweep closes lines by age: `foryou_age_out` in config.json (off unless true)."""
@@ -676,7 +699,7 @@ def expire_person(now=None, posts=None, items=None, by="code", shops=None):
 
 def open_on_person(now=None, posts=None, items=None, links=None, done=None):
     """The one answer to "what waits on the person": every surface states pair(this). {"threads": {thread: {"asks": [ids], "for_yous": [post ids], "newest": epoch}}, "asks": rows, "for_yous": rows}.
-    A thread is open when it has an ask in state person, or a For you open by evidence: for_yous' rules, each agent's step once however often it restates it, not in a thread whose status bar says Done (a pending approval stays), not a wait that ends by itself, not an offer ("if you want...") with no ask behind it.
+    A thread is open when it has an ask in state person, or a For you open by evidence: for_yous' rules, each agent's step once however often it restates it, not one whose own agent has since set the thread's bar to Done (another agent's Done leaves it, and a pending approval stays), not a wait that ends by itself, not an offer ("if you want...") with no ask behind it.
     An ask stays until the register moves it, whatever the thread's bar says, unless its stated deadline passed or an agent wrote "Premise gone:" in its thread after it went to the person (ask_rule). links and done default to the live files, as posts and items do."""
     now = now or time.time()
     posts = list(lines(HOME / "board.jsonl")) if posts is None else posts
@@ -769,8 +792,7 @@ def summary(since, now=None):
     stopped = stops(since)
     for x in stopped.values(): x["thread"] = names.get(x["name"])
     needs, agents_wait = [], []
-    for login, a in (st.get("auth_told") or {}).items():
-        n = sum(r.get("login") == login for r in (st.get("resume") or {}).values()) + len(st.get("pending") or {})
+    for n in sign_ins(st, conf().get("logins") or []):
         needs.append({"kind": "sign_in", "agents": n, "at": now, "asks": [], "text": f"Sign in again to Claude: {word(n, 'agent')} {'is' if n == 1 else 'are'} waiting." if n else "Sign in again to Claude."})
     until = [t for k, t in (st.get("limits") or {}).items() if t > now and "#" not in str(k)]  # "login#fable": one model's hold, not everyone's
     if until: agents_wait.append({"kind": "limit", "until": min(until), "text": "the usage limit; they carry on by themselves when it resets"})

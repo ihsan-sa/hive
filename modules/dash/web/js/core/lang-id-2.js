@@ -200,7 +200,7 @@ export default {
   "Each bar is its share of the total by tokens used then, so it's an estimate.": "Setiap batang adalah bagiannya dari total menurut token yang dipakai saat itu, jadi ini perkiraan.",
   "Cost: per 5m, split by tokens": "Biaya: per 5 menit, dibagi menurut token",
   "Sessions: grey ended, green running, red failed, amber at a limit": "Sesi: abu-abu berakhir, hijau berjalan, merah gagal, kuning mencapai batas",
-  "Ticks: dark: it wrote, light: it was named": "Tanda: gelap: menulis, terang: disebut",
+  "Ticks: tall: it wrote, short: it was named": "Tanda: panjang: menulis, pendek: disebut",
   "Recent steps": "Langkah terbaru",
   "tool calls and what it said, newest first": "panggilan alat dan yang dikatakannya, yang terbaru dulu",
   "Threads": "Utas",

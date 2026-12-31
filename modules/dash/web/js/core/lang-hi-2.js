@@ -198,7 +198,7 @@ export default {
   "Each bar is its share of the total by tokens used then, so it's an estimate.": "हर पट्टी उस समय उपयोग हुए टोकन के अनुसार कुल में उसका हिस्सा है, इसलिए यह अनुमान है।",
   "Cost: per 5m, split by tokens": "लागत: प्रति 5 मिनट, टोकन के अनुसार बँटी हुई",
   "Sessions: grey ended, green running, red failed, amber at a limit": "सत्र: धूसर समाप्त, हरा चालू, लाल विफल, पीला सीमा पर",
-  "Ticks: dark: it wrote, light: it was named": "निशान: गहरा: उसने लिखा, हल्का: उसका उल्लेख हुआ",
+  "Ticks: tall: it wrote, short: it was named": "निशान: लंबा: उसने लिखा, छोटा: उसका उल्लेख हुआ",
   "Recent steps": "हाल के कदम",
   "tool calls and what it said, newest first": "टूल कॉल और उसने जो कहा, सबसे नया पहले",
   "Threads": "थ्रेड",

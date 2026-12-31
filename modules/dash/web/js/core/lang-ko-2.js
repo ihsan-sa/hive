@@ -198,7 +198,7 @@ export default {
   "Each bar is its share of the total by tokens used then, so it's an estimate.": "각 막대는 당시 사용한 토큰 기준으로 전체에서 차지하는 몫이므로 추정치입니다.",
   "Cost: per 5m, split by tokens": "비용: 5분마다, 토큰 기준으로 분할",
   "Sessions: grey ended, green running, red failed, amber at a limit": "세션: 회색 종료, 녹색 실행 중, 빨강 실패, 주황 한도 도달",
-  "Ticks: dark: it wrote, light: it was named": "눈금: 진한 색은 직접 작성, 연한 색은 언급됨",
+  "Ticks: tall: it wrote, short: it was named": "눈금: 긴 선은 직접 작성, 짧은 선은 언급됨",
   "Recent steps": "최근 단계",
   "tool calls and what it said, newest first": "도구 호출과 발언, 최신순",
   "Threads": "스레드",

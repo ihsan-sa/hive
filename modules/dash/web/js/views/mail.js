@@ -9,7 +9,7 @@ import { fileKind, kindIcon } from "../ui/filekind.js";
 import { linked, plainUrl, shortUrl, webLink } from "../ui/weblink.js";
 import { markMailSeen } from "../core/mailnew.js";
 import { chatPlace } from "./comms.js";
-import { lookA } from "../ui/looka.js";
+import { laPhone, lookA } from "../ui/looka.js";
 import { go, href } from "../core/router.js";
 import { loadOutbox, mailActs } from "./outbox.js";
 
@@ -115,9 +115,10 @@ function reader(ctx, d) {
   else if (/^~box\//.test(want)) M.box = want.slice(5);
   const MB = mailboxes(every), cur = MB.find(M.box || ""), items = every.filter(cur.test);
   const open = want && want[0] !== "~" ? every.find(m => m.id === want) || null : null, shown = open || items[0] || null;
+  const here = open || (laPhone() ? null : shown);   // the row marked as open: on a phone nothing is until you open one, the pane beside the list isn't there
   const row = m => {
     const ms = msgsOf(m), last = ms[ms.length - 1] || {}, out = ms[0].dir === "out", wait = ms.some(unsent);
-    return h("li", null, h("a", { class: "mr-row", href: "#mail/" + encodeURIComponent(m.id), "aria-current": shown && shown.id === m.id ? "true" : null, "data-wait": wait ? "" : null },
+    return h("li", null, h("a", { class: "mr-row", href: "#mail/" + encodeURIComponent(m.id), "aria-current": here && here.id === m.id ? "true" : null, "data-wait": wait ? "" : null },
       h("span", { class: "mr-who" }, (out ? "To " : "") + (m.with || m.box || "")),
       h("span", { class: "mr-when" }, m.at || m.received_at ? ago(Date.parse(m.at || m.received_at)) : m.date || ""),
       h("span", { class: "mr-sub" }, m.subject || "(no subject)"),

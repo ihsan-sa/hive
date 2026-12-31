@@ -102,13 +102,14 @@ function fit(root, wrap, u0) {
   });
   ro.observe(root);
   // The zoom keeps the point under the fingers (or the pointer) where it is: measure where it sits on the pages, zoom, then scroll it back.
-  const scroller = () => { for (let e = root.parentElement; e; e = e.parentElement) { const o = getComputedStyle(e); if (/(auto|scroll)/.test(o.overflowY + o.overflowX)) return e; } return document.scrollingElement; };
+  // The two ways can scroll in two boxes: in Memory the pages scroll sideways in their own box and down with the note.
+  const scroller = way => { for (let e = root.parentElement; e; e = e.parentElement) if (/(auto|scroll)/.test(getComputedStyle(e)[way])) return e; return document.scrollingElement; };
   const zoomTo = (nu, x, y) => {
     nu = Math.max(1, Math.min(ZMAX, nu)); if (Math.abs(nu - u) < 0.001) return;
     const R = wrap.getBoundingClientRect(), fx = (x - R.left) / (R.width || 1), fy = (y - R.top) / (R.height || 1);
     u = nu; apply();
-    const N = wrap.getBoundingClientRect(), sc = scroller();
-    sc.scrollLeft += N.left + fx * N.width - x; sc.scrollTop += N.top + fy * N.height - y;
+    const N = wrap.getBoundingClientRect();
+    scroller("overflowX").scrollLeft += N.left + fx * N.width - x; scroller("overflowY").scrollTop += N.top + fy * N.height - y;
   };
   const boxing = () => !!root.closest("[data-boxing]");
   root.addEventListener("wheel", e => {

@@ -22,7 +22,12 @@ export default {
   "Nothing is running on it.": "실행 중인 것이 없습니다.",
   "Couldn't check its jobs just now.": "지금은 작업을 확인하지 못했습니다.",
   "No big jobs running": "실행 중인 큰 작업 없음",
+  "The computer is busy: programs wait for the disk. Agents may be slow.": "컴퓨터가 바쁩니다. 프로그램이 디스크를 기다리고 있습니다. 에이전트가 느려질 수 있습니다.",
+  "The computer is busy: more is running than it has cores for. Agents may be slow.": "컴퓨터가 바쁩니다. 코어 수보다 많은 프로그램이 실행 중입니다. 에이전트가 느려질 수 있습니다.",
+  "The rest of the computer has room.": "컴퓨터의 나머지 부분에는 여유가 있습니다.",
+  "The GPU is busy.": "GPU가 바쁩니다.",
   __patterns: [
+    [/^(\d+) jobs? waits? for (the GPU|the CPU|memory)\.$/, (_, n, w) => `작업 ${n}개가 ${{ "the GPU": "GPU를", "the CPU": "CPU를", memory: "여유 메모리를" }[w]} 기다리고 있습니다.`],
     [/^card (\d+)$/, "카드 $1"],
     [/^answered (.+ ago|just now)$/, (_, a) => `${ago(a)} 응답`],
     [/^last answered (.+ ago|just now)$/, (_, a) => `마지막 응답 ${ago(a)}`],

@@ -91,7 +91,7 @@ const SELF = {
   "Open the order": "Ouvrir la commande",
   "Open the shop": "Ouvrir la boutique",
   "Open the ad": "Ouvrir l'annonce",
-  "Open the app": "Ouvrir l'app",
+  "Open the site": "Ouvrir le site",
   "You pay at the shop, or approve in Link. Nothing on this page pays or sends anything.": "Vous payez à la boutique, ou vous approuvez dans Link. Rien sur cette page ne paie ni n'envoie quoi que ce soit.",
   "Orders come with the buy module (hive module add buy).": "Les commandes viennent avec le module buy (hive module add buy).",
   "No orders yet. Orders your agents get ready show up here.": "Aucune commande pour l'instant. Les commandes préparées par vos agents apparaissent ici.",

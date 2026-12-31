@@ -13,7 +13,7 @@
    Desktop: a page sits in one of three columns, centred in the pane: reading (--read-w, 760), a project (--page-narrow, 1040) or wide
    (--page-max, 1360). The pane keeps --s8 (64) each side, so the floating ≡ (12 px in, 44 px) never touches a title. Phone: --s4 (16) each side. */
 html[data-look=a] .cm-fpane{padding:0!important;scroll-padding-top:var(--s9)}   /* !important: look-a.css pads it from #main on a phone */
-html[data-look=a] .cm-fpane:has(.la-hive){scrollbar-gutter:stable}   /* a tab that scrolls and one that fits start at the same x */
+html[data-look=a] .cm-fpane:has(:is(.la-hive,.page.sa)){scrollbar-gutter:stable}   /* a tab or a Settings section that scrolls and one that fits start at the same x */
 html[data-look=a] .cm-fpane>.page{--frame-w:var(--read-w);box-sizing:border-box;width:100%;max-width:calc(var(--frame-w) + 2 * var(--s8));
   margin:0 auto;padding:0 var(--s8) var(--s8)}
 /* the wide pages: Hive's Agents tab (Lineage, Timeline, All agents), Mail (three panes) */
@@ -38,6 +38,7 @@ html[data-look=a] .page .ph-t{display:grid;gap:var(--s1);min-width:0}
 html[data-look=a] .page .ph-title>.ref-wrap{white-space:nowrap}   /* a name is one word, never "ac3" over "9e" */
 html[data-look=a] .page .ph-a{display:flex;align-items:center;gap:var(--s2);min-height:var(--tap);margin-top:var(--s3)}
 html[data-look=a] .page .ph-after{grid-column:1/-1}
+html[data-look=a] .page .ph-t:has(>.ph-state)>:not(.ph-title){order:1}   /* a page's state goes under its title, on the title's side of the ≡: above it, it touched the bar and a phone hid it (Plug in a board) */
 html[data-look=a] :is(.page .ph-title,.la-hive .hv-head h1,.pj-hd .pj-name){display:flex;align-items:center;min-height:var(--tap);margin:var(--s3) 0 0;
   font-size:var(--fs-head);font-weight:var(--w-bold);line-height:var(--lh-tight);letter-spacing:var(--track-tight);color:var(--ink)}
 html[data-look=a] :is(.page .ph-lead,.pj-hd .pj-aim){max-width:var(--measure);margin:0;font-size:var(--fs-body);line-height:var(--lh);color:var(--ink-2)}
@@ -49,6 +50,7 @@ html[data-look=a] .pj-hd{display:grid;gap:var(--s2)}
   html[data-look=a] :is(.page .ph-title,.la-hive .hv-head h1,.pj-hd .pj-name){margin-top:6px;padding-left:42px;font-size:var(--fs-lead);
     display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-block:calc((var(--tap) - var(--fs-lead) * 1.25) / 2) 0}   /* no padding under it: a cut third line would show there */
   html[data-look=a] .page .ph-a{margin-top:6px}
+  html[data-look=a] .agh{margin-top:0}
   html[data-look=a] .agh-n{min-height:var(--tap);margin-top:6px;padding-left:42px}   /* an agent's name: on the menu button's line, clear of it */
   html[data-look=a] .page[data-has-newb] .ph{padding-right:50px}   /* the home's New chat floats at the top right */
 }
@@ -163,6 +165,8 @@ html[data-look=a] .page .switch{accent-color:var(--ink)}
    everything else (switches, zoom, the info mark, the date range) is behind Options and opens as a list of 44 px rows under the bar.
    Used by Lineage (.map-tb), Timeline (.cvp-ctl), Blocked on you (.yr-tools), All agents (.toolbar). */
 html[data-look=a] :is(.map-tb,.cvp-ctl,.yr-tools,.page .toolbar){display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);min-height:var(--ctl);margin:0;padding:0;border:0;background:none}
+html[data-look=a] .map.kbt>.map-tb{margin-top:var(--s3);padding-inline:var(--s3)}   /* Memory over time opens with its tools: a title's space above them, and in line with the drawing */
+html[data-look=a] .map.kbt>.map-tb .seg>button{flex:1 1 auto}   /* its page is not a .page, so on a touch phone map.css's equal columns and the 44 px floor cut "Documented" to 82 px */
 html[data-look=a] :is(.map-tb,.cvp-ctl,.yr-tools) :is(.map-search,.yr-search){position:relative;display:flex;align-items:center;flex:0 1 calc(var(--s9) * 2.5);min-width:0}
 html[data-look=a] :is(.map-tb,.cvp-ctl,.yr-tools) :is(.map-search,.yr-search) .input{width:100%}
 html[data-look=a] .map-search>.ic{position:absolute;left:var(--s3);width:16px;height:16px;color:var(--ink-3);pointer-events:none}
@@ -210,6 +214,13 @@ html[data-look=a] .page .stack{display:grid;gap:var(--s6)}
 html[data-look=a] .page .sec+.sec{margin-top:var(--s6)}
 html[data-look=a] .page .stack>.sec+.sec{margin-top:0}
 @container app (width < 701px){html[data-look=a] .page .stack{gap:var(--s5)}}
+/* The note beside a section's title: a phone has no hover to read a cut one in, so there it wraps, and one too long for the title's line goes
+   under it. Beside a button it always goes under, so the button keeps the title's line (design-pass-1230b D9). */
+@container app (width < 701px){
+  html[data-look=a] .page .sec-h:has(>.sec-n){flex-wrap:wrap;row-gap:0}
+  html[data-look=a] .page .sec-n{white-space:normal;line-height:var(--lh)}
+  html[data-look=a] .page .sec-h:has(>.sec-a)>.sec-n{order:1;flex-basis:100%}
+}
 
 /* ============ 8. ROW ============
    One row for every list: inbox, mail, outbox, outputs, a running agent, a project, a message on a focus page.
@@ -524,8 +535,9 @@ html[data-look=a] .page .lr-t>.muted{min-width:0;overflow:hidden;text-overflow:e
 html[data-look=a] .page .lr-t>.meta{margin-left:auto;flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-look=a] .page .lr-in>.lr-x{font-size:var(--fs-small);color:var(--ink-2)}
 html[data-look=a] .page .lr-in>.lr-x.clamp-2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-html[data-look=a] .page .inb-new{position:relative;flex:none;align-self:center;width:8px;height:8px;margin-right:2px;overflow:hidden;font-size:0;color:transparent}
-html[data-look=a] .page .inb-new::before{content:"";position:absolute;left:1px;top:1px;width:6px;height:6px;border-radius:1px;transform:rotate(45deg);background:var(--accent)}
+html[data-look=a] .page .inb-new{position:relative;flex:none;align-self:center;width:8px;height:8px;margin-right:2px;overflow:hidden;border-radius:0;background:none;font-size:0;color:transparent}
+html[data-look=a] .page .inb-new::before{content:"";position:absolute;left:1px;top:1px;width:6px;height:6px;border-radius:50%;background:var(--ink)}
+html[data-look=a] .page .inb-new[data-asks]::before{border-radius:1px;transform:rotate(45deg);background:var(--accent)}   /* amber only while it waits on you (inbox.js) */
 html[data-look=a] .page .lr:not(:has(.inb-new)) .lr-t>b{font-weight:400}
 
 /* ---- Mail: wide. Desktop: mailboxes (--rail-w) · the list (--pane-w) · the open email, --s5 apart. The mailbox column's heading sits on

@@ -162,7 +162,7 @@ function life(n, D) {
     legend: legend([
       { label: "Cost", text: `per ${dur(step)}${work ? ", split by tokens" : ""}`, tone: "data" },
       { label: "Sessions", text: "grey ended, green running, red failed, amber at a limit", tone: "ended" },
-      { label: "Ticks", text: "dark: it wrote, light: it was named", tone: "ink" },
+      { label: "Ticks", text: "tall: it wrote, short: it was named", tone: "ink" },
     ]),
   }), note: (clipped ? "Last 14 days. " : "") + (work ? "Each bar is its share of the total by tokens used then, so it's an estimate." : "By hour, from the cost of each finished turn.") };
 }

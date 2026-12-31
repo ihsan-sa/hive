@@ -22,7 +22,12 @@ export default {
   "Nothing is running on it.": "No está ejecutando nada.",
   "Couldn't check its jobs just now.": "No se pudieron consultar sus trabajos ahora.",
   "No big jobs running": "Ningún trabajo grande en marcha",
+  "The computer is busy: programs wait for the disk. Agents may be slow.": "La computadora está ocupada: hay programas esperando el disco. Los agentes pueden ir lentos.",
+  "The computer is busy: more is running than it has cores for. Agents may be slow.": "La computadora está ocupada: hay más en marcha que núcleos. Los agentes pueden ir lentos.",
+  "The rest of the computer has room.": "El resto de la computadora tiene sitio.",
+  "The GPU is busy.": "La GPU está ocupada.",
   __patterns: [
+    [/^(\d+) jobs? waits? for (the GPU|the CPU|memory)\.$/, (_, n, w) => `${n} ${n === "1" ? "trabajo espera" : "trabajos esperan"} ${{ "the GPU": "la GPU", "the CPU": "la CPU", memory: "memoria libre" }[w]}.`],
     [/^card (\d+)$/, "tarjeta $1"],
     [/^answered (.+ ago|just now)$/, (_, a) => `respondió ${ago(a)}`],
     [/^last answered (.+ ago|just now)$/, (_, a) => `última respuesta ${ago(a)}`],

@@ -57,7 +57,7 @@ const SELF = {
   "Open the order": "注文を開く",
   "Open the shop": "ショップを開く",
   "Open the ad": "広告を開く",
-  "Open the app": "アプリを開く",
+  "Open the site": "サイトを開く",
   "Orders come with the buy module (hive module add buy).": "注文機能は buy モジュールに含まれています(hive module add buy)。",
   "1. Ask where, when and the budget.\n2. …": "1. 行き先、時期、予算を聞く。\n2. …",
   "800 units wide": "幅800ユニット",

@@ -10,7 +10,7 @@ import { DEFAULT_NAME, brandLogo, brandName } from "../core/brand.js";
 import { form } from "../templates.js";
 import { LANGS, chooseLang, getLang } from "../core/lang.js";
 import { THEMES, getTheme, setTheme } from "../core/theme.js";
-import { lookA, SUBS, getSub, setSub } from "../ui/looka.js";
+import { laPhone, lookA, SUBS, getSub, setSub } from "../ui/looka.js";
 import { loginRow } from "./usage.js";
 import { askPause, askStopLine } from "../actions.js";
 import { backBeside, pageHeader, section, block, blocks, button, cmd, field, fieldErr, infoButton, input, invalid, empty, meter, statusLabel, staleNote, statusDot, waiting } from "../ui/kit.js";
@@ -341,6 +341,7 @@ function tailPart(ctx) {
     placeNote(V, V.state === "serve" || V.lost || V.off && (V.state === "public" || V.state === "pick" && F.say.tail?.tone === "good")));
 }
 function phoneLinkBlock(ctx) {
+  if (laPhone()) return null;   // on the phone itself there is no other phone to open it on
   const L = S.app.phone_link;
   if (S.app.phone_link === undefined) return null;   // an older server, or the open dash
   const may = S.app.route === "local" && can("config") && (!L || L.via === "tailnet"), tail = may && F.tailOpen ? tailPart(ctx) : null;
@@ -752,7 +753,7 @@ function shopsBlock() {
         h("p", { class: "conn-line" }, x.model),
         h("p", { class: "conn-needs muted" }, h("span", { class: "conn-step" }, "The Hive may:"), " ", x.may),
         h("div", { class: "conn-acts" }, x.local && !here ? h("span", { class: "muted" }, "Opens only on the Hive's own computer for now.")
-          : h("a", { class: "conn-readme", href: x.url, target: "_blank", rel: "noreferrer noopener", "aria-label": `Open the app for ${x.label}` }, "Open the app"))));
+          : h("a", { class: "conn-readme", href: x.url, target: "_blank", rel: "noreferrer noopener", "aria-label": `Open the site for ${x.label}` }, "Open the site"))));
   };
   return block({ title: "Shops and suppliers", sub: "Checked while this page is open." },
     R ? h("ul", { class: "list conn-list" }, R.rows.map(row)) : F.shopsErr ? empty(`Couldn't read the shops: ${F.shopsErr}`, { kind: "error" }) : empty("Reading…", { kind: "loading" }));
@@ -850,7 +851,8 @@ function connectorsSection(ctx) {
     try { await post("/api/secret", { name: x.secret, value: v }); F2[x.name] = ""; say("conn-" + x.name, "Saved. It can't be shown again.", "good"); } catch (e) { say("conn-" + x.name, e.message, "bad"); }
     delete F.busy["conn-" + x.name]; await loadConns(ctx, true);
   };
-  const step = x => x.two_way || x.link || x.state === "usable" ? null : x.can_finish_here ? h("span", { class: "conn-step", "data-tone": "good" }, "Finish here") : h("span", { class: "conn-step" }, "Needs an agent or a terminal");
+  const step = x => x.two_way || x.link || ["usable", "on", "nothing"].includes(x.state) ? null :   // one that runs, or has nothing to turn on, has no step left
+    x.can_finish_here ? h("span", { class: "conn-step", "data-tone": "good" }, "Finish here") : h("span", { class: "conn-step" }, "Needs an agent or a terminal");
   const row = x => {
     const [key, word] = CONN_STATE[x.state] || CONN_STATE.off;
     const box = x.secret && !x.two_way && !x.link && can("secrets") && x.state !== "on" && !(x.shared && x.saved);   // a shared secret (Telnyx: the phone line's key) is never replaced from here
@@ -862,10 +864,10 @@ function connectorsSection(ctx) {
           h("span", { class: "conn-kind meta" }, x.kind === "arm" ? "Let the agent read this" : "Reach you from another app"),
           statusLabel(key, word, { title: CONN_HINT[x.state] })),
         h("p", { class: "conn-line" }, x.line),
-        h("p", { class: "conn-needs muted" }, step(x), step(x) ? " " : null, x.needs),
+        x.state === "on" ? null : h("p", { class: "conn-needs muted" }, step(x), step(x) ? " " : null, x.needs),
         h("div", { class: "conn-acts" },
           x.link ? button(x.name === "conn-ntfy" ? "Open Phone alerts" : "Open Push notifications", null, { size: "s", href: href("settings", saOn() && x.link === "this-device" ? "notifications" : x.link) }) : null,
-          x.readme && h("a", { class: "conn-readme", href: x.readme, target: "_blank", rel: "noreferrer noopener" }, "How to set it up")),
+          x.readme && x.state !== "on" && h("a", { class: "conn-readme", href: x.readme, target: "_blank", rel: "noreferrer noopener" }, "How to set it up")),
         box ? h("form", { class: "frow conn-paste", onsubmit: e => { e.preventDefault(); paste(x); } },
           h("div", { class: "frow-grow" }, field(x.can_finish_here ? "Paste the link" : hook ? "Paste the webhook address" : sms ? "Paste the API key" : "Paste the token", input({ type: "password", autocomplete: "new-password", value: F2[x.name] || "", placeholder: cal ? "https://…/basic.ics" : null, oninput: (e, n) => { F2[x.name] = n.value; } }))),
           button("Save", null, { type: "submit", size: "s", busy: F.busy["conn-" + x.name] })) : null,
@@ -1348,7 +1350,7 @@ function saAccountRow(U, l, ctx) {
   const r = loginRow(U, l, now()), w = r.gauges[0] || {}, reset = (w.lines || []).find(x => typeof x === "string") || "";
   return h("div", { class: "sa-acct", "data-key": "acct-" + l.name },
     h("div", { class: "sa-acct-h" },
-      h("span", { class: "sa-acct-n" }, h("b", null, l.name), l.plan ? h("span", { class: "sa-dim" }, l.plan) : null, reset ? h("span", { class: "sa-dim" }, reset.charAt(0).toUpperCase() + reset.slice(1)) : null,
+      h("span", { class: "sa-acct-n" }, h("b", null, l.name), l.plan ? h("span", { class: "sa-dim" }, l.plan) : null, r.state.key === "out" ? statusLabel("out") : reset ? h("span", { class: "sa-dim" }, reset.charAt(0).toUpperCase() + reset.slice(1)) : null,
         l.ends ? h("span", { class: "sa-dim" }, `Sign-in ends ${endDay(l.ends * 1000)}`) : null),
       saSignIn(l, ctx),
       can("limits") ? h("label", { class: "sa-sw" }, h("span", null, "Don't use this account"), h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": `${tr("Don't use this account")}: ${l.name}`, checked: !!l.paused, onchange: (e, n) => { n.checked = !!l.paused; askPause(U, l); } })) : null),

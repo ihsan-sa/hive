@@ -189,7 +189,7 @@ export default {
   "Notes": "ノート",
   "Projects": "プロジェクト",
   "Post files": "投稿のファイル",
-  "What the Hive has written down and built. Read-only, except project plans.": "Hiveが書き留めたものと作ったものです。プロジェクト計画を除き、読み取り専用です。",
+  "What the Hive has written down and built.": "Hiveが書き留めたものと作ったものです。",
   "An agent searches the notes and links the files it finds": "エージェントがノートを検索し、見つけたファイルをリンクします",
   "Notes by topic": "トピック別のノート",
   "Over time": "時系列",

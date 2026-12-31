@@ -402,7 +402,7 @@ html[data-look=a] .tk-x{color:var(--ink-3)}
 
 /* The agent page in look A (views/agent.js agentPageA): a head, a row of tabs, one part at a time. */
 html[data-look=a] .agp-a{display:flex;flex-direction:column;gap:var(--s3)}
-html[data-look=a] .agh{display:flex;flex-direction:column;gap:6px}
+html[data-look=a] .agh{display:flex;flex-direction:column;gap:6px;margin-top:var(--s3)}   /* the space every other page's title has above it */
 html[data-look=a] .agh-t{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
 html[data-look=a] .agh-n{display:flex;align-items:center;gap:8px;min-width:0;margin:0;font-size:var(--fs-head);font-weight:var(--w-semi,600);line-height:1.2}
 html[data-look=a] .agh-n>span{overflow-wrap:break-word}   /* not anywhere: that lets the row squeeze a name to one letter a line */
@@ -510,7 +510,8 @@ html[data-look=a] .dkeys{align-items:center;column-gap:var(--s1)}
 @container (max-width:640px){
   html[data-look=a] .page .list:not([data-dense]) .lr-t:has(>b+.muted){flex-wrap:wrap;row-gap:2px}
   html[data-look=a] .page .list:not([data-dense]) .lr-t:has(>b+.muted)>b{flex:1 1 calc(100% - 24px);min-width:0}
-  html[data-look=a] .page .list:not([data-dense]) .lr-t:has(>b+.muted)>.muted{flex:0 1 auto;min-width:0;max-width:calc(100% - 76px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  html[data-look=a] .page .list:not([data-dense]) .lr-t:has(>b+.muted)>.muted{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  html[data-look=a] .page .list:not([data-dense]) .lr-t:has(>b+.muted+.meta)>.muted{max-width:calc(100% - 76px)}   /* room for a time after it, only where there is one */
 }
 /* A phone's To picker is its face alone (phone.css hides the name and chevron), so a new agent keeps its "+" there: with the mark hidden too
    (above) the button was an empty 12 px sliver (drive_app_a11y_pages, 390 #comms) */

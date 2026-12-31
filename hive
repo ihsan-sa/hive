@@ -3479,7 +3479,7 @@ sp.add_parser("cloud", help="hive cloud start --title T --repo DIR [--edits yes|
 if sys.argv[1:2] == ["cloud"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "cloud.py")] + sys.argv[2:])
 sp.add_parser("buy", help="hive buy ask --thread T --merchant M --url U --item I --amount TOTAL --shipping S --tax X --why W [--test] | wait ID | card ID | done ID --recording F --receipt F | cancel ID | list | setup: buy parts with a one-time Link card once the person approves that exact purchase in their Link app (module buy; warden 11231556881e)")
 if sys.argv[1:2] == ["buy"]:
-    if not (MODULES / "buy" / "buy.py").is_file(): sys.exit("hive buy is the buy module now: hive module add buy (the person's steps are at Settings › Buying in the app)")
+    if not (MODULES / "buy" / "buy.py").is_file(): sys.exit("hive buy is the buy module now: hive module add buy (the person's steps are at Settings › Purchases in the app)")
     if os.environ.get("HIVE_BROKER"):
         sys.path.insert(0, str(CORE)); import buybox
         if buybox.on(): forward(buybox.request(sys.argv[2:]))   # ends here

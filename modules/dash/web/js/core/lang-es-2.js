@@ -36,7 +36,7 @@ export default {
   "Notes": "Notas",
   "Projects": "Proyectos",
   "Post files": "Archivos de los mensajes",
-  "What the Hive has written down and built. Read-only, except project plans.": "Lo que el Hive ha anotado y construido. Solo lectura, salvo los planes de proyecto.",
+  "What the Hive has written down and built.": "Lo que el Hive ha anotado y construido.",
   "An agent searches the notes and links the files it finds": "Un agente busca en las notas y enlaza los archivos que encuentra",
   "Notes by topic": "Notas por tema",
   "Over time": "A lo largo del tiempo",

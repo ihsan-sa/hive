@@ -190,7 +190,7 @@ export default {
   "Notes": "Catatan",
   "Projects": "Proyek",
   "Post files": "Berkas postingan",
-  "What the Hive has written down and built. Read-only, except project plans.": "Apa yang telah dicatat dan dibangun Hive. Hanya baca, kecuali rencana proyek.",
+  "What the Hive has written down and built.": "Apa yang telah dicatat dan dibangun Hive.",
   "An agent searches the notes and links the files it finds": "Seorang agen mencari di catatan dan menautkan berkas yang ditemukannya",
   "Notes by topic": "Catatan menurut topik",
   "Over time": "Dari waktu ke waktu",

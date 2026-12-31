@@ -430,7 +430,7 @@ function graphSec(U, ctx, t) {
 function usage(ctx) {
   const U = S.usage, t = now(), done = doneSince(t);
   const sums = [h("section", { class: "hv-sec", "data-key": "u:totals" }, h("h3", null, "Totals"), totals(ctx, done)), more(ctx, done)];
-  if (!U) return [waiting(false, "Reading…", "usage", "usage"), ...sums];
+  if (!U) return [waiting(S.usageFailed, "Reading…", "usage", "usage"), ...sums];
   const A = leftAnswer(U, t), logins = U.logins || [], wk = weekStart(t);
   const provs = Object.keys(U.providers || {}).filter(k => !k.startsWith("_")).map(k => providerRow(k, U.providers[k], U.providers._checked));
   const out = [
@@ -460,11 +460,20 @@ function usage(ctx) {
 
 // ---- Machine: how busy the computer is, the big jobs, and what root was asked ----
 const sizeMb = mb => (mb >= 1024 ? fix(mb / 1024, mb >= 10240 ? 0 : 1) + " GB" : Math.round(mb) + " MB");
-function machineSay(T) {
-  const M = T.mem || {}, b = T.busy || {}, cpu = Math.max(0, Math.round(100 - (b.idle || 0) - (b.iowait || 0)));
+/** The lead: is the computer busy, and what do the waiting jobs wait for (as the classic page says, views/jobs.js headline). Each part is a sentence of its own, translated on its own. */
+function machineSay(J) {
+  const T = J.machine || {}, M = T.mem || {}, b = T.busy || {}, cpu = Math.max(0, Math.round(100 - (b.idle || 0) - (b.iowait || 0)));
   if (!M.MemTotal) return null;
-  const tight = M.MemAvailable < 2000 || b.iowait >= 30 || T.load >= T.cpus * 1.5, free = sizeMb(M.MemAvailable);
-  return { cpu, tone: tight ? "warn" : null, text: tight ? `The computer is busy: ${cpu}% CPU, ${free} of memory free. Agents may be slow.` : `The computer has room: ${cpu}% CPU in use, ${free} of memory free.` };
+  const free = sizeMb(M.MemAvailable), q = J.queued || [], card = q.filter(r => r.chip === "wait").length, gpus = T.gpus || [];
+  const held = (J.running || []).length ? (J.gates || []).filter(g => !g.ok) : [], stuck = held.length ? q.length - card : 0;   // the gates hold a job back only while another one runs, and never one for the GPU
+  const busy = b.iowait >= 30 ? "The computer is busy: programs wait for the disk. Agents may be slow."
+    : cpu >= 90 || M.MemAvailable < 2000 ? `The computer is busy: ${cpu}% CPU, ${free} of memory free. Agents may be slow.`
+    : T.load >= T.cpus * 1.5 ? "The computer is busy: more is running than it has cores for. Agents may be slow." : null;
+  const wait = n => plural(n, "job") + (n === 1 ? " waits" : " wait");
+  const gpu = card ? `${wait(card)} for the GPU.` : gpus.length && gpus.every(g => g.util >= 90) ? "The GPU is busy." : null;
+  const rest = !stuck ? null : held.some(g => /memory/.test(g.what)) ? `${wait(stuck)} for memory.` : `${wait(stuck)} for the CPU.`;
+  const room = busy || rest ? null : gpu ? "The rest of the computer has room." : `The computer has room: ${cpu}% CPU in use, ${free} of memory free.`;
+  return { cpu, tone: busy || rest ? "warn" : null, says: [busy, gpu, rest, room].filter(Boolean) };
 }
 /** A job's command, short: no timeout or memory wrapper, file names without their folders. */
 const shortCmd = c => { if (!c) return ""; let w = String(c).trim().split(/\s+/);
@@ -527,7 +536,7 @@ function machine(ctx) {
   const jobs = read("/api/jobs", 10000, ctx), root = read("/api/rootwarden", 15000, ctx);
   read("/api/machines", 30000, ctx); read("/api/machine-usage?span=" + MU.span, 30000, ctx);   // asked for along with the first two, not once those have landed (computers, usageGraphs)
   if (!jobs.data && !root.data) return waiting(jobs.failed && root.failed, "Reading…", "the machine", "machine");
-  const J = jobs.data || {}, T = J.machine || {}, mem = T.mem, disks = T.disks || [], say = machineSay(T), ts = now() / 1e3;
+  const J = jobs.data || {}, T = J.machine || {}, mem = T.mem, disks = T.disks || [], say = machineSay(J), ts = now() / 1e3;
   const rows = [];
   if (say) rows.push(["CPU", `${say.cpu}% in use` + (T.cpus ? ` of ${T.cpus} cores` : "")]);
   if (mem && mem.MemTotal) rows.push(["Memory", `${size((mem.MemTotal - mem.MemAvailable) / 1024)} of ${size(mem.MemTotal / 1024)} in use`]);
@@ -557,7 +566,7 @@ function machine(ctx) {
   const since = s => { const m = /(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) UTC/.exec(s || ""); return m ? Date.parse(`${m[1]}T${m[2]}Z`) : null; };
   const mark = u => (u.state === "failed" || (u.result && u.result !== "success") ? "failed" : u.sub === "running" ? "running" : "idle");
   const outside = J.outside || [];
-  return [stale("m:stale", jobs, root), say ? h("p", { class: "hv-answer", "data-key": "m:lead", "data-tone": say.tone }, say.text) : null,
+  return [stale("m:stale", jobs, root), say ? h("p", { class: "hv-answer", "data-key": "m:lead", "data-tone": say.tone }, say.says.map((x, i) => [i ? " " : null, h("span", null, x)])) : null,
     rows.length ? h("dl", { class: "hv-facts", "data-key": "m:facts" }, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])) : jobs.failed ? h("p", { class: "hv-none" }, "Couldn't read the machine. It keeps trying.") : waiting(false, "Reading…", "the machine", "machine"),   // root's list can land first: the figures still wait in their shape (R53/R65)
     computers(ctx, J), usageGraphs(ctx),
     jobs.data ? h("section", { class: "hv-sec", "data-key": "m:jobs" }, h("h3", null, "Big jobs"),
