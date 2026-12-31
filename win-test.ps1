@@ -144,18 +144,21 @@ function Back-In($secs) {
   }
   "-- no answer in $secs s; up: $(Up); left to start it: $(@(Keepers).Count)" | Write-Host; return $false
 }
-& wsl.exe --shutdown
-$off = Went-Off
-Check 'wsl --shutdown: the Hive answers again within 2 minutes, by itself' ($off -and (Back-In 120))
-# As after a restart of Windows: nothing of the Hive runs, and signing in opens the shortcut in Startup.
-Keepers | Where-Object { $_.Name -ne 'wsl.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-& wsl.exe --shutdown
-$off = (Went-Off) -and -not (Keepers)
-& "$env:windir\explorer.exe" (Join-Path ([Environment]::GetFolderPath('Startup')) 'Hive.lnk')
-Check 'the sign-in shortcut: the Hive answers within 2 minutes' ($off -and (Back-In 120))
-& wsl.exe -d Hive -u root --exec test -e /etc/hive-keep
-Check "the installer's mark is there, so the Hive won't ask for the line to be run again" ($LASTEXITCODE -eq 0)
+# A candidate from before the loop has no keep_note in its update.py either. One that has it and lost the loop fails here.
+if ((Retry { irm "$raw/update.py" }) -match 'def keep_note') {
+  & wsl.exe --shutdown
+  $off = Went-Off
+  Check 'wsl --shutdown: the Hive answers again within 2 minutes, by itself' ($off -and (Back-In 120))
+  # As after a restart of Windows: nothing of the Hive runs, and signing in opens the shortcut in Startup.
+  Keepers | Where-Object { $_.Name -ne 'wsl.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  & wsl.exe --shutdown
+  $off = (Went-Off) -and -not (Keepers)
+  & "$env:windir\explorer.exe" (Join-Path ([Environment]::GetFolderPath('Startup')) 'Hive.lnk')
+  Check 'the sign-in shortcut: the Hive answers within 2 minutes' ($off -and (Back-In 120))
+  & wsl.exe -d Hive -u root --exec test -e /etc/hive-keep
+  Check "the installer's mark is there, so the Hive won't ask for the line to be run again" ($LASTEXITCODE -eq 0)
+} else { Write-Host "--   this candidate is from before the loop that starts WSL again, so these checks are skipped" }
 
 Head 'the screen, first and second run'
 Get-Content $log1 | Select-Object -Last 25 | ForEach-Object { ($_ -replace "login#.*", "login#...") } | Out-Host
