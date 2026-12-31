@@ -20,7 +20,9 @@ function All-Off {
   Write-Host "off: up=$(Up) keepers=$((Keepers).Count)"
 }
 Head 'install'
-& ([scriptblock]::Create((irm https://hivelab.ca/install.ps1))) *>&1 | ForEach-Object { "$_" -replace 'login#.*', 'login#...' } | Select-Object -Last 8 | Out-Host
+Set-Content -Encoding UTF8 "$env:RUNNER_TEMP\inst.ps1" (irm https://hivelab.ca/install.ps1)
+& cmd.exe /c "powershell -NoProfile -ExecutionPolicy Bypass -File `"$env:RUNNER_TEMP\inst.ps1`" > `"$env:RUNNER_TEMP\inst.txt`" 2>&1"
+Get-Content "$env:RUNNER_TEMP\inst.txt" | Select-Object -Last 10 | ForEach-Object { "$_" -replace 'login#.*', 'login#...' } | Out-Host
 $a = @(& cmd.exe /c "`"$env:LOCALAPPDATA\Hive\bin\hive.cmd`" web 2>nul")[0]
 $script:base = "$a" -replace '/login.*', ''
 $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Hive.lnk'
