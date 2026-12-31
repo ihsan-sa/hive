@@ -3,12 +3,12 @@ on: { push: { branches: [test-windows-install] } }
 permissions: { contents: read }
 jobs:
   install:
-    strategy: { fail-fast: false, matrix: { os: [windows-2025], block: [on], cand: [new, old] } }
+    strategy: { fail-fast: false, matrix: { include: [{os: windows-2025, block: on, cand: new, upd: cand-new.py}, {os: windows-2025, block: on, cand: old, upd: cand-new.py}, {os: windows-2025, block: on, cand: old, upd: raw}] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Run
         shell: powershell
-        env: { BLOCK: "${{ matrix.block }}", CAND: "cand-${{ matrix.cand }}.ps1" }
+        env: { BLOCK: "${{ matrix.block }}", CAND: "cand-${{ matrix.cand }}.ps1", UPD: "${{ matrix.upd }}" }
         run: ./win-test.ps1
