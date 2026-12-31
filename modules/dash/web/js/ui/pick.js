@@ -4,7 +4,7 @@
 // (ui/message.js) and on the home's waiting rows (views/comms.js homeNeeds). The hold is kept here by question, so both places and any
 // re-render show the same countdown; the bar's CSS animation starts at a negative delay, so a redraw doesn't restart it.
 import { h, tr } from "../core/dom.js";
-import { S, emit } from "../core/store.js";
+import { S, emit, sendFail } from "../core/store.js";
 import { mdPlain } from "../core/format.js";
 import { OUT, answer, actions, notSent } from "./composer.js";
 import { button } from "./kit.js";
@@ -172,7 +172,7 @@ export function pickBar(p, { cls = "" } = {}) {
     const failed = notSent(it);
     return h("div", { class: ["pk", "pk-done", cls], "data-pick": p.id, "data-key": "pk:" + p.id, "data-state": it.state, onclick: e => e.stopPropagation() },
       h("span", { class: "pk-t", role: "status" }, h("b", null, tr("You")), ": ", words(x.n),
-        h("span", { class: "meta" }, failed ? ` · ${tr("Couldn't send")}${it.err ? ": " + it.err : ""}` : it.state === "sent" ? "" : ` · ${tr("Sending…")}`)),
+        h("span", { class: "meta" }, failed ? ` · ${tr(sendFail(tr("Couldn't send"), it.err))}` : it.state === "sent" ? "" : ` · ${tr("Sending…")}`)),
       failed ? button("Retry", () => { actions.retry(it); redraw(); }, { size: "s", cls: "pk-retry" }) : null,
       failed ? button("Undo", () => takeBack(p, it), { size: "s", kind: "quiet", cls: "pk-back", title: tr("Take it back and choose again") }) : null);
   }

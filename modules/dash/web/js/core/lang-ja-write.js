@@ -27,8 +27,8 @@ const W = {
   "Outputs": "成果物",
   "What you write: Markdown and LaTeX with every version kept, and the library's PDFs": "あなたが書くもの：全バージョンを保存した Markdown と LaTeX、ライブラリの PDF",
   "What the Hive keeps: its notes, projects and modules": "Hive が保管するもの：メモ、プロジェクト、モジュール",
-  "Files and links agents made for you": "エージェントがあなたのために作ったファイルとリンク",
-  "Files and links agents made for you, newest first. To change one, say so in its conversation.": "エージェントがあなたのために作ったファイルとリンク（新しい順）。変更するには、その会話で伝えてください。",
+  "Files agents made and links they gave you": "エージェントが作ったファイルと、渡してくれたリンク",
+  "Files agents made and links they gave you, newest first. To change one, say so in its conversation.": "エージェントが作ったファイルと、渡してくれたリンク。新しい順です。変更したいときは、その会話で伝えてください。",
   "What you write: your Markdown and LaTeX, with every version kept, and the library's PDFs to comment on. The Hive's own notes are in Memory.":
     "あなたが書くもの：全バージョンを保存した Markdown と LaTeX、コメントできるライブラリの PDF。Hive 自身のメモはメモリにあります。",
   "The library's PDFs. Open one to comment on it: select text or draw a box. An agent edits the file and files the new revision, and it shows up here.":

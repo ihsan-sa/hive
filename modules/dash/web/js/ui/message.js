@@ -4,7 +4,7 @@
 // messageHead() and messageReceipt(), so a long list refreshes names and read marks without touching the bodies.
 // localMessage(item) draws a message that hasn't reached the board yet: sending, or failed with Retry.
 import { h, copyText, tr, morph, lit, join } from "../core/dom.js";
-import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp, ONE_TAP, DONE_NOTE } from "../core/store.js";
+import { S, can, jget, SYS, OUTSIDE, post as apiPost, onStream, streamUp, ONE_TAP, DONE_NOTE, UNSURE, unsure } from "../core/store.js";
 import { fillIds, restMissing, again } from "../core/oldtext.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { jobNotice, isScript, isAgent, isWarden, isRunning, summing, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, plainFact, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
@@ -289,7 +289,9 @@ export function messageFiles(p, docs = docCards(p)) {
 }
 
 // ---- long posts: the start and the end show, the middle folds, so a report's conclusion is never the hidden part ----
-const LONG = 2400, HEAD = 900, TAIL = 700, OPEN = new Set();
+const LONG = 2400, HEAD = 900, TAIL = 700, OPEN = new Set(), READ = new Set();
+/** A reply that lands while the reader is in the middle of its draft is drawn whole: folding it took away the lines they were on (a4c5b, J46). Show less folds it. */
+export const keepWhole = id => { OPEN.add(id); READ.add(id); };
 // A chart, plot, table or drawing fence shows as one picture, so its source doesn't count toward the length that folds a post (E181).
 const DRAWN = /^([ \t]*(`{3,}|~{3,})[ \t]*(?:chart|plot|csv|svg|mermaid)\b[^\n]*\n)[\s\S]*?(^[ \t]*\2[`~]*[ \t]*$)/gim;
 const readLen = t => t.replace(DRAWN, "$1$3").length;
@@ -370,7 +372,7 @@ function report(t, id, ws) {
   for (let k = 1; k < starts.length - 1; k++) {
     const first = nodes[starts[k]], content = nodes.slice(starts[k] + 1, starts[k + 1]);
     const key = id + ":" + k, match = ws?.some(w => content.some(n => n.textContent.toLowerCase().includes(w.toLowerCase())));
-    const section = h("details", { class: "rc-sec", open: match || SECTIONS.get(key) || false,
+    const section = h("details", { class: "rc-sec", open: match || (SECTIONS.get(key) ?? READ.has(id)),
       ontoggle: (e, d) => { if (e.target === d) SECTIONS.set(key, d.open); } }, h("summary", null, first.cloneNode(true)), content);
     first.replaceWith(section);
   }
@@ -1206,7 +1208,7 @@ export function localMessage(it, { retry, edit, discard }) {
       ? h("span", { class: "msg-thumb" }, h("img", { src: f.url, alt: f.name }), h("span", null, f.name))
       : h("span", { class: "msg-file" }, ...face(fileKind(f.name), fileName(f.name), [fsize(f.size)])))) : null,
     h("div", { class: "msg-rc msg-st", role: failed ? "alert" : "status", "data-tone": failed ? "bad" : null },
-      failed ? [h("span", { "data-tone": "bad" }, h("b", { "aria-hidden": "true" }, "!"), `Not sent: ${String(it.err || "the Hive gave no reason").replace(/\.+$/, "")}.`),
+      failed ? [h("span", { "data-tone": "bad" }, h("b", { "aria-hidden": "true" }, "!"), unsure(it.err) ? UNSURE : `Not sent: ${String(it.err || "the Hive gave no reason").replace(/\.+$/, "")}.`),
         it.keepNote ? h("span", { class: "msg-keep" }, it.unkept === "lost" ? "Your browser couldn't save the file. Keep this page open until this message is sent." : "Keep this page open: its file is still being saved.") : null,
         it.boxed ? null : button("Try again", () => retry(it), { size: "s", cls: "msg-retry" }),
         button("Copy text", (e, b) => copyPress(b, it.text), { size: "s", kind: "quiet", cls: "msg-copytext" }),
@@ -1276,6 +1278,14 @@ function helperFold(k, opts) {
   return d;
 }
 
+// where the newest words are: down the last list to its last item, and to that item's last paragraph (chat.css draws the cursor after it)
+const isList = el => el.tagName === "UL" || el.tagName === "OL";
+const tip = el => { const c = el && el.lastElementChild; return !el || el.tagName === "P" ? el : isList(el) ? tip(c) : el.tagName === "LI" ? (c && (c.tagName === "P" || isList(c)) ? tip(c) : el) : null; };
+function caretAt(md) {
+  const at = tip(md.lastElementChild);
+  for (const el of md.querySelectorAll("[data-caret]")) if (el !== at) el.removeAttribute("data-caret");
+  if (at && !at.hasAttribute("data-caret")) at.setAttribute("data-caret", "");
+}
 /** E11: the reply an agent is still writing (/api/live's draft, read from its streamed post command), drawn as its message will be and grown as it is written. */
 /** A reply being written, or a run's steps. was: this draft's article from the last read, morphed in place rather than replaced; its text
  *  is its own (data-own), drawn by mdStream, which changes only the part that grew (rethink slice 1). */
@@ -1290,6 +1300,6 @@ export function draftMessage(a, was) {
       a.draft ? h("div", { class: "msg-b", "data-own": "", "data-sig": "stream" }, h("div", { class: "md", "data-rich": "" })) : null,
       steps.length && showRan() ? ranLiveFold(p, { steps, more: a.more || 0 }, run) : null));
   const el = was ? morph(was, art) : art, md = a.draft && el.querySelector(":scope > .msg-c > .msg-b > .md");
-  if (md) mdStream(md, t);
+  if (md) { mdStream(md, t); caretAt(md); }
   return el;
 }

@@ -712,8 +712,8 @@ a.cm-job-w{max-width:30%;overflow:hidden;text-overflow:ellipsis;color:inherit}
 .msg-stopped-said .msg-stop-l{margin-top:var(--s1,4px)}
 
 /* A reply being written ends in a soft cursor after its newest words (rethink slice 1); still where motion is reduced. */
-.msg[data-state=draft] .msg-b > .md > :is(p, ul, ol):last-child :is(p:last-child, li:last-child:not(:has(> ul, > ol))):last-child::after,
-.msg[data-state=draft] .msg-b > .md > p:last-child::after {
+/* One cursor, at the very end: message.js puts data-caret on the block with the newest words. Found by :last-child, every item of a list with blank lines between them got one (a4c5b, J46) */
+.msg[data-state=draft] .msg-b > .md [data-caret]::after {
   content: ""; display: inline-block; width: .5em; height: 1em; margin-left: .15em; vertical-align: -.15em;
   border-radius: 2px; background: currentColor; opacity: .35; animation: draft-caret 1.1s ease-in-out infinite;
 }

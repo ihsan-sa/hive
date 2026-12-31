@@ -124,9 +124,9 @@ function autoBlock(a, ctx, paused) {
   const key = "ob-auto:" + a.kind, name = KIND[a.kind] || a.kind, told = O.note[key];
   const sub = a.on ? `On${a.until ? ", until " + new Date(Date.parse(a.until)).toLocaleDateString() : ""}: root sends these without a card, up to 10 a day, to businesses only.` : "Off: each one waits for your approval.";
   const acts = a.on
-    ? button("Auto off…", () => askWhy(ctx, { key, title: `Turn off automatic ${name.toLowerCase()}?`, ok: "Turn off",
+    ? button("Turn off…", () => askWhy(ctx, { key, title: `Turn off automatic ${name.toLowerCase()}?`, ok: "Turn off",
         lead: "From now on each one waits for your approval again. Root stops sending them on its next look, within a minute.", body: { do: "off", kind: a.kind }, done: "Turned off. Each one waits for your approval again." }), { size: "s", cls: "ob-off" })
-    : can("post") && !paused ? button("Auto on…", () => { const bad = cardWhy(a.word); if (bad) { O.note[key] = bad; ctx.update(); return; }
+    : can("post") && !paused ? button("Turn on…", () => { const bad = cardWhy(a.word); if (bad) { O.note[key] = bad; ctx.update(); return; }
         if (!openApproval("hive-mail-outbound", a.word)) { O.note[key] = tr("Root's approval card isn't reachable from here."); ctx.update(); } }, { size: "s", cls: "ob-on" }) : null;
   return block({ key, title: name, sub: sub + (a.off_at ? ` Turned off here ${when(a.off_at)}.` : ""), actions: acts }, told ? h("p", { class: "rc-buy-note", role: "status" }, told) : null);
 }
@@ -138,7 +138,7 @@ export default chatPlace("outbox", {
     if (!can("files")) return needFull("Outbox");
     const d = O.data;
     if (!d && !O.asked) { O.asked = true; load(ctx); }
-    const head = pageHeader({ title: "Outbox", lead: "Every email an agent asked to send outside the Hive, and what became of it. Approve and Auto on open root's approval card, where you sign; Reject and Auto off act here at once." });
+    const head = pageHeader({ title: "Outbox", lead: "Emails your agents want to send outside the Hive, and what became of each one." });
     if (!d) return h("div", { class: "page", "data-width": "narrow", "data-key": "outbox" }, head, empty("Reading…", { kind: "loading" }));
     const now = Date.now(), all = (d.items || []).map(it => [it, model(it, now)]), rows = all.map(x => x[1]).filter(Boolean);
     const odd = all.filter(x => !x[1]).map(x => x[0] && typeof x[0].id === "string" ? x[0].id.slice(0, 20) : "?");
@@ -148,8 +148,8 @@ export default chatPlace("outbox", {
       d.paused ? note({ tone: "warn", title: "Outward mail is paused", key: "ob-paused" }, `Nothing goes out while it is paused${d.paused.at ? " (since " + when(d.paused.at) + ")" : ""}.${d.paused.why ? " " + d.paused.why : ""}`) : null,
       !d.unset && d.root === false ? note({ tone: "info", title: "Root's mail job isn't installed yet", key: "ob-noroot" }, "Agents can draft here, but nothing can be sent until root installs its part.") : null,
       d.unset ? empty("The outward module isn't installed on this machine.") : h("div", { class: "stack ob-body", "data-key": "ob-body" },   // a stack: "Automatic" and "Emails" sat flush under the lead and the card above them
-        (d.auto || []).length ? section({ title: "Automatic", key: "ob-auto", note: "Kinds root may send without a card, under your standing word." }, blocks(...d.auto.filter(a => KIND[a.kind]).map(a => autoBlock(a, ctx, !!d.paused)))) : null,
-        section({ title: waiting.length ? `Emails (${waiting.length} waiting for you)` : "Emails", key: "ob-items" },
+        (d.auto || []).length ? section({ title: "Automatic", key: "ob-auto", note: "Kinds that can go out without asking you each time." }, blocks(...d.auto.filter(a => KIND[a.kind]).map(a => autoBlock(a, ctx, !!d.paused)))) : null,
+        section({ title: waiting.length ? `Emails (${waiting.length} waiting for you)` : "Emails", key: "ob-items", note: waiting.length ? "Approve opens root's page, where you sign. Reject works right here." : null },
           odd.length ? h("p", { class: "meta", "data-key": "ob-odd" }, `${odd.length} more this page can't show as written (${odd.join(", ")}); its thread has the card.`) : null,
           open.length ? blocks(...open.map(r => itemBlock(r, ctx))) : odd.length ? null : done.length ? empty("Nothing waiting.") : empty("No emails yet. Emails your agents draft show up here.")),
         done.length ? section({ title: "Finished", summary: String(done.length), fold: true, key: "ob-done" }, blocks(...done.map(r => itemBlock(r, ctx)))) : null,

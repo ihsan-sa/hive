@@ -3,6 +3,8 @@
 import { h } from "../core/dom.js";
 import { can, post, pollUsage } from "../core/store.js";
 import { button } from "./kit.js";
+import { weekNow, weeklyStop } from "../core/runout.js";
+import { signedOut } from "../core/model.js";
 
 const P = { want: null, busy: false, err: null, said: "" };   // want: what was clicked last, shown until the server has it
 const MODES = [
@@ -27,6 +29,9 @@ const steady = update => () => {
   if (k) requestAnimationFrame(() => { const b = document.querySelector(`[data-po="${CSS.escape(k)}"]`); if (b && b !== document.activeElement && (document.activeElement === document.body || !document.activeElement)) b.focus(); });
 };
 
+// Why a plan in the list gets no new agents now; "" when it does (design check 12-30, E3)
+const notNow = (l, U) => l.paused ? "paused" : signedOut().has(l.name) ? "signed out" : (weekNow(l) ?? 0) >= weeklyStop(l, U) ? "used up" : "";
+
 /** The control's inside; each look puts it under its own heading. null with fewer than two plans: there is nothing to choose. */
 export function planChoice(U, update) {
   const by = new Map((U.logins || []).map(l => [l.name, l])); if (by.size < 2) return null;
@@ -40,9 +45,9 @@ export function planChoice(U, update) {
     h("div", { class: "checks cards po-modes", role: "radiogroup", "aria-label": "How your plans are used" }, MODES.map(([k, label, hint]) => h("label", { class: "check", "data-key": "po-" + k },
       h("input", { type: "radio", name: "plan-use", checked: mode === k, disabled: !may, onchange: () => { P.said = ""; save({ mode: k, order: names }, redraw); } }),
       h("span", null, h("span", { class: "po-l" }, label), h("span", { class: "field-h" }, hint))))),
-    mode === "order" ? h("ol", { class: "po-list", "data-key": "po-list", "aria-label": "Your plans, first used first" }, names.map((n, i) => h("li", { "data-key": "po:" + n, "data-dim": by.get(n).paused ? "" : null },
+    mode === "order" ? h("ol", { class: "po-list", "data-key": "po-list", "aria-label": "Your plans, first used first" }, names.map((n, i) => h("li", { "data-key": "po:" + n, "data-dim": notNow(by.get(n), U) ? "" : null },
       h("span", { class: "po-n num" }, String(i + 1)), h("span", { class: "po-name", "data-content": "" }, n), by.get(n).plan ? h("span", { class: "meta" }, by.get(n).plan) : null,
-      by.get(n).paused ? h("span", { class: "meta" }, "paused") : null, h("span", { class: "po-grow" }), may ? [arrow(n, i, -1), arrow(n, i, 1)] : null))) : null,
+      notNow(by.get(n), U) ? h("span", { class: "meta" }, notNow(by.get(n), U)) : null, h("span", { class: "po-grow" }), may ? [arrow(n, i, -1), arrow(n, i, 1)] : null))) : null,
     P.err ? h("p", { class: "fmsg", "data-tone": "bad", role: "alert", "data-key": "po-err" }, h("span", null, "That wasn't saved, so your plans are used as before."), " ", h("span", null, P.err)) : null,
     h("p", { class: "vh", role: "status", "aria-live": "polite", "data-key": "po-said" }, P.said));
 }

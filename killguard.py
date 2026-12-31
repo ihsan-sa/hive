@@ -117,8 +117,8 @@ def hits(pattern, line):
     except re.error: return False
 
 
-def by_pattern(tool, args, command, seen):
-    """Can this pkill, pgrep, killall or pidof pick the manager?"""
+def by_pattern(tool, args, command, seen, line=None):
+    """Can this pkill, pgrep, killall or pidof pick the manager? With `line` (a full command line, a name): can it pick that process?"""
     a, flags, pattern, narrowed, i = args, "", [], False, 0
     while i < len(a):
         w = a[i]; i += 1
@@ -134,9 +134,9 @@ def by_pattern(tool, args, command, seen):
         elif w.startswith("-") and w != "-": flags += w if len(w) > 1 and not w[1:].isupper() else ""
         else: pattern.append(w)
     if narrowed: return False
-    if tool in ("killall", "pidof"): return "systemd" in pattern or tool == "killall" and not pattern and "u" in flags
+    if tool in ("killall", "pidof"): return (line[1] if line else "systemd") in pattern or tool == "killall" and not pattern and "u" in flags
     if not pattern: return bool(flags)
-    line = MANAGER if re.search(r"-[a-zA-Z]*f|--full", flags) else "systemd"
+    line = (line or (MANAGER, "systemd"))[not re.search(r"-[a-zA-Z]*f|--full", flags)]
     p = fill(pattern[0], command)
     if re.search(r"(?<!-)-[a-zA-Z]*v|--inverse", flags): return not hits(p, line)
     return hits(f"^(?:{p})$" if re.search(r"-[a-zA-Z]*x|--exact", flags) else p, line)
@@ -158,15 +158,15 @@ def by_list(text, command):
 PARENT = re.compile(r"\bPPid\b|/stat\b[^|)]*\|.*(?:\$4|-f ?4)|\$4.*/proc/[^ ]*/stat\b|user@\d+\.service|init\.scope")
 
 
-def can_be(text, command, seen=()):
-    """Can the pids `text` stands for hold the user manager's?"""
-    if PARENT.search(text): return True
+def can_be(text, command, seen=(), line=None):
+    """Can the pids `text` stands for hold the user manager's? With `line` (a full command line, a name): can a pgrep or pidof in it pick that process?"""
+    if not line and PARENT.search(text): return True
     for m in re.finditer(r"\b(pgrep|pidof)[ \t]+", text):
-        if by_pattern(m.group(1), words(text[m.end():walk(text, m.end(), ";|&\n`")]), command, seen):
+        if by_pattern(m.group(1), words(text[m.end():walk(text, m.end(), ";|&\n`")]), command, seen, line):
             rest = text[walk(text, m.end(), ";|&\n"):]
             if not re.search(r"\bgrep\b|\bawk\b.*/[^/]+/", rest): return True
-    if re.search(r"\bps[ \t]", text) and by_list(text, command): return True
-    return any(can_be(s, command, (*seen, v)) for v in VAR.findall(text) if v not in seen for s in sources(v, command))
+    if not line and re.search(r"\bps[ \t]", text) and by_list(text, command): return True
+    return any(can_be(s, command, (*seen, v), line) for v in VAR.findall(text) if v not in seen for s in sources(v, command))
 
 
 def unsure(command):
@@ -183,6 +183,39 @@ def unsure(command):
         if quoted(command, m.start()): continue
         if can_be(pipeline(command, m.start()), command): return pipeline(command, m.end()).strip()
     return ""
+
+
+def agents():
+    """(pid, command line) of each running agent of this account. A release agent's command line holds its whole start page, so a loose `pkill -f` matches it."""
+    out = []
+    for d in Path("/proc").glob("[0-9]*"):
+        try:
+            if d.stat().st_uid == os.getuid() and (d / "comm").read_text().strip() == "claude": out.append((int(d.name), (d / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")))
+        except OSError: pass
+    return out
+
+
+def hits_agents(command, agents=agents):
+    """(the pkill or killall, the pids of running agents it would also end, the words it matched), or None. 2026-12-30: `pkill -f '[r]n.sh'` matched
+    "turn shows" in the start page two agents carried in their command lines, and both ended mid-turn. A kill fed by pgrep or pidof (`$(...)`, a variable, xargs) is read the same way; a `ps | grep` list is not."""
+    command, live = HEREDOC.sub(r"\1", command), None
+    for m in CALL.finditer(command):
+        if quoted(command, m.start(1)): continue
+        args = command[m.end():walk(command, m.end(), ";|&\n")]; live = agents() if live is None else live
+        if m.group(1) == "kill":
+            got = [] if re.match(r"-(0|l|L|s 0|n 0)\b", args) else [pid for pid, line in live if can_be(args, command, (), (line, "claude"))]
+            if got: return "kill " + args.strip(), got, ""
+            continue
+        got = [(pid, line) for pid, line in live if by_pattern(m.group(1), words(args), command, (), (line, "claude"))]
+        if got:
+            at = next((x for w in words(args) if not w.startswith("-") for x in [re.search(f".{{0,20}}(?:{fill(w, command)}).{{0,20}}", got[0][1])] if hits(fill(w, command), got[0][1]) and x), None)
+            return f"{m.group(1)} {args.strip()}", [pid for pid, _ in got], at.group(0).strip() if at else ""
+    for m in XARGS.finditer(command):
+        if quoted(command, m.start()): continue
+        live = agents() if live is None else live; fed = pipeline(command, m.start())
+        got = [pid for pid, line in live if can_be(fed, command, (), (line, "claude"))]
+        if got: return pipeline(command, m.end()).strip(), got, ""
+    return None
 
 
 def old_copy(command, cwd):
@@ -205,7 +238,7 @@ def old_copy(command, cwd):
     return None
 
 
-def refuse(payload, comm=comm):
+def refuse(payload, comm=comm, agents=agents):
     """Why this call may not run, or ""."""
     if payload.get("tool_name") != "Bash": return ""
     command = str((payload.get("tool_input") or {}).get("command") or "")
@@ -222,4 +255,9 @@ def refuse(payload, comm=comm):
         return (f"Not run: `{part[:160]}` can hit `systemd --user`, the manager of every service here, and that stops all services and other agents' jobs "
                 "(it did on 2026-11-05 and 2026-12-24). It takes the parent of a process, or a list or pattern that includes the manager. None of this command ran. "
                 "Look up the pids in a call of its own and write them out, or test each one first: `[ \"$(cat /proc/$p/comm)\" != systemd ] && kill $p`.")
+    if (hit := hits_agents(command, agents)):
+        part, pids, at = hit
+        return (f"Not run: `{part[:160]}` would also end {len(pids)} running agent{'s' if len(pids) > 1 else ''} (pid {', '.join(map(str, pids[:6]))}): the pattern matches "
+                + (f"\"{at[:80]}\" in " if at else "") + "an agent's command line, which holds the whole text it started with. None of this command ran. "
+                "Kill the pid you started (`$!`, a pid file), or write a pattern only your process matches: escape the dots and anchor it, e.g. `pkill -f '^bash rn\\.sh'`.")
     return ""

@@ -154,7 +154,7 @@ export default {
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `게시판의 에이전트가 시작한 것이 아니므로 이에 대해 연락할 상대가 없습니다. 실행 주체는 ${w === "Something outside the board" ? "게시판 밖의 무언가" : w === "the Hive" ? "Hive" : w}입니다.`],
     [/^No agent on the board started this, so there is nobody to write to about it\.$/, () => "게시판의 에이전트가 시작한 것이 아니므로 이에 대해 연락할 상대가 없습니다."],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `최근 24시간 동안 에이전트 ${a}개와 도우미 ${n}개가 종료되었습니다.`],
-    [/^started by (\S+)$/, (_, w) => `${w}이(가) 시작함`],
+    [/^started by (\S+(?: → \S+)*)$/, (_, w) => `${w.replace(/^you\b/, "사용자")}이(가) 시작함`],
     [/^started by (\S+) at (.+)$/, (_, w, t) => `${w}이(가) ${t}에 시작함`],
     [/^not started by an agent (is|are) also running\.$/, () => `에이전트가 시작하지 않은 것도 실행 중입니다.`],
     [/^(is|are) running in Claude's cloud\.$/, () => `Claude 클라우드에서 실행 중입니다.`],
@@ -209,8 +209,8 @@ export default {
     [/^(\S+) \(latest\)$/, (_, r) => `${r} (최신)`],
     [/^Send all \((\d+)\)$/, (_, n) => `모두 전송 (${n})`],
     [/^(Not sent yet|With the agent|Done) \((\d+)\)$/, (_, t, n) => `${{ "Not sent yet": "미전송", "With the agent": "에이전트 처리 중", Done: "완료" }[t]} (${n})`],
-    [/^(\S+) · revision (.+?)(?: · (\d+) not sent)?(?: · (\d+) with the agent)?$/, (_, id, r, d, o) => `${id} · 개정 ${r === "new, being filed" ? "(신규, 등록 중)" : r}`
-      + (d ? ` · 미전송 ${d}건` : "") + (o ? ` · 에이전트 처리 중 ${o}건` : "")],
+    [/^(\S+) · revision (.+?)(?: · (\d+) comments? not sent)?(?: · (\d+) comments? with the agent)?$/, (_, id, r, d, o) => `${id} · 개정 ${r === "new, being filed" ? "(신규, 등록 중)" : r}`
+      + (d ? ` · 미전송 댓글 ${d}개` : "") + (o ? ` · 에이전트가 처리 중인 댓글 ${o}개` : "")],
     [/^This passage changed in this revision\. (Comment|Ask): ([\s\S]*)$/, (_, k, t) => `이 구절은 이번 개정에서 변경되었습니다. ${KIND[k]}: ${t}`],
     [/^Note (\d+), (Comment|Ask): ([\s\S]*)$/, (_, n, k, t) => `노트 ${n}, ${KIND[k]}: ${t}`],
   ],

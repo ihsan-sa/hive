@@ -13,6 +13,8 @@ const agS = a => a === "The agent" ? "エージェント" : a.replace(/^Agent (?
 const stS = a => ({ "An agent": "あるエージェント", "The Hive": "Hive ", "The warden": "監視役" })[a] || agS(a);
 const mdl = m => ({ "the default model": "既定のモデル", "its model": "自身のモデル" })[m] || ` ${m} `;
 export default {
+  "Notes, without dropped ones": "ノート（破棄したものを除く）",
+  "Used up for this week": "今週分は使い切り",
   "to you": "あなた宛て",
   "Lately learned": "最近学んだこと",
   "No other note links here yet": "このノートにリンクしている他のノートはまだありません",
@@ -166,7 +168,6 @@ export default {
   "The note writes the other note's path": "ノートが相手のノートのパスを記載しています",
   "The note only names the other note; the name was matched": "ノートは相手のノートの名前だけを挙げており、名前で照合しました",
   "No links": "リンクなし",
-  "Not recorded": "記録なし",
   "Changed last": "最終変更",
   "Seen again in the backup": "バックアップで再確認",
   "Existed before records began": "記録開始前から存在",
@@ -348,7 +349,6 @@ export default {
   "In the note again": "ノートに再登場",
   "First in the note": "ノートに初登場",
   "Not there at the chosen time.": "選択した時点には存在しません。",
-  "before this time": "この時点より前",
   "now": "現在",
   "recorded": "記録済み",
   "exact": "正確",
@@ -663,7 +663,6 @@ export default {
     [/^(\d[\d.,]*) notes? ever · (\d[\d.,]*) backup commits? touched ~\/kb$/, (_, n, c) => `これまでのノート${n}件 · ~/kb に触れたバックアップのコミット${c}件`],
     [/^(\d+) out · (\d+) in$/, "リンク先$1件 · リンク元$2件"],
     [/^As recorded at (.+)$/, "$1 時点の記録"],
-    [/^(\d+) stretch(?:es)?$/, (_, n) => `${n}区間`],
     [/^as recorded at (.+)$/, "$1 時点の記録"],
     [/^Times on the slider are recorded times: backup commits, a few minutes apart, from (.+)\. Notes that were already there then show as existing before records began\.$/, "スライダーの時刻は記録された時刻です。$1 からの、数分間隔のバックアップのコミットです。その時点で既にあったノートは「記録開始前から存在」と表示されます。"],
     [/^Hatched stretches had no backup commit for over (\d+) minutes\. What happened in them is not known, and nothing is drawn for them\.$/, "斜線の区間は、$1分を超えてバックアップのコミットがありませんでした。その間に何があったかは不明で、何も描画されません。"],
@@ -687,8 +686,8 @@ export default {
     [/^(.+), side question, (.+)$/, "$1、補足の質問、$2"],
     [/^Phone call, (.+)$/, "通話、$1"],
     [/^(\d+) notes? changed this week$/, (_, n) => `今週変更されたノート${n}件`],
-    [/^(\d+) notes? link here$/, (_, n) => `このノートへのリンク${n}件`],
-    [/^(\d+) notes? link here · links to (\d+)$/, (_, n, m) => `このノートへのリンク${n}件 · リンク先${m}件`],
+    [/^(\d+) notes? links? here$/, (_, n) => `このノートへのリンク${n}件`],
+    [/^(\d+) notes? links? here · links to (\d+)$/, (_, n, m) => `このノートへのリンク${n}件 · リンク先${m}件`],
     [/^Show all (\d+)$/, "全$1件を表示"],
     [/^(.+) · (\d+(?:[.,]\d)?[smhd]) ago$/, (_, a, t) => `${a} · ${agoJa(t)}`],
     [/^(~\/\S+) · (\S+ \S+) · changed (\S+) ago( · linked from (\d+))?$/, (_, p, b, t, l, n) => `${p} · ${b} · ${agoJa(t)}に変更` + (l ? ` · リンク元${n}件` : "")],

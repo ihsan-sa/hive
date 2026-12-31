@@ -124,7 +124,6 @@ export default {
   "on hold": "보류 중",
   "in queue": "대기열",
   "job ok": "작업 정상",
-  "kept by the agent": "에이전트가 보관",
   "no agent yet": "아직 담당 에이전트 없음",
   "not installed": "설치되지 않음",
   "not running here": "여기서는 실행되지 않음",

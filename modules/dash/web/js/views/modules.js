@@ -60,7 +60,7 @@ export default chatPlace("modules", {
       pageHeader({ title: "Modules", actions: can("modules") ? h("a", { class: "mods-all", href: href("modules", "tools"), "data-key": "tools-door" }, "All tools") : null }),
       section({ title: "Pages", key: "pages" }, list(pages(), { empty: "No module brings a page yet." })),
       can("modules") ? section({ title: "Connectors", key: "conns", actions: h("a", { class: "mods-all", href: href("settings", "connectors") }, conns.length ? "All connectors" : "Connect an app") },
-        M.conns == null ? null : conns.length ? list(conns.map(x => ({ key: x.name, href: href("settings", "connectors"), title: x.label, sub: WORD[x.state] }))) : empty("None set up yet.")) : null,
+        M.conns == null ? null : conns.length ? list(conns.map(x => ({ key: x.name, href: href("settings", "connectors/" + x.name), title: x.label, sub: WORD[x.state] }))) : empty("None set up yet.")) : null,
       can("modules") ? section({ title: "Installed", key: "installed", actions: h("a", { class: "mods-all", href: href("settings", "modules") }, "Add a module") },
         M.mods == null ? (M.err ? empty(`Couldn't read the modules: ${M.err}`, { kind: "error" }) : null)
           : list(mods.map(x => ({ key: x.name, href: href("settings", "modules/" + x.name), title: x.name, sub: firstLine(x.about) })), { empty: "None installed yet." })) : null);

@@ -307,7 +307,7 @@ export default {
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `Tidak ada agen di papan yang memulai ini, jadi tidak ada yang bisa dikirimi pesan tentangnya. Yang menjalankannya adalah ${w === "Something outside the board" ? "sesuatu di luar papan" : w === "the Hive" ? "Hive" : w}.`],
     [/^No agent on the board started this, so there is nobody to write to about it\.$/, () => "Tidak ada agen di papan yang memulai ini, jadi tidak ada yang bisa dikirimi pesan tentangnya."],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `${a} agen dan ${help(n)} selesai dalam 24 jam terakhir.`],
-    [/^started by (\S+)$/, (_, w) => `dimulai oleh ${w}`],
+    [/^started by (\S+(?: → \S+)*)$/, (_, w) => `dimulai oleh ${w.replace(/^you\b/, "Anda")}`],
     [/^started by (\S+) at (.+)$/, (_, w, t) => `dimulai oleh ${w} pukul ${t}`],
     [/^not started by an agent (is|are) also running\.$/, (_, v) => `tidak dimulai oleh agen juga berjalan.`],
     [/^(is|are) running in Claude's cloud\.$/, () => `berjalan di cloud Claude.`],
@@ -362,8 +362,8 @@ export default {
     [/^(\S+) \(latest\)$/, (_, r) => `${r} (terbaru)`],
     [/^Send all \((\d+)\)$/, (_, n) => `Kirim semua (${n})`],
     [/^(Not sent yet|With the agent|Done) \((\d+)\)$/, (_, t, n) => `${{ "Not sent yet": "Belum dikirim", "With the agent": "Di tangan agen", Done: "Selesai" }[t]} (${n})`],
-    [/^(\S+) · revision (.+?)(?: · (\d+) not sent)?(?: · (\d+) with the agent)?$/, (_, id, r, d, o) => `${id} · revisi ${r === "new, being filed" ? "baru, sedang diarsipkan" : r}`
-      + (d ? ` · ${d} belum dikirim` : "") + (o ? ` · ${o} di tangan agen` : "")],
+    [/^(\S+) · revision (.+?)(?: · (\d+) comments? not sent)?(?: · (\d+) comments? with the agent)?$/, (_, id, r, d, o) => `${id} · revisi ${r === "new, being filed" ? "baru, sedang diarsipkan" : r}`
+      + (d ? ` · ${d} komentar belum dikirim` : "") + (o ? ` · ${o} komentar di tangan agen` : "")],
     [/^This passage changed in this revision\. (Comment|Ask): ([\s\S]*)$/, (_, k, t) => `Bagian ini berubah di revisi ini. ${KIND[k]}: ${t}`],
     [/^Note (\d+), (Comment|Ask): ([\s\S]*)$/, (_, n, k, t) => `Catatan ${n}, ${KIND[k]}: ${t}`],
   ],

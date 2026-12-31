@@ -13,8 +13,8 @@ import { lookA } from "../ui/looka.js";
 
 const LINK = /https:\/\/[^\s<>()\[\]"'`]+/g;
 const host = u => { try { return new URL(u).host.replace(/^www\./, ""); } catch (e) { return null; } };
-// Two links to one site each say their page too ("mcmaster.com/9056K75"), not the same site name twice (a11y: one name, two places)
-const hostPage = u => { try { const x = new URL(u), p = (x.pathname + x.search).replace(/\/$/, ""); return host(u) + (p.length > 36 ? p.slice(0, 35) + "\u2026" : p); } catch (e) { return null; } };
+// Two links to one site each say their page too ("mcmaster.com/9056K75"), not the same site name twice (a11y: one name, two places). The whole address: the row cuts it in the middle when it must (nameOf)
+const hostPage = u => { try { const x = new URL(u), p = (x.pathname + x.search).replace(/\/$/, ""); return host(u) + p; } catch (e) { return null; } };
 
 /** [{key, name, url, kind, th, t, id, size, from}], newest first. A link given twice counts once, at its latest. */
 // Kept until the board changes: it walks every post, and a page re-renders on each poll (about 190 ms on a big board). Callers only read the list.
@@ -51,20 +51,31 @@ function madeList() {
   const n = {};
   for (const t of out) if (t.kind === "link") n[t.name] = (n[t.name] || 0) + 1;
   for (const t of out) if (t.kind === "link" && n[t.name] > 1) t.name = hostPage(t.url) || t.name;
-  return out.sort((a, b) => b.t - a.t);
+  out.sort((a, b) => b.t - a.t);
+  // one picture or file posted in two conversations at the same minute is one row: same name and size, given within ten minutes
+  const at = new Map();
+  return out.filter(t => { if (t.kind === "link" || !t.size) return true; const k = t.name + "/" + t.size, was = at.get(k); if (was && was - t.t < 6e5) return false; at.set(k, t.t); return true; });
 }
+
+// A long address keeps its end, the part that tells two links to one site apart: the start gives way to it when the row is narrow.
+const TAIL = 14;
+const nameOf = s => (s.length > 2 * TAIL ? h("span", { class: "mf-u" }, h("span", null, lit(s.slice(0, -TAIL))), h("span", null, lit(s.slice(-TAIL)))) : h("span", null, lit(s)));
+const PICTURE = /\.(png|jpe?g|webp|gif)$/i, PIC_MAX = 3e6;   // a picture is its own small picture; a very big one keeps the drawing, so a list isn't a long download
+const noPic = new Set();   // pictures that didn't load: they keep the drawing
+if (typeof document !== "undefined") document.addEventListener("error", e => { const i = e.target; if (i && i.matches && i.matches(".mf-i img")) { noPic.add(i.getAttribute("src")); i.hidden = true; } }, true);   // an error doesn't bubble, so it is caught on the way down
 
 // A row as in the design (HANDOFF "Inbox/Files"): the drawing of its kind or a picture of it, the name, when, and "What it is · size · from the conversation". A file opens in the preview pane, as a
 // file in a conversation does (review M2: it used to open in a raw new tab); a link opens its page in a new tab.
 function row(t, files) {
   const sub = (...xs) => h("span", { class: "lr-s" }, join(xs.filter(Boolean), " \u00b7 "));
   if (t.kind === "link") return h("a", { class: "lr mf-row", "data-key": t.key, "data-kind": "link", href: t.url, target: "_blank", rel: "noopener noreferrer", title: t.url },
-    h("span", { class: "mf-i", "aria-hidden": "true" }, icon("link")), h("span", { class: "lr-t" }, h("span", null, lit(t.name))), h("span", { class: "lr-x" }, ago(t.t)),
+    h("span", { class: "mf-i", "aria-hidden": "true" }, icon("link")), h("span", { class: "lr-t" }, nameOf(t.name)), h("span", { class: "lr-x" }, ago(t.t)),
     sub("Link", "from " + threadTitle(t.th)));
   const i = files.indexOf(t), dsg = maybeDesign(t), k = kindOf(t.name) === "other" && dsg && isDesign(t) ? "gerbers" : kindOf(t.name), m = dsg ? designMeta(t.key, t.th) : null, what = whatIs(t);   // a board, a part, a chip or a trace: a picture of it, and which revision it is
   return h("button", { type: "button", class: "lr mf-row", "data-key": t.key, "data-kind": k, "data-pv-key": t.key, "data-pv-on": previewKey() === t.key ? "" : null, "data-dsg": dsg ? "" : null, title: "Open " + t.name + " beside the list",
     onclick: () => openPreview(files.map(f => remember({ id: f.id, name: f.name, size: f.size, from: f.from, t: f.t })), i) },
-    h("span", { class: "mf-i", "aria-hidden": "true" }, m && m.pic ? h("img", { src: m.pic, alt: "", draggable: "false" }) : kindIcon(what)), h("span", { class: "lr-t" }, h("span", null, lit(t.name))), h("span", { class: "lr-x" }, ago(t.t)),
+    h("span", { class: "mf-i", "aria-hidden": "true" }, m && m.pic ? h("img", { src: m.pic, alt: "", draggable: "false" })
+      : t.kind === "file" && PICTURE.test(t.name) && t.size < PIC_MAX ? noPic.has(t.url) ? kindIcon(what) : h("img", { src: t.url, alt: "", loading: "lazy", decoding: "async", draggable: "false" }) : kindIcon(what)), h("span", { class: "lr-t" }, h("span", null, lit(t.name))), h("span", { class: "lr-x" }, ago(t.t)),
     sub(what.word, m && m.rev, fsize(t.size), t.vers > 1 && tr(`${t.vers} versions`), "from " + threadTitle(t.th)));
 }
 
@@ -82,7 +93,7 @@ export default {
     // In Chat's own layout (comms.js inChatPlace), the way the design shows it: the rail beside it with Files lit in its foot.
     return inChatPlace(ctx, "made", h("div", { class: "page", "data-key": "made" },
       // Look A calls it Made (the person, k3401: "understandable… without outright calling it artifacts"); the classic look keeps its name.
-      lookA() ? pageHeader({ title: "Outputs", lead: "Files and links agents made for you, newest first. To change one, say so in its conversation." })
+      lookA() ? pageHeader({ title: "Outputs", lead: "Files agents made and links they gave you, newest first. To change one, say so in its conversation." })
         : pageHeader({ title: "Files and links", lead: "Files and links from your conversations, newest first. To change one, say so in its conversation." }),
       things.length ? h("div", { class: "list mf-list" }, shown.map(t => row(t, files)))
         : empty("When your Hive gives you a file or a link, you'll find it here too.", { title: "No files or links yet" }),

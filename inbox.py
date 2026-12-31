@@ -14,8 +14,8 @@ blocks once per run when the person started it and the agent is ending with no p
 plain-text answer reaches nobody (the person, 2026-11-04: a24ba answered twice into nothing).
 Stop also holds a run that gives no reason for stopping (stop_gate): the hive keeps moving, so a run says in its thread's
 status bar why it stops (done, blocked, needs the person, waiting, told to stop) or carries on (the person, 2026-11-06).
-PostToolUse also asks, once per run, for a first line when the person started the run FIRST_S ago and
-nothing has been posted since: the person chases after 1 to 3 min of silence ("hello?", 5 times on 2026-11-04).
+PostToolUse also asks for a first line when the person started the run and nothing has been posted since, once at
+EARLY_S (answer now if you can, records after) and once at FIRST_S: the person chases after 1 to 3 min of silence ("hello?", 5 times on 2026-11-04).
 Outside an Hive session (no HIVE_NAME or no run record) it does nothing.
 """
 import datetime as dt, hashlib, json, os, re, subprocess, sys, time
@@ -1198,6 +1198,7 @@ def stops(since_h=24.0):
     for w, c in sorted(by.items(), key=lambda kv: -kv[1]): print(f"  {c:4d}  {w}")
 
 MODEL_CHECK_AT = 40   # tool calls into a run: past Sonnet's median run (10 replies) and Opus's (25), where a wrong model costs most
+EARLY_S = 40    # ... and before that, once, to answer now if it already can and keep the records for after
 FIRST_S = 120   # a run the person started and that has said nothing for this long is asked for one line
 
 def own_posts(name, at, tail=300_000):
@@ -1224,19 +1225,28 @@ def first_line(name, rec, t=None):
     """Why a run the person started, FIRST_S ago or more, with no post from it since, should post a line now. Once per run,
     checked at the first tool call past FIRST_S. The person posts "hello?" after 1 to 3 min of silence (5 times on
     2026-11-04) and the watchdog starts an agent at 10 min: a line from the agent itself (what it took, when to expect the
-    result) is cheaper than either and the only one that knows."""
+    result) is cheaper than either and the only one that knows.
+    EARLY_S (improve-survey, a7ee4 2026-12-31): of 94 answers by a woken agent in 12-22..12-31, 22 took over a minute. The slow ones mostly
+    knew the answer to a "Done" or a "leave it" within 20 s and first searched and wrote records, one command of 34 to 117 s at a time.
+    Replayed on those runs (projects/improve-survey/first_nudge.py), 40 s leaves 14 at most, and it asks for no holding line."""
     if os.environ.get("HIVE_DOOR") or waker(rec, name) != "person" or not rec.get("at"): return None
     try:
         at = dt.datetime.fromisoformat(rec["at"])
         age = (t or time.time()) - (at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)).timestamp()
     except ValueError: return None
-    if age < FIRST_S: return None
+    if age < EARLY_S: return None
+    early = age < FIRST_S
     mark = STATE / "first" / name
-    try:
-        if mark.read_text() == rec["at"]: return None
-    except OSError: pass
-    mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(rec["at"])
+    try: told = mark.read_text()
+    except OSError: told = ""
+    if told == rec["at"] or early and told == rec["at"] + " early": return None
+    mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(rec["at"] + (" early" if early else ""))
     if posted_since(name, rec["at"], rec.get("thread")): return None
+    if early:
+        return (f"The person has waited {age:.0f} s for a first word from you in thread {rec.get('thread') or 'you were started in'}. If you can "
+                "answer already, make your next call that hive post, and do the searches, records and status after it; say only what you have "
+                "done or checked. If you can't yet, carry on: no holding line is needed, and keep a slow command out of the way "
+                "(run_in_background) until you have answered.")
     return (f"The person's post started this run {age / 60:.0f} min ago and you have not posted since: they are waiting and see "
             f"nothing (text outside hive post reaches nobody). Make your next tool call an hive post in thread "
             f"{rec.get('thread') or 'you were started in'}: one or two lines, the answer if you have it, else what you are doing "

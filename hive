@@ -531,6 +531,7 @@ def pasteback_say(p):
 
 ASK_STOP = set("that this with from what when where which while about after before into than then them they their there these those have been were will would could should make makes made show shows shown more most some such only also just like even each every other person person's agent agents hive does done doing need needs want wants give gives sure work works working thing things that's it's isn't dont don't really".split())
 
+CLOSE_HINT = "A close is checked against the whole ask: every part done, tried on the live thing (say how in the post), and anything left named with the ask that holds it."
 def remind_asks(pid, thread, text=""):
     """The asks this agent owns in the thread it just posted in, up to 3, at the moment it can act on them (hive-meta P1: the Stop block comes after it has delivered). Runs after --done, so an ask just closed is gone. Never holds up a post."""
     me = os.environ.get("HIVE_NAME", "")
@@ -551,6 +552,9 @@ def remind_asks(pid, thread, text=""):
         if not mine: return
         for e in mine: print(f"{'You own open asks here' if e.get('owner') == me else 'An open ask here was made of you'}: {e['id']}: " + " ".join(str(e.get("ask")).split())[:100])
         print(f"If this post delivers one: hive asks done ID --evidence {pid}; next time hive post --done ID; or hive asks hold|person|drop ID --why ...", flush=True)
+        # A check reads each close against the person's message and sent back 32 of 110 first closes (26..30 Dec): 9 with a part not done, 8 not
+        # tried live, 15 with a part left that the post named no ask for. Agents learned its three tests only from a send-back (hive-next, post 12301806493f).
+        print(CLOSE_HINT, flush=True)
         # One agent working a queue of asks in turn is where the hours went: dash asks of 11-30..12-05 that came with at most 1 ahead
         # were delivered in 0.15 h (median), with 3 or more ahead in 1.44 h; 56 of 64 had one owner and 10 were open at a median arrival (R-1205-d).
         if len(owned) >= 4: print(f"{len(owned)} open asks are yours here: hand the ones that touch other files to helpers (@new --model sonnet, one ask each, a brief naming the files and the test), and keep the restart and the check.", flush=True)

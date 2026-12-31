@@ -98,6 +98,14 @@ def linked(opts, name, oid):
         said = [re.fullmatch(r"([^\d\s]*)([\d,]+(?:\.\d+)?)", str(t or "")) for t in (c.get("total"), card_of(oid).get("total"))]
         if not all(said) or said[0][1] != said[1][1] or abs(float(said[0][2].replace(",", "")) - x["cost"]) > 1:
             raise Bad(f"option apart: {x['what']} costs {x['cost']:g} here, and its own card says {c.get('total') or 'nothing'}: both cards need the one price, in the same money (`order move ID STATE --total X`)")
+        twice = said_twice(c.get("why"), x["how"])
+        if twice: raise Bad(f"option apart: {x['order']}'s own card already says \"{twice[0][:80]}\", and the page prints `how` on that card as numbered steps, so the owner would read the steps twice (goal-to-board run 8). Keep the steps in `how`, one sentence a step, and cut them from the card: `order move {x['order']} {c.get('state')} --why \"...\"` with what the steps don't say (what the price counts, when to stop and write)")
+
+def said_twice(why, how):
+    """The sentences of a card's own words that a package's `how` says again: at least four words, over two thirds of them in `how`."""
+    words = lambda t: [w for w in re.findall(r"[a-z0-9]+", str(t or "").lower()) if len(w) > 2]
+    has = set(words(how))
+    return [s for s in re.split(r"(?<=[.!?])\s+", str(why or "").strip()) if len(words(s)) >= 4 and sum(w in has for w in words(s)) * 3 > len(words(s)) * 2]
 
 def options(o):
     if not isinstance(o, dict): raise Bad("the options are one JSON object")

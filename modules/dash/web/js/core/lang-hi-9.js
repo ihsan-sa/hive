@@ -154,7 +154,7 @@ export default {
     [/^No agent on the board started this, so there is nobody to write to about it\. (.+) runs it\.$/, (_, w) => `बोर्ड के किसी एजेंट ने इसे शुरू नहीं किया, इसलिए इस बारे में लिखने के लिए कोई नहीं है। इसे ${w === "Something outside the board" ? "बोर्ड के बाहर की कोई चीज़" : w === "the Hive" ? "Hive" : w} चलाता है।`],
     [/^No agent on the board started this, so there is nobody to write to about it\.$/, () => "बोर्ड के किसी एजेंट ने इसे शुरू नहीं किया, इसलिए इस बारे में लिखने के लिए कोई नहीं है।"],
     [/^(\d+) agents? and (\d+) helpers? finished in the last 24 hours\.$/, (_, a, n) => `पिछले 24 घंटों में ${a} एजेंट और ${n} सहायक समाप्त हुए।`],
-    [/^started by (\S+)$/, (_, w) => `${w} ने शुरू किया`],
+    [/^started by (\S+(?: → \S+)*)$/, (_, w) => `${w.replace(/^you\b/, "आप")} ने शुरू किया`],
     [/^started by (\S+) at (.+)$/, (_, w, t) => `${w} ने ${t} पर शुरू किया`],
     [/^not started by an agent (is|are) also running\.$/, () => `जिन्हें किसी एजेंट ने शुरू नहीं किया, वे भी चल रहे हैं।`],
     [/^(is|are) running in Claude's cloud\.$/, (_, v) => `Claude के क्लाउड में ${v === "is" ? "चल रहा है" : "चल रहे हैं"}।`],
@@ -209,8 +209,8 @@ export default {
     [/^(\S+) \(latest\)$/, (_, r) => `${r} (नवीनतम)`],
     [/^Send all \((\d+)\)$/, (_, n) => `सभी भेजें (${n})`],
     [/^(Not sent yet|With the agent|Done) \((\d+)\)$/, (_, t, n) => `${{ "Not sent yet": "अभी भेजा नहीं गया", "With the agent": "एजेंट के पास", Done: "पूर्ण" }[t]} (${n})`],
-    [/^(\S+) · revision (.+?)(?: · (\d+) not sent)?(?: · (\d+) with the agent)?$/, (_, id, r, d, o) => `${id} · संशोधन ${r === "new, being filed" ? "(नया, दर्ज किया जा रहा है)" : r}`
-      + (d ? ` · ${d} भेजे नहीं गए` : "") + (o ? ` · ${o} एजेंट के पास` : "")],
+    [/^(\S+) · revision (.+?)(?: · (\d+) comments? not sent)?(?: · (\d+) comments? with the agent)?$/, (_, id, r, d, o) => `${id} · संशोधन ${r === "new, being filed" ? "(नया, दर्ज किया जा रहा है)" : r}`
+      + (d ? ` · ${d} टिप्पणी नहीं भेजी गई` : "") + (o ? ` · ${o} टिप्पणी एजेंट के पास` : "")],
     [/^This passage changed in this revision\. (Comment|Ask): ([\s\S]*)$/, (_, k, t) => `यह अंश इस संशोधन में बदला गया। ${KIND[k]}: ${t}`],
     [/^Note (\d+), (Comment|Ask): ([\s\S]*)$/, (_, n, k, t) => `नोट ${n}, ${KIND[k]}: ${t}`],
   ],

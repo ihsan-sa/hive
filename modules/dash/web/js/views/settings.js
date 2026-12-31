@@ -1,7 +1,7 @@
 // Settings: Everyday, Accounts, Buying, Power and sandbox, Data sharing, Secrets, This device, Set once, Connectors, Modules, Access from outside (R7). Shown only where can() allows each part.
 import { status as st } from "../core/status.js";
 import { h, s, tr, copyText, titled } from "../core/dom.js";
-import { S, can, built, jget, needsAccount, post, loadApp, loadProjects, said, fullEnded, FULL_KEPT, unreached, kept, keep, KEPT_NOTE } from "../core/store.js";
+import { S, can, built, jget, needsAccount, post, loadApp, loadProjects, said, fullEnded, FULL_KEPT, unreached, kept, keep, KEPT_NOTE, unread, answered200 } from "../core/store.js";
 import { simpleOn, setSimple } from "../core/simple.js";
 import { stillOn, setStill } from "../core/still.js";
 import { oneKeyOn, setOneKey } from "../core/onekey.js";
@@ -17,7 +17,7 @@ import { backBeside, pageHeader, section, block, blocks, button, cmd, field, fie
 import { act, isBusy } from "../ui/activity.js";
 import { confirm } from "../ui/dialog.js";
 import { tiersSection, loadTiers, pausedTiers } from "../ui/worktiers.js";
-import { planChoice } from "../ui/plans.js";
+import { planChoice, planUse } from "../ui/plans.js";
 import { CHANGED, LINK, changedLine, startSignin, signinBox, clearSignin } from "../ui/signin.js";
 import { ago, dur, now, plural, fix, LOC } from "../core/format.js";
 import { accountUse, endingLogin, endsSoon, threadTitle, plainFact } from "../core/model.js";
@@ -497,11 +497,14 @@ function logsBlock(ctx) {
     LG.lines && LG.lines.length ? h("ul", { class: "field-h", "aria-label": "What the pack holds" }, LG.lines.map(l => h("li", null, l))) : null);
 }
 
+const UNSAVED = "The Hive's answer came back broken, so this may not be saved. Try it again.";
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 function brandBlocks(ctx) {
   if (T.name != null && T.name.trim() === (brandName() || "")) delete T.name;
   F.name ??= T.name ?? brandName() ?? "";
-  const done = async (work, ok, mark) => {
-    try { await work(); await loadApp(); if (mark) { say("brand", ""); flash(mark, ctx.update); } else say("brand", ok, "good"); if (T.name == null || T.name.trim() === (brandName() || "")) { delete T.name; F.name = brandName() || ""; } }   // the box shows what the Hive now holds; words it didn't take stay
+  // took: does the Hive hold it now? Asked when its answer couldn't be read, so the page never says saved or failed without knowing.
+  const done = async (work, ok, mark, took) => {
+    try { try { await work(); } catch (e) { if (!unread(e)) throw e; await loadApp(); if (!took()) throw Error(UNSAVED); } await loadApp(); if (mark) { say("brand", ""); flash(mark, ctx.update); } else say("brand", ok, "good"); if (T.name == null || T.name.trim() === (brandName() || "")) { delete T.name; F.name = brandName() || ""; } }   // the box shows what the Hive now holds; words it didn't take stay
     catch (e) { say("brand", e.message, "bad"); }   // a refused save keeps the typed name in the box
     ctx.update();
   };
@@ -509,17 +512,18 @@ function brandBlocks(ctx) {
     const v = F.name.trim();
     if (v === (brandName() || "") || v === F.nameSent) return;
     F.nameSent = v;   // a change and the blur after it are one save, not two
-    done(() => post("/api/brand", { name: v }), "", "Name").finally(() => { F.nameSent = null; });
+    done(() => post("/api/brand", { name: v }), "", "Name", () => (brandName() || "") === v).finally(() => { F.nameSent = null; });
   };
   const pick = async file => {
     if (!file) return;
     if (file.size > LOGO_MAX) { say("brand", "A logo can be up to 2 MB.", "bad"); ctx.update(); return; }
+    const was = brandLogo();   // the same picture again keeps its address: then the page says it isn't sure
     done(async () => {
       const r = await fetch("/api/brand/logo", { method: "POST", headers: { "X-Hive-Dash": "1", "Content-Type": "application/octet-stream" }, body: file });
       if (r.redirected) throw Error("sign in again and reload the page");
-      const j = await r.json().catch(() => ({}));
+      const j = r.ok ? await answered200(r) : await r.json().catch(() => ({}));
       if (!r.ok) throw Error(j.error || said(r.status));
-    }, "Logo saved.");
+    }, "Logo saved.", "", () => brandLogo() !== was);
   };
   const logo = brandLogo();
   const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp,image/svg+xml", hidden: true, class: "brand-pick", onchange: (e, n) => { pick(n.files[0]); n.value = ""; } });
@@ -529,7 +533,7 @@ function brandBlocks(ctx) {
     block({ key: "logo", title: "Logo", sub: "Shown next to the name and as the tab's icon. PNG, JPEG, GIF, WebP or SVG, up to 2 MB. A square picture works best.",
       actions: [logo ? h("img", { class: "brand-logo set-logo", src: logo, alt: "Current logo", "data-key": "preview" }) : lookA() ? null : h("span", { class: "set-logo set-logo-none", "aria-hidden": "true" }), file,   // look A: no empty dashed box beside Upload (it said nothing)
         button(logo ? "Replace" : "Upload", (e, n) => n.parentNode.querySelector(".brand-pick").click(), { size: "s" }),
-        logo ? button("Remove", () => done(() => post("/api/brand", { logo: null }), "Logo removed."), { size: "s", kind: "quiet" }) : null] })];
+        logo ? button("Remove", () => done(() => post("/api/brand", { logo: null }), "Logo removed.", "", () => !brandLogo()), { size: "s", kind: "quiet" }) : null] })];
 }
 
 function hiveSection(ctx) {
@@ -540,13 +544,19 @@ function hiveSection(ctx) {
   // Each control saves on its own and sends only its own field; a refusal puts the old value back.
   // key: the box it came from. If full mode ended, the box keeps what was typed and says so beside itself; the next save tries again.
   const save = async (fields, undo, mark, key) => {
-    try { await post("/api/config", fields); F.lost = false; if (key) { keep("set." + key, null); F.kept[key] = false; } if (mark) { say("hive", ""); flash(mark, ctx.update); } else say("hive", "Saved. The hive uses it within seconds.", "good"); }
+    // An answer that couldn't be read: ask what the Hive holds now. Its own numbers settle it; if they can't be read either, the page says it isn't sure.
+    const sent = () => post("/api/config", fields).catch(async e => {
+      const c = unread(e) && await jget("/api/config").catch(() => null);
+      if (!c || !Object.keys(fields).every(k => k in c && same(c[k] || null, fields[k] || null))) throw e;
+    });
+    try { await sent(); F.lost = false; if (key) { keep("set." + key, null); F.kept[key] = false; } if (mark) { say("hive", ""); flash(mark, ctx.update); } else say("hive", "Saved. The hive uses it within seconds.", "good"); }
     catch (e) {
       if (fullEnded(e)) F.lost = true;   // for the switches too, or this section went from under the message
       if (key && fullEnded(e)) { F.saved[key] = F.was[key]; F.bad[key] = FULL_KEPT; keep("set." + key, String(F.ed[key])); }
       // No network: the typed number stays in the box with the reason beside it, and leaving the box again saves it (WCAG 3.3.1).
+      else if (key && unread(e)) { F.saved[key] = F.was[key]; F.bad[key] = "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again."; keep("set." + key, String(F.ed[key])); }
       else if (key && unreached(e)) { F.saved[key] = F.was[key]; F.bad[key] = "Couldn't reach the Hive, so this wasn't saved. What you typed is kept: click in the box, then leave it, to save once you're back online."; keep("set." + key, String(F.ed[key])); }
-      else { undo(); say("hive", e.message, "bad"); }
+      else { undo(); say("hive", unread(e) ? UNSAVED : e.message, "bad"); }
     }
     ctx.update();
   };
@@ -596,12 +606,16 @@ function hiveSection(ctx) {
   const memDay = d => { const t = new Date(d + "T12:00:00"); return isNaN(t) ? d : t.toLocaleDateString(undefined, { day: "numeric", month: "short", year: t.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }); };
   const DELETE_SAYS = "Removed: new chats won't be given it. The chat where you said it still has it, and an agent can still find it there.";
   const memN = (mem.items || []).length;
+  // The newest five first. What a project's own questions kept (intake.product.…) isn't about the person: it comes last, behind the button.
+  const memNew = [...(mem.items || [])].sort((a, b) => String(b.date).localeCompare(String(a.date))), memJob = i => /^intake\.product\./.test(i.text), memFacts = memNew.filter(i => !memJob(i));
+  const memRows = F.memAll ? [...memFacts, ...memNew.filter(memJob)] : (memFacts.length ? memFacts : memNew).slice(0, 5);
   const memory = !mem.available ? null : block({ title: "About you", sub: mem.on ? "New chats are given what you told other chats, like \"I'm vegetarian\". A chat says \"Saved to memory\" when it keeps something." : "Off: new chats aren't given these, and nothing new is kept. Turn it on to use them again.",
       key: "memory", actions: toggle("Tell new chats about you", !!mem.on, v => memSet({ memory_on: v }, v ? "Turning this on" : "Turning this off")) },
-    memN ? h("ul", { class: "list mem-list", "aria-label": "What new chats are told about you" }, mem.items.map(i => h("li", { class: "lr", "data-key": "mem-" + i.id },
-      h("div", { class: "lr-in frow fsplit" }, h("span", { class: "mem-t" }, plainFact(i.text), h("span", { class: "lr-s" }, " · ", memDay(i.date), " · ", i.how === "asked" ? "you asked" : "kept by the agent", " · ", memWhere(i))),
+    memN ? h("ul", { class: "list mem-list", "aria-label": "What new chats are told about you" }, memRows.map(i => h("li", { class: "lr", "data-key": "mem-" + i.id },
+      h("div", { class: "lr-in frow fsplit" }, h("span", { class: "mem-t" }, plainFact(i.text), h("span", { class: "lr-s" }, " · ", memDay(i.date), i.how === "asked" ? [" · ", "you asked"] : null, " · ", memWhere(i))),
         h("span", { class: "frow-end" }, button("Delete", () => memSet({ memory_forget: [i.id] }, "Deleting"), { size: "s", kind: "quiet", busy: isBusy("memory"), title: "Delete: " + plainFact(i.text) + (lookA() ? ". " + DELETE_SAYS : "") })))))) :
       h("p", { class: "field-h" }, mem.on ? "Nothing yet. Tell a chat \"remember that…\" and it shows here." : "Nothing kept."),
+    F.memAll || memRows.length < memN ? h("div", { class: "lr-more" }, button(F.memAll ? "Show less" : `Show all ${memN}`, () => { F.memAll = !F.memAll; ctx.update(); }, { size: "s", kind: "quiet" })) : null,
     memN && !lookA() ? h("p", { class: "field-h" }, "Delete: " + DELETE_SAYS) : null,
     memN ? h("div", { class: "frow" }, button("Delete all…", () => confirm({ title: "Delete everything about you?", body: [`All ${plural(memN, "line")} go: new chats won't be given any of them. The chats where you said them still have them, as does the Hive's backup, and an agent can still find them there.`],
       ok: "Delete all", kind: "danger", onOk: () => memSet({ memory_forget: "all" }, "Deleting everything about you") }), { size: "s", kind: "danger", busy: isBusy("memory"), title: "Delete everything about you" })) : null,
@@ -708,7 +722,7 @@ function loginsSection(ctx) {
         h("div", { class: "frow-grow", "data-size": "s" }, field("Add another account", input({ placeholder: "a name for it, like work", value: F.newLogin, ...invalid("err-login", F.bad.login), oninput: (e, n) => { F.newLogin = n.value; } }))),
         button("Sign in to it", null, { type: "submit" })),
       fieldErr("err-login", F.bad.login), msg("newlogin"),
-      h("p", { class: "field-h" }, "With a second subscription, new agents start on the account that has the most left. You sign in, then your Hive checks that you haven't added that account before and makes one short test run."),
+      h("p", { class: "field-h" }, S.usage && planUse(S.usage).mode === "order" ? null : "With a second subscription, new agents start on the account that has the most left. ", "You sign in, then your Hive checks that you haven't added that account before and makes one short test run."),
       signinBox("login-new", ctx.update)), other.rows));
 }
 
@@ -864,10 +878,11 @@ function connectorsSection(ctx) {
           h("span", { class: "conn-kind meta" }, x.kind === "arm" ? "Let the agent read this" : "Reach you from another app"),
           statusLabel(key, word, { title: CONN_HINT[x.state] })),
         h("p", { class: "conn-line" }, x.line),
-        x.state === "on" ? null : h("p", { class: "conn-needs muted" }, step(x), step(x) ? " " : null, x.needs),
+        x.state === "on" || (lookA() && !box && !F.how?.[x.name]) ? null : h("p", { class: "conn-needs muted" }, step(x), step(x) && !x.saved ? " " : null, x.saved ? null : x.needs,   // once the key is saved, "needs its key" is no longer so
+          lookA() && !box && x.readme ? [" ", h("a", { href: x.readme, target: "_blank", rel: "noreferrer noopener" }, "Full instructions")] : null),
         h("div", { class: "conn-acts" },
           x.link ? button(x.name === "conn-ntfy" ? "Open Phone alerts" : "Open Push notifications", null, { size: "s", href: href("settings", saOn() && x.link === "this-device" ? "notifications" : x.link) }) : null,
-          x.readme && x.state !== "on" && h("a", { class: "conn-readme", href: x.readme, target: "_blank", rel: "noreferrer noopener" }, "How to set it up")),
+          x.state === "on" ? null : lookA() && !box ? h("button", { class: "btn", type: "button", "data-size": "s", "data-kind": "quiet", "aria-expanded": String(!!F.how?.[x.name]), onclick: () => { (F.how ||= {})[x.name] = !F.how[x.name]; ctx.update(); } }, "How to set it up") : x.readme && h("a", { class: "conn-readme", href: x.readme, target: "_blank", rel: "noreferrer noopener" }, "How to set it up")),
         box ? h("form", { class: "frow conn-paste", onsubmit: e => { e.preventDefault(); paste(x); } },
           h("div", { class: "frow-grow" }, field(x.can_finish_here ? "Paste the link" : hook ? "Paste the webhook address" : sms ? "Paste the API key" : "Paste the token", input({ type: "password", autocomplete: "new-password", value: F2[x.name] || "", placeholder: cal ? "https://…/basic.ics" : null, oninput: (e, n) => { F2[x.name] = n.value; } }))),
           button("Save", null, { type: "submit", size: "s", busy: F.busy["conn-" + x.name] })) : null,
@@ -875,13 +890,13 @@ function connectorsSection(ctx) {
         msg("conn-" + x.name)));
   };
   // Off, and nothing on this page turns it on: such rows wait in a closed fold, not among the ones that work
-  const shut = x => (x.state === "off" || x.state === "two_way") && !x.link && !x.can_finish_here;
+  const shut = x => ["off", "two_way", "ready"].includes(x.state) && !x.link && !x.can_finish_here;
   const body = () => !C.installed
     ? block({ title: "Connect other apps", sub: "Set up phone alerts with ntfy, Gotify or web push, and let agents read a calendar, feeds or Home Assistant. Chat apps like Telegram need a separate account first. Each stays off until you set it up.",
         actions: button("Add", () => bundle("add"), { size: "s", kind: "primary", busy: F.busy.reach }) },
         h("p", { class: "muted mod-none" }, "A module's code runs with the same rights as your agents, so only add ones you trust."))
     : [h("ul", { class: "list conn-list" }, C.rows.filter(x => !shut(x)).map(row)),
-       C.rows.some(shut) ? section({ title: "Not connected", summary: String(C.rows.filter(shut).length), fold: true, key: "conn-shut" }, h("ul", { class: "list conn-list" }, C.rows.filter(shut).map(row))) : null,
+       C.rows.some(shut) ? section({ title: "Can't be turned on here", summary: String(C.rows.filter(shut).length), fold: true, key: "conn-shut" }, h("ul", { class: "list conn-list" }, C.rows.filter(shut).map(row))) : null,
        C.removable ? h("div", { class: "lr-more" }, button("Remove the connectors", () => confirm({ title: "Remove every connector?", body: ["They all come off this Hive, with any that are on. You can add them back from this page."], ok: "Remove", kind: "danger", onOk: () => bundle("remove") }), { size: "s", kind: "quiet", busy: F.busy.reach })) : null];
   return section({ title: "Connectors", level: 1, note: "other apps that can reach you, or that the agent can read" },
     shopsBlock(),
@@ -985,6 +1000,10 @@ function modulesSection(ctx) {
     const name = F.goRow; F.goRow = null;
     if (F.mods.some(x => x.name === name && x.source !== "own" && x.state !== "installed" && !x.recommended)) F.browse = true;
     setTimeout(() => { const el = document.querySelector(`.set-s li[data-key="${CSS.escape(name)}"]`); if (el) el.scrollIntoView({ block: "center" }); }, 0);
+  }
+  if (F.goAt && F.mods && (F.conns || F.connsErr)) {   // both lists are in, so the place no longer moves
+    const at = F.goAt; F.goAt = null;
+    setTimeout(() => { const el = document.querySelector(at); if (el) el.scrollIntoView({ block: at.startsWith(".mod") ? "start" : "center" }); }, 0);
   }
   const shelves = () => {
     const pub = F.mods.filter(x => x.source !== "own"), own = F.mods.filter(x => x.source === "own");
@@ -1363,7 +1382,7 @@ function saAccounts(ctx) {
   const plans = planChoice(U, ctx.update);
   return [h("div", { class: "sa-g", "data-key": "g-accts" }, U.logins.map(l => saAccountRow(U, l, ctx))),
     plans ? h("div", { class: "sa-g sa-part", "data-key": "g-plans" }, h("h3", { class: "sa-h3" }, "How your plans are used"), plans) : null,
-    can("config") ? h("div", { class: "sa-g", "data-key": "g-line" }, h("div", { class: "sa-row" }, h("b", null, "Weekly line"), button(U.stop_pct == null ? "Set" : U.stop_pct + "%", () => askStopLine(U), { size: "s" }))) : null];
+    can("config") ? h("div", { class: "sa-g", "data-key": "g-line" }, h("div", { class: "sa-row" }, h("b", null, "Where new agents stop"), button(U.stop_pct == null ? "Set" : `at ${U.stop_pct}% of the week`, () => askStopLine(U), { size: "s" }))) : null];
 }
 
 function saRender(ctx, slug, row) {
@@ -1405,7 +1424,7 @@ function saRender(ctx, slug, row) {
   const hiveName = take(O, "name", "logo", "msg-brand"), versions = [...take(O, "version", "up-look", "up-pace", "auto-update"), msg("hive")];
   // every claim on the shared sources is made above; a section's body is built when it is asked for, and its leftovers (rest) are read then
   const bodies = { you: () => you,
-    accounts: once(() => { const acct = group("signin", rest(src.logins)), first = simpleOn(); return [...saAccounts(ctx), first ? acct : null, group("pace", pace), part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)), first ? null : acct, part("use", src.use ? "Usage limit" : null, kids(src.use))]; }),   // the simple view has no meters, so its account comes first
+    accounts: once(() => { const acct = group("signin", rest(src.logins)), tiers = part("tiers", src.tiers ? "Work tiers" : null, kids(src.tiers)); return [...saAccounts(ctx), acct, group("pace", pace), tiers, part("use", src.use ? "Usage limit" : null, kids(src.use))]; }),   // signing in and adding an account stand under the meters: after the work tiers they were 19 phone screens down
     connectors: once(() => [group("conns", rest(src.connectors)), part("modules", src.modules ? "Skills and modules" : null, kids(src.modules))]),
     purchases: once(() => [group("buying", kids(src.buying))]),
     devices: once(() => [group("device", rest(V)), part("access", src.access ? "Access from outside" : null, kids(src.access))]),
@@ -1455,7 +1474,8 @@ export default {
     if (!S.app.app) return h("div", { class: "page", "data-width": "narrow" }, empty("Settings show only in the app, opened from this machine.", { kind: "page", title: "Settings" }));
     const [slug, row] = (ctx.arg || "").split("/");   // #settings/modules/slack-door: the section, then a row to open on (modulesSection's F.goRow)
     if (F.goTo && F.goTo !== ctx.arg) F.goTo = null;   // gone elsewhere in Settings: the same link works again
-    if (row && slug === "modules" && F.goTo !== ctx.arg) { F.goTo = ctx.arg; F.goRow = row; }   // once per link, so "Hide the full list" stays hidden
+    if (row && slug === "modules" && F.goTo !== ctx.arg) { F.goTo = ctx.arg; F.goRow = row; }
+    if (F.goTo !== ctx.arg && (slug === "modules" ? !row : slug === "connectors" && row)) { F.goTo = ctx.arg; F.goAt = row ? `.conn-list>li[data-key="${CSS.escape(row)}"]` : '.mod-group[data-group="available"]'; }   // "Add a module", or one connector's row on the Modules page   // once per link, so "Hide the full list" stays hidden
     if (row === "signin" && slug === "accounts" && S.app.setup && (F.goTo !== ctx.arg || LINK.again) && can("logins")) {   // #settings/accounts/signin: the sign-in starts by itself, once per link or press, so a member's first step is just opening the link
       const logins = S.app.setup.logins || [], out = !logins.some(l => l.signed_in), name = (logins.find(l => !l.signed_in) || logins[0] || {}).name || null;
       if (out || S.live) { F.goTo = ctx.arg; LINK.again = false; const l = out ? null : S.live.signin?.[0] || endingLogin();   // never over an account with weeks left: that Hive just shows Accounts. It is the one Claude rejected while another works, or the one in its sign-in's last week (the line at the top in ui/shell.js, the desktop app's notice)

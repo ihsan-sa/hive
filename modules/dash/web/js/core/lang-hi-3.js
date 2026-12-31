@@ -11,6 +11,8 @@ const agS = a => a === "The agent" ? "एजेंट" : a.replace(/^Agent (?=[A
 const stS = a => ({ "An agent": "कोई एजेंट", "The Hive": "Hive", "The warden": "निगरानीकर्ता" })[a] || agS(a);
 const mdl = m => ({ "the default model": "डिफ़ॉल्ट मॉडल", "its model": "अपने मॉडल" })[m] || m;
 export default {
+  "Notes, without dropped ones": "नोट, हटाए गए छोड़कर",
+  "Used up for this week": "इस हफ़्ते का पूरा इस्तेमाल हो चुका",
   "to you": "आपके लिए",
   "Lately learned": "हाल में सीखा गया",
   "No other note links here yet": "अभी तक कोई और नोट यहाँ लिंक नहीं करता",
@@ -164,7 +166,6 @@ export default {
   "The note writes the other note's path": "नोट दूसरे नोट का पथ लिखता है",
   "The note only names the other note; the name was matched": "नोट केवल दूसरे नोट का नाम लेता है; नाम मिलाया गया",
   "No links": "कोई लिंक नहीं",
-  "Not recorded": "दर्ज नहीं",
   "Changed last": "आख़िरी बार बदला",
   "Seen again in the backup": "बैकअप में फिर दिखा",
   "Existed before records began": "रिकॉर्ड शुरू होने से पहले मौजूद था",
@@ -347,7 +348,6 @@ export default {
   "In the note again": "नोट में फिर से",
   "First in the note": "नोट में पहली बार",
   "Not there at the chosen time.": "चुने हुए समय पर यह वहाँ नहीं था।",
-  "before this time": "इस समय से पहले",
   "now": "अब",
   "recorded": "दर्ज",
   "exact": "सटीक",
@@ -664,7 +664,6 @@ export default {
     [/^(\d[\d.,]*) notes? ever · (\d[\d.,]*) backup commits? touched ~\/kb$/, "कुल $1 नोट · $2 बैकअप कमिट ने ~/kb को छुआ"],
     [/^(\d+) out · (\d+) in$/, "$1 बाहर · $2 अंदर"],
     [/^As recorded at (.+)$/, "$1 पर दर्ज के अनुसार"],
-    [/^(\d+) stretch(?:es)?$/, "$1 अंतराल"],
     [/^as recorded at (.+)$/, "$1 पर दर्ज के अनुसार"],
     [/^Times on the slider are recorded times: backup commits, a few minutes apart, from (.+)\. Notes that were already there then show as existing before records began\.$/, "स्लाइडर पर दिए समय दर्ज किए गए समय हैं: बैकअप कमिट, कुछ मिनट के अंतर पर, $1 से। जो नोट तब तक मौजूद थे वे रिकॉर्ड शुरू होने से पहले से मौजूद दिखते हैं।"],
     [/^Hatched stretches had no backup commit for over (\d+) minutes\. What happened in them is not known, and nothing is drawn for them\.$/, "धारीदार अंतरालों में $1 मिनट से ज़्यादा कोई बैकअप कमिट नहीं हुआ। उनमें क्या हुआ यह ज्ञात नहीं है, और उनके लिए कुछ नहीं बनाया जाता।"],
@@ -688,8 +687,8 @@ export default {
     [/^(.+), side question, (.+)$/, "$1, अलग सवाल, $2"],
     [/^Phone call, (.+)$/, "फ़ोन कॉल, $1"],
     [/^(\d+) notes? changed this week$/, "इस सप्ताह $1 नोट बदले"],
-    [/^(\d+) notes? link here$/, (_, n) => `${n} नोट यहाँ लिंक ${n === "1" ? "करता है" : "करते हैं"}`],
-    [/^(\d+) notes? link here · links to (\d+)$/, (_, n, m) => `${n} नोट यहाँ लिंक ${n === "1" ? "करता है" : "करते हैं"} · ${m} की ओर लिंक करता है`],
+    [/^(\d+) notes? links? here$/, (_, n) => `${n} नोट यहाँ लिंक ${n === "1" ? "करता है" : "करते हैं"}`],
+    [/^(\d+) notes? links? here · links to (\d+)$/, (_, n, m) => `${n} नोट यहाँ लिंक ${n === "1" ? "करता है" : "करते हैं"} · ${m} की ओर लिंक करता है`],
     [/^Show all (\d+)$/, "सभी $1 दिखाएँ"],
     [/^(.+) · (\d+(?:[.,]\d)?[smhd]) ago$/, "$1 · $2 पहले"],
     [/^(~\/\S+) · (\S+ \S+) · changed (\S+) ago( · linked from (\d+))?$/, (_, p, b, t, l, n) => `${p} · ${b} · ${t} पहले बदला` + (l ? ` · ${n} से लिंक` : "")],

@@ -26,6 +26,9 @@ html[data-look=a] .la-hive .hv-col,html[data-look=a] .la-hive[data-tab=agents] .
 /* header to body: --s5 (24) on every page; the inline margin-top on .after (Blocked, Inbox) gives way */
 html[data-look=a] .page>.ph+:is(.after,.stack,.list,section){margin-top:var(--s5)!important}
 html[data-look=a] .page>.ph{margin:0}
+html[data-look=a] .ag-page .ag .th{top:0}   /* the pane scrolls below the notice, so the header needs no room for it */
+/* Hive's title and tabs keep one place on every tab; only what is under them takes the wide column */
+html[data-look=a] .la-hive[data-tab=agents] :is(.hv-head,.hv-subs){box-sizing:border-box;width:100%;max-width:var(--read-w);margin-inline:auto}
 
 html[data-look=a] body{font-variant-numeric:proportional-nums}   /* proportional-nums: the vendored Inter draws every digit and hyphen at one wide width unless asked, so "9d ago" and "20-day" fell apart; columns ask for tabular-nums themselves */
 
@@ -701,7 +704,7 @@ html[data-look=a] .cm-fpane .pj-top .pj-menu-b{position:static}   /* a notice ba
 }
 
 /* ---- Hive: Timeline keeps a real height (its canvas fills what it is given)  ---- */
-html[data-look=a] .la-hive .hv-embed>.cvp{display:flex;flex-direction:column;height:max(480px,calc(100dvh - 230px))}
+html[data-look=a] .la-hive .hv-embed>.cvp{display:flex;flex-direction:column;height:max(480px,var(--tl-h,calc(100dvh - 230px)))}
 html[data-look=a] .la-hive .hv-embed :is(.cvp-body,.cvp-stage){border:0}
 html[data-look=a] .la-hive .map-side .figs{background:none;border:0}
 html[data-look=a] .la-hive .map-side .fig{border:0;background:none;padding:0}
@@ -951,10 +954,8 @@ html[data-look=a] .pj-cut-b{display:none}
   html[data-look=a] .trk:not(:has(>.trk-deep)):has(>.trk-more)>:is(.trk-last,.trk-live,.trk-agents){display:none}
   html[data-look=a] .trk:not(:has(>.trk-deep)) .trk-sum-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
   html[data-look=a] .trk:not(:has(>.trk-deep)) .trk-sum>.trk-time{display:none}
-  /* the home's bullets: the day says when */
-  html[data-look=a] .hd-t{display:none}
   html[data-look=a] :is(.hd,.hd-day,.hd-ps,.hd-p,.hd-ul){grid-template-columns:minmax(0,1fr)}
-  html[data-look=a] .hd-ul>li{grid-template-columns:minmax(0,1fr)}
+  html[data-look=a] .hd-ul>li{grid-template-columns:minmax(0,1fr) auto;column-gap:var(--s2)}
   html[data-look=a] .hd-n>a{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   html[data-look=a] .pj :is(.pj-arc,.pj-news,.trk-sum){font-size:var(--fs-small);line-height:1.45}
   html[data-look=a] .page .pj-yr{gap:0}

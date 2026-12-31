@@ -5,7 +5,13 @@ const SELF = {
   "Devices and sign-in": "डिवाइस और साइन-इन",
   "Advanced": "उन्नत",
   "Don't use this account": "इस खाते का उपयोग न करें",
-  "Weekly line": "साप्ताहिक सीमा",
+
+  "used up": "खत्म",
+  "Full instructions": "पूरे निर्देश",
+  "Can't be turned on here": "यहाँ चालू नहीं किए जा सकते",
+  "start a session on any that has room; it ends by itself after 6 hours": "जिस खाते में गुंजाइश हो उस पर सत्र शुरू करें; यह 6 घंटे बाद अपने आप खत्म हो जाता है",
+  "none of them has room for a session right now": "अभी किसी भी खाते में सत्र के लिए गुंजाइश नहीं है",
+
   "Projects export and import": "प्रोजेक्ट निर्यात और आयात",
   "Models and power": "मॉडल और अधिकार",
   "Data and secrets": "डेटा और सीक्रेट",
@@ -25,6 +31,7 @@ const SELF = {
   "Sign in again before then to keep your Hive running.": "अपना Hive चालू रखने के लिए उससे पहले फिर से साइन इन करें।",
   "Sign in again before then to keep using that account.": "उस खाते का इस्तेमाल जारी रखने के लिए उससे पहले फिर से साइन इन करें।",
   __patterns: [
+    [/^at (\d+)% of the week$/, "सप्ताह के $1% पर"],
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "$1 खाते में साइन इन हो गया। यह साइन-इन $2 तक चलेगा। हो सकता है कि Hive यह न देख पाए कि इस खाते का कितना इस्तेमाल हुआ है, और तब इसकी सीमा रन को नहीं रोक सकती।".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("hi", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "$1 का उपयोग न करें"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "हफ़्ते का $1 उपयोग हुआ"],

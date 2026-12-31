@@ -422,7 +422,7 @@ export default {
   "Console": "Console",
   "Console command": "Comando de console",
   "Agents may flash, test and send commands to this board until you turn this off": "Os agentes podem gravar, testar e enviar comandos a esta placa até você desligar isto",
-  "Agents can't flash it or send commands (off)": "Os agentes não podem gravá-la nem enviar comandos (desligado)",
+  "Let agents flash it and send commands": "Permitir que os agentes a gravem e enviem comandos",
   "Check it answers": "Verificar se responde",
   "Join Wi-Fi": "Entrar no Wi-Fi",
   "Reach the Hive over Wi-Fi": "Acessar o Hive pelo Wi-Fi",

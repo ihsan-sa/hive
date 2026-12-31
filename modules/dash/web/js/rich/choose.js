@@ -9,7 +9,7 @@
 // The picks live in a map by the post and the fence's text, so a redraw (a poll, the thread reopened) keeps them until they are sent,
 // and the same questions asked again in a later post get a state of their own.
 import { h, tr, lit, morph } from "../core/dom.js";
-import { S, can, subscribe, emit, post } from "../core/store.js";
+import { S, can, subscribe, emit, post, UNSURE, unsure, unread } from "../core/store.js";
 import { agentish } from "../core/model.js";
 import { answer, actions, notSent } from "../ui/composer.js";
 import { boxOrigin, boxDraft, focusBox } from "../ui/rootbox.js";
@@ -51,6 +51,8 @@ export function answeredBy(p, d) {
 /** Are they still to answer? Not once sent from here (the reply is on its way), unless the person is changing them. */
 export const chooseOpen = (p, code, d) => { const s = chooseState(p, code); return s.edit || (!s.sent && !answeredBy(p, d)); };
 
+// The Hive knows a second press of the same answers (dash.py act_focus), so trying again can't answer twice.
+const UNSURE_TRY = "Not sure this was sent: the Hive's answer came back broken. Try again.";
 async function send(p, code, d, redraw) {
   const s = chooseState(p, code), text = answersText(d, s.answers);
   if (s.busy) return;
@@ -74,7 +76,7 @@ async function send(p, code, d, redraw) {
     if (r && r.ok === false) throw Error(r.error || "");
     s.sent = (r && r.said) || "sent"; s.edit = false; ROWS.settle(p, code);
   } catch (e) {   // refused: asking again would be refused again, so the answers go in the box. Anything else (no connection, a restart) keeps Try again.
-    if (e && (e.status === 400 || e.status === 404)) byHand(); else s.err = (e && e.message) || tr("Couldn't send"); }
+    if (e && (e.status === 400 || e.status === 404)) byHand(); else s.err = unread(e) ? UNSURE_TRY : (e && e.message) || tr("Couldn't send"); }
   s.busy = false; redraw();
 }
 
@@ -108,7 +110,7 @@ export function questionPane(p, code, d, { end = null, redraw }) {
     x.note || (d.intro && !i) ? h("div", { class: "qp-note", dir: "auto", "data-key": "note" }, lit([!i && d.intro, x.note].filter(Boolean).join(" "))) : null,
     h("div", { class: "qp-os", "data-key": "os" + i }, x.options.map(o => row(o.key, o.key, o.label, o.then, o.rec)), row(DECIDE, next, tr("Not sure, you decide")),
       type || row(OTHER, "", a && a.key === OTHER ? a.text : tr("Other"))),
-    s.busy || s.err || s.held || all ? h("div", { class: "qp-f", "data-key": "f" }, h("span", { class: "qp-say", role: "status", "data-bad": s.err && !s.boxed ? "" : null }, s.busy ? tr("Sending…") : s.err ? (s.boxed ? s.err : `${tr("Couldn't send")}. ${s.err === tr("Couldn't send") ? "" : s.err}`) : s.held ? tr("Not sent yet") : ""),
+    s.busy || s.err || s.held || all ? h("div", { class: "qp-f", "data-key": "f" }, h("span", { class: "qp-say", role: "status", "data-bad": s.err && !s.boxed ? "" : null }, s.busy ? tr("Sending…") : s.err ? (s.boxed ? s.err : s.err === UNSURE_TRY ? tr(s.err) : unsure(s.err) ? tr(UNSURE) : `${tr("Couldn't send")}. ${s.err === tr("Couldn't send") ? "" : s.err}`) : s.held ? tr("Not sent yet") : ""),
       s.busy || s.boxed || !(s.err || all) ? null : button(s.err ? "Try again" : n > 1 ? "Send answers" : "Send answer", () => { if (s.it) { actions.retry(s.it); s.err = ""; s.busy = true; return redraw(); } send(p, code, d, redraw); }, { kind: "primary", size: "s", cls: "qp-go" })) : null);
 }
 

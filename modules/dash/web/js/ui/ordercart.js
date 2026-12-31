@@ -1,7 +1,7 @@
 // An order's cart (views/orders.js; GET /api/orders gives v.cart and o.cart, POST /api/orders/cart; class CartRun in dash.py, core/cartrun.py): the person sees what
 // the broker counted in the board's files, signs in to the factory, presses Fill my cart, and opens the factory's own cart to pay. Nothing here pays.
 // Only the person's own signed-in app is given a cart (the server checks). What the agent wrote stands apart from the buttons and is marked as the agent's.
-import { h, tr, copyText } from "../core/dom.js";
+import { h, tr, copyText, lit } from "../core/dom.js";
 import { post } from "../core/store.js";
 import { LOC } from "../core/format.js";
 import { threadHref } from "../core/router.js";
@@ -182,7 +182,9 @@ function program(o) {
       li(h("span", null, "The factory may email you a video of the first board running the program. The order waits until you answer. The video should show this:"), " ", h("b", null, p.shows || ""), h("p", null, "If it shows that, answer that the board works. If it doesn't, or you can't tell, don't say yes. Give the video to the agent in the conversation. The agent writes your answer.")))) : null;
 }
 // What else the finished thing needs, such as the case: when to order it, and what to pick there, or the card on this page that says so.
-const howTo = x => [h("p", null, h("span", null, "What to order there, in the agent's words:"), " ", h("span", null, x.how)), h("p", null, h("span", null, "When:"), " ", h("span", null, x.when))];
+/** The agent's words for a shop's page, one sentence a step: a beginner read a string of settings as one sentence and lost their place (goal-to-board run 8). */
+export const steps = how => (t => !t ? [] : /^1[.)]\s/.test(t) ? [t] : t.split(/(?<=[.!?])(?<!\b(?:[Aa]pprox|vs|[Ii]ncl|e\.g|i\.e)\.)\s+(?=\p{Lu})/u))(String(how || "").trim());
+const howTo = x => [(n => n.length > 1 ? [h("p", null, h("span", null, "What to order there, in the agent's words:")), h("ol", { class: "order-steps" }, n.map(s => h("li", null, lit(s))))] : h("p", null, h("span", null, "What to order there, in the agent's words:"), " ", h("span", null, lit(x.how))))(steps(x.how)), h("p", null, h("span", null, "When:"), " ", h("span", null, lit(x.when)))];
 function besides(o, v) {
   const said = apartOf(o.cart), near = (v.orders || []).filter(x => x.id !== o.id && o.thread && x.thread === o.thread && !over(x) && BUY.has(x.state)), of = x => near.find(y => y.id === x.order), rest = near.filter(x => !said.some(y => y.order === x.id));
   const go = x => h("a", { href: "#orders", onclick: e => { e.preventDefault(); const c = document.querySelector(`[data-key="order-${x.id}"]`); if (c) c.scrollIntoView({ block: "center" }); } }, [(x.items || []).join(", "), x.shop, x.total].filter(Boolean).join(" · "));

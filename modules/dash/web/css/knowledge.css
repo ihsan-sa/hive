@@ -415,7 +415,7 @@
 .kb-pdf{display:block;width:100%;height:min(85vh,1100px);margin-top:var(--s3);border:1px solid var(--line);border-radius:var(--r-m,8px);background:#fff}
 
 /* ---------- the Files page (views/files.js): four places, then a folder's list; a file opens in the side panel ---------- */
-.fl-places{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:var(--s3)}
+.fl-places{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:var(--s3)}
 .fl-place{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:var(--s3);row-gap:var(--s1);align-items:center;
   padding:var(--s4);border:1px solid var(--line);border-radius:var(--r-l);background:var(--surface);color:var(--ink);text-decoration:none}
 a.fl-place:hover{border-color:var(--line-2);background:var(--hover)}

@@ -9,6 +9,8 @@ import { can, jget } from "../core/store.js";
 import { plural, stamp, int } from "../core/format.js";
 import { href } from "../core/router.js";
 import { button, empty, icon, seg, needFull, waiting } from "../ui/kit.js";
+import { laPhone } from "../ui/looka.js";
+import { topicName } from "./knowledge.js";
 
 const PLAY_MS = 12000, PITCH = 30, WIDTH = 1000;
 const K = { D: null, L: null, failed: "", at: 0, cut: null, playing: false, sel: null, how: false, show: "all", update: () => {} };
@@ -28,29 +30,32 @@ async function load(ctx) {
     v.start = ms(v.start); v.now = ms(v.now); v.gaps = v.gaps.map(([a, b]) => [ms(a), ms(b)]);
     v.by = new Map(v.notes.map(n => [n.path, n]));
     K.D = v; K.L = layout(v); K.failed = "";
+    if (v.late) setTimeout(() => { if (document.querySelector(".map.kbt")) { K.at = 0; load(ctx); } }, 5000);   // the server answered from its old copy while it reads a new one
   } catch (e) { K.at = 0; K.failed = e.message || "failed"; }   // a failed read isn't held back a minute: the page says so until one answers
   ctx.update();
 }
 
 // ---- the layout: fixed by the data, never by time or chance ----
-addEventListener("resize", () => { if (K.update && document.querySelector(".kbt-sc")) K.update(); });
+addEventListener("resize", () => { if (K.update && document.querySelector(".map.kbt")) K.update(); });
 function layout(D, W = WIDTH) {
   const topics = new Map();
   for (const n of D.notes) (topics.get(n.topic) || topics.set(n.topic, []).get(n.topic)).push(n);
-  const order = [...topics].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  const late = t => (t[0] === "_" ? 1 : 0);   // drafts and dropped notes after the topics
+  const order = [...topics].sort((a, b) => late(a[0]) - late(b[0]) || b[1].length - a[1].length || a[0].localeCompare(b[0]));
   const pos = new Map(), boxes = [];
   let x = 0, y = 0, rowH = 0;
   for (const [topic, ns] of order) {
     ns.sort((a, b) => (a.spans[0]?.[0] ?? 0) - (b.spans[0]?.[0] ?? 0) || a.path.localeCompare(b.path));
-    const cols = Math.min(ns.length, Math.max(2, Math.ceil(Math.sqrt(ns.length * 1.8)))), rows = Math.ceil(ns.length / cols);
-    const w = cols * PITCH + 16, bh = rows * PITCH + 30;
+    const name = Math.ceil(`${topicName(topic)} · ${int(ns.length)}`.length * 6.4) + 16;   // a box is never narrower than its name
+    const cols = Math.min(ns.length, Math.max(2, Math.ceil(Math.sqrt(ns.length * 1.8)), Math.floor((name - 16) / PITCH))), rows = Math.ceil(ns.length / cols);
+    const w = Math.max(cols * PITCH + 16, name), bh = rows * PITCH + 30;
     if (x && x + w > W) { x = 0; y += rowH + 14; rowH = 0; }
     boxes.push({ topic, x, y, w, h: bh, ns });
     ns.forEach((n, i) => pos.set(n.path, [x + 8 + PITCH / 2 + (i % cols) * PITCH, y + 26 + PITCH / 2 + Math.floor(i / cols) * PITCH]));
     x += w + 14; rowH = Math.max(rowH, bh);
   }
   const used = Math.max(...boxes.map(b => b.x + b.w));
-  return { pos, boxes, h: y + rowH + 2, w: Math.max(used, W / 1.5), box: W };   // w: the drawing's width, grown at most 1.5x to fill a box it doesn't need
+  return { pos, boxes, h: y + rowH + 18, w: Math.max(used, W / 1.5), box: W };   // w: the drawing's width, grown at most 1.5x to fill a box it doesn't need
 }
 
 // ---- what was true at the cut ----
@@ -87,7 +92,7 @@ function graph(t) {
     g.push(s("g", { class: "kbt-box", "data-key": "b:" + b.topic }, s("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 8 })));
   }
   const labels = L.boxes.filter(b => b.ns.some(n => born(n, t))).map(b =>   // drawn over the links, on a halo, so a curve never runs through a box's name
-    s("text", { x: b.x + 8, y: b.y + 16, class: "kbt-bl", "data-key": "t:" + b.topic }, b.topic + " · " + int(b.ns.filter(n => inSpan(n.spans, t)).length)));
+    s("text", { x: b.x + 8, y: b.y + 16, class: "kbt-bl", "data-key": "t:" + b.topic }, topicName(b.topic) + " · " + int(b.ns.filter(n => inSpan(n.spans, t)).length)));
   for (const l of K.show === "none" && !sn ? [] : shown) {
     const on = sl ? sl === l : sn ? l.a === sn.path || l.b === sn.path : false, d = curve(L.pos.get(l.a), L.pos.get(l.b));
     g.push(s("g", { class: ["kbt-l", "kbt-" + l.kind, l.sup && "kbt-sup", on && "on", (sn || sl) && !on && "dim"], "data-key": "l:" + l.i, onclick: () => select({ kind: "link", i: l.i }) },
@@ -157,15 +162,15 @@ const ev = (key, when, what, kind) => h("div", { class: "map-row kbt-ev", "data-
 const noteName = p => (K.D.by.get(p)?.title || p);
 
 function overview(t) {
-  const D = K.D, ls = linksAt(t), alive = D.notes.filter(n => inSpan(n.spans, t)), gaps = D.gaps.filter(([a]) => a < t);
-  const recent = D.notes.map(n => [n, n.v.filter(v => v[0] <= t).pop()]).filter(([n, v]) => v && inSpan(n.spans, t)).sort((a, b) => b[1][0] - a[1][0]).slice(0, 8);
+  const D = K.D, ls = linksAt(t), alive = D.notes.filter(n => inSpan(n.spans, t));
+  const recent = D.notes.map(n => [n, n.v.filter(v => v[0] <= t).pop()]).filter(([n, v]) => v && inSpan(n.spans, t)).sort((a, b) => b[1][0] - a[1][0]).slice(0, laPhone() ? 30 : 8);   // on a phone the list is the page
   return [
     h("div", { class: "map-sh" }, h("div", null, h("h2", null, "Memory over time"), h("small", null, K.cut == null ? "now" : "as recorded at " + stamp(t)))),
-    h("div", { class: "figs" }, fig("Notes", int(alive.length)), fig("Documented links", int(ls.filter(l => l.kind === "doc").length)),
-      fig("Inferred links", String(ls.filter(l => l.kind === "inf").length)), fig("Not recorded", plural(gaps.length, "stretch", "stretches"), "before this time")),
+    h("div", { class: "figs" }, fig("Notes, without dropped ones", int(alive.length)), fig("Documented links", int(ls.filter(l => l.kind === "doc").length)),
+      fig("Inferred links", String(ls.filter(l => l.kind === "inf").length))),
     sec("Changed last", recent.map(([n, v]) => row("r:" + n.path, n.title, stamp(v[0]), () => select({ kind: "note", id: n.path })))),
-    h("section", { class: "map-sec" }, button("How to read this", () => { K.how = !K.how; K.update(); }, { kind: "quiet", size: "s", icon: K.how ? "chevron-down" : "chevron-right", cls: "kbt-how-t" })),
-    !K.how ? null : h("section", { class: "map-sec" }, h("ul", { class: "kbt-how" },
+    laPhone() ? null : h("section", { class: "map-sec" }, button("How to read this", () => { K.how = !K.how; K.update(); }, { kind: "quiet", size: "s", icon: K.how ? "chevron-down" : "chevron-right", cls: "kbt-how-t" })),
+    !K.how || laPhone() ? null : h("section", { class: "map-sec" }, h("ul", { class: "kbt-how" },
       h("li", null, "Each dot is a note, in its topic's box, oldest first. Its size is its length. Dots that changed lately are lit; a hollow dot was deleted or dropped."),
       h("li", null, "A solid line is documented: the note writes the other note's path. A dashed line is inferred: it only names the other note, and the name was matched. There's an arrow when the note says one replaces the other."),
       h("li", null, `Times on the slider are recorded times: backup commits, a few minutes apart, from ${stamp(D.start)}. Notes that were already there then show as existing before records began.`),
@@ -232,11 +237,11 @@ export default {
     return h("div", { class: "map kbt", "data-key": "kbtime" },
       h("div", { class: "map-tb" },
         h("a", { href: href("knowledge"), class: "kbt-back" }, icon("chevron-left"), "Memory"),
-        seg(LINKS, K.show, v => { K.show = v; K.update(); }, { label: "Links" }),
+        laPhone() ? null : seg(LINKS, K.show, v => { K.show = v; K.update(); }, { label: "Links" }),
         h("span", { class: "map-sum", role: "status" }, `${int(D.notes.length)} ${D.notes.length === 1 ? "note" : "notes"} ever · ${int(D.commits)} ${D.commits === 1 ? "backup commit" : "backup commits"} touched ~/kb`)),
       h("div", { class: "map-bd" },
-        h("div", { class: "map-chart" },
-          h("div", { class: "map-stage kbt-stage" }, h("div", { class: "map-cap", "data-cut": K.cut != null ? "" : null }, K.cut == null ? "Now" : "As recorded at " + stamp(t)), h("div", { class: "kbt-sc" }, graph(t))),
+        h("div", { class: "map-chart" },   // on a phone its names were 7 px high and its dots too small to tap: the list below opens every note it names
+          laPhone() ? null : h("div", { class: "map-stage kbt-stage" }, h("div", { class: "map-cap", "data-cut": K.cut != null ? "" : null }, K.cut == null ? "Now" : "As recorded at " + stamp(t)), h("div", { class: "kbt-sc" }, graph(t))),
           slider()),
         h("aside", { class: "map-side" }, sn ? noteSide(sn, t) : sl ? linkSide(sl, t) : overview(t))));
   },

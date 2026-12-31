@@ -123,7 +123,6 @@ export default {
   "on hold": "zurückgestellt",
   "in queue": "in der Warteschlange",
   "job ok": "Job ok",
-  "kept by the agent": "vom Agenten behalten",
   "no agent yet": "noch kein Agent",
   "not installed": "nicht installiert",
   "not running here": "läuft hier nicht",

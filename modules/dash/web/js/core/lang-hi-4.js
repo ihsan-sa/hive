@@ -124,7 +124,6 @@ export default {
   "on hold": "होल्ड पर",
   "in queue": "कतार में",
   "job ok": "काम ठीक",
-  "kept by the agent": "एजेंट द्वारा रखा गया",
   "no agent yet": "अभी कोई एजेंट नहीं",
   "not installed": "इंस्टॉल नहीं है",
   "not running here": "यहाँ नहीं चल रहा",

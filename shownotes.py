@@ -8,8 +8,8 @@ The lines a note carries, anywhere in its first HEAD characters (a pattern stand
                             else against "Edit PATH", "Write PATH", "Read PATH", "WebFetch URL" or "Agent PROMPT"
     Stops when: `REGEX`     the same, before a Bash or Agent call runs: refused once a run, with the lesson. The agent judges and may
                             run it again as it stands, so this is a second look and never a ban
-    Stops on script: `REGEX`  as Stops when, but matched against the whole Bash command, heredoc bodies included: for a
-                            lesson about what an inline script does
+    Stops on script: `REGEX`  as Stops when, but matched against the whole Bash command, heredoc bodies included, and
+                            the script files changed in the last day that it runs: for a lesson about what a script does
     Says: ...               the lesson in one line, at most SAY characters; without it the note's `Rule:` line is told
     Fires on: `CALL` `CALL`      calls that must match (`shownotes.py test` runs them)
     Not on: `CALL` `CALL`        calls that must not
@@ -40,6 +40,12 @@ HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)([A-Za-z_][\w.-]*)\2[^\n]*\n)(.*?)(\n[
 def on():
     try: return json.loads((CORE / "config.json").read_text()).get("shownotes") is True
     except (OSError, ValueError): return False
+
+
+CD = re.compile(r"(?:^|[;&|(\n])[ \t]*cd[ \t]+([^\s;&|)]+)")
+# an interpreter, its flags, then the script file it is given
+RUNS = re.compile(r"(?<![\w.-])(?:python3?|bash|sh|node)(?:[ \t]+-[\w-]+)*[ \t]+['\"]?([^\s'\";&|<>()]+\.(?:py|sh|js|mjs))(?![\w.])")
+NEW_S = 86400
 
 
 def ticked(s): return [a or b for a, b in TICKED.findall(s)]
@@ -106,8 +112,28 @@ def call(payload):
 
 
 def script(payload):
-    """What a `Stops on script` pattern is matched against."""
-    return str((payload.get("tool_input") or {}).get("command") or "")[:LONGEST] if payload.get("tool_name") == "Bash" else ""
+    """What a `Stops on script` pattern is matched against: the command, then the start of each script file it runs that
+    changed in the last NEW_S. A script written with the Write tool is not in the command, and was run unseen."""
+    if payload.get("tool_name") != "Bash": return ""
+    cmd = str((payload.get("tool_input") or {}).get("command") or "")[:LONGEST]
+    return "\n".join([cmd, *written(cmd, str(payload.get("cwd") or HOME))])
+
+
+def written(cmd, cwd):
+    """The texts of the fresh script files that `cmd` runs with an interpreter (heredoc bodies aside), at most PER_CALL."""
+    bare, out, seen = HEREDOC.sub(r"\1", cmd), [], set()
+    dirs = [cwd, *(d.strip("'\"") for d in CD.findall(bare))]
+    for word in RUNS.findall(bare):
+        for d in dirs:
+            path = Path(os.path.expanduser(os.path.expandvars(d)), os.path.expanduser(os.path.expandvars(word)))
+            try:
+                if path in seen or not path.is_file() or time.time() - path.stat().st_mtime > NEW_S: continue
+                with path.open(errors="replace") as f: out.append(f.read(LONGEST))
+            except OSError: continue
+            seen.add(path)
+            break
+        if len(out) == PER_CALL: break
+    return out
 
 
 def hits(text, key, got=None, full=""):

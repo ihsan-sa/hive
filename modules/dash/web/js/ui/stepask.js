@@ -3,7 +3,7 @@
 // sends exactly the line that message ends on. Only that message gets the buttons: from the Hive itself (`starter`, which the broker keeps an
 // agent in a sandbox from posting as) and in the broker's whole shape, start and end. An agent's post that copies it gets none.
 import { h } from "../core/dom.js";
-import { S, can, emit } from "../core/store.js";
+import { S, can, emit, sendFail } from "../core/store.js";
 import { clock, now, DAY } from "../core/format.js";
 import { button, icon } from "./kit.js";
 import { answer, answerFor, actions, notSent } from "./composer.js";
@@ -59,7 +59,7 @@ export function stepBar(p, read) {
   if (st.key === "yes" || st.key === "no") return bar(said(st.key === "yes", clock(st.t)));
   if (st.key !== "open") return bar();
   if (it) return notSent(it)
-    ? bar(h("span", { class: "meta", role: "status" }, `Couldn't send ${it.dec.yes ? "Approved" : "Denied"}${it.err ? ": " + it.err : ""}`),
+    ? bar(h("span", { class: "meta", role: "status" }, sendFail(`Couldn't send ${it.dec.yes ? "Approved" : "Denied"}`, it.err)),
       button("Retry", () => actions.retry(it), { size: "s" }), button("Undo", () => actions.takeBack(it), { size: "s", kind: "quiet" }))
     : bar(said(it.dec.yes, it.state === "sent" ? "Sent" : "Sending…"));
   const press = yes => () => { if (!answerFor(keyOf(p)) && stepState(p).key === "open") answer(p.th, yes ? a.yes : a.no, { dec: { k: keyOf(p), yes } }); };

@@ -583,6 +583,7 @@ def _left(name, fam, copies):
     kept = _kept(name)
     now = time.time(); at = {n: w for n in copies if (w := _worked(n, fam["trees"][n])) <= now - RECENT}
     due = [n for n, w in at.items() if n not in kept or kept[n]["at"] != str(fam["trees"][n]) or not max(w, now - DAY, 0 if kept[n].get("no") else _STIR["at"].get(n, 0)) < kept[n]["t"] <= now]
+    due.sort(key=lambda n: kept[n].get("no", 0) if n in kept else 0)   # those that failed come last: _ask_left stops after three, and the others would never get their turn
     with _L: go = bool(due) and name not in _ASKING; go and _ASKING.add(name)
     if go:
         try: threading.Thread(target=_ask_left, args=(name, fam, due), daemon=True).start()
@@ -613,8 +614,8 @@ def _ask_left(name, fam, due):
 
 # A board drawn by a script is in no log of edits, so its copy still counts as one nobody works in, and the board would show a day later. The folders say it sooner:
 # one changes when a file is put in it. Git is asked again after such a change. The folders are looked at every five minutes, so one that keeps changing has git asked no more often than that.
-# Not found this way: a board put in an old folder that never held a design. The daily question to git finds it.
-_STIR = {"t": LONG, "on": False, "at": {}, "new": {}}   # at: {copy: when a folder that holds one of its designs, or one above it, or a new one in those, last changed}; new: {project: when it has to be read again: _ask_left found other files, or git failed there an hour ago}
+# A board put in an old folder that never held a design isn't found this way. For those each project is read again once a day, whether or not somebody opens it, and that read asks git.
+_STIR = {"t": LONG, "on": False, "at": {}, "new": {}, "tried": {}}   # at: {copy: when a folder that holds one of its designs, or one above it, or a new one in those, last changed}; new: {project: when it has to be read again: _ask_left found other files, or git's last answer there is a day old}; tried: {project: when that last reason was given}
 def _stir():
     """Has those folders looked at behind the page, at most every five minutes."""
     with _L:
@@ -649,9 +650,10 @@ def _stirred_in(name, fam, at):
                 new = [Path(e.path) for e in os.scandir(d) if e.is_dir(follow_symlinks=False) and not e.name.startswith(".") and e.name != "node_modules" and str(Path(e.path).relative_to(tree)) not in ds]   # a design may be on its way in one of these
                 todo += [(e, deep + 1) for e in new[:more]]; more -= len(new)
             except OSError: pass   # this copy hasn't got that folder
-        if at.get(n, 0) > day:   # git failed after that change, and the hour is over
-            if kept is None: kept = _kept(name)
-            if n in kept and kept[n].get("no") and kept[n]["t"] <= day: _STIR["new"][name] = time.time()
+        if kept is None: kept = _kept(name)
+        k, now = kept.get(n) if fam["repos"] else {"t": _summary().get(name, {}).get("read", 0)}, time.time()   # none: it was worked in until now, and git was never asked this way. A folder with no repo is looked through at each read
+        if (not k or k["t"] + DAY + (DAY - 3600 if k.get("no") and at.get(n, 0) <= day else 0) <= now) and now - _STIR["tried"].get(name, 0) > 3600:   # after a failure: in an hour when a folder has just changed, else the next day
+            _STIR["new"][name] = _STIR["tried"][name] = now   # it stays due until git was asked, for whatever reason a read didn't get to it, and is tried once an hour
 
 
 def _runs(tree):

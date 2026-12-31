@@ -5,7 +5,13 @@ const SELF = {
   "Devices and sign-in": "デバイスとサインイン",
   "Advanced": "詳細設定",
   "Don't use this account": "このアカウントを使わない",
-  "Weekly line": "週の上限",
+
+  "used up": "使い切り",
+  "Full instructions": "詳しい手順",
+  "Can't be turned on here": "ここではオンにできません",
+  "start a session on any that has room; it ends by itself after 6 hours": "余裕のあるアカウントでセッションを開始できます。6時間後に自動で終了します",
+  "none of them has room for a session right now": "今はセッションを始める余裕のあるアカウントがありません",
+
   "Projects export and import": "プロジェクトの書き出しと取り込み",
   "Models and power": "モデルと権限",
   "Data and secrets": "データとシークレット",
@@ -25,6 +31,7 @@ const SELF = {
   "Sign in again before then to keep your Hive running.": "Hive を動かし続けるには、それまでにもう一度サインインしてください。",
   "Sign in again before then to keep using that account.": "そのアカウントを使い続けるには、それまでにもう一度サインインしてください。",
   __patterns: [
+    [/^at (\d+)% of the week$/, "週の $1% で"],
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "アカウント$1にサインインしました。期限は$2です。このアカウントの使用量がHiveから見えないことがあり、その場合は上限で実行を止められません。".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("ja", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "$1 を使わない"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "今週の $1 を使用"],

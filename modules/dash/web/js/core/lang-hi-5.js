@@ -421,7 +421,7 @@ export default {
   "Console": "कंसोल",
   "Console command": "कंसोल कमांड",
   "Agents may flash, test and send commands to this board until you turn this off": "जब तक आप इसे बंद नहीं करते, एजेंट इस बोर्ड को फ़्लैश कर सकते हैं, इसका परीक्षण कर सकते हैं और इसे कमांड भेज सकते हैं",
-  "Agents can't flash it or send commands (off)": "एजेंट इसे फ़्लैश नहीं कर सकते और कमांड नहीं भेज सकते (बंद)",
+  "Let agents flash it and send commands": "एजेंटों को इसे फ़्लैश करने और कमांड भेजने दें",
   "Check it answers": "जाँचें कि यह जवाब देता है",
   "Join Wi-Fi": "Wi-Fi से जुड़ें",
   "Reach the Hive over Wi-Fi": "Wi-Fi के ज़रिए Hive तक पहुँचें",

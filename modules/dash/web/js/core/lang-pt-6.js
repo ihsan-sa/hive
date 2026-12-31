@@ -514,7 +514,6 @@ export default {
   "Sign in & approve": "Fazer login e aprovar",
   "Signs in to Claude Design if it needs to, then approves agents' access": "Faz login no Claude Design se for preciso e depois aprova o acesso dos agentes",
   "Your Claude accounts": "Suas contas do Claude",
-  "You can make new designs without approving anything.": "Você pode criar novos designs sem aprovar nada.",
   "Which plans include it": "Quais planos incluem",
   "this account": "esta conta",
   "Session": "Sessão",

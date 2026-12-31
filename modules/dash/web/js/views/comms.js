@@ -11,7 +11,7 @@ import { h, morph, tr, morphInto, lit, titled } from "../core/dom.js";
 import { sideOn } from "../ui/chatlook.js";
 import { S, SYS, can, OUTSIDE, post as apiPost, poll, jget, emit, heldStill, streamDrafts, allPosts, olderMissing, postsMissing } from "../core/store.js";
 import { simpleOn, plainName, hiveName } from "../core/simple.js";
-import { loadNeedsYou, needsKnown, needsN, needsSplit, needsKinds, needsHref, waitsOn, waitOf, headWait, waitingOn, waitingNow, waitingOlder, queueOn, whatWaits, rowWords, waitHref, opensIn, askedAt, standsIn, putAwayIn, rowForLine } from "../core/needs.js";
+import { loadNeedsYou, needsKnown, needsN, needsSplit, needsKinds, needsHref, waitsOn, waitOf, headWait, waitingOn, waitingNow, waitingOlder, queueOn, whatWaits, soonestDay, rowWords, waitHref, opensIn, askedAt, standsIn, putAwayIn, rowForLine } from "../core/needs.js";
 import { workBar, workBarHeld } from "../ui/workbar.js";
 import { loadFoci, fociFailed, fociOld, fociAt, fociUnread, fociOrder, agedThreads, focusOf, focusById, activeThreads, threadsOf, askedOf, yoursN, needAt, agentsOf, stateOf, pills, plainPills, needSource, isCode, scrub, railSay, railTitle, threadLine, focusName, MISC, activityOf, shareOf, fractionWords, pct, usd, needsOf, moveFocus, foci, workingIn, leadOf, cardSince, newSince, hiddenAsks, markSeen as lookAt, seenLeave } from "../core/foci.js";
 import { newIn } from "./focus.js";
@@ -31,7 +31,7 @@ import { heldRoom } from "../core/room.js";
 import { confirm as askDialog } from "../ui/dialog.js";
 import { bar as skBar, button, empty, icon, input, list, openFold, scrim, seg, skeleton, statusDot, statusWord } from "../ui/kit.js";
 import { agentRef, avatars, copyButton, threadRef } from "../ui/refs.js";
-import { message, isAppNote, messageHead, messageReceipt, messageFiles, localMessage, draftMessage, markWords, pollDelivered, marksSig, approvalLine, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan, wordAct, shownAs } from "../ui/message.js";
+import { message, isAppNote, messageHead, messageReceipt, messageFiles, localMessage, draftMessage, keepWhole, markWords, pollDelivered, marksSig, approvalLine, onJump, helperFolds, helperResults, chatPages, pageEdit, cutRan, wordAct, shownAs } from "../ui/message.js";
 import { runsOn } from "../ui/helpers.js";
 import { chatView } from "../rich/artifact.js";
 import { openSideChat, openSideList, resolved as resolvedChat, sideChats, sync as scSync } from "../ui/sidechat.js";
@@ -370,7 +370,8 @@ function heldOpen(box) {
 // of the view and where it sat; when the list changes size it goes back there.
 function markAt(b) {
   const line = b.getBoundingClientRect().top + headOver() + 1;
-  const cs = b.children; let lo = 0, hi = cs.length;   // the rows run top to bottom: the first whose bottom is under the line, without measuring all of them
+  // only the rows that are drawn: one that isn't (no send on its way, .cm-out) measures 0, which sent the search past the message being read
+  const cs = [...b.children].filter(c => c.getClientRects().length); let lo = 0, hi = cs.length;   // the rows run top to bottom: the first whose bottom is under the line, without measuring all of them
   while (lo < hi) { const mid = (lo + hi) >> 1; if (cs[mid].getBoundingClientRect().bottom > line) hi = mid; else lo = mid + 1; }
   let el = null, top = 0;
   for (let i = lo; i < cs.length; i++) { const c = cs[i]; if (!c.dataset || !c.dataset.key) continue; const r = c.getBoundingClientRect(); if (r.bottom > line) { el = c; top = r.top; break; } }
@@ -387,13 +388,50 @@ function markAt(b) {
   let below = null; if (rowTop < line) for (let r = row.nextElementSibling; r; r = r.nextElementSibling) if (r.dataset && r.dataset.key) { below = [r.dataset.key, r.getBoundingClientRect().top]; break; }
   return { el, top, at: [key, rowTop], below, st: b.scrollTop, sh: b.scrollHeight };
 }
+// A reply being read while it is written: its draft goes and its post comes in as a new row, so neither the mark nor its row is there to go
+// back to, and on a phone the reader landed somewhere else (a4c5b, J46). The place is the draft's innermost block at the top of the view that
+// has words, each block around it too, and its row last: the first of them the post has as well goes back to where it was.
+const blockWords = el => el.textContent.trim().slice(0, 80);
+function draftPlace(box, art) {
+  const m = markAt(box), out = [], b = box.getBoundingClientRect(), line = b.top + headOver(); if (!m) return null;
+  let el = m.el;
+  if (!art.contains(el) || !el.closest(".md")) {   // at its start, with the message above it or its name at the top of the view: by its first words in sight, once it starts in the upper half
+    if (art.getBoundingClientRect().top > (line + b.bottom) / 2) return null;
+    el = [...art.querySelectorAll(".md :is(p, li, h1, h2, h3, h4, pre)")].find(x => x.getBoundingClientRect().top >= line); if (!el) return null;
+  }
+  for (; el !== art && !el.matches(".md, .msg-b, .msg-c"); el = el.parentElement) {
+    const w = blockWords(el); if (!w) continue;
+    out.push({ tag: el.tagName, w, n: [...art.querySelectorAll(".msg-b " + el.tagName)].filter(x => blockWords(x) === w).indexOf(el), top: el.getBoundingClientRect().top });
+  }
+  return { out, top: art.getBoundingClientRect().top };
+}
+function toPlace(box, row, at) {
+  for (const x of at.out) {
+    const same = [...row.querySelectorAll(".msg-b " + x.tag)].filter(el => blockWords(el).startsWith(x.w)), el = same[x.n] || same[0];
+    if (el) { box.scrollTop += el.getBoundingClientRect().top - x.top; return; }
+  }
+  box.scrollTop += row.getBoundingClientRect().top - at.top;
+}
+/** The post about to be drawn whose draft the reader is in (not at the end of the chat): it is drawn whole, and syncDrafts puts them back on the line. */
+function landing(box) {
+  if (L.stuck || atEnd(box) || L.pin || !L.held || L.held.th !== L.th) return;
+  const b = box.getBoundingClientRect(), line = b.top + headOver() + 1;
+  for (const p of L.pend) {
+    const a = !p.ev && L.held.m.get(p.from)?.a, art = a && box.querySelector(`[data-key="${CSS.escape("draft:" + p.from)}"][data-state=draft]`); if (!art) continue;
+    if (!String(p.text || "").includes(a.draft.text.trim().slice(0, 60)) && !(a.draft.at && p.t >= a.draft.at * 1000 - 1000)) continue;   // as syncDrafts tells that a draft is posted
+    const r = art.getBoundingClientRect(); if (r.top >= b.bottom || r.bottom <= line) continue;
+    keepWhole(p.id); L.land = { id: p.id, name: p.from, at: draftPlace(box, art) };
+  }
+}
 // a finger on the list (a touchend on a row drawn again never comes back here, so a finger counts for 4 s from its last touch), or the glide after it
 const swiping = () => { const t = performance.now(); return (!!L.touch && t - L.touch < 4000) || t - (L.swipe || -1e9) < 200; };
+// the row now under a row: the one that was may have a reply between them since, as when a draft is posted, and going by it took the reader to the end
+const nextKey = (box, key) => { const ks = [...box.children].map(r => r.dataset && r.dataset.key).filter(Boolean), i = ks.indexOf(key); return i < 0 ? null : ks[i + 1]; };
 function holdMark(box, scrolled) {
   const m = L.mark; if (!m) return;
   // scrolled: the list scrolled since the mark, so the mark moved by that much on its own; only the rest is a shift from above
   if (m.el.isConnected && box.contains(m.el)) { const d = m.el.getBoundingClientRect().top - m.top + (scrolled ? box.scrollTop - m.st : 0); if (Math.abs(d) >= 0.5) box.scrollTop += d; }
-  else if (!scrolled && !(m.below && putBack(box, m.below))) putBack(box, m.at);   // drawn again: by the row under the line, else its own (a scroll since then would be undone, so not then)
+  else if (!scrolled && !(m.below && nextKey(box, m.at[0]) === m.below[0] && putBack(box, m.below))) putBack(box, m.at);   // drawn again: by the row under the line, else its own (a scroll since then would be undone, so not then)
   L.mark = markAt(box);
 }
 const sameSource = (a, b) => { const x = postSource(a), y = postSource(b); return (x && x.name + x.how) === (y && y.name + y.how); };
@@ -775,6 +813,8 @@ function syncDrafts(c, box) {
   // Each draft's article from the last read is morphed, not replaced, and moved only when out of place: replacing them made a growing
   // reply flicker and dropped any text selected in it (rethink slice 1).
   const was = new Map([...L.drafts.children, ...L.early.map(([el]) => el)].map(el => [el.dataset.key, el]));
+  let land = L.land && !ds.some(a => a.name === L.land.name && a.draft) ? L.land : null;
+  if (land) { L.land = null; if (land.late) land.at = was.has("draft:" + land.name) ? draftPlace(box, was.get("draft:" + land.name)) : null; }   // its draft was held on the screen a while longer: from where it is now
   const els = ds.map(a => inConversation(th, () => draftMessage(a, was.get("draft:" + a.name))));   // the same scope as message(): a run still writing is named as its posts are
   const keep = new Set(els);
   for (const el of was.values()) if (!keep.has(el)) el.remove();
@@ -783,7 +823,9 @@ function syncDrafts(c, box) {
   els.forEach((el, i) => { if (!above[i]) return; if (el.nextElementSibling !== above[i]) above[i].before(el); L.early.push([el, above[i]]); });
   // a run's steps right under that agent's own reply carry on from it, with no second name over them (the person, 112918544e9c)
   els.forEach((el, i) => { const pv = msgBefore(el); el.toggleAttribute("data-cont", !!pv && !!pv.dataset.key && S.byId?.[pv.dataset.key]?.from === ds[i].name); });
-  if (!heldOpen(box) && stick) { box.scrollTop = box.scrollHeight; L.stuck = true; }
+  const row = land && land.at && !L.pin && box.querySelector(`:scope > [data-key="${CSS.escape(land.id)}"]`);
+  if (row) { if (!swiping()) toPlace(box, row, land.at); L.stuck = false; L.mark = markAt(box); }
+  else if (!heldOpen(box) && stick) { box.scrollTop = box.scrollHeight; L.stuck = true; }
 }
 /** The message drawn just above el in the conversation, or null when something else is (a send on its way, Show older, a fold). */
 function msgBefore(el) {
@@ -922,6 +964,7 @@ function sync(c, ctx) {
       const moved = [[V.edit, "edit"], [V.retry, "retry"]].some(([id, k]) => id && !L.pend.some(p => p.id === id) && !box.querySelector(`[data-key="${CSS.escape(id)}"] .msg-${k}`));
       if (moved || V.info.size || V.wait || L.pend.some(p => p.edit_of || p.retry_of || L.fold.has(p.id))) { L.rebuild = true; L.keep = !L.stuck && !atEnd(box); }
     }
+    if (L.pend.length) landing(box);
     // under the Write page a full redraw waits until it closes (the person, 120117330a61: the first Pencil stroke redrew all of this, ~0.5 s)
     if (L.rebuild && inkPage()) { /* drawn on close: ink:change below */ }
     else if (L.rebuild) {
@@ -969,7 +1012,7 @@ function sync(c, ctx) {
     L.pend = [];
     syncOut(c, box);
     if (c.thread) hushPicks(box, app() ? chatAsks(c.thread) : []);   // the card over the box has the buttons
-    syncDrafts(c, box); fastDrafts(c.thread);
+    syncDrafts(c, box); if (L.land) L.land.late = true; fastDrafts(c.thread);
     refreshHeads(c.thread);
   }
   syncThreads(c, ctx);
@@ -2612,7 +2655,8 @@ function homeNeeds(ws) {
     // The dot is inside, so a line with no room for these words loses the dot with them.
     const whatBit = lead => wh ? h("span", { class: "cm-need-what" }, lead ? wh : " \u00b7 " + wh) : null, bare = dup && !inTh;
     const key = (w.key || w.th + ":" + (w.post || w.src)) + (w.nth || ""), folds = la && open, shown = C.needOpen === key;
-    const due = folds ? dueWord(dueDay(lf.text, asked || now()) ?? dueDay(p0 && (/For you:[^]*$/.exec(p0.text || "") || [""])[0], asked || now())) : "";
+    const said = folds ? dueDay(lf.text, asked || now()) ?? dueDay(p0 && (/For you:[^]*$/.exec(p0.text || "") || [""])[0], asked || now()) : null, soon = folds ? soonestDay(w) : null;
+    const due = dueWord(soon != null && soon >= new Date(now()).setHours(0, 0, 0, 0) && (said == null || soon < said) ? soon : said);
     return h("li", { class: "cm-need", "data-hover-acts": open && !la ? "" : null, "data-key": key, "data-shown": folds && shown ? "" : null, "data-open": open ? "" : null, "data-dec": la && open ? "" : null,
       // A press that began on its link or a button and was let go on the row is called off, not an Answer (WCAG 2.5.2: the click lands on the row they share; drive_app_cancel, 2026-11-26).
       onpointerdown: open ? (e, n) => { n._from = e.target; } : null,

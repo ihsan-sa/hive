@@ -514,7 +514,6 @@ export default {
   "Sign in & approve": "로그인 및 승인",
   "Signs in to Claude Design if it needs to, then approves agents' access": "필요하면 Claude Design에 로그인한 다음 에이전트의 접근을 승인합니다",
   "Your Claude accounts": "내 Claude 계정",
-  "You can make new designs without approving anything.": "아무것도 승인하지 않아도 새 디자인을 만들 수 있습니다.",
   "Which plans include it": "포함되는 요금제",
   "this account": "이 계정",
   "Session": "세션",

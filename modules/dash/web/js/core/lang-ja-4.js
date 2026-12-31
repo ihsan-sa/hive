@@ -124,7 +124,6 @@ export default {
   "on hold": "保留中",
   "in queue": "キュー内",
   "job ok": "ジョブ成功",
-  "kept by the agent": "エージェントが保持",
   "no agent yet": "担当エージェントなし",
   "not installed": "未インストール",
   "not running here": "ここでは動いていません",

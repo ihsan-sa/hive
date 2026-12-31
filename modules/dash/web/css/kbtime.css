@@ -96,3 +96,4 @@
 
 /* path links in a note's or link's header: a full-size target on a phone, not a 15px line of text */
 .kbt .map-sh small a,.kbt-p a{display:inline-flex;align-items:center;min-height:var(--ctl);overflow-wrap:anywhere}
+.kbt .figs>:last-child:nth-child(odd){grid-column:1/-1}   /* three figures: the last one takes the whole row, no empty cell */

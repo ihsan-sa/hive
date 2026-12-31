@@ -11,6 +11,8 @@ const agS = a => a === "The agent" ? "O agente" : a.replace(/^Agent (?=[A-Z]{1,2
 const stS = a => ({ "An agent": "Um agente", "The Hive": "O Hive", "The warden": "O guardião" })[a] || agS(a);
 const mdl = m => ({ "the default model": "o modelo padrão", "its model": "o modelo dele" })[m] || m;
 export default {
+  "Notes, without dropped ones": "Notas, sem as descartadas",
+  "Used up for this week": "Esgotado para esta semana",
   "to you": "para você",
   "Lately learned": "Aprendido recentemente",
   "No other note links here yet": "Nenhuma outra nota aponta para cá ainda",
@@ -164,7 +166,6 @@ export default {
   "The note writes the other note's path": "A nota escreve o caminho da outra nota",
   "The note only names the other note; the name was matched": "A nota só cita o nome da outra nota; o nome foi associado",
   "No links": "Sem links",
-  "Not recorded": "Não registrado",
   "Changed last": "Última alteração",
   "Seen again in the backup": "Vista de novo no backup",
   "Existed before records began": "Existia antes de os registros começarem",
@@ -348,7 +349,6 @@ export default {
   "In the note again": "De novo na nota",
   "First in the note": "Primeira vez na nota",
   "Not there at the chosen time.": "Não estava lá no momento escolhido.",
-  "before this time": "antes deste momento",
   "now": "agora",
   "recorded": "registrado",
   "exact": "exato",
@@ -665,7 +665,6 @@ export default {
     [/^(\d[\d.,]*) notes? ever · (\d[\d.,]*) backup commits? touched ~\/kb$/, (_, n, c) => `${n} ${pl(n, "nota", "notas")} no total · ${c} ${pl(c, "commit de backup tocou", "commits de backup tocaram")} ~/kb`],
     [/^(\d+) out · (\d+) in$/, "$1 saem · $2 entram"],
     [/^As recorded at (.+)$/, "Conforme registrado às $1"],
-    [/^(\d+) stretch(?:es)?$/, (_, n) => `${n} ${pl(n, "trecho", "trechos")}`],
     [/^as recorded at (.+)$/, "conforme registrado às $1"],
     [/^Times on the slider are recorded times: backup commits, a few minutes apart, from (.+)\. Notes that were already there then show as existing before records began\.$/, "Os horários do controle deslizante são horários registrados: commits de backup, com alguns minutos de diferença, desde $1. As notas que já estavam lá então aparecem como existentes antes de os registros começarem."],
     [/^Hatched stretches had no backup commit for over (\d+) minutes\. What happened in them is not known, and nothing is drawn for them\.$/, "Os trechos hachurados ficaram mais de $1 minutos sem commit de backup. Não se sabe o que aconteceu neles, e nada é desenhado para eles."],
@@ -689,8 +688,8 @@ export default {
     [/^(.+), side question, (.+)$/, "$1, pergunta à parte, $2"],
     [/^Phone call, (.+)$/, "Chamada, $1"],
     [/^(\d+) notes? changed this week$/, (_, n) => `${n} ${pl(n, "nota mudou", "notas mudaram")} esta semana`],
-    [/^(\d+) notes? link here$/, (_, n) => `${n} ${pl(n, "nota aponta", "notas apontam")} para cá`],
-    [/^(\d+) notes? link here · links to (\d+)$/, (_, n, m) => `${n} ${pl(n, "nota aponta", "notas apontam")} para cá · aponta para ${m}`],
+    [/^(\d+) notes? links? here$/, (_, n) => `${n} ${pl(n, "nota aponta", "notas apontam")} para cá`],
+    [/^(\d+) notes? links? here · links to (\d+)$/, (_, n, m) => `${n} ${pl(n, "nota aponta", "notas apontam")} para cá · aponta para ${m}`],
     [/^Show all (\d+)$/, "Mostrar todas as $1"],
     [/^(.+) · (\d+(?:[.,]\d)?[smhd]) ago$/, "$1 · há $2"],
     [/^(~\/\S+) · (\S+ \S+) · changed (\S+) ago( · linked from (\d+))?$/, (_, p, b, t, l, n) => `${p} · ${b} · alterada há ${t}` + (l ? ` · apontada por ${n}` : "")],

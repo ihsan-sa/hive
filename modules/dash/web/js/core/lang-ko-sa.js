@@ -5,7 +5,13 @@ const SELF = {
   "Devices and sign-in": "기기 및 로그인",
   "Advanced": "고급",
   "Don't use this account": "이 계정 사용 안 함",
-  "Weekly line": "주간 기준선",
+
+  "used up": "소진됨",
+  "Full instructions": "자세한 안내",
+  "Can't be turned on here": "여기서 켤 수 없음",
+  "start a session on any that has room; it ends by itself after 6 hours": "여유가 있는 계정에서 세션을 시작하세요. 6시간 뒤 저절로 끝납니다",
+  "none of them has room for a session right now": "지금은 세션을 시작할 여유가 있는 계정이 없습니다",
+
   "Projects export and import": "프로젝트 내보내기 및 가져오기",
   "Models and power": "모델과 권한",
   "Data and secrets": "데이터 및 비밀",
@@ -25,6 +31,7 @@ const SELF = {
   "Sign in again before then to keep your Hive running.": "Hive가 계속 돌아가게 하려면 그 전에 다시 로그인하세요.",
   "Sign in again before then to keep using that account.": "그 계정을 계속 쓰려면 그 전에 다시 로그인하세요.",
   __patterns: [
+    [/^at (\d+)% of the week$/, "주간 한도의 $1%에서"],
     [/^Signed in as login (.+?)\. The sign-in lasts until (\w+ \d+, \d{4})\. The Hive may not see how much of this account is used, and then its stop line can't hold runs back\.$/, (_, n, d) => "$1 계정에 로그인했습니다. $2까지 유지됩니다. Hive가 이 계정의 사용량을 보지 못할 수 있고, 그러면 한도로 실행을 막을 수 없습니다.".replace("$1", () => n).replace("$2", new Date(d).toLocaleDateString("ko", { dateStyle: "long" }))],
     [/^Don't use (?!this account$)(.+)$/, "$1 사용 안 함"],
     [/^(\d+(?:[.,]\d+)?%) of the week used$/, "이번 주 $1 사용"],

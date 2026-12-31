@@ -110,7 +110,6 @@ export default {
   "on hold": "en pause",
   "in queue": "en file",
   "job ok": "tâche réussie",
-  "kept by the agent": "gardé par l'agent",
   "no agent yet": "pas encore d'agent",
   "not installed": "non installé",
   "not running here": "ne tourne pas ici",

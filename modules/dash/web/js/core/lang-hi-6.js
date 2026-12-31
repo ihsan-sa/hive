@@ -514,7 +514,6 @@ export default {
   "Sign in & approve": "साइन इन करें और स्वीकृत करें",
   "Signs in to Claude Design if it needs to, then approves agents' access": "ज़रूरत हो तो Claude Design में साइन इन करता है, फिर एजेंटों की पहुँच स्वीकृत करता है",
   "Your Claude accounts": "आपके Claude खाते",
-  "You can make new designs without approving anything.": "कुछ भी स्वीकृत किए बिना आप नए डिज़ाइन बना सकते हैं।",
   "Which plans include it": "किन प्लान में यह शामिल है",
   "this account": "यह खाता",
   "Session": "सत्र",

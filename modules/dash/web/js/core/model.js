@@ -1044,6 +1044,11 @@ const EACH_STANDS = new Set(["sign-in-ends"]);
 const QUESTION = /\?["')\]]*\s*$|^(?:how|what|why|where|when|who|which|whats|hows|can|could|do i|do we|does|did(?! (?:it|that|them)(?:\W*$|[.,;!]))|is|are|was|will|would|should|shall)\b/i;
 const SAYS = /^(?:y|n|yes|yep|yeah|yup|no(?! (?:idea|clue|longer|worries))|nope|sure|sent|(?:all |already )?done|(?:i )?approved?|den(?:y|ied)|i did (?:it|that|them)|did (?:it|that|them)(?=\W*$|[.,;!])|do it|go(?=\W*$|\s+(?:ahead|for|with)\b)|(?:ok(?:ay)?|k)\W+(?:go|do|done|sent|yes|sure))\b/i, SAYS_SHORT = /^(?:ok(?:ay)?|k)\W*$|^(?:hold|stop|cancel|skip|wait|finished)\b/i;
 const GO = /^(?:ok(?:ay)?|good|great|perfect|cool|fine|alright|sounds good|lgtm)\b[\s,.!]*(?:(?:good|great|perfect|fine|cool|yes|yeah|then|just|please|pls|you can)\b[\s,.!]*)*(?:do|go|publish|send|build|land|ship|merge|post|order|buy|use|keep|start|run|delete|install|add)\b/i;   // "OK good do that", "good, publish it"
+// Words that look like an answer and aren't, found reading 49 lines that left the list by themselves (projects/friction/dropped-questions.md). As core/away.py: change both. A bare done in the chat
+// is no press on Approve (122620470207), and it answers the step an agent last asked to hear about ("tell me \"account made\"", 12231900b8f6). A remark or "remind me" sent as a reply leaves the step open.
+const DONE_ONLY = /^\W*(?:ok(?:ay)?\W+)?(?:it'?s |its )?(?:all |already )?(?:done|sent|finished)\W*$/i, PRESS_LINE = /\bpress(?:ing)? approve\b/i;
+const HEAR_BACK = /\b(?:write|say|reply|respond|tell me|type|post|answer|send)\b[^.\n"\u201c`]{0,25}["\u201c`]((?:[a-z']+ ){1,3}(?:made|saved|done|set|ready|in|added|placed))["\u201d`.]/i;
+const REMARK = /^\W*(?:nice|cool|sick|wow|love (?:it|this)|also|(?:(?:ok(?:ay)?|please|pls|can you)\W+)*remind me)\b/i;
 const plainWords = t => String(t || "").toLowerCase().match(/[a-z0-9]+(?:['\u2019.][a-z0-9]+)*/g) || [];
 /** What an agent's post asks of the person, or "": its For you step, or its question to them. */
 const asksOf = p => { if (p.wants === undefined) p.wants = stepLine(p) || (p.men && p.men.includes("person") && asksQuestion(p) ? String(p.text || "") : ""); return isAgent(p.from) ? p.wants : ""; };
@@ -1062,7 +1067,7 @@ function heard(p) {
  *  in its own words. All but the first two go to the newest ask before it, or to the ask of the post it replies to. A question back is no answer. As core/away.py for_yous: change both. */
 export function answersAsk(p, { ids = [], text = "", t = 0 } = {}) {
   const its = ids.filter(Boolean), { said, words, few, back, gave, tells } = heard(p); if (!said) return false;
-  if (p.reply_to && its.includes(p.reply_to) && !back) return true;
+  if (p.reply_to && its.includes(p.reply_to) && !back) return text.includes("?") || SAYS.test(said) || !REMARK.test(said);
   // a press on Approve sends that card's line, and a word can be pasted from a sentence or a command: the answer to its own ask and to no other. "yes: do it" is a plain yes
   if (gave.length) { const whole = its.map(id => (S.byId[id] || {}).text || "").join("\n") + "\n" + text, own = yesLines(whole), line = whole.toLowerCase().replace(/[`\s]+/g, " ");
     if (gave.some(y => (s => own.some(o => o.startsWith(s)) || y.split(" ").length > 4 && line.includes(s))(y.slice(0, 80).replace(/[. ]+$/, "")))) return true; }
@@ -1071,9 +1076,13 @@ export function answersAsk(p, { ids = [], text = "", t = 0 } = {}) {
   if (others(p)) return false;
   const d = S.threads.get(p.th) || { posts: [] }, first = () => !yoursIn(d).some(m => m.t > t && m.t < p.t && heard(m).tells && !others(m)), own = () => (h => words.every(w => h.has(w)))(new Set(plainWords(text)));
   if (!SAYS.test(said) && !(few && (SAYS_SHORT.test(said) || own())) && !((GO.test(said) || takesUp(said, text)) && first())) return false;
+  let hears = DONE_ONLY.test(said) && !(p.reply_to && S.byId[p.reply_to] && asksOf(S.byId[p.reply_to]));
+  if (hears && PRESS_LINE.test(text)) return false;
   // whose yes it is: the newest ask before it
   let i = d.posts.length - 1; while (i >= 0 && d.posts[i] !== p) i--;
-  for (i--; i >= 0 && d.posts[i].t > t; i--) { const q = d.posts[i]; if (its.includes(q.id) || asksOf(q)) return same(q); }
+  for (i--; i >= 0 && d.posts[i].t > t; i--) { const q = d.posts[i]; if (its.includes(q.id) || asksOf(q)) return same(q);
+    const w = hears && isAgent(q.from) && HEAR_BACK.exec(q.text || ""); if (w && !its.some(id => ((S.byId[id] || {}).text || "").toLowerCase().includes(w[1].toLowerCase()))) return false;
+    if (hears && q.from === "person" && DONE_ONLY.test(heard(q).said)) hears = false; }   // that step has had its done
   return true;
 }
 /** Whether a message of theirs since this post answers its For you step. Kept on the post: a long chat's messages are read once each, not on every draw. */

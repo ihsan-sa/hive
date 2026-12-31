@@ -27,8 +27,8 @@ const W = {
   "Outputs": "Hasil",
   "What you write: Markdown and LaTeX with every version kept, and the library's PDFs": "Yang kamu tulis: Markdown dan LaTeX dengan setiap versi disimpan, dan PDF perpustakaan",
   "What the Hive keeps: its notes, projects and modules": "Yang disimpan Hive: catatan, proyek, dan modulnya",
-  "Files and links agents made for you": "File dan tautan yang dibuat agen untukmu",
-  "Files and links agents made for you, newest first. To change one, say so in its conversation.": "File dan tautan yang dibuat agen untukmu, terbaru dulu. Untuk mengubahnya, katakan di percakapannya.",
+  "Files agents made and links they gave you": "File yang dibuat agen dan tautan yang mereka berikan kepada Anda",
+  "Files agents made and links they gave you, newest first. To change one, say so in its conversation.": "File yang dibuat agen dan tautan yang mereka berikan kepada Anda, terbaru lebih dulu. Untuk mengubahnya, katakan di percakapannya.",
   "What you write: your Markdown and LaTeX, with every version kept, and the library's PDFs to comment on. The Hive's own notes are in Memory.":
     "Yang kamu tulis: Markdown dan LaTeX-mu, dengan setiap versi disimpan, dan PDF perpustakaan untuk dikomentari. Catatan Hive sendiri ada di Memori.",
   "The library's PDFs. Open one to comment on it: select text or draw a box. An agent edits the file and files the new revision, and it shows up here.":

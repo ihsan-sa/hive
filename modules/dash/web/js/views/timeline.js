@@ -152,7 +152,15 @@ function drawLane(l, y, W, x, follows, nextLive) {
   return { g: s("g", { class: "tl-lane", "data-key": l.th, onclick: () => { hideTip(); openPanel("thread", l.th); } }, kids), h: h_ };
 }
 
+// On the Hive page the chart takes what the window has left under the tabs and any notice, so the page has no second scrollbar beside the chart's own.
+function fitHeight() {
+  const el = box.closest(".la-hive .hv-embed > .cvp"); if (!el || phone()) return;
+  const up = el.closest(".cm-fpane"), view = up ? up.clientHeight : innerHeight, top = el.getBoundingClientRect().top + (up ? up.scrollTop - up.getBoundingClientRect().top : scrollY);
+  const under = parseFloat(getComputedStyle(el.closest(".page")).paddingBottom) || 0;
+  const h = Math.floor(view - top - under) + "px", top_ = document.documentElement.style; if (top_.getPropertyValue("--tl-h") !== h) top_.setProperty("--tl-h", h);   // on the root: a redraw would take it off the page's own element
+}
 function draw() {
+  fitHeight();
   const W = box.clientWidth; if (!W) return;
   const t = now(), { t0, t1, follows } = range(t), L = gutter(W), span = Math.max(1, t1 - t0), x = v => L + ((v - t0) / span) * (W - L - RIGHT);
   T.ver = S.ver; T.w = W; T.hgt = box.clientHeight; T.last = t; T.F = fonts();
@@ -169,13 +177,13 @@ function draw() {
   const H = Math.max(y + 10, box.clientHeight - AXIS - 2);
 
   // axis: a label that would hit its neighbour or the edge is dropped, and "now" comes first
-  const step = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880].map(m => m * MIN).find(v => (v / span) * (W - L - RIGHT) >= T.F.bar * 6.5) || 7 * DAY;
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880].map(m => m * MIN).find(v => (v / span) * (W - L - RIGHT) >= T.F.bar * 5.5) || 7 * DAY;
   const off = new Date().getTimezoneOffset() * MIN, grid = [], ticks = [], used = [];
   const fits = (cx, w) => { const a = cx - w / 2 - 3, b = cx + w / 2 + 3; if (a < L - 8 || b > W) return false; if (used.some(u => a < u[1] && b > u[0])) return false; used.push([a, b]); return true; };
   if (follows && fits(x(t), textW("now", T.F.bar))) ticks.push(s("text", { class: "tl-nowt", x: x(t), y: 16, "text-anchor": "middle" }, "now"));
   for (let m = Math.ceil((t0 - off) / step) * step + off; m <= t1; m += step) {
     grid.push(s("line", { class: "tl-grid", x1: x(m), x2: x(m), y1: 0, y2: H }));
-    const d = new Date(m), tx = step >= DAY ? dayName(m) : d.toLocaleTimeString(LOC, step < HOUR ? { hour: "numeric", minute: "2-digit" } : { hour: "numeric" }) + (d.getHours() === 0 && d.getMinutes() === 0 ? " " + dayName(m) : "");
+    const d = new Date(m), tx = step >= DAY || (d.getHours() === 0 && d.getMinutes() === 0) ? dayName(m) : d.toLocaleTimeString(LOC, step < HOUR ? { hour: "numeric", minute: "2-digit" } : { hour: "numeric" });   // midnight is the day's name alone
     if (fits(x(m), textW(tx, T.F.bar))) ticks.push(s("text", { x: x(m), y: 16, "text-anchor": "middle" }, tx));
   }
   const body = s("svg", { class: "tl-body", width: W, height: H }, s("g", null, grid), s("g", { "data-rows": "" }, rows),

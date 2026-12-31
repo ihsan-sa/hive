@@ -252,7 +252,7 @@ export default {
     [/^(\d+) agents?$/, "에이전트 $1개"],
     [/^(\d+) running$/, "$1건 실행 중"],
     [/^(\S+) per agent$/, "에이전트당 $1"],
-    [/^added up over (\d+) runs?, in (.+)$/, "$1건의 실행 합계, $2"],
+    [/^added up over ([\d,]+) runs?, in (.+)$/, "$1건의 실행 합계, $2"],
     [/^(\d+)% re-read from cache; (\S+) written$/, "$1%를 캐시에서 다시 읽음, $2 기록"],
     // Timeline
     [/^(\d+) running, (\d+) ended in this range$/, "이 구간에서 실행 중 $1건, 종료 $2건"],
@@ -300,7 +300,7 @@ export default {
     // An agent's page
     [/^→ (.+) next run$/, "→ 다음 실행에서 $1"],
     [/^first seen (.+)$/, "처음 확인: $1"],
-    [/^Started by (.+)$/, "$1이(가) 시작함"],
+    [/^Started by (.+)$/, (_, w) => `${w.replace(/^you\b/, "사용자")}이(가) 시작함`],
     [/^ended (.+) ago$/, "$1 전에 종료"],
     [/^ended (\d.*)$/, "$1에 종료"],
     [/^(\S+) tokens, (\S+) of reads from cache$/, "$1 토큰, 그중 캐시 읽기 $2"],

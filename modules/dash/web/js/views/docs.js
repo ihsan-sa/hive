@@ -66,13 +66,14 @@ function listPage(ctx) {
   const found = D.found && D.foundQ === D.q.trim() ? D.found.files.filter(f => !known.has(f.path)) : [];
   const wrows = mine.map(d => ({
     key: "w:" + d.path, lead: kindIcon(d.path), title: d.title || d.path.split("/").pop(),
-    sub: [fileKind(d.path).word, ` · ${d.path}`, d.versions ? [" · ", d.versions + (d.versions === 1 ? " version" : " versions")] : null],
+    sub: [fileKind(d.path).word, d.title ? ` · ${d.path}` : d.path.includes("/") ? ` · ${d.path.slice(0, d.path.lastIndexOf("/"))}` : null, d.versions ? [" · ", d.versions + (d.versions === 1 ? " version" : " versions")] : null],
     meta: d.changed ? ago(d.changed * 1000) : "", href: href("docs", "w/" + d.path),
   }));
+  const cmts = n => `${n} comment${n === 1 ? "" : "s"}`;
   const docs = D.list ? D.list.docs.filter(d => has(d.title + " " + d.id)) : [];
   const rows = docs.map(d => ({
     key: d.id, lead: kindIcon(PDF), title: d.title,
-    sub: [PDF.word, " · ", `${d.id} · revision ${d.rev === "next" ? "new, being filed" : d.rev}` + (d.drafts ? ` · ${d.drafts} not sent` : "") + (d.open ? ` · ${d.open} with the agent` : "")],
+    sub: [PDF.word, " · ", `${d.id} · revision ${d.rev === "next" ? "new, being filed" : d.rev}` + (d.drafts ? ` · ${cmts(d.drafts)} not sent` : "") + (d.open ? ` · ${cmts(d.open)} with the agent` : "")],
     meta: ago(d.at * 1000), href: href("docs", d.id),
   }));
   return h("div", { class: "page", "data-width": "narrow", "data-key": "docs" },

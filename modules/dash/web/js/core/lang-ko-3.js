@@ -13,6 +13,8 @@ const agS = a => a === "The agent" ? "에이전트는" : a.replace(/^Agent (?=[A
 const stS = a => ({ "An agent": "어떤 에이전트가", "The Hive": "Hive가", "The warden": "감시자가" })[a] || agS(a);
 const mdl = m => ({ "the default model": "기본 모델을", "its model": "해당 모델을" })[m] || `${m}을(를)`;
 export default {
+  "Notes, without dropped ones": "노트(버린 것 제외)",
+  "Used up for this week": "이번 주 사용량 소진",
   "to you": "나에게",
   "Lately learned": "최근 알게 된 것",
   "No other note links here yet": "이 노트를 링크한 다른 노트가 아직 없습니다",
@@ -166,7 +168,6 @@ export default {
   "The note writes the other note's path": "노트가 상대 노트의 경로를 적어 두었습니다",
   "The note only names the other note; the name was matched": "노트가 상대 노트의 이름만 언급했으며, 이름으로 연결했습니다",
   "No links": "링크 없음",
-  "Not recorded": "기록 없음",
   "Changed last": "마지막 변경",
   "Seen again in the backup": "백업에서 다시 확인됨",
   "Existed before records began": "기록 시작 전부터 존재",
@@ -349,7 +350,6 @@ export default {
   "In the note again": "노트에 다시 등장",
   "First in the note": "노트에 처음 등장",
   "Not there at the chosen time.": "선택한 시점에는 없었습니다.",
-  "before this time": "이 시점 이전",
   "now": "지금",
   "recorded": "기록됨",
   "exact": "정확함",
@@ -666,7 +666,6 @@ export default {
     [/^(\d[\d.,]*) notes? ever · (\d[\d.,]*) backup commits? touched ~\/kb$/, (_, n, c) => `지금까지 노트 ${n}개 · 백업 커밋 ${c}건이 ~/kb를 변경함`],
     [/^(\d+) out · (\d+) in$/, "나감 $1 · 들어옴 $2"],
     [/^As recorded at (.+)$/, "$1에 기록된 대로"],
-    [/^(\d+) stretch(?:es)?$/, (_, n) => `${n}개 구간`],
     [/^as recorded at (.+)$/, "$1에 기록된 대로"],
     [/^Times on the slider are recorded times: backup commits, a few minutes apart, from (.+)\. Notes that were already there then show as existing before records began\.$/, "슬라이더의 시간은 기록된 시각으로, 몇 분 간격의 백업 커밋이며 $1부터입니다. 그 시점에 이미 있던 노트는 기록 시작 전부터 존재한 것으로 표시됩니다."],
     [/^Hatched stretches had no backup commit for over (\d+) minutes\. What happened in them is not known, and nothing is drawn for them\.$/, "빗금 친 구간은 $1분이 넘도록 백업 커밋이 없었습니다. 그 구간에서 무슨 일이 있었는지 알 수 없으므로 아무것도 그리지 않습니다."],
@@ -690,8 +689,8 @@ export default {
     [/^(.+), side question, (.+)$/, "$1, 별도 질문, $2"],
     [/^Phone call, (.+)$/, "전화 통화, $1"],
     [/^(\d+) notes? changed this week$/, (_, n) => `이번 주에 변경된 노트 ${n}개`],
-    [/^(\d+) notes? link here$/, (_, n) => `이곳을 링크한 노트 ${n}개`],
-    [/^(\d+) notes? link here · links to (\d+)$/, (_, n, m) => `이곳을 링크한 노트 ${n}개 · 링크 대상 ${m}개`],
+    [/^(\d+) notes? links? here$/, (_, n) => `이곳을 링크한 노트 ${n}개`],
+    [/^(\d+) notes? links? here · links to (\d+)$/, (_, n, m) => `이곳을 링크한 노트 ${n}개 · 링크 대상 ${m}개`],
     [/^Show all (\d+)$/, "$1개 모두 보기"],
     [/^(.+) · (\d+(?:[.,]\d)?[smhd]) ago$/, (_, x, t) => `${x} · ${agoKo(t)}`],
     [/^(~\/\S+) · (\S+ \S+) · changed (\S+) ago( · linked from (\d+))?$/, (_, p, b, t, l, n) => `${p} · ${b} · ${agoKo(t)}에 변경됨` + (l ? ` · ${n}곳에서 링크됨` : "")],

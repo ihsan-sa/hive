@@ -118,7 +118,6 @@ export default {
   "on hold": "en pausa",
   "in queue": "en cola",
   "job ok": "tarea bien",
-  "kept by the agent": "guardado por el agente",
   "no agent yet": "aún sin agente",
   "not installed": "no instalado",
   "not running here": "no corre aquí",

@@ -23,7 +23,7 @@ const PLACES = {
   attachments: ["Attachments", "Files sent in conversations", "file"],
   system: ["System", "The Hive's own code, modules and tools", "folder"],
 };
-const READ_ONLY = new Set(["system"]);
+const READ_ONLY = new Set(["notes", "attachments", "system"]);   // only a project's folder takes an upload
 const F = { at: null, v: null, err: "", code: 0, zipno: "", up: "", upErr: false };
 
 async function load(ctx, at) {
@@ -128,7 +128,7 @@ export default chatPlace("files", {
     const ready = F.at === at && F.v && (F.v.path || "") === at;
     const ro = at && READ_ONLY.has(placeOf(at));
     const up = at.startsWith("projects/");   // Upload is for a project's folder only: never Notes, Attachments or System
-    return h("div", { class: "page fl-page", "data-width": "wide", "data-key": "files" },
+    return h("div", { class: "page fl-page", "data-width": at ? "wide" : "narrow", "data-key": "files" },
       pageHeader({ title: "Files", lead: at ? null : "Everything the Hive keeps, in four places. Open a file to read it here or download it." }),
       at ? h("div", { class: "fl-top" }, crumbs(at), ro ? h("span", { class: "fl-ro" }, "Read-only") : null,
         ready && at !== "system" && ((F.v.entries || []).length || up) ? h("span", { class: "fl-zip" }, F.zipno ? h("span", { class: "meta fl-zipno", role: "status" }, F.zipno) : null,

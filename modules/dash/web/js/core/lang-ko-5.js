@@ -421,7 +421,7 @@ export default {
   "Console": "콘솔",
   "Console command": "콘솔 명령",
   "Agents may flash, test and send commands to this board until you turn this off": "끄기 전까지 에이전트가 이 보드에 플래시, 테스트, 명령 전송을 할 수 있습니다",
-  "Agents can't flash it or send commands (off)": "에이전트가 플래시하거나 명령을 보낼 수 없습니다(꺼짐)",
+  "Let agents flash it and send commands": "에이전트가 플래시하고 명령을 보내도록 허용",
   "Check it answers": "응답 확인",
   "Join Wi-Fi": "Wi-Fi 참여",
   "Reach the Hive over Wi-Fi": "Wi-Fi로 Hive에 연결",

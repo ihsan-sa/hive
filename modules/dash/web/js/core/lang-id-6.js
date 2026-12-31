@@ -514,7 +514,6 @@ export default {
   "Sign in & approve": "Masuk & setujui",
   "Signs in to Claude Design if it needs to, then approves agents' access": "Masuk ke Claude Design jika perlu, lalu menyetujui akses agen",
   "Your Claude accounts": "Akun Claude Anda",
-  "You can make new designs without approving anything.": "Anda dapat membuat desain baru tanpa menyetujui apa pun.",
   "Which plans include it": "Paket mana yang mencakupnya",
   "this account": "akun ini",
   "Session": "Sesi",

@@ -124,7 +124,6 @@ export default {
   "on hold": "ditahan",
   "in queue": "dalam antrean",
   "job ok": "tugas berhasil",
-  "kept by the agent": "disimpan oleh agen",
   "no agent yet": "belum ada agen",
   "not installed": "belum terpasang",
   "not running here": "tidak berjalan di sini",

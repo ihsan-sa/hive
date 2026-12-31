@@ -6,7 +6,7 @@ import { confirm } from "../ui/dialog.js";
 import { table } from "../ui/table.js";
 import { pageHeader, section, button, input, empty, waiting, meter, note, copyPress } from "../ui/kit.js";
 
-const D = { v: null, text: "", code: "", err: "", busy: false, full: false };
+const D = { all: false, v: null, text: "", code: "", err: "", busy: false, full: false };
 const SAVE = "Save the full source of the design you just made into a new folder here, named after it, and tell me the path.";
 
 async function act(body, ctx) {
@@ -30,9 +30,9 @@ const state = (tone, text, title) => h("span", { class: "sw", "data-tone": tone,
 const GUIDE = "https://support.claude.com/en/articles/14604406-claude-design-admin-guide-for-team-and-enterprise-plans";
 
 const designCell = a => a.used_here ? state("good", "Yes, working here")
-  : a.design === "yes" ? state("info", "Yes", "This plan includes it. Not tried on this account yet.")
-  : a.design === "admin" ? state("warn", "Yes, if your admin allows it", "An admin of this organization can turn it off. Not tried on this account yet.")
-  : state("warn", "Can't tell", "The plan isn't known. This account may be signed out.");
+  : a.design === "yes" ? state("quiet", "Yes", "This plan includes it. Not tried on this account yet.")
+  : a.design === "admin" ? state("quiet", "Yes, if your admin allows it", "An admin of this organization can turn it off. Not tried on this account yet.")
+  : state("quiet", "Can't tell", "The plan isn't known. This account may be signed out.");
 
 const designDate = d => new Date(d + "T12:00:00").toLocaleDateString(LOC, { month: "long", day: "numeric", year: "numeric" });
 
@@ -47,14 +47,14 @@ function accountsPart(v, ctx) {
     cc ? { label: "Agents' access", render: a => a.connected ? state("good", "Approved") : h("span", { class: "muted" }, "Not approved") } : null,
     { label: "This week", cls: "dweek", render: a => a.weekly == null ? h("span", { class: "muted" }, "No reading") : h("span", { class: "dmeter" }, meter({ value: a.weekly, stop: a.stop, label: `${a.name}, this week` }), h("span", { class: "meta" }, Math.round(a.weekly) + "%")) },
     { label: h("span", { class: "vh" }, "Actions"), cls: "dacts", render: a => h("span", { class: "frow" },
-        !a.open ? h("span", { class: "meta" }, a.closed_why[0].toUpperCase() + a.closed_why.slice(1)) : session ? null : button("Start session", () => act({ do: "start", login: a.name }, ctx), { kind: "primary", size: "s", disabled: D.busy }),
+        !a.open ? h("span", { class: "meta" }, whyClosed(a.closed_why)) : session ? null : button("Start session", () => act({ do: "start", login: a.name }, ctx), { kind: "primary", size: "s", disabled: D.busy }),
         !cc || (!a.open && !here(a)) ? null : a.connected
           ? button("Take back", () => act({ do: "revoke", login: a.name }, ctx), { size: "s", kind: "quiet", disabled: D.busy || other(a) || !!v.step, title: why(a) || "Stops agents opening your Claude Design projects on this account" })
           : button("Sign in & approve", () => act({ do: "grant", login: a.name }, ctx), { size: "s", disabled: D.busy || other(a) || !!v.step, title: why(a) || "Signs in to Claude Design if it needs to, then approves agents' access" })) },
   ].filter(Boolean);
-  return section({ title: "Your Claude accounts", key: "accounts", note: session ? `one session at a time: this one is on ${session}` : "start a session on any of them; it ends by itself after 6 hours" },
+  return section({ title: "Your Claude accounts", key: "accounts", note: session ? `one session at a time: this one is on ${session}` : (v.accounts || []).some(a => a.open) ? "start a session on any that has room; it ends by itself after 6 hours" : "none of them has room for a session right now" },
     table({ caption: "Your Claude accounts", cls: "dacct", columns, rows: sorted(v.accounts, session), key: a => a.name, rowAttrs: a => ({ "data-closed": a.open || here(a) ? null : "" }) }),
-    h("p", { class: "field-h dfoot" }, "You can make new designs without approving anything. ",
+    h("p", { class: "field-h dfoot" },
       cc ? `Approving lets agents open and change the projects you already have at claude.ai/design. It asks you to sign in only if it needs to, and goes away when standalone Claude Design closes on ${designDate(v.connect_until)}. ` : null,
       h("a", { href: GUIDE, target: "_blank", rel: "noreferrer noopener" }, "Which plans include it")));
 }
@@ -91,16 +91,19 @@ function sessionPart(v, ctx) {
 }
 
 // Designs as cards, newest first: a name worth reading (its brief, else the thread it was made for), where it came from, and Open.
-const designName = l => l.brief || (l.by ? `Design for ${l.by}` : "Untitled design");
+const short = s => { const one = s.split(/(?<=[.!?])\s|\n/)[0].trim(); return one.length <= 90 ? one : one.slice(0, 90).replace(/\s+\S*$/, "") + "…"; };
+const whyClosed = w => w === "paused" ? "Paused" : w === "signed out" ? "Signed out" : "Used up for this week";   // as dash.py says it
+const designName = l => l.brief ? short(l.brief) : (l.by ? `Design for ${l.by}` : "Untitled design");
 const linksPart = (v, ctx) => v.links && v.links.length ? section({ fold: innerWidth < 640, title: "Your designs", note: "only you can open them until you share them; export to PNG or PDF from a design's page", key: "links" },
-  h("ul", { class: "list dcards" }, [...v.links].sort((a, b) => (b.at || 0) - (a.at || 0)).map(l => { const url = /^https:\/\//.test(l.url) ? l.url : "#";
+  h("ul", { class: "list dcards" }, [...v.links].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, D.all ? undefined : 6).map(l => { const url = /^https:\/\//.test(l.url) ? l.url : "#";
     return h("li", { class: "dcard", "data-key": l.url },
       h("a", { class: "dcard-a", href: url, target: "_blank", rel: "noreferrer noopener" },
         h("span", { class: "dcard-t" }, designName(l)),
         h("span", { class: "meta" }, [l.by && l.brief ? l.by : null, l.login, (() => { try { return new URL(l.url).host; } catch { return null; } })(), l.at ? ago(l.at * 1e3) : null].filter(Boolean).join(" · "))),
       h("div", { class: "dcard-f" },
         h("a", { class: "btn", "data-size": "s", href: url, target: "_blank", rel: "noreferrer noopener" }, "Open ↗"),
-        button("Remove", () => act({ do: "forget", url: l.url }, ctx), { size: "s", kind: "quiet", title: "Takes it off this list. The design stays on claude.ai." }))); }))) : null;
+        button("Remove", () => act({ do: "forget", url: l.url }, ctx), { size: "s", kind: "quiet", title: "Takes it off this list. The design stays on claude.ai." }))); })),
+  v.links.length > 6 ? h("div", { class: "lr-more" }, button(D.all ? "Show less" : `Show all ${v.links.length}`, () => { D.all = !D.all; redraw(ctx); }, { size: "s", kind: "quiet" })) : null) : null;
 // The account in session first, then the ones you can start on (least used first), then the rest.
 const sorted = (accts, session) => [...(accts || [])].sort((a, b) => (b.name === session) - (a.name === session) || (b.open - a.open) || ((a.weekly ?? 101) - (b.weekly ?? 101)));
 

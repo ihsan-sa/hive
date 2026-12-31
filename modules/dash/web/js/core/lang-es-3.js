@@ -4,6 +4,8 @@ const pl = (n, one, many) => (n === "1" ? one : many);
 const OWNER = { "Big jobs in the queue": "Trabajos grandes en la cola", "What the agents are running": "Lo que corren los agentes", "The agents themselves": "Los propios agentes",
   "Everything else on the computer": "Todo lo demás en la computadora", "Queue jobs": "Trabajos de la cola", "Agents' work outside the queue": "Trabajo de los agentes fuera de la cola", "Everything else": "Todo lo demás" };
 export default {
+  "Notes, without dropped ones": "Notas, sin las descartadas",
+  "Used up for this week": "Agotado para esta semana",
   // Now
   "No agents are working right now.": "Ningún agente está trabajando ahora.",
   "Today": "Hoy",
@@ -257,7 +259,7 @@ export default {
     [/^(\S+) housekeeping runs?$/, "$1 tareas de mantenimiento"],   // the phone's shorter button, beside "411 helpers"
     [/^Totals: (\d+) running · (\S+) at API prices, not billed$/, "Totales: $1 corriendo · $2 a precios de la API, no se cobra"],
     [/^Totals: (\d+) running$/, "Totales: $1 corriendo"],
-    [/^added up over (\d+) runs?, in (.+)$/, (_, n, t) => `sumado en ${n} ${pl(n, "ejecución", "ejecuciones")}, en ${t}`],
+    [/^added up over ([\d,]+) runs?, in (.+)$/, (_, n, t) => `sumado en ${n} ${pl(n, "ejecución", "ejecuciones")}, en ${t}`],
     [/^(\d+)% re-read from cache; (\S+) written$/, "$1% releído de la caché; $2 escritos"],
     // Timeline
     [/^(\d+) running, (\d+) ended in this range$/, "$1 corriendo, $2 terminados en este tramo"],
@@ -305,7 +307,7 @@ export default {
     // An agent's page
     [/^→ (.+) next run$/, "→ $1 en la próxima ejecución"],
     [/^first seen (.+)$/, "visto por primera vez $1"],
-    [/^Started by (.+)$/, "Iniciado por $1"],
+    [/^Started by (.+)$/, (_, w) => `Iniciado por ${w.replace(/^you\b/, "ti")}`],
     [/^ended (.+) ago$/, "terminó hace $1"],
     [/^ended (\d.*)$/, "terminó a las $1"],
     [/^(\S+) tokens, (\S+) of reads from cache$/, "$1 tokens, $2 de las lecturas de la caché"],

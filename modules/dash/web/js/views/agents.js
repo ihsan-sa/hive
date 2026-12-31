@@ -128,7 +128,7 @@ const H_IN = { name: helperWho, status: helperState, spawned: hStart, thread: (r
   on: hTask, model: r => hModel(r), ran: hTook, lastSeen: r => (r.state === "running" ? "now" : r.end ? ago(hT(r.end)) : "–"), usd: hCost, calls: callsText, tools: r => (r.tools != null ? int(r.tools) : "–") };
 
 // A column's track in the grid rows' --cols: the words get the spare room, the rest their usual width
-const W = { name: "minmax(120px,1fr)", status: "90px", spawned: "130px", thread: "minmax(140px,1.2fr)", on: "minmax(150px,2fr)", from: "110px", model: "110px", account: "110px", lastSeen: "100px" };
+const W = { name: "minmax(180px,1.7fr)", status: "90px", spawned: "130px", thread: "minmax(110px,1fr)", on: "minmax(120px,1.4fr)", from: "110px", model: "110px", account: "110px", lastSeen: "100px" };
 // Do the chosen columns fit #main? Then the page scrolls and the table needs no box (and no second scrollbar) of its own. Each column's least width, 12px gaps, 16px row padding; 48px is the page's own side padding.
 // The width the table can use: in look A the page sits in a padded pane beside the sidebar, so #main's width overstated it and a table
 // 80 px too wide was laid out flat at 1100 px, with a sideways scrollbar on the pane.
@@ -221,7 +221,7 @@ export default {
         // the same in every Show mode: a helper's cost is already inside its owner's
         { label: "At API prices", value: all.length && costsPending() ? figPending() : COST_DATA ? money(sum(a => a.usd)) : "–", note: found.length && COST_DATA && !costsPending() ? [`not billed · ${money(sum(a => a.usd) / found.length)} per agent`, hUsd(L.hc) ? [h("br"), split([b(money(hUsd(L.hc))), " of it helpers in the last 7 days"])] : null] : null },
         { label: "Tokens", value: all.length && costsPending() ? figPending() : COST_DATA ? toks(sum(a => a.tok)) : "–", note: !COST_DATA || costsPending() ? null : `${pctOf(sum(a => a.spend.t[2]), sum(a => a.tok))} re-read from cache; ${toks(sum(a => a.spend.t[1]))} written` },
-        { label: "Agent time", value: found.length ? dur(sum(a => a.ran)) : "–", note: found.length ? [`added up over ${plural(sum(a => a.runs), "run")}, in ${dur(Date.now() - Math.min(...found.map(a => a.when || Date.now())))}`, hMs >= 6e4 ? [h("br"), split(["helpers worked ", b(dur(hMs)), " alongside, last 7 days"])] : null] : null },
+        { label: "Agent time", value: found.length ? dur(sum(a => a.ran)) : "–", note: found.length ? [`added up over ${plural(int(sum(a => a.runs)), "run")}, in ${dur(Date.now() - Math.min(...found.map(a => a.when || Date.now())))}`, hMs >= 6e4 ? [h("br"), split(["helpers worked ", b(dur(hMs)), " alongside, last 7 days"])] : null] : null },
     ]);
     // Filters and Columns open into a full-width row under the controls. The row is the fold's sibling, not its body: a body would widen the fold and throw its button to a new line.
     const fold = (k, label) => h("details", { class: "now-more ag-f", open: L[k] || null, ontoggle: (e, n) => { if (e.target === n && !!L[k] !== n.open) { L[k] = n.open; ctx.update(); } } }, h("summary", null, label));
