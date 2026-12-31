@@ -4,7 +4,7 @@
 <title>Hive</title>
 <style>
   :root { color-scheme: dark light;
-    --bg:#111; --fg:#eee; --p:#c8c8c8; --small:#999; --bd:#444; --btn:#1c1c1c; --prebd:#2a2a2a; --prebg:#000; --pre:#cfcfcf; --spin:#555; --focus:#fff; --err:#ff8a80; --row:#181818; --rail:#0b0b0b; --railbd:#262626; --onmain:#111; --count:#d92b2b; --countink:#ffffff; --ok:#2e9e4f; --warn:#f0a202; --warnink:#1a1a1a; }
+    --bg:#111; --fg:#eee; --p:#c8c8c8; --small:#999; --bd:#444; --btn:#1c1c1c; --prebd:#2a2a2a; --prebg:#000; --pre:#cfcfcf; --spin:#555; --focus:#fff; --err:#ff8a80; --row:#181818; --rail:#0b0b0b; --railbd:#262626; --count:#d92b2b; --countink:#ffffff; --ok:#2e9e4f; --warn:#f0a202; --warnink:#1a1a1a; }
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; display: flex; }
   #page { flex: 1; min-width: 0; overflow: auto; display: flex; align-items: center; justify-content: center; }
@@ -49,6 +49,7 @@
   nav#rail button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   img { width: 72px; height: 72px; border-radius: 16px; display: block; margin-bottom: 20px; }
   h1 { font-size: 26px; margin: 0 0 8px; font-weight: 650; }
+  h1:focus { outline: none; }   /* show() puts the reader on the heading; it isn't a control, so no box round it */
   p { margin: 8px 0; color: var(--p); } p.small { font-size: 14px; color: var(--small); }
   .row { margin-top: 22px; display: flex; gap: 12px; flex-wrap: wrap; }
   button { font: inherit; padding: 10px 20px; border-radius: 10px; border: 1px solid var(--bd); background: var(--btn); color: var(--fg); cursor: pointer; }
@@ -77,14 +78,25 @@
   p.err { color: var(--err); } p.err:empty { display: none; }
   section.opt { border: 1px solid var(--bd); border-radius: 12px; padding: 20px 22px; margin-top: 16px; background: var(--row); }
   section.opt.def { border: 2px solid #f5b800; padding: 19px 21px; }
+  /* The first screen: what to do on the left, the app itself on the right (under it in a narrow window). Install stays in
+     view in a 600px high window (test/first.js). */
+  figure#look { margin: 0; } main:not(.welcome) figure#look { display: none; }
+  figure#look img { width: 100%; height: auto; margin: 0; border-radius: 10px; } figure#look figcaption { font-size: 14px; color: var(--small); margin-top: 8px; }
+  main.welcome > img { width: 40px; height: 40px; border-radius: 9px; margin-bottom: 12px; }
+  main.welcome section.opt, main.welcome section.opt.def { border: 0; border-radius: 0; background: none; padding: 0; margin-top: 18px; }
+  main.welcome section.opt + section.opt, main.welcome #found:not(:empty) + section.opt { border-top: 1px solid var(--bd); padding-top: 16px; }
+  main.welcome label.switch.checkin { font-size: 13px; line-height: 1.4; color: var(--p); margin: 10px 0 4px; } main.welcome label.switch.checkin input { margin-top: 0; }
+  @media (min-width: 940px) {
+    main.welcome { width: min(1160px, 92%); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 40px; padding-top: 18px; }
+    main.welcome > * { grid-column: 1; } main.welcome > figure#look { grid-column: 2; grid-row: 1 / span 6; align-self: start; margin-top: 54px; }
+  }
   section.opt h2 { font-size: 18px; margin: 0; font-weight: 650; }
-  section.opt .tag { font-size: 12px; font-weight: 600; background: #f5b800; color: var(--onmain); border-radius: 6px; padding: 1px 8px; vertical-align: 2px; margin-left: 6px; }
   section.opt p { font-size: 15px; margin: 6px 0; }
   section.opt button { margin-top: 10px; }
   .row .foot { font-size: 14px; color: var(--small); align-self: center; }
   @keyframes s { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
-  @media (prefers-color-scheme: light) { :root { --bg:#fff; --fg:#1a1a1a; --p:#444; --small:#666; --bd:#bbb; --btn:#f3f3f3; --prebd:#ddd; --prebg:#f7f7f7; --pre:#222; --spin:#bbb; --focus:#000; --err:#b00020; --row:#f7f7f7; --rail:#eeeeee; --railbd:#d4d4d4; --onmain:#111; --count:#c62020; --countink:#ffffff; --ok:#237d3e; --warn:#f0a202; --warnink:#1a1a1a; } }
+  @media (prefers-color-scheme: light) { :root { --bg:#fff; --fg:#1a1a1a; --p:#444; --small:#666; --bd:#bbb; --btn:#f3f3f3; --prebd:#ddd; --prebg:#f7f7f7; --pre:#222; --spin:#bbb; --focus:#000; --err:#b00020; --row:#f7f7f7; --rail:#eeeeee; --railbd:#d4d4d4; --count:#c62020; --countink:#ffffff; --ok:#237d3e; --warn:#f0a202; --warnink:#1a1a1a; } }
 </style></head>
 <body><nav id="rail" hidden aria-label="Your Hives"></nav><div id="page"><main>
   <img src="build/icon.png" alt="">
@@ -94,18 +106,19 @@
   </div>
   <div class="row" id="buttons"></div>
   <p class="small" id="ver"></p>
+  <figure id="look"><img src="build/first-screen.webp" width="1400" height="875" alt="The Hive's app: a chat with an agent on the left, the circuit board it is working on in 3D on the right"><figcaption>A network card open in the app</figcaption></figure>
   <pre id="log" role="log" tabindex="0" aria-label="What the installer said"></pre>
 </main></div>
 <script>
 const $ = id => document.getElementById(id);
 const how = {
-  win32: "The Hive runs on Linux, so it makes a separate Linux system called Hive inside Windows (WSL 2), with your Windows files switched off for the agents. Windows may ask for permission once, and may need a restart.",
-  darwin: "The Hive runs on Linux, so it makes a small Linux machine on this Mac for it, with none of your Mac's folders inside. It needs about 15 GB free. The Mac version is still a test build.",
-  linux: "It installs in a folder of your own account (~/hive) and needs no password. Agents work in a sandbox around that folder.",
+  win32: "It installs in a few minutes, in a separate Linux system inside Windows (WSL 2), with your Windows files switched off for the agents. It needs the internet and about 5 GB free. Windows may ask for permission once, and may need a restart.",
+  darwin: "It installs in a few minutes, in a small Linux machine on this Mac, with none of your Mac's folders inside. It needs the internet and about 15 GB free. The Mac version is still a test build.",
+  linux: "It installs in a few minutes, in a folder of your own account (~/hive), and needs the internet but no password. Agents work in a sandbox around that folder.",
 };
 const screens = {
   // The first choice (step 5): install here, or connect to a Hive somewhere else, which installs nothing.
-  welcome: p => ({ title: "Set up the Hive", text: ["A Hive runs agents that work on what you ask, in the background. Where will yours run?"], body: choice(p), buttons: [["Not now", "", () => hive.quit()]], foot: "You can do the other one later from the Hives menu." }),
+  welcome: p => ({ title: "Set up the Hive", text: ["You write what you want done in a chat. Agents work on it in the background and post what they made there."], body: choice(p), buttons: [["Not now", "", () => hive.quit()]], foot: "You can do the other one later from the Hives menu." }),
   installing: () => ({ title: "Installing the Hive", spin: true, text: ["This takes a few minutes. You can leave this window open and do something else."], buttons: [] }),
   accept: () => ({ title: "Before it installs", text: ["Read what it says below. Nothing has been changed so far."], buttons: [["Accept and install", "main", () => { $('log').textContent = ''; hive.install(true); }], ["Don't install", "", () => hive.quit()]], keep: true }),
   restart: () => ({ title: "Restart Windows", text: ["Windows installed the part the Hive needs (WSL 2), and has to restart before it works. Restart, then open Hive again and press Install: it carries on from there."], buttons: [["Close", "main", () => hive.quit()]], keep: true }),
@@ -122,10 +135,9 @@ const screens = {
     : ({ title: `Sign in to ${p.name || 'this Hive'}`, text: [p.again ? `Your sign-in to ${p.host || 'it'} has run out.` : `${p.host || 'It'} asks you to sign in before it opens.`, "You sign in in your own browser, the way you would there, and the app opens it here.", ...(p.why ? [p.why] : [])], buttons: [[p.again ? "Sign in again in your browser" : "Sign in in your browser", "main", () => hive.signIn()], ["Hives…", "", () => hive.hives()]] }),
   nostart: p => ({ title: "The Hive didn't start", text: p.found ? [`It's installed in ${p.found}, but it didn't answer.`, `To repair it, run the install line again in ${p.found}.`] : ["It's installed, but it didn't answer."], note: p.note, buttons: [["Try again", "main", () => hive.retry()], p.found ? ["Back to the first screen", "", () => hive.forgetFound()] : ["Repair (run the installer again)", "", () => hive.install(false)], ["Copy what it said", "", () => { hive.copy($('title').textContent + '\n\n' + $('log').textContent + '\n\nHive app ' + hive.version); }], ["Close", "", () => hive.quit()]] }),
 };
-function card(id, heading, tag, texts, label, cls, fn) {
-  const sec = document.createElement('section'); sec.className = 'opt' + (tag ? ' def' : ''); sec.setAttribute('aria-labelledby', id);
+function card(id, heading, first, texts, label, cls, fn) {
+  const sec = document.createElement('section'); sec.className = 'opt' + (first ? ' def' : ''); sec.setAttribute('aria-labelledby', id);
   const h = document.createElement('h2'); h.id = id; h.textContent = heading;
-  if (tag) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = tag; h.append(' ', t); }
   sec.append(h, ...texts.map(t => { const e = document.createElement('p'); e.textContent = t; return e; }));
   const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = fn; sec.append(b);
   return sec;
@@ -144,8 +156,8 @@ function checkinBox() {
 function choice(p) {
   const d = document.createElement('div');
   d.append(
-    card('here', "Set up a Hive on this computer", "Most people", ["The Hive isn't on this computer yet. This installs it, which takes a few minutes and needs the internet.", how[p.platform] || how.linux, ...(p.platform === 'linux' ? ["Before anything is changed, it shows you what the agents will be able to reach and asks you to accept."] : [])], "Install on this computer", "main", () => hive.install(false, checkinOn)),
-    card('elsewhere', "Connect to a Hive somewhere else", "", ["One that runs on another computer or a server. You need its address, like https://h2.example.cc. Nothing is installed here."], "Connect to a Hive…", "", () => hive.connectScreen()));
+    card('here', "Set up a Hive on this computer", true, ["The agents run on your own Claude Pro or Max, ChatGPT Plus or Pro, or an Anthropic or OpenRouter API key with credit on it. You sign in after the install.", how[p.platform] || how.linux, ...(p.platform === 'linux' ? ["Before anything is changed, it shows you what the agents will be able to reach and asks you to accept."] : [])], "Install on this computer", "main", () => hive.install(false, checkinOn)),
+    card('elsewhere', "Connect to a Hive somewhere else", false, ["One that runs on another computer or a server. You need its address, like hive.example.com. Nothing is installed here."], "Connect to a Hive…", "", () => hive.connectScreen()));
   const here = d.querySelector('section'); here.insertBefore(checkinBox(), here.querySelector('button'));
   const top = document.createElement('div'); top.id = 'found'; top.setAttribute('aria-live', 'polite'); d.prepend(top);
   if (p.found) addFound(p.found, d);
@@ -157,11 +169,11 @@ function addFound(distro, d = document) {
   const top = d.querySelector('#found');
   if (!top || top.firstChild) return;
   const here = d.querySelector('section.opt.def');
-  here.classList.remove('def'); here.querySelector('.tag').remove(); here.querySelector('button').className = '';
+  here.classList.remove('def'); here.querySelector('button').className = '';
   here.querySelector('h2').textContent = 'Set up another Hive on this computer';
-  here.querySelector('p').textContent = `This one would be separate from the one in ${distro}. The install takes a few minutes and needs the internet.`;
-  const c = card('already', 'You already have a Hive here', '', [`It's in ${distro}, on this computer. Nothing needs installing.`], 'Open it', 'main', () => hive.openFound());
-  c.classList.add('def'); top.append(c);
+  here.querySelector('p').before(Object.assign(document.createElement('p'), { textContent: `This one would be separate from the one in ${distro}.` }));
+  const c = card('already', 'You already have a Hive here', true, [`It's in ${distro}, on this computer. Nothing needs installing.`], 'Open it', 'main', () => hive.openFound());
+  top.append(c);
 }
 // Step 8.1: the manager's group "On this computer", filled in once the Hive system answers: each Hive's user, state,
 // version and where its files are (with Copy). Everything shown is text.
@@ -362,6 +374,7 @@ function connectForm() {
 }
 function show(state, p) {
   const s = (screens[state] || screens.welcome)(p || {});
+  document.querySelector('main').className = screens[state] && state !== 'welcome' ? '' : 'welcome';
   $('title').textContent = s.title;
   $('text').replaceChildren(...s.text.map((t, i) => { const e = document.createElement('p'); if (i === 0 && s.spin) { const sp = document.createElement('span'); sp.className = 'spin'; e.append(sp); } e.append(t); return e; }), ...(s.body ? [s.body] : []));
   $('buttons').replaceChildren(...(s.foot ? [Object.assign(document.createElement('span'), { className: 'foot', textContent: s.foot })] : []), ...s.buttons.map(([label, cls, fn]) => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = fn; return b; }));
