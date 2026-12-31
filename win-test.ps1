@@ -130,6 +130,33 @@ $t3 = Get-Content -Raw $log3
 Check 'no second bring-across' ($t3 -notmatch 'Brought across')
 Check 'one address' (([regex]::Matches($t3, 'http://localhost:\d+/login#')).Count -eq 1)
 
+Head 'WSL stops under the Hive, as when WSL updates itself'
+# Nothing here may wake the Hive but what the install left: a listing and curl don't, a hive or wsl -d command would.
+function Up { [bool](@(& wsl.exe -l --running -q 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() }) -contains 'Hive') }
+function Keepers { @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'sleep infinity|hive-keep' }) }
+function Went-Off { foreach ($i in 1..10) { if (-not (Up)) { return $true }; Start-Sleep 1 }; return $false }
+function Back-In($secs) {
+  $t = Get-Date
+  while (((Get-Date) - $t).TotalSeconds -lt $secs) {
+    $code = & curl.exe -s -m 5 -o NUL -w '%{http_code}' "$base/login"
+    if ($code -match '^[234]') { "-- the app answers $code after $([int]((Get-Date) - $t).TotalSeconds) s" | Write-Host; return $true }
+    Start-Sleep 3
+  }
+  "-- no answer in $secs s; up: $(Up); left to start it: $(@(Keepers).Count)" | Write-Host; return $false
+}
+& wsl.exe --shutdown
+$off = Went-Off
+Check 'wsl --shutdown: the Hive answers again within 2 minutes, by itself' ($off -and (Back-In 120))
+# As after a restart of Windows: nothing of the Hive runs, and signing in opens the shortcut in Startup.
+Keepers | Where-Object { $_.Name -ne 'wsl.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+& wsl.exe --shutdown
+$off = (Went-Off) -and -not (Keepers)
+& "$env:windir\explorer.exe" (Join-Path ([Environment]::GetFolderPath('Startup')) 'Hive.lnk')
+Check 'the sign-in shortcut: the Hive answers within 2 minutes' ($off -and (Back-In 120))
+& wsl.exe -d Hive -u root --exec test -e /etc/hive-keep
+Check "the installer's mark is there, so the Hive won't ask for the line to be run again" ($LASTEXITCODE -eq 0)
+
 Head 'the screen, first and second run'
 Get-Content $log1 | Select-Object -Last 25 | ForEach-Object { ($_ -replace "login#.*", "login#...") } | Out-Host
 Get-Content $log2 | Select-Object -Last 40 | ForEach-Object { ($_ -replace 'login#.*', 'login#...') } | Out-Host
