@@ -19,6 +19,7 @@ export default {
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "Belum pasti ini terkirim: jawaban Hive datang dalam keadaan rusak. Coba lagi.",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "Jawaban Hive datang dalam keadaan rusak, jadi ini mungkin belum tersimpan. Yang Anda ketik tetap dipertahankan: klik di kotak, lalu keluar dari kotak itu untuk menyimpannya lagi.",
   "The Hive's answer came back broken, so this may not be saved. Try it again.": "Jawaban Hive datang dalam keadaan rusak, jadi ini mungkin belum tersimpan. Coba lagi.",
+  "Nothing was saved: the file couldn't be read again, because the Hive's answer came back broken. Your text is still here.": "Tidak ada yang disimpan: berkas tidak bisa dibaca lagi karena jawaban Hive datang dalam keadaan rusak. Teks Anda masih ada di sini.",
   "Not sent: no connection. It goes by itself when you're back online.": "Tidak terkirim: tidak ada koneksi. Terkirim sendiri saat Anda kembali online.",
   "Your browser can't save what you type here. Send it before you close or reload this page.": "Browser Anda tidak dapat menyimpan yang Anda ketik di sini. Kirim sebelum Anda menutup atau memuat ulang halaman ini.",
   "Your browser couldn't save these files. Send them before you close or reload this page.": "Browser Anda tidak dapat menyimpan berkas ini. Kirim dulu sebelum menutup atau memuat ulang halaman ini.",

@@ -213,6 +213,7 @@ function wake() {
 // ---------- keys ----------
 // Escape does one thing: it turns the pen off only when it did nothing else. What closes on Escape sits all over the app and seldom marks the key as
 // used, so the page itself is asked: from the key's way down (keys, below) to its last listener on the way back up, did anything on it change?
+// Only a key the person pressed counts: the browser's Back shuts a menu with an Escape of its own (ui/backclose.js), and the pen stays on.
 let escEnd = null;
 function escWatch(e) {
   const real = r => r.type === "childList" || r.target.getAttribute(r.attributeName) !== r.oldValue;   // the same value set again is no change
@@ -235,7 +236,7 @@ addEventListener("keydown", e => {
   if (mod && !typing && (K.TOOL.pen || focus) && e.key.toLowerCase() === "z") {
     e.preventDefault(); e.shiftKey ? K.redo(th) : K.undo(th); return;
   }
-  if (e.key === "Escape") { if (K.TOOL.pen && !focus && (!typing || e.target.closest(".cp-t")) && !mod && !e.repeat && !e.isComposing && !document.querySelector(".ink-bubble")) escWatch(e); return; }
+  if (e.key === "Escape") { if (e.isTrusted && K.TOOL.pen && !focus && (!typing || e.target.closest(".cp-t")) && !mod && !e.repeat && !e.isComposing && !document.querySelector(".ink-bubble")) escWatch(e); return; }
   if (mod || e.key.length !== 1) return;
   if (!oneKey(e)) return;
   const k = e.key.toLowerCase();

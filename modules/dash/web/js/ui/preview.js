@@ -612,11 +612,12 @@ function live(it, my, known) {
       }
       if (r.ok) {
         const d = await r.json();
-        if (known.t && (d.t !== known.t || d.size !== known.size)) {
+        const broken = !d.version && P.body.querySelector(".pv-ed");   // no version: a broken answer, so the editor waits for the next one
+        if (known.t && !broken && (d.t !== known.t || d.size !== known.size)) {
           Object.assign(known, { t: d.t, size: d.size });
           const ed = P.body.querySelector(".pv-ed");   // the Edit tab: your own save, or a change under clean text, updates it in place
           if (ed && ed._ed) {
-            if (d.version !== ed._ed.version() && !ed._ed.reload(d.text || "", d.version)) { const w4 = P.head.querySelector(".pv-live"); if (w4) w4.textContent = tr("changed on disk while you edit"); }
+            if (d.version !== ed._ed.version() && !ed._ed.reload(d.text, d.version)) { const w4 = P.head.querySelector(".pv-live"); if (w4) w4.textContent = tr("changed on disk while you edit"); }
             P.live = setTimeout(tick, LIVE_MS); return;
           }
           const top = P.body.scrollTop, m = await import("../preview/render.js");

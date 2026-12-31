@@ -6,11 +6,15 @@
 // editor(it, text, version) → node (.pv-ed), with node._ed = { dirty(), version(), text(), reload(text, version) } for the panel's
 // live check and its Copy, Download and Save as.
 import { h, tr } from "../core/dom.js";
-import { post } from "../core/store.js";
+import { post, answered200 } from "../core/store.js";
 import { button } from "../ui/kit.js";
 import { paged } from "./paged.js";
 
 const WIDE = 860;
+
+// Said when the newer copy of the file couldn't be read before saving over it, and when the save's own answer couldn't be.
+const REREAD = "Nothing was saved: the file couldn't be read again, because the Hive's answer came back broken. Your text is still here.";
+const UNSAVED = "The Hive's answer came back broken, so this may not be saved. Try it again.";
 
 const lf = t => t.replace(/\r\n?/g, "\n");
 
@@ -41,13 +45,18 @@ export function editor(it, text, version) {
       if (force) {   // saving over a change made elsewhere: take the file's newest version, on purpose
         const o = await fetch("/api/kb/open?path=" + encodeURIComponent(it.kb), { cache: "no-store" });
         if (!o.ok) throw Error("couldn't read the file again (" + o.status + ")");
-        ver = (await o.json()).version;
+        const v = await answered200(o).catch(e => { throw e.garbled ? Error(REREAD) : e; });
+        if (!v || typeof v.version !== "string" || !v.version) throw Error(REREAD);
+        ver = v.version;
       }
       const r = await post("/api/kb/save", { path: it.kb, text: out, version: ver });
+      if (!r || !r.version) throw Error(UNSAVED);
       base = t; ver = r.version; over.hidden = true; busy = false; say("Saved", "ok");
     } catch (e) {
       busy = false;
       if (e.status === 409) { say("This file changed while you were editing. Your text is still here: save over it, or copy it first.", "conflict"); over.hidden = false; }
+      else if (e.message === REREAD) say(REREAD, "err");
+      else if (e.message === UNSAVED || e.garbled) say(UNSAVED, "err");
       else say(tr("Couldn't save") + ": " + tr(e.message), "err");
     }
     mark();
@@ -66,7 +75,8 @@ export function editor(it, text, version) {
   node._ed = {
     dirty, version: () => ver, text: () => crlf ? ta.value.replace(/\n/g, "\r\n") : ta.value,
     // A newer file on disk: taken in place under clean text. While a save is under way it is ours (or the save will say it isn't).
-    reload(t, v) { if (busy) return true; if (dirty()) return false; t = lf(t); const at = ta.selectionStart; ta.value = base = t; ver = v; ta.selectionStart = ta.selectionEnd = Math.min(at, t.length); draw(); mark(); return true; },
+    // An answer with no text or no version is a broken one, and changes nothing here.
+    reload(t, v) { if (busy || typeof t !== "string" || !v) return true; if (dirty()) return false; t = lf(t); const at = ta.selectionStart; ta.value = base = t; ver = v; ta.selectionStart = ta.selectionEnd = Math.min(at, t.length); draw(); mark(); return true; },
   };
   mark();
   return node;

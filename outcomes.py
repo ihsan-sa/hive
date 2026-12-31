@@ -1214,8 +1214,14 @@ def intent_only(r):
     """A graded run that did not deliver and whose grade says all it posted was that it is taking the work (a60b7, 2026-11-08)."""
     return r.get("grade") in ("nothing", "partial", "silent") and bool(INTENT.search(str(r.get("why", ""))))
 
+def uncounted(r):
+    """A graded run the delivered share leaves out. A closer was graded because a miss came before it, not by the chain draw: it would tilt the share.
+    A run a test message woke (`person-test`, the Hive's own test round: "reply only with ok") is nobody's work: 67 of the 71 graded
+    from 2026-12-25 to 12-31 delivered, against 87.3% of the rest, so they lifted the share by 0.2 points (hive-meta R131). It keeps its grade in the ledger."""
+    return bool(r.get("closer")) or str(r.get("from") or "").lower() == "person-test"
+
 def stats(rows):
-    rows = [r for r in rows if not r.get("closer")]   # a closer was graded because a miss came before it, not by the chain draw: it would tilt the delivered share
+    rows = [r for r in rows if not uncounted(r)]
     n = {g: sum(1 for r in rows if r.get("grade") == g) for g in ("delivered", "partial", "nothing", "silent", "quiet", "not_asked", "not_run")}
     den = sum(n[g] for g in GRADED)
     return {"outcomes_graded": len(rows), "outcome_delivered_pct": round(100.0 * n["delivered"] / den, 1) if den else None,
@@ -1228,7 +1234,7 @@ def handoff_stats(rows, t=None):
     share of those settled runs would be if each landed hand-off counted as delivered, a side reading only. waiting_partials counts every
     partial in `rows` (settled or not) that handoff_partial() takes as a hand-off or wait, read again or not yet (12-06 ruling).
     handoffs_landed_48h: of the ones still open at 24 h and looked at once more at 48 h, how many landed in the second day; no share uses it."""
-    cut = iso((t or now()) - dt.timedelta(hours=REREAD_H + 1)); rows_all = [r for r in rows if not r.get("closer")]
+    cut = iso((t or now()) - dt.timedelta(hours=REREAD_H + 1)); rows_all = [r for r in rows if not uncounted(r)]
     rows = [r for r in rows_all if str(r.get("ended") or "") <= cut]
     read = [r for r in rows if r.get("reread") and r.get("grade") == "partial"]; landed = sum(1 for r in read if r.get("landed_after"))
     person = sum(1 for r in read if (r.get("reread") or {}).get("why") == "handed to the person"); judged = len(read) - person

@@ -8,14 +8,22 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 - In a study call, if you leave a part out of a drawing and start the next problem, the tutor now asks about it once. Before, it often noticed and said nothing.
 - In a study call, the tutor does the same when you leave a calculation one step short, like a second root or a unit the question asks for. If work is already under two problems when the call starts, it waits until it can see which one you are on. Before, it could ask too early.
+- In a study call, the tutor no longer takes the long first stroke of a handwritten 1 for a minus. Before, it could put a red circle on right work.
+- In a study call, a question you ask out loud now always gets a spoken answer. Before, the tutor sometimes answered only on the screen. When that takes the tutor a second try, it now knows if you spoke, typed or tapped Look now. It also knows if its first line had maths in it, was too long to read aloud, or both.
+- In a study call, tapping Look now always gets an answer. The tutor says if your work is right and done, right so far, or not started yet. Before, it often said and showed nothing on right work.
 - In a study call, the tutor now leaves old lines alone when you start the call on a board you only half wiped. Before, it could circle a line left over from the last problem.
 - A project's page now opens after its folder gets a new repo, or after git clears out an old commit. Before, it could fail with "bad object".
+- Project pages now open quickly right after an app update. Before, the biggest ones could take 20 seconds or fail. For up to a minute after an update, a page can show the designs from just before it.
+- When a project's folder gets a new repo, its designs leave the old project's page within about a minute. Before, they could stay there for up to a day.
 - An order that waits for you says "your turn" on its card, in every language. It said "blocked on you".
 - When something on the computer stops an agent, the chat says so in one plain line, in every language. The side panel says "Needs you" where it said "Needs the person", and it marks a closing "Next" or "Waiting" line with "A newer message came after this" once the agent has written again. With everything shown, the note about a change of AI opens with a plain sentence.
 - The chat no longer moves while you write or rub out on a message. If a new message comes in, the chat goes down to it two seconds after your last line.
 - When a long message is folded, a link in it now stays whole and works. Before, a very long link could be cut in half.
 - The small quote above a reply now shows times on your clock, like the message itself. So do the one-line results from helpers.
 - In a page an agent made, such as a plant list, a button that did nothing because a box was called "name" now works. A timer page can now keep the screen on while it runs.
+- **research**: `research fetch` now keeps a list on your own computer of the pages your agents asked for and whether each one opened. It is in `~/.cache/research/reads.jsonl`.
+- On the whiteboard, the "New ink" button now stays until you have seen the answer. Before, it left after 30 seconds, and an answer lower down could be missed. It also stands clear of your writing when there is room.
+- With the pen on and a file open beside the chat, your browser's Back button now closes only the open menu. Before, it also turned the pen off.
 
 ## Smaller fixes, 2026-12-30
 - The page of a project with many working copies now opens in under 5 seconds. Before, one with 138 copies took 18. The first open after an update to the designs list can still be slow.

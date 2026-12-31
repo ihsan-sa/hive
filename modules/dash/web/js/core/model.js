@@ -685,7 +685,7 @@ export function displayText(p) {
 // Hidden from the message, the side list's preview and Yours when other words remain; "View source" and the thread's status bar still have it.
 // Blocked/Waiting/Needs the person stay. A line of @names after it (the "end your result post with @name" hand-back) goes with it (R25).
 // Each run of names, dots or spaces can be read one way only. 26 names with full stops after the Done line used to hold the page for 5 s, and twice as long with each name more.
-const DONE_LAST = /\n[ \t]*(?:\*\*)?Done:[^\n]*(?![^\n])(?:\s*\n[ \t]*(?:@[\w.-]+(?:[ \t,][ \t,.]*)?)+(?![\w \t,.-]))?(?=\s*$|\s*\n[ \t]*(?:\*\*)?(?:Next|Measure):[^\n]*(?:\n[ \t]*(?:\*\*)?(?:Next|Measure):[^\n]*)*(?![^\n])\s*$)/;
+export const DONE_LAST = /\n[ \t]*(?:\*\*)?Done:[^\n]*(?![^\n])(?:\s*\n[ \t]*(?:@[\w.-]+(?:[ \t,][ \t,.]*)?)+(?![\w \t,.-]))?(?=\s*$|\s*\n[ \t]*(?:\*\*)?(?:Next|Measure):[^\n]*(?:\n[ \t]*(?:\*\*)?(?:Next|Measure):[^\n]*)*(?![^\n])\s*$)/;
 export const chatText = p => { const t = displayText(p); if (p.from === "person" || !DONE_LAST.test(t)) return t; const r = t.replace(DONE_LAST, "").replace(/\s+$/, ""); return r.trim() && !/^[ \t]*(?:@[\w.-]+(?:[ \t,][ \t,.]*)?)+$/.test(r) ? r : t; };
 /** A person's send with ink (ink/snap.js: ink-<sheet>.json/.png and a "✎ …" line per sheet for the agent) in one short line for
  *  a list of conversations: what they typed, else "✎ Ink on a message" or "✎ Ink in 3 places". Null for any other post. */

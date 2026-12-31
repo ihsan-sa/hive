@@ -19,6 +19,7 @@ export default {
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "전송되었는지 확실하지 않습니다. Hive의 응답이 손상되어 도착했습니다. 다시 시도하세요.",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "Hive의 응답이 손상되어 도착해 저장되지 않았을 수 있습니다. 입력한 내용은 유지됩니다. 다시 저장하려면 상자를 클릭한 다음 벗어나세요.",
   "The Hive's answer came back broken, so this may not be saved. Try it again.": "Hive의 응답이 손상되어 도착해 저장되지 않았을 수 있습니다. 다시 시도하세요.",
+  "Nothing was saved: the file couldn't be read again, because the Hive's answer came back broken. Your text is still here.": "아무것도 저장되지 않았습니다. Hive의 응답이 손상되어 파일을 다시 읽을 수 없었습니다. 작성한 텍스트는 그대로 있습니다.",
   "Not sent: no connection. It goes by itself when you're back online.": "보내지 않음: 연결되지 않았습니다. 다시 온라인이 되면 자동으로 보내집니다.",
   "Your browser can't save what you type here. Send it before you close or reload this page.": "브라우저가 여기에 입력한 내용을 저장할 수 없습니다. 이 페이지를 닫거나 새로고침하기 전에 보내세요.",
   "Your browser couldn't save these files. Send them before you close or reload this page.": "브라우저가 이 파일들을 저장하지 못했습니다. 이 페이지를 닫거나 새로고침하기 전에 보내세요.",

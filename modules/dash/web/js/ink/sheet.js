@@ -610,9 +610,10 @@ const ZMIN = .25, ZMAX = 4;   // the Write page's zoom, as a share of the sheet'
 const union = (a, b) => b ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : a;
 
 /** New ink on the Write page: how much of a box shows in the view v (after a slide by x, y), and whether it shows as well as it can. */
-const NEW_PAD = 72;   // the dock's strip along the bottom
+/** The strip along the bottom that the dock covers: 72 px in one row, 132 where it stands in two (an iPad held upright, a phone). */
+export const dockPad = v => { const r = document.querySelector(".ink-focus .ink-dock")?.getBoundingClientRect(); return r && r.height && v.bottom - r.bottom < 80 && r.top > v.top + v.height / 2 ? Math.max(72, v.bottom - r.top + 4) : 72; };
 const inkSeen = (b, v, x = 0, y = 0, pad = 0) => Math.max(0, Math.min(b.right - x, v.right) - Math.max(b.left - x, v.left)) * Math.max(0, Math.min(b.bottom - y, v.bottom - pad) - Math.max(b.top - y, v.top));
-const inkShown = (b, v) => inkSeen(b, v, 0, 0, NEW_PAD) >= .9 * Math.min(b.right - b.left, v.width) * Math.min(b.bottom - b.top, v.height - NEW_PAD);
+const inkShown = (b, v, part = .9, pad = dockPad(v)) => inkSeen(b, v, 0, 0, pad) >= part * Math.min(b.right - b.left, v.width) * Math.min(b.bottom - b.top, v.height - pad);
 
 // ---------- the live sheet ----------
 export class Sheet {
@@ -820,7 +821,7 @@ export class Sheet {
     sc.scrollLeft = -this.view[0] * s - (sc.clientWidth - this.base) / 2; sc.scrollTop = -this.view[1] * s - 16;
     this.size = [sc.clientWidth, sc.clientHeight];   // with its scrollbars, which the paper laid above brings
     this.keep();
-    sc.addEventListener("scroll", () => { this.rc = null; if (this.keep()) this.roam(); else this.turn(); }, { passive: true, signal: this.ac.signal });
+    sc.addEventListener("scroll", () => { this.rc = null; if (this.keep()) this.roam(); else this.turn(); if (this.newLeft?.length) this.lookSoon(); }, { passive: true, signal: this.ac.signal });
     // a hand on the board (a finger, the Pencil, the wheel, a pinch) stops a glide where it is: glideBy()
     for (const t of ["pointerdown", "wheel", "gesturestart"]) sc.addEventListener(t, () => this.halt(), { capture: true, passive: true, signal: this.ac.signal });
     sc.addEventListener("pointermove", e => { if (e.pointerType === "pen" && !this.glide?.tap) this.halt(); }, { capture: true, passive: true, signal: this.ac.signal });   // a Pencil held above the glass is about to write, unless it just tapped "New ink"
@@ -1095,6 +1096,7 @@ export class Sheet {
     const need = Math.max(bare, this.foot);
     if (need !== H) { this.H = H = need; this.c.style.setProperty("--h", H); this.lay(); this.paintPics(pics, hid.has("person")); }   // the photos are placed in parts of the height
     if (this.mode !== "snap") this.paintEmbeds();
+    if (this.newLeft?.length) this.lookSoon();   // the "New ink" button makes room for what was just written, once the pen rests
     if (this.sel) this.selShow();   // what a reply still being written keeps clear of (setDraft)
     if (this.seen) this.play();
     // header: who has written here (only when more than one hand has)
@@ -1214,7 +1216,8 @@ export class Sheet {
     const own = items.some(st => st.k !== "ag"), ink = items.some(st => !st.k), col = !!this.selCol && ink;
     const msig = [own, ink, col].map(Number).join("");
     if (this.selM && this.selM.dataset.sig !== msig) { this.selM.remove(); this.selM = null; }
-    if (!this.selM) {
+    const menu = !this.selM;
+    if (menu) {
       const b2 = (label, fn, ic) => button(label, fn, { kind: "quiet", size: "s", icon: ic });
       const row = col ? h("div", { class: "ink-selc", role: "group", "aria-label": "Colour" }, ...Object.keys(K.PENS).map(c => h("button", { type: "button", class: "ink-sw", "data-c": c, "aria-label": PEN_NAMES[c] || c, title: PEN_NAMES[c] || c, style: `--c:${K.PENS[c]}`, onclick: () => this.selColour(c) }))) : null;
       this.selM = h("div", { class: "ink-selm", role: "toolbar", "aria-label": "Selection", "data-sig": msig },
@@ -1232,6 +1235,7 @@ export class Sheet {
     const [mw, mh] = this.selMW, x = Math.max(0, Math.min(sel.box.x, W - mw)), up = sel.box.y - mh - 8;
     const y = this.rect().top + up / k < 0 ? hy + 20 * k : up;
     Object.assign(this.selM.style, { left: pc(x / W), top: pc(Math.max(y, -2000) / H), translate: "", visibility: "" });
+    if (menu && this.reply) this.reply.lift(true);   // the "New ink" button stands off the menu
     // something arrived while it is carried or resized: it stays under the hand, not back where it was picked up until the next move
     if (d) d.resize ? this.selScale(d.o, d.f) : this.selShift(d.dx, d.dy);
   }
@@ -1642,7 +1646,7 @@ export class Sheet {
   /** The slide that brings the nearest of these marks that don't show into view, with those beside it that fit on the screen too:
    *  {dx, dy, m: that mark}, or null when all of them show. dx = dy = 0: it is taller than the screen and its top is here already. */
   wayTo(ms) {
-    const v = this.sc.getBoundingClientRect(), low = v.bottom - NEW_PAD, third = v.top + v.height / 3;
+    const v = this.sc.getBoundingClientRect(), low = v.bottom - dockPad(v), third = v.top + v.height / 3;
     const fits = r => r.right - r.left <= v.width - 24 && r.bottom - r.top <= low - v.top - 8;
     const way = r => [r.right > v.right ? Math.min(r.right - v.right + 24, Math.max(0, r.left - v.left - 24)) : r.left < v.left ? r.left - v.left - 24 : 0,
       r.bottom > low ? (r.top < v.top + 8 || (r.top < third && !fits(r)) ? Math.min(0, r.top - v.top - 8) : r.top < third ? r.bottom - low : Math.min(r.bottom - low, r.top - third)) : r.top < v.top + 8 ? r.top - third : 0];
@@ -1691,20 +1695,39 @@ export class Sheet {
   /** What is left of the slide under way. */
   togo() { return this.glide ? this.glide.togo() : [0, 0]; }
   /** "New ink" with an arrow toward it, on the Write page, for those of these marks that don't show once a slide by dx, dy is done:
-   *  a tap goes to the nearest. Gone once all of them were shown, or after 30 s. */
+   *  a tap goes to the nearest. Gone once all of them were shown, or as newLate() says. */
   newInk(ms, dx = 0, dy = 0, going) {
     const page = this.sc && this.sc.closest(".ink-focus"); if (!page) return;
     const v = this.sc.getBoundingClientRect(), left = this.newLeft = ms.filter(m => !inkShown(this.onView(m, dx, dy), v));
-    for (const m of left) m.t = 0;
-    if (!going) for (const m of ms) if (!left.includes(m)) this.noteSeen(m);
+    for (const m of left) { m.t = 0; m.since ||= performance.now(); }
+    if (!going) for (const m of ms) if (!left.includes(m)) this.noteSeen(m); else if (!m.half && inkShown(this.onView(m), v, .5)) { m.half = true; this.noteSeen({ by: m.by }); }   // half of it shows: its answer was seen, and the button leads to the rest for 30 s
     let b = page.querySelector(".ink-newink"); clearTimeout(this.newInkT);
     if (!left.length) { if (b) b.remove(); return; }
-    if (!b) { b = h("button", { type: "button", class: "ink-newink" }); page.append(b); }
+    if (!b) {
+      b = h("button", { type: "button", class: "ink-newink" }); page.append(b); const free = () => setTimeout(() => b.removeAttribute("data-held"), 350);   // a tap's click comes a moment after the finger is up
+      b.onpointerdown = e => { b.setAttribute("data-held", ""); b.palm = e.pointerType === "touch" && this.penBusy(); }; b.onpointerup = b.onpointercancel = b.onpointerleave = free;
+    }
     const past = (a, b, lo, hi) => { const c = (a + b) / 2; return c - Math.max(lo, Math.min(hi, c)) || Math.max(0, b - hi) || Math.min(0, a - lo); };   // how far off its middle is, or what sticks out
-    const [x, y] = left.map(m => this.onView(m, dx, dy)).map(r => [past(r.left, r.right, v.left, v.right), past(r.top, r.bottom, v.top, v.bottom - NEW_PAD)]).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0];
+    const [x, y] = left.map(m => this.onView(m, dx, dy)).map(r => [past(r.left, r.right, v.left, v.right), past(r.top, r.bottom, v.top, v.bottom - dockPad(v))]).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0];
     b.textContent = tr("New ink") + " " + (Math.abs(y) >= Math.abs(x) ? (y >= 0 ? "↓" : "↑") : (x > 0 ? "→" : "←"));
-    b.onclick = () => this.toInk(this.newLeft); if (this.reply) this.reply.lift();
-    this.newInkT = setTimeout(() => { b.remove(); if (!this.handT) this.newLeft = []; }, 30000);
+    b.onclick = e => { if (!b.palm || !e.detail) this.toInk(this.newLeft); };   // the side of the hand, as the pen lifts, is no tap
+    if (this.reply) this.reply.lift(true);
+    this.newInkT = setTimeout(() => this.newLate(), Math.max(1000, Math.min(30000, ...left.map(m => this.newFor(m)))));
+  }
+  /** How long the button still leads to this mark: 30 s from when it came, or from when the person last saw another mark of its answer.
+   *  An answer they have seen nothing of keeps the button (31 Dec: one landed wholly off the screen, the button left after 30 s, and
+   *  the board looked as if nobody had answered). */
+  newFor(m) { const t = Math.max(0, ...(this.shownBy?.get(m.by) || []).map(o => o.t)); return t ? 30000 - performance.now() + Math.max(t, m.since) : Infinity; }
+  newLate() {
+    if (!this.sc || this.ac.signal.aborted) return;
+    if (this.handT || this.handOn()) { this.newInkT = setTimeout(() => this.newLate(), 1000); return; }
+    const on = [...this.c.querySelectorAll(".ink-layer:not([data-hidden])")].filter(L => L.querySelector(":scope > :not([data-erased])")).flatMap(L => [L.dataset.post, L.dataset.who]);   // hidden or rubbed out since: nothing to lead to
+    this.newInk((this.newLeft || []).filter(m => this.newFor(m) > 500 && on.includes(m.by)), ...this.togo(), !!this.glide);
+  }
+  /** The board moved, or was written on, with the button up: once it has stood still for 0.6 s and no hand is on it, what shows counts as seen. */
+  lookSoon() {
+    clearTimeout(this.lookT);
+    this.lookT = setTimeout(() => { if (!this.sc || this.ac.signal.aborted || this.glide || this.handT) return; if (this.handOn()) this.lookSoon(); else this.newInk(this.newLeft || []); }, 600);
   }
   /** A mark was on the screen while its answer was written: the button doesn't offer it again when the post lands. */
   noteSeen(m) { m.t ||= performance.now(); const all = (this.shownBy ||= new Map()); if (!all.has(m.by)) all.set(m.by, []); all.get(m.by).push(m); }
@@ -1713,7 +1736,7 @@ export class Sheet {
     this.restHands();
     if (this.glide) ms = [...new Set([...this.glide.ms.filter(m => m !== this.glide.at), ...ms])];   // tapped while the last slide still ran
     const to = this.wayTo(ms), v = this.sc.getBoundingClientRect(); if (!to) { this.newInk([]); return; }
-    const dy = to.dx || to.dy ? to.dy : Math.min(this.onView(to.m).bottom - v.bottom + NEW_PAD, v.height * .75), [x, y] = this.slideRoom(to.dx, dy);
+    const dy = to.dx || to.dy ? to.dy : Math.min(this.onView(to.m).bottom - v.bottom + dockPad(v), v.height * .75), [x, y] = this.slideRoom(to.dx, dy);
     if (Math.abs(x) < 2 && Math.abs(y) < 2) { this.toInk(ms.filter(m => m !== to.m)); return; }   // past where the paper may reach(): the button would lead nowhere
     const there = Math.abs(x - to.dx) < 2 && Math.abs(y - dy) < 2;
     this.newInk(there ? ms.filter(m => m !== to.m) : ms, x, y, true); this.glideBy(to.dx, dy, ms, true, there ? to.m : null);

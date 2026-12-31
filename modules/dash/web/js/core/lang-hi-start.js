@@ -19,6 +19,7 @@ export default {
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "पक्का नहीं कि यह भेजा गया: Hive का उत्तर टूटा हुआ आया। फिर से कोशिश करें।",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "Hive का उत्तर टूटा हुआ आया, इसलिए हो सकता है कि यह सहेजा न गया हो। आपका टाइप किया हुआ रखा गया है: फिर से सहेजने के लिए बॉक्स में क्लिक करें और फिर उससे बाहर निकलें।",
   "The Hive's answer came back broken, so this may not be saved. Try it again.": "Hive का उत्तर टूटा हुआ आया, इसलिए हो सकता है कि यह सहेजा न गया हो। फिर से कोशिश करें।",
+  "Nothing was saved: the file couldn't be read again, because the Hive's answer came back broken. Your text is still here.": "कुछ भी सहेजा नहीं गया: फ़ाइल दोबारा पढ़ी नहीं जा सकी, क्योंकि Hive का उत्तर टूटा हुआ आया। आपका टेक्स्ट अभी भी यहीं है।",
   "Not sent: no connection. It goes by itself when you're back online.": "नहीं भेजा गया: कनेक्शन नहीं है। ऑनलाइन वापस आते ही यह अपने आप भेज दिया जाएगा।",
   "Your browser can't save what you type here. Send it before you close or reload this page.": "आपका ब्राउज़र यहाँ लिखी बातें सहेज नहीं सकता। यह पेज बंद या रीलोड करने से पहले इसे भेज दें।",
   "Your browser couldn't save these files. Send them before you close or reload this page.": "आपका ब्राउज़र ये फ़ाइलें सहेज नहीं सका। यह पेज बंद या फिर से लोड करने से पहले इन्हें भेज दें।",

@@ -13,7 +13,7 @@
 // nobody works here.
 import { h, tr } from "../core/dom.js";
 import { S, subscribe, jget, streamDrafts } from "../core/store.js";
-import { agentLabel, capFirst, threadRun, parkedCarry, limitStop } from "../core/model.js";
+import { agentLabel, capFirst, threadRun, parkedCarry, limitStop, DONE_LAST } from "../core/model.js";
 import { now, clock, stamp, MIN, DAY } from "../core/format.js";
 import { fences, parseInk } from "./grammar.js";
 import * as K from "./store.js";
@@ -24,6 +24,9 @@ import { icon } from "../ui/icons.js";
 const FENCE = /(^|\n) {0,3}(`{3,}|~{3,})[ \t]*ink(?=\s)[^\n]*(?:\n[\s\S]*?(?:\n {0,3}\2[ \t]*(?=\n|$)|$)|$)/gi;
 /** A post's words with its ink fences taken out (they are on the board already). */
 export const prose = text => String(text || "").replace(FENCE, "$1").replace(/\n{3,}/g, "\n\n").trim();
+
+/** What the corner card says of a reply: its words without the closing "Done: …" line, as the chat shows it (core/model.js chatText). */
+const cardWords = text => prose(String(text || "").replace(DONE_LAST, ""));
 
 /** The marks a reply still being written puts on sheet sid: only finished lines count (the last one may be half a number). s: the
  *  sheet as the chat has it, so each fence's marks stand where its post will put them (store.js fold). */
@@ -72,7 +75,7 @@ export function liveBoard(sheet, page, th, sid) {
   const tutorB = () => page.querySelector(".ink-tutor-b");
   const open = () => { if (!last) return false; cardShut = null; asked = true; showCard(last.who, last.text, last.live); return !card.hidden; };
   const shut = (quiet = false) => { if (card.hidden) return; cardShut = cardFor; card.hidden = true; delete card.dataset.at; if (last) seen = last.text; sync(quiet); };
-  sheet.reply = { has: () => !!last, shown: () => !card.hidden, open, shut, lift: () => lift(), toggle: () => { if (card.hidden) { if (open()) card.querySelector(".ink-reply-x")?.focus({ preventScroll: true }); } else { shut(); tutorB()?.focus({ preventScroll: true }); } } };
+  sheet.reply = { has: () => !!last, shown: () => !card.hidden, open, shut, lift: pick => lift(pick), toggle: () => { if (card.hidden) { if (open()) card.querySelector(".ink-reply-x")?.focus({ preventScroll: true }); } else { shut(); tutorB()?.focus({ preventScroll: true }); } } };
   // ---- where the card sits: never on the printed problem or on the answer's own marks, and off the person's own writing where it
   // can. On a new sheet it covered the problem's first words, and the person had to close it to read what to do (the study bench's
   // SB-2); with the problem across the top and the tutor's notes at the paper's foot it dropped to the foot, onto the notes, and the
@@ -185,17 +188,35 @@ export function liveBoard(sheet, page, th, sid) {
     sync();
   };
   const placeSoon = () => { if (!placeF) placeF = requestAnimationFrame(place); };
+  page.addEventListener("click", () => requestAnimationFrame(() => { if (!sig.aborted) lift(true); }), { signal: sig });   // a click can open the colours or the Tutor menu where the "New ink" button stands
   if (sheet.sc) sheet.sc.addEventListener("scroll", placeSoon, { passive: true, signal: sig });
   addEventListener("resize", placeSoon, { signal: sig });
   // the iPad's keyboard and pinch zoom change the visual viewport, not the window: the card is placed again then too
   if (window.visualViewport) visualViewport.addEventListener("resize", placeSoon, { signal: sig });
   if (ro) { ro.observe(card); if (sheet.p) ro.observe(sheet.p); sig.addEventListener("abort", () => ro.disconnect()); }
-  /** The "New ink" button (sheet.js newInk) has its place at the foot, as the card has: where they would meet, it goes just above the card. */
-  const lift = () => {
+  /** The "New ink" button (sheet.js newInk) has its place at the foot, as the card has: where they would meet, it goes just above the
+   *  card. pick: it also looks for a spot off the person's writing and the tutor's marks, up its own side first, then the left one. */
+  let nbAt = null;
+  const lift = pick => {
     const b = page.querySelector(".ink-newink"); if (!b) return;
-    b.style.bottom = ""; if (card.hidden) return;
-    const c = card.getBoundingClientRect(), r = b.getBoundingClientRect(), pg = page.getBoundingClientRect();
-    if (overlap(r, c) && c.top - r.height - 8 > pg.top) b.style.bottom = Math.round(pg.bottom - c.top + 8) + "px";
+    if (nbAt?.b !== b) nbAt = { b, x: 0, y: 0 };
+    b.style.bottom = b.style.right = "";
+    const r = b.getBoundingClientRect(), pg = page.getBoundingClientRect(), c = card.hidden ? null : card.getBoundingClientRect();
+    const at = (x, y, p = 0) => ({ left: r.left - x - p, right: r.right - x + p, top: r.top - y - p, bottom: r.bottom - y + p });
+    const paper = sheet.sc ? sheet.sc.getBoundingClientRect() : pg, far = Math.max(0, r.left - Math.max(pg.left, paper.left) - 16), up = Math.max(0, r.top - Math.max(pg.top, paper.top) - 120);   // the header floats over the paper's top
+    if (nbAt.x > far || nbAt.y > up) { nbAt.x = nbAt.y = 0; pick = true; }   // the iPad was turned, or the window made smaller: its spot is off the screen now
+    if (pick && !b.hasAttribute("data-held")) {   // never from under a finger that is on it
+      const ink = [...ownBoxes(paper), ...oldBoxes(paper, [])];
+      const no = [c, ...[...page.querySelectorAll(".ink-dock, .ink-focus-tb, .ink-focus-note, .ink-selm, .ink-cpop, .ink-tutor-m")].map(e => e.getBoundingClientRect())].filter(o => o && o.width);
+      const area = q => ink.reduce((n, o) => n + (overlap(q, o) ? (Math.min(q.right, o.right) - Math.max(q.left, o.left)) * (Math.min(q.bottom, o.bottom) - Math.max(q.top, o.top)) : 0), 0);
+      const spots = [[nbAt.x, nbAt.y]];
+      for (const x of [0, 1, .5, .25, .75, .125, .375, .625, .875]) for (let y = 0; y <= up; y += 24) spots.push([x * far, y]);
+      let least = Infinity;
+      for (const [x, y] of spots) { const q = at(x, y, 6); if (no.some(o => overlap(q, o))) continue; const n = area(q); if (n < least) { least = n; nbAt.x = x; nbAt.y = y; } if (!n) break; }
+    }
+    const { x, y } = nbAt, q = at(x, y), foot = c && overlap(q, c) && c.top - r.height - 8 > pg.top ? c.top - 8 : q.bottom;
+    if (x) b.style.right = Math.round(pg.right - q.right) + "px";
+    if (foot !== r.bottom) b.style.bottom = Math.round(pg.bottom - foot) + "px";
   };
   /** The Tutor button says whether the card is open, and has a dot for an answer not yet seen. quiet: closing it was the
    *  person's own doing, so what it showed counts as read. */
@@ -208,7 +229,7 @@ export function liveBoard(sheet, page, th, sid) {
     if (last) { const nm = capFirst(agentLabel(last.who) || last.who); b.title = tr(up ? "Hide the answer" : "Show the answer") + " · " + nm; }
   };
   const showCard = (who, text, live) => {
-    const words = prose(text);
+    const words = cardWords(text);
     if (!words) { if (live) return; card.hidden = true; sync(); return; }
     const key = (live ? "d:" : "p:") + who;
     last = { who, text, live };
@@ -311,7 +332,7 @@ export function liveBoard(sheet, page, th, sid) {
     tick();
   }
   // the chat's last answer before the board opened: closed, and already read, but one tap on the Tutor button away
-  const prev = postsIn(th).filter(p => p.from !== "person" && !/^(hive|system|starter)$/.test(p.from) && prose(p.text)).at(-1);
+  const prev = postsIn(th).filter(p => p.from !== "person" && !/^(hive|system|starter)$/.test(p.from) && cardWords(p.text)).at(-1);
   if (prev) { shown = prev; last = { who: prev.from, text: prev.text, live: false }; seen = prev.text; cardShut = "p:" + prev.from; sync(); }
   setDot(); poll();
   return { dot, card };
