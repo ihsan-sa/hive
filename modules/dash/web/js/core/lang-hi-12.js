@@ -442,6 +442,12 @@ const SELF = {
   "The line under a conversation's title says where it stands: working, waiting, done, or needing you. This chat, the panel beside it, has the whole summary.": "बातचीत के शीर्षक के नीचे की पंक्ति बताती है कि वह किस स्थिति में है: काम जारी है, प्रतीक्षा में है, पूरी हो गई है, या आपकी ज़रूरत है। पूरा सारांश बगल के पैनल “यह बातचीत” में है।",
   "This chat, the panel this button opens, lists your side chats.": "इस बटन से खुलने वाले पैनल “यह बातचीत” में आपकी साइड चैट की सूची है।",
   __patterns: [
+    [/^Reading (\S+\.\w{1,10})$/, "$1 पढ़ रहा है"],
+    [/^Editing (\S+\.\w{1,10})$/, "$1 संपादित कर रहा है"],
+    [/^Writing (\S+\.\w{1,10})$/, "$1 लिख रहा है"],
+    [/^Running (\S+\.\w{1,10})$/, "$1 चला रहा है"],
+    [/^Using the ([\w:.-]+) skill$/, "$1 स्किल का उपयोग कर रहा है"],
+    [/^Delegating: ([\s\S]+)$/, "काम सौंप रहा है: $1"],
 [/^Its own words ended (.+)\. It stays on this list until (.+), or until you withdraw it$/, "इसके अपने शब्दों के अनुसार यह $1 को समाप्त हुआ। यह $2 तक, या आपके वापस लेने तक, इस सूची में रहेगा"],
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `यहाँ साइन इन है, ${w === "just now" ? "अभी-अभी" : dh(w.replace(/ ago$/, "")) + " पहले"}`],
     [/^Agents can ask for up to (.+) per purchase\. You approve each one in the Link app\.$/, (_, c) => `एजेंट हर खरीदारी के लिए ${c === "the cap" ? "अधिकतम सीमा" : c} तक का अनुरोध कर सकते हैं। हर खरीदारी आप Link ऐप में स्वीकृत करते हैं।`],

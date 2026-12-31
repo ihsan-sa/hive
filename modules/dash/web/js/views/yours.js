@@ -79,6 +79,9 @@ function grouped(rows, key, ctx) {
     h("h3", { class: "yr-gt" }, f ? lit(focusName(f)) : (lookA() ? "No project" : "No focus"), h("span", { class: "meta" }, " \u00b7 " + ws.length)), waitList(ws, key, ctx))));
 }
 const WHY = { moved: "its work moved on", quiet: "quiet work" };
+/** A row the app words itself ("The agent stopped with an error") is looked up in the reader's language; every other row is somebody's own words, drawn as written. */
+const appSaid = w => !w.say && w.src === "live" && !!w.st && w.st.key !== "asks" && w.st.key !== "foryou";
+const asSaid = (w, x) => (appSaid(w) ? x : lit(x));
 const whyOf = (w, key) => whatWaits(w) || (key === "older" ? WHY[olderWhy(w)] : null);
 const OFF = new Set(["later", "moot", "aside"]), BACK = k => (k === "aside" ? "Show again" : "Bring back");
 function waitList(rows, key = "waits", ctx) {
@@ -92,7 +95,7 @@ function waitList(rows, key = "waits", ctx) {
     return h("li", { class: "lr yr-w", "data-key": "w:" + (w.key || w.th) + (w.nth || "") },
       h("a", { class: "lr-in", href: waitHref(w), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" },
         h("div", { class: "lr-t" }, h("b", null, titled(threadTitle(at))), h("span", { class: "meta" }, [why, askedAt(w) ? ago(askedAt(w)) : "", there].filter(Boolean).join(" \u00b7 "))),
-        h("div", { class: "lr-x clamp-2" }, lf.text ? railSay(lf.text, 400) : "Waits on you"),
+        h("div", { class: "lr-x clamp-2" }, lf.text ? asSaid(w, railSay(lf.text, 400)) : "Waits on you"),
         laterSays(w) ? h("div", { class: "meta" }, laterSays(w)) : null),
       post ? h("div", { class: "yr-wb" },
         OFF.has(key) ? button(BACK(key), () => { moveTo(w, "back"); ctx && ctx.update(); }, { size: "s", kind: "quiet" })
@@ -113,7 +116,7 @@ function rowA(w, key, ctx, post) {
   return h("li", { class: "cm-need yr-w", "data-key": "w:" + (w.key || w.th) + (w.nth || ""), "data-dec": "", "data-shown": on ? "" : null },
     h("div", { class: "yr-line" },
       h("button", { type: "button", class: "yr-tap", "aria-expanded": String(on), "aria-label": lf.text ? mdPlain(lf.text) : "Waits on you", onclick: () => { Y.open = pressed ? "" : id; ctx && ctx.update(); } }),
-      h("p", { class: "cm-need-q" }, lf.text ? (on ? lineText(lf.text, { pill: false }) : flat(lineText(lf.text, { pill: false }))) : "Waits on you"), asked ? when(asked) : null),
+      h("p", { class: "cm-need-q" }, lf.text ? asSaid(w, on ? lineText(lf.text, { pill: false }) : flat(lineText(lf.text, { pill: false }))) : "Waits on you"), asked ? when(asked) : null),
     on ? h("p", { class: "cm-need-m meta" }, ptag ? [ptag, dot()] : null,
       h("a", { class: "th", href: waitHref(w), title: opensAt(w) ? "Open it in the conversation, at that message" : "Open the conversation" }, titled(threadTitle(at))),
       inTh ? [" in ", h("a", { class: "th", href: waitHref(w, inTh) }, titled(threadTitle(inTh)))] : null,
@@ -128,7 +131,7 @@ function entry(p) {
   const open = e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); jump(p.id); };
   return h("a", { class: "yr-e", "data-key": "y:" + p.id, "data-who": p.from === "person" ? "me" : "agent", href: threadHref(p.th), onclick: open, title: "Open it in the conversation" },
     h("span", { class: "yr-h" }, h("b", null, who(p)), h("time", { class: "meta", datetime: new Date(p.t).toISOString() }, clock(p.t))),
-    h("span", { class: "yr-x" }, yoursText(p) ? railSay(yoursText(p), 420) : "(no text)"));
+    h("span", { class: "yr-x" }, yoursText(p) ? lit(railSay(yoursText(p), 420)) : "(no text)"));
 }
 
 function stream(items, ctx) {

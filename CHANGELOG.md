@@ -5,7 +5,10 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
 ## Smaller fixes, 2026-12-30
+- Sharing a page in Safari: if it turns the first tap down, a "Share the page" button appears, and the next tap shares the page. Before, the file was downloaded instead.
+- File panel: when a later revision of the open file arrives under a new name (board-rev1.pdf open, board-rev2-a3.pdf sent), the panel says there is a newer version and offers it. The order card says the board colour.
 
+- In the list beside an open chip or board, two designs with the same name now show which folder each is in. Before, a long name pushed that off the edge.
 - **research**: `research fetch` no longer says it read a page when the site sent its own "Page not found" page. It looks for an archived copy instead.
 - A link to a message in an older chat now opens the chat at that message. Since yesterday it opened at the newest message instead.
 - **slack-door**: Slack messages no longer go missing when the connection is slow. Before, a message that arrived in pieces could be lost, along with the one after it.
@@ -47,6 +50,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - When the agent rings the spot where two lines of your drawing meet, the ring stays there. Before, the page could move it to the end of a line nearby.
 - On the whiteboard, the tutor's ticks and notes keep off the lines of your drawing. Before, a tick could run across a wire or across the tutor's own note, and a note could be glued to a label.
 - When an answer lands while you move the whiteboard with your finger, the board stays under your hand, and the "New ink" button shows once you lift it. Before, you got no button, so you could miss a mark off the screen. A line you draw with the mouse or a finger no longer slides away under you either.
+- When the tutor gives a short answer to your second or a later send, its ticks now stand beside the lines they are about, on a sheet, on the whiteboard and on a file's page. The tutor's marks on a file's page now show as soon as the answer lands.
 
 ## Smaller fixes, 2026-12-29
 

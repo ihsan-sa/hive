@@ -443,6 +443,12 @@ const SELF = {
   "The line under a conversation's title says where it stands: working, waiting, done, or needing you. This chat, the panel beside it, has the whole summary.": "Baris di bawah judul percakapan menunjukkan posisinya: bekerja, menunggu, selesai, atau membutuhkan Anda. Obrolan ini, panel di sebelahnya, memuat ringkasan lengkap.",
   "This chat, the panel this button opens, lists your side chats.": "Obrolan ini, panel yang dibuka tombol ini, mencantumkan obrolan samping Anda.",
   __patterns: [
+    [/^Reading (\S+\.\w{1,10})$/, "Membaca $1"],
+    [/^Editing (\S+\.\w{1,10})$/, "Mengedit $1"],
+    [/^Writing (\S+\.\w{1,10})$/, "Menulis $1"],
+    [/^Running (\S+\.\w{1,10})$/, "Menjalankan $1"],
+    [/^Using the ([\w:.-]+) skill$/, "Menggunakan skill $1"],
+    [/^Delegating: ([\s\S]+)$/, "Mendelegasikan: $1"],
 [/^Its own words ended (.+)\. It stays on this list until (.+), or until you withdraw it$/, "Menurut kata-katanya sendiri, ini berakhir pada $1. Tetap ada di daftar ini sampai $2, atau sampai Anda menariknya"],
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `Sudah masuk di sini ${agoId(w)}`],
     [/^Agents can ask for up to (.+) per purchase\. You approve each one in the Link app\.$/, (_, c) => `Agen boleh meminta hingga ${c === "the cap" ? "batasnya" : c} per pembelian. Anda menyetujui tiap pembelian di aplikasi Link.`],

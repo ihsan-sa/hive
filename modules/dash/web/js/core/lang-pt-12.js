@@ -450,6 +450,12 @@ const SELF = {
   "The line under a conversation's title says where it stands: working, waiting, done, or needing you. This chat, the panel beside it, has the whole summary.": "A linha abaixo do título de uma conversa diz em que pé ela está: trabalhando, esperando, concluída ou precisando de você. Esta conversa, o painel ao lado, tem o resumo completo.",
   "This chat, the panel this button opens, lists your side chats.": "Esta conversa, o painel que este botão abre, lista suas conversas laterais.",
   __patterns: [
+    [/^Reading (\S+\.\w{1,10})$/, "Lendo $1"],
+    [/^Editing (\S+\.\w{1,10})$/, "Editando $1"],
+    [/^Writing (\S+\.\w{1,10})$/, "Escrevendo $1"],
+    [/^Running (\S+\.\w{1,10})$/, "Executando $1"],
+    [/^Using the ([\w:.-]+) skill$/, "Usando a habilidade $1"],
+    [/^Delegating: ([\s\S]+)$/, "Delegando: $1"],
 [/^Its own words ended (.+)\. It stays on this list until (.+), or until you withdraw it$/, "Pelo próprio texto, terminou em $1. Fica nesta lista até $2, ou até você o retirar"],
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `Login feito aqui ${w === "just now" ? "agora mesmo" : "há " + w.replace(/ ago$/, "")}`],
     [/^Agents can ask for up to (.+) per purchase\. You approve each one in the Link app\.$/, (_, c) => `Os agentes podem pedir até ${c === "the cap" ? "o limite" : c} por compra. Você aprova cada uma no app Link.`],

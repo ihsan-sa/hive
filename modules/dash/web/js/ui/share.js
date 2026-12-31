@@ -61,12 +61,27 @@ export function download(blob, name, keepMs = 5000) {
 }
 
 // A built page ({ html, name }) to the person: a phone hands the file to its share sheet (Messages, Mail, Files); a computer, or a
-// phone that says no, saves it to downloads. Returns what the window says.
-async function saveFile(r) {
+// phone that has no share sheet, saves it to downloads. Building the page can outlast the tap (Safari then refuses the share sheet), so
+// the window (dlg) asks for one more tap on a button of its own. Returns what the window says.
+async function saveFile(r, dlg) {
   const file = typeof File === "function" ? new File([r.html], r.name, { type: "text/html" }) : null;
   const did = await shareFile(file, r.name);
+  if (did === "late") {
+    const said = dlg.querySelector(".dlg-err"), again = button("Share the page", async () => {
+      const now = await shareFile(file, r.name);
+      if (now !== "cancelled") again.remove();   // closed without sending: the button stays for another try
+      said.textContent = tr(fileSaid(now, r));
+    }, { kind: "primary" });
+    dlg.querySelector(".dlg-a").append(again); again.focus({ preventScroll: true });
+    return "The page is ready to share.";
+  }
+  return fileSaid(did, r);
+}
+function fileSaid(did, r) {
   if (did === "shared") return `Shared ${r.name}. It is a single page that works offline.`;
-  if (did === "cancelled") return "Not shared.";
+  return did === "cancelled" ? "Not shared." : keepFile(r);
+}
+function keepFile(r) {
   download(new Blob([r.html], { type: "text/html;charset=utf-8" }), r.name);
   return `Saved as ${r.name} in your downloads. It is a single page that works offline.`;
 }
@@ -141,7 +156,7 @@ export async function shareDialog(th) {
         if (localOnly(mode())) return (copied ? "Link made and copied. " : "Link made. ") + "It opens only on this computer, since this app has no public address set up. To send the page to someone, choose Save the page. Turn off ends the link.";
         return (copied ? "Link made and copied. " : "Link made. ") + (mode() === "people" ? "Send it with Email it; only those emails can open it." : "Anyone who has it can read the page.") + " It shows the conversation as it is now; Turn off ends it.";
       }
-      return saveFile(await post("/api/share-build", { thread: th, remove: [...gone], files: withFiles.checked }));
+      return saveFile(await post("/api/share-build", { thread: th, remove: [...gone], files: withFiles.checked }), dlg);
     },
   });
   // Cancel and Save stay in view (design pass 12-13 #5): the result line and the buttons sit in a footer pinned to the window's
@@ -212,7 +227,7 @@ export async function sharePageDialog({ html, title = "", thread = "", src = "" 
       how, onlyHere, peopleRow, capRow, list],
     onOk: async () => {
       await got;
-      if (mode() === "file") return saveFile(await post("/api/share-page-build", { page: html, title, thread }));
+      if (mode() === "file") return saveFile(await post("/api/share-page-build", { page: html, title, thread }), dlg);
       const emails = mode() === "people" ? people.value : "";
       if (mode() === "people" && !emails.trim()) { people.focus(); throw new Error("Add at least one email"); }
       const n = asks && mode() === "people" ? Math.trunc(Number(cap.value) || 0) : 0;

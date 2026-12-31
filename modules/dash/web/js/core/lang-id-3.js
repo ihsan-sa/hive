@@ -7,7 +7,8 @@ const fwas = w => (w === "no longer needs you" ? "tidak lagi butuh Anda" : w ===
 // an agent named in a receipt: "the agent", or the app look's label ("Agent A", "Agent A and Agent B")
 const ag = a => a === "the agent" ? "agen" : a.replace(/\bAgent ([A-Z]{1,2})\b/g, "Agen $1").replace(/ and /g, " dan ");
 // an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
-const agS = a => a === "The agent" ? "Agen" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agen ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "Agen «$1»");
+const agS = a => a === "The agent" ? "Agen" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agen ").replace(/^(.+?)(?:'s|') agent( [A-Z]{1,2})?(?=$| )/, "Agen$2 «$1»");
+const stS = a => ({ "An agent": "Sebuah agen", "The Hive": "Hive", "The warden": "Penjaga" })[a] || agS(a);
 const mdl = m => ({ "the default model": "model bawaan", "its model": "modelnya" })[m] || m;
 export default {
   "to you": "untuk Anda",
@@ -710,6 +711,10 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 sedang memakai $2. Pilihan Anda dipakai mulai proses berikutnya."],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "Pilihan Anda dipakai mulai proses $1 berikutnya. Memilih tidak memulai proses."],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 sedang berjalan. Upaya sebuah proses tidak bisa diubah setelah dimulai. Pilihan Anda dipakai mulai proses berikutnya."],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stopped with an error$/, (_, a) => `${stS(a)} berhenti karena kesalahan`],
+    [/^(.+) asked it$/, (_, a) => `${stS(a)} memintanya`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: process gone$/, (_, a) => `${stS(a)} macet: proses hilang`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: quiet (\S+), hasn't seen (\d+) new posts? for it$/, (_, a, q, n) => `${stS(a)} macet: diam ${q}, belum melihat ${n} pesan baru untuknya`],
     [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} akan memakai upaya bawaan Claude pada proses berikutnya${p ? ". Pilih satu untuk mengubahnya." : ""}`],
     [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} akan memakai upaya ${e} pada proses berikutnya${p ? ". Pilih satu untuk mengubahnya." : ""}`],
     [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} memakai upaya ${e} pada proses ini${p ? ". Pilih satu untuk mengubahnya." : ""}`],

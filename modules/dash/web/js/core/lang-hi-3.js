@@ -8,6 +8,7 @@ const fwas = w => (w === "no longer needs you" ? "अब आपकी ज़र�
 const ag = a => a === "the agent" ? "एजेंट" : a.replace(/\bAgent ([A-Z]{1,2})\b/g, "एजेंट $1").replace(/ and /g, " और ");
 // an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
 const agS = a => a === "The agent" ? "एजेंट" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "एजेंट ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "«$1» का एजेंट");
+const stS = a => ({ "An agent": "कोई एजेंट", "The Hive": "Hive", "The warden": "निगरानीकर्ता" })[a] || agS(a);
 const mdl = m => ({ "the default model": "डिफ़ॉल्ट मॉडल", "its model": "अपने मॉडल" })[m] || m;
 export default {
   "to you": "आपके लिए",
@@ -710,6 +711,10 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 $2 पर चल रहा है। आपकी पसंद इसके अगले रन से लागू होगी।"],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "आपकी पसंद $1 के अगले रन से लागू होगी। चुनने से कोई रन शुरू नहीं होता।"],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 चल रहा है। रन शुरू होने के बाद उसका प्रयास स्तर नहीं बदला जा सकता। आपकी पसंद अगले रन से लागू होगी।"],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stopped with an error$/, (_, a) => `${stS(a)} त्रुटि के साथ रुक गया`],
+    [/^(.+) asked it$/, (_, a) => `${stS(a).replace("» का एजेंट", "» के एजेंट").replace(/^कोई /, "किसी ")} का अनुरोध`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: process gone$/, (_, a) => `${stS(a)} अटका हुआ है: प्रोसेस समाप्त हो गया`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: quiet (\S+), hasn't seen (\d+) new posts? for it$/, (_, a, q, n) => `${stS(a)} अटका हुआ है: ${q} से शांत, इसके लिए ${n} नई पोस्ट नहीं देखीं`],
     [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} अगले रन में Claude का डिफ़ॉल्ट प्रयास स्तर इस्तेमाल करेगा${p ? "। बदलने के लिए एक चुनें।" : ""}`],
     [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} अगले रन में ${e} प्रयास स्तर इस्तेमाल करेगा${p ? "। बदलने के लिए एक चुनें।" : ""}`],
     [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} इस रन में ${e} प्रयास स्तर पर है${p ? "। बदलने के लिए एक चुनें।" : ""}`],

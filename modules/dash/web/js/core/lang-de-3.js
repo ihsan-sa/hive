@@ -1,7 +1,8 @@
 // German (rung E111, a12fd 2026-11-22): the strings Spanish has in lang-es-4.js.
 // Exact English keys, as in lang-es.js; __patterns for a line with a number or a name. Merged in lang.js.
 // an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
-const agS = a => a === "The agent" ? "Der Agent" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agent ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "Der Agent von «$1»");
+const agS = a => a === "The agent" ? "Der Agent" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agent ").replace(/^(.+?)(?:'s|') agent( [A-Z]{1,2})?(?=$| )/, "Der Agent$2 von „$1“");
+const stS = a => ({ "An agent": "Ein Agent", "The Hive": "Der Hive", "The warden": "Der Wächter" })[a] || agS(a);
 const mdl = m => ({ "the default model": "das Standardmodell", "its model": "sein Modell" })[m] || m;
 export default {
   "to you": "für dich",
@@ -708,6 +709,10 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 läuft mit $2. Deine Wahl gilt ab dem nächsten Lauf."],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "Deine Wahl gilt ab dem nächsten Lauf von $1. Sie startet keinen Lauf."],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 läuft. Der Aufwand eines Laufs lässt sich nach dem Start nicht mehr ändern. Deine Wahl gilt ab dem nächsten Lauf."],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stopped with an error$/, (_, a) => `${stS(a)} ist mit einem Fehler abgebrochen`],
+    [/^(.+) asked it$/, (_, a) => `${stS(a)} bat darum`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: process gone$/, (_, a) => `${stS(a)} hängt: Prozess weg`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: quiet (\S+), hasn't seen (\d+) new posts? for it$/, (_, a, q, n) => `${stS(a)} hängt: ruhig ${q}, hat ${n} ${n === "1" ? "neuen Beitrag" : "neue Beiträge"} für ihn nicht gesehen`],
     [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} nutzt im nächsten Lauf den Standardaufwand von Claude${p ? ". Wähle einen anderen, um ihn zu ändern." : ""}`],
     [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} nutzt im nächsten Lauf Aufwand ${e}${p ? ". Wähle einen anderen, um ihn zu ändern." : ""}`],
     [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} hat in diesem Lauf Aufwand ${e}${p ? ". Wähle einen anderen, um ihn zu ändern." : ""}`],

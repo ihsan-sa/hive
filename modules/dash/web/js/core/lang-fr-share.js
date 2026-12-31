@@ -98,4 +98,6 @@ export default {
   "A new address can take up to 10 minutes to open for other people.": "Une nouvelle adresse peut mettre jusqu'à 10 minutes à s'ouvrir pour les autres.",
   "Print this page": "Imprimer cette page",
   "Couldn't print": "Impression impossible",
+  "Share the page": "Partager la page",
+  "The page is ready to share.": "La page est prête à être partagée.",
 };

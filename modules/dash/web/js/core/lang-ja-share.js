@@ -98,4 +98,6 @@ export default {
   "A new address can take up to 10 minutes to open for other people.": "新しいアドレスがほかの人にも開けるようになるまで、最大 10 分かかることがあります。",
   "Print this page": "このページを印刷",
   "Couldn't print": "印刷できませんでした",
+  "Share the page": "ページを共有",
+  "The page is ready to share.": "ページを共有する準備ができました。",
 };

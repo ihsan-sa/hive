@@ -441,6 +441,12 @@ const SELF = {
   "The line under a conversation's title says where it stands: working, waiting, done, or needing you. This chat, the panel beside it, has the whole summary.": "スレッドのタイトルの下の行には、作業中、待機中、完了、またはあなたの対応待ちなど、現在の状況が表示されます。横のパネル「このチャット」に要約全体があります。",
   "This chat, the panel this button opens, lists your side chats.": "このボタンで開くパネル「このチャット」に、サイドチャットの一覧があります。",
   __patterns: [
+    [/^Reading (\S+\.\w{1,10})$/, "$1 を読み込み中"],
+    [/^Editing (\S+\.\w{1,10})$/, "$1 を編集中"],
+    [/^Writing (\S+\.\w{1,10})$/, "$1 を書き込み中"],
+    [/^Running (\S+\.\w{1,10})$/, "$1 を実行中"],
+    [/^Using the ([\w:.-]+) skill$/, "スキル $1 を使用中"],
+    [/^Delegating: ([\s\S]+)$/, "委任: $1"],
 [/^Its own words ended (.+)\. It stays on this list until (.+), or until you withdraw it$/, "本文では $1 に終了しています。$2 まで、または取り下げるまで、この一覧に残ります"],
     [/^Signed in here (.+ ago|just now)$/, (_, w) => `ここでサインイン済み ${w === "just now" ? "たった今" : jdur(w.replace(/ ago$/, "")) + "前"}`],
     [/^Agents can ask for up to (.+) per purchase\. You approve each one in the Link app\.$/, (_, c) => `エージェントは1回の購入につき最大 ${c === "the cap" ? "上限額" : c} までリクエストできます。承認はそのつど Link アプリで行います。`],

@@ -234,7 +234,7 @@ export default {
 
   __patterns: [
     // Agent names the app builds: "X's agent", "X's agent (q) B", "Agent B" (core/model.js threadBase, awayLabel, cast)
-    [/^(.+?)(?:'s|') agent((?: \([^)]*\))?)((?: [A-Z]{1,2}| on .+)?)(, ended|, .+)?$/, (_, x, q, m, e) => `Agen «${x}»${q}${m.startsWith(" on ") ? " di" + m.slice(3) : m}${e === ", ended" ? ", berakhir" : e || ""}`],
+    [/^(.+?)(?:'s|') agent((?: \([^)]*\))?)((?: [A-Z]{1,2}| on .+)?)(, ended|, .+)?$/, (_, x, q, m, e) => `Agen${m.startsWith(" on ") ? "" : m} «${x}»${q}${m.startsWith(" on ") ? " di" + m.slice(3) : ""}${e === ", ended" ? ", berakhir" : e || ""}`],
     [/^Agent ([A-Z]{1,2})$/, "Agen $1"],
     [/^Agent on (.+)$/, "Agen di $1"],
     // Now
@@ -280,6 +280,8 @@ export default {
     [/^The last agent, (.+), ended (.+) ago on (.+)\. (\d+) agents? ran in the last (\d+) hours\.$/, (_, a, t, th, n, h) => `Agen terakhir, ${a}, berakhir ${t} lalu di ${th}. ${n} agen berjalan dalam ${h} jam terakhir.`],
     // This machine
     [/^The computer has room: (\S+) CPU in use, (\S+ \S+) of memory free\.$/, "Komputer masih lega: CPU terpakai $1, memori bebas $2."],
+    [/^Updated (\S+) ago$/, "Diperbarui $1 lalu"],
+    [/^Updated just now$/, "Diperbarui baru saja"],
     [/^Updated (.+)$/, "Diperbarui $1"],
     [/^(\d+)% programs, (\d+)% system$/, "$1% program, $2% sistem"],
     [/^of (\S+ [KMGT]?B)$/, "dari $1"],

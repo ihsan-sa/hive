@@ -1,7 +1,7 @@
 // Progress: is the hive getting better, and is anything owed? The scoreboard (core/progress.py), the asks register
 // (~/asks.jsonl), runs' outcomes (~/outcomes.jsonl) and the improvements ledger (~/improvements.jsonl), from /api/progress.
 // The server caches the scoreboard for a few minutes and answers stale while it re-reads, so this page never waits on it.
-import { h, tr } from "../core/dom.js";
+import { h, lit, tr } from "../core/dom.js";
 import { S, can, jget } from "../core/store.js";
 import { ago, pct, plural, short, fix } from "../core/format.js";
 import { exact } from "../ui/when.js";
@@ -74,8 +74,8 @@ function asksSection(V, update) {
     table({ key: r => r.id, empty: P.asks === "owed" ? "Every ask is done." : "No asks here.", caption: "Asks", fold: PHONE_FOLD("asks"),
       columns: [
         { label: "Asked", render: r => when(r.when) },
-        { label: "What you asked for", clip: true, render: r => (app() || !r.evidence ? h("span", { title: r.ask || "" }, labelCodes(r.ask || ""))
-          : h("span", { title: r.ask || "" }, r.ask || "", h("div", { class: "meta", title: r.evidence }, "Evidence: " + short(r.evidence, 80)))) },
+        { label: "What you asked for", clip: true, render: r => (app() || !r.evidence ? h("span", { title: r.ask || "" }, lit(labelCodes(r.ask || "")))
+          : h("span", { title: r.ask || "" }, lit(r.ask || ""), h("div", { class: "meta", title: r.evidence }, "Evidence: " + short(r.evidence, 80)))) },
         { label: "Status", render: r => tone(r.orphaned ? "bad" : ASK_TONE[r.status], ASK_TEXT[r.orphaned ? "orphaned" : r.status] || r.status, r.why || null) },
         { label: "Agent", render: r => (r.owner ? agentRef(r.owner) : "–") },
         { label: app() ? "Conversation" : "Thread", render: r => threadRef(r.thread) },
@@ -93,7 +93,7 @@ function outcomesSection(V, update) {
         { label: "Agent", render: r => agentRef(r.name) },
         { label: app() ? "Conversation" : "Thread", render: r => threadRef(r.thread) },
         { label: "Result", render: r => tone(GRADE_TONE[r.grade], GRADE_TEXT[r.grade] || r.grade) },
-        { label: "Why", clip: true, render: r => h("span", { title: r.why || "" }, labelCodes(r.why || "")) },
+        { label: "Why", clip: true, render: r => h("span", { title: r.why || "" }, lit(labelCodes(r.why || ""))) },
       ], rows }));
 }
 
@@ -104,8 +104,8 @@ function improvementsSection(V) {
       columns: [
         { label: "Logged", render: r => when(r.at) },
         { label: "By", render: r => (r.by ? agentRef(r.by) : "–") },
-        { label: "What", clip: true, render: r => h("span", { title: r.what || "" }, labelCodes(r.what || "")) },
-        { label: "Measure", wrap: true, render: r => short(labelCodes(r.measure || ""), 90) },
+        { label: "What", clip: true, render: r => h("span", { title: r.what || "" }, lit(labelCodes(r.what || ""))) },
+        { label: "Measure", wrap: true, render: r => lit(short(labelCodes(r.measure || ""), 90)) },
         { label: "Status", render: r => tone(r.due ? "warn" : IMP_TONE[r.status], r.due ? "due for judgement" : r.status, r.why || (r.due ? `revisit day ${r.revisit} has passed` : null)) },
         { label: "Judge on", render: r => r.revisit || "–" },
       ], rows }));

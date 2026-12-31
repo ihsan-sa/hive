@@ -98,4 +98,6 @@ export default {
   "A new address can take up to 10 minutes to open for other people.": "Alamat baru bisa butuh sampai 10 menit untuk terbuka bagi orang lain.",
   "Print this page": "Cetak halaman ini",
   "Couldn't print": "Tidak bisa mencetak",
+  "Share the page": "Bagikan halaman",
+  "The page is ready to share.": "Halaman siap dibagikan.",
 };

@@ -96,4 +96,6 @@ export default {
   "A new address can take up to 10 minutes to open for other people.": "Una dirección nueva puede tardar hasta 10 minutos en abrirse para otras personas.",
   "Print this page": "Imprimir esta página",
   "Couldn't print": "No se pudo imprimir",
+  "Share the page": "Compartir la página",
+  "The page is ready to share.": "La página está lista para compartir.",
 };

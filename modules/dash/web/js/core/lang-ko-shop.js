@@ -69,6 +69,7 @@ const SELF = {
   "Via covering": "비아 처리",
   "Smallest via": "가장 작은 비아",
   "Parts left off": "실장하지 않는 부품",
+  "Board colour": "기판 색상",
   "Product description": "제품 설명",
   "Ships to": "배송지",
   "Note to the factory": "공장에 남기는 메모",

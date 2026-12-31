@@ -84,11 +84,13 @@ const PT = new RegExp(String.raw`^\(?\s*(${NUM})(?:\s*,\s*|\s+)(${NUM})\s*\)?`);
 /** A sheet id as the page keeps it: letters, digits, - and _ only, at most 40. */
 const PROTO = new Set(Object.getOwnPropertyNames(Object.prototype));
 export const cleanId = s => { const v = String(s || "").replace(/[^\w-]/g, "").slice(0, 40); return PROTO.has(v) ? "s" + v : v; };
-/** What an on= names: a post id (12 hex) is the ink over that message, "wb" or "board" the whiteboard, else a sheet. */
+/** What an on= names: a post id (12 hex) is the ink over that message, "wb" or "board" the whiteboard, a file's page
+ *  "f-HASH.PAGE" (onfile.js), a sheet without an id= of its own "POST.N" (store.js), else a sheet by its id. */
 export function target(on) {
   const s = String(on || "").trim().replace(/^m[:-]/, "");
   if (/^[0-9a-f]{12}$/i.test(s)) return "m-" + s.toLowerCase();
   if (/^(wb|board|whiteboard)$/i.test(s)) return "board";
+  if (/^(f-[0-9a-f]{8}|[0-9a-f]{12})\.\d{1,4}$/i.test(s)) return s.toLowerCase();
   return cleanId(s);
 }
 
@@ -259,6 +261,11 @@ export function inkBox(own, H) {
   if (a > -16) a = 0; if (b > -16) b = 0; if (c < W + 16) c = W;
   return [a < 0 ? Math.floor((a - 16) / G) * G : 0, b < 0 ? Math.floor((b - 16) / G) * G : 0, c > W ? Math.ceil((c + 16) / G) * G : W, H];
 }
+/** The part of the board, or of a file's page H tall, that goes with Send as a picture: [x0, y0, x1, y1] round the ink's box b (snap.js). */
+export const boardCut = b => [Math.min(0, Math.floor(b.x - 40)), Math.max(0, Math.floor(b.y - 40)), Math.max(W, Math.ceil(b.x + b.w + 40)), Math.ceil(b.y + b.h + 40)];
+export const pageCut = (b, H) => [0, Math.max(0, Math.floor(b.y - 80)), W, Math.min(H, Math.ceil(b.y + b.h + 80))];
+const BOX = new WeakMap(), box = st => { let v = BOX.get(st); if (v) return v; let a = 1 / 0, b = 1 / 0, c = -1 / 0, d = -1 / 0; for (const [x, y] of st.p) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } BOX.set(st, v = [a, b, c, d]); return v; };
+const round = (sts, h) => { if (!sts.length) return { x: 0, y: 0, w: W, h }; const [a, b, c, d] = sts.map(box).reduce((p, q) => [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[2], q[2]), Math.max(p[3], q[3])]); return { x: a, y: b, w: c - a, h: d - b }; };
 // the picture of a sheet that goes with Send (snap.js render): the frame round the paper, in sheet units, and pixels a unit
 export const RL = 36, TT = 28, RT = 20, FT = 40, RP = 12, TOP = TT + RT;
 export const picScale = (cw, ch) => Math.min(1.5, 2400 / (TOP + ch + FT), 2400 / (RL + cw + RP));
@@ -266,20 +273,20 @@ export const picScale = (cw, ch) => Math.min(1.5, 2400 / (TOP + ch + FT), 2400 /
  *  seven did: tick 1 was 117 too low, the last nine were under the writing (study bench, long-ode, 27 Dec). Six ticks or more say so
  *  when, as they are, under seven in ten are level with a written line, and once the pixels are turned into units four in five
  *  stand by the end of one. A box or a line down the side isn't writing, and a list the tutor wrote itself has its own ticks.
- *  A short answer did it once in 78 (24 Dec: a tick and a caret on bare paper): two marks or more say so when, as they are, each is
- *  40 or more from any ink and no tick is level with any, and turned into units every one is on the writing or just past the end of a
- *  line. That little can fool: only on a sheet with nothing but the person's ink (bare), and never when the answer draws more than
+ *  A short answer did it once in 164 (24 Dec: a tick and a caret on bare paper): two marks or more say so when, as they are, not one
+ *  is by a line, on ink or on anything the tutor drew before, and turned into units every one is on the writing or just past the end
+ *  of a line, most of them on what was sent last. That little can fool: only with `seen`, and never when the answer draws more than
  *  such marks and words.
- *  sent: the person's layers from before the answer, {strokes, erase, h}: the last h is the height the picture had. */
+ *  sent: the person's layers from before the answer, {strokes, erase, h}: the last h is the height the picture had. of: "board"
+ *  or "page" (a file's), whose picture shows only the part with ink; else a whole sheet. seen: boxes of what the tutor drew before. */
 const POINTS = new Set(["check", "cross", "missing", "circle", "box", "underline", "strike"]);   // marks that always stand on or by something
-export function ruled(marks, sent, bare) {
+export function ruled(marks, sent, { of, seen } = {}) {
   const free = marks.filter(m => !m.anchor && m.pts?.length), tick = m => (m.k === "check" || m.k === "cross") && m.pts.length === 1;
   const ticks = free.filter(tick), points = free.filter(m => POINTS.has(m.k)), h = sent.length ? sent.at(-1).h : 0;
-  if ((ticks.length < 6 && !(bare && points.length > 1)) || !(h > 0)) return marks;
+  if ((ticks.length < 6 && !(seen && points.length > 1)) || !(h > 0)) return marks;
   const gone = new Set(sent.flatMap(l => l.erase || [])), own = sent.flatMap(l => l.strokes || []).filter(st => st?.p?.length && !gone.has(st.id));
-  const [x0, y0, x1] = inkBox(own, h), S = picScale(x1 - x0, h - y0), given = p => p, unit = ([x, y]) => [x / S - RL + x0, y / S - TOP + y0];
-  const box = st => { let a = 1 / 0, b = 1 / 0, c = -1 / 0, d = -1 / 0; for (const [x, y] of st.p) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } return [a, b, c, d]; };
-  const lines = own.filter(st => st.k !== "pic").map(box).filter(b => b[3] - b[1] < 2.5 * LINE);
+  const [x0, y0, x1, y1] = of === "board" ? boardCut(round(own, 400)) : of === "page" ? pageCut(round((sent.at(-1).strokes || []).filter(st => st?.p?.length), Math.min(h, 400)), h) : inkBox(own, h), S = picScale(x1 - x0, y1 - y0), given = p => p, unit = ([x, y]) => [x / S - RL + x0, y / S - TOP + y0];
+  const rows = sts => sts.filter(st => st.k !== "pic").map(box).filter(b => b[3] - b[1] < 2.5 * LINE), lines = rows(own), last = new Set(sent.at(-1).strokes);
   const said = marks.filter(m => m.k === "text" && !m.anchor && m.pts?.length).map(({ pts: [[x, y]], label }) => [x, y - LINE, x + 8 * (label || "").length, y + LINE]);
   const level = (m, f, boxes, far) => {   // past the end of a line, by less than far
     const [x, y] = f(m.pts[0]); let end = -1 / 0;
@@ -290,9 +297,13 @@ export function ruled(marks, sent, bare) {
   const share = (...by) => ticks.filter(m => level(m, ...by)).length / ticks.length;
   const many = () => ticks.length >= 6 && share(given, [...lines, ...said], 1 / 0) < .7 && share(unit, lines, 60) >= .8;   // a column of ticks far out in the margin is level with its lines
   const few = () => {
-    const all = [...own.map(box), ...said];
-    return bare && points.length > 1 && free.every(m => POINTS.has(m.k) || m.k === "text") && !points.some(m => on(m, given, all, 40) || (tick(m) && level(m, given, all, 1 / 0)))
-      && points.every(m => ((tick(m) || m.k === "missing") && level(m, unit, lines, 60)) || (!tick(m) && on(m, unit, lines, 8)));
+    if (!seen || points.length < 2 || !free.every(m => POINTS.has(m.k) || m.k === "text")) return false;
+    const xs = ticks.map(m => m.pts[0][0]), column = ticks.length > 1 && Math.max(...xs) - Math.min(...xs) < 16, fresh = rows(own.filter(st => last.has(st)));
+    const by = (m, f, boxes, r, far) => ((tick(m) || m.k === "missing") && level(m, f, boxes, far)) || (!tick(m) && on(m, f, boxes, r));
+    const ends = points.filter(m => tick(m) || m.k === "missing");
+    if (ends.length > 1 && ends.every(m => level(m, given, lines, 1 / 0))) return false;   // each level with a line, however far out
+    return !points.some(m => by(m, given, [...own.map(box), ...said], 12, column ? 1 / 0 : 60) || on(m, given, own.map(box), 28) || on(m, given, [...seen, ...own.filter(st => st.k === "pic").map(box)], 24))
+      && points.every(m => by(m, unit, lines, 8, 60)) && points.filter(m => by(m, unit, fresh, 8, 60)).length * 2 > points.length;
   };
   if (!many() && !few()) return marks;
   return marks.map(m => m.anchor ? m : { ...m, pts: (m.pts || []).map(unit), ...Object.fromEntries(["w", "h", "r"].filter(k => m[k] > 0).map(k => [k, m[k] / S])) });

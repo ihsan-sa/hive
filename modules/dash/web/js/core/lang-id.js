@@ -642,7 +642,7 @@ export default {
     [/^Kill (\S+)\?$/, "Hentikan paksa $1?"],
     [/^Kill (\S+)$/, "Hentikan paksa $1"],
     // askStop's "Stop X's agent now?" and its button "Stop X's agent B", with the mark a conversation's agents share (agentLabel)
-    [/^Stop (.+?)(?:'s|') agent((?: [A-Z]{1,2}| on .+?)?)( now)?(\?)?$/, (_, x, m, now, q) => `Hentikan${now ? " sekarang" : ""} agen «${x}»${m.startsWith(" on ") ? " di" + m.slice(3) : m}${q || ""}`],
+    [/^Stop (.+?)(?:'s|') agent((?: [A-Z]{1,2}| on .+?)?)( now)?(\?)?$/, (_, x, m, now, q) => `Hentikan${now ? " sekarang" : ""} agen${m.startsWith(" on ") ? "" : m} «${x}»${m.startsWith(" on ") ? " di" + m.slice(3) : ""}${q || ""}`],
     // the other names agentLabel gives (the warden, the Hive, "Agent B"), as the stop button and its window say them
     [/^Stop (the warden|the Hive|the agent|an agent|Agent [A-Z]{1,2})( now)?(\?)?$/, (_, x, now, q) => `Hentikan${now ? " sekarang" : ""} ${({ "the warden": "penjaga", "the Hive": "Hive", "the agent": "agen", "an agent": "sebuah agen" })[x] || x.replace("Agent", "agen")}${q || ""}`],
     [/^Stop (.+) now\?$/, "Hentikan $1 sekarang?"],   // before the bare Stop …? below: a tier's Stop now ask (worktiers.js, design pass 1218 #3)

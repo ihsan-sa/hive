@@ -23,13 +23,13 @@ html[data-look=a] .cm-convo>.cm-err{border-radius:var(--r-l);box-shadow:var(--la
   html[data-look=a] .cm{background:var(--bg)}
 
   /* the sidebar: a slightly different tone, no rule beside it, inset with rounded corners */
-  html[data-look=a] .cm-side{border:0;margin:8px 0 8px 8px;border-radius:var(--r-xl);background:var(--sunken);overflow:hidden}
+  html[data-look=a] .cm-side{border:0;margin:8px 0 max(8px,env(safe-area-inset-bottom,0px)) 8px;border-radius:var(--r-xl);background:var(--sunken);overflow:hidden}
   html[data-look=a] .cm-grip{opacity:0;right:0}   /* inside the rounded pane: its overflow:hidden clipped the outer half, and the chat covered the rest, so a mouse could not grab it */
   html[data-look=a] .cm-grip:hover,html[data-look=a] .cm-grip:focus-visible,html[data-look=a] .cm-grip[data-on]{opacity:1}
 
   /* hidden by default (the person, 11281238a472): it slides out when the pointer reaches the left edge, or stays when pinned */
   html[data-look=a] .cm[data-side=float]{grid-template-columns:minmax(0,1fr)}
-  html[data-look=a] .cm[data-side=float] .cm-side{position:fixed;z-index:42;left:0;top:0;bottom:0;width:min(var(--cm-w,300px),340px);margin:8px;
+  html[data-look=a] .cm[data-side=float] .cm-side{position:fixed;z-index:42;left:env(safe-area-inset-left,0px);top:0;bottom:0;width:min(var(--cm-w,300px),340px);margin:8px 8px max(8px,env(safe-area-inset-bottom,0px));
     box-shadow:var(--la-float);transform:translateX(calc(-100% - 16px));visibility:hidden;
     transition:transform .16s var(--ease,ease) .22s,visibility 0s linear .38s}
   html[data-look=a] .cm[data-side=float] :is(.la-edge,.la-peekb):hover~.cm-side,
@@ -37,8 +37,8 @@ html[data-look=a] .cm-convo>.cm-err{border-radius:var(--r-l);box-shadow:var(--la
   html[data-look=a][data-has-lrmenu] body .cm[data-side=float] .cm-side{transform:none;visibility:visible;transition:transform .16s var(--ease,ease),visibility 0s}
   html[data-look=a][data-la-tuck] body .cm[data-side=float] nav.cm-side:is(.cm-side,:has(:focus-visible)){transform:translateX(calc(-100% - 16px));visibility:hidden;transition:transform .16s var(--ease,ease),visibility 0s linear .16s}   /* New chat was pressed in it (looka.js tuck) */
   html[data-look=a] .cm[data-side=float] .cm-grip{display:none}
-  html[data-look=a] .la-edge{position:fixed;z-index:39;left:0;top:0;bottom:0;width:12px}
-  html[data-look=a] .la-peekb{position:fixed;z-index:39;left:12px;top:12px}
+  html[data-look=a] .la-edge{position:fixed;z-index:39;left:0;top:0;bottom:0;width:calc(12px + env(safe-area-inset-left,0px))}
+  html[data-look=a] .la-peekb{position:fixed;z-index:39;left:calc(12px + env(safe-area-inset-left,0px));top:12px}
   html[data-look=a] .cm[data-side=float] .cm-convo{padding-inline:44px}   /* both sides, so a centred column sits in the middle of the window (the person, 1129140217fa: "it's not centered") */
   html[data-look=a] .cm[data-side=float] .cm-convo>.cm-mw>.cm-msgs{margin-right:-44px;padding-right:calc(var(--s5) + 44px)}   /* that room is inside the scrolling pane, so its scrollbar sits at the window's edge (design check 12-30, A12); the same for every other page's pane below, and for Knowledge's own scroller inside it */
   html[data-look=a] .cm[data-side=float] .cm-convo>.cm-fpane:not(:has(>.wrp)){margin-right:-44px;padding-right:44px!important}

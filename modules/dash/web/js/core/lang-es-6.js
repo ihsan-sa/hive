@@ -93,6 +93,9 @@ export default {
     [/^Reading ([\w.~-]+\.\w{1,5})$/, "Leyendo $1"],
     [/^Editing ([\w.~-]+)$/, "Editando $1"],
     [/^Running ([\w.~-]+\.\w{1,5})$/, "Ejecutando $1"],
+    [/^Writing (\S+\.\w{1,10})$/, "Escribiendo $1"],
+    [/^Using the ([\w:.-]+) skill$/, "Usando la habilidad $1"],
+    [/^Delegating: ([\s\S]+)$/, "Delegando: $1"],
     // a post waiting for its agent to finish its work in another conversation (threadStand, friction-dash-review2; a8917 2026-12-15)
     [/^(.+) reads this when it finishes what it's on$/, (_, n) => `${who(n)} lo lee cuando termine lo que está haciendo`],
     // the second fact: the summary's own ask, or the list's entry that is out of the count; the words after the label are the agent's and stay

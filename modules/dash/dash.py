@@ -4010,7 +4010,9 @@ class Steps:
     from where the last look stopped, so after the first pass a look costs only what was written since. Kept in memory as short
     rows (a few tens of MB for tens of thousands of steps); filtered and paged here, so the page only ever gets one page.
     Codex logs carry no times, so they're left out. Each log's agent and thread come from its start event in ~/log.jsonl.
-    The rows are kept on disk too (KEEP), so a restart reads on from there: from nothing it was 8.2 GB of logs at every start (2026-12-24)."""
+    The rows are kept on disk too (KEEP), so a restart reads on from there: from nothing it was 8.2 GB of logs at every start (2026-12-24).
+    Nobody looking for IDLE seconds: the rows go to disk and out of memory (450,000 of them held 440 MB, 2026-12-30), and the next look reads them back."""
+    IDLE, WAIT = 600, 5
     KEEP, KEEP_S = HOME / ".cache" / "hive-dash" / "steps.jsonl", 1800
     EVERY, STALE = 5, 60
     DAYS = 7   # steps older than this are dropped and older logs not read: all 13,700 logs held 596k rows, 415 MB of a 2 GB service (OOM-killed 28 times in 14 days, friction-dash)
@@ -4018,6 +4020,7 @@ class Steps:
     def __init__(self):
         self.rows, self.off, self.owner, self.log_off, self.at, self.sorted = [], {}, {}, 0, 0, True
         self.lock, self.busy, self.ready, self.trimmed, self.kept_at = threading.Lock(), False, False, 0.0, None
+        self.asked = time.time()
 
     def rule(self):
         """What the kept rows were made with: a change to how a log is read or hidden starts them over. Worked out once, as in Usage."""
@@ -4026,7 +4029,7 @@ class Steps:
 
     def keep(self):
         """Write the rows to disk, one a line so neither this nor kept() holds them all twice. The first line says how far each log was
-        read and how many rows follow. Only refresh() changes any of it, and calls this at its end, so it needs no lock."""
+        read and how many rows follow. Only refresh() and rest() change any of it, one at a time (busy), so it needs no lock. True: it is written."""
         tmp = self.KEEP.with_name(self.KEEP.name + ".tmp")
         try:
             self.KEEP.parent.mkdir(parents=True, exist_ok=True)
@@ -4035,7 +4038,8 @@ class Steps:
                 fh.write(json.dumps({"rule": self.rule(), "off": self.off, "owner": self.owner, "log_off": self.log_off, "n": len(rows)}) + "\n")
                 for r in rows: fh.write(json.dumps(r) + "\n")
             os.replace(tmp, self.KEEP)
-        except OSError: pass
+            return True
+        except OSError: return False
 
     def kept(self):
         """Take up the rows on disk. It leaves everything empty, so every log is read from the start, when there are none, or they were made
@@ -4133,20 +4137,51 @@ class Steps:
                 cut = time.time() - self.DAYS * 86400
                 if time.time() - self.trimmed > 3600:   # hourly, sorted first so the old rows are one slice
                     self.trimmed = time.time()
-                    if not self.sorted: self.rows.sort(key=lambda r: r[0]); self.sorted = True
+                    self.in_order()
                     self.rows = self.rows[bisect.bisect_left([r[0] for r in self.rows], cut):]   # no key= here: Python 3.9 (Rocky 9) has none
                 self.at, self.ready = time.time(), True
             if new and time.time() - self.kept_at > self.KEEP_S: self.keep(); self.kept_at = time.time()
             if new: trim_heap()
         finally: self.busy = False
 
+    def in_order(self):
+        """The rows by time; call it with the lock held. A new list, never sorted in place: Python empties a list while it sorts it, and keep()
+        and other looks read this one without the lock (keep() wrote a file with no rows that way, a98ba's review, 2026-12-30)."""
+        if not self.sorted: self.rows = sorted(self.rows, key=lambda r: r[0]); self.sorted = True
+        return self.rows
+
+    def rest(self):
+        """Nobody has looked for IDLE seconds: write the rows to disk and let them go. Rows that can't be written stay. True: they are gone."""
+        with self.lock:
+            if self.busy or not self.ready or time.time() - self.asked < self.IDLE: return False
+            self.busy = True
+        try:
+            if not self.keep(): return False
+            with self.lock:   # as at a start: the next refresh() takes up what is on disk and reads on from there
+                if time.time() - self.asked < self.IDLE: return False   # someone looked while it was written
+                self.rows, self.off, self.owner, self.log_off, self.sorted = [], {}, {}, 0, True
+                self.ready, self.trimmed, self.kept_at = False, 0.0, None
+            trim_heap()
+            return True
+        finally: self.busy = False
+
+    def rester(self):
+        while True:
+            time.sleep(60)
+            try: self.rest()
+            except Exception as e: print("history rest:", type(e).__name__, file=sys.stderr, flush=True)
+
     def query(self, agent="", thread="", kind="", q="", before=None, since=None, limit=300, full=True):
         with self.lock:
-            if time.time() - self.at > self.EVERY and not self.busy:
+            self.asked = time.time()
+            if (not self.ready or time.time() - self.at > self.EVERY) and not self.busy:
                 self.busy = True
                 threading.Thread(target=self.refresh, daemon=True).start()
-            if not self.sorted: self.rows.sort(key=lambda r: r[0]); self.sorted = True
-            rows = self.rows
+            rows, late = self.in_order(), not self.ready
+        if late:   # just let go of (rest), or a start: a moment's wait, so the page isn't told there are no steps, or shown them without the newest
+            until = time.time() + self.WAIT
+            while self.busy and time.time() < until: time.sleep(.05)
+            with self.lock: rows = self.in_order()
         words = [w for w in str(q or "").lower().split() if w][:8]
         limit = max(1, min(int(limit or 300), 3000))
         out, total = [], 0
@@ -13812,6 +13847,7 @@ def serve(port):
     threading.Thread(target=MACHINE_USAGE.record, args=(gpu_c.get,), daemon=True, name="machine-usage").start()
     threading.Thread(target=provider_status, daemon=True).start()
     steps.busy = True; threading.Thread(target=steps.refresh, daemon=True).start()  # read the session logs now, so the first History open after a restart isn't the cold one
+    threading.Thread(target=steps.rester, daemon=True, name="history-rest").start()
     def warm_progress():  # warm the Progress page's cache (progress.py takes tens of seconds); after the Steps scan, so the two don't fight over the page cache under the service's memory cap
         for _ in range(300):
             if not steps.busy: break

@@ -10,6 +10,7 @@ const ag = a => a === "the agent" ? "エージェント" : a.replace(/\bAgent ([
 const agoJa = t => t.replace(/^(\d+(?:[.,]\d)?)([smhd])$/, (_, n, u) => n + { s: "秒", m: "分", h: "時間", d: "日" }[u] + "前");
 // an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
 const agS = a => a === "The agent" ? "エージェント" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "エージェント ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "「$1」のエージェント").replace(/\w$/, "$& ");
+const stS = a => ({ "An agent": "あるエージェント", "The Hive": "Hive ", "The warden": "監視役" })[a] || agS(a);
 const mdl = m => ({ "the default model": "既定のモデル", "its model": "自身のモデル" })[m] || ` ${m} `;
 export default {
   "to you": "あなた宛て",
@@ -709,6 +710,10 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 は $2 で実行中です。選んだものは次回の実行から使われます。"],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "選んだものは $1 の次回の実行から使われます。選んでも実行は始まりません。"],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 は実行中です。実行の推論の強度は開始後に変更できません。選んだものは次回の実行から使われます。"],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stopped with an error$/, (_, a) => `${stS(a)}がエラーで停止しました`],
+    [/^(.+) asked it$/, (_, a) => `${stS(a)}からの依頼`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: process gone$/, (_, a) => `${stS(a)}が停滞しています: プロセスが消えました`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: quiet (\S+), hasn't seen (\d+) new posts? for it$/, (_, a, q, n) => `${stS(a)}が停滞しています: 静止中 ${q}、自分宛ての新しい投稿${n}件を未確認`],
     [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)}は次回の実行で Claude の既定の推論の強度を使用します${p ? "。変更するには選択してください。" : ""}`],
     [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)}は次回の実行で推論の強度 ${e} を使用します${p ? "。変更するには選択してください。" : ""}`],
     [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)}は今回の実行で推論の強度 ${e} です${p ? "。変更するには選択してください。" : ""}`],

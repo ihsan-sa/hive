@@ -232,7 +232,7 @@ export default {
 
   __patterns: [
     // Agent names the app builds: "X's agent", "X's agent (q) B", "Agent B" (core/model.js threadBase, awayLabel, cast)
-    [/^(.+?)(?:'s|') agent((?: \([^)]*\))?)((?: [A-Z]{1,2}| on .+)?)(, ended|, .+)?$/, (_, x, q, m, e) => `Agente de «${x}»${q}${m.startsWith(" on ") ? " en" + m.slice(3) : m}${e === ", ended" ? ", terminado" : e || ""}`],
+    [/^(.+?)(?:'s|') agent((?: \([^)]*\))?)((?: [A-Z]{1,2}| on .+)?)(, ended|, .+)?$/, (_, x, q, m, e) => `Agente${m.startsWith(" on ") ? "" : m} de «${x}»${q}${m.startsWith(" on ") ? " en" + m.slice(3) : ""}${e === ", ended" ? ", terminado" : e || ""}`],
     [/^Agent ([A-Z]{1,2})$/, "Agente $1"],
     [/^Agent on (.+)$/, "Agente en $1"],
     // Now
@@ -283,6 +283,8 @@ export default {
     [/^The last agent, (.+), ended (.+) ago on (.+)\. (\d+) agents? ran in the last (\d+) hours\.$/, (_, a, t, th, n, h) => `El último agente, ${a}, terminó hace ${t} en ${th}. ${n} ${pl(n, "agente corrió", "agentes corrieron")} en las últimas ${h} horas.`],
     // This machine
     [/^The computer has room: (\S+) CPU in use, (\S+ \S+) of memory free\.$/, "La computadora tiene sitio: $1 de CPU en uso, $2 de memoria libre."],
+    [/^Updated (\S+) ago$/, "Actualizado hace $1"],
+    [/^Updated just now$/, "Actualizado ahora mismo"],
     [/^Updated (.+)$/, "Actualizado $1"],
     [/^(\d+)% programs, (\d+)% system$/, "$1% programas, $2% sistema"],
     [/^of (\S+ [KMGT]?B)$/, "de $1"],

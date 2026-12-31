@@ -642,7 +642,7 @@ export default {
     [/^Kill (\S+)\?$/, "Fermare $1?"],
     [/^Kill (\S+)$/, "Ferma $1"],
     // E18u: askStop's "Stop X's agent now?"; E18zb: and its button "Stop X's agent B", with the mark a conversation's agents share (agentLabel)
-    [/^Stop (.+?)(?:'s|') agent((?: [A-Z]{1,2}| on .+?)?)( now)?(\?)?$/, (_, x, m, now, q) => `${q ? "Fermare" : "Ferma"} ${now ? "subito " : ""}l'agente di «${x}»${m.startsWith(" on ") ? " su" + m.slice(3) : m}${q || ""}`],
+    [/^Stop (.+?)(?:'s|') agent((?: [A-Z]{1,2}| on .+?)?)( now)?(\?)?$/, (_, x, m, now, q) => `${q ? "Fermare" : "Ferma"} ${now ? "subito " : ""}l'agente${m.startsWith(" on ") ? "" : m} di «${x}»${m.startsWith(" on ") ? " su" + m.slice(3) : ""}${q || ""}`],
     // E18zb: the other names agentLabel gives (the warden, the Hive, "Agent B"), as the stop button and its window say them
     [/^Stop (the warden|the Hive|the agent|an agent|Agent [A-Z]{1,2})( now)?(\?)?$/, (_, x, now, q) => `${q ? "Fermare" : "Ferma"} ${now ? "subito " : ""}${({ "the warden": "il guardiano", "the Hive": "l'Hive", "the agent": "l'agente", "an agent": "un agente" })[x] || "l'" + x.replace("Agent", "agente")}${q || ""}`],
     [/^Stop (.+) now\?$/, "Fermare $1 ora?"],   // before the bare Stop …? below: a tier's Stop now ask (worktiers.js, design pass 1218 #3)

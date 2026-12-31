@@ -178,6 +178,8 @@ html[data-look=a] .la-hive [data-mark=failed] .hv-ustate{color:var(--bad-ink)}
   html[data-look=a] .page.la-hive[data-card]{padding-right:40px;padding-left:40px}
   html[data-look=a] .la-hive .hv-card{width:min(440px,calc(100vw - 16px))}
 }
+/* a phone held sideways: its words and Close stay clear of the notch and the home bar */
+@media (min-width:701px){html[data-look=a] .la-hive .hv-card{padding-right:max(0px,env(safe-area-inset-right,0px) - 8px);padding-bottom:max(0px,env(safe-area-inset-bottom,0px) - 8px)}}
 /* phone */
 @media (max-width:700px){
   html[data-look=a] .page.la-hive,html[data-look=a] .page.la-hive[data-card]{padding:20px 16px 48px}

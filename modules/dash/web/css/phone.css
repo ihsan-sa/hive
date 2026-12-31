@@ -225,6 +225,27 @@
   body[data-kb=open] #main{min-height:0}
 }
 
+/* A phone held sideways is wider than 700 px, so it gets the wide layout: the page keeps clear of the notch at the side, and so does what is fixed to the right edge. No notch, no change. Test: drive_app_notch side=1. */
+@media (min-width:700px){
+  body{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+  .panel,.pgv,.ink-focus,.rc-fig[data-full],dialog.sa-drawer{padding-right:env(safe-area-inset-right,0px)}
+  dialog.rc-rail{padding-right:calc(var(--s3) + env(safe-area-inset-right,0px))}
+  .pgv,.ink-focus,.rc-fig[data-full]{padding-left:env(safe-area-inset-left,0px)}
+  :is(.pv,.qa){padding-right:max(0px,env(safe-area-inset-right,0px) - 8px)}
+  .cm-side{padding-bottom:env(safe-area-inset-bottom,0px)}
+}
+
+/* The classic look under a phone's clock and above its home bar; look A has the same rules in look-a.css. The top bar takes the clock's strip into its own box, so --bar-h counts it.
+   Where the bar is hidden (a conversation, a file, the list page) --bar-h is 0 and the pane leaves the strip itself. No notch, no change. Test: drive_app_notch look=off. */
+html:not([data-look=a]) body #top{padding-top:env(safe-area-inset-top,0px)}
+html:not([data-look=a]) #main :is(.cm,.kb):not(:is(.cm,.kb) *){padding-top:max(0px,env(safe-area-inset-top,0px) - var(--bar-h,0px))}
+@media (max-width:699px){
+  html:not([data-look=a]) body[data-view=thread]:not([data-kb=open]) #main .cm-convo>.cp{padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}   /* the keyboard covers the home bar */
+}
+@media (min-width:700px){
+  html:not([data-look=a]) #main .cvp{padding-bottom:env(safe-area-inset-bottom,0px)}   /* Timeline fills the screen: its last lane ends above the home bar */
+}
+
 /* R18, thumb targets (R12 finding 6): on a phone every standalone thing you tap is at least 44px tall. Where a link sits in a line of
    small text (the needs row's source, the focus's "N agents" line) the padding grows the hit area and a matching negative margin keeps
    the text where it was. Agent and thread pills inside a sentence stay 24px: they are words in running text (WCAG 2.5.8's inline case). */

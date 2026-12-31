@@ -221,14 +221,28 @@ function postFile(id, name, tries = 0) {
 // An agent that changes a page or a file it sent posts it again under the same name, and each post keeps its own copy, so the one open here never
 // changes. This is the newest later copy in the same conversation, or null: only an agent's (your own drawings and screenshots,
 // which the dash and Edit mode post too, all share a few names), and a picture only from the agent that sent it (two agents' after.png are two pictures).
+// A name with a revision in it, board-rev1.pdf: the number, and a key made of everything else in the name but a sheet size, so board-rev2-a3.pdf is a
+// later board-rev1.pdf and board-rev2-layout.pdf is not (a board designer kept reading rev 1 after rev 2 came, goal-to-board run 7). Null for a name
+// with no such mark. A bare r is no mark: on a board r1 is a resistor.
+const REV = /^(.+?)[-_ .](?:rev|ver|v)[-_ .]?(\d{1,3})(?![a-z0-9])(.*)$/, PAPER = /[-_ .](?:a[0-4]|letter)(?![a-z0-9])/g;
+const revOf = name => {
+  const s = String(name).toLowerCase(), d = s.lastIndexOf("."), end = d > 0 ? s.slice(d) : "", m = /^\.[a-z0-9_]{1,12}$/.test(end) && REV.exec(s.slice(0, d));
+  return m ? { key: m[1] + "\n" + m[3].replace(PAPER, "") + end, n: +m[2] } : null;
+};
 function newerOf(it) {
   if (!it || !it.id || it.kb || it.doc || it.chat || it.box) return null;
   const p0 = S.byId && S.byId[it.id], posts = (p0 && (S.threads.get(p0.thread) || {}).posts) || [], name = String(it.name).toLowerCase(), pic = kindOf(it.name) === "image";
+  const r0 = pic ? null : revOf(name);   // numbered pictures are often different pictures: for them only the same name counts
+  let same = null, rev = null, top = r0 ? r0.n : 0;
   for (let i = posts.length - 1; i >= 0 && posts[i] !== p0; i--) {
     const p = posts[i]; if (p.ev || !agentish(p.from) || p.id === it.id || !(p.t >= p0.t) || (pic && p.from !== p0.from)) continue;
-    const f = (p.files || []).find(x => String(x.name).toLowerCase() === name); if (f) return { id: p.id, name: f.name, t: p.t };
+    for (const f of p.files || []) {
+      const n = String(f.name).toLowerCase(), r = r0 && n !== name && revOf(n);
+      if (n === name) same = same || { id: p.id, name: f.name, t: p.t };
+      else if (r && r.key === r0.key && r.n > top) { top = r.n; rev = { id: p.id, name: f.name, t: p.t }; }   // the highest number, and its newest copy
+    }
   }
-  return null;
+  return rev || same;
 }
 /** Every copy of this file an agent posted in its conversation, oldest first; [] when there is one. */
 function versionsOf(it) {

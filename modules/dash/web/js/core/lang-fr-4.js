@@ -5,7 +5,8 @@ const pl = (n, one, many) => (n === "1" || n === "0" ? one : many);
 const FST = { "on track": "va bien", "at risk": "à risque", blocked: "bloqué", "needs you": "a besoin de toi", "waiting on others": "attend les autres", paused: "en pause", done: "terminé" };
 const fwas = w => (w === "no longer needs you" ? "n'a plus besoin de toi" : w === "was on track" ? "allait bien avant" : "avant : " + (FST[w.slice(4)] || w.slice(4)));
 // an agent as the subject of a sentence ("The agent", "Agent B", "X's agent"), and a model named in words
-const agS = a => a === "The agent" ? "L'agent" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agent ").replace(/^(.+?)(?:'s|') agent(?=$| )/, "L'agent de « $1 »");
+const agS = a => a === "The agent" ? "L'agent" : a.replace(/^Agent (?=[A-Z]{1,2}$)/, "Agent ").replace(/^(.+?)(?:'s|') agent( [A-Z]{1,2})?(?=$| )/, "L'agent$2 de « $1 »");
+const stS = a => ({ "An agent": "Un agent", "The Hive": "Le Hive", "The warden": "Le gardien" })[a] || agS(a);
 const mdl = m => ({ "the default model": "le modèle par défaut", "its model": "son modèle" })[m] || m;
 export default {
   // the day-2 and day-5 tips and the away line on Chat's home (hive-gtm review fixes, 2026-11-25)
@@ -719,6 +720,10 @@ export default {
     [/^(\S+) is running on (.+)\. Your pick is used from its next run on\.$/, "$1 tourne avec $2. Ton choix s'applique à partir de sa prochaine exécution."],
     [/^Your pick is used from (\S+)'s next run on\. Picking one doesn't start a run\.$/, "Ton choix s'applique à partir de la prochaine exécution de $1. Choisir ne lance rien."],
     [/^(\S+) is running\. A run's effort can't change once it has started\. Your pick is used from the next run on\.$/, "$1 tourne. L'effort d'une exécution ne peut plus changer une fois qu'elle a démarré. Ton choix s'applique à partir de la prochaine exécution."],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stopped with an error$/, (_, a) => `${stS(a)} s'est arrêté sur une erreur`],
+    [/^(.+) asked it$/, (_, a) => `${stS(a)} le lui a demandé`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: process gone$/, (_, a) => `${stS(a)} est bloqué : processus disparu`],
+    [/^((?:The|An) agent|The Hive|The warden|Agent [A-Z]{1,2}|.+?(?:'s|') agent(?: [A-Z]{1,2})?|[\w-]+) stuck: quiet (\S+), hasn't seen (\d+) new posts? for it$/, (_, a, q, n) => `${stS(a)} est bloqué : silencieux ${q}, n'a pas vu ${n} ${pl(n, "nouveau message", "nouveaux messages")} pour lui`],
     [/^(.+?)'s next run uses Claude's default effort(\. Pick one to change it\.)?$/, (_, a, p) => `${agS(a)} utilisera l'effort par défaut de Claude pour sa prochaine exécution${p ? ". Choisis-en un pour le changer." : ""}`],
     [/^(.+?)'s next run uses (\S+) effort(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} utilisera l'effort ${e} pour sa prochaine exécution${p ? ". Choisis-en un pour le changer." : ""}`],
     [/^(.+?) is at (\S+) effort for this run(\. Pick one to change it\.)?$/, (_, a, e, p) => `${agS(a)} est à l'effort ${e} pour cette exécution${p ? ". Choisis-en un pour le changer." : ""}`],

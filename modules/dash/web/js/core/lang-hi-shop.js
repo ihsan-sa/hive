@@ -69,6 +69,7 @@ const SELF = {
   "Via covering": "वाया कवरिंग",
   "Smallest via": "सबसे छोटा वाया",
   "Parts left off": "न लगाए गए पार्ट्स",
+  "Board colour": "बोर्ड का रंग",
   "Product description": "उत्पाद का विवरण",
   "Ships to": "कहाँ भेजा जाएगा",
   "Note to the factory": "फ़ैक्टरी के लिए नोट",

@@ -83,7 +83,7 @@ export default {
   "Click to select, double-click to open": "Klicken zum Auswählen, Doppelklick zum Öffnen",
   "Nothing has happened yet.": "Es ist noch nichts passiert.",
   "Hide spend, hand-offs and links": "Ausgaben, Übergaben und Links ausblenden",
-  "asked it": "hat ihn angefragt",
+  "asked it": "bat darum",
   "Now:": "Jetzt:",
   "in the last hour": "in der letzten Stunde",
   "Work": "Arbeit",

@@ -5,7 +5,7 @@
 import { S } from "../core/store.js";
 import { agentLabel, capFirst } from "../core/model.js";
 import { wordsIn } from "../ui/sidechat.js";
-import { W, LINE, inkBox, picScale, RL, TT, FT, RP, TOP } from "./grammar.js";
+import { W, LINE, inkBox, boardCut, pageCut, picScale, RL, TT, FT, RP, TOP } from "./grammar.js";
 import * as K from "./store.js";
 import { Sheet, inkLayerSvg, liveSheet, sheetTitle, wordsRect, toUnits, focusSheet } from "./sheet.js";
 
@@ -183,7 +183,7 @@ async function fileShot(th, sid, p) {
   if (!sh) return { png: null, h: null, title: "Ink on a file", line: `${line0} (${plural(p.strokes.length, "stroke")}, ink ${sid}; no picture, the file was closed before sending; the points are in ink-${sid}.json, 800 across the page).` };
   const ar = sh.getBoundingClientRect(), k = W / ar.width, H = Math.round(ar.height * k);
   const b = p.strokes.length ? bbox(p.strokes.flatMap(st => st.p)) : { x: 0, y: 0, w: W, h: Math.min(H, 400) };
-  const y0 = Math.max(0, Math.floor(b.y - 80)), y1 = Math.min(H, Math.ceil(b.y + b.h + 80));
+  const [, y0, , y1] = pageCut(b, H);
   const R = { left: ar.left + (b.x - 4) / k, right: ar.left + (b.x + b.w + 4) / k, top: ar.top + (b.y - (verb === "Underlined" ? 34 : 4)) / k, bottom: ar.top + (b.y + b.h + 4) / k };
   const quote = (wordsIn(sh, R).text || "").replace(/\s+/g, " ").trim().slice(0, 300);
   await fontsIn();
@@ -202,9 +202,8 @@ async function boardShot(th, sid, p) {
   await breathe(true);
   const own = K.ownStrokes(th, sid, true), all = own.flatMap(st => st.p);
   const b = all.length ? bbox(all) : { x: 0, y: 0, w: W, h: 400 };
-  const y0 = Math.max(0, Math.floor(b.y - 40)), y1 = Math.ceil(b.y + b.h + 40), H = y1 + 10;
   // the board runs past 0..800 (agents write at x -600): the picture widens to the person's ink rather than cutting it off
-  const x0 = Math.min(0, Math.floor(b.x - 40)), x1 = Math.max(W, Math.ceil(b.x + b.w + 40));
+  const [x0, y0, x1, y1] = boardCut(b), H = y1 + 10;
   const wrap = document.createElement("div");
   wrap.setAttribute("data-theme", "light");
   wrap.style.cssText = `color-scheme:light;position:fixed;left:0;top:0;width:${W}px;height:${H}px;opacity:0;pointer-events:none`;
