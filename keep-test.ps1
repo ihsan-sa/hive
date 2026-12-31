@@ -20,8 +20,7 @@ function All-Off {
   Write-Host "off: up=$(Up) keepers=$((Keepers).Count)"
 }
 Head 'install'
-$live = irm https://hivelab.ca/install.ps1; $site = [regex]::Match($live, "(?m)^\s*\$site = '([^']*)'").Groups[1].Value; Write-Host "site: $site"
-$cand = (Get-Content -Raw -Encoding UTF8 cand.ps1) -replace "(?m)^(\s*)\$site = '[^']*'", "`$1`$site = '$site'"
+$cand = Get-Content -Raw -Encoding UTF8 cand.ps1
 Set-Content -Encoding UTF8 "$env:RUNNER_TEMP\inst.ps1" $cand
 & cmd.exe /c "powershell -NoProfile -ExecutionPolicy Bypass -File `"$env:RUNNER_TEMP\inst.ps1`" > `"$env:RUNNER_TEMP\inst.txt`" 2>&1"
 Get-Content "$env:RUNNER_TEMP\inst.txt" | Select-Object -Last 10 | ForEach-Object { "$_" -replace 'login#.*', 'login#...' } | Out-Host
@@ -54,7 +53,7 @@ Watch-Hive '7 script files refused' 60
 Remove-Item -Recurse 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell'
 Head 'removed'
 All-Off; & explorer.exe $lnk; Start-Sleep 20; Write-Host "up: $(Up)"
-Set-Content "$env:RUNNER_TEMP\rm.ps1" (irm https://hivelab.ca/remove.ps1)
+Set-Content "$env:RUNNER_TEMP\rm.ps1" (Get-Content -Raw -Encoding UTF8 rm.ps1)
 $env:HIVE_KEEP = 'none'; & cmd.exe /c "echo delete| powershell -NoProfile -ExecutionPolicy Bypass -File `"$env:RUNNER_TEMP\rm.ps1`" 2>&1" | Select-Object -Last 4 | Out-Host
 Start-Sleep 75
 Write-Host "RESULT 8 removed | in WSL: $(& wsl.exe -l -q 2>$null) | keepers left: $((Keepers).Count) | folder there: $(Test-Path "$env:LOCALAPPDATA\Hive")"
