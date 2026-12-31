@@ -3,6 +3,7 @@
 const SELF = {
   "Blocked on you": "Dipende da te",
   "blocked on you": "dipende da te",
+  "your turn": "tocca a te",
   "Search what is blocked on you": "Cerca in ciò che dipende da te",
   "Search this list": "Cerca in questo elenco",
   "Your thoughts wanted": "Serve il tuo parere",

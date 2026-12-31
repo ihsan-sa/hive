@@ -35,6 +35,11 @@ function nextHeight(st, f, px, vh) {
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'";
 /** What goes in front of any page this app frames by hand: no network, nothing from elsewhere. */
 export const SEAL = `<meta http-equiv="Content-Security-Policy" content="${CSP}">`;
+// A page whose box has id="name" (or "status") says name.value, and gets the window's own name, a plain text, so its Add button threw:
+// 3 of 6 plant lists (everyday E555). With the window's own two gone, the word finds the box. Nothing here reads them.
+export const NAMES_FREE = `<script>delete window.name;delete window.status;<\/script>`;
+// The one thing a page may ask the browser for, beside its sandbox: keep the screen on while its timer runs. The clipboard stays off: with it a page could change what you copied without a press.
+export const ALLOW = "screen-wake-lock *";   // the star: Safari and Firefox count a sealed frame as nobody's, and refuse it without
 const HELPER = `<script>(()=>{const up=m=>parent.postMessage(Object.assign({hive:1},m),"*");`
   + `const fit=()=>{const d=document.documentElement,s=d.style;s.zoom="";const w=d.scrollWidth,v=d.clientWidth;`
   + `if(v>0&&w>v+1)s.zoom=Math.max(.4,v/w).toFixed(3)};`
@@ -187,24 +192,24 @@ function kit(scheme) {
     + `(${fitTheme})(cs,()=>cs==="dark"||(cs!=="light"&&q.matches),()=>used);})();<\/script>`
     + `<script>window.hive&&(${kitDraw})();<\/script>`;
 }
-const docOf = (code, dark, key) => `<!doctype html><meta charset="utf-8">${SEAL}`
+const docOf = (code, dark, key) => `<!doctype html><meta charset="utf-8">${SEAL}${NAMES_FREE}`
   + `<style>html{color-scheme:${dark ? "dark" : "light"}}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>${HELPER}${STILL}${keepScript(key) || looseScript(code)}${kit(dark ? "dark" : "light")}${code}`;
 
 // A page in a tab of its own: a small wrapper page from this tab (a blob: address) holding the same sandboxed frame, so the page
 // still runs with no origin and no network. It isn't told the dash's theme or asked for its height: it follows the system, like any page.
 const TABS = new Map();
 const esc = s => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-export const tabPage = (code, keep = "") => `<!doctype html><meta charset="utf-8">${SEAL}<script>window.hive={params(){}};<\/script>${keep || looseScript(code)}${kit("light dark")}${code}`;
+export const tabPage = (code, keep = "") => `<!doctype html><meta charset="utf-8">${SEAL}${NAMES_FREE}<script>window.hive={params(){}};<\/script>${keep || looseScript(code)}${kit("light dark")}${code}`;
 export function tabDoc(code, title) {
   const inner = tabPage(code);
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title || inner.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "Interactive page")}</title>`
     + `<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style></head>`
-    + `<body><iframe sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" allow="" srcdoc="${esc(inner)}"></iframe></body></html>`;
+    + `<body><iframe sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" allow="${ALLOW}" srcdoc="${esc(inner)}"></iframe></body></html>`;
 }
 // E376: the page as it goes behind a share link of its own (ui/share.js sharePageDialog): as in a tab of its own, minus the seal, which
 // the dash puts on (share.page) along with the link page's own CSP. It follows the reader's system theme.
 export const shareDoc = code => `<!doctype html><meta charset="utf-8"><style>html{color-scheme:light dark}body{margin:12px;font:14px/1.5 system-ui,sans-serif}</style>`
-  + `<script>window.hive={params(){}};<\/script>${looseScript(code)}${kit("light dark")}${code}`;
+  + `${NAMES_FREE}<script>window.hive={params(){}};<\/script>${looseScript(code)}${kit("light dark")}${code}`;
 function sharePage(code, title, th) {
   const t = title || code.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "";   // a titled block is the same page across its versions (same title=); an untitled one has no src
   import("../ui/share.js").then(m => m.sharePageDialog({ html: shareDoc(code), title: t, thread: th || "", src: t.trim() ? "block:" + t.trim() : "" }));
@@ -346,7 +351,7 @@ function drawArtifact(code, title, st, box, ver) {
     // Set before srcdoc and before it joins the page, so it never runs unsandboxed.
     frame.setAttribute("sandbox", "allow-scripts allow-forms");
     frame.setAttribute("referrerpolicy", "no-referrer");
-    frame.setAttribute("allow", "");
+    frame.setAttribute("allow", ALLOW);
     frame.title = title || tr("Interactive page");
     const dark = isDark();
     frame.style.colorScheme = dark ? "dark" : "light";

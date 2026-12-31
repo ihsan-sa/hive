@@ -297,7 +297,7 @@ const startMarks = text => text.split("`").map((s, i) => (i % 2 ? s : s.replace(
 export function scrub(text, ref = null) {
   return hereTimes(noAskIds(startMarks(String(text || ""))
     .replace(STEP_LEAD, (m, c) => c.toUpperCase()).replace(STEP_BRACKET, "")
-    .replace(/\s*\((?:post\s+)?[0-9a-f]{12}\)/g, "")
+    .replace(/\s*\((?:(?:post|thread|chat|conversation)\s+)?[0-9a-f]{12}\)/g, "")
     .replace(/(?:\b(?:in|from|see|at)\s+)?\bpost\s+[0-9a-f]{12}\b/gi, "")
     .replace(/(^|[\s(:,])(?:(?:on|in|from|at|see|by)\s+)?[0-9a-f]{12}\b/g, "$1"))
     .replace(/\(\s*[,;]?\s*\)/g, "").replace(/\(\s*[,;]\s*/g, "(").replace(/\s+([,.;:)])/g, "$1").replace(/([,;:])\s*([.,;:])/g, "$2").replace(/[:,;]\s*$/, "").replace(/\s{2,}/g, " ").trim(), ref);

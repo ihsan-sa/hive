@@ -3,6 +3,7 @@
 const SELF = {
   "Blocked on you": "Terhambat menunggu Anda",
   "blocked on you": "terhambat menunggu Anda",
+  "your turn": "giliran Anda",
   "Search what is blocked on you": "Cari yang terhambat menunggu Anda",
   "Search this list": "Cari di daftar ini",
   "Your thoughts wanted": "Pendapat Anda diminta",
