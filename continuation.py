@@ -969,26 +969,67 @@ def ci_run(line):
     repos = list(dict.fromkeys(named + [r for r, _ in seen.most_common(4)]))
     return {"id": m.group(1), "repos": repos[:5]} if repos else None
 
-CI_WAIT = re.compile(r"\b(?:once|when|after|until)\s+(?:the\s+|its\s+)?(?:PR\s*#?(\d+)(?:['’]s)?\s+)?(?:CI\b|checks?\b|merges?\b|is merged\b|(?:goes|is) green\b)", re.I)
+PR_NUMS = r"(?:\bPRs?\s*#?|(?<![\w/])#)\d+(?:['’]s)?(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*[&+]\s*)(?:PRs?\s*#?|#)?\d+(?:['’]s)?\b(?!\s*[a-z]*\s*checks?\b))*"   # "PR 2055", "#738", "PRs 2012 and 2013", "PR 2002 and PR 2004"
+CI_WAIT = re.compile(r"(?<!\bmerged )\b(?:once|when|after|until|as soon as)\s+(?:the\s+|its\s+|their\s+)?(?:(" + PR_NUMS + r")\s+)?(?:CI\b|checks?\b|merges?\b|(?:is|are) merged\b|(?:goes|go|is|are) green\b)", re.I)   # "fix #1580, merged when CI is green" says how the work ends, not what it waits for
 PULL = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
-def pr_ci(line, text=""):
-    """The pull request a Next waits on, as {"id": "pr<N>", "pr", "repos"}, or None, when the step itself waits on CI or a merge ("once CI is green",
-    "once PR 1965 merges", "when CI ends") and names no run id. The PR is the one the line numbers, else the only pull URL in its post; the repo comes
-    from a pull URL or `-R` in the line or the post, never from the board's tail (a PR number fits any repo). adfbe 12-19 12191316853a ended "Next: once
-    CI is green, merge ..." with PR 1981 in the post and was woken 3 min later to find CI still running, graded nothing; 4 such lines 11-30..12-19."""
+REPO_AT_WORK = re.compile(r"github\.com/([\w.-]+/[\w.-]+?)/(?:pull|issues|actions|commit)/|\bgh [^\n`]*?(?:-R|--repo) ([\w.-]+/[\w.-]+)")
+PR_REPOS, PR_MOST = 4, 3   # repos tried for a PR whose post names none, and PRs read for one step
+def allowed(repo):
+    """False for a repo of a GitHub org this computer may not touch, or when that can't be read (bin/cc-github-deny)."""
+    from cloud import DENY   # the lists, the box's and this account's; read only when a repo has to be guessed
+    for f in DENY:
+        try:
+            if not f.exists(): continue
+            r = subprocess.run([str(Path(__file__).resolve().parent / "bin/cc-github-deny"), "check", f"https://github.com/{repo}"], env={**os.environ, "CC_GITHUB_DENY": str(f)}, capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError): return False
+        if r.returncode != 0: return False
+    return True
+
+def likely_repos(name, thread):
+    """The repos a PR number with no repo is looked up in: the ones the agent's own last 40 posts work in, then its thread's last 40, then the most named in
+    the board's tail. The first two are read from the whole board: a45c6 last linked its repo further back than the tail (122321046ce0)."""
+    own, near, rest = [], [], Counter()
+    marks = [json.dumps(str(w)).encode() for w in (name, thread) if w]
+    try:
+        with BOARD.open("rb") as fh:
+            tail = max(0, os.fstat(fh.fileno()).st_size - TAIL); at = 0
+            for ln in fh:
+                at += len(ln)
+                if at <= tail and not any(w in ln for w in marks): continue
+                got = {(a or b).rstrip(".") for a, b in REPO_AT_WORK.findall(ln.decode(errors="replace"))}
+                if not got and not any(w in ln for w in marks): continue
+                try: p = json.loads(ln)
+                except ValueError: continue
+                if p.get("from") == name: own.append(got)
+                elif thread and p.get("thread") == thread: near.append(got)
+                elif at > tail: rest.update(got)
+    except OSError: return []
+    out = []
+    for r in dict.fromkeys(r for c in (Counter(r for g in own[-40:] for r in g), Counter(r for g in near[-40:] for r in g), rest) for r, _ in c.most_common(PR_REPOS)):
+        if len(out) < PR_REPOS and allowed(r): out.append(r)
+    return out
+
+def pr_ci(line, text="", guess=None):
+    """The pull request a Next waits on, as {"id": "pr<N>-<repo>", "pr", "repos"} ("prs" too when it names several), or None, when the step itself waits on
+    CI or a merge ("once CI is green", "once PR 1965 merges", "merge #738 when CI is green") and names no run id. The PRs are the ones the step numbers, else
+    the only pull URL in its post; the repo comes from a pull URL or `-R` in the line or the post, else from guess() (likely_repos). A PR number fits any
+    repo, so a guess holds nothing by itself: ci_pending holds only while a PR of that number is open there with a check still running.
+    adfbe 12-19 12191316853a ended "Next: once CI is green, merge ..." with PR 1981 in the post and was woken 3 min later to find CI still running, graded
+    nothing. The hold then missed adfbe 12210252600f, a74d5 122208246150 and a45c6 122321046ce0, which name PRs and no repo (aeeca 12-31)."""
     step = re.split(r"\bcheck:", line or "", maxsplit=1, flags=re.I)[0]
     if not (m := CI_WAIT.search(step)): return None
     both = f"{line}\n{text or ''}"
     pulls = list(dict.fromkeys(PULL.findall(both)))
-    n = m.group(1)
-    if not n and re.search(r"\bits\s", m.group(0), re.I): n = (re.findall(r"\bPR\s*#?(\d+)", step[:m.start()], re.I) or [None])[-1]   # "merge PR 2055 once its CI finishes" (a74d5 122208246150)
-    if n:
-        repos = [r for r, k in pulls if k == n] or list(dict.fromkeys(CI_REPO.findall(both)))
-    else:
-        if len({k for _, k in pulls}) != 1: return None
-        n = pulls[0][1]; repos = [r for r, _ in pulls]
-    repos = [r for r in repos if not r.endswith(".git")][:3]
-    return {"id": f"pr{n}-{repos[0]}", "pr": n, "repos": repos} if repos else None
+    urls = list(dict.fromkeys(k for _, k in pulls))
+    named = m.group(1) or (re.findall(PR_NUMS, step[:m.start()], re.I) or [""])[-1]
+    if not named and (after := re.match(r"[^.;]*?(" + PR_NUMS + ")", step[m.end():], re.I)): named = after.group(1)   # "once CI is green, merge #738", "when CI ends, hand #647 to a732a"
+    ns = list(dict.fromkeys(re.findall(r"\d+", named)))[:PR_MOST]
+    if len(urls) == 1 and urls[0] not in ns and not re.search(r"\bPR", named, re.I): ns = urls   # a bare #N beside the post's one PR is an issue it closes
+    if not ns: return None
+    repos = list(dict.fromkeys(r for r, k in pulls if k in ns)) or list(dict.fromkeys(CI_REPO.findall(both)))
+    repos = [r for r in repos if not r.endswith(".git")][:3] or list(guess() if guess else [])
+    if not repos: return None
+    return {"id": f"pr{'+'.join(ns)}-{repos[0]}", "pr": ns[0], "repos": repos, **({"prs": ns} if len(ns) > 1 else {})}
 
 def _pr_status(repo, n):
     """`completed` when the PR is no longer open or every check on it has completed, else `pending`; None if gh can't read it."""
@@ -999,24 +1040,30 @@ def _pr_status(repo, n):
     state, _, left = out.stdout.strip().partition("\t")
     return "pending" if state == "OPEN" and left.strip() not in ("", "0") else "completed"
 
-def ci_pending(ci, t=None):
+def ci_pending(ci, t=None, since=0):
     """True while the run is not `completed`. Its status is cached in DIR/ci/<id>.json and read again at most every CI_EVERY s; the repo found is kept.
+    A status read before `since` (when the step was written) is not used: a PR that was green once runs its checks again after a push.
+    A step on several PRs waits for all of them; every repo is asked at first, then only those where a PR was pending.
     A run no candidate repo knows, or any gh error, is not pending: a wrong hold costs more than one early hop."""
     t = t or now().timestamp()
     f = DIR / "ci" / f"{safe(ci.get('id'))}.json"
     try: c = json.loads(f.read_text())
     except (OSError, ValueError): c = {}
+    if (c.get("at") or 0) < since: c = {}
     if c.get("status") == "completed" or c.get("repo") == "": return False
     if t - (c.get("at") or 0) < CI_EVERY: return True
-    for repo in ([c["repo"]] if c.get("repo") else ci.get("repos") or []):
-        if ci.get("pr"):
-            if (got := _pr_status(repo, ci["pr"])): c = {"repo": repo, "status": got, "at": t}; break
-            continue
-        try: out = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{ci['id']}", "--jq", ".status"], capture_output=True, text=True, timeout=20)
-        except (OSError, subprocess.SubprocessError): return False
-        if out.returncode == 0 and out.stdout.strip():
-            c = {"repo": repo, "status": out.stdout.strip(), "at": t}; break
-    else: c = {"repo": "", "status": "", "at": t}
+    if ci.get("pr"):
+        ask = c.get("on") or [[r, n] for n in ci.get("prs") or [ci["pr"]] for r in ([c["repo"]] if c.get("repo") else ci.get("repos") or [])]
+        got = [(r, n, st) for r, n in ask if (st := _pr_status(r, n))]
+        on = [[r, n] for r, n, st in got if st == "pending"]
+        c = {"repo": (on or got or [("",)])[0][0], "status": "pending" if on else "completed" if got else "", "at": t, **({"on": on} if on else {})}
+    else:
+        for repo in ([c["repo"]] if c.get("repo") else ci.get("repos") or []):
+            try: out = subprocess.run(["gh", "api", f"repos/{repo}/actions/runs/{ci['id']}", "--jq", ".status"], capture_output=True, text=True, timeout=20)
+            except (OSError, subprocess.SubprocessError): return False
+            if out.returncode == 0 and out.stdout.strip():
+                c = {"repo": repo, "status": out.stdout.strip(), "at": t}; break
+        else: c = {"repo": "", "status": "", "at": t}
     try: f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(c))
     except OSError: pass
     return bool(c["repo"]) and c["status"] != "completed"
@@ -1143,7 +1190,7 @@ def _on_run_end(r, c, st, alive):
     if (nb := not_before(got["line"]) or rung_gate(r.get("thread"), got["line"]) or job_eta(got["line"])): intent["not_before"] = nb   # a dated step waits for its date in enqueue rather than waking an agent that can only say it isn't due
     if jl and hold_job_len(c) and jl > (intent.get("not_before") or 0): intent["not_before"] = jl   # a carried-on hop waits for the job its post left running (R111c)
     if (wf := job_marker(got["line"]) or helper_file(r, got["line"])): intent["wait_file"] = wf   # a step on a running job waits for its finished marker (JOB_CAP at most)
-    if (ci := ci_run(got["line"]) or pr_ci(got["line"], next((str(p.get("text", "")) for p in tail_posts(got["post"]) if p.get("id") == got["post"]), ""))): intent["wait_ci"] = ci   # a step on a GitHub Actions run, or on a PR's CI or merge, waits until it completes (CI_CAP at most)
+    if (ci := ci_run(got["line"]) or pr_ci(got["line"], next((str(p.get("text", "")) for p in tail_posts(got["post"]) if p.get("id") == got["post"]), ""), lambda: likely_repos(r.get("name"), r.get("thread")))): intent["wait_ci"] = ci   # a step on a GitHub Actions run, or on a PR's CI or merge, waits until it completes (CI_CAP at most)
     if (wg := when_gate(got["line"]) or G.unit_gate(got["line"]) or named_gate(r.get("thread"), got["line"])): intent["wait_when"] = wg   # a step gated on its own `when:` check, or on its rung's, waits until it exits 0 (WHEN_CAP at most)
     why = check(intent, st, c, alive)
     if not why and queued(st, r.get("name")): intent["after_queued"] = True   # held until that wake has run, then checked again (L183c)
@@ -1227,7 +1274,7 @@ def enqueue(st, c, alive, stays_on, saved=lambda: None):
         if mark.exists():   # looked for only once its time has come: most intents wait for a date
             used(f, text); continue
         if k.get("wait_file") and not Path(k["wait_file"]).exists() and now().timestamp() < (k.get("since") or 0) + JOB_CAP: continue
-        if k.get("wait_ci") and now().timestamp() < (k.get("since") or 0) + CI_CAP and ci_pending(k["wait_ci"]): continue
+        if k.get("wait_ci") and now().timestamp() < (k.get("since") or 0) + CI_CAP and ci_pending(k["wait_ci"], since=k.get("since") or 0): continue
         if k.get("wait_when") and now().timestamp() < (k.get("since") or 0) + WHEN_CAP and not G.when_ok(k["wait_when"]): continue
         if HEAVY and now().timestamp() < (k.get("since") or 0) + HEAVY_CAP and HEAVY(k["name"]): continue
         if k.get("after_queued") and now().timestamp() < (k.get("since") or 0) + QUEUED_CAP and queued(st, k["name"]): continue

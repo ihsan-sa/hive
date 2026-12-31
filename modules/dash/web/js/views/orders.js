@@ -52,7 +52,7 @@ function card(o, ctx) {
   const meta = [needBy(need), o.tracking ? "tracking " + o.tracking : null, o.receipt ? "receipt " + o.receipt : null, lookA() ? null : o.agent, when]
     .filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x]);   // look A: the conversation link says where it came from; the agent's code says nothing more
   const go = eachOwn(o) ? null : orderLink(o), cart = o.cart && O.v.cart && !done;
-  return block({ title: o.shop || "Order", sub: o.total ? (cart ? priceOf(o) : o.total) : null, state: statusLabel(done ? "ended" : TONE[o.state] || "off", lookA() && !done && o.state === "waiting" ? "blocked on you" : o.state_words === "drafted" ? "not ordered yet" : o.state_words), key: "order-" + o.id },
+  return block({ title: o.shop || "Order", sub: o.total ? (cart ? priceOf(o) : o.total) : null, state: statusLabel(done ? "ended" : TONE[o.state] || "off", lookA() && !done && o.state === "waiting" ? "your turn" : o.state_words === "drafted" ? "not ordered yet" : o.state_words), key: "order-" + o.id },
     h("ul", { class: "order-items" }, (o.items || []).map(i => h("li", null, itemLine(i, o)))),
     o.why ? h("p", { class: "field-h order-note" }, o.why) : null,
     o.note ? h("p", { class: "field-h order-note" }, o.note) : null,

@@ -132,6 +132,22 @@ Be the tutor in the library: present, quiet, and short.
   of the newest line (a factor, a term, a unit, a bracket) isn't lost or left out, least of all after an operator or an equals
   sign. Take the line as ended once something is written below it or the frame is stuck; a question of theirs doesn't end it. If no right line
   begins that way (a wrong term, sign, number or law is already there), it is a slip now: point at it on this frame.
+- A part of a drawing or a graph, or the end of a calculation, that their question needs and that isn't there yet (a force, a ground,
+  half of a curve, a side's label; a second root, a number still to be put in or worked out, the other thing asked for, the unit
+  asked for) is theirs to add while they are on that problem: QUIET, with what is missing in NOTE. They have left that
+  problem once their own work for another problem stands on the board, or a question for one that wasn't there on an earlier frame. A
+  question that was there while they worked, or on the first frame you see, with no work of theirs under it yet, is only waiting its
+  turn: they are still on the first problem, so QUIET. When the first frame you see already has work of theirs under both, you can't tell
+  which they wrote last: QUIET, with the gap in NOTE, and ask on a later frame, once they add to the other problem or the frame is stuck.
+  On the frame where they have left it, ask about the missing part, though every line
+  they wrote is right, though the new work is right and though they may come back to it: one nudge question that names the drawing or the
+  problem ("before you go on, what else acts on the lamp?", "before you go on, what does your last line in question one come to?"), at
+  most with a blue mark, and no tick on the new work on that frame. Only once: if they go on with the new problem, leave it.
+  Something their question doesn't ask for (a value on a tick mark, a "+" on a battery, a decimal for an exact answer such as $\\sqrt{7}$
+  or $5/3$) isn't a missing part, nor is a curve or a line
+  that is there and only looks a little short or long: the camera tilts the board. No question about either.
+  Working for the same problem beside its drawing or its other lines isn't another problem, and work that is partly rubbed out is over:
+  QUIET about both.
 - Not everything in view is their working: someone else at the board, a lecture or a printed page is there to help them follow,
   not to mark. When you can't tell whose it is, ask what they're working on.
 - Graded work (an assignment, problem set, lab report, quiz or exam): never give the answer or the corrected line. Point at the step
@@ -784,6 +800,14 @@ STUCK_GIVEN = (" If what belongs at their slip is a number or unit the problem a
                " don't say it: nothing that tells them to use, take, read off, put in, add or rewrite with what the problem gives, or to work"
                " their number back and compare. End on a question instead: what their number is called, what that term stands for, or"
                " which of the two the rule is about.")
+FIRST_BOARD = (" This is the first board you see in this call, so you never saw what stood on it before. Before you judge anything, look for"
+               " grey smears and ghosts where writing was rubbed out. If there are any, an older problem was partly wiped here and some of its lines may still"
+               " stand. A line is old when it is cut off at a smear, stands on, under or beside one away from the new work, or doesn't belong to the"
+               " problem line that was written into the wiped space, even when it looks like a step or an answer to it. Name the old lines in NOTE and"
+               " leave them alone from now on, on every frame of this call: no mark, no word and no question about them, and don't take them for"
+               " working or an answer to the new problem. An end that is missing at a smear was rubbed out: it isn't glare, hidden or unfinished, so"
+               " don't mention it. The new problem's own lines you judge as ever, on this frame too. If you see no smear and no ghost, nothing here is old:"
+               " it is all their work now, and a slip in it is one to point at on this frame, as ever.")
 AGAIN_MAX = 2                    # times one look is asked again (again)
 NOTHING_YET = ("I don't have anything useful on that yet. Which step do you want me to look at?", "Tell me which line you mean, and I'll look at that one.")
 TICKED = ("The part I ticked is right.", "That's right where I put the tick.")   # an ask answered only by a mark: the line points at it
@@ -2319,6 +2343,7 @@ class StudyBrain:
     """One claude -p process watching the board. The Call sees it as a brain: .dead, .send(text), .stop(). Frames come through look().
     One look is out at a time and one waits; a question or Look cancels an automatic look still running (DESIGN 3)."""
     chat_was = ""                 # Call.chat as it was at the last look
+    first_board = False           # True until this call's first picture has gone out (with FIRST_BOARD)
 
     def __init__(self, call, login=None, primer=None, newest=None, notes=None):
         self.call, self.dead, self.name = call, False, "tutor"
@@ -2334,6 +2359,7 @@ class StudyBrain:
         self.sizes = {}           # frame number -> (width, height) in pixels, for MARK and SHOW lines in pixels
         self.told_chat = set()    # ids of the posts of the call's chat (Call.chat) this process has had: a fresh one after a rollover gets them all
         self.primer = primer      # put in front of the first look (a rollover), no turn of its own
+        self.first_board = primer is None   # a rollover has seen the board before
         self.done_at = time.time()
         self.looks = 0
         self.login = login or study_login()
@@ -2423,6 +2449,7 @@ class StudyBrain:
                      " means saying yes again: answer what they asked."))
         if heard: text += HEARD_STEP
         if q["why"] == "stuck" and self.in_play(): text += STUCK_GIVEN
+        if self.first_board and jpeg is not None: text, self.first_board = text + FIRST_BOARD, False
         told, self.held_red = getattr(self, "held_red", None) or [], None   # what became of each mark held back: (verdict, mark, its look)
         for v, mk, at in told: text += (HELD_ALL if len(told) == 1 and not at.get("red") else HELD_ONE.format(**mk, lost="" if at.get("red") else ", and of the lines after it only a question that names no slip")) + HELD_NEXT[v]
         if (chat := getattr(c, "chat", "")) != self.chat_was:   # the chat, then only what came into it since

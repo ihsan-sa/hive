@@ -10,6 +10,7 @@ import { simpleOn, hiveName } from "../core/simple.js";
 import { jobNotice, isScript, isAgent, isWarden, isRunning, summing, inConversation, parkedCarry, capFirst, agentLabel, displayText, typedText, editNote, chatText, savedFacts, plainFact, postSource, btwParent, btwText, asksQuestion, labelCodes, threadState, threadChildren, threadTitle } from "../core/model.js";
 import { focusById, focusName } from "../core/foci.js";
 import { clock, stamp, now, short, mdPlain, fenceWords, ago, DAY, MIN, fix, int } from "../core/format.js";
+import { hereTimes } from "../core/localtime.js";
 import { markdown, mdCut, filesNamed, mdStream, mdRules, cutNotes } from "./markdown.js";
 import { artifactSeries, collectPages, inChat } from "../rich/artifact.js";
 import { agentRef, threadRef, agentAvatar } from "./refs.js";
@@ -294,7 +295,9 @@ const LONG = 2400, HEAD = 900, TAIL = 700, OPEN = new Set(), READ = new Set();
 export const keepWhole = id => { OPEN.add(id); READ.add(id); };
 // A chart, plot, table or drawing fence shows as one picture, so its source doesn't count toward the length that folds a post (E181).
 const DRAWN = /^([ \t]*(`{3,}|~{3,})[ \t]*(?:chart|plot|csv|svg|mermaid)\b[^\n]*\n)[\s\S]*?(^[ \t]*\2[`~]*[ \t]*$)/gim;
-const readLen = t => t.replace(DRAWN, "$1$3").length;
+// So does a link's address: only its words are read (a post with a 4,047 character "open a pull request" link folded, ade76 12-31).
+const LINKED = /(\[[^\]\n]+\])\([^\s)]+(?:\s+"[^"]*")?\)/g, ADDRESS = /!?\[[^\]\n]+\]\([^\s)]+(?:\s+"[^"]*")?\)|https?:\/\/[^\s<>]+/g;
+const readLen = t => t.replace(DRAWN, "$1$3").replace(LINKED, "$1").length;
 /** Split into blocks at blank lines outside code fences. */
 function blocks(t) {
   const out = []; let cur = [], fence = false;
@@ -330,8 +333,9 @@ function cut(t) {
   const a2 = nth(20, false), z2 = nth(12, true);   // short lines: keep about 20 at the top and 12 at the end, not 900 characters of them
   if (a2 > 0 && a2 < a) a = a2;
   if (z2 > z) z = z2;
-  if (z - a < LONG / 4) return null;
-  const mid = t.slice(a, z);
+  // never inside a link: half of one shows its raw address, and opens a cut-off one. The part that shows takes the whole link.
+  for (const m of t.matchAll(ADDRESS)) { const b = m.index, e = b + m[0].length; if (a > b && a < e) a = e; if (z > b && z < e) z = b; }
+  const mid = t.slice(a, z); if (z <= a || readLen(mid) < LONG / 4) return null;
   return { head: t.slice(0, a), tail: t.slice(z).replace(/^\s+/, ""), lines: mid.split("\n").filter(l => l.trim()).length, words: mid.split(/\s+/).filter(Boolean).length, chars: mid.length };
 }
 
@@ -543,7 +547,7 @@ export function tagChips(p) {
 /** A message as one plain line, for a strip that points at it: no quote marks, no fence, an approval as its action. */
 export function plainOf(q) {
   const line = wordAsked(q);
-  let t = displayText(shownAs(q)).replace(/^\s*>+ ?/gm, "").replace(/```(\w*)[^\n]*\n[\s\S]*?```/g, (m, k) => (k === "choose" ? "" : m));
+  let t = hereTimes(displayText(shownAs(q)), q.t).replace(/^\s*>+ ?/gm, "").replace(/```(\w*)[^\n]*\n[\s\S]*?```/g, (m, k) => (k === "choose" ? "" : m));
   if (line) t = t.replace("`" + line + "`", actionOf(line));
   return mdPlain(t).replace(/\s+/g, " ").trim() || (/```choose/.test(q.text || "") ? tr("Questions") : "");
 }
@@ -562,7 +566,7 @@ export function shownAs(p) {
 function quote(p, words = "") {
   const q = S.byId[p.reply_to];
   return h("button", { type: "button", class: "msg-q", title: q ? "Go to the message this answers" : `Answers post ${p.reply_to}, not loaded here`, onclick: () => jumper && jumper(p.reply_to) },
-    lookA() ? null : icon("reply"), h("b", null, q ? who(q.from) : "An earlier message"), h("span", { dir: "auto" }, words ? lit(short(words, 280)) : q ? theirs(q, short(plainOf(q), 140)) : lookA() ? null : p.reply_to));
+    lookA() ? null : icon("reply"), h("b", null, q ? who(q.from) : "An earlier message"), h("span", { dir: "auto" }, words ? lit(short(hereTimes(words, p.t), 280)) : q ? theirs(q, short(plainOf(q), 140)) : lookA() ? null : p.reply_to));
 }
 
 // Copy the message's text. The tick shows for a moment, then the icon comes back.
@@ -1184,7 +1188,7 @@ function devMessage(p, opts) {
 /** The words a message on its way is about ("Ask about this"), drawn as the reply line is: the box let go of its quote when it was sent, and a
  *  message that didn't go must still say what it asks about (12232044334c). */
 function quoted(it) {
-  const q = it.quote, words = q ? short(mdPlain(inConversation(it.th, () => labelCodes(String(q.text || "")))), 140) : "";
+  const q = it.quote, words = q ? short(mdPlain(hereTimes(inConversation(it.th, () => labelCodes(String(q.text || ""))))), 140) : "";
   return words ? h("div", { class: "msg-q", "data-static": "" }, lookA() ? null : icon("reply"), q.who ? h("b", null, inConversation(it.th, () => labelCodes(q.who))) : null, h("span", { dir: "auto" }, lit(words))) : null;
 }
 /** A message on its way: {lid, text, files:[File], url per image, state: sending|sent|failed, err}. actions: {retry, edit, discard}
@@ -1254,7 +1258,7 @@ export function helperResults(th, t, done) {
 }
 function helperResultRow(k, r) {
   const task = capFirst(String(threadTitle(k.name) || k.name));
-  const line = mdPlain(displayText(r)).replace(/^(?:\s*@[\w.-]+[,:]?\s+)+/, "").split(/\n/).map(x => x.trim()).find(Boolean) || "";
+  const line = mdPlain(hereTimes(displayText(r), r.t)).replace(/^(?:\s*@[\w.-]+[,:]?\s+)+/, "").split(/\n/).map(x => x.trim()).find(Boolean) || "";
   return h("p", { class: "cm-helper-res", "data-key": "helper-res:" + k.name + ":" + r.id, "data-th": k.name, role: "note" },
     icon("check"),
     h("span", { class: "cm-helper-res-t" }, h("b", null, lit(task.length > 50 ? short(task, 50) : task), " (helper):"), " ", lit(short(line.replace(/\s+/g, " "), 140))),

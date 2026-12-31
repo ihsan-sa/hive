@@ -532,6 +532,17 @@ def _commit(tree, sha, kind=FILES):
 # What git said of each copy's files and commits, and the ids worked out for files saved since, are on disk too: without them the first read after a restart asked
 # git 270 times in a project with 138 copies (18 s on a busy machine). An index and a file count only with the size and times they had, and a commit never changes.
 SEEN, _SEEN = KEEP / "seen", {}
+MAKES = (Path(__file__), ("SPAR", "_ours", "_index", "_commit", "_seen_of", "_recall")), (Path(D.__file__), ("_blob_id",))   # all that decides what is in them. Name here what you add
+
+
+def _text(f, names):
+    """What these functions and constants of a Python file say; the whole file when one isn't found."""
+    s = f.read_text(encoding="utf-8"); found = [re.search(rf"^(?:def {n}\(|{n} = ).*\n(?:[ \t].*\n|\n(?=[ \t\n]*[ \t]))*", s, re.M) for n in names]
+    return "".join(m[0] for m in found) if all(found) else s
+
+
+# Not the hash of the whole file, as for the lists (_CODE): any update of it then made the first read of each project start from nothing, and the biggest page failed after 20 s.
+_FACTS = hashlib.sha256("".join(_text(*m) for m in MAKES).encode()).hexdigest()[:16]
 
 
 def _seen_of(fam, kind, heads):
@@ -539,17 +550,17 @@ def _seen_of(fam, kind, heads):
     roots = tuple(f"{t}/" for t in fam["trees"].values())
     with _L: idx = {str(t): kind.idx[t] for t in fam["trees"].values() if t in kind.idx}; heads = {h: kind.tree[h] for h in heads if h in kind.tree}
     with D._L: ids = [[*k, b] for k, b in D._BLOB.items() if k[0].startswith(roots) and _ours(k[0], kind)]
-    return {"code": _CODE, "idx": idx, "commits": heads, "ids": ids}, (sorted((t, v[0]) for t, v in idx.items()), sorted(heads), sorted(map(tuple, ids)))
+    return {"code": _FACTS, "kinds": [*kind.exts, *kind.spec], "idx": idx, "commits": heads, "ids": ids}, (sorted((t, v[0]) for t, v in idx.items()), sorted(heads), sorted(map(tuple, ids)))
 
 
 def _recall(fam, kind):
-    """Takes what was kept of a project into memory, once after a start. What is damaged, or was written by another version of this file, isn't used."""
+    """Takes what was kept of a project into memory, once after a start. What is damaged, or was written before the code that reads these from git changed (_FACTS), isn't used."""
     k = fam["name"], kind.tag
     if k in _SEEN: return
     _SEEN[k] = None, LONG
     try:
         d = json.loads(_list(fam["name"] + kind.tag, SEEN).read_text())
-        if d["code"] != _CODE: return
+        if d["code"] != _FACTS or d["kinds"] != [*kind.exts, *kind.spec]: return   # the kinds of files come from other files too
         idx = {t: ((int(v[0][0]), int(v[0][1])), {p: (str(b), int(n), int(m)) for p, (b, n, m) in v[1].items()}) for t, v in d["idx"].items()}
         commits = {h: dict(v) for h, v in d["commits"].items()}; ids = {(str(p), int(n), int(m), int(c)): str(b) for p, n, m, c, b in d["ids"]}
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError): return
@@ -809,8 +820,14 @@ def _history(common, tree, tips, kind=FILES):
         return h["blobs"]
     revs = "".join(t + "\n" for t in new) + "".join("^" + t + "\n" for t in h["tips"])
     cut = os.urandom(8).hex()   # no commit's title can hold it
-    raw = D._git(tree, "log", "--stdin", "--ignore-missing", "-c", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames", "--raw", "--no-abbrev", "-z",
+    ask = lambda revs: D._git(tree, "log", "--stdin", "--ignore-missing", "-c", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames", "--raw", "--no-abbrev", "-z",
                  f"--format=%x01{cut}%h%x02%at%x02%ct%x02%s%x03{cut}", data=(revs + "--\n" + "".join(s + "\n" for s in kind.spec)).encode(), timeout=180, walk=True).decode("utf-8", "surrogateescape")
+    try: raw = ask(revs)
+    except RuntimeError:   # a commit read before may be gone: git cleared it away, or, when all of them are, another repo is at this path now and what was kept isn't its
+        got = D._git(tree, "cat-file", "--batch-check", data="".join(t + "\n" for t in h["tips"]).encode(), walk=True).decode().splitlines(); left = [t for t, l in zip(h["tips"], got) if not l.endswith(" missing")]
+        if len(left) == len(h["tips"]): raise
+        if not left: h = {"v": 3, "tips": [], "blobs": {}}
+        raw = ask("".join(t + "\n" for t in tips) + "".join("^" + t + "\n" for t in left))
     blobs = {p: dict(bs) for p, bs in h["blobs"].items()}; now = int(time.time()); late = []   # late: what is in a commit made well after its author's time
     def put(b, p, t, c, title):
         bs = blobs.setdefault(p, {})

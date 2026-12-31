@@ -3,6 +3,7 @@
 const SELF = {
   "Blocked on you": "나를 기다리며 멈춤",
   "blocked on you": "나를 기다리며 멈춤",
+  "your turn": "내 차례",
   "Search what is blocked on you": "나를 기다리며 멈춘 항목 검색",
   "Search this list": "이 목록에서 검색",
   "Your thoughts wanted": "의견 요청",

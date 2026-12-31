@@ -11,6 +11,8 @@ import { kindIcon } from "../ui/filekind.js";
 import { inChatPlace, chatEscape, chatLeave } from "./comms.js";
 import { lookA } from "../ui/looka.js";
 
+// An address inside a command or a code block is something the agent runs, not a link it gives. `https://…` alone between code marks still counts.
+const CODE = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))|`[^`\n]*\s[^`\n]*`/gm;
 const LINK = /https:\/\/[^\s<>()\[\]"'`]+/g;
 const host = u => { try { return new URL(u).host.replace(/^www\./, ""); } catch (e) { return null; } };
 // Two links to one site each say their page too ("mcmaster.com/9056K75"), not the same site name twice (a11y: one name, two places). The whole address: the row cuts it in the middle when it must (nameOf)
@@ -40,7 +42,7 @@ function madeList() {
         out.push({ key: p.id + "/" + f.name, name: f.name, url: PAGE.test(f.name) ? pageUrl(p, f) : fileUrl(p, f), kind: PAGE.test(f.name) ? "page" : "file", th: d.name, t: p.t, id: p.id, size: f.size, from: p.from, vers: 1 });
         if (vk) vers.set(vk, out[out.length - 1]);
       }
-      for (const m of displayText(p).match(LINK) || []) {
+      for (const m of displayText(p).replace(CODE, " ").match(LINK) || []) {
         const url = m.replace(/[.,;:!?*_]+$/, ""), at = host(url);
         if (!at || seen.has(url)) continue;
         seen.add(url);

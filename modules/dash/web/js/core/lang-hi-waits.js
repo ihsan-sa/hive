@@ -3,6 +3,7 @@
 const SELF = {
   "Blocked on you": "आप पर रुका",
   "blocked on you": "आप पर रुका",
+  "your turn": "आपकी बारी",
   "Search what is blocked on you": "आप पर रुकी चीज़ों में खोजें",
   "Search this list": "इस सूची में खोजें",
   "Your thoughts wanted": "आपकी राय चाहिए",

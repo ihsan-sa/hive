@@ -3,6 +3,7 @@
 const SELF = {
   "Blocked on you": "あなた待ちで停止中",
   "blocked on you": "あなた待ちで停止中",
+  "your turn": "あなたの番です",
   "Search what is blocked on you": "あなた待ちで停止中のものを検索",
   "Search this list": "このリストを検索",
   "Your thoughts wanted": "ご意見を求めています",
