@@ -7,7 +7,7 @@
 // the wipe finished or stopped part way), none means they didn't. A list that shows nothing happened is read a second time a moment
 // later, since the request may not have reached the server yet when the first read was answered.
 import { h, tr } from "../core/dom.js";
-import { S, said, activeNow } from "../core/store.js";
+import { S, said, activeNow, answered200 } from "../core/store.js";
 import { section, button, blocks, block, signInAgain } from "./kit.js";
 import { confirm } from "./dialog.js";
 import { ago } from "../core/format.js";
@@ -20,7 +20,7 @@ async function ask(path, body) {
     ? { cache: "no-store", credentials: "same-origin", headers: activeNow() ? { "X-Hive-Active": "1" } : {} }
     : { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify(body) });
   if (r.redirected) { const e = Error("sign in again and reload the page"); e.signin = true; throw e; }
-  const j = await r.json().catch(() => ({}));
+  const j = r.ok ? await answered200(r) : await r.json().catch(() => ({}));
   if (!r.ok) { const e = Error(j.error || said(r.status)); e.status = r.status; e.signin = !!j.signin; throw e; }
   return j;
 }

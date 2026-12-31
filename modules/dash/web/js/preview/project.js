@@ -5,13 +5,13 @@ import { h, tr, copyText } from "../core/dom.js";
 import { icon } from "../ui/icons.js";
 import { canFeedback, openFeedback } from "../ui/feedback.js";
 import { ago, stamp } from "../core/format.js";
-import { S } from "../core/store.js";
+import { S, answered200 } from "../core/store.js";
 import { stRead, labelCodes } from "../core/model.js";
 import { fileKind, kindIcon } from "../ui/filekind.js";
 import { savedOf, versionOf } from "./sent.js";
 
 const API = "/api/cad/", base = p => String(p || "").split("/").pop();
-const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || "the server said " + r.status), { status: r.status }); return j; });
+const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(async r => { const j = r.ok ? await answered200(r) : await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || "the server said " + r.status), { status: r.status }); return j; });
 const KIND = { guide: ["Assembly guides", "Assembly guide"], board: ["Boards", "Board"], cad: ["Mechanical", "Model"], chip: ["Chips", "Chip"], sim: ["Simulations", "Simulation"] };   // many, one
 const when = t => h("time", { title: stamp(t * 1000), "data-t": t }, ago(t * 1000));
 const by = d => d.who ? " " + tr("by") + " " + d.who : "";

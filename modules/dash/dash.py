@@ -7298,6 +7298,7 @@ def kb_list(p, rel):
     try: found = sorted(os.scandir(p), key=lambda e: e.name.lower())
     except OSError: found = []
     md_titles = sum(e.name.endswith(".md") for e in found) <= 300
+    known = {} if md_titles or rel.split("/")[0] != "kb" else {x["path"]: x["title"] for x in kb_map()["notes"]}   # too many to open one by one: the titles "Notes by topic" has already read
     for e in found:
         if not kb_name_ok(e.name) or e.name in KB_SKIP: continue
         if len(out) >= KB_LIST_MAX: more = True; break
@@ -7317,14 +7318,16 @@ def kb_list(p, rel):
         else:
             row["size"] = st.st_size
             if md_titles and e.name.endswith(".md"): row["title"] = kb_title(real)
+            elif known.get(child): row["title"] = known[child]
         out.append(row)
-    out.sort(key=lambda r: (bool(r.get("worktree")), not r.get("plan"), not r.get("dir")))
+    out.sort(key=lambda r: (bool(r.get("worktree")), bool(r.get("dir")) and r["name"].startswith("_"), not r.get("plan"), not r.get("dir")))   # drafts and dropped notes last
     return out, more
 
 
 def kb_doc(p, rel):
-    """The note that explains a folder: a project's goals.md, or its README."""
-    for doc in ("goals.md", "README.md", "readme.md", "README.txt", "README"):
+    """The note that explains a folder: a project's or module's goals.md, or its README. Anywhere else a goals.md is one note among the others."""
+    plan = ("goals.md",) if rel.split("/")[0] in ("projects", "modules") else ()
+    for doc in (*plan, "README.md", "readme.md", "README.txt", "README", *(() if plan else ("goals.md",))):
         f = p / doc
         if f.is_file() and kb_path(f"{rel}/{doc}"):
             try: text = kb_bytes(f, KB_TEXT_MAX).decode(errors="replace")
@@ -7872,7 +7875,7 @@ def kb_home():
     for rel, label, about in KB_SHELVES:
         p = kb_path(rel)
         if not p or not p.is_dir(): continue
-        try: n = sum(kb_name_ok(e.name) for e in os.scandir(p))
+        try: n = len(kb_notes()) if rel == "kb" else sum(kb_name_ok(e.name) and (rel not in ("modules", "projects") or e.is_dir()) for e in os.scandir(p))   # notes as "Notes by topic" counts them, projects and modules by folder
         except OSError: n = 0
         shelves.append({"path": rel, "label": label, "about": about, "n": n})
     busy = [x for x in kb_index()["items"] if x[0].split("/")[0] in ("kb", "modules", "core", "investigations") and x[0].endswith((".md", ".py", ".sh", ".txt", ".json", ".go", ".mjs", ".js"))]
@@ -8094,19 +8097,25 @@ def kb_sources():
 KB_LINK = re.compile(r"\]\(([^)\s#]+\.md)(?:#[^)]*)?\)|~/kb/([\w./-]+\.md)|\[\[([\w.-]+)\]\]|`([\w./-]+\.md)`")
 
 
+KB_LITTLE = frozenset("a an the this that what when where which who why how no not never always only do don dont if in on at of to for from with and or one two new it its is are can before after".split())   # a file name that opens on one of these has no topic there
+
+
 def kb_topic(rel, prefixes):
     parts = rel.split("/")
     if len(parts) > 2: return parts[1]
     first = re.split(r"[-_.]", parts[-1])[0].lower()
-    return first if prefixes.get(first, 0) >= 2 else "general"
+    return first if prefixes.get(first, 0) >= 2 and first not in KB_LITTLE else "general"
+
+
+def kb_notes():
+    """The notes "Notes by topic" shows: path and time."""
+    return {rel: t for rel, t in kb_walk("kb", 6, 4000) if rel.endswith(".md") and "/boards-site-pdfs/" not in rel}
 
 
 def kb_map():
     """Every note under ~/kb: title, size, time, topic, and the notes it links to. At most a minute old."""
     if time.time() - kb_map_memo["t"] < 60 and kb_map_memo["v"]: return kb_map_memo["v"]
-    notes = {}
-    for rel, t in kb_walk("kb", 6, 4000):
-        if rel.endswith(".md") and "/boards-site-pdfs/" not in rel: notes[rel] = t
+    notes = kb_notes()
     by_name, by_stem, prefixes = {}, {}, {}
     for rel in notes:
         name = rel.rsplit("/", 1)[-1]; by_name.setdefault(name, rel); by_stem.setdefault(name[:-3].lower(), rel)
@@ -8212,8 +8221,9 @@ def kb_history():
     a 3 to 5 s wait on the machine (2026-12-24)."""
     v = kb_hist_memo["v"]
     if not v or kb_hist_memo["late"]: return kb_history_read()
-    if time.time() - kb_hist_memo["t"] >= 60 and not kb_hist_lock.locked(): threading.Thread(target=kb_history_again, daemon=True).start()
-    return v
+    if time.time() - kb_hist_memo["t"] < 60: return v
+    if not kb_hist_lock.locked(): threading.Thread(target=kb_history_again, daemon=True).start()
+    return {**v, "late": True}   # the page asks once more
 
 
 def kb_history_read():
@@ -8436,7 +8446,7 @@ def asks_aside():
 
 _FRONT = {}   # the last answer: a read that failed keeps the order as it was
 def front_ranks():
-    """{ask id: {at: [step, worth], what}}: what core/front.py says waits on each ask, which orders the list; None when its switch is off."""
+    """{ask id: {at: [step, worth], what, by}}: what core/front.py says waits on each ask, which orders the list; None when its switch is off."""
     if not ask_pass_on("front_queue"): return None
     v = core_json("front.py", "ranks", timeout=20)
     if isinstance(v, dict): _FRONT["v"] = v
@@ -10209,23 +10219,33 @@ with sandbox.outside(login) as d:
     def accounts(self, connected, links):
         """Every login, including those it can't start on now, and why not. Never the path: this goes to the page."""
         used = {l.get("login") for l in links} | set(connected)
-        open_now = {l["name"] for l in self.open_logins()}
+        open_now, told = {l["name"] for l in self.open_logins()}, self.told()
+        why = lambda l: "paused" if l.get("paused") else "signed out" if self.signed_out(l["path"], told) else "used up for this week"
         out = []
         for l in logins():
             line = (l.get("stop") or {}).get("weekly") or (l.get("stop") or {}).get("global") or 100
             out.append({"name": l["name"], "plan": l.get("plan"), "design": self.design_on(l.get("plan")), "used_here": l["name"] in used, "connected": l["name"] in connected,
-                        "weekly": l.get("weekly"), "stop": line, "open": l["name"] in open_now, "closed_why": "" if l["name"] in open_now else "paused" if l.get("paused") else "past its weekly line"})
+                        "weekly": l.get("weekly"), "stop": line, "open": l["name"] in open_now, "closed_why": "" if l["name"] in open_now else why(l)})
         return out
 
     def tmux(self, *args, stdin=None):
         return subprocess.run(["tmux", "-u", "-S", str(self.SOCK), "-f", str(self.CONF), *args], input=stdin, capture_output=True, text=True, errors="replace", timeout=10)
 
     @staticmethod
-    def open_logins():
-        """The logins it may start on: the same stops as agents, so not one that's paused or past its weekly line."""
+    def told(): return (jload(STATE / "starter.json", {}) or {}).get("auth_told") or {}
+
+    @staticmethod
+    def signed_out(path, told):
+        """Is this login signed out, by what is already on disk? Runs no `claude auth status`: the page asks for this list often."""
+        if login_rejected(path, told): return True
+        return bool((box := login_box()) and not box.status(path, own=not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")).get("loggedIn"))
+
+    def open_logins(self):
+        """The logins it may start on: the same stops as agents, so not one that's paused, signed out or used up for the week."""
+        told = self.told()
         def room(l):
             line = (l.get("stop") or {}).get("weekly") or (l.get("stop") or {}).get("global") or 100
-            return not l.get("paused") and (l.get("weekly") or 0) < line
+            return not l.get("paused") and (l.get("weekly") or 0) < line and not self.signed_out(l["path"], told)
         return [l for l in logins() if room(l)]
 
     def running(self):
@@ -10278,7 +10298,7 @@ with sandbox.outside(login) as d:
             if self.running(): return {"ok": True}
             self.who = None
             hit = [l for l in self.open_logins() if l["name"] == name]
-            if not hit: raise ValueError("that login isn't open: it's paused, past its weekly line, or not a login")
+            if not hit: raise ValueError("that login isn't open: it's paused, signed out, used up for this week, or not a login")
             path, box = hit[0]["path"], login_box()
             if login_changed(path): raise ValueError("this login holds another account's sign-in than the one it was set up with. Sign in to it again first, in Settings")
             self.DIR.mkdir(exist_ok=True)

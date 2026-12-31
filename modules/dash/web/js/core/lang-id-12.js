@@ -284,7 +284,7 @@ const SELF = {
   "give it a name first": "beri nama dulu",
   "housekeeping run": "tugas pemeliharaan",
   "keep saved": "pertahankan yang tersimpan",
-  "killed by a signal the starter didn't send": "dihentikan oleh sinyal yang bukan dari starter",
+  "another program on this computer ended it: an agent, a test or the system": "program lain di komputer ini menghentikannya: agen, tes, atau sistem",
   "last finished:": "terakhir selesai:",
   "link-cli not installed": "link-cli belum terpasang",
   "needs a step in Link": "perlu satu langkah di Link",

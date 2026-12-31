@@ -201,6 +201,7 @@ def section(txt, m, heading, t=None, live=True):
             "due_more": [r["text"] for r in due[1:]], "blocked": [r["text"] for r in rungs if r["state"] == "!"][:5], "left": sum(r["state"] == " " for r in rungs), "bad_gates": [(r["text"], r["gate_bad"]) for r in rungs if r.get("gate_bad")], "no_check": sum(r["state"] == " " and not r["checked"] for r in rungs)}
 
 _WATCH_BOARD = {}
+NO_GATES = False   # --tick sets it: it asks goals() only which goals.md a thread's ladder is in, and no gate or card lint changes that (10 s of a post, 2026-12-30)
 _WHEN = {}   # CHECK -> (time.time() when run, passed)
 WHEN_TTL_S = 300   # the starter imports this module once and lives for hours, so no answer here is kept for the life of a process
 WHEN_FILE = HOME / ".cache" / "hive" / "when.json"   # the answers shared across processes for WHEN_TTL_S: the steer index, hive goals and keeper checks each ran every gate again, and doc-review-view's alone takes 15-20 s (hive-meta Moving, a0a5b 12-04)
@@ -282,6 +283,7 @@ def _when_later(cmds):
 def when_ok(cmd):
     """A `when:` gate: CHECK run at most once per WHEN_TTL_S with bash from ~ as the Hive user; exit 0 opens the rung, non-zero, a timeout or an error keeps it shut.
     An answer another process got within WHEN_TTL_S (WHEN_FILE) counts as this one's. Under WHEN_BG an older one counts too while a thread refreshes it."""
+    if NO_GATES: return False
     if not _when_fresh(cmd): _when_read()
     if not _when_usable(cmd): _when_run(cmd); _when_write()
     elif not _when_fresh(cmd): _when_later([cmd])
@@ -475,6 +477,7 @@ def when_prefetch(cmds):
     """Run the `when:` gates not answered within WHEN_TTL_S side by side (WHEN_PAR at a time), each as when_ok runs it, and keep each answer in _WHEN
     so section()'s when_ok reads it. Same verdicts as one by one: exit 0 opens, non-zero, a WHEN_S timeout or an error keeps the rung shut.
     Under WHEN_BG only a gate with no usable answer is waited for; the other old ones are refreshed in a thread."""
+    if NO_GATES: return
     _when_read()
     old = [c for c in dict.fromkeys(cmds) if not _when_fresh(c)]
     if (todo := [c for c in old if not _when_usable(c)]): _when_run_all(todo)
@@ -874,6 +877,7 @@ def _lint_items():
     Card flags change on a scale of hours (a round every PILE_EVERY_H), so five minutes old is fresh enough.
     Under WHEN_BG (the starter) lint runs in a thread and the last answer is used meanwhile, none before the first: on a loaded machine one run
     passed its 30 s limit, the failure was not kept, and the next ladder paid it again (67 s pass, 54 s of it here, a084d 2026-12-23)."""
+    if NO_GATES: return []
     if time.time() - _LINT["at"] > LINT_TTL_S:
         if WHEN_BG: _lint_later()
         else: _lint_run()
@@ -1442,6 +1446,7 @@ def main():
             except ValueError as e: sys.exit(str(e))
         else:
             th = str(post.get("thread") or "")
+            global NO_GATES; NO_GATES = True
             paths = tick_paths(goals()["rows"], th)
             if not paths: sys.exit(f"no goals.md has a ladder in thread {th}: give --file")
         try:

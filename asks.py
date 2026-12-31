@@ -518,12 +518,23 @@ def on_board(pid):
                 except (ValueError, AttributeError): pass
     return False
 
+TRIED = re.compile(r"\W*(fault|no fault|only the person)\b", re.I)   # how a close says what came of trying a finished thing nobody had tried (closelook.why asks for one of the three)
+def untried_back(e):
+    """Whether the last look that put ask `e` back did so because nobody had tried the finished thing (closelook.py)."""
+    if not (back := e.get("put_back")) or back < (e.get("back_at_close") or ""): return False
+    return any(r.get("ask") == e.get("id") and r.get("back") and r.get("v") == "untried" for r in jsonl(HOME / ".hive" / "close-look.jsonl"))
+
 def same_post_again(e, evidence, why, by):
     """Why agent `by` may not close ask `e` on this post, or None. A look read that post and found a part missing, so closing on it again
     has to say what settles it. Two asks were closed again on the rejected post with no word on the missing part (k4857, k4905, 2026-12-25)."""
-    if not (back := sent_back(e)) or str(why or "").strip() or not AGENT_RE.match(str(by).lower()): return None
+    if not (back := sent_back(e)) or not AGENT_RE.match(str(by).lower()): return None
+    said = str(why or "").strip()
+    if said and (TRIED.match(said) or not untried_back(e)): return None
     eid = re.sub(r"[\s#]", "", str(evidence)); ev = next((p for p in jsonl(BOARD) if p.get("id") == eid), None)
     if not ev or ev.get("at", "") > back: return None
+    if said:   # 3 of the first 18 sent back as never tried were closed again on the old post with a reason that said nothing of a try (k4889, k4926, k5633; read by hand 2026-12-31, thread person-fact-recall)
+        return (f"{e['id']}: not closed. It came back because nobody had tried the finished thing, {eid} is older than that, and your reason doesn't say what came of trying it.\n"
+                f"Try the live thing once, then: hive asks done {e['id']} --evidence POST --why \"fault: ...\" or \"no fault: ...\". If only the person can try it, don't ask them to: --why \"only the person: ...\"")
     return (f"{e['id']}: not closed. {eid} is older than the look that put this ask back. {e.get('why') or ''}\n"
             f"Close it on a newer post that shows the missing part, or say what settles it: hive asks done {e['id']} --evidence {eid} --why \"...\". "
             f"If the part is still owed, leave the ask open or hand it on: hive asks own {e['id']} --owner NAME")
@@ -545,7 +556,9 @@ def cmd_done(a):
         a.evidence = re.sub(r"[\s#]", "", a.evidence)
         if not on_board(a.evidence): sys.exit(f"{a.id}: not closed. No post on the board has the id {a.evidence[:60]!r}. Post what you delivered, then close it on that post: hive asks done {a.id} --evidence POSTID")
     if (no := same_post_again(e, a.evidence, a.why, me())): sys.exit(no)
+    untold = AGENT_RE.match(me()) and not TRIED.match(a.why or "") and untried_back(e)
     set_status(a.id, "done", evidence=a.evidence, why=a.why); print(f"{a.id}: done ({a.evidence})")
+    if untold: print(f"It had come back because nobody had tried the finished thing. Say what came of trying it, so it is counted: hive asks done {a.id} --evidence {a.evidence} --why \"no fault: ...\" (or \"fault: ...\", \"only the person: ...\")")
     if left: print(f"+ {split_wait(items, e, left, a.evidence, me())['id']} waits on the person, split from {a.id}")
     elif e.get("status") == "held" and NAMES_PERSON.search(e.get("why") or ""): print(f"Its record still names a step for the person: {e['why'][:200]}\nIf that step is still owed, it needs its own row: hive asks done {a.id} --evidence {a.evidence} --left \"the step\"")   # three finished asks hid behind a record like this (lab, 11100413d290)
 def cmd_closes(a):

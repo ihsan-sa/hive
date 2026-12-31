@@ -22,6 +22,7 @@ import { appsPart } from "./apps.js";
 
 const LONG = 320, SHORT = 60, LATEST = 3, GRACE = 3 * 6e4, LINES = 3;
 // The topic of the line that says where the work stands, which agents write last.
+const PROMISE = /^(?:waiting|next)$/i, NEWER = 6e4;
 const STATE = /^(?:waiting|blocked|needs the person|next|done|told to stop)$/i, UNFOLDED = new Set();
 // Notes agents leave for each other in a line: a wait's command and a step's check.
 function clean(t) {
@@ -55,7 +56,9 @@ function gist(text) {
 }
 const time = t => (t ? h("time", { class: "cs-at", datetime: new Date(t).toISOString(), title: exact(t) }, liveAgo(t)) : null);
 const sec = (key, title, ...body) => h("section", { class: "cs-sec", "data-key": key, "aria-label": title || null }, title ? h("h3", { class: "pf-h", "aria-level": "2" }, title) : null, ...body);
-const bullet = (l, key) => h("li", { "data-key": key }, h("span", { class: "cs-t", "data-content": "" }, lineText(l.text)), " ", l.more ? null : time(l.at), l.since ? [" ", h("span", { class: "cs-at cs-since" }, "You wrote after this")] : null);
+// The reader is the person: the agent's "Needs the person: ..." reads "Needs you: ..." here, as the head's state does.
+const THEM = /^(\**)Needs the person(?=\**:)/i;
+const bullet = (l, key) => h("li", { "data-key": key }, h("span", { class: "cs-t", "data-content": "" }, lineText(l.text.replace(THEM, "$1Needs you"))), " ", l.more ? null : time(l.at), l.since ? [" ", h("span", { class: "cs-at cs-since" }, "You wrote after this")] : l.newer ? [" ", h("span", { class: "cs-at cs-newer" }, "A newer message came after this")] : null);
 // A line that waits on you ("Waiting for you: your spending limit"). Its agent takes it off when it next writes the status, which can be a long job later: until then the line says you have written since.
 const ON_YOU = /^(?:(?:waiting|blocked):? (?:for |on )?(?:you|your|the person)\b|needs (?:you|the person)\b)/i;
 const yours = th => (((S.threads.get(th) || {}).posts || []).findLast(x => x.from === "person" && !x.ev) || {}).t || 0;
@@ -75,6 +78,9 @@ function parts(th) {
   const { intro, items } = r && r.text ? bulletsOf(r) : { intro: "", items: [] };
   const wrote = yours(th); for (const l of items) l.since = !l.more && l.at > 0 && wrote > l.at && ON_YOU.test(mdPlain(l.text).trim());
   const isNew = l => base > 0 && l.at > base, si = items.findLastIndex(l => STATE.test((topicOf(l.text) || {}).key || ""));
+  // A line that promises ("Next: a first picture within the hour") stays until its agent writes the status again (the same words written again count: r.at, not the line's own time); a message that came after it may have kept the promise (run 8), so the line says one came.
+  const wroteOn = (((S.threads.get(th) || {}).posts || []).findLast(x => !x.ev && isAgent(x.from) && !jobNotice(x)) || {}).t || 0;
+  if (si >= 0 && !items[si].since && items[si].at > 0 && wroteOn > Math.max(items[si].at, (r.at || 0) * 1e3) + NEWER && PROMISE.test((topicOf(items[si].text) || {}).key || "")) items[si].newer = true;
   let sn = si < 0 ? 0 : 1; while (sn && items[si + sn] && items[si + sn].more) sn++;   // a long one is several bullets: they stay together
   const others = si < 0 ? items : items.filter((_, i) => i < si || i >= si + sn);
   const lines = [...(si < 0 ? [] : items.slice(si, si + sn)), ...others.filter(isNew), ...others.filter(l => !isNew(l))];

@@ -77,6 +77,7 @@ const SELF = {
   ],
   "Messages since": "Pesan sejak itu",
   "You wrote after this": "Anda menulis setelah ini",
+  "A newer message came after this": "Ada pesan yang lebih baru setelah ini",
   "Latest messages": "Pesan terbaru",
   "This chat": "Obrolan ini",
   "This chat: where it stands, what is new and its files": "Obrolan ini: sampai di mana, apa yang baru, dan filenya",

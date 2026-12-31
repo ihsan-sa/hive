@@ -282,7 +282,7 @@ const SELF = {
   "give it a name first": "先に名前を付けてください",
   "housekeeping run": "メンテナンス実行",
   "keep saved": "保存済みを維持",
-  "killed by a signal the starter didn't send": "スターターが送っていないシグナルで強制終了されました",
+  "another program on this computer ended it: an agent, a test or the system": "このコンピューターの別のプログラムが終了させました: エージェント、テスト、またはシステム",
   "last finished:": "直前に完了:",
   "link-cli not installed": "link-cli がインストールされていません",
   "needs a step in Link": "Link での手続きが必要です",

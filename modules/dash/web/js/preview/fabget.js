@@ -2,6 +2,7 @@
 // newest, two of them: the files kept with the board, and the same made from the board by KiCad. What there is comes from gerber.py's order().
 import { h, tr } from "../core/dom.js";
 import { ago } from "../core/format.js";
+import { answered200 } from "../core/store.js";
 import { icon } from "../ui/icons.js";
 import { roomsOn } from "./placed.js";
 
@@ -11,7 +12,7 @@ const API = "/api/cad/order?";
 export function fabOn(F, stage, path, stands) {
   const { st } = F, body = h("div", { class: "ger-files fab-get dgn-scr" }), room = roomsOn(F, stage)("download", "Download", body), match = h("p", { class: "meta fab-match" });
   const url = (rev, more = {}) => { const p = new URLSearchParams({ path, ...more }); if (F.place.ref) p.set("ref", F.place.ref); if (rev) p.set("rev", rev); return API + p; };
-  const ask = async u => { const r = await fetch(u, { cache: "no-store", signal: F.signal }), d = await r.json().catch(() => ({})); if (!r.ok) throw Error(d.error || String(r.status)); return d; };
+  const ask = async u => { const r = await fetch(u, { cache: "no-store", signal: F.signal }), d = r.ok ? await answered200(r) : await r.json().catch(() => ({})); if (!r.ok) throw Error(d.error || String(r.status)); return d; };
   const save = u => { const a = h("a", { href: u, download: "" }); document.body.append(a); a.click(); a.remove(); };
 
   /** One of the zips: pressed, it is got ready first, so what is in the way is said here. */

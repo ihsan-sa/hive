@@ -11,7 +11,7 @@ const when = t => (t === "just now" ? "ahora mismo" : `hace ${t.replace(/ ago$/,
 const AGO = "(just now|\\d+(?:[.,]\\d)?[smhd] ago)";
 const RETRY = { "no connection to Claude": "sin conexión con Claude", "the machine restarted": "la máquina se reinició", "went silent with nothing running": "se quedó en silencio sin nada en marcha",
   "ended before it finished": "terminó antes de acabar", "reached its budget or turn limit": "llegó a su presupuesto o límite de turnos",
-  "the machine ran out of memory and killed it": "la máquina se quedó sin memoria y lo paró", "killed by a signal the starter didn't send": "lo paró una señal que no envió el arrancador",
+  "the machine ran out of memory and killed it": "la máquina se quedó sin memoria y lo paró", "another program on this computer ended it: an agent, a test or the system": "lo paró otro programa de este ordenador: un agente, una prueba o el sistema",
   "ended mid-turn, most likely killed": "terminó a mitad de turno, seguramente lo pararon", "its login needs signing in again": "hay que volver a iniciar su sesión" };
 const THEN = " y entonces lee tu mensaje";   // the paused run reads the person's held message when it carries on (model.js threadStand)
 const LABEL = { "Asked": "Pedido", "Asked earlier": "Pedido antes", "Earlier": "Antes", "Later": "Después", "Not needed": "No hace falta" };

@@ -385,6 +385,13 @@ def who(a):
     sys.exit(f"hive tier: no post {a.post} on the board. Nothing changed.")
 
 
+def focus_ids():
+    try:
+        sys.path.insert(0, str(CORE)); import focus
+        return focus.ids()
+    except Exception: return []
+
+
 def state_text(d, t, now=None):
     why = held(d, t["id"], now)
     if why is None: return "running"
@@ -415,7 +422,7 @@ def holdings(d, st):
 
 
 def cmd_list(a, d):
-    _, st = foci()
+    st = {"foci": [{"id": i} for i in focus_ids()]}
     h = holdings(d, st)
     if a.json:
         # the Off tier also says where each thing in it stood before ({key: tier id, or null when it wasn't placed})

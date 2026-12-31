@@ -616,8 +616,13 @@ def autojudge(post=True, t=None):
             w, v = judged_with(items, e), reading
             pb, pa = paused_windows(e, t)
             if rr is not None: pa, why = paused_share(t - rr, t), why + f"; re-read on the {round(rr.total_seconds() / 86400, 1):g} days before now, {round(100 * paused_share(t - rr, t))}% paused, after a first read the pause left inconclusive ({REREAD_FLAG})"
+            # A fall after a mostly paused week, read over a calm one, stays inconclusive: a pause can make a count as well as hide one (a backlog, a wait it lengthened,
+            # events only a pause causes: i0614). For a plain count the reason gives the fall with the paused share off, so the hand read is quick (R114h, review 123023445f8f).
+            plain = not (e.get("control") or e.get("late") or w or waited or rr is not None) and not_count(e) is None and None not in (base, after) and float(base).is_integer() and float(after).is_integer()
+            fell = plain and reading == "held" and e.get("want") == "down" and pa <= PAUSED_MAX < pb and score(base * (1 - pb), after, "down", e.get("band"), None, e.get("before")) == "held"
             if max(pb, pa) > PAUSED_MAX:  # a count reads the pause; a rate or paired comparison loses sample, not meaning (ae868, 11131132a3fd): noted, kept
                 why += f"; window {round(100 * max(pb, pa))}% paused ({'before' if pb >= pa else 'after'} landing)" + (", a fixed result file, so the pause doesn't touch the number" if e.get("fixed") else ", a rate, so the reading stands on a smaller sample" if e.get("rate") else ", which does not explain a failure that came up after landing" if cases and pa <= PAUSED_MAX else ", so the number reads the pause")
+                if fell: why += f"; with the paused share off the old number ({base * (1 - pb):.3g} -> {after:g}) the fall is still clear of the noise. Before a hand held, ask whether a pause could have raised the old number"
                 if not e.get("rate") and not e.get("fixed"): v = "inconclusive"
             if waited: v, why = "inconclusive", why + f"; read {PAUSED_WAIT.days} days or more past due while the last day was {round(100 * rp)}% paused, so this {reading} reading is not a verdict: a hand verdict may follow ({WAIT_CAP_FLAG})"
             if e.get("late"): v, why = "inconclusive", why + f"; the check was written after landing, so this read {reading} is not a verdict"

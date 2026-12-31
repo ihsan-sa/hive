@@ -600,6 +600,7 @@ def _pcb(f):
         for x in tmp.glob("*"):
             if x.suffix == ".svg" and x.name not in {l["file"] for l in layers}: x.unlink()
         if _sha([f] + ([pro] if pro else [])) != sha: shutil.rmtree(tmp, ignore_errors=True); raise Changed()
+        if not layers and made and p.returncode == 0: raise RuntimeError("this board is empty so far: no parts, no tracks and no outline")
         if not layers: raise RuntimeError("KiCad drew nothing: " + (p.stderr or p.stdout)[-300:])
         idx.update({"v": VERSION, "kind": "pcb", "sha": sha, "name": f.name, "box": list(box), "layers_drawn": layers})
         _new(tmp / "pcb.json", json.dumps(idx, separators=(",", ":")))
@@ -930,7 +931,10 @@ STEP2GLB = Path(__file__).with_name("step2glb.mjs")
 MESH2GLB = Path(__file__).with_name("mesh2glb.py")   # 3MF and OBJ
 GLBMERGE = Path(__file__).with_name("glbmerge.py")
 KELVINGLB = Path(__file__).with_name("kelvin_glb.py")   # a board
-KELVIN = Path(os.environ.get("HIVE_KELVIN") or Path.home() / "tools" / "hive-tools" / "kelvin" / "bin" / "kelvin")   # KiCad rewritten in Rust: draws a board's copper and print in seconds
+def _kelvin_here(top=None):
+    """The Kelvin to use: 0.3.4 where it is, as 0.2.3 takes ten times as long over a big copper pour. pcb-flow keeps 0.2.3 in kelvin/ for its own use."""
+    ps = [(top or Path.home() / "tools" / "hive-tools") / d / "bin" / "kelvin" for d in ("kelvin-0.3.4", "kelvin")]; return next((p for p in ps if os.access(p, os.X_OK)), ps[-1])
+KELVIN = Path(os.environ.get("HIVE_KELVIN") or _kelvin_here())   # KiCad rewritten in Rust: draws a board's copper and print in seconds
 
 
 def _quick():

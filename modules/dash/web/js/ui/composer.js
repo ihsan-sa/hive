@@ -10,7 +10,7 @@
 import { uploadFile } from "../core/upload.js";
 import { h, lit, tr } from "../core/dom.js";
 import { stopNow } from "../actions.js";
-import { S, OUTSIDE, can, emit, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, KEPT_NOTE, UNSURE, unread } from "../core/store.js";
+import { S, OUTSIDE, can, emit, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, KEPT_NOTE, UNSURE, unread, answered200 } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
 import { foci, focusById, focusOf, focusName, listed, threadLine } from "../core/foci.js";
 import { go, moves } from "../core/router.js";
@@ -971,11 +971,12 @@ async function dictate(th, blob) {
     const f = (await off.startRendering()).getChannelData(0), pcm = new Int16Array(f.length);
     for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-1, Math.min(1, f[i])) * 32767;
     const r = await fetch("/api/phone/transcribe", { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Hive-Dash": "1" }, body: pcm.buffer });
-    let j = await r.json().catch(() => ({}));
+    let j = r.ok ? await answered200(r) : await r.json().catch(() => ({}));
     // The machine saved the recording first and is still turning it into words (a long memo on the CPU): ask again until it's done.
     for (let t = Date.now(); r.ok && j.pending && Date.now() - t < 30 * 60000; ) {
       const q = await fetch(`/api/phone/transcribe/${encodeURIComponent(j.pending)}`, { headers: { "X-Hive-Dash": "1" } }).catch(() => null);
-      if (q && q.ok) j = await q.json().catch(() => j); else await new Promise(ok => setTimeout(ok, 5000));
+      const a = q && q.ok ? await q.json().catch(() => null) : null;
+      if (a) j = a; else await new Promise(ok => setTimeout(ok, 5000));
     }
     if (j.pending) throw new Error("it's taking over 30 minutes");
     // A phone service started before E18i has no /transcribe until it restarts: keep the recording, attached and unsent.

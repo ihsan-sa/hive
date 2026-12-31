@@ -300,7 +300,7 @@ export function agentState(a) {
   return { key: "quiet", text: "quiet " + dur(q) + (S.app.app ? "" : ", no job in the queue") };
 }
 /** Why the starter stopped a run it will resume by itself (the "died" log event's why; "login" when its login needs signing in again, store.js login_rejected), in the starter's own words (core/starter.py WHY_WORDS). */
-const RETRY_WORDS = { connection: "no connection to Claude", restart: "the machine restarted", stalled: "went silent with nothing running", other: "ended before it finished", budget: "reached its budget or turn limit", oom: "the machine ran out of memory and killed it", killed: "killed by a signal the starter didn't send", unseen: "ended mid-turn, most likely killed", login: "its login needs signing in again" };
+const RETRY_WORDS = { connection: "no connection to Claude", restart: "the machine restarted", stalled: "went silent with nothing running", other: "ended before it finished", budget: "reached its budget or turn limit", oom: "the machine ran out of memory and killed it", killed: "another program on this computer ended it: an agent, a test or the system", unseen: "ended mid-turn, most likely killed", login: "its login needs signing in again" };
 export const retryWords = why => RETRY_WORDS[why] || RETRY_WORDS.other;
 /** Whether a run is parked: it stopped at a usage limit, or broke off in a way the starter retries, and the starter will carry it on by itself. */
 const parkedSess = s => !!(s && s.end && ((s.limited && S.limitedNow.has(s.session)) || (s.retry && S.diedNow.has(s.session))));
@@ -642,7 +642,8 @@ export const plainFact = t => (S.app && S.app.app && /\bintake\./i.test(t || "")
 // The line a model switch posts ("Switching to opus (up from sonnet): why"). In simple view the names say nothing, so it says what happens.
 const SWITCHED = /^\s*(?:@[\w.-]+\s+)?(?:Switching to|Next wake on) [\w.:-]+ \((up |down )?from [^)\n]+\):/;
 const SWITCH_SAYS = { up: "A harder part comes next, so I'm switching to a slower, more careful AI for it.", down: "The next part is simpler, so I'm switching to a faster AI for it.", "": "I'm switching to another AI for the next part." };
-const switchSaid = p => { const m = simpleOn() && p.from !== "person" && SWITCHED.exec(p.text || ""); return m ? tr(SWITCH_SAYS[(m[1] || "").trim()]) : null; };
+// Outside the simple view the agent's own line stays under the plain one: run 8's owner read "Switching to opus (up from sonnet)" and knew neither name.
+const switchSaid = p => { const m = p.from !== "person" && SWITCHED.exec(p.text || ""), say = m && tr(SWITCH_SAYS[(m[1] || "").trim()]); return !m ? null : simpleOn() ? say : agentish(p.from) ? say + "\n\n" + String(p.text).trim() : null; };   // the grader's own switch line ("Next wake on opus (up from sonnet): the grader marked ...") is no agent speaking: it stays as it is
 /** The facts a reply saved to memory (E179): p.memory from `hive post`, else the lines displayText took out of an older post. */
 export const savedFacts = p => (p.memory && p.memory.length ? p.memory : (displayText(p), p.saved || []));
 export function displayText(p) {

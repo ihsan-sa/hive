@@ -141,13 +141,14 @@ def why(e, got, also=(), when="a day later"):
     return f"Marked done on {e.get('evidence')}, but a model reading the chat {when} {found} (its words, not an order): {got['missing']} (\"{got['quote'][:160]}\"). {end}"
 
 def outcomes():
-    """[(ask, what came of trying it)] for each untried ask put back: the word its next closing begins with."""
-    log = A.jsonl(A.LEDGER); out = []
+    """[(ask, what came of trying it)] for each untried ask put back: the word a later closing begins with, else the word its post begins with."""
+    log = A.jsonl(A.LEDGER); posts = {p.get("id"): p for p in A.board()}; out = []
     for r in rows():
         if r.get("v") != "untried" or not r.get("back"): continue
-        end = next((x for x in log if x.get("id") == r["ask"] and x.get("status") in A.CLOSED and N.when(x.get("at")) >= N.when(r["at"])), None)
-        m = re.match(r"\W*(fault|no fault|only the person)\b", str((end or {}).get("why") or ""), re.I)
-        out.append((r["ask"], "still open" if not end else m.group(1).lower() if m else f"closed on {end.get('evidence')}, not said"))
+        ends = [x for x in log if x.get("id") == r["ask"] and x.get("status") in A.CLOSED and N.when(x.get("at")) >= N.when(r["at"])]
+        fresh = lambda x: (p := posts.get(x.get("evidence"))) and N.when(p.get("at")) > N.when(r["at"]) and p.get("text")   # the post it was sent back on can't say what came of the try
+        m = next((m for x in ends if (m := A.TRIED.match(str(x.get("why") or "")))), None) or next((m for x in ends if (m := A.TRIED.match(str(fresh(x) or "")))), None)
+        out.append((r["ask"], m.group(1).lower() if m else f"closed on {ends[0].get('evidence')}, not said" if ends else "still open"))
     return out
 
 def tick(c=None, ask=A.ask_model, t=None):

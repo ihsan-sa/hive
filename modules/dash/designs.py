@@ -197,14 +197,14 @@ def _blob_id(x):
     """The id git would give this file's bytes, kept by size and time so an unchanged board is read once. A file bigger than anything here opens
     goes by its size and time alone: a simulation that is still writing one would have it read whole again and again."""
     with S.src(x) as s:
-        st = os.fstat(s.fileno()); k = (str(x), st.st_size, st.st_mtime_ns)
+        st = os.fstat(s.fileno()); k = (str(x), st.st_size, st.st_mtime_ns, st.st_ctime_ns)   # ctime: a file can be given any mtime, and designlist.py keeps these over a restart
         if st.st_size > MAX_ALL: return hashlib.sha1(f"{st.st_size} {st.st_mtime_ns}".encode()).hexdigest()
         with _L:
             if k in _BLOB: return _BLOB[k]
         h = hashlib.sha1(b"blob %d\0" % st.st_size)
         for b in iter(lambda: s.read(1 << 20), b""): h.update(b)
     with _L:
-        if len(_BLOB) > 4000: _BLOB.clear()
+        if len(_BLOB) > 20000: _BLOB.clear()   # one project can have a thousand, and all of them are listed in turn
         _BLOB[k] = h.hexdigest()
     return h.hexdigest()
 

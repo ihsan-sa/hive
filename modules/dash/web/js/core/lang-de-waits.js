@@ -77,6 +77,7 @@ const SELF = {
   ],
   "Messages since": "Nachrichten seitdem",
   "You wrote after this": "Du hast danach geschrieben",
+  "A newer message came after this": "Danach kam eine neuere Nachricht",
   "Latest messages": "Neueste Nachrichten",
   "This chat": "Dieser Chat",
   "This chat: where it stands, what is new and its files": "Dieser Chat: Stand, Neues und seine Dateien",

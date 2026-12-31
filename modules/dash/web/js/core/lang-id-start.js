@@ -14,6 +14,7 @@ export default {
   "Ask in its own conversation instead": "Tanyakan di percakapannya sendiri saja",
   "No connection. What you wrote is kept and goes by itself when you're back online.": "Tidak ada koneksi. Yang Anda tulis tetap tersimpan dan terkirim sendiri saat Anda kembali online.",
   "Not sent. What you wrote is kept; Try again sends it.": "Tidak terkirim. Yang Anda tulis tetap tersimpan; Coba lagi akan mengirimnya.",
+  "The answer came back broken, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "Jawaban datang dalam keadaan rusak, jadi pesan ini mungkin belum terkirim. Teks Anda masih ada di kotak. Kirim lagi jika tidak muncul di chat.",
   "Not sure this was sent: the Hive's answer came back broken. It checks again by itself.": "Belum pasti ini terkirim: jawaban Hive datang dalam keadaan rusak. Ini akan diperiksa lagi dengan sendirinya.",
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "Belum pasti ini terkirim: jawaban Hive datang dalam keadaan rusak. Coba lagi.",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "Jawaban Hive datang dalam keadaan rusak, jadi ini mungkin belum tersimpan. Yang Anda ketik tetap dipertahankan: klik di kotak, lalu keluar dari kotak itu untuk menyimpannya lagi.",

@@ -14,6 +14,7 @@ export default {
   "Ask in its own conversation instead": "Demander plutôt dans sa propre conversation",
   "No connection. What you wrote is kept and goes by itself when you're back online.": "Pas de connexion. Ce que tu as écrit est gardé et part tout seul dès que tu es de nouveau en ligne.",
   "Not sent. What you wrote is kept; Try again sends it.": "Non envoyé. Ce que tu as écrit est gardé ; Réessayer l'envoie.",
+  "The answer came back broken, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "La réponse est arrivée abîmée : ce message n'est peut-être pas parti. Ton texte est toujours dans le champ. Renvoie-le s'il n'apparaît pas dans la discussion.",
   "Not sure this was sent: the Hive's answer came back broken. It checks again by itself.": "Pas sûr que ce soit envoyé : la réponse du Hive est arrivée abîmée. La vérification se refait toute seule.",
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "Pas sûr que ce soit envoyé : la réponse du Hive est arrivée abîmée. Réessaie.",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "La réponse du Hive est arrivée abîmée, donc ce n'est peut-être pas enregistré. Ce que tu as saisi est conservé : clique dans le champ, puis sors-en, pour l'enregistrer à nouveau.",
