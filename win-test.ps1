@@ -1,17 +1,21 @@
 # The candidate get.ps1 over a real v0 Hive on a real Windows, in Windows PowerShell 5.1. Throwaway runner, no logins.
 $env:WSL_UTF8 = '1'
 $env:HIVE_ACCEPT = '1'
+# Signed from the start, step 2: the line is handed a desktop app's public key (a fixed test key) for root in the Hive system to pin.
+$env:HIVE_APP_KEY = 'BASlZ311WhYgeAMyrLztSKYQtedNxg8FqVeWqQrpwMz6Ic6lOwFp6yIxrWtZ6Smk1rBAuiTR9eB-764e9K27Zx4'
 $script:bad = 0
 $ErrorActionPreference = 'Continue'  # the runner sets Stop, and a program's stderr then ends the script under 5.1
 function Head($t) { Write-Host ""; Write-Host "=== $t" }
 function Check($name, $ok) { if ($ok) { Write-Host "ok   $name" } else { Write-Host "FAIL $name"; $script:bad++ } }
 function B64($s) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s)) }
 function InU($c) { $b = B64 $c; $ErrorActionPreference='Continue'; & wsl.exe -d Hive -u hive --cd ~ -- bash -lc "echo $b | base64 -d | bash -l 2>&1" }
-$raw = 'https://raw.githubusercontent.com/ihsan-sa/hive/v2'
-$real = irm "$raw/get.ps1"
+# GitHub answers 503 now and then; one refused download must not fail the run.
+function Retry($do) { foreach ($i in 1..5) { try { return & $do } catch { if ($i -eq 5) { throw }; Start-Sleep (10 * $i) } } }
+$raw = 'https://raw.githubusercontent.com/ihsan-sa/hive/train-candidate'
+$real = Get-Content -Raw -Encoding UTF8 $env:CAND
 function Run-Candidate($site) {
   $c = $real -replace "\`$site = '[^']*'", "`$site = '$site'"
-  $c = $c.Replace("'/install.sh -o", "'/get.sh -o").Replace('HIVE_INSIDE=1 sh', 'HIVE_BRANCH=v2 HIVE_INSIDE=1 sh')
+  $c = $c.Replace("'/install.sh -o", "'/get.sh -o").Replace('HIVE_INSIDE=1 sh', 'HIVE_BRANCH=train-candidate HIVE_INSIDE=1 sh')
   $t = Get-Date
   $log = Join-Path $env:TEMP ("run" + (Get-Random) + ".txt")
   Start-Transcript -Path $log | Out-Null
@@ -25,7 +29,7 @@ Head 'a real v0.1.50, with data'
 $prog = Join-Path $env:LOCALAPPDATA 'Programs\hive'
 New-Item -ItemType Directory -Force $prog | Out-Null
 $exe = Join-Path $prog 'hive.exe'
-Invoke-WebRequest -UseBasicParsing 'https://github.com/ihsan-sa/hive/releases/download/v0.1.50/hive-windows-amd64.exe' -OutFile $exe
+Retry { Invoke-WebRequest -UseBasicParsing 'https://github.com/ihsan-sa/hive/releases/download/v0.1.50/hive-windows-amd64.exe' -OutFile $exe }
 & $exe version 2>&1 | Select-Object -First 2 | Out-Host
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 [Environment]::SetEnvironmentVariable('Path', ($userPath.TrimEnd(';') + ";$prog"), 'User')
@@ -75,6 +79,13 @@ $broken = ([string][char]0xE2 + [char]0x20AC) + '|' + ([string][char]0x393 + [ch
 Check 'no broken characters' ($t2 -notmatch $broken)
 Check 'marked done' ((Get-Content -Raw (Join-Path $r '.hive\v2-import')).Trim() -eq 'done')
 Check 'old folder still whole' (((& $sum) -join ',') -eq $before)
+if ($real -match 'HIVE_APP_KEY') {
+  # Read as the Hive reads it: its own signed.py, as its user, which trusts root's pins only if root alone can change them.
+  $hid = if ($t2 -match 'Hive id: ([a-f0-9]{32})') { $Matches[1] } else { '' }
+  $got = (InU 'cd ~/core && python3 -I -c ''import sys; sys.path.insert(0, "."); import signed; h, k = signed.hive_pins(); print(h, *[f for f, v in k.items() if v.get("device") == "app" and not v.get("revoked")])''; W=/var/lib/hive-word/$(id -un); touch $W/pins.json $W/signed.py $W/x 2>/dev/null && echo WRITABLE' | Out-String).Trim()
+  Check "install pins app key: the Hive id is said, and the Hive's user reads the app's key from root's pins, which it can't change" ($hid -and $got -eq "$hid fa42f706832694780989")
+  if (-not ($hid -and $got -eq "$hid fa42f706832694780989")) { "-- id said: $hid; the Hive reads: $got" | Write-Host }
+} else { Write-Host "--   this candidate's line doesn't pin an app key yet, so that check is skipped" }
 foreach ($l in Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Hive') -Filter '*.log' -Force -ErrorAction SilentlyContinue) {
   "log: $($l.FullName)"
   Check "$($l.Name) holds no key" (-not (Select-String -Path $l.FullName -Pattern 'login#|SEEDSECRET' -Quiet))
@@ -118,6 +129,33 @@ $log3 = Run-Candidate $raw
 $t3 = Get-Content -Raw $log3
 Check 'no second bring-across' ($t3 -notmatch 'Brought across')
 Check 'one address' (([regex]::Matches($t3, 'http://localhost:\d+/login#')).Count -eq 1)
+
+Head 'WSL stops under the Hive, as when WSL updates itself'
+# Nothing here may wake the Hive but what the install left: a listing and curl don't, a hive or wsl -d command would.
+function Up { [bool](@(& wsl.exe -l --running -q 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() }) -contains 'Hive') }
+function Keepers { @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'sleep infinity|hive-keep' }) }
+function Went-Off { foreach ($i in 1..10) { if (-not (Up)) { return $true }; Start-Sleep 1 }; return $false }
+function Back-In($secs) {
+  $t = Get-Date
+  while (((Get-Date) - $t).TotalSeconds -lt $secs) {
+    $code = & curl.exe -s -m 5 -o NUL -w '%{http_code}' "$base/login"
+    if ($code -match '^[234]') { "-- the app answers $code after $([int]((Get-Date) - $t).TotalSeconds) s" | Write-Host; return $true }
+    Start-Sleep 3
+  }
+  "-- no answer in $secs s; up: $(Up); left to start it: $(@(Keepers).Count)" | Write-Host; return $false
+}
+& wsl.exe --shutdown
+$off = Went-Off
+Check 'wsl --shutdown: the Hive answers again within 2 minutes, by itself' ($off -and (Back-In 120))
+# As after a restart of Windows: nothing of the Hive runs, and signing in opens the shortcut in Startup.
+Keepers | Where-Object { $_.Name -ne 'wsl.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+& wsl.exe --shutdown
+$off = (Went-Off) -and -not (Keepers)
+& explorer.exe (Join-Path ([Environment]::GetFolderPath('Startup')) 'Hive.lnk')
+Check 'the sign-in shortcut: the Hive answers within 2 minutes' ($off -and (Back-In 120))
+& wsl.exe -d Hive -u root --exec test -e /etc/hive-keep
+Check "the installer's mark is there, so the Hive won't ask for the line to be run again" ($LASTEXITCODE -eq 0)
 
 Head 'the screen, first and second run'
 Get-Content $log1 | Select-Object -Last 25 | ForEach-Object { ($_ -replace "login#.*", "login#...") } | Out-Host
