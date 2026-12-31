@@ -20,7 +20,9 @@ function All-Off {
   Write-Host "off: up=$(Up) keepers=$((Keepers).Count)"
 }
 Head 'install'
-Set-Content -Encoding UTF8 "$env:RUNNER_TEMP\inst.ps1" (irm https://hivelab.ca/install.ps1)
+$live = irm https://hivelab.ca/install.ps1; $site = [regex]::Match($live, "(?m)^\s*\$site = '([^']*)'").Groups[1].Value; Write-Host "site: $site"
+$cand = (Get-Content -Raw -Encoding UTF8 cand.ps1) -replace "(?m)^(\s*)\$site = '[^']*'", "`$1`$site = '$site'"
+Set-Content -Encoding UTF8 "$env:RUNNER_TEMP\inst.ps1" $cand
 & cmd.exe /c "powershell -NoProfile -ExecutionPolicy Bypass -File `"$env:RUNNER_TEMP\inst.ps1`" > `"$env:RUNNER_TEMP\inst.txt`" 2>&1"
 Get-Content "$env:RUNNER_TEMP\inst.txt" | Select-Object -Last 10 | ForEach-Object { "$_" -replace 'login#.*', 'login#...' } | Out-Host
 $a = @(& cmd.exe /c "`"$env:LOCALAPPDATA\Hive\bin\hive.cmd`" web 2>nul")[0]
@@ -35,30 +37,26 @@ Watch-Hive '2 after wsl --shutdown' 75
 Head 'the sign-in shortcut, opened by Explorer'
 All-Off; & explorer.exe $lnk
 Watch-Hive '3 sign-in shortcut by explorer' 75
-Head 'the same command from a parent with no console'
-All-Off; $r = Invoke-CimMethod Win32_Process Create -Arguments @{ CommandLine = "$conhost $($s.Arguments)" }; Write-Host "create: $($r.ReturnValue)"
-Watch-Hive '4 same command, no console' 75
-Head 'candidate: a loop'
-$keepf = "$env:LOCALAPPDATA\Hive\bin\hive-keep.ps1"
-@'
-$new = $false; $m = New-Object Threading.Mutex($true, 'Local\HiveKeep', [ref]$new); if (-not $new) { exit }
-$env:WSL_UTF8 = '1'
-while ($true) {
-  & "$env:windir\System32\wsl.exe" -d Hive -u root --exec sleep infinity
-  $have = @(& "$env:windir\System32\wsl.exe" -l -q | ForEach-Object { ($_ -replace "`0", '').Trim() })
-  if ($LASTEXITCODE -eq 0 -and $have -notcontains 'Hive') { exit }
-  Start-Sleep 20
-}
-'@ | Set-Content -Encoding ASCII $keepf
-$ps = "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe"
-$new = "$env:RUNNER_TEMP\HiveNew.lnk"; $n = (New-Object -ComObject WScript.Shell).CreateShortcut($new)
-$n.TargetPath = $conhost; $n.Arguments = "--headless $ps -NoProfile -ExecutionPolicy Bypass -File `"$keepf`""; $n.Save()
-All-Off; & explorer.exe $new
-Watch-Hive '5 loop by explorer' 60
-& explorer.exe $new; Start-Sleep 8
-Write-Host "RESULT 6 opened twice | loops: $(@(Keepers | Where-Object { $_.Name -eq 'powershell.exe' }).Count)"
 & wsl.exe --shutdown; Start-Sleep 3
-Watch-Hive '7 loop after wsl --shutdown' 90
-& wsl.exe --unregister Hive | Out-Null; Start-Sleep 30
-Write-Host "RESULT 8 removed | loops left: $(@(Keepers | Where-Object { $_.Name -eq 'powershell.exe' }).Count)"
+Watch-Hive '4 sign-in shortcut, then wsl --shutdown' 120
+Head 'the icon'
+All-Off; & explorer.exe (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Hive.lnk')
+Watch-Hive '5 the desktop icon' 60
+Head 'the icon while the loop waits'
+& wsl.exe --shutdown; Start-Sleep 3; & explorer.exe (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Hive.lnk')
+Watch-Hive '6 icon clicked during the wait' 120
+Head 'script files refused by policy'
+All-Off
+New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell' | Out-Null
+Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell' EnableScripts 0 -Type DWord
+& explorer.exe $lnk
+Watch-Hive '7 script files refused' 60
+Remove-Item -Recurse 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell'
+Head 'removed'
+All-Off; & explorer.exe $lnk; Start-Sleep 20; Write-Host "up: $(Up)"
+Set-Content "$env:RUNNER_TEMP\rm.ps1" (irm https://hivelab.ca/remove.ps1)
+$env:HIVE_KEEP = 'none'; & cmd.exe /c "echo delete| powershell -NoProfile -ExecutionPolicy Bypass -File `"$env:RUNNER_TEMP\rm.ps1`" 2>&1" | Select-Object -Last 4 | Out-Host
+Start-Sleep 75
+Write-Host "RESULT 8 removed | in WSL: $(& wsl.exe -l -q 2>$null) | keepers left: $((Keepers).Count) | folder there: $(Test-Path "$env:LOCALAPPDATA\Hive")"
+Show-Keepers
 exit 0
