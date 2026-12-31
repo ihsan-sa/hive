@@ -152,7 +152,7 @@ Keepers | Where-Object { $_.Name -ne 'wsl.exe' } | ForEach-Object { Stop-Process
 Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 & wsl.exe --shutdown
 $off = (Went-Off) -and -not (Keepers)
-& explorer.exe (Join-Path ([Environment]::GetFolderPath('Startup')) 'Hive.lnk')
+& "$env:windir\explorer.exe" (Join-Path ([Environment]::GetFolderPath('Startup')) 'Hive.lnk')
 Check 'the sign-in shortcut: the Hive answers within 2 minutes' ($off -and (Back-In 120))
 & wsl.exe -d Hive -u root --exec test -e /etc/hive-keep
 Check "the installer's mark is there, so the Hive won't ask for the line to be run again" ($LASTEXITCODE -eq 0)
