@@ -27,6 +27,7 @@ const SELF = {
   "Full mode has ended, so commands and what this agent said are hidden. Sign in again to see them.": "El modo completo terminó, así que los comandos y lo que dijo este agente están ocultos. Vuelve a iniciar sesión para verlos.",
   "Messages since": "Mensajes desde entonces",
   "You wrote after this": "Escribiste después de esto",
+  "A newer message came after this": "Después llegó un mensaje más nuevo",
   "Latest messages": "Últimos mensajes",
   "This chat": "Esta conversación",
   "This chat: where it stands, what is new and its files": "Esta conversación: cómo va, qué hay de nuevo y sus archivos",

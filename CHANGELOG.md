@@ -4,8 +4,19 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2026-12-31
+
+- An order that waits for you says "your turn" on its card, in every language. It said "blocked on you".
+- When something on the computer stops an agent, the chat says so in one plain line, in every language. The side panel says "Needs you" where it said "Needs the person", and it marks a closing "Next" or "Waiting" line with "A newer message came after this" once the agent has written again. With everything shown, the note about a change of AI opens with a plain sentence.
+- The chat no longer moves while you write or rub out on a message. If a new message comes in, the chat goes down to it two seconds after your last line.
+
 ## Smaller fixes, 2026-12-30
+- The page of a project with many working copies now opens in under 5 seconds. Before, one with 138 copies took 18. The first open after an update to the designs list can still be slow.
+- When a script runs several long jobs one after another, the agent that started it is now woken once, after the last one. Before, each job that ended woke it. A job that fails still wakes it at once.
+- A project's designs now stay on its page when the computer is too busy to look through its folder. Before, a project without a git repo could drop off the list for an hour.
+- A board with nothing on it yet now says it is empty. Before, it showed an error from KiCad.
 - When you read a long answer while it is still being written, it now stays open and on your line when it finishes. Before, on a phone, it folded and the lines you were reading disappeared. **Show less** at its foot folds it.
+- When you read in the middle of a long answer, the text now stays still when other news arrives, such as another agent finishing. Before, it could jump back towards the start.
 - While an agent writes a list, there is one blinking mark, after the newest words. Before, each line of a spaced list had one.
 - On the Orders page, what to order at a second shop, such as a printed case, is now a numbered list, one sentence a step. Before, it was one paragraph. The agent is now told to cut those steps from the card's own note when both hold them, so you read them once. The agent's words stay as written in every language.
 - When something outside the Hive ends an agent, the note now says "another program on this computer ended it: an agent, a test or the system". A note about a message that waits now says "every Claude account here is paused or at its stop line (the usage limit set for it)". Before, the notes spoke of a signal, the starter and logins.
@@ -69,6 +80,17 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - When an answer lands while you move the whiteboard with your finger, the board stays under your hand, and the "New ink" button shows once you lift it. Before, you got no button, so you could miss a mark off the screen. A line you draw with the mouse or a finger no longer slides away under you either.
 - When the tutor gives a short answer to your second or a later send, its ticks now stand beside the lines they are about, on a sheet, on the whiteboard and on a file's page. The tutor's marks on a file's page now show as soon as the answer lands.
 - Drawing: when an answer lands while you rub something out, carry it or resize it, the page no longer undoes that under your hand. Rubbed ink stays gone, and what you hold stays where you hold it. On the board, in files and on messages.
+- In "Blocked on you", an ask that is due today now stands above one that is due tomorrow. The date beside it is the soonest one in the ask.
+- In the Inbox, the Hive's own notices now wait in one row, "Machine notices". Before, they were half the list.
+- In the Outbox, the buttons for automatic emails now say "Turn on…" and "Turn off…". Before, "Auto on…" could be read as already on.
+- On a phone, Memory over time now shows a list you can tap. Before, it showed a drawing with names too small to read.
+- Notes no longer stand in groups such as "A notes" and "The notes". Memory and its Notes folder now give the same number of notes.
+- On the Agents page, names have more room, so you can tell agents apart. The Hive tabs also stay in place when you switch between them.
+- In Settings › Accounts, signing in and adding an account now come before Work tiers. Before, they were at the end of a very long page. In the order your accounts are used, each one that is paused, signed out or used up now says so.
+- In Settings, "Weekly line" is now called "Where new agents stop".
+- In Settings, "About you" shows the five newest facts. "Show all" opens the rest.
+- In Settings › Connectors, each connector now says what it is for. "How to set it up" opens the steps.
+- On Design, a design's title is now the first sentence of its brief, when there is one on record. Older ones without a brief keep the title they had. The newest six are shown, and "Show all" opens the rest.
 
 ## Smaller fixes, 2026-12-29
 

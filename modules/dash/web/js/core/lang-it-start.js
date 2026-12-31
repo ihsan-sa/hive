@@ -14,6 +14,7 @@ export default {
   "Ask in its own conversation instead": "Chiedi invece nella sua conversazione",
   "No connection. What you wrote is kept and goes by itself when you're back online.": "Nessuna connessione. Quello che hai scritto resta salvato e parte da solo quando torni online.",
   "Not sent. What you wrote is kept; Try again sends it.": "Non inviato. Quello che hai scritto resta salvato; Riprova lo invia.",
+  "The answer came back broken, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "La risposta è arrivata danneggiata, quindi il messaggio potrebbe non essere stato inviato. Il tuo testo è ancora nel campo. Invialo di nuovo se non compare nella chat.",
   "Not sure this was sent: the Hive's answer came back broken. It checks again by itself.": "Non è sicuro che sia stato inviato: la risposta dell'Hive è arrivata danneggiata. Il controllo si ripete da solo.",
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "Non è sicuro che sia stato inviato: la risposta dell'Hive è arrivata danneggiata. Riprova.",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "La risposta dell'Hive è arrivata danneggiata, quindi forse non è stato salvato. Quello che hai scritto è conservato: fai clic nel campo e poi esci dal campo per salvarlo di nuovo.",

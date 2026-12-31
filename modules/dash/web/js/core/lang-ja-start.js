@@ -14,6 +14,7 @@ export default {
   "Ask in its own conversation instead": "代わりにこの文書の会話で聞く",
   "No connection. What you wrote is kept and goes by itself when you're back online.": "接続がありません。書いた内容は保存され、オンラインに戻ると自動で送信されます。",
   "Not sent. What you wrote is kept; Try again sends it.": "送信していません。書いた内容は保存されています。「再試行」で送信します。",
+  "The answer came back broken, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "応答が壊れていたため、送信されていない可能性があります。入力した文章は入力欄に残っています。チャットに表示されない場合は、もう一度送信してください。",
   "Not sure this was sent: the Hive's answer came back broken. It checks again by itself.": "送信されたか確認できません。Hiveからの応答が壊れていました。自動でもう一度確認します。",
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "送信されたか確認できません。Hiveからの応答が壊れていました。もう一度お試しください。",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "Hiveからの応答が壊れていたため、保存されていない可能性があります。入力した内容は残っています。もう一度保存するには、ボックスをクリックしてから離れてください。",

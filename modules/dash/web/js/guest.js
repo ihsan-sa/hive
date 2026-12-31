@@ -4,7 +4,7 @@
 // first, refuses any request outside this link, so nothing the app's modules do reaches the app's /api/.
 import "./guest-fence.js";
 import { h, delegate, tr } from "./core/dom.js";
-import { S, timed } from "./core/store.js";
+import { S, timed, answered200 } from "./core/store.js";
 import { dayName } from "./core/format.js";
 import { message } from "./ui/message.js";
 import { kbApiAt, cadApiAt } from "./ui/kbapi.js";
@@ -296,13 +296,16 @@ form.addEventListener("submit", async (ev) => {
   const ac = new AbortController(), late = setTimeout(() => ac.abort(), 75e3);   // dash.py gives a send 60 s
   try {
     const r = await fetch("api/post", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ text }), signal: ac.signal, redirect: "manual" });
-    const d = await r.json().catch(() => ({}));
+    const d = r.ok ? await answered200(r) : await r.json().catch(() => ({}));
     if (r.status === 404 || (r.status === 429 && /link is off/i.test(d.error || ""))) { linkOff(); }
     else if (signedOut(r)) shut("signin");
     else if (!r.ok) note(kindly(r.status, d.error), "warn");
     else { ok = true; id = typeof d.id === "string" ? d.id : ""; }
   } catch (e) {
+    // An answer that can't be read isn't a yes: the chat itself says whether it came in.
+    if (e.garbled) { poll(); for (let n = 0; n < 40 && !q.landed && !off; n++) await new Promise(go => setTimeout(go, 200)); }
     if (q.landed) ok = true;   // it's in the chat: only the answer was lost
+    else if (e.garbled) note("The answer came back broken, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.", "warn");
     else note(ac.signal.aborted ? "No answer after a minute, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat." : kindly(0), "warn");
   }
   clearTimeout(late);

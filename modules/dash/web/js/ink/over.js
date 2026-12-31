@@ -40,6 +40,14 @@ function artAt(x, y) {
 // ---------- drawing ----------
 let cur = null;   // {th, sid, art, id, t, c, w, p, lasso, erase, pid, x0, y0, t0, moved, live, holdT, holdAt, snap, stylus}
 let stylusAt = 0;
+// The message the pen is on and where its top stood when it came down: the chat holds it there while the pen writes or rubs, and for the
+// pause between two strokes, instead of following a new message (views/comms.js heldOpen). 8 s: a pen down that long without a move has lost its lift.
+let HAND = null;
+const handOn = art => { const h = inkHand(); if (!h || h.key !== art.dataset.key) HAND = { key: art.dataset.key, top: art.getBoundingClientRect().top }; HAND.at = performance.now(); };
+export const inkDown = () => !!cur && !!HAND && performance.now() - HAND.at < 8000;
+export const inkHand = () => HAND && performance.now() - HAND.at < (cur ? 8000 : 2000) ? HAND : null;
+/** The reader went elsewhere (a scroll, a send, a jump): nothing is held, unless the pen is down. */
+export const inkLetGo = () => { if (!inkDown()) HAND = null; };
 // the frame's place is read once a stroke, not on every point: each read made the browser lay the page out again (k3335). A
 // scroll, a resize or any change that redraws the ink (draw below) reads it afresh.
 const frameRect = art => { if (cur && cur.art === art) return cur.fr || (cur.fr = frameOf(art).getBoundingClientRect()); return frameOf(art).getBoundingClientRect(); };
@@ -59,10 +67,11 @@ document.addEventListener("pointerdown", e => {
   e.preventDefault();   // no text selection, no focus change; a mouse click still follows a tap, a Pencil's is made on pointerup
   const sid = "m-" + art.dataset.key, t = K.TOOL.t;
   steady(art); follow(art);
-  cur = { th, sid, art, pid: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, target: e.target, stylus: performance.now() - stylusAt < 600 };
+  const was = !!inkHand(); handOn(art);   // before cur is set: the last line's place counts for 2 s, not 8
+  cur = { was, th, sid, art, pid: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, target: e.target, stylus: performance.now() - stylusAt < 600 };
   if (t === "eraser") { cur.erase = true; ring(e, art); if (!K.inkOff()) erase(unitPt(art, e)); }   // never erases what is hidden on a bare tap
   else Object.assign(cur, { id: K.sid(), t: t === "hl" ? "hl" : "pen", c: K.toolColour(t), w: Math.round(K.toolWidth(t) * zoomOf(frameOf(art)) * 10) / 10, p: [unitPt(art, e)], lasso: t === "lasso" });
-  try { box().setPointerCapture(e.pointerId); box().dispatchEvent(new Event("rc-hand")); } catch (er) {}
+  try { box().dispatchEvent(new Event("rc-hand")); box().setPointerCapture(e.pointerId); } catch (er) {}
   addEventListener("pointermove", move, true);
   addEventListener("pointerup", up, true);
   addEventListener("pointercancel", cancel, true);
@@ -70,7 +79,7 @@ document.addEventListener("pointerdown", e => {
 
 function move(e) {
   if (!cur || e.pointerId !== cur.pid) return;
-  e.preventDefault(); K.handMoved();
+  e.preventDefault(); K.handMoved(); handOn(cur.art);
   if (!cur.moved && Math.hypot(e.clientX - cur.x0, e.clientY - cur.y0) < 6) return;
   if (!cur.moved) { cur.moved = true; document.body.setAttribute("data-ink-drawing", ""); K.setInkOff(false); }   // a stroke brings hidden drawings back, a tap does not
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -123,7 +132,9 @@ function stop() {
   removeEventListener("pointermove", move, true); removeEventListener("pointerup", up, true); removeEventListener("pointercancel", cancel, true);
   document.body.removeAttribute("data-ink-drawing");
   if (cur) clearTimeout(cur.holdT);
-  const c = cur; cur = null; if (LIVE) LIVE.remove(); LIVE = null;
+  const c = cur, h = inkHand(); cur = null;
+  if (c) { HAND = c.moved || c.was ? h : null; if (HAND) HAND.at = performance.now(); }   // a tap holds nothing of its own; a dot between two lines keeps their hold
+  if (LIVE) LIVE.remove(); LIVE = null;
   if (c && c.erase) { unring(); paint(); }   // a lift takes it away; a pen hovering (or a mouse) brings it back on its next move
   return c;
 }
@@ -381,7 +392,12 @@ addEventListener("resize", () => { if (cur) cur.fr = cur.pl = null; paint(); });
 addEventListener("ink:change", () => { if (!K.writePage()) paint(); });
 addEventListener("hashchange", () => { closeBubble(); paint(); });
 /** After the chat view renders (comms.js frame). */
-export function sync() { paint(); typeSync(); }
+export function sync() {
+  paint();
+  // a list drawn again under the pen: messages get the room for their ink back in this frame, not the next, or all below them jumps for one
+  if (inkHand()) { cancelAnimationFrame(raf); draw(); }
+  typeSync();
+}
 
 // ---------- the bubble: Ask about this · Side chat · Clear ----------
 let BUB = null;

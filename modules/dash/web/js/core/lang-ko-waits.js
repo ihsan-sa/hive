@@ -77,6 +77,7 @@ const SELF = {
   ],
   "Messages since": "그 이후 메시지",
   "You wrote after this": "이후에 메시지를 보냈습니다",
+  "A newer message came after this": "이후에 새 메시지가 왔습니다",
   "Latest messages": "최근 메시지",
   "This chat": "이 대화",
   "This chat: where it stands, what is new and its files": "이 대화: 현재 상황, 새로운 내용, 파일",

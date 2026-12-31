@@ -77,6 +77,7 @@ const SELF = {
   ],
   "Messages since": "その後のメッセージ",
   "You wrote after this": "この後にあなたが書き込みました",
+  "A newer message came after this": "この後に新しいメッセージが届きました",
   "Latest messages": "最新のメッセージ",
   "This chat": "このチャット",
   "This chat: where it stands, what is new and its files": "このチャット：現在の状況、新着、ファイル",

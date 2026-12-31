@@ -14,6 +14,7 @@ export default {
   "Ask in its own conversation instead": "Perguntar na própria conversa do documento",
   "No connection. What you wrote is kept and goes by itself when you're back online.": "Sem conexão. O que você escreveu fica guardado e é enviado sozinho quando você voltar a ficar online.",
   "Not sent. What you wrote is kept; Try again sends it.": "Não enviado. O que você escreveu fica guardado; Tentar de novo envia.",
+  "The answer came back broken, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "A resposta chegou corrompida, então isto pode não ter sido enviado. Seu texto continua na caixa. Envie de novo se ele não aparecer no chat.",
   "Not sure this was sent: the Hive's answer came back broken. It checks again by itself.": "Não há certeza de que isto foi enviado: a resposta do Hive chegou corrompida. A verificação é refeita sozinha.",
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "Não há certeza de que isto foi enviado: a resposta do Hive chegou corrompida. Tente de novo.",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "A resposta do Hive chegou corrompida, então isto pode não ter sido salvo. O que você digitou foi mantido: clique na caixa e depois saia dela para salvar de novo.",

@@ -283,7 +283,7 @@ const SELF = {
   "give it a name first": "먼저 이름을 지정하세요",
   "housekeeping run": "정리 작업 실행",
   "keep saved": "저장된 내용 유지",
-  "killed by a signal the starter didn't send": "스타터가 보내지 않은 신호로 종료됨",
+  "another program on this computer ended it: an agent, a test or the system": "이 컴퓨터의 다른 프로그램이 종료함: 에이전트, 테스트 또는 시스템",
   "last finished:": "마지막으로 끝낸 작업:",
   "link-cli not installed": "link-cli가 설치되어 있지 않습니다",
   "needs a step in Link": "Link에서 한 단계가 필요함",

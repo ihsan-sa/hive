@@ -14,6 +14,7 @@ export default {
   "Ask in its own conversation instead": "대신 이 문서의 대화에서 묻기",
   "No connection. What you wrote is kept and goes by itself when you're back online.": "연결되지 않았습니다. 쓴 내용은 그대로 남아 있고, 다시 온라인이 되면 자동으로 보내집니다.",
   "Not sent. What you wrote is kept; Try again sends it.": "보내지 않았습니다. 쓴 내용은 그대로 남아 있습니다. '다시 시도'를 누르면 보내집니다.",
+  "The answer came back broken, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "응답이 손상되어 도착해 전송되지 않았을 수 있습니다. 입력한 글은 입력란에 그대로 있습니다. 채팅에 나타나지 않으면 다시 보내세요.",
   "Not sure this was sent: the Hive's answer came back broken. It checks again by itself.": "전송되었는지 확실하지 않습니다. Hive의 응답이 손상되어 도착했습니다. 자동으로 다시 확인합니다.",
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "전송되었는지 확실하지 않습니다. Hive의 응답이 손상되어 도착했습니다. 다시 시도하세요.",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "Hive의 응답이 손상되어 도착해 저장되지 않았을 수 있습니다. 입력한 내용은 유지됩니다. 다시 저장하려면 상자를 클릭한 다음 벗어나세요.",

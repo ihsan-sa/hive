@@ -284,7 +284,7 @@ const SELF = {
   "a dash commit": "um commit do dash",
   "type: is line, bar, stack or scatter": "type: é line, bar, stack ou scatter",
   "the machine ran out of memory and killed it": "a máquina ficou sem memória e o encerrou",
-  "killed by a signal the starter didn't send": "encerrado por um sinal que o iniciador não enviou",
+  "another program on this computer ended it: an agent, a test or the system": "outro programa neste computador o encerrou: um agente, um teste ou o sistema",
   "ended mid-turn, most likely killed": "terminou no meio do turno, provavelmente encerrado à força",
   "Reading files": "Lendo arquivos",
   "Looking through the files": "Procurando nos arquivos",

@@ -283,7 +283,7 @@ const SELF = {
   "give it a name first": "पहले इसे एक नाम दें",
   "housekeeping run": "रखरखाव रन",
   "keep saved": "सहेजा हुआ रखें",
-  "killed by a signal the starter didn't send": "ऐसे सिग्नल से रोका गया जो स्टार्टर ने नहीं भेजा",
+  "another program on this computer ended it: an agent, a test or the system": "इस कंप्यूटर के किसी दूसरे प्रोग्राम ने इसे रोक दिया: कोई एजेंट, कोई टेस्ट या सिस्टम",
   "last finished:": "आख़िरी पूरा हुआ:",
   "link-cli not installed": "link-cli इंस्टॉल नहीं है",
   "needs a step in Link": "Link में एक कदम चाहिए",

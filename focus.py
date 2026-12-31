@@ -754,6 +754,22 @@ def _foci_tags(recs, pri):
             elif r.get("focus") in foci: tags[r["thread"]] = r["focus"]
     return foci, order, tags
 
+_FOCUS_ROW = re.compile(rb'"kind"\s*:\s*"focus"')
+
+def ids():
+    """The ids of every focus, in no order the person chose, without the rest of state(). state() reads every summary ever written (1 s of processor
+    on 2026-12-30), and the dash asks for the tiers, which need only the ids, on every page."""
+    recs = []
+    try:
+        with open(FILE, "rb") as fh:
+            for ln in fh:
+                if not _FOCUS_ROW.search(ln): continue
+                try: r = json.loads(ln)
+                except ValueError: continue
+                if isinstance(r, dict) and r.get("kind") == "focus": recs.append(r)
+    except OSError: pass
+    return _foci_tags(recs, None)[1]
+
 def state(recs=None, pri=None, posts=None, at=None):
     """Everything resolved: {foci: [...], tags: {thread: focus}, order: [ids]}. A focus: {id, name, n?, thread?, own, aim, links, summary, checks, threads, files}."""
     recs = records() if recs is None else recs

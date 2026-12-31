@@ -37,6 +37,28 @@ def on_board(thread):
         with BOARD.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m: return m.find(b'"thread": ' + json.dumps(str(thread)).encode()) >= 0
     except (OSError, ValueError): return False   # no board yet, or an empty one
 
+def thread_posts(thread):
+    """One thread's posts in the board's order: its name is looked for in the board's bytes, as on_board does, and only those lines are parsed.
+    The notes under a post each read every line for one thread's posts, 0.4 s a time and 4 to 5 times a post (improve-survey, 2026-12-30)."""
+    out, key = [], b'"thread": ' + json.dumps(str(thread)).encode()
+    try:
+        with BOARD.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+            at = m.find(key)
+            while at >= 0:
+                end = m.find(b"\n", at); end = len(m) if end < 0 else end
+                try: p = json.loads(m[m.rfind(b"\n", 0, at) + 1:end].decode(errors="replace"))
+                except ValueError: p = None
+                if isinstance(p, dict) and p.get("thread") == thread: out.append(p)
+                at = m.find(key, end)
+    except (OSError, ValueError): pass   # no board yet, or an empty one
+    return out
+
+def has_posted(name):
+    """Whether an agent has a post on the board, by the same look at its bytes."""
+    try:
+        with BOARD.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m: return m.find(b'"from": ' + json.dumps(str(name)).encode()) >= 0
+    except (OSError, ValueError): return False
+
 def new_id():
     """A new post's id: the minute, then 4 hex, never one the board's last 1 MB already names. Two posts of one minute could draw the same 4
     (it happened on the live board), and every reader by id (memory's chat check, a reply, a relay) then takes one post for the other."""
@@ -293,7 +315,7 @@ def unwoken_ask_note(text, to, me, thread, board=None, running=None):
     try:
         to = {str(n).lower() for n in to}
         plain = "\n".join(l for l in FENCED.sub("\n", text or "").splitlines() if not l.lstrip().startswith(">"))   # a quoted older ask or a fenced example asks nothing now
-        board = list(posts()) if board is None else board
+        whole, board = board, thread_posts(thread) if board is None else board   # live: this thread, and a look for each name the text opens a line with
         def here_now(n):   # a running agent reads an unnamed post only in its own run's thread (inbox.py): one running elsewhere is not told (R109b, 1203155157f5)
             f = RUN / f"{n}.json"
             if not f.exists(): return False
@@ -301,9 +323,9 @@ def unwoken_ask_note(text, to, me, thread, board=None, running=None):
             except (OSError, ValueError, AttributeError): return True
             return not t or t == thread
         live = here_now if running is None else (lambda n: n in running)
-        seen = {str(q.get("from", "")).lower() for q in board}
+        seen = None if whole is None else {str(q.get("from", "")).lower() for q in whole}
         here = {str(q.get("from", "")).lower() for q in board if q.get("thread") == thread}
-        lined = {m.group(1).lower() for m in ASK_LINE.finditer(plain)} & seen
+        lined = {n for n in {m.group(1).lower() for m in ASK_LINE.finditer(plain)} if (has_posted(n) if seen is None else n in seen)}
         asked = set()
         spoken = QUOTE_SPAN.sub(" ", CODE.sub(" ", plain))   # "please add ..." inside a quoted example or draft asks nothing
         if not (to - {me}) and any(ASK_WORDS.search(z) and not WHOEVER.search(z) for z in re.split(r"(?<=[.!?])\s+|\n", spoken)):
@@ -501,7 +523,7 @@ def first_reply_say(p):
     if not HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")): return None
     try:
         import promises
-        return promises.on_post(p)
+        return promises.on_post(p, thread_posts(p["thread"]))
     except Exception: return None
 
 def gap_say(p):
@@ -509,7 +531,7 @@ def gap_say(p):
     if not HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")): return None
     try:
         import askgap
-        return askgap.on_post(p, posts())
+        return askgap.on_post(p, thread_posts(p["thread"]))
     except Exception: return None
 
 def land_say(p):
@@ -547,7 +569,7 @@ def remind_asks(pid, thread, text=""):
         hit = lambda e: len(said & words(e.get("ask")))
         mine = sorted(owned, key=lambda e: -hit(e) if hit(e) >= 2 else 0)[:3]
         # Nobody owns an ask the extractor filed from a post that woke this agent, so it never showed here and stayed open (bench k1-close-ask: 0 of 6 closed)
-        woke = {p.get("id") for p in posts() if p.get("thread") == thread and re.search(rf"@{me}\b", p.get("text") or "")} if not mine else set()
+        woke = {p.get("id") for p in thread_posts(thread) if re.search(rf"@{me}\b", p.get("text") or "")} if not mine else set()
         mine += [e for e in live if not e.get("owner") and e.get("post") in woke][:3 - len(mine)]
         if not mine: return
         for e in mine: print(f"{'You own open asks here' if e.get('owner') == me else 'An open ask here was made of you'}: {e['id']}: " + " ".join(str(e.get("ask")).split())[:100])
@@ -620,7 +642,7 @@ def post_tags(given, p, where, named, foci_hit):
         st = focus.where()   # not state(): that builds every summary, 1.6 s a post
         fid = focus.focus_of(st, p["thread"]) or (p.get("parent") and focus.focus_of(st, p["parent"]))
         if not fid and p["thread"] != p["id"]:
-            first = next((q for q in posts() if q.get("thread") == p["thread"]), None)
+            first = next(iter(thread_posts(p["thread"])), None)
             if first and first.get("parent") and first["parent"] != p["thread"]: fid = focus.focus_of(st, first["parent"])
         if fid: out.append(f"focus:{fid}")
     except Exception: pass
@@ -805,7 +827,8 @@ def hour_say(a, thread, text="", lines=None, had=None, cmd="hive post"):
 def post_upkeep(a, p, pid):
     """The hop's board upkeep in the post's own call (hive-meta L172): a keeper round spent 17 calls a round on it against 4.7,
     each its own call at about 58 k context (L171). Each step runs the command an agent would have run, with this post's id
-    where one is wanted, and a failed step costs only itself: the post is on the board already. Returns how many failed."""
+    where one is wanted, and a failed step costs only itself: the post is on the board already. The ticks, the focus steps and the bar write
+    different files, so the three run side by side, each one's own steps in order, and what they say is printed in the order below. Returns how many failed."""
     py = [sys.executable, "-I"]; steps = []
     for r in getattr(a, "tick", None) or []:
         steps.append((f"--tick {r!r}", py + [str(CORE / "goals.py"), "--tick", pid, "--rung", r] + (["--file", a.goals] if getattr(a, "goals", None) else []), None, {**os.environ, "HIVE_CLOSING": " ".join(getattr(a, "focus_done", None) or [])}))   # its hint leaves out the to-dos this post closes
@@ -824,9 +847,14 @@ def post_upkeep(a, p, pid):
         steps.append((f"--track {tr}", py + [str(CORE / "focus.py"), "track", foc, tid, "--post", pid], None, {**os.environ, "HIVE_NAME": str(p.get("from") or "")}))
     if getattr(a, "status", None):   # --checked: its times were read before the post went out
         steps.append(("--status", py + [str(CORE / "hive"), "status", p["thread"], "--checked"], "\n".join(bar_lines(a, p)) + "\n"))
+    import concurrent.futures
+    def run(mine): return [subprocess.run(cmd, input=inp, text=True, capture_output=True, stdin=None if inp is not None else subprocess.DEVNULL, env=env[0] if env else None) for _, cmd, inp, *env in mine]
+    lanes = {}
+    for s in steps: lanes.setdefault({"--tick": "tick", "--status": "bar"}.get(s[0].split()[0], "focus"), []).append(s)
+    with concurrent.futures.ThreadPoolExecutor(len(lanes) or 1) as ex: ran = [r for rs in ex.map(run, lanes.values()) for r in rs]
     bad = 0
-    for what, cmd, inp, *env in steps:
-        r = subprocess.run(cmd, input=inp, text=True, stdin=None if inp is not None else subprocess.DEVNULL, env=env[0] if env else None)
+    for (what, *_), r in zip([s for ss in lanes.values() for s in ss], ran):
+        sys.stdout.write(r.stdout); sys.stdout.flush(); sys.stderr.write(r.stderr); sys.stderr.flush()
         if r.returncode: bad += 1; print(f"hive post: {what} failed (exit {r.returncode}); the post {pid} is on the board, so run that step alone", file=sys.stderr, flush=True)
     return bad
 
@@ -3105,7 +3133,7 @@ def cmd_status(a):
     full = "\n".join(kept)
     text = status_cut(full)
     if not text: sys.exit("hive status: empty text; give two short lines on stdin: what the thread is about, then where it stands now")
-    if not any(p.get("thread") == th for p in posts()): sys.exit(f"hive status: no thread named {th} on the board")
+    if not on_board(th): sys.exit(f"hive status: no thread named {th} on the board")
     prev = None   # the bar this one replaces, for the dropped-lines hint below
     try:
         for ln in f_.read_text().splitlines():

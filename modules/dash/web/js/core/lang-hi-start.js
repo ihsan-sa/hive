@@ -14,6 +14,7 @@ export default {
   "Ask in its own conversation instead": "इसके बजाय इसकी अपनी बातचीत में पूछें",
   "No connection. What you wrote is kept and goes by itself when you're back online.": "कनेक्शन नहीं है। आपने जो लिखा है वह सुरक्षित है और ऑनलाइन वापस आते ही अपने आप भेज दिया जाएगा।",
   "Not sent. What you wrote is kept; Try again sends it.": "नहीं भेजा गया। आपने जो लिखा है वह सुरक्षित है; \"फिर से प्रयास करें\" से यह भेजा जाएगा।",
+  "The answer came back broken, so this may not have been sent. Your text is still in the box. Send it again if it doesn't show up in the chat.": "जवाब टूटा हुआ आया, इसलिए हो सकता है कि यह भेजा न गया हो। आपका टेक्स्ट अभी भी बॉक्स में है। अगर यह चैट में न दिखे, तो इसे दोबारा भेजें।",
   "Not sure this was sent: the Hive's answer came back broken. It checks again by itself.": "पक्का नहीं कि यह भेजा गया: Hive का उत्तर टूटा हुआ आया। यह अपने आप फिर से जाँचेगा।",
   "Not sure this was sent: the Hive's answer came back broken. Try again.": "पक्का नहीं कि यह भेजा गया: Hive का उत्तर टूटा हुआ आया। फिर से कोशिश करें।",
   "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again.": "Hive का उत्तर टूटा हुआ आया, इसलिए हो सकता है कि यह सहेजा न गया हो। आपका टाइप किया हुआ रखा गया है: फिर से सहेजने के लिए बॉक्स में क्लिक करें और फिर उससे बाहर निकलें।",

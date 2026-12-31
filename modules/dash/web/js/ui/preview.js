@@ -586,7 +586,8 @@ async function nearby(it, signal) {
     const q = KB_API + "open?path=" + encodeURIComponent(it.kb); let ask = q;
     for (const d of foldersIn(from)) { ask += "&in=" + encodeURIComponent(d).replaceAll("%2F", "/"); if (ask.length > 4000) break; }
     const r = ask === q ? null : await fetch(ask, { cache: "no-store", signal }).catch(() => null);
-    if (r && r.ok) { const d = await r.json(); return d.path === it.kb ? { ...it } : { ...it, kb: d.path, as: it.kb }; }
+    const d = r && r.ok ? await r.json().catch(() => null) : null;   // a broken answer: the next place to look
+    if (d && d.path) { return d.path === it.kb ? { ...it } : { ...it, kb: d.path, as: it.kb }; }
   }
   return null;
 }
