@@ -267,8 +267,14 @@ D="$HOME/.hive"; L="$D/lima-dist/bin/limactl"; T="$D/keep.tries"
 export LIMA_HOME="$D/lima"
 [ "${1:-}" != login ] || { rm -f "$D/vm-off"; exec "$L" start --tty=false --foreground hive; }
 [ -x "$L" ] || exit 0
-# An empty answer is no VM at all (an install or uninstall under way), so only these two are a VM that is off.
-down() { [ ! -e "$D/vm-off" ] || return 1; case "$("$L" list hive --format '{{.Status}}' 2>/dev/null)" in Stopped | Broken) ;; *) return 1 ;; esac; }
+# Lima still says Running when only the VM's own process has died. That process keeps the disk open, so a disk nobody has open is a dead VM.
+# lsof also prints nothing when it can't look, so it first has to find this script.
+dead() {
+  set --; for f in "$LIMA_HOME/hive/disk" "$LIMA_HOME/hive/diffdisk"; do [ ! -f "$f" ] || set -- "$@" "$f"; done
+  [ $# -gt 0 ] && [ -n "$(lsof -t -p $$ 2>/dev/null)" ] && [ -z "$(lsof -t -- "$@" 2>/dev/null)" ]
+}
+# An empty answer is no VM at all (an install or uninstall under way), so that is left alone.
+down() { [ ! -e "$D/vm-off" ] || return 1; s=$("$L" list hive --format '{{.Status}}' 2>/dev/null); case "$s" in Stopped | Broken) ;; Running) dead ;; *) return 1 ;; esac; }
 # Tries are forgotten once it has stayed up for half an hour.
 down || { [ -z "$(find "$T" -mmin +30 2>/dev/null)" ] || rm -f "$T"; exit 0; }
 sleep 20
@@ -279,6 +285,7 @@ n=$(cat "$T" 2>/dev/null); case "$n" in "" | *[!0-9]*) n=0 ;; esac
 echo $((n + 1)) > "$T"
 [ "$n" -gt 0 ] || : > "$D/keep.log"
 echo "$(date '+%Y-%m-%d %H:%M:%S') the VM had stopped; starting it, try $((n + 1))" >> "$D/keep.log"
+[ "$s" != Running ] || "$L" stop -f hive </dev/null >> "$D/keep.log" 2>&1
 "$L" start --tty=false hive </dev/null >> "$D/keep.log" 2>&1
 K
 }

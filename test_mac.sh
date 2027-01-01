@@ -269,7 +269,13 @@ rm -f "$T/mark.running"; echo 5 > "$V/keep.tries"; kp; yes_if "keeper: after 5 t
 touch -t 202601010000 "$V/keep.tries"; kp; yes_if "  and tries again an hour later" eval 'mark_has " start " && [ "$(cat "$V/keep.tries")" = 6 ]'
 : > "$T/mark.running"; kp; yes_if "  the tries stand while it has only just come up" test -e "$V/keep.tries"
 touch -t 202601010000 "$V/keep.tries"; kp; yes_if "  and are forgotten once it has stayed up" test ! -e "$V/keep.tries"
-mv "$V/lima-dist" "$V/x"; rm -f "$T/mark.running"; kp; yes_if "keeper: no Lima here, nothing done" eval '[ ! -e "$V/keep.tries" ]'; mv "$V/x" "$V/lima-dist"
+# The VM's own process died: Lima still says Running, and nothing has the disk open. The fake lsof finds the script, and the disk's holder from a file.
+stub lsof 'case "$*" in *" -p "*) [ -e "$TLOG.nolsof" ] || echo 1 ;; *hive/disk*) cat "$TLOG.holder" 2>/dev/null ;; esac'
+: > "$T/mark.running"; mkdir -p "$V/lima/hive"; : > "$V/lima/hive/disk"; echo 77 > "$T/mark.holder"; kp; yes_if "keeper: the disk is in use, left alone" mark_lacks ' st[ao][a-z]* .*hive'
+rm -f "$T/mark.holder"; : > "$T/mark.nolsof"; kp; yes_if "keeper: lsof can't look, left alone" mark_lacks ' st[ao][a-z]* .*hive'; rm -f "$T/mark.nolsof"
+stub sleep 'echo 77 > "$TLOG.holder"'; kp; yes_if "keeper: a VM just being started is left alone" mark_lacks ' st[ao][a-z]* .*hive'; stub sleep 'exit 0'; rm -f "$T/mark.holder"
+kp; yes_if "keeper: the VM's process died, stopped for good and started" eval 'grep -n "stop -f hive\|start --tty=false hive" "$T/mark" | head -1 | grep -q "stop -f" && mark_has " start --tty=false hive"'
+mv "$V/lima-dist" "$V/x"; rm -f "$T/mark.running" "$V/keep.tries"; kp; yes_if "keeper: no Lima here, nothing done" eval '[ ! -e "$V/keep.tries" ]'; mv "$V/x" "$V/lima-dist"
 # hive shell [NAME]: that Hive's login shell in the VM, through sudo -iu from the VM's own user; this command's Hive with no name.
 rm -f "$T/mark.args"; hv shell hive-work >/dev/null 2>&1
 yes_if "hive shell NAME: runs in the VM, for that Hive" sh -c "tail -1 '$T/mark.args' | grep -qx 'arg\[hive-work\]'"

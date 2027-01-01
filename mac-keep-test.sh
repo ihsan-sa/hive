@@ -5,7 +5,14 @@
 set -u
 KIND=$1; D="$HOME/.hive"; L="$D/lima-dist/bin/limactl"; export LIMA_HOME="$D/lima"; fails=0
 say() { echo "$(date -u +%H:%M:%S) $*"; }
-ok() { if [ "$1" = 0 ]; then say "ok    $2"; else say "FAIL  $2"; fails=$((fails + 1)); fi; }
+ok() { if [ "$1" = 0 ]; then say "ok    $2"; else say "FAIL  $2"; fails=$((fails + 1)); why; fi; }
+# What the Mac and the VM say at a failure. The uninstall at the end removes these logs.
+why() {
+  [ -d "$LIMA_HOME/hive" ] || return 0
+  echo "  state $(state); load $(uptime | sed 's/.*averages*: //'); disk held by $(lsof -t -- "$LIMA_HOME/hive/disk" 2>/dev/null | tr '\n' ' ')"
+  ps -axo pid,etime,time,command | grep -E 'limactl|com.apple.Virtualization.VirtualMachine' | grep -v grep | cut -c1-120
+  for f in "$D/keep.log" "$D/vm.log" "$LIMA_HOME/hive/ha.stderr.log" "$LIMA_HOME"/hive/serial*.log; do [ -s "$f" ] && { echo "  == ${f##*/}"; tail -n 12 "$f" | cut -c1-220; }; done
+}
 if [ "$KIND" = new ]; then F=get-mac.sh; else F=public.sh; curl -fsSL https://hivelab.ca/install-mac.sh -o "$F"; fi
 line() { HIVE_MAC_TEST=1 HIVE_REPORT=0 HIVE_FROM_APP=1 perl -e 'alarm shift; exec @ARGV' 1080 sh "$F"; }
 line > install.log 2>&1 || { say "first try failed: $(tail -n 2 install.log | tr '\n' ' ')"; pkill -f "$D/lima"; sleep 3; "$L" delete -f hive; line > install.log 2>&1; }; rc=$?
