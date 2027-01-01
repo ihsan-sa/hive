@@ -126,6 +126,20 @@ def shell_posted(p, log=None):
     log = wordlog() if log is None else log
     return hashlib.sha256(str(p.get("text", "")).encode()).hexdigest() in log.get(p.get("id"), ())
 
+def drafted(p, path=WORDLOG, need_root=True):
+    """True if root's log marks this post's id drafted: some of its text came from the dash, which agents can write, so the person sent it but it is
+    never their word (a Yes, a No), whatever it says. shell_posted stays True for it. Ask this wherever a post is read as an answer."""
+    try:
+        st = path.stat()
+        if need_root and (st.st_uid != 0 or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH)): return False   # shell_posted trusts nothing in it either
+        lines = path.read_text().splitlines()
+    except OSError: return False
+    for l in lines:
+        try: e = json.loads(l)
+        except ValueError: continue
+        if isinstance(e, dict) and e.get("drafted") and e.get("id") == p.get("id"): return True
+    return False
+
 def when(s):
     t = datetime.fromisoformat(s.replace("Z", "+00:00"))
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)

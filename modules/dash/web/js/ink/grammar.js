@@ -275,12 +275,14 @@ export const picScale = (cw, ch) => Math.min(1.5, 2400 / (TOP + ch + FT), 2400 /
  *  stand by the end of one. A box or a line down the side isn't writing, and a list the tutor wrote itself has its own ticks.
  *  A short answer did it once in 164 (24 Dec: a tick and a caret on bare paper): two marks or more say so when, as they are, not one
  *  is by a line, on ink or on anything the tutor drew before, and turned into units every one is on the writing or just past the end
- *  of a line, most of them on what was sent last. That little can fool: only with `seen`, and never when the answer draws more than
- *  such marks and words.
+ *  of a line, most of them on what was sent last, and each tick and caret (there must be one) close behind a line of its own. That
+ *  little can fool: only with `seen`, and never when the answer draws more than such marks and words.
  *  sent: the person's layers from before the answer, {strokes, erase, h}: the last h is the height the picture had. of: "board"
- *  or "page" (a file's), whose picture shows only the part with ink; else a whole sheet. seen: boxes of what the tutor drew before. */
+ *  or "page" (a file's), whose picture shows only the part with ink; else a whole sheet. seen: boxes of what the tutor drew before.
+ *  top: where the print ends, when it holds a figure. A mark up there may be about that, so by a figure every mark must be a tick
+ *  that lands below it, close behind a line sent last. */
 const POINTS = new Set(["check", "cross", "missing", "circle", "box", "underline", "strike"]);   // marks that always stand on or by something
-export function ruled(marks, sent, { of, seen } = {}) {
+export function ruled(marks, sent, { of, seen, top } = {}) {
   const free = marks.filter(m => !m.anchor && m.pts?.length), tick = m => (m.k === "check" || m.k === "cross") && m.pts.length === 1;
   const ticks = free.filter(tick), points = free.filter(m => POINTS.has(m.k)), h = sent.length ? sent.at(-1).h : 0;
   if ((ticks.length < 6 && !(seen && points.length > 1)) || !(h > 0)) return marks;
@@ -296,12 +298,21 @@ export function ruled(marks, sent, { of, seen } = {}) {
   const on = (m, f, boxes, r) => m.pts.some(p => { const [x, y] = f(p); return boxes.some(([a, b, c, d]) => x > a - r && x < c + r && y > b - r && y < d + r); });
   const share = (...by) => ticks.filter(m => level(m, ...by)).length / ticks.length;
   const many = () => ticks.length >= 6 && share(given, [...lines, ...said], 1 / 0) < .7 && share(unit, lines, 60) >= .8;   // a column of ticks far out in the margin is level with its lines
+  // in units, close behind the line of these strokes that it is level with
+  const snug = (m, sts, [near, far, up, down]) => { const [x, y] = unit(m.pts[0]), l = sts.filter(b => b[1] < y + 4 && b[3] > y - 4); if (!l.length) return false;
+    const [end, a, b] = [2, 1, 3].map(i => (i === 1 ? Math.min : Math.max)(...l.map(q => q[i]))), dx = x - end, dy = y - (a + b) / 2; return dx > near && dx < far && dy > -up && dy < down; };
   const few = () => {
     if (!seen || points.length < 2 || !free.every(m => POINTS.has(m.k) || m.k === "text")) return false;
     const xs = ticks.map(m => m.pts[0][0]), column = ticks.length > 1 && Math.max(...xs) - Math.min(...xs) < 16, fresh = rows(own.filter(st => last.has(st)));
+    if (top != null && !points.every(m => unit(m.pts[0])[1] > top && tick(m) && snug(m, fresh, [4, 38, 8, 8]))) return false;
     const by = (m, f, boxes, r, far) => ((tick(m) || m.k === "missing") && level(m, f, boxes, far)) || (!tick(m) && on(m, f, boxes, r));
     const ends = points.filter(m => tick(m) || m.k === "missing");
+    if (!ends.length) return false;   // no tick or caret placed by a point, so rings only: made-up right ones landed on the work by chance, about 180 in 1,000 at worst, and no kept answer of the bench has two
     if (ends.length > 1 && ends.every(m => level(m, given, lines, 1 / 0))) return false;   // each level with a line, however far out
+    // right ones far under the work land by a line too, by chance: so each must stand where tutors put them (113 of 121 kept ticks by
+    // a line are 8 to 32 past its end, 11 of 11 carets 7 to 9 past it and by its foot), and behind a line of its own
+    const ys = ends.map(m => unit(m.pts[0])[1]).sort((a, b) => a - b);
+    if (!ends.every(m => snug(m, lines, tick(m) ? [7, 31, 8, 8] : [-2, 16, 2, 16])) || ys.some((y, i) => i && y - ys[i - 1] < 20)) return false;
     return !points.some(m => by(m, given, [...own.map(box), ...said], 12, column ? 1 / 0 : 60) || on(m, given, own.map(box), 28) || on(m, given, [...seen, ...own.filter(st => st.k === "pic").map(box)], 24))
       && points.every(m => by(m, unit, lines, 8, 60)) && points.filter(m => by(m, unit, fresh, 8, 60)).length * 2 > points.length;
   };

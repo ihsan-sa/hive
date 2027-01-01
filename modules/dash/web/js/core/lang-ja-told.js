@@ -2,7 +2,7 @@
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("ja-JP");
 const SELF = {
   // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
-  "Circuit board": "回路基板", "Your experience": "あなたの経験", "Who decides": "決める人", "Where it ships": "お届け先", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "次は難しい部分なので、時間をかけて慎重に考えるAIに切り替えます。", "The next part is simpler, so I'm switching to a faster AI for it.": "次は簡単な部分なので、より速いAIに切り替えます。", "I'm switching to another AI for the next part.": "次の部分は別のAIに切り替えます。",
+  "Circuit board": "回路基板", "Your experience": "あなたの経験", "Who decides": "決める人", "Where it ships": "お届け先", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "次は難しい部分なので、時間をかけて慎重に考えるAIに切り替えます。", "The next part is simpler, so I'm switching to a faster AI for it.": "次は簡単な部分なので、より速いAIに切り替えます。", "The last tries here didn't do everything that was asked, so a slower, more careful AI takes over.": "ここ最近の作業では頼まれたことがすべては終わらなかったため、時間をかけて慎重に考えるAIが引き継ぎます。", "I'm switching to another AI for the next part.": "次の部分は別のAIに切り替えます。",
   // a build guide (preview/guide.js)
   "Guide": "ガイド",
   "Top": "上", "Front": "正面", "Below": "下", "Left": "左", "Right": "右", "Rear": "背面",

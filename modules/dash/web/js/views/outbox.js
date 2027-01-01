@@ -8,7 +8,7 @@ import { ago } from "../core/format.js";
 import { threadHref } from "../core/router.js";
 import { empty, pageHeader, needFull, note, block, blocks, section, statusWord, button } from "../ui/kit.js";
 import { confirm } from "../ui/dialog.js";
-import { openApproval, cardWhy } from "../ui/rootword.js";
+import { openApproval, cardWhy, approvedNow, pollCard } from "../ui/rootword.js";
 import { parseOutward } from "../rich/outward_parse.js";
 import { chatPlace } from "./comms.js";
 
@@ -66,10 +66,17 @@ function askWhy(ctx, { title, ok, lead, body, key, done }) {
   setTimeout(() => why.focus(), 0);
 }
 
+const lineTh = d => d.thread || "hive-mail-outbound";
+/** Approved on root's page a moment ago and not sent yet: it offers no second Approve and says where the email is. */
+const going = d => d.approvable && approvedNow(lineTh(d), d.words);
+/** Root's record of approvals, read as the page draws: at the first read the app may not know root's card yet. pollCard keeps itself to one read in 15 s. */
+const readCard = ctx => { pollCard().then(changed => { if (changed) ctx.update(); }).catch(() => {}); };
+const GOING = "You approved it. Root checks it, then sends it.";
+
 function approve(d, key, ctx) {
   const bad = cardWhy(d.words);
   if (bad) { O.note[key] = bad; ctx.update(); return; }
-  if (!openApproval(d.thread || "hive-mail-outbound", d.words)) { O.note[key] = tr("Root's approval card isn't reachable from here; approve it from the thread in the app."); ctx.update(); }
+  if (!openApproval(lineTh(d), d.words)) { O.note[key] = tr("Root's approval card isn't reachable from here; approve it from the thread in the app."); ctx.update(); }
 }
 
 function thumbs(d) {
@@ -84,7 +91,7 @@ function thumbs(d) {
 /** Approve and Reject for one waiting item: [] when there is nothing to press. */
 function actsOf(d, ctx) {
   const key = "ob:" + d.id, acts = [];
-  if (d.approvable && can("post")) acts.push(button("Approve…", () => approve(d, key, ctx), { kind: "primary", size: "s", cls: "ob-approve" }));
+  if (d.approvable && can("post") && !going(d)) acts.push(button("Approve…", () => approve(d, key, ctx), { kind: "primary", size: "s", cls: "ob-approve" }));
   if (d.state === "waiting" && d.tone !== "off") acts.push(button("Reject…", () => askWhy(ctx, { key, title: `Reject the email to ${d.to}?`, ok: "Reject",
     lead: "It is cancelled now and never sent. The agent that asked is told why in its thread.", body: { do: "reject", id: d.id }, done: "Rejected. The agent is told why in its thread." }), { size: "s", cls: "ob-reject" }));
   return acts;
@@ -93,25 +100,26 @@ function actsOf(d, ctx) {
 /** The Mail page's part (views/mail.js): the same two buttons under an email that waits here, and the read that feeds them. */
 export const loadOutbox = load;
 export function mailActs(id, ctx) {
-  const it = O.data && (O.data.items || []).find(x => x && x.id === id), d = it && model(it), acts = d ? actsOf(d, ctx) : [], told = O.note["ob:" + id];
+  readCard(ctx);
+  const it = O.data && (O.data.items || []).find(x => x && x.id === id), d = it && model(it), acts = d ? actsOf(d, ctx) : [], told = O.note["ob:" + id] || (d && going(d) ? GOING : "");
   return acts.length || told ? h("div", { class: "rc-buy-act" }, h("span", { class: "rc-buy-note", role: "status" }, told || ""), ...acts) : null;
 }
 
 function itemBlock(d, ctx) {
   const key = "ob:" + d.id, open = O.open.has(d.id), checks = d.root && d.root.checks && typeof d.root.checks === "object" ? Object.entries(d.root.checks) : [];
-  const acts = actsOf(d, ctx), told = O.note[key];
+  const sent = going(d), acts = actsOf(d, ctx), told = O.note[key] || (sent ? GOING : "");
   // Its own <details>, as block({fold}) draws it, with the open kept on the click itself: a re-render before the toggle event would undo it (kit.js section).
   const flip = (e, n) => { const el = n.parentNode; el.open ? O.open.delete(d.id) : O.open.add(d.id); };
   return h("details", { class: "blk", "data-key": key, open: open ? "" : null, ontoggle: (e, n) => { if (e.target === n) n.open ? O.open.add(d.id) : O.open.delete(d.id); } },
     h("summary", { class: "blk-h", onclick: flip }, h("b", { class: "blk-t" }, d.subject), h("span", { class: "blk-s" }, `To ${d.to}`, " · ", d.kind, d.at ? " · " : null, d.at ? when(d.at) : null),
-      statusWord(TONE[d.tone] || "quiet", d.label)),
+      sent ? statusWord("good", "Approved") : statusWord(TONE[d.tone] || "quiet", d.label)),
     h("div", { class: "blk-b" },
     row("From", d.from), row("To", d.to), row("Subject", d.subject),
     row("Text", h("div", { class: "rc-out-body" }, d.body)),
     d.files.length ? row("Files", ...thumbs(d), h("div", { class: "rc-buy-fine" }, `sha256 of all ${d.files.length}: ${d.files_sha}`)) : null,
     d.purpose ? row("For", d.purpose) : null,
     ...d.holds.map(x => row("Hold", x)),
-    d.state === "waiting" && d.tone !== "off" && autoWhy(d.raw.auto_why) ? row("Automatic", autoWhy(d.raw.auto_why)) : null,
+    d.state === "waiting" && d.tone !== "off" && !sent && autoWhy(d.raw.auto_why) ? row("Automatic", autoWhy(d.raw.auto_why)) : null,
     d.note ? row("Note", d.note) : null,
     checks.length ? row("Checks", ...checks.map(([k, v]) => h("div", null, `${k}: ${v}`))) : null,
     d.root && (d.root.why || d.root.state) ? row("Root", `${d.root.state || ""}${d.root.why ? ": " + d.root.why : ""}${d.root.at ? " (" + when(d.root.at) + ")" : ""}`) : null,
@@ -137,12 +145,13 @@ export default chatPlace("outbox", {
   render(ctx) {
     if (!can("files")) return needFull("Outbox");
     const d = O.data;
+    readCard(ctx);
     if (!d && !O.asked) { O.asked = true; load(ctx); }
     const head = pageHeader({ title: "Outbox", lead: "Emails your agents want to send outside the Hive, and what became of each one." });
     if (!d) return h("div", { class: "page", "data-width": "narrow", "data-key": "outbox" }, head, empty("Reading…", { kind: "loading" }));
     const now = Date.now(), all = (d.items || []).map(it => [it, model(it, now)]), rows = all.map(x => x[1]).filter(Boolean);
     const odd = all.filter(x => !x[1]).map(x => x[0] && typeof x[0].id === "string" ? x[0].id.slice(0, 20) : "?");
-    const waiting = rows.filter(r => r.state === "waiting" && r.tone !== "off"), done = rows.filter(r => over(r, now)), open = rows.filter(r => !over(r, now));
+    const waiting = rows.filter(r => r.state === "waiting" && r.tone !== "off" && !going(r)), done = rows.filter(r => over(r, now)), open = rows.filter(r => !over(r, now));
     return h("div", { class: "page", "data-width": "narrow", "data-key": "outbox" }, head,
       d.error ? h("p", { class: "fmsg", "data-tone": "bad", role: "status" }, rows.length ? "Couldn't read the outbox just now. This is what was there before; it tries again in 30 seconds." : "Couldn't read the outbox. It tries again in 30 seconds.") : null,
       d.paused ? note({ tone: "warn", title: "Outward mail is paused", key: "ob-paused" }, `Nothing goes out while it is paused${d.paused.at ? " (since " + when(d.paused.at) + ")" : ""}.${d.paused.why ? " " + d.paused.why : ""}`) : null,

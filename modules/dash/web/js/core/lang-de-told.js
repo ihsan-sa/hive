@@ -2,7 +2,7 @@
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("de-DE");
 const SELF = {
   // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
-  "Circuit board": "Leiterplatte", "Your experience": "Deine Erfahrung", "Who decides": "Wer entscheidet", "Where it ships": "Wohin geliefert wird", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "Jetzt kommt ein schwierigerer Teil, dafür wechsle ich zu einer langsameren, sorgfältigeren KI.", "The next part is simpler, so I'm switching to a faster AI for it.": "Der nächste Teil ist einfacher, dafür wechsle ich zu einer schnelleren KI.", "I'm switching to another AI for the next part.": "Für den nächsten Teil wechsle ich zu einer anderen KI.",
+  "Circuit board": "Leiterplatte", "Your experience": "Deine Erfahrung", "Who decides": "Wer entscheidet", "Where it ships": "Wohin geliefert wird", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "Jetzt kommt ein schwierigerer Teil, dafür wechsle ich zu einer langsameren, sorgfältigeren KI.", "The next part is simpler, so I'm switching to a faster AI for it.": "Der nächste Teil ist einfacher, dafür wechsle ich zu einer schnelleren KI.", "The last tries here didn't do everything that was asked, so a slower, more careful AI takes over.": "Die letzten Versuche hier haben nicht alles erledigt, was verlangt war. Deshalb übernimmt eine langsamere, sorgfältigere KI.", "I'm switching to another AI for the next part.": "Für den nächsten Teil wechsle ich zu einer anderen KI.",
   // a build guide (preview/guide.js)
   "Guide": "Anleitung",
   "Top": "Oben", "Front": "Vorne", "Below": "Unten", "Left": "Links", "Right": "Rechts", "Rear": "Hinten",

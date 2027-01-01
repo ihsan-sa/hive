@@ -1735,9 +1735,15 @@ export class Sheet {
   toInk(ms) {
     this.restHands();
     if (this.glide) ms = [...new Set([...this.glide.ms.filter(m => m !== this.glide.at), ...ms])];   // tapped while the last slide still ran
-    const to = this.wayTo(ms), v = this.sc.getBoundingClientRect(); if (!to) { this.newInk([]); return; }
-    const dy = to.dx || to.dy ? to.dy : Math.min(this.onView(to.m).bottom - v.bottom + dockPad(v), v.height * .75), [x, y] = this.slideRoom(to.dx, dy);
-    if (Math.abs(x) < 2 && Math.abs(y) < 2) { this.toInk(ms.filter(m => m !== to.m)); return; }   // past where the paper may reach(): the button would lead nowhere
+    const v = this.sc.getBoundingClientRect(), all = ms; let to, dy, x = 0, y = 0;
+    for (;;) {
+      to = this.wayTo(ms); if (!to) break;
+      dy = to.dx || to.dy ? to.dy : Math.min(this.onView(to.m).bottom - v.bottom + dockPad(v), v.height * .75); [x, y] = this.slideRoom(to.dx, dy);
+      if (Math.abs(x) >= 2 || Math.abs(y) >= 2) break;
+      ms = ms.filter(m => m !== to.m);   // past where the paper may reach(): the button would lead nowhere
+    }
+    if (!to) { if (!this.glide) this.newInk([]); return; }   // a slide in its last frames ends by itself, and says then what is left
+    if (this.glide) ms = all;   // the paper may still grow under that slide
     const there = Math.abs(x - to.dx) < 2 && Math.abs(y - dy) < 2;
     this.newInk(there ? ms.filter(m => m !== to.m) : ms, x, y, true); this.glideBy(to.dx, dy, ms, true, there ? to.m : null);
   }
@@ -2238,8 +2244,25 @@ function keepView(sheet) {
   if (sheet.zl) try { sheet.liveEnd(); } catch (e) {}   // a pinch still live: where it was going
   const all = kept(VIEW), [x, y] = sheet.paperAt(sc.clientWidth / 2, sc.clientHeight / 2);
   all[sheet.th + "\0" + sheet.sid] = { z: +(sheet.zoom || 1).toFixed(3), x: Math.round(x), y: Math.round(y), t: Date.now() };
+  const v = all[sheet.th + "\0" + sheet.sid]; v.p = lastPost(sheet.th);   // for unseenAgain: the chat's newest message, and the answers not seen yet
+  v.n = [...new Set([...(sheet.waits || []), ...(sheet.newLeft || []).filter(m => sheet.newFor(m) === Infinity).map(m => m.by)])].slice(-20);
   const ks = Object.keys(all); if (ks.length > 80) ks.sort((a, b) => (all[a].t || 0) - (all[b].t || 0)).slice(0, ks.length - 80).forEach(k => delete all[k]);
   try { localStorage.setItem(VIEW, JSON.stringify(all)); } catch (e) {}
+}
+const lastPost = th => S.threads.get(th)?.posts?.at(-1)?.t || 0;   // the board's clock, not this device's (core/answers.js)
+/** Opened again: "New ink" leads to the answers that stood unseen when the board was closed, until they are seen, and for its usual
+ *  30 s to the newest that came since: that one may have been read in the chat. */
+function unseenAgain(sheet, v, shown) {
+  sheet.waits = v?.n?.filter(id => [...sheet.lg.values()].some(L => L.post === id && L.g.hasAttribute("data-hidden")));   // its ink is hidden: next time
+  if (!v || !sheet.sc || sheet.ac.signal.aborted) return;
+  const had = new Set([shown, ...(sheet.newLeft || []).map(m => m.by)]), on = [...sheet.lg.values()].filter(L => !had.has(L.post) && !L.g.hasAttribute("data-hidden"));
+  const at = L => S.byId[L.post]?.t || 0, last = v.p != null && on.filter(L => at(L) > v.p).sort((a, b) => at(b) - at(a))[0];
+  const c = sheet.c.getBoundingClientRect(), k = c.width / W, ms = [];
+  for (const L of on) if (v.n?.includes(L.post) || L === last) {
+    for (const e of L.g.children) { const b = e.getBoundingClientRect(); if ((b.width || b.height) && !e.hasAttribute("data-erased")) ms.push({ x: (b.left - c.left) / k, y: (b.top - c.top) / k, w: b.width / k, h: b.height / k, by: L.post }); }
+    if (!v.n?.includes(L.post)) sheet.noteSeen({ by: L.post });
+  }
+  if (ms.length) { sheet.newLeft = [...(sheet.newLeft || []), ...ms]; sheet.lookSoon(); }
 }
 // where to open: [zoom, x, y on the paper, the share of the view's height that point sits at], or null for the sheet's top at its width
 function restoreView(sheet) {
@@ -2390,6 +2413,8 @@ export function openFocus(th, sid, post = null) {
   import("./live.js").then(m => { if (!sheet.ac.signal.aborted) m.liveBoard(sheet, page, th, sid); }).catch(e => console.warn("ink live", e));
   // opened from an agent's card: its marks in view, writing themselves on again
   if (post) setTimeout(() => { if (sheet.ac.signal.aborted) return; for (const c of sheet.lg.values()) if (c.post === post) (sheet.fresh ||= []).push(c.g); sheet.reveal(true); sheet.replay(post); }, 120);
+  const left = kept(VIEW)[th + "\0" + sid]; sheet.waits = left?.n?.filter(id => id !== post);
+  if (post) setTimeout(() => unseenAgain(sheet, left, post), 1800); else unseenAgain(sheet, left);   // after the way to the answer that was asked for
   // zoom: − and + by the title (the % between them goes back to the sheet's width), a pinch, Ctrl/⌘ and the wheel (a trackpad's
   // pinch), and Ctrl/⌘ with + − 0
   const mid = () => [sc.clientWidth / 2, sc.clientHeight / 2];

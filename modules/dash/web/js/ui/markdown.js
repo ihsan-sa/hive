@@ -245,7 +245,19 @@ function run(s, ms) {
     out.push(node); at = end;
   }
   if (at < s.length) out.push(text(s.slice(at), ms));
+  tie(out);
   return ours ? out : lit(out);
+}
+/** A comma or full stop after a long link or path stays with its last piece. The path breaks at its slashes; if it could break anywhere, the mark alone would open the next line. A file's chip leaves room for it. */
+function tie(out) {
+  for (let i = 0; i + 1 < out.length; i++) {
+    const e = out[i], t = out[i + 1], m = e?.nodeType === 1 && typeof t === "string" && /^[,.;:!?]+/.exec(t);
+    if (!m || !/^\S{12}$/.test(e.textContent.slice(-12))) continue;
+    const chip = e.classList.contains("md-att"), n = (e.querySelector("code") || e).firstChild;
+    if (!chip && (n.nodeType !== 3 || n.data !== e.textContent)) continue;
+    if (!chip) n.replaceWith(...n.data.match(/[^\s\/]{1,16}[\s\/]*|[\s\/]+/g).flatMap(p => [h("wbr"), p]).slice(1));
+    out[i] = h("span", { class: "md-tie" }, e, m[0]); out[i + 1] = t.slice(m[0].length);
+  }
 }
 
 function inline(s) {

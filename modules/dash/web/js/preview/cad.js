@@ -141,8 +141,9 @@ function canvas(box, { bg, layers, onClick, onHover, onBox, onRedraw, onView, le
   const whole = () => Math.min(c.W / bw, above() / bh) * .94;   // the zoom that shows all of it
   c.fit = (page = !!home && still() && !all) => {   // F again on a sheet shows the whole page
     if (!c.W || !c.H) return;
-    const H = above(), b = !page && home && home(); c.fz = whole();
-    if (b) { c.z = Math.min(c.fz * 6, Math.min(c.W / (b[2] - b[0] || 1), H / (b[3] - b[1] || 1)) * .92); c.tx = c.W / 2 - ((b[0] + b[2]) / 2 - bx) * c.z; c.ty = H / 2 - ((b[1] + b[3]) / 2 - by) * c.z; }
+    const H = above(); c.fz = whole(); let b = !page && home && home(); const z = b && Math.min(c.fz * 6, Math.min(c.W / (b[2] - b[0] || 1), H / (b[3] - b[1] || 1)) * .92);
+    if (b && z < c.fz * 1.25) b = null;   // hardly bigger than the whole page: the page then, or its edge and title block are cut off for nothing (123108332a04)
+    if (b) { c.z = z; c.tx = c.W / 2 - ((b[0] + b[2]) / 2 - bx) * c.z; c.ty = H / 2 - ((b[1] + b[3]) / 2 - by) * c.z; }
     else { c.z = c.fz; c.tx = (c.W - bw * c.z) / 2; c.ty = (H - bh * c.z) / 2; }
     at = [c.z, c.tx, c.ty]; all = !b; commit();
   };
@@ -1097,6 +1098,7 @@ function notes2d({ st, view, go, sheet = () => "", targetAt = () => "", partAt =
 // turned in the three.js viewer (model3d.js): parts tree, explode, move, section, comments. The first open of a board takes a few seconds; then it's cached by the files' hash.
 // A newer save is built off the screen and shown from where you were looking, the same part selected.
 // last: the model from before the last save comes first, marked older, when the newest isn't made yet. Its Real look is the one it had, and it isn't ray-traced.
+// A board with none may come without its copper first, marked part too (cad.py glb_first).
 async function board3dPane(st, { signal, go, was, last = false }) {
   const m = await import("./model3d.js");
   const which = { path: st.pcbPath, ...(st.ref ? { ref: st.ref } : {}), ...(st.rev ? { rev: st.rev } : {}) }, r = await m.boardMesh(which, signal, last);
@@ -1114,5 +1116,5 @@ async function board3dPane(st, { signal, go, was, last = false }) {
   v.node.classList.add("cad-3d");
   if (was) await v.ready;
   if (!was && st.marks && st.marks.refs.length) v.select(st.marks.refs[0], false);   // a link's #mark=U3 picks that part here too, the whole board still in view
-  return { node: v.node, older: !!r.older, tools: v.tools, zoom: v.zoom, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => { v.comment(!!st.aim); v.loadNotes(); } };   // a 3D comment opened from the board or schematic list
+  return { node: v.node, older: !!r.older, part: !!r.part, tools: v.tools, zoom: v.zoom, key: v.key, at: v.at, notes: { open: id => v.openNote(id), load: () => v.loadNotes() }, V: v, room: name => v.room(name), shown: () => { v.comment(!!st.aim); v.loadNotes(); } };   // a 3D comment opened from the board or schematic list
 }

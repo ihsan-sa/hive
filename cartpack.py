@@ -107,6 +107,19 @@ def said_twice(why, how):
     has = set(words(how))
     return [s for s in re.split(r"(?<=[.!?])\s+", str(why or "").strip()) if len(words(s)) >= 4 and sum(w in has for w in words(s)) * 3 > len(words(s)) * 2]
 
+def own_price(card):
+    """The clauses of a board card's own words that give the card's own total. The page shows that total beside the shop's name and, once the cart is full, a newer one for everything."""
+    bare = lambda t: re.sub(r"(?<=\d)\.00(?!\d)", "", re.sub(r"(?<=\d),(?=\d{3})", "", str(t or "")))
+    was = re.fullmatch(r"([^\d\s]*)\s*(\d+(?:\.\d+)?)", bare(card.get("total")).strip())
+    if not was or not was[1] and "." not in was[2]: return []      # a bare "20" may be days or boards: only the card's own currency, or cents, make it a price
+    own, bare_no = rf"(?<![A-Za-z]){re.escape(was[1])}\s*", r"(?<![\d.$€£])(?<![$€£]\s)"
+    sign = (rf"(?:{own}|{bare_no})" if "." in was[2] else own) if was[1] else bare_no
+    return [c for c in re.split(r"(?<=[.;!?])\s+", str(card.get("why") or "").strip()) if re.search(sign + re.escape(was[2]) + r"(?![.,]?\d)", bare(c))]
+
+def unpriced(card):
+    said = own_price(card)
+    if said: raise Bad(f"the card's own words say \"{said[0][:80]}\", and {card['total']} is the card's total: the card shows that by itself, and a newer total for everything once the cart is full, so the owner would read two prices for everything (goal-to-board run 8). Cut it: `order move {card.get('id')} {card.get('state')} --why \"...\"`. Give a limit to stop at in the money and at the amount the factory's checkout shows")
+
 def options(o):
     if not isinstance(o, dict): raise Bad("the options are one JSON object")
     for k, v in o.items():
@@ -476,7 +489,7 @@ def pack(name, oid, opts, files, board=None):
         c = card_of(oid)
         if not waits(c): raise Bad(f"{oid} isn't waiting for the owner (it is {c.get('state_words') or 'unknown'}); move it to waiting first")
         if not re.search(r"\bjlc", str(c.get("shop")), re.I): raise Bad(f"{oid} isn't a JLCPCB order")
-    mine(); told(opts, card_of(oid)); linked(opts, name, oid)
+    mine(); card = card_of(oid); told(opts, card); unpriced(card); linked(opts, name, oid)
     if not _readers.acquire(timeout=2 * READ_S): raise Bad("other packages are being checked; try again in a minute")
     try: facts, files = boxed_read(files, opts.get("dnp", ()), new=True, load=(opts["program"], opts["pcbaQty"]) if load else None)
     finally: _readers.release()

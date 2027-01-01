@@ -1,6 +1,6 @@
 import sqlite3, argparse, contextlib, difflib, csv, faulthandler, http.client, json, os, re, signal, stat, sys, time, types
 from pathlib import Path
-from . import engines, fetcher, names, net, people, predict, store, work
+from . import engines, fetcher, names, net, page_tool, people, predict, store, work
 from .extract import parse_date, domain_of, registrable
 
 
@@ -133,14 +133,19 @@ def _json(a):
     return _json_reader()
 
 
+SHOP_READS = "the shop tool can read this shop's product pages, price included. Run: "
+
+
 def c_fetch(a):
     def stop(sig):
         note = "; ".join([*getattr(fetcher.LAST, "notes", []), f"{getattr(fetcher.LAST, 'trying', '') or 'direct'}: {STOPPED}"])
-        said = json.dumps({"url": a.url, "status": "stopped", "note": note}, indent=1, ensure_ascii=False) if _json(a) else f"status: stopped\nurl: {a.url}\nnote: {note}"
+        hint = fetcher.shop_hint(a.url, note)
+        said = json.dumps({"url": a.url, "status": "stopped", "note": note, **({"instead": hint} if hint else {})}, indent=1, ensure_ascii=False) if _json(a) else f"status: stopped\nurl: {a.url}\nnote: {note}" + (f"\n{SHOP_READS}{hint}" if hint else "")
         store.note_read(a.url, "stopped", note)
         os.write(1, (said + "\n").encode()); _end_stopped(sig, 3)   # os.write: print can't be re-entered from a signal handler
-    with _on_stop(stop): p = fetcher.fetch(a.url, _case(a), refresh=a.refresh, allow_archive=not a.no_archive, allow_browser=not a.no_browser)
-    store.note_read(a.url, p["status"], p.get("note"))
+    with _on_stop(stop): p = fetcher.parts_page(a.url) or fetcher.fetch(a.url, _case(a), refresh=a.refresh, allow_archive=not a.no_archive, allow_browser=not a.no_browser)
+    store.note_read(a.url, p["status"], p.get("note"), p.get("via"))
+    if p["status"] == "blocked" and (hint := fetcher.shop_hint(a.url, p.get("note"))): p = {**p, "instead": hint}
     if _json(a): return _out({k: v for k, v in p.items() if a.links or k != "links"})
     try:
         _print_page(a, p); sys.stdout.flush()
@@ -151,6 +156,7 @@ def _print_page(a, p):
     print(f"status: {p['status']}\nvia: {p.get('via') or '-'}\nurl: {p.get('final_url') or p['url']}\ntitle: {p.get('title') or ''}\npage date: {p.get('date') or 'none'}{' (' + p['date_from'] + ')' if p.get('date_from') else ''}")
     if p.get("snapshot"): print(f"ARCHIVE COPY from {p['snapshot']}: it says what was true then")
     if p.get("note"): print(f"note: {p['note']}")
+    if p.get("instead"): print(SHOP_READS + p["instead"])
     if p["status"] != "ok": sys.exit(3)
     whole = len(p["text"]); most = a.max if a.max is not None else whole if _kept() else SHOWN
     if whole > most: print(f"CUT: this is the first {most:,} of the page's {whole:,} characters. --max {whole} prints it all, and so does saving it (> FILE) without --max")
@@ -470,6 +476,7 @@ def main(argv=None):
         return p
     p = cmd("search", c_search, "many engines at once, merged and ranked"); p.add_argument("query"); p.add_argument("-s", "--source", action="append", help="a source or group, repeatable (default web). See: research sources"); p.add_argument("-n", type=int, default=10); p.add_argument("--json", action="store_true", help="print JSON, {\"results\": [...], \"failed\": {source: error}}; without it the output is numbered text, except into a file named .json or a pipe whose reader is seen to parse JSON (jq, python -c with json.load)")
     p = cmd("fetch", c_fetch, "read a page: direct, then browser, then archive copy"); p.add_argument("url"); p.add_argument("--max", type=int, metavar="N", help=f"print at most N characters of the page (default: {SHOWN} on screen, with the full length named; all of it into a file or a pipe)"); p.add_argument("--refresh", action="store_true"); p.add_argument("--links", action="store_true"); p.add_argument("--json", action="store_true"); p.add_argument("--no-archive", action="store_true"); p.add_argument("--no-browser", action="store_true")
+    cmd("page-tool", lambda a: page_tool.serve(), "the read_page tool for a helper with no shell (MCP over stdin and stdout; helpers/web-fetch.md starts it)")
     p = cmd("crawl", c_crawl, "walk one site, keeping to robots.txt"); p.add_argument("url"); p.add_argument("--depth", type=int, default=2); p.add_argument("--max", type=int, default=50); p.add_argument("--match", help="regex: follow matching links first")
     p = cmd("dig", c_dig, "recursive: search, read, search what the pages name, until saturated"); p.add_argument("question"); p.add_argument("-s", "--source", action="append"); p.add_argument("--rounds", type=int, default=4); p.add_argument("--per-round", type=int, default=4); p.add_argument("--read", type=int, default=5); p.add_argument("--max-pages", type=int, default=60); p.add_argument("--max-seconds", type=int, default=900); p.add_argument("--seed", action="append", help="another starting query"); p.add_argument("--llm", help="a command that gets the state as JSON on stdin and prints queries, one a line"); p.add_argument("--out")
     p = cmd("people", c_people, "names with roles on a page (candidates, not facts)"); p.add_argument("url")

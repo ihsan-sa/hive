@@ -39,5 +39,7 @@ const W = {
   "The demo Hives together stop drawing from this account once they used this much of its week; calls go to the other accounts.": "デモHive全体でこのアカウントの1週間のこの割合を使うと、このアカウントの利用を止め、呼び出しはほかのアカウントに回ります。",
   "This box takes a pasted picture only with the cursor in it. The cursor is in it now: press Ctrl+V again.": "このボックスは、カーソルが中にあるときだけ貼り付けた画像を受け取ります。いまカーソルは中にあります。もう一度 Ctrl+V を押してください。",
   "Another Claude account is signed in here than the one this was set up with, so your Hive isn't using it. Sign in again with the account you want. If you didn't change it, an agent may have.": "設定時とは別の Claude アカウントでサインインされているため、Hive はこのアカウントを使っていません。使いたいアカウントでもう一度サインインしてください。ご自分で変更していない場合は、エージェントが変更した可能性があります。",
+  // an email just approved on root's page (views/outbox.js)
+  "You approved it. Root checks it, then sends it.": "承認しました。root が確認してから送信します。",
 };
 export default W;

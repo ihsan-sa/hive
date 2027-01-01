@@ -10,11 +10,12 @@ _cache = {}
 
 def _jl(path):
     out = []
-    try: lines = Path(path).read_text().splitlines()
+    try: f = open(path, "rb")
     except OSError: return out
-    for ln in lines:
-        try: out.append(json.loads(ln))
-        except ValueError: pass
+    with f:
+        for ln in f:   # a line at a time: the board is over 100 MB, and read whole it was held twice over
+            try: out.append(json.loads(ln))
+            except ValueError: pass
     return out
 
 def _core(name):

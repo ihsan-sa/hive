@@ -39,6 +39,7 @@ const SELF = {
   "Refused": "Rechazado por root",
   "For": "Para qué",
   "Hold": "Reparo",
+  "You approved it. Root checks it, then sends it.": "Lo aprobaste. Root lo revisa y luego lo envía.",
   "Root sends it on its own once every check passes. If it hasn't gone after 45 minutes, its card comes to you.": "Root lo envía solo cuando pasa todas las comprobaciones. Si en 45 minutos no ha salido, te llega su tarjeta.",
   "Waits for your yes: automatic quotes are off.": "Espera tu sí: los presupuestos automáticos están desactivados.",
   "Waits for your yes: it carries files.": "Espera tu sí: lleva archivos.",

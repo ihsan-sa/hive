@@ -6,8 +6,9 @@ import { ago, LOC, now, DAY } from "../core/format.js";
 import { threadHref } from "../core/router.js";
 import { block, button, empty, needFull, pageHeader, section, statusLabel } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
+import { scrub } from "../core/foci.js";
 import { over, orderLink, itemLine, eachOwn } from "../ui/orderlink.js";
-import { cartBlock, cartBusy, orderedWith, priceOf, takeFiles } from "../ui/ordercart.js";
+import { boardFirst, cartBlock, cartBusy, noteOf, orderedWith, priceOf, takeFiles } from "../ui/ordercart.js";
 import { confirm } from "../ui/dialog.js";
 export { AD } from "../ui/orderlink.js";
 import { inChatPlace, chatLeave, chatEscape } from "./comms.js";
@@ -46,16 +47,21 @@ function takeOff(o, ctx) {
     onOk: async () => { await post("/api/orders/off", { id: o.id }); await reread(ctx); } }), { kind: "quiet", size: "s" });
 }
 
+/** An agent's words on a card, without the board's ids ("You chose to wait on Dec 25 (1225193611b4)"). */
+const plainIds = t => scrub(String(t).replace(/\b(?:thread|conversation|chat) [0-9a-f]{12}\b/g, "the conversation"));
+/** The cards that wait for the owner's press first. The rest, one they put off among them, come after, each group as the server sent it. */
+const yoursFirst = l => [...l.filter(o => o.state === "waiting"), ...l.filter(o => o.state !== "waiting")];
+
 function card(o, ctx) {
   const when = o.updated ? ago(Date.parse(o.updated)) : null;
   const done = over(o), need = o.need_by && !done && !["arrived"].includes(o.state) ? new Date(o.need_by + "T12:00:00") : null;   // integrations rung 48: the day it has to be in hand
   const meta = [needBy(need), o.tracking ? "tracking " + o.tracking : null, o.receipt ? "receipt " + o.receipt : null, lookA() ? null : o.agent, when]
     .filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x]);   // look A: the conversation link says where it came from; the agent's code says nothing more
-  const go = eachOwn(o) ? null : orderLink(o), cart = o.cart && O.v.cart && !done;
+  const go = eachOwn(o) ? null : orderLink(o), cart = o.cart && O.v.cart && !done, why = cart ? noteOf(o) : o.why;
   return block({ title: o.shop || "Order", sub: o.total ? (cart ? priceOf(o) : o.total) : null, state: statusLabel(done ? "ended" : TONE[o.state] || "off", lookA() && !done && o.state === "waiting" ? "your turn" : o.state_words === "drafted" ? "not ordered yet" : o.state_words), key: "order-" + o.id },
     h("ul", { class: "order-items" }, (o.items || []).map(i => h("li", null, itemLine(i, o)))),
-    o.why ? h("p", { class: "field-h order-note" }, o.why) : null,
-    o.note ? h("p", { class: "field-h order-note" }, o.note) : null,
+    why ? h("p", { class: "field-h order-note" }, plainIds(why)) : null,
+    o.note ? h("p", { class: "field-h order-note" }, plainIds(o.note)) : null,
     cart ? null : takeFiles(o),
     cart ? null : orderedWith(o, O.v),
     cart ? cartBlock(o, O.v, go, () => reread(ctx)) : go ? h("div", { class: "frow order-go" }, go) : null,
@@ -78,7 +84,7 @@ function page(ctx) {
   if (!can("logins")) return needFull("Orders");
   const v = O.v;
   if (!O.loading && Date.now() - O.t > (cartBusy(v) ? 2500 : 15000)) setTimeout(() => load(ctx), 0);   // re-read while the page is open
-  const all = (v && v.orders) || [], open = all.filter(o => !over(o)), done = all.filter(over);
+  const all = (v && v.orders) || [], open = boardFirst(yoursFirst(all.filter(o => !over(o)))), done = all.filter(over);
   return h("div", { class: "page", "data-width": "narrow", "data-key": "orders" },
     pageHeader({ title: "Orders", lead: all.some(o => o.source === "buy") ? "You pay at the shop, or approve in Link, Stripe's app for paying online. Nothing on this page pays."
       : "You pay at the shop. Nothing on this page pays." }),

@@ -2,7 +2,7 @@
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("it-IT");
 const SELF = {
   // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
-  "Circuit board": "Circuito stampato", "Your experience": "La tua esperienza", "Who decides": "Chi decide", "Where it ships": "Dove va spedito", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "Ora arriva una parte più difficile, quindi passo a un'IA più lenta e accurata.", "The next part is simpler, so I'm switching to a faster AI for it.": "La prossima parte è più semplice, quindi passo a un'IA più veloce.", "I'm switching to another AI for the next part.": "Passo a un'altra IA per la prossima parte.",
+  "Circuit board": "Circuito stampato", "Your experience": "La tua esperienza", "Who decides": "Chi decide", "Where it ships": "Dove va spedito", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "Ora arriva una parte più difficile, quindi passo a un'IA più lenta e accurata.", "The next part is simpler, so I'm switching to a faster AI for it.": "La prossima parte è più semplice, quindi passo a un'IA più veloce.", "The last tries here didn't do everything that was asked, so a slower, more careful AI takes over.": "Gli ultimi tentativi qui non hanno fatto tutto ciò che era stato chiesto, quindi continua un'IA più lenta e accurata.", "I'm switching to another AI for the next part.": "Passo a un'altra IA per la prossima parte.",
   // a build guide (preview/guide.js)
   "Guide": "Guida",
   "Top": "Sopra", "Front": "Fronte", "Below": "Sotto", "Left": "Sinistra", "Right": "Destra", "Rear": "Retro",

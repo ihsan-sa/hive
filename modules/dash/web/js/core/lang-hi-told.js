@@ -2,7 +2,7 @@
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("en-IN");
 const SELF = {
   // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
-  "Circuit board": "सर्किट बोर्ड", "Your experience": "आपका अनुभव", "Who decides": "फ़ैसला कौन करता है", "Where it ships": "कहाँ भेजना है", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "अगला हिस्सा ज़्यादा कठिन है, इसलिए मैं उसके लिए एक धीमे लेकिन ज़्यादा सावधान AI पर जा रहा हूँ।", "The next part is simpler, so I'm switching to a faster AI for it.": "अगला हिस्सा आसान है, इसलिए मैं उसके लिए एक तेज़ AI पर जा रहा हूँ।", "I'm switching to another AI for the next part.": "अगले हिस्से के लिए मैं दूसरे AI पर जा रहा हूँ।",
+  "Circuit board": "सर्किट बोर्ड", "Your experience": "आपका अनुभव", "Who decides": "फ़ैसला कौन करता है", "Where it ships": "कहाँ भेजना है", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "अगला हिस्सा ज़्यादा कठिन है, इसलिए मैं उसके लिए एक धीमे लेकिन ज़्यादा सावधान AI पर जा रहा हूँ।", "The next part is simpler, so I'm switching to a faster AI for it.": "अगला हिस्सा आसान है, इसलिए मैं उसके लिए एक तेज़ AI पर जा रहा हूँ।", "The last tries here didn't do everything that was asked, so a slower, more careful AI takes over.": "यहाँ पिछली कोशिशों में माँगा गया पूरा काम नहीं हुआ, इसलिए अब एक धीमा लेकिन ज़्यादा सावधान AI इसे संभालेगा।", "I'm switching to another AI for the next part.": "अगले हिस्से के लिए मैं दूसरे AI पर जा रहा हूँ।",
   // a build guide (preview/guide.js)
   "Guide": "गाइड",
   "Top": "ऊपर", "Front": "सामने", "Below": "नीचे", "Left": "बाएँ", "Right": "दाएँ", "Rear": "पीछे",

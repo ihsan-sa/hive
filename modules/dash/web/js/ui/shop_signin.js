@@ -32,8 +32,10 @@ export function forgetShops() { forgetOwn(); J.url = ""; J.said = null; J.gen++;
 let chain = Promise.resolve();
 const send = body => (chain = chain.then(() => post("/api/shop-signin", body)).catch(e => { if (J.say) J.say(e.message); }));
 // Leaving the page (tab closed, reload, phone navigates away) closes the browser too; the server also closes it when the screen stops being asked for.
-const closeOnLeave = () => { if (J.dlg) fetch("/api/shop-signin", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify({ do: "close" }) }).catch(() => {}); };
-addEventListener("pagehide", closeOnLeave);
+const tellNow = body => { if (J.dlg) fetch("/api/shop-signin", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Hive-Dash": "1" }, body: JSON.stringify(body) }).catch(() => {}); };
+addEventListener("pagehide", () => tellNow({ do: "close" }));
+// A phone that shows another app, such as mail for the shop's code, stops this page: say so first, or the server takes the page for gone after 90 s.
+document.addEventListener("visibilitychange", () => tellNow({ do: "away", on: document.hidden }));
 
 /** The live view. update runs when it closes, after /api/shop-signin was read again. */
 export function openView(site, name, update, url) {
@@ -53,9 +55,10 @@ export function openView(site, name, update, url) {
   const sendTyped = () => { const s = typed.value; typed.value = ""; if (s) send({ do: "input", t: "text", s: s.slice(0, 500) }); };
   const dlg = h("dialog", { class: "dlg dlg-wide shop-dlg", "aria-label": `Sign in to ${name}` },
     h("h2", null, `Sign in to ${name}`),
+    site === "jlc" ? h("p", { "data-key": "shop-new-account" }, "No JLCPCB account yet? Press “Need new account? Sign up now” on the page below. An account is free.") : null,   // the button's own words on passport.jlcpcb.com, read there 2026-12-31
     h("p", { class: "field-h" }, web
-      ? "This is the Hive's own browser, and it doesn't save passwords. Click the page and type your password and any captcha here; agents never see or keep what you type. Drag works for slider captchas. Press Done once you're signed in."
-      : "This is the Hive's own browser. Click the page and type your password and any captcha here; agents never see or keep what you type. Drag works for slider captchas. Esc leaves; it closes by itself once you're signed in."),
+      ? "This page is open in the Hive's own browser, which doesn't save passwords. Click on it and type there. Agents never see or keep what you type. If a puzzle checks that you're a person, solve it there too. You can click and drag. Once you're signed in, press “Done, I'm signed in”."
+      : "This page is open in the Hive's own browser. Click on it and type there. Agents never see or keep what you type. If a puzzle checks that you're a person, solve it there too. You can click and drag. The window closes by itself once you're signed in. To stop before that, press Close."),
     line, img,
     h("form", { class: "frow", onsubmit: e => { e.preventDefault(); sendTyped(); } }, typed, show, button("Send", null, { size: "s", type: "submit" }),
       button("Enter", () => send({ do: "input", t: "key", key: "Enter" }), { size: "s", kind: "quiet" }),
@@ -107,9 +110,9 @@ export function openView(site, name, update, url) {
       catch (e) { line.textContent = tr("Lost the Hive: " + e.message); line.dataset.tone = "bad"; await new Promise(ok => setTimeout(ok, 2000)); continue; }
       if (gen !== J.gen) return;
       if (r.img) { img.src = "data:image/jpeg;base64," + r.img; seq = r.seq; }
-      const left = r.left ? ` · closes in ${Math.ceil(r.left / 60)} min` : "";
+      const min = Math.ceil(r.left / 60);   // the time it really has; r.idle: it closes for want of a click, so a click puts it off
       if (r.state === "signed") { line.textContent = tr(`Signed in to ${name}. Closing…`); line.dataset.tone = "good"; if (web) { J.said = { text: `Signed in to ${name}. Agents can read its pages now.`, tone: "good" }; J.url = ""; } setTimeout(finish, 2500); return; }
-      if (r.state === "open") { line.textContent = tr("Click the page to start" + left); delete line.dataset.tone; }
+      if (r.state === "open") { line.textContent = tr(!r.left ? "Closing…" : r.idle ? `Click the page to keep this open · closes in ${min} min` : `This closes in ${min} min.`); delete line.dataset.tone; }
       else if (r.state === "checking") { line.textContent = tr(web ? "That looks signed in. Press Done if it is." : "That looks signed in. Checking it holds, then this closes by itself…"); line.dataset.tone = "good"; }
       else if (!OPEN.has(r.state)) { line.textContent = tr(r.state === "failed" ? "It didn't start: " + (r.why || "unknown") : "Closed" + (r.why ? ": " + r.why : "") + "."); line.dataset.tone = "bad"; return; }
     }

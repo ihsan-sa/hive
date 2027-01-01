@@ -51,7 +51,7 @@ export async function inkPack(th, sids) {
       if (!picFiles.some(g => g.name === f.name)) picFiles.push(f);
       return { ...x, f: f.name };
     }));
-    const json = { v: 1, sheet: sid, title: shot ? shot.title : p.title || null, h: shot ? shot.h : p.h || null, strokes, erase: p.erase };   // at: over.js, this page only
+    const json = { v: 1, sheet: sid, title: shot ? shot.title : p.title || null, h: shot ? shot.h : p.h || null, ...(shot?.top != null ? { top: shot.top } : {}), strokes, erase: p.erase };   // at: over.js, this page only
     for (const k of ["file", "name", "p", "rev"]) if (p[k] != null) json[k] = p[k];   // ink on a file's page (onfile.js): which file, page and version
     if (stalls.length) { json.stalls = stalls; stalls = []; }   // the board's stall notes (stall.js), for whoever is fixing it
     files.push(new File([JSON.stringify(json)], `ink-${sid}.json`, { type: "application/json" }));
@@ -120,7 +120,9 @@ async function sheetShot(th, sid, p) {
     const n = p.strokes.filter(x => x.k !== "pic").length, er = p.erase.length;
     const ag = p.erase.filter(e => String(e).startsWith("a:")).length, mine = er - ag;
     const what = [n ? plural(n, "stroke") : null, mine ? plural(mine, "erased stroke") : null, ag ? (ag === 1 ? "erased 1 agent mark" : `erased ${ag} agent marks`) : null].filter(Boolean).join(", ");
-    return { png, h: H, title: M.title, line: `✎ Wrote on sheet ${sid} "${M.title}" (${what}).` };
+    // where the printed problem ends (store.js meant); not known while a picture in it hasn't loaded
+    const top = [...sh.p.querySelectorAll("img")].every(i => i.complete && i.naturalWidth) ? Math.max(0, Math.round((sh.p.getBoundingClientRect().bottom - sh.c.getBoundingClientRect().top) * k)) : null;
+    return { png, h: H, top, title: M.title, line: `✎ Wrote on sheet ${sid} "${M.title}" (${what}).` };
   } finally { if (sh.ac) sh.ac.abort(); host.remove(); }
 }
 /** A still copy of the Write page's sheet, laid out at the picture's width: its printed text, paper and ink (with this send's

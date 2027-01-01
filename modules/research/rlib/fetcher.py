@@ -1,6 +1,6 @@
 """Read a page by whichever honest route works: plain request, then a real browser, then the Internet Archive's copy.
 It goes no further than that: no proxies or challenge solving. A page it can't read comes back as blocked, never as content."""
-import datetime as dt, html.parser, json, re, shutil, subprocess, sys, tempfile, threading, time, unicodedata, urllib.parse
+import datetime as dt, html.parser, json, pathlib, re, shlex, shutil, subprocess, sys, tempfile, threading, time, unicodedata, urllib.parse
 from . import net, pdfboxes
 from .extract import domain_of, parse_date, parse_html
 from .store import now
@@ -348,6 +348,33 @@ def _count_read(case, url, secs, waited=0.0):
 
 
 READS_LOCK = threading.Lock()
+
+
+PARTS_PAGE = re.compile(r"^https?://(?:www\.)?(?:digikey\.(?:ca|com)/(?:[^?#]*/)?products/(?:detail/|result\b)|phoenixcontact\.com/[^/?#]+/[^/?#]+/(?:[^/?#]*-)?\d{7}(?:/pdf)?/?(?:[?#]|$))", re.I)
+PARTS_TOOL = pathlib.Path(__file__).resolve().parents[2] / "shop/digikey.py"
+
+
+def parts_page(url):
+    """A Digi-Key product page, or a Phoenix Contact one by its order number, as Digi-Key's product search tells it, through the key saved for the shop module; None when that can't answer.
+    Both sites' pages turn robots away; the search is there for programs. Never saved to a case: its terms bar keeping the data."""
+    if not PARTS_PAGE.match(url or "") or not PARTS_TOOL.exists(): return None
+    try:
+        net.check_url(url, resolve=False)
+        d = json.loads(subprocess.run([sys.executable, str(PARTS_TOOL), "--page", url], capture_output=True, text=True, timeout=50).stdout)
+    except (net.Refused, OSError, ValueError, subprocess.TimeoutExpired): return None   # fetch says why an address is refused
+    if not isinstance(d, dict) or d.get("status") != "pass" or not d.get("text"): return None
+    note = "; ".join(filter(None, [d.get("note"), "from Digi-Key's product search, prices in the currency named: name Digi-Key beside them and don't keep them in a file"]))
+    return dict(url=url, final_url=d.get("url") or url, via="Digi-Key's product search", status="ok", http=0, title=d.get("title") or "", text=d["text"], date="", links=[], people_ld=[], note=note, fetched_at=now())
+
+
+SHOP_TOOL = PARTS_TOOL.with_name("module.json")   # there when the shop module is
+SHOP_PAGE = re.compile(r"^https?://(?:www\.)?(?:homedepot\.ca/(?:[a-z]{2}/)?product|sephora\.com/ca/[a-z]{2}/product)/[^\s?#]", re.I)   # shops whose refused pages `shop item` was seen to read; add one only after trying it
+
+
+def shop_hint(url, note=""):
+    """The command that reads this product page when every route here was refused, or "". A page that doesn't exist gets none."""
+    if not SHOP_PAGE.match(url or "") or re.search(r"HTTP 4(?:04|10)\b", note or "") or not SHOP_TOOL.exists(): return ""
+    return f"shop item {shlex.quote(url)}"
 
 
 def fetch(url, case=None, refresh=False, allow_archive=True, allow_browser=True):

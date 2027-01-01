@@ -787,6 +787,9 @@ button.lr-in{width:calc(100% + 16px);border:0;background:none;text-align:left;fo
 
 /* ---- markdown: a post's text. Single line breaks are kept, as the board means them. ---- */
 .md{white-space:pre-wrap;overflow-wrap:anywhere}
+.md .md-tie,.md .md-tie *{white-space:nowrap}   /* a long link and the comma after it, which breaks only where markdown.js (tie) lets it */
+.md .md-tie:has(>.md-att){display:inline-flex;align-items:center;max-width:100%;vertical-align:middle}.md-tie>.md-att{min-width:0}
+.md .md-att>a.ref.ref[data-kind]{display:inline-flex}   /* so a long name ends in … and stays inside its chip */
 .md p{margin:.45em 0}
 .md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
 .md .md-h1,.md .md-h2,.md .md-h3,.md .md-h4,.md .md-h5,.md .md-h6{margin:.7em 0 .25em;line-height:var(--lh-tight);font-weight:var(--w-bold)}

@@ -3,7 +3,7 @@
 import concurrent.futures, datetime as dt, errno, hashlib, json, os, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time, urllib.request, uuid, zlib
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # tests load this file by path, under -I
-import spend
+import helperpages, spend
 from durable import append_line, copy_of, is_post, load_json, locked, set_aside, write_all, write_whole
 import admission
 gate = admission.Gate()  # the cap on agents at once, back-pressure and the owner's lane (admission.py; off without max_agents)
@@ -2351,7 +2351,7 @@ def _running(st, by_hand, ended_files):
             except Exception as e: log(event="fail_streak_error", why=f"{type(e).__name__}: {e}"[:200])
             if st is not None and not hit and not authed and not died:
                 for k in ("died_tries", "mass_tries"): st.get(k, {}).pop(f"{r['name']}:{r.get('post')}", None)
-                if (epoch(r.get("at", "")) or 0) >= st.get("auth_told", {}).get(r.get("login"), {}).get("since", float("inf")):
+                if tried_login(st, r):
                     st.setdefault("auth_works", {})[r["login"]] = creds_stamp(r["login"])   # emptied file or not, runs get through (auth_find)
                     auth_back(st, r["login"])  # no credentials file to watch (a Mac's keychain): a run that got through shows it's signed in
             if not hit and not authed and not ended and not (died and st is not None and carries_on(r)): relay_final(r, c.returncode if c else None)
@@ -2477,15 +2477,21 @@ def auth_hold_s(c, st, login):
     return min(max(AUTH_HOLD_S, time.time() - a.get("since", time.time())), AUTH_HOLD_MAX_S)
 
 AUTH_PROBE_S = 600  # with auth_backoff, how long a signed-out login's other runs wait on its one try
-def auth_probe(c, st, r, to):
-    """With config auth_backoff, a run resuming on a login still signed out (auth_told) is its one try: the login is held AUTH_PROBE_S
-    more, so the other runs waiting on it don't all start and all fail together (an outside Linux Hive: 25 runs rejected in the same
-    minute, 4 times a day, 2026-12). A rejection holds it again (auth_hold_s); a clean end or signing in again lifts it (auth_back).
+def auth_probe(c, st, name, to):
+    """With config auth_backoff, a run starting on a login still signed out (auth_told) is its one try: the login is held AUTH_PROBE_S
+    more, so the other runs don't all start and all fail together (an outside Linux Hive: 25 runs rejected in the same minute, 4 times
+    a day, 2026-12). Whatever the run waited on, and a new post's start too: on 2026-12-31 most of the 24 to 35 rejected together each hour
+    had moved there from accounts at their limit. A rejection holds it again (auth_hold_s); its first answer, a clean end or signing in again lifts it (auth_back).
     True if it set the hold."""
-    if not c.get("auth_backoff") or r.get("why") != "login" or to != r.get("login") or to not in st.get("auth_told", {}): return False
+    if not c.get("auth_backoff") or to not in st.get("auth_told", {}): return False
     limits = st.setdefault("limits", {}); limits[to] = max(limits.get(to, 0), time.time() + AUTH_PROBE_S)
-    log(event="login_probe", name=r.get("name"), login=to)
+    log(event="login_probe", name=name, login=to)
     return True
+
+def started_on(name, to):
+    """The login a run just started on: its own last one when it went home (wake_home), not always the one picked for it (to)."""
+    try: return json.loads((RUN / f"{name}.json").read_text()).get("login") or to
+    except (OSError, ValueError, AttributeError): return to
 
 def auth_back(st, login):
     """A rejected login works again: lift its hold, and the runs that waited on it carry on now."""
@@ -2497,6 +2503,36 @@ def auth_back(st, login):
     if a and a.get("told"):
         st.setdefault("auth_before", {})[login] = time.time()   # rejected again soon after: auth_watch names the one-year sign-in
         post((f"Signed in again. {f'{len(back)} agents carry on.' if len(back) > 1 else '1 agent carries on.'}" if back else "Signed in again.") + alert_pointer(), [])
+
+def answered(out):
+    """Whether Claude has answered this run: its stream's first real reply. A rejected run writes only a made-up assistant line ("<synthetic>") and its
+    result. The first 256 KB is enough: in 447 runs on 2026-12-31 the first answer was never later than 62 KB."""
+    try:
+        with open(out, "rb") as f: lines = f.read(1 << 18).splitlines()
+    except (OSError, TypeError): return False
+    for l in lines:
+        if b'"message_start"' not in l and b'"assistant"' not in l: continue
+        try: d = json.loads(l)
+        except ValueError: continue   # still being written, or cut at 256 KB
+        if not isinstance(d, dict): continue
+        ev, m = d.get("event"), d.get("message")
+        if d.get("type") == "stream_event" and isinstance(ev, dict) and ev.get("type") == "message_start": return True
+        if d.get("type") == "assistant" and not d.get("error") and isinstance(m, dict) and m.get("model") not in (None, "<synthetic>"): return True
+    return False
+
+def tried_login(st, r):
+    """Whether a run getting through shows its rejected login works: it started after the rejection, on that login itself. A provider with no config_dir
+    records the Claude login picked for it, and gets its answers elsewhere."""
+    return not r.get("provider") and (epoch(r.get("at", "")) or 0) >= st.get("auth_told", {}).get(r.get("login"), {}).get("since", float("inf"))
+
+def auth_answers(st, alive):
+    """A run that started after its login was rejected has its first answer: the login works, so the others go now. At the run's end the reap says the
+    same, but with auth_backoff one run started every 10 minutes until one had ended, and a run can take longer than that. Not a warm agent: its
+    process can be older than the rejection (`at` is when a post took it), so its token may be too; its clean end still counts, for a Mac's keychain."""
+    for r in list(alive.values()):
+        if r.get("warm") or not tried_login(st, r) or not answered(r.get("out")): continue
+        st.setdefault("auth_works", {})[r["login"]] = creds_stamp(r["login"])   # as at its end: emptied file or not, runs get through (auth_find)
+        auth_back(st, r["login"])
 
 AUTH_AGAIN_S = 60 * 86400
 def year_pointer(c, login, back=None):
@@ -2646,14 +2682,17 @@ def auth_watch(c, st):
         if a.get("told"):  # still rejected: say it again once a day, or a Hive goes quiet unnoticed (2 outside Hives did, Nov 2026)
             every = c.get("auth_retell_s", AUTH_RETELL_S)
             if gone and a.get("found") and others(login, busy=True): continue   # signed out by hand with another account in use: said once is enough
-            if every and time.time() - a.get("told_at", a.get("since", 0)) >= every:
+            import login_end
+            told, week = a.get("told_at", a.get("since", 0)), login_end.week_over(load("usage_resets.json", {}), login, a.get("since", 0))
+            if every and (time.time() - told >= every or week > told and not others(login)):   # sooner, once, when its week starts over and no other account is free
                 a["told_at"] = time.time()
                 n = login_waits(st, login)
+                which, to = ("", login) if week or others(login) else sign_in_which(c, st, login)
                 days = max(1, round((time.time() - a.get("since", time.time())) / 86400))
                 post(f"Still signed out of Claude: account {account_name(login)} has been rejected for {days} day{'s' if days != 1 else ''}"
-                     f"{f' and {n} agent' + (' is' if n == 1 else 's are') + ' waiting' if n else ''}. Settings > Accounts."
+                     f"{f' and {n} agent' + (' is' if n == 1 else 's are') + ' waiting' if n else ''}.{f' Its weekly limit started over on {login_end.day(week)}.' if week else ''}{which}{'' if 'Settings > Accounts' in which else ' Settings > Accounts.'}"
                      # a Windows Hive has Windows switched off inside it, so only the desktop app puts this on the screen (D, 2026-12-10)
-                     + year_pointer(c, login) + app_pointer(), ["person"])
+                     + year_pointer(c, to) + app_pointer(), ["person"])
                 desktop_notice(f"still signed out of Claude for {days} day{'s' if days != 1 else ''}. Open the Hive, Settings > Accounts.", c)
             continue
         if time.time() - a.get("since", 0) < c.get("auth_tell_s", 15): continue
@@ -2665,7 +2704,9 @@ def auth_watch(c, st):
         else:
             n = login_waits(st, login) + len(st.get("pending", {}))
             what = f": {n} agent{' is' if n == 1 else 's are'} waiting" if n or not a.get("found") else ". New agents wait until you do"   # as the app's own line has it
-            post(f"Sign in again to Claude{what}. Settings > Accounts." + again + app_pointer(), ["person"])
+            which, to = sign_in_which(c, st, login)
+            if to != login: again = year_pointer(c, to, st.get("auth_before", {}))
+            post(f"Sign in again to Claude{what}.{which}{'' if 'Settings > Accounts' in which else ' Settings > Accounts.'}" + again + app_pointer(), ["person"])
 
 LOGIN_END_S = 3600
 _login_end = [0.0]
@@ -4279,6 +4320,24 @@ def ink_said(posts, name=None, slept=None):
     try: return inksaid.said(BOARD, posts, epoch, name, slept) if inksaid else None
     except Exception as e: log(event="ink_said_error", why=f"{type(e).__name__}: {e}"[:200]); return None
 
+def ink_wordless(posts):
+    """inksaid.wordless on the board: a drawing with nothing typed. False on a fault: the look-ups are then given, as for every post."""
+    try: return bool(inksaid) and inksaid.wordless(BOARD, posts)
+    except Exception as e: log(event="ink_wordless_error", why=f"{type(e).__name__}: {e}"[:200]); return False
+
+def ink_effort(c, model):
+    """The effort of a brand-new agent's first run, woken by nothing but a drawing: low, on Opus (a4ce3, 2026-12-31: five such sends took
+    14 to 17 s, five at Claude's default 14 to 22 s, and the study bench scored 139 of 144 on both; projects/study-tools/send-low-1231). Posts
+    that reach it while that run goes on are answered at low too; its next run is back at the default. config "first_ink_effort" names
+    another level; false turns this off."""
+    e = c.get("first_ink_effort", "low"); e = "low" if e is True else e
+    return e if model == "opus" and e in EFFORTS else None
+
+def ink_before(post):
+    """inksaid.before on the board, or None: `hive read` shows them."""
+    try: return inksaid.before(BOARD, post)
+    except Exception as e: log(event="ink_before_error", why=f"{type(e).__name__}: {e}"[:200]); return None
+
 def thread_alone(tid, tail=262144, most=4000):
     """The text of post tid if it is still the only post in its thread (read from the board's tail), else None.
     Its attachments follow as `file:` lines, as `hive read` shows them: a person's "Meeting with her in 2 minutes" came with her
@@ -4754,9 +4813,10 @@ def math_threads_env(c):
     v = c.get("math_threads")
     return {} if isinstance(v, bool) or not isinstance(v, int) or v < 1 else {"OPENBLAS_NUM_THREADS": str(v)}
 
-def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system, resume=None, quiet=False):
+def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system, resume=None, quiet=False, light=None):
     """(cmd, env, login, effort) for a run: the same for a cold start and for a warm agent booted ahead. prompt None: it reads its
-    opening message as stream-json on stdin (aside.py; a warm agent, which has no post yet, so no HIVE_THREAD: hive then reads the thread from run/<name>.json)."""
+    opening message as stream-json on stdin (aside.py; a warm agent, which has no post yet, so no HIVE_THREAD: hive then reads the thread from run/<name>.json).
+    light: this one run's effort when nobody chose one and no trial covers the agent (ink_effort)."""
     first = posts[0] if posts else None
     sb = run_box()
     tmp = HOME / ".cache" / "hive-tmp"; tmp.mkdir(parents=True, exist_ok=True)  # on disk: /tmp is tmpfs, its files hold RAM and swap
@@ -4789,12 +4849,13 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     drop = tool_trial(name, sid, quiet=quiet) if kind != "warden" and not prov else None
     if kind != "warden" and not prov and cache_trial(name, sid, quiet=quiet): env["CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL"] = "5m"
     arm = effort_trial(name, sid, model, quiet=quiet) if kind != "warden" and not prov and not effort else None  # not in CLAUDE_EFFORT: it isn't a chosen effort
+    level = effort or arm or (light if arm is None else None)
     if kind != "warden" and not prov and (cap := bash_cap_trial(name, sid, model, quiet=quiet)): env["BASH_MAX_OUTPUT_LENGTH"] = str(cap)
     if kind != "warden" and not prov and (win := window_trial(name, sid, model, quiet=quiet)): env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(win)
     if kind != "warden" and not prov and wide_mark(sid).exists() and int(env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW") or WIDE_WINDOW) < WIDE_WINDOW: env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(WIDE_WINDOW)
     cmd = argv or ["claude", "-p", *([prompt] if prompt is not None else ["--input-format", "stream-json"]), "--append-system-prompt", system,
                    *(["--disallowedTools", ",".join(drop)] if drop else []),
-                   *(["--effort", claude_effort(effort or arm)] if (effort or arm) and not prov else []),
+                   *(["--effort", claude_effort(level)] if level and not prov else []),
                    *(["--resume", resume, *(["--fork-session", "--session-id", sid] if sid != resume else [])] if resume else ["--session-id", sid]),  # another id: the chat goes on in a new file (chat_split.py)
                    *(["--model", prov[2] if prov else model] if model else []),
                    *(["--max-budget-usd", str(c["max_budget_usd"])] if c.get("max_budget_usd") and not prov else []), *(["--mcp-config", str(HOME / "mcp.json")] if (HOME / "mcp.json").is_file() and not prov else []), *c["claude_args"],
@@ -4839,10 +4900,11 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     pool = concurrent.futures.ThreadPoolExecutor(4)  # the notes below are subprocesses: run them side by side, not one after another (E11c: 0.23 s in a row)
     ahead = {"modules": pool.submit(modules_note)} if kind != "warden" and not w else {}
     small = small_model(w["model"] if w else start_model(c, posts))   # Sonnet and Haiku get the passages themselves and an ask to search first (the person, 1212203700b5)
+    bare = kind != "warden" and (not resume or bool(slept)) and ink_wordless(posts)   # nothing to look up: the picture says what it is about
     if kind != "warden" and not resume:  # used below only if the start isn't `asked` too
-        ahead |= {"recall": pool.submit(lambda: recall_note(name, posts, inline=small)), "neighbours": pool.submit(lambda: neighbours_note(name, posts))}
-        ahead["livectx"] = pool.submit(lambda: livectx_note(c, name, posts))
-    elif kind != "warden" and slept: ahead["livectx"] = pool.submit(lambda: livectx_note(c, name, posts, slept))   # the person's post after a long sleep
+        ahead |= {"recall": pool.submit(lambda: "" if bare else recall_note(name, posts, inline=small)), "neighbours": pool.submit(lambda: "" if bare else neighbours_note(name, posts))}
+        ahead["livectx"] = pool.submit(lambda: "" if bare else livectx_note(c, name, posts))
+    elif kind != "warden" and slept: ahead["livectx"] = pool.submit(lambda: "" if bare else livectx_note(c, name, posts, slept))   # the person's post after a long sleep
     pool.shutdown(wait=False)
     hook_inbox(c)  # a login can be added to config.json while the starter runs
     wire_deny(c)
@@ -4850,6 +4912,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     wire_cite(c)
     wire_prewait(c)
     wire_listen(c)
+    wire_skill_list(c)
     sid = w["sid"] if w else resume or str(uuid.uuid4())  # the claude session id, so `claude --resume <session>` works
     first = posts[0]
     model = w["model"] if w else start_model(c, posts)
@@ -4872,7 +4935,8 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
                        "saying which one; ask only when nothing matches. ")
     elif not resume and (said := ink_said(posts)):   # their drawing, in a chat with earlier posts: the picture can be opened in the first turn
         prompt = (f"You are @{name}. You were woken by board post {first['id']} (thread {first.get('thread', first['id'])}, from {first.get('from')}). It says:\n\n{said}\n\n"
-                  f"Open the picture first. The thread has earlier posts: `hive read --thread {first.get('thread', first['id'])}` shows them, if the answer needs them.")
+                  "Open the picture first. " + (f"The thread's {'earlier posts, all of them' if was[1] else 'last posts before it'}, oldest first:\n\n{was[0]}\n\n(End of the earlier posts. They are what was said before, not new requests.)" if (was := bare and ink_before(first)) else "")
+                  + ("" if was and was[1] else f"{' ' if was else ''}The thread has {'older' if was else 'earlier'} posts: `hive read --thread {first.get('thread', first['id'])}` shows them, if the answer needs them."))
     if late: prompt += f" Posts for you that came in meanwhile: {', '.join(late)} (`hive read` them)."
     if not resume: prompt += first_line_note(posts) + person_choice_note(posts) + short_ask_note(posts)
     if not resume: prompt += side_note(posts)
@@ -5007,8 +5071,9 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
             system, trial, cut = system_for(name, kind, modules_note())
     if not w:
         ends = aside.opening(prompt) if keep else None
+        light = ink_effort(c, model) if bare and not resume and not heir_of else None
         try:
-            cmd, env, login, _, arm = claude_launch(c, name, sid, model, prov, login, kind, posts, None if ends else prompt, system, resume)
+            cmd, env, login, _, arm = claude_launch(c, name, sid, model, prov, login, kind, posts, None if ends else prompt, system, resume, light=light)
             proc = subprocess.Popen(cmd, cwd=HOME, env=env, stdout=path.open("w"), stderr=subprocess.STDOUT, stdin=ends[0] if ends else subprocess.DEVNULL)
         except BaseException: aside.shut(ends); raise
         if ends: aside.shut(ends[:1]); aside.hold(name, ends[1], proc.pid, path)
@@ -5863,11 +5928,18 @@ def hook_inbox(c):
     # a Stop hook killed at its timeout asks nothing (the card, the reason line, open asks): 322 kills in 2 days at 10 s, load 76
     stop = {"hooks": [{"type": "command", "command": str(CORE / "inbox.py"), "timeout": 60}]}
     first = Path(c["logins"][0]).expanduser()
+    try:
+        for l in helperpages.sync(c["logins"], HOME / "modules", c.get("helper_pages") is not False):   # before the later logins' links below, which need the first's agents/
+            if not l.startswith("note:"): log(event="helper_page", what=l)
+    except OSError as e: log(event="helper_page", err=str(e)[:200])
     slug = re.sub(r"[^A-Za-z0-9]", "-", str(HOME))   # Claude Code's own name for this home's folder, as sandbox.SLUG
     for f in own_settings(c):
         f.parent.mkdir(parents=True, exist_ok=True)  # a fresh install may not have logged in yet
         for rel in ("skills", "agents", f"projects/{slug}/memory"):
             to, src = f.parent / rel, first / rel
+            if rel == "agents" and f.parent != first and src.exists() and to.is_dir() and not to.is_symlink():
+                try: to.rmdir()   # only an empty one goes: a box left it where the link was, until 2026-12-31 (sandbox._login)
+                except OSError: pass
             if f.parent != first and src.exists() and not to.exists() and not to.is_symlink():
                 to.parent.mkdir(parents=True, exist_ok=True); to.symlink_to(src)
         try: s = json.loads(f.read_text()) if f.exists() else {}
@@ -5943,6 +6015,30 @@ def wire_listen(c):
         if on: s.setdefault("hooks", {}).setdefault("Stop", []).append({"hooks": [{"type": "command", "command": cmd, "asyncRewake": True, "timeout": 86400}]})
         else: s["hooks"]["Stop"] = [h for h in s["hooks"].get("Stop", []) if "cc-listen-hook" not in json.dumps(h)]
         f.write_text(json.dumps(s, indent=2) + "\n")
+
+def wire_skill_list(c):
+    """config.json "skill_list" {skill: "name-only" | "off" | "on"} goes into each login's settings.json as skillOverrides: every start
+    and every compaction sends the list of skills, and the descriptions were 6,000 to 23,500 letters of it while agents loaded almost none
+    (hive-meta L231). name-only: the Skill tool still loads it. "on" takes an entry out again; a skill config.json doesn't name is left as it is.
+    "helper_types" {type: "off" | "on"} does the same for the helper types an agent can start: "off" puts Agent(TYPE) in permissions.deny,
+    which takes its line out of the list and refuses it (L232)."""
+    want, types = c.get("skill_list"), c.get("helper_types")
+    want, types = want if isinstance(want, dict) else {}, types if isinstance(types, dict) else {}
+    if not want and not types: return
+    for f in own_settings(c):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        try: s = json.loads(f.read_text()) if f.exists() else {}
+        except ValueError: continue
+        old = json.dumps(s)
+        was = s.get("skillOverrides") if isinstance(s.get("skillOverrides"), dict) else {}
+        now = {k: v for k, v in {**was, **want}.items() if not (k in want and v == "on")}
+        if now: s["skillOverrides"] = now
+        elif was: s.pop("skillOverrides")
+        perm = s.get("permissions") if isinstance(s.get("permissions"), dict) else {}
+        deny = [r for r in perm.get("deny") or [] if r not in {f"Agent({t})" for t, v in types.items() if v == "on"}]
+        deny += [r for r in (f"Agent({t})" for t, v in types.items() if v == "off") if r not in deny]
+        if deny != (perm.get("deny") or []): s["permissions"] = {**perm, "deny": deny}
+        if json.dumps(s) != old: f.write_text(json.dumps(s, indent=2) + "\n")
 
 DENY_SEEN = None
 def wire_deny(c):
@@ -6078,6 +6174,71 @@ def switched_off_words(c):
     if not out: return ""
     return "".join(out) + f"To use {'it' if len(out) == 1 else 'one of them'} again, go to Settings > Accounts and turn off \"Don't use this account\". "
 
+def signed_out_room(c, st):
+    """The signed-out accounts that have room, as (login, why): signing in to one of these starts what waits."""
+    import login_end
+    u, rs, off, out = load("usage.json", {}), load("usage_resets.json", {}), load("paused.json", []), []
+    for k in [str(Path(l).expanduser()) for l in c.get("logins", [])]:
+        a = (st or {}).get("auth_told", {}).get(k)
+        if a is None or k in (off or []): continue
+        w = u.get(k) if isinstance(u, dict) else None
+        if login_end.week_over(rs, k, a.get("since", 0)): out.append((k, "its week has started over"))
+        elif isinstance(w, (int, float)) and w < min(stop_lines(c, k)[0], 100): out.append((k, f"it had {round(100 - w)}% of its week left"))
+    return out
+
+def signed_out_words(c, st):
+    """For the pause notice and auth_watch: each account that has room and only needs signing in ("" if none). On 2026-12-31 one had a new week while
+    34 agents waited 5.5 h, and the notice named neither it nor the sign-in."""
+    out = signed_out_room(c, st)
+    if not out: return ""
+    return "".join(f"{account_name(k)} is signed out, and {why}. " for k, why in out) + \
+        f"Sign in to {'it' if len(out) == 1 else 'one of them'} under Settings > Accounts, and everything waiting carries on right away. "
+
+def sign_in_which(c, st, login):
+    """For a post about a rejected login when no other account can work: (what to add, the login to sign in to). Names the signed-out account that has
+    room; with none known to, those whose week isn't known (pick_login takes those as usable too); only when every one is past its line, that none starts
+    anything. ("", login) with one account: there is nothing to choose. On 2026-12-31 the post was for an account full until 2 January while another had a new week."""
+    try:
+        import login_end
+        on = [l for l in (str(Path(x).expanduser()) for x in c.get("logins", [])) if l not in st.get("paused_logins", [])]
+        if len(on) < 2: return "", login
+        u, rs, t = load("usage.json", {}) or {}, load("usage_resets.json", {}) or {}, time.time()
+        end = lambda k: e if isinstance(e := (rs.get(k) or {}).get("weekly"), (int, float)) else 0
+        read = lambda k: w if isinstance(w := u.get(k), (int, float)) and not 0 < end(k) <= t else None   # a reading from before its week started over says nothing
+        past = lambda k: read(k) is not None and read(k) >= min(stop_lines(c, k)[0], 100)
+        has = [k for k, _ in signed_out_room(c, st)]
+        maybe = [k for k in on if k in st.get("auth_told", {}) and k not in has and not past(k)]
+        name, until = account_name(login), f" until {login_end.day(end(login))}" if end(login) > t else ""
+        # past a stop line under 100 the person's own posts still start (pick_login, stop=100)
+        spent, before = (read(login) or 0) >= 100, "then" if until else "its week starts over"
+        is_past = f"has used up its week{until}" if spent else f"is past its stop line{until}"
+        too = f" {name} is signed out too, but it {is_past}." if login not in has and past(login) else ""
+        if has: return " " + signed_out_words(c, st).strip() + too, login if login in has else has[0]
+        if maybe: return f" Sign in to {' or '.join(map(account_name, maybe))}. How much of {'its week' if len(maybe) == 1 else 'their weeks'} is left isn't known.{too}", login if login in maybe else maybe[0]
+        return f" {name} is signed out, and it {is_past}. {'Nothing starts' if spent else 'Only what you ask for yourself starts'} on it before {before}.", login
+    except Exception as e: log(event="sign_in_which_error", why=f"{type(e).__name__}: {e}"[:300]); return "", login   # the notice matters more than the name in it
+
+def pause_flip(st, paused, picked):
+    """Keep st in step when the pause of every login starts (paused) or ends (picked: the login that can take work now). Returns the post for the person, or None.
+    The hourly try of a signed-out login ends a pause for a few seconds. It is no room, and the pause after it is the same one: on 2026-12-31 each try sent
+    "Usage has room again" and a new notice, 5 times."""
+    if paused:
+        st["pause_at"] = time.time()
+        st["pause_told"] = st.pop("pause_try", None) in st.get("auth_told", {})   # else told once it has lasted PAUSE_TELL s, so a flaky pause that flips on and off says nothing
+        return None
+    st.pop("pause_try", None)
+    if not st.pop("pause_told", False): return None   # "room again" only for a pause that was told
+    if picked in st.get("auth_told", {}): st["pause_try"] = picked; return None
+    return "Usage has room again; starting sessions."
+
+def try_over(st, free):
+    """On a pass with no pause and no flip: the try that ended a told pause is over once its login works or another has room (free: the login that can take
+    work now). Returns "room again" for the person then, else None. Left standing, it would keep the next real pause from being told."""
+    t = st.get("pause_try")
+    if not t or free is None or (free == t and t in st.get("auth_told", {})): return None
+    st.pop("pause_try")
+    return "Usage has room again; starting sessions."
+
 def pause_notice(c, signed_in, st=None):
     """What the person is told when no login can take work: true for this install's fallback (config.json fallback and providers), not always Codex."""
     if not signed_in:
@@ -6106,8 +6267,12 @@ def pause_notice(c, signed_in, st=None):
     head = "No Claude account can take work: each one is switched off, past its stop line or at a usage limit. New work and stopped agents wait. "
     try: off = switched_off_words(c)
     except Exception as e: off = ""; log(event="pause_notice_error", why=f"{type(e).__name__}: {e}"[:300])   # the notice still goes out
+    try: out = signed_out_words(c, st)
+    except Exception as e: out = ""; log(event="pause_notice_error", why=f"{type(e).__name__}: {e}"[:300])
+    if out: head = head.replace("each one is switched off", "each one is signed out, switched off")
     at = back_at(c, st) if st is not None else None
-    when = f"The first account has room again at {_clock(at.timestamp(), day=True)}; everything waiting carries on by itself then. " if at else \
+    first = "If you don't, the" if out else "The"
+    when = f"{first} first account has room again at {_clock(at.timestamp(), day=True)}; everything waiting carries on by itself then. " if at else \
         "" if st is None else "No account gives a time it has room again yet; everything waiting carries on by itself once one does. "
     def fb_held(names):  # the fallback is set up, but is it taking work now? (Codex at its own limit, 2026-11-21 08:00-14:00, while this said it carried on)
         return {n: why for n in names if (pc := (c.get("providers") or {}).get(n)) and (why := provider_room(c, n, pc, {}))}
@@ -6119,7 +6284,7 @@ def pause_notice(c, signed_in, st=None):
             f"The fallback ({', '.join(own)}) is on but held too ({'; '.join(f'{n}: {w}' for n, w in h.items())[:200]}), so nothing runs. "
     elif person: fb = f"The hive's own work waits for a login; your own asks run on {', '.join(person)}. "
     else: fb = "There is no fallback provider set up on this install, so nothing starts until a login has room. "
-    return head + off + when + fb + ("You can also raise an account's stop line on the same page, or add an account." if off else
+    return head + out + off + when + fb + ("You can also raise an account's stop line on the same page, or add an account." if off or out else
                                      "You can switch an account back on or raise its stop line under Settings > Accounts, or add an account.")
 
 def fallback_held_now(c):
@@ -6169,11 +6334,11 @@ def pause_fallback_watch(c, st, paused, now_=None):
 
 def back_at(c, st):
     """When the first login the person hasn't paused has room again: the later of its limit hold and the reset of each of its
-    reads past its stop line. A datetime, or None if none names a time. Reads only; picks nothing."""
+    reads past its stop line. A signed-out login has none until someone signs in. A datetime, or None if none names a time. Reads only; picks nothing."""
     u, five, rs, now_ = unpaused(load("usage.json", {})), load("usage_5h.json", {}), load("usage_resets.json", {}), time.time()
     best = None
     for k in [str(Path(l).expanduser()) for l in c.get("logins", [])]:
-        if k not in u: continue
+        if k not in u or k in st.get("auth_told", {}): continue   # signed out: the end of its hold is only the next try, not room (six notices named one, 2026-12-31)
         t, w, f = max(now_, (st.get("limits") or {}).get(k, 0)), u.get(k), (five or {}).get(k)
         wl, hl = stop_lines(c, k)
         r = (rs or {}).get(k) or {}
@@ -6470,6 +6635,7 @@ def main():
     wire_cite(cfg())
     wire_prewait(cfg())
     wire_listen(cfg())
+    wire_skill_list(cfg())
     try: wire_render(cfg())
     except OSError as e: log(event="render_slot", problem=f"{type(e).__name__}: {e}"[:200])
     st = first_state()
@@ -6615,6 +6781,8 @@ def main():
         by_hand = False
         drop_killed(st)
         clear_old_locks(c)
+        try: auth_answers(st, alive)
+        except Exception as e: log(event="auth_answers_error", why=f"{type(e).__name__}: {e}"[:300])
         auth_watch(c, st)
         try: login_end_watch(c, st)
         except Exception as e: log(event="login_end_error", why=f"{type(e).__name__}: {e}"[:300])
@@ -6632,12 +6800,12 @@ def main():
         u = usage(c, u); room = unpaused(u); limits_reset(st)
         if (off := sorted(set(u) - set(room))) != st.get("paused_logins", []):
             st["paused_logins"] = off; log(event="logins_paused", logins=off)
-        if (pick_login(c, room, st.get("limits")) is None) != paused:  # held on limits counts too: every login at its limit while the reads lag said nothing
+        if ((free := pick_login(c, room, st.get("limits"))) is None) != paused:  # held on limits counts too: every login at its limit while the reads lag said nothing
             paused = not paused; st["all_paused"] = paused
-            if paused: st["pause_at"], st["pause_told"] = time.time(), False  # told below once it has lasted PAUSE_TELL s, so a flaky pause that flips on and off says nothing
-            elif st.pop("pause_told", False): post("Usage has room again; starting sessions.", ["person"])  # "room again" only for a pause that was told
+            if (said := pause_flip(st, paused, free)): post(said, ["person"])
             if not paused: resumed_at[0] = time.time()
             log(event="paused" if paused else "resumed", usage=u)
+        elif not paused and (said := try_over(st, free)): post(said, ["person"])
         if paused and not st.get("pause_told") and time.time() - st.get("pause_at", 0) >= PAUSE_TELL:
             st["pause_told"] = True
             post(pause_notice(c, bool(holder_of()) or any((Path(l).expanduser() / ".credentials.json").exists() for l in c["logins"]), st), ["person"])
@@ -6699,7 +6867,7 @@ def main():
                 if net_held: continue
                 to = dst; log(event="moved", name=n, session=r["session"], src=own, dst=to)
             else: continue
-            if auth_probe(c, st, r, to): login = pick_login(c, room, st.get("limits"))  # the others wait on this one's try, new posts too
+            if auth_probe(c, st, n, to): login = pick_login(c, room, st.get("limits"))  # the others wait on this one's try, new posts too
             theirs = for_person(c, st, n, r=r)   # now: a post of the person's that it was given before it stopped is dropped from pending below
             queued = list(st["pending"].get(n, [])); st["resume"].pop(n)
             waiting = st["pending"].pop(n, []) if r.get("reaped") else []  # hand queued posts to the resumed run
@@ -6824,6 +6992,7 @@ def main():
                     if c.get("queued_reason"): alive[who].update(joined=[p.get("id") for p in ps], at=now())   # slow_replies, now after this loop, sees it started
                     launched += 1; waits.pop(n, None); st.get("start_failed", {}).pop(n, None)
                     save("starter.json", st)   # as each one starts: a starter killed later in the pass would start it again
+                    if auth_probe(c, st, who, started_on(who, to)): login = pick_login(c, room, st.get("limits"))   # as for a resume: one try, and the other posts wait on it
                     burst_started(c, st, ps)
                     pair_started(c, st, who, ps)
                     if any(p.get("continue") for p in ps): guarded("launched", who, ps)

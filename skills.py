@@ -7,11 +7,14 @@ into the first login's skills folder as learned-NAME, which every later login sh
 
 Skills in the description list alone almost never load (about 36 `Skill` loads in about 11,700 transcripts over 7 days, 2026-11-18,
 none of them learned), so each skill names a `trigger:` regex over a Bash command, and core/inbox.py points the run at the skill
-the first time in a run a command matches. That pointer is behind config.json "skill_pointer" (off until the stop judge
+the first time in a run a command matches. A skill loaded with the Skill tool is sent again, whole, after every shortening of that
+chat for as long as the chat lives, needed or not (10 % of what a shortened chat was given back, 12-31, load.md L230). So the steps sit beside it in
+STEPS.md, SKILL.md is a short note that names that file, and the pointer gives the `cat` line: read once, and gone at the next shortening. That pointer is behind config.json "skill_pointer" (off until the stop judge
 has had a week of live days, so the two effects are not measured in the same week). The ask pointer (ask_pointer) does the same for
 the app skills from the person's words in `hive read` output, behind config.json "skill_ask_pointer".
 
   hive skill file NAME   SKILL.md on stdin: frontmatter description and trigger, then the steps and a check. Replaces an older version.
+  hive skill show NAME   the whole skill, head and steps, as `hive skill file` takes it back
   hive skill list        the learned skills, each with its trigger and whether it is linked
   hive skill rm NAME     remove one (the ~ backup keeps its history)
   hive skill match CMD   the skills whose trigger matches a command (what the pointer uses)
@@ -23,6 +26,8 @@ HOME = Path.home()
 CORE = Path(__file__).resolve().parent
 STORE = Path(os.environ.get("HIVE_SKILLS_STORE", HOME / "kb" / "skills"))
 MAX_LINES, MAX_SKILLS, PREFIX = 60, 20, "learned-"
+STUB = "The steps are in a file, so this chat doesn't carry them after every shortening. Read them now: "
+TAIL = 6 << 20   # bytes from a transcript's end that surely hold what followed its last shortening
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{2,39}")
 FRONT = re.compile(r"\A---\n(.*?)\n---\n", re.S)
 
@@ -72,6 +77,7 @@ def check(name, text, existing):
     try: re.compile(fm["trigger"])
     except re.error as e: return f"trigger is not a regex: {e}"
     if re.search(fm["trigger"], ""): return "trigger matches an empty command, so it would fire on everything"
+    if STUB in text: return f"this is the short note, not the steps: start from `hive skill show {name}`"
     n = len(text.rstrip("\n").splitlines())
     if n > MAX_LINES: return f"{n} lines, over the cap of {MAX_LINES}: keep the method, cut the story"
     if name not in existing and len(existing) >= MAX_SKILLS: return f"{MAX_SKILLS} learned skills already: remove a stale one first (hive skill rm)"
@@ -94,7 +100,8 @@ def file(name, text):
     head = {"name": PREFIX + name, "description": fm["description"], "trigger": fm["trigger"]}
     head.update({k: v for k, v in fm.items() if k not in head})
     d = STORE / name; d.mkdir(parents=True, exist_ok=True)
-    (d / "SKILL.md").write_text("---\n" + "".join(f"{k}: {v}\n" for k, v in head.items()) + "---\n" + body)
+    (d / "STEPS.md").write_text(body)
+    (d / "SKILL.md").write_text("---\n" + "".join(f"{k}: {v}\n" for k, v in head.items()) + f"---\n{STUB}`{cat(name)}`\n")
     for links in link_dirs():
         links.mkdir(parents=True, exist_ok=True)
         ln = links / (PREFIX + name)
@@ -104,12 +111,38 @@ def file(name, text):
         ln.symlink_to(d)
     return None
 
+def cat(name):
+    """The line that reads a learned skill's steps."""
+    f = STORE / name / "STEPS.md"
+    return f"cat {'~/' + str(f.relative_to(HOME)) if f.is_relative_to(HOME) else f}"
+
+def show(name):
+    """The whole skill as it was filed, or None."""
+    try: head = (STORE / name / "SKILL.md").read_text()
+    except OSError: return None
+    steps = STORE / name / "STEPS.md"
+    return FRONT.match(head).group(0) + steps.read_text() if steps.is_file() and FRONT.match(head) else head
+
+def carried(transcript, name):
+    """Does this chat still get the skill's long text after each shortening? Loading the skill once more swaps it for the short note
+    (tried on 2.1.358: 3,176 letters before, 221 after, and after a resume too). Only the transcript's end is read."""
+    try:
+        with open(transcript, "rb") as fh:
+            fh.seek(max(0, fh.seek(0, 2) - TAIL)); last = None
+            for line in fh:
+                if (PREFIX + name).encode() not in line: continue
+                if b'"invoked_skills"' in line: last = line
+                elif STUB.encode() in line: last = None      # loaded again since: the next shortening sends the note
+        att = json.loads(last)["attachment"] if last else {}
+        return any(s.get("name") == PREFIX + name and STUB not in s.get("content", "") for s in att.get("skills", []))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError): return False
+
 def rm(name):
     d = STORE / name
     if not (d / "SKILL.md").is_file(): return f"no learned skill {name}"
     for links in link_dirs():
         if (ln := links / (PREFIX + name)).is_symlink(): ln.unlink()
-    (d / "SKILL.md").unlink()
+    (d / "SKILL.md").unlink(); (d / "STEPS.md").unlink(missing_ok=True)
     try: d.rmdir()
     except OSError: pass
     return None
@@ -138,7 +171,11 @@ def pointer(payload, seen_file):
     try:
         with open(seen_file, "a") as fh: fh.write("".join(n + "\n" for n in new))
     except OSError: pass
-    return "\n".join(f"A learned skill covers this step: load it with the Skill tool ({PREFIX}{n}) before you try again." for n in new)
+    tr = payload.get("transcript_path") or ""
+    return "\n".join(f"A learned skill covers this step ({PREFIX}{n}). Your chat carries an old long copy of it, sent again after every shortening: "
+                     "load it once more with the Skill tool, which swaps in a short note, and read the file it names before you try again."
+                     if tr and carried(tr, n) else
+                     f"A learned skill covers this step ({PREFIX}{n}): read it with `{cat(n)}` before you try again (not with the Skill tool)." for n in new)
 
 # The app skills (shortlist, jobs, outreach, docdesk, complaints, forms) are linked to every login but almost never load on the
 # person's own asks: 0 of 13 matching asks loaded one, 11-25 to 12-02 (projects/hive-applications/MAP.md). Their runs never run a
@@ -326,10 +363,13 @@ def main(argv):
             print(f"{PREFIX}{n}  trigger {fm.get('trigger', '?')!r}  {'linked' if ok == len(dd) else f'linked in {ok} of {len(dd)} logins'}  {fm.get('description', '')[:80]}")
         print(f"pointer {'on' if pointer_on() else 'off'}")
         return 0
+    if verb == "show" and len(rest) == 1:
+        if (text := show(rest[0].removeprefix(PREFIX))) is None: print(f"hive skill show: no learned skill {rest[0]}", file=sys.stderr); return 1
+        sys.stdout.write(text); return 0
     if verb == "file" and len(rest) == 1:
         why = file(rest[0], sys.stdin.read())
         if why: print(f"hive skill file: {why}", file=sys.stderr); return 1
-        print(f"filed {PREFIX}{rest[0]}: {STORE / rest[0] / 'SKILL.md'}, linked in {len(link_dirs())} logins' skills folders"); return 0
+        print(f"filed {PREFIX}{rest[0]}: {STORE / rest[0] / 'STEPS.md'}, linked in {len(link_dirs())} logins' skills folders"); return 0
     if verb == "rm" and len(rest) == 1:
         why = rm(rest[0])
         if why: print(f"hive skill rm: {why}", file=sys.stderr); return 1

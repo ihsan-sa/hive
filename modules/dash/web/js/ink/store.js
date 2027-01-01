@@ -299,11 +299,13 @@ function inkJson(th, p, f) {
 /** Does an offer print a figure: marks of its own, a picture, or a fence of another kind in its text? */
 export const figure = r => r.marks.length > 0 || ["![", "```", "~~~"].some(x => r.printed.includes(x));
 /** An answer's marks where the tutor meant them on sheet s (grammar.js ruled). first: the answer's first fence for s. A few marks
- *  can only be judged when all they may be about is known: not on a message, by a printed figure, or while ink hasn't loaded (wait). */
+ *  can only be judged when all they may be about is known: not on a message, while ink hasn't loaded (wait), or by a printed
+ *  figure whose foot didn't come with the last ink (top, snap.js), or that was printed after it. */
 export function meant(s, marks, first = true) {
   const sent = s.layers.filter(l => l.own), msg = /^m-/.test(s.sid);
-  const seen = first && !msg && !sent.some(l => l.wait) && !s.offers.some(o => figure(o.parsed)) ? s.layers.filter(l => !l.own).flatMap(l => l.marks).map(reach) : null;
-  return ruled(marks, sent, { of: s.sid === "board" ? "board" : /^f-/.test(s.sid) ? "page" : "", seen });
+  const figs = s.offers.filter(o => figure(o.parsed)), ink = sent.at(-1), known = figs.every(o => ink?.top >= 0 && o.t < ink.t);
+  const seen = first && !msg && !sent.some(l => l.wait) && known ? [...figs.map(o => o.parsed), ...s.layers.filter(l => !l.own)].flatMap(l => l.marks).map(reach) : null;
+  return ruled(marks, sent, { of: s.sid === "board" ? "board" : /^f-/.test(s.sid) ? "page" : "", seen, top: figs.length ? ink?.top : null });
 }
 const DRAWN = new Set(["graph", "stems", "axes", "zplane", "splane", "image", "embed", "table", "block", "opamp", "path"]);
 // about where a mark the tutor drew stands: a point small, words one line, a figure as large as they come. One tied to a word could be anywhere
@@ -326,7 +328,7 @@ export function fold(th) {
         const j = inkJson(th, p, f), s = get(m[1]);
         // a picture the person put on the sheet went as a file of a post (fp: this one, or the one that first sent it)
         const sts = j ? (j.strokes || []).map(st => st.k === "pic" && st.f ? { ...st, fp: st.fp || p.id, url: fileUrl({ id: st.fp || p.id }, { name: st.f }) } : st) : [];
-        s.layers.push({ who: p.from, own: true, post: p.id, t: p.t, strokes: sts, erase: j ? j.erase || [] : [], wait: !j, h: j && j.h });
+        s.layers.push({ who: p.from, own: true, post: p.id, t: p.t, strokes: sts, erase: j ? j.erase || [] : [], wait: !j, h: j && j.h, top: j ? j.top : undefined });
         if (!s.title && j && j.title) s.title = j.title;
         if (j) for (const k of ["file", "name", "p", "rev"]) if (j[k] != null && s[k] == null) s[k] = j[k];   // a file's page (ink/onfile.js): the first version drawn on stays
       }
@@ -345,7 +347,7 @@ export function fold(th) {
       } else {
         const id = r.info.id || p.id + "." + n; n++;
         const s = get(id);
-        s.offers.push({ post: p.id, who: p.from, n: n - 1, parsed: r, code: f.code });
+        s.offers.push({ post: p.id, t: p.t, who: p.from, n: n - 1, parsed: r, code: f.code });
         s.home = p.id; s.homeN = n - 1; s.title = r.info.title || s.title; s.paper = r.info.paper; s.h = r.info.h; s.lines = r.info.lines; s.by = p.from;
         if (r.marks.length && !agents.has(p.from)) agents.set(p.from, agents.size % 4 + 1);
       }

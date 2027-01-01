@@ -58,6 +58,13 @@ def day(t):
     d = dt.datetime.fromtimestamp(t, zone.tz())
     return f"{d:%b} {d.day}" + (f", {d.year}" if d.year != dt.datetime.now(zone.tz()).year else "")
 
+def week_over(resets, login, since):
+    """When a signed-out login's weekly limit started over, if it did after `since`, else 0. resets: ~/.hive/usage_resets.json. Usage can't be read while
+    signed out, so the last reset time Claude gave stays there (one sat unused with a new week while every other account filled, 2026-12-31)."""
+    try: at = float(resets[login]["weekly"])
+    except (KeyError, TypeError, ValueError): return 0
+    return at if since < at <= time.time() else 0
+
 def when(t):
     d = dt.datetime.fromtimestamp(t, zone.tz())
     return f"{d:%A, %B} {d.day}, {d.hour % 12 or 12}:{d.minute:02d} {'am' if d.hour < 12 else 'pm'} {zone.label()} time"

@@ -282,6 +282,12 @@ scroller.addEventListener("wheel", e => {
   GS.view.x -= dx; GS.view.y -= dy; GS.view.user = true; scroller.setAttribute("data-drag", ""); applyView();
   clearTimeout(GS.wheelT); GS.wheelT = setTimeout(() => scroller.removeAttribute("data-drag"), 120);
 }, { passive: false });
+// The browser scrolls this box itself to show what Tab lands on, though its overflow is hidden. Left there, the graph sat off its place and Fit couldn't bring it back: so it becomes a pan.
+scroller.addEventListener("scroll", () => {
+  const x = scroller.scrollLeft, y = scroller.scrollTop; if (!free() || !(x || y)) return;
+  GS.view.x -= x; GS.view.y -= y; GS.view.user = true; scroller.setAttribute("data-drag", ""); applyView(); scroller.scrollTo(0, 0);
+  clearTimeout(GS.wheelT); GS.wheelT = setTimeout(() => scroller.removeAttribute("data-drag"), 120);
+});
 // Two fingers zoom the picture about the point between them and carry it along. The browser's own pinch never comes here: touch-action is none on the picture.
 const FINGERS = new Map(); let pinches = 0;
 const between = () => { const [a, b] = [...FINGERS.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(40, Math.hypot(a.x - b.x, a.y - b.y)) }; };   // closer than 40 px they only carry it

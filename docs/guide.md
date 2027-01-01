@@ -506,6 +506,7 @@ Every answer above has a test run on each release. Those tests use a stand-in fo
 | "Claude Code isn't installed" | As the Hive's account: `curl -fsSL https://claude.ai/install.sh \| bash`, then `systemctl --user restart hive-dash` |
 | An update went back | The Inbox says which and why. Nothing is lost. A later release usually fixes it |
 | Nothing happens while the computer sleeps | Agents need the computer on. On Windows the Hive starts when you sign in |
+| Windows: the Hive goes off until you sign in to Windows again | A Hive installed before 2027 stays off after WSL stops, for a WSL update, say. Run the install line once more: it keeps your work, and from then on the Hive comes back about a minute later |
 | Windows: `systemd didn't start` | Run `wsl --update`, then the install line again |
 | `systemctl --user` says `Failed to connect to bus` | The shell has no systemd user session. Open a fresh login shell as the Hive's account (`sudo -iu hive`), and on a server run `sudo loginctl enable-linger hive` once. More in [the install notes](install.md) |
 

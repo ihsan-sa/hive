@@ -650,12 +650,19 @@ def cli_comments(a, everything=False):
         for part, refs in by.items(): print(f"   {runs(refs)}: {', '.join(x for x in part.split('|') if x)}")
 
 
+def _models_since(cad, f, t):
+    """Whether a 3D model the board names from its own project was saved after t: a part drawn in the wrong place can be put right there, with the board's file as it was. By the time it was saved: a model written again the same counts too."""
+    if not t or f.suffix != ".kicad_pcb": return False
+    try: return any(p.stat().st_mtime > t for p in cad._own_models(f))
+    except (OSError, ValueError): return False
+
+
 def cli_answer(a, nid, words, fixed):
     import cad
     f, doc = _design(a); who = os.environ.get("HIVE_NAME") or "agent"
     n = next((n for n in cad.notes_do({"doc": doc})["notes"] if n["id"] == nid), None)
     if not n: sys.exit(f"no comment {nid} on {f.name}")
-    if fixed and n.get("on") and (on := mark(f)) and (on["rev"], on.get("draft"), on["t"]) == (n["on"].get("rev"), n["on"].get("draft"), n["on"].get("t")):
+    if fixed and n.get("on") and (on := mark(f)) and (on["rev"], on.get("draft"), on["t"]) == (n["on"].get("rev"), n["on"].get("draft"), n["on"].get("t")) and not _models_since(cad, f, n.get("t")):
         sys.exit(f"the design hasn't changed since comment {nid} was made: save the fix first, or answer without --fixed")
     cad.notes_do({"doc": doc, "do": "reply", "id": nid, "text": words, "by": who, "fixed": fixed, "on": None if _sent(f) else mark(f)})
     print(f"answered comment {nid} on {f.name}" + ("" if not fixed else ", fixed" if _sent(f) else f", fixed in {on_words(mark(f))}"))

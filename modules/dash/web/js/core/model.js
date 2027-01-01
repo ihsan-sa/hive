@@ -86,9 +86,15 @@ function cast(th) {
   if (part) { const names = castSoFar(th); CAST.set(th, { n, s: S.sessions.length, lv, names, part }); return names; }
   // An heir (a fresh agent the starter hands the chat to after its agent said Done) carries on the same conversation: it is the same agent to the person (E12b),
   // so it takes the name of the one it took over from, and the cast counts the chain once.
-  const heirOf = new Map(); for (const s of sessionsIn(th)) if (s.heirOf && s.heirOf !== s.name) heirOf.set(s.name, s.heirOf);
+  // Unless the one it took over from came back to work beside it: then they are two, and one sentence named both "Agent A" (123108332a04). The heir gets the
+  // next letter from the moment the other came back, so the letters given out before that stay. A last word within 10 minutes of the handover isn't coming back.
+  const heirOf = new Map(), apart = new Map(), ss = sessionsIn(th);
+  for (const s of ss) if (s.heirOf && s.heirOf !== s.name) {
+    const back = Math.min(...ss.filter(x => x.name === s.heirOf && x.start > s.start).map(x => x.start), ...(d ? d.posts : []).filter(p => p.from === s.heirOf && p.t > s.start + 6e5).map(p => p.t));
+    if (back < Infinity) { if (!(apart.get(s.name) <= back)) apart.set(s.name, back); } else heirOf.set(s.name, s.heirOf);
+  }
   const root = a => { for (let i = 0; i < 50 && heirOf.has(a); i++) a = heirOf.get(a); return a; };
-  const first = new Map(), saw = (a, t) => { if (!codeName(a)) return; a = root(a); if (!(first.get(a) <= t)) first.set(a, t); };
+  const first = new Map(), saw = (a, t) => { if (!codeName(a)) return; a = root(a); t = Math.max(t, apart.get(a) || 0); if (!(first.get(a) <= t)) first.set(a, t); };
   if (d) for (const p of d.posts) saw(p.from, p.t);
   for (const s of sessionsIn(th)) saw(s.name, s.start);
   for (const a of threadPeople(th)) if (codeName(a) && !first.has(root(a))) first.set(root(a), Infinity);   // running or queued here, nothing posted yet: after the ones already seen
@@ -184,7 +190,7 @@ export function whoWord(n) {
 }
 /** Its name on a card of its own conversation: the card says whose agent it is, so "Agent P" is enough, and a narrow map cut the name before the P (design check 12-30, A5). */
 export const nameAt = (n, th) => { const w = whoName(n), m = agentThread(n) === th && typeof w === "string" && /['’]s agent(?: \([^)]*\))?(?: ([A-Z]+))?$/.exec(w); return m ? (m[1] ? "Agent " + m[1] : "Agent") : w; };
-export const whoName = n => { const w = whoWord(n); return typeof w === "string" ? capFirst(w) : w; };
+export const whoName = n => { const w = whoWord(n); return typeof w === "string" && !codeName(w) ? capFirst(w) : w; };   // the developer look and the wall keep the code, and a code stays as written ("acf15", not "Acf15")
 /** Outside its conversation an agent is "X's agent", and when X has had several agents, with the mark it has inside X ("UI design loop's agent B"),
  *  so two agents of one conversation never share a name on Now, Map hand-offs or a focus's agent list (round 1111a), and the name matches what the conversation calls it. */
 function awayLabel(n) {
@@ -641,9 +647,10 @@ const FACT_SAYS = { experience: "Your experience", autonomy: "Who decides", "shi
 export const plainFact = t => (S.app && S.app.app && /\bintake\./i.test(t || "") ? String(t).replace(FACT_KEY, (m, k) => tr(k ? FACT_SAYS[k.toLowerCase()] : "What you asked for") + ": ") : t);
 // The line a model switch posts ("Switching to opus (up from sonnet): why"). In simple view the names say nothing, so it says what happens.
 const SWITCHED = /^\s*(?:@[\w.-]+\s+)?(?:Switching to|Next wake on) [\w.:-]+ \((up |down )?from [^)\n]+\):/;
-const SWITCH_SAYS = { up: "A harder part comes next, so I'm switching to a slower, more careful AI for it.", down: "The next part is simpler, so I'm switching to a faster AI for it.", "": "I'm switching to another AI for the next part." };
+const SWITCH_SAYS = { up: "A harder part comes next, so I'm switching to a slower, more careful AI for it.", down: "The next part is simpler, so I'm switching to a faster AI for it.", "": "I'm switching to another AI for the next part.",
+  graded: "The last tries here didn't do everything that was asked, so a slower, more careful AI takes over." };   // core/outcomes.py step_up: the grader made this switch, no agent chose it
 // Outside the simple view the agent's own line stays under the plain one: run 8's owner read "Switching to opus (up from sonnet)" and knew neither name.
-const switchSaid = p => { const m = p.from !== "person" && SWITCHED.exec(p.text || ""), say = m && tr(SWITCH_SAYS[(m[1] || "").trim()]); return !m ? null : simpleOn() ? say : agentish(p.from) ? say + "\n\n" + String(p.text).trim() : null; };   // the grader's own switch line ("Next wake on opus (up from sonnet): the grader marked ...") is no agent speaking: it stays as it is
+const switchSaid = p => { const m = p.from !== "person" && SWITCHED.exec(p.text || ""), say = m && tr(SWITCH_SAYS[p.from === "outcomes" ? "graded" : (m[1] || "").trim()]); return !m ? null : simpleOn() ? say : agentish(p.from) ? say + "\n\n" + String(p.text).trim() : null; };   // the grader's own switch line ("Next wake on opus (up from sonnet): the grader marked ...") is no agent speaking: here it stays as it is, and simple view says its reason
 /** The facts a reply saved to memory (E179): p.memory from `hive post`, else the lines displayText took out of an older post. */
 export const savedFacts = p => (p.memory && p.memory.length ? p.memory : (displayText(p), p.saved || []));
 export function displayText(p) {

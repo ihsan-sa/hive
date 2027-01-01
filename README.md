@@ -177,7 +177,7 @@ curl -fsSL https://hivelab.ca/install.sh | sh
 ```
 Linux with systemd; every release is installed fresh and checked on Ubuntu 24.04, Debian 12 and Fedora. It also passed our install test on Ubuntu 22.04 and 26.04, Debian 13, Arch, openSUSE Tumbleweed and Rocky Linux 9. On NixOS, [add four packages first](https://hivelab.ca/guide/install#nixos). It takes a few minutes, asks for your password once (it uses sudo to create a Linux user called `hive`; agents work as that user, not as you), installs git, Python, Claude Code and Codex if they're missing, and prints an address. Open it in a browser, sign in, and say what you want. On a server, forward the port first: `ssh -L PORT:127.0.0.1:PORT server`.
 
-**On Windows 10 or 11,** in PowerShell: `irm https://hivelab.ca/install.ps1 | iex`. It makes a separate Linux system called `Hive` under WSL 2. It needs 5 GB of free disk and virtualization turned on; it checks both before it downloads anything. If the Ubuntu download is cut off, it carries on from where it stopped, also when you run the line again.
+**On Windows 10 or 11,** in PowerShell: `irm https://hivelab.ca/install.ps1 | iex`. It makes a separate Linux system called `Hive` under WSL 2. It needs 5 GB of free disk and virtualization turned on; it checks both before it downloads anything. If the Ubuntu download is cut off, it carries on from where it stopped, also when you run the line again. The Hive starts when you sign in to Windows, and if WSL itself stops (an update of it, or `wsl --shutdown`), the Hive is back about a minute later.
 
 **No admin rights?** Add `-s -- --this-account` after `sh`. It installs into `~/hive` in your own account. It needs git and Python already there. Agents still run in a sandbox, and no agent starts until the sandbox works or you choose to run without it (the install asks you to type `yes` to that). Without the sandbox, agents can reach everything in your account.
 
@@ -231,7 +231,7 @@ The research tool also works without a Hive. In Claude Code, type `/plugin marke
  "bin": {"mytool": "mytool.py"},
  "provides": {"skills": ["skills/mytool/SKILL.md"], "procedures": ["README.md"]}}
 ```
-`bin` commands go on PATH (without it, everything executable in `bin/`), `skills` become Claude Code skills, and `procedures` are what an agent reads first. The core never depends on a module, so a broken one breaks only itself.
+`bin` commands go on PATH (without it, everything executable in `bin/`), `skills` become Claude Code skills, and `procedures` are what an agent reads first. `"agents": ["helpers/mypage.md"]` under `provides` adds a helper page (a Claude Code agent file). A page of that name you already have stays as it is, and `"helper_pages": false` in `config.json` turns them all off. The core never depends on a module, so a broken one breaks only itself.
 
 ## How it works
 The whole of it is a plain file of messages, a small service that starts agents, and the agents' own judgement.

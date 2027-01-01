@@ -1567,7 +1567,7 @@ def serve(what, arg, ok, real, cad, clean=None):
     if what == "model3d" and arg("real") and f.suffix == ".kicad_pcb": return cad.pcb_real(now())   # what its Real look is drawn with
     keep = not rev and not rel.startswith("files/")   # a revision, or a file in a post, is never saved again
     if what == "model3d" and f.suffix == ".kicad_pcb":
-        st = _now(f, ref, rev); g = now(); r = keep and arg("last") and cad.glb_last(f, ref, g) or cad.pcb_glb(g)
+        st = _now(f, ref, rev); g = now(); r = (cad.glb_last(f, ref, g) or cad.glb_first(g)) if keep and arg("last") else cad.pcb_glb(g)
         if keep and not r.get("older"): cad.drawn(f, ref, r["key"], "3d")
         return {**r, "design": st, "rev": rev or None}
     if what == "model3d": st = _now(f, ref, rev); return {**cad.model3d(now()), "marks": None if rev or ref else cad.marks3d(f), "design": st, "rev": rev or None}

@@ -15,6 +15,7 @@ import { icon } from "../ui/icons.js";
 import { noteBox, draftOf, placeBox, touch } from "./notebox.js";
 import { noteList, stateOf, paintTool, countOf, titleOf, revOf, pinned as pinShown, stillPicked } from "./notelist.js";
 import { designView } from "./design.js";
+import { zoomAbove } from "./card.js";
 import { twoUp } from "./twoup.js";
 import { loadLib, stand, away as standOff, edgeLines, HOME } from "./lib3d.js";
 import { noName as instName, fileTitle } from "./partname.js";
@@ -50,7 +51,7 @@ const keepFile = (src, data) => { if (![...drawnAs.values()].includes(src)) retu
 const readEarly = (src, signal) => { const e = { src, tell: null }; let n = 0;
   e.data = fetch(src, { signal }).then(r => !r.ok ? null : !r.body || !window.TransformStream ? r.arrayBuffer() : new Response(r.body.pipeThrough(new TransformStream({ transform(b, out) { n += b.byteLength; if (e.tell) e.tell(n); out.enqueue(b); } }))).arrayBuffer()).catch(() => null);
   return e; };
-/** last: the model from before the last save will do while the newest is made (cad.py glb_last). It is marked older, and isn't remembered: the newest is asked for next. */
+/** last: the model from before the last save will do while the newest is made (cad.py glb_last), or this one without its copper (glb_first). It is marked older, and isn't remembered: the newest is asked for next. */
 export async function boardMesh(q, signal, last = false) {
   const id = JSON.stringify(q), src = drawnAs.get(id), stop = new AbortController(), end = () => stop.abort(); let mine = null;
   if (src && !signal?.aborted) { signal?.addEventListener("abort", end, { once: true }); mine = early = inPage && inPage.src === src ? { src, data: Promise.resolve(inPage.data) } : readEarly(src, stop.signal); }
@@ -168,7 +169,7 @@ export function viewer(src, { name = "", info = "", big = false, bytes = 0, doc 
   const canvas = h("canvas", { class: "m3d-cv", tabindex: "0", "aria-label": "3D model of " + name });
   const pins = h("div", { class: "m3d-pins" }), marks = h("div", { class: "m3d-pins" });
   const bar = h("div", { class: "m3d-prog" }, h("i"));
-  const card = h("div", { class: "m3d-card", hidden: "" });
+  const card = h("div", { class: "m3d-card", hidden: "" }); zoomAbove(card);
   const tree = h("div", { class: "m3d-side m3d-tree", hidden: "" });
   const notesEl = h("div", { class: "m3d-side m3d-notes", hidden: "" });
   const hint = h("div", { class: "m3d-hint", hidden: "" });
@@ -1035,7 +1036,7 @@ function model(F) {
   return {
     first: "3d", tabs: () => [["3d", "3D"]], every: { "3d": 15000 }, wait: { "3d": "Reading the model…" },
     panes: { "3d": async was => {
-      const { data: r, ver } = await F.load("model3d", file), mesh = `${r.key}/${r.f}`;
+      const { data: r, ver } = await F.load("model3d", file), mesh = `${r.key}/${r.f}`; if (!r.key || !r.f) throw new Error(tr("the model is gone; open the file again"));
       if (last && last.mesh === mesh && was) { last.made.V.setMarks(r.marks); return { ...last.made, ver }; }
       const v = viewer(API + "glb?" + new URLSearchParams({ key: r.key, f: r.f }), { name: it.name, big: r.size > 8e6, cad: true, marks: r.marks, realFirst: r.size < 8e6, room: st.room,
         doc: "path:" + F.place.path, thread: st.thread, ask: st.ask, from: was && was.at ? was.at() : null, rev: st.at, onRev: st.goRev, onAim: on => { st.aim = on; } });

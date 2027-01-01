@@ -6,6 +6,31 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-31
 
+- Rings the tutor draws on empty paper stay where they were drawn.
+- Orders that wait for you come first.
+- Search on a phone starts right under the search box.
+- Tapping "New ink" twice quickly no longer makes the page stall for a moment.
+- A comma after a long link no longer lands alone on the next line.
+- Text size now makes every word on the front page bigger.
+- An agent that opens a Phoenix Contact product page now gets the part's specs. Their site turns programs away, so `research fetch` looks the order number up at Digi-Key and says so. It needs the shop and pcb-flow modules and a saved Digi-Key key.
+- After you approve an email, Outbox and Mail say "Approved" and stop offering Approve while root checks and sends it.
+- On a phone, the zoom buttons in the 3D view move up when you pick a part. They no longer cover Comment and Put back on the part's card.
+- "Projected run out" on the Usage page leaves out the hours when no agent worked. Before, a long stop could make it say "Not this week" when the week was about to run out.
+- A chat you pause no longer says its agent stopped with an error, and an agent stopped at your usage limit says it carries on by itself.
+- The 3D view of a large board that was just saved shows its parts sooner while the app is busy with other boards. A separate small program now reads the board first, and again for the flat drawing. When the app is very busy, it can still take 5 to 10 seconds.
+- On the new front page, a file that a question names by its place on the disk now opens from the question. Before, it said the file wasn't there. A file that really is gone no longer offers a Download button.
+- An agent can now read a Digi-Key product page: the part's specs, datasheet link, stock and price. Digi-Key turns robots away from its pages, so `research fetch` asks its product search instead. That needs the shop and pcb-flow modules and your own free Digi-Key key.
+- When an agent writes maths on the whiteboard, it now draws matrices, piecewise functions and lined-up equations by hand. An integral sign no longer sits on top of what comes after it.
+- Fit centres the Lineage graph again after you move through it with the Tab key.
+- Long chats cost a little less, because agents no longer get old how-to texts sent again each time a chat is shortened.
+- On a phone, the window where you sign in to a shop such as JLCPCB no longer closes after 90 seconds when you switch to another app, such as your mail for a code. It waits up to 5 minutes after your last tap or key. At the end it says "Closing…".
+- A schematic now opens with its whole page in view when zooming in would hardly make it bigger. Before, the right end of the page could be cut off until you pressed Fit.
+- Two agents that work in the same chat no longer share a name. Before, a sentence could name "Agent A" twice for two different agents.
+- The window where you sign in to a shop such as JLCPCB shows the time it really has left. It said 15 minutes, but it closes after 5 if you don't touch it. It now also says that a click keeps it open.
+- The window where you sign in to JLCPCB tells you which button on their page makes a new account. It no longer says "captcha", and the same goes for the window for other sites. Both are in all ten languages.
+- On the Orders page, a circuit board that's ready to order now stands above the cards for its other parts, such as its case. It used to land under them when those cards had changed last.
+- Once your cart at the board factory is full, the order card shows one price for everything. The agent's older estimate for the board alone used to stand right under it, also called "everything".
+- When the Hive moves your work to a more careful AI because the last tries fell short, the chat now says that, in every language. In simple view it said "A harder part comes next".
 - In a study call, if you leave a part out of a drawing and start the next problem, the tutor now asks about it once. Before, it often noticed and said nothing.
 - In a study call, the tutor does the same when you leave a calculation one step short, like a second root or a unit the question asks for. If work is already under two problems when the call starts, it waits until it can see which one you are on. Before, it could ask too early.
 - In a study call, the tutor no longer takes the long first stroke of a handwritten 1 for a minus. Before, it could put a red circle on right work.
@@ -14,6 +39,9 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - In a study call, the tutor now leaves old lines alone when you start the call on a board you only half wiped. Before, it could circle a line left over from the last problem.
 - A project's page now opens after its folder gets a new repo, or after git clears out an old commit. Before, it could fail with "bad object".
 - Project pages now open quickly right after an app update. Before, the biggest ones could take 20 seconds or fail. For up to a minute after an update, a page can show the designs from just before it.
+- A big circuit board opens faster in 3D the first time. The slowest one we know took about 12 seconds, and now takes 6 to 7. Just after an app update it can take longer.
+- A big circuit board now shows its parts first in 3D, with "Adding the copper…" beside its name until the copper is in. If the copper can't be drawn, the board stays and the page says so.
+- You can always end a run from the app. Before, a program with an odd name on the same computer could stop that from working.
 - When a project's folder gets a new repo, its designs leave the old project's page within about a minute. Before, they could stay there for up to a day.
 - An order that waits for you says "your turn" on its card, in every language. It said "blocked on you".
 - When something on the computer stops an agent, the chat says so in one plain line, in every language. The side panel says "Needs you" where it said "Needs the person", and it marks a closing "Next" or "Waiting" line with "A newer message came after this" once the agent has written again. With everything shown, the note about a change of AI opens with a plain sentence.
@@ -24,6 +52,16 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - **research**: `research fetch` now keeps a list on your own computer of the pages your agents asked for and whether each one opened. It is in `~/.cache/research/reads.jsonl`.
 - On the whiteboard, the "New ink" button now stays until you have seen the answer. Before, it left after 30 seconds, and an answer lower down could be missed. It also stands clear of your writing when there is room.
 - With the pen on and a file open beside the chat, your browser's Back button now closes only the open menu. Before, it also turned the pen off.
+- If you close the whiteboard before you have seen an answer, its "New ink" button is there again when you open the board. Before, it was gone.
+- On the whiteboard, the tutor's card in the corner no longer opens when the answer's words only say that the agent is done.
+- On a sheet with a printed picture or graph, when the tutor puts two or more ticks in the wrong place, they now go beside the lines they are about.
+- On the whiteboard, the tutor now starts with the part you have on screen, so you see its first mark there.
+- On the new page, pressing Enter in Find before the results were in could open a result of the search before it. Enter now waits for the words you typed. After Back, those words are in the box again.
+- A question about a circuit board now shows that board. It could show the project's last picture, and name another board of the same chat.
+- An approval that an agent asks for a second time in the same chat stands once in Questions.
+- The research tool now works in the sandbox. Before, `research search` and `research fetch` failed there on every address. A page that needs a browser still comes from an archive copy or not at all.
+- Agents now read more web pages by themselves. When a site turns the built-in reader away, the page helper tries a second way. A page helper of your own stays as it is, and `"helper_pages": false` in `config.json` turns ours off.
+- When `research fetch` is refused on a Home Depot Canada or Sephora Canada product page, it names the `shop item` command, which can read the price there.
 
 ## Smaller fixes, 2026-12-30
 - The page of a project with many working copies now opens in under 5 seconds. Before, one with 138 copies took 18. The first open after an update to the designs list can still be slow.

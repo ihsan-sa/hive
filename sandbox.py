@@ -155,7 +155,7 @@ def ensure_broker():
     log.close()
 
 def _first_login():
-    """The first configured login: the one later logins share skills with."""
+    """The first configured login: the one later logins share skills and helper types with."""
     try: return Path(json.loads((CORE / "config.json").read_text())["logins"][0]).expanduser().resolve()
     except (OSError, ValueError, KeyError, IndexError, TypeError): return None
 
@@ -342,7 +342,8 @@ def _clean_login(d):
 def _login(d, keep=(), judge=False):
     """A run's login folder, writable: Claude Code refreshes its sign-in there. Other logins aren't mounted.
     What a run outside would load is read-only, and made if it's missing, so it's a mount in every run and no agent can ever swap it for a link.
-    A later login's skills are a link to the first login's, which is that kind of folder. So this mounts the link's checked target, never the link."""
+    A later login's skills and helper types (agents/) are links to the first login's, which are that kind of folder. So this mounts a link's checked target,
+    never the link. Until 2026-12-31 the agents link was swapped for an empty folder, so 9 in 10 helpers got the big built-in type (hive-meta L229f)."""
     d, args = Path(d), []
     d.mkdir(parents=True, exist_ok=True)
     args += ["--bind", str(d), str(d)]
@@ -350,15 +351,15 @@ def _login(d, keep=(), judge=False):
     _unlink_links(d, mem, True); (d / mem.parent).mkdir(parents=True, exist_ok=True)
     for p in (d / "projects", d / mem.parent): args += ["--bind", str(p), str(p)]   # a mount can't be renamed: no agent can put a link there for the next box to follow
     args += ["--tmpfs", str(d / mem)] if judge else ["--bind", str(_memory()), str(d / mem)]
-    first, skills = _first_login(), None
-    if (d / "skills").is_symlink():
-        t = (d / "skills").resolve()
-        if first and first != d.resolve() and t == first / "skills" and t.is_dir(): skills = t
-        else: (d / "skills").unlink()
-    if skills: args += ["--ro-bind", str(skills), str(skills)]
+    first, shared = _first_login(), set()
+    for rel in ("skills", "agents"):   # what the starter links to the first login's (hook_inbox)
+        if not (d / rel).is_symlink(): continue
+        t = (d / rel).resolve()
+        if first and first != d.resolve() and t == first / rel and t.is_dir(): shared.add(rel); args += ["--ro-bind", str(t), str(t)]
+        else: (d / rel).unlink()
     for rel in LOGIN_READ_ONLY + tuple(keep):
         p = d / rel
-        if rel == "skills" and skills: continue
+        if rel in shared: continue
         if p.is_symlink(): p.unlink()
         if not p.exists():
             if "." not in rel: p.mkdir(parents=True, exist_ok=True)
