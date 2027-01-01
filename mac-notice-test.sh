@@ -20,10 +20,15 @@ touch "$V/home/hive/.hive/desktop-notice"; touch -t 202601010000 "$D/notice.aske
 if until_ 'pgrep -x osascript >/dev/null'; then sleep 3; screencapture -x shots/1-shown.png; ok "asked: the dialog is up, left up by a job that has ended"; else bad "asked: no osascript"; fi
 touch -t 203001010000 "$V/home/hive/.hive/desktop-notice"; touch -t 202601010000 "$D/notice.asked"
 if until_ '[ "$(looks)" = 3 ]' && sleep 3 && [ "$(pgrep -x osascript | wc -l | tr -d ' ')" = 1 ]; then ok "asked again: looked, still one dialog"; else bad "twice: looks $(looks), dialogs $(pgrep -x osascript | wc -l)"; fi
-# The desktop app: a program whose name is Hive.
-cp /bin/sleep "$V/Hive"; codesign -s - -f "$V/Hive" 2>/dev/null; "$V/Hive" 60 & sleep 1; touch -t 202601010000 "$V/hive-notice" "$D/notice.asked"
-if sleep 22 && [ "$(looks)" = 3 ]; then ok "the app is open: no look"; else bad "the app is open: looks $(looks)"; fi
-kill %1 2>/dev/null; launchctl bootout "gui/$U/hive.keep"
+# The desktop app itself, from its public release: the keeper must find it running and stay quiet.
+case "$(uname -m)" in arm64) a=arm64 ;; *) a=x64 ;; esac
+curl -fsSL --retry 3 -o "$V/app.zip" "https://github.com/ihsan-sa/hive/releases/download/app-v0.3.11/Hive-mac-$a.zip"; ditto -xk "$V/app.zip" "$V/app"; A=$(find "$V/app" -maxdepth 2 -name Hive.app | head -n 1)
+# A test isn't a person opening the app: it can't reach the site, which counts those.
+printf '127.0.0.1 hivelab.ca www.hivelab.ca\n::1 hivelab.ca www.hivelab.ca\n' | sudo tee -a /etc/hosts >/dev/null
+"$A/Contents/MacOS/Hive" >/dev/null 2>&1 & app=$!; sleep 5; ps -o pid,comm -p "$app"; n0=$(looks); touch -t 202601010000 "$V/hive-notice" "$D/notice.asked"
+if sleep 22 && pgrep -x Hive && [ "$(looks)" = "$n0" ]; then ok "the desktop app is open: no look"; else bad "the app is open: looks $n0, then $(looks)"; fi
+screencapture -x shots/2-app.png; kill "$app" 2>/dev/null
+launchctl bootout "gui/$U/hive.keep"
 # The button: press it as the owner would, if this Mac lets a script do that; otherwise end the dialog and say so.
 if osascript -e 'tell application "System Events" to tell process "osascript" to click button "Open the Hive" of window 1' 2>&1; then
   if until_ 'grep -qx open "$V/opened" 2>/dev/null'; then ok "the button opens the Hive"; else bad "the button did nothing"; fi
