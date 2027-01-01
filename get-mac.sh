@@ -433,6 +433,8 @@ main() {
   launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/$KEEPER.plist" 2>/dev/null || true
   # The Hive asks the owner of an older install to run this line again (update.py keep_note). This mark says it has been.
   "$L" shell --workdir / "$VM" sudo touch /etc/hive-keep </dev/null 2>/dev/null || true
+  # Linux keeps new files in memory for up to half a minute. A VM that dies before they are on its disk could come back without part of the Hive.
+  "$L" shell --workdir / "$VM" sudo timeout 60 sync </dev/null 2>/dev/null || true
   make_app
 
   # The web app can still be starting right after the install (the rig hit "no address" here), so ask again for a minute.

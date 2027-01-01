@@ -1,6 +1,6 @@
 #!/bin/bash
 # On a GitHub Mac (macos-15-intel, the one kind that can run a VM): does the Hive come back when its VM stops?
-#   bash mac-keep-test.sh new|old   (new: get-mac.sh beside this file; old: the public install line)
+#   bash mac-keep-test.sh new|nosync|old   (new: get-mac.sh beside this file; nosync: the same without its last sync, to see what a kill right after the install loses; old: the public install line)
 # It never asks the hive command while it waits, because every hive command starts a stopped VM itself.
 set -u
 KIND=$1; D="$HOME/.hive"; L="$D/lima-dist/bin/limactl"; export LIMA_HOME="$D/lima"; fails=0
@@ -14,15 +14,18 @@ why() {
   for f in "$D/keep.log" "$D/vm.log" "$LIMA_HOME/hive/ha.stderr.log" "$LIMA_HOME"/hive/serial*.log; do [ -s "$f" ] && { echo "  == ${f##*/}"; tail -n 12 "$f" | cut -c1-220; }; done
   [ -n "$(lsof -t -- "$LIMA_HOME/hive/disk" 2>/dev/null)" ] && inside
 }
-# The VM is up and the Hive isn't: what the VM says, then whether restarting its login service (lima-vm/lima#5730) brings the Hive back.
-in_vm() { perl -e 'alarm shift; exec @ARGV' 400 "$L" shell --workdir / hive sudo sh -c "$1" </dev/null 2>&1 | cut -c1-220; }
+in_vm() { perl -e 'alarm shift; exec @ARGV' 400 "$L" shell --workdir / hive sudo sh -c "$1" </dev/null 2>&1 | grep -v 'LIMA_CIDATA'; }
+# The VM is up and the Hive isn't: what the web app's service says.
 inside() {
-  t1=$(date +%s); in_vm true; echo "  == in the VM (a login took $(( $(date +%s) - t1 )) s)"
-  in_vm 'uptime; top -bn1 | head -n 14 | tail -n 9; timeout 5 loginctl list-sessions; echo "logind answers: $?"; ls /var/lib/systemd/linger; id -u hive; systemctl is-active systemd-logind "user@$(id -u hive)"; systemctl --failed --no-legend; systemctl list-jobs --no-legend | head; curl -s -o /dev/null -m 5 -w "dash inside: %{http_code}\n" http://127.0.0.1:8077/login; journalctl -b --no-pager -u systemd-logind -u "user@$(id -u hive)" | tail -n 15; echo "-- dash"; journalctl -b --no-pager _SYSTEMD_USER_UNIT=hive-dash.service | grep -v "login#" | tail -n 8'
-  in_vm 'systemctl kill --signal=SIGKILL systemd-logind.service; systemctl start systemd-logind; sleep 2; timeout 5 loginctl list-sessions; echo "logind answers after its restart: $?"; loginctl enable-linger hive; echo "linger: $?"'
-  wait_up 90; say "  after the login service's restart the Hive answers: $took s"
+  echo "  == in the VM"
+  in_vm 'uptime; cd /home/hive; ls -laL .config/systemd/user .config/systemd/user/default.target.wants | grep -v "^d"; ls -la modules/dash/hive-dash.service modules/dash/dash.py; wc -c modules/dash/dash.py; X="sudo -u hive env XDG_RUNTIME_DIR=/run/user/$(id -u hive) systemctl --user"; $X --no-pager -l status hive-dash | grep -v "login#" | head -n 25; echo "-- failed"; $X --failed --no-legend; echo "-- journal"; journalctl -b --no-pager | grep -i "hive-dash\|empty\|ext4\|recover" | grep -v "login#" | tail -n 15' | cut -c1-220
 }
-if [ "$KIND" = new ]; then F=get-mac.sh; else F=public.sh; curl -fsSL https://hivelab.ca/install-mac.sh -o "$F"; fi
+# The Hive's files in the VM, as "size kind path". A kill right after the install may lose the ones Linux hadn't written out.
+files() { in_vm 'find /home/hive/core /home/hive/modules /home/hive/.config /home/hive/.local -xdev \( -type f -o -type l \) ! -path "*/__pycache__/*" ! -path "*/.git/*" -printf "%s %y %p\n"' | grep '^[0-9]'; }
+lost() { # before, after: files that had something in them and are now gone or empty
+  awk 'NR == FNR { s[$3] = $1; next } $1 > 0 && (!($3 in s) || s[$3] == 0) { print "    lost: " $3 " (" $1 ($3 in s ? " bytes, now 0)" : " bytes, now gone)") }' "$2" "$1"
+}
+if [ "$KIND" = new ]; then F=get-mac.sh; elif [ "$KIND" = nosync ]; then F=nosync.sh; grep -v "timeout 60 sync" get-mac.sh > "$F"; else F=public.sh; curl -fsSL https://hivelab.ca/install-mac.sh -o "$F"; fi
 line() { HIVE_MAC_TEST=1 HIVE_REPORT=0 HIVE_FROM_APP=1 perl -e 'alarm shift; exec @ARGV' 1080 sh "$F"; }
 line > install.log 2>&1 || { say "first try failed: $(tail -n 2 install.log | tr '\n' ' ')"; pkill -f "$D/lima"; sleep 3; "$L" delete -f hive; line > install.log 2>&1; }; rc=$?
 grep -E "starts when you log in" install.log; ok $rc "the install line"; [ $rc = 0 ] || { tail -n 30 install.log; tail -n 20 "$LIMA_HOME/hive/ha.stderr.log"; exit 1; }
@@ -45,9 +48,14 @@ fi
 plutil -lint "$HOME"/Library/LaunchAgents/hive.*.plist; ok $? "both plists valid"
 say "keeper: $(agents hive.keep)"
 "$L" shell --workdir / hive test -e /etc/hive-keep; ok $? "the mark in the VM"
+files > before.txt; say "files before the kill: $(wc -l < before.txt)"
 for how in kill_lima kill_vm; do
   $how; sleep 8; ! up; ok $? "$how: no answer, state $(state)"
   wait_up 300; ok $? "$how: answers again by itself after $took s more; tries $(cat "$D/keep.tries" 2>/dev/null)"
+  [ "$how" = kill_lima ] || continue
+  files > after.txt; lost before.txt after.txt > lost.txt; n=$(wc -l < lost.txt | tr -d ' ')
+  [ "$n" = 0 ] && [ -s after.txt ]; ok $? "$n of $(wc -l < before.txt) files lost by the kill ($(wc -l < after.txt) there now)"; head -n 25 lost.txt
+  [ "$KIND" != nosync ] || { say "done, nosync, $fails failed"; exit 0; }
 done
 say "keeper: $(agents hive.keep)"; grep starting "$D/keep.log"
 "$D/bin/hive" vm stop >/dev/null 2>&1; ok $? "hive vm stop"

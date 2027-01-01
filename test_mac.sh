@@ -169,6 +169,7 @@ yes_if "the keeper looks every 2 minutes, and not at login, when the login job s
 yes_if "the VM outlives the job that started it" sh -c "grep -q AbandonProcessGroup '$P' && grep -q AbandonProcessGroup '$KP'"
 yes_if "the keeper runs from the install on, not from the next login" mark_has "launchctl bootstrap gui/501 $KP"
 yes_if "the install leaves the mark in the VM that says so" grep -qx 'arg\[/etc/hive-keep\]' "$T/mark.args"
+yes_if "the install ends by writing the VM's files to its disk" grep -qx 'arg\[sync\]' "$T/mark.args"
 yes_if "login start isn't slowed as a background job" grep -q '<string>Standard</string>' "$P"
 if command -v plutil >/dev/null 2>&1; then yes_if "plists are valid" plutil -lint "$P" "$KP"; fi
 if command -v python3 >/dev/null 2>&1; then yes_if "plists parse" python3 -I -c 'import plistlib,sys; [plistlib.load(open(f,"rb")) for f in sys.argv[1:]]' "$P" "$KP"; fi
