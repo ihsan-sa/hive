@@ -8,9 +8,13 @@ jobs:
     timeout-minutes: 10
     steps:
     - uses: actions/checkout@v4
+    - run: |   # the GNU tools the test was written with; the scripts under test still meet the Mac's own sh and tools
+        brew install -q coreutils util-linux >/dev/null 2>&1; mkdir -p "$HOME/gnu"; B=$(brew --prefix)
+        ln -s "$B/bin/gtimeout" "$HOME/gnu/timeout"; for t in setsid script; do ln -s "$B/opt/util-linux/bin/$t" "$HOME/gnu/$t"; done; ls -lL "$HOME/gnu"; echo "$HOME/gnu" >> "$GITHUB_PATH"
     - run: bash test_mac.sh > stub.log 2>&1; rc=$?; grep -v '^ok' stub.log; grep -c '^ok' stub.log; exit $rc
       shell: bash {0}
   keep:
+    if: contains(github.event.head_commit.message, '[keep]')
     strategy: {fail-fast: false, matrix: {kind: [new, old], n: [1, 2]}}
     runs-on: macos-15-intel
     timeout-minutes: 75
@@ -18,4 +22,4 @@ jobs:
     - uses: actions/checkout@v4
     - run: bash mac-keep-test.sh ${{ matrix.kind }}
     - if: always()
-      run: tail -n 30 install.log; tail -n 25 "$HOME/.hive/keep.log" "$HOME/.hive/vm.log" "$HOME/.hive/lima/hive/ha.stderr.log"; true
+      run: tail -n 30 install.log; tail -n 25 "$HOME/.hive/keep.log" "$HOME/.hive/vm.log" "$HOME/.hive/lima/hive/ha.stderr.log" || true

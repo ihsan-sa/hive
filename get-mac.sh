@@ -200,7 +200,7 @@ case "${1:-}" in
   shell)
     # hive shell [NAME]: a terminal in a Hive's home as its user; this command's own Hive when no name is given.
     u=${2:-$HU}
-    case $u in ''|-*|*[!a-z0-9_-]*) u=root ;; esac
+    case $u in ''|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789_-]*) u=root ;; esac
     if [ $# -gt 2 ] || [ "$u" = root ] || [ ${#u} -gt 32 ]; then
       echo "usage: ${0##*/} shell [NAME], with NAME a Hive's user name (not root)" >&2; exit 2
     fi
@@ -358,7 +358,7 @@ main() {
 
   # Which Hive in the VM: its Linux user. hive, or HIVE_USER=name for another one beside it (each has its own home, port and sign-in).
   U="${HIVE_USER:-hive}"
-  case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "HIVE_USER must be a plain user name in small letters, other than root, not $U" ;; esac
+  case "$U" in "" | -* | root | *[!abcdefghijklmnopqrstuvwxyz0123456789_-]*) die "HIVE_USER must be a plain user name in small letters, other than root, not $U" ;; esac
   # Its command on the Mac: hive for the first, hive-NAME for the others.
   case "$U" in hive | hive-*) CMD=$U ;; *) CMD=hive-$U ;; esac
   SITE="${HIVE_SITE:-https://hivelab.ca}"
@@ -399,7 +399,7 @@ main() {
   [ -z "$PIN" ] || echo "The newest release hasn't passed its Mac test yet, so this installs $PIN, the last one that did. Its auto-update moves it to the newest, and steps back if that fails to install."
   # The desktop app's public key (signed from the start, step 2), for root in the VM to pin; anything but a 65-byte key in base64url is dropped.
   KEY=${HIVE_APP_KEY:-}; [ ${#KEY} = 87 ] || KEY=""; case $KEY in *[!A-Za-z0-9_-]*) KEY="" ;; esac
-  "$L" shell --workdir / "$VM" sudo env HIVE_USER="$U" HIVE_INSIDE=1 HIVE_HOST=mac HIVE_REPORT="${HIVE_REPORT:-}" HIVE_SETUP_CHECKIN="${HIVE_SETUP_CHECKIN:-}" HIVE_BRANCH="${HIVE_BRANCH:-}" HIVE_TAG="$PIN" H2_VOICE="${H2_VOICE:-}" HIVE_APP_KEY="$KEY" SITE="$SITE" CROWDED="$CROWDED" sh -c \
+  "$L" shell --workdir / "$VM" sudo env HIVE_USER="$U" HIVE_INSIDE=1 HIVE_HOST=mac HIVE_REPORT="${HIVE_REPORT:-}" HIVE_SETUP_CHECKIN="${HIVE_SETUP_CHECKIN:-}" HIVE_BRANCH="${HIVE_BRANCH:-}" HIVE_TAG="$PIN" HIVE_VOICE="${HIVE_VOICE:-}" HIVE_APP_KEY="$KEY" SITE="$SITE" CROWDED="$CROWDED" sh -c \
     '[ -n "$HIVE_BRANCH" ] || unset HIVE_BRANCH; f=$(mktemp); code=$(curl -fsSL --retry 4 --retry-delay 10 --retry-max-time 300 -w "%{http_code}" -o "$f" "$SITE/install.sh") && [ -s "$f" ] || { c=$?; rm -f "$f"; [ "$code" != 429 ] || echo "hive: the download site $CROWDED" >&2; exit "$c"; }; sh "$f"' </dev/null \
     || die "the install in the VM failed. Run this line again to retry"
   # The Hive id root keeps in the VM's pins file, as its own line for the app to keep.

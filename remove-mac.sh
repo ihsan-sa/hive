@@ -37,7 +37,7 @@ vm_up() { [ -x "$L" ] && { [ "$("$L" list hive --format '{{.Status}}' 2>/dev/nul
 # The Hives in the VM: its users with an installed Hive. If the VM can't answer, the commands the installer made here (an old one without HU= is hive's).
 hives() {
   # shellcheck disable=SC2016  # these expand in the VM
-  h=$(vm_up && "$L" shell --workdir / hive sudo sh -c 'getent passwd | while IFS=: read -r u _ _ _ _ h _; do [ ! -e "$h/.h2-installed" ] || echo "$u"; done' </dev/null 2>/dev/null | tr -d '\r' | grep -E '^[a-z0-9_][a-z0-9_-]*$' || true)
+  h=$(vm_up && "$L" shell --workdir / hive sudo sh -c 'getent passwd | while IFS=: read -r u _ _ _ _ h _; do [ ! -e "$h/.hive-installed" ] || echo "$u"; done' </dev/null 2>/dev/null | tr -d '\r' | grep -E '^[a-z0-9_][a-z0-9_-]*$' || true)
   [ -n "$h" ] || h=$(for f in "$D/bin/hive" "$D"/bin/hive-*; do [ -f "$f" ] || continue; u=$(sed -n 's/^HU=//p' "$f"); echo "${u:-hive}"; done)
   echo $h | tr ' ' '\n' | sort -u | tr '\n' ' ' | sed 's/ $//'
 }
@@ -55,7 +55,7 @@ main() {
   [ "$(uname -s)" = Darwin ] || die "this is the Mac uninstaller. On Linux: curl -fsSL https://hivelab.ca/uninstall.sh | sh"
   [ "$(id -u)" != 0 ] || die "run this as yourself, not with sudo"
   U="${HIVE_USER:-hive}"
-  case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "HIVE_USER must be a plain user name in small letters, other than root, not $U. Nothing changed" ;; esac
+  case "$U" in "" | -* | root | *[!abcdefghijklmnopqrstuvwxyz0123456789_-]*) die "HIVE_USER must be a plain user name in small letters, other than root, not $U. Nothing changed" ;; esac
   case "$U" in hive | hive-*) CMD=$U ;; *) CMD=hive-$U ;; esac
   D="$HOME/.hive"
   [ -e "$D/.hive-mac" ] || die "there's no Hive from the Mac installer here, so nothing changed"

@@ -201,6 +201,8 @@ yes_if "  and says why" grep -q 'already opens another Hive' <<<"$out"
 yes_if "no fixed hive user left in the Mac installer" sh -c "! grep -n -- '-u hive\b' '$D/get-mac.sh'"
 refuses "HIVE_USER=root: refuses" 'HIVE_USER must' HIVE_USER=root
 refuses "HIVE_USER with capitals: refuses" 'HIVE_USER must' HIVE_USER=Work
+# A Mac's sh lets [a-z] match capitals too, and this Linux one doesn't, so the letters are written out.
+yes_if "  on a Mac as well" sh -c "! grep -n '\[!a-z' '$D/get-mac.sh' '$D/remove-mac.sh'"
 
 # The address, and failures after the VM is up.
 fresh; run env HIVE_FROM_APP=1 >/dev/null 2>&1; yes_if "from the desktop app: no browser tab beside its window" mark_lacks '^open'
