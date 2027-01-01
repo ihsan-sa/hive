@@ -16,7 +16,8 @@ Stdlib only (tesseract and pdftotext are used when present). The starter runs it
 here only means no block."""
 import argparse, collections, concurrent.futures, datetime as dt, json, math, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import askhint, asks, kb, focus, memory, zone
+import askhint, asks, inksaid, kb, focus, memory, zone
+from inksaid import said_words
 
 CAP_FILES, FILE_DAYS = 6, 21   # the person's own files named in the block: the newest, as far back as a word profile looks
 AGENT = re.compile(r"[a-z][0-9a-f]{4}")   # an agent's own name; a timer's or a script's post ("status-timer", "postland") is a fixed brief, not a subject
@@ -170,10 +171,11 @@ def pick_named(st, recs, posts, mine):
         if f and not walled(x) and f["id"] not in briefed and all(f is not h[0] for h in out): out.append((f, f"the brief names chat {x}, filed under it", [], None))
     return out[:CAP_FOCI]
 
-def said_words(p):
-    """A post's own words: without the @names it opens with and the web app's header, which holds the person's address (an ink post's runs to
-    500 characters; a copy or a reply has it further in)."""
-    return re.sub(r"^(?:@[\w-]+[\s,:]*)+", "", re.sub(r"\(from \S+@[^)]{0,2000}\)\s*", "", str(p.get("text") or "")).strip())
+def drawing(mine):
+    """Is the message the person's drawing? Then the picture holds the question. The note that comes with it says to answer without reading
+    first, and the look-up said to open old chats first: 3 of 4 new agents that got both read first (a4ce3, 15 timed sends, 2026-12-31)."""
+    pics = lambda p: [f for f in p.get("files") or [] if isinstance(f, dict) and inksaid.INK_PIC.fullmatch(os.path.basename(str(f.get("path") or "")))]
+    return bool(mine) and all(memory.from_person(p) and not p.get("relay_of") and pics(p) for p in mine)
 
 def sent_files(posts, mine, shown, walled, t):
     """Lines for the files the person already sent in this chat, in the chats its opening posts name or came from, and in the threads
@@ -246,7 +248,8 @@ def matching_files(posts, mine, walled, t, texts):
         seen.add(os.path.basename(r))
         out.append(f"- ~/{os.path.relpath(r, os.path.realpath(kb.H))}, {local(at)}, chat {x}: " + ", ".join(f'"{full[w]}"' + (f" {c} times" if c > 1 else "") for _, w, c in hits[:3]))
         if len(out) == MATCH_FILES: break
-    return ["\nFiles the person sent in other chats that share a rare word with this message. Open each one that could hold the answer before you answer, search, or say it isn't on record:"] + out if out else []
+    tell = "Open one only if the drawing, or the words with it, ask for something the picture doesn't hold:" if drawing(mine) else "Open each one that could hold the answer before you answer, search, or say it isn't on record:"
+    return ["\nFiles the person sent in other chats that share a rare word with this message. " + tell] + out if out else []
 
 def about(posts, names, texts, t):
     """thread -> a few words the person used there that its title lacks, the most telling first: a chat called "We have a lot of usage to use up"
@@ -270,6 +273,11 @@ def about(posts, names, texts, t):
     return out
 
 CHATS_HEAD = "## The person's own recent chats, newest first"
+CHATS_TELL = ("Look down the titles before you answer, and the words after \"about\", which the person used in that chat: a title is only how it began. If one is on your subject, open it first with `hive read --thread ID`: it may already hold the answer, "
+              "a decision or the file you need. If they already chose or decided something there, lead with that. Read its newest posts first: "
+              "where an older note, card or post says otherwise, the newest one holds. A file named in a row is at `~/files/*/NAME`: when it could hold the answer, open it before you search the web or say something can't be found.")
+CHATS_INK = ("The message is a drawing: answer it from its picture first. Open one of these with `hive read --thread ID` only if the drawing, or the words with it, ask about something from another chat; "
+             "its newest posts count over its older ones.")
 EARLY = os.path.join(kb.H, ".hive", "livectx-chats.json"); EARLY_S = 6 * 3600; END_EARLY = "\x1e"
 PLAIN_NAME = re.compile(r"[\W_\d]*(image|img|photo|picture|screenshot|screen shot|pasted|clipboard|file|recording|untitled.document|ink-.*)?[\W_\d]*(at [\d. apm\u202f]+)?|[0-9a-f-]{16,}", re.I)
 
@@ -308,9 +316,7 @@ def recent_chats(posts, mine, walled, t, texts=None):
         if len(rows) == CAP_CHATS: break
     if not rows: return []
     return ["\n" + CHATS_HEAD,
-            "Look down the titles before you answer, and the words after \"about\", which the person used in that chat: a title is only how it began. If one is on your subject, open it first with `hive read --thread ID`: it may already hold the answer, "
-            "a decision or the file you need. If they already chose or decided something there, lead with that. Read its newest posts first: "
-            "where an older note, card or post says otherwise, the newest one holds. A file named in a row is at `~/files/*/NAME`: when it could hold the answer, open it before you search the web or say something can't be found."] + rows
+            CHATS_INK if drawing(mine) else CHATS_TELL] + rows
 
 def card(f):
     """A focus's card as one text: In short, the arc, then the summary (Now, Lately, Needs you)."""
@@ -460,19 +466,20 @@ def newest(recs):
     last = {r.get("focus"): i for i, r in enumerate(recs) if r.get("kind") == "summary"}
     return [r for i, r in enumerate(recs) if r.get("kind") != "summary" or last[r.get("focus")] == i]
 
-def early(t):
-    """The chat list as the last run left it (keep), for a start whose full look-up comes too late; "" when it is older than EARLY_S or missing."""
+def early(t, ink=False):
+    """The chat list as the last run left it (keep), for a start whose full look-up comes too late; "" when it is older than EARLY_S or missing.
+    ink: the message is a drawing (drawing())."""
     try:
         with open(EARLY) as f: kept = json.load(f)
     except (OSError, ValueError): return ""
     if not (isinstance(kept, dict) and 0 <= t - stamp(kept.get("at")) < EARLY_S and kept.get("text")): return ""
-    return "# What the hive already knows on this\nThe full look-up was too slow this time, so this is only the list of chats, and it may miss the last hours." + "\n" + kept["text"]
+    return "# What the hive already knows on this\nThe full look-up was too slow this time, so this is only the list of chats, and it may miss the last hours." + "\n" + (kept["text"].replace(CHATS_TELL, CHATS_INK) if ink else kept["text"])
 
 def keep(text, t):
     """Saves the chat list for early(). Only from a chat outside every walled group, so the copy names no group's chats."""
     tmp = f"{EARLY}.{os.getpid()}"
     try:
-        with open(tmp, "w") as f: json.dump({"at": t, "text": text}, f)
+        with open(tmp, "w") as f: json.dump({"at": t, "text": text.replace(CHATS_INK, CHATS_TELL)}, f)
         os.replace(tmp, EARLY)
     except OSError: pass
 
@@ -506,14 +513,14 @@ def main():
         if memory.tainted([w for p in mine for w in memory.wakers(p)]): return withheld(a, t0, "waker")   # G1d: nor through a helper of an agent an outside post reached
     if not mine: return
     if a.who and memory.tainted([(a.who, None)], step=True): return withheld(a, t0, "agent")   # nor to one an outside post reached before, whoever wakes it now
-    if a.early: print(early(t) + "\n" + END_EARLY, flush=True)   # after the checks above, never before them
+    if a.early: print(early(t, drawing(mine)) + "\n" + END_EARLY, flush=True)   # after the checks above, never before them
     found, broke = [], None
     if a.asks:
         try: found = asked_before(mine, t)
         except Exception as e: broke = repr(e)[:200]   # the rest of the block still comes, and the log says why this part didn't
     before = askhint.hint(found)
     if a.early and before: print(before + "\n" + END_EARLY, flush=True)
-    qtext = ["\n".join(str(p.get("text") or "") for p in mine), file_text(mine)]
+    qtext = ["\n".join(said_words(p) if drawing([p]) else str(p.get("text") or "") for p in mine), file_text(mine)]   # a drawing's note alone is more than QUERY_WORDS
     recs = focus.records()
     if a.at: recs = [r for r in recs if stamp(r.get("at") or 0) <= t]
     st = focus.state(recs=newest(recs), posts=[])

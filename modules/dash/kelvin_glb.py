@@ -1,21 +1,24 @@
 """A board's 3D file in less time than kicad-cli takes, laid out as kicad-cli lays out its own, so the 3D view, the comparison of two versions and the comments on
 parts read it unchanged.
 
-    python3 -I kelvin_glb.py BOARD.kicad_pcb OUT.glb --kicad KICAD-CLI [--kelvin PROGRAM] [--keep DIR] [--models DIR] [--work DIR] [--no-box]
+    python3 -I kelvin_glb.py BOARD.kicad_pcb OUT.glb --kicad KICAD-CLI [--kelvin PROGRAM] [--keep DIR] [--models DIR] [--work DIR] [--first FILE] [--no-box]
 
 Two programs share the work. KiCad draws each kind of part (one model file at one scale) once, on a small stand-in board, and the drawing is kept in --keep: the next
 board with that part has it at once. Kelvin (KiCad rewritten in Rust, github.com/hridaya423/kelvin) draws the board itself, its body, copper and print, which is where
-kicad-cli spends most of its time; what it says it can't draw whole, KiCad draws. This script puts each part where kicad-cli would.
+kicad-cli spends most of its time; what it says it can't draw whole, KiCad draws, unless it can't either. This script puts each part where kicad-cli would.
 
 The last line on stdout is JSON: missing (the model files that aren't there), missing_n (the parts drawn without one), parts, kinds, drawn (the kinds KiCad had to draw
 this time), short (what Kelvin couldn't draw whole: copper, body, print), secs. It exits 1 with a line on stderr when it can't do the board: draw that one with kicad-cli.
+
+--first: a big board's copper takes longer than all the rest together. When it is still being drawn WAIT seconds after the rest is there, the board without it goes
+in this file, to look at meanwhile. OUT is the same with it or without.
 
 Kelvin is GPL-3.0-or-later. It runs as a program of its own, and nothing of its code is in this file. Both programs run without network, write only in a folder of their
 own (in --work, else beside OUT) and see none of the homes but the models: that takes bubblewrap. --no-box is for a caller that has boxed this script already."""
 import argparse, hashlib, json, math, os, re, shutil, struct, subprocess, sys, tempfile, time, zlib
 from collections import namedtuple
 from contextlib import suppress
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 import numpy as np
 
@@ -29,6 +32,8 @@ MOST = 1500 << 20          # what --keep may hold; the kinds used longest ago go
 BIG = 256 << 20
 ENDS = (".step", ".stp", ".stpz", ".gz", ".wrl", ".wrz", ".iges", ".igs")
 SECS = 180
+NEAR = 10                  # mm: how far from a shape in the print a part can sit that has a hand in it. A wrong guess costs time alone
+WAIT = .5                  # seconds the copper gets once all else is drawn, before --first is written: most boards are whole by then
 AGAIN = 3 * 86400          # how long a board Kelvin couldn't draw whole goes straight to KiCad
 TOOLS = Path.home() / "tools" / "hive-tools"
 
@@ -145,7 +150,8 @@ def weld(P, N, I):
     """Corners with the same place and the same direction become one."""
     K = np.concatenate([P, N], 1) + np.float32(0); h = np.zeros(len(K), np.uint64)   # + 0: minus zero is zero
     for c in K.view(np.uint32).T: h = (h ^ c) * np.uint64(0x9E3779B97F4A7C15); h ^= h >> np.uint64(29)
-    _, one, all_ = np.unique(h, return_index=True, return_inverse=True)
+    o = np.argsort(h); s = h[o]; new = np.ones(len(h), bool); np.not_equal(s[1:], s[:-1], out=new[1:])   # np.unique's own answer, in less time: it sorts so that equal ones keep their order, and all that is needed of that is each one's first
+    one = np.minimum.reduceat(o, np.flatnonzero(new)) if len(o) else o; all_ = np.empty(len(h), np.intp); all_[o] = np.cumsum(new) - 1
     return (K[one, :3], K[one, 3:], all_[I].astype(np.uint32)) if (K[one[all_]] == K).all() else (P, N, I)
 
 
@@ -205,20 +211,53 @@ def recent(p):
     except OSError: return False
 
 
+FILL = re.compile(rb'\(filled_polygon\s*\(layer "([^"\\]+\.Cu)"\)\s*(?:\(island(?: yes| no)?\)\s*)?\(pts(?:\s*\(xy [-+.\deE]+ [-+.\deE]+\))*+\s*\)\s*\)')   # one filled area of copper, as KiCad writes it; one written any other way stays
+
+
+def lean(kind, b):
+    """The board file B without the filled copper its drawing of KIND doesn't show. Kelvin cuts every fill it reads into triangles, on the inner layers too, whatever it is to draw: on a board with 4,081 of them that is all of its time.
+    Where a pad may leave its ring out on a layer it touches nothing on, the pads go by the outer fills, so those stay for the body."""
+    outer = kind == "copper" or kind == "body" and re.search(rb"\(remove_unused_layers?+(?!\s+no\b)", b)
+    return FILL.sub(lambda m: m[0] if outer and m[1] in (b"F.Cu", b"B.Cu") else b"", b)
+
+
+WIRE, _N = "Wire self-interference check failed", r"(-?\d+(?:\.\d+)?(?:e-?\d+)?)"   # what both programs say, and then where, when they leave out a shape they can't close
+SPOT = re.compile(rf"z: {_N}; bounding box: x0: {_N}; y0: {_N}; x1: {_N}; y1: {_N}")
+ITEM = re.compile(rb"^\t\((footprint|segment|arc|via)\b.*?^\t\)\r?\n", re.M | re.S)   # as KiCad has written them since 8; in a file laid out another way nothing is found, and nothing left out
+
+
+def spots(said): return [tuple(map(float, x)) for x in SPOT.findall(said)]
+
+
+def near(b, at):
+    """The board file B without its tracks, and without the parts and vias that sit over NEAR mm from each of the spots AT. A via counts: its hole goes through the print."""
+    def far(m):
+        if m[1] in (b"segment", b"arc"): return True
+        p = re.search(rb"^\t\t\(at ([-+.\d]+) ([-+.\d]+)", m[0], re.M); return p and not any(l - NEAR < float(p[1]) < r + NEAR and t - NEAR < float(p[2]) < u + NEAR for _, l, t, r, u in at)
+    return ITEM.sub(lambda m: b"" if far(m) else m[0], b)
+
+
 def bare(kind, a, work):
     """One part of the bare board: [(layer's name, its solids)]. By Kelvin, or by KiCad when Kelvin has something to say about it: it ends well too when it left out a shape it couldn't close.
+    A shape Kelvin leaves out of the print, KiCad mostly leaves out too, and others with it, after some seconds more. So KiCad is asked first about the parts near it alone: when it says the same of the same places, Kelvin's drawing stays.
     A board Kelvin couldn't do lately goes to KiCad at once, or each change to it would wait for both, one after the other. It is known by its file's name; a wrong guess costs time alone."""
-    def by(program, see, who):
+    def by(program, see, who, cut=None):
         home = work / f"{kind}-{who}"; home.mkdir(); f, out = home / a.board.name, home / "out.glb"
-        for x in (work / "board").iterdir(): os.link(x, home / x.name)
+        for x in (work / "board").iterdir():
+            if x.name == a.board.name and cut: f.write_bytes(cut(x.read_bytes()))
+            else: os.link(x, home / x.name)
         said = run([program, "pcb", "export", "glb", "--force", "--board-only", *RUNS[kind], "-o", out, f], home, see, a, f"{who}, drawing the {kind},"); return out, said
     past = a.keep / f"{hashlib.sha256(f'{kind} {a.board.name}'.encode()).hexdigest()[:32]}.short"; short = recent(past)
     if not short:
-        out, said = by(a.kelvin, [a.kelvin.parent], "Kelvin"); short = not all(USUAL.fullmatch(x) for x in said.splitlines())
+        out, said = by(a.kelvin, [a.kelvin.parent], "Kelvin", lambda b: a.cut if kind == "copper" else lean(kind, b)); odd = [x for x in said.splitlines() if not USUAL.fullmatch(x)]; short = bool(odd); at = spots(said)
+        if at and kind == "print" and all(x == WIRE or SPOT.fullmatch(x.strip()) for x in odd):
+            with suppress(Failed, ValueError):
+                theirs = spots(by(a.kicad, [kicad_home(a)], "KiCad on a piece", lambda b: near(lean(kind, b), at))[1]); short = not all(any(max(abs(p - q) for p, q in zip(s, t)) < .05 for t in theirs) for s in at)
         if short:
             with suppress(OSError): past.touch()   # nowhere to note it: Kelvin tries again next time
     if short: out, _ = by(a.kicad, [kicad_home(a)], "KiCad"); a.short.append(kind)
-    g = Glb(out.read_bytes()); return [(g.j["meshes"][g.nodes[c]["mesh"]].get("name", ""), [(m, *weld(*q)) for m, *q in g.solids(c)]) for c in g.top]
+    g = Glb(out.read_bytes())
+    with ThreadPoolExecutor(2) as ex: return list(ex.map(lambda c: (g.j["meshes"][g.nodes[c]["mesh"]].get("name", ""), [(m, *weld(*q)) for m, *q in g.solids(c)]), g.top))   # the tracks and the vias side by side
 
 
 def kicad_home(a): return a.kicad.parent.parent if a.kicad.parent.name == "bin" else a.kicad.parent
@@ -336,10 +375,18 @@ def layout(board, where, drawn):
     return g, {"missing": sorted({x for L in lost.values() for x in L})[:40], "missing_n": len(lost), "parts": parts, "kinds": len(meshes)}
 
 
+def early(out, runs, where, drawn):
+    """The board without its copper, in OUT, when the copper is what everything waits for. RUNS: {part of the board: its drawing under way}. What goes wrong here goes wrong again where the whole board is put together, and is said there."""
+    copper = runs["copper"]; rest = [r for r in runs.values() if r is not copper]; wait(rest)
+    if wait([copper], WAIT).done: return
+    with suppress(Failed, OSError, ValueError, LookupError, struct.error):
+        g, _ = layout([x for r in rest for x in r.result()], where, drawn); t = out.with_name(out.name + ".part"); g.write(t); os.replace(t, out)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0]); ap.add_argument("board", type=Path); ap.add_argument("out", type=Path); ap.add_argument("--kicad", type=Path, required=True)
     ap.add_argument("--kelvin", type=Path, default=TOOLS / "kelvin" / "bin" / "kelvin"); ap.add_argument("--keep", type=Path, default=Path.home() / ".cache" / "hive-cad" / "parts")
-    ap.add_argument("--models", type=Path); ap.add_argument("--work", type=Path); ap.add_argument("--no-box", action="store_true"); a = ap.parse_args(); t0 = time.monotonic()
+    ap.add_argument("--models", type=Path); ap.add_argument("--work", type=Path); ap.add_argument("--first", type=Path); ap.add_argument("--no-box", action="store_true"); a = ap.parse_args(); t0 = time.monotonic()
     a.board, a.kicad, a.kelvin, a.keep = a.board.resolve(), a.kicad.resolve(), a.kelvin.resolve(), a.keep.absolute(); a.models = (a.models or a.kicad.parent.parent / "share" / "kicad" / "3dmodels").resolve(); a.words, a.short = words(a.board), []
     try:
         for f, what in ((a.board, "board"), (a.kicad, "KiCad"), (a.kelvin, "Kelvin")):
@@ -350,11 +397,14 @@ def main():
             w = Path(w); (w / "board").mkdir()
             for f in (a.board, a.board.with_suffix(".kicad_pro")):   # the print's ${VARIABLES} are in the second
                 if f.is_file(): shutil.copyfile(f, w / "board" / f.name)
+            a.cut = lean("copper", (w / "board" / a.board.name).read_bytes())   # before the rest starts: it is what everything waits for in the end
             runs = [ex.submit(bare, k, a, w) for k in RUNS]; where, files = placed((w / "board" / a.board.name).read_text(encoding="utf-8", errors="replace"))
             of = kinds(where, a, files); drawn = {k: kept(v.keep) if v and v.keep else None for k, v in of.items()}
             todo = lots({v: 0 for k, v in of.items() if v and drawn[k] is None}); t1 = time.monotonic(); new = {}
             for L, got in zip(todo, px.map(lambda x: lot(*x, files, a, w), enumerate(todo))): new.update(zip(L, got))
-            t2 = time.monotonic(); drawn = {k: drawn[k] or new.get(v) for k, v in of.items()}; board = [x for r in runs for x in r.result()]
+            t2 = time.monotonic(); drawn = {k: drawn[k] or new.get(v) for k, v in of.items()}
+            if a.first: early(a.first, dict(zip(RUNS, runs)), where, drawn)
+            board = [x for r in runs for x in r.result()]
         t3 = time.monotonic(); g, r = layout(board, where, drawn); g.write(a.out)
         if new:
             with suppress(OSError): prune(a.keep)   # a folder that can't be tidied is no reason to lose the drawing

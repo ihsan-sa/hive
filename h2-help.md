@@ -192,7 +192,7 @@ hive shell [NAME]: a terminal in this Hive's home as its user; with NAME, the Hi
 
 ## hive skill
 
-hive skill list | file NAME <<'X' (SKILL.md with description: and trigger: regex) | rm NAME | match CMD: learned skills, methods a run filed for a step that keeps failing across runs; a later run whose command matches the trigger is pointed at the skill (core/skills.py, projects/hive-meta/moving.md section 8)
+hive skill list | show NAME (the whole skill, to edit and file again) | file NAME <<'X' (description: and trigger: regex between --- lines, then the steps) | rm NAME | match CMD: learned skills, methods a run filed for a step that keeps failing across runs; a later run whose command matches the trigger is pointed at its steps, ~/kb/skills/NAME/STEPS.md, to read with cat; SKILL.md beside it is only a short note (core/skills.py, projects/hive-meta/moving.md section 8)
 
 ## hive apps
 

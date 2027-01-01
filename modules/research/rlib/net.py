@@ -99,6 +99,42 @@ def _public(addr):
 _BAD_URL = re.compile(r"[\\\x00-\x1f\x7f]")
 
 
+BOX_SOCKET = "/run/sandbox/egress.sock"   # there only in the Hive's own sandbox; its place is one only root could make outside
+_BOX_NO = b"The sandbox doesn't reach this machine or local nets"
+
+
+def _box_proxy():
+    """The sandbox's proxy, as (host, port), when this runs in the Hive's sandbox, else None. In there no name can be looked up. That proxy (core/broker.py) looks it up, refuses this machine and
+    local networks, and connects to the address it checked. Any other proxy may lead into a company's network, so it doesn't count: names are still looked up and checked here."""
+    if not os.path.exists(BOX_SOCKET): return None
+    try: ends = {(u.hostname, u.port) for u in (urllib.parse.urlsplit(urllib.request.getproxies().get(k, "")) for k in ("http", "https"))}
+    except ValueError: return None
+    host, port = ends.pop()
+    return (host, port) if not ends and host == "127.0.0.1" and port else None
+
+
+def _box_refusal(host): return Refused(f"can't resolve {host}, or it is a local address: the sandbox's proxy refused it")
+
+
+def _box_tunnel(proxy, host, port, timeout):
+    """A connection to host:port through the sandbox's proxy, for the browser's requests."""
+    s = socket.create_connection(proxy, timeout if isinstance(timeout, (int, float)) else 30)
+    try:
+        s.sendall(f"CONNECT {'[' + host + ']' if ':' in host else host}:{int(port)} HTTP/1.1\r\n\r\n".encode("ascii"))
+        head = b""
+        while b"\r\n\r\n" not in head and len(head) < 65536:
+            c = s.recv(1)   # a byte at a time: what follows the reply's head is the site's
+            if not c: raise OSError("the sandbox's proxy closed the connection")
+            head += c
+        status = head.split(b" ", 2)[1:2]
+        if status == [b"403"]: raise _box_refusal(host)
+        if status != [b"200"]: raise OSError(f"the sandbox's proxy couldn't connect to {host}")
+        return s
+    except BaseException:
+        s.close()
+        raise
+
+
 def check_url(url, resolve=True):
     """Raises Refused unless this is a public http(s) URL we may read. resolve=False is for a page already saved: same rules, no lookup.
     A backslash, a login or an escape in the host is refused outright: Python and a browser read those differently, so a check on one reading proves nothing about the other."""
@@ -117,7 +153,7 @@ def check_url(url, resolve=True):
         if not _public(host): raise Refused(f"local address: {host}")
         return
     except ValueError: pass   # a name, not an address
-    if not resolve: return
+    if not resolve or _box_proxy(): return
     try: infos = socket.getaddrinfo(host, port or (443 if u.scheme == "https" else 80), type=socket.SOCK_STREAM)
     except (OSError, UnicodeError) as e: raise Refused(f"can't resolve {host}: {e}")
     for info in infos:
@@ -128,6 +164,7 @@ def _guarded_connection(address, timeout=None, source_address=None, **_):
     """Connect only to the public addresses the name resolves to at this moment, so a name that changes its answer after check_url gets nowhere."""
     if ALLOW_PRIVATE: return socket.create_connection(address, timeout, source_address)
     host, port = address
+    if box := _box_proxy(): return _box_tunnel(box, host, port, timeout)
     try: infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except UnicodeError as e: raise OSError(f"can't resolve {host}: {e}")
     last = OSError(f"can't resolve {host}")
@@ -295,6 +332,7 @@ def get(url, headers=None, timeout=25, data=None):
         except urllib.error.HTTPError as e:
             r = e
         except (OSError, ValueError, UnicodeError, http.client.HTTPException) as e:
+            if "Tunnel connection failed: 403" in str(e) and _box_proxy(): raise _box_refusal(urllib.parse.urlsplit(url).hostname)
             return Resp(url, error=f"{type(e).__name__}: {e}"[:300])
         try:
             status, h = r.getcode() or r.status, {k.lower(): v for k, v in r.headers.items()}
@@ -307,6 +345,7 @@ def get(url, headers=None, timeout=25, data=None):
                 body = _unpack(_read_body(r, h, deadline), h.get("content-encoding", "").lower())
             except (OSError, EOFError, zlib.error, ValueError, http.client.HTTPException) as e:
                 return Resp(url, status=status, headers=h, error=f"{type(e).__name__}: {e}"[:300])
+            if status == 403 and body.startswith(_BOX_NO) and _box_proxy(): raise _box_refusal(urllib.parse.urlsplit(url).hostname)
             return Resp(url, status, body, h)
         finally:
             r.close()
@@ -451,6 +490,7 @@ def _run_chrome(cmd, timeout):
             if b"sandbox" in p.stderr.lower(): break
             if not again: return "", "Chrome returned no page"
             time.sleep(CHROME_RETRY_PAUSE)   # an empty answer is often Chrome failing at start: 38 of one run's 46 unread Google News links said so, Bentley's among them, and of three tried again, one failed in 1 s and read on the next try
+    if _box_proxy(): return "", "a browser can't run in the Hive's sandbox"   # and no word of running it unprotected: this box holds the agent's login
     return "", "Chrome's sandbox doesn't work on this machine; RESEARCH_CHROME_NO_SANDBOX=1 runs pages without it, if you accept that"
 
 

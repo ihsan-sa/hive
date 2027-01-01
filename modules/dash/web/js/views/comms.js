@@ -3096,8 +3096,8 @@ function frame(ctx, c, pane) {
               input({ type: "search", placeholder: app() ? "Search, or @ to ask" : "Search threads", "aria-label": "Search all conversations by name or content. Start with @ to ask an agent, which answers here and brings up the conversations that help", value: C.tqBox ?? C.tq, oninput: e => typed(e.target.value, ctx), onkeydown: e => { if (e.key === "Enter" && aiQ()) { e.preventDefault(); aiAsk(ctx); return; } if (e.key === "Escape") { e.stopPropagation(); clearTimeout(C.tqT); C.tq = C.tqBox = ""; e.target.value = ""; e.target.blur(); ctx.update(); } } })),
             app() && !simpleOn() && !lookA() ? importantStar(ctx) : null,
 ),
-          app() && c.list && !simpleOn() ? viewBar(ctx) : null,
-          simpleOn() ? null : lookA() ? (laCalm() ? null : laView(ctx, () => showMenu(ctx), words(C.tq).length ? null : h("span", { class: "cm-scope la-scope" }, app() && !C.imp ? h("button", { type: "button", class: "la-back", "data-key": "la-back", title: "Back to projects and recent", onclick: () => laFull(false) }, icon("chevron-left"), h("span", null, "Back")) : null, scopeBtns(ctx)))) : showMenu(ctx),   // always open (the person, 110819287bb8: "always show the filters"), no button to open it
+          app() && c.list && !simpleOn() && !words(C.tq).length ? viewBar(ctx) : null,   // a search looks through every conversation, in one list by time: Project, Recent and Hide not needed change nothing there
+          simpleOn() ? null : lookA() ? (laCalm() || words(C.tq).length ? null : laView(ctx, () => showMenu(ctx), h("span", { class: "cm-scope la-scope" }, app() && !C.imp ? h("button", { type: "button", class: "la-back", "data-key": "la-back", title: "Back to projects and recent", onclick: () => laFull(false) }, icon("chevron-left"), h("span", null, "Back")) : null, scopeBtns(ctx)))) : showMenu(ctx),   // always open (the person, 110819287bb8: "always show the filters"), no button to open it
           app() ? brought() : null,
           errOver(c) ? null : errLine(ctx)),
         h("div", { class: "cm-tl", "data-own": "", "data-sig": "own", tabindex: "-1" }),

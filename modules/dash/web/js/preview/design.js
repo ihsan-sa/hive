@@ -179,7 +179,7 @@ export function designView(it, { signal, domain }) {
           else {
             const top = p.node ? p.node.scrollTop : 0, again = !!p.node, made = await D.panes[k](p.node ? p : null), old = p.V, f = document.activeElement, at = again && root.contains(f) && f.getAttribute("aria-label"), own = again && st.tab === k && room && !SHARED.includes(room.name) ? room.name : "";
             if (dead) return drop(made.V);
-            Object.assign(p, { tools: null, zoom: null, moved: null, set: null, key: null, shown: null, notes: null, room: null, V: null }, made); if (p.node.parentNode !== p.el) p.el.replaceChildren(p.node); p.node.scrollTop = top; p.V?.studio?.(studio);
+            Object.assign(p, { tools: null, zoom: null, moved: null, set: null, key: null, shown: null, notes: null, room: null, V: null, part: false }, made); if (p.node.parentNode !== p.el) p.el.replaceChildren(p.node); p.node.scrollTop = top; p.V?.studio?.(studio);
             if (st.tab === k) { dress(p); if (own) { rooms.shut(); p.room && p.room(own); } p.shown && p.shown(); }
             if (at && !root.contains(f)) [...root.querySelectorAll("[aria-label]")].find(e => e.getAttribute("aria-label") === at)?.focus({ preventScroll: true });   // the hands stay where they were
             if (old !== p.V) drop(old);
@@ -243,7 +243,7 @@ export function designView(it, { signal, domain }) {
   function say() {
     if (!bar) return;
     const p = st.panes[st.tab], v = ver(), late = !st.cmp && p && p.node && p.ver !== v;
-    bar.paint(st.rev, !late ? "" : p.bad === v ? (st.rev ? "" : tr("The newest save doesn't open, so this is the last good one")) : st.rev ? tr("Drawing it…") : p.job ? tr("Drawing the newest…") : tr("Newer save, not drawn yet"), !late ? "" : p.bad === v ? "bad" : "busy", late && p.bad === v ? p.why : "", !!st.cmp);
+    bar.paint(st.rev, !late ? "" : p.bad === v ? (st.rev ? "" : p.part ? tr("The copper couldn't be drawn") : tr("The newest save doesn't open, so this is the last good one")) : st.rev ? tr("Drawing it…") : p.job ? p.part ? tr("Adding the copper…") : tr("Drawing the newest…") : tr("Newer save, not drawn yet"), !late ? "" : p.bad === v ? "bad" : "busy", late && p.bad === v ? p.why : "", !!st.cmp);
   }
   /** A short notice over the drawing. act: [label, fn]; ms 0 keeps it until it is closed. One of each key at a time. */
   function toast(text, sub = "", act = null, { ms = 9000, key = "" } = {}) {

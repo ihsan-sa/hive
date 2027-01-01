@@ -229,7 +229,8 @@ function ingestLog(items) {
       const s = S.open[e.name + e.session];
       // -9 right after the starter said it was handing over or tidying up is the starter's own doing, not a crash: it counts as 143, a run the hive ended.
       // A run the person stopped (-15, or -9 when it didn't go at once) is their own doing too, and so is any run ended by the same signal: 143, not a failure.
-      const handed = e.exit === -9 && s && s.byStarter, exit = handed || e.exit === -15 || e.by === "person_killed" ? 143 : e.exit;
+      // So is one their Pause ended while it waited on a helper: -9, and the chat they had just paused said "stopped with an error" three times (2026-12-31).
+      const handed = e.exit === -9 && s && s.byStarter, exit = handed || e.exit === -15 || e.by === "person_killed" || e.by === "pause_stopped" ? 143 : e.exit;
       if (s) { s.end = t; s.exit = exit; delete S.open[e.name + e.session]; }
       const bad = exit && exit !== 143; S.ledger.push(new RunRow(t, bad ? "trouble" : "agent", s, e.name, true, exit));
     } else if (e.event === "woken" || e.event === "reaped") { const s = S.open[e.name + e.session]; if (s) s.byStarter = true; }
@@ -255,6 +256,10 @@ function ingestLog(items) {
       const s = S.lastSess[e.name];
       if (s && s.end && e.holder) { s.limited = true; S.limitedSess.add(s.session); S.limitedNow.add(s.session); }
       else if (s && s.end) { s.retry = "login"; S.diedNow.add(s.session); }
+    } else if (e.event === "line_resume_queued") {
+      // The starter stopped the run at its account's usage limit line and holds it until there is room (core/starter.py: the "end" comes first, then this,
+      // with no session id). It carries on by itself, like a run that hit the limit; the chat called it "stopped with an error" (2026-12-31).
+      const s = S.lastSess[e.name]; if (s && s.end) { s.limited = true; S.limited.push(t); S.limitedSess.add(s.session); S.limitedNow.add(s.session); }
     } else if (e.event === "given_up") { const s = S.lastSess[e.name]; if (s && s.session === e.session) s.retry = null; S.diedNow.delete(e.session); }
     else if (e.event === "limited") {
       // Mark the run that just ended, not the session: a resumed agent keeps its session id, so a session-wide mark

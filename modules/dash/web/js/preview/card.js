@@ -22,6 +22,9 @@ export function rowsOf(ul, rows, max = 24) {
   return ul;
 }
 
+/** On a phone a picked part's card lies over the foot of the drawing, and the zoom buttons ride above it (design.css). A 3D part's card stands 8 px off the foot. */
+export const zoomAbove = card => new ResizeObserver(() => { const r = card.closest(".dgn"); if (r) r.style.setProperty("--cardh", Math.max(0, ...[...r.querySelectorAll(".cad-card,.m3d-card")].map(e => e.offsetHeight && e.offsetHeight + (e.matches(".m3d-card") ? 8 : 0))) + "px"); }).observe(card);
+
 /** → { node, show({ title, meta, acts, details }), hide(), open }. onClose: Close was pressed. onShow: a card is about to be shown. */
 export function pickCard({ onClose, onShow = () => {} }) {
   const node = h("div", { class: "cad-card", hidden: true, role: "group" });
@@ -36,8 +39,7 @@ export function pickCard({ onClose, onShow = () => {} }) {
     node.replaceChildren(h("h3", null, title), x, ...(meta ? [h("p", { class: "meta" }, meta)] : []), ...(row.length ? [h("div", { class: "dgn-acts" }, row)] : []), ...(some ? [rest] : []));
     node.hidden = false; node.scrollTop = 0;
   };
-  // On a phone the card lies over the foot of the drawing, and the zoom buttons ride above it (design.css).
-  new ResizeObserver(() => { const r = node.closest(".dgn"); if (r) r.style.setProperty("--cardh", Math.max(...[...r.querySelectorAll(".cad-card")].map(e => e.offsetHeight)) + "px"); }).observe(node);
+  zoomAbove(node);
   return { node, show, hide() { node.hidden = true; }, get open() { return !node.hidden; } };
 }
 

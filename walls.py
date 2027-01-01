@@ -82,6 +82,8 @@ def text_of(payload):
 
 
 READER = "web-fetch"   # the helper that reads a page for an agent. It has no shell, so a way through is no use to it
+PAGE_TOOL = "mcp__page__read_page"   # its second way to read a page, when the research module's own web-fetch.md is in place
+HELD = 180   # seconds a page waits before the agent is told, so the helper can try that second way first
 
 
 def owed_file(name, run):
@@ -91,17 +93,28 @@ def owed_file(name, run):
 def owe(name, run, url, hits):
     """The page helper hit these walls: keep them for the agent that started it, which can run the way through."""
     f = owed_file(name, run); f.parent.mkdir(parents=True, exist_ok=True)
-    with f.open("a") as fh: fh.write("".join(json.dumps({"url": url, "rule": r["id"], "say": way}) + "\n" for r, way in hits))
+    with f.open("a") as fh: fh.write("".join(json.dumps({"at": time.time(), "url": url, "rule": r["id"], "say": way}) + "\n" for r, way in hits))
+
+
+def second_way():
+    try: return PAGE_TOOL in (HOME / ".claude/agents" / f"{READER}.md").read_text()
+    except OSError: return False
 
 
 def take_owed(name, run):
-    """{(rule, way): [pages]} the page helper couldn't read, each page told once a run."""
+    """{(rule, way): [pages]} the page helper couldn't read, each page told once a run. A page it then tried its second way isn't told:
+    it was read, or `research fetch` would fail the same way."""
     f = owed_file(name, run)
     if not f.exists(): return {}
     mine = f.with_name(f"{f.name}.{os.getpid()}")
     try: f.rename(mine)   # two calls ending together: one takes it
     except OSError: return {}
     rows = [json.loads(l) for l in mine.read_text().splitlines()]; mine.unlink()
+    tried = {d["url"] for d in rows if d.get("tried")}; rows = [d for d in rows if d["url"] not in tried]
+    if second_way():
+        young = [d for d in rows if time.time() - d.get("at", 0) < HELD]; rows = [d for d in rows if d not in young]
+        if young:
+            with f.open("a") as fh: fh.write("".join(json.dumps(d) + "\n" for d in young))
     told = f.with_name(f.name + ".told"); old = set(told.read_text().split("\n")) if told.exists() else set()
     out = {}
     for d in rows:
@@ -123,6 +136,8 @@ def note(name, run, payload):
         hits = find(cmd, text_of(payload)) if cmd else []
         if helper and payload.get("agent_type") == READER:
             if hits: owe(name, run, str(ti.get("url") or ""), hits)
+            if tool == PAGE_TOOL and (f := owed_file(name, run)).exists():
+                with f.open("a") as fh: fh.write(json.dumps({"url": str(ti.get("url") or ""), "tried": True}) + "\n")
             return ""
         say, told = [], []
         for r, way in hits:

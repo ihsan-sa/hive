@@ -2,12 +2,13 @@
 a model of the same file name elsewhere in the project, or in the folder of models all boards share (spare); the one that folder keeps for its footprint; a plain block of its own size.
 
 A shared board, a fresh clone or a work copy often comes without its library's .3dshapes folder, and many a footprint names no model at all. KiCad then draws bare pads where the parts go."""
-import functools, json, os, re, shutil, time
+import functools, hashlib, json, os, re, shutil, sys, time
 from collections import namedtuple
 from pathlib import Path
 
 _BRACKET = re.compile(r'"(?:[^"\\]|\\.)*"|[()]'); _MODEL = re.compile(r'\(model\s+(?:"((?:[^"\\]|\\.)*)"|([^\s()"\\][^\s()"]*))'); _HIDDEN = re.compile(r"\s*(?:hide\b|\(hide\s+yes\))")
 _PART = re.compile(r'\(footprint\s+"((?:[^"\\]|\\.)*)"')
+OWN_MODEL = re.compile(r'\(model\s+"?\$[{(]KIPRJMOD[)}]/([^"\s)]+)')   # one named by a path from the board's own folder
 _SOLID = (".step", ".stp", ".STEP", ".STP")
 _SKIP = {".git", "node_modules", "venv", ".venv", "__pycache__", "site-packages"}
 KEEP, MOST, SECS = 600, 20000, 8   # seconds a list of models is good for; folders and seconds a search may take
@@ -44,16 +45,29 @@ def file(name, board, models):
 
 def shelf(top):
     """{file name: path} of the models in the .3dshapes folders under TOP. The list is kept for KEEP seconds, as a page asks for it at every look; a search cut short doesn't take the place of a whole one."""
-    now = time.monotonic(); at, had = _SHELF.get(top, (-1e9, {}))
-    if now - at < KEEP: return had
-    out, n = {}, 0
+    if not shelf_old(top): return _SHELF[top][1]
+    return shelve(top, *walk(top))
+
+
+def shelf_old(top): return time.monotonic() - _SHELF.get(top, (-1e9,))[0] >= KEEP
+
+
+def shelve(top, out, cut):
+    """Keep the list OUT for TOP. CUT: the search for it was cut short."""
+    if cut: out = {**out, **_SHELF.get(top, (0, {}))[1]}
+    _SHELF[top] = time.monotonic(), out; return out
+
+
+def walk(top):
+    """That list as it is on the disk now, and whether the search was cut short."""
+    now, out, n = time.monotonic(), {}, 0
     for d, dirs, files in os.walk(top):
         n += 1
-        if n > MOST or time.monotonic() - now > SECS: out = {**out, **had}; break
+        if n > MOST or time.monotonic() - now > SECS: return out, True
         dirs[:] = sorted(x for x in dirs if x not in _SKIP)
         if d.endswith(".3dshapes"):
             for x in files: out.setdefault(x, Path(d) / x)
-    _SHELF[top] = time.monotonic(), out; return out
+    return out, False
 
 
 def _read(f):
@@ -66,14 +80,23 @@ def _read(f):
 
 _CHIP = re.compile(r"([A-Z]+)\d{4}_")   # R0402_..., LED0603_...: what the part is, then its size
 _XYZ = r"\(xyz\s+(-?[\d.]+(?:e-?\d+)?)\s+(-?[\d.]+(?:e-?\d+)?)\s+(-?[\d.]+(?:e-?\d+)?)\s*\)"; _PUT = re.compile(rf"\((offset|scale|rotate)\s+{_XYZ}\s*\)")
+def _spare_now(top):
+    """The .3dshapes folders in TOP, and what changes when something in it does. (None, None): there is no such folder."""
+    try: dirs = sorted(d.path for d in os.scandir(top) if d.name.endswith(".3dshapes") and d.is_dir())
+    except OSError: return None, None
+    return dirs, [(p, s.st_mtime_ns, s.st_size) for p in (*dirs, *(os.path.join(top, n) for n in ("donors.json", "pads.json"))) if os.path.exists(p) for s in [os.stat(p)]]
+
+
+def spare_old(top): dirs, now = _spare_now(top); return dirs is not None and _SPARE.get(top, (0,))[0] != now
+
+
 def spare(top, ok):
     """The folder TOP of part models all boards share: ({file name: path} of what its .3dshapes folders hold and OK lets through, {footprint: (path, where it goes, its pads or None)}). The second is
     from its donors.json, {footprint: [a (model ...) as in a board, file name]}: NAME|C123 is for one LCSC number, !NAME is drawn in place of the board's own model. Its pads.json, {footprint: [[number, x, y]]},
     says which pads that was fitted to. Read again as soon as one of them, or a folder, changes.
     Where all the numbers of a NAME have one file, the second has that under NAME| too, for a part with another number or none; where the file says what the part is and NAME doesn't (R0402_... for a 0402), under NAME|R."""
-    try: dirs = sorted(d.path for d in os.scandir(top) if d.name.endswith(".3dshapes") and d.is_dir())
-    except OSError: return NONE
-    now = [(p, s.st_mtime_ns, s.st_size) for p in (*dirs, *(os.path.join(top, n) for n in ("donors.json", "pads.json"))) if os.path.exists(p) for s in [os.stat(p)]]; had = _SPARE.get(top)
+    dirs, now = _spare_now(top); had = _SPARE.get(top)
+    if dirs is None: return NONE
     if had and had[0] == now: return had[1]
     try: given, pads = _read(top / "donors.json"), _read(top / "pads.json")
     except ValueError: return had[1] if had else NONE
@@ -135,23 +158,23 @@ def nude(t, a, z, name):
 
 _NO = re.compile(r'\(property\s+"LCSC[^"]*"\s+"(C\d+)"'); _KIND = re.compile(r'\((?:property\s+"Reference"|fp_text\s+reference)\s+"?([A-Za-z]+)'); _SIDE = re.compile(r'\(layer\s+"?([FB])\.'); _SPOT = re.compile(r'\(pad\s+"((?:[^"\\]|\\.)+)"[^()]*\(at\s+(-?[\d.]+)\s+(-?[\d.]+)')
 def parts(t):
-    """Each footprint of the board T: (where it starts and ends, its Part, [(match, end) of each model it shows])."""
+    """Each footprint of the board T: (where it starts and ends, its Part, [where the name of each model it shows starts and ends, and where that model ends])."""
     at = 0
     for p in _PART.finditer(t):
         if p.start() < at: continue
-        at = close(t, p.start()); shows, any_ = [], False; m = _MODEL.search(t, p.end(), at)
+        at = close(t, p.start()); shows, names, any_ = [], [], False; m = _MODEL.search(t, p.end(), at)
         while m:
             end = close(t, m.start()); any_ = True
-            if not _HIDDEN.match(t, m.end(), end): shows.append((m, end))
+            if not _HIDDEN.match(t, m.end(), end): shows.append((m.start(), m.end(), end)); names.append(name_of(m))
             m = _MODEL.search(t, end, at)
         no, kind = _NO.search(t, p.end(), at), _KIND.search(t, p.end(), at); side = _SIDE.search(t, p.end(), at); up = -1 if side and side[1] == "B" else 1   # its own side comes first in it; a part on the back is kept mirrored top to bottom
         name = re.sub(r"\\(.)", r"\1", p[1]).split(":")[-1]
-        yield p.start(), at, Part(name, no[1] if no else "", kind[1] if kind else "", None if any_ and not shows else tuple(name_of(m) for m, _ in shows), not shows and not nude(t, p.end(), at, p[1]), frozenset((s[1], float(s[2]), up * float(s[3])) for s in _SPOT.finditer(t, p.end(), at))), shows
+        yield p.start(), at, Part(name, no[1] if no else "", kind[1] if kind else "", None if any_ and not shows else tuple(names), not shows and not nude(t, p.end(), at, p[1]), frozenset((s[1], float(s[2]), up * float(s[3])) for s in _SPOT.finditer(t, p.end(), at))), shows
 
 
-def needs(t):
-    """What the parts of a board ask for: each kind once."""
-    return {p for _, _, p, _ in parts(t) if p.shows is not None}
+def needs(read):
+    """What the parts of a board, READ by parts(), ask for: each kind once."""
+    return {p for _, _, p, _ in read if p.shows is not None}
 
 
 def pick(p, board, models, top, ok, more):
@@ -161,9 +184,9 @@ def pick(p, board, models, top, ok, more):
     return got, over or (None if any(f or n.startswith("kicad-embed:") for (f, _), n in zip(got, p.shows)) else gift(p, more))
 
 
-def own_blocks(t):
+def own_blocks(read):
     """The parts a board's makers gave a plain shape of their own in place of a model, a file named BLOCK_..."""
-    return [p for _, _, p, _ in parts(t) if p.shows and all(last(n).startswith("BLOCK_") for n in p.shows)]
+    return [p for _, _, p, _ in read if p.shows and all(last(n).startswith("BLOCK_") for n in p.shows)]
 
 
 def plain(own, board, models, top, ok, more=NONE):
@@ -228,22 +251,23 @@ def _model(path): return '(model "%s"' % str(path).replace("\\", "\\\\").replace
 _PLAIN = " (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))"; _SCALE = re.compile(r"\(scale\s+\(xyz[^()]*\)\s*\)")
 
 
-def fill(t, board, models, top, ok, work, k, more=NONE):
-    """T, the text of BOARD, written into WORK with a model for each part that has none left: (the copy, parts drawn as a block). None when every model is where the board says."""
-    out, at, blocks, moved = [], 0, 0, False
-    for start, stop, p, shows in parts(t):
-        got, g = pick(p, board, models, top, ok, more); new = None
+def fill(t, board, models, top, ok, work, k, more=NONE, read=None):
+    """T, the text of BOARD, written into WORK with a model for each part that has none left: (the copy, parts drawn as a block). None when every model is where the board says. READ: what parts(T) gave, if that is known."""
+    out, at, blocks, moved, picked = [], 0, 0, False, {}
+    for start, stop, p, shows in parts(t) if read is None else read:
         if p.shows is None: continue
+        if p not in picked: picked[p] = pick(p, board, models, top, ok, more)   # once for parts that are alike: each file looked for lets another thread in
+        (got, g), new = picked[p], None
         if g: new = _model(g[0]) + g[1]; moved = True
         elif not any(f or n.startswith("kicad-embed:") for (f, _), n in zip(got, p.shows)) and not p.flat:   # one block for the whole part, whatever its models are
             n = last(p.shows[0]) if p.shows else ""; b = size(Path(n).stem if re.search(r"[_-]L\d|\dx\d", n) else p.name, k.sexpr(t[start:stop]), k)
             if b: blocks += 1; path = work / f"block-{blocks}.wrl"; path.write_text(block(b)); new = _model(path) + _PLAIN
         if new and not shows: out += [t[at:stop - 1], new, ")"]; at = stop; continue
-        for i, (m, end) in enumerate(shows):
-            if new: out += [t[at:m.start()], "" if i else new]; at = end
+        for i, (a, z, end) in enumerate(shows):
+            if new: out += [t[at:a], "" if i else new]; at = end
             elif got[i][0]:
-                f, stand = got[i]; moved |= stand; out += [t[at:m.start()], _model(f)]; at = m.end()
-                if solid(f) and not solid(name_of(m)): out.append(_SCALE.sub("(scale (xyz 1 1 1))", t[at:end])); at = end   # the scale is the WRL's: a STEP has its size in mm
+                f, stand = got[i]; moved |= stand; out += [t[at:a], _model(f)]; at = z
+                if solid(f) and not solid(p.shows[i]): out.append(_SCALE.sub("(scale (xyz 1 1 1))", t[at:end])); at = end   # the scale is the WRL's: a STEP has its size in mm
     if not blocks and not moved: return None
     to = work / board.name; to.write_text("".join(out) + t[at:], encoding="utf-8")
     pro = board.with_suffix(".kicad_pro")
@@ -255,3 +279,47 @@ def gone(copy, t):
     """Whether COPY, the text fill() made of a board with the text T, names a file that isn't there any more. Names T has too aren't looked at: fill() left them as they were, and a copy with one would be made again at every look."""
     names = lambda x: {name_of(m) for m in _MODEL.finditer(x)}
     return any(not os.path.exists(n) for n in names(copy) - names(t))
+
+
+# ---------- a board read by a program of its own ----------
+# for cad.py _ahead
+def mark(t): return hashlib.sha256(t.encode()).hexdigest()
+
+
+def pack(t):
+    """What the text T of a board says, as JSON can hold it. Each kind of part once."""
+    kinds, at = {}, [(a, z, p, shows) for a, z, p, shows in parts(t)]
+    rows = [(a, z, kinds.setdefault(p, len(kinds)), shows) for a, z, p, shows in at]
+    return {"mark": mark(t), "own": sorted(set(OWN_MODEL.findall(t))), "kinds": [[*p[:5], sorted(p.pads)] for p in kinds], "at": rows}
+
+
+def unpack(d):
+    """(mark, names of its own models, what parts() gives)."""
+    kinds = [Part(name, no, kind, None if shows is None else tuple(shows), flat, frozenset(map(tuple, pads))) for name, no, kind, shows, flat, pads in d["kinds"]]
+    return d["mark"], set(d["own"]), [(a, z, kinds[i], [tuple(s) for s in shows]) for a, z, i, shows in d["at"]]
+
+
+def pack_spare(top):
+    """What spare() has kept for TOP. None: nothing."""
+    if top not in _SPARE: return None
+    now, (files, gifts) = _SPARE[top]
+    return now, {k: str(v) for k, v in files.items()}, {k: [str(f), where, sorted(pads) if pads else None] for k, (f, where, pads) in gifts.items()}
+
+
+def keep_spare(top, d):
+    """Keep that as spare() does, which reads the folder itself when it has changed since."""
+    if d: _SPARE[top] = [tuple(x) for x in d[0]], ({k: Path(v) for k, v in d[1].items()}, {k: (Path(f), where, frozenset(map(tuple, pads)) if pads else None) for k, (f, where, pads) in d[2].items()})
+
+
+def main(out, board, top, more):
+    """Writes to the file OUT what the BOARD says, which models lie under TOP and what the shared folder MORE holds. An empty one isn't asked for."""
+    import importlib.util
+    if more: os.environ["HIVE_PART_MODELS"] = more
+    s = importlib.util.spec_from_file_location("cad", Path(__file__).resolve().with_name("cad.py")); cad = importlib.util.module_from_spec(s); s.loader.exec_module(cad); r = {}
+    if board: r["board"] = pack(cad.S.text(board))
+    if top: files, cut = walk(Path(top)); r["shelf"] = {k: str(v) for k, v in files.items()}, cut
+    if more: cad._spare(); r["spare"] = cad.B.pack_spare(cad.SPARE)
+    Path(out).write_text(json.dumps(r))
+
+
+if __name__ == "__main__": main(*sys.argv[1:5])

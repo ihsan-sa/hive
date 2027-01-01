@@ -2,7 +2,7 @@
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("ko-KR");
 const SELF = {
   // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
-  "Circuit board": "회로 기판", "Your experience": "사용자의 경험", "Who decides": "결정하는 사람", "Where it ships": "배송지", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "다음은 더 어려운 부분이라, 더 느리지만 꼼꼼한 AI로 바꿉니다.", "The next part is simpler, so I'm switching to a faster AI for it.": "다음은 더 쉬운 부분이라, 더 빠른 AI로 바꿉니다.", "I'm switching to another AI for the next part.": "다음 부분은 다른 AI로 바꿔 진행합니다.",
+  "Circuit board": "회로 기판", "Your experience": "사용자의 경험", "Who decides": "결정하는 사람", "Where it ships": "배송지", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "다음은 더 어려운 부분이라, 더 느리지만 꼼꼼한 AI로 바꿉니다.", "The next part is simpler, so I'm switching to a faster AI for it.": "다음은 더 쉬운 부분이라, 더 빠른 AI로 바꿉니다.", "The last tries here didn't do everything that was asked, so a slower, more careful AI takes over.": "여기서 최근 시도들이 요청한 일을 다 해내지 못해, 더 느리지만 꼼꼼한 AI가 이어받습니다.", "I'm switching to another AI for the next part.": "다음 부분은 다른 AI로 바꿔 진행합니다.",
   // a build guide (preview/guide.js)
   "Guide": "가이드",
   "Top": "위", "Front": "앞", "Below": "아래", "Left": "왼쪽", "Right": "오른쪽", "Rear": "뒤",

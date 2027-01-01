@@ -2,7 +2,7 @@
 const N = n => Number(n.replace(/,/g, "")).toLocaleString("id-ID");
 const SELF = {
   // simple view: a saved answer, a switch to another model, a board by its own name (core/model.js, preview/project.js)
-  "Circuit board": "Papan sirkuit", "Your experience": "Pengalaman Anda", "Who decides": "Siapa yang memutuskan", "Where it ships": "Tujuan pengiriman", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "Bagian berikutnya lebih sulit, jadi saya beralih ke AI yang lebih lambat dan lebih teliti.", "The next part is simpler, so I'm switching to a faster AI for it.": "Bagian berikutnya lebih mudah, jadi saya beralih ke AI yang lebih cepat.", "I'm switching to another AI for the next part.": "Saya beralih ke AI lain untuk bagian berikutnya.",
+  "Circuit board": "Papan sirkuit", "Your experience": "Pengalaman Anda", "Who decides": "Siapa yang memutuskan", "Where it ships": "Tujuan pengiriman", "A harder part comes next, so I'm switching to a slower, more careful AI for it.": "Bagian berikutnya lebih sulit, jadi saya beralih ke AI yang lebih lambat dan lebih teliti.", "The next part is simpler, so I'm switching to a faster AI for it.": "Bagian berikutnya lebih mudah, jadi saya beralih ke AI yang lebih cepat.", "The last tries here didn't do everything that was asked, so a slower, more careful AI takes over.": "Upaya terakhir di sini belum mengerjakan semua yang diminta, jadi AI yang lebih lambat dan lebih teliti mengambil alih.", "I'm switching to another AI for the next part.": "Saya beralih ke AI lain untuk bagian berikutnya.",
   // a build guide (preview/guide.js)
   "Guide": "Panduan",
   "Top": "Atas", "Front": "Depan", "Below": "Bawah", "Left": "Kiri", "Right": "Kanan", "Rear": "Belakang",

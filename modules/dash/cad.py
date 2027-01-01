@@ -108,7 +108,7 @@ def _sha(files):
     for f in files:
         shared = f.is_relative_to(SPARE); h.update(os.path.relpath(f, SPARE if shared else files[0].parent).encode("utf-8", "surrogateescape")); h.update(b"\0")
         with S.src(f, SPARE if shared else None) as s:
-            for b in iter(lambda: s.read(1 << 20), b""): h.update(b)
+            for b in iter(lambda: s.read(1 << 24), b""): h.update(b)
     return h.hexdigest()[:24]
 
 
@@ -226,10 +226,12 @@ def cache_file(sha, name):
     """A cached drawing (an SVG, a 3D model.glb, a board face's .webp or a chip's shapes.bin), or None: sha is the hash an index gave, name one of the files it lists."""
     if not re.fullmatch(r"[0-9a-f]{24}", sha or "") or not re.fullmatch(r"[A-Za-z0-9_.-]+\.(svg|glb|bin|webp)", name or ""): return None
     f = CACHE / sha / name
+    if name == FIRST and not f.is_file(): f = f.with_name("model.glb")   # the whole board came in since the page was told of this one
     if not f.is_file() and name.endswith(".ink.svg"): _ink(f.with_name(name[:-8] + ".svg"), f)
     return f if f.is_file() and not f.is_symlink() else None   # a job can leave a link there: it leads nowhere
 
 
+FIRST = "first.glb"   # a board without its copper, there while that is drawn (glb_first)
 PACK_FROM = 1 << 20   # bytes: a smaller model packs in a few ms each time
 def packed_model(f, read):
     """(the 3D model F gzipped, what to call once it is sent) for a browser, or None when F isn't a big model. A 100G card is 72 MB and took 1.3 s to
@@ -240,6 +242,7 @@ def packed_model(f, read):
         if z.stat().st_mtime_ns >= f.stat().st_mtime_ns: return read(z), lambda: None
     except OSError: pass
     b = gzip.compress(read(f), 1)
+    if f.name == FIRST: return b, lambda: None   # gone in seconds
     def keep():
         t = z.with_name(f".{z.name}.{os.getpid()}-{threading.get_ident()}")
         try:
@@ -558,6 +561,20 @@ def _draw_layers(board, out, names, job):
     return _run(["pcb", "export", "svg", "--mode-multi", "-l", ",".join(names), "--page-size-mode", "1", "--exclude-drawing-sheet", "--drill-shape-opt", "0", "-o", str(out), str(board)], out)
 
 
+def _index(words):
+    """(the names of all the layers of the board whose text is WORDS, its pcb_index). A big board is read by a program of its own: in the page's process a 20 MB one took 300 MB,
+    which pushed the rest of it into swap, and every other answer waited seconds while that came back."""
+    if len(words) > SMALL:
+        try:
+            with _ram("hive-index-") as d:
+                board, out = Path(d) / "board", Path(d) / "index.json"; board.write_text(words, encoding="utf-8")
+                if not _job([sys.executable, "-I", __file__, "index", str(board), str(out)], 60, Path(d)).returncode: names, idx = json.loads(S.text(out, root=d)); return names, idx
+        except (TooBig, subprocess.SubprocessError, ValueError, TypeError, OSError): pass   # read here, then
+    root = sexpr(words)
+    if not root or root[0] != "kicad_pcb": raise ValueError("this isn't a KiCad board")
+    return [n for _, n, _ in _pcb_layers(root)], pcb_index(root)
+
+
 def _pcb(f):
     if f.stat().st_size > MAX_FILE: raise ValueError("the board file is too big to show")
     pro = _siblings(f, ".kicad_pro")
@@ -567,7 +584,7 @@ def _pcb(f):
         if ix.is_file():
             os.utime(d); idx = json.loads(S.text(ix))
             if idx.get("iv") == INDEX: return idx
-            fresh = pcb_index(sexpr(S.text(f))); b, e = idx["box"], fresh["edge"]   # kept by an older reader of the file: its drawings are still good if the whole board is in them
+            fresh = _index(S.text(f))[1]; b, e = idx["box"], fresh["edge"]   # kept by an older reader of the file: its drawings are still good if the whole board is in them
             if b[0] <= e[0] and b[1] <= e[1] and b[0] + b[2] >= e[2] and b[1] + b[3] >= e[3]:
                 idx.update(fresh); _new(ix, json.dumps(idx, separators=(",", ":"))); return idx
         words = S.text(f); _look(f)
@@ -576,12 +593,10 @@ def _pcb(f):
             head = _LAYERS.search(words) if words.startswith("(kicad_pcb") else None   # the layers are named near the top: KiCad draws while the rest is read here
             names = [n for _, n, _ in _pcb_layers(["", sexpr(head[0])])] if head else []; job = getattr(AHEAD, "job", None)
             early = side.submit(_draw_layers, board, out, names, job) if names else None
-            root = sexpr(words)
-            if not root or root[0] != "kicad_pcb": raise ValueError("this isn't a KiCad board")
-            idx = pcb_index(root)
+            whole, idx = _index(words)
             x0, y0, x1, y1 = idx["edge"]; m = max(1.0, 0.04 * max(x1 - x0, y1 - y0))
             box = (r4(x0 - m), r4(y0 - m), r4(x1 - x0 + 2 * m), r4(y1 - y0 + 2 * m))
-            p = early.result() if early else None; whole = [n for _, n, _ in _pcb_layers(root)]
+            p = early.result() if early else None
             if names != whole: p = side.submit(_draw_layers, board, out, whole, job).result()
             made = {}
             for line in p.stdout.splitlines():
@@ -952,7 +967,7 @@ def _kelvin(g, tmp):
 
 def _kelvin_in(g, tmp, work):
     try:
-        p = _job([sys.executable, "-I", str(KELVINGLB), str(g), str(tmp), "--kicad", kicad_cli(), "--kelvin", str(KELVIN), "--keep", str(CACHE / "parts"), "--work", str(work)], 300, tmp.parent)
+        p = _job([sys.executable, "-I", str(KELVINGLB), str(g), str(tmp), "--kicad", kicad_cli(), "--kelvin", str(KELVIN), "--keep", str(CACHE / "parts"), "--work", str(work), "--first", str(tmp.with_name(FIRST))], 300, tmp.parent)
         if p.returncode == 0 and S.ok(tmp, tmp.parent): r = json.loads(p.stdout.strip().splitlines()[-1]); return {"missing": r["missing"], "missing_n": r["missing_n"], "by": "kelvin"}
     except (TooBig, subprocess.SubprocessError, ValueError, LookupError, OSError): pass
     tmp.unlink(missing_ok=True)
@@ -985,7 +1000,7 @@ def _glb_out(f, sha, make):
             if not getattr(AHEAD, "job", None): _new(d / "toobig", JOB_MEM)   # drawn ahead it had less memory: that says nothing about a real open
             raise RuntimeError(TOO_BIG)   # remembered: not tried again on each open
         if not S.ok(tmp, d) or tmp.stat().st_size < 20: raise RuntimeError("no 3D model came out" + (": " + info.get("err", "") if info.get("err") else ""))
-        tmp.rename(out)
+        tmp.rename(out); (d / FIRST).unlink(missing_ok=True)
         r = {"v": VERSION, "kind": "model3d", "key": sha, "f": out.name, "name": f.name, "size": out.stat().st_size, **{k: v for k, v in info.items() if k != "err"}}
         _new(meta, json.dumps(r)); return r
 
@@ -1034,11 +1049,10 @@ def _missing_models(out):
     return sorted(files), len(refs) or len(files)
 
 
-OWN_MODEL = re.compile(r'\(model\s+"?\$[{(]KIPRJMOD[)}]/([^"\s)]+)')
 def _own_models(f):
     """The 3D models a board names by a path from its own folder, as far as they are there: a new one is a new drawing. For a WRL that isn't there, the STEP at its place (pcbbody.py near)."""
     out = set(); f = Path(f).resolve(); top = next((d for d in f.parents if (d / ".git").exists() or re.fullmatch(r"rev-[0-9a-f]{24}", d.name)), f.parent.parent)   # its repo, or the past revision written out
-    for p in _by_stat(_NAMED, f, lambda p: set(OWN_MODEL.findall(S.text(p)))):
+    for p in _by_stat(_NAMED, f, lambda p: _says(p)[1]):
         q = Path(os.path.normpath(f.parent / p))
         if S.waits(q): raise ValueError(f"the 3D model {q.name} is not a plain file, so this board isn't drawn")
         x = B.file(str(q), f, f.parent)
@@ -1046,13 +1060,15 @@ def _own_models(f):
     return sorted(out)[:400]
 
 
-_NEEDS, _NAMED, _SHAS, _BLOCKS = {}, {}, {}, {}   # {board: ...}
-def _by_stat(kept, of, make):
+_SAYS, _NEEDS, _NAMED, _SHAS, _BLOCKS = {}, {}, {}, {}, {}   # {board: ...}
+def _stats(fs): return [(str(p), s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_ino) for p in fs for s in [p.stat()]]
+def _known(kept, f): return kept.get(f, (0,))[0] == _stats([f])
+def _by_stat(kept, of, make, most=1000):
     """MAKE(OF), kept until a file of OF (one, or a list) is saved again: a page asks for a board's key at every look, and a card with its models is 100 MB to read."""
-    fs = of if isinstance(of, list) else [of]; now = [(str(p), s.st_size, s.st_mtime_ns, s.st_ctime_ns, s.st_ino) for p in fs for s in [p.stat()]]; had = kept.get(fs[0])
+    fs = of if isinstance(of, list) else [of]; now = _stats(fs); had = kept.get(fs[0])
     if had and had[0] == now: return had[1]
     r = make(of)
-    if len(kept) > 1000: kept.clear()
+    if len(kept) > most: kept.clear()
     kept[fs[0]] = now, r; return r
 
 
@@ -1068,13 +1084,42 @@ def _shelves(f):
     return models, top, ok
 
 
+def _says(f):
+    """What the board F says of its parts: (the mark of its text, the names of its own models, its parts and where each stands). Kept for the last few boards."""
+    def read(p): t = S.text(p); return B.mark(t), set(B.OWN_MODEL.findall(t)), list(B.parts(t))
+    return _by_stat(_SAYS, f, read, 8)
+
+
+SMALL = 1 << 20   # bytes: a board up to this size is read quicker here than a program starts
+def _ahead(f, top):
+    """Has a program of its own read the board F, and look for the models under TOP, and through the shared folder, as far as that isn't known. In the page's own process every file looked at waits its turn
+    with whatever else the page is doing: with two boards being read, half a second of this took four. What the program can't do is done here, by whoever asks for it."""
+    with _lock(f"read {f}"):
+        want = f.stat().st_size > SMALL and not _known(_NEEDS, f) and S.ok(f); look, more = B.shelf_old(top), B.spare_old(SPARE)
+        if not (want or look or more): return
+        try:
+            with _ram("hive-read-") as d:
+                def read(_):
+                    out, copy = Path(d) / "read.json", Path(d) / "board"
+                    if want: copy.write_bytes(S.data(f))   # opened here, where the rights to it are checked: the program knows none
+                    p = _job([sys.executable, "-I", B.__file__, str(out), str(copy) if want else "", str(top) if look else "", str(SPARE) if more else ""], 60, Path(d))
+                    if p.returncode: raise ValueError(p.stderr[-200:])
+                    r = json.loads(S.text(out, root=d))
+                    if look: files, cut = r["shelf"]; B.shelve(top, {k: Path(v) for k, v in files.items()}, cut)
+                    if more: B.keep_spare(SPARE, r["spare"])
+                    return B.unpack(r["board"]) if want else None
+                if not want: return read(f)
+                _by_stat(_SAYS, f, read, 8); _by_stat(_NEEDS, f, lambda p: B.needs(_says(p)[2]))
+        except (TooBig, subprocess.SubprocessError, ValueError, LookupError, TypeError, OSError): pass
+
+
 def _spare(): return B.spare(SPARE, lambda p: p.suffix.lower() in (*MODEL3D, ".wrz") and S.ok(p, SPARE) and p.stat().st_size <= MAX_FILE)
 
 
 def _glb_sha(f):
     """The hash a board's 3D file is kept under: the board, its project and the part models it brings along, and those it borrows (pcbbody.py)."""
-    f = Path(f); pro = _siblings(f, ".kicad_pro"); models, top, ok = _shelves(f)
-    fill, more, put = B.stands(_by_stat(_NEEDS, f, lambda p: B.needs(S.text(p))), f.resolve(), models, top, ok, _spare())
+    f = Path(f); pro = _siblings(f, ".kicad_pro"); models, top, ok = _shelves(f); _ahead(f, top)
+    fill, more, put = B.stands(_by_stat(_NEEDS, f, lambda p: B.needs(_says(p)[2])), f.resolve(), models, top, ok, _spare())
     files = [f] + ([pro] if pro else []) + _own_models(f); files += [p for p in sorted(more) if p not in files]
     sha = _by_stat(_SHAS, files, _sha); key = lambda how: hashlib.sha256((sha + how + (":drawn2" if fill else "") + "\n".join(put)).encode()).hexdigest()[:24]
     kicad = key(":glb5box" if S.sandboxed() else ":glb5")
@@ -1087,7 +1132,7 @@ def _filled(f, d):
     w = d / "drawn"
     if w.is_symlink(): w.unlink()
     shutil.rmtree(w, ignore_errors=True); w.mkdir()
-    try: r = B.fill(S.text(f), f.resolve(), *_shelves(f), w, _READ, _spare())
+    try: t = S.text(f); m, _, read = _says(f); r = B.fill(t, f.resolve(), *_shelves(f), w, _READ, _spare(), read if B.mark(t) == m else None)   # saved in between: read anew
     except (ValueError, IndexError, TypeError, RecursionError, OSError): r = None   # a board this can't read is still one for KiCad
     if not r: shutil.rmtree(w, ignore_errors=True)
     return r or (f, 0)
@@ -1107,8 +1152,28 @@ def pcb_glb(f):
                   "--force", "-o", str(tmp), str(g)], tmp.parent, timeout=420)
         missing, n = _missing_models(p.stdout + p.stderr)
         return {"missing": missing[:40], "missing_n": n, "blocks": blocks, **_merge_prims(tmp)} if p.returncode == 0 else {"err": (p.stderr or p.stdout).strip()[-300:]}
-    r = {**_glb_out(f, sha, make), "ray": ray_here()}; own = _by_stat(_BLOCKS, f, lambda p: B.own_blocks(S.text(p)))
+    r = {**_glb_out(f, sha, make), "ray": ray_here()}; own = _by_stat(_BLOCKS, f, lambda p: B.own_blocks(_says(p)[2]))
     return {**r, "blocks": r.get("blocks", 0) + B.plain(own, f.resolve(), *_shelves(f), _spare())} if own else r   # counted here and not kept with the drawing, so a board drawn before says it too
+
+
+def glb_first(f):
+    """The board F in 3D as soon as there is something to see: whole when it is made already or comes in quickly, else without its copper, marked older and part, while pcb_glb draws on.
+    The whole one is what the page asks for next. Its error comes then too, over what there is to see."""
+    f = Path(f)
+    if f.stat().st_size > MAX_FILE or not _quick() or model_kept(sha := _glb_sha(f)): return pcb_glb(f)
+    got, there = [], threading.Event(); d = CACHE / sha
+    def draw():
+        try: got.append((pcb_glb(f), None))
+        except Exception as e: got.append((None, e))
+        finally: there.set()
+    threading.Thread(target=draw, daemon=True).start()
+    while not there.wait(.05):
+        try:
+            if S.ok(p := d / FIRST, d): return {"v": VERSION, "kind": "model3d", "key": sha, "f": FIRST, "name": f.name, "size": p.stat().st_size, "ray": False, "older": True, "part": True}
+        except OSError: pass   # the whole one took its place just now
+    r, e = got[0]
+    if e: raise e
+    return r
 
 
 def glb_last(f, ref, g=None):
@@ -1339,7 +1404,9 @@ def prune(keep_days=30, max_mb=2000):
         except OSError: pass
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and sys.argv[1] == "index":   # for _index: cad.py index BOARD OUT
+    SMALL = math.inf; Path(sys.argv[3]).write_text(json.dumps(_index(S.text(sys.argv[2])), separators=(",", ":")))
+elif __name__ == "__main__":
     import sys, time
     t = time.time()
     a = sys.argv[1]

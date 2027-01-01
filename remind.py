@@ -743,7 +743,13 @@ def post_lost(o, run=subprocess.run):
     once([sys.executable, "-I", str(CORE / "hive"), "post", "--as", "remind", "--to", o["name"], "--thread=" + o["thread"]], text, env, run)
 
 
-def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=post_lost, booted=None, there=pid_alive):
+def end_noticed(j):
+    """The job's own end notice is on the board since it started: its wrapper posted it and was killed before it took its file away
+    (12-24..12-31: 19 or more of 47 "Something killed" notices came a minute after the job's own notice, hive-meta)."""
+    return bool(j.get("cmd")) and bool(posted(0, f"heavy: `{j['cmd']}`\nfinished rc", j["thread"], j["name"], since=j["mtime"] - 5))
+
+
+def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=post_lost, booted=None, there=pid_alive, noticed=end_noticed):
     """Tell agents about heavy jobs a machine restart killed. The wrapper that posts "finished rc N" dies with the job, so an agent that had
     ended its run on Waiting: was never woken: after the hard reset of 2026-12-20 19:32, six agents were waiting on jobs that were gone.
     Each tick keeps the list of wrappers seen alive; the first tick of a new boot posts once per agent and thread about those now gone. A
@@ -771,6 +777,9 @@ def lost_jobs(d=None, store=None, boot=None, now=None, alive=job_alive, post=pos
             # started after the last tick (before the restart, when there was one): not on the list, but its file's time says so
             if j["file"] in told or j in up or not ((j["file"], j["start"]) in seen or st["ts"] - 5 <= j["mtime"] and (killed or j["mtime"] < booted)): continue
             if not on_disk(j["file"]): continue   # it ended by itself since live_jobs looked: a wrapper removes its file before it exits
+            if noticed(j):   # the agent has the job's own notice already
+                for p in on_disk(j["file"]): p.unlink(missing_ok=True)
+                continue
             # started since that tick: its call was open less than a minute ago, when the wrapper wrote it down
             open_ = j["file"] in incall or j["shell"] and (j["file"], j["start"]) not in seen
             run = j["run"] if killed and open_ and not there(*j["shell"]) and there(*j["run"]) else []
@@ -825,12 +834,15 @@ def held_notices(nd, now, alive=job_alive, post=None):
             lock = nd / f"{bk}.loop"
             if bk in live or lock.exists() and not dead(lock.read_text().strip()): continue
             if not dt.timedelta(minutes=HELD_MIN) <= now - dt.datetime.fromtimestamp(max(f.stat().st_mtime for _, f in fs)) <= dt.timedelta(hours=HELD_MAX_H): continue
-            thread, name = bk.rsplit(".", 1); mine = nd / f"{bk}.done.{os.getpid()}"; lines = []
+            thread, name = bk.rsplit(".", 1); mine = nd / f"{bk}.done.{os.getpid()}"; lines = []; since = min(f.stat().st_mtime for _, f in fs) - 5
             for kind, f in fs:
                 os.replace(f, mine)
                 if kind == "done": lines += [l for l in mine.read_text(errors="replace").splitlines() if l.strip()]
                 mine.write_text("\n".join(lines) + "\n")   # every line claimed so far, so a kill here leaves them for the next tick
         except (OSError, ValueError): continue   # its own process took it first
+        if lines and all(k == "done" for k, _ in fs):   # a poster killed after its post was written: what is on the board is not sent again (case 28f)
+            lines = [l for l in lines if not posted(0, l, thread, name, since=since)]
+            if not lines: mine.unlink(missing_ok=True); continue
         text = "\n".join(lines) or "heavy: the last job of this batch has ended; the notices above are all of it."
         try: (post or post_held)(thread, name, text); out.append((name, thread)); mine.unlink(missing_ok=True)
         except (SystemExit, subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
@@ -846,18 +858,23 @@ def post_held(thread, name, text):
     once([sys.executable, "-I", str(CORE / "hive"), "post", "--thread=" + thread], text + (f" @{who}" if who else ""), env)
 
 
-def posted(offset, text, thread="", who=""):
+def posted(offset, text, thread="", who="", since=None):
     """The id of (else False) a post by who in thread with every line of text was written to the board after byte `offset`: hive post can write it and still
-    fail. Another agent's job can end with the very same line, so the sender and the thread count too."""
+    fail. Another agent's job can end with the very same line, so the sender and the thread count too. With `since` (epoch seconds) the board's
+    last 2 MB are read and only posts from that time on count: for a caller that knows when, not where."""
     want = [l.strip() for l in text.splitlines() if l.strip()]
     try:
         with BOARD.open("rb") as f:
-            f.seek(0, 2); f.seek(min(offset, f.tell()) if offset <= f.tell() else max(0, f.tell() - 200_000)); rows = f.read().splitlines()
+            f.seek(0, 2); f.seek(max(0, f.tell() - 2_000_000) if since is not None else min(offset, f.tell()) if offset <= f.tell() else max(0, f.tell() - 200_000)); rows = f.read().splitlines()
     except OSError: return False
     for r in rows:
         try: r = json.loads(r); t = str(r.get("text", ""))
         except (ValueError, AttributeError): continue
         if thread and r.get("thread") != thread or who and r.get("from") != who: continue
+        if since is not None:
+            try:
+                if dt.datetime.fromisoformat(str(r.get("at"))).timestamp() < since: continue
+            except (ValueError, TypeError): continue
         if want and all(l in t for l in want): return r.get("id") or True
     return False
 
@@ -989,6 +1006,7 @@ def main(argv):
               + (f"\nheld until now, finished with no error:\n{held_text(held)}" if held else ""), flush=True)
         settle(files, True)
     elif a[:1] == ["posted"] and len(a) == 4:   # for `heavy`: is the text on stdin on the board after byte N, in this thread, from this agent?
+        if a[1][:1] == "@" and a[1][1:].isdigit(): return 0 if posted(0, sys.stdin.read(), a[2], a[3], since=int(a[1][1:])) else 1   # @EPOCH: since then
         return 0 if a[1].isdigit() and posted(int(a[1]), sys.stdin.read(), a[2], a[3]) else 1
     elif a[:1] == ["tick"]:
         # One at a time: the starter can tick while the timer does, and two at once told an agent twice about the same killed job

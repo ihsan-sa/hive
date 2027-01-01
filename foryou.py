@@ -215,6 +215,25 @@ def card_no(text):
     else: return None
     return f"hive post: nothing posted. The person would press Approve and the card would refuse the line: {no}. Change the line and post again."
 
+# A step the person does by hand, answered with a word that shows nothing: "done" with the setting unsaved (122700221caf), an Approve line that says a login is
+# placed when the file was never saved (122620121e48). 4 of the week's 6 answers after which the thing still wasn't done were a hand step left undone (rsi-lab, 12-31).
+SAY_DONE = re.compile(r"\b(?:say|write|reply|post|type|answer|send|comment)(?: back| here| me| with| just)*[ :]+[*_]*[\"\u201c'`]?done\b(?![:\w-])[\"\u201d'`]?", re.I)
+SEEN = re.compile(r"\b(?:you(?:'|\u2019)?(?:ll| will| should)(?: now| then)? see|should(?: now| then)? (?:say|show|read)|(?:it|page|screen|list|line|window|app|row|terminal)(?: now| then)? (?:says|shows|reads)|(?:when|once) (?:it|the \w+) (?:says|shows|reads))\b", re.I)
+STEP_CLAIM = re.compile(r"^yes:\s*(?:the|my|a|i(?:'|\u2019)?ve|i have)\b[^;.,:]{0,80}?\b(?:(?:is|are|has been|have been)(?: now| already)? (?:placed|saved|set|added|created|installed|in place|uploaded|registered|signed in|plugged in)|(?:'ve|\u2019ve|have) (?:placed|saved|set|added|created|installed|uploaded|registered))\b", re.I)
+
+def unseen_step(text):
+    """What `hive post` says in place of posting an ask whose answer can't show that the person's own step worked; None when it is fine."""
+    text = str(text or "")
+    if not lines(text) and not re.search(r"(?<![\w`])@person\b", text) and not re.search(r"^Waiting: your\b", text, re.M): return None
+    claim = next((m.group(1) for m in ASKED.finditer(text) if STEP_CLAIM.search(m.group(1))), None)
+    if claim: return (f"hive post: nothing posted. The line `{claim[:80]}...` says a step of theirs is already done, and the Approve button can be pressed when it isn't. "
+                      "Ask for the step first, on its own. Check it (or have rootwarden check it), then post an Approve line that names only the action. If you have checked that the step is done, leave the claim out of the line.")
+    said = "\n".join(l for l in FENCE.sub(" ", text).splitlines() if not l.lstrip().startswith(">"))
+    m = SAY_DONE.search(said)
+    if not m or SEEN.search(said): return None
+    return (f"hive post: nothing posted. \"{m.group(0)}\" can come back with the step not saved, and then they have to do it again. Say what they should see when it worked (\"you should see only Google ticked after you reload\"), "
+            "and ask them to reply with that. If you or rootwarden can do the step from an id or a value they paste, ask for that instead. One step per ask. If there is truly nothing to see, add --as-written.")
+
 def why(kinds):
     """One plain sentence per flag kind."""
     return " ".join(WHY[k] for k in kinds if k in WHY)
@@ -233,7 +252,7 @@ def warning(text):
 def refusal(text):
     """What `hive post` says in place of posting, when a For you line has a flag; None when none has. Shown after the post had landed, the warning was
     answered with a second post: 5 of 9 For you re-asks within 2 min followed it (p-foryou-week.md, 2026-12-02). `--as-written` posts the line unchanged."""
-    if (no := card_no(text)): return no
+    if (no := card_no(text) or unseen_step(text)): return no
     if not any(flags(l) or PR_STEP.search(l) for l in lines(text)): return None   # a PR step too: shown after landing, a9c44 found the token 2 min later but the person had already asked how (12011330060f, 2026-12-01)
     return (warning(text).replace("hive post: posted. ", "hive post: nothing posted. ", 1).replace("it goes on the person's card as written", "it would go on the person's card as written", 1)
             + " Rewrite the line and post again, or add --as-written to post it unchanged.")

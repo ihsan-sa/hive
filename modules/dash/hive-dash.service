@@ -6,7 +6,10 @@ Description=Hive web app (module dash, loopback only)
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # glibc gives each thread its own 64 MB heap arena; the dash runs ~40 threads and held 24 arenas, most of 1.8 GB (2026-11-25, 28 OOM kills). Two arenas keep it lean.
 Environment=MALLOC_ARENA_MAX=2
-ExecStart=/usr/bin/python3 -I %h/modules/dash/dash.py serve
+# Python's own allocator gives back a 1 MB block only when all of it is free: at rest the dash held 576 MB with it, 368 with malloc (2026-12-31, same load).
+# -I would make Python ignore PYTHONMALLOC. The other two keep what -I gave: no script folder and no user site on the path. serve() drops all three, so its children never see them.
+Environment=PYTHONMALLOC=malloc PYTHONSAFEPATH=1 PYTHONNOUSERSITE=1
+ExecStart=/usr/bin/python3 %h/modules/dash/dash.py serve
 Restart=always
 MemoryMax=2G
 # Never in the way of the hive: last in line for CPU and disk, and a hard ceiling.

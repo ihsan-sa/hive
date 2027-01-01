@@ -15,7 +15,7 @@ After a good one, selfcheck() looks over the setup at no model cost and starts a
 Modules added from git update here too (modules_update): to the newest tag v<N>.<M>.<P> on their own origin that the module key (principal hive-module in release_signers, which can't sign a release of the Hive) signed for that module, under the same settings. No module code runs to do it.
 A module with local edits or commits, or in use, is left alone; one whose services don't come back goes back to what it ran and skips that release.
 """
-import argparse, calendar, fcntl, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import argparse, calendar, fcntl, json, os, pwd, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from pathlib import Path, PurePath
 
 HOME = Path.home(); CORE = Path(__file__).resolve().parent; STATE = HOME / ".hive"; STATE_F = STATE / "update.json"; NOW = STATE / "update-now"  # NOW: the app's Update now, for the --auto run it starts
@@ -122,6 +122,23 @@ def app_version(st, now=None):
     except (OSError, ValueError, AttributeError): pass
     save(st)
     return st.get("app")
+
+KEEP = Path("/etc/hive-keep")  # get.ps1 leaves it: Windows starts this Hive again when WSL stops
+def keep_note(st, now=None):
+    """Tells the owner of a Windows Hive put in before that, once, to run the install line again: this updater runs inside WSL and can't change Windows' side.
+    Without it a Hive stays off after WSL stops until the next sign-in to Windows (hive-gtm funnel_gaps 2026-12-31). Only a Hive get.ps1 made
+    (~/.hive-host): in someone's own WSL Linux the line would make a second Hive. Not in an install's first day: the mark comes at its end."""
+    if st.get("keep_told") or KEEP.exists(): return
+    f = HOME / ".hive-host"
+    try:
+        if f.read_text()[:16].strip() != "windows" or (time.time() if now is None else now) - f.stat().st_mtime < 86400: return
+        user = pwd.getpwuid(os.getuid()).pw_name
+        st["keep_told"] = True; save(st)  # first, so a full disk can't make it say this every 5 minutes
+    except (OSError, KeyError): st.pop("keep_told", None); return
+    which = "" if user == "hive" else f"$env:HIVE_USER = '{user}'; "
+    say("Run the install line once more, so this Hive comes back by itself after Windows stops WSL, the part of Windows it runs in. A WSL update does that, for one. "
+        "Now the Hive then stays off until you next sign in to Windows or click its icon.\n\nOpen PowerShell and paste:\n\n"
+        f"```\n{which}irm {SITE.rstrip('/')}/install.ps1 | iex\n```\n\nIt keeps your projects, chats and settings. An update can't do this, because the Hive can't change anything in Windows. I won't ask again.", person=True)
 
 def tags():
     out = git("ls-remote", "--tags", "--refs", "origin", f"v{MAJOR}.*", timeout=60)
@@ -729,6 +746,7 @@ def main():
     off = a.auto and not asked and config().get("auto_update", True) is False
     if not a.check and not off: claude_update(st)
     app_version(st)  # even with auto_update off: an old desktop app is told about either way
+    if not a.check: keep_note(st)
     try: update_core(a, st, asked, off, went)
     finally:  # after the Hive's own update, which may bring a new signing key; whatever became of it
         if not a.check and not off: modules_update(hand=asked or not a.auto)

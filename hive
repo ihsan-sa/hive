@@ -1269,7 +1269,9 @@ def cmd_verify(a):
         r = subprocess.run([VERIFY_POST, a.id], capture_output=True, text=True, timeout=20)
         print(r.stdout.strip() or r.stderr.strip()); sys.exit(r.returncode)
     if not signed():print("hive verify: core/signed.py is missing", file=sys.stderr); sys.exit(2)
-    if _signed.shell_posted(p): print(f"{a.id} from person: ✓ posted from the root-run word shell (root's log has this id and text)"); sys.exit(0)
+    logged = _signed.shell_posted(p)
+    if _signed.drafted(p): print(f"{a.id} from person: sent from the root-run word shell, but root marked it drafted (some of its text came from the dash): not the person's word"); sys.exit(1)
+    if logged: print(f"{a.id} from person: ✓ posted from the root-run word shell (root's log has this id and text)"); sys.exit(0)
     r = _signed.check(p, _nonces)
     print(f"{a.id} from {p.get('from')}: " + (_signed.line(r, p) or "unsigned: a claim, nothing shows who wrote it"))
     if r.get("words") is not None: print("signed words: " + r["words"])
@@ -1285,6 +1287,7 @@ def tag_hit(want, tags):
     tags = [str(t).lower() for t in tags or []]
     return want in tags if ":" in want else any(t.split(":", 1)[-1] == want for t in tags)
 
+FAR = 200   # K263: of 53 lists read by hand, 30 of 41 had what the agent wanted when one post held the words within 200 characters, 3 of 12 when none did; a1b4c's 20 lists from K251: 7 of 10, then 1 of 7
 NEAR_MAX = 5   # K251: agents pipe a search through `tail -5`, which cut the best rows off a list of 8 in 12 of 64; no post below place 5 was ever used
 FILLER = set("a an and are as at be by can for from has have i in is it its of on or that the this to was were will with".split())
 def near_posts(words, ok):
@@ -1331,8 +1334,10 @@ def cmd_search(a):
         print(f"No post has that exact phrase. {len(rows)} ha{'s' if len(rows) == 1 else 've'} all its words" + (f"; the {NEAR_MAX} where they stand closest together" if len(rows) > NEAR_MAX else "") + (", the closest first and again last:" if len(rows) > 2 else ":"))
         for _, p, said in rows[:NEAR_MAX] + (rows[:1] if len(rows) > 2 else []):   # K258: the closest one prints again at the end, since `tail -3` and `tail -4` cut it off in 5 of 59 lists and `head -3` needs it on top
             print(f"[{p.get('id')}] {at_z(p.get('at'))} {p.get('from')} (thread {p.get('thread')})  {said}")
+        far = rows[0][0] > FAR and not (want or a.thread or a.from_ or a.to or a.since)
+        if far: print(f"No post has these words close together, so these may be off the point. Ranked by meaning, pages too: kb find {shlex.join(loose)}")
         try:   # K251 reads whether agents open what this list shows (projects/hive-meta/k250/k251-read.py)
-            with open(STATE / "search-near.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "sid": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "ids": [p.get("id") for _, p, _ in rows[:NEAR_MAX]]}) + "\n")
+            with open(STATE / "search-near.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "sid": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "ids": [p.get("id") for _, p, _ in rows[:NEAR_MAX]], "span": rows[0][0], "hint": bool(far)}) + "\n")
         except OSError: pass
         return
     print("Nothing matches. (Searches the whole board; try fewer or shorter words.)", file=sys.stderr)
@@ -1341,12 +1346,14 @@ YES_NO = re.compile(r"\s*(yes|no|approve[d]?|den(?:y|ied))\s*[.!]?\s*", re.I)
 def approval_settle(f, r):
     """A pending request whose ask post has the person's signed Yes or No under it is settled by that answer (the person, thread 11281131e5a7:
     "approve on a post just by replying ... chat and premade yes no boxes that send signed yes no"). Signed means root's word shell logged that exact post, or a key root
-    pinned signed the words. An unsigned "yes" settles nothing. The newest signed answer wins."""
+    pinned signed the words. An unsigned "yes" settles nothing, nor does one root marked drafted. The newest signed answer wins."""
     if r.get("state") != "pending" or not r.get("post") or not signed(): return r
     hit = None
     for p in posts():
         if p.get("reply_to") != r["post"] or p.get("from") != "person": continue
-        if _signed.shell_posted(p): words = str(p.get("text", ""))
+        logged = _signed.shell_posted(p)
+        if _signed.drafted(p): continue   # after shell_posted: root only adds rows, so a row that lands between the two reads can't slip by
+        if logged: words = str(p.get("text", ""))
         else:
             c = _signed.check(p, _nonces)
             if c.get("state") != "pinned": continue
@@ -1964,6 +1971,16 @@ def module_links(d):
         out += [(Path(l).expanduser() / "skills" / Path(s).parent.name, (d / s).parent) for l in logins]
     return out
 
+def module_helper_pages():
+    """Link the helper pages the modules here name, and take away the ones that left with their module (helperpages.py)."""
+    try: conf = json.loads((CORE / "config.json").read_text())
+    except (OSError, ValueError): conf = {}
+    if not (CORE / "helperpages.py").exists(): return
+    sys.path.insert(0, str(CORE)); import helperpages
+    try: said = helperpages.sync(conf.get("logins") or ["~/.claude"], MODULES, conf.get("helper_pages") is not False)
+    except OSError as e: said = [f"note: the modules' helper pages weren't linked: {e}"]
+    for l in said: print(l)
+
 def module_stop_units(d):
     """Stop and disable the services and timers a module installed, and take away their unit files and drop-ins. Only this module's: a link into its folder, in a Hive inside someone's account (units are written out there) a file of that name, or one install.sh marked as written out (no /usr/bin/python3 on the machine)."""
     def ours(p):
@@ -2083,6 +2100,7 @@ def cmd_module(a):
             if d.is_symlink(): d.unlink()  # a store module: only the link goes, the shared copy stays
             else: shutil.rmtree(d)
             (STATE / "module-updates" / f"{n}.json").unlink(missing_ok=True); print(f"removed {n}")
+        module_helper_pages()
         return
     fresh = not d.exists()
     if fresh:
@@ -2132,6 +2150,7 @@ def cmd_module(a):
             print(f"note: a module can't provide {link.name}, so it wasn't linked"); continue
         link.unlink(missing_ok=True); link.symlink_to(target); print(f"linked {link} -> {target}")
         if link.parent == BIN and not os.access(target, os.X_OK): print(f"note: {target.name} isn't executable, so {link.name} will fail with Permission denied; the module should ship it as mode 755")
+    module_helper_pages()
     m = manifest(d)
     print(f"{name}: {m.get('description', '')[:300]}")
     for doc in m.get("provides", {}).get("procedures", []) or ["README.md"]: print(f"read first: {d / doc}")
@@ -3559,7 +3578,7 @@ sp.add_parser("import", help="hive import ZIP [--as NAME]: bring a project expor
 if sys.argv[1:2] in (["export"], ["import"]): os.execv(sys.executable, [sys.executable, "-I", str(Path(__file__).resolve().parent / "projmove.py")] + sys.argv[1:])
 sp.add_parser("shell", help="hive shell [NAME]: a terminal in this Hive's home as its user; with NAME, the Hive of that user on this machine (through sudo -iu NAME). On a Mac or Windows the Hive's command does the same from your own terminal")
 if sys.argv[1:2] == ["shell"]: cmd_shell(sys.argv[2:])
-sp.add_parser("skill", help="hive skill list | file NAME <<'X' (SKILL.md with description: and trigger: regex) | rm NAME | match CMD: learned skills, methods a run filed for a step that keeps failing across runs; a later run whose command matches the trigger is pointed at the skill (core/skills.py, projects/hive-meta/moving.md section 8)")
+sp.add_parser("skill", help="hive skill list | show NAME (the whole skill, to edit and file again) | file NAME <<'X' (description: and trigger: regex between --- lines, then the steps) | rm NAME | match CMD: learned skills, methods a run filed for a step that keeps failing across runs; a later run whose command matches the trigger is pointed at its steps, ~/kb/skills/NAME/STEPS.md, to read with cat; SKILL.md beside it is only a short note (core/skills.py, projects/hive-meta/moving.md section 8)")
 if sys.argv[1:2] == ["skill"]: os.execv(sys.executable, [sys.executable, "-I", str(CORE / "skills.py")] + sys.argv[2:])
 sp.add_parser("apps", help="hive apps | apps read: read from the apps the owner connected in their Claude account (Gmail, Google Drive, Google Calendar). Off until they turn it on for a chat, in the web app. `hive apps` says whether it's on here and what a read costs; `hive apps read` has a small read-only Claude answer the owner's own last message from them (core/apps.py)")
 if sys.argv[1:2] == ["apps"]:

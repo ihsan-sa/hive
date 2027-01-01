@@ -2060,7 +2060,7 @@ KILL_LOCK = threading.Lock()
 
 def proc_info(pid):
     """(state, parent pid, start time) of a process, None if it's gone. The start time tells it from a later one with its pid."""
-    try: f = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    try: f = Path(f"/proc/{pid}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()   # the kernel cuts a name at 15 bytes, within a letter too: one such program anywhere, and no run could be stopped
     except (OSError, IndexError): return None
     return f[0], int(f[1]), f[19]
 
@@ -4171,9 +4171,15 @@ class Steps:
         finally: self.busy = False
 
     def rester(self):
+        """Once a minute: let the rows go if nobody looks, and hand back what big answers left in the heap: with the rows at rest
+        nothing else did, and the dash held 1.2 GB, two thirds of it swapped out (2026-12-31). It reaches Python's own objects too when the
+        service starts with PYTHONMALLOC=malloc: Python's own allocator gives a 1 MB block back only when all of it is free."""
         while True:
             time.sleep(60)
-            try: self.rest()
+            try:
+                if self.rest(): continue   # it has just handed it back
+                t = time.monotonic(); trim_heap(); t = time.monotonic() - t
+                if t > .5: print(f"history rest: handing memory back took {t:.1f} s", file=sys.stderr, flush=True)
             except Exception as e: print("history rest:", type(e).__name__, file=sys.stderr, flush=True)
 
     def query(self, agent="", thread="", kind="", q="", before=None, since=None, limit=300, full=True):
@@ -5133,9 +5139,9 @@ def call_chat(limit=60, window=3_000_000):
 def usage_since(v, q):
     """/api/usage, whole or, with ?since=V&epoch=E from this run of the dash, only the files that changed after V (delta: true).
     ?brief=1: only what js/core/runout.js reads to say when the plans run out, for a page that shows just that. No files, and each plan's readings
-    of the last 9 hours: the pace is the last 6 hours', counted back from a reading up to half an hour old, and a wrong reading shows as one within 2."""
+    of the last 27 hours: the pace is that of the last 6 hours worked in a day, counted back from a reading up to half an hour old, and a wrong reading shows as one within 2."""
     if (q.get("brief") or [""])[0] == "1":
-        t = time.time() - 9 * 3600; keep = ("name", "plan", "paused", "stop", "weekly", "resets", "read_at", "limits")
+        t = time.time() - 27 * 3600; keep = ("name", "plan", "paused", "stop", "weekly", "resets", "read_at", "limits")
         return {"stop_pct": v.get("stop_pct"), "login_order": v.get("login_order"),
                 "logins": [{**{k: l.get(k) for k in keep}, "series": [r for r in l.get("series") or [] if r[0] > t]} for l in v.get("logins") or []]}
     since, ep = (q.get("since") or [""])[0], (q.get("epoch") or [""])[0]
@@ -5171,6 +5177,20 @@ def tail_lines(path, offset, last=0, upto=None):
         return offset, [], offset
     cut = data.rfind(b"\n") + 1  # a line still being appended waits for the next poll
     return offset + cut, [ln.decode("utf-8", "replace") for ln in data[:cut].splitlines() if ln.strip()], offset
+
+
+def tail_steps(path, offset, step=1 << 22):
+    """tail_lines, some 4 MB at a time, for a reader that goes over the lines once. The whole board read in one go (116 MB) held about 200 MB
+    more than what was kept of it, and that stayed with the service (2026-12-31)."""
+    n = step
+    while True:
+        end, lines, start = tail_lines(path, offset, upto=offset + n)
+        try: size = os.stat(path).st_size
+        except OSError: size = 0
+        if end == start and start + n < size: n *= 2; continue   # one line longer than the step
+        yield end, lines, start
+        if end == start or end >= size: return
+        offset, n = end, step
 
 
 def _json_line(ln):
@@ -6169,33 +6189,33 @@ class BoardIndex:
 
     def refresh(self):
         with self.lock:
-            self.off, lines, _ = tail_lines(BOARD, self.off)
-            for ln in lines:
-                try: p = json.loads(ln)
-                except ValueError: continue
-                if not isinstance(p, dict): continue
-                who, th = str(p.get("from", "")), p.get("thread") or p.get("id")
-                self.authors[p.get("id")] = who; self.threads.add(th); self.where[p.get("id")] = th
-                if who == TEST_PERSON and th == p.get("id"): self.tests.add(th)   # a new chat's thread is its first post's id
-                if LOCK_AGENT.fullmatch(who.lower()): self.wrote.setdefault(who.lower(), set()).add(th)
-                if who == "dash" and isinstance(p.get("stopped"), str): self.stopped[p.get("id")] = p["stopped"]
-                if who == PERSON and p.get("retry_of"): self.turns.get(th, [None, None])[1] = None   # a new attempt: the stop was the old one's
-                elif who == PERSON: self.turns[th] = [set(), None]
-                elif who == "dash" or AGENT_CODE.fullmatch(who.lower()):
-                    turn = self.turns.setdefault(th, [set(), None]); turn[0].add(p.get("id"))
-                    if who == "dash" and isinstance(p.get("stopped"), str): turn[1] = p["stopped"]
-                if AGENT_CODE.fullmatch(who.lower()):
-                    for f in p.get("files") or []:
-                        x = Path(str(f.get("path", ""))) if isinstance(f, dict) else None
-                        if x and MODEL_FILE.fullmatch(x.name): self.models.setdefault(th, {})[x.name] = x.parent.name
-                    self.last[th] = who.lower()
-                    if not REVIEWER.fullmatch(who.lower()): self.worker[th] = who.lower()
-                if who == PERSON:
-                    self.answered[th] = p.get("at", "")
-                    if p.get("files"): self.pfiles[p.get("id")] = (th, str(p.get("edit_of") or p.get("id")), [str(f.get("path", "")) for f in p["files"] if isinstance(f, dict)])
-                elif PERSON in self.targets(p) and not agents_reminder(p):
-                    self.mine.append({"id": p.get("id"), "at": p.get("at"), "from": who, "thread": th,
-                                      "text": str(p.get("text", ""))[:600], "files": len(p.get("files") or [])})
+            for self.off, lines, _ in tail_steps(BOARD, self.off):
+                for ln in lines:
+                    try: p = json.loads(ln)
+                    except ValueError: continue
+                    if not isinstance(p, dict): continue
+                    who, th = str(p.get("from", "")), p.get("thread") or p.get("id")
+                    self.authors[p.get("id")] = who; self.threads.add(th); self.where[p.get("id")] = th
+                    if who == TEST_PERSON and th == p.get("id"): self.tests.add(th)   # a new chat's thread is its first post's id
+                    if LOCK_AGENT.fullmatch(who.lower()): self.wrote.setdefault(who.lower(), set()).add(th)
+                    if who == "dash" and isinstance(p.get("stopped"), str): self.stopped[p.get("id")] = p["stopped"]
+                    if who == PERSON and p.get("retry_of"): self.turns.get(th, [None, None])[1] = None   # a new attempt: the stop was the old one's
+                    elif who == PERSON: self.turns[th] = [set(), None]
+                    elif who == "dash" or AGENT_CODE.fullmatch(who.lower()):
+                        turn = self.turns.setdefault(th, [set(), None]); turn[0].add(p.get("id"))
+                        if who == "dash" and isinstance(p.get("stopped"), str): turn[1] = p["stopped"]
+                    if AGENT_CODE.fullmatch(who.lower()):
+                        for f in p.get("files") or []:
+                            x = Path(str(f.get("path", ""))) if isinstance(f, dict) else None
+                            if x and MODEL_FILE.fullmatch(x.name): self.models.setdefault(th, {})[x.name] = x.parent.name
+                        self.last[th] = who.lower()
+                        if not REVIEWER.fullmatch(who.lower()): self.worker[th] = who.lower()
+                    if who == PERSON:
+                        self.answered[th] = p.get("at", "")
+                        if p.get("files"): self.pfiles[p.get("id")] = (th, str(p.get("edit_of") or p.get("id")), [str(f.get("path", "")) for f in p["files"] if isinstance(f, dict)])
+                    elif PERSON in self.targets(p) and not agents_reminder(p):
+                        self.mine.append({"id": p.get("id"), "at": p.get("at"), "from": who, "thread": th,
+                                          "text": str(p.get("text", ""))[:600], "files": len(p.get("files") or [])})
 
     def halted(self, v):
         """The agent the person stopped while it wrote the answer post v is part of, if that answer is still its thread's last."""
@@ -6359,8 +6379,16 @@ SIMPLE_NOTE = ("simple mode: this person isn't technical. Plain words, no agent 
 # The head then tells the agent what the picture is and how to answer on it; added only when such files come. No ")", newline or "@" (see SIMPLE_NOTE).
 # It must end "plain words work too": memory.py INK_PART and starter.py WEB_HEAD match the head whole by that ending (test_memory checks).
 INK_FILE = re.compile(r"ink-[A-Za-z0-9_-]{1,64}\.(?:json|png)")
-INK_NOTE = ("ink: the person wrote or drew in the chat, each ink-*.png shows their strokes on what they drew on, with rulers in an 800-unit-wide space. "
-            "To answer on top of it, post an ```ink fence with on=<the sheet id named on the picture> and marks like text, circle, arrow, check, graph, stems, as `hive help ink` lists; draw a list of values as stems and a function as a graph, not only in words; your words show as a card on the board, so keep them to two short sentences and put the steps on the board; if they sent their own working with no question, tick what's right and ring the first slip, as `hive help ink` says; for anything else plain words work too")
+INK_NOTE = ("ink: the person wrote or drew in the chat, each ink-*.png shows it on what they drew on, with rulers in an 800-unit-wide space, y down, a written line about 32 high. "
+            "These rules are all you need for a check or a short answer: look at the png, then answer in one post, without reading the thread, the json or `hive help ink` first unless something you need is missing. "
+            "Two exceptions: a photo of handwritten work on the sheet needs `hive check-photo` on its ink-*.json before you judge it, and a text with [board: check] or another [board: word] is answered as `hive help tutor` says. "
+            "If the line about the sheet says what is on their screen now, start there: your first mark goes in that part, so they see it at once, then the rest. "
+            "Start the post with an ```ink fence with on=<the sheet id named on the picture>, one mark a line, a colour on each: check x,y green; circle x,y 60x30 red “kind of slip”, x,y its middle, sized to the part plus 10; "
+            "missing x,y red “what kind of thing is left out”; text x,y “a short note, TeX is fine” purple, x its left end; arrow x,y -> x,y purple. To redo marks of yours, open the fence with clear, which takes away all of yours on that sheet, and draw again the ones that stand. "
+            "Green is right, red only a mistake, purple your notes and steps, orange take care, never blue, which is theirs. "
+            "If they sent their own working with no question of their own, and one printed on the exercise is not theirs: a green check about 15 past the right end of each right line, at its height, and in each separate problem one red circle round its first slip, or missing in the gap, the label six words at most, then stop: no rule, no corrected value, no words after the fence. "
+            "If they wrote a question: answer it with the steps in empty space below their newest ink, and at most two short sentences after the fence, which show as a card. "
+            "Draw a list of values as stems and a function as a graph, and a circuit, a block diagram or a table too, not only in words: `hive help ink` lists how. For anything else plain words work too")
 
 # ---------- the whiteboards here (GET /api/sheets): the list the Hive Board iPad app opens on ----------
 # A sheet is what the board's posts say (web/js/ink/store.js fold): an agent's ```ink fence with no on= offers one (id=, else <post>.<n>),
@@ -6415,28 +6443,28 @@ class SheetIndex:
 
     def refresh(self):
         with self.lock:
-            end, lines, start = tail_lines(BOARD, self.off)
-            if start < self.off: self.sheets = {}   # the board was replaced: read it again from the top
-            self.off = end
-            for ln in lines:
-                if "ink" not in ln: continue
-                try: p = json.loads(ln)
-                except ValueError: continue
-                if not isinstance(p, dict): continue
-                th, at, who = str(p.get("thread") or p.get("id") or ""), str(p.get("at") or ""), str(p.get("from") or "")
-                if not th: continue
-                if who == PERSON:
-                    said = dict(INK_SAID.findall(str(p.get("text") or "")))
-                    for f in p.get("files") or []:
-                        m = INK_JSF.fullmatch(str((f or {}).get("name") or "")) if isinstance(f, dict) else None
-                        if m: self._see(th, m[1], at, title=said.get(m[1]), sends=1)
-                    continue
-                n = 0
-                for a in ink_infos(p.get("text")):
-                    if a.get("on"): self._see(th, ink_target(a["on"]), at)
-                    else:
-                        sid = ink_clean(a["id"]) if a.get("id") else f"{p.get('id')}.{n}"; n += 1
-                        self._see(th, sid, at, title=(a.get("title") or "")[:200] or None, by=who.lower() or None, offer=True)
+            for end, lines, start in tail_steps(BOARD, self.off):
+                if start < self.off: self.sheets = {}   # the board was replaced: read it again from the top
+                self.off = end
+                for ln in lines:
+                    if "ink" not in ln: continue
+                    try: p = json.loads(ln)
+                    except ValueError: continue
+                    if not isinstance(p, dict): continue
+                    th, at, who = str(p.get("thread") or p.get("id") or ""), str(p.get("at") or ""), str(p.get("from") or "")
+                    if not th: continue
+                    if who == PERSON:
+                        said = dict(INK_SAID.findall(str(p.get("text") or "")))
+                        for f in p.get("files") or []:
+                            m = INK_JSF.fullmatch(str((f or {}).get("name") or "")) if isinstance(f, dict) else None
+                            if m: self._see(th, m[1], at, title=said.get(m[1]), sends=1)
+                        continue
+                    n = 0
+                    for a in ink_infos(p.get("text")):
+                        if a.get("on"): self._see(th, ink_target(a["on"]), at)
+                        else:
+                            sid = ink_clean(a["id"]) if a.get("id") else f"{p.get('id')}.{n}"; n += 1
+                            self._see(th, sid, at, title=(a.get("title") or "")[:200] or None, by=who.lower() or None, offer=True)
 
     def list(self, limit=200):
         """Newest first: [{thread, sid, title, at, made, by, sends, name}]. name is the conversation's name where one is known."""
@@ -6480,7 +6508,8 @@ def approvals_list():
 APPROVAL_YES_NO = re.compile(r"\s*(yes|no|approve[d]?|den(?:y|ied))\s*[.!]?\s*", re.I)
 def approvals_settle(recs):
     """The same rule as hive's approval_settle: a pending request whose ask post (rec "post") has the person's signed Yes or No under it
-    is settled by the newest such answer (a setup card only by a No). Signed: root's word shell logged that exact post, or a key root pinned signed the words."""
+    is settled by the newest such answer (a setup card only by a No). Signed: root's word shell logged that exact post
+    and didn't mark it drafted, or a key root pinned signed the words."""
     want = {a["post"]: a for a in recs if a.get("state") == "pending" and isinstance(a.get("post"), str)}
     if not want: return
     try:
@@ -6490,7 +6519,9 @@ def approvals_settle(recs):
     for p in jlines(BOARD, tail_bytes=1 << 23):
         a = want.get(p.get("reply_to"))
         if not a or p.get("from") != "person": continue
-        if sg.shell_posted(p): words = str(p.get("text", ""))
+        logged = sg.shell_posted(p)
+        if sg.drafted(p): continue   # after shell_posted: root only adds rows, so a row that lands between the two reads can't slip by
+        if logged: words = str(p.get("text", ""))
         else:
             c = sg.check(p)
             if c.get("state") != "pinned": continue
@@ -10445,6 +10476,7 @@ class ShopSignin:
     SIGNED_DIR = HOME / ".cache" / "web-signed"   # one kept profile per signed-in site (tools/web_sites.mjs signedProfile)
     INPUTS = {"click", "wheel", "drag", "text", "key", "back"}
     LIFE_S, IDLE_S, SIGNED_CLOSE_S = 900, 300, 4
+    away = False   # the page said it is hidden, such as a phone showing its mail app: it can't ask for the screen then, so only IDLE_S and LIFE_S count
     POLL_S = 90   # no screen asked for this long: the page that showed it is gone (closed tab, lost phone), so the browser goes too
     LOG = HOME / ".hive" / "shop-signin.json"   # {site: {"signed_at": epoch}}: when each shop was last signed in here, for the session-lifetime measure
 
@@ -10544,8 +10576,9 @@ class ShopSignin:
         return [{"site": k, "name": v, "signed_at": (log.get(k) or {}).get("signed_at"), "no": m.may_sign_in() if m and self.factory(k) else ""} for k, v in self.SITES.items()]
 
     def view(self):
+        life, idle = self.started + self.LIFE_S, self.touched + self.IDLE_S   # the sooner one closes it (watch); idle: a click or a key puts it off
         return {"site": self.site, "state": self.state, "why": self.why, "seq": self.seq, "w": self.size[0], "h": self.size[1],
-                "left": max(0, int(self.started + self.LIFE_S - time.time())) if self.proc else 0,
+                "left": max(0, int(min(life, idle) - time.time())) if self.proc else 0, "idle": bool(self.proc) and idle < life,
                 "sites": self.shops(), "any": self.websites(),
                 "name": self.name(self.site) if self.site else None,
                 "web": sorted(({"base": k, "signed_at": (v or {}).get("signed_at")} for k, v in self.web_log().items() if isinstance(k, str)), key=lambda x: x["base"])}
@@ -10568,7 +10601,9 @@ class ShopSignin:
             c = self.closing   # a close that began after the wait above (the watchdog): its helper may still hold the profile
             if c and c.poll() is None and c is not old: raise ValueError("the last sign-in is still closing: try again in a moment")
             if self.proc and self.proc.poll() is None and self.proc is not self.closing:
-                if self.site == site and (site != "web" or self.web_base == base): return self.view()
+                if self.site == site and (site != "web" or self.web_base == base):
+                    self.polled, self.away = time.time(), False   # opened again after the phone dropped the hidden page: someone is looking now
+                    return self.view()
                 raise ValueError(f"a sign-in to {self.name(self.site)} is open: close it first")
             if self.factory(site, base) and CART.busy == "signout": raise ValueError("this Hive is signing out now: try again in a moment")   # sign_out sets it under this lock
             if site == "web": self.web_href, self.web_base = href, base
@@ -10579,7 +10614,7 @@ class ShopSignin:
             with self.cond:
                 self.proc, self.closing = proc, None
                 self.site, self.state, self.why, self.frame, self.size = site, "starting", "", b"", (0, 0)
-                self.started = self.touched = self.polled = time.time()
+                self.started = self.touched = self.polled = time.time(); self.away = False
             threading.Thread(target=self.read, args=(self.proc, base if site == "web" else None), daemon=True).start()
             threading.Thread(target=self.watch, args=(self.proc,), daemon=True).start()
         return self.view()
@@ -10631,7 +10666,7 @@ class ShopSignin:
             now, why = time.time(), None
             if now - self.touched > self.IDLE_S: why = "nobody used it for a while"
             elif now - self.started > self.LIFE_S + 30: why = "it was open too long"
-            elif now - self.polled > self.POLL_S: why = "the page showing it went away"
+            elif not self.away and now - self.polled > self.POLL_S: why = "the page showing it went away"
             if why and proc is self.proc and proc is not self.closing: self.why = why; self.close(proc)
 
     def tell(self, msg):
@@ -10670,6 +10705,9 @@ class ShopSignin:
         what = d.get("do")
         if what == "start": return self.start(d.get("site"), d.get("url"))
         if what == "close": return self.close()
+        if what == "away":   # hidden or back; coming back starts the wait for the screen afresh
+            self.polled, self.away = time.time(), d.get("on") is True
+            return {"ok": True}
         if what == "done":   # any site: the person says it is signed in now
             if self.site != "web" or not self.proc or self.proc.poll() is not None: raise ValueError("no site sign-in is open")
             self.close(done=True); return self.view()
@@ -10692,9 +10730,9 @@ class ShopSignin:
             if t == "key":
                 if d.get("key") not in ("Enter", "Backspace", "Tab", "Escape", "Delete", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End"): raise ValueError("no such key")
                 msg["key"] = d["key"]
-            self.touched = time.time(); self.tell(msg)
+            self.tell(msg); self.touched = time.time()   # in this order: a click while it closes gives no time back
             return {"ok": True}
-        raise ValueError("start, input, done, forget or close")
+        raise ValueError("start, input, away, done, forget or close")
 
     def unlist(self):
         """The factory sign-in was deleted: nothing here says it is signed in any more."""
@@ -12423,6 +12461,7 @@ def name_self(unit, name):
 
 
 def serve(port):
+    for k in ("PYTHONMALLOC", "PYTHONSAFEPATH", "PYTHONNOUSERSITE"): os.environ.pop(k, None)   # the service file sets them for this process alone, not for the programs it starts
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     name_self("hive-dash.service", "hive-dash")   # keep this name: root's oom_score_adj timer finds the dash by it, and silently skips it if the two differ
     from urllib.parse import parse_qs, urlparse
@@ -13912,6 +13951,7 @@ def main(argv):
         if not SETTINGS.is_file(): print("This Hive has no settings file, so accounts are set by hand in core/config.json."); return
         sync_accounts(); return
     if argv and argv[0] == "serve":
+        sys.setswitchinterval(.001)   # a thread waits up to this long for its turn, at every file it looks at: with Python's own 5 ms, two boards being read held every other answer up
         port = int(argv[argv.index("--port") + 1]) if "--port" in argv else int((web_cfg() or {}).get("port") or 8077)
         return serve(port)
     if "--json" in argv: print(json.dumps(snapshot(), default=str, indent=1)); return

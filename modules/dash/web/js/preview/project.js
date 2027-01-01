@@ -6,7 +6,7 @@ import { icon } from "../ui/icons.js";
 import { canFeedback, openFeedback } from "../ui/feedback.js";
 import { ago, stamp } from "../core/format.js";
 import { S, answered200 } from "../core/store.js";
-import { stRead, labelCodes } from "../core/model.js";
+import { stRead, labelCodes, agentLabel } from "../core/model.js";
 import { fileKind, kindIcon } from "../ui/filekind.js";
 import { savedOf, versionOf } from "./sent.js";
 
@@ -14,7 +14,7 @@ const API = "/api/cad/", base = p => String(p || "").split("/").pop();
 const getJ = (u, signal) => fetch(u, { cache: "no-store", signal }).then(async r => { const j = r.ok ? await answered200(r) : await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || "the server said " + r.status), { status: r.status }); return j; });
 const KIND = { guide: ["Assembly guides", "Assembly guide"], board: ["Boards", "Board"], cad: ["Mechanical", "Model"], chip: ["Chips", "Chip"], sim: ["Simulations", "Simulation"] };   // many, one
 const when = t => h("time", { title: stamp(t * 1000), "data-t": t }, ago(t * 1000));
-const by = d => d.who ? " " + tr("by") + " " + d.who : "";
+const by = d => { const w = d.who && agentLabel(d.who); return w && w !== "an agent" ? " " + tr("by") + " " + tr(w) : ""; };   // no code in the app look (123108332a04); "by an agent" says nothing
 const LIVE = 30 * 60;   // saved this lately (s) and not committed: somebody is on it now
 const going = d => d.draft && Date.now() / 1000 - d.t < LIVE;
 

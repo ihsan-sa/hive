@@ -1391,18 +1391,21 @@ def sent_section(live, q, n, frm=None, to=None):
         out.append(f"{h['path']}:{line}" + (f" {h['date']}" if h["date"] else "") + f"  {t}")
     return out
 
-def render(c, q, n=12, frm=None, to=None, src=None, words_s=0):
+def render(c, q, n=12, frm=None, to=None, src=None, words_s=0, woke=None):
     """What an agent sees: a count per source, then one line per passage, then where to go next. Returns text, shown hits.
-    WORDS_S: words_or_cut()'s limit, which only `kb find` sets: the search gate asks which passages come back, however busy the machine is."""
+    WORDS_S: words_or_cut()'s limit, which only `kb find` sets: the search gate asks which passages come back, however busy the machine is.
+    WOKE: own_post()'s path, left out of the hits; the first line says so when it was among them."""
     from collections import Counter
     t0 = time.time(); plain = not (frm or to or src); rsock = rerank_sock() if plain else None
     ask = DenseAsk(c, q, 120 if rsock else DENSE_DEEP) if plain else None   # the first 30 of 120 are the 30
     CUTW.clear(); got = words_or_cut(c, q, ask, words_s) if plain else search(c, q, frm, to, src)
     if got is None: CUTW["secs"] = words_s; ws = terms(q)[0]; got = [], ["words"], [w for w in ws if w not in NOISE] or ws, 0
-    hits, tried, words, total = got
+    hits, tried, words, total = got; mine = False
+    if woke: k = len(hits); hits = [h for h in hits if h["path"] != woke]; mine = len(hits) < k; total -= k - len(hits)
     top = diversify(hits, n); after = []; DENSE.clear(); RERANK.clear()
     if plain:
         t1 = time.time(); d = ask.get()
+        if woke and d: k = len(d); d = [x for x in d if x[0] != woke]; mine = mine or len(d) < k
         dl = d[:DENSE_DEEP] if d is not None else None; live = None
         if d is not None:
             live = dense_merge(c, hits, dl, 200 if rsock else n); m = live[:n]
@@ -1426,6 +1429,7 @@ def render(c, q, n=12, frm=None, to=None, src=None, words_s=0):
     for h in hits: by[h["source"]] += 1; files[h["path"]] += 1
     cap = "+" if total >= 400 else ""
     out = [f"{total}{cap} passages in {len(files)}{cap} files  " + " ".join(f"{s}:{k}" for s, k in by.most_common()) + (f"  [{'; '.join(tried[1:])}]" if tried[1:] else "")]
+    if mine: out[0] += f"  (left out: {woke[6:]}, the post that woke you)"
     CUT.clear(); w, lines = reader()
     if w: CUT["w"] = w
     if lines: CUT["n"] = lines
@@ -1500,6 +1504,15 @@ def _woke_thread(env=None):
     except (OSError, ValueError): return None
     return r.get("thread") or r.get("post")
 
+def own_post(q, env=None):
+    """The path of the post that woke this agent, which a plain find leaves out: the agent has it in its prompt, and its own words matched it
+    best. It held one of the first 3 places in 113 of 2,113 finds, the first in 57 (hive-meta K272). None when the search names the post's id."""
+    n = (os.environ if env is None else env).get("HIVE_NAME", "").lower()
+    if not re.fullmatch(r"[a-z0-9_-]+", n): return None
+    try: post = json.load(open(os.path.join(H, "run", n + ".json"))).get("post")
+    except (OSError, ValueError, AttributeError): return None
+    return f"board:{post}" if isinstance(post, str) and post and post not in q else None
+
 TRAIN_WORDS = {"release", "module", "train", "trains", "review", "reviewed", "hold", "held", "check", "checks", "failed", "fail", "failure"}
 
 def cmd_find(a):
@@ -1517,7 +1530,7 @@ def cmd_find(a):
     c = connect(); refresh(c)
     q = " ".join(a.words); t0 = time.time()
     if a.board: text, top, hits, tried = render_board(c, q, a.frm, a.to)
-    else: text, top, hits, tried = render(c, q, 40 if a.all else a.n, a.frm, a.to, a.src, WORDS_S)
+    else: text, top, hits, tried = render(c, q, 40 if a.all else a.n, a.frm, a.to, a.src, WORDS_S, own_post(q))
     print(text)
     rec = {"q": q, "n": len(hits or (top if CUTW else [])) + SENT.get("n", 0), "top": [h["path"] for h in top[:5]], "tried": tried, "ms": int((time.time() - t0) * 1000)}
     if DENSE: rec["dense"] = dict(DENSE)

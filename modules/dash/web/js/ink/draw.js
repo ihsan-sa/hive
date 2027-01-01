@@ -305,6 +305,11 @@ const atom = s => /^[\w.]+$|^\(.*\)$/.test(s) ? s : "(" + s + ")";
 /** TeX in a note (inside $…$, or bare commands and scripts) as plain characters; words without TeX come back as they were. */
 export function texText(src) {
   let s = String(src || "");
+  for (let k = 0; k < 40; k++) {   // a matrix reads as [1 2; 3 4]
+    const g = s.lastIndexOf("\\matgrid{"); if (g < 0) break;
+    const [d, , body, end] = gridArgs(s, g + 8);
+    s = s.slice(0, g) + (GRIDL[d[0]] || "") + gridCells(body).map(r => r.join(" ")).join("; ") + (GRIDR[d[1]] || "") + s.slice(end);
+  }
   if (!/[\\^_$]/.test(s)) return s;
   s = s.replace(/(?<!\\)\$\$?/g, "");   // \$ is a dollar sign, not a fence (SB-19: "\$20" drew as "\20")
   for (let i = 0; i < 4; i++) {
@@ -320,6 +325,45 @@ export function texText(src) {
   return s.replace(/\^([\w+\-−])/g, (m, c) => SUP[c] || m).replace(/_([\w])/g, (m, c) => SUB[c] || m)
     .replace(/\\(left|right|big|Big|bigg|Bigg)\b\s*/g, "").replace(/\\([{}%#&$])/g, "$1").replace(/\\,|\\;|\\!|\\ /g, " ")
     .replace(/\\([A-Za-z]+)/g, (m, w) => SYM[w] ?? m);
+}
+
+// Matrices, cases and aligned lines: \begin{bmatrix} 1 & 2 \\ 3 & 4 \end{bmatrix} drew as that raw code. grids() turns each one into
+// \matgrid{sides}{columns}{cells, rows ended by \cr} before a note is split into words, so its spaces and \\ stay inside it.
+const GRIDL = { b: "[", p: "(", v: "|", V: "‖", B: "{" }, GRIDR = { b: "]", p: ")", v: "|", V: "‖", B: "}" };
+const ENVS = { matrix: "..", smallmatrix: "..", bmatrix: "bb", pmatrix: "pp", vmatrix: "vv", Vmatrix: "VV", Bmatrix: "BB", cases: "B." };
+const side = t => { const c = t.replace(/\\/g, ""); return { "[": "b", "]": "b", "(": "p", ")": "p", "|": "v", "{": "B", "}": "B", lbrace: "B", rbrace: "B" }[c] || "."; };
+function grids(src) {
+  let s = src;
+  for (let k = 0; k < 40; k++) {   // the first \end closes the last \begin before it: the inner one of two goes first
+    const e = s.indexOf("\\end{"), b = e < 0 ? -1 : s.lastIndexOf("\\begin{", e), e2 = s.indexOf("}", e), b2 = s.indexOf("}", b);
+    if (b < 0 || e2 < 0 || b2 > e) return s;
+    const env = s.slice(b + 7, b2).replace("*", ""), twice = s[b - 1] === "\\";   // twice: every backslash doubled (see unesc)
+    let left = s.slice(0, twice ? b - 1 : b), right = s.slice(e2 + 1), body = s.slice(b2 + 1, twice ? e - 1 : e), sides = ENVS[env] || "..", cols = env === "cases" ? "ll" : /^align|^split/.test(env) ? "rlrlrlrl" : "";
+    if (env === "array") { const m = /^\s*\{([^{}]*)\}/.exec(body); if (m) { cols = m[1].replace(/[^lcr|]/g, ""); body = body.slice(m[0].length); } }
+    const l = sides === ".." && /\\left\s?([[(|.]|\\{1,2}(?:\{|lbrace))\s?$/.exec(left.slice(-20)), r = l && /^\s?\\{1,2}right\s?([\])|.]|\\{1,2}(?:\}|rbrace))/.exec(right);
+    if (r) { left = left.slice(0, left.length - left.slice(-20).length + l.index).replace(/\\$/, ""); right = right.slice(r[0].length); sides = side(l[1]) + side(r[1]); }
+    body = body.replace(/(\\{2,4})([A-Za-z]*)/g, (m, k, w) => k.length === 3 ? "\\cr \\" + w : k.length === 2 && twice && TEXW.has(w) ? "\\" + w : "\\cr " + w)
+      .replace(/\\?hline\b/g, "").replace(/\n|\\n(?![A-Za-z])/g, " ").trim();
+    s = `${left}\\matgrid{${sides}}{${cols}}{${body}}${right}`;
+  }
+  return s;
+}
+/** The three {…} of a \matgrid whose first { is at i, and where it ends. */
+function gridArgs(s, i) {
+  const out = [];
+  for (let k = 0; k < 3; k++) { let d = 0, j = i; for (; j < s.length; j++) { if (s[j] === "\\") j++; else if (s[j] === "{") d++; else if (s[j] === "}" && !--d) break; } out.push(s.slice(i + 1, j)); i = j + 1; }
+  return [...out, i];
+}
+function gridCells(body) {
+  const rows = [[""]]; let d = 0;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i], r = rows.at(-1);
+    if (c === "\\") { if (!d && /^\\cr(?![A-Za-z])/.test(body.slice(i, i + 4))) { rows.push([""]); i += 2; } else r[r.length - 1] += c + (body[++i] ?? ""); continue; }
+    if (c === "{") d++; else if (c === "}") d--;
+    if (c === "&" && !d) r.push(""); else r[r.length - 1] += c;
+  }
+  const t = rows.map(r => r.map(c => c.trim()));
+  return t.length > 1 && t.at(-1).every(c => !c) ? t.slice(0, -1) : t;   // a \\ after the last row
 }
 
 // ---------- maths in the agent's hand (the person, 1201165434bb: "render latex in a handwritten font") ----------
@@ -345,6 +389,7 @@ function texTree(src) {
       if (w === "frac" || w === "dfrac" || w === "tfrac") { const a = group(), b = group(); out.push({ t: "frac", a, b }); return; }
       if (w === "sqrt") { while (s[i] === " ") i++; if (s[i] === "[") { const j = s.indexOf("]", i); if (j > 0) i = j + 1; } out.push({ t: "sqrt", a: group() }); return; }
       if (["text", "mathrm", "mathbf", "mathit", "operatorname", "textrm", "textbf", "mathcal", "boldsymbol"].includes(w)) { out.push(...group()); return; }
+      if (w === "matgrid") { const [d, cols, body, end] = gridArgs(s, i); i = end; out.push({ t: "mat", d, cols, rows: gridCells(body).map(r => r.map(texTree)) }); return; }
       if (w === "mathbb" || w === "Bbb") { const g = group(); out.push({ t: "s", s: g.map(x => BB[x.s] || x.s || "").join("") }); return; }
       if (["left", "right", "big", "Big", "bigg", "Bigg", "displaystyle", "limits"].includes(w)) return;
       if (w === "hat" || w === "bar" || w === "overline" || w === "vec" || w === "tilde") { const g = group(); const mk = { hat: "̂", bar: "̄", overline: "̄", vec: "⃗", tilde: "̃" }[w]; out.push({ t: "s", s: g.map(x => x.s || "").join("") + mk }); return; }
@@ -403,6 +448,35 @@ function opBox(a, n) {
   }
   return { w, asc: top, desc: bot, items, paths };
 }
+/** A matrix, centred on the maths axis: its cells in columns, a drawn bracket each side (d: b [], p (), v |, V ‖, B {}, . none). */
+function gridBox(a, n) {
+  const m = n * .9, ax = -n * .3, F = f1, items = [], paths = [], bars = [], al = [];
+  for (const c of a.cols) if (c === "|") bars.push(al.length); else al.push(c);
+  const cells = a.rows.map(r => r.map(c => layRow(c, m))), cw = [];
+  for (const r of cells) r.forEach((c, k) => { cw[k] = Math.max(cw[k] || 0, c.w); });
+  const asc = cells.map(r => Math.max(m * .62, ...r.map(c => c.asc))), desc = cells.map(r => Math.max(m * .2, ...r.map(c => c.desc))), rg = n * .2;
+  const H = asc.reduce((x, y) => x + y, 0) + desc.reduce((x, y) => x + y, 0) + rg * (cells.length - 1), T = ax - H / 2 - n * .06, B = ax + H / 2 + n * .06, hw = n * .2;
+  const drawn = (k, x, f) => {   // f: 1 a left side, -1 a right one
+    const X = v => F(f > 0 ? v : hw - v), p = d => paths.push({ d, x, y: 0 }), bar = v => p(`M${X(v)},${F(T)} Q${X(v + n * .02)},${F(ax)} ${X(v)},${F(B)}`);
+    if (k === "b") p(`M${X(hw)},${F(T)} L${X(n * .02)},${F(T + n * .02)} Q${X(0)},${F(ax)} ${X(n * .03)},${F(B)} L${X(hw)},${F(B - n * .02)}`);
+    else if (k === "p") p(`M${X(hw)},${F(T)} C${X(-n * .05)},${F(T + H * .3)} ${X(-n * .05)},${F(B - H * .3)} ${X(hw)},${F(B)}`);
+    else if (k === "B") p(`M${X(hw)},${F(T)} C${X(n * .02)},${F(T)} ${X(n * .16)},${F(ax - n * .04)} ${X(0)},${F(ax)} C${X(n * .16)},${F(ax + n * .04)} ${X(n * .02)},${F(B)} ${X(hw)},${F(B)}`);
+    else { bar(n * .06); if (k === "V") bar(n * .16); }
+  };
+  let x = n * .06; if (a.d[0] !== ".") { drawn(a.d[0], x, 1); x += hw + n * .12; }
+  cw.forEach((w, k) => {
+    if (k) { const g = al[k - 1] === "r" && al[k] === "l" ? n * .2 : n * .6; if (bars.includes(k)) paths.push({ d: `M0,${F(T)} Q${F(n * .02)},${F(ax)} 0,${F(B)}`, x: x + g / 2, y: 0 }); x += g; }
+    let y = ax - H / 2;
+    cells.forEach((r, j) => {
+      y += asc[j]; const c = r[k];
+      if (c) { const x0 = x + (al[k] === "l" ? 0 : al[k] === "r" ? w - c.w : (w - c.w) / 2); for (const it of c.items) items.push({ ...it, x: it.x + x0, y: it.y + y }); for (const p of c.paths) paths.push({ ...p, x: p.x + x0, y: p.y + y }); }
+      y += desc[j] + rg;
+    });
+    x += w;
+  });
+  if (a.d[1] !== ".") { x += n * .12; drawn(a.d[1], x, -1); x += hw; }
+  return { w: x + n * .08, asc: -T + n * .04, desc: B + n * .04, items, paths };
+}
 /** Lay out a row at size n: {w, asc, desc, items: [{x, y, n, s}], paths: [d]} with y the baseline offset (down is +). */
 function layRow(r, n) {
   let x = 0, asc = n * ASC, desc = n * DESC; const items = [], paths = [];
@@ -418,8 +492,9 @@ function layRow(r, n) {
       // a power's foot sits below the x's top (the hand's x-height is .49), as written maths has it; raised clear of the x it read
       // as a line of its own (the person, 121219595f89)
       const x0 = x + n * .02; let w = 0;
-      if (sup) { const dy = -n * .38 - Math.max(0, sup.desc - m * DESC); for (const it of sup.items) items.push({ ...it, x: it.x + x0, y: it.y + dy }); for (const p of sup.paths) paths.push({ ...p, x: p.x + x0, y: p.y + dy }); asc = Math.max(asc, sup.asc - dy); w = sup.w; }
-      if (sub) { const dy = n * .26; for (const it of sub.items) items.push({ ...it, x: it.x + x0, y: it.y + dy }); for (const p of sub.paths) paths.push({ ...p, x: p.x + x0, y: p.y + dy }); desc = Math.max(desc, sub.desc + dy); w = Math.max(w, sub.w); }
+      const up = a.base[0]?.t === "mat" ? base.asc - n * .62 : 0;   // a matrix's power stands by its top corner, its index by its foot
+      if (sup) { const dy = -n * .38 - up - Math.max(0, sup.desc - m * DESC); for (const it of sup.items) items.push({ ...it, x: it.x + x0, y: it.y + dy }); for (const p of sup.paths) paths.push({ ...p, x: p.x + x0, y: p.y + dy }); asc = Math.max(asc, sup.asc - dy); w = sup.w; }
+      if (sub) { const dy = n * .26 + (up && base.desc - n * .3); for (const it of sub.items) items.push({ ...it, x: it.x + x0, y: it.y + dy }); for (const p of sub.paths) paths.push({ ...p, x: p.x + x0, y: p.y + dy }); desc = Math.max(desc, sub.desc + dy); w = Math.max(w, sub.w); }
       x = x0 + w + n * .02; continue;
     }
     if (a.t === "frac") {
@@ -432,8 +507,8 @@ function layRow(r, n) {
       paths.push({ d: `M0,0 Q${f1(w / 2)},${f1(n * .03)} ${f1(w - n * .06)},${f1(-n * .02)}`, x: x + n * .03, y: axis });
       asc = Math.max(asc, A.asc - ay); desc = Math.max(desc, B.desc + by); x += w + n * .08; continue;
     }
-    if (a.t === "op") {
-      const b = opBox(a, n); for (const it of b.items) items.push({ ...it, x: it.x + x }); for (const p of b.paths) paths.push({ ...p, x: p.x + x });
+    if (a.t === "op" || a.t === "mat") {
+      const b = a.t === "mat" ? gridBox(a, n) : opBox(a, n); for (const it of b.items) items.push({ ...it, x: it.x + x }); for (const p of b.paths) paths.push({ ...p, x: p.x + x });
       asc = Math.max(asc, b.asc); desc = Math.max(desc, b.desc); x += b.w; continue;
     }
     if (a.t === "sqrt") {
@@ -506,7 +581,7 @@ const cash = p => {
   const fence = new Set(); for (const m of mathScan(p)) { fence.add(m.from); fence.add(m.to - 1); if (p[m.from + 1] === "$") { fence.add(m.from + 1); fence.add(m.to - 2); } }
   return p.replace(/(?<!\\)\$(?=\d)/g, (d, i) => fence.has(i) ? d : "\\$");
 };
-const paras = s => unesc(s).replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b|eg\b)/g, "\n").split("\n").map(cash);
+const paras = s => unesc(grids(String(s || ""))).replace(/\\n(?![a-z])/g, "\n").replace(/\\n(?=[a-z])(?!eq|abla|u\b|otin|e\b|eg\b)/g, "\n").split("\n").map(cash);
 export function layNote(src, maxW = 660, n = NOTE, most = 4) {
   const sp = noteW("a a", n) - noteW("aa", n), lines = [];
   for (const para of paras(src)) {
@@ -520,7 +595,8 @@ export function layNote(src, maxW = 660, n = NOTE, most = 4) {
       b.text = isTex(w) ? texText(w) : w;
       if (cur && cur.w + sp + b.w > maxW) { lines.push(cur); cur = null; }
       if (!cur) cur = { w: 0, asc: n * ASC, desc: n * DESC, items: [], paths: [], text: "" };
-      const x = cur.items.length ? cur.w + sp : 0, last = cur.items.at(-1);
+      // a ∮ ∫ ∑ with no limits is drawn, with no letters: what came after a note that opened with one landed on top of it
+      const x = cur.items.length || cur.paths.length ? cur.w + sp : 0, last = cur.items.at(-1);
       // plain words run on in one piece, spaces and all (the text reads whole: copy, the eraser's tests, screen readers)
       const merged = !isTex(w) && last && last.plain && cur.lastPlain;
       if (merged) last.s += " " + w;
@@ -531,7 +607,7 @@ export function layNote(src, maxW = 660, n = NOTE, most = 4) {
     }
     lines.push(cur || { w: 0, asc: n * ASC, desc: n * DESC, items: [], paths: [], text: "" });
   }
-  while (lines.length > 1 && !lines.at(-1).items.length) lines.pop();
+  lines.length = Math.max(1, lines.findLastIndex(l => l.items.length || l.paths.length) + 1);   // no empty lines at the end
   if (lines.length > most) { lines.length = most; const l = lines[most - 1]; l.items.push({ x: l.w, y: 0, n, s: "…" }); l.w += noteW("…", n); l.text += "…"; }
   let base = 0;
   lines.forEach((l, k) => { if (k) base += lines[k - 1].desc + l.asc + n * .13; l.base = base; });

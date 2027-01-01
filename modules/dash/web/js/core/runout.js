@@ -44,11 +44,20 @@ function weekEnd(l, t) {
   let at = r.length ? Math.max(...r) : t; if (at <= t) at += (Math.floor((t - at) / (7 * DAY)) + 1) * 7 * DAY;
   return { at, known: false };
 }
-/** How fast each account's week fills, paused ones too: its rise over the last 6 hours, or when none rose the week's average since it began (the line
- * the who command draws). {how: "6h" | "week", of: Map(account -> points an hour)}, or null when neither says anything yet. */
+/** The hours the agents were stopped in the last day: [[from, to], ...] in seconds, oldest first. While they work some account's share rises every 10 to 20 minutes, so
+ * a stretch over 90 minutes with no rise on any account is a stop, when it is also over 4 times the usual one: slow, steady use has long stretches too. */
+function stops(pts) {
+  const ups = [...new Set(pts.flatMap(p => p.filter((x, i) => i && x[2] > p[i - 1][2]).map(x => x[0])))].sort((a, b) => a - b); if (ups.length < 4) return [];
+  const gaps = ups.slice(1).map((x, i) => x - ups[i]).sort((a, b) => a - b), usual = gaps[gaps.length >> 1], end = Math.max(...pts.flat().map(x => x[0]));
+  return [...ups, end].flatMap((x, i, all) => (i && x - all[i - 1] > Math.max(5400, 4 * usual) ? [[all[i - 1] + usual, x]] : []));   // the first part of it was work: the next rise was on its way
+}
+/** How fast each account's week fills, paused ones too: its rise over the last 6 hours the agents worked, looking back a day at most, or when none rose the week's
+ * average since it began (the line the who command draws). {how: "6h" | "week", of: Map(account -> points an hour)}, or null when neither says anything yet. */
 function weekPace(ls, t) {
-  const pts = ls.map(l => realReadings(l.series).filter(x => x[2] != null && x[0] * 1e3 > t - 6 * HOUR)), ts = pts.flat().map(x => x[0]);
-  const hours = ts.length ? (Math.max(...ts) - Math.min(...ts)) / 3600 : 0;   // one span for all, so a pause that moved the agents over doesn't count them twice
+  const day = ls.map(l => realReadings(l.series).filter(x => x[2] != null && x[0] * 1e3 > t - DAY)), off = stops(day); let since = t / 1e3 - 6 * 3600;
+  for (const [a, b] of [...off].reverse()) if (b > since) since -= b - a;   // the hours stopped don't count, so it goes back that much further
+  const pts = day.map(p => p.filter(x => x[0] > since)), ts = pts.flat().map(x => x[0]), first = Math.min(...ts), last = Math.max(...ts);
+  const hours = ts.length ? (last - first - off.reduce((n, [a, b]) => n + Math.max(0, b - Math.max(a, first)), 0)) / 3600 : 0;   // one span for all, so a pause that moved the agents over doesn't count them twice
   const rise = p => { let up = p.length ? p[p.length - 1][2] - p[0][2] : 0; for (let i = 1; i < p.length; i++) if (p[i][2] < p[i - 1][2] - .03) up += p[i - 1][2] - p[i][2]; return Math.max(0, up) * 100; };   // a drop of over 3 points is a weekly reset, not less use
   const six = hours >= .5 ? pts.map(p => rise(p) / hours) : [];
   if (six.some(v => v > 0)) return { how: "6h", of: new Map(ls.map((l, i) => [l, six[i]])) };

@@ -61,7 +61,7 @@ const SELF = {
   "Running KiCad's checks…": "Haciendo las comprobaciones de KiCad…",
   "Building the board in 3D…": "Construyendo la placa en 3D…",
   "Drawing it…": "Dibujándola…",
-  "Drawing the newest…": "Dibujando la más reciente…",
+  "Drawing the newest…": "Dibujando la más reciente…", "Adding the copper…": "Añadiendo el cobre…",
   "Newer save, not drawn yet": "Hay algo guardado más nuevo, aún sin dibujar",
   "KiCad can't open the newest save, so this is the last good one": "KiCad no puede abrir lo último guardado; esta es la última versión buena",
   // the design frame and its list of designs (preview/design.js, preview/project.js, preview/files.js)
@@ -77,6 +77,7 @@ const SELF = {
   "Changed since you last looked": "Cambió desde la última vez que lo miraste", "Opening": "Abriendo", "Saved by": "Guardado por", "Show it": "Mostrarla", "Back to the old copy": "Volver a la copia anterior",
   "Fit (F)": "Ajustar a la vista (F)", "Zoom in (+)": "Acercar (+)", "Zoom out (-)": "Alejar (-)",
   "The newest save doesn't open, so this is the last good one": "Lo último guardado no abre; esta es la última versión buena",
+  "The copper couldn't be drawn": "No se pudo dibujar el cobre",
   "New revision saved": "Revisión nueva guardada", "A newer copy of this design exists": "Hay una copia más nueva de este diseño", "Switched to a newer copy of this design": "Ahora ves una copia más nueva de este diseño",
   "This sign-in can't read project files.": "Este acceso no puede leer los archivos del proyecto.", "Couldn't list this folder:": "No se pudo listar esta carpeta:",
   "In this conversation": "En esta conversación", "All files and links": "Todos los archivos y enlaces", "Fewer": "Menos",

@@ -368,7 +368,26 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   Step 'Starting the Hive'
   # 6. WSL stops a system with nothing attached, so a hidden process keeps it up from sign-in on.
   # As root, not as a Hive's user: one keep-alive serves every Hive in the system, and still works once any one Hive is removed.
-  $keep = '--headless wsl.exe -d ' + $distro + ' -u root --exec sleep infinity'
+  # That process ends when WSL itself stops (its own update, wsl --shutdown, Docker Desktop), and nothing brought the Hive back
+  # before the next sign-in, so a loop starts it again a minute later. One loop per sign-in: a second one only
+  # holds the system up once, for the icon clicked while the loop waits. The loop ends once the Hive is removed.
+  $stay = 'wsl.exe -d ' + $distro + ' -u root --exec sleep infinity'
+  $keepBody = @(
+    "`$ErrorActionPreference = 'Stop'",
+    "`$first = `$false; `$one = New-Object Threading.Mutex(`$true, 'Local\HiveKeep', [ref]`$first)",
+    "if (-not `$first) { $stay; exit }",
+    "`$ErrorActionPreference = 'Continue'; `$env:WSL_UTF8 = '1'",
+    "while (`$true) {",
+    "  $stay",
+    "  if (-not (Test-Path -LiteralPath `$PSCommandPath)) { exit }",
+    "  `$have = @(wsl.exe -l -q | ForEach-Object { (`$_ -replace [char]0, '').Trim() })",
+    "  if (`$LASTEXITCODE -eq 0 -and `$have -notcontains '$distro') { exit }",
+    "  Start-Sleep 60",
+    "}"
+  )
+  # A PC whose rules refuse script files keeps the plain process. No quotes in it: it goes into a shortcut and into a script.
+  $keep = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -Command try { & $env:LOCALAPPDATA\Hive\bin\hive-keep.ps1 } catch { ' + $stay + ' }'
+  try { Set-Content -Encoding ASCII (Join-Path $bin 'hive-keep.ps1') $keepBody } catch { $keep = '--headless ' + $stay }
   $conhost = Join-Path $env:windir 'System32\conhost.exe'
   # A shortcut is saved under a plain path and then copied into place: Windows' shortcut maker can't write to a path with
   # letters outside the PC's own code page, such as a user named Lukasz in Polish letters on an English Windows.
@@ -388,6 +407,8 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   }
   try { Start-Process $conhost -ArgumentList $keep } catch { Note "Couldn't keep the Hive running in the background: $_. It runs while a hive window is open." }
   try { Save-Link 'Startup' $conhost $keep } catch { Note "Couldn't set the Hive to start when you sign in: $_. After a restart, run hive open in a window." }
+  # The Hive asks the owner of an older install to run this line again (update.py keep_note). This mark says it has been.
+  try { & wsl.exe -d $distro -u root --exec touch /etc/hive-keep 2>$null | Out-Null } catch { }
 
   # 6b. A Hive icon in the Start menu and on the Desktop: it wakes the Hive if stopped, waits, then opens the app.
   # The desktop app (HIVE_FROM_APP=1) has its own icons with the same name, so it skips these. They open the first Hive; another opens from the desktop app or its command.

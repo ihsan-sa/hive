@@ -99,7 +99,7 @@ function handRows(c) {
     row("Boards", "PCB Qty", o.qty), row("Surface finish", "Surface Finish", o.finish), row("Inner copper", "Inner Copper Weight", o.inner),
     row("Stackup", "Layer Stackup", o.stackup, h("span", { translate: "no" }, "Specify Stackup", ": ", h("b", null, "Yes")), "If a window opens, pick it there and press Confirm."),   // the shop shows its layups only after that Yes
     row("Via covering", "Via Covering", o.via), row("Smallest via", "Min via hole size/diameter", o.minVia), row("Note to the factory", "PCB Remark", s.remark, null, "If you don't see it, open Advanced Options."),
-    { k: "Assembly", v: "Turn on PCB Assembly. More choices open below it." }, row("Kind of assembly", "PCBA Type", o.type), row("Parts go on", "Assembly Side", both ? "Both Sides" : o.type === "Economic" ? `${o.side} Side` : o.side), row("Assembled", "PCBA Qty", o.pcbaQty),
+    { k: "Assembly", v: "Turn on PCB Assembly. More choices open below it." }, row("Kind of assembly", "PCBA Type", o.type), row("Parts go on", "Assembly Side", both ? "Both Sides" : `${o.side} Side`), row("Assembled", "PCBA Qty", o.pcbaQty),
     row("Program file", "Function test", (o.program || {}).file && "Yes", null, "Then upload program.zip in that same row. The program, a picture of the board and how to load it are all in there. If you don't see the row, open the Advanced Options under PCB Assembly."),
     { k: "The parts' files", v: "Press NEXT until the page asks for two files. Put bom.csv in the first box and cpl.csv in the second. Then press Process BOM & CPL." },
     row("Parts to leave unticked", "", (o.dnp || []).join(", "), null, "The page lists the parts next. Take the tick off these. If it asks about them, press Do not place."), row("Product description", "", desc, null, "The last page before the cart asks for this."),
@@ -159,6 +159,19 @@ function sums(o) {
 }
 /** What stands beside the shop's name: once the cart is full, the one total under it, not the older estimate. */
 export const priceOf = o => { const s = (o.cart.run || {}).state === "filled" ? sums(o) : null; return s && !s.old ? `about ${s.all} in all` : `${o.total}, the agent's estimate`; };
+/** The agent's own words on the card. Once the cart is full, the clause that is nothing but the older price as its estimate goes: the page's one total stands above it (owner test,
+ *  run 8: "about CA$344 in all" over "CA$179.43 is my estimate for everything"). Only a whole clause of that one shape: any other may hold a limit to stop at, so it stays. */
+const PRICE = /^(?:\0 is my (?:estimate|guess)(?: for everything)?|my (?:estimate|guess)(?: for everything)? is \0)(?:, (?:tax|shipping|tax and shipping|shipping and tax) included)?[.;!]?\s*$/i;   // \0 stands for the card's price
+export function noteOf(o) {
+  const why = String(o.why || ""), s = o.cart && (o.cart.run || {}).state === "filled" ? sums(o) : null, bare = t => t.replace(/(\d),(?=\d{3})/g, "$1").replace(/(\d)\.00(?!\d)/g, "$1"), was = bare(String(o.total || ""));
+  if (!s || s.old || !was) return why;
+  let out = "", cut = false;
+  for (const c of why.match(/[^]*?[.;!?](?:\s+|$)|[^]+$/g) || []) {
+    if (PRICE.test(bare(c).replaceAll(was, "\0"))) { out = out.replace(/;(\s*)$/, ".$1"); cut = true; continue; }
+    out += cut ? c[0].toUpperCase() + c.slice(1) : c; cut = false;
+  }
+  return out.trim();
+}
 function whole(o) {
   const s = sums(o), row = (what, v, why) => h("li", null, h("span", null, what), ": ", h("b", null, v), why ? [", ", h("span", null, why)] : null);
   if (!s) return plain("This isn't everything you'll pay. Shipping, tax and work this app can't order come on top.", "cart-rest");
@@ -194,6 +207,16 @@ function besides(o, v) {
 /** The files the card's words name, one press each: a shop that prints a case wants them before anything else (order_files in dash.py). */
 export const takeFiles = o => over(o) || !(o.files || []).length ? null : h("div", { class: "stack", "data-key": "order-files" }, plain(o.files.length > 1 ? "Save these files first. The shop's page asks you to upload them. Give it all of them at once." : "Save this file first. The shop's page asks you to upload it."),
   h("div", { class: "frow" }, o.files.map(f => h("a", { class: "btn", "data-size": "s", href: f.url, download: f.name }, h("span", null, "Save"), " ", h("span", null, f.name)))));
+/** The open cards with a board that isn't ordered yet above the cards for its other parts: those its package names, and those from the same conversation. Only the board moves, and only up. */
+export function boardFirst(list) {
+  const out = [...list];
+  for (const b of list.filter(o => o.cart && BUY.has(o.state))) {
+    const named = apartOf(b.cart).map(x => x.order), at = out.indexOf(b);
+    const i = out.findIndex(o => !o.cart && (named.includes(o.id) || (!!b.thread && o.thread === b.thread)));
+    if (i >= 0 && i < at) out.splice(i, 0, ...out.splice(at, 1));
+  }
+  return out;
+}
 /** On the case's own card: what to order at that shop, from the board's package that names this card. */
 export function orderedWith(o, v) {
   for (const b of over(o) ? [] : v.orders || []) for (const x of b.cart && !over(b) ? apartOf(b.cart) : []) if (x.order === o.id)

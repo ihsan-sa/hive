@@ -24,6 +24,9 @@ DRAWS = 2              # when they differ a third one settles it
 TRIES = 3              # failed looks of one run, and failures in a row that end a pass
 MODEL = "sonnet"
 TOGETHER = 6           # looks running at once
+AGENTS_CHARS = 120_000 # what the agents' posts of one chat may take together: every post is shown, each cut shorter in a long chat
+LINE, LINE_MIN = 1800, 300   # the most and the least one of those posts gets
+THEIR_CHARS, THEIR_LINE = 40_000, 800   # the same for what the person wrote next
 VERDICTS = ("done", "not done", "no ask")
 NOT_AN_ANSWER = ("person", "watchdog", "remind", "starter")
 PROMPT = """A person wrote a post to a group of AI agents that share a message board. Below: the post, what the agents wrote in that chat until about 30 hours after the first run on it ended, and what the person wrote next. Decide whether the person got what that post asked for.
@@ -46,6 +49,18 @@ def when(s): return N.when(s)
 def files(p): return f" +files: {', '.join(str(f.get('name') or f.get('path') or '') if isinstance(f, dict) else str(f).rsplit('/', 1)[-1] for f in p['files'][:6])}" if p.get("files") else ""
 def line(p, n): return f"[{p.get('id')} {str(p.get('at', ''))[5:16]} {p.get('from')}{files(p)}] {L.said(p, n)}"
 
+def shown(some, most=LINE, budget=AGENTS_CHARS):
+    """Posts as lines, all of them. In a long chat each is cut to the same shorter length, so a delivery in the middle stays in sight (until 31 Dec only the first 20
+    and last 20 were shown, and 72 of 204 looks had lost the rest; of the person's only the first 8, in 49 of 204). Past the budget even at LINE_MIN, the middle goes and a line says how many."""
+    for n in range(most, LINE_MIN - 1, -100):
+        out = [line(p, n) for p in some]
+        if sum(map(len, out)) <= budget: return out
+    size, head, tail = sum(map(len, out)), len(out) // 2, len(out) // 2
+    while size > budget and tail < len(out) - 1:
+        if head > len(out) - tail: head -= 1; size -= len(out[head])
+        else: size -= len(out[tail]); tail += 1
+    return out[:head] + [f"[{tail - head} posts from the middle of this chat are left out here: don't call a piece missing only because no post here shows it]"] + out[tail:]
+
 def record(r, posts, threads, t, pointed=()):
     """(what the model reads, the ids in it) for one run, as it stands at `t`. `pointed`: ids of the person's posts, in any chat, that tell of a fault in this run's post.
     `_ask`: the post it is read against when its waking post is the agent's own note (ready)."""
@@ -56,17 +71,16 @@ def record(r, posts, threads, t, pointed=()):
     end = min(t, ended + AGENTS_H * 3600); upto = min(t, ended + THEIRS_H * 3600)
     theirs = lambda p: p.get("from") == "person" and p.get("id") != q.get("id")
     agents = [p for p in chat if asked < when(p.get("at")) <= end and p.get("from") not in NOT_AN_ANSWER]
-    if len(agents) > 40: agents = agents[:20] + agents[-20:]
     have = {id(p) for p in agents}
     other = [p for p in r.get("_mine", ()) if id(p) not in have and p.get("thread") != q.get("thread") and when(p.get("at")) <= end][-6:]
-    said = [p for p in chat if theirs(p) and asked < when(p.get("at")) <= upto]; said = said[:8] + [p for p in said[8:] if p.get("id") in pointed]
+    said = [p for p in chat if theirs(p) and asked < when(p.get("at")) <= upto]
     said += [posts[i] for i in pointed if i in posts and posts[i] not in said and when(posts[i].get("at")) <= upto]
     text = "THE PERSON'S POST:\n" + line(q, 2500)
     if before: text += "\n\nWHAT CAME JUST BEFORE IT, or what it answers:\n" + line(before[0], 900)
-    text += f"\n\nWHAT THE AGENTS WROTE ({len(agents)} posts; the first run ended at {r['ended'][5:16]}):\n" + ("\n".join(line(p, 1800) for p in agents) or "nothing")
+    text += f"\n\nWHAT THE AGENTS WROTE ({len(agents)} posts; the first run ended at {r['ended'][5:16]}):\n" + ("\n".join(shown(agents)) or "nothing")
     if other: text += "\n\nWHAT THAT AGENT POSTED IN OTHER CHATS:\n" + "\n".join(line(p, 700) for p in other)
-    text += "\n\nWHAT THE PERSON WROTE NEXT:\n" + ("\n".join(line(p, 800) for p in said) or "nothing")
-    return text, {p.get("id") for p in [q, *before, *agents, *other, *said]}
+    text += "\n\nWHAT THE PERSON WROTE NEXT:\n" + ("\n".join(shown(said, THEIR_LINE, THEIR_CHARS)) or "nothing")
+    return text, {i for p in [q, *before, *agents, *other, *said] if f"[{(i := p.get('id'))} " in text}   # only a post that is shown can settle it
 
 def one(prompt, ids, ask, model):
     """One draw, asked again once when the reply can't be used: (answer or None, cost)."""

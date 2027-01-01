@@ -193,12 +193,15 @@ function resultsCached(th, d) {
   const rs = resultsOf(d && d.posts, 0); RS.set(th, { n, d, rs }); return rs;
 }
 /** Where one conversation stands, as a track's state (stateOf), with its time and words. held: on a project's page a quiet chat the person paused says
- *  Paused, as its own page does: nothing in it starts until Resume (12232205e41b: a paused project's tracks said Quiet unless a run was waiting in one). */
+ *  Paused, as its own page does: nothing in it starts until Resume (12232205e41b: a paused project's tracks said Quiet unless a run was waiting in one).
+ *  So does one whose summary waits on the pause itself ("Waiting: resume the thread to continue at step 5"). A wait on anything else keeps its word. */
+const ON_PAUSE = /\b(?:un)?paused\b|\ba pause on\b|\bresume\b/i, BY_PERSON = /^(?:the person|you) paused\b/i;
 function standOf(th, waitTh, held = false) {
   const d = S.threads.get(th), s = rowStand(th).s, last = d ? d.last : 0;
   const rs = resultsCached(th, d);
   const state = stateOf(s, waitTh.has(th), rs[rs.length - 1] || null, last);
-  return { th, state: held && state === "quiet" && pausedHere(th) ? "paused" : state, s, last, rs };
+  const idle = state === "quiet" || (s && state === "waiting" && (s.word === "Waiting on others" ? ON_PAUSE : BY_PERSON).test(s.text || ""));
+  return { th, state: held && idle && pausedHere(th) ? "paused" : state, s, last, rs };
 }
 const RANK = { needs: 0, working: 1, blocked: 2, waiting: 3, paused: 4, quiet: 5, stopped: 6, done: 7 };
 const URGENT = RANK.waiting;
