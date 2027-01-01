@@ -9,8 +9,8 @@ cat > "$D/lima-dist/bin/limactl" <<L
 case "\$1" in list) echo Running ;; shell) echo look >> "$V/looks"; for a in "\$@"; do s=\$a; done; printf '%s' "\$s" | sed 's|/home/|$V/home/|g; s|/var/lib|$V|g' | sh ;; *) echo "\$*" >> "$V/other" ;; esac
 L
 printf '#!/bin/sh\necho "$*" >> "%s/opened"\n' "$V" > "$D/bin/hive"; chmod +x "$D/bin/hive" "$D/lima-dist/bin/limactl"
-sed -n '/^keeper() {$/,/^}$/p; /^agent_plist() {/,/^}$/p' get-mac.sh > parts.sh; . ./parts.sh
-keeper > "$D/hive-keep"; chmod +x "$D/hive-keep"; sh -n "$D/hive-keep" && ok "the Mac's own sh reads hive-keep"
+sed -n '/^keeper() {$/,/^add_to_path() {$/p' get-mac.sh | sed '$d' > parts.sh; . ./parts.sh
+keeper > "$D/hive-keep"; chmod +x "$D/hive-keep"; grep -q 'display dialog' "$D/hive-keep" && sh -n "$D/hive-keep" && ok "the Mac's own sh reads hive-keep"
 agent_plist hive.keep '<key>StartInterval</key><integer>10</integer>' > "$K"; plutil -lint "$K"
 looks() { wc -l < "$V/looks" 2>/dev/null | tr -d ' '; }
 until_() { n=0; until eval "$1"; do n=$((n + 1)); [ "$n" -lt 40 ] || return 1; sleep 1; done; }
