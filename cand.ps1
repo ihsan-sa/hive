@@ -373,10 +373,10 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # holds the system up once, for the icon clicked while the loop waits. The loop ends once the Hive is removed.
   $stay = 'wsl.exe -d ' + $distro + ' -u root --exec sleep infinity'
   # It also puts the Hive's notices on this screen, since the Hive has no way to Windows: every 15 minutes it looks whether the
-  # starter has touched ~/.h2/desktop-notice (starter.py desktop_notice). It reads no words from the Hive, only that exit code,
+  # starter has touched ~/.hive/desktop-notice (starter.py desktop_notice). It reads no words from the Hive, only that exit code,
   # shows the same fixed sentence, and at most one in 20 hours. With the desktop app open it stays quiet: the app shows its own.
   # No quotes of either kind in $due: Windows PowerShell drops them on the way to wsl.exe.
-  $due = 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit 1; for f in /home/*/.h2/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; exit 10; done; exit 1'
+  $due = 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit 1; for f in /home/*/.hive/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; exit 10; done; exit 1'
   $keepBody = @(
     "`$ErrorActionPreference = 'Stop'",
     "`$first = `$false; `$one = New-Object Threading.Mutex(`$true, 'Local\HiveKeep', [ref]`$first)",
