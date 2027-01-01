@@ -153,6 +153,12 @@ def logged():
     except OSError: pass
     return seen
 
+def short_cache(sid):
+    """Did the run keep its chat on the 5-minute cache (starter.cache_trial)? Shortening it an hour later would pay for the whole chat again,
+    and reading cold it could trip the gate for everyone."""
+    try: return json.loads((DIR / "spec" / f"{sid}.json").read_text())["env"].get("CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL") == "5m"
+    except (OSError, ValueError, KeyError, AttributeError): return False
+
 def candidates(any_idle=False):
     """Every sleeping session with why it is or isn't eligible: list of dicts."""
     sys.path.insert(0, str(Path(__file__).resolve().parent)); import chat_split  # as in boxed()
@@ -181,6 +187,7 @@ def candidates(any_idle=False):
                 if bnd: row["why"] = "already compacted since its last call"
                 elif seen.get(sid, 0) >= last: row["why"] = "already logged for this sleep"
                 elif ctx < FLOOR: row["why"] = f"context {ctx // 1000} k under {FLOOR // 1000} k"
+                elif short_cache(sid): row["why"] = "on the 5-minute cache, cold by now (hive-meta L234)"
                 elif not LO <= t0 - last <= HI: row["why"] = f"outside {LO // 60}-{HI // 60} min idle"
         row["spec"] = bool(sid) and (DIR / "spec" / f"{sid}.json").exists()
         if any_idle or not row["why"] or row["why"].startswith("outside ") and LO - 600 <= (row.get("idle", 0) * 60) <= HI: rows.append(row)

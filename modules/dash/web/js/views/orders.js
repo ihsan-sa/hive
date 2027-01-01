@@ -7,6 +7,7 @@ import { threadHref } from "../core/router.js";
 import { block, button, empty, needFull, pageHeader, section, statusLabel } from "../ui/kit.js";
 import { lookA } from "../ui/looka.js";
 import { scrub } from "../core/foci.js";
+import { labelCodes } from "../core/model.js";
 import { over, orderLink, itemLine, eachOwn } from "../ui/orderlink.js";
 import { boardFirst, cartBlock, cartBusy, noteOf, orderedWith, priceOf, takeFiles } from "../ui/ordercart.js";
 import { confirm } from "../ui/dialog.js";
@@ -47,8 +48,10 @@ function takeOff(o, ctx) {
     onOk: async () => { await post("/api/orders/off", { id: o.id }); await reread(ctx); } }), { kind: "quiet", size: "s" });
 }
 
-/** An agent's words on a card, without the board's ids ("You chose to wait on Dec 25 (1225193611b4)"). */
-const plainIds = t => scrub(String(t).replace(/\b(?:thread|conversation|chat) [0-9a-f]{12}\b/g, "the conversation"));
+/** An agent's words on a card, without the board's ids ("You chose to wait on Dec 25 (1225193611b4)") and with agents named as a chat names them ("an agent's
+ *  pick", not "a7d9b's pick"). A list of ids goes whole: "(posts X, Y)" left "(posts,)" and "threads jlc-cart and X" ended on "and" (k5798). */
+const plainIds = t => labelCodes(scrub(String(t).replace(/\s*\(posts [0-9a-f]{12}(?:(?:, | and )[0-9a-f]{12})+\)/g, "").replace(/(?<= (?:and|or) )[0-9a-f]{12}\b/g, "another")
+  .replace(/\b(?:thread|conversation|chat) [0-9a-f]{12}\b/g, "the conversation")));
 /** The cards that wait for the owner's press first. The rest, one they put off among them, come after, each group as the server sent it. */
 const yoursFirst = l => [...l.filter(o => o.state === "waiting"), ...l.filter(o => o.state !== "waiting")];
 

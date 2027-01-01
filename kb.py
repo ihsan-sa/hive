@@ -876,6 +876,20 @@ def fold_copies(top, pool, c=None):
     return keep
 
 POST_LIKE, POST_MIN = 0.5, 15   # K243: a board passage repeats one above it when that one holds this share of its 3-word runs (it needs POST_MIN of them)
+ALARM = re.compile(r"\s*(?:Post-land check: |release\.sh check failed|Failed on tree |heavy: `|(?:a\w{4}: )?Taking (?:the|this) (?!.*\b[Cc]ause))", re.S)
+
+def alarms_last(c, q, top):
+    """A search that names a test (test_x) asks why it failed. The machine's alarms on it ("Post-land check", "release.sh check failed", a heavy
+    notice) and "Taking the flake" lines repeat its name and never say why, yet one held a first-3 place in 30 of 56 such finds, 12-15 to 12-31
+    (hive-meta K276). They go below the other hits, in the same order; none is dropped."""
+    if not re.search(r"\btest_\w{3}", q): return top
+    def alarm(h):
+        if h["source"] != "board": return False
+        r = c.execute("SELECT f.body FROM doc d JOIN chunk k ON k.doc=d.id JOIN fts f ON f.rowid=k.id WHERE d.path=? ORDER BY k.line LIMIT 1", (h["path"],)).fetchone()
+        return bool(r and ALARM.match(r[0] or ""))
+    is_ = [alarm(h) for h in top]
+    return [h for h, a in zip(top, is_) if not a] + [h for h, a in zip(top, is_) if a]
+
 def fold_posts(c, top, pool, words):
     """Two lines per repeated chore on the board (K243). "module train pcb-flow reviewed" printed 12 lines of one notice, and 1 find in 30 lost
     3 or more of its 12 places that way. The two best-ranked posts stay, and the second says `(+N posts like it here, latest ID)`; the places freed
@@ -1423,7 +1437,7 @@ def render(c, q, n=12, frm=None, to=None, src=None, words_s=0, woke=None):
     pool = [h for h in after if h["path"] != FACTS] + diversify(hits, 200)
     top = fold_posts(c, top, pool, [*words, *terms(q)[1]])
     top = fold_copies(top, diversify(hits, len(top) + 40), c)
-    top = add_newer(c, top, n); own = len(top)
+    top = alarms_last(c, q, add_newer(c, top, n)); own = len(top)
     if plain and n >= 12: top = top + more_live(c, top, pool, [*words, *terms(q)[1]])
     by, files = Counter(), Counter()
     for h in hits: by[h["source"]] += 1; files[h["path"]] += 1

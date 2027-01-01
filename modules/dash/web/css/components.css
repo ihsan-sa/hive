@@ -417,6 +417,7 @@ a.rank-in:hover{background:var(--hover);color:inherit}
 .tblw-f[data-more]{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}   /* a file's table with more columns to the right */
 .tblw-f>.tbl{grid-template-columns:var(--cols);column-gap:var(--s3)}
 .tblw-f>.tbl>.tr{grid-column:1/-1;grid-template-columns:subgrid}   /* one set of columns for all rows: the head's letters are another size */
+.tblw-f>.tbl>.tr>span{overflow-wrap:anywhere}   /* a long list with no spaces (C102,C104,...) breaks inside its own column and doesn't print over the next */
 /* rows are grids, not <table>: templates repeat rows, and a loop inside <tbody> is moved out by the HTML parser */
 .tbl{display:grid;font-size:var(--fs-small);min-width:min-content}
 .tbl .tr{display:grid;grid-template-columns:var(--cols);column-gap:var(--s3);padding:10px 8px;border-bottom:1px solid var(--line);align-items:start}

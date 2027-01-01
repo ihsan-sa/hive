@@ -182,6 +182,8 @@ OFFER_TODO = re.compile(r"^\W*(?:only )?if you\b|^\W*when(?:ever)? (?:you|a spar
                         r"|\b(?:say|tell (?:me|us)|let (?:me|us) know) if you\b(?! (?:can |could |still )?(?:hear|heard|see|saw|feel|felt|notice)\b)|\bno (?:rush|hurry)\b|\boptional(?:ly)?\b|\bwhen(?:ever)? you (?:want|like|can|have|get)\b", re.I)
 HELD_TODO = re.compile(r"^\W*(?:once|after|wait)\b|\b(?:not|don'?t \w+) yet\b", re.I)
 POST_ID = re.compile(r"\b[0-9a-f]{12}\b")   # a post a line names ("post 11160104f457")
+APPROVE_LINE = re.compile(r"\bApprove\b(?! came)")   # a card line that sends the person to an Approve button
+THREAD_TAG = re.compile(r"#([a-z0-9][\w-]*)")   # the chats a card line links
 TWIN_GONE = ("offer", "ends by itself")   # a line that came off the person's list this way never waited: its to-do is theirs to take up or leave
 
 def now(): return time.time()
@@ -1358,6 +1360,19 @@ def lint(st, posts=None, only=None, waits=None, at=None):
                             "fix": (f"its For you line in #{twin['thread']} came off that list: {twin['why']}. " if twin else "no For you line, ask or status bar says it. ")
                                    + f"Settled or dropped: tick it (hive focus check done {c['id']}). Work stops until they do it: write the For you line in its thread, so they are told. "
                                      "No rush: tick it and add it again as an offer (\"For you: if you want …\"), which ends by itself after 21 days"})
+            # A Needs you line asks for an Approve, and the ask itself is gone (1231202497e7, 2026-12-31): its "by" day had passed, so the
+            # page drew the card's line alone, with no Approve button, and opened another post of the chat.
+            for n in (s or {}).get("needs") or []:
+                if not APPROVE_LINE.search(n): continue
+                k, ids, tags = ask_key(n), todo_ids(n), set(THREAD_TAG.findall(n))
+                if any(same_key(k, o) for o, _ in opens) or any(r["thread"] in tags or r.get("post") in ids or r.get("ask") in ids for _, r in opens) or any(near_key(k, o, 3) for o, _ in mine): continue
+                twin = (next((r for _, r in gone if r.get("post") in ids), None) or next((r for o, r in gone if r["thread"] in tags and near_key(k, o)), None)
+                        or next((r for o, r in gone if same_key(k, o)), None))
+                if twin and twin.get("rule") in TWIN_GONE: continue
+                out.append({"focus": f["id"], "kind": "approve with no ask", "part": "needs", "what": "the line asks for an Approve, and no open ask stands behind it, so its row has no Approve button", "in": n[:80],
+                            "twin": str(twin["post"]) if twin and twin.get("post") else None,
+                            "fix": (f"its ask in #{twin['thread']} (post {twin['post']}) came off the list: {twin['why']}. " if twin and twin.get("post") else "")
+                                   + f"Still wanted: ask again in a new post with a new day, and name that post in the line (#POST). Settled: take the line off. hive focus show {f['id']}, then hive focus set {f['id']}"})
         # An open For you to-do on a card that lists nothing as the person's (2026-12-17): rollup.align() writes the In short's tail
         # from the Needs you lines alone, so ui-redesign and chip-flow read "Nothing is yours." with an App Store key and an Approve open.
         if todo and s and not s.get("needs") and not any(re.match(r"\W*(Needs you|For you|Yours?):", n) for n in s.get("now") or []):

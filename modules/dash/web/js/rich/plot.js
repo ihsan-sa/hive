@@ -201,12 +201,16 @@ export function barNames(labels, W, L, pw) {
   return on.map((t, i) => (i % every ? null : [t.length > 10 ? t.slice(0, 9) + "…" : t]));
 }
 
+// How much bigger than usual the page's letters are (--big on html, set by the page that grows). A drawing grows whole: laid out for a box that much smaller, then shown that much larger.
+const bigger = el => Math.max(1, parseFloat(getComputedStyle(el).getPropertyValue("--big")) || 1);
+globalThis.addEventListener?.("letters", () => { for (const e of document.querySelectorAll(".rc-plotb")) e.redraw?.(); });
+
 function drawChart(box, c) {
-  const W = Math.max(280, box.clientWidth || 600), L = 56, R = 14, panelH = c.panels.length > 1 ? 150 : 210, gap = 10, pw = W - L - R;
+  const k = bigger(box), room = box.clientWidth || 600, W = Math.max(k > 1 ? 200 : 280, Math.round(room / k)), z = c.zoom = k > 1 ? room / W : 1, L = 56, R = 14, panelH = c.panels.length > 1 ? 150 : 210, gap = 10, pw = W - L - R;
   const names = c.x.labels ? barNames(c.x.labels, W, L, pw) : [], more = 13 * (Math.max(1, ...names.map(g => (g ? g.length : 0))) - 1), bottom = 40 + more;
   const legs = c.panels.map(P => legendRows(P.series, pw, L, c.type === "stack" && (PRE.has(P.unit) || P.unit === "%"))), top = 24 + 16 * (Math.max(...legs.map(g => g.rows)) - 1);
   const H = c.panels.length * (panelH + top + gap) - gap + bottom;
-  const root = s("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: "rc-plotsvg", role: "img", "aria-label": c.alt });
+  const root = s("svg", { width: W * z, height: H * z, viewBox: `0 0 ${W} ${H}`, class: "rc-plotsvg", role: "img", "aria-label": c.alt });
   const { x } = c, sx = x.log ? v => L + (Math.log(v / x.lo) / Math.log(x.hi / x.lo)) * pw : v => L + ((v - x.lo) / (x.hi - x.lo)) * pw;
   const xt = x.labels ? [] : x.log ? logTicks(x.lo, x.hi) : linTicks(x.lo, x.hi, Math.max(3, Math.floor(pw / 90)));
   c.geom = [];
@@ -298,7 +302,7 @@ function hoverable(host, c, read) {
   const clear = () => { c.cross?.replaceChildren(); read.textContent = c.hint; read.dataset.idle = ""; };
   host.onpointerdown = host.onpointermove = e => {   // a finger never hovers: its tap reads the bar, and the words stay when it lifts
     const svg = host.querySelector("svg"); if (!svg || !c.geom) return;
-    const rect = svg.getBoundingClientRect(), px = e.clientX - rect.left;
+    const rect = svg.getBoundingClientRect(), px = (e.clientX - rect.left) / c.zoom;
     if (px < c.L || px > c.L + c.pw) return clear();
     const i = nearest(c, px), X = c.type === "bar" || c.type === "stack" ? c.L + (c.pw / c.xs.length) * (i + 0.5) : c.sx(c.xs[i]), bits = [];
     bits.push(`${c.x.name || "x"} = ${c.x.labels ? c.x.labels[i] : (c.x.log || c.x.unit ? fmt : tickOf(""))(c.xs[i])}${c.x.unit ? " " + c.x.unit : ""}`);
@@ -319,7 +323,7 @@ function hoverable(host, c, read) {
 /** The frame around a drawing, once the data is ready: redraws on resize and keeps the readout under it. */
 export function mount(c, extras = []) {
   const plot = h("div", { class: "rc-plotb" }), read = h("div", { class: "rc-plotread", "aria-live": "off", "data-idle": "" }, c.hint);
-  const redraw = () => { plot.replaceChildren(drawChart(plot, c)); };
+  const redraw = plot.redraw = () => { plot.replaceChildren(drawChart(plot, c)); };
   const wrap = h("div", null, plot, read, ...extras);
   hoverable(plot, c, read);
   let w = 0;

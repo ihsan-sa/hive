@@ -1037,7 +1037,7 @@ def cmd_post(a):
     # A run that ends waiting on GitHub's checks for its own PR: land_pr.py merges it with nobody awake (hive-meta R117c). Before the post, because
     # with --end nothing after it is read. Quiet where the Hive has no land_pr.py; an error says nothing.
     if HASH_NAME.fullmatch(os.environ.get("HIVE_NAME", "")) and not a.as_ and not getattr(a, "as_written", False):
-        try: sys.path.insert(0, str(CORE)); import remind as _rm; w = _rm.wait_refusal(text, os.environ["HIVE_NAME"].lower(), a.thread)
+        try: sys.path.insert(0, str(CORE)); import remind as _rm; w = _rm.wait_refusal(text, os.environ["HIVE_NAME"].lower(), a.thread) or _rm.wait_local(text, os.environ["HIVE_NAME"].lower(), a.thread)
         except Exception: w = ""
         if w: sys.exit(w)
     # A short "heads-up, no reply needed" post that names sleeping agents bare starts each one for nothing (improve-survey rung 202).
@@ -1650,6 +1650,8 @@ def cmd_wait(a):
     process: a post made while hive was still loading was missed for the whole wait (test_inbox_wait_note's flakes, 2026-12-22)."""
     me = os.environ.get("HIVE_NAME", "").lower()
     who, t0 = (a.to or me).lstrip("@").lower(), time.time()
+    full, lim = a.timeout, wait_limit(a.timeout)
+    a.timeout = lim or a.timeout
     end, mine = t0 + a.timeout, a.thread or (woke_thread() if a.until else None)
     try: off = BOARD.stat().st_size
     except OSError: off = 0
@@ -1698,7 +1700,35 @@ def cmd_wait(a):
         time.sleep(max(0.2, min(a.every if a.until else 3, end - time.time())))
     # On the same line: the agent that waited again most read only `| tail -n 1` (a1315 2026-12-30: 25 of 39 ten-minute waits that ran out
     # were followed at once by another).
+    if lim: print(f"{'condition not met' if a.until else 'no post'} after {lim:.0f} s. Your commands are cut at {int(os.environ['BASH_MAX_TIMEOUT_MS']) // 60000} minutes, so this wait stopped short of its {full:.0f} s: run the same wait again, in the foreground"); sys.exit(1)
     print(f"{'condition not met' if a.until else 'no post'} before the timeout" + (wait_over(me, mine) if a.until and me not in ("", "person") and a.timeout >= 300 else "")); sys.exit(1)
+
+def wait_limit(timeout):
+    """The seconds a wait of 600 or less may take when the run's commands are moved to the background sooner than that (BASH_MAX_TIMEOUT_MS,
+    which the starter sets on the split-cache trial, hive-meta L234), or None to leave it. Coming back in time keeps the chat's cache alive.
+    Only the last step of a command the agent typed itself is cut: with `hive wait ...; next` the next step would run with the condition unmet
+    (a24bc 2027-01-01), so that one keeps its full time and the whole chain goes to the background, in order. A wait inside a script is left
+    too: it would take the early return for a failure. A short wait sent to the background is cut as well; nothing here tells it apart."""
+    try:
+        cut, up = int(os.environ.get("BASH_MAX_TIMEOUT_MS") or 0) / 1000 - 15, f"/proc/{os.getppid()}/"
+        if not 60 <= cut < timeout <= 600 or Path(up + "stat").read_text().rpartition(")")[2].split()[1] != os.environ.get("CLAUDE_PID"): return None
+        return cut if wait_last(Path(up + "cmdline").read_text().split("\0")[2]) else None
+    except (ValueError, OSError, IndexError): return None
+
+def wait_last(line):
+    """Is the first `hive wait` in this shell line its last step? Only 2>&1, 2>/dev/null and a pipe into tail, head, cut or cat may follow.
+    Claude Code runs the agent's command as `... && eval 'COMMAND' && pwd -P ...`. Anything that can't be read counts as no."""
+    import shlex
+    if (m := re.search(r"&& eval ('.*) && pwd -P >\| \S+\s*$", line, re.S)): line = shlex.split(m[1])[0]
+    if not (m := re.search(r"\bh2[\"']? wait\b", line)): return False
+    lex = shlex.shlex(re.sub(r"\s2>\s?(?:&1|/dev/null)(?=[\s|]|$)", " ", line[m.end():].rstrip()), posix=True, punctuation_chars="();<>|&\n")
+    lex.whitespace, lex.whitespace_split, lex.commenters = " \t", True, ""
+    steps, sep = [[]], set("();<>|&\n")
+    for t in lex:
+        if t == "|": steps.append([])
+        elif set(t) <= sep: return False
+        else: steps[-1].append(t)
+    return all(x and x[0] in ("tail", "head", "cut", "cat") for x in steps[1:])
 
 def wait_over(me, thread):
     """What an agent does in place of the same long wait again: other work, or a reminder that wakes it when the condition holds."""

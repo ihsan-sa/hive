@@ -692,3 +692,5 @@ html[data-look=a] .banner.reconn .reconn-at{display:none}   /* the phone's short
   html[data-look=a] .banner:is(.lost,.band,.demo-note,.new-ver,.old-app,.star-note) .banner-t{text-align:left;flex:1}
   html[data-look=a] .banner.lost .btn{margin-left:auto}
 }
+/* a found chat's second line has no ⋯ beside it, so it runs to the row's edge ("297 matches in 88…" lost its last word), and a long path is cut at the edge and not dropped whole (k5799) */
+html[data-look=a] .cm-tl .lr:not(:has(.lr-acts)):not([data-key="(ai)"]) .lr-x{padding-right:0;word-break:break-all}

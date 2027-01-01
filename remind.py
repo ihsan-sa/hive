@@ -8,6 +8,8 @@
                             (a job's `finished` file, a printer back on line, a key pinned) wakes nobody to say "not yet". At the due time
                             and every 15 min after, CMD runs (20 s cap, in ~); a one-shot posts when it passes, or after --wait (default
                             24h, at most 7d) anyway, saying the check still failed. A schedule skips a firing whose check fails.
+                            Set for yourself at +N (up to 12h) on your own job (a file, a CI run, a unit), CMD runs every 2 min from when you
+                            set it, and the reminder posts once it has passed twice, before its time too. If it passes when set, it keeps its time.
                             While a reminder you set for yourself this way waits, your `heavy` jobs then running in its thread don't wake you one
                             by one: the notice of one that ends well comes with the reminder (hive remind each ID: woken by each again).
                             e.g. hive remind at +30m "read deans3/REVIEW.md" --to a1b2c --if "test -e ~/projects/x/deans3/finished"
@@ -60,6 +62,7 @@ def if_hint(text, cond, by):
 # on the first run and woke again for the reading: 5 of 35 misses over 48 h to 2026-11-23 (ab5b4, ac009 x4), 16 in the week.
 # A background waiter wakes it at the job's end and the run is graded as one (a reaped waiter resumes on the same post).
 OWN_JOB = re.compile(r"^\s*(read|check|judge|look at)\b.{0,80}\b(finished|results?|output|replay|run\d*|lead-list|REVIEW|log)\b"
+                     r"|\bread \S*(?:\.done|/(?:finished|done))\b"   # R132j: a855a's 18 waits of 12-30..12-31, "read rs/new86/q.done (8x rc 0), ship", got no hint
                      r"|\(finished( file)?\)|\bcheck .{0,60} finished\b", re.I)
 OWN_JOB_MIN = 180
 NOT_OWN = re.compile(r"\bcheck (whether|if)\b|\bthe person\b|\b(released|lease)\b", re.I)  # outside waits: the --if hint's
@@ -69,7 +72,7 @@ def own_job_hint(text, to, by, minutes):
     """The nudge printed when an agent reminds itself, within 3 h, to read the result of a job it just started."""
     if by == "person" or to != by or minutes is None or minutes > OWN_JOB_MIN or not OWN_JOB.search(text or "") or NOT_OWN.search(text): return ""
     return ("remind: this reads like a reminder to read your own job's result. Set it at +60m or later with --if and the job's done test "
-            "(e.g. --if \"test -e .../finished\") so it wakes you only once the result is there, then hive remind rm the one above. "
+            "(e.g. --if \"test -e .../finished\") so it wakes you when the result is there, before that time too, then hive remind rm the one above. "
             f"If the job ends within {GRACE_MIN:.0f} min, wait in this run instead (`timeout {GRACE_MIN * 60:.0f} sh -c 'until test -e .../finished; "
             "do sleep 30; done'`, run_in_background); a background waiter left idle longer than that after your turn ends is reaped and wakes you just to look.")
 
@@ -108,9 +111,9 @@ except Exception: GRACE_MIN = 15
 def if_job_refusal(cond, to, by, mins):
     """Why an agent's own-job --if reminder due in under REFUSE_MIN minutes is not set, or "" when it may be."""
     if mins is None or mins >= REFUSE_MIN or not if_job_hint(cond, to, by, mins): return ""
-    return (f"not set: this --if check waits on your own job and is first looked at in {mins:.0f} min. If the job ends within {GRACE_MIN:.0f} min, "
+    return (f"not set: this --if check waits on your own job and is due in {mins:.0f} min. If the job ends within {GRACE_MIN:.0f} min, "
             f"wait in this run: `timeout {GRACE_MIN * 60:.0f} sh -c 'until YOUR_CHECK; do sleep 30; done'` with run_in_background wakes you when it passes. "
-            f"If it takes longer, set the reminder at +{REFUSE_MIN:.0f}m or later and end your turn on it: a background waiter left idle "
+            f"If it takes longer, set the reminder at +{REFUSE_MIN:.0f}m or later and end your turn on it (it wakes you when the check passes, before that time too): a background waiter left idle "
             f"{GRACE_MIN:.0f} min after your turn ends is reaped and wakes you just to look.")
 
 
@@ -170,6 +173,20 @@ def land_refusal(cond, text, to, by, thread):
             "Several PRs: one land_pr.py each. If you have to merge it yourself, say `by hand` and why in the reminder's text.")
 
 
+# R134b (hive-meta, 2026-12-31): the same wake for a change that goes live by a local merge. Of 498 reminders since 12-25
+# 27 mostly read a results file and then pressed the merge. A hint, not a refusal: many go on with other work after it.
+LOCAL_GO = re.compile(r"\b(?:ship|land|commit|merge)\b(?! (?:request|conflict|base))", re.I)
+LOCAL_TEST = re.compile(r"\brc 0\b|\bapprove[ds]?\b|\btests?\b.{0,60}?\b(?:pass(?:ed|es)?|green|ok)\b|\bpass(?:ed|es)?\b.{0,60}?\btests?\b|\b(?:all|every part|they) pass(?:ed|es)?\b", re.I | re.S)
+LOCAL_OTHER = re.compile(r"\bPRs? #?\d|\bpull request|\bland_(?:page|dash|pr|local)\b|\.(?:patch|diff)\b", re.I)   # these have a way in of their own
+
+def local_hint(text, cond, to, by):
+    """A line for an agent's own reminder to put a tested change live by hand, or ""."""
+    if by == "person" or to != by or not LAND_PR.with_name("land_local.py").exists() or reads_pr(cond): return ""
+    if not LOCAL_GO.search(text or "") or not LOCAL_TEST.search(text) or LOCAL_OTHER.search(text) or LAND_OTHER.search(text): return ""
+    return ("remind: if this only reads test results and then puts your commit live in one of our own repos, nobody has to wake up for it: `python3 -I ~/projects/hive-meta/land_local.py COMMIT --repo ~/modules/X "
+            f"--thread T --name {by} --done RESULTS=N --detach` does it, waits for the approval where code is locked, and wakes you only if something is wrong (-h). Then you can go on with the next thing now")
+
+
 # R117c (hive-meta, 2026-12-25): the same wait with no reminder. 18 of 58 runs in two days that ended `Waiting:` on a PR's checks sat behind a background
 # watcher or nothing (projects/hive-meta/pr_waits.py). hive post asks before it posts: with --end the run is over at the post, so a hint after it is never read.
 WAIT_PR = re.compile(r"[\s*_]*Waiting\s*:\s*(?:(?:on|for)\s+)?(?:the\s+)?(?:GitHub\b|CI\b)[^.;,\n]{0,60}?\b(?:PRs?|pull requests?)\s+#?(\d+)([^.;\n]*)", re.I)
@@ -188,6 +205,24 @@ def wait_refusal(text, by, thread):
             f"--thread {thread or 'THREAD'} --name {by} --detach`, then post again ending `Waiting: land-pr merges PR {n}`: it merges when every check is green and wakes you if one goes red. "
             f"If you have work after the merge, set hive remind with --if \"gh pr view {n} -R {repo} --json state -q .state | grep -q MERGED\". Several PRs: one land_pr.py each. "
             "If it isn't yours to merge, needs a review, or you have to look at something first, post again with --as-written.")
+
+
+# R134c (hive-meta, 2027-01-01): and for a change that goes live by a local merge. From 12-29 to 01-01, 8 of the 15 missed runs that had one waiting were
+# one agent's, which ended nearly every run "Waiting: reminder X, when I read the test results and put the fix in" and did nothing in between.
+WAIT_TEST = re.compile(r"\btests?\b|\breview(?:er(?:'s)?)?\b|\bapproval\b|\bverdict\b|\bsecond reader\b", re.I)
+WAIT_GO = re.compile(r"(?:\b(?:I(?:'ll| will)?|then|and)|,) (?:then )?(?:put (?:it|them|this|(?:the|both|my) [\w -]{1,40}?) (?:in\b(?! the (?:thread|post|notes|report))|live\b)|(?:land|ship|commit|merge) (?:it|them|this|both|the \w+)\b|(?:apply(?: it)?,? (?:[\w ]{1,20} )?and )?commit\b(?! to))"
+                     r"|\bthen (?:it|they|both) go(?:es)? live\b|\bwhen it(?:'s| is) live\b", re.I)
+WAIT_ELSE = re.compile(r"^\W*Waiting\W+(?:for )?[`@\w]+ to [a-z]|\bdash\b|\bgate\b|\brestart\b|\b(?:chat|page|browser|pen) tests?\b|\bland[-_ ]?(?:page|dash|pr|local)\b|\bPRs?\b|pull request|GitHub|\bCI\b|(?<!\w)#\d{2,}|\byes or no\b|\bpatch\b|@person\b", re.I)   # the dash and GitHub have a way in of their own
+
+def wait_local(text, by, thread):
+    """Why a post that ends the run waiting only for a local change's tests or approval is not posted, or "" when it may be."""
+    lines = (text or "").strip().splitlines(); line = lines[-1] if lines else ""
+    if not re.match(r"[\s*_]*Waiting\s*:", line) or not LAND_PR.with_name("land_local.py").exists() or not WAIT_TEST.search(line) or not WAIT_GO.search(line): return ""
+    if WAIT_ELSE.search(line) or LAND_OTHER.search(line) or str(thread).startswith("dash") or re.search(r"\bdash\b", text): return ""
+    return ("hive post: nothing posted. The last line waits for tests or an approval and then puts your change live, and nobody has to wake up for that. Commit it in a worktree and run "
+            f"`python3 -I ~/projects/hive-meta/land_local.py COMMIT --repo ~/modules/X --thread {thread or 'THREAD'} --name {by} --done RESULTS=N --detach` (RESULTS: the file with a `PART rc 0` line for each of N test parts). "
+            "It waits for the approval where code is locked, puts it live, says so in the thread, and wakes you only if something is wrong. Cancel your own reminder for it (`hive remind cancel ID`). "
+            "Then take your next piece of work now, or post again ending `Waiting: land-local puts COMMIT live`. If you have to look at something yourself first, post again with --as-written.")
 
 
 # L182 (hive-meta, 2026-12-01): over 11-17..12-01, 51 reminder or lapsed-Waiting: wakes came while the agent's own `heavy` job ran,
@@ -252,6 +287,10 @@ def check_names(*names):
 THREAD = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,100}")
 MAX_FAILS = 30
 CHECK_EVERY_MIN = 15      # an unmet --if is looked at again this often
+# R132j (hive-meta, 2026-12-31): of a855a's 18 waits on a render at a guessed time, 10 woke it before the last file was in and 8 after, idle 126 min
+# in all; 50 file-test --if reminders of December posted a middle 12 min after the file was written, 15 of them over 15 min. The time an agent sets
+# for its own job is a guess, so the check is looked at from the start. Two passes running, for a file half written or a gap between two jobs.
+OWN_EVERY_MIN, OWN_EARLY_MAX_H = 2, 12
 CHECK_TIMEOUT_S = 20
 CHECK_MEMORY = "1G"   # one check's own limit
 WAIT_DEFAULT_H, WAIT_MAX_H = 24, 7 * 24
@@ -399,9 +438,13 @@ def add(kind, when, text, to="person", thread=None, store=None, now=None, by="",
         save(items + [item], store)
     item["holds"] = 0
     try:   # a check that passes already waits for no job (it only guards the time): the reminder comes at its time, and the jobs' notices as ever
-        if held_by(item, d) and not (checker or check)(cond):
+        own = kind == "at" and when.strip().startswith("+") and due <= now + dt.timedelta(hours=OWN_EARLY_MAX_H) and bool(if_job_hint(cond, to, by.lower()))
+        if (own or held_by(item, d)) and not (checker or check)(cond):
             with lock(store):
-                if any(i.get("id") == item["id"] for i in load(store)): item["holds"] = hold_jobs(item, d)   # not saved: only for what is printed
+                items = load(store)
+                if me := next((i for i in items if i.get("id") == item["id"]), None):
+                    if own: me["own"] = item["own"] = True; me["early"] = (now + dt.timedelta(minutes=OWN_EVERY_MIN)).isoformat(timespec="minutes"); save(items, store)
+                    item["holds"] = hold_jobs(item, d)   # not saved: only for what is printed
     except Exception as e: print(f"remind: hold_jobs: {e!r}", file=sys.stderr)
     return item
 
@@ -620,11 +663,37 @@ def undelivered(name, pid, starter=None):
     return any(p.get("id") == pid for k in ("pending", "held") for p in ((st.get(k) or {}).get(name) or []) if isinstance(p, dict))
 
 
+def missed(it, due, now, sent=False):
+    """{n, first, last}: the times of this schedule that passed unsent since the post the agent is still to be handed. sent: `due` itself is posted now."""
+    was = {} if sent else it.get("missed") or {}
+    n, first, last = was.get("n", 0), was.get("first"), was.get("last")
+    t = next_after(it["cron"], due) if sent else due
+    while t <= now and n < 1000:
+        last = t.isoformat(timespec="minutes"); first = first or last; n += 1; t = next_after(it["cron"], t)
+    return {"n": n, "first": first, "last": last} if n else None
+
+
+def missed_note(ids, store=None):
+    """For the message that wakes an agent with these posts. A fresh Hive's hourly count (2026-12-31) was held at a usage stop from 2 am; the 7 am
+    firing, the one that owed the person a summary, was skipped and nothing would have told the agent."""
+    out = ""
+    for it in load(store or STATE / "reminders.json"):
+        m = it.get("missed") if it.get("cron") and it.get("last_id") in ids else None
+        if not m: continue
+        a, b = (dt.datetime.fromisoformat(m[k]).strftime("%a %H:%M") for k in ("first", "last"))
+        out += (f" The repeating reminder in post {it['last_id']} came due {m['n']} more time{'s' if m['n'] > 1 else ''} before you could be woken "
+                f"({a if m['n'] == 1 else a + ' to ' + b}, this machine's clock), and nothing was sent for {'those' if m['n'] > 1 else 'that'}. Do its routine part once, now. "
+                "If it asks for something at one of the times that passed, such as a summary, do that now too and say it is late and which times were missed.")
+    return out
+
+
 def look(it, now, d):
     """(when it is due, the item as this tick sees it)."""
     due = dt.datetime.fromisoformat(it["due"])
     if it.get("if") and not it.get("cron") and (n := ended(it["id"], d)) > it.get("held_n", 0):   # a held job just ended: look now
         due = min(due, now); it = {**it, "held_n": n, "first_due": it.get("first_due", it["due"]), "due": due.isoformat(timespec="minutes")}
+    elif it.get("early") and due > now and dt.datetime.fromisoformat(it["early"]) <= now:   # its own job's check, before its time
+        due = now; it = {**it, "peek": True, "first_due": it.get("first_due", it["due"]), "due": now.isoformat(timespec="minutes")}
     return due, it
 
 
@@ -661,13 +730,16 @@ def tick(store=None, now=None, post=post_as_remind, checker=check, starter=None,
             if due > now: keep.append(it); continue
             late = (now - due).total_seconds() > 1800
             if it["cron"] and undelivered(it["to"], it.get("last_id"), starter):
-                keep.append({**onward(it), "skipped": it.get("skipped", 0) + 1}); continue  # last firing not handed over yet
+                keep.append({**onward(it), "skipped": it.get("skipped", 0) + 1, "missed": missed(it, due, now)}); continue  # last firing not handed over yet
             if it.get("if"):
                 if asked(it) not in says: keep.append(was); continue   # set, or a job of it ended, while the checks ran: the next tick looks
+                if it.pop("peek", None) and not (says[asked(it)] and was.get("passed")):
+                    ok = says[asked(it)]; keep.append({**{k: v for k, v in was.items() if k != "passed"}, **({"passed": True} if ok else {}), "early": (now + dt.timedelta(minutes=0 if ok else OWN_EVERY_MIN)).isoformat(timespec="minutes")}); continue
+                it = {k: v for k, v in it.items() if k not in ("early", "passed")}
                 if says[asked(it)]: it.pop("gave_up", None)
                 elif it["cron"]: keep.append(onward(it)); continue  # this firing skipped
                 elif now < dt.datetime.fromisoformat(it.get("until") or it["due"]):
-                    keep.append({**it, "due": (now + dt.timedelta(minutes=CHECK_EVERY_MIN)).isoformat(timespec="minutes"), "first_due": it.get("first_due", it["due"])})
+                    keep.append({**it, "due": (now + dt.timedelta(minutes=OWN_EVERY_MIN if it.get("own") else CHECK_EVERY_MIN)).isoformat(timespec="minutes"), "first_due": it.get("first_due", it["due"])})
                     if stranded(it["id"], d, now):
                         lines, files = release(it["id"], d) if held_lines(it["id"], d) else ([], [])
                         try: post_free(it["to"], it["thread"], lines, f"nothing you had running here is left, and the check of your reminder {it['id']} (`{it['if'][:200]}`) still fails, so look at it."); settle(files, True); release(it["id"], d)
@@ -693,8 +765,9 @@ def tick(store=None, now=None, post=post_as_remind, checker=check, starter=None,
                     print(f"remind: {it.get('id')} could not be posted {MAX_FAILS} times or more; next try {back['due']}", file=sys.stderr)
                 keep.append(back); settle(files, False); touch_held(it["id"], d)
                 continue  # try again next tick
-            fired.append(it["id"]); settle(files, told); it = {k: v for k, v in it.items() if k not in ("fails", "failed", "try_at")}
+            fired.append(it["id"]); settle(files, told); it = {k: v for k, v in it.items() if k not in ("fails", "failed", "try_at", "missed")}
             if isinstance(pid, str): it["last_id"] = pid
+            if it["cron"] and (m := missed(it, due, now, sent=True)): it["missed"] = m   # the machine was off through some of its times
             if it["cron"]: keep.append(onward(it))
             save(keep + items[i + 1:], store)   # after each post: a tick killed later in the list doesn't send the first ones again
         if json.dumps(keep) != before or not copy_of(store).exists(): save(keep, store)
@@ -970,7 +1043,7 @@ def main(argv):
             except SystemExit: m0 = None  # add() says what is wrong with the time
             if why := land_refusal(cond, " ".join(rest), to.lstrip("@").lower(), by.lower(), thread or woke_thread()): fail(why)
             if why := if_job_refusal(cond, to.lstrip("@").lower(), by.lower(), m0): fail(why)
-        it = add(a[0], when, " ".join(rest), to, thread, by=by, cond=cond, wait=wait, log=opts.get("--log")); print(it["id"], "next", z(it["due"]), "in", it["thread"], (f"once `{cond}` passes" + (f", or at {z(it['until'])} anyway " if it.get("until") else " ")) if cond else "", "(stop it: hive remind rm " + it["id"] + ")")
+        it = add(a[0], when, " ".join(rest), to, thread, by=by, cond=cond, wait=wait, log=opts.get("--log")); print(it["id"], "next", z(it["due"]), "in", it["thread"], (f"once `{cond}` passes" + (f", or at {z(it['until'])} anyway" if it.get("until") else "") + (f", looked at every {OWN_EVERY_MIN} min from now " if it.get("own") else " ")) if cond else "", "(stop it: hive remind rm " + it["id"] + ")")
         if (h := quiet_hint()): print(h, flush=True)
         try: mins = (dt.datetime.fromisoformat(it["due"]) - dt.datetime.now(dt.datetime.fromisoformat(it["due"]).tzinfo)).total_seconds() / 60 if a[0] == "at" else None
         except (ValueError, TypeError): mins = None
@@ -983,6 +1056,7 @@ def main(argv):
             print(f"heavy: your {n} job{'s' * (n > 1)} running here won't wake you one by one: when one ends well its notice waits for this reminder, whose check is looked at right then. "
                   f"A job that fails still wakes you at once. To be woken by each: hive remind each {it['id']}", flush=True)
         elif by != "person" and it["to"] == by.lower() and (h := heavy_hint(by.lower(), it["thread"])): print(f"{h} (this reminder: {it['id']})", flush=True)
+        if h := local_hint(it["text"], cond, it["to"], by.lower()): print(f"{h} (this reminder: {it['id']})", flush=True)   # last: agents read the output with `| tail -1`
     elif a[:1] == ["list"]:
         here = woke_thread() if by != "person" else None
         items = [it for it in load(STATE / "reminders.json") if mine(it, by, here) and (not thread or it["thread"] == thread)]

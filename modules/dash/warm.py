@@ -92,9 +92,10 @@ def _one(f, ref, asked, D, cad):
     finally:
         cad.AHEAD.job = None
         with _L: _S.update(now=None, job=None)
+        gone = not ref and not f.exists()   # deleted or renamed while it was drawn: not a failure, and nothing to remember
         if len(_DONE) > 2000: _DONE.clear()
-        _DONE[k] = mark, time.time() + (FAILED if bad else AGAIN)
-    if bad: print(f"warm: {f.name}: {'; '.join(bad)}", file=sys.stderr)
+        if not gone: _DONE[k] = mark, time.time() + (FAILED if bad else AGAIN)
+    if bad and not gone: print(f"warm: {f.name}: {'; '.join(bad)}", file=sys.stderr)
 
 
 def lately(L, ok, real):
