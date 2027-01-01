@@ -37,9 +37,10 @@ Head 'the notice'
 $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
 $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
 function Toasts { try { $h = @([Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory($app)); "$($h.Count) " + (($h | ForEach-Object { $_.Content.InnerText }) -join ' / ') } catch { "history: $_" } }
-# the candidate's own starter says it, as the Hive's user, so the file is the one it would leave
-Get-Content starter-cand.b64 | & wsl.exe -d Hive -u root --exec sh -c 'tr -d \\r | base64 -di > /home/hive/core/starter_cand.py; chown hive: /home/hive/core/starter_cand.py; wc -c /home/hive/core/starter_cand.py' | Out-Host
-function Starter-Says { & wsl.exe -d Hive -u hive --exec sh -c 'cd ~/core && python3 -c \"import starter_cand as s, time; print(s.host_family()); s.desktop_notice(str(1)); time.sleep(4)\"; ls -l ~/.hive/desktop-notice; tail -n 1 ~/log.jsonl' 2>&1 | Out-Host }
+# the Hive's own running starter says it, when its made-up Claude sign-in ends (signin.b64 is win-signin.sh)
+Get-Content signin.b64 | & wsl.exe -d Hive -u root --exec sh -c 'tr -d \\r | base64 -di > /root/signin.sh; wc -c /root/signin.sh' | Out-Host
+function Sign-In($step) { & wsl.exe -d Hive -u root --exec bash /root/signin.sh $step 2>&1 | ForEach-Object { "   $_" } | Out-Host }
+Sign-In look
 function Touch-It { & wsl.exe -d Hive -u root --exec sh -c 'for d in /home/*/.hive; do touch $d/desktop-notice; ls -l $d/desktop-notice; done' | Out-Host }
 Get-Service 'Wpn*' | ForEach-Object { Write-Host "   $($_.Name) $($_.Status)" }
 try { Write-Host "toasts allowed here: $([Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Setting)" } catch { Write-Host "setting: $_" }
@@ -50,13 +51,13 @@ All-Off
 (Get-Content -Raw -Encoding UTF8 $keep) -replace '900000', '15000' | Set-Content -Encoding UTF8 $keep
 & explorer.exe $lnk; Start-Sleep 45
 Write-Host "RESULT 2 nothing asked | toasts: $(Toasts)"
-Starter-Says; Start-Sleep 40
+Write-Host 'RESULT 3a its sign-in ends'; Sign-In look; Sign-In end; Start-Sleep 40
 Write-Host "RESULT 3 the Hive asks | toasts: $(Toasts) | seen mark: $(& wsl.exe -d Hive -u root --exec ls -l /var/lib/hive-notice)"
 Touch-It; Start-Sleep 40
 Write-Host "RESULT 4 asks again the same day | toasts: $(Toasts)"
 & wsl.exe -d Hive -u root --exec touch -d '21 hours ago' /var/lib/hive-notice; Start-Sleep 40
 Write-Host "RESULT 5 still asking 21 hours later | toasts: $(Toasts)"
-& wsl.exe -d Hive -u root --exec sh -c 'rm -f /home/*/.hive/desktop-notice; touch -d 1970-01-02 /var/lib/hive-notice'; [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($app); Start-Sleep 40
+Write-Host 'RESULT 6a a new sign-in'; Sign-In again; & wsl.exe -d Hive -u root --exec touch -d 1970-01-02 /var/lib/hive-notice; [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($app); Start-Sleep 40
 Write-Host "RESULT 6 signed in again | toasts: $(Toasts)"
 Watch-Hive '7 the Hive after all that' 20
 & wsl.exe --shutdown; Start-Sleep 3

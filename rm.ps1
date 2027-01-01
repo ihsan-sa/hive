@@ -20,7 +20,7 @@ function Uninstall-Hive {
   function As-Root($s) { $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($s)); $null | & wsl.exe -d $distro -u root -- sh -c "echo $b | base64 -d | sh" }
   # The Hives in the system: its users with an installed Hive. If it won't answer, the commands this installer made.
   $hives = @()
-  try { $hives = @(As-Root 'getent passwd | while IFS=: read -r u _ _ _ _ h _; do [ ! -e "$h/.h2-installed" ] || echo "$u"; done' 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ -cmatch $name }) } catch { }
+  try { $hives = @(As-Root 'getent passwd | while IFS=: read -r u _ _ _ _ h _; do [ ! -e "$h/.hive-installed" ] || echo "$u"; done' 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ -cmatch $name }) } catch { }
   if (-not $hives.Count) { $hives = @(Get-ChildItem -ErrorAction SilentlyContinue (Join-Path $bin 'hive*.cmd') | ForEach-Object { if ((Get-Content -Raw $_.FullName) -match ' -u ([a-z0-9_-]+) ') { $Matches[1] } } | Sort-Object -Unique) }
   if ($hives.Count -and $hives -cnotcontains $hu) { Write-Host "There's no Hive $hu in the Hive system (it holds $($hives -join ', ')), so nothing to remove. HIVE_USER picks which one."; return }
   $others = @($hives | Where-Object { $_ -cne $hu })
