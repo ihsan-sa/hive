@@ -31,7 +31,9 @@ KB = Path(__file__).resolve().parent / "kb.py"
 def names(p):
     to = p.get("to") or []
     if isinstance(to, str): to = to.replace(",", " ").split()
-    return {t.lstrip("@").lower() for t in to} | {m.lower() for m in MENTION.findall(CODE.sub(" ", str(p.get("text", ""))))}
+    text, out = str(p.get("text", "")), {t.lstrip("@").lower() for t in to}
+    if "@" not in text: return out   # most posts: the app goes through the whole board at its start
+    return out | {m.lower() for m in MENTION.findall(CODE.sub(" ", text) if "`" in text else text)}
 
 BACK, FLOOR_S = 1_000_000, 7200   # read_from's step, and how far out of time order it allows for: the worst post on the board to 2026-12-23 was stamped 1,746 s before one above it
 
@@ -729,16 +731,20 @@ def write_bar(rec):
     with (STATE / "thread-status.jsonl").open("a") as fh:
         fh.write(json.dumps(rec) + "\n")
 
-def last_status(thread):
-    """The newest status bar record for a thread (`hive status` appends to ~/.hive/thread-status.jsonl), or {}."""
-    best = {}
+def statuses(thread):
+    """A thread's status bar records, oldest first (`hive status` appends to ~/.hive/thread-status.jsonl)."""
+    out = []
     try:
         for ln in (STATE / "thread-status.jsonl").read_text().splitlines():
             try: r = json.loads(ln)
             except ValueError: continue
-            if isinstance(r, dict) and r.get("thread") == thread: best = r
+            if isinstance(r, dict) and r.get("thread") == thread: out.append(r)
     except OSError: pass
-    return best
+    return out
+
+def last_status(thread):
+    """The newest status bar record for a thread, or {}."""
+    return (statuses(thread) or [{}])[-1]
 
 # a Waiting reason must name what wakes the run: a clock time or date, a post id, an agent name, or a job/shell/review/answer
 WAIT_SIGNAL = re.compile(r"\b\d{1,2}:\d{2}(?:z|utc)?\b|\b20\d\d-\d\d-\d\d\b|\b[0-9a-f]{12}\b|\b[a-f][0-9a-f]{4}\b|@\w|\b(heavy|job|shell|waiter|sims?|ci|build|review\w*|reply|answers?|wakes?|agent|queue|deploy|run)\b", re.I)
@@ -882,16 +888,23 @@ def person_wait_threads():
         return {e.get("thread") for e in asks.ledger().values() if e.get("status") == "person" and e.get("thread")}
     except Exception: return set()
 
-def kept_wait(name, thread, st, line, t):
-    """The Waiting line of another agent's bar that a run-end Done bar keeps, else "". Over 14 days to 12-18, 33 run-end Done bars replaced
+ON_PERSON = re.compile(r"(?<!nothing from )\b(?:you|your(?! time)|the person)\b", re.I)  # not "by 1 am your time", not "nothing from you"
+
+def kept_wait(name, thread, line, t):
+    """The Waiting line of another agent's bar that a Done of this run keeps, else "". Over 14 days to 12-18, 33 run-end Done bars replaced
     another agent's Waiting bar within a day; 7 were in product-test, which holds the person ask k0595, and 6 of those dropped a nightly
-    reading still due (meta-person 121723153417: the summary then flagged the person's row as stale). A wait that names this run's agent
-    is the one its Done answers, so it goes."""
-    if not re.match(r"Done:", line) or str(st.get("from", "")).lower() in ("", name): return ""
-    sat = st.get("at") if isinstance(st.get("at"), (int, float)) else 0
-    if t - sat > KEEP_WAIT_S: return ""
-    w = next((l.strip() for l in reversed(str(st.get("text", "")).splitlines()) if l.strip().startswith("Waiting:")), "")
-    if not w or re.search(rf"\b{re.escape(name)}\b", w, re.I) or thread not in person_wait_threads(): return ""
+    reading still due (meta-person 121723153417: the summary then flagged the person's row as stale). Read from the bar that stood before this
+    agent's copied ones, with its age and owner from the record that first said it, so a line kept twice still ends after a day, or with its
+    owner's own Done. A wait on the person has no day limit: it holds while the thread's ask does. A wait that names this run's agent is the one its Done answers, so it goes."""
+    if not re.match(r"Done:", line) or thread not in person_wait_threads(): return ""
+    recs = [r for r in statuses(thread) if isinstance(r.get("at"), (int, float))]
+    lines = lambda r: [l.strip() for l in str(r.get("text", "")).splitlines()]
+    prior = next((r for r in reversed(recs) if not copied_bar(name, r)), None)
+    w = next((l for l in reversed(lines(prior)) if l.startswith("Waiting:")), "") if prior else ""
+    if not w or re.search(rf"\b{re.escape(name)}\b", w, re.I): return ""
+    own = next((r for r in reversed(recs) if w in lines(r) and not str(r.get("via") or "").startswith(("run-end", "stop-cleared"))), prior)
+    if str(own.get("from", "")).lower() in ("", name, "starter"): return ""
+    if t - own["at"] > KEEP_WAIT_S and not ON_PERSON.search(w): return ""
     return w[:200]
 
 JOB_NOTICE = re.compile(r"\s*heavy: (?:`.*?finished rc \d+|the last job of this batch has ended)", re.S)  # what heavy --notify posts in the agent's name, with or without "(auto notify)"
@@ -914,12 +927,18 @@ def run_end_bars(name, rec, t=None):
         sat = st.get("at") if isinstance(st.get("at"), (int, float)) else 0
         mine = str(st.get("from", "")).lower() == name
         newer = sat < pat and copied_bar(name, st) and (str(st.get("via", "")).startswith("run-end") or has_stop_line(bar_line(p)))   # a passing note never replaces a copied reason
-        if mine and sat >= start and not newer: continue  # set by hand this run, or already written for this post
+        if mine and sat >= start and not newer:  # set by hand this run, or already written for this post
+            last = (str(st.get("text", "")).strip().splitlines() or [""])[-1].strip()
+            # hive post or the stop gate copied this run's Done over another agent's wait. It goes back only here: until the run ends, the bar's last line is read as its own reason
+            if str(st.get("via", "")).startswith("post") and (keep := kept_wait(name, thread, last, t)):
+                try: write_bar({"thread": thread, "from": name, "text": state_bar(st, str(st["text"]).strip().splitlines()[0].strip(), last, keep), "at": t, "via": "run-end " + str(p.get("id", ""))}); wrote.append(thread)
+                except OSError: pass
+            continue
         if not mine and st.get("from") and (sat > pat or t - sat <= STOP_HOLD_S): continue  # another agent's newer or fresh bar is theirs
         line = bar_line(p)
         if not line: continue
         line1 = (str(st.get("text", "")).strip().splitlines() or [""])[0].strip() or thread
-        keep = kept_wait(name, thread, st, line, t)
+        keep = kept_wait(name, thread, line, t)
         try:
             text = state_bar(st, line1, line, keep)
             write_bar({"thread": thread, "from": name, "text": text, "at": t, "via": "run-end " + str(p.get("id", ""))})
@@ -1888,6 +1907,11 @@ def main():
             import shownotes
             if (sn := shownotes.note(name, rec.get("at", ""), payload)): check = "\n\n".join(x for x in (check, sn) if x)
         except Exception: pass
+    if event == "PostToolUse":  # the output was too large and the hits of its `kb find` fell outside the part shown (cuthits.py)
+        try:
+            import cuthits
+            if (ch := cuthits.note(name, payload)): check = "\n\n".join(x for x in (check, ch) if x)
+        except Exception: pass  # a note never holds up a tool call
     if event == "PostToolUse" and not os.environ.get("HIVE_DOOR"):  # lines it read on a memory or rule page that were changed or removed since (changed.py)
         try:
             import changed

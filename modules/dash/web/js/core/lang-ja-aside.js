@@ -25,6 +25,7 @@ const SELF = {
   "Order: by what waits on it, or by focus": "並び順: 待っている作業の順、またはフォーカス別",
   __patterns: [
     [/^(\d+) blocked on you$/, (_, n) => `${n}件があなた待ちで停止中`],
+    [/^(\d+) orders? (?:is|are) your turn$/, (_, n) => `注文${n}件：あなたの番です`],
     [/^(\d+) want your thoughts$/, (_, n) => `${n}件が意見を求めています`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `${c}件のスレッドに先頭${a}件、次に${b}件`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`ほか${n}件(同じ順)`}`],

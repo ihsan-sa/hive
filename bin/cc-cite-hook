@@ -148,6 +148,35 @@ def self_wait(cmd):
     return None
 
 
+PLAIN = re.compile(r"[\w./:=@%+, |-]+")
+
+def quoted(cmd, at):
+    """Does position `at` stand inside quotes? Text there may be written to a file or posted, so it isn't ours to change."""
+    q, i = "", 0
+    while i < at:
+        c = cmd[i]
+        if c == "\\" and q != "'": i += 1
+        elif q: q = "" if c == q else q
+        elif c in "'\"": q = c
+        i += 1
+    return bool(q)
+
+def bracketed(cmd):
+    """The command with `[x]` round the first letter of each `pgrep -f` pattern self_wait would stop on, so it no longer finds its own shell; None when that can't be
+    shown to work (a `sh -c` child, a pgrep inside quotes, an escape or variable in the pattern, or the plain text standing elsewhere in the command), and then the agent is asked.
+    In the week to 2027-01-01 the ask came 245 times and the command was never sent again unchanged: each was a turn spent on this edit."""
+    if SHC.search(cmd): return None
+    out, pats, end = [], [], 0
+    for m in PGREPF.finditer(cmd):
+        pat = next(g for g in m.groups() if g)
+        if "<<" in cmd[:m.start()] or "[" in pat: continue
+        if quoted(cmd, m.start()) or not PLAIN.fullmatch(pat) or not all(re.match(r"[\w/]", p) for p in pat.split("|")): return None
+        g = next(i for i in (1, 2, 3) if m.group(i)); new = "|".join(f"[{p[0]}]{p[1:]}" for p in pat.split("|"))
+        out += [cmd[end:m.start(g)], new if g < 3 else f"'{new}'"]; end = m.end(g); pats.append(new)   # quoted, or the shell reads [x] as a file pattern
+    new = "".join(out) + cmd[end:]
+    return new if pats and not self_wait(new) and not any(re.search(p, new) for p in pats) else None
+
+
 # E47: a counted answer built on web reads must quote a page that states the count, or finish the tally with code.
 HEDGE = re.compile(r"\b(on my count|by my count|my (own )?(count|tally)|my rough count|a tie on my)\b|\b(about|roughly|around|approximately|nearly)\s+\d[\d,]*\s+(\w+\s+)?(each|laureates?|prizes?|winners?|people|countries|times|medals?|wins?|titles?)\b", re.I)
 
@@ -256,6 +285,8 @@ def web_reads(transcript):
     return []
 
 
+FIXED = {}   # the tool input to run instead, when main() changed it and nothing refuses the call
+
 def main():
     try:
         d = json.load(sys.stdin)
@@ -268,7 +299,9 @@ def main():
                      f"Instead end your turn with `hive remind at +20m \"check WHAT\" --to {me} --if \"TEST\"`, where TEST is your loop's done test "
                      "(e.g. `gh run view RUN -R OWNER/REPO --json status -q .status | grep -qx completed`): it runs every 15 min and wakes you, with your memory, once it passes.", "remote-wait")
             if r: return r
-        if (pat := self_wait(cmd)):
+        if (pat := self_wait(cmd)) and d.get("permission_mode") == "bypassPermissions" and (new := bracketed(cmd)):   # other modes ask the person about a command: they must see the one that runs
+            FIXED.update({**d["tool_input"], "command": new}); note_ask("self-wait", "fixed", hashlib.sha256(cmd.encode(errors="replace")).hexdigest()[:16], len(cmd))
+        elif pat:
             r = once(cmd + "#selfwait", f"This loop waits on `pgrep -f {pat}`, but the shell running it has that text in its own command line, so pgrep always finds it "
                      "and the loop never ends (the starter kills the idle wait after 15 min). Wait on the pid instead: `tail --pid=PID -f /dev/null`, "
                      f"or put one letter of the pattern in brackets so it can't match itself: `pgrep -f '[{pat[0]}]{pat[1:]}'` (only if the plain text isn't elsewhere in the same command, as when it also starts the job). "
@@ -329,4 +362,8 @@ def note_ask(rule, what, key, n):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    rc = main()
+    if not rc and FIXED:   # no permissionDecision: an "allow" here could pass over a check of Claude Code's own
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": FIXED, "additionalContext":
+            "The `pgrep -f` pattern in this command also matched the shell running it, so its first letter was put in brackets (`[x]yz`) before it ran. Nothing to do."}}))
+    sys.exit(rc)

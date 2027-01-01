@@ -25,6 +25,7 @@ const SELF = {
   "Order: by what waits on it, or by focus": "Urutan: menurut yang menunggunya, atau menurut fokus",
   __patterns: [
     [/^(\d+) blocked on you$/, (_, n) => `${n} terhambat menunggu Anda`],
+    [/^(\d+) orders? (?:is|are) your turn$/, (_, n) => `${n} pesanan: giliran Anda`],
     [/^(\d+) want your thoughts$/, (_, n) => `${n} ingin pendapat Anda`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `${a} di depan, ${b} berikutnya, dalam ${c} percakapan`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`${n} lagi, dalam urutan yang sama`}`],

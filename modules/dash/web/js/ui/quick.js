@@ -9,7 +9,7 @@ import { focusById, focusName, holdMove, loadFoci, pills } from "../core/foci.js
 import { mdPlain } from "../core/format.js";
 import { agentRef } from "./refs.js";
 import { lookA } from "./looka.js";
-import { askId, laterKey, laterOf, waitingOn, rowWords, answerOf, opensAt, opensIn, namedIn, askedAt, asksSame, waitKind } from "../core/needs.js";
+import { askId, laterKey, laterOf, waitingOn, rowWords, answerOf, opensAt, opensIn, namedIn, askedAt, asksSame, quotedAt, waitKind } from "../core/needs.js";
 import { readChoices, kindOf, asksYes } from "../core/choices.js";
 import { OUT, answer, answerFor, actions, notSent, replyTo, focusComposer, aimReply, yesNoFor, yesNoSay } from "./composer.js";
 import { openPreview, previewKey } from "./preview.js";
@@ -260,7 +260,7 @@ function numbered(p) {
   return cs.map(c => { const t = String(c.words || "").replace(/[`@\x00-\x1f\x7f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim(), cut = t.length > 120 ? t.slice(0, 119).trimEnd() + "\u2026" : t;
     return { key: String(c.n), label: c.words || `Go with ${c.n}`, full: c.words || "", say: !cut || /\b(?:yes|approved?)\s*:/i.test(cut) ? `Go with ${c.n}` : `Go with ${c.n}: ${cut}` }; });
 }
-export const needKind = w => kindOf(w.text, rowWords(w), choicesOf(w), needsWord(w), answerOf(w));
+export const needKind = w => kindOf(quotedAt(w) ? w.text + " yes:" : w.text, rowWords(w), choicesOf(w), needsWord(w), answerOf(w));   // asked again with its button (needs.js quotedAt): Approve, though the row says "send the line"
 export const yesNo = w => needKind(w) === "yn";
 /** Whether w's row (the home's, the card in its chat) also draws the numbered answers its post p lists (ui/pick.js). Not when its own buttons are the whole answer: its choices, or the Yes
  *  and No its sentence was written for. The row then had two sets for one question. One already tapped stays, with its countdown and Undo. */

@@ -138,14 +138,16 @@ SHOP_READS = "the shop tool can read this shop's product pages, price included. 
 
 def c_fetch(a):
     def stop(sig):
-        note = "; ".join([*getattr(fetcher.LAST, "notes", []), f"{getattr(fetcher.LAST, 'trying', '') or 'direct'}: {STOPPED}"])
-        hint = fetcher.shop_hint(a.url, note)
-        said = json.dumps({"url": a.url, "status": "stopped", "note": note, **({"instead": hint} if hint else {})}, indent=1, ensure_ascii=False) if _json(a) else f"status: stopped\nurl: {a.url}\nnote: {note}" + (f"\n{SHOP_READS}{hint}" if hint else "")
+        note = "; ".join([*filter(None, [getattr(fetcher.LAST, "parts_limit", "")]), *getattr(fetcher.LAST, "notes", []), f"{getattr(fetcher.LAST, 'trying', '') or 'direct'}: {STOPPED}"])
+        hint = fetcher.shop_hint(a.url, note); closed = "" if hint else fetcher.shop_closed(a.url, note)
+        said = json.dumps({"url": a.url, "status": "stopped", "note": note, **({"instead": hint} if hint else {}), **({"shop_list": closed} if closed else {})}, indent=1, ensure_ascii=False) if _json(a) else f"status: stopped\nurl: {a.url}\nnote: {note}" + (f"\n{SHOP_READS}{hint}" if hint else "") + (f"\n{closed}" if closed else "")
         store.note_read(a.url, "stopped", note)
         os.write(1, (said + "\n").encode()); _end_stopped(sig, 3)   # os.write: print can't be re-entered from a signal handler
     with _on_stop(stop): p = fetcher.parts_page(a.url) or fetcher.fetch(a.url, _case(a), refresh=a.refresh, allow_archive=not a.no_archive, allow_browser=not a.no_browser)
+    if p["status"] == "blocked" and (used_up := getattr(fetcher.LAST, "parts_limit", "")): p = {**p, "note": "; ".join(filter(None, [used_up, p.get("note")]))}
     store.note_read(a.url, p["status"], p.get("note"), p.get("via"))
     if p["status"] == "blocked" and (hint := fetcher.shop_hint(a.url, p.get("note"))): p = {**p, "instead": hint}
+    elif p["status"] == "blocked" and (closed := fetcher.shop_closed(a.url, p.get("note"))): p = {**p, "shop_list": closed}
     if _json(a): return _out({k: v for k, v in p.items() if a.links or k != "links"})
     try:
         _print_page(a, p); sys.stdout.flush()
@@ -157,6 +159,7 @@ def _print_page(a, p):
     if p.get("snapshot"): print(f"ARCHIVE COPY from {p['snapshot']}: it says what was true then")
     if p.get("note"): print(f"note: {p['note']}")
     if p.get("instead"): print(SHOP_READS + p["instead"])
+    if p.get("shop_list"): print(p["shop_list"])
     if p["status"] != "ok": sys.exit(3)
     whole = len(p["text"]); most = a.max if a.max is not None else whole if _kept() else SHOWN
     if whole > most: print(f"CUT: this is the first {most:,} of the page's {whole:,} characters. --max {whole} prints it all, and so does saving it (> FILE) without --max")

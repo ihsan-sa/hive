@@ -162,13 +162,27 @@ function values(l) {
   const im = v => v[0][1] && !v[0][0];   // "0.6 -0.8j": one value or two?
   return bare && vs.some((v, k) => k && im(v) && !im(vs[k - 1])) ? null : vs.flat();
 }
+// Each note's own quotes as plain ", and a quote inside a note (\"x\", or “x” in "…") as ”, so the note isn't cut there.
+// Quotes that don't pair up are all read as plain ones.
+const evenQuotes = s => {
+  let out = "", open = "", depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (!open) { if (/["“”]/.test(c)) { open = c; depth = 1; out += '"'; } else out += c; continue; }
+    if (c === "\\" && s[i + 1] === '"') { out += "”"; i++; continue; }
+    if (c === "\\" && s[i + 1] === "\\") { out += "\\\\"; i++; continue; }
+    if (open === "“") depth += c === "“" ? 1 : c === "”" ? -1 : 0; else if (c === open) depth = 0;
+    if (!depth) { open = ""; out += '"'; } else out += c === '"' ? "”" : c;
+  }
+  return open ? s.replace(/[“”]/g, '"') : out;
+};
 /** One body line: a mark, {print}, {bad}, or null (blank or a comment). */
 export function markLine(raw) {
   let s = raw.trim();
   if (!s || s.startsWith("#") || s.startsWith("//")) return null;
   // arrows in the mark's syntax read as ->, but only outside its quoted words: an arrow in a note stays an arrow (it was turned
   // into "->" inside notes too, the person's ZX1, 5 Dec)
-  s = s.replace(/[“”]/g, '"').split('"').map((part, i) => i % 2 ? part : part.replace(/→|⟶|=>/g, "->")).join('"');
+  s = evenQuotes(s).split('"').map((part, i) => i % 2 ? part : part.replace(/→|⟶|=>/g, "->")).join('"');
   // a graph's axis names (xname=ω, yname="gain in dB") come out first: they aren't its caption
   const names = {};
   if (/^[^"]*\b(graph|plot|stems|stem|axes)\b/i.test(s)) s = s.replace(/(?<=\s)([xy]name)\s*=\s*(?:"([^"]*)"|([^\s"]+))/gi, (_, a, q, v) => { names[a.toLowerCase()] = q ?? v; return " "; });

@@ -587,7 +587,7 @@ def hold_ends(id_, why, was, given=None):
     except Exception: tier = None
     if given and not H.clean(given): note.append(f"--ends {given!r} is none of {H.FORMS}.")
     for src, get in (("given", lambda: H.clean(given)), ("reason", lambda: H.guess(why, me=id_, tier=tier)), ("before", lambda: e.get("ends"))):
-        new = get()
+        new = H.own_end(get(), was)
         if not new: continue
         no = H.unusable(new, items)
         if not no: return new, note
@@ -812,7 +812,10 @@ def ask_model(prompt, model, timeout=900):
     # one prompt, one answer: nothing reads the prompt back, and the CLI's default keeps it for an hour at twice the input price
     # (2026-12-24: $190 a day for 4,949 such calls, $119 with no cache; load.md L222)
     env = {**os.environ, "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "DISABLE_PROMPT_CACHING": "1",
-           "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}   # --setting-sources "" does not keep the agents' memory index out: from a timer it rode on every call
+           "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",   # --setting-sources "" does not keep the agents' memory index out: from a timer it rode on every call
+           # the CLI reads `@word` in a prompt as a file to attach, tools or not: a quoted `@a1234` with a scratch folder of that name sent the folder's
+           # whole listing (1,190 times in a day, about 10,000 tokens each), and `@/path` in an outsider's text sends that file (load.md L235)
+           "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1"}
     env.pop("CLAUDECODE", None)
     exe = shutil.which("claude") or str(HOME / ".local" / "bin" / "claude")  # systemd's PATH has no ~/.local/bin
     long = len(prompt.encode()) > 100_000   # Linux caps one argument at 128 KB: a longer prompt goes in on stdin
@@ -1270,7 +1273,7 @@ def main(argv=None):
     p = sp.add_parser("done"); p.add_argument("id", nargs="+"); p.add_argument("--evidence"); p.add_argument("--why", default=""); p.add_argument("--left", help="a step still owed by the person: gets its own row"); p.set_defaults(f=cmd_closes)
     for name, f in (("hold", cmd_hold), ("person", cmd_person), ("drop", cmd_drop), ("reopen", cmd_reopen)):
         p = sp.add_parser(name); p.add_argument("id"); p.add_argument("--why", default=""); p.set_defaults(f=f)
-        if name == "hold": p.add_argument("--ends", help="what ends it: date:YYYY-MM-DD, ask:kNNNN, tier:N, release:NAME>VERSION, pr:OWNER/REPO#N, order:WHAT, other:WHAT")
+        if name == "hold": p.add_argument("--ends", help="what ends it: date:YYYY-MM-DD, ask:kNNNN, tier:N, release:NAME>VERSION, pr:OWNER/REPO#N, issue:OWNER/REPO#N, on:FOCUS_OR_THREAD, post:THREAD, file:PATH, order:WHAT, other:WHAT")
         if name == "reopen": p.add_argument("--owner", help="the agent working it now: reopen straight to owned")
     p = sp.add_parser("due", help="held asks whose end has come: shows them; --apply brings a few back (the hourly timer runs that)"); p.add_argument("--apply", action="store_true"); p.set_defaults(f=cmd_due)
     p = sp.add_parser("directions"); p.add_argument("--write", action="store_true"); p.set_defaults(f=cmd_directions)

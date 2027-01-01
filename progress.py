@@ -1589,14 +1589,26 @@ def reply_s(posts, t0, t1):
 
 def done_min(posts, t0, t1):
     """Minutes from each post of the person's to the end of the run that did what it asked, over the runs graded in the window, shortest first.
-    Their first reply can be "taking this"; this is the wait for the work. A run graded twice counts once, by its last grade."""
+    Their first reply can be "taking this"; this is the wait for the work. A run graded twice counts once, by its last grade.
+    A run that took another post of theirs before it ended is left out: it ends with the last thing asked, so its end says nothing about the first
+    ("make all corners curved", answered in 35 s, read 3.0 h; 26 of the 42 runs over an hour from 12-14 to 01-01 were such runs, improve-survey a7ee4)."""
     rows = {r["key"]: r for r in jsonl(HOME / "outcomes.jsonl") if r.get("key")}
     done = [r for r in rows.values() if r.get("from") == "person" and r.get("grade") == "delivered" and t0 <= r.get("at", "") <= t1]
     ids, out = {r.get("post") for r in done}, []
-    sent = {p["id"]: p for p in posts if p.get("from") == "person" and p.get("id") in ids}
+    theirs, sent = [], {}
+    for p in posts:
+        if p.get("from") != "person": continue
+        if p.get("id") in ids: sent[p["id"]] = p
+        to = p.get("to") or []
+        if isinstance(to, str): to = to.split()
+        try: theirs.append((dt.datetime.fromisoformat(p["at"]).timestamp(), p.get("id"), {str(x).lstrip("@").lower() for x in to}))
+        except (KeyError, TypeError, ValueError): pass
     for r in done:
-        try: out.append((dt.datetime.fromisoformat(r["ended"]).timestamp() - dt.datetime.fromisoformat(sent[r["post"]]["at"]).timestamp()) / 60)
+        try: a, z = dt.datetime.fromisoformat(sent[r["post"]]["at"]).timestamp(), dt.datetime.fromisoformat(r["ended"]).timestamp()
         except (KeyError, TypeError, ValueError): continue
+        woke = {r["post"], *(r.get("also") or [])}   # several posts that woke it together are one ask
+        if any(a < t < z and i not in woke and r.get("name") in to for t, i, to in theirs): continue
+        out.append((z - a) / 60)
     return sorted(out)
 
 def pct(xs, f, digits=None): return round(xs[min(len(xs) - 1, int(len(xs) * f))], digits) if xs else None

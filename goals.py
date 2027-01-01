@@ -33,6 +33,7 @@ RUNG = re.compile(r"^\s*-\s+\[([ x!])\]\s+(.+)$", re.M)
 AFTER = re.compile(r"\bafter:\s*(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?)Z?\b")   # a day, or a UTC minute (after:2026-11-08T09:50Z) for a rung that waits on a timed run; a space after the colon gates too (kb-search's "after: 2026-11-26" came up 7 days early, a518b 2026-11-19)
 GATE = re.compile(r"\b(?:on or after|not before|after|on|from|until|revisits?|re-?recheck|re-?check|recheck|read(?:ing)?|judge)\b[^.;:()]{0,24}?\b(\d{4}-\d{2}-\d{2})\b", re.I)   # the same wait in words: 38 of 47 floor rounds that did nothing (2026-11-09/10) woke on a reading written with a date but no after:
 CHECK_ON = re.compile(r"check:\s*(?:on or after|not before|on|after|from)\s+(\d{4}-\d{2}-\d{2})\b", re.I)   # a check that opens with its date ("check: on 2026-11-18 ...") can't pass before it; other dates in a check don't gate (rsi-lab 11-11: 3 such rungs woke the keeper every 2 h)
+SINCE = re.compile(r"\bon-post:[\w-]+ since:(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})Z")   # edit_rung writes this minute beside a new watch; only person posts from then on count
 ON_POST = re.compile(r"\bon-post:([\w-]+)")   # a standing watch (`on-post:THREAD`): due only when the person has posted in THREAD since the last brief that handed this rung (hive-meta R76: an "Each round, log every send the person confirms" rung, re-dated by hand, woke a313b 3 times in 11 h with nothing to log)
 WHEN = re.compile(r"\bwhen:`([^`]+)`")   # a gate on a file row or another agent's post (`when:`CHECK``): handed out only when CHECK (sh, from ~, 20 s) exits 0 (hive-meta R88: ae428's and a9323's rungs waited on such a row with a date guessed by hand)
 WHEN_S = 20
@@ -321,7 +322,7 @@ def gate_missing(cmd):
             return f"gate path missing: `{base}` no longer exists (tmp folders get cleaned), so the glob never matches and the gate can't open; point it at a path that lasts"
     return ""
 @functools.lru_cache(maxsize=16384)   # watch_fresh keys every keeper brief on the board again for each watching rung: 57,000 calls a goals() pass, in the starter's own loop (aba95, 2026-12-22)
-def _rkey(text): return re.sub(r"\s+", " ", re.sub(r"\bwhen:`[^`]*`\s*|\b(?:after:\s*|on-post:)\S+\s*", "", text)).strip()   # the tags come and go as rounds re-date or retag a rung
+def _rkey(text): return re.sub(r"\s+", " ", re.sub(r"\bwhen:`[^`]*`\s*|\b(?:after:\s*|on-post:\S+\s+since:|on-post:)\S+\s*", "", text)).strip()   # the tags come and go as rounds re-date or retag a rung
 def board_posts():
     """The board's posts, read again only when the file has changed. Shared by goals() and watch_fresh: don't change the posts."""
     try: st = os.stat(BOARD); k = (str(BOARD), st.st_mtime_ns, st.st_size)
@@ -345,6 +346,7 @@ def watch_fresh(watched, rung_text, board=None):
     else: handed, by = _handed(board), _by_thread(board)
     key = _rkey(rung_text)[:70]
     last = max((at for at, k in handed if key in k), default="")
+    if m := SINCE.search(rung_text): last = max(last, m.group(1))   # a rung citing old posts woke ae3d5 on words the person wrote before the watch was set (01010316c299)
     if not last:   # never handed out: a rung that names the post it waits after ("the first note after 11260043152e") counts from that post, not from the thread's first person post (a9323, 11260322f386: a new watch woke a round on a person post from before the rung)
         cited = set(re.findall(r"\b[0-9a-f]{12}\b", rung_text.split("check:")[0]))
         last = max((p.get("at", "") for p in board if p.get("id") in cited), default="") if cited else ""
@@ -1127,6 +1129,8 @@ def edit_rung(txt, words, op, arg="", date=None):
     # the starter copies rung text into every round post, so a bare @name in a rung or note woke that agent each round (a495e, 12130700b161: `@a495e`/`@a03cb` in improve-survey rung 204)
     if re.search(r"\bwhen:`[^`]*(?<![`\w@])@[A-Za-z]", arg): raise ValueError("its when: gate holds a bare @name: the backticks a rung puts round one would cut the CHECK short, and the gate would stay shut. Write [@]name in the CHECK")   # a1223, 12-24, hive-next: a gate that grepped the board for a builder's result post was cut at the @ and could never open
     arg = re.sub(r"(?<![`\w@])@([A-Za-z][\w-]*)", r"`@\1`", arg)
+    if op in ("add", "note", "reopen", "redate"):   # a new watch counts from now, not from whatever old post the rung's text cites
+        arg = re.sub(r"(?<![\w`])(on-post:[\w-]+)(?![\w`-])(?! since:)", rf"\1 since:{now().astimezone(dt.timezone.utc):%Y-%m-%dT%H:%MZ}", arg)
     if op == "add":
         i = pick_rung(lines, words, " x!-")
         if not arg: raise ValueError("--add-after needs the new rung's text")

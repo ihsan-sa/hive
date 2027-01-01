@@ -334,7 +334,8 @@ DROP = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAU
 
 def environment(tmp, fake=None):
     e = {k: v for k, v in os.environ.items() if k not in DROP and not k.startswith("OTEL_")}   # a key here would answer in place of the login the owner picked
-    return {**e, "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false" if fake else "true", "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1", "MAX_MCP_OUTPUT_TOKENS": "100000"}
+    return {**e, "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false" if fake else "true", "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1", "MAX_MCP_OUTPUT_TOKENS": "100000",
+            "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1"}   # else the CLI attaches the file an `@/path` in their messages names, past the filter
 
 def verdict(stream, marks):
     """(answer, tokens, calls, hidden) from the reader's stream. Raises No if one result reached it without the filter's mark."""

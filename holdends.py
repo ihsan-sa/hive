@@ -5,12 +5,18 @@ goes back to its owner, or to nobody so the keeper gives it one, a few a day. A 
 against its thread and what came later (heldlook.py), two weeks after it was last judged. Nothing here refuses a hold.
 On 2026-12-22 201 asks were held, 146 of them untouched for 15 days, and no hold named what would end it.
 
-  date:YYYY-MM-DD  ask:kNNNN  tier:N  release:NAME>VERSION  pr:OWNER/REPO#N  order:WHAT  other:WHAT"""
+  date:YYYY-MM-DD  ask:kNNNN  tier:N  release:NAME>VERSION  pr:OWNER/REPO#N  issue:OWNER/REPO#N (closed)  order:WHAT  other:WHAT
+  on:NAME      a focus or thread that is off or paused now runs again
+  post:THREAD  the person's next post there; stored with the time it counts from, post:THREAD>2027-01-01T12:00:00Z
+  file:PATH    a file or folder exists; a relative path starts at home
+
+The Off tier never runs again: work is moved out of it. So `tier:off` is read as on: and the ask's own thread (own_end). Until 2027-01-01
+it was not, and the 12 asks held on it could not have come back when the person switched their project on."""
 import contextlib, datetime as dt, fcntl, json, re, subprocess, sys, time
 from pathlib import Path
 CORE = Path(__file__).resolve().parent
-FORM = re.compile(r"(date:\d{4}-\d\d-\d\d|ask:k\d{4,}|tier:[\w-]+|release:[\w./-]+>v?[\d.]+|pr:[\w.-]+/[\w.-]+#\d+|(?:order|other):\S.*)", re.S)
-FORMS = "date:YYYY-MM-DD, ask:kNNNN, tier:N, release:NAME>VERSION, pr:OWNER/REPO#N, order:WHAT or other:WHAT"
+FORM = re.compile(r"(date:\d{4}-\d\d-\d\d|ask:k\d{4,}|tier:[\w-]+|release:[\w./-]+>v?[\d.]+|(?:pr|issue):[\w.-]+/[\w.-]+#\d+|on:[\w.-]+|post:[\w.-]+(?:>\S+)?|file:\S+|(?:order|other):\S.*)", re.S)
+FORMS = "date:YYYY-MM-DD, ask:kNNNN, tier:N, release:NAME>VERSION, pr:OWNER/REPO#N, issue:OWNER/REPO#N, on:FOCUS_OR_THREAD, post:THREAD (the person's next post there), file:PATH, order:WHAT or other:WHAT"
 LOOK_DAYS = 14        # a hold no program can end is judged again this long after it was last judged; a re-hold is not a judgment
 BACK_DAY = 3          # asks brought back in any 24 h, whatever ended them: 34 at once on 2026-11-23 cost three keeper rounds
 LOOK_DAY = 5          # asks judged in any 24 h, failed tries counted
@@ -30,7 +36,14 @@ def clean(s):
     if m and s.startswith("date:"):
         try: dt.date.fromisoformat(s[5:])
         except ValueError: return None
+    if m and s.startswith("post:") and ">" in s and not when(s.partition(">")[2]): return None
     return s[:200] if m else None
+
+def own_end(ends, e, now=None):
+    """An end as it is kept for this ask: `tier:off` is its own thread running again, and a post counts from now."""
+    if ends == "tier:off" and (t := e.get("thread") or e.get("post")): return f"on:{t}"
+    if str(ends or "").startswith("post:") and ">" not in ends: return f"{ends}>{(now or dt.datetime.now(dt.timezone.utc)).strftime('%Y-%m-%dT%H:%M:%SZ')}"
+    return ends
 
 UNTIL = r"\b(?:until|till|after|not before|no earlier than|held to|holds? to|again on|back on|reopens? on|due|once it is|from|waits? on|waiting on)\s+(?:the\s+)?(?:\w+day\s+)?(?:\d{1,2}(?::\d\d)?\s*(?:am|pm)?\s+on\s+)?"
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
@@ -38,7 +51,7 @@ def guess(why, me=None, now=None, tier=None):
     """The end a reason names in words, or "". Only a date still to come counts: most dates in a reason say where the hold came from.
     tier: the held tier the ask's thread is under now, if any."""
     why = str(why or ""); now = now or dt.datetime.now(dt.timezone.utc); today = now.date()
-    for w in re.findall(r"(?<!\S)(?:date|ask|tier|release|pr):\S+", why):
+    for w in re.findall(r"(?<!\S)(?:date|ask|tier|release|pr|issue|on|post|file):\S+", why):
         if clean(w.rstrip(".,;)")): return clean(w.rstrip(".,;)"))
     best = None
     for m in re.finditer(UNTIL + r"(?:(\d{4})-)?(\d\d)-(\d\d)\b", why, re.I): best = best or _day(m[1], int(m[2]), int(m[3]), today)
@@ -47,6 +60,8 @@ def guess(why, me=None, now=None, tier=None):
     if best: return f"date:{best.isoformat()}"
     m = re.search(r"\b(?:waits?|waiting|until|till|after|once|behind|depends|blocked|carried|covered|merged|duplicate|same|tracked|held|part)\b[^.;\n]{0,40}?\b(k\d{4,})\b", why, re.I)
     if m and m[1] != me: return f"ask:{m[1]}"
+    m = re.search(r"github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)\b", why)
+    if m: return f"issue:{m[1]}#{m[2]}"
     m = re.search(r"([\w.-]+/[\w.-]+)(?:/pull/|#)(\d+)\b", re.sub(r"https?://github\.com/", "", why))
     if m: return f"pr:{m[1]}#{m[2]}"
     if tier and re.search(r"\btier\b|priorit|\bpaused?\b|\bheld by\b", why, re.I): return f"tier:{tier}"
@@ -100,7 +115,7 @@ def tier_now(thread, posts=None):
     t = T.tier_of(d, thread, fid); why = stopped(T, d, t)
     return (str(t), why) if why else (None, "")
 
-def met(ends, items, now=None, gh=_gh, tiers=None):
+def met(ends, items, now=None, gh=_gh, tiers=None, posts=None, tier_of=None):
     """(True, what happened) when the end has come, (False, "") when it has not, (None, why) when no program can tell."""
     now = now or dt.datetime.now(dt.timezone.utc); kind, _, v = str(ends or "").partition(":")
     if not clean(ends): return None, "it names nothing that ends it"
@@ -118,6 +133,17 @@ def met(ends, items, now=None, gh=_gh, tiers=None):
         t = T.tier(d, v)
         if not t: return True, f"tier {v} is gone"   # tiers.tidy() drops a tier made for one pause when that pause is over; unusable() keeps misspelt ones out
         return (False, "") if stopped(T, d, t["id"]) else (True, f"tier {v} ({t['name']}) runs again")
+    if kind == "on":
+        d = (tiers or tiers_doc())[1]
+        if not d or d.get("missing"): return False, "the tiers can't be read"
+        return (False, "") if (tier_of or tier_now)(v)[0] else (True, f"{v} runs again")
+    if kind == "post":
+        th, _, since = v.partition(">"); since = when(since)
+        if not since: return None, f"{v} has no time to count from"
+        if posts is None: import asks; posts = asks.board()
+        p = next((p for p in posts if p.get("from") == "person" and p.get("thread") == th and (t := when(p.get("at"))) and t > since), None)
+        return (True, f"the person posted in {th} ({p.get('id')})") if p else (False, "")
+    if kind == "file": return (True, f"{v} exists") if (Path.home() / Path(v).expanduser()).exists() else (False, "")
     if kind == "release":
         name, _, ver = v.partition(">")
         if "/" not in name: return None, f"{name} is no repo name"
@@ -125,19 +151,20 @@ def met(ends, items, now=None, gh=_gh, tiers=None):
         if not out: return False, f"{name}'s releases can't be read now"
         if not _ver(out): return None, f"{name}'s release {out} has no version to compare"
         return (True, f"{name} {out} is out") if _ver(out) > _ver(ver) else (False, "")
-    if kind == "pr":
-        repo, _, n = v.partition("#"); out = gh(["pr", "view", n, "-R", repo, "--json", "state", "-q", ".state"])
+    if kind in ("pr", "issue"):
+        repo, _, n = v.partition("#"); out = gh([kind, "view", n, "-R", repo, "--json", "state", "-q", ".state"])
         if not out: return False, f"{v} can't be read now"
         return (True, f"{v} is {out.lower()}") if out in ("MERGED", "CLOSED") else (False, "")
     return None, f"only a reader can tell: {v}"
 
-def unusable(ends, items, now=None, gh=_gh, tiers=None):
+def unusable(ends, items, now=None, gh=_gh, tiers=None, posts=None, tier_of=None):
     """Why this can't be recorded as a hold's end, or "". One that has come already would send the ask back within the hour, again and again."""
     kind, _, v = str(ends).partition(":")
     if kind == "tier":
         T, d = tiers or tiers_doc()
         if d and not d.get("missing") and not T.tier(d, v): return f"there is no tier {v}"
-    r = met(ends, items, now, gh, tiers)
+    if kind == "post" and ">" not in v: return ""   # it counts from now, so it can't have come
+    r = met(ends, items, now, gh, tiers, posts, tier_of)
     return f"{r[1]} already" if r[0] else ""
 
 def when(s):
@@ -154,12 +181,12 @@ TWIN = re.compile(r"\b(?:same|duplicate|merged|tracked|covered|carried|part of|k
 def held(items): return [e for e in items.values() if e.get("status") == "held" and e.get("kind") != "direction"]
 def order(e): return (e.get("kind") == "leftover", str(e.get("when") or e.get("at") or ""))   # the person's own first, then oldest
 
-def due(items, now=None, gh=_gh, tiers=None):
+def due(items, now=None, gh=_gh, tiers=None, posts=None, tier_of=None):
     """(ended, look): held asks whose end has come, as (ask, what happened), and those due a judgment, as (ask, why)."""
     now = now or dt.datetime.now(dt.timezone.utc); ended, look = [], []; seen = {}
     for e in sorted(held(items), key=order):
-        k = e.get("ends")
-        try: r = seen[k] if k in seen else seen.setdefault(k, met(k, items, now, gh, tiers))
+        k = e.get("ends"); k = f"on:{e.get('thread') or e.get('post')}" if k == "tier:off" else k
+        try: r = seen[k] if k in seen else seen.setdefault(k, met(k, items, now, gh, tiers, posts, tier_of))
         except Exception as x: r = None, f"its end can't be checked ({type(x).__name__})"
         # Held as the same thing as an ask that is now closed: it is probably closed with it, so it is read before it goes back to work.
         if r[0] and str(k).startswith("ask:") and TWIN.search(str(e.get("why") or "")):
@@ -219,8 +246,8 @@ def _run(apply, now, A, gh=_gh, tiers=None, tier_of=tier_now, judge=None, sleepi
     now = now or dt.datetime.now(dt.timezone.utc); rows = A.jsonl(A.LEDGER); items = A.ledger(); posts = A.board(); out = []
     room, looks = BACK_DAY - len(rows_since(rows, now, "back")), LOOK_DAY - len(rows_since(rows, now, "judged", "tried"))
     again, tried = {r["id"] for r in rows_since(rows, now, "back", days=AGAIN_DAYS)}, {r["id"] for r in rows_since(rows, now, "tried")}
-    ended, look = due(items, now, gh, tiers)
-    if (tiers or tiers_doc())[1].get("missing") and any(str(e.get("ends")).startswith("tier:") for e in held(items)):
+    ended, look = due(items, now, gh, tiers, posts, tier_of)
+    if (tiers or tiers_doc())[1].get("missing") and any(str(e.get("ends")).startswith(("tier:", "on:")) for e in held(items)):
         say("the tier settings are gone, though holds name tiers: nothing comes back this time"); return []
     last = {r["id"]: str(r.get("at")) for r in rows_since(rows, now, "tried", days=60)}   # one that keeps failing goes behind the rest
     look.sort(key=lambda x: last.get(x[0]["id"], "")); began = time.monotonic()
@@ -234,7 +261,7 @@ def _run(apply, now, A, gh=_gh, tiers=None, tier_of=tier_now, judge=None, sleepi
     def back(e, what, **kw):
         nonlocal room
         t, why = tier_of(e.get("thread") or e.get("post"))
-        if t: put(e, f"{what}, but its tier {t} is {why}: held for that", ends=f"tier:{t}", **kw); return
+        if t: put(e, f"{what}, but its tier {t} is {why}: held for that", ends=own_end(f"tier:{t}", e), **kw); return
         if room <= 0:
             if kw: put(e, f"{what}: comes back when there is room", ends=f"date:{now.date().isoformat()}", **kw)
             return
@@ -248,7 +275,7 @@ def _run(apply, now, A, gh=_gh, tiers=None, tier_of=tier_now, judge=None, sleepi
         elif sure and a["verdict"] in ("start", "person"):
             back(e, ("nothing holds it now: " if a["verdict"] == "start" else "it may need the person, weigh that first: ") + str(a.get("why"))[:300], **j)
         else:
-            k = next((c for v in vs if v.get("verdict") == "wait" and (c := clean(v.get("ends"))) and not unusable(c, items, now, gh, tiers)), None)
+            k = next((c for v in vs if v.get("verdict") == "wait" and (c := own_end(clean(v.get("ends")), e, now)) and not unusable(c, items, now, gh, tiers, posts, tier_of)), None)
             put(e, "still held" + (f", ends {k}" if k else ""), **({"ends": k} if k else {}), **j)
     for e, what in ended:
         if e["id"] in again and not str(e.get("ends")).startswith("date:"): continue

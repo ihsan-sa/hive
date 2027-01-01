@@ -11,6 +11,7 @@ import { parse } from "../core/router.js";
 import { slot, adopt, keepFrom, hold, keepScript, looseScript } from "./keep.js";
 import { whoNow, whose } from "../core/offline.js";
 import { STILL, printable, printPress } from "./printpage.js";
+import { CAN_COPY } from "./pagegive.js";
 
 const MAX = 1000000, MAX_H = 1200, MIN_H = 80, MSG_MAX = 4000, ST = new Map();
 const stateOf = k => { let s = ST.get(k); if (!s) { ST.set(k, s = { open: false, px: 0, values: null, vb: null }); if (ST.size > 200) ST.delete(ST.keys().next().value); } return s; };
@@ -37,7 +38,8 @@ const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-i
 export const SEAL = `<meta http-equiv="Content-Security-Policy" content="${CSP}">`;
 // A page whose box has id="name" (or "status") says name.value, and gets the window's own name, a plain text, so its Add button threw:
 // 3 of 6 plant lists (everyday E555). With the window's own two gone, the word finds the box. Nothing here reads them.
-export const NAMES_FREE = `<script>delete window.name;delete window.status;<\/script>`;
+// CAN_COPY: a Copy button of its own works (pagegive.js, E562).
+export const NAMES_FREE = `<script>delete window.name;delete window.status;<\/script>${CAN_COPY}`;
 // The one thing a page may ask the browser for, beside its sandbox: keep the screen on while its timer runs. The clipboard stays off: with it a page could change what you copied without a press.
 export const ALLOW = "screen-wake-lock *";   // the star: Safari and Firefox count a sealed frame as nobody's, and refuse it without
 const HELPER = `<script>(()=>{const up=m=>parent.postMessage(Object.assign({hive:1},m),"*");`

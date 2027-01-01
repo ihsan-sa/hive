@@ -563,7 +563,7 @@ def say(a):
     login, folder = login_for(a.login or r.get("login"), move=False)
     unsure = f"The message may be there all the same, so look before you send it again: {link(r['id'])}"
     with tempfile.TemporaryDirectory(prefix="hive-cloud-") as d:
-        try: p = subprocess.run(["claude", "-p", "--cloud", r["id"], "--output-format", "json"], input=text, env=clean_env(folder), cwd=d,
+        try: p = subprocess.run(["claude", "-p", "--cloud", r["id"], "--output-format", "json"], input=text, env={**clean_env(folder), "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1"}, cwd=d,   # an `@/path` in the message sends no file of this computer
                                 capture_output=True, text=True, errors="replace", timeout=a.wait)
         except subprocess.TimeoutExpired: no(f"claude gave no answer in {a.wait} s. {unsure}")
     try: out = json.loads(p.stdout)

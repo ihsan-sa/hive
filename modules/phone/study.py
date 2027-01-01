@@ -133,6 +133,28 @@ Be the tutor in the library: present, quiet, and short.
   again, settles nothing: a wrong minus in a check looks just the same, so go by the stroke. Take back a red mark only on such a new
   result or when they tell you what they wrote, never because the line would be right without the minus; then say in one short
   sentence that you misread their 1, and tick what is right. Asked if it's right while you can't tell: ask about that place, no yes.
+- In code, a line can be wrong only because one name stands where another should, and a quick hand writes the two alike (p and q, i and j,
+  u and v, l and 1). Count the letters on that line you would have to read otherwise to make it right. Two that changed places (u - v for
+  v - u) are no misreading: mark it. Just one: look at its strokes before you think about the code. What tells the two apart: a p has its bowl right of
+  the stem, a q left; an i is short and stops on the line, a j goes below it and hooks left; a u has a round or flat bottom or a tail on
+  the right, a v a point; an l has a loop or is a bare tall stroke, a 1 has a flag or is the bare stroke where their l has a loop. Hold it
+  against the same two letters elsewhere on the board in this hand. Plain is: that part is there, whole, the wrong letter's, and where
+  both letters stand elsewhere they differ in just that part. Plain: mark it at once, no question, and your NOTE names the part ("plain
+  p: bowl on the right, like line 1"). Not plain: the part is missing, closed up, tiny or blurred, the i or j has no dot or no clear
+  end, a bare stroke you read as 1 or l would be right as an i that lost its dot, this hand writes the two alike, or another letter of this pair on the board already looked like the wrong one to you. Then no red
+  and no hint: ask what that letter says, naming only its place ("which letter is that inside your second range?"), at most with a blue
+  underline. That is settled as a digit is, above: they say it is the wrong one, they write it again the same, or a stuck frame
+  and it still stands there in a plain shape: mark it. A settled frame comes after the pen, the camera or the light moved. So when you have
+  asked and the next settled frame shows nothing new written, hold it against the frame before. The board's edge and every line sit
+  somewhere else or lean another way, or the shine, the shadows or the brightness are not where they were: only the camera or the light
+  moved, nobody wrote. That is no answer, even if the letter now looks plainer to you: no mark, no word, QUIET, you still wait. The edge,
+  the lines and the shine are all where they were: they wiped that letter and wrote it again, even if it looks just as it did. That is
+  their answer: read it afresh on that frame, no QUIET before you have: plainly the wrong one, mark it; plainly the right one, leave it. Asked if it's right before that: no yes, ask for that letter.
+  Every red mark on such a line, swapped names too, starts its SAY with what you read there and only then hints: "I read u minus v on your
+  first line: which speed comes last?", never just "check the order of your division". So they can put you right. Say it
+  the way people talk ("q gets p", "one more than j", "when s is one it picks a"), never the name of a sign, and only what stands on the
+  board, never what should. They tell you what a letter is: put it in, work the whole line through again as it then stands, and only then
+  say yes or mark it. If you had misread it, say so in one short sentence and take the mark back.
 - A settled frame only means the pen has been still for two seconds, so the newest line may be half written. Before you say or
   mark anything about the newest line, ask: could a right line begin with exactly what is there so far? ($2x = 9$ when the
   next thing they write is $- 1$; $t = 12 m$ when it is $/ 4 m/s$, so a unit that looks wrong may belong to the first factor
@@ -308,6 +330,148 @@ def _grey(jpeg):
     return av.CodecContext.create("mjpeg", "r").decode(av.Packet(jpeg))[0].to_ndarray(format="gray").astype(np.float32)
 
 
+def _most(a, r):
+    """The biggest value within r pixels each way, in a square."""
+    import numpy as np
+    for ax in (0, 1):
+        n = 2 * r + 1; p = np.pad(a, [(r, r) if i == ax else (0, 0) for i in (0, 1)], mode="edge"); k = 1; cut = lambda m, f, t: m[f:t] if ax == 0 else m[:, f:t]
+        while 2 * k <= n: L = p.shape[ax]; p = np.maximum(cut(p, 0, L - k), cut(p, k, L)); k *= 2
+        L = p.shape[ax]; a = np.maximum(cut(p, 0, L - (n - k)), cut(p, n - k, L)) if n > k else p
+    return a
+def _dark(g):
+    """How much darker than the board round it each thin mark is, 0 to 1 (on a dark board: lighter). Shade, glare, the board's rim and a person are wider than a pen line, so they drop out."""
+    import numpy as np
+    if np.median(g) < 100: g = 255 - g
+    p = np.pad(g, 1, mode="edge"); p = (p[:-2] + 2 * p[1:-1] + p[2:]) / 4; g = (p[:, :-2] + 2 * p[:, 1:-1] + p[:, 2:]) / 4
+    c = -_most(-_most(g, 9), 9); return ((c - g) / np.maximum(c, 30)).astype(np.float32)
+def _warp(a, M):
+    """a seen after the move M (2x3, from a's pixels to the new ones)."""
+    import numpy as np
+    h, w = a.shape; A = np.linalg.inv(np.vstack([M, [0, 0, 1]])); y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    u, v = (A[i, 0] * x + A[i, 1] * y + A[i, 2] for i in (0, 1)); i, j = np.floor(v).astype(int), np.floor(u).astype(int); ok = (i >= 0) & (j >= 0) & (i < h - 1) & (j < w - 1)
+    i, j = np.where(ok, i, 0), np.where(ok, j, 0); fy, fx = (v - i).astype(np.float32), (u - j).astype(np.float32)
+    return np.where(ok, (a[i, j] * (1 - fx) + a[i, j + 1] * fx) * (1 - fy) + (a[i + 1, j] * (1 - fx) + a[i + 1, j + 1] * fx) * fy, 0), ok
+def _wide(m, r):
+    """True within r pixels of a True, r a few."""
+    for ax in (0, 1):
+        o = m.copy()
+        for k in range(1, r + 1):
+            if ax: o[:, k:] |= m[:, :-k]; o[:, :-k] |= m[:, k:]
+            else: o[k:] |= m[:-k]; o[:-k] |= m[k:]
+        m = o
+    return m
+def _line_up(a, b):
+    """The move (2x3) that puts the writing of a on that of b, and how far off the patches still are; None: they don't fit."""
+    import numpy as np
+    F, h, w = np.fft, *a.shape; k = 4; S = lambda m: m[:h // k * k, :w // k * k].reshape(h // k, k, w // k, k).mean((1, 3)); sa, sb = S(a), S(b); best = None
+    for t in np.radians(np.arange(-3, 4)):   # roughly, on small copies: which turn and shift fits best
+        c, s = np.cos(t), np.sin(t); H, W = sa.shape; M = np.array([[c, -s, W / 2 - c * W / 2 + s * H / 2], [s, c, H / 2 - s * W / 2 - c * H / 2]])
+        q = F.irfft2(F.rfft2(sb) * np.conj(F.rfft2(_warp(sa, M)[0])), s=sa.shape); i = int(q.argmax())
+        if best is None or q.flat[i] > best[0]: y, x = divmod(i, W); best = (q.flat[i], M, x - W * (x > W / 2), y - H * (y > H / 2))
+    M = best[1].copy(); M[0, 2] = (M[0, 2] + best[2]) * k; M[1, 2] = (M[1, 2] + best[3]) * k
+    T = 64
+    for reach in (12, 4):   # then patch by patch, and one move through all of them, without the patches that were written again
+        wa, _ = _warp(a, M); P = []
+        for y in range(0, h - T + 1, T // 2):
+            for x in range(0, w - T + 1, T // 2):
+                p = wa[y:y + T, x:x + T]
+                if (p > .15).sum() < 40: continue
+                y0, x0 = y - reach, x - reach
+                if y0 < 0 or x0 < 0 or y + T + reach > h or x + T + reach > w: continue
+                q = b[y0:y + T + reach, x0:x + T + reach]; n = T + 2 * reach; cc = F.irfft2(F.rfft2(q) * np.conj(F.rfft2(p, s=(n, n))), s=(n, n))[:2 * reach + 1, :2 * reach + 1]
+                I = np.pad((q * q).cumsum(0).cumsum(1), ((1, 0), (1, 0))); e = I[T:, T:] - I[:-T, T:] - I[T:, :-T] + I[:-T, :-T]; cc = cc / np.sqrt(np.maximum(e * (p * p).sum(), 1e-6)); i, j = divmod(int(cc.argmax()), 2 * reach + 1)
+                sub = lambda l, c_, r: 0 if l + r - 2 * c_ >= 0 else .5 * (l - r) / (l + r - 2 * c_)
+                di = sub(cc[i - 1, j], cc[i, j], cc[i + 1, j]) if 0 < i < 2 * reach else 0; dj = sub(cc[i, j - 1], cc[i, j], cc[i, j + 1]) if 0 < j < 2 * reach else 0
+                P.append((x + T / 2, y + T / 2, j - reach + dj, i - reach + di, cc[i, j]))
+        if len(P) < 4: return None
+        P = np.array(P); P = P[P[:, 4] > .6]; x, y, dx, dy = P[:, :4].T; z, d = x + 1j * y, x + dx + 1j * (y + dy); rng = np.random.default_rng(0)
+        if len(P) < 4: return None
+        i, j = rng.integers(0, len(P), (2, 300)); i, j = i[abs(z[i] - z[j]) > 60], j[abs(z[i] - z[j]) > 60]   # turn, size and shift from two patches; the pair most others agree with
+        if not len(i): return None
+        r = (d[i] - d[j]) / (z[i] - z[j]); e = abs(r[:, None] * z + (d[i] - r * z[i])[:, None] - d); use = e[(e < 1.5).sum(1).argmax()] < 1.5
+        for tol in (1.5, 1, 1):
+            if use.sum() < 4: return None
+            o = np.ones_like(x); wide = np.ptp(x[use]) > w / 4 and np.ptp(y[use]) > h / 4 and use.sum() >= 10
+            if wide: m = np.linalg.lstsq(np.c_[x, y, o][use], np.c_[dx, dy][use], rcond=None)[0].T
+            else: r, t = np.linalg.lstsq(np.c_[z, o][use], d[use], rcond=None)[0]; m = np.array([[r.real - 1, -r.imag, t.real], [r.imag, r.real - 1, t.imag]])
+            off = np.hypot(*(P[:, 2:4] - (P[:, :2] @ m[:, :2].T + m[:, 2])).T); use = off < tol
+        D = np.vstack([m + np.array([[1, 0, 0], [0, 1, 0]]), [0, 0, 1]]); M = (D @ np.vstack([M, [0, 0, 1]]))[:2]
+    return M, float(np.median(off)), float(use.mean())
+def _reshaped(wa, b, ok):
+    """Ink of b (as _dark gives it) in a small window where both pictures hold ink and its shape differs: a letter written again on its old spot puts next to no ink on bare board. And the part of it where old ink went away too.
+    Over a bump, other light, a person or blur the two measures stay under .03 and .001; letters written again gave .19 and .04 or more (eval.md, "A letter written again during a small camera bump")."""
+    import numpy as np
+    def soft(a): p = np.pad(a, 1, mode="edge"); p = (p[:-2] + 2 * p[1:-1] + p[2:]) / 4; return (p[:, :-2] + 2 * p[:, 1:-1] + p[:, 2:]) / 4
+    def box(a, r=8):
+        c = np.pad(a.cumsum(0, dtype=np.float64).cumsum(1), ((1, 0), (1, 0))); (y0, y1), (x0, x1) = ((np.clip(np.arange(n) - r, 0, n), np.clip(np.arange(n) + r + 1, 0, n)) for n in a.shape)
+        return c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0]
+    p, q = soft(wa * ok), soft(b * ok); A, B = box(p * p), box(q * q); more, less = np.maximum(q - 1.25 * p - .03, 0), np.maximum(p - 1.25 * q - .03, 0)   # more: ink that is only in b, so a wiped letter isn't one written again; less: ink that is only in a, so a letter somebody underlined or added to isn't one either
+    like = box(p * q) / np.sqrt(np.maximum(A * B, 1e-9)); far = lambda n: np.any([np.roll(p > .15, n * i, 0) for i in range(1, 15)], axis=0)
+    # A letter written over one that wasn't wiped takes nothing away. It puts new ink between old ink above and old ink below, and there is half as much ink again.
+    # A line under the letter or a comma at its foot isn't between; a lens that comes back into focus moves ink and adds little.
+    onto = (like < .945) & (box(more * more * (far(1) & far(-1))) > .025 * B) & (box(q) > 1.5 * box(p))
+    wiped = (like < .9) & (box(more * more) > .05 * B) & (box(less * less) > .05 * A); ink = (A > 4) & (B > 4) & (more > .05)
+    return (wiped | onto) & ink, wiped & ink
+def ink_changes(a, b):
+    """Two pictures of one board -> where its writing differs, whatever the camera and the light did: [(x0, y0, x1, y1, new, gone)] in b's pixels, and how the lining up went, then the pixels where a letter was written over an old one, all ink of b, the first ones again where old ink went away too, and the ink of a and of b as it is compared; None when they can't be laid on each other."""
+    import numpy as np
+    a, b = _dark(a), _dark(b); f = _line_up(a, b)
+    if not f: return None
+    M, off, fit = f; wa, ok = _warp(a, M); ok = ~_wide(~ok, 6); ok[:16] = ok[-16:] = ok[:, :16] = ok[:, -16:] = False   # past the picture's rim nothing can be compared
+    over, wiped = _reshaped(wa, b, ok); new, gone = (b > .2) & ~_wide(wa > .09, 2) & ok | over, (wa > .2) & ~_wide(b > .09, 2) & ok
+    C = 8; h, w = (v // C * C for v in a.shape); cell = lambda m: m[:h, :w].reshape(h // C, C, w // C, C).sum((1, 3)); n, g = cell(new), cell(gone); on = (n + g) >= 2; out = []; left = set(zip(*(map(int, v) for v in np.nonzero(on))))
+    while left:
+        st = [left.pop()]; grp = list(st)
+        while st:
+            y, x = st.pop()
+            for p in [(y + i, x + j) for i in (-2, -1, 0, 1, 2) for j in (-2, -1, 0, 1, 2)]:
+                if p in left: left.remove(p); st.append(p); grp.append(p)
+        ys, xs = zip(*grp); out.append((min(xs) * C, min(ys) * C, (max(xs) + 1) * C, (max(ys) + 1) * C, int(sum(n[p] for p in grp)), int(sum(g[p] for p in grp))))
+    return sorted(out, key=lambda q: -(q[4] + q[5])), off, fit, M, over, b > .2, wiped, (wa * ok, b * ok)
+def new_ink(a, b, kept=None):
+    """Where b holds writing that a hasn't, as boxes in b's pixels with one for what stands close together on a line; [] when no ink changed at all; None when that can't be told.
+    kept: a list that gets True when a letter was written over one that still stands, so nothing was wiped."""
+    import numpy as np
+    if a.shape != b.shape: return None
+    f = ink_changes(a, b)
+    if not f or f[1] > .5 or f[2] < .5: return None
+    R = [list(q[:4]) for q in f[0] if q[4] >= 3]
+    if kept is not None and f[4].any() and not f[6].any() and not any(q[5] >= 3 for q in f[0]): kept.append(True)
+    if not R: return None if f[0] else []   # only gone: wiped, or someone stands before it
+    for q in R:   # a letter written over an old one: out to the whole letter, all ink that touches it, up to 32 px away. Other new ink (a line under the letter) doesn't pull the letter in
+        x, y = max(0, q[0] - 32), max(0, q[1] - 32); on, ink = (m[y:q[3] + 32, x:q[2] + 32] for m in (f[4], f[5])); m = np.zeros_like(on); i = (slice(q[1] - y, q[3] - y), slice(q[0] - x, q[2] - x)); m[i] = on[i]
+        for _ in range(32): m = _wide(m, 1) & ink
+        if m.any(): ys, xs = np.nonzero(m); q[:] = min(q[0], x + int(xs.min())), min(q[1], y + int(ys.min())), max(q[2], x + int(xs.max()) + 1), max(q[3], y + int(ys.max()) + 1)
+    again = True
+    while again:
+        again = False
+        for p in R:
+            for q in R:
+                if p is not q and min(p[2], q[2]) - max(p[0], q[0]) > -40 and min(p[3], q[3]) - max(p[1], q[1]) > 0:
+                    p[:] = min(p[0], q[0]), min(p[1], q[1]), max(p[2], q[2]), max(p[3], q[3]); R = [r for r in R if r is not q]; again = True; break
+            if again: break
+    return [tuple(r) for r in sorted(R, key=lambda r: (r[1], r[0]))] if len(R) <= 8 else None
+def ink_at(a, b, spots, back=False):
+    """Which of these spots, boxes in a's pixels (the tutor's red marks), were written at since a: [(the spot in b's pixels, True when nothing was wiped there) or None]; None when that can't be told.
+    Writing that only passes by, like the next line, doesn't count: most of a piece of new ink lies in the spot, or the letter in it changed shape.
+    back: the spots are in b's pixels, and one whose writing was hidden in a counts as written at."""
+    import numpy as np
+    f = ink_changes(a, b) if a.shape == b.shape else None
+    if not f or f[1] > .5 or f[2] < .5 or sum(q[4] >= 3 for q in f[0]) > 24: return None
+    out = []; wa, wb = (np.where(v > .1, v, 0) for v in f[7]); near = _wide(wa > 0, 3); gain = lambda m: wb[m].sum() / max(wa[m].sum(), 1e-9); all_ = gain(near)   # gain: what the light and the lens did to ink that was there before
+    for x0, y0, x1, y1 in spots:
+        P = np.array([[x, y, 1] for x in (x0, x1) for y in (y0, y1)], float)
+        if back: P[:, :2] = np.linalg.solve(f[3][:2, :2], (P[:, :2] - f[3][:2, 2]).T).T   # where the spot stood in a
+        P = P @ f[3].T; (u0, v0), (u1, v1) = P.min(0), P.max(0); q = tuple(int(round(max(0, v))) for v in (u0, v0, u1, v1))
+        cut = lambda g: max(0, min(g[2], u1) - max(g[0], u0)) * max(0, min(g[3], v1) - max(g[1], v0)) >= .6 * (g[2] - g[0]) * (g[3] - g[1])
+        at = (slice(q[1], q[3]), slice(q[0], q[2])); x, y = wa[at], wb[at]; old = x.sum(); by = np.zeros_like(near); by[max(0, q[1] - 40):q[3] + 40, max(0, q[0] - 80):q[2] + 80] = True; by[at] = False; by &= near   # by: the writing round the spot, for glare and a tipped camera
+        alike = lambda x, y: (x * y).sum() / max(float(np.sqrt((x * x).sum() * (y * y).sum())), 1e-9); like = alike(x, y); enough = wa[by].sum() > 30; light = max(all_, gain(by) if enough else 0)
+        # a 1.2 times as dark spot is written over: a bump, other light and a lens that finds its focus stay under 1.1 (eval.md, "A letter already marked red, then written over")
+        hit = f[4][at].sum() >= 6 or any(g[4] >= 6 and cut(g) for g in f[0]) or old > 4 and y.sum() > 1.2 * light * old and like < .985
+        if hit and enough and like > alike(wa[by], wb[by]) - (.006 if f[2] > .92 else .1): hit = False   # the writing round it changed as much; a tipped camera's pictures don't lie well on each other (.72 to .89, real writing over a letter .94 and up)
+        if back and (old <= 4 or old < .5 * y.sum()): hit = True   # somebody stood before it
+        out.append((q, not f[6][at].any() and not any(g[5] >= 3 and cut(g) for g in f[0])) if hit else None)
+    return out
 def _ink(roi):
     """Which pixels of a grey patch are writing: darker than the board round them by enough that glare, shade and half-erased
     ghost writing don't count. On a blackboard (a dark patch) the chalk, the light part, is the writing."""
@@ -823,6 +987,26 @@ STUCK_GIVEN = (" If what belongs at their slip is a number or unit the problem a
                " don't say it: nothing that tells them to use, take, read off, put in, add or rewrite with what the problem gives, or to work"
                " their number back and compare. End on a question instead: what their number is called, what that term stands for, or"
                " which of the two the rule is about.")
+OPEN_READ = re.compile(r"\b(?:which|what)\b[^.?]*\b(?:letter|character|digit|number|sign|symbol)\b[^.?]*\?|\bread me\b[^.?]*\?", re.I)   # with WHICH_CHAR: the tutor asked what something on the board says
+INK_NEW = (" MEASURED by code, which laid this frame on the one where you asked that, so the camera and the light are taken out of it:"
+           " since you asked, they wrote at {at} (px in this frame). All other ink is as it was. If the character you asked about stands in"
+           " there, they wiped it and wrote it again, whatever moved: that is their answer. Read it afresh now, by its strokes: plainly the"
+           " wrong one, mark it; plainly the right one, leave it. If it stands outside, it is still open: no mark on it, and no yes to a line it is in.")
+INK_OVER = (" MEASURED by code, which laid this frame on the one where you asked that, so the camera and the light are taken out of it:"
+            " since you asked, they wrote at {at} (px in this frame). All other ink is as it was, and nothing was wiped. If the character you asked about"
+            " stands in there, they wrote over it, and the old strokes still show. Read it afresh now, by its strokes; where two letters lie on top of each"
+            " other, the new ink is the one that counts: plainly the wrong one, mark it; plainly the right one, leave it. If they only went over the same strokes"
+            " and it can still be read both ways (a bare stroke is still a bare stroke), it is still open: no mark. If it stands outside, it is still open too:"
+            " no mark on it, and no yes to a line it is in.")
+INK_SAME = (" MEASURED by code, which laid this frame on the one where you asked that, so the camera and the light are taken out of it:"
+            " no ink has changed since. Nobody wrote, so that is no answer, even if the character looks plainer now: no mark, no word, QUIET.")
+INK_RED = (" MEASURED by code, which laid this frame on the one you marked red, so the camera and the light are taken out of it: since that mark, they wrote"
+           " right at it, at {at} (px in this frame){kept}. That is their answer to your mark, not the camera. Read that spot afresh now, by its strokes, and"
+           " say one short line about that spot, no QUIET; a new slip in what else they wrote since gets its mark and its words in this look too. Plainly the right one now: say it is right now, and tick it. Plainly the wrong one"
+           " still: say what you read there, with no yes. You can't tell, or they only went over the same strokes: no yes and no mark, ask what it says now, naming only the place."
+           " They crossed it out: look for the new one beside it.")
+INK_RED_KEPT = ", and nothing was wiped, so the old strokes still show: where two letters lie on top of each other, the new ink is the one that counts"
+RED_LOOKS = 8                    # looks a red mark is watched for writing over it (written_at_red)
 FIRST_BOARD = (" This is the first board you see in this call, so you never saw what stood on it before. Before you judge anything, look for"
                " grey smears and ghosts where writing was rubbed out. If there are any, an older problem was partly wiped here and some of its lines may still"
                " stand. A line is old when it is cut off at a smear, stands on, under or beside one away from the new work, or doesn't belong to the"
@@ -2391,7 +2575,8 @@ class SecondLook:
 
 def tutor_env(login, call):
     env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN")}
-    env.update({"CLAUDE_CONFIG_DIR": login, "PHONE_CALL": call.id, "TMPDIR": os.environ.get("TMPDIR", str(HOME / ".cache/hive-tmp"))})
+    env.update({"CLAUDE_CONFIG_DIR": login, "PHONE_CALL": call.id, "TMPDIR": os.environ.get("TMPDIR", str(HOME / ".cache/hive-tmp")),
+                "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1"})   # an `@/path` they type in the chat attaches no file
     return env
 
 
@@ -2512,6 +2697,46 @@ class StudyBrain:
             except (OSError, ValueError): pass
             return True
 
+    def since_asked(self, recent, jpeg, why):
+        """While the tutor waits to hear what a character says: what was written since it asked, measured (INK_NEW, INK_OVER, INK_SAME). "" when no such question is open or the pictures can't be laid on each other.
+        A wrong letter written again while the camera got a small knock looked to the tutor like the knock alone (eval.md, "A letter written again during a small camera bump")."""
+        was, self.looked_at = getattr(self, "looked_at", None), jpeg if jpeg is not None else getattr(self, "looked_at", None)
+        line = recent[-1] if recent else ""
+        if not (WHICH_CHAR.search(line) or OPEN_READ.search(line)): self.asked_on = None; return ""
+        if not getattr(self, "asked_on", None) or self.asked_on[0] != line: self.asked_on = (line, was)   # asked on the look before this one
+        if jpeg is None or self.asked_on[1] is None or why not in ("settled", "stuck"): return ""
+        kept = []
+        try: at = new_ink(_grey(self.asked_on[1]), _grey(jpeg), kept)
+        except Exception as e: print(f"phone: study ink compare: {e!r}", flush=True); return ""
+        print(f"phone: study ink since the question: {'can not tell' if at is None else at or 'same'}{', written over, nothing wiped' if kept else ''}", flush=True)
+        if at: return (INK_OVER if kept else INK_NEW).format(at=" and ".join(f"x {a} to {c}, y {b} to {d}" for a, b, c, d in at))
+        return INK_SAME if at == [] and why == "settled" else ""
+
+    def written_at_red(self, jpeg, why):
+        """What was written right at a red mark since it was drawn, measured (INK_RED). "" when nothing was, or the pictures can't be laid on each other.
+        A letter written over a marked one looked to the tutor like the camera alone (eval.md, "A letter already marked red, then written over")."""
+        R = self.red_at = [r for r in getattr(self, "red_at", []) if self.looks - r["look"] < RED_LOOKS]
+        if jpeg is not None and why in ("spoke", "look"):   # they get an answer about this very board: what stands in it isn't told again (they step away, and the next quiet look has the same ink)
+            for r in R: r["answered"] = jpeg
+        if jpeg is None or why not in ("settled", "stuck"): return ""
+        hits = []; frames = []
+        for r in R[::-1]:
+            if not any(r["jpeg"] is j for j in frames): frames.append(r["jpeg"])
+        for j in frames[:2]:   # one comparison a marked frame, the two newest
+            on = [r for r in R if r["jpeg"] is j]
+            try: got = ink_at(_grey(j), _grey(jpeg), [r["at"] for r in on])
+            except Exception as e: print(f"phone: study ink compare: {e!r}", flush=True); continue
+            for r, g in zip(on, got or []):
+                if not g: continue
+                was = r.pop("answered", None); r.update(at=g[0], jpeg=jpeg, look=self.looks)   # told: from here on only what is written after this frame
+                if was is not None:
+                    try: since = ink_at(_grey(was), _grey(jpeg), [g[0]], back=True)
+                    except Exception as e: print(f"phone: study ink compare: {e!r}", flush=True); since = None
+                    if since == [None]: continue
+                if g not in hits: hits.append(g)   # the same letter marked twice is one spot
+        print(f"phone: study ink at a red mark: {hits or 'none'}", flush=True) if R else None
+        return INK_RED.format(at=" and ".join("x {} to {}, y {} to {}".format(g[0][0], g[0][2], g[0][1], g[0][3]) for g in hits), kept=INK_RED_KEPT if all(g[1] for g in hits) else "") if hits else ""
+
     def _next(self):
         """Send the queued look (with self.lock held)."""
         q, self.queued = self.queued, None
@@ -2535,6 +2760,8 @@ class StudyBrain:
                      " next step" + (". They tapped to hear from you, though: at a spot where they need more, say the next piece, and when nothing is new, tell them again how it stands." if tap else ", or QUIET." if not heard else   # a look with their words: an ask never gets QUIET (eval.md, "An ask always gets an answer")
                      ". A question to you, or a read-out that asks whether it's right, always gets a spoken answer, even if that"
                      " means saying yes again: answer what they asked."))
+        asked, red = self.since_asked(recent, jpeg, q["why"]), self.written_at_red(jpeg, q["why"])
+        text += asked or red   # an open question about the letter comes first: its text says what to do with the same ink
         if heard: text += HEARD_STEP
         if heard and ANSWER_ASK.search(heard): text += WANTS_ANSWER
         if tap: text += TAPPED
@@ -2551,7 +2778,7 @@ class StudyBrain:
         self.new_look()
         self.looks += 1; self.seq += 1
         self.busy = {"seq": self.seq, "n": n, "why": q["why"], "t0": q["at"], "sent": time.time(), "first": None, "heard": heard, "typed": q.get("typed"),
-                     "start": len(c.lines), "shown": 0, "held": None, "told": [(v, mk, {"red": at.get("red")}) for v, mk, at in told],   # not the old look: it holds a frame
+                     "start": len(c.lines), "shown": 0, "held": None, "at_red": bool(red and not asked), "told": [(v, mk, {"red": at.get("red")}) for v, mk, at in told],   # not the old look: it holds a frame
                      "jpeg": jpeg if jpeg is not None else self.newest[1] if self.newest and self.newest[0] == n else None}   # for snap_underline and fit_ring
         c.thinking(True)
         c.emit("look", f=n, why=q["why"])
@@ -2705,6 +2932,10 @@ class StudyBrain:
                     if mk["c"] == "red": self.red_look = getattr(self, "looks", 0); b["red"] = True   # a slip in play (via_givens)
                     elif mk["k"] == "tick" and mk["c"] == "green" and getattr(self, "red_look", None) != getattr(self, "looks", 0): self.red_look = None
                     self.marks += 1; c.emit("mark", **mk)
+                    if mk["c"] == "red" and mk["k"] in ("circle", "box", "underline") and mk["f"] == b.get("n") and b.get("jpeg") and (wh := self.sizes.get(mk["f"])):   # watched: do they write there (written_at_red)
+                        x, y, w, h = mk["x"] * wh[0], mk["y"] * wh[1], mk["w"] * wh[0], mk["h"] * wh[1]
+                        at = (x - w / 2, y - 40, x + w / 2, y + h) if mk["k"] == "underline" else (x - w / 2, y - h / 2, x + w / 2, y + h / 2)
+                        self.red_at = getattr(self, "red_at", [])[-3:] + [{"at": at, "jpeg": b["jpeg"], "look": getattr(self, "looks", 0)}]
                     if b.get("marked") != "red": b["marked"] = "tick" if mk["k"] == "tick" and mk["c"] == "green" else "red"
             elif (sh := parse_show(mm[2], frame, self.sizes)): c.emit("show", **sh)
             return
@@ -2899,7 +3130,7 @@ class StudyBrain:
             spot = lambda t: {w.lower() for w in PLACE.findall(t)}
             like = [t for t in before if spot(text) and WHICH_CHAR.search(t) and spot(t) == spot(text) and same_gist(text, t, 0.6)]
             return any(plain(t) == plain(text) for t in before) or len(like) > (b["why"] == "stuck")   # the 90 s look may ask once more in other words
-        share = 0.6 if b["why"] in ("settled", "stuck") and not READ_IT.search(text) else 0.85
+        share = 0.6 if b["why"] in ("settled", "stuck") and not READ_IT.search(text) and not b.get("at_red") else 0.85   # at_red: a line about the letter they wrote over its red mark names the same place as the hint did
         return any(same_gist(text, t, share) for t in before)
 
     def _done(self, m):
@@ -3084,7 +3315,7 @@ class StudyBrain:
             self.call.note(f"study rollover: {e}"); self.call.emit("error", text="The tutor couldn't restart: no login has room.")
             self.call.end("the tutor couldn't restart"); threading.Thread(target=self.stop, daemon=True).start(); return
         print(f"phone: study {self.call.id} rollover ({why}) at context {self.context}", flush=True)
-        for k in ("looks", "keys", "key_look", "key_form", "old", "old_look", "key_names", "old_names", "red_look", "held_red", "sign_slip", "minus_lines"):   # what a hint may not say yet stays unsaid (in_force, gives)
+        for k in ("looks", "keys", "key_look", "key_form", "old", "old_look", "key_names", "old_names", "red_look", "held_red", "sign_slip", "minus_lines", "red_at"):   # what a hint may not say yet stays unsaid (in_force, gives)
             if hasattr(self, k): setattr(new, k, getattr(self, k))
         self.call.brain = new
         threading.Thread(target=self.stop, daemon=True).start()

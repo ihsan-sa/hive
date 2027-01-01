@@ -3,6 +3,7 @@
 // The copy is only text to us: it goes in a frame where nothing can run (no allow-scripts, and CSP allows no script and no network).
 // That frame has the app's origin, which is what lets the app call print() on it; with nothing running in it, nobody else can use that.
 import { tr } from "../core/dom.js";
+import { FILES, savable } from "./pagegive.js";
 const PAPER = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">`;
 const MAX = 8000000, WAIT = 5000;
 
@@ -37,16 +38,16 @@ function stillIn() {
     let html = ""; try { html = still(); } catch { /* the app says it couldn't */ }
     up({ type: "still", n: e.data.n, html });
   });
-  window.print = () => up({ type: "print" });
+  window.print = () => { if (!navigator.userActivation || navigator.userActivation.isActive) up({ type: "print" }); };   // not as it opens: the app still counts the press that opened it
 }
-/** Goes in front of a page this app frames by hand. */
-export const STILL = `<script>(${stillIn})();<\/script>`;
+/** Goes in front of a page this app frames by hand: it can print, and save a file it made. */
+export const STILL = `<script>(${stillIn})();<\/script>${FILES}`;
 
 const KNOWN = new WeakSet();   // frames whose page has STILL in it
 let last = 0, busy = false, hears = false;
 /** Frame `fr` holds a page with STILL. Its own print button works too: only on a press in that page, and one at a time. */
 export function printable(fr) {
-  KNOWN.add(fr); if (hears) return; hears = true;
+  savable(fr); KNOWN.add(fr); if (hears) return; hears = true;
   addEventListener("message", e => {
     const at = document.activeElement; if (e.origin !== "null" || e.data?.hive !== 1 || e.data.type !== "print") return;
     if (KNOWN.has(at) && at.contentWindow === e.source && navigator.userActivation?.isActive) printPage(at);

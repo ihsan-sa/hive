@@ -479,7 +479,7 @@ Agents keep working while you're away, and when one has to stop it comes back by
 | The machine restarts | When it's back, in the same conversation | One message for all of them |
 | The computer sleeps | When it's awake again. Nothing runs while it's asleep, and that time doesn't count as an agent being stuck | Nothing |
 | An agent goes silent for 30 minutes with nothing running | In the same conversation | A message naming it |
-| The network drops | When it's back, trying for about 8 hours | One message, and another if it gives up |
+| The network drops, or Claude's service is down | Soon after it's back: one agent tries every 10 minutes or so, and when it gets through the others start too. They keep trying for about 8 hours | One message, and another if it gives up |
 
 If an agent keeps crashing, the Hive tries it 3 times, then leaves it and tells you. Send it a message to start it again. An agent you stopped stays stopped.
 

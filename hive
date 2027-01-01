@@ -1314,6 +1314,14 @@ def near_posts(words, ok):
         if said not in seen: seen.add(said); rows.append(r)
     return rows
 
+def by_meaning(words, ids, n=3, secs=6.0):
+    """K264: the first N hits `kb find` has for WORDS, leaving out posts already listed (IDS) and the H4 copy. Nothing when it is slow or fails.
+    HIVE_KB_TEST=1, so it doesn't count as the agent's own find."""
+    try: out = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "kb.py"), "find", "-n", "8", "--", *words], capture_output=True, text=True, timeout=secs, env={**os.environ, "HIVE_KB_TEST": "1"}).stdout
+    except (OSError, subprocess.SubprocessError): return []
+    hits = [l.rstrip() for l in out.splitlines() if re.match(r"[^\s:]+:[\w:]*\d+ ", l) and not l.startswith("H4/")]
+    return [h for h in hits if not (h.startswith("board:") and h.split(":")[1] in ids)][:n]
+
 def cmd_search(a):
     words = [w.lower() for w in a.words]
     want = [w[4:] for w in words if w.startswith("tag:") and len(w) > 4]
@@ -1335,12 +1343,18 @@ def cmd_search(a):
             and not (a.thread and a.thread not in (p.get("thread"), p.get("id"))) and not (a.from_ and p.get("from") != a.from_.lstrip("@").lower())
             and not (a.to and a.to.lstrip("@").lower() not in names(p.get("to"))))):
         print(f"No post has that exact phrase. {len(rows)} ha{'s' if len(rows) == 1 else 've'} all its words" + (f"; the {NEAR_MAX} where they stand closest together" if len(rows) > NEAR_MAX else "") + (", the closest first and again last:" if len(rows) > 2 else ":"))
-        for _, p, said in rows[:NEAR_MAX] + (rows[:1] if len(rows) > 2 else []):   # K258: the closest one prints again at the end, since `tail -3` and `tail -4` cut it off in 5 of 59 lists and `head -3` needs it on top
-            print(f"[{p.get('id')}] {at_z(p.get('at'))} {p.get('from')} (thread {p.get('thread')})  {said}")
+        row = lambda r: f"[{r[1].get('id')}] {at_z(r[1].get('at'))} {r[1].get('from')} (thread {r[1].get('thread')})  {r[2]}"
         far = rows[0][0] > FAR and not (want or a.thread or a.from_ or a.to or a.since)
-        if far: print(f"No post has these words close together, so these may be off the point. Ranked by meaning, pages too: kb find {shlex.join(loose)}")
+        # K264: the line that only named kb find was followed 0 times in 20, and 3 of the 9 lists that were off the point had their answer in kb find's first 3. So its hits stand here, and the closest post stays last for `tail`
+        pages = by_meaning(loose, {p.get("id") for _, p, _ in rows[:NEAR_MAX]}) if far else []
+        for r in rows[:NEAR_MAX]: print(row(r))
+        if pages:
+            print("No post has these words close together, so those may be off the point. Closest by meaning, pages too (kb open PATH:LINE reads one), then the closest post again:")
+            for h in pages: print(h[:260])
+        if len(rows) > 2 or pages: print(row(rows[0]))   # K258: the closest one prints again at the end, since `tail -3` and `tail -4` cut it off in 5 of 59 lists and `head -3` needs it on top
+        if far and not pages: print(f"No post has these words close together, so these may be off the point. Ranked by meaning, pages too: kb find {shlex.join(loose)}")
         try:   # K251 reads whether agents open what this list shows (projects/hive-meta/k250/k251-read.py)
-            with open(STATE / "search-near.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "sid": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "ids": [p.get("id") for _, p, _ in rows[:NEAR_MAX]], "span": rows[0][0], "hint": bool(far)}) + "\n")
+            with open(STATE / "search-near.jsonl", "a") as f: f.write(json.dumps({"at": time.time(), "sid": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "ids": [p.get("id") for _, p, _ in rows[:NEAR_MAX]], "span": rows[0][0], "hint": bool(far), "pages": [h.split()[0] for h in pages]}) + "\n")
         except OSError: pass
         return
     print("Nothing matches. (Searches the whole board; try fewer or shorter words.)", file=sys.stderr)
@@ -1735,8 +1749,8 @@ def wait_last(line):
 
 def wait_over(me, thread):
     """What an agent does in place of the same long wait again: other work, or a reminder that wakes it when the condition holds."""
-    return (". Don't wait again: do other work. None left? Under 15 min to go: run `timeout 900 sh -c 'until CMD; do sleep 30; done'` with run_in_background and end the turn; "
-            "it wakes you. Longer: `hive remind at +60m \"read RESULT\" --to " + me + (f" --thread {thread}" if thread else "") + " --if 'CMD'` (full paths; checked again every 15 min "
+    return (". Don't wait again: do other work. None left? Under 15 min to go: with run_in_background set, run `timeout 900 sh -c 'until CMD; do sleep 30; done'` and end the turn; "
+            "it wakes you. Without run_in_background that loop is this same wait again, and holds every post for you until it ends. Longer: `hive remind at +60m \"read RESULT\" --to " + me + (f" --thread {thread}" if thread else "") + " --if 'CMD'` (full paths; checked again every 15 min "
             "for 24 h), and end the turn on `Waiting:`. Send one wait at a time: calls in one message run one after another, so their limits add up.")
 
 def starter_proc():

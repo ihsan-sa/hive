@@ -1815,6 +1815,7 @@ def run_gone(r):
 TRANSIENT = re.compile(r"connection|network|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|socket|overloaded|API Error: 5\d\d", re.I)
 WHY_WORDS = {"connection": "no connection to Claude", "restart": "the machine restarted", "stalled": "went silent with nothing running", "other": "ended before it finished", "budget": "reached its budget or turn limit"}
 DIED_RETRY_S = [60, 300, 900, 1800, 3600]  # how long before it's tried again; the last repeats
+NET_SCOUT_S = 600  # while waits are longer than this, one of the agents a lost connection stopped tries this often, for all of them (net_back)
 # the account's own credit is gone (the report module's "credit too low"): only the owner can mend it, so the first post says it
 CREDIT_TEXT = re.compile(r"credit balance is too low|insufficient (credit|funds)|API Error: 402|billing_error|payment required", re.I)
 went_silent = set()  # stalled runs killed but not yet seen gone
@@ -1932,13 +1933,15 @@ def mass_death(st, r, key):
 def carry_on(st, r, why, told):
     """Queue a run that stopped early to resume in its own session after a wait. Bounded: a run that keeps dying is tried 3 times and the person is told
     (12 tries for lost connections, about 8 h, and a run that got 10 min of work done between drops starts counting again; a kill that hit
-    many agents at once isn't counted, see mass_death)."""
+    many agents at once isn't counted, see mass_death; nor is a try net_back made ahead of its time, and the wait it cut goes on)."""
     key, tries = f"{r['name']}:{r.get('post')}", st.setdefault("died_tries", {})
     lasted = time.time() - (epoch(r.get("at", "")) or 0)
     mass = why in ("unseen", "killed") and mass_death(st, r, key)
-    n = 1 if why == "connection" and lasted >= 600 else tries.get(key, 0) + (0 if mass else 1)
+    early = st.get("net_early", {}).pop(r["name"], None) or {}
+    left = early.get("due", 0) - time.time() if why == "connection" and lasted < 600 and early.get("key") == key and tries.get(key) else 0
+    n = 1 if why == "connection" and lasted >= 600 else tries.get(key, 0) + (0 if mass or left > 0 else 1)
     if n: tries[key] = n
-    log(event="died", name=r["name"], session=r["session"], why=why, tries=n, **({"mass": True} if mass else {}))
+    log(event="died", name=r["name"], session=r["session"], why=why, tries=n, **({"mass": True} if mass else {}), **({"early": True} if left > 0 else {}))
     if why == "refill":
         f = wide_mark(session_of(r))
         try: f.parent.mkdir(parents=True, exist_ok=True); f.touch()
@@ -1950,9 +1953,35 @@ def carry_on(st, r, why, told):
         thread_note(r.get("thread"), gave_up_text(r["name"], why, n, cfg()), stop=[{"name": r["name"], "until": None, "gave_up": True}])
         return
     delays = cfg().get("died_retry_s") or DIED_RETRY_S; d = delays[min(max(n, st.get("mass_tries", {}).get(key, 0) if mass else 1) - 1, len(delays) - 1)]
+    if left > 0: d = max(left, 60)
     st.setdefault("resume", {})[r["name"]] = {**r, "session": session_of(r), "wait": True, "why": why, "wait_s": d,
                                               "reset": 0 if why == "restart" else time.time() + d}
-    if n <= 1: told.setdefault(why, []).append(r["name"])
+    if n <= 1 and left <= 0: told.setdefault(why, []).append(r["name"])
+
+def net_back(c, st, runs):
+    """Agents a lost connection (or a service that is down) stopped wait up to an hour between tries, each on its own clock, so after a long outage one
+    could sit idle for most of an hour while others worked. Once a run that started after an agent stopped has its first answer, on the same kind of model
+    (an overload can be one model's), that agent goes now; at most once in NET_SCOUT_S, as a service can answer one and refuse the next. And when none of
+    them has tried for NET_SCOUT_S, the one that has waited longest tries for all. Only Claude: a provider's answers come from elsewhere."""
+    now, every = time.time(), c.get("net_scout_s", NET_SCOUT_S)
+    wait = {n: r for n, r in st.get("resume", {}).items() if r.get("wait") and r.get("why") == "connection" and r.get("wait_s") and r.get("reset", 0) > now
+            and not r.get("provider") and not provider_of(c, r.get("model"))}
+    if not wait: return
+    stopped = {n: r["reset"] - r["wait_s"] for n, r in wait.items()}
+    went = st.setdefault("net_went", {})   # when each was last let go early
+    for n in [n for n, t in went.items() if not now - every < t <= now]: went.pop(n)
+    def go(names, event, **k):
+        for n in names:
+            r = wait.pop(n); went[n] = now
+            st.setdefault("net_early", {})[n] = {"key": f"{n}:{r.get('post')}", "due": r["reset"]}; r["reset"] = 0
+        log(event=event, names=sorted(names), **k)
+    for a in runs:
+        if a.get("warm") or a.get("provider") or provider_of(c, a.get("model")): continue
+        at = epoch(a.get("at", "")) or 0
+        back = [n for n in wait if n not in went and stopped[n] <= at and model_family(wait[n].get("model")) == model_family(a.get("model"))]
+        if back and answered(a.get("out")): go(back, "connection_back", by=a["name"])
+    tried = max([*went.values(), *stopped.values()])
+    if now - tried >= every and (free := [n for n in wait if not resume_held(c, wait[n])]): go([min(free, key=stopped.get)], "connection_scout")
 
 def clock_back(st):
     """A clock set back an hour made a 60 s retry wait an hour and a minute: no such wait has more left than it started with."""
@@ -2353,6 +2382,9 @@ def _running(st, by_hand, ended_files):
             except Exception as e: log(event="fail_streak_error", why=f"{type(e).__name__}: {e}"[:200])
             if st is not None and not hit and not authed and not died:
                 for k in ("died_tries", "mass_tries"): st.get(k, {}).pop(f"{r['name']}:{r.get('post')}", None)
+                st.get("net_early", {}).pop(r["name"], None)
+                try: net_back(cfg(), st, [r])   # a short run can start, answer and end between two looks at the live ones
+                except Exception as e: log(event="net_back_error", why=f"{type(e).__name__}: {e}"[:300])
                 if tried_login(st, r):
                     st.setdefault("auth_works", {})[r["login"]] = creds_stamp(r["login"])   # emptied file or not, runs get through (auth_find)
                     auth_back(st, r["login"])  # no credentials file to watch (a Mac's keychain): a run that got through shows it's signed in
@@ -2498,6 +2530,7 @@ def started_on(name, to):
 def auth_back(st, login):
     """A rejected login works again: lift its hold, and the runs that waited on it carry on now."""
     a = st.get("auth_told", {}).pop(login, None)
+    if not st.get("auth_told"): HOST_NOTICE.unlink(missing_ok=True)   # signed in before Windows showed it: nothing to show
     st.get("limits", {}).pop(login, None)
     back = [r for r in st.get("resume", {}).values() if r.get("why") == "login" and r.get("login") == login]
     for r in back: r["reset"] = 0
@@ -2614,6 +2647,7 @@ def session_env(env, show=None):
         if k in SESSION_KEYS and v and not env.get(k): env[k] = v
     return env
 
+HOST_NOTICE = STATE / "desktop-notice"
 def desktop_notice(text, c=None):
     """Show `text` on the machine's own screen, in the background, never failing the starter (config desktop_notice false turns it off)."""
     if c is not None and c.get("desktop_notice") is False: return
@@ -2621,6 +2655,8 @@ def desktop_notice(text, c=None):
         try:
             env = session_env(os.environ)
             argv = desktop_argv(text, env=env)
+            if not argv and host_family() == "windows":   # Windows is switched off in here: get.ps1's loop on the Windows side looks for this file's time and shows a fixed line
+                HOST_NOTICE.touch(); log(event="desktop_notice", why="left for Windows"); return
             if not argv: log(event="desktop_notice", why="no screen"); return  # the terminal says it instead (hive signin_note)
             if argv[0].endswith("notify-send") and not env.get("DBUS_SESSION_BUS_ADDRESS"): env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path=/run/user/{os.getuid()}/bus"
             r = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=20); log(event="desktop_notice", rc=r.returncode)
@@ -4837,7 +4873,8 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
     # hive post --effort, or the effort picked in the agent panel: held on the agent like --model, so a resume keeps it. A Claude run takes it
     # as --effort; a Codex run through its provider module (provider_command), which until 2026-12-23 was handed none and ran at the model's default, low
     effort = next((e for e in [efforts[0].get(name), *(p.get("effort") for p in posts)] if e in EFFORTS), None)
-    env, argv = {**os.environ, "HIVE_NAME": name, **({"HIVE_THREAD": first.get("thread", first["id"])} if first else {}), "CLAUDE_CONFIG_DIR": login, "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}, None
+    env, argv = {**os.environ, "HIVE_NAME": name, **({"HIVE_THREAD": first.get("thread", first["id"])} if first else {}), "CLAUDE_CONFIG_DIR": login, "TMPDIR": str(tmp), "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+                 "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1"}, None  # a post is text: `@/path` or `@folder` in it attached that file to the wake, and to a helper's prompt (load.md L235d)
     # Opus defaults to a 1M window, so a run grows to 400k+ and pays for all of it on every turn; 36% of spend was above 200k (kb/model-cost.md).
     # Compacting near resume_max_context also keeps a run resumable instead of leaving an heir. 0 or absent: Claude Code's default.
     # "auto_compact_windows": {"opus": 163000} sets it for one model: a later point cost Opus less (trial cw-1223, projects/hive-meta/load.md L213b).
@@ -6798,6 +6835,8 @@ def main():
         clear_old_locks(c)
         try: auth_answers(st, alive)
         except Exception as e: log(event="auth_answers_error", why=f"{type(e).__name__}: {e}"[:300])
+        try: net_back(c, st, list(alive.values()))
+        except Exception as e: log(event="net_back_error", why=f"{type(e).__name__}: {e}"[:300])
         auth_watch(c, st)
         try: login_end_watch(c, st)
         except Exception as e: log(event="login_end_error", why=f"{type(e).__name__}: {e}"[:300])

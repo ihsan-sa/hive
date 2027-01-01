@@ -251,8 +251,9 @@ def _model(path): return '(model "%s"' % str(path).replace("\\", "\\\\").replace
 _PLAIN = " (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))"; _SCALE = re.compile(r"\(scale\s+\(xyz[^()]*\)\s*\)")
 
 
-def fill(t, board, models, top, ok, work, k, more=NONE, read=None):
-    """T, the text of BOARD, written into WORK with a model for each part that has none left: (the copy, parts drawn as a block). None when every model is where the board says. READ: what parts(T) gave, if that is known."""
+def fill(t, board, models, top, ok, work, k, more=NONE, read=None, near=None):
+    """T, the text of BOARD, written into WORK with a model for each part that has none left: (the copy, parts drawn as a block). None when every model is where the board says. READ: what parts(T) gave, if that is known.
+    NEAR: the folder for the copy itself, when that isn't WORK."""
     out, at, blocks, moved, picked = [], 0, 0, False, {}
     for start, stop, p, shows in parts(t) if read is None else read:
         if p.shows is None: continue
@@ -269,7 +270,7 @@ def fill(t, board, models, top, ok, work, k, more=NONE, read=None):
                 f, stand = got[i]; moved |= stand; out += [t[at:a], _model(f)]; at = z
                 if solid(f) and not solid(p.shows[i]): out.append(_SCALE.sub("(scale (xyz 1 1 1))", t[at:end])); at = end   # the scale is the WRL's: a STEP has its size in mm
     if not blocks and not moved: return None
-    to = work / board.name; to.write_text("".join(out) + t[at:], encoding="utf-8")
+    to = (near or work) / board.name; to.write_text("".join(out) + t[at:], encoding="utf-8")
     pro = board.with_suffix(".kicad_pro")
     if pro.is_file(): shutil.copyfile(pro, to.with_suffix(".kicad_pro"))   # the print's ${VARIABLES} are in there
     return to, blocks

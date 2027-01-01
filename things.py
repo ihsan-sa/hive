@@ -102,7 +102,7 @@ class Topics:
         x = self.t.setdefault(i, self.new())
         if k == "focus": x["name"], x["on"] = r.get("name") or x["name"], not off
         elif k == "summary": x["text"], x["now"] = text, None
-        else: x[k] = "" if off else text
+        else: x[k] = "" if off else focus.bare_lead(i, text) if k == "lead" else text
         if k in ("lead", "summary"): x["at"] = ts(r.get("at"))
 
 

@@ -16,7 +16,7 @@ const until = async (ok, ms) => { for (const end = Date.now() + ms; !ok() && Dat
 export async function postOf(id) { await until(() => S.byId[id] || S.history, 15000); return S.byId[id] || null; }
 /** The chat's pages have to be known before a page's name is: a tab of its own has drawn no chat. */
 export async function chatKnown(th) { if (hasPages(th)) return; const d = S.threads.get(th), m = await import("../ui/message.js"); if (d) m.chatPages(th, d.posts); }
-const FILLED = /<(?:input|textarea|select)\b|\bcontenteditable\b|\bprint\(/i, OWN_WAY = /\blocation\b|\beval\(|\bWorker\(|\bWebAssembly\b/;   // OWN_WAY: it reads its address, or needs what SEAL stops
+const FILLED = /<(?:input|textarea|select)\b|\bcontenteditable\b|\bprint\(|\bdownload\b|\bclipboard\b/i, OWN_WAY = /\blocation\b|\beval\(|\bWorker\(|\bWebAssembly\b/;   // OWN_WAY: it reads its address, or needs what SEAL stops
 const byHand = html => "<!doctype html>" + SEAL + NAMES_FREE + STILL + html;
 /** The Print button b of a file or page in frame `fr`. */
 export const printFrame = (b, fr) => printPress(b, fr, fr._html ? () => byHand(fr._html) : null);
@@ -43,7 +43,7 @@ export async function fillFile(fr, it, src) {
   try { const r = await fetch(src, { credentials: "same-origin", redirect: "error" }); if (r.ok) html = await r.text(); } catch { /* the frame shows what the address says */ }
   const saves = usesStore(html); fr._html = html;
   if (saves && !HEAVY.test(html)) key = await fileKey(it, html).catch(() => "");
-  // a page with something to fill in, or a print button of its own, is put in by hand too: only then can its paper copy have what you put in (rich/printpage.js)
+  // a page with something to fill in, or a Print, Copy or Download of its own, is put in by hand too: only then can its paper copy have what you put in (rich/printpage.js) and its buttons work (rich/pagegive.js)
   if (!key && html && FILLED.test(html) && !HEAVY.test(html) && !OWN_WAY.test(html)) { fr.setAttribute("sandbox", "allow-scripts allow-forms"); fr.setAttribute("allow", ALLOW); fr.srcdoc = byHand(html); printable(fr); return saves ? "lost" : ""; }
   if (!key) { fr.src = src; return saves ? "lost" : ""; }
   // SEAL goes before anything of the page's, as in its message: a comment left "in front" can end early (<!-->) and let a script run without the rules

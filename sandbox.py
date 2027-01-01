@@ -37,7 +37,7 @@ LOGIN_PRIVATE = ("shell-snapshots", "session-env", "rm-guard", "jobs", "daemon")
 SLUG = re.sub(r"[^A-Za-z0-9]", "-", str(HOME))   # Claude Code's own name for the folder it keeps this home's sessions and memory in
 JUDGE = re.compile(r"reviewer|warden|w[0-9a-f]{4}")   # the starter's names for the run that judges a step (broker.py WARDEN_NAME)
 ENV_KEEP = {"PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "USER", "LOGNAME", "COLORTERM", "HIVE_NAME", "HIVE_DOOR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "KIMI_CODE_HOME",
-            "ENABLE_CLAUDEAI_MCP_SERVERS", "OPENBLAS_NUM_THREADS", "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_EFFORT", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"}
+            "ENABLE_CLAUDEAI_MCP_SERVERS", "OPENBLAS_NUM_THREADS", "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "CLAUDE_CODE_DISABLE_FILE_MENTIONS", "CLAUDE_EFFORT", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"}
 # The hardware modules' tool paths (a Hive's environment.d file: HIVE_TOOLS, HWDE_TOOLS_DIR, HWDE_KICAD_CLI, EDA_TOOLCHAIN, ...).
 # Without them a boxed pcb-flow fell back to /usr/bin's KiCad 9 and /hive/tools (2026-12-03, kiln, 120315338f5d). Paths only:
 # a name that reads like a key (HWDE_JLCPCB_SECRET, HWDE_MOUSER_API_KEY, ...) stays out.
@@ -545,7 +545,7 @@ def wrap(argv, env, name, box_home=None, sockets=None):
          or (k.startswith("ANTHROPIC_DEFAULT_") and k.endswith("_MODEL"))}
     e.update(HOME=str(HOME), TMPDIR=str(HOME / ".cache" / "hive-tmp"), HIVE_NAME=name, HIVE_BROKER=f"{INSIDE}/ctl.sock", DISABLE_AUTOUPDATER="1",
              HTTP_PROXY=proxy, HTTPS_PROXY=proxy, http_proxy=proxy, https_proxy=proxy, NO_PROXY="localhost,127.0.0.1", no_proxy="localhost,127.0.0.1")
-    if judge: e.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+    if judge: e.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", CLAUDE_CODE_DISABLE_FILE_MENTIONS="1")   # the last: `@path` in the text it judges attaches nothing
     return a, e
 
 _CHECK_LOCK = threading.Lock()

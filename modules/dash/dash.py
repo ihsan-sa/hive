@@ -90,7 +90,7 @@ def jload(p, d=None):
     except Exception: return d
 
 
-def jlines(p, tail_bytes=None):
+def jlines(p, tail_bytes=None, having=None):   # having: only the lines (bytes) it says yes to are parsed
     try:
         with open(p, "rb") as f:
             if tail_bytes:
@@ -98,6 +98,7 @@ def jlines(p, tail_bytes=None):
                 if n > tail_bytes: f.readline()  # drop partial line
             out = []
             for ln in f:   # line by line: reading the whole board first held it twice over
+                if having and not having(ln): continue
                 try: out.append(json.loads(ln))
                 except Exception: pass
     except OSError:
@@ -1412,14 +1413,17 @@ def foci_retired(live):
     """The foci retired from the page or with hive focus new ID --off and not made again: [{id, name, at}], newest first, at most 30 (E201g,
     GAPS row 28: a group let go by mistake comes back with its chats, because focus.py new on a retired id keeps its old tags)."""
     last = {}
-    try:
-        for line in (STATE / "focus.jsonl").read_text().splitlines():
+    if Path(__file__).with_name("pjmove.py").exists(): rows = pjmove_mod().focus_rows(HOME)
+    else:   # the release leaves pjmove.py out
+        try: lines = (STATE / "focus.jsonl").read_text().splitlines()
+        except OSError: lines = []
+        rows = []
+        for line in lines:
             try: r = json.loads(line)
             except ValueError: continue
-            if not (isinstance(r, dict) and r.get("kind") == "focus" and r.get("id")): continue
-            fid = str(r["id"]); was = last.get(fid, {})
-            last[fid] = {"id": fid, "name": was.get("name") or fid, "off": True, "at": r.get("at")} if r.get("off") else {"id": fid, "name": r.get("name") or was.get("name") or fid, "off": False, "at": r.get("at")}
-    except OSError: return []
+            if isinstance(r, dict) and r.get("kind") == "focus" and r.get("id"): rows.append((str(r["id"]), r.get("name"), r.get("at"), r.get("from"), bool(r.get("off"))))
+    for fid, name, at, _, off in rows:
+        was = last.get(fid, {}); last[fid] = {"id": fid, "name": was.get("name") or fid if off else name or was.get("name") or fid, "off": off, "at": at}
     out = [x for x in last.values() if x["off"] and x["id"] not in live and x["id"] != "misc"]
     def when(x):
         try: return float(x.get("at") or 0)
@@ -3139,6 +3143,7 @@ class Usage:
     Limits and their history are kept per login: each session log's login comes from its start event in ~/log.jsonl.
     The count is kept on disk too (KEEP), so a restart reads on from there: from nothing it was 38 GB of logs, 20 times on 2026-12-23."""
     KEEP, KEEP_S = HOME / ".cache" / "hive-dash" / "usage-logs.json", 1800
+    LATELY, SHARE = 7200, 20   # run(): a log written in the last 2 hours is looked at every turn (3 s), any other every 20th
 
     def __init__(self):
         self.files, self.sess, self.limits, self.series, self.scanning = {}, {}, {}, {}, True
@@ -3312,14 +3317,17 @@ class Usage:
 
     def run(self, every=3):
         """A daemon thread: it sleeps between files during the first pass, and afterwards opens only changed ones."""
-        sizes, kept_at, kept_ver, seen = self.kept(), 0, -1, {}
+        sizes, kept_at, kept_ver, seen, wrote, turn = self.kept(), 0, -1, {}, {}, 0
         while True:
-            self.read_owners()
-            try: ps = sorted(((q.stat().st_mtime, q) for q in (HOME / "sessions").glob("*.jsonl")), key=lambda x: x[0])
-            except OSError: ps = []
-            for _, q in ps:
-                try: n = q.stat().st_size
+            self.read_owners(); ps, turn = [], (turn + 1) % self.SHARE
+            try: names = os.listdir(HOME / "sessions")
+            except OSError: names = []
+            for k in names:   # a log nobody wrote to lately is looked at once in SHARE turns: 30,000 of them each time took a tenth of a core, and every request waited its turn behind it (2027-01-01)
+                if not k.endswith(".jsonl") or time.time() - wrote.get(k, math.inf) > self.LATELY and hash(k) % self.SHARE != turn: continue
+                try: st = os.stat(HOME / "sessions" / k)
                 except OSError: continue
+                wrote[k] = st.st_mtime; ps.append((st.st_mtime, st.st_size, HOME / "sessions" / k))
+            for _, n, q in sorted(ps, key=lambda x: x[0]):
                 if sizes.get(q.name) == n: continue
                 if not self.scanning and q.name not in self.owner:   # a run begun since the look above: its limits would land on the first login (limit()), so it waits up to 15 s for its start event
                     self.read_owners()
@@ -6519,8 +6527,8 @@ def approvals_settle(recs):
     try:
         sys.path.insert(0, str(HOME / "core")); import signed as sg
     except ImportError: return
-    hits = {}
-    for p in jlines(BOARD, tail_bytes=1 << 23):
+    hits, ids = {}, [json.dumps(i).encode() for i in want]
+    for p in jlines(BOARD, tail_bytes=1 << 23, having=lambda ln: b'"person"' in ln and any(i in ln for i in ids)):   # every open page asks each 1.5 s
         a = want.get(p.get("reply_to"))
         if not a or p.get("from") != "person": continue
         logged = sg.shell_posted(p)
@@ -7883,6 +7891,14 @@ def kb_index_read():
 def kb_index_again():
     try: kb_index_read()
     finally: kb_index_lock.release()
+
+
+def lists_warm():
+    """Read once at start, so the first visitor doesn't wait for them: every project's folders, which a board's 3D picture asks for (5 s in the first
+    opening after a start, 2027-01-01), and the whole board file for the posts to the person. One that can't be read is read when it is asked for."""
+    for read in (lambda: designlist_mod().families(), INDEX.refresh):
+        try: read()
+        except Exception: pass
 
 
 def kb_index_warm():
@@ -12474,6 +12490,7 @@ def serve(port):
     usage = USAGE = Usage()
     threading.Thread(target=usage.run, daemon=True).start()
     threading.Thread(target=phone_watch, daemon=True).start()
+    threading.Thread(target=lists_warm, daemon=True).start()
     threading.Thread(target=kb_index_warm, daemon=True).start()
     threading.Thread(target=sync_accounts, daemon=True).start()  # an account already signed in before the app first ran; does nothing without settings.json
     live_c, proj_c, usage_c, jobs_c = Cached(live, 1), CachedStale(projects, 60), Cached(usage.view, 2), Cached(Jobs().view, 2)

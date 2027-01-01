@@ -1,6 +1,6 @@
 """Read a page by whichever honest route works: plain request, then a real browser, then the Internet Archive's copy.
 It goes no further than that: no proxies or challenge solving. A page it can't read comes back as blocked, never as content."""
-import datetime as dt, html.parser, json, pathlib, re, shlex, shutil, subprocess, sys, tempfile, threading, time, unicodedata, urllib.parse
+import datetime as dt, html.parser, json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile, threading, time, unicodedata, urllib.parse
 from . import net, pdfboxes
 from .extract import domain_of, parse_date, parse_html
 from .store import now
@@ -105,7 +105,7 @@ def is_redirector(url): return (urllib.parse.urlsplit(url or "").hostname or "")
 
 
 def _browser(url):
-    html, err = net.chrome_dump(url, budget_ms=12000, timeout=80) if is_redirector(url) else net.chrome_dump(url)   # Google's hop to the article and the article itself: 7 s came back empty for a career head's link, 12 s read it
+    html, err = net.chrome_dump(url, budget_ms=12000, timeout=80) if is_redirector(url) else net.chrome_dump(url, plain_after=25)   # Google's hop to the article and the article itself: 7 s came back empty for a career head's link, 12 s read it
     if err: return None, err
     parsed = parse_html(html, url)
     if _looks_blocked(parsed): return None, "challenge page in a browser"
@@ -355,13 +355,15 @@ PARTS_TOOL = pathlib.Path(__file__).resolve().parents[2] / "shop/digikey.py"
 
 
 def parts_page(url):
-    """A Digi-Key product page, or a Phoenix Contact one by its order number, as Digi-Key's product search tells it, through the key saved for the shop module; None when that can't answer.
+    """A Digi-Key product page, or a Phoenix Contact one by its order number, as Digi-Key's product search tells it, through the key saved for the shop module; None when that can't answer. LAST.parts_limit then says so if the day's calls are used up, else it is "".
     Both sites' pages turn robots away; the search is there for programs. Never saved to a case: its terms bar keeping the data."""
+    LAST.parts_limit = ""
     if not PARTS_PAGE.match(url or "") or not PARTS_TOOL.exists(): return None
     try:
         net.check_url(url, resolve=False)
         d = json.loads(subprocess.run([sys.executable, str(PARTS_TOOL), "--page", url], capture_output=True, text=True, timeout=50).stdout)
     except (net.Refused, OSError, ValueError, subprocess.TimeoutExpired): return None   # fetch says why an address is refused
+    if isinstance(d, dict) and d.get("limit"): LAST.parts_limit = "Digi-Key's product search, which can read this page, is used up" + (f" until {d['until']}" if d.get("until") else "")
     if not isinstance(d, dict) or d.get("status") != "pass" or not d.get("text"): return None
     note = "; ".join(filter(None, [d.get("note"), "from Digi-Key's product search, prices in the currency named: name Digi-Key beside them and don't keep them in a file"]))
     return dict(url=url, final_url=d.get("url") or url, via="Digi-Key's product search", status="ok", http=0, title=d.get("title") or "", text=d["text"], date="", links=[], people_ld=[], note=note, fetched_at=now())
@@ -375,6 +377,27 @@ def shop_hint(url, note=""):
     """The command that reads this product page when every route here was refused, or "". A page that doesn't exist gets none."""
     if not SHOP_PAGE.match(url or "") or re.search(r"HTTP 4(?:04|10)\b", note or "") or not SHOP_TOOL.exists(): return ""
     return f"shop item {shlex.quote(url)}"
+
+
+SHOP_LIST = SHOP_TOOL.parents[1] / "web/shops.json"   # the one list of shops, kept by the web module; no list, no line
+
+
+def shop_closed(url, note=""):
+    """What the shop list says about a shop it has as closed, with the way round it, or "". For a refused page, so the agent doesn't ask that shop for four more."""
+    if re.search(r"HTTP 4(?:04|10)\b", note or ""): return ""
+    u = urllib.parse.urlsplit(url or ""); host = (u.hostname or "").lower()
+    try: rows = json.loads(SHOP_LIST.read_text())["shops"]
+    except (OSError, ValueError, KeyError): return ""
+    for r in rows:
+        if r.get("state") != "closed": continue
+        for site in [r["site"], *r.get("also", [])]:
+            name, _, path = site.partition("/")
+            if host != name and not host.endswith("." + name) or path and not u.path.startswith("/" + path): continue
+            keys = pathlib.Path(os.environ.get("HIVE_SECRETS_DIR") or pathlib.Path.home() / ".config/hive/secrets")   # only whether the files are there
+            keyed = bool(r.get("key")) and all((keys / k).exists() for k in r["key"])
+            how = r.get("with_key") if keyed else "what would open it: " + r["opens"] if r.get("opens") else r.get("why")
+            return f"{r['name']} is on the shop list as closed (checked {r.get('checked', 'at no known date')}): {how or 'nothing is known to open it'}"
+    return ""
 
 
 def fetch(url, case=None, refresh=False, allow_archive=True, allow_browser=True):
@@ -409,6 +432,27 @@ def _needs_browser(url):
     return host in NEEDS_BROWSER or is_redirector(url)
 
 
+LCSC_PART = re.compile(r"^https?://(?:www\.|wmsc\.)?lcsc\.com/(?:[^?#]*[/_])?(C\d{2,})(\.pdf|\.html)?/?(?:[?#]|$)", re.I)
+JLCPCB = "https://jlcpcb.com"   # the tests replace this
+
+
+def _jlcpcb(url):
+    """(page or None, why not): an LCSC part as JLCPCB's parts library shows it. The two shops share part numbers; LCSC turns programs away and JLCPCB's part page is open to them.
+    A link to a datasheet gives the file that page offers for download, or the page itself when the file has no words in it."""
+    part, kind = LCSC_PART.match(url).groups(); part = part.upper()
+    at = f"{JLCPCB}/partdetail/{part}"
+    page, why = _direct(at)
+    if not page: return None, why
+    if not re.search(rf"\b{part}\b", page["text"]): return None, f"no part {part} there"   # it answers 200 for a number it doesn't have
+    page = dict(page, url=url, via="JLCPCB's page for the part")
+    say = f"LCSC refused, so this is JLCPCB's {{}} for {part}, the same part number: {at}"
+    if (kind or "").lower() != ".pdf": return dict(page, note=say.format("page") + ". Price and stock there are JLCPCB's, not LCSC's"), ""
+    link = next((u for u, _ in page["links"] if urllib.parse.urlsplit(u).path.endswith(f"{part}.pdf") and domain_of(u) != "lcsc.com"), "")
+    sheet, why = _direct(link) if link else (None, "it offers no datasheet")
+    if not sheet: return dict(page, note=say.format("page") + f". The datasheet itself wasn't read: {why}"), ""
+    return dict(sheet, url=url, final_url=at, title=f"{page['title']} (datasheet)", via="JLCPCB's copy of the datasheet", note=say.format("copy of the datasheet")), ""   # the file's own address runs out within the hour
+
+
 def _fetch(url, case, refresh, allow_archive, allow_browser):
     notes, page = [], None
     LAST.route = "blocked"
@@ -422,6 +466,7 @@ def _fetch(url, case, refresh, allow_archive, allow_browser):
                 return known
         host = (urllib.parse.urlsplit(url).hostname or "").lower()
         routes = [("direct", _direct), ("browser", _browser), ("archive", _archive)]
+        if LCSC_PART.match(url): routes.insert(1, ("jlcpcb", _jlcpcb))
         if host in NEEDS_BROWSER: routes = routes[1:2]
         at, target = url, ""
         if is_redirector(url):   # the publisher's address first; the browser follows the link itself only when Google's own decoding call fails
@@ -436,6 +481,7 @@ def _fetch(url, case, refresh, allow_archive, allow_browser):
         gone = False
         for name, route in routes:
             if name == "browser" and (gone or not allow_browser): continue
+            if name == "jlcpcb" and gone: continue
             if name == "archive" and not allow_archive: continue
             if name in ("direct", "decoded") and _host_dead(case, at):
                 notes.append(f"{name}: {domain_of(at)}: not tried, the host timed out earlier and has not answered since")
@@ -456,7 +502,7 @@ def _fetch(url, case, refresh, allow_archive, allow_browser):
         return dict(url=url, status="refused", note=str(e), text="", title="", links=[], people_ld=[], via="", date="", fetched_at=now())
     if not page:
         page = dict(url=url, status="blocked", via="", text="", title="", links=[], people_ld=[], date="", fetched_at=now())
-    page["note"] = "; ".join(notes)
+    page["note"] = "; ".join(filter(None, [*notes, page.get("note")]))
     if case and page["status"] == "ok" and is_redirector(url) and not is_redirector(page.get("final_url")): case.save_page(dict(page, url=page["final_url"]))   # a row keeps the publisher's address, and case.page finds the page under it
     if case and page["status"] == "ok" and at != url and page.get("final_url") != at: case.save_page(dict(page, url=at))   # an archive copy's final_url is the snapshot: the publisher's address finds it too
     return case.save_page(page) if case else page

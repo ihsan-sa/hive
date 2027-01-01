@@ -471,11 +471,11 @@ const hadKey = (id, f) => id + "/" + f.size + "/" + f.name;
 export function hadUrl(id, f) {
   // the post is often drawn before prune() sees it: its bubble, still in OUT, has the picture
   const same = x => x.url && x.name === f.name && x.size === f.size;
-  for (const it of OUT) if (it.boxed && it.files.some(same) && (it.id || boxLanded(it)) && it.id === id) return it.files.find(same).url;
+  for (const it of OUT) if (it.files.some(same) && (it.id || (it.boxed ? boxLanded(it) && it.id : (landedPost(it) || {}).id)) === id) return it.files.find(same).url;
   return HAD.get(hadKey(id, f)) || null;
 }
 function passOn(it) {
-  for (const f of it.files) if (f.url) { const k = hadKey(it.id, f); if (it.boxed && it.id && !HAD.has(k)) HAD.set(k, f.url); else URL.revokeObjectURL(f.url); }
+  for (const f of it.files) if (f.url) { const k = hadKey(it.id, f); if (it.id && !HAD.has(k)) HAD.set(k, f.url); else URL.revokeObjectURL(f.url); }
   while (HAD.size > 20) { const [k, u] = HAD.entries().next().value; HAD.delete(k); URL.revokeObjectURL(u); }
 }
 // Root's signed box (rootbox.js) sends on its own; it tells this page "sending" the moment Send is pressed, so the bubble shows at once, as the
@@ -526,8 +526,11 @@ export const outSig = th => outFor(th).map(x => x.lid + (x.quiet && x.state === 
 
 // The new chat a send started opens by itself, unless you moved on meanwhile (another page, or New chat again): then the page and what you
 // type stay (12240846d7e7). Still there and typing on: those words are for the chat just started, so they go along to its box.
+// On the phone with the menu open it waits until the menu is shut: every change of address shuts it, so it went away under your finger (01010224a117).
 function openSent(it) {
   if (it.moves !== moves()) return;
+  const d = document.documentElement;
+  if (d.hasAttribute("data-drawer")) { const o = new MutationObserver(() => { if (d.hasAttribute("data-drawer")) return; o.disconnect(); setTimeout(() => afterClose(() => openSent(it)), 0); }); o.observe(d, { attributes: true, attributeFilter: ["data-drawer"] }); return; }
   const el = field(null), typing = !!el && document.activeElement === el;
   moveDraft(null, it.th); if (typing) CP.focus = true;
   go("comms", it.th);
