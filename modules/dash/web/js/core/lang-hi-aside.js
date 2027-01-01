@@ -25,6 +25,7 @@ const SELF = {
   "Order: by what waits on it, or by focus": "क्रम: इस पर क्या रुका है, या फ़ोकस के अनुसार",
   __patterns: [
     [/^(\d+) blocked on you$/, (_, n) => `${n} ${n === "1" ? "आप पर रुका है" : "आप पर रुके हैं"}`],
+    [/^(\d+) orders? (?:is|are) your turn$/, (_, n) => `${n} ऑर्डर: आपकी बारी`],
     [/^(\d+) want your thoughts$/, (_, n) => `${n} को आपकी राय चाहिए`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `${c} ${c === "1" ? "बातचीत" : "बातचीतों"} में ${a} आगे, ${b} इसके बाद`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`${n} और, उसी क्रम में`}`],

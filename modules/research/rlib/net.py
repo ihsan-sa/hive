@@ -471,6 +471,7 @@ def _die_with_us():
     return [tool, "--pdeathsig", "KILL", "--"] if tool else []
 
 
+TIMED_OUT = "Chrome timed out"
 CHROME_RETRY_PAUSE = 2   # seconds before an empty Chrome answer is tried once more; the tests set 0
 
 
@@ -482,7 +483,7 @@ def _run_chrome(cmd, timeout):
             try:
                 p = subprocess.run(_die_with_us() + cmd[:1] + extra + cmd[1:], capture_output=True, timeout=timeout)
             except subprocess.TimeoutExpired:
-                return "", "Chrome timed out"
+                return "", TIMED_OUT
             except OSError as e:
                 return "", f"Chrome: {e}"
             html = p.stdout.decode("utf-8", "replace")
@@ -494,15 +495,24 @@ def _run_chrome(cmd, timeout):
     return "", "Chrome's sandbox doesn't work on this machine; RESEARCH_CHROME_NO_SANDBOX=1 runs pages without it, if you accept that"
 
 
-def chrome_dump(url, budget_ms=7000, timeout=50):
-    """(html, error) after the page's JavaScript ran, in a throwaway profile. Holds no login and doesn't get round a challenge page: it comes back as what it is."""
+PLAIN_LOAD_MS = 12000   # how long the plain run waits for a page that never says it has loaded, before it prints what is there
+
+
+def chrome_dump(url, budget_ms=7000, timeout=50, plain_after=None):
+    """(html, error) after the page's JavaScript ran, in a throwaway profile. Holds no login and doesn't get round a challenge page: it comes back as what it is.
+    plain_after: seconds the sped-up clock gets. A page can stall that clock for good: an analog.com article was all there in 2 s and Chrome never printed it. Then the page is opened once more on the ordinary clock, in what is left of `timeout`."""
     check_url(url)
     exe = chrome_path()
     if not exe: return "", "no Chrome on this machine"
-    with _chrome_slots, _throwaway_profile() as prof:
-        base = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-dev-shm-usage", "--disable-background-networking", f"--user-data-dir={prof}", f"--user-agent={UA}", f"--virtual-time-budget={budget_ms}", "--dump-dom"]
-        if ALLOW_PRIVATE: return _run_chrome(base + [url], timeout)
-        with _browser_proxy(url) as port:
-            # The browser's own lookups find nothing, so every request has to go through the proxy, which checks where it really leads.
-            guard = [f"--proxy-server=http://127.0.0.1:{port}", "--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--enforce-webrtc-ip-permission-check"]
-            return _run_chrome(base + guard + [url], timeout)
+    def once(clock, limit):
+        with _throwaway_profile() as prof:   # a fresh one each time: a killed Chrome leaves its lock behind
+            base = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--disable-dev-shm-usage", "--disable-background-networking", f"--user-data-dir={prof}", f"--user-agent={UA}", clock, "--dump-dom"]
+            if ALLOW_PRIVATE: return _run_chrome(base + [url], limit)
+            with _browser_proxy(url) as port:
+                # The browser's own lookups find nothing, so every request has to go through the proxy, which checks where it really leads.
+                guard = [f"--proxy-server=http://127.0.0.1:{port}", "--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--enforce-webrtc-ip-permission-check"]
+                return _run_chrome(base + guard + [url], limit)
+    with _chrome_slots:
+        html, err = once(f"--virtual-time-budget={budget_ms}", plain_after or timeout)
+        if plain_after and err == TIMED_OUT: html, err = once(f"--timeout={PLAIN_LOAD_MS}", timeout - plain_after)
+        return html, err

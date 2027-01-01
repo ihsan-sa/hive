@@ -20,6 +20,7 @@ import { homeDaysSec } from "../ui/homedays.js";
 import { machineLine, SIDE_THREAD, SPAWN_WORDS, agentCard, modelName, liveHelpersBy, agentLabel, capFirst, ownStep, plainStep, inConversation, labelCodes, keepNames, chatText, inkSaid, agentState, summing, agentStatus, btwParent, threadParent, threadChildren, isAgent, agentish, tierOf, threadTitle, shortName, threadState, threadStand, jobsFor, heldForYou, carryOn, threadPeople, isSystemThread, SHOW, postKind, threadKinds, closingPosts, displayText, postSource, inUse, limitStop, retryWords, fresh7, asksQuestion, fileInfo, stepAnswered, askShort, dueDay, plainFact } from "../core/model.js";
 import { ago, dayName, stamp, clock, dur, short, mdPlain, fenceWords, bareLinks, now, plural, DAY, MIN, HOUR, money, weekday, monthDay } from "../core/format.js";
 import { href, threadHref, postHref, chatAddress, go, parse } from "../core/router.js";
+import { loadOrdersWait, ordersWait } from "../ui/orderwait.js";
 import { yoursSearch, yoursText, personLastAt } from "../core/yours.js";
 import { fillThread, threadFilling, fillIds, inRest, wordsBusy, wordsBad, wordsAgain, textVer } from "../core/oldtext.js";
 import { tier, status } from "../core/status.js";
@@ -904,7 +905,7 @@ function sync(c, ctx) {
       // was: whether the pen was on, when frame() asks before it draws the pen strip
       const onScroll = L.onScroll = was => {
         if (L.box !== box) return;
-        const on = gliding(), still = penStill(box, box.scrollHeight !== L.sh); seen();
+        const on = gliding(), still = penStill(box, box.scrollHeight !== L.sh), g = gap(), same = box.scrollHeight === L.sh && box.clientHeight === L.ch; L.gap = same ? g : L.gap < NEAR ? Math.min(L.gap, g) : 0; seen();
         if (on) L.swipe = performance.now();   // a scroll under the finger, or the glide after it
         const end = atEnd(box); if (end) L.endTop = box.scrollTop;
         L.stuck = end || (L.stuck && (still || (!(performance.now() - L.hand < 1000) && !swiping())));   // only the reader unsticks it: a scroll the browser makes when a message reflows late (a chart, code) keeps the end; a swipe off it does, however long the finger rested first
@@ -923,12 +924,13 @@ function sync(c, ctx) {
         if (!L.stuck && !L.pin && L.mark && !swiping() && getComputedStyle(box).overflowAnchor !== "auto" && box.scrollHeight !== L.mark.sh) holdMark(box, true);
         else if (L.stuck || L.pin || !L.mark || box.offsetTop === L.boxTop) L.mark = L.stuck || L.pin ? null : markAt(box);   // else the pen strip came or went in this frame: the resize below puts the list back by the mark from before it
       };
-      const seen = () => { L.st = box.scrollTop; L.sh = box.scrollHeight; };   // where the list stood at the last scroll event or change of size
+      const gap = () => box.scrollHeight - box.clientHeight - box.scrollTop; L.gap = 0;   // px above the end at the last scroll; a longer list or a lower box adds nothing
+      const seen = () => { L.st = box.scrollTop; L.sh = box.scrollHeight; L.ch = box.clientHeight; };   // where the list stood at the last scroll event or change of size
       seen();
       // One slow frame (a busy iPad) is not the end of a glide: the list stands where nothing here put it, within a second of the last scroll
       const gliding = () => swiping() || (box.scrollTop !== L.st && performance.now() - L.swipe < 1000);
       box.addEventListener("scroll", () => onScroll(), { passive: true });
-      for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, () => { L.hand = performance.now(); L.glide?.finish(); }, { passive: true });
+      for (const t of ["wheel", "touchstart", "pointerdown", "keydown"]) box.addEventListener(t, e => { L.hand = performance.now(); L.up = e.deltaY < 0 && !e.ctrlKey ? L.hand : -1e9; L.glide?.finish(); }, { passive: true });   // L.up: the last thing the hand did was turn the wheel up
       // A swipe on an iPad (the person, 12121943ae1e, H4: "chats in h4 keep jimping"): iOS stops a swipe and throws the list back when the
       // page writes scrollTop in it, and the hold above only knew a touch in the last second, so a finger that rested first, or the glide
       // after it lifts, had scrollTop written under it. The swipe is a finger on the list, and the glide: scrolls each within 200 ms of the
@@ -971,8 +973,9 @@ function sync(c, ctx) {
         // it on, a list that grew or got narrower has left its end too, and goes back to it
         if (by && L.away && L.stuck && penOn() && !held()) { L.stuck = false; L.mark = L.away; }
         if (penOn()) L.away = null;
-        if (by && !held()) { if (L.stuck) { if (!swiping()) box.scrollTop = box.scrollHeight; } else if (box.scrollTop <= 0) L.mark = L.pin ? null : markAt(box); }
-        if (held()) return; if (!L.stuck) { if (gliding()) L.mark = L.pin ? null : markAt(box); else holdMark(box, swiped()); } else if (swiping()) owe(true); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight; };
+        if (by && !held()) { if (L.stuck) { L.gap = 0; if (!swiping()) box.scrollTop = box.scrollHeight; } else if (box.scrollTop <= 0) L.mark = L.pin ? null : markAt(box); }
+        if (held()) return; if (!L.stuck) { if (gliding()) L.mark = L.pin ? null : markAt(box); else holdMark(box, swiped()); } else if (swiping()) owe(true); else if (!document.body.hasAttribute("data-ink-pen")) box.scrollTop = box.scrollHeight - (performance.now() - L.up < 1000 && L.gap > 4 && L.gap < NEAR ? box.clientHeight + L.gap : 0); };
+      // The last line: a trackpad turned up leaves the end in small steps, and the list went back to the end at each one while a panel slid in beside it (120 px swallowed whole)
       L.resized = () => { resized(); seen(); };
       // The list was scrolled in this same frame and its event is still to come: the place is taken from there, not put back to before it.
       // Not when its height changed: then the browser may have moved it, or a message landed at the end the reader is at
@@ -2916,7 +2919,7 @@ const tookArrival = () => { const a = C.arrived; C.arrived = null; return a; }; 
 function homePane(ctx) {
   requestAnimationFrame(watchDock);
   const w = can("post"), n = needsN(), local = outFor(null), room = hasRoom(), digest = app();   // n: the one count (core/needs.js), the same as the Chat badge
-  if (digest) { loadFoci(); loadNeedsYou(); loadFinished(ctx); loadGoals(ctx); if (can("tier")) loadTiers(ctx.update); }   // work tiers: the chip on each focus card   // the one needs-you load (core/needs.js): the line, the badge and the cards read S.needsYou
+  if (digest) { loadFoci(); loadNeedsYou(); loadOrdersWait(); loadFinished(ctx); loadGoals(ctx); if (can("tier")) loadTiers(ctx.update); }   // work tiers: the chip on each focus card   // the one needs-you load (core/needs.js): the line, the badge and the cards read S.needsYou
   // Only on arriving: taking focus on every render pulled the page back to the box after any real click elsewhere on it.
   const arrived = C.arrived, cv = conversation(ctx.arg); C.arrived = null;
   // The line counts the last three days and names the rest as older, so new things don't hide behind stale ones (the person, 110812234faa); the Chat badge and Yours keep the whole count.
@@ -2934,7 +2937,10 @@ function homePane(ctx) {
   const kn = lookA() ? needsKinds() : null;
   const heads = kn && (n ? [kn.blocked ? h("a", { href: "#yours/waits" }, `${kn.blocked} blocked on you`) : null, kn.blocked && kn.thoughts ? h("span", { "aria-hidden": "true" }, "\u00b7") : null,
     kn.thoughts ? h("a", { href: "#yours/thoughts" }, kn.thoughts === 1 ? "1 wants your thoughts" : `${kn.thoughts} want your thoughts`) : null] : h("span", null, "Nothing new is blocked on you"));
-  const line = n || sp.older ? [heads || h("span", null, waits), all] : simpleOn() || S.live.signin?.length || postsMissing() ? null : IB.unread ? "No agent is waiting on you" : "Nothing needs you";   // with a part of the messages missing it can't tell
+  // The order cards that wait for a press, counted from the cards themselves: an agent's ask named one wish's cards and another wish's stood nowhere on this page (test run 13).
+  const ow = ordersWait(), orders = ow ? h("a", { href: href("orders"), "data-key": "hline-orders" }, ow === 1 ? "1 order is your turn" : `${ow} orders are your turn`) : null;
+  const dot = () => h("span", { "aria-hidden": "true" }, "\u00b7");
+  const line = n || sp.older ? [heads || h("span", null, waits), orders ? [dot(), orders] : null, all] : orders ? [orders] : simpleOn() || S.live.signin?.length || postsMissing() ? null : IB.unread ? "No agent is waiting on you" : "Nothing needs you";   // with a part of the messages missing it can't tell
   const la = digest && lookA(), days = la && settled && S.foci !== undefined ? homeDaysHere() : null;
   return h("div", { class: "cm-home", "data-key": "home" },
     w ? h("div", { class: "cm-new", "data-key": "new" },
@@ -2945,7 +2951,7 @@ function homePane(ctx) {
       local.some(it => it.state !== "failed") ? closeLine() : null,
       local.length ? h("div", { class: "cm-out", "data-key": "out" }, local.map(it => localMessage(it, outActions))) : null) : null,
     settled ? null : waitsHeld(waitsPx),
-    settled && line ? h("p", { class: "cm-hline", "data-key": "line", "data-needs": n ? "" : null }, line) : null,
+    settled && line ? h("p", { class: "cm-hline", "data-key": "line", "data-needs": n || ow ? "" : null }, line) : null,
     settled && n ? homeNeeds(waitingNow()) : null,
     settled && app() && lookA() ? (b => b && h("div", { class: "only-phone cm-hbrought", "data-key": "hbrought" }, b))(brought()) : null,   // look A's phone hides the side list, the only place it was: Home said nothing waits while an agent had brought something up (2026-11-30)
     days,

@@ -1,3 +1,4 @@
+import { deviceDay } from "../core/zone.js";
 // What a person types or ticks on an agent's page in a chat, kept on this device (E515). The page's frame is sealed: it has no origin, so the
 // browser gives it no storage and its localStorage throws. The frame gets a stand-in localStorage that starts with what this page kept
 // and sends each change up as a message; only this file writes it down. A page is one name in one chat, so a newer version of it finds
@@ -74,15 +75,25 @@ addEventListener("pagehide", flush);
 // the person comes back to its tab otherwise. Only the copy the person is in counts, so two pages that save as they open don't restart each other.
 const OPEN = new Set(), LATER = new Map();
 /** Frame `el` shows a page kept under key(); again() starts it with what is kept now. */
-export function hold(el, key, again) { for (const o of OPEN) if (o.el === el) OPEN.delete(o); OPEN.add({ el, key, again, old: false }); }
+export function hold(el, key, again) { for (const o of OPEN) if (o.el === el) OPEN.delete(o); OPEN.add({ el, key, again, old: false, day: today(), used: Date.now(), typing: false }); }
+// A page left open overnight still says yesterday: a plant due today reads "tomorrow", and what you tick is stored under the old day (everyday E561:
+// 14 of 29 pages that go by the day). So a page that keeps entries and reads the date starts again with them once the day has changed. It is left alone
+// while something typed in it isn't kept yet, for an hour after the last press in it (a timer may be running), and always if it has sound: an alarm
+// that starts again can't ring until somebody presses it.
+const today = deviceDay, HOUR = 3600000, SOUND = /AudioContext|\bAudio\(|<audio|<video|speechSynthesis/;
+const yesterdays = o => o.day !== today() && !o.typing && Date.now() - o.used > HOUR && !!record(home(o.key())) && /\bnew Date\b/.test(o.el.srcdoc) && !SOUND.test(o.el.srcdoc);
+// What the stand-in says about the person's hands in its page, beside the changes: a press, something typed that isn't kept yet, or that it is kept now.
+const HANDS = new Set(["press", "typing", "saved"]);
 /** A change from frame `el`, the page `key`. */
 export function keepFrom(el, key, j) {
+  if (HANDS.has(j)) { for (const o of OPEN) if (o.el === el) { o.used = Date.now(); if (j !== "press") o.typing = j === "typing"; } return; }
   keepFor(key, j);
   if (!key || document.activeElement !== el) return;
   clearTimeout(LATER.get(key)); LATER.set(key, setTimeout(() => { LATER.delete(key); flush(); renew(o => o.el !== el && home(o.key()) === home(key)); }, 500));
 }
-function renew(which) { for (const o of [...OPEN]) if (!o.el.isConnected) OPEN.delete(o); else if (o.key() && which(o)) { o.old = false; o.again(); } }
-const back = () => { if (!document.hidden) renew(o => o.old); };
+function renew(which) { for (const o of [...OPEN]) if (!o.el.isConnected) OPEN.delete(o); else if (o.key() && which(o)) { o.old = o.typing = false; o.day = today(); o.again(); } }
+const back = () => { if (!document.hidden) renew(o => o.old || yesterdays(o)); };
+setInterval(back, 30000);   // the screen stayed on all night: nothing else says it is a new day
 addEventListener("storage", e => { if (e.key?.startsWith(PRE)) for (const o of OPEN) if (o.key() && home(o.key()) === e.key) o.old = true; });
 addEventListener("focus", back); addEventListener("visibilitychange", back);
 const cost = (k, v) => JSON.stringify(k).length + JSON.stringify(v).length + 2;
@@ -110,12 +121,28 @@ function standIn(start, CAP, KEYS, KEY_MAX, BURST) {
     for (const [k, v] of d) if (v === null) up.delete(k); else up.add(k);
     const j = JSON.stringify(Object.fromEntries(d)); sent += j.length + 50; parent.postMessage({ hive: 1, type: "keep", d: j }, "*");
   };
+  // what is typed and not kept yet, box by box. A box is done with when a save holds its text, or it is empty or gone; a tick or a slider when a save comes right after it
+  const typed = new Map(); let told = -1e9, was = false;
+  const hands = d => parent.postMessage({ hive: 1, type: "keep", d }, "*"), tell = () => { if (was !== typed.size > 0) { was = !was; hands(was ? "typing" : "saved"); } };
+  const text = b => /^(checkbox|radio|range|color|select-one)$/.test(b.type) ? null : String(b.value ?? b.textContent ?? "").trim();
+  const press = e => {
+    const t = performance.now(); if (t - told > 60000) { told = t; hands("press"); }
+    if (e.type === "input") { if (text(e.target) === "") typed.delete(e.target); else typed.set(e.target, t); tell(); }
+  };
+  for (const t of ["pointerdown", "keydown", "input"]) addEventListener(t, press, { capture: true, passive: true });
+  const saved = v => {
+    if (typed.size) setTimeout(() => {   // after the page has emptied or redrawn its boxes
+      const has = new Set([v.trim()]), now = performance.now(); try { JSON.parse(v, (k, x) => { has.add(String(x).trim()); return x; }); } catch { /* plain text */ }
+      for (const [b, t] of typed) { const x = text(b); if (!b.isConnected || (x === null ? now - t < 3000 : !x || has.has(x))) typed.delete(b); }
+      tell();
+    });
+  };
   const soon = () => { const t = performance.now(); if (t - since > 1000) { since = t; sent = 0; } if (sent > BURST) setTimeout(send, 500); else queueMicrotask(send); };
   const put = (k, v) => { if (!dirty.size) soon(); if (v === null && !up.has(k)) dirty.delete(k); else dirty.set(k, v); };
   const api = {
     getItem: k => m.has(k = String(k)) ? m.get(k) : null,
     setItem: (k, v) => {
-      k = String(k); v = String(v); const old = m.get(k); if (old === v) return;
+      k = String(k); v = String(v); saved(v); const old = m.get(k); if (old === v) return;
       const left = room + (old === undefined ? 0 : cost(k, old)) - cost(k, v);
       if (left < 0 || k.length > KEY_MAX || (old === undefined && m.size >= KEYS)) throw new DOMException("This page has no room left to keep more.", "QuotaExceededError");
       room = left; m.set(k, v); put(k, v);

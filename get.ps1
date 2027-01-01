@@ -372,13 +372,34 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # before the next sign-in, so a loop starts it again a minute later. One loop per sign-in: a second one only
   # holds the system up once, for the icon clicked while the loop waits. The loop ends once the Hive is removed.
   $stay = 'wsl.exe -d ' + $distro + ' -u root --exec sleep infinity'
+  # It also puts the Hive's notices on this screen, since the Hive has no way to Windows: every 15 minutes it looks whether the
+  # starter has touched ~/.hive/desktop-notice (starter.py desktop_notice). It reads no words from the Hive, only that exit code,
+  # shows the same fixed sentence, and at most one in 20 hours. With the desktop app open it stays quiet: the app shows its own.
+  # No quotes of either kind in $due: Windows PowerShell drops them on the way to wsl.exe.
+  $due = 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit 1; for f in /home/*/.hive/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; exit 10; done; exit 1'
   $keepBody = @(
     "`$ErrorActionPreference = 'Stop'",
     "`$first = `$false; `$one = New-Object Threading.Mutex(`$true, 'Local\HiveKeep', [ref]`$first)",
     "if (-not `$first) { $stay; exit }",
     "`$ErrorActionPreference = 'Continue'; `$env:WSL_UTF8 = '1'",
+    "function Show-Notice {",
+    "  try {",
+    "    `$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]",
+    "    `$x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)",
+    "    `$w = `$x.GetElementsByTagName('text')",
+    "    `$null = `$w.Item(0).AppendChild(`$x.CreateTextNode('Your Hive needs you'))",
+    "    `$null = `$w.Item(1).AppendChild(`$x.CreateTextNode('Its agents may have stopped, often because the Claude sign-in ended. Click the Hive icon on your Desktop.'))",
+    "    `$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'",
+    "    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(`$app).Show([Windows.UI.Notifications.ToastNotification]::new(`$x))",
+    "  } catch { }",
+    "}",
     "while (`$true) {",
-    "  $stay",
+    "  `$up = Start-Process wsl.exe -ArgumentList '$($stay -replace '^wsl.exe ', '')' -NoNewWindow -PassThru",
+    "  while (`$up -and -not `$up.WaitForExit(900000)) {",
+    "    if (Get-Process -Name Hive -ErrorAction SilentlyContinue) { continue }",
+    "    wsl.exe -d $distro -u root --exec sh -c '$due' | Out-Null",
+    "    if (`$LASTEXITCODE -eq 10) { Show-Notice }",
+    "  }",
     "  if (-not (Test-Path -LiteralPath `$PSCommandPath)) { exit }",
     "  `$have = @(wsl.exe -l -q | ForEach-Object { (`$_ -replace [char]0, '').Trim() })",
     "  if (`$LASTEXITCODE -eq 0 -and `$have -notcontains '$distro') { exit }",
@@ -446,7 +467,7 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   if ($hu -eq 'hive') { Write-Host 'To open it again, click the Hive icon on your Desktop or in the Start menu.' }
   else { Write-Host "To open it again, add it in the Hive desktop app, or see its address with: $cmdName web" }
   Write-Host 'Code, issues and updates: https://github.com/ihsan-sa/hive (a star there helps others find it).'
-  # Inside the Hive, Windows is switched off, so the Hive can't put a notice on this screen itself; the desktop app can (a sign-in that stopped working, a question).
+  # Inside the Hive, Windows is switched off. The loop above says at most once in 20 hours that the Hive needs its owner; only the desktop app says what for, and shows a question too.
   if ($env:HIVE_FROM_APP -ne '1' -and -not (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\hive-app\Hive.exe'))) { Write-Host 'To hear when the Hive needs you (a question, a sign-in that stopped working), get the Hive desktop app: https://hivelab.ca/download/' }
   # The desktop app (HIVE_FROM_APP=1) shows the Hive in its own window, so no browser tab beside it.
   if ($env:HIVE_FROM_APP -ne '1' -and ($address -like 'http://localhost*' -or $address -like 'http://127.0.0.1*')) { try { Start-Process $address } catch { } }

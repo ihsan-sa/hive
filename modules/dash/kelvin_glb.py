@@ -11,11 +11,11 @@ The last line on stdout is JSON: missing (the model files that aren't there), mi
 this time), short (what Kelvin couldn't draw whole: copper, body, print), secs. It exits 1 with a line on stderr when it can't do the board: draw that one with kicad-cli.
 
 --first: a big board's copper takes longer than all the rest together. When it is still being drawn WAIT seconds after the rest is there, the board without it goes
-in this file, to look at meanwhile. OUT is the same with it or without.
+in this file, to look at meanwhile; at once when the board has over MUCH bytes to draw it from. OUT is the same with it or without.
 
 Kelvin is GPL-3.0-or-later. It runs as a program of its own, and nothing of its code is in this file. Both programs run without network, write only in a folder of their
 own (in --work, else beside OUT) and see none of the homes but the models: that takes bubblewrap. --no-box is for a caller that has boxed this script already."""
-import argparse, hashlib, json, math, os, re, shutil, struct, subprocess, sys, tempfile, time, zlib
+import argparse, hashlib, io, json, math, os, re, shutil, struct, subprocess, sys, tempfile, time, zlib
 from collections import namedtuple
 from contextlib import suppress
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -34,6 +34,7 @@ ENDS = (".step", ".stp", ".stpz", ".gz", ".wrl", ".wrz", ".iges", ".igs")
 SECS = 180
 NEAR = 10                  # mm: how far from a shape in the print a part can sit that has a hand in it. A wrong guess costs time alone
 WAIT = .5                  # seconds the copper gets once all else is drawn, before --first is written: most boards are whole by then
+MUCH = 9 << 20             # bytes of board file to draw copper from. With 12 MB of it the copper came 4 to 8 s after the rest, with 6 MB 0.2 to 2.4 s: there WAIT can still spare the page a second file
 AGAIN = 3 * 86400          # how long a board Kelvin couldn't draw whole goes straight to KiCad
 TOOLS = Path.home() / "tools" / "hive-tools"
 
@@ -249,7 +250,7 @@ def bare(kind, a, work):
         said = run([program, "pcb", "export", "glb", "--force", "--board-only", *RUNS[kind], "-o", out, f], home, see, a, f"{who}, drawing the {kind},"); return out, said
     past = a.keep / f"{hashlib.sha256(f'{kind} {a.board.name}'.encode()).hexdigest()[:32]}.short"; short = recent(past)
     if not short:
-        out, said = by(a.kelvin, [a.kelvin.parent], "Kelvin", lambda b: a.cut if kind == "copper" else lean(kind, b)); odd = [x for x in said.splitlines() if not USUAL.fullmatch(x)]; short = bool(odd); at = spots(said)
+        out, said = by(a.kelvin, [a.kelvin.parent], "Kelvin", lambda b: a.cut[kind]); odd = [x for x in said.splitlines() if not USUAL.fullmatch(x)]; short = bool(odd); at = spots(said)
         if at and kind == "print" and all(x == WIRE or SPOT.fullmatch(x.strip()) for x in odd):
             with suppress(Failed, ValueError):
                 theirs = spots(by(a.kicad, [kicad_home(a)], "KiCad on a piece", lambda b: near(lean(kind, b), at))[1]); short = not all(any(max(abs(p - q) for p, q in zip(s, t)) < .05 for t in theirs) for s in at)
@@ -375,10 +376,10 @@ def layout(board, where, drawn):
     return g, {"missing": sorted({x for L in lost.values() for x in L})[:40], "missing_n": len(lost), "parts": parts, "kinds": len(meshes)}
 
 
-def early(out, runs, where, drawn):
-    """The board without its copper, in OUT, when the copper is what everything waits for. RUNS: {part of the board: its drawing under way}. What goes wrong here goes wrong again where the whole board is put together, and is said there."""
+def early(out, runs, where, drawn, much=0):
+    """The board without its copper, in OUT, when the copper is what everything waits for. RUNS: {part of the board: its drawing under way}. MUCH: the bytes the copper is drawn from. What goes wrong here goes wrong again where the whole board is put together, and is said there."""
     copper = runs["copper"]; rest = [r for r in runs.values() if r is not copper]; wait(rest)
-    if wait([copper], WAIT).done: return
+    if wait([copper], WAIT if much <= MUCH else 0).done: return
     with suppress(Failed, OSError, ValueError, LookupError, struct.error):
         g, _ = layout([x for r in rest for x in r.result()], where, drawn); t = out.with_name(out.name + ".part"); g.write(t); os.replace(t, out)
 
@@ -397,13 +398,13 @@ def main():
             w = Path(w); (w / "board").mkdir()
             for f in (a.board, a.board.with_suffix(".kicad_pro")):   # the print's ${VARIABLES} are in the second
                 if f.is_file(): shutil.copyfile(f, w / "board" / f.name)
-            a.cut = lean("copper", (w / "board" / a.board.name).read_bytes())   # before the rest starts: it is what everything waits for in the end
-            runs = [ex.submit(bare, k, a, w) for k in RUNS]; where, files = placed((w / "board" / a.board.name).read_text(encoding="utf-8", errors="replace"))
+            cut = lean("copper", (w / "board" / a.board.name).read_bytes()); a.cut = {k: lean(k, cut) for k in RUNS}   # before anything starts, each from the one cut first: three at once would wait for each other, and the programs for them
+            runs = [ex.submit(bare, k, a, w) for k in RUNS]; where, files = placed(io.TextIOWrapper(io.BytesIO(a.cut["print"]), encoding="utf-8", errors="replace").read())   # no part's place is in a fill
             of = kinds(where, a, files); drawn = {k: kept(v.keep) if v and v.keep else None for k, v in of.items()}
             todo = lots({v: 0 for k, v in of.items() if v and drawn[k] is None}); t1 = time.monotonic(); new = {}
             for L, got in zip(todo, px.map(lambda x: lot(*x, files, a, w), enumerate(todo))): new.update(zip(L, got))
             t2 = time.monotonic(); drawn = {k: drawn[k] or new.get(v) for k, v in of.items()}
-            if a.first: early(a.first, dict(zip(RUNS, runs)), where, drawn)
+            if a.first: early(a.first, dict(zip(RUNS, runs)), where, drawn, len(cut))
             board = [x for r in runs for x in r.result()]
         t3 = time.monotonic(); g, r = layout(board, where, drawn); g.write(a.out)
         if new:

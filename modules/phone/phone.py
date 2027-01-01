@@ -927,6 +927,7 @@ def start_claude(name, prompt, login, call_id, limited=False, resume=None, sb=No
     if BRAIN_EFFORT: argv += ["--effort", BRAIN_EFFORT]
     if resume: argv += ["--resume", resume, "--fork-session"]
     env = {**os.environ, "CLAUDE_CONFIG_DIR": login, "PHONE_CALL": call_id, "HIVE_NAME": name, "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1",
+           "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1",   # what a caller says, or a post read to them, attaches no file
            "TMPDIR": os.environ.get("TMPDIR", str(HOME / ".cache/hive-tmp")),
            **({"HIVE_POST_VIA": "limited"} if limited else {})}   # G1d: a limited sign-in's call; kb then leaves the facts out too
     if sb: argv, env = sb.wrap(argv, {**env, "ENABLE_CLAUDEAI_MCP_SERVERS": "false", "_BOX_KEEP": "PHONE_CALL HIVE_POST_VIA"}, name)

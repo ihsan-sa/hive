@@ -401,6 +401,11 @@ def card_done(text, line):
     if len(out()) > MAX_SUMMARY: raise ValueError(card_over(out(), line))
     return re.sub(r"\n{3,}", "\n\n", out()), how, len(drop)
 
+def bare_lead(fid, text):
+    """An In short written FOCUS:"On track: ...", the way --card-line takes it, without the focus's name."""
+    head, _, rest = text.partition(":")
+    return rest.strip() if head.strip().lower() == fid and VERDICT_RX.match(rest.strip()) else text
+
 def lead_state(text):
     """An In short's state and the sentence after it: "At risk: the board is late" gives ("at risk", "The board is late");
     (None, text) when it opens with no state word."""
@@ -478,7 +483,7 @@ def set_lead(f, text, r):
     """Put the In short of record `r` on focus `f`; no text takes it away. {text, state, body, from, at, since, was, turned}: `since`
     is when it began to say this and `at` when it was last written, so the same text again says "read against the lines, still holds";
     `was` is the state before the one it has and `turned` when that changed (None: it has had one state)."""
-    text = " ".join(str(text or "").split())[:LEAD_CUT]
+    text = " ".join(str(text or "").split())[:LEAD_CUT]; text = bare_lead(f["id"], text)
     if not text: f["lead"] = None; return
     prev = f.get("lead") or {}
     st, body = lead_state(text)

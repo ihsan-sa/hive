@@ -92,7 +92,9 @@ Give each ask one verdict:
 - "person": only the person can do or decide it, something real waits on it, and it is still true today. All three, or it is not this. Most asks an agent words as "waiting on the person" fail it.
 
 For "wait", "ends" names what ends it, in one of these forms:
-  date:YYYY-MM-DD    ask:kNNNN    tier:N (its paused tier number)    release:NAME>VERSION    pr:owner/repo#N    order:WHAT (parts or goods arriving)    other:WHAT (one event, a few words)
+  date:YYYY-MM-DD    ask:kNNNN    tier:N (its paused tier number)    release:NAME>VERSION    pr:owner/repo#N    issue:owner/repo#N (closed)
+  on:NAME (a focus or thread that is off runs again)    post:THREAD (the person's next post there)    file:PATH (exists, from home)
+  order:WHAT (parts or goods arriving)    other:WHAT (one event, a few words)
 "because the person said later" with no date is other:. Do not guess a date that nobody gave.
 
 "repeat": other asks or posts in which the PERSON asked for this same thing again (ids), else [].

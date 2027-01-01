@@ -278,7 +278,7 @@ def families(fresh=False):
     A folder whose name may not be shown is passed over."""
     with _L:
         if not fresh and time.monotonic() - _FAM["t"] < 30: return _FAM["v"]
-    by, plain = {}, {}; common = D.git_dir if shutil.which("git") else lambda d: None
+    began = time.monotonic(); by, plain = {}, {}; common = D.git_dir if shutil.which("git") else lambda d: None
     def subs(p):
         try: return sorted((x for x in os.scandir(p) if not x.name.startswith(".") and D.ALLOWED(("projects", x.name)) and not x.is_symlink() and x.is_dir()), key=lambda x: x.name)
         except OSError: return []
@@ -300,10 +300,25 @@ def families(fresh=False):
         f["name"] = own; f["trees"] = {own: f["trees"][own], **f["trees"]}; v[own] = f
     here = {p for f in v.values() for p in f["trees"].values()}
     with _L:
-        _FAM.update(t=time.monotonic(), v=v)
+        if began < _FAM.get("began", 0): return v   # a walk that began later is in already: it may know a folder this one passed too soon
+        _FAM.update(t=time.monotonic(), v=v, began=began)
         for kept, by_ in ((_IDX, here), (_NEW, here), (_HIST, by), (PAPERS.idx, here), (PAPERS.new, here), (PAPERS.hist, by), (_DOCS, v), (_PACK, by), (_OUT, v), (_READS, v), (_BEHIND, v), (_LEFT, v)):   # nothing is kept for what is gone
             for k in [k for k in kept if k not in by_]: del kept[k]
         for k in [k for k, l in _LOCKS.items() if k not in v and not l.locked()]: del _LOCKS[k]
+    return v
+
+
+_AGAIN = threading.Lock()
+def _families_soon():
+    """families() as it was last read, however long ago; when that is over 30 s, it is read again beside the question. Walking every folder took a board's
+    3D picture 1.2 to 1.7 s before the board itself was read, on each first opening after a quiet half minute (2027-01-01)."""
+    with _L: v, old = _FAM["v"], time.monotonic() - _FAM["t"] >= 30
+    if v and old and _AGAIN.acquire(blocking=False):
+        def again():
+            try: families()
+            finally: _AGAIN.release()
+        try: threading.Thread(target=again, daemon=True).start()
+        except RuntimeError: _AGAIN.release()
     return v
 
 
@@ -312,14 +327,16 @@ def title(name):
     return re.sub(r"-a[0-9a-f]{4}$", "", name.rsplit("/", 1)[-1]) or name
 
 
-def canon(rel):
-    """(family, path in the repo) of a path from home, or None: the same design in any copy gives the same answer."""
+def canon(rel, soon=False):
+    """(family, path in the repo) of a path from home, or None: the same design in any copy gives the same answer.
+    soon: from the folders as last read; only a path that is in none of those waits for them to be read again."""
     ps = str(rel).strip("/").split("/")
     if len(ps) < 3 or ps[0] != "projects": return None
-    fs = families().values()
-    for k in (3, 2):
-        n = "/".join(ps[1:k]); f = next((f for f in fs if n in f["trees"]), None)
-        if f and len(ps) > k: return f, "/".join(ps[k:])
+    for read in (_families_soon, families) if soon else (families,):
+        fs = read().values()
+        for k in (3, 2):
+            n = "/".join(ps[1:k]); f = next((f for f in fs if n in f["trees"]), None)
+            if f and len(ps) > k: return f, "/".join(ps[k:])
     return None
 
 
@@ -339,7 +356,7 @@ def _twin(f, repo, was=None):
     """designs.py's BESIDE: the folder in the repo with the other file of the pair that f's board makes with the one of its name in latest/, or None.
     Looked for each time, for a few stats: an answer from before latest/ was there would leave its revisions out of the list.
     was: asked about a latest/ that is in no copy now, for a commit that had one."""
-    out = None; home = next((h for h in (D.HOME, D.HOME.resolve()) if f.is_relative_to(h)), None); c = canon(f.relative_to(home).as_posix()) if home else None
+    out = None; home = next((h for h in (D.HOME, D.HOME.resolve()) if f.is_relative_to(h)), None); c = canon(f.relative_to(home).as_posix(), soon=True) if home else None
     if c:
         fam, p = c; root = f.as_posix()[:-len(p) - 1]; d, _, n = p.rpartition("/"); up, _, last = d.rpartition("/")
         for n in dict.fromkeys((f.stem + ".kicad_pcb", n)):   # a sheet of the board's name goes with the board

@@ -4,6 +4,30 @@ Release notes are on the [releases page](https://github.com/ihsan-sa/hive/releas
 
 A release can ship several times a day. A Hive installs each one as soon as it's out; **How often to update** in Settings can slow that to about once a day. The latest is at [releases/latest](https://github.com/ihsan-sa/hive/releases/latest).
 
+## Smaller fixes, 2027-01-01
+
+- In a study call, when the tutor marks a letter red and you change it, by wiping it or by writing over it, it now notices without you saying so. If you wiped it and the new letter is right, it usually says so. If you wrote over it, it asks which letter it is. Before, it mostly said nothing. An l can still be missed.
+- With the research module, an agent that is refused a page at a shop it can't search, such as Best Buy, is told so at once, with what does work there. Before, it could ask for page after page.
+- With the research module, an agent can now read some pages it used to give up on after 50 seconds. Those pages keep waiting for an answer that never comes, and the browser then printed nothing.
+- Agents run out of Digi-Key's 1,000 free searches a day less often. Building a board's parts list again no longer looks up every part when nothing changed in the last 6 hours. When the searches are used up, the agent is told when they come back.
+- With the research module, an agent can now read LCSC part pages and most of their datasheets. LCSC turns programs away, so the agent opens JLCPCB's page for the same part number and says so. Price and stock there are JLCPCB's. A datasheet that is only a scan still can't be read.
+- A picture you send stays on screen the whole time. Before, it turned into an empty grey box for a moment, up to about a second, while the app loaded the saved copy.
+- In a study call, when the tutor asks which letter you wrote and you write over it without wiping, it now finds the new letter more often. If you only go over the same strokes and they are still unclear, it keeps waiting. Before, it could mark the letter as wrong. It still often misses a 1 written over an l.
+- On a page an agent made for you, such as a plant list, a Download or Export button now saves the file when you open the page in the chat. Before, nothing happened. Copy buttons on these pages now work in Chrome too.
+- In a study call, when the tutor asks which letter you wrote and you write it again on the same spot while the camera gets bumped, it now finds the new letter. Before, it could look at the wrong part of the word. An l without a loop is still often read as a 1.
+- In a study call, when the tutor asks which letter you wrote and you write it again while the camera gets bumped, it now looks at the new letter. Before, it often took it for the bump alone and kept waiting. It still misses some: about one in four in our last test.
+- On the new front page, a project's line starts with its day when the news is from before today. "Monday: boards and case pass checks". Before, the day stood at the end and was often cut off.
+- On the new front page, the panel on the right is shorter. The dates you owe an answer by are in the tab Dates, and what is stuck is one line you press to open.
+- On the new front page, the list stays where it is when you open a window beside it.
+- On the new front page, Working now shows all of what each agent says it is doing, with its model, its time, Details and Stop on the line under it.
+- In a study call, the tutor no longer marks a letter you didn't touch. When it had asked which letter you wrote and then the camera or the light moved, it could mark that letter as wrong. Now it waits until you answer or write.
+- A page an agent made for you, like a plant list or a budget, now moves to the new day by itself if you leave it open overnight. Your entries stay. It waits until you haven't touched it for an hour, and it waits for anything you typed and didn't save. Pages with sound don't do this, so an alarm you set still rings.
+- When an agent asks for your Approve a second time because its first message had no button, Blocked on you shows it once, with Approve on it. Before, it could stand there twice with only Done.
+- On a phone, the menu stays open if you open it right after you send a new chat. Before, it closed by itself a moment later.
+- An agent's page that moves to the new day now goes by the clock of your phone or computer. Before, it went by the time zone in Settings, and with two different zones it could show the wrong day all morning.
+- On Linux, a board's 3D drawing that you wait for can now run apart from your agents' jobs, so a busy computer holds it up less. Until you see the first picture, the agents' jobs step aside. The app also loads the drawing program's files again while it reads the board. To turn it on, make the file `~/.config/systemd/user/hive-draw.slice` with two lines, `[Slice]` and `MemoryMax=6G`. Without that file nothing changes.
+- Ctrl+K finds a chat or project from a few words in any order, and lists files and chats that mention them.
+
 ## Smaller fixes, 2026-12-31
 
 - An agent that sets itself a short repeat, like a count every 5 minutes, now carries on if it is stopped between two counts. Before, the repeat ended without a word.
@@ -30,6 +54,9 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - "Projected run out" on the Usage page leaves out the hours when no agent worked. Before, a long stop could make it say "Not this week" when the week was about to run out.
 - A chat you pause no longer says its agent stopped with an error, and an agent stopped at your usage limit says it carries on by itself.
 - The 3D view of a large board that was just saved shows its parts sooner while the app is busy with other boards. A separate small program now reads the board first, and again for the flat drawing. When the app is very busy, it can still take 5 to 10 seconds.
+- Right after the app starts, the first circuit board you open in 3D comes up sooner. The app now reads the list of project folders by itself as it starts.
+- A board with a lot of copper shows its parts about half a second sooner in 3D.
+- The 3D view of a circuit board no longer waits while the app looks through every project folder for copies of the design. That could take over 5 seconds when the computer was busy.
 - A 3D view you open while the page is still loading its older messages no longer waits for them. It used to wait up to about 2 seconds.
 - A 3D view opens faster when the board's project has a big hidden folder in it. The app no longer looks for part models in there, so it finds more of the real ones.
 - The app checks the signatures on signed posts again after every restart. A separate small program now does that, so pages no longer wait behind it.
@@ -57,6 +84,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - In a study call, the tutor now says something when it puts a red mark on your work. Before, it now and then marked a slip and stayed silent.
 - In a study call, the tutor now leaves old lines alone when you start the call on a board you only half wiped. Before, it could circle a line left over from the last problem.
 - In a study call, if you ask the tutor for the answer, it goes straight to a hint. Before, it often started with words like "I won't hand it over, but".
+- In a study call, if you write one letter for another that looks like it in code, like p for q or i for j, the tutor marks a clear one right away and says what it read. If the letter is hard to read, it asks you which one it is. Before, it sometimes only asked, even about a clear one.
 - A project's page now opens after its folder gets a new repo, or after git clears out an old commit. Before, it could fail with "bad object".
 - Project pages now open quickly right after an app update. Before, the biggest ones could take 20 seconds or fail. For up to a minute after an update, a page can show the designs from just before it.
 - A big circuit board opens faster in 3D the first time. The slowest one we know took about 12 seconds, and now takes 6 to 7. Just after an app update it can take longer.

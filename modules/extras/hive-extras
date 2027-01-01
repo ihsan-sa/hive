@@ -40,6 +40,11 @@ def boxed_only():
     return sandbox.on() and not sandbox.boxed_here()
 
 
+def quoting():
+    """The reader's environment. Its prompt quotes diffs and posts: the CLI would attach the file or folder every `@word` in them names."""
+    return {**os.environ, "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1"}
+
+
 def emit(text, a, cwd=None):
     """Print the prompt, or with --run hand it to a fresh claude -p and print its answer."""
     if not getattr(a, "run", False):
@@ -48,7 +53,7 @@ def emit(text, a, cwd=None):
     cmd = ["claude", "-p", "--permission-mode", "bypassPermissions"]
     if a.model:
         cmd += ["--model", a.model]
-    r = sp.run(cmd, input=text, text=True, cwd=cwd or HOME)  # prompt on stdin (claude -p waits 3s otherwise)
+    r = sp.run(cmd, input=text, text=True, cwd=cwd or HOME, env=quoting())  # prompt on stdin (claude -p waits 3s otherwise)
     sys.exit(r.returncode)
 
 
@@ -218,7 +223,7 @@ def cmd_tribunal(a):
     votes = []
     for i in range(a.seats):  # one at a time, to stay light on the shared machine
         cmd = ["claude", "-p", "--permission-mode", "bypassPermissions"] + (["--model", a.model] if a.model else [])
-        out = sp.run(cmd, input=text, text=True, capture_output=True, cwd=HOME).stdout
+        out = sp.run(cmd, input=text, text=True, capture_output=True, cwd=HOME, env=quoting()).stdout
         print(f"--- seat {i + 1}\n{out.strip()}\n")
         v = [l.split(":", 1)[1].strip().lower() for l in out.splitlines() if l.startswith("VOTE:")]
         votes.append(v[-1] if v else "none")

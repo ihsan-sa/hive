@@ -49,7 +49,7 @@ OPTIONS = {
     "stackup": (_is(re.compile(r"JLC\d{4,6}[A-Z]?-[0-9A-Z]{3,8}")), "a stackup's name, JLC04161H-7628"),
     "remark": (_text(200), "at most 200 plain characters on one line"),
     "dnp": (lambda v: _list(50, _is(re.compile(r"[A-Za-z0-9_+.-]{1,12}(,[A-Za-z0-9_+.-]{1,12})*")))(v) and sum(map(len, v)) <= 1000, "parts left off the board on purpose, a list of BOM rows' designators, [\"U15,U16\", \"R3\"]. Every other row of the BOM needs the factory's own part number, C25744, in a column headed LCSC Part #"),
-    "desc": (_list(2, _text(60)), "one or two product description lines"),
+    "desc": (_list(2, _text(60)), "two product description lines from the factory's list in core/cart_desc.json, the group and then a line under it"),
     "shipTo": (lambda v: _text(60)(v) and not re.search(r"\d", v), "a country, no street or postal code"),
     "asks": (_say(200), "one plain sentence for the owner on what the remark asks the factory to do, with no part numbers and no words only an engineer knows"),
     "rest": (lambda v: _list(6, lambda x: isinstance(x, dict) and set(x) == {"what", "cost", "why"} and _say(40)(x["what"]) and _say(90)(x["why"])
@@ -121,6 +121,19 @@ def own_price(card):
 def unpriced(card):
     said = own_price(card)
     if said: raise Bad(f"the card's own words say \"{said[0][:80]}\", and {card['total']} is the card's total: the card shows that by itself, and a newer total for everything once the cart is full, so the owner would read two prices for everything (goal-to-board run 8). Cut it: `order move {card.get('id')} {card.get('state')} --why \"...\"`. Give a limit to stop at in the money and at the amount the factory's checkout shows")
+
+def listed(desc):
+    """The product description is two lines from the factory's own list (cart_desc.json): a group, then a line under it. The factory's page offers nothing else, and
+    the cart stops at a line it can't find. Checked when the agent makes the package, so the owner is never offered a card the cart would stop on (goal-to-board run 13)."""
+    import difflib
+    doc = json.loads(Path(__file__).with_name("cart_desc.json").read_text()); groups = doc["list"]; sq = lambda s: " ".join(str(s).split())
+    d = [sq(x) for x in desc]
+    if len(d) == 2 and d[1] in groups.get(d[0], ()): return
+    low = " ".join(d).lower(); words = set(re.findall(r"[a-z]{3,}", low)) - {"code", "and", "the", "for", "board"}
+    def near(g, c): return len(words & set(re.findall(r"[a-z]{3,}", f"{g} {c}".lower()))) + max(difflib.SequenceMatcher(None, x.lower(), c.lower()).ratio() for x in d) + (g == d[0]) + 5 * (c in d)
+    best = sorted(((g, c) for g, cs in groups.items() for c in cs), key=lambda x: -near(*x))[:3]
+    raise Bad(f"option desc: {json.dumps(desc)[:150]} isn't on the factory's list of product descriptions, and its order page takes nothing else. Give two lines spelled as the list has them, "
+              f"the group and then a line under it. The nearest: {'; '.join(json.dumps(list(x)) for x in best)}. The whole list, read from the factory on {doc['read']}, is core/cart_desc.json")
 
 def options(o):
     if not isinstance(o, dict): raise Bad("the options are one JSON object")
@@ -482,7 +495,7 @@ def pack(name, oid, opts, files, board=None):
     if not isinstance(oid, str) or not re.fullmatch(CARD, oid): raise Bad("give the order's whole id, ord_...")
     if set(files) not in (set(FILES), {*FILES, *LOAD}): raise Bad("a package is three files, the gerber zip, the BOM and the CPL, and two more with a program: --program and --picture")
     if sum(map(len, files.values())) > MAX_FILES: raise Bad(f"the files are over {MAX_FILES >> 20} MB together")
-    opts = options(opts); load = "program" in files
+    opts = options(opts); listed(opts["desc"]); load = "program" in files
     made = design(board) if isinstance(board, str) and board else ""
     if not made: raise Bad(f"--board has to be the board file these were made from (the .kicad_pcb), in {', '.join(DESIGNS)}. With no such file, give the gerber zip there")
     if load and not opts.get("program"): raise Bad(f"there is a --program, and the option program says there is none: {OPTIONS['program'][1]}")

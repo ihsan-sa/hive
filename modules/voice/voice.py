@@ -197,7 +197,8 @@ def summarize(text, thread=None):
             with clean_login() as login, tempfile.TemporaryDirectory() as cwd:   # login None: the sandbox is off, and this runs as it is set up
                 r = subprocess.run(["claude", "-p", "--model", SUMMARY_MODEL, "--output-format", "text", "--tools", "",   # no tools: a summary needs none, and the words may be a limited user's
                                     *(["--setting-sources", "", "--strict-mcp-config"] if login else [])],
-                                   input=prompt, capture_output=True, text=True, timeout=180, cwd=cwd, env={**os.environ, **({"CLAUDE_CONFIG_DIR": login} if login else {})})
+                                   input=prompt, capture_output=True, text=True, timeout=180, cwd=cwd,
+                                   env={**os.environ, "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1", **({"CLAUDE_CONFIG_DIR": login} if login else {})})   # else the CLI attaches the file an `@/path` in the thread names
             out = r.stdout.strip()
             if r.returncode == 0 and out: return out
             print(f"voice: summary failed (try {attempt + 1}, rc={r.returncode}): {(r.stderr or out)[:200]}", file=sys.stderr)

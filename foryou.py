@@ -184,7 +184,7 @@ ASKED = re.compile(r"`((?:yes, standing:|withdraw standing:|yes:)\s*[^`\s][^`\n]
 WORD_OUT = re.compile(r"(?:^|[\s\"“'(])(?:yes, standing:|withdraw standing:|yes:)[ \t]*(?!line|word|lines|words)[A-Za-z][^\s`]*[ \t]+[A-Za-z]", re.I | re.M)
 WORD_FOR_YOU = re.compile(r"\b(?:th(?:at|is|e) (?:standing )?word|(?:standing|machine|root'?s?) word|yes: line)\b", re.I)
 WORD_HOW = ("The word in this post has no Approve button: the dashboard shows one only under a single backticked line that starts `yes:`, "
-            "`yes, standing:` (a standing goal, not \"yes: standing:\") or `withdraw standing:`, of 1500 characters or fewer. Repost the word that way, so the person presses Approve instead of copying it. Keep a sudo line only where the card itself is being set up.")
+            "`yes, standing:` (a standing goal, not \"yes: standing:\") or `withdraw standing:`, of 1500 characters or fewer. Post it again that way, with its For you: line in the same post, so the person presses Approve instead of copying it, and close this one (`hive foryou close THIS_POST --why \"asked again with its button\"`), or it stays on their list with no button. Keep a sudo line only where the card itself is being set up.")
 
 def word_gap(text):
     """WORD_HOW when a post with a For you line carries or asks for a root word that the dashboard's Approve button can't read; else None."""

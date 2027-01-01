@@ -357,6 +357,9 @@ old_path_ok() { case "$1" in /*) ;; *) return 1;; esac; case "$1" in *[[:cntrl:]
 old_first_root() { printf '%s\n' "$1" | sed -n "s/^root $2 //p" | while IFS= read -r x; do if old_path_ok "$x"; then printf '%s\n' "$x"; break; fi; done; }
 old_said() { printf '%s\n' "$1" | grep -Fxq -- "$2"; }
 
+# Whether the account this runs in has one. Only reads, and needs no root.
+old_here() { [ -n "$(sh -c "hm=$(q "${HOME:-/nonexistent}"); $OLD_PROBE" </dev/null 2>/dev/null)" ]; }
+
 # Sets OLD_* for the first of these accounts with anything of the old Hive's. Another's is only mentioned: it's somebody else's.
 old_scan() {
   for a in "$@"; do
@@ -681,9 +684,16 @@ main() {
     *) NOW="not linux"; die "this is the Linux installer. On Windows, in PowerShell: irm https://hivelab.ca/install.ps1 | iex" ;;
   esac
   # A hive user under plain WSL can read the Windows drives through /mnt/c, so its own account would protect nothing.
+  # With an old Hive (v0.x) in this account the person moves it here, which install.ps1 can't do for them, so at a terminal they are asked. HIVE_ACCEPT=1 doesn't answer this one.
   if [ -d "${HIVE_WINDOWS_DIR:-/mnt/c/Windows}" ] && [ -z "${HIVE_SHARE_WINDOWS:-}" ]; then
-    NOW="wsl windows drives"; die "this WSL system can see your Windows files, and so could the agents. In PowerShell, run: irm https://hivelab.ca/install.ps1 | iex
+    if old_here && ( : </dev/tty ) 2>/dev/null; then
+      echo "There's an old Hive (v0.x) here, and this can move it to the new one. This Linux system can open your Windows files. The old Hive's agents could open them, and the new one's can too if it goes here."
+      printf "Type yes to put it here all the same: " >/dev/tty; read -r answer </dev/tty || answer=""
+      [ "$answer" = yes ] || { NOW="wsl windows drives"; die "nothing changed. For a new, empty Hive that can't open your Windows files, run this in PowerShell: irm https://hivelab.ca/install.ps1 | iex"; }
+    else
+      NOW="wsl windows drives"; die "this WSL system can see your Windows files, and so could the agents. In PowerShell, run: irm https://hivelab.ca/install.ps1 | iex
 It makes a separate Linux system with the Windows drives switched off. To install here anyway, set HIVE_SHARE_WINDOWS=1."
+    fi
   fi
   NOW="no systemd"; [ -d "${HIVE_SYSTEMD_DIR:-/run/systemd/system}" ] || die "the Hive runs its agents under systemd, and this system isn't running it"
 

@@ -1,0 +1,90 @@
+{
+ "read": "2027-01-01",
+ "from": "https://cart.jlcpcb.com/api/overseas-shop-cart/v1/shoppingCart/smtCategory/selectProductCategory?stencilWidth=26&stencilLength=158",
+ "about": "The product descriptions the factory's order page offers: each group, then the lines under it. `hive order pack` takes option desc only from here. When the factory changes its list, read that address again and replace `list`.",
+ "list": {
+  "Sensor\\Controller\\Precision Instrument": [
+   "Temperature Sensor - HS Code 902590",
+   "Humidity Sensor - HS Code 902590",
+   "Pressure Sensor - HS Code 902690",
+   "Liquid Level Sensor - HS Code 902690",
+   "Oxygen Sensor - HS Code 902790",
+   "Current Sensor - HS Code 903090",
+   "Circuit Control - HS Code 853890",
+   "Battery - HS Code 853890",
+   "Electronic Clock - HS Code 911490",
+   "IR Remote Control - HS Code 854390",
+   "Distance Measuring Instrument - HS Code 901590",
+   "Electronic Level Meter - HS Code 901590",
+   "Multimeter - HS Code 903090",
+   "Thermostat - HS Code 903290",
+   "Elevator Controller - HS Code 853710",
+   "Lamps and lanterns - HS Code 940599",
+   "Irrigation Controller - HS Code 903290",
+   "Rain gauge - HS Code 901590",
+   "Others",
+   "Distance Measurement Sensor Module - HS Code 901790"
+  ],
+  "Office Appliance and Accessories": [
+   "PC(Personal Computer) - HS Code 847330",
+   "Keyboard - HS Code 847330",
+   "SSD(Solid State Disk) - HS Code 847330",
+   "Gateway - HS Code 851779",
+   "Reader - HS Code 847330",
+   "Versatile Signal Generator - HS Code 854390",
+   "Router - HS Code 851779",
+   "Printer - HS Code 844399",
+   "Network Switch - HS Code 851779",
+   "Calculator - HS Code 847321",
+   "Scale - HS Code 842390",
+   "Alarm - HS Code 853190",
+   "Lock - HS Code 830160",
+   "Doorbell - HS Code 851779",
+   "Drink Dispenser - HS Code 847690",
+   "LCD Board - HS Code 853190",
+   "LED Board - HS Code 853190",
+   "Others"
+  ],
+  "Audio and Video Appliance": [
+   "Audio Equipment - HS Code 851890",
+   "Audio Amplifiers - HS Code 851890",
+   "Sound Console - HS Code 854390",
+   "Effectors - HS Code 854390",
+   "Others"
+  ],
+  "Smart Product and Accessories": [
+   "Charger - HS Code 850490",
+   "DC Stabilized Power Supply - HS Code 850490",
+   "Others"
+  ],
+  "Reserch\\Education\\DIY\\Entertainment": [
+   "DIY Hobby Circuit Board - HS Code 902300",
+   "Development Board - HS Code 847330",
+   "Programmable Controller - HS Code 853890",
+   "Video/TV Game Player - HS Code 950450",
+   "Others"
+  ],
+  "Household Appliance": [
+   "Fan - HS Code 841490",
+   "Washing Machine - HS Code845090",
+   "Mixer - HS Code 850990",
+   "Slicer - HS Code 850990",
+   "Grinder - HS Code 850990",
+   "Humidifier - HS Code 850990",
+   "Fruit/Vegetable Juice Extractors - HS Code 850990",
+   "Sweeping Robot - HS Code 850990",
+   "Household Electric Heating Equipment - HS Code 851690",
+   "Massager - HS Code 901910",
+   "Others"
+  ],
+  "Others": [
+   "Others"
+  ],
+  "musical instruments": [
+   "Others",
+   "Guitar - HS Code 920994",
+   "Accordion - HS Code 920994",
+   "Electronic Music Instrument - HS Code 920994"
+  ]
+ }
+}

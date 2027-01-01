@@ -61,6 +61,7 @@ def stop(p):
 def read_once(model, data, kind, limit):
     """One reader's own words, "" when it gave none. No tools and no settings: it sees the photo and nothing else on this machine."""
     env = {k: v for k, v in os.environ.items() if k not in ("HIVE_NAME", "CLAUDE_CODE_EFFORT_LEVEL")}   # the login stays, the agent's name and effort don't
+    env["CLAUDE_CODE_DISABLE_FILE_MENTIONS"] = "1"   # the CLI attaches nothing but the photo
     argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", model, "--safe-mode",
             "--tools", "", "--system-prompt", PROMPT, "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"]
     msg = {"type": "user", "message": {"role": "user", "content": [

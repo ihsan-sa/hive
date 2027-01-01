@@ -25,6 +25,7 @@ const SELF = {
   "Order: by what waits on it, or by focus": "Ordre : selon ce qui en dépend, ou par focus",
   __patterns: [
     [/^(\d+) blocked on you$/, (_, n) => `${n} ${n === "1" ? "bloqué sans toi" : "bloqués sans toi"}`],
+    [/^(\d+) orders? (?:is|are) your turn$/, (_, n) => `${n} ${n === "1" ? "commande : à toi" : "commandes : à toi"}`],
     [/^(\d+) want your thoughts$/, (_, n) => `${n} veulent ton avis`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `${a} devant, ${b} ensuite, dans ${c} ${c === "1" ? "conversation" : "conversations"}`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`${n} de plus, dans le même ordre`}`],

@@ -25,6 +25,7 @@ const SELF = {
   "Order: by what waits on it, or by focus": "정렬: 기다리는 작업순 또는 포커스별",
   __patterns: [
     [/^(\d+) blocked on you$/, (_, n) => `나를 기다리며 멈춘 항목 ${n}건`],
+    [/^(\d+) orders? (?:is|are) your turn$/, (_, n) => `주문 ${n}건: 내 차례`],
     [/^(\d+) want your thoughts$/, (_, n) => `의견을 구하는 항목 ${n}건`],
     [/^(\d+) in front, (\d+) next, in (\d+) conversations?$/, (_, a, b, c) => `대화 ${c}개에서 앞쪽 ${a}건, 다음 ${b}건`],
     [/^( · )?(\d+) more, in the same order$/, (_, d, n) => `${d || ""}${`${n}건 더, 같은 순서`}`],

@@ -1339,6 +1339,8 @@ def wake_note(k, thread, heir):
     head = (f"\n\nThis is a continuation (chain {k['chain']}, hop {k['hop']}). " + ("The agent before you" if heir else "Your last step") + f" (post {k['post']}) ended on: {k['line']}\n"
             "That line is your job: do the step and run its check, unless the thread shows it was overtaken, in which case say so and stop. "
             "End your result post with the next `Next: <one concrete step, with its check>` if there is one you can take, or with a `Done:`, `Blocked:`, `Needs the person:` or `Waiting:` line if not; when that post is your last act, send it with `hive post --end` so the run stops there. "
+            # improve-survey 2027-01-01: of 20 leftovers filed 12-30..01-01, 8 were small things the run named and left; the same agent mostly did them in a later run, about 5 h on
+            "Before you write that post, look at what it would name as left, unchecked or not fixed: do each thing now that is yours and takes under about 15 minutes, and for each one you leave, say beside it what it waits for. "
             # improve-survey 11-30: 2 of 11-29's 4 bare reaps were hops that parked on a background shell under a Next: or Done: line
             "If you end the turn on a background shell instead, that last line is `Waiting:` naming the job and about when, not `Next:` or `Done:`. "
             # hive-meta R111b (ab3be 12-14): 3 of 7 long-job misses 12-12..12-14 were hops woken on a Next whose step opened with a 20 min to 3 h job, which only started it

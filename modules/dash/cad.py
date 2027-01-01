@@ -104,12 +104,23 @@ def r4(v): return round(v, 4)
 # ---------- cache ----------
 def _sha(files):
     """The hash of these files: their bytes, and their names from the first one's folder, or from the shared folder of part models."""
-    h = hashlib.sha256(str(VERSION).encode())
-    for f in files:
+    h = hashlib.sha256(str(VERSION).encode()); had = _BEGUN.get(files[0]); rest = files
+    if had and had[0] == _stats(files[:1]): h, rest = had[1].copy(), files[1:]
+    for f in rest:
         shared = f.is_relative_to(SPARE); h.update(os.path.relpath(f, SPARE if shared else files[0].parent).encode("utf-8", "surrogateescape")); h.update(b"\0")
         with S.src(f, SPARE if shared else None) as s:
-            for b in iter(lambda: s.read(1 << 24), b""): h.update(b)
+            while len(b := s.read(1 << 24)) == 1 << 24: h.update(b)
+            h.update(b)   # a short read is the last one: every read and every update waits its turn with whatever else the page is doing
     return h.hexdigest()[:24]
+
+
+_BEGUN = {}   # {board: (its _stats, _sha's hash with that board in it)}: _ahead has its bytes in hand, and a big one takes long to read again in a busy page
+def _begin(f, now, b):
+    """_sha of a list that starts with the board F, begun with its bytes B. NOW: its _stats from before they were read."""
+    if f.is_relative_to(SPARE): return
+    h = hashlib.sha256(str(VERSION).encode() + f.name.encode("utf-8", "surrogateescape") + b"\0"); h.update(b)
+    if len(_BEGUN) > 50: _BEGUN.clear()
+    _BEGUN[f] = now, h
 
 
 def _lock(key):
@@ -143,8 +154,38 @@ def _beside(rel, name):
     return (rel.rsplit("/", 1)[0] + "/" if rel and "/" in rel else "") + name
 
 
-def _scoped(cmd):
-    """cmd in its own systemd --user scope (MemoryMax=JOB_MEM, no swap) when this machine has one, else as it is."""
+DRAW_SLICE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user" / "hive-draw.slice"   # where this file is, a 3D drawing somebody waits for runs in that slice. Taking the file away turns it off
+
+JOBS = Path(f"/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/app.slice")   # the agents and their jobs, beside hive.slice
+_waits, _waits_lock = [0], threading.Lock()
+
+
+@contextlib.contextmanager
+def _aside():
+    """While somebody waits for a board's first 3D picture, the agents' jobs (JOBS) get the processor only when nothing of the app's wants it, as in a phone call (phone.py aside). hive.slice has ten times
+    their weight already, but with a hundred of them waiting each thread of the drawing still queues behind their turns. Where DRAW_SLICE is, so that its off switch is this one's too.
+    Straight into the kernel's switch: phone.py's way, a setting of systemd's, is one file for both, and a drawing that ends would end a call's too. Left on by an app that died, it goes off after the next drawing."""
+    def put(x):
+        try: (JOBS / "cpu.idle").write_text(x)
+        except OSError: pass   # no such switch here: as ever
+    def call():
+        try: return "CPUWeight=idle" in (Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "systemd/user.control/app.slice.d/50-CPUWeight.conf").read_text()
+        except OSError: return False
+    on = DRAW_SLICE.is_file()
+    if on:
+        with _waits_lock: _waits[0] += 1; put("1")
+    try: yield
+    finally:
+        if on:
+            with _waits_lock:
+                _waits[0] -= 1
+                if not _waits[0]:
+                    put("0")
+                    if call(): put("1")   # looked at after: a call that began meanwhile sets it itself, or is seen here
+
+
+def _scoped(cmd, first=False):
+    """cmd in its own systemd --user scope (MemoryMax=JOB_MEM, no swap) when this machine has one, else as it is. FIRST: beside the app itself, in DRAW_SLICE, unless it is drawn ahead."""
     global _scope_ok
     if _scope_ok is None:
         w = shutil.which("systemd-run")
@@ -156,7 +197,9 @@ def _scoped(cmd):
     if job:
         mem = AHEAD_MEM; job["unit"] = f"hive-warm-{os.getpid()}-{next(_AHEAD_N)}"   # named, so that warm.hurry() can raise its share while it runs
         more = ["--unit", job["unit"], *([] if job["fast"] else ["-p", "CPUWeight=20"])]
-    if not job or job["fast"]: more += ["-p", "CPUWeight=1000"]   # somebody waits for it: ahead of the agents' jobs, as the dash itself is
+    if not job or job["fast"]:
+        more += ["-p", "CPUWeight=1000"]   # somebody waits for it: ahead of the other jobs in its slice
+        if first and DRAW_SLICE.is_file(): more += ["--slice", DRAW_SLICE.name]   # ... and, as a weight counts only within a slice, out of the agents' one (app.slice), which gets a tenth of hive.slice's share
     return ["systemd-run", "--user", "--scope", "--quiet", "--collect", *more, "-p", "MemoryMax=" + mem, "-p", "MemorySwapMax=0", *cmd]
 
 
@@ -182,17 +225,17 @@ def _settings(ram):
     return {"KICAD_CONFIG_HOME": str(ram)}
 
 
-def _job(cmd, timeout, out):
+def _job(cmd, timeout, out, first=False):
     """_job_in, with KiCad's settings in memory while it runs."""
     try: ram = _ram("hive-kicad-")
-    except OSError: return _job_in(cmd, timeout, out, {})
-    with ram: return _job_in(cmd, timeout, out, _settings(ram.name))
+    except OSError: return _job_in(cmd, timeout, out, {}, first)
+    with ram: return _job_in(cmd, timeout, out, _settings(ram.name), first)
 
 
-def _job_in(cmd, timeout, out, more):
+def _job_in(cmd, timeout, out, more, first=False):
     """CMD run to its end. OUT: the folder its result goes in, the only one it can write to where the sandbox is on (S.boxed)."""
     env = {"KICAD_CLI_NO_SPLASH": "1", **more}
-    p = subprocess.run(_scoped(S.boxed(cmd, out, env)), capture_output=True, text=True, errors="replace", timeout=timeout, env={**os.environ, **env})
+    p = subprocess.run(_scoped(S.boxed(cmd, out, env), first), capture_output=True, text=True, errors="replace", timeout=timeout, env={**os.environ, **env})
     if p.returncode in (-9, 137): raise TooBig(TOO_BIG)   # SIGKILL: the scope's memory limit (or the kernel's) ended it; 137 is how the box says so
     return p
 
@@ -952,6 +995,21 @@ def _kelvin_here(top=None):
 KELVIN = Path(os.environ.get("HIVE_KELVIN") or _kelvin_here())   # KiCad rewritten in Rust: draws a board's copper and print in seconds
 
 
+READY = """import sys, mmap, time, numpy
+with open(sys.argv[1], "rb", 0) as f:
+    b = bytearray(1 << 20)
+    while f.readinto(b): pass
+    m = mmap.mmap(f.fileno(), 0, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_EXEC); m.madvise(22); time.sleep(5)"""   # 22: MADV_POPULATE_READ. What was only read goes out again within a second or two; what a program has mapped stays
+def _ready():
+    """Has what kelvin_glb.py runs on (Kelvin, and Python's numpy) read back into memory, and held there for 5 s, while a board somebody waits for is still being read. On a busy machine these files are
+    out of it seconds after each drawing, and the next one waits for the disk. In DRAW_SLICE only, so that its off switch is this one's too. The drawing doesn't wait for it, and does without."""
+    if getattr(AHEAD, "job", None) or not DRAW_SLICE.is_file() or not _quick(): return
+    def go():
+        try: subprocess.run(_scoped([sys.executable, "-I", "-c", READY, str(KELVIN)], True), capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError): pass
+    threading.Thread(target=go, daemon=True).start()
+
+
 def _quick():
     """Whether Kelvin helps KiCad with the boards here (kelvin_glb.py). Not with the sandbox on: a job can't keep the parts it drew for the next board there, and drawing them each time takes as long as KiCad does."""
     return os.access(KELVIN, os.X_OK) and not S.sandboxed()
@@ -967,7 +1025,7 @@ def _kelvin(g, tmp):
 
 def _kelvin_in(g, tmp, work):
     try:
-        p = _job([sys.executable, "-I", str(KELVINGLB), str(g), str(tmp), "--kicad", kicad_cli(), "--kelvin", str(KELVIN), "--keep", str(CACHE / "parts"), "--work", str(work), "--first", str(tmp.with_name(FIRST))], 300, tmp.parent)
+        p = _job([sys.executable, "-I", str(KELVINGLB), str(g), str(tmp), "--kicad", kicad_cli(), "--kelvin", str(KELVIN), "--keep", str(CACHE / "parts"), "--work", str(work), "--first", str(tmp.with_name(FIRST))], 300, tmp.parent, True)
         if p.returncode == 0 and S.ok(tmp, tmp.parent): r = json.loads(p.stdout.strip().splitlines()[-1]); return {"missing": r["missing"], "missing_n": r["missing_n"], "by": "kelvin"}
     except (TooBig, subprocess.SubprocessError, ValueError, LookupError, OSError): pass
     tmp.unlink(missing_ok=True)
@@ -1097,11 +1155,12 @@ def _ahead(f, top):
     with _lock(f"read {f}"):
         want = f.stat().st_size > SMALL and not _known(_NEEDS, f) and S.ok(f); look, more = B.shelf_old(top), B.spare_old(SPARE)
         if not (want or look or more): return
+        if want: _ready()
         try:
             with _ram("hive-read-") as d:
                 def read(_):
                     out, copy = Path(d) / "read.json", Path(d) / "board"
-                    if want: copy.write_bytes(S.data(f))   # opened here, where the rights to it are checked: the program knows none
+                    if want: now = _stats([f]); b = S.data(f); copy.write_bytes(b); _begin(f, now, b); del b   # opened here, where the rights to it are checked: the program knows none
                     p = _job([sys.executable, "-I", B.__file__, str(out), str(copy) if want else "", str(top) if look else "", str(SPARE) if more else ""], 60, Path(d))
                     if p.returncode: raise ValueError(p.stderr[-200:])
                     r = json.loads(S.text(out, root=d))
@@ -1127,15 +1186,27 @@ def _glb_sha(f):
 
 
 _READ = types.SimpleNamespace(sexpr=sexpr, kid=kid, kids=kids, num=num, _shape_pts=_shape_pts)   # this file's board reader, for pcbbody.py: the dash loads this file without a name in sys.modules
-def _filled(f, d):
-    """The board F as the 3D view draws it, in D: itself, or a copy with a stand-in for each part model that is missing. (the board to draw, parts drawn as a plain block)."""
+def _filled(f, d, near=None):
+    """The board F as the 3D view draws it, in D: itself, or a copy with a stand-in for each part model that is missing. (the board to draw, parts drawn as a plain block).
+    NEAR: a folder in memory for that copy, which _save then puts in D. The blocks go in D at once, as the copy names them there."""
     w = d / "drawn"
     if w.is_symlink(): w.unlink()
     shutil.rmtree(w, ignore_errors=True); w.mkdir()
-    try: t = S.text(f); m, _, read = _says(f); r = B.fill(t, f.resolve(), *_shelves(f), w, _READ, _spare(), read if B.mark(t) == m else None)   # saved in between: read anew
+    try: t = S.text(f); m, _, read = _says(f); r = B.fill(t, f.resolve(), *_shelves(f), w, _READ, _spare(), read if B.mark(t) == m else None, near)   # saved in between: read anew
     except (ValueError, IndexError, TypeError, RecursionError, OSError): r = None   # a board this can't read is still one for KiCad
     if not r: shutil.rmtree(w, ignore_errors=True)
     return r or (f, 0)
+
+
+def _save(g, w):
+    """Puts the copy G that _filled made in memory, and its project, in the folder W, while the board is drawn from G: on a busy disk 20 MB took up to 2 s. Returns what waits for its end.
+    One that can't be saved isn't there, and pcb_ray draws the board itself."""
+    def go():
+        for x in (g.with_suffix(".kicad_pro"), g):
+            try:
+                if x.is_file(): shutil.copyfile(x, w / x.name)
+            except OSError: (w / x.name).unlink(missing_ok=True)
+    t = threading.Thread(target=go, daemon=True); t.start(); return t.join
 
 
 def pcb_glb(f):
@@ -1146,7 +1217,16 @@ def pcb_glb(f):
     if f.stat().st_size > MAX_FILE: raise ValueError("the board file is too big to show")
     sha = _glb_sha(f)
     def make(tmp):
-        _look(f); g, blocks = _filled(f, tmp.parent); r = _quick() and _kelvin(g, tmp)
+        _look(f)
+        try: ram = _ram("hive-drawn-") if _quick() else None   # a job in the sandbox sees none of it
+        except OSError: ram = None
+        if not ram: return drawn(tmp, *_filled(f, tmp.parent))
+        with ram:
+            g, blocks = _filled(f, tmp.parent, Path(ram.name)); saved = _save(g, tmp.parent / "drawn") if g != f else lambda: None
+            try: return drawn(tmp, g, blocks)
+            finally: saved()
+    def drawn(tmp, g, blocks):
+        r = _quick() and _kelvin(g, tmp)
         if r: return {**r, "blocks": blocks}
         p = _run(["pcb", "export", "glb", "--include-tracks", "--include-pads", "--include-zones", "--include-silkscreen", "--include-soldermask",
                   "--force", "-o", str(tmp), str(g)], tmp.parent, timeout=420)
@@ -1156,6 +1236,7 @@ def pcb_glb(f):
     return {**r, "blocks": r.get("blocks", 0) + B.plain(own, f.resolve(), *_shelves(f), _spare())} if own else r   # counted here and not kept with the drawing, so a board drawn before says it too
 
 
+@_aside()
 def glb_first(f):
     """The board F in 3D as soon as there is something to see: whole when it is made already or comes in quickly, else without its copper, marked older and part, while pcb_glb draws on.
     The whole one is what the page asks for next. Its error comes then too, over what there is to see."""

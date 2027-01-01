@@ -213,7 +213,15 @@ export const waitingAside = () => waitingPutOff("aside");
  *  words. A project card's bullet with no such row says the sentence written from the bullet itself (`cards`, found by its exact words). The card's buttons go with it (answerOf); keys, matching and what is stored about a row stay on `text`. */
 /** The post a waiting row opens at: the agent's post that asks (needs_you.py `opens`). A row made from the asks register has the person's own message as its `post`, often weeks above the
  *  post with the button. "" opens the conversation at its end. `post` stays what keys, answers and what was put away hang on. */
-export const opensAt = w => (w && (w.opens != null ? w.opens : lineAbove(w) || w.post)) || "";
+export const opensAt = w => (w && ((w.opens == null || w.opens === w.post) && quotedAt(w) || (w.opens != null ? w.opens : lineAbove(w) || w.post))) || "";
+/** The post with the button for a line this row's own post only quotes ("yes: reboot the machine"), which has no Approve under it: the same agent's post in that chat with the same words on a line of their own, or "".
+ *  An agent told that its line had no button posted it again, and the row still opened the first post with only Done (01010224a117). */
+// The row is about that line, not another step of the same post ("plug in the screen").
+const ABOUT_LINE = /\bapprov|\b(?:the|this|that) line\b|\byes:/i;
+const QUOTED = /["\u201c](?:yes|yes, standing|withdraw standing):/i;
+export const quotedAt = w => { const p = w && S.byId[w.post]; if (!p || !agentish(p.from) || !QUOTED.test(p.text || "") || yesLine(p)) return "";
+  const t = p.text.replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " ").toLowerCase(), q = S.posts.filter(q => q.th === p.th && q.from === p.from && yesLine(q) && t.includes(`"${yesLine(q)}"`)).at(-1);
+  return q && (ABOUT_LINE.test(w.text) || asksSame(w, q, yesLine(q))) ? q.id : ""; };
 /** "Press Approve on the line above" (12270310e42d), until the next pass gives the row its post (needs_you.py opens_at): the asking agent's closest post above with a line to approve, or "". */
 const lineAbove = w => { const t = String(w.text || "").toLowerCase(), p = t.includes("approve") && t.includes("above") && S.byId[w.post], q = p && !yesLine(p) && S.posts.filter(q => q.th === p.th && q.from === p.from && q.t < p.t && yesLine(q)).at(-1); return q ? q.id : ""; };
 /** The conversations a card's line names as #id that this page knows, in the order it names them. */
@@ -358,6 +366,8 @@ function waitingOnNow() {
   // Two rows with one Approve are one ask. The register's row for the carpet tool's repo opened at the message that first asked and the card's line at the approval written after it, so the
   // chat asked it twice (12251956fd27). A yes with no approval line where it opens goes under the row that stands on the one its Approve opens.
   for (const w of [...out]) {
+    const again = w.src !== "summary" && quotedAt(w), same = again && out.find(x => x !== w && x.post === again);   // asked again with the button: one row, the newer
+    if (same) { drops(w); absorb(same, w); continue; }
     if (w.src === "summary" || (answerOf(w) || {}).kind !== "yes" || yesLine(S.byId[opensAt(w)])) continue;
     const at = opensIn(w), to = out.find(x => { const p = x !== w && S.byId[opensAt(x)]; return !!p && p.th === at && p.t >= w.t && agentish(p.from) && !!yesLine(p) && asksSame(w, p, yesLine(p)); });
     if (to) { drops(w); absorb(to, w); }

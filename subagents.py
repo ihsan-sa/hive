@@ -24,17 +24,51 @@ def _cost():
     except Exception: return None
 
 
+STARTS = {}   # the run log as far as starts() has read it: path, file, how far, the bytes just before there, and the lines found
+
 def starts():
-    """session id -> the latest start line (name, thread, harness, out, login)."""
-    out = {}
+    """session id -> the latest start line (name, thread, harness, out, login). A second call in one process reads on from the first: the dash asks at every page load, and the whole log took 0.13 s of its one lock."""
+    p = HOME / "log.jsonl"
     try:
-        for line in (HOME / "log.jsonl").open(errors="replace"):
-            if '"start"' not in line: continue
-            try: e = json.loads(line)
-            except ValueError: continue
-            if e.get("event") == "start" and e.get("session"): out[e["session"]] = e
-    except OSError: pass
+        with p.open("rb") as fh:
+            st = os.fstat(fh.fileno()); file = (str(p), st.st_dev, st.st_ino); was = STARTS.get("was"); at, out = 0, {}
+            if was and was[0] == file and was[1] <= st.st_size:   # the same file, only longer: the bytes before the place say so too
+                fh.seek(was[1] - len(was[2]))
+                if fh.read(len(was[2])) == was[2]: at, out = was[1], dict(was[3])
+            fh.seek(at); end = at
+            def take(line, into):
+                if b'"start"' not in line: return
+                try: e = json.loads(line.decode(errors="replace"))
+                except ValueError: return
+                if isinstance(e, dict) and e.get("event") == "start" and e.get("session"): into[e["session"]] = e
+            part = b""
+            for line in fh:   # line by line: the log is 35 MB
+                if not line.endswith(b"\n"): part = line; break
+                take(line, out); end += len(line)
+            if end > at: fh.seek(max(0, end - 200)); STARTS["was"] = (file, end, fh.read(min(200, end)), dict(out))
+            take(part, out)   # a last line without its end: read, and read again next time
+            return out
+    except OSError: return {}
+
+
+def chats(logins):
+    """Every chat folder of these logins (<login>/projects/<dir>/<session>). Looked up once for the helpers and the workflows: two globs walked 30,000 names twice."""
+    out = []
+    def inside(d):
+        try:
+            with os.scandir(d) as it: return [e.path for e in it if not e.name.startswith(".") and e.is_dir()]
+        except OSError: return []
+    for login in logins:
+        for d in inside(os.path.join(login, "projects")): out += inside(d)
     return out
+
+
+def files_in(dirs, sub, head, tail):
+    for d in dirs:
+        try: names = os.listdir(d + "/" + sub)
+        except OSError: continue
+        for n in names:
+            if n.startswith(head) and n.endswith(tail): yield f"{d}/{sub}/{n}"
 
 
 def alive():
@@ -78,48 +112,47 @@ def tilde(d): return "~" + d[len(str(HOME)):] if d and (d == str(HOME) or d.star
 def iso(ts): return dt.datetime.fromtimestamp(ts, dt.timezone.utc).isoformat(timespec="seconds")
 
 
-def claude_helpers(since, cm, memo=None):
-    """memo: a dict kept between calls (the dashboard's) so a helper file is read again only when it changed."""
-    logins = cm.logins() if cm else [str(HOME / ".claude")]
-    for login in logins:
-        for f in glob.glob(os.path.join(login, "projects", "*", "*", "subagents", "agent-*.jsonl")):
-            try: st = os.stat(f); mt = st.st_mtime
-            except OSError: continue
-            if mt < since: continue
-            key = (mt, st.st_size, os.path.getmtime(f[:-6] + ".meta.json") if os.path.exists(f[:-6] + ".meta.json") else 0)
-            hit = memo.get(f) if memo is not None else None
-            if hit and hit[0] == key:
-                r = hit[1]; yield {**r, "state": "done" if r["state"] == "done" else "running" if time.time() - mt < LIVE else "stopped", "moved": mt}; continue
-            try: meta = json.loads(Path(f[:-6] + ".meta.json").read_text())
-            except (OSError, ValueError): meta = {}
-            first = last = cwd = sess = None; msgs = {}; tools = 0
-            try:
-                with open(f, errors="replace") as fh:
-                    for line in fh:
-                        try: e = json.loads(line)
-                        except ValueError: continue
-                        ts = e.get("timestamp")
-                        if ts: first = first or ts; last = ts
-                        cwd = e.get("cwd") or cwd; sess = e.get("sessionId") or sess
-                        m = e.get("message") or {}
-                        if e.get("type") == "assistant" and m.get("usage"):
-                            msgs[m.get("id") or len(msgs)] = (m.get("model"), m["usage"])
-                            tools += sum(1 for c in m.get("content") or [] if isinstance(c, dict) and c.get("type") == "tool_use")
-                    drop_cache(fh)
-            except OSError: continue
-            usd = sum(cm.price(mo, u) for mo, u in msgs.values()) if cm else None
-            out_tok = sum((u.get("output_tokens") or 0) for _, u in msgs.values())
-            fin = meta.get("finished")
-            state = "done" if fin else "running" if time.time() - mt < LIVE else "stopped"
-            r = {"harness": "claude-code", "kind": "subagent", "id": Path(f).stem[6:],
-                 "session": sess or Path(f).parent.parent.name,   # the chat it ran in last: once that has moved, the file is in both chats' folders (chat_split.helpers)
-                 "parent": meta.get("parentAgentId"), "type": meta.get("agentType"), "desc": meta.get("description", ""),
-                 "model": meta.get("pickedEffortModel") or meta.get("model"), "mode": meta.get("requestShape"),
-                 "depth": meta.get("spawnDepth"), "start": first, "end": last, "state": state, "calls": len(msgs),
-                 "tools": tools, "out_tokens": out_tok, "usd": usd, "file": f, "moved": mt, "meta_at": key[2]}
-            r["cwd"] = tilde(cwd)   # the folder it worked in last: the dashboard tells its project from it
-            if memo is not None: memo[f] = (key, r)
-            yield r
+def claude_helpers(since, cm, memo=None, dirs=None):
+    """memo: a dict kept between calls (the dashboard's) so a helper file is read again only when it changed. dirs: chats(), if the caller has it."""
+    if dirs is None: dirs = chats(cm.logins() if cm else [str(HOME / ".claude")])
+    for f in files_in(dirs, "subagents", "agent-", ".jsonl"):
+        try: st = os.stat(f); mt = st.st_mtime
+        except OSError: continue
+        if mt < since: continue
+        key = (mt, st.st_size, os.path.getmtime(f[:-6] + ".meta.json") if os.path.exists(f[:-6] + ".meta.json") else 0)
+        hit = memo.get(f) if memo is not None else None
+        if hit and hit[0] == key:
+            r = hit[1]; yield {**r, "state": "done" if r["state"] == "done" else "running" if time.time() - mt < LIVE else "stopped", "moved": mt}; continue
+        try: meta = json.loads(Path(f[:-6] + ".meta.json").read_text())
+        except (OSError, ValueError): meta = {}
+        first = last = cwd = sess = None; msgs = {}; tools = 0
+        try:
+            with open(f, errors="replace") as fh:
+                for line in fh:
+                    try: e = json.loads(line)
+                    except ValueError: continue
+                    ts = e.get("timestamp")
+                    if ts: first = first or ts; last = ts
+                    cwd = e.get("cwd") or cwd; sess = e.get("sessionId") or sess
+                    m = e.get("message") or {}
+                    if e.get("type") == "assistant" and m.get("usage"):
+                        msgs[m.get("id") or len(msgs)] = (m.get("model"), m["usage"])
+                        tools += sum(1 for c in m.get("content") or [] if isinstance(c, dict) and c.get("type") == "tool_use")
+                drop_cache(fh)
+        except OSError: continue
+        usd = sum(cm.price(mo, u) for mo, u in msgs.values()) if cm else None
+        out_tok = sum((u.get("output_tokens") or 0) for _, u in msgs.values())
+        fin = meta.get("finished")
+        state = "done" if fin else "running" if time.time() - mt < LIVE else "stopped"
+        r = {"harness": "claude-code", "kind": "subagent", "id": Path(f).stem[6:],
+             "session": sess or Path(f).parent.parent.name,   # the chat it ran in last: once that has moved, the file is in both chats' folders (chat_split.helpers)
+             "parent": meta.get("parentAgentId"), "type": meta.get("agentType"), "desc": meta.get("description", ""),
+             "model": meta.get("pickedEffortModel") or meta.get("model"), "mode": meta.get("requestShape"),
+             "depth": meta.get("spawnDepth"), "start": first, "end": last, "state": state, "calls": len(msgs),
+             "tools": tools, "out_tokens": out_tok, "usd": usd, "file": f, "moved": mt, "meta_at": key[2]}
+        r["cwd"] = tilde(cwd)   # the folder it worked in last: the dashboard tells its project from it
+        if memo is not None: memo[f] = (key, r)
+        yield r
 
 
 def codex_helpers(since, codex_home=HOME / ".codex"):
@@ -511,27 +544,26 @@ def kept_apart(since, live=(), path=None):
 WF_DONE = {"completed", "failed", "error", "killed", "stopped", "cancelled", "canceled"}
 
 
-def workflows(since, cm=None, st=None, up=None):
+def workflows(since, cm=None, st=None, up=None, dirs=None):
     """Workflow runs (Claude Code's Workflow tool) an Hive run started: <login>/projects/<dir>/<session>/workflows/wf_*.json.
     Their agents are helpers already; this row is the script that drove them."""
-    logins = cm.logins() if cm else [str(HOME / ".claude")]
+    if dirs is None: dirs = chats(cm.logins() if cm else [str(HOME / ".claude")])
     st = st if st is not None else starts(); up = up if up is not None else alive()
-    for login in logins:
-        for f in glob.glob(os.path.join(login, "projects", "*", "*", "workflows", "wf_*.json")):
-            try: mt = os.path.getmtime(f)
-            except OSError: continue
-            if mt < since: continue
-            try: d = json.loads(Path(f).read_text())
-            except (OSError, ValueError): continue
-            sess = Path(f).parent.parent.name; e = st.get(sess) or {}
-            t0 = (d.get("startTime") or 0) / 1000 or mt
-            status = str(d.get("status") or "").lower()
-            state = "done" if status in WF_DONE else "running" if sess in up else "stopped"
-            yield {"harness": "claude-code", "kind": "workflow", "session": sess, "id": d.get("runId") or Path(f).stem, "parent": None,
-                   "type": "workflow", "desc": d.get("workflowName") or d.get("summary") or "", "model": d.get("defaultModel"), "mode": "workflow",
-                   "depth": 1, "start": iso(t0), "end": iso(t0 + (d.get("durationMs") or 0) / 1000) if state == "done" else iso(mt), "state": state,
-                   "calls": d.get("agentCount"), "tools": d.get("totalToolCalls"), "out_tokens": d.get("totalTokens"), "usd": None, "file": f,
-                   "moved": mt, "agent": e.get("name"), "agent_thread": e.get("thread")}
+    for f in files_in(dirs, "workflows", "wf_", ".json"):
+        try: mt = os.path.getmtime(f)
+        except OSError: continue
+        if mt < since: continue
+        try: d = json.loads(Path(f).read_text())
+        except (OSError, ValueError): continue
+        sess = Path(f).parent.parent.name; e = st.get(sess) or {}
+        t0 = (d.get("startTime") or 0) / 1000 or mt
+        status = str(d.get("status") or "").lower()
+        state = "done" if status in WF_DONE else "running" if sess in up else "stopped"
+        yield {"harness": "claude-code", "kind": "workflow", "session": sess, "id": d.get("runId") or Path(f).stem, "parent": None,
+               "type": "workflow", "desc": d.get("workflowName") or d.get("summary") or "", "model": d.get("defaultModel"), "mode": "workflow",
+               "depth": 1, "start": iso(t0), "end": iso(t0 + (d.get("durationMs") or 0) / 1000) if state == "done" else iso(mt), "state": state,
+               "calls": d.get("agentCount"), "tools": d.get("totalToolCalls"), "out_tokens": d.get("totalTokens"), "usd": None, "file": f,
+               "moved": mt, "agent": e.get("name"), "agent_thread": e.get("thread")}
 
 
 def cloud(since):
@@ -562,14 +594,14 @@ def span(s):
 
 def collect(since, memo=None):
     cm = _cost()
-    st = starts(); up = alive()
+    st = starts(); up = alive(); dirs = chats(cm.logins() if cm else [str(HOME / ".claude")])
     by_codex = {}
     for s, e in st.items():
         if e.get("harness") == "codex" and e.get("out"):
             t = codex_thread(e["out"])
             if t: by_codex[t] = e
     out, seen = [], {}
-    for h in claude_helpers(since, cm, memo):
+    for h in claude_helpers(since, cm, memo, dirs):
         # a run that moves to another login takes its session folder along, so one helper can sit under several logins: keep the
         # copy that went furthest (most calls, then latest, then the one whose .meta.json was written last), once
         k = (h["session"], h["id"]); o = seen.get(k); far = lambda x: (x["calls"], x["end"] or "", x["meta_at"])
@@ -580,7 +612,7 @@ def collect(since, memo=None):
     for h in codex_helpers(since):
         e = by_codex.get(h["thread"]) or {}
         out.append(settle({**h, "agent": e.get("name"), "agent_thread": e.get("thread")}, bool(e.get("out")) and e["out"] in up))
-    out.extend(workflows(since, cm, st, up))
+    out.extend(workflows(since, cm, st, up, dirs))
     try: out.extend(cloud(since))
     except Exception as ex: print(f"(cloud sessions unreadable: {type(ex).__name__}: {ex})", file=sys.stderr)
     live = []

@@ -6,6 +6,9 @@
 // Imported first by app.js and display/app.js: the formatters built later (format.js, when.js) take their zone from here.
 const D = Date, F = Intl.DateTimeFormat;
 const HOUR = 36e5;
+/** The day by the device's own clock, whatever zone the app shows: the one a page in a frame goes by. */
+const dayOf = D.prototype.toDateString;
+export const deviceDay = () => dayOf.call(new D());
 
 /** The zone's minutes from UTC at t, by this browser's table. */
 function tableOffset(zone) {
