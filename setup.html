@@ -134,6 +134,8 @@ const screens = {
   signin: p => p.waiting
     ? ({ title: `Sign in to ${p.name || 'this Hive'}`, spin: true, text: ["Sign in on the page that opened in your browser. This window opens the Hive once you have."], buttons: [["Open the sign-in page again", "main", () => hive.signIn()], ["Cancel", "", () => hive.cancelSignIn()], ["Hives…", "", () => hive.hives()]] })
     : ({ title: `Sign in to ${p.name || 'this Hive'}`, text: [p.again ? `Your sign-in to ${p.host || 'it'} has run out.` : `${p.host || 'It'} asks you to sign in before it opens.`, "You sign in in your own browser, the way you would there, and the app opens it here.", ...(p.why ? [p.why] : [])], buttons: [[p.again ? "Sign in again in your browser" : "Sign in in your browser", "main", () => hive.signIn()], ["Hives…", "", () => hive.hives()]] }),
+  // Linux: the install line put this computer's Hive under a user of its own, and the app has no sign-in for it yet.
+  locked: p => ({ title: "Sign in to this computer's Hive", text: [`The install line gave it a user of its own, ${p.locked.user}, so your system asks for your password once. After that the app opens it by itself.`], body: lockedBody(p.locked), buttons: [["Sign in", "main", e => { e.target.disabled = true; hive.unlock(); }], ["Close", "", () => hive.quit()]] }),
   nostart: p => ({ title: "The Hive didn't start", text: p.found ? [`It's installed in ${p.found}, but it didn't answer.`, `To repair it, run the install line again in ${p.found}.`] : ["It's installed, but it didn't answer."], note: p.note, buttons: [["Try again", "main", () => hive.retry()], p.found ? ["Back to the first screen", "", () => hive.forgetFound()] : ["Repair (run the installer again)", "", () => hive.install(false)], ["Copy what it said", "", () => { hive.copy($('title').textContent + '\n\n' + $('log').textContent + '\n\nHive app ' + hive.version); }], ["Close", "", () => hive.quit()]] }),
 };
 function card(id, heading, first, texts, label, cls, fn) {
@@ -398,6 +400,20 @@ function connectForm() {
   f.onsubmit = e => { e.preventDefault(); err.textContent = ''; go.disabled = true; go.textContent = 'Connecting…'; hive.connect(i.value); };
   f.append(l, i, go, err);
   return f;
+}
+// The way in with no password box: the line to run, and where its address goes.
+function lockedBody(l) {
+  const d = document.createElement('div'), line = `sudo -iu ${l.user} hive web`;
+  const why = Object.assign(document.createElement('p'), { id: 'why', className: 'err', textContent: l.why || '' }); why.setAttribute('role', 'alert');
+  const c = card('by-line', "Or sign in from a terminal", false, ["Run this line. It prints an address.", line], "Copy the line", "", e => { hive.copyText(line); e.target.textContent = 'Copied'; });
+  c.querySelectorAll('p')[1].className = 'line';
+  const f = document.createElement('form'); f.className = 'connect';
+  const a = Object.assign(document.createElement('label'), { htmlFor: 'key-address', textContent: 'Paste the address here' });
+  const i = Object.assign(document.createElement('input'), { id: 'key-address', type: 'text', autocomplete: 'off', spellcheck: false });
+  const go = Object.assign(document.createElement('button'), { id: 'key-go', type: 'submit', textContent: 'Open' });
+  f.onsubmit = e => { e.preventDefault(); hive.unlockWith(i.value); };
+  f.append(a, i, go); c.append(f); d.append(why, c);
+  return d;
 }
 function show(state, p) {
   const s = (screens[state] || screens.welcome)(p || {});

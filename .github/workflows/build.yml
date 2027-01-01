@@ -733,6 +733,26 @@ jobs:
       - run: node test/wslkeep.js
       - if: ${{ !cancelled() }}
         run: node test/wslfound.js dist/win-unpacked/Hive.exe
+  # Only an old Hive (v0.x) in the person's own Ubuntu, moved with the app's line and opened in the app (about 15 min): for a commit with
+  # [old wsl only] in its message. With test/next-install.sh in the commit, that copy of the install line runs in place of the live one.
+  wslold:
+    if: ${{ contains(github.event.head_commit.message, '[old wsl only]') }}
+    runs-on: windows-latest
+    timeout-minutes: 70
+    env: { HIVE_APP_REAL: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - run: npx electron-builder --win dir --publish never
+      - shell: bash
+        run: if [ -e test/next-install.sh ]; then export HIVE_NEXT_INSTALL=test/next-install.sh; fi; node test/wslold.js dist/win-unpacked/Hive.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wslold
+          path: test/shots/real-win32-old-wsl-*.png
   # The same installer as .exe, .zip and .msi in Edge and Chrome, for a commit with [browser only] [kinds] in its message.
   winkinds:
     if: ${{ contains(github.event.head_commit.message, '[browser only]') && contains(github.event.head_commit.message, '[kinds]') }}

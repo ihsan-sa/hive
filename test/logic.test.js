@@ -658,7 +658,10 @@ t('right-click menu: link, box, selection', () => {
 }
 {
   // Step 8.1: the manager's "On this computer" list: how root's tool is asked, Linux's list with no prompt, and each Hive's files path.
-  const { adminCommand, linuxHives, filesPath, ADMIN_TOOL } = require('../lib');
+  const { adminCommand, linuxHives, launcherUser, filesPath, ADMIN_TOOL } = require('../lib');
+  assert.strictEqual(ADMIN_TOOL, '/usr/local/sbin/hive-admin', 'the name public releases install (its H2 name only exists in our own tree)');
+  assert.strictEqual(launcherUser('hive 8078\nhive-b 8079\n', 'hive:x:1001:1001::/home/hive:/bin/sh\nhive-b:x:1002:1002::/home/hive-b:/bin/sh\n', 'http://localhost:8079/'), 'hive-b');
+  assert.strictEqual(launcherUser('', '', 'http://localhost:8078/'), 'hive', 'no port list: the first install');
   assert.deepStrictEqual(adminCommand('win32', {}, ['list', '--json']), { file: 'wsl.exe', args: ['-d', 'Hive', '-u', 'root', '--exec', ADMIN_TOOL, 'list', '--json'], env: { WSL_UTF8: '1' } });
   const m = adminCommand('darwin', { HOME: '/Users/a' }, ['list', '--json']);
   assert.deepStrictEqual([m.file, m.args.slice(0, 5), m.args.slice(5), m.env.LIMA_HOME], ['/Users/a/.hive/lima-dist/bin/limactl', ['shell', '--workdir', '/', 'hive', 'sudo'], [ADMIN_TOOL, 'list', '--json'], '/Users/a/.hive/lima']);

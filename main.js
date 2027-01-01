@@ -14,7 +14,7 @@ let hiveUrl = null, child = null, kept = '', fails = 0, newer = null, shown = nu
 const local = { id: 'local', kind: 'local', first: true, name: 'This computer', url: () => hiveUrl, same: u => !!hiveUrl && lib.sameApp(u, hiveUrl), popups: new Set() };
 let remotes = [], hivesFile = null, localState = ['starting', ''], stepNow = null;
 // Another Hive on this computer (step 8.6): one the person opened from its row in the manager, kept in hives.json as
-// {kind: 'local', user}. Its address (with its key) is asked of root's tool (`h2-admin open USER`) when a window opens it,
+// {kind: 'local', user}. Its address (with its key) is asked of root's tool (`hive-admin open USER`) when a window opens it,
 // and held in memory only, as this computer's own Hive's is.
 let others = [];
 // The app's windows (step 4). Each shows one Hive at a time: W = { bw, chosen, aside, views: Map(hive id -> its view), recent }.
@@ -183,7 +183,7 @@ function display(W) {
   }
   bw.setTitle('Hive');
   if (W.aside) return;
-  if (h === local) render(W, localState[0], { note: localState[1], step: stepNow, found: inWsl() || wslFound && wslFound.distro || '', old: oldFound, oldWsl });
+  if (h === local) render(W, localState[0], { note: localState[1], step: stepNow, found: inWsl() || wslFound && wslFound.distro || '', old: oldFound, oldWsl, locked });
   else if (h.signin) render(W, 'signin', { name: h.name, host: hostOf(h.saved.url), waiting: !!h.gateRun, again: !h.fresh, why: h.why || '' });
   else if (h.kind === 'other' && !h.down) render(W, 'starting', { name: h.name, mac: process.platform === 'darwin' });
   else render(W, 'cantreach', { name: h.name, host: placeOf(h), why: h.why || '' });
@@ -468,11 +468,11 @@ let setupCheckin = null;
 
 // Finds the Hive and shows it (in every window on it); the setup screen if there's none or it won't start.
 let sorry = '';
-async function open(installed = false) {
+async function open(installed = false, key = null) {
   const cmd = localCommand();
   if (!cmd) { await showSetup('welcome'); firstShown(); lookForOld(); return void lookInWsl(); }
   await showSetup('starting');
-  let url = cmd.url || null, said = '';
+  let url = key || cmd.url || null, said = '';
   if (cmd.keep && kept !== cmd.keep.args.join(' ')) {
     kept = cmd.keep.args.join(' ');
     try { spawn(cmd.keep.file, cmd.keep.line, { cwd: cmd.keep.cwd, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore' })
@@ -504,11 +504,44 @@ async function open(installed = false) {
   if (!await answers(url, cmd.url ? 4000 : Number(process.env.HIVE_APP_ANSWER_MS) || 90000)) return showSetup('nostart', sorry);
   // The address is the key. It goes only to a server that shows it already has it; anything else on that port gets nothing.
   if (!await proves(url)) return showSetup('nostart', "What answers on the Hive's address didn't show that it is the Hive, so the app didn't sign in to it. If the Hive on this computer is an older one, " + (cmd.distro ? 'the install line, run in ' + cmd.distro + ',' : 'Repair') + " brings it up to date. If not, another program may be using the Hive's port.");
+  // Under a user of its own (Linux), its launcher's address holds no key: until this app has signed in once, say how.
+  if (cmd.url && !key && await signedOut(url)) return lock(cmd.url, '');
   hiveUrl = url;
   log('opened the Hive');
   watch(); inboxSoon();
   for (const W of all()) { closeView(W, local.id); if (W.chosen === local) openLocal(W); else rail(W); }
 }
+// Does the Hive at this address turn this app away? Only a clear no counts; anything else opens it as before.
+async function signedOut(url) {
+  try { return (await sessionFor(local).fetch(new URL(url).origin + '/api/inbox?limit=5&brief=1', { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000) })).status === 401; } catch { return false; }
+}
+// The Hive that the install line made under a user of its own, and this app has no sign-in for it yet. Root's tool gives it after
+// the system's password box (pkexec); or the person runs the line the screen shows and pastes the address it prints.
+let locked = null, unlocking = false;
+function lock(at, why) {
+  const read = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+  locked = { at, why, user: lib.launcherUser(read(process.env.HIVE_APP_PORTS || '/var/lib/hive/ports'), read(process.env.HIVE_APP_PASSWD || '/etc/passwd'), at) };
+  return showSetup('locked');
+}
+ipcMain.on('unlock', async e => {
+  if (!fromSetup(e) || !locked || localState[0] !== 'locked' || unlocking || busy || child) return;
+  const { at, user } = locked; unlocking = true;
+  try {
+    const x = await run(lib.adminCommand(process.platform, process.env, ['open', user]), null, 300000), u = x.code === 0 ? lib.localUrl(x.text) : null;
+    log('hive-admin open ' + user + ': ' + x.code + (u ? '' : ' ' + lib.redact(lib.plain(x.text)).trim().slice(-300)));
+    if (!u) return void await lock(at, x.code === 126 ? 'The password box was closed.' : "Your system couldn't ask for the password here. Use the line below.");
+    if (!lib.sameHive(lib.pin(u), lib.pin(at))) return void await lock(at, "The address it gave is another Hive's. Use the line below.");
+    await open(false, u);
+  } finally { unlocking = false; }
+});
+ipcMain.on('unlock-with', async (e, text) => {
+  if (!fromSetup(e) || !locked || localState[0] !== 'locked' || unlocking || busy || child) return;
+  const { at } = locked, u = lib.localUrl(String(text).slice(0, 2000)); unlocking = true;
+  try {
+    if (!u || !new URL(u).hash || !lib.sameHive(lib.pin(u), lib.pin(at))) return void await lock(at, "That isn't the address the line prints. Copy the whole of it: it starts with http:// and has a # in it.");
+    await open(false, u);
+  } finally { unlocking = false; }
+});
 // The local Hive in this window: its sign-in address, or a page of it a link asked for.
 // A first load that never settles (seen on Windows CI: the view never commits and nothing more happens) is not left hanging:
 // after HIVE_APP_LOAD_MS the app says in its log what it saw and tries again in a fresh view, twice, then shows the screen that
@@ -1977,7 +2010,7 @@ async function localHives() {
   } else {
     if (!lib.openCommand(plat, process.env)) return { ok: true, hives: [], mac: plat === 'darwin' };
     const x = await run(lib.adminCommand(plat, process.env, ['list', '--json']), null, 30000);
-    if (x.code !== 0) { log('h2-admin list: ' + x.code + ' ' + lib.redact(x.text).slice(-300)); return { ok: false, why: "Couldn't ask the Hive system for its Hives" + (plat === 'darwin' ? ". If its VM is stopped, open a Hive to start it." : '.') }; }
+    if (x.code !== 0) { log('hive-admin list: ' + x.code + ' ' + lib.redact(x.text).slice(-300)); return { ok: false, why: "Couldn't ask the Hive system for its Hives" + (plat === 'darwin' ? ". If its VM is stopped, open a Hive to start it." : '.') }; }
     r = lib.parseAdminList(x.text.slice(x.text.indexOf('{')));
   }
   if (r.error) return { ok: false, why: r.error };
@@ -2110,7 +2143,7 @@ ipcMain.handle('local-job', async (e, kind, user, accept) => {
     if (moved) install(!!accept);   // after the lock is let go: install() takes its own
   }
 });
-// Step 8.3: Stop and Start one Hive with root's tool (h2-admin stop|start USER: its systemd user manager and linger), on
+// Step 8.3: Stop and Start one Hive with root's tool (hive-admin stop|start USER: its systemd user manager and linger), on
 // Linux through the admin prompt. Not while an install runs, and not the Hive in this account on Linux (root doesn't run
 // it). The list says running once its web app answers, so this waits up to half a minute for the state to change.
 ipcMain.handle('local-power', async (e, verb, user) => {
@@ -2124,7 +2157,7 @@ ipcMain.handle('local-power', async (e, verb, user) => {
     const h = r.hives.find(x => x.user === user);
     if (!h || !h.power) return { ok: false, why: 'There is no Hive called ' + user + ' that this can stop or start.' };
     const x = await run(lib.adminCommand(process.platform, process.env, [verb, user]), null, 60000);
-    log('h2-admin ' + verb + ' ' + user + ': ' + x.code + ' ' + lib.redact(lib.plain(x.text)).slice(-300));
+    log('hive-admin ' + verb + ' ' + user + ': ' + x.code + ' ' + lib.redact(lib.plain(x.text)).slice(-300));
     if (x.code !== 0) return { ok: false, why: lib.powerWhy(verb, user, x.code, x.text) };
     const want = verb === 'stop' ? 'stopped' : 'running';
     for (let i = 0; i < 15; i++) {

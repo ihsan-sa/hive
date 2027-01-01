@@ -341,9 +341,9 @@ class P { static int Main(string[] a) {
     var t = new ProcessStartInfo(Path.Combine(Environment.GetEnvironmentVariable("SystemRoot"), "System32", "tar.exe"), "-cf - projects") { UseShellExecute = false, WorkingDirectory = Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN")), "homes", a[u8 + 1]) };
     File.AppendAllText(Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN")), "folder"), string.Join(" ", a).Substring(0, 40) + "\\n");
     var tp = Process.Start(t); tp.WaitForExit(); return tp.ExitCode; }
-  if (string.Join(" ", a).Contains("/usr/local/sbin/h2-admin list --json")) { Console.Write(File.ReadAllText(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN"))); return 0; }
-  if (string.Join(" ", a).EndsWith("/usr/local/sbin/h2-admin open hive-work")) { Console.Write(File.ReadAllText(Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN")), "other-url"))); return 0; }
-  string j = string.Join(" ", a); var pm = System.Text.RegularExpressions.Regex.Match(j, "/usr/local/sbin/h2-admin (stop|start) ([a-z][a-z0-9-]*)$");
+  if (string.Join(" ", a).Contains("/usr/local/sbin/hive-admin list --json")) { Console.Write(File.ReadAllText(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN"))); return 0; }
+  if (string.Join(" ", a).EndsWith("/usr/local/sbin/hive-admin open hive-work")) { Console.Write(File.ReadAllText(Path.Combine(Path.GetDirectoryName(Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN")), "other-url"))); return 0; }
+  string j = string.Join(" ", a); var pm = System.Text.RegularExpressions.Regex.Match(j, "/usr/local/sbin/hive-admin (stop|start) ([a-z][a-z0-9-]*)$");
   if (pm.Success) { string f = Environment.GetEnvironmentVariable("HIVE_STUB_ADMIN"), u = pm.Groups[2].Value;
     File.AppendAllText(Path.Combine(Path.GetDirectoryName(f), "power"), pm.Groups[1].Value + " " + u + "\\n");
     File.WriteAllText(f, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(f), "(\\"user\\":\\"" + u + "\\"[^}]*\\"state\\":\\")[a-z]+", "\${1}" + (pm.Groups[1].Value == "stop" ? "stopped" : "running")));
@@ -356,12 +356,12 @@ class P { static int Main(string[] a) {
   const r = require('child_process').spawnSync(csc, ['/nologo', `/out:${path.join(wslDir, 'wsl.exe')}`, path.join(wslDir, 'wsl.cs')], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, 'compiling the stand-in wsl.exe: ' + r.stdout + r.stderr);
 }
-// Step 8.1: what the manager reads about the Hives on this computer. Windows and the Mac: root's h2-admin in the Hive system
+// Step 8.1: what the manager reads about the Hives on this computer. Windows and the Mac: root's hive-admin in the Hive system
 // (the stand-in wsl.exe, and a stand-in limactl where the Mac installer puts the real one) prints admin.json. Linux: the
 // port list and passwd file stand-ins; the Hive in this account is the stand-in installer's ~/hive. hive-work answers on
 // the remote stand-in's port once it listens; hive-old's port is one nothing listens on.
 let deadPort = 0;
-// Step 8.6: hive-work's own web app, at the address root's `h2-admin open hive-work` gives (each platform's stand-in prints
+// Step 8.6: hive-work's own web app, at the address root's `hive-admin open hive-work` gives (each platform's stand-in prints
 // other-url). Its key is WORKKEY; it answers the proof question for its own port.
 let wport = 0; const wseen = [];
 const workSrv = http.createServer((req, res) => {
@@ -399,11 +399,11 @@ console.log('Removed ' + u + '.'); console.log('Kept in ' + k + ': projects, not
   fs.writeFileSync(path.join(home, 'homes', 'hive-work', 'projects', 'garden', 'goals.md'), '# Garden\n');
   if (!win && !mac) {   // Linux: a stand-in pkexec first on PATH, which notes what it was asked and runs it as the test's user
     fs.mkdirSync(pkDir, { recursive: true });
-    // Step 8.3: root's h2-admin stop|start USER: start has something answer on that Hive's port (as its web app would), stop ends it.
+    // Step 8.3: root's hive-admin stop|start USER: start has something answer on that Hive's port (as its web app would), stop ends it.
     fs.writeFileSync(path.join(pkDir, 'pkexec'), `#!/bin/sh
 echo "pkexec $*" >> "$HOME/pkexec.log"
-if [ "$1 $2" = "/usr/local/sbin/h2-admin open" ]; then cat "$HOME/other-url"; exit 0; fi
-if [ "$1" = /usr/local/sbin/h2-admin ]; then
+if [ "$1 $2" = "/usr/local/sbin/hive-admin open" ]; then cat "$HOME/other-url"; exit 0; fi
+if [ "$1" = /usr/local/sbin/hive-admin ]; then
   echo "$2 $3" >> "$HOME/power"; p=$(awk -v u="$3" '$1 == u { print $2 }' "$HOME/ports")
   case "$2" in
     start) nohup '${process.execPath}' -e "require('net').createServer(s => s.end()).listen($p, '127.0.0.1'); setTimeout(() => process.exit(), 300000)" > /dev/null 2>&1 &
@@ -428,9 +428,9 @@ exec "$@"
     fs.writeFileSync(path.join(b, 'limactl'), `#!/bin/sh
 [ "$LIMA_HOME" = "$HOME/.hive/lima" ] || exit 9
 case "$*" in
-  *"/usr/local/sbin/h2-admin list --json") exec cat "$HIVE_STUB_ADMIN";;
-  *"/usr/local/sbin/h2-admin open hive-work") exec cat "$HOME/other-url";;
-  *"/usr/local/sbin/h2-admin stop "*|*"/usr/local/sbin/h2-admin start "*)
+  *"/usr/local/sbin/hive-admin list --json") exec cat "$HIVE_STUB_ADMIN";;
+  *"/usr/local/sbin/hive-admin open hive-work") exec cat "$HOME/other-url";;
+  *"/usr/local/sbin/hive-admin stop "*|*"/usr/local/sbin/hive-admin start "*)
     for w in "$@"; do v=$u; u=$w; done; st=running; [ "$v" = stop ] && st=stopped
     echo "$v $u" >> "$HOME/power"
     sed -E "s/(\\"user\\":\\"$u\\"[^}]*\\"state\\":\\")[a-z]+/\\1$st/" "$HIVE_STUB_ADMIN" > "$HIVE_STUB_ADMIN.new" && mv "$HIVE_STUB_ADMIN.new" "$HIVE_STUB_ADMIN"; echo "$v $u"; exit 0;;
@@ -1377,7 +1377,7 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
       assert.ok(wseen.includes('/api/proof') && wseen.includes('/login'), 'it proved itself, then the app signed in: ' + wseen);
       assert.deepStrictEqual(kept().map(x => x.user), ['hive-work'], 'kept by its user');
       assert.ok(!/WORKKEY|login/.test(hivesJson()) && !/WORKKEY/.test(fs.readFileSync(path.join(userData, 'app.log'), 'utf8')), 'its key is in neither the list nor the log');
-      if (!win && !mac) assert.ok(fs.readFileSync(path.join(home, 'pkexec.log'), 'utf8').includes('h2-admin open hive-work'), 'through the admin prompt');
+      if (!win && !mac) assert.ok(fs.readFileSync(path.join(home, 'pkexec.log'), 'utf8').includes('hive-admin open hive-work'), 'through the admin prompt');
       await page.screenshot({ path: path.join(shots, '12c-open-other.png') });
       await menuClick(app, 'hives-manager');
       await page.click('#open-local-hive-work', { timeout: WAIT });
@@ -1438,7 +1438,7 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
     assert.ok((await rowText('hive-work')).includes('Stopped'), 'its row says Stopped again');
     assert.deepStrictEqual(power(), ['start hive-work', 'stop hive-work'], 'root\'s tool, for hive-work only');
     if (!win && !mac) {
-      assert.deepStrictEqual(pk().filter(l => /h2-admin (start|stop) /.test(l)), ['pkexec /usr/local/sbin/h2-admin start hive-work', 'pkexec /usr/local/sbin/h2-admin stop hive-work'], 'through the admin prompt');
+      assert.deepStrictEqual(pk().filter(l => /hive-admin (start|stop) /.test(l)), ['pkexec /usr/local/sbin/hive-admin start hive-work', 'pkexec /usr/local/sbin/hive-admin stop hive-work'], 'through the admin prompt');
       assert.strictEqual(await page.locator('#stop-' + me).count() + await page.locator('#start-' + me).count(), 0, "the Hive in this account isn't root's to stop");
     }
     console.log('ok stop start');
@@ -2082,6 +2082,55 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   console.log('ok gate expiry');
   console.log('ok gate forward');
   gf.close(); remote.close();
+
+  // Linux: the install line ran first and gave the Hive a user of its own; then the app goes in. Its launcher's address has no key
+  // and the Hive turns the app away, so the app says how to sign in: with the system's password box (root's tool gives the
+  // address), or with the one line and the address it prints. Once in, the next start asks nothing.
+  if (!win && !mac) {
+    let p2 = 0;
+    const s2 = http.createServer((req, res) => {
+      const inside = /hivekey=LINEKEY/.test(req.headers.cookie || ''), at = req.url.split('?')[0];
+      if (at === '/api/proof') return res.end(require('crypto').createHmac('sha256', 'LINEKEY').update(`proof:${p2}:${req.url.split('n=')[1]}`).digest('hex'));
+      if (at === '/in') { res.setHeader('set-cookie', 'hivekey=LINEKEY; Path=/; Max-Age=86400'); res.writeHead(302, { location: '/' }); return res.end(); }
+      if (at.startsWith('/api/')) { res.statusCode = inside ? 404 : 401; return res.end(); }
+      res.setHeader('content-type', 'text/html; charset=utf-8');
+      res.end(at === '/login' ? '<script>if (location.hash === "#LINEKEY") location.href = "/in";</script>' : inside ? '<title>line</title><h1 id="line">in</h1>' : '<title>Sign in</title><h1 id="secret">This Hive needs its secret</h1>');
+    });
+    await new Promise(r => s2.listen(0, '127.0.0.1', r)); p2 = s2.address().port;
+    const h2 = path.join(home, 'lineuser'), data = path.join(h2, '.local/share'), apps = path.join(data, 'applications');
+    fs.mkdirSync(apps, { recursive: true });
+    fs.writeFileSync(path.join(apps, 'hive.desktop'), `[Desktop Entry]\nType=Application\nName=Hive\nExec=${path.join(data, 'hive-launch.sh')}\n`);
+    fs.writeFileSync(path.join(data, 'hive-launch.sh'), `#!/bin/sh\nexec xdg-open http://localhost:${p2}/\n`);
+    fs.writeFileSync(path.join(h2, 'ports'), `hive-first ${p2}\n`);
+    fs.writeFileSync(path.join(h2, 'passwd'), `hive-first:x:1003:1003::/home/hive-first:/bin/bash\n`);
+    fs.writeFileSync(path.join(h2, 'other-url'), `http://127.0.0.1:${p2}/login#LINEKEY\n`);
+    const env2 = { HOME: h2, XDG_DATA_HOME: data, XDG_CONFIG_HOME: path.join(h2, '.config'), HIVE_APP_PORTS: path.join(h2, 'ports'), HIVE_APP_PASSWD: path.join(h2, 'passwd') };
+    const inHive = async () => { const o = `http://127.0.0.1:${p2}/`; for (let i = 0; ; i++) { if ((await showing(app)).some(u => u === o) && await app.evaluate(({ webContents }, u) => Promise.all(webContents.getAllWebContents().filter(c => c.getURL() === u).map(c => c.executeJavaScript('!!document.getElementById("line")'))).then(x => x.some(Boolean)), o)) return; assert.ok(i < 150, 'the Hive shows, signed in'); await new Promise(r => setTimeout(r, 100)); } };
+    const signIn = () => page.getByRole('button', { name: 'Sign in', exact: true }), why = t => page.waitForFunction(x => (document.getElementById('why') || {}).textContent.includes(x), t, { timeout: WAIT });
+    const sc = t => page.waitForFunction(x => document.getElementById('title').textContent === x, t, { timeout: WAIT });
+    const pk = fs.readFileSync(path.join(pkDir, 'pkexec'), 'utf8');
+    fs.writeFileSync(path.join(pkDir, 'pkexec'), '#!/bin/sh\nexit 126\n');
+    ({ app, page } = await start(env2));
+    await sc("Sign in to this computer's Hive");
+    assert.strictEqual(await page.locator('#page p.line').textContent(), 'sudo -iu hive-first hive web', 'the exact line, for that user');
+    await page.screenshot({ path: path.join(shots, '15-line-first.png') });
+    await signIn().click(); await why('password box was closed');
+    await page.fill('#key-address', `http://127.0.0.1:${p2}/`); await page.click('#key-go'); await why("isn't the address the line prints");
+    await page.fill('#key-address', `http://127.0.0.1:${p2 === 65535 ? 1 : p2 + 1}/login#LINEKEY`); await page.click('#key-go'); await why("isn't the address the line prints");
+    await page.fill('#key-address', `http://localhost:${p2}/login#LINEKEY`); await page.click('#key-go');
+    await inHive(); await app.close();
+    ({ app, page } = await start(env2)); await inHive(); await app.close();   // signed in already: nothing asked
+    const log2 = path.join(h2, '.config');
+    const files = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(x => x.isDirectory() ? files(path.join(d, x.name)) : [path.join(d, x.name)]);
+    assert.ok(files(log2).filter(x => /app\.log|hives\.json/.test(x)).every(x => !fs.readFileSync(x, 'utf8').includes('LINEKEY')), 'its key is in neither the list nor the log');
+    fs.rmSync(path.join(h2, '.config'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(pkDir, 'pkexec'), pk);
+    ({ app, page } = await start(env2));
+    await sc("Sign in to this computer's Hive"); await signIn().click(); await inHive();
+    assert.ok(fs.readFileSync(path.join(h2, 'pkexec.log'), 'utf8').includes('/usr/local/sbin/hive-admin open hive-first'), "through the system's password box");
+    await app.close(); s2.closeAllConnections(); s2.close();
+    console.log('ok the install line first');
+  }
 
   if (win) wipe();
   forgetHives();

@@ -546,7 +546,7 @@ function memText(b) {
   if (b < 1e9) return Math.max(1, Math.round(b / 1e6)) + ' MB';
   return (b / 1e9).toFixed(1).replace(/\.0$/, '') + ' GB';
 }
-// Linux: what a Hive's user slice holds now (the same file h2-admin reads; the cgroup tree is readable by anyone).
+// Linux: what a Hive's user slice holds now (the same file hive-admin reads; the cgroup tree is readable by anyone).
 // The Hive in this account shares the person's own slice, so it has no figure of its own.
 function cgroupMem(root, uid, read) {
   if (!Number.isInteger(uid) || uid < 0) return null;
@@ -556,14 +556,14 @@ function cgroupMem(root, uid, read) {
 // Root's tool in the Hive system (core's install.sh writes it): how the app asks it. Windows and the Mac reach root in
 // their Linux system with no prompt (wsl -u root; the VM's own user has sudo). On Linux root means the system's admin
 // prompt, so the list there is read without it (linuxHives) and only changes ask.
-const ADMIN_TOOL = '/usr/local/sbin/h2-admin';
+const ADMIN_TOOL = '/usr/local/sbin/hive-admin';   // its name in every public release (core's own tree calls it h2-admin)
 function adminCommand(platform, env, args) {
   if (platform === 'win32') return { file: 'wsl.exe', args: ['-d', 'Hive', '-u', 'root', '--exec', ADMIN_TOOL, ...args], env: { WSL_UTF8: '1' } };
   const home = env.HOME || '';
   if (platform === 'darwin') return { file: path.posix.join(home, '.hive', 'lima-dist', 'bin', 'limactl'), args: ['shell', '--workdir', '/', 'hive', 'sudo', ADMIN_TOOL, ...args], env: { LIMA_HOME: path.posix.join(home, '.hive', 'lima') } };
   return { file: 'pkexec', args: [ADMIN_TOOL, ...args] };
 }
-// Why `h2-admin stop|start USER` didn't: the admin prompt closed (pkexec 126/127), or what root's tool said, in words.
+// Why `hive-admin stop|start USER` didn't: the admin prompt closed (pkexec 126/127), or what root's tool said, in words.
 function powerWhy(verb, user, code, text) {
   if (code === 126 || code === 127) return 'Nothing changed: the admin prompt was closed.';
   const t = plain(String(text || ''));
@@ -573,7 +573,7 @@ function powerWhy(verb, user, code, text) {
 }
 // Linux, with no prompt: the port list (root writes it, anyone may read it) names each Hive with a user of its own and its
 // port, the passwd file gives its home, and own is the Hive installed in this account (~/hive), when there is one. In the
-// shape `h2-admin list --json` prints, so the same parser checks it; nothing here says whether a Hive runs (main asks its port).
+// shape `hive-admin list --json` prints, so the same parser checks it; nothing here says whether a Hive runs (main asks its port).
 function linuxHives(ports, passwd, own, herePort) {
   const homes = new Map(), uids = new Map();
   for (const l of String(passwd || '').split('\n')) { const w = l.split(':'); if (w.length >= 6) { homes.set(w[0], w[5]); if (/^\d+$/.test(w[2])) uids.set(w[0], Number(w[2])); } }
@@ -594,6 +594,13 @@ function linuxHives(ports, passwd, own, herePort) {
       update: { tag: null, newest: null, failed: [], error: null, checked: null } });
   }
   return r;
+}
+// Linux: the user of the Hive this app opens by its launcher's address (a user of its own), for the one question root's tool
+// answers with its sign-in and for the line the person can run instead. An install with no port list is the first one: hive.
+function launcherUser(ports, passwd, url) {
+  let port = null; try { port = Number(new URL(url).port) || null; } catch { }
+  const h = linuxHives(ports, passwd, null, port).hives.find(x => x.here);
+  return h ? h.user : 'hive';
 }
 // Where a local Hive's files are, as the person's own computer names them (DESIGN-many-hives.md, "Where a Hive's
 // projects live"): inside the Hive WSL system on Windows, its home on Linux. The Mac shares no folder with its VM, so
@@ -863,4 +870,4 @@ function keptRead(list) {
     .map(k => ({ id: k.id, to: k.to, hive: k.hive, thread: k.thread, text: k.text, held: k.held }));
 }
 
-module.exports = { REMIND_AFTER, setupState, setupRemind, REMIND_TITLE, REMIND_BODY, notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, noticeUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, wslListCommand, wslDistros, wslAsk, WSL_USERS, wslSaid, validWslHive, wslHiveCommand, oldHive, vmSshDown, installCommand, installStep, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { REMIND_AFTER, setupState, setupRemind, REMIND_TITLE, REMIND_BODY, notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, noticeUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, launcherUser, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, wslListCommand, wslDistros, wslAsk, WSL_USERS, wslSaid, validWslHive, wslHiveCommand, oldHive, vmSshDown, installCommand, installStep, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
