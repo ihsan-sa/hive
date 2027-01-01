@@ -45,9 +45,11 @@ case "$1" in
     case "$*" in *" hive web"*) [ -n "${FAKE_NOADDR:-}" ] || printf 'http://%s/login#sekret\r\n' "${FAKE_ADDR:-localhost:8077}" ;; esac
     [ -z "${FAKE_INSTALL_FAILS:-}" ] || case "$*" in *install.sh*) exit 1 ;; esac
     # The uninstall asks which Hives the VM holds, and may delete one.
-    case "$*" in *h2-installed*) printf '%s\r\n' ${FAKE_HIVES-hive} ;; esac
+    case "$*" in *hive-installed*) printf '%s\r\n' ${FAKE_HIVES-hive} ;; esac
     # root's pins file in the VM, read for the Hive id (signed from the start, step 2).
     case "$*" in *pins.json*) [ -z "${FAKE_HID:-}" ] || printf '{"hive": "%s", "keys": {}}\r\n' "$FAKE_HID" ;; esac
+    # The keeper's look for a notice: run its rule on a fake VM's folders.
+    case "$*" in *desktop-notice*) [ ! -e "$TLOG.mute" ] || exec /bin/sleep 90; for a in "$@"; do s=$a; done; printf '%s' "$s" | sed "s|/home/|$TLOG.nv/home/|g; s|/var/lib|$TLOG.nv|g" | sh ;; esac
     case "$*" in *userdel*) [ -z "${FAKE_DEL_FAILS:-}" ] || exit 1 ;; esac
     # The copy out at uninstall: run its script in a fake VM home.
     case "$*" in *"tar -cf"*) [ -z "${FAKE_COPY_FAILS:-}" ] || exit 1; for a in "$@"; do s=$a; done; mkdir -p "$TLOG.vm"; (cd "$TLOG.vm" && HOME="$TLOG.vm" bash -c "$s") ;; esac
@@ -281,6 +283,22 @@ kp; yes_if "keeper: the VM's process died, stopped for good and started" eval 'g
 rm -f "$T/mark.running" "$V/keep.tries"; : > "$T/mark.hang"; stub sleep '[ ! -e "$TLOG.holder" ] || { [ ! -e "$TLOG.once" ] || rm "$TLOG.holder"; : > "$TLOG.once"; }'; t0=$SECONDS; kp
 yes_if "keeper: the VM died during the keeper's own start, started again" eval '[ "$(grep -c " start --tty=false hive" "$T/mark")" = 2 ] && mark_has "stop -f hive" && [ "$(cat "$V/keep.tries")" = 2 ] && [ $((SECONDS - t0)) -lt 30 ]'; stub sleep 'exit 0'; rm -f "$T/mark.once" "$T/mark.holder"
 mv "$V/lima-dist" "$V/x"; rm -f "$T/mark.running" "$V/keep.tries"; kp; yes_if "keeper: no Lima here, nothing done" eval '[ ! -e "$V/keep.tries" ]'; mv "$V/x" "$V/lima-dist"
+# The notice on the Mac's screen. nt: 16 minutes later, one more look.
+stub osascript 'echo "osascript $*" >> "$TLOG"; cat "$TLOG.answer" 2>/dev/null'; stub pgrep '[ -e "$TLOG.app" ]'
+N="$T/mark.nv"; F="$N/home/hive/.hive/desktop-notice"; mkdir -p "${F%/*}"; : > "$T/mark.running"; echo 77 > "$T/mark.holder"; K="$V/notice.asked"
+nt() { [ ! -e "$K" ] || touch -t 202601010000 "$K"; kp; /bin/sleep 0.5; }
+shown() { mark_has 'osascript .*Your Hive needs you'; }; quiet() { mark_lacks osascript; }; looked() { mark_has desktop-notice; }
+rm -f "$K"; nt; yes_if "notice: nothing asked, nothing shown" eval 'looked && quiet'
+touch "$F"; kp; yes_if "  it looks only every 15 minutes" eval '! looked && quiet'
+: > "$T/mark.app"; nt; yes_if "  quiet while the desktop app is open" eval '! looked && quiet'; rm -f "$T/mark.app"
+echo 'button returned:Later, gave up:false' > "$T/mark.answer"
+nt; yes_if "notice: shown when the Hive asks" eval 'shown && mark_lacks "^open " && grep -q "notice on the screen, osascript 0" "$V/keep.log"'
+touch -t 203001010000 "$F"; nt; yes_if "  not twice in 20 hours" eval 'looked && quiet'
+touch -t 202601010000 "$N/hive-notice"; touch -t 202512310000 "$F"; nt; yes_if "  not again for what it was shown for" eval 'looked && quiet'
+touch "$F"; echo 'button returned:Open the Hive, gave up:false' > "$T/mark.answer"; nt; yes_if "  a day later again, and its button opens the Hive" eval 'shown && mark_has "^open .*Applications/Hive.app"'
+rm -f "$N/hive-notice"; : > "$V/vm-off"; nt; yes_if "  no look at a VM its owner stopped" eval '! looked && quiet'; rm -f "$V/vm-off"
+: > "$T/mark.mute"; t0=$SECONDS; nt; yes_if "  a VM that doesn't answer is given 30 seconds" eval 'looked && quiet && [ $((SECONDS - t0)) -lt 45 ]'; rm -f "$T/mark.mute"
+rm -rf "$N" "$T/mark.holder" "$T/mark.answer"; rm -f "$B/pgrep"
 # hive shell [NAME]: that Hive's login shell in the VM, through sudo -iu from the VM's own user; this command's Hive with no name.
 rm -f "$T/mark.args"; hv shell hive-work >/dev/null 2>&1
 yes_if "hive shell NAME: runs in the VM, for that Hive" sh -c "tail -1 '$T/mark.args' | grep -qx 'arg\[hive-work\]'"

@@ -31,14 +31,14 @@ jobs:
     - run: bash mac-keep-test.sh ${{ matrix.kind }}
     - if: always()
       run: tail -n 30 install.log; tail -n 25 "$HOME/.hive/keep.log" "$HOME/.hive/vm.log" "$HOME/.hive/lima/hive/ha.stderr.log" || true
-  notice-probe:
-    if: contains(github.event.head_commit.message, '[probe-notice]')
-    strategy: {fail-fast: false, matrix: {os: [macos-15-intel, macos-15, macos-14]}}
+  notice:
+    if: contains(github.event.head_commit.message, '[notice]')
+    strategy: {fail-fast: false, matrix: {os: [macos-15-intel, macos-15]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
     - uses: actions/checkout@v4
-    - run: bash mac-notice-probe.sh
+    - run: bash mac-notice-test.sh
     - uses: actions/upload-artifact@v4
       if: always()
-      with: {name: "shots-${{ matrix.os }}", path: shots}
+      with: {name: "notice-${{ matrix.os }}", path: shots}
