@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install the Hive on a Mac. One line:
-#   curl -fsSL https://hivelab.ca/install-mac.sh | sh
+#   curl -fsSL <THIS-SITE>/install-mac.sh | sh
 # The Hive needs Linux with systemd, so this makes a small Linux VM (Lima, on Apple's Virtualization framework) and runs the normal
 # Linux install inside it, as the Windows line does in WSL. The VM can't see your files: no folder of the Mac is shared with it.
 # Run it again to update. Everything lives in ~/.hive. It uses only what every Mac has: no sudo, Homebrew, Python, or Apple's developer
@@ -23,7 +23,7 @@ die() { echo "hive: $*" >&2; exit 1; }
 # An install that stops before Linux starts in the VM, or after it when the Hive gives no address, can be told to the Hive's makers, only with a yes: asked on the terminal, or HIVE_REPORT=1 where there's none (HIVE_REPORT=0 never asks). If it stops on Windows or a Mac before Linux starts, only the step and the error go, with no log.
 # It holds only the stage that stopped, a fixed label for it, the exit code, the version and the OS family and chip, and no log, names, folders or printed text: this script keeps no log and has no scrub, so it sends nothing it didn't write itself.
 # A stop inside the VM's own install is asked about by that install when it has a terminal, which the VM has not; then this asks, and sends the same fixed words. Wrong OS, an unknown option, sudo and the test-build gate are refusals, not failures: they offer nothing.
-REPORT_URL="${HIVE_SHARE_URL:-https://hive-reports.ihsan.cc/v1/report}"
+REPORT_URL="${HIVE_SHARE_URL:-<THIS-REPORTS>}"
 STOP=""; WHY=""
 # Why the VM didn't start, in Lima's own words: the last error or fatal lines of its log (JSON or key=value), at most two, cut short.
 # limactl itself says only "exiting, status=..."; the cause, such as "Virtualization is not available on this hardware", is in this file.
@@ -57,7 +57,7 @@ stop_report() {
 # A stop at one of these stages also asks the site once, as the Linux line does at its end: mac/failed-<stage> in the address and nothing
 # else (no id, no log, no answer read), with no question. HIVE_REPORT=0 sends nothing, nor does a run the desktop app started (it counts its
 # own). A stop inside the VM's install is told by that install. After web-address the VM's install has already told done, so that run shows twice.
-STEP_URL="${HIVE_STEP_URL:-https://hivelab.ca/install-step}"
+STEP_URL="${HIVE_STEP_URL:-<THIS-SITE>/install-step}"
 step_ping() {
   case "$STEP_URL" in http*) ;; *) return 0 ;; esac
   [ "${HIVE_REPORT:-}" != 0 ] && [ "${HIVE_FROM_APP:-}" != 1 ] && [ "$STOP" != vm-install ] || return 0
@@ -260,7 +260,7 @@ PL
 
 # What launchd runs. "login": start the VM. Without a word, every 2 minutes: start it again if it has stopped (a crash, or something killed it), as the loop does on Windows.
 # It leaves the VM alone after hive vm stop (vm-off), and looks twice, 20 seconds apart, so it never cuts into a restart by the install or hive web.
-# It also puts a notice on the Mac's screen when the Hive needs its owner.
+# It also repairs the page's way from the Mac into the VM, and puts a notice on the Mac's screen when the Hive needs its owner.
 keeper() {
   printf '#!/bin/sh\n# Starts the Hive VM at login, and again when it stops. Made by the Mac installer.\n'
   cat <<'K'
@@ -276,7 +276,55 @@ dead() {
 }
 # An empty answer is no VM at all (an install or uninstall under way), so that is left alone.
 down() { [ ! -e "$D/vm-off" ] || return 1; s=$("$L" list hive --format '{{.Status}}' 2>/dev/null); case "$s" in Stopped | Broken) ;; Running) dead ;; *) return 1 ;; esac; }
-# The Hive has no way to this screen, so this asks it every 15 minutes whether it needs its owner (starter.py desktop_notice touches ~/.hive/desktop-notice).
+# Run a script in the VM as root, its output in a file. seconds, file, script, its words.
+# A Mac has no timeout command. A VM that doesn't answer must not hold up the restart below.
+ask_vm() {
+  end=$(($(date +%s) + $1)); o=$2; shift 2
+  "$L" shell --workdir / hive sudo sh -c "$@" </dev/null > "$o" 2>/dev/null &
+  p=$!
+  while kill -0 "$p" 2>/dev/null; do [ "$(date +%s)" -lt "$end" ] || { pkill -P "$p"; kill "$p"; } 2>/dev/null; sleep 1; done
+  [ ! -f "$o" ] || { tr -d '\r' < "$o" > "$o.t"; mv "$o.t" "$o"; }
+}
+# After the Mac slept, Lima's forward of the Hive's port can be dead while the app in the VM is fine (4 of 9 pauses on a Mac runner), and it stays dead.
+# So when a Hive's page doesn't answer here but does in the VM: restart Lima's guest agent, which makes Lima forward again, then that Hive's app.
+# It never restarts the VM, which would cut off the agents' work. A try that didn't help is made again after half an hour, and after 3 tries once a day.
+shut() { q=""; for i in "$@"; do curl -s -o /dev/null -m 5 "http://127.0.0.1:$i/login" || q="$q $i"; done; [ -n "$q" ]; }
+open_soon() { j=0; while shut "$@"; do j=$((j + 1)); [ "$j" -lt "$tries" ] || return 1; sleep 2; done; }
+reach() {
+  P="$D/keep.ports"; R="$D/keep.reach"
+  [ "${s:-}" = Running ] || return 0
+  if [ -z "$(find "$P" -mmin -60 -size +0 2>/dev/null)" ]; then
+    ask_vm 30 "$P" 'cat /var/lib/hive/ports'
+    awk 'NF == 2 && $2 ~ /^[0-9]+$/ && $2 >= 8077 && $2 <= 8176 { print $2 }' "$P" > "$P.t"; mv "$P.t" "$P"
+  fi
+  # shellcheck disable=SC2046  # one word a port
+  shut $(cat "$P") || { rm -f "$R"; return 0; }
+  n=$(cat "$R" 2>/dev/null); case "$n" in "" | *[!0-9]*) n=0 ;; esac
+  m=30; [ "$n" -lt 3 ] || m=1440
+  [ -z "$(find "$R" -mmin -$m 2>/dev/null)" ] || return 0
+  # Right after a wake or a restart the page may only be late.
+  tries=10
+  # shellcheck disable=SC2086
+  ! open_soon $q || return 0
+  # shellcheck disable=SC2086
+  ask_vm 60 "$D/keep.asked" 'for i; do curl -s -o /dev/null -m 5 http://127.0.0.1:$i/login && echo $i; done' _ $q
+  w=$(grep -xE '[0-9]+' "$D/keep.asked" | tr '\n' ' '); rm -f "$D/keep.asked"
+  [ -n "$w" ] || return 0
+  echo $((n + 1)) > "$R"; how="restarting Lima's guest agent"
+  ask_vm 60 /dev/null 'systemctl restart lima-guestagent'
+  # shellcheck disable=SC2086
+  if ! open_soon $w; then
+    how="restarting the app"
+    # shellcheck disable=SC2086
+    ask_vm 60 /dev/null 'for i; do u=$(awk -v p=$i "\$2 == p { print \$1 }" /var/lib/hive/ports); [ -n "$u" ] && sudo -u "$u" XDG_RUNTIME_DIR=/run/user/$(id -u "$u") systemctl --user restart hive-dash; done' _ $w
+    tries=15
+    # shellcheck disable=SC2086
+    open_soon $w || how=""
+  fi
+  echo "$(date '+%Y-%m-%d %H:%M:%S') the page didn't answer on this Mac and did in the VM; ${how:+fixed by }${how:-not fixed}" >> "$D/keep.log"
+  [ -z "$how" ] || rm -f "$R"
+}
+# The Hive has no way to this screen, so this asks it every 15 minutes whether it needs its owner (starter.py desktop_notice touches ~/.h2/desktop-notice).
 # It reads no words from the Hive, only "due", shows the same fixed sentence, and at most one in 20 hours. With the desktop app open it stays quiet: that shows its own.
 # A dialog, because macOS drops a script's "display notification" without a word until someone allows it (seen on macOS 15). It doesn't take the keyboard.
 notice() {
@@ -284,11 +332,8 @@ notice() {
   [ "${s:-}" = Running ] && [ -z "$(find "$a" -mmin -15 2>/dev/null)" ] || return 0
   : > "$a"
   ! pgrep -x Hive >/dev/null 2>&1 || return 0
-  "$L" shell --workdir / hive sudo sh -c 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit; for f in /home/*/.hive/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; echo due; exit; done' </dev/null > "$a" 2>/dev/null &
-  # A Mac has no timeout command. A VM that doesn't answer must not hold up the restart above.
-  p=$!; end=$(($(date +%s) + 30))
-  while kill -0 "$p" 2>/dev/null; do [ "$(date +%s)" -lt "$end" ] || { pkill -P "$p"; kill "$p"; } 2>/dev/null; sleep 1; done
-  tr -d '\r' < "$a" | grep -qx due || return 0
+  ask_vm 30 "$a" 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit; for f in /home/*/.h2/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; echo due; exit; done'
+  grep -qx due "$a" || return 0
   # It stays up for 8 hours, so it runs on after this script.
   ( r=$(osascript -e 'display dialog "Your Hive needs you. Its agents may have stopped, often because the Claude sign-in ended." with title "Hive" buttons {"Later", "Open the Hive"} default button 2 giving up after 28800' 2>&1); c=$?
     echo "$(date '+%Y-%m-%d %H:%M:%S') notice on the screen, osascript $c: $r" >> "$D/keep.log"
@@ -297,7 +342,7 @@ notice() {
     for b in "$D"/bin/hive*; do exec "$b" open; done ) </dev/null >/dev/null 2>&1 &
 }
 # Tries are forgotten once it has stayed up for half an hour.
-down || { [ -z "$(find "$T" -mmin +30 2>/dev/null)" ] || rm -f "$T"; notice; exit 0; }
+down || { [ -z "$(find "$T" -mmin +30 2>/dev/null)" ] || rm -f "$T"; reach; notice; exit 0; }
 sleep 20
 down || exit 0
 n=$(cat "$T" 2>/dev/null); case "$n" in "" | *[!0-9]*) n=0 ;; esac
@@ -373,7 +418,7 @@ get_lima() {
 test_build() {
   why="the Mac version is a test build. People have run it on their own Macs, but we haven't tested it on one ourselves, so it may not work."
   ( : </dev/tty ) 2>/dev/null || die "$why There's no terminal to ask you on, and nothing changed. To install it anyway:
-  curl -fsSL https://hivelab.ca/install-mac.sh | HIVE_MAC_TEST=1 sh"
+  curl -fsSL <THIS-SITE>/install-mac.sh | HIVE_MAC_TEST=1 sh"
   printf 'hive: %s\nIt goes in a Linux VM of its own, in ~/.hive, and the VM cannot see your files.\nType yes to install it: ' "$why" >/dev/tty
   read -r a </dev/tty || a=""
   case "$a" in y | Y | yes | Yes | YES) ;; *) die "nothing changed" ;; esac
@@ -382,7 +427,7 @@ test_build() {
 main() {
   [ "${1:-}" != --print-yaml ] || { vm_yaml 4 4; exit 0; }
   [ $# = 0 ] || die "unknown option $1"
-  [ "$(uname -s)" = Darwin ] || die "this is the Mac installer. On Linux: curl -fsSL https://hivelab.ca/install.sh | sh"
+  [ "$(uname -s)" = Darwin ] || die "this is the Mac installer. On Linux: curl -fsSL <THIS-SITE>/install.sh | sh"
   [ "$(id -u)" != 0 ] || die "run this as yourself, not with sudo. It doesn't need sudo"
   major=$(sw_vers -productVersion | cut -d. -f1)
   case "$major" in "" | *[!0-9]*) die "couldn't read this Mac's macOS version" ;; esac
@@ -395,7 +440,7 @@ main() {
   case "$U" in "" | -* | root | *[!abcdefghijklmnopqrstuvwxyz0123456789_-]*) die "HIVE_USER must be a plain user name in small letters, other than root, not $U" ;; esac
   # Its command on the Mac: hive for the first, hive-NAME for the others.
   case "$U" in hive | hive-*) CMD=$U ;; *) CMD=hive-$U ;; esac
-  SITE="${HIVE_SITE:-https://hivelab.ca}"
+  SITE="${HIVE_SITE:-<THIS-SITE>}"
   D="$HOME/.hive"
   mkdir -p "$D/bin"
   : > "$D/.hive-mac"
@@ -433,7 +478,7 @@ main() {
   [ -z "$PIN" ] || echo "The newest release hasn't passed its Mac test yet, so this installs $PIN, the last one that did. Its auto-update moves it to the newest, and steps back if that fails to install."
   # The desktop app's public key (signed from the start, step 2), for root in the VM to pin; anything but a 65-byte key in base64url is dropped.
   KEY=${HIVE_APP_KEY:-}; [ ${#KEY} = 87 ] || KEY=""; case $KEY in *[!A-Za-z0-9_-]*) KEY="" ;; esac
-  "$L" shell --workdir / "$VM" sudo env HIVE_USER="$U" HIVE_INSIDE=1 HIVE_HOST=mac HIVE_REPORT="${HIVE_REPORT:-}" HIVE_SETUP_CHECKIN="${HIVE_SETUP_CHECKIN:-}" HIVE_BRANCH="${HIVE_BRANCH:-}" HIVE_TAG="$PIN" HIVE_VOICE="${HIVE_VOICE:-}" HIVE_APP_KEY="$KEY" SITE="$SITE" CROWDED="$CROWDED" sh -c \
+  "$L" shell --workdir / "$VM" sudo env HIVE_USER="$U" HIVE_INSIDE=1 HIVE_HOST=mac HIVE_REPORT="${HIVE_REPORT:-}" HIVE_SETUP_CHECKIN="${HIVE_SETUP_CHECKIN:-}" HIVE_BRANCH="${HIVE_BRANCH:-}" HIVE_TAG="$PIN" H2_VOICE="${H2_VOICE:-}" HIVE_APP_KEY="$KEY" SITE="$SITE" CROWDED="$CROWDED" sh -c \
     '[ -n "$HIVE_BRANCH" ] || unset HIVE_BRANCH; f=$(mktemp); code=$(curl -fsSL --retry 4 --retry-delay 10 --retry-max-time 300 -w "%{http_code}" -o "$f" "$SITE/install.sh") && [ -s "$f" ] || { c=$?; rm -f "$f"; [ "$code" != 429 ] || echo "hive: the download site $CROWDED" >&2; exit "$c"; }; sh "$f"' </dev/null \
     || die "the install in the VM failed. Run this line again to retry"
   # The Hive id root keeps in the VM's pins file, as its own line for the app to keep.

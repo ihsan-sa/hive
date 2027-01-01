@@ -52,11 +52,14 @@ case "$1" in
     case "$*" in *" hive web"*) [ -n "${FAKE_NOADDR:-}" ] || printf 'http://%s/login#sekret\r\n' "${FAKE_ADDR:-localhost:8077}" ;; esac
     [ -z "${FAKE_INSTALL_FAILS:-}" ] || case "$*" in *install.sh*) exit 1 ;; esac
     # The uninstall asks which Hives the VM holds, and may delete one.
-    case "$*" in *hive-installed*) printf '%s\r\n' ${FAKE_HIVES-hive} ;; esac
+    case "$*" in *h2-installed*) printf '%s\r\n' ${FAKE_HIVES-hive} ;; esac
     # root's pins file in the VM, read for the Hive id (signed from the start, step 2).
     case "$*" in *pins.json*) [ -z "${FAKE_HID:-}" ] || printf '{"hive": "%s", "keys": {}}\r\n' "$FAKE_HID" ;; esac
     # The keeper's look for a notice: run its rule on a fake VM's folders.
     case "$*" in *desktop-notice*) [ ! -e "$TLOG.mute" ] || exec /bin/sleep 90; for a in "$@"; do s=$a; done; printf '%s' "$s" | sed "s|/home/|$TLOG.nv/home/|g; s|/var/lib|$TLOG.nv|g" | sh ;; esac
+    # The keeper's look at the page: which ports there are, which answer in the VM, and the two repairs. TLOG.fix names the repair that works.
+    case "$*" in *"cat /var/lib/hive/ports"*) printf 'hive 8077\r\nhive-work 8078\r\nbad 22\r\n' ;; *"restart lima-guestagent"*) grep -qx agent "$TLOG.fix" 2>/dev/null && rm -f "$TLOG.shut" ;;
+      *"restart hive-dash"*) grep -qx app "$TLOG.fix" 2>/dev/null && rm -f "$TLOG.shut" ;; *"curl -s -o /dev/null -m 5 http"*) [ -e "$TLOG.vmshut" ] || echo 8077 ;; esac
     case "$*" in *userdel*) [ -z "${FAKE_DEL_FAILS:-}" ] || exit 1 ;; esac
     # The copy out at uninstall: run its script in a fake VM home.
     case "$*" in *"tar -cf"*) [ -z "${FAKE_COPY_FAILS:-}" ] || exit 1; for a in "$@"; do s=$a; done; mkdir -p "$TLOG.vm"; (cd "$TLOG.vm" && HOME="$TLOG.vm" bash -c "$s") ;; esac
@@ -69,6 +72,7 @@ o=; prev=; for a in "$@"; do [ "$prev" = -o ] && o=$a; prev=$a; done
 case "$*" in *mac-pin*) [ -n "${FAKE_PIN:-}" ] || exit 22; printf "%s\n" "$FAKE_PIN"; exit 0 ;; esac
 [ -z "${FAKE_BUSY:-}" ] || case "$*" in *github.com*) printf 429; exit 22 ;; esac
 case "$*" in *github.com*) [ -z "${FAKE_NONET:-}" ] || exit 22; cp "'"$T"'/lima.tgz" "$o"; cp "'"$T"'/sum" "$o.sum"; exit 0 ;; esac
+case "$*" in *127.0.0.1:8077/login*) [ ! -e "$TLOG.shut" ] || exit 7 ;; esac
 [ -z "${FAKE_NOANSWER:-}" ] || exit 7
 exit 0'
 # The hash the fake download should match: the one pinned for the chosen arch. shasum echoes it, unless FAKE_BADSUM.
@@ -289,10 +293,22 @@ kp; yes_if "keeper: the VM's process died, stopped for good and started" eval 'g
 # The VM dies while the keeper's own start still waits for it: the disk is open at the first look and not at the second.
 rm -f "$T/mark.running" "$V/keep.tries"; : > "$T/mark.hang"; stub sleep '[ ! -e "$TLOG.holder" ] || { [ ! -e "$TLOG.once" ] || rm "$TLOG.holder"; : > "$TLOG.once"; }'; t0=$SECONDS; kp
 yes_if "keeper: the VM died during the keeper's own start, started again" eval '[ "$(grep -c " start --tty=false hive" "$T/mark")" = 2 ] && mark_has "stop -f hive" && [ "$(cat "$V/keep.tries")" = 2 ] && [ $((SECONDS - t0)) -lt 30 ]'; stub sleep 'exit 0'; rm -f "$T/mark.once" "$T/mark.holder"
+# The VM is fine and the page doesn't answer on the Mac (Lima's forward died in a sleep). ka: one more look, half an hour later.
+ka() { [ ! -e "$V/keep.reach" ] || touch -t "$(date -d '-31 min' +%Y%m%d%H%M 2>/dev/null || date -v-31M +%Y%m%d%H%M)" "$V/keep.reach"; kp; }
+ag='restart lima-guestagent'; ap='restart hive-dash'; : > "$T/mark.running"; echo 77 > "$T/mark.holder"; rm -f "$V/keep.log" "$V/keep.ports"
+kp; yes_if "page: it answers, nothing repaired" eval 'mark_lacks "$ag" && [ "$(tr "\n" " " < "$V/keep.ports")" = "8077 8078 " ] && mark_has "127.0.0.1:8078/login"'
+: > "$T/mark.shut"; echo agent > "$T/mark.fix"; kp; yes_if "page: dead here and fine in the VM, the guest agent's restart repairs it" eval 'mark_has "$ag" && mark_lacks "$ap" && grep -q "fixed by restarting Lima.s guest agent" "$V/keep.log" && [ ! -e "$V/keep.reach" ]'
+: > "$T/mark.shut"; echo app > "$T/mark.fix"; kp; yes_if "  or else the app's restart, in that Hive only" eval 'mark_has "$ap.* _ 8077$" && grep -q "fixed by restarting the app" "$V/keep.log"'
+: > "$T/mark.shut"; : > "$T/mark.vmshut"; kp; yes_if "page: dead in the VM too, left to the VM" eval 'mark_lacks "$ag" && [ ! -e "$V/keep.reach" ]'; rm -f "$T/mark.vmshut"
+echo none > "$T/mark.fix"; kp; yes_if "page: no repair helps, said so, and the VM is never restarted" eval 'mark_has "$ap" && mark_lacks " st[ao][a-z]* .*hive$" && tail -n 1 "$V/keep.log" | grep -q "not fixed"'
+kp; yes_if "  not tried again at once" mark_lacks "$ag"
+ka; ka; yes_if "  tried again half an hour later" eval 'mark_has "$ag" && [ "$(cat "$V/keep.reach")" = 3 ]'
+ka; yes_if "  and after 3 tries once a day" mark_lacks "$ag"
+rm -f "$T/mark.shut" "$T/mark.fix"; kp; yes_if "  the tries are forgotten once it answers" test ! -e "$V/keep.reach"; rm -f "$T/mark.holder"
 mv "$V/lima-dist" "$V/x"; rm -f "$T/mark.running" "$V/keep.tries"; kp; yes_if "keeper: no Lima here, nothing done" eval '[ ! -e "$V/keep.tries" ]'; mv "$V/x" "$V/lima-dist"
 # The notice on the Mac's screen. nt: 16 minutes later, one more look.
 stub osascript 'echo "osascript $*" >> "$TLOG"; cat "$TLOG.answer" 2>/dev/null'; stub pgrep '[ -e "$TLOG.app" ]'
-N="$T/mark.nv"; F="$N/home/hive/.hive/desktop-notice"; mkdir -p "${F%/*}"; : > "$T/mark.running"; echo 77 > "$T/mark.holder"; K="$V/notice.asked"
+N="$T/mark.nv"; F="$N/home/hive/.h2/desktop-notice"; mkdir -p "${F%/*}"; : > "$T/mark.running"; echo 77 > "$T/mark.holder"; K="$V/notice.asked"
 nt() { [ ! -e "$K" ] || touch -t 202601010000 "$K"; kp; /bin/sleep 0.5; }
 shown() { mark_has 'osascript .*Your Hive needs you'; }; quiet() { mark_lacks osascript; }; looked() { mark_has desktop-notice; }
 rm -f "$K"; nt; yes_if "notice: nothing asked, nothing shown" eval 'looked && quiet'

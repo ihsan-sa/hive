@@ -1,6 +1,6 @@
 #!/bin/sh
 # For someone with a Mac: does the Hive really work here? One line, about 20 minutes:
-#   curl -fsSL https://hivelab.ca/mac-check.sh -o mac-check.sh && sh mac-check.sh
+#   curl -fsSL <THIS-SITE>/mac-check.sh -o mac-check.sh && sh mac-check.sh
 # It installs the Hive if it isn't there, checks it, asks you to do three things, and writes a report you send back.
 # The report has versions, memory and results. It has no address, secret, user name or file of yours.
 # HIVE_CHECK_AUTO=1 is for a Mac runner with no person: nothing is asked, and sleep is only a pause of the VM.
@@ -11,7 +11,7 @@
 # After the check, to test uninstall: run the uninstall line it prints, then: sh mac-check.sh --after-uninstall
 set -u
 
-SITE="${HIVE_SITE:-https://hivelab.ca}"
+SITE="${HIVE_SITE:-<THIS-SITE>}"
 R="$HOME/hive-mac-report.txt"
 L="$HOME/.hive/lima-dist/bin/limactl"
 export LIMA_HOME="$HOME/.hive/lima"
@@ -59,6 +59,12 @@ recover_forward() {
   recovered=
   if [ "$(as_hive 'systemctl --user is-active hive-dash' | tr -d '\r')" = active ]; then say "      the app is active in the VM but this Mac's port is dead"
   else say "      the app is not active in the VM and this Mac's port is dead"; fi
+  # The Hive's own keeper looks every 2 minutes and repairs this. Run its look now, so the report says whether it can.
+  if [ -x "$HOME/.hive/hive-keep" ]; then
+    rm -f "$HOME/.hive/keep.reach"; "$HOME/.hive/hive-keep" </dev/null >/dev/null 2>&1
+    say "      the keeper: $(grep "the page didn't answer" "$HOME/.hive/keep.log" 2>/dev/null | tail -n 1 | cut -c1-160)"
+    if answers_soon 10; then recovered="the Hive's own keeper"; return 0; fi
+  fi
   say "      starting Lima's guest agent (the fault may have stopped it), then restarting the app"
   vm sudo -n sh -c 'systemctl unmask lima-guestagent; systemctl start lima-guestagent' >/dev/null 2>&1
   # The agent start alone may bring the forward back: give it a short time before the app restart, so the report names the step that did it.
