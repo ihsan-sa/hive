@@ -93,6 +93,7 @@
   section.opt h2 { font-size: 18px; margin: 0; font-weight: 650; }
   section.opt p { font-size: 15px; margin: 6px 0; }
   section.opt button { margin-top: 10px; }
+  section.opt p.line { font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; user-select: text; overflow-wrap: anywhere; padding: 8px 10px; border: 1px solid var(--bd); border-radius: 8px; background: var(--prebg); }
   .row .foot { font-size: 14px; color: var(--small); align-self: center; }
   @keyframes s { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
@@ -160,7 +161,7 @@ function choice(p) {
     card('elsewhere', "Connect to a Hive somewhere else", false, ["One that runs on another computer or a server. You need its address, like hive.example.com. Nothing is installed here."], "Connect to a Hive…", "", () => hive.connectScreen()));
   const here = d.querySelector('section'); here.insertBefore(checkinBox(), here.querySelector('button'));
   const top = document.createElement('div'); top.id = 'found'; top.setAttribute('aria-live', 'polite'); d.prepend(top);
-  if (p.found) addFound(p.found, d);
+  if (p.found) addFound(p.found, d); else if (p.oldWsl) addOldWsl(p.oldWsl, d);
   if (p.old) addOld(p.old, d);
   return d;
 }
@@ -168,12 +169,25 @@ function choice(p) {
 // screen shows, so its card goes on top of the other two without redrawing them (the ticked box and the focus stay).
 function addFound(distro, d = document) {
   const top = d.querySelector('#found');
-  if (!top || top.firstChild) return;
-  const here = d.querySelector('section.opt.def');
+  if (!top || top.querySelector('#already')) return;
+  hereSecond('Set up another Hive on this computer', `This one would be separate from the one in ${distro}.`, d);
+  top.replaceChildren(card('already', 'You already have a Hive here', true, [`It's in ${distro}, on this computer. Nothing needs installing.`], 'Open it', 'main', () => hive.openFound()));
+}
+// Install is no longer the first choice: another card goes above it, and it says how it stands to what is here.
+function hereSecond(heading, text, d) {
+  const here = d.querySelector('#here').parentNode, had = here.querySelector('#beside'), e = had || document.createElement('p');
   here.classList.remove('def'); here.querySelector('button').className = '';
-  here.querySelector('h2').textContent = 'Set up another Hive on this computer';
-  here.querySelector('p').before(Object.assign(document.createElement('p'), { textContent: `This one would be separate from the one in ${distro}.` }));
-  const c = card('already', 'You already have a Hive here', true, [`It's in ${distro}, on this computer. Nothing needs installing.`], 'Open it', 'main', () => hive.openFound());
+  here.querySelector('h2').textContent = heading; e.id = 'beside'; e.textContent = text;
+  if (!had) here.querySelector('p').before(e);
+}
+// Windows: an old Hive (v0.x) in a Linux system of the person's own. Install here would start an empty one beside it; the install
+// line, run in that system, asks first and then brings its things across (core dist/get.sh).
+function addOldWsl(distro, d = document) {
+  const top = d.querySelector('#found'), line = 'curl -fsSL https://hivelab.ca/install.sh | sh';
+  if (!top || top.firstChild) return;
+  hereSecond('Or start with an empty Hive', `The old one in ${distro} stays as it is, and nothing is copied from it.`, d);
+  const c = card('old-wsl', `Move your old Hive (v0.x) from ${distro}`, true, [`Open ${distro} from the Start menu and paste this line. It asks you first, then puts the new Hive there and copies your projects, notes, goals and chats.`, line, 'Sign-ins and keys are not copied. The old folder stays as your backup. When the line is done, come back to this window and press Open it.'], 'Copy the line', 'main', e => { hive.copyText(line); e.target.textContent = 'Copied'; });
+  const l = c.querySelectorAll('p')[1]; l.className = 'line';
   top.append(c);
 }
 // Windows: an old Hive (v0.x) is on this PC (main.js lookForOld). What Install does to it, as the installer itself says before it asks.
@@ -405,6 +419,7 @@ if (hive.rosetta) {   // the Intel app on an Apple chip Mac
 }
 hive.on('state', show);
 hive.on('found', distro => addFound(String(distro)));
+hive.on('old-wsl', distro => addOldWsl(String(distro)));
 hive.on('old', o => { if (o) addOld(o); });
 // The rail: tiles built as elements, the names set as text (a server's name is never markup).
 const BARS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';

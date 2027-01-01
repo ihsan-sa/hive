@@ -109,7 +109,9 @@ const wslHere = () => process.platform === 'win32' || (process.env.HIVE_APP_TEST
 const inWsl = () => (localCommand() || {}).distro || '';
 // With the first screen up on Windows: is there a Hive in one of the person's own Linux systems? The screen doesn't wait for it;
 // a found one is offered there, and opened only when they press Open. Asking starts that Linux system for a moment.
-let wslFound = null, wslLooking = false;
+// oldWsl: none found, but an old one (v0.x) is in this Linux system; the screen gives the line that moves it, and a look again
+// when the person comes back to the window finds the new one.
+let wslFound = null, wslLooking = false, oldWsl = '';
 // ... and is an old Hive (v0.x) on this PC, which Install would replace? Its line goes in the Install card when the answer is in.
 let oldFound = null;
 async function lookForOld() {
@@ -127,18 +129,24 @@ async function lookInWsl() {
   try {
     const f = process.env.HIVE_APP_TEST === '1' && process.env.HIVE_APP_LXSS;
     const names = lib.wslDistros(f ? fs.readFileSync(f, 'utf8') : (await run(lib.wslListCommand(process.env), null, 10000)).text);
+    let old = '';
     for (const distro of names) {
       if (localCommand() || busy) return;   // an install started meanwhile
       const a = await run(lib.wslAsk(distro), null, 60000);
       let user = null;
       if (lib.wslSaid(a.text, 'hive-own')) user = '';
-      else if (lib.wslSaid(a.text, 'hive-user') && lib.wslSaid((await run(lib.wslAsk(distro, true), null, 60000)).text, 'hive-installed')) user = 'hive';
-      if (user === null) continue;
-      wslFound = { distro, user };
-      log('a Hive is already in ' + distro + (user ? ', with its own user' : ', in the account there'));
+      else for (const u of lib.WSL_USERS) {
+        if (lib.wslSaid(a.text, 'hive-user-' + u) && lib.wslSaid((await run(lib.wslAsk(distro, u), null, 60000)).text, 'hive-installed')) { user = u; break; }
+      }
+      if (user === null) { if (!old && lib.wslSaid(a.text, 'hive-old')) old = distro; continue; }
+      wslFound = { distro, user }; oldWsl = '';
+      log('a Hive is already in ' + distro + (user ? ', with its own user ' + user : ', in the account there'));
       sendLocal('found', distro);
       return;
     }
+    if (localCommand() || busy) return;
+    if (old && old !== oldWsl) { log('an old Hive (v0.x) is in ' + old); sendLocal('old-wsl', old); }
+    oldWsl = old;
     if (names.length) log('no Hive in the ' + names.length + ' Linux systems here');
   } catch (e) { log('looking for a Hive in WSL: ' + e.message); } finally { wslLooking = false; }
 }
@@ -175,7 +183,7 @@ function display(W) {
   }
   bw.setTitle('Hive');
   if (W.aside) return;
-  if (h === local) render(W, localState[0], { note: localState[1], step: stepNow, found: inWsl() || wslFound && wslFound.distro || '', old: oldFound });
+  if (h === local) render(W, localState[0], { note: localState[1], step: stepNow, found: inWsl() || wslFound && wslFound.distro || '', old: oldFound, oldWsl });
   else if (h.signin) render(W, 'signin', { name: h.name, host: hostOf(h.saved.url), waiting: !!h.gateRun, again: !h.fresh, why: h.why || '' });
   else if (h.kind === 'other' && !h.down) render(W, 'starting', { name: h.name, mac: process.platform === 'darwin' });
   else render(W, 'cantreach', { name: h.name, host: placeOf(h), why: h.why || '' });
@@ -628,7 +636,7 @@ function create(h, rect, at) {
   bw.on('resize', later); bw.on('move', later);
   for (const ev of ['resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) bw.on(ev, () => layout(W));
   bw.on('page-title-updated', e => e.preventDefault());   // the title is the Hive's (display sets it)
-  bw.on('focus', () => { last = W; menu(); devSoon(); inboxSoon(); });
+  bw.on('focus', () => { if (oldWsl && localState[0] === 'welcome') lookInWsl(); last = W; menu(); devSoon(); inboxSoon(); });
   bw.on('close', () => { clearTimeout(W.tick); if (!quitting) saveAll(all().length > 1 ? W : null); });
   bw.on('closed', () => {
     for (const id of [...W.views.keys()]) closeView(W, id);

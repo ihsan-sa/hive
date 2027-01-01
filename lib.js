@@ -49,10 +49,15 @@ function openCommand(platform, env, exists = fs.existsSync, read = p => fs.readF
     };
   }
   // Linux, installed earlier under a user of its own: that account can't be asked without sudo, but its launcher holds the address.
-  const desk = path.posix.join(env.XDG_DATA_HOME || path.posix.join(home, '.local', 'share'), 'applications', 'hive.desktop');
+  // The menu entry names it itself (older installs) or starts hive-launch.sh beside it, which does (core dist/get.sh, launcher).
+  const data = env.XDG_DATA_HOME || path.posix.join(home, '.local', 'share'), desk = path.posix.join(data, 'applications', 'hive.desktop'), launch = path.posix.join(data, 'hive-launch.sh');
   if (exists(desk)) {
     let m = null;
-    try { m = /^Exec=xdg-open (http:\/\/localhost:\d+\/)\s*$/m.exec(read(desk)); } catch { }
+    try {
+      const said = read(desk);
+      m = /^Exec=xdg-open (http:\/\/localhost:\d+\/)\s*$/m.exec(said);
+      if (!m && said.split(/\r?\n/).includes('Exec=' + launch)) m = /^exec xdg-open (http:\/\/localhost:\d+\/)\s*$/m.exec(read(launch));
+    } catch { }
     if (m) return { url: m[1] };
   }
   return null;
@@ -68,13 +73,19 @@ function wslDistros(text) {
   const names = [...String(text).matchAll(/^\s*DistributionName\s+REG_SZ\s+(.*?)\s*$/gm)].map(m => m[1]);
   return [...new Set(names)].filter(n => WSL_DISTRO.test(n) && !/^(hive$|docker-desktop|rancher-desktop|podman-)/i.test(n)).slice(0, 8);
 }
-const WSL_ASK = '[ -e $HOME/hive/.hive-installed ] && [ -x $HOME/hive/.local/bin/hive ] && echo hive-own; id hive >/dev/null 2>&1 && echo hive-user; exit 0';
+// The accounts the install line makes for a Hive: hive, or the next free one when that is somebody's (core dist/get.sh, other_account).
+const WSL_USERS = ['hive', 'myhive', 'myhive-b', 'myhive-c'];
+// hive-old: the old Hive (v0.x), by the installer's own marks (get.sh, OLD_PROBE): its program, or its folder when that hasn't been copied yet.
+const WSL_ASK = '[ -e $HOME/hive/.hive-installed ] && [ -x $HOME/hive/.local/bin/hive ] && echo hive-own; '
+  + `for u in ${WSL_USERS.join(' ')}; do id $u >/dev/null 2>&1 && echo hive-user-$u; done; `
+  + 'for b in hive hive-v0; do [ ! -L $HOME/.local/bin/$b ] && grep -aqs hive-standalone-build $HOME/.local/bin/$b && echo hive-old; done; '
+  + 'for r in $HOME/hive $HOME/hive-old-*; do [ ! -e $r/.hive-installed ] && [ ! -e $r/.hive-account ] && ! grep -qsx done $r/.hive/v2-import && { [ -e $r/.hive/events.jsonl ] || [ -e $r/.hive/config.json ]; } && echo hive-old; done; exit 0';
 const WSL_ASK_USER = '[ -e $HOME/.hive-installed ] && echo hive-installed; exit 0';
-const wslAsk = (distro, user) => ({ file: 'wsl.exe', args: ['-d', distro, ...(user ? ['-u', 'hive'] : []), '--exec', 'sh', '-c', user ? WSL_ASK_USER : WSL_ASK], env: { WSL_UTF8: '1' } });
+const wslAsk = (distro, user) => ({ file: 'wsl.exe', args: ['-d', distro, ...(user ? ['-u', user] : []), '--exec', 'sh', '-c', user ? WSL_ASK_USER : WSL_ASK], env: { WSL_UTF8: '1' } });
 // What a question's answer says, by whole lines: a login message or a warning around them says nothing.
 const wslSaid = (text, word) => String(text).split(/\r?\n/).some(l => l.trim() === word);
-// user '': the Hive in the person's own account there (~/hive); 'hive': one with a user of its own.
-const validWslHive = w => !!w && typeof w === 'object' && typeof w.distro === 'string' && WSL_DISTRO.test(w.distro) && !/^hive$/i.test(w.distro) && (w.user === '' || w.user === 'hive');
+// user '': the Hive in the person's own account there (~/hive); one of WSL_USERS: one with a user of its own.
+const validWslHive = w => !!w && typeof w === 'object' && typeof w.distro === 'string' && WSL_DISTRO.test(w.distro) && !/^hive$/i.test(w.distro) && (w.user === '' || WSL_USERS.includes(w.user));
 // The same surroundings the installer gives that Hive's commands (its in_hive), as for a Linux account's own Hive above.
 const WSL_OPEN_OWN = 'H=$HOME/hive; PATH=$H/.local/bin:$PATH; HOME=$H; : ${XDG_RUNTIME_DIR:=/run/user/$(id -u)}; export HOME PATH XDG_RUNTIME_DIR; unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME CLAUDE_CONFIG_DIR; cd; exec hive open --print';
 function wslHiveCommand(env, w) {
@@ -852,4 +863,4 @@ function keptRead(list) {
     .map(k => ({ id: k.id, to: k.to, hive: k.hive, thread: k.thread, text: k.text, held: k.held }));
 }
 
-module.exports = { REMIND_AFTER, setupState, setupRemind, REMIND_TITLE, REMIND_BODY, notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, noticeUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, wslListCommand, wslDistros, wslAsk, wslSaid, validWslHive, wslHiveCommand, oldHive, vmSshDown, installCommand, installStep, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { REMIND_AFTER, setupState, setupRemind, REMIND_TITLE, REMIND_BODY, notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, noticeUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, wslListCommand, wslDistros, wslAsk, WSL_USERS, wslSaid, validWslHive, wslHiveCommand, oldHive, vmSshDown, installCommand, installStep, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

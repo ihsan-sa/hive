@@ -332,6 +332,7 @@ class P { static int Main(string[] a) {
   if (a.Length > 1 && a[0] == "-d" && a[1].StartsWith("Ubuntu")) {   // a Linux system of the person's own: the Hive in it is ~/ubuntu, its address in ~/ubuntu/url
     string own = Path.Combine(Environment.GetEnvironmentVariable("HOME"), "ubuntu"), said = string.Join(" ", a);
     File.AppendAllText(Path.Combine(Environment.GetEnvironmentVariable("HOME"), "wsl.log"), said + "\\n");
+    if (a[1] == "Ubuntu" && said.Contains("hive-own") && File.Exists(Path.Combine(own, ".local", "bin", "hive"))) Console.WriteLine("hive-old");
     if (a[1] != "Ubuntu" || !File.Exists(Path.Combine(own, "url"))) return 0;
     if (said.Contains("hive-own")) Console.WriteLine("hive-own"); else if (said.Contains("open --print")) Console.Write(File.ReadAllText(Path.Combine(own, "url")));
     return 0; }
@@ -1892,6 +1893,30 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
     assert.ok((await page.locator('section.opt.def h2').textContent()).startsWith('Set up a Hive on this computer'));
     await app.close();   // the first screen went by being closed
     await firstWait(f0);
+    // Ubuntu has an old one (v0.x): the first card gives the line that moves it, and Install says it starts an empty one.
+    fs.mkdirSync(path.join(own, '.local', 'bin'), { recursive: true }); fs.writeFileSync(path.join(own, '.local', 'bin', 'hive'), 'ELF hive-standalone-build');
+    l0 = fs.readFileSync(path.join(userData, 'app.log'), 'utf8').length;
+    ({ app, page } = await start({ HIVE_APP_LXSS: lxss }));
+    await welcome(); await page.locator('#old-wsl').waitFor();
+    assert.strictEqual(await page.locator('section.opt.def h2').textContent(), 'Move your old Hive (v0.x) from Ubuntu');
+    assert.ok((await page.locator('#beside').textContent()).includes('nothing is copied from it'));
+    await page.screenshot({ path: path.join(shots, '1e-old-wsl.png') });
+    await page.getByRole('button', { name: 'Copy the line' }).click();
+    for (let i = 0; i < 50 && !(await app.evaluate(({ clipboard }) => clipboard.readText())).startsWith('curl'); i++) await new Promise(r => setTimeout(r, 100));
+    assert.strictEqual(await app.evaluate(({ clipboard }) => clipboard.readText()), 'curl -fsSL https://hivelab.ca/install.sh | sh');
+    // The line has run there, and the person comes back to the window: it finds the new one, with no restart of the app.
+    fs.rmSync(path.join(own, '.local'), { recursive: true });
+    fs.mkdirSync(path.join(own, 'hive', '.local', 'bin'), { recursive: true }); fs.writeFileSync(path.join(own, 'hive', '.hive-installed'), '');
+    fs.writeFileSync(path.join(own, 'hive', '.local', 'bin', 'hive'), '#!/bin/sh\n', { mode: 0o755 }); fs.writeFileSync(path.join(own, 'url'), '');
+    assert.strictEqual(await page.locator('#already').count(), 0);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].emit('focus'));
+    await page.locator('#already').waitFor();
+    assert.strictEqual(await page.locator('#old-wsl').count(), 0, 'its card takes the place of the old one');
+    assert.strictEqual(await page.locator('section.opt.def').count(), 1);
+    await page.screenshot({ path: path.join(shots, '1f-old-wsl-moved.png') });
+    { const f = firstAsked.length; await app.close(); await firstWait(f); }
+    fs.rmSync(path.join(own, 'hive'), { recursive: true }); fs.rmSync(path.join(own, 'url'));
+    console.log('ok an old Hive in the own WSL');
     // Now Ubuntu has one.
     fs.mkdirSync(path.join(own, 'hive', '.local', 'bin'), { recursive: true }); fs.writeFileSync(path.join(own, 'hive', '.hive-installed'), '');
     fs.writeFileSync(path.join(own, 'url'), `http://localhost:${port}/login#SECRETKEY\n`);

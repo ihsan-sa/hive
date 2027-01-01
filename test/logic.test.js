@@ -162,6 +162,13 @@ t('linux: own user, by its launcher', () => {
   assert.deepStrictEqual(lib.openCommand('linux', { HOME: '/home/a' }, has(d), () => '[Desktop Entry]\nExec=xdg-open http://localhost:8077/\nIcon=hive\n'), { url: 'http://localhost:8077/' });
   assert.strictEqual(lib.openCommand('linux', { HOME: '/home/a' }, has(d), () => 'Exec=xdg-open http://evil.example/\n'), null);
   assert.strictEqual(lib.openCommand('linux', { HOME: '/home/a' }, has(d), () => 'Exec=/home/a/.local/bin/hive open\n'), null);
+  // Since core d19fc16f the entry starts a script beside it, which opens this app when it is installed: the address is in the script.
+  const l = '/home/a/.local/share/hive-launch.sh', sh = x => `#!/bin/sh\n# made by the Hive install\nfor a in /opt/Hive/hive-app /usr/bin/hive-app; do [ -x "$a" ] && exec "$a"; done\nexec ${x}\n`;
+  const ask = (entry, script) => lib.openCommand('linux', { HOME: '/home/a' }, has(d), f => f === d ? `[Desktop Entry]\nExec=${entry}\nIcon=hive\n` : f === l ? script : assert.fail('read ' + f));
+  assert.deepStrictEqual(ask(l, sh('xdg-open http://localhost:8078/')), { url: 'http://localhost:8078/' });
+  assert.strictEqual(ask(l, sh('xdg-open http://evil.example/')), null);
+  assert.strictEqual(ask(l, sh('/home/a/.local/bin/hive open')), null);
+  assert.strictEqual(ask('/tmp/hive-launch.sh', sh('xdg-open http://localhost:8078/')), null, 'only the script the installer wrote');
 });
 t('install commands', () => {
   const w = lib.installCommand('win32', { windir: 'C:\\Windows' }, false);
@@ -358,7 +365,7 @@ t('right-click menu: link, box, selection', () => {
   const reg = ['', 'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss\\{1}', ...['Ubuntu', 'Hive', 'docker-desktop', 'docker-desktop-data', 'Ubuntu-24.04', 'Ubuntu', 'my distro', '-u', 'a&calc'].map(n => '    DistributionName    REG_SZ    ' + n), '', 'End of search: 9 match(es) found.'].join('\r\n');
   assert.deepStrictEqual(lib.wslDistros(reg), ['Ubuntu', 'Ubuntu-24.04'], "the app's own Hive system, Docker's and odd names are left out");
   assert.deepStrictEqual(lib.wslDistros('ERROR: The system was unable to find the specified registry key or value.\r\n'), []);
-  for (const a of [lib.wslAsk('Ubuntu'), lib.wslAsk('Ubuntu', true), lib.wslHiveCommand(env, { distro: 'Ubuntu', user: '' }), lib.wslHiveCommand(env, { distro: 'Ubuntu', user: 'hive' })])
+  for (const a of [lib.wslAsk('Ubuntu'), lib.wslAsk('Ubuntu', 'myhive'), lib.wslHiveCommand(env, { distro: 'Ubuntu', user: '' }), lib.wslHiveCommand(env, { distro: 'Ubuntu', user: 'hive' })])
     assert.ok(a.file === 'wsl.exe' && a.args[1] === 'Ubuntu' && !/["'\\]/.test(a.args.join(' ')), 'no quotes for wsl.exe to split: ' + a.args.join(' '));
   assert.ok(lib.wslSaid('Welcome\r\nhive-own\r\n', 'hive-own') && !lib.wslSaid('no hive-own here', 'hive-own'));
   for (const w of [null, {}, 'Ubuntu', { distro: 'Hive', user: '' }, { distro: '-u', user: '' }, { distro: 'Ubuntu', user: 'root' }, { distro: 'Ubuntu' }]) assert.strictEqual(lib.wslHiveCommand(env, w), null, JSON.stringify(w));
@@ -366,6 +373,11 @@ t('right-click menu: link, box, selection', () => {
   assert.deepStrictEqual(c.args.slice(0, 4), ['-d', 'Ubuntu', '-u', 'hive']); assert.strictEqual(c.distro, 'Ubuntu');
   assert.deepStrictEqual(c.keep.args.slice(0, 7), ['-d', 'Ubuntu', '-u', 'hive', '--exec', 'sh', '-c']);
   assert.ok(!/["\\]/.test(c.keep.args.join(' ')), 'no quotes for wsl.exe to split');
+  for (const user of lib.WSL_USERS) assert.deepStrictEqual(lib.wslHiveCommand(env, { distro: 'Ubuntu', user }).args.slice(0, 4), ['-d', 'Ubuntu', '-u', user]);
+  {   // the same account names the installer offers, when its script is on this machine
+    const get = path.join(require('os').homedir(), 'core', 'dist', 'get.sh');
+    if (fs.existsSync(get)) assert.deepStrictEqual(['hive', .../for n in (myhive[^;]*); do/.exec(fs.readFileSync(get, 'utf8'))[1].split(' ')], lib.WSL_USERS, 'get.sh other_account');
+  }
   if (process.platform === 'linux') {   // two app starts, one process keeping the system up: the second ends at once
     const h = fs.mkdtempSync(path.join(require('os').tmpdir(), 'hive-keep-')), o = { env: { PATH: process.env.PATH, HOME: h }, stdio: 'ignore' }, a = c.keep.args.slice(6);
     const one = require('child_process').spawn('sh', a, { ...o, detached: true });
@@ -386,6 +398,19 @@ t('right-click menu: link, box, selection', () => {
     assert.strictEqual(ask(), true);
     const r = sh(lib.wslHiveCommand(env, { distro: 'Ubuntu', user: '' }));
     assert.strictEqual(r.stdout.trim(), `${h}/hive ${h}/hive open --print`, r.stderr);
+    // The old Hive (v0.x): not the new one's folder, its program by the mark in it, its folder until it has been copied.
+    const old = () => lib.wslSaid(sh(lib.wslAsk('Ubuntu')).stdout, 'hive-old'), bin = path.join(h, '.local', 'bin', 'hive'), put = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); };
+    put(path.join(h, 'hive', '.hive', 'config.json'), '{}');
+    assert.strictEqual(old(), false, "the new Hive's own folder isn't an old one");
+    fs.rmSync(path.join(h, 'hive'), { recursive: true });
+    put(bin, 'some other program'); assert.strictEqual(old(), false);
+    put(bin, Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0]), Buffer.from('hive-standalone-build')])); assert.strictEqual(old(), true, 'its program');
+    fs.rmSync(bin); fs.symlinkSync('/nowhere', bin); assert.strictEqual(old(), false); fs.rmSync(bin);
+    for (const r of ['hive', 'hive-old-20261227']) {
+      put(path.join(h, r, '.hive', 'events.jsonl'), ''); assert.strictEqual(old(), true, r);
+      put(path.join(h, r, '.hive', 'v2-import'), 'pending\n'); assert.strictEqual(old(), true, r + ' half copied');
+      put(path.join(h, r, '.hive', 'v2-import'), 'done\n'); assert.strictEqual(old(), false, r + ' copied');
+    }
     fs.rmSync(h, { recursive: true });
   }
   console.log('ok a Hive in the own WSL');
