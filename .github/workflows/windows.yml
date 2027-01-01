@@ -2,13 +2,14 @@ name: windows install test
 on: { push: { branches: [test-windows-install] } }
 permissions: { contents: read }
 jobs:
-  install:
-    strategy: { fail-fast: false, matrix: { include: [{os: windows-2025, block: on, cand: new, upd: cand-new.py}, {os: windows-2025, block: on, cand: old, upd: cand-new.py}, {os: windows-2025, block: on, cand: old, upd: raw}] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+  live:
+    runs-on: windows-2025
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Run
         shell: powershell
-        env: { BLOCK: "${{ matrix.block }}", CAND: "cand-${{ matrix.cand }}.ps1", UPD: "${{ matrix.upd }}" }
-        run: ./win-test.ps1
+        run: |
+          curl.exe -fsSL -o cand.ps1 https://hivelab.ca/install.ps1
+          Write-Host "RESULT live line | has the loop: $([bool](Select-String -Quiet 'hive-keep.ps1' cand.ps1)) | sha256 $((Get-FileHash cand.ps1).Hash)"
+          ./keep-test.ps1

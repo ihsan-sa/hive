@@ -30,6 +30,8 @@ $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Hive.lnk'
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); Write-Host "shortcut: $($s.TargetPath) $($s.Arguments)"
 Write-Host "session $((Get-Process -Id $PID).SessionId), explorer: $(@(Get-Process explorer -ErrorAction SilentlyContinue).Count)"
 Watch-Hive '1 as installed' 45
+& wsl.exe -d Hive -u root --exec test -f /etc/hive-keep; Write-Host "RESULT mark | /etc/hive-keep there: $($LASTEXITCODE -eq 0)"
+Write-Host "RESULT release | $(& wsl.exe -d Hive -u root --exec sh -c 'cat /home/*/core/VERSION /home/*/hive/core/VERSION /home/*/VERSION 2>/dev/null | head -1')"
 Head 'WSL shut down under it, as a WSL update does'
 & wsl.exe --shutdown; Start-Sleep 3
 Watch-Hive '2 after wsl --shutdown' 75
