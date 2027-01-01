@@ -8,6 +8,8 @@ KIND=$1; D="$HOME/.hive"; L="$D/lima-dist/bin/limactl"; export LIMA_HOME="$D/lim
 say() { echo "$(date -u +%H:%M:%S) $*"; }
 ok() { if [ "$1" = 0 ]; then say "ok    $2"; else say "FAIL  $2"; fails=$((fails + 1)); fi; }
 if [ "$KIND" = old ]; then sed 's/rm -f "$T"; reach; notice; exit 0; }/rm -f "$T"; notice; exit 0; }/' get-mac.sh > page.sh; ! cmp -s get-mac.sh page.sh || { say "FAIL  the old kind is the same script"; exit 1; }; else cp get-mac.sh page.sh; fi
+# The source names the site only as a placeholder; the public file has it filled in.
+sed -i '' 's|<THIS-SITE>|https://hivelab.ca|g' page.sh remove-mac.sh; ! grep -q 'THIS-SITE' page.sh || { say 'FAIL  the site is not filled in'; exit 1; }
 line() { HIVE_VOICE=0 HIVE_MAC_TEST=1 HIVE_REPORT=0 HIVE_FROM_APP=1 perl -e 'alarm shift; exec @ARGV' 1080 sh page.sh; }
 line > install.log 2>&1 || { say "first try failed: $(tail -n 2 install.log | tr '\n' ' ')"; pkill -f "$D/lima"; sleep 3; "$L" delete -f hive; line > install.log 2>&1; }; rc=$?
 ok $rc "the install line"; [ $rc = 0 ] || { tail -n 30 install.log; exit 1; }
