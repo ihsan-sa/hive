@@ -3,7 +3,7 @@
 # Prints what osascript said and takes pictures. Nothing presses the button, except part 2, where a fake osascript answers for the owner.
 set -u; mkdir -p shots; D="$HOME/.hive"; U=$(id -u); K="$HOME/Library/LaunchAgents/hive.keep.plist"; V="$HOME/fakevm"; fail=0
 ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
-mkdir -p "$D/lima-dist/bin" "$D/lima/hive" "$D/bin" "$V/home/hive/.h2" "${K%/*}"
+mkdir -p "$D/lima-dist/bin" "$D/lima/hive" "$D/bin" "$V/home/hive/.hive" "${K%/*}"
 cat > "$D/lima-dist/bin/limactl" <<L
 #!/bin/sh
 case "\$1" in list) echo Running ;; shell) echo look >> "$V/looks"; for a in "\$@"; do s=\$a; done; printf '%s' "\$s" | sed 's|/home/|$V/home/|g; s|/var/lib|$V|g' | sh ;; *) echo "\$*" >> "$V/other" ;; esac
