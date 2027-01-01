@@ -134,6 +134,7 @@ const SELF = {
   "a guess, because the cart's total leaves it out": "uma estimativa, porque o total do carrinho não inclui isso",
   "you order it separately, and this price has its shipping and tax in it": "você pede à parte, e este preço já inclui o frete e os impostos",
   "Its shipping and tax are in the price above, the agent's estimate.": "O frete e os impostos estão no preço acima, uma estimativa do agente.",
+  "Order this one before the board.": "Peça este antes da placa.",
   "We don't know yet if the factory's price at checkout has baking in it. If checkout offers Review Before Payment, choose it, and look for baking in the final price. If baking isn't in that price, the factory may still bill you for it later. Look for that bill at your order on the factory's page and in your email.": "Ainda não sabemos se o preço da fábrica ao finalizar a compra inclui a secagem no forno. Se aparecer “Review Before Payment”, escolha essa opção e procure a secagem no preço final. Se não estiver lá, a fábrica ainda pode cobrar mais tarde. Procure essa cobrança no seu pedido na página da fábrica e no seu e-mail.",
   "What you'll pay in all. The cart's price is the factory's, and the others are the agent's estimates:": "Quanto você vai pagar ao todo. O preço do carrinho é o da fábrica, e os outros são estimativas do agente:",
   "What to order there, in the agent's words:": "O que pedir lá, nas palavras do agente:",

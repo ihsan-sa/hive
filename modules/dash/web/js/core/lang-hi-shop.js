@@ -134,6 +134,7 @@ const SELF = {
   "a guess, because the cart's total leaves it out": "अनुमान, क्योंकि कार्ट के जोड़ में यह नहीं है",
   "you order it separately, and this price has its shipping and tax in it": "इसे आप अलग से ऑर्डर करते हैं, और इस कीमत में इसकी शिपिंग और टैक्स शामिल हैं",
   "Its shipping and tax are in the price above, the agent's estimate.": "इसकी शिपिंग और टैक्स ऊपर की कीमत में शामिल हैं, यह एजेंट का अनुमान है।",
+  "Order this one before the board.": "बोर्ड से पहले इसे ऑर्डर करें।",
   "We don't know yet if the factory's price at checkout has baking in it. If checkout offers Review Before Payment, choose it, and look for baking in the final price. If baking isn't in that price, the factory may still bill you for it later. Look for that bill at your order on the factory's page and in your email.": "हमें अभी नहीं पता कि चेकआउट पर फ़ैक्टरी की कीमत में ओवन में सुखाने का खर्च शामिल है या नहीं। अगर चेकआउट पर “Review Before Payment” मिले, तो उसे चुनें और अंतिम कीमत में सुखाने का खर्च देखें। अगर वहाँ न हो, तो फ़ैक्टरी बाद में भी इसके पैसे माँग सकती है। वह बिल फ़ैक्टरी के पेज पर अपने ऑर्डर में और अपने ईमेल में देखें।",
   "What you'll pay in all. The cart's price is the factory's, and the others are the agent's estimates:": "कुल मिलाकर आप इतना देंगे। कार्ट की कीमत फ़ैक्टरी की है, और बाकी एजेंट के अनुमान हैं:",
   "What to order there, in the agent's words:": "वहाँ क्या ऑर्डर करना है, एजेंट के शब्दों में:",

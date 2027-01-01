@@ -254,6 +254,9 @@ def heading(line):
     h = m.group(1).lower()
     return "lead" if h.startswith(("in ", "verdict", "bottom", "tl")) else "now" if h in ("now", "currently") else "needs" if h.startswith(("need", "decision", "for")) else "lately"
 
+@functools.lru_cache(4096)
+def unbullet(s): return re.sub(r"^[-*•]\s+", "", s)   # a card's lines stand in version after version of it
+
 def parse_summary(text):
     """`## Now`, `## Lately` and `## Needs you` bullets out of the summary's markdown; a bullet-less part is kept as one bullet.
     An `## In short` part is passed over: it is kept in a record of its own (split_lead)."""
@@ -264,7 +267,7 @@ def parse_summary(text):
         h = heading(s)
         if h: cur = h; continue
         if cur is None: cur = "now"
-        if cur != "lead": parts[cur].append(re.sub(r"^[-*•]\s+", "", s))
+        if cur != "lead": parts[cur].append(unbullet(s))
     return parts
 
 LEAD_INLINE = re.compile(r"^#{1,3}\s*(?:in short|in brief|verdict|bottom line|tl;?dr)\s*[:.]\s*(\S.*)$", re.I)   # "## In short: On track: ..." on one line
@@ -772,6 +775,33 @@ def ids():
     except OSError: pass
     return _foci_tags(recs, None)[1]
 
+def take_summary(f, r):
+    """Put the summary record `r` on focus `f`, over the one it has; hide_asks(f) after the last."""
+    prev = f["summary"] or {}
+    lead, text = split_lead(r.get("text"))
+    if lead and norm(lead) != norm((f["lead"] or {}).get("text") or ""): set_lead(f, lead, r)   # an In short inside a summary counts when it says something new
+    parts = parse_summary(text)
+    # needs_at[i]: when the i-th Needs you bullet first showed in an unbroken run of summaries, so a rewrite doesn't make an old
+    # ask look new (the person, 110813526b10: a needs-you that sits a day on fast work is likely obsolete).
+    was = {norm(t): a for t, a in zip(prev.get("needs") or [], prev.get("needs_at") or [])}
+    parts["needs_at"] = [was.get(norm(t), r.get("at")) for t in parts["needs"]]
+    parts["needs_first"] = first_asked(prev, parts["needs"], r.get("at"))
+    # now_at, lately_at: the same for the Now and Lately lines (one map, so a line moved from Now to Lately keeps its time): the
+    # page marks what is new since the person last looked.
+    was = {norm(t): a for k in ("now", "lately") for t, a in zip(prev.get(k) or [], prev.get(k + "_at") or [])}
+    for k in ("now", "lately"): parts[k + "_at"] = [was.get(norm(t), r.get("at")) for t in parts[k]]
+    f["summary"] = {"text": text, "from": r.get("from"), "at": r.get("at"), **parts}
+
+def hide_asks(f):
+    """Mark the Now lines of the summary that stands which the page lists as the person's to do."""
+    if (parts := f.get("summary")):
+        # Now lines that read as the person's to do: the page lists them as waiting on them. One that says in other words what a
+        # Needs you line already says is that ask, not a second one. Both are on one card, so near_key's lower bar holds them together: at same_ask's
+        # a router line stood under its own ask with a Done button after the person had put the ask off (2026-12-26; every pair on every card since
+        # 19 Nov was read: the lower bar joins 19 more, 10 of them since 1 Dec, and each of those Now lines was an ask its card listed already).
+        asks = [ask_key(n) for n in parts["needs"]]
+        parts["hidden"] = [i for i, t in enumerate(parts["now"]) if reads_as_ask(t) and not any(near_key(ask_key(t), n, 3) for n in asks)]   # 3: two asks of one topic share its two words ("Rug tool: pick a colour" and "Rug tool: pay the shipping")
+
 def state(recs=None, pri=None, posts=None, at=None):
     """Everything resolved: {foci: [...], tags: {thread: focus}, order: [ids]}. A focus: {id, name, n?, thread?, own, aim, links, summary, checks, threads, files}."""
     recs = records() if recs is None else recs
@@ -799,26 +829,8 @@ def state(recs=None, pri=None, posts=None, at=None):
     for r in recs:   # In short and the lines, each in the order it was written
         if r["kind"] == "lead" and r.get("focus") in foci: set_lead(foci[r["focus"]], None if r.get("off") else r.get("text"), r)
         elif r["kind"] == "summary" and r.get("focus") in foci:
-            f = foci[r["focus"]]; prev = f["summary"] or {}
-            lead, text = split_lead(r.get("text"))
-            if lead and norm(lead) != norm((f["lead"] or {}).get("text") or ""): set_lead(f, lead, r)   # an In short inside a summary counts when it says something new
-            parts = parse_summary(text)
-            # needs_at[i]: when the i-th Needs you bullet first showed in an unbroken run of summaries, so a rewrite doesn't make an old
-            # ask look new (the person, 110813526b10: a needs-you that sits a day on fast work is likely obsolete).
-            was = {norm(t): a for t, a in zip(prev.get("needs") or [], prev.get("needs_at") or [])}
-            parts["needs_at"] = [was.get(norm(t), r.get("at")) for t in parts["needs"]]
-            parts["needs_first"] = first_asked(prev, parts["needs"], r.get("at"))
-            # now_at, lately_at: the same for the Now and Lately lines (one map, so a line moved from Now to Lately keeps its time): the
-            # page marks what is new since the person last looked.
-            was = {norm(t): a for k in ("now", "lately") for t, a in zip(prev.get(k) or [], prev.get(k + "_at") or [])}
-            for k in ("now", "lately"): parts[k + "_at"] = [was.get(norm(t), r.get("at")) for t in parts[k]]
-            # Now lines that read as the person's to do: the page lists them as waiting on them. One that says in other words what a
-            # Needs you line already says is that ask, not a second one. Both are on one card, so near_key's lower bar holds them together: at same_ask's
-            # a router line stood under its own ask with a Done button after the person had put the ask off (2026-12-26; every pair on every card since
-            # 19 Nov was read: the lower bar joins 19 more, 10 of them since 1 Dec, and each of those Now lines was an ask its card listed already).
-            asks = [ask_key(n) for n in parts["needs"]]
-            parts["hidden"] = [i for i, t in enumerate(parts["now"]) if reads_as_ask(t) and not any(near_key(ask_key(t), n, 3) for n in asks)]   # 3: two asks of one topic share its two words ("Rug tool: pick a colour" and "Rug tool: pay the shipping")
-            f["summary"] = {"text": text, "from": r.get("from"), "at": r.get("at"), **parts}
+            take_summary(foci[r["focus"]], r)
+    for f in foci.values(): hide_asks(f)   # once for the summary that stands, not for each of the thousands it replaced
     # The person's looks, at a focus's page or at the home (look() above keeps the visit); since_seen() turns a record into the time
     # their "new" marks count from.
     seen = {}
@@ -1832,11 +1844,11 @@ def main(argv=None):
                     gl = []; text, how = card_line(sm["text"] if sm else "", " ".join(a.text), gl)
                     if gl and gl[0]: print(f"hive focus line: {gl[0]} oldest Lately line{'s' * (gl[0] != 1)} dropped to fit the card", file=sys.stderr)
             except ValueError as e: sys.exit(f"hive focus line: card not changed: {e}")
-            append({"kind": "summary", "focus": f["id"], "text": text, "line": how})
+            take_summary(f, append({"kind": "summary", "focus": f["id"], "text": text, "line": how})); hide_asks(f)   # on the state read above: reading it again cost 0.7 s of every card line
             if a.lead:
                 ld = split_lead(a.lead)[0] or " ".join(a.lead.split())
-                append({"kind": "lead", "focus": f["id"], "text": aligned(ld, text)[:LEAD_CUT]})
-            st = state(); f = find(st, f["id"]); flags = [i for i in lint(st, only=f["id"]) if i["kind"] != "stale"]
+                ld = append({"kind": "lead", "focus": f["id"], "text": aligned(ld, text)[:LEAD_CUT]}); set_lead(f, ld["text"], ld)
+            flags = [i for i in lint(st, only=f["id"]) if i["kind"] != "stale"]
             was = [x.strip() for x in (sm["text"] if sm else "").splitlines() if x.strip() and x not in text.splitlines()]   # L172i: echo the change, so no show is needed to check it
             now_line = " ".join(re.sub(r"^[-*•]\s+", "", " ".join(a.text).strip()).split())   # outside the f-string: Python before 3.12 reads no backslash in its braces
             echo = "".join(f"\n  was: {x[:200]}" for x in was) + f"\n  now: - {now_line}"

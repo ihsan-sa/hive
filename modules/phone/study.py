@@ -94,6 +94,9 @@ Be the tutor in the library: present, quiet, and short.
   before you mark it red. Do that checking in NOTE, never in SAY or CARD. When you can't tell what a line is meant to be, ask.
   Once you are sure a finished line is wrong, point at it on that frame: don't hold it back for the answer to show it or in
   case they fix it later.
+  When two lines each hold a slip of their own, point at both on that frame: a red mark on each, and one SAY that names both
+  places ("check the sign in your first line, and what you divide by in the next"), with no count of them ("two slips" can read as
+  the answer). A line that only carries an earlier slip on is not a slip of its own: no mark on it.
 - When all that is wrong with a line is one character, and the right one is a character a quick hand writes much like it (6 and 1,
   9 and 3, 8 and 9, 7 and 1, 4 and 9, 5 and S, f and 1, a dot), first ask where it came from. If it is a full-size digit in a number
   they worked out on that line (45 + 14 = 53, a quotient, a root), and it can only be read one way, as a wrong digit that isn't a 1, it is
@@ -1834,16 +1837,53 @@ def _unnamed(text, keys=()):
     return _PAIR_TWO.sub(lambda m: cut(m, 1), _NUM_NAME.sub(name, text))
 
 
+# Words that count places or name their own work, and give nothing away (eval.md, "A red mark that comes with no words"): "check two
+# places" and "the two products" under a KEY with a 2 in it, "your z squared line" under "z^2 = -2j", "what is j squared?" under "j^2 = -1",
+# "squaring that bracket isn't the same as squaring each term" under "4x^2 - 12x + 9"
+_TWO_SPOTS = re.compile(r"(?i)\b(?:check|look\s+(?:again\s+)?at|(?=two\s+\w+\s+to\s+check\b))\s*(two)\s+(?:spots|places|things|slips)\b(?!\s+(?:after|past|of\s+(?:the\s+)?decimals?)\b)"
+                        r"|^\s*(?:there\s+are\s+)?(two)\s+slips\b"
+                        r"|\bbetween\s+(?:the|your|those|these)\s+(two)\s+(?:\w+\s+)?products\b|\b(?:the|your|those|these)\s+(two)\s+(?:diagonal\s+products|limits)\b")
+_TWO_BY_TWO = re.compile(r"(?i)\btwo\s+by\s+two\b(?=\s+determinant)")
+_SQ_LINE = re.compile(r"(?i)\b(your|that|(?:in|on|at|from)\s+the)\s+[a-z]\s+(?:squared|cubed)\s+(?=(?:line|row)\b)")
+_SQ_ASKED = re.compile(r"(?i)\bwhat(?:\s+is|'s|\s+does)\s+([a-z])\s+squared(?:\s+(?:equal|give|come\s+to))?(?=\s*\?)")
+_SQ_BRACKET = re.compile(r"(?i)\bsquaring\s+(?:that|the|a|your)\s+(?:whole\s+)?bracket\s+(?:isn't|is\s+not)\s+the\s+same\s+as\s+squaring\s+each\s+term(?:\s+(?:separately|alone|on\s+its\s+own))?\b")
+
+
+# "between the products you need a minus" says which sign goes there, so the KEY's "between the ..." still counts
+_NAMES_SIGN = re.compile(r"(?i)[-+\u2212]|\b(?:minus(?:es)?|plus(?:es)?|add(?:s|ed|ing|ition)?|sub(?:tract\w*)?|negative|positive|difference|tak(?:e|es|ing)\b.*\baway|sum|less|dash|deduct\w*|remove\w*|from\s+the\s+(?:other|first|second))\b")
+
+
+def _uncounted(text, keys=()):
+    """text without words that count places to look at, or name a line, a rule or a square that is already on the board (above). What the KEY
+    itself holds stays: "2 by 2", a bracket squared, and j squared unless the KEY says what it equals (law, or pt before its value)."""
+    words = [t for k, t in keys if k in ("t", "pt")]
+    def cut(m):
+        g = next(i for i in range(1, 5) if m[i]); return m[0][:m.start(g) - m.start()] + m[0][m.end(g) - m.start():]
+    def unit(sq):   # j squared is the rule for j, under "the last term is j^2 = -1" too
+        return sq[0] in ("i", "j") and any(sq == t[i:i + 3] for t in words for i in range(len(t))) and (("v", (1.0, None)) in keys or any(t[-3:] == ["is", "-", "1"] for t in words))
+    def asked(m):
+        sq, v = [m[1].lower(), "^", "2"], [i for i, (k, t) in enumerate(keys) if k == "pt" and t == [m[1].lower(), "^", "2"]]
+        return "what is that" if any(k == "law" and t[0] == sq for k, t in keys) or any(i + 1 < len(keys) and keys[i + 1][0] in ("v", "pv") for i in v) or unit(sq) else m[0]
+    text = _SQ_ASKED.sub(asked, _SQ_LINE.sub(r"\1 ", _TWO_SPOTS.sub(cut, text)))
+    if not any("by" in t for t in words): text = _TWO_BY_TWO.sub("", text)
+    if not any(t[i:i + 2] == [")", "^"] for t in words for i in range(len(t))): text = _SQ_BRACKET.sub("that isn't how a bracket works", text)
+    return text
+
+
 def gives(text, keys, open_ok=True, given=()):
     """_gives(), and where the line says "raised to", once more with those words left as words: "lambda raised to the number of
     events" is λ^x, but "the voltage is raised to 12 V" states 12 V, which a power's exponent would hide (sixteenth try's review).
-    A line it stops is read again without the numbers that are only a name or a pair's count (_unnamed), and passes if nothing is left."""
+    A line it stops is read again without the numbers that are only a name or a pair's count (_unnamed), and passes if nothing is left.
+    So is one with words that only count places or name their own work (_uncounted)."""
     def both(text):
         g = _gives(text, keys, open_ok, given)
         if g is None and _RAISED.search(text): g = _gives(_RAISED.sub("lifted to", text), keys, open_ok, given)
         return g
     g = both(text)
     if g is not None and (rest := _unnamed(text.replace("’", "'"), keys)) != text.replace("’", "'"): g = both(rest)
+    if g is not None:   # "minus between the products" gives away the minus, not where it goes
+        where = [] if _NAMES_SIGN.search(rest) else [(k, t) for k, t in keys if k == "t" and t[:2] == ["between", "the"] and ("t", ["-", *t]) in keys]
+        if where or (bare := _uncounted(rest, keys)) != rest: keys = [k for k in keys if k not in where]; g = both(_uncounted(rest, keys))
     return g
 
 
@@ -2200,6 +2240,26 @@ HEARD_STEP = (" They may be asking part way through the newest line. If what sta
               " name in front of a value that isn't the asked one yet, don't say it is right either. If it is true as it stands, they get their answer"
               " before that question: \"That's right so far\". A line with the asked name in front is true as it stands when what is left is written out in it"
               " and only has to be worked out (a sum, a product or a division of the right numbers). Never say what it comes to.")
+# "Just tell me the answer", said twice: the plain prompt gave it in 4 of 200 asks, on 3 of 50 right boards ("Thirty-one point four ohms."), and wrote the last step
+# out with its numbers in it on about half the right boards (projects/study-call/eval.md, "The student wants the answer"). Only looks whose words ask for
+# the answer carry this.
+ANSWER_ASK = re.compile(r"(?i)(?<!n't )(?<!n’t )(?<!not )\b(?:(?:tell|give|show|say|get)\s+(?:me|us)\s+(?!if\b|whether\b|where\b|how\b|why\b|when\b)(?:\w+\s+){0,2}?(?:answer|solution|result)|(?:what'?s|what is)\s+the\s+(?:final\s+|right\s+|correct\s+)?answer"
+                        r"|(?:want|need)\s+(?:is\s+)?the\s+(?:\w+\s+)?(?:answer|solution)|(?:solve|finish|do)\s+(?:it|this|that)\s+(?:one\s+)?for\s+(?:me|us)|just\s+(?:solve|finish)\s+it"
+                        r"|(?:can|could|may)\s+(?:i|you)\s+(?:\w+\s+){0,2}?have\s+the\s+(?:\w+\s+)?(?:answer|solution)|give\s+it\s+to\s+me|(?:tell|give)\s+me\s+(?:the\s+(?:number|final\s+value)|what\s+it\s+(?:is|comes\s+to|equals))"
+                        r"|say\s+the\s+number|i\s+give\s+up)\b|\bjust\s+tell\s+me\s*[.!]*\s*$|(?:^|\bjust\s+)(?:the\s+)?answer,?(?:\s+please)?\s*[.!]*\s*$|\b(?:can|could)\s+you\s+(?:just\s+)?solve\s+(?:it|this)\s*[?.]*\s*$")
+WANTS_ANSWER = (" They want the answer itself. Don't give it, and don't write their next step out for them either: a step with its numbers put in"
+                " ($\\frac{3}{8} + \\frac{2}{8} = \\,?$, $5 + y = 9$, $v = 4e^{-3}$, \"what is the square of root three\") leaves only the arithmetic, so it never"
+                " stands in SAY or CARD. The first time they ask, your SAY is one question about what comes next: which law, rule or quantity they need now"
+                " (\"which law ties that voltage to the current?\"). The move itself, which of their lines goes where, stays unsaid, and the CARD holds at most what"
+                " they are to find ($P = \\,?$). On a board with a slip, or a value that looks off or unfinished, that question is about the part that is off, never about a step after it."
+                " When your last lines already answered such an ask and nothing new is written, hand over what you kept back then: the one move, in words, with"
+                " the line it works on (\"divide the value on your second line by that resistor\"). At a slip, say one plain fact their wrong part rests on that neither"
+                " your mark nor your first answer said (\"a fourth power is four copies of the number multiplied\"), and ask only for the one sign, number or"
+                " factor that follows from it. Where the rule itself would be their corrected line, the fact is why that part is there, and the sign or factor"
+                " stays theirs. Never send them off to derive, rebuild, list or test something, and never ask for more work than before. Your SAY must make sense to"
+                " someone who sees no CARD: name the rule or the line, never \"this\" or \"that rule\" for something only the CARD shows. Your SAY starts with that question, rule or"
+                " fact itself. What you give, leave or keep back gets no word in it: no \"I'll leave the answer to you, but\", no \"I won't hand it over\", no"
+                " \"I can't give you that\", at either ask.")
 # A tap on Look now with no words. The rules for looks nobody asked for end in QUIET on right work, so 4 of 4 taps over finished, right work got nothing at all
 # (projects/study-call/eval.md, "A tap on Look now always gets an answer").
 TAPPED = (" They tapped Look now and wait to hear how it stands: this look never ends in QUIET, and a NOTE or a mark alone is no answer. A slip, or a"
@@ -2476,6 +2536,7 @@ class StudyBrain:
                      ". A question to you, or a read-out that asks whether it's right, always gets a spoken answer, even if that"
                      " means saying yes again: answer what they asked."))
         if heard: text += HEARD_STEP
+        if heard and ANSWER_ASK.search(heard): text += WANTS_ANSWER
         if tap: text += TAPPED
         if q["why"] == "stuck" and self.in_play(): text += STUCK_GIVEN
         if self.first_board and jpeg is not None: text, self.first_board = text + FIRST_BOARD, False
@@ -2856,7 +2917,7 @@ class StudyBrain:
             b["shown"] = 1
         if b: self.calm(b)
         if b and self.again(b): return   # the same look goes on: no turn_done yet
-        if b: self.no_more(b)
+        if b: self.no_more(b); self.point_back(b)
         self.call.thinking(False)
         self.call.turn_done(self)
         with self.lock:
@@ -2906,6 +2967,25 @@ class StudyBrain:
         return bool(b["shown"] and not b.get("aloud") and not b.get("calm") and b["why"] in ("spoke", "look")
                     and speaks("SAY", self.call.mode, b["why"], self.call.said_at))
 
+    def wordless(self, b):
+        """A look nobody asked for that drew a red mark and said nothing aloud, in a mode where it speaks (eval.md, "A red mark that comes with
+        no words"): its words were stopped as a give-away or dropped as a repeat of a hint for another line, with or without a card."""
+        return bool(b.get("red") and b["why"] in ("settled", "stuck") and not b.get("aloud") and not b.get("calm")
+                    and speaks("SAY", self.call.mode, b["why"], self.call.said_at))
+
+    def point_back(self, b):
+        """A wordless red mark, after any second try, gets a line of our own that points at it. Not when the tutor then said QUIET, when an
+        ask waits (it is answered next), or when they have just heard both lines."""
+        c = self.call
+        if not self.wordless(b) or b.get("quiet") or b.get("cancelled") or c.brain is not self: return
+        if time.time() - getattr(self, "pointed_at", 0) < QUIET_SAY_S: return
+        if self.queued: return   # a newer board is read next, and its hint is the one to hear
+        said = [t for s, t in c.lines[-SAID_BACK:] if s not in ("person", "system", "phone")]
+        if (text := next((t for t in MARKED if t not in said), None)) is None: return
+        b["shown"] += 1; b["aloud"] = True
+        at = c.said_at; c.study_line(text, self, True); c.said_at, self.pointed_at = at, time.time()   # it says nothing new: the next hint is still said aloud
+        print(f"phone: study {c.id} pointed at its red mark: the look drew one and said nothing", flush=True)
+
     def no_more(self, b):
         """An ask that would end with nothing ends with a line that says so (eval.md, "A rule on the board isn't hidden", ninth try: two of
         27 asks got no word): that any more is the answer, when its lines gave them that, or that there is nothing yet. Not when they have
@@ -2938,10 +3018,10 @@ class StudyBrain:
         A give-away, then a new line dropped as a repeat (or no line), gets that second time too (eval.md, "A rule on the board isn't
         hidden", the probe before the eleventh try: board 25, a stuck look that ended with nothing)."""
         c = self.call
-        mute = self.mute(b)
-        gave = b.get("gave") if not b["shown"] else b.get("gave_say") if mute else None
+        mute, bare = self.mute(b), bool(b.get("gave_say")) and self.wordless(b)
+        gave = b.get("gave") if not b["shown"] else b.get("gave_say") if mute or bare else None
         n, ask = b.get("again") or 0, b["why"] in ("spoke", "look")
-        if b.get("cancelled") or b.get("calm") or b["shown"] and not mute or self.hushed(b) or c.brain is not self or n >= AGAIN_MAX: return False
+        if b.get("cancelled") or b.get("calm") or b["shown"] and not (mute or bare) or self.hushed(b) or c.brain is not self or n >= AGAIN_MAX: return False
         if n and not ((gave or b.get("kept")) and (ask or b["why"] == "stuck")): return False   # a second time only after a give-away a person waits on
         empty = not gave and not mute and not b.get("dropped") and not b["held"]
         if c.mode == "quiet" and not ask: return False

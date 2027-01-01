@@ -838,14 +838,18 @@ CORE_LIGHT, CORE_LIGHT_SLOTS = {"told.py", "front.py", "asklook.py"}, threading.
 # progress.py takes minutes and 780 MB on a loaded machine (2026-12-30): a cgroup of its own, outside the dash's 2 GB, and then a slot of its own
 PROGRESS_SCOPE = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=1500M"]
 PROGRESS_SLOT, PROGRESS_SCOPED = threading.BoundedSemaphore(1), {}
+# The other big ones get such a cgroup too, and keep to the two shared slots. Inside the dash's 2 GB, focus.py and goals.py (300 to 450 MB each, for 6 s after a
+# quiet spell) pushed the dash's own memory out to the disk, and a board's first 3D picture took 7.6 and 9.2 s (2026-12-31, projects/engineering-views).
+# --slice-inherit: a page waits on some of them, so they stay in the dash's slice, out of the one all agents and jobs share.
+CORE_BIG, BIG_SCOPE = {"focus.py", "goals.py", "asks.py", "away.py"}, PROGRESS_SCOPE + ["--slice-inherit"]
 
 def core_how(script):
-    """(what goes before python, the slots) for one core script. progress.py without a user systemd to scope it: the shared slots, as the others."""
-    if script == "progress.py":
+    """(what goes before python, the slots) for one core script. Without a user systemd to scope them, progress.py and CORE_BIG run inside the dash's own cgroup, in the shared slots."""
+    if script == "progress.py" or script in CORE_BIG:
         if "ok" not in PROGRESS_SCOPED:
-            try: PROGRESS_SCOPED["ok"] = subprocess.run(PROGRESS_SCOPE + ["true"], capture_output=True, timeout=20).returncode == 0
+            try: PROGRESS_SCOPED["ok"] = subprocess.run(BIG_SCOPE + ["true"], capture_output=True, timeout=20).returncode == 0
             except (OSError, subprocess.SubprocessError): PROGRESS_SCOPED["ok"] = False
-        if PROGRESS_SCOPED["ok"]: return PROGRESS_SCOPE, PROGRESS_SLOT
+        if PROGRESS_SCOPED["ok"]: return (BIG_SCOPE, CORE_JSON_SLOTS) if script in CORE_BIG else (PROGRESS_SCOPE, PROGRESS_SLOT)
     return [], CORE_LIGHT_SLOTS if script in CORE_LIGHT else CORE_JSON_SLOTS
 
 

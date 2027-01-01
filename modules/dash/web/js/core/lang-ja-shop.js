@@ -134,6 +134,7 @@ const SELF = {
   "a guess, because the cart's total leaves it out": "カートの合計に含まれないための見積もり",
   "you order it separately, and this price has its shipping and tax in it": "別に注文します。この価格には送料と税金も入っています",
   "Its shipping and tax are in the price above, the agent's estimate.": "上の価格には送料と税金も入っています（エージェントの見積もり）。",
+  "Order this one before the board.": "基板より先に、これを注文してください。",
   "We don't know yet if the factory's price at checkout has baking in it. If checkout offers Review Before Payment, choose it, and look for baking in the final price. If baking isn't in that price, the factory may still bill you for it later. Look for that bill at your order on the factory's page and in your email.": "購入手続きで工場が示す金額にオーブンでの乾燥の費用が入っているかは、まだ分かっていません。「Review Before Payment」を選べる場合はそれを選び、最終金額に乾燥の費用があるか確かめてください。なければ、後で工場から請求されることがあります。その請求は、工場のページの注文とメールで確かめてください。",
   "What you'll pay in all. The cart's price is the factory's, and the others are the agent's estimates:": "支払いの総額です。カートの価格は工場のもので、ほかはエージェントの見積もりです：",
   "What to order there, in the agent's words:": "そこで注文するもの（エージェントの言葉）：",

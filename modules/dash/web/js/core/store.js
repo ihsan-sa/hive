@@ -55,7 +55,8 @@ export const holdStill = on => { if (on) { still ||= []; return; } const q = sti
 export const heldStill = (fn, key) => { if (!still) return false; if (key && still.some(f => f.key === key)) return true; const f = () => fn(); f.key = key; still.push(f); return true; };
 /** Resolves once the page may change: at once, or when feedback closes. */
 export const untilLoose = () => new Promise(r => heldStill(r) || r());
-export const emit = what => { if (heldStill(() => emit(what))) return; for (const f of subs) f(what); };
+let aside = null;   // what was told while the whole history is being made ready (backfill): told in order with it, or the page drew everything in one go in the middle of that
+export const emit = what => { if (aside) { aside.push(what); return; } if (heldStill(() => emit(what))) return; for (const f of subs) f(what); };
 
 // ---- API ----
 // The person's own input in the last minute: sent with reads so a full sign-in from outside stays full while they use the app (dash.py FULL_IDLE_S).
@@ -213,7 +214,8 @@ function logRow(e, t) {
   const words = Object.hasOwn(LOGTEXT, k) ? LOGTEXT[k] : null;
   return words && { t, kind: TROUBLE.has(k) ? "trouble" : "hive", parts: n ? [a, " " + words] : [words] };
 }
-function ingestLog(items) {
+const PAGE = S;   // what the pages draw from. The two below fill that, or the object given: the older part is built beside it (backfill)
+function ingestLog(items, S = PAGE) {
   for (const e of items) {
     const t = Date.parse(e.at);
     const r = logRow(e, t); if (r) S.ledger.push(new LogRow(r, [e.event, e.name || "", e.thread || "", e.by || ""].join(" ")));
@@ -277,7 +279,7 @@ function ingestLog(items) {
 // A test browser (web/test/cdp.mjs marks itself with this cookie) posts as person-test, so nothing takes its words for the person's. In that
 // browser only, those posts are drawn as the person's own, or a test round can't see how a sent message looks. The board keeps person-test.
 const testPage = () => /(?:^|;\s*)h2_test_\d+=./.test(globalThis.document?.cookie || "");
-function ingestBoard(items) {
+function ingestBoard(items, S = PAGE) {
   const test = testPage();
   for (const p of items) {
     if (test && p.from === "person-test") p.from = "person";
@@ -299,10 +301,17 @@ function ingestBoard(items) {
 const FIRST_BYTES = 2_000_000, LOG_FIRST_BYTES = 600_000;
 let logHeld = [];   // the log items read so far, kept until the older part has arrived: ingestLog keeps no raw events to rebuild from
 let filling = false;   // the older part is on its way: a poll that lands meanwhile has nothing older of its own, and must not call the history complete (R73)
-function resetLog() {
-  Object.assign(S, { sessions: [], lastByThread: {}, lastSess: {}, open: {}, byOut: {}, woke: {}, toHeir: {}, agents: new Set(), killed: {}, limited: [], limitedSess: new Set(), limitedNow: new Set(), limitedUntil: {}, limitedScope: {}, diedNow: new Set(), cut: {} });
-  S.ledger = S.ledger.filter(r => r.b);
-}
+const noLog = () => ({ sessions: [], lastByThread: {}, lastSess: {}, open: {}, byOut: {}, woke: {}, toHeir: {}, agents: new Set(), killed: {}, limited: [], limitedSess: new Set(), limitedNow: new Set(), limitedUntil: {}, limitedScope: {}, diedNow: new Set(), cut: {}, ledger: [] });
+const noBoard = () => ({ posts: [], byId: {}, threads: new Map(), ledger: [] });
+/** Lets the page draw and take an answer that came in, then goes on. Not in a hidden tab: nobody waits there, and its timers take a second each. */
+const breath = () => document.hidden ? null : new Promise(go => setTimeout(go));
+/** A long job a few ms at a time: each step of it, with a breath when 12 ms have gone. In one go the older part held the page for over a second, and a board's 3D picture that was ready waited behind it (2026-12-31). */
+async function inTurns(steps) { let t = performance.now(); for (const _ of steps) if (performance.now() - t > 12) { await breath(); t = performance.now(); } await breath(); }
+/** The older items put in o by take: ingestLog or ingestBoard. */
+function* fill(o, items, take) { for (let i = 0; i < items.length; i += 200) { take(items.slice(i, i + 200), o); yield; } }
+let ahead = null;
+/** steps(): a generator of what the page's first draw with the whole history works out and keeps (app.js). It runs in turns before that draw, so the draw itself is short. */
+export const beforeWhole = steps => { ahead = steps; };
 const OLD_WAITS = [3, 6, 9, 12, 15, 60, 120, 240, 480, 600], OLD_SOON = 5;   // seconds after each try that failed; the last one again and again
 const old = { n: 0, at: 0, timer: 0, busy: false, asked: false };
 /** Older messages, or the older log, aren't here though the pages no longer wait for them: what's held begins at boardStart and logStart. */
@@ -315,28 +324,24 @@ export const allPosts = () => S.history && !S.boardStart;
 export const olderTry = () => { if (!olderMissing()) return; old.asked = true; backfill(); emit({ older: true }); };
 export const olderBusy = () => old.busy && old.asked;
 const olderIn = s => { clearTimeout(old.timer); old.timer = setTimeout(backfill, s * 1000); };
-/** All of it or none: a row it can't take leaves the state as it was, and the try counts as failed. */
-function rebuild(fn) { const was = { ...S }; try { fn(); } catch (e) { Object.assign(S, was); throw e; } }
 async function backfill() {
   if (old.busy || !(S.boardStart || S.logStart)) return;
   const late = old.n >= OLD_SOON; if (late && !old.asked && document.hidden) return olderIn(60);   // nobody is looking at this page
   clearTimeout(old.timer); old.busy = true; old.at = Date.now(); let ok = false;
   try {
     const [b, lg] = await oldParts(jget, S.boardStart || 0, S.logStart || 0, mayKeep);
-    if (lg) { rebuild(() => { resetLog(); ingestLog(lg.items); ingestLog(logHeld); S.logStart = 0; }); logHeld = []; }
-    if (b) rebuild(() => {
-      const recent = S.posts;
-      S.posts = []; S.byId = {}; S.threads = new Map(); S.ledger = S.ledger.filter(r => !r.b);
-      ingestBoard(b.items); ingestBoard(recent);
-      S.boardStart = 0;
-    });
+    // All of it or none: a row it can't take leaves the state as it was, and the try counts as failed. What came in meanwhile goes on top in the same step as the swap.
+    if (lg) { const o = noLog(); await inTurns(fill(o, lg.items, ingestLog)); ingestLog(logHeld, o); o.ledger = S.ledger.filter(r => r.b).concat(o.ledger); Object.assign(S, o, { logStart: 0 }); logHeld = []; }
+    if (b) { const o = noBoard(); await inTurns(fill(o, b.items, ingestBoard)); ingestBoard(S.posts, o); o.ledger = S.ledger.filter(r => !r.b).concat(o.ledger); Object.assign(S, o, { boardStart: 0 }); }
     ok = true;
   } catch (e) { console.warn("the older messages didn't load", e); }
   old.busy = old.asked = false; old.n = ok ? 0 : old.n + 1;
   if (!ok) olderIn(OLD_WAITS[Math.min(old.n, OLD_WAITS.length) - 1]);
   if (!ok && old.n < OLD_SOON) return;
   if (ok || !S.history) S.ver++;
-  S.history = true; emit({ live: ok, older: true });
+  S.history = true;
+  if (ok && ahead) { aside = []; try { await inTurns(ahead()); } catch (e) { console.warn(e); } const q = aside; aside = null; for (const w of q) emit(w); }   // a step that fails: the draw works it out itself
+  emit({ live: ok, older: true });
 }
 
 // ---- polling: live + appended log and board every 1.5 s, usage every 3 s, only while the tab is visible ----
