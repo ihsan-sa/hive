@@ -112,13 +112,13 @@ fresh; out=$(run env FAKE_BUSY=1 2>&1); rc=$?; if [ "$rc" != 0 ] && echo "$out" 
 # The line the VM runs, as get-mac.sh sends it, with the real curl and a server that answers 429 and says to come back in an hour.
 fresh; run env >/dev/null 2>&1; sed -n 's/^arg\[\(.*install\.sh.*\)\]$/\1/p' "$T/mark.args" | head -n 1 > "$T/vmline"; sed -n 's/^arg\[\(CROWDED=.*\)\]$/\1/p' "$T/mark.args" | head -n 1 > "$T/vmsays"
 python3 -I - "$T/bport" <<'P' & BUSY=$!
-import http.server, sys
+import http.server, socketserver, sys  # not HTTPServer: it looks up this machine's name first, which takes seconds on a Mac
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s): s.send_response(429); s.send_header("Retry-After", "3600"); s.send_header("Content-Length", "0"); s.end_headers()
     def log_message(s, *a): pass
-srv = http.server.HTTPServer(("127.0.0.1", 0), H); open(sys.argv[1], "w").write(str(srv.server_port)); srv.serve_forever()
+srv = socketserver.TCPServer(("127.0.0.1", 0), H); open(sys.argv[1], "w").write(str(srv.server_address[1])); srv.serve_forever()
 P
-for _ in $(seq 50); do [ -s "$T/bport" ] && break; sleep 0.1; done
+for _ in $(seq 150); do [ -s "$T/bport" ] && break; sleep 0.1; done
 mkdir -p "$T/vmtmp"; out=$(TMPDIR="$T/vmtmp" SITE="http://127.0.0.1:$(cat "$T/bport")" timeout 60 env "$(cat "$T/vmsays")" sh -c "$(cat "$T/vmline")" 2>&1); rc=$?; kill $BUSY
 if [ "$rc" != 0 ] && [ "$rc" != 124 ] && echo "$out" | grep -q "^hive: the download site $W" && [ -z "$(ls -A "$T/vmtmp")" ]; then ok "too many downloads in the VM: says to wait, nothing left, no hour's wait"; else bad "429 in the VM"; echo "rc=$rc $out"; cat "$T/vmline"; fi
 
@@ -389,7 +389,8 @@ fresh; run env HIVE_SHARE_URL=$U FAKE_FREE_KB=1048576 HIVE_REPORT=1 >/dev/null 2
 yes_if "report: kind install, os mac/chip, the step, an exit code" mark_has '"kind":"install","os":"mac/arm64","message":"install stopped at disk: not enough free disk (exit 1)"'
 yes_if "report: no log key, no install id of the Hive" bash -c "! grep -q '\"log\"' '$T/mark' && grep -q '\"install\":\"i[0-9a-f]\\{16\\}\"' '$T/mark'"
 fresh; run env HIVE_SHARE_URL=$U FAKE_FREE_KB=1048576 HIVE_REPORT=0 >/dev/null 2>&1; yes_if "HIVE_REPORT=0: sends nothing" test "$(posts)" = 0
-fresh; run env FAKE_FREE_KB=1048576 HIVE_REPORT=1 >/dev/null 2>&1; yes_if "address not filled in: sends nothing" test "$(posts)" = 0
+# The mark is split so the copy on a site, whose address is filled in, passes too.
+fresh; run env HIVE_SHARE_URL="<THIS""-REPORTS>" FAKE_FREE_KB=1048576 HIVE_REPORT=1 >/dev/null 2>&1; yes_if "address not filled in: sends nothing" test "$(posts)" = 0
 for r in 'FAKE_UNAME=Linux' 'FAKE_UID=0' 'FAKE_MACOS=abc'; do
   fresh; run env HIVE_SHARE_URL=$U HIVE_REPORT=1 $r >/dev/null 2>&1; yes_if "refusal ($r): offers and sends nothing" test "$(posts)" = 0
 done
