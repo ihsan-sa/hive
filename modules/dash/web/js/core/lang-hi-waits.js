@@ -93,6 +93,7 @@ const SELF = {
   "Older activity didn't load.": "पुरानी गतिविधि लोड नहीं हुई।",
   "Trying again every few minutes.": "हर कुछ मिनट में दोबारा कोशिश की जा रही है।",
   "Couldn't refresh the projects.": "प्रोजेक्ट ताज़ा नहीं हो सके।",
+  "These lists are from your last visit. Reading what's new…": "ये सूचियाँ आपकी पिछली विज़िट की हैं। नई चीज़ें पढ़ी जा रही हैं…",
   "Couldn't refresh the focuses.": "फ़ोकस ताज़ा नहीं हो सके।",
 };
 export default SELF;

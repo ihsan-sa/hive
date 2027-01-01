@@ -43,7 +43,7 @@ export async function oldParts(jget, boardUpto, logUpto, may) {
   });
   await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let j; (j = jobs.shift());) await j(); }));
   if (!c) return all.map(([, n], i) => n ? { items: out[i].flat() } : null);
-  const named = new Set(["who", "usage", ...lists.flat().map(r => r[2])]);
+  const named = new Set(["who", "usage", "home", ...lists.flat().map(r => r[2])]);
   c.keys().then(ks => Promise.all(ks.filter(k => !k.url.includes("/" + GUIDES) && !named.has(k.url.split("/").pop())).map(k => c.delete(k)))).catch(() => {});
   return all.map(([, n], i) => n ? { items: out[i].flat() } : null);
 }

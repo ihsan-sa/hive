@@ -93,6 +93,7 @@ const SELF = {
   "Older activity didn't load.": "古いアクティビティを読み込めませんでした。",
   "Trying again every few minutes.": "数分ごとに再試行しています。",
   "Couldn't refresh the projects.": "プロジェクトを更新できませんでした。",
+  "These lists are from your last visit. Reading what's new…": "前回開いたときの一覧です。新しい内容を読み込んでいます…",
   "Couldn't refresh the focuses.": "フォーカスを更新できませんでした。",
 };
 export default SELF;

@@ -4714,6 +4714,7 @@ aside.pv .pv-s[data-ink-pen] .pg-sheet:not(.pv-ed *){touch-action:none;cursor:cr
 .ink-sheet-p>*{margin:0}
 .ink-sheet-p .ink-pic{display:block;max-width:100%;max-height:48cqw;margin:1cqw 0;border-radius:var(--r-s);background:#fff;pointer-events:none}
 @container (max-width:520px){.ink-sheet-p{font-size:3.6cqw;line-height:8cqw}}
+.ink-sheet-c[data-print=kept]>.ink-sheet-p{font-size:2.5cqw;line-height:4cqw}   /* work written under it on a wider screen: sheet.js printSize */
 .ink-sheet-c[data-paper=ruled]>.ink-paper{background:linear-gradient(transparent calc(var(--rule-gap) - 1px),var(--paper-rule) 0) 0 -1px/100% var(--rule-gap)}   /* a tile, not a repeating gradient: over a large paper that dropped lines */
 .ink-sheet-c[data-paper=ruled]::before{content:"";position:absolute;top:0;bottom:0;left:5.5cqw;width:1px;background:var(--paper-margin)}
 .ink-sheet-c[data-paper=grid]>.ink-paper{background-image:linear-gradient(var(--paper-grid) 1px,transparent 1px),linear-gradient(90deg,var(--paper-grid) 1px,transparent 1px);background-size:var(--rule-gap) var(--rule-gap)}

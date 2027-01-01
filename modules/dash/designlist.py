@@ -58,6 +58,7 @@ LONG = -1e9             # "long ago", for the ages kept in time.monotonic(): tha
 WAIT = 20               # seconds a page waits for a project somebody else's page is having read
 TROUBLE = (RuntimeError, OSError, ValueError, subprocess.SubprocessError)   # what one damaged folder or repo can raise
 _L = threading.Lock()
+_WALK = threading.Lock()   # held for a walk through every folder (families), and never asked for with _L held
 _Kind = collections.namedtuple("_Kind", "tag exts spec idx tree new hist")   # which files are read of a repo, and what is kept of them
 _FAM, _IDX, _TREE, _NEW, _HIST, _OUT, _LOCKS, _ROOT, _PACK, _WHEN, _READS = {"t": LONG, "v": {}}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 _DOCS = {}   # docs()'s answers
@@ -278,6 +279,11 @@ def families(fresh=False):
     A folder whose name may not be shown is passed over."""
     with _L:
         if not fresh and time.monotonic() - _FAM["t"] < 30: return _FAM["v"]
+    if not fresh:   # one walk for all who ask at once: whoever waited here takes what the one before read
+        with _WALK:
+            with _L:
+                if time.monotonic() - _FAM["t"] < 30: return _FAM["v"]
+            return families(fresh=True)
     began = time.monotonic(); by, plain = {}, {}; common = D.git_dir if shutil.which("git") else lambda d: None
     def subs(p):
         try: return sorted((x for x in os.scandir(p) if not x.name.startswith(".") and D.ALLOWED(("projects", x.name)) and not x.is_symlink() and x.is_dir()), key=lambda x: x.name)
@@ -1032,6 +1038,12 @@ def _next(name, d, xs, src, merged, idx, blobs, mg, fam):
     return None
 
 
+def _pairs(p, had):
+    """Whether a file is a board in latest/, or its sheet or project there, beside a board of its name that git has: in the folder around it or in the design's own one there (kicad/)."""
+    d, _, n = p.rpartition("/"); up, _, last = d.rpartition("/"); b = n.rpartition(".")[0] + ".kicad_pcb"
+    return last.lower() == "latest" and bool(up) and n.endswith(D.KICAD) and any(f"{up}/{k}{b}" in had for k in ("", *(x + "/" for x in PLAIN)))
+
+
 def _gather(fam, kind=FILES):
     """What is read of all of a project's copies: (copies with their commits, the merged branch, {copy: (files git knows, new files)}, _history(), the merged
     branch with its files, the names of what couldn't be read, every path, the layouts left uncommitted whose schematic git has: each is a design beside that schematic)."""
@@ -1060,10 +1072,12 @@ def _gather(fam, kind=FILES):
     if repo and kind is FILES:
         # What was left uncommitted long ago is shown only where git has and had nothing of its kind in that design's folder, in any copy: so it never stands in for the
         # work that went on, and never changes what a committed design is made of. Only a layout beside a schematic git has is a design too: one beside that schematic.
+        # A board in latest/ beside the committed one is the exception (_pairs): there _ahead says which of the two is newer, and for how long.
         had = {*(merged[3] if merged else ()), *blobs, *(p for ix, _ in idx.values() for p in ix)}; at = {_part_of(p) for p in had}; pcbs = {_part_of(p)[0] for p in had if p.endswith("_pcb")}
         for n, ps in _left(fam["name"], fam, list(idx)).items():
-            new = {p: None for p in ps if (w := _part_of(p)) not in at or p.endswith("_pcb") and w[0] not in pcbs}
-            alone.update(p for p in new if p not in paths); idx[n] = idx[n][0], {**idx[n][1], **new}
+            pair = {p: None for p in ps if _pairs(p, had)}   # a board's newest save can be in latest/ alone: it counts as long as a change to the board's own file does (_ahead)
+            new = {p: None for p in ps if p not in pair and ((w := _part_of(p)) not in at or p.endswith("_pcb") and w[0] not in pcbs)}
+            alone.update(p for p in new if p not in paths); idx[n] = idx[n][0], {**idx[n][1], **pair, **new}
         for _, new in idx.values(): paths.update(new)
     return src, mg, idx, blobs, merged, lost, paths - alone, alone
 
@@ -1085,7 +1099,9 @@ def read(name):
             if not fam: raise D.Gone("no such project")
         began = time.time(); repo = bool(fam["repos"]); trees = fam["trees"]; src, mg, idx, blobs, merged, lost, paths, alone = _gather(fam)
         paths = {p for p in paths if D.ALLOWED(("projects", *p.split("/")))}   # before they are grouped: a design's own files aren't named after a hidden one
-        out, tries, way, folds, whole, chips = [], {}, {}, {}, {}, {}; found = group(sorted(paths), _names(fam, src, merged, idx)); later = {x["of"]: x for x in found if x["fold"] and x.get("latest")}
+        out, tries, way, folds, whole, chips = [], {}, {}, {}, {}, {}; found = group(sorted(paths), _names(fam, src, merged, idx)); later = {}
+        for x in found:
+            if x["fold"] and x.get("latest"): later.setdefault(x["of"], []).append(x)
         alone = {p for p in alone if D.ALLOWED(("projects", *p.split("/")))}; mixed = group(sorted(paths | alone)) if alone else []; called = {x["main"]: x for x in mixed}; again = {x["main"] for x in mixed if x["fold"] and (not x["main"].endswith("_pcb") or str(x.get("of")).endswith("_pcb"))}   # a try at a committed design (route_finish/) is no design of its own; the first layout of one is
         for x in found:   # a left one beside it can take the folder that told it apart: digital, not a second release/tt
             if x.get("in") and (y := called.get(x["main"], x)).get("in"): x["in"] = y["in"]
@@ -1098,7 +1114,8 @@ def read(name):
             if not vs: continue
             if x["kind"] == "chip" and not x["fold"]: chips[x["main"]] = vs[0]["files"][x["main"]]
             if x["fold"]: way.setdefault(x["way"], []).append((vs[0]["t"], x, vs))   # nothing but trials so far: the newest stands for the design
-            elif (y := later.get(x["main"])) and (ys := _versions(y, fam, src, merged, idx, blobs)): out.append(_pair(name, x, vs, y, ys, mg, fam, blobs))
+            elif ls := [(y, ys) for y in later.get(x["main"], ()) if (ys := _versions(y, fam, src, merged, idx, blobs))]:   # a board can have two: latest/ beside it and beside its folder
+                y, ys = max(ls, key=lambda l: ((_ahead(x, vs, *l, blobs) or {}).get("saved", 0), max(v["saved"] for v in l[1]))); out.append(_pair(name, x, vs, y, ys, mg, fam, blobs))
             else: out.append(_design(name, x, vs, mg, fam))
         made = tuple(d["home"] + "/" for d in out if d.get("guide", {}).get("only") and d["main"] not in alone); out = [d for d in out if not (made and d["kind"] == "cad" and d["home"].startswith(made))]   # what a guide's model is put together from
         for w, xs in way.items():
@@ -1284,7 +1301,7 @@ def newer(rel, ref=""):
     """Whether the version at a path (and ref) is the design's newest: None while that isn't known yet, {} when it is, else the newest one as
     _open() names it, with t, draft and title. A file beside the design (a trial) is no version of it: then it is the design, with
     its name as `of`, and ahead when the work has gone on in it (_next); on the design itself that one is told as {"next": ...}. The board of its name in latest/ is a version (_pair). It never waits: an open viewer asks every few seconds, and a read older than AGAIN goes on behind."""
-    c = canon(rel)
+    c = canon(rel, soon=True)
     if not c: return {}
     n = c[0]["name"]; met = not ref and _met(str(rel).strip("/"), c)
     with _L:
@@ -1480,12 +1497,12 @@ def is_design(name): return name.lower().endswith((*EXTS, ".iges", ".igs", ".bre
 
 def find(arg, ok, real):
     """The design file a page names with path= and ref=: on disk as real() allows, or for a merged one its path in a copy real() allows.
-    That one needn't be in the folder: it is read from git. A set of Gerbers that stands by itself is one too (gerber.is_set)."""
+    The folders as last read will do for that: a page of twelve pictures walked them all twelve times (2027-01-01). That one needn't be in the folder: it is read from git. A set of Gerbers that stands by itself is one too (gerber.is_set)."""
     rel = arg("path").strip("/")
     if ".." in rel.split("/"): raise D.Gone("no such design")
     if not arg("ref"): f = real(rel); f = f if f and f.is_file() else None
     else:
-        c = canon(rel) if ok(rel.split("/")) else None; copy = real(rel[:-len(c[1]) - 1]) if c else None
+        c = canon(rel, soon=True) if ok(rel.split("/")) else None; copy = real(rel[:-len(c[1]) - 1]) if c else None
         f = D.HOME / rel if copy and copy.is_dir() else None
     if not f or not (is_design(f.name) or gerber.is_set(f, bool(arg("ref")))): raise D.Gone("no such design")
     return rel, f

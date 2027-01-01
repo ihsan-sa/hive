@@ -106,7 +106,7 @@ clock_gap() { echo $(( $(vm date +%s | tr -d '\r') - $(date +%s) )); }
 after_uninstall() {
   : > "$R"; say "Hive Mac check, after uninstall"
   [ ! -e "$HOME/.hive" ] && pass "the folder is gone" || bad "the folder is still there"
-  [ ! -e "$HOME/Library/LaunchAgents/hive.vm.plist" ] && pass "the login start is gone" || bad "the login start is still there"
+  [ ! -e "$HOME/Library/LaunchAgents/hive.vm.plist" ] && [ ! -e "$HOME/Library/LaunchAgents/hive.keep.plist" ] && pass "the login start is gone" || bad "the login start is still there"
   if grep -qF '.hive/bin' "$HOME/.zprofile" "$HOME/.bash_profile" "$HOME/.profile" 2>/dev/null; then bad "a PATH line is still there"; else pass "PATH lines are gone"; fi
   pgrep -f 'hive/lima' >/dev/null && bad "VM programs are still running" || pass "no VM programs running"
   say "done, $fails failed."; echo "Please send back: $R"

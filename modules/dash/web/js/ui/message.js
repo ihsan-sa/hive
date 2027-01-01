@@ -17,6 +17,7 @@ import { agentRef, threadRef, agentAvatar } from "./refs.js";
 import { agentHref, threadHref, postHref } from "../core/router.js";
 import { button, icon, statusDot, copyPress, scrim, fileName, fileTile } from "./kit.js";
 import { replyTo, quoteRef, hadUrl } from "./composer.js";
+import { heldPic } from "./heldpic.js";
 import { placeName } from "../ink/sheet.js";
 import { boxOrigin } from "./rootbox.js";
 import { askQuote, selected } from "../rich/ask.js";
@@ -221,7 +222,7 @@ function attachment(p, f) {
   if (GUEST() && !f.kb) return h("span", { class: "msg-file", "data-kind": kindOf(f.name), "data-shut": "", title: f.name + (GUEST().attached ? " (this file doesn't open from this link)" : " (files don't open from this link)") },
     ...face(fileKind(f.name), fileName(f.name), [fsize(f.size)]));
   if (IMG.test(f.name)) return h("button", { type: "button", class: "msg-thumb", "data-keep": "data-broken", title: f.name + ", click to view", "data-pv-key": key, "data-pv-on": on, onclick: () => viewFile(p, f) },
-    h("img", { src: hadUrl(p.id, f) || fileUrl(p, f), alt: f.name, loading: "lazy", "data-keep": "style data-ink-held" }), h("span", null, lit(f.name)));
+    heldPic(h("img", { src: hadUrl(p.id, f) || fileUrl(p, f), alt: f.name, loading: "lazy", "data-keep": "style data-ink-held" })), h("span", null, lit(f.name)));
   let k = kindOf(f.name);
   // A voice memo or audio file plays in place: a waveform card, with the file's own panel one click away on its name.
   if (VOICE.test(f.name)) return voiceMemo(fileUrl(p, f) + "?view=1", f.name, fsize(f.size), f.size, { key, on, open: () => viewFile(p, f) });
@@ -1209,7 +1210,7 @@ export function localMessage(it, { retry, edit, discard }) {
     lookA() && text.trim() ? null : about,
     text.trim() ? h("div", { class: "msg-b" }, lookA() ? about : null, markdown(text)) : null,
     ink.size || files.length ? h("div", { class: "msg-files" }, ink.size ? inkLine({ th: it.th, id: null, from: "person" }, ink, true) : null, files.map(f => f.url
-      ? h("span", { class: "msg-thumb" }, h("img", { src: f.url, alt: f.name }), h("span", null, f.name))
+      ? h("span", { class: "msg-thumb" }, heldPic(h("img", { src: f.url, alt: f.name })), h("span", null, f.name))
       : h("span", { class: "msg-file" }, ...face(fileKind(f.name), fileName(f.name), [fsize(f.size)])))) : null,
     h("div", { class: "msg-rc msg-st", role: failed ? "alert" : "status", "data-tone": failed ? "bad" : null },
       failed ? [h("span", { "data-tone": "bad" }, h("b", { "aria-hidden": "true" }, "!"), unsure(it.err) ? UNSURE : `Not sent: ${String(it.err || "the Hive gave no reason").replace(/\.+$/, "")}.`),
@@ -1297,7 +1298,7 @@ export function draftMessage(a, was) {
   const t = String(a.draft ? a.draft.text || "" : "").replace(/^(?:[ \t]*@[\w.-]+[,:]?[ \t]+)+/, "");
   const steps = a.steps || [], run = steps.some(s => s.running);
   const p = { id: "draft:" + a.name, from: a.name, th: a.draft ? a.draft.thread : null, t: (a.draft ? a.draft.at : steps.length ? steps.at(-1).t || now() / 1e3 : now() / 1e3) * 1e3, men: [] };
-  const art = h("article", { class: "msg", "data-key": p.id, "data-who": "agent", "data-state": a.draft ? "draft" : "working", "aria-label": `${who(a.name)}, ${a.draft ? "writing" : "working"}`, "aria-busy": "true" },
+  const art = h("article", { class: "msg", "data-key": p.id, "data-who": "agent", "data-state": a.draft ? "draft" : "working", "data-report": t.length > LONG ? "" : null, "aria-label": `${who(a.name)}, ${a.draft ? "writing" : "working"}`, "aria-busy": "true" },
     S.app.app ? msgAvatar(p, "agent") : null,
     h("div", { class: "msg-c" },
       h("div", { class: "msg-h" }, h("b", null, who(a.name)), h("span", { class: "msg-end" }, h("span", { class: "meta" }, a.draft ? "writing…" : run ? "running code…" : "working…"))),

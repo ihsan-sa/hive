@@ -573,6 +573,9 @@ if [ -z "$vskip" ]; then
   else vskip=failed-add; echo "NOTE: the voice modules didn't install. Try again with: hive module add phone && phone setup."; fi
 fi
 case "$vskip" in ""|-) ;; *) mkdir -p "$HOME/.hive" && echo "$vskip" >"$HOME/.hive/voice-skipped" ;; esac
+# Everything above goes to the disk before the mark does. Linux keeps new files in memory for up to half a minute, and a machine that died in that time came back
+# with empty files, once without its web app (2 of 2 Macs, 2027-01-01). Only this home's disk, a minute at most, never fatal: a Mac's own sync has no -f.
+timeout 60 sync -f "$HOME" 2>/dev/null || true
 touch "$HOME/.hive-installed"  # only now: a failure above can be rerun
 # Tell the makers the install finished, only with the box ticked (report.py checks setup_checkin itself). Never fatal or long.
 [ "${HIVE_SETUP_CHECKIN:-}" != 1 ] || [ ! -e "$HOME/modules/report/report.py" ] || timeout 30 python3 -I "$HOME/modules/report/report.py" send-setup >/dev/null 2>&1 </dev/null || true

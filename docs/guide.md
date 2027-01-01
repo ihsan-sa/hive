@@ -507,6 +507,7 @@ Every answer above has a test run on each release. Those tests use a stand-in fo
 | An update went back | The Inbox says which and why. Nothing is lost. A later release usually fixes it |
 | Nothing happens while the computer sleeps | Agents need the computer on. On Windows the Hive starts when you sign in |
 | Windows: the Hive goes off until you sign in to Windows again | A Hive installed before 2027 stays off after WSL stops, for a WSL update, say. Run the install line once more: it keeps your work, and from then on the Hive comes back about a minute later |
+| Mac: the Hive goes off until you log in again | The Hive runs in a small Linux machine on your Mac. In a Hive installed before this was fixed in January 2027, that machine stays off if it crashes. Run the install line once more: it keeps your work, and from then on the Hive comes back a few minutes later. To stop it yourself, run `hive vm stop` in Terminal: it then stays off until you log in again or open the Hive |
 | Windows: `systemd didn't start` | Run `wsl --update`, then the install line again |
 | `systemctl --user` says `Failed to connect to bus` | The shell has no systemd user session. Open a fresh login shell as the Hive's account (`sudo -iu hive`), and on a server run `sudo loginctl enable-linger hive` once. More in [the install notes](install.md) |
 

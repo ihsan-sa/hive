@@ -2338,7 +2338,8 @@ def kb_forget(wait=None):
     try:
         with kb_index_lock: kb_index_memo.update(t=0, items=[], more=False)
         KB_LINES_GEN[0] += 1; KB_LINES_MEMO.clear()   # the lines search kept hold the notes' own words
-        kb_map_memo.update(t=0, v=None); kb_hist_memo.update(t=0, head="", v=None, gen=kb_hist_memo["gen"] + 1); kb_tool_memo["fresh"] = 0
+        with KB_GEN_LOCK: kb_map_memo.update(t=0, v=None, gen=kb_map_memo["gen"] + 1); KB_TEXTS.clear()
+        kb_hist_memo.update(t=0, head="", v=None, gen=kb_hist_memo["gen"] + 1); kb_tool_memo["fresh"] = 0
         mod = kb_tool()
         if not mod: return None if not (HOME / "core" / "kb.py").is_file() else KB_SEARCH_LATE   # no search tool, so no index to go stale
         out = {}
@@ -4330,18 +4331,27 @@ def index_html():
 
 class Cached:
     """At most one computation per `ttl` seconds, however many tabs are open."""
-    def __init__(self, fn, ttl): self.fn, self.ttl, self.t, self.v, self.lock = fn, ttl, 0, None, threading.Lock()
+    def __init__(self, fn, ttl): self.fn, self.ttl, self.t, self.v, self.lock, self.held = fn, ttl, 0, None, threading.Lock(), (None, 0)
     def get(self):
         with self.lock:
             if time.time() - self.t > self.ttl: self.read()
             return self.v
 
+    def soon(self, old):
+        """For a page's first read: the answer as last read when it is at most `old` seconds old, with no wait for a read going on. After a change
+        (.t = 0) nobody gets the old one."""
+        t, (v, good) = self.t, self.held   # .t first: a change and its whole re-read can land between the two
+        return v if good and t and time.time() - good < old else self.get()
+
     def read(self):
         """Read now, with the lock held. A change sets .t = 0 without the lock, so one can land while fn runs: what was read may predate
         it, so it isn't kept as fresh, and the next get reads again."""
+        if not self.t: self.held = None, 0   # something changed since: soon() waits for this read
         self.t, ok = -1, False
         try: self.v = self.fn(); ok = True
-        finally: self.t = time.time() if ok and self.t == -1 else 0
+        finally:
+            self.t = time.time() if ok and self.t == -1 else 0
+            if self.t: self.held = self.v, self.t
 
 
 class CachedStale(Cached):
@@ -6393,14 +6403,21 @@ SIMPLE_NOTE = ("simple mode: this person isn't technical. Plain words, no agent 
 INK_FILE = re.compile(r"ink-[A-Za-z0-9_-]{1,64}\.(?:json|png)")
 INK_NOTE = ("ink: the person wrote or drew in the chat, each ink-*.png shows it on what they drew on, with rulers in an 800-unit-wide space, y down, a written line about 32 high. "
             "These rules are all you need for a check or a short answer: look at the png, then answer in one post, without reading the thread, the json or `hive help ink` first unless something you need is missing. "
-            "Two exceptions: a photo of handwritten work on the sheet needs `hive check-photo` on its ink-*.json before you judge it, and a text with [board: check] or another [board: word] is answered as `hive help tutor` says. "
+            "Two exceptions: a photo of handwritten work on the sheet needs `hive check-photo` on its ink-*.json before you judge it, and a text with [board: check] or another [board: word] is answered as `hive help tutor` says: [board: next] always gets a new problem below their work, and no tick or circle on that work. "
             "If the line about the sheet says what is on their screen now, start there: your first mark goes in that part, so they see it at once, then the rest. "
             "Start the post with an ```ink fence with on=<the sheet id named on the picture>, one mark a line, a colour on each: check x,y green; circle x,y 60x30 red “kind of slip”, x,y its middle, sized to the part plus 10; "
             "missing x,y red “what kind of thing is left out”; text x,y “a short note, TeX is fine” purple, x its left end; arrow x,y -> x,y purple. To redo marks of yours, open the fence with clear, which takes away all of yours on that sheet, and draw again the ones that stand. "
             "Green is right, red only a mistake, purple your notes and steps, orange take care, never blue, which is theirs. "
-            "If they sent their own working with no question of their own, and one printed on the exercise is not theirs: a green check about 15 past the right end of each right line, at its height, and in each separate problem one red circle round its first slip, or missing in the gap, the label six words at most, then stop: no rule, no corrected value, no words after the fence. "
+            "If they sent their own working with no [board: word] and no question of their own, and one printed on the exercise is not theirs: a green check about 15 past the right end of each right line, at its height, and in each separate problem one red circle round its first slip, or missing in the gap, the label six words at most, then stop: no rule, no corrected value, no words after the fence. "
             "If they wrote a question: answer it with the steps in empty space below their newest ink, and at most two short sentences after the fence, which show as a card. "
             "Draw a list of values as stems and a function as a graph, and a circuit, a block diagram or a table too, not only in words: `hive help ink` lists how. For anything else plain words work too")
+# The Next button asks for a new problem, so its post goes without the sentence about ticking working: with it, now and then Next gave only ticks.
+INK_NEXT = re.compile(r"^(?:@[\w-]+\s+)*\[board: next\]")
+# A plain Send names no button, so its note names none either: after two presses of Next, about one plain Send in ten got a new problem instead of ticks.
+def ink_note(text):
+    if INK_NEXT.match(text.strip()): return re.sub(r"If they sent their own working .*? no words after the fence\. ", "", INK_NOTE)
+    if "[board:" in text: return INK_NOTE
+    return re.sub(r"Two exceptions: (a photo .*? before you judge it), and a text with .*? on that work\. ", r"One exception: \1. ", INK_NOTE).replace("with no [board: word] and no question", "with no question")
 
 # ---------- the whiteboards here (GET /api/sheets): the list the Hive Board iPad app opens on ----------
 # A sheet is what the board's posts say (web/js/ink/store.js fold): an agent's ```ink fence with no on= offers one (id=, else <post>.<n>),
@@ -6808,7 +6825,7 @@ def person_post(text, thread=None, reply_to=None, uploads=(), signer=None, limit
     word = pairing or (not limited and not paths and bool(STEP_WORD.fullmatch(text.strip())))
     if word: text, reply_to, signer, simple = text.strip(), None, None, False
     ink = any(INK_FILE.fullmatch(p.name) for p in paths)
-    if signer or simple or btw or ink: text = "(" + (f"from {signer}, " if signer else "") + "web app" + (f", {SIMPLE_NOTE}" if simple else "") + (", " + BTW_NOTE.format(p=parent) if btw else "") + (f", {INK_NOTE}" if ink else "") + f") {text}"
+    if signer or simple or btw or ink: text = "(" + (f"from {signer}, " if signer else "") + "web app" + (f", {SIMPLE_NOTE}" if simple else "") + (", " + BTW_NOTE.format(p=parent) if btw else "") + (f", {ink_note(text)}" if ink else "") + f") {text}"
     INDEX.refresh()
     who = None
     if reply_to:
@@ -7901,12 +7918,23 @@ def lists_warm():
         except Exception: pass
 
 
+def live_warm(c, every=8):
+    """Who runs, read every 8 s also when no page is open: the first look after a quiet stretch had everything since the last one to catch up with, and a phone
+    waited 6.5 and 7.3 s for it before it showed a chat (2026-12-31)."""
+    while True:
+        try: c.soon(every)
+        except Exception: pass
+        time.sleep(every)
+
+
 def kb_index_warm():
     """Read it once at start so the first Knowledge visit finds it, stamped old so a search still looks again. Then the notes' history,
     which took 5 to 12 s to read the first time (2026-12-24) and under one after that."""
     with kb_index_lock:
         kb_index_read(); kb_index_memo["t"] = 1
     try: kb_history()
+    except OSError: pass
+    try: kb_map(); kb_map_memo["t"] = 1   # and the notes map: the first visit after a restart waited 23 s for it on a busy machine (2027-01-01). Stamped old too: the texts are kept, so that visit looks again fast and misses no new note
     except OSError: pass
 
 
@@ -8039,7 +8067,9 @@ def kb_lines(q):
 # Ranked search and the notes map. Ranked search reuses kb's own index (~/core/kb.py, SQLite FTS5 under ~/.cache/hive-kb): the same
 # passages agents get from `kb find`, with snippets. No kb.py or no index yet: the page falls back to kb_search's plain matches.
 kb_tool_memo = {"mod": None, "tried": 0.0, "fresh": 0.0, "busy": False}
-kb_map_memo = {"t": 0, "v": None}
+kb_map_memo, kb_map_lock = {"t": 0, "v": None, "gen": 0}, threading.Lock()
+KB_GEN_LOCK = threading.Lock()   # held for a moment: a wipe can't fall between "is this still the newest?" and the keeping
+KB_TEXTS = {}   # {a note's path: (what its file was, its text)}: about 2 MB for all of them, and on a busy machine reading 1,300 files anew took up to 28 s
 
 
 def kb_tool():
@@ -8082,7 +8112,7 @@ def kb_searchable(path):
 
 
 KB_LINK_ASK = {"url", "urls", "link", "links", "address"}   # words that say what the reader wants back; a post that gives the address rarely holds them
-KB_LINK_THING = {"mockup", "mockups", "prototype", "prototypes"}   # a page someone made: the search is for its address, and the post that gives it uses the word too
+KB_LINK_THING = {"mockup", "mockups", "prototype", "prototypes", "page", "pages", "site", "website"}   # a page someone made: the search is for its address, and the post that gives it uses the word too
 KB_LINK_DAYS = 14
 
 
@@ -8091,7 +8121,7 @@ def kb_link_posts(mod, c, q, n=3):
     the rest: an old project note often holds the word "url" and an address that has gone (aeadf, 12250826ca37)."""
     ws = q.split(); rest = [w for w in ws if w.lower().strip("?.,:;!'\"") not in KB_LINK_ASK]
     want = {w.lower().strip("?.,:;!'\"") for w in rest} - {""}
-    asked = len(rest) < len(ws); thing = bool(want & KB_LINK_THING and want - KB_LINK_THING)   # "hivelab mockup" (a8cb8, 12281433b2ec): four notes about the mockup stood above the post with its address
+    asked = len(rest) < len(ws); thing = bool(want & KB_LINK_THING and want - KB_LINK_THING)   # "hivelab mockup" (a8cb8, 12281433b2ec): four notes about the mockup stood above the post with its address; "hive pulse board page" (af12f, 01011426ad97): the post stood 139th
     if not want or not (asked or thing): return []
     hits = mod.search(c, " ".join(rest), src="board", spell=False)[0]
     days = {time.strftime("%m-%d", time.localtime(time.time() - 86400 * d)) for d in range(-1, KB_LINK_DAYS + 1)}   # a post's date has no year; -1: it may be on UTC's day
@@ -8164,10 +8194,36 @@ def kb_notes():
     return {rel: t for rel, t in kb_walk("kb", 6, 4000) if rel.endswith(".md") and "/boards-site-pdfs/" not in rel}
 
 
+def kb_note_text(rel):
+    """The text of the note at REL, read again only when its file isn't the one it was."""
+    f = HOME / rel; st = os.lstat(f); now = st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino, st.st_mode
+    if (had := KB_TEXTS.get(rel)) and had[0] == now: return had[1]
+    gen = kb_map_memo["gen"]; text = kb_bytes(f, KB_TEXT_MAX).decode(errors="replace")
+    with KB_GEN_LOCK:
+        if gen == kb_map_memo["gen"]: KB_TEXTS[rel] = now, text   # not after kb_forget
+    return text
+
+
 def kb_map():
-    """Every note under ~/kb: title, size, time, topic, and the notes it links to. At most a minute old."""
-    if time.time() - kb_map_memo["t"] < 60 and kb_map_memo["v"]: return kb_map_memo["v"]
-    notes = kb_notes()
+    """Every note under ~/kb: title, size, time, topic, and the notes it links to. One over a minute old is handed back at once and made anew behind the page; one over an hour old is waited for."""
+    age, v = time.time() - kb_map_memo["t"], kb_map_memo["v"]
+    if v and age < 60: return v
+    if v and age < 3600:
+        if kb_map_lock.acquire(blocking=False):
+            def again():
+                try: kb_map_read()
+                except Exception as e: print("kb_map", repr(e)[:300], flush=True)
+                finally: kb_map_lock.release()
+            try: threading.Thread(target=again, daemon=True).start()
+            except RuntimeError: kb_map_lock.release()
+        return v
+    with kb_map_lock:   # two at once read the notes once
+        return kb_map_memo["v"] if kb_map_memo["v"] and time.time() - kb_map_memo["t"] < 60 else kb_map_read()
+
+
+def kb_map_read():
+    """Put kb_map's answer together. The caller holds kb_map_lock."""
+    gen = kb_map_memo["gen"]; notes = kb_notes()
     by_name, by_stem, prefixes = {}, {}, {}
     for rel in notes:
         name = rel.rsplit("/", 1)[-1]; by_name.setdefault(name, rel); by_stem.setdefault(name[:-3].lower(), rel)
@@ -8176,7 +8232,7 @@ def kb_map():
     for rel, t in notes.items():
         f = HOME / rel
         try:
-            text = kb_bytes(f, KB_TEXT_MAX).decode(errors="replace")
+            text = kb_note_text(rel)
         except OSError: continue
         links = set()
         for m in KB_LINK.finditer(text):
@@ -8199,7 +8255,9 @@ def kb_map():
     for x in out: x["back"] = sorted(back.get(x["path"], []))
     out.sort(key=lambda x: x["path"])
     v = {"notes": out, "sources": kb_sources()}
-    kb_map_memo.update(t=time.time(), v=v)
+    for rel in [x for x in list(KB_TEXTS) if x not in notes and not (HOME / x).is_file()]: KB_TEXTS.pop(rel, None)
+    with KB_GEN_LOCK:
+        if gen == kb_map_memo["gen"]: kb_map_memo.update(t=time.time(), v=v)   # else a note was moved meanwhile, and this may still name the old place
     return v
 
 
@@ -12497,6 +12555,7 @@ def serve(port):
     machine_c = {k: Cached(lambda k=k: MACHINE_USAGE.view(k), 20) for k in MACHINE_USAGE.RANGES}
     machines_c = Cached(lambda: MACHINES.view(MACHINE_USAGE), 20)
     PROJ_FRESH[:] = [lambda: setattr(proj_c, "t", 0)]   # a project brought in (7e2): the next list reads the truth
+    threading.Thread(target=live_warm, args=(live_c,), daemon=True).start()
     threading.Thread(target=proj_sweeper, daemon=True).start()
     if port == int((web_cfg() or {}).get("port") or 8077): L = designlist_mod(); L.warm.start(L, cad_mod(), kb_parts_ok, kb_path)   # designs drawn before they are opened; the live app only, not a copy an agent tries out
     threading.Thread(target=files_tmp_sweep, daemon=True).start()   # .upload-* a crash left in a Projects folder
@@ -13500,7 +13559,7 @@ def serve(port):
             elif u.path == "/api/accounts":
                 self.send(json.dumps(accounts_view()).encode(), J)
             elif u.path == "/api/live":
-                lv = {**agents_for(live_c.get(), self.route != "outside" or self.mode == "full"), "web": web_c.get()}
+                lv = {**agents_for(live_c.soon(20) if q.get("first") else live_c.get(), self.route != "outside" or self.mode == "full"), "web": web_c.get()}
                 if self.route != "open": lv["starter"] = starter_up()  # read every 1.5 s with the rest: a stop or restart shows in ~2 s, not at /api/app's next 15 s read
                 self.send(json.dumps(lv, default=str).encode(), J)
             elif u.path == "/api/events":   # dash-rethink 5b: the page's one stream (event_stream above); a full house answers 503 and the page polls as before

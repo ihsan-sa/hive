@@ -93,6 +93,7 @@ const SELF = {
   "Older activity didn't load.": "Ältere Aktivität wurde nicht geladen.",
   "Trying again every few minutes.": "Neuer Versuch alle paar Minuten.",
   "Couldn't refresh the projects.": "Die Projekte konnten nicht aktualisiert werden.",
+  "These lists are from your last visit. Reading what's new…": "Diese Listen sind von deinem letzten Besuch. Neues wird gelesen …",
   "Couldn't refresh the focuses.": "Die Fokusse konnten nicht aktualisiert werden.",
 };
 export default SELF;

@@ -6,6 +6,7 @@
 set -eu
 
 AGENT=hive.vm
+KEEPER=hive.keep
 MARK='# added by the Hive installer'
 
 die() { echo "hive: $*" >&2; exit 1; }
@@ -54,7 +55,7 @@ main() {
   [ "$(uname -s)" = Darwin ] || die "this is the Mac uninstaller. On Linux: curl -fsSL https://hivelab.ca/uninstall.sh | sh"
   [ "$(id -u)" != 0 ] || die "run this as yourself, not with sudo"
   U="${HIVE_USER:-hive}"
-  case "$U" in "" | -* | root | *[!a-z0-9_-]*) die "HIVE_USER must be a plain user name in small letters, other than root, not $U. Nothing changed" ;; esac
+  case "$U" in "" | -* | root | *[!abcdefghijklmnopqrstuvwxyz0123456789_-]*) die "HIVE_USER must be a plain user name in small letters, other than root, not $U. Nothing changed" ;; esac
   case "$U" in hive | hive-*) CMD=$U ;; *) CMD=hive-$U ;; esac
   D="$HOME/.hive"
   [ -e "$D/.hive-mac" ] || die "there's no Hive from the Mac installer here, so nothing changed"
@@ -101,8 +102,11 @@ main() {
     [ -z "$K" ] || echo "Kept in $K: $(keep_words)."
     return 0
   fi
-  launchctl bootout "gui/$(id -u)/$AGENT" 2>/dev/null || true
-  rm -f "$HOME/Library/LaunchAgents/$AGENT.plist"
+  # The keeper first, or it could start the VM again while it's being deleted.
+  for a in "$KEEPER" "$AGENT"; do
+    launchctl bootout "gui/$(id -u)/$a" 2>/dev/null || true
+    rm -f "$HOME/Library/LaunchAgents/$a.plist"
+  done
   if [ -x "$L" ]; then "$L" delete --force hive 2>/dev/null || true; fi
   for f in "$HOME/.zprofile" "$HOME/.bash_profile" "$HOME/.profile"; do
     if grep -qF "$MARK" "$f" 2>/dev/null; then

@@ -395,6 +395,8 @@ html:not([data-look=a]) #main :is(.cm,.kb):not(:is(.cm,.kb) *){padding-top:max(0
   .msg:has(>.msg-c)>.av::before{content:"";position:absolute;inset:6px;z-index:-1;border-radius:inherit;background:var(--hover)}
   .msg:has(>.msg-c)>.av>.st{right:3px;bottom:3px}
   .msg-h .ref{min-height:40px}
+  .msg[data-state=draft][data-cont][data-report]>.msg-c>.msg-h{min-height:52px;padding-top:20px}
+  .msg[data-state=draft]:not([data-cont])>.msg-c>.msg-h{min-height:52px;padding-top:20px;margin:-20px 0 -12px}   /* as tall as the 40px name of the posted reply (chat.css, k5742) */
   .md a:is(:not([class]),.ref:is([data-kind=file],[data-kind=kbfile],[data-kind=post],[data-kind=thread])){padding-block:4px;background-clip:content-box}   /* inline in a sentence: padding on an inline box leaves the lines where they are */
   .pv-tab{min-height:40px}
   .pv .pv-zb{height:40px}

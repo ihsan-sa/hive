@@ -99,12 +99,13 @@ Be the tutor in the library: present, quiet, and short.
   the answer). A line that only carries an earlier slip on is not a slip of its own: no mark on it.
 - When all that is wrong with a line is one character, and the right one is a character a quick hand writes much like it (6 and 1,
   9 and 3, 8 and 9, 7 and 1, 4 and 9, 5 and S, f and 1, a dot), first ask where it came from. If it is a full-size digit in a number
-  they worked out on that line (45 + 14 = 53, a quotient, a root), and it can only be read one way, as a wrong digit that isn't a 1, it is
-  wrong arithmetic: mark it at once. If your NOTE would name two readings of it, that is doubt: ask.
+  they worked out on that line (45 + 14 = 53, a quotient, a root), and it can only be read one way, as a wrong digit that isn't a 1, nor a
+  7 where a 1 belongs, it is wrong arithmetic: mark it at once. If your NOTE would name two readings of it, that is doubt: ask.
   If you have asked what a character on this board says and it is still open (they haven't answered, and no result since follows from
   either reading), their digits aren't plain enough for that: ask here too. This is for digits only, and ends once it is settled.
   If it looks like a 1 (a quick 6 or 7 loses its loop or its bar; a 1 where the rule has a letter is most likely that letter, not
-  a value put in without its prefix), or they only carried it over (a given, a
+  a value put in without its prefix), or like a 7 where a 1 belongs (many hands start a 1 with a flag as long and flat as a 7's
+  bar, so a plain 7 there is doubt too, also in a result they worked out), or they only carried it over (a given, a
   constant, a letter), or it is small (a power, a subscript), or its shape is in any doubt, you may have misread it, however plain
   it looks and however like their other 1s or 3s. If a result already on the board follows from one of the two, that settles it. If
   not, then the first time you see it, no red and no hint about the rule: ask what that one character says, naming only its place
@@ -428,16 +429,56 @@ def ink_changes(a, b):
                 if p in left: left.remove(p); st.append(p); grp.append(p)
         ys, xs = zip(*grp); out.append((min(xs) * C, min(ys) * C, (max(xs) + 1) * C, (max(ys) + 1) * C, int(sum(n[p] for p in grp)), int(sum(g[p] for p in grp))))
     return sorted(out, key=lambda q: -(q[4] + q[5])), off, fit, M, over, b > .2, wiped, (wa * ok, b * ok)
-def new_ink(a, b, kept=None):
+def _ringed(f, q, bare=False):
+    """The box of the letter when a piece of new ink (one of ink_changes' boxes) is a closed loop drawn round a letter that still stands; None for anything else, like a 0 written over it. A 0 shares the letter's line, so it sticks out at most 2 px above or
+    below the letter; a ring, even a tight one, stands 5 px clear on both sides (eval.md, "A letter written again during a small camera bump").
+    bare: None too when the letter in the loop was written over in the same look."""
+    import numpy as np
+    wa, wb = f[7]; y, x = max(0, q[1] - 6), max(0, q[0] - 6); wa, wb = (m[y:q[3] + 6, x:q[2] + 6] for m in (wa, wb)); new = (wb - wa > .12) & (wb > .15)
+    def pieces(m, least):
+        left = set(zip(*(map(int, v) for v in np.nonzero(m)))); out = []
+        while left:
+            st = [left.pop()]; grp = list(st)
+            while st:
+                i, j = st.pop()
+                for p in [(i + k, j + l) for k in (-1, 0, 1) for l in (-1, 0, 1)]:
+                    if p in left: left.remove(p); st.append(p); grp.append(p)
+            if len(grp) >= least: out.append(np.array(grp))
+        return out
+    P = pieces(_wide(new, 1), 20)
+    if not P: return None
+    m = np.zeros_like(new); m[tuple(max(P, key=len).T)] = True; v, u = np.nonzero(new & _wide(m, 4))
+    if not len(v): return None
+    t, d, l, r = v.min(), v.max(), u.min(), u.max(); cy, cx, h, w = (t + d) / 2, (l + r) / 2, max((d - t) / 2, 1), max((r - l) / 2, 1); off = lambda v, u: np.hypot((v - cy) / h, (u - cx) / w)
+    rim = off(v, u) > .62; round_ = len(set((np.degrees(np.arctan2((v[rim] - cy) / h, (u[rim] - cx) / w)) // 10).tolist()))   # of 36 directions, those with the loop in them
+    old = [p for p in pieces(wa > .2, 8) if (off(*p.T) < 1).mean() > .5]   # the writing it goes round
+    def joined():   # a letter that touches its bracket is one piece of writing with it, and so is a ring that runs into the bracket: then the whole piece, bracket and all, has to stand inside the loop's height. A 0 written there is lower than the bracket
+        c = [p for p in pieces(wa > .2, 8) if (off(*p.T) < .6).sum() >= 8]
+        if not c or round_ < 34: return None
+        c = np.concatenate(c); top, low = c[:, 0].min() - t, d - c[:, 0].max(); tall = c[:, 0].max() - c[:, 0].min() + 1
+        if tall < max(12, .35 * (d - t)) or (wb[tuple(c.T)] > .1).mean() < .9 or not (min(top, low) >= max(4, .12 * tall) or round_ > 35 and min(top, low) >= 0 and top + low >= 6 and tall > .75 * (d - t) and (off(*c.T) < 1.05).mean() < .9): return None
+        c = c[off(*c.T) < .85]; return (x + int(c[:, 1].min()), y + int(c[:, 0].min()), x + int(c[:, 1].max()) + 1, y + int(c[:, 0].max()) + 1) if len(c) >= 20 else None
+    if round_ < 34 or not old: return None if bare else joined()
+    free = [p for p in old if off(*p.T).max() < .95]; free = free if sum(map(len, free)) >= 30 else old   # a bracket the ring runs into isn't the letter in it
+    old = np.concatenate(free); top, low = old[:, 0].min(), old[:, 0].max(); tall = low - top + 1
+    ring = tall >= max(12, .35 * (d - t)) and min(top - t, d - low) >= max(4, .12 * tall) and (wb[tuple(old.T)] > .1).mean() > .9
+    if ring and bare:
+        g = np.indices(new.shape); o = np.maximum(off(*g), 1e-6); on = np.hypot(g[0] - cy, g[1] - cx) * (1 / o - 1) > 9; on[:max(0, top - 2)] = on[low + 3:] = False; on[:, :max(0, old[:, 1].min() - 2)] = on[:, old[:, 1].max() + 3:] = False   # on the letter itself, 9 px and more inside the loop
+        thick = np.max([np.roll(wa, (k, l), (0, 1)) for k in (-1, 0, 1) for l in (-1, 0, 1)], 0)   # a camera bump leaves the old strokes a part of a pixel off, with a line of 'new' ink along them: 1 px round them doesn't count
+        if ((wb - thick > .12) & (wb > .15) & on).sum() >= 8: return None   # they wrote over the letter too, in the same look: a ring alone leaves 5 such pixels at most on 103 of 105 boards (projects/study-call/review-ring-0101)
+    return (x + int(old[:, 1].min()), y + int(top), x + int(old[:, 1].max()) + 1, y + int(low) + 1) if ring else None if bare else joined()
+def new_ink(a, b, kept=None, rings=None):
     """Where b holds writing that a hasn't, as boxes in b's pixels with one for what stands close together on a line; [] when no ink changed at all; None when that can't be told.
-    kept: a list that gets True when a letter was written over one that still stands, so nothing was wiped."""
+    kept: a list that gets True when a letter was written over one that still stands, so nothing was wiped.
+    rings: a list that gets (box, box of the letter inside) of each ring drawn round a letter; they aren't among the boxes of writing then."""
     import numpy as np
     if a.shape != b.shape: return None
     f = ink_changes(a, b)
     if not f or f[1] > .5 or f[2] < .5: return None
-    R = [list(q[:4]) for q in f[0] if q[4] >= 3]
+    O = {q: l for q in f[0] if rings is not None and q[4] >= 20 and q[5] < 3 and (l := _ringed(f, q))}; R = [list(q[:4]) for q in f[0] if q[4] >= 3 and q not in O]
+    if O: rings.extend((q[:4], l) for q, l in O.items())
     if kept is not None and f[4].any() and not f[6].any() and not any(q[5] >= 3 for q in f[0]): kept.append(True)
-    if not R: return None if f[0] else []   # only gone: wiped, or someone stands before it
+    if not R: return None if any(q not in O and (not O or q[5] >= 20) for q in f[0]) else []   # only gone: wiped, or someone stands before it
     for q in R:   # a letter written over an old one: out to the whole letter, all ink that touches it, up to 32 px away. Other new ink (a line under the letter) doesn't pull the letter in
         x, y = max(0, q[0] - 32), max(0, q[1] - 32); on, ink = (m[y:q[3] + 32, x:q[2] + 32] for m in (f[4], f[5])); m = np.zeros_like(on); i = (slice(q[1] - y, q[3] - y), slice(q[0] - x, q[2] - x)); m[i] = on[i]
         for _ in range(32): m = _wide(m, 1) & ink
@@ -452,7 +493,7 @@ def new_ink(a, b, kept=None):
             if again: break
     return [tuple(r) for r in sorted(R, key=lambda r: (r[1], r[0]))] if len(R) <= 8 else None
 def ink_at(a, b, spots, back=False):
-    """Which of these spots, boxes in a's pixels (the tutor's red marks), were written at since a: [(the spot in b's pixels, True when nothing was wiped there) or None]; None when that can't be told.
+    """Which of these spots, boxes in a's pixels (the tutor's red marks), were written at since a: [(the spot in b's pixels, True when nothing was wiped there) or None]; when they only drew a ring round it (the spot, "ring", the letter's own box); None when that can't be told.
     Writing that only passes by, like the next line, doesn't count: most of a piece of new ink lies in the spot, or the letter in it changed shape.
     back: the spots are in b's pixels, and one whose writing was hidden in a counts as written at."""
     import numpy as np
@@ -470,7 +511,9 @@ def ink_at(a, b, spots, back=False):
         hit = f[4][at].sum() >= 6 or any(g[4] >= 6 and cut(g) for g in f[0]) or old > 4 and y.sum() > 1.2 * light * old and like < .985
         if hit and enough and like > alike(wa[by], wb[by]) - (.006 if f[2] > .92 else .1): hit = False   # the writing round it changed as much; a tipped camera's pictures don't lie well on each other (.72 to .89, real writing over a letter .94 and up)
         if back and (old <= 4 or old < .5 * y.sum()): hit = True   # somebody stood before it
-        out.append((q, not f[6][at].any() and not any(g[5] >= 3 and cut(g) for g in f[0])) if hit else None)
+        kept = not f[6][at].any() and not any(g[5] >= 3 and cut(g) for g in f[0]); C = ((u0 + u1) / 2, (v0 + v1) / 2)
+        ring = next((l for g in f[0] if hit and kept and not back and g[4] >= 20 and g[0] < C[0] < g[2] and g[1] < C[1] < g[3] and (l := _ringed(f, g, bare=True))), None)
+        out.append((q, "ring", ring) if ring else (q, kept) if hit else None)
     return out
 def _ink(roi):
     """Which pixels of a grey patch are writing: darker than the board round them by enough that glare, shade and half-erased
@@ -991,21 +1034,34 @@ OPEN_READ = re.compile(r"\b(?:which|what)\b[^.?]*\b(?:letter|character|digit|num
 INK_NEW = (" MEASURED by code, which laid this frame on the one where you asked that, so the camera and the light are taken out of it:"
            " since you asked, they wrote at {at} (px in this frame). All other ink is as it was. If the character you asked about stands in"
            " there, they wiped it and wrote it again, whatever moved: that is their answer. Read it afresh now, by its strokes: plainly the"
-           " wrong one, mark it; plainly the right one, leave it. If it stands outside, it is still open: no mark on it, and no yes to a line it is in.")
+           " wrong one, mark it; plainly the right one, leave it, but if you now call that line right, aloud or with a tick, SAY also names the whole number (or the letter) you read there (\"I read forty-six, and that's right.\"), so they hear it if you read it wrong: never a bare \"That's right\"."
+            " A digit that is still unclear the second time is no slip: if the shape could also be the right digit written badly (a 6 with its loop closed up, a 9 or a 7 in one quick stroke, a 1 with a long flag), it is"
+            " still open: no mark, no hint, no second question, and wait for the result they write next."
+            " Only if it stands in the line that ends the problem (the value asked for, with its unit), no such result will come: then, once, ask them to read you that line"
+            " (\"Could you read me your last line?\"), with no mark, and never say what you read there or what it should be."
+            " If it stands outside, it is still open: no mark on it, and no yes to a line it is in.")
 INK_OVER = (" MEASURED by code, which laid this frame on the one where you asked that, so the camera and the light are taken out of it:"
             " since you asked, they wrote at {at} (px in this frame). All other ink is as it was, and nothing was wiped. If the character you asked about"
             " stands in there, they wrote over it, and the old strokes still show. Read it afresh now, by its strokes; where two letters lie on top of each"
-            " other, the new ink is the one that counts: plainly the wrong one, mark it; plainly the right one, leave it. If they only went over the same strokes"
+            " other, the new ink is the one that counts: plainly the wrong one, mark it; plainly the right one, leave it, but if you now call that line right, aloud or with a tick, SAY also names the whole number (or the letter) you read there (\"I read forty-six, and that's right.\"), so they hear it if you read it wrong: never a bare \"That's right\". If they only went over the same strokes"
             " and it can still be read both ways (a bare stroke is still a bare stroke), it is still open: no mark. If it stands outside, it is still open too:"
             " no mark on it, and no yes to a line it is in.")
 INK_SAME = (" MEASURED by code, which laid this frame on the one where you asked that, so the camera and the light are taken out of it:"
             " no ink has changed since. Nobody wrote, so that is no answer, even if the character looks plainer now: no mark, no word, QUIET.")
+INK_RING = (" MEASURED by code, which laid this frame on the one where you asked that, so the camera and the light are taken out of it:"
+            " since you asked, they drew a ring round what stands at {at} (px in this frame). That ring is their own mark, as on paper: no 0, no o, and no part"
+            " of a character. So it is nothing to mark red. All other ink is as it was, but what stands inside it they may have written over in the same go: then the new ink is the one that counts. If the character you asked"
+            " about stands in the ring, they show you which one they mean. Read it afresh now, by its own strokes, without the ring. Plainly the right one: the question is settled, so say in one short line which character you read there"
+            " and that it is right (\"I read a k there, and that's right.\"), always with its name, so they hear it if you read it wrong, and ask nothing. Plainly another one, or it can still be read two ways, as a bare upright stroke always can (an l or a 1): no yes and no mark, say in one short line that it is that one, and ask once more which character it is. If it stands outside, QUIET.")
 INK_RED = (" MEASURED by code, which laid this frame on the one you marked red, so the camera and the light are taken out of it: since that mark, they wrote"
            " right at it, at {at} (px in this frame){kept}. That is their answer to your mark, not the camera. Read that spot afresh now, by its strokes, and"
            " say one short line about that spot, no QUIET; a new slip in what else they wrote since gets its mark and its words in this look too. Plainly the right one now: say it is right now, and tick it. Plainly the wrong one"
            " still: say what you read there, with no yes. You can't tell, or they only went over the same strokes: no yes and no mark, ask what it says now, naming only the place."
            " They crossed it out: look for the new one beside it.")
 INK_RED_KEPT = ", and nothing was wiped, so the old strokes still show: where two letters lie on top of each other, the new ink is the one that counts"
+INK_RED_RING = (" MEASURED by code, which laid this frame on the one you marked red, so the camera and the light are taken out of it: since that mark, they drew a ring"
+                " round it, at {at} (px in this frame). That ring is their own mark: no 0, no o, and no part of a character. What stands inside it is as it was, so your mark"
+                " stands and nothing there is new: no tick, no second mark, no word about it.")
 RED_LOOKS = 8                    # looks a red mark is watched for writing over it (written_at_red)
 FIRST_BOARD = (" This is the first board you see in this call, so you never saw what stood on it before. Before you judge anything, look for"
                " grey smears and ghosts where writing was rubbed out. If there are any, an older problem was partly wiped here and some of its lines may still"
@@ -2705,11 +2761,16 @@ class StudyBrain:
         if not (WHICH_CHAR.search(line) or OPEN_READ.search(line)): self.asked_on = None; return ""
         if not getattr(self, "asked_on", None) or self.asked_on[0] != line: self.asked_on = (line, was)   # asked on the look before this one
         if jpeg is None or self.asked_on[1] is None or why not in ("settled", "stuck"): return ""
-        kept = []
-        try: at = new_ink(_grey(self.asked_on[1]), _grey(jpeg), kept)
+        kept, rings = [], []; where = lambda at: " and ".join(f"x {a} to {c}, y {b} to {d}" for a, b, c, d in at)
+        try: at = new_ink(_grey(self.asked_on[1]), _grey(jpeg), kept, rings)
         except Exception as e: print(f"phone: study ink compare: {e!r}", flush=True); return ""
-        print(f"phone: study ink since the question: {'can not tell' if at is None else at or 'same'}{', written over, nothing wiped' if kept else ''}", flush=True)
-        if at: return (INK_OVER if kept else INK_NEW).format(at=" and ".join(f"x {a} to {c}, y {b} to {d}" for a, b, c, d in at))
+        print(f"phone: study ink since the question: {'can not tell' if at is None else at or 'same'}{', written over, nothing wiped' if kept else ''}{f', a ring drawn at {rings}' if rings else ''}", flush=True)
+        if rings and at == []: self.asked_on = (line, jpeg, [l for _, l in rings]); return INK_RING.format(at=where(q for q, _ in rings))   # told once: from here on only what is written after the ring
+        if at == [] and len(self.asked_on) > 2:   # inside a ring that stands close round it a letter written over shows only by its own box
+            try: hits = [g for g in ink_at(_grey(self.asked_on[1]), _grey(jpeg), self.asked_on[2]) or [] if g]
+            except Exception as e: print(f"phone: study ink compare: {e!r}", flush=True); hits = []
+            if hits: print(f"phone: study ink inside the ring: {hits}", flush=True); return (INK_OVER if all(g[1] for g in hits) else INK_NEW).format(at=where(g[0] for g in hits))
+        if at: return (INK_OVER if kept else INK_NEW).format(at=where(at)) + (f" The ring at {where(q for q, _ in rings)} is their own mark, not a 0 or an o; what stands inside it is as it was." if rings else "")
         return INK_SAME if at == [] and why == "settled" else ""
 
     def written_at_red(self, jpeg, why):
@@ -2728,14 +2789,15 @@ class StudyBrain:
             except Exception as e: print(f"phone: study ink compare: {e!r}", flush=True); continue
             for r, g in zip(on, got or []):
                 if not g: continue
-                was = r.pop("answered", None); r.update(at=g[0], jpeg=jpeg, look=self.looks)   # told: from here on only what is written after this frame
+                was = r.pop("answered", None); r.update(at=g[-1] if g[1] == "ring" else g[0], jpeg=jpeg, look=self.looks)   # told: from here on only what is written after this frame
                 if was is not None:
                     try: since = ink_at(_grey(was), _grey(jpeg), [g[0]], back=True)
                     except Exception as e: print(f"phone: study ink compare: {e!r}", flush=True); since = None
                     if since == [None]: continue
                 if g not in hits: hits.append(g)   # the same letter marked twice is one spot
         print(f"phone: study ink at a red mark: {hits or 'none'}", flush=True) if R else None
-        return INK_RED.format(at=" and ".join("x {} to {}, y {} to {}".format(g[0][0], g[0][2], g[0][1], g[0][3]) for g in hits), kept=INK_RED_KEPT if all(g[1] for g in hits) else "") if hits else ""
+        where = lambda G: " and ".join("x {} to {}, y {} to {}".format(g[0][0], g[0][2], g[0][1], g[0][3]) for g in G); rings = [g for g in hits if g[1] == "ring"]; hits = [g for g in hits if g not in rings]
+        return (INK_RED.format(at=where(hits), kept=INK_RED_KEPT if all(g[1] for g in hits) else "") if hits else "") + (INK_RED_RING.format(at=where(rings)) if rings else "")
 
     def _next(self):
         """Send the queued look (with self.lock held)."""
@@ -2778,7 +2840,7 @@ class StudyBrain:
         self.new_look()
         self.looks += 1; self.seq += 1
         self.busy = {"seq": self.seq, "n": n, "why": q["why"], "t0": q["at"], "sent": time.time(), "first": None, "heard": heard, "typed": q.get("typed"),
-                     "start": len(c.lines), "shown": 0, "held": None, "at_red": bool(red and not asked), "told": [(v, mk, {"red": at.get("red")}) for v, mk, at in told],   # not the old look: it holds a frame
+                     "start": len(c.lines), "shown": 0, "held": None, "at_red": bool(red and not asked), "inked": bool(asked and asked != INK_SAME), "told": [(v, mk, {"red": at.get("red")}) for v, mk, at in told],   # not the old look: it holds a frame
                      "jpeg": jpeg if jpeg is not None else self.newest[1] if self.newest and self.newest[0] == n else None}   # for snap_underline and fit_ring
         c.thinking(True)
         c.emit("look", f=n, why=q["why"])
@@ -3125,8 +3187,11 @@ class StudyBrain:
         if b["why"] == "spoke" and AGAIN.search(b.get("heard") or ""): return False
         before = [t for s, t in lines[:b["start"]] if s not in ("person", "system", "phone")][-SAID_BACK:]
         if YES.search(text): before = [t for t in before[-1:] if YES.search(t)]
+        plain = lambda t: re.sub(r"\W+", " ", t.lower()).strip()
+        if b.get("inked"):   # they wrote, or drew a ring, since it asked: its answer names the same place in much the same words ("I can read it now" after "I can't quite read it")
+            if WHICH_CHAR.search(text) or any(plain(t) == plain(text) for t in before): return any(plain(t) == plain(text) for t in before)
+            before = before[:-1]
         if b["why"] in ("settled", "stuck") and WHICH_CHAR.search(text):
-            plain = lambda t: re.sub(r"\W+", " ", t.lower()).strip()
             spot = lambda t: {w.lower() for w in PLACE.findall(t)}
             like = [t for t in before if spot(text) and WHICH_CHAR.search(t) and spot(t) == spot(text) and same_gist(text, t, 0.6)]
             return any(plain(t) == plain(text) for t in before) or len(like) > (b["why"] == "stuck")   # the 90 s look may ask once more in other words

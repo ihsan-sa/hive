@@ -50,7 +50,7 @@ export function homeDays(ps, now = Date.now(), parentOf) {
   const evs = ps.map(p => ({ p, es: storyEvents(p.id, p.rows, now, { done: p.done }) }));
   return ["Today", "Yesterday"].map((day, back) => {
     const from = dayStart(now, back), to = back ? dayStart(now) : Infinity;
-    const wrote = p => p.rows.map(r => { const d = S.threads.get(r.th), xs = d && d.last >= from ? d.posts.filter(x => x.t >= from && x.t < to) : []; return { th: r.th, n: xs.length, at: xs.length ? xs[xs.length - 1].t : 0 }; }).filter(x => x.n);
+    const wrote = p => p.rows.map(r => { const d = S.threads.get(r.th), ps = d && d.last >= from ? d.posts : []; let n = 0, at = 0; for (let i = ps.length - 1; i >= 0 && ps[i].t >= from; i--) if (ps[i].t < to) { n++; at ||= ps[i].t; } return { th: r.th, n, at }; }).filter(x => x.n);   // from the newest back, so a long chat isn't read from its start at each draw
     return { day, ps: evs.map(({ p, es }) => {
       const of = es.filter(e => e.at >= from && e.at < to), ws = wrote(p), own = dayLines(of, parentOf), rest = dayRest(of, own, ws.map(({ th, at }) => ({ th, at })), p.waits, parentOf);
       // a chat that only had messages says nothing but its name, so it waits behind the button, unless it is all there is

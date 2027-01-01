@@ -93,6 +93,7 @@ const SELF = {
   "Older activity didn't load.": "Aktivitas lama tidak termuat.",
   "Trying again every few minutes.": "Mencoba lagi setiap beberapa menit.",
   "Couldn't refresh the projects.": "Tidak dapat menyegarkan proyek.",
+  "These lists are from your last visit. Reading what's new…": "Daftar ini dari kunjungan terakhir Anda. Membaca yang baru…",
   "Couldn't refresh the focuses.": "Tidak dapat menyegarkan fokus.",
 };
 export default SELF;

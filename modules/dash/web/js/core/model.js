@@ -1103,8 +1103,11 @@ export function stepAnswered(p) {
 export function threadState(th, read) {
   const d = S.threads.get(th); if (!d) return { key: "none", label: "" };
   const lastYou = d.lastYou || 0;   // kept by the store as posts arrive: scanning every post of every thread on each redraw froze the page
-  let ask = null; for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t > lastYou; i--) { const p = d.posts[i]; if (isAgent(p.from) && p.men.includes("person")) { ask = p; break; } }
-  if (ask && isOver(ask.id)) ask = null;   // closed: the chat no longer waits on them for it
+  let k = d.asked; if (!k || k.ver !== S.ver || k.ag !== S.agents.size || k.n !== d.posts.length || k.you !== lastYou) {   // looked for once per read: several draws follow each other while the page opens
+    k = d.asked = { ver: S.ver, ag: S.agents.size, n: d.posts.length, you: lastYou, p: null };
+    for (let i = d.posts.length - 1; i >= 0 && d.posts[i].t > lastYou; i--) { const p = d.posts[i]; if (isAgent(p.from) && p.men.includes("person")) { k.p = p; break; } }
+  }
+  let ask = k.p; if (ask && isOver(ask.id)) ask = null;   // closed: the chat no longer waits on them for it
   if (ask && asksQuestion(ask)) return { key: "asks", label: "waiting for your answer", who: ask.from, post: ask };
   const run = threadRun(th); if (run) return run;
   if (ask && !(read && read(ask))) return { key: "foryou", label: "new reply for you", who: ask.from, post: ask };

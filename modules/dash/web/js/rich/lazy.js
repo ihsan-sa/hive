@@ -10,17 +10,29 @@ let io = null, busy = false;
 // drawn again a few at a time (the person, 12081153c83b: "it just keeps re rendering").
 export const lazyKind = (kind, draw, quick) => { KINDS[kind] = draw; if (quick) QUICK[kind] = quick; };
 
-const idle = () => new Promise(r => (self.requestIdleCallback ? requestIdleCallback(r, { timeout: 300 }) : setTimeout(r, 30)));
+const idle = ms => new Promise(r => (self.requestIdleCallback ? requestIdleCallback(r, { timeout: ms }) : setTimeout(r, 30)));
+
+// What is on the screen goes first, then what is nearest to it: a fast scroll puts hundreds of formulas in the queue, and the ones it
+// stopped at used to wait behind all it had passed (af12f, 01011426ad97). One read of their places for each turn, before anything is drawn.
+// Tells how many of them are on the screen.
+function nearest() {
+  const H = innerHeight, far = new Map();
+  for (const el of queue) { const r = el.isConnected && !el._drawn ? el.getBoundingClientRect() : null; far.set(el, !r ? Infinity : r.bottom < 0 ? -r.bottom : r.top > H ? r.top - H : 0); }
+  queue.sort((a, b) => far.get(a) - far.get(b));
+  return queue.filter(el => far.get(el) === 0).length;
+}
 
 async function pump() {
   if (busy) return;
   busy = true;
   try {
+    let here = 1;
     while (queue.length) {
-      await idle();
-      const t = performance.now();
+      await idle(here > 0 ? 30 : 100);   // a busy page has no idle time: what someone is looking at doesn't wait for it
+      here = nearest();
+      const t = performance.now() + (here ? 8 : 0);   // twice the time for what is on the screen
       while (queue.length && performance.now() - t < 8) {
-        const el = queue.shift();
+        const el = queue.shift(); here--;
         if (!el.isConnected || el._drawn) continue;
         el._drawn = true;
         try { await KINDS[el.dataset.kind]?.(el); } catch (e) { console.warn("rich: couldn't draw", el.dataset.kind, e); }

@@ -93,6 +93,7 @@ const SELF = {
   "Older activity didn't load.": "이전 활동을 불러오지 못했습니다.",
   "Trying again every few minutes.": "몇 분마다 다시 시도합니다.",
   "Couldn't refresh the projects.": "프로젝트를 새로 고치지 못했습니다.",
+  "These lists are from your last visit. Reading what's new…": "지난번에 열었을 때의 목록입니다. 새 내용을 읽는 중…",
   "Couldn't refresh the focuses.": "포커스를 새로 고치지 못했습니다.",
 };
 export default SELF;

@@ -43,6 +43,7 @@ const SELF = {
   "Older activity didn't load.": "La actividad anterior no se cargó.",
   "Trying again every few minutes.": "Se vuelve a intentar cada pocos minutos.",
   "Couldn't refresh the projects.": "No se pudieron actualizar los proyectos.",
+  "These lists are from your last visit. Reading what's new…": "Estas listas son de tu última visita. Leyendo lo nuevo…",
   "Couldn't refresh the focuses.": "No se pudieron actualizar los enfoques.",
   __patterns: [
     [/^(\d+) match(?:es)? in (\d+) (conversation|thread)s?(, older messages missing|, still loading older messages)?$/, (_, n, m, w, x) => `${n} ${n === "1" ? "coincidencia" : "coincidencias"} en ${m} ${w === "thread" ? (m === "1" ? "hilo" : "hilos") : m === "1" ? "conversación" : "conversaciones"}` + (!x ? "" : x === ", older messages missing" ? ", faltan mensajes anteriores" : ", aún se cargan mensajes anteriores")],   // the search list's first row (views/comms.js)

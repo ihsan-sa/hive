@@ -8,7 +8,7 @@
 // - OUT, messages on their way: they show at once as "Sending…", settle when the board has them, and a failed one keeps
 //   its text and offers Retry, Edit and Discard. The board is append-only, so nothing here suggests unsending a posted one.
 import { uploadFile } from "../core/upload.js";
-import { h, lit, tr } from "../core/dom.js";
+import { h, lit, tr, selecting } from "../core/dom.js";
 import { stopNow } from "../actions.js";
 import { S, OUTSIDE, can, emit, jget, post, poll, loadApp, fullEnded, kept, keep as keepTyped, KEPT_NOTE, UNSURE, unread, answered200 } from "../core/store.js";
 import { simpleOn, hiveName } from "../core/simple.js";
@@ -31,6 +31,7 @@ import { TOOL as INK_TOOL, inkPending, clearPending, clearSent, pend as inkPend,
 import { thumb as inkThumb, sheetTitle, openFocus } from "../ink/sheet.js";
 import { afterClose } from "./backclose.js";
 import { lookA } from "./looka.js";
+import { newPic, takePic, dropPic } from "./heldpic.js";
 
 // menu: which of the bar's menus is open (to | add | aa | model), or false. mode: thread → "interrupt" while armed.
 // sent: thread → the interrupt just sent there ({who, it, at, seen}), for the live line's stopping → reading → normal.
@@ -62,7 +63,7 @@ function use(th) { if (CP.th === th) return false; CP.th = th; CP.ac = null; CP.
 /** What goes after the words of a side chat's first message (the quoted post), said by the panel before it is sent. */
 export const sideTail = (key, tail, about) => SIDE.set(key, { tail, about });
 export function releaseSide() { CP.side = null; delete CP.slot.side; if (CP.slot.main !== undefined) use(CP.slot.main); }
-const IMGNAME = /\.(png|jpe?g|gif|webp)$/i;
+export const IMGNAME = /\.(png|jpe?g|gif|webp)$/i;
 const size = n => (n >= 1048576 ? fix((n / 1048576), 1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " kB" : n + " B");
 
 // ---- drafts ----
@@ -128,7 +129,7 @@ function keepFiles(d) {
     const said = d.holdSay; d.hold = v.length && r === null ? "lost" : ""; d.holdSay = !!d.hold; if (said || d.hold) refresh();
   });
 }
-const fromStore = v => (Array.isArray(v) ? v : []).filter(f => f instanceof Blob).map(f => ({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? URL.createObjectURL(f) : null }));
+const fromStore = v => (Array.isArray(v) ? v : []).filter(f => f instanceof Blob).map(f => ({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? newPic(f) : null }));
 function loadFiles(d) {
   const k = dkey(d.th);
   fdo("readonly", s => s.get(k)).then(v => {
@@ -146,7 +147,7 @@ if (FBC) FBC.onmessage = e => {
     held(k, Array.isArray(v) && !!v.length);
     if (d && D.get(k) === d && !d.hold) {   // this tab's own files still being written, or with no room for them, stay
       const now = fromStore(v), sig = fsig(now);
-      if (sig !== fsig(d.files)) { for (const f of d.files) if (f.url && !f.ink) URL.revokeObjectURL(f.url); d.files = [...now, ...d.files.filter(f => f.ink || !f.file)]; d.fsig = sig; }
+      if (sig !== fsig(d.files)) { for (const f of d.files) if (f.url && !f.ink) dropPic(f.url); d.files = [...now, ...d.files.filter(f => f.ink || !f.file)]; d.fsig = sig; }
     }
     refresh();
   });
@@ -295,9 +296,11 @@ const QUOTE_HEAD = /^> [^\n]*:\n(?:>[^\n]*\n)*\n/;
 // The person thinks of it as the agent they've been talking to, so that is the default here, and when the two differ
 // the message is sent with that name in front. Typing @name, replying, or choosing in the To menu overrides it.
 const TG = { asked: {}, v: {} };   // per thread: the conversation's box and a side chat's ask at once
+// A late answer draws the box again once the words selected on the page are let go, or after 20 s (as app.js does): it took them from under the reader
+const calm = (n = 0) => { if (selecting() && n < 20) setTimeout(calm, 1000, n + 1); else refresh(); };
 function serverWho(th) {
   if (sideMain(th)) return null;   // a new side chat has no thread to ask about yet
-  if (TG.asked[th] !== S.ver) { TG.asked[th] = S.ver; jget("/api/target?thread=" + encodeURIComponent(th)).then(t => { TG.v[th] = t; refresh(); }).catch(() => {}); }
+  if (TG.asked[th] !== S.ver) { TG.asked[th] = S.ver; jget("/api/target?thread=" + encodeURIComponent(th)).then(t => { TG.v[th] = t; calm(); }).catch(() => {}); }
   return TG.v[th] || null;
 }
 const MODEL_WORDS = ["opus", "sonnet", "haiku", "fable", "astra"];
@@ -407,7 +410,7 @@ function saveUnsent(gone = []) {
 // take the "attach it again" path and delete the stored recording (a loaded machine, 2026-12-10).
 const outLoad = (it, why) => it.loading ||= fdo("readonly", s => s.get("out:" + it.uid)).then(v => {
   if (!Array.isArray(v) || it.files.length || !it.lost.every(n => v.some(f => f.name === n))) return;
-  it.files = v.map(f => ({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? URL.createObjectURL(f) : null }));
+  it.files = v.map(f => ({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? newPic(f) : null }));
   it.lost = []; it.err = why; it.lid = ++lid; if (netDue(it)) netSoon(3000); refresh();   // it was left out of the first try: its file wasn't back yet
 });
 const restore = x => {
@@ -465,7 +468,7 @@ function prune() {
   landNotes();
   for (let i = OUT.length - 1; i >= 0; i--) if (OUT[i].id && S.byId[OUT[i].id] || OUT[i].boxed && (boxLanded(OUT[i]) || !OUT[i].hold && Date.now() - OUT[i].t > 120e3)) { passOn(OUT.splice(i, 1)[0]); }
 }
-// The landed post draws its picture from the bytes this page still has (message.js attachment), so it doesn't go blank while the same picture loads again.
+// The landed post draws the picture this page still has (message.js attachment; heldpic.js moves the loaded element into it), so it doesn't go blank while the same picture loads again.
 const HAD = new Map();
 const hadKey = (id, f) => id + "/" + f.size + "/" + f.name;
 export function hadUrl(id, f) {
@@ -475,7 +478,7 @@ export function hadUrl(id, f) {
   return HAD.get(hadKey(id, f)) || null;
 }
 function passOn(it) {
-  for (const f of it.files) if (f.url) { const k = hadKey(it.id, f); if (it.id && !HAD.has(k)) HAD.set(k, f.url); else URL.revokeObjectURL(f.url); }
+  for (const f of it.files) if (f.url) { const k = hadKey(it.id, f); if (it.id && !HAD.has(k)) HAD.set(k, f.url); else dropPic(f.url); }
   while (HAD.size > 20) { const [k, u] = HAD.entries().next().value; HAD.delete(k); URL.revokeObjectURL(u); }
 }
 // Root's signed box (rootbox.js) sends on its own; it tells this page "sending" the moment Send is pressed, so the bubble shows at once, as the
@@ -499,14 +502,14 @@ const boxLanded = it => { const ps = boxPosts(it.th);
   }
   return false; };
 export function boxSending(th, text, files = [], reply = null) {
-  const it = { lid: ++lid, uid: TAB + "-b" + Date.now().toString(36) + "-" + lid, th: th || null, text: String(text || ""), files: files.map(f => ({ ...f, url: f.file && IMGNAME.test(f.name) ? URL.createObjectURL(f.file) : null })), reply, quote: null, interrupt: false, to: null, state: "sending", boxed: true, t: Date.now() };
+  const it = { lid: ++lid, uid: TAB + "-b" + Date.now().toString(36) + "-" + lid, th: th || null, text: String(text || ""), files: files.map(f => ({ ...f, url: f.file && IMGNAME.test(f.name) ? takePic(f.file) : null })), reply, quote: null, interrupt: false, to: null, state: "sending", boxed: true, t: Date.now() };
   it.old = new Set(boxPosts(it.th).filter(p => sameWords(p, it)).map(p => p.id));
   OUT.push(it); refresh(); return it;
 }
 /** how: "gone", "sent" (id once the board has it), or "failed" with the reason in id's place. */
 export function boxSettle(it, how, id) {
   const i = OUT.indexOf(it); if (i < 0) return;
-  if (how === "gone") { for (const f of OUT.splice(i, 1)[0].files) if (f.url) URL.revokeObjectURL(f.url); }
+  if (how === "gone") { for (const f of OUT.splice(i, 1)[0].files) if (f.url) dropPic(f.url); }
   else if (how === "failed") { it.state = "failed"; it.err = id; }
   else { it.state = "sent"; it.err = ""; if (id) { it.id = id; CLAIMED.add(id); it.hold = false; } }
   refresh();
@@ -880,7 +883,7 @@ export const actions = {
     d.text = d.text.trim() ? d.text + "\n\n" + it.text : it.text; d.files = d.files.concat(it.files); d.reply ||= it.reply; d.quote ||= it.quote; keep(d);
     inkGone(it); OUT.splice(OUT.indexOf(it), 1); saveUnsent([it.uid]); CP.focus = it.th || true; const el = field(it.th); if (el) el.value = d.text; refresh();
   },
-  discard: it => { inkGone(it); OUT.splice(OUT.indexOf(it), 1); saveUnsent([it.uid]); for (const f of it.files) if (f.url) URL.revokeObjectURL(f.url); refresh(); },
+  discard: it => { inkGone(it); OUT.splice(OUT.indexOf(it), 1); saveUnsent([it.uid]); for (const f of it.files) if (f.url) dropPic(f.url); refresh(); },
 };
 
 // ---- voice memo: a record button, shown only while the voice module's service is proven working (S.app.voice) ----
@@ -1071,7 +1074,7 @@ function addFiles(th, list) {
   for (let f of list) {
     if (f.size > 4 * 1073741824) { d.err = `${f.name} is over 4 GB, so it can't be attached.`; continue; }
     if (/^image\.\w+$/i.test(f.name)) { const t = new Date(), p = n => String(n).padStart(2, "0"); f = new File([f], `pasted-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.${f.name.split(".").pop()}`, { type: f.type }); }
-    d.files.push({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? URL.createObjectURL(f) : null });
+    d.files.push({ file: f, name: f.name, size: f.size, url: IMGNAME.test(f.name) ? newPic(f) : null });
   }
   keepFiles(d); refresh();
 }
@@ -1744,7 +1747,7 @@ function filesRow(th, d) {
   return h("div", { class: "cp-files", "data-key": "files" }, d.files.map((f, i) => h("span", { class: "cp-file", "data-key": i + f.name, "data-img": f.url ? "" : null },
     f.url ? h("img", { src: f.url, alt: "" }) : fileTile(fileKind(f.name)),
     h("span", { class: "cp-fn" }, h("span", null, lit(f.name)), h("span", { class: "meta" }, fileKind(f.name).word, " · ", size(f.size))),
-    h("button", { type: "button", class: "cp-x", title: "Remove " + f.name, "aria-label": "Remove " + f.name, onclick: () => { const [x] = d.files.splice(i, 1); if (x.url) URL.revokeObjectURL(x.url); keepFiles(d); refresh(); } }, "×"))),
+    h("button", { type: "button", class: "cp-x", title: "Remove " + f.name, "aria-label": "Remove " + f.name, onclick: () => { const [x] = d.files.splice(i, 1); if (x.url) dropPic(x.url); keepFiles(d); refresh(); } }, "×"))),
     d.holdSay ? h("p", { class: "cp-hold", role: "status", "data-key": "hold" }, d.hold === "lost" ? "Your browser couldn't save these files. Send them before you close or reload this page." : "Keep this page open: its file is still being saved.") : null);
 }
 /** Who the message would reach while it works (the agent it goes to, running now), or null. Only then can it interrupt. */

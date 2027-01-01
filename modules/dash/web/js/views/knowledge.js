@@ -119,9 +119,10 @@ function own(cls, sig, build) {
 
 function codeBody(text, line) {
   const n = (text.match(/\n/g) || []).length + (text.endsWith("\n") || !text ? 0 : 1);
+  const nums = Array.from({ length: Math.max(n, 1) }, (_, i) => i + 1), at = Math.min(line, nums.length);
+  // The bar sits in the numbers themselves, in front of its own, with no top of its own: a place worked out from the row height slid off it in a long file.
   return h("div", { class: "kb-code" },
-    line ? h("div", { class: "kb-code-at", style: `top:calc(var(--s2) + ${line - 1} * 1.5em)` }) : null,
-    h("pre", { class: "kb-gutter", "aria-hidden": "true" }, Array.from({ length: Math.max(n, 1) }, (_, i) => i + 1).join("\n")),
+    h("pre", { class: "kb-gutter", "aria-hidden": "true" }, at ? [nums.slice(0, at - 1).map(i => i + "\n").join(""), h("span", { class: "kb-code-at" }), nums.slice(at - 1).join("\n")] : nums.join("\n")),
     h("pre", { class: "kb-src" }, text));
 }
 const mdBody = (text, from) => linkPaths(markdown(text, null, null, { anchors: true, dated: true, base: from ? String(from).replace(/\/?[^/]*$/, "") : null }), from);
@@ -274,12 +275,12 @@ const passagePlace = x => (x.thread ? "board" : x.source === "kb" ? parent(x.pat
 const passages = () => (K.res && K.res.ranked && K.res.ranked.passages) || [];
 // Ranked matches as full cards for the main pane: the snippet shows why each one came up.
 function resultsView() {
-  const r = K.res, ws = words(), best = passages();
+  const r = K.res, ws = words(), best = passages(), old = r && r.q && r.q !== K.q.trim();   // the last search's results stay until the new ones are in, under their own words
   if (!r) return h("div", { class: "kb-note", "data-key": "results" }, empty("Searching…", { kind: "loading" }));
   return h("div", { class: "kb-note", "data-key": "results" },
-    h("header", { class: "kb-h" }, h("h1", { class: "kb-t" }, `Results for “${K.q.trim()}”`),
-      h("p", { class: "meta" }, r.ranked ? `${plural(best.length, "best match", "best matches")} of ${plural(r.ranked.total, "passage")}${S.app.app ? "" : ", ranked the way agents' kb find ranks them"}` : "Plain matches: the ranked index isn't ready here.",
-        r.ranked && r.ranked.spelling ? ` · also tried ${r.ranked.spelling}` : "")),
+    h("header", { class: "kb-h" }, h("h1", { class: "kb-t" }, `Results for “${old ? r.q : K.q.trim()}”`),
+      h("p", { class: "meta" }, old ? "Searching…" : r.ranked ? `${plural(best.length, "best match", "best matches")} of ${plural(r.ranked.total, "passage")}${S.app.app ? "" : ", ranked the way agents' kb find ranks them"}` : "Plain matches: the ranked index isn't ready here.",
+        !old && r.ranked && r.ranked.spelling ? ` · also tried ${r.ranked.spelling}` : "")),
     best.length ? h("section", { class: "sec", "data-key": "best" }, h("header", { class: "sec-h" }, h("h2", { class: "sec-t" }, "Best matches")),
       h("ol", { class: "kb-hits" }, best.map(x => h("li", { "data-key": `${x.path}:${x.line}` }, h("a", { class: "kb-hit", href: passageHref(x) },
         h("span", { class: "kb-hit-t" }, h("b", null, markWords(passageTitle(x), ws)), h("span", { class: "kb-src-tag", "data-src": x.source }, x.source)),
@@ -422,8 +423,8 @@ function sideBody(path, ctx) {
   return empty("Reading…", { kind: "loading" });
 }
 
-function fileHead(d, ctx) {
-  const name = projectOf(d.path), isMd = d.type === "md", views = viewsOf(d), txt = isMd || d.type === "text", raw = "/api/kb/raw?path=" + encodeURIComponent(d.path);
+function fileHead(d, line, ctx) {
+  const name = projectOf(d.path), isMd = d.type === "md", views = viewsOf(d), now = line ? (views.some(([k]) => k === "src") ? "src" : "") : viewOf(d), txt = isMd || d.type === "text", raw = "/api/kb/raw?path=" + encodeURIComponent(d.path);
   return h("header", { class: "kb-h" },
     h("a", { class: "btn kb-back", href: open(parent(d.path)), "data-kind": "quiet", "data-size": "s" }, icon("chevron-left"), parent(d.path).split("/").pop() || "Memory"),
     h("div", { class: "kb-hcrumbs" }, crumbs(d.path)),
@@ -435,14 +436,14 @@ function fileHead(d, ctx) {
       d.path.startsWith("kb/") && isMd ? button("History", null, { kind: "quiet", size: "s", href: href("kbtime", d.path), title: "How this note changed, from the backup history" }) : null,
       name && can("plans") ? button("Edit plan", () => startEdit(name, ctx), { size: "s" }) : null),
     views.length > 1 || d.type === "pdf" || txt ? h("div", { class: "frow kb-views", "data-key": "views" },
-      views.length > 1 ? seg(views, viewOf(d), v => { if (v === viewOf(d) || (viewOf(d) === "edit" && !leaveEd())) return; K.view = { path: d.path, v }; ctx.update(); }, { label: "Show" }) : null,
+      views.length > 1 ? seg(views, now, v => { if (v === now || (now === "edit" && !leaveEd())) return; K.view = { path: d.path, v }; if (line) location.hash = open(d.path); else ctx.update(); }, { label: "Show" }) : null,
       d.type === "pdf" ? button("Download", null, { kind: "quiet", size: "s", icon: "download", href: raw }) : null,
       txt ? button("Copy", (e, b) => copyPress(b, textNow(d)), { kind: "quiet", size: "s", icon: "copy", title: "Copy the text" }) : null,
       txt ? saveMenu(d) : null,
       h("a", { class: "btn", "data-kind": "icon", "data-size": "s", href: d.type === "pdf" ? raw + "&view=1" : href("knowledge", d.path), target: "_blank", rel: "noopener", title: "Open in a new tab", "aria-label": "Open in a new tab" }, icon("open"))) : null);
 }
 function fileView(d, line, ctx) {
-  const box = h("article", { class: "kb-note kb-file", "data-key": "file:" + d.path }, fileHead(d, ctx),
+  const box = h("article", { class: "kb-note kb-file", "data-key": "file:" + d.path }, fileHead(d, line, ctx),
     d.truncated ? h("p", { class: "meta", "data-key": "cut" }, `Showing the first ${bytes(d.text.length)} of ${bytes(d.size)}.`) : null,
     d.type === "md" || d.type === "text" ? viewBody(d, line) : null,
     d.type === "image" ? h("img", { class: "kb-img", src: "/api/kb/raw?path=" + encodeURIComponent(d.path), alt: d.name }) : null,

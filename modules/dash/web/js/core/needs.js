@@ -219,11 +219,12 @@ export const opensAt = w => (w && ((w.opens == null || w.opens === w.post) && qu
 // The row is about that line, not another step of the same post ("plug in the screen").
 const ABOUT_LINE = /\bapprov|\b(?:the|this|that) line\b|\byes:/i;
 const QUOTED = /["\u201c](?:yes|yes, standing|withdraw standing):/i;
+const inChat = p => (S.threads.get(p.th) || { posts: [] }).posts;   // its own chat's posts: a walk over the whole board for each row was a third of every draw of the start page (2027-01-01)
 export const quotedAt = w => { const p = w && S.byId[w.post]; if (!p || !agentish(p.from) || !QUOTED.test(p.text || "") || yesLine(p)) return "";
-  const t = p.text.replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " ").toLowerCase(), q = S.posts.filter(q => q.th === p.th && q.from === p.from && yesLine(q) && t.includes(`"${yesLine(q)}"`)).at(-1);
+  const t = p.text.replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " ").toLowerCase(), q = inChat(p).filter(q => q.from === p.from && yesLine(q) && t.includes(`"${yesLine(q)}"`)).at(-1);
   return q && (ABOUT_LINE.test(w.text) || asksSame(w, q, yesLine(q))) ? q.id : ""; };
 /** "Press Approve on the line above" (12270310e42d), until the next pass gives the row its post (needs_you.py opens_at): the asking agent's closest post above with a line to approve, or "". */
-const lineAbove = w => { const t = String(w.text || "").toLowerCase(), p = t.includes("approve") && t.includes("above") && S.byId[w.post], q = p && !yesLine(p) && S.posts.filter(q => q.th === p.th && q.from === p.from && q.t < p.t && yesLine(q)).at(-1); return q ? q.id : ""; };
+const lineAbove = w => { const t = String(w.text || "").toLowerCase(), p = t.includes("approve") && t.includes("above") && S.byId[w.post], q = p && !yesLine(p) && inChat(p).filter(q => q.from === p.from && q.t < p.t && yesLine(q)).at(-1); return q ? q.id : ""; };
 /** The conversations a card's line names as #id that this page knows, in the order it names them. */
 export const namedIn = w => [...String((w && w.text) || "").matchAll(/#([A-Za-z0-9][\w.-]{0,63})/g)].map(m => m[1].replace(/[.-]+$/, "")).filter(id => S.threads.has(id));
 /** The conversation a waiting row opens in: the one the post it opens at is in, else the one the file says, else the last one a card's line names ("Steps in #a, then #b"), else its own.
@@ -240,7 +241,7 @@ export function happenedAt(text, at, th = null) {
   for (const id of ids) {
     const p = S.byId[id], d = S.threads.get(id);
     // a chat's id is also its first post's: a link to it means the chat
-    if (d) { const x = d.posts.filter(x => x.t <= at).pop(); if (x) best = Math.max(best, x.t); else unread = true; }
+    if (d) { const x = d.posts.findLast(x => x.t <= at); if (x) best = Math.max(best, x.t); else unread = true; }
     else if (p) best = Math.max(best, p.t);
     else unread = true;
   }

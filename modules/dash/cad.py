@@ -1148,12 +1148,96 @@ def _says(f):
     return _by_stat(_SAYS, f, read, 8)
 
 
+_AGAIN, _AGAIN_LOCK, _PUT, PATIENCE = {}, threading.Lock(), {}, 1.0   # {project folder: the search for its models that runs now}; {file in known/: what was last written there}; seconds a page waits for such a search when it has an older list
+def _known_at(what): return CACHE / "known" / (hashlib.sha256(str(what).encode("utf-8", "surrogateescape")).hexdigest()[:24] + ".json")
+def _rows(x): return [tuple(r) for r in x]   # a file's _stats, back from JSON
+def _code(): return _stats([Path(__file__), Path(B.__file__)])   # what these files said before this code changed may not hold
+
+
+def _keep(what, **d):
+    """Write D down for WHAT, for the app that starts next. Not being able to only costs that one the time."""
+    try:
+        s = json.dumps({"what": str(what), "code": _code(), **d}); p = _known_at(what)
+        if _PUT.get(p) == hash(s): return
+        p.parent.mkdir(parents=True, exist_ok=True); _new(p, s)
+        if len(_PUT) > 2000: _PUT.clear()
+        _PUT[p] = hash(s)
+    except (OSError, ValueError, TypeError): pass
+
+
+def _kept(what):
+    """What _keep wrote for WHAT with this same code, else {}."""
+    try: d = json.loads(S.text(_known_at(what)))
+    except (OSError, ValueError): return {}
+    return d if isinstance(d, dict) and d.get("what") == str(what) and _rows(d.get("code") or []) == _code() else {}
+
+
+def _remember(f):
+    """Keep what a drawn board's key is made of, so that the app needn't read the whole board again after a restart to find the drawing it has."""
+    now = _stats([f]); got = [k.get(f) for k in (_NEEDS, _NAMED, _BLOCKS, _SHAS)]
+    if all(g and g[0][:1] == now for g in got): _keep(f, of=now, needs=B.pack_kinds(sorted(got[0][1], key=repr)), named=sorted(got[1][1]), blocks=B.pack_kinds(got[2][1]), sha=got[3])
+
+
+def _recall(f):
+    """Take that back, if the board F is still the file it was. Each part is checked again where it is used, as if it had been read in this process (_by_stat)."""
+    d = _kept(f)
+    try:
+        if not d or (now := _rows(d["of"])) != _stats([f]): return
+        new = {"n": set(B.unpack_kinds(d["needs"])), "o": set(d["named"]), "b": B.unpack_kinds(d["blocks"]), "s": (_rows(d["sha"][0]), str(d["sha"][1]))}
+    except (LookupError, TypeError, ValueError, OSError): return
+    _NAMED[f] = now, new["o"]; _BLOCKS[f] = now, new["b"]; _SHAS[f] = new["s"]; _NEEDS[f] = now, new["n"]
+
+
+def _again(top):
+    """Look for the models under TOP in a program of its own, one at a time for each folder, and keep the list. Returns an Event: it is set when that is over."""
+    with _AGAIN_LOCK:
+        if top in _AGAIN: return _AGAIN[top]
+        over = _AGAIN[top] = threading.Event()
+    def go():
+        try:
+            with _ram("hive-read-") as d:
+                out = Path(d) / "read.json"; p = _job([sys.executable, "-I", B.__file__, str(out), "", str(top), ""], 60, Path(d))
+                if not p.returncode: files, cut = json.loads(S.text(out, root=d))["shelf"]; B.shelve(top, {k: Path(v) for k, v in files.items()}, cut); _keep_shelf(top)
+        except (TooBig, subprocess.SubprocessError, ValueError, LookupError, TypeError, OSError): pass   # the older list does for a minute more, then this is tried again
+        finally:
+            with _AGAIN_LOCK: _AGAIN.pop(top, None)
+            over.set()
+    try: threading.Thread(target=go, daemon=True).start()
+    except RuntimeError:
+        with _AGAIN_LOCK: _AGAIN.pop(top, None)
+        over.set()
+    return over
+
+
+def _keep_shelf(top):
+    if got := B.shelf_kept(top): _keep(("shelf", top), files={k: str(v) for k, v in got[0].items()}, at=got[1])
+
+
+def _lend(top):
+    """Whether an older list of TOP's models can do for now: the one in memory, or the one from before a restart."""
+    if B.shelf_kept(top): return B.shelf_lent(top)
+    d = _kept(("shelf", top))
+    try: return bool(d) and B.shelf_lent(top, {str(k): Path(v) for k, v in d["files"].items()}, float(d["at"]))
+    except (LookupError, TypeError, ValueError, AttributeError): return False
+
+
 SMALL = 1 << 20   # bytes: a board up to this size is read quicker here than a program starts
 def _ahead(f, top):
     """Has a program of its own read the board F, and look for the models under TOP, and through the shared folder, as far as that isn't known. In the page's own process every file looked at waits its turn
     with whatever else the page is doing: with two boards being read, half a second of this took four. What the program can't do is done here, by whoever asks for it."""
     with _lock(f"read {f}"):
-        want = f.stat().st_size > SMALL and not _known(_NEEDS, f) and S.ok(f); look, more = B.shelf_old(top), B.spare_old(SPARE)
+        new = not _known(_NEEDS, f) and S.ok(f)
+        if new: _recall(f)
+        want = new and f.stat().st_size > SMALL and not _known(_NEEDS, f); look, more = B.shelf_old(top), B.spare_old(SPARE)
+        if more and not B.pack_spare(SPARE):
+            try: B.keep_spare(SPARE, _kept(("spare", SPARE)).get("spare")); more = B.spare_old(SPARE)
+            except (LookupError, TypeError, ValueError, AttributeError): pass
+        if look and not (want or more):   # a drawn board comes at once, with the older list; a model that is new since shows from the next look on
+            over = _again(top)
+            over.wait(PATIENCE)
+            if B.shelf_old(top) and _lend(top): return   # also when the search failed: not a second time for this page
+            over.wait(60)
+        look = B.shelf_old(top)
         if not (want or look or more): return
         if want: _ready()
         try:
@@ -1164,8 +1248,8 @@ def _ahead(f, top):
                     p = _job([sys.executable, "-I", B.__file__, str(out), str(copy) if want else "", str(top) if look else "", str(SPARE) if more else ""], 60, Path(d))
                     if p.returncode: raise ValueError(p.stderr[-200:])
                     r = json.loads(S.text(out, root=d))
-                    if look: files, cut = r["shelf"]; B.shelve(top, {k: Path(v) for k, v in files.items()}, cut)
-                    if more: B.keep_spare(SPARE, r["spare"])
+                    if look: files, cut = r["shelf"]; B.shelve(top, {k: Path(v) for k, v in files.items()}, cut); _keep_shelf(top)
+                    if more: B.keep_spare(SPARE, r["spare"]); _keep(("spare", SPARE), spare=r["spare"])
                     return B.unpack(r["board"]) if want else None
                 if not want: return read(f)
                 _by_stat(_SAYS, f, read, 8); _by_stat(_NEEDS, f, lambda p: B.needs(_says(p)[2]))
@@ -1232,7 +1316,7 @@ def pcb_glb(f):
                   "--force", "-o", str(tmp), str(g)], tmp.parent, timeout=420)
         missing, n = _missing_models(p.stdout + p.stderr)
         return {"missing": missing[:40], "missing_n": n, "blocks": blocks, **_merge_prims(tmp)} if p.returncode == 0 else {"err": (p.stderr or p.stdout).strip()[-300:]}
-    r = {**_glb_out(f, sha, make), "ray": ray_here()}; own = _by_stat(_BLOCKS, f, lambda p: B.own_blocks(_says(p)[2]))
+    r = {**_glb_out(f, sha, make), "ray": ray_here()}; own = _by_stat(_BLOCKS, f, lambda p: B.own_blocks(_says(p)[2])); _remember(f)
     return {**r, "blocks": r.get("blocks", 0) + B.plain(own, f.resolve(), *_shelves(f), _spare())} if own else r   # counted here and not kept with the drawing, so a board drawn before says it too
 
 
@@ -1479,7 +1563,7 @@ def prune(keep_days=30, max_mb=2000):
         try:
             if now - p.lstat().st_mtime > 3600: p.unlink()
         except OSError: pass
-    for p in (CACHE / "last").glob("*"):   # what drawn() wrote for a board nobody draws any more
+    for p in (*(CACHE / "last").glob("*"), *(CACHE / "known").glob("*")):   # what drawn() and _keep() wrote for a board nobody draws any more
         try:
             if now - p.stat().st_mtime > keep_days * 86400: p.unlink()
         except OSError: pass
