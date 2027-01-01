@@ -12,6 +12,15 @@ why() {
   echo "  state $(state); load $(uptime | sed 's/.*averages*: //'); disk held by $(lsof -t -- "$LIMA_HOME/hive/disk" 2>/dev/null | tr '\n' ' ')"
   ps -axo pid,etime,time,command | grep -E 'limactl|com.apple.Virtualization.VirtualMachine' | grep -v grep | cut -c1-120
   for f in "$D/keep.log" "$D/vm.log" "$LIMA_HOME/hive/ha.stderr.log" "$LIMA_HOME"/hive/serial*.log; do [ -s "$f" ] && { echo "  == ${f##*/}"; tail -n 12 "$f" | cut -c1-220; }; done
+  [ -n "$(lsof -t -- "$LIMA_HOME/hive/disk" 2>/dev/null)" ] && inside
+}
+# The VM is up and the Hive isn't: what the VM says, then whether restarting its login service (lima-vm/lima#5730) brings the Hive back.
+in_vm() { perl -e 'alarm shift; exec @ARGV' 400 "$L" shell --workdir / hive sudo sh -c "$1" </dev/null 2>&1 | cut -c1-220; }
+inside() {
+  t1=$(date +%s); in_vm true; echo "  == in the VM (a login took $(( $(date +%s) - t1 )) s)"
+  in_vm 'uptime; top -bn1 | head -n 14 | tail -n 9; timeout 5 loginctl list-sessions; echo "logind answers: $?"; ls /var/lib/systemd/linger; id -u hive; systemctl is-active systemd-logind "user@$(id -u hive)"; systemctl --failed --no-legend; systemctl list-jobs --no-legend | head; curl -s -o /dev/null -m 5 -w "dash inside: %{http_code}\n" http://127.0.0.1:8077/login; journalctl -b --no-pager -u systemd-logind -u "user@$(id -u hive)" | tail -n 15; echo "-- dash"; journalctl -b --no-pager _SYSTEMD_USER_UNIT=hive-dash.service | grep -v "login#" | tail -n 8'
+  in_vm 'systemctl kill --signal=SIGKILL systemd-logind.service; systemctl start systemd-logind; sleep 2; timeout 5 loginctl list-sessions; echo "logind answers after its restart: $?"; loginctl enable-linger hive; echo "linger: $?"'
+  wait_up 90; say "  after the login service's restart the Hive answers: $took s"
 }
 if [ "$KIND" = new ]; then F=get-mac.sh; else F=public.sh; curl -fsSL https://hivelab.ca/install-mac.sh -o "$F"; fi
 line() { HIVE_MAC_TEST=1 HIVE_REPORT=0 HIVE_FROM_APP=1 perl -e 'alarm shift; exec @ARGV' 1080 sh "$F"; }

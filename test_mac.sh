@@ -26,6 +26,7 @@ for n in python3 python git brew make cc; do stub "$n" 'echo "FORBIDDEN '"$n"' $
 mkdir -p "$T/tar/bin"; cat > "$T/tar/bin/limactl" <<'L'
 #!/bin/sh
 echo "limactl LIMA_HOME=$LIMA_HOME $*" >> "$TLOG"
+case "$*" in "start "*) [ ! -e "$TLOG.hang" ] || { rm -f "$TLOG.hang"; : > "$TLOG.running"; echo 77 > "$TLOG.holder"; exec /bin/sleep 60; } ;; esac
 case "$1" in
   create) n=; for a in "$@"; do case "$a" in --name=*) n=${a#--name=} ;; esac; y=$a; done; mkdir -p "$LIMA_HOME/$n"; cp "$y" "$TLOG.yaml" ;;
   list) [ -e "$TLOG.running" ] && echo Running || echo Stopped ;;
@@ -275,6 +276,9 @@ stub lsof 'case "$*" in *" -p "*) [ -e "$TLOG.nolsof" ] || echo 1 ;; *hive/disk*
 rm -f "$T/mark.holder"; : > "$T/mark.nolsof"; kp; yes_if "keeper: lsof can't look, left alone" mark_lacks ' st[ao][a-z]* .*hive'; rm -f "$T/mark.nolsof"
 stub sleep 'echo 77 > "$TLOG.holder"'; kp; yes_if "keeper: a VM just being started is left alone" mark_lacks ' st[ao][a-z]* .*hive'; stub sleep 'exit 0'; rm -f "$T/mark.holder"
 kp; yes_if "keeper: the VM's process died, stopped for good and started" eval 'grep -n "stop -f hive\|start --tty=false hive" "$T/mark" | head -1 | grep -q "stop -f" && mark_has " start --tty=false hive"'
+# The VM dies while the keeper's own start still waits for it: the disk is open at the first look and not at the second.
+rm -f "$T/mark.running" "$V/keep.tries"; : > "$T/mark.hang"; stub sleep '[ ! -e "$TLOG.holder" ] || { [ ! -e "$TLOG.once" ] || rm "$TLOG.holder"; : > "$TLOG.once"; }'; t0=$SECONDS; kp
+yes_if "keeper: the VM died during the keeper's own start, started again" eval '[ "$(grep -c " start --tty=false hive" "$T/mark")" = 2 ] && mark_has "stop -f hive" && [ "$(cat "$V/keep.tries")" = 2 ] && [ $((SECONDS - t0)) -lt 30 ]'; stub sleep 'exit 0'; rm -f "$T/mark.once" "$T/mark.holder"
 mv "$V/lima-dist" "$V/x"; rm -f "$T/mark.running" "$V/keep.tries"; kp; yes_if "keeper: no Lima here, nothing done" eval '[ ! -e "$V/keep.tries" ]'; mv "$V/x" "$V/lima-dist"
 # hive shell [NAME]: that Hive's login shell in the VM, through sudo -iu from the VM's own user; this command's Hive with no name.
 rm -f "$T/mark.args"; hv shell hive-work >/dev/null 2>&1

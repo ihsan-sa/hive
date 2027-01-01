@@ -286,7 +286,13 @@ echo $((n + 1)) > "$T"
 [ "$n" -gt 0 ] || : > "$D/keep.log"
 echo "$(date '+%Y-%m-%d %H:%M:%S') the VM had stopped; starting it, try $((n + 1))" >> "$D/keep.log"
 [ "$s" != Running ] || "$L" stop -f hive </dev/null >> "$D/keep.log" 2>&1
-"$L" start --tty=false hive </dev/null >> "$D/keep.log" 2>&1
+# The start waits up to 10 minutes for the VM. If the VM dies meanwhile (its disk was open and no longer is), begin again.
+"$L" start --tty=false hive </dev/null >> "$D/keep.log" 2>&1 &
+p=$!; seen=""
+while kill -0 "$p" 2>/dev/null; do
+  sleep 10
+  if ! dead; then seen=1; elif [ -n "$seen" ] && kill -0 "$p" 2>/dev/null; then kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; exec "$0"; fi
+done
 K
 }
 
