@@ -549,6 +549,7 @@ function hiveSection(ctx) {
       const c = unread(e) && await jget("/api/config").catch(() => null);
       if (!c || !Object.keys(fields).every(k => k in c && same(c[k] || null, fields[k] || null))) throw e;
     });
+    if (key) keep("set." + key, String(F.ed[key]));   // before it goes: on the new front page Settings closes with the page, and a save that fails after that has nobody to tell
     try { await sent(); F.lost = false; if (key) { keep("set." + key, null); F.kept[key] = false; } if (mark) { say("hive", ""); flash(mark, ctx.update); } else say("hive", "Saved. The hive uses it within seconds.", "good"); }
     catch (e) {
       if (fullEnded(e)) F.lost = true;   // for the switches too, or this section went from under the message
@@ -556,7 +557,7 @@ function hiveSection(ctx) {
       // No network: the typed number stays in the box with the reason beside it, and leaving the box again saves it (WCAG 3.3.1).
       else if (key && unread(e)) { F.saved[key] = F.was[key]; F.bad[key] = "The Hive's answer came back broken, so this may not be saved. What you typed is kept: click in the box, then leave it, to save it again."; keep("set." + key, String(F.ed[key])); }
       else if (key && unreached(e)) { F.saved[key] = F.was[key]; F.bad[key] = "Couldn't reach the Hive, so this wasn't saved. What you typed is kept: click in the box, then leave it, to save once you're back online."; keep("set." + key, String(F.ed[key])); }
-      else { undo(); say("hive", unread(e) ? UNSAVED : e.message, "bad"); }
+      else { undo(); if (key) keep("set." + key, null); say("hive", unread(e) ? UNSAVED : e.message, "bad"); }
     }
     ctx.update();
   };

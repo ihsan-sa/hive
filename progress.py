@@ -1378,7 +1378,8 @@ def run_attempts(log, t1):
     return attempts
 
 
-def runs_in(log, t0, t1):
+def runs_in(log, t0, t1, lost=None):
+    # `lost`, a list, is filled with the end events counted as failures, for failed_why().
     # Start cohort, inclusive endpoints as elsewhere in progress: count every start
     # in the window and only its own end observed by t1. Runs still open at t1 are
     # in the denominator, not failures. Starts before t0 cannot contribute failures,
@@ -1481,11 +1482,23 @@ def runs_in(log, t0, t1):
         return False
     # a rejected-login end can carry no exit code (12-13: 3 of 5 had exit None); its "by" still makes it a failure
     bad = [r for r in ends if (r.get("exit") not in (0, None) or r.get("by") == "login_rejected") and not resumed(r)]
-    nlim = sum(1 for r in bad if limited(r))
+    failed = [r for r in bad if not limited(r)]
+    if lost is not None: lost.extend(failed)
     # a move (move=True: parked on a login that ran out, ended so it resumes on another) is logged as reaped but is no stuck run;
     # 4 of the 15 reaps on 11-24/25 were moves (i0441 read-back), so they count apart as runs_moved
     reaped = sum(1 for r in log if r.get("event") == "reaped" and not r.get("move") and t0 <= r.get("at", "") <= t1)
-    return len(starts), len(bad) - nlim, reaped, nlim
+    return len(starts), len(failed), reaped, len(bad) - len(failed)
+
+def failed_why(ends, log=()):
+    """Failed runs by cause, most first: [{"why", "n", "first", "last"}]. fail_pct alone can't tell one dead login from many separate faults:
+    on 12-31 146 runs hit one signed-out login, and the scoreboard said only "0.0 -> 15.9"."""
+    at = {(r.get("name"), r.get("at", "")[:16]): r["login"] for r in log if r.get("event") == "login_rejected" and r.get("login")}   # the end itself doesn't say which login
+    by = {}
+    for r in ends:
+        why = r.get("by") or f"exit {r.get('exit')}"
+        if why == "login_rejected" and (login := at.get((r.get("name"), r.get("at", "")[:16]))): why += f" on {os.path.basename(str(login).rstrip('/'))}"
+        by.setdefault(why, []).append(r.get("at", ""))
+    return [{"why": k, "n": len(v), "first": min(v), "last": max(v)} for k, v in sorted(by.items(), key=lambda x: (-len(x[1]), x[0]))]
 
 def reaped_repeat(log, t0, t1):
     """Reaps of an agent already reaped within the 3 h before (the reaper doubles that agent's quiet time, i0156), counted in the window."""
@@ -1756,14 +1769,15 @@ def indep_review(e):
     return bool(r) and e.get("review_model") in ("opus", "fable")
 
 def window(t0, t1, log, posts, items):
-    runs, failed, reaped, limited = runs_in(log, t0, t1)
+    lost = []
+    runs, failed, reaped, limited = runs_in(log, t0, t1, lost)
     nposts, nperson, noticed = board_in(posts, t0, t1)
     rs, ds = reply_s(posts, t0, t1), done_min(posts, t0, t1)
     landed = [e for e in items.values() if t0 <= e.get("at", "") <= t1]
     judged = [e for e in items.values() if t0 <= e.get("judged_at", "") <= t1 and e.get("judged_by") != "late-check" and e.get("status") not in CLOSING]
     rsi = [r for r in jsonl(RSI_LEDGER) if t0 <= r.get("at", "") <= t1]
     net, out = lines_in(t0, t1)
-    w = {"from": t0, "to": t1, "runs": runs, "runs_failed": failed, "runs_reaped": reaped, "runs_reaped_signalled": reaped_signalled(log, posts, t0, t1), "runs_reaped_repeat": reaped_repeat(log, t0, t1), "runs_moved": events_in(log, t0, t1, "reaped") - reaped, "runs_limited": limited, "runs_login_rejected": events_in(log, t0, t1, "login_rejected"), "runs_woken": events_in(log, t0, t1, "woken"),
+    w = {"from": t0, "to": t1, "runs": runs, "runs_failed": failed, "failed_why": failed_why(lost, log), "runs_reaped": reaped, "runs_reaped_signalled": reaped_signalled(log, posts, t0, t1), "runs_reaped_repeat": reaped_repeat(log, t0, t1), "runs_moved": events_in(log, t0, t1, "reaped") - reaped, "runs_limited": limited, "runs_login_rejected": events_in(log, t0, t1, "login_rejected"), "runs_woken": events_in(log, t0, t1, "woken"),
          "fail_pct": round(100.0 * failed / runs, 1) if runs else 0.0,
          "posts": nposts, "person_posts": nperson, "person_noticed_first": noticed, "person_looks": noticed_in(posts, t0, t1, ("looks",)), "person_way": noticed_in(posts, t0, t1, ("way",)), "person_chases": chases_in(posts, t0, t1), "watchdog_trips": watchdog_in(t0, t1), "watchdog_repeat": watchdog_repeat_in(t0, t1),
          "person_reply_p50_s": pct(rs, 0.5), "person_reply_p90_s": pct(rs, 0.9), "person_replies": len(rs), "person_done_p50_min": pct(ds, 0.5, 1), "person_done_p90_min": pct(ds, 0.9, 1), "person_done_runs": len(ds),
@@ -1902,6 +1916,7 @@ def text(cur, prev, index=""):
     if cur.get("person_unhappy_pct_14d") is not None: lines[:0] = [f"The person complained, corrected or chased in {cur['person_unhappy_pct_14d']}% of their posts of the last {UNHAPPY_D} days" + (f", {prev['person_unhappy_pct_14d']}% in the {UNHAPPY_D} before" if prev.get("person_unhappy_pct_14d") is not None else "") + ". This reads the whole system; it can't judge one change.", ""]
     ps = [(n, w.get("paused_share") or 0) for n, w in (("this", cur), ("the one before", prev))]
     if any(v for _, v in ps): lines.append("\nPaused: " + ", ".join(f"{n} window {round(100 * v)}%" for n, v in ps if v) + " (by hand or on usage), so its moves read the pause, not a change.")
+    if cur.get("failed_why"): lines.append("\nFailed runs by cause: " + "; ".join(f"{w['n']} {w['why']} ({w['first'][5:16]}Z" + (f" to {w['last'][5:16]}Z)" if w["last"][:16] != w["first"][:16] else ")") for w in cur["failed_why"][:5]) + (f"; {len(cur['failed_why']) - 5} more causes" if len(cur["failed_why"]) > 5 else "") + ".")
     if cur.get("overdue_ids"): lines.append(f"\nOverdue for judgement: {', '.join(cur['overdue_ids'])} (`hive improve list --due`)")
     if cur.get("asks_orphaned"): lines.append(f"Asks of the person nobody is moving: {cur['asks_orphaned']} (`hive asks check`)")
     if cur.get("leftovers_orphaned"): lines.append(f"Work agents left undone that nobody is moving: {cur['leftovers_orphaned']} (`hive asks check`, kind leftover)")

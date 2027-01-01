@@ -134,6 +134,7 @@ const SELF = {
   "a guess, because the cart's total leaves it out": "장바구니 합계에 없어서 추정한 값",
   "you order it separately, and this price has its shipping and tax in it": "따로 주문하며, 이 가격에는 배송비와 세금이 들어 있습니다",
   "Its shipping and tax are in the price above, the agent's estimate.": "배송비와 세금은 위 가격에 들어 있습니다. 에이전트의 추정입니다.",
+  "Order this one before the board.": "보드보다 이것을 먼저 주문하세요.",
   "We don't know yet if the factory's price at checkout has baking in it. If checkout offers Review Before Payment, choose it, and look for baking in the final price. If baking isn't in that price, the factory may still bill you for it later. Look for that bill at your order on the factory's page and in your email.": "결제할 때 공장이 보여 주는 가격에 오븐 건조 비용이 들어 있는지는 아직 모릅니다. 결제 화면에 “Review Before Payment”가 있으면 선택하고, 최종 가격에 건조 비용이 있는지 확인하세요. 거기에 없으면 공장이 나중에 청구할 수도 있습니다. 그 청구서는 공장 페이지의 주문과 이메일에서 확인하세요.",
   "What you'll pay in all. The cart's price is the factory's, and the others are the agent's estimates:": "모두 합쳐 낼 금액입니다. 장바구니 가격은 공장의 가격이고, 나머지는 에이전트의 추정입니다:",
   "What to order there, in the agent's words:": "그곳에서 주문할 것, 에이전트의 말:",

@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # tests load this file by path, under -I
 import helperpages, spend
 from durable import append_line, copy_of, is_post, load_json, locked, set_aside, write_all, write_whole
-import admission
+import admission, own_wake
 gate = admission.Gate()  # the cap on agents at once, back-pressure and the owner's lane (admission.py; off without max_agents)
 try: import continuation as cont
 except ImportError: cont = None  # a pilot: the starter runs without it
@@ -2332,6 +2332,8 @@ def _running(st, by_hand, ended_files):
             hit = limit_hit(r.get("out"))
             authed = auth_hit(r.get("out")) is not None
             died = None if hit or authed else died_unfinished(r.get("out"))
+            slept = not hit and not authed and not died and not cause.get(r["name"]) and own_wake.killed(rc) and own_wake.pending(r.get("out"))
+            if slept: died = "other"   # killed while it slept until its own wake-up: nothing else would bring it back
             if r["name"] in went_silent: died = "stalled"; went_silent.discard(r["name"]); cause.setdefault(r["name"], "stalled")
             elif died and r.get("boot") and r["boot"] != boot_id(): died = "restart"
             if box(): boxed_mark(f"{r['name']}-{re.sub(r'[^0-9A-Za-z]', '', str(r.get('at', '')))}")   # its hook's last word, written since the last tick
@@ -2344,7 +2346,7 @@ def _running(st, by_hand, ended_files):
             by = end_cause(r, rc, cause.get(r["name"]), hit, authed, died, r["name"] in picks)
             run_rss.pop(r["name"], None)
             if by.startswith("signal_") and died == "other": died = "killed"
-            elif by == "other" and rc is None and not has_result(r.get("out")): died = "unseen"  # an error result keeps the error words
+            elif by == "other" and rc is None and (slept or not has_result(r.get("out"))): died = "unseen"  # an error result keeps the error words
             if by == "oom": died = "oom"; oom_seen["left"] -= 1  # said as such in its thread, and it carries on like any other death
             log(event="end", name=r["name"], session=r["session"], pid=r["pid"], exit=rc, by=by, **({"cost": cost} if (cost := chat_cost(r)) is not None else {}))
             try: fail_streak(st, cfg(), r, by, rc)

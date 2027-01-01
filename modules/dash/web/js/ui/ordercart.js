@@ -207,20 +207,25 @@ function besides(o, v) {
 /** The files the card's words name, one press each: a shop that prints a case wants them before anything else (order_files in dash.py). */
 export const takeFiles = o => over(o) || !(o.files || []).length ? null : h("div", { class: "stack", "data-key": "order-files" }, plain(o.files.length > 1 ? "Save these files first. The shop's page asks you to upload them. Give it all of them at once." : "Save this file first. The shop's page asks you to upload it."),
   h("div", { class: "frow" }, o.files.map(f => h("a", { class: "btn", "data-size": "s", href: f.url, download: f.name }, h("span", null, "Save"), " ", h("span", null, f.name)))));
-/** The open cards with a board that isn't ordered yet above the cards for its other parts: those its package names, and those from the same conversation. Only the board moves, and only up. */
+/** The open cards with a board that isn't ordered yet above the cards for its other parts: those its package names, and those from the same conversation. The board moves, and only up.
+ *  When its package says another of those cards goes first (`first`, core/cartpack.py), that card then moves up to stand just above the board: run 9's chat said "Order this first: the smart plug". */
 export function boardFirst(list) {
-  const out = [...list];
-  for (const b of list.filter(o => o.cart && BUY.has(o.state))) {
+  const out = [...list], boards = list.filter(o => o.cart && BUY.has(o.state));
+  for (const b of boards) {
     const named = apartOf(b.cart).map(x => x.order), at = out.indexOf(b);
     const i = out.findIndex(o => !o.cart && (named.includes(o.id) || (!!b.thread && o.thread === b.thread)));
     if (i >= 0 && i < at) out.splice(i, 0, ...out.splice(at, 1));
+  }
+  for (const b of boards) {      // after every board stands: a second board's own move up would otherwise lift it over the first board and its plug
+    const f = out.findIndex(o => o.id === (b.cart.options || {}).first && !o.cart && BUY.has(o.state) && apartOf(b.cart).some(x => x.order === o.id)), to = out.indexOf(b);
+    if (f > to) out.splice(to, 0, ...out.splice(f, 1));
   }
   return out;
 }
 /** On the case's own card: what to order at that shop, from the board's package that names this card. */
 export function orderedWith(o, v) {
   for (const b of over(o) ? [] : v.orders || []) for (const x of b.cart && !over(b) ? apartOf(b.cart) : []) if (x.order === o.id)
-    return h("div", { class: "stack", "data-key": "order-how" }, howTo(x), plain("Its shipping and tax are in the price above, the agent's estimate.", "order-taxed"), h("p", { class: "field-h" }, h("span", null, (s => s && !s.old)(((b.cart.run || {}).state === "filled" && sums(b)) || null) ? "It goes with this order, whose total already counts it:" : "It goes with this order. That order's price doesn't count this one, so you pay both:"), " ", h("span", null, (b.items || []).join(", "))), talk(o));
+    return h("div", { class: "stack", "data-key": "order-how" }, BUY.has(o.state) && (v.orders || []).some(c => c.cart && BUY.has(c.state) && (c.cart.options || {}).first === o.id && apartOf(c.cart).some(y => y.order === o.id)) ? h("p", { class: "field-h", "data-key": "order-first" }, h("b", null, "Order this one before the board.")) : null, howTo(x), plain("Its shipping and tax are in the price above, the agent's estimate.", "order-taxed"), h("p", { class: "field-h" }, h("span", null, (s => s && !s.old)(((b.cart.run || {}).state === "filled" && sums(b)) || null) ? "It goes with this order, whose total already counts it:" : "It goes with this order. That order's price doesn't count this one, so you pay both:"), " ", h("span", null, (b.items || []).join(", "))), talk(o));
   return null;
 }
 const copier = (label, text) => button(label, (e, b) => copyText(text).then(() => { b.textContent = tr("Copied"); }, x => { b.textContent = x.message; }), { size: "s" });

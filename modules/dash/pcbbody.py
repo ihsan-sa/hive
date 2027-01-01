@@ -10,7 +10,7 @@ _BRACKET = re.compile(r'"(?:[^"\\]|\\.)*"|[()]'); _MODEL = re.compile(r'\(model\
 _PART = re.compile(r'\(footprint\s+"((?:[^"\\]|\\.)*)"')
 OWN_MODEL = re.compile(r'\(model\s+"?\$[{(]KIPRJMOD[)}]/([^"\s)]+)')   # one named by a path from the board's own folder
 _SOLID = (".step", ".stp", ".STEP", ".STP")
-_SKIP = {".git", "node_modules", "venv", ".venv", "__pycache__", "site-packages"}
+_SKIP = {"node_modules", "venv", "__pycache__", "site-packages"}   # and every folder whose name starts with a dot: one project kept 365,000 files of Python in its .envs, and the search ran out before it got to the models
 KEEP, MOST, SECS = 600, 20000, 8   # seconds a list of models is good for; folders and seconds a search may take
 _SHELF, _SPARE = {}, {}
 Part = namedtuple("Part", "name no kind shows flat pads")   # a footprint: its name, its part's LCSC number, the letters of its reference (R, C), the models it names and shows, whether it stays bare when there is no model for it, and its pads {(number, x, y)} as seen from the part's own side
@@ -64,7 +64,7 @@ def walk(top):
     for d, dirs, files in os.walk(top):
         n += 1
         if n > MOST or time.monotonic() - now > SECS: return out, True
-        dirs[:] = sorted(x for x in dirs if x not in _SKIP)
+        dirs[:] = sorted(x for x in dirs if x not in _SKIP and not x.startswith("."))
         if d.endswith(".3dshapes"):
             for x in files: out.setdefault(x, Path(d) / x)
     return out, False

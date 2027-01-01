@@ -134,6 +134,7 @@ const SELF = {
   "a guess, because the cart's total leaves it out": "perkiraan, karena total keranjang tidak menghitungnya",
   "you order it separately, and this price has its shipping and tax in it": "Anda pesan terpisah, dan harga ini sudah termasuk ongkos kirim dan pajaknya",
   "Its shipping and tax are in the price above, the agent's estimate.": "Ongkos kirim dan pajaknya sudah ada dalam harga di atas, menurut perkiraan agen.",
+  "Order this one before the board.": "Pesan yang ini sebelum papan.",
   "We don't know yet if the factory's price at checkout has baking in it. If checkout offers Review Before Payment, choose it, and look for baking in the final price. If baking isn't in that price, the factory may still bill you for it later. Look for that bill at your order on the factory's page and in your email.": "Kami belum tahu apakah harga pabrik saat checkout sudah termasuk pengeringan di oven. Jika checkout menawarkan “Review Before Payment”, pilih itu, lalu cari pengeringan di harga akhir. Jika tidak ada di sana, pabrik masih bisa menagihnya nanti. Cari tagihan itu di pesanan Anda di halaman pabrik dan di email Anda.",
   "What you'll pay in all. The cart's price is the factory's, and the others are the agent's estimates:": "Yang Anda bayar seluruhnya. Harga keranjang dari pabrik, dan yang lain perkiraan agen:",
   "What to order there, in the agent's words:": "Yang dipesan di sana, menurut agen:",

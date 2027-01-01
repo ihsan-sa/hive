@@ -8,7 +8,7 @@
                             (a job's `finished` file, a printer back on line, a key pinned) wakes nobody to say "not yet". At the due time
                             and every 15 min after, CMD runs (20 s cap, in ~); a one-shot posts when it passes, or after --wait (default
                             24h, at most 7d) anyway, saying the check still failed. A schedule skips a firing whose check fails.
-                            Set for yourself at +N (up to 12h) on your own job (a file, a CI run, a unit), CMD runs every 2 min from when you
+                            Set for yourself at +N (up to 12h) on your own job (a file, a CI run, a unit, a commit going live), CMD runs every 2 min from when you
                             set it, and the reminder posts once it has passed twice, before its time too. If it passes when set, it keeps its time.
                             While a reminder you set for yourself this way waits, your `heavy` jobs then running in its thread don't wake you one
                             by one: the notice of one that ends well comes with the reminder (hive remind each ID: woken by each again).
@@ -291,6 +291,10 @@ CHECK_EVERY_MIN = 15      # an unmet --if is looked at again this often
 # in all; 50 file-test --if reminders of December posted a middle 12 min after the file was written, 15 of them over 15 min. The time an agent sets
 # for its own job is a guess, so the check is looked at from the start. Two passes running, for a file half written or a gap between two jobs.
 OWN_EVERY_MIN, OWN_EARLY_MAX_H = 2, 12
+# R132l: land_local.py's "is live" wakes nobody, so the next step after a landing hangs on a test that the commit is in. a855a's 2bbf558 (01-01)
+# went live 03:29Z, and its reminder still kept the guessed 03:52Z. Only a look at a repo on this machine: no fetch every 2 min.
+LANDED = re.compile(r"\bgit\b[^;&|\n]*\bmerge-base\b[^;&|\n]*--is-ancestor\b|\bgit\b[^;&|\n]*\bbranch\b[^;&|\n]*--contains\b")
+REMOTE = re.compile(r"\b(?:fetch|pull|remote\s+update|ls-remote|gh|curl|ssh)\b")
 CHECK_TIMEOUT_S = 20
 CHECK_MEMORY = "1G"   # one check's own limit
 WAIT_DEFAULT_H, WAIT_MAX_H = 24, 7 * 24
@@ -438,7 +442,7 @@ def add(kind, when, text, to="person", thread=None, store=None, now=None, by="",
         save(items + [item], store)
     item["holds"] = 0
     try:   # a check that passes already waits for no job (it only guards the time): the reminder comes at its time, and the jobs' notices as ever
-        own = kind == "at" and when.strip().startswith("+") and due <= now + dt.timedelta(hours=OWN_EARLY_MAX_H) and bool(if_job_hint(cond, to, by.lower()))
+        own = kind == "at" and when.strip().startswith("+") and due <= now + dt.timedelta(hours=OWN_EARLY_MAX_H) and bool(if_job_hint(cond, to, by.lower()) or cond and to == by.lower() and LANDED.search(cond) and not REMOTE.search(cond))
         if (own or held_by(item, d)) and not (checker or check)(cond):
             with lock(store):
                 items = load(store)

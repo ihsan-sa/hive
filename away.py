@@ -201,7 +201,8 @@ EACH_STANDS = {"sign-in-ends"}
 # Words that look like an answer to a line and aren't. Found reading the 49 lines code took off 12-17 to 12-30 (projects/friction/dropped-questions.md); on the whole board each hides nothing that was answered. The app has the first four (same file): change both.
 DONE_ONLY = re.compile(r"^\W*(?:ok(?:ay)?\W+)?(?:it'?s |its )?(?:all |already )?(?:done|sent|finished)\W*$", re.I)
 PRESS_LINE = re.compile(r"\bpress(?:ing)? approve\b", re.I)   # its answer is the press: a "done" in the chat was about two Cloudflare steps (122620470207), another about a different card (122619003a7f)
-HEAR_BACK = re.compile(r"\b(?:write|say|reply|respond|tell me|type|post|answer|send)\b[^.\n\"\u201c`]{0,25}[\"\u201c`]((?:[a-z']+ ){1,3}(?:made|saved|done|set|ready|in|added|placed))[\"\u201d`.]", re.I)   # an agent waits to hear about another step: 'tell me "account made"', then "done", took off the line about paying (12231900b8f6)
+HEAR_TAIL = re.compile(r"[\"\u201c`]((?:[a-z']+ ){1,3}(?:made|saved|done|set|ready|in|added|placed))[\"\u201d`.]", re.I)   # HEAR_BACK's quoted end: few posts have one, and looking for it first costs a tenth of the whole
+HEAR_BACK = re.compile(r"\b(?:write|say|reply|respond|tell me|type|post|answer|send)\b[^.\n\"\u201c`]{0,25}" + HEAR_TAIL.pattern, re.I)   # an agent waits to hear about another step: 'tell me "account made"', then "done", took off the line about paying (12231900b8f6)
 REMARK = re.compile(r"^\W*(?:nice|cool|sick|wow|love (?:it|this)|also|(?:(?:ok(?:ay)?|please|pls|can you)\W+)*remind me)\b", re.I)   # "Nice first draft" under "sign in and send the link" (122518418a11), "remind me tmr" (122313037be9)
 ABOUT_THIS = re.compile(r"\b(?:need to do anything|nothing [^.!?\n]{0,40}\byou)(?: here)? (?:for|about) (?:this|that)\b", re.I)   # says it of the post's own news, not of an earlier line (12262017a8e8)
 
@@ -254,6 +255,11 @@ def one_ask(a, b):
     A, B = ({w for w in STEP_WORD.findall(matter(r["step"][0]).lower()) if w not in GLUE} for r in (a, b))
     return a["from"] == b["from"] or len(A & B) >= 5 or len(A & B) > SAME_WORDS * len(A | B)
 
+def no_about_this(body):
+    """`body` without the sentences of ABOUT_THIS, whose search costs a second over the board: it starts only where its two openings stand."""
+    low = body.lower()
+    return ABOUT_THIS.sub(" ", body) if "need to do anything" in low or "nothing " in low else body
+
 def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
     """Every For you line still outstanding: one row a line, gone only on evidence. The ask it names or belongs to left state person,
     the person replied to that post, pressed a button on its question, sent its `yes:` line, or gave the thread's newest ask a yes, a no, a done or its own words back. A question of theirs answers nothing, and another person post in the thread clears nothing.
@@ -297,13 +303,13 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
             continue
         if not (AGENT.match(who) or who in WATCHERS) or t < cut: continue   # in any chat, the Hive's own too: what an agent asks there waits on the person all the same (12261423f683)
         before = in_thread.setdefault(th, [])   # stood_down and premise_line read every line of a post, and only matter where a line stands: most posts are in a thread with none
-        if before and foryou.stood_down(ABOUT_THIS.sub(" ", body), p.get("to")):   # "nothing waits on you" (ad5b1, 2026-11-25) overtakes that agent's own earlier lines, or ones whose ask it owns:
+        if before and foryou.stood_down(no_about_this(body), p.get("to")):   # "nothing waits on you" (ad5b1, 2026-11-25) overtakes that agent's own earlier lines, or ones whose ask it owns:
             for r in before:                        # not another agent's (aa008's review: a86e6 on its own fix had cleared ae6a2's E17 decision)
                 if r["from"] == who or any(str(items[k].get("owner") or "").lower() == who for k in r["asks"]): r.setdefault("stood", p.get("id"))
         if before and (pg := premise_line(body)):   # "Premise gone: why" (ad748, 2026-11-25: a printer unplugged, a project paused): the speaker's own earlier lines, and any it names by ask or post id
             for r in before:
                 if premise_covers(pg, who, r["from"], {str(items[k].get("owner") or "").lower() for k in r["asks"]}, set(r["asks"]) | {str(r["post"])}): r.setdefault("gone", p.get("id"))
-        found, new = list(FOR_YOU.finditer(body)), []
+        found, new = list(FOR_YOU.finditer(body)) if "for you" in body.lower() else [], []
         ends_asking = not found and "@person" in (p.get("to") or ()) and ASKS.search(body)
         yes, card = (yes_lines(body), card_words(body)) if found or ends_asking else ([], frozenset())
         for m in found:
@@ -317,7 +323,7 @@ def for_yous(posts, items, links, cut, latest_only=False, dropped=None):
             if r["text"] != line: r["whole"] = line   # its "by DATE, else ..." stands at the end, past the clip
             hear.pop(th, None)
             rows.append(r); new.append(r); by_post.setdefault(r["post"], []).append(r); asked[th] = (asked[th] if len(new) > 1 else []) + [r, *(o for o in same if one_ask(o, r))]
-        if before and not new and (m := HEAR_BACK.search(body)) and not any(m[1].lower() in r["body"] for r in asked.get(th, ())): hear[th] = m[1]
+        if before and not new and HEAR_TAIL.search(body) and (m := HEAR_BACK.search(body)) and not any(m[1].lower() in r["body"] for r in asked.get(th, ())): hear[th] = m[1]
         if not new and "@person" in (p.get("to") or ()) and ASKS.search(body): asked[th] = [r for r in before if restates(r["step"], (body, yes, card))]
         before += new
     if latest_only:

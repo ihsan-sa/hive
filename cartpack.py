@@ -72,16 +72,18 @@ OPTIONS = {
                 "needed in every order: how many days after paying the order is at the owner's door, your estimate from soonest to latest, [14, 25]: making, putting the parts on, loading a program and shipping"),
     "usd": (lambda v: type(v) in (int, float) and 0.2 <= v <= 1e5,
             "needed in every order: what one US dollar costs today in the card's own currency, looked up and not remembered, 1.38 for a card in CA$, 1 for a card in US$. The factory's cart is in US dollars, and the card turns it into the owner's money"),
+    "first": (lambda v: _is(CARD)(v), "only when the owner should order another card before the board: that card's id, one of those `apart` names, such as a part the shop has on order whose date "
+              "they ask for before they pay (goal-to-board run 9). The Orders page then puts that card on top, above the board. Say why in that item's `when`"),
     "off": (_say(200), "one plain sentence for the owner on why the parts in dnp are left off and that the thing works without them"),
 }
 NEEDED = ("qty", "pcbaQty", "type", "side", "desc", "shipTo")    # what the factory's form would otherwise pick itself, and the owner would pay for or declare to customs
 
-SAID = ("asks", "rest", "after", "apart", "program", "arrives", "usd", "off")      # what the card tells the owner beside the cart's total and the note. Only a new package has to have them: one packed before they were there can still be filled
+SAID = ("asks", "rest", "after", "apart", "program", "arrives", "usd", "off", "first")      # what the card tells the owner beside the cart's total and the note. Only a new package has to have them: one packed before they were there can still be filled
 
 def told(opts, card):
     """The two prices on the card have to add up for the owner (owner test, run 4): the cart's in the factory's money, and the agent's for everything."""
     for k in SAID:
-        only = {"asks": "remark", "off": "dnp"}.get(k)      # these two explain another choice: without it there is nothing to say
+        only = {"asks": "remark", "off": "dnp", "first": "first"}.get(k)      # the first two explain another choice: without it there is nothing to say. `first` is never owed: the board goes first unless the package names another card
         if k not in opts and (not only or opts.get(only)): raise Bad(f"option {k} is missing: {OPTIONS[k][1]}")
     if opts["program"] and opts["type"] != "Standard": raise Bad("the factory loads a program only on Standard assembly: set option type to Standard, and count its price in the card's total")
     sign = re.match(r"[^\d\s]*", str(card.get("total") or ""))[0]; lo, hi = USD.get(sign, (0, 1e5))
@@ -128,6 +130,7 @@ def options(o):
     for k in NEEDED:
         if k not in o: raise Bad(f"option {k} is missing: {OPTIONS[k][1]}" + ("; ask the owner, never guess it" if k == "shipTo" else ""))
     if o.get("pcbaQty", 0) > o["qty"]: raise Bad("option pcbaQty is more than qty")
+    if "first" in o and o["first"] not in [x["order"] for x in o.get("apart") or []]: raise Bad(f"option first: {o['first']} isn't a card that option apart names; give the `order` of one of its items")
     return {k: o[k] for k in OPTIONS if k in o}
 
 # ---- in the box: the files themselves

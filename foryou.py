@@ -90,7 +90,9 @@ def close_gap(why, closing, open_posts, open_asks, agents):
 
 def lines(text):
     """The text after each For you marker in a post, whitespace-joined, backticked spans left in. A marker inside a code fence or backticks isn't one."""
-    out, text = [], FENCE.sub(" ", str(text or ""))
+    text = str(text or "")
+    if "```" not in text and "for you" not in text.lower(): return []   # nearly every post; a cut fence could join the words
+    out, text = [], FENCE.sub(" ", text)
     for m in FOR_YOU.finditer(text):
         end = text.find("\n", m.end())
         line = " ".join(text[m.end(): None if end < 0 else end].split()).lstrip("*_ ")

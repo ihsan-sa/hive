@@ -4,9 +4,10 @@ import "./core/zone.js";   // before anything makes a formatter: the zone this p
 import "./core/lang.js";   // first: the interface language has to be set before anything is built
 import { brandIcon, brandName } from "./core/brand.js";
 import { dropFiles } from "./ui/dropfiles.js";
-import { S, can, heldStill, needsAccount, onOwnFail, setupDone, start, subscribe } from "./core/store.js";
-import { loadFoci } from "./core/foci.js";
-import { loadNeedsYou } from "./core/needs.js";
+import { S, beforeWhole, can, heldStill, needsAccount, onOwnFail, setupDone, start, subscribe } from "./core/store.js";
+import { agentsOf, fociOrder, loadFoci } from "./core/foci.js";
+import { closingPosts, threadKinds } from "./core/model.js";
+import { loadNeedsYou, needsN } from "./core/needs.js";
 import { h, mount, delegate, selecting, copyText, tr } from "./core/dom.js";
 import { button } from "./ui/kit.js";
 import { go, parse, href } from "./core/router.js";
@@ -223,6 +224,15 @@ onOwnFail(() => {
   soonWait = Math.min(soonWait ? soonWait * 2 : 4e3, 8e3, cur.poll?.every || 8e3);
   const page = cur;
   soon = setTimeout(() => { soon = 0; if (hiveAway || cur !== page || document.hidden) return; if (cur.poll) cur.poll.run(ctx); if (cur.back) cur.back(ctx); }, soonWait);
+});
+// What the first draw with every older message in would work out in one go, a step at a time before it (core/store.js beforeWhole). Each is kept where it is made.
+beforeWhole(function* () {
+  if (cur.id === "comms") {
+    for (const d of [...S.threads.values()]) { threadKinds(d); yield; }
+    closingPosts(); yield;
+    for (const f of fociOrder()) { agentsOf(f.id); yield; }
+  }
+  needsN();
 });
 subscribe(w => {
   markRoute(); schedule(!!w?.dock);   // the panel over the box: always the person's own press, so it doesn't wait for the pause in typing (Enter in Other)

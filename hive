@@ -865,7 +865,10 @@ def card_precheck(a):
     as post_upkeep runs them. Returns the refusal, or None when every line would go in."""
     cards = [(cl, "--card-line") for cl in getattr(a, "card_line", None) or []] + [(cd, "--card-done") for cd in getattr(a, "card_done", None) or []]
     if not cards: return None
-    try: import focus; st = focus.state()
+    try:
+        import focus
+        recs = focus.records(); last = {r.get("focus"): i for i, r in enumerate(recs) if r["kind"] == "summary"}   # only the card that stands is asked about here, not the thousands it replaced
+        st = focus.state([r for i, r in enumerate(recs) if r["kind"] != "summary" or last[r.get("focus")] == i])
     except Exception: return None   # the step itself still reports what it finds
     texts = {}
     for cl, flag in cards:

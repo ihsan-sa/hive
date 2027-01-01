@@ -6,6 +6,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-31
 
+- An agent that sets itself a short repeat, like a count every 5 minutes, now carries on if it is stopped between two counts. Before, the repeat ended without a word.
 - On the new front page, the list on the left folds away and slides back out when your pointer reaches the edge. The panel on the right folds too. Find, your usage and the computer are in the list, so the top of the page is quiet.
 - On the new front page, a file opens in a window that floats over the page. The page under it stays where it is. Drag it by the top, pull a corner to resize it, or press a button to stand it at the side. The next file opens in the same place.
 - On the new front page, a chat shows who wrote each message, and when, above it. Agents without a name are called Agent A, Agent B and so on.
@@ -15,6 +16,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - On the new front page, two pictures side by side in a chat are shown whole. Before, their edges were cut off.
 - On the new front page, a question in a list says what it wants from you: Yes or no, Choose, or To do. Before, every one said Look.
 - Ask which phone or camera to buy, and the first answer now compares the whole line-up in one table, with one pick and what would change it. Before, an agent could look at only a few models and change its pick each time you asked about another.
+- Ask whether a phone deal with a plan is worth it, and the Hive can now work out the whole cost with tax, and the highest plan price worth paying. Before, an agent added it up by hand and could leave out the tax.
 - A shop search for a phone now leaves out cases, chargers and screen protectors made for that phone. Before, they could come first in the list because they are cheaper.
 - Rings the tutor draws on empty paper stay where they were drawn.
 - Orders that wait for you come first.
@@ -22,13 +24,16 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - Tapping "New ink" twice quickly no longer makes the page stall for a moment.
 - A comma after a long link no longer lands alone on the next line.
 - Text size now makes every word on the front page bigger.
-- An agent that opens a Phoenix Contact product page now gets the part's specs. Their site turns programs away, so `research fetch` looks the order number up at Digi-Key and says so. It needs the shop and pcb-flow modules and a saved Digi-Key key.
+- An agent that opens a Phoenix Contact product page now gets the part's specs. Their site turns programs away, so `research fetch` looks the order number up at Digi-Key and says so. The datasheet link leads to Digi-Key's copy, drawings included, where there is one. It needs the shop and pcb-flow modules and a saved Digi-Key key.
 - After you approve an email, Outbox and Mail say "Approved" and stop offering Approve while root checks and sends it.
 - On a phone, the zoom buttons in the 3D view move up when you pick a part. They no longer cover Comment and Put back on the part's card.
 - "Projected run out" on the Usage page leaves out the hours when no agent worked. Before, a long stop could make it say "Not this week" when the week was about to run out.
 - A chat you pause no longer says its agent stopped with an error, and an agent stopped at your usage limit says it carries on by itself.
 - The 3D view of a large board that was just saved shows its parts sooner while the app is busy with other boards. A separate small program now reads the board first, and again for the flat drawing. When the app is very busy, it can still take 5 to 10 seconds.
+- A 3D view you open while the page is still loading its older messages no longer waits for them. It used to wait up to about 2 seconds.
+- A 3D view opens faster when the board's project has a big hidden folder in it. The app no longer looks for part models in there, so it finds more of the real ones.
 - The app checks the signatures on signed posts again after every restart. A separate small program now does that, so pages no longer wait behind it.
+- Loading a page no longer fills the app's memory. Two helper programs that read the to-do lists and the focuses start then, and they now have memory of their own. The first opening of a big board in 3D right after can still take 5 seconds or more.
 - On the new front page, a file that a question names by its place on the disk now opens from the question. Before, it said the file wasn't there. A file that really is gone no longer offers a Download button.
 - An agent can now read a Digi-Key product page: the part's specs, datasheet link, stock and price. Digi-Key turns robots away from its pages, so `research fetch` asks its product search instead. That needs the shop and pcb-flow modules and your own free Digi-Key key.
 - When an agent writes maths on the whiteboard, it now draws matrices, piecewise functions and lined-up equations by hand. An integral sign no longer sits on top of what comes after it.
@@ -47,7 +52,11 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - In a study call, the tutor no longer takes the long first stroke of a handwritten 1 for a minus. Before, it could put a red circle on right work.
 - In a study call, a question you ask out loud now always gets a spoken answer. Before, the tutor sometimes answered only on the screen. When that takes the tutor a second try, it now knows if you spoke, typed or tapped Look now. It also knows if its first line had maths in it, was too long to read aloud, or both.
 - In a study call, tapping Look now always gets an answer. The tutor says if your work is right and done, right so far, or not started yet. Before, it often said and showed nothing on right work.
+- In a study call, if two lines of a page each have a mistake of their own, the tutor marks both and names both places. Before, it sometimes marked one and waited until you had fixed it to show you the other.
+- In a study call, if you say "just tell me the answer", the tutor now gives you a hint, and a bigger one if you ask again. Before, it sometimes gave the answer or wrote out the last step for you.
+- In a study call, the tutor now says something when it puts a red mark on your work. Before, it now and then marked a slip and stayed silent.
 - In a study call, the tutor now leaves old lines alone when you start the call on a board you only half wiped. Before, it could circle a line left over from the last problem.
+- In a study call, if you ask the tutor for the answer, it goes straight to a hint. Before, it often started with words like "I won't hand it over, but".
 - A project's page now opens after its folder gets a new repo, or after git clears out an old commit. Before, it could fail with "bad object".
 - Project pages now open quickly right after an app update. Before, the biggest ones could take 20 seconds or fail. For up to a minute after an update, a page can show the designs from just before it.
 - A big circuit board opens faster in 3D the first time. The slowest one we know took about 12 seconds, and now takes 6 to 7. Just after an app update it can take longer.
