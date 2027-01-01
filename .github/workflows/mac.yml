@@ -13,12 +13,9 @@ jobs:
     if: contains(github.event.head_commit.message, '[stub]')
     strategy: {fail-fast: false, matrix: {os: [macos-15, macos-15-intel]}}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
     - uses: actions/checkout@v4
-    - run: |   # the GNU tools the test was written with; the scripts under test still meet the Mac's own sh and tools
-        HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install -q coreutils util-linux >/dev/null 2>&1; mkdir -p "$HOME/gnu"; B=$(brew --prefix)
-        ln -s "$B/bin/gtimeout" "$HOME/gnu/timeout"; for t in setsid script; do ln -s "$B/opt/util-linux/bin/$t" "$HOME/gnu/$t"; done; ls -lL "$HOME/gnu"; echo "$HOME/gnu" >> "$GITHUB_PATH"
     - run: bash test_mac.sh > stub.log 2>&1; rc=$?; grep -v '^ok' stub.log; grep -c '^ok' stub.log; exit $rc
       shell: bash {0}
   keep:

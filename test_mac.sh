@@ -7,6 +7,13 @@ fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
 yes_if() { if "${@:2}"; then ok "$1"; else bad "$1"; fi; }
 
 B="$T/bin"; mkdir -p "$B"
+# A Mac has no timeout or setsid, and its script takes other flags. Perl, which it has, stands in for the first two.
+command -v timeout >/dev/null 2>&1 || { mkdir -p "$T/gnu"; printf '#!/bin/sh\nexec perl -e %s "$@"\n' "'alarm shift; exec @ARGV or exit 127'" > "$T/gnu/timeout"; }
+command -v setsid >/dev/null 2>&1 || { mkdir -p "$T/gnu"; printf '#!/bin/sh\nexec perl -MPOSIX -e %s "$@"\n' "'shift if \$ARGV[0] eq \"-w\"; my \$p = fork; if (!\$p) { POSIX::setsid(); exec @ARGV or exit 127 } waitpid \$p, 0; exit(\$? >> 8)'" > "$T/gnu/setsid"; }
+[ ! -d "$T/gnu" ] || { chmod +x "$T/gnu"/*; PATH="$PATH:$T/gnu"; }
+# pty CMD: run it at a terminal. typed CMD WORD...: type these at it. The word comes after a pause and the pipe stays open: a word typed before the terminal is ready can be lost, and BSD script passes the end of the pipe on as an end of input.
+if script -qec true /dev/null >/dev/null 2>&1; then pty() { script -qec "$1" /dev/null; }; else pty() { script -q /dev/null sh -c "$1"; }; fi
+typed() { { sleep 1; printf '%s\n' "${@:2}"; sleep 1; } 2>/dev/null | env TLOG="$T/mark" HOME="$H" PATH="$B:$PATH" timeout 60 bash -c "$(declare -f pty); pty '$1'" 2>&1; }
 stub() { printf '#!/bin/sh\n%s\n' "$2" > "$B/$1"; chmod +x "$B/$1"; }
 stub uname 'case "${1:-}" in -m) echo "${FAKE_M:-arm64}" ;; *) echo "${FAKE_UNAME:-Darwin}" ;; esac'
 stub id 'case "${1:-}" in -u) echo "${FAKE_UID:-501}" ;; *) /usr/bin/id "$@" ;; esac'
@@ -81,7 +88,7 @@ refuses() { # name, what the message must say, env...
 fresh; out=$(env -u HIVE_MAC_TEST TLOG="$T/mark" HOME="$H" PATH="$B:$PATH" setsid -w sh "$D/get-mac.sh" </dev/null 2>&1); rc=$?
 yes_if "a test build, no terminal: stops, says it isn't tested, and gives the line" eval '[ "$rc" != 0 ] && grep -q "haven.t tested it on one ourselves" <<<"$out" && grep -q "HIVE_MAC_TEST=1 sh" <<<"$out" && [ ! -e "$H/.hive" ] && mark_lacks "^limactl"'
 # The same at a terminal: asked once, and a yes carries on to a whole install.
-asked() { fresh; out=$(printf '%s\n' "$1" | env -u HIVE_MAC_TEST TLOG="$T/mark" HOME="$H" PATH="$B:$PATH" HIVE_REPORT=0 "${@:2}" timeout 60 script -qec "cat $D/get-mac.sh | sh" /dev/null 2>&1); rc=$?; }
+asked() { fresh; out=$(unset HIVE_MAC_TEST; export HIVE_REPORT=0 "${@:2}"; typed "cat $D/get-mac.sh | sh" "$1"); rc=$?; }
 asked yes; yes_if "a test build, yes at the terminal: asks and installs" eval '[ "$rc" = 0 ] && grep -q "Type yes to install it" <<<"$out" && grep -q "The Hive is running in its own Linux VM" <<<"$out" && mark_has "^limactl"'
 for a in no ""; do asked "$a"; yes_if "a test build, answer '$a': stops with nothing changed" eval '[ "$rc" != 0 ] && grep -q "nothing changed" <<<"$out" && [ ! -e "$H/.hive" ] && mark_lacks "^limactl"'; done
 asked yes FAKE_MACOS=12.7.1; yes_if "a Mac too old: turned away without the question" eval '[ "$rc" != 0 ] && grep -q "macOS 13" <<<"$out" && ! grep -q "Type yes" <<<"$out"'
@@ -317,10 +324,8 @@ r=""; for a in root 'a;b' Work -x "$(printf 'ok\n;b')" "$(printf '%033d' 0)"; do
 : > "$T/mark"; hv shell a b >/dev/null 2>&1; [ $? = 2 ] && mark_lacks ' shell ' || r="$r two"
 [ -z "$r" ] && ok "hive shell: refuses root, a bad name (one over two lines, one too long) and two names, before the VM" || bad "hive shell took:$r"
 
-# Uninstall. It reads the word from a terminal, so give it one, in each system's way.
-if script -qc true /dev/null >/dev/null 2>&1; then pty() { script -qec "$1" /dev/null; }; else pty() { script -q /dev/null sh -c "$1"; }; fi
-# The word comes after a pause and the pipe stays open: a word typed before the terminal is ready can be lost, and BSD script passes the end of the pipe on as an end of input.
-rm_it() { { sleep 1; printf '%s\n' "$@"; sleep 1; } | env TLOG="$T/mark" HOME="$H" PATH="$B:$PATH" bash -c "$(declare -f pty); pty 'sh $D/remove-mac.sh'" 2>&1; }
+# Uninstall. It reads the word from a terminal, so give it one.
+rm_it() { typed "sh $D/remove-mac.sh" "$@"; }
 
 fresh; out=$(env TLOG="$T/mark" HOME="$H" PATH="$B:$PATH" sh "$D/remove-mac.sh" 2>&1); rc=$?
 if [ "$rc" != 0 ] && grep -q 'nothing changed' <<<"$out"; then ok "uninstall with no Hive here: nothing changed"; else bad "uninstall with no Hive"; echo "$out"; fi
@@ -402,14 +407,11 @@ for e in HIVE_REPORT=0 HIVE_FROM_APP=1 HIVE_STEP_URL=file:///x; do
 done
 fresh; run env HIVE_STEP_URL=$SU FAKE_INSTALL_FAILS=1 >/dev/null 2>&1; yes_if "step ping: the VM's install fails: none from this wrapper" test "$(steps)" = 0
 fresh; run env HIVE_STEP_URL=$SU >/dev/null 2>&1; yes_if "step ping: success: none from this wrapper" test "$(steps)" = 0
-# GNU script and timeout only: BSD script (macOS) has other flags, so this check is skipped there
-if command -v timeout >/dev/null 2>&1 && script -qec true /dev/null >/dev/null 2>&1; then
-  for ans in y n ''; do
-    fresh; printf '%s\n' "$ans" | env TLOG="$T/mark" HOME="$H" PATH="$B:$PATH" HIVE_MAC_TEST=1 HIVE_SHARE_URL=$U FAKE_FREE_KB=1048576 timeout 15 script -qec "sh $D/get-mac.sh" /dev/null >"$T/tty.out" 2>&1
-    want=0; [ "$ans" = y ] && want=1
-    yes_if "terminal answer '$ans': $want report(s), one question" test "$(posts)" = "$want" -a "$(grep -c 'Send this failure' "$T/tty.out")" = 1
-  done
-fi
+for ans in y n ''; do
+  fresh; (export HIVE_MAC_TEST=1 HIVE_SHARE_URL=$U FAKE_FREE_KB=1048576; typed "sh $D/get-mac.sh" "$ans") > "$T/tty.out"
+  want=0; [ "$ans" = y ] && want=1
+  yes_if "terminal answer '$ans': $want report(s), one question" test "$(posts)" = "$want" -a "$(grep -c 'Send this failure' "$T/tty.out")" = 1
+done
 # The VM won't start: the person sees Lima's own reason from its log, not only where the log is.
 fresh; out=$(run env FAKE_START_FAILS=1 2>&1); rc=$?
 if [ "$rc" != 0 ] && grep -q "Lima says: .*Virtualization is not available on this hardware" <<<"$out" && grep -q "ha.stderr.log" <<<"$out" && ! grep -q "Lima says: Starting" <<<"$out" && ! grep -q '"level"' <<<"$out" && ! grep -q UserInfo <<<"$out"; then ok "VM won't start: prints Lima's reason from its log"; else bad "VM won't start: Lima's reason"; echo "$out" | tail -5; fi
