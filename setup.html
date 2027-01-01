@@ -243,7 +243,7 @@ function hivesBody(p) {
     if (r.result === 'accept') {
       status.textContent = 'Read what it says below. Nothing has been changed so far. ';
       const yes = document.createElement('button'); yes.id = 'job-accept'; yes.className = 'link'; yes.textContent = 'Accept and install ' + user;
-      yes.onclick = () => job(kind, user, true); status.append(yes);
+      yes.onclick = () => job(kind, user, true); status.append(yes); toRead(out);
     } else status.textContent = r.result === 'done' ? user + (kind === 'new' ? ' is set up.' : ' is repaired.') : r.result === 'restart' ? 'Restart the computer, then press it again.' : 'The install of ' + user + ' stopped. What it said is below; pressing it again carries on.';
     if (kind === 'new' && r.result === 'done') i.value = '';
     fill();
@@ -423,8 +423,12 @@ function show(state, p) {
   $('buttons').replaceChildren(...(s.foot ? [Object.assign(document.createElement('span'), { className: 'foot', textContent: s.foot })] : []), ...s.buttons.map(([label, cls, fn]) => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.onclick = fn; return b; }));
   if (state === 'installing') { $('text').append(Object.assign(document.createElement('p'), { id: 'step' })); $('step').setAttribute('role', 'status'); showStep(s.step); }
   if (!s.keep && state !== 'installing') $('log').textContent = s.note || '';
+  if (state === 'accept') toRead($('log'));
   (s.focus ? $(s.focus) : $('title')).focus();   // a screen change moves the reader to the new heading; Tab then reaches the buttons
 }
+// The installer's warning, before the yes: shown from its first line (an old Hive's removal stands there), and without its last
+// one, which tells a person at a terminal to set HIVE_ACCEPT=1. Here the button does that.
+function toRead(l) { l.textContent = l.textContent.replace(/\n*[^\n]*HIVE_ACCEPT=1[^\n]*\s*$/, '\n'); l.scrollTop = 0; }
 // The step the installer is on (main.js installRun), set as text; empty until it names one.
 function showStep(s) { const e = $('step'); if (e) e.textContent = !s ? '' : (s.of ? `Step ${s.n} of ${s.of}: ` : 'Now: ') + s.name; }
 $('ver').textContent = 'Hive app ' + hive.version;

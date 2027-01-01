@@ -48,7 +48,7 @@ const ps1 = () => {
   const bad = (home + '\\broken');
   return `Write-Host "The Hive will run in your own account, as you."
 Add-Content -Path '${home}\\checkins' -Value $(if ($env:HIVE_SETUP_CHECKIN) { $env:HIVE_SETUP_CHECKIN } else { '-' })
-if ($env:HIVE_ACCEPT -ne '1') { Write-Host "there's no terminal to ask you on, and nothing changed. If you accept the above, set HIVE_ACCEPT=1"; return }
+if ($env:HIVE_ACCEPT -ne '1') { 1..40 | ForEach-Object { Write-Host "  what the agents can reach, line $_" }; Write-Host "there's no terminal to ask you on, and nothing changed. If you accept the above, set HIVE_ACCEPT=1"; return }
 if ($env:HIVE_USER) {
   Add-Content -Path '${home}\\jobs' -Value "HIVE_USER=$($env:HIVE_USER)"
   $f = '${home}\\admin.json'; $j = [IO.File]::ReadAllText($f).TrimEnd()
@@ -108,6 +108,7 @@ echo "${'$'}{HIVE_SETUP_CHECKIN:--}" >> "$HOME/checkins"   # what the app passed
 echo "The Hive will run in your own account, as you, with its files in $HOME/hive."
 if [ "$HIVE_ACCEPT" != 1 ] && [ "$HIVE_MAC_TEST" != 1 ]; then
   if ( : </dev/tty ) 2>/dev/null; then echo "BUG: the app gave the installer a terminal"; exit 3; fi
+  n=0; while [ $n -lt 40 ]; do n=$((n + 1)); echo "  what the agents can reach, line $n"; done   # the real one is longer than its box too
   echo "there's no terminal to ask you on, and nothing changed. If you accept the above, set HIVE_ACCEPT=1"; exit 1
 fi
 [ "$HIVE_NO_LAUNCHER" = 1 ] || [ "$HIVE_MAC_TEST" = 1 ] || { echo "launcher not skipped"; exit 4; }
@@ -497,6 +498,9 @@ const menuClick = (app, id) => app.evaluate(({ Menu }, id) => { const m = Menu.g
     const warn = await page.locator('#log').textContent();
     assert.ok(warn.includes('The Hive will run in your own account'), 'the installer\'s own warning is on the screen');
     assert.ok(!warn.includes('BUG'), warn);
+    assert.ok(!warn.includes('HIVE_ACCEPT'), 'no word on a terminal setting, the button does it: ' + warn.slice(-200));
+    const box = await page.evaluate(() => { const l = document.querySelector('#log'); return { top: l.scrollTop, tall: l.scrollHeight > l.clientHeight }; });
+    assert.deepStrictEqual(box, { top: 0, tall: true }, 'a warning longer than its box is shown from its first line');
     assert.ok(!fs.existsSync(path.join(home, 'hive')), 'nothing installed before the yes');
     await page.screenshot({ path: path.join(shots, '2-accept.png') });
     await page.getByRole('button', { name: 'Accept and install' }).click();
