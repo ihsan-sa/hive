@@ -20,7 +20,7 @@ jobs:
     - name: The login item is valid for plutil
       run: |
         sed '/^main "\$@"$/d' get-mac.sh > funcs.sh
-        ( set +e; . ./funcs.sh; D="$HOME/.hive"; agent_plist > hive.plist ); plutil -lint hive.plist
+        ( set +e; . ./funcs.sh; D="$HOME/.hive"; agent_plist hive.test '<key>RunAtLoad</key><true/>' login > hive.plist ); plutil -lint hive.plist
     - name: The candidate's Mac line, real Lima, real VM, no person
       timeout-minutes: 42
       run: |
