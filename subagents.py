@@ -8,7 +8,7 @@ Sessions map to Hive agent names through the start lines in ~/log.jsonl (a Codex
 thread.started line of its stream file). Cloud sessions are the rows `hive cloud` keeps. A claude -p or codex exec leaves no such
 file, so the dash runs Watch, which notes each one while it lives.
 Asked for by the person, thread 111919537629 (2026-11-20)."""
-import argparse, datetime as dt, fcntl, glob, importlib.util, json, os, re, sqlite3, subprocess, sys, time
+import argparse, datetime as dt, fcntl, glob, heapq, importlib.util, json, os, re, sqlite3, subprocess, sys, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -445,8 +445,13 @@ def stamp(t):
 def fold(rows):
     """What a script started, as one row per owner, script, kind and model, since a grader makes hundreds of calls a day: runs says how
     many, ms how long they took together, and the task is the last one's. A tmux session is no script."""
+    return folded(sorted(rows, key=lambda r: r["start"] or ""))
+
+
+def folded(rows):
+    """fold() for rows that come in the order they started. It holds only what it gives back, so they can be read as it goes."""
     out, last = [], {}
-    for r in sorted(rows, key=lambda r: r["start"] or ""):
+    for r in rows:
         a, b = stamp(r["start"]) or 0, stamp(r["end"]) or 0
         r = {**r, "runs": 1, "ms": int(max(0, b - a) * 1000)}
         if not r["via"] or r["via"].startswith("tmux"): out.append(r); continue
@@ -461,21 +466,46 @@ def fold(rows):
 def kept(since, live=(), path=None):
     """The processes that ended since then, from what Watch noted, together with those up now (live), folded. An ended one says "ended",
     not "done": nobody was told how it went. Of one that is up, who started it comes from the note, taken while its parents were there."""
-    path = Path(path or STORE); rows = {r["id"]: r for r in live}
-    if path.exists():
-        try: last = os.stat(f"{path}.lock").st_mtime
-        except OSError: last = 0
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
-        try: noted = con.execute("SELECT id, start, end, row FROM process WHERE end IS NULL OR end >= ?", (since,)).fetchall()
-        finally: con.close()
-        for i, t0, t1, row in noted:
-            r = json.loads(row)
-            if i in rows: rows[i] = {**r, **{k: rows[i][k] for k in ("end", "state", "moved")}}; continue
-            if t1 is None:
-                if _going(i): continue                           # an agent's run by now
-                t1 = max(t0, last)                               # it went after the last look
-            if t1 >= since: rows[i] = {**r, "end": iso(t1), "state": "ended", "moved": t1}
-    return fold(rows.values())
+    path, up = Path(path or STORE), {r["id"]: r for r in live}
+    if not path.exists(): return fold(up.values())
+    try: last = os.stat(f"{path}.lock").st_mtime
+    except OSError: last = 0
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+    want = "(end IS NULL OR end >= ?)"
+
+    def noted():
+        """A few at a time, in the order they started: a week of graders is 136,000 rows, and all of them at once took the dash 570 MB (2026-12-31)."""
+        order = [i for i, in con.execute(f"SELECT rowid FROM process WHERE {want} ORDER BY start, rowid", (since,))]
+        for n in range(0, len(order), 500):
+            part = order[n:n + 500]
+            got = {i: x for i, *x in con.execute(f"SELECT rowid, id, start, end, row FROM process WHERE rowid IN ({','.join('?' * len(part))})", part)}
+            for i, t0, t1, row in (got[k] for k in part if k in got):
+                if i in up: continue
+                if t1 is None:
+                    if _going(i): continue                       # an agent's run by now
+                    t1 = max(t0, last)                           # it went after the last look
+                if t1 >= since: yield {**json.loads(row), "end": iso(t1), "state": "ended", "moved": t1}
+
+    try:
+        con.execute("BEGIN")                                     # one moment for all the reads below
+        for i, r in list(up.items()):
+            for row, in con.execute(f"SELECT row FROM process WHERE id = ? AND {want}", (i, since)): up[i] = {**json.loads(row), **{k: r[k] for k in ("end", "state", "moved")}}
+        start = lambda r: r["start"] or ""
+        return folded(heapq.merge(sorted(up.values(), key=start), noted(), key=start))
+    finally: con.close()
+
+
+def kept_apart(since, live=(), path=None):
+    """kept(), read in a program of its own. A week of graders is 136,000 notes, a second and a half of work every 45 s while a page
+    lists the helpers, and inside the dash every other answer waited behind it (2026-12-31). Read here after all if that fails."""
+    try:
+        r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--kept", repr(float(since)), str(path or STORE)],
+                           input=json.dumps(list(live)), capture_output=True, text=True, timeout=120)
+        if r.returncode: raise ValueError((r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1][:200])
+        return json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as ex:
+        print(f"(ended processes read in the dash itself: {type(ex).__name__}: {ex})", file=sys.stderr, flush=True)
+        return kept(since, live, path)
 
 
 WF_DONE = {"completed", "failed", "error", "killed", "stopped", "cancelled", "canceled"}
@@ -556,12 +586,15 @@ def collect(since, memo=None):
     live = []
     try: live = processes()
     except OSError as ex: print(f"(processes unreadable: {ex})", file=sys.stderr)
-    try: out.extend(kept(since, live))
+    try: out.extend((kept if memo is None else kept_apart)(since, live))   # memo: a dash asks, again and again
     except (OSError, ValueError, sqlite3.Error) as ex: out.extend(live); print(f"(ended processes unreadable: {type(ex).__name__}: {ex})", file=sys.stderr)
     return out
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--kept"]:   # kept_apart()'s own call
+        json.dump(kept(float(argv[1]), json.load(sys.stdin), argv[2]), sys.stdout); return
     ap = argparse.ArgumentParser(prog="hive subagents", description="Helpers the Hive's agents started inside Claude Code (Agent tool) or Codex (multi_agent), and every claude or codex process outside the agents' own runs (claude -p, codex exec, workflow scripts, a tmux session; ended ones for 7 days, as noted by the dash) and the cloud sessions of hive cloud, grouped by who started each.")
     ap.add_argument("names", nargs="*", help="only these agents (e.g. a1b2c)")
     ap.add_argument("--since", default="24h", help="how far back by last activity: 2h, 3d, 1w or an ISO time (default 24h)")

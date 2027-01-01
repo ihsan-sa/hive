@@ -1454,7 +1454,7 @@ def wait_note(name, rec, payload, ps):
     held = max((age(p) for p in ps), default=0) >= 120
     # 11-24 read-back (a1b7b): held posts were rare (the note fired once in 3 days, 0 `hive wait --until` uses) while 100 foreground
     # loops ran 300 s+ in 34 runs. A loop given a timeout of 5 min or more is the same risk before any post lands: point then too.
-    try: long_timeout = float(ti.get("timeout") or 0) >= 300000
+    try: long_timeout = float(ti.get("timeout") or 0) >= LONG_MS
     except (TypeError, ValueError): long_timeout = False
     if not (held or long_timeout or blind): return ""
     f = STATE / "wait-noted" / f"{name}-{re.sub(r'[^0-9A-Za-z]', '', str(rec.get('at', '')))}"
@@ -1469,6 +1469,8 @@ def wait_note(name, rec, payload, ps):
                 "`hive wait --until 'CMD' --timeout 590` instead: it returns as soon as CMD succeeds or a post for you arrives (exit 2).")
     return ("\n\nThese waited behind your foreground wait loop: posts reach you only when a tool call ends. Wait with "
             "`hive wait --until 'CMD' --timeout 590` instead: it returns as soon as CMD succeeds or a post for you arrives (exit 2).")
+
+LONG_MS = 240000   # a foreground command given this long holds posts; 4 min is the most a run on the split-cache trial can ask for (hive-meta L234)
 
 def held_note(name, rec, payload, ps):
     """The person's post waited 2 min or more behind a long foreground command that is no poll loop (wait_note covers those):
@@ -1485,7 +1487,7 @@ def held_note(name, rec, payload, ps):
     else:
         if ti.get("run_in_background") or POLL.search(str(ti.get("command", ""))): return ""
         try:
-            if float(ti.get("timeout") or 0) < 300000: return ""
+            if float(ti.get("timeout") or 0) < LONG_MS: return ""
         except (TypeError, ValueError): return ""
     def age(p):
         try:

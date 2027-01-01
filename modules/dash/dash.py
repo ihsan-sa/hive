@@ -3400,7 +3400,7 @@ class AgentCosts:
         with self.lock:
             if not self.busy and time.time() - (self.at or 0) > self.every and self.TOOL.exists():
                 self.busy = True
-                threading.Thread(target=self.refresh, daemon=True).start()
+                threading.Thread(target=self.refresh, daemon=True, name="renew costs").start()
             return {"at": self.at, "refreshing": self.busy, "by": self.by}
 
 
@@ -3509,7 +3509,7 @@ class Subagents:
         with self.lock:
             if not self.busy and time.time() - (self.at or 0) > self.every and self.TOOL.exists():
                 self.busy = True
-                threading.Thread(target=self.refresh, daemon=True).start()
+                threading.Thread(target=self.refresh, daemon=True, name="renew helpers").start()
             rows, now = self.rows, time.time()
             if self.at and now - self.at > self.every and any(r.get("state") == "running" for r in rows):
                 # an old read while the fresh one runs (after an idle spell): a helper quiet longer than any running one can be is not running. A process has no owner's run to be cut off with, so it "ended".
@@ -4187,7 +4187,7 @@ class Steps:
             self.asked = time.time()
             if (not self.ready or time.time() - self.at > self.EVERY) and not self.busy:
                 self.busy = True
-                threading.Thread(target=self.refresh, daemon=True).start()
+                threading.Thread(target=self.refresh, daemon=True, name="renew history").start()
             rows, late = self.in_order(), not self.ready
         if late:   # just let go of (rest), or a start: a moment's wait, so the page isn't told there are no steps, or shown them without the newest
             until = time.time() + self.WAIT
@@ -4343,7 +4343,7 @@ class CachedStale(Cached):
             if self.v is None or not self.t: self.stamp += 1; self.read()   # a read already going on behind it is older than this one: refresh drops it
             elif time.time() - self.t > self.ttl and not self.busy:
                 self.busy = True
-                threading.Thread(target=self.refresh, daemon=True).start()
+                threading.Thread(target=self.refresh, daemon=True, name=f"renew {getattr(self.fn, '__name__', 'answer')}").start()
             return self.v
 
     def refresh(self):
@@ -7938,7 +7938,8 @@ def signed_marks():
                 return {}   # a core without signed.py (older than this dash, or a test's throwaway home): no marks, not a dropped request
             m = sm.Marks(BOARD); SIGNED_MARKS.append(m)
     if m:
-        def warm():   # the first pass over ~2,000 signed posts takes ~10 s of checking: do it here, not in the page's polls
+        def warm():   # the first pass over ~2,000 signed posts takes ~17 s of checking: in a program of its own, or here if that fails, not in the page's polls
+            m.apart()
             while True:
                 m.marks(); time.sleep(0.05)
                 if not m.todo: return

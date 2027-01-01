@@ -4074,18 +4074,21 @@ def compacting(n):
         return time.time() - float(at) < 600 and Path(f"/proc/{int(pid)}").exists()
     except (OSError, ValueError): return False
 
-def cache_trial(name, sid="", path=None, quiet=False):
+def cache_trial(name, sid="", model=None, path=None, quiet=False):
     """A trial of the split prompt cache (hive-meta L26/L27): ~/.hive/cache_split.json holds {"name", "until", "share"}, and that share of agents by a stable
     hash of their name run with the conversation on the 5-minute cache while the system prompt and tools stay on 1 hour (a cache write costs 12.5 read units
-    instead of 20, and an idle over 5 minutes re-writes only the conversation). True for the trial arm, False for the other, None with no trial; every run start
-    under a live trial adds a line to cache_split.log with its arm, which the trial's reading joins on. Never fails a start."""
+    instead of 20, and an idle over 5 minutes re-writes only the conversation). True for the trial arm, False for the other, None with no trial or a model outside
+    `models` (no such key: every model). With "wait_s" the arm is that number in place of True: the longest a foreground Bash command may run before Claude Code
+    moves it to the background, so a wait comes back while the cache still lives (L234: waits of 5 to 10 minutes were what the cheap cache lost on). Every run
+    start under a live trial adds a line to cache_split.log with its arm, which the trial's reading joins on. Never fails a start."""
     try:
         p = Path(path or STATE / "cache_split.json"); t = json.loads(p.read_text())
-        if t.get("until") and now() > t["until"]: return None
+        if t.get("until") and now() > t["until"] or "models" in t and model not in t["models"]: return None
+        wait = int(t.get("wait_s") or 0); wait = wait if 120 <= wait < 300 else 0  # under the default timeout Claude Code ignores it; at 300 the cache is gone
         on = int(__import__("hashlib").sha1(f"{t['name']}:{name}".encode()).hexdigest()[:8], 16) / 2**32 < t.get("share", .5)
         if not quiet:
-            with p.with_name("cache_split.log").open("a") as f: f.write(json.dumps({"ts": now(), "trial": t["name"], "name": name, "session": sid, "on": on}) + "\n")
-        return on
+            with p.with_name("cache_split.log").open("a") as f: f.write(json.dumps({"ts": now(), "trial": t["name"], "name": name, "session": sid, "model": model, "on": on}) + "\n")
+        return (wait or True) if on else False
     except Exception: return None
 
 def provider_command(impl, prov, prompt, system, sid, resume, effort):
@@ -4485,6 +4488,13 @@ def job_wake_note(posts):
             "you built or fixed as the result and, on a ladder, tick it as its own `- [x]` rung with your post id and turn the open rung "
             "into the reading of the job with a `` when:`CHECK` `` gate on its result file or post, so your post delivers that part.")
 
+def missed_firings_note(posts, extra=(), woken=None):
+    """remind.missed_note for every post this start hands over: a repeating reminder whose later times passed while it waited."""
+    try:
+        sys.path.insert(0, str(CORE)); import remind
+        return remind.missed_note({*(p.get("id") for p in posts), *extra, *(p.get("id") for p in (woken or {}).get("posts", ()))})
+    except Exception as e: log(event="missed_note_error", why=f"{type(e).__name__}: {e}"[:200]); return ""
+
 def long_wake_note(name, posts, most=300_000, seen=30):
     """rsi-lab-rules 1221184824bf (a686a, 2026-12-21): a cold start for a name that was asked things in this thread further back than the
     30 posts `hive read` shows did only the ask that woke it (bench h40, h41, h42: 0 of 9 on the message without this). With these reads it
@@ -4847,7 +4857,9 @@ def claude_launch(c, name, sid, model, prov, login, kind, posts, prompt, system,
         env["ANTHROPIC_BASE_URL"], env["CLAUDE_CODE_OAUTH_TOKEN"] = "http://claude.holder", h["token"]
     if effort and not prov: env["CLAUDE_EFFORT"] = claude_effort(effort)
     drop = tool_trial(name, sid, quiet=quiet) if kind != "warden" and not prov else None
-    if kind != "warden" and not prov and cache_trial(name, sid, quiet=quiet): env["CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL"] = "5m"
+    if kind != "warden" and not prov and (split := cache_trial(name, sid, model, quiet=quiet)):
+        env["CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL"] = "5m"
+        if split is not True: env["BASH_MAX_TIMEOUT_MS"] = str(split * 1000)
     arm = effort_trial(name, sid, model, quiet=quiet) if kind != "warden" and not prov and not effort else None  # not in CLAUDE_EFFORT: it isn't a chosen effort
     level = effort or arm or (light if arm is None else None)
     if kind != "warden" and not prov and (cap := bash_cap_trial(name, sid, model, quiet=quiet)): env["BASH_MAX_OUTPUT_LENGTH"] = str(cap)
@@ -5023,6 +5035,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
     prompt += mem
     held = FACTS_HEAD in mem or "person-gotchas.md; hive post checks" in gn or (bool(resume) and holds_facts(slept or last_run(name)))  # this session now holds the person's facts: kept in the record (wake, inbox)
     if kind != "warden": prompt += page_edit_note(name, first)
+    if kind != "warden": prompt += missed_firings_note(posts, extra, woken)
     if kind != "warden": prompt += apps_note(first, prov)
     if (left := next((p["left"] for p in posts if p.get("left")), None)) and not resume:
         cut_by = "was stopped when half of Codex was used (agents leave the rest for the person)" if left.get("why") == "codex_half" else "stopped at that model's usage limit"
@@ -5061,7 +5074,7 @@ def start(c, name, posts, login, resume=None, reaped=None, extra=(), moved=False
         try:
             if keep: aside.hold(name, os.dup(w["proc"].stdin.fileno()), proc.pid, path)   # before the message, so the input can't end in between
             w["proc"].stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n"); w["proc"].stdin.close()
-            tool_trial(name, sid); cache_trial(name, sid); effort_trial(name, sid, w["model"]); bash_cap_trial(name, sid, w["model"]); window_trial(name, sid, w["model"])  # the arms it was booted on (same name, same trial file: the key), logged now it runs
+            tool_trial(name, sid); cache_trial(name, sid, w["model"]); effort_trial(name, sid, w["model"]); bash_cap_trial(name, sid, w["model"]); window_trial(name, sid, w["model"])  # the arms it was booted on (same name, same trial file: the key), logged now it runs
             WARM["fails"] = 0
             log(event="warm_used", name=name, age=round(time.time() - w["at"], 1))
         except (OSError, ValueError) as e:  # it died since warm_take looked: start cold, on a session id it never held

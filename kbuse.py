@@ -75,7 +75,11 @@ def log(rec):
         # Freeze the search's harness, not whatever the agent runs on at report time.
         try:
             with open(H + "/run/" + who + ".json") as f: run = json.load(f)
-            if run.get("at", "9")[:19] <= rec["at"]: rec["harness"] = run.get("harness") or "unknown"
+            if run.get("at", "9")[:19] <= rec["at"]:
+                rec["harness"] = run.get("harness") or "unknown"
+                # A test chat's searches ("photo test attachment", "test round reply ok") are no use of the kb, as outcomes.uncounted has it for grades:
+                # 107 of 2,113 finds from 12-15 to 12-31, 68 of them unread (hive-meta K275).
+                if run.get("from") == "person-test": rec["tester"] = True
         except (OSError, ValueError): pass
     try:
         with open(QLOG, "a") as f: f.write(json.dumps(rec) + "\n")

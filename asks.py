@@ -1056,8 +1056,17 @@ def thread_posts(posts):
     for p in posts: by.setdefault(p.get("thread") or p.get("id"), []).append(p)
     return by
 
-def post_line(p):
-    return f"  {p['id']} {at_z(p['at'])} {p.get('from')}{' (person)' if str(p.get('from','')).lower()=='person' else ''}: {post_view(p)}"
+def post_line(p, n=900):
+    return f"  {p['id']} {at_z(p['at'])} {p.get('from')}{' (person)' if str(p.get('from','')).lower()=='person' else ''}: {post_view(p, n)}"
+
+READ_N = 210   # a post the last read already judged is shown this short
+def read_lines(run, after, since):
+    """The lines reconcile shows for one window. A read costs what it reads, and 73% of that was posts an earlier read had judged for the
+    same asks (16 batches of 12-30..31, k5693). Those are shown short, for context; in full stay the new posts, a post that names one of
+    the asks, the person's own, one that ends Done: (without it 3 closes of 15 were missed in a replay), and every post when an ask of the window was made or filed since the last read."""
+    fresh = not since or any(max(e.get("when") or "", e.get("at") or "") > since for e in run)
+    def whole(p): return fresh or p.get("at", "") > since or str(p.get("from", "")).lower() == "person" or last_word(p) == "Done" or any(re.search(rf"\b{e['id']}\b", f"{p.get('text', '')} {p.get('reason') or ''}") for e in run)
+    return [post_line(p) if whole(p) else post_line(p, READ_N) for p in after]
 
 def ask_windows(es, posts, chars, per=6, head=10, tail=6):
     """The posts reconcile shows for a thread's open asks, as (asks, posts) pairs. One window per thread, read from its oldest open ask,
@@ -1186,7 +1195,7 @@ def cmd_reconcile(a):
     blocks = []
     for th, es in groups.items():
         for ch, after in ask_windows(es, by.get(th, []), a.chars):
-            lines = [post_line(p) for p in after]
+            lines = read_lines(ch, after, since)
             txt = "\n".join(lines)
             if len(txt) > a.chars: txt = txt[:a.chars // 2] + "\n  [...]\n" + txt[-a.chars // 2:]
             head = "\n".join(f"- {e['id']} ({e.get('when','')[:16]}){' [put to the person ' + (e.get('status_at') or '')[:16] + ': ' + str(e.get('why') or '')[:200] + ']' if e.get('status') == 'person' else ''}: {e['ask']}" for e in ch)

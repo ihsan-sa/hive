@@ -8,7 +8,7 @@ unsigned post. A ✓ is evidence of who wrote a post, never a word: it lifts no 
 
 The board is read from where the last call stopped. A change to root's pin files (pins.json for this Hive, the machine's
 person-keys.json) starts the count again, so a key pinned or withdrawn later shows on old posts too."""
-import json, sys, threading
+import json, os, subprocess, sys, threading
 from pathlib import Path
 
 HOME = Path.home()
@@ -30,6 +30,23 @@ class Marks:
     def keys(self):
         hid, hk = self._hive_pins()
         return hid, {**self._pins(), **hk}
+
+    def apart(self):
+        """The first pass over the whole board, in a program of its own: 17 s of sums for 2,260 signed posts on 2026-12-31, and inside the
+        dash every page waited behind it after a restart. It gets this one's pins, and marks() reads on from its place in the board
+        (and starts again if the pins have changed since). Until then marks() answers what's known. True when it worked; if not,
+        nothing is kept and marks() checks it all here, as before."""
+        with self.lock:
+            try:
+                r = subprocess.run(["nice", "-n", "5", sys.executable, "-I", os.path.abspath(__file__), "--all", str(self.board)],
+                                   input=json.dumps(self.keys()), capture_output=True, text=True, timeout=300)
+                if r.returncode: raise ValueError((r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1][:200])
+                d = json.loads(r.stdout); got = str(d["key"]), int(d["off"]), dict(d["first"]), dict(d["out"])
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as ex:
+                print(f"(signatures checked in the dash itself: {type(ex).__name__}: {ex})", file=sys.stderr, flush=True)
+                return False
+            self.reset(None); self.key, self.off, self.first, self.out = got
+            return True
 
     def marks(self):
         """{id: state} for the signed posts that aren't plain unpinned. Each call does at most budget_s of checking, so the first
@@ -61,3 +78,9 @@ class Marks:
                 if st not in ("unpinned", "none"): self.out[p["id"]] = st
             return dict(self.out)
         finally: self.lock.release()
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--all"]:   # apart()'s own call
+    hid, pinned = json.load(sys.stdin)
+    m = Marks(sys.argv[2], pins=lambda: pinned, hive_pins=lambda: (hid, {}), budget_s=float("inf")); m.marks()
+    json.dump({"key": m.key, "off": m.off, "first": m.first, "out": m.out}, sys.stdout)

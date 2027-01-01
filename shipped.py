@@ -8,7 +8,7 @@ Each source is written by the act itself, or by the post that reports it:
   - land-pr's and rootwarden's merge posts, and an agent's own "PR 279 is merged"
   - an agent's own "The new map is live" or "boards.example.org is updated", for the addresses in config.json "close_sites" (closeproof.py reads the same
     ones; absent, none): the only sign of a change made in a module's folder, or of an upload the record missed. Shown in its words
-  - patches to the app: land-pr's "is live since 15:10Z", and the log of projects/hive-meta/land_page.py
+  - patches to the app and to our own modules: land-pr's "is live since 15:10Z", and the log of projects/hive-meta/land_page.py
   - commits to this core, by the thread of the post in their `Post:` trailer
   - orders placed and arrived (~/.hive/orders.jsonl), mail and messages sent with the person's yes (~/.hive/outward/log.jsonl)
   - ~/.hive/shipped.jsonl: one line for each site upload, from modules/cf/h2cf
@@ -30,6 +30,7 @@ SCRIPTS = {"starter", "person", "watchdog", "hive-remind", "remind", "keeper-tim
 
 LAND = re.compile(r"^(?:@\S+ )?\[PR (\d+)\]\(https://github\.com/[\w.-]+/([\w.-]+)/pull/\d+\) \((.*)\) is merged\b")
 LIVE = re.compile(r"^(?:@\S+ )?Your (?:dash|app) patch `([^`]+)`.*? is live since \d\d:\d\dZ")
+LOCAL = re.compile(r'^"(.*)" is live in `(?!core`)([\w./-]+)` since \d\d:\d\dZ')   # projects/hive-meta/land_local.py; its changes to core are read from git
 # An agent's own words: one sentence that says "merged" and names the pull request. Held against GitHub's list on 12-30: 289 of 319 such sentences since
 # 12-16 named a request merged in the 36 h before, and some of the other 30 are in repos that list leaves out.
 SENT = re.compile(r"(?<=[.!?:;])(?<!erged:)\s+|\n+")   # "Merged: PR 41" is one sentence
@@ -81,6 +82,7 @@ def _said(who, text, put=NONE):
     if who in ("land-pr", "land-pr-fork"):
         if m := LAND.match(head): return [(m[1], m[2], f'PR {m[1]} in {m[2]} ("{_short(m[3])}")')]
         if m := LIVE.match(head): return [(None, None, f"a change to the app ({_short(m[1].rsplit('/', 1)[-1], 60)})")]
+        if m := LOCAL.match(head): return [(None, None, f'a change to {m[2]} ("{_short(m[1])}")')]
         return []
     if who in SCRIPTS and who != "rootwarden": return []
     out = []

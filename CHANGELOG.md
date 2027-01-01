@@ -6,6 +6,16 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2026-12-31
 
+- On the new front page, the list on the left folds away and slides back out when your pointer reaches the edge. The panel on the right folds too. Find, your usage and the computer are in the list, so the top of the page is quiet.
+- On the new front page, a file opens in a window that floats over the page. The page under it stays where it is. Drag it by the top, pull a corner to resize it, or press a button to stand it at the side. The next file opens in the same place.
+- On the new front page, a chat shows who wrote each message, and when, above it. Agents without a name are called Agent A, Agent B and so on.
+- In a chat, the word Stop stands level with the line that says what the agent is doing. Before, it sat lower.
+- On the new front page, a long message that is folded shows its sources as small numbers you can press. Before, it showed marks like `[^1]` until you opened all of it.
+- On a phone, a file or a chat in a list on the new front page says which project it belongs to, on a second line. Before, two files with the same name looked the same.
+- On the new front page, two pictures side by side in a chat are shown whole. Before, their edges were cut off.
+- On the new front page, a question in a list says what it wants from you: Yes or no, Choose, or To do. Before, every one said Look.
+- Ask which phone or camera to buy, and the first answer now compares the whole line-up in one table, with one pick and what would change it. Before, an agent could look at only a few models and change its pick each time you asked about another.
+- A shop search for a phone now leaves out cases, chargers and screen protectors made for that phone. Before, they could come first in the list because they are cheaper.
 - Rings the tutor draws on empty paper stay where they were drawn.
 - Orders that wait for you come first.
 - Search on a phone starts right under the search box.
@@ -18,6 +28,7 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 - "Projected run out" on the Usage page leaves out the hours when no agent worked. Before, a long stop could make it say "Not this week" when the week was about to run out.
 - A chat you pause no longer says its agent stopped with an error, and an agent stopped at your usage limit says it carries on by itself.
 - The 3D view of a large board that was just saved shows its parts sooner while the app is busy with other boards. A separate small program now reads the board first, and again for the flat drawing. When the app is very busy, it can still take 5 to 10 seconds.
+- The app checks the signatures on signed posts again after every restart. A separate small program now does that, so pages no longer wait behind it.
 - On the new front page, a file that a question names by its place on the disk now opens from the question. Before, it said the file wasn't there. A file that really is gone no longer offers a Download button.
 - An agent can now read a Digi-Key product page: the part's specs, datasheet link, stock and price. Digi-Key turns robots away from its pages, so `research fetch` asks its product search instead. That needs the shop and pcb-flow modules and your own free Digi-Key key.
 - When an agent writes maths on the whiteboard, it now draws matrices, piecewise functions and lined-up equations by hand. An integral sign no longer sits on top of what comes after it.
