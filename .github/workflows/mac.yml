@@ -2,7 +2,15 @@ name: mac-keep
 on: {push: {branches: [test-mac-keep]}}
 permissions: {contents: read}
 jobs:
+  probe:
+    if: contains(github.event.head_commit.message, '[probe]')
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@v4
+    - run: bash mac-vm-probe.sh get-mac.sh
   stub:
+    if: contains(github.event.head_commit.message, '[stub]')
     strategy: {fail-fast: false, matrix: {os: [macos-15, macos-15-intel]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
