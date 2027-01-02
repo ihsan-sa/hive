@@ -7,12 +7,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { get: trace, gap: 0, n: 1 }
-          - { get: trace, gap: 0, n: 2 }
-          - { get: plain, gap: 0, n: 1 }
-          - { get: trace, gap: 20, n: 1 }
+          - { name: before, run: './diag.ps1 -Get plain' }
+          - { name: after, run: './diag.ps1 -Get fixed' }
+          - { name: release test, run: './win-test.ps1' }
+          - { name: release test again, run: './win-test.ps1' }
+    name: ${{ matrix.name }}
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 30
+    env: { BLOCK: 'on' }
     steps:
       - uses: actions/checkout@v4
-      - { name: keep, shell: powershell, run: './diag.ps1 -Get ${{ matrix.get }} -Gap ${{ matrix.gap }}' }
+      - { name: run, shell: powershell, run: '${{ matrix.run }}' }

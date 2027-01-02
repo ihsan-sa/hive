@@ -384,12 +384,9 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
   # No quotes of either kind in $due: Windows PowerShell drops them on the way to wsl.exe.
   $due = 's=/var/lib/hive-notice; find $s -mmin -1200 2>/dev/null | grep -q . && exit 1; for f in /home/*/.hive/desktop-notice; do test -f $f || continue; test -e $s && ! test $f -nt $s && continue; touch $s; exit 10; done; exit 1'
   $keepBody = @(
-    "function L(`$m) { [IO.File]::AppendAllText('$base\keep-trace.txt', (Get-Date -Format 'HH:mm:ss.fff') + ' ' + `$PID + ' ' + `$m + [Environment]::NewLine) }",
-    "L 'script begins'",
     "`$ErrorActionPreference = 'Stop'",
     "`$first = `$false; `$one = New-Object Threading.Mutex(`$true, 'Local\HiveKeep', [ref]`$first)",
-    "L ('first: ' + `$first)",
-    "if (-not `$first) { $stay; L ('stay ended ' + `$LASTEXITCODE); exit }",
+    "if (-not `$first) { $stay; exit }",
     "`$ErrorActionPreference = 'Continue'; `$env:WSL_UTF8 = '1'",
     "function Show-Notice(`$head = 'Your Hive needs you', `$body = 'Its agents may have stopped, often because the Claude sign-in ended. Click the Hive icon on your Desktop.') {",
     "  try {",
@@ -404,7 +401,7 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
     "}",
     "`$seen = @{}; `$ports = @()",
     "while (`$true) {",
-    "  `$up = Start-Process wsl.exe -ArgumentList '$($stay -replace '^wsl.exe ', '')' -NoNewWindow -PassThru; `$n = 0; `$miss = 0; `$again = `$false; L ('wsl started ' + `$up.Id)",
+    "  `$up = Start-Process wsl.exe -ArgumentList '$($stay -replace '^wsl.exe ', '')' -NoNewWindow -PassThru; `$n = 0; `$miss = 0; `$again = `$false",
     "  while (`$up -and -not `$up.WaitForExit(60000)) {",
     "    if (`$n % 15 -eq 0) { `$ports = @(wsl.exe -d $distro -u root --exec cat /var/lib/hive/ports | ForEach-Object { if (`$_ -match '^\S+ (\d+)\s*`$') { `$Matches[1] } }) }",
     "    `$n++; `$dead = @()",
@@ -426,16 +423,14 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
     "    wsl.exe -d $distro -u root --exec sh -c '$due' | Out-Null",
     "    if (`$LASTEXITCODE -eq 10) { Show-Notice }",
     "  }",
-    "  L ('wsl ended ' + `$up.ExitCode + ' script there: ' + (Test-Path -LiteralPath `$PSCommandPath))",
     "  if (-not (Test-Path -LiteralPath `$PSCommandPath)) { exit }",
     "  `$have = @(wsl.exe -l -q | ForEach-Object { (`$_ -replace [char]0, '').Trim() })",
-    "  L ('list ' + `$LASTEXITCODE + ' [' + (`$have -join '|') + ']')",
     "  if (`$LASTEXITCODE -eq 0 -and `$have -notcontains '$distro') { exit }",
     "  if (-not `$again) { Start-Sleep 60 }",
     "}"
   )
   # A PC whose rules refuse script files keeps the plain process. No quotes in it: it goes into a shortcut and into a script.
-  $keep = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -Command try { & $env:LOCALAPPDATA\Hive\bin\hive-keep.ps1 } catch { $_ | Out-File -Append $env:LOCALAPPDATA\Hive\keep-catch.txt; ' + $stay + ' }'
+  $keep = '--headless ' + (Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe') + ' -NoProfile -ExecutionPolicy Bypass -Command try { & $env:LOCALAPPDATA\Hive\bin\hive-keep.ps1 } catch { ' + $stay + ' }'
   try { Set-Content -Encoding ASCII (Join-Path $bin 'hive-keep.ps1') $keepBody } catch { $keep = '--headless ' + $stay }
   $conhost = Join-Path $env:windir 'System32\conhost.exe'
   # A shortcut is saved under a plain path and then copied into place: Windows' shortcut maker can't write to a path with
