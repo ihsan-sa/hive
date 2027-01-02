@@ -15,13 +15,15 @@ why() {
   [ -n "$(lsof -t -- "$LIMA_HOME/hive/disk" 2>/dev/null)" ] && inside
 }
 in_vm() { perl -e 'alarm shift; exec @ARGV' 400 "$L" shell --workdir / hive sudo sh -c "$1" </dev/null 2>&1 | grep -v 'LIMA_CIDATA'; }
+# The voice calls' background setup: running, ended (it left an exit code), stopped (neither) or none (never begun).
+voice() { in_vm 'cd /home/hive/.hive; p=$(cat voice-setup.pid 2>/dev/null); if [ -e voice-setup.rc ]; then echo ended; elif [ -n "$p" ] && grep -qs voice-setup /proc/$p/cmdline; then echo running; elif [ -e voice-setup.pid ] || [ -e /home/hive/.h2-voice-added ]; then echo stopped; else echo none; fi' | tail -n 1; }
 # The VM is up and the Hive isn't: what the web app's service says.
 inside() {
   echo "  == in the VM"
   in_vm 'uptime; cd /home/hive; ls -laL .config/systemd/user .config/systemd/user/default.target.wants | grep -v "^d"; ls -la modules/dash/hive-dash.service modules/dash/dash.py; wc -c modules/dash/dash.py; X="sudo -u hive env XDG_RUNTIME_DIR=/run/user/$(id -u hive) systemctl --user"; $X --no-pager -l status hive-dash | grep -v "login#" | head -n 25; echo "-- failed"; $X --failed --no-legend; echo "-- journal"; journalctl -b --no-pager | grep -i "hive-dash\|empty\|ext4\|recover" | grep -v "login#" | tail -n 15' | cut -c1-220
 }
-# The Hive's files in the VM, as "size kind path". A download still under way (*.part) is left out. A kill right after the install may lose the ones Linux hadn't written out.
-files() { in_vm 'find /home/hive/core /home/hive/modules /home/hive/.config /home/hive/.local -xdev \( -type f -o -type l \) ! -path "*/__pycache__/*" ! -path "*/.git/*" ! -path "*.part" ! -path "*.part/*" -printf "%s %y %p\n"' | grep '^[0-9]'; }
+# The Hive's files in the VM, as "size kind path". A download still under way (*.part, and the voice calls' Python folders while their setup runs) is left out. A kill right after the install may lose the ones Linux hadn't written out.
+files() { in_vm 'find /home/hive/core /home/hive/modules /home/hive/.config /home/hive/.local -xdev \( -type f -o -type l \) ! -path "*/__pycache__/*" ! -path "*/.git/*" ! -path "*.part" ! -path "*.part/*" '"$VENV"' -printf "%s %y %p\n"' | grep '^[0-9]'; }
 lost() { # before, after: files that had something in them and are now gone or empty
   awk 'NR == FNR { s[$3] = $1; next } $1 > 0 && (!($3 in s) || s[$3] == 0) { print "    lost: " $3 " (" $1 ($3 in s ? " bytes, now 0)" : " bytes, now gone)") }' "$2" "$1"
 }
@@ -55,7 +57,9 @@ if [ "${2:-}" = notice ]; then
   pgrep -x osascript >/dev/null; ok $? "the keeper's window is up $(( $(date +%s) - t0 )) s after the Hive in the real VM asked"
   sleep 4; screencapture -x shots/notice.png; pkill -x osascript
 fi
-say "release inside: $(in_vm 'grep -o "\"[a-z_]*\": \"v[0-9][0-9.]*\"" /home/hive/.h2/update.json | sort -u | head -n 4; echo "voice-file fix: $(grep -c "def whole" /home/hive/modules/phone/phone.py)"' | tr '\n' ' ')"
+say "release inside: $(in_vm 'grep -o "\"[a-z_]*\": \"v[0-9][0-9.]*\"" /home/hive/.hive/update.json | sort -u | head -n 4; echo "voice-file fix: $(grep -c "def whole" /home/hive/modules/phone/phone.py)"' | tr '\n' ' ')"
+VENV=; [ "$(voice)" = ended ] || VENV='! -path "*/modules/phone/.venv*" ! -path "*/modules/voice/.venv*"'
+say "voice setup before the kill: $(voice)"
 files > before.txt; say "files before the kill: $(wc -l < before.txt)"
 for how in kill_lima kill_vm; do
   k0=$(date +%s); $how; sleep 8; ! up; ok $? "$how: no answer, state $(state)"
@@ -67,9 +71,12 @@ for how in kill_lima kill_vm; do
   [ "$KIND" != nosync ] || { say "done, nosync, $fails failed"; exit 0; }
 done
 say "keeper: $(agents hive.keep)"; grep starting "$D/keep.log"
-# The voice calls' setup was cut off by the kills. Run again, it must fetch what is missing or empty and leave no empty model file.
-perl -e 'alarm shift; exec @ARGV' 1200 "$L" shell --workdir / hive sudo -u hive sh -c 'cd; export PATH="$HOME/.local/bin:$PATH" XDG_RUNTIME_DIR=/run/user/$(id -u); ls -l modules/phone/models; phone setup' </dev/null > voice.log 2>&1; rc=$?
-ok $rc "phone setup, run again after the kills"; [ $rc = 0 ] || tail -n 15 voice.log | cut -c1-220
+# The kills cut off the voice calls' setup. The Hive takes it up again itself, once; two setups at once break each other up to v2.3.342, so this only starts one when none runs.
+say "voice setup after the kills: $(voice)"; in_vm 'cd /home/hive/.hive; ls -l voice*' | cut -c1-160
+own=yes; [ "$(voice)" != stopped ] || { own=no; in_vm 'sudo -u hive sh -c "cd; export PATH=\$HOME/.local/bin:\$PATH XDG_RUNTIME_DIR=/run/user/$(id -u hive); rm -f .hive/voice-setup.rc; nohup setsid sh -c \"echo \\\$\\\$ >.hive/voice-setup.pid; phone setup; echo \\\$? >.hive/voice-setup.rc\" >.hive/voice-setup.log 2>&1 </dev/null &"'; sleep 5; }
+t0=$(date +%s); while [ "$(voice)" = running ] && [ $(( $(date +%s) - t0 )) -lt 1500 ]; do sleep 20; done
+in_vm 'grep -qx 0 /home/hive/.hive/voice-setup.rc && ls /home/hive/modules/phone/models/voices-v1.0.bin >/dev/null && echo fine' | grep -q fine; rc=$?
+ok $rc "the voice setup ends well after the kills ($(( $(date +%s) - t0 )) s; started by the Hive itself: $own)"; [ $rc = 0 ] || in_vm 'tail -n 15 /home/hive/.hive/voice-setup.log; ls -l /home/hive/modules/phone/models' | cut -c1-220
 n=$(in_vm 'find /home/hive/modules/phone/models -type f -size 0 ! -name "*.lock" ! -name "*.incomplete" | wc -l' | tail -n 1 | tr -d ' '); [ "$n" = 0 ]; ok $? "empty voice files after it: $n"
 "$D/bin/hive" vm stop >/dev/null 2>&1; ok $? "hive vm stop"
 stays_off 300; ok $? "after hive vm stop it stays off for 5 minutes, state $(state)"
