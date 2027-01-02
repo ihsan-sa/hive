@@ -165,8 +165,8 @@
 /* ==== 5. Tables: rules, not boxes ==== */
 /* Markdown tables (maths in cells included) */
 .md[data-rich] .md-tw table{font-size:.933em;line-height:1.5}
-.md[data-rich] .md-tw :is(th,td){padding:7px 16px 7px 0;border:0;border-bottom:1px solid var(--line);vertical-align:baseline}
-.md[data-rich] .md-tw :is(th,td):last-child{padding-right:0}
+.md[data-rich] .md-tw :is(th,td){padding:7px 0;padding-inline-end:16px;border:0;border-bottom:1px solid var(--line);vertical-align:baseline}
+.md[data-rich] .md-tw :is(th,td):last-child{padding-inline-end:0}
 .md[data-rich] .md-tw th{background:none;border-bottom-color:var(--line-2);font-weight:var(--w-bold);color:var(--ink);vertical-align:bottom}
 .md[data-rich] .md-tw tr:last-child>td{border-bottom:0}
 /* csv tables */

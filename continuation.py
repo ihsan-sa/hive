@@ -820,7 +820,7 @@ def rung_gate(thread, line, t=None):
     except ValueError: return None
     return min(when, t + DEFER_MAX_D * 86400) if when > t else None
 
-JOB_GATE = re.compile(r"\b(?:when|once|after|until)\b[^.;]{0,120}?(?<![/\w])(?:finish(?:es|ed)?|completes?|is done|ends|exists)\b(?!`)", re.I)
+JOB_GATE = re.compile(r"\b(?:when|once|after|until)\b[^.;]{0,120}?(?<![/\w])(?:finish(?:es|ed)?|completes?|(?:is|are) done|are in(?=,)|ends|exists)\b(?!`)", re.I)
 JOB_TICK = re.compile(r"`([^`\s]+)`")
 JOB_CAP = 4 * 3600   # a marker that never comes holds the step this long after the post, then it launches anyway
 # Set by the starter to its queued_heavy(name): the agent has a `heavy` job waiting for a slot or holding one. A hop then waits for it
@@ -1115,6 +1115,24 @@ def clock_at(m, day, t):
     return dt.datetime.combine(day or dt.datetime.fromtimestamp(t, tz).date(), dt.time(h, mi), tzinfo=tz).timestamp()
 
 TIME_ONLY = re.compile(r"\b(?:after:?|on or after|not before|from)\s*(\d{1,2}):(\d{2})\s*(?:Z\b|UTC\b)", re.I)
+SAID = r"(?:(\d{1,2}):(\d{2})\s*(?:Z|UTC)\b|" + HOUR + ")"
+ABOUT = r"(?:(?:about|around|roughly)\s+|~\s*)"
+TIME_SAID = [re.compile(x + SAID, re.I) for x in (r"\bdue\s+(?:at\s+|from\s+|after\s+)?" + ABOUT + "?",   # "read the count, due about 18:30Z"; "due by" is a deadline
+    r"^\W*(?:Next:?\W*)?" + ABOUT,   # "about 18:30Z read the count"
+    r"^(?:\W*Next:)?[^.;:,(]*?\bat\s+" + ABOUT + "?")]   # "HA-4b at 16:00 UTC", in the first clause only: "build it; at 18:00Z read it" leaves the first step free
+def time_said(step, t):
+    """time_only's last reading: the time of day a step is due or starts at, with no "after". By i0659's week the lines still launched hours early were these
+    (a855a 2027-01-02, projects/hive-meta/clock_next.py). "By 18:00Z" is when a result is promised and "the whole film, about 09:30 UTC" how long the work
+    takes: neither holds. A time already past today launches now."""
+    for pat in TIME_SAID:
+        if not (m := pat.search(step)): continue
+        g = m.groups()
+        if g[0] is None: when = clock_at(re.search(HOUR + "$", m.group(0), re.I), None, t)
+        elif int(g[0]) > 23 or int(g[1]) > 59: continue
+        else: when = dt.datetime.fromtimestamp(t, dt.timezone.utc).replace(hour=int(g[0]), minute=int(g[1]), second=0, microsecond=0).timestamp()
+        return when if when and when > t else None
+    return None
+
 def time_only(step, t):
     """not_before's last reading: a step dated by a UTC time and no day ("after 18:00Z", "after 09:50 UTC today") waits for that time today; one
     already past today launches now (it may mean tomorrow, but holding it a day on a guess costs more than one early hop). Only a time with Z, UTC or a
@@ -1123,7 +1141,8 @@ def time_only(step, t):
     if step_days(step, t): return None
     ms = sorted(TIME_ONLY.finditer(step), key=lambda m: m.group(0)[:4].lower() == "from")   # "after 18:00Z" before "from 09:00Z", which may open a span
     if not (m := ms[0] if ms else None):
-        when = clock(step, None, t); return when if when and when > t else None
+        if CLOCK.search(step): when = clock(step, None, t); return when if when and when > t else None
+        return time_said(step, t)
     h, mi = int(m.group(1)), int(m.group(2))
     if h > 23 or mi > 59: return None
     when = dt.datetime.fromtimestamp(t, dt.timezone.utc).replace(hour=h, minute=mi, second=0, microsecond=0).timestamp()

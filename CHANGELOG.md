@@ -6,6 +6,11 @@ A release can ship several times a day. A Hive installs each one as soon as it's
 
 ## Smaller fixes, 2027-01-02
 
+- When your project gets its merged work from a GitHub remote other than origin, the app now opens the merged board. Before, it could show an older one for hours.
+- On a phone, more tables fit the screen. A table or a line of code that still runs past the edge now fades there, so you can see there is more to swipe to.
+- Answers in Arabic, Hebrew, Chinese and Japanese now read properly with English mixed in. Arabic and Hebrew sentences that start with an English word run from right to left, table columns line up, bold shows, and a link ends before the Chinese full stop.
+- When an agent reads a web page, an empty table cell now shows as a dash, so a value no longer lands under the wrong heading. Code keeps its indentation, a crossed-out price is marked, and 10 to the power of minus 3 is no longer read as 10-3.
+- When an agent looks up who works somewhere, it no longer gives a person the job title from the next line of the staff table.
 - A flowchart in the chat is now big enough to read on a phone. One that runs sideways and would shrink too far is drawn from top to bottom. A very wide one slides sideways.
 - An agent that sets itself an alarm, to check something once an hour for example, is no longer stopped after 15 quiet minutes. Before, it never came back to the job.
 - On a project page and on Agents and usage, two orders made in the same second now each have their own line. Before, only one of them showed.

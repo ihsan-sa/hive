@@ -7,6 +7,12 @@ SKIP = {"script", "style", "noscript", "template", "svg", "iframe", "canvas", "h
 BLOCK = {"p", "div", "li", "ul", "ol", "tr", "table", "section", "article", "header", "footer", "aside", "main", "nav", "br", "hr", "blockquote", "dd", "dt", "dl", "figure", "figcaption", "address", "td", "th"}
 HEADING = re.compile(r"h[1-6]$")
 VOID = {"br", "hr", "img", "meta", "link", "input", "area", "base", "col", "embed", "source", "track", "wbr", "param"}
+STRUCK = {"del", "s", "strike"}
+SHOWN = {"img", "svg", "i", "input", "select", "textarea", "canvas", "iframe", "object", "video"}   # a table cell with one of these isn't empty, even when it has no words
+ICON = re.compile(r"(?<![a-z])(?:icons?|glyphicons?|fa[srlb]?|check(?:mark|ed)?|tick|cross|yes|star|dot)(?![a-z])", re.I)   # the same for an element drawn by its class alone
+ICON_CELL = re.compile(r"(?:^|\s)(?:icon-)?(?:check(?:mark|ed)?|tick|cross)(?:-icon)?(?:\s|$)", re.I)   # a cell drawn as a tick by its own class; "check-col" only names the column
+CENTS = re.compile(r"00|[2-9][59]|[4-9][0789]")   # how prices end. In a sentence, "$200" with a raised 12 is a footnote
+IN_PRE = {ord(" "): "\x01", ord("\t"): "\x02", 0xa0: "\x01"}   # a code line's indentation, until tidy has closed up the spaces
 
 
 class _Page(HTMLParser):
@@ -16,10 +22,81 @@ class _Page(HTMLParser):
         self.open = collections.Counter()  # how many of each tag are open: a long page of unclosed tags mustn't mean searching the stack each time
         self.stack, self.skip, self.in_title, self.in_ld, self.href, self.anchor = [], 0, False, False, None, []
         self.ld = []
+        self.words = 0             # how many pieces of text that aren't blank so far
+        self.struck = self.raised = None   # where the open struck-out or raised text began in chunks
+        self.raised_link = False
+        self.tables = []           # the open tables: has it a heading, its empty cells (places in chunks), its open cell, each row's cells (where they start and end in chunks)
         self.times = set()   # the days of every <time datetime>: more than one is a list (a podcast page's "Latest episodes" sidebar), and its first is not the page's date
+
+    def end_cell(self):
+        """Close the innermost table's open cell. One with no words leaves a place that end_table fills; one that only shows something says what."""
+        t = self.tables[-1]; c, t["cell"] = t["cell"], None
+        if c is None: return
+        if self.words == c["words"]: self.end_blank(t, c)
+        t["rows"][-1].append(None if c["nested"] else (c["from"], len(self.chunks)))
+
+    def end_blank(self, t, c):
+        if c["shows"]: self.chunks.append(", ".join(dict.fromkeys(a for x in c["alt"] if (a := " ".join(x.split())))) or "(not text)")
+        else: self.chunks.append(""); t["empty"].append(len(self.chunks) - 1)
+        if c["shows"]: t["shows"].append(len(self.chunks) - 1)
+
+    def end_table(self):
+        """An empty cell of a table with headings reads "-", so the next value keeps its heading. A table without any is mostly layout: its wordless cells leave nothing."""
+        self.end_cell(); t = self.tables.pop()
+        outer = self.tables[-1]["cell"] if self.tables and not t["head"] and t["shows"] else None
+        if outer: outer["shows"] = True; outer["alt"] += [a for i in t["shows"] if (a := self.chunks[i]) != "(not text)"]   # a layout table inside a cell: what it shows is the cell's
+        for i in t["empty"] if t["head"] else t["shows"]: self.chunks[i] = "-" if t["head"] else ""
+        texts = [[None if x is None else "".join(self.chunks[x[0]:x[1]]).strip() for x in row] for row in t["rows"]]
+        sizes = collections.Counter(map(len, texts)); worded = collections.Counter((len(cells), k) for cells in texts for k, c in enumerate(cells) if c)
+        for row, cells in zip(t["rows"], texts): self.close_up(row, cells, sizes[len(cells)] > 1, worded)
+        if self.tables and self.tables[-1]["cell"]: self.tables[-1]["cell"]["nested"] = True
+
+    def close_up(self, row, cells, others, worded):
+        """A row of one-line cells reads as one block, a line for each cell, with a blank line on both sides. With a blank line after every cell nothing said where a row ended, and a staff table that prints the post before the name gave each person the next one's post. A cell of several lines (a layout table, a cell with a list) leaves its row as it is. A cell with no words between two others is marked when its column has words in another row: "Registrar" / "-" / "Alex Doe" is a vacant post and somebody else. With no other row to tell, the row stays as it is."""
+        if len(row) < 2 or None in row: return
+        if any("\n" in c or len(c) > 300 for c in cells) or sum(map(bool, cells)) < 2: return
+        full = [k for k, c in enumerate(cells) if c]
+        gaps = [k for k in range(full[0], full[-1]) if not cells[k]]
+        if gaps and not others: return
+        cells = ["-" if k in gaps and worded[len(cells), k] else c for k, c in enumerate(cells)]
+        a, b = row[0][0], row[-1][1]
+        if sum(len(x.strip()) for x in self.chunks[a:b]) != sum(len(x.strip()) for i, j in row for x in self.chunks[i:j]): return   # words between the cells
+        self.chunks[a:b] = ["\n\n" + "\n".join(c for c in cells if c) + "\n\n"] + [""] * (b - a - 1)   # as many pieces as before
+
+    def end_struck(self):
+        i, self.struck = self.struck, None
+        full = [k for k in range(i, len(self.chunks)) if self.chunks[k].strip()]
+        if not full: return
+        a, b = full[0], full[-1]
+        last = self.chunks[b]; end = len(last.rstrip()); self.chunks[b] = last[:end] + "~~" + last[end:]   # not by a pattern: a long run of spaces made one take seconds
+        self.chunks[a] = re.sub(r"\A(\s*)", r"\1~~", self.chunks[a], count=1)
+
+    def end_raised(self):
+        """Raised digits: a power (10^-3), a price's cents ($19.99) or, as a link, a footnote mark ([3]). Left as they are, they'd join the number before them."""
+        i, self.raised = self.raised, None
+        up = "".join(self.chunks[i:])
+        if "\n" in up: return
+        up = up.strip().replace("\u2212", "-").replace("\u2013", "-")
+        if not re.fullmatch(r"[-+]?\d{1,4}", up): return
+        before = "".join(self.chunks[max(0, i - 20):i])[-60:]   # joined: shops put the $ and the dollars in tags of their own
+        price = re.search(r"([^\n]*)[$\u20ac\u00a3]\s?\d[\d,]*\Z", before)
+        if self.raised_link: up = f"[{up}]"
+        elif price and re.fullmatch(r"\d\d", up) and (CENTS.match(up) or not price.group(1).strip()): up = "." + up
+        elif re.search(r"(?:[^\W_]|[)\]])\Z", before): up = "^" + up
+        else: return
+        self.chunks[i:] = [up] + [""] * (len(self.chunks) - i - 1)   # as many pieces as before: the tables keep places in chunks
 
     def handle_starttag(self, tag, attrs):
         a = {k.lower(): (v or "") for k, v in attrs}
+        if self.tables and not self.skip:
+            if tag in ("td", "th", "tr"): self.end_cell()
+            if tag == "tr" and self.tables[-1]["rows"][-1]: self.tables[-1]["rows"].append([])
+            if tag in ("th", "thead"): self.tables[-1]["head"] = True
+            c = self.tables[-1]["cell"]
+            spacer = tag == "img" and not a.get("alt") and {a.get("width"), a.get("height")} & {"0", "1"}
+            if c and not spacer and (tag in SHOWN and a.get("type", "").lower() != "hidden" or ICON.search(a.get("class", "")) or a.get("aria-label")):
+                c["shows"] = True
+                c["alt"].append(a.get("alt") or ("" if tag in ("a", "button") else a.get("aria-label", "")))   # a link's label says what it does ("Email Alex Doe"), not what the cell holds
         if tag == "base" and a.get("href"): self.base = urllib.parse.urljoin(self.base, a["href"])
         if tag == "title" and not self.title: self.in_title = True
         if tag == "meta":
@@ -33,9 +110,15 @@ class _Page(HTMLParser):
             if tag in BLOCK: self.chunks.append("\n")
             return
         if tag in SKIP: self.skip += 1
+        if not self.skip:
+            if tag == "table": self.tables.append({"head": False, "empty": [], "shows": [], "cell": None, "rows": [[]]})
+            if tag in STRUCK and self.struck is None: self.struck = len(self.chunks)
+            if tag == "sup": self.raised, self.raised_link = len(self.chunks), self.href is not None and not any(x.strip() for x in self.anchor)   # a whole card can be one link: its m^2 is no footnote
+            if tag == "a" and self.raised is not None: self.raised_link = True
         self.stack.append(tag)
         self.open[tag] += 1
         if tag in BLOCK or HEADING.match(tag): self.chunks.append("\n")
+        if self.tables and not self.skip and tag in ("td", "th"): self.tables[-1]["cell"] = {"words": self.words, "from": len(self.chunks), "nested": False, "shows": (drawn := bool(ICON_CELL.search(a.get("class", "")))), "alt": [a.get("aria-label", "")] if drawn else []}   # a plain cell's own label repeats its heading
         # A mail link set beside other words by layout alone (<span>City, CA</span><a href="mailto:..">) must not read as "CAname@site"
         if tag == "a" and a.get("href", "").lower().startswith("mailto:") and self.chunks and re.search(r"[\w.+-]$", self.chunks[-1]): self.chunks.append(" ")
         if tag == "a" and a.get("href"): self.href, self.anchor = a["href"], []
@@ -46,6 +129,11 @@ class _Page(HTMLParser):
             t = self.stack.pop()
             self.open[t] -= 1
             if t in SKIP: self.skip = max(0, self.skip - 1)
+            if not self.skip:
+                if t == "sup" and self.raised is not None: self.end_raised()
+                if t in STRUCK and self.struck is not None and not any(self.open[x] for x in STRUCK): self.end_struck()
+                if t in ("td", "th") and self.tables: self.end_cell()
+                if t == "table" and self.tables: self.end_table()
             if t == "script" and self.in_ld:
                 self.in_ld = False
                 self.jsonld.append("".join(self.ld))
@@ -62,17 +150,18 @@ class _Page(HTMLParser):
         if self.in_ld: self.ld.append(data)
         if self.in_title: self.title += data
         if self.skip: return
-        self.chunks.append(data)
+        if data.strip(): self.words += 1
+        self.chunks.append(re.sub(r"(?m)^[ \t\xa0]+", lambda m: m.group(0).translate(IN_PRE), data) if self.open["pre"] else data)
         if self.href is not None: self.anchor.append(data)
 
 
 def tidy(s):
-    lines = (" ".join(l.split()) for l in s.split("\n"))
+    lines = (" ".join(l.split()).rstrip("\x01\x02 ") for l in s.split("\n"))
     out, blank = [], False
     for l in lines:
         if l: out.append(l); blank = False
         elif not blank and out: out.append(""); blank = True
-    return "\n".join(out).strip()
+    return "\n".join(out).strip().replace("\x01", " ").replace("\x02", "\t")
 
 
 def _ld_items(raw):
@@ -305,6 +394,7 @@ def parse_html(html, url=""):
             p.feed(html[i:i + (1 << 17)])
             if time.monotonic() > deadline: cut = True; break
         if not cut: p.close()
+        while p.tables: p.end_table()   # a table the page never closed
     except (AssertionError, ValueError):
         pass
     text = tidy("".join(p.chunks))

@@ -159,7 +159,7 @@ export function endLabels(ends, gap = 13, top = -Infinity, bottom = Infinity) {
 function legendRows(series, pw, L, unitless) {
   const many = series.length > 1, sw = many ? 23 : 0, at = []; let lx = L, row = 0;
   for (const sr of series) {
-    const label = sr.name + (sr.unit && !unitless ? ` (${sr.unit})` : ""), w = sw + label.length * 6.6;
+    const label = sr.name + (sr.unit && !unitless ? ` (${sr.unit})` : ""), w = sw + wide(label) * 6.6 / CHW;
     if (lx > L && lx + w > L + pw) { lx = L; row++; }
     at.push({ label, x: lx, row, sw }); lx += w + 16;
   }

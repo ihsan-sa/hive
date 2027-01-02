@@ -19,12 +19,17 @@ if (typeof Worker !== "undefined" && typeof caches !== "undefined") try {
 const fromAhead = key => ahead ? new Promise(go => { const k = new URL(key, document.baseURI).href; ahead.waits.set(k, go); ahead.w.postMessage({ key: k }); }) : null;
 export const GUIDES = "old-parts/guide/";   // the build guides opened here (preview/guidecopy.js), which stay when the parts below are tidied
 /** The kept parts, or null: no Cache API on a plain http page, or this sign-in isn't one that may keep them. Another owner's parts go first. */
-export async function openParts(may) {
+// One at a time: on a first visit the old parts, the figures and the home page all ask at once. Each found no owner and deleted the cache, and Safari's engine then
+// lost what was kept next in about one first visit in three (2027-01-02). An empty cache is nobody's: it is used as it is.
+let turn = Promise.resolve();
+export async function openParts(may) { const who = await whose(); return turn = turn.then(() => openOne(who, may)); }
+async function openOne(who, may) {
   try {
-    const who = await whose();
     if (!who || !may() || typeof caches === "undefined") return null;
-    let c = await caches.open(PARTS); const had = await c.match("old-parts/who");
-    if (!had || await had.text() !== who) { drop(); await caches.delete(PARTS); c = await caches.open(PARTS); await c.put("old-parts/who", new Response(who)); }
+    let c = await caches.open(PARTS); const had = await c.match("old-parts/who"), is = had && await had.text();
+    if (is === who) return c;
+    if (had || (await c.keys()).length) { drop(); await caches.delete(PARTS); c = await caches.open(PARTS); }
+    await c.put("old-parts/who", new Response(who));
     return c;
   } catch (e) { return null; }
 }

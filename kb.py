@@ -751,12 +751,12 @@ def phrase_re(p):
 def rerank(c, hits, words, counts=None, phrases=()):
     """BM25 finds the passages; this orders them. A passage that holds the rare words of the query close together
     beats one that repeats a common word. Score: idf of the query words in the passage's best window, plus a share of BM25.
-    PHRASES with a digit count as one word each: without them "KT-0805G forward voltage" was ordered as "forward voltage" (K241).
+    PHRASES with a digit count as one word each, but not a bare decimal ("peak 3.63" is not a part number: log4-4; a date is kept: a17): without them "KT-0805G forward voltage" was ordered as "forward voltage" (K241).
     One without (cc-mail, hive-site) doesn't: it is the name of a project or a tool, and counting it lost 7 of the gate's questions."""
     counts = counts or {}; n = {w: counts[w] if w in counts else _count(c, w) for w in ["", *words, *phrases]}
     total = n[""] or 1; idf = {}; find = {}
     for w in set(words): idf[stem(w)] = math.log(1 + total / (1 + n[w])); find[stem(w)] = re.compile(re.escape(stem(w)))
-    for p in {p for p in phrases if re.search(r"\d", p)}: idf[p] = math.log(1 + total / (1 + n[p])); find[p] = re.compile(phrase_re(p))
+    for p in {p for p in phrases if re.search(r"\d", p) and not re.fullmatch(r"\d+ \d+", p)}: idf[p] = math.log(1 + total / (1 + n[p])); find[p] = re.compile(phrase_re(p))
     if not idf or not hits: return hits
     full = sum(idf.values()); top = max(h["score"] for h in hits) or 1
     texts = Spread(c, [h["id"] for h in hits], _body).get()
@@ -822,6 +822,46 @@ def add_newer(c, top, n):
         out.append({**new, "newer": h["path"]}); shown.add(x)
     return out[:max(n, len(top))]
 
+# A page of core or a module copied with its folders into a project (a work tree, the code before a change, a pack for a test).
+LIVE_OF = ((re.compile(r"^projects/.+?/((?:core|modules)/.+)$"), ""), (re.compile(r"^projects/blind-panel-1226/pack_code/(dash/.+)$"), "modules/"),
+           (re.compile(r"^projects/.+?/pcb-?flow-[0-9a-f]{7,40}(?:\+[^/]*)?/(.+)$"), "modules/pcb-flow/"))
+def live_of(rel):
+    """The live page that project page REL is an old copy of (the same text, or not newer), or None."""
+    for pat, top in LIVE_OF:
+        m = pat.match(rel)
+        if m and os.path.isfile(f"{H}/{top}{m.group(1)}"): return top + m.group(1) if stale_copy(f"{H}/{rel}", f"{H}/{top}{m.group(1)}") else None
+    return None
+
+def to_live(c, top, pool):
+    """A hit in an old copy of a live page gives its place to the live page's passage that says the same. 25 runs read a 12-26 copy of a core or
+    dash page and never the live one (hive-meta K293). Leaving the copies out of the index loses the page instead: an edit moves words between
+    passages, and the live one came up in 37 of 70 such searches. A passage the live page no longer has is dropped; one whose live page isn't
+    indexed gets its line there, or stays when that line is gone. Returns both lists; places freed in TOP go to the first of POOL."""
+    lives = {p: live_of(p) for p in {h["path"] for h in top + pool if h["source"] == "projects"}}
+    if not any(lives.values()): return top, pool
+    runs = lambda t: (lambda w: {tuple(w[i:i + 3]) for i in range(len(w) - 2)})(re.findall(r"\w+", (t or "").lower()))
+    pages = {}
+    def swap(h):
+        to = lives.get(h["path"])
+        if not to: return h
+        if to not in pages: pages[to] = [(i, runs(b)) for i, b in c.execute("SELECT chunk.id, fts.body FROM chunk JOIN doc ON doc.id=chunk.doc JOIN fts ON fts.rowid=chunk.id WHERE doc.path=?", (to,))]
+        r = c.execute("SELECT body FROM fts WHERE rowid=?", (h["id"],)).fetchone(); body = r[0] if r else ""; mine = runs(body)
+        if not pages[to]:   # a page no search reads (a private module's, past its README and docs/): the same line in it, when it still has one
+            keys = [(j, l.strip()) for j, l in enumerate(body.splitlines()) if len(l.strip()) >= 30]
+            with open(f"{H}/{to}", errors="ignore") as f: lines = [l.strip() for l in f]
+            at = next((lines.index(k) + 1 - j for j, k in keys if k in lines), None)
+            return h if at is None else {**h, "path": to, "line": max(1, at), "end": max(1, at) + h["end"] - h["line"], "moved": h["path"]}
+        cid, its = max(pages[to], key=lambda x: len(mine & x[1]))
+        got = hydrate(c, [(cid, 0.0)]) if mine and len(mine & its) >= 0.2 * len(mine) else []
+        return {**got[0], "score": h["score"]} if got else None
+    ids, texts, docs, out = set(), set(), {}, ([], [])
+    for k, h in [(0, h) for h in top] + [(1, h) for h in pool]:
+        was = h; h = swap(h)
+        if h is None or h["id"] in ids or (h is not was and (h["hash"] in texts or docs.get(h["path"], 0) >= PERDOC)): continue
+        ids.add(h["id"]); texts.add(h["hash"]); docs[h["path"]] = docs.get(h["path"], 0) + 1; out[k].append(h)
+    need = len(top) - len(out[0])
+    return out[0] + out[1][:need], out[1][need:]
+
 COPY, COPY_MIN = 0.6, 20  # K76 (aff07 2026-11-24): 18% of finds showed two drifted copies of one doc and were read 24% vs 33%
 def shingles(path, cache):
     """6-word shingles (every third start) of a file, at most its first 200 KB; empty for board posts and missing files."""
@@ -845,7 +885,7 @@ def copies(a, b, editions=True):
 
 def fold_copies(top, pool, c=None):
     """One name per document. Files that `copies` matches (a sheet quoting a note is not its copy) are one document: it is
-    named by its canonical copy (K84: kb/ or modules/, then projects/, then a project's archive/ folder, then an archive or
+    named by its canonical copy (K84: kb/, modules/ or core/, then projects/, then a project's archive/ folder, then an archive or
     H4 one; best-ranked within a tier), says `(also in PATH)`, and a
     passage found on another copy is shown at its line in the named file, unless a passage near it is already shown
     there. Places freed go to the next hits of the pool."""
@@ -865,10 +905,10 @@ def fold_copies(top, pool, c=None):
         r = root(h["path"]); rep[h["path"]] = r; group.setdefault(r, [])
         if h["path"] not in group[r]: group[r].append(h["path"])
     if all(len(m) == 1 for m in group.values()): return top
-    def tier(p):   # K84: the canonical copy names the group: kb/ and modules/, then projects/, then a project's own archive/
+    def tier(p):   # K84: the canonical copy names the group: kb/, modules/ and core/, then projects/, then a project's own archive/
         if not live(p): return 3
         if "/archive/" in p or "/attic/" in p: return 2
-        return 0 if p.startswith(("kb/", "modules/")) else 1
+        return 0 if p.startswith(("kb/", "modules/", "core/")) else 1
     name = {r: min(m, key=lambda p: (tier(p), m.index(p))) for r, m in group.items()}
     lines = {}
     def moved(h, to):
@@ -921,12 +961,20 @@ def alarms_last(c, q, top):
     is_ = [alarm(h) for h in top]
     return [h for h, a in zip(top, is_) if not a] + [h for h, a in zip(top, is_) if a]
 
-def fold_posts(c, top, pool, words):
+ABBR = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+def named_days(q):
+    """The days a search names ("5 Nov", "November 5th"), as the MM-DD a hit is dated by."""
+    m = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"; d = r"([0-3]?\d)(?:st|nd|rd|th)?"; q = q.lower()
+    got = [(a, b) for b, a in re.findall(rf"\b{d} {m}\b", q)] + re.findall(rf"\b{m} {d}\b", q)
+    return {f"{ABBR.index(a) + 1:02d}-{int(b):02d}" for a, b in got}
+
+def fold_posts(c, top, pool, words, days=()):
     """Two lines per repeated chore on the board (K243). "module train pcb-flow reviewed" printed 12 lines of one notice, and 1 find in 30 lost
     3 or more of its 12 places that way. The two best-ranked posts stay, and the second says `(+N posts like it here, latest ID)`; the places freed
     go to the next hits of the pool. Two, as the second shows what differs: with one, the notice of the job memguard killed on 5 Nov was gone (gb11).
     A post with a searched word that the kept one lacks (another test's name, another board) stays, and so does one that quotes the kept post and
-    says more. Old and new prints graded blind: projects/hive-meta/find-follow-by-source.md, K243."""
+    says more. So are posts of a day the search names (DAYS): they don't fold under another day's (gb11: a notice of 6 Nov took the
+    line of the one asked about on 5 Nov). Old and new prints graded blind: projects/hive-meta/find-follow-by-source.md, K243."""
     runs, keep, docs = {}, [], {}
     marks_ = marks(words)
     def of(h):
@@ -937,7 +985,7 @@ def fold_posts(c, top, pool, words):
     def twin(h):
         a, has = of(h)
         for k in keep if len(a) >= POST_MIN else ():
-            if k["source"] != "board" or k["path"] == h["path"]: continue
+            if k["source"] != "board" or k["path"] == h["path"] or (k["date"] in days) != (h["date"] in days): continue
             b, had = of(k)
             if len(b) >= POST_MIN and has <= had and len(a & b) >= POST_LIKE * len(a): return k
     first, second = {}, {}   # a second copy's id: the first's; a first copy's id: the second
@@ -1486,8 +1534,9 @@ def render(c, q, n=12, frm=None, to=None, src=None, words_s=0, woke=None):
     if any(h.get("path") == FACTS for h in hits + top) and facts_hidden():   # G1d: a tainted run's find shows no saved fact
         k = len(hits); hits = [h for h in hits if h["path"] != FACTS]; top = [h for h in top if h["path"] != FACTS]; total -= k - len(hits)
     pool = [h for h in after if h["path"] != FACTS] + diversify(hits, 200)
-    top = fold_posts(c, top, pool, [*words, *terms(q)[1]])
-    top = fold_copies(top, diversify(hits, len(top) + 40), c)
+    top, pool = to_live(c, top, pool)
+    top = fold_posts(c, top, pool, [*words, *terms(q)[1]], named_days(q))
+    top = fold_copies(top, [h for h in diversify(hits, len(top) + 40) if not live_of(h["path"])], c)
     top = alarms_last(c, q, add_newer(c, top, n)); own = len(top)
     if plain and n >= 12: top = top + more_live(c, top, pool, [*words, *terms(q)[1]])
     by, files = Counter(), Counter()

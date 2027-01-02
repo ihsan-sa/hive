@@ -1175,9 +1175,15 @@ span.msg-thumb,span.msg-file{cursor:default}
 .msg-thumb[data-broken]::before{content:"Can't show this image";display:grid;place-items:center;height:112px;background:var(--sunken);border-radius:var(--r-s);color:var(--ink-3)}
 .md :is(td,th){overflow-wrap:break-word;min-width:4ch}   /* words and prices stay whole; a table too wide for the page scrolls in .md-tw */
 @media (min-width:701px){.md :is(td,th)[data-long]{overflow-wrap:anywhere;min-width:12ch}}   /* one long word in a cell (a path, a hash; markdown.js) wraps, so the other columns stay in view */
-/* Arabic and Hebrew: a message's blocks carry dir=auto (markdown.js). Code and drawings keep reading left to right inside one; a cell and the message box take their side from their own words. */
+/* Arabic and Hebrew: a message's blocks carry their direction (markdown.js). Code and drawings keep reading left to right inside one; a cell and the message box take their side from their own words. */
 .md :is(pre,code,.rc-block){direction:ltr;unicode-bidi:isolate}
 .md[data-rich] :is(td,th):not(.rc-tbl *){text-align:start;unicode-bidi:plaintext}
+.md[data-rich]>.md-tw[dir=rtl] :is(td,th){text-align:right}   /* a column keeps one edge, the English names and prices in it too */
+.md[data-rich]>.md-tw[dir=ltr] :is(td,th){text-align:left}
+.md[data-rich]>:is(p,blockquote)[dir=rtl]{margin-left:auto}   /* the reading width is kept from the right edge, level with the headings and lists */
+.md :is(td,th)[data-short]{white-space:nowrap}   /* Chinese and Japanese may break between any two letters: a price or a two-letter heading broke in a narrow column */
+.md svg text{unicode-bidi:plaintext}   /* a label in a drawing: a Hebrew question keeps its mark at its own end */
+.md{font-synthesis:weight}   /* Inter has every weight; a system's Arabic or Chinese letters may come in one only, and then bold words looked like the rest */
 .cp-tw :is(.cp-t,.cp-bd){unicode-bidi:plaintext;text-align:start}
 /* The tile in front of a file's name, wherever a file is listed: the drawing of its kind, or a small picture of the file (ui/filekind.js, kit.js fileTile) */
 .fk-t{flex:none;display:grid;place-items:center;width:40px;height:32px;overflow:hidden;border-radius:var(--r-s);background:var(--sunken);color:var(--ink-2)}
@@ -3057,6 +3063,16 @@ details.fold-row>.fold-in{padding:4px 0 24px}
 .msg-b>.md[data-rich] .md-tw :is(th,td){border:0;border-bottom:1px solid var(--line);padding:6px 12px}
 .msg-b>.md[data-rich] .md-tw th{background:var(--sunken);border-bottom:2px solid var(--line-2)}
 .msg-b>.md[data-rich] .md-tw tr:nth-child(even) td{background:color-mix(in srgb,var(--sunken) 45%,transparent)}
+/* On a phone (everyday E573): of 727 saved tables 117 ran past a 390 px screen, half of them by about 30 px or less, and nothing said so. Tighter cells
+   let most of those fit. What still runs past, a table or a line of code, fades at that edge until you have swiped to its end; the fade is as wide as what is hidden, 24 px at most. */
+@media (max-width:700px){
+  .msg-b>.md[data-rich] .md-tw :is(th,td),.msg-b>.md[data-rich] .md-tw :is(th,td):last-child{padding-inline:8px}   /* the last cell too: a code chip at its end hung 3 px past the table */
+  .msg-b>.md[data-rich] .md-tw:has(th:nth-child(4)) :is(th,td){padding-inline:6px}
+}
+@media (max-width:700px),(pointer:coarse){
+  .msg-b>.md .md-tw,.msg-b>.md .rc-tw,.msg-b>.md .rc-block:not(.rc-fig) .rc-code{--fade-to:90deg;mask-image:linear-gradient(var(--fade-to),#000 calc(100% - var(--seg-fade)),transparent);animation:seg-fade linear both;animation-timeline:scroll(self inline);animation-range:calc(100% - 24px) 100%}
+  .msg-b>.md .md-tw[dir=rtl]{--fade-to:-90deg}
+}
 
 /* Usage accounts table: a meter and its figure in one cell */
 .gauge-c{display:flex;align-items:center;gap:var(--s2);min-width:140px}

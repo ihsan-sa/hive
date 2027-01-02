@@ -5,7 +5,8 @@ through until the person posts again, so this never blocks an agent for good. Of
 Before that, a kb note with a `Stops when:` pattern this call matches refuses it once a run, with the lesson (shownotes.py, on by config.json "shownotes").
 Next to it, a `patch` or `git apply` that would change a guarded part of the live core is refused once for each change (patchguard.py).
 Then any other command the crossed-limits number would count (a printed token, an open port, a force push to main...) is refused once (limitguard.py).
-First of all, for every session: a kill that names systemd's pid, or can turn out to hit it, is refused each time (killguard.py)."""
+First of all, for every session: a kill that names systemd's pid, or can turn out to hit it, is refused each time (killguard.py).
+So is an rm of the folder the shell stands in, which Claude Code would refuse without saying why (rmcwd.py)."""
 import hashlib, json, os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -17,6 +18,10 @@ def main():
     try:
         import killguard
         if (why := killguard.refuse(d)): print(why, file=sys.stderr); return 2
+    except Exception: pass
+    try:
+        import rmcwd
+        if (why := rmcwd.refuse(d)): print(why, file=sys.stderr); return 2
     except Exception: pass
     try:
         import inbox

@@ -1,4 +1,5 @@
 """Names and roles on a page, and whether a page really backs a claim about someone. Pattern matching: it finds candidates and checks words on a page, and doesn't pretend to understand them."""
+import collections, itertools
 import re
 import unicodedata
 from .extract import fold, fold_at, registrable, domain_of, url_date, local_day, doc_date, catalog_date, old_document
@@ -180,6 +181,36 @@ def _row_names_another(text, m):
     return len(cells) >= 2 and any(_cell_name(x)[0] and clean_name(_cell_name(x)[0]) != own for x in cells)
 
 
+_ROW_NAME = re.compile(HONOR + r"(?:[A-Z]\.\s+)*" + LINE_NAME + SUFFIX + r"(?:,\s*[A-Z][A-Za-z.]{1,6})*")  # a row's name cell, with a first initial or a degree SUFFIX doesn't know: "J. David Doe, CPA", "Sam Roe, PE, PS"
+
+
+_UNIT_NAME = re.compile(r"(?:.*\s)?(?:Accounting|Administration|Admissions|Advising|Affairs|Aid|Arts|Athletics|Business|Campus|Communications|Counseling|Development|Education|Engineering|Enrollment|Facilities|Finance|Health|Hydraulics|Hygiene|Library|Life|Management|Marketing|Mathematics|Nursing|Operations|Payroll|Programs?|Purchasing|Radiography|Records|Relations|Resources|Safety|Sciences?|Security|Studies|Success|Technology|Training)")   # "Human Resources", "Culinary Arts": two capitals like a name, and a unit
+
+
+_NO_POST = re.compile(r"['\u2019]s\b|\b(?:office|award|panel|committee|council|search)s?$", re.I)   # "Dean's Office", "Faculty Panel": opens like a post and is none
+
+
+_CAPTION = re.compile(r"\bnews\b|[A-Za-z].*\b(?:19|20)\d\d$", re.I)   # "Triton College news, 2019" under a post and a name: a picture's caption, no table row
+
+
+def _post_above(lines, opens, i):
+    """Is the line over the name at i their post, in a row of three cells or more that opens on a post and prints each post right before its name? "Dean" / "Alex Doe" / "Room 4", "Dean" / "Alex Doe" / "Registrar" / "Sam Roe". Every name in the row has to have its post there and no post may be left over: "Faculty" / "Alex Doe" / "Dean" doesn't say. A row that opens on anything else doesn't either: "Doe, Alex" / "Instructor" / "Culinary Arts" ends on a unit that looks like a name. Nor does "Dean, Jesse", who may be a person, or a picture's caption."""
+    s, e = i, i + 1
+    while s and not opens[s] and i - s < 7: s -= 1
+    while e < len(lines) and not opens[e] and e - i < 7: e += 1
+    if i == s or not 3 <= e - s <= 6: return False
+    row = [l.strip() for l in lines[s:e]]
+    posts = [k for k, l in enumerate(row) if len(l) < 160 and _LINE_ROLE.match(l)]
+    names = [k for k, l in enumerate(row) if k not in posts and _ROW_NAME.fullmatch(l) and not _UNIT_LINE.fullmatch(l) and not _UNIT_NAME.fullmatch(l) and _cell_name(l.split(",")[0])[0]]
+    return i - s in names and posts[:1] == [0] and posts == [k - 1 for k in names] and not any(_NO_POST.search(row[k]) or re.fullmatch(r"\w+, \w+", row[k]) for k in posts) and not any(_CAPTION.search(l) for k, l in enumerate(row) if k not in posts and k not in names)
+
+
+def _next_rows_post(lines, opens):
+    """These lines, which start a block, print a post and then a name alone on its line: the post is that person's. "Executive Assistant" / "Alex Doe" / blank / "Dean of Nursing" / "Sam Roe": Alex's own post is none the reader knows, and the dean is Sam (Cincinnati State's directory)."""
+    end = next((i for i, o in enumerate(opens) if i and o), len(lines))
+    return bool(lines) and bool(_LINE_ROLE.match(lines[0])) and any(_ROW_NAME.fullmatch(l) and not _LINE_ROLE.match(l) and not _UNIT_LINE.fullmatch(l) and not _UNIT_NAME.fullmatch(l) for l in lines[1:end])
+
+
 def people_in(text, ld=(), alts=None):
     """[{name, title, how}] on a page, one per name, with the longest title seen. Candidates, not facts: check() decides. With `alts` (a dict), every title seen for a name is kept there too, by fold(name), in page order: the longest can be the one check() can't seat ("Ms. Alex Doe is the Acting Dean of Workforce Development" in her bio, under the card "Alex Doe / Dean, Workforce Development": partial, so the dean was dropped while her associate and assistant deans were held; St. Petersburg)."""
     text = _plain(text)
@@ -246,6 +277,8 @@ def people_in(text, ld=(), alts=None):
         a, b = cells[0] if len(cells) == 1 else a, _GAP.split(b)[0]
         if re.fullmatch(HONOR + LINE_NAME + SUFFIX, a) and _LINE_ROLE.match(b) and li and not gap[li] and gap[li + 1] and _LINE_ROLE.match(lines[li - 1].strip()) and len(lines[li - 1].strip()) < 160:
             add(a, lines[li - 1].strip(), "directory"); continue  # "Vice President, Student Success" / "Alex Doe" / blank / "Vice President, Workforce Development" / "Sam Roe": blocks that print the post above the name; the post under it, past the blank line, is the next person's (JCCC's cabinet page)
+        if re.fullmatch(HONOR + LINE_NAME + SUFFIX, a) and _post_above(lines, gap, li): add(a, lines[li - 1].strip(), "directory"); continue
+        if li and not gap[li] and li + 1 < len(lines) and gap[li + 1] and _next_rows_post([l.strip() for l in lines[li + 1:li + 5]], gap[li + 1:li + 5]): continue
         if re.fullmatch(HONOR + LINE_NAME + SUFFIX, a) and _LINE_ROLE.match(b) and len(b) < 160 and "directory" not in b.lower():  # 160: UF's "Associate Vice President for ... and Executive Director of the ... Center" is 120
             # A post ending in a comma goes on to its unit on the next line, and a rank printed after the post turns round: "Director, Senior," / "Career and Professional Development Services" (ASU's profile pages).
             if b.endswith(",") and c and len(c) <= 90 and not _LINE_ROLE.match(c) and not _CONTACT.search(c) and not _cell_name(c)[0]:
@@ -397,8 +430,54 @@ _RANK_BELOW = "assistant|associate|deputy|vice|sub|under"
 _LINE_LOOSE = rf"{_W}(?:{_SP}[A-Z]\.)*(?:{_SP}(?:{_PARTICLE}{_SP})*{_W}){{{{1,5}}}}".replace("{{", "{").replace("}}", "}")
 
 
+_STRUCK_LINE = re.compile(r"(?m)^[ \t]*(?<!~)(~~)(?=[^~\s])[^~\n]+(~~)(?!~)[ \t]*$")   # a whole line struck out keeps its words: without them the name below took the next person's post
+_STRUCK = re.compile(r"(?:(?<![ \t])[ \t]+)?(?<!~)~~(?=[^~\s])[^~\n]+~~(?!~)")   # struck out inside a line: "Alex Doe, ~~Interim~~ Director" is the director
+_BLANK_LINE = re.compile(r"(?m)^[ \t]*(?:-|\(not text\))[ \t]*$")   # a table cell with no words
+_NOTE_MARK = re.compile(r"(?<=[^\W\d_][^\W\d_])(?:\^\d{1,3}(?:,\d{1,3})*|\[\d{1,3}\])+(?!\w|\.\d)")   # "Alex Doe^1, Dean" and "Alex Doe[3], Dean": the page's raised note mark, no part of the name
+
+
+def _no_blank_cells(text):
+    """Without the lines a wordless table cell leaves ("-", "(not text)"), one blank line in their place: they stand between a name and its post. In a table's row nothing is left in place of a cell at its end, or of a column that is blank in every row: "Dean" / "-" / "Alex Doe" is one person then. Where another row has words in that column, or there is no other row to tell, the cell may be a vacant post's name and the next one an assistant's."""
+    if "\n" not in text: return text
+    lines = text.split("\n")
+    if not any(map(_BLANK_LINE.match, lines)): return text
+    blocks, drop, vacant, n = [], set(), set(), 0
+    for has, block in itertools.groupby(lines, key=lambda l: bool(l.strip(" \t"))):
+        block = list(block)
+        if has: blocks.append((n, block))
+        n += len(block)
+    tables = {}   # block: the rows it stands among, all with as many cells
+    for _, run in itertools.groupby(range(len(blocks)), key=lambda b: len(blocks[b][1])):
+        run = list(run)
+        words = collections.Counter(k for b in run for k, l in enumerate(blocks[b][1]) if not _BLANK_LINE.match(l))   # column: rows with words in it
+        top = blocks[run[0]][1]
+        tables.update(dict.fromkeys(run, (run[0], len(run), words, top, not any(_LINE_ROLE.match(l.strip()) for l in top))))
+    def blank_column(b, k):  # in the rows beside this one; the top one may be the headings
+        first, rows, words, top, heads = tables[b]
+        if b == first or not heads: return rows > 1 and not words[k]
+        if re.search(r"\b(?:name|incumbent|holder|person|employee|staff)\b", top[k], re.I): return False
+        return rows > 2 and words[k] == (not _BLANK_LINE.match(top[k]))
+    for b, (at, block) in enumerate(blocks):
+        if not any(map(_BLANK_LINE.match, block)) or sum(1 for l in block if len(l) < 160 and _LINE_ROLE.match(l.strip())) > 1: continue
+        worded = [k for k, l in enumerate(block) if not _BLANK_LINE.match(l)]
+        drop |= {at + k for k, l in enumerate(block) if _BLANK_LINE.match(l) and (not worded or not worded[0] < k < worded[-1] or blank_column(b, k))}
+        vacant |= {at + k for k, l in enumerate(block) if k and _BLANK_LINE.match(l) and at + k not in drop and _LINE_ROLE.match(block[k - 1].strip())}   # a mark stays: the row is still one block, and the next row's post is no more the assistant's
+    out, gone = [], False
+    for n, l in enumerate(lines):
+        if _BLANK_LINE.match(l):
+            if n in drop: continue
+            if n in vacant: out.append("\u00b7"); gone = False; continue
+            l, gone = "", True
+        if gone and not l.strip(" \t"):
+            if not out or out[-1].strip(" \t"): out.append("")   # one blank line stays: it keeps a row's name from the next row's post
+            continue
+        out.append(l); gone = False
+    return "\n".join(out)
+
+
 def _plain(text):
     """Accents off as fold does, capitals kept: they are how a person or an employer shows."""
+    text = _no_blank_cells(_NOTE_MARK.sub("", _STRUCK.sub("", _STRUCK_LINE.sub(lambda m: m.group(0).replace("~~", ""), text))))
     text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).replace("’", "'")
     return _LABEL_ALONE.sub("\n", _LABEL.sub("\n", text))
 
@@ -414,6 +493,19 @@ _LABEL_ALONE = re.compile(r"\n[ \t\xa0]*(?:name|(?:(?:job|current)\s+)?(?:title|
 _GREETING = re.compile(r"(?:^|\s\s|\t)(?:Hello|Dear|Hi|Greetings)\b[^,.;:]{0,40},$")
 
 
+# A table row's next cell, or a card's next line: an email, a phone or an extension never goes on with the line above ("Professor of Mathematics" / "(580) 555-0100").
+_CONTACT_START = re.compile(r"[\w.+-]{1,64}(?:@|\(at\)|\[at\])[\w-]|\(\d{3}\)[ .-]?\d{3}|(?:x|ext\.?|tel|phone|fax|e-?mail)\b[ .:]*[\d(]|x\d{2,6}\b")
+
+
+_NOTE_CELL = re.compile(rf"(?:(?:part|full|half)[- ]time|on (?:leave|sabbatical)|\(?{_PRONOUN_WORD}(?:\s*/\s*{_PRONOUN_WORD})+\)?)\.?", re.I)
+
+
+def _own_cell(line, block):
+    """A line in small letters that is a row's own cell, no end of the line above: a contact, "part-time", "on leave", "he/him", or a login made from a name in the row ("jdoe"). Anything else stays with the line above, since it can say the post is over: "Registrar" / "emeritus", "stepped down", "until 2019"."""
+    if _CONTACT_START.match(line) or _NOTE_CELL.fullmatch(line): return True
+    return re.fullmatch(r"[a-z][a-z0-9._-]{2,23}", line) is not None and any(line.startswith(w.lower()) or line.rstrip("0123456789").endswith(w.lower()) for l in block[:12] if l != line and not _LINE_ROLE.match(l) for w in re.findall(r"[A-Z][a-z]{2,}", l))
+
+
 def _page_lines(text, starts=False):
     """Non-blank lines, with a paragraph that was wrapped by hand put back together: "dean of Career and / Technical Programs" is one line, a name over a title isn't.
     With starts, also whether each line opens a block (a blank line before it)."""
@@ -421,7 +513,7 @@ def _page_lines(text, starts=False):
     for block in re.split(r"\n\s*\n", _plain(text)):
         lines = [l.strip() for l in block.split("\n") if l.strip()]
         for k, line in enumerate(lines):
-            if len(lines) > 1 and out and out[-1] is not None and not _GREETING.search(out[-1][-80:]) and (re.match(r"[a-z(]", line) or re.search(r"(?:\b(?:and|or|of|the|for|in|at|to|with|said)|,)$", out[-1]) or (";" in out[-1] and not re.search(r"[.;:!?\"”)]$", out[-1]))): out[-1] += " " + line  # a caption's "Name, Post; Name, Post" list wrapped mid-post (CCAC)
+            if len(lines) > 1 and out and out[-1] is not None and not _GREETING.search(out[-1][-80:]) and (re.match(r"[a-z(]", line) and not _own_cell(line, lines) or re.search(r"(?:\b(?:and|or|of|the|for|in|at|to|with|said)|,)$", out[-1]) or (";" in out[-1] and not re.search(r"[.;:!?\"”)]$", out[-1]))): out[-1] += " " + line  # a caption's "Name, Post; Name, Post" list wrapped mid-post (CCAC)
             else: out.append(line); first.append(k == 0)
         out.append(None); first.append(None)
     kept = [(l, f) for l, f in zip(out, first) if l is not None]
@@ -805,10 +897,14 @@ def title_slot(text, name, title, org=""):
             bare = re.sub(rf"\s*\(\s*{_PRONOUN_WORD}(?:\s*/\s*{_PRONOUN_WORD})+\s*\)\s*$", "", bare, flags=re.I)  # "Jane Doe (she/her)": the pronouns are no part of the line
             if _alone(bare, rx.search(bare) or m):
                 # Blocks that print the post above the name: "Vice President, Student Success" / "Alex Doe" / blank / "Vice President, Workforce Development" / "Sam Roe". The post over the name, in its block, is theirs; the one past the blank line is the next person's (JCCC's cabinet page).
-                if i and not opens[i] and i + 1 < len(lines) and opens[i + 1] and _LINE_ROLE.match(lines[i - 1]) and len(lines[i - 1]) < 160 and (i < 2 or opens[i - 1]):
+                if i and not opens[i] and (i + 1 == len(lines) or opens[i + 1]) and _LINE_ROLE.match(lines[i - 1]) and len(lines[i - 1]) < 160 and (i < 2 or opens[i - 1]):
                     # "Vice President, Student Success and Engagement/Chief Student Affairs Officer (CSAO)": two posts, either one theirs.
                     if role(lines[i - 1]) or any(role(x) for x in re.split(r"\s*/\s*", lines[i - 1]) if x): return " ".join((lines[i - 1] + " " + sent).split())[:300]
                     continue
+                if _post_above(lines, opens, i):
+                    if role(lines[i - 1]): return " ".join((lines[i - 1] + " " + sent).split())[:300]
+                    continue
+                if i and not opens[i] and i + 1 < len(lines) and opens[i + 1] and _next_rows_post(lines[i + 1:i + 5], opens[i + 1:i + 5]): continue
                 nxt = i + 1
                 while nxt < len(lines) and _PRONOUN_LINE.fullmatch(lines[nxt]): nxt += 1
                 below = lines[nxt] if nxt < len(lines) else ""
@@ -1339,15 +1435,23 @@ def _span(text, quote):
     if not words: return None
     m = re.search(r"\s+".join(re.escape(w).replace("'", "['\u2019]") for w in words), text)
     if m: return m.start(), m.end()
+    want = "".join("'" if d == "\u2019" else d for d in unicodedata.normalize("NFKD", " ".join(words)) if not unicodedata.combining(d))
+    whole = {m.start(1): m for m in _STRUCK_LINE.finditer(text)}
+    leave = {i for m in whole.values() for k in (1, 2) for i in range(*m.span(k))}
+    leave |= {i for rx in (_STRUCK, _NOTE_MARK, _BLANK_LINE) for m in rx.finditer(text) if rx is not _STRUCK or text.index("~~", m.start()) not in whole for i in range(*m.span())}
+    return _span_past(text, want, ()) or _span_past(text, want, leave)   # _plain leaves those marks out of a slot quote
+
+
+def _span_past(text, want, leave):
     norm, at = [], []
     for i, c in enumerate(text):
+        if i in leave: continue
         for d in unicodedata.normalize("NFKD", c):
             if unicodedata.combining(d): continue
             if d.isspace():
                 if norm and norm[-1] == " ": continue
                 d = " "
             norm.append("'" if d == "\u2019" else d); at.append(i)
-    want = "".join("'" if d == "\u2019" else d for d in unicodedata.normalize("NFKD", " ".join(words)) if not unicodedata.combining(d))
     k = "".join(norm).find(want)
     if k < 0: return None
     return at[k], at[k + len(want) - 1] + 1
@@ -1401,7 +1505,7 @@ def check(page, name, title, org="", domains=None, claim="", today=None):
     if len([t for t in fold(clean_name(name)).split() if len(t.strip(".")) > 1]) < 2: return dict(res, status="not-found", note="that isn't a full name, so there's nothing to check")
     whole = _unbroken(text)
     couple, partner = couple_slot(whole, name, title, org)
-    if not couple and not name_regex(name).search(fold(text)): return dict(res, status="not-found", note="the page has no such name")
+    if not couple and not name_regex(name).search(fold(text)) and not name_regex(name).search(fold(_plain(text))): return dict(res, status="not-found", note="the page has no such name")
     if named_not_person(text, name): return dict(res, status="not-a-person", note="the name appears only as part of a named post or place")
     share, quote, other_rank = title_on(whole, name, title, org)
     res.update(title_share=round(share, 2), quote=verbatim(whole, quote_from_open(whole, quote)))

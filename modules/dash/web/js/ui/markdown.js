@@ -210,7 +210,7 @@ function run(s, ms) {
   const out = []; let at = 0;
   for (const m of s.matchAll(rx)) {
     if (m.index < at) continue;
-    let end = m.index + m[0].length, node;
+    let end = m.index + m[0].length, node, rest = null;
     if (m[1] != null) node = m[1];
     else if (m[3] != null) { let c = raw(m[3], ms).replace(/\n/g, " "); c = /^ .*[^ ].* $|^ [^ ] $/.test(c) ? c.slice(1, -1) : c; const said = codeName(c), f = !said && !inLink && FILE.exec(c), k = !said && !inLink && !f && KBREF.exec(c); node = said ? said : f ? fileRef(f[1], f[2], h("code", null, lit(c))) : k ? kbRef(k[1], h("code", null, lit(c))) : namedRef(c, h("code", null, lit(c))) || HEXID.test(c) && idRef(c, "", h("code", null, lit(c))) || h("code", null, lit(c)); }
     else if (m[5] != null && !m[4]) node = bare(raw(m[5], ms), base);
@@ -237,17 +237,22 @@ function run(s, ms) {
     else if (m[17] != null) node = idRef(m[17], "", m[0]) || m[0];
     else {
       // A bare link: leave sentence punctuation and an unmatched ) outside it.
-      let u = m[0].replace(/[.,;:!?'"*_`\]]+$/, "");
+      let u = bareEnd(m[0]);
       while (u.endsWith(")") && u.match(/\)/g).length > (u.match(/\(/g) || []).length) u = u.slice(0, -1);
-      end = m.index + u.length; u = raw(u, ms); node = link(u, u);
+      end = m.index + u.length; if (FAREND.test(m[0])) rest = run(s.slice(end), ms);   // the sentence goes on in what the match took
+      u = raw(u, ms); node = link(u, u);
     }
     if (m.index > at) out.push(text(s.slice(at, m.index), ms));
     out.push(node); at = end;
+    if (rest) { out.push(...[rest].flat()); at = s.length; break; }
   }
   if (at < s.length) out.push(text(s.slice(at), ms));
   tie(out);
   return ours ? out : lit(out);
 }
+/** Where a bare link ends. Chinese and Japanese go on with no space after it, so their comma, full stop or bracket ends it too. */
+const FAREND = /[\u3001\u3002\u300a-\u3011\uff08\uff09\uff0c\uff1b].*$/;
+const bareEnd = s => s.replace(FAREND, "").replace(/[.,;:!?'"*_`\]\u060c\u061b\u061f\uff01\uff1a\uff1f]+$/, "");
 /** A comma or full stop after a long link or path stays with its last piece. The path breaks at its slashes; if it could break anywhere, the mark alone would open the next line. A file's chip leaves room for it. */
 function tie(out) {
   for (let i = 0; i + 1 < out.length; i++) {
@@ -383,7 +388,7 @@ function blocks(ls) {
       const head = cells(l), rows = [];
       for (i += 2; i < ls.length && ls[i].trim() && ls[i].includes("|"); i++) rows.push(cells(ls[i]));
       // Words and prices stay whole ("$89.9/9" was one price cut in two, 122421268222); only a cell with a word too long for a column (a path, a hash) may break it
-      const cell = (tag, src) => { const c = h(tag, null, inline(src)); if (/\S{25}/.test(c.textContent)) c.dataset.long = ""; return c; };
+      const cell = (tag, src) => { const c = h(tag, null, inline(src)); if (/\S{25}/.test(c.textContent)) c.dataset.long = ""; else if (FAR.test(src) && c.textContent.length < 8) c.dataset.short = ""; return c; };
       out.push(h("div", { class: "md-tw" }, h("table", null,
         h("thead", null, h("tr", null, head.map(c => cell("th", c)))),
         h("tbody", null, rows.map(r => h("tr", null, head.map((_, k) => cell("td", r[k] || ""))))))));
@@ -423,8 +428,8 @@ function blocks(ls) {
 
 /** markdown(text, files): a div.md of DOM nodes. files: what a bare file name in it links to (filesNamed). opts.dated: a file shown
  * to read, whose dated UTC times read in the reader's zone (an export renders without it, so it keeps what the file says).
- * opts.ours: a post the Hive wrote itself. Each block at the top takes its direction from its own first letter (Arabic and Hebrew from
- * the right), and what sits inside it follows: a list keeps its marks, a table its columns, on the side its words start. */
+ * opts.ours: a post the Hive wrote itself. opts.say: what the whole text is in, when this is one part of it (mdStream). Each block at the
+ * top takes its own direction (turn), and what sits inside it follows: a list keeps its marks, a table its columns, on the side its words start. */
 export function markdown(text, files, post, opts) {
   ours = !!(opts && opts.ours); known = files || null; says = !!post; postAt = typeof post === "number" ? post : null;   // post: true, or the post's time in ms
   anchors = !!(opts && opts.anchors); dated = !!(opts && opts.dated); base = opts && opts.base ? String(opts.base).replace(/^\/+|\/+$/g, "") : null;
@@ -434,11 +439,12 @@ export function markdown(text, files, post, opts) {
   notes = t.includes("[^") ? new Map() : null;
   if (notes) ls = takeNotes(ls);
   if (!notes || !notes.size) { if (notes && !notes.size) notes = null; if (/sources?|references?/i.test(t)) ls = takeSourcesLine(ls); }
-  const body = blocks(ls); for (const b of body.flat(9)) if (b && b.nodeType === 1 && !/\brc-(block|eq)\b/.test(b.className)) b.setAttribute("dir", "auto");
+  const say = (opts && opts.say) || sayOf(t), body = blocks(ls);
+  for (const b of body.flat(9)) if (b && b.nodeType === 1 && !/\brc-(block|eq)\b/.test(b.className)) turn(b, say);
   const got = notes && notes.size ? [...notes] : null;
   const allSrc = got && got.every(([, n]) => n.src);
   const end = got ? h("div", { class: "rc-fns" + (allSrc ? " rc-srcs" : "") }, allSrc ? h("div", { class: "rc-srcs-h" }, "Sources") : null,
-    h("ol", null, got.map(([id, n]) => h("li", { "data-fn": id }, n.src ? sourceCard(n) : blocks(n.body))))) : null;
+    h("ol", null, got.map(([id, n]) => { const li = h("li", { "data-fn": id }, n.src ? sourceCard(n) : blocks(n.body)); if (!n.src) turn(li, say); return li; }))) : null;
   notes = known = slugs = postAt = base = null; says = anchors = dated = ours = false; rx = INLINE;
   return h("div", { class: "md", "data-rich": "" }, body, end);
 }
@@ -452,13 +458,33 @@ export function mdStream(md, text) {
   const t = String(text ?? "").replace(/\r\n?/g, "\n"), st = md._st ||= { parts: [] };
   const srcs = t.includes("[^") ? [t] : mdParts(t), old = st.parts;
   let i = 0; while (i < srcs.length && i < old.length && old[i].src === srcs[i] && i < srcs.length - 1) i++;
-  const was = old.slice(i).flatMap(x => x.nodes), fresh = srcs.slice(i).map(src => ({ src, nodes: [...markdown(src).childNodes] })), flat = fresh.flatMap(x => x.nodes);
+  const was = old.slice(i).flatMap(x => x.nodes), say = sayOf(t), fresh = srcs.slice(i).map(src => ({ src, nodes: [...markdown(src, null, false, { say }).childNodes] })), flat = fresh.flatMap(x => x.nodes);
   const at = was.length ? was[was.length - 1].nextSibling : null, put = [];
   for (let j = 0; j < flat.length; j++) put.push(j < was.length ? morph(was[j], flat[j]) : md.insertBefore(flat[j], at));
   for (let j = flat.length; j < was.length; j++) was[j].remove();
   let k = 0; for (const x of fresh) { x.nodes = put.slice(k, k + x.nodes.length); k += x.nodes.length; }
   st.parts = old.slice(0, i).concat(fresh);
   return md;
+}
+/** What a text is in: rtl, it is mostly Arabic or Hebrew; lang, Japanese, Korean or Chinese, which share letters that each draws its own
+ *  way, so the browser has to be told which fonts to take. null for a text with none of them, which is nearly every one. */
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/, FAR = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+const rtlShare = t => { const ls = t.match(/\p{L}/gu) || []; let n = 0; for (const c of ls) if (RTL.test(c)) n++; return ls.length ? n / ls.length : 0; };
+const noUrls = t => t.replace(/https?:\/\/\S+/g, " ");
+function sayOf(t) {
+  if (!RTL.test(t) && !FAR.test(t)) return null;
+  return { rtl: RTL.test(t) && rtlShare(noUrls(t).replace(/```[^`]*```|`[^`\n]*`/g, " ")) >= .4, lang: /[\u3040-\u30ff]/.test(t) ? "ja" : /[\uac00-\ud7af]/.test(t) ? "ko" : FAR.test(t) ? "zh" : null };
+}
+/** A block's direction. Its first letter alone is wrong for "USB-C" opening an Arabic sentence (its full stop went to the far end), so where
+ *  that letter goes against the rest of the text, the letters are counted; code, links and drawings don't count. */
+function turn(b, say) {
+  b.setAttribute("dir", "auto"); if (!say) return;
+  if (say.lang && FAR.test(b.textContent)) b.setAttribute("lang", say.lang);
+  if (!RTL.test(b.textContent)) return;
+  const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let t = "";
+  for (let n; (n = tw.nextNode());) if (!n.parentElement.closest("code,pre,.rc-block,.katex,button")) t += n.nodeValue + " ";
+  t = noUrls(t); const c = t.match(/\p{L}/u); if (!c) return;
+  const first = RTL.test(c[0]); b.setAttribute("dir", (first === say.rtl ? first : rtlShare(t) >= (say.rtl ? .3 : .5)) ? "rtl" : "ltr");
 }
 const DOLLARS = /^ {0,3}\$\$[ \t]*$/;
 export function mdParts(t) {
@@ -507,7 +533,7 @@ export function linksNamed(text) {
     if (!host.includes(".") || /^(127\.|0\.0\.0\.0$)/.test(host)) return;   // a test server, or a placeholder
     out.push({ at, url, title, host: host.replace(/^www\./, "") });
   };
-  const rest = body.replace(/!?\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g, (s, title, url, at) => { web(at, url, title.replace(/`|\*\*/g, "")); return " ".repeat(s.length); });
+  const rest = body.replace(/!?\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g, (s, title, url, at) => { web(at, url, title.replace(/`|\*\*/g, "")); return " ".repeat(s.length); }).replace(/[\u3001\u3002\u300a-\u3011\uff08\uff09\uff0c\uff1b\u060c\u061b\u061f\uff01\uff1a\uff1f]/g, " ");   // a link ends at their comma or bracket too (bareEnd)
   for (const m of rest.matchAll(/https?:\/\/[^\s<>]+/g)) {
     const bare = s => s.replace(/[.,;:!?'"*_`\]]+$/, "");
     let u = bare(m[0]); while (u.endsWith(")") && u.split(")").length > u.split("(").length) u = bare(u.slice(0, -1));

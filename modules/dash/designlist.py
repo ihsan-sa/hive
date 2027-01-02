@@ -3,7 +3,7 @@
 A project here is a git repo under ~/projects with all its working copies and clones: agents work in copies of their own, so the
 folder a person knows can be weeks behind. A folder with no repo is a project too, with the files as they are on disk. For each
 design the copies are compared by content, and the newest is the one whose files were last changed: saved in some copy and not
-committed yet, committed there, or merged (the remote's main branch as last fetched).
+committed yet, committed there, or merged (the remote's main branch as last fetched; origin's, or the one the repo's own main follows).
 Which files make a design is read off their names alone (group()): a KiCad board, a CAD model with its drawings, a chip layout, a
 folder of simulation results. Trials, tests and scratch copies fold away under the design they belong to. A board in latest/ is the
 one exception: it is the design's newest version when it was saved later and the design's own file never held it (_ahead).
@@ -511,7 +511,8 @@ def _sources(fam):
     for c, names in fam["repos"].items():
         out += [(n, h) for n in names if (h := _head(fam["trees"][n], c))]
         r = next((r for r in ("origin/main", "origin/master") if _ref(c, "refs/remotes/" + r)), None)
-        if r: tips.setdefault(_ref(c, "refs/remotes/" + r), (r, fam["name"] if fam["name"] in names else names[0]))
+        for r in (r, D.follows(c)):   # a repo whose main follows another remote gets its merges there
+            if r and (h := _ref(c, "refs/remotes/" + r)): tips.setdefault(h, (r, fam["name"] if fam["name"] in names else names[0]))
     def when(h):
         with _L: t = _WHEN.get(h)
         if t is None:

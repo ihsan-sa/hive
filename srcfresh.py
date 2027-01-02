@@ -13,7 +13,7 @@ agents to read instead, and warns when a brief names a stale checkout.
 
 Registry and switch: ~/.config/hive/srcfresh.json {"refresh_on": false, "worktrees": [{"repo", "path", "remote", "branch"}],
 "canonical": {"projects/X": "remote/branch"}, "fetch_origins": false}. Paths are from home. With fetch_origins on, refresh also
-fetches every other GitHub repo that is the origin of a project, so what was merged there is known here; it moves no files. refresh resets only worktrees this tool made (it leaves
+fetches every other GitHub repo that is the origin of a project, or that its main branch follows, so what was merged there is known here; it moves no files. refresh resets only worktrees this tool made (it leaves
 a srcfresh-owned mark in the worktree's git dir), and only while refresh_on is true: core's timers run the working tree."""
 import json, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -285,14 +285,17 @@ EVERY = 25 * 60   # the timer comes by every 15 minutes, so each origin is fetch
 
 
 def origins():
-    """{GitHub repo: the clone under ~/projects to fetch it in}. Their settings are read as text: ~/projects holds hundreds of worktrees, and those
+    """{GitHub repo: (the clone under ~/projects to fetch it in, the remote's name there)}: each clone's origin, and the remote its main branch follows
+    when that is another one, since its merges come in there. Their settings are read as text: ~/projects holds hundreds of worktrees, and those
     share the .git of a clone that is listed too. Of several clones, the one named like the repo, else the shortest name."""
     out = {}
     for d in sorted((H / "projects").glob("*/.git/config"), key=lambda p: (len(p.parts[-3]), p.parts[-3])):
-        try: m = re.search(r'^\[remote "origin"\]\n(?:[ \t].*\n)*?[ \t]+url *= *(\S+)', d.read_text(errors="replace"), re.M)
+        try: text = d.read_text(errors="replace")
         except OSError: continue
-        u = norm_url(m[1]) if m else ""
-        if u.startswith("github.com/") and (u not in out or d.parts[-3].lower() == u.rsplit("/", 1)[-1]): out[u] = d.parent.parent
+        def said(section, key): m = re.search(rf'^\[{section}\]\n(?:[ \t].*\n)*?[ \t]+{key} *= *(\S+)', text, re.M); return m[1] if m else ""
+        for name in dict.fromkeys(("origin", said('branch "main"', "remote") or said('branch "master"', "remote"))):
+            u = norm_url(said(f'remote "{name}"', "url")) if re.fullmatch(r"\w[\w-]*", name) else ""
+            if u.startswith("github.com/") and (u not in out or d.parts[-3].lower() == u.rsplit("/", 1)[-1]): out[u] = d.parent.parent, name
     return out
 
 
@@ -314,14 +317,14 @@ def fetch_origins(was, done=(), dry=False):
     in this round already. One that fails is said, and tried again at its next turn."""
     now = int(time.time()); all_ = origins(); st = {u: v for u, v in was.items() if u in all_}
     for u in done:
-        if u in all_: st[u] = {"in": rel(all_[u]), "checked": now, "fetch_ok": True}
+        if u in all_: st[u] = {"in": rel(all_[u][0]), "checked": now, "fetch_ok": True}
     due = [u for u in all_ if now - st.get(u, {}).get("checked", 0) >= EVERY and not refused(u)]
-    if dry: print("\n".join(f"would fetch {u} in {rel(all_[u])}" for u in due)); return was
-    def one(u): return u, git(all_[u], "-c", "gc.auto=0", "fetch", "--quiet", "--no-recurse-submodules", "origin", timeout=120) is not None
+    if dry: print("\n".join(f"would fetch {u} in {rel(all_[u][0])}" for u in due)); return was
+    def one(u): return u, git(all_[u][0], "-c", "gc.auto=0", "fetch", "--quiet", "--no-recurse-submodules", all_[u][1], timeout=120) is not None
     with ThreadPoolExecutor(4) as ex:
         for u, ok in ex.map(one, due):
-            st[u] = {"in": rel(all_[u]), "checked": now, "fetch_ok": ok}
-            if not ok: print(f"{u}: could not be fetched in {rel(all_[u])}", file=sys.stderr)
+            st[u] = {"in": rel(all_[u][0]), "checked": now, "fetch_ok": ok}
+            if not ok: print(f"{u}: could not be fetched in {rel(all_[u][0])}", file=sys.stderr)
     return st
 
 

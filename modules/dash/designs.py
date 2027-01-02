@@ -256,13 +256,29 @@ def _tree(repo, rev, folder, f):
 
 
 REFS = ("origin/main", "origin/master")
+def follows(common):
+    """The merged branch of a repo whose own main branch follows another remote than origin, like "backup/main", else None. Its merges come in there, and its
+    origin can stand still for days. Read from git's settings as text."""
+    try: lines = small(Path(common) / "config", 1 << 20).splitlines()
+    except (OSError, ValueError): return None
+    at, got = None, {}
+    for l in lines:
+        if l.lstrip().startswith("["): m = re.match(r'\s*\[branch "(main|master)"\]\s*$', l); at = m and m[1]
+        elif at and (m := re.match(r"\s*(remote|merge)\s*=\s*(\S+)\s*$", l)): got[at, m[1]] = m[2]
+    for b in ("main", "master"):
+        r, to = got.get((b, "remote"), ""), got.get((b, "merge"))
+        if r != "origin" and re.fullmatch(r"\w[\w-]*", r) and to == "refs/heads/" + b: return f"{r}/{b}"
+    return None
+
+
 def _at(f, ref=""):
-    """(repo, the design's folder in it, the commit its versions are read back from). ref: the merged branch as last fetched, one of REFS;
+    """(repo, the design's folder in it, the commit its versions are read back from). ref: the merged branch as last fetched, one of REFS or the one the repo follows;
     the file needn't be in the folder then. (None, "", None) when there is no commit to read."""
     if ref:
-        if ref not in REFS: raise ValueError("no such branch")
+        if not re.fullmatch(r"\w[\w-]*/(main|master)", ref): raise ValueError("no such branch")
         f = Path(f); repo = next((d for d in f.parents if (d / ".git").exists()), None)
         if not repo or not repo.is_relative_to(HOME) or repo.resolve() != HOME.resolve() / repo.relative_to(HOME) or not git_dir(repo): return None, "", None   # reached through a link: not the repo that was asked for
+        if ref not in REFS and ref != follows(git_dir(repo)): raise ValueError("no such branch")
         folder = f.parent.relative_to(repo).as_posix(); folder = "" if folder == "." else folder
     else: repo, folder = repo_of(f)
     if not repo: return None, "", None

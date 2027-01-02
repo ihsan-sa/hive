@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""PreToolUse hook on CronCreate, for the Hive's agents: a timer set inside Claude Code is kept in that one process, and an agent's process ends with its turn,
+"""PreToolUse hook on CronCreate, and on Bash commands with a sleep in them, for the Hive's agents: a timer set inside Claude Code is kept in that one process, and an agent's process ends with its turn,
 so the timer never went off and nobody was told (real program, 2027-01-02). The call is turned away each time, with the hive remind line that does the same.
+The same for a background command that only sleeps past the quiet limit (long_wait).
 Anything it can't read, and a session that isn't an agent's (no HIVE_NAME), lets the call through."""
 import json, os, re, shlex, sys
+from pathlib import Path
 
 def refuse(d, env=os.environ):
     name = env.get("HIVE_NAME") or ""
@@ -15,8 +17,29 @@ def refuse(d, env=os.environ):
     return (f"This timer would never go off: it lives in this process, and the process ends when your turn does. Set it with\n  {line}\nIt posts in your thread when it is due and wakes you, with your memory. `hive remind rm ID` ends it. "
             f"Every 15 minutes is the most often it goes. To be woken as soon as something is ready: hive remind at +2h \"what to do then\" --to {to} --if \"CHECK\", which runs CHECK every 2 minutes.")
 
+def long_wait(d, env=os.environ, cfg=None):
+    """A background command that only sleeps, for as long as the quiet limit or longer, never gets its say: Claude Code stops a background command after 30 minutes
+    (2 hours at most) and the starter ends a run that has been quiet for done_grace_s, so an agent told to write a line an hour wrote none with `sleep 3600` (real program,
+    2027-01-02). Returns the note that sends the call back, or None. A job beside the sleep (`x & sleep 3600; kill`), a helper's call and a sleep in a heredoc go through."""
+    name = env.get("HIVE_NAME") or ""
+    given = d.get("tool_input")
+    if d.get("tool_name") != "Bash" or not name or env.get("HIVE_DOOR") or not isinstance(given, dict) or not given.get("run_in_background") or d.get("agent_id"): return None
+    cmd = re.sub(r"<<-?\s*(['\"]?)(\w+)\1.*?\n\s*\2\b", "", str(given.get("command") or ""), flags=re.S)
+    if "sleep" not in cmd or re.search(r"(?<![&><\d])&(?![&>\d])", cmd): return None
+    unit = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+    s = max((float(n) * unit[u] for n, u in re.findall(r"(?:^|[;&|({\n]|\b(?:do|then|else|timeout\s+\S+))\s*sleep\s+(\d+(?:\.\d+)?)([smhd]?)(?![\w.])", cmd)), default=0)
+    if cfg is None:
+        try: cfg = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text())
+        except (OSError, ValueError): cfg = {}
+    quiet = cfg.get("done_grace_s", 900)
+    if s < quiet: return None
+    to, m = name if re.fullmatch(r"[\w-]+", name) else "YOUR-NAME", max(1, round(s / 60))
+    return (f"This wait would be cut off: your run is ended once it has been quiet for {max(1, round(quiet / 60))} minutes, and Claude Code stops a background command after 30. "
+            f"Set a reminder and end your turn:\n  hive remind at +{m}m \"what to do then\" --to {to}\nIt wakes you with your memory. For something you do again and again: "
+            f"hive remind every '0 * * * *' \"what to do each time\" --to {to}. To be woken as soon as something is ready, add --if \"CHECK\" to the first one.")
+
 if __name__ == "__main__":
-    try: why = refuse(json.load(sys.stdin))
+    try: d = json.load(sys.stdin); why = refuse(d) or long_wait(d)
     except Exception: why = None
     if why: print(why, file=sys.stderr)
     sys.exit(2 if why else 0)

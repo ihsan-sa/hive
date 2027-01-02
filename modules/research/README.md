@@ -41,6 +41,8 @@ This tool comes from [the Hive](https://github.com/ihsan-sa/hive), an open-sourc
 | Find a legal free copy of a paper (author's PDF, repository, arXiv) and save it | `research paper "TITLE or DOI" --get DIR` (no copy: it says how to get one; set `RESEARCH_LIBRARY_PROXY` to your library's proxy prefix, e.g. `https://login.proxy.lib.example.edu/login?url=`, for a signed-in link) |
 | Which sources work right now | `research sources --test` |
 
+How `research fetch` writes what plain text can't show: an empty table cell is `-`, a cell with only a picture or icon is its description or `(not text)`, a power is `10^-3`, a footnote mark is `[3]` or `^3`, and struck-out words are `~~$50~~`. Code keeps its indentation. A case keeps a page as it was first read, so pages saved before 2 January 2027 don't have these marks.
+
 You don't type these yourself: ask Claude in plain words, or tell it to run one. A search gives this:
 
 ```

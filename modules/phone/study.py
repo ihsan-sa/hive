@@ -2732,6 +2732,7 @@ PAGE_OFF = 8       # pixels of ink in a 16 px square that lie on none in the oth
 PAGE_S, PAGE_MAX = 15.0, 12   # a reader slower than this gives no answer; checks in one call
 NEARER = (.94, 1.06, .89, 1.12, .84, 1.19)   # how much larger or smaller the same page may come back (new_tiles)
 PAGE_AUTO = 3      # checks of an open page because they wrote on it, away from the slip and without an ask
+RAIL = 6           # marked frames their page keeps in view (study.js, T.rail)
 PAGE_TRIES = 2     # checks of a page nobody cleared that looks the same as at the last one, when they ask
 PAGE_MODELS = ("sonnet", "opus")   # two readers side by side; when both find a slip the second one's words and place are told
 PAGE_PROMPT = """You check a page of handwritten work line by line before a tutor says anything about it. A student has put a finished or half finished page under a camera. The page can hold a printed or copied problem, several parts, and crossed-out work.
@@ -2760,6 +2761,9 @@ PAGE_UNSURE = " This page isn't cleared yet: call no line of it right and tick n
 PAGE_AGAIN = " What you wrote about it was held back while that page was checked, so they never saw or heard it: say it now if it still holds."
 PAGE_CLEAN = (" Two readers went through every line of frame {n} and found no slip in it: answer what they asked by your own reading of"
               " the board too.")
+PAGE_UP = (" That is only a part of their sheet. Another part, out of view now, had a slip when it was last on the board: {what} When they ask whether it is right, say"
+           " which part in view is right and that the other one still needs that look, unless they told you they put it right.")
+PAGE_PART = " That is only a part of their sheet: when they ask whether it is right, speak of the part in view only."   # what is open there is a doubt of one reader
 PAGE_SINCE = " Something on the board changed after that frame. Nobody has read that line by line: go by your own reading there."
 PAGE_BLANK = " Two readers went through frame {n} and saw only the problem, no work of theirs: there is nothing yet to call right. Don't mention the readers."
 PAGE_ASK = re.compile(r"\b(?:right|correct|good|fine|check(?:s|ed|ing)?|mistakes?|wrong|slips?|errors?|finished|done|miss(?:ed|ing)?|mess(?:ed)?"
@@ -2774,11 +2778,18 @@ PAGE_ASK = re.compile(r"\b(?:right|correct|good|fine|check(?:s|ed|ing)?|mistakes
                       r"|(?:do|should) (?:i|we) (?:need to|have to)? ?(?:fix|change|correct|redo) (?:anything|something|any of (?:this|it))"
                       r"|(?:can|could|should) (?:i|we) (?:hand|turn|send) (?:this|that|it) in|(?:can|could|should) (?:i|we) submit (?:this|that|it)"
                       r"|happy with (?:this|that|it)|what(?:'s| is) the verdict|thumbs up)\b", re.I)   # is it right?, in any words: one ask too many here waits some 6 s
-PAGE_FILL = re.compile(r"^\W*(?:(?:ok(?:ay)?|right|good|fine|so|um|uh|well|alright)\b[\s,.!-]*)+", re.I)
+PAGE_FILL = re.compile(r"^\W*(?:(?:ok(?:ay)?|right|good|fine|so|um|uh|well|alright|oh|ah|yes|yeah|yep)\b[\s,.!-]*)+", re.I)
 PAGE_NOT = re.compile(r"\bright[- ](?:side|hand|away|angles?|triangles?|brackets?|half|column|loop|mesh|node|branch|end|edge|corner|page|part|term|panel"
                       r")\b|\b(?:on|to|at) the right\b|\bgood (?:way|place|idea|time|question|point)\b", re.I)
+_RIGHT, _WAY = r"(?:right|correct|proper|good)", r"(?:formulas?|laws?|rules?|ways?|directions?|sides?|signs?|methods?|approach|units?|conventions?|notation|symbols?|definitions?|order)"
+ASK_NOT = re.compile(rf"\bwhich (?:\w+ )?{_WAY}(?:[’']s| is| are| would be)(?: the)? {_RIGHT}\b|\b(?:what|which)(?:[’']s| is| are| would be) the {_RIGHT} (?:\w+ )?{_WAY}\b|\byou(?:[’']re| are) right\b", re.I)   # a choice, or their yes to the tutor
 NEAR = re.compile(r"\bright (?=(?:there|here|now|after|before|under|above|below)\b)", re.I)   # "right here": a place, or a judgement and a place
 YES_NO = re.compile(r"\W*(?:(?:so|and|but|or|hey|wait|well|ok(?:ay)?|um|uh)\W+)*(?:is|are|am|was|were|does|do|did|have|has|had)\b|.*\b(?:if|whether|think)\b", re.I)
+_NAMED = rf"(?:the|an?) (?:(?:right|correct|proper) (?:\w+ )?{_WAY}|(?:right|correct|proper|good) (?:\w+ )?(?:step|start|move))"
+NAMED = re.compile(rf"(?:(?<!\w )|(?<=\bso )|(?<=\band )|(?<=\bbut )|(?<=\bthen )|(?<=\bnow ))\b{_NAMED}(?: (?:for|to|of|in) (?:(?!is\b|are\b)\w+ ){{1,4}}?)? ?(?:[’']s\b|\bis\b|\bare\b|\bwould be\b|:)|(?:\A\W*(?:(?:so|now|then|first|and|please|try to|you|we)[ ,]+)*|\bto )(?:need(?: to (?:use|find|pick|choose|apply|recall))?|use|find|pick|choose|apply|recall) {_NAMED}\b", re.I)   # names a rule or a next step
+THEIRS = re.compile(r"\b(?:you(?! (?:need|can|could|should|must|will|want)\b)|yours?|yourself|this|that|these|those|here|there|already|same|as|indeed|lines?|above|what|which|wrote|written|used|page|sheet|board|have|everywhere|throughout"
+                    r"|taken|applied|shown|present|picked|chosen|followed|kept|stated|included|carried|respected|done|visible|clear)\b|\b(?:in|on|at) (?:the )?(?:place|all|both|every|each)\b"
+                    r"|\b(?:is|are) (?:(?:now|still|also|both|all) )*(?:in|on|at|now)\b|\bare all\b|\bwe (?:use|find|pick|choose|apply|recall)\b|[’'](?:ve|re)\b", re.I)   # ... of theirs, perhaps, or it speaks of their page
 PRAISE = re.compile(r"\b(?:right|correct(?:ly)?|checks? out|good|fine|great|perfect(?:ly)?|spot on|well done|nice(?:ly)?|holds(?: up)?|follows?|works out|consistent"
                     r"|you(?:[’']ve| have)? (?:got|nailed) (?:it|this|that)|(?<!how )(?:that|it|this) works"
                     r"|agree[sd]?|solid|adds? up|excellent|awesome|amazing|bingo|flawless|accurate|valid|well (?:reasoned|argued)|in order|all (?:clear|set|done)|(?:you(?:[’']ve)?|it(?:[’']s)?|that(?:[’']s)?) solved"
@@ -2796,8 +2807,10 @@ GONE = re.compile(r"(?<!n[’']t )(?<!not )\b(?:fixed|corrected|caught|sorted(?:
                   r"|(?:n[’']t|\bnot|\bnever|\bno|\bzero|\bwithout)(?: (?!only|fix|correct|caught|sort)\w+){0,3} (?:slips?|mistakes?|errors?|wrong|miss(?:ed|ing)|forg[eo]t\w*)\b", re.I)
 NOT_RIGHT = re.compile(r"(?:n[’']t|\bnot|\bnever)\W+(?:\w+\W+){0,2}(?:right|correct|good|fine|follow|hold|check out|work out|works?|consistent)", re.I)
 PAGE_WAIT = ("I'm still going through the page line by line.", "Give me a moment, I'm still checking the lines one by one.")
+PAGE_REDO = ("I'm reading the page once more to get through every line.", PAGE_WAIT[1])   # the last reading of it didn't finish
 PAGE_START = ("I'm reading your page line by line.", "Let me read this page line by line.")
 PAGE_OK = ("I read every line and found no slip.", "I went through every line again and found no slip.")
+PAGE_HERE = ("I found no slip in the lines I can see now.", "I read the lines I can see now and found no slip in them.")   # an earlier page, or another part of this sheet, still has one
 PAGE_OPEN = ("I couldn't finish checking every line, so I can't say yet that the page is right.", "I didn't get through every line this time either.")
 PAGE_WAS = ("I read the page as it was before your last change and found no slip in it.",)   # the board changed while it was read
 PAGE_EMPTY = ("I see only the problem on this page, no work of yours yet.",)
@@ -2856,6 +2869,46 @@ def _pushed(a, b, far=40):
     k = np.fft.irfft2(np.conj(np.fft.rfft2(a.astype(np.float32), (H, W))) * np.fft.rfft2(_wide(b, 1).astype(np.float32), (H, W)), (H, W))
     k = np.roll(k, (far, far), (0, 1))[:2 * far + 1, :2 * far + 1]; u, v = np.unravel_index(k.argmax(), k.shape)
     return (int(u) - far, int(v) - far, k[u, v]) if k[u, v] > 1.1 * k[far, far] else (0, 0, k[far, far])
+
+
+def _slid(a, b):
+    """How far (rows, columns, in cells) a sheet moved between two views, up to three quarters of the picture, and how much of a's writing that is
+    still in the picture lies on b's then. Lines of other pages lie on each other by chance too: under .9 of it says nothing."""
+    import numpy as np
+    h, w = a.shape; U, V = h * 3 // 4, w // 4; H, W = h + U, w + V; H, W = H + -H % 16, W + -W % 16
+    fa = np.conj(np.fft.rfft2(a.astype(np.float32), (H, W)))
+    def laid(q): return np.roll(np.fft.irfft2(fa * np.fft.rfft2(q.astype(np.float32), (H, W)), (H, W)), (U, V), (0, 1))[:2 * U + 1, :2 * V + 1]
+    some = laid(np.ones((h, w))); k = np.where(some >= .25 * a.sum(), laid(_wide(b, 1)) / np.maximum(1, some), 0)
+    u, v = np.unravel_index(k.argmax(), k.shape); return int(u) - U, int(v) - V, float(k[u, v])
+
+
+def beyond(at, page, ink):
+    """Is the open place (at, parts of its picture; none: the whole page) of this page (page_ink) off this board, because they moved on along the sheet?
+    Where it was wiped or written anew it is on the board. Gives (how far the sheet moved, in cells: none when that isn't certain; is it off)."""
+    import numpy as np
+    a, b = page["cells"], ink["cells"]; h, w = a.shape; ys, xs = np.nonzero(a)
+    if b.shape != a.shape or not len(ys): return None, True
+    def there(y, x): x0, y0, x1, y1 = at or (0, 0, 1, 1); return (y >= (y0 - .02) * h) & (y <= (y1 + .02) * h) & (x >= (x0 - .02) * w) & (x <= (x1 + .02) * w)
+    if at and not there(ys, xs).any(): at = None
+    u, v, lies = _slid(a, b)
+    if lies >= .9:
+        m = there(ys, xs); y, x = ys[m] + u, xs[m] + v; out = (y < 0) | (y >= h) | (x < 0) | (x >= w); edge = (y < 8) | (y >= h - 8)   # a line cut by the edge of the picture is off too
+        return (u, v), bool((out | edge & ~_wide(b, 1)[np.clip(y, 0, h - 1), np.clip(x, 0, w - 1)]).mean() > (.3 if at else .1))
+    gone, was = (t.reshape(24, 32) for t in (new_tiles(page, ink), new_tiles(page)))
+    if gone.sum() * 2 <= was.sum(): return None, False   # the same page (on) with a line written anew, nearer or turned
+    y, x = np.indices((24, 32)); m = was & there((y + .5) * h / 24, (x + .5) * w / 32)
+    return None, bool(gone[m].sum() > (.3 if at else .25) * m.sum() and new_tiles(ink, page).sum() >= 10)   # turned, nearer, or another page
+
+
+def as_was(at, page, ink, by):
+    """Is the writing at this place of this page (page_ink) still as it was on this board, where the sheet moved by this many cells? One new digit tells."""
+    import numpy as np
+    a, b = page["cells"], ink["cells"]; h, w = a.shape; x0, y0, x1, y1 = at
+    def lies(p, q, o, d):   # o: where the place is on p; d: from p to q
+        y, x = (t + k for t, k in zip(np.nonzero(p[slice(*o[0]), slice(*o[1])]), (o[0][0] + d[0], o[1][0] + d[1]))); m = (y >= 0) & (y < h) & (x >= 0) & (x < w)
+        return _wide(q, 1)[y[m], x[m]].mean() >= .995 if m.any() else True
+    o = [[round(y0 * h), round(y1 * h)], [round(x0 * w), round(x1 * w)]]; n = [[min(max(k + d, 0), top) for k in e] for e, d, top in zip(o, by, (h, w))]
+    return bool(lies(a, b, o, by) and lies(b, a, n, (-by[0], -by[1])))
 
 
 def new_tiles(now, *boards):
@@ -3011,10 +3064,12 @@ def bare(text):
 
 def page_ask(heard):
     """Do their words ask whether the page is right? "Right, how do I start b?" doesn't."""
-    rest = PAGE_FILL.sub("", heard)
+    heard = ASK_NOT.sub(" ", heard); rest = PAGE_FILL.sub("", heard)
     if (m := RESULT_ASK.search(heard)) and not re.search(r"\b(?:what|how|why|where|which)\b", heard[:m.start()], re.I): return True   # "so it's 42?"
     if RESULT_TOLD.search(heard) and not re.search(r"\b(?:what|how|why|where|which|when|who|can|could|should|do|does|did|if)\b", heard, re.I): return True   # "I got four point three milliamps."
-    rest = rest if re.search(r"\w", rest) else heard
+    if not re.search(r"\w", rest):
+        if "?" not in heard: return False   # "Right.", "Good.": they heard the tutor
+        rest = heard
     return bool(PAGE_ASK.search(PAGE_NOT.sub(" ", rest if YES_NO.match(rest) else NEAR.sub(" ", rest))))
 
 
@@ -3031,6 +3086,7 @@ def praises(text):
         if re.search(r"\b(?:check|see|ask yourself|tell me|show(?: me)?|say) (?:whether|if)\b", part, re.I): continue   # that is for them to find out
         if (NO_SLIP.search(part) or SPARED.search(part)) and "?" not in part: return True
         if faults(part): continue
+        if (m := NAMED.search(part)) and not THEIRS.search(part): part = part[:m.start()] + part[m.end():]   # "The correct formula is V = IR."
         if "?" in part:   # only what comes before the question
             part, _, asks = part.partition(",")
             if not asks or re.match(r"\W*(?:is|are|does|do|did|was|were|can|could|what|which|how|why|where|when|who|has|have|should|would|if)\b", part, re.I): continue
@@ -3069,6 +3125,16 @@ def points(text):
         w = NO_SLIP.sub(" ", bare(s))
         if faults(bare(s)) or not ONWARD.search(w) and ("?" in s or POINT.search(w)): keep.append(s)
     return " ".join(keep)
+
+
+def same_mark(a, b):
+    """Are these two marks the same one: on one frame, of one kind (a ring and a box are), at the same place and of much the same size?"""
+    ring = ("circle", "box")
+    if a["f"] != b["f"] or a["c"] != b["c"] or a["k"] != b["k"] and not (a["k"] in ring and b["k"] in ring): return False
+    if a["k"] == "label" or a["k"] == "arrow": return a.get("t") == b.get("t") and all(abs(a.get(k, 0) - b.get(k, 0)) < .03 for k in ("x", "y", "x2", "y2"))
+    w, h = (max(0, min(a[c] + a[d] / 2, b[c] + b[d] / 2) - max(a[c] - a[d] / 2, b[c] - b[d] / 2)) for c, d in (("x", "w"), ("y", "h")))
+    if a["k"] == "underline": return abs(a["y"] - b["y"]) < .03 and w * 2 >= max(a["w"], b["w"])
+    return w * h * 2 >= a["w"] * a["h"] + b["w"] * b["h"] - w * h
 
 
 def approves(mk):
@@ -3126,7 +3192,8 @@ class StudyBrain:
     # unsure: the last check of a page didn't end with "clean": {"n": its frame, "ink": its page_ink, "re": it was a check of the same page again, "tries": checks of it that looked the same}
     # parked: such pages that aren't on the board now; ended: how a reading ended, not yet told to them (tell); cleared_at: (n, page_ink) of the last clean page
     # ahead: a newer frame than board that waits for its look, like board (latest)
-    parked, ended, cleared_at, ahead = (), None, None, None
+    # railed: the frames with a mark that their page still shows, the last one first (draw)
+    parked, ended, cleared_at, ahead, railed = (), None, None, None, ()
 
     def __init__(self, call, login=None, primer=None, newest=None, notes=None):
         self.call, self.dead, self.name = call, False, "tutor"
@@ -3274,6 +3341,7 @@ class StudyBrain:
         if jpeg is not None: self.seen = n; self.whole(n, jpeg)   # before the text: an ask that comes with the page hears that its check is out
         if ask and self.unsure and not self.page and not self.found and not q.get("page") and not q.get("read"): self.once_more()
         if not self.found and self.unsure and self.unsure.get("found"): self.found = self.unsure.pop("found")   # another one went first (keep)
+        if not self.found and (p := self.higher()): self.found = p.pop("found")
         if self.found and self.ringed(self.found): self.found = None   # it marked the place on its own
         if q.get("page") and jpeg is None and not q["heard"] and not self.found: return
         if q["heard"] and self.page and not self.found and page_ask(" / ".join(q["heard"])):   # the page goes now, the ask when its check is back
@@ -3312,6 +3380,7 @@ class StudyBrain:
         elif self.page and heard: text += PAGE_OUT
         elif q.get("clean") is not None: text += (PAGE_BLANK if q.get("empty") else PAGE_CLEAN).format(n=q["clean"]) + (PAGE_SINCE if self.changed_since(q["clean"]) else "")
         elif self.unsure: text += PAGE_UNSURE
+        if not found and (heard or q.get("clean") is not None) and (up := self.elsewhere()): text += PAGE_UP.format(what='"' + up["what"].replace('"', "'").rstrip(". ") + '."') if up.get("what") else PAGE_PART
         if q.get("held") and not found and q["why"] != "settled": text += PAGE_AGAIN
         if (chat := getattr(c, "chat", "")) != self.chat_was:   # the chat, then only what came into it since
             first, self.chat_was = not self.told_chat, chat
@@ -3370,6 +3439,38 @@ class StudyBrain:
         """Is this page (a dict with its page_ink) what this board shows?"""
         return int(new_tiles(p["ink"], ink).sum()) * 2 <= int(new_tiles(p["ink"]).sum())
 
+    def here(self, p, ink):
+        """Is the open place of this page on this board? A long sheet can show another part."""
+        return self.on(p, ink) and not (p.get("at") and beyond(p["at"], p["ink"], ink)[1])   # with no place, all of it is open
+
+    def same(self, p):
+        """Is the sheet on the board this one for certain, moved or not? Quick: higher asks it at every look while such a slip waits."""
+        a, b = p["ink"]["cells"], self.board[2]["cells"]; return a.shape == b.shape and bool(a.any()) and _slid(a, b)[2] >= .9
+
+    def left(self, pg, f):
+        """The open pages that this reading (checked) says nothing about: other ones, a long sheet whose open place wasn't in the view that was read,
+        and a slip they haven't heard of, still there as it was, when another one is named now."""
+        done = f in ("clean", "empty")
+        def stays(p):
+            if p is not pg["was"] and not (done and self.on(p, pg["ink"])): return True
+            by, off = beyond(p.get("at"), p["ink"], pg["ink"])
+            if off or p is not pg["was"]: return off or not by
+            if not by or not (p.get("found") or self.found and self.found[0] == p["n"]) or not p.get("at") or not isinstance(f, tuple) or f[1] is None: return False
+            dy = by[0] / len(p["ink"]["cells"]); return (f[4] < p["at"][1] + dy or f[2] > p["at"][3] + dy) and as_was(p["at"], p["ink"], pg["ink"], by)
+        try: return [p for p in (self.unsure, *self.parked) if p and stays(p)]
+        except Exception as e: self.call.note(f"study page check: {type(e).__name__}: {e}"); return [p for p in (self.unsure, *self.parked) if p]
+
+    def higher(self):
+        """The sheet on the board, when it has a slip in a part they moved on from and haven't heard of it."""
+        if not self.parked or not self.board: return None   # most looks
+        try: return next((p for p in self.parked[::-1] if p.get("found") and not p.get("again") and self.same(p)), None)
+        except Exception as e: self.call.note(f"study page check: {type(e).__name__}: {e}")
+
+    def elsewhere(self):
+        """The open part with a slip of the sheet on the board, when that place is out of view."""
+        try: return next((p for p in self.parked[::-1] if self.board and p.get("at") and self.same(p) and all(beyond(p["at"], p["ink"], self.board[2]))), None)
+        except Exception as e: self.call.note(f"study page check: {type(e).__name__}: {e}")
+
     @staticmethod
     def still(p, ink):
         """Is this board the page as it was, in the same place of the picture? Then a mark for the one sits on the other."""
@@ -3390,17 +3491,17 @@ class StudyBrain:
     def keep(self, found):
         """A slip the tutor hasn't heard of waits with its page, while another one goes first (with self.lock held)."""
         for p in (self.unsure, *self.parked):
-            if p and p["n"] == found[0]: p["found"] = found
+            if p and p["n"] == found[0]: p["found"], p["again"] = found, False
 
     def turned(self, page=False, at=None):
         """The board may show another page than the one nobody has cleared, or be wiped: that page is parked until it is back. One that is only covered stays."""
         ink, u = at or self.board[2], self.unsure
         on = lambda p: self.on(p, ink)
         if u and (not on(u) if page else not on(u) and not hidden(ink, u["ink"]) and (int(new_tiles(ink, u["ink"]).sum()) >= 4 or int(new_tiles(ink).sum()) < 4)):
-            if self.found and self.found[0] == u["n"]: u["found"], self.found = self.found, None   # they haven't heard of it
+            if self.found and self.found[0] == u["n"]: u["found"], u["again"], self.found = self.found, False, None   # they haven't heard of it
             self.unsure = None
         else: u = None
-        if self.parked and not self.unsure and (back := next((p for p in self.parked[::-1] if on(p)), None)) and not ((c := self.cleared_at) and not changed(ink, c[1])):   # a board read clean isn't an older page that it overlaps
+        if self.parked and not self.unsure and (back := next((p for p in self.parked[::-1] if self.here(p, ink)), None)) and not ((c := self.cleared_at) and not changed(ink, c[1])):   # a board read clean isn't an older page that it overlaps
             self.unsure, self.parked = back, tuple(p for p in self.parked if p is not back)
         else: back = None
         if u: self.park(u)   # after the page they are back on has left the list: it may be the oldest
@@ -3459,12 +3560,16 @@ class StudyBrain:
         # a thread of its own: study_line makes the sound before it returns, and this may hold the lock
         if line: threading.Thread(target=c.study_line, args=(line, self, speaks("SAY", c.mode, why, c.said_at)), name="page wait", daemon=True).start()
 
+    def still_out(self):
+        """What to say while the page is being read: "still going", or that it is read once more when the last reading gave no answer."""
+        return PAGE_REDO if (self.page["was"] or {}).get("none") and self.page["re"] else PAGE_WAIT
+
     def hold_ask(self, heard, typed):
         """Is it right?, while the page check is out: the words wait for what it finds, and they hear that it is still going (with self.lock held)."""
         pg, c = self.page, self.call
         pg["typed"] = bool(typed) and (pg["typed"] if pg["heard"] else True)   # typed only if every part was
         pg["heard"] += heard
-        self.own(PAGE_WAIT, "spoke")
+        self.own(self.still_out(), "spoke")
         print(f"phone: study {c.id} an ask waits for the page check", flush=True)
 
     def asked(self, heard, typed, **more):
@@ -3484,10 +3589,12 @@ class StudyBrain:
         with self.lock:
             if self.dead or self.call.brain is not self or self.page is not pg: return   # rollover: the fresh tutor starts the check again
             self.page, slip, b, done = None, isinstance(f, tuple), self.busy, f in ("clean", "empty")
-            u, was, rec = self.unsure, pg["was"], None if done else {"n": pg["n"], "ink": pg["ink"], "re": pg["re"], "none": f is None, "tries": pg["tries"], "auto": pg["auto"], "at": f[1:5] if slip and f[1] is not None else None}
-            if f is None and was and was.get("found"): rec["found"] = (pg["n"], *was["found"][1:])   # no answer this time: what the last reading found still waits
-            if was: self.parked = tuple(p for p in self.parked if p is not was)
-            if not u or u is was: self.unsure = rec
+            u, was, rec = self.unsure, pg["was"], None if done else {"n": pg["n"], "ink": pg["ink"], "re": pg["re"], "none": f is None, "tries": pg["tries"], "auto": pg["auto"], "at": f[1:5] if slip and f[1] is not None else None, "what": f[0] if slip and f[-1] not in ("split", "apart") else None}
+            ids = {id(p) for p in self.left(pg, f)}; self.parked = tuple(p for p in self.parked if id(p) in ids)
+            if was and id(was) in ids:   # another part of a long sheet was read: what is open stays open
+                if u is was: self.park(was)
+            elif f is None and was and was.get("found"): rec["found"] = (pg["n"], *was["found"][1:])   # no answer this time: what the last reading found still waits
+            if not u or u is was or id(u) not in ids: self.unsure = rec
             elif rec: self.park(rec)   # they are on another page that is open: both stay open
             if done: self.cleared_at = (pg["n"], pg["ink"])
             elif self.cleared_at and not changed(pg["ink"], self.cleared_at[1]): self.cleared_at = None   # the same writing was read clean before: that counts no more
@@ -3501,7 +3608,7 @@ class StudyBrain:
             except Exception as e: other = True; self.call.note(f"study page check: {type(e).__name__}: {e}")
             if pg["next"]: self.check(*pg["next"])
             on, now = self.page, self.seen if self.seen is not None else self.seen_was   # a fresh tutor hasn't looked yet
-            ticks = pg["ticks"] if f == "clean" and not other else []
+            ticks = [mk for mk in pg["ticks"] if mk["f"] == pg["n"] or not (self.unsure or self.parked)] if f == "clean" and not other else []   # a later frame may show the other page that is open
             if on:   # a page that came meanwhile has a check of its own: what was ticked on it, and an ask, wait for that one
                 on["ticks"], on["held"] = [mk for mk in pg["ticks"] if mk["f"] >= on["n"]], pg["held"]; ticks = []
                 if pg["ticked"] and pg["ticked"][0] >= on["n"]: on["ticked"], pg["ticked"] = pg["ticked"], None
@@ -3512,10 +3619,10 @@ class StudyBrain:
             ticks = [mk for mk in ticks if mk["f"] == now]
             if slip:
                 new = (pg["n"], *f)
-                if self.unsure is not rec: rec["found"] = new   # they have turned the page: they hear of it now, and again when it is back
+                if self.unsure is not rec: rec["found"], rec["again"] = new, False   # they have turned the page: they hear of it now, and again when it is back
                 if not self.found or self.unsure is rec or not self.unsure or self.found[0] != self.unsure["n"]:   # else the slip on the page they are on goes first
                     if self.found: self.keep(self.found)
-                    self.found, self.found_held = new, bool(pg["ticks"] or pg["held"])
+                    self.found, self.found_held, rec["again"] = new, bool(pg["ticks"] or pg["held"]), True
                 if f[-1] not in ("split", "apart"): self.slips = (*self.slips, new)
             elif self.unsure: pass   # the page on the board is another one, and open
             elif b and not on and f == "clean":   # the look that is out has its tick now
@@ -3531,22 +3638,24 @@ class StudyBrain:
             elif pg["heard"] or pg["press"]:   # what they asked while it was out, in quiet mode too
                 self.asked(pg["heard"], pg["typed"], held=pg["again"], read=True, **({"clean": pg["n"], "empty": f == "empty"} if done and not self.unsure else {}))
                 if not self.busy: self._next()
-            elif slip and self.call.mode != "quiet" and not self.queued:   # quiet mode: their next ask hears of it
+            elif (slip or self.higher()) and self.call.mode != "quiet" and not self.queued:   # quiet mode: their next ask hears of it
+                self.ended = None
                 self.queued = {"n": None, "jpeg": None, "why": "settled", "heard": [], "at": time.time(), "page": True}
                 if not self.busy: self._next()
             if not self.busy: self.tell()
-        for mk in ticks: self.call.emit("mark", **mk)
+        for mk in ticks: self.draw(mk)
 
     def tell(self, b=None):
         """They hear how the reading of the page ended, when the look that was out (b) has ended too: it may have drawn a red mark (with self.lock held)."""
         t, self.ended = self.ended, None
         if not t or self.page or self.found or self.call.mode == "quiet" or b and b.get("redo"): return   # redo: the tutor answers with it
         if t[0] in ("clean", "empty") and self.unsure: return   # the page on the board is another one, and open
+        if t[0] not in ("clean", "empty") and (b and b.get("open") or (q := self.queued) and (page_ask(" / ".join(q["heard"])) if q["heard"] else q["why"] == "look")): return   # no_more just said so, or they ask now: the answer says it
         if t[0] == "clean":
             if any(mk["f"] >= t[1] for mk in self.rings): return
-            own = (*PAGE_START, *PAGE_WAIT, *PAGE_OPEN)
+            own = (*PAGE_START, *PAGE_WAIT, *PAGE_OPEN, *PAGE_REDO)
             if any(s not in ("person", "system", "phone") and x not in own and (faults(w := bare(x)) or HINT.search(NO_SLIP.sub(" ", w))) for s, x in self.call.lines[t[2]:]): return   # the tutor named a place itself
-            self.own(PAGE_WAS if self.changed_since(t[1]) else PAGE_OK, "look")
+            self.own(PAGE_WAS if self.changed_since(t[1]) else PAGE_HERE if any(p.get("at") for p in self.parked) else PAGE_OK, "look")
         else: self.own(PAGE_EMPTY if t[0] == "empty" else PAGE_OPEN, "look", once=True)
 
     def away(self, b):
@@ -3554,7 +3663,7 @@ class StudyBrain:
         if not self.parked: return False   # most looks
         bd, c = self.board, self.cleared_at; now = bool(bd) and bd[0] == b["n"]
         if c and (c[0] == b["n"] or now and not changed(bd[2], c[1])): return False   # this very board was read, and is clean: an older page may overlap it
-        return any(p["n"] == b["n"] or now and self.on(p, bd[2]) for p in self.parked)
+        return any(p["n"] == b["n"] or now and self.here(p, bd[2]) for p in self.parked)
 
     def waits(self, b, mk):
         """Keep this mark back, one that calls work right (approves)? One on a page whose check is out waits for it (checked); on a page that isn't cleared it is dropped."""
@@ -3624,6 +3733,10 @@ class StudyBrain:
         if f[2] is None: return ""
         W, H = self.sizes.get(f[0]) or (0, 0); x, y = (f[2] + f[4]) / 2, (f[3] + f[5]) / 2
         return f" at about x {x * W:.0f}, y {y * H:.0f}" if W else f" at about x {x:.2f}, y {y:.2f} of the frame"
+
+    def draw(self, mk):
+        """A mark goes to their page, which keeps the last RAIL frames with a mark on them in view, and three marks on each."""
+        self.railed = (mk["f"], *[f for f in self.railed if f != mk["f"]])[:RAIL]; self.call.emit("mark", **mk)
 
     def ringed(self, f):
         """Has a red mark that showed on that frame met the place found?"""
@@ -3783,10 +3896,12 @@ class StudyBrain:
                         j = b.get("jpeg") if mk["f"] == b.get("n") else None
                         mk = snap_underline(mk, j) if mk["k"] == "underline" else fit_ring(mk, j)
                     if mk["c"] == "red" and getattr(self, "second", None) and self.hold(mk, b): return
-                    if mk["c"] == "red": self.rings = [*self.rings[-20:], mk]
+                    drawn = mk["c"] == "red" and mk["f"] in self.railed and any(same_mark(mk, r) for r in self.rings)   # they still have it in front of them
+                    if mk["c"] == "red" and not drawn: self.rings = [*self.rings[-20:], mk]
                     if mk["c"] == "red": self.red_look = getattr(self, "looks", 0); b["red"] = True   # a slip in play (via_givens)
                     elif mk["k"] == "tick" and mk["c"] == "green" and getattr(self, "red_look", None) != getattr(self, "looks", 0): self.red_look = None
-                    self.marks += 1; c.emit("mark", **mk)
+                    if drawn: print(f"phone: study {c.id} a red mark that is already on frame {mk['f']}", flush=True)
+                    else: self.marks += 1; self.draw(mk)
                     if mk["c"] == "red" and mk["k"] in ("circle", "box", "underline") and mk["f"] == b.get("n") and b.get("jpeg") and (wh := self.sizes.get(mk["f"])):   # watched: do they write there (written_at_red)
                         x, y, w, h = mk["x"] * wh[0], mk["y"] * wh[1], mk["w"] * wh[0], mk["h"] * wh[1]
                         at = (x - w / 2, y - 40, x + w / 2, y + h) if mk["k"] == "underline" else (x - w / 2, y - h / 2, x + w / 2, y + h / 2)
@@ -4096,8 +4211,8 @@ class StudyBrain:
         gave = (b.get("gave_say") if b["shown"] else b.get("gave")) or b.get("kept")
         said = [t for s, t in c.lines[-SAID_BACK:] if s not in ("person", "system", "phone")]
         carded = b["shown"] or b.get("carded")
-        lines = NO_MORE if gave else ON_CARD if carded else PAGE_WAIT if self.page and not b.get("marked") else UNSURE if (self.unsure or self.away(b)) and not b.get("marked") else TICKED if b.get("marked") == "tick" else MARKED if b.get("marked") else (PAGE_WAS if self.changed_since(b["sound"]) else PAGE_OK) if b.get("sound") is not None else NOTHING_YET
-        b["shown"] = 1
+        lines = NO_MORE if gave else ON_CARD if carded else self.still_out() if self.page and not b.get("marked") else UNSURE if (self.unsure or self.away(b)) and not b.get("marked") else TICKED if b.get("marked") == "tick" else MARKED if b.get("marked") else (PAGE_WAS if self.changed_since(b["sound"]) else PAGE_HERE if any(p.get("at") for p in self.parked) else PAGE_OK) if b.get("sound") is not None else NOTHING_YET
+        b["shown"], b["open"] = 1, lines is UNSURE
         c.study_line(next((t for t in lines if t not in said), lines[0]), self, speaks("SAY", c.mode, b["why"], c.said_at))
         print(f"phone: study {c.id} " + ("told them any more would be the answer: every line of an ask gave it" if gave else "told them its answer is on the card" if carded else
               "told them it has nothing yet: an ask got no line"), flush=True)
@@ -4185,7 +4300,7 @@ class StudyBrain:
             self.call.note(f"study rollover: {e}"); self.call.emit("error", text="The tutor couldn't restart: no login has room.")
             self.call.end("the tutor couldn't restart"); threading.Thread(target=self.stop, daemon=True).start(); return
         print(f"phone: study {self.call.id} rollover ({why}) at context {self.context}", flush=True)
-        for k in ("looks", "keys", "key_look", "key_form", "old", "old_look", "key_names", "old_names", "red_look", "held_red", "sign_slip", "minus_lines", "red_at", "found", "found_held", "unsure", "parked", "board", "boards", "ended", "cleared_at", "checks", "rings", "slips"):   # what a hint may not say yet stays unsaid (in_force, gives)
+        for k in ("looks", "keys", "key_look", "key_form", "old", "old_look", "key_names", "old_names", "red_look", "held_red", "sign_slip", "minus_lines", "red_at", "found", "found_held", "unsure", "parked", "board", "boards", "ended", "cleared_at", "railed", "checks", "rings", "slips"):   # what a hint may not say yet stays unsaid (in_force, gives)
             if hasattr(self, k): setattr(new, k, getattr(self, k))
         new.seen_was = self.seen if self.seen is not None else self.seen_was   # what waits for the page check is about that board
         pg = self.page

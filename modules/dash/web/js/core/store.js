@@ -304,12 +304,15 @@ let filling = false;   // the older part is on its way: a poll that lands meanwh
 const noLog = () => ({ sessions: [], lastByThread: {}, lastSess: {}, open: {}, byOut: {}, woke: {}, toHeir: {}, agents: new Set(), killed: {}, limited: [], limitedSess: new Set(), limitedNow: new Set(), limitedUntil: {}, limitedScope: {}, diedNow: new Set(), cut: {}, ledger: [] });
 const noBoard = () => ({ posts: [], byId: {}, threads: new Map(), ledger: [] });
 /** Lets the page draw and take an answer that came in, then goes on. Not in a hidden tab: nobody waits there, and its timers take a second each. */
-const breath = () => document.hidden ? null : new Promise(go => setTimeout(go));
+// A timer set from a timer waits at least 4 ms, a third of the work between two; postTask doesn't (Safari has none).
+const breath = () => document.hidden ? null : new Promise(go => globalThis.scheduler?.postTask ? scheduler.postTask(go) : setTimeout(go));
 /** A long job a few ms at a time: each step of it, with a breath when 12 ms have gone. In one go the older part held the page for over a second, and a board's 3D picture that was ready waited behind it (2026-12-31). */
 async function inTurns(steps) { let t = performance.now(); for (const _ of steps) if (performance.now() - t > 12) { await breath(); t = performance.now(); } await breath(); }
 /** The older items put in o by take: ingestLog or ingestBoard. */
 function* fill(o, items, take) { for (let i = 0; i < items.length; i += 200) { take(items.slice(i, i + 200), o); yield; } }
 let ahead = null;
+/** True while the older part is put in order and the first draw with it prepared, a few seconds on a phone: the start page leaves out the draws for a poll meanwhile (app.js). */
+export let sorting = false;
 /** steps(): a generator of what the page's first draw with the whole history works out and keeps (app.js). It runs in turns before that draw, so the draw itself is short. */
 export const beforeWhole = steps => { ahead = steps; };
 const OLD_WAITS = [3, 6, 9, 12, 15, 60, 120, 240, 480, 600], OLD_SOON = 5;   // seconds after each try that failed; the last one again and again
@@ -332,17 +335,18 @@ async function backfill() {
     const names = old.names; old.names = null;
     const [b, lg] = await oldParts(jget, S.boardStart || 0, S.logStart || 0, mayKeep, names);
     // All of it or none: a row it can't take leaves the state as it was, and the try counts as failed. What came in meanwhile goes on top in the same step as the swap.
+    sorting = true;
     if (lg) { const o = noLog(); await inTurns(fill(o, lg.items, ingestLog)); ingestLog(logHeld, o); o.ledger = S.ledger.filter(r => r.b).concat(o.ledger); Object.assign(S, o, { logStart: 0 }); logHeld = []; }
     if (b) { const o = noBoard(); await inTurns(fill(o, b.items, ingestBoard)); ingestBoard(S.posts, o); o.ledger = S.ledger.filter(r => !r.b).concat(o.ledger); Object.assign(S, o, { boardStart: 0 }); }
     ok = true;
   } catch (e) { console.warn("the older messages didn't load", e); }
-  old.busy = old.asked = false; old.n = ok ? 0 : old.n + 1;
+  old.busy = old.asked = false; if (!ok) sorting = false; old.n = ok ? 0 : old.n + 1;
   if (!ok) olderIn(OLD_WAITS[Math.min(old.n, OLD_WAITS.length) - 1]);
   if (!ok && old.n < OLD_SOON) return;
   if (ok || !S.history) S.ver++;
   S.history = true;
-  if (ok && ahead) { aside = []; try { await inTurns(ahead()); } catch (e) { console.warn(e); } const q = aside; aside = null; for (const w of q) emit(w); }   // a step that fails: the draw works it out itself
-  emit({ live: ok, older: true });
+  if (ok && ahead) { aside = []; try { await inTurns(ahead()); } catch (e) { console.warn(e); } const q = aside; aside = null; sorting = false; for (const w of q) emit(w); }   // a step that fails: the draw works it out itself
+  sorting = false; emit({ live: ok, older: true });
 }
 
 // ---- polling: live + appended log and board every 1.5 s, usage every 3 s, only while the tab is visible ----

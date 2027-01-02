@@ -2457,8 +2457,10 @@ const oldCards = ctx => !fociOld() ? null : h("p", { class: "fmsg", "data-key": 
   (fociAt() ? (lookA() ? `Couldn't refresh the projects. What you see is from ${stamp(fociAt())}.` : `Couldn't refresh the focuses. What you see is from ${stamp(fociAt())}.`) : lookA() ? "Couldn't refresh the projects." : "Couldn't refresh the focuses."), " ",
   button("Try now", () => loadFoci(true).then(() => ctx.update()), { kind: "quiet", size: "s" }));
 function homeProjects(days) {
-  const cu = homeCatchUp(); if (!cu || !tracksOn()) return cu;
-  return h("details", { class: "cm-older-d cm-pjs", "data-key": "projects", open: (C.pjsOpen === undefined ? !days : C.pjsOpen) ? "" : null, ontoggle: (e, d) => { if (e.target === d && d.open !== (C.pjsOpen === undefined ? !days : C.pjsOpen)) C.pjsOpen = d.open; } },
+  const open = C.pjsOpen === undefined ? !days : C.pjsOpen, tk = tracksOn();
+  // Shut, its blocks aren't worked out: they were two thirds of every draw of this page, behind a fold (2027-01-02). Opening it draws them.
+  const cu = tk && !open ? h("p", { class: "meta" }, "Reading\u2026") : homeCatchUp(); if (!cu || !tk) return cu;
+  return h("details", { class: "cm-older-d cm-pjs", "data-key": "projects", open: open ? "" : null, ontoggle: (e, d) => { if (e.target === d && d.open !== (C.pjsOpen === undefined ? !days : C.pjsOpen)) { C.pjsOpen = d.open; if (d.open && L.ctx) L.ctx.update(); } } },
     h("summary", null, h("b", null, "All projects")), cu);
 }
 function homeCatchUp() {

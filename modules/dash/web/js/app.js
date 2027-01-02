@@ -4,7 +4,7 @@ import "./core/zone.js";   // before anything makes a formatter: the zone this p
 import "./core/lang.js";   // first: the interface language has to be set before anything is built
 import { brandIcon, brandName } from "./core/brand.js";
 import { dropFiles } from "./ui/dropfiles.js";
-import { S, beforeWhole, can, heldStill, needsAccount, onOwnFail, setupDone, start, subscribe } from "./core/store.js";
+import { S, beforeWhole, can, heldStill, needsAccount, onOwnFail, setupDone, sorting, start, subscribe } from "./core/store.js";
 import { agentsOf, fociOrder, loadFoci } from "./core/foci.js";
 import { closingPosts, threadKinds } from "./core/model.js";
 import { loadNeedsYou, needsN } from "./core/needs.js";
@@ -234,8 +234,12 @@ beforeWhole(function* () {
   }
   needsN();
 });
+// The start page waits for the whole history with its lists from the last visit. While that is put in order, a poll's draw changes nothing there and holds it up (five draws, 0.8 s, on a slow phone).
+let pollT = 0;
+const pollLater = w => w && (w.live || w.usage) && !w.failed && !w.offline && !w.dock && sorting && !hiveAway && cur.id === "comms" && !arg;
+const afterPoll = w => { if (!pollLater(w)) return schedule(!!w?.dock); pollT ||= setTimeout(() => { pollT = 0; afterPoll(w); }, 400); };
 subscribe(w => {
-  markRoute(); schedule(!!w?.dock);   // the panel over the box: always the person's own press, so it doesn't wait for the pause in typing (Enter in Other)
+  markRoute(); if (!pollLater(w)) { clearTimeout(pollT); pollT = 0; } afterPoll(w);   // the panel over the box: always the person's own press, so it doesn't wait for the pause in typing (Enter in Other)
   if (w?.failed) hiveAway = true;
   else if (w?.live && hiveAway) { hiveAway = false; if (S.foci !== undefined) loadFoci(true); if (S.needsYou !== undefined) loadNeedsYou(true); if (cur.poll) cur.poll.run(ctx); if (cur.back) cur.back(ctx); }   // the Hive came back: the shared reads and the open page read now, or Needs you would say "couldn't refresh" for up to five more minutes; a page with no poll that reads on enter names its read as back
 });

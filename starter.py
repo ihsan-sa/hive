@@ -6102,15 +6102,17 @@ def wire_cite(c):
         f.write_text(json.dumps(s, indent=2) + "\n")
 
 def wire_timer(c):
-    """Make sure each login's settings.json runs bin/cc-timer-hook before CronCreate: that timer dies with the agent's process, so the call is turned away with the hive remind line."""
+    """Make sure each login's settings.json runs bin/cc-timer-hook before CronCreate and before a Bash command with a sleep in it: such a timer, or a background sleep past the quiet limit, dies with the agent's process, so the call is turned away with the hive remind line."""
     cmd = CORE / "bin/cc-timer-hook"
     if not cmd.exists(): return
     for f in own_settings(c):
         f.parent.mkdir(parents=True, exist_ok=True)
         try: s = json.loads(f.read_text()) if f.exists() else {}
         except ValueError: continue
-        if "cc-timer-hook" in json.dumps(s.get("hooks", {})): continue
-        s.setdefault("hooks", {}).setdefault("PreToolUse", []).append({"matcher": "CronCreate", "hooks": [{"type": "command", "command": str(cmd), "timeout": 10}]})
+        pre = s.setdefault("hooks", {}).setdefault("PreToolUse", []); have = [h.get("matcher") for h in pre if "cc-timer-hook" in json.dumps(h)]
+        add = [{"matcher": m, "hooks": [{"type": "command", **only, "command": str(cmd), "timeout": 10}]} for m, only in (("CronCreate", {}), ("Bash", {"if": "Bash(*sleep *)"})) if m not in have]
+        if not add: continue
+        pre += add
         f.write_text(json.dumps(s, indent=2) + "\n")
 
 def wire_prewait(c):
