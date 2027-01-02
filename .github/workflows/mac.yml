@@ -20,14 +20,17 @@ jobs:
       shell: bash {0}
   keep:
     if: contains(github.event.head_commit.message, '[keep]')
-    strategy: {fail-fast: false, matrix: {kind: [new, nosync], n: [1, 2, 3], exclude: [{kind: nosync, n: 3}]}}
+    strategy: {fail-fast: false, matrix: {kind: [new], n: [1, 2, notice]}}
     runs-on: macos-15-intel
     timeout-minutes: 75
     steps:
     - uses: actions/checkout@v4
-    - run: bash mac-keep-test.sh ${{ matrix.kind }}
+    - run: bash mac-keep-test.sh ${{ matrix.kind }} ${{ matrix.n }}
     - if: always()
       run: tail -n 30 install.log | grep -v 'login#'; tail -n 25 "$HOME/.hive/keep.log" "$HOME/.hive/vm.log" "$HOME/.hive/lima/hive/ha.stderr.log" || true
+    - uses: actions/upload-artifact@v4
+      if: always() && matrix.n == 'notice'
+      with: {name: keep-notice, path: shots}
   page:
     if: contains(github.event.head_commit.message, '[page]')
     strategy: {fail-fast: false, matrix: {kind: [new], n: [1, 2]}}

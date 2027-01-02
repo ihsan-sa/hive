@@ -1,6 +1,6 @@
 #!/bin/bash
 # On a GitHub Mac (macos-15-intel, the one kind that can run a VM): does the Hive come back when its VM stops?
-#   bash mac-keep-test.sh new|nosync|old   (new: get-mac.sh beside this file; nosync: the same without its last sync, to see what a kill right after the install loses; old: the public install line)
+#   bash mac-keep-test.sh new|nosync|old [notice]   (new: get-mac.sh beside this file, which can be a copy of the public line; nosync: the same without its last sync, to see what a kill right after the install loses; old: the public install line; notice: also see the keeper's window come up, with a picture in shots/)
 # It never asks the hive command while it waits, because every hive command starts a stopped VM itself.
 set -u
 KIND=$1; D="$HOME/.hive"; L="$D/lima-dist/bin/limactl"; export LIMA_HOME="$D/lima"; fails=0
@@ -48,10 +48,18 @@ fi
 plutil -lint "$HOME"/Library/LaunchAgents/hive.*.plist; ok $? "both plists valid"
 say "keeper: $(agents hive.keep)"
 "$L" shell --workdir / hive test -e /etc/hive-keep; ok $? "the mark in the VM"
+if [ "${2:-}" = notice ]; then
+  mkdir -p shots; ! pgrep -x osascript >/dev/null; ok $? "no window before the Hive asks"
+  "$L" shell --workdir / hive sudo -u hive touch /home/hive/.hive/desktop-notice </dev/null; rm -f "$D/notice.asked"; t0=$(date +%s)
+  while ! pgrep -x osascript >/dev/null && [ $(( $(date +%s) - t0 )) -lt 200 ]; do sleep 2; done
+  pgrep -x osascript >/dev/null; ok $? "the keeper's window is up $(( $(date +%s) - t0 )) s after the Hive in the real VM asked"
+  sleep 4; screencapture -x shots/notice.png; pkill -x osascript
+fi
 files > before.txt; say "files before the kill: $(wc -l < before.txt)"
 for how in kill_lima kill_vm; do
-  $how; sleep 8; ! up; ok $? "$how: no answer, state $(state)"
-  wait_up 300; ok $? "$how: answers again by itself after $took s more; tries $(cat "$D/keep.tries" 2>/dev/null)"
+  k0=$(date +%s); $how; sleep 8; ! up; ok $? "$how: no answer, state $(state)"
+  wait_up 300; rc=$?; ok $rc "$how: answers again by itself $(( $(date +%s) - k0 )) s after the kill; tries $(cat "$D/keep.tries" 2>/dev/null)"
+  [ $rc = 0 ] || { wait_up 300; say "      with 5 more minutes: $took"; }
   [ "$how" = kill_lima ] || continue
   files > after.txt; lost before.txt after.txt > lost.txt; n=$(wc -l < lost.txt | tr -d ' ')
   [ "$n" = 0 ] && [ -s after.txt ]; ok $? "$n of $(wc -l < before.txt) files lost by the kill ($(wc -l < after.txt) there now)"; head -n 25 lost.txt
