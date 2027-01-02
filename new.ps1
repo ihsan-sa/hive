@@ -449,6 +449,14 @@ ln -sf /dev/null /etc/systemd/system/wsl-pro.service
       Copy-Item -LiteralPath (Join-Path $tmp 'Hive.lnk') -Destination (Join-Path $to 'Hive.lnk') -Force
     } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
   }
+  # Running this line again brings a new loop, and the old one still runs with the script it read when it began: the new one would step aside for it
+  # until the next sign-in. So the old one goes first. Only this sign-in's, and the system stays up in the seconds between.
+  try {
+    $here = (Get-Process -Id $PID).SessionId
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
+      Where-Object { $_.SessionId -eq $here -and $_.ProcessId -ne $PID -and $_.CommandLine -like '*\Hive\bin\hive-keep.ps1*' } |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop; Wait-Process -Id $_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue }   # gone before the new one asks for its name
+  } catch { }
   try { Start-Process $conhost -ArgumentList $keep } catch { Note "Couldn't keep the Hive running in the background: $_. It runs while a hive window is open." }
   try { Save-Link 'Startup' $conhost $keep } catch { Note "Couldn't set the Hive to start when you sign in: $_. After a restart, run hive open in a window." }
   # The Hive asks the owner of an older install to run this line again (update.py keep_note). This mark says it has been.

@@ -1,5 +1,5 @@
 name: windows page test
-on: { push: { branches: [test-win-other] } }
+on: { push: { branches: [test-win-fix] } }
 permissions: { contents: read }
 jobs:
   page:
@@ -7,10 +7,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { fault: relay, line: live, other: 'no', over: 'no', n: 1 }
-          - { fault: relay, line: live, other: 'no', over: 'no', n: 2 }
-          - { fault: relay, line: live, other: 'no', over: 'yes', n: 1 }
-          - { fault: relay, line: live, other: 'no', over: 'yes', n: 2 }
+          - { fault: relay, line: new, other: 'no', over: 'yes', n: 1 }
+          - { fault: relay, line: new, other: 'no', over: 'yes', n: 2 }
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
