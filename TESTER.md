@@ -11,7 +11,7 @@ Get the download from https://hivelab.ca/download/ (or use the one you were hand
    - **Windows:** "Windows protected your PC" is expected (the app is not signed yet). Press **More info**, then **Run anyway**.
    - **Mac:** "Hive" Not Opened is expected. Press **Done**, open System Settings, Privacy & Security, scroll to Security, press **Open Anyway**, then confirm with your password. Drag Hive to Applications first if it came as a .dmg.
 3. Read the welcome window and press the install button. It may ask for permission once.
-   - **Windows:** it may say "Restart Windows". Restart, then double-click Hive again; it carries on.
+   - **Windows:** it may say "Restart Windows". Restart and sign in; the Hive window opens and carries on by itself. If it says "Turn on virtualization", follow its steps.
 4. Wait. It prints what it is doing. The first install takes about 2 to 12 minutes.
 5. When it finishes the Hive's start page should open in the same window. Close the window, open Hive again from the
    Start menu / Applications: it should open straight to the Hive, without the install step.

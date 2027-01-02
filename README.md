@@ -30,12 +30,13 @@ The older shortcut (right-click, Open) no longer works on macOS 15. For someone 
 ## When Windows has to restart
 A PC without WSL 2 has to restart in the middle of the install. The app keeps what the person chose (`restart` in `hives.json`) and starts at login, so after the restart the install carries on with nothing to press, twice at most.
 Opened again before a restart, it says Windows hasn't restarted yet: the computer's uptime has run on, as it can after Shut down. `lib.js` `afterRestart` decides; the record is dropped after 14 days.
+A PC with virtualization turned off gets a screen with the steps to turn it on and a button that opens Windows' Recovery settings. The install carries on after that restart the same way. If Task Manager says it is on already, a link installs without the check (`HIVE_SKIP_VIRT_CHECK=1`).
 
 ## What the app asks hivelab.ca
 The app asks the site four things, each a fixed address with no id, no name and no log in it:
 - `/app-version.json` at each start, and once a day while the app runs, to tell you when a newer app is out. The daily ask's user agent ends in `HiveAppRunning/1`, so the site's counts don't take it for a start.
 - `/app-first/<how>` once, when its first screen ends: `install`, `connect`, `notnow`, `closed`, or `found` (Windows: the Hive already in the person's own Linux system was opened). If the computer shut down with that screen open, the next launch asks it instead, with `left`.
-- `/app-install/<how>` once per install it runs, when the installer ends: `done`, `failed`, `accept` (the warning before an install) or `restart` (Windows must restart first).
+- `/app-install/<how>` once per install it runs, when the installer ends: `done`, `failed` (a stop for virtualization too), `accept` (the warning before an install) or `restart` (Windows must restart first).
 - `/app-open/<how>` once after an install it ran, when it opens the Hive: `shown` (the Hive's page loaded) or `nostart` (the "didn't start" screen).
 On Windows, while the first screen is up with no Hive installed, the app looks for one in your own Linux systems (WSL). It starts each for a moment and checks whether the Hive's files are there; nothing about them is sent.
 The site counts these per day and per system (from the app's User-Agent), so its makers can see where installs stop.

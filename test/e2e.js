@@ -24,6 +24,13 @@ const localApp = process.env.LOCALAPPDATA;
 const HIVE = require('crypto').randomBytes(16).toString('hex'), OTHERHIVE = require('crypto').randomBytes(16).toString('hex');
 const pinsFile = path.join(home, 'pins.txt');
 const posts = [];   // every post a stand-in Hive was sent: {at (which Hive), body, raw, r (its check), dash (the header it came with)}
+// What Windows' installer says when virtualization stops it, word for word (core/dist/get.ps1; checked against it where that file is here).
+const STEPS = ['To turn it on:', '  1. In Settings, open System > Recovery (Windows 10: Update & Security > Recovery) and press Restart now under Advanced startup.', '  2. Choose Troubleshoot > Advanced options > UEFI Firmware Settings > Restart.',
+  '  3. In the menu that opens, turn on Intel Virtualization Technology (VT-x), or SVM Mode on an AMD PC. Save and exit.', '  4. Back in Windows, run this again.'];
+const VIRT = { off: ['Virtualization is turned off on this PC, and the Hive needs it. Nothing was downloaded or changed.', ...STEPS],
+  start: ["Windows can't start the Hive's system, because virtualization is off or a Windows feature it needs is.", ...STEPS] };
+{ const real = path.join(root, '..', '..', 'core', 'dist', 'get.ps1');
+  if (fs.existsSync(real)) { const t = fs.readFileSync(real, 'utf8'); for (const l of [...VIRT.off, ...VIRT.start]) assert.ok(t.includes(l), 'get.ps1 no longer says: ' + l); } }
 let h2Dash = false;   // the stand-ins are released Hives; true makes them H2's dashboard
 function postsTo(which, hiveId) {
   const nonces = new Set();
@@ -56,6 +63,7 @@ if ($env:HIVE_USER) {
   Write-Host "Setting up the Hive for $($env:HIVE_USER)"; Write-Host 'The Hive is installed.'; return
 }
 $n = 0; foreach ($s in 'Getting Ubuntu (about 350 MB)', 'Preparing the Hive system', 'Setting up the Hive, Claude Code and Codex') { $n++; Write-Host "[$n/3] $s " -NoNewline; Start-Sleep -Milliseconds 400; [Console]::Write('..'); Write-Host '' }
+if ($env:HIVE_STUB_VIRT -and -not ($env:HIVE_STUB_VIRT -eq 'off' -and $env:HIVE_SKIP_VIRT_CHECK -eq '1')) { ${VIRT.off.concat(VIRT.start).map((l, i) => `if ($env:HIVE_STUB_VIRT -eq '${i < VIRT.off.length ? 'off' : 'start'}') { Write-Host '${l.replace(/'/g, "''")}' }`).join('; ')}; return }
 if ($env:HIVE_STUB_RESTART -eq '1') { Write-Host 'WSL is installed. Restart Windows, then run the same line again.'; return }
 $b = Join-Path $env:LOCALAPPDATA 'Hive\\bin'
 New-Item -ItemType Directory -Force -Path $b | Out-Null
@@ -119,6 +127,14 @@ else
   n=0; for s in 'Getting the Hive' 'Installing Claude Code' 'Setting up the Hive and Codex'; do n=$((n + 1)); printf '[%s/3] %s ' "$n" "$s"; sleep 0.4; printf '..'; echo; done
 fi
 ${slowInstall ? 'echo $$ > "$HOME/installer.pid"; sleep 60' : ''}
+if [ "$HIVE_STUB_VIRT" = off ] && [ "$HIVE_SKIP_VIRT_CHECK" != 1 ]; then cat <<'V'
+${VIRT.off.join('\n')}
+V
+exit 0; fi
+if [ "$HIVE_STUB_VIRT" = start ]; then cat <<'V'
+${VIRT.start.join('\n')}
+V
+exit 0; fi
 [ "$HIVE_STUB_RESTART" != 1 ] || { echo "WSL is installed. Restart Windows, then run the same line again."; exit 0; }
 if [ "$HIVE_MAC_TEST" = 1 ]; then B="$HOME/.hive/bin"; else B="$HOME/hive/.local/bin"; fi
 mkdir -p "$B"
@@ -301,14 +317,14 @@ const remote = http.createServer((req, res) => {
 });
 // A wait for the installer to run: a cold runner under emulation (HIVE_TEST_SLOW=1, Windows on ARM) starts PowerShell slowly, each time.
 const WAIT = process.env.HIVE_TEST_SLOW === '1' ? 90000 : 20000;
-let appVersion = '', port, impostor = '', needRestart = false, failInstall = false, failRemove = false, slowInstall = false, siteOverride = '';
+let appVersion = '', port, impostor = '', needRestart = false, needVirt = '', failInstall = false, failRemove = false, slowInstall = false, siteOverride = '';
 let setupAnswer = null;   // this computer's Hive's /api/app answer (the setup reminder, SETUP-REMIND.md); null answers 404 as before
 let holdLogin = 0;   // that many sign-in page loads the stand-in Hive takes and never answers (a first load that hangs, k3461)
 const asked = [], seen = [], siteAsked = [], firstAsked = [], installAsked = [], openAsked = [];   // the proof questions, and the page loads, the stand-in server got
 
 let cur = null, appLogAt = '', ps1Asked = 0;   // the window now open, and how often the stand-in site served install.ps1 (said on a failure, with the end of the app's log)
 async function start(extra = {}) {
-  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', HIVE_APP_INBOX_MS: '1500', HIVE_APP_REMIND_MS: '3000', HIVE_APP_REMIND_EVERY_MS: '1000', HIVE_APP_TRAY: '0', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), HIVE_APP_CGROUP: path.join(home, 'cgroup'), ...extra };
+  const env = { ...process.env, HOME: home, HIVE_APP_TEST: '1', HIVE_APP_DOWNLOADS: path.join(home, 'Downloads'), HIVE_APP_WATCH_MS: '700', HIVE_APP_DEV_MS: '1500', HIVE_APP_INBOX_MS: '1500', HIVE_APP_REMIND_MS: '3000', HIVE_APP_REMIND_EVERY_MS: '1000', HIVE_APP_TRAY: '0', ...(needRestart ? { HIVE_STUB_RESTART: '1' } : {}), ...(needVirt ? { HIVE_STUB_VIRT: needVirt } : {}), HIVE_SITE: siteOverride || `http://127.0.0.1:${port}`, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'), HIVE_APP_PORTS: path.join(home, 'ports'), HIVE_APP_PASSWD: path.join(home, 'passwd'), HIVE_STUB_ADMIN: path.join(home, 'admin.json'), HIVE_APP_CGROUP: path.join(home, 'cgroup'), ...extra };
   delete env.HIVE_DIR;
   if (win) {   // the stand-in wsl.exe first on PATH (Windows keeps the name's case: Path)
     const k = Object.keys(env).find(x => x.toLowerCase() === 'path') || 'Path';
@@ -1784,6 +1800,59 @@ foreach ($k in 0x20, 0x10, 0x11) { [H.K]::keybd_event($k, 0, 2, [UIntPtr]::Zero)
   assert.ok(!JSON.parse(hivesJson()).restart, 'nothing left to carry on');
   console.log('ok after restart');
   await app.close();
+
+  {
+  // Virtualization off in the firmware: a screen with the steps in place of a page of log, and the install carries on after the restart.
+  const title = t => page.waitForFunction(t => document.querySelector('#title')?.textContent === t, t, { timeout: WAIT });
+  const installAt = async () => { await title('Set up the Hive'); await page.getByRole('button', { name: 'Install' }).click(); };
+  const accept = async () => { if (!mac) { await title('Before it installs'); await page.getByRole('button', { name: 'Accept and install' }).click(); } };
+  const kept = () => JSON.parse(hivesJson()).restart;
+  wipe(); needVirt = 'off';
+  ({ app, page } = await start({ HIVE_APP_UPTIME: '5000' }));
+  await installAt(); await accept(); await title('Turn on virtualization');
+  const vt = await page.locator('main').innerText();
+  for (const w of ['UEFI Firmware Settings', 'SVM Mode', 'VT-x', 'take a photo', 'carries on by itself', 'Nothing was downloaded']) assert.ok(vt.includes(w), w + ' is on the screen: ' + vt);
+  assert.strictEqual(await page.locator('#log').textContent(), '', 'no page of log');
+  assert.deepStrictEqual(await page.locator('#buttons button').allTextContents(), ['Open Recovery settings', 'Try again', 'Later']);
+  await page.getByRole('button', { name: 'Open Recovery settings' }).click();
+  for (let i = 0; i < 50 && !await app.evaluate(() => globalThis.recoveryAsked); i++) await new Promise(r => setTimeout(r, 100));
+  assert.ok(await app.evaluate(() => globalThis.recoveryAsked), 'the button asks for the Recovery page');
+  await page.screenshot({ path: path.join(shots, '6-virtualization.png') });
+  await app.close();
+  // Opened again with no restart: the same steps. Restarted with it still off: the install runs, stops there again and says so.
+  const vr0 = checkins().length;
+  ({ app, page } = await start({ HIVE_APP_UPTIME: '5600' }));
+  await title('Turn on virtualization'); assert.strictEqual(checkins().length, vr0, 'no install without a restart');
+  await app.close();
+  ({ app, page } = await start({ HIVE_APP_UPTIME: '20' }));
+  await title('Turn on virtualization'); assert.strictEqual(checkins().length, vr0 + 1); assert.strictEqual(kept().n, 1);
+  await app.close();
+  needVirt = '';
+  ({ app, page } = await start({ HIVE_APP_UPTIME: '10' }));
+  await hive(app, undefined, WAIT + 10000);
+  assert.ok(!kept(), 'nothing left to carry on');
+  await app.close();
+  // On already, and the PC says it's off: the link installs without the check.
+  wipe(); needVirt = 'off';
+  ({ app, page } = await start());
+  await installAt(); await accept(); await title('Turn on virtualization');
+  await page.locator('#virt-on').click(); await accept();
+  await hive(app, undefined, WAIT + 10000);
+  await app.close();
+  // WSL itself couldn't start a virtual machine: the Windows feature is named too.
+  wipe(); needVirt = 'start';
+  ({ app, page } = await start());
+  await installAt(); await accept(); await title('Turn on virtualization');
+  assert.ok((await page.locator('main').innerText()).includes('Virtual Machine Platform'));
+  await page.screenshot({ path: path.join(shots, '6-virtualization-feature.png') });
+  // Try again, with it on now: the install goes through, and nothing is left to carry on at the next start.
+  needVirt = ''; await app.evaluate(() => { delete process.env.HIVE_STUB_VIRT; });
+  await page.getByRole('button', { name: 'Try again' }).click(); await accept();
+  await hive(app, undefined, WAIT + 10000);
+  assert.ok(!kept(), 'nothing left to carry on after Try again');
+  await app.close();
+  console.log('ok virtualization off');
+  }
 
   // A newer app on the site: the setup screen says so (once), with a link to the download page; nothing is fetched but the version file.
   // No file, an older version or nonsense: nothing is said.

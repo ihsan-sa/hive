@@ -468,12 +468,14 @@ let setupCheckin = null;
 
 // Finds the Hive and shows it (in every window on it); the setup screen if there's none or it won't start.
 let sorry = '';
+let skipVirt = false;   // the person said virtualization is on already: the installer's check is left out
 const upNow = () => (process.env.HIVE_APP_TEST === '1' && Number(process.env.HIVE_APP_UPTIME)) || require('os').uptime();
 async function open(installed = false, key = null) {
   const cmd = localCommand();
   if (!cmd && !busy && !child) {
     const m = store.extra.restart, then = lib.afterRestart(m, Date.now(), upNow());
-    if (then === 'wait') return void await showSetup('restart', 'again');
+    if (then && m.skip) skipVirt = true;
+    if (then === 'wait') return void await (m.virt ? showSetup('virt', m.virt) : showSetup('restart', 'again'));
     if (then === 'go') {
       log('the computer has restarted: the install carries on');
       // Kept until the install ends, so one cut off in the middle carries on too; n stops it going round for ever.
@@ -609,7 +611,9 @@ async function installRun(accept) {
   await showSetup('installing');
   // Redact whole lines: a key split across two chunks would slip past the pattern.
   let pend = '';
-  const r = await run(lib.installCommand(process.platform, process.env, accept, publicKey(), null, setupCheckin), s => {
+  const cmd = lib.installCommand(process.platform, process.env, accept, publicKey(), null, setupCheckin);
+  if (skipVirt) cmd.env = { ...cmd.env, HIVE_SKIP_VIRT_CHECK: '1' };
+  const r = await run(cmd, s => {
     pend += s;
     const at = lib.installStep(pend);
     if (at && (!stepNow || at.name !== stepNow.name || at.n !== stepNow.n)) { stepNow = at; sendLocal('step', at); }
@@ -622,9 +626,10 @@ async function installRun(accept) {
   log('installer exit ' + r.code + ' -> ' + what + ': ' + lib.plain(r.text).slice(-1500));
   // "Done" with no Hive to show for it (Windows' installer ends the same way when it stops) is a stop: keep what it said on the screen.
   if (what === 'done' && !lib.openCommand(process.platform, process.env)) what = 'failed';
-  installEnded(what);
-  // Windows has to restart first: what the person chose is kept, and the app (it starts at login) carries on by itself.
-  if (what === 'restart') store.extra.restart = { at: Date.now(), up: upNow(), n: (store.extra.restart || {}).n || 0, accept: !!accept, checkin: setupCheckin };
+  installEnded(what === 'virt' ? 'failed' : what);
+  // Windows has to restart first, or the person turns virtualization on: what they chose is kept, and the app (it starts at login) carries on by itself.
+  const virt = what === 'virt' ? lib.virtNote(r.text) : '', was = store.extra.restart || {};
+  if (what === 'restart' || virt) store.extra.restart = { at: Date.now(), up: upNow(), n: (was.virt || '') === virt && was.n || 0, accept: !!accept, checkin: setupCheckin, ...(virt ? { virt, skip: skipVirt } : {}) };
   else if (what !== 'accept') delete store.extra.restart;
   saveHives();
   if (what === 'done') {
@@ -635,8 +640,8 @@ async function installRun(accept) {
     saveHives();
     return open(true);
   }
-  localState = [what, ''];
-  sendLocal('state', what, { platform: process.platform, note: '' });
+  localState = [what, virt];
+  sendLocal('state', what, { platform: process.platform, note: virt });
 }
 
 // The windows' sizes and places, and the Hive each showed, are kept in the app's own data folder (nothing from the Hive)
@@ -1687,6 +1692,14 @@ ipcMain.on('restart-pc', e => {
   const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'shutdown.exe');
   spawn(exe, ['/r', '/t', '0'], { windowsHide: true, stdio: 'ignore' }).on('error', x => log('restart: ' + x.message)).on('exit', c => { if (c) log('restart: shutdown.exe ended ' + c); });
 });
+// The virtualization screen: Windows' own page with the restart into the firmware menu, and the install without the check for it.
+ipcMain.on('recovery-settings', e => {
+  if (!fromSetup(e) || localState[0] !== 'virt') return;
+  log('recovery settings asked');
+  if (process.env.HIVE_APP_TEST === '1') { globalThis.recoveryAsked = true; return; }
+  if (process.platform === 'win32') shell.openExternal('ms-settings:recovery').catch(x => log('recovery settings: ' + x.message));
+});
+ipcMain.on('virt-is-on', e => { if (!fromSetup(e) || localState[0] !== 'virt') return; skipVirt = true; install(false); });
 ipcMain.on('retry', e => { if (fromSetup(e)) open(); });
 // A path from the Hives screen: just the text, no log.
 ipcMain.on('copy-text', (e, text) => { if (fromSetup(e)) clipboard.writeText(String(text).slice(0, 4096)); });

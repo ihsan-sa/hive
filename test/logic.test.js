@@ -189,6 +189,10 @@ t('install results', () => {
   assert.strictEqual(lib.installResult(1, "there's no terminal to ask you on, and nothing changed. If you accept the above, set HIVE_ACCEPT=1"), 'accept');
   assert.strictEqual(lib.installResult(0, 'Nothing changed. To accept with no question, set HIVE_ACCEPT=1'), 'accept');
   assert.strictEqual(lib.installResult(0, 'WSL is installed. Restart Windows, then run the same line again.'), 'restart');
+  const off = 'Virtualization is turned off on this PC, and the Hive needs it. Nothing was downloaded or changed.', cant = "Windows can't start the Hive's system, because virtualization is off or a Windows feature it needs is.";
+  assert.deepStrictEqual([off, cant].map(s => [lib.installResult(0, s, 'win32'), lib.virtNote(s)]), [['virt', 'off'], ['virt', 'start']]);
+  assert.strictEqual(lib.virtNote('curl: (6)'), '');
+  assert.strictEqual(lib.installEndUrl('virt'), null, 'sent as failed (main.js installRun)');
   assert.strictEqual(lib.installResult(0, 'The Hive is installed.'), 'done');
   assert.strictEqual(lib.installResult(1, 'curl: (6)'), 'failed');
   // Windows' installer ends 0 whatever happened: only its last line means done (a repair that stopped has hive.cmd already).
@@ -462,11 +466,11 @@ t('right-click menu: link, box, selection', () => {
   const l = installCommand('linux', {}, false, null, 'hive-work', true);   // pkexec clears the environment: it goes on the command line
   assert.ok(l.args.includes('HIVE_SETUP_CHECKIN=1'), l.args.join(' '));
   assert.ok(!installCommand('linux', {}, false, null, 'hive-work').args.some(a => /SETUP_CHECKIN/.test(a)), 'the Hives screen passes none');
-  // The buttons: the first screen's Install sends the box; Accept, Try again and Repair send none, so main.js reuses what Install said.
+  // The buttons: the first screen's Install sends the box; Accept, each Try again and Repair send none, so main.js reuses what Install said.
   const fs = require('fs'), path = require('path');
   const page = fs.readFileSync(path.join(__dirname, '..', 'setup.html'), 'utf8'), main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const calls = page.match(/hive\.install\([^)]*\)/g);
-  assert.deepStrictEqual(calls.sort(), ['hive.install(false)', 'hive.install(false)', 'hive.install(false)', 'hive.install(false, checkinOn)', 'hive.install(true)'].sort(), calls.join(' '));
+  assert.deepStrictEqual(calls.sort(), ['hive.install(false)', 'hive.install(false)', 'hive.install(false)', 'hive.install(false)', 'hive.install(false, checkinOn)', 'hive.install(true)'].sort(), calls.join(' '));
   assert.ok(/let checkinOn = true;/.test(page) && /c\.type = 'checkbox'; c\.id = 'checkin'; c\.checked = checkinOn/.test(page), 'ticked by default');
   assert.ok(/Tell Hive's makers how far setup gets\./.test(page) && /even if you then choose to share nothing/.test(page) && /your address isn't kept/.test(page), 'the consent words');
   assert.ok(/ipcMain\.on\('install', \(e, accept, checkin\) => \{ if \(fromSetup\(e\)\) \{ if \(typeof checkin === 'boolean'\) setupCheckin = checkin;/.test(main), 'main keeps the box for the run');

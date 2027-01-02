@@ -181,12 +181,20 @@ function diskCheck() {
     + 'if [ ! -d "$HOME/.hive/lima/hive" ] && [ -n "$free" ] && [ "$free" -lt "$need" ]; then echo "There is not enough free disk space for the Hive: it needs about $need GB and this Mac has $free GB free."; echo "Free up some space (empty the Bin, remove large files), then press Try again."; exit 1; fi; ';
 }
 
+// Windows' installer on virtualization (core/dist/get.ps1). off: the PC says it's off, before anything was downloaded.
+// start: WSL couldn't start a virtual machine, so it is that or a Windows feature.
+function virtNote(text) {
+  return /Virtualization is turned off on this PC/.test(text) ? 'off' : /Windows can't start the Hive's system/.test(text) ? 'start' : '';
+}
+
 // What the installer's output and exit code mean for the screen.
 //   done: installed. accept: it showed its warning and wants a yes. restart: Windows must restart first. failed: anything else.
+//   virt: this PC can't start a virtual machine; virtNote says which of Windows' installer's two stops it was.
 function installResult(code, text, platform) {
   // Windows' installer ends with code 0 whatever happened, so the words decide.
   if (/HIVE_ACCEPT=1/.test(text) && /nothing changed/i.test(text)) return 'accept';
   if (/Restart Windows, then/i.test(text)) return 'restart';
+  if (virtNote(text)) return 'virt';
   // ... and on Windows only its last line says it got to the end (a repair that stopped must not read as done).
   if (platform === 'win32') return /The Hive is installed/.test(text) ? 'done' : 'failed';
   if (code === 0) return 'done';
@@ -403,8 +411,8 @@ const REMIND_BODY = "Your Hive's setup isn't finished yet. Click to pick up wher
 // found: the Hive already in the person's own WSL was opened. left: the app was gone with the screen still up (a shutdown), said by the next launch.
 const FIRST_ENDS = ['install', 'connect', 'notnow', 'closed', 'left', 'found'];
 const firstScreenUrl = how => FIRST_ENDS.includes(how) ? SITE + '/app-first/' + how : null;
-// An install that stopped for a Windows restart carries on by itself at the next start (main.js, open). saved: what was kept when the
-// installer said so, { at, up, n, accept, checkin }: the time, the computer's uptime in seconds and how often it has carried on.
+// An install that stopped for a Windows restart, or for virtualization, carries on by itself at the next start (main.js, open). saved: what was
+// kept when the installer said so, { at, up, n, accept, checkin, and for virtualization virt and skip }: the time, the computer's uptime in seconds and how often it has carried on.
 //   go: the computer has restarted since. wait: it hasn't (Windows' Shut down can keep the system's state, and its uptime runs on).
 //   '': nothing kept, kept over 14 days, or already carried on twice, so the first screen comes back instead of a loop of installs.
 const RESTART_DAYS = 14, RESTART_TRIES = 2;
@@ -879,4 +887,4 @@ function keptRead(list) {
     .map(k => ({ id: k.id, to: k.to, hive: k.hive, thread: k.thread, text: k.text, held: k.held }));
 }
 
-module.exports = { afterRestart, REMIND_AFTER, setupState, setupRemind, REMIND_TITLE, REMIND_BODY, notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, noticeUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, launcherUser, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, wslListCommand, wslDistros, wslAsk, WSL_USERS, wslSaid, validWslHive, wslHiveCommand, oldHive, vmSshDown, installCommand, installStep, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };
+module.exports = { afterRestart, virtNote, REMIND_AFTER, setupState, setupRemind, REMIND_TITLE, REMIND_BODY, notSent, KEPT_MAX, keptRead, trayLabel, autostartEntry, autostartOff, DIALECTS, APPROVE_TAG, COMMIT_TAG, REVOKE_TAG, hex32, approveCommit, approveCode, approveRequest, revokeRequest, deviceName, PIN_TAG, PIN_OK_TAG, pinLink, pinRequest, pinProofOk, FIRST_ENDS, firstScreenUrl, OPEN_ENDS, openEndUrl, INSTALL_ENDS, installEndUrl, SIG_TAG, HIVE_ID, BAR_UA, barAgent, APP_UA, appAgent, inboxRead, inboxNews, threadUrl, noticeUrl, countText, WORDS_MAX, newDeviceKey, deviceKey, keyFingerprint, signPost, checkPost, threadOf, hiveIdFrom, hiddenChars, ICON_MAX, pickIcon, iconData, validIcons, parseAdminList, FOLDER_SCRIPT, memText, cgroupMem, ADMIN_TOOL, adminCommand, powerWhy, linuxHives, launcherUser, filesPath, linkMenu, browserLabel, addressRule, sameHive, newId, hiveUserName, validHive, parseHives, stringifyHives, windowsState, proofString, newerApp, contextItems, downloadPage, downloadPath, appendLog, tailLog, diskCheck, windowState, nextWindow, shortcut, SITE, openCommand, wslListCommand, wslDistros, wslAsk, WSL_USERS, wslSaid, validWslHive, wslHiveCommand, oldHive, vmSshDown, installCommand, installStep, installResult, KEEP_ALL, removeCommand, removeResult, keptPath, manageable, localUrl, isLocal, pin, proofAsk, proofOk, sameApp, redact, plain };

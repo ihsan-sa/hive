@@ -69,6 +69,7 @@
   ul.hives button { padding: 6px 14px; }
   ul.hives li.devs { display: block; margin-left: 24px; } ul.hives li.devs p { margin: 0 0 6px; }
   ul.hives .dev { display: flex; align-items: center; gap: 12px; padding: 4px 0; } ul.hives .dev span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #virt-steps { margin: 12px 0; padding-left: 24px; color: var(--p); } #virt-steps li { margin: 6px 0; }
   h2.group { font-size: 15px; margin: 22px 0 0; color: var(--p); }
   ul.hives .path { display: block; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; user-select: text; }
   form.connect { margin-top: 16px; display: flex; gap: 12px; flex-wrap: wrap; }
@@ -127,6 +128,9 @@ const screens = {
     ? ["The install carries on after a restart. In the Start menu, choose Restart. Shut down may not be enough."]
     : ["Windows installed the part the Hive needs (WSL 2), and has to restart before it works. Save your work in other programs first.", "After the restart this window opens again when you sign in, and the install carries on by itself. If it doesn't open, open Hive from the Start menu."],
     buttons: [["Restart now", "main", () => hive.restartPc()], ["Later", "", () => hive.quit()], ...(p.note ? [["Install now anyway", "", () => hive.install(false)]] : [])], keep: !p.note }),
+  // note 'off': the PC says virtualization is off. 'start': WSL couldn't start a virtual machine, so it is that or a Windows feature.
+  virt: p => ({ title: "Turn on virtualization", text: [p.note === 'start' ? "Windows couldn't start the Hive's system. Either virtualization is off on this PC, or a Windows feature the Hive needs is off." : "Virtualization is turned off on this PC, and the Hive needs it. You turn it on in the PC's own menu, outside Windows. Nothing was downloaded or changed."],
+    body: virtSteps(p.note), buttons: [["Open Recovery settings", "main", () => hive.recoverySettings()], ["Try again", "", () => hive.install(false)], ["Later", "", () => hive.quit()]] }),
   failed: () => ({ title: "The install stopped", text: ["What it said is below. Trying again carries on from where it stopped."], buttons: [["Try again", "main", () => { $('log').textContent = ''; hive.install(false); }], ["Copy what it said", "", () => { hive.copy($('title').textContent + '\n\n' + $('log').textContent + '\n\nHive app ' + hive.version); }], ["Close", "", () => hive.quit()]], keep: true }),
   starting: p => p.name ? { title: `Opening ${p.name}`, spin: true, text: [p.mac || p.platform === 'win32' ? "Asking the Hive system for it, and starting it if it was stopped." : "Asking for it (your admin password, if asked), and starting it if it was stopped."], buttons: [["Hives…", "", () => hive.hives()]] }
     : { title: "Opening the Hive", spin: true, text: ["Starting it up. After the computer has just been turned on this can take a minute or two."], buttons: [["Close", "", () => hive.quit()]] },
@@ -159,6 +163,22 @@ function checkinBox() {
   t.append(b, " Only which setup step this computer reached (including that setup finished, even if you then choose to share nothing), the Hive version, the system and a random id. The country, region and internet provider the message came from are noted; your address isn't kept. No account, names or files.");
   l.append(c, t);
   return l;
+}
+// The way into the firmware menu, as core/dist/get.ps1 (Show-VirtHelp) gives it.
+function virtSteps(note) {
+  const d = document.createElement('div'), ol = document.createElement('ol'); ol.id = 'virt-steps';
+  const para = t => Object.assign(document.createElement('p'), { textContent: t });
+  for (const t of ["Save your work in other programs, and take a photo of these steps. You can't see this window while you do them.",
+    "Press Open Recovery settings. Beside Advanced startup, press Restart now.",
+    "Choose Troubleshoot, Advanced options, UEFI Firmware Settings, then Restart.",
+    "In the menu that opens, turn on Intel Virtualization Technology (VT-x), or SVM Mode on an AMD PC. Save and exit."]) ol.append(Object.assign(document.createElement('li'), { textContent: t }));
+  d.append(ol, para("When you sign in to Windows again, this window opens and the install carries on by itself. If it doesn't open, open Hive from the Start menu."));
+  if (note === 'start') d.append(para("If virtualization is on already: press Start, type Windows features, and open Turn Windows features on or off. Tick Virtual Machine Platform, press OK and restart."));
+  else {
+    const e = para("Task Manager shows it under Performance, CPU. If it says Enabled there, "), b = Object.assign(document.createElement('button'), { id: 'virt-on', className: 'link', textContent: "install without this check" });
+    b.onclick = () => hive.virtIsOn(); e.append(b, "."); d.append(e);
+  }
+  return d;
 }
 function choice(p) {
   const d = document.createElement('div');
